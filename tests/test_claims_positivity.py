@@ -16,6 +16,7 @@ import inspect
 import math
 import types
 import typing
+from collections import Counter
 from contextlib import contextmanager
 from fractions import Fraction
 from functools import partial
@@ -43,6 +44,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              OFFSET_LOWER,
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
+from tensor_engine.claims.streammix import ATTAINS_ENTRIES as STREAMMIX_ATTAINS
 from tensor_engine.graph import Tensor, total_size
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.primitives.base import entry_tail
@@ -50,6 +52,7 @@ from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives.route import moe_block
+from tests.cached import cache
 from tests.test_transpose_bounds import TAIL
 from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp, pretrained_ngpt
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
@@ -255,25 +258,34 @@ def _deviation_variants(symbolic, op, direction, channel, a, p, present, sign):
                 yield found or []
 
 
-def rule_keys(ops) -> dict:
+def _default_assumptions(graph, defaults):
+    if graph not in defaults:
+        defaults[graph] = resolve_assumptions(graph, SYM_ASSUMPTIONS[0])
+    return defaults[graph]
+
+
+def rule_keys(ops, defaults=None) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
     the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted key
     (upper_only: `attainment.Table`) needs only that factor's keys: its other factors decide nothing
     (`attainment.settled`)."""
+    defaults = {} if defaults is None else defaults
     keys, resolved, symbolic, table = {}, {}, attainment.Symbolic(), attainment.attains_table()
     for op, graph in ops:
-        if id(graph) not in resolved:
-            with memoized({}):      # one provenance sweep per graph (kept alive for its id)
-                resolved[id(graph)] = graph, [resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS]
-        assumptions = list(resolved[id(graph)][1])
+        if graph not in resolved:
+            with memoized({}):
+                resolved[graph] = [_default_assumptions(graph, defaults),
+                                   *(resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS[1:])]
+        assumptions = list(resolved[graph])
         if op.kind in ("linear", "mix"):
             over = op.attrs["over"] if op.kind == "mix" else summed_side(op)
             every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),))
             assumptions.append(resolve_assumptions(graph, every))
         calls = set()                                   # variants that collapse to one call run once
+        variants, op_calls = _param_variants(op), _calls(op)
         for a in assumptions:
-            for params in _param_variants(op):
-                for direction, channel, sign, present in _calls(op):
+            for params in variants:
+                for direction, channel, sign, present in op_calls:
                     p = params
                     if p is not None and direction == "delta" and channel not in ("shared", "deviation"):
                         # parameters are live in "shared" only, and per copy in "deviation" (`copies`)
@@ -535,27 +547,39 @@ def _delta_rule(beta: bool, decay: str, shared: bool, erase: bool) -> Graph:
     return _divided(build)
 
 
-def _signature_configurations() -> tuple[dict, frozenset]:
-    """(name -> graph maker, the builders no graph calls)."""
+def _literal_members(prefix, builder, args) -> list[tuple[str, str, bool]]:
+    """(configuration prefix, variant label, whether it is the as-built value) for each `Literal` member."""
+    return [(prefix, f"{name}={v}", v == value) for name, value in args.items()
+            for part in _annotation(builder, name) if typing.get_origin(part) is typing.Literal
+            for v in typing.get_args(part)]
+
+
+def _signature_configurations() -> tuple[dict, frozenset, list[tuple[str, str, bool]]]:
+    """Graph makers by configuration name, builders no graph calls, and allowed literal members."""
     cases = primitives.conformance_cases()
-    found, uncalled = {}, set()
+    found, uncalled, literals = {}, set(), []
     for kind in sorted(primitives.PRIMITIVES):
         makers = ([cases[kind].graph] if kind in cases else []) + GRAPHS
         for builder in primitives.PRIMITIVES[kind].builders:
+            prefix = f"{kind}.{builder}"
             make, args = next(((m, a) for m in makers if (a := _first_call(m, builder)) is not None), (None, None))
             if make is None:
-                uncalled.add(f"{kind}.{builder}")
+                uncalled.add(prefix)
                 continue
-            found |= {f"{kind}.{builder}[{label}]": partial(_with_divisor, make, builder, overrides)
+            found |= {f"{prefix}[{label}]": partial(_with_divisor, make, builder, overrides)
                       for label, overrides in _variants(builder, args).items()}
-    return found, frozenset(uncalled)
+            literals.extend(_literal_members(prefix, builder, args))
+    return found, frozenset(uncalled), literals
 
 
-SIGNATURE_CONFIGURATIONS, UNCALLED_BUILDERS = _signature_configurations()
+def _act_name(fn, before):
+    return f"act-{fn}" + ("" if before is None else f"-after-{before}")
+
+
+SIGNATURE_CONFIGURATIONS, UNCALLED_BUILDERS, LITERAL_MEMBERS = _signature_configurations()
 CONFIGURATIONS = (
     SIGNATURE_CONFIGURATIONS
-    | {f"act-{fn}" + ("" if before is None else f"-after-{before}"): partial(_act, fn, before)
-       for fn in ACTIVATIONS for before in _act_inputs(fn)}
+    | {_act_name(fn, before): partial(_act, fn, before) for fn in ACTIVATIONS for before in _act_inputs(fn)}
     | {f"delta_rule-beta{beta}-{decay}-shared{shared}-erase{erase}": partial(_delta_rule, beta, decay, shared, erase)
        for beta in (True, False) for decay in ("none", "bounded_channel", "bounded_head", "linear_channel")
        for shared in (False, True) for erase in (True, False)})
@@ -570,28 +594,15 @@ def test_every_builder_is_called_by_some_graph():
     assert UNCALLED_BUILDERS == {"grouped.grouped_conv"}
 
 
-def _literal_members() -> list[tuple[str, str]]:
-    """(configuration prefix, variant label, whether it is the as-built value) for every `Literal` member each builder argument can take."""
-    cases = primitives.conformance_cases()
-    found = []
-    for kind in sorted(primitives.PRIMITIVES):
-        makers = ([cases[kind].graph] if kind in cases else []) + GRAPHS
-        for builder in primitives.PRIMITIVES[kind].builders:
-            args = next((a for m in makers if (a := _first_call(m, builder)) is not None), None)
-            for name, value in (args or {}).items():
-                for part in _annotation(builder, name):
-                    if typing.get_origin(part) is typing.Literal:
-                        found += [(f"{kind}.{builder}", f"{name}={v}", v == value) for v in typing.get_args(part)]
-    return found
+@pytest.mark.parametrize("prefix,label,as_built", LITERAL_MEMBERS)
+def test_every_literal_member_of_a_builder_argument_has_a_configuration(prefix, label, as_built):
+    """Each declared literal has a configuration exercised by the divisor derivation test."""
+    assert f"{prefix}[{'as built' if as_built else label}]" in CONFIGURATIONS
 
 
-@pytest.mark.parametrize("prefix,label,as_built", _literal_members())
-def test_every_literal_member_of_a_builder_argument_builds(prefix, label, as_built):
-    """A new `Literal` value needing a companion argument (`COMPANIONS`) fails here instead of going untested."""
-    if as_built:
-        assert f"{prefix}[as built]" in CONFIGURATIONS
-        return
-    CONFIGURATIONS[f"{prefix}[{label}]"]()
+@cache
+def _activation_statements(name):
+    return tuple(derive_for(CONFIGURATIONS[name](), ADAM).stated)
 
 
 @pytest.mark.parametrize("name", sorted(CONFIGURATIONS))
@@ -603,16 +614,17 @@ def test_every_configuration_with_a_downstream_divisor_derives(name):
         with pytest.raises(DegenerateInit, match=REFUSED[name]):
             derive_for(CONFIGURATIONS[name](), ADAM)
         return
-    d = derive_for(CONFIGURATIONS[name](), ADAM)
-    stated = {s.name for s in d.stated}
     if name.startswith("act-"):
+        stated = {s.name for s in _activation_statements(name)}
         # stated exactly where the activation's forward rows are upper bounds only
         fn = name[len("act-"):]
         rows = {how for key, (how, _) in attainment.attains_table().items()
                 if key[:2] == ("act", "forward") and key[4].split(":")[0] == fn}
         assert ("attained divisors" in stated) == (rows == {"upper_only"}), (fn, rows)
+        return
+    d = derive_for(CONFIGURATIONS[name](), ADAM)
     if name.startswith("delta_rule-"):
-        assert "attained divisors" in stated           # the unrolled read is an upper bound (CONTRACTED, SCORES)
+        assert "attained divisors" in {s.name for s in d.stated}  # the unrolled read is an upper bound
         uncertified = "linear_channel" in name
         assert any("(`EFFECTIVE_MEMORY`) is not certified" in i for i in d.issues) == uncertified, d.issues
         if uncertified:      # reported, not refused: the decay's own coefficients are still derived
@@ -645,7 +657,7 @@ def test_symmetric_input_lower_bounds_state_their_reading(fn):
     paired = {key[4].split(":")[0] for key, reading in positivity.READINGS.items() if reading is SYMMETRIC_ACT_INPUT}
     assert paired == {"gelu", "gelu_tanh", "silu", "relu6", "hardswish", "hardsigmoid"}
     assert {key[4].split(":")[0] for key in positivity.SYMMETRIC_READS} == paired - {"relu6"}
-    assert all((SYMMETRIC_ACT_INPUT in derive_for(_act(fn, before), ADAM).stated) == (fn == "relu6")
+    assert all((SYMMETRIC_ACT_INPUT in _activation_statements(_act_name(fn, before))) == (fn == "relu6")
                for before in _act_inputs(fn))
     if fn in paired:
         shifted = _divided(lambda g, h: g.act(g.offset(h, "shift", value=1.0), fn, "act"))
@@ -688,13 +700,13 @@ def op_signature(op) -> tuple:
             tuple(None if (tail := entry_tail(x)) is None else tail.law for x in op.inputs))
 
 
-def distinct_ops(ops) -> list:
+def distinct_ops(ops, defaults) -> list:
     """The first (op, graph) pair of each op signature and what the graph's resolved assumptions hold for the op's
     tensors and parameter (`Assumptions.held_for`: e.g. a depth-tied read's `coherent_averages` changes its rule's
     terms), in order."""
-    first, resolved = {}, {}
+    first = {}
     for op, graph in ops:
-        a = resolved.setdefault(id(graph), (graph, resolve_assumptions(graph, Assumptions())))[1]
+        a = _default_assumptions(graph, defaults)
         names = (op.output.name, *(t.name for t in op.inputs), *((op.param.name,) if op.param else ()))
         first.setdefault((op_signature(op), tuple(a.held_for(name) for name in names)), (op, graph))
     return list(first.values())
@@ -702,7 +714,9 @@ def distinct_ops(ops) -> list:
 
 @pytest.fixture(scope="module")
 def returned():
-    return rule_keys(distinct_ops((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops))
+    defaults = {}
+    ops = ((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops)
+    return rule_keys(distinct_ops(ops, defaults), defaults)
 
 
 def test_every_returned_term_is_attributed(returned):
@@ -781,16 +795,20 @@ def stated_by_kind():
     return found
 
 
-@pytest.mark.parametrize("key", sorted(ATTAINS), ids=lambda k: "/".join(map(str, k)))
+@pytest.mark.parametrize("key", sorted(ATTAINS.keys() | STREAMMIX_ATTAINS.keys()), ids=lambda k: "/".join(map(str, k)))
 def test_attains_entry_is_well_formed(key, stated_by_kind):
     kind, direction, source, term, role = key
     assert direction in DIRECTIONS and role
+    if key in STREAMMIX_ATTAINS:
+        value = STREAMMIX_ATTAINS[key]
+        assert ATTAINS[key] == value
+        assert value.partition(":")[0] in ("exact", "lower", "upper_only")
     if source == "passthrough":
         assert term == 0
     else:
         assert source in CLAIMS, f"unknown source claim {source}"
         claim = CLAIMS[source]
-        if claim.terms:
+        if claim.terms or key in STREAMMIX_ATTAINS:
             assert 0 <= term < len(claim.terms), f"{source} has no term {term}"
         else:       # a constant read of a claim with no terms names the claim whole, at 0 (`Symbolic.value`)
             assert term == 0 and claim.constants, f"{source} has no terms and no constants"
@@ -815,10 +833,10 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
         assert "part ii" not in detail
 
 
-def test_attains_counts_add_up():
-    counts = positivity.attains_counts()
-    assert sum(counts.values()) == len(ATTAINS)
-    assert all(counts[kind] > 0 for kind in ATTAIN_KINDS)
+def test_attains_counts_match_the_named_statuses():
+    expected = Counter(value.partition(":")[0].strip() for value in ATTAINS.values())
+    assert set(expected) == set(ATTAIN_KINDS)
+    assert positivity.attains_counts() == expected
 
 
 def test_known_cancellation_cases_are_upper_only():
@@ -1125,8 +1143,9 @@ def test_the_norm_backward_is_conditional_where_the_gradient_is_parallel_to_the_
     centred share |centre x|^2 / |x|^2 of u). With |w|^2, |a|^2 ~ chi^2_n (centre w: chi^2_{n-1}) in their bands: l2's
     falls like n^-2, rms / layer sit at the eps scale, all far below the uncorrelated reading's 1 - 2/n."""
     g = _contracted_scale_witness(kind, eps)
-    stated = {s.name for s in derive_for(g, SGD).stated}
-    _, sets = witnesses(lambda: derive_for(g, SGD))
+    d, sets = witnesses(lambda: derive_for(g, SGD))
+    stated = {s.name for s in d.stated}
+    del d
     rows = [row for found in sets for row in found.rows if row.op == "N"]
     keys = [key for key in ATTAINS if key[:3] == ("norm", "backward", f"{kind}_norm_backward")]
     read = {attainment.gated(key, attains(*key), lambda: row.holds) for row in rows for key in keys}

@@ -17,6 +17,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang.vocabulary import read_share
 from tensor_engine.model_zoo.models import deep_transformer, lookup_mlp, transformer
+from tests.cached import cache, deepcopy
 from tests.coherence import coherent
 from tests.patching import patch_claim
 from tests.tp_models import attention_graph
@@ -279,29 +280,29 @@ def test_coherent_init_claim_drives_the_rule(monkeypatch):
     assert rules.forward(op, [X], p, _CoherentCtx(every)) == [SIGMA + fi * F(3, 4) + X + K]
 
 
-# needs rule integration
+@cache
+def _transformer_derivation(tied):
+    from tensor_engine import ADAM, derive_for
+    return derive_for(deep_transformer(tied=tied), ADAM)
+
+
 def test_tied_head_is_derived_coherent():
     """The default is derived from the graph (provenance.init_coherence): a tied head reads its own embedding, so its
     init logits are O(1) (Tensor Programs limit: 2.27), not n^-1/2; an untied head stays CLT."""
-    from tensor_engine import ADAM, derive_for
-    from tensor_engine.model_zoo.models import deep_transformer
-    tied = derive_for(deep_transformer(tied=True), ADAM)
+    tied = _transformer_derivation(True)
     assert tied.assumptions.init_coherent == coherent(tied.graph, "unembed")
     assert tied.forward["unembed"] == Mono()
-    untied = derive_for(deep_transformer(), ADAM)
+    untied = _transformer_derivation(False)
     assert untied.assumptions.init_coherent == ()
     assert untied.forward["unembed"] == Mono.of(width=F(-1, 2))
 
 
-
 def test_evaluate_resolves_init_coherence_like_derive():
     """`solve.evaluate` with default assumptions derives init_coherent from the graph as `derive` does (one helper)."""
-    from tensor_engine import ADAM, derive_for
     from tensor_engine.solve import evaluate
-    from tensor_engine.model_zoo.models import deep_transformer
-    d = derive_for(deep_transformer(tied=True), ADAM)
-    e = evaluate(d.graph, {n: rules.ParamScales(r.sigma, r.mu) for n, r in d.params.items()}, rules.Assumptions(),
-                 d.factors)
+    d = _transformer_derivation(True)
+    scales = {n: rules.ParamScales(r.sigma, r.mu) for n, r in d.params.items()}
+    e = evaluate(deepcopy(d.graph), scales, rules.Assumptions(), d.factors)
     assert e.assumptions.init_coherent == coherent(e.graph, "unembed")
     assert e.forward["unembed"] == d.forward["unembed"] == Mono()
 
@@ -594,12 +595,11 @@ def test_an_untied_head_beside_depth_written_embeddings_reads_no_own_rows():
 
 def test_an_undiluted_tied_head_reads_its_own_rows_at_full_scale():
     """The tied transformer's head reads its embedding's own rows at its input's full scale: the coherent term alone."""
-    from tensor_engine import ADAM, derive_for
-    d = derive_for(deep_transformer(tied=True), ADAM)
+    d = _transformer_derivation(True)
     f = d.own_fractions["unembed"]
     assert f.fraction == ONE and d.forward["unembed"] == f.coherent and f.remainder.le(f.coherent)
     assert not [i for i in d.issues if "LINEAR_INIT_COHERENT" in i]
-    assert not derive_for(deep_transformer(tied=False), ADAM).own_fractions
+    assert not _transformer_derivation(False).own_fractions
 
 
 def test_a_split_readout_divided_by_a_later_op_derives():

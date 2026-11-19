@@ -111,17 +111,17 @@ def entry(name: str, builder: str, parse=lambda body: body):
     return read
 
 
-def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
+def payload(name: str, builder: str, args: tuple = (), sources=None, *, in_process=False) -> memoryview | bytes:
     """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
     ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
     in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
-    test run, only a test that requests the build declaring ``name`` reads it."""
+    test run, only a test that requests the build declaring ``name`` reads it. With ``in_process``, the caller supplies an
+    unpatched context and keys all the builder's inputs."""
     check_declared(name)
     module, function = builder.split(":")
     if ROOT is None:
         return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
     keyed = source_key() if sources is None else build_key(sources, None)
-    sources = default_sources() if sources is None else list(sources)
     key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
     folder = ROOT / "disk_cache"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -135,14 +135,19 @@ def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryvi
             fd, temp = tempfile.mkstemp(dir=folder)
             os.close(fd)
             listing = Path(f"{temp}.sources")
-            listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
             try:
-                done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
-                                       builder, json.dumps(args), temp], cwd=REPO,
-                                      stderr=subprocess.PIPE, text=True,
-                                      env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
-                if done.returncode:
-                    raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+                if in_process:
+                    body = getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+                    Path(temp).write_bytes(hashlib.sha256(body).hexdigest().encode() + body)
+                else:
+                    paths = default_sources() if sources is None else sources
+                    listing.write_text(json.dumps([str(p.resolve()) for p in paths]))
+                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                           builder, json.dumps(args), temp], cwd=REPO,
+                                          stderr=subprocess.PIPE, text=True,
+                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                    if done.returncode:
+                        raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
                 # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)
                 os.replace(temp, path)
             finally:

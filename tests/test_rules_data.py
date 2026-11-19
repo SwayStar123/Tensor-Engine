@@ -1,6 +1,7 @@
 """The versioned rules interchange is lossless and contains no Python-only values."""
 import json
 import math
+from copy import deepcopy
 from dataclasses import replace
 
 import pytest
@@ -24,6 +25,7 @@ from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
 
 from tensor_engine.model_zoo.models import hdit_graph, mlp
+from .cached import cache
 from .patching import patch_depth_coherence
 from tensor_engine.model_zoo.torch_models import GPT, MLP
 
@@ -119,11 +121,22 @@ def test_unsound_quantities_reach_the_export_and_load_back():
     assert load_rules(data).unsound == derivation.unsound
 
 
-def test_crossovers_reach_the_export_and_load_back():
+@cache
+def _head_crossover_case():
     from tests.test_crossovers import head
     derivation = derive_for(head(), ADAM)
-    rules = parameterize(derivation, ADAM)
-    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    return derivation, parameterize(derivation, ADAM)
+
+
+@cache
+def _head_crossover_export():
+    derivation, rules = _head_crossover_case()
+    return json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
+
+
+def test_crossovers_reach_the_export_and_load_back():
+    derivation, _ = _head_crossover_case()
+    data = _head_crossover_export()
     head_delta = next(e for e in data["crossovers"] if (e["quantity"], e["name"]) == ("delta", "head"))
     split = next(c for c in head_delta["crossovers"] if c["claim"] == "propagation_split")
     assert (split["leading"], split["dropped"], split["unit"]) == ("1", "1/2", ["share"])
@@ -939,10 +952,9 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
 
 
 def test_an_infinite_crossover_survives_strict_json():
-    """A crossover past the float range (`crossover._ratio`) exports as "inf"; strict JSON (no Infinity) loads it back."""
-    from tests.test_crossovers import head
-    derivation = derive_for(head(), ADAM)
-    rules = parameterize(derivation, ADAM)
+    """An infinite crossover exports as "inf" and survives a strict JSON round trip."""
+    clean, rules = _head_crossover_case()
+    derivation = replace(clean, crossovers=clean.crossovers.copy())
     key = ("delta", "head")
     derivation.crossovers[key] = tuple(replace(c, crossover=math.inf) for c in derivation.crossovers[key])
     data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}),
@@ -953,10 +965,7 @@ def test_an_infinite_crossover_survives_strict_json():
 
 
 def test_a_malformed_crossover_ratio_is_rejected():
-    from tests.test_crossovers import head
-    derivation = derive_for(head(), ADAM)
-    data = json.loads(json.dumps(export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
-                                              base_sizes={"width": 32})))
+    data = deepcopy(_head_crossover_export())
     data["crossovers"][0]["crossovers"][0]["crossover"] = "foo"
     with pytest.raises(ValueError, match="malformed ratio"):
         load_rules(data)
