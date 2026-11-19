@@ -728,7 +728,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     if isinstance(step, bool) or not isinstance(step, int) or step < 1:
         raise ValueError("measurement requires a positive integer selected step")
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
-    optimizer = optimizer.with_base(eps=base_eps / seq)
+    run = optimizer.with_base(eps=base_eps / seq)       # the executed base (the derivation reads no base)
     if derivation is None:
         graph = at_measurement(graph, base, base_depth, batch=batch, seq=seq)
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
@@ -736,7 +736,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     first = optimizer if step == 1 and positions.get(axis) == 0 else None
     lifted = rank_one_lifts(d, axis, first) if first is not None else {}
     counted = counted_uses(d, optimizer, lifted)
-    rules = parameterize(d, optimizer, gauge)
+    rules = parameterize(d, run, gauge)
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
         rules = edit_rules(rules)
@@ -754,7 +754,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
-            opt = EngineOptimizer(param_groups(model, base_lr, optimizer=optimizer))
+            opt = EngineOptimizer(param_groups(model, base_lr, optimizer=run))
 
             def batch_and_targets():
                 inputs = _inputs(graph, shape, batch, T)
