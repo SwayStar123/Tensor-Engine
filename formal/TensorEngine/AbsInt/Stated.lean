@@ -9,7 +9,7 @@ def statedTable : List (String × List String) :=
    ("concat", ["input-proportional consumer update"]),
    ("contract", ["product change moments"]),
    ("delta_rule", ["uncorrelated scores", "effective memory", "first-order change", "integrable normalised read"]),
-   ("depth_read", ["uncorrelated depth sources", "query update as a readout", "norm eps dominance"]),
+   ("depth_read", ["query update as a readout", "norm eps dominance"]),
    ("dropout", ["fresh masks", "mask-independent gradient"]),
    ("feature_reduce", ["feature-reduction trained-change coherence"]),
    ("feature_softmax", ["spread feature softmax"]),

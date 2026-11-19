@@ -9,6 +9,8 @@
   its gradient sums over the blocks (`solve._repeated_reads`), measured along depth;
 * `roles.blocks`: per-layer ops inside a block that do not read the stream are repeated with the block.
 """
+import re
+
 import pytest
 import torch
 import torch.nn as nn
@@ -93,18 +95,19 @@ def _weight(stack) -> Mono:
     return weight
 
 
-def test_zero_query_read_is_the_stacks_state_over_n():
+def test_a_read_is_the_stacks_state_over_n():
     """Zero query: exactly uniform weights, so a read is the stack's state (the sum of its entries) over n and the
-    partial's share 1/n. A random query: the weights depend on the sources, the read is bounded by the state."""
+    partial's share 1/n. A random query whose logits are required O(1) keeps every weight within a constant of 1/n
+    (claims.DEPTHMIX_SPREAD_WEIGHTS (1)): the same read."""
     g, s, b, h = _small_stack()
     op = h.producer
     ctx = _Ctx()
     state, partial = n(1), n(-1)
-    assert rules.forward(op, [state, partial], rules.ParamScales(None, n(-1)), ctx) == [state + _weight(s),
-                                                                                        partial + _weight(s)]
-    random = rules.ParamScales(n(-0.5), n(-1))      # a random query: the weights depend on the sources (convex bound)
-    assert rules.forward(op, [Mono(), Mono()], random, ctx) == [Mono(), Mono()]
-    assert ctx.required and "logits are O(1) at init" in ctx.required[-1][1]
+    mean = [state + _weight(s), partial + _weight(s)]
+    assert rules.forward(op, [state, partial], rules.ParamScales(None, n(-1)), ctx) == mean
+    assert ctx.required == []
+    assert rules.forward(op, [state, partial], rules.ParamScales(n(-0.5), n(-1)), ctx) == mean
+    assert [why for _, why in ctx.required] == ["read: the mixture's logits are O(1) at init"]
 
 
 def test_read_change_is_its_sources_change_over_n_whatever_the_depth_coherence(monkeypatch):
@@ -123,17 +126,13 @@ def test_read_change_is_its_sources_change_over_n_whatever_the_depth_coherence(m
 
 
 def test_depth_push_structural_tie_selects_the_stated_prop_policy():
-    """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise. Tied
-    blocks' uniform reads average stack entries every layer writes through the tied weights: read as coherent averages
-    (stated). The push sums the blocks' PROP changes over depth with the selected coherence, and its entries at init:
-    a CLT sum untied, coherent tied (`depth_push.depth_share`)."""
+    """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise. The
+    push sums the blocks' PROP changes over depth with the selected coherence, and its entries at init: a CLT sum
+    untied, coherent tied (`depth_push.depth_share`)."""
     def tied_graph(random_queries):
         g = attnres_graph(zero_init=not random_queries)
         g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
         return g
-    uniform = derive_for(tied_graph(False), ADAM)
-    assert uniform.assumptions.coherent_averages == ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1", "read_out")
-    assert "coherent averages" in {s.name for s in uniform.stated}
     untied, tied = derive_for(attnres_graph(zero_init=False), ADAM), derive_for(tied_graph(True), ADAM)
     assert untied.assumptions.depth_tied == ()
     assert tied.assumptions.depth_tied == ("push",)
@@ -159,20 +158,13 @@ def _tied_attnres():
 
 
 def test_zero_query_reads_of_a_tied_stack_read_its_state_over_n():
-    """A depth-tied stack's entries meet at init (`Assumptions.coherent_averages`), which the push reads (a coherent
-    sum within the start); a zero-query read is the state over n whether its entries meet or not."""
+    """A depth-tied stack's entries are one vector in every block, which the push reads (a coherent sum within the
+    start, `depth_push`); a zero-query read is the state over n whether the entries are tied or not."""
     tied, untied = (derive_for(g, ADAM) for g in (_tied_attnres(), attnres_graph()))
-    assert (untied.assumptions.coherent_averages, tied.assumptions.depth_tied) == ((), ("push",))
+    assert (untied.assumptions.depth_tied, tied.assumptions.depth_tied) == ((), ("push",))
     for name in ("read_attn0", "read_mlp1", "read_out"):
-        assert untied.forward[name] == tied.forward[name] == tied.forward["stack"] + _weight(tied.graph.tensors["stack"])
-    g, s, b, h = _small_stack(partial=True)
-    x, p = Mono.of(width=1), Mono.of(width=-1)
-    reads = []
-    for averages in ((), (h.name,)):
-        ctx = _Ctx()
-        ctx.assumptions = Assumptions(coherent_averages=averages)
-        reads.append(rules.forward(h.producer, [x, p], rules.ParamScales(None, None), ctx))
-    assert reads == [[x + _weight(s), p + _weight(s)]] * 2
+        state = tied.forward["stack"] + _weight(tied.graph.tensors["stack"])
+        assert untied.forward[name] == tied.forward[name] == state
 
 
 def test_query_update_moves_the_weights_like_a_readout():
@@ -231,9 +223,10 @@ def test_push_sums_the_blocks_changes_by_channel_into_the_stacks_state(monkeypat
 
 @pytest.mark.parametrize("tied", [False, True])
 def test_push_requires_the_entries_summed_over_depth_within_the_start(tied):
-    """At init the L entries add as a residual's branches (`residual.summed_forward`): a CLT sum (uncorrelated entries,
-    `depth_push.UNCORRELATED`), or coherent where the writes are depth-tied, which must stay within the stack's start;
-    the stack keeps the start's scale."""
+    """At init the entries summed coherently over depth must stay within the stack's start (a read's re-weighting sums
+    them so, `depth_read.QUERY_UPDATE`), and as a residual's branches (`residual.summed_forward`): a CLT sum
+    (uncorrelated entries, `depth_push.UNCORRELATED`), or coherent where the writes are depth-tied. The stack keeps the
+    start's scale."""
     g, s, b, h = _small_stack()
     push = g.depth_push(s, b, "push").producer
     depth = s.producer.attrs["depth"]
@@ -241,8 +234,9 @@ def test_push_requires_the_entries_summed_over_depth_within_the_start(tied):
     ctx.assumptions = Assumptions(depth_tied=("push",) if tied else ())
     start, entry = Mono(), n(-1)
     assert rules.forward(push, [start, entry], None, ctx) == [start]
-    summed = rules.aligned_gain(depth, rules.Coherence.ALIGNED if tied else rules.Coherence.INDEPENDENT)
-    assert [e for e, _ in ctx.required] == [entry + summed - start]
+    coherent = rules.aligned_gain(depth, rules.Coherence.ALIGNED)
+    summed = coherent if tied else rules.aligned_gain(depth, rules.Coherence.INDEPENDENT)
+    assert [e for e, _ in ctx.required] == [entry + coherent - start, entry + summed - start]
 
 
 def test_the_reads_gradient_sums_over_its_copies_in_later_blocks():
@@ -311,12 +305,20 @@ def test_graph_model_runs_the_stack_once_per_block_and_predicts_the_read():
 GRAPH_EPS = {"ln_attn0", "ln_attn1", "ln_mlp0", "ln_mlp1", "ln_f", "read_mlp0", "read_attn1", "read_mlp1"}
 
 
+DEGENERATE = re.compile(r"degenerate: norm (\S+) reads its input (\S+) below its own O\(1\) scale on the ray depth=1: ")
+
+
 def eps_notes(d) -> set[str]:
-    """The ops of d's eps crossovers, which must all be along depth (and d has no issue): every norm reads the stack's
-    state over n (L^-1 at init), every partial sum's key a sum of branch outputs (L^-1), whose second moment a fixed
-    eps outgrows."""
+    """The ops of d's eps crossovers, which must all be along depth: every norm reads the stack's state over n (L^-1 at
+    init), every partial sum's key a sum of branch outputs (L^-1), whose second moment a fixed eps outgrows. d's only
+    issues are the norms reading a depth read reported degenerate on the depth ray (the read vanishes there:
+    `desiderata.regimes`, a norm over a vanishing input)."""
     found = d.eps_crossovers()
-    assert d.issues == [] and {axis for _, axis in found} <= {"depth"}, (d.issues, found)
+    assert {axis for _, axis in found} <= {"depth"}, found
+    reading = {(op.output.name, op.inputs[0].name) for op in d.graph.ops
+               if op.kind == "norm" and op.inputs[0].producer.kind == "depth_read"}
+    degenerate = [DEGENERATE.match(issue) for issue in d.issues]
+    assert all(degenerate) and {m.groups() for m in degenerate} == reading and len(degenerate) == len(reading), d.issues
     return {tensor for tensor, _ in found}
 
 

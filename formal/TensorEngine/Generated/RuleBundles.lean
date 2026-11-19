@@ -132,7 +132,7 @@ def forced_response_exact_identity : Prop :=
 
 /-- If ||A_l^(L) - I|| <= K L^p with fixed K >= 0 and p <= -1, the forced response is bounded by sqrt(2) exp(K), uniformly in L, and has relative depth exponent zero.
     Used by: primitives.residual.GROWN_RESPONSE (the relative PROP_GROWN response accumulated through a stream).
-    Read by (generated): primitives.residual.Residual.rule_set.delta. -/
+    Read by (generated): primitives.residual.Residual.rule_set.delta, primitives.depth_push.DepthPush.rule_set.delta. -/
 def forced_response_near_identity_identity : Prop :=
   ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
       (A : ℕ → ℕ → E →L[ℝ] E) {K p : ℝ}, 0 ≤ K → p ≤ -1 →

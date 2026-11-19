@@ -7,8 +7,8 @@ open ProbabilityTheory
 namespace TensorEngine
 
 /-- A softmax mixture over n >= 1 sources with logits w . u_s and a zero pseudo-query w = 0 has, exactly, weights alpha_s = 1 / n for every source s (exp(0) / (n exp(0))), whatever the keys u_s, so the read sum_s alpha_s v_s is the mean (1 / n) sum_s v_s of its sources. Exponent reading with n = N^sources: each weight's scale is -sources.
-    Used by: the depth_read primitive (its weights at a zero pseudo-query: the gradient each read sends to each source, the weight of the in-block partial sum) and the depth stack's change, that of its uniform mixture over its entries (depth_stack, depth_push: each entry's change counts 1/n).
-    Read by (generated): primitives.depth_stack.DepthStack.rule_set.delta, primitives.depth_push.DepthPush.rule_set.delta, primitives.depth_read.DepthRead.rule_set.forward, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.backward, primitives.depth_read.DepthRead.rule_set.param_activation. -/
+    Used by: the depth_read primitive at a zero pseudo-query: its forward and change (the stack's state, the sum of its entries, and the in-block partial sum, each over n) and the gradient each read sends to each source.
+    Read by (generated): primitives.depth_read.DepthRead.rule_set.forward, primitives.depth_read.DepthRead.rule_set.delta, primitives.depth_read.DepthRead.rule_set.backward, primitives.depth_read.DepthRead.rule_set.param_activation. -/
 def depthmix_uniform_weights_identity : Prop :=
   ∀ (n d : ℕ) (w : Fin d → ℝ) (u v : Fin n → Fin d → ℝ), 0 < n →
     (∀ i, w i = 0) →
@@ -21,8 +21,7 @@ def depthmix_uniform_weights_scaling : Prop :=
   ∀ (N k : ℝ), 0 < N → 1 / N ^ k = N ^ ((-1 : ℝ) * k)
 
 /-- The mean of m sources v_s in L^2 that are pairwise uncorrelated (E[v_s v_t] = 0 for s != t; no independence and no mean zero needed beyond that) has, exactly, E[((1/m) sum_s v_s)^2] = (1/m^2) sum_s E[v_s^2]. So n sources of second moment at most X^2 contribute at most X^2 / n and one further source of second moment P^2 contributes P^2 / m^2 (m ~ n). Exponent reading with n = N^sources, X = N^x (the stack's entries) and P = N^p (one extra source, the in-block partial sum): max(x - sources/2, p - sources), the square root of n X^2 / n^2 + P^2 / n^2. When the sources are not uncorrelated (e.g. a shared component, or weights correlated with the sources) the mean can be as large as the sources (`depthmix_convex_bound`).
-    Used by: the depth_read primitive's forward at a zero pseudo-query: the mean of its sources (the stack's entries and the in-block partial sum), pairwise uncorrelated at init.
-    Read by (generated): primitives.depth_read.DepthRead.rule_set.forward. -/
+    Used by: no rule: DepthRead.predict, the executor's RMS prediction of a zero-query read (the mean of its sources, pairwise uncorrelated at init, depth_push.UNCORRELATED). -/
 def depthmix_mean_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m : ℕ) (v : Fin m → Ω → ℝ),
@@ -37,7 +36,7 @@ def depthmix_mean_scaling : Prop :=
       = (N ^ ((1 : ℝ) * ξ + ((-1 : ℝ) / 2) * k)) ^ 2 + (N ^ ((1 : ℝ) * ρ + (-1 : ℝ) * k)) ^ 2
 
 /-- Softmax weights alpha_s(a) = exp(a_s) / sum_t exp(a_t) over n >= 1 sources: (1) if every logit has |a_s| <= M then e^{-2M} / n <= alpha_s <= e^{2M} / n (spread over the sources); (2) for any logits a and a change b with every |b_s| <= M, |alpha_s(a + b) - alpha_s(a)| <= alpha_s(a) 2 M e^{2M} (the ratio alpha_s(a + b) / alpha_s(a) lies in [e^{-2M}, e^{2M}], and e^{2M} - 1 <= 2 M e^{2M}). Exponent reading with weights of scale 1/n (n = N^sources, spread) and a logit change M = N^dl, dl <= 0: each weight changes by dl - sources.
-    Used by: the depth_read primitive: the change of its weights when its logits change (the pseudo-query's update), and its weights with bounded logits (spread over the sources).
+    Used by: the depth_read primitive: the change of its weights when its logits change (the pseudo-query's update), and its weights with bounded logits, within a constant of 1/n (a random pseudo-query's forward).
     Read by (generated): primitives.depth_read.DepthRead.rule_set.delta. -/
 def depthmix_spread_weights_identity : Prop :=
   ∀ (n : ℕ) (a b : Fin n → ℝ) (M : ℝ), 0 < n → 0 ≤ M →
@@ -53,8 +52,7 @@ def depthmix_spread_weights_scaling : Prop :=
   ∀ (N l k : ℝ), 0 < N → N ^ l / N ^ k = N ^ ((1 : ℝ) * l + (-1 : ℝ) * k)
 
 /-- For weights alpha_s >= 0 with sum_s alpha_s <= 1 and vectors x_s in R^d (pathwise, any weights and vectors): ||sum_s alpha_s x_s||^2 <= sum_s alpha_s ||x_s||^2 (Cauchy-Schwarz with the weights), so if every ||x_s||^2 <= D then ||sum_s alpha_s x_s||^2 <= D: a convex combination is no larger than its largest part. Tight when the parts agree (coherent), loose by up to n^-1/2 for n uncorrelated parts with deterministic weights (`depthmix_mean`). Exponent reading with every part of scale N^x (per position; for random weights, a bound on every part at each position): the combination's scale is at most x.
-    Used by: the depth_read primitive's forward with a random (non-zero) pseudo-query, whose weights depend on the sources, or a zero one over sources that meet (`Assumptions.coherent_averages`): the read is no larger than its largest source.
-    Read by (generated): primitives.depth_read.DepthRead.rule_set.forward. -/
+    Used by: no rule: the depth_read primitive reads a random pseudo-query's mixture as the stack's state over n (`depthmix_spread_weights` (1)). -/
 def depthmix_convex_bound_identity : Prop :=
   ∀ (n d : ℕ) (α : Fin n → ℝ) (x : Fin n → Fin d → ℝ) (D : ℝ),
     (∀ s, 0 ≤ α s) → ∑ s, α s ≤ 1 → (∀ s, ∑ j, (x s j) ^ 2 ≤ D) → 0 ≤ D →

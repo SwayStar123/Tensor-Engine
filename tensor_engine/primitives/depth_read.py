@@ -9,9 +9,9 @@ the current block's partial sum (``partial``, one more source), with a learned p
 large source cannot dominate the weights), values the raw sources. With n = the stack's depth sources:
 
 * forward: at a zero query the weights are exactly 1/n (claims.depthmix_uniform_weights), so a read is the stack's
-  state (the sum of its entries, a residual stream: `depth_push`) over n, the partial at 1/n. A random query makes the
-  weights depend on the sources: then the convex bound, the state's scale bounding every source
-  (claims.depthmix_convex_bound), with logits O(1) required.
+  state (the sum of its entries, a residual stream: `depth_push`) over n, the partial at 1/n. A random query's logits
+  must be O(1): its weights are then within a constant of 1/n (claims.depthmix_spread_weights), so the read is at most
+  a constant times its sources' sum over n, which the entries' coherent depth bound keeps within the state's.
 * change: sum_s alpha_s dv_s + sum_s dalpha_s v_s. Over the stack's entries the first is the state's change over n
   (spread weights change it by a constant, claims.depthmix_spread_weights); the partial sum adds its change times its
   weight 1/n. The second is the weights' change from the logits' change dl (the query's update on the unit keys, as a

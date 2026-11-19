@@ -1972,10 +1972,9 @@ def _assert_mutation_seen(kind, rule, sign, runs):
 # Mutations left silent and unexplained, each a finding (docs/findings.md): strict, so a case that gains the power
 # fails here until its entry is removed.
 UNSEEN_MUTATIONS = {
-    ("depth_stack", "backward", 1): "the declared deviation on the embedding's gradient, depth_stack's backward L^1/2 "
-                                    "too small (findings_log 2026-11-06), absorbs the shift",
-    ("depth_stack", "backward", -1): "the declared deviation on the embedding's gradient, depth_stack's backward L^1/2 "
-                                     "too small (findings_log 2026-11-06), absorbs the shift",
+    ("depth_push", "delta", -1): "the stack's change is its start's (the embedding's, O(1)) as much as the blocks' "
+                                 "summed changes: lowering the latter leaves the state's change, and every checked "
+                                 "exponent, where it was",
     ("feature_reduce", "backward", -1): "the shifted gradient exponent stays within the allowance and margin: the "
                                         "case needs of the order of 400 seeds (10 now) to tell n^1/2 on it",
     ("score_bias", "delta", -1): "the derivation changes but no checked exponent moves",

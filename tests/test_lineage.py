@@ -511,17 +511,18 @@ def test_a_branch_reading_the_multi_stream_without_a_fresh_weight_is_correlated(
                              "'embed' at more than one coordinate along it")
 
 
-def test_a_depth_read_of_its_own_stack_s_entry_is_correlated():
+def test_a_depth_push_of_an_entry_built_from_its_stack_s_start_is_correlated():
+    """A push adds its entry to the stack's state as a residual adds its branch (`depth_push`): an entry built from the
+    stack's start reads it at the same coordinates."""
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
     g = Graph()
     d, vocab = g.dim("d", width=1), g.dim("vocab")
     x = g.linear(g.input("tokens", vocab), d, "embed")
-    g.loss(g.linear(g.depth_read(g.depth_stack(x, "stack", depth=Mono.of(depth=1)), "read",
-                                 partial=g.act(x, "tanh", name="act")), vocab, "head"))
+    stack = g.depth_push(g.depth_stack(x, "stack", depth=Mono.of(depth=1)), g.act(x, "tanh", name="act"), "push")
+    g.loss(g.linear(g.depth_read(stack, "read"), vocab, "head"))
     (found,) = correlated_operands(g)[0]
-    assert str(found) == _correlated("read", "depth_read", "stack", "act", "embed") + _coherent("depth")
-    assert found.growing == ("depth",) and found.derived
+    assert str(found) == _correlated("push", "depth_push", "stack", "act", "embed") and not found.uncorrelated
 
 
 def _block_stack(tied: bool = False, shared: bool = False):
@@ -833,28 +834,6 @@ def test_disjoint_rows_of_a_tied_projection_contract_as_a_clt_sum():
     assert derive_for(g, ADAM).forward["scores"] == Mono.of(width="-1/2")
 
 
-def test_a_read_zeroed_by_the_derivation_s_init_is_an_average():
-    """A read built with a random query but zeroed by ``derive(init=...)`` averages: over entries every layer writes
-    through tied weights, coherently; its scale is then the stack's state over n (claims.depthmix_uniform_weights), not
-    the convex bound of the state a random query reads."""
-    from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
-    from tensor_engine.exponents import Mono
-    from tensor_engine.graph import Graph
-    g = Graph()
-    vocab, d, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("d_ff", width=1)
-    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack", depth=Mono.of(depth=1))
-    m = g.norm(g.depth_read(stack, "read0", zero_init=False), "ln0")
-    stack = g.depth_push(stack, g.linear(g.act(g.linear(m, d_ff, "W_up"), "gelu", name="act"), d, "W_down"), "push")
-    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out", zero_init=False), "ln_f"), vocab, "unembed"))
-    g.tie_depth("W_up", "W_down", "ln0", "read0")
-    random = derive_for(g, ADAM)
-    assert random.assumptions.coherent_averages == ()        # random queries: convex bounds
-    zeroed = derive_for(g, ADAM, init={"read0": "zero", "read_out": "zero"})
-    (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=g.tensors["stack"].producer.attrs["depth"])
-    assert zeroed.assumptions.coherent_averages == ("read0", "read_out")
-    assert zeroed.forward["read0"] == random.forward["read0"] + weight
-
-
 def test_a_pretrained_sign_flip_does_not_make_a_contraction_a_clt_sum():
     """a(x^2) . b(x^2): odd under a and b, symmetries of a random init but not of pretrained weights' law."""
     def scores(**options):
@@ -869,14 +848,15 @@ def test_a_pretrained_sign_flip_does_not_make_a_contraction_a_clt_sum():
     assert scores(pretrained=True) == (True, "operands read pretrained a.weight, pretrained b.weight")
 
 
-def test_a_uniform_read_of_a_stack_every_layer_writes_through_tied_weights_is_coherent():
-    """A depth read averages its stack's entries: with the block's weights tied over depth every layer writes one source
-    into them, so the uniform average is coherent. The derivation reads that coherence where the entries are summed into
-    the stack's state, at the push (`depth_push`: depth-tied, a coherent sum; untied, a CLT sum); a read is that state
-    over n either way."""
+def test_a_stack_every_layer_writes_through_tied_weights_carries_the_tied_weights():
+    """With the block's weights tied over depth every layer writes one source into the stack: the push's pair (the
+    state and the new entry) reads it at the same coordinates, and the derivation reads the L entries as one vector,
+    a coherent sum within the start (untied: a CLT sum, `depth_push.UNCORRELATED`); a read is the state over n
+    either way."""
     from tensor_engine import primitives
     from tensor_engine.exponents import Mono
     from tensor_engine.graph import Graph
+    from tensor_engine.primitives.depth_push import UNCORRELATED
     g = Graph()
     vocab, d, d_ff = g.dim("vocab"), g.dim("d", width=1), g.dim("d_ff", width=1)
     stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack", depth=Mono.of(depth=1))
@@ -886,12 +866,10 @@ def test_a_uniform_read_of_a_stack_every_layer_writes_through_tied_weights_is_co
     assert correlated_operands(g)[0] == []
     untied = derive_for(g, ADAM)
     g.tie_depth("W_up", "W_down", "ln0", "read0")
-    found = {c.op: str(c) for c in correlated_operands(g)[0]}
-    assert found["read0"] == ("read0: depth_read reads the entries of stack over its stream's layers as independent at "
-                              "init, but every layer writes 'W_down'" + _coherent("depth"))
+    assert [str(c) for c in correlated_operands(g)[0]] == [_correlated("push", "depth_push", "stack", "W_down", "W_down")]
     tied = derive_for(g, ADAM)
-    assert (untied.assumptions.coherent_averages, tied.assumptions.coherent_averages) == ((), ("read0", "read_out"))
     assert (untied.assumptions.depth_tied, tied.assumptions.depth_tied) == ((), ("push",))
+    assert (UNCORRELATED in untied.stated, UNCORRELATED in tied.stated) == (True, False)
     push = g.tensors["push"].producer
     for d, summed in ((untied, Mono.of(depth="1/2")), (tied, Mono.of(depth=1))):       # the L entries: CLT, coherent
         assert primitives.of(push).depth_share(push, d).init == d.forward["W_down"] + summed

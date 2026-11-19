@@ -19,15 +19,15 @@ from ..assumptions import Stated
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from ..rulelang import ONE_, G, Cat, Change, Do, If, Input, Let, Need, Ref, Require, Str, Sub, Sum, SumGains, Var
+from ..rulelang import ONE_, Attr, G, Cat, Change, Do, If, Input, Let, Ref, Require, Str, Sub, Sum, SumGains
 from ..rulelang import semantics
 from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, Primitive, Sums, backward_sum,
                    gradient_formed, own_sum, same_axes)
 from .dependence import Gather
-from .depth_stack import DepthStack, _count_key, stack_start
+from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
 from .residual import GROWN_RESPONSE_READ, grown_response, summed_forward, summed_share
 
-STACK, ENTRY, DEPTH = Input(0), Input(1), Need(Var("stack_depth"), "the stream's depth")
+STACK, ENTRY, DEPTH = Input(0), Input(1), Attr("depth")         # the stack's blocks (`Primitive.depth_rules`)
 PUSHED = dict(stream=STACK, factor=ONE_, depth=DEPTH, branch=ENTRY)     # the stack's start plus the entries over depth
 
 UNCORRELATED = Stated(
@@ -73,7 +73,7 @@ class DepthPush(Gather, Primitive):
         if start.kind != DepthStack.kind:
             raise ValueError(f"{name}: depth_push needs a depth stack (graph.depth_stack), not {stack.name}")
         graph._same(stack, entry)
-        return graph._op(DepthPush.kind, (stack, entry), stack.dims, name)
+        return graph._op(DepthPush.kind, (stack, entry), stack.dims, name, depth=stack_depth(stack))
 
     def capture_law(self, op, laws, scales):
         return join_scaled(laws, [scales[t.name] for t in op.inputs])
