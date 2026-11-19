@@ -1,0 +1,287 @@
+Model: Fable 5.2 (`claude-fable-5-2`)
+
+# NORM_STATISTIC_AT_MEAN: the exact 1/n term, and what the ln_f miss really is
+
+Labels: **proved** (argument given, hypotheses stated), **heuristic** (derived, not rigorous), **numerical** (numpy,
+scripts beside this file: `norm_check.py`, `lnf_check.py`, `gated_check.py`). Nothing here was run through the engine
+(no derivation, no pytest), so every statement about what the engine *predicts* is read from its code, not executed.
+
+## 0. Verdicts
+
+1. The 1/n term of the norm backward is closed form in the kurtosis alone, and the "covariance of each entry's
+   backward factor with its own square" is not an extra unknown: by exchangeability it equals a covariance with m
+   (§1, **proved**). The at-mean reading is low by the relative factor (κ − 1) r² / n, r = E m / (E m + ε); the 1/n²
+   term needs the sixth moment (§2).
+2. That term does **not** explain the ln_f miss. ln_f's gain gradient does not read 1/(m + ε) at all (at ε → 0 the
+   output statistic is fixed, |ŷ|² = n exactly). The miss is the **population gradient of the logit scale**:
+   Σ_i γ_i ∂L/∂γ_i = ⟨z, ∂L/∂z⟩ has a Stein mean s²(1 − E|p|²) per use that adds coherently over the K = B·T uses.
+   The closed form gives predicted / measured 0.41 (8×16) and 0.56 (2×32) under Adam and 0.21 (8×16) under SGD,
+   against the recorded 0.41–0.55 and 0.20 (§4, mean **proved**, ratios **heuristic + numerical**).
+3. `_gated_mix` has no norm on the path of E_gate / embed / head. Its 1.22–1.23 is √(π/2) = 1.2533: a product's
+   backward is a product of two Gaussians sharing one draw over a token's uses, E|ab| = (2/π) σ_a σ_b, read as one
+   Gaussian (§5, **heuristic + numerical**). The head's 0.85 is not diagnosed.
+4. Engine rule (§6): one factor in `expected`, one corrected `xhat`, and a `population_gradient` mean on the norm
+   gain's `GradientLaw`. What stays stated is narrower (§7).
+
+## 1. Exact finite-n identities
+
+Setup. x ∈ Rⁿ, m = (1/n) Σ x_j², ρ² = m + ε, y = x/ρ, t = m/(m + ε) = |y|²/n. Cotangent u = ∂L/∂y.
+RMSNorm backward: dx_i = (u_i − y_i ⟨y, u⟩ / n) / ρ.
+
+**P1 (proved; algebra).** If u is independent of x with E u = 0, E u uᵀ = I, then
+
+    E[dx_i² | x] = (1 − y_i² (2 − t)/n) / (m + ε),   mean over i: (1 − t(2 − t)/n) / (m + ε) =: Φ(m),
+    Φ(m) = (1 − 1/n)/(m + ε) + (ε²/n)/(m + ε)³        (since t(2 − t)/(m + ε) = 1/(m + ε) − ε²/(m + ε)³).
+
+LayerNorm (x̃ = x − mean, m_c = (1/n) Σ x̃_j², y = x̃/ρ, dx = P(u − y⟨y, u⟩/n)/ρ, P the centring projection):
+mean over i is (1 − 1/n − t(2 − t)/n)/(m_c + ε) = Φ_c(m_c) = (1 − 2/n)/(m_c + ε) + (ε²/n)/(m_c + ε)³.
+These are the claims `rms_norm_backward_lower_init` / `layer_norm_backward_lower_init` the code already uses.
+
+**P2 (proved; exchangeability, no independence needed).** If (x_1..x_n) is exchangeable, then for every measurable φ
+with the expectations finite
+
+    E[x_i² φ(m)] = E[m φ(m)],   so   Cov(φ(m), x_i²) = Cov(φ(m), m).
+
+Proof: E[x_i² φ(m)] is the same for every i; average over i. ∎ The same holds for x̃_i² and m_c.
+Consequences, all exact at finite n:
+
+- E[dx_i²] = E Φ(m): the per-entry backward factor F_i = 1/(m + ε) − x_i²(2 − t)/(n(m + ε)²) has E F_i = E Φ(m).
+- Cov(1/(m + ε), x_i²) = Cov(1/(m + ε), m): the covariance the premise calls underived is m's own, exactly.
+  Only F_i's second part times x_i² (E[x_i⁴ ψ(m)], a fourth-order reading of one entry) is not a function of
+  m alone; it enters at O(1/n) of an O(1/n) term (P5 treats the fourth moment).
+- The gain gradient's input: E y_i² = E t (exact), not t(E m).
+
+So the premise's "not derived" piece is derived: for the second moments the engine reads (ms of dx, ms of ŷ), every
+own-square covariance collapses to the law of m. What genuinely needs more than m's law is a fourth-order reading
+of one entry (the output kurtosis, P5).
+
+**P3 (proved; Fubini, all terms positive). Exact finite-n expectation for independent entries.** With
+L_j(a) = E exp(−a x_j²) and 1/(m + ε)^k = (1/Γ(k)) ∫₀^∞ s^(k−1) e^(−(m+ε)s) ds:
+
+    E Φ(m) = ∫₀^∞ [(1 − 1/n) + ε² s² / (2n)] e^(−εs) Π_j L_j(s/n) ds          (i.i.d.: L(s/n)ⁿ)
+    E[x_i² (m + ε)^(−k)] = (1/Γ(k)) ∫₀^∞ s^(k−1) e^(−εs) (−L_i'(s/n)) Π_{j≠i} L_j(s/n) ds
+
+A one-dimensional quadrature over the *assumed entry law* (CLAUDE.md allows it), valid for non-identical entries
+too, with the own-square covariance exact (second line). ε = 0 is finite iff L(a)ⁿ is integrable, i.e. for a density
+bounded near 0 iff n > 2 (L(a) ~ a^(−1/2)); an atom at 0 of mass q gives L ≥ q, so E 1/m = ∞ at ε = 0 and a qⁿ/ε
+term otherwise: this is the existing atom refusal, now with its exact size.
+LayerNorm: e^(−s m_c) = e^(−s m) e^(s x̄²) and e^(s x̄²) = E_g exp(√(2s) g x̄), g ~ N(0,1), so
+E e^(−s m_c) = E_g [M(s/n, √(2s) g/n)ⁿ], M(a, b) = E exp(−a x² + b x): a 2-D quadrature (Gauss–Hermite in g).
+Gaussian entries recover `chi2_mean` (L(a) = (1 + 2aσ²)^(−1/2)).
+
+## 2. The 1/n and 1/n² terms (i.i.d. entries)
+
+σ² = E x², κ = E x⁴/σ⁴, h = E x⁶/σ⁶, D = σ² + ε, r = σ²/D. Var m = (κ − 1)σ⁴/n,
+E(m − σ²)³ = (h − 3κ + 2)σ⁶/n², E(m − σ²)⁴ = 3(κ − 1)²σ⁸/n² + O(n⁻³).
+
+**P4 (proved for ε > 0 and E x⁸ < ∞: Φ is C^∞ with bounded derivatives on [0, ∞), Taylor with remainder; for ε = 0
+it needs E m^(−k) bounded for large n, e.g. a bounded density near 0, then heuristic-to-standard).**
+
+    E 1/(m + ε)        = (1/D) [1 + (κ − 1) r²/n + (3(κ − 1)² r⁴ − (h − 3κ + 2) r³)/n² + O(n⁻³)]
+    E Φ(m)             = (1/D) [1 + ((κ − 1) r² − r(2 − r))/n
+                                  + (3(κ − 1)² r⁴ − (h − 3κ + 2) r³ − (κ − 1) r² + 6(κ − 1) r² (1 − r)²)/n² + O(n⁻³)]
+    E t = E y_i²       = r − (κ − 1) r² (1 − r)/n + O(n⁻²)
+    Cov(1/(m + ε), x_i²) = −(κ − 1) σ⁴ /(n D²) + O(n⁻²)       (P2: = Cov(1/(m + ε), m))
+
+Checks: Gaussian, ε = 0: 1 + 2/n + 4/n² = n/(n − 2) to this order (κ = 3, h = 15: 12 − 8 = 4). ✓
+So against the code's at-mean value f(r)/(E m + ε), the exact value is larger by the relative factor
+**1 + (κ − 1) r²/n**, with error O(n⁻²) whose coefficient needs the sixth moment. This is exactly the "Jensen gap"
+the premise's text calls derived; the code never applies it. With the 1/n² line the status is: 1/n term **proved**,
+1/n² term **heuristic** (bookkeeping of the cumulants above) and **numerical** (§8).
+
+LayerNorm (**proved** to O(1/n), same argument on m_c): E m_c = σ²(1 − 1/n) (claim `centred_mean_square`),
+Var m_c = (κ − 1)σ⁴/n + O(n⁻²), κ the *central* kurtosis; so the same factor 1 + (κ − 1) r²/n multiplies
+Φ_c(E m_c), r = E m_c/(E m_c + ε). The entries' mean is arbitrary (centring removes it).
+
+Non-identical independent entries (**proved**): Var m = (1/n²) Σ_j (κ_j − 1) σ_j⁴ = (κ_pool − 1 − c_v) ms²/n with
+κ_pool = mean_j(E x_j⁴)/ms² and c_v = Var_j(σ_j²)/ms² ≥ 0. A pooled kurtosis over-states the gap by c_v/n unless
+the per-entry variances are equal.
+
+**P5 (heuristic, numerical §8). One entry's fourth moment needs h.** Writing m = m' + x_i²/n:
+
+    kurt(y_i) = κ + (1/n) [2κ r + 3κ(κ − 1) r² − 2h r + 2κ(κ − 1) r(1 − r)] + O(n⁻²)
+
+Gaussian, ε = 0: 3 − 6/n = 3n/(n + 2) to this order. ✓ `StepRule(kurt=x.kurt, inherit=True)` is this at O(1).
+
+## 3. What the 1/n term is worth
+
+(κ − 1) r²/n at n = 32, ε ≈ 0: 6.3% of the backward mean square for Gaussian-like entries (κ = 3), 3.1% in RMS.
+This matches the recorded "Llama's W_q / W_k sit 6% below measured" and "gpt(1) 0.91–0.96 → 0.98–1.02 when
+averaged" (findings 2026-11-12). It is an O(1/n) effect on everything *upstream* of a norm; it cannot produce a
+factor 2.
+
+## 4. The ln_f miss is the logit-scale population gradient
+
+Where it is measured: `validate.measure_first_step` (`tensor_engine/validate.py:2877`): gain = ⟨grad, moved⟩/η, so
+‖g‖₂² under SGD and ‖g‖₁ under Adam's first step. The recorded pair 0.41–0.55 (Adam) / 0.20 (SGD) is one number:
+the predicted gradient RMS is ≈ 0.45 of the measured (0.45² = 0.20). An O(1/n) Jensen term cannot do that, and the
+statistic is not gated here (plain embed → norm → MLP → norm → head shows 0.44).
+
+ln_f's gain gradient is g_i = (1/K) Σ_u ŷ_ui δ_ui, δ_u = Wᵀe_u, e_u = p_u − onehot_u, z_u = W(γ ∘ ŷ_u). It contains
+no 1/(m + ε); with ε negligible |ŷ_u|² = n at every use. `Norm.first_step`'s `gradient` hands
+`GradientLaw(... xhat, g ...)` no `mean`, i.e. it reads ŷ and δ as independent, zero-mean.
+
+**P6 (proved). Euler.** For any head linear in its input (bias allowed), Σ_i γ_i ∂L/∂γ_i = (1/K) Σ_u ⟨z_u − b, e_u⟩.
+
+**P7 (proved; Gaussian integration by parts).** Let W have i.i.d. N(0, σ_W²) entries independent of the stream and
+of the targets, γ = 1, no bias, |ŷ_u|² = n, s² = σ_W² n (the logits' variance), targets independent of the inputs.
+Given ŷ_u, z_u ~ N(0, s² I_V), so
+
+    E⟨z_u, p(z_u)⟩ = s² E[Σ_v ∂p_v/∂z_v] = s² (1 − E|p|²) =: A(s, V),      E z_{u,target} = 0,
+
+and by the exchangeability of W's columns E[ŷ_ui δ_ui] = A/n for every i and every use. With a target law π ≠ uniform
+the second term stays 0 (targets independent of z); A is a (V-dimensional, permutation-symmetric) Gaussian quadrature,
+A = s²(1 − 1/V) + O(s⁴/V) at small s (the linearised softmax `population_gradient` uses).
+
+So E g_i = μ = A/n, the same sign in every entry and at every use: it is the gradient of the expected loss in the
+logit temperature. The incoherent part has per-use variance ≈ σ_W² E|e|² = (s²/n)(1 − 2/V + E|p|²) (heuristic:
+Gaussian factorisation, the engine's own reading). Hence
+
+    E g_i² ≈ μ² + (s²/n)(1 − 2/V + E|p|²)/K,       mean² / variance = K A² / (n s² (1 − 2/V + E|p|²)) ≈ K s²/n.
+
+The coherent part wins once K ≳ n/s²: a batch-axis effect at fixed width, V times larger than the same effect on a
+head weight (its population part is ∝ W_vi with ratio K s²/(V n)), which is why only the vector class shows it.
+
+Closed-form ratios at d = 32, V = 64, s = 1, E|p|² = 0.040 (numerical) (z = mean/sd of g_i, SGD ratio 1/(1 + z²), Adam ratio
+√(2/π) / (√(2/π) e^(−z²/2) + z erf(z/√2)), the engine's `folded_mean`):
+
+| B×T | K | z² | SGD pred/meas | Adam pred/meas | recorded |
+|---|---|---|---|---|---|
+| 8×16 | 128 | 3.65 | 0.21 | 0.41 | 0.20 SGD, 0.41 Adam |
+| 2×32 | 64 | 1.83 | 0.35 | 0.56 | 0.55 Adam |
+| 2×4 | 8 | 0.23 | 0.81 | 0.90 | mHC's ln_f at 2×4: 0.73 ± 0.06 SGD, 0.88 Adam (findings 2026-11-15; other structure upstream) |
+
+**Numerical** (`lnf_check.py`, numpy re-implementation, 4000 seeds, logit std 1): μ = 0.0300 against A/n = 0.0300
+in every configuration (P7 to 3 digits). Removing μ² from the measured second moment leaves 0.27 / 0.39 / 0.83 (SGD)
+and 0.47 / 0.60 / 0.95 (Adam) of it at K = 128 / 64 / 8 without the MLP, 0.40 / 0.48 / 0.83 and 0.63 / 0.71 / 0.98
+with a relu MLP before the final norm (the non-mean part then also holds the token-collision and relu-mean
+correlations the engine's `Coherence` models).
+
+Caveats, stated plainly: (a) I assumed logit std s = 1 at the base shape; I did not execute the engine to read the
+head's init. The closed form is in s, and s = 1 reproduces three recorded numbers. (b) The todo's "0.20 (SGD) at
+8x16 and 2x32" reads as one number for both shapes; the theory gives 0.21 and 0.35. (c) The exact engine prediction
+was not recomputed. A two-line executed control settles it: the ln_f gain's measured mean gradient entry times n
+equals s²(1 − E|p|²), and the miss vanishes when the targets are replaced by draws from p (then E e = 0 given z,
+A's term cancels exactly: E⟨z, p − y⟩ = 0).
+
+The earlier finding "the tied head's qk-norm init gradient has an r⁰ Stein term through the final norm"
+(2026-10-25) is the same contraction ⟨y, u⟩ = ⟨logits, ∂L/∂logits⟩ seen one norm upstream.
+
+## 5. `_gated_mix` (E_gate 1.23, embed 1.22, head 0.85; Adam only)
+
+`tests/test_first_step_mhc.py:229`: tokens → `E_gate` and `embed`, copies, Sinkhorn mix (doubly stochastic over
+identical copies: the mix returns x), y = x ∘ gate → head. The only norm (`xh`) feeds the Sinkhorn logits; it is
+not on the gradient path of the three missing groups. So `NORM_STATISTIC_AT_MEAN` is not involved.
+
+- embed / E_gate (**heuristic + numerical**): the embedding row of token τ gets G_τi = gate_τi · Σ_{u: tok = τ} δ_ui.
+  The gate factor is one draw shared by all uses of τ, so the entry is a product of two independent Gaussians:
+  E|G| = (2/π) σσ', against √(2/π) σσ' for a Gaussian of the same second moment. Predicted / measured = √(π/2)
+  = 1.2533 under a sign step and exactly 1 under SGD (second moments are right), which is the recorded pattern
+  (1.22, 1.23; SGD within budget). `gated_check.py` gives 1.277 for both with the true softmax signal.
+  Rule: `mul`'s backward must mark the signal as a per-token scale mixture (`abs_mean` = E|factor| E|g|, the factor
+  constant over a token's uses), not only pass a kurtosis.
+- head 0.85: not diagnosed. One coincidence, **heuristic**: for one use with input x = ab and Gaussian δ, the
+  Gamma-matched root (`gamma_root_var(1, 9·3/3 − 1)`) gives c·root / (2/π)^(3/2) = 0.846. The head's signal is not
+  Gaussian and K = 8, so I do not claim this is the cause.
+
+## 6. The engine rule
+
+All in `Norm.first_step`, same shape as the current code.
+
+**(a) `expected` (replaces the at-mean line; the premise's main content).**
+
+    def expected(f):
+        if gaussian:
+            return chi2_mean(lambda m: f(m / (m + eps)) / (m + eps), ms, dof, eps)
+        if fixed:
+            return f(r) / (ms + eps)
+        return f(r) / (ms + eps) * (1 + (x.kurt - 1) * r * r / n)
+
+Hypotheses: entries of the group independent, equal variance, kurtosis `x.kurt` (central, for LayerNorm), finite
+eighth moment; ε > 0, or a bounded density at 0 with n > 2 (no atom: `_concentrates` already refuses those); the
+cotangent uncorrelated with the row beyond its radial share (`Stat.radial`, unchanged). Error: O(n⁻²) relative with
+coefficient 3(κ − 1)² r⁴ − (h − 3κ + 2) r³ + O(1) from f, h the sixth moment, not carried by `Stat`. Every `f` the
+code passes (1 − centre − radial·t(2 − t)/n, the profile floor's 1 − a(t) and b(t)) varies with m only at relative
+O(1/n), so the one factor serves all of them to O(n⁻²). This is derived, so `sc.state(NORM_STATISTIC_AT_MEAN)` goes;
+what is said instead is the truncation ("to O(1/n²), sixth moment not carried"), a result-rests-on-an-approximation
+note, not a premise. `_concentrates`' row-atom test already compares against this same quantity (`jensen`).
+
+Exact alternative where the entry law is known in closed form (a relu / tanh / product of a Gaussian): P3's
+quadrature ∫ [(1 − c − 1/n·radial) + radial ε² s²/(2n)] e^(−εs) L(s/n)ⁿ ds in place of `chi2_mean`, L from the
+law. It needs a `Stat` field for the entry law's L(a) = E e^(−a x²) (one function per activation rule); with it the
+atom refusals become computed values. Worth doing only where n is fixed-size or small (head_dim 8).
+
+**(b) the gain gradient's input.** `xhat = Stat(math.sqrt(r), ...)` → `math.sqrt(r * (1 - (x.kurt - 1) * r * (1 - r) / n))`
+in the same branch (E t, P4); exact through `chi2_mean(lambda m: m / (m + eps), ...)` for Gaussian rows; unchanged for
+fixed. Zero at ε = 0. The radial leftover `(1 - r) ** 2 * g.radial` reads
+E(1 − t)² = (1 − r)² (1 + 3(κ − 1) r²/n) + O(n⁻²) (**proved**, same expansion): the same branch can carry that factor.
+
+**(c) the population mean of the gain gradient (this is the ln_f fix).** In `gradient(g)`, as `lerp` and
+`sink_softmax` already do:
+
+    mean = population_gradient(sc, g, uses * r * fixed_gain * mapped_gain, multiplier)
+    return GradientLaw(..., coherence=..., mean=mean)
+
+`uses` is the code's own (uses × copies per row), r = E ŷ_i², so the energy derivative is
+½ ∂/∂γ_i Σ_u |γ ∘ ŷ_u|² = γ_i Σ_u ŷ_ui² (P6 in the engine's "expected loss = (σ_J²/2R) Σ|y|²" form). `expected_l1`
+and `expected_f2` already consume `mean` (folded normal, + numel·mean²). Hypotheses (state them): the path from the
+norm's output to the logits is linear with an isotropic Jacobian (the head directly); softmax linearised at uniform,
+which over-reads A by (1 − E|p|²)/(1 − 1/V), 2.5% at s = 1, V = 64 (**numerical**), and can be made exact by
+replacing the linearisation with s²(1 − E|p|²) (P7; E|p|² is a Gaussian quadrature the loss rule can own, serving
+`lerp` and the sink too).
+Where the hypothesis fails and the mean must be 0 or refused: **proved** — if every path from the norm's output o to
+the loss is positively homogeneous of degree 0 in o (a later norm with negligible ε on every path), Euler gives
+Σ_i γ_i ∂L/∂γ_i = 0 exactly; `population_gradient`'s isotropic J would wrongly give a mean. The cotangent already
+carries this as `g.removed` containing `"radial"` for the output tensor: mean = 0 then. A norm inside a residual
+branch (output added to a stream a later norm reads) has a mean that is neither: the branch's share of the stream's
+radial direction. Not derived here; state it (it is the 0.88–0.90 of the MLP norm gain, plausibly).
+
+**(d) `_gated_mix`**: not a norm rule (§5); a `mul` backward item.
+
+## 7. What stays stated after this
+
+- Independence of the group's entries. A Gaussian linear of a dense input is a χ² *scale mixture*: Var m/(E m)² =
+  2/n + (κ_a − 1)/n_a, not (κ_x − 1)/n, and the scale is shared with the upstream factors (for W's own gradient it
+  cancels exactly at ε = 0: |dx|²|a|² ∝ |a|²/|a|²). That is a joint law (`Stat.gated`'s territory), untouched.
+- The cotangent's dependence on the row beyond the radial share (Stein terms of the backward itself).
+- The O(n⁻²) remainder (sixth moment) and the inherited output kurtosis (P5 gives its 1/n term given h).
+- Atoms: bounded exactly by P3 once an entry law is carried; until then the existing refusals.
+- The population mean of a norm gain inside a residual branch (§6c).
+
+## 8. Numerical checks
+
+`norm_check.py` (2·10⁶ rows, unit-variance entries; "exact" = P3's Laplace quadrature, the uniform's with its
+closed-form L(a) = √π erf(√(3a)) / (2√(3a)) from `uniform_exact.py`, since the gridded density loses 0.8% at n = 32).
+RMSNorm, E[ms(dx)/ms(u)]:
+
+| law (κ, h) | n | ε | MC ± SE | exact (P3) | at mean (today) | + 1/n (rule 6a) | + 1/n² |
+|---|---|---|---|---|---|---|---|
+| uniform (1.8, 27/7) | 8 | 0 | 0.99177 ± 0.00058 | 0.99165 | 0.87500 | 0.97500 | 0.98536 |
+| uniform | 8 | 0.3 | 0.72613 ± 0.00027 | 0.72611 | 0.67820 | 0.72371 | 0.72542 |
+| uniform | 32 | 0 | 0.99440 ± 0.00022 | 0.99447 | 0.96875 | 0.99375 | 0.99440 |
+| uniform | 32 | 0.3 | 0.75789 ± 0.00012 | 0.75797 | 0.74647 | 0.75785 | 0.75796 |
+| Laplace (6, 90) | 8 | 0 | 1.58120 ± 0.00220 | 1.57958 | 0.87500 | 1.50000 | 1.43750 |
+| Laplace | 8 | 0.3 | 0.90475 ± 0.00061 | 0.90514 | 0.67820 | 0.96268 | 0.84926 |
+| Laplace | 32 | 0 | 1.12521 ± 0.00060 | 1.12551 | 0.96875 | 1.12500 | 1.12109 |
+| Laplace | 32 | 0.3 | 0.81237 ± 0.00030 | 0.81235 | 0.74647 | 0.81759 | 0.81050 |
+| Gaussian (3, 15) | 8 | 0 | 1.16541 ± 0.00106 | 1.16671 | 0.87500 | 1.12500 | 1.15625 |
+| Gaussian | 8 | 0.3 | 0.78811 ± 0.00041 | 0.78858 | 0.67820 | 0.79199 | 0.78904 |
+| Gaussian | 32 | 0 | 1.03311 ± 0.00036 | 1.03337 | 0.96875 | 1.03125 | 1.03320 |
+| Gaussian | 32 | 0.3 | 0.77452 ± 0.00020 | 0.77475 | 0.74647 | 0.77492 | 0.77474 |
+
+LayerNorm, n = 32, ε = 0.3: uniform MC 0.75239 ± 0.00013, at mean 0.74029, + 1/n 0.75108; Laplace MC 0.80522 ±
+0.00030, at mean 0.74029, + 1/n 0.80773.
+
+Reading (**numerical**):
+- P3's quadrature agrees with Monte Carlo within sampling error in all twelve cells: it is the exact rule.
+- The 1/n factor removes most of the at-mean error everywhere: at n = 32 the residual is ≤ 0.6% (Laplace with ε),
+  from 8–14% at mean; at n = 8 it leaves 5% for Laplace at ε = 0 (1.50 vs 1.58) and 3.5% for a Gaussian.
+- The 1/n² term is right for the light-tailed laws (uniform and Gaussian at n = 32 to 5 digits) but the series is
+  asymptotic: for Laplace (h = 90) it is worse than the 1/n truncation at n = 8 and no better at n = 32. So the
+  rule should stop at 1/n in closed form and use P3 where it wants more, never the 1/n² moment term.
+- E t: 0.75526 vs 0.75558 (uniform, n = 8), 0.75049 vs 0.74789 (Laplace, n = 32, at mean 0.76923), ε = 0.3.
+- P5 (output kurtosis, 1/n term): uniform n = 32 1.8061 vs 1.8064, Gaussian n = 32 2.8155 vs 2.8125; Laplace n = 32
+  4.56 measured vs 3.56 from the 1/n term and 6 inherited: the expansion is unusable for heavy tails; the exact
+  value is the P3-type integral E[x_i⁴/(m + ε)²] = ∫ s e^(−εs) L''(s/n) L(s/n)^(n−1) ds.
+
+`lnf_check.py` and `gated_check.py`: quoted in §4 and §5.

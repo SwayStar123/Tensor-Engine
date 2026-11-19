@@ -1,0 +1,267 @@
+Model: Fable 5.2 (`claude-fable-5-2`)
+
+# Row-block shares of a row-coupled step: one rule over the optimizer calculus
+
+Read: PR #334 (`git diff origin/master...origin/cl-v41-mhc-sinkhorn`: `parts._spanned`, `_threshold`,
+`newton_schulz.ROW_BLOCK_SATURATION`, `RowBlocks`), master's `calculus.py` (`Orthogonal`, `Kronecker`, `Rotated`,
+`Manifold`), `dual.py`, `update_norms.Balanced`, `geometry.HYPERP`. Nothing in the repo was run or edited. Numerics:
+`rowcoupled_check.py`, `rowcoupled_check2.py` beside this file (numpy re-implementations of the step formulas, not the
+shipped `execute`; they check the mathematics, not the engine).
+
+Labels: **proved** (complete argument here), **proved-LO** (leading-order perturbation argument, constants not
+tracked, not formalised), **heuristic**, **numerical**.
+
+## 0. Setting
+
+G in R^{m x n} (rows = fan_out), row blocks i = 1..k with m_i rows, G_i = d_i H_i, d_1 >= d_2 >= ..., H_i of unit
+entry scale. gamma_i = log(d_1 / d_i) / log N is the slice's gradient gap (mHC: 0, 1, 2 along depth). "Own step" of
+slice i = the step applied to G_i alone (what the parameter's rule sizes). Share s_i = ||U_i||_F / ||own step of
+G_i||_F.
+
+Flag of the row spaces: V_j = rowspace(G_1..G_j), W_j = V_j minus V_{j-1} (innovation stratum),
+rho_j = dim W_j = rank(G_{<=j}) - rank(G_{<j}) (innovation rank), pi_ij = share of ||G_i||_F^2 in W_j (j <= i).
+
+## 1. What #334 derives
+
+- `SPANNED_BAND` (Muon, fixed-K Newton-Schulz, polar branch): with `unit_rows` (fan_out strictly below fan_in and the
+  counted rank), every slice at the rule under `ROW_BLOCK_SATURATION` (all normalised singular values >= delta).
+- `RATIO` (linear branch): slice moves by its gradient ratio.
+- `THRESHOLD` (Balanced, tau > 0): slices a power below the mean row RMS take no step in the limit.
+- `SPANNED` (exact polar, Shampoo): still the bracket [ratio, own]. `None` (SOAP, DUAL, Balanced out) and a whole-matrix
+  manifold: refused.
+
+These are four readings of one fact (section 2), and the bracket is closable (sections 2-3).
+
+## 2. The general rule
+
+**Rule R.** Write the step as U = P_row(G) . G . P_col(G), possibly followed by degree-0 entry maps in a basis, where
+P_row is built from statistics of single rows or of the row Gram G G^T (m x m) and P_col from statistics pooled over
+rows: the column Gram G^T G (n x n), column norms, or a whole-matrix scalar. Then:
+
+1. **The row side never mixes scales.** G G^T = D K D is a graded congruence; any spectral function of it is
+   block-triangular to leading order and acts on slice i at its own scale d_i (it only regresses the heavier slices out
+   of slice i).
+2. **The column side is stratified by the flag.** G^T G = sum_j d_j^2 H_j^T H_j has eigenvalue clusters lambda_j ~ d_j^2
+   on W_j. P_col multiplies stratum j by its own-step multiplier evaluated at d_j, not d_i.
+3. **Share.** With c the step's *column degree* (the part of its gradient-degree reduction carried by pooled
+   statistics: P_col homogeneous of degree -c in G),
+
+       s_i^2  =  sum_{j <= i}  pi_ij (d_i / d_j)^{2c}          (leading order)
+
+   In exponents: slice i moves at its rule times N^{-c (g_{j*} - g_i)}, where j* = min(i, the first block in descending
+   gradient order at which the cumulative rank reaches the rank of the pooled statistic). In words: *a slice is
+   preconditioned at the scale of the block that completes the step's rank*; before the completion point every slice
+   takes its own step.
+4. **Non-power responses** (Newton-Schulz band / linear tail, the exact polar's rank cut, Balanced's tau) are regime
+   switches of the same multiplier in the variable t_j = d_j / nu (nu the step's normaliser): inside a regime rule 3
+   holds with that regime's c, and the regime boundary is a finite-range premise (#334's `ROW_BLOCK_SATURATION` is the
+   instance for the quintic).
+5. **Edge refinement.** If the heavier slices span slice i's row space without a spectral gap, with
+   P(s < x) ~ x^theta for their normalised singular values there (theta = 0: fresh directions, theta = inf: gapped),
+   the loss exponent is min(c, theta / 2) gamma instead of c gamma. This is the interior of #334's bracket.
+
+Column degree c per descriptor (own-rule entry scale d^{1 - (row degree) - c}):
+
+| step | P_row | P_col | c | pooled statistic |
+|---|---|---|---|---|
+| SGD / Identity | 1 | 1 | 0 (share = own = ratio to the lead) | none |
+| Adam entry / rows / factored | per entry or row | - | 0 | none (`OWN`) |
+| Adam `columns` | - | column norms | 1 | coordinates (`POOLED`) |
+| exact polar (Muon, DUAL spectral) | - | (G^T G)^-1/2 | 1 | spectrum of the stepped matrix itself |
+| Newton-Schulz, band | - | as polar | 1 | same, under the band premise |
+| Newton-Schulz, linear | - | a^K / ||G||_F | 1 | scalar: rank of the statistic is 1, always completed by block 1 |
+| Shampoo, stateless | - | (G^T G)^-(e_l+e_r) | 2 (e_l + e_r) | spectrum of G |
+| Shampoo, EMA (executed) | L^-e_l | R^-e_r | 2 e_r | spectrum of the EMA R |
+| SOAP | Q_L, per-coordinate v | Q_R | 0 | none in size; active-coordinate count (spread) |
+| Balanced, tau = 0, rows last | per-row norm (last) | column norms | 0 (rows exactly unit) | none |
+| DUAL rows / sign | per row / per entry | - | 0 | none |
+| Manifold wrapper | inner's | inner's | inner's | plus a radial term (T5) |
+
+The existing declarations are the corners: `OWN` (c = 0), `POOLED` (c = 1 on coordinates), `RATIO` (c = 1, scalar
+statistic), `SPANNED_BAND` with `unit_rows` (c = 1, total rows below the rank: j* = i for every slice), `SPANNED` (c
+known, completion point not read).
+
+## 3. Proofs per descriptor class
+
+### T1. Exact polar: the share is the innovation rank. **proved**
+
+Q = U V^T over the nonzero singular values of G. Then Q Q^T is the orthogonal projector P onto col(G) in R^m, so
+||Q_i||_F^2 = tr P_ii.
+
+(a) rank G = m (needs m <= n and m <= the gradient's rank): P = I, ||Q_i||_F^2 = m_i **exactly, for every set of block
+scales, no limit taken**. The own step polar(G_i) has the same norm, so s_i = 1.
+
+(b) General rank, d_{i+1} / d_i -> 0 with H fixed: col(D H) = D col(H). For C = col(H) and F_i = {x in C: x_j = 0 for
+all j < i}, an echelon basis of C adapted to the flag shows D C -> direct sum of pi_i(F_i) (each normalised D x tends
+to its heaviest nonzero block). dim pi_i(F_i) = dim F_i - dim F_{i+1} = rank(H_{<=i}) - rank(H_{<i}) = rho_i. Hence
+||Q_i||_F^2 -> rho_i. numerical: A2 (6.0000 / 6.0000, 6.0000 / 2.0001, 6.0000 / 0.0000 at gap 1e-3).
+
+(c) Each slice's update is a descent direction for its own gradient: <U_i, G_i> = tr[(f(M) M)_ii] >= 0 for any f >= 0
+on M = G G^T (a diagonal block of a PSD matrix). **proved**, for every spectral step below.
+
+Hypotheses: exact arithmetic. The executed `newton_schulz.polar` cuts singular values below max(m, n) u s_max, so (a)
+holds while d_i / d_1 (times the Gram's condition constants) exceeds max(m, n) u in the working dtype; below the cut the
+slice's stratum is dropped and only its overlap with heavier strata survives (T2 with the cut multiplier 0): ratio.
+This is a finite-range premise of the same kind as `ROW_BLOCK_SATURATION` with a far wider range (fp64, n = 10^3:
+gap L^-2 down to L ~ 10^6), not a reason to bracket.
+
+### T2. Spectral steps U = G f(G^T G), f(x) = x^-p, 0 <= p < 1 (stateless Shampoo, polar at p = 1/2). **proved-LO**
+
+Two groups suffice (induct on the flag): heavier Gram N = G_<^T G_<, P its range projector, G_i = d_i (A + B) with
+A = H_i P, B = H_i P^perp. Hypotheses H1: N's nonzero eigenvalues are >= kappa^2 d_<^2, kappa = Theta(1); H2: the
+nonzero eigenvalues of B^T B are Theta(1) (or B = 0); eps = d_i / (kappa d_<) -> 0. In range(N) + range(N)^perp,
+
+    G^T G = [[N + d_i^2 A^T A, d_i^2 A^T B], [d_i^2 B^T A, d_i^2 B^T B]],
+
+off-diagonal over gap = O(eps^2), so (Davis-Kahan) the invariant subspaces rotate by O(eps^2) and
+
+    U_i = d_i A f(N) + d_i B f(d_i^2 B^T B) + remainder,   remainder / leading = O(eps^{2 - 2p}).
+
+The second term is the own step of the deflated slice G_i P^perp (scale d_i^{1-2p}); the first is the slice's overlap
+at the heavier multiplier (scale d_i d_<^{-2p}, i.e. ratio x lead). This is rule 3 with c = 2p. Numerical: A (measured
+/ flag prediction -> 0.9998-1.0000 by gap 1e-3 for p = 1/4, 1/2 in the innovation, partial and no-innovation cases;
+slopes 0.515 / 0.929 / 0.537 at p = 1/4 against 0.5 / 1 / 0.5).
+
+Not covered: p >= 1 (`Kronecker(0.5, 0.5)`): the remainder bound fails at p = 1. Its `row_blocks = None` stays.
+
+### T2'. Edge exponent. **heuristic + numerical**
+
+Dropping H1: per heavier singular direction s_k the weak slice's energy is ~ d^2 (s_k^2 + d^2)^{-2p} (commuting
+approximation), so ||U_i||^2 ~ integral rho(s) d^2 (s^2 + d^2)^{-2p} ds, giving exponent min(1, 1 - 2p + theta / 2) in
+d. Numerical (E, E2; n = 300): polar under a square Gaussian heavy block (hard edge, theta = 1) 0.444 against 0.5;
+tall 2n x n (gapped) 0.986 against 1; wide n/2 x n (fresh directions) 0.000 against 0; p = 3/8: 0.701 / 0.989 / 0.260
+against 0.75 / 1 / 0.25. So with equal row and rank exponents the share is **genuinely not derivable from exponents**:
+it reads theta, a property of the heavier slice's gradient spectrum at zero. The engine should refuse exactly there
+(`unit_rows` already refuses equal exponents for the same reason).
+
+### T3. Two-sided preconditioners with memory (executed Shampoo). **heuristic (leading-order) + numerical**
+
+L = D K D has clusters lambda_a ~ d_a^2 with eigenvectors (-(d_i / d_a) K_<<^-1 K_<i y ; y): L^-e_l acts on slice i as
+d_i^{-2 e_l} S_i^{-e_l} applied to the regression residual G_i - K_i< K_<<^-1 G_< (same scale d_i). With memory the
+residual is not confined to its own right stratum, so R^-e_r multiplies it per stratum of the EMA R:
+
+    ||U_i||^2 ~ d_i^{2 - 4 e_l} sum_j pi~_ij lambda_j^{-2 e_r},
+
+rule 3 with c = 2 e_r. Consequence: when the heavier slices' *EMA* row space covers slice i's (rank lifted by the
+memory horizon), executed Shampoo moves the slice at rule x ratio^{1/2}, strictly inside #334's bracket; stateless it
+is ratio^1. Numerical (B, B2): n x n blocks, 200 i.i.d. steps: 0.498 against 0.5; fixed rows 6, n = 64, 200 steps
+(EMA rank 1200 > n): 0.501; 4 steps (rank 24 < n): -0.000. So Shampoo on mHC's fused weight is own-step only while
+(horizon x per-step rank of the heavier slices) stays below fan_in; the completion test must read the statistic's
+memory-lifted rank (the `LAG_LIFT` machinery), not the per-step rank.
+
+### T4. Dual-norm steepest descent. **proved** for the separable case
+
+The LMO of a norm N is a subgradient of the dual norm N*. If N(U) = max_i N_i(U_i) / c_i over disjoint row blocks,
+N*(G) = sum_i c_i N_i*(G_i) and the LMO is the product of the blocks' own LMOs: s_i = 1 exactly, any scales, any rank.
+`max_norm.plan` already steps disjoint groups separately. If N is one operator norm of the whole matrix (DUAL's
+"spectral" kind, which `_LAYOUTS` gives a single Linear whose output is sliced; I inferred this from the code, not from
+a derivation run), the step is sqrt(fan_out / fan_in) x the orthogonaliser's: T1 for the exact polar, #334's band
+reading for the quintic. "rows": each row normalised by its own norm, s_i = 1 exactly; "columns": c = 1 on
+coordinates (`POOLED`); "sign": `EQUAL`. Overlapping uses rescaled by one scalar: the governing use's share
+(a scalar changes no share). `solve` over overlapping uses: the dual is an inf-convolution, no share derived here.
+So DUAL is derivable: `Dual.row_blocks` and `Dual.unit_rows` are its resolved kind's (todo's reading is right).
+
+### T5. Hypersphere steps. **proved**
+
+Whole-matrix Frobenius sphere, any step U with ||U||_F = eta r (normalised step: eta = lr), W' = r (W - U) / ||W - U||_F.
+For every row block (Frobenius inner product on the block):
+
+    ||P^perp_{W_i} U_i|| / (1 + eta)  <=  ||dW_i||  <=  (||U_i|| + eta ||W_i||) / (1 - eta).
+
+Proof: dW_i = (r / rho - 1) W_i - (r / rho) U_i with rho = ||W - U|| in [r (1 - eta), r (1 + eta)]; the upper bound is
+the triangle inequality, the lower the projection off W_i. Numerical: D.
+
+Consequences. (i) The retraction adds only a radial term c W_i with one scalar c, |c| <= eta / (1 - eta),
+c = <W, U> / r^2 + O(eta^2). (ii) The normalised step divides by one scalar ||u||_F. So the manifold changes no
+share when the inner step puts every slice at its rule (then ||U_i|| ~ eta ||W_i|| dominates the radial term): HyperP's
+`(is_matrix, ADAM, SPHERE)` on the fused weight is **derived at the rule** (Adam is `OWN`, eps sized at the smallest
+slice as off the sphere), premises: U_i not asymptotically parallel to W_i, slices share the matrix's init scale.
+`(both_fans_grow, MUON, SPHERE)`: the inner's share (band premise). (iii) If the inner share is below the rule
+(ratio end), the slice's change is max(ratio, |cos(W, U)|, eta) x rule and is a pure rescaling of the slice: report
+it, do not call it the rule (D: weak block moved 0.0014 against ||U_i|| = 0.00028).
+
+Per-row sphere: the lemma per row, so no cross-row coupling from the manifold at all. Normalised per-row steps make
+every nonzero row move by exactly lr ||W_row||: s_i = 1 whatever the inner (**proved**, trivially). #334's
+`can_derive = manifold is None` is stricter than needed.
+
+### SOAP (`Rotated`). Size derived, count not.
+
+(a) One stateless step = exact polar. **proved**: Q_L^T G Q_R = diag(s), v = s^2, s / (|s| + eps) -> 1 on the rank,
+back-rotation gives U V^T (distinct nonzero singular values; a degenerate cluster's bases are the solver's choice and
+break it). So step one obeys T1.
+
+(b) With memory the step is degree 0 per rotated coordinate, and Q_L is block-triangular up to O(d_i / d_j) (rule 1),
+so the gradient gap does not enter: c = 0. **heuristic + numerical** (C: slopes 0.000, 0.010, 0.005 in the gap over
+4 decades, including n x n blocks where the polar loses the full gap; weak-slice entry RMS 0.98-1.02 of the heavy's).
+
+(c) What is **not derivable**: the slice's Frobenius norm is sqrt(number of active rotated coordinates in its left
+stratum), the `spread` the engine already takes as a structural input. In the shared right basis the weak slice is
+generically denser than in its own (F: with a persistent gradient it falls back to the innovation rank, 6 / 2 / 0;
+with i.i.d. gradients it is dense). At spread 1 it is Adam (`OWN`); at spread 0 / rank one it is the ratio end
+(**proved**: a rank-one G gives U = u v^T with u_i proportional to d_i); between, a per-slice participation law is
+needed, which the theory does not have. A finite-precision premise also applies: float32 `eigh` resolves the weak left
+stratum only to u ||L||, so below d_i / d_1 ~ 1e-7 the weak rotated coordinates are the heavy slice's leak (size
+stays own, direction is lost; heuristic, not checked on the executed op).
+
+### Balanced
+
+Rows-last normalisation: every surviving row has RMS exactly 1, any scales (**proved**; G: 1.000000 at gap 1e-4), so
+tau = 0 needs no spectra premise for the size. tau > 0 is a row-norm regime switch (rule 4): #334's limit reading
+(zero) is correct; a finite-range premise would cover only L^2 < C / tau.
+
+### Newton-Schulz
+
+Rule 4 with sigma(t) in [lo, hi] for t >= delta and a^K t for t << a^-K. H: weak row norm 0.95-1.17 down to gap 1e-2,
+then 0.180, 0.0190, 0.00187 (linear) per decade. #334's reading is right; rule R adds only that the linear tail has
+c = 1 on a scalar statistic, and that the band reading still needs total rows below the rank (it has `unit_rows`).
+
+## 4. mHC's fused `fn.weight` (rows fixed, fan_in and rank growing: j* = i for every slice)
+
+| optimizer | share | status |
+|---|---|---|
+| Adam, Moonlight | rule | derived (#334) |
+| Muon (quintic) | rule under `ROW_BLOCK_SATURATION` | derived (#334) |
+| exact polar | rule exactly (T1a) above the rank cut | derivable; bracketed in #334 |
+| DUAL | its resolved kind's: spectral = Muon's | derivable (T4) |
+| HyperP (Adam on the Frobenius sphere) | rule | derivable (T5) |
+| Shampoo (EMA) | rule while the heavier slices' lifted rank < fan_in, else rule x ratio^{2 e_r} | derivable given the lifted rank (T3, heuristic) |
+| SOAP | gap-free; rule at equal per-slice spread | size derivable, spread not |
+| Balanced tau > 0 | zero in the limit | derived (#334) |
+
+Caveat for all spectral rows: full row rank needs at least m independent backward vectors per step and the slices'
+backward signals not asymptotically collinear (Schur complements Theta(1)); a stated premise, not derived here.
+
+## 5. Engine shape
+
+Expose on `Transform`, in place of the growing `RowBlocks` enum, one declaration:
+
+    row_share -> RowShare(column_degree: Fraction, pooled: none | scalar | columns | spectrum,
+                          statistic_rank: the pooled statistic's counted rank (memory-lifted), regime premise)
+
+- `column_degree` should be *computed* from the transform's existing grade expression (`output`: `left ** -e_l *
+  MOMENTUM * right ** -e_r`, `Norm(..., whole=)`), by tagging each `State` / `Norm` as row-own or row-pooled and
+  summing the pooled factors' gradient degree. No per-optimizer case: wrappers (`Corrected`, `AdEMAMix`, `Grafted`,
+  `Manifold`, DUAL's resolved kind) inherit it through the expression.
+- `parts._spanned` becomes one computation: order slices by gradient, find j* by comparing cumulative row exponents
+  with `statistic_rank`, set shift_i = column_degree x (g_i - g_{j*}), state the regime premise, and refuse only on
+  (a) equal exponents at the completion point (T2': theta), (b) envelopes with no order, (c) `Rotated` with
+  0 < spread < 1, (d) e_l + e_r >= 1.
+- `Manifold` contributes no share; it adds the T5 radial statement when an inner share is below the rule.
+
+Conformance test (executed optimizer, expectations from the declaration, none hand-written): generalise
+`tests/test_fused_slices.py::block_gap`. For every executable transform, build G = [G_1; N^-gamma G_2] reading shared
+inputs in three aspect regimes read from the declaration (heavier rows below the statistic's rank; above it with a
+gap; a scalar statistic), run `transform.execute` both stateless and after T i.i.d. steps (so the memory-lifted rank
+is exercised), fit the slope of block 2's RMS over block 1's along N, and assert it at `column_degree x gamma` at or
+after the completion point and 0 before, rejecting the other end by the seed band. Negative control: the square
+(equal-exponent) case must land strictly between the ends (0.5 gamma for the polar), showing the refusal is real.
+Then #334's slow `validate` test along depth, parametrised over DUAL, HyperP, exact polar and SOAP on `_FusedMHC`.
+
+## 6. Not verified
+
+- Nothing here ran the shipped `execute`, `validate` or a derivation; the EMA-Shampoo sqrt-ratio (T3) and SOAP's gap
+  independence are numpy checks of the formulas only.
+- T2 / T3 constants and rates are not tracked; T2', T3, SOAP (b) are not proofs.
+- How `transform.entry(g, fan_in, rows)` composes with a two-argument (block, stratum) scale was not traced through
+  `parts`; the proposal assumes own-rule entries are monomial in g.
+- DUAL's kind on mHC's fused weight is read from `_LAYOUTS`, not from a derived `ParamNorm`.

@@ -1,0 +1,94 @@
+Model: Fable 5.2 (claude-fable-5-2). Static analysis only: nothing was run, so the cause below is the best-supported reading of the code, not a measurement.
+
+# Head-wise V4.1 derivation blow-up
+
+Line numbers are on `cl-v41-muon-heads` (worktree `D:/wt/muon-heads`, 37c6bb253).
+
+## 1. Cause
+
+**Nothing grows with the number of heads.** Heads, groups and members are symbolic dims; no loop in `solve`, `rules`,
+`calculus`, `parts`, `copies` or `desiderata` runs over members. Real sizes (4 -> 8 heads, head_dim 16, 2 index heads,
+2 output groups, 1 encoder + 1 decoder representative block, 4 axes) do not enter any count.
+
+**The case split is not the cause either.** Term-by-term census of the q-producing op in both encodings: forward one
+term, delta 2/3/2/2 terms per channel, the same rms_norm `Saturate` minimums, no new held-F split. The head-wise
+encoding has one desideratum fewer (the `.view` reshape is gone). So #305's branch and bound, which is on no branch
+that head-wise ran on, would not by itself fix this.
+
+**What changes: `wq_b` becomes a contraction with a live built share, read inconsistently.**
+- `rules.propagation_gain` (rules.py:426): a random W acting on an input change has gain
+  max(fan_in/2, fan_in - fan_out/2 + share).
+- Dense `wq_b` (n/2 -> n): built term n/2 + s <= CLT term. The share never matters; `provenance.contractions`
+  (provenance.py:1382-1395) does not list it.
+- Head-wise `wq_b`: the forward reads the member's fan-out (`linear.py:37`, `FAN_OUT = param_fan_out`, group
+  excluded): built term n + s against CLT n/2. The share now sets q's gain.
+- The share itself is seeded by `rules.backward`, i.e. `BROADCAST_BACKWARD` with the stacked fan-out
+  `Sum(MEMBERS, param_fan_out)` (grouped.py:33-36). It measures the whole sum_g W_g^T dy_g, yet is applied to one
+  member's gain. Only W_h^T dy_h is coherent with W_h, so the built term is over-read by G^1/2 = n^1/2 (sound as an
+  operator-norm bound, not tight).
+- The share and q's scale are mutually dependent; over four axes the share is a clipped `Envelope` (`_relative`,
+  provenance.py:1373/1625). `extrapolate_propagation` skips envelopes (provenance.py:1798), so
+  `_derived_propagation.iterate` (solve.py:5977) oscillates, halves, re-pins (`under_read`, `capped_shares`) and can
+  raise `_UnverifiedInits`, which reruns everything with inits held (solve.py:3867).
+
+**The quantity that multiplies** is whole `_derive_with` calls:
+- happy path: 2 to 4 (the default replica's 135 s);
+- worst case: 62 cheap + 91 final per held attempt, two attempts: about 244;
+- each is up to 21 `_solve` calls (10 outer + 1 stream check + 10 coupled), each solving 4 axes plus joint rays;
+- no reuse between iterations: `_built` and the rule memo key on the assumptions token (solve.py:1775), and the LP
+  memo keys on full row tuples, so one changed share re-solves every axis;
+- each contraction also adds `_coarsened` sweeps (up to 6 budgets, provenance.py:1587).
+At 35 to 70 s per `_derive_with` this is 2.5 to 5 hours, matching "> 110 min, > 25 min with only wq_b stacked".
+
+**Not verified.** Discriminating probe (cloud, small graph): count `_derive_with` calls and print the share iterates
+for a norm -> linear -> norm -> broadcast `grouped` (growing group, fixed member fan-out) graph. Tens of calls with
+envelope shares confirms; 2 to 4 calls refutes, and the next suspect is the `_couplings` sampling grid (65 rays x 9
+solves for a 4-axis component, solve.py `_rays`).
+
+## 2. Fix: read a broadcast stack's propagation split on the stacked matrix
+
+A broadcast stack is the same Gaussian matrix as the dense one (G out x in, iid entries), and its init-map action on
+an input change is the same function. PROPAGATION_SPLIT applied to that matrix has fan-out G x out, exactly what the
+backward already uses. Then the built term is fan_in - (G out)/2 + s = n/2 + s <= CLT, as for dense `wq_b`: the share
+is dead, `wq_b` is no contraction, and the iteration takes the dense path.
+
+Why exact, not a cap:
+- W_h (sum_g W_g^T dy_g) = W_h W_h^T dy_h + sum_{g != h} W_h W_g^T dy_g. The first is coherent (member gain
+  fan_in - out/2) on a part that is G^-1/2 of the built change (CLT over the G x out rows,
+  `LINEAR_BACKWARD_RANDOM`); the rest is independent of W_h (CLT gain). Sum: fan_in - out/2 - G/2 + s, the stacked
+  formula.
+- It removes a G^1/2 over-read; it loosens nothing. Update gains, Muon per member, rank and the grown part stay the
+  member's (they are the real difference between the encodings).
+- Routed groups: `active` members replace G, as `routed_grown` already does. Batched uses sum nothing: unchanged.
+
+Secondary, independent of the above (cost only): key rule and build memos on the shares a use actually reads, so a
+share iteration re-solves only what moved. Worth doing after the main fix, since other contractions (wkv, hc.fn,
+router) still iterate.
+
+## 3. Where
+
+- `tensor_engine/primitives/grouped.py:93` (`rule_set`): give the broadcast case its own delta, the linear DELTA with
+  the propagation fan-out bound to the stack's:
+  ```python
+  STACKED = Sum(ACTIVE, Var("param_fan_out"))      # as BROADCAST_BACKWARD reads it
+  delta=If(Flag("batched"), linear.DELTA, linear.delta(propagation_fan_out=STACKED))
+  ```
+  which needs `linear.py:97-120` (`BUILT`, `CLT`, the "random" Let) to take the fan-out as a parameter instead of the
+  module constant `FAN_OUT`. One rule, no hook.
+- `tensor_engine/provenance.py:1390-1394` (`contractions`): compare fan_in with the same propagation fan-out, so the
+  rule and the contraction list cannot disagree (single source: read it off the rule set).
+- Regenerate `Rules/Gen.lean` (`python -m tensor_engine.rulelang --write`) and the claims; no new claim, the stacked
+  reading is PROPAGATION_SPLIT at another fan-out.
+
+Tests:
+- **Encoding equivalence (new, derived expectation).** Under Adam (entrywise, so both encodings are the same function
+  and the same optimizer) derive linear + reshape and broadcast `grouped` versions of one small graph; assert equal
+  forward and delta scales of q, equal `Propagation`, and an equal number of `_derive_with` calls (counter via
+  `solve_log`). Fails today, passes after.
+- **Speed.** `deepseek_v41_headwise` under `DEEPSEEK_V41` joins `CASES`; its file time lands in `tests/file_times.json`
+  next to the default replica's.
+- **Preservation.** `python tools/behaviour_dump.py derivation` without `--update`: byte-identical on every grid graph
+  with no broadcast group whose member fan-out is below its fan-in. Expect real diffs, to be explained as a finding,
+  on broadcast stacks that are contractions per member: the MoE expert gates along granularity and the Kimi per-head
+  stacks. Those are tightenings by the same argument, not regressions; they are not byte-identical and I have not
+  checked their size.

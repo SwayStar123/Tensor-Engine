@@ -1,0 +1,335 @@
+Model: Fable 5.2 (id `claude-fable-5-2`)
+
+# P134d — the share account on mHC: the gauge survives, the learned gate sits on its orbit, one statistic is missing
+
+Labels: **[P]** proved under the stated hypotheses, **[H]** heuristic, **[N]** numerical (arithmetic on the reports'
+numbers, or the numpy script). Sources read: `origin/pro-answers:pro_answers/verify/p134{b,c}.md`,
+`pro_answers/p134c-fable.txt`; `origin/cl-mhc-transfer:research/mhc_transfer/{REPORT,PREREGISTRATION}.md, train.py,
+mhc_models.py`, `research/attnres_depth/{REPORT.md,models.py,run.py}`;
+`origin/cl-branch-depth-exponent:research/branch_depth_exponent/REPORT.md`; master `experiments/models/deepseek.py`,
+`tensor_engine/torch_ops.py`. Script (numpy only, no repo model trained):
+`C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/math/p134d_check.py`.
+No pytest, Lean or derivation was run. Nothing here is refereed.
+
+## 0. Answer in brief
+
+1. **The gauge survives mHC exactly. [P]** Sinkhorn mixing is degree-1 in the streams and every gate is computed from
+   a normed read, so wo / w2 (init, lr) × λ is the same run as embedding (init, lr) × 1/λ (§1.1).
+2. **The learned write gate is on the gauge orbit. [P]** Under Adam a constant gate C on a branch output is exactly
+   (init × C, lr × C) on that branch (§1.3). The mean gate C̄_l is a trained, per-sublayer copy of the scanned factor,
+   with range C ∈ (0, 2) and travel ≤ lr·Σ sched. If the gate biases are stationary, the trained state is train-loss
+   stationary in the embedding : branch makeup (§1.4). So the gate absorbs exactly the degree of freedom that p134c's
+   share account says the scan measures.
+3. **The share account, applied literally, gives −0.72 … −0.76 for mHC [N]**, against −0.09 ± 0.21 (scan) and
+   −0.40 ± 0.10 (lr-arm interpolation). It fails by about 3 SE unless the per-sublayer accumulated write per unit
+   factor falls as L^−0.3…−0.4, which was not recorded.
+4. **The three mHC depth facts are one number. [N]** The engine drift, the μP drift and the branch scan lie on one
+   ridge u = log₂ lr + κk with κ = 0.38 ± 0.07; the ridge predicts a branch exponent −0.40 ± 0.10 from the lr optima
+   alone (1.4 SE from the scan). What is left to derive is one depth deficit of 0.60 ± 0.10 octave of k per doubling.
+5. **Neither the exponent nor the drift is derivable from what was recorded.** The probes supply 0.24–0.28 of the
+   0.60. Two readings close the gap, each with one named statistic and a predicted value (§2.4): the makeup at the
+   collapse read (branch share of ‖h‖² ≈ 0.53–0.60), or the per-sublayer write norm slope (−0.32 … −0.36).
+6. **Base-lr rule (§3).** While the stream is embedding-dominated the base lr carries the whole depth deficit of the
+   declared exponent; the total drift is bounded when the coherence is bounded below. It stops binding as the trained
+   share of ‖h‖² approaches 1, and for the makeup channel when the embedding's own change overtakes its init.
+7. **Check (§5):** six existing cells re-run with five probes, ≈ 40 CPU-min, decides between the two readings.
+
+## 1. Exact structure
+
+Setting (`mhc_models.Net`): X ∈ R^{n×d}, n = 4, X_0 = copies of the embedding e. Sublayer l:
+m = fn(rms_norm(vec X)); A = σ(α_pre m + b_pre) + 1e-6; C = 2σ(α_post m + b_post); M = sinkhorn(α_res m + b_res);
+F_l = body(RMSNorm(Σ_k A_k X_k)); X′_k = Σ_j M_jk X_j + C_k F_l. Output: head(RMSNorm(Σ_k a_k X_k)), a from a normed
+read. K = 2L sublayers. The branch factor c multiplies wo / w2 (init and lr).
+
+### 1.1 The stream gauge survives **[P]**
+
+*Hypotheses.* (i) norm eps = 0; (ii) scale-invariant optimizer step (Adam with ε → 0 or co-scaled); (iii) no decay.
+
+*Claim.* Run A: wo / w2 init and lr × λ. Run B: embedding init and lr × 1/λ. Then X^A = λX^B at every sublayer and
+step, all gates, mixings and logits are equal, and every other parameter is equal.
+
+*Proof.* A, C, M and the body's input depend on X only through rms_norm or RMSNorm, so they are degree 0 in X. The
+update X′ = MᵀX + C ⊗ F is degree 1 in (X, F), and F is degree 1 in wo / w2. Hence the logits are degree 0 in
+(E, {wo, w2}) jointly, and p134c §1.1's induction applies unchanged: ∂ℓ/∂X scales as λ⁻¹, the gradients of the gate,
+mixing and inner parameters are equal in both runs. The constants 1e-6 (read gate, Sinkhorn) act on gate values, not
+on the stream, so they do not break it. ∎
+
+Check **[N]**: the numpy forward with random sharp mixings is degree 0 to 1e-15.
+
+It breaks, as in pre-norm, only by norm eps and by Adam ε. Note the engine's ε for the gates is L^−1…L^−2 and the
+first sublayer's res gates sit at ε/√v ≈ 1e8, so E0 (§5) must co-scale ε or run with ε → 0.
+
+### 1.2 Path weights and the mean stream **[P]**
+
+Each stream is X_k = γ·e + Σ_{m<l} π_{lmk} F_m with π_{lm·} = (M_{l−1}ᵀ ⋯ M_{m+1}ᵀ) C_m, π ≥ 0, and γ the product of the
+column sums. Sinkhorn ends on the column normalisation, so each target is a convex combination of the sources: γ = 1
+and the embedding is never re-weighted (to K·ε_sinkhorn). The reader at l sees
+
+  RMSNorm(e + Σ_{m<l} ω_{lm} F_m),  ω_{lm} = Σ_k A_k π_{lmk} / Σ_k A_k ∈ [min_k π_{lmk}, max_k π_{lmk}] ⊂ (0, 2).
+
+The stream mean obeys x̄′ = x̄ + C̄_l F_l + (1/n) Σ_j (r_j − 1)(X_j − x̄), r the row sums. Σ_j (r_j − 1) = 0 exactly, so
+the leak is at most (row defect) × (stream disagreement) per sublayer: 5e-3 × 0.02–0.08 ≤ 4e-4 on the report's
+numbers **[N]**. This is p134b's given, with the error term explicit.
+
+Consequences:
+- **Sharpened Sinkhorn mixing does not touch the mean stream.** It acts only through ω: with M near J/n every ω_{lm}
+  is C̄_m; with M near a permutation the streams keep their identity and a reader with non-uniform A selects among
+  the C_{m,k}. mHC is a pre-norm stream with a rank-≤ n, per-reader re-weighting of past writes in (0, 2) and the
+  embedding's weight pinned to 1.
+- The makeup of the final read is e : Σ_m ω_{out,m} c F_m. Its stream average is fixed at C̄_m.
+
+Check **[N]**: path-weight identity to 3e-5 (= K·ε), mean identity to 2e-4 with n·min M = 0 and row defect 3e-2.
+
+### 1.3 A write gate is a per-sublayer branch factor **[P]**
+
+For a scale-invariant step and a constant gate C on a branch output, the run with (W_0, lr η, gate C) and the run with
+(C·W_0, lr C·η, gate 1) have C·W_t^A = W_t^B for all t (gradient degree −1 in the multiplier; Adam's abc symmetry).
+Check **[N]**: 50 Adam steps, difference 1e-16.
+
+So C̄_l(t) is a time-varying k_l(t) = log₂ C̄_l(t) added to the scanned k. It differs from k in three ways only:
+- **Range.** C = 2σ(·) < 2: at most +1 octave above its init, unbounded below.
+- **Travel.** |Δb_post| ≤ lr·Σ_t sched_t = 1.58 in these runs, so C ∈ [0.34, 1.66] **[N]**. The measured C̄ ≥ 0.73 used
+  about a quarter of it.
+- **Who sets it.** The scan picks k by the final val loss. The gate follows the instantaneous train gradient, which
+  sees the makeup but not the effect of a larger write on later learning.
+
+### 1.4 Gate stationarity is makeup stationarity **[P]**
+
+*Hypotheses.* 1.1's, and token-independent write gates (α_post·m negligible against b_post).
+
+∂ℓ/∂b_{l,k} = C_k(1 − C_k/2)·E⟨g_{l,k}, F_l⟩, with g_{l,k} the gradient at output stream k. The derivative along sublayer
+l's branch scale is ∂ℓ/∂log c_l = Σ_k C_k E⟨g_{l,k}, F_l⟩ = Σ_k (1 − C_k/2)⁻¹ ∂ℓ/∂b_{l,k}. By 1.1's homogeneity (Euler),
+Σ_l ∂ℓ/∂log c_l = −⟨∇_E ℓ, E⟩. Hence:
+
+  all gate-bias gradients zero in the mean ⇒ ∂ℓ_train/∂log c_l = 0 for every l ⇒ ∂ℓ_train/∂log‖E‖ = 0.
+
+A trained mHC with equilibrated write gates sits at a train-loss stationary point of its own embedding : branch
+makeup, at every k inside the gate's range. Pre-norm has no such coordinate: the radial direction of wo is one of d²
+Adam coordinates. Whether the gates are equilibrated is not recorded (statistic S4, §2.4).
+
+### 1.5 Degrees of freedom the gates absorb
+
+| parameter (per sublayer) | count | what it is |
+|---|---|---|
+| mean of C | 1 | the branch factor of that sublayer: the gauge-orbit coordinate, K of them, their common mode = the scanned k **[P]** |
+| C − C̄ | n − 1 | which streams receive the write; decays under mixing; invisible to x̄ **[P]** |
+| scale of A | 1 | null: the read is normed (exact for the scale, approximate in the sigmoid's coordinates) **[P]** |
+| direction of A, collapse weights | n − 1 each | which streams a reader selects: sets ω within [min π, max π] **[P]** |
+| M | (n − 1)² | how long stream identity persists; never the mean, never the embedding's weight **[P]** |
+
+Not absorbed: the embedding's weight (pinned to 1), any factor outside (−travel, +1] octaves, and anything that acts
+through the history of the run and not through the endpoint makeup.
+
+## 2. Target 1 — the share account on mHC
+
+### 2.1 What the share account predicts, literally **[N]**
+
+With the gate inside the write, Q_T is the Gram of U_l = Δ_T(C̄_l F_l) per unit factor, and
+α\* = ½ d log Q_T / d log L = 1 + slope(R) + slope(C̄) + slope(d), R the sum ratio |ΣΔF| / Σ|ΔF|, d the per-sublayer
+accumulated write norm per unit factor. Report values at L = 4, 8, 16, 32:
+
+- R = 0.55, 0.45, 0.44, 0.39: slope −0.152 (ρ_T = 0.20, 0.15, 0.17, 0.14 over K = 2L sublayers).
+- C̄ = 0.94, 0.90, 0.81, 0.79 (k = 0): slope −0.090; at k\*(L): −0.151.
+- d: **not recorded** (`train.coherence` keeps ratios only).
+
+With d depth-free: α\* = 0.76 (k = 0 probes), 0.72 (k\*(L) probes). Measured: 0.09 ± 0.21. **Not reproduced** (3 SE).
+Pre-norm's d slope (−0.10) would give 0.62–0.66, still 2.5 SE off.
+
+### 2.2 The mHC depth data are one ridge **[N]**
+
+The μP arm is the engine arm at k = log₂(L/4) (plus ε). So the lr scans of the two arms and the branch scan sample one
+surface ℓ(log₂ lr, k; L). If k acts through one channel and the loss is locally quadratic, the optimum is a ridge
+log₂ lr + κk = u\*(L), and then **[P in that model]**
+
+  slope of k\* = a / (a − b),  a, b = the engine and μP base-lr drifts per doubling, κ = a − b.
+
+- κ from the two arms: 0.48, 0.26, 0.45 at L = 8, 16, 32; from the engine arm's two scans (lr\* + 6)/k\*: 0.21, 0.08,
+  0.45, 0.38. Pooled from the fitted drifts: κ = 0.376 ± 0.07.
+- a/(a − b) = 0.224/0.376 = 0.60 ± 0.10, so the exponent is **−0.40 ± 0.10** (the report's interpolation, with its
+  SE). The scan's 0.91 ± 0.21 is 1.4 SE away. At L = 32 the two minima agree: 2.1586 (lr 2^−5) and 2.1533 (k = +2).
+- So the branch exponent and the two drifts are not three facts. The thing to derive is Δ := du\*/κ = 0.60 ± 0.10
+  octave of k per doubling, and κ.
+
+Pre-norm, same relation **[N]**: a ≈ −0.00 ± 0.07 (optima −5.57, −5.87, −5.58), b ≈ −0.40 → slope ≈ 0 ± 0.2, against
+the scan's 0.34–0.43. It fails there by 1.7–2 SE: in pre-norm the factor's optimum moves without the base lr moving.
+§3 gives the reason (the makeup is lr-free once the stream is trained-dominated).
+
+### 2.3 Two channels through which k acts **[P for the elasticities, H for the loss model]**
+
+Write h = e_0 + ηÊ + cC̄(A_0 + ηD̂) at the collapse read (init embedding, its change, init writes, trained writes; per
+unit lr and factor), and assume the four parts mutually orthogonal and the accumulations linear in η. Shares of ‖h‖²:
+s_B (branch), s_tr (everything ∝ η); t_e = η²‖Ê‖²/‖e‖², t_B = η²‖D̂‖²/‖A_0 + ηD̂‖².
+
+| quantity | elasticity in k | elasticity in log lr | depth deficit under the L^−1 rule |
+|---|---|---|---|
+| makeup σ = cC̄‖B‖/‖e‖ | 1 | t_B − t_e | Δ_σ = 1 − ½ d log Q_T/d log L (accumulated, gated) |
+| block rate μ = ηcC̄√S_step/‖h‖ | 1 − s_B | 1 − s_tr | Δ_μ = 1 − ½ d log S_step/d log L (per step, gated) |
+| internal rates (relative weight change) | 0 | 1 | 0 by the engine's rule |
+
+With a local quadratic loss in (σ, μ, internal), k is pinned by σ and μ only, so
+
+  slope of k\* = [w_σ Δ_σ + w_μ(1 − s_B)Δ_μ] / [w_σ + w_μ(1 − s_B)²].
+
+- **Makeup reading** (w_μ = 0): slope = Δ_σ. This is p134c's account. Pre-norm: Δ_σ = 0.30–0.42 against 0.34–0.43.
+- **Rate reading** (w_σ = 0): slope = Δ_μ/(1 − s_B). A small rate deficit is amplified by the saturation of p134c
+  §1.4, because near a branch-dominated stream a large factor buys little movement.
+- By §1.4, equilibrated gates set the first-order makeup term to zero on the train loss, which is the reason to expect
+  w_σ ≈ 0 in mHC and not in pre-norm **[H]**.
+
+Two observations fit the rate reading and not the makeup one **[N, weak]**:
+- The gate and the scan disagree in sign at depth. At L = 32, k = 0 the gate lowers the write (C̄ = 0.79) while the
+  scan improves to k = +2 (−0.035 nats). The gate follows the myopic gradient; the scan sees the whole run.
+- The optimum sits one octave below an instability (k = +3: one seed at 2.43; lr 2^−4: 2.39), as a rate does.
+
+### 2.4 What is derived, and what is missing
+
+Recorded quantities give Δ_σ = 0.24 (k = 0) to 0.28 (k\*(L)) if d is depth-free. The data need 0.60 ± 0.10 (ridge) or
+0.91 ± 0.21 (scan). **No derivation from the recorded statistics closes this without back-solving.** The missing
+statistics, each one number per depth from a probe at fixed k and lr:
+
+| | statistic | makeup reading needs | rate reading needs |
+|---|---|---|---|
+| S1 | d_T(L): mean per-sublayer ‖Δ_T(C̄_l F_l)‖ per unit factor, slope 4 → 32 | **−0.32 … −0.36** (ridge), −0.6 (scan) | within ±0.15 |
+| S2 | makeup at the collapse read: ‖e_0‖, ‖Δe‖, ‖C̄A_0‖, ‖ΣΔ(C̄F)‖, hence s_B, t_e, t_B | any | **s_B = 0.53–0.60** (ridge) if Δ_μ = 0.24–0.28 |
+| S3 | per-step gated Gram S_step(L), hence Δ_μ | not used | Δ_μ/(1 − s_B) = 0.60 ± 0.10 |
+| S4 | gate stationarity: m̂/√v̂ of b_post at the end | not used | ≪ 1 |
+| S5 | endpoint makeup derivative dℓ_val/dk with the branch outputs rescaled at inference | ≈ the scan's local slope | ≈ 0 |
+
+The statistic that decides is S5 with S1; S2 and S3 then give the exponent with no optimum used.
+
+Base-lr drift. It is a·3 = 0.67 ± 0.13 with a = φΔ, φ ≤ 1 the fraction of the lr's leverage that goes through the
+depth-deficient channel; the arms give φ(1 − s_B) or φ = 0.376 depending on the reading. It is not derivable without
+S2. One coincidence to discard: the gated accumulated-movement deficit −log₂(R·C̄) relative to L = 4 is
+0.35, 0.54, 0.75 against the measured lr shifts 0.20, 0.48, 0.67. That match assumes unit lr elasticity and no
+pinning, which the μP arm refutes: it would then drift −2.25 octaves, and it drifts −0.45.
+
+A further lr channel exists in mHC only **[H]**: by p134b the gate-change channel sums as √K, a deficit of ½ per
+doubling in gate-lr units. The gate-lr scan gives +0.19 ± 0.27 (val), +0.30 ± 0.21 (test), and its L = 32 optimum is
+clamped at the grid edge, so these are lower bounds. It adds to a but not to the k-ridge, and is a second reason the
+scan and the interpolation can differ.
+
+Not derived: why C̄ falls with depth, and why the mixing sharpens with depth. By §1.2 the second cannot move the mean
+stream; it can only change ω.
+
+## 3. Target 3 — the base-lr depth rule
+
+**Movement while the embedding dominates. [P]** Per-step angular movement of the final read by the blocks:
+μ_t = η_t c √S_t / ‖h_t‖, S_t = ‖P⊥ Σ_l C̄_l δŵ_l‖² = d_s² K(1 + (K − 1)ρ_step) per unit factor and lr. With ‖h‖ ≈ ‖e‖:
+
+  η\*(L)·c(L) ∝ S_step(L)^−½,  so under a declared c ∝ L^−a:  d log η\*/d log L = a − β_step,  β_step = ½ d log S_step/d log L.
+
+For constant ρ and a = 1 the total drift is bounded **[P]**:
+
+  log₂ η\*(∞)/η\*(L_0) = ½ log₂[(1 + (K_0 − 1)ρ)/(K_0ρ)]  = 0.54, 0.39, 0.29, 0.18 octave at ρ = 0.1, 0.15, 0.2, 0.3 (K_0 = 8).
+
+So with coherence bounded below, L^−1 is right up to a constant that a small-depth tuning does not see; with
+ρ ∝ L^−g the drift continues at g/2 per doubling. That the binding value μ\* is depth-free is **[H]**.
+
+**When it stops binding. [P for the elasticities]** ∂log μ/∂log η = 1 − s_tr and ∂log μ/∂log c = 1 − s_B. As the stream
+becomes trained-dominated, μ → √(S_t/Q_t): free of η and c, a normalised stream sets its own step. In a two-channel
+quadratic model the lr's response to a deficit Δ is φΔ with φ = w_μ(1 − s_tr)/(w_int + w_μ(1 − s_tr)²), which rises and
+then falls to 0 as s_tr → 1 **[P in the model]**. The crossover is at
+
+  c·η·τ_t·C̄·d_T·√(K(1 + (K − 1)ρ_T)) ≈ ‖e_0‖,  τ_t = Σ_{s ≤ t} sched_s.
+
+Under c ∝ 1/K this is depth-free if ρ_T is bounded below and moves later as L^{g/2} if ρ_T ∝ L^−g: deeper models stay
+embedding-dominated longer, so the bound binds longer at depth.
+
+**The makeup channel has its own cut-off. [P under linear accumulation]** ∂log σ/∂log η = t_B − t_e. Base lr can
+restore a makeup only while the branch is trained (t_B → 1) and the embedding is still its init (t_e ≪ 1). Once the
+embedding's own change dominates its init, t_e → t_B and the makeup is lr-free: σ → c‖D̂‖/‖Ê‖. Then a wrong branch
+exponent moves k\* and leaves the base lr alone.
+
+**On the data. [N]**
+- Pre-norm, 400 steps at 2^−5.5 (clock ητ = 4.44): E = 1.5–1.7 and D = 1.8–4.4 in units of ‖h_0‖ (p134c §1.4), so
+  t_e ≈ 0.72, s_tr ≥ 0.85. Prediction: k\* moves, base lr does not. Measured: k\* slope 0.34–0.43, engine lr drift
+  −0.30 ± 0.12, −0.01 ± 0.15. The sign pattern holds; the L = 8 point is a 2.5 SE blip the rule does not explain.
+- mHC, 200 steps at 2^−6 (clock 1.58, 2.8× shorter). If the embedding's change scales with the clock, E ≈ 0.57 and
+  t_e ≈ 0.25 **[H, imported from pre-norm]**: the embedding is still its init, base lr can act, and a drift appears.
+  Measured: +0.67 ± 0.13.
+- A coefficient-level form of the cut-off: the base lr carries the depth deficit while η·Σ_t sched_t ≲ ‖e_0‖/κ_e, with
+  κ_e the embedding's change per unit clock (0.36 on pre-norm's numbers).
+
+Falsifiable consequence: the mHC engine-arm drift shrinks at a longer horizon, and pre-norm at 100 steps shows a
+positive drift (§5, E2).
+
+## 4. Target 2 — what the engine should state for mHC
+
+**Closed form (unchanged in shape).** For the branch outputs of a stream with K gated sublayers, init and lr carry
+
+  f(K) = [K(1 + (K − 1)ρ(K))]^−½ / [K_0(1 + (K_0 − 1)ρ_0)]^−½,  ρ(K) = ρ_0 (K/K_0)^−g, g ≥ 0.
+
+It is the pre-norm form because the stream mean is a pre-norm stream (§1.2). ρ → 1 gives the current L^−1.
+
+**Premises, all `Stated`, none fitted.**
+1. *Column-exact mixing* (derived from the op: Sinkhorn ends on the column sums): the embedding's weight is 1 in
+   every stream and the mean obeys the pre-norm recursion up to (row defect) × (stream disagreement) per sublayer.
+   This replaces `mixing independent of the writes` and `uniform init mixing` for the mean-stream rules: no
+   uniformity or boundedness of the logits is needed for them. `bounded sinkhorn logits` stays only where the rule
+   reads the per-stream weights ω.
+2. *Stream gauge through `hyper_residual`* (§1.1): already found by `rescaling.gauges`; the finding should say that it
+   passes through the mixing.
+3. *Write gate on the gauge orbit* (new, §1.3): a learned multiplier on a branch output is the same degree of freedom
+   as that branch's (init, lr) factor, over the range (0, cap] and the travel lr_gate·Σ sched. Consequences to state:
+   - the branch factor's base constant is identifiable only up to that range, so "tune the base constant on a small
+     model" has a flat direction here;
+   - the repair is one-sided: the gate can remove any excess but add at most log₂(cap/C_0) = 1 octave, so an
+     under-sized factor is the uncorrectable error. L^−1 against L^−½ is 1 octave at L/L_0 = 4;
+   - the gate's depth trend is a trained quantity and gets no coefficient.
+4. *Which coherence* (H, to be stated as a choice, not derived): without a gate on the orbit, the horizon write
+   coherence ρ_T with depth-free makeup (p134c). With one, the makeup premise is replaced by gate stationarity
+   (§1.4) and the asserted ρ is the per-step one, valid while the branch share of ‖h‖² is below ½. Until §5 decides,
+   the engine should report the factor for mHC as resting on an unverified premise, not as L^−1.
+5. *Gate channel* (p134b): gate-change × branch sums as √K. With a bounded gate the lr stays L^0 as a **cap**, and the
+   engine should say that the gates' function-space movement then falls as K^−½ and that a base-lr drift of up to ½
+   per doubling in gate-lr units is the expected symptom.
+6. *Base-lr statement* (§3): when the factor is emitted with ρ above the true coherence, the base-lr optimum is
+   predicted to drift upward by at most (a − β) per doubling, bounded in total by the formula of §3, while the
+   stream is embedding-dominated. This is a reported consequence, not a coefficient.
+
+Not to do: no exponent fitted to −0.09 or −0.4; no depth factor on C's init; no mHC-specific hook. Items 1, 3 and 5
+are properties of `sinkhorn`, of a multiplier on a gauge direction, and of a scalar gain summed over depth.
+
+## 5. Target 4 — cheap, decisive check
+
+**E0, gauge swap on mHC (minutes).** L = 4, float64, one seed, Adam ε co-scaled or 1e-30. A: wo / w2 init and lr × 2.
+B: embedding init and lr × ½. *Pass:* logits agree to 1e-6 relative after 10 steps; every stream ratio is 2. A failure
+voids §1.
+
+**E1, the fork (≈ 40 CPU-min, no new scan).** Re-run six cells already in the study: engine arm, k = 0, lr 2^−6,
+L ∈ {4, 32}, seeds 10–12 (3 × 82 s + 3 × 660 s). The val losses must reproduce the logged ones, which checks the
+harness. Add probes on the fixed batch at 25 %, 50 % and the end:
+- S1: ‖Δ_T(C̄_l F_l)‖ per sublayer, per unit factor;
+- S2: ‖e_0‖, ‖Δe‖, ‖Σ C̄A_0‖, ‖ΣΔ(C̄F)‖ and their cross terms on the mean stream at the collapse read;
+- S3: the gated Gram of three consecutive one-step write changes;
+- S4: m̂/√v̂ of every b_post;
+- S5: val and train loss with every branch output multiplied by 2^{±¼}, 2^{±½} at inference (no retraining; by §1.1
+  this is the inverse embedding scale). Paired on the same windows, so its SE is far below 0.005 nats.
+
+Reference slopes from the existing scan: dℓ_val/dk = +0.014 nats/octave at L = 4 and −0.019 at L = 32 (central
+differences at k = 0).
+
+Decision, fixed before the run:
+- *Makeup reading (p134c carries over):* S5 has the scan's sign at both depths with at least ⅓ of its size, and the
+  S1 slope lies in [−0.46, −0.22].
+- *Rate reading (the gate absorbs the makeup):* |S5| ≤ 0.005 nats/octave on train at both depths, |S1 slope| ≤ 0.15,
+  S4 ≤ 0.1, and the forecast Δ_μ/(1 − s_B) from S2, S3 lies within 2 SE of 0.60 ± 0.10.
+- §1.4 alone fails if S4 ≤ 0.1 and the train-loss S5 exceeds 0.005.
+- Both or neither: reported as such; the exponent then stays undetermined.
+
+**E2, the base-lr cut-off (≈ 30 CPU-min).** Pre-norm, engine arm, 100 steps, lr 2^{−6.5 … −4.5}, L ∈ {4, 32}, 3
+seeds. §3 predicts a positive drift where the 400-step runs show none; size ≈ the step-100 sum-ratio slope, 0.175
+per doubling, 0.5 octave over 4 → 32. *Pass:* drift ≥ +0.25 at ≥ 2 SE. *Underpowered* if its SE > 0.15.
+
+## 6. Limits
+
+- Nothing in §2.3–§2.4 is confirmed. The rate reading is preferred on §1.4 and two weak observations; the makeup
+  reading is not excluded.
+- The ridge of §2.2 is a local quadratic model; the pre-norm μP drift (−0.75, −0.80) shows the k-response saturates,
+  so κ is not constant over three octaves.
+- R is the coherence of the ungated ΔF over a fixed 8-sequence probe, at the end of training; the per-step Gram
+  that §3 needs was never measured on mHC.
+- The orthogonality of the four stream parts and the linearity of the accumulations in η are assumptions; S2's cross
+  terms test the first.
+- The mHC clock argument imports the embedding's change rate from pre-norm.
+- The mHC report was not independently reviewed, and its k\*(4) rests on a flat surface.
