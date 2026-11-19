@@ -31,7 +31,8 @@ def test_a_free_branch_factor_is_the_inverse_of_the_blocks_change_sum(graph, how
     d = derive(graph(), Assumptions(depth_coherence=how), init_independent_of=("depth",))
     residual = {f for f in d.factors.values() if f.get("depth")}
     assert residual == {-depth_sum(how)}
-    assert "trained depth coherence" in {s.name for s in d.stated}
+    premise = "trained depth coherence" if how == "aligned" else "asserted depth coherence"
+    assert premise in {s.name for s in d.stated}
 
 
 def lr_depth(graph, how) -> dict:

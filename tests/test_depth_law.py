@@ -5,72 +5,89 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, Assumptions, Beta, Coherence, RunCoherence, depth_factors
-from tensor_engine.depth_law import RUN_DEPTH_COHERENCE, _exponents
+from tensor_engine import ADAM, SGD, Beta, Coherence, RunCoherence, depth_factors, derive_for
+from tensor_engine import depth_law
+from tensor_engine.depth_law import RUN_DEPTH_COHERENCE, _solution
+from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.parameterization import MultiplierFree
 from tensor_engine.primitives.depth_read import attnres_graph
 from tests.test_attnres_residual_reading import _derived
 
 L0, L = 4, 32
-GRAPHS = {"prenorm": deep_transformer, "attnres": attnres_graph}
+CASES = {"prenorm adam": (deep_transformer, ADAM), "prenorm sgd": (deep_transformer, SGD),
+         "attnres adam": (attnres_graph, ADAM)}
 
 
-@pytest.fixture(scope="module", params=sorted(GRAPHS))
+@pytest.fixture(scope="module", params=sorted(CASES))
 def case(request):
-    graph = GRAPHS[request.param]
-    return graph, {how: _exponents(graph(), ADAM, Assumptions(depth_coherence=how))
-                   for how in (Coherence.ALIGNED, Coherence.INDEPENDENT, Beta("1/2"))}
+    graph, optimizer = CASES[request.param]
+    derivation = derive_for(graph(), optimizer)
+    solved = {how: _solution(derivation, optimizer, MultiplierFree(), how)[1]
+              for how in (Coherence.ALIGNED, Coherence.INDEPENDENT, Beta("1/4"), Beta("3/4"))}
+    return derivation, optimizer, solved
 
 
 def test_rho_zero_and_one_are_the_independent_and_coherent_solutions(case):
-    graph, solved = case
+    derivation, optimizer, solved = case
     for rho, how in ((Fraction(0), Coherence.INDEPENDENT), (Fraction(1), Coherence.ALIGNED)):
-        law = depth_factors(graph(), ADAM, L0, L, RunCoherence(rho))
-        assert law.rests_on == (RUN_DEPTH_COHERENCE,)
+        law = depth_factors(derivation, optimizer, L0, L, RunCoherence(rho))
+        assert RUN_DEPTH_COHERENCE in law.rests_on and not law.undetermined
         for key, factor in law.factors.items():
             assert factor.ratio == pytest.approx((L / L0) ** float(solved[how][key]), rel=1e-12), key
 
 
-def test_an_intermediate_rho_recovers_the_coherent_exponent_asymptotically(case):
-    graph, solved = case
-    law = depth_factors(graph(), ADAM, L0, L, RunCoherence(Fraction(1, 10)))
-    far = 10 ** 8
+@pytest.mark.parametrize("beta", ("1/4", "3/4"))
+def test_an_intermediate_rho_is_locally_the_solution_at_its_sum_exponent(case, beta):
+    """At the rho where S(L)^1/2 grows locally as L^(1 - beta/2), the factor's local exponent is the solution derived
+    with the blocks' changes summed so (a beta the law itself never derives)."""
+    derivation, optimizer, solved = case
+    b = 1 - Fraction(beta) / 2              # S^1/2's local exponent 1/2 + (1/2) L rho / (1 + (L - 1) rho) = b
+    rho = (2 * b - 1) / (L - (2 * b - 1) * (L - 1))
+    law = depth_factors(derivation, optimizer, L0, L, RunCoherence(rho))
+    h = 1e-6
     for key, factor in law.factors.items():
-        slope = math.log2(factor.at(2 * far, Fraction(1, 10)) / factor.at(far, Fraction(1, 10)))
-        assert slope == pytest.approx(float(solved[Coherence.ALIGNED][key]), abs=1e-6), key
+        local = (math.log(factor.at(L * (1 + h), rho)) - math.log(factor.at(L * (1 - h), rho))) / (2 * math.log1p(h))
+        assert local == pytest.approx(float(solved[Beta(beta)][key]), abs=1e-6), key
         assert factor.bounds[0] - 1e-12 <= factor.ratio <= factor.bounds[1] + 1e-12, key
 
 
-def test_the_local_exponent_is_the_derivation_at_that_depths_sum_exponent(case):
-    """At rho = 1 / (L + 1) the sum S(L)^1/2 grows locally as L^3/4: the factor's local exponent there is the solution
-    derived with the blocks' changes summed as L^3/4 (a coherence beta of 1/2)."""
-    graph, solved = case
-    rho, h = Fraction(1, L + 1), 1e-6
-    for key, factor in depth_factors(graph(), ADAM, L0, L).factors.items():
-        local = (math.log(factor.at(L * (1 + h), rho)) - math.log(factor.at(L * (1 - h), rho))) / (2 * math.log1p(h))
-        assert local == pytest.approx(float(solved[Beta("1/2")][key]), abs=1e-6), key
+def test_a_positive_rho_recovers_the_coherent_exponent_asymptotically(case):
+    derivation, optimizer, solved = case
+    rho, far = Fraction(1, 10), 10 ** 8
+    for key, factor in depth_factors(derivation, optimizer, L0, L, RunCoherence(rho)).factors.items():
+        slope = math.log2(factor.at(2 * far, rho) / factor.at(far, rho))
+        assert slope == pytest.approx(float(solved[Coherence.ALIGNED][key]), abs=1e-6), key
 
 
 def test_without_an_assertion_the_factor_is_undetermined_between_its_limits(case):
-    graph, solved = case
-    law = depth_factors(graph(), ADAM, L0, L)
-    assert law.rests_on == ()
+    derivation, optimizer, solved = case
+    law = depth_factors(derivation, optimizer, L0, L)
+    assert RUN_DEPTH_COHERENCE not in law.rests_on
     for key, factor in law.factors.items():
         ends = sorted((L / L0) ** float(solved[how][key]) for how in (Coherence.INDEPENDENT, Coherence.ALIGNED))
         assert factor.ratio is None and factor.bounds == pytest.approx(tuple(ends), rel=1e-12), key
 
 
-@pytest.mark.parametrize("rho", (None, Fraction(0), Fraction(1, 7), Fraction(1)))
-def test_zero_query_attnres_and_prenorm_get_the_same_factors(rho):
-    """The two networks are one function at init (research/depth_coherence identity control): every parameter they
-    share gets the same depth factor."""
-    laws = {}
-    for attnres in (True, False):
-        graph = _derived(attnres).graph
-        laws[attnres] = depth_factors(graph, ADAM, L0, L, None if rho is None else RunCoherence(rho)).factors
+def test_zero_query_attnres_and_prenorm_share_the_coherent_end():
+    """One function at init: every shared coefficient has the same L >> L* exponent. Below it the depth stack's queries
+    re-weight their sources coherently (one parameter's LLN sum, whatever rho), which pre-norm has no channel for."""
+    laws = {a: depth_factors(_derived(a), ADAM, L0, L).factors for a in (True, False)}
     shared = laws[False].keys() & laws[True].keys()
-    assert {k for k, f in laws[False].items() if f.independent or f.coherent} <= shared
-    assert {k: laws[True][k] for k in shared} == {k: laws[False][k] for k in shared}
+    assert {k for k, f in laws[False].items() if f.coherent} <= shared
+    assert {k: laws[True][k].coherent for k in shared} == {k: laws[False][k].coherent for k in shared}
+
+
+def test_a_split_not_affine_in_the_sum_is_refused(case, monkeypatch):
+    derivation, optimizer, _ = case
+    real = depth_law._solution
+
+    def kinked(d, opt, gauge, how):
+        found, exponents = real(d, opt, gauge, how)
+        return found, {k: e + (1 if how == Beta("1/2") else 0) for k, e in exponents.items()}
+    monkeypatch.setattr(depth_law, "_solution", kinked)
+    with pytest.raises(DerivationError, match="not affine"):
+        depth_factors(derivation, optimizer, L0, L)
 
 
 @pytest.mark.parametrize("rho", (Fraction(-1, 2), Fraction(3, 2), 0.1, True))

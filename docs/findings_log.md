@@ -16,10 +16,15 @@ Refereed (P134 / P134b on `pro-answers`) and an owner decision, superseding the 
   - ρ is asserted on the target run and assumed equal on the base run (`run depth coherence`). With no assertion the
     ratio is undetermined between its ρ = 0 and ρ = 1 limits. There is no default.
   - The premise without ρ, `trained depth coherence` (ρ bounded below, α + γ = 1), is the L ≫ L* limit.
-- **Zero-query Block AttnRes and pre-norm get identical factors.** The depth push's re-weighting bound now sums the
-  init entries as the trained updates add, not coherently whatever ρ.
-- **A normaliser's input change past its scale is refused** (a requirement), not read as maximal. The `readout_stack`
-  graphs' outer readout lr is capped by (inner / outer)^½.
+- **Zero-query Block AttnRes and pre-norm share the L ≫ L* exponent** (identical coherent ends). Below L*, AttnRes keeps
+  its branch init at L^-1. Its queries re-weight their sources with one parameter's LLN-coherent sum, whatever the
+  cross-block ρ, and pre-norm has no such channel. That differs from the owner's "same factor at every ρ"; it is left
+  for the owner to decide, not tuned away.
+- **The referee's "refuse a saturated normaliser input" was tried and not shipped.**
+  - A requirement against the input's init scale de-maximalises ordinary μP readout → norm networks: emb lr n^-½
+    instead of 1.
+  - The AttnRes overshoot it targeted is gone at its source: the read now counts its change and its forward at one
+    scale.
 - **Measured (`research/depth_coherence` width addendum, pre-registered):** pre-norm's ρ rises about 1.6× per width
   doubling, from 0.045 at n = 32 through 0.08 at 64 to 0.12 at 128. ρ-based exponent contrast D = −0.032 ± 0.006.
 - **Open:**

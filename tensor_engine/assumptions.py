@@ -865,10 +865,14 @@ TRAINED_DEPTH_COHERENCE = Stated(
     "||L^-1 sum_l u_l||^2 with unit u_l; sufficient: their mean alignment with the loss gradient bounded below). Then "
     "L of them add as L and alpha + gamma = 1 (alpha = 1 at gamma = 0), the gradients their transposed grown maps "
     "carry back alike; the coherent sum is also a proven upper bound whatever rho (claims.RESIDUAL_DEPTH_SUMS (2)). "
-    "This is the L >> L* asymptote, L* = (1 - rho) / rho: at finite L the movement exponent is 1/2 + (1/2) L / (L + "
-    "L*). L* is not determined by init, graph or optimizer (it depends on labels, phase and batch; measured 6 to 18 at "
-    "width 64) and is not a base constant. A user may assert rho ~ L^-beta instead (`Assumptions.depth_coherence`): "
-    "the per-block change is then L^-(1 - beta/2).")
+    "This is the L >> L* asymptote, L* = (1 - rho) / rho, which init, graph and optimizer do not determine; at a "
+    "run's stated rho the exact factor is `depth_law`'s.")
+
+ASSERTED_DEPTH_COHERENCE = Stated(
+    "asserted depth coherence",
+    "The user asserts the blocks' update-built changes add over depth as `Assumptions.depth_coherence` reads them "
+    "(independent, or a correlation ~ L^-beta: L of them add as L^(1 - beta/2)) in place of `trained depth "
+    "coherence`; the coherent sum's proven upper bound no longer covers the reading.")
 
 GROWN_MAP_ATTAINMENT = Stated(
     "grown-map attainment",

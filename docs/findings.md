@@ -6,7 +6,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-19)
 
-A depth stack's zero-query read is its state over n: zero-query Block AttnRes and pre-norm get one depth rule. The depth
+A depth stack's zero-query read is its state over n: zero-query Block AttnRes and pre-norm share the L ≫ L* rule. The depth
 factor is the finite-depth law S(L)^-1/2, S(L) = L(1 + (L − 1)ρ), split by the derivation (`depth_factors`), at a ρ
 stated on the target run: α = 1 is its L ≫ L* limit, ρ = 0 gives L^-1/2. ρ is a property of the run (pre-norm: 0.05
 to 0.17, rising ~1.6× per width doubling), never a base constant ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-sl-12-at-a-run-stated-rho-rho-rises-with-width)).

@@ -90,12 +90,13 @@ class DepthPush(Gather, Primitive):
     # ----- theory ----------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
         "depth_push",
-        # the start plus the entries over depth, as a residual's stream plus its branches. A read's re-weighting, built by
-        # the queries' updates (`depth_read.QUERY_UPDATE`), sums the init entries over depth as the blocks' updates add
-        # (`trained depth coherence`), and the read sees only the stack: so that sum of the init entries is bounded here,
-        # within the stack's scale, before the CLT depth bound (`residual.summed_share` reads that last requirement)
-        forward=Do(Require(Sub(Sum(SumGains(DEPTH, Str("depth_how")), ENTRY), STACK),
-                           "{name}: the entries re-weighted over depth stay within the stack's start at init"),
+        # the start plus the entries over depth, as a residual's stream plus its branches. A read's re-weighting sums the
+        # init entries coherently at every step, from the first (`depth_read.QUERY_UPDATE`: one query's update over its
+        # sources, an LLN sum whatever the blocks' cross-block coherence), and the read sees only the stack: so the
+        # entries' coherent init sum is bounded here, within the stack's scale, before the CLT depth bound
+        # (`residual.summed_share` reads that last requirement)
+        forward=Do(Require(Sub(Sum(SumGains(DEPTH, "aligned"), ENTRY), STACK),
+                           "{name}: the entries summed coherently over depth stay within the stack's start at init"),
                    summed_forward(PUSHED)),
         # the entries' changes summed over the blocks with each channel's depth coherence; a stack change acted on by
         # the blocks' grown maps compounds through them (`residual.grown_response`)
