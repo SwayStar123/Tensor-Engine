@@ -3,17 +3,20 @@ import TensorEngine.Proofs.Solver.Pruning
 import TensorEngine.Proofs.Solver.DeepGqaAdam.Unique0
 import TensorEngine.Proofs.Solver.DeepGqaAdam.Unique1
 import TensorEngine.Proofs.Solver.DeepGqaAdam.Unique2
+import TensorEngine.Proofs.Solver.DeepGqaAdam.Search0
+import TensorEngine.Proofs.Solver.DeepGqaAdam.Search1
+import TensorEngine.Proofs.Solver.DeepGqaAdam.Search2
 import TensorEngine.Proofs.Solver.DeepGqaAdam.Search3
 
 namespace TensorEngine.Solver.DeepGqaAdam
 
 open TensorEngine.Solver
 
-def searches : List SearchCertificate := [search3]
+def searches : List SearchCertificate := [search0, search1, search2, search3]
 
 /-- Kernel evaluation of every retained exhaustive union search. -/
 theorem search_checks : searches.all searchCheck = true := by
-  simp [searches, search3_check]
+  simp [searches, search0_check, search1_check, search2_check, search3_check]
 
 def certificates : List Certificate := [lp0, lp1, lp2]
 
