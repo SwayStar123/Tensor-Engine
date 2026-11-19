@@ -8,7 +8,10 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 P60b and P60c (refereed: `results/pro_answers/verify/p60b.md`, `p60c.md`; on paper, not in Lean), for a Gaussian
 source W0. `backward_scale` checks them per use:
 - **Shape, any training.** A tall use (fan_out / fan_in < 1) keeps ‖W0ᵀg‖² within [(1 − √ρ)², (1 + √ρ)²] of its CLT
-  size for every g; a wide one (> 1) W0x likewise. Derived unconditionally.
+  size for every g: derived unconditionally. A wide one bounds ‖W0x‖ likewise, but only the whole vector: the forward
+  readings at a dependent use (own-row split, moments) need more, so it discharges nothing.
+- Only the whole vector's scale is certified: a slice, mask or coordinate of W0ᵀg read downstream (a concat's slice)
+  can vanish, so that delocalisation stays stated with the coefficient.
 - **Query budget.** Read only through causal products, with Q = traced uses per step × (T + 1) fixed as the width
   grows (T = `Assumptions.steps`) and d* ≥ 4Q − 2 at the base build, the backward is within the sharp limit band
   [s²_min(I_Q + √ρ S_Q), 1 + ρ + 2√ρ cos(π/(Q + 1))] (P60c, attained): π²/(4Q²) at ρ = 1, exponentially small at

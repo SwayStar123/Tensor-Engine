@@ -1,7 +1,7 @@
-"""The scale certificates of a Gaussian source's products (`PRODUCT_SCALE_COEFFICIENT`; P60b, P60c): from its shape
-alone, the backward W0^T g of a tall use and the forward W0 x of a wide one; else the backward within a query budget.
-`budgets` decides each use at a gradient scale, `reading` swaps a certified use's backward regime for the coefficient.
-`width_threshold` is the premise and `band` the constant, each the one place a later result changes."""
+"""The scale certificates of a Gaussian source's backward product W0^T g (`PRODUCT_SCALE_COEFFICIENT`; P60b, P60c):
+from its shape alone at a tall use, else within a query budget. `budgets` decides each use at a gradient scale,
+`reading` swaps a certified use's backward regime for the coefficient. `width_threshold` is the premise and `band` the
+constant, each the one place a later result changes."""
 from __future__ import annotations
 
 import math
@@ -25,22 +25,21 @@ def width_threshold(queries: int) -> int:
 
 
 def band(p: int, aspect: float) -> tuple[float, float]:
-    """log10 of the width limit's sharp ends of ||W0^T g||^2 over its CLT size (RMS norms, P60c Y (8)) at span rank
-    p = min(q, r + 1) and fan_out / fan_in ``aspect``: s_min^2(I_p + sqrt(aspect) S_p) and 1 + aspect + 2 sqrt(aspect)
+    """log10 of the width limit's sharp ends of ||W0^T g||^2 over its CLT size at span rank p = min(q, r + 1) and
+    fan_out / fan_in ``aspect`` (P60c Y (8)): s_min^2(I_p + sqrt(aspect) S_p) and 1 + aspect + 2 sqrt(aspect)
     cos(pi / (p + 1)). The lower end is polynomial in 1 / p only at aspect <= 1 (4 sin^2(pi / (4p + 2)) at 1); above,
-    exponential, read at its bound 1 / (sum_(j < p) aspect^(j/2))^2 where it is below `TINY`."""
+    exponential, read where below `TINY` at its bound 1 / (p^2 aspect^(p - 1)) <= 1 / (sum_(j < p) aspect^(j/2))^2."""
     from scipy.linalg import eigvalsh_tridiagonal
+    if p == 1:
+        return 0.0, math.log10(1 + aspect)
     upper = math.log10(1 + aspect + 2 * math.sqrt(aspect) * math.cos(math.pi / (p + 1)))
     if aspect == 1:
         return math.log10(4 * math.sin(math.pi / (4 * p + 2)) ** 2), upper
-    if p == 1:
-        return 0.0, upper
     diagonal = [1.0] + [1 + aspect] * (p - 1)       # (I + sqrt(aspect) S)^T (I + sqrt(aspect) S): tridiagonal
     lowest = float(eigvalsh_tridiagonal(diagonal, [math.sqrt(aspect)] * (p - 1), select="i", select_range=(0, 0))[0])
     if aspect < 1 or lowest >= TINY:
         return math.log10(lowest), upper
-    root = math.sqrt(aspect)            # sum_(j < p) root^j = (root^p - 1) / (root - 1)
-    return -2 * (p * math.log10(root) + math.log10(1 - root ** -p) - math.log10(root - 1)), upper
+    return -2 * math.log10(p) - (p - 1) * math.log10(aspect), upper
 
 
 @dataclass(frozen=True)
@@ -83,15 +82,10 @@ def _base(dims) -> int | None:
     return None if None in sizes else math.prod(sizes)
 
 
-def _drawn(p) -> bool:
-    from .primitives.linear import drawn
-    return not p.pretrained and drawn(p)
-
-
 def oriented(op, stacked: bool) -> tuple[tuple[int, Mono], tuple[int, Mono]] | None:
     """(base, scale) of the fan-out and of the fan-in of the matrix ``op`` applies (its parameter's transposed at a
-    transposed use; one member, or ``stacked`` over its group: a broadcast stack's backward is the stacked matrix's);
-    None: a base size is unknown."""
+    transposed use; one member, or ``stacked`` over its group: a broadcast stack's backward is the stacked matrix's,
+    a bound for a batched one's); None: a base size is unknown."""
     from .primitives import of
     p = op.param
     rows, columns = (p.in_dims, p.out_dims) if of(op).param_transposed(op) else (p.out_dims, p.in_dims)
@@ -102,29 +96,22 @@ def oriented(op, stacked: bool) -> tuple[tuple[int, Mono], tuple[int, Mono]] | N
             (_base(columns), sum((dim.size for dim in columns), ONE)))
 
 
-def _shape(op, wide: bool) -> str | None:
-    """Why ``op``'s matrix is ``wide`` (each member's fan_out / fan_in > 1: its forward certified) or tall (the stacked
-    one's < 1: its backward) on the whole family from its shape alone, at any training (P60c); None: it is not."""
-    if (sizes := oriented(op, not wide)) is None:
+def _tall(op) -> str | None:
+    """Why ``op``'s (stacked) matrix is tall, fan_out / fan_in < 1, on the whole family (None: it is not): its
+    backward then keeps its scale for every g, at any training (P60c)."""
+    if (sizes := oriented(op, True)) is None:
         return None
     (k, out), (d, inp) = sizes
-    if (k > d if wide else k < d) and not _grows(inp - out if wide else out - inp):
-        return f"{'wide' if wide else 'tall'}, fan_out / fan_in = {k}/{d} at the base build, not moving toward 1"
+    if k < d and not _grows(out - inp):
+        return f"tall, fan_out / fan_in = {k}/{d} at the base build and not growing: every g"
     return None
-
-
-def wide(op) -> str | None:
-    """Why ``op``'s forward W0 x keeps its CLT scale for every x from its shape (None: it does not): a Gaussian draw,
-    read whole, wide on the whole family."""
-    if not _drawn(op.param) or op.attrs.get("parameter_map") is not None:
-        return None
-    return _shape(op, True)
 
 
 def _refusal(p, ops) -> str | None:
     """Why the source ``p`` is outside the query class whatever its sizes and counts (None: it is not)."""
     from .primitives import of
-    if not _drawn(p):
+    from .primitives.linear import drawn
+    if p.pretrained or not drawn(p):
         return "its init is not a Gaussian draw"
     if p.ball is not None:
         return "a norm ball renormalises its columns in place"
@@ -133,6 +120,10 @@ def _refusal(p, ops) -> str | None:
             return f"read other than through a product ({op.kind} {op.output.name})"
         if op.attrs.get("parameter_map") is not None:
             return f"its use {op.output.name} reads a mapped view of it"
+        if op.attrs.get("kernel") is not None:
+            return f"its use {op.output.name} is a convolution, whose patch extraction and scatter are not products"
+    if len({op.attrs.get("batched") for op in ops}) > 1:
+        return "read both batched and broadcast"
     return None
 
 
@@ -150,7 +141,7 @@ def _queries(ops, geometry, snapshots: int | None, read: str | None, tied: bool)
         return why
     if growing := _grows(geometry.uses):
         return f"query budget exceeded: its queries grow along {', '.join(sorted(growing))}"
-    if geometry.base_uses is None:
+    if not geometry.base_uses:
         return "its per-step uses at the base build are unknown"
     if snapshots is None:
         return "no horizon stated (`Assumptions.steps`), so its query count is unknown"
@@ -160,8 +151,8 @@ def _queries(ops, geometry, snapshots: int | None, read: str | None, tied: bool)
 def _budget(op, queries: int | str, uses: int | None) -> Budget:
     """``op``'s backward certificate given its source's ``queries`` (or why unbounded) and per-step ``uses``."""
     name = f"{op.param.name} at {op.output.name}"
-    if (why := _shape(op, False)) is not None:
-        return Budget(True, f"{name}: {why}: every g")
+    if (why := _tall(op)) is not None:
+        return Budget(True, f"{name}: {why}")
     (k, out), (d, inp) = oriented(op, True)
     (member, rows), _ = oriented(op, False)
     if widening := _grows(out - inp):
@@ -177,9 +168,8 @@ def _budget(op, queries: int | str, uses: int | None) -> Budget:
     if d_star < (threshold := width_threshold(queries)):
         return Budget(False, f"{name}: query budget exceeded, {count}: d* = {d_star} < 4Q - 2 = {threshold}")
     low, high = band(queries, k / d)
-    interval = f"[10^{math.floor(low * 100) / 100}, 10^{math.ceil(high * 100) / 100}]"      # rounded outward
-    return Budget(True, f"{name}: {count}, d* = {d_star} >= 4Q - 2 = {threshold}: within {interval} of the CLT size "
-                        "as d* grows")
+    return Budget(True, f"{name}: {count}, d* = {d_star} >= 4Q - 2 = {threshold}: within about "
+                        f"[10^{low:.2f}, 10^{high:.2f}] of the CLT size in the width limit")
 
 
 def budgets(graph, assumptions) -> dict[str, Budget]:

@@ -3331,7 +3331,15 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d.stated = tuple(dict.fromkeys(d.stated + used + read_gradients + capture_stated + readouts))
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
+    _decide_product_scales(d)
     return d
+
+
+def _decide_product_scales(d: Derivation) -> None:
+    """The product scale certificates' records (`backward_scale.decided`), a failure only where its regime is stated."""
+    stated = {s.name for s in d.stated}
+    d.decided += tuple(o for o in backward_scale.decided(d.graph, d.assumptions)
+                       if o.outcome is not Decision.FAILED or o.name in stated)
 
 
 def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:
@@ -3686,6 +3694,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     _decide_grown_operators(d, set())
     if optimizer is not None:
         _size_all_eps(d, optimizer)
+    _decide_product_scales(d)
     return d
 
 
@@ -4134,7 +4143,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.given_inits = fixed
             _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
             _decide_desiderata(graph, derivation)
-            derivation.decided += _decided_by_ops(graph, assumptions) + backward_scale.decided(graph, assumptions)
+            derivation.decided += _decided_by_ops(graph, assumptions)
             derivation.stated += exact_copies(graph)
             _check_previous_solve(graph, assumptions, known, zero, grown, derivation, builds[0])
             derivation.issues.extend(derivation.degenerate_issues())

@@ -592,8 +592,7 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
     "The exact init moment of W x requires the weight row to be independent of its input vector (or the joint "
     "second products to factorise). A noncoherent contraction proves neither this independence nor CLT-sized "
     "fluctuations: even functions of a reused weight can retain dependence. Decided at a use whose W is a random "
-    "draw x does not depend on (`measurable.independent_of_weight`); at a wide use only its coefficient is stated "
-    "(`product scale coefficient`).",
+    "draw x does not depend on (`measurable.independent_of_weight`).",
     consequence=("linear_init_forward",),
 )
 
@@ -625,18 +624,19 @@ SUMMED_BACKWARD_NONCANCELLATION = Stated(
 
 PRODUCT_SCALE_COEFFICIENT = Stated(
     "product scale coefficient",
-    "A product of a Gaussian source `backward_scale` certifies (its backward W0^T g, or at init its forward W0 x) is "
-    "read at its CLT size with coefficient 1; only its scale is certified (P60b, P60c: proved on paper, refereed, not "
-    "in Lean). From the shape alone, at any training: a tall use (fan_out / fan_in <= rho < 1 on the whole family) "
-    "keeps ||W0^T g||^2 within [(1 - sqrt rho)^2, (1 + sqrt rho)^2] of sigma^2 (fan_out / fan_in) ||g||^2 (RMS norms) "
-    "for every g, a wide one W0 x likewise with 1 / rho. Else a source read only through causal products (W_t = c_t "
-    "W0 + Delta_t, both built from earlier outputs: SGD, Adam, sign, Muon, decoupled decay, QK-Clip) with Q vector "
-    "queries per orientation fixed as the width grows, and d* = min(fan_in, fan_out) >= 4Q - 2 at the base build "
-    "(P60b's finite-width certificate), is within `backward_scale.band` at p <= Q in the width limit: sharp, polynomial "
-    "in 1 / Q only at fan_out / fan_in <= 1 (pi^2 / (4 Q^2) at 1), exponentially small above. The coefficient is not "
-    "1: natural training measures 0.58 to 3.6 (P60c), reuse of a frozen square source 2/5. Q is read at the traced "
-    "batch and positions and the stated horizon: a batch or duration transfer (`sde`) needs it again at the target "
-    "run. The skip-branch cross moment is not covered (`attained change not cancelled`).",
+    "The backward product W0^T g at a use `backward_scale` certifies is read at its CLT size s^2 fan_out ms(g) (s the "
+    "entry std) with coefficient 1, every coordinate and slice of it alike; only the whole vector's scale is "
+    "certified (P60b, P60c: proved on paper, refereed, not in Lean), so the coefficient and that delocalisation (a "
+    "slice, mask or coordinate of W0^T g read at the whole vector's mean square) are assumed. Certified, with "
+    "probability tending to 1 as the fans grow: a Gaussian tall use (fan_out / fan_in <= rho < 1 on the whole family) "
+    "within [(1 - sqrt rho)^2, (1 + sqrt rho)^2] for every g, at any training; else a Gaussian source read only "
+    "through causal products (W_t = c_t W0 + Delta_t, both built from earlier outputs: SGD, Adam, sign, Muon, "
+    "decoupled decay), with Q vector queries per orientation fixed as the width grows and d* = min(fan_in, fan_out) "
+    ">= 4Q - 2 at the base build (P60b's finite-width certificate, a vacuous constant), within `backward_scale.band` "
+    "in the width limit (P60c, sharp: pi^2 / (4 Q^2) at large Q for a square use, exponentially small above aspect "
+    "1). Q is read at the traced batch and positions and the stated horizon: a batch or duration transfer (`sde`) "
+    "needs it again at the target run. Natural training measures the coefficient at 0.58 to 3.6 (P60c), reuse of a "
+    "frozen square source at 2/5. The skip-branch cross moment is not covered (`attained change not cancelled`).",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 
@@ -646,11 +646,11 @@ TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient, which training correlates with W0 (each "
     "step's update is built from W0's own backward products). Stated where `backward_scale` does not certify its use "
     "(`Derivation.decided` gives the reason): there, past the query budget at fan_out / fan_in >= 1, it is refuted in "
-    "general (P60c): gradient descent on constructed losses drives the gain to s_min^2 ~ d^-2 (square) or 1e-30 "
-    "(fan_out = 2 fan_in), and plain GD on 1/2 ||W0^T a||^2 to about 1 / t (square) or exponentially (fan_out = 4 "
-    "fan_in). Natural training does not: a residual MLP under SGD, Adam and AdamW (batch 128, 2000 steps, Q ~ 2.6e5 "
-    "past d = 128 to 512) kept every per-example gain within [0.58, 3.6], and the up-projections' g left W0^T's kernel "
-    "(P60c 5d); that is unproved.",
+    "general (P60c): gradient descent on constructed losses drives the gain to the square source's s_min^2 ~ d^-2 or "
+    "into W0^T's kernel (fan_out = 2 fan_in), and plain GD on 1/2 ||W0^T a||^2 to about 1 / t (square) or "
+    "exponentially (fan_out = 4 fan_in). Natural training does not: a residual MLP under SGD, Adam and AdamW (batch "
+    "128, 2000 steps, Q ~ 2.6e5 past d = 128 to 512) kept every retained per-example gain within [0.58, 3.6], its "
+    "up-projections' g leaving W0^T's kernel (P60c 5d); that is unproved.",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 

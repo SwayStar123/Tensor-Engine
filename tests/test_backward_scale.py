@@ -142,11 +142,8 @@ def test_unknown_sizes_detached_and_non_gaussian_sources_are_not_certified():
 
 
 def test_each_use_is_certified_in_its_own_orientation():
-    """W (64 -> 16) is tall where applied (its backward certified for every g) and wide where applied transposed (Wt:
-    its backward W g is not, as W^T has a kernel; its forward W^T y is, for every y, though y is built from W): the
-    shape certificates read each use's own matrix (P60c), while Q counts both."""
-    from tensor_engine import primitives
-    from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
+    """W (64 -> 16) is tall where applied, so its backward is certified for every g, and applied transposed at Wt, whose
+    backward W g is not (W^T has a kernel); Q counts both uses."""
     g = Graph()
     n, o = g.dim("hidden", width=1, base_size=64), g.dim("out", base_size=16)
     h = g.act(g.linear(g.input("x", g.dim("in", base_size=8), encoding="dense"), n, "V", base_uses=USES), "tanh", "a")
@@ -155,11 +152,6 @@ def test_each_use_is_certified_in_its_own_orientation():
     found = budgets(g, Assumptions(steps=3, weight_reads=()))
     assert found["W"].certified and found["W"].reason.startswith("W at W: tall, fan_out / fan_in = 16/64")
     assert found["Wt"].reason == "W at Wt: its aspect fan_out / fan_in grows along width"
-    d = derive_for(g, ADAM, Assumptions(steps=3))
-    assert "Wt: wide, fan_out / fan_in = 64/16" in decided(d, RANDOM_FORWARD_INDEPENDENCE)[Decision.DERIVED]
-    wt = next(op for op in g.ops if op.output.name == "Wt")
-    stated = primitives.of(wt).stated(wt, d.assumptions)
-    assert PRODUCT_SCALE_COEFFICIENT in stated and RANDOM_FORWARD_INDEPENDENCE not in stated
 
 
 def test_a_broadcast_stack_is_tall_only_when_the_stacked_matrix_is():
@@ -184,14 +176,15 @@ def test_the_horizon_is_a_nonnegative_integer(steps):
 
 def test_the_band_and_the_threshold():
     """P60c's sharp limit band against the referee's executed table (p60c.md 5a: rho = 1, Q = 4: 0.121 to 3.618;
-    Q = 8: 0.0341 to 3.879; rho = 2, Q = 8: 0.0020), its bound above aspect 1 where the end is below round-off, and
+    Q = 8: 0.0341 to 3.879; rho = 2, Q = 8: 0.0020), its lower bound above aspect 1 where the end is below round-off, and
     P60b's d >= 2(F + B - 1)."""
     for p, aspect, low, high in ((4, 1.0, 0.121, 3.618), (8, 1.0, 0.0341, 3.879), (8, 2.0, 0.0020, None)):
         lower, upper = band(p, aspect)      # to the table's last digit
         assert abs(10 ** lower - low) <= 5e-5 if low < 0.1 else abs(10 ** lower - low) <= 5e-4
         assert high is None or abs(10 ** upper - high) <= 5e-4
-    assert band(200, 4.0)[0] == pytest.approx(-2 * math.log10(sum(2.0 ** j for j in range(200))))
-    assert band(1, 2.0) == (0.0, math.log10(3 + 2 * math.sqrt(2) * math.cos(math.pi / 2)))
+    exact = -2 * math.log10(sum(2.0 ** j for j in range(200)))     # rho = 4: the end is far below round-off
+    assert band(200, 4.0)[0] == pytest.approx(-2 * math.log10(200) - 199 * math.log10(4)) and band(200, 4.0)[0] <= exact
+    assert band(1, 2.0) == (0.0, math.log10(3))
     assert width_threshold(24) == 2 * (24 + 24 - 1)
 
 

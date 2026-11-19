@@ -1160,7 +1160,7 @@ _PROBE = Mono.of(width=1)
 def _gradient_flow(graph: Graph, assumptions, scales: dict):
     """The loss gradient's flow: (per op, (input, the backward regimes its gradient rests on, at training gradient
     scale their trained readings, `Stated.trained`, each with its `Stated.summed`: the gradients upstream sum its
-    vectors; at a source `backward_scale` certifies, its coefficient alone) for each input the gradient reaches; per
+    vectors; at a use `backward_scale` certifies, its coefficient alone) for each input the gradient reaches; per
     trained parameter op, the regimes its own gradient reading (`rules.param_activation`) rests on; per op, the inputs
     whose forward scale its backward and its own gradient reading read; the tensors the loss's gradient reaches; per
     tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen parameters cut it; a
