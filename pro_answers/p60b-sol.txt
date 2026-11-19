@@ -1,0 +1,192 @@
+## Proved. Every internal initialization-matrix use has a two-sided bound
+
+The structural fact is **bounded adaptive access to each Gaussian initialization matrix**. Training can reuse a source’s backward products in any measurable way. Each new transpose-input direction still exposes a Gaussian component outside the span of the forward inputs and the previous transpose outputs. Those components give a lower bound on the entire transpose-input span, including the trained gradient tested at an internal block.
+
+Put \(Q=P(T+1)\), \(d_*=\min(n,m)\), and define
+\[
+ \rho_*=\max(r_+,r_-^{-1}),\qquad
+ K_*=2\sqrt{2\bigl((1+\rho_*)\log 9+1\bigr)},\qquad
+ c_Q=4^{-Q}K_*^{-2(Q-1)}.
+\]
+Let \(W\) be any \(U_{\ell,0}\) or \(V_{\ell,0}\), with shape \(k\times d\) and entry variance \(\sigma_W^2/d\). For a vector in \(\mathbb R^j\), write \(\|u\|_j^2=\|u\|^2/j\). If \(d_*\ge 4Q-2\), then with probability at least
+\[
+ 1-2L(Q+2)e^{-d_*/32},
+\]
+simultaneously for every layer, position, and snapshot through \(T\), each executed transpose input \(g\) to the corresponding trained matrix satisfies
+\[
+ \boxed{\quad
+ c_Q\,\sigma_W^2\,\frac{k}{d}\,\|g\|_k^2
+ \ \le\ \|W^\top g\|_d^2
+ \ \le\ K_*^2\,\sigma_W^2\,\frac{k}{d}\,\|g\|_k^2 .
+ \quad}                                                     \tag{28}
+\]
+Here the tested product uses \(W\) at initialization and the actual trained \(g\). The factor \(\sigma_W^2(k/d)\|g\|_k^2\) is the mean squared output norm for an independent input of the same norm. Equation (28) includes zero inputs homogeneously. For failure probability at most \(\delta\in(0,1)\), it suffices that
+\[
+ d_*\ge
+ \max\left\{4Q-2,\ 32\log\frac{2L(Q+2)}{\delta}\right\}.
+\]
+For a prefix through snapshot \(t\), one can use \(Q=P(t+1)\).
+
+This holds for each budget \(\tau\ge0\) at the rates in the question, with the same constants for every budget. The probability bound is for a specified run. It applies to SGD, every stated sign filter, and Adam with any choice of the allowed damping regimes in each block, including exact undamping, strictly positive limiting normalized damping, and arbitrary vanishing sequences with width-dependent zeros. No convergence modulus is needed for this finite-width result. It also applies to the declared ReLU backward pass and to differentiable pseudo-Lipschitz monotone activations. The proof uses no nonzero-label assumption, trained-kernel lower bound, or small-budget assumption.
+
+### Proved. Conditional law of a source under adaptive queries
+
+Let \(W\in\mathbb R^{k\times d}\) have independent \(N(0,\sigma^2/d)\) entries. Allow arbitrary auxiliary randomness jointly independent of \(W\). An algorithm can use this randomness, its previous observations, and arbitrary measurable computations to choose queries \(Wx\) and \(W^\top y\). Let \(\mathcal F\) be the transcript just before a query, including the auxiliary randomness. Let \(X\subseteq\mathbb R^d\) span the previous forward inputs and \(Y\subseteq\mathbb R^k\) span the previous transpose inputs. Then the conditional law of \(W\) is
+\[
+ M+P_{Y^\perp}ZP_{X^\perp},\qquad
+ M=WP_X+P_YWP_{X^\perp},                                    \tag{29}
+\]
+where \(M\) is transcript-measurable and \(Z\) is a fresh matrix with the original Gaussian law.
+
+**Proof.** The forward observations determine \(WP_X\), and the transpose observations determine \(P_YW\). Thus the stated \(M\) is known. Initially the spans are zero and (29) is the original law. Suppose (29) holds before a forward query. Conditional on the transcript, the query input is fixed. If its projection onto \(X^\perp\) vanishes, the answer is already known. Otherwise let \(u\) be its normalized projection. The new observation reveals \(P_{Y^\perp}Zu\). This Gaussian vector is independent of
+\[
+ P_{Y^\perp}Z(P_{X^\perp}-uu^\top),
+\]
+since the two linear Gaussian observations have zero cross-covariance by orthogonality on the right. The new forward span is \(X+\operatorname{span}\{u\}\). Its known blocks give the new \(M\) in (29), and the independent residual has the asserted law. For a transpose query, the same argument uses orthogonality on the left and enlarges \(Y\). This proves the conditional formula by induction, including when a query is redundant. \(\square\)
+
+### Proved. A graph-checkable certificate
+
+Suppose a source has at most \(F\) dimensions of forward inputs and at most \(B\ge1\) additions to its transpose-input span. These are deterministic graph bounds, and repeated queries in an existing span do not consume a dimension. Suppose \(k/d\le \rho_*\) and, for some \(0<\vartheta\le1\),
+\[
+ d-F-B+1\ge \vartheta d.                                    \tag{30}
+\]
+Then with probability at least \(1-2e^{-d}-Be^{-\vartheta d/16}\), every transpose input in the run satisfies
+\[
+ (\vartheta/2)^B K_*^{-2(B-1)}\,\sigma^2\|g\|^2
+ \le \|W^\top g\|^2
+ \le K_*^2\,\sigma^2\|g\|^2.                                \tag{31}
+\]
+
+The engine can check this premise before execution. For each source, verify that all information about its initialization enters through counted forward and transpose products, with inputs determined by earlier results and independent randomness. Bound the two span dimensions by the number of products, or by any smaller rank bound established from the graph. This covers interleaved forwards and backwards, tied uses counted against the same source, and arbitrary nonlinear computations on the returned vectors. It also covers dense updates computed from those vectors when a product with the trained matrix is implemented as a product with initialization plus a product with the known update. Any other access to initialization needs its own accounting in the transcript.
+
+**Proof.** First, a \(1/4\)-net of the Euclidean unit sphere in dimension \(j\) can be chosen with at most \(9^j\) points. Indeed, take a maximal \(1/4\)-separated set and compare the volumes of disjoint balls of radius \(1/8\) around its points with the ball of radius \(9/8\). Approximating both unit vectors in a bilinear form by net points incurs an error of at most \(\|W\|_{\rm op}/2\). For any fixed pair of unit vectors the bilinear form has variance \(\sigma^2/d\). The Gaussian tail bound and a union bound give
+\[
+ \Pr(\|W\|_{\rm op}>\sigma K_*)
+ \le 2\cdot9^{d+k}\exp(-dK_*^2/8)
+ \le 2e^{-d}.                                               \tag{32}
+\]
+
+When a transpose query enlarges \(Y\), let \(y_j\) be the unit vector obtained by projecting its input onto the old \(Y^\perp\) and normalizing. The transcript and the new answer determine \(v_j=W^\top y_j\). The vectors \(y_j\) are orthonormal. Just before the query, define the known subspace
+\[
+ H=X+\operatorname{span}\{v_1,\ldots,v_{j-1}\}.
+\]
+Because \(y_j\perp Y\), formula (29) gives \(M^\top y_j\in X\). Consequently,
+\[
+ \|P_{H^\perp}v_j\|^2\ \big|\ \mathcal F
+ \ \sim\ \frac{\sigma^2}{d}\chi^2_{d-\dim H}.
+\]
+The number of degrees of freedom is at least \(d-F-B+1\ge\vartheta d\). For a chi-square with \(h\) degrees of freedom, applying Markov’s inequality to its exponential with parameter \(-1/2\) gives
+\[
+ \Pr(\chi_h^2<h/2)\le e^{h/4}2^{-h/2}\le e^{-h/16}.
+\]
+Thus, except with conditional probability at most \(e^{-\vartheta d/16}\), the distance of \(v_j\) from the span of the earlier \(v_i\) is at least \(\sigma\sqrt{\vartheta/2}\). The event that a query adds a direction is known before its answer. Summing the conditional failure bounds over additions costs at most \(B e^{-\vartheta d/16}\).
+
+On the resulting event, let \(b\in\{1,\ldots,B\}\) be the final dimension of \(Y\). The matrix with columns \(v_1,\ldots,v_b\) represents \(W^\top|_Y\) in an orthonormal input basis. The product of its singular values equals the product of its Gram–Schmidt diagonal entries, so it is at least \((\sigma\sqrt{\vartheta/2})^b\). Each singular value is at most \(\sigma K_*\) on the event from (32). Its least singular value is therefore at least \(\sigma(\vartheta/2)^{b/2}K_*^{-(b-1)}\), which is at least the same expression with \(B\) in place of \(b\). All the tested inputs belong to \(Y\). If \(b=0\), they are all zero. This proves (31). \(\square\)
+
+### Proved. Verification for the executed residual network
+
+At a snapshot set \(e_t^p=(f_t^p-y_p)/P\) and \(u_{\ell,t}^p=N_\nu(s_{\ell,t}^p)\). At the last block \(A_{L-1,t,n}^p=e_t^p a_t\). In reverse layer order, define
+\[
+ g_{\ell,t}^p=D_{\ell,t}^p V_{\ell,t}^{\top}A_{\ell,t,n}^p .
+\]
+The transpose inputs are \(A_{\ell,t,n}^p\) for \(V_{\ell,0}\) and \(g_{\ell,t}^p\) for \(U_{\ell,0}\). Formula (9) becomes \(B_{\ell,t,n}^p=\gamma_L DN_\nu(s_{\ell,t}^p)^\top U_{\ell,t}^\top g_{\ell,t}^p\). Adding it to \(A_{\ell,t,n}^p\) gives the cotangent for the next reverse layer. The parameter gradients are
+\[
+ \begin{aligned}
+ G_{a,t}&=\frac1n\sum_p e_t^p s_{L,t}^p,\\
+ G_{V_\ell,t}&=\frac{\gamma_L}{n}\sum_p
+            A_{\ell,t,n}^p\,\phi(z_{\ell,t}^p)^\top,\\
+ G_{U_\ell,t}&=\frac{\gamma_L}{n}\sum_p
+            g_{\ell,t}^p(u_{\ell,t}^p)^\top .
+ \end{aligned}                                               \tag{33}
+\]
+These formulas follow by differentiating the readout and then each residual addition, using the prescribed algorithmic derivative for ReLU.
+
+For a tested source \(W\), condition initially on the data, readout initialization, and every other initialization matrix. These are jointly independent of \(W\). The initial increment \(\Delta W_0\) is zero. If \(\Delta W_t\) is known from the transcript, a forward or transpose product with \(W_t\) uses one query to \(W\) and a multiplication by \(\Delta W_t\) in the appropriate orientation. With these products, the entire forward and backward pass and (33) are known. The simultaneous update then computes the next increment using only known arrays and deterministic coefficients. This argument uses the exact rates in the question, with no parameter change. The zero-history convention makes the Adam computation defined at every damping. A differentiable pseudo-Lipschitz activation has a finite, Borel derivative, as seen from difference quotients and the stated polynomial bound. For ReLU the prescribed indicator is Borel. Thus all computations are finite and measurable almost surely, with RMS division protected by \(\nu>0\).
+
+There are at most \(P\) forward and \(P\) transpose queries to a source at each snapshot, including the test at \(T\). Applying (31) with \(F=B=Q\) and \(\vartheta=1/2\) gives (28) after a union bound over \(2L\) sources and conversion to normalized norms. The data law in (1) satisfies the required independence. Its Gram bounds are unnecessary for this relative certificate. \(\square\)
+
+## Proved. Exact criteria for freshness and for CLT size
+
+For any previsible transpose input \(g\), (29) gives the exact conditional law
+\[
+ W^\top g\ \big|\ \mathcal F
+ \ \sim\ M^\top g+
+     \frac{\sigma\|P_{Y^\perp}g\|}{\sqrt d}\,P_{X^\perp}\xi,
+ \qquad \xi\sim N(0,I_d).                                  \tag{34}
+\]
+For \(g\ne0\), its conditional law is the centered, isotropic Gaussian law of a fresh source applied to \(g\) **if and only if**
+\[
+ X=\{0\}\quad\text{and}\quad g\perp Y.                        \tag{35}
+\]
+On \(X^\perp\), provided this subspace has positive dimension, the corresponding projected fresh-source law holds **if and only if** \(g\perp Y\). Indeed, equality of covariances forces these conditions. Under them the relevant mean is zero by (29). For an internal use with a nonzero current forward input, the full-space condition already fails when that forward product has been revealed.
+
+There is a different iff for size, valid even for graphs whose query counts grow with width. On \(g\ne0\) put
+\[
+ R_d=\frac{\|W^\top g\|^2}{\sigma^2\|g\|^2},\qquad
+ D_d=\frac{\|M^\top g\|^2}{\sigma^2\|g\|^2}
+       +\frac{d-\dim X}{d}\frac{\|P_{Y^\perp}g\|^2}{\|g\|^2}.
+                                                                  \tag{36}
+\]
+Set both ratios to one on \(g=0\) solely to encode the vacuous homogeneous bound. For every sequence of such query graphs and tested uses with \(d\to\infty\) and \(k/d\le\rho_*\),
+\[
+ R_d-D_d\xrightarrow{\mathbb P}0.
+\]
+In particular, a positive width-independent lower coefficient with probability tending to one exists **iff** there is a constant \(c>0\) with \(\Pr(D_d\ge c)\to1\). The upper coefficient is automatic by (32). The exact fresh-source coefficient \(R_d\to1\) in probability holds **iff** \(D_d\to1\) in probability.
+
+**Proof.** Equation (34) follows by applying the residual matrix in (29) to \(g\). To prove the size criterion, divide the vector in (34) by \(\sigma\|g\|\), and write \(s=\|P_{Y^\perp}g\|^2/\|g\|^2\). The conditional mean of its squared norm is \(D_d\). Its conditional variance is
+\[
+ 2(d-\dim X)(s/d)^2+
+ 4(s/d)\frac{\|P_{X^\perp}M^\top g\|^2}{\sigma^2\|g\|^2}
+ \le \frac{4D_d}{d}.
+\]
+The two terms come from the squared Gaussian noise and the linear Gaussian term, which have zero covariance by vanishing third moments. From (29), \(\|M\|_{\rm op}\le 2\|W\|_{\rm op}\). Equation (32) therefore bounds \(D_d\) by \(4K_*^2+1\) with probability at least \(1-2e^{-d}\). Conditional Chebyshev on the transcript event \(D_d\le 4K_*^2+1\) gives, for every \(\epsilon>0\),
+\[
+ \Pr(|R_d-D_d|>\epsilon)
+ \le 2e^{-d}+\frac{4(4K_*^2+1)}{d\epsilon^2}.
+\]
+The lower-bound equivalence follows by using half of any proposed positive coefficient. The coefficient-one equivalence follows by the triangle inequality for convergence in probability. \(\square\)
+
+## Proved. The boundary for unrestricted graph access
+
+The query-span premise gives a static certificate for all graphs satisfying (30). Equation (36) characterizes size for individual uses throughout the causal query class. If the graph may inspect the whole matrix and choose \(g\) arbitrarily, there is also a sharp aspect-ratio boundary. For sequences with \(d\to\infty\) and bounded \(k/d\), a positive width-independent lower coefficient valid with probability tending to one **for every choice of \(g\)** exists **iff**
+\[
+ \limsup_{d\to\infty} k/d < 1.                               \tag{37}
+\]
+
+**Proof.** Suppose \(k/d\le\bar\rho<1\) eventually and use \(K_*\) from (32) with any upper aspect bound. Put
+\[
+ a=\exp\left(-\frac{3/2+\bar\rho\log(1+4K_*)}{1-\bar\rho}\right).
+\]
+For a fixed unit \(y\), \(\|W^\top y\|^2/\sigma^2\sim\chi_d^2/d\). Applying Markov’s inequality to \(\exp(-\chi_d^2/(2a^2))\) yields
+\(\Pr(\|W^\top y\|\le \sigma a)\le(\sqrt e\,a)^d\).
+A sphere net in \(\mathbb R^k\) at radius \(a/(2K_*)\) has at most \(((1+4K_*)/a)^k\) points by the same volume argument used above. On \(\|W\|_{\rm op}\le\sigma K_*\), any unit \(y\) with \(\|W^\top y\|\le\sigma a/2\) has a net point with output norm at most \(\sigma a\). The union bound is at most \(e^{-d}\) by the choice of \(a\). Together with (32), this proves the uniform squared lower coefficient \(a^2/4\) with probability at least \(1-3e^{-d}\).
+
+If \(k>d\) infinitely often, a graph can read all columns and choose a unit vector in \(\ker W^\top\) on that subsequence. Otherwise, if (37) fails, there is a subsequence with \(k\le d\) and \(k/d\to1\). Read the first \(k-1\) columns and choose a unit vector in their orthogonal complement. A measurable choice is obtained by projecting the first coordinate basis vector with nonzero projection and normalizing it. The remaining columns are independent of the choice, so \(R_d\sim\chi_{d-k+1}^2/d\). Its expectation tends to zero, hence \(R_d\to0\) in probability. Both constructions are causal query graphs, with query counts allowed to grow. \(\square\)
+
+The supplied frozen-source \(2/5\) example in G7 refutes reusing the ordered Gaussian coefficient after training, even with zero matrix drift. It is compatible with (28). The unrestricted-access examples refute a width-independent lower coefficient without a graph restriction at square or tall sources. They do not furnish a counterexample to (28) for the fixed-horizon residual network.
+
+## Proved. What this certifies at the residual addition
+
+At the internal \(U_{\ell,0}^\top g_{\ell,t}^p\) query, use its pre-query transcript and abbreviate \(A=A_{\ell,t,n}^p\), \(B=B_{\ell,t,n}^p\), \(s=s_{\ell,t}^p\), and \(g=g_{\ell,t}^p\). Let \(M,X,Y\) be as in (29) for \(U_{\ell,0}\). Define
+\[
+ \bar B=\gamma_L DN_\nu(s)^\top(M+\Delta U_{\ell,t})^\top g,\qquad
+ I_B=\frac{\gamma_L^2\sigma_{U,\ell}^2}{\nu^2+\|s\|_n^2}
+         \left(1-\frac{\dim X}{n}\right)\frac{\|P_{Y^\perp}g\|^2}{n}.
+\]
+Then
+\[
+ \begin{aligned}
+ \mathbb E[\|B\|_n^2\mid\mathcal F]&=\|\bar B\|_n^2+I_B,\\
+ \mathbb E[\langle A,B\rangle_n\mid\mathcal F]&=\langle A,\bar B\rangle_n,\\
+ \mathbb E[\|A+B\|_n^2\mid\mathcal F]&=\|A+\bar B\|_n^2+I_B .
+ \end{aligned}
+\]
+In particular, on any transcript event where \(I_B\ge\kappa\,\mathbb E[\|B\|_n^2\mid\mathcal F]\) for a specified \(0<\kappa\le1\),
+\[
+ \big|\mathbb E[\langle A,B\rangle_n\mid\mathcal F]\big|
+ \le \sqrt{1-\kappa}\,\|A\|_n
+              \sqrt{\mathbb E[\|B\|_n^2\mid\mathcal F]} .
+\]
+Indeed, \(s\in X\) because its normalized vector was a current forward input. By (19), \(DN_\nu(s)^\top\) acts as the scalar \((\nu^2+\|s\|_n^2)^{-1/2}\) on \(X^\perp\). Equation (34) thus makes \(B-\bar B\) conditionally centered with conditional energy \(I_B\). Expanding the squares proves the identities, and Cauchy–Schwarz gives the bound.
+
+The per-use theorem certifies a width scale relative to the actual transpose input. An all-layer skip–branch correlation gap, including \(17/49\), remains **unproved** for the stated training problem. The conditional gap above requires an innovation share that the query count alone does not supply. The deterministic row-law and expectation-convergence questions are also left unproved here.

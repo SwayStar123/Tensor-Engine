@@ -1,0 +1,290 @@
+**Proved.** At every internal block, for all three optimizers, the initialized-matrix product \(W_{\ell,0}^{\top}g\) has two-sided CLT **scale** at every fixed training horizon. The constants below are uniform over the step budget \(\tau\). The structural fact is that training has accessed each Gaussian source through only finitely many adaptive matrix-vector queries. A trained stream can change the queried subspace at every step. Each new transpose-input direction still contributes a Gaussian innovation to the **volume** of the previously observed transpose outputs. A lower bound on that volume and an upper bound on the operator norm give a lower bound valid for every vector in the accumulated transpose-input span.
+
+The distinction between scale and coefficient matters here. I give an internal-block SGD example in (1)–(6) for which the limiting squared-norm gain is **strictly greater than the independent CLT coefficient** after one step. I also give an exact conditional test for the cross moment with the entire trained branch. The two-sided scale bound alone does not settle that cross moment.
+
+## 1. Per-use theorem for the network — proved
+
+Use (1)–(9), with any of the three optimizers, and fix \(0\le t\le T\). For an initialized hidden matrix write
+\[
+ W\in\mathbb R^{k\times d},\qquad W_{ij}\sim N(0,\sigma^2/d),
+ \qquad \rho=k/d.
+\]
+The two tested inputs at layer \(\ell\), position \(p\), snapshot \(u\le t\), are
+\[
+ \begin{array}{c|c}
+ W & g\\ \hline
+ V_{\ell,0} & A_{\ell,u,n}^p\\
+ U_{\ell,0} & D_{\ell,u}^p V_{\ell,u}^{\top}A_{\ell,u,n}^p .
+ \end{array}
+\]
+In particular the second test uses the **trained** \(V_{\ell,u}\). Set
+\[
+ b=P(t+1),\quad d_*=\min(n,m),\quad
+ \bar\rho=\max(r_+,1/r_-),\quad
+ K_*=2\sqrt{2\big((1+\bar\rho)\log 9+1\big)},\quad
+ c_b=\frac{1}{4(2K_*)^{2(b-1)}} .
+\]
+If \(d_*\ge4b\), then with probability at least
+\[
+ 1-2L\big(2e^{-d_*}+b e^{-d_*/32}\big)
+ \tag{26}
+\]
+all the following inequalities hold simultaneously:
+\[
+ \boxed{\quad
+ c_b\,\rho\sigma^2\|g\|_k^2
+ \ \le\ \|W^\top g\|_d^2
+ \ \le\ K_*^2\,\rho\sigma^2\|g\|_k^2 .
+ \quad}
+ \tag{27}
+\]
+In fact, for each source, (27) holds on the **whole span** of its tested transpose inputs. For failure probability at most \(\delta\in(0,1)\), it suffices that
+\[
+ d_*\ge\max\left\{4b,\ 32\log\frac{2L(2+b)}{\delta}\right\}.
+\]
+The factor \(\rho\sigma^2\) is the independent-input squared-norm gain in the two normalized norms. There is no nonzero-label or positive-energy hypothesis. The bounds are homogeneous at a zero input. They can be averaged over positions on the same event.
+
+The theorem covers (6), ReLU with the specified derivative, and every differentiable monotone pseudo-Lipschitz activation in the question. It holds for every fixed profile and budget, with the same constants. For **each** hidden block and the readout, Adam can use exact undamping, positive limiting normalized damping, or an arbitrary specified vanishing sequence including width-dependent zeros. The finite-width proof in fact permits every deterministic nonnegative damping array with the stated all-zero convention. Sign filters can be any of (8). There is no limit passage through an optimizer or a derivative in this theorem. Uniform constants over budgets mean that (26) holds for each executed budget, without asserting a single event for uncountably many separate executions.
+
+### Proof of the graph condition
+
+Write \(e_u^p=(f_u^p-y_p)/P\). The last skip cotangent is \(e_u^p a_u\). With \(g_U^p=D_{\ell,u}^pV_{\ell,u}^{\top}A_{\ell,u,n}^p\), the executed gradients are
+\[
+ \begin{aligned}
+ G_{V_\ell,u}&=\frac{\gamma_L}{n}\sum_p
+       A_{\ell,u,n}^p\,\phi(z_{\ell,u}^p)^\top,\\
+ G_{U_\ell,u}&=\frac{\gamma_L}{n}\sum_p
+       g_U^p\,N_\nu(s_{\ell,u}^p)^\top,\\
+ G_{a,u}&=\frac1n\sum_p e_u^p s_{L,u}^p .
+ \end{aligned}
+ \tag{28}
+\]
+These follow by differentiating the affine matrix applications and readout and using (9)–(10). For ReLU this calculation is the stipulated backward algorithm.
+
+Fix one initialized source \(W\). Reveal the data and every *other* initialization. These are jointly independent of \(W\). Maintain the offset \(E_u=W_u-W\), initially zero. An application of \(W_u\) to \(x\) can be executed by querying \(Wx\) and adding \(E_ux\). An application of \(W_u^\top\) can be executed by querying \(W^\top g\) and adding \(E_u^\top g\). After a snapshot, (28), the learning rates in the question, and the simultaneous update determine the new offset from the observed transcript. This also determines all dense entrywise Adam states or sign-filter histories. Induction gives an exact execution with at most \(b\) forward queries and \(b\) transpose queries to this source. All query inputs are known immediately before their queries. The induction allows earlier backward products to enter **every** later update. It uses no ordering of all forwards before all transposes.
+
+All operations are measurable and almost surely finite. In particular a differentiable real activation has Borel derivative, as a pointwise limit of difference quotients. No classical differentiability assertion at a ReLU kink is needed. It remains to prove the Gaussian query bound.
+
+## 2. Adaptive Gaussian query lemma — proved
+
+Consider one \(W\) as above. The program starts with randomness jointly independent of \(W\). It can perform arbitrary measurable computations on that randomness and on answers to earlier queries \(Wx,W^\top g\). Suppose the forward-input span has dimension at most \(F_0\), and there are at most \(B_0\ge1\) transpose queries. If \(d\ge2(F_0+B_0)\), put
+\[
+ K=2\sqrt{2((1+\rho)\log9+1)} .
+\]
+Except on an event of probability at most \(2e^{-d}+B_0e^{-d/32}\), every \(g\) in the final transpose-input span satisfies
+\[
+ \frac{\sigma}{2(2K)^{B_0-1}}\|g\|
+ \ \le\ \|W^\top g\|\ \le\ K\sigma\|g\|.
+ \tag{29}
+\]
+Here the norms are Euclidean.
+
+**Proof.** Immediately before a query, let \(F\subset\mathbb R^d\) and \(H\subset\mathbb R^k\) be the spans of the earlier forward and transpose inputs. Write \(P_F,P_H\) for their orthogonal projections. The transcript determines \(WP_F\) and \(P_HW\). Conditional on the transcript the remaining block has law
+\[
+ (I-P_H)\widetilde W(I-P_F),
+ \tag{30}
+\]
+where \(\widetilde W\) is an independent copy. To verify (30), start with zero spans. For a forward query, decompose its input into its part in \(F\) and its perpendicular part. If the latter is nonzero, use its unit direction as the first column direction of the free Gaussian block. The answer reveals that column in \(H^\perp\). The other columns remain independent Gaussian columns in orthonormal coordinates. A zero perpendicular part reveals nothing. A transpose query gives the same induction on rows. The basis choices can be made measurably by Gram–Schmidt with coordinate-vector completion. This proves (30) for adaptive queries, including linearly dependent inputs.
+
+At each transpose query which increases \(\dim H\), let \(v_i\) be its new unit direction after orthogonalizing against the old \(H\). The images of the earlier \(v_j\) are known. Project \(W^\top v_i\) perpendicular to
+\[
+ F+W^\top H.
+\]
+By (30) this projection has norm distributed conditionally as \(\sigma\chi_D/\sqrt d\), with \(D=\dim(F+W^\top H)^\perp\ge d/2\). Thus the distance of \(W^\top v_i\) from the previous image span is at least \(\sigma/2\), except with conditional probability at most \(e^{-d/32}\). Indeed
+\[
+ \Pr(\chi_D^2\le D/2)
+ \le e^{D/4}2^{-D/2}\le e^{-D/16}.
+\]
+Summing the conditional failure probabilities costs at most \(B_0e^{-d/32}\).
+
+For completeness, \(1/4\)-nets of the two unit spheres have cardinalities at most \(9^d,9^k\), by packing disjoint radius-\(1/8\) balls. Approximating both arguments in a bilinear form gives \(\|W\|\le2\max|v^\top Wu|\) on the nets. Each fixed form has variance \(\sigma^2/d\). The Gaussian tail and a union bound give \(\Pr(\|W\|>K\sigma)\le2e^{-d}\).
+
+If there are \(j\ge1\) new transpose directions, the matrix with columns \(W^\top v_1,\ldots,W^\top v_j\) has volume at least \((\sigma/2)^j\), by the Gram–Schmidt distance formula. Its singular values are all at most \(K\sigma\), since the \(v_i\) are orthonormal. Their product is the volume, so its least singular value is at least \((\sigma/2)^j/(K\sigma)^{j-1}\). This proves (29), and the zero-dimensional span satisfies it trivially. Applying (29) to the \(2L\) sources, taking a union bound and converting norms proves (26)–(27). \(\square\)
+
+**Engine premise — proved.** An engine can check the following at initialization on the unrolled graph.
+
+1. The source is an independent Gaussian matrix with the declared variance and aspect ratio.
+2. All reads of that initial source admit an execution by causal forward or transpose vector queries. All other computations involving its trained version can be made from the query transcript and independent initial state.
+3. The execution supplies bounds \(F_0,B_0\), and the tested transpose input is counted, including a test added solely for certification.
+
+Every graph with this access pattern and these dimension and count bounds satisfies (29). For the stated network the rewriting using (28) verifies the premise at **every internal layer**. It does not require a subspace of the original stream inputs that stays fixed during training. A graph that inspects raw entries may count the corresponding coordinate queries, but the resulting budget can be too large for (29).
+
+## 3. Exact per-use test and the meaning of independence — proved
+
+There is a sharper criterion when the transcript itself is available. It also gives an iff characterization beyond bounded query counts.
+
+Immediately before the tested query use \(F,H\) as in (30), put \(f=\dim F\), \(g_\perp=(I-P_H)g\), and define the **known vector**
+\[
+ k_g=P_FW^\top g+(I-P_F)W^\top P_Hg .
+\]
+The first term is available from \(WP_F\), the second from the old transpose answers. Conditional on the transcript,
+\[
+ W^\top g\ \stackrel{\rm law}{=}\
+ k_g+\frac{\sigma\|g_\perp\|}{\sqrt d}(I-P_F)Z,\qquad
+ Z\sim N(0,I_d).
+ \tag{31}
+\]
+This follows directly from (30). In particular, for \(g\ne0\), the full conditional law is the centered isotropic independent-input Gaussian law **iff** \(F=\{0\}\) and \(P_Hg=0\). Necessity follows by matching the covariance in (31), and sufficiency follows since then \(k_g=0\).
+
+The iff for the **squared-norm coefficient** is less restrictive. On nonzero tests set
+\[
+ R_g=\frac{\|W^\top g\|^2}{\sigma^2\|g\|^2},\quad
+ u_g=\frac{\|g_\perp\|^2}{\|g\|^2},\quad
+ D_g=\frac{\|k_g\|^2}{\sigma^2\|g\|^2}+(1-f/d)u_g .
+ \tag{32}
+\]
+For any number of preceding queries and every \(\epsilon>0\),
+\[
+ \Pr\big(g\ne0,\ |R_g-D_g|>\epsilon\big)
+ \le 2e^{-d}+\frac{2+8K^2}{d\epsilon^2}.
+ \tag{33}
+\]
+In fact \(D_g\) is the exact conditional mean of \(R_g\). The conditional variance from (31) is
+\[
+ \frac{2(d-f)u_g^2}{d^2}
+ +\frac{4u_g\|(I-P_F)k_g\|^2}{d\sigma^2\|g\|^2}.
+\]
+This uses the variance \(2\) of a squared standard Gaussian and its zero third moment. The two terms of \(k_g\) are orthogonal, so \(\|k_g\|\le\sqrt2\|W\|\|g\|\). On the transcript-measurable event \(\|k_g\|\le\sqrt2 K\sigma\|g\|\), conditional Chebyshev gives the second term of (33). The complement on nonzero tests has probability at most \(2e^{-d}\).
+
+Consequently, along any widths with \(d\to\infty\) and bounded \(\rho\), the following characterize the largest classes **by the property of the individual use** within this access model.
+
+- Unit CLT squared-norm gain holds in probability iff, for every \(\epsilon>0\), \(\Pr(g\ne0,\ |D_g-1|>\epsilon)\to0\).
+- Two-sided CLT scale with some fixed positive lower coefficient holds with probability tending to one iff there is \(a>0\) with \(\Pr(g\ne0,\ D_g<a)\to0\). The forward implication uses half a valid lower coefficient. The reverse gives lower coefficient \(a/2\). The upper bound follows from the operator norm.
+- These equivalences follow by the triangle inequality and (33). They assign no ratio to a zero input. The known term in (32) matters even when the gradient lies entirely in \(H\), in which case there is no new Gaussian draw at this use.
+
+This is a semantic characterization. The bounded-query rule in §2 is a sufficient **static** test for scale which avoids estimating \(D_g\). Presence of a path from an earlier backward product to a later update does not decide the unit-coefficient test.
+
+## 4. Refutation of unit gain inside the specified network — proved
+
+Take \(P=T=1,\ L=2,\ \alpha=\nu=r=1\), all variances and multipliers one, \(x=\mathbf 1,\ y=1,\ \phi(z)=z\). Use SGD with \(\tau=10^{-8}\). All hypotheses hold, including \(K_{11}=1\). Test \(W=V_{1,0}\) at snapshot 1, with \(g=A_{1,1,n}^1=(f_1-1)a_1\). Define
+\[
+ \gamma=\tfrac12,\qquad S=\tfrac98,\qquad Q=\tfrac9{17},\qquad
+ H_2=S+\gamma^2 Q .
+\]
+With probability tending to one the test has nonzero energy, and its squared-norm gain converges in probability to
+\[
+ \boxed{\quad 1+\frac{\tau^2\gamma^2Q}{1+\tau^2 H_2}>1 .\quad}
+ \tag{34}
+\]
+
+**Proof.** Suppress the sample index. At initialization write \(s=s_{1,0}\), \(u=U_{1,0}N_\nu(s)\), \(s_{2,0}=s+\gamma Wu\). Then \(\|s\|_n^2\to S\) and \(\|u\|_n^2\to Q\) in probability. Indeed the first hidden vector has iid \(N(0,1/2)\) entries. Conditional on it, its image under \(V_{0,0}\) has iid centered Gaussian entries with variance its empirical energy. Thus that image has energy tending to \(1/2\) and inner product with \(\mathbf1\) tending to zero. This gives \(S\). Conditional on \(s\), the entries of \(u\) are iid centered Gaussians of variance \(\|s\|_n^2/(1+\|s\|_n^2)\), giving \(Q\). These concentration statements follow from the mean and variance of a chi-square and of a linear Gaussian form.
+
+In a right orthonormal basis beginning with \(u/\|u\|\), put \(v=Wu/\|u\|\). Here \(u\ne0\) almost surely. Conditional on \(s,u\), the columns of \(W\) in this basis are independent \(N(0,I_n/n)\). In particular \(\|v\|^2\to1\), \(v^\top s/\sqrt n\to0\), and \(\|s_{2,0}\|_n^2\to H_2\). Since \(a_0\) is independent, \(f_0\to0\). The readout update is exactly
+\[
+ a_1=a_0+\tau(1-f_0)s_{2,0}.
+\]
+It follows that
+\[
+ \|a_1\|_n^2\to1+\tau^2H_2,\qquad
+ v^\top a_1/\sqrt n\to\tau\gamma\sqrt Q .
+\]
+For the second limit use \(v^\top a_0/\sqrt n\to0\) and \(v^\top Wu=\|u\|\|v\|^2\). The remaining \(n-1\) columns are independent of \(a_1\) conditional on \(s,u,v,a_0\). Their squared inner products with \(a_1\), summed and divided by \(\|a_1\|^2\), have law \(\chi^2_{n-1}/n\) when \(a_1\ne0\). Adding the first column gives (34) for the test on \(a_1\).
+
+Here one can also ensure that the actual loss signal stays bounded away from zero. With probability tending to one, all four initial matrix norms are at most \(8\), \(\|a_0\|_n\le2\), and \(|f_0|\le1/4\). On this event the initial streams have norm at most \(65\) in \(\|\cdot\|_n\), since each increment has norm at most \(8^2/2\). The two skip cotangents have norm at most \(3\) at the last block and \(99\) at the first, by (19). Formula (28) then bounds every hidden matrix displacement in operator norm by \(800\tau\), and the readout displacement in \(\|\cdot\|_n\) by \(82\tau\). The updated matrix norms are at most \(9\). By the \(1\)-Lipschitz property of \(N_1\) from (19), successive stream differences satisfy
+\[
+ d_0=0,\qquad d_{\ell+1}\le42d_\ell+7200\tau,\qquad
+ d_\ell=\|s_{\ell,1}-s_{\ell,0}\|_n .
+\]
+This follows by changing the normalized input and then the two matrices in the branch product. The final updated stream has norm at most \(82\). Consequently
+\[
+ |f_1-f_0|\le 82^2\tau+2(43)(7200)\tau<10^6\tau .
+\]
+Thus \(|f_1-1|>1/2\) on this event. The scalar in the actual cotangent cancels from its norm gain, proving (34). \(\square\)
+
+The excess coefficient comes from the previously observed forward column. This example refutes exact unit gain for ordinary output-loss training at an internal site. It is consistent with (27).
+
+## 5. How far the graph class extends — proved
+
+Two boundaries help interpret the quantifiers in (27).
+
+**Unrestricted vectors at rectangular aspect.** If \(0<\rho<1\) is fixed, even arbitrary inspection of \(W\) permits a uniform two-sided scale theorem for **every** \(g\). For example, with \(K\) as in §2 put
+\[
+ a=\big[2e^{3/2}(3K)^\rho\big]^{-1/(1-\rho)} .
+\]
+Except with probability \(3e^{-d}\), the Euclidean norm gains for all \(g\) lie between \(a\sigma\) and \(K\sigma\). To see the lower bound, use an \(a/K\)-net of the left unit sphere of size at most \((3K/a)^k\). On the operator-norm event, a gain below \(a\sigma\) implies a net gain at most \(2a\sigma\). For a fixed net point the gain divided by \(\sigma\) is \(\chi_d/\sqrt d\), and \(\Pr(\chi_d/\sqrt d\le u)\le(\sqrt e\,u)^d\) by applying Markov's inequality to \(\exp(-\chi_d^2/(2u^2))\). Substitution and the operator-norm tail prove the claim.
+
+For fixed \(\rho>1\), \(\ker W^\top\) has a nonzero vector by dimension. For \(\rho=1\), choose a unit vector orthogonal to the first \(d-1\) columns, measurably by orthogonalization. Its squared gain divided by \(\sigma^2\) has law \(\chi_1^2/d\). Thus, among **fixed aspects**, a uniform lower scale for completely unrestricted choices of \(g(W)\) holds iff \(\rho<1\).
+
+**Growing query budgets at square aspect.** Even allowing both query counts to diverge arbitrarily slowly can destroy the uniform lower coefficient over programs. Here is a construction with \(W_{ij}\sim N(0,1/n)\). Start with a deterministic left unit vector \(h_1\). Alternately orthogonalize \(W^\top h_i\) against old right directions and \(Wu_i\) against old left directions, normalizing the new residuals to \(u_i,h_{i+1}\). For \(i<n\) the exact recurrences are
+\[
+ W^\top h_i=b_{i-1}u_{i-1}+a_i u_i,\qquad
+ Wu_i=a_i h_i+b_i h_{i+1},
+\]
+with the first old term zero. Indeed each old coefficient is obtained by taking the inner product with the previously computed opposite product, which yields precisely the displayed bidiagonal coefficients. By (30), \(a_i\) has law \(\chi_{n-i+1}/\sqrt n\) and \(b_i\) has law \(\chi_{n-i}/\sqrt n\). Both are positive almost surely.
+
+Use the unit test \(g=q^{-1/2}\sum_{i=1}^q(-1)^{i-1}h_i\). Orthogonality gives
+\[
+ \|W^\top g\|^2
+ =\frac{a_q^2+\sum_{i<q}(a_i-b_i)^2}{q}.
+\]
+For \(i\le q<n\), both \(\mathbb E(a_i-1)^2\) and \(\mathbb E(b_i-1)^2\) are at most \(2/n+(q/n)^2\), by \(|z-1|\le|z^2-1|\) for \(z\ge0\) and the chi-square variance. Hence
+\[
+ \mathbb E\|W^\top g\|^2
+ \le q^{-1}+4\big(2/n+(q/n)^2\big).
+\]
+Taking \(q\to\infty\) with \(q\le\sqrt n\) makes the gain tend to zero in probability. This construction uses at most \(q+1\) queries in either orientation including the test. It explains why a constant independent of the query horizon cannot be inferred for general square-source graphs. It does not assert failure for growing-horizon training of the particular network.
+
+## 6. Cross moment for the entire trained branch — proved conditional certificate
+
+There is an exact test at an internal site that retains the normalization derivative and the optimizer displacement. Use the transcript immediately before querying \(U_{\ell,0}^\top g\), with \(g=D_{\ell,t}^pV_{\ell,t}^\top A\), \(A=A_{\ell,t,n}^p\). Write \(J=DN_\nu(s_{\ell,t}^p)\), \(\Delta U=U_{\ell,t}-U_{\ell,0}\), and use \(k_g,F,H\) for this source. All these quantities are known at this point. Define
+\[
+ b_*=\gamma_LJ^\top(k_g+\Delta U^\top g),\qquad
+ v_*=\frac{\gamma_L^2\sigma_{U,\ell}^2\|g_\perp\|^2}{n^2}
+              \|J^\top(I-P_F)\|_{\rm F}^2 .
+\]
+For the three conditional empirical moments one has exactly
+\[
+ Q_A=\|A\|_n^2,\qquad Q_B=\|b_*\|_n^2+v_*,\qquad
+ C_*=\langle A,b_*\rangle_n .
+ \tag{35}
+\]
+Indeed (31) followed by \(\gamma_LJ^\top\) gives the conditional mean vector \(b_*\). The trace of its noise covariance divided by \(n\) is \(v_*\). The skip is already known.
+
+For \(A\ne0\) and every \(0\le\kappa\le1\) this gives the iff
+\[
+ \boxed{\quad
+ |C_*|^2\le(1-\kappa)Q_AQ_B
+ \quad\Longleftrightarrow\quad
+ \|P_{A^\perp}b_*\|_n^2+v_*\ge\kappa Q_B .
+ \quad}
+ \tag{36}
+\]
+The proof is orthogonal decomposition along \(A\). When \(A=0\) the homogeneous cross bound holds directly. If (36) holds almost surely with a common \(\kappa>0\), then
+\[
+ \mathbb E\|A+B\|_n^2\ge\kappa\,\mathbb E\|A\|_n^2 .
+\]
+Conditionally this follows from \(Q_A+Q_B-2\sqrt{(1-\kappa)Q_AQ_B}\ge\kappa Q_A\), by completing the square, and then by taking expectations. Conditional Cauchy–Schwarz followed by ordinary Cauchy–Schwarz gives the same correlation cap for the unconditional moments. If verified at every position with the same constant, it also gives the pooled cap by Cauchy–Schwarz over positions. A pooled check alone gives no reverse implication for an individual position.
+
+Thus the engine has two distinct usable premises. The static query-count check certifies (27) for the initialized matrix factor. For the skip plus the **entire** branch, (36) measures exactly how much conditional branch energy is perpendicular to the skip or comes from fresh Gaussian noise. In particular an old transpose direction can have a perfectly good certified norm gain in (27) and zero fresh variance in (35).
+
+## 7. Expectations and scope of the conclusion — proved
+
+The primary conclusion (27) concerns the realized vectors with an explicit probability and width threshold. For an expectation version put \(X=\rho\sigma^2\|g\|_k^2\), \(Y'=\|W^\top g\|_d^2\), and let \(\delta_n\) be the failure bound in (26), capped at one. Whenever \(X,Y'\in L^2\),
+\[
+ c_b\big(\mathbb E X-\|X\|_{L^2}\sqrt{\delta_n}\big)
+ \le \mathbb E Y'
+ \le K_*^2\mathbb E X+\|Y'\|_{L^2}\sqrt{\delta_n}.
+ \tag{37}
+\]
+This follows by splitting on the event of (27) and applying Cauchy–Schwarz on its complement. Relative bounds in expectation need care if nearly all the tested energy occurs on a rare event. For example, in the abstract query model query \(W^\top h\) once for a deterministic unit \(h\), then test \(g=h\,1_{\{\|W^\top h\|<\epsilon\sigma\}}\). Its expected input energy is positive while \(\mathbb E\|W^\top g\|^2\le\epsilon^2\sigma^2\mathbb E\|g\|^2\). This refutes a graph-universal finite-width multiplicative expectation lower bound based solely on query counts.
+
+For (6) and for ReLU, the \(L^2\) factors in (37) are bounded uniformly in width at fixed \(P,L,T,\tau\). The same uniform integrability holds for the three empirical moments of \(A,B\). Here are explicit envelopes justifying this assertion. At the start of a snapshot let \(H\ge1\) bound all hidden operator norms and \(\|a\|_n\). Set
+\[
+ \Phi=\sqrt r M_0+M_1 H,\qquad
+ S=R+L\gamma_L H\Phi,\qquad
+ D=\frac{(HS+Y)H}{P}(1+\gamma_L M_1H^2/\nu)^L .
+\]
+Use \(M_0=0,M_1=1\) for ReLU. The normalization has norm at most \(\sqrt n\), so the activation vector divided in Euclidean norm by \(\sqrt n\) is bounded by \(\Phi\). Forward summation gives the stream bound \(S\), and (9), (19) give the skip bound \(D\) and branch bound \(\gamma_L M_1H^2D/\nu\) in \(\|\cdot\|_n\). The two transpose inputs divided in Euclidean norm by \(\sqrt n\) are bounded by \(D\max(1,M_1H)\). Applying an initial matrix costs at most its operator norm.
+
+For SGD a valid next envelope is \(H\) plus
+\[
+ \tau\chi_+\left[(HS+Y)S+
+ L^{2\alpha-1}\gamma_L P D\max(\Phi,M_1H)\right],
+\]
+by the outer-product norms in (28). For Adam or sign one can instead add
+\[
+ \tau\chi_+\max(1,L^{\alpha-1}\sqrt r)\,s_*,
+\]
+where \(s_*=\max_{1\le j\le T} S_j\) from the given G6 for Adam, and \(s_*=1\) for sign. This uses the Frobenius bound on a hidden displacement and the normalized Euclidean bound on a readout displacement. Iterating gives polynomial envelopes in the initial \(H\) for fixed horizon. That initial maximum has uniformly bounded moments of every fixed order. Indeed the net proof in §2, with \(1\) replaced by \(x\ge0\) inside the square root defining \(K\), gives tail \(2e^{-dx}\) for each matrix. The same proof applies to the row \(a_0^\top/\sqrt n\). A finite union bound and tail integration prove the moment assertion. In particular convergence in probability of any of these empirical moments to a finite constant, **if established**, gives convergence of its expectation. For the wider differentiable pseudo-Lipschitz class, (27), (31) and (35) still hold. The width-uniform envelope just proved uses a uniform derivative bound.
+
+**What remains unproved.** No deterministic joint row-law limit, general all-budget internal skip–branch gap, or value \(17/49\) follows here. The conditional law (31) is a finite-width disintegration, not a claimed limiting random environment. The assertion refuted inside the network is exact independent CLT **gain**. The assertion proved throughout the network is two-sided CLT **scale** for each \(W_{\ell,0}^{\top}g\), including its uses under full-dimensional training. For a scaling coefficient read at the residual sum itself, an internal site still needs a cross-moment certificate such as (36).
