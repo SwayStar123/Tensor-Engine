@@ -52,8 +52,8 @@ from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
-from collections import Counter
-from collections.abc import Callable, Sequence
+from collections import ChainMap, Counter
+from collections.abc import Callable, MutableMapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from typing import NamedTuple
@@ -1778,6 +1778,7 @@ def _built(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     if key not in memo:
         made, logs = rule_memo.recorded(lambda: build(graph, a, known, zero, grown, with_desiderata, structure))
         memo[key] = (same, made, logs)
+        memo.setdefault("build row keys", {})[id(made.rows)] = made.rows, tuple(expr for expr, _ in made.rows)
         return made
     memo[key][2].replay()       # the claim reads and branches the skipped build logged
     return memo[key][1]
@@ -2353,7 +2354,9 @@ _solve_log: ContextVar[SolveLog | None] = ContextVar("_solve_log", default=None)
 _solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)     # `_solve_axis` solutions, `_built`
 _solve_certificates: ContextVar[list[SolveCertificate] | None] = ContextVar("_solve_certificates", default=None)
 _branch_requests: ContextVar[list | None] = ContextVar("_branch_requests", default=None)
-_gradient_evaluators: ContextVar[dict[int, object] | None] = ContextVar("_gradient_evaluators", default=None)
+_gradient_evaluators: ContextVar[MutableMapping[int, Callable] | None] = ContextVar(
+    "_gradient_evaluators", default=None)
+_share_certificate_lp: ContextVar[bool] = ContextVar("_share_certificate_lp", default=False)
 probing: ContextVar[bool] = ContextVar("probing", default=False)      # inside `_order_choices`' probe solves
 # traded parameters -> the order (0: the walk's) whose maximal point `_order_choices` fixes instead of the orders' mean
 exchange_orders: ContextVar[dict[tuple[str, ...], int] | None] = ContextVar("exchange_orders", default=None)
@@ -2465,7 +2468,15 @@ def _solve_axis_unlogged(rows, variables: list[Var], order: list[Var], axis: str
 
 
 def _memo_key(rows, variables, order, axis, pinned, desiderata) -> tuple:
-    return (tuple(expr for expr, _ in rows), tuple(variables), tuple(order),
+    memo = _solve_memo.get()
+    built = None if memo is None else memo.get("build row keys", {}).get(id(rows))
+    if built is None:
+        expressions = tuple(expr for expr, _ in rows)
+    else:
+        # A memoised Build's rows are read-only, so repeated keys use the very same Affine objects.
+        assert built[0] is rows
+        expressions = built[1]
+    return (expressions, tuple(variables), tuple(order),
             axis if isinstance(axis, str) else tuple(sorted(axis.items())), tuple(pinned.items()), desiderata)
 
 
@@ -2777,12 +2788,14 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
 
 
 def _fresh_certificate(certificate: SolveCertificate) -> SolveCertificate:
-    """A copy of a certificate that shares no container with it."""
-    copy = replace(certificate, **{f.name: type(value)(value) for f in fields(certificate)
-                                   if isinstance(value := getattr(certificate, f.name), (list, dict))})
-    copy.rows = [(dict(form), bound) for form, bound in certificate.rows]
-    copy.steps = [(target, dict(dual)) for target, dual in certificate.steps]
-    return copy
+    """Copy a memoised solve's certificate, borrowing its LP inside `derive`."""
+    fresh = replace(certificate, **{f.name: type(value)(value) for f in fields(certificate)
+                                    if f.name not in ("rows", "steps")
+                                    and isinstance(value := getattr(certificate, f.name), (list, dict))})
+    # Solving, branch completion and verification only read emitted rows and dual steps.
+    if not _share_certificate_lp.get():
+        fresh.own_lp()
+    return fresh
 
 
 def _lexicographic_solve(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -3695,7 +3708,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     unstepped = dict.fromkeys((n for n in full.params if n in unreached), (UNREACHED_PARAMETER,)) | invariant
     assumptions, pruned = _without_pruned(full, graph, assumptions)
     init = {name: value for name, value in (init or {}).items() if name in graph.params or name not in unstepped}
-    with _certifying():
+    with _certifying(share_lp=True):
         with memoized(init):
             derivation = _derive(graph, assumptions, init_independent_of, init)
             derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
@@ -3739,20 +3752,50 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         )
         derivation.issues[:0] = [f"parameter {name} does not reach the loss"
                                  for name in unstepped if name in unreached] + pruned
-        return derivation
+    _own_returned_lp(certificates)
+    return derivation
 
 
 @contextmanager
-def _certifying():
+def _certifying(*, share_lp: bool = False):
     """The context a derivation records and checks its certificates in (`derive`): fresh solve memo, certificate,
-    search and gradient-evaluator lists."""
-    tokens = [(var, var.set(value())) for var, value in ((_solve_memo, dict), (_solve_certificates, list),
-                                                          (_branch_requests, list), (_gradient_evaluators, dict))]
+    search and gradient-evaluator lists. ``share_lp`` borrows LP data until the returned certificates are detached."""
+    tokens = [(var, var.set(value)) for var, value in ((_solve_memo, {}), (_solve_certificates, []),
+              (_branch_requests, []), (_gradient_evaluators, {}), (_share_certificate_lp, share_lp))]
     try:
         yield
     finally:
         for var, token in reversed(tokens):
             var.reset(token)
+
+
+def _own_returned_lp(certificates: tuple) -> None:
+    """Give each returned solve or feasible search leaf its own rows and dual steps."""
+    def leaves(node: SearchNode):
+        if node.leaf is not None:
+            yield node.leaf
+        for child in node.children:
+            yield from leaves(child)
+
+    copied = set()
+    for certificate in certificates:
+        for leaf in (leaves(certificate.tree) if isinstance(certificate, SearchCertificate) else (certificate,)):
+            if not leaf.infeasible and id(leaf) not in copied:
+                leaf.own_lp()
+                copied.add(id(leaf))
+
+
+@contextmanager
+def _certified_searches(requests):
+    """Build and verify each requested search once, keeping its evaluator until the returned rules are checked."""
+    evaluators = _gradient_evaluators.get()
+    # A replay holds the request and its sampler, while every search certificate is built anew.
+    token = None if evaluators is None else _gradient_evaluators.set(ChainMap({}, evaluators))
+    try:
+        yield tuple(_certify_branches(*r) for r in {id(r): r for r in requests}.values())
+    finally:
+        if token is not None:
+            _gradient_evaluators.reset(token)
 
 
 def _verify_sampled_rules(derivation: Derivation, certificates: tuple) -> None:
@@ -3834,6 +3877,30 @@ def _rule(derivation: Derivation, v: Var):
     return getattr(derivation.params[v.owner], v.kind) if v.owner in derivation.params else None
 
 
+@dataclass
+class _ShareStep:
+    """The uncoupled solve's inputs to propagation, with room for the share iteration's diagnostics."""
+
+    graph: Graph
+    assumptions: Assumptions
+    scales: dict[str, ParamScales]
+    evaluated_factors: dict[str, Mono]
+    violations: tuple[Violation, ...]
+    held_inits: tuple[str, ...]
+    floated_inits: tuple[str, ...]
+    settled: bool
+    issues: list[str]
+    joint_optimality_unchecked: list[Verdict]
+    capped_shares: dict[str, str]
+    built_changes: dict[str, Scale | None]
+    under_read: dict[str, Verdict]
+
+    @classmethod
+    def from_derivation(cls, d: Derivation) -> _ShareStep:
+        return cls(d.graph, d.assumptions, d.scales, d.evaluated_factors, d.violations, d.held_inits, d.floated_inits,
+                   d.settled, d.issues, d.joint_optimality_unchecked, d.capped_shares, d.built_changes, d.under_read)
+
+
 def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
             init: dict[str, Mono | str] | None, start: Propagation | None = None) -> Derivation:
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
@@ -3846,14 +3913,16 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     # holds their own inits if it must), so the held retry below reuses them
     pretrained = {}
 
-    cheap: dict[Propagation, Derivation] = {}     # the step without couplings floats no init: both attempts share it
+    cheap: dict[Propagation, _ShareStep] = {}     # the step without couplings floats no init: both attempts share it
 
-    def step(a: Assumptions) -> Derivation:
+    def step(a: Assumptions) -> _ShareStep:
         if a.propagation not in cheap:
-            cheap[a.propagation] = _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False)
+            # The final pass reads only the uncoupled result's propagation, even after a restart.
+            cheap[a.propagation] = _ShareStep.from_derivation(
+                _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
         return cheap[a.propagation]
 
-    def implied(d: Derivation) -> Propagation:      # once per derivation: the held retry revisits the cheap steps
+    def implied(d: Derivation | _ShareStep) -> Propagation:      # the held retry revisits the cheap steps
         return rule_memo.once(("implied propagation", id(d)), d, lambda: derive_propagation(d))
 
     def held(hold_inits: bool) -> Derivation:
@@ -4078,37 +4147,39 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
         ("the streams outgrowing their start's init are derived at the held inits", derive_starts and streams))
         if applies)
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
-        derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
-                            pinned_factors=pinned_factors, hold_inits=hold_inits, every_level=False)
+        with _recording_solves():
+            derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+                                pinned_factors=pinned_factors, hold_inits=hold_inits, every_level=False)
         starts = _grown_starts(graph, derivation) if derive_starts else assumptions.grown_starts
         if starts != assumptions.grown_starts:      # read at the start's change from the next solve on
             assumptions = replace(assumptions, grown_starts=starts)
         elif _known(graph, derivation) == known:
-            if streams and _same_scales(derivation, _solve(graph, assumptions, init_independent_of, known, zero,
-                                                           fixed, grown, frozenset(), pinned_factors=pinned_factors,
-                                                           hold_inits=hold_inits, every_level=False)):
-                streams = frozenset()     # op order already attains every stream's maximal change: same optimum
+            with _recording_solves():
+                if streams and _same_scales(derivation, _solve(graph, assumptions, init_independent_of, known, zero,
+                                                               fixed, grown, frozenset(), pinned_factors=pinned_factors,
+                                                               hold_inits=hold_inits, every_level=False)):
+                    streams = frozenset()     # op order already attains every stream's maximal change: same optimum
             # the coupled rules may move a stream's start: its trained reads are re-read from them until they settle
             exchanged = sum(map(len, _exchanged_levels().values()))
             for _ in range(MAX_FIXED_POINT_ITERATIONS):
-                since, builds = _Since(), []
-                derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
-                                    couplings=couplings, pinned_factors=pinned_factors, hold_inits=hold_inits,
-                                    every_level=couplings, unproved=unproved, builds=builds)
-                made = ()           # the solves it made (a reused solve's once) and its searches over case splits
-                if couplings and since.lists[0] is not None:
-                    certificates, requests = since.made()
-                    made = (tuple({id(c): c for c in certificates}.values())
-                            + tuple(_certify_branches(*r) for r in {id(r): r for r in requests}.values()))
-                try:
-                    _verify_sampled_rules(derivation, made)
-                    coupled_inits = any(f"sigma[{name}]" in derivation.coupled for name in derivation.floated_inits)
-                    derivation = _at_returned_rules(graph, derivation, refuse=coupled_inits and not hold_inits)
-                    _verify_gradients(derivation, made)
-                except CertificateValidationError as error:
-                    if hold_inits or not derivation.floated_inits:
-                        raise
-                    raise _UnverifiedInits(f"does not reproduce its certificates ({error})") from error
+                builds = []
+                with _recording_solves() as since:
+                    derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+                                        couplings=couplings, pinned_factors=pinned_factors, hold_inits=hold_inits,
+                                        every_level=couplings, unproved=unproved, builds=builds)
+                    certifying = couplings and since.lists[0] is not None
+                    certificates, requests = since.made() if certifying else ([], [])
+                with _certified_searches(requests) as searches:
+                    made = tuple({id(c): c for c in certificates}.values()) + searches
+                    try:
+                        _verify_sampled_rules(derivation, made)
+                        coupled_inits = any(f"sigma[{name}]" in derivation.coupled for name in derivation.floated_inits)
+                        derivation = _at_returned_rules(graph, derivation, refuse=coupled_inits and not hold_inits)
+                        _verify_gradients(derivation, made)
+                    except CertificateValidationError as error:
+                        if hold_inits or not derivation.floated_inits:
+                            raise
+                        raise _UnverifiedInits(f"does not reproduce its certificates ({error})") from error
                 reads = _trained_stream_reads(graph, derivation)
                 if all(known.get(owner) == value for owner, value in reads.items()):
                     break
@@ -4124,7 +4195,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             if derive_starts and _grown_starts(graph, derivation) != assumptions.grown_starts:
                 raise DerivationError(f"the coupled rules change which streams outgrow their start's init: "
                                       f"{assumptions.grown_starts} -> {_grown_starts(graph, derivation)}")
-            if couplings and since.lists[0] is not None:
+            if certifying:
                 # kept: those that certify a returned value (each axis, and each ray whose point the returned rules take)
                 derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
             derivation.pretraining = pretraining
@@ -5524,6 +5595,20 @@ class _Since:
                 items[at:] = [item for item in items[at:] if kept(item)]
 
 
+@contextmanager
+def _recording_solves():
+    """Release the live lists' suffix once a solve's caller has collected everything it needs."""
+    since = _Since()
+    try:
+        yield since
+    finally:
+        # Later solves only read their own suffix, including any certificates and requests replayed by the memo.
+        for items, at in zip(since.lists, since.starts):
+            if items is not None:
+                assert len(items) >= at
+                del items[at:]
+
+
 def _drop_superseded(since: _Since, variables: list[Var], values: dict) -> None:
     """Drop the per-axis solves and searches made since ``start`` in the live lists (`_solve_certificates`,
     `_branch_requests`) whose rules are not their axis's final solution ``values``: superseded by the desiderata or a
@@ -6059,12 +6144,14 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
         if why is None:
             break
     if step is not final:
+        stepped.clear()       # from here every solve and restart uses `final`
         if why is None:          # the returned rules' shares, from the cheaper step's fixed point
             derivation, why = iterate(final, derivation.assumptions.propagation)
         for shares in starts if why is not None else ():
             derivation, why = iterate(final, shares)
             if why is None:
                 break
+    assert not isinstance(derivation, _ShareStep)
     if why is None:
         return _nested_stated(derivation, False)
     if derivation is None or derivation.assumptions.propagation != Propagation():

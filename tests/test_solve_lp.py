@@ -4,6 +4,7 @@ import pickle
 import random
 import threading
 import traceback
+from copy import deepcopy
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -150,6 +151,33 @@ def test_memo_does_not_leak_between_derive_calls_or_failures():
     with pytest.raises(solve.DerivationError):
         derive(Graph())                   # no loss
     assert solve._solve_memo.get() is None
+
+
+def test_derive_with_shared_lp_and_compact_share_steps_matches_full_copies(monkeypatch):
+    """Borrowed LP data and compact uncoupled steps preserve the returned rules and exact certificates."""
+    graph = mlp_with_positions()
+    fresh, certifying = solve._fresh_certificate, solve._certifying
+    templates = []
+
+    def observe(template):
+        emitted = fresh(template)
+        assert emitted.rows is template.rows and emitted.steps is template.steps
+        templates.append((template, deepcopy(template.rows), deepcopy(template.steps)))
+        return emitted
+
+    with monkeypatch.context() as patch:
+        patch.setattr(solve, "_fresh_certificate", observe)
+        shared = derive_for(graph, ADAM)
+    assert templates
+    for certificate, rows, steps in templates:
+        assert certificate.rows == rows and certificate.steps == steps
+
+    monkeypatch.setattr(solve, "_certifying", lambda **kwargs: certifying())
+    monkeypatch.setattr(solve._ShareStep, "from_derivation", staticmethod(lambda d: d))
+    independent = derive_for(graph, ADAM)
+
+    assert shared == independent
+    assert shared.certificates and shared.certificates == independent.certificates
 
 
 def test_memo_returns_copies():

@@ -44,6 +44,11 @@ class Certificate:
     def order(self) -> list[int]:
         return [target for target, _ in self.steps]
 
+    def own_lp(self) -> None:
+        """Detach the rows and dual steps from the solver's shared LP data."""
+        self.rows = [(dict(form), bound) for form, bound in self.rows]
+        self.steps = [(target, dict(dual)) for target, dual in self.steps]
+
 
 @dataclass
 class SearchNode:
