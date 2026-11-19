@@ -25,7 +25,8 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
 `--write-file-times` records durations by test class in `file_times.json` and Linux per-file peak RSS in
 `file_memory.json`. With `--dist loadfile`, files above one worker's share of `--memory-budget GiB` (Linux default:
-MemTotal minus 1.5 GiB) run first on one worker, largest first, and other workers start as the budget allows.
+MemTotal minus 1.5 GiB; required elsewhere) run first on one worker, largest first, and other workers start as
+the budget allows.
 Other scopes go out longest first by the collected classes, with shared-build readers last (`tests.prebuild`).
 Lean tests need `lake` on PATH, otherwise they skip.
 """
@@ -373,7 +374,8 @@ def pytest_addoption(parser):
     parser.addoption("--write-file-times", action="store_true",
                      help="merge per-file durations and peak RSS into file_times.json and file_memory.json")
     parser.addoption("--memory-budget", type=float, metavar="GiB",
-                     help="loadfile test-worker memory budget in GiB (Linux default: MemTotal minus 1.5 GiB)")
+                     help="loadfile test-worker memory budget in GiB "
+                          "(Linux default: MemTotal minus 1.5 GiB; required elsewhere)")
     parser.addoption("--expect-failure", action="append", default=[], metavar="NODEID",
                      help="with --write-file-times: a test that is known to fail here; the run must fail exactly these")
     parser.addoption("--replicas", choices=("full", "reduced"), default="full",
@@ -499,6 +501,8 @@ def pytest_configure(config):
     budget = config.getoption("memory_budget")
     if budget is not None and (not math.isfinite(budget) or budget <= 0):
         raise pytest.UsageError("--memory-budget needs a positive, finite number of GiB")
+    if budget is None and sys.platform != "linux" and config.getoption("dist", None) == "loadfile":
+        raise pytest.UsageError("--dist loadfile off Linux needs --memory-budget GiB (no MemTotal default)")
     config.stash[FREEZING] = gc.get_freeze_count() == 0     # a caller's own freeze (an outer run's) is left alone
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",

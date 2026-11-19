@@ -1,12 +1,13 @@
 """Every `SLOW` entry of `tests/conftest.py` names a test (a `test_*` callable or a `Test*` class; with parameters, a
-collected case), so a rename cannot silently unmark it."""
+collected case), and every `file_memory.json` entry a test file, so a rename cannot silently unmark it."""
 import importlib
 import inspect
+import json
 from pathlib import Path
 
 import pytest
 
-from tests.conftest import SLOW
+from tests.conftest import FILE_MEMORY, SLOW
 
 
 def names_a_test(module, name):
@@ -37,3 +38,9 @@ def test_every_slow_entry_names_an_existing_test(monkeypatch):
         if not names_a_test(module, name.split("[")[0]) or ("[" in name and entry not in collector.nodeids):
             missing.append(entry)
     assert missing == []
+
+
+def test_every_file_memory_entry_names_an_existing_test_file():
+    root = Path(__file__).parent.parent
+    assert [entry for entry in json.loads(FILE_MEMORY.read_text()) if not (root / entry).is_file()
+            or Path(entry).parent.name != "tests" or not Path(entry).name.startswith("test_")] == []

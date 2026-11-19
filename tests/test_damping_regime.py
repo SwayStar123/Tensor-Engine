@@ -61,6 +61,10 @@ def test_registered_comparison_executes_paired_configurations(
     assert damping_regime.registered_checks(case_name, case, configurations, RS, 3)[0][1] == damping_regime.PASS
 
 
+def test_registered_cli_rejects_noncanonical_configuration():
+    assert damping_regime.main(["--case", "attention", "--lr", "0.1"]) == 2
+
+
 def test_main_restores_process_global_torch_state():
     dtype = torch.get_default_dtype()
     encodings = dict(torch_ops.ENCODINGS)

@@ -159,7 +159,9 @@ def test_memo_does_not_leak_between_derive_calls_or_failures():
     pytest.param(lambda: prenorm_tanh_stack(F(1, 2)), SGD, id="prenorm-search"),
 ])
 def test_solver_memory_optimizations_preserve_results_and_search_charges(monkeypatch, make_graph, optimizer):
-    """All five memory optimizations preserve the derivation, exact certificates and charged search steps."""
+    """Borrowed LP data, returned-LP ownership, share-step projection, per-round trimming, the evaluator child map and
+    build row keys (all off in the reference) preserve the derivation, certificates and charged search steps; the
+    evaluator map's certificate pinning has no off state and is not compared."""
     graph = make_graph()
     fresh, certifying, built = solve._fresh_certificate, solve._certifying, solve._built
     templates = {}

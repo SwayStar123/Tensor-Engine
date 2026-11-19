@@ -561,7 +561,8 @@ keeps each file on one worker and schedules light files by duration for the sele
 `--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
 `tests/file_memory.json`. Files above one worker's share of `--memory-budget GiB` run first on one worker, largest
 first, and other workers start as their shares fit alongside the largest remaining file. The budget counts only test
-workers, with the Linux default reserving 1.5 GiB of MemTotal for the prebuild pool and controller.
+workers, with the Linux default reserving 1.5 GiB of MemTotal for the prebuild pool and controller; elsewhere
+`--dist loadfile` requires `--memory-budget`.
 With a budget, the summary reports how many collected files have no recorded peak and are counted as light.
 Each worker's intra-op threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp`
 avoids a stale per-user temp directory. The markers only select tests; an unmarked run executes everything
