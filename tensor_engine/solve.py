@@ -2358,7 +2358,8 @@ _solve_log: ContextVar[SolveLog | None] = ContextVar("_solve_log", default=None)
 _solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)     # `_solve_axis` solutions, `_built`
 _solve_certificates: ContextVar[list[SolveCertificate] | None] = ContextVar("_solve_certificates", default=None)
 _branch_requests: ContextVar[list | None] = ContextVar("_branch_requests", default=None)
-_gradient_evaluators: ContextVar[MutableMapping[int, Callable] | None] = ContextVar(
+# id(certificate) -> (the certificate, kept alive so its id is not reused, its gradient evaluator)
+_gradient_evaluators: ContextVar[MutableMapping[int, tuple[object, Callable]] | None] = ContextVar(
     "_gradient_evaluators", default=None)
 _share_certificate_lp: ContextVar[bool] = ContextVar("_share_certificate_lp", default=False)
 probing: ContextVar[bool] = ContextVar("probing", default=False)      # inside `_order_choices`' probe solves
@@ -3826,7 +3827,7 @@ def _verify_gradients(derivation: Derivation, certificates: tuple) -> None:
                                and c.names.index(label) in _maximised(c))
             raise CertificateValidationError(f"[{c.label}] sampled rule {labels}: certified ray does not reproduce "
                                              "the full returned rule vector")
-        evaluator = evaluators.get(id(c))
+        evaluator = evaluators[id(c)][1] if id(c) in evaluators else None
         for label in (f"grad[{name}]" for name in derivation.params):
             if evaluator is None or label not in c.samples or label not in c.sample_inputs:
                 raise CertificateValidationError(
@@ -5693,7 +5694,7 @@ def _gradient_sampler(graph, variables, evaluate_at, w, solution, evaluated):
 def _record_gradient_samples(certificate, labels, sample) -> None:
     """Record each gradient's evaluation at the certificate's point, with that point and the function
     `_verify_gradients` re-runs on it."""
-    _gradient_evaluators.get()[id(certificate)] = sample
+    _gradient_evaluators.get()[id(certificate)] = certificate, sample
     for label in labels:
         certificate.sample_inputs[label] = dict(enumerate(certificate.point))
         certificate.samples[label] = sample(label, certificate.point)
