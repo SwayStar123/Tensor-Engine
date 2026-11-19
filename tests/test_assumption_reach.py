@@ -8,7 +8,7 @@ import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
 from tensor_engine.assumptions import (_SUPPLIED, CHECKS, DECAY_EQUILIBRIUM, NORM_EPS_DOMINANCE, DataLaw, Decided,
-                                       Decision, Irreducible, NotMaximal, Rung, Stated,
+                                       Decision, Irreducible, NotMaximal, RANDOM_BACKWARD_INDEPENDENCE, Rung, Stated,
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE, supplied)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.norm import RMS_NORM_OUTPUT
@@ -625,9 +625,12 @@ def _assert_counted_unchecked(control: dict, confirmed: dict, status: str):
     lost = sum(a["rung"] == Rung.CHECKABLE.value and a["status"] != "checked"
                and confirmed["stated"][name]["status"] == "checked" for name, a in control["stated"].items()
                if name in confirmed["stated"])
-    # stated by the control alone: what the confirmed model's base build certifies (`backward_scale`'s tall readout)
-    extra = sum(a["status"] not in reach.DISCHARGED for name, a in control["stated"].items()
-                if name not in confirmed["stated"])
+    # stated by one model alone: the control's backward readings that the confirmed model's base build certifies
+    # (`backward_scale`'s tall readout) less the confirmed model's product scale coefficient the control lacks
+    extra = (sum(a["status"] not in reach.DISCHARGED for name, a in control["stated"].items()
+                 if name not in confirmed["stated"])
+             - sum(a["status"] not in reach.DISCHARGED for name, a in confirmed["stated"].items()
+                   if name not in control["stated"]))
     dump = {"control": control, "confirmed": confirmed}
     assert _reported_unchecked(dump, "control") == reach.unchecked(control) == reach.unchecked(confirmed) + lost + extra
     assert reach.headline(dump)["unchecked"] == 2 * reach.unchecked(confirmed) + lost + extra
@@ -646,9 +649,9 @@ def test_a_check_never_run_stays_unchecked_in_the_report_and_the_totals(path):
     """No base build (shipped), or a synthetic example whose law decides the op (module): the check does not run."""
     confirmed, unrun = ((_assessed(1e-12), _shipped(_norm_mlp_unbuilt())) if path == "shipped"
                         else (_module(1.0), _module(1.0, inputs_are_data=False)))
-    # without base sizes the tall readout W_out's backward is not certified: its trained reading stays stated
+    # without base sizes the fans are unknown, so the tall readout W_out's backward is not certified: both readings stay stated
     assert set(unrun["stated"]) - set(confirmed["stated"]) == (
-        {TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name} if path == "shipped" else set())
+        {RANDOM_BACKWARD_INDEPENDENCE.name, TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name} if path == "shipped" else set())
     _assert_counted_unchecked(unrun, confirmed, "unmeasured")
 
 
