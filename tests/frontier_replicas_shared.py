@@ -1,7 +1,8 @@
 """Helpers of the frontier-replica test files (`tests/test_frontier_replicas*.py`).
 
 One file would take over an hour, and `--dist loadfile` runs a file on one worker, so the frontier derivations (minutes
-each) are split over files; the traces and derivations are cached per process and handed out as copies. A
+each) are split over files; the traces are cached per process and handed out as copies, and a file's derivations are
+held one at a time (`tests.cached.single`; the tests reading one carry its ``shares`` mark, so they run together). A
 (model, optimizer) is derived in the file its cases are sharded to, and its frozen prereg prediction
 (`tests/golden/propagation_preregistered.json`) is read from that derivation. `shard` assigns a case, or a model, to
 the file that runs it (`SHARDS`; anything unlisted runs in the main file `test_frontier_replicas.py`), and
@@ -55,7 +56,7 @@ from tensor_engine.solve import upstream_params
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
-from tests.cached import copied
+from tests.cached import cache, copied, single
 from tests.propagation_cases import read_snapshot
 from tests.propagation_prereg_shared import DEEPSEEK_ISSUES, DERIVED, FRONTIER_KEYS, GROWN_MAP_ISSUE, Issue
 from tests.test_mhc_depth import behind_sinkhorns, mhc_projections, mixing_logits, upper_gradients
@@ -73,8 +74,10 @@ def traced(model, tier):
                  axes=rep.trace_axes)
 
 
-@copied
+@single
 def rules(model, optimizer, tier):
+    """The derivation and its rules, shared by their readers (none mutates them; a full replica's certificates are too
+    large to copy per test or keep several of)."""
     opt = OPTIMIZERS[optimizer]
     d = derive_for(traced(model, tier).graph, opt)
     gauge = PRESETS["hyperp"].gauge if optimizer == "hyperp" else PRESETS["mup"].gauge
@@ -82,6 +85,18 @@ def rules(model, optimizer, tier):
 
 
 _LAYER = re.compile(r"(.*\blayers\.)(\d+)(\..*)")
+
+
+def reading(model, optimizer):
+    """The ``shares`` mark of a test reading the derivation of (model, optimizer)."""
+    return pytest.mark.shares(model, optimizer)
+
+
+@cache
+def module_names(model, tier):
+    """The engine names of the replica module's parameters."""
+    rep, t = registry(tier)[model], traced(model, tier)
+    return frozenset(t.engine_name(n) for n, _ in rep.build(**rep.defaults).named_parameters())
 
 
 def _layer_kinds(params):
@@ -267,8 +282,11 @@ def define_tests(namespace):
     """Define in ``namespace`` the tests of the cases `shard` assigns to its file ("main" or the file's suffix)."""
     name = namespace["__name__"].rpartition("test_frontier_replicas")[2].removeprefix("_") or "main"
 
-    def add(test, argnames, values, key):
-        chosen = [value for value in values if shard(*key(value)) == name]
+    def add(test, argnames, values, key, derivation=None):
+        """``derivation``: the (model, optimizer) a value's test reads, for its ``shares`` mark."""
+        chosen = [pytest.param(*(value if isinstance(value, tuple) else (value,)),
+                               marks=() if derivation is None else reading(*derivation(value)))
+                  for value in values if shard(*key(value)) == name]
         if chosen:
             namespace[test.__name__] = pytest.mark.parametrize(argnames, chosen)(test)
 
@@ -320,9 +338,7 @@ def define_tests(namespace):
                      and f"no stable point along {_ROUTER_RAY} (" in note.reason]
             assert own == {f"mu[{name}]" for name in routers - shared}
             assert bool(group) == bool(shared)
-        rep = registry(replica_tier)[model]
-        names = {t.engine_name(n) for n, _ in rep.build(**rep.defaults).named_parameters()}
-        assert set(r) == names
+        assert set(r) == module_names(model, replica_tier)
 
     @pytest.mark.full_replica
     def test_known_reads_name_the_full_replicas_ops(model):
@@ -433,13 +449,14 @@ def define_tests(namespace):
 
     for test in (test_replica_issues_are_exactly_the_known_degenerate_reads,
                  test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate):
-        add(test, "model,optimizer", CASES, lambda case: case)
+        add(test, "model,optimizer", CASES, lambda case: case, lambda case: case)
     add(test_mhc_mixing_only_gradients_are_upper_bounds, "model,optimizer",
-        [case for case in CASES if case[0] in SINKHORN_READS], lambda case: case)
+        [case for case in CASES if case[0] in SINKHORN_READS], lambda case: case, lambda case: case)
     add(test_known_reads_name_the_full_replicas_ops, "model", sorted({model for model, _ in CASES}),
         lambda model: (model,))
     for test in (test_derived_predictions_are_frozen, test_shared_parameters_have_the_frozen_full_predictions):
-        add(pytest.mark.slow(test), "key", FRONTIER_KEYS, lambda key: tuple(key.rsplit("/", 1)))
+        add(pytest.mark.slow(test), "key", FRONTIER_KEYS, lambda key: tuple(key.rsplit("/", 1)),
+            lambda key: tuple(key.rsplit("/", 1)))
     add(test_moe_replica_runs_and_traces_along_each_axis, "model", sorted(set(REPLICAS) - {"kimi_kda"}),
         lambda model: (model,))
     add(test_liveness_matches_the_replica_modules_gradients, "model", sorted(REPLICAS), lambda model: (model,))

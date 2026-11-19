@@ -12,6 +12,7 @@ shared.define_tests(globals())
 
 
 @pytest.mark.slow
+@shared.reading("deepseek_v4", "muon")
 def test_deepseek_v4_capture_is_not_inferred_from_feedback_reachability(replica_tier):
     """The exported certificates apply the propagated input law, not a feedback-name proxy."""
     import json

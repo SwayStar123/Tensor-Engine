@@ -36,6 +36,39 @@ def copied(fn):
     return call
 
 
+class _Single:
+    """One held entry, and the keys computed since `cache_clear`."""
+
+    def __init__(self):
+        self.held, self.computed = {}, set()
+
+    def cache_clear(self):
+        self.held.clear()
+        self.computed.clear()
+
+
+def single(fn):
+    """`cache` holding one entry, for values too large to keep several of: a call with another key drops the held
+    value before computing its own. Its readers must run consecutively (the ``shares`` marker orders them): a key
+    computed a second time before `clear` is an error, not a silent recomputation."""
+    signature = inspect.signature(fn)
+    memo = _Single()
+    _caches.append(memo)
+
+    @functools.wraps(fn)
+    def call(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        key = tuple(bound.arguments.items())
+        if key not in memo.held:
+            assert key not in memo.computed, f"{fn.__qualname__}{key} recomputed: its readers must share a `shares` mark"
+            memo.held.clear()
+            memo.computed.add(key)
+            memo.held[key] = fn(**dict(key))
+        return memo.held[key]
+    return call
+
+
 _ATOMIC = frozenset({int, float, bool, str, type(None), Fraction})     # `copy.deepcopy` returns these themselves
 
 

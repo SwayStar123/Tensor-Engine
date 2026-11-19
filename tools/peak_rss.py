@@ -28,8 +28,8 @@ def _children():
 
 
 def tree_rss(pid):
-    """The process tree's resident bytes: on Linux the sum of each process's high-water mark (VmHWM, so no spike between
-    polls is missed), elsewhere the current resident sets (psutil)."""
+    """The process tree's resident bytes: the sum of each process's high-water mark (VmHWM on Linux, the peak working set
+    elsewhere, via psutil), so no spike between polls is missed."""
     if sys.platform != "linux":
         import psutil
         procs = [psutil.Process(pid)]
@@ -37,7 +37,8 @@ def tree_rss(pid):
         total = 0
         for proc in procs:
             try:
-                total += proc.memory_info().rss
+                info = proc.memory_info()
+                total += getattr(info, "peak_wset", info.rss)
             except psutil.Error:
                 pass
         return total

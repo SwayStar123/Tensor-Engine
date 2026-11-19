@@ -482,7 +482,8 @@ def pytest_configure(config):
                  "corpus: needs tests/requirements-corpus.txt (aborts when missing)",
                  "full_replica: asserts the full frontier replicas' exact configuration; skipped under --replicas "
                  "reduced",
-                 "torch_threads(count): run the test (or module) with this many torch intra-op threads"):
+                 "torch_threads(count): run the test (or module) with this many torch intra-op threads",
+                 "shares(key): the tests of a module with the same key run consecutively (`tests.cached.single`)"):
         config.addinivalue_line("markers", line)
     shard = config.getoption("shard")
     if shard is not None:
@@ -775,9 +776,25 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.slow)
         if config.getoption("replicas") == "reduced" and item.get_closest_marker("full_replica"):
             item.add_marker(pytest.mark.skip(reason="full_replica: needs --replicas full"))
+    items[:] = grouped_by_share(items)
     # the files with slow tests first (`--dist loadfile` orders its scopes by file_times.json itself)
     slow_files = {file_of(item.nodeid) for item in items if item.get_closest_marker("slow")}
     items.sort(key=lambda item: file_of(item.nodeid) not in slow_files)
+
+
+def grouped_by_share(items):
+    """``items`` with each module's ``shares`` items moved together, each key's at its first one's place (the others
+    keep their order)."""
+    first = {}
+    for index, item in enumerate(items):
+        mark = item.get_closest_marker("shares")
+        first.setdefault((file_of(item.nodeid), mark.args) if mark else index, index)
+
+    def place(pair):
+        index, item = pair
+        mark = item.get_closest_marker("shares")
+        return (first[file_of(item.nodeid), mark.args] if mark else index), index
+    return [item for _, item in sorted(enumerate(items), key=place)]
 
 
 @contextmanager
