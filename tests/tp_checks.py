@@ -152,7 +152,7 @@ def visible_rms(x: torch.Tensor, mask: torch.Tensor | None = None) -> tuple[floa
 
 
 SIGMAS = 3              # the bands' normal quantile (two-sided 99.73%)
-SEED_SCATTER = 6        # seeds a side before their scatter is read (5 degrees of freedom: t quantile 5.5)
+SEED_SCATTER = 6        # seeds a side before their scatter is read (two sides of 6: about 10 Welch df, t quantile 4)
 # finite-width bias allowance: the series' unknown floor (`WINDOW` = 1 below the lead) and the moments' unrepresented
 # CLT corrections are both O(r^-1) relative, here 0.04 (r^-1 at r = 25) whatever r: an approximation, not derived
 BIAS = 0.04
