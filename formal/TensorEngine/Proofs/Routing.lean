@@ -607,6 +607,34 @@ theorem sparse_rms_scaling_holds : sparse_rms_scaling := by
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
   congr 1; ring
 
+/-! ### selected_rms -/
+
+theorem selected_rms_identity_holds : selected_rms_identity := by
+  intro n T y hk
+  have hcard := Finset.card_le_card (Finset.subset_univ T)
+  simp only [Finset.card_univ, Fintype.card_fin] at hcard
+  have hn : (n : ℝ) ≠ 0 := by exact_mod_cast (show n ≠ 0 by omega)
+  have hk' : (0 : ℝ) < T.card := by exact_mod_cast hk
+  have hratio : (n : ℝ) / T.card * ((∑ i, y i ^ 2) / n) = (∑ i, y i ^ 2) / T.card := by
+    field_simp [hn, hk'.ne'] <;> ring
+  rw [hratio, div_le_div_iff_of_pos_right hk', div_left_inj' hk'.ne']
+  refine ⟨Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ T) (fun i _ _ => sq_nonneg (y i)), ?_⟩
+  constructor
+  · intro h i hi
+    have hsum := Finset.sum_sdiff (Finset.subset_univ T) (f := fun i => y i ^ 2)
+    have hoff : (∑ j ∈ Finset.univ \ T, y j ^ 2) = 0 := by linarith only [hsum, h]
+    have hi0 := (Finset.sum_eq_zero_iff_of_nonneg (fun j _ => sq_nonneg (y j))).1 hoff i
+      (Finset.mem_sdiff.mpr ⟨Finset.mem_univ i, hi⟩)
+    exact (pow_eq_zero_iff (n := 2) (by decide)).1 hi0
+  · intro h
+    exact Finset.sum_subset (Finset.subset_univ T) fun i _ hi => by simp [h i hi]
+
+theorem selected_rms_scaling_holds : selected_rms_scaling := by
+  intro N ξ κ ν hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
+  congr 1
+  ring
+
 /-! ### sparse_aligned_sum -/
 
 theorem sparse_aligned_sum_identity_holds : sparse_aligned_sum_identity := by

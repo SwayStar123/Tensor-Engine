@@ -250,12 +250,11 @@ def known_issues(graph, model, optimizer):
 
 
 def flat_routers(d):
-    """The router weights (`router_reads`' logits' parameters) a flat update (e.g. Muon's polar) steps over a growing
-    member count: refused, `unsplit router update`."""
-    from tensor_engine.primitives.route import SPLIT_STRUCTURES
+    """The router weights whose update structure is refused over a growing member count."""
+    from tensor_engine.primitives.route import ROUTER_STRUCTURES
     from tensor_engine.rules import param_structure
     uses = [d.graph.tensors[logits].producer for _, logits in router_reads(d.graph)]
-    return [op.param.name for op in uses if param_structure(op, d.assumptions) not in SPLIT_STRUCTURES]
+    return [op.param.name for op in uses if param_structure(op, d.assumptions) not in ROUTER_STRUCTURES]
 
 
 def sinkhorn_reads(graph):

@@ -98,6 +98,7 @@ import TensorEngine.Rules.Claims.RouteNormalizer
 import TensorEngine.Rules.Claims.RouteWeightChange
 import TensorEngine.Rules.Claims.RouteWeightsSplit
 import TensorEngine.Rules.Claims.RoutedEffectivePositions
+import TensorEngine.Rules.Claims.SelectedRms
 import TensorEngine.Rules.Claims.ShortconvWindow
 import TensorEngine.Rules.Claims.SinkSoftmaxNormalisation
 import TensorEngine.Rules.Claims.SinkhornExecuted
@@ -316,7 +317,7 @@ def linearFanIn : Expr :=
 
 /-- `primitives.linear.GAINS` -/
 def linearGains : Expr :=
-  (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "whole")
+  (.ite (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput)))) (.claim Claims.SELECTED_RMS (.cons "x" (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "whole") (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false) (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "whole"))
 
 /-- `primitives.linear.BACKWARD` -/
 def linearBackward : Expr :=
@@ -328,7 +329,7 @@ def linearForward : Expr :=
 
 /-- `primitives.linear.COHERENT_GAINS` -/
 def linearCoherentGains : Expr :=
-  (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "coherent")
+  (.ite (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput)))) (.claim Claims.SELECTED_RMS (.cons "x" (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "coherent") (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false) (.updateGains linearFanIn linearFanOut (.var .structure) linearPositions (.var .rank) "coherent"))
 
 /-- `primitives.linear.OWN_GAINS` -/
 def linearOwnGains : Expr :=

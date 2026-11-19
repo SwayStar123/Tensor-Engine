@@ -1453,33 +1453,32 @@ RESONANT_BASE_CONSTANTS = Stated(
     "contrast is identically zero (p25's G4A), and a base lr at which another trained component sends the stream the "
     "scores read to 0 (every score then vanishes at every router lr)")
 
+POLAR_ROUTER_ROWS = Stated(
+    "polar router rows",
+    "a flat update on a routed output reads the selected members at the flat gain times sqrt(N / k), the bound at "
+    "every reading with all energy on them (claims.SELECTED_RMS). Attained at init with R positions per step at most "
+    "about min(fan_in, N) (in the low-rank limit, each position's own descent times a common positive factor) and in "
+    "training with routed inputs aligned with its row space. At isotropic init with more positions the per-member "
+    "exponent is max(fan_in - m / 2, fan_in / 2), m = R k / N in counts (unformalised), hence conservative coefficients")
+
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",
-    "a router (a trained parameter the route's scores are computed from) with a sign or aligned update: the init "
-    "reading of the weights' change keeps the exponents `router's own descent` attains, the part along the output "
-    "gradient as an upper bound (not derived) and the rest as an uncorrelated sum (`uncorrelated members' own "
-    "changes`). An aligned update (SGD) is that descent at one position per step (the bound is then attained) and sums "
-    "it over several; a sign update's sign map breaks the descent's proportionality at any count. A toy layer "
-    "measures the along part 40x below the members' term at k = 128, D = 32 (findings 2026-10-31), far below the unit "
-    "constants")
+    "a sign, aligned or flat router update keeps the init exponents `router's own descent` attains. The part along "
+    "the output gradient is read as an upper bound and the rest as an uncorrelated sum. An aligned update sums the "
+    "position-wise descents, a sign update changes their direction, and a polar update recovers the descent at low "
+    "rank (`polar router rows`)")
 
 UNSPLIT_ROUTER_UPDATE = Stated(
     "unsplit router update",
-    "a router whose update has no derived coherent / own split (flat, independent or a fraction, e.g. Muon's polar "
-    "update) on a route whose selection is not fixed (k or N grows): not the router's own descent, so no reading of "
-    "the weights' change (claims.ROUTE_WEIGHTS_SPLIT at the init reading, the aligned sum otherwise) is derived or a "
-    "bound for it, at any gradient scale (Muon's router-only change measures above it, findings 2026-10-31, "
-    "2026-11-10, 2026-11-11). Never stated: its coefficients are refused (`NotDerived`) and the obligation recorded "
-    "failed (`Derivation.decided`)")
+    "a router with an independent, fractional or whole-step rescaled sign or aligned update over a growing k or N. "
+    "The weights' change lacks a derived bound at every reading. Its coefficients are refused (`NotDerived`) and "
+    "the obligation recorded failed (`Derivation.decided`)")
 
 FIXED_COUNT_ROUTER_UPDATE = Stated(
     "fixed-count router update",
-    "a router whose update has no derived coherent / own split (flat, independent or a fraction, e.g. Muon's polar "
-    "update) on a route selecting a fixed k of a fixed N members: the weights' change (the init reading, claims."
-    "ROUTE_WEIGHTS_SPLIT at top = 0, or the aligned sum) is the members' term, the coherent sum over the k members up to "
-    "the constant k, "
-    "an upper bound; attained only if the k members' terms do not cancel (along a growing N, at a fixed k, Muon's "
-    "routed change measures above it, so there the coefficients are not derived)")
+    "a router with an independent, fractional or whole-step rescaled sign or aligned update selecting a fixed k of "
+    "a fixed N members. The weights' change is read at the coherent sum over k, the members' term up to a constant. "
+    "The bound is attained only without cancellation")
 
 JOINT_CAPTURE_INDEPENDENCE = Stated(
     "joint capture independence",

@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — A polar router step concentrates on its selected rows: the unsplit-router refusal was a missing (N/k)^1/2
+
+Selected RMS is at most sqrt(N / k) times the all-row RMS, with equality iff the change vanishes off the selection
+(`SELECTED_RMS`). At init with R positions per step at most about min(fan_in, N), Monte Carlo gives 0.93–0.98 of the
+bound. In the low-rank limit the step follows each position's own descent, and in training where routed inputs align
+with the step's row space the bound can be attained. With many positions at isotropic init the deterministic
+equivalent has per-member exponent max(fan_in − m/2, fan_in/2),
+m = R k / N in counts, with Monte Carlo prefactors 0.76–0.96. The bound keeps the coefficients conservative there.
+The gain now includes sqrt(N / k), accounting for Muon's N^0.44 excess at fixed k and 16 positions per step and
+the all-row degenerate read on experts = width. Flat routers now qualify for the split reading (`polar router rows`).
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step

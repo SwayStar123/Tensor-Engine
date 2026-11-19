@@ -273,6 +273,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
   → `research/library.md` "P0.10.2"
+  - Muon's unsplit-router refusal resolved by the selected-row bound sqrt(N / k) (`SELECTED_RMS`, findings 2026-11-19).
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
@@ -448,8 +449,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     pieces read uncorrelated, but (V u)(V u') shares σ² u·u': 0 vs +0.47, under-stated); `distinct_uses` reads
     z and s·z (s a per-token scalar) as uncorrelated (overlap Θ(1)), hidden only by `repeated_along`'s via test.
 - **rank='auto' reads a fixed R > 1 as rank one.** `read_rank` maps any R of exponent 0 to "one" (Orthogonal:
-  ALIGNED), so a Muon router over 16 fixed positions per step reads aligned and escapes the unsplit-router refusal,
-  as a declared rank one did (now refused, `check_rank_one`); Sign(M) already requires one exact term (`_one_term`).
+  ALIGNED), so a Muon router over 16 fixed positions per step reads aligned. `check_rank_one` refuses a declared rank
+  one where the declared counts imply R > 1, and Sign(M) already requires one exact term (`_one_term`).
   Rework with it the tests taking that reading as the rank-one reference (`test_preconditioner_rank`
   `test_fixed_uses_below_the_fans_read_rank_one`, `test_muon_rank` `test_auto_equals_the_regime_it_reads[8]`,
   `test_frontend` `test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses[2-8-one]`).

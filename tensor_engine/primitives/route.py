@@ -128,6 +128,7 @@ def _product_read(op: Op) -> bool:
 
 
 SPLIT_STRUCTURES = {Structure.SIGN, Structure.ALIGNED}       # those `rules.update_gains` splits or sums
+ROUTER_STRUCTURES = SPLIT_STRUCTURES | {Structure.FLAT}
 
 
 def _weights_split(op: Op, assumptions) -> bool:
@@ -136,10 +137,7 @@ def _weights_split(op: Op, assumptions) -> bool:
 
 
 def _fixed_selection(op: Op) -> bool:
-    """Whether the route selects a fixed k of a fixed N members at every size: then the split weights' change
-    (claims.ROUTE_WEIGHTS_SPLIT at top = 0) is the members' term, the coherent sum over k, and each member's exposure
-    k / N is fixed too (along a growing N a flat router update's routed change measures above it, findings
-    2026-11-10)."""
+    """With fixed k and N, the split weights' change reads the coherent sum up to a constant and exposure is fixed."""
     return op.attrs["top"] == ONE and not provenance.count_grows(op.inputs[0].dims[0].size)
 
 
@@ -188,29 +186,21 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
 
 
 def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
-    """What the route's reading of the trained uses upstream rests on, by their update structure (`rules.update_gains`
-    splits only a sign update into coherent and own parts; an aligned one is coherent by assumption): a routed
-    member's (values) without that split is summed aligned (an upper bound), not one rescaled by the whole step
-    on a selection not fixed (`_rescaled_members`: refused); where the weights' change splits, a router's (scores) sign or aligned update is
-    read as a bound (`summed router update`); any other, at every reading, is the coherent bound over a fixed selection
-    (`fixed-count router update`, `_fixed_selection`), else not derived (`_unsplit_router`)."""
+    """The members' unsplit updates sum aligned. The router reads the split bound for sign, aligned and flat
+    updates, and the coherent bound over a fixed selection for the other structures."""
     refused = _rescaled_members(op, assumptions)
     members = {how for name, how in _trained_uses(op, 1, assumptions, True).items() if name not in refused}
     router = set(_trained_uses(op, 0, assumptions, False).values())
     return (((UNSPLIT_ROUTED_UPDATE,) if members - SPLIT_STRUCTURES else ())
-            + ((SUMMED_ROUTER_UPDATE,) if split and router & SPLIT_STRUCTURES else ())
-            + ((FIXED_COUNT_ROUTER_UPDATE,) if router - SPLIT_STRUCTURES and _fixed_selection(op) else ()))
+            + ((SUMMED_ROUTER_UPDATE,) if split and router & ROUTER_STRUCTURES else ())
+            + ((FIXED_COUNT_ROUTER_UPDATE,) if router - ROUTER_STRUCTURES and _fixed_selection(op) else ()))
 
 
 def _unsplit(op: Op, assumptions) -> dict[str, Structure | str]:
-    """The router parameters whose executed update (flat, independent, a fraction, e.g. Muon's polar update or a
-    rescaled one, `_trained_uses`) has no derived coherent / own split, the route's selection not fixed
-    (`_fixed_selection`): not the router's own descent, so no reading of the weights' change (split at the init reading
-    on member-private values, the aligned sum otherwise) is derived or a bound for it; under Muon the router-only
-    change measures above both along N, and above the split along k (findings 2026-10-31, 2026-11-10, 2026-11-11)."""
+    """The router updates lacking a derived reading of the weights' change over a growing k or N."""
     if assumptions is None or _fixed_selection(op) or _scores_unread(op, assumptions):
         return {}
-    return {name: how for name, how in _trained_uses(op, 0, assumptions, False).items() if how not in SPLIT_STRUCTURES}
+    return {name: how for name, how in _trained_uses(op, 0, assumptions, False).items() if how not in ROUTER_STRUCTURES}
 
 
 def _scores_unread(op: Op, assumptions) -> bool:
@@ -222,11 +212,8 @@ def _scores_unread(op: Op, assumptions) -> bool:
 
 def _unsplit_reason(op: Op, unsplit: dict) -> str:
     names = ", ".join(f"{name} ({getattr(how, 'value', how)})" for name, how in unsplit.items())
-    return (f"route {op.output.name}: the parameters upstream of its scores {names} have an update with no coherent / "
-            "own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init reading on "
-            "member-private values, else the aligned sum over the selected members) is neither derived nor a bound for "
-            "it; under Muon the router-only change measures above it (findings 2026-10-31, 2026-11-10, 2026-11-11, "
-            "todo P0.10.2)")
+    return (f"route {op.output.name}: the updates of parameters upstream of its scores {names} lack a derived "
+            "bound on the weights' change over a growing selection or member count")
 
 
 def _unsplit_router(op: Op, assumptions) -> tuple[NotDerived, ...]:
@@ -951,11 +938,9 @@ MEMBER_CHANGE = ("a hypothesis, not separated by a measurement: under a rank-rea
                  "shrinks with the rank (-0.25 to -0.31); Adam's (-0.18, the share's mixing alone, stated: balanced "
                  "exposure) is within the allowance. Its cap is a regression tripwire at the held-out size, not a "
                  "bound")
-ROUTER_RANK = ("a rank-reading step (`FLAT_SPECTRUM`: Muon) at 32 positions per step: the router's gradient has rank "
-               "<= 32 = d_model, at the edge of the flat-spectrum assumption (min(fan_in, fan_out) <= positions): "
-               "+0.26 to +0.28. Not derived (docs/todo.md): `calculus.read_rank` reads r = min(32, 32, N) = N, the "
-               "full fan-out, as here, and refuses the block (its members' terms per step fall with N). Its cap is a "
-               "regression tripwire at the held-out size, not a bound")
+ROUTER_RANK = ("Muon at 32 positions per step measured +0.26 to +0.28 against the former all-row router reading. "
+               "The selected-row bound (`polar router rows`) multiplies the gain by sqrt(N / k). The cap is a tripwire "
+               "at the held-out size")
 # the caps of the measured deviations above (`validate.Deviation`: tripwires): each size at held-out seeds (1000+),
 # and at the gate's, rounded up to a tenth
 ROUTED_POSITIONS_CAP, MEMBER_CHANGE_CAP, ROUTER_RANK_CAP = 0.3, 0.4, 0.3
