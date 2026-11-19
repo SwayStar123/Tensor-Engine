@@ -276,10 +276,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
-- **Pooled first steps (task 134).** `function_space` refuses every real pooled model (parameters on both sides of a
-  pool, or a pool's bias: templates at different position extents need both on the loss's positions). The shared-input
-  factor covers random and uniform logits through Gaussian maps of default dense inputs with equal, uncorrelated
-  output gradients. Other input and gradient laws and `expected_l1`'s one-use kurtosis are open (findings 2026-11-19).
+- **Pooled first steps (task 134).** Carry `function_space` templates across position extents. Extend the joint Gram
+  law to other input and cotangent laws, bound the independent-reading errors and resolve `expected_l1`'s one-use kurtosis.
+- **Attention query Gram.** Bound the random-score and readout-cotangent errors.
 - **Solver certificates, open (task 117).** Held inits: built shares (90 of 104 stated grid models) and grown starts
   (4) derived at the held inits need a fixed-point certificate like `frozen_reads`; exchange rows (10) cut points no
   rescaling relates; no Lean atlas checker. Fixed point: enforced desiderata reading a held divisor (attn_plain
@@ -602,8 +601,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     dim named like a copy axis joins its flow (the kept n of (n,) -> (n, n)); `carries_copies` unchecked for lerp,
     delta_rule, depth_stack / depth_push, spatial_pool, spatial_transform and zero, and a slice or regroup along a copy
     axis claims none (both under-claim: a missed refusal or null); the growing-k swap count (needs the Gaussian margin lemmas #131 left
-    open); top-k attention's attainment and the upper bound beyond sink rows with fixed counts whose held change
-    reaches the value scale; auxiliary cross-entropy with singleton, growing or unknown counts; an unstepped top-1 router
+    open); top-k attention's attainment and an upper exponent where its value-scale premises are unavailable;
+    auxiliary cross-entropy with singleton, growing or unknown counts; an unstepped top-1 router
     still reads its input's change aligned with its init though no gradient reaches it
     (`test_top1_router_logits_change_as_derived`, xfail).
 - **Frozen / pretrained parameters; dropout.** LoRA c_out rate, onset, finite-width validation; fading dropout.

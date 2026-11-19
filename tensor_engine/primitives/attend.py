@@ -22,7 +22,7 @@ from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
 from . import softmax
-from .base import (MAPS, RELEASED, ZERO, Accumulation, Averaging, Dependence, Primitive, RegimeRead, Sums,
+from .base import (MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
                    UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
                    rescaled, same_axes, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
@@ -39,6 +39,7 @@ def _grows_apart(grows, fixed) -> bool:
 SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
 VALUES_COMMON = common_part(softmax.VISIBLE, Str("value_independence"))     # the values' common part over the keys
 OVERLAP_COMMON = Scale("EQUICORRELATED_SUM", "effective", Var("across_effective_count"), term=0)
+ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normalized to unit average variance
 
 
 class Attend(Primitive):
@@ -70,6 +71,12 @@ class Attend(Primitive):
 
     def multiplicative_inputs(self, op):
         return ((1, 0),)
+
+    def convex_read(self, op, t, weights):
+        probs, values = op.inputs
+        if weights and t is probs and t is not values:
+            return ConvexRead(weights=True, key_counts=(op.attrs["keys"],), values=values)
+        return None
 
     def overlap_carry(self, op, i):
         return Carry((Role.WEIGHTS, Role.VALUES)[i])
@@ -278,12 +285,13 @@ class Attend(Primitive):
                 raise UnsupportedFirstStepError(op.kind, op, "its gradient carries no loss kernel to transport")
             gu = sc.uses_of(g)
             across = gu.across_matrix
+            correlated_across = not np.all(np.abs(across) <= ACROSS_COVARIANCE_ROUNDOFF)
             rows = Uses(gu.within, across * value_across)
             # the map V's input per query is its probs row: the keys (per head)
             dprobs = replace(
                 mixed_gaussian(sc, probs, g, d * g.rms ** 2 * ms_v, keys * sc.ctx.numel(probs.dims)),
                 uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap,
-                key_uses=value_uses.within, key_source=(v, bool(np.any(across))))
+                key_uses=value_uses.within, key_source=(v, correlated_across))
             raw = attend_value_covariance(law, gu.within)
             scale = float(np.diag(raw).mean())
             if scale <= 0:

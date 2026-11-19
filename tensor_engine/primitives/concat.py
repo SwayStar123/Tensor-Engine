@@ -15,9 +15,9 @@ from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, Dependence, KeyRestriction,
-                   PositionMap, Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
-                   passes, rescaled, same_axes, union_restrictions, visible_keys)
+from .base import (HELD, MAPS, MASKED, MOVES_COORDINATES, POSITION_WISE, SHIFTS, ZERO, ConvexRead, Dependence,
+                   KeyRestriction, PositionMap, Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs,
+                   equal, own_sum, passes, rescaled, same_axes, union_restrictions, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -179,6 +179,11 @@ class Concat(Gather, Primitive):
 
     def pair_inputs(self, op):
         return tuple(range(len(op.inputs))) if op.attrs.get("along") == "positions" else ()
+
+    def convex_read(self, op, t, weights):
+        if not weights and op.attrs["along"] == "positions" and op.attrs.get("physical_axis", 2) == 2:
+            return ConvexRead(weights=False)
+        return None
 
     def visible_keys(self, op):
         """Along positions, parts restricted to fewer keys alike (`Primitive.visible_keys`) show a query the sum of

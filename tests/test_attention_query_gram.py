@@ -1,4 +1,6 @@
 """The uniform query Gram pairing under its row law and in the executed backward pass."""
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -6,22 +8,62 @@ from tensor_engine import ADAM
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.primitives import contract, softmax
 from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.primitives.gaussian_input import covariance_moments
 from tensor_engine.primitives.keymask import Visibility
+from tensor_engine.step_constants import Stat, _total
 from tensor_engine.validate import measure_signals_batched
 from tests.step_constants_cases import SIGNAL_CASES, SKEWED_TARGETS, _attention_graph, hashed_seeds, predict, sampling_sds
 
 
-def test_uniform_gram_pairs_include_disjoint_rows_and_zero_singletons():
-    visible = Visibility("window", count=3).mask(8, 8)
+GRAM_CASES = [((24,), None), ((5, 9), None), ((8, 12, 4), 3), ((32, 16), 2)]
+
+
+@pytest.mark.parametrize("widths,window", GRAM_CASES)
+def test_uniform_gram_traces_match_sampled_gaussian_chains(widths, window):
+    seq, draws = 8, 16_384
+    mask = Visibility("causal") if window is None else Visibility("window", count=window)
+    visible = mask.mask(seq, seq)
     rows = softmax.build_score_rows(visible, 0.0, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
-    p = visible / visible.sum(axis=1, keepdims=True)
+    m = visible.sum(axis=1)
+    p = visible / m[:, None]
     j = np.array([np.diag(row) - np.outer(row, row) for row in p])
-    a, b = 1.125, 0.25
+    rng = np.random.default_rng(602)
+    sampled = []
+    for _ in range(draws // 256):
+        h = rng.standard_normal((256, seq, widths[0])) / np.sqrt(widths[0])
+        for n, width in zip(widths, widths[1:]):
+            h = h @ rng.standard_normal((256, n, width)) / np.sqrt(width)
+        gram = h @ h.swapaxes(-1, -2)
+        jr = j @ gram[:, None]
+        sampled.append(np.einsum("dtij,duji->dtu", jr, jr))
+    sampled = np.concatenate(sampled)
+
+    a, b = covariance_moments(widths)
+    expected = rows.uniform_query_traces(a, b)
+    singleton = (m == 1)[:, None] | (m == 1)
+    assert singleton.any() and not expected[singleton].any() and not sampled[:, singleton].any()
+    active = np.triu(~singleton)
+    mean = sampled.mean(axis=0)
+    comparisons = len(GRAM_CASES) * seq * (seq + 1) // 2
+    margin = sampling_sds(draws, comparisons) * sampled.std(axis=0, ddof=1) / np.sqrt(draws)
+    np.testing.assert_array_less(np.abs(expected - mean)[active], margin[active])
+
     trace = j.trace(axis1=1, axis2=2)
-    expected = (a + b) * np.einsum("tij,uji->tu", j, j) + b * np.outer(trace, trace)
-    gram = rows.uniform_query_traces(a, b)
-    np.testing.assert_allclose(gram, expected, rtol=1e-14, atol=0.0)
-    assert not gram[0].any() and gram[2, 5] > 0 and not (visible[2] & visible[5]).any()
+    mutant = expected + b * (np.outer(trace / m, trace / m) - np.outer(trace, trace))
+    assert np.any(np.abs(mutant - mean)[active] > margin[active])
+
+
+def test_query_value_source_is_dropped_with_its_key_covariance():
+    value = _attention_graph().tensors["x"]
+    covariance = np.eye(2)
+    g = Stat(1.0, key_uses=covariance, key_source=(value, False))
+    visible = Visibility("causal").mask(2, 2)
+    rows = softmax.build_score_rows(visible, 0.0, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
+    valued = replace(rows, values=replace(g, rms=2.0).key_uses)
+    assert valued.value_source == (value, False)
+    assert replace(valued, values=None).value_source is None
+    assert replace(rows, values=replace(g, key_uses=covariance).key_uses).value_source is None
+    assert replace(rows, values=_total([g, g]).key_uses).value_source is None
 
 
 def test_rounded_zero_score_rms_does_not_select_the_uniform_law():
@@ -30,12 +72,21 @@ def test_rounded_zero_score_rms_does_not_select_the_uniform_law():
     assert rows.law.score_rms == (0.0, 0.0) and not rows.uniform
 
 
-@pytest.mark.parametrize("options,applies", [({"zero_query": True}, True), ({}, False),
-                                           ({"zero_query": True, "lookup": True}, False)])
-def test_uniform_query_gram_is_stated_only_on_its_law(options, applies):
+@pytest.mark.parametrize("options,reason", [
+    ({"zero_query": True}, None),
+    ({}, "rows lack uniform sink-free weights"),
+    ({"zero_query": True, "lookup": True}, "lack distinct Gaussian maps of a Gaussian chain"),
+    ({"zero_query": True, "zero_slot": True, "mask": "none"}, "rows see constant keys"),
+])
+def test_query_gram_states_its_law_or_the_reason_for_dropping_the_term(options, reason):
     _, base, seq = SIGNAL_CASES["T4"]
     result = predict(_attention_graph(**options), ADAM, {**base, "vocab": 4}, {}, 4, seq)
-    assert (softmax.QUERY_SHARED_INPUT in result.stated) == applies
+    assert (softmax.QUERY_SHARED_INPUT in result.stated) == (reason is None)
+    omissions = [s.statement for s in result.stated if "drops the shared-input Gram term because" in s.statement]
+    if reason is None:
+        assert not omissions
+    else:
+        assert len(omissions) == 1 and reason in omissions[0]
 
 
 def test_uniform_query_gram_refuses_between_sequence_cotangent_covariance():

@@ -52,7 +52,7 @@ Muon / HyperP hidden 0.39-0.61 (rising with width).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import InitVar, dataclass, field, replace
 from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 import numpy as np
@@ -96,9 +96,10 @@ def chi_mean(k: float) -> float:
 @dataclass(frozen=True)
 class Coupling:
     """A backward signal correlated with ``input``, the input of the linear map producing its tensor: that map's gradient
-    energy is ``energy`` times the independent reading's (`pool`'s logits of the values' input)."""
+    energy is ``energy`` times the independent reading's, with Monte Carlo standard error ``energy_se``."""
     input: object
     energy: float
+    energy_se: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -116,12 +117,17 @@ def raised(x: "Stat", floor: float) -> dict:
             for k, a in (("atom", x.atom), ("row_atom", x.row_atom))}
 
 
+class _KeyUses(np.ndarray):
+    """Key covariance with its originating value operand and cross-sequence cotangent flag."""
+    source: tuple[Tensor, bool] | None = None
+
+
 @dataclass(frozen=True)
 class Stat:
     """A tensor's statistics at init, over its entries and positions: RMS, cross-position correlation (as
     `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only), mean
     absolute value and kurtosis. Array-valued fields take no part in equality or repr. A score gradient's
-    ``score_rows`` is dropped by every rule that changes its entries, a pairwise gradient's ``key_uses`` and ``key_source`` by
+    ``score_rows`` is dropped by every rule that changes its entries, a pairwise gradient's ``key_uses`` by
     `mixed_gaussian`; a forward tensor's ``score_classes`` is set by `StepRule.classes` and passed on by
     `StepRule.inherit`."""
     rms: float
@@ -155,8 +161,8 @@ class Stat:
     # a pairwise (query, key) tensor's gradient: its covariance on the source (key) axis, unit mean diagonal, merged like
     # ``uses`` (None: no key-axis covariance carried)
     key_uses: np.ndarray | None = field(default=None, compare=False, repr=False)
-    # the value operand and whether its attend's output cotangent has nonzero between-sequence covariance
-    key_source: tuple[Tensor, bool] | None = field(default=None, compare=False, repr=False)
+    # Attach provenance to the covariance at construction, so dropping or replacing the covariance drops it too.
+    key_source: InitVar[tuple[Tensor, bool] | None] = None
     # scores and the softmax weights read from them: their operands' position classes (`softmax.ScoreClasses`; None: one
     # law, independent keys, or dropped by an op that is not position-wise)
     score_classes: ScoreClasses | None = field(default=None, compare=False, repr=False)
@@ -193,6 +199,12 @@ class Stat:
     # forward tensors only: deterministic given the per-use latent the step is conditioned on (`latent`): its entries
     # over its fixed axes (flattened), the same at every use; None: not conditioned
     value: np.ndarray | None = field(default=None, compare=False, repr=False)
+
+    def __post_init__(self, key_source):
+        if key_source is not None and self.key_uses is not None:
+            uses = np.asarray(self.key_uses).view(_KeyUses)
+            uses.source = key_source
+            object.__setattr__(self, "key_uses", uses)
 
     @property
     def abs(self) -> float:
@@ -276,7 +288,7 @@ def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | No
     (`haar_inv_width`), else Gaussian."""
     # the map's input gradient: coupling is read at uniform weights only, W_z zero there
     out = gaussian_read(sc, to, replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None,
-                                        key_source=None, along=INDEPENDENT, radial=1.0, profile=None, coupled=None))
+                                        along=INDEPENDENT, radial=1.0, profile=None, coupled=None))
     if fan_in is None:
         return out
     w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
@@ -1888,7 +1900,7 @@ def _total(parts: list[Stat]) -> Stat:
         return combine([getattr(p, field) for p in active_parts]) if all(carried) else None
     loss_kernel = merged("loss_kernel", lambda ks: Uses(sum(wi * k.within for wi, k in zip(w, ks)),
                                                         sum(wi * k.across_matrix for wi, k in zip(w, ks))))
-    key_uses = merged("key_uses", lambda vs: sum(wi * v for wi, v in zip(w, vs)))
+    key_uses = merged("key_uses", lambda vs: sum(wi * np.asarray(v) for wi, v in zip(w, vs)))
     out = Stat(math.sqrt(total), sum(wi * p.rho for wi, p in zip(w, active_parts)), None, 3.0,
                sum(wi * (p.rho if p.rho_across is None else p.rho_across)
                    for wi, p in zip(w, active_parts)), uses,

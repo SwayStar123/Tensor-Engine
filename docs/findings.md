@@ -197,10 +197,7 @@ law (`softmax.SCORE_ROWS`: exact given its fixed-seed 20000-draw moment tables; 
 only; rows seeing constant and correlated keys reject). Plain forward `predict` reads zero positions as Gaussian keys.
 Executed, the query and key gradients' position covariances are the rows' second moments, not the query-axis loss kernel.
 A pool's first step reads its blocks as softmax rows (gains within 0.95–1.09 of execution on independent value and
-logit inputs). For values and logits of one Gaussian chain from a default dense input, only the logit map's gradient
-energy is corrected against the i.i.d. score-row baseline at the rounded RMS (`pool.POOLED_SHARED_INPUT`). The
-correction requires equal, uncorrelated output gradients. Normed streams, lookups, fixed projections and input-stat
-overrides lack the required joint Gram law.
+logit inputs).
 Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
 source-axis offset, interpolation, normalization, or exact-zero paths. Open (todo P0.10.3; numbers and pins in the log):
 the query side on correlated operands at random scores; W_q's RMS is low, W_v's falls with T and W_k's is high (1.21);
@@ -211,16 +208,7 @@ confirmed at T = 4; its effects on W_k's RMS and on W_k's and W_v's step coheren
 Gaussian-key reading); the mask's effect on W_v's step coherence and on W_q's RMS over eight windowed keys, and the
 query gradient's cross-row correlation on unmasked keys at i.i.d. targets, are unresolved (each rule states so where
 it fires). W_q's step coherence on fully visible rows reads none of the rows' equicorrelation: no mutant of it
-differs. For Gaussian key and value maps of one input, the query transport now includes the realised Gram pairing at
-uniform weights under an independent cotangent with zero between-sequence covariance (same-row factor a + b m).
-At frozen weights the omitted relative contribution is (a - 1) + c b, with 2 <= c <= m for sink-free rows.
-Random scores also respond to the Gram and add an O(1/head_dim) Stein term. The readout cotangent depends on the
-output even at uniform weights. The 10% / 20% budgets
-remain unverified, with no bound on the full error (findings log 2026-11-19 and earlier attention-mask entries).
-
-Top-k attention's flip is bounded by the post-step value diameter. With a sink and fixed top-k and attended counts,
-the held change gives the upper exponent if it reaches the values' scale. Attainment stays stated.
-The auxiliary cross-entropy reading flags singleton, growing or unknown visible counts.
+differs. The 10% / 20% budgets lack a derived error bound (earlier attention-mask entries in the log).
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
@@ -664,7 +652,7 @@ before they are relied on.
 
 - [Top-k attention's selected-set boundary and auxiliary loss](findings_log.md#2026-11-19--top-k-attentions-selected-set-boundary-and-auxiliary-loss)
 - [Pool's shared input at random logits](findings_log.md#2026-11-19--pools-shared-input-at-random-logits)
-- [Attention's query side drops the realised Gram pairing: exact a + b m at uniform weights](findings_log.md#2026-11-19--attentions-query-side-drops-the-realised-gram-pairing-exact-a--b-m-at-uniform-weights)
+- [Attention's realised query Gram](findings_log.md#2026-11-19--attentions-realised-query-gram)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)
 - [A product of two copied streams misses the executed Adam step](findings_log.md#2026-11-18--a-product-of-two-copied-streams-misses-the-executed-adam-step)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)

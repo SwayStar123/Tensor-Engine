@@ -52,7 +52,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
@@ -70,9 +70,8 @@ import numpy as np
 
 from . import absorption, copies, crossover, fixpoint, measurable, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
-from .primitives.base import MASKED, contracted_pairs, unknown_value, visible_keys
+from .primitives.base import loss_key_count, unknown_value
 from .primitives.concat import contracts_joined_axis
-from .primitives.keymask import report_selection
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
@@ -3398,38 +3397,40 @@ def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reaso
 
 
 def _auxiliary_loss_premises(d: Derivation) -> None:
-    """Report the unit seed on non-returned pairwise losses."""
+    """Check the visible keys of non-returned loss inputs."""
     counts = CountAnalysis(d.graph)
     for t in d.graph.loss_inputs:
         if t in d.graph.return_inputs:
             continue
-        op = t.producer
-        count = None
-        restriction = visible_keys(t)
-        if restriction is not None and restriction.hidden == MASKED:
-            keys = () if restriction.pairs is None else (restriction.pairs.keys,)
-            if op.kind == "keymask":
-                count = op.attrs["count"]
-        elif (pairs := contracted_pairs(t)) is not None:
-            keys = (pairs.keys,)
-            if op.kind == "contract":
-                count = op.attrs.get("position_count")
-        elif (layout := layout_of(t)) is not None and len(layout) == 3 + len(t.dims) and layout[3:] == t.dims:
-            count = layout[2]
-            keys = counts.raw(count) or ()
-        else:
-            continue
+        count, keys = loss_key_count(t, counts)
+        if isinstance(count, Dim):
+            count = count.extent
         if count == 1:
             decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED,
-                   f"{t.name}: one visible key per row gives an identically zero cross-entropy gradient")
+                   f"{t.name}: a visible key count capped at one gives zero gradient on nonempty rows under the "
+                   "cross-entropy reading")
         elif not keys:
             decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED, f"{t.name}: visible key count not derived")
         elif any(not k.le(ONE) for k in keys):
             decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED,
-                   f"{t.name}: the unit seed fails for spread cross-entropy when visible key count {mono_max(keys)} grows. "
-                   "The softmax and mean-target entries scale as 1/keys, and the sampled gradient has RMS 1/sqrt(keys)")
+                   f"{t.name}: under the cross-entropy reading with spread weights and targets, the unit seed fails "
+                   f"when visible key count {mono_max(keys)} grows. Softmax and mean-target entries scale as 1/keys "
+                   "and the sampled gradient has RMS 1/sqrt(keys)")
         elif AUXILIARY_SELECTOR_OBJECTIVE not in d.stated:
             d.stated += (AUXILIARY_SELECTOR_OBJECTIVE,)
+
+
+def _post_solve_premises(d: Derivation) -> None:
+    readers = defaultdict(list)
+    for op in d.graph.ops:
+        for t in dict.fromkeys(op.inputs):
+            readers[t].append(op)
+    for op in d.graph.ops:
+        for premise in primitives.of(op).post_solve_premises(op, d, readers):
+            if isinstance(premise, Decided):
+                decide(d, premise, premise.outcome, premise.reason)
+            elif premise not in d.stated:
+                d.stated += (premise,)
 
 
 def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
@@ -3768,7 +3769,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         for name, items in by_param.items():      # each rule rests on the statement about itself
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         _auxiliary_loss_premises(derivation)
-        report_selection(derivation)
+        _post_solve_premises(derivation)
         certificates = derivation.certificates
         derivation.certification = (
             f"solves={len(certificates)}",

@@ -1971,6 +1971,26 @@ def _reach(graph: Graph, t: Tensor) -> set[str]:
             return reach
 
 
+def upstream_sources(graph: Graph, t: Tensor) -> set[Tensor | str]:
+    """The input sources, producer outputs and parameter names upstream of a tensor, across gradient cuts."""
+    from .roles import blocks
+
+    writes = cached(("stream writes",), graph, lambda: {b.stream: b.output for b in blocks(graph).values()})
+    pending, sources = [t], set()
+    while pending:
+        x = pending.pop()
+        if x in sources:
+            continue
+        sources.add(x)
+        if x in writes:
+            pending.append(writes[x])
+        if (op := x.producer) is not None:
+            pending.extend(op.inputs)
+            if op.param is not None:
+                sources.add(op.param.name)
+    return sources
+
+
 def _ancestors(graph: Graph, names) -> set[str]:
     """The tensors ``names`` are computed from, themselves included."""
     seen, todo = set(), list(names)

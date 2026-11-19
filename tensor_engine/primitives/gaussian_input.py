@@ -26,13 +26,19 @@ def _gaussian_map(t: Tensor, sc) -> MatMul | None:
 def gaussian_widths(t: Tensor, sc, refuse=None) -> tuple[int, ...] | None:
     """Widths of the i.i.d. Gaussian source and each fresh Gaussian map along ``t``'s chain (None or ``refuse``: not
     such a chain)."""
+    from ..step_constants import GAUSSIAN_ROWS
+
     if t.producer is None:
-        if t.name in sc.overridden_inputs:
-            reason = f"{t.name} is supplied by input_stats (jointly independent Gaussian positions are not derived)"
-        elif t.origin in ("fixed_map", "capped_map"):
+        if t.origin in ("fixed_map", "capped_map"):
             reason = f"{t.name} is a {t.origin} pseudo-input (its features are not engine-drawn i.i.d. Gaussians)"
         elif t.origin == "data" and t.encoding == DENSE and t in sc.graph_inputs:
-            return (sc.ctx.numel(t.dims),)
+            x = sc.graph_inputs[t]
+            if x.row != GAUSSIAN_ROWS or x.uses is not None or x.rho != 0 or x.rho_across not in (None, 0):
+                reason = f"{t.name} lacks the independent Gaussian position statistics required by the Gram law"
+            elif t.name in sc.overridden_inputs:
+                reason = f"{t.name} is supplied by input_stats (jointly independent Gaussian positions are not derived)"
+            else:
+                return (sc.ctx.numel(t.dims),)
         else:
             reason = f"{t.name} is not a default dense input of i.i.d. Gaussian entries"
     elif (m := _gaussian_map(t, sc)) is not None:
@@ -61,3 +67,20 @@ def shared_map_input(left: Tensor, right: Tensor, sc, *, linear_right: bool = Fa
     if (a is None or b is None or a.matrix == b.matrix or left.producer.inputs[0] is not right.producer.inputs[0]):
         return None
     return left.producer.inputs[0]
+
+
+def nearest_map_inputs(t: Tensor) -> set[Tensor]:
+    """Inputs to the first linear maps on the operand's branches, regardless of their init law."""
+    from .linear import Linear
+
+    found, seen, pending = set(), set(), [t]
+    while pending:
+        t = pending.pop()
+        if t in seen or t.producer is None:
+            continue
+        seen.add(t)
+        if t.producer.kind == Linear.kind:
+            found.add(t.producer.inputs[0])
+        else:
+            pending.extend(t.producer.inputs)
+    return found

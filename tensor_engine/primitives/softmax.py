@@ -34,14 +34,10 @@ ATTENDING = Need(Attr("queries"), "attrs[queries]")      # the queries that see 
 
 SCORE_ROWS = Stated(
     "independent score rows",
-    "first-step softmax rows (`RowLaw`, `ScoreRows`): per query row, i.i.d. Gaussian scores over its visible nonzero "
-    "keys at their key-centred RMS (`centred_share`) and score 0 at zero keys, rows independent; score and output "
-    "gradients independent of what they multiply; the values' shared part uncentred on the query side, position powers "
-    "at their mean. For Gaussian key and value maps of one input the query side drops the realised Gram pairing, "
-    "a relative (a - 1) + c b at frozen random weights, with 2 <= c <= m for sink-free rows of m > 1 keys. "
-    "The uniform factor a + b m is derived where stated. Random scores add score response and an O(1/head_dim) Stein "
-    "term. The readout cotangent depends on the output even at uniform weights. The full error has no derived bound "
-    "(findings 2026-11-19)")
+    "Independent rows of i.i.d. Gaussian scores at their key-centred RMS, with score zero at zero keys. Cotangents "
+    "are independent of their factors, with position powers at their mean. Shared-input query energy has uniform "
+    "factor a + b m where stated. At random scores the query rule drops the frozen-weight realised Gram term "
+    "(a - 1) + c b with row-dependent c >= 0.")
 QUERY_SHARED_INPUT = Stated(
     "uniform query realised Gram",
     "uniform attention over independent positions given their Gaussian feature covariance, with independent Gaussian "
@@ -241,7 +237,7 @@ def score_backward(sc, scores, rows: ScoreRows | None):
     def backward(gp):
         if rows is None:
             return (replace(mixed_gaussian(sc, scores, gp, 0.0), score_rows=None),)
-        valued = replace(rows, values=gp.key_uses, value_source=gp.key_source)
+        valued = replace(rows, values=gp.key_uses)
         return (replace(mixed_gaussian(sc, scores, gp, gp.rms ** 2 * valued.energy), score_rows=valued),)
     return backward
 
@@ -546,8 +542,10 @@ class ScoreRows:
     values: np.ndarray | None = None    # V (None: independent values, the identity)
     classes: ScoreClasses | None = None     # the operands' classes the rows were built on (None: none noted)
     uniform: bool = False               # all score RMSs exactly zero before rounding, without a sink
-    # The attend's value operand and whether its output cotangent covaries between sequences.
-    value_source: tuple[Tensor, bool] | None = None
+
+    @property
+    def value_source(self) -> tuple[Tensor, bool] | None:
+        return getattr(self.values, "source", None)
 
     @property
     def visible(self) -> np.ndarray:

@@ -11,7 +11,7 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
 * "topk": the top k keys of a separate *selector* score tensor (the lightning indexer of DeepSeek-V3.2 / V4, any
   routed or retrieval attention), among its finite entries (so a selector masked first restricts the choice). The
   selection is piecewise constant: the selector gets no gradient through it (`objective` supplies its own loss).
-  The change rule holds selection fixed. `report_selection` checks where re-selection cannot raise the exponent.
+  The change rule holds selection fixed. The post-solve check reports where a re-selection bound applies.
 
 Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
 scores, nothing to the selector). The visible counts, the keys each query sees (claims.KEYMASK_VISIBLE_COUNTS for block
@@ -27,19 +27,19 @@ Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `key
 """
 from __future__ import annotations
 
-from collections import defaultdict
 from dataclasses import dataclass
 from typing import Literal, get_args
 
 from .. import provenance, rulelang
-from ..assumptions import BALANCED_EXPOSURE, Decision, Stated
-from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
+from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
+from ..claims import (CONVEX_COMBINATION_DIAMETER, KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS,
+                      ROUTED_EFFECTIVE_POSITIONS)
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
 from ..rulelang import DX, G, X, claim, present
 from .base import (MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs, own_first,
-                   visible_counts, visible_keys, same_axes)
+                   visible_counts, same_axes)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -51,92 +51,42 @@ SELECTION_FIXED = Stated(
     "stated even where the upper bound is derived. The selector gets no gradient through selection.")
 RESELECTION_UPPER_BOUND = Stated(
     "re-selection bounded by the held change",
-    "Re-selection does not raise the held change's exponent at the attend. With exchangeable rows and keys at fixed "
-    "counts, row values are at the values tensor's scale. Their diameter is at most 2 sqrt(K) times that scale for K "
-    "slots in the union of held and re-selected rows, including the zero-valued sink.")
+    "The re-selection path takes convex combinations over fixed counts, and the held change reaches the values' scale.")
+RESELECTION_VALUE_SCALE = Stated(
+    "re-selection values at tensor scale",
+    "Rows and keys are exchangeable for selection: the selected row values have the post-step values tensor's RMS "
+    "scale. The diameter is at most 2 sqrt(K) times the row RMS over the K slots in the old and new supports, "
+    "including the zero-valued sink.")
 
 
-def _joins_keys(op):
-    return (op is not None and op.kind == "concat" and op.attrs["along"] == "positions"
-            and op.attrs.get("physical_axis", 2) == 2)
+def _selection_readers(scores, readers, roots):
+    """Follow all paths from the scores to their first weighted sum."""
+    from . import of
 
-
-def _attention_readers(scores, readers, roots):
-    """Follow all paths from masked scores up to their first attention-weighted sum."""
-    pending, seen, attends = [(scores, False)], set(), []
+    pending, seen, sums = [(scores, False)], set(), []
     while pending:
         t, weights = pending.pop()
         if (t, weights) in seen:
             continue
         seen.add((t, weights))
-        if t in roots or not readers[t]:
-            return (), f"{t.name} reaches an output or has no reader before an attend"
-        for op in readers[t]:
-            if weights and op.kind == "attend" and op.inputs[0] is t and op.inputs[1] is not t:
-                attends.append(op)
-            elif not weights and op.kind == "sink_softmax":
-                pending.append((op.output, True))
-            elif not weights and op.kind == "softmax":
-                return (), f"{op.output.name}: re-selection can leave an empty row without a sink"
-            elif not weights and _joins_keys(op):
-                pending.append((op.output, False))
+        consumers = readers.get(t, ())
+        if t in roots or not consumers:
+            return (), f"{t.name} reaches an output or has no reader before a weighted sum"
+        for op in consumers:
+            read = of(op).convex_read(op, t, weights)
+            if read is None:
+                return (), (f"{op.output.name} ({op.kind}) reads {t.name} outside a convex-combination path "
+                            "with a guaranteed finite slot")
+            for count in read.key_counts:
+                if count is None:
+                    return (), f"{op.output.name}: visible key count not derived"
+                if count != ONE:
+                    return (), f"{op.output.name}: attended key count {count} is not fixed"
+            if read.values is not None:
+                sums.append((op.output, read.values))
             else:
-                return (), f"{op.output.name} ({op.kind}) reads {t.name} outside a softmax–attend path"
-    return attends, None
-
-
-def report_selection(d):
-    """Compare the re-selection bound with the held change at each attend."""
-    from ..solve import decide
-
-    masks = [op.output for op in d.graph.ops if op.kind == "keymask" and op.attrs["mode"] == "topk"]
-    if not masks:
-        return
-    readers = defaultdict(list)
-    for op in d.graph.ops:
-        for t in dict.fromkeys(op.inputs):
-            readers[t].append(op)
-    roots = set(d.graph.loss_inputs + d.graph.return_inputs)
-    for scores in masks:
-        attends, reason = _attention_readers(scores, readers, roots)
-        if reason is None:
-            attrs = scores.producer.attrs
-            count = attrs["count"]
-            if isinstance(count, Dim) and count.size != ONE:
-                reason = f"top-k count {count.size} is not fixed"
-            elif attrs["keys"] != ONE:
-                reason = f"top-k declared key count {attrs['keys']} is not fixed"
-            if reason is not None:
-                attends = ()
-        for op in attends:
-            normaliser = op.inputs[0].producer
-            shown = visible_keys(normaliser.inputs[0])
-            if shown is None or shown.keys is None:
-                reason = f"{op.output.name}: visible key count not derived"
-                break
-            counts = (shown.keys, normaliser.attrs["keys"], op.attrs["keys"])
-            if (varying := next((count for count in counts if count != ONE), None)) is not None:
-                reason = f"{op.output.name}: attended key count {varying} is not fixed"
-                break
-            if not d.settled:
-                reason = "held change not derived because the derivation is unsettled"
-                break
-            held, values = d.delta.get(op.output.name), d.trained(op.inputs[1].name)
-            if held is None:
-                reason = f"{op.output.name}: no held change to cover the values' scale {values}"
-                break
-            if not values.le(held):
-                reason = f"{op.output.name}: held change {held} falls below the values' scale {values} on some ray"
-                break
-        if reason is not None:
-            decide(d, RESELECTION_UPPER_BOUND, Decision.FAILED, f"{scores.name}: {reason}")
-        else:
-            outputs = ", ".join(op.output.name for op in attends)
-            decide(d, RESELECTION_UPPER_BOUND, Decision.DERIVED,
-                   f"{scores.name} at {outputs}: the flip in ROUTE_CHANGE_SPLIT's first conjunct is a difference "
-                   "of convex combinations including the zero-valued sink. RouteFlips.norm_sum_sub_le bounds it by "
-                   "the value diameter, at most 2 sqrt(K) times the row RMS for K slots in the union. Exchangeable "
-                   "rows and keys at fixed counts put that RMS at the values' scale, which the held change reaches")
+                pending.append((op.output, read.weights))
+    return sums, None
 
 
 def _within(count: Mono, bound: Mono, name: str) -> Mono:
@@ -166,6 +116,43 @@ class Keymask(Primitive):
 
     def own_stated(self, op, assumptions=None):
         return self.assumes if op.attrs["mode"] == "topk" else ()     # both are about the top-k selection
+
+    def post_solve_premises(self, op, d, readers):
+        if op.attrs["mode"] != "topk":
+            return ()
+
+        def failed(reason):
+            return (Decided(RESELECTION_UPPER_BOUND.name, Decision.FAILED, f"{op.output.name}: {reason}"),)
+
+        count = op.attrs["count"]
+        if isinstance(count, Dim) and count.size != ONE:
+            return failed(f"top-k count {count.size} is not fixed")
+        if op.attrs["keys"] != ONE:
+            return failed(f"top-k declared key count {op.attrs['keys']} is not fixed")
+        roots = set(d.graph.loss_inputs + d.graph.return_inputs)
+        sums, reason = _selection_readers(op.output, readers, roots)
+        if reason is not None:
+            return failed(reason)
+        if not d.settled:
+            return failed("held change not derived because the derivation is unsettled")
+
+        for output, values in sums:
+            held, scale = d.delta.get(output.name), d.trained(values.name)
+            if held is None:
+                return failed(f"{output.name}: no held change to cover the values' scale {scale}")
+            if not scale.le(held):
+                return failed(f"{output.name}: held change {held} falls below the values' scale {scale} on some ray")
+
+        sources = provenance.upstream_sources(d.graph, op.inputs[1])
+        dependent = [output.name for output, values in sums if sources & provenance.upstream_sources(d.graph, values)]
+        outputs = ", ".join(output.name for output, _ in sums)
+        reason = (f"{op.output.name} at {outputs}: convex combinations over fixed key counts and a held change "
+                  "reaching the values' scale. "
+                  f"{CONVEX_COMBINATION_DIAMETER.name} bounds the re-selection by the value diameter.")
+        decision = Decided(RESELECTION_UPPER_BOUND.name, Decision.DERIVED, reason + (
+            f" The premise '{RESELECTION_VALUE_SCALE.name}' is stated at {', '.join(dependent)}." if dependent else
+            " The selector and values have disjoint upstream sources."))
+        return (decision, RESELECTION_VALUE_SCALE) if dependent else (decision,)
 
     builders = ("keymask",)
 
@@ -241,6 +228,9 @@ class Keymask(Primitive):
     def pair_restriction(self, op):
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"], op.attrs.get("given", (False, False))),
                               MASKED)
+
+    def visible_key_extent(self, op):
+        return op.attrs["count"]
 
     def pair_inputs(self, op):
         return (0,)                         # its scores (a selector is not read through it)

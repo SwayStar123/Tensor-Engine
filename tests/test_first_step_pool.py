@@ -255,24 +255,7 @@ def sampled_factor(graph, base, seeds=4000):
     independent = energy(randn(*shape) * value_rms, randn(*shape) * logit_rms, randn(*h.shape) * variance ** 0.5)
     ratio_ = shared.mean() / independent.mean()
     se = np.std(shared - ratio_ * independent, ddof=1) / (independent.mean() * np.sqrt(seeds))
-    return ratio_, se, logit_rms
-
-
-def gram_sampling_se(widths, ratio, overlap, logit_rms, factor):
-    """Delta-method SE from the two draw streams, summed conservatively across layouts since they share seeds."""
-    if logit_rms == 0:
-        return 0.0
-    rows = SEQ // ratio
-    layouts = [((ratio,), 1), ((ratio, ratio), rows - 1)] if overlap else [((ratio,), rows)]
-    error = energy = 0.0
-    for layout, count in layouts:
-        num = np.concatenate(list(pool_module._gram_energy_draws(layout, widths, logit_rms)))
-        den = SOFTMAX_BACKWARD_SECOND_MOMENT.formula(softmax.softmax_draws(sum(layout), round(logit_rms, 3)))
-        num_se = np.std(num, ddof=1) / np.sqrt(len(num))
-        den_se = np.std(den, ddof=1) / np.sqrt(len(den)) if len(den) > 1 else 0.0
-        error += count * np.hypot(num_se, factor * den_se)
-        energy += count * den.mean()
-    return error / energy
+    return ratio_, se
 
 
 # (feats, map widths, r, overlap, logit scale)
@@ -289,27 +272,25 @@ def test_shared_input_factor_matches_the_sampled_energy_ratio(case):
     base = {"feats": feats, "block": ratio, "classes": 8, "d2": 2 * widths[-1],
             **{f"h{i}": w for i, w in enumerate(widths)}}
     graph = chain_graph(widths, overlap, scale)
-    factor = coupling(graph, base).energy
-    sampled, se, logit_rms = sampled_factor(graph, base)
-    evaluator_se = gram_sampling_se((feats, *widths), ratio, overlap, logit_rms, factor)
-    margin = sampling_sds(4000, len(FACTOR_CASES)) * np.hypot(se, evaluator_se)
-    assert abs(factor - sampled) <= margin
-    assert min(abs(factor - 1), abs(sampled - 1)) > 3 * margin     # the term is resolved, not a null
-    if feats == 16 and scale == 0.0:       # the uniform gain tests' graph
-        assert factor == pytest.approx(1.4128 if overlap else 1.3867, abs=1e-4)
+    factor = coupling(graph, base)
+    sampled, se = sampled_factor(graph, base)
+    margin = sampling_sds(4000, len(FACTOR_CASES)) * np.hypot(se, factor.energy_se)
+    assert abs(factor.energy - sampled) <= margin
+    assert min(abs(factor.energy - 1), abs(sampled - 1)) > 3 * margin
 
 
 @pytest.mark.parametrize("overlap", [False, True])
 def test_conditional_gram_evaluator_matches_the_uniform_closed_form(overlap):
     widths = (BASE["feats"], BASE["d"])
     r, rows = BASE["block"], SEQ // BASE["block"]
-    m = 2 * r if overlap else r
-    num = pool_module._shared_gram_energy((r,), widths, 0.0)
-    rest_num = pool_module._shared_gram_energy((r, r) if overlap else (r,), widths, 0.0)
-    den, rest_den = (r - 1) / r ** 2, (m - 1) / m ** 2
-    sampled = (num + (rows - 1) * rest_num) / (den + (rows - 1) * rest_den)
+    layouts = (((r,), 1), ((r, r), rows - 1)) if overlap else (((r,), rows),)
+    compositions = tuple(((sum(layout), 0, 0.0), count) for layout, count in layouts)
+    baseline = sum(count * (m - 1) / m ** 2 for (m, _, _), count in compositions) / rows
+    shared, relative_se, baseline_se = pool_module._shared_gram_energy(layouts, widths, 0.0, compositions)
+    sampled = shared / baseline
     closed = coupling(pool_graph(overlap=overlap, zero_logits=True, shared=True), BASE).energy
-    assert sampled == pytest.approx(closed, rel=0.01)
+    assert baseline_se == 0.0
+    assert abs(sampled - closed) <= sampling_sds(pool_module.GRAM_SAMPLES, 2) * sampled * relative_se
 
 
 def test_random_pool_factor_multiplies_the_rounded_score_row_baseline():
@@ -322,12 +303,14 @@ def test_random_pool_factor_multiplies_the_rounded_score_row_baseline():
     layouts = (((r,), 1), ((r, r), SEQ // r - 1))
     baseline = sum(count * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(
         softmax.softmax_draws(sum(layout), rounded)).mean() for layout, count in layouts)
-    shared = sum(count * pool_module._shared_gram_energy(layout, (BASE["feats"], d), score_rms)
+    widths = BASE["feats"], d
+    shared = sum(count * np.concatenate(list(pool_module._gram_energy_draws(layout, widths, score_rms))).mean()
                  for layout, count in layouts)
-    factor = result.params[("W_z", 0)].law.delta.coupled.energy
-    assert factor * baseline == pytest.approx(shared, rel=1e-13)
+    factor = result.params[("W_z", 0)].law.delta.coupled
+    assert 0 < factor.energy_se <= pool_module.GRAM_MAX_RELATIVE_SE * factor.energy
+    np.testing.assert_array_max_ulp(factor.energy * baseline, shared, maxulp=8)
     scale = result.forward["W_v"][-1].rms ** 2 * result.backward["pooled"][-1] / (2 * SEQ)
-    assert factor * result.backward["W_z"][-1] == pytest.approx(scale * shared, rel=1e-13, abs=0.0)
+    np.testing.assert_array_max_ulp(factor.energy * result.backward["W_z"][-1], scale * shared, maxulp=8)
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -354,10 +337,10 @@ def test_the_gain_gate_catches_the_wrong_shared_input_factor(monkeypatch, varian
     assert_gains_within(predicted("sgd", variant, shared=True, block=block), ms, keep, tol)
     shared_input = pool_module._shared_input
 
-    def mutate(op, sc, keys, rms, baseline):
+    def mutate(op, sc, keys, rms, rows):
         if uniform:
-            return shared_input(op, sc, keys, 0.0, baseline)
-        return Coupling(shared_input(op, sc, keys, rms, baseline).input, 1.0)
+            return shared_input(op, sc, keys, 0.0, rows)
+        return Coupling(shared_input(op, sc, keys, rms, rows).input, 1.0)
 
     monkeypatch.setattr(pool_module, "_shared_input", mutate)
     with pytest.raises(AssertionError, match=r"\('W_z', 0\), 'off'"):
@@ -471,13 +454,15 @@ def test_shared_pool_refuses_a_nondrawn_nonzero_logit_map():
         predict(graph, SGD, BASE, {}, BATCH, SEQ)
 
 
-def test_shared_pool_refuses_overridden_input_moments_even_if_the_rows_are_gaussian():
+@pytest.mark.parametrize("rho,reason", [(0.0, "x is supplied by input_stats"),
+                                       (0.25, "x lacks the independent Gaussian position statistics")])
+def test_shared_pool_refuses_overridden_gaussian_input_moments(rho, reason):
     graph = pool_graph(shared=True, zero_logits=True)
     d = derive_for(graph, SGD, init_independent_of=("depth",))
     model = GraphModel(graph, d, parameterize(d, SGD), Shape(BASE, {"width": 1.0}, {}))
-    with pytest.raises(UnsupportedFirstStepError, match="x is supplied by input_stats"):
+    with pytest.raises(UnsupportedFirstStepError, match=reason):
         step_constants(model, SGD, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS,
-                       input_stats={"x": Stat(1.0, row=GAUSSIAN_ROWS)})
+                       input_stats={"x": Stat(1.0, rho=rho, row=GAUSSIAN_ROWS)})
 
 
 def test_shared_pool_refuses_an_unresolved_iid_baseline():
@@ -485,6 +470,33 @@ def test_shared_pool_refuses_an_unresolved_iid_baseline():
     base = dict(BASE, h0=BASE["d"])
     with pytest.raises(UnsupportedFirstStepError, match="i.i.d. score-row baseline energy is unresolved"):
         predict(graph, SGD, base, {}, BATCH, SEQ)
+
+
+def test_shared_pool_refuses_positive_energy_with_large_sampling_error(monkeypatch):
+    def rare_draws(*args):
+        draws = np.zeros(pool_module.GRAM_SAMPLES)
+        draws[0] = 1.0
+        yield draws
+
+    monkeypatch.setattr(pool_module, "_gram_energy_draws", rare_draws)
+    monkeypatch.setattr(pool_module, "_shared_gram_energy", pool_module._shared_gram_energy.__wrapped__)
+    with pytest.raises(UnsupportedFirstStepError, match="logit-map energy factor is unresolved .*relative SE"):
+        predict(pool_graph(shared=True), SGD, BASE, {}, BATCH, SEQ)
+
+
+def test_shared_pool_refuses_positive_baseline_with_large_sampling_error(monkeypatch):
+    def rare_weights(gaussian, *args, **kwargs):
+        weights = np.zeros((softmax.SAMPLES, gaussian))
+        weights[:, 0] = 1.0
+        weights[0] = 1.0 / gaussian
+        return weights
+
+    monkeypatch.setattr(softmax, "softmax_draws", rare_weights)
+    for name in ("row_moments", "_mean_row_energy"):
+        monkeypatch.setattr(softmax, name, getattr(softmax, name).__wrapped__)
+    monkeypatch.setattr(pool_module, "_shared_gram_energy", pool_module._shared_gram_energy.__wrapped__)
+    with pytest.raises(UnsupportedFirstStepError, match=r"i\.i\.d\. score-row baseline energy is unresolved \(relative SE"):
+        predict(pool_graph(shared=True), SGD, BASE, {}, BATCH, SEQ)
 
 
 def test_refusals_name_what_is_missing():

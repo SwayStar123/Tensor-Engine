@@ -690,9 +690,12 @@ ASSUMPTION_DISPOSITIONS = {
                              "step's exponents, the part along the output gradient as an upper bound not derived"),
     "selection fixed over a step": ("conditional attainment assumption — re-selection can cancel the held change. "
                                     "The upper side is decided separately"),
-    "re-selection bounded by the held change": ("decided — derived for sink-softmax attention with fixed top-k and "
-                                                "attended counts when the held change reaches the values' scale, "
-                                                "using the split's first conjunct and the value diameter bound"),
+    "re-selection bounded by the held change": ("decided — checks a convex-combination path with a finite slot, fixed "
+                                                "key counts, and a held change reaching the values' scale. "
+                                                "The convex_combination_diameter claim bounds the re-selection"),
+    "re-selection values at tensor scale": ("conditional modelling assumption — exchangeable rows and keys put the "
+                                           "row RMS at the values tensor's scale. Stated when the selector and values "
+                                           "share upstream sources"),
     "selection bias": ("conditional modelling approximation — a biased selection's margin is read at the scores' "
                        "scale; a bias updated between steps re-selects outside the graph"),
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
@@ -895,8 +898,8 @@ ASSUMPTION_DISPOSITIONS = {
     "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "
         "the conditional Gaussian-chain Gram law against the rounded-RMS score-row baseline, with equal, uncorrelated "
         "output cotangents. Isserlis at uniform weights and fixed-seed Monte Carlo at random logits"),
-    "auxiliary selector objective": ("conditional modelling assumption — the cross-entropy reading of the unit seed "
-        "fails for singleton, growing or unknown visible counts"),
+    "auxiliary selector objective": ("conditional modelling assumption — the unit seed is checked under the "
+        "cross-entropy reading. Singleton and growing counts fail that check, as do unknown counts or layouts"),
     "uniform query realised Gram": ("conditional modelling assumption — Isserlis at uniform weights with independent "
         "Gaussian key and value maps of one input and an independent output cotangent with zero between-sequence covariance"),
     "sink rows": "conditional modelling assumption, the backward second moment proved (claim sink_softmax_backward_second_moment) — the sink logit's gradient read Gaussian at the row law; its population part's linearised softmax and isotropic Jacobian are derived, not proved",
