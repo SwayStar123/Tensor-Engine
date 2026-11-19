@@ -378,7 +378,10 @@ def test_posthoc_changes_are_explained(key):
 @pytest.mark.parametrize("name, weights", [("gqa_fixed_kv", ("W_k", "W_v")), ("two_heads_detached", ("W_side",))],
                          ids=["gqa_fixed_kv", "two_heads_detached"])
 def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name, weights):
-    """The SGD limit agrees on the contraction rows, including GQA's shared K / V and the stop-gradient head."""
+    """GQA's shared K / V over fixed kv heads (`expand`) and the stop-gradient head: the rows where the derived reading
+    differs from the old one or is new. The Tensor Programs limit runs the graph (no op kind is refused), the named
+    weights' first updates are among the selected rows, and every selected row agrees with the limit's order under SGD
+    or is the known exact zero from step 2 (without the particle-noise test no row is excused as noise)."""
     case = {c.name: c for c in P.CASES}[name]
     sizes = {"virtual": 64, "sample": 256} if "stream" in case.base_depth else {}
     reports = []
@@ -388,7 +391,7 @@ def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name, w
     assert not any(v.startswith("limit of op kind") for v in verdicts), verdicts[:1]
     ((selected, full),) = reports
     assert {("update", weight, 1) for weight in weights} <= {(r.quantity, r.name, r.step) for r in selected}
-    bad = [str(r) for r in selected if (r.kind, r.verdict) != ("agree", "agree")]
+    bad = [str(r) for r in selected if (r.kind, r.verdict) != ("agree", "agree") and "exactly zero" not in str(r)]
     assert bad == [], bad
     agreed = sum(r.verdict == "agree" for r in full)
     assert rows[-1] == ["summary", "all", 0, None, None, f"{agreed}/{len(full)} agree"]
