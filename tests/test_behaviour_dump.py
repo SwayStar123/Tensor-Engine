@@ -11,6 +11,7 @@ import re
 
 import pytest
 
+from tests.derivation_grid import GRAPHS, RULE_SETTINGS, derivation_cases, format_derivation_case
 from tests.prebuild import default_derivation_case
 from tools import behaviour_dump
 
@@ -33,7 +34,25 @@ DERIVATION = behaviour_dump.golden_files("derivation")
 
 @pytest.mark.parametrize("path", DERIVATION, ids=lambda path: path.stem)
 def test_derivation_behaviour_matches_golden(path, default_derivation_case):
-    assert_matches_golden(path, behaviour_dump.derivation_shards(default_case=default_derivation_case)[path.stem])
+    from tensor_engine import derive_for, parameterize
+
+    def dump():
+        if path.stem not in GRAPHS:
+            return DERIVATION[path]()
+        cases = []
+        for label, make, opt, a, _ in derivation_cases():
+            graph, optimizer, assumptions = label.split(" / ")
+            if graph != path.stem:
+                continue
+            if assumptions == "default":
+                cases.append(default_derivation_case(graph, optimizer).text)
+            else:
+                d = derive_for(make(), opt, a)
+                rules = (parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS)
+                cases.append(format_derivation_case(label, d, rules))
+        return "\n".join(cases) + "\n"
+
+    assert_matches_golden(path, dump)
 
 
 def test_every_derivation_golden_file_is_a_shard():

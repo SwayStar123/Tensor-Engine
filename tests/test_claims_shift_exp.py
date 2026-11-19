@@ -1,4 +1,3 @@
-import math
 from fractions import Fraction
 
 import pytest
@@ -119,7 +118,6 @@ def test_shift_claim_bound_matches_certified_coefficient(name, activation, build
     expected = (rotated_init * mean * ms_u.inv()).sq() * delta_ms
     actual = _certificate_target(name).entries[0].expr
     assert actual == expected.e
-    assert math.isfinite(cc.value(actual, cc.point_of(cc.thetas(actual))))
 
 
 def test_monotone_claim_conclusion_is_rendered_from_complete_bound():

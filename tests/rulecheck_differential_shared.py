@@ -3367,6 +3367,7 @@ def _use_attribute_call(monkeypatch, args, *, reads=None, supplemental=((), ()))
 
 def _focused_linear_args(scales, assumptions=Assumptions()):
     """A dense linear forward call with unequal, growing fans."""
+    # The corpus path remains covered by test_every_attribute_read_is_owed_a_witness.
     graph = Graph()
     inp, out = graph.dim("in", width=4), graph.dim("out", width=2)
     op = graph.linear(graph.input("x", inp, encoding="dense"), out, "W", zero_init=scales.sigma is None).producer
@@ -3380,7 +3381,7 @@ def test_a_mutated_corpus_stream_leaves_later_streams_untouched():
     args, reads = next(stream)
     reads.setdefault(args[2], set()).add("cache_probe")
     del stream, args, reads                                 # one chunk alive at a time
-    reopened = itertools.islice(_attribute_calls(), CALLS_PER_CHUNK + 1)  # includes the first record of the next chunk
+    reopened = itertools.islice(_attribute_calls(), 2 * CALLS_PER_CHUNK)
     assert all("cache_probe" not in attrs for _, owner_reads in reopened for attrs in owner_reads.values())
 
 
@@ -3718,6 +3719,7 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
     _assert_attribute_encoding(witnesses)
     real = _op_fields
     module = importlib.import_module(__name__)
+    # Emptying _op_fields for every op suppresses every witness field, so one key detects it.
     key = next(iter(witnesses))
     monkeypatch.setattr(module, "_op_fields", lambda op: {})
     with pytest.raises((AssertionError, KeyError)):

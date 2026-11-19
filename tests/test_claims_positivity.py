@@ -596,8 +596,11 @@ def test_every_builder_is_called_by_some_graph():
 
 @pytest.mark.parametrize("prefix,label,as_built", LITERAL_MEMBERS)
 def test_every_literal_member_of_a_builder_argument_has_a_configuration(prefix, label, as_built):
-    """Each declared literal has a configuration exercised by the divisor derivation test."""
-    assert f"{prefix}[{'as built' if as_built else label}]" in CONFIGURATIONS
+    """Each declared literal has a configuration, and each new variant builds with its companion arguments."""
+    if as_built:
+        assert f"{prefix}[as built]" in CONFIGURATIONS
+    else:
+        CONFIGURATIONS[f"{prefix}[{label}]"]()
 
 
 @cache
@@ -1145,7 +1148,6 @@ def test_the_norm_backward_is_conditional_where_the_gradient_is_parallel_to_the_
     g = _contracted_scale_witness(kind, eps)
     d, sets = witnesses(lambda: derive_for(g, SGD))
     stated = {s.name for s in d.stated}
-    del d
     rows = [row for found in sets for row in found.rows if row.op == "N"]
     keys = [key for key in ATTAINS if key[:3] == ("norm", "backward", f"{kind}_norm_backward")]
     read = {attainment.gated(key, attains(*key), lambda: row.holds) for row in rows for key in keys}

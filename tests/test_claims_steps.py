@@ -257,10 +257,12 @@ def test_delta_rule_random_part_uses_spectral_gain():
 
 @pytest.mark.parametrize("fi", [f for f in FANS if all(e >= 0 for _, e in f.powers)])
 def test_sign_rank_one_is_the_coherent_limit(fi):
-    """At one position and nonshrinking fan-in, the sign claims read the same gain as the aligned claim."""
+    """At one position and nonshrinking fan-in, the sign and aligned rules give the same claimed gain."""
     (claimed,) = SIGN_RANK_ONE_ACTION.exponent(fan_in=fi, x=ONE)
     (aligned,) = ALIGNED_UPDATE_ACTION.exponent(update=ONE, fan_in=fi, x=ONE)
     assert claimed == aligned
+    assert rules.update_gains(fi, fi, "sign", ONE) == [claimed]
+    assert rules.update_gains(fi, fi, "aligned") == [claimed]
     assert rules._prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=ONE)) == [claimed]
 
 

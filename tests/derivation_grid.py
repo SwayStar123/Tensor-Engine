@@ -145,6 +145,7 @@ def build_default_case(name: str, optimizer: str) -> bytes:
     from tensor_engine.primitives.gain import Gain
     from tensor_engine.primitives.lerp import Lerp
 
+    # Rule memos are local to each derive_for, so zero delta calls means the first-order patch leaves the rules unchanged.
     called_delta = False
 
     def record(delta):

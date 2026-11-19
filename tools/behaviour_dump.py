@@ -45,29 +45,24 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 # derivation
 # ======================================================================================================
 
-def derivation_shards(*, default_case=None) -> dict:
+def derivation_shards() -> dict:
     """Shard name -> its dump: one per derivation-grid graph, the optimizer calculus on its own, the rank cases."""
     from functools import partial
     from tests.derivation_grid import GRAPHS
-    shards = {name: partial(_graph_dump, name, default_case) for name in GRAPHS}
+    shards = {name: partial(_graph_dump, name) for name in GRAPHS}
     assert not shards.keys() & {"calculus", "rank_auto"}, "a grid graph shadows a model-free shard"
     return {**shards, "calculus": _calculus_dump, "rank_auto": _rank_auto_dump}
 
 
-def _graph_dump(graph: str, default_case=None) -> str:
+def _graph_dump(graph: str) -> str:
     from tensor_engine import derive_for, parameterize
     from tests.derivation_grid import RULE_SETTINGS, derivation_cases, format_derivation_case
     buf = []
     for label, make, opt, a, _ in derivation_cases():
-        name, optimizer, assumptions = label.split(" / ")
-        if name != graph:
+        if label.split(" / ", 1)[0] != graph:
             continue
-        if default_case is not None and assumptions == "default":
-            buf.append(default_case(name, optimizer).text)
-        else:
-            d = derive_for(make(), opt, a)
-            buf.append(format_derivation_case(label, d, (parameterize(d, opt, gauge, ts)
-                                                         for gauge, ts in RULE_SETTINGS)))
+        d = derive_for(make(), opt, a)
+        buf.append(format_derivation_case(label, d, (parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS)))
     return "\n".join(buf) + "\n"
 
 
