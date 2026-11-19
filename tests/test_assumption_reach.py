@@ -8,7 +8,8 @@ import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize, validate
 from tensor_engine.assumptions import (_SUPPLIED, CHECKS, DECAY_EQUILIBRIUM, NORM_EPS_DOMINANCE, DataLaw, Decided,
-                                       Decision, Irreducible, NotMaximal, Rung, Stated, supplied)
+                                       Decision, Irreducible, NotMaximal, Rung, Stated,
+                                       TRAINED_RANDOM_BACKWARD_INDEPENDENCE, supplied)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.norm import RMS_NORM_OUTPUT
 from tests.derivation_grid import (ASSUMPTIONS, BASE_BUILDS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
@@ -622,10 +623,14 @@ def _assert_counted_unchecked(control: dict, confirmed: dict, status: str):
     assert confirmed["stated"][eps]["status"] == "checked" and control["stated"][eps]["status"] == status
     assert control["stated"][eps]["rung"] == Rung.CHECKABLE.value
     lost = sum(a["rung"] == Rung.CHECKABLE.value and a["status"] != "checked"
-               and confirmed["stated"][name]["status"] == "checked" for name, a in control["stated"].items())
+               and confirmed["stated"][name]["status"] == "checked" for name, a in control["stated"].items()
+               if name in confirmed["stated"])
+    # stated by the control alone: what the confirmed model's base build certifies (`backward_scale`'s tall readout)
+    extra = sum(a["status"] not in reach.DISCHARGED for name, a in control["stated"].items()
+                if name not in confirmed["stated"])
     dump = {"control": control, "confirmed": confirmed}
-    assert _reported_unchecked(dump, "control") == reach.unchecked(control) == reach.unchecked(confirmed) + lost
-    assert reach.headline(dump)["unchecked"] == 2 * reach.unchecked(confirmed) + lost
+    assert _reported_unchecked(dump, "control") == reach.unchecked(control) == reach.unchecked(confirmed) + lost + extra
+    assert reach.headline(dump)["unchecked"] == 2 * reach.unchecked(confirmed) + lost + extra
     unseen = sum(a["rung"] == Rung.CHECKABLE.value and a["status"] != "checked" for a in control["stated"].values())
     assert reach.unchecked(_availability(control)) == reach.unchecked(control) - unseen
 
@@ -641,6 +646,9 @@ def test_a_check_never_run_stays_unchecked_in_the_report_and_the_totals(path):
     """No base build (shipped), or a synthetic example whose law decides the op (module): the check does not run."""
     confirmed, unrun = ((_assessed(1e-12), _shipped(_norm_mlp_unbuilt())) if path == "shipped"
                         else (_module(1.0), _module(1.0, inputs_are_data=False)))
+    # without base sizes the tall readout W_out's backward is not certified: its trained reading stays stated
+    assert set(unrun["stated"]) - set(confirmed["stated"]) == (
+        {TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name} if path == "shipped" else set())
     _assert_counted_unchecked(unrun, confirmed, "unmeasured")
 
 
