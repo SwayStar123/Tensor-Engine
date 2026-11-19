@@ -218,8 +218,8 @@ coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its p
 sum's are fan-in^1/2 and one. `keepdim` changes only the physical size-one axes.
 
 Under Muon or HyperP, the per-axis product on experts = width gave a vanishing all-row logit RMS because it lacked
-the selected-row factor sqrt(N / k) (`SELECTED_RMS`, findings 2026-11-19). The lead is re-deriving the replica's
-degenerate read. At the joint-ray init a finite-width shipped-path measurement leaves both Adam and Muon consistent
+the selected-row factor sqrt(N / k) (`SELECTED_RMS`, findings 2026-11-19).
+At the joint-ray init a finite-width shipped-path measurement leaves both Adam and Muon consistent
 with their shuffled-alignment nulls (the init reading of the score-gradient sum), resolved from the aligned training
 reading ([log](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)).
 

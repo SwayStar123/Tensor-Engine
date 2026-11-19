@@ -1401,11 +1401,8 @@ ROUTE_MARGIN = Stated(
     "a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, "
     "and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction "
     "min(1, (r / sigma)^beta) of the k selected: the cutoff gap's power modulus (p22 eq. 17, Theorem 16), beta "
-    "`Assumptions.route_margin_exponent` (default 1 at init: for Gaussian scores and a step independent of them, "
-    "uniformly in N and k, E swaps / k ~ min(1, (N - k) / k, (r / sigma) phi(tau_q) / q), q = k / N, so beta = 1 up to "
-    "sqrt(log(N / k)); as an upper side also for a score-dependent step whose oscillation over the members is O(r); "
-    "with only an RMS budget the worst case is beta = 2/3: an unformalised gpt-6.2-astra answer, findings 2026-11-19; "
-    "after training beta needs a quantitative non-collapse certificate, and an analytic non-vanishing "
+    "`Assumptions.route_margin_exponent` (default 1: Gaussian scores at init, any N and k for a step of oscillation O(r), "
+    "findings 2026-11-19; an RMS budget alone allows 2/3; after training beta needs a quantitative non-collapse certificate, and an analytic non-vanishing "
     "contrast can have no power modulus at all, p25, an unverified gpt-pro answer); a part common to the members "
     "makes sigma over-read",
     consequence=("route_flip",))
@@ -1459,14 +1456,12 @@ RESONANT_BASE_CONSTANTS = Stated(
 
 POLAR_ROUTER_ROWS = Stated(
     "polar router rows",
-    "a flat update on a routed output reads the selected members at the flat gain times sqrt(N / k), the bound at "
-    "every reading with all energy on them (claims.SELECTED_RMS). Attained at init with R positions per step at most "
-    "about min(fan_in, N) (in the low-rank limit, each position's own descent times a common positive factor) and in "
-    "training with routed inputs aligned with its row space. At isotropic init with more positions the per-member "
-    "exponent is max(fan_in - m / 2, fan_in / 2), m = R k / N in counts (unformalised), hence conservative coefficients. "
-    "A flat use producing the member dim whose output has other readers and loses the carried selection is refused. "
-    "The grown part's backward still reads spread rows (`per-block grown action`), which a later step's gradient on "
-    "the same rows can exceed, an open under-read.")
+    "a flat update on a routed output is read on the selected members at its flat gain times sqrt(N / k) "
+    "(claims.SELECTED_RMS: all its energy on them), an upper bound at every reading. Attained at init where its R "
+    "positions per step are at most about min(fan_in, N) (each position's own descent times a common factor) and in "
+    "training where routed inputs align with its row space; with more positions at isotropic init it is "
+    "max(fan_in - m / 2, fan_in / 2), m = R k / N, so the router's lr there is below its maximal one. The grown part's "
+    "backward still reads spread rows (`per-block grown action`), which a later gradient on the same rows can exceed")
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",

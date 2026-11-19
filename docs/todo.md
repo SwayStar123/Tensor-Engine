@@ -274,6 +274,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
   → `research/library.md` "P0.10.2"
   - Muon's unsplit-router refusal resolved by the selected-row bound sqrt(N / k) (`SELECTED_RMS`, findings 2026-11-19).
+  - Router selected rows, open: a routed-output tensor's delta row now carries the selected reading while
+    `validate` measures all its entries (measure the route's selected entries, or keep the row one-sided); the
+    bound is unattained at isotropic init for P > min(fan_in, N) (no `NotMaximal` raised: record it from the rank
+    reading); the grown backward (`per-block grown action`) keeps the spread reading.
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`

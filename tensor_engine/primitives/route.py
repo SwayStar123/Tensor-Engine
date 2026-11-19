@@ -223,8 +223,8 @@ def _scores_unread(op: Op, assumptions) -> bool:
 
 
 def _unsplit_reason(op: Op, unsplit: dict[str, Structure | str]) -> str:
-    reasons = [f"{name} (flat): its output feeds other readers, so the route's selected rows are not the ones its "
-               "update is read on" if how == Structure.FLAT else
+    reasons = [f"{name} (flat): its output carries the members without the route's selection on its rows, so its "
+               "selected-row change is not read" if how == Structure.FLAT else
                f"{name} ({getattr(how, 'value', how)}): no derived bound over a growing selection or member count"
                for name, how in unsplit.items()]
     return f"route {op.output.name}: updates of parameters upstream of its scores " + ", ".join(reasons)

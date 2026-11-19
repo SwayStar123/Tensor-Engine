@@ -567,7 +567,7 @@ def test_a_flat_router_the_route_does_not_read_is_not_refused(held):
     refused = [i for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
     assert [i.params for i in refused] == ([] if held else [("router",)])
     if refused:
-        assert "its output feeds other readers" in refused[0]
+        assert "without the route's selection on its rows" in refused[0]
 
 
 SPREAD_CASES = {     # (growing, positive, bias, N, k): the spread brackets hold only fixed, positive, unbiased
