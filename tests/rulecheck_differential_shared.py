@@ -78,7 +78,8 @@ from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
-from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, self_masked_attention, shared_qk_attention
+from tests.models_coverage import (dropout_both_kinds, kept_axis_self_attention, rope_on_fixed_input,
+                                  self_masked_attention, shared_qk_attention)
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
@@ -479,6 +480,7 @@ GRAPHS = {
     # a self-contraction's diagonal shown (window) and value dependent (top-k): `Keymask.own_position`'s other arms
     "frontier_keymask_shown_diagonal": lambda: self_masked_attention("window"),
     "frontier_keymask_selected_diagonal": lambda: self_masked_attention("topk"),
+    "frontier_keymask_kept_axis": kept_axis_self_attention,     # a contracted coordinate the map keeps: no Gram
     "frontier_pool": pool_graph,
     "frontier_pool_random_bias": random_bias_pool_graph,
     "frontier_attnres": attnres_graph,

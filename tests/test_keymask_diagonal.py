@@ -14,7 +14,7 @@ from tensor_engine.provenance import GRAM_ACROSS_POSITIONS
 from tensor_engine.solve import derive_for
 from tensor_engine.validate import SEQ, SMALL_SIZES, conformance, fired, gate
 from tests.lean_runner import requires_lean
-from tests.models_coverage import self_masked_attention
+from tests.models_coverage import kept_axis_self_attention, self_masked_attention
 
 BASE = {"vocab": 64, "feats": 4, "d": 32, "block": 1, "out": 8}
 
@@ -195,6 +195,7 @@ def _projected() -> Graph:
     (_projected, ()),                                               # entries alike
     (_shifted_window, ("mask",)),                                   # coherent pairs off k = q
     (_held, ()),                                                    # a self-contraction past a stop_gradient
+    (kept_axis_self_attention, ("mask",)),                          # a contracted coordinate the map keeps
 ])
 def test_premises_are_stated_only_where_not_derived(make, restricted):
     """keymask_restriction's premise is stated for exactly the ``restricted`` keymasks of the graph, where the

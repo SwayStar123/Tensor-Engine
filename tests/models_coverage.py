@@ -48,6 +48,17 @@ def rope_on_fixed_input() -> Graph:
     return g
 
 
+def kept_axis_self_attention() -> Graph:
+    """Block causality on contract(h, h) over (heads, d), h a map of dense (heads, feats) keeping the heads axis: a
+    contracted coordinate of the map's input (`overlap.contracted` None), the Gram underived."""
+    g = Graph()
+    heads, feats, d = g.dim("heads"), g.dim("feats"), g.dim("d", width=1)
+    h = g.linear(g.input("x", (heads, feats), encoding=DENSE), d, "W_in", over=(feats,))
+    m = g.keymask(g.contract(h, h, over=(heads, d), name="scores"), "mask", "blocks", block=g.dim("block"))
+    g.loss(g.linear(g.attend(g.sink_softmax(m, "probs"), h, "att"), g.dim("out"), "W_out"))
+    return g
+
+
 def self_masked_attention(mode: str = "blocks", ids: bool = True, grown: bool = True) -> Graph:
     """Scores contract(h, h) of one fresh map's output h masked by ``mode`` ("window" keeps each query's own position,
     "blocks" hides it, "topk" selects by a separate selector), a sink softmax and values h; the input: token ids or
