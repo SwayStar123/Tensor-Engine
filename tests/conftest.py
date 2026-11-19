@@ -1,7 +1,7 @@
 """Test-suite configuration: markers and shared fixtures.
 
-Markers only select tests, except ``torch_threads(n)`` (run with n torch threads) and ``shares(key)`` (a module's tests with
-one key run consecutively, for a `tests.cached.single` value); an unmarked run executes everything.
+Markers only select tests, except ``torch_threads(n)`` (run with n torch threads) and ``shares(key)`` (a module's tests
+with one key run consecutively, for a `tests.cached.single` value); an unmarked run executes everything.
   * ``lean``: the test runs Lean (`lake`). Derived from `tests.lean_runner.requires_lean`, which every Lean test
     carries, so `-m "not lean"` drops them all.
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
@@ -388,7 +388,7 @@ def pytest_report_header(config):
 
 
 # (flag, option destination) of what makes a run partial; the cache options exist only with the cacheprovider plugin
-# (`--shard` runs whole files: its table holds them measured and keeps the others, so the machines' tables merge by file)
+# (`--shard` runs whole files: its table holds them measured and keeps the others; the machines' tables merge by file)
 PARTIAL_RUN_OPTIONS = (("-m", "markexpr"), ("-k", "keyword"), ("-x/--maxfail", "maxfail"),
                        ("--lf", "lf"), ("--ff", "failedfirst"), ("--nf", "newfirst"), ("--sw", "stepwise"),
                        ("--sw-skip", "stepwise_skip"), ("--deselect", "deselect"),
