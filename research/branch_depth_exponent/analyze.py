@@ -175,10 +175,13 @@ def flatness(rows):
         val = {(r["k"], r["seed"]): r["val"] for r in own}
         rises = []
         for k in (best - 2, best + 2):
+            if not all((k, s) in val for s in seeds):      # the argmin within 2 octaves of the grid's edge
+                rises.append((k, math.nan, math.nan))
+                continue
             d = [val[k, s] - val[best, s] for s in seeds]
             rises.append((k, statistics.mean(d), statistics.stdev(d) / math.sqrt(len(d))))
         vertex, flag = fit_optimum(c)
-        flat = bool(flag) or any(mean <= 2 * se for _, mean, se in rises)
+        flat = bool(flag) or any(not mean > 2 * se for _, mean, se in rises)      # nan (off the grid): flat
         print(f"{model} delta={delta:+g}: argmin {best:+g}, vertex {vertex:+.2f}{' ' + flag if flag else ''}; "
               + "; ".join(f"k={k:+g}: {m:.4f} ± {se:.4f}" for k, m, se in rises) + f" -> {'flat' if flat else 'not flat'}")
 

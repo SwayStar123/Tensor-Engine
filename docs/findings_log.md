@@ -3,6 +3,39 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — A depth stack is a residual stream read over n: Block AttnRes takes its pre-norm twin's depth rule
+
+`research/branch_depth_exponent` measured the AttnRes branch-output (wo, w2) factor at L^-0.74 ± 0.06 against the engine's
+L^0 (13 SE). Cause, derived:
+- A zero-query read is exactly its sources' sum over n (`depthmix_uniform_weights`). So the stack's state (start plus
+  entries) is a residual stream with factor 1, and one-layer AttnRes is its pre-norm twin up to the reads' 1/n, which
+  the norms remove.
+- The old rule counted the stack's change at 1/n per entry but bounded it by the entries' scale. The start (the
+  embedding) faded as 1/L in training, and nothing checked that.
+
+The stack is now read as its state (`depth_stack`, `depth_push`: the residual's depth bound, coherent change sum and
+grown-response check; `depth_read`: the state over n, random queries too). Further changes:
+- An extra bound keeps the entries' coherent init sum within the start: the reads' re-weighting sums them coherently.
+- AttnRes derives its twin's init and lr exactly (`test_attnres_residual_reading`).
+- Its reads are L^-1 at a fixed embedding, so each norm reading one is reported degenerate along depth.
+- `depthmix_mean` and `depthmix_convex_bound` are read by no rule and were removed.
+- `depth_read`'s AbsInt soundness is re-proved at depth value 0 only; the general case is the open `depth_read_state`.
+- This explains 2026-11-06 'A wrong rule of a primitive's own' (the first entry's gradient) and the AttnRes
+  conformance case's whitelisted depth transients: both are gone.
+
+Executed check, pre-registered (`research/attnres_depth_rule`, fresh seeds, 3 each):
+- AttnRes measures −0.67 ± 0.15 against the engine's −1 (2.2 SE), pre-norm −0.83 ± 0.18 (pass); the planted control
+  recovers the pre-norm arm's exponent.
+- The two models share one exponent (+0.16 ± 0.24). Each matches α = 1 − s, the family member its blocks' measured
+  change coherence s selects (|Σ Δw_b| / Σ |Δw_b| ∝ L^-0.20 and L^-0.32).
+- The L = 4 optimum carried by the new rule is the L = 32 grid argmin; the old rule lost 0.11 nats there.
+
+Open:
+- The engine's α = 1 is the coherent, stable end of [½, 1]. At L ≤ 32 the changes add less than coherently, and
+  deriving that coherence is open.
+- The AttnRes conformance case cannot see the push's summed change, because the embedding's O(1) change hides it
+  (`UNSEEN_MUTATIONS`).
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step
