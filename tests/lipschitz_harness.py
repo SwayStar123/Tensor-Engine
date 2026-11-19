@@ -132,12 +132,10 @@ class OpCheck:
         ws = [] if self.w0 is None else [self.w0.clone().requires_grad_(), w2.clone().requires_grad_()]
         opt = torch.optim.Adam(free + ws, lr=1e-2)
         worst = (0.0, 0.0)
-        for step in range(steps):
+        for _ in range(steps):
             w, w_2 = (None, None) if not ws else ws
             change, allowed, magnitude = self._measure(free[:n], free[n:], w, w_2)
             a, b = _item(change), _item(allowed)
-            if step == 0:
-                worst = (_quotient(a, b), magnitude)
             r = change / allowed if a > 0 and b > 0 else _quotient(a, b)
             worst = tuple(map(max, worst, (_item(r), magnitude)))
             if not isinstance(r, torch.Tensor) or not r.requires_grad:

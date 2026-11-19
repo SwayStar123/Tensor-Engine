@@ -435,7 +435,7 @@ def require_pinned(package: str) -> None:
 
 @cache
 def traced_case(name: str):
-    """The trace of a corpus case, built once for the tests that read it."""
+    """The trace of a corpus case, built once and only read by consumers that set up fresh models."""
     case = next(case for case in CASES if case.name == name)
     return trace(case.build, case.example, (8, 16), case.layouts, **case.options)
 
@@ -443,14 +443,10 @@ def traced_case(name: str):
 TIED_HEAD_CASES = ("hf_gpt2", "hf_gemma", "hf_gemma3")
 
 
-def _adam_rules(traced):
-    derivation = derive_for(traced.graph, ADAM)
-    return derivation, parameterize(derivation, ADAM)
-
-
 @cache
-def _shared_adam_rules(name):
-    return _adam_rules(traced_case(name))
+def _adam_rules(name):
+    derivation = derive_for(traced_case(name).graph, ADAM)
+    return derivation, parameterize(derivation, ADAM)
 
 
 @pytest.mark.slow
@@ -466,7 +462,7 @@ def test_community_model_corpus(case, record_property):
         return
     record_property("status", "traced")
     assert case.expected is None
-    derivation, rules = _shared_adam_rules(case.name) if case.name in TIED_HEAD_CASES else _adam_rules(traced)
+    derivation, rules = _adam_rules(case.name)
     assert set(rules) == set(traced.graph.params)
     if case.lint is not None:
         findings = lint(traced, derivation=derivation)
@@ -499,7 +495,7 @@ def test_tied_head_resolves_through_every_setup_entry(name):
     case = next(case for case in CASES if case.name == name)
     require_pinned(case.package)
     traced = traced_case(name)
-    derivation, rules = _shared_adam_rules(name)
+    derivation, rules = _adam_rules(name)
     scale, model = {"width": 32}, case.build(32)
     aliases = dict(model.named_parameters(remove_duplicate=False))
     tied = [n for n in aliases if traced.engine_name(n) not in rules]
@@ -532,7 +528,7 @@ def test_gemma3_eps_dominated_norms_read_width_constant_moments():
     case = next(case for case in CASES if case.name == "hf_gemma3")
     require_pinned(case.package)
     traced = traced_case(case.name)
-    d, rules = _shared_adam_rules(case.name)
+    d, rules = _adam_rules(case.name)
     module = validate.UserModule(case.build, case.example, traced, d, rules, inputs_are_data=True)
     found = validate.norm_eps_dominance(module, seeds=1)
     ops = {op.output.name: op for op in d.graph.ops}

@@ -1698,20 +1698,23 @@ def _growth_case(name):
     return builder, tuple((base or {}).items()), tuple(ray.items()), ratios, typical
 
 
-@cache
-def _growth_certificates():
-    return {}
+_GROWTH_CERTIFICATES = {}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _clear_growth_certificates():
+    yield
+    _GROWTH_CERTIFICATES.clear()
 
 
 @cache
 def _growth_sample(builder, base, ray, ratio, seed):
     graph, d, rules = _adam_setup(builder)
     model = build(graph, base, derivation=d, rules=rules, seed=seed, ratios={a: float(ratio) ** r for a, r in ray})
-    certificates = _growth_certificates()
     key = builder, base, ray, ratio
-    if key not in certificates:
-        certificates[key] = L.certify(model, SEQ)
-    certificate = certificates[key]
+    if key not in _GROWTH_CERTIFICATES:
+        _GROWTH_CERTIFICATES[key] = L.certify(model, SEQ)
+    certificate = _GROWTH_CERTIFICATES[key]
     return certificate, L.weight_norms(certificate, model)
 
 
@@ -1845,7 +1848,8 @@ def _joint_slopes(branch_scale, ray, ratios, block_exponent):
 @pytest.mark.parametrize("branch_scale, ray, ratios, block_exponent", JOINT)
 def test_joint_ray_last_slopes_are_nearest_the_derived_exponents(branch_scale, ray, ratios, block_exponent):
     """Each constant's last log-slope along the ray is nearer its derived exponent than any other exponent the graph
-    derives. The two largest sizes on each ray suffice for the compared slope."""
+    derives. Convergence to that exponent is unverified because no bound on a certified constant's subleading terms
+    is derived. The test omits the earlier ratios to reduce cost."""
     slopes, exponents = _joint_slopes(branch_scale, ray, ratios, block_exponent)
     for label, (exponent, local) in slopes.items():
         nearer = all(abs(local[-1] - exponent) < abs(local[-1] - other) for other in exponents - {exponent})

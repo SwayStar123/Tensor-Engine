@@ -1314,6 +1314,7 @@ def toy(tmp_path, monkeypatch, store):
 
 @pytest.fixture(scope="module")
 def built_toy(tmp_path_factory):
+    # These asserts surface a failed build as fixture errors in the dependent tests.
     root = tmp_path_factory.mktemp("built-toy")
     store = FakeStore(root / "bucket")
     write_toy(root / "A")

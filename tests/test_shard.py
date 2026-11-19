@@ -72,9 +72,10 @@ def files_of(nodeids):
 SELECTIONS = [[], ["-m", "not slow"], ["-k", "limit"]]
 
 
-def test_the_shard_option_collects_what_select_shard_selects(collect):
-    real = real_collection("--shard", "2/3")
-    assert [item.nodeid for item in real.items] == collect(shard=(2, 3))
+@pytest.mark.parametrize("selection", SELECTIONS[:2])
+def test_the_shard_option_collects_what_select_shard_selects(collect, selection):
+    real = real_collection(*selection, "--shard", "2/3")
+    assert [item.nodeid for item in real.items] == collect(*selection, shard=(2, 3))
 
 
 @pytest.mark.parametrize("count, selection", [(1, SELECTIONS[0]), *((3, selection) for selection in SELECTIONS)])
@@ -286,6 +287,13 @@ def xdist_run(tmp_path_factory):
     return run
 
 
+def test_a_crashed_test_fails_once_and_the_rest_of_its_scope_still_runs(xdist_run):
+    code, outcomes, _, out = xdist_run(CRASHING_SUITE)
+    assert code == pytest.ExitCode.TESTS_FAILED, out
+    assert outcomes == {"test_first": ["passed"], "test_crash": ["failed"], "test_after_in_same_file": ["passed"],
+                        "test_in_other_heavy_file": ["passed"], "test_light": ["passed"]}
+
+
 def test_the_table_is_written_from_an_xdist_run_when_every_collected_test_reported(xdist_run):
     passing = {name: source for name, source in CRASHING_SUITE.items() if name != "test_h1.py"}
     code, _, table, out = xdist_run(passing, "--write-file-times")
@@ -301,22 +309,10 @@ DROPS_A_TEST = (
     "        return True\n")
 
 
-@pytest.fixture(scope="module")
-def crash_and_missing_report(xdist_run):
+def test_a_crashed_worker_and_a_lost_test_both_refuse_the_write(xdist_run):
     suite = {**CRASHING_SUITE, "conftest.py": DROPS_A_TEST,
              "test_l.py": CRASHING_SUITE["test_l.py"] + "\ndef test_dropped():\n    pass\n"}
-    return xdist_run(suite, "--write-file-times")
-
-
-def test_a_crashed_test_fails_once_and_the_rest_of_its_scope_still_runs(crash_and_missing_report):
-    code, outcomes, _, out = crash_and_missing_report
-    assert code == pytest.ExitCode.TESTS_FAILED, out
-    assert outcomes == {"test_first": ["passed"], "test_crash": ["failed"], "test_after_in_same_file": ["passed"],
-                        "test_in_other_heavy_file": ["passed"], "test_light": ["passed"]}
-
-
-def test_a_crashed_worker_and_a_lost_test_both_refuse_the_write(crash_and_missing_report):
-    code, _, table, out = crash_and_missing_report
+    code, _, table, out = xdist_run(suite, "--write-file-times")
     assert code == pytest.ExitCode.TESTS_FAILED, out
     assert table == {"tests/other.py": {"fast": 7.0}}
     assert "unexpected failures ['t/test_h1.py::test_crash (???)']" in out

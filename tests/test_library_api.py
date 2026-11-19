@@ -30,6 +30,7 @@ def test_no_lazy_attribute_is_named_like_a_submodule():
 
 
 def test_root_import_loads_only_the_ir_not_the_solver_the_torch_side_or_torch():
+    """Root import is lightweight and dir() lists every public name before lazy loading."""
     heavy = ["scipy.optimize", "torch", *(f"tensor_engine.{module}" for module in (
         "solve", "parameterization", "geometry", "frontend", "torch_optim", "codegen", "validate"))]
     probe = ("import sys, tensor_engine\n"

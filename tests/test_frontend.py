@@ -1563,8 +1563,8 @@ def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, 
             return self.linear(x)
 
     torch.manual_seed(42)
-    # Keep the original shape where the partial corruption is closest to the gradient check's absolute floor.
-    rows, width = (1024, 8192) if corruption == "small" and input_scale == 1e-10 else (256, 4096)
+    # Whole-gradient scaling exceeds the roundoff budget at either shape.
+    rows, width = (1024, 8192) if corruption == "small" else (256, 4096)
     with pytest.raises(FrontendError, match="parameter gradient differs"):
         trace(WideLinear, lambda m: (torch.randn(rows, 3) * input_scale,), (width, width), {"x": "BF"})
 

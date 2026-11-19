@@ -507,13 +507,8 @@ def test_a_product_inserted_on_an_embedded_path_is_a_difference():
 # ----- kappa --------------------------------------------------------------------------------------------------------
 
 @cache
-def _optimizer_readout():
-    return _readout()
-
-
-@cache
 def _readout_setup(optimizer):
-    graph = _optimizer_readout()
+    graph = _readout()
     derivation = derive_for(graph, optimizer)
     return graph, derivation, parameterize(derivation, optimizer)
 
@@ -521,9 +516,10 @@ def _readout_setup(optimizer):
 @pytest.mark.parametrize("side", ["source", "target"])
 def test_an_optimizer_mismatch_is_refused_on_either_model(side):
     graph, derivation, rules = _readout_setup(ADAM)
-    _, other_derivation, other_rules = _readout_setup(SGD)
+    other_graph, other_derivation, other_rules = _readout_setup(SGD)
     shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
-    adam, sgd = GraphModel(graph, derivation, rules, shape), GraphModel(graph, other_derivation, other_rules, shape)
+    adam = GraphModel(graph, derivation, rules, shape)
+    sgd = GraphModel(other_graph, other_derivation, other_rules, shape)
     source, target = (sgd, adam) if side == "source" else (adam, sgd)
     with pytest.raises(ValueError, match="optimizer does not match the one recorded by parameterize"):
         architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(source))

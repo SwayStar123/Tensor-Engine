@@ -25,7 +25,7 @@ class Collector:
 
 
 def pytest_generate_tests(metafunc):
-    # The module's tests are generated before the session-wide deselection hooks run.
+    # Register during collection so the plugin can record node ids before deselection.
     plugins = metafunc.config.pluginmanager
     if plugins.get_plugin(__name__) is None:
         plugins.register(Collector(), __name__)
@@ -33,9 +33,11 @@ def pytest_generate_tests(metafunc):
 
 def test_every_slow_entry_names_an_existing_test(monkeypatch, pytestconfig):
     cased = {entry for entry in SLOW if "[" in entry}
-    nodeids = pytestconfig.pluginmanager.get_plugin(__name__).nodeids
+    collector = pytestconfig.pluginmanager.get_plugin(__name__)
+    nodeids = collector.nodeids if collector is not None else set()
     unchecked = cased - nodeids
     if unchecked:
+        # Targeted runs can miss files, so collect the files for the unresolved ids.
         root = Path(__file__).parent.parent
         files = sorted({str(root / entry.split("::")[0]) for entry in unchecked})
         collector = Collector()

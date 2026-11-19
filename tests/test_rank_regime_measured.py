@@ -31,7 +31,6 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp.nulltest import ALPHA
-from tests.cached import cache
 from tests.rank_counts import with_base_counts
 from tests.test_lag_count import horizon
 
@@ -154,19 +153,24 @@ def updates(case_name: str, name: str, trained: tuple[str, ...], measured: str, 
         yield (before - weight.detach()) / group["lr"]
 
 
-@cache
-def _log_rms_prefix(case_name: str, name: str, param: str, width: int, seed: int) -> list[float]:
-    """The scalar prefix already measured for this seeded trajectory."""
-    return []
+_LOG_RMS_PREFIXES = {}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _clear_log_rms_prefixes():
+    yield
+    _LOG_RMS_PREFIXES.clear()
 
 
 def _log_rms(case_name: str, name: str, param: str, width: int, seed: int, steps: int) -> tuple[float, ...]:
     """log RMS(d param) / lr at steps 1..steps, with only ``param`` trained at the default learning rate."""
-    prefix = _log_rms_prefix(case_name, name, param, width, seed)
+    key = case_name, name, param, width, seed
+    prefix = _LOG_RMS_PREFIXES.get(key, ())
     if len(prefix) < steps:
         run = updates(case_name, name, (param,), param, width, seed, steps)
-        prefix.extend(math.log(u.square().mean().sqrt().item()) for u in islice(run, len(prefix), None))
-    return tuple(prefix[:steps])
+        prefix += tuple(math.log(u.square().mean().sqrt().item()) for u in islice(run, len(prefix), None))
+        _LOG_RMS_PREFIXES[key] = prefix
+    return prefix[:steps]
 
 
 def side_widths(low: float, high: float | None = None) -> dict[str, list[int]]:

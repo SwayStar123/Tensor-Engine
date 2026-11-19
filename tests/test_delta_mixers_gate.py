@@ -162,7 +162,7 @@ def test_every_damped_optimizer_sizes_eps_at_the_runs_smallest_reading(opt):
     lowers below their training gradient are those whose training-sized eps leaves the Adam limit short (KDA's
     bottleneck; none on GDN's gate)."""
     for channel in (True, False):
-        d = derived(channel, opt) if opt is ADAM else derive_for(mixer(channel), opt)
+        d = derived(channel, opt)
         smallest = smallest_readings(d, opt)
         assert smallest and stated(d) == set()
         assert {n: d.params[n].eps_gradient for n in smallest} == smallest

@@ -6,7 +6,7 @@ import pytest
 from tests.lean_runner import requires_lean
 from tools import lean_imports
 from tools.lean_import_closure import strip_comments
-from tools.lean_import_graph import import_graph, rebuild_line_counter, rebuild_lines, reverse_dependents
+from tools.lean_import_graph import import_graph, rebuild_line_counter, reverse_dependents, reverse_imports
 
 FORMAL = Path(__file__).parents[1] / "formal"
 # Rebuild sizes in source lines (the module and its transitive importers: what Lake re-elaborates; splitting a file
@@ -28,10 +28,12 @@ def test_transitive_reverse_dependents(tmp_path: Path):
     (tmp_path / "TensorEngine.lean").write_text("import TensorEngine.Middle\nimport TensorEngine.Other\n",
                                                 encoding="utf-8")
     paths, graph = import_graph(tmp_path)
+    reverse = reverse_imports(graph)
     assert paths["TensorEngine.Leaf"] == package / "Leaf.lean"
-    assert reverse_dependents(graph, "TensorEngine.Leaf") == {"TensorEngine.Middle", "TensorEngine"}
-    assert reverse_dependents(graph, "TensorEngine.Other") == {"TensorEngine"}
-    assert rebuild_lines(paths, graph, "TensorEngine.Leaf") == 3      # Leaf 0, Middle 1, TensorEngine 2
+    assert reverse_dependents(reverse, "TensorEngine.Leaf") == {"TensorEngine.Middle", "TensorEngine"}
+    assert reverse_dependents(reverse, "TensorEngine.Other") == {"TensorEngine"}
+    count_lines = rebuild_line_counter(paths, reverse)
+    assert count_lines("TensorEngine.Leaf") == 3      # Leaf 0, Middle 1, TensorEngine 2
 
 
 def test_import_graph_accepts_lean_import_forms(tmp_path: Path):
@@ -282,7 +284,7 @@ def test_write_rewrites_open_forms_validly(tmp_path: Path, monkeypatch, opens, r
 @pytest.fixture(scope="module")
 def rebuild_budget():
     paths, imports = import_graph(FORMAL)
-    return paths, rebuild_line_counter(paths, imports)
+    return paths, rebuild_line_counter(paths, reverse_imports(imports))
 
 
 @pytest.mark.parametrize("module", sorted(BUDGETS))

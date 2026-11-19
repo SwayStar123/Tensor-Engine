@@ -165,11 +165,11 @@ def test_the_feature_softmax_rule_has_the_executed_ops_moments(n, rms, rho, rho_
     dx_abs, dms, dx_fourth, dx_cross = dx_sums / (2 * samples * n)
     assert rule.abs_mean == pytest.approx(p_abs, rel=1e-9)
     assert rule.kurt == pytest.approx(p_fourth / ms ** 2, rel=0.02)
-    assert rule.uses.within[0, 1] == pytest.approx(p_cross / ms, abs=0.01)
     assert back.rms ** 2 == pytest.approx(dms, rel=0.02)
     assert back.abs == pytest.approx(dx_abs, rel=0.02)
     assert back.kurt == pytest.approx(dx_fourth / dms ** 2, rel=0.02)
-    # The backward numerator averages one cross-product per pair, the denominator both squared gradients.
+    # Each cross-moment averages one product per pair, while its denominator averages both squares.
+    assert rule.uses.within[0, 1] == pytest.approx(2 * p_cross / ms, abs=0.01)
     assert back.uses.within[0, 1] == pytest.approx(2 * dx_cross / dms, abs=0.01)
 
 

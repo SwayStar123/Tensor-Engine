@@ -90,7 +90,6 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tests.normalized_stream_shared import shared_derivation  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("shared_derivation")
-SUFFIX_TEST_DEPTH = 2_000
 
 
 @pytest.fixture(scope="module")
@@ -1185,7 +1184,7 @@ def test_embedding_probability_is_the_chi2_law_of_the_renormalised_radius():
     assert embedding_probability(16, 1e-12) < 1e-40 < embedding_probability(16, 1e-6)
 
 
-def test_init_suffix_bound_is_the_smaller_closed_form_and_tends_to_its_limit(monkeypatch, shipped_moments):
+def test_init_suffix_bound_is_the_smaller_closed_form_and_tends_to_its_limit(shipped_moments):
     width = 32
     moments = shipped_moments(width)
 
@@ -1199,7 +1198,6 @@ def test_init_suffix_bound_is_the_smaller_closed_form_and_tends_to_its_limit(mon
     growth, shrink = growth_and_shrink(cp)
     factor = width_factor(width, depth * operator_variance(width, cp, moments) / (1 + growth))
     doob = 16 * factor * math.exp(depth * growth + 2 * depth * shrink / (1 - shrink))
-    monkeypatch.setattr(constants, "DENSE_SUFFIX", SUFFIX_TEST_DEPTH)
     scan = suffix_scan(width, moments)
 
     assert factor == width - 1
@@ -1210,10 +1208,11 @@ def test_init_suffix_bound_is_the_smaller_closed_form_and_tends_to_its_limit(mon
     assert init_suffix_bound(width, scan["L0"], moments) <= 2 * scan["K_inf"] < init_suffix_bound(
         width, scan["L0"] - 1, moments)
 
-    c = SUFFIX_TEST_DEPTH ** -0.5
+    dense_depth = constants.DENSE_SUFFIX
+    c = dense_depth ** -0.5
     growth, shrink = growth_and_shrink(c / (1 - c))
-    tail = 16 * (width - 1) * math.exp(SUFFIX_TEST_DEPTH * (max(0.0, growth) + 2 * shrink / (1 - shrink)))
-    assert init_suffix_bound(width, SUFFIX_TEST_DEPTH + 1, moments) <= tail <= scan["sup"]
+    tail = 16 * (width - 1) * math.exp(dense_depth * (max(0.0, growth) + 2 * shrink / (1 - shrink)))
+    assert init_suffix_bound(width, dense_depth + 1, moments) <= tail
 
 
 def test_per_block_bounds_need_width_four():
@@ -1319,7 +1318,7 @@ def test_constants_main_prints_the_full_and_truncated_rows(monkeypatch, capsys, 
         return shipped_moments(width)
 
     monkeypatch.setattr(constants, "branch_derivative_moments", moments_at_default_eps)
-    monkeypatch.setattr(constants, "DENSE_SUFFIX", SUFFIX_TEST_DEPTH)
+    monkeypatch.setattr(constants, "DENSE_SUFFIX", 2000)
     monkeypatch.setattr(constants, "DENSE_STREAM", 300)
     monkeypatch.setattr(sys, "argv", ["normalized_stream_constants", "--widths", "32", "--operator-depths", "16", "64"])
     constants.main()

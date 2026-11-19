@@ -669,7 +669,7 @@ def test_tiny_run_writes_one_schema_checked_file_per_run_with_its_provenance(tin
 
 
 @pytest.mark.slow
-def test_sweep_is_resumable_and_refuses_other_settings_or_trees(tiny, engine, images, monkeypatch, resumed_standard):
+def test_sweep_is_resumable_and_refuses_other_settings_or_trees(tiny, engine, images, monkeypatch, tmp_path):
     out, _, options = tiny
     before = {p.name: p.stat().st_mtime_ns for p in out.glob("*.json")}
     assert c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **options) == 0
@@ -683,32 +683,23 @@ def test_sweep_is_resumable_and_refuses_other_settings_or_trees(tiny, engine, im
         c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **options)
     monkeypatch.undo()
     assert {p.name: p.stat().st_mtime_ns for p in out.glob("*.json")} == before
-    original, again = resumed_standard
-    assert again["delta"] == original["delta"] and again["losses"] == original["losses"]
-
-
-@pytest.fixture(scope="module")
-def resumed_standard(tiny, engine, images, tmp_path_factory):
-    source, _, options = tiny
-    out = tmp_path_factory.mktemp("coord_resume") / "records"
-    shutil.copytree(source, out)
-    original = tiny_record(out, "standard", ["width_outer"], 2)
-    victim = c.record_path(out, "standard", ("width_outer",), 2, 0)
+    resumed = tmp_path / "records"
+    shutil.copytree(out, resumed)
+    original = tiny_record(resumed, "standard", ["width_outer"], 2)
+    victim = c.record_path(resumed, "standard", ("width_outer",), 2, 0)
     victim.unlink()
-    assert c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **options) == 1
-    return original, tiny_record(out, "standard", ["width_outer"], 2)
+    assert c.run_sweep(images, resumed, engine, conditions=[("width_outer",)], ratios=(1, 2), **options) == 1
+    again = tiny_record(resumed, "standard", ["width_outer"], 2)
+    assert again["delta"] == original["delta"] and again["losses"] == original["losses"]
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("arm", c.ARMS)
-def test_a_run_is_deterministic_in_both_arms(tiny, engine, images, arm, request):
-    if arm == "standard":
-        original, again = request.getfixturevalue("resumed_standard")
-    else:
-        out, _, options = tiny
-        options = {k: v for k, v in options.items() if k not in ("seeds", "log")}
-        again = c.run_one(images, engine, arm, ("width_outer",), 2, 0, **options)
-        original = tiny_record(out, arm, ["width_outer"], 2)
+def test_a_run_is_deterministic_in_both_arms(tiny, engine, images, arm):
+    out, _, options = tiny
+    options = {k: v for k, v in options.items() if k not in ("seeds", "log")}
+    again = c.run_one(images, engine, arm, ("width_outer",), 2, 0, **options)
+    original = tiny_record(out, arm, ["width_outer"], 2)
     for field in ("delta", "init_rms", "losses", "param_rms", "groups", "multipliers", "axes"):
         assert again[field] == original[field], field
 

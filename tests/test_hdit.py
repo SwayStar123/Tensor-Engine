@@ -22,6 +22,7 @@ build_hdit = partial(HDiT, image=IMAGE)
 
 
 def images(_model):
+    """One 16×16 image and its noise level, giving 8×8 outer and 4×4 middle token grids."""
     return torch.randn(1, 3, IMAGE, IMAGE), torch.randn(1, 1)
 
 

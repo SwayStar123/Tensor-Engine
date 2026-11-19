@@ -121,6 +121,7 @@ def cancelled(error32: float) -> float:
 
 def rounding(model, single, inputs, roots, seed: int, grads) -> float:
     """`cancelled` at this point, using the largest gradient error on the reusable float32 copy."""
+    # at_point changes only parameters and inputs, so the float32 buffers can be reused.
     with torch.no_grad():
         for key, p in single.params.items():
             p.copy_(model.params[key])

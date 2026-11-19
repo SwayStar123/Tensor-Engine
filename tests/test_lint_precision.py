@@ -1,6 +1,5 @@
 """`lint`'s precision checks (`precision.lint`): the four analyses' exponents against a run's formats, as findings."""
 from fractions import Fraction
-from inspect import signature
 
 import pytest
 
@@ -50,9 +49,9 @@ def _mlp_findings(precision, training=None):
 def test_without_precision_nothing_changes():
     """``precision=None`` is today's lint; with formats the other findings are unchanged and only appended, and the
     precision notes rank below every other kind."""
-    graph, _ = _mlp_adam()
-    plain = lint(graph, ADAM)
-    assert signature(lint).parameters["precision"].default is None
+    graph, d = _mlp_adam()
+    plain = lint(graph, ADAM, derivation=d)
+    assert lint(graph, ADAM, derivation=d, precision=None) == plain
     found = _mlp_findings(Precision(BF16, FP16, BF16))
     assert [f.kind for f in found] == sorted((f.kind for f in found), key=KINDS.index)
     assert [f for f in found if f.kind not in PRECISION_KINDS] == plain

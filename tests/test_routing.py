@@ -2919,7 +2919,7 @@ def test_routed_weights_change_along_width_and_granularity(normalize):
     agree (12 seeds: the t margin separates the two readings). SGD and Muon: the next test. The measured passes hold the
     selection, so the rows are the derivation's held reading (`validate.held_reading`)."""
     ratios = (1, 2, 4)
-    d, data, checks = _adam_router_measurement() if normalize else _router_only_measured(ADAM, False, seeds=12)
+    d, data, checks = _router_only_measured(ADAM, normalize, seeds=12)
     routed = checks["delta", "routed"]
     training = _router_only_training(ADAM, normalize)
     aligned = _row(_router_only(normalize), training, "t", ratios, data, ("delta", "routed"))
@@ -2936,14 +2936,11 @@ def _router_only(normalize: bool) -> Graph:
     return graph.along({"width": Fraction(1), "granularity": Fraction(1)}, axis="t")
 
 
-def _router_only_measured(optimizer, normalize: bool, seeds: int, base=MOE_BASE, batch=2, seq=16):
-    """`_router_only` measured at the init reading."""
-    return _measured(_router_only(normalize), optimizer, "t", (1, 2, 4), base, seeds=seeds, batch=batch, seq=seq)
-
-
 @cache
-def _adam_router_measurement():
-    return _router_only_measured(ADAM, True, seeds=12)
+def _router_only_measured(optimizer, normalize: bool, seeds: int, base_sizes=tuple(MOE_BASE.items()), batch=2, seq=16):
+    """`_router_only` measured at the init reading."""
+    return _measured(_router_only(normalize), optimizer, "t", (1, 2, 4), dict(base_sizes),
+                     seeds=seeds, batch=batch, seq=seq)
 
 
 @cache
@@ -2980,7 +2977,7 @@ def test_routed_weights_factor(optimizer):
     errors within TOL of each other), by no more than the finite-size factors the derivation reads allow (`_rise`: the
     selected-mean centering and, under Muon, the router update's row-space share). Muon's scores need the row-space
     share: without it the bound fails. The next test removes both factors."""
-    d, _, checks = _adam_router_measurement() if optimizer is ADAM else _router_only_measured(optimizer, True, seeds=12)
+    d, _, checks = _router_only_measured(optimizer, True, seeds=12)
     routed, scores = checks["delta", "routed"], checks["delta", "scores"]
     rise = _rise(d, "t", MOE_BASE, 2 * 16)
     assert abs(routed.error - scores.error) < TOL, (routed, scores)
@@ -2999,7 +2996,8 @@ def test_routed_change_conforms_past_its_finite_size_factors(optimizer, seeds):
     finite-size rise above (`_rising`) under all three, and the training reading's aligned routed change fails.
     ``seeds``: the fewest whose standard error separates the errors from TOL (SGD's step is the noisiest). The
     derivation reads the centering for normalised weights only. Muon at more positions per step: the next test."""
-    d, data, checks = _router_only_measured(optimizer, True, seeds=seeds, base=PAST_FACTORS_BASE, batch=1, seq=4)
+    d, data, checks = _router_only_measured(optimizer, True, seeds=seeds, base_sizes=tuple(PAST_FACTORS_BASE.items()),
+                                           batch=1, seq=4)
     rise = _rise(d, "t", PAST_FACTORS_BASE, 4)
     for key in (("delta", "routed"), ("delta", "scores")):
         assert _rising(checks[key], rise, seeds), (checks[key], rise)
@@ -3020,8 +3018,8 @@ def test_muon_router_change_exceeds_its_rises(normalize):
     states the summed update's bound under Adam."""
     seeds, ratios = 32, (1, 2, 4)
     for optimizer, fires in ((MUON, True), (ADAM, False)):
-        d, _, checks = _router_only_measured(optimizer, normalize, seeds=seeds, base=PAST_FACTORS_BASE, batch=1,
-                                             seq=16)
+        d, _, checks = _router_only_measured(optimizer, normalize, seeds=seeds,
+                                             base_sizes=tuple(PAST_FACTORS_BASE.items()), batch=1, seq=16)
         routed = checks["delta", "routed"]
         excess = routed.error > _rise(d, "t", PAST_FACTORS_BASE, 16) + _band(routed, seeds, ratios)
         assert excess == fires, (optimizer, routed)

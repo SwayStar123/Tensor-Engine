@@ -43,8 +43,8 @@ def _graph(base_uses: int | None, uses=Mono.of(batch=1)):
 
 
 @cache
-def _auto_muon_derivation(base_uses):
-    return derive_for(_graph(base_uses), Chain(Orthogonal(rank="auto")))
+def _rank_derivation(base_uses, transform=Orthogonal(rank="auto")):
+    return derive_for(_graph(base_uses), Chain(transform))
 
 
 def _muon_ends(uses):
@@ -186,7 +186,7 @@ def test_every_rank_reading_transform_reads_the_shared_rank_and_its_crossover(tr
     reading = optimizer.rank_reading(graph.params["W"], geometry)
     assert reading.rank == rank == _resolved(transform.resolved(geometry)).rank
     assert reading.crossings == _read(geometry, transform).crossings
-    d = _auto_muon_derivation(base_uses) if transform == Orthogonal(rank="auto") else derive_for(graph, optimizer)
+    d = _rank_derivation(base_uses, transform)
     _matches(_rank_crossovers(d), crossings)
     assert {RANK_READING, LAG_LIFT} <= set(d.stated) and {RANK_READING, LAG_LIFT} <= set(d.param_stated["W"])
     rank_crossovers = [c for c in d.crossovers[("delta", "W")] if c.claim == RANK_READING.name]
@@ -210,7 +210,7 @@ def test_dual_lifts_by_muons_response_only_outside_a_max_of_uses():
 def test_a_rank_crossovers_ratio_bounds_the_side_its_exponent_holds_on(base_uses):
     """A min's exponent is exact on its stretch: an "above" crossing's minimum ratio is the crossing itself (0 for a
     tolerance past the exponents' gap), a "below" one bounds the ratio from above only."""
-    d = _auto_muon_derivation(base_uses)
+    d = _rank_derivation(base_uses)
     found = [c for c in d.crossovers[("delta", "W")] if c.claim == RANK_READING.name]
     expected = _expected(param_geometry(_graph(base_uses))["W"], _muon_ends)[1]
     assert {(c.holds, c.regime) for c in found} == {(h, regime) for _, h, regime in expected}
@@ -423,7 +423,7 @@ def test_a_lifted_meeting_past_the_settled_r_is_in_closed_form_not_dropped():
 def test_a_measurement_past_step_one_is_bounded_by_the_lifted_crossing_only_there():
     """16 uses below the hidden fan (64), L 16 above it: the lift adds an "above" crossing along width past step one.
     A step-1 measurement over ratios 1..4 crosses nothing; one through a later step crosses the lifted one."""
-    d = _auto_muon_derivation(FEW)
+    d = _rank_derivation(FEW)
     assert not d.crossed_along("width", (1, 2, 4), step=1).get(("delta", "W"))
     (crossed,) = d.crossed_along("width", (1, 2, 4), step=2)[("delta", "W")]
     assert (crossed.regime, crossed.holds) == ("past step one", "above") and crossed.crossover > 4
@@ -711,7 +711,7 @@ def test_a_routed_member_without_its_exposure_refuses_only_the_rank_reading():
 @pytest.mark.parametrize("base_uses", [FEW, MANY])
 def test_rank_crossovers_round_trip_through_the_rules_export(base_uses):
     optimizer = Chain(Orthogonal(rank="auto"))
-    d = _auto_muon_derivation(base_uses)
+    d = _rank_derivation(base_uses, optimizer.transform)
     data = json.loads(json.dumps(export_rules(d, parameterize(d, optimizer), optimizer=optimizer,
                                               base_sizes={"width": FAN})))
     loaded = load_rules(data).crossovers

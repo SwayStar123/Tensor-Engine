@@ -59,7 +59,7 @@ def slow_stream_evaluation():
 
 
 def test_the_slow_stream_converges_within_the_cap(slow_stream_evaluation):
-    """The exact fixed point within the default cap leaves the norm in its linear regime."""
+    """It needs ~40 sweeps without the exact solver, which the default cap allows."""
     d, _ = slow_stream_evaluation
     assert d.issues == ["degenerate: norm ln reads its input stream below its own O(1) scale on the ray width=1: the read "
                         "(trained: init scale or change) n^(-1/8) vanishes there"]
