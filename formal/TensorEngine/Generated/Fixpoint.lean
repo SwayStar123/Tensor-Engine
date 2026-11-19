@@ -4,7 +4,7 @@ import TensorEngine.Proofs.Fixpoint.Defs
 
 namespace TensorEngine
 
-/-- At a ray, the least nonnegative pre-fixed candidate is the least fixed point. Without a pre-fixed candidate there is no pre-fixed point. Each group with all slopes below 1 bounds every pre-fixed point from below by its smallest threshold.
+/-- At a ray, the piece tests identify pre-fixed candidates, and the least one is the least fixed point of the floored max-min-affine map. The largest decided threshold, floored at zero, is the least pre-fixed point when the remaining groups hold there.
     Used by: `fixpoint._least_candidate`, `fixpoint._least` and `fixpoint._by_cells` (slopes a >= 0: `fixpoint.check_monotone`).
     Read by (generated): fixpoint._least, fixpoint._least_candidate. -/
 def fixpoint_least_candidate_identity : Prop :=
@@ -13,7 +13,22 @@ def fixpoint_least_candidate_identity : Prop :=
         (∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k') →
         Fixpoint.Post gs k ∧ ∀ v, Fixpoint.Pre gs v → k ≤ v) ∧
     ((∀ k ∈ Fixpoint.candidates gs, ¬ Fixpoint.Pre gs k) → ∀ v, ¬ Fixpoint.Pre gs v) ∧
-    (∀ v, Fixpoint.Pre gs v → ∀ g ∈ gs, (∀ p ∈ g, p.1 < 1) → ∃ p ∈ g, p.2 / (1 - p.1) ≤ v)
+    (∀ v, Fixpoint.Pre gs v → ∀ g ∈ gs, (∀ p ∈ g, p.1 < 1) → ∃ p ∈ g, p.2 / (1 - p.1) ≤ v) ∧
+    ((∀ g ∈ gs, g ≠ []) → ∀ v ≥ 0,
+      (Fixpoint.Pre gs v ↔ Fixpoint.step gs v ≤ v) ∧ (Fixpoint.Post gs v ↔ v ≤ Fixpoint.step gs v)) ∧
+    (∀ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k →
+      (∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k') →
+      Fixpoint.step gs k = k ∧ (∀ v ≥ 0, Fixpoint.step gs v = v → k ≤ v) ∧ IsLeast {v | Fixpoint.Pre gs v} k) ∧
+    ((∃ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k) →
+      ∃ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k ∧
+        ∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k') ∧
+    (∀ (p : ℝ × ℝ) (k : ℝ), Fixpoint.holdsPiece p k ↔ 0 ≤ k ∧ p.2 + p.1 * k ≤ k) ∧
+    (∀ decided rest : Fixpoint.Groups, (∀ g, g ∈ gs ↔ g ∈ decided ∨ g ∈ rest) →
+      (∀ g ∈ decided, g ≠ [] ∧ ∀ p ∈ g, p.1 < 1) →
+      let lower := Fixpoint.decidedLower decided
+      (∀ g ∈ rest, ∃ p ∈ g, p.2 + p.1 * lower ≤ lower) → IsLeast {v | Fixpoint.Pre gs v} lower) ∧
+    (∀ g : List (ℝ × ℝ), (∃ p ∈ g, p.1 = 1 ∧ p.2 ≤ 0) →
+      ∀ v ≥ 0, ∃ p ∈ g, p.2 + p.1 * v ≤ v)
 
 /-- Consequence `least_pre_fixed_candidate` of `fixpoint_least_candidate_identity`, read by the rules. -/
 def fixpoint_least_candidate_least_pre_fixed_candidate : Prop :=
@@ -28,20 +43,26 @@ def fixpoint_least_candidate_threshold_lower_bound : Prop :=
   ∀ gs : Fixpoint.Groups, (∀ g ∈ gs, ∀ p ∈ g, 0 ≤ p.1) →
     (∀ v, Fixpoint.Pre gs v → ∀ g ∈ gs, (∀ p ∈ g, p.1 < 1) → ∃ p ∈ g, p.2 / (1 - p.1) ≤ v)
 
-/-- Bekić elimination computes the product map's least fixed point by substitution of least solutions.
+/-- Bekić substitution and back-substitution compute the least fixed point of a monotone product map. Back-substituting pre-fixed bounds gives a pre-fixed point above that least solution.
     Used by: `fixpoint.least_fixed_point`.
     Read by (generated): fixpoint._eliminated. -/
 def fixpoint_bekic_identity : Prop :=
   ∀ (α β : Type) [CompleteLattice α] [CompleteLattice β] (F : α × β → α × β), Monotone F →
     let x : β → α := fun w => sInf {v | (F (v, w)).1 ≤ v}
     let w : β := sInf {w | (F (x w, w)).2 ≤ w}
-    sInf {p : α × β | F p ≤ p} = (x w, w)
+    sInf {p : α × β | F p ≤ p} = (x w, w) ∧
+    F (x w, w) = (x w, w) ∧ IsLeast {p | F p ≤ p} (x w, w) ∧
+    ∀ y : β → α, (∀ z, (F (y z, z)).1 ≤ y z) → ∀ z, (F (y z, z)).2 ≤ z →
+      F (y z, z) ≤ (y z, z) ∧ (x w, w) ≤ (y z, z)
 
 /-- Consequence `variable_elimination` of `fixpoint_bekic_identity`, read by the rules. -/
 def fixpoint_bekic_variable_elimination : Prop :=
   ∀ (α β : Type) [CompleteLattice α] [CompleteLattice β] (F : α × β → α × β), Monotone F →
     let x : β → α := fun w => sInf {v | (F (v, w)).1 ≤ v}
     let w : β := sInf {w | (F (x w, w)).2 ≤ w}
-    sInf {p : α × β | F p ≤ p} = (x w, w)
+    sInf {p : α × β | F p ≤ p} = (x w, w) ∧
+    F (x w, w) = (x w, w) ∧ IsLeast {p | F p ≤ p} (x w, w) ∧
+    ∀ y : β → α, (∀ z, (F (y z, z)).1 ≤ y z) → ∀ z, (F (y z, z)).2 ≤ z →
+      F (y z, z) ≤ (y z, z) ∧ (x w, w) ≤ (y z, z)
 
 end TensorEngine
