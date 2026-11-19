@@ -1,0 +1,402 @@
+Model: Fable 5.2 (`claude-fable-5-2`)
+
+# HDEPTH for the shipped block class: pre-norm two-matrix blocks, SGD and Adam, any fixed T
+
+Labels: **[P]** proved here, hypotheses stated. **[P-diff]** proved as a list of the inequalities that change against a
+[P] proof (each changed line is written; not yet written end to end, so referee it first). **[H]** heuristic.
+**[N]** numerical (this session, scripts in `…/scratchpad/math/h3/`). No repo file edited; no pytest / lake / derivation.
+Givens used as refereed: Theorem B / Corollary C (`hdepthT-fable.txt`), Theorem N / Lemma W_p / Corollary Q
+(`hdepthNL-fable.txt`), and both referee reports.
+
+## 0. Verdict
+
+1. **Structure [P].** In the width limit of x + c·B φ(A·norm(x)) the gate sits behind a fresh Gaussian matrix on both
+   sides. So with a fixed gain and SGD the *stream* (x_l^t, g_l^t) is exactly linear in Gaussian symbols with
+   deterministic coefficients (Theorem B's algebra), and each block's hidden layer is a closed 2(T+1)-dimensional
+   nonlinear system that talks to the stream only through four deterministic arrays. Theorem N's tangent hierarchy
+   and Lemma W are **not needed**: the weighted insertion sum Σ c δ_l 𝔤^l never forms.
+2. **Theorem P [P]** (target 1): fixed gain, SGD, any fixed T, φ ∈ C^{2,1}_b (φ′, φ″ bounded, φ″ Lipschitz; no
+   T-dependent regularity): all stream energies, hidden moments and block influences are depth-uniform for α ∈ [½, 1].
+   **Corollary Q′ [P]**: the pure init-map channel c·B⁰(φ(A⁰ν^t) − φ(A⁰ν⁰)) has ‖Σ_{l<m} Q_l‖₂ ≤ C·L^(½−α), absolutely,
+   every α ∈ [½, 1], every fixed T. The radial projection of RMSNorm costs one deterministic scalar π_l^t = O(c + ω) per
+   block. **Learned gains [P-diff]**: same at the matched gain rate ω_γ = a_γ/(cL) (the engine's L^(α−1)); the stream
+   then carries cubic terms with an explicit 1/L and needs first-order L^p tangents only. An order-one gain rate
+   diverges, as the external note found.
+3. **Adam, ε̄ > 0 [P-diff]** (target 2): the sup-norm tangent induction is written (§5). It closes because Adam's
+   stream-level terms are bounded Lipschitz functions carrying an explicit a/L. **ε → 0:** energies, own/grown bounds and
+   every hidden-layer projection are ε-free **[P]**; one sign step (T = 1, ε = 0) is explicit **[P]**; T ≥ 2 at
+   ε = 0 is **[H]**, blocked by one named lemma (influence of a bounded non-smooth function of the stream history).
+4. **ReLU** (target 3): in this class the Θ(c^½) obstruction **does not reach the stream**. T = 1 is complete
+   **[P]**, with the floor. For T ≥ 2: every *projection* bound is O(c + ω) by a gate-freezing lemma **[P]**; what
+   survives of the obstruction is that the backward Ż *coefficients* are Θ(min(1, (c+ω)/√v)), v the fresh variance of
+   the normalised stream history (**[P]** upper bound, **[N]** attained). So ReLU at any T holds under a history-Gram
+   floor (V) **[P]**; (V) is proved at T = 2 from the 𝔙-component. Yes: a weaker statement yields the INDEPENDENT
+   exponent, namely Corollary Q′(d), whose drift bound needs only Lipschitz φ.
+5. **Bridge** (target 4): `PNHalf0.hdepth` is a ratio, per width N, event-truncated, for the channel-model object
+   `M.db N ω l 2`, over *every* ray. No width-first theorem can discharge it on all rays. §8 lists the six steps, the
+   exact Gram error, the events, and the declarations to reuse.
+6. **Engine tie** (target 5): the reading is *binding* for coefficients only in the α = ½ goldens. §9 counts.
+
+## 1. Model (PN2) and rates
+
+Width n (hidden width n; a ratio m/n only rescales two covariances, **[H]** for the square-only Lean master theorems).
+u, v ∈ ℝⁿ iid N(0,1); A_l, B_l ∈ ℝ^{n×n} iid N(0, 1/n); c = c0 L^-α, q = c²L; norm ε_N > 0.
+
+    x_0 = u,  s_l = (‖x_l‖²/n + ε_N)^½,  ν_l = γ_l ⊙ x_l / s_l,  a_l = A_l ν_l,  h_l = φ(a_l),  x_{l+1} = x_l + c B_l h_l
+    f = vᵀx_L/n,  χ = ℓ′(f);   backward (n ∂f/∂·):  g_L = v,  e_l = B_lᵀ g_{l+1},  d_l = φ′(a_l) ⊙ e_l,  w_l = A_lᵀ d_l,
+    g_l = g_{l+1} + (c/s_l)(γ_l ⊙ w_l − π_l x_l / s_l²),   π_l = ⟨x_l, γ_l ⊙ w_l⟩/n      (the radial projection)
+
+Matched SGD (γ ≡ 1 until §4), with **ω := a/(cL)** (so cω = a/L, c² = q/L, ω ≤ a/c0):
+B_l ← B_l − (ω/n) χ g_{l+1} h_lᵀ, A_l ← A_l − (ω/n) χ d_l ν_lᵀ, u ← u − a_E χ g_0, v ← v − a_v χ x_L.
+Engine check **[P]** (read off `tests/golden/derivation/deep_alpha_half.txt`, adam): W_up / W_down lr L^(-1/2) n^-1 = ω/n,
+eps L^(-1/2) n^-1 = ε̄ c/n (§5), ln_mlp lr L^(-1/2) = ω_γ (§4), embed lr 1, eps n^-1. At α = 1: lr n^-1 (`deep.txt`).
+
+## 2. The limit system (PN) and its structure
+
+**Symbols.** 𝔘, 𝔙; per block l and time t four centred Gaussians: stream side 𝔟^l_t (Ẑ of B⁰h^t), 𝔡^l_t (Ẑ of A⁰ᵀd^t);
+hidden side 𝔞^l_t (Ẑ of A⁰ν^t), 𝔤^l_t (Ẑ of B⁰ᵀg^t_{l+1}). All families independent of each other. Covariances along the
+recursion: Cov(𝔞_t,𝔞_s) = ⟨ν^t,ν^s⟩, Cov(𝔤_t,𝔤_s) = ⟨g^t_{l+1},g^s_{l+1}⟩, Cov(𝔟_t,𝔟_s) = ⟨h^t,h^s⟩, Cov(𝔡_t,𝔡_s) = ⟨d^t,d^s⟩.
+
+    F_t  stream:  x_0^t = 𝔘 − a_E Σ_{s<t} χ^s g_0^s,   s_l^t = (‖x_l^t‖₂² + ε_N)^½,   ν_l^t = x_l^t / s_l^t
+                  x_{l+1}^t = x_l^t + c 𝔟^l_t + Σ_{s<t} β^l_{t,s} g^s_{l+1},     β_{t,s} := c θ^B_{t,s} − (a/L) χ^s ⟨h^s, h^t⟩
+         hidden:  a_l^t = 𝔞^l_t + Σ_{s<t} κ^l_{t,s} d_l^s,   h_l^t = φ(a_l^t),     κ_{t,s} := θ^A_{t,s} − ω χ^s ⟨ν^s, ν^t⟩
+         v^t = 𝔙 − a_v Σ_{s<t} χ^s x_L^s,  f^t = ⟨v^t, x_L^t⟩,  χ^t = ℓ′(f^t)
+    B_t  g_L^t = v^t
+         hidden:  e_l^t = 𝔤^l_t + Σ_{r≤t} λ^l_{t,r} h_l^r,   d_l^t = φ′(a_l^t) e_l^t,  λ_{t,r} := ϑ^B_{t,r} − 1{r<t} ω χ^r ⟨g^r_{l+1}, g^t_{l+1}⟩
+         stream:  w_l^t = 𝔡^l_t + Σ_{r≤t} μ^l_{t,r} ν_l^r,   μ_{t,r} := ϑ^A_{t,r} − 1{r<t} ω χ^r ⟨d^r, d^t⟩
+                  π_l^t = ⟨x_l^t, w_l^t⟩,   g_l^t = g_{l+1}^t + (c/s_l^t)(w_l^t − π_l^t x_l^t /(s_l^t)²)
+
+Ż coefficients are any solutions of the normal equations (the `netsor_zdot_identification` (4) form):
+Σ_s θ^A_{t,s}⟨d^s,d^r⟩ = E[𝔡_r ν^t], Σ_s θ^B_{t,s}⟨g^s,g^r⟩ = E[𝔤_r h^t] (r < t), Σ_r ϑ^B_{t,r}⟨h^r,h^{r′}⟩ = E[𝔟_{r′} g^t_{l+1}],
+Σ_r ϑ^A_{t,r}⟨ν^r,ν^{r′}⟩ = E[𝔞_{r′} d^t] (r′ ≤ t). **(H-TP)**: ⟨a,b⟩/n → E[Z^aZ^b] at fixed L, T (§8).
+
+**Lemma S (structure) [P, by inspection of the recursion].**
+- (S1) Every stream variable (x, ν, g, w, v) is a linear combination, with deterministic coefficients, of the stream
+  symbols 𝔘, 𝔙, 𝔟^k_r, 𝔡^k_r. The stream is jointly Gaussian; the PSD form of Theorem B is its covariance.
+- (S2) Block l's hidden variables (a, h, e, d at all times) are functions of its own hidden symbols (𝔞^l_·, 𝔤^l_·) only.
+  Their parameters are the two Gram matrices N^l = (⟨ν^t,ν^s⟩) (N_tt ≤ 1 by the norm), Γ^l = (⟨g^t_{l+1},g^s_{l+1}⟩) and κ, λ.
+- (S3) The hidden layer returns four deterministic arrays to the stream: ⟨h^s,h^t⟩, ⟨d^s,d^t⟩, θ^B, ϑ^A.
+  The stream's own Ż coefficients are coefficient extractions: θ^A_{t,s} = [ν_l^t]_{𝔡^l_s}, ϑ^B_{t,r} = [g^t_{l+1}]_{𝔟^l_r}.
+- (S4) π_l^t = Σ_{s<t} [x_l^t]_{𝔡^l_s}⟨d^s,d^t⟩ + Σ_r μ_{t,r}⟨x_l^t, ν_l^r⟩. (Finite-n cross-check: π = s⟨a, d⟩; for ReLU π = s⟨h, e⟩.)
+
+Why the single-matrix obstruction is gone: there g_l = g_{l+1} + c φ′(x_l) ⊙ W_lᵀg_{l+1} multiplies a backward symbol by
+a function of the *stream*, pathwise. Here φ′(a_l) is a function of 𝔞^l, and A_lᵀ turns the product into a new Gaussian
+𝔡^l with covariance ⟨d,d⟩. A stream perturbation changes hidden gates only through Cov(𝔞), a deterministic number.
+
+**Stage 0 is explicit [P].** ϑ^B_{0,0} = ϑ^A_{0,0} = π^0 = 0 by downward induction from g_L^0 = 𝔙 (ϑ^A_{0,0} = λ_{0,0}·E[(φφ′)′(𝔞_0)]
+is linear in ϑ^B_{0,0} = [g^0_{l+1}]_{𝔟^l_0}). So g_l^0 = 𝔙 + Σ_{k≥l} (c/s_k^0) 𝔡^k_0, independent of the forward stage.
+
+## 3. Theorem P (fixed gain, SGD)
+
+### 3.1 Local lemmas (one block; index l dropped)
+
+G_t := Γ_tt^½, k̄ := max|κ|, λ̄_t := Σ_{r≤t}|λ_{t,r}|, Φ1 := sup|φ′|, Φ2 := Lip(φ′), Φ3 := Lip(φ″). P_𝔤, P_𝔞: L² projections
+onto span{𝔤_s : s < t}, span{𝔞_r : r ≤ t}.
+- **(L0) moments [P].** ‖a^t‖_p ≤ C_p(1 + k̄ Σ_{s<t}‖d^s‖_p), ‖h^t‖_p ≤ |φ(0)| + Φ1‖a^t‖_p, ‖e^t‖_p ≤ C_p G_t + λ̄_t max_r‖h^r‖_p,
+  ‖d^t‖_p ≤ Φ1‖e^t‖_p. So d^t is *linear* in the stage-t backward data (G_t, λ_{t,·}): the Gronwall below stays linear.
+- **(L-norm) [P].** For any solution θ of Cθ = b: ‖Σ_s θ^B_{t,s} g^s_{l+1}‖₂ = ‖P_𝔤 h^t‖₂ and ‖Σ_r ϑ^A_{t,r} ν^r‖₂ = ‖P_𝔞 d^t‖₂.
+  (Ph = Σ w_s 𝔤_s with Cw = b; θ − w ∈ ker C; the map 𝔤_s ↦ g^s_{l+1} is an isometry.) No Gram inverse.
+- **(L1) forward freeze [P], φ Lipschitz.** ‖P_𝔤 h^t‖₂ ≤ Φ1‖a^t − 𝔞_t‖₂ ≤ Φ1 k̄ Σ_{s<t}‖d^s‖₂.
+  *Proof.* For ξ ∈ span 𝔤: E[ξ φ(𝔞_t)] = 0 (independent families), and |E[ξ(φ(a^t) − φ(𝔞_t))]| ≤ ‖ξ‖₂ Φ1 ‖a^t − 𝔞_t‖₂. ∎
+- **(L2) backward freeze [P], φ′ Lipschitz.** ‖P_𝔞 d^t‖₂ ≤ Φ1 λ̄_t max_r‖h^r‖₂ + Φ2 G_t ‖a^t − 𝔞_t‖₂.
+  *Proof.* ξ ∈ span 𝔞 unit. Split 𝔤_t = γ + 𝔤^⊥, γ := E[𝔤_t | 𝔤_{<t}], ‖γ‖₂ ≤ G_t. E[ξ φ′(a^t) 𝔤^⊥] = 0 (𝔤^⊥ is independent
+  of (𝔞, 𝔤_{<t})). E[ξ φ′(𝔞_t) γ] = E[ξφ′(𝔞_t)]·E[γ] = 0. |E[ξ(φ′(a^t) − φ′(𝔞_t))γ]| ≤ Φ2 ‖ξγ‖₂‖a^t − 𝔞_t‖₂ and
+  ‖ξγ‖₂ = ‖γ‖₂ by independence. The λ-terms by Cauchy–Schwarz. ∎
+- **(L4) coefficients [P], φ ∈ C^{2,1}_b.** The formal partials solve the normal equations (Stein; `zHat_stein` covers
+  singular Grams) and |θ^B_{t,s}| = |E[∂_{𝔤_s} h^t]| ≤ C k̄, |ϑ^A_{t,r}| = |E[∂_{𝔞_r} d^t]| ≤ C(λ̄_t + k̄ G_t).
+  *Proof.* ∂_{𝔤_s}a^t = Σ_{s′<t} κ_{t,s′}[φ″(a^{s′}) ∂_{𝔤_s}a^{s′} e^{s′} + φ′(a^{s′})(1{s′=s} + Σ_r λ_{s′,r} φ′(a^r) ∂_{𝔤_s}a^r)], so
+  ‖∂_{𝔤_s}a^t‖_p ≤ C_p k̄ by induction on t. For ϑ^A: ∂_{𝔞_r}a^t = 1{r=t} + O(k̄) the same way, and the one O(1) term is
+  E[φ″(a^t) 𝔤_t] = E[(φ″(a^t) − φ″(𝔞_t)) γ] ≤ Φ3 G_t ‖a^t − 𝔞_t‖₂ (as in (L2)). ∎
+  C depends on moments of earlier-time local variables only, so the bounds are linear in the current κ_{t,·}, λ_{t,·}.
+
+### 3.2 Statement and proof
+
+**Theorem P [P].** Let φ ∈ C^{2,1}_b, ε_N > 0, ℓ ∈ C¹, α ∈ [½, 1], ϖ := c + ω. For every t ≤ T there is K_t depending only
+on (c0, a, a_E, a_v, ε_N, φ, ℓ, T), **not on L**, such that for all l:
+- (i) ‖x_l^t‖₂, ‖g_l^t‖₂, |χ^t| ≤ K_t; ‖a_l^t‖_p, ‖h_l^t‖_p, ‖e_l^t‖_p, ‖d_l^t‖_p ≤ K_{t,p};
+- (ii) |[x_l^t]_𝔢|, |[g_l^t]_𝔢| ≤ c K_t for every stream block symbol 𝔢 ∈ {𝔟^k_r, 𝔡^k_r};
+- (iii) |θ^A|, |ϑ^B| ≤ cK_t; |θ^B|, |ϑ^A|, |π|, |κ|, |λ|, |μ| ≤ ϖK_t; hence |β|, (c/s)|μ|, (c/s³)|π| ≤ K_t/L.
+
+*Proof.* Induction over F_0, B_0, F_1, …; K bounds all earlier stages; C changes from line to line.
+
+*Forward F_t.* v_l := ‖x_l^t‖₂², n_l := max(1, max_𝔢|[x_l^t]_𝔢|/c), E_l := v_l + n_l².
+- |θ^A_{t,s}| ≤ c n_l/√ε_N (S3), so k̄ ≤ c n_l/√ε_N + ωK. By (L0) ‖h^t‖₂ ≤ C(1 + c n_l); by (L4) |θ^B_{t,s}| ≤ C(c n_l + ω).
+  Hence |β_{t,s}| ≤ C(c² n_l + cω) + (a/L)K‖h^s‖₂‖h^t‖₂ ≤ (C/L)(1 + n_l).                                             (1)
+- [x_{l+1}^t]_𝔢 = [x_l^t]_𝔢 + c·1{𝔢 = 𝔟^l_t} + Σ_s β_{t,s}[g^s_{l+1}]_𝔢 and [x_l^t]_{𝔟^l_t} = 0: n_{l+1} ≤ n_l + (C/L)(1 + n_l).        (2)
+- ⟨x_l^t, c𝔟^l_t⟩ = c Σ_{r<t}[x_l^t]_{𝔟^l_r}⟨h^r,h^t⟩, so |·| ≤ c² n_l tK·C(1 + c n_l) ≤ (C/L) E_l; ‖c𝔟^l_t‖₂² ≤ (q/L)C(1 + n_l)².   (3)
+- E_{l+1} ≤ (1 + C/L) E_l, E_0 ≤ C from x_0^t (`gronwall_discrete`). Then χ^t, (i) hidden, (iii) forward.
+These are Theorem B's (1)–(3) with ⟨·,·⟩ of hidden images. The norm makes ‖𝔞_t‖₂ ≤ 1, so v_l does not feed back.
+
+*Backward B_t.* G_l := ‖g_l^t‖₂, N_l := max(ε_N^-½, max_𝔢|[g_l^t]_𝔢|/c), E_l := G_l² + N_l².
+- λ̄_t ≤ C(c N_{l+1} + ω G_{l+1}) (S3). (L0): ‖d^t‖₂ ≤ C(G_{l+1} + cN_{l+1}). (L4): |ϑ^A_{t,r}| ≤ C(cN_{l+1} + ϖG_{l+1}); the same
+  bound for |μ_{t,r}| and, by (S4), for |π_l^t|.
+- ⟨g^t_{l+1}, 𝔡^l_t⟩ = Σ_{s<t}[g^t_{l+1}]_{𝔡^l_s}⟨d^s,d^t⟩ ≤ cN_{l+1}·C(G_{l+1} + cN_{l+1}); ‖(c/s)𝔡^l_t‖₂² ≤ (q/(Lε_N))C(G + cN)²;
+  the μ and π terms have norm ≤ (C/L)(N_{l+1} + G_{l+1}) because cϖ = (q + a)/L.
+- [g_l^t]_𝔢 = [g_{l+1}^t]_𝔢 + (c/s)1{𝔢 = 𝔡^l_t} + (c/s)Σ_r μ_{t,r}[ν_l^r]_𝔢 − (cπ/s³)[x_l^t]_𝔢: N_l ≤ N_{l+1} + (C/L)(N_{l+1} + G_{l+1}).
+- E_l ≤ (1 + C/L)E_{l+1}, E_L ≤ C from g_L^t = v^t (`gronwall_sum`, reversed index). ∎
+
+**Not hidden [P]:** no Gram inverse, no floor, no small rate, no bounded φ, no tangent beyond first order.
+The constants are towers in T, as in Theorem B.
+
+### 3.3 Corollary Q′: channels after t steps
+
+ǎ_l^t := 𝔞^l_t + Σ_s θ^A_{t,s} d_l^s is the limit of A⁰ν^t (the pre-activation without A's own update); Ď_l := ‖φ(ǎ_l^t) − φ(a_l^0)‖₂.
+The block's trained write change splits as c(B^th^t − B⁰h⁰) → P_l = Q_l + R_l:
+
+    Q_l = limit of c B⁰(φ(A⁰ν^t) − φ(A⁰ν⁰)) = c(𝔟̌^l_t − 𝔟^l_0) + c Σ_{s<t} θ̌^l_{t,s} g^s_{l+1}       (stream change through both init maps: PROP)
+    R_l = limit of c B⁰(φ(a^t) − φ(A⁰ν^t)) + c ΔB^t h^t                                         (LOCAL, PROP_GROWN, SHARED)
+
+(B⁰φ(A⁰ν^t) is one extra program line; 𝔟̌ joins the 𝔟 family.) **Corollary Q′** (hypotheses of Theorem P, K := K_T):
+- (a) **[P]** The vectors c(𝔟̌^l_t − 𝔟^l_0) are independent and centred over l with norm cĎ_l: ‖Σ_{l<m}·‖₂² = c² Σ_{l<m} Ď_l².
+- (b) **[P], φ Lipschitz only.** ‖c Σ_s θ̌_{t,s} g^s_{l+1}‖₂ = c‖P_𝔤 φ(ǎ^t)‖₂ ≤ cΦ1‖ǎ^t − 𝔞_t‖₂ ≤ c² Φ1 t K²/√ε_N (by (L-norm), (L1)).
+- (c) **[P]** ‖R_l‖₂ ≤ C(a + q)/L. This is where A's own update seen through B⁰ lives (drift cω = a/L, coherent):
+  the engine reads it ALIGNED. It is *not* part of the init-map channel, unlike in the single-matrix class.
+- (d) **[P]** ‖Σ_{l<m} Q_l‖₂ ≤ c(Σ_{l<m} Ď_l²)^½ + (m/L) q C ≤ C′ L^(½−α): **the INDEPENDENT exponent, absolute, α ∈ [½,1], fixed t.**
+- (e) **[P]** If Ď_l ≥ d and cC ≤ d/4: κ_Q := ‖Σ_{l<m}Q_l‖₂²/Σ_{l<m}‖Q_l‖₂² ≤ (32/9)[1 + (m/L) q C²/d²] (referee's arithmetic).
+- (f) **[P] The Lean object.** `M.db l 2` = k·W0_b(dh_2 + dh_3) has dh_2 = φ(A⁰ν^t) − φ(a⁰) and dh_3 = φ(a⁰ + G_a(ν^t − ν⁰)) − φ(a⁰)
+  (the grown A on the stream change). Its drift is c‖P_𝔤(dh_2 + dh_3)‖ ≤ C(q + a)/L, so under a floor ‖dh_2 + dh_3‖₂ ≥ d
+  its ratio is ≤ C[1 + (m/L)(q + a)²/(q d²)]: bounded at α = ½, allowed to grow like L^(2α−1) above it.
+- **Floor at T = 1 [P].** x_l^1 = λ_l 𝔙 + (𝔙-free), x_l^0 is 𝔙-free, θ^A_{1,0} = cλ_l/(s_l^0 s_l^1), λ_l = −χ⁰μ_l,
+  μ_0 = a_E, μ_{l+1} = μ_l(1 + c² p_l/(s_l^0 s_l^1)) + cω(⟨ν_l^0,ν_l^1⟩ p_l + ⟨h_l^0,h_l^1⟩), p_l := E[φ′(a_l^1)φ′(a_l^0)].
+  If φ′ ≥ 0: μ_l ≥ a_E − a(Φ1² + sup|⟨h⁰,h¹⟩|); if also φ ≥ 0 and ⟨x_l^0,x_l^1⟩ ≥ 0 (ReLU, softplus): μ_l ≥ a_E.
+  Then 𝔞_1 has fresh variance ≥ λ_l²/(s_l^1)² given 𝔞_0, and Ď_l² ≥ h₀ > 0 as in the given's §4. T ≥ 2: hypothesis.
+
+## 4. Learned gains [P-diff]
+
+Per-coordinate gain γ_l ∈ ℝⁿ, init 1, SGD at the matched rate **ω_γ := a_γ/(cL)**: γ_l^t = 1 − ω_γ Σ_{s<t} χ^s w_l^s ⊙ x̄_l^s,
+x̄ := x/s, ν^t = γ^t ⊙ x̄^t, g_l = g_{l+1} + (c/s)(γ^t ⊙ w − πx/s²). (Scalar gains: γ^t is a deterministic number, Lemma S
+holds verbatim.) Changes against §3:
+- (S1) fails mildly: g_l^t gains −(cω_γ/s) Σ_s χ^s w^s ⊙ x̄^s ⊙ w^t, a cubic polynomial in Gaussians with coefficient
+  cω_γ = a_γ/L. Every non-Gaussian term carries an explicit 1/L, so the triangle inequality in L^p sums them; **no
+  insertion sum with coefficient c and a random weight appears**, so no Lemma W.
+- Coefficients [X]_𝔢 become first-order tangents D_𝔢X in L^p (Leibniz + Hölder; products only, never an order raised).
+  Claim: ‖x_l^t‖_p, ‖g_l^t‖_p ≤ K_{t,p} and ‖D_𝔢 x_l^t‖_p, ‖D_𝔢 g_l^t‖_p ≤ cK_{t,p}. The one O(1) tangent, D_{𝔡^l_s} w_l^s = 1, enters g
+  with the factor cω_γ·‖x̄^s w^t‖_p at block l only: ≤ c·(a_γ/c0)·K.
+- L² first: ‖w^t‖₄ ≤ 3^¼‖d^t‖₂ + |μ|‖ν‖₄ (Gaussian), so the cubic term's L² norm is linear in G_{l+1}; then L^p from
+  g_l^t = v^t + Σ_k (c/s_k)𝔡^k_t + Σ_k O(1/L) (the given's all-(j,p) step with j ≤ 1).
+- Identity (3) by Stein: ⟨g^t_{l+1}, 𝔡^l_t⟩ = Σ_{s<t}⟨d^s,d^t⟩ E[D_{𝔡^l_s} g^t_{l+1}]. θ^A_{t,s} = E[D_{𝔡^l_s} ν_l^t] gains the direct term
+  −ω_γ χ^s ⟨x̄^t, x̄^s⟩, so |κ| ≤ (c + ω + ω_γ)K: the gain's own update of the pre-activation, same size as A's.
+- **Necessity [P].** With ω_γ = Θ(1) at α = ½, κ = Θ(1), β = cθ^B = Θ(c) per block, coherent along g^s: the stream moves
+  Lc = (qL)^½. This is the external "order-one gain step breaks HDEPTH; rate ∝ c restores it" (`hdepth_one_step.md`,
+  fourth follow-up). The shipped golden's ln_mlp lr L^(-1/2) at α = ½ is the matched rate.
+
+## 5. Adam (B′ for this class)
+
+Ψ_τ(y_0..y_{τ−1}; ε̄): bias-corrected direction; Ψ^Σ_t := Σ_{τ≤t} Ψ_τ. |Ψ_τ| ≤ A_τ (`Actions.abs_adamDir_le_cs`, `adamCSMax`),
+|∂_{y_s}Ψ_τ| ≤ C_τ/ε̄ (referee-checked), Ψ(λy; λε̄) = Ψ(y; ε̄). Matrix lr ω/n, raw ε = ε̄c/n; embedding and readout lr
+a_E, a_v, raw ε = ε̄/n. By scale invariance every entry's direction is Ψ of the O(1) history χ^s d_i^s ν_j^s.
+Own terms in the limit (order-1 outer kernels, the `nexort_master` class), E over an independent row:
+
+    (ΔA^t ν^t)_i → −ω H^A_t(d_i^{<t}),        H^A_t(y) := E[Ψ^Σ_t((χ^s y_s ν^s)_s) ν^t]         (stream row)
+    ((ΔA^t)ᵀ d^t)_j → −ω H̃^A_t(ν_j^{<t}),     H̃^A_t(z) := E[Ψ^Σ_t((χ^s d^s z_s)_s) d^t]         (hidden row of block l)
+    (ΔB^t h^t)_i → −ω H^B_t(g^{<t}_{l+1,i}),   H^B_t(y) := E[Ψ^Σ_t((χ^s y_s h^s)_s) h^t]
+    ((ΔB^t)ᵀ g^t)_j → −ω H̃^B_t(h_j^{<t}),     H̃^B_t(z) := E[Ψ^Σ_t((χ^s g^s_{l+1} z_s)_s) g^t_{l+1}]
+
+System (PN-Adam): a^t = 𝔞_t + Σθ^A d^s − ωH^A_t(d^{<t}); e^t = 𝔤_t + Σ ϑ^B h^r − ωH̃^B_t(h^{<t}); x_{l+1}^t = x_l^t + c𝔟_t + cΣθ^B g^s − (a/L)H^B_t(g^{<t}_{l+1});
+w^t = 𝔡_t + Σϑ^A ν^r − ωH̃^A_t(ν^{<t}); x_0^t = 𝔘 − a_E Ψ^Σ_t(χ g_0^{<t}); v^t = 𝔙 − a_v Ψ^Σ_t(χ x_L^{<t}).
+Adam's state (m, v per entry) is inside Ψ_τ; there is no extra state variable. (S2) holds; the stream is a Lipschitz
+function of stream symbols whose nonlinear terms each carry a/L (or a_E, a_v at the two ends).
+
+**Theorem A [P-diff]** (φ ∈ C^{2,1}_b, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε̄ > 0). Theorem P (i), (iii) hold with ω replaced by
+ω(1 + 1/ε̄), and (ii) becomes **‖D_𝔢 x_l^t‖_∞, ‖D_𝔢 g_l^t‖_∞ ≤ cK_t** for stream block symbols. Corollary Q′ (a)–(f) hold.
+Changes:
+- Pointwise: |H^A_t| ≤ tA_t, |H^B_t| ≤ tA_t‖h^t‖₁, |H̃^A_t| ≤ tA_t‖d^t‖₁, |H̃^B_t| ≤ tA_t‖g^t_{l+1}‖₁ (linear in the stage-t unknown).
+  Gradients: |∂_s H^B_t| ≤ (tC_t/ε̄)K‖h^s h^t‖₁, |∂_r H̃^A_t| ≤ (tC_t/ε̄)K‖d^r d^t‖₁ (linear in G_{l+1}), same for the other two.
+- **Sup-norm tangent induction, forward.** n_l := max(1, sup_𝔢‖D_𝔢x_l^t‖_∞/c).
+  D_𝔢x_{l+1}^t = D_𝔢x_l^t + c·1{𝔢=𝔟^l_t} + Σ_s [cθ^B_{t,s} − (a/L)∂_sH^B_t(g^{<t}_{l+1})] D_𝔢g^s_{l+1}. The bracket is a *bounded* random
+  variable ≤ (C/L)(1 + n_l)(1 + 1/ε̄) and ‖D_𝔢g^s‖_∞ ≤ cK: n_{l+1} ≤ n_l + (C/L)(1 + n_l). It closes because the only
+  stream nonlinearity has a bounded derivative and a deterministic 1/L prefactor; no unbounded variable multiplies a tangent.
+  x_0^t: ‖D_𝔢 x_0^t‖_∞ ≤ a_E (tC_t/ε̄) K·cK.
+- **Backward.** D_𝔢g_l^t = D_𝔢g_{l+1}^t + (c/s)[1{𝔢=𝔡^l_t} + Σ_r (ϑ^A_{t,r} − ω∂_rH̃^A_t(ν_l^{<t})) D_𝔢ν_l^r − (π/s²)D_𝔢x_l^t], scalars have zero tangent,
+  and cω|∂_rH̃^A_t| ≤ (C/(Lε̄))(G_{l+1} + cN_{l+1}): N_l ≤ N_{l+1} + (C/L)(N_{l+1} + G_{l+1}).
+- θ^A_{t,s} = E[D_{𝔡^l_s}ν_l^t], ϑ^B_{t,r} = E[D_{𝔟^l_r}g^t_{l+1}] (Stein; bounded by the sup norms); (3) by Stein with the same means.
+- Local lemmas: a^t − 𝔞_t = Σθ^A d^s − ωH^A_t, so (L1), (L2) hold with k̄ replaced by max|θ^A| + ω tA_t and **no ε̄**; the
+  extra term −ωH̃^B_t in e^t adds Φ1 ω tA_t G_{l+1} to (L2). (L4) holds with k̄ replaced by max|θ^A| + ω C_t K/ε̄.
+- A_t needs β₂ > 0 (growth (β₁²/β₂)^{t/2}). Constants are exp(C·a/ε̄)-type: fine for a fixed matched ε̄, useless as ε̄ → 0.
+The referee's gap in B′ (the sup-norm induction was asserted) does not arise here: in the single-matrix class the
+backward weight φ′(x_l) is random and multiplies a symbol; here the only pathwise stream nonlinearity is H.
+
+**ε̄ → 0 (sign-like).**
+- (E0) **[P]** Energies and all own / grown bounds are ε-free: they use |Ψ| ≤ A_t only. Corollary Q′ (c) is ε-free.
+- (E1) **[P]** The hidden layer's projections ‖P_𝔤h^t‖, ‖P_𝔞d^t‖ are ε-free (previous bullet). ε enters in exactly two
+  places: individual coefficient extraction, and the stream-level tangent of H(stream history).
+- (E2) **[P] One sign step (T = 1, ε̄ = 0, Ψ₁ = sign).** g^0 is exactly Gaussian (stage 0). With m^ν_l := E[sign(ν_l^0)ν_l^1],
+  m^h_l := E[sign(h_l^0)h_l^1]: a^1 = 𝔞_1 + θ^A_{1,0}d^0 − ω m^ν sign(χ⁰d^0), x_{l+1}^1 = x_l^1 + c𝔟_1 + cθ^B_{1,0}g^0_{l+1} − (a/L)m^h sign(χ⁰g^0_{l+1}),
+  x_0^1 = 𝔘 − a_E sign(χ⁰g_0^0). Gaussian sign correlation gives θ^A_{1,0} = (c/(s_l^0 s_l^1)) λ̃_l with
+  λ̃_l = −√(2/π) sign(χ⁰)[a_E/‖g_0^0‖₂ + (a/L)Σ_{k<l} m^h_k/‖g^0_{k+1}‖₂] + Σ_{k<l} cθ^B_{1,0}(k); and
+  |θ^B_{1,0}| = |E[𝔤_0h^1]|/Γ_00 ≤ Φ1(|θ^A_{1,0}|Φ1 + ω|m^ν|) since Γ_00 = ‖g^0_{l+1}‖₂² ≥ 1. So |λ̃_{l+1}| ≤ |λ̃_l|(1 + C/L) + C/L, and
+  ⟨x_l^1, 𝔟^l_1⟩ = 0 exactly. Theorem P and Corollary Q′ (a)–(d) hold at t = 1 with no ε. (External "first-step Adam, sign
+  included", now derived in (PN).)
+- (E3) **[H] T ≥ 2 at ε̄ = 0.** H^B_t, H̃^A_t are bounded and 0-homogeneous (|∇H(y)| ≤ C/|y| for t ≥ 2, a jump for t = 1).
+  **Blocking lemma:** for unit ξ in one block's stream symbol span and Y a stream history vector,
+  |E[ξ H(Y)]| ≤ C‖H‖_∞ · max_s‖P_ξ Y_s‖/√λ_min(Gram Y). It is **[P]** for Gaussian Y (split ξ = P_Yξ + ξ^⊥, ξ^⊥ independent
+  of Y: no smoothness of H), which covers the first stage where it is needed; Y stops being exactly Gaussian once
+  earlier H-terms sit inside it. The general case needs a nondegenerate Malliavin matrix for Y (a history-Gram floor
+  on the stream row) and second-order tangents: the weak hierarchy the given named, now confined to the Adam terms.
+
+## 6. ReLU in this class
+
+**Lemma G (gate freezing) [P].** Let 𝔞 = σζ, ζ ~ N(0,1) independent of a σ-field 𝒢, and |Δ| ≤ k̄ M*(1 + |ζ|),
+0 ≤ W ≤ W*(1 + |ζ|) with M*, W* 𝒢-measurable. Then
+
+    E[W·1{sign(𝔞 + Δ) ≠ sign(𝔞)}] ≤ E[W·1{|𝔞| ≤ |Δ|}] ≤ 7 (k̄/σ) E[W* M*].
+
+*Proof.* On |ζ| ≤ 1 the event is inside {|ζ| ≤ 2k̄M*/σ}, of conditional probability ≤ 4k̄M*/(σ√(2π)), and W ≤ 2W*.
+On |ζ| > 1 it is inside {σ ≤ 2k̄M*}, whose indicator is ≤ 2k̄M*/σ, and E(1 + |ζ|) ≤ 2. ∎
+It is linear in k̄, with no Hölder loss: the Θ(k̄^½) of Cauchy–Schwarz is the old obstruction.
+
+- **(L3) [P]** (replaces (L2) for φ = relu): ‖P_𝔞 d^t‖₂ ≤ λ̄_t max‖h^r‖₂ + C_T (k̄/‖ν^t‖₂) G_t. *Proof.* As (L2) up to
+  E[ξγ(1{a^t>0} − 1{𝔞_t>0})]; apply Lemma G with ζ = 𝔞_t/‖ν^t‖₂, 𝒢 = σ(𝔞_r − (N_rt/N_tt)𝔞_t, 𝔤_·), Δ = a^t − 𝔞_t, W = |ξγ|;
+  every local variable is ≤ M*(1+|ζ|) by induction on (L0); E[W*M*] ≤ ‖γ‖₂·C_T by independence. ∎
+- **T = 1 complete [P]** (ε_N > 0, no other condition). B_0 is explicit (§2). F_1: a^1 = 𝔞_1 + κ_{1,0}1{𝔞_0>0}𝔤_0 is Lipschitz in
+  𝔤_0, Γ_00 ≥ 1, so θ^B_{1,0} = κ_{1,0} P(a^1>0, a^0>0), |θ^B| ≤ |κ|; θ^A by (S3). Theorem P's F_1 runs verbatim; Corollary Q′
+  (a)–(d) hold at t = 1; the floor holds when a_E ℓ′(0) ≠ 0 and ⟨x_l^0, x_l^1⟩ ≥ 0 (or a_E > a(1 + sup⟨h⁰,h¹⟩)), so (e) is
+  a theorem. This is the given's §5.2 for the engine's own block.
+- **Where the obstruction went [P] + [N].** The strong gate perturbation is now local: P(gate flips) = Θ(k̄), k̄ ≈ c + ω.
+  Projections see only its mean, O(k̄) (L3). But the *coefficients* ϑ^A_{t,r} are not O(k̄): for a^1 = ρ𝔞_0 + (1−ρ²)^½ζ + κ1{𝔞_0>0}𝔤_0,
+  d^1 = 1{a^1>0}𝔤_0, E[δ₀(a^1)𝔤_0; 𝔞_0>0] = −κG_0²ρ‖ν¹‖/(2π v^½ V), v = (1−ρ²)‖ν¹‖² + κ²G_0², V = ‖ν¹‖² + κ²G_0². So
+  |ϑ^A_{1,1}| ≍ min(1, κ/(1−ρ²)^½) while ‖P_𝔞d^1‖₂ = O(κ): two O(1) coefficients on nearly parallel ν⁰, ν¹ cancel.
+  **[N]** (`h3/local_relu.py`, quadrature): κ = 0.03, 1−ρ² = 0.5 … 10⁻⁵: ‖P_𝔞d¹‖/κ = 0.159, 0.158, 0.152, 0.116, 0.051, 0.017;
+  ϑ_{11}/κ = −0.16, −0.48, −1.5, −3.6, −5.0, −5.3 (→ 0.159/κ).
+- **Theorem R (ReLU, any fixed T) [P] under (R), (V).** (R): ‖ν_l^t‖₂ ≥ ν_min. (V): λ_min(N^l_{≤t}) ≥ v_min and
+  λ_min(Γ^l_{<t}) ≥ v_min, for all l and the stages used. Then Theorem P and Corollary Q′ hold with constants depending
+  also on (ν_min, v_min). *Proof.* (L0), (L1), (L-norm) as before; (L3) for (L2); (L4) replaced by
+  |coefficient| ≤ ‖vector‖₂/v_min^½. The stream algebra is unchanged. ∎ (R), (V) are properties of the deterministic
+  recursion, checkable at fixed L; the natural scale is v ≳ (c + ω)², far below a displacement floor v ≍ 1.
+- **T = 2 [P]:** (R), (V_ν) at stage 1 follow from the 𝔙-component (‖x_l^1‖₂ ≥ |λ_l| ≥ a_E|ℓ′(0)|; ν¹ has a component
+  λ_l/s_l^1 orthogonal to ν⁰). (V_g) at stage 1 holds when a_v|ℓ′(0)| > C(q + a) (the 𝔘-component of g¹); otherwise it
+  is a hypothesis. **[H]** (V_g) is removable: θ^B's formal weak partials are individually O(k̄) by a BV Stein identity
+  (gates only see 𝔤 through a Lipschitz map, the density comes from 𝔞), not written.
+- **Is (V) necessary? Open.** It is exactly the T ≥ 2 floor the given's §5.3 said ReLU needs; here it is needed only
+  to turn projection bounds into coefficient bounds for the block-influence recursion (ii).
+- **Answer to the target.** A weaker depth-uniform statement that still gives the INDEPENDENT exponent exists: the
+  first-chaos projection statement. Corollary Q′ (b), (d) need ‖P_𝔤 φ(ǎ^t)‖₂ ≤ Φ1‖ǎ^t − 𝔞_t‖₂ only (Lipschitz), given the
+  stream bounds. For the single-matrix class NL the Θ(c^½) obstruction stands; that class is not shipped.
+
+## 7. Numerics [N] (`h3/pn2.py`, `h3/out_n192_T3.txt`)
+
+Finite width n = m = 192, T = 3, a = a_E = a_v = 0.3, c0 = 1, ε_N = 0.1, Adam ε̄ = 0.1, β = (0.9, 0.999), loss (f−1)²/2, 2 seeds.
+Columns: max_m‖Σ_{l<m}Q_l‖·L^(α−½) at L = 8 / 32 / 128; κ_Q; κ of the Lean object (f); κ_P of the full write change.
+
+| φ, optimizer | α | prefix·L^(α−½) | κ_Q | κ_Lean | κ_P |
+|---|---|---|---|---|---|
+| tanh SGD | ½ | .408 / .356 / .371 | 1.18 / 1.19 / 1.15 | 1.13 / 1.14 / 1.10 | 1.8 / 2.1 / 2.1 |
+| tanh SGD | 1 | .305 / .319 / .284 | 0.96 / 1.13 / 0.87 | 0.91 / 1.11 / 1.02 | 3.6 / 12.9 / 48.8 |
+| tanh Adam | ½ | .511 / .455 / .503 | 1.19 / 1.13 / 1.21 | 1.12 / 1.08 / 1.15 | 2.0 / 2.3 / 2.4 |
+| tanh Adam | 1 | .419 / .448 / .416 | 0.99 / 1.14 / 0.93 | 0.94 / 1.20 / 1.34 | 4.0 / 14.1 / 53.4 |
+| ReLU SGD | ½ | .368 / .328 / .344 | 1.11 / 1.06 / 1.19 | 1.06 / 1.03 / 1.16 | 1.8 / 2.1 / 2.3 |
+| ReLU SGD | 1 | .304 / .302 / .291 | 1.05 / 1.03 / 0.95 | 0.99 / 1.01 / 1.12 | 3.9 / 13.7 / 52.3 |
+| ReLU Adam | ½ | .433 / .424 / .439 | 1.08 / 1.08 / 1.16 | 1.03 / 1.04 / 1.12 | 1.9 / 2.0 / 2.2 |
+| ReLU Adam | 1 | .400 / .401 / .398 | 1.04 / 1.00 / 0.97 | 1.01 / 1.02 / 1.21 | 3.7 / 12.4 / 46.7 |
+
+The prefix sum follows L^(½−α) in all eight settings, ReLU and Adam at T = 3 included; κ_Q stays 0.9–1.2; κ_Lean drifts up
+only at α = 1, as (f) allows; κ_P ∝ L at α = 1 (the coherent R). Hidden displacement floor min_l Ď_l = 0.19–0.36.
+L = 128 at n = 192 is outside width-first; two seeds; no limit-system solver was built. Evidence, not a claim.
+
+## 8. The bridge to `PNHalf0.hdepth`
+
+**What the hypothesis is** (`Proofs/TrainedDeep/ThmHalf.lean`): ∃ κ ≥ 0, ∀ N ≥ 1, ∀ j ≤ Lb N,
+∫ 1_E ms(Σ_{l<j} M.db N ω l 2) ≤ κ Σ_{l<j} ∫ 1_E ms(M.db N ω l 2). Four facts decide the route.
+- (O1) `PNNet`'s steps are Adam directions of **arbitrary** sequences (`AdamStep`); the sequence is existential per
+  layer, so matched ε̄ > 0 and ε = 0 are both representable (rescale g by n/c). Discharging means instantiating M with
+  the executed gradients. The weight-independent case is the shipped `prenorm_hdepth_from_symmetry` (κ = 1).
+- (O2) `M.db l 2` is the **channel-model** object at the hybrid base point (`Net.lean`: forward at W0, `linChg`, relu and
+  norm per channel, `ss` the model's stream change), not a quantity of the executed run. It is a function of
+  (W0, G, ΔW), so it is a program vector once the model's lines are appended to the training program.
+- (O3) It is a statement **at every N on every ray** (`hr : ∀ a, 0 ≤ r a`), bounded width and L ≫ n included. A width-first
+  theorem cannot give that, and `alpha_half_certificate_depth` (fixed rank) obstructs L ≳ n. So the bridge is a new
+  special case with a ray restriction, or a width-first restatement of the consumer; never the shipped quantifier.
+- (O4) It is a ratio, so it needs a floor on Σ_l ∫ 1_E ms(db_l): the model's hidden prop displacement ‖dh_2 + dh_3‖ ≥ d.
+
+**Steps.**
+1. **Program.** T Adam steps of PN2 plus the model's lines as an NE⊗OR⊤ program: matrices A_l⁰, B_l⁰, initial vectors
+   (`netsor_initial_vectors`), order-1 kernels Ψ^Σ_t(χ y_s z_s)·z_t. Master theorem: `nexort_master` (kernels PL: needs
+   ε̄ > 0 and φ, φ′ PL, so C^{2,1}_b). SGD only: `netsor_moment_master_joint_pl` (RMSNorm with ε_N > 0 is JointPL there).
+   Not covered: ReLU′ and sign (not PL), m ≠ n (square only), ℓ′ merely continuous (G1).
+2. **Identification** of the program's limit with (PN) / (PN-Adam): `netsor_zdot_identification` (4)–(6);
+   `zHat_stein` shows the formal partials solve the normal equations, singular Grams included; Lemma S is then a
+   statement about `zG`. For NE⊗OR the frozen registers `Programs.Outer.frz` are the H's.
+3. **Limit theorem in Lean**: Theorem P / A and Corollary Q′ (f) on the limit object: `gronwall_discrete`,
+   `gronwall_sum`, `stein_stdPi_pl` (local Stein on `stdPi (2(T+1))`), `Actions.abs_adamDir_le_cs`.
+4. **Expectations, truncation.** hdepth is about ∫ 1_E, the master theorems are in probability. Needed: uniform
+   integrability of ms(db) (`VardimReal.uniform_moments_feedback` bounds E(1/n)Σ|g_i|^q inside the JointPL proof; the
+   NE⊗OR analogue is the "P71 Prop 9 clipping" step of `nexort_master`), and P(E^c) → 0 for the operator-norm event
+   of 2L + 2 matrices. No other event is needed width-first.
+5. **Width-first consumer (cheap, honest).** Restate `stream_half` with "for each L, hdepth holds for n ≥ n₀(L)":
+   the recursion a_j ≤ A0 + 8k²(κ G_P + L G_G)Σ a_l is used at one N at a time, so the conclusion becomes the engine's
+   exponents with a constant independent of L, for n ≥ n₀(L). A new theorem, not an instance of `prenorm_trained_half`.
+6. **The finite-width Gram error (the real blocker).** For a ray L ≤ C n^ρ one needs, uniformly in N and j ≤ L,
+
+       | Σ_{l≠l′<j} ( E[1_E crossN(db_l, db_{l′})] − k²·lim ) |  ≤  C·(j/L)·q·d²,
+
+   i.e. the **expected** cross-Gram of two blocks' init-map writes equals its limit up to *relative* error O(1/L),
+   averaged over pairs. Fluctuations are irrelevant (hdepth is an expectation); the bias is what matters. No Lean
+   master theorem has a rate, and none is uniform in program length K ≍ LT. Route **[H]**: finite-n Gaussian
+   conditioning in program order (`gaussian_conditioning_two_sided`): db_{l′} = fresh_{l′} + drift^{(n)}_{l′}; E⟨fresh_{l′}, ·⟩ = 0
+   exactly for everything computed earlier (conditional sign symmetry, the `BSym` / `E_ms_Sw` argument applied given
+   the history: the "martingale-decoupling certificate" of `docs/formalization.md`); the remaining E⟨fresh_l, drift_{l′}⟩,
+   E⟨drift_l, drift_{l′}⟩ are finite-n Stein terms (`stein_stdPi_pl`), each k²·O(c² + 1/n) on E. Summed over L² pairs
+   against L·k²d² this closes iff **n ≳ L**, the natural boundary. Extra events this route needs: (E_V) the finite-n
+   history Grams of every block within v_min/2 of their limits (union over 2L blocks), only for ReLU / ε = 0 or if
+   coefficients rather than projections are used; (E_F) the floor of (O4). The doc's "a 1/n rate is false" refers to
+   a relative rate for the ratio with a loss-modulus term; the bound above is absolute and per pair.
+
+**Smallest unit worth formalising:** steps 1–3 at T = 1, SGD, φ ∈ C^{2,1}_b (B_0 explicit, F_1 one Gronwall, no (L2)),
+with step 5's restatement. It is the first theorem about the shipped block shape under a gradient history.
+
+## 9. Engine tie
+
+- **What is verified.** `rules.depth_coherence(Channel.PROP, tied=False) = INDEPENDENT`, as `primitives/base.stream_depth_sums`
+  uses it on `d.delta[branch]` (the L^½ gain of the trained write's propagated part): Corollary Q′ (d) is this
+  reading as an exponent-level upper bound for the limit of the pre-norm two-matrix block, α ∈ [½, 1], fixed T, under
+  SGD **[P]** and matched-ε Adam **[P-diff]**, ReLU at T = 1 **[P]** and at T ≥ 2 under (V). `PROP_GROWN`, `LOCAL`,
+  `SHARED` → ALIGNED: (c), the triangle inequality. The second use (base.py, "depth gradient") is consistent with
+  Theorem P's backward stage (g_l^t − v^t is an orthogonal sum of (c/s)𝔡^k_t plus O(1/L) terms) but is not claimed.
+- **`assumptions.DEPTH_COHERENCE`.** The text stays. After §8 steps 1–3 + 5 this becomes a `special_cases` entry
+  ("pre-norm two-matrix blocks, gradient histories, width first"), the first for the shipped block shape. HORTH:
+  ⟨x_l^t, c𝔟^l_t⟩ = c Σ_{r<t}[x_l^t]_{𝔟^l_r}⟨h^r,h^t⟩ = O(q/L), zero at init, nonzero after training (as in the givens).
+- **`docs/formalization.md` "Open from T1"**: closes, in the limit object, "three or more feature-learning steps" for
+  this block (smooth; ReLU under (V)), "other losses under Adam" at matched ε̄ > 0 (any C¹ ℓ; PL ℓ′ for the bridge), and
+  the learned-gain item at the matched gain rate. Leaves the finite-width transfer, ε = 0 at T ≥ 2, attention, L ≍ n.
+- **How many golden entries (my grep count, not a dependency run).** 'depth coherence policy' is stated in all 55
+  depth derivations (11 graph variants × 5 optimizers). But the reading is **binding for coefficients only at α = ½**:
+  at α = 1 (`deep`, `deep_biases_posembed`, `deep_modern_tied_pos`, `deep_normalized_logit`, `hdit`, `pretrained_*`) the block
+  lr is n^-1 either way and only the reported `prop` delta L^(-1/2) rests on it (`PreNorm.vals` vs `valsAligned`), while at
+  α = ½ the ALIGNED reading has no solution (`evaluate_half_aligned_eq = none`). Binding: `deep_alpha_half` and
+  `deep_normalized_alpha_half`, 10 derivations × 10 block parameters × (lr, eps, wd) ≈ 300 entries per rules table
+  (8 tables each). This note's class, after the bridge, backs `deep_alpha_half` × {sgd, adam} × {ln_mlp, W_up, W_down}:
+  9 (adam) + 6 (sgd) = 15 exponents per table, ≈ 120 printed entries. The attention sublayer's 7 parameters, Muon, HyperP
+  and the normalised stream need their own extensions. The referee's "several hundred" is the α = ½ total.
+
+## 10. Lean plan
+
+| Step | New declaration | Reuses |
+|---|---|---|
+| (PN) | `PN2Limit`: stream part = the given's `LinLimit` (free module on symbols, PSD form); `LocalBlock` on `stdPi (2(T+1))` | `Programs.stdPi`, `cholK` |
+| Lemma S | `pn2_stream_linear`, `pn2_zdot_coeff` (S3) | `netsor_zdot_identification` (4) |
+| (L-norm) | `zdot_norm_eq_proj` | Mathlib orthogonal projection, `zHat_stein` |
+| (L1), (L2) | `local_freeze_fwd`, `local_freeze_bwd` | independence of product-measure factors; Cauchy–Schwarz |
+| (L4) | `local_coeff_C21` | `stein_stdPi_pl`, `zHat_stein` |
+| Lemma G, (L3) | `gate_freeze`, `local_freeze_bwd_relu` | `gaussianReal` density bound |
+| Theorem P | `pn2_forward_stage`, `pn2_backward_stage`, `pn2_uniform` | `gronwall_discrete`, `gronwall_sum` |
+| Corollary Q′ | `pn2_prop_prefix`, `pn2_ratio_of_floor`, `pn2_floor_one_step`, `pn2_model_channel` (f) | Pythagoras for independent centred vectors |
+| Gains | `pn2_gain_uniform` (first-order `tangentSeminorm` only) | the given's (P1)–(P2) at j = 1 |
+| Adam | `adamDir_lipschitz` (|∂Ψ| ≤ C/ε̄), `pn2_adam_uniform` | `Actions.abs_adamDir_le_cs`, `adamCSMax`, `nexort_master` |
+| Bridge | §8 steps 1, 2, 4, 5 | `netsor_moment_master_joint_pl`, `netsor_initial_vectors`, `uniform_moments_feedback` |
+
+Order: T = 1 SGD unit (§8) → Theorem P at general T (pure finite algebra once `LocalBlock` exists) → Adam → gains.
+Nothing here needs the Wick formula, Lemma W_p or Faà di Bruno: this is cheaper to formalise than NL at T = 2, and it is
+about the shipped block. It supersedes the referee's "NL at T = 2 with the bridge" as the unit to build after LIN.
+
+## 11. Not done, and risks
+
+- [P-diff] items (§4 gains, §5 Theorem A) are not written end to end. Highest risk: the L^p bookkeeping of the cubic gain
+  terms, and the linearity in G_{l+1} of |∂H̃^A_t| inside the backward Gronwall.
+- ε̄ = 0 at T ≥ 2 (blocking lemma (E3)); ReLU without (V); (V) at T ≥ 3; the floor Ď_l ≥ d at T ≥ 2.
+- (H-TP) for (PN) is a hypothesis here; ReLU′ and sign are outside every Lean master theorem's PL class.
+- Hidden width m ≠ n, several inputs / tokens (one symbol family per input), attention, weight decay
+  (AdamW rescales the init map by a deterministic p_t; **[H]** same proof), Muon, T growing with L, L ≍ n, finite width.
+- α < ½: with the norm the stream energy grows only like 1 + qC, so the binding constraint is not stability (the
+  given's gauge remark); not treated.
+- No limit-system solver was built; §7 is finite width at two seeds. A referee should build (PN) by particles over the
+  4 symbol families and check (S3), θ^B_{1,0} = κ_{1,0}P(a¹>0, a⁰>0) for ReLU, and Corollary Q′ (b)'s c² scaling.

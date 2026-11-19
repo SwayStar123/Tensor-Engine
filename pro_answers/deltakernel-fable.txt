@@ -1,0 +1,390 @@
+Model: Claude Fable 5.2 (`claude-fable-5-2`). Problem HARD3: the forward kernel and the Jacobian-Gram operator through the gated delta rule (GDN / KDA) at fixed d_k, RoPE in Theorem D, and depth compounding (todo R2, arm (d)). 2026-11-20.
+
+# The delta-rule kernel at fixed d_k: exact structure, no closure; RoPE and the backward operator close on Theorem D's arrays; depth compounding is real
+
+Labels: **proved** (argument here, or a classical theorem plus algebra), **heuristic**, **numerical**.
+Nothing was run on the engine. Two numpy checks (under a minute each):
+`C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/math/hard3_rope.py`
+and
+`C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/math/hard3_delta.py`.
+Line numbers for `tp/law.py`, `contract.py`, `softmax.py`, `delta_rule.py:1048/1094` are those of
+`origin/cl-kappa-exact-a-2` (master's `delta_rule.py` has 966 lines and no kernel path). Notation follows
+`attnkernel-fable.txt` (Theorem D, D1–D5, Lemma M, T6).
+
+## 0. Verdicts
+
+| Target | Verdict |
+|---|---|
+| 1. Delta rule at fixed d_k | **No exact recursion found; not proved impossible.** Proved: the exact compact form for both decays (Th. 1), the minimal statistic and its dimension, which is quadratic in T where softmax is linear (Th. 2), an exact position-0 kernel and a 2-dimensional Markov base case (§2.4), and three obstructions: the 1/d_k series around the engine's growing-d_k scan has zero radius (Th. 3), the kernel map is not Lipschitz uniformly in the output-norm ε (Th. 4), and the family over gates is equivalent to all chain moments of the spherical Gram (Th. 2c). |
+| 2. Non-compounding Lipschitz constant | **False as a uniform statement** (counterexample: gain 2^M over M pooling blocks, §3.2). **Strongest true replacement (Th. L, proved):** in a pre-norm stream the per-block factor is 1 + 2Λ_l/σ_l (σ_l the stream variance), so errors grow like a power of the variance ratio, not exponentially; they do not compound at all iff 2Λ_l ≤ y_l, and are bounded uniformly in depth under 1/L branch scaling. T6's constant drops from ≈ 28 to 1 + (3 + m)θ² ≈ 5.6 (proved). Still vacuous as a worst-case certificate at the demos' depth; what would work is stated. |
+| 3. RoPE in Theorem D | **Done (proved; numerical check 8e-5 residual at 1.4 se).** One complex coefficient per frequency plane; in unrotated variables the formula is Theorem D's with d·t t' replaced by 2 Σ_p Re(conj(t^p) t'^p). No explicit phase factor is needed. |
+| 4. Backward operator | **Structure proved (Th. B):** the Jacobian-Gram operator is the slot-wise derivative of the forward chaos series, so through attention (RoPE included) it uses the forward's arrays and adds no new moment. Through the delta rule it is an expected Frobenius product of head Jacobians with the same non-closure, and its position-0 block scales like ε^{-1/2} in the output norm's ε (proved for the stated model; numerical constant). |
+| 5. Engine spec | §6. `out.weight` and `norm.weight` become computable on both sides of both pairs as stated estimates; `tok.weight` on the dense side; `tok.weight` on a hybrid side should stay refused. Nothing becomes certified through depth. |
+
+## 1. Setting (from the code)
+
+`torch_ops.delta_rule` (decay, erase, write, read), one head, state S ∈ ℝ^{d_k×d_v}, d_k = d_v = d = 64:
+
+  S_t = (I − β_t k_t k_tᵀ) D_t S_{t−1} + β_t k_t v_tᵀ,  o_t = S_tᵀ q_t,  D_t = α_t I (GDN) or diag(α_t) (KDA).
+
+`DeltaMixer.forward` (`experiments/models/llama.py:86-95`): q, k = normalize(silu(conv(W z))) (unit vectors), v =
+silu(conv(W_v z)), β = σ(b_proj z), ô = rms_norm(o, eps = 1e-6) over d_v, y = W_o(σ(g_proj z) ⊙ ô).
+Hypotheses used throughout:
+- **(G)** class 𝒫 of `kappaexact-fable.txt` §3.1: the pre-activations W_q z, W_k z, W_v z, b_proj z, a_proj z, g_proj z
+  are independent centred Gaussian fields over rows with covariances σ_φ² Ĉ, i.i.d. over channels.
+- **(H)** heads → ∞ at fixed d: a head average is an expectation over one head's law, which also contains the head's
+  conv taps (3 × 4d numbers, shared by all rows).
+- **Engine init** (`PROTOCOL.md:310-325`): `b_proj`, `a_proj`, `g_proj` hidden-like (Θ(1) logits), taps at std 1,
+  `f_down` at n⁻¹. So in the limit at init **KDA's decay is the constant α₀ = exp(−5σ(−4)) ≈ 0.914 on every channel**
+  (the referee's reading of D5), and GDN's is a random scalar field per head, α_t = exp(−5σ(−4 + a_t)), a ~ GP(σ_a² Ĉ).
+  The two hybrids differ at init, in the limit, only in this.
+
+Output kernel (D1, given): Y_{rr'} = κ_σ(Ĉ_{rr'}) · E[ô_r·ô_{r'}]/d. Since ô is a normalised vector,
+
+  **Y_{rr'}/κ_σ = E cos_ε∠(S_rᵀ q_r, S_{r'}ᵀ q_{r'})**, |integrand| ≤ 1  (**proved**: ‖ô‖² = d‖o‖²/(‖o‖² + dε) ≤ d).
+
+## 2. Target 1: the forward kernel through the delta rule
+
+### 2.1 Theorem 1 (compact form, both decays; **proved**, **numerical** 2e-16)
+
+Let Γ_{(s,t]} := D_t D_{t−1} ⋯ D_{s+1} (diagonal, I for s = t), B := diag(β), and the decay-weighted Grams
+
+  L_{rs} := k_rᵀ Γ_{(s,r]} k_s (r > s, else 0),  R_{ts} := q_tᵀ Γ_{(s,t]} k_s (s ≤ t, else 0).
+
+Then o_t = Σ_{s≤t} C_{ts} v_s with **C = R (I + B L)⁻¹ B**, a polynomial in (R, L, β) since BL is strictly lower
+triangular.
+Proof. Write S_t = Σ_{s≤t} Γ_{(s,t]} k_s x_sᵀ. The recursion gives x_s = β_s(v_s − (D_s S_{s−1})ᵀ k_s) = β_s(v_s − Σ_{r<s} L_{sr} x_r),
+so (I + BL) X = B V, and o_t = Σ_{s≤t} R_{ts} x_s. ∎
+- Scalar decay: R = Γ∘Q, L = Γ∘K_<, with Q = q kᵀ, K = k kᵀ the unit Grams. This is `_scan`'s C = (Γ∘Q)T
+  (`delta_rule.py`, branch) and `claims.DELTA_RULE_UNROLL`.
+- Channel decay: the same algebra, which is `chunked_delta_rule`'s `writes` / `system` (`llama.py:117-120`). The
+  statistic is no longer the Gram: it is the Grams weighted by every Γ_{(s,r]}.
+
+### 2.2 Theorem 2 (what the kernel is a function of; **proved**)
+
+(a) *Projective.* ô_t depends on the row c_t := (C_{ts})_{s≤t} only through its direction (and through ε). Common
+factors of a row (|q|, a common decay, a common β) drop out.
+
+(b) *Statistic and dimension.* For scalar decay the pair (ô_r, ô_{r'}) is a function of the values and of
+(Q, K, β, Γ) on the n positions the two rows read (n = max(t, t') + 1 in one sequence, t + t' + 2 across two). For
+Gaussian q, k (no silu, no conv) and deterministic gates, the law of (Q, K) is that of the Gram of n + 2 unit vectors,
+of dimension
+
+  **dim = (n+1)(n+2)/2 if n + 2 ≤ d, else (n+2)(d−1) − d(d−1)/2**
+
+(the normalised Wishart, singular for n + 2 > d). At T = 32, d = 64: 561 for the last position of one sequence, 2142
+for the last positions of two. Softmax attention needs 2T + 1 = 65 (T1 of the givens): the delta rule is quadratic in
+T where softmax is linear, because it reads K as well as Q.
+
+(c) *Minimal over the gate family.* C is a polynomial in β whose coefficient of β_s β_{r_1}⋯β_{r_m}
+(s < r_1 < … < r_m ≤ t) is the chain (−1)^m Γ_{ts} Q_{t r_m} K_{r_m r_{m−1}} ⋯ K_{r_1 s}. So the pre-norm Gram E[c_t K^v c_{t'}ᵀ] is a
+polynomial in the gates whose coefficients are the mixed moments of pairs of chains: a formula for it valid for all
+gates is **equivalent** to formulas for all two-chain moments of the spherical Gram. (Through the output norm the
+dependence on the gates is no longer polynomial; the statistic is the same.)
+
+(d) *Each chain moment is a Laplace integral of dimension its number of distinct vertices* (Gaussian keys): with
+G = g gᵀ ~ Wishart(d, Ĉ) and K_{ij} = G_{ij}/√(G_{ii}G_{jj}), write G_{ii}^{−a} = Γ(a)⁻¹ ∫ λ^{a−1} e^{−λ G_ii} dλ; then
+E[Π G_{ij} e^{−Σ λ_i G_ii}] = det(I + 2ΛĈ)^{−d/2} × (a polynomial Wishart moment at covariance Ĉ(I + 2ΛĈ)⁻¹). So a pair
+(t, t') needs integrals of dimension up to n, and exponentially many of them (2^{t−s−1} chains per source).
+
+(e) *Pre-norm second moments only need key chains* (D2, given): E[c_t K^v c_{t'}ᵀ | keys] replaces Q Q' by
+a K + b (1ᵀk)(1ᵀk'). The output norm at fixed d_v needs the law of the direction of c, not its second moments (D3).
+
+**Answer to "is the forward kernel a finite-dimensional integral per position pair?"** Yes, trivially, but its
+dimension grows like n²/2 (for n ≤ d) and I found no representation whose dimension is bounded in T. With the demo's
+silu, conv taps and random gates it is larger: the head law is S_d-invariant only, and the taps are quenched per head.
+
+### 2.3 Obstructions
+
+**Theorem 3 (proved). The 1/d_k expansion has zero radius.** The engine's growing-d_k scan (`_KernelRead`) is the
+d → ∞ value. The slope of the mean cosine of two Gaussian directions, c_d := ∂_ρ E cos(k, k')|_{ρ=0} =
+(2/d)(Γ((d+1)/2)/Γ(d/2))² (the prefactor of h_d, givens §4), is not analytic in x = 1/d at x = 0, so no series in
+1/d_k that starts from the scan converges, already for the first chain moment.
+Proof. With z = d/2 and ψ(z) := Γ(z+½)²/(zΓ(z)²), ψ(z)ψ(z+½) = z/(z+½). If the asymptotic series of ψ in 1/z converged
+to an analytic g(1/z) on |z| > R, then g satisfies the same functional equation (it holds for the formal series), g ≠ 0
+near ∞, and h := ψ/g satisfies h(z)h(z+½) = 1, so h(z+1) = h(z); h → 1 as z → +∞, so h ≡ 1 on large reals and ψ = g
+there, hence on |z| > R. But ψ has double poles at z = −½ − m for every m ≥ 0. ∎
+This is the analogue of N1: the fixed-d_k kernel is not a perturbation series of the scan the engine already has.
+
+**Theorem 4 (proved for the stated model; numerical constants). Position 0 is a sign, and the kernel map is not
+Lipschitz uniformly in ε.** At t = 0, o_0 = β_0 c v_0 with c := q_0·k_0, so ô_0 = g_ε(c) √d v_0/‖v_0‖,
+g_ε(c) = c/√(c² + ε'), ε' = ε d/(β_0²‖v_0‖²) ≈ 10⁻⁵ at the demo's ε = 10⁻⁶. As ε → 0, ô_0 = sign(c) v̂_0 √d.
+- Kernel between two position-0 rows (v independent of q, k): Y/κ_σ = E[g_ε(c) g_ε(c')] · E cos(v_0, v'_0). For Gaussian
+  q, k and ε → 0: **E[sign(c) sign(c')] = E[(2/π) arcsin(ρ_q cos(k_0, k'_0))]**, a 1-D integral over the cosine's law
+  (**numerical**: 0.2748 ± 0.0016 vs 0.2750).
+- Its derivative in the row correlation is (2/π)/√(1 − ϱ²) → ∞ at coincident rows for ε = 0. For any law of c with a
+  continuous density f_c, **E g_ε'(c)² = (3π/8) f_c(0) ε'^{−1/2} (1 + o(1))** (from ∫ ε²(c² + ε)⁻³ dc = 3π/(8√ε)). For a sphere
+  cosine at d = 64, f_c(0) = 3.17: 1175 at ε' = 10⁻⁵ (**numerical**: 1177). For ε > 0 and (c, c') Gaussian (the
+  large-d form; **heuristic** at d = 64), Price gives ∂_ϱ E[g_ε(c)g_ε(c')]|_{ϱ=1} = Var(c) · E g_ε'(c)² ≈ 18.
+- Consequence: no Lipschitz constant for the delta block's kernel map is uniform in ε, and none below ≈ 18 holds
+  near coincident position-0 rows at the demo's ε. Position 1 has the same effect with log(1/ε') (the direction of a
+  2-vector); positions t ≥ 2 are regular (**heuristic**: codimension count, not written out).
+- Rows that coincide exactly (same prefix) have Y = 1 exactly on both sides; the singular regime is near-coincident
+  rows, which block 0 does not produce (tokens are equal or independent).
+
+**Remark (heuristic, literature from memory, to check before citing).** With β = 1, α = 1 the scan is the Kaczmarz
+iteration for S k_t = v_t, and with β < 1, α < 1 leaky NLMS. D4 is the "independence assumption" of adaptive
+filtering. Exact moment analyses of LMS with correlated inputs are known only with a state that grows with the
+memory (I recall Douglas and Pan's "exact expectation analysis"); I know of none in bounded dimension.
+
+**What is not proved.** That no T-independent-dimensional exact formula exists. I have no formal model of
+"dimension" in which to prove it; Th. 2c–d, 3 and 4 are the proved parts.
+
+### 2.4 Exact cases (all **proved**)
+
+1. Position 0 (Theorem 4), for any key and query law, given the law of c.
+2. Independent isotropic keys (D4, given).
+3. **Markov keys on the sphere.** Let (k_t) be a Markov chain on S^{d−1} with rotation-equivariant transitions and
+   uniform marginals, m_t := E[cos²(k_t, k_{t+1})], scalar deterministic gates. For u = u_s^{(t)}, u' = u_{s'}^{(t)}
+   (s, s' ≤ t), E[u u'ᵀ | k_t] = a_t I + b_t k_t k_tᵀ, with the 2-dimensional linear recursion
+   ã = a_t + b_t(1 − m_t)/(d−1), b̃ = b_t(d m_t − 1)/(d−1), a_{t+1} = α²ã, b_{t+1} = α²((1−β)²(ã + b̃) − ã).
+   Proof: u^{(t)} ⟂ k_{t+1} given k_t; the reversed transition is equivariant, so E[k_tk_tᵀ | k_{t+1}] =
+   m k_{t+1}k_{t+1}ᵀ + ((1−m)/(d−1))(I − k_{t+1}k_{t+1}ᵀ); then (I − βkkᵀ)(ãI + b̃kkᵀ)(I − βkkᵀ) = ãI + ((1−β)²(ã+b̃) − ã)kkᵀ. ∎
+   m = 1/d recovers D4's λ = 1 − β(2−β)/d (trace: (da + b) ↦ α²(da + b)(1 − β(2−β)/d)). Not checked numerically. A
+   Gaussian AR(1) key is **not** of this class after normalisation (its norm is part of the Markov state; the
+   recursion then acts on two functions of one scalar, a 1-D transfer operator per position).
+4. The gate (D1), the query in the pre-norm Gram (D2), the value norm given C (D3): given.
+
+### 2.5 What blocks the rest, and the next lemma
+
+- Blocker: correlated keys at fixed d make the erasure operators (I − β_r k_r k_rᵀ) dependent on the state they act on;
+  the dependence runs through all earlier keys unless the keys are Markov. At d = 64 with horizon 1/(1−α₀) ≈ 11
+  positions this is an O(horizon/d) ≈ 0.1–0.2 effect on top of an O(1) fixed-d effect in Q (mean cosine 0.12 against
+  fluctuation 0.125, givens), so it cannot be dropped.
+- Blocker for any chaos closure like Theorem D: the taps are shared by all rows (canonical correlation 1), the zeroth
+  and first chaos do not vanish, and the symmetry is S_d, so the coefficient arrays do not collapse to T × T. Sampling
+  them is the likelihood-ratio expansion of a coupled Gaussian law in 3dT dimensions: no gain over shared draws.
+- **Most valuable next lemma:** the *local* Lipschitz bound of §3.4 for the delta block away from coincident rows
+  (it decides whether a sampled per-layer certificate survives three delta blocks), before any further search for a
+  closed form.
+
+## 3. Target 2: error through depth
+
+Stream kernels: Σ^{l+1} = Σ^l + 𝒴_l(N(Σ^l)), N(Σ)_{rr'} = Σ_{rr'}/√(Σ_{rr}Σ_{r'r'}), l = 0..M−1 over sub-blocks (mixer, MLP),
+exact in class 𝒫 because each branch ends in a fresh matrix. Let 𝒞 be the correlation matrices.
+
+### 3.1 Theorem L (**proved**)
+
+Assume for each l: ‖𝒴_l(C) − 𝒴_l(C')‖_max ≤ Λ_l‖C − C'‖_max on 𝒞, and 𝒴_l(C)_{rr} ≥ y_l ≥ 0. Let the computed
+sequence satisfy Σ̃^{l+1} = Σ̃^l + 𝒴_l(N(Σ̃^l)) + E_l with ‖E_l‖_max ≤ e_l and N(Σ̃^l) ∈ 𝒞. With δ_l := ‖Σ̃^l − Σ^l‖_max,
+σ_l := min_r Σ^0_{rr} + Σ_{j<l} y_j, and δ_l < σ_l:
+
+  δ_{l+1} ≤ (1 + 2Λ_l/(σ_l − δ_l)) δ_l + e_l,  ‖N(Σ̃^M) − N(Σ^M)‖_max ≤ 2δ_M/(σ_M − δ_M).
+
+If the computed diagonals are exact (a block whose output variance is known in closed form), 2 becomes 1.
+Proof. Lemma N: for symmetric Σ, Σ̃ with diagonals s, s̃ ≥ s_* > δ and |Σ_{rr'}| ≤ √(s_r s_{r'}),
+|N(Σ̃) − N(Σ)|_{rr'} ≤ |Σ̃ − Σ|_{rr'}/√(s̃_r s̃_{r'}) + |√(s_r s_{r'}/(s̃_r s̃_{r'})) − 1| ≤ 2δ/(s_* − δ). Then
+δ_{l+1} ≤ δ_l + Λ_l‖N(Σ̃^l) − N(Σ^l)‖ + e_l, and Σ^l_{rr} ≥ σ_l. ∎
+
+Corollaries (first order in δ; all **proved**):
+- **Power law, not exponential.** If Λ_l ≤ γ y_l, then Π_{j>l}(1 + 2Λ_j/σ_j) ≤ (σ_M/σ_{l+1})^{max(1, 2γ)} (Bernoulli), so a
+  layer-l error e_l reaches the final normalised kernel as at most (2/σ_M)(σ_M/σ_{l+1})^{max(1,2γ)} e_l.
+- **No compounding iff 2γ ≤ 1:** then the final error is at most 2 Σ_l e_l/σ_{l+1}, a sum of relative per-layer errors.
+- **Depth-uniform under 1/M branch variance** (α = ½ residual scaling): Λ_l = Λ̄/M, and the factor is at most
+  exp(2Λ̄/σ_0) for every depth.
+- A chain without the skip has Π Λ_l. The skip is what turns Λ into 1 + 2Λ/σ.
+
+### 3.2 The target as stated is false (**proved**; **numerical**)
+
+Counterexample. Blocks that pool each sequence uniformly over T positions through a fresh matrix:
+𝒴(C)_{(a,t),(a',t')} = T⁻² Σ_{s,s'} C_{(a,s),(a',s')}, with Λ = 1 exactly. Start from Σ^0 = I plus c₀ on all cross-sequence
+entries. Then the normalised cross-sequence correlation after M blocks is c₀ 2^M (1 − O(2^M/T)):
+1.9995, 3.997, 7.98, 15.9, 31.7, 62.6, 122, 234 for M = 1..8 at T = 4096. So the M-block kernel map has max-norm
+Lipschitz constant ≈ 2^M: no bound on a pre-norm block's kernel map can avoid compounding in general. Here y_l ≈ 2^l/T,
+so γ = Λ/y is huge, and Theorem L's factor 1 + 2Λ/σ = 3 against the true 2 shows its form is sharp up to the constant
+in front of Λ/σ (between 1 and 2).
+
+### 3.3 Sharper block constants
+
+- **Softmax attention, unit-diagonal perturbations (proved):** Λ ≤ 1 + (3 + m)θ², and 1 + 3θ² on the diagonal, where
+  m := E max_s |k_s|²/(dσ_k²) (≈ 1.6 at T = 32, d = 64 by the givens' Laurent–Massart estimate). T6 had 1 + 10θ²(1 + m).
+  Proof. Interpolate Ĉ + εΔ, Δ_{ii} = 0, ‖Δ‖_max = δ. (i) Value slot: |E pᵀΔp'| ≤ δ. (ii) Keys' law, by Price given
+  the queries: the (r, r) term is ½G_{rr} Σ_s w_s Σ_{ij}Δ_{ij}∂²_{ij}p_s with w = Ĉp'; since Σ_{ij}Δ_{ij}∂²_{ij}p_s = 2p_s(pᵀΔp − (Δp)_s), it
+  equals −G_{rr} Cov_p(w, Δp), and |Cov_p(w, Δp)| ≤ ¼ osc(w) osc(Δp) ≤ δ. The cross term is
+  G_{rr'} E_{p⊗p'}[Ĉ̃_{ss'} Δ_{ss'}] with Ĉ̃ doubly centred, at most |G_{rr'}|δ. Mean: (E G_{rr} + E G_{r'r'} + E|G_{rr'}|)δ ≤ 3θ²δ.
+  (iii) Queries' law, given the keys: only Δ_{rr'} enters (Δ_{rr} = 0), giving σ_q²Δ_{rr'} E_{p⊗p'}[Ĉ̃_{ss'} K_{ss'}] ≤ θ² m δ, and 0
+  for r = r'. ∎ The covariance forms are the referee's "remove the shift direction".
+- **Entrywise blocks (MLP, SwiGLU; proved):** Λ = κ'(1), since a dual kernel has non-negative power-series
+  coefficients. For SwiGLU κ(ρ) ∝ ρ κ_silu(ρ), so Λ/y = 1 + κ_silu'(1)/κ_silu(1) > 1: γ > ½ already for the MLP.
+- **QK-norm, RoPE:** not derived (**heuristic**: the same form with θ² → τ²d/(d−2) plus O(τ/√d) terms from the
+  normalisation's curvature).
+- **Delta block:** no uniform constant (Theorem 4); ≥ 18·(∂ϱ/∂Ĉ) near coincident position-0 rows.
+
+### 3.4 What this gives the demos, and what would work
+
+With Λ ≈ 5.6 and σ_l between 1 and a few units over 8 sub-blocks, Π(1 + 2Λ_l/σ_l) is of order 10⁴–10⁶ (**heuristic**:
+the σ_l were not evaluated, no derivation was run): Theorem L with worst-case constants is still vacuous, as T6 was.
+The counterexample shows that pooling blocks attain a factor 2 per block, so the form cannot be improved in general.
+A usable certificate must be **local**: Theorem L holds verbatim with Λ_l replaced by the Lipschitz constant of 𝒴_l
+on the ball of radius 2δ_l/(σ_l − δ_l) around the computed kernel. For softmax the proof above gives it in computable
+per-row form: the keys' term is G_{rr}|Cov_p(Ĉp', Δp)| ≤ G_{rr} sd_p(Ĉp') δ, and sd_p(Ĉp') is small when the kernel's
+columns vary little over a row's keys (the common-mode regime of the stream after the first blocks). **Next lemma:**
+a per-row-pair bound Λ_loc ≤ 1 + θ² E[G(sd_p + sd_{p'} + …)] with the statistics estimated from the same draws, and
+the same for the delta block away from coincident rows. Until then every through-depth bound is a statement, not a
+certificate. This replaces neither the randomised multilevel nor the Richardson estimates of the givens.
+
+## 4. Target 3: RoPE in Theorem D (**proved**; **numerical**)
+
+Rotate-half RoPE (`torch_ops.rope`): plane p pairs coordinates (p, p + d/2), angle ω_p·position, ω_p = base^{−2p/d}.
+Write x^p := x_p + i x_{p+d/2}. The score is S_{ts} = Re Σ_p conj(q_t^p) k_s^p e^{iω_p(s−t)}/√d. QK-norm commutes with the
+rotation, so everything below holds with it.
+
+**Invariance.** The score map is invariant under (q, k_·) ↦ (Uq, Uk_·) for every U in the torus of per-plane
+rotations, for any frequencies, and so is the Gaussian law. Hence each expected second derivative of p_s is
+plane-block-diagonal with 2 × 2 blocks commuting with rotations: a complex number per plane for q–k and k–k, a real
+one for q–q.
+
+**Theorem D-RoPE.** With the per-row arrays, in the *unrotated* fields the head actually draws,
+
+  t^p_{r,s·} := E[p_s q^p conj(k^p_·)] Ĉ_𝒦⁻¹ / (2Ĉ_tt) ∈ ℂ^T,  x^p_{r,s} := E[p_s(|q^p|²/2 − Ĉ_tt)]/Ĉ_tt² ∈ ℝ,
+  w^p_{r,s} := Ĉ_𝒦⁻¹ (½E[p_s k^p k^{p*}] − E[p_s] Ĉ_𝒦) Ĉ_𝒦⁻¹ ∈ ℂ^{T×T} (Hermitian),  p = 1..d/2,
+
+  Y_{rr'} = Ā_rᵀ Ĉ Ā_{r'} + Y⁽³⁾_{rr'} + R_{rr'},  |R_{rr'}| ≤ ρ*⁵ √(E_r E_{r'}),
+
+  Y⁽³⁾_{rr'} = 2 Σ_p Re[ Ĉ_{tt'} Σ conj(t^p_{sj}) Ĉ_{ss'} Ĉ_{jj'} t'^p_{s'j'} + ½ Ĉ_{tt'}² Σ x^p_s Ĉ_{ss'} x'^p_{s'} + ½ Σ conj(w^p_{s,ij}) w'^p_{s',i'j'} Ĉ_{ss'} Ĉ_{ii'} Ĉ_{jj'} ].
+
+Proof. Theorem D's proof with the torus in place of O(d). Stein: E[p_s q^{(p)} k_i^{(p)ᵀ}] = Ĉ_tt Σ_j M^{(p)}_{sj} Ĉ_{ji}; the
+rotation-scaling aI + bJ corresponds to a + ib, and q kᵀ projects to ½ q^p conj(k^p); tr(MᵀM') = 2 Re(conj(m) m'). The
+ordering weights 1 : ½ : ½ and the remainder (Lemma M) are unchanged. ∎
+- Without RoPE, t^p = t for all p and 2 Σ_p = d: Theorem D.
+- The phases live inside the row's own moments. In the row frame κ_j := R_{j−t}k_j the coefficient is
+  τ^p_{sj} = t^p_{sj} e^{−iω_p(j−t)}, and to leading order in 1/d, τ^p_{sj} = E J_{sj}/√d for every p, which gives the givens'
+  heuristic factor γ((t−j) − (t'−j')), γ(Δ) = (2/d) Σ_p cos(ω_pΔ). The exact statement needs no γ.
+- Under QK-norm x^p ≠ 0 per plane (only Σ_p x^p = 0): RoPE makes p depend on the plane magnitudes |q^p|.
+- Cost: the t-array grows by d/2 complex planes: N·T²·d/2 complex numbers (4.3 GB in complex64 at N = 16384), and the
+  contraction to 3B²T⁴·d/2 ≈ 6·10¹². Planes with ω_pT ≪ 1 are close but not equal; pooling them is an approximation.
+
+**Numerical** (`hard3_rope.py`: d = 4, ω = (1, 0.37), T = 3, cross-sequence, 1.5·10⁶ draws): Y = 0.033105 ± 5.7e-5,
+chaos 1 = 0.025024, chaos 1+3 = 0.033024, residual 8e-5. Pooling the planes into one real t gives 0.00602 for the
+leading term against 0.00794: the plane structure is not optional.
+
+## 5. Target 4: the backward (Jacobian-Gram) operator
+
+𝒯^l of `kappaexact-fable.txt` §3.1 composes per-block maps. For a block y = W_o F(W_φ z)_φ with a head map F of the
+fields φ ∈ {q, k, v, gates}, a tangent dz with coordinate kernel X independent of the forward fields gives tangent
+fields with kernel σ_φ²X, independent of the forward ones (class 𝒫). Hence (**proved**, chain rule and independence):
+
+  𝒯_block(X)_{rr'} = Σ_φ σ_φ² Σ_{b,k} X_{bk} Θ^φ_{rb,r'k},  Θ^φ_{rb,r'k} := E⟨∂F_r/∂φ_b, ∂F_{r'}/∂φ_k⟩/d_v.
+
+### 5.1 Theorem B (**proved** given Lemma M; **numerical**)
+
+For F ∈ L² with square-integrable weak derivatives, Θ^φ_{rb,r'k} = Σ_{m≥0} (1/m!) ⟨E∇^{m+1}F_r[φ_b], Ĉ^{⊗m} E∇^{m+1}F_{r'}[φ_k]⟩,
+with remainder after order M at most ρ*^{M+1} √(e_{r,b} e_{r',k}), e_{r,b} := E|∂_{φ_b}F_r|² − Σ_{m≤M} ‖(∂_{φ_b}F_r)_m‖².
+Equivalently: **𝒯_block(X) is the forward chaos series with X put in one covariance slot at a time**, i.e. the
+derivative of the decoupled-copies kernel Ỹ(C^×) := E[F_r(copy 1) F_{r'}(copy 2)] in the cross-copy covariance at
+C^× = Ĉ (Price).
+Proof. Lemma M applied to the pair (∂_{φ_b}F_r, ∂_{φ_k}F_{r'}), and E∇^m(∂F) = E∇^{m+1}F. ∎
+
+**Attention (softmax, QK-norm, RoPE).** With §4's arrays:
+
+  𝒯(X)_{rr'} = Ā_rᵀ X Ā_{r'} + 2 Σ_p Re[ X_{tt'} Σ conj(t)ĈĈt' + Ĉ_{tt'} Σ conj(t) X_{ss'} Ĉ_{jj'} t' + Ĉ_{tt'} Σ conj(t) Ĉ_{ss'} X_{jj'} t'
+      + Ĉ_{tt'}X_{tt'} Σ xĈx' + ½Ĉ_{tt'}² Σ x X x' + ½ Σ conj(w) w' (XĈĈ + ĈXĈ + ĈĈX) ] + R,
+
+the three slots being the query's (tt'), the value's (ss') and the key's (jj'). The remainder is of order ρ*⁴.
+**No new per-row moment is needed.** The value path alone is E[pᵀXp'], the forward map with X in the value slot.
+- GQA does not change 𝒯 (**proved**): W_o is fresh per query head, so the tangent Gram is again a sum of same-head
+  terms, each with its own kv head. What changes is the gradient covariance of `wk`, `wv` themselves (four same-head
+  terms per kv head). This corrects the givens' "it changes the backward pass": it changes those two groups' own
+  statistics, not the operator.
+- As in the forward, same-sequence blocks converge slowly and should be sampled per sequence (Jacobian products of
+  softmax are bounded); cross-sequence blocks use the series.
+- **Numerical** (`hard3_rope.py`, RoPE, random X): 𝒯(X) = 0.11421 ± 1.9e-4 direct; chaos 1 = 0.07026; chaos 1+3 =
+  0.11338; residual 8e-4 (0.7%, 4.5 se: the chaos-5 term). Slot by slot: value 0.00390 vs 0.00369, key 0.00549 vs
+  0.00525, query 0.03456 vs 0.03405.
+- Closure question: the same answer as the forward. Not closed; a series in the row correlation, convergent for every
+  score scale; the single-row moments are irreducible in the givens' sense (N1–N3).
+
+### 5.2 The delta rule
+
+- Structure: the formula above with F the head map of §1, fields q, k, v, β, α (the gate integrates out as in D1,
+  with κ_σ and its derivative). Applied without forming Θ: draw tangent fields with kernel X, push them through the
+  head (a JVP), accumulate the Gram; the adjoint by a VJP from a backward field with kernel Π^{l+1}.
+- Closure: none, for the reasons of §2.5; Theorem B's series exists conditionally on the taps but is not usable.
+- **The position-0 block is singular in ε (proved for o_0 = β c v_0 with c of continuous density; numerical
+  constant).** The q- and k-paths at t = 0 move only c, and the output norm removes everything but the smoothed sign:
+  E|∂ô_0/∂c|²/d = E g_ε'(c)² = (3π/8) f_c(0) ε'^{−1/2}. At the demo's ε this is ≈ 1.2·10³ per unit variance of dc, against
+  ≈ d/(t+1) for a regular position (**heuristic** estimate of 1/|c_t|²): the position-0 q/k entries of Θ are tens of
+  times the others, proportional to ε^{−1/2}, with log(1/ε) at position 1.
+- It is heavy-tailed over heads: sd/mean of g_ε'(c)² is ≈ 7 at ε' = 10⁻⁵ (**numerical**) and grows like ε'^{−1/4}. So the
+  heads → ∞ value of this block needs ≈ 5·10³ (head, sequence) draws per entry for 10%, and at the proxy (4 heads) the
+  executed gradient through position 0 is dominated by the ≈ 2% of (head, sequence) pairs with |c| ≲ √ε'.
+- Consequence for `tok.weight` on a hybrid side: Π⁰ contains this block, so the limit κ depends on
+  `OUTPUT_NORM_EPS` at leading order and is not close to the proxy's. **Heuristic** as a statement about κ (I did not
+  propagate it through Theorem S); the block's law is proved.
+
+## 6. Target 5: engine spec
+
+One new object, as the referee says: a **head-particle law** carried op by op from the fresh input matrices to the
+fresh output matrix, with three backends. All return `Num(v, e)` and a `Stated`; none is exact.
+
+| Segment | Forward kernel | Backward 𝒯 | Per-layer error | Cost at B = 256, T = 32, d = 64 |
+|---|---|---|---|---|
+| Attention (QK-norm, RoPE, GQA) | per-sequence moments + Theorem D-RoPE | Theorem B, same arrays | empirical Bernstein (per sequence) + ρ*⁵√(E_rE_{r'}) forward, ρ*⁴ form backward | B·V·(T²d + T³) + 3B²T⁴d/2 ≈ 2.5·10¹² + 6·10¹² |
+| Delta mixer (GDN, KDA) | shared draws of V_h heads on all N rows; D1 exact | JVP / VJP on the same draws | forward: empirical Bernstein, integrand in [−1, 1], union over N² entries; backward: unbounded at t ≤ 1 | per head ≈ 194·N·R + N²d ≈ 7·10¹⁰ (R = rank of the factor of Ĉ); 7·10¹⁴ at V_h = 10⁴, entry sd ≈ 1.5·10⁻³ |
+| MLP, norms, embedding, readout | existing closed forms | existing | quadrature | negligible |
+
+Through depth: Theorem L's recursion evaluated numerically with each block's Λ where one is proved (softmax, MLP);
+where none is (QK-norm, RoPE, delta), the result carries `uncertified through depth`. With today's constants this
+is every arm (d) quantity.
+
+**Arm (d) (matched groups `out.weight`, `norm.weight`, `tok.weight`, both pairs):**
+- `out.weight` and `norm.weight`, **dense → gdn and dense → kda: computable** as stated estimates. Dense side:
+  4 × (attention, MLP). Hybrid side: 3 × (delta, MLP) then (attention, MLP). Both then use Theorem O and §3.2(i) of
+  `kappaexact-fable.txt` (exact given Ĉ^L), with the referee's radial rule for `norm.weight`. The kernel state is K-free,
+  so `KAPPA_PARTICLE_BIAS`'s K/N = 6.14 does not apply to it.
+- KDA at init in the limit is GDN with the constant decay α₀ (§1): the kda pair needs no extra machinery, and its
+  f_down randomness does not enter these three groups (referee §1).
+- `tok.weight`, **dense side: computable** (Theorem B). **Hybrid side: keep refused**, with the reason of §5.2 (the
+  position-0 block ∝ ε^{−1/2}, heavy-tailed, far from the 4-head proxy). So `tok.weight`'s ratio stays undetermined in
+  both pairs.
+- **Stays refused:** an exact (sampling-free) kernel through `delta_rule.py:1048` and `:1094`; any certified
+  through-depth bound; `linear.py:760` (KDA after `f_down`'s step).
+- New statements: `HEAD_CHAOS_CLOSURE` (givens) extended to RoPE and to 𝒯; `HEAD_LAW_SAMPLED` (delta: sampled kernel,
+  per-layer Bernstein bound, V_h); `KERNEL_DEPTH_UNCERTIFIED`; and for the delta mixer's backward,
+  `OUTPUT_NORM_EPS_SINGULAR` (the Jacobian-Gram at positions 0 and 1 is not ε-uniform).
+- Refusal text `delta_rule.py:1048` ("dimension ≥ 2 d_k P"): right for the shipped head, whose law is only
+  S_d-invariant. For rotation-invariant q, k the count is the Gram's (Th. 2b). The statement about cubature stands.
+- The sampled delta kernel fed to the next layer has a nested bias O(1/V_h), as in the givens (§6 of
+  `kappaexact-fable.txt`); nothing here removes it.
+
+## 7. Lean plan
+
+| Result | Lemmas | Repo / Mathlib |
+|---|---|---|
+| Th. 1 | unit-lower-triangular solve of the write system; induction on t | `claims.DELTA_RULE_UNROLL` and its generated statement (scalar decay); the channel-decay version is new, finite algebra |
+| Th. 2c | coefficient extraction of a polynomial in β | `MvPolynomial` coefficients; small |
+| Th. 3 | Γ functional equation; a 1-periodic function with a limit is constant; poles of Γ | Mathlib `Real.Gamma`, `Complex.Gamma` (poles, recurrence); uniqueness of asymptotic series is the only real work |
+| Th. 4 | ∫ ε²(c²+ε)⁻³ dc = 3π/(8√ε); continuity of the density at 0; arcsine law for sign products | Mathlib has the arcsine/orthant integral? not checked; `Proofs/SignStein.lean` (names only inspected) has sign identities |
+| §2.4 (3) | equivariant matrix functions of one unit vector are span{I, kkᵀ} | Mathlib sphere measure, `Matrix` algebra; small |
+| Th. L, Lemma N | max-norm algebra, Bernoulli's inequality, a product recursion | `Proofs/Lipschitz.lean` (`lipschitz_residual_product_identity_holds`, `lipschitz_stack_recurrence_identity_holds`: names only inspected); likely a direct reuse of the product recursion |
+| §3.2 | explicit 3-number recursion | `norm_num` / `decide` on rationals |
+| §3.3 softmax | Price / Gaussian interpolation; Grüss bound \|Cov\| ≤ ¼ osc·osc | new multivariate interpolation lemma (also needed by the givens' T2, T6) |
+| Th. D-RoPE | commutant of the plane torus; Stein; complex form of rotation-scalings | new; finite algebra on top of Theorem D's proof |
+| Th. B | Lemma M for a pair of derivatives; E∇^m(∂F) = E∇^{m+1}F | Lemma M is the givens' main cost (Hermite basis not in Mathlib to my knowledge) |
+
+First statement to formalise: Theorem L with Lemma N. It is elementary, it is what every per-layer certificate
+needs, and its hypotheses (Λ_l, y_l, e_l) are the interface the kernel backends must fill.
+
+## 8. Tie to the shipped engine
+
+- Verifies: the refusals at `delta_rule.py:1048` and `:1094` as statements about closed forms (§2.3), with a corrected
+  dimension; `chunked_delta_rule`'s system and `_scan` as the same compact form (Th. 1); the referee's reading that
+  KDA's init decay is constant in the Engine limit.
+- Replaces: T6's constant (≈ 28 → ≈ 5.6) and the hope for a non-compounding block constant (false; Th. L and the
+  local form instead); the givens' heuristic RoPE factor by exact plane coefficients; "the backward operator is not
+  derived" by Theorem B for attention.
+- New findings for `docs/findings.md` if confirmed on the engine: the delta mixer's kernel map is a sign kernel at
+  position 0 and its Jacobian-Gram there scales like `OUTPUT_NORM_EPS`^{−1/2}; the 1/d_k series around `_KernelRead`'s
+  scan diverges.
+
+## 9. Open, in order of value
+
+1. Local Lipschitz bounds (§3.4) for softmax and for the delta block away from coincident rows: the only route to a
+   through-depth certificate.
+2. Measure, on the shipped mixer, the position-0 share of the delta mixers' gradient energy at the proxy against
+   §5.2's law (a seconds-long numpy check on one head law; not done here).
+3. Λ for QK-norm with RoPE.
+4. A sharper remainder for 𝒯 (the chaos-5 term is 0.7% in the check, the bound is far looser).
+5. Whether GDN's random scalar decay (an exponential functional of a Gaussian path) admits a closed Laplace
+   transform inside Th. 1; it would remove T of the sampled dimensions.
+6. The literature check of the Kaczmarz / LMS remark.
