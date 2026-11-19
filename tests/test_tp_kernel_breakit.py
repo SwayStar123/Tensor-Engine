@@ -9,6 +9,7 @@ import pytest
 from scipy import integrate, special
 
 from tensor_engine import ADAM, SGD, Graph, Mono
+from tensor_engine.errors import LimitRefusal
 from tensor_engine.tp.kernel import ExactGain, first_order_gains
 from tensor_engine.tp.law import IDENTITY, Family, Gauss, Law, Num, Term, activation
 
@@ -18,13 +19,19 @@ from .test_tp_kernel_attention import _recursion
 from .test_tp_kernel_executed import BLOCK, BLOCKS, SEEDS, WIDTH, _executed_blocks, _extrapolated, _miss
 
 
-def _assert_exact_and_executed(build, optimizer, executed: set, particles: frozenset = frozenset()):
-    """Exactly the groups ``executed`` | ``particles`` get an exact a: each of ``executed`` within the
+def _assert_exact_and_executed(build, optimizer, executed: set, particles: frozenset = frozenset(),
+                               unpaired: dict | None = None):
+    """Exactly the groups ``executed`` | ``particles`` | ``unpaired`` get an exact a: each of ``executed`` within the
     1/n-extrapolated executed a's band (paired over blocks), each of ``particles`` within the paired band of kappa's
-    particle a over the first `REPLICAS` draws (`test_tp_kernel`)."""
+    particle a over the first `REPLICAS` draws (`test_tp_kernel`); kappa's particle runs of each of ``unpaired``
+    (group -> reason) are refused with that reason, so they validate nothing."""
+    unpaired = unpaired or {}
     model = _model(build(), optimizer, MLP_BASE)
     found = first_order_gains(model, optimizer, **PROBE, replicas=SEEDS)
-    assert {h for h, v in found.items() if isinstance(v, ExactGain)} == executed | particles, found
+    assert {h for h, v in found.items() if isinstance(v, ExactGain)} == executed | particles | set(unpaired), found
+    for h, why in unpaired.items():
+        with pytest.raises(LimitRefusal, match=why):
+            _particles(model, optimizer, h)
     for h in executed:
         blocks = np.array(found[h].per_replica).reshape(BLOCKS, BLOCK).mean(axis=1)
         small = _executed_blocks(build, optimizer, h, WIDTH) - blocks
@@ -73,19 +80,25 @@ def norm_cancelled_on_one_position() -> Graph:
     return g
 
 
+MOVED = "ln@0: its mean square is zero at init .*, and the step moves it"
+
+
 @pytest.mark.slow
-@pytest.mark.parametrize("optimizer, particles", [(ADAM, frozenset()), (SGD, frozenset({"W_v", "ln"}))],
+@pytest.mark.parametrize("optimizer, particles, unpaired",
+                         [(ADAM, frozenset(), {}), (SGD, frozenset({"ln"}), {"W_v": MOVED})],
                          ids=["adam", "sgd"])
-def test_a_norm_cancelled_on_some_rows_is_not_zero_on_the_others(optimizer, particles):
+def test_a_norm_cancelled_on_some_rows_is_not_zero_on_the_others(optimizer, particles, unpaired):
     """`norm._kernel_scaled` read a statistic cancelled on any row as an exactly zero output on every row, so the
     readout's gradient factor lost the norm's unit-RMS output on positions 1.. (Adam's unembed a too large: its step's
     entry variance misses those rows' share; 1.60 against the executed 1.33, 4.7 standard errors); and its backward
     refused every group upstream, though on a cancelled row (eps at the statistic's order) the first derivative is
-    g / sqrt(eps). SGD's W_v and ln against the particles: their a's batch scatter exceeds its mean, so a block of
-    `BLOCK` seeds can have E[a] <= 0, where `kappa.executed` has no quadratic optimum and refuses. Refused: W_q, W_k
+    g / sqrt(eps). SGD's ln against the particles: its a's batch scatter exceeds its mean, so a block of
+    `BLOCK` seeds can have E[a] <= 0, where `kappa.executed` has no quadratic optimum and refuses; W_v's particle runs
+    are refused (the limit reads its step as moving the cancelled row's statistic: `LimitModel.record_reach`), so its
+    exact a is checked against nothing here. Refused: W_q, W_k
     (a -> 0, attend's placeholder); Adam's ln (its factor g y is not Gaussian) and W_v (its sign gain's Gram sums
     1 / sqrt(eps)-sized terms, eps the machine's, that cancel across rows of repeated tokens beyond its rounding)."""
-    _assert_exact_and_executed(norm_cancelled_on_one_position, optimizer, {"embed", "unembed"}, particles)
+    _assert_exact_and_executed(norm_cancelled_on_one_position, optimizer, {"embed", "unembed"}, particles, unpaired)
 
 
 def bias_on_a_split_axis() -> Graph:
