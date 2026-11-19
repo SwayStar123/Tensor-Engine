@@ -1,6 +1,8 @@
 import json
 import math
+from copy import deepcopy
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -242,17 +244,46 @@ def draw_shifts(rng, rho, seeds=OPTIMUM_SEEDS):
     return rng.multivariate_normal(np.zeros(3), equicorrelated(rho, 3), size=seeds)
 
 
+def _analyse_optimum(record, reps, controls=None):
+    """Run the real analysis and record its zero-drift fixed gate counts."""
+    calls = []
+    gate_counted = coupled_optimum.gate_counted
+
+    def counted(cube, grid, widths, reps, seed=0, slope=0.0, test="fixed"):
+        if slope != 0.0 or test != "fixed":
+            return gate_counted(cube, grid, widths, reps, seed, slope, test)
+        losses = cube.copy()
+        settings = (tuple(grid), tuple(widths), reps, seed)
+        found = gate_counted(cube, grid, widths, reps, seed, slope, test)
+        calls.append((losses, settings, deepcopy(found)))
+        return found
+
+    with patch.object(coupled_optimum, "gate_counted", counted):
+        result = coupled_optimum.analyse(record, reps=reps, controls=controls, pipeline_reps=PIPELINE_REPS)
+    return result, calls
+
+
+def _recorded_gate_count(calls, record, design, skip=0):
+    losses = record["designs"][design]["losses"]
+    expected = np.array([[losses[str(w)][str(x)][skip:] for x in GRID] for w in coupled_optimum.WIDTHS])
+    (call,) = [call for call in calls if np.array_equal(call[0], expected)]
+    _, settings, found = call
+    assert settings == (tuple(GRID), tuple(coupled_optimum.WIDTHS), PIPELINE_REPS, 0)
+    return found
+
+
 @pytest.fixture(scope="module")
 def optimum_case():
     rng = np.random.default_rng(0)
     shifts = {design: draw_shifts(rng, rho) for design, rho in RHO.items()}
-    return shifts, coupled_optimum.analyse(optimum_record(shifts), reps=REPS, pipeline_reps=PIPELINE_REPS)
+    result, calls = _analyse_optimum(optimum_record(shifts), REPS)
+    return shifts, result, calls
 
 
 def test_optimum_jackknife_is_exact_for_a_linear_statistic(optimum_case):
     """The seed-mean curve's vertex is the mean of the per-seed vertices (one curvature), a linear statistic: its
     delete-one-seed jackknife variance is the sample variance over n, exactly."""
-    shifts, result = optimum_case
+    shifts, result, _ = optimum_case
     for design, s in shifts.items():
         mean_curve = result["designs"][design]["mean_curve"]
         np.testing.assert_allclose(mean_curve["vertex_variance"], s.var(axis=0, ddof=1) / len(s), rtol=1e-6)
@@ -276,7 +307,8 @@ def test_optimum_jackknife_slope_variance_matches_replicates():
 def test_optimum_reduction_and_count(optimum_case):
     """With equal weights the slope contrast has Σc = 0: its variance is (1 − ρ) of the independent design's, and the
     mean's SD²(1 − ρ) / 2 / n for the known per-seed covariance."""
-    shifts, result = optimum_case
+    shifts, result, calls = optimum_case
+    record = optimum_record(shifts)
     for other in ("independent", "registered"):
         factor = (1 - RHO[other]) / (1 - RHO["coupled"])
         assert result["reduction"][f"{other}/coupled"] == pytest.approx(factor, abs=sampling_bound(OPTIMUM_SEEDS, factor))
@@ -284,15 +316,13 @@ def test_optimum_reduction_and_count(optimum_case):
         mean_curve = result["designs"][design]["mean_curve"]
         assert mean_curve["slope_variance"] == pytest.approx(SD**2 * (1 - rho) / 2 / OPTIMUM_SEEDS,
                                                              rel=variance_bound(OPTIMUM_SEEDS))
-        cube = coupled_optimum.losses_cube(optimum_record(shifts), design)
-        assert result["designs"][design]["gate"] == coupled_optimum.gate_counted(
-            cube, GRID, coupled_optimum.WIDTHS, PIPELINE_REPS)
+        assert result["designs"][design]["gate"] == _recorded_gate_count(calls, record, design)
 
 
 def test_optimum_calibration_is_at_level(optimum_case):
     """The per-seed TOST's t is exact at the tolerance, so its rate there is the level; the gate's pipeline holds its
     level at ±τ (fixed) and 0 (falls) at every count it is run at, and fires at drift 0 at its count."""
-    _, result = optimum_case
+    _, result, _ = optimum_case
     assert set(result["calibration"]) == {"registered", "coupled"}
     bound = rate_bound(coupled_optimum.CALIBRATION_LEVEL, REPS)
     for design, found in result["calibration"].items():
@@ -321,10 +351,11 @@ def test_optimum_divergence_and_edge_minima_are_reported_apart():
     losses["64"][str(GRID[-1])][1] = float("inf")
     for x in GRID:    # seed 2's curve at width 128 falls with lr: its minimum is the grid edge, nothing diverged
         losses["128"][str(x)][2] = 5 - x
-    result = coupled_optimum.analyse(record, reps=1, pipeline_reps=PIPELINE_REPS)["designs"]["coupled"]
+    analysis = coupled_optimum.analyse(record, reps=1, pipeline_reps=PIPELINE_REPS)
+    result = analysis["designs"]["coupled"]
     assert [(f["width"], f["diverged"], f["edge"]) for f in result["failures"]] == [(32, 1, 0), (64, 1, 0), (128, 0, 1)]
     assert result["per_seed"]["excluded"] == 1 and result["mean_curve"]["seeds"] == OPTIMUM_SEEDS
-    text = coupled_optimum.render(coupled_optimum.analyse(record, reps=1, pipeline_reps=PIPELINE_REPS))
+    text = coupled_optimum.render(analysis)
     assert "| coupled | 32 | 1 | 0 |" in text and "same fixed val split" in text
 
 
@@ -382,12 +413,16 @@ TAU = analyze.drift_tolerance("llama")
 @pytest.mark.parametrize("slope", [TAU, -TAU])
 def test_gate_pipeline_holds_its_level_at_the_tolerance(slope):
     """Through the collector at looks of 2 and 8 compared seeds: a drift of ±τ is declared fixed at some look at most
-    at the level, and a flat optimum is not shown falling more often; every draw's truth is in the null (cubics: the
-    extended grid's spline keeps the argmin)."""
+    at the level. The extended grid's spline keeps every draw's truth in the null."""
     shape, widths, reps = cubic_shape((0.0, 0.0, 0.0)), coupled_optimum.WIDTHS, 1000
     rates = coupled_optimum.gate_rates(coupled_optimum.curve_law(widths, shape, slope, iid(widths, 0.05)), reps,
                                        looks=(2, 8))
     assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
+
+
+def test_gate_pipeline_holds_its_level_at_zero_drift_for_falls():
+    """At looks of 2 and 8 compared seeds a flat optimum is shown falling at most at the level."""
+    shape, widths, reps = cubic_shape((0.0, 0.0, 0.0)), coupled_optimum.WIDTHS, 1000
     rates = coupled_optimum.gate_rates(coupled_optimum.curve_law(widths, shape, 0.0, iid(widths, 0.05)), reps,
                                        test="falls", looks=(2, 8))
     assert rates["null"] == 1 and rates["null pass"] <= verdicts.LEVEL + rate_bound(verdicts.LEVEL, reps)
@@ -930,7 +965,8 @@ def optimum_feature_record(dependence, seed, rho=0.5):
 @pytest.fixture(scope="module")
 def optimum_dependent():
     record, controls = optimum_feature_record(2.0, 21)
-    return record, controls, coupled_optimum.analyse(record, reps=1, controls=controls, pipeline_reps=PIPELINE_REPS)
+    result, calls = _analyse_optimum(record, 1, controls)
+    return record, controls, result, calls
 
 
 def quotients(record, design, steps, skip=0):
@@ -944,7 +980,7 @@ def quotients(record, design, steps, skip=0):
 
 
 def test_optimum_difference_counts_are_the_coupling_stats_counts_on_the_evaluation_seeds(optimum_dependent):
-    record, _, result = optimum_dependent
+    record, _, result, _ = optimum_dependent
     z = AXIS
     for steps in (1, 2):
         D, K = quotients(record, "coupled", steps, PILOT)
@@ -955,13 +991,12 @@ def test_optimum_difference_counts_are_the_coupling_stats_counts_on_the_evaluati
 
 
 def test_optimum_gate_and_per_seed_counts_are_the_existing_statistics_on_the_evaluation_seeds(optimum_dependent):
-    record, _, result = optimum_dependent
+    record, _, result, calls = optimum_dependent
     for design in ("independent", "coupled"):
         view = coupled_optimum.losses_cube(record, design)[:, :, PILOT:]
         found = result["combinations"][design, "none"]
         per_seed = coupled_optimum.per_seed_statistics(view, GRID, coupled_optimum.WIDTHS)
-        assert {k: v for k, v in found["gate"].items() if k != "v"} == coupled_optimum.gate_counted(
-            view, GRID, coupled_optimum.WIDTHS, PIPELINE_REPS)
+        assert {k: v for k, v in found["gate"].items() if k != "v"} == _recorded_gate_count(calls, record, design, PILOT)
         assert {k: v for k, v in found["per-seed"].items() if k != "v"} == per_seed["count"]
         assert found["gate"]["v"] is None
         assert found["per-seed"]["v"] == per_seed["slope_variance"]
@@ -979,7 +1014,7 @@ def capped(found):
 
 def test_optimum_controls_cut_the_counts_where_the_vertex_depends_on_them_and_not_otherwise(optimum_dependent):
     """A count past the cap is read as the cap."""
-    _, _, dependent = optimum_dependent
+    _, _, dependent, _ = optimum_dependent
     record, controls = optimum_feature_record(0.0, 22)
     independent = coupled_optimum.combinations(record, {}, controls, 0, PIPELINE_REPS)
     for design in ("independent", "coupled"):
@@ -990,7 +1025,7 @@ def test_optimum_controls_cut_the_counts_where_the_vertex_depends_on_them_and_no
 
 
 def test_optimum_pilot_and_evaluation_seeds_are_disjoint(optimum_dependent, monkeypatch):
-    record, controls, _ = optimum_dependent
+    record, controls, _, _ = optimum_dependent
     cube = coupled_optimum.losses_cube(record, "coupled")
     features = coupled_widths.feature_matrix([controls["designs"]["coupled"][str(w)][str(x)]
                                               for w in coupled_optimum.WIDTHS for x in GRID])
@@ -1009,7 +1044,7 @@ def test_optimum_pilot_and_evaluation_seeds_are_disjoint(optimum_dependent, monk
 
 
 def test_optimum_control_features_are_refused_for_another_record_and_diverged_runs(optimum_dependent):
-    record, controls, _ = optimum_dependent
+    record, controls, _, _ = optimum_dependent
     with pytest.raises(ValueError, match="grid"):
         coupled_optimum.analyse(record, reps=1, controls={**controls, "grid": [0.0]})
     cube = coupled_optimum.losses_cube(record, "coupled")
@@ -1021,7 +1056,7 @@ def test_optimum_control_features_are_refused_for_another_record_and_diverged_ru
 
 
 def test_optimum_nested_prediction_and_tables(optimum_dependent):
-    record, _, result = optimum_dependent
+    record, _, result, _ = optimum_dependent
     nested = result["nested"]
     independent = result["designs"]["independent"]["per_seed"]
     widths = np.array(coupled_optimum.WIDTHS, dtype=float)
@@ -1040,7 +1075,7 @@ def test_optimum_nested_prediction_and_tables(optimum_dependent):
 def test_optimum_cut_is_the_variance_ratio_to_the_baseline(optimum_case):
     """A combination's cut is v_baseline / v against the independent design's per-seed TOST (the gate's bounds have no
     per-seed variance: no v, no information), and the information is tau^2 / v."""
-    _, result = optimum_case
+    _, result, _ = optimum_case
     table = coupled_optimum.render_combinations(result)
     base = result["gate"]["independent", "none", "per-seed"]["v"]
     for design in ("registered", "coupled"):

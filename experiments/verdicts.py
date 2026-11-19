@@ -526,13 +526,18 @@ def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS):
     Level ≤ LEVEL under any divergence (`claims.DRIFT_LEVEL`) given `assumptions.GAUSSIAN_DRIFT_SEEDS`; method: PROTOCOL
     "Gate 2.1, size and power". `NoOptimum` where a width's grid has fewer than 3 points (seed 1 diverged around its
     best): no interpolant to locate an argmin on."""
+    return _optimum_drift(curves, axis, tolerance, levels)
+
+
+def _optimum_drift(curves, axis, tolerance, levels, optima=None):
     if short := [len(grid) for grid, _ in curves if len(grid) < 3]:
         raise NoOptimum(f"a width's grid has {short[0]} point(s): no interpolant")
     z = np.asarray(axis, dtype=float) - np.mean(axis)
     a = z / (z @ z)
     used = np.flatnonzero(a)
     slope_level, gap_level = (float(levels[key] / len(used)) for key in ("slope", "gap"))
-    optima = [point_optimum(grid, table) for grid, table in curves]
+    if optima is None:
+        optima = [point_optimum(grid, table) for grid, table in curves]
     thresholds = {-1: (tolerance,), 1: (tolerance, 0.0)}    # what `drift_verdicts` compares each side's bound with
     bounds = []
     for side in (-1, 1):
@@ -562,10 +567,14 @@ def drift_seeds(look):
 def drift_look(curves, axis, tolerance, look):
     """`optimum_drift` at registered look ``look``'s levels (`drift_levels`); ValueError unless every width holds exactly
     that look's DRIFT_LOOKS seeds (a reading at an unregistered look)."""
+    return _drift_look(curves, axis, tolerance, look)
+
+
+def _drift_look(curves, axis, tolerance, look, optima=None):
     if look not in range(len(DRIFT_LOOKS)) or {len(table) for _, table in curves} != {DRIFT_LOOKS[look]}:
         raise ValueError(f"look {look} with {sorted({len(table) for _, table in curves})} seeds: gate 2.1 reads only its "
                          f"registered looks {DRIFT_LOOKS}")
-    return optimum_drift(curves, axis, tolerance, drift_levels(look))
+    return _optimum_drift(curves, axis, tolerance, drift_levels(look), optima)
 
 
 def differences(losses, reference):

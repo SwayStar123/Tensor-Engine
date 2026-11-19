@@ -3,6 +3,7 @@ import json
 import math
 import os
 from dataclasses import replace
+from functools import cache
 from typing import NamedTuple
 from datetime import timedelta
 from pathlib import Path
@@ -551,26 +552,38 @@ def test_large_lr_divergence_is_recorded(tmp_path, monkeypatch):
     assert final["test_loss"] is None
 
 
+@pytest.fixture(scope="module")
+def distributed_full(tmp_path_factory):
+    """One uninterrupted four-step reference per parallel mode and architecture."""
+    @cache
+    def run(parallel, arch):
+        root = tmp_path_factory.mktemp(f"world2-{parallel}-{arch}")
+        _write_data(root, windows=64)
+        cfg, path = _tiny_config(root, "world2-full", arch, arm="sp", parallel=parallel,
+                                 tokens=4 * 8 * 128, eval_tokens=2 * 128, final_eval_tokens=2 * 128)
+        _train_two_processes(root, path)
+        return root, cfg
+
+    return run
+
+
 @pytest.mark.parametrize("parallel", ["ddp", "fsdp"])
 @pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
-def test_two_process_cpu_matches_single_process(tmp_path, monkeypatch, parallel):
-    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
-    _write_data(tmp_path)
-    evaluation = dict(eval_tokens=2 * 128, final_eval_tokens=2 * 128)   # at least one window per rank
-    _, single_path = _tiny_config(tmp_path, f"single-{parallel}", arm="sp", **evaluation)
-    _, distributed_path = _tiny_config(
-        tmp_path, f"world2-{parallel}", arm="sp", parallel=parallel, **evaluation
-    )
+def test_two_process_cpu_matches_single_process(distributed_full, monkeypatch, parallel):
+    root, full = distributed_full(parallel, "llama")
+    monkeypatch.setenv("RELEASE_ROOT", str(root))
+    single_config = replace(full, name=f"single-{parallel}", parallel="ddp")
+    single_path = root / f"{single_config.name}.json"
+    single_config.dump(single_path)
     assert train_main(single_path) == 0
-    _train_two_processes(tmp_path, distributed_path)
-    assert _records(tmp_path, f"world2-{parallel}", "start")[0]["parallel_runtime"] == parallel
-    single = _records(tmp_path, f"single-{parallel}", "train")
-    distributed = _records(tmp_path, f"world2-{parallel}", "train")
+    assert _records(root, full.name, "start")[0]["parallel_runtime"] == parallel
+    single = _records(root, single_config.name, "train")
+    distributed = _records(root, full.name, "train")
     assert [row["step"] for row in distributed] == [row["step"] for row in single]
     assert [row["loss"] for row in distributed] == pytest.approx(
         [row["loss"] for row in single], abs=1e-5, rel=0
     )
-    for row in _records(tmp_path, f"world2-{parallel}", "data"):
+    for row in _records(root, full.name, "data"):
         indices = np.asarray(row["indices"])
         assert row["ranks"] == [digest(Order.rank_slice(indices, rank, 2)) for rank in range(2)]
 
@@ -578,29 +591,27 @@ def test_two_process_cpu_matches_single_process(tmp_path, monkeypatch, parallel)
 # FSDP also on DeepSeek: its encoder and decoder stacks are sharded separately
 @pytest.mark.parametrize("parallel,arch", [("ddp", "llama"), ("fsdp", "llama"), ("fsdp", "deepseek")])
 @pytest.mark.skipif(sys.platform == "win32", reason="gloo cannot bind the hostname on Windows")
-def test_two_process_cpu_stop_and_resume_is_bit_exact(tmp_path, monkeypatch, parallel, arch):
-    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
-    _write_data(tmp_path, windows=64)
-    common = dict(arm="sp", tokens=4 * 8 * 128, eval_tokens=2 * 128, final_eval_tokens=2 * 128, parallel=parallel)
-    _, full_path = _tiny_config(tmp_path, "world2-full", arch, **common)
-    stopped, stopped_path = _tiny_config(tmp_path, "world2-stopped", arch, stop_at_step=2, **common)
-    _train_two_processes(tmp_path, full_path)
-    _train_two_processes(tmp_path, stopped_path)
-    assert _records(tmp_path, stopped.name, "ckpt") == [{"kind": "ckpt", "reason": "stop", "step": 2}]
-    assert not (tmp_path / "runs" / stopped.name / "final.json").exists()
+def test_two_process_cpu_stop_and_resume_is_bit_exact(distributed_full, parallel, arch):
+    root, full = distributed_full(parallel, arch)
+    stopped = replace(full, name="world2-stopped", stop_at_step=2)
+    stopped_path = root / f"{stopped.name}.json"
+    stopped.dump(stopped_path)
+    _train_two_processes(root, stopped_path)
+    assert _records(root, stopped.name, "ckpt") == [{"kind": "ckpt", "reason": "stop", "step": 2}]
+    assert not (root / "runs" / stopped.name / "final.json").exists()
     saved = torch.distributed.checkpoint.FileSystemReader(
-        tmp_path / "runs" / stopped.name / "ckpt" / "step_2"
+        root / "runs" / stopped.name / "ckpt" / "step_2"
     ).read_metadata().state_dict_metadata
     # FSDP saves each weight and Adam moment as one chunk per rank; DDP saves the replicated tensor once
     chunks = {len(item.chunks) for key, item in saved.items() if key.endswith(("weight", "exp_avg", "exp_avg_sq"))}
     assert chunks == {2 if parallel == "fsdp" else 1}
     replace(stopped, stop_at_step=None).dump(stopped_path)
-    _train_two_processes(tmp_path, stopped_path)
-    assert _records(tmp_path, stopped.name, "start")[-1]["resumed_from"] == 2
-    assert [row for row in _replayable(tmp_path, stopped.name) if row["kind"] != "ckpt"] == [
-        row for row in _replayable(tmp_path, "world2-full") if row["kind"] != "ckpt"
+    _train_two_processes(root, stopped_path)
+    assert _records(root, stopped.name, "start")[-1]["resumed_from"] == 2
+    assert [row for row in _replayable(root, stopped.name) if row["kind"] != "ckpt"] == [
+        row for row in _replayable(root, full.name) if row["kind"] != "ckpt"
     ]
-    finals = [json.loads((tmp_path / "runs" / name / "final.json").read_text()) for name in ("world2-full", stopped.name)]
+    finals = [json.loads((root / "runs" / name / "final.json").read_text()) for name in (full.name, stopped.name)]
     assert finals[1]["val_loss"] == finals[0]["val_loss"]
     assert finals[1]["test_loss"] == finals[0]["test_loss"]
 
