@@ -612,7 +612,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - mHC (findings 2026-11-19): read the mixing-only gradients' attained double-centred part (size SGD lr / Adam eps
     there); formalise J^T M = S * M; DUAL's row-block share (its resolved kind's; needs `Dual.unit_rows`); the fused
     projection's gap-0 slices miss the base rule by ~0.1 along depth; `validate` cannot measure an embedding under
-    Balanced. SOAP (eigenbasis rotation) and HyperP (tangent projection) couple rows: no share.
+    Balanced. SOAP (eigenbasis rotation) and HyperP (tangent projection) couple rows: no share. V4.1's own step on
+    the projection is `UnitRMS`, which declares none: forward the inner's `row_blocks` for `scalar_multiple` wrappers.
   - stream least fixed points (task 98): refused outside `fixpoint`'s threshold rule (a jump, e.g. DeepSeek-V4.1's mHC
     gain (n/L)^(1/2) under a cap) or where the swept pass outgrows the scale cap, at one swept pass per run (V4.1
     muon test 355 s vs 326 s on master); copy-deviation rounds (`solve._sweep`) are not solved; leastness rests on

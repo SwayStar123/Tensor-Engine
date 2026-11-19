@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
+
+With #340, V4.1's preset steps `hc.fn` by RMS-matched Muon (`UnitRMS` over `Orthogonal`), not Balanced, so #334's
+Balanced reading (read slice zeroed by tau) no longer applies to V4.1's own optimizer. `Wrapper` does not forward its
+inner's `row_blocks`, so the projection keeps the "declares no share (`RowBlocks`)" refusal (`test_mhc_depth`
+`MHC_ROW_STEPS`). A positive scalar multiple of Muon's step keeps its slice ratios, so forwarding the share for
+`scalar_multiple` wrappers would derive it in Muon's band (todo).
+
 ## 2026-11-19 — P60b and P60c certify product scales by shape or within a query budget, which realistic runs exceed
 
 P60b, P60c (refereed: `results/pro_answers/verify/p60b.md`, `p60c.md`; on paper) for a Gaussian source W0, checked per
@@ -15,6 +23,7 @@ use by `backward_scale`:
 - **Past it, ρ ≥ 1, refuted in general** (constructed losses); natural training stayed in [0.58, 3.6] (B = 128,
   T = 2000, Q ≈ 2.6e5 ≫ d), so stated as "query budget exceeded" at realistic scale.
 - The old "SGD lifts it to 1 + ρ(1 + η)²t" was the trained matrix's drift; the init product stays 1 + ρ. Removed.
+
 ## 2026-11-19 — Sinkhorn's backward is two-sided off the gauge; its defects cross over per mode; row-coupled slice shares are derived
 
 From gpt-6.2-astra and -sol (independent, in agreement, unformalised); each point checked on the executed ops:
@@ -32,6 +41,7 @@ From gpt-6.2-astra and -sol (independent, in agreement, unformalised); each poin
 - **Gate init (gap 10).** The engine's α init is Θ(1) along width and depth; whether that is the maximal stable init is
   not verified, and 0.01 is a base constant. The uniform-init-mixing premise is dropped (no rule reads it); fixed-mixing
   assumes the gate's correlation with earlier writes away at any gate scale.
+
 ## 2026-11-19 — Top-k swaps at init: beta = 1 uniformly in N and k for Gaussian scores
 
 For i.i.d. Gaussian scores and a step independent of them with RMS r, E(entrants) / k ~ min(1, (N - k) / k,
@@ -55,12 +65,14 @@ with 16 positions and 32 seeds, Muon's router-only routed slope was -0.065 +- 0.
 (the all-row reading 0.5 lower); with only a projection upstream of the frozen router trained, routed and score slopes
 were +0.030 (band 0.063) and +0.007 for Muon, +0.038 and +0.007 for Adam, against 0. Open: the router logits' delta row
 now carries the selected reading while validation measures all entries; the grown backward keeps the spread reading.
+
 ## 2026-11-19 — A fixed rank above one is flat, not rank one
 
 `read_rank` read every fixed r as "one" (`ALIGNED`), so Muon over 16 fixed positions escaped the unsplit-router
 refusal. A rank-R polar step has R unit singular values (RMS sqrt(R / (m n))): flat, not a multiple of G. "One" now
 needs one term per step that no momentum lag lifts; else a fixed r reads `ExactRank(ONE)`, same exponents. Executed
 (`EngineOptimizer`, widths 32-512): 16 position terms give 16 singular values in the Newton-Schulz band.
+
 ## 2026-11-19 — DeepSeek-V4.1's own optimizer by structure: head-wise queries, Muon on every non-table matrix
 
 `geometry.DEEPSEEK_V41` assigned by fan growth, so every fixed-fan matrix (the one K = V head, `wkv_c`, the indexer,

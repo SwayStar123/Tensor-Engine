@@ -227,10 +227,10 @@ def test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_o
 
 
 # per frontier optimizer, the fused mHC projection's one step over its unequal slices (L^-2, L^-1, L^-1): "rule" (each
-# row's own step, no premise), "band" (Muon's polar branch: the rule under `ROW_BLOCK_SATURATION`), or the refusal
+# row's own step, no premise), "band" (Muon's polar branch: the rule under `ROW_BLOCK_SATURATION`), or the refusal;
+# V4.1's own optimizer steps the projection by RMS-matched Muon (`UnitRMS`), which declares no share
 MHC_ROW_STEPS = {"adam": "rule", "moonlight": "rule", "muon": "band", "dual": "declares no share (`RowBlocks`)",
-                 "hyperp": "manifold's retraction couples them",
-                 "deepseek_v41": "zeroed by the relative row threshold tau"}
+                 "hyperp": "manifold's retraction couples them", "deepseek_v41": "declares no share (`RowBlocks`)"}
 
 
 def assert_mhc_row_steps(d, optimizer, projections, issues):
