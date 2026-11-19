@@ -12,7 +12,7 @@ executed op and steps:
   summed index (a copy stream's whole mixing gradient) exactly 0 at eps = 0 and, at a balanced input, eps (σ_l² +
   eps)^(K−1) per nonconstant singular mode σ_l; constant over the other index (⟨mean g, X_j − mean X⟩) ~σ_l^(2K−1) at
   eps = 0, not eps-scaled. No law is uniform over inputs: near an unbalanced rank-one input the defect is eps(|u| +
-  eps) (n = K = 2); for eps > 0 the complement's gain carries 1/(1 + n eps).
+  eps) (n = K = 2); for eps > 0 at uniform logits the complement's gain is 1/(1 + n eps).
 - **Attainment (gaps 7, 8).** For a fixed generic logit draw the defect is Θ(eps) (an analytic nonzero coefficient), so
   eps ~ L^-1 gives an eventual L^-1, but only once eps ≪ σ_l², a crossover the logits' law sets (not their spread
   alone): at mHC's init (spread ~0.006, σ² ~ 1e-5, eps 1e-3, K = 20) the defect sits in its eps^K branch, below fp64.

@@ -150,8 +150,8 @@ SINKHORN_STEP_DERIVATIVE = Claim(
     terms=((("v", F(1)), ("size", F(-1))),),
     unattained=("two-sided only on the cotangent's part S-weighted orthogonal to the gauge matrices a 1^T + 1 b^T "
                 "(findings 2026-11-19); gauge parts pass only through the sums' defects, eps (sigma^2 + eps)^(K-1) "
-                "per balanced mode for a copy stream's whole mixing gradient, with a crossover eps ~ sigma^2 the "
-                "logits' law sets, so mHC's mixer reaches the output at ~L^-0.93 against L^0 "
+                "per nonconstant balanced mode for a copy stream's whole mixing gradient, with a crossover eps ~ "
+                "sigma^2 the logits' law sets, so mHC's mixer reaches the output at ~L^-0.93 against L^0 "
                 "(`experiments/mhc_depth_checks.py`)"),
     lean_identity="""
 (∀ (n : ℕ) (ε t₀ : ℝ) (x : ℝ → Fin n → ℝ) (w : Fin n → ℝ) (i : Fin n),
