@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — A broadcast stack's change rule over-read its built term by G^1/2
+
+A broadcast `grouped` use (per-head query stacks, MoE experts) read claims.PROPAGATION_SPLIT at a member's fan-out,
+while its built part was seeded by the stacked backward (fan-out G·out). W_h Σ_g W_g^T dy_g = W_h W_h^T dy_h + CLT
+cross terms, so the built term is the stacked matrix's: the member reading over-read it by G^1/2. That made per-head
+stacks and narrow experts contractions with live built shares. Stacked per-head q took init n^-3/4 against the same
+matrix unstacked's n^-1/2; MoE experts lost granularity^-1/4.
+
+Head-wise V4.1 under `DEEPSEEK_V41` did not finish because of this. The cost was not repeated `_derive_with` calls,
+as a static analysis guessed (a small probe of that shape needed 5 calls). It was the first `derive_propagation`:
+`built_parts` → `_sweep_changes` → `fixpoint._Cells._split`, recursing 30–55 levels deep, with one derivation done
+after 60 min. Read on the stacked matrix (`grouped.PROPAGATION_FAN_OUT`, and `solve._built_fans` for the crossed-fan
+bound), it finishes in 368 s with 5 calls. The grid moves match #325's member-seed route, except one: SGD's router
+init is now certified on joint rays.
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step

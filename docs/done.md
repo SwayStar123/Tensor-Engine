@@ -1,4 +1,7 @@
 # Done
+- **Broadcast stacks propagate as the stacked matrix (2026-11-19).** A broadcast `grouped` use reads
+  PROPAGATION_SPLIT, its contraction test and the crossed-fan bound at the stacked fan-out (G·out). This is exact and
+  removes a G^1/2 over-read. Stacked q equals fused q; head-wise V4.1 derives in 368 s, where it had taken > 110 min.
 - **Train 1123 blockers (2026-11-18).** Limit-vs-finite tolerance reads the seeds' own scatter (`tp_checks`); a mix
   over one stream keeps g's radial share; the unit-gauge test bounds dead parameters by `onset.invariant_layers`.
 - **Copy sums derived (#208, 2026-11-15).** `provenance.copy_sums`: copies nothing separates sum coherently at either
