@@ -1,0 +1,123 @@
+**Proved.** The tuned branch factor minimizes held-out loss after training for the specified number of steps. The maximal-update factor fixes the size of a transported update at a specified state. Even exact knowledge of every block-by-time Euclidean inner product can leave the loss-optimal exponent undetermined. The missing information is how the summed response projects onto the validation gradient and how much loss curvature it encounters.
+
+**Numerical.** There is a partial quantitative explanation. At the matched width and batch, the reported pre-norm coherences give a movement exponent of **0.864**. A quadratic descent model with depth-independent mean projected descent per block and depth-independent directional curvature gives **0.727** from the same data, without using a tuned exponent. The reports do not establish those two premises. In particular, they do not establish that cumulative cancellation caused the observed \(0.57\)–\(0.74\).
+
+## 1. Which objective selects the factor?
+
+**Proved — for the scan as implemented.** Let \(c>0\) be the total branch factor, including the engine’s depth dependence, and write \(c\propto L^{-\alpha}\). The scan changes **both** the initial standard deviation and the learning rate of `wo` and `w2`, with the global base learning rate fixed. For a seed and minibatch sequence \(\xi\), its objective is
+\[
+F_{L,\xi}(c)=\ell_{\rm val}\!\left(z_{L,T}(c,\xi)\right).
+\]
+The reported exponent comes from estimating a vertex for each depth and seed and regressing those vertices in log coordinates. Minimizing the seed-mean loss is a related but distinct estimand. The pre-norm report gives different answers for the two. [Scan implementation](https://github.com/SwayStar123/Tensor-Engine/blob/97822b9c1d3cab91431a16928193d25b3b5146d9/research/branch_depth_exponent/train.py) · [Exponent estimator](https://github.com/SwayStar123/Tensor-Engine/blob/97822b9c1d3cab91431a16928193d25b3b5146d9/research/branch_depth_exponent/analyze.py)
+
+**Proved — exact finite-horizon functional.** Put \(k=\log c\). Include all parameters and Adam moments in the state \(x_t\), fix the minibatch draws, and write \(x_{t+1}=\Phi_t(x_t,k)\). Wherever the maps are differentiable, the sensitivity to the scanned factor obeys
+\[
+q_0=\partial_k x_0,\qquad
+q_{t+1}=D_x\Phi_t\,q_t+\partial_k\Phi_t,\qquad
+v_T=\partial_k z_T=D_xz_T\,q_T+\partial_k^{\rm explicit}z_T .
+\]
+For the seed-mean objective, assuming differentiation under the expectation,
+\[
+\boxed{\quad F'_L(k)=\mathbb E\langle \nabla_z\ell_{\rm val},v_T\rangle .\quad}
+\]
+An interior optimum has \(F'_L(k_*)=0\). The \(q_0\) term matters for this scan. The products of \(D_x\Phi_t\) matter because changing an early branch write changes later gradients, optimizer moments, and updates of other parameter groups. If depth admits a smooth interpolation \(d=\log L\) and the minimum is isolated with \(F_{kk}>0\), its exact local exponent is \(\alpha_*=F_{kd}/F_{kk}\), by implicit differentiation. At integer depths one should compare the optima by secants or by the stated regression. [Differentiation through training](https://proceedings.mlr.press/v37/maclaurin15.html)
+
+**Proved — what a horizon-weighted Gram can give.** Suppose the response to the *linear factor* \(c\) is affine, \(z_h(c)=z_h^0+cV_h\). Write \(V_h=\sum_i U_{hi}\), where \(i\) indexes block and injection time, including initialization, and \(U_{hi}\) includes all transport from that injection to evaluation time \(h\). Suppose the evaluation objective is quadratic in those logits with gradient \(g_h\) at \(z_h^0\), curvature \(H_h\), and time weights \(w_h\geq0\). Then
+\[
+\begin{aligned}
+A_L&=-\sum_h w_h\,\mathbb E\langle g_h,V_h\rangle,\\
+B_L&=\sum_h w_h\sum_{i,j}\mathbb E\langle U_{hi},H_h U_{hj}\rangle,\\
+F_L(c)&=F_L(0)-cA_L+\tfrac12c^2B_L,\qquad
+\boxed{c_*(L)=A_L/B_L}\quad(A_L,B_L>0).
+\end{aligned}
+\]
+For the repository selector only \(w_T\) is nonzero. Even then, \(B_L\) includes cross-time terms of either sign. Their weights come from propagation and curvature. There is no general scalar interpolation between per-step and cumulative \(\rho\). For a nonlinear response, the exact second derivative also contains \(\mathbb E\langle g_T,\partial_c^2 z_T\rangle\). Thus \(A/B\) is exact under the stated model and gives a local quadratic approximation otherwise.
+
+**Proved — when movement and descent agree.** For one deterministic affine response \(V\ne0\), put \(G=\|V\|\), \(\lambda_{\rm dir}=V^\top HV/G^2>0\), and let \(\phi\) be the angle between \(V\) and \(-g\). With positive projected descent,
+\[
+c_*=\frac{1}{G}\underbrace{\frac{\|g\|\cos\phi}{\lambda_{\rm dir}}}_{M_L}.
+\]
+Consequently \(\alpha_*=\beta_G-\Delta\log M_L/\Delta\log L\) on a depth interval, where \(G\) has secant exponent \(\beta_G\). The two criteria give the same depth transfer exactly when \(M_L\) is constant across the compared depths. A **smaller** loss exponent requires \(M_L\) to **grow** if \(G\) is the proposed movement gain. This identifies both a missing statistic and the direction of change it must have. [P134 referee, quadratic descent result](https://github.com/SwayStar123/Tensor-Engine/blob/79eaddf1509679223142de10d4e76e84033c3c45/pro_answers/verify/p134.md)
+
+## 2. Coherent steps and cancelling cumulative writes do not determine an exponent
+
+**Proved — counterexample with a fixed target and identity loss curvature.** Take \(L\ge4\). Let \(s_1,\ldots,s_L\) be unit regular-simplex vectors, so \(\sum_i s_i=0\) and \(s_i^\top s_j=-1/(L-1)\) for \(i\ne j\). In orthogonal directions take a unit \(e\) and a unit \(d_L\), also orthogonal to each other. Use a linear readout and two prescribed branch updates per unit factor,
+\[
+u_{i,+}=a_L e+s_i+\frac{d_L}{2L},\qquad
+u_{i,-}=-a_L e+s_i+\frac{d_L}{2L}.
+\]
+Choose \(a_L^2+(2L)^{-2}=(r+1/(L-1))/(1-r)\), with \(r=0.35\). The pair cosine at **each** step is exactly \(0.35\). The cumulative write of block \(i\) is \(w_i=2s_i+d_L/L\), so
+\[
+\sum_iw_i=d_L,\qquad
+1+(L-1)\rho_{\rm cum}
+=\frac{\|\sum_iw_i\|^2}{L\|w_i\|^2}
+=\frac{1}{L(4+L^{-2})}\longrightarrow0.
+\]
+This is cancellation even relative to the incoherent squared-norm scale.
+
+**Proved.** Fix a unit validation target \(y\) in the plane in which \(d_L\) can rotate. Every Euclidean Gram entry of all \(2L\) writes is independent of that rotation. Yet the terminal validation loss and its unique optimum are
+\[
+F_L(c)=\tfrac12\|c\,d_L-y\|^2,\qquad c_*(L)=d_L^\top y .
+\]
+Choosing \(d_L^\top y=L^{-p}\) realizes **any \(p\ge0\)** with the same per-step, cumulative, and cross-time Grams at every depth. In particular \(0.57\), \(0.74\), and \(0.95\) are indistinguishable to all those measurements. The example uses prescribed affine updates to isolate what the statistics imply. It makes no claim about the trajectory of the byte LM.
+
+**Proved — strongest cancellation-only replacement.** For equal-norm cumulative writes of norm \(b_L\), define the floor gap \(\epsilon_L=\rho_{\rm cum}+1/(L-1)\). Then
+\[
+\left\|\sum_iw_i\right\|^2=b_L^2L(L-1)\epsilon_L.
+\]
+The *rate* of approach to the floor and the individual norms determine cumulative movement. At the exact floor the summed tangent vanishes. Neither fact fixes projected descent. Moreover, the repository measures \(J_\ell(\theta_T)[\theta_{\ell,T}-\theta_{\ell,0}]\) at one endpoint. The actual finite change of a nonlinear network integrates its changing Jacobian along the path. The derivative with respect to the scanned factor is the different quantity \(v_T\) in §1. [Transport implementation](https://github.com/SwayStar123/Tensor-Engine/blob/5e629de4156587cc281c82629ec4e8b2968800d3/research/rho_width_batch/train.py) · [P134b referee](https://github.com/SwayStar123/Tensor-Engine/blob/79eaddf1509679223142de10d4e76e84033c3c45/pro_answers/verify/p134b.md)
+
+**Heuristic — final RMSNorm.** A common accumulated stream change nearly parallel to the final stream could be removed by normalization while individual transverse changes survive. At zero normalization epsilon the derivative of RMS normalization is a scaled projection perpendicular to the stream. The reported logit JVP already goes through that projection. To attribute the cancellation to RMSNorm, measure the radial and transverse energies of the *same summed tangent* immediately before the norm, alongside the energies of the individual tangents. A negative post-norm cosine alone does not identify the mechanism. [Probe and model](https://github.com/SwayStar123/Tensor-Engine/tree/5e629de4156587cc281c82629ec4e8b2968800d3/research/rho_width_batch)
+
+## 3. What the numbers explain
+
+**Numerical — a prediction without back-solving.** At \(n=64,B=32\), the measured late whole-block values are \(\rho_4=0.396\) and \(\rho_{16}=0.333\). Hence \(S_4=8.752\), \(S_{16}=95.920\), and
+\[
+\beta_{\rm step}=\frac{\log(S_{16}/S_4)}{2\log4}=0.864 .
+\]
+Under a one-step quadratic model with equal unit write norms, constant mean downhill projection per block, and constant directional curvature, \(A_L\propto L\) and \(B_L\propto S_L\). Its prediction is therefore
+\[
+\alpha_{\rm descent}
+=\frac{\log(S_{16}/S_4)}{\log4}-1
+=2\beta_{\rm step}-1
+=\mathbf{0.727}.
+\]
+This uses both endpoint coherences and no tuned loss values. It gives a concrete way for the exponent to sit below \(0.864\). Its use for terminal validation loss, or for AttnRes, is **heuristic**. [Coherence report](https://github.com/SwayStar123/Tensor-Engine/blob/5e629de4156587cc281c82629ec4e8b2968800d3/research/rho_width_batch/REPORT.md)
+
+**Numerical — matching the depth interval matters.** The quoted \(0.66\), \(0.57\), and \(0.74\) are four-depth fits through \(L=32\). Using only \(4\to16\) and the published *per-seed* validation vertices gives approximately **0.51 for both pre-norm arms**. For example, the engine arm’s three secants are \(0.78,0.53,0.22\). Taking the vertex of the seed-mean curve first gives \(0.715\) for that arm. The primary pre-norm \(L=4\) surface failed its curvature check, and its four-depth test exponent was \(0.95\pm0.17\). AttnRes had a resolved validation surface, but the transported-\(\rho\) experiment measured pre-norm. The mHC bare-factor estimate came from a flat base surface with an underpowered control and a learned write gate. Thus \(0.727\) is a conditional prediction of the right size, not a reproduction of a common measured optimum. [Branch-factor results and per-seed vertices](https://github.com/SwayStar123/Tensor-Engine/blob/97822b9c1d3cab91431a16928193d25b3b5146d9/research/branch_depth_exponent/REPORT.md) · [mHC results](https://github.com/SwayStar123/Tensor-Engine/blob/11b6dc59848f8117c1e42ce856849e93b90f9a39/research/mhc_transfer/REPORT.md)
+
+**Numerical — two tempting substitutions.** The old pre-norm write-sum ratio has slope \(-0.320\), which gives \(1-0.320=0.680\) if mean write size is fixed and the untransported sum is the target movement. The same arithmetic gives \(0.825\) for AttnRes. The split-half \(R=0.34\)–\(0.50\) compares cross-block branch-output coherence with Spearman–Brown-corrected within-block agreement. Cross-block differentiation is already present in measured cross-block \(\rho\). Multiplying that \(\rho\) by \(R\) again has no basis in the Gram identity. Likewise the reported cumulative ranges give \(1+(L-1)\rho_{\rm cum}\) of about \(0.13\)–\(0.49\) at \(L=4\) and \(0.40\)–\(1.00\) at \(L=16\). They do not establish progressively stronger relative cancellation with depth. [Write-sum slopes](https://github.com/SwayStar123/Tensor-Engine/blob/97822b9c1d3cab91431a16928193d25b3b5146d9/research/branch_depth_exponent/REPORT.md) · [Cumulative and split-half measurements](https://github.com/SwayStar123/Tensor-Engine/blob/5e629de4156587cc281c82629ec4e8b2968800d3/research/rho_width_batch/REPORT.md)
+
+**Numerical — required size of the missing effect.** If the relevant gain really has exponent \(0.864\) on \(4\to16\), the projected-descent-to-curvature ratio \(M_{16}/M_4\) must be **1.50, 1.33, or 1.19** to produce exponents \(0.57,0.66,\) or \(0.74\), respectively. An exponent of \(0.95\) would require **0.89**. These are falsification thresholds, not estimates. For the full scan, the corresponding measurement is the signed projection and curvature of the *terminal response to changing both init and LR*, at matched depths, factors, seeds, and horizon. A whole-block one-step cosine does not supply either quantity.
+
+## 4. What the engine can emit
+
+**Proved — one-step movement coefficient.** Let \(U_\ell\) be the transported update **per unit common multiplier** for the parameter groups actually being scaled. Fix the observable, metric, state or distribution of states, and time weighting. Put
+\[
+D_L=\sum_\ell\mathbb E\|U_\ell\|^2,\qquad
+\rho_E(L)=
+\frac{\sum_{\ell\ne m}\mathbb E\langle U_\ell,U_m\rangle}{(L-1)D_L}.
+\]
+For \(D_L>0\), the exact squared gain is \(Q_L=D_L[1+(L-1)\rho_E(L)]\). With equal write norms, \(\rho_E\) is the ordinary mean pair cosine on a fixed realization. With unequal norms, the ordinary mean cosine discards information. For a fixed RMS target and \(Q_L>0\), transfer relative to base depth \(L_0\) is
+\[
+\boxed{\frac{c_{\rm mov}(L)}{c_{\rm mov}(L_0)}
+       =\sqrt{\frac{Q_{L_0}}{Q_L}}.}
+\]
+Here the base LR is fixed or already included in \(U_\ell\). If LR also carries a depth factor, movement constrains the product, giving the established \(\alpha+\gamma=\beta\). If every prefix or read has a movement bound, the tightest of its target-to-gain ratios controls the common multiplier. [P134 referee, movement identity](https://github.com/SwayStar123/Tensor-Engine/blob/79eaddf1509679223142de10d4e76e84033c3c45/pro_answers/verify/p134.md)
+
+**Proved — verdict on the proposed coefficient.** The proposed \(1/\sqrt{L[1+(L-1)\rho]}\) is correct up to base normalization if \(D_L\propto L\) and the user asserts the indicated **transported one-step coherence for the scaled channel**. A constant finite-depth formula requires a value of \(\rho\), or a declared function \(\rho(L)\). A positive order-one floor supplies the asymptotic movement order \(c_{\rm mov}=\Theta(L^{-1})\) under the same diagonal-energy premise. For a horizon-movement target, use its asserted block-by-time Gram sum instead. For a loss target under the affine quadratic premises, the coefficient-only transfer is
+\[
+\boxed{\frac{c_*(L)}{c_*(L_0)}
+=\frac{A_LB_{L_0}}{B_LA_{L_0}}.}
+\]
+Both formulas can operate entirely on asserted scaling laws. For the actual joint init/LR scan, the counterexample precludes a loss-optimal coefficient from either reported \(\rho\), or from both together.
+
+## 5. A cheap decisive CPU check
+
+**Heuristic — proposed experiment, unrun.** Use pre-norm at width 64, depths 4 and 16, batch \(32\times64\), 400 steps, and the original fixed base LR and schedule. Change `wo`/`w2` init and LR together. Use four fresh paired seeds for predictions and eight further paired seeds for confirmation. Match initial random draws and minibatch order across factors within a seed. Use mean terminal validation loss as the preregistered estimand throughout.
+
+1. **Heuristic — freeze two predictions.** On the prediction seeds, choose a reference factor at each depth before examining deep validation optima, for example the shipped coefficient times \(2^{-1}\). Measure late one-step Grams on those paths. Record the published whole-block statistic and the norm-weighted `wo`/`w2` gain separately, removing the applied common multiplier. Freeze their movement-transfer predictions.
+2. **Heuristic — measure the missing response.** At each reference \(k_0=\log_2 c_0\), repeat the full run at \(k_0\pm1/8\) octave using common random numbers. Difference the terminal logits to estimate \(v=\partial_k z_T\), including the init effect. On a fixed labelled probe compute \(a=\mathbb E[(p-y)^\top v]\) and \(b=\mathbb E[v^\top(\operatorname{diag}p-pp^\top)v]\), with \(p\) the softmax and \(y\) one-hot. Freeze the horizon prediction \(k_H=k_0-a/b\) at each depth and its implied exponent. This is a falsifiable local affine-logit approximation. It uses no deep validation optimum.
+3. **Heuristic — independent decision.** On the eight confirmation seeds, scan five factors one octave apart around each reference, bracketing the minimum, and estimate the validation-optimal \(4\to16\) exponent. Resample whole paired seeds, propagating prediction uncertainty as well. Preregister \(0.10\) in exponent as the equivalence margin. Call the horizon account a pass against per-step movement only if its 95% error interval lies inside \([-0.10,0.10]\), the movement prediction’s interval excludes zero, and the loss minima are interior and resolved. Reverse the criteria for a movement win. If only the whole-block prediction fails, the evidence points to channel or norm weighting. If the surface is flat or both predictions miss, report that outcome.
+
+**Proved — interpretation of the check.** A movement prediction can be exact for its stated observable and still lose this validation comparison. A horizon prediction can also fail because the terminal logit response is nonlinear over the scanned range. Independent outcome measurements distinguish those possibilities. The current reports establish the movement identity and the measured coherence, while leaving the mechanism selecting the tuned factor open.

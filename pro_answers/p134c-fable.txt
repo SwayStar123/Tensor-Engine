@@ -1,0 +1,315 @@
+Model: Fable 5.2 (id `claude-fable-5-2`)
+
+# P134c — the tuned branch-factor exponent follows the horizon share of the stream, not per-step coherence
+
+Labels: **[P]** proved (hypotheses stated), **[H]** heuristic, **[N]** numerical (arithmetic on the reports' numbers or
+a numpy toy). Sources read: `origin/pro-answers:pro_answers/verify/p134{,b}.md`,
+`origin/cl-rho-width-batch:research/rho_width_batch/{REPORT,PREREG}.md, train.py, models.py`,
+`origin/cl-branch-depth-exponent:research/branch_depth_exponent/{REPORT,PREREGISTRATION}.md, train.py, analyze.py`,
+`research/attnres_depth/run.py`, `origin/cl-mhc-transfer:research/mhc_transfer/REPORT.md`. Scripts (numpy only):
+`C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/math/p134c_toy.py`
+and `.../scratchpad/math/p134c_arith.py`. No training, pytest or Lean was run.
+
+## 0. Answer in brief
+
+1. **The scanned factor is not a step-size knob. [P]** With scale-invariant reads and Adam, multiplying the branch
+   outputs' init and lr by λ is *exactly* the same training run as dividing the embedding's init and lr by λ (§1.1).
+   The scan therefore measures the optimal embedding : branch **share** of the stream. Maximal update fixes the factor
+   only while the stream is skip-dominated; at the measured optima the stream is 68–85 % branch (by squared norm),
+   where the per-step movement responds to the factor with elasticity ≈ 0.15–0.3 (§1.4).
+2. **The coherence that enters is the horizon one, in the stream metric, radial part included. [P identity + H
+   principle]** c\*(L) ∝ ‖e_T‖ / ‖Σ_l Δ_T w_l‖, so the exponent is −½ d log Q_T / d log L with
+   Q_T = ‖Σ_l (w_l(T) − w_l(0))‖² = Σ_l‖U_l‖²·(1 + (L−1)ρ_T). ρ_T is a lag-weighted ratio of cross-block to same-block
+   update correlations (§1.3): the zero-frequency coherence. Per-step ρ is its lag-0 term only.
+3. **The three measured coherences are one picture. [P + N]** Stream-metric cumulative +0.07…+0.11; logit-transported
+   cumulative at the −1/(L−1) floor; per-step transported 0.28–0.43. The floor is a **tautology of the estimand**
+   (§1.2): the blocks' accumulated writes sum to the stream itself, which the final norm annihilates. It says nothing
+   about differentiation. It is reproduced from the other report's numbers: −0.25…−0.33 at L = 4, −0.06…+0.04 at
+   L = 16 (measured −0.17…−0.29 and −0.04…0.00).
+4. **Numbers, no back-solving. [N]** Horizon share predicts −0.68…−0.70 (sum ratio, pair cosines) or −0.58 (branch part
+   of the final change) for pre-norm, against −0.66 ± 0.12 / −0.57 ± 0.11 (pooled −0.61 ± 0.08), and −0.80…−0.82 for
+   AttnRes against −0.74 ± 0.06. Per-step ρ predicts −0.90…−0.94 over 4 → 32: 3.8 SE and 3.0 SE off. Direct evidence
+   already in the report: at k\*(L) the final change is depth-flat (slope −0.009 ± 0.132); at fixed k it falls as
+   L^−0.313 ± 0.027.
+5. **Engine. [H]** The closed form 1/√(L(1 + (L−1)ρ)) is the right Gram form, but the premise must be the **horizon
+   write coherence ρ_T** (stream metric, at the tuning horizon), not per-step transported ρ. A user asserting the
+   measured per-step ρ would under-size the factor by ≈ 2^0.9 at L = 32. ρ_T is neither constant in L nor in T; the
+   faithful two-premise form is in §4.
+6. **Decisive check**: at the tuned optimum, which invariant is depth-flat: the share or the per-step movement? ≈ 3
+   CPU-hours (§5).
+
+## 1. Exact results
+
+Setting (the reports' pre-norm `Net`): h_l = h_{l−1} + branch_l(n(h_{l−1})), logits = head(n(h_L)); every consumer of the
+stream is an RMSNorm; no biases, no weight decay; q, k are RMS-normed; the branch outputs W_l ∈ {wo_l, w2_l} are the
+last linear maps of each sublayer; e is the embedding output. Write w_l(t) for block l's write on a fixed probe,
+B_t = Σ_l w_l(t), h_L = e + B_t.
+
+### 1.1 Gauge theorem: branch factor ≡ inverse embedding scale **[P]**
+
+*Hypotheses.* (i) every read of the stream is positively scale-invariant (norm ε = 0); (ii) the optimizer step is
+invariant to gradient scale (Adam, sign, Lion, Muon; Adam's ε → 0 or co-scaled); (iii) no weight decay.
+
+*Claim.* Run A: W_l init and lr × λ. Run B: embedding init and lr × 1/λ (Adam ε of E × λ). Then for all t:
+W^A = λW^B, E^A = λE^B, every other parameter equal, h^A_l = λh^B_l, and the logits are identical.
+
+*Proof.* Induction on t. If the relations hold at t, all normalised reads agree, so do all branch inputs and the
+logits. ∂L/∂h^A = λ⁻¹ ∂L/∂h^B (degree-0 invariance). Hence ∇W^A = λ⁻¹∇W^B and ∇E^A = λ⁻¹∇E^B, and scale-invariant
+steps with lrs λη_W and η_E against η_W and η_E/λ keep W^A = λW^B, E^A = λE^B. For an inner parameter the factor λ on
+the write cancels the λ⁻¹ on its gradient, so its gradient is equal in both runs. ∎
+
+Consequences:
+- The scan's k is a one-parameter family in **what fraction of the stream is embedding**. The loss as a function of k
+  is the loss as a function of the embedding's base constant.
+- "Is the loss-optimal branch factor the maximal-update factor at all?" **No.** Maximal update is a statement about
+  the block steps' size relative to the stream. That ratio is controlled by the factor only while the embedding sets
+  the stream's norm (§1.4).
+- Remarks. In the scans Adam's ε = 1e-8 was not co-scaled, so the equivalence holds up to ε. For SGD the same
+  statement holds with lr exponents −2 in place of −1 (gradient degree −1). The theorem covers Block AttnRes as built
+  (softmax over RMS-normalised keys, values read raw, then RMSNorm) and fails for any raw read of the stream.
+
+### 1.2 Radial identity: why the endpoint-transported cumulative ρ sits at −1/(L−1) **[P]**
+
+By (i), F(λE, λW, rest) = F for the logits F. Differentiating at λ = 1, at any θ:
+
+  J_E[E] + Σ_l J_{W_l}[W_l] = 0.   (Euler)
+
+So for the cumulative tangents transported at θ(T), through all downstream blocks:
+
+  Σ_l J_{W_l}(θ_T)[W_l(T) − W_l(0)] = − J_E(θ_T)[E_T] − Σ_l J_{W_l}(θ_T)[W_l(0)].
+
+On the direct path this reads Σ_l P⊥ Δ_T w_l = −P⊥(h_L(T) − Σ_lΔ_T w_l), P⊥ the projector off h_L(T): the blocks'
+accumulated writes sum to the stream minus its non-trained part, and the final norm kills the stream direction.
+
+*Corollary.* For equal norms, ρ_cum = (L·R² − 1)/(L − 1), R = ‖Σ_l v_l‖/Σ_l‖v_l‖. As the non-trained share of the
+stream → 0, R → 0 and ρ_cum → −1/(L−1), whatever the blocks learned. With unit vectors of stream-metric pair cosine
+ρ_w whose sum is the stream, projecting off the sum gives pair cosine exactly −1/(L−1).
+
+For the reports' whole-block tangents the same structure dominates: J_{wq}[wq] = J_{wk}[wk] = 0 (RMS-normed q, k),
+J_{wv}[wv] = J_{wo}[wo], J_{w3}[w3] = J_{w2}[w2] (bilinear), so a block's θ_l(T)-tangent is twice its write-radial
+tangent plus the w1 and gain terms. **[P]** for these identities; that the remaining terms are small is **[H]**.
+
+*Check against the data* **[N]** (pre-norm, width 64, end of run, `branch_depth_exponent` raw table: sum ratio 0.600,
+0.467, 0.370, 0.310; final change 4.617, 3.463, 2.845, 2.395; d log₂ change/dk 0.889, 0.760, 0.647, 0.573). With
+R ≈ (sum ratio) × (non-trained part)/(trained branch part):
+
+| L | predicted ρ_cum, k = −1 … k = 0 | floor | measured (`rho_width_batch`, k = 0) |
+|---|---|---|---|
+| 4 | −0.25 … −0.33 | −0.333 | −0.17 … −0.29 |
+| 16 | +0.04 … −0.06 | −0.067 | −0.04 … 0.00 |
+
+(range: with or without the embedding's own change in the residual). Crude — it equates transported norm ratios with
+stream norm ratios — but it has the right size and the right depth trend without any fit.
+
+**Conclusion.** "Cumulative transported ρ at the floor" is not evidence that the blocks' learned functions cancel.
+It is the gauge direction. The endpoint-transported cumulative Gram is degenerate in exactly the direction that
+matters for the factor (the stream's own growth), so **no depth exponent can be read from it**.
+
+### 1.3 The horizon functional **[P]**
+
+In the stream metric the telescoping is exact, with no linearisation: U_l := w_l(T) − w_l(0) = Σ_t δw_l(t). Let
+a(t,s) = (1/L)Σ_l⟨δw_l(t), δw_l(s)⟩ and r(t,s) = (1/(L(L−1)))Σ_{l≠m}⟨δw_l(t), δw_m(s)⟩ (schedule factors inside δw).
+
+  Q_T := ‖Σ_l U_l‖² = L·Σ_{t,s}[a(t,s) + (L−1) r(t,s)] = Σ_l‖U_l‖² · (1 + (L−1)ρ_T),
+  ρ_T = Σ_{t,s} r(t,s) / Σ_{t,s} a(t,s),   ρ_step(t) = r(t,t)/a(t,t).
+
+For a stationary stretch with lag correlations a(τ), r(τ): ρ_T = Σ_τ(1−|τ|/T) r(τ) / Σ_τ(1−|τ|/T) a(τ), and as T → ∞ it
+is f_cross(0)/f_same(0), the **zero-frequency coherence**. Per-step ρ is the frequency-integrated one. So
+"per-step coherent, cumulatively incoherent" means precisely: cross-block coherence lives at high temporal frequency
+(same-step motion that reverses), same-block persistence at low frequency.
+
+Measured support **[N]**: the `rho_width_batch` shuffled null is the lagged cross-block cosine at lags ≥ 5 % of the
+run (≥ 20 steps): |r(τ)| ≤ 0.04 against r(0) = 0.28–0.43. The in-run stream-metric pair cosine falls from 0.49–0.67
+(step 20) to 0.07–0.11 (step 400). Mechanism **[H]**: every block's step answers the same EMA-gradient signal (same
+minibatch residual, the shared sharp directions), which is common across depth and decorrelates over ≈ (1+β1)/(1−β1)
+≈ 19 steps; the persistent drift is block-specific. The split-half (0.73–0.91 within a block, 0.4× of that across
+blocks) fits: within a step, the backward signal is shared.
+
+Toy **[P in the model, N]** (`p134c_toy.py`): L blocks, one common function coordinate f_c = cΣ_l a_l and L private
+ones f_l = c b_l, quadratic loss with unit total target, Adam with shared noise on the common residual, warmup +
+cosine. Every step moves each block equally on the common and on its private axis, so ρ_step ≈ ½ at every L and time.
+The common mode needs displacement 1/(cL) per block, the private ones 1/(c√L); the smallest factor that finishes is
+c\* = 1/(√L·Ση_t), exponent −½. Simulation, L = 4…64, 16 seeds:
+
+| | exponent |
+|---|---|
+| loss-optimal factor (smallest factor within 2× of the best loss) | **−0.525** |
+| from per-step ρ (0.43–0.48) | −0.949 |
+| from cumulative ρ (0.21 → 0.016) | −0.538 |
+
+So ρ_step = Θ(1) with a loss optimum at the cumulative exponent is realised by an explicit model. (The toy has no
+normaliser, so its cumulative ρ is O(1/L), not at the negative floor: the floor needs §1.2.)
+
+### 1.4 Movement saturates in the factor **[P]**
+
+Per-step angular movement of the stream by the blocks, at factor c: μ(c) = c‖P⊥Σ_lδw_l‖/‖e + cB_t‖ (δw, B per unit
+factor). For e ⟂ B: ∂log μ/∂log c = ‖e‖²/‖h‖² = 1 − (branch share of ‖h‖²). As c → ∞, μ → ‖P⊥Σδw‖/‖B_t‖, independent of
+c, and also of a common block lr when the init writes are negligible: the angular step is then √(S_step/Q_t), a
+parameter-free ratio of the per-step to the accumulated Gram. A normalised stream sets its own effective step.
+
+Measured **[N]**: writing change² = E² + D² (E the embedding's change, D the trained branch sum, both in units of
+‖h_0‖) and reading D²/change² off the measured k-sensitivity gives E = 1.54, 1.70, 1.69, 1.57 at L = 4…32 — **flat in
+L (slope +0.007)**, as an embedding change should be, which is a non-trivial consistency check of the decomposition —
+and D = 4.35, 3.02, 2.29, 1.81. Branch share of ‖h‖² at k = −1: 0.85, 0.70, 0.58, 0.49; at k\*(L) (rounded −1, −1, 0, 0):
+≈ 0.85, 0.70, 0.77, 0.68. So at the optimum the movement's elasticity in the factor is ≈ 0.15–0.3. The pre-norm
+surface being "flat" by the pre-registered check, and AttnRes's final change not responding to k (±0.03), are the
+same fact.
+
+## 2. Target 1 — which objective sets the tuned optimum
+
+**Is it the maximal-update factor?** No (§1.1, §1.4). Three regimes in the share s = c‖B_T‖/‖e_T‖:
+- s ≪ 1 (skip-dominated): movement ∝ c; maximal update binds; exponent β_step = ½ d log S_step/d log L. **[P]**
+- s ≫ 1 (branch-dominated): movement independent of c; c only dilutes the embedding. **[P]**
+- The optimum sits at the knee s = Θ(1): too little branch leaves depth unused, too much drowns the embedding's
+  direct path. **[H]**
+
+**Principle [H].** The final loss is a function of the final state, which is fixed by accumulated quantities. A
+depth-stable optimum keeps the stream's composition fixed: c\*(L)·‖B_T(L)‖ = s\*·‖e_T‖ with s\* depth-free. This is the
+engine's own source-balance desideratum, evaluated on the trained stream over the horizon instead of at init.
+Per-step movement enters as an inequality (stability), and by §1.4 it is a constraint on the base lr and schedule,
+not on the factor.
+
+**Exponent.** α\* = ½ d log Q̃_T/d log L, Q̃_T = ‖A_0 + Σ_l U_l‖² per unit factor (A_0 the init writes):
+
+  α\*(L) = ½ + ½·Lρ_T/(1 + (L−1)ρ_T) + d log d_T/d log L   (constant ρ_T; d_T = per-block accumulated write per unit factor).
+
+**Coherent steps, cancelling accumulation.** Read in the stream metric (the transported floor carries no exponent,
+§1.2):
+- ρ_T^stream = O(1/L) ("the blocks differentiate"): α\* = ½ **[P given the principle; P in the toy]**. This is the
+  init source-balance bound `RESIDUAL_DEPTH_BOUND` at equality: trained writes then add like init writes.
+- ρ_T^stream bounded below: α\* → 1 with crossover L\* = (1−ρ_T)/ρ_T ≈ 8–14 here (ρ_T = 0.07–0.11), against 1.3–2.6
+  from per-step ρ. L = 4…32 straddles it, hence 0.57–0.74.
+- ρ_T ∝ L^−g: α\* → 1 − g/2 (measured g ≈ 0.24 would give 0.88 if it continued).
+- α\* < ½ is possible when later blocks retract earlier writes (negative aggregate cross term; p134 B4). The final
+  change does peak at step 40 (13×) and fall to 4.6× with no weight decay, so retraction is real here.
+
+**Which coherence?** Neither per-step nor the endpoint-transported cumulative one. The horizon-weighted mixture ρ_T
+of §1.3, in the stream metric with the radial part kept, at the horizon the constants are tuned at.
+
+**False target, with replacement.** "The movement criterion with ρ_step gives the optimum" is false (3.8 SE and 3.0 SE
+below). Strongest true version: α + γ = β holds with β = ½ d log Q_T/d log L for the Gram of the **accumulated**
+writes; with the per-step Gram it is the condition for bounded per-step movement in the skip-dominated regime only.
+
+## 3. Target 2 — the numbers
+
+Per-step prediction over the scanned range **[N]**: β(4 → 32) = 0.90, 0.92, 0.93, 0.94 at ρ = 0.28, 0.33, 0.36, 0.43.
+
+Horizon-share predictions, all from end-of-run probes at one fixed k (the engine arm's L = 4 centre), none fitted to
+the optima **[N]**:
+
+| statistic | pre-norm | AttnRes |
+|---|---|---|
+| 1 + slope(sum ratio), per-block write ∝ factor | 0.68 | 0.82 (k = +2), 0.80 (k\*(L)) |
+| pair cosines ρ_T(L) in L(1 + (L−1)ρ_T) | 0.70 | 0.82 |
+| branch part D of the final change (§1.4), 1 + slope(D) | 0.58 | n/a (branch-dominated from init) |
+| constant ρ_T = the L = 4 value | 0.79 | 0.82 |
+| **measured optimum** | **0.66 ± 0.12, 0.57 ± 0.11 (control); pooled 0.61 ± 0.08** | **0.74 ± 0.06** |
+| per-step ρ | 0.92 (3.8 SE) | 0.92 (3.0 SE) |
+
+- The 0.68 → 0.58 gap is the per-block accumulated write per unit factor falling as L^−0.10 (D/sum ratio = 7.26, 6.46,
+  6.18, 5.85).
+- Share-matched forecast of the optima from D alone: k\* = −0.78, −0.25, +0.15, +0.48 (slope +0.42) against measured
+  −0.78, −1.18, −0.21, −0.37 (slope +0.34 ± 0.12; seed-mean-curve slope +0.22).
+- Direct: at k\*(L) the final change is 4.62, 3.46, 5.06, 3.99, slope −0.009 ± 0.132.
+- These statistics were already in p134 (A's "movement 0.70", B11). What is new is why they, and not per-step ρ, are
+  the right estimand: §1.1–1.4.
+
+What does not fit, stated plainly:
+- **Pre-norm test fit −0.95 ± 0.17** is 1.5–2.2 SE from 0.58–0.70. It comes from the flagged flat L = 4 surface (one
+  concave seed fit clamped at +1.00); the control's test fit is −0.56 ± 0.09.
+- **Operationalisation matters at ±0.1.** Matching the *total* final change instead of its branch part gives −0.41
+  (local sensitivities) to −0.55 (the report's own check).
+- **AttnRes** is predicted 1.0–1.3 SE too steep. Its stream is branch-dominated from init, so the init writes
+  (incoherent, exponent ½) are part of B_T; the write-change statistic omits them. Sign right, size not derived.
+- **mHC (−0.09 ± 0.21)** is not reproduced. In share terms the learned write gate is the same gauge knob as the
+  factor, so the factor is redundant with a trained scalar and its surface is flat **[H]**; no number follows.
+
+Further statistic that would close the gap between 0.58 and 0.70 and remove the sensitivity-based decomposition:
+‖Σ_lΔ_T w_l‖, ‖Δ_T e‖, ‖e_T‖ and ‖A_0‖ recorded separately per run, plus the lag correlations a(τ), r(τ) in the
+stream metric. For the account to hold, ½ d log ‖A_0 + Σ_lΔ_T w_l‖²/d log L per unit factor must equal the optimum's
+exponent within its SE, i.e. lie in 0.45–0.77 for pre-norm.
+
+## 4. Target 3 — engine consequence
+
+**The closed form.** L(1 + (L−1)ρ) is the exact Gram sum at constant pair correlation **[P]**, so
+1/√(L(1 + (L−1)ρ)) is the right *form*. The premise is what must change.
+
+**Which ρ.** Not per-step transported ρ. The user must assert the **horizon write coherence**:
+
+> ρ_T: the mean pairwise cosine between the blocks' accumulated branch writes into the stream, w_l(T) − w_l(0), on
+> held-out inputs, in the stream's own metric (not transported to the logits, radial component kept), at the
+> training horizon at which the base constants are tuned.
+
+With it the engine states two further premises it currently leaves implicit:
+- *constant share*: the embedding : branch composition of the trained stream is depth-free at the optimum **[H]**;
+- *depth-free per-block write*: each block's accumulated write per unit factor does not depend on L (measured
+  L^−0.10).
+
+Why per-step ρ is the wrong assertion: it is the lag-0 term of ρ_T (§1.3), measured 3–5× larger than ρ_T, and it
+would set the L = 32 factor ≈ 2^(0.3·3) ≈ 1.9× too small relative to L = 4. The loss cost of that error is small on
+these surfaces (k = −1 is the grid argmin at L = 32 for pre-norm; CompleteP's −1 loses ≈ 0.003 nats on AttnRes),
+because the factor is a soft knob at the optimum (§1.4).
+
+**ρ_T is not a constant.** It falls through training (0.49–0.67 → 0.07–0.11) and with depth (0.109, 0.092, 0.074,
+0.067: g ≈ 0.24). A constant asserted at L = 4 gives 0.79 over 4 → 32 where the measured ρ_T(L) gives 0.70. The
+faithful closed form has two asserted numbers and nothing fitted or measured inside the engine:
+
+  factor(L) ∝ [ L·(1 + (L−1)·ρ_0·(L/L_0)^−g) ]^−½,   ρ_0 = ρ_T at the tuning depth L_0, g ≥ 0 its depth decay.
+
+- g = 0, ρ_0 > 0: the form about to be emitted; asymptote L^−1, crossover (1−ρ_0)/ρ_0.
+- g = 1 (or ρ_0 = 0): L^−½, the init source-balance rule.
+- 0 < g < 1: asymptote L^−(1−g/2).
+
+**What stays as it is.** Asymptotic α = 1 under "ρ_T bounded below along depth" is unchanged; only the premise's
+object moves from one-step to accumulated writes. Per-step coherence still has a place: it bounds the per-step
+movement, which by §1.4 belongs to the base lr / schedule premise, and it should be reported as that.
+
+**Two structural items the engine can derive, no premise needed [P]:**
+- Under scale-invariant reads and a scale-invariant optimizer, the branch-output (init, lr) factor and the embedding's
+  (init, lr) are one degree of freedom. The depth factor can be emitted on either; emitting it and separately leaving
+  the embedding's base constant free double-counts one constant. Derived regression gate: the λ-swap of §1.1 leaves
+  every emitted coefficient's function unchanged.
+- A cumulative-coherence check on the user's module must not transport to the logits at the endpoint: by §1.2 that
+  statistic tends to −1/(L−1) regardless of training.
+
+## 5. Target 4 — decisive check
+
+Pre-norm `Net`, width 64, engine Adam rules, base lr 2^−5.5, 400 steps, 5 % warmup + cosine, the `branch_depth_exponent`
+harness with three probes added. Fresh seeds.
+
+**E0, gauge swap (minutes).** L = 4, float64, one seed. Run A: wo/w2 init and lr × 2, their ε × ½. Run B: embedding
+init and lr × ½, its ε × 2. *Pass:* probe logits agree to 1e-6 relative after 10 steps and the stream ratio is 2 at
+every block. A failure refutes §1.1 for this model and voids the rest.
+
+**E1, which invariant is flat at the optimum (≈ 2 CPU-h).** L ∈ {4, 8, 16, 32}, k on the octave grid of the scan
+(grown past edge minima), 3 seeds. Per run, on a fixed probe batch:
+- share s(L, k) = ‖Σ_l(w_l(T) − w_l(0))‖/‖e_T‖, with ‖Δ_T e‖ and ‖A_0‖ recorded separately;
+- per-step movement μ(L, k) = mean over late windows (f = 0.5, 0.75, 1.0; 3 steps each) of
+  ‖P⊥Σ_lδw_l(t)‖/(‖h_L‖·schedule_t), and the transported per-step ρ as in `rho_width_batch`;
+- the Euler residual of §1.2 and the lag correlations a(τ), r(τ) at τ ∈ {1, 2, 4, 8, 16, 32, 64}.
+
+Two forecasts, computed from the probes before any optimum is fitted: k_share(L) solves s(L, k) = s(4, k\*(4));
+k_step(L) solves μ(L, k) = μ(4, k\*(4)) (log-linear interpolation in k). Slopes in log₂ L: b_share, b_step, and the
+fitted b_meas, with seed-bootstrap SEs.
+- *Calibration:* |b_share − b_step| ≥ 0.2, else "cannot separate" (existing data: +0.42 against ≈ +0.08).
+- *Horizon share passes* if |b_meas − b_share| ≤ 2 SE and |b_meas − b_step| > 2 SE. *Per-step coherence passes* on the
+  reverse. Both or neither is reported as such.
+- Predictions of this account that can fail on their own: slope of s at k\*(L) within ±2 SE of 0 while μ at k\*(L)
+  rises by ≥ +0.15 per doubling; ∂log μ/∂k ≤ 0.35 at k\*(L) for every L (per-step control of the factor would need
+  ≈ 1); Euler residual ≤ 1e-4 relative; r(τ)/r(0) ≤ ½ by τ = 32 with a(τ)/a(0) above it.
+
+**E2, horizon lever (≈ 1 CPU-h).** The same at 100 steps, L ∈ {4, 32}, 6 seeds. Horizon share predicts
+b_meas(100) − b_meas(400) = b_share(100) − b_share(400), expected ≤ −0.1 (the in-run step-100 sum ratio slope is
+−0.175 against −0.32 at step 400). Per-step coherence predicts no change, since per-step ρ is flat from 10 % of the
+run on. *Pass:* the measured difference has the forecast's sign at ≥ 2 SE; underpowered if its SE > 0.1.
+
+## 6. Limits
+
+- The constant-share principle is a desideratum, not a theorem about Adam training. What is proved is the gauge
+  equivalence, the radial identity, the horizon identity and the saturation of movement.
+- §1.2's numerical check and §1.4's decomposition rest on seed-mean probes from one report (width 64, 3 seeds, k
+  averaged sensitivity over a 5-octave grid) and on e ⟂ B.
+- Per-step ρ was measured in the logit metric and the horizon statistics in the stream metric; no run has both. E1
+  measures both on one path.
+- What happens beyond L = 32, where a share rule with ρ_T falling in L and a per-step bound with ρ_step flat diverge
+  further, is not decided by any existing measurement.
