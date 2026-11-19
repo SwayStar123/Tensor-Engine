@@ -97,7 +97,8 @@ def _tall(op) -> str | None:
     (k, out), (d, inp) = sizes
     if k < d and not _grows(out - inp) and _grows(inp):
         grown = ", ".join(sorted(_grows(inp)))
-        return f"tall, fan_out / fan_in = {k}/{d} at the base build, its fan-in growing along {grown} and the ratio not: every g"
+        return (f"tall, fan_out / fan_in = {k}/{d} at the base build, its fan-in growing along {grown} "
+                f"and the ratio not: every g")
     return None
 
 
@@ -205,7 +206,7 @@ def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
         if (why := _refusal(ops[0].param, ops)) is not None:
             out.update({op.output.name: Budget(False, f"{name}: {why}") for op in ops})
             continue
-        if (why := read(name)) is not None:     # W_t may not be c W0 + Delta (or the step is unknown): even a tall readout
+        if (why := read(name)) is not None:     # W_t may not be c W0 + Delta: not even a tall readout
             out.update({op.output.name: Budget(False, f"{name} at {op.output.name}: {why}") for op in ops})
             continue
         queries = _queries(ops, geometry[name], snapshots, read(name), name in graph.depth_tied)
