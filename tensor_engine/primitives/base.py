@@ -77,7 +77,6 @@ from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
-    from ..counts import CountAnalysis
     from ..graph import CountExpr, Dim, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
@@ -1867,9 +1866,8 @@ def contracted_pairs(t) -> PairCounts | None:
     return PairCounts(mono_max([p.keys for p in own]), mono_max([p.queries for p in own])) if own else None
 
 
-def loss_key_count(t: Tensor, counts: CountAnalysis) -> tuple[CountExpr, tuple[Mono, ...]]:
-    """The finite key count or cap and the per-row growth of a pairwise loss input."""
-    from ..lipschitz import layout_of
+def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
+    """The finite key count or cap and the per-row growth of a pairwise loss input (none: not derived)."""
     from . import of
 
     op = t.producer
@@ -1879,9 +1877,6 @@ def loss_key_count(t: Tensor, counts: CountAnalysis) -> tuple[CountExpr, tuple[M
         return extent, () if restriction.keys is None else (restriction.keys,)
     if (pairs := contracted_pairs(t)) is not None:
         return extent, (pairs.keys,)
-    layout = layout_of(t)
-    if layout is not None and len(layout) == 3 + len(t.dims) and layout[3:] == t.dims:
-        return layout[2], counts.raw(layout[2]) or ()
     return None, ()
 
 

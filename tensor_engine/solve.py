@@ -3398,11 +3398,10 @@ def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reaso
 
 def _auxiliary_loss_premises(d: Derivation) -> None:
     """Check the visible keys of non-returned loss inputs."""
-    counts = CountAnalysis(d.graph)
     for t in d.graph.loss_inputs:
         if t in d.graph.return_inputs:
             continue
-        count, keys = loss_key_count(t, counts)
+        count, keys = loss_key_count(t)
         if isinstance(count, Dim):
             count = count.extent
         if count == 1:

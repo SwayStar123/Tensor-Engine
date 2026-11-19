@@ -151,7 +151,8 @@ class Keymask(Primitive):
                   f"{CONVEX_COMBINATION_DIAMETER.name} bounds the re-selection by the value diameter.")
         decision = Decided(RESELECTION_UPPER_BOUND.name, Decision.DERIVED, reason + (
             f" The premise '{RESELECTION_VALUE_SCALE.name}' is stated at {', '.join(dependent)}." if dependent else
-            " The selector and values have disjoint upstream sources."))
+            " The selector and values have disjoint upstream sources: distinct graph inputs read as independent "
+            "(the data law's assumption)."))
         return (decision, RESELECTION_VALUE_SCALE) if dependent else (decision,)
 
     builders = ("keymask",)
