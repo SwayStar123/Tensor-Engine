@@ -59,7 +59,7 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 import numpy as np
 
 from . import constants, init_law, lost, measurable
-from .along import INDEPENDENT, Along, fixed_size, structured
+from .along import INDEPENDENT, Along, fixed_size, of_second, structured
 from .assumptions import FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated
 from .exponents import ONE, Mono
 from .lost import Lost
