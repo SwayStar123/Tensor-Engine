@@ -81,12 +81,12 @@ _UPDATE_CLAIMS = ("aligned_update_action", "sign_update_coherence", "flat_update
 
 def _logit_roles(part: str, emitted: str) -> tuple[str, ...]:
     """The roles of a logit change from the query's ``part`` re-weighting the state's init (x0) and change (dx0) and
-    the partial (x1), kept or emitted on the ``emitted`` channel (`depth_read.logit_read`)."""
-    kept = (f"gain+{part}+x0", f"dx0+gain+{part}", f"gain+{part}+x1")
+    the partial's (x1, dx1), kept or emitted on the ``emitted`` channel (`depth_read.logit_read`)."""
+    kept = (f"gain+{part}+x0", f"dx0+gain+{part}", f"gain+{part}+x1", f"dx1+gain+{part}")
     return kept + tuple(f"emit {emitted}: {role}" for role in kept)
 
 
-_QUERY_ROLES = _logit_roles("mu", "prop_grown")[:3] + _logit_roles("grown", "prop_grown")
+_QUERY_ROLES = _logit_roles("mu", "prop_grown")[:4] + _logit_roles("grown", "prop_grown")
 _SIGMA_ROLES = _logit_roles("sigma", "prop")
 ATTAINS_ENTRIES = {
     ('depth_stack', 'forward', 'passthrough', 0, 'x0'): 'exact',
