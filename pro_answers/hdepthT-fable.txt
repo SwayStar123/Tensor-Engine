@@ -1,0 +1,318 @@
+Model: Fable 5.2 (`claude-fable-5-2`)
+
+# HDEPTH after T steps, every α ∈ [½, 1]: what is proved, what fails, what replaces it
+
+Labels: **[P]** proved here (hypotheses stated), **[H]** heuristic, **[N]** numerical (finite width, this session).
+No repo file edited; no pytest / lake / derivation run. Script and raw output:
+`C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/math/hdepthT_check.py`,
+`out_*.txt` in the same directory.
+
+## 0. Verdict
+
+1. **[P]** For the width-limit *linear* residual stack (x_{l+1} = x_l + c W_l x_l, c = c0 L^-α, Gaussian W, trained
+   embedding and readout, any C¹ loss, one input) the whole propagated channel (stream, backward vectors, drift
+   coefficients, grown weights) is bounded uniformly in depth after any fixed number T of SGD steps at the matched lr,
+   **iff** q := c²L = c0² L^(1−2α) stays bounded, i.e. iff α ≥ ½ (Theorem B). Same for Adam with a matched positive
+   ε (Theorem B′, proof written as the list of changes to B's proof).
+2. **[P]** α = ½ does **not** stop being depth-uniform at any fixed T in that class. What changes with T is the
+   constant: K_T (the proof gives an iterated exponential in T; the true growth is not determined here).
+   What genuinely fails is narrower:
+   - α < ½: divergence already at T = 0, like exp(c0² L^(1−2α)) (no norm) — not a multi-step effect;
+   - the **ratio** form κ = ‖ΣP‖²/Σ‖P‖² ≤ const needs a displacement floor D_l ≥ d > 0; without it only the absolute
+     prefix bound holds (the three known κ = Θ(L) witnesses all have degenerate denominators, §5);
+   - for α > ½ the ratio is not O(1) but O(L^(2α−1)), and that is the right allowance (the coherent grown channel
+     carries it), §3.
+3. **[P]** The replacement for HDEPTH is an absolute fresh + drift statement (Corollary C):
+   ‖Σ_{l<m} P_l‖ ≤ c (Σ_{l<m} D_l²)^½ + (m/L) q T K^{3/2} + (a X T K / L) Σ_{l<m} D_l.
+   The first term is an exact Pythagoras identity (Gram ratio exactly 1), the second is the transpose-reuse drift
+   (coherent, amplitude c² per block: total ∝ T·L^(1−2α) at leading order), the third is the grown-weight part
+   (coherent, amplitude 1/L per block).
+4. **[H]+[N]** Nonlinear smooth blocks: same statement expected; the proof reduces to a finite hierarchy of tangent
+   bounds that terminates because T is finite (§6). Lemma W at p = 2 is proved; the hierarchy closure is not written.
+   tanh numerics (SGD and Adam, T ≤ 4, L ≤ 256) show flat κ_Q ≈ 1.2.
+5. Engine tie (§7): the result verifies `rules.depth_coherence`'s channel split at the level of the limit object
+   (PROP independent up to a factor 1 + O(q); PROP_GROWN aligned at 1/L) and turns `assumptions.DEPTH_COHERENCE`'s
+   HDEPTH from a hypothesis into a theorem for this class, width-first. For the finite-depth factor
+   1/√(L(1 + (L−1)ρ)): stability **allows** every ρ ∈ [0, 1] and **forces** only the realised write coherence
+   ρ_T ≤ C_T L^(2α−2); the exponent g = 2 − 2α is T-free, the constant C_T is not.
+
+## 1. Setting and the limit system (LIN)
+
+Finite width n. u, v ∈ ℝⁿ with N(0,1) entries, W_l ∈ ℝ^{n×n} with N(0,1/n) entries (l < L), c = c0 L^-α.
+x_0 = u, x_{l+1} = x_l + c W_l x_l, f = vᵀx_L/n, loss ℓ ∈ C¹, χ = ℓ′(f).
+Backward (g_l := n ∂f/∂x_l): g_L = v, g_l = g_{l+1} + c W_lᵀ g_{l+1}.
+SGD at the matched rates (a, a_E, a_v ≥ 0 are the O(1) base constants):
+
+    W_l ← W_l − (a/(c L n)) χ g_{l+1} x_lᵀ,   u ← u − a_E χ g_0,   v ← v − a_v χ x_L.
+
+In stored-gradient units this is η_W = a L^(2α−1)/c0² (η_C = a/L for the stored product C = cW), chosen so each
+block's own change is c ΔW_l x = −(a/L) χ g_{l+1} ⟨x_l^s, x⟩/n, i.e. Θ(1/L) per block and Θ(1) summed.
+
+**Limit system.** Free real vector space 𝒱 on symbols 𝔘, 𝔙, 𝔷^l_t, 𝔤^l_t (l < L, 0 ≤ t ≤ T); [X]_𝔢 is the
+coefficient of symbol 𝔢 in X. A symmetric positive semidefinite form is defined along the recursion:
+⟨𝔘,𝔘⟩ = ⟨𝔙,𝔙⟩ = 1, different families orthogonal, ⟨𝔷^l_s, 𝔷^l_t⟩ := ⟨x_l^s, x_l^t⟩, ⟨𝔤^l_s, 𝔤^l_t⟩ := ⟨g_{l+1}^s, g_{l+1}^t⟩.
+Stages run F_0, B_0, F_1, B_1, …:
+
+    F_t:  x_0^t = 𝔘 − a_E Σ_{s<t} χ^s g_0^s
+          x_{l+1}^t = x_l^t + c 𝔷^l_t + Σ_{s<t} (c θ^l_{t,s} − (a/L) χ^s ⟨x_l^s, x_l^t⟩) g_{l+1}^s,   θ^l_{t,s} := [x_l^t]_{𝔤^l_s}
+          v^t = 𝔙 − a_v Σ_{s<t} χ^s x_L^s,   f^t = ⟨v^t, x_L^t⟩,   χ^t = ℓ′(f^t)
+    B_t:  g_L^t = v^t
+          g_l^t = g_{l+1}^t + c 𝔤^l_t + Σ_{s≤t} c ϑ^l_{t,s} x_l^s − (a/L) Σ_{s<t} χ^s ⟨g_{l+1}^s, g_{l+1}^t⟩ x_l^s,   ϑ^l_{t,s} := [g_{l+1}^t]_{𝔷^l_s}
+
+Well-founded: every form value used was defined at an earlier layer of the same stage or at an earlier stage.
+𝔷^l_t stands for Ẑ^{W_l⁰ x_l^t}, 𝔤^l_t for Ẑ^{W_l⁰ᵀ g_{l+1}^t}; the θ and ϑ sums are the Tensor Programs Ż terms.
+
+**(H-TP)** [hypothesis, not proved here] At fixed L and T, as n → ∞, ⟨a, b⟩/n → ⟨Z^a, Z^b⟩ for all program vectors
+(Tensor Programs master theorem for a program with transposes and scalar-dependent coefficients). I did not check the
+statement against `docs/papers/tp4b.md`; the Lean route is task 136's master theorem. Everything below is a theorem
+about the limit system, which is the "width-limit analogue" the target names.
+
+## 2. Theorem B (LIN, SGD, T steps, all α)
+
+**Theorem B [P].** Let q := c²L. There are numbers K_0 ≤ K_1 ≤ … ≤ K_T ≥ 1, depending only on
+(q, a, a_E, a_v, ℓ, T), nondecreasing in q, **not on L**, such that for all t ≤ T and all l:
+
+    (i)  ‖x_l^t‖² ≤ K_t,  ‖g_l^t‖² ≤ K_t,  |χ^t| ≤ K_t
+    (ii) |[x_l^t]_𝔢| ≤ c K_t  and  |[g_l^t]_𝔢| ≤ c K_t  for every block symbol 𝔢 ∈ {𝔷^k_r, 𝔤^k_r};
+         in particular |θ^l_{t,s}| ≤ c K_t and |ϑ^l_{t,s}| ≤ c K_t.
+
+Consequently for α ≥ ½ (q ≤ c0²) all bounds are uniform in L. Conversely for α < ½, ‖x_L^0‖² = (1 + q/L)^L → ∞.
+
+*Proof.* Induction over stages. Stage F_0: x_{l+1}^0 = x_l^0 + c 𝔷^l_0 with 𝔷^l_0 orthogonal to x_l^0 and
+‖𝔷^l_0‖² = ‖x_l^0‖², so ‖x_l^0‖² = (1 + c²)^l ≤ e^q, and block coefficients are c or 0.
+
+*Forward stage F_t.* Let K bound (i)–(ii) for all earlier stages, X := K. Put
+v_l := ‖x_l^t‖², n_l := max(1, max_𝔢 |[x_l^t]_𝔢|/c), E_l := v_l + n_l², and
+β_{l,s} := c θ^l_{t,s} − (a/L) χ^s ⟨x_l^s, x_l^t⟩. By Cauchy–Schwarz (the form is PSD),
+
+    |β_{l,s}| ≤ c² n_l + (a/L) X √K √v_l ≤ (1/L)(q + aX√K) √E_l.                                   (1)
+
+Coefficients. For a block symbol 𝔢, [x_{l+1}^t]_𝔢 = [x_l^t]_𝔢 + c·1{𝔢 = 𝔷^l_t} + Σ_s β_{l,s} [g_{l+1}^s]_𝔢, and
+[x_l^t]_{𝔷^l_t} = 0 (new symbol). With |[g^s]_𝔢| ≤ cK and (1):
+
+    n_{l+1} ≤ n_l + (TK/L)(q + aX√K) √E_l.                                                         (2)
+
+Energy. x_{l+1}^t = x_l^t + c 𝔷^l_t + r_l, r_l := Σ_s β_{l,s} g_{l+1}^s, ‖r_l‖ ≤ (T√K/L)(q + aX√K)√E_l.
+‖𝔷^l_t‖² = v_l, and the only correlation of the new symbol with the past is through reused symbols:
+
+    ⟨x_l^t, 𝔷^l_t⟩ = Σ_{r<t} [x_l^t]_{𝔷^l_r} ⟨x_l^r, x_l^t⟩,   so   |⟨x_l^t, c 𝔷^l_t⟩| ≤ c² T n_l √K √v_l.       (3)
+
+Hence ‖x_l^t + c 𝔷^l_t‖² ≤ v_l + (q/L)(1 + T√K) E_l, and with (2), 1/L² ≤ 1/L:
+v_{l+1} ≤ v_l + (C_1/L) E_l, n_{l+1}² ≤ n_l² + (C_2/L) E_l, with
+
+    C_1 = q(1+T√K) + 2√(1+q(1+T√K)) · T√K(q+aX√K) + T²K(q+aX√K)²,
+    C_2 = 2TK(q+aX√K) + T²K²(q+aX√K)².
+
+So E_{l+1} ≤ (1 + (C_1+C_2)/L) E_l and E_l ≤ E_0 e^{C_1+C_2} for all l ≤ L (discrete Gronwall), with
+E_0 ≤ (1 + a_E X T √K)² + max(1, a_E X T K)². Then |f^t| ≤ (1 + a_v X T √K) √(E_0 e^{C_1+C_2}) and χ^t = ℓ′(f^t) is
+bounded by the sup of |ℓ′| on that interval.
+
+*Backward stage B_t.* Identical with (x, 𝔷, θ, forward order) ↔ (g, 𝔤, ϑ, reverse order): g_L^t = v^t has norm
+≤ 1 + a_v X T √K and block coefficients ≤ c a_v X T K; the sum over s ≤ t has T + 1 terms; (3) becomes
+⟨g_{l+1}^t, 𝔤^l_t⟩ = Σ_{s<t} [g_{l+1}^t]_{𝔤^l_s} ⟨g_{l+1}^s, g_{l+1}^t⟩. ∎
+
+Remarks.
+- **[P]** The only place α enters is q. The map K ↦ E_0 e^{C_1+C_2} is poly(K)·exp(poly(K)), applied 2T times:
+  an iterated-exponential worst case. **[H]** The true growth is likely exp(O(aT)) (each stage is a bounded linear
+  response); not proved.
+- **[P]** (3) is the trained failure of HORTH: ⟨x_l^t, c 𝔷^l_t⟩ is nonzero after training and O(c²) = O(q/L),
+  matching the source's "trained HORTH is false, O(1/L) in the stream energy" (`hdepth_one_step.md`).
+- **[P, same proof, not written out]** Pre-norm linear blocks x_{l+1} = x_l + c W_l N_ν(x_l) with
+  N_ν(x) = x/√(ν + ‖x‖²/n), ν > 0: in the limit N_ν and its backward map are linear with deterministic scalars
+  bounded by 1/√ν and 2/√ν, so the system stays in 𝒱 and the two inequalities (2), (3) keep their shape.
+  Several inputs: one symbol family per input, same proof with T replaced by T·(number of inputs).
+
+## 3. Corollary C: the propagated channel after T steps
+
+D_l² := ‖x_l^t − x_l^0‖². The limits of the two parts of the propagated change P_l = c W_l^t (x_l^t − x_l^0) are
+
+    Q_l = c(𝔷^l_t − 𝔷^l_0) + c Σ_{s<t} θ^l_{t,s} g_{l+1}^s          (through the init map W_l⁰)
+    G_l = −(a/L) Σ_{s<t} χ^s ⟨x_l^s, x_l^t − x_l^0⟩ g_{l+1}^s        (through the grown part ΔW_l^t)
+
+**Corollary C [P]** (hypotheses of Theorem B, K := K_T, X := K).
+- (a) *Fresh part, exact.* ‖c(𝔷^l_t − 𝔷^l_0)‖² = c² D_l², and these vectors are pairwise orthogonal over l. So
+  ‖Σ_{l<m} c(𝔷^l_t − 𝔷^l_0)‖² = c² Σ_{l<m} D_l² : Gram ratio exactly 1.
+- (b) *Drift.* ‖c Σ_s θ^l_{t,s} g_{l+1}^s‖ ≤ c² T K^{3/2}.
+- (c) *Grown part.* ‖G_l‖ ≤ (a X T K / L) D_l.
+- (d) *Prefix bound, every m ≤ L:*
+  ‖Σ_{l<m} P_l‖ ≤ c (Σ_{l<m} D_l²)^½ + (m/L) q T K^{3/2} + (a X T K / L) Σ_{l<m} D_l  ≤  2√(qK) + q T K^{3/2} + 2 a X T K^{3/2}.
+- (e) *Ratio form.* If D_l ≥ d > 0 for l < m, c T K^{3/2} ≤ d/4 and a X T K ≤ cL/4, then ‖P_l‖ ≥ c D_l/2 and
+
+      κ_m := ‖Σ_{l<m} P_l‖² / Σ_{l<m} ‖P_l‖²  ≤  12 [ 1 + (m/L)( c0² L^(1−2α) T² K³ / d² + a² X² T² K² L^(2α−1) / c0² ) ].
+
+  At α = ½: κ ≤ 12[1 + c0² T²K³/d² + a²X²T²K²/c0²], depth-uniform, lr-dependent. For α ∈ [½, 1]: κ ≤ K′ L^(2α−1).
+
+*Proof.* (a) is the definition of the form. (b), (c) from Theorem B and Cauchy–Schwarz. (d) triangle inequality and
+D_l ≤ 2√K. (e): (x+y+z)² ≤ 3(x²+y²+z²), (Σ D_l)² ≤ m Σ D_l², and Σ‖P_l‖² ≥ (c²/4) m d². ∎
+
+Reading (e):
+- The q-term is the transpose-reuse drift, the only cross-block correlation of the init-map channel. Its relative
+  size is q = c0² L^(1−2α): Θ(1) at α = ½, vanishing for α > ½, diverging for α < ½.
+- The L^(2α−1) term is the grown channel: coherent, total Θ(1), measured against a fresh energy q → 0. For α > ½
+  the ratio κ of the *full* channel is therefore not O(1), and need not be: this is the allowance κ ≤ K L^(2α−1) of
+  the external one-step Theorem C (`hdepth_one_step.md`, fifth follow-up), now at T steps in LIN.
+- **[H]** leading order in the rates: |θ| ≈ c·(a_E + a)·t·O(1), so the absolute drift sum is ≈ t·c0² L^(1−2α)·O(a)
+  and the displacement D ≈ t·O(a); their ratio (κ_Q − 1 ≈ q·R, R = O(1)) is T-free at leading order.
+  This answers "T-dependent constant or T·L^(1−2α)": the absolute drift is T·L^(1−2α); the ratio is a constant
+  1 + qR_T at α = ½.
+
+**[N]** (n = 256, 4 seeds, ℓ = (f−1)²/2, c0 = 1, a = a_E = a_v; κ_Q for the init-map channel, κ_P full channel,
+κ_U accumulated writes U_l = x_{l+1}^t − x_l^t):
+
+| run | α | L = 8 | 32 | 128 | 256 |
+|---|---|---|---|---|---|
+| LIN SGD a=0.05, κ_Q at t=1 / t=4 | ½ | 1.34 / 1.33 | 1.43 / 1.44 | 1.40 / 1.42 | |
+| LIN SGD a=0.15, κ_Q at t=1 / t=4 | ½ | 1.34 / 1.34 | 1.43 / 1.43 | 1.40 / 1.40 | |
+| LIN SGD a=0.15, κ_Q t=4 | ¾ | 1.19 | 1.19 | 1.04 | |
+| LIN SGD a=0.15, κ_Q t=4 | 1 | 1.08 | 1.07 | 0.97 | |
+| LIN SGD a=0.15, κ_P t=4 | 1 | 1.23 | 1.44 | 2.29 | |
+| LIN SGD a=0.15, κ_U t=4 | ½ / ¾ / 1 | 1.14 / 1.34 / 1.69 | 1.14 / 1.66 / 3.72 | 1.17 / 2.08 / 10.4 | |
+| tanh SGD a=0.3, κ_Q t=4 | ½ | 1.21 | 1.22 | 1.24 | 1.22 |
+| tanh SGD a=1.0, κ_Q t=1 / t=3 | ½ | 1.15 / 1.18 | 1.18 / 1.17 | 1.20 / 1.24 | 1.24 / 1.15 |
+| LIN Adam (ε̄=0.1, n=128) a=0.3, κ_Q t=4 | ½ | 1.25 | 1.20 | 1.40 (L = n) | |
+| tanh Adam (ε̄=0.1, n=128) a=0.3, κ_Q t=4 | ½ | 1.15 | 1.13 | 1.31 (L = n) | |
+
+κ_Q is flat in L and in t at α = ½, tends to 1 for α > ½; κ_P and κ_U grow with L for α > ½, as (e) allows.
+The L = n = 128 Adam column is outside the width-first regime. In the tanh run at a = 1.0 the training itself
+diverges in *time* by t = 4 (stream energy 10³–10⁵, decreasing in L): there κ_Q stays 1.03–1.13 while κ_P = 6.9, 23,
+49, 76 at L = 8…256. That is (e)'s third term with a huge own-update constant, not a depth law — and it is the
+likely reading of the source's "base rate 5 grows, no plateau at the tested depths" (a plateau needs L ≫ (aXTK)²/c0²).
+
+## 4. Theorem B′ (LIN with Adam, matched ε > 0)
+
+Setting: bias-corrected Adam on every group, 0 ≤ β₁ < 1, 0 < β₂ < 1, W-rate a/(cLn) = a L^(α−1)/(c0 n), raw
+ε_W = ε̄ c/n, embedding and readout rate a_E, a_v with ε = ε̄/n, ε̄ > 0 fixed. Write Ψ_t for Adam's direction as a
+function of the gradient history (χ^s γ_s ξ_s)_{s<t}; |Ψ_t| ≤ A_T (the Cauchy–Schwarz bound quoted in
+`hdepth_one_step.md`), and |∂Ψ_t/∂γ_s| ≤ C_T |χ^s ξ_s|/ε̄ (direct computation: both terms of the quotient rule are
+≤ const·|χ ξ_s|/ε̄ because √v̂ ≥ √b_s |χ γ_s ξ_s|).
+
+**Theorem B′ [P modulo (H-TP) for the Adam program; proof = the following changes to Theorem B's].**
+The limit variables are now Lipschitz functions of the Gaussian symbols. Replace
+- the own terms by −(a/L) H^l_t(g_{l+1}^{<t}) (forward) and −(a/L) H̃^l_t(x_l^{<t}) (backward), where
+  H^l_t(γ) = E′[Ψ_t(γ; x′^{<t}) x′^t] over an independent copy x′ of block l's input history (and symmetrically H̃);
+  then |H| ≤ A_T √v_l pointwise and |∂_γ H| ≤ C_T √K √v_l / ε̄;
+- coefficients [X]_𝔢 by tangent fields D_𝔢 X (pathwise partial derivatives), bounded in sup norm;
+  θ^l_{t,s} := E[D_{𝔤^l_s} x_l^t];
+- identity (3) by Gaussian integration by parts: E[x_l^t 𝔷^l_t] = Σ_{r<t} E[D_{𝔷^l_r} x_l^t] ⟨𝔷^l_r, 𝔷^l_t⟩.
+
+Inequalities (1), (2) and the energy step keep their shape with aX√K replaced by a·max(A_T, C_T√K/ε̄); the sup-norm
+closes because the only nonlinearity (H, H̃) has a bounded derivative and never multiplies an unbounded variable.
+Corollary C holds with (c) replaced by the pointwise bound |G_l| ≤ (a A_T / L)·E|x′^t − x′^0| (Adam's bounded step:
+the grown part keeps its 1/L for any history).
+**Not covered:** ε = 0 (sign-like): H is discontinuous in γ, the tangent is a measure; needs a BV version of (2).
+Constants blow up like 1/ε̄.
+
+## 5. What fails, with the witnesses
+
+- **α < ½ [P]:** ‖x_L^0‖² = (1 + c0² L^(−2α))^L ≥ exp(c0² L^(1−2α)/2) for large L. Not a multi-step phenomenon.
+  **[H]** With normed reads (pre-norm), the stream energy grows only like 1 + q, and by the gauge refereed in
+  `p134c.md` (branch factor × λ ≡ embedding × 1/λ under normed reads) α < ½ is the α = ½ network with the embedding
+  share shrunk by L^(α−½); stability then is not the binding constraint, source balance is.
+- **Ratio form without a floor [P in the cited sources, reread here]:** every known κ = Θ(L) example has a vanishing
+  or non-fresh denominator, and in each the absolute bound (d) still holds:
+  zero-init output maps (Q_l = 0, the channel is all grown part: (e)'s third term with no first term);
+  the init-dependent three-step loss (D_l ∼ e^(−L²)/L, displacement placed inside the block's own transpose range, so
+  the drift is relative Θ(1) instead of O(c)); learned gains at an order-one gain rate (a different own-rate, outside
+  the matched lr). The strongest true replacement is Corollary C (d), or (e) under the floor.
+- **Not width-first [open]:** nothing here covers L ≳ n (the fixed-rank obstruction `alpha_half_certificate_depth`
+  still applies), nor T growing with L.
+
+## 6. Nonlinear blocks: the reduction and the blocking lemma
+
+Model NL: x_{l+1} = x_l + c W_l φ(x_l), φ smooth with bounded φ′, φ″, φ‴ (tanh). In the limit the **forward** pass is
+still linear with deterministic coefficients in the symbols and earlier backward vectors
+(θ^l_{t,s} = E[φ′(x_l^t) D_{𝔤^l_s} x_l^t], own term −(a/L)χ^s E[φ(x_l^s)φ(x_l^t)] g_{l+1}^s). The **backward** pass is
+
+    g_l^t = g_{l+1}^t + c φ′(x_l^t) ⊙ (𝔤^l_t + Σ_{s≤t} ϑ^l_{t,s} φ(x_l^s) − own).
+
+Theorem B's proof breaks at exactly one term: Σ_l c δ_l 𝔤^l_t with a weight δ_l (= φ′(x_l^t), or φ″(x_l^t) D x_l^t in
+the tangent recursion) that is random and depends weakly on the reused part of 𝔤^l_t. The triangle inequality gives
+cL = √(qL); the truth is O(1) by decorrelation. This is the "trained weighted-insertion lemma" of
+`docs/formalization.md` (task 45 open list), in limit form:
+
+**Lemma W (p = 2) [P].** Let (𝔤^l_s)_{s≤t} be centred Gaussian vectors, independent over l < L, variances ≤ K. Let
+δ_l be C² functions of the symbols that do not depend on (𝔤^k_t)_k, with ‖δ_l‖₄ ≤ M and second mixed tangents
+‖D_{𝔤^l_s} D_{𝔤^k_{s′}}(δ_l δ_k)‖₁ ≤ 4M² c² for l ≠ k, s, s′ < t. Then
+
+    E (Σ_l c δ_l 𝔤^l_t)² ≤ 3 q K M² + 4 q² t² K² M².
+
+*Proof.* Diagonal: c² Σ E[δ_l² (𝔤^l_t)²] ≤ c² L M² √3 K. Off-diagonal: integrate by parts in 𝔤^l_t, then in 𝔤^k_t
+(no dependence of δ on time-t symbols, independence over blocks):
+E[δ_l δ_k 𝔤^l_t 𝔤^k_t] = Σ_{s,s′<t} ⟨𝔤^l_t,𝔤^l_s⟩⟨𝔤^k_t,𝔤^k_{s′}⟩ E[D_{𝔤^l_s} D_{𝔤^k_{s′}}(δ_l δ_k)] ≤ t² K² 4M² c², summed
+over L² pairs with the prefactor c². ∎ No Gram inverse appears, so nearly parallel gradients across steps are harmless.
+
+**Programme [H].** Claim to prove: for every order j, exponent p and stage, mixed tangents satisfy
+‖D_{𝔢_1}⋯D_{𝔢_j} X‖_p ≤ K_{T,j,p} c^j. The forward stage does not raise the order (linear, deterministic
+coefficients). A backward stage needs Lemma W in L^p for the order-j tangents, which uses order j + p at the same
+stage's forward pass. So order (j, p) at stage T needs finitely many orders at stage 0, where all tangents are
+explicit (D_{𝔷^k_0} x_j^0 = c, higher orders 0; backward 0 uses pure innovations). The induction is well-founded
+because T is fixed; it is the reason no L-dependence can enter, and also why the constants are far from uniform in T.
+**Blocks:** (1) Lemma W in L^p for even p > 2 (iterated integration by parts; bookkeeping, not written);
+(2) the hierarchy statement itself with Hölder exponents tracked; (3) ReLU (φ″ a measure: weak-derivative version);
+(4) two-matrix blocks B φ(A N(x)) (two symbol families per block; no new idea expected).
+**Most valuable next lemma:** Lemma W in L⁴ plus the order-2 tangent bound at stage F_1/B_1 — together they give
+the T = 2 tanh theorem for the full channel with no variance-floor argument, an independent check of the external
+two-step claim.
+
+## 7. Tie to the shipped engine
+
+- **`rules.depth_coherence` (`tensor_engine/rules.py`).** PROP → INDEPENDENT (untied), PROP_GROWN → ALIGNED,
+  SHARED / LOCAL → ALIGNED. Corollary C verifies this split for the limit object after T steps: (a) the init-map
+  channel's fresh part has Gram ratio exactly 1; (b) its coherent correction is the transposed-reuse drift of relative
+  size q (the "part built through the matrix's transpose" the docstring assigns to LOCAL), so INDEPENDENT is right
+  in exponent at every α ≥ ½ and exact in constant only as q → 0; (c) the grown map is coherent at 1/L per block.
+- **`assumptions.DEPTH_COHERENCE` (HDEPTH + HORTH).** For LIN, width-first, SGD or Adam(ε̄ > 0) histories, HDEPTH in
+  prefix form is Corollary C (d)/(e) — no longer a hypothesis — with the caveat that the stated κ form needs the
+  floor d; the engine statement should be read as the absolute fresh + drift bound. HORTH as an init hypothesis is
+  untouched; its trained analogue is false at order q/L, (3).
+- **Matched rates.** The rates under which Theorem B holds (stored-W SGD lr ∝ L^(2α−1), Adam lr ∝ L^(α−1)/n with
+  ε ∝ L^-α/n) are the ones `hdepth_one_step.md` (fifth/sixth follow-ups) identifies with the engine's
+  depth-independent-init α rules. Larger own rates leave the class (own sum ≫ 1, cf. the learned-gain witness).
+- **The finite-depth factor 1/√(L(1 + (L−1)ρ)).** With U_l := x_{l+1}^T − x_l^T (accumulated write, init write
+  included) and κ_U = 1 + (L−1)ρ_T:
+  - **[P]** *Allowed:* c_L = [L(1+(L−1)ρ)]^-½ has q = 1/(1+(L−1)ρ) ≤ 1 for every ρ ∈ [0, 1], any L-dependence, so
+    every asserted ρ ≥ 0 is depth-uniformly stable at every fixed T (Theorem B). Only ρ < 0 with (L−1)|ρ| → 1
+    (i.e. c_L ≫ L^-½) is excluded.
+  - **[P]** *Forced:* in LIN, U_l = c 𝔷^l_T + r_l with ‖r_l‖ ≤ R/L, R := (q + aX) T K^{3/2}, the 𝔷^l_T pairwise
+    orthogonal with ‖𝔷^l_T‖² = ‖x_l^T‖² ≥ v_min (assumed > 0). Then
+    1 + (L−1)ρ_T ≤ (√(q v̄) + R)² / (√(q v_min) − R/√L)², so ρ_T ≤ C_T/L at α = ½ and ρ_T ≤ C_T L^(2α−2) for
+    α ∈ [½, 1). The exponent of the realised horizon write coherence is tied to α by g = 2 − 2α — exactly the
+    asymptote 1 − g/2 of the two-premise form recorded in `p134c.md`. So asserting a constant ρ > 0 *is* asserting
+    the α = 1 class, ρ = 0 the α = ½ class; the T-step theory adds no further restriction.
+  - **[H]+[N]** *Not forced:* the constant. Ignoring cross terms, κ_U ≈ (q v + ω_T²)/(q v + ω_T²/L) with ω_T the
+    norm of the summed own writes, which depends on the base lr and on T (at α = 1, ρ_T → ω_T²/(ω_T² + c0² v)).
+    Numerically ρ_T at α = 1, a = 0.15, t = 4 is 0.099, 0.088, 0.074 at L = 8, 32, 128, and grows with t. This agrees
+    with the refereed statements: ρ is not a function of init (`p134b.md`), and a ρ asserted at one horizon must not
+    be reused along the duration axis (`p134c.md`).
+  - Consequence for the engine: keep ρ a user-asserted premise; the theorem certifies that the *form* is consistent
+    (every ρ ∈ [0,1] stable; exponent map g ↔ α exact) and that the propagated channel never needs its own ρ beyond
+    the factor 1 + qR_T, which is absorbed in the base constant.
+
+## 8. Lean plan (Lean 4 + Mathlib; reuse)
+
+1. `LinLimit` (new): symbols as a finite type, 𝒱 = `Sym → ℝ`, the PSD form as a recursively built Gram matrix;
+   stages as functions `Fin (L+1) → 𝒱`. PSD-ness by induction (Gram of vectors under a PSD form; block-diagonal
+   extension).
+2. `linLimit_forward_stage`, `linLimit_backward_stage`: inequalities (1)–(3) and E_{l+1} ≤ (1 + C/L) E_l; close with
+   `gronwall_discrete` (`formal/TensorEngine/Proofs/DiscreteGronwall.lean`) or `gronwall_sum`
+   (`Proofs/TrainedDeep/Basic.lean`). Pure real algebra plus Cauchy–Schwarz for a PSD bilinear form.
+3. `linLimit_uniform` (Theorem B) by induction on stages; `linLimit_prefix` (Corollary C): Pythagoras for the
+   pairwise-orthogonal fresh family, triangle inequality.
+4. Consumers: the prefix hypothesis of `prenorm_transformer_alpha_half_trained` and `alpha_half_prefix_from_cross`
+   (`Proofs/TrainedStack.lean`) has the shape of (d); `prefix_linear_one_step_alpha_half` (`Proofs/DepthRay.lean`) is
+   the finite-width, one-step, first-order special case that (d) extends in the limit.
+5. Lemma W (p = 2): Gaussian integration by parts for a finite Gaussian vector and C² functions with integrable
+   tangents; `gaussian_conditioning_two_sided` (`Proofs/Gaussian.lean`) is the neighbouring repo fact (fixed probes).
+6. Bridge to executed finite-width networks: (H-TP) from task 136's master theorem, at fixed L and T only. The
+   event-truncated finite-width HDEPTH of `prenorm_adam_trained_alpha_half` still needs a depth-uniform Gram error
+   (the open transfer item; a 1/n rate is false per the cited note).
+
+## 9. What is not done
+
+- Nonlinear blocks at T ≥ 2: programme of §6, not a proof. ReLU and sign-Adam (ε = 0) need BV versions.
+- Two-matrix pre-norm blocks, attention, learned gains: not treated (gains at an order-one rate are a known
+  counterexample to the ratio form).
+- The floor d in (e) is assumed, not derived; a lower bound on D_l (non-laziness) is a separate certificate.
+- No statement uniform in T, on the joint ray L ≍ n, or at finite width.
+- (H-TP) is used as a hypothesis; Theorem B′'s proof is given as a diff against Theorem B's, not line by line.
+- The numerics are finite-width (n ≤ 256), 4 seeds, T ≤ 4; they support, not prove, §3's readings and §6.

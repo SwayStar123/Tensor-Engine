@@ -1,0 +1,283 @@
+Model: Claude Fable 5.2 (`claude-fable-5-2`)
+
+# Task 57 / P0.7: uniform-in-time convergence under Adam at a practical learning rate
+
+Labels: **proved** (complete argument here, hypotheses explicit, nothing formalised or refereed), **heuristic**,
+**numerical** (scripts `scratchpad/math/adam57/chk*.py`; one seed, n ≤ 400, numpy only).
+
+## 0. Answer in brief
+
+1. **The target "η₀ = O(1), independent of ε" is false.** With y = 0 the limit is f_t^∞ ≡ 0 and the finite-width output
+   escapes at t ≈ log n / (2 log ρ*) whenever η > η_c := 2ε(1+β₁) / ((1−β₁) K₀), K₀ = q₂ + (q₁+m₁)m₂ = 0.78305
+   (numerical quadrature). So any η₀(ε, β₁, Y) valid for all |y| ≤ Y satisfies η₀ ≤ η_c: η₀ must be linear in ε.
+   The linear core is proved (Lemma 2, exact for bias-corrected Adam); the nonlinear transfer is a sketch (§2).
+2. **Best η₀ proved here (small targets): η₀ = ε(1−√β₁) / ((1+√β₁) B²)**, B² = sup ‖G‖² on the ball (Theorem A), for
+   every n and every β₂ ∈ [0, 1); for β₁ = 0, η₀ = (2−ϑ)ε/B² (Theorem A₀), within B²/K₀ of the edge 2ε/K₀.
+   With the bound already in Lean (‖G‖ ≤ 28): η₀ = ε(1−√β₁)/(784(1+√β₁)) = 2⁻¹⁴·⁹ at ε = 1, β₁ = 0.9, against
+   2⁻⁵³¹³. With an upper event on K₀ (true B² ≈ 0.9): η₀ ≈ 0.03 ε. (1−√β₁)/(1+√β₁) is the exact critical-damping
+   threshold of the EMA recursion: above it the residual changes sign and no monotone argument applies.
+3. **What is not reached.** Theorem A is a small-target theorem: |f₀ − y| ≤ ρ₀ with ρ₀ ≈ 2⁻³⁰ from the Lean Hölder
+   modulus 128√s. So the width threshold stays impractical (n ≳ 4/ρ₀²), and order-one targets are not covered.
+   Both reduce to one missing estimate, feature non-collapse without a small path (§5, N1), which holds
+   numerically with a wide margin (inf_t K_t ≥ 0.78 K₀ at y = 1 and 0.82 K₀ at y = 3, η = 0.02ε; ‖z_t‖ₙ, ‖x_t‖ₙ never
+   below their initial values).
+4. Several inputs: Theorem C (§6, proved, conditional on a positive initial Gram). All-time rates: §7 (heuristic).
+
+## 1. Where the current proof loses its constants
+
+Read from `Proofs/UniformInTime/Adam/Defs.lean` (`alpha`, `mstar`, `Mc`, `nu`, `Sbar`, `Pc`, `Lc`, `Cc`, `Deltas`,
+`eta0`) and `docs/research/uniform_in_time.md` §9. At ε = Y = 1, β₁ = 0.9: log₂ α ≈ −34.6, m* = 4, log₂ M ≈ 140.
+
+| Step | Loss | Kind |
+|---|---|---|
+| Kernel lower bound K ≥ ‖z‖ₙ² ≥ (f/‖a‖ₙ)² | needs f bounded below (anchor α) and ‖a‖ₙ bounded above | Cauchy–Schwarz at worst-case alignment; at init ‖z₀‖ₙ² ≈ 0.24 while f₀ ≈ 0 |
+| Invariant ‖a‖ₙ/f^{m*}, m* = ⌈9D_*/(7ε)⌉ | M = 4(Y/α)^{m*} ≈ 2¹⁴⁰ | progress and readout growth compared through the two ends [1/(ε+R), 1/ε] of the preconditioner; exponential in 1/ε |
+| Anchor α = 2⁻³³ε/D_* | enters M at power m*, and the event | small-path perturbation with the Hölder modulus and a 2⁻¹⁴ Chebyshev feature bound |
+| Path sums S̄ ∝ D_*Y/ν², P ∝ M S̄/ε, L ∝ S̄/ε | M², M³, M² | triangle inequality over all steps at worst-case Z = ν |
+| Secant budget Δ_* ∝ (εν²/(8D_*C))², C ∝ P³ML | M⁻²⁸ of the M⁻³² | compounding of the crude envelopes through the squared Hölder error |
+| η ≤ ε(1−β₁)/(8B²), B = (P+2)(M+1) | right shape, B astronomically large | B inherits M and P |
+| Event \|f₀\| ≤ α/4 | n ≳ 16/α² ≈ 2⁷³ | Chebyshev; a Gaussian tail gives the same order |
+
+No union bound over time is involved, and the contraction |f_t − y| ≤ |f₀ − y|λ^t is not itself lossy. The loss is the
+envelope M and the anchor α, i.e. the absence of a feature lower bound that does not pass through ‖a_t‖ₙ (gap G1).
+Two observations sharpen the route without removing its defect (**heuristic**, continuous-time bookkeeping):
+- With ω_i = ε/(ε+s_i) ≤ 1 the damping of entry a_i, readout growth is ‖zω‖ₙ ≤ ⟨z², ω⟩ₙ^{1/2} (ω² ≤ ω) and progress
+  is ≥ ⟨z², ω⟩ₙ, so d‖a‖ₙ ≤ df/⟨z², ω⟩ₙ^{1/2} and the exponent is m = √(1 + sup|r|/ε), not 9D_*/(7ε): at ε = Y = 1,
+  ≈ 1.5 instead of 4. Still exponential in ε^{-1/2}.
+- The same ω² ≤ ω gives a path bound Σ‖θ_{t+1} − θ_t‖ ≲ |r₀|·√(2/k) in place of B|r₀|/k.
+
+## 2. Best possible: the stability edge (target false above it)
+
+Notation. Entries e ∈ E are a_i, u_i (weight w_e = 1/n) and n·A_ij (weight 1/n²). ‖ϑ‖² = Σ_e w_e ϑ_e² is the norm of
+`Tanh.State` (`norm_pack_sq`). ψ_e(θ) is the gradient of f in this norm (`Tanh.G`: z_i, c_i, p_i x_j;
+`hasGradientAt_out`). The executed step (`Adam.IsTraj`) is, for every entry,
+
+  ϑ_{t+1,e} = ϑ_{t,e} − η m_{t,e}/(ε + s_{t,e}),  m_{t,e} = Σ_{s≤t} π¹_{t,s} r_s ψ_e(θ_s),
+  s_{t,e} = (Σ_{s≤t} π²_{t,s} r_s² ψ_e(θ_s)²)^{1/2},
+
+with π^i_{t,s} = `piW β_i t s`, nonnegative with sum 1 (`piW_nonneg`, `sum_piW`). K = ‖ψ‖².
+
+**Lemma 2 (proved; exact escape of the bias-corrected linear recursion).** Let β ∈ [0, 1), κ > 0, r₀ ≠ 0,
+r_{t+1} = r_t − κ_t Σ_{s≤t} π_{t,s} r_s with gains κ_t ≥ κ. If κ(1−β) > 2(1+β), let ρ* > 1 be the root of
+(1+ρ)(1+β/ρ) = κ(1−β). Then r_{t+1}/r_t ≤ −ρ* for all t, so |r_t| ≥ ρ*^t |r₀|.
+
+Proof. Put m_t = βm_{t−1} + (1−β)r_t, m_{−1} = 0, so Σ_s π_{t,s} r_s = m_t/(1−β^{t+1}). Let w_t = m_t/r_t and
+κ'_t = κ_t/(1−β^{t+1}) ≥ κ. Then r_{t+1}/r_t = 1 − κ'_t w_t and w_{t+1} = T_{κ'_t}(w_t),
+T_κ'(w) = 1 − β − β/(κ' − 1/w), which is increasing in w and in κ' on κ'w > 1. The point w* = (1+ρ*)/κ is fixed by T_κ
+(this is the defining equation of ρ*) and w* = (1−β)/(1+β/ρ*) ≤ 1 − β = w₀. Induction: w_t ≥ w* gives
+κ'_t w_t ≥ 1+ρ* > 1 and w_{t+1} ≥ T_κ(w*) = w*; hence r_{t+1}/r_t ≤ 1 − κw* = −ρ*. The map ρ ↦ (1+ρ)(1+β/ρ) is
+increasing on ρ ≥ √β with value 2(1+β) at ρ = 1, which gives existence and uniqueness of ρ*. ∎
+(Numerical check: divergence at 1.01 κ_c and decay at 0.99 κ_c for β ∈ {0, 0.5}; κ_c = 2(1+β)/(1−β).)
+
+**Counterexample (linear core proved, nonlinear transfer a sketch).** y = 0, any β₂, η > η_c = 2ε(1+β₁)/((1−β₁)K₀).
+- f_t^∞ = 0 for all t (the gradient history is identically 0 in the limit; `out0_tendsto`).
+- While sup_{s≤t}|r_s| ≤ ε_*: s_{t,e} ≤ ε_*·(|ψ_e| terms), so the step is −(η/ε)(1+O(ε_*)) m_t on all but a small-mass
+  set of entries, the path so far is ≤ C sup|r| (geometric sum), so ⟨ψ̄_t, ψ(θ_s)⟩ = K₀(1+O(√ε_*)+o_P(1)).
+  The residual obeys Lemma 2's recursion with gain ≥ κ(1−δ) > κ_c up to a relative perturbation of the weights, which
+  the cone w ≥ w* absorbs with slack.
+- √n f₀ ⇒ N(0, q₂) (the precision note of §7 of the research note), so |f₀| ≥ c n^{−1/2} with probability ≥ 1 − δ,
+  and sup_{t ≤ (1+o(1)) log n/(2 log ρ*)} |f_t(n)| ≥ ε_* with probability ≥ 1 − δ − o(1).
+Template: the SGD counterexample of the research note §5. Numerical (n = 400, ε = 1, β₂ = 0.999): at η = 1.2 η_c,
+β₁ = 0: |f| grows from 0.035 to 0.10 and then returns to 0 at a different interpolating point; β₁ = 0.9: to 16.6.
+
+**Below the edge (heuristic).** For y = 0 and η < η_c the linear recursion is stable, with a width-independent
+transient amplification A(κ, β₁) = sup_t |r_t|/|r₀|, so sup_t |f_t| ≤ A|f₀|(1+o(1)) → 0: η_c is the sharp
+asymptotic threshold at y = 0. A is enormous near the edge because bias correction makes the first steps
+un-averaged (r₁ = (1−κ)r₀): numerically A = 1 for κ ≤ 2 at every β₁ tried (0 to 0.999), A ≈ κ − 1 up to κ ≈ 5,
+A ≈ 64 at κ = 10 and 5·10⁴ at κ = 20 (β₁ = 0.9), 1.5·10⁹ at 0.8 κ_c, 7·10¹¹ at 0.9 κ_c. At n = 400 the run at 0.8 η_c reaches |f| = 6.9
+before converging. So the threshold that matters at practical widths is κ = ηK/ε ≤ 2 for every β₁, and
+**η = Θ(ε/K) is the right answer in both directions**; the factor (1+β₁)/(1−β₁) is asymptotic only.
+
+Consequence for the engine: under the μP Adam epsilons ε is Θ(1) in these coordinates, so η₀ is a width-independent
+constant, consistent with the claim `adam_uniform_in_time` verifying `solve.derive`'s width exponents at every step
+count. The reading has an lr condition, ηK/ε below the edge, which is a condition on base constants (the user's to
+tune); above it the reading fails at log n steps. This is the Adam analogue of the SGD basin clause in `_HORIZON`.
+
+## 3. Theorem A (proved): monotone contraction at η ≤ ε(1−√β₁)/((1+√β₁)B²)
+
+**Lemma 1 (proved; overdamped EMA comparison).** Let β ∈ [0, 1), r₀ > 0, and
+r_{t+1} = r_t − Σ_{s≤t} π_{t,s} κ_{t,s} r_s with κ₋ ≤ κ_{t,s} ≤ κ₊ ≤ (1−√β)/(1+√β), κ₋ > 0. Then for all t:
+√β r_t ≤ r_{t+1} ≤ (1−κ₋) r_t, and r_t ≤ H_t := Σ_s π_{t,s} r_s ≤ (1+√β) r_t.
+
+Proof. Induction on t. The lower ratios for s < t give r_s ≤ β^{−(t−s)/2} r_t, so with c_t = Σ_{j≤t} β^j,
+H_t ≤ (r_t/c_t) Σ_{k≤t} β^{k/2} = r_t (1+√β)/(1+β^{(t+1)/2}) ≤ (1+√β) r_t. The upper ratios give r_s ≥ r_t, so
+H_t ≥ r_t. Then r_{t+1} ≥ r_t − κ₊H_t ≥ (1 − κ₊(1+√β)) r_t ≥ √β r_t and r_{t+1} ≤ r_t − κ₋H_t ≤ (1−κ₋) r_t. For β = 0
+the lower bound is r_{t+1} ≥ 0, and r_t = 0 is absorbing. ∎
+(Numerical: with κ_{t,s} random, constant or adversarial in [0.3κ₊, κ₊] the ratios stay in [√β, 1−κ₋]; at 1.3× the
+threshold the sign flips. The threshold is critical damping of λ² − (1+β−κ(1−β))λ + β.)
+
+**Theorem A.** Let 0 ≤ β₁ < 1, β₂ ∈ [0, 1) (only π² ≥ 0, Σπ² = 1 is used), ε, η > 0, and let θ_t follow the entrywise
+Adam step above for a function F with gradient ψ on the closed ball 𝔹 of radius R about θ₀ (mean-value form along
+segments, as in `Core.residual_contraction`). Write ψ⁰ = ψ(θ₀), K₀ = ‖ψ⁰‖², ρ = |F(θ₀) − y| > 0, and assume
+- (modulus) ‖ψ(θ) − ψ⁰‖ ≤ d on 𝔹; put B = √K₀ + d;
+- (tail) T_Λ = ‖ψ⁰ 1_{|ψ⁰| > Λ}‖ for a chosen Λ > 0;
+- k := (ε/(ε+2Λρ))(K₀ − T_Λ² − d²) − 2√K₀ d − d² > 0;
+- (step) ηB² ≤ ε(1−√β₁)/(1+√β₁);
+- (confinement) (1+√β₁) B ρ/k ≤ R.
+
+Then for all t: θ_t ∈ 𝔹; r_t = F(θ_t) − y keeps the sign of r₀; √β₁|r_t| ≤ |r_{t+1}| ≤ (1 − ηk/ε)|r_t|; and
+Σ_t ‖θ_{t+1} − θ_t‖ ≤ (1+√β₁)Bρ/k.
+
+Proof. WLOG r₀ > 0 (replace (F, y) by (−F, −y); r_sψ is unchanged). Induct on: θ_s ∈ 𝔹 for s ≤ t and the ratio bounds
+for s < t.
+*Step size.* |m_e/(ε+s_e)| ≤ |m_e|/ε, so ‖θ_{t+1} − θ_t‖ ≤ (η/ε)‖m_t‖ ≤ (η/ε) Σ_s π¹_{t,s} r_s ‖ψ(θ_s)‖ ≤ (η/ε)B H_t
+≤ (η/ε)B(1+√β₁) r_t by Lemma 1's bound on H_t. Summing with r_s ≤ ρ(1−ηk/ε)^s: the path through step t is
+≤ (1+√β₁)Bρ/k ≤ R, so θ_{t+1} and the segment to it lie in 𝔹.
+*Secant.* r_{t+1} − r_t = −η⟨ψ̄_t, m_t/(ε+s_t)⟩ with ψ̄_t = ψ(ξ_t), ξ_t on the segment. Hence
+r_{t+1} = r_t − Σ_s π¹_{t,s} κ_{t,s} r_s, κ_{t,s} = η Σ_e w_e ψ̄_{t,e} ψ_e(θ_s)/(ε + s_{t,e}).
+*Upper.* |κ_{t,s}| ≤ η‖ψ̄_t‖‖ψ(θ_s)‖/ε ≤ ηB²/ε.
+*Lower.* Write ψ̄_t = ψ⁰ + α and ψ(θ_s) = ψ⁰ + Δ_s (‖α‖, ‖Δ_s‖ ≤ d). Then
+κ_{t,s}/η ≥ K̃_t − (2√K₀ d + d²)/ε, K̃_t = Σ_e w_e (ψ⁰_e)²/(ε+s_{t,e}). By Minkowski in the π²-weighted ℓ² and
+|r_s| ≤ ρ: s_{t,e} ≤ ρ(|ψ⁰_e| + σ_e), σ_e = (Σ_s π²_{t,s} Δ_{s,e}²)^{1/2}, ‖σ‖² ≤ d². On the set
+{|ψ⁰_e| ≤ Λ, σ_e ≤ Λ} the denominator is ≤ ε + 2Λρ; the entries with |ψ⁰_e| > Λ carry ≤ T_Λ² of K₀, and those with
+|ψ⁰_e| ≤ Λ < σ_e carry ≤ ‖σ‖² ≤ d². So K̃_t ≥ (K₀ − T_Λ² − d²)/(ε+2Λρ) and κ_{t,s} ≥ ηk/ε.
+*Conclusion.* Lemma 1 at step t with κ₋ = ηk/ε, κ₊ = ηB²/ε. ∎
+
+**Theorem A₀ (proved; β₁ = 0, up to the edge).** Same hypotheses with (step) replaced by ηB² ≤ (2−ϑ)ε, ϑ ∈ (0, 1],
+and (confinement) by ηBρ/(ε(1−q)) ≤ R, q = max(1 − ηk/ε, 1 − ϑ). Then |r_{t+1}| ≤ q|r_t|. Proof: r_{t+1} = (1−κ_{t,t})r_t
+with κ_{t,t} ∈ [ηk/ε, 2−ϑ]; the lower bound above did not use signs. ∎ Sharp: the edge is ηK/ε = 2 and B²/K₀ → 1 as
+d → 0.
+
+Remarks.
+- No small-f₀ anchor, no two phases, no envelope M, no fourth-norm propagation: the only non-L² datum is the initial
+  tail T_Λ. ρ ≫ ε costs only the damping factor ε/(ε+2Λρ) in the rate, not in η₀.
+- Uniform in β₂ ∈ [0, 1), as in the Lean theorem (`piW 0` is the point mass at s = t).
+- Between critical damping and the edge the residual oscillates; a proof there needs κ_{t,s} nearly constant in (t, s)
+  (parametric resonance is possible for varying kernels), i.e. a perturbation of a stable companion matrix
+  (**heuristic**: holds for d ≤ d(κ, β₁) and |r₀| ≤ ρ(κ, β₁)).
+
+## 4. The tanh instance of Theorem A
+
+**Corollary A (proved from `Tanh.gradient_estimates`; arithmetic by hand, not machine-checked).** On the event
+‖A₀‖ ≤ 8, ‖a₀‖₄,ₙ ≤ 2, ‖b₀‖₄,ₙ ≤ 16, ‖z₀‖ₙ² ≥ ζ², |f₀ − y| ≤ ρ₀ := min(2⁻²⁵ζ³, εζ/4350), with
+0 < η ≤ ε(1−√β₁)/(784(1+√β₁)), every β₂ ∈ [0, 1) and every n:
+
+  |f_t − y| ≤ |f₀ − y| (1 − ηζ²/(2ε))^t for all t, with f monotone toward y.
+
+Derivation: R = ζ²/2²² gives d = 128√R ≤ ζ/16 ≤ √K₀/16; |c_i| ≤ |b_i|, |p_i x_j| ≤ |a_i|, |z_i| ≤ 1 give
+T_Λ² ≤ (16⁴+2⁴)/Λ² ≤ ζ²/8 at Λ = 725/ζ; 2Λρ ≤ ε/3 gives damping ≥ 3/4; then k ≥ 0.52 K₀ ≥ ζ²/2, B ≤ (17/16)√K₀ ≤ 28
+and (1+√β₁)Bρ/k ≤ 4.25ρ/ζ ≤ R. With (11) (`Core.all_time_from_fixed_time`), `Adam.Law.fixed_time` and the event
+probabilities, this gives `adam_uniform_in_time` for targets |y| ≤ ρ₀/2 at that η₀.
+
+| | Lean today (p8) | Corollary A, Lean event (ζ² = 2⁻¹⁴) | Corollary A, Hoeffding event ζ² = 1/8 | true constants (numerical) |
+|---|---|---|---|---|
+| η₀ at ε = 1, β₁ = 0.9 | 2⁻⁵³¹³ | 2⁻¹⁴·⁹ | 2⁻¹⁴·⁹ (ε/125 with an event K₀ ≤ 2.9) | κ ≤ 2: η ≈ 2.5 |
+| rate 1 − λ | η·2⁻³⁵¹ (≈ 2⁻⁵⁶⁶⁴ at η₀) | η·2⁻¹⁵ | η/16 | ≈ ηK/ε |
+| targets | \|y\| ≤ Y, any Y ≥ 1 | \|y\| ≤ 2⁻⁴⁷ | \|y\| ≤ min(2⁻³⁰·⁵, ε/24600) | order one |
+| width threshold | 2⁷³ | ≈ 2⁹⁴ | ≈ 2⁶¹ | none seen at n = 300 |
+
+The ζ² = 1/8 event: ‖x₀‖ₙ² and ‖z₀‖ₙ² are means of independent [0, 1] variables (the second conditionally on u), so
+Hoeffding gives failure ≤ 2e^{−n/120} (events ‖x₀‖ₙ² ≥ 0.3, then ‖z₀‖ₙ² ≥ 1/8) once E tanh²(√0.3 g) ≥ 0.19 is
+certified (numerical: 0.1973; q₂ = 0.2365 at variance q₁ = 0.3943).
+
+So Corollary A makes η₀ practical and loses the order-one targets and the width. The width threshold is n ≳ 4/ρ₀²
+(|f₀| ~ n^{−1/2} must lie in the basin), and ρ₀ is small only through the confinement radius: R = ζ²/2²² comes from
+the 1/2-Hölder modulus with constant 128. A Lipschitz-up-to-log modulus (from the exponential-moment readout event
+n⁻¹Σe^{a₀ᵢ²/8} ≤ 2 of the order-one SGD proof, in place of ‖·‖₄; this is gap G3) would give R ≈ ζ/(16 C_L),
+ρ₀ ≈ Rζ/4 and n ≈ 10⁷–10¹⁰ (**heuristic** estimate, C_L ∈ [10, 100]). No perturbative argument reaches n ≈ 10⁴: that
+needs ρ₀ ≈ 0.03, i.e. kernel control over an O(1) path.
+
+## 5. Order-one targets: what blocks, and the next lemma
+
+Numerical (n = 300, ε = 1, β₁ = 0.9, η = 0.02, β₂ ∈ {0.5, 0.999}; also ε = 10⁻², η = 2·10⁻⁴):
+
+| y | monotone | inf_t K_t / K₀ | inf_t ‖z_t‖ₙ | inf_t ‖x_t‖ₙ | sup_t ‖a_t‖ₙ | sup_t ‖a_t‖₄,ₙ |
+|---|---|---|---|---|---|---|
+| 0.01 | yes | 0.99 | = init | = init | 0.99 | 1.29 |
+| 1 | yes | 0.78–0.81 | = init | = init | 1.56 | 1.91 |
+| 3 | yes | 0.82 | = init | = init | 3.31 | 3.54 |
+| 1 (ε = 10⁻²) | yes | 1.00 | = init | = init | 1.54 | 1.84 |
+
+At η up to 4 (κ₀ = 3.1) and y = 1 the run still converges with sup_t|r_t| = |r₀|. So the truth is: order-one targets,
+κ = O(1), ordinary widths, ‖a_t‖ₙ ≲ 1 + |y|, feature norms nondecreasing. p8's ν ≈ 2⁻¹⁷⁵ is an artefact.
+
+Why Theorem A cannot be stretched: the path needed for a target Y is ≈ Y/√K (§1), an O(1) quantity, so the kernel
+must be controlled non-perturbatively.
+
+**Lemma 3 (proved; structural kernel bound, no f and no ‖a‖ₙ upper bound).** For every state and ρ ∈ (0, 1]:
+K ≥ min( ρ/4 , (9/16)‖x‖ₙ²(‖a‖ₙ² − √ρ ‖a‖₄,ₙ²) ).
+Proof. Let S = {i : |z_i| ≤ 1/2}. If |Sᶜ|/n ≥ ρ then K ≥ ‖z‖ₙ² ≥ ρ/4. Otherwise ‖a1_{Sᶜ}‖ₙ² ≤ ‖a‖₄,ₙ²√ρ
+(Cauchy–Schwarz), and on S, |p_i| = |a_i|(1 − z_i²) ≥ (3/4)|a_i|, so K ≥ ‖p‖ₙ²‖x‖ₙ² ≥ (9/16)‖x‖ₙ²(‖a‖ₙ² − √ρ‖a‖₄,ₙ²). ∎
+At the initial values (‖a‖ₙ² ≈ 1, ‖a‖₄,ₙ⁴ ≈ 3, ‖x‖ₙ² ≈ 0.39) and ρ = 1/12: K ≥ 1/48. K vanishes only at a = 0, v = 0.
+
+This turns G1 into three scalar a priori bounds along the monotone trajectory:
+
+**N1 (open; the most valuable next lemma).** On the init event, for every |y| ≤ Y and η in the range of Theorem A:
+(i) ‖a_t‖ₙ ≥ a₋, (ii) ‖a_t‖₄,ₙ ≤ a₊, (iii) ‖x_t‖ₙ ≥ x₋ for all t, with a₋, x₋ ≥ c and a₊ ≤ poly(Y, 1/ε).
+Then Lemma 3 gives K_t ≥ k(a₋, a₊, x₋), the path is ≤ (1+√β₁)BY/k' (polynomial), and Lemma 1 closes the argument with
+η₀ = ε(1−√β₁)/((1+√β₁)B²), B = poly: the complete order-one theorem, with the width threshold set by the init event
+alone (n ≈ 10³–10⁴ with Hoeffding events in place of the 2.7·10⁸/n Chebyshev term of `event_bad_le`).
+
+What is known about N1 (**heuristic**):
+- (ii): |Δa_i| ≤ (η/ε)H_t per step entrywise, so ‖a_t − a₀‖_∞ ≤ τ_t := (η/ε)Σ_{s<t}H_s (the "Adam time"); (ii) follows
+  from a bound on τ, and τ ≤ (1+√β₁)Y/k' once the kernel bound holds. This part bootstraps.
+- (i): in the ε ≫ |r| regime d‖a‖ₙ²/dτ = 2f ≥ −2|f₀|, so ‖a_t‖ₙ is nondecreasing up to O(n^{−1/2}). With unequal
+  dampings ω_i it is 2⟨a z, ω⟩ₙ, not sign-definite pointwise.
+- (iii) and ‖z_t‖ₙ: in quasi-static form dv = Π p dτ with Π = diag(⟨x², ω_i·⟩ₙ) + A S Aᵀ ⪰ 0, and da = ω z dτ. Each pair
+  (a_i, v_i) follows a cooperative saddle flow (linearised: a² − v² conserved, E v_τ² = cosh²τ·q₁ + sinh²τ ≥ q₁ from
+  the independence and symmetry of (a₀, v₀)). Mis-aligned coordinates shrink |z_i| and aligned ones grow it, and the
+  symmetric initial law makes the mean nondecreasing. A pointwise pairing argument fails for saturated coordinates
+  (tanh′ is not monotone), so the proof must use the Gaussian law of v₀ (variance 0.39, mostly unsaturated), i.e. a
+  mean-field statement propagated in time. That is the real obstruction: it needs the limit law at all times, not
+  one more deterministic inequality.
+A deterministic bootstrap through τ alone (bounding all three by τ ≤ τ_max) gives only |y| ≲ 2·10⁻³, no better than
+Theorem A.
+
+## 6. Several inputs (Theorem C, proved; conditional on the initial Gram)
+
+Inputs μ = 1..m, residuals r ∈ ℝ^m, loss ½|r|², entry gradient g_e = Σ_μ r_μ ψ_{μ,e}; Θ⁰ the Gram matrix of the ψ⁰_μ.
+Assume on the ball: Σ_μ ‖ψ_μ(θ) − ψ⁰_μ‖² ≤ d²; put B = √(tr Θ⁰) + d,
+T_Λ² = Σ_μ ‖ψ⁰_μ 1_{|ψ⁰_e| > Λ}‖² (|·| the ℓ² norm over μ), ρ = |r₀|, and
+λ₋ := (ε/(ε+2Λρ))(λ_min(Θ⁰) − T_Λ² − d²) − 2√(tr Θ⁰) d − d² > 0.
+If η B⁴ (1+√β₁)²/(1−√β₁) ≤ ελ₋/2, ηB² ≤ ε and 2(1+√β₁)Bρ/λ₋ ≤ R, then |r_{t+1}| ≤ (1 − ηλ₋/(2ε))|r_t| for all t and
+the trajectory stays in the ball.
+
+Proof. As in Theorem A, r_{t+1} = r_t − Σ_s π_{t,s} M_{t,s} r_s with M_{t,s} = η(Θ⁰_{ω_t} + E_{t,s}),
+Θ⁰_ω = Σ_e w_e ψ⁰_{·,e} ψ⁰_{·,e}ᵀ/(ε+s_e) symmetric with λ'/ε ≤ Θ⁰_ω ≤ B²/ε, λ' = (ε/(ε+2Λρ))(λ_min(Θ⁰) − T_Λ² − d²)
+(same truncation, operator norm of the discarded Gram ≤ its trace) and ‖E_{t,s}‖ ≤ (2√(tr Θ⁰)d + d²)/ε. Put κ₊ = ηB²/ε, κ₋ = ηλ₋/ε. The norm version of
+Lemma 1's lower bound gives |r_s| ≤ β₁^{−(t−s)/2}|r_t| and Σ_sπ|r_s| ≤ (1+√β₁)|r_t| (it needs
+κ₊ ≤ (1−√β₁)/(1+√β₁), implied). Split r_{t+1} = (I − Σ_sπM_{t,s}) r_t − Σ_s π_{t,s} M_{t,s}(r_s − r_t). The first term
+has norm ≤ (1−κ₋)|r_t|. For the second, |r_s − r_t| ≤ Σ_{j=s}^{t−1} κ₊(1+√β₁)|r_j| ≤ κ₊(1+√β₁)|r_t| β₁^{−(t−s)/2}/(1−√β₁),
+and Σ_k π_{t,t−k} β₁^{−k/2} ≤ 1+√β₁, so it is ≤ κ₊²(1+√β₁)²/(1−√β₁)|r_t| ≤ (κ₋/2)|r_t|. ∎
+
+- This also covers the scalar case with sign changes, at the price of the factor λ₋/B² in η₀.
+- For β₁ = 0 the second term vanishes: ηB² ≤ (2−ϑ)ε suffices, as in A₀.
+- For the tanh net this needs λ_min(Θ⁰) > 0 w.h.p. for distinct inputs (the limit Gram is positive definite for
+  non-collinear inputs; not in Lean for this net) and the multi-input modulus. The fixed-time limit to pair it with
+  is `Proofs/AdamBatch`.
+
+## 7. All-time rates
+
+- **Proved elsewhere** (research note §8): prefix C e^{am} n^{−1/2} plus tail e^{−ρt} gives n^{−ρ/(2(a+ρ))}; a polynomial
+  prefix gives n^{−1/2}(log n)^p. Theorems A and C supply the tail with ρ = ηk/ε at a practical η.
+- **Heuristic, the stability estimate that should make the prefix polynomial.** Two trajectories in the basin with
+  state difference E_t and residual difference e_t satisfy E_{t+1} ≤ (1 + (η/ε)L|r_t|)E_t + (η/ε)B Σπ|e_s|, and e obeys
+  the overdamped recursion forced by (kernel difference) × r_s. The driving coefficient is summable:
+  Π_t(1 + (η/ε)L|r_t|) ≤ exp(Lρ/k). So the state error is amplified by an O(1) factor over all time, although the
+  state map does not contract (§4 of the research note). This suggests a = 0 and an all-time rate n^{−1/2+o(1)}
+  in the basin of Theorem A. What blocks a proof: L is a Lipschitz constant of ψ (only the Hölder modulus is
+  available, again G3), and the TP limit is not a state one can couple to at finite n; the usable form is
+  finite-n versus finite-n′, or a rate in the fixed-time theorem whose constant is shown to be this product.
+
+## 8. Lean plan
+
+| Statement | New lemmas | Reuses |
+|---|---|---|
+| Lemma 1 | `ema_overdamped` (induction; finite geometric sums) | `piW`, `piW_nonneg`, `sum_piW`, `Hm`, `momentum_bounds` |
+| Lemma 2 | `ema_escape` (Möbius map monotone; fixed point) | `piW`; closed form m_t/(1−β^{t+1}) |
+| Theorem A | `adam_residual_contraction` in `Core` generality (Hilbert space as weighted `EuclideanSpace`); `trunc_tail` (entries above Λ), Minkowski for the π²-weighted sum | `Core` mean-value lemma, `IsTraj`, `upd` |
+| Corollary A | arithmetic; `event` with ζ | `Tanh.gradient_estimates`, `hasGradientAt_out`, `norm_pack_sq`, `Adam.Law.fixed_time`, `Core.all_time_from_fixed_time`, `event_bad_le` (with the output term at ρ₀/2) |
+| Lemma 3 | `kernel_structural` | `Tanh.D_interval`, `l1_le` |
+| Theorem C | vector form of the above; Gram truncation | `Proofs/AdamBatch` for the fixed-time limit |
+
+Claim impact: `ADAM_UNIFORM_IN_TIME` would gain a small-target variant with η₀ = ε(1−√β₁)/(784(1+√β₁)); `_HORIZON_ADAM`
+would read "for η ≤ c ε on the small-target basin; fails at log n steps above ηK₀/ε = 2(1+β₁)/(1−β₁) (unverified)"
+instead of "no practical lr". Order-one targets and practical widths stay open behind N1.
+
+## 9. Not established
+
+- N1 (feature non-collapse / readout bounds for order-one targets): open; numerical support only.
+- The nonlinear escape above η_c and convergence between critical damping and the edge: sketches.
+- A ≤ 1 for κ ≤ 2 at all β₁ (bias-corrected constant-kernel recursion): numerical only.
+- Corollary A's arithmetic and Theorems A, A₀, C: proved on paper here, not refereed or formalised.
+- Width thresholds in the last two columns of §4's table and in §5: estimates.

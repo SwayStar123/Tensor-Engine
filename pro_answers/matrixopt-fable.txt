@@ -1,0 +1,237 @@
+Model: Fable 5.2 (claude-fable-5-2)
+
+# Matrix-optimizer spread on grown maps: AdaMuon's Sign(M) and SOAP at B = n
+
+Labels: **proved** (complete argument given, hypotheses stated), **heuristic** (argument with a named gap),
+**numerical** (numpy replica of the executed code, scripts `mo_adamuon.py`, `mo_checks.py`, `mo_big.py`, `mo_soap.py`,
+`mo_tab.py` in this directory; no engine code was run).
+
+## 0. Result in brief
+
+- Both measurements are reproduced by a numpy replica of `torch_optim` / `calculus.execute` (numerical):
+  AdaMuon step 1/2/5 = 1.6, 3.2, 6.4 / 1.11, 2.17, 4.24 / 0.36, 0.36, 0.39 at n = 64, 256, 1024;
+  SOAP step 1 at B = n, eps = 1e-12 s_typ, float64: 1.03 / 1.31 / 1.77 at n = 128 / 512 / 2048.
+- **AdaMuon.** `sign_full_rank` is false as stated. Sign(M) of k rank-one terms is a kernel matrix with top singular
+  value σ₁(k)·n, σ₁(k) = Γ(k/2) / (√π Γ((k+1)/2)) (1, 2/π, 1/2, ...), never flat at fixed k. Newton-Schulz flattens it,
+  but only R_K(k) modes (a number independent of n: 598 at k = 2, 4136 at k = 3 for the shipped K = 5); the entrywise
+  second moment then re-applies a sign-like map. At k = 2 that map restores Sign(M) **exactly** (a Dirichlet-kernel
+  identity), so step 2 is 0.2·(2/π)·√n: the measured 1.02 / 2.10 / 4.08 is 1.02 / 2.04 / 4.07. At k ≥ 3 the polar
+  factor's entries are cutoff-dominated and the step is flat **while n ≲ j*_K(k)** (1378 at k = 3); n = 4096 at step 3
+  already reads 0.95 against 0.45 at n = 1024 (numerical). "Decay by step 5" is a drop at step 3.
+- **SOAP.** The spectrum's shape is not the cause: in exact arithmetic step 1 is U sign(S) Vᵀ with operator norm
+  max s/(s+eps) ≤ 1 for **every** spectrum (proved). The excess is eigh's eigenvector roundoff u·‖L‖/gap, which Adam in
+  the rotated basis turns into O(1) entries wherever it exceeds eps: excess ≈ C·u·n·‖G‖_op / eps, C ≈ 1.5-2, saturating
+  at ~√n. It vanishes at eps = 1e-10 s_typ (numerical). `degenerate eigenbasis`'s "changes no exponent" is false for the
+  operator once eps < u·n·‖G‖_op. A second, larger failure sits behind it: at step 2 with a fresh full-rank gradient the
+  step is a dense ±0.7425 matrix, ‖·‖_F √n above the flat rule (proved algebra, numerical).
+
+## 1. AdaMuon: Sign of k rank-one terms
+
+Executed step (`update_norms.py:799-800`, `:781-790`, `calculus.py:2048-2057`, `newton_schulz.py:75-87`):
+M_t = μ M_{t-1} + G_t (heavy ball, μ = 0.95), Q_t = NS_K(Sign(M_t)/‖·‖_F), V_t = μ V_{t-1} + (1-μ) Q_t²,
+U_t = Q_t / (√V_t + eps), step = 0.2 U_t / RMS(U_t). So ‖step‖_op = 0.2 n / √sr(U_t) (sr = stable rank) and the
+measured ratio is 0.2 √(n / sr(U_t)): 0.2√n at rank one, 0.2 for an orthogonal U, 0.4 for an iid-sign U.
+
+Setting. G_s = δ_s x_sᵀ, M = Σ_{l≤k} w_l δ_l x_lᵀ. Row features p_i = (δ_{l,i})_l ∈ ℝᵏ, column features
+q_j = (x_{l,j})_l ∈ ℝᵏ, D = diag(w). Then Sign(M)_ij = sgn(p_iᵀ D q_j): a **kernel matrix** on n sample points.
+
+**T1 (proved; kernel law of large numbers).** Hypotheses: p_i iid ~ μ_p, q_j iid ~ μ_q on ℝᵏ, k fixed,
+P(pᵀDq = 0) = 0. Let T: L²(μ_q) → L²(μ_p), (Tg)(p) = E_q[sgn(pᵀDq) g(q)], ‖T‖_HS = 1. For every bounded f, g with
+‖f‖₂ = ‖g‖₂ = 1: ‖Sign(M)‖_op / n ≥ ⟨f, Tg⟩ − O_P(n^(-1/2)). Hence ‖Sign(M)‖_op ≥ (σ₁(T) − o_P(1)) n and
+sr(Sign(M)) ≤ σ₁(T)⁻² + o_P(1): bounded in n. Proof: witness vectors a_i = f(p_i), b_j = g(q_j); aᵀSb is a
+two-sample U-statistic with bounded kernel, mean n²⟨f,Tg⟩, sd O(n^(3/2)); ‖a‖², ‖b‖² = n(1+O_P(n^(-1/2))).
+The matching upper bound (each singular value of Sign(M)/n converges to T's) is Koltchinskii-Giné; only the lower
+bound is needed for the engine. Lean: `Finset` double sum, Chebyshev; reuses `opBound_of_frobenius_le` for the
+trivial side and the witness form of `tests/test_grown_map.py::_rms_below`.
+
+**T2 (proved; spectrum for isotropic Gaussian features).** Hypotheses: p, q ~ N(0, I_k), D = I. T annihilates
+everything orthogonal to functions of the direction and acts on S^(k-1) as the zonal operator of sgn⟨z,w⟩. By
+Funk-Hecke its eigenvalue on degree-ℓ harmonics is λ_ℓ = E[sgn(t) P_ℓ(t)], t the first coordinate of a uniform point:
+λ_ℓ = 0 for even ℓ, and for odd ℓ
+
+    |λ_ℓ(k)| = Γ(k/2) Γ(ℓ/2) / (π Γ((ℓ+k)/2)),   multiplicity N(k,ℓ) = C(ℓ+k-1, k-1) − C(ℓ+k-3, k-1).
+
+σ₁ = |λ₁| = Γ(k/2)/(√π Γ((k+1)/2)) = E|t|: 1, 2/π, 1/2, 4/(3π), 3/8, ... ~ √(2/(πk)), multiplicity k.
+|λ_ℓ| ~ ℓ^(-k/2), so the j-th singular value decays as j^(-k/(2(k-1))) (k = 2: 2/(πm), m odd, twice each).
+Check: the closed form against quadrature for k ∈ {2,3,4,5,8}, ℓ ∈ {1,3,5} agrees to 5 digits (numerical,
+`mo_checks.py`); k = 2 is the Fourier series of the square wave, Σ 2·(2/(πm))² = 1 (proved). The closed form for
+general (k, ℓ) is the classical hemisphere-transform eigenvalue; I verified it, not re-derived it: formalise
+ℓ = 1 (all k) and k = 2 (all ℓ) first, which is all the rule below needs.
+Measured σ₁(Sign(M_t))/n at n = 1024, t = 2..6: 0.655, 0.527, 0.452, 0.412, 0.379 against 0.637, 0.5, 0.424, 0.375,
+0.340 (the weights μ^(t-s) are slightly unequal, which raises σ₁).
+
+**T3 (correlations and weights; proved lower bound, heuristic equality).** p ~ N(0, Σ_δ), q ~ N(0, Σ_x) (the lag
+Gram matrices of backward signals and inputs), A = Σ_δ^(1/2) D Σ_x^(1/2). The kernel is sgn(zᵀAw) on standard
+Gaussians, and for linear g(w) = v·w: (Tg)(z) = √(2/π) (Aᵀz)·v / ‖Aᵀz‖ (proved: E[sgn(a·w) w] = √(2/π) a/‖a‖).
+So σ₁(T) ≥ √(2/π) sup_{u,v} E[(u·z)(v·Aᵀz)/‖Aᵀz‖], which is √(2/π)/√sr(A)·(1+o(1)) once ‖Aᵀz‖ concentrates
+(sr(A) = ‖A‖_F²/‖A‖_op² large; heuristic for small sr). Correlated terms lower sr(A): fully shared inputs give
+sr(A) = 1 and the aligned rank-one value. Uncorrelated lags: sr(A) = Σ w_l² / max w_l², at most (1+μ)/(1-μ)·... =
+1/(1-μ²) ≈ 10.3 for heavy ball μ = 0.95 in the long run, so σ₁(Sign(M_∞)) ≈ √(2/π)√(1-μ²) ≈ 0.25.
+**Sign(M) alone is flat iff sr(A) ≳ n**: a lag count of order n, never a fixed one.
+
+**T4 (proved for the ideal operator; numerical for sampled points): the k = 2 identity.** For k = 2, isotropic, the
+polar factor of T truncated to its top 2(J+1) singular pairs has kernel
+
+    2 Σ_{j=0..J} (−1)^j cos((2j+1)x) = (1 + (−1)^J cos((2J+2)x)) / cos x,   x = θ − φ,
+
+whose numerator is ≥ 0. So **sgn(polar_J(T)) = sgn(cos x) = the kernel of Sign(M) itself**, at every truncation J.
+Proof: geometric sum of (−1)^j e^{i(2j+1)x}; real part. Lean: `Complex.exp` geometric series, one `Real.cos` identity.
+Consequence: any odd entrywise map applied after orthogonalisation that is positive-homogeneous of degree 0 in the
+entry (sign, or Q/√V with V a function of the same kernel coordinates) returns a kernel matrix with σ₁ ≍ n. At step 2,
+V₂ = (1-μ)(Q₂² + μ Q₁²) with Q₁ the sign outer product (constant |entry| p_K(1)/n) and Q₂'s typical entry also Θ(1/n)
+(the kernel above over n), so U₂ ∝ sgn(cos x)·h(x) with h ∈ (0,1] n-independent: σ₁(U₂)/(n RMS) =
+(1/2π)∫|cos x| h / ‖h‖₂ → 2/π at h ≡ 1. Numerical: σ₁(Sign(Q₂))/n = 0.689, 0.671, 0.657 against
+σ₁(Sign(M₂))/n = 0.692, 0.667, 0.655 at n = 64, 256, 1024; step ratio/(0.2√n) = 0.70, 0.68, 0.66, and 0.634 at
+n = 4096. **This is the measured ∝ √N: 0.2·(2/π)·√n = 1.02, 2.04, 4.07.** Gap to a full proof on iid sample points:
+the sampled matrix's high modes are not exact harmonics; next lemma: the equispaced (circulant) case, where the
+identity is exact for the matrix.
+
+**T5 (heuristic + numerical): Newton-Schulz lifts R_K(k) modes, independent of n.** NS_K maps a normalised singular
+value s to p_K(s) (`newton_schulz_polynomial`), ≈ a^K s below the crossover a^(-K) = 1/485 and in the band above it
+(`newton_schulz_band_identity_holds`, `orthogonalise_frobenius_le`). With T2's spectrum,
+
+    ‖Q‖_F² → R_K(k) := Σ_{ℓ odd} N(k,ℓ) p_K(|λ_ℓ(k)|)²   for n ≫ R_K(k);   j*_K(k) := Σ_{|λ_ℓ| ≥ a^(-K)} N(k,ℓ).
+
+| K | k = 2 | 3 | 4 | 5 | 6 | 8 | 12 | 20 | 40 |
+|---|---|---|---|---|---|---|---|---|---|
+| R_5(k) | 598 | 4136 | 10020 | 16403 | 22195 | 30903 | 39159 | 39849 | 44693 |
+| j*_5(k) | 308 | 1378 | 2600 | 3876 | 4368 | … | | | |
+| R_3(k) | 49 | 152 | 245 | 323 | | | | | |
+| R_2(k) | 14 | 29 | 37 | 41 | | | | | |
+
+Executed ‖Q_t‖_F² at n = 1024 (n = 4096 for K = 5, k = 2): K = 2: 14.3 (k=2), 30 (k=3); K = 3: 48, 139; K = 5: 545.
+Predicted 14, 29, 49, 152, 598. The formula is confirmed where n ≫ R (numerical). Large k: R_K → ≈ (1 − 2/π) a^(2K)
+≈ 8.5·10⁴·O(1) (the higher-chaos bulk in the linear regime): the ceiling of any lag count at K = 5.
+‖Q‖_op ≤ band always (proved in repo), so bare Sign-Muon never overshoots its operator; what fails is its Frobenius
+norm: **at a fixed lag count the counted rank is min(n, R_K(k)) = Θ(1) in n**, the fixed-rank exponents, with a large
+constant that explains "measured flat below n ~ 10³" in `SIGN_FULL_RANK`'s text.
+
+**T6 (heuristic + numerical): the entrywise moment needs r_Q ≍ n and k ≥ 3.** U = Q/√V is an odd, bounded,
+degree-0 function of Q's entry. Bussgang: if Q's entries are noise-like at RMS ‖Q‖_F/n, the coherent part of U is
+c·Q·n/‖Q‖_F, so σ₁(U)/(n·RMS U) ≍ max(‖Q‖_op/‖Q‖_F, 2/√n): **flat iff ‖Q‖_F² ≍ n**, i.e. iff n ≲ j*_K(k); beyond,
+the ratio grows as √(n/R_K(k)). Noise-likeness holds for k ≥ 3 (the degree-ℓ block of the polar kernel has amplitude
+N(k,ℓ)|P_ℓ| ~ ℓ^((k-2)/2), growing, so the truncated sum is dominated by its cutoff degree, whose phase is
+equidistributed over sample pairs) and fails at k = 2 (amplitudes constant, T4). Numerical, ratio at steps 3 / 4 / 5:
+
+| K | n = 256 | n = 1024 | n = 4096 |
+|---|---|---|---|
+| 5 | 0.42 / 0.39 / 0.36 | 0.45 / 0.40 / 0.39 | 0.95 / 0.50 / – |
+| 3 | 0.85 / 0.59 / 0.47 | 1.47 / 1.09 / 0.90 | |
+| 2 | 1.17 / 0.87 / 0.76 | 2.26 / 1.67 / 1.30 | |
+
+K = 2, 3 (R ≪ n) scale ∝ √n at every step; K = 5 is flat until n crosses j*_5(3) = 1378 between 1024 and 4096.
+Long run (t = 60, k_eff large): 0.28 at n = 256 and 1024. Other momenta at K = 5, steps 3-6: μ = 0.5 gives 0.41-0.69,
+μ = 0.2 gives 1.1-1.5 at both n = 256 and 1024 (n-independent, constant up 3x): the threshold k = 3 is in the count
+of terms of fixed positive weight; unequal weights cost a constant, not an exponent, until n ≳ R. Inputs correlated
+0.9 across steps: step 2 constant 0.75 (from 0.66), steps ≥ 3 flat (0.40-0.70).
+Not proved: the asymptotic coherent part of Sign(polar) at k = 3 (the ideal kernel suggests a residual n^(3/4) term
+with a small constant, invisible below n ~ 10⁴ and masked by the R_K cap anyway). Most valuable next lemma: the
+equispaced-design k = 2 identity for the matrix, then T5's count for the circulant spectrum.
+
+**Answer to target 1.** ‖step_t‖_op / (0.2 √n), one use per step, heavy ball μ ≈ 1, NS depth K:
+t = 1: √n (exact, `sign_rank_one_step`). t = 2: c₂√n, c₂ ∈ [2/π, 1) (2/π at equal uncorrelated terms). t ≥ 3:
+Θ(1) ∈ [1, ~2.5] while n ≲ j*_K(t); ≍ √(n/R_K(t)) beyond. The lag threshold is **k = 3**, and it is a width-dependent
+window, not "flat at every width".
+
+## 2. SOAP at B = n
+
+Executed (`calculus.py:2729-2755`): L = EMA(GGᵀ), R = EMA(GᵀG), eigh(L + eps I), eigh(R + eps I) in
+`working_dtype(FLOAT32, g.dtype)` (float64 for the float64 measurement), rotated = Q_Lᵀ G Q_R, step =
+Q_L (m̂ / (√v̂ + eps)) Q_Rᵀ.
+
+**S1 (proved): the spectrum's shape is irrelevant at step 1.** Hypotheses: exact arithmetic, G = U S Vᵀ with distinct
+nonzero singular values. Then Q_L = U, Q_R = V up to column signs, rotated = diag(±s), m̂/√v̂ = sign, and
+step = U diag(±s_j/(s_j+eps)) Vᵀ: ‖step‖_op = max_j s_j/(s_j+eps) ≤ 1, ‖step‖_F² = Σ (s_j/(s_j+eps))².
+Marchenko-Pastur, Fuss-Catalan (B = n products) or flat: the same. So `flat_gradient_spectrum` is not a premise of
+the step-1 operator or entry scale; it only decides which fraction F_s(eps) of singular values the damping removes.
+Lean: extends `rotated_rank_one_own_eigenbasis_sign_step_is_unit_rank_one_holds` from rank one to any rank with
+distinct singular values (diagonal case of the same computation).
+
+**S2 (first-order proved, constant numerical): roundoff over the gap.** eigh is backward stable: the computed basis
+diagonalises L + δL, ‖δL‖ ≤ c u ‖L‖ = c u s_max² =: η (u the working dtype's unit roundoff). First order,
+Û = U(I + Θ), Θ_ij = (UᵀδL U)_ij / (λ_j − λ_i), λ = s². The rotated off-diagonal is
+E_ij = (a_ij s_j + b_ij s_i)/(s_j² − s_i²), |a|,|b| ≤ η, so
+
+    |E_ij| ≤ η / |s_i − s_j|,   step's off-diagonal entry N_ij = E_ij / (|E_ij| + eps).
+
+Adam's first step normalises every nonzero entry: N_ij is O(1) wherever η/|s_i − s_j| ≳ eps. With n singular values
+in [0, s_max] the gaps are ≈ |i−j| s_max/n, so N_ij ≈ ± min(1, w/|i−j|), w = C u n s_max / eps, and
+‖N‖_op ≍ min(w, √w) up to the all-saturated ceiling 2√n. ‖step‖_op ≤ 1 + ‖N‖_op.
+Numerical (float64, eps = 1e-12 s_typ): ‖N‖_op = 0.125 / 0.80 / 1.24 and ‖step‖_op = 1.03 / 1.31 / 1.77 at
+n = 128 / 512 / 2048 for G = ΔᵀX with B = n (the measured 1.05 / 1.30 / 2.05); a plain Gaussian G gives
+1.01 / 1.05 / 1.23 (the product's hard edge is denser, s_j ~ (j/n)^(3/2): this is the only place aspect ratio 1
+enters). At eps = 1e-10 s_typ the excess is ≤ 0.01 at n ≤ 1024; at 1e-8 it is zero. C ≈ 1.5 (Gaussian) to 2 (product).
+**This is the cause of 1.05 → 2.05: linear in n while w < 1 (n ≲ 500), then √.** It is the 2026-10-02 finding
+(`damping_above_roundoff`) with the exact zero replaced by a gap: the threshold gains a factor n.
+`degenerate eigenbasis` reads the re-mixing as "changing no exponent": false for the operator, which gains up to
+n^(1/2) at a fixed eps base once w ≳ 1. In float32 (u = 6e-8) the condition is eps/‖G‖_op ≳ 1e-7·n.
+
+**S3 (proved algebra + numerical): a second failure the measurement did not reach.** At step 2 inside the refresh
+window (`every = 10`) with a fresh gradient G₂, off the diagonal of the stale basis r₁ = 0, so
+m̂ = r₂/(1+β₁), v̂ = r₂²/(1+β₂), entry = sgn(r₂) √(1+β₂)/(1+β₁) = ±0.7425 exactly. If G₂ is independent of G₁ the
+rotated r₂ is dense: ‖step‖_F ≥ 0.74 √(n(n−1)) and ‖step‖_op ≥ 0.74 √(n−1), against the flat rule's √n and 1.
+Numerical at eps = 1e-8 s_typ: ‖step₂‖_op = 18.6 / 38.5 and ‖step₂‖_F/√n = 8.4 / 16.8 at n = 128 / 512; with
+G₂ = G₁ both are exactly 1. The `Rotated._flat` model (U Vᵀ) therefore holds only while the gradient's singular
+bases persist from the refresh to the step (a deterministic / signal-dominated gradient). With per-step noise SOAP is
+Adam in a fixed rotation: O(1) entries, the SIGN / independent-operator reading. Not verified on the engine's own
+conformance inputs: check before acting.
+
+## 3. Engine rules and where they change
+
+A. `tensor_engine/update_norms.py:434-439` `SIGN_FULL_RANK`. Replace "flat once M holds two or more rank-one terms"
+   by the derived count: Newton-Schulz of Sign(M) with k comparable terms has ‖Q‖_op in the band and
+   ‖Q‖_F² = min(n, R_K(k))·Θ(1), R_K(k) = Σ_ℓ N(k,ℓ) p_K(|λ_ℓ(k)|)². In exponents: k = Θ(1) terms give rank Θ(1)
+   (the `rank="one"` exponents, constant R_K); "full" needs a term count growing like the fan (a full-rank gradient
+   reading, `FULL_RANK_GRADIENT`), then Sign(M) = √(2/π)·M̂ + full-rank noise (Bussgang) and the flat rule is right.
+   The sharp checkable condition at a base model: n ≤ j*_K(k).
+B. `update_norms.py:495-503` (`SignOrthogonal.resolved`, `_one_term`) and `:509-512` (`lifted_by`): "auto" must not
+   resolve to "full" on "more than one term". Resolve by the gradient reading alone ("full" iff `read_rank` is full);
+   a fixed term count keeps the Θ(1) rank and emits a `RankCrossing`-style record at n = j*_K(k·lags).
+C. `update_norms.py:505-507` `SignOrthogonal.lag_response` returns None. The derived replacement is not per lag:
+   the lift of k lags is R_K(k)/R_K(1) with R_K from T2/T5 (`LAG_LIFT`, `calculus.py:1621-1627`, assumes additive
+   per-lag amplitudes, which Sign does not have). Needs a `lag_count_lift(k)` hook or a refusal with this formula.
+D. `update_norms.py:563-566` `ENTRY_MOMENTS_SPREAD` and `:685-691` `PostSecondMoment.own_assumptions`: "Q/√V per
+   entry of a flat Q is sign-like ... the rest full rank" is false for Q = NS(Sign(M)) at k = 2 (T4: the sign of Q is
+   Sign(M), stable rank π²/4) and conditional on ‖Q‖_F² ≍ n otherwise (T6). For `ADAMUON_STEP` (`:799-800`, pinned by
+   `UnitRMS(by="actual")`) the grown-map operator at a fixed term count is the ceiling n (the aligned gain), with
+   the flat gain valid on the window 3 ≤ k and n ≤ j*_K(k); the test `tests/test_grown_map.py:42-55`
+   (`EXECUTED_PINNED`) already treats the pinned step's rank as a premise, so this is the same premise made
+   checkable: declared uses·lags ≥ 3 and width ≤ j*_K.
+E. `tensor_engine/calculus.py:2631-2639` `Rotated.assumes`: in the `_flat` branch drop `FLAT_GRADIENT_SPECTRUM`
+   for the step (S1; keep it only for `eps`, `:2710-2713`), and add the roundoff premise, which today sits only in
+   the rank-one branch (`:2637`).
+F. `calculus.py:2024-2029` `DAMPING_ABOVE_ROUNDOFF`: generalise to "eps ≥ κ·u·max(1, n ρ)·‖G‖_op", ρ the largest
+   normalised singular-value density (ρ = 1 for exactly rank-deficient steps, the current text; ρ ≈ 1 bulk, larger
+   at a hard edge). It is a width-dependent floor on the eps base constant, i.e. a `RankCrossing`-like crossover
+   n* = eps_base/(C u s_max/s_typ): ≈ 10³ at 1e-12 in float64.
+G. `calculus.py:2538-2543` `DEGENERATE_EIGENBASIS`: delete "Read as changing no exponent"; true only under F.
+H. `calculus.py:2652-2654`, `:2704-2708` (`Rotated._flat`, `entry`): add the stated premise "the gradient's singular
+   bases persist over the refresh window" (S3), or read the flat entry only at step 1 / full batch.
+
+## 4. Conformance checks
+
+1. Sign spectrum (T1-T3): for k = 1..6, n ∈ {256, 1024}, Gaussian terms with equal weights, assert
+   σ₁(Sign(M))/n within 3 n^(-1/2) of Γ(k/2)/(√π Γ((k+1)/2)); with shared inputs (correlation 1) assert 1.
+   Negative control: k = n terms gives σ₁ ≤ 3√n.
+2. Lift count (T5): `orthogonalise(Sign(M))` at K ∈ {2, 3}, k ∈ {2, 3}, n = 1024: ‖Q‖_F² within 15% of R_K(k)
+   computed from the closed form (14, 29, 49, 152); K = 5, k = 2 at n = 4096: 598 ± 15%. Control: the same Q's
+   ‖·‖_op ≤ the band at every n.
+3. k = 2 identity (T4): executed `ADAMUON` on `_branch()`, one use per step, step 2: ratio/(0.2√n) ∈ [0.60, 0.75] at
+   n = 64, 256, 1024 and σ₁(Sign(Q₂)) = σ₁(Sign(M₂)) within 2%. Exact form: equispaced angles, exact polar.
+4. Window (T6): step 3 ratio ≤ 0.6 at n ≤ 1024 and ≥ 0.8 at n = 4096 (K = 5); with K = 2 the step-3 ratio doubles
+   from n = 256 to 1024 (1.17 → 2.26). The detector fires at different places by construction.
+5. SOAP S1: step 1 on Gaussian and product gradients at eps = 1e-8 s_typ, float64: ‖step‖_op ≤ 1 + 1e-6 at
+   n = 128..2048 for both spectra.
+6. SOAP S2: the same at eps = 1e-12 s_typ: excess ‖step‖_op − 1 within a factor 2 of C u n s_max/eps (C = 2) while
+   that is < 0.5, and monotone in n; a float32 arm at eps = 1e-8 saturates (> 2 at n = 512).
+7. SOAP S3: step 2 with G₂ = G₁ gives ‖step‖_op = 1; with an independent G₂, ‖step‖_F ≥ 0.74 √(n(n−1)) exactly
+   off the diagonal (entry magnitude √(1+β₂)/(1+β₁)).
+
+## 5. What is not settled
+
+- T4 and T6 on iid sample points are heuristic + numerical; T1, T2 (ℓ = 1; k = 2), S1 and the S3 algebra are proved.
+- The constants C (S2) and the edge constant of the flat window (1 to 2.5) are numerical.
+- The measurement's own inputs were not available (no script in the repo); the replica uses fresh Gaussian
+  δ, x per step, which reproduces every quoted number to within seed spread.
+- Unequal lag weights enter T2 only through T3's bound; R_K for a general A needs the spectrum of sgn(zᵀAw), which
+  I did not compute beyond degree one.

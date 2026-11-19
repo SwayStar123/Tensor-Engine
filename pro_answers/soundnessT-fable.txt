@@ -1,0 +1,333 @@
+Model: Fable 5.2 (`claude-fable-5-2`)
+
+# Engine soundness beyond one step (task 43, todo P0.4): the T-step theorem
+
+Labels: **proved** (complete argument given here, formalisable), **proved-outline** (argument complete, the listed
+routine estimates not written out), **heuristic**, **numerical** (scripts in `scratchpad/math/soundT/`).
+No repo file was edited; nothing was built or run except three tiny numpy checks.
+
+## 0. Verdict
+
+The target as stated ("for every fixed T, under x* with the shipped lr and ε, every probe stays O_P(1) and every
+update keeps moving its output Θ_P(1) at each step t ≤ T; x* is the lexicographic maximum of the T-step executed
+feasible set") splits into three parts with three different answers.
+
+| part | status |
+|---|---|
+| (S) every probe O_P(1) at every step t ≤ T, shipped lr and ε, every depth, SGD (+momentum), Adam (β1, β2), fixed batch B | **true for all constants, proved** (Theorem A; deterministic induction on Stage 1's operator-norm facts, no Gaussian conditioning) |
+| (L) x* is the lexicographic maximum of the T-step executed feasible set | **true for all constants, proved from `stage1_all` + Theorem A**, when the desiderata are step 0's (Theorem B). With per-step desiderata it is equivalent to membership x* ∈ S_T, i.e. to (M). The upper half never needs a T-step argument. |
+| (M) every update moves its output Θ_P(1) at each step t < T (and the per-step desiderata) | **false for all constants** under `Hyp`: four counterexamples (§4), two of them explicit and proved. **True** for small base constants (Theorem C, proved-outline) and for plain normalised SGD with one-signed φ given non-vanishing gradients (Theorem D, proved); **generic in the constants** is the conjectured full statement (Theorem G, heuristic; §6.4 says exactly what blocks it). |
+
+Sign induction: Stage 1's invariant ρ_m = E[a a′]/E[a²] > 0 (`LayerInv`, `SignsK*`) **fails at the second step for
+tanh** under the Stage-1 optimizer (normalised SGD): cos(a_1, a_2) = −0.017 and cos(a_2, a_3) = −0.459 at explicit
+O(1) constants (numerical, quadrature and n = 10⁶ agree; CE4). It provably holds at the second step for φ = id
+(k = 1). The pairing proof breaks because the flip η ↦ −η is no longer measure preserving once the readout is
+correlated with the features (§5).
+
+## 1. Setting and T-step definitions
+
+Everything is `Soundness/Defs.lean`'s `Setup k d` (bias-free depth-k MLP, one input, scalar output, product Gaussian
+init θ₀ = c n^σ Z, `Par`, `Probe`, `probeAt`, `BigOP`, `AboveP`, `ThetaP`, `LexMax`), x* = `xstar k`, g = `gradExp k`.
+Proposed additions (all definitions, `Soundness/DefsT.lean`):
+
+- `Setup.trajWith (stp : (t : ℕ) → history → Par → Par) (θ₀) : ℕ → Par`: θ_{t+1} = θ_t + stp t (θ_0..θ_t).
+  Instances: `stepT` (normalised: SGD `−c n^μ g_t / layerRms g_t`, the Stage-1 step at every t; Adam
+  `−c n^μ m̂_t/(√v̂_t + ε₀ r_t)`, r_t = layerRms g_t, whose step 0 is `Opt.dir .adam`), `shipStepT g` (SGD on the raw
+  gradient at lr c n^(μ−g), optional heavy-ball momentum; Adam at lr c n^μ with ε = ε₀ n^g, EMA moments and bias
+  correction, i.e. `calculus.Elementwise.execute`, already formalised at k = 1 as `training_adam_multistep_limit`).
+- `probeT p (t, q) n z := S.probeAt θ_t θ_{t+1} q`, so `init` reads the value at θ_t, `change` the change over step t,
+  `action l` the local action (θ_{t+1} − θ_t)^l · u(θ_t) on the **current** input.
+- `StableT T p := ∀ t < T, ∀ q, BigOP (law k d) (probeT p (t, q)) 0`.
+- `DesiredAt t p`: `Setup.Desired` with `probe p q` replaced by `probeT p (t, q)`.
+  `Desired0T := DesiredAt 0`, `DesiredT T := ∀ t < T, DesiredAt t`.
+- `MaximalT T p := ∀ t < T, ∀ l, ThetaP (law k d) (probeT p (t, .action l)) 0`.
+- `SemST0 T := {p | StableT T p ∧ Desired0T p}`, `SemST T := {p | StableT T p ∧ DesiredT T p}`.
+- `EndGoalT T := MaximalT T x* ∧ LexMax (SemST T) (order k) x*` (the literal target).
+
+By construction `probeT p (0, q) = S.probe p q` for the normalised step, so `StableT T ⊆ Stable`,
+`SemST T ⊆ SemST0 T ⊆ SemS` for T ≥ 1.
+
+## 2. Theorem A: T-step stability at x*, all constants (**proved**)
+
+**Theorem A.** Let φ be Lipschitz with φ′ bounded (C¹ as in `Hyp`; `mono`, `oddOrOneSigned`, `derivNull`, `lipDeriv`,
+`loss0`, `lossNull` are not used), ℓ ∈ C¹, constants > 0, k ≥ 1, T fixed. Let Δ_t(n, z) be any increments with
+`∀ t < T, ∀ l, BigOP (law k d) (layerRms (Δ_t) l) (xstar k (l, .mu))`. Then along θ_{t+1} = θ_t + Δ_t every probe
+`probeT (t, q)`, t < T, is O_P(1), and so is n·rms of every backprop vector at θ_t, |ℓ′(f_t)|, and
+`layerRms (grad θ_t) l / n^(gradExp k l)`.
+Consequently `StableT T x*` holds for: normalised SGD and normalised Adam (increment RMS ≤ K c n^μ deterministically);
+shipped SGD with or without momentum; shipped Adam with ε = ε₀ n^g, any β1, β2 ∈ [0, 1); and a fixed batch of B inputs
+(mean of B rank-one gradients).
+
+*Proof.* Induction on t with the invariant I_t: (i) `rms (pre θ_t m)` tight for every m; (ii) the scaled operator norm
+of every hidden weight at θ_t is tight; (iii) `rms (n · W_out,t)` is tight;
+(iv) |f_t| tight.
+- t = 0: (i) `tight_hInit` / `bigOP_hInit`, (ii) `opNorm_hidden`, (iii) `cvP_rms_out`, (iv) `f0_cvP`.
+- Step. Hidden l: ‖Δ‖_op ≤ ‖Δ‖_F = n · layerRms Δ = O_P(n^{1+μ}) = O_P(1), so (ii) persists (`sq_sum_hid_le`).
+  Readout: `rms (n Δ_out) = n · layerRms = O_P(1)` (`sq_sum_out_le`), so (iii) persists. Input: Δ_in x has rms
+  ≤ √d ‖x‖ layerRms Δ = O_P(1) (`rms_dstep_in_le`). Then (i) at t+1 by the forward recursion
+  rms(h^{m+1}) ≤ ‖W‖_op (|φ 0| + L rms(h^m)) (`rms_phi_le`, the argument of `rms_hInit_succ_le` with W_t for W_0), and
+  (iv) by |f| ≤ rms(nW_out) · rms(φ(h^{k−1})) (Cauchy–Schwarz, as `abs_dinit_out_le`).
+- Probes at step t: `init` is I_t; `change` ≤ value_{t+1} + value_t; `action l` ≤ ‖Δ^l‖_F rms(u(θ_t)) (hidden),
+  the Δ_in x bound (input), rms(nΔ_out) rms(a) (readout): `tight_action_pre`, `abs_dstep_out_le` verbatim with θ_t.
+- Backprop at θ_t: rms(n bp^{k−1}) ≤ sup|φ′| rms(n W_out,t); downward rms(bp^m) ≤ sup|φ′| ‖W_t^{m+1}‖_op rms(bp^{m+1})
+  (`rms_bpR_zero_le`, `rms_bpR_succ_le` with W_t). |ℓ′(f_t)| is tight because ℓ′ is continuous and f_t is tight.
+  Hence layerRms(grad θ_t)(l) = |ℓ′(f_t)| rms(bp^l) rms(u^{l}) = O_P(n^{g_l}) (`grad_eq`, `gradDir`).
+- Shipped increments satisfy the hypothesis: SGD: layerRms Δ_t = c n^{μ−g} layerRms(grad θ_t) = O_P(n^μ); momentum is a
+  finite sum of such. Adam: |m̂/(√v̂ + ε)| ≤ min(K_T(β1, β2), |m̂|/ε) entrywise, with K_T < ∞ for β2 > 0 (Cauchy–Schwarz
+  over the ≤ T terms; `adam_step_bound` / `adam_horizon_bound`) and layerRms(m̂)/ε = O_P(1) for ε₀ > 0 (β2 = 0), so
+  layerRms Δ_t ≤ K c n^μ. Batch: layerRms of a mean ≤ max of the B per-sample layerRms. Finite unions of tight families
+  are tight (`Tight.add`, `Tight.mul`, `Tight.sum`). ∎
+
+Lean: `stable_of_steps` generalises `stable_of_step` (`Stable.lean`) by replacing `S.init (xstar k) z` with θ_t in the
+deterministic lemmas of `StableBasic.lean` (they are stated at init only because `hInit` is; the inequalities never use
+Gaussianity) and carrying `opNorm_hidden` + ΣΔ. No new probability. Estimated size: `Stable.lean` + `StableBasic.lean`
+again (~650 lines), mostly restatement. `shipped` corollary: `layerRms_shipStep_le` (`Shipped.lean`) at θ_t.
+
+Extensions (**proved**, same induction): relu / gelu / silu for the upper bound (only Lipschitz φ and bounded φ′ are
+used, given a gradient convention at the kink); residual stream h^{l+1} = h^l + L^{-1} W^l φ(h^l) at α = 1 **uniformly
+in the depth L** on joint rays with log L = o(n): max over L blocks of the scaled operator norms is tight by a union
+bound on the Gaussian operator-norm tail, each block's increment has Frobenius norm O(1), and the forward / backward
+recursions close by discrete Grönwall (`DiscreteGronwall.lean`): rms(h_t^l) ≤ (rms(h_t^0) + C) e^C. For α ∈ [½, 1) the
+same argument gives (1 + C L^{-α})^L and fails: stability there needs incoherence of the blocks' contributions
+(findings round 4, item 8), which a deterministic operator-norm bound cannot see. **Blocked** on a T-step martingale /
+incoherence statement for trained blocks; open.
+
+## 3. Theorem B: the lexicographic part reduces to membership (**proved**)
+
+**Theorem B.** For every T ≥ 1, depth k, `Hyp S`:
+1. `LexMax {p | S.StableT T p} (order k) (xstar k)`.
+2. `LexMax (S.SemST0 T) (order k) (xstar k)`.
+3. `LexMax (S.SemST T) (order k) (xstar k) ↔ xstar k ∈ S.SemST T ↔ S.DesiredT T (xstar k)`.
+
+*Proof.* `LexMax A o y` is `y ∈ A` plus an upper bound quantified over `p ∈ A`; it is antitone in A for the bound and
+needs only membership otherwise. `StableT T ⊆ Stable` and `SemST T ⊆ SemST0 T ⊆ SemS` (step 0's probes are Stage 1's
+probes). `stage1_all` gives `LexMax {Stable}` and `LexMax SemS` at x*, hence the bounds over the smaller sets. Membership:
+`StableT T x*` is Theorem A (normalised increments), `Desired x*` is Stage 1. ∎
+
+So **the lexicographic maximality of x* for the T-step executed stable set, and for the T-step feasible set with the
+engine's desiderata read at step 0, is a theorem at every T and every depth, for all constants**, with one new lemma
+(`stable_of_steps`). More steps only shrink the feasible set; they can remove x* (if a per-step desideratum fails) but
+can never put a point above it. This is the T-step extension of `soundness_stage1` that is true as stated.
+
+Shipped coordinates: the 1-step failure (docs: k = 1, tanh, σ_in = 0, λ_in = 2, σ_out = −2) persists at every T
+(**heuristic**): the point (σ_in, λ_in, σ_out, λ_out) = (0, 2, −2, −2) is x* with the readout and the output scaled by
+n^{-1} and a loss derivative frozen at ℓ′(0); f_t = Θ(n^{-1}), features move Θ(1) at every step, every probe is O_P(1),
+no desideratum of `Desired` forbids a vanishing output. In (σ, μ) coordinates it is (0, 0, −2, −2), lexicographically
+below x*. The lexicographic statement is a statement about (σ, μ); the shipped lr is its image under μ ↦ μ − gradExp(p),
+which is not order preserving because gradExp depends on later coordinates (σ_out).
+
+## 4. (M) is false for all constants: counterexamples
+
+All four satisfy `Hyp` (φ strictly increasing, odd, C¹, Lipschitz with Lipschitz derivative, φ′ zero set null; ℓ(f) =
+½(f − y)², y ≠ 0: ℓ′(0) ≠ 0, ℓ′ zero set {y}; positive constants). k = 1, d = 1, x = 1. Row notation in the limit:
+h_0 = α Z_u (α = c(0, σ)), V_0 = γ Z_v (V = n W_out, γ = c(1, σ)), c_u = c(0, μ), c_v = c(1, μ), f = E[V φ(h)],
+χ = ℓ′(f). The k = 1 limit for shipped SGD over T steps is in Lean (`Training/Multi.lean`: `traj_rows`,
+`chiHat_limit`, `out_traj_limit`, `feature_traj_limit`; the engine's rule is that network in another gauge).
+
+**CE1 (convergence in one step; every φ of `Hyp`; proved at k = 1).** Shipped SGD. With u = lr-scale × y,
+f̊_1 = F(u) := E[(V_0 + u c_v φ(h_0)) φ(h_0 + u c_u V_0 φ′(h_0))] (`outLimit`, `out_one_step_limit_eq`). F is continuous,
+F(0) = 0, F′(0) = c_v E φ(h_0)² + c_u γ² E φ′(h_0)² > 0. Pick u_0 > 0 with F(u_0) > 0, set y := F(u_0), lr scale
+s := u_0 / y. Then f̊_1 = y, χ̊_1 = 0, the step-1 increment is χ_1 · O_P(1) = o_P(1) in every layer: **every local action
+at t = 1 is o_P(1)**; `MaximalT 2 x*` and `DesiredT 2 x*` fail. (For φ = id: c_u γ² + c_v α² = 1.) At general k the same
+construction works with F := the limit of f_1 from `cvP_kOut` and `outL_ne` (F ≠ 0 with the descent sign), given
+continuity of that limit in the step constant (**proved-outline**).
+
+**CE2 (collapse onto the saddle; φ = id; proved, numerical confirmation).** Shipped SGD, α = γ = c_u = c_v = 1, y = 1.
+Rows: h_1 = h_0 − χ_0 V_0, V_1 = V_0 − χ_0 h_0, χ̊_0 = −1, f̊_1 = c_u γ² + c_v α² = 2, χ̊_1 = +1 = −χ̊_0, and
+h_2 = h_0 (1 − c_u c_v χ̊_0²) − c_u V_0 (χ̊_0 + χ̊_1) = 0, V_2 = V_0 (1 − c_u c_v χ̊_0²) = 0.
+So rms(W_in,2) → 0, rms(n W_out,2) → 0, f̊_2 = 0, χ̊_2 = −1 ≠ 0 and yet every gradient and **every local action at
+t = 2 is o_P(1)**; also `init (.pre 0)`, `init (.act 0)` at t = 2 are o_P(1). In `Training.traj` terms: φ = id, φ′ = 1,
+`dloss = (· − 1)`, η = 1, d = 1, ξ = 1; `thetaStar` = −1, 1, −1. Finite n (shipped lr n and 1/n, numpy):
+rms(W_in,2) = 0.081, 0.024, 0.012, 0.002 at n = 10³, 10⁴, 10⁵, 10⁶ (∝ n^{-1/2}); f = 0, 2, 0.
+The general condition is c_u γ² + c_v α² = 2 (η K̊ = 2, the edge of stability) and c_u c_v y² = 1. This one is not
+"training has converged": the loss derivative is Θ(1) and the network sits at θ = 0.
+
+**CE3 (momentum; φ = id; proved, numerical confirmation).** Shipped SGD with heavy-ball momentum β ∈ (0, 1) on the
+readout, α = γ = y = c_u = 1, c_v = β/2. Step 0 is plain. m_1 = β χ̊_0 a_0 + χ̊_1 a_1 with χ̊_0 = −1,
+χ̊_1 = c_u γ² + c_v α² − 1 = β/2, G_01 = E[a_0 a_1] = α² = 1, G_11 = α² + c_u² γ² = 2, so the readout's local action at
+t = 1, −c_v (β χ̊_0 G_01 + χ̊_1 G_11) = −c_v(−β + β) = 0: **o_P(1)** while the gradient is Θ(1). n = 10⁶, β = 0.9:
+|action| = 0.002 against 0.41 at β = 0. For Adam with β1 > 0 the readout's limit action is
+E[(b_0 χ_0 X_0 + b_1 χ_1 X_1) X_1 / (√(c_0 χ_0² X_0² + c_1 χ_1² X_1²) + ε)], of the coherent sign for χ_1/χ_0 > 0 and of
+the opposite sign for χ_1/χ_0 → −∞·β1; a zero exists by the intermediate value theorem along a constant that moves
+χ̊_1 through that range (**heuristic**: I did not exhibit the path).
+
+**CE4 (the sign invariant fails at step 2; tanh; numerical).** Normalised SGD (the Stage-1 step), squared loss y = 0.3.
+Limit recursion h_{t+1} = h_t − c_u σ_t D_t/rms(D_t), D_t = φ′(h_t) V_t; V_{t+1} = V_t − c_v σ_t a_t/rms(a_t);
+σ_t = sign(f_t − y); 2-D Gauss–Hermite quadrature (120² and 160² nodes) and direct simulation at n = 10⁵, 10⁶:
+
+| α, γ, c_u, c_v | t | f_t | σ_t | cos(a_t, a_{t+1}) quadrature / n = 10⁶ |
+|---|---|---|---|---|
+| 0.1, 1, 1.259, 0.079 | 0 | 0 | −1 | 0.0762 / 0.0759 |
+| | 1 | 0.659 | +1 | **−0.0172 / −0.0168** |
+| 0.1, 1, 0.199, 1.996 | 1 | 0.381 | +1 | 0.474 / 0.474 |
+| | 2 | −0.177 | −1 | **−0.459 / −0.460** |
+
+Mechanism: an overshoot flips σ_t; the normalised step divides by rms(φ′(h) V), which saturation has made small, so the
+unsaturated rows are pushed through 0. Consequences, with G_{t,t+1} := E[a_t a_{t+1}] < 0:
+- the readout's step-t update acts on the next features with the ascent sign (−c_v σ_t G_{t,t+1}/rms(a_t));
+- f_{t+1} − f_t = E[V_t (a_{t+1} − a_t)] − c_v^{(t)} σ_t G_{t,t+1}/rms(a_t) is affine in the step-t readout constant
+  (a_{t+1} does not depend on it) with the two terms of opposite signs, so it vanishes at one value: in the second run,
+  with a per-step readout constant at t = 2, f_3 − f_2 = 0.2647 − 0.0394 c, zero at c ≈ 6.7 (**numerical**; exact
+  given G_23 < 0). There the `change .out` clause of `DesiredAt 2` fails although every gradient is Θ(1). With constants
+  fixed in time, a random search found σ_t (f_{t+1} − f_t) > 0 (ascent, +1.64 at t = 3, c_v ≈ 21), so the sign of the
+  output change is not an invariant either.
+- For φ = id, k = 1, G_12 > 0 always (**proved**): if σ_1 = σ_0, G_12 = α² + c_u² + (c_u/R)(α c_v + c_u γ) with
+  R = √(γ² + c_v²); if σ_1 = −σ_0, G_12 = α² − α c_u c_v/R + c_u²(1 − γ/R), a quadratic in α with discriminant
+  c_u² c_v² [4γ/(R + γ) − 3]/R² < 0.
+
+## 5. Where the sign induction breaks
+
+Stage 1 (`layerInv_one`, `layerInv_succ`, `sigma_integral_neg_of_pair`, `PairSign.lean`) proves ρ_m > 0, σ·cohL < 0 and
+`outL_ne` by pairing each row with its image under η ↦ −η (and (η, ζ) ↦ −(η, ζ)): at init the backprop noise η is a
+centred Gaussian **independent of the forward row** (BP-like), so the flip preserves the law, and monotone odd /
+one-signed φ gives φ(h)(φ(h − u) + φ(h + u)) ≥ 0 (`phi_mul_pair`). At t ≥ 1:
+1. V_t = V_0 − Σ_{s<t} c σ_s a_s/rms(a_s) is a function of the forward rows: the flip is not measure preserving given
+   h_t (the program is no longer BP-like: the readout is read forward with its updates). Every pairing lemma loses its
+   hypothesis; the quantity replacing ρ is the Gram matrix G_{st} = E[a_s a_t], s ≤ t, with no sign structure.
+2. σ_t is not constant in t (overshoot). The step-t direction can then undo earlier steps row by row (CE4), or the
+   whole state exactly (CE2).
+3. Momentum or β1 > 0 mixes gradients of different steps: the update is not a positive operator applied to the
+   current gradient (CE3).
+
+What survives at every θ, with no probability, is the first-order statement:
+
+**Lemma P (linearised no-cancellation; proved).** Let u be h^l or a^l (a cut: f depends on W^{l′}, l′ ≤ l, only through
+u) at any θ, and Δ^{l′} = −σ P_{l′} ∇_{W^{l′}} f with σ = ±1 and P_{l′} symmetric positive semidefinite on the entries
+of W^{l′} (SGD: a positive scalar; normalised SGD: c n^μ / layerRms; Adam with β1 = 0: a positive diagonal). Then the
+first-order change δu = Σ_{l′ ≤ l} J_{l′} Δ^{l′}, J_{l′} = ∂u/∂W^{l′}, satisfies
+⟨δu, −σ ∇_u f⟩ = Σ_{l′ ≤ l} ⟨∇_{l′} f, P_{l′} ∇_{l′} f⟩ ≥ ⟨∇_l f, P_l ∇_l f⟩, hence
+‖δu‖ ≥ ⟨∇_l f, P_l ∇_l f⟩ / ‖∇_u f‖. For u = h^l and scalar P_l this is ‖δh^l‖ ≥ ‖own action‖ (J_l J_lᵀ = ‖x^{l−1}‖² I);
+for the output, δf = −σ Σ_l ⟨∇_l f, P_l ∇_l f⟩.
+*Proof.* ∇_{W^{l′}} f = J_{l′}ᵀ ∇_u f for l′ ≤ l (chain rule through the cut); substitute and use Cauchy–Schwarz. ∎
+
+So coherence of the step-t update with its inputs is automatic to first order in the step size for every optimizer
+whose preconditioner is positive in the current gradient, at every t. Its failures are exactly (a) second-order
+effects of Θ(1) steps (CE2, CE4), (b) non-positive preconditioners (CE3), (c) a degenerate state (CE1).
+
+## 6. True replacements for (M)
+
+### 6.1 Theorem C: small base constants (**proved-outline**)
+Hyp S⁰, T fixed, step constants c(l, μ) = s c⁰(l, μ). Normalised SGD or shipped SGD (no momentum); Adam with β1 = 0
+is expected by the same argument (its diagonal weights need their own lower bound; not checked). Then ∃ s̄ > 0 (depending on T, k, S⁰) such that for all s ∈ (0, s̄]:
+`MaximalT T x*`, `DesiredT T x*`, layerRms(grad θ_t)(l) = Θ_P(n^{gradExp k l}) for every t < T, and therefore
+`EndGoalT T` (by Theorem B.3).
+*Proof.* On an event of probability ≥ 1 − δ: scaled operator norms ≤ M (Theorem A's invariant), and Stage 1's init
+lower bounds rms(a_0^l) ≥ b, rms(n bp_0^l) ≥ b (`gradRms_xstar`, `deepInit_all`, `backpropDeloc_all`), |f_0| ≤ b′ with
+|ℓ′| ≥ |ℓ′(0)|/2 on [−2b′, 2b′] (`f0_cvP`, `loss0`). The trajectory stays within scaled distance T s C of θ_0, and
+(C1) values, (C2) backprop vectors, (C3) the first-order remainder u(θ + Δ) − u(θ) − δu are controlled by a modulus
+ω(s) → 0, resp. s ω(s): rms(a_t^l) ≥ b − ω, rms(n bp_t^l) ≥ b − ω, |ℓ′(f_t)| ≥ |ℓ′(0)|/2. Then the actions are
+≥ s c⁰ (b/2)^j explicitly (normalised: action_t(l) = s c⁰_l rms(a_t^{l−1}) exactly; shipped: s c⁰_l |χ_t| rms(n bp_t^l)
+rms(a_t^{l−1})²), and each `change` clause follows from Lemma P at θ_t minus the remainder: rms(change) ≥ s(c⁰ b″ −
+ω(s)) > 0. ∎
+The estimates C1–C3 are not Lipschitz in rms alone: (φ′(h) − φ′(h′)) ⊙ ξ needs a truncation
+rms² ≤ L′² K² rms(h − h′)² + 4 L² · (1/n) Σ ξ_i² 1[|ξ_i| > K], i.e. uniform integrability of the squared backprop
+entries (tight fourth moments at init: `tight_fourth_in` and its hidden analog, transported along the trajectory).
+That is the only non-routine point. Theorem C says the exceptional set of §4 lives at constants of the order of the
+inverse limit kernel (CE1 at η K̊ = 1, CE2 at η K̊ = 2).
+
+### 6.2 Theorem D: plain normalised SGD, one-signed φ (**proved**)
+For the Stage-1 optimizer `Opt.sgd` iterated, the local action is exactly
+action_t(l) = c(l, μ) · rms(a_t^{l−1}) · 1[layerRms(grad θ_t) l ≠ 0] for l ≥ 1 and c(0, μ) √d ‖x‖ · 1[…] for l = 0
+(g = χ bp ⊗ a is rank one and is applied to its own a; no sign question arises). If φ is strictly monotone and
+one-signed (softplus, sigmoid) then φ has no zero and, on {rms(h_t) ≤ M}, at least 3n/4 coordinates have |h_i| ≤ 2M, so
+rms(a_t) ≥ (√3/2) min_{|y| ≤ 2M} |φ(y)| > 0: `AboveP` from Theorem A's tightness alone. Hence, for **all constants and
+every T**, `MaximalT T x*` holds provided NV_T: P(∃ t < T, l: layerRms(grad θ_t) l = 0) → 0. NV_0 is `nonDeg_all`.
+NV_T at t ≥ 1 is the T-step analog (gradient non-vanishing: ℓ′(f_t) ≠ 0 and bp_t ≠ 0 almost surely); for real-analytic
+φ, ℓ it should hold with probability one at every n (**heuristic**: needs "f_t is a non-constant piecewise-analytic
+function of the draw", the T-step `nonDeg`).
+For odd φ the same formula reduces `MaximalT` to non-collapse rms(a_t^l) ≳ 1. A partial fact (**proved**): the input
+layer cannot be collapsed at two consecutive steps, rms(h^0_t) + rms(h^0_{t+1}) ≥ rms(h^0_{t+1} − h^0_t) = c(0, μ)√d‖x‖
+(likewise rms(nW_out)). Full non-collapse for odd φ under normalised SGD is open (no counterexample found: the scan's
+minimum of rms(a_t) over 9408 constant vectors, t ≤ 3, tanh, was 0.035 at α = 0.1).
+
+### 6.3 Shipped SGD: the exact reduction (**proved**)
+action_t(l) = c |ℓ′(f_t)| · rms(n bp_t^l) · rms(a_t^{l−1})² (hidden; analogous for l = 0, k). With Theorem A's upper
+bounds, `MaximalT T x*` ⟺ for every t < T: |ℓ′(f_t)| ≳ 1, rms(n bp_t^l) ≳ 1, rms(a_t^l) ≳ 1
+⟺ layerRms(grad θ_t)(l) = Θ_P(n^{gradExp k l}) for all l, t < T. So **"the shipped lr stays maximal at step t" is the
+same statement as "the engine's gradient exponent `ParamResult.grad` is attained at step t"** (the T-step form of
+`Stage1At`'s third conjunct), and CE1 / CE2 are failures of exactly that.
+
+### 6.4 Theorem G: generic constants (**heuristic**; the conjectured full theorem)
+For real-analytic φ, ℓ under `Hyp` and each T there is a closed Lebesgue-null set N_T of constants, nonempty in general
+(§4), off which `EndGoalT T` holds for shipped SGD.
+Route and what blocks it:
+1. Limits exist: the depth-k T-step run is a NETSOR⊤+ program (moments f_t; no normalisation for shipped SGD, so every
+   nonlinearity is pseudo-Lipschitz). In Lean for k = 1 (`training_multistep_mup_limit`, batches
+   `training_batch_sgd_limit`, Adam `training_adam_multistep_limit`) and for one n×n hidden matrix
+   (`netsor_mlp_t_steps_free`, `netsor_mlp_t_steps_executed_free`, degree-1 tests and moments). General k: the same
+   construction with k − 1 matrices, by `netsor_moment_master_stable_as` (no rank hypothesis). The Soundness-specific
+   rank-two machinery (`gaussLayerT2`, `law_swap`, `LawK`) should **not** be extended by hand to 2T + 1 uses per matrix:
+   `Programs/Resample.lean`'s exact resampling (`resample_law`, any number of forward / transposed uses, every n) is
+   that statement already.
+2. Lower bounds need only degree-1 tests: rms(v) ≥ mean|v|, and |φ(h)|, |φ′(h) clip_K(ξ)| ≤ |φ′(h) ξ| are bounded
+   Lipschitz, so `AboveP` for rms(a_t), rms(n bp_t) follows from a positive degree-1 limit; the upper bounds are Theorem
+   A. No degree-2 (`MomBdd`) master theorem is needed. (**proved** reduction.)
+3. Positivity of the limits off a null set. **Blocked** here. (a) Analytic continuation in the step constants is not
+   available for tanh by the obvious route (complexifying a step constant gives the Gaussian argument an unbounded
+   imaginary part, which meets tanh's poles; the heat-semigroup argument is not analytic at 0); it works for entire φ of
+   controlled growth (id, erf) (**heuristic**). (b) For normalised SGD the limit is only piecewise smooth in the
+   constants (sign(χ̊_t) jumps), so "nonzero near s = 0" (Theorem C) does not propagate to the other components.
+   (c) What does work without analyticity is a schedule: with per-step constants, f̊_{t+1} is affine in the step-t
+   readout constant with slope −χ̊_t G_{t,t+1} (CE4's identity), so {ℓ′(f̊_{t+1}) = 0} is null in that constant whenever
+   χ̊_t G_{t,t+1} ≠ 0; an induction over t that removes one null set per (step, layer) constant needs a non-vanishing
+   slope for each degenerate quantity (χ, each rms(a^l), each rms(bp^l), G_{t,t+1}) in some newest constant.
+   **Most valuable next lemma for G:** at k = 1, for each of these quantities, the newest constant in which its limit
+   is a non-constant real-analytic (in fact affine or Gaussian-smoothed) function.
+
+## 7. Batches, residual depth, other activations
+
+- Batches. Theorem A covers a fixed batch. Theorem B's upper half is **not** inherited: the batch feasible set is not a
+  subset of the one-input set (the averaged gradient is a different step), so `reject` must be redone with B inputs
+  (rank-2B conditioning: use `Resample.lean`, not `GaussLayer2`). A new degeneracy appears already at t = 0
+  (**proved**): the action on x_b is (1/B) Σ_{b′} χ_{b′} G_{b′b} D_{b′}, whose mean square is vᵀ K_D v with
+  v_{b′} = χ_{b′} G_{b′b} and K_D the Gram matrix of the backprop rows. It vanishes for two equal inputs with ℓ′ of
+  opposite signs (conflicting labels), and for φ = id whenever Σ_b χ_b x_b = 0 (K_D has rank one). The batch `Hyp` must
+  ask K_D ≻ 0 (pairwise non-collinear inputs and non-polynomial φ′ suffice at init) or directly v ∉ ker K_D.
+- Residual depth. α = 1: Theorem A holds uniformly in L (§2); the repo has the T-step executed single-matrix stack
+  (formalization.md, "α = 1, SGD, T steps"). Lemma P holds for the stream (every stream state is a cut). α ∈ [½, 1):
+  blocked on incoherence (§2). The lexicographic part in α is not covered by Theorem B (`order` has no depth
+  coordinate; `EndGoal` is a schema there).
+- relu / gelu / silu: Theorem A applies (upper bounds). Stage 1 itself is open for them, so Theorem B's bounds are not
+  available; CE1 applies to any φ with F′(0) > 0. For relu a second-step degeneracy with an open set of constants was
+  looked for and not found (a step cannot kill every unit: the sign of n W_out,i is symmetric) (**heuristic**).
+
+## 8. Lean plan (order of value)
+
+1. `Soundness/DefsT.lean`: §1's definitions. `Soundness/StableT.lean`: `stable_of_steps` (Theorem A),
+   `stableT_xstar`, `shipped_stableT` (SGD, momentum, Adam), reusing `StableBasic.lean`, `opNorm_hidden`,
+   `cvP_rms_out`, `f0_cvP`, `Tight.*`, `layerRms_shipStep_le`.
+2. `Soundness/StatementT.lean`: `lexMax_mono` (`LexMax` over a subset containing the point), `soundness_T_stable`
+   (Theorem B.1), `soundness_T_desired0` (B.2), `endGoalT_iff_desiredT` (B.3). A few dozen lines after 1.
+   Claim text: "x* is the lexicographic maximum of the T-step executed stable set, every T, every depth".
+3. Negative controls (statement review asks for them): `soundness_T_collapse` (CE2) and `soundness_T_converged` (CE1,
+   φ = id, η = ½) on `Training.traj` from `chiHat_limit`, `feature_traj_limit`, `thetaStar` (closed forms; d = 1);
+   `soundness_T_momentum` (CE3) needs the momentum row program (`rowProg_limit` instance).
+4. `Soundness/Linearised.lean`: Lemma P (finite-dimensional linear algebra on `grad_eq` / `gradDir`).
+5. Theorem D: `action_sgd_eq` (the exact formula; `action_mono`'s computation in `Shipped.lean` already unfolds it),
+   `aboveP_rms_act_of_oneSigned`, `maximalT_of_nonvanishing`.
+6. Theorem C: C1–C3 with the truncation modulus; then `endGoalT_small`.
+7. Theorem G at k = 1 with a schedule (the newest-constant induction), using `rowProg_limit`.
+
+**Most valuable next lemma overall: `stable_of_steps`.** It alone upgrades the proved soundness statement from one step
+to every T (Theorem B.1–2), needs no new probability, and is the upper half of every later Θ statement.
+
+## 9. Tie to the shipped engine
+
+- Verifies (Theorem A, B): the engine's stability constraints and its lexicographic choice (`solve._objective_order`,
+  `derive_for(mlp(k, act, biases=False), SGD | ADAM)`, the lr / ε of `shipStep`) remain sound over any fixed number of
+  executed steps: every tensor, change and local action the engine bounds stays O_P(1), and no parametrization above x*
+  in the engine's order is T-step stable.
+- Refines (§6.3, CE1–CE4): "each update moves its layer's output by Θ(1)" (recipe step 3) is, beyond step 0, a statement
+  about the state reached: it is the T-step attainment of `ParamResult.grad`, true for small base constants (Theorem C)
+  and conjecturally for generic ones, false on an exceptional set that includes η K̊ ∈ {1, 2}-type constants. This is the
+  stated-assumption side of the engine ("alignment is a stated assumption", findings round 4 item 9: alignment is time
+  dependent): the T-step maximality claim should carry the stated assumption "the gradient exponent is attained at
+  each step" (`Derivation.stated`), not be proved for all constants.
+- Does not touch: base constants (the exceptional set is described, not avoided by tuning helpers), batches' and
+  residual α's lexicographic parts, relu-family Stage 1.
+
+## 10. Numerical artefacts
+
+`scratchpad/math/soundT/scan.py` (grid scan of the k = 1 limit recursion), `check2.py` (CE2 at finite n, CE4 quadrature,
+last-step constant sweep, random search), `check3.py` (CE3 and CE4 at finite n). Full paths:
+`C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/math/soundT/`.

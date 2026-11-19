@@ -1,0 +1,365 @@
+Model: Claude Fable 5.2 (`claude-fable-5-2`). Problem: exact κ for cross-architecture transfer (R2, arm (d)). 2026-11-20.
+
+# Exact κ: readout integrated at every n and K, the kernel form of every group, and what stays blocked
+
+Labels: **proved** (full argument here, or a cited refereed result plus algebra), **heuristic**, **numerical**.
+Nothing here was run on the engine. One numpy check of Theorem R is in
+`C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/math/kx_check.py`.
+
+## 0. Verdicts
+
+| Target | Verdict |
+|---|---|
+| 1. Readout integrated analytically at every V, K | **True, and stronger than asked** (Theorem R, §2): exact for every width n, every K, every optimizer whose step reads the readout only through Rᵀr. It has a term the limit drops, `b_⊥ = (K−1−D)/(K n²)·E‖ż‖²`, which is the *executed* network's curvature and dominates at K ≫ n (§2.4). |
+| 2. Hidden normalisers by distinct-index U-statistics, unbiased at every V | **False as stated** (§5): counterexample and three true replacements. With a closed kernel recursion no particles are needed at all. |
+| 3. Exact recursion for κ_h over the graph | **Partial** (§3, §4). Exact for the readout and final-gain groups given the final kernel Ĉ^L; kernel form for the embedding and every matrix group (Adam = SGD with one forward kernel replaced by a damped kernel 𝓛). **Blocked** at Ĉ^L itself for the shipped demos: attention with O(1) random scores at fixed d_head, QK-norm, the delta rule (§6). |
+| 4. What `tp.kappa` should compute, cost, refusals | §7. No K-sized array, no per-vocabulary-row copy; memory O(N²) in probe rows (≈ 2 GB at the export's trace shape against ≥ 160 GB). |
+
+Most important finding (§2.4): **κ in the fixed-K width limit is not the executed model's κ when K ≳ n.** At the proxy
+(K = 50304, n = 256) the dropped term is about K/n ≈ 196 times a group-dependent factor ≥ 1 larger than the limit's b.
+The readout integration must keep it; the limit readout of PR #291 removes it together with the particle bias.
+
+## 1. Setting, notation, hypotheses
+
+Rows: T = step-batch rows (index i, k, m; loss weights w_i, Σw_i = 1), H = held-out rows (index a, b; weights v_a),
+N_T = |T|, N_H = |H|, N = N_T + N_H. Final stream x_i ∈ ℝⁿ, final normalised stream z_i (RMSNorm over the growing axis,
+gain 1 at init), logits f_i = R z_i, R ∈ ℝ^{K×n} with i.i.d. N(0, σ²/n²) entries (σ = 1 below; it rescales u).
+Labels y_i; 𝒟 = the distinct step labels, D = |𝒟|. r_c := 1/K − e_c, J := I − 11ᵀ/K, H₀ = J/K,
+C_D := (r_c·r_d)_{c,d∈𝒟} = I_D − 11ᵀ/K (P115 (2)), and **C_D⁻¹ = I_D + 11ᵀ/(K − D)** for D < K (Sherman–Morrison).
+ρ_c := Rᵀ r_c ∈ ℝⁿ (c ∈ 𝒟): Gaussian, i.i.d. over coordinates, Cov(ρ_{c j}, ρ_{d j}) = (C_D)_{cd}/n².
+Group h's first step at base constant 1 moves the final normalised stream by ż_a and the logits by ḟ_a
+(ḟ_a = R ż_a for every group but the readout). a_h = −Σ_a v_a E[r(y_a)ᵀ ḟ_a], b_h = Σ_a v_a E[ḟ_aᵀ H ḟ_a] (+ the ⟨r, f̈⟩ term).
+
+Hypotheses.
+- **(H1) frozen residual**: r = r₀(y) = r_y, H = H₀ (init logits vanish). Engine: `KAPPA_LIMIT_READOUT` (PR #291),
+  P115 §1.1.
+- **(H2) untied readout**: R is independent of every forward quantity at init (z, all kernels).
+- **(H3) the step reads R only through U := (ρ_c)_{c∈𝒟}**: true for every hidden group (the backward pass starts from
+  Rᵀ r_{y_i}) for any optimizer; the readout group's own step does not read R at all under (H1).
+- **(H4) odd step**: the step is an odd function of the gradient (SGD, Adam's ψ, sign, Muon). Used only for the network
+  curvature term.
+
+## 2. Target 1: the readout integrated exactly, at every n and K
+
+### 2.1 Theorem R (**proved**)
+
+Assume (H1)–(H3) for a hidden group h. Let τ_a := Uᵀ ż_a ∈ ℝᴰ, i.e. τ_{a,c} = ρ_c · ż_a, and let π_𝒟 = (π_c)_{c∈𝒟} be the
+held-out target law on 𝒟 (held-out targets independent of everything, as `validate.expected_loss` integrates them). Then
+for **every** n ≥ 1 and K > D, with E over R (conditionally on the forward pass and the step labels):
+
+  a_h = − Σ_a v_a (π_𝒟 − 1/K)ᵀ C_D⁻¹ E[τ_a]
+      = − Σ_a v_a E[ (π_𝒟 − 1/K)·τ_a + (π(𝒟) − D/K)(1ᵀτ_a)/(K − D) ],                                   (R.a)
+
+  b_h^{GN} = Σ_a v_a { (1/K) E[ τ_aᵀ C_D⁻¹ τ_a ]  +  ((K − 1 − D)/(K n²)) E‖ż_a‖² }
+           = Σ_a v_a { (1/K) E[ ‖τ_a‖² + (1ᵀτ_a)²/(K − D) ]  +  ((K − 1 − D)/(K n²)) E‖ż_a‖² },         (R.b)
+
+and under (H4) the network-curvature term vanishes exactly: E[r_{y_a}ᵀ R z̈_a] = 0, so b_h = b_h^{GN}.
+
+*Proof.* Let Γ = [r_c]_{c∈𝒟} ∈ ℝ^{K×D}; ΓᵀΓ = C_D, range Γ ⊂ 1^⊥, H₀Γ = Γ/K. Let P = Γ C_D⁻¹ Γᵀ (orthogonal projector
+onto range Γ) and P^⊥ = I − P. Rows of a Gaussian matrix with i.i.d. entries split into independent parts: PR and P^⊥R
+are independent, and U = RᵀΓ = (PR)ᵀΓ is a function of PR alone. By (H2), (H3), ż_a is a function of (PR, forward).
+(i) PRż_a = ΓC_D⁻¹Uᵀż_a = ΓC_D⁻¹τ_a, so (PRż)ᵀH₀(PRż) = τᵀC_D⁻¹ΓᵀΓC_D⁻¹τ/K = τᵀC_D⁻¹τ/K.
+(ii) Given (PR, forward), P^⊥Rż_a ~ N(0, P^⊥‖ż_a‖²/n²): the cross term has conditional mean 0 and
+E[(P^⊥Rż)ᵀH₀(P^⊥Rż) | ·] = tr(P^⊥H₀)‖ż‖²/n² = (K − D − 1)‖ż‖²/(K n²), because 1 ∈ range P^⊥ and tr(P^⊥J) = K − D − 1.
+(iii) r_{y_a}ᵀRż_a = r_{y_a}ᵀΓC_D⁻¹τ_a + r_{y_a}ᵀP^⊥Rż_a; the second has conditional mean 0; r_{y_a}ᵀΓ = (δ_{y_a c} − 1/K)_c,
+whose mean over y_a ~ π is π_𝒟 − 1/K.
+(iv) Under R → −R: U → −U, the gradient flips, the step flips (H4), ż is odd and z̈ (quadratic in the step) is even, so
+r ᵀ R z̈ is odd and has mean 0 (this is `parity_t_even_w_odd`, P114 (7.1), now at finite n). ∎
+
+Remarks.
+- Nothing is sampled over R, and K enters only through three scalars: 1/K, 1/(K − D), (K − 1 − D)/K. No array has a
+  K axis. The D + 1 "class types" are PR #291's reduced class space; Theorem R is its finite-n completion.
+- **Numerical** check (`kx_check.py`: n = 24, K = 40, D = 4, sign step on the final gain, 2·10⁵ draws of R): a direct
+  −0.11344 vs (R.a) −0.11344; b direct 0.07811 vs (R.b) 0.07811 (se 4·10⁻⁵), of which b_∥ = 0.00900 and
+  b_⊥ = 0.06911 (equal to the closed form (K−1−D)η²‖Z_a‖²/(Kn²) = 0.06911).
+
+### 2.2 The known cases are corollaries (**proved**)
+
+- *SGD, any hidden group.* ż_a = −λ Σ_i q_i M_{ai} ρ_{y_i} with an n×n hidden kernel matrix M_{ai}, k_{ai} = lim tr M_{ai}/n.
+  In the limit τ_a = −λ C_D s_a, s_{a,c} = Σ_{i: y_i = c} q_i k_{ai}, so (1/K)τᵀC_D⁻¹τ = (λ²/K) s_aᵀ C_D s_a =
+  (λ²/K)[Σ_c s_{ac}² − (Σ_c s_{ac})²/K]: P115 (24)/(26) and `kernel_step`. The finite-n remainder of (R.b) is P114 (4.2):
+  the `(K−1) tr(B_s B_tᵀ)` term is b_⊥.
+- *"G = (zzᵀ + W)/V, W Wishart"* (P110 §5, P86 (10)–(11)): one step row, M = Q. (R.b) gives
+  E b = (λ²R/K)[(tr Q)² + tr Q² + (K−1) tr QQᵀ]/V² up to the common normaliser, i.e. P86 (11); at Q = I it is
+  w_K(1 + K/m), `gram_gjg_moment`. Check: D = 1, C_D = (K−1)/K, τ = −ηm‖u‖², E‖u‖⁴ = C_D² n(n+2)/n⁴,
+  b = η²m² C_D [(n+2) + (K−2)]/(K n³) = (ηm/n)² w_K (1 + K/n). ✓
+
+### 2.3 Finite-n structure and the limit (**proved** identity; **heuristic** rates)
+
+Write τ_a = τ̄_a + (fluctuation over R), τ̄_a = E[τ_a | forward]. Then
+
+  K·b_h = Σ_a v_a { τ̄_aᵀC_D⁻¹τ̄_a + tr(C_D⁻¹ Cov τ_a) + ((K−1−D)/n) · ‖ż_a‖²/n }.
+
+- τ̄ᵀC_D⁻¹τ̄ → the limit value B_∞·K (what `tp.kernel` / `kernel_step` compute).
+- tr(C_D⁻¹Cov τ_a) ≈ (D/n)·e_h: the D labelled directions carry the same noise as the unlabelled ones; together with
+  the last term the fluctuation part is ((K−1)/n)·e_h up to O(D/(Kn)) relative, with
+  **e_h := lim Σ_a v_a ‖ż_a‖²/n, the tangent energy of the final normalised stream.**
+- Realised residual: f is odd and ḟᵀ(·)ḟ even under R → −R, so the first-order correction in f vanishes; the rest is
+  O(1/n) relative, K-free (**heuristic**; P114 (6.1)–(6.2) give a proved but loose bound).
+
+### 2.4 Corollary R2: the proportional regime, and why the fixed-K limit is the wrong target (**proved** given §2.1)
+
+Let n → ∞ with (K − 1)/n → γ ∈ [0, ∞), D fixed or D/K → 0. Then (frozen residual; its error is O(1/n), §2.3)
+
+  A_γ = A_∞,   B_γ = B_∞ + (γ/K)·e_h,   **κ_h(γ) = κ_h(0) + γ e_h /(K A_∞)**,                              (R2)
+
+with A_∞, B_∞ the fixed-K limit values. In units where B_∞ = (1/K)·(mean)², the relative size of the new term is
+γ·e_h / (τ̄ᵀC_D⁻¹τ̄) ≥ γ (Cauchy–Schwarz: the mean square of the tangent is at least the squared projection onto ρ).
+P86 (48)–(49) is the same statement read with V as the true width: relative correction (K/V)·E c²/(E c)².
+
+Consequences.
+1. The statement "κ's 1/V coefficients are affine in K, so K = 50304 is unusable" confuses two things. As a *particle*
+   bias (V ≠ n) the K/V term is an artefact and PR #291 rightly removes it. At V = n it is the executed network:
+   at the proxy γ ≈ 196, so the executed b is ≥ 197·B_∞ for SGD on a hidden matrix ((ηm/n)² w_K(1+K/n) exactly in the
+   P84 model), and (π/2)(K−1)/n larger under sign (P114 (9.2), P84 (4.2)).
+2. Counterexample to "κ_g/κ_h from the fixed-K limit is the executed ratio": two matched groups with equal A_∞, B_∞
+   and different e_h (same mean kernel, different per-coordinate spread E c²/(E c)²) have limit ratio 1 and executed
+   ratio → e_g/e_h as γ → ∞.
+3. **Strongest true replacement**: report κ_h(γ) of (R2) at the model's own (K − 1 − D)/n, with both parts exact. Under
+   Theorem S's Jacobian-only rescale, A, B_∞ and e_h all scale by the same powers, so κ_g/κ_h is unchanged: the
+   pre-registered arm (d) conversion survives, but any group pair *off* a pure rescale changes by up to e_g/e_h.
+4. For K ≫ n: κ_h ≈ e_h/(n A_∞)·(K−1−D)/K, i.e. ‖Δz‖²/(n·a). This is FLeRM's ‖Δf‖ statistic (‖ḟ‖² ≈ K‖ż‖²/n²,
+   H₀ ≈ I/K): at large vocabulary the curvature is the logit step's energy, not its aligned part.
+
+### 2.5 The readout group itself, Theorem O (**proved** given §3.1's Gaussianity)
+
+Step ΔR_{cj} = −η ψ(G_{cj}), G_{cj} = Σ_i w_i r_{y_i,c} z_{ij} (no R under (H1)). With m̄ = Σ_i w_i z_i,
+m_c = Σ_{i: y_i=c} w_i z_i: G_c = m̄/K − m_c for c ∈ 𝒟 and **G_c = m̄/K for all K − D other classes: identical rows.**
+So ḟ_a has D + 1 distinct entries φ_{a,c} (c ∈ 𝒟) and φ_{a,0}, and in the limit, with Ĉ the kernel of z over rows
+(z's coordinates are Gaussian, §3.1) and Stein's identity E[Z_a ψ(G)] = Cov(Z_a, G)·L_ε(Var G),
+L_ε(v) := E ψ'(√v Z) = E[ε/(ε + √v|Z|)²], L₀(v) = √(2/π)/√v:
+
+  φ_{a,c} = −η n (ĉ_a/K − ĉ_{a,c}) L_ε(v_c),   v_c = wᵀĈw/K² − (2/K)Σ_{i∈I_c} w_i(Ĉw)_i + Σ_{i,k∈I_c} w_i w_k Ĉ_{ik},
+  φ_{a,0} = −η n (ĉ_a/K) L_ε(wᵀĈw/K²),        ĉ_a = Σ_i w_i Ĉ_{ai},  ĉ_{a,c} = Σ_{i∈I_c} w_i Ĉ_{ai};
+
+  a = Σ_a v_a [ Σ_𝒟 π_c φ_{a,c} + (1 − π(𝒟)) φ_{a,0} − S_a/K ],   S_a = Σ_𝒟 φ_{a,c} + (K − D) φ_{a,0},
+  b = (1/K) Σ_a v_a [ Σ_𝒟 φ_{a,c}² + (K − D) φ_{a,0}² − S_a²/K ].
+
+b is exact as L'' (f is linear in c; no network curvature). There is **no K/n term**: the K − D unlabelled rows move
+together and H₀ removes the common direction up to the factor D/K. Under pure sign the 1/K in G_c = m̄/K cancels
+(φ_{a,0} = −ηn√(2/π) ĉ_a/√(wᵀĈw)); at ε > 0 the damping ratio of the unlabelled rows is ε·K/√(wᵀĈw), K times that
+of a labelled row, so K enters physically through ε's regime (the engine's ε rule must be evaluated per class type).
+Finite-n correction: add Var_j terms, n[E ψ²(G_c)Z_a² − (Eψ(G_c)Z_a)²], a one-dimensional integral each; relative 1/n,
+K-free.
+
+Cost: O(N_H·N_T + N_T²) per label draw given Ĉ. The label expectation does not close (L_ε(v_c) is nonlinear in the
+label pattern, the same reason `row_kernels` refuses nonlinear steps), but each draw is a deterministic closed form:
+sample or enumerate labels, exactly as the token law.
+
+## 3. Target 3: the kernel form of every group
+
+### 3.1 Theorem G: the coordinate fields are Gaussian (**proved** by the TP Master Theorem, given the program class)
+
+Class 𝒫: pre-norm residual graphs whose every branch ends in a fresh Gaussian matrix, untied Gaussian embedding and
+readout, normalisers over a growing axis with nonzero statistic, each matrix used once in the forward pass.
+1. *Forward.* Each stream x^l_i is a sum of independent G-vars (embedding rows; W_o·y for distinct matrices), so its
+   coordinate law is centred Gaussian across rows with covariance C^l (the NNGP kernel); the normalised stream has
+   Ĉ^l_{ab} = C^l_{ab}/√((C^l_{aa}+ε)(C^l_{bb}+ε)). No Ż term: no transpose is used in the first forward pass.
+2. *Backward.* Define the unit backward fields β^l_{(m,c);b} := (∂z_m/∂x^l_b)ᵀρ_c. In the limit their coordinates are
+   centred Gaussian, independent of all forward variables (gradient independence, exact for an untied zero-mean
+   readout: TP2; the normaliser's projection term x̂(x̂·δ)/n → 0), with
+   n² Cov(β^l_{(m,c);b}, β^l_{(m',c');b'}) = (C_D)_{cc'} Θ^l_{(m,b),(m',b')},
+   Θ^l := lim (1/n) tr(J_{m←b} J_{m'←b'}ᵀ) the Jacobian-Gram kernel. The loss gradient field is
+   δ^l_k = Σ_m w_m β^l_{(m,y_m);k}, with Π^l_{kk'} := n² Cov(δ^l_k, δ^l_{k'}) = Σ_{m,m'} w_m w_{m'} (C_D)_{y_m y_{m'}} Θ^l_{(m,k),(m',k')}.
+3. Θ is never stored as a 4-index object. It acts as a linear operator on N×N matrices,
+   𝒯^l(X)_{am} := Σ_{b,k} Θ^l_{(a,b),(m,k)} X_{bk}, and 𝒯^l is the composition of the per-op linearised kernel maps
+   from layer l up (the NTK forward recursion started at layer l): fresh matrix X ↦ σ²X; activation
+   X ↦ X ⊙ E[φ'(g_b)φ'(g_k)]; normaliser X ↦ X/(s_b s_k); residual add; deterministic attention X ↦ A X Aᵀ per
+   sequence pair. Its adjoint gives Π^l by one backward pass from the seed (w_m w_{m'} (C_D)_{y_m y_{m'}}).
+
+Per-op forward and backward kernel maps already exist as `Primitive.kernel` / `kernel_backward` in `tp.law` (PR #250);
+this section adds no new op rule, only what is contracted.
+
+### 3.2 Theorem S: entrywise steps by Stein contraction (**proved** given Theorem G)
+
+τ_{a,c} = ρ_c·ż_a = Σ_b β^l_{(a,c);b} · Δy_b for a group whose op output y changes by Δy (pure algebra: chain rule).
+
+(i) *One-sided groups* (a parameter vector with one growing axis and one use per row set: the final gain, a bias, an
+embedding row). The gradient coordinate g is a Gaussian linear form in backward (and for the gain, forward) fields.
+- Final gain γ (z = γ ⊙ x̂): g_j = Σ_c ρ_{cj} m_{cj}, ż_{a,j} = −ηψ(g_j) Z_{a,j}. Conditioning on the forward
+  coordinate Z and using Stein in ρ:
+    τ_a = −η C_D E_Z[ Z_a m L̄_ε(mᵀC_D m) ],   m = (m_c)_{c∈𝒟}, m_c = Σ_{i∈I_c} w_i Z_i,  L̄_ε(q) := L_{nε}(q)
+  (sign: √(2/π) q^{-1/2}); a bilinear-times-L(quadratic) Gaussian expectation, one 1-D integral (P118 Th 6, engine
+  `expectation.sign_gain`). Tangent energy: e_γ = η² Σ_a v_a E[ψ(g)² Z_a²]; for sign e_γ = η² Σ_a v_a Ĉ_{aa} = η².
+  **Everything for the final gain is exact given Ĉ^L alone** (checked numerically in `kx_check.py`: τ MC
+  (0.0636, 0.1134, 0.0394, −0.2747) vs formula (0.0631, 0.1134, 0.0389, −0.2744)).
+- Embedding row of token t: g_t = Σ_{k∈I_t} δ⁰_k (δ carries the loss weights), Gaussian with n²Var = Γ_t := Σ_{k,k'∈I_t} Π⁰_{kk'}; the stream
+  moves by ẋ⁰_b = −ηψ(g_{tok_b}) (only held rows whose token is in the step batch move), and by Stein
+    τ_a = −η C_D σ_a,   σ_{a,c} = Σ_{m∈I_c} w_m 𝒯⁰(𝓛^{emb})_{am},   𝓛^{emb}_{bk} = 1[tok_b = tok_k] L̄_ε(Γ_{tok_b}).
+(ii) *Matrix groups, y = Wx, both sides growing.* G_{jk} = Σ_i δ_{ij} x_{ik}; LLN over the input coordinate k at fixed
+output coordinate j, then Stein over the backward coordinate:
+    τ_a = −η C_D σ_a,   σ_{a,c} = Σ_{m∈I_c} w_m 𝒯^l(𝓛)_{am},   **𝓛_{bk} := E_X[ X_b X_k L̄_ε(XᵀΠ^l_⊙ X) ]**,
+  X the input's coordinate law over rows and Π^l_⊙ = Π^l restricted to step rows. Hence
+    a_h, B_∞ = SGD's formulas (`kernel_step`, P115 (24)) with the forward input kernel Σ^x_{bk} replaced by 𝓛_{bk}.
+  SGD is 𝓛 = Σ^x (L ≡ const). This is P118 Th 2 in kernel coordinates; what is new is that it composes with Theorem R
+  and with 𝒯^l for any graph in 𝒫.
+  - X Gaussian (the input is a normalised stream: W_q, W_k, W_v, W_1, W_3): 𝓛 = ∫₀^∞ w_ε(t) det(I + 2tM)^{-1/2}
+    Σ^x(I + 2tΠ_⊙Σ^x)^{-1} dt, M = (Σ^x)^{1/2}Π_⊙(Σ^x)^{1/2} (P118 (4.1)–(4.3), P119 (3.1)–(3.2)); one symmetric
+    eigendecomposition of size N_T, then O(N_T) per node. Certified by P119 (3.3)–(3.4) (use the referee's O(1/N²)
+    panel rate). Rank-one M under sign diverges entrywise but not after the contraction (P119 (4.1)–(4.5)).
+  - X conditionally Gaussian (SwiGLU's W_2 input silu(g₁)⊙g₃; W_o's input given the attention weights): integrate the
+    Gaussian factor by the same formula conditionally; the remaining expectation over the conditioning variable is a
+    **single-level** coordinate expectation at exact kernels, so a plain mean over coordinates is unbiased (P115 §1.7:
+    the obstruction is φ(EX), not Eφ(X)). No closed form: its dimension is N_T. This is the only place a matched-group
+    computation samples coordinates in a row-local graph, and it carries a sampling error, not a bias.
+(iii) *b's label structure.* b_∥ needs τ_a per held row and class type: σ_a ∈ ℝᴰ, D ≤ N_T. Streaming over held rows,
+memory O(N_H·D) or O(D) per row with the two sums ‖τ‖², 1ᵀτ.
+
+### 3.3 The tangent energy e_h (needed for b_⊥)
+
+- Readout group: not needed (§2.5). Final gain: closed (§3.2 (i)).
+- SGD, matrix group at layer l: e_h = Σ_{i,k} w_i w_k (C_D)_{y_i y_k} lim n·tr(M_{ai}M_{ak}ᵀ), the Frobenius 4-point
+  kernel (P114 (4.2), (7.8)–(7.9): the Σ_st, e_st terms). **proved** as a formula; its recursion needs ≤ 4-point
+  forward moments E[φ'_a φ'_b φ'_k φ'_{k'}].
+- General entrywise step: ż is a TP variable with a fresh Gaussian part and Ż parts along backward fields (TP IVb's
+  Z-dot); its second moment closes on the same ≤ 4-point moments, with coefficients L̄_ε(·). **heuristic**: I have
+  not written the recursion out op by op. For the embedding under sign the start is exact, ‖ẋ⁰_b‖²/n = η² on moved rows.
+- **Most valuable next lemma**: the tangent-energy recursion for 𝒫 (state: fresh covariance K̇^l over rows plus the
+  coefficient matrix on δ^l), with its Lean statement "E‖ż‖²/n → e_h". Without it the engine can state B_∞ exactly and
+  b_⊥ only for the readout and gain groups.
+
+### 3.4 Elementwise maps: quadrature with a certified bound
+
+- **Lemma Q1 (Mehler series, proved).** For φ ∈ L²(N(0,1)) with Hermite coefficients a_k (φ = Σ a_k He_k/√k!) and unit
+  variances, E[φ(g_a)φ(g_b)] = Σ_k a_k² ρ^k, ρ = Ĉ_{ab}, and for every M
+    | Σ_{k>M} a_k² ρ^k | ≤ |ρ|^{M+1} ( ‖φ‖² − Σ_{k≤M} a_k² ).
+  Likewise E[φ'(g_a)φ'(g_b)] = Σ_k k a_k² ρ^{k−1}. Pre-norm graphs feed every activation a normalised stream, so the
+  kernel map of an activation is one certified power series in ρ evaluated on N² entries: O(M N²), no per-entry
+  quadrature. SwiGLU: κ_silu(ρ)·ρ. With ε > 0 the variances are C/(C+ε) ≠ 1: rescale φ per distinct variance, or fall
+  back to the existing 2-D strip trapezoid (`expectation.trapezoid`, Trefethen–Weideman bound). The a_k are 1-D
+  integrals of an entire-in-a-strip integrand, certified the same way.
+- **Lemma Q2.** L_ε(v) and the t-integrals of §3.2 are 1-D with analytic integrands; `damped_derivative_mean`,
+  `sign_gain`, `tp.taylor` (PR #289) already certify them.
+- Activations with a kink (ReLU) have closed-form arc-cosine kernels; a kink in φ' is fine for Q1 (L² suffices).
+
+## 4. What is exact today for arm (d)'s groups
+
+Arm (d)'s committed inputs match three groups in both pairs: `out.weight`, `norm.weight` (final gain), `tok.weight`.
+
+| Group | a, B_∞ | b_⊥ | Needs |
+|---|---|---|---|
+| `out.weight` | Theorem O, exact | none (b exact) | Ĉ^L on T∪H |
+| `norm.weight` | §3.2 (i), exact, one 1-D integral family | closed: (K−1−D)η²/(Kn) under sign | Ĉ^L on T∪H |
+| `tok.weight` | §3.2 (i): Π⁰ and 𝒯⁰ | §3.3 (open recursion) | the whole forward and Jacobian-Gram recursion |
+
+So two of the three matched groups need **only the final kernel Ĉ^L over the probe rows** and the labels; the third
+needs the backward operator. Every K-dependence is in closed form.
+
+## 5. Target 2: normalisers and U-statistics
+
+**Claim as posed** ("the hidden normalisers from the kernel recursion with distinct-index U-statistics, unbiased at
+every V"): **false in general.**
+- *Counterexample* (**proved**, P86 §9.2 / P115 §1.7 adapted): let a normaliser read q = ε + c₀ + α²E X with X a
+  bounded head feature whose law ranges over a family (it depends on the previous layer's kernel). An estimator from V
+  draws has expectation a polynomial of degree ≤ V in the mixing parameter, while q^{-1/2} is not a polynomial. So no
+  fixed-V statistic, U- or otherwise, is unbiased for q^{-1/2} uniformly over that family.
+- *Replacement 1* (**proved**): where the kernel recursion is closed (every op has a kernel map: Lemma Q1, Isserlis,
+  deterministic attention), the normaliser's statistic is C^l_{aa} + ε exactly. No particles, nothing to debias.
+  This is what `Primitive.kernel_statistics` returns on PR #250.
+- *Replacement 2* (**proved**, P115 (52)–(54)): for one sampled layer with exact input kernel and a bounded feature
+  0 ≤ X ≤ H, the binomial series T_V = c^{-a}Σ_{j≤V} (a)_j/j!·U_j built from distinct-index U-statistics U_j has bias
+  ≤ c^{-a}(ρ/s)^{V+1}(1−s)^{-a}: geometric in V, not zero. For an attention block the diagonal feature is
+  X = Σ_{s,t} A_{as}A_{at}Ĉ_{st} ∈ [0, 1] after the values are integrated (P122 (2.9)–(2.10)), and the stream variance
+  c₀ ≥ C⁰_{aa} > 0 bounds ρ/s ≤ α²/(2c₀ + α²): the rate is fast. This is the precise true form of target 2.
+- *Replacement 3*: the next layer reads Ĉ^{l+1} inside a Gaussian law (scores' covariance), not polynomially. There no
+  series in U-statistics applies; unbiasedness needs randomised multilevel on the kernel state (P122 §3, P126 §1,
+  unbiased with measured variance) or the certified-biased nested Richardson (P122 §5). Nothing here improves on those.
+
+## 6. What blocks an exact Ĉ^L (and 𝒯) for the shipped demos
+
+Both demos (Llama skeleton, QK-norm on, head_dim 64 at proxy width 256; GDN/KDA hybrids) leave class 𝒫's closed part at:
+1. **Attention with O(1) random scores at fixed d_head.** The kernel step is
+   C^{l+1} = C^l + α²σ_o²σ_v² Σ_{s,t} Ω_{as,bt} Ĉ_{st}, Ω_{as,bt} = E_head[A_{as}A_{bt}] (values integrate out exactly).
+   Ω is a Gaussian integral of softmax products of dimension up to 2·d_head·(keys seen) (P118 (5.9)); given the 2×2
+   query Gram it is 2T + 3 dimensional (P119 (5.1)). There is no closed form and no bounded cubature
+   (`contract.py:329`'s refusal is correct). **Exact cases**: scores that vanish at init (zero-initialised or
+   sub-r⁰ q/k; then A is the causal uniform matrix and §3 is closed-form through the block); block 0 by the token
+   dynamic program (P127 §7.3); the θ² closure Ω₀ + θ²Ω₂ (P126 (67), exact θ⁴ in P129 §6) with a remainder bound that
+   is 10²–10³ loose. With QK-norm the score scale is the temperature times a cosine of d_head-dimensional vectors,
+   θ² ∼ g²/d_head: at d_head = 64 this is the natural expansion parameter.
+2. **Fixed-axis normalisers** (QK-norm, F.normalize over d_k, per-head RMS): finite random maps, not LLNs; inverse
+   moments exist only above the dimension thresholds (P114 (2.3)).
+3. **The delta rule at fixed d_k** and the short convolution (no kernel map on PR #250; a fixed linear map over
+   positions has the trivial kernel map X ↦ Σ taps c_u c_{u'} X_{(b−u),(k−u')}, which should simply be added).
+
+Sharpest true statement: κ for `out.weight` and `norm.weight` is an **explicit functional F(Ĉ^L, labels, K, n, ε)**
+(§2.5, §3.2); Ĉ^L is the depth-L composition of maps each of which is a single-level expectation over one head's law
+given the previous exact kernel. So the *only* sampled object left is the N×N kernel state, K-free, with memory
+independent of the number of head draws V_h. Its nested bias is O(1/V_h) with K-free coefficients (P122 (5.6)); V_h is
+a time cost, not a memory cost, so V_h ∼ 10⁴ is available where LimitModel's V ≤ 16 is not. This is a certified-biased
+or randomised-unbiased estimate, not the "no sampling" asked for; "no sampling" at fixed d_head with O(1) scores is
+out of reach by any closed form known to me, and I have no new exact reduction of Ω to offer.
+
+## 7. Target 4: what `tp.kappa` should compute
+
+Per replica (a draw of step and held-out token batches; labels drawn or enumerated inside it):
+1. **Forward kernel state** Ĉ^l on T∪H by `tp.law`'s kernel maps, with Lemma Q1 for activations. Where a block's
+   scores are random at fixed d_head: the head-law mean with V_h draws on the kernel state (§6), flagged `Stated`
+   (`KAPPA_PARTICLE_BIAS`, now K-free and on the kernel state only), or refuse.
+2. **Readout and class part by Theorem R / O**: D + 1 class types, C_D⁻¹ = I + 11ᵀ/(K−D), the scalars 1/K,
+   (K−1−D)/K. Report A, B_∞, and **b_⊥ = (K−1−D)/(Kn)·e_h at the model's own n** where e_h is derived
+   (readout: n/a; final gain: closed; others: `Undetermined("tangent energy not derived")` until §3.3 lands), and
+   κ(γ) with P115 (92)'s quotient bound.
+3. **Hidden groups by Theorem S**: Π^l by one adjoint pass from the label seed; 𝓛 by the 1-D integral (Gaussian
+   input) or a coordinate mean at exact kernels (conditionally Gaussian input, sampling error reported, no bias);
+   σ_a = 𝒯^l(𝓛) by one tangent-kernel forward pass. Labels integrated in closed form only for SGD (`kernel_step`).
+4. No central differences, no stencil, no particles of the stream: a and b are read as coefficients, so
+   `KAPPA_STEP_EXPANSION`, the pilot, `smooth_reach` on the stencil and the three-width extrapolation drop out for
+   groups computed this way.
+
+**Cost** at the export's trace shape (B = 256, T = 32, so N_T = N_H = 8192, N = 16384; K = 50304):
+- Memory: one N×N float64 kernel = 2.1 GB (block by sequence pair; halve by symmetry), D ≤ 8192 class types,
+  token one-hots replaced by token ids (C⁰_{ab} = 1[tok_a = tok_b]·σ_e²). **No K×anything array**: the 20 GB identity
+  at `kernel.py:156`, the (rows × K) seeds and the per-vocabulary-row `LimitModel._slices` copies (≥ 160 GB) are not
+  needed by any formula above.
+- Time per replica: activations O(M N²) ≈ 10¹⁰ flops at M = 40; deterministic attention O(B²T³) per block;
+  Theorem O O(N_H N_T); a Gaussian-input matrix group one eigendecomposition of size N_T (≈ 5·10¹¹ flops) per label
+  draw; head-law blocks V_h × (B T² d_head + B²T³/..), the dominant term where present.
+
+**Refusals that go away**
+- `its readout has K / N = … classes per particle` (master): replaced by exact K-dependence (already gone in #291).
+- `Unbounded` by particle bias and `no quadratic optimum` caused by particle noise, for `out.weight` and `norm.weight`
+  and every group in a row-local or deterministic-attention graph.
+- `_NONLINEAR` ("targets are sampled, not integrated") stays true as a statement but stops being a refusal: Theorem S
+  gives Adam/sign per label draw.
+- `_averaged` (sign on a parameter of no growing dim) is untouched: Theorem S needs one growing axis; fixed-dimension
+  parameters do not concentrate (P119 (7.7)–(7.9)).
+- The stencil refusals (ρ² ≥ 3/7, `no admissible step`) for groups read as coefficients.
+
+**Refusals that must stay**: sign atoms (PR #284: Stein needs Var g > 0; an exact tie makes L₀ infinite and the
+sub-leading term decides); uniform targets with class-constant logits (A = 0: (R.a) vanishes at π = 1/K);
+normalisers degenerate at init; fixed-axis norms, the delta rule and O(1)-score attention (now reported as "kernel
+state sampled" or refused, never silently closed); Muon (not entrywise; no Stein).
+
+**New refusal / statement required**: a κ reported from the fixed-K limit must state (K−1−D)/n and either include
+b_⊥ or say `Undetermined` for it. At K ≫ n a κ without b_⊥ is off by a factor ≥ 1 + (K−1−D)/n.
+
+## 8. Lean plan (Lean 4 + Mathlib)
+
+- `readout_split_independent`: for R with i.i.d. N(0, s²) entries and an orthogonal projector P on ℝᴷ, PR ⟂ P^⊥R and
+  P^⊥R x | PR ~ N(0, s²‖x‖² P^⊥). Reuses the Gaussian-matrix and Isserlis lemmas behind `gram_gjg_moment`.
+- `class_gram_inverse`: (I_D − 11ᵀ/K)(I_D + 11ᵀ/(K−D)) = I, D < K; `H0_on_range`: H₀Γ = Γ/K; tr(P^⊥J) = K − D − 1.
+  Finite-dimensional algebra; extends `limit_readout_class_identities` (branch `cl-lean-engine-1`).
+- `theorem_R`: (R.a), (R.b) from the three above; `gram_gjg_moment` becomes the corollary D = 1, ż = −c u.
+- `network_curvature_parity_finite`: (iv), reusing `parity_t_even_w_odd`.
+- `proportional_kappa`: (R2) as an identity plus the Cauchy–Schwarz lower bound γ e_h ≥ γ τ̄ᵀC_D⁻¹τ̄.
+- `stein_psi`: E[X ψ(Y)] = Cov(X,Y) E ψ'(Y) for jointly Gaussian (X, Y), ψ Lipschitz (Mathlib has Gaussian integration
+  by parts in 1-D; the bivariate case by regression X = cY + X^⊥); `readout_group_types`: Theorem O's D + 1 types.
+- `mehler_tail`: Lemma Q1 (Hermite orthonormality and E[He_j(g_a)He_k(g_b)] = δ_{jk} k! ρ^k); Mathlib has Hermite
+  polynomials but, to my knowledge, not Mehler's formula: a self-contained induction on the generating function.
+- Quotient: `transfer_explicit` (1) unchanged.
+Statement review must check that `theorem_R` quantifies over an arbitrary measurable step map of (PR, forward), not SGD.
+
+## 9. Tie to the shipped engine
+
+- Verifies: PR #291's reduced class space and `kernel_step` (the n → ∞, SGD corollary of Theorem R); `BP_LIKE_READOUT`
+  / `parity_t_even_w_odd` at finite n; `KAPPA_LIMIT_READOUT`'s dropped network curvature (exactly zero under H1, H4).
+- Replaces: the finite-difference particle estimator for `out.weight`, `norm.weight` (exact given Ĉ^L) and, given the
+  kernel maps of PR #250, every group of a row-local or deterministic-attention graph; `LimitModel._slices`' role in
+  the arm (d) export.
+- Corrects: `KAPPA_AT_INIT`'s estimand. The fixed-K limit omits b_⊥; the executed model at K ≳ n does not. The research
+  note's line "the limit's r^{-1/2} gap to finite width is not an MC error" understates it: the gap in b is
+  (K−1−D)/n·e_h/(K B_∞), order 10² at the proxy.
+- Leaves open (in order of value): (1) the tangent-energy recursion e_h (§3.3) for `tok.weight` and hidden groups;
+  (2) Ĉ^L through O(1)-score fixed-d_head attention, QK-norm and the delta rule (§6); (3) a kernel map for the short
+  convolution; (4) the label expectation in closed form for Adam/sign.

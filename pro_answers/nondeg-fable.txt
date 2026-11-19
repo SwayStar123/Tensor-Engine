@@ -1,0 +1,390 @@
+Model: Claude Fable 5.2 (id `claude-fable-5-2`)
+
+# HARD: nondegeneracy (todo P0.3) — the 16 open coefficients and the GELU / SiLU readouts
+
+Labels: **proved** (complete argument here, hypotheses stated), **heuristic**, **numerical** (numpy check only;
+scripts `nd_check.py`, `readout_check.py` beside this file). Nothing here was run through Lean, pytest or the engine.
+
+## 0. Summary of results
+
+| # | Target | Result | Label |
+|---|---|---|---|
+| A | `mu[W_q]` energy, shipped model (qk-norm, fixed head_dim d, heads ∝ width) | E‖δ^q‖² ≥ γq²σ²f² (K−1)(d−1) m_k / (K²(v_q+ε_N)) · **exp(−3 f² d γq²γk²)**; replaces the floor e^{−4|f|dγqγk} by e^{−3τ²}, τ² = score variance; uniform in d and K; tight as τ→0 | proved (law H1–H4) |
+| A' | exact formula | T = E Σ_j p_j²[(1−p_j)² s_j + Σ_{l≠j} p_l² s_l], s_j = 1−c_j², c_j iid cosine marginals | proved; numerical ✓ |
+| K | `mu[W_k]` | Σ_j ρ_{k_j}² E‖δ^k_j‖² has the **same** value as the query side: the same T, the same bound | proved |
+| G | `mu[q_norm]`, `mu[k_norm]` | per-coordinate gain-gradient second moment ≥ H f²σ²γ² (K−1)(d−1)/(K²(d+2)) e^{−3τ²}; signed mean is 0 | proved |
+| S | `mu[ln_attn]`, `mu[embed]` | branch mean squares add exactly (Gaussian conditioning on fresh W_q, W_k, W_v); per-key law of p needed only as E p_j² ≥ 1/K² | proved in the limit; finite-n correction O(K/n) |
+| D | `alpha[res_attn]`, `alpha[res_mlp]` | first-order loss change is −η Σ_l ‖G_l‖²: the stream row's lower bound needs no depth-alignment assumption, only per-layer gradient lower bounds; backward variance is nondecreasing | proved (first order); remainder open |
+| R | GELU / SiLU readout, **Adam, every lr, every ρ ≥ 0** | A(a,ρ) ≥ (a/8) P(\|s\|<x_lo) E[u²/(\|u\|+2ρ)] > 0; degenerate lr set is **empty**; covers every odd, magnitude-monotone first step (SGD, Adam, sign, clipped) | proved; numerical ✓ |
+| B | growing head_dim, no qk-norm (the "o(1) initial scores" case) | step-1 own-update effect on the scores is Θ(n^{−1/2}) under SGD or engine-scaled ε, Θ(1) under ε = 0 sign steps; onset is step 2 | heuristic (leading order), matches TP finding 2026-11-06 for layer 0 |
+
+The 16 open coefficients (`formal/TensorEngine/Proofs/Coefficients/DeepTransformer{Adam,Sgd}.lean`, "Not certified"):
+`mu[W_q]`, `mu[W_k]`, `mu[q_norm]`, `mu[k_norm]`, `mu[ln_attn]`, `mu[embed]`, `alpha[res_attn]`, `alpha[res_mlp]`, in each
+of the two transformers. Stated reasons: the probabilities' backward is not read (first four); a 3-use / 2-use
+gradient sum whose W_v part "needs the law of p" (next two); requirement + grown-map stream rows (last two).
+
+## 1. Setting and notation (shipped certificate model)
+
+`deep_transformer()` defaults (`tensor_engine/model_zoo/models.py:76`): heads H ∝ width, head_dim d **fixed**, qk-norm
+over head_dim with gains shared over heads, score scale f derived (the certificate's `alpha[scores]` reads
+ms(scores) = γq²γk²·κ, i.e. f² d = Θ(1): f = f₀/√d). One sample, one loss position (the last query), K visible keys.
+
+Per head (index dropped): a_j ∈ ℝⁿ the `ln_attn` output at key j; q = W_q a_T, k_j = W_k a_j, v_j = W_v a_j ∈ ℝ^d;
+q̂ = γq q/ρ(q), ρ(x)² = |x|²/d + ε_N; k̂_j likewise; z_j = f⟨q̂, k̂_j⟩; p = softmax(z); o = Σ_j p_j v_j; u = ∂L/∂o;
+dP_j = ⟨u, v_j⟩; dz = C(p) dP, C(p) = diag p − ppᵀ, so dz_j = p_j(dP_j − Σ_l p_l dP_l); y = ∂L/∂q̂ = f Σ_j dz_j k̂_j;
+δ^q = J(q)ᵀ y, J(q) = (γq/ρ)(I − qqᵀ/(dρ²)); δ^k_j = J(k_j)ᵀ (f dz_j q̂).
+Write e = q/|q|, e_j = k_j/|k_j|, c_j = ⟨e, e_j⟩, w_j = e_j − c_j e (the part of e_j in e^⊥), s_j = |w_j|² = 1 − c_j²,
+B = f d γq γk, τ² = B²/d = f² d γq² γk² (= γq²γk² f₀²: the score variance at ε_N = 0).
+
+Hypotheses (the repo's `attention_init_law`, `claims/attention_ball.py`, with its status):
+- **H1** inputs at the K visible keys are orthonormal up to scale (distinct tokens, width limit). Then, given the
+  inputs, q, k_1..k_K are independent, q ~ N(0, v_q I_d), k_j ~ N(0, v_k I_d). Exact (W_q ⟂ W_k). The self key j = T
+  is included: q and k_T read the same token through different matrices, so they are independent *given the input*.
+  This is the reconciliation of `qk_independence` with `contract_init_forward` (formalization.md:855): the claim must
+  be stated conditionally on the inputs; unconditional independence is false only through the shared input norm.
+- **H2** scalar gains at init (the executed init; the non-uniform case is excluded by
+  `attention_nonuniform_gain_projection_counterexample`), ε_N ≥ 0.
+- **H3** u independent of (q, k, v). Dischargeable: W_o reads the concatenated o ∈ ℝ^{Hd}; given the forward pass,
+  W_oᵀg = o⟨b, g⟩/|o|² + P_o^⊥ W̃ᵀg with W̃ fresh, so u_h is a fresh N(0, s_o²|g|² I_d) vector plus a rank-one term of
+  relative size |o_h|/|o| = O(H^{−1/2}) (`fresh_weight_conditioning`).
+- **H4** v_j iid N(0, v_v I_d) given the inputs, independent of q, k (exact: W_v ⟂ W_q, W_k). So, given u,
+  dP = σ g with g ~ N(0, I_K), σ² = v_v|u|², independent of (q, k).
+
+Necessity (existing zero witnesses): K ≥ 2 (`attention_single_key_zero`), d ≥ 2 at ε_N = 0
+(`attention_one_dim_norm_vjp_zero`). All K keys holding the same token also gives exactly 0 (Remark A.4).
+
+## 2. Theorem A — the query weight (`mu[W_q]`)
+
+**Theorem A (proved; H1–H4, d ≥ 2, K ≥ 2, any real f, ε_N ≥ 0).**
+
+  E‖δ^q‖² ≥ γq² σ² f² · (K−1)(d−1) m_k / (K² (v_q + ε_N)) · exp(−3 f² d γq² γk²),
+
+m_k = (1/d) Σ_c E k̂_c² (= γk² at ε_N = 0; ≥ γk²·`fixed_norm_output_lower` otherwise). This is
+`attention_query_backward_energy` with its softmax floor removed: that claim's factor K(d−1)/(K+1)² · e^{−4B}
+(K+1 keys) becomes (K−1)(d−1)/K² · e^{−3B²/d} (K keys). At f = 1/√d, γ = 1, d = 64: e^{−32} → e^{−3}.
+
+*Proof.* Take ε_N = 0 first.
+
+Step 0 (algebra). k̂_j = √d γk e_j, J(q) = (γq√d/|q|) P_{e^⊥}, so
+δ^q = (B/|q|) Σ_j dz_j w_j = (Bσ/|q|) Wᵀ C g, W the K×d matrix with rows w_j. Hence
+E_g‖δ^q‖² = (B²σ²/|q|²) ‖WᵀC‖_F², and since (Cx)_j = p_j(x_j − x̄_p),
+
+  ‖WᵀC‖_F² = X := Σ_j p_j² |w_j − w̄_p|²,  w̄_p = Σ_l p_l w_l.
+
+|q| is independent of the directions and E|q|^{−2} ≥ 1/E|q|² = 1/(d v_q) (Jensen). So
+E‖δ^q‖² ≥ (B²σ²/(d v_q)) T, T := E X. It remains to show T ≥ ((K−1)(d−1)/(K² d)) e^{−3τ²}.
+
+Step 1 (weighted variance; deterministic). For weights π_j ≥ 0, Π = Σπ_j > 0 and any m,
+Σ_j π_j|x_j − m|² ≥ (1/Π) Σ_{j<l} π_jπ_l|x_j − x_l|². With π_j = p_j² and a_j = e^{z_j}, S = Σ a_j, Q = Σ a_j²:
+
+  X ≥ Σ_{j<l} a_j² a_l² |w_j − w_l|² / (S² Q).
+
+Step 2 (Jensen over the other keys). By exchangeability T ≥ (K(K−1)/2) E[a_1²a_2²|w_1−w_2|²/(S²Q)]. Given
+(e, e_1, e_2), S = a_1 + a_2 + S', Q = a_1² + a_2² + Q' with (S', Q') functions of the other keys only.
+(x, y) ↦ (α+x)^{−2}(β+y)^{−1} is jointly convex on [0,∞)² (it is exp of the convex −2log(α+x) − log(β+y)), so
+E[1/(S²Q) | e, e_1, e_2] ≥ 1/((a_1+a_2+(K−2)m_1)² (a_1²+a_2²+(K−2)m_2)), m_i := E e^{iBc}, c the cosine marginal
+(the law of ⟨e, e_l⟩ does not depend on e).
+
+Step 3 (directions). Reflecting key 1 in e^⊥ (k_1 ↦ 2⟨k_1,e⟩e − k_1) preserves its law and c_1 and flips w_1. So
+E[⟨w_1, w_2⟩ φ(c)] = 0 for every bounded φ, and E[|w_1−w_2|² φ(c)] = E[(s_1+s_2) φ(c)]. Therefore
+
+  T ≥ (K(K−1)/2) E[(s_1+s_2) e^{h}],
+  h = 2z_1 + 2z_2 − 2 log(a_1+a_2+(K−2)m_1) − log(a_1²+a_2²+(K−2)m_2).
+
+Step 4 (Jensen for exp under the tilted law). Let dQ = (s_1+s_2)/(2 E s) dP (E s = (d−1)/d > 0). Then
+E[(s_1+s_2)e^h] ≥ 2 E s · exp(E_Q h). E_Q z_i = 0 (c ↦ −c symmetry, s even). E_Q log(·) ≤ log E_Q(·), and
+E_Q e^{z_1} = (E[s e^{Bc}] + E s · m_1)/(2 E s) ≤ m_1, because E[s e^{Bc}] = E[s cosh(Bc)] ≤ E s · E cosh(Bc)
+(Chebyshev's association inequality: s decreases and cosh(Bc) increases in |c|). Likewise E_Q e^{2z_1} ≤ m_2. Hence
+E_Q h ≥ −2 log(K m_1) − log(K m_2) and
+
+  T ≥ (K−1)(d−1) / (K² d · m_1² m_2).
+
+Step 5 (cosine MGF). E c^{2m} = (1/2)_m/(d/2)_m, so E e^{Bc} = Σ_m (B²/4)^m/(m!(d/2)_m) ≤ e^{B²/(2d)}. Thus
+m_1² m_2 ≤ e^{τ² + 2τ²} = e^{3τ²}. ∎ (ε_N = 0)
+
+ε_N > 0. J(q) ⪰ (γq/ρ) P_{e^⊥} in the PSD order, so ‖δ^q‖² ≥ (γq/ρ(q))² |P_{e^⊥} y|². Condition on all norms
+|q|, |k_j|: then z_j = B r_q r_j c_j with r = |x|/(√d ρ(x)) ∈ (0, 1], and P_{e^⊥}k̂_j = √d γk r_j w_j. Steps 1–4 go
+through with B_j = B r_q r_j ≤ B per key (m_i(B_j) ≤ m_i(B), the MGF is even and increasing in |B|) and the tilt
+r_1² s_1 + r_2² s_2; the result is (r_1² + r_2²)/2 times the ε_N = 0 bound. E r_j² = m_k/γk², and
+E[1/ρ(q)²] ≥ 1/(v_q + ε_N). ∎
+
+**A.1 Exact formula (proved; numerical ✓).** With θ_j = w_j/|w_j| uniform on the unit sphere of e^⊥, independent of
+the c's and of each other, E_θ|w_j − w̄_p|² = (1−p_j)² s_j + Σ_{l≠j} p_l² s_l, so
+
+  T = E_c Σ_j p_j² [ (1−p_j)² s_j + Σ_{l≠j} p_l² s_l ],  p = softmax(B c), c_j iid ~ (1−c²)^{(d−3)/2}.
+
+A K-fold integral over one-dimensional marginals (K = 2: T = 4 E[p_1²p_2² s_1], p_1p_2 = 1/(4cosh²(B(c_1−c_2)/2))).
+This is the "score-tail control" todo P0.3 asks for. Monte Carlo (`nd_check.py`, d ∈ {2,3,8,64}, K ∈ {2,3,16,200},
+τ ∈ {¼,1,2,4}): formula = direct simulation to 3 digits; T/bound ∈ [1.14, 1.28] at τ = ¼, [12, 46] at τ = 1 (the
+default gains), 6e4–1.5e6 at τ = 2. No violation.
+
+**A.2 Upper bound (proved, d ≥ 3, ε_N = 0).** X ≤ max_j p_j · Var_p(w) ≤ 1, so
+E‖δ^q‖² ≤ B²σ² E|q|^{−2} = γq²γk² f² d² σ²/(v_q(d−2)): `attention_query_backward_energy_upper` without its (K+1).
+So E‖δ^q‖² is Θ(1) in units of σ²f²d, two-sided, for every τ in a bounded box.
+
+**A.3 E|δ| for Adam (proved).** Given (q, k), δ_c ~ N(0, ς_c²) with Σ_c ς_c² = (Bσ/|q|)² X. So
+E Σ_c|δ_c| ≥ √(2/π) Bσ E|q|^{−1} E√X ≥ √(2/π) Bσ T/√(d v_q) (X ≤ 1 ⇒ √X ≥ X; E|q|^{−1} ≥ 1/√(d v_q)).
+This replaces `attention_query_backward_abs` (constant 3/32 → √(2/π), floor e^{−2B} → e^{−3τ²}; it is K^{−1} where the
+truth is K^{−1/2}: a constant, K is fixed).
+
+**A.4 Repeated tokens (proved, same argument).** If the K positions hold r distinct tokens with multiplicities n_i,
+the softmax is over classes with P_i ∝ n_i e^{z_i}, dP is constant on a class, and
+T ≥ ((Σn_i²)² − Σn_i⁴)/(K² Σn_i²) · ((d−1)/d) e^{−3τ²}. One class: 0 (exact zero). All distinct: Theorem A.
+
+**A.5 Finite width.** (i) Gram ≠ I at finite n: X ≤ 1, so |T_G − T_I| ≤ TV(N(0,G⊗I_d), N(0,I)) ≤ √(KL/2),
+KL = −(d/2) log det G ≤ d‖G−I‖_F² for ‖G−I‖_op ≤ ½. Threshold: ‖G−I‖_F ≤ T_lo/(2√d) keeps T_G ≥ T_lo/2 (proved,
+crude: with off-diagonal entries ~ n^{−1/2} it asks n ≳ 4K⁴ d e^{6τ²}/((1−1/K)²(1−1/d)²); a multiplicative change of
+measure would do better; not done). The values share the Gram, so dP ~ N(0, σ²G) and E_g‖WᵀCg‖² ≥ λ_min(G) X: one
+more factor 1 − ‖G−I‖_op. (ii) LLN over
+heads, d ≥ 5, ε_N = 0: Y_h = ‖δ^q_h‖²/σ_h² are iid given the stream, E Y ≥ B²T_lo/(d v_q),
+E Y² ≤ 3B⁴/(v_q²(d−2)(d−4)) (`gaussian_matrix_fourth`, X ≤ 1), so by Chebyshev the head average is ≥ ½ E Y with
+probability ≥ 1 − δ once **H ≥ 12 d²/(δ (d−2)(d−4) T_lo²)**, T_lo = ((K−1)(d−1)/(K²d)) e^{−3τ²}. For d ≤ 4 the second
+moment of |q|^{−2} is infinite at ε_N = 0; use the existing Paley–Zygmund event route (`conditional_event_small_ball`)
+or ε_N > 0.
+
+### 2.1 From the gradient energy to the engine's coefficient and to the attention output
+
+- **`mu[W_q]` (SGD, exact).** Δq_h = −c δ^q_h, c = ηk²|a|², so the certificate's C = η²k⁴ ms(δ^q)(fan_in ms(a))²
+  with ms(δ^q) = E‖δ^q‖²/d: Theorem A is the missing reading of ms(δ) (`sgd_pairing`, `first_step_descent`).
+- **Adam.** `_pairing`: C ≥ η² fan_in² (s²/(s + nz ε))²/B_δ with A_δ from A.3 and B_δ from A.2.
+- **Effect on scores, probabilities, attention output, loss (proved, first order in η₀).** With M = K̂ J² K̂ᵀ ⪰ 0:
+  Δz = −c f² M dz, Δp = C Δz, Δo = Σ_j Δp_j v_j, and ⟨u, Δo⟩ = ⟨dP, Δp⟩ = −c f² dzᵀM dz = −c‖δ^q‖² (the descent
+  pairing). Summed over heads the loss moves by −c Σ_h‖δ^q_h‖² (coherent: every head has the same sign; this is the
+  LLN the lr exponent rests on). By Cauchy–Schwarz Σ_h‖Δo_h‖² ≥ (c Σ_h‖δ_h‖²)²/Σ_h‖u_h‖², and with
+  κ_lo := Theorem A's bound divided by σ²/v_v = E‖u‖²:
+
+    ms(Δo) ≥ κ_lo · ms(Δq),  κ_lo = γq²γk² f² v_v (K−1)(d−1) e^{−3τ²}/(K² v_q)   (ε_N = 0).
+
+  So wherever the engine's lr makes Δq Θ(1) (the certified `mu[W_q]`), the attention output moves Θ(1): the centring
+  projection does not kill it, because the q-update is built from the centred contrasts themselves.
+- **Every η₀ (proved, qualitative).** At ε_N = 0, δ ⟂ q, so the step is an exact rotation:
+  q̂' = cos θ · q̂ − sin θ · √d γq δ̂, tan θ = c|δ|/|q|. Hence Δq̂ ≠ 0 iff δ ≠ 0, for every lr. Pairing g with −g
+  (same θ, δ̂ flips): max(|Δz(g)|, |Δz(−g)|) ≥ B sin θ |Wδ̂| ≥ B sin θ |Wᵀdz|/|dz|, so
+  E|Δz|² ≥ (B²/2) E[sin²θ · |Wᵀdz|²/|dz|²] > 0 for every η₀ > 0. A quantitative Θ(1) bound on Δo beyond first order
+  needs the softmax's second-order remainder (|Δp − CΔz| ≤ |Δz|²_∞), valid for η₀ ≤ η*(B, K): not worked out.
+
+## 3. Theorem K — the key weight (`mu[W_k]`)
+
+**Theorem K (proved; H1–H4, ε_N = 0).** δ^k_j = (γk/ρ(k_j)) f dz_j P_{e_j^⊥} q̂ and
+
+  E Σ_j ρ(k_j)² ‖δ^k_j‖² = γq²γk² f² d σ² · T = E ρ(q)² ‖δ^q‖²   (the same T),
+
+so E Σ_j‖δ^k_j‖² ≥ γq²γk² f² σ² (K−1)(d−1)/(K² v_k) · e^{−3τ²}.
+
+*Proof.* |P_{e_j^⊥}q̂|² = dγq² s_j and E_g dz_j² = σ²(C²)_{jj} = σ² p_j²[(1−p_j)² + Σ_{l≠j}p_l²]. Summing,
+Σ_j s_j p_j²[(1−p_j)² + Σ_{l≠j} p_l²] equals A.1's integrand after exchanging j and l in the double sum. E ρ^{−2} ≥ 1/v_k,
+independent of directions. ∎ (Numerical ✓: the two columns of `nd_check.py` agree to 6 digits.) This is the "angle
+spread E‖P^⊥_{k_j} q̂‖²" and "Σ_j dS_j² lower bound" of formalization.md:2318, in one identity.
+
+**The rank-K step.** G = k Σ_j δ^k_j a_jᵀ.
+- SGD (proved): Σ_l‖Δk_l‖² = η²k⁴‖Δ A_G‖_F² ≥ η²k⁴ λ_min(A_G)² Σ_j‖δ_j‖², A_G the Gram of the K inputs (→ |a|² I under H1).
+- Adam: `adam_first_step_pairing` is deterministic in G: ⟨G, U⟩ ≥ ‖G‖₁²/(‖G‖₁ + nnz ε). The missing piece was E‖G‖₁
+  for a random δ (the parked "random-delta / product-law reduction"). It is not needed:
+  **Lemma P (proved, deterministic).** For A ∈ ℝ^{n×K} with columns a_j and any v ∈ ℝ^K,
+  ‖Av‖₁ ≥ ‖Av‖₂³/‖Av‖₄² ≥ λ_min(AᵀA)^{3/2} |v| / (K max_j‖a_j‖₄²).
+  (Hölder ‖x‖₂² ≤ ‖x‖₁^{2/3}‖x‖₄^{4/3}; Minkowski ‖Av‖₄ ≤ √K|v| max‖a_j‖₄.) With delocalised inputs
+  (‖a_j‖₄⁴ ≤ κ₄ n ms(a)², the kurtosis bound positivity.py already carries): ‖G‖₁ ≥ k n √ms(a) (1−ρ_G)^{3/2}
+  (Σ_{j,c}δ_{jc}²)^{1/2}/(K√κ₄). Then Σ_j⟨δ_j, Δk_j⟩ = −η⟨G, U⟩ and Cauchy–Schwarz give the tested change, as in the
+  certificate's Adam rows. The loss is a factor K against the ideal √(2/π): a constant.
+
+## 4. Theorem G — the q/k-norm gains (`mu[q_norm]`, `mu[k_norm]`)
+
+The gain γ_c (c ∈ head_dim) is shared by all H heads: grad_c = Σ_h y_{h,c} q̃_{h,c}, q̃ = q/ρ = √d e. Its signed
+mean is 0 (u ↦ −u), and cross-head terms vanish (g_h independent, centred), so E grad_c² = H E[y_c² q̃_c²].
+
+**Theorem G (proved; H1–H4, ε_N = 0, d ≥ 2, K ≥ 2).**
+(1/d) Σ_c E[y_c² q̃_c²] = f²σ² d γk² · E Σ_c e_c² Σ_j p_j²(e_{jc} − ē_{p,c})² ≥ f²σ²γk² (K−1)(d−1)/(K²(d+2)) · e^{−3τ²},
+and the k-norm gain satisfies the same bound with γq in place of γk (both are f²σ²d² e_c² ‖C e_{·c}‖²: C is symmetric).
+
+*Proof.* e_j − ē_p = (c_j − c̄_p) e + (w_j − w̄_p). With D = diag(e_c), the cross term vanishes under the
+reflection of Step 3, so the expectation is ≥ E Σ_j p_j² |D(w_j − w̄_p)|². For w uniform of radius √s in e^⊥,
+E|Dw|² = s (1 − Σ_c e_c⁴)/(d−1). e is independent of the c's and E Σ e_c⁴ = 3/(d+2), so the factor is 1/(d+2) and
+the rest is T. ∎ (Numerical ✓: the "gain" column of `nd_check.py` ≥ T/(d+2), nearly equal at d = 64.)
+
+Coefficient: Δq̂_{h,c} = Δγ_c q̃_{h,c}; ms over (h, c) → (1/d)Σ_c Δγ_c² · E q̃_c², so C_SGD = η²k⁴ H · (bound above).
+The own-head (pairing) term −η y_{hc}q̃_{hc}² is one of H; the rest is the incoherent sum, which is why the reading is
+a second moment, not a mean (tp_reference_report F3 "shared gain against a growing vector": the mean is
+training-built, the mean square is positive at init). Adam on d coordinates: E|grad_c| ≥ (E grad²)^{3/2}/(E grad⁴)^{1/2},
+E grad⁴ ≤ 3(E grad²)² + H E(y q̃)⁴ (independent centred summands).
+
+## 5. `mu[ln_attn]`, `mu[embed]` — summed gradients
+
+The gradient at the `ln_attn` output at position j is
+W_qᵀδ^q·1[j=T] + W_kᵀδ^k_j + W_vᵀδ^v_j, δ^v_j = p_j u (`attention_value_weight_gradient`).
+
+**Proposition S (proved; Gaussian conditioning, no gradient-independence assumption for these three matrices).**
+Condition on the layer's forward values (q, k_j, v_j at all K positions). Then W_x = (known on span{a_j}) + W̃_x P^⊥,
+W̃_x fresh, x ∈ {q, k, v}, mutually independent, and independent of everything else in the forward and backward pass
+(the rest of the network reads W_x only through q, k, v). So with P^⊥ the projection off span{a_j} (rank n − K):
+
+  E|P^⊥(gradient at a_j)|² = (n−K)[s_q² E‖δ^q‖² 1[j=T] + s_k² E‖δ^k_j‖² + s_v² E p_j² ‖u‖²],
+
+every term nonnegative: **the branches cannot cancel in mean square**, and the in-span part only adds. (The W_q
+in-span term is a⟨q, δ^q⟩/|a|² = 0 exactly at ε_N = 0.) This is `fresh_weight_conditioning_sum` applied to the three
+uses; it answers "quantitative branch cancellation of a p_j u gradient and a three-branch sum". The
+−2sech²1, sech²1, sech²1 cancellation example needs correlated branches, which fresh weights exclude.
+
+So a lower bound needs **one** branch with a reading:
+- the v-branch: E[p_j²‖u‖²] = E p_j² · E‖u‖² (H3) and **E p_j² ≥ (E p_j)² = 1/K²** by exchangeability of the keys
+  under H1 (Jensen). That is the whole "law of the probabilities p" that the certificate reports as missing. Summed
+  over keys the deterministic Σ p_j² ≥ 1/K already exists (`softmax_spread_lower`).
+- or, at j = T, the q-branch by Theorem A; at any j, the k-branch by Theorem K.
+
+`mu[ln_attn]` (a per-coordinate gain): Δa_{l,i} = −η Σ_j g_{j,i} x̃_{j,i} x̃_{l,i}; the j ≠ l terms are uncorrelated
+with the own term under H1 (independent centred x̃_j), so E Δa_{l,i}² ≥ η² E[g_{l,i}² x̃_{l,i}⁴] ≥ η² ms(g_l) ms(x̃)²
+(`gain_sgd_step`). `mu[embed]`: the stream gradient at the embedding is the direct residual use plus the
+`ln_attn` use (and, by recursion over depth, each block's uses); each non-direct part ends in a fresh matrix, so
+mean squares add and ms ≥ ms(direct use), which already has a reading (`_combine_uses` asks for domination; with
+`fresh_weight_conditioning_sum` it needs only one read part). At a non-loss key position only the attention branches
+exist; the v-branch bound above covers it. Finite n: the conditioning is exact; the lost in-span energy is a K/n
+fraction. Through depth the statement for *other* layers' backward factors is the TP limit (labelled so).
+
+## 6. `alpha[res_attn]`, `alpha[res_mlp]` — partial
+
+Two rows bind (certificate report): the init requirement row and the grown-map stream row.
+
+- **Requirement row (proved, exact at finite width).** Each branch ends in a fresh centred matrix (W_o, W_down), so
+  E⟨b_l, b_m⟩ = 0 for l ≠ m and E|h_L|² = E|h_0|² + a² Σ_l E|b_l|² exactly. With a² L = Θ(1), attainment is
+  (1/L)Σ_l ms(b_l) ≥ c, which the certified per-layer forward readings give uniformly in l (pre-norm input has unit
+  RMS; `prenorm_init_depth`). No orthogonality assumption is needed: it is a consequence of fresh output weights.
+- **Stream row, first step (proved at first order).** ∂L/∂W_l = k a g̃_l o_lᵀ (g̃_l the stream gradient where branch
+  l lands, o_l the branch's last input). The first-order loss change of all blocks' own updates is
+  ΔL⁽¹⁾ = −η Σ_l ‖G_l‖_F² = −ηk²a² Σ_l |g̃_l|²|o_l|² (SGD), −η Σ_l⟨G_l, U_l⟩ ≤ −η Σ_l ‖G_l‖₁²/(‖G_l‖₁ + nnz ε) (Adam).
+  All terms have one sign: **depth coherence of the first step is the descent pairing, not an assumption**. Then
+  |Δh_L| ≥ |ΔL⁽¹⁾|/|g̃_L| (⟨g̃_L, T_{L←l}x⟩ = ⟨g̃_l, x⟩ exactly), so the stream change is at least
+  ηk²a² L · min_l(|g̃_l|²|o_l|²)/|g̃_L|.
+- **Lemma D (proved in the fresh-weight backward model; exact in the width limit).** g̃_l = g̃_{l+1} + a ξ_{l+1} with
+  E[ξ_{l+1} | g̃_{l+1}, …] = 0. Then E|g̃_l|² is nondecreasing toward the input, E⟨g̃_l, g̃_m⟩ = E|g̃_{max(l,m)}|², and
+  E|Σ_l c_l g̃_l|² ≥ (Σ_l c_l)² E|g̃_L|² for c_l ≥ 0. So the coherence factor is ≥ L · E|g̃_L|²/E|g̃_0|² = Θ(L) at α = ½:
+  the two-sided κ ~ L^ζ with ζ = 1 that `adam_feature_learning.md` ("Depth rows") leaves unproved, and the "external,
+  unverified Theorem 1" of `depth_ordinary_training.md`.
+- **Blocks the rest.** (i) the second-order remainder of L simultaneous updates at finite η₀ (needs a Hessian bound
+  along the step; the todo's P0.7.4 grown-map attainment); (ii) Lemma D at finite width (the coherent piece
+  o⟨b, g̃⟩/|o|² of W_outᵀg̃ is O(n^{−1/2}) per layer, L of them); (iii) the alpha rows are multipliers, so the
+  certificate needs a "requirement-row coefficient" entry for the sum over depth (`_stream_upper_bounds` has the
+  upper half). Most valuable next lemma: (ii) as a finite-n inequality E|g̃_l|² ≥ (1 − C L a n^{−1/2}) E|g̃_L|².
+
+## 7. Theorem R — GELU / SiLU readouts at every lr (Adam target of formalization.md:2336)
+
+Target: A(a, ρ) = −E[u (F(s − a f(s)u/(|f(s)u| + ρ)) − F(s))] > 0, f = F', a = kη > 0, ρ = ε/k ≥ 0, s ~ N(0, v),
+u ~ N(0, τ_u²) independent (`shift_adam_expectation`'s integrand).
+
+**Theorem R (proved).** Let F be exact GELU or SiLU, s and u independent, each symmetric about 0 (no Gaussianity
+needed), and let the shift be Y = −sgn(f(s)u) · r(|f(s)|, |u|) with r ≥ 0 nondecreasing in its first argument (Adam:
+r = a|f||u|/(|f||u|+ρ); ρ = 0: r = a; SGD: r = c|f||u|; sign, clipped SGD, ...). Then with
+A = −E[u(F(s+Y) − F(s))], r_± the radii at s and −s for s > 0 (r_− ≤ r_+):
+
+  A = ½ E_{|u|}[ |u| ∫_{s>0} Π(s, |u|) dμ(s) ],  Π ≥ r_+ − ½ r_− ≥ ½ r_+ if f(−s) ≥ 0,  Π ≥ r_+ − r_− ≥ 0 if f(−s) < 0,
+
+and Π > 0 whenever r_+ > 0. Consequently, with x_lo any point with f(−x) ≥ 0 on [0, x_lo] (GELU: ½, even ¾; SiLU: 1):
+
+  **Adam: A(a, ρ) ≥ (a/8) · P(|s| < x_lo) · E[u²/(|u| + 2ρ)] ≥ (a/8)(2Φ(x_lo/√v) − 1)(E|u|)²/(E|u| + 2ρ)** for all a > 0, ρ ≥ 0;
+  SGD: A ≥ c E u²/16 for every c (the existing bracket, same proof).
+
+The degenerate lr set is empty for the first step, for both activations and both optimizers.
+
+*Proof.* u-symmetry: A = ½ E_{|u|}[|u| sgn(f(s)) D_r(s)], D_r(s) = F(s+r) − F(s−r). Facts (all in
+`Proofs/Coefficients/ShiftBracket.lean`): f(−x) = 1 − f(x) (`geluD_neg`, `siluD_neg`); f ≥ ½ on [0, ∞)
+(`geluD_ge_half`); f ≤ 5/4 (`geluD_le_five_quarters`). So H(x) = F(x) − x/2 is even and nondecreasing in |x|, and
+D_r(s) = r + Δ, D_r(−s) = r − Δ with Δ = Δ_r(s) = H(s+r) − H(|s−r|) ≥ 0 for s, r ≥ 0. For s > 0: |f(−s)| = |1 − f(s)|
+≤ f(s) (as f(s) ≥ ½), so r_− ≤ r_+. Pair s with −s:
+- f(−s) ≥ 0: Π = (r_+ + Δ_{r_+}) + (r_− − Δ_{r_−}) ≥ r_+ + (2r_− − D_{r_−}(s)) ≥ r_+ − ½ r_− (D_r ≤ (5/4)·2r) ≥ ½ r_+.
+- f(−s) < 0: Π = (r_+ + Δ_{r_+}) − (r_− − Δ_{r_−}) ≥ r_+ − r_− ≥ 0, with equality only if r_+ = r_− and both Δ = 0;
+  Δ_{r}(s) > 0 for s, r > 0, so Π > 0.
+Adam bound: on 0 < s < x_lo, r_+ ≥ a|u|/(|u| + 2ρ) (f ≥ ½, r increasing in f), μ(0 < s < x_lo) = ½P(|s| < x_lo);
+x²/(x+c) is convex (Jensen). ∎
+
+Why the earlier attempts stalled (findings 2026-10-15, 2026-10-10): integrating by parts in u puts the weight
+ρ/(|f u|+ρ)² on the derivative bracket, and that weight depends on s. Pairing the F-differences themselves, with
+unequal radii, needs only r_− ≤ r_+. This is the "reflected comparison with radii a|f|r/(|f|r+ρ), a|1−f|r/(|1−f|r+ρ)
+and signs sign(f), sign(1−f)" conjectured at formalization.md:2339.
+
+Numerical ✓ (`readout_check.py`, Gauss–Hermite 200², v^{1/2} ∈ [0.05, 20], a ∈ [1e-3, 100], ρ ∈ {0, …, 1e3}): min
+A/(bound with 1/6, exact x*) = 2.75 (GELU), 2.94 (SiLU); no violation. (1/6 uses sup f ≤ 7/6; 1/8 uses the repo's 5/4.)
+
+Engine tie: `_readout_coefficient`'s "SiLU / GELU under Adam" branch currently uses the Taylor bound with the side
+condition "E F'² / sup F' − S2 kη/2 > 0 (small base lr)" and `BOX_OVERRIDES` eta ≤ 1/4. Theorem R gives
+−E[uG] ≥ (kη/8)(2Φ(x_lo/√v) − 1) k(E|u|)²/(kE|u| + 2ε) with no side condition: the override goes, the `Atom.cdf`
+already exists. Not addressed: `readout_term_noncancellation`, `readout_mean_lower_bound` (unchanged assumptions),
+and steps ≥ 2 (two-step zeros exist: `adam_feature_learning.md`).
+
+## 8. Proposition B — growing head_dim without qk-norm (the "o(1) initial scores" case)
+
+`transformer()` defaults (heads fixed, head_dim d ∝ n, no qk-norm, f = f₀/d). **Heuristic** (leading order; the CLT /
+LLN steps are not bounded), under H1, H3, H4:
+- z_j = O(d^{−1/2}), p = 1/K + O(d^{−1/2}), C → (I − 11ᵀ/K)/K. δ^q = f Σ_j dz_j k_j, ‖δ^q‖² ≈ f₀² v_k |dz|²/d,
+  |dz|² ≈ σ²(K−1)/K², σ² = v_v‖u‖².
+- SGD own-update: Δz_j = −c f² Σ_l dz_l⟨k_l, k_j⟩ ≈ −(c f₀² v_k/d) dz_j. With the lr that makes the W_v update Θ(1)
+  (c‖u‖ ~ K√d): |Δz| ~ f₀² v_k √(v_v(K−1)) d^{−1/2}. **The step-1 effect is Θ(n^{−1/2}), not Θ(1)**: dP_j = ⟨u, v_j⟩ is
+  CLT-sized at init (u ⟂ v), a factor d^{−1/2} below the aligned reading |u||v|. Once W_o, W_v have moved (step ≥ 2)
+  dP is Θ(|u||v|) and the effect is Θ(1): onset step 2.
+- Adam with ε = 0: Δq_c = −ηk‖a‖₁ sgn(δ_c) and E[sgn(δ_c)k_{jc} | dz] = √(2v_k/π) dz_j/|dz|, so
+  Δz_j ≈ −f₀ ηk‖a‖₁ √(2v_k/π) dz_j/|dz|: **Θ(1) at step 1**, a unit centred direction. With the engine's ε (scaled to
+  the aligned gradient) the step-1 gradient is d^{−1/2} below ε, and the SGD order returns.
+- This is the layer-0 observation of findings 2026-11-06 / fuzz V4 (TP n^{−1/2}, onset r⁰, agreement from step 2).
+  Under this law the own-update term is n^{−1/2} at *every* layer; I could not derive layer 1's r⁰ at step 1 from it
+  (every term I could write is ∝ dz or a W_qᵀW_k CLT term), so that open question must come from a dependence the
+  law excludes (u–v, or cross-position correlation of the layer-1 inputs). Not resolved.
+- Fixed d (the certificate's model): d^{−1/2} is a constant, absorbed in κ_lo; no degeneration (Theorem A).
+Strongest true replacement for "Θ(1) at step 1" here (heuristic): under SGD, d · E|Δz|² → c̃² f₀⁴ v_k² v_v (K−1),
+c̃ = c‖u‖/(K√d) the W_v-normalised step (Θ(1) at the engine's lr): a Θ(n^{−1}) mean square at step 1, Θ(1) from step 2.
+
+## 9. Lean route
+
+`nonDeg_all` (`Soundness/NonDegK.lean:415`, `NonDeg` in `Soundness/Basic.lean:154`) is the MLP statement "no layer's
+gradient is a.s. zero at any width"; the quantitative lower bounds live in `Proofs/AttnBall/` (claims
+`attention_ball.py`), `Proofs/Coefficients/` and `Proofs/PositionPairing.lean`. Extensions:
+
+**Theorem A → `attention_query_backward_energy_sharp`** (same statement as `attention_query_backward_energy`, the
+factor `(Real.exp (-(2 * (|f| * d * |gq| * |gk|))) / (K + 1)) ^ 2 * K` replaced by
+`Real.exp (-(3 * f ^ 2 * d * gq ^ 2 * gk ^ 2)) * K / (K + 1) ^ 2`). Reuses the Step-0 chain of
+`AttnBall/Query/Assembly.lean` (scalar-gain VJP `attention_scalar_gain_norm_vjp`, contract backward, softmax backward
+row) and `gaussian_rms_direction_moment`. New lemmas, in dependency order:
+1. `weighted_spread_pairs` (Step 1; finite sums, `Finset` algebra).
+2. `softmaxBackRow_energy`: ‖WᵀC‖_F² = Σ_j p_j²|w_j − w̄_p|² (the existing "softmax-backward trace inequality" is the
+   floor version of this identity).
+3. `inv_sq_mul_inv_convexOn` + Jensen on the product law of the other keys (`ConvexOn.map_integral_le` on ℝ²).
+4. `key_reflection_cross_zero` (Step 3): the reflection k ↦ 2⟨k,e⟩e − k preserves `Measure.pi (gaussianReal 0 v)`
+   (a linear isometry; the same sign-symmetry technique as `gaussian_rms_direction_moment`).
+5. `abs_monotone_antitone_cov_nonpos` (Chebyshev association, via an independent copy:
+   E[(f(X)−f(X'))(g(X)−g(X'))] ≤ 0).
+6. `exp_jensen_tilted`: E[w e^h] ≥ E[w] exp(E[w h]/E[w]) (`ConvexOn.map_integral_le`, exp).
+7. **`cosine_mgf_le`**: ∫ exp(B⟨e,k⟩/|k|) d N(0, vI_d) ≤ exp(B²/(2d)). The one piece of new infrastructure. Routes:
+   (a) the homogeneity identity E[φ(g) e^{−t|g|²/2}] = (1+t)^{−d/2−m} E φ for 2m-homogeneous φ (Gaussian scaling,
+   `gaussianReal_map_const_mul`), differentiated m times, gives E[g_1^{2m}] = d(d+2)…(d+2m−2) E c^{2m};
+   (b) Stein + Euler: E[|g|²φ] = (d+2m) E φ, by induction; (c) norm–direction independence of the product Gaussian.
+   Fallback with no sphere facts: truncate |k|² ≥ d/2 (1-D Gaussian MGF + χ² Chernoff), which gives
+   m_1²m_2 ≤ 27 e^{24τ²} instead of e^{3τ²}: uniform in d and K, numerically much worse.
+8. Assembly, and the ε_N > 0 conditioning on norms (monotonicity of the MGF in |B|).
+`attention_key_backward_energy` (Theorem K) and `attention_gain_backward_energy` (Theorem G) reuse 1–7; G also needs
+E Σ_c e_c⁴ = 3/(d+2) (route (a) with m = 2). `position_l1_holder` (Lemma P) extends `position_block_pairing(_nnz)` and
+retires the parked random-delta reduction. Adversarial-statement points: K ≥ 2 and d ≥ 2 must not appear as
+hypotheses that hide the zero cases (the bound is 0 there, as the existing claims do); the law is conditional on the
+inputs; state "K distinct tokens" (A.4 for the general case).
+
+**Certificates.** No exp atom is needed: `Real.one_sub_div_pow_le_exp_neg` ((1 − t/n)ⁿ ≤ e^{−t}, Mathlib
+`Analysis/Complex/Exponential.lean:643`) with n = 2^10 by repeated squaring is exact rational interval arithmetic
+(3τ² ≤ 48 on the box γ ∈ [½, 2]: lower end ≈ e^{−49}, to be listed with the other < 1e-20 ends; e^{−3} at the default
+gains). Box: keys ≥ 2, head_dim ≥ 2 (≥ 3 for the Adam row's B_δ, A.2). Readings to add: the probabilities' backward
+at `attend` / `softmax` / `contract` / fixed-dim `norm` (Theorems A, K, G as per-primitive readings, in the
+primitives, not the builder), E p_j² ≥ 1/K² for the per-key value gradient, and `_combine_uses` accepting a sum whose
+non-anchor parts carry distinct fresh weights (§5).
+
+**Theorem R → `smooth_adam_readout_lower`** in `Proofs/Coefficients/ShiftBracket.lean`, next to
+`reflected_shift_pair_lower` / `smoothReadoutBracket_prod_lower`. New: (i) `shift_pair_radii` (the two-case pointwise
+inequality Π ≥ ½r_+ / r_+ − r_−, from `geluD_neg`, `geluD_ge_half`, `geluD_le_five_quarters` and the FTC for F);
+(ii) `geluD_nonneg_on` (f(−x) ≥ 0 on [0, ½]; SiLU on [0, 1]); (iii) the symmetric-pair integral identity on
+`gaussianReal 0 v × gaussianReal 0 τ²` (the same reflection the SGD proof uses); (iv) Jensen for x²/(x+c). Then
+`shift_exp.adam_expectation_bound` gets a no-side-condition variant and `MlpGeluAdam` drops its eta override.
+
+## 10. What is not done
+
+- Theorem A's e^{−3τ²} is loose for τ ≳ 2 (truth is ~1/τ at K = 2 and grows with τ at large K). A.1 is exact; a
+  polynomial-in-τ bound needs order statistics of the top two scores. Next lemma: T ≥ c (d−1)/(d K (1+τ)).
+- Non-identity key Gram beyond repeated tokens (deeper layers: positions share attention outputs, G = (1−ρ)I + ρ11ᵀ).
+  Keys are then conditionally iid given a common component; Steps 1–2 survive, Steps 3–4 need the conditional mean of
+  w. Until then the floor version (any joint law, e^{−4B}) is the general statement.
+- Beyond first order in η₀ for the attention output and the depth rows; steps ≥ 2; several loss positions (P_eff).
+- `alpha[res_*]` is a route, not a certificate (§6).
+- Engine exponents were not re-derived (no engine run): where a coefficient is stated as "C × the engine's row", the
+  row's exponent is taken from the certificate report, not checked here.

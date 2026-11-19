@@ -1,0 +1,314 @@
+Model: Fable 5.2 (`claude-fable-5-2`)
+
+# mHC Sinkhorn: mixing-only gradients (7) and ε-carried reads (8)
+
+Read-only work on master 9ca8e43e5. Nothing in the repo was edited or run (no pytest, Lean, derivation). The
+numerics are small numpy toys in this folder (`partA*.py`, `partB*.py`), complex-step derivatives, n = 4.
+Every claim is labelled **proved** (a complete argument is given here or cited from a Lean claim of the repo),
+**heuristic**, or **numerical**. "Proved" here means proved on paper in this note; none of it is formalised.
+
+## 0. Result in brief
+
+1. The Sinkhorn's logit gradient splits **exactly** into four channels by a two-way centring of the mixing's
+   cotangent G_jk = ⟨g_k, X_j⟩ (sources j, targets k). Only the doubly-centred channel passes at full strength. It
+   is second order in the consensus: (stream deviation) × (cotangent deviation).
+2. Both deviations obey a consensus law. The forward one is the repo's `HYPER_STREAM_DEVIATION`. The backward
+   one (cotangent deviation across streams contracts under the mixing's rows) is new, and it is what the engine
+   is missing. With writes at L^-1, both are L^-1 in the bulk.
+3. So for mixing-only parameters, per block: bulk gradient **L^-2** (engine: ≤ L^-1); the last O(1/gap) blocks
+   before a collapse **L^-1**, attained. One Θ(1) logit step of all blocks moves the loss by **Θ(L^-1)**
+   (engine: L^0; repo measurement −0.93 ± 0.17).
+4. The engine's exponents are nevertheless attained *formally* at fixed K: a row-sum defect channel, alive even
+   at ε = 0, carries L^-1 per block and L^0 summed, with constant ∝ ρ^(K−1) (1e-25 or far less at K = 20). The
+   honest report is a two-term maximum, not one exponent.
+5. The ε-carried gradient on copied streams is ε·ρ^(K−1)·[b·osc_k(u) + a·ρ^(K−1)·|ū|], u_k = ⟨g_k, x⟩. It is
+   derivable, by an exact cancellation-free factorisation. The refusal is not forced.
+
+## 1. Setting (the executed code)
+
+`torch_ops.sinkhorn(Z, K=20, ε=1e-6)`: X⁰ = softmax_rows(Z) + ε; a column step; then K−1 (row step, column step)
+pairs; every step is x/(sum + ε). M[j,k]: source j, target k. `mix_streams`: out_k = Σ_j M_jk X_j. One mHC
+sublayer (`deepseek.Sublayer`): X′_k = Σ_j M_jk X_j + λ C_k F(norm(Σ_j A_j X_j)), with A = σ(·)+1e-6, C = 2σ(·),
+Z = α_res·fn(rms_norm(vec X))[res slice] + base_res, α = 0.01, biases 0, n = 4. λ is the branch scale; the
+engine derives λ = L^-1 and ε·L fixed.
+
+Notation: c_k = Σ_j M_jk (column sums), r_j = Σ_k M_jk (row sums), S = Σ_jk M_jk; s_k the column sums before the
+last step, so M_jk = Y_jk/(s_k+ε) and **c_k = s_k/(s_k+ε) exactly**. x̄ = mean_j X_j, d_j = X_j − x̄;
+ḡ = mean_k g_k, γ_k = g_k − ḡ; D = max_j|d_j|, Γ = max_k|γ_k|. δ: entry floor of M (δ ≥ f/n under
+`BOUNDED_LOGITS`), gap := nδ.
+
+Mixing-only parameters of `DeepSeekV41`: `hc.alpha_res`, `hc.base_res`, and the res slice of `hc.fn.weight` when
+an optimizer steps slices separately. Their gradients are linear images of ∂ℓ/∂Z, so every depth statement below
+about ∂ℓ/∂Z transfers.
+
+## 2. The four channels
+
+**Lemma 1 (proved, exact, any K, ε, n).**
+∂ℓ/∂Z = Σ_jk ⟨γ_k,d_j⟩ ∂M_jk/∂Z + Σ_j ⟨ḡ,d_j⟩ ∂r_j/∂Z + Σ_k ⟨γ_k,x̄⟩ ∂c_k/∂Z + ⟨ḡ,x̄⟩ ∂S/∂Z.
+*Proof.* ⟨g_k,X_j⟩ = ⟨ḡ+γ_k, x̄+d_j⟩, expand, sum against ∂M_jk. ∎
+
+| channel | cotangent part | passes through | size of the Sinkhorn factor |
+|---|---|---|---|
+| T4 doubly centred | ⟨γ_k,d_j⟩ | full Jacobian | Θ(1/n), K-uniform, bounded below (S4) |
+| T3 source only | ⟨ḡ,d_j⟩ | row sums r_j | C_r ρ^(K−1), **no ε**, nonzero at ε = 0 |
+| T2 target only | ⟨γ_k,x̄⟩ | column sums c_k | ε b ρ^(K−1) |
+| T1 constant | ⟨ḡ,x̄⟩ | total mass S | ε a ρ^(2(K−1)) (K ≥ 2) |
+
+Facts about the four Sinkhorn factors:
+
+- **T2 (proved, cited).** |∂c_k/∂Z|_ℓ1 ≤ ε C ρ^(K−1): `claims.SINKHORN_COLUMN_SENSITIVITY`. Exact form:
+  ∂c_k/∂Z = ε (s_k+ε)^-2 ∂s_k/∂Z (**proved**, from c_k = s_k/(s_k+ε)).
+- **T2 at uniform logits (proved).** At Z = 0 every iterate is a constant matrix; one step linearised at the
+  constant c is δ ↦ u^-1(δ − (nc/u)Pδ), u = nc+ε, P the averaging along the step's axis. The column-function
+  mode gets ε/u² at each column step and 1/u at each row step, and the softmax passes it with 1/n. Hence
+  ∂c_k/∂Z_ab = (ε^K/n)(δ_kb − 1/n)(1+O(nε)), ℓ1 norm 2(1−1/n)ε^K. **Numerical:** 1.49e-3, 1.49e-6, 1.49e-9,
+  1.49e-12 at ε = 1e-3, K = 1..4 (predicted 1.5 ε^K).
+- **T3 (numerical; a bound is the missing lemma).** |∂r_j/∂Z|_ℓ1 at ε = 0, logit scale 1: 0.79, 0.125, 0.017,
+  3.2e-3, 6.2e-4 for K = 1..5; scale 0.1: 0.089, 2.5e-4, 6.8e-7, 1.9e-9. Same rate as T2, no ε factor, zero at
+  Z = 0. Reason (**heuristic**): dr_j ≈ −Σ_k Y_jk ds_k, and ds is the same contracting quantity as in T2.
+- **T1 (numerical).** |∂S/∂Z|/ε at scale 0.5: 1.4 (K = 1), 1.0e-3 (K = 2), 1.5e-6 (K = 3), 3.6e-9 (K = 4),
+  ε-independent for ε ≤ 1e-2; the spread channel T2 gives 1.8, 0.085, 4.2e-3, 2.1e-4. So the mass channel is
+  second order in the defect from K = 2 on. Reason (**heuristic**): dS = Σ_k ε(s_k+ε)^-2 ds_k and Σ_k ds_k is
+  itself O(ε); only the spread of s (∼ρ^(K−1)) weights it.
+- **T4 lower bound (proved, cited + one step).** `spectral_view.md` S4: ‖dM_K‖_∞ ≥ (f/4n)Δ(dZ) at ε = 0, uniform
+  in K. So J = ∂M/∂Z is injective on doubly-centred directions, with smallest singular value σ_⊥ ≥ c f/n there.
+  **Numerical:** σ_⊥ = 0.250 at Z = 0, 0.235 at scale 0.1, 0.095 at scale 1, flat in K = 1..8; the next singular
+  value falls like ρ^K. At K = ∞, ε = 0 the range of J is the doubly-centred matrices, and ⟨γ_k,d_j⟩ is doubly
+  centred, so |T4| ≥ σ_⊥‖⟨γ_k,d_j⟩‖_F. At finite K the range is within O(ρ^K) of it (**heuristic** for the
+  finite-K correction).
+- **Rate ρ (numerical + classical).** Measured per-iteration ratio → σ₂(B_∞)² + O(ε), B_∞ the doubly stochastic
+  limit (Knight 2008 for ε = 0): 0.1549 against σ₂² = 0.1548; 0.200 / 0.182; 0.44 / 0.41; 0.60 / 0.54 (K = 10..12,
+  not yet asymptotic). At scale 0.1: 2.6e-3 at ε = 0 against σ₂² = 2.25e-3, and 4.5e-3 at ε = 1e-3 (≈ +2ε). At Z = 0
+  it is exactly ε. A global bound ρ ≤ tanh²(Δ(Z)/4) (Birkhoff–Hopf / Franklin–Lorenz, ε = 0) held in every draw
+  (0.38–0.93 against 0.15–0.60). The repo's proved rate, 1 − (e^(2(H+1))+1)^-5, is vacuous at K = 20; tanh²(Δ/4) ≤ tanh²(H) is
+  the target that makes the constant usable (**heuristic** for ε > 0).
+
+## 3. Two consensus laws
+
+**Lemma 2 (forward; proved; = `HYPER_STREAM_DEVIATION`).** With entries ≥ δ:
+osc(X′) ≤ (1 − nδ) osc(X) + λ osc(C)|F| + osc(c)|x̄|. Hence D_l ≤ [λ osc(C)Φ + osc(c)|x̄|]/(nδ): one block's write,
+not a depth sum.
+
+**Lemma 3 (backward; proved; new).** The cotangent of X_j is g_j = Σ_k M_jk g′_k + A_j b + (W_fn^T q)_j, where
+b is the branch's backward (|b| ≤ λ Lip(F)|Σ_k C_k g′_k|) and q the gates' and logits' cotangent (each of size
+≤ αλ|g′||X|, the logits' by Lemma 1). For two sources,
+Σ_k (M_jk − M_j′k) g′_k = Σ_k (M_jk − M_j′k) γ′_k + (r_j − r_j′) ḡ′, and the first sum is at most
+(max(r_j,r_j′) − nδ) osc(γ′). So
+Γ_l ≤ (1 − nδ + η_r) Γ_{l+1} + osc(r)|ḡ| + λ·O(osc(A) + α‖W_fn‖)|ḡ|, η_r the row sums' excess over 1.
+Hence Γ_l ≤ (1−gap)^(L−l) Γ_L + O(λ)/gap. Γ_L = osc(collapse gate)·|ĝ| = Θ(1): the collapse is not scaled by λ. ∎
+
+Lemma 3 is Lemma 2 with rows for columns. It needs the row sums near 1 (they are, within ρ^K-type defects,
+since the last step is a column step), which is the T3 lemma again.
+
+**Attainment of D, Γ (heuristic, generic).** D_{l+1} ≥ λ osc(C_l)|F_l| − (1−gap)D_l, so D ≍ λ whenever the gates
+are not constant across streams and gap > 1/2; in general the recursion has no cancellation mechanism (each
+block's write deviation uses fresh weights). At DeepSeek's init osc(C) ≈ α·|mixes| ≈ 0.01·0.6 and
+1 − gap ≈ 0.01: consensus after one block, D ≈ 0.005 λ|F|.
+
+**Numerical (toy stack, d = 16, K = 20, ε = 0, 8 seeds, L = 8..128):** D slope −0.98 (random biases 0.5), −1.11
+(DeepSeek init, 3 seeds).
+
+## 4. Target 1: the mixing-only parameters
+
+**Theorem A (upper bound; proved given Lemmas 1–3, the cited column bound, and a row bound R_K for T3).**
+In a block at distance m from the collapse,
+|∂ℓ/∂Z| ≤ J Γ D + R_K|ḡ|D + εCρ^(K−1)(Γ + aρ^(K−1)|ḡ|)|x̄|,  Γ ≲ (1−gap)^m + λ/gap,  D ≲ λ/gap.
+With λ = L^-1, ε = e/L, K fixed, bounded logits:
+
+- bulk (m ≫ 1/gap): **L^-2 + L^-1·ρ^(K−1)(C_r + …)**;
+- boundary (m = O(1/gap)): **L^-1**;
+- first block (exact copies, D = 0): only T1, T2: **L^-2·bρ^(K−1) + L^-1·aρ^(2(K−1))**.
+
+**Theorem B (attainment).**
+- Boundary, L^-1: attained when osc(collapse gate) ≠ 0 and ⟨ĝ,d_j⟩ is not constant in j. **Proved** from T4's
+  lower bound given those two non-degeneracies; they hold almost surely under an absolutely continuous init of
+  the gate projections (**heuristic**: I did not write the measure-zero argument through the stack).
+- Bulk, L^-2: attained when ⟨γ_k,d_j⟩ ≠ 0. Its leading part is rank one,
+  λ(C_j^(l−1) − C̄)(A_k^(l+1) − Ā)⟨b_{l+1}, F_{l−1}⟩: block l−1's write deviation read by block l+1's gate
+  deviation (**heuristic**: leading-order identification).
+- So the engine's bound L^-1 is **not attained in the bulk** with a K-free constant. It **is** attained in
+  exponent at fixed K through T3, with constant C_r ρ^(K−1) (**numerical** for T3's size). At K = 20, ρ^19 is about
+  2e-25 at logit scale 0.5 (ρ ≈ 0.05, measured) and about 1e-85 at the replica's default init (logit std
+  0.01/√3 ≈ 0.006, ρ ≈ σ₂² + 2ε ≈ 3.5e-5, estimated).
+- Width: the Sinkhorn Jacobian is width-free (n fixed, bounded logits). Width enters only through the sum over
+  the d feature coordinates in ⟨γ_k,d_j⟩, i.e. `COEFFICIENT_GRADIENT`'s mean / noise reading with `grad` the
+  *centred* cotangent: CLT at init (b_{l+1} and F_{l−1} use independent weights, and b ⊥ its own read). After
+  one step a coherent part appears, ⟨b_{l+1}, ΔF_{l−1}⟩ ∋ Ā|b_{l+1}|², one more L^-1 down and d^(1/2) up
+  (**heuristic**).
+
+**Effect on the output (proved given A and B).** For a step ΔZ_l = −u·sign(∂ℓ/∂Z_l) in every block, the
+first-order loss change is −u Σ_l |∂ℓ/∂Z_l|_1: every term has one sign, so no cancellation, and
+Σ_l = Θ(L·L^-2) + Θ(L^-1) + L·L^-1·O(ρ^(K−1)) = **Θ(L^-1) + O(ρ^(K−1))·L^0**.
+Mechanism: ΔM_l makes a deviation Σ_j ΔM_jk d_j ∼ uL^-1 whose mean over k is the row defect; the next mixing
+contracts it; only the next block's gate deviation (through a branch of scale L^-1) and the last blocks reach the
+loss. Logits cannot move more than Θ(1) (`BOUNDED_CHANGE`), so **the mixer is lazy in depth under bounded
+logits**; this is structural, not a choice of lr.
+
+**Numerical (toy, same settings):**
+
+| quantity | K = 20, ε = 0 | K = 2, ε = 0 | K = 1, ε = 0 | predicted |
+|---|---|---|---|---|
+| bulk gradient slope | −2.07 (8 seeds); −1.82 (DeepSeek init, 3) | −1.15 | −0.87 | −2; −1 once T3 dominates |
+| last-block slope | −0.98 (40 seeds, L ≤ 256) | −0.97 (at ε = 0.08/L) | | −1 |
+| Σ_l ‖∂ℓ/∂Z_l‖₁ slope | −0.90; −0.99 (DeepSeek init) (3 seeds) | | | −1 |
+
+The repo's own measurement on the shipped engine (one Adam step of W_res, S_res): output −0.93 ± 0.17, stream
+−0.94 ± 0.09, against the engine's 0. The K = 2 and K = 1 columns show the T3 channel directly: same model, same
+seeds, bulk exponent −1 instead of −2.
+
+**Consequences for the coefficients (heuristic; follow from A, B and the engine's own sizing conventions).**
+- Adam / Muon lr L^0: unchanged, pinned by the logits' bounded change.
+- SGD lr L: **attained, not merely a bound**, for one lr per stacked group. The boundary blocks' gradient is
+  L^-1, so lr > L would move their logits unboundedly. The bulk logits then move L^-1 per step; only a
+  per-layer lr L² would train them, which a group rule does not express.
+- Adam ε: the engine sizes it at L^-1. The bulk gradient is L^-2, so ε ∝ L^-1 damps the bulk mixers by L^-1;
+  ε must be sized at **L^-2** (the smallest attained reading). This is a predicted error in the current rule.
+- Near-identity mixing (p21 R2): with gap ∼ L^-θ, D, Γ ∼ L^(θ−1) and the summed effect is L^(2θ−1): Θ(1) at
+  θ = 1/2, not θ = 1. That needs logits growing like log L, outside `BOUNDED_LOGITS`.
+
+## 5. Target 2: Sinkhorn reads at finite K, ε > 0
+
+On exact copies (X_j = x) only T1, T2 remain, and exactly (**proved**):
+∂ℓ/∂Z = Σ_k u_k · ε (s_k+ε)^-2 · ∂s_k/∂Z,  u_k = ⟨g_k, x⟩.
+With ū = mean_k u_k (**numerical** for a, b; **proved** for the form):
+|∂ℓ/∂Z| ≍ ε ρ^(K−1) [ b·osc_k(u) + a·ρ^(K−1)·|ū| ].
+
+Exponent along a scaling axis N, writing e(·) for exponents:
+e = e(ε) + (K−1)·e(ρ) + max( e(osc u), e(ū) + (K−1)e(ρ) ),  e(ρ) = max(2·e(Δ(Z)), e(ε)) ≤ 0,
+where Δ(Z) is the logits' cross-ratio oscillation (their doubly-centred scale). e(ρ) is **proved** at Δ = 0
+(ρ = ε) and **heuristic / numerical** otherwise (ρ ≈ σ₂(B)² + 2ε, σ₂ ∼ Δ).
+
+| regime | ε-carried gradient |
+|---|---|
+| ε = 0 | identically zero (**proved**: c ≡ 1) |
+| ε > 0, K fixed, logit law fixed and absolutely continuous | **attained** at e(ε) + e(osc u), constant bρ^(K−1) > 0 a.s. |
+| same, in the mHC stack with ε ∼ L^-1 | L^-2·bρ^(K−1) + L^-1·aρ^(2(K−1)): osc_k(u) = Γ|x| ∼ L^-1 by Lemma 3 |
+| logits vanishing like N^-s (Δ → 0) | exponent e(ε) + e(osc u) − (K−1)·min(2s, −e(ε)): K-dependent |
+| K ≥ κ ln N | vanishing, extra exponent −κ ln(1/ρ); ρ is a constant of the logit law, not rational |
+| Θ(1) | needs ε = Θ(1) and ρ^(K−1) = Θ(1): K = O(1) with Θ(1) logits, or sharpening logits (ρ → 1) |
+
+**Attained almost surely (proved for osc u ≠ 0).** For ε > 0, Z ↦ ∂c_k/∂Z_ab is real-analytic (exp, sums,
+divisions by positive numbers). At Z = 0 it equals (ε^K/n)(δ_kb − 1/n) times a positive product, so
+Σ_k u_k ∂c_k/∂Z_ab ∝ u_b − ū ≠ 0 for non-constant u. A real-analytic function that is not identically zero
+vanishes on a Lebesgue-null set. DeepSeek's first-block logits α_res·fn(·) are Gaussian with a non-degenerate
+covariance, so the gradient is nonzero almost surely, and its exponent is attained along width because the
+logit law converges to a fixed non-degenerate one. For constant u the same argument needs ∂S/∂Z ≢ 0, which I
+only have numerically.
+
+**Numerical (toy, 40 seeds, K = 2):** block-0 gradient slope −1.63 at ε = 0.08/L, between the two terms
+(local slope −1.6 to −2.0 for L ≤ 64, −1.4 for L = 64..256); −0.23 at fixed ε = 0.01 (prediction:
+→ 0). At K = 20, ε = 0 it is the complex-step floor 3e-18 (true value 0).
+
+**Is the refusal forced? No.** `latent._vanishing` refuses because J^T S J for a source-constant cotangent is
+a difference of O(1) numbers, compared against an fp64 rounding bound. The factorisation above has no
+cancellation: the law of the ε-carried gradient is the law of (u, s, ∂s/∂Z) times the analytic factor
+ε(s+ε)^-2, and u's law is the cotangent's along the target axis only. Two things remain to derive, neither a
+refusal:
+1. ∂s_k/∂Z at K = 20 is below fp64 by autograd (the repo notes ~1e-22 from K ≈ 5). It needs either the
+   linearised defect recursion run on the defect itself (δs_{t+1} = T_t δs_t, no subtraction of O(1) terms),
+   or a certified bound ρ̄^(K−1) that reads it as negligible *with a stated bound* instead of by rounding.
+2. u is not independent of the logits when a whole norm follows. Euler's identity for the norm gives
+   Σ_k ⟨g_k, out_k⟩ = 0, i.e. Σ_k c_k u_k = −Σ_k⟨g_k, write_k⟩: the copies' common cotangent ū is removed up
+   to the write. A Gaussian cotangent with a source-constant covariance and independent of the logits feeds
+   the mass channel a ū that is not there. This is my candidate for the 2.38× / 2.65× over-read at K = 1,
+   ε = 1e-3 (`test_a_sinkhorn_gradient_carried_by_eps_alone_is_refused_in_a_stack`); at K = 1 the mass and
+   spread sensitivities are the same order (1.4 against 1.8). **Heuristic, not checked on the fixture.**
+
+## 6. Target 3: the engine rule
+
+Shape: `Sinkhorn.copy_backward` and `HyperResidual.copy_backward` (centred readings per copy axis), claims in
+`claims/streammix.py`, declared decay in `Assumptions.sinkhorn_defect_decay`.
+
+**(a) New exact claim `SINKHORN_CHANNELS`** (Lemma 1; `Bounds.EXACT`; Lean-easy: finite sums). The cotangent
+of the mixing is read centred along *both* the rows and the cols axis. `OpSymmetry.centered` already carries one
+reading per axis; the Sinkhorn needs the pair.
+
+**(b) `Sinkhorn.copy_backward` returns the maximum of four terms**, G•• the cotangent's four parts:
+
+| term | exponent | attainment | premise |
+|---|---|---|---|
+| doubly centred | G_cc − size | attained (S4) | `BOUNDED_LOGITS` |
+| source only | G_c· − decay | attained, constant C_r ρ^(K−1) | `BOUNDED_LOGITS` + new `SINKHORN_ROW_SENSITIVITY` |
+| target only | eps + G_·c − decay | attained a.s., constant bρ^(K−1) | `SINKHORN_COLUMN_SENSITIVITY`; logits with a density |
+| constant | eps + G_·· − 2·decay (K ≥ 2) | numerical only | new, unproved |
+
+`decay` is the declared `sinkhorn_defect_decay` (zero by default: K fixed). Today's rule passes the
+source-centred part fully; that is the loose step, since a source-only cotangent reaches the logits through
+the row sums alone. `fixed_sums` stays as is: eps = 0 kills the last two rows of the table, not the second.
+
+**(c) `HyperResidual.copy_backward`** hands the mixing those four readings: G_cc = CG(grad=c, mean=dev+common,
+noise=dev), G_c· = CG(grad=g, …dev…), G_·c = CG(grad=c, …x…), G_·· = CG(grad=g, …x…), with `c` the output
+cotangent centred along the stream axis (already computed there for the write) and `dev` the stream's deviation.
+Today `cen[1][axis]` is G_c· alone.
+
+**(d) New claim `HYPER_COTANGENT_DEVIATION`** (Lemma 3; the mirror of `HYPER_STREAM_DEVIATION`, rows for
+columns): the centred cotangent is the later blocks' contracted, one block's forcing (gate deviation × branch
+factor, and the coefficient projection's paths) and the row sums' spread times the mean cotangent; not a depth
+sum. Its boundary value at a gated collapse is Θ(1) and decays geometrically, so it is a boundary layer of
+O(1/gap) blocks.
+
+**(e) `DEPTH_DELTA`'s mixing term.** `Sum(over_depth, mixed(SEEN_DEVIATION, TRAINED))` sums change × deviation
+coherently over L blocks. Change × deviation belongs to the deviation channel, unsummed (as `DEVIATION_DELTA`
+already has it). Into the mean it goes only through the row defect, and change × mean only through the column
+defect: the depth sum should hold those two, each minus `decay`.
+
+**Stated premises:** `BOUNDED_LOGITS` (existing); "sinkhorn defect constant": at fixed K the defect terms keep
+their exponent with constant ≤ C tanh(Δ(Z)/4)^(2(K−1)) (the Birkhoff–Hopf rate, to be proved for the executed ε
+form; the currently proved rate is vacuous); "boundary layer": a stacked group's gradient has two attained
+readings, bulk and the last O(1/gap) blocks. `SINKHORN_STEP_DERIVATIVE.unattained` shrinks to: attained on
+doubly-centred cotangents; the other three channels by (b).
+
+**What the derivation should then report for mHC** (λ = L^-1, εL fixed, K fixed):
+
+| quantity | now | derived |
+|---|---|---|
+| W_res / S_res gradient, bulk | ≤ L^-1 (`upper_only`) | max(L^-2 attained, L^-1 − decay) |
+| same, boundary blocks | — | L^-1 attained |
+| output change of a mixer step | L^0 | max(L^-1 attained, L^0 − decay) |
+| SGD lr | L, stated bound | L, attained (boundary) |
+| Adam ε | L^-1, stated bound | L^-2 (bulk reading) |
+| first block (copies), ε > 0 | bound / refusal | ε-scale + (c reading) − decay |
+
+**Open before this can ship:** the row-sum sensitivity bound (T3) and the mass bound (T1) are numerical; the
+finite-K range correction in T4 is heuristic; a "boundary layer" reading is not something a depth-symbolic stack
+expresses today (a single exponent per stacked group would have to become a pair, or the eps sizing read the
+bulk and the lr sizing the peak, which `grad_peak` / `eps_gradient` already distinguish).
+
+## 7. Target 4: PR #317
+
+Read: the PR body and `latent.py`'s header and `LATENT_QUADRATURE` on its branch; not the full diff line by
+line, and nothing was run.
+
+- **Different object.** #317 is about first-step *constants* of gated compositions (how to integrate the
+  composition over the gates' Gaussian sources). It does not touch exponents, the `upper_only` gradients (7),
+  or the ε-carried refusal in `_vanishing` (8). Nothing in it conflicts with sections 2–6.
+- **Its exact part is sound in kind.** Conditional independence of the uses given the common draw, read by
+  importance weights, is the same move as section 2: use exact structure, sample only the rest. But by its own
+  table the mHC sources (`multi_stream_1`, `hyper_1`: shared part varying per call site) fall back to the
+  group's own 8 draws, so for mHC it changes the error statement, not the estimate.
+- **"Not certifiable (Bakhvalov)" is too strong for this integrand.** It holds for a black box known at points.
+  The executed path is not one: each fixed-size op is real-analytic in the sources with derivable bounds, and
+  for the Sinkhorn the repo already proves K-uniform first- and second-derivative bounds on the log-entries
+  (S3, and the Taylor route inside `SINKHORN_COLUMN_SENSITIVITY`). A derivative bound is exactly the regularity
+  a certified rule needs. The PR lists interval evaluation of every op as the follow-up; the Sinkhorn's part of
+  that is closer than the list suggests (**heuristic**: I did not check the other ops).
+- **Structure the PR does not use.** (i) By S1 the executed map ignores row-constant logit shifts exactly, so n
+  of the n² Gaussian dimensions integrate out in closed form at every K and ε. (ii) The Sinkhorn draw reaches the
+  composition only through the four channels: its doubly-centred action on the stream deviation, and three
+  defects with explicit factors. On copied streams the whole dependence is through c_k = s_k/(s_k+ε). (iii) At
+  DeepSeek's init the logits are 0.01·N(0, ~1/3): a second-order expansion in the logit variance with the
+  proved second-derivative bound as remainder would be a certified reading where RQMC gives a 7.5% interval
+  (**heuristic**: the remainder constant is not computed here).
+- **Policy constants.** `HALF_WIDTH` = 0.075 and the t_7 interval over 8 scramblings are stated as policy, which
+  is honest, but they are tolerances not derived from anything; under the repo's rules they should stay
+  visibly "stated", as the PR does.
+
+## 8. What I would check next (cheapest first)
+
+1. On the shipped engine: per-block gradient of W_res / S_res against depth, bulk and last block separately
+   (prediction −2 and −1), and the same at iters = 1, 2 (prediction −1 in the bulk). This is the direct test of
+   sections 3–4 and needs only `experiments/mhc_depth_checks.py`'s machinery.
+2. Adam with ε sized at L^-1 against L^-2 for the mixer arm: predicted bulk logit change slope −1 against 0.
+3. The 2.38× fixture: recompute the read with ū removed (Euler), to confirm or kill the candidate in section 5.
+4. Lean targets, in order of use: Lemma 1 (trivial), Lemma 3 (copy of the deviation claim), the row-sum
+   sensitivity, then the tanh² rate.
