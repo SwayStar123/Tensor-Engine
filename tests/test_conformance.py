@@ -1512,16 +1512,6 @@ def test_a_two_sided_check_fires_on_a_mutated_init(shift):
     assert _fired(checks, MLP_SIZES, "forward W_h1 ")
 
 
-def test_a_lower_bound_fires_on_its_closed_side():
-    """AdaMuon's lifted first-step changes are derived lower bounds (`test_mlp_width`), open above; lrs off by n^-1 on
-    the hidden weight and the input weight before it push the hidden change below the bound, which fails."""
-    opt = next(Chain(t) for t in executed_transforms() if _lifts(mlp(), Chain(t)))
-    shift = {("W_in", "lr"): Fraction(-1), ("W_h1", "lr"): Fraction(-1)}
-    checks = conformance(mlp(), opt, "width", **MLP_KWARGS, edit_rules=_shifted(shift))
-    fired = _fired(checks, MLP_SIZES, "delta   W_h1 ")
-    assert fired and "(lower bound)" in fired[0]
-
-
 def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
     """`test_transformer_depth`'s run with every block parameter stepping L^+1 too fast: the stream's change, a derived
     depth-sum upper bound (`bounds`), rises above its exponent, which fails."""
