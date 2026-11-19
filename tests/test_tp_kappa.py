@@ -775,7 +775,7 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
     assumptions are stated."""
     seen = []
 
-    def run(model, rules, optimizer, betas, virtual, seed, data, batches, step):
+    def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step, atoms):
         seen.append((virtual, seed))
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w + 2 / virtual - 8 / virtual ** 2, 0.3
@@ -792,7 +792,7 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
     for v in (4, 8, 16):
         stencils = []
         for i, h in enumerate((0.3, 0.15)):
-            runs = [run(None, None, None, None, v, s, None, None, None) for s in range(3, 9)]
+            runs = [run(None, None, None, None, None, v, s, None, None, None, None) for s in range(3, 9)]
             a = [(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in runs]
             b = [(r.losses[i][0] + r.losses[i][1]) / h ** 2 for r in runs]
             stencils.append(math.fsum(b) / math.fsum(a))
@@ -803,7 +803,7 @@ def test_a_group_reports_richardson_on_kappa_from_the_same_seeds_at_both_widths(
                       for s in range(3, 9))
     per_b = (4 / (a_sum - 6 * 3 * 0.15 ** 2) - 1 / (a_sum - 6 * 3 * 0.3 ** 2)) / 3     # kappa's slope in sum(b)
     assert math.isclose(found.bias, 6 * (2 / 16 - 8 / 16 ** 2) * per_b, rel_tol=1e-9)
-    runs = [run(None, None, None, None, 16, s, None, None, None) for s in range(3, 9)]
+    runs = [run(None, None, None, None, None, 16, s, None, None, None, None) for s in range(3, 9)]
     a_h, a_half = ([(r.losses[i][1] - r.losses[i][0]) / (2 * h) for r in runs] for i, h in enumerate((0.3, 0.15)))
     assert math.isclose(found.a, math.fsum((4 * y - x) / 3 for x, y in zip(a_h, a_half)) / 6)
     assert not math.isclose(found.kappa, found.b / found.a, rel_tol=1e-9)
