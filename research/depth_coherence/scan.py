@@ -19,14 +19,20 @@ PROBE_K = {"prenorm": {4: -1, 8: -1, 16: -1, 32: 0, 64: 0},
            "attnres": {4: 4, 8: 5, 16: 4, 32: 5},
            "mhc": {4: -1, 8: -1, 16: 0, 32: 1, 64: 1}}
 OPTIMUM = {32: [-2, -1, 0, 1, 2], 64: [-2, -1, 0, 1, 2]}       # pre-norm's grids
-K_BOUND, WORKERS = 9, 3      # 3: an mHC L = 64 run holds ~3.5 GB (4 workers ran out of memory)
+K_BOUND, WORKERS = 9, 3
+HEAVY = ("mhc", 64)     # ~4.3 GB a run: run two at a time, after the rest (more ran out of memory)
 
 
 def execute(out, jobs):
     have = {(r["model"], r["depth"], r["k"], r["seed"]) for r in load(out)}
     jobs = sorted({j for j in jobs if (j[0], j[1], float(j[2]), j[3]) not in have},
                   key=lambda j: -j[1] * (4 if j[0] == "attnres" else 2 if j[0] == "mhc" else 1))   # long jobs first
-    with ThreadPoolExecutor(WORKERS) as pool:
+    for batch, workers in (([j for j in jobs if j[:2] != HEAVY], WORKERS), ([j for j in jobs if j[:2] == HEAVY], 2)):
+        run(out, batch, workers)
+
+
+def run(out, jobs, workers):
+    with ThreadPoolExecutor(workers) as pool:
         list(pool.map(lambda j: subprocess.run([sys.executable, str(HERE / "train.py"), out, *map(str, j)], check=True,
                                                stdout=subprocess.DEVNULL), jobs))
 
