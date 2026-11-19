@@ -57,11 +57,11 @@ from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 import numpy as np
 
-from . import constants
+from . import constants, init_law, lost, measurable
+from .along import INDEPENDENT, Along, fixed_size, structured
 from .assumptions import FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, DataLaw, SpectralProbe, Stated
-from . import init_law, measurable
-from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
+from .lost import Lost
 from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
@@ -160,11 +160,8 @@ class Stat:
     score_classes: ScoreClasses | None = field(default=None, compare=False, repr=False)
     # its entries' second moments over its fixed-size feature axes (`along.Along`; None: not derived, possibly correlated)
     along: Along | None = field(default=Along(), compare=False, repr=False)
-    # a gradient's: E (g . x)^2 / E g^2 per unit vector x along its forward tensor (1: independent of it; 0: orthogonal
-    # to it at every use, as a normalisation's input gradient; None: not derived); ``oblique``: that share came from a
-    # summand split with a cross term of means, so its lost direction is not the tensor's own (`summand_gradient`)
-    radial: float | None = 1.0
-    oblique: bool = False
+    # Gradient moments in the removed row directions. None means underived.
+    lost: Lost | None = field(default=Lost(), compare=False, repr=False)
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
     # a fixed number of streams: over any group the statistic's relative variance is not small at the shape, so a
     # normalisation reads it conditioned on the factors' latent (`latent`)
@@ -218,23 +215,22 @@ def with_profile(stat: Stat, ms: np.ndarray) -> Stat:
     their mean, a flat profile dropped."""
     mean = float(np.mean(ms))
     if mean <= 0:
-        return replace(stat, rms=0.0, abs_mean=0.0, profile=None)
+        return replace(stat, rms=0.0, abs_mean=0.0, profile=None, lost=lost.Lost())
     profile = np.asarray(ms, dtype=float) / mean
     flat = np.allclose(profile, 1.0, rtol=0.0, atol=1e-12)
-    return replace(scaled(stat, math.sqrt(mean)), profile=None if flat else profile)
+    return replace(scaled(stat, math.sqrt(mean)), profile=None if flat else profile,
+                   lost=stat.lost if flat else lost.unmapped(stat.lost))
 
 
-def summand_gradient(g: Stat, cosine: tuple[float | None, bool]) -> Stat:
-    """``g`` handed to one summand of its forward tensor (``cosine``: its squared cosine with the sum and whether the
-    split is oblique, `along.summand_cosines`): g's lost radial share times that cosine. Not derived (None) where either
-    is not, or where g's share already came from an oblique split: its lost direction is then not its tensor's, and a
-    radial share does not record which it is."""
-    value, oblique = cosine
-    if g.radial == 1.0:
-        return replace(g, oblique=False)
-    if g.radial is None or value is None or g.oblique:
-        return replace(g, radial=None)
-    return replace(g, radial=1.0 - (1.0 - g.radial) * value, oblique=oblique)
+def summand_gradient(g: Stat, scale2: float | None) -> Stat:
+    """Keep the summand's component of each probe, for a split without a cross term of means."""
+    if g.lost is None or g.lost.empty:
+        return g
+    if scale2 == 0.0:
+        return replace(g, lost=Lost())
+    moments = None if scale2 is None else Lost(*(None if a is None else scale2 * a
+                                                 for a in (g.lost.cross, g.lost.self_)))
+    return replace(g, lost=moments)
 
 
 def gaussian(ms: float) -> Stat:
@@ -251,7 +247,7 @@ def sum_kurtosis(a: Stat, b: Stat) -> float:
 
 def scaled(stat: Stat, factor: float) -> Stat:
     """``stat`` times a constant factor: RMS, mean absolute value and atom floor scale, the kurtosis and the
-    correlations do not."""
+    correlations and unit-RMS lost moments do not."""
     atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor)
              for k, a in (("atom", stat.atom), ("row_atom", stat.row_atom))}
     return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs, **atoms)
@@ -274,7 +270,7 @@ def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | No
     (`haar_inv_width`), else Gaussian."""
     # the map's input gradient: coupling is read at uniform weights only, W_z zero there
     out = gaussian_read(sc, to, replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None,
-                                        along=INDEPENDENT, radial=1.0, profile=None, coupled=None))
+                                        along=INDEPENDENT, lost=lost.unmapped(g.lost), profile=None, coupled=None))
     if fan_in is None:
         return out
     w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
@@ -1658,10 +1654,18 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             totals.append(g)
             if g.rms == 0.0:
                 continue
-            for i, gi in zip(ins, rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc)):
+            rule = rules_[iid]
+            for t, i, gi in zip(op.inputs, ins, rule.backward(g) if g.profile is None else _profiled(op, g, rule, sc)):
                 if i is not None:
-                    grads[i].append(gi if rules_[iid].structured else
-                                    replace(gi, along=None if structured(g.along) else INDEPENDENT, radial=1.0))
+                    if not rule.structured:
+                        gi = replace(gi, along=None if structured(g.along) else INDEPENDENT)
+                    if not any(d.size.powers for d in t.dims) or gi.rms == 0.0:
+                        gi = replace(gi, lost=lost.Lost())
+                    elif not lost.supported(fixed_size(t.dims, ctx)):
+                        gi = replace(gi, lost=None)
+                    elif not rule.structured:
+                        gi = replace(gi, lost=lost.unmapped(g.lost))
+                    grads[i].append(gi)
         return totals[::-1]
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
@@ -1759,7 +1763,7 @@ def _profiled(op, g: Stat, rule: StepRule, sc: StepContext) -> list[Stat]:
             gi = replace(gi, profile=g.profile)
         if gi.profile is not None and len(gi.profile) != sc.ctx.numel(x.dims):
             raise UnsupportedFirstStepError(op.kind, op, f"{x.name}'s gradient profile is not over its features")
-        out.append(gi)
+        out.append(replace(gi, lost=lost.unmapped(gi.lost)))
     return out
 
 
@@ -1852,10 +1856,8 @@ def _total(parts: list[Stat]) -> Stat:
     if not parts:
         return Stat(0.0)
 
-    def alone(p):           # a share kept whole has no lost direction to be oblique (as the merge reads it)
-        return p if p.radial != 1.0 else replace(p, oblique=False)
     if len(parts) == 1:
-        return alone(parts[0])
+        return parts[0]
     energy = [p.rms ** 2 for p in parts]
     total = sum(energy)
     active = [(p, e) for p, e in zip(parts, energy) if e > 0]
@@ -1867,7 +1869,7 @@ def _total(parts: list[Stat]) -> Stat:
     if total == 0:
         return Stat(0.0, positions=positions)
     if len(active) == 1:
-        return alone(active[0][0])
+        return active[0][0]
     if any(p.coupled is not None for p, _ in active):
         raise FirstStepRefused("a gradient correlated with its map's input (`Stat.coupled`) merged with other paths: "
                                "their joint law with that input is not derived")
@@ -1891,9 +1893,7 @@ def _total(parts: list[Stat]) -> Stat:
                sum(wi * p.share for wi, p in zip(w, active_parts)), any(p.mixed for p in active_parts),
                sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions,
                loss_kernel=loss_kernel, key_uses=key_uses, along=_merged_along(active_parts, w),
-               radial=None if any(p.radial is None for p in active_parts)
-               else sum(wi * p.radial for wi, p in zip(w, active_parts)),
-               oblique=any(p.oblique and p.radial != 1.0 for p in active_parts))
+               lost=lost.merged([p.lost for p in active_parts], w))
     profiles = [p.profile for p in active_parts if p.profile is not None]
     if not profiles:
         return out

@@ -7,6 +7,8 @@ stream / block structure would need a stream norm op.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .. import provenance, rulelang, rules
 from ..assumptions import (NORMALIZED_STREAM_TRANSPORT, NORM_EPS_DOMINANCE, UNCORRELATED_COPY_GRADIENTS, Coherence,
                            Stated)
@@ -410,7 +412,8 @@ class Residual(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, mix_uses, scaled, sum_flags, sum_kurtosis, summand_scales
+        from ..along import INDEPENDENT, Along, structured, summand_projections
+        from ..step_constants import StepRule, mix_uses, scaled, sum_flags, sum_kurtosis, summand_gradient, summand_scales
         if _normalized(op):
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a normalised residual")
         a = sc.ctx.factor(op)
@@ -419,8 +422,15 @@ class Residual(Primitive):
         branch = scaled(xs[1], a)
         scales = (summand_scales(sc.ctx, [x.name for x in op.inputs], sc.ctx.factor_scale(op))   # none: flags kept
                   if any(x.random_gram for x in xs) and sc.ctx.factor_scale is not None else None)
-        # claims.RESIDUAL_BACKWARD: the branch gets factor * dy
-        return StepRule(lambda g: (g, scaled(g, abs(a))), kurt=sum_kurtosis(xs[0], branch), uses=uses,
+        stream_projection, branch_projection = summand_projections([(x.along, x.rms) for x in (xs[0], branch)])
+
+        def backward(g):
+            along = None if structured(g.along) else INDEPENDENT
+            g = replace(g, along=along)
+            return summand_gradient(g, stream_projection), scaled(summand_gradient(g, branch_projection), abs(a))
+
+        along = None if any(structured(x.along) for x in xs) else Along()
+        return StepRule(backward, kurt=sum_kurtosis(xs[0], branch), uses=uses, structured=True, along=along,
                         **sum_flags([xs[0], branch], scales, sc.ctx))
 
     def limit(self, op, model, xs, layer, name):

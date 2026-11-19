@@ -47,7 +47,7 @@ def concentrated(monkeypatch):
 def projected_twice(monkeypatch):
     """Mutant: a norm's signal forgets that the norm after it removed its radial part."""
     monkeypatch.setattr(norm_module, "already_removed", lambda g, tensor, dims: frozenset())
-    monkeypatch.setattr(Norm, "_radial_share", lambda self, op, g, whole: 1.0)
+    monkeypatch.setattr(Norm, "_lost_shares", lambda self, op, g, sigma, gram, groups: 1.0)
 
 
 def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0):
@@ -208,7 +208,7 @@ def test_a_norm_of_a_norm_removes_the_radial_share_once(monkeypatch):
 
 def norm_into_damped_norm():
     """x -> RMSNorm -> W (head) -> RMSNorm -> RMSNorm of eps 1e-2 of its fixed statistic 1 -> readout: the second
-    norm's input gradient keeps (1 - t)^2 = 1e-4 of its radial share (`Stat.radial`), short of `FIXED_EPS`."""
+    norm leaves about 1e-4 of the variance along its row direction, above the `FIXED_EPS` shortcut."""
     g = Graph()
     feats, head, out = g.dim("feats"), g.dim("head", width=1), g.dim("out")
     q = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), (head,), "W")

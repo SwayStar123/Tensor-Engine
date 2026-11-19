@@ -517,28 +517,31 @@ class Reshape(Gather, Primitive):
         with zeros (`Stat.profile`); a position selection restricts the uses and scatters the signals back."""
         from dataclasses import replace
 
+        from .. import lost
         from ..along import INDEPENDENT, structured
         from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
         from ..use_kernels import Uses
         source = xs[0]
         moved = {"order", "physical_shape", "physical_identity"} & set(op.attrs)     # `run` reads these first
         kept = None if moved else self._kept_features(op, sc)
+        order = self._lost_order(op, sc.ctx) if kept is None else None
 
         def features(g):
             if kept is None:
                 if moved and g.profile is not None:
                     raise self._unsupported(op, f"a gradient's coordinate profile through {sorted(moved)}: its map of "
                                                 "features is not derived")
-                return g                    # a row-major regroup: the profile's order is the output's
+                moments = lost.unmapped(g.lost)
+                if g.lost is not None and not g.lost.empty and order is not None:
+                    moments = lost.transformed(g.lost, len(order), lambda a: a[np.ix_(order, order, order, order)])
+                return replace(g, lost=moments)
             if g.score_rows is not None:
                 raise self._unsupported(op, "a score gradient's row moments under a feature selection")
             ms = np.zeros(kept.size)        # the scatter: n ms(input) = m ms(output) (claims.RESHAPE_BACKWARD_SCATTER)
             ms[kept] = 1.0 if g.profile is None else g.profile
             return with_profile(g, ms)
         if "position_index" not in op.attrs:
-            # independent entries of one mean stay so, selected or regrouped (their order along fixed axes is not
-            # composed: a covariance is not derived); g . x = g_out . y keeps the radial share; a regroup or selection
-            # of i.i.d. Gaussian entries keeps them so, a fixed statistic's groups are not kept
+            # Selection and regrouping preserve i.i.d. rows, but do not carry a fixed statistic's groups.
             def backward(g):
                 return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
             return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, inherit=True, structured=True,
@@ -563,9 +566,47 @@ class Reshape(Gather, Primitive):
 
         def backward(g):
             # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
-            return (restrict_gradient(sc, features(g), lambda m: selection.T @ m @ selection, source.positions),)
+            out = restrict_gradient(sc, features(g), lambda m: selection.T @ m @ selection, source.positions)
+            return (replace(out, along=None if structured(g.along) else INDEPENDENT,
+                            lost=out.lost if len(set(selected)) == len(selected) else lost.unmapped(out.lost)),)
         return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
-                        positions=len(selected), rms=source.rms * math.sqrt(scale))
+                        positions=len(selected), rms=source.rms * math.sqrt(scale), structured=True,
+                        along=None if structured(source.along) else source.along)
+
+    def _lost_order(self, op, ctx):
+        """Output row indices in input order, for a regroup or axis permutation preserving row spans."""
+        from ..lost import supported
+        before, after = op.inputs[0].dims, op.output.dims
+        fixed = [i for i, d in enumerate(before) if not d.size.powers]
+        shape = tuple(ctx.size(before[i]) for i in fixed)
+        rows = math.prod(shape)
+        if not supported(rows):
+            return None
+        if op.attrs.get("physical_identity"):
+            return np.arange(rows) if before == after else None
+        if "order" in op.attrs:
+            permutation = self._feature_order(op)
+            if permutation is None or any(bool(before[i].size.powers) != bool(d.size.powers)
+                                          for i, d in zip(permutation, after)):
+                return None
+            axes = tuple(fixed.index(i) for i in permutation if i in fixed)
+            return np.argsort(np.arange(rows).reshape(shape).transpose(axes).ravel())
+        if {"physical_shape", "physical_index", "slice"} & set(op.attrs):
+            return None
+
+        def runs(dims):
+            blocks = []
+            for d in dims:
+                grows, extent = bool(d.size.powers), d.size if d.size.powers else ctx.size(d)
+                if not grows and extent == 1:
+                    continue
+                if blocks and blocks[-1][0] == grows:
+                    _, previous = blocks.pop()
+                    extent = previous + extent if grows else previous * extent
+                blocks.append((grows, extent))
+            return blocks
+
+        return np.arange(rows) if runs(before) == runs(after) else None
 
     def _kept_features(self, op, sc) -> np.ndarray | None:
         """Which input features (row-major) a selection keeps, as `run` selects them; None: every one, in order."""

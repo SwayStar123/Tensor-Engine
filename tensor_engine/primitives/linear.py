@@ -631,8 +631,9 @@ class Linear(Primitive):
     # ----- the infinite-width limit --------------------------------------------------------------------------------
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from .. import lost
         from ..init_law import InitLaw
-        from ..along import INDEPENDENT, structured
+        from ..along import Along, INDEPENDENT, fixed_dims, fixed_size, structured
         from ..step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, PointMass, GradientLaw, StepRule, dense_columns,
                                       mixed_gaussian, scaled, union_mass, varies, with_profile)
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
@@ -643,15 +644,24 @@ class Linear(Primitive):
         rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
         stored = stored_std(op, ctx)
         copies = ctx.numel(op.inputs[0].dims) // fan_in          # the uncontracted (prefix) coordinates
+        fixed_output = not any(d.size.powers for d in op.output.dims)
+        carries_rows = not fixed_dims(summed_side(op)) and not fixed_dims(p.out_dims)
+        fixed_rows = fixed_size(op.inputs[0].dims, ctx)
 
         def backward(g):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
             # outputs); a one-hot input has no gradient
             if selects:
-                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None, along=INDEPENDENT, radial=1.0),)
+                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None, along=INDEPENDENT,
+                                lost=lost.Lost()),)
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
             mixed = mixed_gaussian(sc, op.inputs[0], g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in,
                                    orthogonal_rows)
+            if fixed_output:
+                mixed = replace(mixed, lost=lost.Lost())
+            elif carries_rows:
+                # A fresh W sends W.T y back to x's span with the same factor as the base RMS.
+                mixed = replace(mixed, along=g.along, lost=g.lost if lost.supported(fixed_rows) else None)
             if sc.reads(op.inputs[0], mixed):
                 sc.state(BACKWARD_CLT_CONSTANT)
             if g.profile is None:
@@ -690,9 +700,15 @@ class Linear(Primitive):
         atoms = [a for a in (None if x.atom is None else replace(x.atom, mass=x.atom.mass ** fan_in), x.row_atom)
                  if a is not None]
         row_atom = PointMass(union_mass(atoms), zero=all(a.zero for a in atoms)) if atoms else None
+        along = None if carried and structured(x.along) else INDEPENDENT
+        if carries_rows and fixed_rows > 1:
+            if x.along is None or x.along.mean is None or not lost.supported(fixed_rows):
+                along = None
+            elif x.along.mean != 0.0 or x.along.cov is not None:
+                along = Along(0.0, x.along.second(fixed_rows))
         return StepRule(backward, gradient=gradient, inherit=True,
                         row=GAUSSIAN_ROWS if fixed and independent else SCALED_ROWS if scaled_rows else None,
-                        structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
+                        structured=True, along=along,
                         gated=True if per_use else None, atom=None, row_atom=row_atom)
 
     def _row_profile(self, op, profile, copies, rows):

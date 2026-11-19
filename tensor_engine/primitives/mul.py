@@ -159,7 +159,10 @@ class Mul(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import elementwise_size, product
+        import numpy as np
+
+        from .. import lost
+        from ..along import elementwise_size, fixed_size, product
         from ..step_constants import StepRule, product_stat
         from ..use_kernels import Uses
         a, b = xs
@@ -170,13 +173,18 @@ class Mul(Primitive):
         size = elementwise_size(op, (a.along, b.along), sc.ctx)
 
         def backward(g):
-            # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other.
-            # (g o b) . a = g . y with E y^2 = E a^2 E b^2: each factor's gradient keeps g's radial share exactly, its
-            # lost direction y o b (oblique)
-            radial = {"radial": 1.0, "oblique": False} if g.radial == 1.0 else {"radial": g.radial, "oblique": True}
             gsize = elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
-            return tuple(replace(product_stat(sc, to, g, other), along=product(g.along, other.along, gsize), **radial)
-                         for to, other in zip(op.inputs, (b, a)))
+            rows = fixed_size(op.output.dims, sc.ctx) if g.lost is not None and not g.lost.empty else 0
+            out = []
+            for to, other in zip(op.inputs, (b, a)):
+                moments = lost.unmapped(g.lost)
+                if rows and lost.supported(rows) and (
+                        rows == 1 or other.along is not None and other.along.mean is not None):
+                    second = np.ones((1, 1)) if rows == 1 else other.along.second(rows)
+                    moments = lost.transformed(g.lost, rows, lambda m: m * second[:, :, None, None] * second)
+                out.append(replace(product_stat(sc, to, g, other), along=product(g.along, other.along, gsize),
+                                   lost=moments))
+            return tuple(out)
         # E|ab| = E|a| E|b|
         return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
                         along=product(a.along, b.along, size))

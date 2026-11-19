@@ -131,26 +131,14 @@ def sum_rms(parts: list[tuple[Along, float]]) -> float:
     return math.sqrt(sum(r * r * (1.0 - a.mean ** 2) for a, r in parts) + mean ** 2)
 
 
-def summand_cosines(parts: list[tuple[Along | None, float]]) -> list[tuple[float | None, bool]]:
-    """(cos^2, oblique) between each independent summand x_i of y = sum x_i and y, per coordinate (each part: its along
-    and RMS): cos^2 = (E x_i^2 + E x_i (E y - E x_i))^2 / (E x_i^2 E y^2), the cross term from the derived means
-    (ms_i / ms_y where at most one summand may have a nonzero mean: no cross term); ``oblique`` where the cross term is
-    nonzero, so y's direction is not x_i's plus an orthogonal part. cos^2 None where a cross term is not derived."""
-    from .errors import FirstStepRefused
-    means = [None if a is None else a.mean for a, _ in parts]
-    if sum(m is None or m != 0.0 for m in means) <= 1:
+def summand_projections(parts: list[tuple[Along | None, float]]) -> list[float | None]:
+    """Squared RMS ratios for projecting onto independent summands with no cross term of means."""
+    means = [0.0 if r == 0.0 else None if a is None or a.mean is None else a.mean * r for a, r in parts]
+    if sum(m != 0.0 for m in means) <= 1:
         ms = sum(r * r for _, r in parts)
-        return [(r * r / ms if ms > 0 else 0.0, False) for _, r in parts]
+        return [r * r / ms if ms > 0 else 0.0 for _, r in parts]
     if None in means:
-        return [(None, False)] * len(parts)
-    total = sum(m * r for m, (_, r) in zip(means, parts))
-    ms = sum_rms(parts) ** 2
-    out = []
-    for m, (_, r) in zip(means, parts):
-        cross = m * r * (total - m * r)
-        cosine = (r * r + cross) ** 2 / (r * r * ms) if r > 0 and ms > 0 else 0.0
-        if cosine > 1.0 + 1e-9:         # Cauchy-Schwarz: a correlation of independent summands with their sum
-            raise FirstStepRefused(f"a summand's squared cosine with its sum is {cosine:.6g} > 1: the summands' "
-                                   "derived moments are inconsistent")
-        out.append((min(cosine, 1.0), cross != 0.0))
-    return out
+        return [None] * len(parts)
+    ms = sum_rms([(a, r) for a, r in parts if r > 0]) ** 2
+    total = sum(means)
+    return [None if m * (total - m) else r * r / ms if ms > 0 else 0.0 for (_, r), m in zip(parts, means)]
