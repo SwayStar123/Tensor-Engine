@@ -429,11 +429,11 @@ def test_balanced_on_a_stored_transposed_table_normalises_its_rows():
 def test_frontier_assignments_derive_and_run():
     """Moonlight (RMS-matched Muon hidden, AdamW elsewhere) and DeepSeek-V4.1-Flash (RMS-matched Muon 0.18 hidden,
     balanced embedding and head) derive on the test transformer and train a few steps."""
-    from tests.test_calculus import _tiny_model, _train
+    from tests.test_calculus import _tiny_model, _tiny_setup, _train
     from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     for assignment in (MOONLIGHT, DEEPSEEK_V41):
-        graph, model = _tiny_model(assignment)
+        model = _tiny_model(*_tiny_setup(assignment))
         groups = param_groups(model, 1e-2, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
         names = {g["name"].rsplit("__", 1)[0]: g["transform"] for g in groups}
         assert names["W_q__0".rsplit("__", 1)[0]].name == "muon_rms"
