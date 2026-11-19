@@ -20,6 +20,7 @@ from tensor_engine import ADAM, SGD, Graph, derive_for
 from tensor_engine import step_constants
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
+from tensor_engine.lost import Projection
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
@@ -46,14 +47,18 @@ def concentrated(monkeypatch):
 
 def projected_twice(monkeypatch):
     """Mutant: a norm's signal forgets that the norm after it removed its radial part."""
-    monkeypatch.setattr(Norm, "_lost_shares", lambda self, op, g, sigma, gram, groups: g.lost.kept)
+    def shares(projection):
+        sigma = projection.lost.covariance(projection.sigma)
+        base = sigma @ projection.unit.reshape(-1, *projection.gram.shape)
+        return np.einsum("gi,gi->g", projection.z, base.reshape(projection.z.shape))
+    monkeypatch.setattr(Projection, "shares", shares)
 
 
 def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0):
     """The rule's ms(dx) / ms(u) for unit-RMS input entries."""
     graph = Graph()
     op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind, eps=eps).producer
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: n), state=stated.append)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: n), state=stated.append, layer=0)
     return Norm().first_step(op, [Stat(1.0, row=row)], None, sc).backward(Stat(1.0))[0].rms ** 2
 
 
@@ -139,7 +144,7 @@ def test_a_norm_with_eps_near_its_mean_square_does_not_fix_its_output_statistic(
     graph = Graph()
     d = graph.dim("d", width=1)
     stated, rows, removed = [], {}, {}
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=stated.append)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=stated.append, layer=0)
     for eps in (1.0, 1e-6):
         op = graph.norm(graph.input(f"x{eps}", d), f"n{eps}", gain=False, eps=eps).producer
         rule = Norm().first_step(op, [Stat(1.0, row=GAUSSIAN_ROWS)], None, sc)

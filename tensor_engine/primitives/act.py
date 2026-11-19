@@ -424,7 +424,7 @@ class Act(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..along import fixed_size
-        from ..lost import unmapped
+        from ..lost import scaled, unmapped
         from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
                                  act_kurtosis, act_moment)
         from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
@@ -436,13 +436,14 @@ class Act(Primitive):
             # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2); the correlation of two uses' gradients is multiplied by that of
             # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
             moments = unmapped(g.lost)
+            derivative_rms = act_derivative_rms(fn, r)
             if activation.preserves_values:
-                moments = g.lost
+                moments = scaled(g.lost, derivative_rms)
             elif (g.lost is not None and not g.lost.empty and activation.scale == "homogeneous"
                   and fixed_size(op.output.dims, sc.ctx) == 1):
                 # Euler's identity carries only the own-row overlap.
-                moments = replace(g.lost, own_only=True)
-            return (replace(mapped_signal(sc, g, z, hd, act_derivative_rms(fn, r), g.abs * act_derivative_abs(fn, r),
+                moments = replace(scaled(g.lost, derivative_rms), own_only=True)
+            return (replace(mapped_signal(sc, g, z, hd, derivative_rms, g.abs * act_derivative_abs(fn, r),
                                           g.kurt * act_derivative_kurtosis(fn, r)),
                             shared_scale=g.shared_scale if activation.preserves_values else (),
                             along=_derivative_along(hd, correlation, g.along), lost=moments),)

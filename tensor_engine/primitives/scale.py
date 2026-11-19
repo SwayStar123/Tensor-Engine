@@ -189,8 +189,12 @@ class Scale(Primitive):
         along = xs[0].along
         if f < 0 and along is not None and along.mean:
             along = replace(along, mean=-along.mean)
-        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
-                        structured=True, along=along, value=None if xs[0].value is None else f * xs[0].value)
+        def backward(g):
+            return (scaled(g, f if g.lost is not None and g.lost.stored else abs(f)),)
+
+        return StepRule(backward, abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
+                        structured=True, fixed_directions=True, along=along,
+                        value=None if xs[0].value is None else f * xs[0].value)
 
     limit_masked = True
 

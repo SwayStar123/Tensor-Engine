@@ -678,7 +678,9 @@ class Linear(Primitive):
                 if independent and not p.tied:
                     # (W^T g) . x = g . W x maps the input's own rows to the output's; every other probe upstream is
                     # W-free, along which W^T's image vanishes: the own rows carry the whole part (own-only no more)
-                    moments = g.lost if g.lost is None or g.lost.empty else replace(g.lost, own_only=False)
+                    moments = g.lost
+                    if moments is not None and not moments.empty:
+                        moments = replace(lost.scaled(moments, math.sqrt(alpha2)), own_only=False)
                     mixed = replace(mixed, along=g.along, lost=moments if lost.supported(fixed_rows) else None)
                 elif p.tied and g.lost is not None and not g.lost.empty:
                     mixed = replace(mixed, lost_reason="a tied linear weight can enter later probes")

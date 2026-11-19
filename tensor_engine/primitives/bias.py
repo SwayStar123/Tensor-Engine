@@ -295,14 +295,15 @@ class Bias(Primitive):
                                stored, coherence=sc.coherence(op, ones, g))
         if std == 0.0:                                              # claims.ADD_BACKWARD
             return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True,
-                            structured=True, along=xs[0].along, atom=xs[0].atom, row_atom=xs[0].row_atom)
+                            structured=True, fixed_directions=True, along=xs[0].along, atom=xs[0].atom,
+                            row_atom=xs[0].row_atom)
         # x plus an independent zero-mean Gaussian b shared by every use: uses mixed by energy (the constant's all
         # correlated), the kurtosis exact; E|y| a Gaussian's of the predicted RMS (exact for a Gaussian or zero x, else
         # read as `add` reads a sum); entries independent along fixed axes where x's are, x's mean diluted
         b = Stat(abs(std), 1.0, uses=sc.constant_uses(positions), positions=positions)
         projections = summand_projections([(xs[0].along, xs[0].rms), (Along(0.0), abs(std))])
         return StepRule(lambda g: summand_gradients(g, projections, sc, op.inputs, (op,), values=(xs[0], b))[:1],
-                        gradient=gradient,
+                        gradient=gradient, fixed_directions=True,
                         kurt=sum_kurtosis(xs[0], b), uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]),
                         structured=True, along=_random_bias_along(op, xs[0], std, ctx),
                         **raised(xs[0], std * std))     # by the init's mean square

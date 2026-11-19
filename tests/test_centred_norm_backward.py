@@ -127,7 +127,7 @@ def first_step_coefficient(graph, h):
     law: m read at its mean)."""
     op = next(op for op in graph.ops if op.kind == "norm")
     context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: h.shape[-1], multiplier=lambda op: 1.0,
-                                                  init_scale=lambda op: 1.0), state=lambda assumption: None)
+                                                  init_scale=lambda op: 1.0), state=lambda assumption: None, layer=0)
     rule = Norm().first_step(op, [Stat(h.pow(2).mean().sqrt().item())], None, context)
     return rule.backward(Stat(1.0))[0].rms ** 2
 

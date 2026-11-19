@@ -231,9 +231,9 @@ class Dropout(Primitive):
             if q != 1 and g.lost is not None and not g.lost.empty and not g.lost.own_only:
                 pair = np.full((rows, rows), q)
                 np.fill_diagonal(pair, q + (1.0 - q))
-                moments = lost.transformed(g.lost, lambda a: a * pair[:, :, None, None] * pair)
+                moments = lost.transformed(g.lost, lambda a: a * (pair / math.sqrt(q)))
                 if moments.deficit is not None:
-                    moments = replace(moments, deficit=moments.deficit * pair)
+                    moments = replace(moments, deficit=moments.deficit * (pair / q))
             return (replace(masked(g), along=along(g.along), lost=moments),)
         return StepRule(backward, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
                         structured=True, along=along(x.along),

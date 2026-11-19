@@ -1828,7 +1828,8 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
     with caller_mode():
         assert Gain().predict(op, [(1.0, 0.0)], ctx)[0] == reference.item()
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None, loss_energy=1.0, loss_rows=1, state=lambda assumption: None)
+                         coherence=lambda op, x, g: None, loss_energy=1.0, loss_rows=1, state=lambda assumption: None,
+                         layer=0)
     with caller_mode():
         law = Gain().first_step(op, [Stat(1.0)], (reference.item(), 0.0), sc).gradient(Stat(1.0))
     # The map sees the effective value 1 * 3, while its stored parameter still contributes through the multiplier.

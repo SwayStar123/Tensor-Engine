@@ -7,9 +7,9 @@ carrying per-use factors (`Stat.gated`) is read conditioned on their fixed-size 
 * Forward: each op's init statistics (RMS, cross-position correlation: `Primitive.predict`; mean absolute value and the
   rest of its first-step rule: `Primitive.first_step`) from its inputs'.
 * Backward: the mean square of every gradient from the loss (cross-entropy at the logits: `constants.cross_entropy_gradient_ms`)
-  back through each op's `StepRule.backward`; gradients of a tensor read by several ops add in mean square (their
-  base paths are uncorrelated at init, with distinct lost origins uncorrelated across independent paths). A feature
-  slice's zero padding gives its gradient a per-coordinate scale fixed across
+  back through each op's `StepRule.backward`. Base covariances add at a merge (base paths are uncorrelated at init,
+  with coefficients created on different paths uncorrelated when the paths are otherwise independent).
+  A feature slice's zero padding gives its gradient a per-coordinate scale fixed across
   uses (`Stat.profile`), which the gradient law reads per row.
 * Parameter: each parameter use reports the law of its summed gradient (`GradientLaw`: G_ij = k Sum_u delta_ui x_uj over K
   uses, Gaussian given the forward values), and its transform (`Transform.first_step`) the first-order gain
@@ -204,6 +204,16 @@ class Stat:
     shared_scale: tuple[SharedScale, ...] = ()     # independent gradient scale factors shared along fixed axes
 
     @property
+    def base_ms(self) -> float:
+        return self.rms ** 2 + (0.0 if self.lost is None else self.lost.removed_ms)
+
+    def stored_second(self, size: int) -> np.ndarray:
+        second = self.along.second(size)
+        if self.lost is not None and self.lost.stored:
+            return self.lost.covariance(self.base_ms * second) / self.rms ** 2
+        return second
+
+    @property
     def abs(self) -> float:
         """E|x|: given, else that of a Gaussian of this RMS."""
         return sign_mean() * self.rms if self.abs_mean is None else self.abs_mean
@@ -232,8 +242,8 @@ def with_profile(stat: Stat, ms: np.ndarray) -> Stat:
         return replace(stat, rms=0.0, abs_mean=0.0, profile=None, lost=lost.Lost())
     profile = np.asarray(ms, dtype=float) / mean
     flat = np.allclose(profile, 1.0, rtol=0.0, atol=1e-12)
-    return replace(scaled(stat, math.sqrt(mean)), profile=None if flat else profile,
-                   lost=stat.lost if flat else lost.unmapped(stat.lost))
+    out = scaled(stat, math.sqrt(mean))
+    return replace(out, profile=None if flat else profile, lost=out.lost if flat else lost.unmapped(out.lost))
 
 
 def summand_gradients(g: Stat, projections: Sequence[float | None], sc: "StepContext",
@@ -241,7 +251,7 @@ def summand_gradients(g: Stat, projections: Sequence[float | None], sc: "StepCon
     """Keep each summand's component of the probe when the other components can be dropped."""
     from .provenance import fresh_sum
 
-    if g.lost is None or g.lost.empty:
+    if g.lost is None or g.lost.empty or g.lost.stored:
         return (g,) * len(projections)
     active = tuple(part for part, scale2 in zip(summands, projections) if part and scale2 != 0.0)
     if len(active) > 1:
@@ -260,8 +270,10 @@ def summand_gradients(g: Stat, projections: Sequence[float | None], sc: "StepCon
             return replace(g, lost=None, lost_reason="a zero-valued summand row has no direction")
         if scale2 == 1.0:
             return g
-        moments = None if scale2 is None or g.lost.own_only else lost.transformed(g.lost, lambda a: scale2 * a)
-        return replace(g, lost=moments)
+        if scale2 is None or g.lost.own_only:
+            return replace(g, lost=None)
+        ratio = math.sqrt(scale2)
+        return replace(g, lost=lost.transformed(g.lost, lambda a: ratio * a))
 
     return tuple(map(project, projections, values, summands))
 
@@ -285,11 +297,11 @@ def sum_kurtosis(a: Stat, b: Stat) -> float:
 
 
 def scaled(stat: Stat, factor: float) -> Stat:
-    """``stat`` times a constant factor: RMS, mean absolute value and atom floor scale, the kurtosis and the
-    correlations and unit-RMS lost moments do not."""
+    """Scale the signal and its absolute moments."""
     atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor)
              for k, a in (("atom", stat.atom), ("row_atom", stat.row_atom))}
-    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs, **atoms)
+    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs,
+                   lost=lost.scaled(stat.lost, factor), **atoms)
 
 
 def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
@@ -346,7 +358,8 @@ def restrict_gradient(sc: "StepContext", g: Stat, f: Callable[[np.ndarray], np.n
         return replace(g, rms=0.0, uses=None, loss_kernel=None, positions=positions, score_rows=None)
     part = Uses(within / scale, across / scale)
     kernel = Uses(f(g.loss_kernel.within) / scale, f(g.loss_kernel.across_matrix) / scale) if g.loss_kernel else None
-    return replace(g, rms=g.rms * math.sqrt(scale), rho=part.mean, rho_across=part.across_mean, uses=part,
+    gain = math.sqrt(scale)
+    return replace(g, rms=g.rms * gain, lost=lost.scaled(g.lost, gain), rho=part.mean, rho_across=part.across_mean, uses=part,
                    loss_kernel=kernel, positions=positions, score_rows=None)
 
 
@@ -783,7 +796,8 @@ POPULATION_GRADIENT = Stated(
     "gain means carry the retained amplitude along the output's whole direction")
 
 
-def gain_population(sc, op, g: Stat, along: Along | None, energy: float, multiplier: float) -> float:
+def gain_population(sc, op, g: Stat, along: Along | None, energy: float, multiplier: float,
+                    *, value: np.ndarray | None = None) -> float:
     """The population signal follows the gain output's whole energy direction."""
     from .primitives.base import UnsupportedFirstStepError
 
@@ -792,17 +806,22 @@ def gain_population(sc, op, g: Stat, along: Along | None, energy: float, multipl
     if g.lost is not None:
         if g.lost.empty:
             return population_gradient(sc, g, energy, multiplier)
-        rows = g.lost.cross.shape[0]
-        if rows == 1 or (along is not None and along.mean is not None and g.along is not None
-                         and not g.lost.own_only):
+        rows, probes = g.lost.psi.shape[1:]
+        if g.lost.stored and rows > 1 and value is not None and len(value) == rows and g.along is not None:
+            base = g.base_ms * (value @ Along(0.0, g.along.cov).second(rows) @ value)
+            if base > 0.0:
+                cross, _ = lost.row_terms(g.lost, np.ones((1, 1)))
+                return population_gradient(sc, g, energy * (1 - (value @ cross @ value) / base), multiplier)
+        if rows == probes and (rows == 1 or (along is not None and along.mean is not None and g.along is not None
+                                            and not g.lost.own_only)):
             one = np.ones((rows, 1))
             gram = one if rows == 1 else along.second(rows)
             base = one if rows == 1 else Along(0.0, g.along.cov).second(rows)
-            projection = lost.Projection(g.lost, base, gram, one)
+            projection = lost.Projection(g.lost, g.base_ms * base, gram, one)
             unprojected = projection.base_shares().item()
             if unprojected > 0.0:
-                share = projection.shares().item()
-                return population_gradient(sc, g, energy * math.sqrt(share / unprojected), multiplier)
+                amplitude = projection.amplitude()
+                return population_gradient(sc, g, energy * amplitude, multiplier)
     raise UnsupportedFirstStepError(op.kind, op, "lost directions for its population gradient are not derived "
                                     f"({g.lost_reason or 'missing whole-direction moments'})")
 
@@ -980,7 +999,7 @@ class StepRule:
     # the rule derives its output's `Stat.along` (``along``) and its backward's along and lost moments; otherwise an output or
     # input gradient is independent along its fixed axes where all it is computed from is, and not derived else
     structured: bool = False
-    fixed_directions: bool = False      # transports the one-row direction of an entirely fixed-size tensor
+    fixed_directions: bool = False      # carries lost moments on fixed-size tensors
     along: Along | None = None
     gated: bool | None = None           # its output's `Stat.gated` (None: any input's)
     random_gram: bool | None = None     # its output's `Stat.random_gram` (None: any input's)
@@ -1009,6 +1028,7 @@ class StepContext:
     facts: object = None                                # the graph's `measurable.Facts` (`Primitive.certificates`)
     provenance: object = None
     fresh_sums: dict[tuple[tuple[Tensor | Op, ...], ...], bool] = field(default_factory=dict, repr=False, compare=False)
+    layer: int = 0
 
     def state(self, assumption: Stated) -> None:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
@@ -1795,7 +1815,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
              latent) -> _Composition:
     """The forward statistics, the backward sweep and every parameter use's gradient law (`step_constants`), the per-use
     latent's sources set to its values and the ops on its values executed (``latent``: `latent.Latent`, None: none)."""
-    from .latent import row_origin
+    from .latent import _fixed_lost, row_origin
     from .primitives import of
     graph, ctx = model.graph, sc.ctx
     inputs = {t: (_correlated(replace(input_stats[t.name], positions=_input_positions(t, sc)))
@@ -1807,6 +1827,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     forward: dict[str, list[Stat]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for iid, (op, layer, ins) in enumerate(instances):
+        sc.layer = layer
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
         row = model.own_rows.get(op.output.name)
         if row is not None:
@@ -1850,7 +1871,10 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
         totals: list[Stat] = []
         for iid in range(len(instances) - 1, -1, -1):
             op, layer, ins = instances[iid]
-            g = _total(grads[iid])
+            parts, value = grads[iid], stats[iid]
+            if len(parts) > 1 and value.value is not None and any(p.lost is not None and p.lost.stored for p in parts):
+                parts = [_fixed_lost(op, p, value.value) for p in parts]
+            g = _total(parts, value, ctx.numel(op.output.dims))
             totals.append(g)
             if g.rms == 0.0:
                 continue
@@ -1858,7 +1882,10 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             incoming = g
             if (not rule.fixed_directions and not any(d.size.powers for d in op.output.dims)
                     and lost.unmapped(g.lost) is None):
-                incoming = replace(g, lost=lost.Lost())
+                along = g.along
+                if g.lost is not None and g.lost.stored and along is not None:
+                    _, along = of_second(g.stored_second(ctx.numel(op.output.dims)), 0.0)
+                incoming = replace(g, along=along, lost=lost.Lost())
             backward = rule.backward(incoming) if g.profile is None else _profiled(op, incoming, rule, sc)
             for t, i, gi in zip(op.inputs, ins, backward):
                 if i is not None:
@@ -1871,7 +1898,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                         gi = replace(gi, lost=None)
                     elif not rule.structured:
                         gi = replace(gi, lost=lost.unmapped(incoming.lost))
-                    if gi.lost is not None and not gi.lost.empty:
+                    if gi.lost is not None and not gi.lost.empty and not gi.lost.stored:
                         x = stats[i]
                         if x.rms == 0.0 or growing and has_zero_rows(x):
                             gi = replace(gi, lost=None, lost_reason="a zero-valued row has no direction")
@@ -1932,7 +1959,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                                       "prediction metadata; its consumers reconstruct unscaled moments")
         original = rule
         rule = replace(rule,
-                       backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),
+                       backward=lambda g, r=original, f=factor: r.backward(
+                           scaled(g, f if g.lost is not None and g.lost.stored else abs(f))),
                        gradient=None if original.gradient is None else
                        lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
                        abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,
@@ -2063,7 +2091,7 @@ def _correlated(stat: Stat) -> Stat:
     return replace(stat, rho=stat.uses.mean, rho_across=stat.uses.across_mean)
 
 
-def _total(parts: list[Stat]) -> Stat:
+def _total(parts: list[Stat], value: Stat | None = None, features: float = 1.0) -> Stat:
     """Merge independent path moments and their readout anisotropy."""
     if not parts:
         return Stat(0.0)
@@ -2102,14 +2130,23 @@ def _total(parts: list[Stat]) -> Stat:
     moments = None
     reason = next((p.lost_reason for p in active_parts if p.lost is None and p.lost_reason), None)
     base_weights = w
+    merged_ms = total
     if all(p.lost is not None for p in active_parts):
-        base_energy = [e / p.lost.kept for p, e in active]
+        base_energy = [p.base_ms for p in active_parts]
         base_total = sum(base_energy)
-        base_weights = [e / base_total for e in base_energy]
-        moments = lost.merged([p.lost for p in active_parts], base_weights)
-        if moments is None:
-            reason = "merged gradient paths share a normalisation coefficient"
-    out = Stat(math.sqrt(total), sum(wi * p.rho for wi, p in zip(w, active_parts)), None, 3.0,
+        if base_total > 0.0:
+            base_weights = [e / base_total for e in base_energy]
+        keyed = [p.lost for p in active_parts if not p.lost.empty]
+        gram, rows = None, 1
+        if keyed and value is not None:
+            rows, probes = keyed[0].psi.shape[1:]
+            if probes == 1:
+                gram = np.ones((1, 1))
+            elif value.along is not None and value.along.mean is not None:
+                gram = value.along.second(probes)
+        moments = lost.merged(keyed, gram, features / rows)
+        merged_ms = base_total - moments.removed_ms
+    out = Stat(math.sqrt(max(0.0, merged_ms)), sum(wi * p.rho for wi, p in zip(w, active_parts)), None, 3.0,
                sum(wi * (p.rho if p.rho_across is None else p.rho_across)
                    for wi, p in zip(w, active_parts)), uses,
                sum(wi * p.share for wi, p in zip(w, active_parts)), any(p.mixed for p in active_parts),

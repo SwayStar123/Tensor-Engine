@@ -177,11 +177,14 @@ class Gain(Primitive):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             multiplier = ctx.multiplier(op) * derivative
-            mean = gain_population(sc, op, g, x.along, uses * w * x.rms ** 2, multiplier)
+            mean = gain_population(sc, op, g, x.along, uses * w * x.rms ** 2, multiplier, value=x.value)
             return GradientLaw(rows, dense_columns(1, uses, x), multiplier, g, uses, False, x,
                                corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g), mean=mean)
         along = replace(x.along, mean=-x.along.mean) if w < 0 and x.along is not None and x.along.mean else x.along
-        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
+        def backward(g):
+            return (scaled(g, w if g.lost is not None and g.lost.stored else abs(w)),)
+
+        return StepRule(backward, gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
                         structured=True, fixed_directions=True, along=along,
                         value=None if x.value is None else w * x.value)
 

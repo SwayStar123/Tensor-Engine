@@ -219,9 +219,10 @@ class Expand(Gather, Primitive):
                 moments = lost.Lost()
             elif fixed_copies and g.lost is not None and not g.lost.empty and not coherent:
                 gather = (np.arange(size)[:, None] == entries[:, 0]).astype(float)
-                moments = lost.mapped(g.lost, gather * (g.rms / out.rms), gather)
+                moments = lost.mapped(g.lost, gather, gather)
                 if moments is not None:
-                    out = scaled(out, math.sqrt(max(0.0, moments.kept) / g.lost.kept))
+                    base = g.base_ms * (out.rms / g.rms) ** 2
+                    out = scaled(replace(out, lost=None), math.sqrt(max(0.0, base - moments.removed_ms)) / out.rms)
             out = replace(out, lost=moments)
             if copies == 1:
                 return (replace(out, shared_scale=tuple(s.remap(axis_map) for s in g.shared_scale)),)
@@ -229,6 +230,7 @@ class Expand(Gather, Primitive):
         # copies along growing axes repeat each varying entry in a group (fixed-size inputs: their per-use mean square
         # scales every copy), so its statistic does not concentrate (`Stat.gated`, conservatively)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
+                        fixed_directions=projects,
                         gated=True if copied and varies(xs[0]) else None, atom=xs[0].atom,
                         value=values[entries[:, 0]] if values is not None else None,
                         row_atom=xs[0].row_atom)
@@ -261,7 +263,7 @@ class Expand(Gather, Primitive):
 def _projected(op, g, values, entries, size: int, copies: float):
     """Read the gradient against the constant direction in each row, then sum fixed copies."""
     from ..along import cancelled, of_second
-    from ..lost import Lost, supported
+    from ..lost import Lost, row_terms, stored, supported
     if (g.lost is None or g.lost.own_only or g.along is None or entries is None
             or entries.shape[1] != 1 or not supported(len(entries))):
         raise UnsupportedFirstStepError(op.kind, op, "a gradient whose lost directions for the sum over growing "
@@ -277,16 +279,23 @@ def _projected(op, g, values, entries, size: int, copies: float):
     if ms == 0.0:
         raise UnsupportedFirstStepError(op.kind, op, "a zero-valued copy has no direction for the constant probe")
     second = np.outer(c, c) / ms
-    base = Along(0.0, g.along.cov).second(rows)
-    cross, self_ = (0.0 if a is None else np.einsum("fqsp,qp->fs", a, second)
-                   for a in (g.lost.cross, g.lost.self_))
-    cov = base - cross - np.transpose(cross) + self_
-    terms = np.abs(base) + np.abs(cross) + np.abs(np.transpose(cross)) + np.abs(self_)
+    base = g.base_ms * Along(0.0, g.along.cov).second(rows)
+    cross, square = row_terms(g.lost, second)
+    cov = base - cross - cross.T + square
+    cross_bound, square_bound = row_terms(g.lost, second, absolute=True)
+    terms = np.abs(base) + cross_bound + cross_bound.T + square_bound
     magnitudes = np.einsum("ij,ij->i", gather @ terms, gather)
-    cov = cancelled(gather @ cov @ gather.T, magnitudes, rows * rows + 3)
+    cov = cancelled(gather @ cov @ gather.T, magnitudes, 3 * rows + len(g.lost.keys) * (rows + 1) + 3)
     per, along = of_second(cov, 0.0)
     growing = copies * size / rows
-    return replace(g, rms=g.rms * math.sqrt(growing * per / g.lost.kept), along=along, lost=Lost())
+    moments = Lost()
+    if per > 0.0:
+        left, right = math.sqrt(growing) * gather, c[:, None] / math.sqrt(ms)
+        sigma = gather @ base @ gather.T
+        moments = stored(g.lost, lambda a: left @ a @ right, growing * sigma, growing * cov)
+        if moments is not None and not moments.empty:
+            _, along = of_second(sigma, 0.0)
+    return replace(g, rms=math.sqrt(growing * per), along=along, lost=moments)
 
 
 def _fixed_map(op, ctx) -> np.ndarray | None:

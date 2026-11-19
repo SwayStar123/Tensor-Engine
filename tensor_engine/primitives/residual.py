@@ -427,13 +427,15 @@ class Residual(Primitive):
         projections = summand_projections([(x.along, x.rms) for x in (xs[0], branch)])
 
         def backward(g):
-            along = None if structured(g.along) else INDEPENDENT
+            stored = g.lost is not None and g.lost.stored
+            along = g.along if stored else None if structured(g.along) else INDEPENDENT
             stream_grad, branch_grad = summand_gradients(replace(g, along=along), projections, sc,
                                                         op.inputs[:1], op.inputs[1:], values=(xs[0], branch))
-            return stream_grad, scaled(branch_grad, abs(a))
+            return stream_grad, scaled(branch_grad, a if stored else abs(a))
 
         along = None if any(structured(x.along) for x in xs) else Along()
-        return StepRule(backward, kurt=sum_kurtosis(xs[0], branch), uses=uses, structured=True, along=along,
+        return StepRule(backward, kurt=sum_kurtosis(xs[0], branch), uses=uses, structured=True, fixed_directions=True,
+                        along=along,
                         **sum_flags([xs[0], branch], scales, sc.ctx))
 
     def limit(self, op, model, xs, layer, name):

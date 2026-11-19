@@ -20,6 +20,7 @@ from typing import Callable, Sequence
 import numpy as np
 from scipy.special import gammaln
 
+from . import lost
 from .along import INDEPENDENT, Along, fluctuation, of_second, rounded
 from .assumptions import Stated
 from .errors import FirstStepRefused
@@ -174,16 +175,38 @@ class Latent:
                 def output(weight):
                     return run(values, weight=parameter_for_use(op, weight, multiplier))[0]
                 jacobian = torch.autograd.functional.jacobian(output, stored).reshape(len(value), -1).numpy()
-                gradient = _broadcast_gradient(op, gradient, jacobian, sc)
+                gradient = _broadcast_gradient(op, gradient, jacobian, value, sc)
 
         def backward(g: Stat) -> tuple[Stat, ...]:
+            g = _fixed_lost(op, g, value)
             cotangent = _cotangent(op, g, len(value))
-            return tuple(_through(g, cotangent, *_project_cotangent(op, cotangent, j, j0),
+            return tuple(_through(g, cotangent, j, *_project_cotangent(op, cotangent, j, j0),
                                   shared_scale=g.shared_scale if g.shared_scale and t.dims == op.output.dims
                                   and np.count_nonzero(j) == np.count_nonzero(j.diagonal()) else ())
                          for t, (j, j0) in zip(op.inputs, pairs))
         return StepRule(backward, gradient=None if gradient is None else lambda g: gradient(scaled(g, factor)),
-                        structured=True), stat
+                        structured=True, fixed_directions=True), stat
+
+
+def _fixed_lost(op, g: Stat, value: np.ndarray) -> Stat:
+    """Use the realised row to express a whole-row coefficient in stored coordinates."""
+    moments = g.lost
+    if moments is None or moments.empty or moments.stored:
+        return g
+    from .primitives.base import UnsupportedFirstStepError
+
+    norm = np.linalg.norm(value)
+    if moments.psi.shape[1:] == (1, 1) and norm and not moments.own_only and lost.supported(len(value)):
+        one = np.ones((1, 1))
+        cross, square = lost.row_terms(moments, one)
+        deficit = (2 * cross - square).item() / len(value)
+        rounding = 8 * np.finfo(float).eps * (2 * abs(cross.item()) + abs(square.item())) / len(value)
+        if abs(moments.removed_ms - deficit) <= rounding:
+            unit = (value / norm)[:, None]
+            lifted = lost.transformed(moments, lambda a: a * unit)
+            return replace(g, lost=replace(lifted, deficit=deficit * len(value) * (unit @ unit.T), stored=True))
+    raise UnsupportedFirstStepError(op.kind, op, "a fixed cotangent whose lost directions are not derived in its "
+                                    "stored coordinates")
 
 
 def _cotangent(op, g: Stat, size: int) -> np.ndarray:
@@ -191,14 +214,14 @@ def _cotangent(op, g: Stat, size: int) -> np.ndarray:
     if g.along is None or g.along.mean != 0.0:
         raise UnsupportedFirstStepError(op.kind, op, "a cotangent on the latent's values whose covariance over "
                                         "their entries is not derived, or of nonzero mean")
-    cotangent = g.along.second(size)
+    cotangent = g.stored_second(size)
     if g.profile is not None:
         scale = np.sqrt(g.profile)
         cotangent = scale[:, None] * cotangent * scale[None, :]
     return cotangent
 
 
-def _broadcast_gradient(op, gradient, jacobian: np.ndarray, sc: StepContext):
+def _broadcast_gradient(op, gradient, jacobian: np.ndarray, value: np.ndarray, sc: StepContext):
     """One cotangent per stored entry per use, summing the copies with their conditioned covariance."""
     def law(g: Stat) -> GradientLaw:
         base = gradient(replace(g, profile=None))
@@ -206,8 +229,9 @@ def _broadcast_gradient(op, gradient, jacobian: np.ndarray, sc: StepContext):
         uses = sc.uses(op, x)
         # The executor's parameter Jacobian already includes the forward multiplier and the input.
         j = jacobian / (abs(base.multiplier) * x.rms or 1.0)
+        g = _fixed_lost(op, g, value)
         cotangent = _cotangent(op, g, len(j))
-        delta = _through(g, cotangent, *_project_cotangent(op, cotangent, j, None))
+        delta = _through(g, cotangent, j, *_project_cotangent(op, cotangent, j, None))
         return replace(base, delta=delta, x=x, uses=uses, columns=dense_columns(1, uses, x))
     return law
 
@@ -283,21 +307,30 @@ def _project_cotangent(op, cotangent: np.ndarray, jacobian: np.ndarray,
     return cov, free
 
 
-def _through(g: Stat, cotangent: np.ndarray, covariance: np.ndarray, zero: np.ndarray, shared_scale=()) -> Stat:
+def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, covariance: np.ndarray, zero: np.ndarray,
+             shared_scale=()) -> Stat:
     """``g`` (second moments ``cotangent`` over its entries, unit mean square) through a fixed Jacobian: J^T S J, its
     ``zero`` entries (`_project_cotangent`) exactly 0. Each entry's variance v_b is a scale on it, which E|.| and the kurtosis
     carry in place of the cotangent's own entries' spread u_a (as `Stat.abs` and `Stat.kurt` read a covariance's
     diagonal): E|.| by E sqrt(v) / E sqrt(u), the kurtosis by (E v^2 / (E v)^2) / E u^2."""
-    from .lost import Lost
     cov = covariance * np.outer(~zero, ~zero)
     u, v = np.clip(np.diag(cotangent), 0.0, None), np.clip(np.diag(cov), 0.0, None)
     ms = float(v.mean())
-    common = dict(profile=None, score_rows=None, key_uses=None, shared_scale=shared_scale, lost=Lost())
+    common = dict(profile=None, score_rows=None, key_uses=None, shared_scale=shared_scale)
     if ms <= 0.0:
-        return replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, **common)
+        return replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, lost=lost.Lost(), **common)
+    moments = g.lost
+    along = Along(0.0, cov / ms) if len(v) > 1 else INDEPENDENT
+    if moments is not None and not moments.empty:
+        left = jacobian.T * (~zero)[:, None]
+        if g.profile is not None:
+            left *= np.sqrt(g.profile)
+        moments = lost.mapped(moments, left, None)
+        if moments is not None:
+            _, along = of_second(left @ g.along.second(len(u)) @ left.T, 0.0)
     return replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.abs * float(np.sqrt(v).mean() / np.sqrt(u).mean()),
                    kurt=g.kurt * float((v * v).mean()) / ms ** 2 / float((u * u).mean()),
-                   along=Along(0.0, cov / ms) if len(v) > 1 else INDEPENDENT, **common)
+                   along=along, lost=moments, **common)
 
 
 def valued(value: np.ndarray, like: Stat, sc: StepContext, dims) -> Stat:
@@ -633,7 +666,7 @@ def _rows(law: GradientLaw) -> np.ndarray:
         return np.ones(1)
     if len(along.cov) not in (1, law.rows):     # one fixed entry: the rows (growing) alike
         raise FirstStepRefused(f"a gradient law of {law.rows} rows whose signal's along covers {len(along.cov)}")
-    spread = np.diag(along.second(len(along.cov)))
+    spread = np.diag(law.delta.stored_second(len(along.cov)))
     if spread.min() < -1e-12 * np.abs(spread).max():
         raise FirstStepRefused(f"a signal's row mean square {spread.min():.3g} below 0 beyond rounding")
     return np.clip(spread, 0.0, None)       # mean squares: below 0 only by their rounding (refused beyond it above)

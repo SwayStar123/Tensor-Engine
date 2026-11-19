@@ -196,11 +196,12 @@ class Mul(Primitive):
                     sigma = np.ones((1, 1)) if rows == 1 else Along(0.0, g.along.cov).second(rows)
                     base_ms = float((sigma.diagonal() * second.diagonal()).mean())
                     if base_ms > 0:
-                        pair = second / math.sqrt(base_ms * mean_square)
-                        moments = lost.transformed(g.lost, lambda m: m * pair[:, :, None, None] * pair)
+                        pair = other.rms * second / math.sqrt(mean_square)
+                        moments = lost.transformed(g.lost, lambda m: m * pair)
                         if g.lost.deficit is not None:
-                            moments = replace(moments, deficit=g.lost.deficit * second / base_ms)
-                        grad = scaled(grad, math.sqrt(max(0.0, base_ms * moments.kept) / g.lost.kept))
+                            moments = replace(moments, deficit=g.lost.deficit * second * other.rms ** 2)
+                        energy = g.base_ms * base_ms * other.rms ** 2 - moments.removed_ms
+                        grad = scaled(grad, math.sqrt(max(0.0, energy)) / grad.rms if grad.rms else 0.0)
                 out.append(replace(grad, along=product(g.along, other.along, gsize), lost=moments, lost_reason=reason))
             return tuple(out)
         # E|ab| = E|a| E|b|

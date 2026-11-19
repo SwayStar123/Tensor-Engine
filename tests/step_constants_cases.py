@@ -2207,7 +2207,7 @@ def test_layer_norm_first_step_uses_centring_and_recorded_epsilon():
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.step_constants import Stat
     context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8, multiplier=lambda op: 1.0,
-                                                  init_scale=lambda op: 1.0), state=lambda assumption: None)
+                                                  init_scale=lambda op: 1.0), state=lambda assumption: None, layer=0)
     x = Stat(2.0, row=GAUSSIAN_ROWS)
 
     def expected(dof, removed):     # E (1 - removed(t)) / (m + eps) over m = 4 chi^2_dof / 8 (Gaussian entries)
@@ -2230,7 +2230,7 @@ def test_constant_rms_norm_gain_scales_prediction_and_backward():
     op = output.producer
     context = SimpleNamespace(init_scale=lambda operation: None, numel=lambda dims: 8)
     assert Norm().predict(op, [(2.0, 0.0)], context)[0] == 3.0
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=lambda assumption: None)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8), state=lambda assumption: None, layer=0)
     rule = Norm().first_step(op, [Stat(2.0, row=GAUSSIAN_ROWS)], (3.0, 0.0), sc)
     # E 1/m = 8 / 6 / 4 over 8 Gaussian entries of RMS 2, of which 7/8 passes
     assert rule.backward(Stat(1.0))[0].rms == pytest.approx(3 / 2 * math.sqrt(7 / 6))
@@ -2327,7 +2327,7 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
                           init_scale=lambda operation: 1.0)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None, loss_energy=0.0, loss_rows=1)
+                         coherence=lambda op, x, g: None, loss_energy=0.0, loss_rows=1, layer=0)
     x = torch.randn(8, dtype=torch.float64, generator=torch.Generator().manual_seed(7))
     x = x / x.square().mean().sqrt()
     gain = torch.ones(8, dtype=torch.float64, requires_grad=True)
@@ -2352,7 +2352,7 @@ def test_layer_norm_backward_centring_constant_matches_torch(width):
     graph = Graph()
     d = graph.dim("d", width=1)
     output = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=eps)
-    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: width), state=lambda assumption: None)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: width), state=lambda assumption: None, layer=0)
     rule = Norm().first_step(output.producer, [Stat(x.detach().square().mean().sqrt().item(), row=GAUSSIAN_ROWS)],
                              (1.0,), sc)
     predicted = rule.backward(Stat(1.0))[0].rms ** 2

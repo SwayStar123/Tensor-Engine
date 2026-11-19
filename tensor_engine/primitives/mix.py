@@ -146,26 +146,35 @@ def mixed_stream(sc, op, operands, w, x, source_axes, target_axes, rest: int, sc
         # Read dw against the values' rows, first expressing the output probes in those rows.
         right = None if moments.empty else weights / math.sqrt(ms)
         in_rows = lost.mapped(moments, None, right)
-        terms = lost.directed_terms(in_rows, cg, x2)
+        sigma = cg * g.base_ms
+        dw2 = lost.directed(in_rows, sigma, x2)
         size = over * targets
-        magnitudes = np.einsum("fqfq->qf", lost.directed_bound(in_rows, cg, x2)).ravel()
-        # Each of four terms has at most targets² mapping products times over² probe products per entry.
-        dw2 = cancelled(sum(terms).transpose(1, 0, 3, 2).reshape(size, size), magnitudes, 4 * size ** 2 + 3)
+        magnitudes = lost.directed_bound(moments, sigma, x2, right).T.ravel()
+        contractions = 2 * (targets + over + len(moments.keys)) + 3
+        dw2 = cancelled(dw2.transpose(1, 0, 3, 2).reshape(size, size), magnitudes, contractions)
         ms_w, dw_along = of_second(dw2, 0.0)
-        kept = moments.kept
-        dw = product_stat(sc, weights_tensor, g, scaled(x, math.sqrt(ms_w / kept)), rest)
+        dw = product_stat(sc, weights_tensor, g, scaled(x, math.sqrt(ms_w) / g.rms if g.rms else 0.0), rest)
+        dw_lost = lost.Lost()
+        if ms_w > 0.0 and not in_rows.empty:
+            gain = x.rms * math.sqrt(rest)
+            base = np.kron(x2, sigma)
+            dw_lost = lost.stored(in_rows, lambda a: gain * (a @ x2).transpose(0, 2, 1).reshape(-1, size, 1),
+                                  gain ** 2 * base, gain ** 2 * dw2)
+            if dw_lost is not None:
+                _, dw_along = of_second(base, 0.0)
         if ms_x == 0.0:
             dx_lost = lost.Lost()
         elif right is None:
             dx_lost = moments
         else:
-            dx_lost = lost.mapped(in_rows, weights / math.sqrt(ms_x), None)
-            dx = scaled(dx, math.sqrt(max(0.0, dx_lost.kept) / kept))
+            dx_lost = lost.mapped(in_rows, weights * w.rms, None)
+            energy = g.base_ms * ms_x * w.rms ** 2 - dx_lost.removed_ms
+            dx = scaled(dx, math.sqrt(max(0.0, energy)) / dx.rms if dx.rms else 0.0)
             if has_zero_rows(x):
                 dx_lost = None
                 dx = replace(dx, lost_reason="a zero-valued source row has no direction")
-        return (replace(scaled(dw, abs(scale)), along=dw_along, lost=lost.Lost()),
-                replace(scaled(dx, abs(scale)), along=dx_along, lost=dx_lost))
+        return (scaled(replace(dw, along=dw_along, lost=dw_lost), abs(scale)),
+                scaled(replace(dx, along=dx_along, lost=dx_lost), abs(scale)))
     return out, backward
 
 
@@ -560,7 +569,7 @@ class Mix(Primitive):
             out, backward = mixed_stream(sc, op, op.inputs, *xs, op.attrs["over"], op.attrs["targets"],
                                          ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                            structured=True, along=out.along, gated=out.gated, atom=out.atom,
+                            structured=True, fixed_directions=True, along=out.along, gated=out.gated, atom=out.atom,
                             row_atom=out.row_atom, random_gram=xs[1].random_gram)
         if op.attrs.get("targets"):
             raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")

@@ -417,7 +417,8 @@ class HyperResidual(Primitive):
             return d_stream, d_mixing, d_write, d_branch
         # a sum: gated where a part is, an atom at 0 only where both parts have one (`Add.first_step`)
         return StepRule(backward, rms=sum_rms(along_parts), kurt=sum_kurtosis(mixed, written),
-                        uses=mix_uses(sc, parts), structured=True, along=summed(along_parts, ctx.numel(targets)),
+                        uses=mix_uses(sc, parts), structured=True, fixed_directions=True,
+                        along=summed(along_parts, ctx.numel(targets)),
                         **sum_flags([mixed, written]))
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------

@@ -551,7 +551,8 @@ class Reshape(Gather, Primitive):
                     raise self._unsupported(op, f"a gradient's coordinate profile through {sorted(moved)}: its map of "
                                                 "features is not derived")
                 moments = g.lost if same_layout or order is not None else lost.unmapped(g.lost)
-                if order is not None and not identity and moments is not None and not moments.empty:
+                if (order is not None and not identity and moments is not None and not moments.empty
+                        and (moments.stored or moments.psi.shape[1] == len(order))):
                     moments = lost.permuted(moments, order)
                 return replace(g, along=along(g.along, order), lost=moments,
                                shared_scale=tuple(s.remap(axis_map) for s in g.shared_scale) if same_layout else ())
@@ -563,7 +564,7 @@ class Reshape(Gather, Primitive):
         if "position_index" not in op.attrs:
             # Selection and regrouping preserve i.i.d. rows, but do not carry a fixed statistic's groups.
             return StepRule(lambda g: (features(g),), abs_mean=source.abs, kurt=source.kurt, inherit=True,
-                            structured=True, fixed_directions=same_layout,
+                            structured=True, fixed_directions=same_layout or order is not None,
                             along=along(source.along, forward_order), value=value,
                             row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
         axis, index = op.attrs["position_index"]
