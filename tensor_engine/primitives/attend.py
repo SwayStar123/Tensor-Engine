@@ -281,7 +281,8 @@ class Attend(Primitive):
             # the map V's input per query is its probs row: the keys (per head)
             dprobs = replace(
                 mixed_gaussian(sc, probs, g, d * g.rms ** 2 * ms_v, keys * sc.ctx.numel(probs.dims)),
-                uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap, key_uses=value_uses.within)
+                uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap,
+                key_uses=value_uses.within, key_source=v)
             raw = attend_value_covariance(law, gu.within)
             scale = float(np.diag(raw).mean())
             if scale <= 0:

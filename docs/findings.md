@@ -202,16 +202,19 @@ a + b · paired/energy (≈ 1 + r/D_eff) on the logit map's gradient energy (`po
 execution, 0.73 without it); random logits or an input not reached through Gaussian maps (a normed stream) are refused.
 Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
 source-axis offset, interpolation, normalization, or exact-zero paths. Open (todo P0.10.3; numbers and pins in the log):
-the query side on correlated operands; W_q's RMS is low, W_v's falls with T and W_k's is high (1.21); T = 16's W_v and
-W_q within-sequence kernels are 15% and 20% off the 10% budget; W_q's, W_k's and W_v's between-sequence parts at a
-skewed law or i.i.d. targets, predicted zero, are 0.46-1.46% of the kernel where pinned as not consistent with zero; the
+the query side on correlated operands at random scores; W_q's RMS is low, W_v's falls with T and W_k's is high (1.21);
+T = 16's W_v and W_q within-sequence kernels are 15% and 20% off the 10% budget; W_q's, W_k's and W_v's between-sequence
+parts at a skewed law or i.i.d. targets, predicted zero, are 0.46-1.46% of the kernel where pinned as not consistent with zero; the
 key slot's gradient (midway between the shipped 0.81 and the Gaussian-key 1.15 (z -0.9): the zero-slot rule is not
 confirmed at T = 4; its effects on W_k's RMS and on W_k's and W_v's step coherence unresolved, W_v's nearer the
 Gaussian-key reading); the mask's effect on W_v's step coherence and on W_q's RMS over eight windowed keys, and the
 query gradient's cross-row correlation on unmasked keys at i.i.d. targets, are unresolved (each rule states so where
 it fires). W_q's step coherence on fully visible rows reads none of the rows' equicorrelation: no mutant of it
-differs. The 10% / 20% budgets these are checked against are unverified: the score-row law's error has no derived
-bound. (findings log 2026-10-15, 10-29, 10-31, 11-02, 11-03, 11-04, 11-06 attention-mask entries).
+differs. For Gaussian key and value maps of one input, the query transport now includes the realised Gram pairing at
+uniform weights under an independent cotangent (same-row factor a + b m for m visible keys). At frozen random weights
+the omitted relative contribution is (a - 1) + c b, 2 <= c <= m. Random scores also respond to the Gram and add an
+O(1/head_dim) Stein term. The readout cotangent depends on the output even at uniform weights. The 10% / 20% budgets
+remain unverified, with no bound on the full error (findings log 2026-11-19 and earlier attention-mask entries).
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a

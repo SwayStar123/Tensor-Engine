@@ -40,9 +40,9 @@ from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
-from ..netsor import MatMul
 from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError,
                    backward_coherence, rescaled, stored_std, weight_gradient, weight_std)
+from .gaussian_input import covariance_moments, shared_map_input
 
 SPREAD_POOLING = Stated(
     "spread pooling",
@@ -323,7 +323,8 @@ class Pool(Primitive):
             return scale, (Uses(cov[0] / scale, cov[1] / scale) if scale > 0 else None)
 
         def silent(g, positions):
-            return replace(g, rms=0.0, uses=None, loss_kernel=None, positions=positions, score_rows=None, key_uses=None)
+            return replace(g, rms=0.0, uses=None, loss_kernel=None, positions=positions, score_rows=None, key_uses=None,
+                           key_source=None)
 
         def carried(g, unit, transport, gather, kurt, share):
             # g's covariance and loss kernel mapped onto the slots by ``transport``, gathered onto an axis
@@ -337,7 +338,7 @@ class Pool(Primitive):
             kernel = Uses(*(gather(m) / scale for m in transport(g.loss_kernel.within, g.loss_kernel.across_matrix)))
             return replace(g, rms=math.sqrt(unit * scale), abs_mean=None, kurt=kurt * g.kurt, rho=uses.mean,
                            rho_across=uses.across_mean, uses=uses, positions=len(cov[0]), loss_kernel=kernel,
-                           share=share, score_rows=None, key_uses=None)
+                           share=share, score_rows=None, key_uses=None, key_source=None)
 
         @functools.cache
         def logit_share():
@@ -536,13 +537,11 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float):
         raise UnsupportedFirstStepError("pool", op, f"values and logits of one input: {why}")
     if logit_rms != 0:
         refuse("at random logits the weights correlate with the values (their joint law is not derived)")
-    values, logits = (_linear_map(t, sc) for t in op.inputs)
-    if values is None or logits is None or values.std == 0 or not _independent(op.inputs[0], sc) or \
-            op.inputs[0].producer.inputs[0] is not op.inputs[1].producer.inputs[0] or values.matrix == logits.matrix:
+    h = shared_map_input(*op.inputs, sc, linear_right=True)
+    if h is None:
         refuse("not a Gaussian map and a linear map of one tensor (their joint law through a shared input or weight "
                "is not derived)")
-    h = op.inputs[1].producer.inputs[0]
-    a, b = _covariance_moments(h, sc, refuse)
+    a, b = covariance_moments(h, sc, refuse)
     p = keys.visible / keys.visible.sum(axis=1, keepdims=True)
     channel = np.arange(keys.visible.shape[1]) // keys.positions      # the overlap's halves read distinct channels
     energy = paired = 0.0
@@ -553,41 +552,6 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float):
             block = derivative[np.ix_(channel == half, channel == half)]
             paired += float(np.trace(block) ** 2 + (block ** 2).sum())
     return Coupling(h, a + b * paired / energy)
-
-
-def _covariance_moments(t: Tensor, sc, refuse) -> tuple[float, float]:
-    """(E(tr Sigma)^2, E tr Sigma^2) / (E tr Sigma)^2 for the per-position covariance Sigma of ``t`` given the weights:
-    an input of i.i.d. Gaussian entries (Sigma = s^2 I_n: 1, 1 / n), or a Gaussian map of d outputs of such a tensor
-    (Sigma' = W Sigma W^T: a + 2 b / d, a / d + (1 + 1 / d) b, Wishart moments)."""
-    from ..step_constants import GAUSSIAN_ROWS
-    if t.producer is None:
-        x = sc.graph_inputs.get(t)
-        if x is None or x.row != GAUSSIAN_ROWS or x.uses is not None or x.rho or x.rho_across:
-            refuse(f"{t.name} is not an input of i.i.d. Gaussian entries (its covariance's moments are not derived)")
-        return 1.0, 1.0 / sc.ctx.numel(t.dims)
-    m = _linear_map(t, sc)
-    if m is None or m.std == 0 or not _independent(t, sc):
-        refuse(f"{t.name} is not a Gaussian map (its covariance's moments are not derived)")
-    a, b = _covariance_moments(t.producer.inputs[0], sc, refuse)
-    d = sc.ctx.numel(m.out_dims)
-    return a + 2 * b / d, a / d + (1 + 1 / d) * b
-
-
-def _linear_map(t: Tensor, sc) -> MatMul | None:
-    """``t``'s producer as a matrix of i.i.d. Gaussian entries summing all its input's dims (None: another op)."""
-    from . import of
-    from .linear import Linear
-    op = t.producer
-    if op is None or op.kind != Linear.kind:
-        return None
-    m = of(op).netsor(op, sc.ctx)
-    return m if isinstance(m, MatMul) and m.fan_in_dims == op.inputs[0].dims else None
-
-
-def _independent(t: Tensor, sc) -> bool:
-    """Whether ``t``'s linear producer's weight is drawn independently of its input (`measurable`)."""
-    from ..measurable import independent_of_weight
-    return independent_of_weight(sc.facts, t.producer)
 
 
 def _sources(t: Tensor) -> set:

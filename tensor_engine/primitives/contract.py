@@ -20,6 +20,7 @@ from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, Un
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
                    unknown_value)
 from . import softmax
+from .gaussian_input import covariance_moments, shared_map_input
 from .softmax import ScoreClasses
 
 
@@ -353,8 +354,15 @@ class Contract(Primitive):
                                  "(an op between it and the softmax is not position-wise: it drops `Stat.score_classes`)")
             for statement in (rows.stated, *rows.unconfirmed):
                 sc.state(statement)
+            query = rows.query
+            if rows.uniform and rows.value_source is not None:
+                shared = shared_map_input(op.inputs[1], rows.value_source, sc)
+                if shared is not None and (moments := covariance_moments(shared, sc)) is not None:
+                    traces = rows.uniform_query_traces(*moments)
+                    query = lambda weights: weights * traces
+                    sc.state(softmax.QUERY_SHARED_INPUT)
             q = sc.uses_of(a).within
-            return (through_rows(g, 0, b, rows.query, sizes[0]),
+            return (through_rows(g, 0, b, query, sizes[0]),
                     through_rows(g, 1, a, lambda lam: rows.source(lam * q), sizes[1]))
         return StepRule(backward, positions=queries, classes=classes)
 

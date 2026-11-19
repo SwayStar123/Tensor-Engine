@@ -66,7 +66,7 @@ from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
-from .graph import DENSE, POSITION_INDEX
+from .graph import DENSE, POSITION_INDEX, Tensor
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
@@ -121,7 +121,7 @@ class Stat:
     """A tensor's statistics at init, over its entries and positions: RMS, cross-position correlation (as
     `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only), mean
     absolute value and kurtosis. Array-valued fields take no part in equality or repr. A score gradient's
-    ``score_rows`` is dropped by every rule that changes its entries, a pairwise gradient's ``key_uses`` by
+    ``score_rows`` is dropped by every rule that changes its entries, a pairwise gradient's ``key_uses`` and ``key_source`` by
     `mixed_gaussian`; a forward tensor's ``score_classes`` is set by `StepRule.classes` and passed on by
     `StepRule.inherit`."""
     rms: float
@@ -155,6 +155,8 @@ class Stat:
     # a pairwise (query, key) tensor's gradient: its covariance on the source (key) axis, unit mean diagonal, merged like
     # ``uses`` (None: no key-axis covariance carried)
     key_uses: np.ndarray | None = field(default=None, compare=False, repr=False)
+    # the value operand if a single attend formed this gradient
+    key_source: Tensor | None = field(default=None, compare=False, repr=False)
     # scores and the softmax weights read from them: their operands' position classes (`softmax.ScoreClasses`; None: one
     # law, independent keys, or dropped by an op that is not position-wise)
     score_classes: ScoreClasses | None = field(default=None, compare=False, repr=False)
@@ -274,7 +276,7 @@ def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | No
     (`haar_inv_width`), else Gaussian."""
     # the map's input gradient: coupling is read at uniform weights only, W_z zero there
     out = gaussian_read(sc, to, replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None,
-                                        along=INDEPENDENT, radial=1.0, profile=None, coupled=None))
+                                        key_source=None, along=INDEPENDENT, radial=1.0, profile=None, coupled=None))
     if fan_in is None:
         return out
     w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None

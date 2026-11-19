@@ -9974,3 +9974,14 @@ grad x width = 0.044 constant over widths 128-8192. CompleteP's reference code (
 epsilon fix) uses eps/m_N for ln_f, agreeing with the engine. Likely a table error.
 
 [Correction: the nanoGPT-mup code claim above is an external source and was not transcribed; the paper-table mismatch remains (`docs/papers/complete_d_p.md:72-79`).]
+
+## 2026-11-19 — Attention's query side drops the realised Gram pairing: exact a + b m at uniform weights
+
+For independent Gaussian key and value maps of one input with i.i.d. positions given its covariance Sigma, Isserlis
+gives E tr(J_t R J_u R) = (a + b) tr(J_t J_u) + b tr(J_t) tr(J_u) for fixed Jacobians and an independent cotangent.
+Here a = E[(tr Sigma)^2] / (E tr Sigma)^2 and b = E[tr(Sigma^2)] / (E tr Sigma)^2, as for the learned pool.
+Shipped on uniform rows, where the diagonal factor is a + b m (1 + m/n for isotropic input width n). At random scores
+the frozen-weight omission is (a - 1) + c b, 2 <= c <= m, alongside score response and an O(1/head_dim) Stein term.
+The readout dependence remains, with no bound on the combined error. Executed query gradient mean-square ratios at
+uniform weights (causal T = 4, 8 and window 3 over 8 keys, widths 8 and 32) <lead: numbers>. Uncorrected ratios
+<lead: numbers>.

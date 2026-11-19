@@ -37,8 +37,15 @@ SCORE_ROWS = Stated(
     "first-step softmax rows (`RowLaw`, `ScoreRows`): per query row, i.i.d. Gaussian scores over its visible nonzero "
     "keys at their key-centred RMS (`centred_share`) and score 0 at zero keys, rows independent; score and output "
     "gradients independent of what they multiply; the values' shared part uncentred on the query side, position powers "
-    "at their mean (findings 2026-10-24, 2026-10-31); its error has no derived bound; a rule's effect below it is "
-    "unverified")
+    "at their mean. For Gaussian key and value maps of one input the query side drops the realised Gram pairing, "
+    "a relative (a - 1) + c b with 2 <= c <= m at frozen random weights (m > 1 visible keys). The uniform factor a + b m "
+    "is derived where stated. Random scores add score response and an O(1/head_dim) Stein term. The readout cotangent "
+    "depends on the output even at uniform weights. The full error has no derived bound (findings 2026-11-19)")
+QUERY_SHARED_INPUT = Stated(
+    "uniform query realised Gram",
+    "uniform attention over independent positions given their Gaussian feature covariance, with independent Gaussian "
+    "key and value maps of one input and an independent output cotangent: within a sequence the query transport reads "
+    "E tr(J_t R J_u R) = (a + b) tr(J_t J_u) + b tr(J_t) tr(J_u) by Isserlis (findings 2026-11-19)")
 # what execution leaves unconfirmed on the rows, stated where the rows have the structure (findings 2026-11-06)
 CONSTANT_KEY_UNCONFIRMED = Stated(
     "constant-key rows unconfirmed",
@@ -232,7 +239,7 @@ def score_backward(sc, scores, rows: ScoreRows | None):
     def backward(gp):
         if rows is None:
             return (replace(mixed_gaussian(sc, scores, gp, 0.0), score_rows=None),)
-        valued = replace(rows, values=gp.key_uses)
+        valued = replace(rows, values=gp.key_uses, value_source=gp.key_source)
         return (replace(mixed_gaussian(sc, scores, gp, gp.rms ** 2 * valued.energy), score_rows=valued),)
     return backward
 
@@ -536,6 +543,8 @@ class ScoreRows:
     unit_energy: float
     values: np.ndarray | None = None    # V (None: independent values, the identity)
     classes: ScoreClasses | None = None     # the operands' classes the rows were built on (None: none noted)
+    uniform: bool = False               # all score RMSs exactly zero before rounding, without a sink
+    value_source: Tensor | None = None  # a single attend's value operand
 
     @property
     def visible(self) -> np.ndarray:
@@ -570,7 +579,7 @@ class ScoreRows:
         return self._across(v, [(k, "ji")], "tu") + self._within(v, [(k, "ji")], "tu")
 
     def query(self, weights: np.ndarray) -> np.ndarray:
-        """Cov(Sum_s dS_ts k_s, Sum_s dS_us k_s) = weights_tu tr(D_tu K) for query-row correlation ``weights``: keys and
+        """Independent reading of Cov(Sum_s dS_ts k_s, Sum_s dS_us k_s) = weights_tu tr(D_tu K): keys and
         values independent across positions at their variances, a key's times each row's `centred_share` (dS_t sums to
         zero over a row's keys). Realised key / value correlations are not read (findings 2026-10-24, 2026-10-31)."""
         n = self.visible.shape[1]
@@ -579,6 +588,17 @@ class ScoreRows:
             return weights * self._traces(v, np.eye(n))
         share = np.sqrt(self.classes.centred(self.visible))
         return weights * np.outer(share, share) * self._traces(v, np.diag(np.diag(self.classes.keys)))
+
+    def uniform_query_traces(self, a: float, b: float) -> np.ndarray:
+        """The uniform query row-pair traces including the realised Gram pairing (`QUERY_SHARED_INPUT`)."""
+        visible = self.visible.astype(float)
+        m = visible.sum(axis=1)
+        sizes = np.outer(m, m)
+        overlap = visible @ visible.T
+        # tr(J_t J_u) in terms of the visible counts and their intersection, exactly zero for singleton rows.
+        traces = overlap * (sizes - m[:, None] - m + overlap) / sizes ** 2
+        trace = (m - 1) / m ** 2
+        return (a + b) * traces + b * np.outer(trace, trace)
 
     def source(self, weights: np.ndarray) -> np.ndarray:
         """Sum_tu weights_tu D_tu: the key-axis covariance of Sum_t dS_ts q_t for weights Lambda o Q (Q: the queries'
@@ -600,7 +620,9 @@ def build_score_rows(visible: np.ndarray, score_rms, row_energy, constant: np.nd
     law = row_law(visible, score_rms, DEGREE, constant, sink)
     if not (law.visible.sum(axis=1) > (0 if sink is not None else 1)).any():
         return None
-    return ScoreRows(law, float(np.mean([_mean_row_energy(*row, sink, row_energy) for row in law.compositions])))
+    uniform = sink is None and not np.any(score_rms)
+    return ScoreRows(law, float(np.mean([_mean_row_energy(*row, sink, row_energy) for row in law.compositions])),
+                     uniform=uniform)
 
 
 @dataclass(frozen=True, eq=False)
