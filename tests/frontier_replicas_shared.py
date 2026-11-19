@@ -145,9 +145,11 @@ def shard(model, optimizer=None):
 # Under orthogonalised updates the routers' joint rule is not returned (evaluated at it, the residual streams do
 # not settle: findings 2026-10-14): each router keeps its per-axis product, named in `joint_optimality_unchecked` (by
 # its own coupled rule, or, with a vanishing built share, by its axis group's evaluation on the ray below), at which its
-# input vanishes in training where width and the experts grow together (a degenerate read, reported).
+# input vanishes in training where width and the experts grow together (a degenerate read, reported). Its selected
+# logits (`polar router rows`) are Θ(1) on each axis alone; the per-axis product of its lr envelope,
+# max(experts^-1/2 n^-1/2, granularity^1/2 n^-1), is n^-1 on experts = width, below the joint rule's n^-1/2.
 # HyperP's sphere step reads the router's rank off the trace's counts (`calculus.declared_rank`): exactly its N
-# outputs, below the width at the base, which lifts its lr by sqrt(N) and keeps its scores Θ(1).
+# outputs, below the width at the base, which keeps its selected scores Θ(1) at an lr free of N.
 ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"),
                      ("kimi_k3_residual", "muon"), ("kimi_k3", "moonlight"), ("deepseek_v41", "deepseek_v41")}
 # DUAL orthogonalises the routers as Muon does (`dual.Dual`, spectral kind): Muon's degenerate reads
