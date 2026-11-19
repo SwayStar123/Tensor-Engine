@@ -165,11 +165,13 @@ theorem shortconv_lands (hk : op.kind = "shortconv") {kz : Exp} (hkz : op.kernel
     Lands (delta op [x] [o] (some ⟨some σ, chanMu ch m, some m⟩) { ctx with channel := ch })
       (prodD A r x σ m (chanMu ch m) o) := by
   intro s
-  rcases hsh : shareOf op ctx.assumptions with _ | sh <;>
+  have ho : ∀ o : Exp, optTerm [o] = pure (some o) := fun _ => rfl
+  rcases hsh : o.bind (shareOf op ctx.assumptions) with _ | sh <;>
   by_cases hal : ctx.assumptions.activationAlignment = "aligned" <;>
   rcases hch with rfl | rfl | rfl | rfl <;> rcases o with _ | o <;>
-  simp [prodD, chanMu, delta, hk, hkz, hsh, hal, RuleSet.runDelta, eval, nth, need, evalArgs, claimTerms,
-    Gen.shortconvDelta, Gen.shortconvInitOnChange, Claims.SHORTCONV_WINDOW, combinations, Claim.exponent,
+  (try simp only [Option.bind_some] at hsh) <;>
+  simp [prodD, chanMu, delta, hk, hkz, hsh, ho, hal, RuleSet.runDelta, eval, nth, need, evalArgs, claimTerms,
+    Gen.shortconvDelta, Gen.shortconvInitOnChange, Gen.shortconvShare, Claims.SHORTCONV_WINDOW, combinations, Claim.exponent,
     Claim.termValue, actOn, actingRoutes, route, emitAll, Env.var, emit, Dom]
   all_goals first
     | (refine ⟨_, _, rfl, [], ?_⟩; simp [hkz0]; done)

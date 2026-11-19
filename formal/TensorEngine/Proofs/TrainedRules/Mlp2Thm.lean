@@ -45,7 +45,9 @@ theorem mlp2_relu_adam_trained (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (
   | 0, _ =>
     exact nodeHyp_linear_trained (op := (Mlp2.ops[0]'(by decide)).op) (ctx := (Mlp2.ops[0]'(by decide)).ctx)
       (pg := Exp.one) rfl rfl rfl rfl rfl (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-      (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) (by decide +kernel)
+      (propagationGain_all (by decide +kernel) (by decide +kernel)
+        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)))
+        (shareOf_all (by decide +kernel) (by decide +kernel))
       hr M.L1 M.X0 noChange hop.1 (fun c N ω _ => rfl) hM.hL1 rfl
   | 1, _ =>
     exact nodeHyp_biasZero_real (op := (Mlp2.ops[1]'(by decide)).op) (ctx := (Mlp2.ops[1]'(by decide)).ctx) rfl
@@ -57,7 +59,9 @@ theorem mlp2_relu_adam_trained (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (
     exact nodeHyp_linear_trained (op := (Mlp2.ops[3]'(by decide)).op) (ctx := (Mlp2.ops[3]'(by decide)).ctx)
       (pg := Mlp2.width (1/2)) rfl rfl rfl rfl rfl
       (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-      (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) (by decide +kernel)
+      (propagationGain_all (by decide +kernel) (by decide +kernel)
+        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)))
+        (shareOf_all (by decide +kernel) (by decide +kernel))
       hr M.L2 M.h1 M.dh1 hop.2.1 (fun c N ω hω => mlp2_dh1_zero M (hM.hvan N ω hω) c) hM.hL2 rfl
   | 4, _ =>
     exact nodeHyp_biasZero_real (op := (Mlp2.ops[4]'(by decide)).op) (ctx := (Mlp2.ops[4]'(by decide)).ctx) rfl
@@ -69,7 +73,9 @@ theorem mlp2_relu_adam_trained (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (
     exact nodeHyp_linear_trained (op := (Mlp2.ops[6]'(by decide)).op) (ctx := (Mlp2.ops[6]'(by decide)).ctx)
       (pg := Mlp2.width 1) rfl rfl rfl rfl rfl
       (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-      (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) (by decide +kernel)
+      (propagationGain_all (by decide +kernel) (by decide +kernel)
+        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)))
+        (shareOf_all (by decide +kernel) (by decide +kernel))
       hr M.L3 M.h2 M.dh2 hop.2.2 (fun c N ω hω => mlp2_dh2_zero M (hM.hvan N ω hω) c) hM.hL3 rfl
   | 7, _ =>
     exact nodeHyp_biasZero_real (op := (Mlp2.ops[7]'(by decide)).op) (ctx := (Mlp2.ops[7]'(by decide)).ctx) rfl

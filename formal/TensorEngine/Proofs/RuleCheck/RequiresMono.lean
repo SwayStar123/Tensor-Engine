@@ -364,6 +364,10 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
     have := kr_envStr env how
     have := kr_sumGains
     simp only [eval]; kr_tac
+  | .builtShare change => by
+    have := kr_eval env change
+    simp only [eval]; kr_tac
+    all_goals exact kr_optTerm _
   | .propagationGain fi fo share part => by
     have := kr_eval env fi
     have := kr_eval env fo

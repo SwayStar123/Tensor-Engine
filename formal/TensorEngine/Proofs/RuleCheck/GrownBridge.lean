@@ -85,10 +85,10 @@ theorem upperSum_of_prune {q : ℝ → ℝ} {ts : List Exp} (h : UpperSum A r q 
     update structure's action `Gq`, as for a live step). Instances (`WitnessGrown`): an aligned update, plain
     (`headFwdHyp`) and routed (`routedGrownDelta`); a sign update's (own terms emitted) has none. -/
 theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "linear") {st : String}
-    {rk : Option RankSetting} {gs : List Exp} {pg k : Exp} (hst : structureOf op ctx.assumptions = pure st)
+    {rk : Option RankSetting} {gs : List Exp} {k : Exp} (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
-    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
+    {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
     {qmu kk Gq qg : ℝ → ℝ} (hmu : Upper A r qmu g) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
     (h0 : Nonneg qx ∧ Nonneg qmu ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * (Gq N * (kk N * qmu N * qx N))) :
@@ -104,8 +104,8 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
       mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (nx N hN))
     cases hso : op.supportOver with
     | none =>
-      rw [delta_linear_run op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf hpg x σ (some g) none
-        none xr _ s (.inl hso)] at hd
+      rw [delta_linear_run op hk { ctx with channel := "shared" } st hst rk hrank gs hug Exp.one k hf x σ (some g) none
+        none (fun _ hd => absurd hd (by simp)) xr _ s (.inl hso)] at hd
       simp [sumOpt_none3, linearUpdates, linearInit, linearGrown, List.map_map] at hd
       obtain ⟨rfl, rfl⟩ := hd
       simp only [List.drop_length, List.map_nil, List.append_nil]
@@ -118,7 +118,7 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
     | some e =>
       obtain ⟨cgs, ogs, hcg, hog, hsplit⟩ := updateGainsPart_split hug
       rw [delta_linear_split_shared_run op hk e hso { ctx with channel := "shared" } rfl st hst rk hrank cgs ogs hcg hog
-        pg hpg k hf x σ g xr _ s] at hd
+        k hf x σ g xr _ s] at hd
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj hd)
       have hGq' : UpperSum A r Gq (cgs ++ ogs) := by
         rcases hsplit with ⟨rfl, rfl⟩ | ⟨t0, t1, rfl, rfl, rfl⟩

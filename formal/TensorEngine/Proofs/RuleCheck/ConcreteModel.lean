@@ -14,12 +14,26 @@ variable {A : Finset String} {r : String → ℝ}
 
 /-! ### from the claims to the node hypotheses, given the model's side conditions -/
 
+/-- A use with no listed size reading its whole change built has the share 1 for every change. -/
+theorem shareOf_all {op : OpInfo} {a : Assumptions}
+    (hs : a.propagation.sizes.find? (·.1 == op.outputName) = none) (hw : a.propagation.whole = true) (d : Exp) :
+    shareOf op a d = some Exp.one := by
+  simp [shareOf, hs, hw]
+
+/-- So one propagation gain serves every change there. -/
+theorem propagationGain_all {op : OpInfo} {a : Assumptions} {pg : Exp}
+    (hs : a.propagation.sizes.find? (·.1 == op.outputName) = none) (hw : a.propagation.whole = true)
+    (h : propagationGain (fans op).1 (fans op).2 (some Exp.one) = pure pg) (d : Exp) :
+    propagationGain (fans op).1 (fans op).2 (shareOf op a d) = pure pg := by
+  rw [shareOf_all hs hw]
+  exact h
+
 theorem nodeHyp_linearInit {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : Ctx} {st : String}
     {rk : Option RankSetting} {gs : List Exp} {q : Nat → ChangeQ} {qy : ChangeQ}
     (hk : op.kind = "linear") (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs)
-    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
+    (hpg : ∀ d, propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions d) = pure pg)
     (hc : LinearInitClaims A r (q i) qy σ μ gr k (fans op).1 pg gs)
     (hplain : Plain op) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
@@ -85,19 +99,22 @@ theorem mlp2_relu_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
   | 0, _ =>
     exact nodeHyp_linearInit (op := (Mlp2.ops[0]'(by decide)).op) (ctx := (Mlp2.ops[0]'(by decide)).ctx) rfl rfl rfl rfl rfl
       (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-      (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_in rfl
+      (propagationGain_all (by decide +kernel) (by decide +kernel)
+        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_in rfl
   | 1, _ => exact nodeHyp_biasZero (op := (Mlp2.ops[1]'(by decide)).op) (ctx := (Mlp2.ops[1]'(by decide)).ctx) rfl hb_in
   | 2, _ => exact nodeHyp_relu (op := (Mlp2.ops[2]'(by decide)).op) (p := none) (ctx := (Mlp2.ops[2]'(by decide)).ctx) rfl rfl hh0
   | 3, _ =>
     exact nodeHyp_linearInit (op := (Mlp2.ops[3]'(by decide)).op) (ctx := (Mlp2.ops[3]'(by decide)).ctx) rfl rfl rfl rfl rfl
       (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-      (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_h1 rfl
+      (propagationGain_all (by decide +kernel) (by decide +kernel)
+        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_h1 rfl
   | 4, _ => exact nodeHyp_biasZero (op := (Mlp2.ops[4]'(by decide)).op) (ctx := (Mlp2.ops[4]'(by decide)).ctx) rfl hb_h1
   | 5, _ => exact nodeHyp_relu (op := (Mlp2.ops[5]'(by decide)).op) (p := none) (ctx := (Mlp2.ops[5]'(by decide)).ctx) rfl rfl hh1
   | 6, _ =>
     exact nodeHyp_linearInit (op := (Mlp2.ops[6]'(by decide)).op) (ctx := (Mlp2.ops[6]'(by decide)).ctx) rfl rfl rfl rfl rfl
       (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-      (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_out rfl
+      (propagationGain_all (by decide +kernel) (by decide +kernel)
+        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_out rfl
   | 7, _ => exact nodeHyp_biasZero (op := (Mlp2.ops[7]'(by decide)).op) (ctx := (Mlp2.ops[7]'(by decide)).ctx) rfl hb_out
   | n + 8, h => exact absurd h (by omega)
 

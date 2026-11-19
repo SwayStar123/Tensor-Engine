@@ -54,8 +54,8 @@ theorem mlp2_relu_muon_trained (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (
   | 0, _ =>
     exact nodeHyp_linear_trained (op := ((MlpMuon.net none (Ex.width (-1/2)))[0]'(by rw [MlpMuon.len]; omega)).op)
       (ctx := ((MlpMuon.net none (Ex.width (-1/2)))[0]'(by rw [MlpMuon.len]; omega)).ctx) rfl rfl rfl rfl
-      (MlpMuon.rankOf_net none "W_in" (Or.inl rfl) _ rfl rfl) (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) hg0) hp0
-      rfl hr M.L1 M.X0 noChange hop.1 hDz0
+      (MlpMuon.rankOf_net none "W_in" (Or.inl rfl) _ rfl rfl) (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) hg0) (propagationGain_all (by rfl) (by rfl) hp0)
+      (shareOf_all (by rfl) (by rfl)) hr M.L1 M.X0 noChange hop.1 hDz0
       (TBase.toClaims hM.hL1 (actionsHyp_of_muon_layer hr hM.hL1 hg0 hop.1 hDz0 hMu.1)) rfl
   | 1, _ =>
     exact nodeHyp_biasZero_real (op := ((MlpMuon.net none (Ex.width (-1/2)))[1]'(by rw [MlpMuon.len]; omega)).op)
@@ -69,7 +69,8 @@ theorem mlp2_relu_muon_trained (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (
     exact nodeHyp_linear_trained (op := ((MlpMuon.net none (Ex.width (-1/2)))[3]'(by rw [MlpMuon.len]; omega)).op)
       (ctx := ((MlpMuon.net none (Ex.width (-1/2)))[3]'(by rw [MlpMuon.len]; omega)).ctx) rfl rfl rfl rfl
       (MlpMuon.rankOf_net none "W_h1" (Or.inr (Or.inl rfl)) _ rfl rfl)
-      (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) hgH) hpH rfl hr M.L2 M.h1 M.dh1 hop.2.1 hDz1
+      (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) hgH) (propagationGain_all (by rfl) (by rfl) hpH)
+      (shareOf_all (by rfl) (by rfl)) hr M.L2 M.h1 M.dh1 hop.2.1 hDz1
       (TBase.toClaims hM.hL2 (actionsHyp_of_muon_layer hr hM.hL2 hgH hop.2.1 hDz1 hMu.2.1)) rfl
   | 4, _ =>
     exact nodeHyp_biasZero_real (op := ((MlpMuon.net none (Ex.width (-1/2)))[4]'(by rw [MlpMuon.len]; omega)).op)
@@ -83,7 +84,8 @@ theorem mlp2_relu_muon_trained (hr : ∀ a, 0 ≤ r a) {E : ∀ N, Set (Ω N)} (
     exact nodeHyp_linear_trained (op := ((MlpMuon.net none (Ex.width (-1/2)))[6]'(by rw [MlpMuon.len]; omega)).op)
       (ctx := ((MlpMuon.net none (Ex.width (-1/2)))[6]'(by rw [MlpMuon.len]; omega)).ctx) rfl rfl rfl rfl
       (MlpMuon.rankOf_net none "W_out" (Or.inr (Or.inr rfl)) _ rfl rfl)
-      (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) hg6) hp6 rfl hr M.L3 M.h2 M.dh2 hop.2.2 hDz2
+      (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) hg6) (propagationGain_all (by rfl) (by rfl) hp6)
+      (shareOf_all (by rfl) (by rfl)) hr M.L3 M.h2 M.dh2 hop.2.2 hDz2
       (TBase.toClaims hM.hL3 (actionsHyp_of_muon_layer hr hM.hL3 hg6 hop.2.2 hDz2 hMu.2.2)) rfl
   | 7, _ =>
     exact nodeHyp_biasZero_real (op := ((MlpMuon.net none (Ex.width (-1/2)))[7]'(by rw [MlpMuon.len]; omega)).op)

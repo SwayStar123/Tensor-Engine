@@ -5,11 +5,13 @@ import TensorEngine.Rules.Exp
 namespace TensorEngine.Rules
 
 /-- `assumptions.Propagation`: the exponent of the part of each linear use's input change that was built through the
-    weight's transpose, absolute (`none`: no part is built), per use (its output tensor's name), and whether the uses not
-    listed read their whole change built (`whole`) or nothing. -/
+    weight's transpose, absolute (`none`: no part is built), per use (its output tensor's name), the change each was
+    derived at (`derivedAt`: read there instead of the given change), and whether the uses not listed read their whole change
+    built (`whole`) or nothing. -/
 structure Propagation where
   sizes : List (String × Option Exp) := []
   whole : Bool := true
+  derivedAt : List (String × Exp) := []
 
 /-- A parameter's "flat" update rank (`rules.update_rank`): a cap R the rule takes the min of with the fans
     (`Orthogonal(rank=R)`), or the rank r itself (`assumptions.ExactRank`, the shared rank reading). -/
