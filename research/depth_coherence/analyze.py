@@ -2,6 +2,7 @@
 
     python research/depth_coherence/analyze.py OUT [--raw]
 """
+import importlib.util
 import json
 import math
 import sys
@@ -9,8 +10,11 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "branch_depth_exponent"))
-from analyze import fit_optimum, ols  # noqa: E402
+_spec = importlib.util.spec_from_file_location(
+    "branch_depth_analyze", Path(__file__).resolve().parent.parent / "branch_depth_exponent" / "analyze.py")
+_branch = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_branch)
+fit_optimum, ols = _branch.fit_optimum, _branch.ols
 
 SEEDS = (50, 51, 52)
 
