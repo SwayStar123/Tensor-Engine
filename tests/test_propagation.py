@@ -70,6 +70,44 @@ def test_contractions_are_the_uses_with_more_fan_in_than_fan_out():
     assert {op.output.name for op in contractions(M.mlp(3))} == {"W_out"}
 
 
+def _query(stacked: bool, latent: dict, heads: dict) -> Graph:
+    """norm -> linear -> norm -> a query projection into fixed-size heads, as one matrix split into heads or as a
+    broadcast stack of per-head matrices (the same function), then a head norm, merged into a residual."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    lat, n_heads, head_dim, merged = g.dim("latent", **latent), g.dim("heads", **heads), g.dim("head_dim"), g.dim(
+        "merged", **heads)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    x = g.norm(g.linear(g.norm(h, "ln"), lat, "wq_a"), "q_norm")
+    q = g.grouped(x, n_heads, head_dim, "wq_b") if stacked else g.reshape(g.linear(x, merged, "wq_b"),
+                                                                           (n_heads, head_dim), "q")
+    o = g.reshape(g.act(g.norm(q, "head_norm"), "silu", "act"), (merged,), "merge")
+    g.loss(g.linear(g.norm(g.add(h, g.linear(o, d, "W_o"), "res"), "ln_f"), vocab, "unembed"))
+    return g
+
+
+@pytest.mark.parametrize("latent, heads", [({"width": 1}, {"width": 1}),                    # a contraction per head
+                                           ({"width": 1, "rank": 1}, {"width": 1, "groups": 1})])  # crossed fans
+def test_a_broadcast_stack_derives_as_the_matrix_it_stacks(latent, heads, monkeypatch):
+    """Under Adam (entrywise) a broadcast stack of per-head matrices and the one matrix split into heads are the same
+    function and the same step: its init acts on a change built through its transpose as the stacked matrix does, so
+    both encodings derive the same scales, the same built shares, through the same number of derivations."""
+    calls = []
+    derive_with = solve._derive_with
+    monkeypatch.setattr(solve, "_derive_with", lambda *a, **k: calls.append(1) or derive_with(*a, **k))
+    derived = {}
+    for stacked in (False, True):
+        calls.clear()
+        derived[stacked] = derive_for(_query(stacked, latent, heads), ADAM), len(calls)
+    (dense, n_dense), (stack, n_stack) = derived[False], derived[True]
+    assert dense.settled and stack.settled
+    assert {n: r.sigma for n, r in dense.params.items()} == {n: r.sigma for n, r in stack.params.items()}
+    assert dense.scales == stack.scales
+    assert (dense.forward["q"], dense.delta["q"]) == (stack.forward["wq_b"], stack.delta["wq_b"])
+    assert dense.assumptions.propagation == stack.assumptions.propagation
+    assert n_dense == n_stack
+
+
 # ----- a weak consumer: a vanishing share ----------------------------------------------------------------------------
 
 # the owners of W_side's built share: its weight and the parameters upstream of its input (not W_main)

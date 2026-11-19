@@ -31,7 +31,7 @@ ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reac
 STACKED_FAN_OUT = Sum(MEMBERS, Var("param_fan_out"))          # the stacked (G out x in) matrix's rows
 # W_h sum_g W_g^T dy_g = W_h W_h^T dy_h + CLT cross terms: a broadcast use's change is the stacked matrix's, exactly
 PROPAGATION_FAN_OUT = If(Flag("batched"), linear.FAN_OUT, STACKED_FAN_OUT)
-_, _, _, DELTA = linear.delta(PROPAGATION_FAN_OUT)
+BUILT, CLT, SPLIT_DELTA, DELTA = linear.delta(PROPAGATION_FAN_OUT)
 # the stacked (G out x in) matrix's random part: CLT over its G x out rows; each member's grown part on its own gradient,
 # aligned over the active members of a gradient whose RMS is over all (`linear.routed_grown`). The active members are
 # read first: a group routed over another dim is not supported.
