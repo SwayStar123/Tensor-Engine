@@ -1562,13 +1562,16 @@ FLAT_SPECTRUM = Stated(
 FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
     "A gradient block of rank R has its Frobenius norm spread evenly over its r = min(R, b_in, b_out) singular values "
-    "(claims.FLAT_SINGULAR_VALUE), at which Shampoo and two-sided SOAP at a rank other than one size their eps, and "
-    "Shampoo its step where it maps s to s^p, p != 0; a decaying gradient spectrum breaks it like Muon's flat spectrum. "
-    "A step mapping every undamped singular value to one reads no spectrum: step one of SOAP, U diag(s / (s + eps)) "
-    "V^T, or of Shampoo at e_left + e_right = 1/2, U diag(s / sqrt(s^2 + eps)) V^T (tests/test_soap_premises.py).",
+    "(claims.FLAT_SINGULAR_VALUE), which Shampoo maps (s -> s^p, p != 0); a decaying gradient spectrum breaks it like "
+    "Muon's flat spectrum.",
     consequence=("flat_singular_value",), gradient_rank=True)
-# the same premise read by the eps alone (a U V^T step's operator reads no spectrum: `_descriptor_operators`)
-FLAT_GRADIENT_SPECTRUM_EPS = dataclasses.replace(FLAT_GRADIENT_SPECTRUM, gradient_rank=False)
+SPECTRUM_SIZED_EPS = Stated(
+    "spectrum_sized_eps",
+    "A step mapping every undamped singular value to one (two-sided SOAP, U diag(s / (s + eps)) V^T; Shampoo at "
+    "e_left + e_right = 1/2) reads no spectrum, but its eps is sized at the singular value of a gradient block whose "
+    "Frobenius norm spreads evenly over its r singular values (claims.FLAT_SINGULAR_VALUE): a decaying spectrum moves "
+    "which singular values it damps (tests/test_soap_premises.py).",
+    consequence=("flat_singular_value",))
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "Each step's gradient has rank R >= every fan: uses per step at least both fans, inputs and backward signals "
@@ -2028,11 +2031,11 @@ POST_FILTER_NORMALISATION_MEMORY = Stated(
 DAMPING_ABOVE_ROUNDOFF = Stated(
     "damping_above_roundoff",
     "A rotated step (SOAP) normalises each rotated coordinate, so the eigh roundoff left off the gradient's own "
-    "diagonal (u ||L|| over an eigenvalue gap) is made O(1) wherever it exceeds eps: it needs eps / ||G||_op >~ C u r "
-    "(u the eigenbasis's working dtype's unit roundoff, r the counted rank, C >~ 1 numerical: 1.5 to 1.7 for a B = n "
-    "product gradient, 0.3 to 0.6 for a Gaussian one). At a fixed eps base the floor grows with r: a width crossover n* "
-    "(undetermined, `solve._roundoff_crossovers`) past which the operator gains up to sqrt(r) (findings 2026-10-02; "
-    "float32 at r = 1: eps / ||G||_F >~ 1e-5; tests/test_soap_premises.py).", gradient_rank=True)
+    "diagonal (u ||L|| over an eigenvalue gap) is made O(1) wherever it exceeds eps: it needs eps / ||G||_op >~ C u r, u "
+    "the eigenbasis's working dtype's unit roundoff, r the counted rank, C a numerical constant set by the spectrum's "
+    "gaps (tests/test_soap_premises.py). At a fixed eps base the floor grows with r, a width crossover the derivation "
+    "reports undetermined, past which the operator gains up to sqrt(r) (findings 2026-10-02, 2026-11-19).",
+    gradient_rank=True, rank_floor=True)
 
 class Momentum(Choice):
     """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
@@ -2423,8 +2426,8 @@ class Kronecker(Transform):
         if self.rank == "one":
             return (RANK_ONE_GRADIENT, EIGENBASIS_DIAGONAL_GRADIENT)
         # s -> s^(1 - 2 (e_left + e_right)): at power 0 (U V^T) only the eps reads the spectrum
-        power_zero = Fraction(str(self.e_left)) + Fraction(str(self.e_right)) == Fraction(1, 2)
-        flat = (FLAT_GRADIENT_SPECTRUM_EPS if power_zero else FLAT_GRADIENT_SPECTRUM, EIGENBASIS_DIAGONAL_GRADIENT)
+        spectrum = SPECTRUM_SIZED_EPS if self._powers == Fraction(1, 2) else FLAT_GRADIENT_SPECTRUM
+        flat = (spectrum, EIGENBASIS_DIAGONAL_GRADIENT)
         return (FULL_RANK_GRADIENT, *flat) if self.cap is None else flat
 
     @property
@@ -2432,12 +2435,15 @@ class Kronecker(Transform):
         return self.block is None
 
     @property
+    def _powers(self) -> Fraction:
+        return Fraction(str(self.e_left)) + Fraction(str(self.e_right))
+
+    @property
     def row_blocks(self):
         # (L + eps)^-e_l G (R + eps)^-e_r = G (R + eps)^-(e_l + e_r): a bracket's upper end (a block's own step) only
         # for an operator-monotone x^(e_l + e_r), e_l + e_r <= 1/2. Blocked: a block of rows may straddle two slices,
         # and straddling blocks are negligible only for growing slices, which one declaration cannot see
-        powers = Fraction(str(self.e_left)) + Fraction(str(self.e_right))
-        return RowBlocks.SPANNED if self.block is None and powers <= Fraction(1, 2) else None
+        return RowBlocks.SPANNED if self.block is None and self._powers <= Fraction(1, 2) else None
 
     @property
     def one_use_direction(self):
@@ -2554,11 +2560,9 @@ DEGENERATE_EIGENBASIS = Stated(
 EIGENBASIS_DIAGONAL_GRADIENT = Stated(
     "eigenbasis_diagonal_gradient",
     "The gradient is diagonal in the statistics' eigenbases to within eps: signal-dominated over the second moment's "
-    "1 / (1 - beta2) steps and the refresh window (`every`), so its singular bases persist from the decomposition to "
-    "the step. A rotated step (SOAP) then reads U V^T; off-diagonal rotated noise above eps instead makes its entries "
-    "+-sqrt(1 + beta2) / (1 + beta1) (step two of a stale basis, exact), a dense step sqrt(r) above U V^T in the "
-    "operator, and a cached inverse root (Shampoo) amplifies a fresh direction by eps^-(e_left + e_right). The noisy "
-    "regime (Adam in a fixed rotation) is not derived (tests/test_soap_premises.py).", gradient_rank=True)
+    "1 / (1 - beta2) steps and the refresh window (`every`). Off-diagonal rotated noise above eps makes SOAP's step "
+    "dense, sqrt(r) above U V^T in the operator, and a cached inverse root (Shampoo) amplifies a fresh direction; that "
+    "noisy regime is not derived (tests/test_soap_premises.py).", gradient_rank=True)
 
 
 @dataclass(frozen=True)
@@ -2651,7 +2655,7 @@ class Rotated(Transform):
         # coordinate at rank one; a spread reading already reads its rotated mass off the diagonal
         diagonal = (EIGENBASIS_DIAGONAL_GRADIENT, DAMPING_ABOVE_ROUNDOFF)
         if self._flat:
-            flat = (FLAT_GRADIENT_SPECTRUM_EPS, FLAT_SPECTRUM, *diagonal)
+            flat = (SPECTRUM_SIZED_EPS, FLAT_SPECTRUM, *diagonal)
             regime = (FULL_RANK_GRADIENT, *flat) if self.cap is None else flat
         else:
             derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)

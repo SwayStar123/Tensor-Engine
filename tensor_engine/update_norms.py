@@ -437,9 +437,9 @@ SIGN_TERM_COUNT = Stated(
     "at least (sigma_1(k) - o(1)) n, sigma_1(k) = Gamma(k/2) / (sqrt(pi) Gamma((k + 1)/2)) for equal uncorrelated terms "
     "(1, 2/pi, 1/2, ...), and momentum's geometric weights keep it Theta(n): at a fixed term count its stable rank is "
     "Theta(1) at every step (shared inputs lower it). Newton-Schulz of it lifts a width-independent R_K(k) = "
-    "sum_l N(k, l) p_K(|lambda_l(k)|)^2 modes (14, 29 at K = 2 and k = 2, 3; 598, 4136 at the shipped K = 5), so the "
-    "step's counted rank is min(n, R_K(k)): the rank-one exponents, flat only below a width j*_K(k) that geometric "
-    "weights leave undetermined. Only a term count growing like the fans (`FULL_RANK_GRADIENT`) makes Sign(M) = "
+    "sum_l N(k, l) p_K(|lambda_l(k)|)^2 modes (15, 30 at K = 2 and k = 2, 3; the closed form's 599, 4137 at the "
+    "shipped K = 5, unconfirmed at n <= 2048), so the step's counted rank is min(n, R_K(k)): the rank-one exponents, "
+    "flat only below a width j*_K(k) that geometric weights leave undetermined. Only a term count growing like the fans (`FULL_RANK_GRADIENT`) makes Sign(M) = "
     "sqrt(2/pi) M / ||M|| plus full-rank noise and the flat rule exact (tests/test_update_norms.py).",
     gradient_rank=True)
 SIGN_RANK_ONE_STEP = Stated(
@@ -564,7 +564,8 @@ ENTRY_MOMENTS_SPREAD = Stated(
     "Q / sqrt(V) per entry of a flat Q is sign-like: O(1) entries over min(fan_in, fan_out) directions, its part "
     "linear in Q flat and the rest full rank. Hypothesis: Q's sign pattern is incoherent (sgn Q of stable rank growing "
     "with the fans). It fails for Newton-Schulz of Sign(M) at a fixed term count (`SIGN_TERM_COUNT`): at two terms "
-    "sgn Q is Sign(M) exactly, sigma_1 ~ (2/pi) n, and the step is sqrt(n) above the flat rule "
+    "sgn Q is Sign(M) for the exact polar factor and has its sigma_1 ~ (2/pi) n to 2% after Newton-Schulz, so the step "
+    "is sqrt(n) above the flat rule "
     "(tests/test_update_norms.py).")
 UNIT_ROW_MOMENT = Stated(
     "unit_row_moment",

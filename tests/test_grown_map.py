@@ -17,7 +17,7 @@ from tensor_engine.assumptions import (DECAYED_UPDATE_OPERATOR, FRACTIONAL_UPDAT
                                        GROWN_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, RETRACTED_UPDATE_OPERATOR,
                                        SIGN_UPDATE_OPERATOR, Decision, ExactRank, Structure)
 from tensor_engine.calculus import (CAPPED_RANK_GRADIENT, EIGENBASIS_DIAGONAL_GRADIENT, FLAT_GRADIENT_SPECTRUM,
-                                   FULL_RANK_GRADIENT, RANK_READING, Assignment, Chain, Elementwise, Grafted, Kronecker,
+                                   FULL_RANK_GRADIENT, RANK_READING, SPECTRUM_SIZED_EPS, Assignment, Chain, Elementwise, Grafted, Kronecker,
                                    Orthogonal, Rotated, Sphere, SpectralBall, Stiefel, read_rank, with_rank_premise)
 from tensor_engine.dual import Dual
 from tensor_engine.claims import GROWN_STEP_CERTIFICATE
@@ -681,10 +681,10 @@ def test_cached_quarter_power_roots_keep_the_capped_rank_premise():
         assert math.isclose(excess, math.sqrt(rank / 2), rel_tol=2 * tol)
         assert excess > 1
     # The excess comes from the cached roots' stale eigenbases (`eigenbasis_diagonal_gradient`); the U V^T step's
-    # operator reads no spectrum (the eps alone reads `flat_gradient_spectrum`), only the capped rank and that premise
+    # operator reads no spectrum (`spectrum_sized_eps`), only the capped rank and that premise
     assert transform.pins_flat_rank
     assert with_rank_premise(transform, transform.assumes, transform.assumes) == (
-        FLAT_GRADIENT_SPECTRUM, EIGENBASIS_DIAGONAL_GRADIENT, CAPPED_RANK_GRADIENT)
+        SPECTRUM_SIZED_EPS, EIGENBASIS_DIAGONAL_GRADIENT, CAPPED_RANK_GRADIENT)
     assert d.grown_operators == dict.fromkeys(("W_a", "W_b"), (CAPPED_RANK_GRADIENT, EIGENBASIS_DIAGONAL_GRADIENT))
     assert CAPPED_RANK_GRADIENT in d.stated
     assert CAPPED_RANK_GRADIENT in d.param_stated["W_a"] and CAPPED_RANK_GRADIENT in rule.assumes

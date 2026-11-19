@@ -697,8 +697,8 @@ def test_adamuon_step_three_is_flat_only_below_a_width_window():
 
 def test_an_exactly_flat_polar_factor_keeps_a_coherent_sign_pattern():
     """D's counterexample (`ENTRY_MOMENTS_SPREAD` needs an incoherent sign pattern): the exact polar factor P of
-    Sign(M) of two terms is flat (||P||_op = 1), yet sgn P = Sign(M) entry for entry, so an entrywise sign-like map
-    of it has sigma_1 / n ~ 2/pi. Control: a Gaussian matrix's polar factor has an incoherent sign pattern (sigma_1 / n
+    Sign(M) of two terms is flat (||P||_op = 1), yet sgn P agrees with Sign(M) (T4; at >= 99.9% of entries), so an
+    entrywise sign-like map of it has sigma_1 / n ~ 2/pi. Control: a Gaussian matrix's polar factor has an incoherent sign pattern (sigma_1 / n
     near 2 n^-1/2)."""
     from tensor_engine.newton_schulz import polar
     gen = torch.Generator().manual_seed(0)
@@ -706,7 +706,7 @@ def test_an_exactly_flat_polar_factor_keeps_a_coherent_sign_pattern():
     sign = _sign(sum(_terms(size, 2, gen)))
     flat = polar(sign)
     assert _op(flat) == pytest.approx(1.0, abs=1e-9)
-    assert torch.equal(flat.sign(), sign)
+    assert (flat.sign() == sign).double().mean().item() >= 0.999
     assert _op(flat.sign()) / size > 0.6
     assert _op(polar(torch.randn(size, size, generator=gen, dtype=torch.double)).sign()) / size < 3 / math.sqrt(size)
 

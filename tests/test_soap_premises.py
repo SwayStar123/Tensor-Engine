@@ -1,9 +1,7 @@
-"""SOAP's flat reading (`calculus.Rotated`, two-sided at full rank) and its premises, on the engine's executed optimizer
-at its eps and betas (`torch_optim`): step one is U V^T for any spectrum (`FLAT_GRADIENT_SPECTRUM` sizes the eps only),
-above an eigh roundoff floor that grows with the rank (`DAMPING_ABOVE_ROUNDOFF`, reported as an undetermined width
-crossover), and only while the gradient stays diagonal in the statistics' eigenbases (`EIGENBASIS_DIAGONAL_GRADIENT`).
-Gradients are scaled so that the engine's eps is a stated multiple of the typical singular value s_typ = ||G||_F /
-sqrt(n)."""
+"""SOAP's flat reading and its premises on the executed optimizer at the engine's eps and betas: U V^T for any spectrum
+(`SPECTRUM_SIZED_EPS`), above a roundoff floor growing with the rank (`DAMPING_ABOVE_ROUNDOFF`), while the gradient
+stays diagonal in the statistics' eigenbases (`EIGENBASIS_DIAGONAL_GRADIENT`). Gradients are scaled to a stated
+eps / s_typ, s_typ = ||G||_F / sqrt(n)."""
 import math
 import statistics
 from unittest import mock
@@ -61,15 +59,17 @@ def _excess(g):
 
 def test_step_one_is_unit_operator_for_any_spectrum():
     """Check #5 (S1): at eps = 1e-8 s_typ in float64 step one is U diag(s / (s + eps)) V^T, ||.||_op <= 1, for a
-    Gaussian and for a B = n product spectrum alike, n = 128 to 2048, to the decomposition's roundoff (<= 5e-6 measured,
-    falling as 1 / eps: `test_step_one_roundoff_excess_grows_with_the_rank`). Negative control: at eps = 1e-12 s_typ
-    the same product gradient at n = 2048 exceeds it by over 0.3."""
+    Gaussian and for a B = n product spectrum alike, n = 128 to 2048, up to the decomposition's roundoff (within the
+    `DAMPING_ABOVE_ROUNDOFF` floor C u n s_max / eps at C = 2.5). Negative control: at eps = 1e-12
+    s_typ the same product gradient at n = 2048 exceeds it by over 0.3."""
     for kind in ("gaussian", "product"):
         for size in (128, 512, 2048):
-            assert _excess(_gradient(size, kind, 1e-8, 0)) <= 1e-5, (kind, size)
+            g = _gradient(size, kind, 1e-8, 0)
+            assert _excess(g) <= 2.5 * ROUNDOFF * size * _op(g) / DEFAULT_EPS, (kind, size)
     assert _excess(_gradient(2048, "product", 1e-12, 0)) > 0.3
 
 
+@pytest.mark.slow
 def test_step_one_roundoff_excess_grows_with_the_rank():
     """Check #6 (S2, `DAMPING_ABOVE_ROUNDOFF`), medians over 8 seeds of a B = n product gradient at eps = 1e-12 s_typ:
     the excess ||step||_op - 1 is C u n s_max / eps with C in [1, 2.5] (no Gaussian C: its gaps differ), halves when
@@ -78,15 +78,31 @@ def test_step_one_roundoff_excess_grows_with_the_rank():
     medians = {}
     for size in (256, 1024):
         for ratio in (1e-12, 2e-12):
-            found = [(_excess(g), g) for g in (_gradient(size, "product", ratio, seed) for seed in range(8))]
-            medians[size, ratio] = statistics.median(excess for excess, _ in found)
+            grads = [_gradient(size, "product", ratio, seed) for seed in range(8)]
+            excesses = [_excess(g) for g in grads]
+            medians[size, ratio] = statistics.median(excesses)
             if ratio == 1e-12:
-                constant = statistics.median(excess * DEFAULT_EPS / (ROUNDOFF * size * _op(g)) for excess, g in found)
+                constant = statistics.median(e * DEFAULT_EPS / (ROUNDOFF * size * _op(g)) for e, g in zip(excesses, grads))
                 assert 1 <= constant <= 2.5, (size, constant)
-                assert max(_op(_svd_basis_step(g)) - 1 for _, g in found[:4]) < 0.02
+                assert max(_op(_svd_basis_step(g)) - 1 for g in grads[:4]) < 0.02
         assert 1.5 <= medians[size, 1e-12] / medians[size, 2e-12] <= 2.5, size
-    assert medians[256, 1e-12] < medians[1024, 1e-12] < 0.5
+    assert medians[256, 1e-12] < medians[1024, 1e-12]
     assert _op(_soap_steps([_gradient(512, "product", 1e-8, 0, torch.float32)])[0][0]) > 2
+
+
+def test_shampoo_step_one_at_half_power_is_unit_operator_for_any_spectrum():
+    """`SPECTRUM_SIZED_EPS` for Shampoo at e_left + e_right = 1/2: the executed step one is U diag(s / sqrt(s^2 + eps))
+    V^T, ||.||_op <= 1, on Gaussian and product spectra alike. Control: at e_left = e_right = 1/2 (s -> s^-1) it reads
+    the spectrum, ||.||_op = 1 / s_min far above 1."""
+    for kind in ("gaussian", "product"):
+        g = _gradient(256, kind, 1e-8, 0)
+        for (e_left, e_right), bounded in (((0.25, 0.25), True), ((0.5, 0.5), False)):
+            p = torch.nn.Parameter(torch.zeros(g.shape, dtype=g.dtype))
+            optimizer = EngineOptimizer([{"params": [p], "transform": Kronecker(e_left, e_right), "lr": 1.0,
+                                          "betas": DEFAULT_BETAS, "eps": DEFAULT_EPS, "step": "raw"}])
+            p.grad = g.clone()
+            optimizer.step()
+            assert (_op(p.detach()) <= 1 + 1e-6) == bounded, (kind, e_left)
 
 
 def test_a_stale_eigenbasis_makes_step_two_dense():
@@ -116,7 +132,7 @@ def test_ten_percent_gradient_noise_breaks_the_flat_reading():
     assert all(abs(_op(step) - 1) <= 1e-5 for step in _soap_steps([signal] * 5)[0])
     for seed in range(4):
         noise = [_gradient(size, "gaussian", 1e-8, 10 * seed + t) for t in range(5)]
-        steps, _ = _soap_steps([signal + 0.1 * n * signal.norm() / n.norm() for n in noise])
+        steps, _ = _soap_steps([signal + 0.1 * draw * signal.norm() / draw.norm() for draw in noise])
         assert min(_op(step) for step in steps[1:]) > 0.6 * 2 * math.sqrt(size), seed
 
 

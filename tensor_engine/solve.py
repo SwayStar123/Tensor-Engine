@@ -109,8 +109,7 @@ from .parametric import ParametricBranch, ParametricFamily, ParametricPin, Param
 from ._parametric_affine import WorkBudgetExceeded, _memoised_feasibility
 from .parametric_explore import AtlasUncertified, explore
 from .parametric_verify import atlas_envelope
-from .calculus import (DAMPING_ABOVE_ROUNDOFF, ManifoldStep, RowBlocks, counted_rank, flat_rank_premise,
-                       read_rank)
+from .calculus import ManifoldStep, RowBlocks, counted_rank, flat_rank_premise, read_rank
 from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_CHANGE_READ, ReadRegimes,
                          across_overlaps, along_ray, gradient_premises, backward_regimes, backward_regimes_at,
                          broadcast_parameter_means, built_ceilings, capped_share, coherent_averages,
@@ -3547,7 +3546,7 @@ def _rises(graph: Graph, d: Derivation, optimizer, geometry) -> tuple[Rise, ...]
 
 def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[Stated, ...]]:
     """Record in ``d`` the crossovers at each trained parameter use's change row, closed like the rules'
-    (`rests_on`): its rank reading's (`Optimizer.rank_reading`), its roundoff floor's (`_roundoff_crossovers`) and a
+    (`rests_on`): its rank reading's (`Optimizer.rank_reading`), its rank floors' (`_rank_floor_crossovers`) and a
     routed member's selection's (`selection_crossovers`); what each parameter's reading rests on (`derive_uncertified`
     states it)."""
     readings = {name: reading for name, p in d.graph.params.items()
@@ -3557,8 +3556,8 @@ def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[State
         if op.param is not None and op.param.trainable:
             reading = readings.get(op.param.name)
             rank = () if reading is None else reading.crossovers_at(op.output.name)
-            roundoff = _roundoff_crossovers(d, optimizer, geometry, op)
-            if found := rank + roundoff + selection_crossovers(op, d.graph):
+            floors = _rank_floor_crossovers(d, optimizer, geometry, op)
+            if found := rank + floors + selection_crossovers(op, d.graph):
                 own["delta", op.output.name] = _union(own.get(("delta", op.output.name), ()), found)
     for key, found in rests_on(d.graph, own, d.assumptions).items():
         if key[0] in ("forward", "delta"):
@@ -3566,20 +3565,20 @@ def _use_crossovers(d: Derivation, optimizer, geometry) -> dict[str, tuple[State
     return {name: reading.stated for name, reading in readings.items()}
 
 
-def _roundoff_crossovers(d: Derivation, optimizer, geometry, op: Op) -> tuple[Crossover, ...]:
-    """Where op's parameter's flat step rests on `DAMPING_ABOVE_ROUNDOFF`, eps / ||G||_op (exponent 0: eps tracks the
-    gradient) against C u r: the derived step holds only below the ratio along each axis where the counted rank r
-    grows, a crossover undetermined (C is numerical, the eps base a tuned constant). A rank-one step's r is fixed."""
+def _rank_floor_crossovers(d: Derivation, optimizer, geometry, op: Op) -> tuple[Crossover, ...]:
+    """Per premise of op's parameter's flat step with a rank floor (`Stated.rank_floor`: eps / ||G|| >~ C u r), the
+    derived step holding only below the ratio along each axis where the counted rank r grows, undetermined (C is
+    numerical, the eps base a tuned constant). eps / ||G|| has exponent 0: its eps tracks the gradient's singular
+    value (`Transform.eps`). A rank-one step's r is fixed."""
     from .primitives.linear import read_fans
-    p = op.param
-    if (rules.param_structure(op, d.assumptions) != Structure.FLAT
-            or DAMPING_ABOVE_ROUNDOFF not in optimizer.transform_for(p, geometry[p.name]).assumes):
+    if rules.param_structure(op, d.assumptions) != Structure.FLAT:
         return ()
+    p = op.param
+    floors = [s for s in optimizer.transform_for(p, geometry[p.name]).assumes if s.rank_floor]
     r = counted_rank(rules.update_rank(op, d.assumptions), *read_fans(op))
-    return tuple(Crossover(op.output.name, "delta", axis, DAMPING_ABOVE_ROUNDOFF.name, "identity", Fraction(0),
-                           r.get(axis), (), None, 1, None, ("the eps base", "the roundoff constant C"), False,
-                           (DAMPING_ABOVE_ROUNDOFF,), holds="below")
-                 for axis in sorted(r.axes) if r.get(axis) > 0)
+    return tuple(Crossover(op.output.name, "delta", axis, floor.name, "identity", Fraction(0), r.get(axis), (), None,
+                           1, None, (), False, (floor,), holds="below")
+                 for floor in floors for axis in sorted(r.axes) if r.get(axis) > 0)
 
 
 def _primitive_param_stated(graph: Graph) -> dict[str, tuple[Stated, ...]]:
