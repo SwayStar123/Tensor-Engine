@@ -4,6 +4,8 @@
 The executed checks scale the whole gradient stream, so they check each record's gradient grade (first + second) and
 its weight grade, not the first / second split `sde` reads: the moments of one stream move together. The split is
 checked where a dominant eps reads it (`test_a_dominant_eps_reads_the_numerator`)."""
+from fractions import Fraction
+
 import numpy as np
 import pytest
 import torch
@@ -194,7 +196,7 @@ def test_the_claims_exponents_agree_with_the_grades(transform):
 
 RANGES = (("batch", 16, 64), ("tokens", 4096, 16384))
 DOMINANT = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=RANGES, mean_noise_ratio=1,
-                         epsilon_response="fixed_dominant")
+                         epsilon_response="fixed_dominant", duration_exponent=Fraction(-1, 2))
 
 
 DOMINATED = [Elementwise(), Elementwise(power=2), Kronecker(), Rotated(), Orthogonal(memory_class="slow"),

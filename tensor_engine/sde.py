@@ -140,6 +140,9 @@ def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
     )
 
 
+MATCHED_HORIZON_IS = "the matched horizon is gamma_D = "
+
+
 def _unasserted_duration(lr: Mono, tokens: Mono) -> str:
     """Why a joint match's duration factors are undetermined: ``lr``, the family's lr * gain / Delta, and ``tokens``,
     the parameter's own."""
@@ -147,8 +150,14 @@ def _unasserted_duration(lr: Mono, tokens: Mono) -> str:
     own = "D" if tokens == D else f"({tokens})"
     return (f"duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain / Delta ~ "
             f"{lr - tokens * matched} {own}^gamma_D with gamma_D not graph-determined (P135); in [-1, 0] under a "
-            "constant or floored schedule with noise dominance (-1 transport-limited, 0 logarithmic loss); the matched "
-            f"horizon is gamma_D = {matched}")
+            "constant or floored schedule with noise dominance (-1 transport-limited, 0 logarithmic loss); "
+            f"{MATCHED_HORIZON_IS}{matched}")
+
+
+def matched_horizon(lr: Mono | Undetermined) -> Fraction | None:
+    """The matched-horizon gamma_D an unasserted lr names (its family's own), or None for any other lr."""
+    reason = getattr(lr, "reason", "")
+    return Fraction(reason.rsplit(MATCHED_HORIZON_IS, 1)[1]) if MATCHED_HORIZON_IS in reason else None
 
 
 DISPLACEMENT_READING = Stated(

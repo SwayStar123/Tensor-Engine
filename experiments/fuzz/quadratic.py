@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Callable
 
@@ -13,7 +13,7 @@ import torch
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.calculus import Chain, MemoryClass
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import Innovations, Undetermined
+from tensor_engine.sde import Innovations, Undetermined, matched_horizon
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -180,6 +180,8 @@ def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition,
     d = derive_for(GRAPH, chain)
     rules = parameterize(d, chain, training=training)
     name = "b_out" if quad.vector else "W_out"
+    if (gamma := matched_horizon(rules[name].lr)) is not None:    # the quadratic is on its family: matched by build
+        rules = parameterize(d, chain, training=replace(training, duration_exponent=gamma))
     reason = next((v.reason for v in (rules[name].lr, rules[name].eps) if isinstance(v, Undetermined)), None)
     if reason is not None:
         rules = parameterize(d, chain)

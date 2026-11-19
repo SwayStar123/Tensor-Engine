@@ -11,7 +11,7 @@ from tensor_engine.exponents import is_mono
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.sde import (BETA_CLOCK_KEPT, COUPLED_L2_BALANCE, FILTERED_RMS, NO_ISO_HORIZON_FAMILY,
                                STEP_DIFFUSION_RESPONSE, UNREAD_DURATION_EXPONENT, Exposure, Undetermined,
-                               asserted_duration_exponent, schedule)
+                               asserted_duration_exponent, matched_horizon, schedule)
 
 MATCHED, OTHER = Fraction(-1, 2), Fraction(-1, 5)
 B, D = te.Mono.of(batch=1), te.Mono.of(tokens=1)
@@ -104,7 +104,7 @@ def test_unasserted_leaves_the_duration_factors_undetermined(scale):
         tokens = D + exposure.scale
         own = "D" if tokens == D else f"({tokens})"
         assert f"~ {r.lr + r.gain - tokens * MATCHED} {own}^gamma_D" in reason.reason     # the derived batch power
-        matched = Fraction(reason.reason.rsplit("matched horizon is gamma_D = ", 1)[1])
+        matched = matched_horizon(reason)
         assert asserted_duration_exponent(MATCHED, matched) in r.assumes      # the premise names the same horizon
         for field in WITH_LR + AGAINST_LR:
             assert getattr(u, field) in (reason, None) or not is_mono(getattr(r, field)), (label, field)
