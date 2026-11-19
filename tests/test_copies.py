@@ -483,7 +483,6 @@ def test_backward_sweeps_settle_a_centered_only_stream(monkeypatch):
         states.append(streams)
         return grad, centered
 
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
     monkeypatch.setattr(solve, "_backward_sweep", sweep)
     ctx = solve._EvalContext(graph, solve.Assumptions(), {})
     assert solve._backward(graph, {}, {}, ctx) == (grad, centered)

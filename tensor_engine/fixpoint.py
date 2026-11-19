@@ -93,8 +93,8 @@ def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
     or `Jumps` where derived; `Unsolved` where an equation is not monotone, can be negative (no floor: not a self-map of
     w >= 0), or waits on parameters every other equation waits on too; `ScaleTooComplex` past the monomial cap. Inside
     `bounded`, a pre-fixed point of the system above the least one where a jump or a wait is bounded: each variable's
-    bound is a pre-fixed point in it for every value of the later ones, so the back-substituted values are one; a
-    refused solve leaves no bound recorded."""
+    bound is a pre-fixed point in it for every value of the later ones, so the back-substituted values are one, and a
+    divergence after a bound is refused (it may be the bound's); a refused solve leaves no bound recorded."""
     check_monotone(system)
     raised = bounds()
     bound_start = len(raised or ())
@@ -107,7 +107,7 @@ def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
 
 
 def _eliminated(system: dict[str, Scale], raised: list | None, bound_start: int) -> dict[str, Scale]:
-    """`least_fixed_point`'s elimination; ``raised[bound_start:]``: the bounds this solve recorded."""
+    """`least_fixed_point`'s elimination, the bounds it records appended to ``raised`` past ``bound_start``."""
     solved, remaining = [], dict(system)
     while remaining:
         variables, eliminated = frozenset(remaining), [w for w, _ in solved]
@@ -197,7 +197,7 @@ def _least(v: str, scale: Scale, variables: frozenset[str], eliminated: list[str
             raise
     except Diverges as error:      # after a bound, a divergence of the bounded substitution, not of the system
         if after_bound is not None:
-            raise Unsolved(f"after a bounded substitution ({after_bound}): {error}") from None
+            raise Unsolved(f"after a bounded substitution (the last: {after_bound}): {error}") from None
         raise
     except Jumps:
         if raised is None:

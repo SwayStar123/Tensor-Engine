@@ -61,9 +61,9 @@ KINDS = frozenset(PRIMITIVES)
 
 
 def check_rule_sets(primitives: dict[str, Primitive]) -> None:
-    """Every kind's forward, delta and backward run its rule set, and its copy rule (`copy_backward`) is the one this
-    package ships (it reads scales only through `exponents`' guarded API): the sweeps' free passes (`exponents.free`)
-    are certified only through these, so a kind's own Python is refused."""
+    """Every kind's forward, delta and backward run its rule set, and its copy rule (`copy_backward`) is defined in this
+    package: the sweeps' free passes (`exponents.free`) are certified only through these, so a kind's own Python is
+    refused. The shipped copy rules' reading scales only through `exponents`' guarded API is reviewed, not checked."""
     directions = ("forward", "delta", "backward")
     if own := sorted(kind for kind, p in primitives.items() if not all(map(p.runs_rule_set, directions))):
         raise TypeError(f"{', '.join(own)}: forward, delta and backward must run the kind's rule set "

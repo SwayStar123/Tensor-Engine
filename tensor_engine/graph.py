@@ -25,7 +25,7 @@ from typing import Any, Union
 
 from .assumptions import Stated
 from .errors import DerivationError
-from .exponents import ONE, Mono, Number, is_mono
+from .exponents import ONE, RESERVED_AXIS_PREFIXES, Mono, Number, is_mono
 from .norm_ball import NormBall, is_column_lookup
 
 
@@ -369,7 +369,7 @@ class Graph:
             raise ValueError(f"duplicate dim {name!r}")
         if base_size is not None and (isinstance(base_size, bool) or not isinstance(base_size, int) or base_size <= 0):
             raise ValueError(f"dimension {name!r}: base_size must be a positive integer")
-        if reserved := [a for a in axes if a.startswith((":", "?"))]:
+        if reserved := [a for a in axes if a.startswith(RESERVED_AXIS_PREFIXES)]:
             raise ValueError(f"dimension {name!r}: axes {reserved} use a prefix the engine reserves for its own axes")
         d = Dim(name, Mono.from_dict(axes), base_size)
         self.dims[name] = d

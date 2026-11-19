@@ -7923,13 +7923,14 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         return target, grad, centered, updated
 
     streams: dict = {}               # stream -> gradient; (stream, axis) -> centered part
-    count = 0
+    count, capped = 0, ""
     while count < SOLVE_AFTER:       # sweeps that reach a new leaf do not count: the leaves are finitely many
         try:
             _, grad, centered, updated = sweep(streams)
-        except ScaleTooComplex:
+        except ScaleTooComplex as error:
             if not streams:
                 raise
+            capped = f" (a sweep outgrew the scale cap: {error})"
             break
         if updated == streams:
             return grad, centered
@@ -7947,7 +7948,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         if sweeping():
             raise NotUniform(f"the exact least fixed point refused inside a swept step: {error}") from None
         with message():
-            ctx.unsettle(f"residual stream gradients {_outcome(error)}; last iterate: {streams}")
+            ctx.unsettle(f"residual stream gradients {_outcome(error)}{capped}; last iterate: {streams}")
         return grad, centered
     _check_solved_streams(least, updated, mark is not None and len(bounds) > mark)
     return solved_grad, solved_centered

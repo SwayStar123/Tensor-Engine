@@ -114,3 +114,10 @@ def test_a_contracting_backward_branch_settles_in_plain_sweeps(monkeypatch):
     grad, _ = list(_plain_sweeps(graph, fwd, scales, ctx, 20))[-1]
     assert d.settled and d.grad == {t.name: value for t, value in grad.items()}
     assert d.grad["stream"] == ONE and d.grad["W"] == n(width="-1/2")
+
+
+@pytest.mark.parametrize("axis", [":free 0.0", "?unattained"])
+def test_a_dimension_on_an_engine_axis_is_refused(axis):
+    """A user axis named like a solver's free axis or an unattained mark would alias it in the exact solve."""
+    with pytest.raises(ValueError, match="prefix the engine reserves"):
+        Graph().dim("hidden", **{axis: 1})
