@@ -430,7 +430,7 @@ class Act(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..along import fixed_size
+        from ..along import fixed_size, structured
         from ..lost import only_if_empty, scaled, transformed
         from ..constants import (act_abs, act_adjoint_row, act_corr_map, act_derivative_abs, act_derivative_kurtosis,
                                  act_derivative_rms, act_kurtosis, act_moment, act_rms)
