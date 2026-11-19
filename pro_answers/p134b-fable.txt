@@ -1,0 +1,335 @@
+# P134b — Is the trained cross-block coherence ρ determined by init, graph and optimizer? (answer, Claude Fable 5.2, `claude-fable-5-2`)
+
+Labels: **[P]** proved (hypotheses stated; "in the GF model" = the refereed Gaussian-feature model of P134 Prop 4:
+blocks with independent Gaussian features of fan-in n, one kernel K, one common backward signal g), **[H]** heuristic,
+**[N]** numerical. Sources read: the prompt, `results/pro_answers/{p134-fable,p134-astra}.txt`, `verify/p134.md`,
+`origin/cl-mhc-transfer:research/mhc_transfer/{REPORT.md,mhc_models.py,train.py}`, `experiments/models/deepseek.py`
+(`HyperConnection`, `Sublayer`, `Collapse`), `tensor_engine/torch_ops.py` (`sinkhorn`),
+`origin/cl-attnres-depth:research/attnres_depth/{models.py,run.py}`, `tensor_engine/rules.py` (`sum_gains`),
+`assumptions.py` (`DEPTH_COHERENCE`). Nothing was run except two numpy scripts (`p134b_fable_check.py`,
+`p134b_fable_check2.py`, next to this file); no number is fitted.
+
+## 0. Verdict
+
+1. **Target 1 is false as posed, true in a weaker form.**
+   - False: ρ is not a function of (init law, graph, optimizer, r_eff). Two setups with the same inputs, kernel, init,
+     graph, optimizer and r_eff = 3.99 have ρ = 0.88 and ρ = 0.011 (labels differ); along a data path r ∝ nL the first
+     is bounded below and the second is O(1/L) (§2.3) **[P in the GF model, N]**. No continuous init-time statistic
+     fixes ρ at later steps either (§2.4) **[P, kernel gradient flow]**.
+   - True replacement: ρ is a **state function** of the current training state through one statistic, the
+     gradient-weighted kernel rank r_g (§2.2): ρ_sign = n/(n − 1 + (π/2) r_g), ρ_SGD = n/(n + 1 + r_g) **[P in the GF
+     model, N]**. Init, graph and optimizer determine the map; the data and labels (and the base constants, through the
+     phase) determine r_g(t).
+   - The regime in the strict sense (L → ∞, everything else fixed) **is** determined: bounded below, at fixed width and
+     data, and in the width-then-depth limit **[P in the GF model; H for real nets]**. ρ = O(1/L) needs r_g ≳ nL, i.e.
+     data rank growing along the scaling path.
+   - So both earlier answers hold, about different things: A's mechanism and asymptote are right; B is right that
+     initialisation does not fix the crossover depth L\* during training.
+2. **Minimal premise (Target 2).** Depth coherence is the cross-block face of the width-alignment assumption.
+   With 𝒢 the alignment gain of one block's branch-output update (actual output energy over its CLT value),
+   ρ = (1 − 1/𝒢)·n/(n − 1) and L\* = (1 − ρ)/ρ ≈ 1/(𝒢 − 1) **[P in the GF model]**. Model-free version: with ā the mean
+   function-space alignment of the blocks' updates with the loss gradient, 1 + (L − 1)ρ = L ā²/cos²θ exactly, so ā
+   bounded below forces ρ bounded below, and ρ = O(1/L) forces ā = O(L^-½) **[P]**.
+3. **Through training (Target 3).** r_g rises, so ρ falls: monotone under kernel gradient flow **[P]**, down to a
+   noise floor set by the batch kernel, 1/r_g ≈ 1/B_eff + 1/r_pop **[P for white g; H that late g is white]**. Feature
+   learning pushes the other way **[H]**. A schedule moves per-step and cumulative ρ in opposite directions **[H]**.
+4. **Architectures (Target 4).** Gates and read weights change the weights of the sum, not ρ: L is replaced by
+   n_eff = (Σw)²/Σw² **[P]**. In consensus mHC, mixing sharpness and the Sinkhorn defect are invisible to the
+   transported Gram at first order **[P]**; mHC's coherence (0.14–0.20) is higher than pre-norm's, so **ρ is not the
+   cause of its gap**. A scalar-gate update channel has coherence exponent exactly ½ under HORTH **[P]**; it pulls the
+   scanned factor toward L^-½ and accounts for at most ≈ 0.3 of the gap **[H]**. The rest is not explained; against
+   pre-norm's *measured* exponent the gap is 1.4–1.7 SE (§5.3) **[N]**.
+5. **Decisive experiment (Target 5).** Probe-only, 48 runs: the Spearman–Brown ratio R = ρ_cross / ρ_split-half, with
+   a width arm, a batch arm and a same-kernel label arm (§6).
+
+## 1. Setting
+
+Stream h_L = x_0 + c Σ_l F_l(N(h_{l−1})), c = c_0 L^-α. U_l is block l's transported one-step write (its own
+parameters' optimizer step, pushed to the logits on a probe set), û_l = U_l/‖U_l‖, C_lm = ⟨û_l, û_m⟩,
+S = Σ_lm C_lm = L(1 + (L − 1)ρ). Ĝ is the unit loss gradient in the same Hilbert space (logits on the probe set),
+a_l = ⟨û_l, −Ĝ⟩, ā = mean a_l, θ the angle between Σ_l û_l and −Ĝ. Established and used: α + γ = β,
+β_eff = ½ + ½·Lρ/(1 + (L − 1)ρ) = ½ + ½·L/(L + L\*) exactly, with crossover L\* = (1 − ρ)/ρ.
+
+## 2. Target 1 — determinability
+
+### 2.1 A model-free identity
+
+**Theorem 1 [P]** (any optimizer, any state, unit writes). Σ_l a_l = ‖Σ_l û_l‖ cos θ, hence
+
+  **1 + (L − 1)ρ = L ā² / cos²θ**,  and ρ ≥ (L ā² − 1)/(L − 1),  ā² ≤ ρ + (1 − ρ)/L.
+
+Proof: project Σû on −Ĝ and square; cos²θ ≤ 1. With unequal norms: S ≥ A², A = Σ‖U_l‖a_l (P134-A's Cauchy–Schwarz,
+here as an identity). Numerical check on 40 random vectors with a planted common part: ρ = 0.083 ≥ 0.060 **[N]**.
+
+Consequences **[P]**:
+- ā bounded below along depth ⇒ ρ bounded below ⇒ β = 1. For SGD on the training batch a_l = ‖J_lᵀĜ‖²/‖J_lJ_lᵀĜ‖ ≥
+  ‖J_lᵀĜ‖/‖J_l‖_op; for sign descent ⟨−G, U_l⟩ = ‖J_lᵀG‖₁.
+- ρ = O(1/L) ⇒ ā = O(L^-½): in the incoherent regime every block's step is asymptotically orthogonal to the loss
+  gradient in function space, and the loss decrease per unit movement is L^½ below the coherent case.
+- The converse of the first line fails only through cos θ: a common mode that does not descend.
+
+### 2.2 ρ as a state function (GF model)
+
+For g = Σ_k γ_k v_k in K's eigenbasis (eigenvalues μ_k), define
+
+  **1/r_g := ‖Kg‖²/(gᵀKg · tr K) = Σ_k w_k μ_k / tr K,  w_k = γ_k² μ_k / Σ_j γ_j² μ_j.**
+
+r_g is the inverse of the w-average of the normalised eigenvalues: r_g ∈ [tr K/μ_1, tr K/μ_min]; white g gives
+w_k ∝ μ_k and r_g = r_eff; g on the top mode gives the minimum; g in the tail gives r_g > r_eff.
+
+**Proposition 2 [P in the GF model; N].** P134 Prop 4 in these terms (probe = batch):
+- sign: ρ = n/(n − 1 + (π/2) r_g);  SGD: ρ = n/(n + 1 + r_g);
+- with 𝒢 = (E‖ΔWφ‖²)/(‖ΔW‖_F² E‖φ‖²/n) the alignment gain of one block's update (1 = CLT, n = LLN):
+  𝒢_sign = 1 + (n − 1)(2/π)/r_g, 𝒢_SGD = 1 + (n + 1)/r_g, and **ρ = (1 − 1/𝒢)·n/(n ∓ 1)**;
+- ā² = ρ cos²(g, Kg), which is Theorem 1 with cos θ = cos(g, Kg);
+- for a matrix gradient Γ (n_out columns) the same holds with the aggregated
+  r_g = tr K · tr(ΓᵀKΓ)/‖KΓ‖_F².
+
+Checks **[N]** (`p134b_fable_check2.py`, spectrum 1/k, B = 500, white Γ, realised aggregated r_g): n = 8, 16, 48:
+sign 0.171 / 0.181, 0.235 / 0.236, 0.512 / 0.523 (sim / formula); SGD 0.244 / 0.245, 0.312 / 0.316, 0.617 / 0.619.
+
+So the coherent part of a block's update is exactly its width-aligned (LLN) part, and the idiosyncratic part its CLT
+part. **Full width alignment (μP's "updates correlated with inputs contract like fan_in") holds iff n ≫ c·r_g
+(c = π/2 sign, 1 SGD), and then ρ → 1.** Depth coherence is not a second assumption **[P in the GF model]**.
+
+### 2.3 Counterexample to "function of r_eff" [P in the GF model; N]
+
+One kernel: K with a spike μ_1 = tr K/2 and a flat bulk of rank r_b carrying the other half. r_eff = 4/(1 + 1/r_b) < 4.
+Same inputs, init, graph, optimizer; only the labels (hence g) differ:
+- g on the spike: r_g = 2, ρ_sign = n/(n − 1 + π) ≥ 1/π for every L;
+- g in the bulk: r_g = 2 r_b, ρ_sign = n/(n − 1 + π r_b).
+
+Take r_b = ⌈κ n L⌉ (data rank growing with depth; r_eff stays < 4 for both). Then 1 + (L − 1)ρ ≤ 1 + 1/(πκ) in the
+second setup: β = ½; β = 1 in the first. Simulation, B = 400, n = 16 (`p134b_fable_check.py`): spike 0.878 (formula
+0.882), bulk 0.0112 (0.0126); SGD 0.839 (0.842) and 0.0175 (0.0196). r_eff = 3.99 in both.
+
+At fixed data no such regime split exists in the model (ρ does not depend on L); only L\* differs, by the factor
+r_g ∈ [2, 2 r_b].
+
+### 2.4 Counterexample to "function of init statistics" [P, kernel gradient flow in the GF model]
+
+**Lemma 3 [P].** Fixed K, squared loss, full-batch gradient flow: γ_k(t) = γ_k(0) e^{−ημ_k t}, so
+w_k(t) ∝ γ_k(0)² μ_k e^{−2ημ_k t} and d/dt E_w[μ] = −2η Var_w(μ) ≤ 0. Hence **r_g(t) is non-decreasing**, strictly
+unless g lies in one eigenspace, and tends to tr K/μ_min(support). (Checked on a 1/k spectrum: monotone, 47.7 → 851
+**[N]**.)
+
+Targets y_ε = v_1 + ε v_bulk on the kernel of §2.3. For ε = 0, r_g ≡ 2. For ε > 0, r_g(0) = 2 + O(ε²) and r_g(t) → 2 r_b
+once t ≫ ln(μ_1/(ε² μ_b))/(2η(μ_1 − μ_b)). Init-time statistics agree to O(ε²); the late ρ are n/(n + 3) and
+n/(n + 1 + 2 r_b). So no continuous function of init-time quantities gives ρ beyond the first fitting time.
+
+### 2.5 The limits
+
+| limit | ρ | status |
+|---|---|---|
+| n → ∞, then L → ∞ (fixed data, T steps) | → 1 at step 0; Θ(1) continuous depth kernel ∬κ after | **[P]** in the GF model (ρ = 1 − O(r_g/n)); **[H]** for real nets: rests on the Tensor Programs Master Theorem for the optimizer and the α ≥ ½ depth limit, not re-proved |
+| n fixed, L → ∞ (fixed data, T) | → κ̄ · n/(n − 1 + c r_g(T)) > 0 | **[P]** in the GF model (no L in the formula); **[H]** that κ̄ (backward and feature-kernel similarity across depth) stays Θ(1): true at init for α > ½ (P134-A Prop 5), assumed under `grown-map near identity` |
+| joint, r_g → ∞ | governed by ϑ = nL/(c r_g): β = ½ (ϑ → 0), 1 (ϑ → ∞) | **[P]** in the GF model |
+
+Joint law **[P in the GF model]**: S = L (nL + c r_g − 1)/(n + c r_g − 1), so
+**β_eff = ½ + ½·nL/(nL + c r_g − 1)** (sign; SGD has r_g + 1): a function of nL/r_g alone. In the window n ≪ c r_g ≪ nL the movement-preserving
+factor is S^-½ ≈ L^-1 (c r_g/n)^½: the depth factor carries a width exponent −½ there, which is the missing width
+alignment, not a new depth effect.
+
+Third determinant **[P at init, from P134-A Prop 5]**: the parameterisation itself. For α < ½ the backward correlation
+is short-range and κ̄ = O(1/L): the regime depends on the rule being used, not only on data.
+
+**Answer.** ρ(t) = Φ_optimizer(n, r_g(t))·κ̄(t): the map is determined by init law, graph and optimizer; r_g(t) is not
+determined by them plus r_eff. The asymptotic regime at fixed width and data is coherent; the crossover
+L\*(t) = (c r_g(t) − 1)/n (sign; (r_g + 1)/n for SGD) is task-, phase- and base-constant-dependent.
+
+## 3. Target 2 — the minimal checkable premise and the rule
+
+In increasing strength of what must be asserted:
+
+1. **Model-free, sufficient [P]:** per-block alignment ā_L bounded below along depth (Theorem 1). One backward pass and
+   one JVP per block; needs several depths.
+2. **One block, one depth [P in the GF model]:** the alignment gain 𝒢 of the branch-output update, or its operational
+   form, the split-half cosine ρ_½ of the update restricted to two random halves of the fan-in columns. Then
+   ρ = 2ρ_½/(1 + ρ_½) (Spearman–Brown, exact in the model) and **L\* = (1 − ρ)/ρ ≈ 1/(𝒢 − 1)**.
+3. **Data statistic:** c·r_g ≪ nL throughout training. Sufficient worst case when the signal is top-heavy and the
+   late gradient is label noise: c·r_eff(K_B) ≪ nL, with 1/r_eff(K_B) ≈ 1/B_eff + 1/r_pop (§4.2).
+
+Optimizer saturation enters only through c ∈ [1, π/2]: ε-dominated or noise-dominated Adam is linear (c = 1), saturated
+Adam is sign (c = π/2) **[P at the two ends; H between]**.
+
+Depth rule **[P given the premise]**: α + γ = β_eff(L) = ½ + ½·L/(L + L\*) at the movement criterion; 1 for L ≫ L\*, ½ for
+L ≪ L\*. For the engine: keep the exponent 1 and state its premise as *the width-alignment assumption of the
+branch-output update* (one assumption, already stated, instead of a separate depth-coherence attainment). The finite
+form is S^-½ with S = L(nL + c r_g − 1)/(n + c r_g − 1); this answers the referee's objection A13 (K_eff's width
+dependence is derived: K_eff − 1 = (c r_g − 1)/n), but r_g is phase-dependent, so it is a report, not a coefficient.
+
+## 4. Target 3 — through training
+
+### 4.1 Direction
+
+- **Signal phase [P, Lemma 3; H beyond kernel flow].** Fitted modes leave the gradient, top eigenvalues first; r_g rises
+  and ρ falls, for SGD provably in the kernel regime. For sign / Adam the same direction is heuristic. Measured
+  (cumulative probe): 0.49–0.67 at step 20, 0.07–0.11 at the end **[N, P134]**.
+- **Noise floor [P for white g].** At a stationary point of a block's output matrix E[g φᵀ] = 0, so the minibatch g has
+  only sampling noise on the kernel modes: w_k ∝ μ_k, r_g = r_eff(K_B) **[H that late g is white]**. For B i.i.d. tokens
+  tr K_B² = Σ_b K(x_b,x_b)² + Σ_{b≠b'} K(x_b,x_b')², so
+  **1/r_eff(K_B) = 1/B_eff + (1 − 1/B)/r_pop**, B_eff = B·(E K(x,x))²/E K(x,x)², r_pop = (E K(x,x))²/E K(x,x')²
+  **[P, as a ratio of expectations]**. The floor is
+  ρ_floor = n/(n − 1 + c r_eff(K_B)): it falls with batch size until B_eff ≫ r_pop, then is a pure width/data constant.
+- **Feature learning [H].** K_t grows a spike along learned features, lowering r_eff(K_t) and raising the floor; block
+  differentiation (K_l ≠ K_m) lowers κ̄. Both are Θ(1) under μP and have no derived sign of sum.
+- Implied by the measurements **[N, indicative]**: ρ = 0.109 … 0.067 gives r_g = (2/π)(n/ρ − n + 1) ≈ 330–570 at fan-in
+  64 (wo) and 920–1560 at fan-in 176 (w2), against 2048 batch tokens: the late gradient is close to token-white. The
+  batch law is therefore expected to be visible at these sizes.
+
+### 4.2 Optimizers
+
+- **SGD:** ρ = n/(n + 1 + r_g), the largest of the three at equal r_g; its step shrinks with the gradient, so its late
+  incoherent phase contributes least to the cumulative change **[P in the GF model; H for the cumulative remark]**.
+- **Adam:** acts on the EMA gradient, whose noise energy is (1 − β1)/(1 + β1) of one minibatch's: r_g of the EMA is
+  lower than that of g_t while a signal persists, so per-step ρ_Adam ≥ ρ_sign(g_t); noise-dominated entries are in the
+  linear regime (c → 1) **[H]**. Late, ρ_Adam ≈ n/(n + 1 + r_eff(K_B)).
+- **Muon [N; H for the derivation, square n × n output matrix]:** for n ≪ rank and a flat kernel the alignment is ‖G‖_*/(‖Γ‖_F‖U‖) = (8/3π)√(n/B)
+  (quarter-circle law), so ρ = (8/3π)² n/B = 0.72 n/B, between sign (0.64) and SGD (1.0): simulated 0.0140 against
+  0.0144 (sign 0.0124 / 0.0126, SGD 0.0193 / 0.0196; n = 12, B = 600). For a 1/k spectrum Muon is below sign: 0.138,
+  0.210, 0.389 against sign's 0.171, 0.235, 0.512 at n = 8, 16, 48. So Muon ≈ 0.75–0.9 × sign on decaying spectra,
+  1.13 × on a flat one. No closed form derived; my guess n/r_½ (K^½ participation) is **refuted** by the same run
+  (predicted 0.027, measured 0.173). The identities α + γ = β are unchanged.
+
+### 4.3 Per-step against cumulative, and schedules
+
+**Proposition 4 [P under the stated hypotheses].** Write U_{l,t} = M_t + E_{l,t} with E independent across blocks.
+For V_l = Σ_t η_t U_{l,t}: ρ_cum = 𝓜/(𝓜 + 𝓔), 𝓜 = ‖Σ_t η_t M_t‖², 𝓔 = ‖Σ_t η_t E_{l,t}‖². If both parts are temporally
+uncorrelated, ρ_cum is the average of ρ_t weighted by η_t²‖U_t‖². If the common part persists and the idiosyncratic part
+does not, 𝓜 ∝ T², 𝓔 ∝ T and ρ_cum > ρ_t.
+
+Schedule **[H]**:
+- At SDE stationarity the signal share of the minibatch gradient is ∝ η × curvature, so lr decay whitens g and
+  **lowers per-step ρ**; it also down-weights the late phase, so it **raises cumulative ρ**. The two estimands move in
+  opposite directions; the reports' probes are cumulative and include input drift, so they are neither.
+- Warm-up stretches the coherent signal phase in steps, not in integrated lr: no first-order effect.
+- Larger batch: longer signal phase (higher ρ early), lower floor (lower ρ late) until B_eff ≫ r_pop.
+- **Depth × schedule prediction [H, falsifiable].** The movement-preserving factor is [L(1 + (L − 1)ρ_t)]^-½, so the
+  optimal late/early lr ratio grows with depth as [(1 + (L − 1)ρ_early)/(1 + (L − 1)ρ_late)]^½: 1.36 at L = 4 and 2.65 at
+  L = 32 with the reported cosines (0.485 → 0.109, 0.665 → 0.067), one octave apart. A constant-in-time depth exponent
+  is a compromise; the measured −0.6 to −0.7 sits between the early −1 and the late value.
+
+## 5. Target 4 — the three architectures
+
+**Proposition 5 [P].** For writes w_l û_l with common pairwise correlation ρ,
+‖Σ w_l û_l‖² = Σw²·[(1 − ρ) + ρ n_eff], n_eff = (Σw)²/Σw². Positive gates and read weights change n_eff and the mean
+gate, never ρ.
+
+### 5.1 Pre-norm
+
+ρ_t = κ̄·n/(n − 1 + c r_g(t)) per branch-output matrix (fan-in 64 for wo, 176 for w2), L-independent at fixed data.
+The late values need r_g ≈ 0.15–0.7 of the batch tokens (§4.1). Not predicted without measuring r_g; the test is §6.
+
+### 5.2 Block AttnRes
+
+Identical to pre-norm at step 0 (established), so identical ρ_0. Afterwards the queries act only through read weights:
+Proposition 5 with n_eff ∝ L^0.84 on the final read (reported slope −0.16) scales that read's exponent by ≈ 0.84 **[N]**.
+The reported pair cosines (0.10–0.14, flat in L) and pre-norm's (0.07–0.11) are not separated by the three seeds. No
+separate coherence theory is needed, and none is supported.
+
+### 5.3 mHC
+
+**Reduction [P, from the code].** With zero biases and gates 0.01 the mixing is J/4, A ≈ ½, C ≈ 1: the streams are
+copies and the network is the pre-norm network on 2L sublayers. In training, in consensus:
+- `sinkhorn` ends on the dim −2 normalisation, so every stream of M X is a convex combination of the incoming
+  streams: consensus is preserved exactly (to ε = 1e-6) however sharp M is.
+- The other marginal carries the measured 5e-3 defect, but its mean over streams is exactly 1 (Σ_jk M_jk = n), so the
+  consensus gradient is not leaked at first order. P134-A's "memory 1/δ = 200" is not a leak of the mean.
+- A write C_l ⊗ F_l reaches any later read as ĝ_l(x)·F_l(x) with ĝ_l ∈ [min_k C_lk, max_k C_lk].
+
+Hence **mixing sharpness and the defect cannot change the transported Gram beyond the stream spread of C**; the
+network is pre-norm with one bounded scalar gate per sublayer, C = 2σ(z), z at lr L^0. "Sharpening with depth" is
+excluded as a cause while disagreement stays small (measured 2–8 %) **[P + N]**.
+
+**What ρ says [N].** mHC's implied ρ over 2L sublayers is 0.14–0.20, above pre-norm's (shorter run, earlier phase,
+consistent with §4.1). The coherence theory then predicts a *steeper* exponent for the product c·C (0.84), not a
+weaker one. **ρ does not explain the gap.**
+
+**Gate channel [P].** A gate-only step moves the stream by Σ_l c δC_l F_l. If the F_l are pairwise orthogonal with
+equal norms (independent init maps: measured pair cosine ≤ 0.003 at init) and |δC_l| = δ, then
+‖Σ‖² = 2L c² δ² ‖F‖² exactly, for any signs and any optimizer: **coherence exponent ½**. With c ∝ L^-1 and gate lr ∝ L^0
+the gate channel's movement per step falls as L^-½; maximal update of this channel needs (gate lr)·c ∝ L^-½. Late in
+training the writes cohere (pair cosine 0.03 → 0.11, i.e. S_F exponent ≈ 0.95 from the report's numbers **[N]**) and L^0
+becomes right. **Engine check to make:** if `hyper_residual`'s WRITE_CHANGE sums the term (gate change) × (init
+branch) over depth as aligned, it contradicts the orthogonality the same derivation assumes for the init branches —
+the same kind of inconsistency as the AttnRes one. I did not run the derivation.
+
+**Reading of the scan [H].** k scales init and lr of wo / w2, hence under Adam the whole function-space rate of the
+block *and* of its gate channel (∝ c). The weight channel wants L^-0.84, the gate channel L^-½; the gate's own drift
+(C ∝ L^-0.09…-0.15) is one product with k. Predicted bare exponent: within [−0.84, −0.5] + [0.09, 0.15] = **[−0.75,
+−0.35]**. Measured: −0.09 ± 0.21 (no verdict by its own rules), drift interpolation −0.40. So the gate channel
+accounts for up to ≈ 0.3 of the 0.3–0.5 gap; the scan's point estimate stays 1.2–3 SE away.
+
+**Size of the gap, re-read [N].** The identifiable quantity is the product: −0.09 − 0.15 = −0.24 ± 0.21 (gate at k\*),
+against pre-norm's measured −0.66 ± 0.12 and −0.57 ± 0.11: differences 0.42 ± 0.24 and 0.33 ± 0.24, i.e. 1.7 and 1.4 SE.
+The 0.3–0.5 gap is against the movement value computed from pre-gate probes, not against pre-norm's measurement.
+The gap is not only the flat L = 4 surface: k\* rises about one octave per doubling over L = 8…32 too.
+
+**Not explained.** Why the learned gate falls with depth (0.94 → 0.79 at k = 0) while the scan asks for more branch.
+The gate gradient is the radial gradient ⟨G, write⟩ of the exact (C_l, W_l) scale symmetry, and Adam moves the gate at
+full speed on its sign alone, so the fall measures the persistence of a small radial pull, not its size **[P for the
+identity; H for the reading]**. I have no derivation of its depth trend.
+
+**Hypothesis on the sharpening [H].** In exact consensus the mixing's gradient vanishes; it is a second-order-small
+signal that Adam normalises to full speed once ε is below it. The engine's ε ∝ L^-2 on the Sinkhorn-mixed parameters
+frees them more at depth (the report shows this for the pre gates). The depth trend of the sharpening may be the
+engine's own ε rule; the analogy arm (base ε) would show it.
+
+**Control ladder (decides the mHC question).** (i) all `hc` parameters and the collapse frozen: must reproduce
+pre-norm on 2L sublayers to float tolerance; (ii) only `base_post` / `alpha_post` trained; (iii) only the mixing
+trained; (iv) all. The exponent shift appears at one rung.
+
+## 6. Target 5 — decisive experiment
+
+Question: is ρ the width/rank state function of §2.2, or does training change it beyond r_g?
+
+**Model and path.** The pre-norm `Net` of `research/attnres_depth/models.py`, engine rules and Adam exactly as shipped,
+same data, 400 steps, 5 % warm-up + cosine. Probe-only: no factor or lr scans.
+
+**Arms (48 runs, 3 seeds each).**
+- A, width × depth: n ∈ {32, 64, 128, 256} × L ∈ {8, 32}; 2048 batch tokens. 24 runs.
+- B, batch: n ∈ {64, 128}, L = 8, batch tokens ∈ {512, 8192}. 12 runs.
+- C, labels (same inputs, init, graph, optimizer, kernel): n = 64, L ∈ {8, 32}, targets redrawn from the unigram law
+  independently of context. 6 runs.
+- D, optimizer: SGD with momentum and Muon at n = 64, L = 8. 6 runs.
+
+**Probes** at steps 0, 1, 5, 10, 25, 50, 75, 100 % on a held-out batch (and on the training batch), from the
+optimizer's actual step at that checkpoint:
+1. cross-block: the step restricted to block l's branch-output matrices (and, separately, to all of block l), one JVP
+   to the logits each; ρ_×, ā, θ. Pipeline check: 1 + (L − 1)ρ = L ā²/cos²θ to float precision (Theorem 1).
+2. split-half: the same step restricted to two random halves of the fan-in columns of each matrix; ρ_½ and the
+   Spearman–Brown prediction ρ_SB = 2ρ_½/(1 + ρ_½); r̂_g = (2/π)(n/ρ_SB − n + 1).
+3. **Statistic R = ρ_× / ρ_SB**, per checkpoint.
+
+**Calibration.** Null: blocks taken from independently seeded networks (ρ_× = 0; its spread is the SE). Positive
+controls: two weight-tied blocks (ρ_× = 1) and P134-B's planted L^-¾ group-sign control. Arm C makes the detector fire
+at a different time from arm A.
+
+**Predictions, fixed in advance.**
+- P1 (init): R = 1 within 2 SE at every (n, L) at step 0.
+- P2 (width): at matched checkpoints r̂_g is n-independent within ±20 %, so ρ_× rises as n/(n − 1 + (π/2) r̂_g).
+- P3 (batch): 1/r̂_g at the end is linear in 1/(batch tokens) with a positive intercept (1/r_pop).
+- P4 (labels): arm C sits at the floor from the end of the unigram transient; arm A is above it by ≥ 3× between 5 and
+  25 % of training and meets it at the end. Same kernel at step 0 in both.
+- P5 (depth): the slope of log ρ_×(end) in log L is within ±0.1 at every width.
+- P6 (optimizer): at equal r̂_g, ρ_SGD ≥ ρ_Adam ≥ ρ_sign-formula, Muon within 0.75–1.15 of the sign value.
+
+**Decision.** "Determined by width/rank": P1–P3 and P5 hold and R ≥ 0.7 at every checkpoint (training-dependence is
+then entirely r_g(t)). "Training-dependent": R falls below 0.5, or differs between arms at equal r̂_g (block
+differentiation κ̄), or P5 fails with slope below −0.25 (then ρ ∝ L^-g and β = 1 − g/2 is a different limit).
+Cloud only; n = 256, L = 32 is the costly cell.
+
+## 7. False targets and corrections
+
+- "ρ is a function of init, graph, optimizer and r_eff": false (§2.3, §2.4). Replacement: of (n, r_g(t), optimizer),
+  with r_g = r_eff only for a white gradient.
+- "Initialisation cannot decide whether ρ stays bounded below" (P134-B): false for the regime at fixed width and data
+  in the GF model (bounded below); true for the crossover depth and for paths with r_g ≳ nL.
+- "ρ is set by width over data rank" (P134-A): true with r_g in place of r_eff, and r_g moves with labels, phase,
+  batch size and schedule.
+- "Sinkhorn defect gives memory 1/δ" (P134-A16): not at first order (§5.3).
+- My own conjecture ρ_Muon ∝ n/r_½: refuted numerically (§4.2).
+
+Limits: every model statement rests on independent Gaussian features, one kernel and one common backward signal
+(output-matrix channel only; inner matrices are not covered); the kernel-flow lemma is lazy-regime; the real-network
+limits in §2.5 are not proved here; the mHC gate fall and the remainder of its gap are open.
