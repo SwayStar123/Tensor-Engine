@@ -8,12 +8,13 @@ written as a group over heads (per-head Muon): the same function as a linear map
 Every rule is the linear map's on one member (`primitives.linear`: the fans exclude the group), except two readings of
 a broadcast use as one stacked (G out x in) matrix. Its input's gradient sums the members' contributions, dx = sum_g
 W_g^T dy_g, a linear backward whose random part reads claims.LINEAR_BACKWARD_RANDOM with the stacked fan-out G x out.
-Its init action on an input change built that way reads claims.PROPAGATION_SPLIT at the same fan-out: a member's
-coherent term W_h W_h^T dy_h is a G^-1/2 part of the built change, the other members' terms are independent of W_h. Its grown part (the members' accumulated updates) acts along the shared input's directions, aligned
-across members (claims.SPARSE_ALIGNED_SUM's regime); when only k of the G members receive a gradient at a position (a
-routed group: `Graph.route` sets the op's ``support`` = k from the dims), that aligned sum is supported on the k active
-members: (k + G) / 2 over the gradient's RMS taken over all members, not G. A batched use sums
-nothing over the members (each member's input gradient is its own output gradient's): the linear map's rule.
+Its init's action on an input change reads claims.PROPAGATION_SPLIT on the stacked matrix: W_h's coherent term
+W_h W_h^T dy_h reaches only the members dy reaches, the other members' terms are independent of W_h, so a routed
+group's (`Graph.route` sets the op's ``support`` = k from the dims) is read on its k active members, k x out rows, the
+bound for an RMS over them or over all members. Its grown part (the members' accumulated updates) acts along the shared
+input's directions, aligned across members (claims.SPARSE_ALIGNED_SUM's regime), supported on the k active members of a
+routed group: (k + G) / 2 over the gradient's RMS taken over all members, not G. A batched use sums nothing over the
+members (each member's input gradient is its own output gradient's): the linear map's rule.
 """
 from __future__ import annotations
 
@@ -29,9 +30,9 @@ from .linear import Linear, spatial
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
 STACKED_FAN_OUT = Sum(MEMBERS, Var("param_fan_out"))          # the stacked (G out x in) matrix's rows
-# W_h sum_g W_g^T dy_g = W_h W_h^T dy_h + CLT cross terms: a broadcast use's change is the stacked matrix's, exactly
-PROPAGATION_FAN_OUT = If(Flag("batched"), linear.FAN_OUT, STACKED_FAN_OUT)
-_, _, _, DELTA = linear.delta(PROPAGATION_FAN_OUT)
+# W_h sum_g W_g^T dy_g = W_h W_h^T dy_h + CLT cross terms: PROPAGATION_SPLIT on the rows dy reaches (active members)
+PROPAGATION_FAN_OUT = If(Flag("batched"), linear.FAN_OUT, Sum(ACTIVE, Var("param_fan_out")))
+BUILT, CLT, SPLIT_DELTA, DELTA = linear.delta(PROPAGATION_FAN_OUT)
 # the stacked (G out x in) matrix's random part: CLT over its G x out rows; each member's grown part on its own gradient,
 # aligned over the active members of a gradient whose RMS is over all (`linear.routed_grown`). The active members are
 # read first: a group routed over another dim is not supported.

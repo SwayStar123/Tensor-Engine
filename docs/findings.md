@@ -657,6 +657,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [DeepSeek-V4.1's own optimizer by structure: head-wise queries, Muon on every non-table matrix](findings_log.md#2026-11-19--deepseek-v41s-own-optimizer-by-structure-head-wise-queries-muon-on-every-non-table-matrix)
+- [A broadcast stack's change rule over-read its built term by G^1/2](findings_log.md#2026-11-19--a-broadcast-stacks-change-rule-over-read-its-built-term-by-g12)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)
 - [A product of two copied streams misses the executed Adam step](findings_log.md#2026-11-18--a-product-of-two-copied-streams-misses-the-executed-adam-step)
 - [Kimi K3's frozen rows hid three issue kinds; a case split's memory was its memo](findings_log.md#2026-11-17--kimi-k3s-frozen-rows-hid-three-issue-kinds-a-case-splits-memory-was-its-memo)
