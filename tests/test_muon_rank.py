@@ -30,9 +30,9 @@ import torch
 from tensor_engine import Graph, Mono, MultiplierFree, derive_for, format_table, parameterize
 from tensor_engine.assumptions import NOMINAL_SHAPE_RMS, ExactRank, Structure
 from tensor_engine.calculus import (FLAT_SPECTRUM, LAG_LIFT, MUON, RANK_READING, Chain, Elementwise, Grafted, Identity,
-                                    Kronecker, MemoryClass, MemoryClocks, Orthogonal, Rotated, read_rank)
+                                    Kronecker, MemoryClass, MemoryClocks, Momentum, Orthogonal, Rotated, read_rank)
 from tensor_engine.capture import Law
-from tensor_engine.claims import MUON_RANK_CAP
+from tensor_engine.claims import MUON_RANK_CAP, NEWTON_SCHULZ_BAND
 from tensor_engine.exponents import ONE
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, ORTHOGONAL_LINEAR_BRANCH,
@@ -124,28 +124,34 @@ def test_auto_resolves_to_the_uses_below_the_fans_and_full_above():
         Orthogonal(rank="best")
 
 
-def test_muon_reads_the_base_count_of_fixed_uses():
-    """Below both fans, a single fixed use is aligned and sixteen fixed uses have a flat counted spectrum."""
-    optimizer = MUON.with_settings(rank="auto")
-    for uses, rank, structure in ((1, "one", Structure.ALIGNED), (16, ExactRank(ONE), Structure.FLAT)):
-        graph = _transformer_with_uses(base_uses=uses)
-        param, geometry = graph.params["W_o"], param_geometry(graph)["W_o"]
-        reading = read_rank(geometry, optimizer.transform)
-        resolved = optimizer.transform_for(param, geometry)
-        assert (reading.rank, reading.base, resolved.rank, resolved.structure) == (rank, uses, rank, structure)
-        if uses > 1:
-            assert reading.rank.read and resolved.cap.read
+@pytest.mark.parametrize("uses,momentum,rank,structure", [
+    (1, None, ExactRank(ONE), Structure.FLAT), (1, 0, "one", Structure.ALIGNED),
+    (16, None, ExactRank(ONE), Structure.FLAT), (16, 0, ExactRank(ONE), Structure.FLAT),
+])
+def test_muon_reads_the_base_count_of_fixed_uses(uses, momentum, rank, structure):
+    """Only a single fixed use without momentum is aligned below both fans."""
+    optimizer = MUON.with_settings(rank="auto", momentum=momentum)
+    graph = _transformer_with_uses(base_uses=uses)
+    param, geometry = graph.params["W_o"], param_geometry(graph)["W_o"]
+    reading = read_rank(geometry, optimizer.transform)
+    resolved = optimizer.transform_for(param, geometry)
+    assert (reading.rank, reading.base, resolved.rank, resolved.structure) == (rank, uses, rank, structure)
+    if isinstance(rank, ExactRank):
+        assert reading.rank.read and resolved.cap.read
 
 
-@pytest.mark.parametrize("base_uses,explicit", [(1, ONE_RANK), (8, MUON.with_settings(rank=ExactRank(ONE))), (4096, MUON)])
+@pytest.mark.parametrize("base_uses,explicit", [
+    (1, MUON.with_settings(rank=ExactRank(ONE))), (1, ONE_RANK.with_settings(momentum=0)),
+    (8, MUON.with_settings(rank=ExactRank(ONE))), (4096, MUON),
+])
 def test_auto_equals_the_regime_it_reads(base_uses, explicit):
-    """One use reads aligned and eight fixed uses read flat. At 4096 uses the fans set the rank until they reach the
-    use count or, for embedding and unembedding, the vocabulary. Each expressible regime agrees with its explicit
-    reference in structure, coefficients and spectrum premises."""
+    """One use without momentum reads aligned, and one or eight uses with momentum read flat. At 4096 uses the fans
+    set the rank until they reach the use count or vocabulary. The readings agree with the explicit regimes."""
+    auto = AUTO.with_settings(momentum=explicit.transform.momentum)
     graph = lambda: _transformer_with_uses(base_uses=base_uses)
-    a, b = derive_for(graph(), AUTO), derive_for(_transformer_with_uses(base_uses=None), explicit)
+    a, b = derive_for(graph(), auto), derive_for(_transformer_with_uses(base_uses=None), explicit)
     geometry = param_geometry(graph())
-    readings = {name: read_rank(geometry[name], AUTO.transform) for name, p in graph().params.items() if p.is_matrix}
+    readings = {name: read_rank(geometry[name], auto.transform) for name, p in graph().params.items() if p.is_matrix}
     lookups = {name for name, g in geometry.items() if g.lookup_only}
     exact = {"unembed", "embed"} if base_uses == 4096 else set()
     assert lookups == {"embed"}
@@ -157,7 +163,7 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
             == {n: r.mu for n, r in b.params.items() if n not in exact})
     assert ({n: r.structure for n, r in a.params.items() if n not in lookups}
             == {n: r.structure for n, r in b.params.items() if n not in lookups})
-    rules_a, rules_b = parameterize(a, AUTO, MultiplierFree()), parameterize(b, explicit, MultiplierFree())
+    rules_a, rules_b = parameterize(a, auto, MultiplierFree()), parameterize(b, explicit, MultiplierFree())
     assert (format_table({n: r for n, r in rules_a.items() if n not in exact})
             == format_table({n: r for n, r in rules_b.items() if n not in exact}))
     assert RANK_READING in a.stated
@@ -166,8 +172,8 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
         own = [x for x in a.param_stated[name] if x not in (RANK_READING, LAG_LIFT)]
         declared = [x for x in b.param_stated[name] if x != RANK_ONE_GRADIENT]
         assert own == declared and RANK_ONE_GRADIENT not in own, name
-        assert (FLAT_SPECTRUM in own) == (base_uses != 1), name
-        assert a.params[name].structure is (Structure.ALIGNED if base_uses == 1 else Structure.FLAT)
+        assert (FLAT_SPECTRUM in own) == (explicit.transform.structure is Structure.FLAT), name
+        assert a.params[name].structure is explicit.transform.structure
     assert any(r.crossings for r in readings.values()) == (base_uses == 4096)
     for name, reading in readings.items():
         for op in graph().ops:
@@ -190,8 +196,7 @@ def test_stored_update_size_follows_the_base_regime_of_uses_and_width(rho):
     crossings = read_rank(param_geometry(graph())["W_o"], AUTO.transform).crossings
     assert [(c.holds, c.ratio) for c in crossings] == ([("below", pytest.approx((64 / 8) ** (1 / float(rho - 1))))]
                                                        if rho > 1 else [])
-    flat = rho > 0
-    assert (d.params["W_o"].structure.value == "flat") == flat or rho == 0
+    assert d.params["W_o"].structure is Structure.FLAT
 
 
 @pytest.mark.parametrize("rho", [F(1, 2), F(2)])
@@ -206,9 +211,7 @@ def test_lr_and_eps_do_not_depend_on_the_rank_regime(rho):
 # ----- the executed Newton-Schulz direction ------------------------------------------------------------------------
 
 def test_executed_muon_step_matches_the_fixed_rank_reading_across_widths():
-    """A shipped Muon step on sixteen orthogonal position terms has the read rank within the quintic band and the
-    predicted unit-lr RMS exponent across a sixteenfold width increase."""
-    from tensor_engine.newton_schulz import NEWTON_SCHULZ_BAND
+    """A shipped Muon step on sixteen orthogonal terms has the quintic's spectrum and the predicted RMS scale."""
     from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
     from tensor_engine.validate import _model_and_inputs, at_measurement
@@ -224,26 +227,40 @@ def test_executed_muon_step_matches_the_fixed_rank_reading_across_widths():
     r = d.params["W"]
     reading = read_rank(r.geometry, optimizer.transform)
     transform = optimizer.transform_for(r.param, r.geometry)
-    expected_rank = 1 if reading.rank == "one" else reading.base
+    assert (reading.rank, reading.base, r.structure) == (ExactRank(ONE), seq, Structure.FLAT)
+    rank = reading.base
     slope = transform.entry(r.grad, r.geometry.read_fan_in, r.geometry.fan_out).get("width")
-    lo, hi = (float(NEWTON_SCHULZ_BAND.value(k)) for k in ("lo", "hi"))
+    delta, lo, hi = (float(NEWTON_SCHULZ_BAND.value(k)) for k in ("delta", "lo", "hi"))
     ratios, rms = (1, 4, 16), []
     for ratio in ratios:
         model, inputs = _model_and_inputs(graph, optimizer, base, {"width": ratio}, batch=batch, seq=seq, seed=0,
                                          base_depth=None, data=None, derivation=d, init_independent_of=("depth",))
         frame = torch.linalg.qr(inputs["x"][0].T).Q.T.unsqueeze(0)
         _, rec = model(None, inputs={"x": frame}, record=True, retain_grad=True)
-        rec[hidden.name][0].backward(frame * torch.arange(1, seq + 1).view(1, seq, 1))
+        strengths = torch.arange(1, seq + 1, dtype=frame.dtype)
+        rec[hidden.name][0].backward(frame * strengths.view(1, seq, 1))
         groups = param_groups(model, 1e-3, DEFAULT_EPS, optimizer=optimizer, base_betas=DEFAULT_BETAS)
         group = next(g for g in groups if g["name"] == "W__0")
+        step, lr = group["transform"], group["lr"]
+        assert step.form is Momentum.NESTEROV and step.memory_class is MemoryClass.FIXED
+        first_singular = strengths * abs(model.multiplier("W")) * (1 + step.momentum)
+        normalised = first_singular / (first_singular.norm() + group["eps"])
+        assert normalised.min() >= delta and normalised.max() <= 1
         weight = model.params["W__0"]
         before = weight.detach().clone()
         EngineOptimizer(groups).step()
-        update = (weight.detach() - before) / group["lr"]
-        stable_rank = float(update.square().sum() / torch.linalg.matrix_norm(update, ord=2).square())
-        assert 1 + (expected_rank - 1) * (lo / hi) ** 2 <= stable_rank <= expected_rank
-        rms.append(float(update.square().mean().sqrt()))
-    assert (reading.rank, reading.base, r.structure) == (ExactRank(ONE), seq, Structure.FLAT)
+        update = weight.detach() - before
+        singular = torch.linalg.svdvals(update) / lr
+        assert torch.all((lo <= singular[:rank]) & (singular[:rank] <= hi))
+        # Account for small singular values amplified by the quintic and for rounding in the stored subtraction.
+        roundoff = torch.finfo(D).eps * (GAIN * max(weight.shape) + before.norm().item() / lr)
+        assert torch.all(singular[rank:] <= roundoff)
+        mapped = newton_schulz_polynomial(normalised).sort(descending=True).values
+        torch.testing.assert_close(singular[:rank], mapped, rtol=0, atol=roundoff)
+        absolute_rms = update.square().mean().sqrt().item()
+        scale = lr * math.sqrt(rank / weight.numel())
+        assert lo * scale <= absolute_rms <= hi * scale
+        rms.append(absolute_rms / lr)
     for ratio, value in zip(ratios[1:], rms[1:]):
         expected = float(ratio ** slope)
         assert lo / hi <= value / (rms[0] * expected) <= hi / lo

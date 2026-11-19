@@ -303,11 +303,12 @@ def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
     assert lrs(counted_above_out(mlp(n)), BALANCED) == lrs(mlp(n), Chain(Balanced(rank=n)))
     assert (lrs(counted_above_out(mlp(positions=n * 2, uses=n)), BALANCED)
             == lrs(counted_above_out(mlp(n)), BALANCED))
-    fixed = counted(mlp())
-    d = derive_for(fixed, BALANCED)
-    assert (d.params["W_h1"].structure, dict(d.assumptions.update_ranks)["W_h1"]) == (Structure.FLAT, ExactRank(ONE))
-    assert lrs(fixed, BALANCED) == lrs(mlp(), Chain(Balanced(rank=ExactRank(ONE))))
-    assert lrs(counted(mlp(), 1), BALANCED) == lrs(mlp(), Chain(Balanced(rank="one")))
+    for uses in (1, 4):
+        fixed = counted(mlp(), uses)
+        d = derive_for(fixed, BALANCED)
+        assert d.params["W_h1"].structure is Structure.FLAT
+        assert dict(d.assumptions.update_ranks)["W_h1"] == ExactRank(ONE)
+        assert lrs(fixed, BALANCED) == lrs(mlp(), Chain(Balanced(rank=ExactRank(ONE))))
 
 
 def test_balanced_rules_read_their_proved_facts(monkeypatch):
@@ -563,17 +564,16 @@ def test_post_moment_shared_eps_exceeds_neither_damped_quantity(inner):
 
 
 def test_sign_spreads_a_momentum_of_rank_one_gradients():
-    """`SIGN_FULL_RANK`: once the momentum holds two rank-one terms, Sign(M) is no longer rank one and Newton-Schulz
-    spreads it, so AdaMuon's sqrt(V) follows full-rank entries (n^-1/2), not the rank-one n^-1; NorMuon's (no sign)
-    stays rank one. Hence "auto" resolves Sign-Muon to "full" unless the reading is one exact term and there is no
-    momentum."""
+    """Sign(M) spreads rank-one gradients' momentum across the fans, while unsigned M keeps a fixed rank exponent.
+    The measured sqrt(V) slopes distinguish the full-rank sign step from the fixed-rank unsigned step."""
     sizes = (32, 64, 128, 256)
-    _, signed = _post_moment_sizes(PostSecondMoment(SignOrthogonal(rank="one"), "entry"), "one", sizes)
-    _, unsigned = _post_moment_sizes(PostSecondMoment(Orthogonal(rank="one"), "rows"), "one", sizes)
+    _, signed = _post_moment_sizes(PostSecondMoment(SignOrthogonal(), "entry"), "one", sizes)
+    _, unsigned = _post_moment_sizes(PostSecondMoment(Orthogonal(rank=ExactRank(ONE)), "rows"), "one", sizes)
     assert _slope(sizes, signed) > -0.6 and _slope(sizes, unsigned) == pytest.approx(-1.0, abs=0.05)
     geometry, several = (param_geometry(counted(mlp(), uses))["W_h1"] for uses in (1, 4))
     assert SignOrthogonal(rank="auto").resolved(geometry).rank == "full"
     assert SignOrthogonal(rank="auto", momentum=0.0).resolved(geometry).rank == "one"
+    assert Orthogonal(rank="auto").resolved(geometry).rank == ExactRank(ONE)
     assert Orthogonal(rank="auto").resolved(several).rank == ExactRank(ONE)
     assert SignOrthogonal(rank="auto", momentum=0.0).resolved(several).rank == "full"
     with pytest.raises(ValueError, match=r"Sign\(M\) keeps no rank cap"):

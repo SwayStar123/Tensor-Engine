@@ -611,22 +611,23 @@ def test_assumptions_follow_the_rank_regime():
     assert Kronecker(rank=n(1)).assumes == grown
     assert Kronecker(rank="one").assumes == (RANK_ONE_GRADIENT,)
     assert Rotated(rank="full").assumes == Rotated().assumes == (*full, FLAT_SPECTRUM, DEGENERATE_EIGENBASIS)
-    assert Rotated(rank=n(1)).assumes == (*grown, FLAT_SPECTRUM, DEGENERATE_EIGENBASIS)
+    for rank in (n(1), ExactRank(ONE)):
+        assert Rotated(rank=rank).assumes == (*grown, FLAT_SPECTRUM, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
     assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
-    assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
+    assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == Rotated(rank="one").assumes
     # One-sided rotation needs the one-coordinate model.
     assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
     one_sided = Rotated(True, False, rank="auto")
     one = ParamGeometry(n(1), n(1), base_fan_in=64, base_fan_out=64, base_uses=1)
     few, many = (dataclasses.replace(one, base_uses=r) for r in (8, 1024))
     growing = dataclasses.replace(few, uses=Mono.of(batch=1))
-    assert one_sided.resolved(one).rank == "one" and Rotated(rank="auto").resolved(many).rank == "full"
+    assert Rotated(rank="auto").resolved(many).rank == "full"
     assert Rotated(rank="auto").resolved(few).rank == ExactRank(ONE)
     assert Rotated(rank="auto").resolved(growing).rank == ExactRank(growing.uses)
     for rank in ("full", n(1), ExactRank(ONE)):
         with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
             Rotated(False, True, rank=rank)
-    for refused in (few, many, growing):
+    for refused in (one, few, many, growing):
         with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
             one_sided.resolved(refused)
     with pytest.raises(DerivationError, match="only at rank 'one'"):

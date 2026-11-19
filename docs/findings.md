@@ -501,7 +501,9 @@ before they are relied on.
 
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.
-  - Every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts, R the summed hard use count (the product
+  - Every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts (rank one only for one term per step
+    that no momentum lag lifts; a fixed r > 1 is a flat step of fixed rank,
+    [log](findings_log.md#2026-11-19--a-fixed-rank-above-one-is-flat-not-rank-one)), R the summed hard use count (the product
     of the input extents a parameter is broadcast over, not Adam's P_eff) capped by a fixed vocab feeding it
     position-wise; past the crossover (≈ R) the other regime holds, sharply at step one
     ([log](findings_log.md#2026-11-04--the-rank-regimes-crossover-is-sharp-at-step-one-shampoo-soap-and-muon-leave-it-after)). Parameter dimensions match input dimensions from the right, consuming one occurrence.

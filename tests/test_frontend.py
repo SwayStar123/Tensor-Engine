@@ -9868,10 +9868,9 @@ class _Hidden(nn.Module):
         return self.out(torch.relu(self.hidden(torch.relu(self.inp(x)))))
 
 
-@pytest.mark.parametrize(("batch", "seq", "rank"), [(1, 1, "one"), (2, 8, ExactRank(ONE)), (8, 16, "full")])
+@pytest.mark.parametrize(("batch", "seq", "rank"), [(1, 1, ExactRank(ONE)), (2, 8, ExactRank(ONE)), (8, 16, "full")])
 def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(batch, seq, rank):
-    """HyperP reads one, fixed rank 16, or full rank from the trace's batch and positions, with the same hidden lr as
-    the corresponding explicit regime."""
+    """With default momentum, HyperP reads a fixed or full rank from the trace and matches that regime's hidden lr."""
     import copy
     from tensor_engine.assumptions import Structure
     from tensor_engine.calculus import CAPPED_RANK_GRADIENT, LAG_LIFT, RANK_ONE_GRADIENT, RANK_READING, Assignment
@@ -9885,7 +9884,7 @@ def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(ba
     assert (reading.rank, reading.base) == (rank, min(batch * seq, 32))
     resolved = HYPERP.transform_for(hidden, geometry)
     assert resolved.rank == rank
-    assert resolved.structure is (Structure.ALIGNED if rank == "one" else Structure.FLAT)
+    assert resolved.structure is Structure.FLAT
     given = Assignment([(applies, Chain(Orthogonal(rank=rank)) if update.name == "muon" else update, manifold)
                         for applies, update, manifold in HYPERP.rules], "hyperp")
     undeclared = copy.deepcopy(graph)

@@ -500,11 +500,12 @@ class SignOrthogonal(Orthogonal):
         return dataclasses.replace(self, rank="one" if self._one_term(geometry) else "full")
 
     def _one_term(self, geometry) -> bool:
-        """Whether the fixed base count gives a rank-one M without momentum."""
-        return read_rank(geometry, self).rank == "one" and self.momentum == 0
+        return read_rank(geometry, self).rank == "one"
 
     def lag_response(self, t, uses):
-        """None: Sign(M) mixes the lags' directions (it has no per-lag response)."""
+        """With one term and no momentum Sign(M) has one singular value at unit Frobenius norm."""
+        if self.momentum == 0 and uses == 1:
+            return super().lag_response(t, uses)
         return None
 
     def lifted_by(self, geometry):

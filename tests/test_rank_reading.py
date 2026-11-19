@@ -121,7 +121,8 @@ def _expected(geometry, ends=None):
                 crossings[axis, holds, "step one"] = one
             if past is not None:
                 crossings[axis, holds, "past step one"] = past
-    rank = "full" if r > fan else "one" if r == 1 and geometry.uses == ONE else ExactRank(geometry.uses)
+    unlifted_one = r == 1 and geometry.uses == ONE and ends is not None and ends(r)[1] == 1
+    rank = "full" if r > fan else "one" if unlifted_one else ExactRank(geometry.uses)
     return rank, crossings
 
 
@@ -224,15 +225,15 @@ def test_a_rank_crossovers_ratio_bounds_the_side_its_exponent_holds_on(base_uses
 
 def test_an_entrywise_post_moment_checks_its_inner_rank_once_it_is_read():
     """PostSecondMoment's default (entrywise) block refuses a rank-capped flat inner: an "auto" inner constructs, and is
-    checked at each parameter's reading. Rank one and full derive, and all capped flat updates are refused."""
+    checked at each parameter's reading. Full rank derives, while fixed and growing flat caps are refused."""
     transform = PostSecondMoment(Orthogonal(rank="auto"))
-    for graph in (_graph(1, ONE), _graph(MANY)):
-        geometry = param_geometry(graph)["W"]
-        rank, crossings = _expected(geometry)        # the post-moment declares no lift
-        assert transform.resolved(geometry).inner.rank == rank
-        _matches(_rank_crossovers(derive_for(graph, Chain(transform))), crossings)
-    for uses in (ONE, Mono.of(batch=1)):
-        graph = _graph(FEW, uses)
+    graph = _graph(MANY)
+    geometry = param_geometry(graph)["W"]
+    rank, crossings = _expected(geometry)        # the post-moment declares no lift
+    assert transform.resolved(geometry).inner.rank == rank == "full"
+    _matches(_rank_crossovers(derive_for(graph, Chain(transform))), crossings)
+    for base_uses, uses in ((1, ONE), (FEW, ONE), (FEW, Mono.of(batch=1))):
+        graph = _graph(base_uses, uses)
         rank = ExactRank(uses)
         assert _read(param_geometry(graph)["W"]).rank == rank
         with pytest.raises(DerivationError, match=f"rank {rank}: an entrywise division .* not derived"):
@@ -432,13 +433,14 @@ def test_a_graft_carries_both_parts_crossings():
     assert graft.rank_reading(geometry).crossings == _read(geometry, graft).crossings != ()
 
 
-def test_one_sided_rotation_reads_rank_one_and_refuses_higher_rank():
-    """The one-coordinate derivation requires rank one even when several directions stay fixed."""
+def test_one_sided_rotation_requires_a_declared_rank_one():
+    """One-sided SOAP has no derived lag response to establish its one-coordinate premise."""
     one_sided = Rotated(True, False, rank="auto")
     one, few, many = (param_geometry(_graph(r, ONE))["W"] for r in (1, FEW, MANY))
-    assert _expected(one)[0] == one_sided.resolved(one).rank == "one"
-    for geometry, rank in ((few, ExactRank(ONE)), (many, "full")):
-        assert _expected(geometry)[0] == _read(geometry).rank == rank
+    assert read_rank(one, None).rank == "one"
+    assert Rotated(True, False, rank="one").resolved(one).rank == "one"
+    for geometry, rank in ((one, ExactRank(ONE)), (few, ExactRank(ONE)), (many, "full")):
+        assert _expected(geometry)[0] == _read(geometry, one_sided).rank == rank
         with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
             one_sided.resolved(geometry)
 
@@ -447,7 +449,7 @@ def test_sign_orthogonal_is_rank_one_only_for_one_exact_term_without_momentum():
     """Its own mapping of the shared reading: Sign(M) is spread unless M is one term (R = 1 at the base, fixed) and
     there is no momentum."""
     exact, few, many = (param_geometry(_graph(r, ONE))["W"] for r in (1, FEW, MANY))
-    assert (_read(exact).rank, _read(few).rank, _read(many).rank) == ("one", ExactRank(ONE), "full")
+    assert (_read(exact).rank, _read(few).rank, _read(many).rank) == (ExactRank(ONE), ExactRank(ONE), "full")
     assert SignOrthogonal(rank="auto", momentum=0.0).resolved(exact).rank == "one"
     for geometry in (few, many):
         assert SignOrthogonal(rank="auto", momentum=0.0).resolved(geometry).rank == "full"
@@ -458,9 +460,7 @@ def test_sign_orthogonal_is_rank_one_only_for_one_exact_term_without_momentum():
 
 @pytest.mark.parametrize("base_uses,momentum", [(4, 0.95), (FEW, 0.0), (MANY, 0.95), (1, 0.95), (1, 0.0)])
 def test_sign_orthogonal_carries_the_crossovers_of_the_regime_it_resolves_to(base_uses, momentum):
-    """Resolved to "full" (spread at every reading but one exact term) its exponents rest on no reading: no rank
-    crossover, however the reading's terms meet. Resolved to rank one, they rest on the reading and carry its
-    crossovers (Sign(M) declares no per-lag response: past step one an unknown one)."""
+    """Sign(M) uses the rank reading only in the single-term regime, where its lag response is known."""
     graph = _graph(base_uses, ONE)
     sign = SignOrthogonal(rank="auto", momentum=momentum)
     d = derive_for(graph, Chain(sign))
@@ -470,8 +470,9 @@ def test_sign_orthogonal_carries_the_crossovers_of_the_regime_it_resolves_to(bas
         expected = ({(c.axis, c.holds, c.regime): (c.crossover, c.constant) for c in reading.crossovers_at(name)}
                     if sign.resolved(geometry[name]).rank == "one" else {})
         assert _rank_crossovers(d, name) == expected, name
-    # the reading has crossings in every case; only the one-term case's carry
-    assert bool(_rank_crossovers(d)) == ((base_uses, momentum) == (1, 0.0)) and read_rank(geometry["W"], sign).bounds
+    one_term = (base_uses, momentum) == (1, 0.0)
+    assert (RANK_READING in d.param_stated["W"]) == one_term
+    assert bool(read_rank(geometry["W"], sign).bounds) == (not one_term)
 
 
 def _vocab_graph(vocab_size: int):
@@ -565,10 +566,9 @@ def test_stacked_blocks_and_members_read_the_vocab_cap(kind, vocab_size):
     geometry = param_geometry(_blocks(kind, vocab_size))["W"]
     assert geometry.input_set == (ONE, vocab_size)
     reading = _read(geometry)
-    rank, structure = ("one", Structure.ALIGNED) if vocab_size == 1 else (ExactRank(ONE), Structure.FLAT)
-    assert (reading.rank, reading.base) == (rank, vocab_size)
+    assert (reading.rank, reading.base) == (ExactRank(ONE), vocab_size)
     resolved = Orthogonal(rank="auto").resolved(geometry)
-    assert (resolved.rank, resolved.structure) == (rank, structure)
+    assert (resolved.rank, resolved.structure) == (ExactRank(ONE), Structure.FLAT)
 
 
 def test_incomparable_input_sets_refuse_only_the_reading():
@@ -786,13 +786,13 @@ def _two_layer(base_uses: int | None):
 
 def test_a_full_rank_premise_is_read_against_the_declared_uses_per_step():
     """A1, the external review's case: one example at one position makes W's gradient rank one. Declared, the uses
-    are read: HyperP's MuonH on W runs at rank one, the reading stated. Undeclared, nothing caps R that the graph
-    knows: the premise is stated in the derivation (its `stated`, not only the rule's). Uses above the fans read
-    "full" until the width meets them."""
+    give a fixed flat MuonH reading with momentum. Undeclared uses leave the full-rank premise stated. Uses above
+    the fans read "full" until the width meets them."""
     from tensor_engine.calculus import FULL_RANK_GRADIENT, RANK_READING
     from tensor_engine.geometry import HYPERP
     one = derive_for(_two_layer(1), HYPERP)
-    assert HYPERP.transform_for(one.graph.params["W"], param_geometry(one.graph)["W"]).cap == ONE
+    transform = HYPERP.transform_for(one.graph.params["W"], param_geometry(one.graph)["W"])
+    assert (transform.cap, transform.structure) == (ExactRank(ONE), Structure.FLAT)
     assert RANK_READING in one.param_stated["W"] and FULL_RANK_GRADIENT not in one.stated
     undeclared = derive_for(_two_layer(None), HYPERP)
     assert FULL_RANK_GRADIENT in undeclared.stated and FULL_RANK_GRADIENT in undeclared.param_stated["W"]
@@ -802,7 +802,7 @@ def test_a_full_rank_premise_is_read_against_the_declared_uses_per_step():
 
 def test_hyperp_conforms_on_the_one_example_case():
     """The external review's measurement: at one example and one position HyperP's hidden change grew like
-    width^+0.49 under the full rank; read off the declared uses (rank one) every row conforms."""
+    width^+0.49 under full rank; with the fixed-rank reading from the declared uses, every row conforms."""
     from tensor_engine import validate
     from tensor_engine.geometry import HYPERP
     checks = validate.conformance(_two_layer(None), HYPERP, "width", ratios=(1, 2, 4),

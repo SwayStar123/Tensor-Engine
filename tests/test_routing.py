@@ -3178,22 +3178,26 @@ def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
         _fixed_k_growing_experts(RANK_ONE_STEPS[step])
 
 
-def test_auto_muon_refuses_the_unsplit_router_at_16_fixed_positions():
-    """A router with growing expert count and sixteen fixed positions reads a flat Muon update and has no derived
-    coefficients for its unsplit update."""
+@pytest.mark.parametrize("seq,momentum,rank,refused", [
+    (16, None, ExactRank(ONE), True), (1, None, ExactRank(ONE), True), (1, 0, "one", False),
+])
+def test_auto_muon_checks_the_unsplit_router_at_fixed_positions(seq, momentum, rank, refused):
+    """Growing expert count rules out a flat router update, including at one position with momentum."""
     from tensor_engine.assumptions import UNSPLIT_ROUTER_UPDATE
     from tensor_engine.validate import at_measurement
 
-    graph = at_measurement(_growing_experts_router(), {**MOE_BASE, "experts": 16}, {}, batch=1, seq=16)
-    optimizer = MUON.with_settings(rank="auto")
+    graph = at_measurement(_growing_experts_router(), {**MOE_BASE, "experts": 16}, {}, batch=1, seq=seq)
+    auto = MUON.with_settings(rank="auto", momentum=momentum)
+    # Frozen experts have no step and need no per-member rank reading at one position.
+    optimizer = Assignment([(lambda p, g: p.trainable, auto, None), (lambda p, g: True, MUON, None)], "muon")
     d = derive_for(graph, optimizer, INIT)
-    assert [o.outcome for o in d.decided if o.name == UNSPLIT_ROUTER_UPDATE.name] == [Decision.FAILED]
+    assert [o.outcome for o in d.decided if o.name == UNSPLIT_ROUTER_UPDATE.name] == ([Decision.FAILED] if refused else [])
     assert UNSPLIT_ROUTER_UPDATE not in d.stated
-    assert [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
-        ("W_router",)]
+    assert [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == (
+        [("W_router",)] if refused else [])
     r = d.params["W_router"]
     reading = optimizer.rank_reading(r.param, r.geometry)
-    assert (reading.rank, reading.base) == (ExactRank(ONE), 16)
+    assert (reading.rank, reading.base) == (rank, seq)
 
 
 # seeds giving every check of the Muon granularity run k se within the allowance (`validate.gate`'s power rule)

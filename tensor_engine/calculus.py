@@ -1811,13 +1811,13 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     return tuple(out)
 
 
-def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
+def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReading:
     """The gradient's rank r = min(R, b_in, b_out) read at the base build (`RANK_READING`): R the use count and the
     distinct-input cap, b_in / b_out the read fans; ``lifted_by``: the transform whose `lag_response` lifts R past
     step one (`LAG_LIFT`). r is the term smallest at the base (tied: the one smallest along every axis, R first;
     refused where none is), with its exponents: "full" if it is a fan equal to the fans' exponent-wise min, "one" if
-    it is fixed at one, else an `ExactRank` of its size. Along each axis it holds until a term of smaller exponent
-    meets it (`_crossings`)."""
+    it is fixed at one and the lag lift cannot raise it, else an `ExactRank` of its size. Along each axis it holds
+    until a term of smaller exponent meets it (`_crossings`)."""
     uses, premises = _outer_products(geometry)
     terms = [uses, BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in),
              BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out)]
@@ -1838,7 +1838,10 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
                               "onto a scaling ray with Graph.along")
     chosen = next((count for count in smallest if count.input in ("uses", "input_set")), smallest[0])
     fan = chosen.input in ("fan_in", "fan_out") and chosen.size == geometry.read_fan_in.min(geometry.fan_out)
-    rank = "full" if fan else "one" if base == 1 and chosen.size == ONE else ExactRank.reading(chosen.size)
+    rank: str | ExactRank = "full" if fan else ExactRank.reading(chosen.size)
+    if not fan and base == 1 and chosen.size == ONE:
+        if lifted_by is None or ((bounds := lag_bounds(lifted_by, 1)) is not None and bounds[1] == 1):
+            rank = "one"
     derived = tuple((axis, chosen.size.get(axis)) for axis in axes)
     crossings = tuple(c for axis in axes for c in _crossings(axis, chosen, terms))
     return RankReading(rank, base, chosen, crossings, (*premises, LAG_LIFT), lifted_by, tuple(terms), derived,
@@ -2022,10 +2025,9 @@ POST_FILTER_NORMALISATION_MEMORY = Stated(
 
 DAMPING_ABOVE_ROUNDOFF = Stated(
     "damping_above_roundoff",
-    "A two-sided rotated step (SOAP) on a rank-one gradient is rank one only if its damping eps / ||G||_F sits well "
-    "above the arithmetic's unit roundoff: the rotated gradient's other coordinates are numerically zero, and Adam "
-    "in the rotated basis turns any roundoff above eps into O(1) entries (findings 2026-10-02: float32 needs "
-    "eps / ||G||_F >~ 1e-5).")
+    "Two-sided SOAP on a rank-deficient gradient needs eps / ||G||_F well above unit roundoff: Adam in the rotated "
+    "basis turns roundoff in the null coordinates into O(1) entries (float32: eps / ||G||_F >~ 1e-5, findings "
+    "2026-10-02).")
 
 class Momentum(Choice):
     """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
@@ -2561,8 +2563,8 @@ class Rotated(Transform):
     ``spread`` is the exponent over scaling axes (asymptotic); a participation ratio measured over a narrow range of
     widths is a local slope, which for decays a >~ 0.7 is well above it (a = 1: ~0.33 over 128-512, asymptote 0;
     `gradient_spectrum.participation` gives the finite-width value).
-    ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided needs rank one to collect the
-    rotated side into one coordinate.
+    ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided needs a declared rank one to
+    collect the rotated side into one coordinate.
     Vectors run Adam. Executed two-sided and unblocked. No `lag_response`: its second moment stays in the coordinates
     it was accumulated in, which a basis refresh reorders, so past step one an older lag is divided by ~eps."""
     left: bool = True
@@ -2632,9 +2634,9 @@ class Rotated(Transform):
             regime = (FULL_RANK_GRADIENT, *flat) if self.cap is None else flat
         else:
             derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
-            own = (DAMPING_ABOVE_ROUNDOFF,) if self._own_eigenbases else ()   # one nonzero rotated coordinate
-            regime = (RANK_ONE_GRADIENT, *derived, *own)
-        return (*regime, DEGENERATE_EIGENBASIS)
+            regime = (RANK_ONE_GRADIENT, *derived)
+        damping = (DAMPING_ABOVE_ROUNDOFF,) if self.left and self.right and self.cap is not None else ()
+        return (*regime, *damping, DEGENERATE_EIGENBASIS)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
         rank = self._read_rank(geometry)
