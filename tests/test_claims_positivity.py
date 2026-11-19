@@ -338,7 +338,7 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
           lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1),
           lambda: M.dropout_attention(),
-          # a depth-tied stack: its zero-query reads are coherent averages (`Assumptions.coherent_averages`)
+          # a depth-tied stack: its push reads the entries coherently (`Assumptions.depth_tied`)
           _tied_attnres,
           # positive-epsilon Sinkhorn mixing (the conformance cases use eps = 0)
           lambda: hyper_residual_graph(eps=1e-6)]
