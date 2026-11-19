@@ -68,9 +68,9 @@ def check_rule_sets(primitives: dict[str, Primitive]) -> None:
     if own := sorted(kind for kind, p in primitives.items() if not all(map(p.runs_rule_set, directions))):
         raise TypeError(f"{', '.join(own)}: forward, delta and backward must run the kind's rule set "
                         f"(`Primitive.runs_rule_set`)")
-    if own := sorted(kind for kind, p in primitives.items()
-                     if not type(p).copy_backward.__module__.startswith(f"{__name__}.")):
-        raise TypeError(f"{', '.join(own)}: copy_backward must be a shipped copy rule")
+    if own := sorted(kind for kind, p in primitives.items() if {*directions, "copy_backward"} & vars(p).keys()
+                     or not type(p).copy_backward.__module__.startswith(f"{__name__}.")):
+        raise TypeError(f"{', '.join(own)}: copy_backward must be a shipped copy rule, and no rule an instance attribute")
 
 
 check_rule_sets(PRIMITIVES)

@@ -80,8 +80,9 @@ class Diverges(DerivationError):
 
 
 class Jumps(DerivationError):
-    """Derived: the least fixed point is finite on every ray but not continuous, so no scale is it: a variable's least
-    solution is ``values[0]`` on a cell (``rays[0]`` one of its rays), ``values[1]`` on a face of it (``rays[1]``)."""
+    """Derived: a variable's least solution, the variables eliminated before it exact, is finite on every ray but not
+    continuous, so no scale is it (the later equations' finiteness unchecked): ``values[0]`` on a cell (``rays[0]``
+    one of its rays), ``values[1]`` on a face of it (``rays[1]``)."""
 
     def __init__(self, why: str, rays: tuple[dict, dict], values: tuple[Mono, Mono]):
         super().__init__(why)

@@ -5726,7 +5726,7 @@ class _EvalContext(_Channels):
 
 # Copy-deviation rounds, and sweeps of the streams' noise, before evaluate reports them unconverged (a growth proved
 # constant is extrapolated to it, `_jump`): fixed points with no extracted map. The streams' changes and gradients are
-# solved without it (`_sweep_changes`, `_backward`).
+# solved without it (`_sweep_changes`, `_backward`; the gradients' sweeps run on to it where the solve is refused).
 MAX_STREAM_ITERATIONS = 200
 
 
@@ -7947,6 +7947,15 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
             del bounds[mark:]
         if sweeping():
             raise NotUniform(f"the exact least fixed point refused inside a swept step: {error}") from None
+        if not (capped or isinstance(error, (Diverges, Jumps))):    # refused, not derived: a plain sweep from below
+            try:                                                    # that reaches a fixed point reaches the least
+                for _ in range(MAX_STREAM_ITERATIONS):
+                    _, grad, centered, updated = sweep(streams)
+                    if updated == streams:
+                        return grad, centered
+                    streams = updated
+            except ScaleTooComplex as cap:
+                capped = f" (a sweep outgrew the scale cap: {cap})"
         with message():
             ctx.unsettle(f"residual stream gradients {_outcome(error)}{capped}; last iterate: {streams}")
         return grad, centered

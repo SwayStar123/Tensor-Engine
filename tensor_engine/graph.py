@@ -326,6 +326,12 @@ def along_scale(m: Mono, rates: dict[str, Fraction], axis: str = "t") -> Mono:
     return Mono.of(**{axis: m.at(rates)})
 
 
+def _unreserved(what: str, axes) -> None:
+    """Refuse user axes named with a prefix the engine mints its own axes with (they would alias them)."""
+    if reserved := [a for a in axes if a.startswith(RESERVED_AXIS_PREFIXES)]:
+        raise ValueError(f"{what}: axes {reserved} use a prefix the engine reserves for its own axes")
+
+
 _CANONICAL = weakref.WeakKeyDictionary()      # graph -> (its content key, its `Graph.canonical_classes`)
 
 
@@ -369,8 +375,7 @@ class Graph:
             raise ValueError(f"duplicate dim {name!r}")
         if base_size is not None and (isinstance(base_size, bool) or not isinstance(base_size, int) or base_size <= 0):
             raise ValueError(f"dimension {name!r}: base_size must be a positive integer")
-        if reserved := [a for a in axes if a.startswith(RESERVED_AXIS_PREFIXES)]:
-            raise ValueError(f"dimension {name!r}: axes {reserved} use a prefix the engine reserves for its own axes")
+        _unreserved(f"dimension {name!r}", axes)
         d = Dim(name, Mono.from_dict(axes), base_size)
         self.dims[name] = d
         return d
@@ -577,6 +582,8 @@ class Graph:
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
         """A copy in which the given axes grow together at these rates (log-sizes proportional to
         them) as a single axis: every scale m becomes axis^(sum of rate * m's exponents)."""
+        _unreserved("along", (axis,))
+
         def mapped(m: Mono) -> Mono:
             return along_scale(m, rates, axis)
 

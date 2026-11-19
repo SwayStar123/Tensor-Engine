@@ -121,3 +121,24 @@ def test_a_dimension_on_an_engine_axis_is_refused(axis):
     """A user axis named like a solver's free axis or an unattained mark would alias it in the exact solve."""
     with pytest.raises(ValueError, match="prefix the engine reserves"):
         Graph().dim("hidden", **{axis: 1})
+
+
+def test_a_refused_backward_solve_keeps_sweeping_to_a_plain_fixed_point(monkeypatch):
+    """Where the exact solve is refused (not derived), plain sweeps from no gradient run on: one that reaches a fixed
+    point reaches the least one, so the evaluation settles there."""
+    graph, scales = _block(0)
+    ctx = solve._EvalContext(graph, Assumptions(), {})
+    start = graph.tensors["stream"]
+    cap = n(width=7)
+
+    def sweep(graph, fwd, scales, target, repeated, stream_of, state, *args):
+        updated = (state.get("stream", ONE) + n(width=1)).min(cap)
+        return dict.fromkeys(graph.tensors.values(), updated), {}
+
+    def refuse(*args):
+        raise solve.Unsolved("test refusal")
+
+    monkeypatch.setattr(solve, "_backward_sweep", sweep)
+    monkeypatch.setattr(solve, "_least_fixed_point", refuse)
+    whole, _ = solve._backward(graph, {}, scales, ctx)
+    assert ctx.settled and whole[start] == cap
