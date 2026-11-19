@@ -185,7 +185,8 @@ def _logit_kernels(xs: np.ndarray, var: dict, lr: dict, n: int, act: str) -> tup
 def _closed_gains(model, act: str, replica: int) -> dict:
     """Per group, (a, b) at the r^0 logits of replica ``replica``'s batches with the final norm's factor, and b
     without it: fdot(x) = -w sum_i k(x, x_i) r_i over the step rows, a = -w sum_x r_x . fdot(x),
-    b = w sum_x fdot^T H fdot (w = 1 / rows, r = 1/K - e_y, H = I/K - 1 1^T / K^2)."""
+    b = w sum_x fdot^T H fdot (w = 1 / rows, r = 1/K - e_y on the step rows and 1/K - pi on the held-out ones, their
+    target integrated over its law pi as `tp.kernel` does, H = I/K - 1 1^T / K^2)."""
     net = GraphModel(model.graph, model.derivation, model.rules, model.shape)
     var = {op.param.name: (net.weight_std(op) * net.use_multiplier(op)) ** 2 for op in model.graph.ops if op.param}
     lr = {g["name"].rsplit("__", 1)[0]: g["lr"] * net.multiplier(g["name"].rsplit("__", 1)[0]) ** 2
@@ -197,6 +198,7 @@ def _closed_gains(model, act: str, replica: int) -> dict:
     ys = torch.cat([targets for _, targets, _ in batches]).reshape(-1).numpy()
     classes, rows = MLP_BASE["out"], len(ys) // 2
     r = 1 / classes - np.eye(classes)[ys]
+    r[rows:] = 1 / classes - kappa._laws(model.graph, model.shape.base, PROBE["data"])[1].numpy()   # integrated target
 
     def gains(k: np.ndarray) -> tuple[float, float]:
         fdot = -k[rows:, :rows] @ r[:rows] / rows
