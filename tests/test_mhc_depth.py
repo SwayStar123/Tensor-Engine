@@ -16,6 +16,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import Rule
 from tensor_engine.calculus import MUON
 from tensor_engine.frontend import trace
+from tensor_engine.newton_schulz import ROW_BLOCK_SATURATION
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.solve import derive_for, upstream_params
@@ -76,7 +77,7 @@ def _leakage(iters, depth):
 
 def test_stated_consensus_and_leakage():
     positive = {s.name: s.statement for s in derive_for(conformance_graph(eps=1e-6), ADAM).stated}
-    assert "stream consensus" in positive and "uniform init mixing" in positive
+    assert "stream consensus" in positive
     assert "eps=1e-06" in positive["Sinkhorn leakage over depth"]
     exact = {s.name for s in derive_for(conformance_graph(eps=0.0), ADAM).stated}
     assert "stream consensus" in exact
@@ -208,8 +209,8 @@ def fused_mhc():
 def test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_optimizer(fused_mhc, name):
     """The DeepSeek replicas' `test_mhc_mixing_only_gradients_are_upper_bounds` on V4's mHC block alone (the replica's
     classes and Sinkhorn eps, an MLP body), under each frontier optimizer: exactly the mixing-only parameters have an
-    upper-bound gradient; the fused projection, upstream of the logits but also feeding the gates, does not; an
-    optimizer stepping its slices together leaves exactly its coefficients underived, as on the replicas."""
+    upper-bound gradient. The fused projection also feeds the gates and keeps its gradient derived. Slice-step issues
+    occur exactly for the same optimizer declarations as on the replicas."""
     d = derive_for(fused_mhc, OPTIMIZERS[name])
     behind = behind_sinkhorns(d.graph)
     (fused,) = mhc_projections(d.graph)
@@ -219,6 +220,8 @@ def test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_o
     from tests.frontier_replicas_shared import ROW_COUPLED     # it imports this module
     assert [issue.params for issue in d.issues] == ([(fused,)] if name in ROW_COUPLED else [])
     assert all(isinstance(issue, NotDerived) and ROW_COUPLED[name] in issue for issue in d.issues)
+    if name == "muon":
+        assert ROW_BLOCK_SATURATION in d.param_stated[fused] and fused not in d.row_steps[1].shifts
 
 
 GRAPHS = {"mhc": lambda: conformance_graph(random_biases=True, eps=1e-6), "readout_stack": M.readout_into_stack}

@@ -337,6 +337,12 @@ class Balanced(Transform):
     def name(self):
         return "balanced"
 
+    @property
+    def row_blocks(self):
+        if self.side == "in":
+            return RowBlocks.THRESHOLD if self.tau else RowBlocks.EQUAL
+        return None
+
     @classmethod
     def variants(cls):
         return (cls(),)

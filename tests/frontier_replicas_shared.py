@@ -49,6 +49,7 @@ from tensor_engine.assumptions import Checked, NotDerived
 from tensor_engine.exponents import ONE, Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
+from tensor_engine.newton_schulz import ROW_BLOCK_SATURATION
 from tensor_engine.parameterization import parameterize
 from tensor_engine.provenance import contractions
 from tensor_engine.solve import upstream_params
@@ -205,13 +206,9 @@ SINKHORN_READS = {"deepseek_v4": _V4_SINKHORN, "deepseek_v41": _V41_SINKHORN}
 # mHC's coefficient projections: the weight each Sinkhorn's logits are sliced from (beside its read and write slices)
 MHC_PROJECTIONS = {model: [f"{param.rpartition('.')[0]}.fn.weight" for _, param in reads]
                    for model, reads in SINKHORN_READS.items()}
-# The coefficient projection's read, write and mixing slices have unequal gradients (L^-2, L^-1, 1), so a step coupling
-# its rows leaves their shares not derived (findings 2026-11-04 'A fused projection's one exponent ...'), reported per
-# optimizer as: Muon's unit rows hold only while fixed-K Newton-Schulz saturates every slice; DUAL and the
-# Sinkhorn-balanced step (V4.1's tables) declare no share; HyperP's Adam is coupled by its Frobenius sphere. Adam's
-# own-row step sizes eps at the smallest slice and keeps every slice at the rule.
-ROW_COUPLED = {"muon": "fixed-K Newton-Schulz saturates every slice", "dual": "declares no share (`RowBlocks`)",
-               "deepseek_v41": "declares no share (`RowBlocks`)", "hyperp": "manifold's retraction couples them"}
+# DUAL leaves the share open, V4.1's row threshold zeroes the smaller slice, and HyperP retracts the whole matrix.
+ROW_COUPLED = {"dual": "declares no share (`RowBlocks`)", "deepseek_v41": "zeroed by the relative row threshold tau",
+               "hyperp": "manifold's retraction couples them"}
 # DeepSeek under Adam: with built gradients cut at fixed-size tensors (the TP limit, `solve._backward_sweep`), the routed
 # experts' and the routers' (on V4.1 also enc_collapse's and both KV projections') built sweeps outgrow the scale cap at
 # the full ratio budget and fit it with every ratio read within 1 monomial (`provenance._coarsened`, `RATIO_READ`):
@@ -285,7 +282,7 @@ def define_tests(namespace):
         routers = flat_routers(d)          # one refusal per route, naming its router (and those upstream of it)
         assert len(refused) == len(routers) and all(name in i.params for i, name in zip(refused, routers))
         unresolved = [i for i in d.unresolved if i not in refused]
-        projections = mhc_projections(t.graph) if optimizer in ROW_COUPLED else []
+        projections = mhc_projections(t.graph)
         assert unresolved[:len(known)] == [_issue(*row) for row in known]
         # DeepSeek under Adam: its experts' grown maps uncertified (unresolved), its routers' crossed inits held
         # (`NotMaximal`), on the replica's own uses
@@ -305,8 +302,12 @@ def define_tests(namespace):
             detached = {use.output.name for use in contractions(d.graph)
                         if upstream_params(use.inputs) and not upstream_params(use.inputs, carrying)}
             assert detached and {use for use, share in shares.shares if share is None} == detached
-        assert [issue.params for issue in row_coupled] == [(name,) for name in projections]
+        assert [issue.params for issue in row_coupled] == ([(name,) for name in projections]
+                                                          if optimizer in ROW_COUPLED else [])
         assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
+        if optimizer == "muon":
+            assert all(ROW_BLOCK_SATURATION in d.param_stated[name] and name not in d.row_steps[1].shifts
+                       for name in projections)
         if (model, optimizer) in ROUTER_DEGENERATE:
             # a consistency check against the derivation's own propagation (which router's built share vanishes)
             routers = {name for name in d.params if ".router." in name}

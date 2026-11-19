@@ -335,6 +335,43 @@ def test_permutation_symmetric_logits_keep_a_contracting_copy_defect_only_with_p
     assert all(later < 0.1 * earlier for earlier, later in zip(defect, defect[1:]))
 
 
+def _logit_gradient(z, iters, eps, cotangent):
+    z = z.clone().requires_grad_()
+    (grad,) = torch.autograd.grad((sinkhorn(z, iters, eps) * cotangent).sum(), z)
+    return grad
+
+
+@pytest.mark.parametrize("iters", [1, 2, 5, 20])
+@pytest.mark.parametrize("scale", [0.1, 2.0])
+def test_exact_sinkhorn_backward_is_the_identity_on_the_weighted_gauge_complement(iters, scale):
+    """At eps = 0 every normalisation adds a gauge term to d log S, so J^T M = S * M for every M whose S-weighted rows
+    and columns sum to zero, at every iteration count (`SINKHORN_STEP_DERIVATIVE.unattained`: two-sided there)."""
+    gen = torch.Generator().manual_seed(int(10 * scale) + iters)
+    z = scale * torch.randn(4, 4, dtype=torch.float64, generator=gen)
+    u = torch.randn(4, 4, dtype=torch.float64, generator=gen)
+    u = u - u.mean(0, keepdim=True) - u.mean(1, keepdim=True) + u.mean()
+    assert torch.allclose(_logit_gradient(z, iters, 0.0, u / sinkhorn(z, iters, 0.0)), u, atol=1e-12, rtol=0)
+
+
+def test_sinkhorn_column_defect_passes_each_balanced_mode_at_eps_times_its_rate():
+    """At a doubly stochastic input P = J/3 + s u v^T the column sums' logit gradient along a right singular mode is
+    eps (s^2 + eps)^(K-1) up to K-fixed constants, for eps on both sides of the crossover eps ~ s^2; along the
+    zero mode it is eps^K (gpt-6.2-astra's mode law; `SINKHORN_STEP_DERIVATIVE.unattained`)."""
+    n, s = 3, 0.3
+    u = torch.tensor([1.0, -1.0, 0.0], dtype=torch.float64) / 2 ** 0.5
+    v = torch.tensor([1.0, 1.0, -2.0], dtype=torch.float64) / 6 ** 0.5
+    w = torch.tensor([1.0, -1.0, 0.0], dtype=torch.float64) / 2 ** 0.5         # orthogonal to v and to 1
+    z = torch.log(torch.full((n, n), 1 / n, dtype=torch.float64) + s * torch.outer(u, v))
+    for iters in (2, 3, 4):
+        def norm(mode, eps):
+            return _logit_gradient(z, iters, eps, mode.expand(n, n)).norm().item()
+        epsilons = (1e-1, 1e-2, 1e-3, 1e-4, 1e-5)
+        ratios = [norm(v, eps) / (eps * (s * s + eps) ** (iters - 1)) for eps in epsilons]
+        assert max(ratios) < 4 * min(ratios), ratios
+        slope = math.log(norm(w, 1e-3) / norm(w, 1e-4)) / math.log(10)
+        assert slope == pytest.approx(iters, abs=0.05)
+
+
 def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration(monkeypatch):
     g = Graph()
     n = g.dim("n")

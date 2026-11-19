@@ -611,6 +611,7 @@ ASSUMPTION_DISPOSITIONS = {
     "depth cone geometry": ("conditional modelling assumption — conditioning, comparable size, transport and momentum "
                             "preservation are not derived; the linked consequence uses the conditioning part only"),
     "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
+    "row-block Newton-Schulz saturation": "conditional modelling assumption — every counted singular direction must enter the band for the unit-row share (`newton_schulz.ROW_BLOCK_SATURATION`)",
     "nominal shape RMS": ("conditional modelling assumption — rho is read off the full-rank entry where the shape fixes "
                           "no RMS; the transform does not execute, so nothing checks the reading"),
     "orthogonal linear Newton-Schulz branch": ("conditional modelling assumption — a flat spectrum reaches the "
@@ -807,8 +808,6 @@ ASSUMPTION_DISPOSITIONS = {
                                     "n/(n+eps) is `claims.SINKHORN_LEAKAGE` and the write-free collapse "
                                     "(the only-if) is `claims.SINKHORN_STACK_SUP`, both on the executed op; exact "
                                     "for a copy-constant stream, leading order with disagreement"),
-    "uniform init mixing": ("conditional modelling assumption, not proved — the vanishing-logit mixing s J is "
-                            "gpt-6-pro p21 Lemma 4 (tested numerically on the executed op)"),
     "stream consensus": ("conditional modelling assumption — the bounded gap's geometric memory is "
                          "`claims.HYPER_STREAM_DEVIATION`; the leading-order reach of the mixer through the sums' "
                          "defects is gpt-6-pro p21 Theorem 8, unproved (task 85)"),

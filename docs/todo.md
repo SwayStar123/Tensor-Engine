@@ -582,6 +582,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   is derived under stated assumptions: task 79). → `research/theory_fuzzer.md` "Theory"
 - **Frontier primitives.** MoE, mHC, delta rule, AttnRes open rules and conformance cases.
   → `research/frontier_primitives.md`
+  - mHC mixing-only gradients (findings 2026-11-19): the Sinkhorn defect is attained only past a per-mode crossover
+    the logits' law sets, so they stay upper bounds; read the attained double-centred part <g_k - mean g, X_j -
+    mean X> (HyperResidual's centred cotangent with the stream deviation) and size their SGD lr / Adam eps there;
+    formalise the weighted-complement identity J^T M = S * M (eps = 0). DUAL / SOAP / HyperP fused-projection steps
+    still declare no row-block share.
   - stream least fixed points (task 98): refused outside `fixpoint`'s threshold rule (a jump, e.g. DeepSeek-V4.1's mHC
     gain (n/L)^(1/2) under a cap) or where the swept pass outgrows the scale cap, at one swept pass per run (V4.1
     muon test 355 s vs 326 s on master); copy-deviation rounds (`solve._sweep`) are not solved; leastness rests on

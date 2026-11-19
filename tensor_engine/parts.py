@@ -13,8 +13,9 @@ from . import lineage, solve
 from .assumptions import (Assumptions, GradientScale, NotDerived, NotMaximal, Stated, entry_name, held, name_fields,
                           with_held)
 from .calculus import ManifoldPer, RowBlocks
-from .exponents import ONE, Envelope, Mono, is_mono
+from .exponents import ONE, Envelope, Mono, Scale, is_mono, mono_max
 from .graph import Graph, Op, Tensor
+from .newton_schulz import ROW_BLOCK_SATURATION
 from .primitives import of
 from .provenance import ReadRegimes, backward_regimes_at, init_provenance, scoped, zero_set
 
@@ -54,7 +55,7 @@ def slices_of(graph: Graph) -> Slices:
     return Slices(found, *split(graph, splittable)) if splittable else Slices(found)
 
 
-def check(d, slices: Slices | None = None, shifts: dict[str, dict[str, Mono]] | None = None
+def check(d, slices: Slices | None = None, shifts: dict[str, dict[str, Scale]] | None = None
           ) -> tuple[list[NotMaximal | NotDerived], tuple[Stated, ...]]:
     """The issues of ``d``'s slices below their own maximum and the statement of the sliced parameters not checked.
     Unchecked is stated, not an issue: the rule stays maximal for its binding slice, only the others' bounds are
@@ -82,7 +83,7 @@ def check(d, slices: Slices | None = None, shifts: dict[str, dict[str, Mono]] | 
             for name, items in by_param.items()], stated
 
 
-def _moved(shift: dict[str, Mono] | None) -> str:
+def _moved(shift: dict[str, Scale] | None) -> str:
     if not shift:
         return ""
     return "; its one step moves " + ", ".join(f"{reader} by its rule times {delta}" for reader, delta in shift.items()
@@ -106,7 +107,7 @@ GRADIENT_FREE_SLICE = Stated(
 class RowBlockSteps:
     """What one step over each trained sliced parameter's row slices does (`row_block_steps`)."""
     # parameter -> slice -> its update over the rule (moved slices only)
-    shifts: dict[str, dict[str, Mono]] = field(default_factory=dict)
+    shifts: dict[str, dict[str, Scale]] = field(default_factory=dict)
     # parameter -> its smallest slice's gradient, at or above its eps size (`solve.size_eps` lowers it further)
     eps_gradients: dict[str, Mono | Envelope] = field(default_factory=dict)
     issues: list[NotDerived] = field(default_factory=list)      # the steps not derived, or moving a slice above its rule
@@ -134,10 +135,9 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
         _state(steps, GRADIENT_FREE_SLICE, free)
     shared = [s.param for s in trained if steps_of[s.param].row_blocks is RowBlocks.EQUAL] + [
         s.param for s in coupled if steps_of[s.param].row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)]
-    if shared:
-        _state(steps, ROW_BLOCK_SPECTRA, shared)
     for name, by_reader in _slice_gradients(d, optimizer, slices, {s.param for s in coupled if s.reason is None}, steps):
         r, transform = d.params[name], steps_of[name]
+        share = transform.row_blocks
         gradients = [g for g, _ in by_reader.values()]
         if len(set(gradients)) == 1:
             continue
@@ -148,30 +148,40 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
         undamped = transform.eps(ONE, ONE, ONE) is None
         if _whole_matrix(optimizer.manifold_for(r.param, r.geometry)):
             why = "its manifold's retraction couples them (not declared)"
-        elif transform.row_blocks is RowBlocks.OWN and smallest is not None and _reads_no_scale(transform):
+        elif share is RowBlocks.OWN and smallest is not None and _reads_no_scale(transform):
             # each slice's step reads its own statistic, damped by none at or below the smallest: at the rule
             if not undamped:
                 steps.eps_gradients[name] = smallest
             continue
-        elif transform.row_blocks is RowBlocks.OWN and undamped and largest is not None:
+        elif share is RowBlocks.OWN and undamped and largest is not None:
             why = _accepted(steps, name, {reader: transform.entry(g, fan_in, rows) - transform.entry(largest, fan_in,
                                                                                                     fan_out)
                                           for reader, (g, rows) in by_reader.items()})
-        elif transform.row_blocks in (RowBlocks.OWN, RowBlocks.POOLED) and not all(is_mono(g) for g in gradients):
+        elif share in (RowBlocks.OWN, RowBlocks.POOLED) and not all(is_mono(g) for g in gradients):
             why = "an envelope among them, not ordered on every ray or read by a share that needs plain exponents"
-        elif transform.row_blocks in (RowBlocks.OWN, RowBlocks.POOLED):
+        elif share in (RowBlocks.OWN, RowBlocks.POOLED):
             g_fused = damped_at = _axiswise(max, *gradients)
-            if transform.row_blocks is RowBlocks.OWN and not undamped:
+            if share is RowBlocks.OWN and not undamped:
                 damped_at = steps.eps_gradients[name] = _axiswise(min, *gradients)
             shift = _own_shifts(transform, g_fused, damped_at, fan_in, fan_out, by_reader)
             why = shift if isinstance(shift, str) else _accepted(steps, name, shift)
+        elif share not in (RowBlocks.SPANNED, RowBlocks.SPANNED_BAND, RowBlocks.RATIO, RowBlocks.THRESHOLD):
+            why = "its transform declares no share (`RowBlocks`)"
+        elif largest is None and not all(is_mono(g) for g in gradients):
+            why = "an envelope among them, not ordered on every ray"
+        elif share is RowBlocks.THRESHOLD:
+            why = _threshold(fan_out, by_reader)
         else:
-            why = _spanned(transform, largest, r, by_reader)
+            why = _spanned(steps, name, transform, largest, r, by_reader)
         if why is None:
+            if name in shared:
+                shared.remove(name)
             continue
         listed = ", ".join(f"{reader} {g}" for reader, (g, _) in by_reader.items())
         steps.issues.append(NotDerived(f"coefficients not derived: {name}'s one {transform.name} step over slices of "
                                        f"unequal gradients ({listed}): {why}", (name,)))
+    if shared:
+        _state(steps, ROW_BLOCK_SPECTRA, shared)
     return steps
 
 
@@ -205,7 +215,7 @@ def _premises_kept(d, steps: RowBlockSteps, held: RowBlockSteps) -> bool:
                <= set(d.param_stated.get(name, ())) for name in {*steps.param_stated, *held.param_stated})
 
 
-def _accepted(steps: RowBlockSteps, name: str, shift: dict) -> str | None:
+def _accepted(steps: RowBlockSteps, name: str, shift: dict[str, Scale]) -> str | None:
     """Records ``name``'s slice shifts if none moves a slice above its rule (None), else why not derived."""
     if not all(delta.le(ONE) for delta in shift.values()):
         return f"a slice moves above its rule{_moved(shift)}"
@@ -344,13 +354,30 @@ def _own_shifts(transform, g_fused: Mono, damped_at: Mono, fan_in: Mono, fan_out
     return {reader: base[reader] - _axiswise(max, eps - statistic[reader], ONE) * power for reader in blocks}
 
 
-def _spanned(transform, g_fused, r, blocks: dict[str, tuple[Mono | Envelope, Mono]]) -> str:
-    """Why a row-coupled step's shares are not derived, with the bracket a `RowBlocks.SPANNED` one keeps them in: the
-    largest slices (D) are those of the largest weight g^2 rows in G^T G (``g_fused``: the largest gradient, None if
-    none is on every ray)."""
-    if transform.row_blocks is not RowBlocks.SPANNED:
-        return "its transform declares no share (`RowBlocks`)"
+def _threshold(fan_out: Mono, blocks: dict[str, tuple[Scale, Mono]]) -> str | None:
+    """Report slices that fall a power below the mean row RMS on some ray."""
+    mean = mono_max(g + rows for g, rows in blocks.values()) - fan_out
+    dropped = [reader for reader, (g, _) in blocks.items() if not mean.le(g)]
+    if not dropped:
+        return None
+    verb = "takes" if len(dropped) == 1 else "take"
+    return (f"{', '.join(dropped)} {verb} no step in the limit where the gradient is below the mean row RMS "
+            "(zeroed by the relative row threshold tau)")
+
+
+def _spanned(steps: RowBlockSteps, name: str, transform, g_fused: Scale | None, r,
+             blocks: dict[str, tuple[Scale, Mono]]) -> str | None:
+    """Read a spectral share at the gradient ratio or at unit rows, or report its bracket."""
     weight = {reader: g * 2 + rows for reader, (g, rows) in blocks.items()}
+    share = transform.row_blocks
+    if share is RowBlocks.RATIO:
+        # `spectral_entry_scale` bounds RMS(Q_i) on both sides by RMS(G_i) / ||G||_F up to constants.
+        rms = (mono_max(weight.values()) - r.param.fan_out) / 2
+        return _accepted(steps, name, {reader: g - rms for reader, (g, _) in blocks.items()})
+    if transform.unit_rows(r.geometry):
+        if share is RowBlocks.SPANNED_BAND:
+            _state(steps, ROW_BLOCK_SATURATION, [name])
+        return None
     top = [reader for reader, w in weight.items() if all(v.le(w) for v in weight.values())]
     if g_fused is None or not top or len({blocks[reader] for reader in top}) > 1:
         return "no one slice is the largest in G^T G along every axis"
@@ -361,9 +388,6 @@ def _spanned(transform, g_fused, r, blocks: dict[str, tuple[Mono | Envelope, Mon
     bounds = "; ".join(f"{reader} moves by its rule times {lead + g - g_top - fused} to "
                        f"{transform.entry(g, fan_in, n) - fused}"
                        for reader, (g, n) in blocks.items() if reader not in top)
-    if transform.unit_rows(r.geometry):     # Q Q^T = I only where Newton-Schulz saturates every slice
-        return (f"{bounds}: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a "
-                "slice falls below its band (not derived)")
     return f"{bounds}, as far as {', '.join(top)}'s gradient spectrum covers the step's (not derived)"
 
 
@@ -390,7 +414,7 @@ def _scale_free(optimizer, r, transform) -> bool:
             and _reads_no_scale(transform))
 
 
-def below_maximum(d, found: list[Sliced], shifts: dict[str, dict[str, Mono]] | None = None,
+def below_maximum(d, found: list[Sliced], shifts: dict[str, dict[str, Scale]] | None = None,
                   slices: Slices | None = None) -> dict[tuple[Part, str, str], tuple[Fraction, Fraction | None]]:
     """(slice, "sigma" or "mu", axis) -> (its exponent in ``d``, its update moved by its ``shifts``; its maximum alone,
     None: unbounded), for the slices of the splittable ``found`` (`sliced`) that could grow alone (``slices``: their

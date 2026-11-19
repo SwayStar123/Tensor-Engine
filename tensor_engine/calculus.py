@@ -322,7 +322,10 @@ class RowBlocks(Choice):
     POOLED = "pooled"       # each entry over a statistic of its column pooled over every row: derived
     # Q_i = G_i f(G^T G), f set by the heaviest blocks D: block i between g_i / g_D and its own step (bracketed)
     SPANNED = "spanned"
-    EQUAL = "equal"         # the step's input has unit entries whatever the gradient (Sign): the fused step's own scale
+    SPANNED_BAND = "spanned_band"   # SPANNED; unit rows hold while every slice is in Newton-Schulz's band (stated)
+    RATIO = "ratio"                 # Q_i ~ G_i / ||G||_F two-sided (fixed-K Newton-Schulz below its band): derived
+    THRESHOLD = "threshold"         # row-scale free; rows below a relative threshold zeroed: those slices take no step
+    EQUAL = "equal"                 # the step's input has unit entries whatever the gradient (Sign): the fused step's scale
 
 
 class MemoryClass(Choice):
@@ -2100,7 +2103,6 @@ class Orthogonal(Transform):
     normalises_after_filter = True
     keeps_row_space = True      # U V^T: the polar factor of M has M's row space (the damping only scales M)
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
-    row_blocks = RowBlocks.SPANNED      # p(M M^T) M = M p(M^T M); ||M||_F + eps is D's
     covariant = True            # the exact polar's rank cut is relative to the top singular value
 
     def __post_init__(self):
@@ -2131,6 +2133,12 @@ class Orthogonal(Transform):
                              "polar branch applies")
 
     spectral = True
+
+    @property
+    def row_blocks(self):
+        if not self.orthogonaliser.rules.linear_branch:
+            return RowBlocks.SPANNED
+        return RowBlocks.RATIO if self.branch == "linear" else RowBlocks.SPANNED_BAND
 
     @property
     def orthogonalised(self) -> Expression:

@@ -148,15 +148,16 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
                "lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
-    unattained=("the lower bound is not proved in general, so the bound is not known to be attained; one known failure "
-                "is streams that are copies: the executed map factors through the column sums s_k / (s_k + eps), so "
-                "its backward passes a source-constant part of the mixing's gradient <g_k, X_j> (all of it for copies) "
-                "only with the factor eps (exactly zero for eps = 0), while the source-centered part, first order in "
-                "the streams' deviation, passes fully (`hyper_residual`'s conformance case), and that deviation "
-                "contracts over depth under a mixing gap bounded below (the entry floor), so the logits reach the "
-                "output through the sums' defects only (one Adam step of mHC's mixer: ~L^-0.93 against L^0, "
-                "`experiments/mhc_depth_checks.py`); the projection is also invariant to row / column gauge shifts of "
-                "its logits"),
+    unattained=("the backward is two-sided only on the cotangent's part orthogonal (S-weighted) to the gauge "
+                "matrices alpha 1^T + 1 beta^T, uniformly in n, K and eps (gpt-6.2-astra, checked numerically, not "
+                "formalised); gauge parts pass through the sums' defects only: 1 beta^T (constant over the summed "
+                "index, the column sums: all of a copy stream's mixing gradient <g_k, X_j>) exactly zero at eps = 0 "
+                "and per singular mode sigma_l of the balanced input eps (sigma_l^2 + eps)^(K-1) for eps > 0, "
+                "alpha 1^T (the row sums: <mean g, X_j - mean X>) eps-free but ~sigma_l^(2K-1); so the eps-defect's "
+                "exponent is eps's only once eps << sigma_l^2, a crossover the logits' law sets and the derivation "
+                "does not see (eps^K before it: below fp64 at mHC's init, K = 20), and the source-centred part "
+                "passes fully only through its double-centred part <g_k - mean g, X_j - mean X>; one Adam step of "
+                "mHC's mixer: ~L^-0.93 against L^0, `experiments/mhc_depth_checks.py`"),
     lean_identity="""
 (∀ (n : ℕ) (ε t₀ : ℝ) (x : ℝ → Fin n → ℝ) (w : Fin n → ℝ) (i : Fin n),
     0 ≤ ε → (∀ k, 0 < x t₀ k) → (∀ k, HasDerivAt (fun t => x t k) (x t₀ k * w k) t₀) →

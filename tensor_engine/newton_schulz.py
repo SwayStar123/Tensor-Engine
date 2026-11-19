@@ -176,6 +176,14 @@ def orthogonal_saturated_branch() -> Stated:
         gradient_rank=True)
 
 
+ROW_BLOCK_SATURATION = Stated(
+    "row-block Newton-Schulz saturation",
+    "The unit-row share on the polar branch assumes every singular value of the fused gradient divided by its "
+    f"Frobenius norm plus eps is at least delta = {NEWTON_SCHULZ_BAND.value('delta')} (`newton_schulz_band`). "
+    "A slice leaves the band when its Frobenius norm falls to less than about delta times the largest's. Below this "
+    "crossover it moves by its gradient ratio, as on the linear branch.")
+
+
 ORTHOGONAL_LINEAR_BRANCH = Stated(
     "orthogonal linear Newton-Schulz branch",
     f"Every counted Frobenius-normalised singular value lies below a^-K, a^K = {NEWTON_SCHULZ_LINEAR_GAIN:.4g} (a "
