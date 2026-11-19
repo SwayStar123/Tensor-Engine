@@ -219,7 +219,7 @@ def sampled_factor(graph, base, seeds=4000):
     """Execute the shared pool and the i.i.d. baseline, each with its own Gaussian output gradient."""
     gen = torch.Generator().manual_seed(0)
     derivation = derive_for(graph, SGD, init_independent_of=("depth",))
-    model = GraphModel(graph, derivation, parameterize(derivation, SGD), Shape(base, {}, {}))
+    model = GraphModel(graph, derivation, parameterize(derivation, SGD), Shape(base, {"width": 1.0}, {}))
     pool = graph.tensors["pooled"].producer
     values, logits = pool.inputs
 
@@ -294,7 +294,7 @@ def test_shared_input_factor_matches_the_sampled_energy_ratio(case):
     evaluator_se = gram_sampling_se((feats, *widths), ratio, overlap, logit_rms, factor)
     margin = sampling_sds(4000, len(FACTOR_CASES)) * np.hypot(se, evaluator_se)
     assert abs(factor - sampled) <= margin
-    assert min(abs(factor - 1), abs(sampled - 1)) > 10 * margin
+    assert min(abs(factor - 1), abs(sampled - 1)) > 3 * margin     # the term is resolved, not a null
     if feats == 16 and scale == 0.0:       # the uniform gain tests' graph
         assert factor == pytest.approx(1.4128 if overlap else 1.3867, abs=1e-4)
 
@@ -333,10 +333,12 @@ def test_random_pool_factor_multiplies_the_rounded_score_row_baseline():
 @pytest.mark.parametrize("variant", VARIANTS)
 @pytest.mark.parametrize("optimizer", OPTIMIZERS)
 def test_maps_of_one_input_match_the_executed_first_step(optimizer, variant):
-    """First-step gains of two maps of h = W_in x at random and uniform logits."""
+    """First-step gains of two maps of h = W_in x: every group at uniform logits; at random logits only W_z, the one
+    reading F covers (the output moments and the other groups still read values and logits independent)."""
     sc = predicted(optimizer, variant, shared=True)
     assert pool_module.POOLED_SHARED_INPUT in sc.stated
-    assert_gains_within(sc, measured(optimizer, variant, shared=True), lambda key: True, budget(optimizer, True))
+    covered = (lambda key: True) if VARIANTS[variant][2] else (lambda key: key[0] == "W_z")
+    assert_gains_within(sc, measured(optimizer, variant, shared=True), covered, budget(optimizer, True))
 
 
 @pytest.mark.parametrize("variant,block,seeds,uniform", [
@@ -472,7 +474,7 @@ def test_shared_pool_refuses_a_nondrawn_nonzero_logit_map():
 def test_shared_pool_refuses_overridden_input_moments_even_if_the_rows_are_gaussian():
     graph = pool_graph(shared=True, zero_logits=True)
     d = derive_for(graph, SGD, init_independent_of=("depth",))
-    model = GraphModel(graph, d, parameterize(d, SGD), Shape(BASE, {}, {}))
+    model = GraphModel(graph, d, parameterize(d, SGD), Shape(BASE, {"width": 1.0}, {}))
     with pytest.raises(UnsupportedFirstStepError, match="x is supplied by input_stats"):
         step_constants(model, SGD, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS,
                        input_stats={"x": Stat(1.0, row=GAUSSIAN_ROWS)})

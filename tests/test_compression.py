@@ -1029,7 +1029,8 @@ def test_conformance_refuses_the_selection_bound_without_a_sink_even_with_a_join
 
 
 def _selector_boundary_graph(seq=Mono(), window=None, auxiliary=True, *, score_window=False, sink=True,
-                             growing_window=False, growing_topk=False, topk_keys=None, objective_top1=False):
+                             growing_window=False, growing_topk=False, topk_keys=None, objective_top1=False,
+                             sink_zero=True):
     g = Graph(seq=seq)
     f, h, i = g.dim("features", width=1), g.dim("head"), g.dim("selector")
     x = g.input("x", f, encoding="dense")
@@ -1051,7 +1052,7 @@ def _selector_boundary_graph(seq=Mono(), window=None, auxiliary=True, *, score_w
         near = g.keymask(scores, "near", "window", count=g.dim("near_width", seq=1))
         logits = g.concat([near, selected], selected.dims, "joint_scores", along="positions")
         v = g.concat([v, v], v.dims, "joint_values", along="positions")
-    probs = g.sink_softmax(logits, "probs", sink="sink") if sink else g.softmax(logits, "probs", mask="none")
+    probs = g.sink_softmax(logits, "probs", sink="sink", zero_init=sink_zero) if sink else g.softmax(logits, "probs", mask="none")
     output = g.attend(probs, v, "attended")
     g.loss(output)
     g.return_inputs.append(output)
@@ -1096,7 +1097,7 @@ def test_reselection_upper_bound_refuses_a_growing_declared_keymask_count():
 
 
 def test_selection_stays_stated_when_only_the_selector_moves():
-    g, _ = _selector_boundary_graph()
+    g, _ = _selector_boundary_graph(sink_zero=False)       # a frozen sink must not be identically zero
     g.freeze("W_q", "W_v", "sink")
     d = derive_for(g, ADAM)
     assert {"W_iq", "W_ik"} <= d.stepped

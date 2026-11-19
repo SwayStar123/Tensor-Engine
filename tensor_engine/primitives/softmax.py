@@ -600,7 +600,7 @@ class ScoreRows:
         overlap = visible @ visible.T
         # tr(J_t J_u) in terms of the visible counts and their intersection, exactly zero for singleton rows.
         traces = overlap * (sizes - m[:, None] - m + overlap) / sizes ** 2
-        trace = (m - 1) / m ** 2
+        trace = (m - 1) / m                # tr J_t at uniform weights
         return (a + b) * traces + b * np.outer(trace, trace)
 
     def source(self, weights: np.ndarray) -> np.ndarray:
