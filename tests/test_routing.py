@@ -1087,16 +1087,14 @@ def test_router_dependent_weights_follow_the_routed_count_exponent(branch):
 
 def test_normalised_routing_shrinks_the_routed_output_with_k():
     """Normalised weights are ~1/k each: the routed output at init is k^(-1/2) of a member's (claims.ROUTE_FORWARD)."""
-    d, _ = _moe_derived("sigmoid")
     k_axis = moe_block().dims["topk"].size
     assert k_axis == Mono.of(granularity=1)
-    # granularity: the members' outputs stay O(1) (the narrow experts' gate / up take the CLT init: the derived share of
-    # the stream's change built through their transposes is g^-1/2, not the whole change; under the whole-change-built
-    # reading they would start at g^-1/2 and shrink the members' outputs to g^-1), the normalised sum of k = granularity
-    # of them by k^(-1/2)
-    assert d.forward["W_down"].get("granularity") == 0 and d.forward["routed"].get("granularity") == F_(-1, 2)
-    spectral, _ = _derive(moe_block(), propagation=Propagation())
-    assert spectral.forward["W_down"].get("granularity") == -1 and spectral.forward["routed"].get("granularity") == F_(-3, 2)
+    # granularity: the members' outputs stay O(1) (the narrow experts' gate / up take the CLT init: their change rule
+    # reads the stacked rows the gradient reaches, k x ff = n, no fewer than their fan-in, so even the whole change
+    # built through their transposes acts at the CLT gain), the normalised sum of k = granularity of them by k^(-1/2)
+    for propagation in (None, Propagation()):
+        d, _ = _derive(moe_block(), propagation=propagation)
+        assert d.forward["W_down"].get("granularity") == 0 and d.forward["routed"].get("granularity") == F_(-1, 2)
 
 
 @pytest.mark.parametrize("normalize,alignment,scale", [

@@ -958,19 +958,20 @@ def moe_deviations(graph, kwargs: dict):
 
 
 def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,
-              positions: Mono = ONE):
+              positions: Mono = ONE, fixed_top: bool = False):
     """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation (or "softmax" over the experts,
     `Graph.feature_softmax`) -> top-k route over SwiGLU experts (`grouped`: gate and up broadcast, down batched), plus a
     shared expert (``shared_act``; None: none), into a residual add and an unembedding. Axes: width (d_model, expert
     hidden), experts (N grows, k fixed), granularity (N and k grow, the expert hidden width shrinks: fine-grained experts
-    at a fixed active parameter count); ``positions``: the graph's P_eff."""
+    at a fixed active parameter count); ``positions``: the graph's P_eff; ``fixed_top``: k fixed along granularity too
+    (the active experts' k x ff rows narrow below their fan-in: the expert inputs are contractions)."""
     g = Graph(positions=positions)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
     # the reference point is `MOE_BASE`'s: exposure constant k / N = 2 / 4, and k >= 2 so the renormalised router
     # has a gradient there (`Route.issues`)
     experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1, granularity=1)
-    topk = g.dim("topk", base_size=MOE_BASE["topk"], granularity=1)
+    topk = g.dim("topk", base_size=MOE_BASE["topk"], **({} if fixed_top else {"granularity": 1}))
     shared_ff = None if shared_act is None else g.dim("shared_ff", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
