@@ -282,7 +282,7 @@ def test_a_divergence_after_a_bounded_wait_is_unsolved():
     with pytest.raises(Unsolved, match="with y as parameters"):
         least_fixed_point(system)
     with bounded():
-        with pytest.raises(Unsolved, match=r"bounded substitution \(x: .*threshold w\)"):
+        with pytest.raises(Unsolved, match=r"bounded substitution \(the last: x: .*threshold w\)"):
             least_fixed_point(system)
         with pytest.raises(Diverges):
             least_fixed_point({"y": mono_max([ONE, y + w])})

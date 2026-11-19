@@ -5,7 +5,7 @@ import TensorEngine.Proofs.Fixpoint.Defs
 namespace TensorEngine
 
 /-- At a ray, the least nonnegative pre-fixed candidate is the least fixed point. Without a pre-fixed candidate there is no pre-fixed point. Each group with all slopes below 1 bounds every pre-fixed point from below by its smallest threshold.
-    Used by: `fixpoint._least_candidate`, `fixpoint._least` and `fixpoint._by_cells`.
+    Used by: `fixpoint._least_candidate`, `fixpoint._least` and `fixpoint._by_cells` (slopes a >= 0: `fixpoint.check_monotone`).
     Read by (generated): fixpoint._least, fixpoint._least_candidate. -/
 def fixpoint_least_candidate_identity : Prop :=
   ∀ gs : Fixpoint.Groups, (∀ g ∈ gs, ∀ p ∈ g, 0 ≤ p.1) →
@@ -30,7 +30,7 @@ def fixpoint_least_candidate_threshold_lower_bound : Prop :=
 
 /-- Bekić elimination computes the product map's least fixed point by substitution of least solutions.
     Used by: `fixpoint.least_fixed_point`.
-    Read by (generated): fixpoint.least_fixed_point. -/
+    Read by (generated): fixpoint._eliminated. -/
 def fixpoint_bekic_identity : Prop :=
   ∀ (α β : Type) [CompleteLattice α] [CompleteLattice β] (F : α × β → α × β), Monotone F →
     let x : β → α := fun w => sInf {v | (F (v, w)).1 ≤ v}
