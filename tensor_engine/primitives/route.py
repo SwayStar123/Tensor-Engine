@@ -131,16 +131,31 @@ def _product_read(op: Op) -> bool:
 SPLIT_STRUCTURES = {Structure.SIGN, Structure.ALIGNED}       # those `rules.update_gains` splits or sums
 
 
+def _score_uses(route: Op) -> set[int]:
+    """The parameter uses whose outputs reach the route's scores along their member axis (the router's rows)."""
+    over, pending, seen, uses = route.inputs[0].dims[0], [route.inputs[0]], set(), set()
+    while pending:
+        t = pending.pop()
+        if id(t) in seen or t.producer is None or over not in t.dims:
+            continue
+        seen.add(id(t))
+        if t.producer.param is not None:
+            uses.add(id(t.producer))
+        pending += t.producer.inputs
+    return uses
+
+
 def router_use_splits(route: Op, use: Op, structure: Structure | str) -> bool:
-    """Whether the use supports the route's split reading of its scores' change."""
+    """Whether the use supports the route's split reading of its scores' change: a flat one only where it is not
+    the router's (it reaches the scores through the router's rows) or it carries the route's selection on its rows
+    (`linear.ROUTED`: read on the selected rows)."""
     if structure != Structure.FLAT:
         return structure in SPLIT_STRUCTURES
-    over = route.inputs[0].dims[0]
-    # The flat gain of a use with no member axis reaches the scores through the router's rows.
-    if over not in use.output.dims:
+    if id(use) not in _score_uses(route):
         return True
+    over = route.inputs[0].dims[0]
     rows = use.param.in_dims if use.attrs.get("transpose") else use.param.out_dims
-    return use.attrs.get("support_over") == over and over in rows  # `linear.ROUTED` reads the selected rows
+    return use.attrs.get("support_over") == over and over in rows
 
 
 def _weights_split(op: Op, assumptions) -> bool:
