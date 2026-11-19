@@ -688,10 +688,11 @@ ASSUMPTION_DISPOSITIONS = {
                                   "over k; attained only without cancellation"),
     "summed router update": ("conditional modelling approximation — a sign or aligned router update keeps the descent "
                              "step's exponents, the part along the output gradient as an upper bound not derived"),
-    "selection fixed over a step": ("conditional modelling assumption — a top-k key mask's change is read with its "
-                                    "selection held; decided derived where the masked scores reach only an attention "
-                                    "softmax and attend whose held change reaches the values' scale (the flip is at "
-                                    "most their diameter), stated elsewhere"),
+    "selection fixed over a step": ("conditional attainment assumption — re-selection can cancel the held change. "
+                                    "The upper side is decided separately"),
+    "re-selection bounded by the held change": ("decided, never stated — derived for nonempty softmax–attend rows "
+                                                "at fixed visible count when the held change reaches the values' "
+                                                "scale, using the split's first conjunct and the Gate diameter bound"),
     "selection bias": ("conditional modelling approximation — a biased selection's margin is read at the scores' "
                        "scale; a bias updated between steps re-selects outside the graph"),
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
@@ -891,8 +892,8 @@ ASSUMPTION_DISPOSITIONS = {
     "normalisation statistic at its mean": "approximation, not proved — m's Jensen gap derived, the backward factors' covariance with the entries' squares not (see the statement)",
     "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
-    "pooled values and logits of one input": "conditional modelling assumption, not proved — the logit map's gradient energy factor from the conditional Gram law of a Gaussian chain: Isserlis at uniform weights, fixed-seed Monte Carlo over Bartlett-factored Grams at random logits; entrywise steps only (spectral steps and merged paths refused)",
-    "auxiliary selector objective": "conditional modelling assumption — a selector trained only by its own objective is read as a cross-entropy over its visible keys with Theta(1) per-entry sensitivity and a parameter-independent target; derived to fail where the visible count grows; DeepSeek's KL against detached attention weights has the same order at fixed counts, its constants differ",
+    "pooled values and logits of one input": "conditional modelling assumption — the logit map's gradient energy uses the conditional Gaussian-chain Gram law against the independent score-row baseline, with equal, uncorrelated output cotangents. Isserlis at uniform weights and fixed-seed Monte Carlo at random logits",
+    "auxiliary selector objective": "conditional modelling assumption — every loss input gets a unit seed. The cross-entropy reading uses a parameter-independent target and is flagged failed for growing or unknown visible counts. The seed is unchanged",
     "uniform query realised Gram": "conditional modelling assumption — the within-sequence query covariance from Isserlis at uniform weights with independent Gaussian key and value maps of one input and an independent output cotangent",
     "sink rows": "conditional modelling assumption, the backward second moment proved (claim sink_softmax_backward_second_moment) — the sink logit's gradient read Gaussian at the row law; its population part's linearised softmax and isotropic Jacobian are derived, not proved",
     "latent first-step quadrature": "approximation, not proved — the expectation over the gates' Gaussian sources is randomized quasi-Monte Carlo over groups of per-use draws sharing a common draw; its error a standard-error estimate on scramblings fresh after the doubling stopped (refused above 3%), not a bound; noncancelling factors read as keeping the conditioned statistic's inverse moments finite; the within-sequence excess correlation read as per-use, a value's use correlation m^2 + (1 - m^2) u exact only for exchangeable entries, the uses' energies Gamma-matched given the common draw and the coherence ratios at their variance-weighted mean, none of these errors bounded",

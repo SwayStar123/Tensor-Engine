@@ -12,14 +12,16 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine.assumptions import DataLaw
 from tensor_engine.graph import DENSE
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import softmax
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.norm import Norm
-from tensor_engine.step_constants import Coupling, Stat, _total
+from tensor_engine.step_constants import GAUSSIAN_ROWS, Coupling, Stat, _total, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import measure_first_step, measure_signals_batched
 from tests.step_constants_cases import assert_gains_within, hashed_seeds, norm_sds, predict, sampling_sds
 
@@ -213,8 +215,7 @@ def chain_graph(widths, overlap, logit_scale=0.0):
 
 
 def sampled_factor(graph, base, seeds=4000):
-    """W_z's gradient energy sum_(batch, T) dz h^T on h over that on an independent isotropic input of the same per-
-    coordinate variance. The maps use the graph's init and dz comes from the executed pool with a Gaussian gradient."""
+    """Execute the shared pool and the i.i.d. baseline, each with its own Gaussian output gradient."""
     gen = torch.Generator().manual_seed(0)
     derivation = derive_for(graph, SGD, init_independent_of=("depth",))
     model = GraphModel(graph, derivation, parameterize(derivation, SGD), Shape(base, {}, {}))
@@ -223,10 +224,11 @@ def sampled_factor(graph, base, seeds=4000):
 
     def randn(*shape):
         return torch.randn(*shape, generator=gen, dtype=torch.float64)
+    def weight_std(op):
+        return model.weight_std(op) * model.factor(op)
+
     def linear(x, t):
-        op = t.producer
-        std = model.weight_std(op) * model.factor(op)
-        w = std * randn(seeds, 1, model.ctx.numel(t.dims), x.shape[-1])
+        w = weight_std(t.producer) * randn(seeds, 1, model.ctx.numel(t.dims), x.shape[-1])
         return x @ w.transpose(-1, -2)
 
     h = randn(seeds, BATCH, SEQ, base["feats"])
@@ -234,28 +236,47 @@ def sampled_factor(graph, base, seeds=4000):
     for op in graph.ops:
         if op is values.producer:
             break
-        variance *= h.shape[-1] * (model.weight_std(op) * model.factor(op)) ** 2
+        variance *= h.shape[-1] * weight_std(op) ** 2
         h = linear(h, op.output)
     channels = model.ctx.numel(values.dims)
-    v = linear(h, values).reshape(-1, SEQ, channels)
-    z = torch.zeros_like(v) if model.weight_std(logits.producer) == 0 else linear(h, logits).reshape(v.shape)
-    z.requires_grad_()
-    out = pool_module.pool(v, z, base["block"], overlap=pool.attrs["overlap"])
-    (dz,) = torch.autograd.grad((out * randn(*out.shape)).sum(), z)
-    dz = dz.reshape(seeds, BATCH, SEQ, channels)
+    shape = (seeds * BATCH, SEQ, channels)
+    fan_rms = (variance * h.shape[-1]) ** 0.5
+    value_rms = fan_rms * weight_std(values.producer)
+    logit_rms = fan_rms * weight_std(logits.producer)
 
-    def energy(x):
+    def energy(v, z, x):
+        z.requires_grad_()
+        out = pool_module.pool(v, z, base["block"], overlap=pool.attrs["overlap"])
+        (dz,) = torch.autograd.grad((out * randn(*out.shape)).sum(), z)
+        dz = dz.reshape(seeds, BATCH, SEQ, channels)
         return (torch.einsum("sbtc,sbtj->scj", dz, x) ** 2).sum(dim=(1, 2)).numpy()
-    shared, independent = energy(h), energy(randn(*h.shape) * variance ** 0.5)
+    shared = energy(linear(h, values).reshape(shape), linear(h, logits).reshape(shape), h)
+    independent = energy(randn(*shape) * value_rms, randn(*shape) * logit_rms, randn(*h.shape) * variance ** 0.5)
     ratio_ = shared.mean() / independent.mean()
-    se = ratio_ * np.hypot(shared.std() / shared.mean(), independent.std() / independent.mean()) / np.sqrt(seeds)
-    return ratio_, se
+    se = np.std(shared - ratio_ * independent, ddof=1) / (independent.mean() * np.sqrt(seeds))
+    return ratio_, se, logit_rms
+
+
+def gram_sampling_se(widths, ratio, overlap, logit_rms, factor):
+    """Delta-method SE from per-draw numerator minus F times denominator, summed conservatively across layouts
+    since they share a seed. Uniform weights use the closed form."""
+    if logit_rms == 0:
+        return 0.0
+    rows = SEQ // ratio
+    layouts = [((ratio,), 1), ((ratio, ratio), rows - 1)] if overlap else [((ratio,), rows)]
+    error = energy = 0.0
+    for layout, count in layouts:
+        num, den = np.concatenate(list(pool_module._gram_energy_draws(layout, widths, logit_rms)), axis=1)
+        error += count * np.std(num - factor * den, ddof=1) / np.sqrt(len(num))
+        energy += count * den.mean()
+    return error / energy
 
 
 # (feats, map widths, r, overlap, logit scale)
 FACTOR_CASES = [(16, (32,), 4, False, 0.0), (16, (32,), 4, True, 0.0), (8, (12, 16), 4, True, 0.0)] + [
     (8, (12, 16), r, False, 0.0) for r in (2, 4, 8)] + [
-    (8, (12, 16), r, overlap, 1.0) for r in (2, 4, 8) for overlap in (False, True)]
+    (8, (12, 16), r, overlap, 1.0) for r in (2, 4, 8) for overlap in (False, True)] + [
+    (16, (4, 16), 8, False, 1.0)]
 
 
 @pytest.mark.parametrize("case", FACTOR_CASES)
@@ -266,11 +287,12 @@ def test_shared_input_factor_matches_the_sampled_energy_ratio(case):
             **{f"h{i}": w for i, w in enumerate(widths)}}
     graph = chain_graph(widths, overlap, scale)
     factor = coupling(graph, base).energy
-    sampled, se = sampled_factor(graph, base)
-    margin = sampling_sds(4000, len(FACTOR_CASES)) * se
+    sampled, se, logit_rms = sampled_factor(graph, base)
+    evaluator_se = gram_sampling_se((feats, *widths), ratio, overlap, logit_rms, factor)
+    margin = sampling_sds(4000, len(FACTOR_CASES)) * np.hypot(se, evaluator_se)
     assert abs(factor - sampled) <= margin
     assert min(abs(factor - 1), abs(sampled - 1)) > 10 * margin
-    if feats == 16:                       # the uniform gain tests' graph
+    if feats == 16 and scale == 0.0:       # the uniform gain tests' graph
         assert factor == pytest.approx(1.4128 if overlap else 1.3867, abs=1e-4)
 
 
@@ -393,6 +415,28 @@ def test_the_loss_uses_are_the_logits_positions_without_a_pool():
 def test_random_logits_of_a_shared_input_state_the_conditional_gram_law():
     sc = predict(pool_graph(shared=True), SGD, BASE, {}, BATCH, SEQ)
     assert pool_module.POOLED_SHARED_INPUT in sc.stated
+
+
+def test_shared_pool_refuses_a_shared_output_gradient():
+    data = DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)
+    with pytest.raises(UnsupportedFirstStepError, match="output gradient correlations within and between sequences"):
+        predict(pool_graph(shared=True, zero_logits=True), SGD, BASE, {}, BATCH, SEQ, data=data)
+
+
+def test_shared_pool_refuses_overridden_input_moments_even_if_the_rows_are_gaussian():
+    graph = pool_graph(shared=True, zero_logits=True)
+    d = derive_for(graph, SGD, init_independent_of=("depth",))
+    model = GraphModel(graph, d, parameterize(d, SGD), Shape(BASE, {}, {}))
+    with pytest.raises(UnsupportedFirstStepError, match="x is supplied by input_stats"):
+        step_constants(model, SGD, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS,
+                       input_stats={"x": Stat(1.0, row=GAUSSIAN_ROWS)})
+
+
+def test_shared_pool_refuses_an_unresolved_iid_baseline():
+    graph = chain_graph((BASE["d"],), overlap=False, logit_scale=1e12)
+    base = dict(BASE, h0=BASE["d"])
+    with pytest.raises(UnsupportedFirstStepError, match="i.i.d. score-row baseline energy is unresolved"):
+        predict(graph, SGD, base, {}, BATCH, SEQ)
 
 
 def test_refusals_name_what_is_missing():

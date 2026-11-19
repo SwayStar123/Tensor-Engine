@@ -18,7 +18,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.bounda
 ROUTE_CHANGE_SPLIT = Claim(
     name="route_change_split",
     used_by=("route.FLIP (the flip part over the change at the selection held, and its size; unbiased selection "
-             "only), keymask.report_selection (the split, with the diameter bound from RouteFlips.norm_sum_sub_le)"),
+             "only), keymask.report_selection (first conjunct only for the split, with the diameter bound from "
+             "the Gate lemma RouteFlips.norm_sum_sub_le)"),
     statement=("The executed route (`Ops.route`, normalised, scores exp s, no bias, k <= N), its output a Euclidean "
                "vector of features, is scale times routed(A, s, v) for its selection A, a top-k set of s, and its "
                "step splits into held and flip parts with the flip part at most |scale| times the expert diameter (0 "

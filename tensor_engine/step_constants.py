@@ -818,6 +818,7 @@ class StepContext:
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
+    overridden_inputs: frozenset[str] = frozenset()      # graph inputs supplied through input_stats
     facts: object = None                                # the graph's `measurable.Facts` (`Primitive.certificates`)
 
     def state(self, assumption: Stated) -> None:
@@ -1506,6 +1507,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         state[op.output] = len(instances) - 1
     model._walk(record, state)
     input_stats = input_stats or {}
+    overridden_inputs = frozenset(input_stats)
     input_names = {t.name for t in graph.tensors.values() if t.producer is None}
     unknown = input_stats.keys() - input_names
     if unknown:
@@ -1529,7 +1531,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
 
     def compose(latent=None) -> _Composition:
         sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.init_coherent, bounded=bounded,
-                         token_probs=data.tokens, facts=facts)
+                         token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs)
         return _compose(model, instances, state[t], sc, input_stats, data, probe, groups, base_lr, latent)
     try:
         composed = compose()
@@ -1546,7 +1548,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     theory = None if probe is None else step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len,
                                                        data=data, base_lr=base_lr, input_stats=input_stats)
     return StepConstants(out, composed.forward, composed.backward, composed.loss_ms, batch, seq_len, composed.classes,
-                         data, reported_inputs, probe is not None, theory, overridden_inputs=frozenset(input_stats),
+                         data, reported_inputs, probe is not None, theory, overridden_inputs=overridden_inputs,
                          init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
                          betas=tuple(betas), loss_rows=sc.loss_rows)
 

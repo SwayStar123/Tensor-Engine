@@ -1,7 +1,7 @@
 """Conditional feature-covariance moments of i.i.d. positions through Gaussian maps."""
 from __future__ import annotations
 
-from ..graph import Tensor
+from ..graph import DENSE, Tensor
 from ..measurable import independent_of_weight
 from ..netsor import MatMul
 
@@ -26,19 +26,20 @@ def _gaussian_map(t: Tensor, sc) -> MatMul | None:
 def gaussian_widths(t: Tensor, sc, refuse=None) -> tuple[int, ...] | None:
     """Widths of the i.i.d. Gaussian source and each fresh Gaussian map along ``t``'s chain (None or ``refuse``: not
     such a chain)."""
-    from ..step_constants import GAUSSIAN_ROWS
     if t.producer is None:
-        x = sc.graph_inputs.get(t)
-        if x is not None and x.row == GAUSSIAN_ROWS and x.uses is None and not (x.rho or x.rho_across):
+        if t.name in sc.overridden_inputs:
+            reason = f"{t.name} is supplied by input_stats (jointly independent Gaussian positions are not derived)"
+        elif t.encoding == DENSE and t in sc.graph_inputs:
             return (sc.ctx.numel(t.dims),)
-        why = "an input of i.i.d. Gaussian entries"
+        else:
+            reason = f"{t.name} is not a default dense input of i.i.d. Gaussian entries"
     elif (m := _gaussian_map(t, sc)) is not None:
         inner = gaussian_widths(t.producer.inputs[0], sc, refuse)
         return None if inner is None else (*inner, sc.ctx.numel(m.out_dims))
     else:
-        why = "a Gaussian map"
+        reason = f"{t.name} is not a Gaussian map (its covariance's moments are not derived)"
     if refuse is not None:
-        refuse(f"{t.name} is not {why} (its covariance's moments are not derived)")
+        refuse(reason)
     return None
 
 

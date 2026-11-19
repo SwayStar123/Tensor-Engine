@@ -278,8 +278,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/library.md`
 - **Pooled first steps (task 134).** `function_space` refuses every real pooled model (parameters on both sides of a
   pool, or a pool's bias: templates at different position extents need both on the loss's positions). The shared-input
-  factor covers random and uniform logits through Gaussian maps. Normed streams and lookups still need a joint Gram
-  law, and `expected_l1`'s one-use kurtosis is open (findings 2026-11-12, 2026-11-14, 2026-11-19).
+  factor covers random and uniform logits through Gaussian maps of default dense inputs with equal, uncorrelated
+  output gradients. Other input and gradient laws and `expected_l1`'s one-use kurtosis are open (findings 2026-11-19).
 - **Solver certificates, open (task 117).** Held inits: built shares (90 of 104 stated grid models) and grown starts
   (4) derived at the held inits need a fixed-point certificate like `frozen_reads`; exchange rows (10) cut points no
   rescaling relates; no Lean atlas checker. Fixed point: enforced desiderata reading a held divisor (attn_plain
@@ -602,9 +602,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     dim named like a copy axis joins its flow (the kept n of (n,) -> (n, n)); `carries_copies` unchecked for lerp,
     delta_rule, depth_stack / depth_push, spatial_pool, spatial_transform and zero, and a slice or regroup along a copy
     axis claims none (both under-claim: a missed refusal or null); the growing-k swap count (needs the Gaussian margin lemmas #131 left
-    open); top-k keymask flips where the held attend change falls below the value scale or another op reads the
-    scores first; the auxiliary selector's loss seed when visible keys grow; an unstepped top-1 router still reads
-    its input's change aligned with its init though no gradient reaches it (`test_top1_router_logits_change_as_derived`, xfail).
+    open); top-k attention's attainment and the upper bound outside nonempty, fixed-count rows whose held change
+    reaches the value scale; auxiliary cross-entropy with growing or unknown visible counts; an unstepped top-1 router
+    still reads its input's change aligned with its init though no gradient reaches it
+    (`test_top1_router_logits_change_as_derived`, xfail).
 - **Frozen / pretrained parameters; dropout.** LoRA c_out rate, onset, finite-width validation; fading dropout.
   → `research/frozen_parameters.md`, `research/dropout.md`
 - **P2.12 Probe-measured structural inputs** (measured, never fitted) and P3.20–23 (init envelopes, SOAP).

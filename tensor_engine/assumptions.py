@@ -831,11 +831,12 @@ UNIT_LOSS_GRADIENT = Stated(
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",
-    "Selection sends no gradient, so a selector used only to select keys learns from its own objective. "
-    "Read it as cross-entropy with a parameter-independent target given visibility (a uniform random visible key "
-    "in conformance) and Theta(1) sensitivity per visible entry along every axis before loss averaging. KL to "
-    "detached attention weights over the selected keys gives q - pbar there, of the same order for fixed visible "
-    "and selected counts when the error is nondegenerate. Its first-step constants differ.")
+    "Every loss input gets a unit seed per entry before averaging. A selector gets its gradient from its own "
+    "objective. Cross-entropy with a visibility-conditioned, parameter-independent target reads at that scale "
+    "for fixed visible counts. FAILED flags a contradiction at growing counts or an unknown visible count. "
+    "The seed is unchanged. "
+    "KL to detached attention weights has the same order at fixed counts for nondegenerate error, with different "
+    "first-step constants.")
 
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",

@@ -3412,7 +3412,9 @@ def _auxiliary_loss_premises(d: Derivation) -> None:
             keys = counts.raw(layout[2]) or ()
         else:
             continue
-        if any(not k.le(ONE) for k in keys):
+        if not keys:
+            decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED, f"{t.name}: visible key count not derived")
+        elif any(not k.le(ONE) for k in keys):
             decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED,
                    f"{t.name}: visible key count {mono_max(keys)} grows. In spread cross-entropy the softmax "
                    "and mean-target entries scale as 1/keys, and the sampled gradient has RMS 1/sqrt(keys)")

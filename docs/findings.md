@@ -197,10 +197,9 @@ law (`softmax.SCORE_ROWS`: exact given its fixed-seed 20000-draw moment tables; 
 only; rows seeing constant and correlated keys reject). Plain forward `predict` reads zero positions as Gaussian keys.
 Executed, the query and key gradients' position covariances are the rows' second moments, not the query-axis loss kernel.
 A pool's first step reads its blocks as softmax rows (gains within 0.95–1.09 of execution on independent value and
-logit inputs). For values and logits of one Gaussian chain, the logit map's gradient energy carries a factor derived
-from the conditional Gram law at random logits and from a + b · paired/energy at uniform weights
-(`pool.POOLED_SHARED_INPUT`). Normed streams and lookups are refused. In particular, the graph carries no derivable
-joint Gram law for an RMS-normed residual stream read after earlier writes.
+logit inputs). For values and logits of one Gaussian chain from a default dense input, only the logit map's gradient
+energy is corrected against the i.i.d. score-row baseline (`pool.POOLED_SHARED_INPUT`). The correction requires equal,
+uncorrelated output gradients. Normed streams, lookups and input-stat overrides lack the required joint Gram law.
 Every auxiliary first-step statistic inherits its tensor's position extent; the loss/query length is not a default for
 source-axis offset, interpolation, normalization, or exact-zero paths. Open (todo P0.10.3; numbers and pins in the log):
 the query side on correlated operands at random scores; W_q's RMS is low, W_v's falls with T and W_k's is high (1.21);
@@ -217,9 +216,9 @@ the omitted relative contribution is (a - 1) + c b, 2 <= c <= m. Random scores a
 O(1/head_dim) Stein term. The readout cotangent depends on the output even at uniform weights. The 10% / 20% budgets
 remain unverified, with no bound on the full error (findings log 2026-11-19 and earlier attention-mask entries).
 
-Top-k attention splits into held change and a re-selection term bounded by the post-step value diameter. At a
-softmax–attend boundary the held exponent suffices when it reaches the values' scale on every ray. The indexer's
-auxiliary loss states a unit per-entry sensitivity for fixed visible counts and flags growing counts.
+Top-k attention's flip is bounded by the post-step value diameter. Where rows stay nonempty and the total visible
+count is fixed, the held change gives the upper exponent if it reaches the values' scale. Attainment stays stated.
+The auxiliary cross-entropy reading flags growing or unknown visible counts. The unit loss seed is unchanged.
 
 Feature means and sums are fixed linear maps with fan-in equal to the product of reduced feature extents. Under the
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
@@ -662,7 +661,7 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [Top-k attention's selected-set boundary and auxiliary loss](findings_log.md#2026-11-19--top-k-attentions-selected-set-boundary-and-auxiliary-loss)
-- [Pool's shared input at random logits](findings_log.md#2026-11-19--pools-shared-input-at-random-logits-f--e-trpgpg--e-trpgp-gbar)
+- [Pool's shared input at random logits](findings_log.md#2026-11-19--pools-shared-input-at-random-logits)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)
 - [A product of two copied streams misses the executed Adam step](findings_log.md#2026-11-18--a-product-of-two-copied-streams-misses-the-executed-adam-step)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)
