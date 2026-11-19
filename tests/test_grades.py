@@ -195,6 +195,7 @@ def test_the_claims_exponents_agree_with_the_grades(transform):
 
 
 RANGES = (("batch", 16, 64), ("tokens", 4096, 16384))
+# gamma_D only makes lr determined: the comparisons below are between transforms at one gamma_D
 DOMINANT = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=RANGES, mean_noise_ratio=1,
                          epsilon_response="fixed_dominant", duration_exponent=Fraction(-1, 2))
 

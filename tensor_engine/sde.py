@@ -140,7 +140,7 @@ def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
     )
 
 
-MATCHED_HORIZON_IS = "the matched horizon is gamma_D = "
+_MATCHED_HORIZON_IS = "the matched horizon is gamma_D = "
 
 
 def _unasserted_duration(lr: Mono, tokens: Mono) -> str:
@@ -151,13 +151,15 @@ def _unasserted_duration(lr: Mono, tokens: Mono) -> str:
     return (f"duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain / Delta ~ "
             f"{lr - tokens * matched} {own}^gamma_D with gamma_D not graph-determined (P135); in [-1, 0] under a "
             "constant or floored schedule with noise dominance (-1 transport-limited, 0 logarithmic loss); "
-            f"{MATCHED_HORIZON_IS}{matched}")
+            f"{_MATCHED_HORIZON_IS}{matched}")
 
 
 def matched_horizon(lr: Mono | Undetermined) -> Fraction | None:
-    """The matched-horizon gamma_D an unasserted lr names (its family's own), or None for any other lr."""
-    reason = getattr(lr, "reason", "")
-    return Fraction(reason.rsplit(MATCHED_HORIZON_IS, 1)[1]) if MATCHED_HORIZON_IS in reason else None
+    """The matched-horizon gamma_D an unasserted lr names (its family's own), or None for any other lr; read off the
+    reason, the form an undetermined coefficient keeps through export (`rules_data`)."""
+    if not isinstance(lr, Undetermined) or _MATCHED_HORIZON_IS not in lr.reason:
+        return None
+    return Fraction(lr.reason.rsplit(_MATCHED_HORIZON_IS, 1)[1])
 
 
 DISPLACEMENT_READING = Stated(

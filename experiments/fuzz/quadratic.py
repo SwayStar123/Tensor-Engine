@@ -175,8 +175,9 @@ def class_betas(chain: Chain, quad: Quadratic, steps: int) -> tuple[float, float
 def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition, training: TrainingScale,
            mutant: dict[str, Mono] | None = None, base_betas: tuple[float, float] | None = None,
            base_eps: float = BASE_EPS) -> Rendered:
-    """The engine's group for the quadratic's parameter at ``condition``; ``mutant``: a planted extra exponent per
-    rendered quantity ("lr", "eps" or one of `BETAS`)."""
+    """The engine's group for the quadratic's parameter at ``condition``, at its family's matched-horizon gamma_D
+    (`sde.matched_horizon`: the quadratic is built on the family); ``mutant``: a planted extra exponent per rendered
+    quantity ("lr", "eps" or one of `BETAS`)."""
     d = derive_for(GRAPH, chain)
     rules = parameterize(d, chain, training=training)
     name = "b_out" if quad.vector else "W_out"
