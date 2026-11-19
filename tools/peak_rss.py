@@ -32,8 +32,11 @@ def tree_rss(pid):
     elsewhere, via psutil), so no spike between polls is missed."""
     if sys.platform != "linux":
         import psutil
-        procs = [psutil.Process(pid)]
-        procs += procs[0].children(recursive=True)
+        try:
+            procs = [psutil.Process(pid)]
+            procs += procs[0].children(recursive=True)
+        except psutil.Error:        # it exited since the last poll
+            return 0
         total = 0
         for proc in procs:
             try:
