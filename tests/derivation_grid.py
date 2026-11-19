@@ -155,6 +155,8 @@ def build_default_case(name: str, optimizer: str) -> bytes:
             return delta(*args, **kwargs)
         return observed
 
+    # Every reader takes the shared entry as its unpatched baseline.
+    assert all(cls.delta.__module__.startswith("tensor_engine.") for cls in (Gain, Lerp)), "built under a patched delta"
     opt = OPTIMIZERS[optimizer]
     with claims_computed() as computed:
         with pytest.MonkeyPatch.context() as patch:
