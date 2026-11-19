@@ -79,6 +79,7 @@ from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
 from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
+                          TRAINED_DEPTH_COHERENCE,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
@@ -6967,9 +6968,10 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
               *_diluted_reads(graph, assumptions),
               *(s for op in graph.ops for read in primitives.of(op).regime_reads(op) for s in read.assumes)]
     growing = _growing_updates(graph)
-    if any(change[op.output][Channel.PROP] is not None for op in growing) or (
-            growing and assumptions.depth_coherence != Coherence.ALIGNED):
+    if any(change[op.output][Channel.PROP] is not None for op in growing):
         stated.append(DEPTH_COHERENCE)
+    if any(term is not None for op in growing for term in change[op.output].values()):     # the stream changes
+        stated.append(TRAINED_DEPTH_COHERENCE)
     grown = [op for op in growing if change[op.output][Channel.PROP_GROWN] is not None]
     if grown:
         stated.append(GROWN_MAP_NEAR_IDENTITY)

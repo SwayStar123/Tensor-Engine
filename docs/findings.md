@@ -6,12 +6,10 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-19)
 
-A depth stack's zero-query read is its state (start plus entries, a residual stream) over n: Block AttnRes takes its
-pre-norm twin's L^-1 branch-output rule. The depth exponent is selected by the blocks' common share ρ² ∝ L^-β (stated,
-`Assumptions.depth_coherence`): branch outputs L^-(1 − β/2), the engine's default β = 0 (α = 1). Measured ρ² is small
-(0.05–0.17), so at L ≤ 32 the sum sits at its crossover and the optimum's exponent follows it (pre-norm −0.68, AttnRes
-−0.79 predicted, −0.66 to −0.83 measured). Pre-norm's share falls weakly (β ≈ 0.24); mHC's departure is not this
-([log](findings_log.md#2026-11-19--the-depth-exponent-is-selected-by-the-blocks-common-share-a-stated-family-a-finite-depth-crossover)).
+A depth stack's zero-query read is its state over n: zero-query Block AttnRes and pre-norm get one depth rule. The depth
+factor is the finite-depth law S(L)^-1/2, S(L) = L(1 + (L − 1)ρ), split by the derivation (`depth_factors`), at a ρ
+stated on the target run: α = 1 is its L ≫ L* limit, ρ = 0 gives L^-1/2. ρ is a property of the run (pre-norm: 0.05
+to 0.17, rising ~1.6× per width doubling), never a base constant ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-sl-12-at-a-run-stated-rho-rho-rises-with-width)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
@@ -658,6 +656,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [2026-11-19 — The depth factor is the finite-depth law S(L)^-1/2 at a run-stated rho; rho rises with width](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-sl-12-at-a-run-stated-rho-rho-rises-with-width)
 - [The depth exponent is selected by the blocks' common share: a stated family, a finite-depth crossover](findings_log.md#2026-11-19--the-depth-exponent-is-selected-by-the-blocks-common-share-a-stated-family-a-finite-depth-crossover)
 - [A depth stack is a residual stream read over n: Block AttnRes takes its pre-norm twin's depth rule](findings_log.md#2026-11-19--a-depth-stack-is-a-residual-stream-read-over-n-block-attnres-takes-its-pre-norm-twins-depth-rule)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)

@@ -3,6 +3,32 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — The depth factor is the finite-depth law S(L)^-1/2 at a run-stated rho; rho rises with width
+
+Refereed (P134 / P134b on `pro-answers`) and an owner decision, superseding the selector reading of the entry below.
+- **The trained cross-block coherence ρ is a property of the run.** At constant ρ the blocks' transported one-step
+  updates have the Gram sum S(L) = L(1 + (L − 1)ρ). The maximal update puts the per-block change at S(L)^-½.
+- **The engine ships that as a closed-form factor on top of the exponent solution** (`depth_law.depth_factors`, as
+  `sde` sits on top for batch and duration).
+  - Each coefficient's factor is L^e_ind (1 + (L − 1)ρ)^(e_coh − e_ind). The ends e_ind and e_coh are the derivations
+    summing the blocks' changes independently and coherently. Affinity in the sum's exponent is checked at the β = ½
+    derivation, so the split between init, lr and eps is the derivation's.
+  - ρ is asserted on the target run and assumed equal on the base run (`run depth coherence`). With no assertion the
+    ratio is undetermined between its ρ = 0 and ρ = 1 limits. There is no default.
+  - The premise without ρ, `trained depth coherence` (ρ bounded below, α + γ = 1), is the L ≫ L* limit.
+- **Zero-query Block AttnRes and pre-norm get identical factors.** The depth push's re-weighting bound now sums the
+  init entries as the trained updates add, not coherently whatever ρ.
+- **A normaliser's input change past its scale is refused** (a requirement), not read as maximal. The `readout_stack`
+  graphs' outer readout lr is capped by (inner / outer)^½.
+- **Measured (`research/depth_coherence` width addendum, pre-registered):** pre-norm's ρ rises about 1.6× per width
+  doubling, from 0.045 at n = 32 through 0.08 at 64 to 0.12 at 128. ρ-based exponent contrast D = −0.032 ± 0.006.
+- **Open:**
+  - A fixed per-block channel (scalar gate × init branch) is incoherent by structure. The `hyper_residual` /
+    `residual` fix belongs to the mHC-gated lead. Until then, a learned scalar branch gate makes the factor soft.
+  - Those files' grown-response check reads only the coherent end, so a user-asserted fractional coherence leaves it
+    unchecked (stated).
+  - The loss-scan width contrast is not run.
+
 ## 2026-11-19 — The depth exponent is selected by the blocks' common share: a stated family, a finite-depth crossover
 
 AttnRes (−0.74, −0.67), pre-norm (−0.66 to −0.83 val) and mHC (`mhc_transfer`: drift-free ≈ L^-0.4) all want branch

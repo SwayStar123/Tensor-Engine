@@ -854,15 +854,21 @@ DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Untied PROP is read independently over depth: assumes a depth-uniform init-map prefix bound (HDEPTH) and each "
     "block's branch orthogonal to its incoming stream at init (HORTH); a sign-flip symmetric init map given history "
-    "gives both. In training the blocks' transported one-step updates keep a mean pairwise correlation rho bounded "
-    "below along depth, so L of them add as L and the branch's per-step change is L^-1 (alpha + gamma = 1; alpha = 1 "
-    "at gamma = 0). The same reading sums the gradients their transposed grown maps carry back. It is a proven upper "
-    "bound whatever the correlation (claims.RESIDUAL_DEPTH_SUMS (2)). The exponent is asymptotic: at a fixed rho the "
-    "local exponent is 1/2 + (1/2) L rho / (1 + (L - 1) rho), so -1 is attained only for L >> (1 - rho) / rho; rho is "
-    "not derived (measured 0.05 to 0.17) and need not be a base constant (it may move with width). A user may state "
-    "rho ~ L^-beta instead (`Assumptions.depth_coherence`, no default): the per-block change is then L^-(1 - beta/2).",
+    "gives both. The changes the blocks' updates build are summed as `trained depth coherence` states.",
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
+
+TRAINED_DEPTH_COHERENCE = Stated(
+    "trained depth coherence",
+    "For each residual stream, for t < T, the blocks' one-step parameter updates in the shared channel, transported to "
+    "the logits on the probe, keep a mean pairwise correlation rho_{L,t} bounded below uniformly in L (equivalently "
+    "||L^-1 sum_l u_l||^2 with unit u_l; sufficient: their mean alignment with the loss gradient bounded below). Then "
+    "L of them add as L and alpha + gamma = 1 (alpha = 1 at gamma = 0), the gradients their transposed grown maps "
+    "carry back alike; the coherent sum is also a proven upper bound whatever rho (claims.RESIDUAL_DEPTH_SUMS (2)). "
+    "This is the L >> L* asymptote, L* = (1 - rho) / rho: at finite L the movement exponent is 1/2 + (1/2) L / (L + "
+    "L*). L* is not determined by init, graph or optimizer (it depends on labels, phase and batch; measured 6 to 18 at "
+    "width 64) and is not a base constant. A user may assert rho ~ L^-beta instead (`Assumptions.depth_coherence`): "
+    "the per-block change is then L^-(1 - beta/2).")
 
 GROWN_MAP_ATTAINMENT = Stated(
     "grown-map attainment",
@@ -877,11 +883,9 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "Gronwall is not formalised), and does not supply it (an exact consensus mix still compounds (1 + a)^L). The engine "
     "checks only a block's tested change against L^-1, which does not bound the sandwiched gate term W2^0 (D - D0) "
     "W1^0, the init factors or each update's operator (`grown update operator`); claims.GROWN_STEP_CERTIFICATE's "
-    "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. At a fractional `depth coherence policy` "
-    "(beta > 0) the per-block deviation is L^-(1 - beta/2), outside the claim: the check is then that the deviations "
-    "summed with that coherence stay within the incoming change, and that their product stays within a constant of "
-    "the identity is stated (a common part L^-(1 - beta/2) summed over L blocks, and independent rests whose squares "
-    "sum to L^(beta - 1)). An update without the applied check states `grown response unchecked`.",
+    "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. Under a user-asserted fractional depth "
+    "coherence the per-block deviation is L^-(1 - beta/2), outside the claim, and the check is not applied. An update "
+    "without the applied check states `grown response unchecked`.",
     consequence=("forced_response_near_identity",),
     special_cases=("grown_depth_certificate", "grown_step_certificate", "grown_block_jacobian"),
 )

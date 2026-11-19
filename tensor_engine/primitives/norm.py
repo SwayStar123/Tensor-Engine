@@ -19,7 +19,7 @@ from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
-from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Require,
+from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Require, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, MAPS, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
@@ -158,12 +158,13 @@ class Norm(Primitive):
         forward=rulelang.Do(rulelang.Regime(0, "input", False, L2_LENGTH, divisor=True), OUTPUT),
         # A norm divides by its input's scale, so it passes on the *relative* change: that needs the input scale
         # exactly, not just an upper bound. An input change past its scale by a growing factor would rotate the output
-        # fully every step: refused (required within the scale), never read as a saturated maximal change.
+        # fully every step: refused (required within the scale), never read as a saturated maximal change; an evaluated
+        # parameterization that breaks it still reads the output's change at most a full rotation (the output bounds it).
         # a fixed zero gain makes the output the constant 0: it never changes
         delta=If(ZERO_GAIN, NOTHING, Let("gain", OUTPUT, Cat(
             If(Absent(DX), NOTHING, Do(Require(Sub(DX, Input(0)), "{name}: a normaliser's input change must stay "
                                                "within its input's scale (a saturated change is refused)"),
-                                       Sub(Sum(Ref("gain"), DX), Input(0)))),
+                                       Saturate(Sub(Sum(Ref("gain"), DX), Input(0)), Ref("gain")))),
             UPDATE))),
         # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD; a centred norm's
         # LAYER_NORM_BACKWARD, over the centred RMS); exact in exponent while the gradient's share in the directions

@@ -125,10 +125,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     resumes after.
   - **O7 Stale wrong-exponent xfails.** GA2-Q-1 pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
     (`test_position_reduce.py:287`; read #242's data parity).
-  - **O7b Depth stacks.** The depth selector β is stated (`Assumptions.depth_coherence`; findings 2026-11-19 'The depth
-    exponent is selected by the blocks' common share'): does pre-norm's β ≈ 0.24 persist past L = 64; mHC's
-    departure (write gate, mixing); an AttnRes conformance case that sees the push's summed change (a frozen start);
-    AbsInt `depth_read_state` (soundness at growing depth).
+  - **O7b Depth law.** `depth_factors` ships S(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
+    the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
+    check in `residual` / `hyper_residual` (mHC-gated lead); an AttnRes conformance case that sees the push's summed
+    change; AbsInt `depth_read_state`.
   - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
     one; unattributed failed requirements.
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule

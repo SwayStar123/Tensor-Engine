@@ -109,20 +109,17 @@ theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.
     have a := mul_nonneg (mul_nonneg (nkk N hN) (nD N hN)) (nb N hN)
     have b := ns N hN
     nlinarith [le_max_left K 0, le_max_right K 0]
-  by_cases hg : ctx.channel = "prop_grown" ∧ dx.isSome ∧ dy.isSome
+  by_cases hg : ctx.channel = "prop_grown" ∧ dx.isSome ∧ dy.isSome ∧ how = "aligned"
   · -- the grown-map response: the incoming change twice (itself and its forced response), then the branches
-    obtain ⟨hc, hsx, hsy⟩ := hg
+    obtain ⟨hc, hsx, hsy, hal⟩ := hg
     obtain ⟨e, rfl⟩ := Option.isSome_iff_exists.mp hsx
     obtain ⟨b, rfl⟩ := Option.isSome_iff_exists.mp hsy
-    subst how
-    rw [hc] at hsg
+    subst hal
+    rw [hc] at hhow
     have hts : ts = [e, e.add Exp.one] ++ ods.map fun g => (k.add b).add g := by
-      -- the forced response: the claim's term when read coherently, the stated unit otherwise (the same exponent)
-      by_cases hal : opDepthCoherencePolicy op ctx.assumptions "prop_grown" = "aligned" <;> (try rw [hal] at hsg) <;>
-      simp [delta, hk, hn, hf, hd, hsg, hc, hal, nth, need, ctxFactor, Gen.residualGrownResponse,
-        Gen.residualBranchFactor, Claim.exponent, Claim.termValue, FORCED_RESPONSE_NEAR_IDENTITY, requireAll_run] at h <;>
-      (try split at h) <;> (try simp [requireAll_run] at h) <;>
-      (first | obtain ⟨rfl, -⟩ := h | obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)) <;>
+      simp [delta, hk, hn, hf, hd, hsg, hc, nth, need, ctxFactor, Gen.residualGrownResponse, Gen.residualBranchFactor,
+        Claim.exponent, Claim.termValue, FORCED_RESPONSE_NEAR_IDENTITY, requireAll_run, ← hhow] at h
+      obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
       simp
     subst hts
     have ue : Upper A r (fun N => max K 0 * qs N) e := upper_const_mul (hs : Upper A r qs e) K ns
@@ -136,8 +133,8 @@ theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.
     linarith
   · have hts : ts = dx.toList ++ branchTerms k ods dy := by
       subst how
-      cases dx <;> cases dy <;> (try simp at hg) <;>
-      simp [delta, hk, hn, hf, hd, hsg, hg, nth, need, ctxFactor, residualFactor, keep, sumOpt,
+      cases dx <;> cases dy <;> (try simp at hg) <;> by_cases hcp : ctx.channel = "prop_grown" <;> (try simp only [hcp, true_implies] at hsg hg) <;>
+      simp [delta, hk, hn, hf, hd, hsg, hg, hcp, nth, need, ctxFactor, residualFactor, keep, sumOpt,
         Gen.residualBranchFactor] at h <;>
       obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;>
       simp [branchTerms, List.filterMap_map, Function.comp_def, ← List.map_eq_flatMap]

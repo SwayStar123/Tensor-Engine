@@ -70,15 +70,15 @@ DEVIATION_DELTA = Let("sources", SOURCES, Cat(THROUGH, Sum(K, WRITE_CHANGE), mix
 # mixing's init part, a fixed matrix rather than an independent mean-zero draw, so it keeps the incoming channel
 # (the mixing's own change is the grown map). A stream change compounds through the L blocks' maps A_l = M_l + G_l: the
 # transport M_l is nonexpansive in l1 over the streams (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT; in the operator norm up
-# to the stream count), so with the grown actions summed over depth within the incoming change (required, as a
+# to the stream count), so with the grown action ||G_l|| at most L^-1 relative to the incoming change (required, as a
 # residual's GROWN_RESPONSE) the response stays within e^K of this reading, up to the stream count (discrete Gronwall,
 # not formalised)
-GROWN_READ = And(str_eq(Str("channel"), "prop_grown"), present_(Change(0)))
+GROWN_READ = And(str_eq(Str("channel"), "prop_grown"), And(str_eq(Str("depth_how"), "aligned"), present_(Change(0))))
 DEPTH_DELTA = Let("sources", SOURCES, Let("over_depth", SumGains(DEPTH, Str("depth_how")), Let(
     "writes", Sum(Ref("over_depth"), K, WRITE_CHANGE),
     Let("mixing", Sum(Ref("over_depth"), mixed(SEEN_DEVIATION, TRAINED)), Do(
-        If(GROWN_READ, Require(Cat(Ref("writes"), Ref("mixing")), "per-block grown-map actions through {name} summed "
-                               "over depth must stay within its incoming stream change", bound=Change(0)), NOTHING),
+        If(GROWN_READ, Require(Cat(Ref("writes"), Ref("mixing")), "per-block grown-map action through {name} must be "
+                               "at most L^-1 relative to its incoming stream change", bound=Change(0)), NOTHING),
         Cat(Ref("writes"), Acting(Cat(THROUGH, Ref("mixing")), init=(0,), grown=(1,), decorrelates=False)))))))
 # the mixing's and write's gradients: sums over the stream's feature coordinates (claims.COEFFICIENT_GRADIENT)
 GRADIENT_MEAN = common_part(FEATURES, Str("gradient_coherence"))
