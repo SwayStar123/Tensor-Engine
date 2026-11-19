@@ -624,33 +624,23 @@ SUMMED_BACKWARD_NONCANCELLATION = Stated(
 
 PRODUCT_SCALE_COEFFICIENT = Stated(
     "product scale coefficient",
-    "The backward product W0^T g at a use `backward_scale` certifies is read at its CLT size s^2 fan_out ms(g) (s the "
-    "entry std) with coefficient 1, every coordinate and slice of it alike; only the whole vector's scale is "
-    "certified (P60b, P60c: proved on paper, refereed, not in Lean), so the coefficient and that delocalisation (a "
-    "slice, mask or coordinate of W0^T g read at the whole vector's mean square) are assumed. Certified, with "
-    "probability tending to 1 as the fans grow: a Gaussian tall use (fan_out / fan_in <= rho < 1 on the whole family) "
-    "within [(1 - sqrt rho)^2, (1 + sqrt rho)^2] for every g, at any training; else a Gaussian source read only "
-    "through causal products (W_t = c_t W0 + Delta_t, both built from earlier outputs: SGD, Adam, sign, Muon, "
-    "decoupled decay), with Q vector queries per orientation fixed as the width grows and d* = min(fan_in, fan_out) "
-    ">= 4Q - 2 at the base build (P60b's finite-width certificate, a vacuous constant), within `backward_scale.band` "
-    "in the width limit (P60c, sharp: pi^2 / (4 Q^2) at large Q for a square use, exponentially small above aspect "
-    "1). Q is read at the traced batch and positions and the stated horizon: a batch or duration transfer (`sde`) "
-    "needs it again at the target run. Natural training measures the coefficient at 0.58 to 3.6 (P60c), reuse of a "
-    "frozen square source at 2/5. The skip-branch cross moment is not covered (`attained change not cancelled`).",
+    "The backward product W0^T g at a use `backward_scale` certifies is read at its CLT size s^2 fan_out ms(g) with "
+    "coefficient 1, every coordinate and slice alike. Only the whole vector's scale is certified (P60b, P60c: refereed "
+    "on paper, not in Lean): the coefficient and that delocalisation are assumed. Certified for a Gaussian source "
+    "tall on the whole family (any g, any training), else read only through causal products with Q queries per "
+    "orientation fixed along every scaling axis (the batch, positions and, in training, `Assumptions.steps`, which "
+    "may not grow with duration or batch) and d* >= 4Q - 2 at the base build, within `backward_scale.band`. "
+    "The skip-branch cross moment is not covered (`attained change not cancelled`).",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 
 TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "trained random backward independence",
     "At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over "
-    "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient, which training correlates with W0 (each "
-    "step's update is built from W0's own backward products). Stated where `backward_scale` does not certify its use "
-    "(`Derivation.decided` gives the reason): there, past the query budget at fan_out / fan_in >= 1, it is refuted in "
-    "general (P60c): gradient descent on constructed losses drives the gain to the square source's s_min^2 ~ d^-2 or "
-    "into W0^T's kernel (fan_out = 2 fan_in), and plain GD on 1/2 ||W0^T a||^2 to about 1 / t (square) or "
-    "exponentially (fan_out = 4 fan_in). Natural training does not: a residual MLP under SGD, Adam and AdamW (batch "
-    "128, 2000 steps, Q ~ 2.6e5 past d = 128 to 512) kept every retained per-example gain within [0.58, 3.6], its "
-    "up-projections' g leaving W0^T's kernel (P60c 5d); that is unproved.",
+    "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient, which training correlates with W0. Stated "
+    "where `backward_scale` does not certify the use (`Derivation.decided` gives the reason). Past the query budget at "
+    "fan_out / fan_in >= 1 it is refuted in general (P60c: constructed losses drive the gain to d^-2 or into W0^T's "
+    "kernel); natural training kept it within [0.58, 3.6] (P60c 5d), unproved.",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 

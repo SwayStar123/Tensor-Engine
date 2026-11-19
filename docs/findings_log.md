@@ -5,25 +5,16 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-19 — P60b and P60c certify product scales by shape or within a query budget, which realistic runs exceed
 
-P60b and P60c (refereed: `results/pro_answers/verify/p60b.md`, `p60c.md`; on paper, not in Lean), for a Gaussian
-source W0. `backward_scale` checks them per use:
-- **Shape, any training.** A tall use (fan_out / fan_in < 1) keeps ‖W0ᵀg‖² within [(1 − √ρ)², (1 + √ρ)²] of its CLT
-  size for every g: derived unconditionally. A wide one bounds ‖W0x‖ likewise, but only the whole vector: the forward
-  readings at a dependent use (own-row split, moments) need more, so it discharges nothing.
-- Only the whole vector's scale is certified: a slice, mask or coordinate of W0ᵀg read downstream (a concat's slice)
-  can vanish, so that delocalisation stays stated with the coefficient.
-- **Query budget.** Read only through causal products, with Q = traced uses per step × (T + 1) fixed as the width
-  grows (T = `Assumptions.steps`) and d* ≥ 4Q − 2 at the base build, the backward is within the sharp limit band
-  [s²_min(I_Q + √ρ S_Q), 1 + ρ + 2√ρ cos(π/(Q + 1))] (P60c, attained): π²/(4Q²) at ρ = 1, exponentially small at
-  ρ > 1.
-- **Past the budget, ρ ≥ 1: refuted in general.** GD on constructed losses reaches s²_min ~ d⁻² (square) or 1e-30
-  (ρ = 2); plain GD on ½‖W0ᵀa‖² about 1/t (ρ = 1) or exponentially (ρ = 4). A residual MLP trained naturally (SGD,
-  Adam, AdamW, B = 128, T = 2000, Q ≈ 2.6e5 ≫ d = 128..512) kept every per-example gain in [0.58, 3.6]. Stated there
-  ("query budget exceeded"), as at every realistic scale.
-- The coefficient stays stated (`product scale coefficient`). The old text's "SGD lifts it to 1 + ρ(1 + η)^2t" was
-  the trained matrix's (drift); the init product stayed at 1 + ρ (P60b numerics (b)). Removed.
-- Executed (tests/test_backward_scale.py): the reuse adversary at a fixed Q = 4 reads 0.19 at d = 64 to 1024; at
-  Q = d / 2, past the threshold, it falls from 0.024 to 0.0015 (like 1 / Q).
+P60b, P60c (refereed: `results/pro_answers/verify/p60b.md`, `p60c.md`; on paper) for a Gaussian source W0, checked per
+use by `backward_scale`:
+- **Tall, any training:** ‖W0ᵀg‖² stays within [(1 − √ρ)², (1 + √ρ)²] of its CLT size for every g. Only the whole
+  vector's scale: a slice, mask or coordinate stays stated (`product scale coefficient`). Wide forward scale from shape
+  is not used: it under-states at dependent wide uses.
+- **Query budget:** read only through causal products, Q = uses per step × (T + 1) fixed along every scaling axis
+  (duration or batch moving T refuses) and d* ≥ 4Q − 2: within the sharp band of P60c.
+- **Past it, ρ ≥ 1, refuted in general** (constructed losses); natural training stayed in [0.58, 3.6] (B = 128,
+  T = 2000, Q ≈ 2.6e5 ≫ d), so stated as "query budget exceeded" at realistic scale.
+- The old "SGD lifts it to 1 + ρ(1 + η)²t" was the trained matrix's drift; the init product stays 1 + ρ. Removed.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

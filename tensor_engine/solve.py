@@ -3337,9 +3337,11 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
 
 def _decide_product_scales(d: Derivation) -> None:
     """The product scale certificates' records (`backward_scale.decided`), a failure only where its regime is stated."""
+    from .provenance import scoped, zero_set     # cycle: provenance imports solve
     stated = {s.name for s in d.stated}
-    d.decided += tuple(o for o in backward_scale.decided(d.graph, d.assumptions)
-                       if o.outcome is not Decision.FAILED or o.name in stated)
+    with scoped(zero_set(d)):       # the derive's own zero set, as `_gradient_flow` read it
+        found = backward_scale.decided(d.graph, d.assumptions)
+    d.decided += tuple(o for o in found if o.outcome is not Decision.FAILED or o.name in stated)
 
 
 def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:

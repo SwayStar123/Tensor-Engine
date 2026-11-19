@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from .assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE,
                           TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Decided, Decision, GradientScale, Stated)
 from .errors import DerivationError
+from .claims.schedules import SDE_STEPS
 from .exponents import ONE, Mono
 
 REGIMES = {GradientScale.INIT: RANDOM_BACKWARD_INDEPENDENCE,
@@ -25,11 +26,11 @@ def width_threshold(queries: int) -> int:
 
 
 def band(p: int, aspect: float) -> tuple[float, float]:
-    """log10 of the width limit's sharp ends of ||W0^T g||^2 over its CLT size at span rank p = min(q, r + 1) and
-    fan_out / fan_in ``aspect`` (P60c Y (8)): s_min^2(I_p + sqrt(aspect) S_p) and 1 + aspect + 2 sqrt(aspect)
-    cos(pi / (p + 1)). The lower end is polynomial in 1 / p only at aspect <= 1 (4 sin^2(pi / (4p + 2)) at 1); above,
-    exponential, read where below `TINY` at its bound 1 / (p^2 aspect^(p - 1)) <= 1 / (sum_(j < p) aspect^(j/2))^2."""
+    """log10 of the width limit's sharp ends of ||W0^T g||^2 over its CLT size at span rank p and fan_out / fan_in
+    ``aspect`` >= 1 (P60c Y (8)). The lower end below `TINY` is read at its bound 1 / (p^2 aspect^(p - 1))."""
     from scipy.linalg import eigvalsh_tridiagonal
+    if aspect < 1:
+        raise ValueError(f"aspect {aspect} < 1: a tall matrix needs no band (`_tall`)")
     if p == 1:
         return 0.0, math.log10(1 + aspect)
     upper = math.log10(1 + aspect + 2 * math.sqrt(aspect) * math.cos(math.pi / (p + 1)))
@@ -37,7 +38,7 @@ def band(p: int, aspect: float) -> tuple[float, float]:
         return math.log10(4 * math.sin(math.pi / (4 * p + 2)) ** 2), upper
     diagonal = [1.0] + [1 + aspect] * (p - 1)       # (I + sqrt(aspect) S)^T (I + sqrt(aspect) S): tridiagonal
     lowest = float(eigvalsh_tridiagonal(diagonal, [math.sqrt(aspect)] * (p - 1), select="i", select_range=(0, 0))[0])
-    if aspect < 1 or lowest >= TINY:
+    if lowest >= TINY:
         return math.log10(lowest), upper
     return -2 * math.log10(p) - (p - 1) * math.log10(aspect), upper
 
@@ -55,18 +56,11 @@ def weight_read(optimizer, param, geometry) -> str | None:
     if optimizer.manifold_for(param, geometry) is not None:
         return CONSTRAINT
     transform = optimizer.transform_for(param, geometry)
-    if _relative(transform):
+    if transform.weight_relative:
         return "its step is a multiple of its own scale (a trust ratio)"
     if optimizer.gradient_coupled_l2_for(param, geometry) and not transform.linear:
         return "L2 coupled into a step not linear in the gradient reads it entrywise"
     return None
-
-
-def _relative(transform) -> bool:
-    """Whether ``transform`` or one it wraps is weight-relative (`Transform.weight_relative`)."""
-    from .calculus import Transform
-    inner = [value for value in vars(transform).values() if isinstance(value, Transform)]
-    return transform.weight_relative or any(map(_relative, inner))
 
 
 def _grows(m: Mono) -> set[str]:
@@ -102,8 +96,8 @@ def _tall(op) -> str | None:
     if (sizes := oriented(op, True)) is None:
         return None
     (k, out), (d, inp) = sizes
-    if k < d and not _grows(out - inp):
-        return f"tall, fan_out / fan_in = {k}/{d} at the base build and not growing: every g"
+    if k < d and not _grows(out - inp) and _grows(inp):
+        return f"tall, fan_out / fan_in = {k}/{d} at the base build, its fan-in growing along {', '.join(sorted(_grows(inp)))} and the ratio not: every g"
     return None
 
 
@@ -135,11 +129,17 @@ def _uncounted(ops, tied: bool) -> str | None:
     return None if detached is None else f"a detached use ({detached.output.name}) whose queries are not counted"
 
 
-def _queries(ops, geometry, snapshots: int | None, read: str | None, tied: bool) -> int | str:
-    """The source's vector queries per orientation, or why they are not bounded."""
+def _steps_clock() -> Mono:
+    """The optimizer steps T = D / B of a duration or batch transfer (`sde.SDE_STEPS`)."""
+    return SDE_STEPS.exponent(tokens=Mono.of(tokens=1), batch=Mono.of(batch=1))[0]
+
+
+def _queries(ops, geometry, snapshots: int | None, read: str | None, tied: bool, moving: set[str]) -> int | str:
+    """The source's vector queries per orientation, or why they are not bounded; ``moving``: the scaling axes the
+    steps T grow along (training only)."""
     if (why := read or _uncounted(ops, tied)) is not None:
         return why
-    if growing := _grows(geometry.uses):
+    if growing := _grows(geometry.uses) | moving:
         return f"query budget exceeded: its queries grow along {', '.join(sorted(growing))}"
     if not geometry.base_uses:
         return "its per-step uses at the base build are unknown"
@@ -181,7 +181,7 @@ def budgets(graph, assumptions) -> dict[str, Budget]:
     reads = None if assumptions.weight_reads is None else {
         name: why for name, why in assumptions.weight_reads if training or why == CONSTRAINT}
     key = ("backward budgets", snapshots, None if reads is None else tuple(sorted(reads.items())), training)
-    return cached(key, graph, lambda: _budgets(graph, snapshots, reads, training))
+    return cached(key, graph, lambda: _budgets(graph, snapshots, reads, training))     # per graph and zero set
 
 
 def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
@@ -206,12 +206,16 @@ def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
         if reads is not None:
             return reads.get(name)
         return "no optimizer, so its step's reads are not known" if training and graph.params[name].trainable else None
+    moving = _grows(_steps_clock()) & graph.scaling_axes if training else set()
     out = {}
     for name, ops in sources.items():
         if (why := _refusal(ops[0].param, ops)) is not None:
             out.update({op.output.name: Budget(False, f"{name}: {why}") for op in ops})
             continue
-        queries = _queries(ops, geometry[name], snapshots, read(name), name in graph.depth_tied)
+        if reads is not None and (why := read(name)) is not None:     # W_t is not c W0 + Delta: even a tall readout
+            out.update({op.output.name: Budget(False, f"{name} at {op.output.name}: {why}") for op in ops})
+            continue
+        queries = _queries(ops, geometry[name], snapshots, read(name), name in graph.depth_tied, moving)
         out.update({op.output.name: (Budget(False, f"{name}: its fans at the base build are unknown")
                                      if oriented(op, True) is None else _budget(op, queries, geometry[name].base_uses))
                     for op in ops})
@@ -237,5 +241,6 @@ def decided(graph, assumptions) -> tuple[Decided, ...]:
         for outcome, certified in ((Decision.DERIVED, True), (Decision.FAILED, False)):
             if reasons := list(dict.fromkeys(b.reason for use, b in found.items()
                                              if use in read and b.certified == certified)):
-                out.append(Decided(regime.name, outcome, "; ".join(reasons)))
+                tail = " (Gaussian draws; `init_law.stated` restates the regime under another law)" if certified else ""
+                out.append(Decided(regime.name, outcome, "; ".join(reasons) + tail))
     return tuple(out)

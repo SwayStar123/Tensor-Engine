@@ -85,12 +85,39 @@ def test_the_init_reading_is_certified_at_one_snapshot_without_a_horizon():
     (Chain(Elementwise(), "adam_l2", gradient_coupled_l2=True), "W at W: L2 coupled into a step not linear"),
 ], ids=["sphere", "lamb", "adam_coupled_l2"])
 def test_a_step_reading_the_weight_other_than_through_products_is_not_certified(optimizer, why):
-    """Negative control: a retraction, a trust ratio or L2 inside Adam reads W0 entrywise, outside the query class;
-    the tall R is certified whatever reads it (its bound holds for every g)."""
+    """Negative control: a retraction, a trust ratio or L2 inside Adam reads W0 entrywise, outside the query class (W_t
+    is not c W0 + Delta): the tall R is not certified either."""
     d = derive_for(chain(), optimizer, Assumptions(steps=3))
     reasons = decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
-    assert why in reasons[Decision.FAILED] and "R at R: tall" in reasons[Decision.DERIVED]
+    assert why in reasons[Decision.FAILED] and why.replace("W at W", "R at R") in reasons[Decision.FAILED]
+    assert Decision.DERIVED not in reasons
     assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in d.param_stated["V"]
+
+
+def test_a_step_that_moves_with_the_duration_or_batch_is_not_certified_past_a_tall_use():
+    """T = D / B (`sde.SDE_STEPS`) grows along tokens: a source certified at the base T is not at a longer run (a
+    scaling axis of the graph tokens); at init (one snapshot) it is."""
+    def long_run():
+        g = chain()
+        g.dim("duration", tokens=1, base_size=4)
+        return g
+    assert reason(long_run()) == ("W at W: query budget exceeded: its queries grow along tokens")
+    assert reason(chain()).startswith("certified: W at W: Q = 4 uses per step x 4 snapshot(s)")
+    assert budgets(long_run(), Assumptions(gradient_scale="init"))["W"].certified
+
+
+def test_a_zero_init_parameter_is_not_a_certified_random_source():
+    """`derive`'s zero set reaches the decision: a zero-init W has no product to certify."""
+    for d in (derive(chain(), Assumptions(steps=3), init={"W": "zero"}),
+              derive_for(chain(), ADAM, Assumptions(steps=3), init={"W": "zero"})):
+        assert not any("W at W" in o.reason for o in d.decided)
+
+
+def test_the_certified_records_name_the_gaussian_draw_the_init_law_restates():
+    from tensor_engine.init_law import InitLaw, stated
+    d = derive_for(chain(), ADAM, Assumptions(steps=3))
+    assert "init_law.stated" in decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)[Decision.DERIVED]
+    assert {RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE} <= set(stated(InitLaw.UNIFORM, d.graph))
 
 
 def test_l2_coupled_into_a_linear_step_keeps_product_access():
@@ -121,7 +148,8 @@ def _square(out=None, grows: bool = True) -> Graph:
     (lambda: _square(lambda g: g.dim("wide", width=2, base_size=64)), "W at W: its aspect fan_out / fan_in grows"),
     (lambda: _square(lambda g: g.dim("head", width=1, heads=-1, base_size=64)), "W at W: a fan shrinks along heads"),
     (lambda: _square(grows=False), "W at W: d* grows along no axis"),
-], ids=["growing_queries", "unknown_uses", "widening", "shrinking", "fixed_fans"])
+    (lambda: _square(lambda g: g.dim("narrow", base_size=16), grows=False), "W at W: d* grows along no axis"),
+], ids=["growing_queries", "unknown_uses", "widening", "shrinking", "fixed_fans", "fixed_tall_fans"])
 def test_structural_failures_are_not_certified(graph, why):
     """Queries growing with an axis lose the width-free constant; a growing aspect its upper one; a shrinking fan or
     fixed fans the width limit; unknown counts certify nothing."""
@@ -176,15 +204,19 @@ def test_the_horizon_is_a_nonnegative_integer(steps):
 
 def test_the_band_and_the_threshold():
     """P60c's sharp limit band against the referee's executed table (p60c.md 5a: rho = 1, Q = 4: 0.121 to 3.618;
-    Q = 8: 0.0341 to 3.879; rho = 2, Q = 8: 0.0020), its lower bound above aspect 1 where the end is below round-off, and
-    P60b's d >= 2(F + B - 1)."""
+    Q = 8: 0.0341 to 3.879; rho = 2, Q = 8: 0.0020), a closed form (p = 2, rho = 4: the 2 x 2 matrix [[1, 2], [2, 5]]
+    has eigenvalues (6 -+ sqrt 32) / 2, upper end 7), the lower end below round-off at its bound (p = 200, rho = 4:
+    about 10^-124), and P60b's d >= 2(F + B - 1)."""
     for p, aspect, low, high in ((4, 1.0, 0.121, 3.618), (8, 1.0, 0.0341, 3.879), (8, 2.0, 0.0020, None)):
         lower, upper = band(p, aspect)      # to the table's last digit
         assert abs(10 ** lower - low) <= 5e-5 if low < 0.1 else abs(10 ** lower - low) <= 5e-4
         assert high is None or abs(10 ** upper - high) <= 5e-4
-    exact = -2 * math.log10(sum(2.0 ** j for j in range(200)))     # rho = 4: the end is far below round-off
-    assert band(200, 4.0)[0] == pytest.approx(-2 * math.log10(200) - 199 * math.log10(4)) and band(200, 4.0)[0] <= exact
+    lower, upper = band(2, 4.0)
+    assert 10 ** lower == pytest.approx((6 - math.sqrt(32)) / 2) and 10 ** upper == pytest.approx(7)
+    assert -125 < band(200, 4.0)[0] < -124
     assert band(1, 2.0) == (0.0, math.log10(3))
+    with pytest.raises(ValueError, match="tall"):
+        band(4, 0.5)
     assert width_threshold(24) == 2 * (24 + 24 - 1)
 
 
@@ -209,7 +241,7 @@ def test_the_scale_is_kept_where_certified_and_lost_where_the_budget_is_exceeded
     widths = (64, 256, 1024)
     assert all(reason(chain(width=d), steps=0).startswith("certified") for d in widths)
     fixed = [np.mean([_reuse_ratio(d, USES, rng) for _ in range(16)]) for d in widths]
-    assert max(fixed) / min(fixed) < 1.2 and min(fixed) > 0.1
+    assert max(fixed) / min(fixed) < 1.2 and min(fixed) > 10 ** band(USES, 1.0)[0]
     assert all("query budget exceeded" in reason(chain(width=d), steps=d // (2 * USES) - 1) for d in widths)
     grown = [np.mean([_reuse_ratio(d, d // 2, rng) for _ in range(4)]) for d in widths]
     assert grown[-1] < 0.01 and grown[0] / grown[-1] > 8
