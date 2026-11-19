@@ -19,7 +19,7 @@ PROBE_K = {"prenorm": {4: -1, 8: -1, 16: -1, 32: 0, 64: 0},
            "attnres": {4: 4, 8: 5, 16: 4, 32: 5},
            "mhc": {4: -1, 8: -1, 16: 0, 32: 1, 64: 1}}
 OPTIMUM = {32: [-2, -1, 0, 1, 2], 64: [-2, -1, 0, 1, 2]}       # pre-norm's grids
-K_BOUND, WORKERS = 9, 4
+K_BOUND, WORKERS = 9, 3      # 3: an mHC L = 64 run holds ~3.5 GB (4 workers ran out of memory)
 
 
 def execute(out, jobs):
