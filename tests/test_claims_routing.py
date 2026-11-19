@@ -275,30 +275,29 @@ def test_sparse_identities():
     assert math.isclose(u.sum().item() ** 2, len(T) * u.pow(2).sum().item(), rel_tol=1e-12)
 
 
-@pytest.mark.parametrize("members, width, positions, top", [(256, 64, 16, 2), (64, 64, 512, 4)],
-                         ids=["disjoint-selections", "reused-members"])
-def test_selected_rms_bounds_the_executed_polar_router_step(members, width, positions, top):
-    """The bound holds per position and is nearly attained with disjoint selections here."""
+@pytest.mark.parametrize("disjoint", [True, False], ids=["attained", "reused-members"])
+def test_selected_rms_bounds_the_executed_polar_router_step(disjoint):
+    """SELECTED_RMS on the executed polar router step: the selected rows' RMS is at most sqrt(N / k) the RMS over all
+    N rows at every position, with equality (all energy selected) for orthogonal inputs on disjoint selections, where
+    the step is each position's own descent direction; reused members leave energy on other rows."""
+    members, width, positions, top = (256, 64, 16, 2) if disjoint else (64, 64, 512, 4)
     rng = torch.Generator().manual_seed(0)
     inputs = torch.randn(positions, width, generator=rng, dtype=torch.float64)
-    disjoint = positions * top <= members
     if disjoint:
+        inputs = torch.linalg.qr(inputs.T).Q.T * width ** 0.5      # orthogonal rows: X X^T = D I
         selected = torch.randperm(members, generator=rng)[:positions * top].reshape(positions, top)
     else:
         selected = torch.rand(positions, members, generator=rng).topk(top, dim=1).indices
     cotangents = torch.randn(positions, top, generator=rng, dtype=inputs.dtype)
     sparse = inputs.new_zeros(positions, members).scatter_(1, selected, cotangents)
-    step = polar(sparse.T @ inputs)
-    squared = (inputs @ step.T).square()
-    selected_energy, full_energy = squared.gather(1, selected).sum(1), squared.sum(1)
-    # Squaring the RMS bound and multiplying by k leaves the energy inequality.
-    assert torch.all(selected_energy <= full_energy)
-    assert torch.all(full_energy > 0)
-    ratio = (selected_energy.sum() / full_energy.sum()).sqrt().item()
+    changes = inputs @ polar(sparse.T @ inputs).T
+    selected_ms = changes.square().gather(1, selected).mean(1)
+    bound = (members / top) * changes.square().mean(1)      # the claim's (n / k) ms over all, squared RMS
+    assert torch.all(selected_ms <= bound * (1 + 1e-12))
     if disjoint:
-        assert ratio > 0.9, ratio
+        assert torch.allclose(selected_ms, bound, rtol=1e-9)
     else:
-        assert 0 < ratio < 0.6, ratio
+        assert torch.all(selected_ms < bound * (1 - 1e-6))
 
 
 def test_forward_identity_monte_carlo():
