@@ -1366,7 +1366,7 @@ class BuiltPart:
     @property
     def exceeds(self) -> Scale | None:
         """The built part where it is not at most the change on every ray (`Propagation.share` reads it clipped)."""
-        if self.whole or self.change is None or self.built is None or self.built.le(self.change):
+        if self.capped is not None or self.change is None or self.built is None or self.built.le(self.change):
             return None
         return self.built
 

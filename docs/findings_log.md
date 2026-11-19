@@ -13,6 +13,10 @@ the LP) read h / c: reading min(h, d) there refused the latent experts (Adam) wh
 - **No rule moves.** Derivation golden: the premise leaves the stated lists, nothing else. The break-it review (241
   random DAGs and hourglass variants, old vs new) found identical sizes everywhere: the nested reads differ (the new
   one is larger by c - max(h, d)) but never enough to move a size. No executed negative control exists for the removal.
+- **Where the premise mattered.** `test_a_readout_in_the_block_of_its_rows_reads_its_own_blocks_write`'s tied readout T
+  (fan-in n, fan-out vocab) feeds the stream T reads: its built part re-enters T, wholly built through T^T. The old
+  same-share reading read it at s_T d (share min(L^-1 n^1/2, L^-1/2), settled); min(h, d) reads it whole, and the
+  coupled step then cycles between T at L^-1 and whole: read whole, an unsettled-shares issue, no rule moves.
 - **The deep stream's whole share is not the nested reading.** On the hybrid demo (`cl-hybrid-demo`), w_gate's built
   evaluation stays Θ(1) with every update scaled down on every axis and every other contraction read as building
   nothing: `route`'s top-k flips give an RMS change ∝ √(score change) (the margin law), and in the stream loop any

@@ -439,8 +439,11 @@ def test_own_rows_a_per_block_copy_writes_are_not_derived(in_block):
 
 def test_a_readout_in_the_block_of_its_rows_reads_its_own_blocks_write():
     """Rows looked up and read by a tied use in the same block: every block holds its own copy, so the use reads its
-    block's one write (`OwnExponents.fresh`), not the stream's depth of them."""
+    block's one write (`OwnExponents.fresh`), not the stream's depth of them. T's built part re-enters T around the
+    stream, wholly built through T^T: its share does not settle and is read whole (findings 2026-11-19), the only
+    issue."""
     from tensor_engine import ADAM, derive_for
+    from tensor_engine.solve import UNSETTLED_SHARES
     g = Graph()
     vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
     s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
@@ -450,7 +453,7 @@ def test_a_readout_in_the_block_of_its_rows_reads_its_own_blocks_write():
     g.loss(g.linear(g.norm(s, "ln_f", gain=False), vocab, "head"))
     d = derive_for(g, ADAM)
     assert d.own_fractions["T"].fraction == d.forward["E"] - d.forward["r0"]
-    assert not d.issues
+    assert len(d.issues) == 1 and d.issues[0].startswith(UNSETTLED_SHARES)
 
 
 @pytest.mark.parametrize("in_block", [False, True], ids=["same_rows", "copy_per_block"])

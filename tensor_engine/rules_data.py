@@ -258,6 +258,9 @@ def _ablations(derivation: Derivation):
                 if value.builds(use):
                     yield f"assumption:propagation:{use}:None", replace(
                         assumptions, propagation=Propagation(_set_entry(value.sizes, use, None), value.whole, value.at))
+                if use in selected or not value.whole:      # the whole change built: a size at its own change
+                    yield f"assumption:propagation:{use}:whole", replace(assumptions, propagation=Propagation(
+                        _set_entry(value.sizes, use, Mono()), value.whole, _set_entry(value.at, use, Mono())))
             yield f"assumption:propagation:whole:{not value.whole}", replace(
                 assumptions, propagation=Propagation(value.sizes, not value.whole, value.at))
             continue
