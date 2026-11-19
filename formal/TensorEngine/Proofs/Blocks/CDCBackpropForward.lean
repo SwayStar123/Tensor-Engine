@@ -1,7 +1,6 @@
 /- The nonlinear forward energy of the same CDC MLP, computed from its Gaussian kernel and
    proved by the identified VarDim master theorem. No separate block-program convergence is used. -/
 import TensorEngine.Proofs.Blocks.CDCBackprop
-import TensorEngine.Proofs.ElementwiseBasic
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
