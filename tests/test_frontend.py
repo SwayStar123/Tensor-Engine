@@ -1809,7 +1809,7 @@ def test_parameter_only_math_is_explicit():
 def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode):
     from types import SimpleNamespace
     from tensor_engine.primitives.gain import Gain
-    from tensor_engine.step_constants import Stat
+    from tensor_engine.step_constants import PopulationPath, Stat
 
     class SquaredGain(nn.Module):
         def __init__(self, width):
@@ -1828,7 +1828,7 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
     with caller_mode():
         assert Gain().predict(op, [(1.0, 0.0)], ctx)[0] == reference.item()
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None, loss_energy=1.0, loss_rows=1, state=lambda assumption: None,
+                         coherence=lambda op, x, g: None, population=PopulationPath(1.0, 2), state=lambda _: None,
                          layer=0)
     with caller_mode():
         law = Gain().first_step(op, [Stat(1.0)], (reference.item(), 0.0), sc).gradient(Stat(1.0))
@@ -1841,7 +1841,7 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
 def test_tensor_parameter_map_prediction_and_gradient_match_model():
     from types import SimpleNamespace
     from tensor_engine.primitives.gain import Gain
-    from tensor_engine.step_constants import Stat
+    from tensor_engine.step_constants import PopulationPath, Stat
 
     class OffsetGain(nn.Module):
         def __init__(self, width):
@@ -1863,7 +1863,7 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
     predicted = Gain().predict(op, [(1.0, 0.0)], ctx)
     assert predicted[0] == pytest.approx(output.square().mean().sqrt().item())
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None, loss_energy=0.0, loss_rows=1)
+                         coherence=lambda op, x, g: None, population=PopulationPath(0.0, 2), state=lambda _: None)
     rule = Gain().first_step(op, [Stat(1.0)], predicted, sc)
     law = rule.gradient(Stat(1.0))
     effective_grad, input_grad = torch.autograd.grad(output.sum(), (model.gain, x))
@@ -1876,7 +1876,7 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
 def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(caller_mode):
     from types import SimpleNamespace
     from tensor_engine.primitives.norm import Norm
-    from tensor_engine.step_constants import Stat
+    from tensor_engine.step_constants import PopulationPath, Stat
 
     class SquaredNormGain(nn.Module):
         def __init__(self, width):
@@ -1898,7 +1898,7 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
         predicted = Norm().predict(op, [(1e-5, 0.0)], ctx)
         assert predicted[0] == pytest.approx(mapped.item() * expected)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None, loss_energy=1.0, loss_rows=1, state=lambda assumption: None,
+                         coherence=lambda op, x, g: None, population=PopulationPath(1.0, 2), state=lambda _: None,
                          layer=0)
     with caller_mode():
         law = Norm().first_step(op, [Stat(1e-5)], predicted, sc).gradient(Stat(1.0))

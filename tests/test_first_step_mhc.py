@@ -1330,13 +1330,16 @@ def test_an_underived_transport_after_a_conditioned_read_is_stated(case, site):
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_a_constant_init_gate_gain_matches_the_executed_step(name):
+def test_a_constant_init_gate_gain_refuses_the_underived_population_term(name):
     predicted = _predict("written_gained", name)
     assert LATENT_QUADRATURE in predicted.stated
     assert predicted.forward["alpha"][0].rms == pytest.approx(0.25 * predicted.forward["W_post"][0].rms)
     law = predicted.params[("alpha", 0)].law
-    assert law.mean > 0.0 and law.mean_sd > 0.0
-    assert _misses("written_gained", name, predicted) == []
+    assert law.mean == law.mean_sd == 0.0 < law.grad_f2()
+    assert any(s.name == "first-step population gradient refused" and "gain at alpha:" in s.statement
+               for s in predicted.stated)
+    assert _measured("written_gained", name)[("alpha", 0)].mean() > 0.0
+    assert _misses("written_gained", name, predicted, {param for param, _ in predicted.params} - {"alpha"}) == []
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
@@ -1875,7 +1878,7 @@ def test_a_mixed_gain_keeps_the_variance_of_its_conditional_mean():
     f = g.dim("f", base_size=1)
     y = g.gain(g.input("x", f, encoding="dense"), "gain", dims=())
     sc = _local({f: 1})
-    sc.loss_energy = 1.0
+    sc.population = step_constants_module.PopulationPath(1.0, 2)
     normal = Stat(1.0, along=Along(0.0), loss_kernel=sc.constant_uses())
     a, b = (_latent_rule(y, [[value]], sc).gradient(normal) for value in (1, 3))
     assert mixed_law([a, b] * (GROUP // 2)).grad_f2() == pytest.approx(46.0)
@@ -1900,22 +1903,6 @@ def test_a_later_rms_normalisation_annihilates_the_population_gain(learned_norm)
     loss_fn(logits, torch.zeros(1, 1, dtype=torch.long)).backward()
     assert m.params["a__0"].grad.mean().item() == pytest.approx(0.0, abs=1e-14)
     assert p.params["a", 0].law.mean == 0.0
-
-
-def test_a_population_gain_reads_the_retained_radial_amplitude():
-    """Epsilon one retains half the amplitude along a unit-RMS row."""
-    g = Graph()
-    d = g.dim("d", width=1)
-    a = g.gain(g.input("x", d, encoding="dense"), "a", dims=(d,))
-    y = g.norm(a, "y", gain=False, eps=1.0)
-    sc = _local({d: 64})
-    sc.loss_energy = 1.0
-    normal = Stat(1.0, along=Along(0.0), loss_kernel=sc.constant_uses())
-    (dy,) = _back(y, [normal], normal, sc)
-    gradient = PRIMITIVES["gain"].first_step(a.producer, [normal], None, sc).gradient
-    assert gradient(dy).mean == pytest.approx(0.5 * dy.rms ** 2 * gradient(normal).mean)
-    with pytest.raises(UnsupportedFirstStepError, match="lost directions for its population gradient"):
-        gradient(dataclasses.replace(dy, lost=None))
 
 
 def test_a_binary_readout_with_repeated_inputs_uses_the_previous_closure():

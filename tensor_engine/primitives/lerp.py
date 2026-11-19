@@ -190,8 +190,8 @@ class Lerp(Primitive):
             # d Sum |y|^2 / dw / 2 = Sum <a, b - a> + w Sum |b - a|^2, i.e. per output coordinate and use it scales -ms(a) + w (ms(a)
             # + ms(b)) (a, b independent): the skip path's own energy, summed coherently over the n terms of the weight, and a
             # part with the sign of the weight's init value w ~ N(0, s^2) (its spread)
-            mean = population_gradient(sc, g, -n * ma, ctx.multiplier(op))
-            spread = abs(population_gradient(sc, g, n * s * (ma + mb), ctx.multiplier(op)))
+            mean = population_gradient(sc, op, -n * ma, ctx.multiplier(op))
+            spread = abs(population_gradient(sc, op, n * s * (ma + mb), ctx.multiplier(op)))
             return GradientLaw(rows, dense_columns(1, n, diff), ctx.multiplier(op), g, n, False, diff,
                                corr=sc.pair_correlation(diff), coherence=sc.coherence(op, diff, g), mean=mean,
                                mean_sd=spread, output_signal=rows == ctx.numel(op.output.dims))

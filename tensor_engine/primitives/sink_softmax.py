@@ -18,8 +18,8 @@ Spread attention is assumed (`assumptions.SPREAD_ATTENTION`, its remainder besid
 is the regime the readings do not cover.
 
 First step (`first_step`): softmax's score rows with the sink slot in each row's normaliser (`SINK_ROWS`); the sink
-logit's gradient is a bias on the per-query signals -p_sink <p, dP> (`sink_moments`) plus its population part (the sink
-shrinks every weight, `sink_shrink`). Refused: a drawn sink, keys or values correlated across positions.
+logit's gradient is a bias on the per-query signals -p_sink <p, dP> (`sink_moments`). The population term
+(`sink_shrink`) requires a derived head-input energy path. A drawn sink or correlated keys or values are refused.
 """
 from __future__ import annotations
 
@@ -215,7 +215,7 @@ class SinkSoftmax(Primitive):
             # the population gradient (`step_constants.population_gradient`): the sink shrinks every weight,
             # d Sum_k p_k^2 / db / 2 = -p_sink Sum_k p_k^2 per use, coherently over the uses
             energy = -sc.batch * float(sink_shrink(rows.law, _values(g, rows.law)).sum())
-            mean = population_gradient(sc, g, energy, sc.ctx.multiplier(op))
+            mean = population_gradient(sc, op, energy, sc.ctx.multiplier(op))
             return GradientLaw(heads, (Column(1, uses, uses ** 0.5),), sc.ctx.multiplier(op), u, uses, False, ones,
                                coherence=sc.coherence(op, ones, u), mean=mean)
         return StepRule(backward, gradient=gradient, classes=classes)
@@ -274,9 +274,8 @@ SINK_ROWS = Stated(
     "sink rows",
     "first-step sink attention: `SCORE_ROWS` with a sink slot at the sink's init logit 0 in every row's normaliser, "
     "keys and values uncorrelated across positions (checked); the sink logit's gradient -p_sink <p, dP> per use read "
-    "Gaussian at the row law's second moments (claim `sink_softmax_backward_second_moment`), plus its population part "
-    "(`sink_shrink` through `step_constants.population_gradient`: derived, its linearised softmax and isotropic "
-    "Jacobian not proved; no claim), its spread over the init not read")
+    "Gaussian at the row law's second moments (claim `sink_softmax_backward_second_moment`); the population term "
+    "requires a derived path from the weights to the head input")
 CORRELATED_KEYS = ("keys correlated across positions: their common score part shifts every key against the sink logit, "
                    "which the row law (key-centred scores) does not carry")
 

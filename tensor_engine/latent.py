@@ -173,9 +173,13 @@ class Latent:
         pairs = list(zip(jacobians(ctx), jacobians(free) if regularised else [None] * len(xs)))
         stat = valued(value, _fluctuating(op, xs), sc, op.output.dims)
         gradient = None
+        energy_scale, energy_norm = primitive.first_step_fixed_energy(op, xs, sc)
         if op.param is not None and not op.attrs.get("parameter_detached"):
             y = float(np.sqrt(np.mean(raw ** 2))), stat.rho
-            gradient = primitive.first_step(op, xs, y, sc).gradient
+            rule = primitive.first_step(op, xs, y, sc)
+            gradient = rule.gradient
+            if not energy_norm and energy_scale is None:
+                energy_scale, energy_norm = rule.energy_scale, rule.energy_norm
             if (gradient is not None and primitive.position_map(op) == POSITION_WISE and not op.param.is_matrix
                     and stored.numel() != len(value)):
                 def output(weight):
@@ -191,7 +195,8 @@ class Latent:
                                   and np.count_nonzero(j) == np.count_nonzero(j.diagonal()) else ())
                          for t, (j, j0) in zip(op.inputs, pairs))
         return StepRule(backward, gradient=None if gradient is None else lambda g: gradient(scaled(g, factor)),
-                        structured=True, fixed_directions=True), stat
+                        structured=True, fixed_directions=True, energy_norm=energy_norm,
+                        energy_scale=None if energy_scale is None else factor ** 2 * energy_scale), stat
 
 
 def fixed_lost(op, g: Stat, value: np.ndarray, sc: StepContext) -> Stat:

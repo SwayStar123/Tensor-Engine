@@ -655,6 +655,8 @@ class Linear(Primitive):
                         and any(d.size.powers for d in p.out_dims))
         independent = ctx.init_law == InitLaw.GAUSSIAN and provenance.private_draw(op, sc.provenance)
         alpha2 = factor ** 2 * sigma ** 2 * rows
+        head_variance = (alpha2 / rows if independent and not selects and copies == 1 and not op.attrs.get("parameter_map")
+                         and measurable.independent_of_weight(sc.facts, op) else None)
 
         def backward(g):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
@@ -734,7 +736,7 @@ class Linear(Primitive):
         return StepRule(backward, gradient=gradient, inherit=True,
                         row=GAUSSIAN_ROWS if fixed and independent else SCALED_ROWS if scaled_rows else None,
                         structured=True, along=along,
-                        gated=True if per_use else None, atom=None, row_atom=row_atom)
+                        gated=True if per_use else None, atom=None, row_atom=row_atom, head_variance=head_variance)
 
     def _row_profile(self, op, profile, copies, rows):
         """The weight rows' profile: the output profile's, the same on every prefix coordinate (a profile that differs

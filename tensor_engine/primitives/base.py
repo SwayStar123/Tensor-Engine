@@ -1199,6 +1199,10 @@ class Primitive:
         correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse."""
         return frozenset()
 
+    def first_step_fixed_energy(self, op: Op, xs: list, sc) -> tuple[float | None, bool]:
+        """A conditioned op's scalar energy pullback and whether it is a normalisation's radial factor."""
+        return None, False
+
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
     def lipschitz(self, op: Op, xs: list, weight, ctx):
         """The op's `lipschitz.OpBound` on the balls of its inputs' magnitude bounds, from the inputs'

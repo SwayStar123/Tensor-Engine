@@ -168,7 +168,9 @@ class Gain(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import GradientLaw, StepRule, broadcast_gain_probe, dense_columns, gain_population, scaled
+        from ..along import structured
+        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, broadcast_gain_probe, dense_columns,
+                                      gain_population, scaled)
         refuse_unknown_gain(op)
         ctx, x = sc.ctx, xs[0]
         w, derivative = init_value_and_derivative(op, ctx)
@@ -178,17 +180,19 @@ class Gain(Primitive):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             multiplier = ctx.multiplier(op) * derivative
-            mean = gain_population(sc, op, g, x.along, uses * w * x.rms ** 2, multiplier, value=x.value)
+            gaussian = x.row == GAUSSIAN_ROWS and rows == ctx.numel(op.output.dims) and not structured(x.along)
+            mean, spread, g = gain_population(sc, op, g, x, uses * w * x.rms ** 2, multiplier, None,
+                                              gaussian=gaussian)
             return GradientLaw(rows, dense_columns(1, uses, x), multiplier, g, uses, False, x,
                                corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g), mean=mean,
-                               output_signal=rows == ctx.numel(op.output.dims))
+                               mean_sd=spread, output_signal=rows == ctx.numel(op.output.dims))
         along = replace(x.along, mean=-x.along.mean) if w < 0 and x.along is not None and x.along.mean else x.along
         def backward(g):
             return (scaled(g, w if g.lost is not None and g.lost.stored else abs(w)),)
 
         return StepRule(backward, gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
                         structured=True, fixed_directions=True, along=along,
-                        value=None if x.value is None else w * x.value)
+                        value=None if x.value is None else w * x.value, energy_scale=w ** 2)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),

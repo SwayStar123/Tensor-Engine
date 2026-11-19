@@ -182,6 +182,9 @@ class Scale(Primitive):
         return xs[0][0] * ctx.factor(op), xs[0][1]
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step_fixed_energy(self, op, xs, sc):
+        return (sc.ctx.factor(op) ** 2 if self.keeps_forward_direction(op) else None), False
+
     def first_step(self, op, xs, y, sc):
         if "table_value" in op.attrs:
             raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
@@ -197,7 +200,8 @@ class Scale(Primitive):
 
         return StepRule(backward, abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
                         structured=True, fixed_directions=True, along=along,
-                        value=None if xs[0].value is None else f * xs[0].value)
+                        value=None if xs[0].value is None else f * xs[0].value,
+                        energy_scale=self.first_step_fixed_energy(op, xs, sc)[0])
 
     limit_masked = True
 

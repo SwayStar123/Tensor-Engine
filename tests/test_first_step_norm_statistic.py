@@ -17,7 +17,7 @@ import torch.nn.functional as F
 from scipy import special
 
 from tensor_engine import ADAM, SGD, Graph, derive_for
-from tensor_engine import step_constants
+from tensor_engine import step_constants, validate
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.lost import Projection
@@ -372,23 +372,191 @@ MLP_BASE = {**BASE, "hidden": 64, "narrow": 4}
 ROW_ATOM_REFUSAL = r"\}: out_norm: its rows sit at an atom \(`Stat.row_atom`\)"
 
 
-@pytest.mark.slow
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-def test_final_rms_norm_gain_includes_the_population_gradient(optimizer):
-    """The final gain's coherent population gradient increases both first-step gains at 128 uses."""
+POP_BASE = {"vocab": 64, "d": 32, "hidden": 64}
+POP_RATIOS = {"width": 1.0}
+POP_SEEDS = tuple(seed for block in range(SEED_BLOCK, SEED_BLOCK + 3) for seed in hashed_seeds(SEEDS, block))
+FINAL_GAIN = ("ln_f", 0)
+
+
+def population_graph(upstream="plain", *, tied=False, eps=1e-12, tail_eps=None, scale=1.0):
     g = Graph()
     vocab, d, hidden = g.dim("vocab"), g.dim("d", width=1), g.dim("hidden", width=1)
-    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "in_norm", gain=False)
-    h = g.act(g.linear(x, hidden, "up"), "relu", name="act")
-    h = g.norm(g.linear(h, d, "down"), "ln_f", gain=True)
-    g.loss(g.linear(h, vocab, "head"))
-    base, batch, seq = {"vocab": 64, "d": 32, "hidden": 64}, 8, 16
-    predicted = predict(g, optimizer, base, {"width": 1.0}, batch, seq)
-    assert predicted.params[("ln_f", 0)].law.mean > 0.0
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    if upstream != "plain":
+        h = g.norm(x, "inner", gain=upstream == "residual", eps=0.0)
+        h = g.linear(g.act(g.linear(h, hidden, "up"), "relu", name="act"), d, "down")
+        x = g.add(x, h, "skip") if upstream == "residual" else h
+    h = g.norm(x, "ln_f", eps=eps)
+    if tail_eps is not None:
+        h = g.norm(h, "tail", gain=False, eps=tail_eps)
+    if scale != 1.0:
+        h = g.scale(h, ONE, name="scale", base_factor=scale)
+    g.loss(g.linear(h, vocab, "head", shared="embed" if tied else None))
+    return g
+
+
+def population_measure(g, optimizer, batch, seq, monkeypatch, *, name="ln_f", sample_targets=False):
+    recorded = []
+    original = validate._record_pass
+
+    def record(graph, model, inputs, *, batch, seq, data):
+        conditional_f2 = 0.0
+        if sample_targets:
+            (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
+            (out,) = graph.loss_inputs
+            p = logits.detach().softmax(-1)
+            targets = torch.multinomial(p.flatten(0, 1), 1).reshape(batch, seq)
+            validate.mean_loss(graph, [logits], targets, batch).backward()
+            w = model.used_parameter(out.producer, 0).detach()
+            y = rec[name][0].detach()
+            conditional_f2 = float((y.square() * (p @ w.square() - (p @ w).square())).sum()) / (batch * seq) ** 2
+        else:
+            logits, rec, out = original(graph, model, inputs, batch=batch, seq=seq, data=data)
+            p = logits.detach().softmax(-1)
+        recorded.append((float(model.params[f"{name}__0"].grad.sum()), float(p.square().sum(-1).mean()),
+                         conditional_f2))
+        return logits, rec, out
+
     derivation = derive_for(g, optimizer, init_independent_of=("depth",))
-    measured = [measure_first_step(g, optimizer, base, {"width": 1.0}, batch=batch, seq=seq, seed=seed,
-                                   derivation=derivation) for seed in hashed_seeds(SEEDS, SEED_BLOCK)]
+    with monkeypatch.context() as patch:
+        patch.setattr(validate, "_record_pass", record)
+        measured = [measure_first_step(g, optimizer, POP_BASE, POP_RATIOS, batch=batch, seq=seq, seed=seed,
+                                       derivation=derivation) for seed in POP_SEEDS]
+    return measured, np.array(recorded).T
+
+
+def within_sampling(predicted, measured):
+    # Split the sampling error rate across the population controls' 23 mean comparisons.
+    margin = sampling_sds(len(measured), 23) * measured.std(ddof=1) / math.sqrt(len(measured))
+    return abs(predicted - measured.mean()) <= margin
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("upstream, optimizer, batch, seq", [
+    ("plain", SGD, 8, 16),
+    *[("mlp", opt, b, t) for opt in (ADAM, SGD) for b, t in ((8, 16), (2, 32), (2, 4))],
+])
+def test_final_rms_norm_gain_includes_the_population_gradient(upstream, optimizer, batch, seq, monkeypatch):
+    g = population_graph(upstream)
+    predicted = predict(g, optimizer, POP_BASE, POP_RATIOS, batch, seq)
+    step = predicted.params[FINAL_GAIN]
+    measured, (grad_sum, p_sq, _) = population_measure(g, optimizer, batch, seq, monkeypatch)
+    s2 = predicted.forward["head"][0].rms ** 2
+    expected = s2 * (1 - p_sq)
+    assert step.law.rows * step.law.mean == pytest.approx(s2 * (1 - predicted.p_sq))
+    assert within_sampling(0, grad_sum - expected)
+    assert within_sampling(step.law.rows * step.law.mean, expected)
+    assert step.law.mean_sd > 0.0
+    if upstream == "plain":
+        n, v, k = step.law.rows, predicted.classes, batch * seq
+        hit = 1 / POP_BASE["vocab"]
+        angle2 = (1 + (k - 1) * (hit + (1 - hit) / n)) / k
+        entry_var = n * (1 + 2 * angle2) / (n + 2) - 1
+        assert (step.law.mean_sd / step.law.mean) ** 2 == pytest.approx(
+            entry_var + (1 + entry_var + n * angle2) / (v - 1))
+    elif batch == 8 and optimizer == SGD:
+        plain = predict(population_graph(), SGD, POP_BASE, POP_RATIOS, batch, seq).params[FINAL_GAIN].law
+        assert step.law.mean_sd / step.law.mean > plain.mean_sd / plain.mean
     check(predicted, measured, {"ln_f"}, CONTROL_BUDGET[optimizer])
+    if batch == 8:
+        assert not within_sampling(0, grad_sum)
+        read = step_constants.gain_population
+
+        def mean_free(*args, **kwargs):
+            _, spread, noise = read(*args, **kwargs)
+            return 0.0, spread, noise
+
+        monkeypatch.setattr(step_constants, "gain_population", mean_free)
+        mutant = predict(g, optimizer, POP_BASE, POP_RATIOS, batch, seq)
+        check(mutant, measured, {"ln_f"}, CONTROL_BUDGET[optimizer], gaps={FINAL_GAIN})
+
+
+@pytest.mark.slow
+def test_model_sampled_targets_cancel_the_population_gradient(monkeypatch):
+    g = population_graph()
+    batch, seq = 8, 16
+    predicted = predict(g, SGD, POP_BASE, POP_RATIOS, batch, seq)
+    law = predicted.params[FINAL_GAIN].law
+    measured, (grad_sum, _, conditional_f2) = population_measure(g, SGD, batch, seq, monkeypatch, sample_targets=True)
+    assert within_sampling(0, grad_sum)
+    assert not within_sampling(law.rows * law.mean, grad_sum)
+    noise = replace(law, mean=0.0, mean_sd=0.0,
+                    delta=step_constants.scaled(law.delta, math.sqrt((1 - predicted.p_sq) / (1 - 1 / predicted.classes))))
+    assert math.sqrt(noise.grad_f2() / conditional_f2.mean()) == pytest.approx(1.0, rel=0.01)
+    assert within_sampling(0, np.array([m.f2[FINAL_GAIN] for m in measured]) - conditional_f2)
+    assert abs(math.sqrt(law.grad_f2() / conditional_f2.mean()) - 1) > 0.01
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("upstream, tail, name", [("residual", False, "inner"), ("plain", True, "ln_f")])
+def test_a_later_eps_free_norm_cuts_the_population_mean(upstream, tail, name, monkeypatch):
+    g = population_graph(upstream, eps=0.0, tail_eps=0.0 if tail else None)
+    batch, seq = 8, 16
+    predicted = predict(g, SGD, POP_BASE, POP_RATIOS, batch, seq)
+    law = predicted.params[(name, 0)].law
+    _, (grad_sum, _, _) = population_measure(g, SGD, batch, seq, monkeypatch, name=name)
+    assert law.mean == 0.0
+    if not tail:
+        assert within_sampling(0, grad_sum)
+    else:
+        assert np.max(np.abs(grad_sum)) < 1e-14
+
+    # The isotropic mutant infers a mean from the backward variance at the gain output.
+    ms = predicted.backward[name][0]
+    monkeypatch.setattr(step_constants, "population_gradient", lambda sc, op, energy, multiplier:
+                        ms * sc.loss_rows * energy * multiplier / sc.loss_energy)
+    mutant = predict(g, SGD, POP_BASE, POP_RATIOS, batch, seq).params[(name, 0)].law
+    assert not within_sampling(mutant.rows * mutant.mean, grad_sum)
+
+
+@pytest.mark.slow
+def test_population_mean_pulls_back_the_head_inputs_radial_share(monkeypatch):
+    g = population_graph(eps=0.0, tail_eps=1.0, scale=2.0)
+    batch, seq = 8, 16
+    predicted = predict(g, SGD, POP_BASE, POP_RATIOS, batch, seq)
+    _, (grad_sum, p_sq, _) = population_measure(g, SGD, batch, seq, monkeypatch)
+    law = predicted.params[FINAL_GAIN].law
+    expected = predicted.forward["head"][0].rms ** 2 * (1 - p_sq)
+    assert within_sampling(law.rows * law.mean, expected / 2)
+    assert within_sampling(0, grad_sum - expected / 2)
+    assert not within_sampling(0, grad_sum - expected)
+
+
+def test_a_tied_head_refuses_population_gradient():
+    g = population_graph(tied=True)
+    measured = measure_first_step(g, SGD, POP_BASE, POP_RATIOS, batch=2, seq=4)
+    assert measured.f2[FINAL_GAIN] > 0.0
+    with pytest.raises(FirstStepRefused, match="tied|untie"):
+        predict(g, SGD, POP_BASE, POP_RATIOS, 2, 4)
+    assert predict(population_graph(), SGD, POP_BASE, POP_RATIOS, 2, 4).params[FINAL_GAIN].law.mean > 0.0
+
+
+def test_a_nonindependent_head_refuses_only_the_population_term(monkeypatch):
+    from tensor_engine import provenance
+
+    g = population_graph()
+    private = provenance.private_draw
+    head = g.tensors["head"].producer
+    monkeypatch.setattr(provenance, "private_draw", lambda op, prov: op is not head and private(op, prov))
+    predicted = predict(g, SGD, POP_BASE, POP_RATIOS, 2, 4)
+    law = predicted.params[FINAL_GAIN].law
+    assert law.mean == law.mean_sd == 0.0 < law.grad_f2()
+    assert any(s.name == "first-step population gradient refused" and "input-independent" in s.statement
+               for s in predicted.stated)
+
+
+def test_lerp_population_terms_follow_the_head_input_energy():
+    def law(cut):
+        g = Graph()
+        d, vocab = g.dim("d", width=1), g.dim("vocab")
+        a, b = (g.input(name, d, encoding="dense") for name in ("a", "b"))
+        y = g.lerp(a, b, "lerp", "weight", dims=(d,))
+        g.loss(g.linear(g.norm(y, "cut", gain=False, eps=0.0) if cut else y, vocab, "head"))
+        return predict(g, SGD, POP_BASE, POP_RATIOS, 2, 4).params["weight", 0].law
+
+    direct, after_norm = law(False), law(True)
+    assert direct.mean < 0.0 < direct.mean_sd
+    assert after_norm.mean == after_norm.mean_sd == 0.0 < after_norm.grad_f2()
 
 
 def norm_as_identity(monkeypatch):

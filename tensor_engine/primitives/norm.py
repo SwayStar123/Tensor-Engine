@@ -131,6 +131,12 @@ def _eps(op, ctx=None) -> float:
     return op.attrs["eps"]
 
 
+def _population_energy_scale(gain, eps, ms, rms_pullback):
+    if eps == 0 or gain == 0:
+        return 0.0
+    return gain ** 2 * eps / (ms + eps) ** 2 if rms_pullback else None
+
+
 Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
 
@@ -522,6 +528,16 @@ class Norm(Primitive):
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)
 
+    def first_step_fixed_energy(self, op, xs, sc):
+        if _not_feature_statistics(op):
+            return None, True
+        ctx = sc.ctx
+        eps = _eps(op, ctx)
+        gain = op.attrs.get("constant_gain", 1.0) * (init_value(op, ctx) if op.param is not None else 1.0)
+        whole = reduction_count(op, ctx) == ctx.numel(op.output.dims)
+        return _population_energy_scale(gain, eps, xs[0].rms ** 2,
+                                        whole and op.attrs.get("norm_kind", "rms") == "rms"), True
+
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from .. import lost
@@ -715,17 +731,19 @@ class Norm(Primitive):
                         uses=x.uses, positions=x.positions, along=along)
             multiplier = ctx.multiplier(op) * map_derivative
             energy = uses * mapped_gain * (fixed_gain * hat_rms) ** 2
-            value = x.value if whole else None
-            if value is not None and kind == "layer":
-                value = value - value.mean()
-            mean = gain_population(sc, op, g, along, energy, multiplier, value=value)
+            spherical = (n == rows == ctx.numel(op.output.dims) and (settled or fixed) and not structured(along)
+                         and not along.mean and x.value is None and dof > 0)
+            mean, spread, g = gain_population(sc, op, g, xhat, energy, multiplier, dof if spherical else None)
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier * fixed_gain, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g), mean=mean,
-                               output_signal=rows == ctx.numel(op.output.dims))
+                               mean_sd=spread, output_signal=rows == ctx.numel(op.output.dims))
+
+        # At a constant gain the output energy is fixed at eps=0; for RMSNorm its radial derivative is g^2 eps/(m+eps)^2.
+        energy_scale = _population_energy_scale(gain, eps, ms, kind == "rms" and row_scale is None and (whole or fixed))
         output_along = replace(along, mean=-along.mean) if gain < 0 and along is not None and along.mean else along
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
                         row=dims if settled else None, structured=True, fixed_directions=True,
-                        along=output_along, rms=rms)
+                        along=output_along, rms=rms, energy_scale=energy_scale, energy_norm=True)
 
     def _concentrates(self, op, x, dims, eps, ms, n, kind):
         """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an

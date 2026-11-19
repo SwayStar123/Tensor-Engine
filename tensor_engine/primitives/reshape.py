@@ -641,7 +641,7 @@ class Reshape(Gather, Primitive):
             # Selection and regrouping preserve i.i.d. rows, but do not carry a fixed statistic's groups.
             return StepRule(lambda g: (features(g),), abs_mean=source.abs, kurt=source.kurt, inherit=True,
                             structured=True, fixed_directions=same_layout or order is not None,
-                            along=forward_along, value=value,
+                            along=forward_along, value=value, energy_scale=1.0 if kept is None and not moved else None,
                             row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS
                             and (blocks is None or forward_along is not None) else None)
         axis, index = op.attrs["position_index"]
