@@ -33,6 +33,8 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
+
+import numpy as np
 from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
@@ -358,7 +360,7 @@ class Balanced(Transform):
     def assumes(self):
         if self._sign_outer_product:
             return (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR)
-        if self.rank == "one":
+        if _rank_cap(self.rank) == ONE:
             return (RANK_ONE_GRADIENT, BALANCED_FLAT_SPECTRUM)
         return (FULL_RANK_GRADIENT, BALANCED_FLAT_SPECTRUM) if self.rank == "full" else (BALANCED_FLAT_SPECTRUM,)
 
@@ -503,10 +505,8 @@ class SignOrthogonal(Orthogonal):
         return read_rank(geometry, self).rank == "one"
 
     def lag_response(self, t, uses):
-        """With one term and no momentum Sign(M) has one singular value at unit Frobenius norm."""
-        if self.momentum == 0 and uses == 1:
-            return super().lag_response(t, uses)
-        return None
+        """One term without momentum: lag 0 alone (no lift); else None (Sign(M) mixes the lags' directions)."""
+        return np.eye(1, t)[0] if self.momentum == 0 and uses == 1 else None
 
     def lifted_by(self, geometry):
         """Itself where it resolves to rank one (`_one_term`); None where it resolves to "full", which rests on no

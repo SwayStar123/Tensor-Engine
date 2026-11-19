@@ -446,11 +446,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     read at two coordinates, a fixed count); two uses of one tied weight over a fixed side contracted (`normed`
     pieces read uncorrelated, but (V u)(V u') shares σ² u·u': 0 vs +0.47, under-stated); `distinct_uses` reads
     z and s·z (s a per-token scalar) as uncorrelated (overlap Θ(1)), hidden only by `repeated_along`'s via test.
-- **Rank-one checks a fixed-rank reading leaves open** (break-it, 2026-11-19). A `Grafted` with an "auto" part
-  resolves a declared "one" part unchecked (`Chain._unresolved` returns before `check_rank_one`); `counted_uses` skips
-  a SignOrthogonal whose declared count chose "full", so a one-position measurement runs rank-one Sign(G) under it;
-  Balanced at a fixed R > 1 states no premise on the rows its tau threshold keeps (rank one has `dense rank-one
-  factor`).
+- **Rank-one gaps left by the fixed-rank reading** (break-it, 2026-11-19): a `Grafted` "auto" part lets a declared
+  "one" part skip `check_rank_one`; `counted_uses` skips a SignOrthogonal whose declared count chose "full"; Balanced
+  at fixed R > 1 states nothing on the rows tau keeps; a transform without `lag_response` (Shampoo, SOAP, Balanced)
+  never reads "one", even at momentum 0 (one-sided SOAP "auto" is refused).
 - **Under-declared counts leave a declared rank one only stated.** `check_rank_one` reads it only where the graph
   declares every count (`counts_declared`); a traced model without base uses keeps `rank_one_gradient` unchecked.
 - **Known values pass only zeros and scalar offsets.** A constant through mul / scale or a `torch.full` is unknown to

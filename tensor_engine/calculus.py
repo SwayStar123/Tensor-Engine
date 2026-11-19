@@ -1840,7 +1840,7 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReadi
     fan = chosen.input in ("fan_in", "fan_out") and chosen.size == geometry.read_fan_in.min(geometry.fan_out)
     rank: str | ExactRank = "full" if fan else ExactRank.reading(chosen.size)
     if not fan and base == 1 and chosen.size == ONE:
-        if lifted_by is None or ((bounds := lag_bounds(lifted_by, 1)) is not None and bounds[1] == 1):
+        if lifted_by is None or ((bounds := lag_bounds(lifted_by, 1)) is not None and math.isclose(bounds[1], 1)):
             rank = "one"
     derived = tuple((axis, chosen.size.get(axis)) for axis in axes)
     crossings = tuple(c for axis in axes for c in _crossings(axis, chosen, terms))
@@ -2635,7 +2635,9 @@ class Rotated(Transform):
         else:
             derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
             regime = (RANK_ONE_GRADIENT, *derived)
-        damping = (DAMPING_ABOVE_ROUNDOFF,) if self.left and self.right and self.cap is not None else ()
+        # zero rotated coordinates: a rank-one gradient in its own eigenbases, or a capped flat one
+        null = self._own_eigenbases if not self._flat else self.cap is not None
+        damping = (DAMPING_ABOVE_ROUNDOFF,) if self.left and self.right and null else ()
         return (*regime, *damping, DEGENERATE_EIGENBASIS)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:

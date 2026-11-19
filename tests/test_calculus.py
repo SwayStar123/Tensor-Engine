@@ -614,7 +614,7 @@ def test_assumptions_follow_the_rank_regime():
     for rank in (n(1), ExactRank(ONE)):
         assert Rotated(rank=rank).assumes == (*grown, FLAT_SPECTRUM, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
     assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
-    assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == Rotated(rank="one").assumes
+    assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
     # One-sided rotation needs the one-coordinate model.
     assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
     one_sided = Rotated(True, False, rank="auto")

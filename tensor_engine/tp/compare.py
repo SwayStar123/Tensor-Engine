@@ -245,7 +245,7 @@ def rank_regime_mismatches(derivation, ratios: dict | None = None) -> dict[str, 
             continue
         grows = scalar_exp(counted_rank(caps.get(name), r.geometry.read_fan_in, r.geometry.fan_out), ratios)
         if grows != 0:
-            out[name] = f"counted rank r^{grows}, the limit's R <= t B P is fixed along width"
+            out[name] = f"counted rank r^{grows}; the limit's fixed batch keeps R <= t B P"
     return out
 
 

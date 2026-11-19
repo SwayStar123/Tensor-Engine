@@ -5,13 +5,10 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-19 — A fixed rank above one is flat, not rank one
 
-`read_rank` read every fixed r as "one", so a Muon step over 16 fixed positions was `ALIGNED` (the polar step of a
-rank-one gradient is a multiple of it) and a Muon router there escaped the unsplit-router refusal. The polar step of a
-rank-R gradient has R unit singular values (||O||_F^2 = R, operator norm 1, RMS sqrt(R / (m n))): a flat step whose
-weights over the R directions are not the gradient's. Now "one" needs one term per step that no momentum lag lifts;
-a fixed r > 1 reads `ExactRank(ONE)`, flat, with the same exponents (gain fi at any fixed r) and its flat-spectrum and
-rotated-roundoff premises stated. Executed (shipped `EngineOptimizer`, widths 32-512): 16 orthogonal position terms
-give 16 singular values in the Newton-Schulz band and RMS sqrt(16 / (m n)) up to it.
+`read_rank` read every fixed r as "one" (`ALIGNED`), so Muon over 16 fixed positions escaped the unsplit-router
+refusal. A rank-R polar step has R unit singular values (RMS sqrt(R / (m n))): flat, not a multiple of G. "One" now
+needs one term per step that no momentum lag lifts; else a fixed r reads `ExactRank(ONE)`, same exponents. Executed
+(`EngineOptimizer`, widths 32-512): 16 position terms give 16 singular values in the Newton-Schulz band.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
