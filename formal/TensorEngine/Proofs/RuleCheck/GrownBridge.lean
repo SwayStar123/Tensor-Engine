@@ -75,19 +75,19 @@ theorem upperSum_of_prune {q : ℝ → ℝ} {ts : List Exp} (h : UpperSum A r q 
           obtain ⟨t, -, rfl⟩ := List.mem_map.mp ha
           exact Real.rpow_nonneg (by linarith) _)) (le_max_right _ _)
 
-/-- **The grown part of a linear op** (any update structure: the update gains `gs` of `update_gains`), a use not under a
+/-- **The grown part of a linear op** (any update structure: the gains `gs` of `linearUpdateGains`), a use not under a
     route or a routed one (whose step action splits into coherent terms, kept in the shared channel, and own terms,
     emitted to the local one on a member-private input and kept in the shared channel otherwise; `forward` reads
     both, `withEmits`): the delta rule for a live update of the grown size
     `g` with the input unchanged has the terms g + gain + factor + x, one per gain (a sign update's coherent and own
-    gains `t0`, `t1` are its whole gains `prune [t0, t1]` unpruned, `updateGainsPart_split`). `qg` is the quantity of
+    gains `t0`, `t1` are its whole gains `prune [t0, t1]` unpruned, `linearUpdateGains_split`). `qg` is the quantity of
     the grown part's action on the input, at most `K Gq kk qmu qx` (`hid`: n entries of size `qmu` summed with the
     update structure's action `Gq`, as for a live step). Instances (`WitnessGrown`): an aligned update, plain
     (`headFwdHyp`) and routed (`routedGrownDelta`); a sign update's (own terms emitted) has none. -/
 theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "linear") {st : String}
     {rk : Option RankSetting} {gs : List Exp} {pg k : Exp} (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
-    (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
+    (hug : linearUpdateGains op st rk = pure gs) (hf : ctx.factor = some k)
     (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
     {qmu kk Gq qg : ℝ → ℝ} (hmu : Upper A r qmu g) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
     (h0 : Nonneg qx ∧ Nonneg qmu ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)
@@ -116,7 +116,7 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
       rw [keep_append, keep_cons_none]
       exact upperSum_of_le (upperSum_append uA uC (fun N _ => by simp)) K hid nGk
     | some e =>
-      obtain ⟨cgs, ogs, hcg, hog, hsplit⟩ := updateGainsPart_split hug
+      obtain ⟨cgs, ogs, hcg, hog, hsplit⟩ := linearUpdateGains_split hug
       rw [delta_linear_split_shared_run op hk e hso { ctx with channel := "shared" } rfl st hst rk hrank cgs ogs hcg hog
         pg hpg k hf x σ g xr _ s] at hd
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj hd)

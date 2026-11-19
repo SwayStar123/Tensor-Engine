@@ -58,7 +58,7 @@ theorem upperSum_keep_map (gs : List Exp) (k : Exp) (o y : Option Exp) (Gq kk qo
         Gq N * (kk N * qo N * qy N)) (fun N _ => le_of_eq (by ring))
       exact upperSum_congr u (by simp [List.map_map, Function.comp_def]; intros; ring)
 
-/-- `delta` of a linear op in any channel and for any update structure (the gains `gs` of `update_gains`, with
+/-- `delta` of a linear op in any channel and for any update structure (the gains `gs` of `linearUpdateGains`, with
     `hGq`: their squared quantity Gq has their scale, e.g. from `updateGains_*_sound`). The change of
     y = k (W0 + G) x: the step's action k dW x (scale mu + gain + factor + x), the grown part's k G dx
     (grown + gain + factor + dx), and the init part's k W0 dx (sigma + propagation gain + dx + factor), which the
@@ -67,7 +67,7 @@ theorem upperSum_keep_map (gs : List Exp) (k : Exp) (o y : Option Exp) (Gq kk qo
     use in prop or prop_grown (`Unsplit`). -/
 theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option RankSetting) (hrank : rankOf op ctx.assumptions = pure rk)
-    (gs : List Exp) (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (pg k : Exp)
+    (gs : List Exp) (hug : linearUpdateGains op st rk = pure gs) (pg k : Exp)
     (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (x σ : Exp) (mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (delta op (x :: xr) (dx :: dr) (some ⟨some σ, mu, gr⟩) ctx).run s = .ok (ts, s'))

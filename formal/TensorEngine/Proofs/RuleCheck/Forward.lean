@@ -96,7 +96,8 @@ theorem forward_linear_zero_init_aligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpI
   have heq : (forwardPrim op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s
       = (LINEAR_ZERO_INIT_GROWN.exponent [("grown", gr), ("gain", (fans op).1.smul 1), ("x", x),
           ("factor", k)]).run s := by
-    simp [forwardPrim, hk, hf, nth, need, ctxFactor, hst, hrank, updateGains, ALIGNED_UPDATE_ACTION, Claim.coef]
+    simp [forwardPrim, hk, hf, nth, need, ctxFactor, hst, hrank, linearUpdateGains, selectedLinearGains, updateGains,
+      ALIGNED_UPDATE_ACTION, Claim.coef]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "grown" then qG else if nm = "gain" then (fun N => n N ^ 2)
     else if nm = "x" then mx else kk

@@ -219,13 +219,11 @@ Feature means and sums are fixed linear maps with fan-in equal to the product of
 coordinate-independence reading, a mean's forward scale is fan-in^-1/2 and its per-coordinate VJP is fan-in^-1; a
 sum's are fan-in^1/2 and one. `keepdim` changes only the physical size-one axes.
 
-Under Muon or HyperP, a router at the per-axis product rule would have a vanishing trained score scale where its
-expert count and input width grow together, although either coordinate axis alone is nondegenerate. The joint-ray rule
-(crossed fans solved on the ray: n^-1/2 on experts = width) avoids it and is returned where its evaluation settles
-(the MoE block), not in the frontier replicas or the HF MoE demos with growing experts (their residual streams do not
-settle at it). At the joint-ray init a finite-width shipped-path measurement leaves both Adam and Muon consistent with
-their shuffled-alignment nulls (the init reading of the score-gradient sum), resolved from the aligned training reading
-([log](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)).
+Under Muon or HyperP, the per-axis product on experts = width gave a vanishing all-row logit RMS because it lacked
+the selected-row factor sqrt(N / k) (`SELECTED_RMS`, findings 2026-11-19).
+At the joint-ray init a finite-width shipped-path measurement leaves both Adam and Muon consistent
+with their shuffled-alignment nulls (the init reading of the score-gradient sum), resolved from the aligned training
+reading ([log](findings_log.md#2026-11-04--the-router-score-sum-is-consistent-with-its-null-under-muon-at-the-joint-ray-init)).
 
 Padding and nearest interpolation change coordinate provenance: they are spatial transforms, not value-preserving
 reshapes. Their fixed coordinate maps have exact Tensor Programs semantics; moment, first-step and TP fluctuation
@@ -639,9 +637,9 @@ before they are relied on.
 - **Strengthen wave 1's weak results:** HDEPTH for gradient-based training, the attention witnesses, the coefficient
   certificates (T13, T14).
 - **The LoRA radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups** (todo P2.17a-b).
-- **Muon's routed weights' factor:** a small base's routed change stays above the rule beyond both stated
-  finite-size factors (2026-10-31); such a router's coefficients are now reported not derived (2026-11-09), at
-  every reading (2026-11-11).
+- **Muon's routed weights' factor:** at fixed k, the router-only slope conforms to the selected-row reading. Flat
+  router outputs with dense gradient consumers are refused. The high-position law and the grown router's backward
+  reading on reused rows remain open (2026-11-19).
 - **Positions and batch:** the noise count per token along width and depth, and positions grown with the batch on a
   ray, which `PER_TOKEN_POSITIONS` states (2026-10-29; todo P2.13).
 - **Duration exponent:** mup Adam (weak-force rule B^½ D^-½, a convention the engine asserts) gives γ ≈ 0.33 (cosine,
@@ -659,6 +657,8 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Top-k swaps at init: beta = 1 uniformly in N and k for Gaussian scores](findings_log.md#2026-11-19--top-k-swaps-at-init-beta--1-uniformly-in-n-and-k-for-gaussian-scores)
+- [A polar router step concentrates on its selected rows](findings_log.md#2026-11-19--a-polar-router-step-concentrates-on-its-selected-rows-the-unsplit-router-refusal-was-a-missing-nk12)
 - [Sinkhorn's backward is two-sided off the gauge; its defects cross over per mode; row-coupled slice shares are derived](findings_log.md#2026-11-19--sinkhorns-backward-is-two-sided-off-the-gauge-its-defects-cross-over-per-mode-row-coupled-slice-shares-are-derived)
 - [P60b and P60c certify product scales by shape or within a query budget, which realistic runs exceed](findings_log.md#2026-11-19--p60b-and-p60c-certify-product-scales-by-shape-or-within-a-query-budget-which-realistic-runs-exceed)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)

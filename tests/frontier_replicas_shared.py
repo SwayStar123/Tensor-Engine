@@ -146,9 +146,11 @@ def shard(model, optimizer=None):
 # Under orthogonalised updates the routers' joint rule is not returned (evaluated at it, the residual streams do
 # not settle: findings 2026-10-14): each router keeps its per-axis product, named in `joint_optimality_unchecked` (by
 # its own coupled rule, or, with a vanishing built share, by its axis group's evaluation on the ray below), at which its
-# input vanishes in training where width and the experts grow together (a degenerate read, reported).
+# input vanishes in training where width and the experts grow together (a degenerate read, reported). Its selected
+# logits (`polar router rows`) are Θ(1) on each axis alone; the per-axis product of its lr envelope,
+# max(experts^-1/2 n^-1/2, granularity^1/2 n^-1), is n^-1 on experts = width, below the joint rule's n^-1/2.
 # HyperP's sphere step reads the router's rank off the trace's counts (`calculus.declared_rank`): exactly its N
-# outputs, below the width at the base, which lifts its lr by sqrt(N) and keeps its scores Θ(1).
+# outputs, below the width at the base, which keeps its selected scores Θ(1) at an lr free of N.
 ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"),
                      ("kimi_k3_residual", "muon"), ("kimi_k3", "moonlight"), ("deepseek_v41", "deepseek_v41")}
 # DUAL orthogonalises the routers as Muon does (`dual.Dual`, spectral kind): Muon's degenerate reads
@@ -220,7 +222,7 @@ def _issue(kind, op, tensor, ray, scale):
 
 
 def router_reads(graph):
-    """(activation, router logits) per routed op in graph order: the activation nearest the route's scores whose input
+    """(route, activation, router logits) in graph order: the activation nearest the route's scores whose input
     is a parameter's output."""
     reads = []
     for route in (op for op in graph.ops if op.kind == "route"):
@@ -230,7 +232,7 @@ def router_reads(graph):
             if op is None:
                 continue
             if op.kind == "act" and op.inputs[0].producer is not None and op.inputs[0].producer.param is not None:
-                reads.append((op.output.name, op.inputs[0].name))
+                reads.append((route, op.output.name, op.inputs[0].name))
                 break
             pending += op.inputs
     return reads
@@ -240,16 +242,16 @@ def known_issues(graph, model, optimizer):
     """`KNOWN_ISSUES` of a case, generated from the replica's graph."""
     if (model, optimizer) not in ROUTER_DEGENERATE:
         return []
-    return [("act", op, logits, _ROUTER_RAY, _ROUTER_SCALE) for op, logits in router_reads(graph)]
+    return [("act", op, logits, _ROUTER_RAY, _ROUTER_SCALE) for _, op, logits in router_reads(graph)]
 
 
 def flat_routers(d):
-    """The router weights (`router_reads`' logits' parameters) a flat update (e.g. Muon's polar) steps over a growing
-    member count: refused, `unsplit router update`."""
-    from tensor_engine.primitives.route import SPLIT_STRUCTURES
+    """The router weights whose update structure is refused over a growing member count."""
+    from tensor_engine.primitives.route import router_use_splits
     from tensor_engine.rules import param_structure
-    uses = [d.graph.tensors[logits].producer for _, logits in router_reads(d.graph)]
-    return [op.param.name for op in uses if param_structure(op, d.assumptions) not in SPLIT_STRUCTURES]
+    uses = [(route, d.graph.tensors[logits].producer) for route, _, logits in router_reads(d.graph)]
+    return [use.param.name for route, use in uses
+            if not router_use_splits(route, use, param_structure(use, d.assumptions))]
 
 
 def sinkhorn_reads(graph):

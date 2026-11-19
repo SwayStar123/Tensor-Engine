@@ -691,18 +691,20 @@ ASSUMPTION_DISPOSITIONS = {
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),
-    "unsplit router update": ("open, decided failed, never stated (`Derivation.decided`) — a router update without "
-                              "a coherent / own split over a selection that is not fixed is neither derived nor "
-                              "bounded (measured above it, todo P0.10.2): its coefficients are refused"),
+    "unsplit router update": ("open, decided failed (`Derivation.decided`) — an independent, fractional or whole-step "
+                              "rescaled sign or aligned router update over a growing k or N lacks a derived bound "
+                              "on the weights' change"),
     "rescaled routed update": ("open, decided failed, never stated (`Derivation.decided`) — a routed member's sign or "
                                "aligned step rescaled by a size of the whole step over a selection that is not fixed "
                                "is shown bounded by neither the split nor the aligned sum: its coefficients are "
                                "refused"),
-    "fixed-count router update": ("conditional modelling approximation — an unsplit router update over a fixed k "
-                                  "of fixed N reads the weights' change at the members' term, the coherent bound "
-                                  "over k; attained only without cancellation"),
-    "summed router update": ("conditional modelling approximation — a sign or aligned router update keeps the descent "
-                             "step's exponents, the part along the output gradient as an upper bound not derived"),
+    "fixed-count router update": ("conditional modelling approximation — an independent, fractional or whole-step "
+                                  "rescaled sign or aligned router update over fixed k and N reads the coherent "
+                                  "bound over k"),
+    "summed router update": ("conditional modelling approximation — a sign, aligned or flat router update keeps the "
+                             "descent exponents, with the along part bounded and the rest summed uncorrelated"),
+    "polar router rows": ("upper-bound reading — `selected_rms` proves the selected-row gain is at most the flat "
+                          "gain times sqrt(N / k). Attainment and the high-position law are unformalised"),
     "selection fixed over a step": ("conditional modelling assumption — a top-k key mask omits its re-selection term "
                                     "(a route's claims.ROUTE_FLIP), which dominates at a vanishing step over a fixed "
                                     "margin"),

@@ -58,7 +58,11 @@ theorem mlp2_relu_adam_bounds_real (hr : ∀ a, 0 ≤ r a) {d0 n1 n2 n3 : ℝ �
   match j, hj with
   | 0, _ =>
     exact nodeHyp_linear_real (op := (Mlp2.ops[0]'(by decide)).op) (ctx := (Mlp2.ops[0]'(by decide)).ctx)
-      rfl rfl rfl rfl rfl (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+      rfl rfl rfl rfl rfl
+      (by
+        rewrite [linearUpdateGains_of_unrouted]
+        · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+        · rfl)
       (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) (by decide +kernel) hr M.L1 M.X0
       noChange hM.hL1 rfl
   | 1, _ =>
@@ -69,7 +73,11 @@ theorem mlp2_relu_adam_bounds_real (hr : ∀ a, 0 ≤ r a) {d0 n1 n2 n3 : ℝ �
       rfl rfl M.z1 M.dz1 iz1 idz1
   | 3, _ =>
     exact nodeHyp_linear_real (op := (Mlp2.ops[3]'(by decide)).op) (ctx := (Mlp2.ops[3]'(by decide)).ctx)
-      rfl rfl rfl rfl rfl (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+      rfl rfl rfl rfl rfl
+      (by
+        rewrite [linearUpdateGains_of_unrouted]
+        · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+        · rfl)
       (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) (by decide +kernel) hr M.L2 M.h1
       M.dh1 hM.hL2 rfl
   | 4, _ =>
@@ -80,7 +88,11 @@ theorem mlp2_relu_adam_bounds_real (hr : ∀ a, 0 ≤ r a) {d0 n1 n2 n3 : ℝ �
       rfl rfl M.z2 M.dz2 iz2 idz2
   | 6, _ =>
     exact nodeHyp_linear_real (op := (Mlp2.ops[6]'(by decide)).op) (ctx := (Mlp2.ops[6]'(by decide)).ctx)
-      rfl rfl rfl rfl rfl (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+      rfl rfl rfl rfl rfl
+      (by
+        rewrite [linearUpdateGains_of_unrouted]
+        · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+        · rfl)
       (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) (by decide +kernel) hr M.L3 M.h2
       M.dh2 hM.hL3 rfl
   | 7, _ =>
