@@ -28,8 +28,8 @@ def _children():
 
 
 def tree_rss(pid):
-    """The process tree's resident bytes: on Linux the sum of each process's high-water mark (VmHWM, so no spike between
-    polls is missed), elsewhere the current resident sets (psutil)."""
+    """The process tree's resident bytes: the sum of each process's high-water mark (VmHWM on Linux, the peak working set
+    elsewhere, via psutil), so no spike between polls is missed."""
     if sys.platform != "linux":
         import psutil
         procs = [psutil.Process(pid)]
@@ -37,7 +37,8 @@ def tree_rss(pid):
         total = 0
         for proc in procs:
             try:
-                total += proc.memory_info().rss
+                info = proc.memory_info()
+                total += getattr(info, "peak_wset", info.rss)
             except psutil.Error:
                 pass
         return total
@@ -54,7 +55,7 @@ def tree_rss(pid):
 
 
 def measure(file, marks, basetemp):
-    cmd = [sys.executable, "-m", "pytest", "-p", "no:xdist", "-p", "no:cacheprovider", "-q", "-rN",
+    cmd = [sys.executable, "-m", "pytest", "-p", "no:xdist", "-p", "no:cacheprovider", "-q", "-rfE",
            f"--basetemp={basetemp}", file]
     if marks:
         cmd[3:3] = ["-m", marks]
@@ -69,7 +70,7 @@ def measure(file, marks, basetemp):
         reader.join()
     summary = next((line.strip() for line in reversed(lines) if line.strip()), "")
     return {"file": file, "seconds": round(time.monotonic() - start, 1), "peak_gb": round(peak / 2**30, 2),
-            "exit": run.returncode, "summary": summary, "tail": [line.rstrip() for line in lines[-15:]]
+            "exit": run.returncode, "summary": summary, "tail": [line.rstrip() for line in lines[-40:]]
             if run.returncode not in (0, 5) else []}
 
 
