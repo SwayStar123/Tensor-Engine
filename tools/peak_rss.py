@@ -2,7 +2,7 @@
 
     python tools/peak_rss.py OUT.jsonl [-m MARKEXPR] [--shard I/N] [tests/test_a.py ...]
 
-One JSON line per file: file, seconds, peak_gb (the process tree's resident set, polled every 0.1 s), the pytest exit
+One JSON line per file: file, seconds, peak_gb (the process tree's peak resident set, polled every 0.1 s), the pytest exit
 code and its summary line. Files already in OUT are skipped, so a killed run resumes. Without files: every
 tests/test_*.py, or with ``--shard I/N`` the I-th of N sets balanced by tests/file_times.json."""
 import argparse
@@ -13,16 +13,43 @@ import threading
 import time
 from pathlib import Path
 
-import psutil
+
+def _children():
+    """pid -> child pids, from /proc."""
+    tree = {}
+    for entry in Path("/proc").iterdir():
+        if entry.name.isdigit():
+            try:
+                ppid = int((entry / "stat").read_text().rpartition(")")[2].split()[1])
+            except OSError:
+                continue
+            tree.setdefault(ppid, []).append(int(entry.name))
+    return tree
 
 
-def tree_rss(proc):
-    total = 0
-    for p in [proc, *proc.children(recursive=True)]:
+def tree_rss(pid):
+    """The process tree's resident bytes: on Linux the sum of each process's high-water mark (VmHWM, so no spike between
+    polls is missed), elsewhere the current resident sets (psutil)."""
+    if sys.platform != "linux":
+        import psutil
+        procs = [psutil.Process(pid)]
+        procs += procs[0].children(recursive=True)
+        total = 0
+        for proc in procs:
+            try:
+                total += proc.memory_info().rss
+            except psutil.Error:
+                pass
+        return total
+    tree, pending, total = _children(), [pid], 0
+    while pending:
+        current = pending.pop()
+        pending += tree.get(current, [])
         try:
-            total += p.memory_info().rss
-        except psutil.Error:
-            pass
+            status = Path(f"/proc/{current}/status").read_text()
+        except OSError:
+            continue
+        total += next((int(line.split()[1]) * 1024 for line in status.splitlines() if line.startswith("VmHWM:")), 0)
     return total
 
 
@@ -33,15 +60,11 @@ def measure(file, marks, basetemp):
         cmd[3:3] = ["-m", marks]
     start, peak = time.monotonic(), 0
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as run:
-        proc = psutil.Process(run.pid)
         lines = []
         reader = threading.Thread(target=lambda: lines.extend(run.stdout))
         reader.start()
         while run.poll() is None:
-            try:
-                peak = max(peak, tree_rss(proc))
-            except psutil.Error:
-                pass
+            peak = max(peak, tree_rss(run.pid))
             time.sleep(0.1)
         reader.join()
     summary = next((line.strip() for line in reversed(lines) if line.strip()), "")
