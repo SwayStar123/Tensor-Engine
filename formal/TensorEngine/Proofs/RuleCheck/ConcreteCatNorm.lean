@@ -135,15 +135,17 @@ theorem cat_norm_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_linearInit (op := (CatNorm.ops[0]'(by decide)).op) (ctx := (CatNorm.ops[0]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (by
-          rewrite [linearUpdateGains_of_ne_flat (by decide : "sign" ≠ "flat")]
-          exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+          rewrite [linearUpdateGains_of_unrouted]
+          · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+          · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_1 rfl
     | 1, _ =>
       exact nodeHyp_linearInit (op := (CatNorm.ops[1]'(by decide)).op) (ctx := (CatNorm.ops[1]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (by
-          rewrite [linearUpdateGains_of_ne_flat (by decide : "sign" ≠ "flat")]
-          exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+          rewrite [linearUpdateGains_of_unrouted]
+          · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+          · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_2 rfl
     | 2, _ =>
       exact nodeHyp_concatPair (op := (CatNorm.ops[2]'(by decide)).op) (ctx := (CatNorm.ops[2]'(by decide)).ctx)
@@ -155,8 +157,9 @@ theorem cat_norm_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_linearInit (op := (CatNorm.ops[4]'(by decide)).op) (ctx := (CatNorm.ops[4]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
         (by
-          rewrite [linearUpdateGains_of_ne_flat (by decide : "sign" ≠ "flat")]
-          exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+          rewrite [linearUpdateGains_of_unrouted]
+          · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+          · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_out rfl
     | n + 5, h => exact absurd h (by omega)
 
