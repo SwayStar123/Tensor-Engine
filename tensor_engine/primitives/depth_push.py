@@ -19,7 +19,7 @@ from ..assumptions import Stated
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
-from ..rulelang import ONE_, Attr, G, Cat, Change, Do, If, Input, Let, Ref, Require, Str, Sub, Sum, SumGains
+from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..rulelang import semantics
 from .base import (MOVES_COORDINATES, POSITION_WISE, Dependence, Primitive, Sums, backward_sum,
                    gradient_formed, own_sum, same_axes)
@@ -90,14 +90,9 @@ class DepthPush(Gather, Primitive):
     # ----- theory ----------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
         "depth_push",
-        # the start plus the entries over depth, as a residual's stream plus its branches. A read's re-weighting sums the
-        # init entries coherently at every step, from the first (`depth_read.QUERY_UPDATE`: one query's update over its
-        # sources, an LLN sum whatever the blocks' cross-block coherence), and the read sees only the stack: so the
-        # entries' coherent init sum is bounded here, within the stack's scale, before the CLT depth bound
-        # (`residual.summed_share` reads that last requirement)
-        forward=Do(Require(Sub(Sum(SumGains(DEPTH, "aligned"), ENTRY), STACK),
-                           "{name}: the entries summed coherently over depth stay within the stack's start at init"),
-                   summed_forward(PUSHED)),
+        # the start plus the entries over depth, as a residual's stream plus its branches; a read's re-weighting of the
+        # init entries is its own change rule's, at the queries' actual logit change (`depth_read.DELTA`)
+        forward=summed_forward(PUSHED),
         # the entries' changes summed over the blocks with each channel's depth coherence; a stack change acted on by
         # the blocks' grown maps compounds through them (`residual.grown_response`)
         delta=Let("over_depth", SumGains(DEPTH, Str("depth_how")),

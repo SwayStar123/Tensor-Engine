@@ -80,13 +80,15 @@ def test_without_an_assertion_the_factor_is_undetermined_between_its_limits(case
         assert factor.ratio is None and factor.bounds == pytest.approx(tuple(ends), rel=1e-12), key
 
 
-def test_zero_query_attnres_and_prenorm_share_the_coherent_end():
-    """One function at init: every shared coefficient has the same L >> L* exponent. Below it the depth stack's queries
-    re-weight their sources coherently (one parameter's LLN sum, whatever rho), which pre-norm has no channel for."""
-    laws = {a: depth_factors(_derived(a), ADAM, L0, L).factors for a in (True, False)}
+@pytest.mark.parametrize("rho", (None, Fraction(0), Fraction(1, 7), Fraction(1)))
+def test_zero_query_attnres_and_prenorm_get_the_same_factors(rho):
+    """One function at init (research/depth_coherence identity control): every coefficient they share gets the same
+    factor at every rho."""
+    coherence = None if rho is None else RunCoherence(rho, 0)
+    laws = {a: depth_factors(_derived(a), ADAM, L0, L, coherence).factors for a in (True, False)}
     shared = laws[False].keys() & laws[True].keys()
-    assert {k for k, f in laws[False].items() if f.coherent} <= shared
-    assert {k: laws[True][k].coherent for k in shared} == {k: laws[False][k].coherent for k in shared}
+    assert {k for k, f in laws[False].items() if f.independent or f.coherent} <= shared
+    assert {k: laws[True][k] for k in shared} == {k: laws[False][k] for k in shared}
 
 
 def test_a_split_not_affine_in_the_sum_is_refused(case, monkeypatch):

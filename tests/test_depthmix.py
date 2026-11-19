@@ -222,10 +222,10 @@ def test_push_sums_the_blocks_changes_by_channel_into_the_stacks_state(monkeypat
 
 @pytest.mark.parametrize("tied", [False, True])
 def test_push_requires_the_entries_summed_over_depth_within_the_start(tied):
-    """At init the entries summed coherently over depth must stay within the stack's start (a read's re-weighting sums
-    them so, `depth_read.QUERY_UPDATE`), and as a residual's branches (`residual.summed_forward`): a CLT sum
-    (uncorrelated entries, `depth_push.UNCORRELATED`), or coherent where the writes are depth-tied. The stack keeps the
-    start's scale."""
+    """At init the entries are a residual's branches (`residual.summed_forward`): a CLT sum (uncorrelated entries,
+    `depth_push.UNCORRELATED`), or coherent where the writes are depth-tied, within the stack's start. A read's
+    re-weighting of them is its own change rule's (`depth_read.DELTA`), not a bound here. The stack keeps the start's
+    scale."""
     g, s, b, h = _small_stack()
     push = g.depth_push(s, b, "push").producer
     depth = s.producer.attrs["depth"]
@@ -233,9 +233,8 @@ def test_push_requires_the_entries_summed_over_depth_within_the_start(tied):
     ctx.assumptions = Assumptions(depth_tied=("push",) if tied else ())
     start, entry = Mono(), n(-1)
     assert rules.forward(push, [start, entry], None, ctx) == [start]
-    coherent = rules.aligned_gain(depth, rules.Coherence.ALIGNED)
-    summed = coherent if tied else rules.aligned_gain(depth, rules.Coherence.INDEPENDENT)
-    assert [e for e, _ in ctx.required] == [entry + coherent - start, entry + summed - start]
+    summed = rules.aligned_gain(depth, rules.Coherence.ALIGNED if tied else rules.Coherence.INDEPENDENT)
+    assert [e for e, _ in ctx.required] == [entry + summed - start]
 
 
 def test_the_reads_gradient_sums_over_its_copies_in_later_blocks():
