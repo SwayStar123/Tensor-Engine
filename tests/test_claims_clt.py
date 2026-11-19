@@ -309,8 +309,8 @@ def test_layered_energy_evaluator_matches_he_relu():
         assert energy["variance"] == pytest.approx(5 * layer, rel=1e-12, abs=1e-12)
 
 
-def _executed_statistics(width, shifted_tanh, *cases):
-    """Record `statistics(pre, post)` for each (input, seed count, statistics) case of the 3-layer SGD muP MLP.
+def _executed_statistics(width, shifted_tanh, cases, seeds, first_seed=0):
+    """Record `statistics(pre, post)` for each (input, statistics) case of the 3-layer SGD muP MLP.
     Inputs of the same extent run separately on one shipped initialization per seed. Seed 0 checks the Gaussian law,
     effective weight std 1/sqrt(fan_in), layer multiplication and activation on each input."""
     graph = Graph()
@@ -326,12 +326,10 @@ def _executed_statistics(width, shifted_tanh, *cases):
     shape = Shape({"input": cases[0][0].shape[-1], "width": 1, "output": 1}, {"width": width}, {})
     samples = [[] for _ in cases]
     with torch.random.fork_rng(), torch.no_grad():
-        for seed in range(max(seeds for _, seeds, _ in cases)):
+        for seed in range(first_seed, seeds):
             torch.manual_seed(seed)
             model = GraphModel(graph, derivation, rules, shape).to(DTYPE)
-            for (x, seeds, statistics), sample in zip(cases, samples):
-                if seed >= seeds:
-                    continue
+            for (x, statistics), sample in zip(cases, samples):
                 _, recorded = model(None, record=True, inputs={"x": x})
                 rows = len(x)
                 pre = [None] + [recorded[f"pre{k}"][0].reshape(rows, -1) for k in (1, 2, 3)]
@@ -409,7 +407,7 @@ def _centered_statistics(samples, width, targets):
             for sample in samples]
 
 
-def test_layered_clt_variances_match_the_executed_engine_mlp(scalar_input_cases):
+def test_layered_clt_variances_match_the_executed_engine_mlp():
     """Executed 2+tanh MLP against layered_energy_clt (l=1,2,3), layered_pseudolipschitz_clt (cos(t pre), hidden
     layers 2,3) and layered_joint_energy_statistic_clt's cross covariance d V_l (l=1,2). The variance control is on
     cos(t pre) only: the energy's propagated share d_(phi^2)^2 V is ~0.1% of V."""
@@ -422,7 +420,7 @@ def test_layered_clt_variances_match_the_executed_engine_mlp(scalar_input_cases)
     covariances = [(("energy", l), ("cos", l), targets["cos", l]["slope"] * targets["energy", l]["variance"])
                    for l in (1, 2)]
     _check_recursion(targets, [("cos", 1), ("cos", 2)], seeds,
-                     lambda: _centered_statistics(_scalar_input_statistics(scalar_input_cases)[_UNIT_INPUT],
+                     lambda: _centered_statistics(_shifted_tanh_case(_UNIT_INPUT, seeds),
                                                   width, targets), covariances=covariances)
 
 
@@ -435,7 +433,7 @@ def test_layered_energy_variance_propagates_through_the_executed_linear_chain():
         return {l: math.sqrt(width) * (float(post[l].square().mean()) - targets[l]["mean"]) for l in targets}
 
     x = torch.ones(1, 1, 1, dtype=DTYPE)
-    _check_recursion(targets, list(targets), seeds, lambda: _executed_statistics(width, False, (x, seeds, statistics))[0])
+    _check_recursion(targets, list(targets), seeds, lambda: _executed_statistics(width, False, [(x, statistics)], seeds)[0])
 
 
 def test_layered_gram_evaluator_matches_the_linear_chain():
@@ -509,44 +507,43 @@ def _gram_statistics(pre, post, width, names):
     return values
 
 
-@pytest.fixture(scope="module")
-def scalar_input_cases(request):
-    # Share only cases selected for this run so the fast test does not execute the slow inputs on its own.
-    cases = {}
-    for item in request.session.items:
-        if item.path != request.path:
-            continue
-        if item.obj is test_layered_clt_variances_match_the_executed_engine_mlp:
-            cases[_UNIT_INPUT] = (_SINGLE_INPUT_SEEDS, ())
-        elif item.obj is test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs:
-            inputs, names = item.callspec.params["inputs"], item.callspec.params["names"]
-            if len(inputs[0]) == 1:
-                cases[tuple(map(tuple, inputs))] = (_GRAM_SEEDS, names)
-    return tuple(cases.items())
+_LAYERED_GRAM_CASES = (
+    (MLP_GRAM_STATISTIC_JOINT_CLT, ((math.sqrt(2), 0.0), (0.6 * math.sqrt(2), 0.8 * math.sqrt(2))),
+     ("diff", "sum"), (("diff", 1), ("diff", 2)), (1, 2)),
+    # k > d0: singular input Gram, positive definite kernels above it
+    (MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH, ((1.0,), (-1.5,)), ("diff", "sum"), (("diff", 1), ("diff", 2)), (2,)),
+    # repeated input: every kernel singular, V != 0 from layer 1 (only the Hessian slope is defined)
+    (MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH, ((1.0,), (1.0,)), ("sum",), (("sum", 2),), (1, 2)),
+)
+_SCALAR_CASES = ((_UNIT_INPUT, ()),) + tuple((inputs, names) for _, inputs, names, _, _ in _LAYERED_GRAM_CASES
+                                          if len(inputs[0]) == 1)
 
 
 @cache
-def _scalar_input_statistics(cases):
+def _shifted_tanh_statistics(cases, seeds, first_seed=0):
     runs = []
-    for inputs, (seeds, names) in cases:
+    for inputs, names in cases:
         x = torch.tensor(inputs, dtype=DTYPE).unsqueeze(1)
         statistics = partial(_gram_statistics, width=_LAYERED_WIDTH, names=names) if names else _energy_statistics
-        runs.append((x, seeds, statistics))
-    readings = _executed_statistics(_LAYERED_WIDTH, True, *runs)
-    return {inputs: reading for (inputs, _), reading in zip(cases, readings)}
+        runs.append((x, statistics))
+    return _executed_statistics(_LAYERED_WIDTH, True, runs, seeds, first_seed)
+
+
+def _shifted_tanh_case(inputs, seeds, names=()):
+    """Read one case, sharing the first 4,000 scalar initializations and sampling any remaining seeds on demand."""
+    case = (inputs, names)
+    if case not in _SCALAR_CASES:
+        return _shifted_tanh_statistics((case,), seeds)[0]
+    shared = _shifted_tanh_statistics(_SCALAR_CASES, _GRAM_SEEDS)[_SCALAR_CASES.index(case)]
+    if seeds <= _GRAM_SEEDS:
+        return shared[:seeds]
+    tail, = _shifted_tanh_statistics((case,), seeds, first_seed=_GRAM_SEEDS)
+    return shared + tail
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("claim, inputs, names, controls, cross_layers", [
-    (MLP_GRAM_STATISTIC_JOINT_CLT, [[math.sqrt(2), 0.0], [0.6 * math.sqrt(2), 0.8 * math.sqrt(2)]],
-     ("diff", "sum"), (("diff", 1), ("diff", 2)), (1, 2)),
-    # k > d0: singular input Gram, positive definite kernels above it
-    (MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH, [[1.0], [-1.5]], ("diff", "sum"), (("diff", 1), ("diff", 2)), (2,)),
-    # repeated input: every kernel singular, V != 0 from layer 1 (only the Hessian slope is defined)
-    (MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH, [[1.0], [1.0]], ("sum",), (("sum", 2),), (1, 2)),
-])
-def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs(claim, inputs, names, controls, cross_layers,
-                                                                      scalar_input_cases):
+@pytest.mark.parametrize("claim, inputs, names, controls, cross_layers", _LAYERED_GRAM_CASES)
+def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs(claim, inputs, names, controls, cross_layers):
     """Two inputs through the executed 2+tanh MLP against the multi-input Gram CLT (l = 1, 2; the smooth claim with its
     Hessian slope): the Gram entries entering layers 2, 3, tests of the next preactivations whose variance has a large
     propagated share (the fresh-only ``controls`` must fail: cos(t(u_0 - u_1)), or cos(t(u_0 + u_1) / 2) for a repeated
@@ -555,7 +552,6 @@ def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs(claim, i
     entries have no control: their propagated share J V Jᵀ is ~0.1% for 2+tanh, as for the energy."""
     width, seeds = _LAYERED_WIDTH, _GRAM_SEEDS
     smooth = claim is MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH
-    x = torch.tensor(inputs, dtype=DTYPE).unsqueeze(1)
     tests = [_GRAM_TESTS[name][0] for name in names]
     slopes = {"derivatives": _TANH_DERIVATIVES, "test_hessians": [_GRAM_TESTS[name][1] for name in names]}
     targets, covariances = {}, []
@@ -571,15 +567,9 @@ def test_layered_gram_clt_matches_the_executed_engine_mlp_on_two_inputs(claim, i
         if l in cross_layers:
             covariances.append((("gram", l, 0, 1), ("sum", l), joint[1, 4 + names.index("sum")]))
 
-    def sample():
-        if x.shape[-1] == 1:
-            readings = _scalar_input_statistics(scalar_input_cases)[tuple(map(tuple, inputs))]
-        else:
-            statistics = partial(_gram_statistics, width=width, names=names)
-            readings, = _executed_statistics(width, True, (x, seeds, statistics))
-        return _centered_statistics(readings, width, targets)
-
-    _check_recursion(targets, list(controls), seeds, sample, covariances=covariances)
+    _check_recursion(targets, list(controls), seeds,
+                     lambda: _centered_statistics(_shifted_tanh_case(inputs, seeds, names), width, targets),
+                     covariances=covariances)
 
 
 def _executed_residual_statistics(width, seeds, statistics):

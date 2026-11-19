@@ -14,7 +14,7 @@ from __future__ import annotations
 import gc
 import math
 import statistics
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 import torch
@@ -30,7 +30,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp import finite, limits, updates
 from tensor_engine.model_zoo.models import dropout_mlp
-from tensor_engine.tp.program import LimitModel, Trace
+from tensor_engine.tp.program import LimitModel
 
 
 # ----- shared cases and assertions ------------------------------------------------------------------------------------
@@ -188,8 +188,9 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
     exponent where eps dominates the gradient makes the limit asymptotic only beyond any width a finite run reaches).
     ``gradients``: also compare each tensor's loss gradient (rows named ``"grad <tensor>"``). A value or gradient some
     limit seed refuses (`Trace.refused`) is not compared; every seed's statements and refusals are kept. Finite traces
-    are reduced to per-row mean squares one seed at a time. With ``gradient_row=(step, (tensor, layer))``, compare just
-    that gradient and release the rest of each limit trace before running the next seed."""
+    are reduced to per-row mean squares one seed at a time. ``gradient_row=(step, (tensor, layer))`` takes precedence
+    over ``gradients`` and compares only the specified gradient, omitting all value rows. Limit traces in this mode
+    discard other recorded rows before the next seed."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=("depth",))
     rules = parameterize(d, optimizer)
     traces = []
@@ -198,9 +199,9 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
                            sample=sample, seed=seed, base_eps=eps, **limit_kwargs).train(tokens, targets, steps, inputs)
         if gradient_row is not None:
             step, key = gradient_row
-            trace = Trace(grads=[{key: row[key]} if t == step and key in row else {}
-                                 for t, row in enumerate(trace.grads)],
-                          stated=trace.stated, refusals=trace.refusals, refused=trace.refused)
+            grads = [{key: row[key]} if t == step and key in row else {} for t, row in enumerate(trace.grads)]
+            trace = replace(trace, grads=grads, values=[], masks=[], updates=[], fluctuations={},
+                            zdot_raw_moment_standard_errors={})
             gc.collect()  # release cyclic model and tape objects before the next run
         traces.append(trace)
     out = Comparison(stated=list(dict.fromkeys(s for tr in traces for s in tr.stated)),
@@ -213,7 +214,6 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
             fin = finite.finite_trace(graph, d, rules, optimizer, base, {"width": float(r), **(other or {})}, tokens,
                                       targets, steps, base_depth=base_depth, base_lr=lr, base_eps=eps, seed=seed,
                                       inputs=inputs)
-            del fin["params"]
             if seed == 0:
                 row_sources = (("value", steps + 1 if gradient_row is None else 0, traces[0].values),
                                ("grad", steps if gradients or gradient_row is not None else 0, traces[0].grads))

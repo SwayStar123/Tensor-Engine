@@ -335,9 +335,8 @@ def _train_torch(ap: HeadsProgram, g, Ws, gauge, n, *, scores_only=False):
     and lr η/n, the embedding unchanged: init 1 and lr η n). The output projection is ONE matrix n x (H n) acting on the
     concatenated heads (`mergeH`, `woCat`). Returns per step: f, per head scores / weights / dP, the embedding outputs H_t
     and, at the end, the trained parameters. With `scores_only`, return just the scores after the last update."""
-    H, S, T = ap.H, ap.S, ap.T
+    H, T = ap.H, ap.T
     E0 = torch.stack([g[ap.idx[("emb", c)]] for c in range(ap.d)], 1)               # n x d
-    WO0 = torch.cat([Ws[h + 3 * H] for h in range(H)], 1)                              # n x (H n)
     v0 = g[ap.idx[("rd",)]]
     X = torch.tensor(ap.x, dtype=D)
     y = torch.tensor(ap.y, dtype=D)
@@ -348,39 +347,38 @@ def _train_torch(ap: HeadsProgram, g, Ws, gauge, n, *, scores_only=False):
         sw, sv, lrw, lrv = 1 / math.sqrt(n), 1 / n, ETA, ETA / n
         wm, vm = 1.0, 1.0
     params = ([E0.clone().requires_grad_()] + [(w * sw).requires_grad_() for w in Ws[:3 * H]]
-              + [(WO0 * sw).requires_grad_(), (v0 * sv).requires_grad_()])
-    del WO0
+              + [torch.cat(Ws[3 * H:4 * H], dim=1).mul_(sw).requires_grad_(), (v0 * sv).requires_grad_()])
     lrs = [ETA * n] + [lrw] * (3 * H + 1) + [lrv]
     out = []
     for t in range(T + 1):
         E, WZ, WO, v = params[0], params[1:1 + 3 * H], params[1 + 3 * H], params[2 + 3 * H]
-        if scores_only and t == T:
-            with torch.no_grad():
-                Hs = X @ E.T
-                return [_head_scores(Hs, WZ[h], WZ[H + h], wm, n)[0] for h in range(H)]
-        Hs = X @ E.T                                                                   # S x n
-        scs, Ps, As = [], [], []
-        for h in range(H):
-            sc = _head_scores(Hs, WZ[h], WZ[H + h], wm, n)
+        final_scores_only = scores_only and t == T
+        with torch.set_grad_enabled(not final_scores_only):
+            Hs = X @ E.T                                                               # S x n
+            scores = [_head_scores(Hs, WZ[h], WZ[H + h], wm, n) for h in range(H)]
+        if final_scores_only:
+            break
+        Ps, As = [], []
+        for h, sc in enumerate(scores):
             vv = Hs @ WZ[2 * H + h].T * wm
             P = causal_softmax(sc)
             P.retain_grad()
             As.append(attend(P, vv.unsqueeze(0))[0])
-            if not scores_only:
-                scs.append(sc.detach()[0].clone())
             Ps.append(P)
         Y = torch.cat(As, 1) @ WO.T * wm                                              # the concatenated heads
         f = (Y @ v) * vm
         loss = (0.5 * (f - y) ** 2).sum()
         grads = torch.autograd.grad(loss, params + Ps)
         if not scores_only:
+            scs = [sc.detach()[0].clone() for sc in scores]
             out.append(dict(f=f.detach().clone(), sc=scs, P=[P.detach()[0].clone() for P in Ps],
                             dP=[gr[0].clone() for gr in grads[len(params):]], H=Hs.detach().clone()))
         if t < T:
             with torch.no_grad():
                 for prm, gr, lr in zip(params, grads, lrs):
                     prm -= lr * gr
-        del grads
+    if scores_only:
+        return [sc[0] for sc in scores]
     final = dict(E=params[0].detach(), WZ=[[(params[1 + k * H + h] / sw).detach() for h in range(H)] for k in range(3)],
                  WO=(params[1 + 3 * H] / sw).detach(), v=(params[2 + 3 * H] / sv).detach())
     return out, final

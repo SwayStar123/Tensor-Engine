@@ -2104,7 +2104,8 @@ def test_mono_route_scales_recorded_count_and_refuses_growing_width_limit():
 @pytest.mark.parametrize("normalize, optimizer", [(True, MUON), (False, ADAM)], ids=["renormalised-muon", "raw-adam"])
 def test_feature_softmax_limit(normalize, optimizer):
     """A router's probabilities over a fixed number of experts, renormalised over the selection or read raw. Read raw,
-    the selected weights carry the logits' r^-1/2 fluctuation. After a step, the selection reads untracked router noise
+    the selected weights carry the logits' r^-1/2 fluctuation, a finite-width correction whose measured error halves
+    from r = 8 to 32, so the raw-adam comparison uses r = 32. After a step, the selection reads untracked router noise
     and the limit refuses it (`select.UNTRACKED`). The renormalised case also checks convergence between widths."""
     from tensor_engine.primitives.route import moe_block
     tokens, targets, _ = data(positions=8)

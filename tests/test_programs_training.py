@@ -34,6 +34,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import mlp
 from tests.cached import cache
+from tests.gaussian_blocks import randn_blocks
 from .quadrature import normal_grid
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
@@ -195,14 +196,14 @@ def test_tp4_limit_by_monte_carlo_matches_quadrature():
     f_q, _ = _limit("tanh")
     chi0, c = -Y, _gram(XI, XI_BAR)
     g = torch.Generator().manual_seed(7)
-    # Contiguous float64 CPU normals are drawn in blocks of 16 entries, aligned at each chunk boundary.
-    k, chunk = 4_000_000, 250_000
+    k = 4_000_000
     total = total_sq = 0.0
     cross = torch.zeros(3, 3, dtype=D)
     # (Z^h, Z^h̄) realised as in the Lean statement: rows r ~ N(0, I_(d+1)), Z^h = hrow ξ r, Z^v = vrow r
-    for start in range(0, k, chunk):
-        r = torch.randn(min(chunk, k - start), D_IN + 1, generator=g, dtype=D)
-        zh, zhb, zv = r[:, :D_IN] @ XI / math.sqrt(D_IN), r[:, :D_IN] @ XI_BAR / math.sqrt(D_IN), r[:, D_IN]
+    for r in randn_blocks(k, (D_IN + 1,), 250_000, g, D):
+        zh = r[:, :D_IN] @ XI / math.sqrt(D_IN)
+        zhb = r[:, :D_IN] @ XI_BAR / math.sqrt(D_IN)
+        zv = r[:, D_IN]
         integrand = (zv - ETA * chi0 * torch.tanh(zh)) * torch.tanh(zhb - ETA * chi0 * c * zv * _dphi("tanh", zh))
         total += float(integrand.sum())
         total_sq += float(integrand.square().sum())

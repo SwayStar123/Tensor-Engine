@@ -371,7 +371,7 @@ def _head_weights(q, k, tau):
 
 @pytest.mark.parametrize("dh,tau", [(3, 1.5), (4, 0.7)])
 def test_attention_witness_matches_limit(dh, tau):
-    m = 2500
+    m = 4000
     g = gen(11)
     # deterministic orthogonal inputs x_p = sqrt(dh) e_p repeated in every block, linear factor 1/sqrt(m dh)
     x = torch.zeros(2, m, dh, dtype=D)
@@ -1158,12 +1158,12 @@ def test_moe_topk_selection_frequency():
     probability (k/N by exchangeability; Lean proves only that it is strictly between 0 and 1), the dense mixture (k = N)
     gives 1, and per-group statistics of the routed layer (the routed output energy, the output energy y_0²) match the
     one-group Gaussian expectation with iid N(0, 1) logits and pre-activations (the limit row of `bell_router`)."""
-    ds, df, N, k, m = 2, 2, 4, 2, 1500
+    ds, df, N, k, m = 2, 2, 4, 2, 3000
     sel, ghat, _ = _topk_groups(ds, df, N, k, m, gen(201))
     freq = sel[:, 0].mean().item()
     assert abs(freq - k / N) < 5 * math.sqrt(k / N * (1 - k / N) / m)
     assert 0 < freq < 1
-    sel_dense, _, _ = _topk_groups(ds, df, N, N, 4, gen(202), project_down=False)
+    sel_dense, _, _ = _topk_groups(ds, df, N, N, 200, gen(202), project_down=False)
     assert sel_dense[:, 0].mean().item() == 1.0
     # Gaussian one-group limit
     z = torch.randn(400000, N, generator=gen(203), dtype=D)
@@ -1176,7 +1176,7 @@ def test_moe_topk_selection_frequency():
     assert abs(stat.mean().item() - lim_routed.mean().item()) < 5 * se
     # output energy: E y_0^2 -> E[sum_e gate_e^2] E[tanh(u)^2] / N
     lim_y = (zgate ** 2).sum(-1).mean().item() * (torch.tanh(w) ** 2).mean().item() / N
-    ys = [(_topk_groups(ds, df, N, k, 1000, gen(210 + s))[2][:, 0] ** 2).mean().item() for s in range(4)]
+    ys = [(_topk_groups(ds, df, N, k, 1500, gen(210 + s))[2][:, 0] ** 2).mean().item() for s in range(4)]
     assert np.mean(ys) == pytest.approx(lim_y, rel=0.1)
 
 
