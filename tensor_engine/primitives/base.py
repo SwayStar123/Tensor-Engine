@@ -239,8 +239,7 @@ class UnsupportedFirstStepError(FirstStepRefused):
 
 
 class GatedStatistic(UnsupportedFirstStepError):
-    """A normalisation's statistic carries per-use factors (`Stat.gated`): `step_constants` conditions on their latent
-    (`latent`) upstream of ``op`` instead."""
+    """A first-step read requires conditioning on per-use factors upstream of the op."""
 
     def __init__(self, kind: str, op, reason: str | None):
         super().__init__(kind, op, reason)
@@ -659,6 +658,7 @@ class Primitive:
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
     first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
+    first_step_requires_lost: bool = False  # underived adjoint probes cannot be read as uncorrelated here
     # how its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`): CARRIES
     # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
     # sets each input's); None: a profiled gradient is refused

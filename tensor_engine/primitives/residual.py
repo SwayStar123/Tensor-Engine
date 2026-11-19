@@ -74,6 +74,7 @@ class _DerivedScales(dict):
 
 
 class Residual(Primitive):
+    first_step_requires_lost = True
     kind = "residual"
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
     sums = Sums.DECLARED
@@ -436,7 +437,7 @@ class Residual(Primitive):
         def backward(g):
             stored = g.lost is not None and g.lost.stored
             along = g.along if stored else None if structured(g.along) else INDEPENDENT
-            stream_grad, branch_grad = summand_gradients(replace(g, along=along), projections, sc,
+            stream_grad, branch_grad = summand_gradients(op, replace(g, along=along), projections, sc,
                                                         op.inputs[:1], op.inputs[1:], values=(xs[0], branch))
             return stream_grad, scaled(branch_grad, a if stored else abs(a))
 

@@ -60,7 +60,7 @@ ORTHOGONAL_VALUE_PROBES = Stated(
     "orthogonal weighted-sum probes",
     "For independent Gaussian value rows, conditioning on the weighted sum leaves a residual orthogonal to the "
     "unit weights. The weight VJP reads that residual independently of the cotangent and the directed component "
-    "at the sum's mean power. Fixed source rows with vanishing logits use uniform weights in the probe map.")
+    "at the sum's mean power.")
 
 
 def _streamed(op, xs) -> bool:
@@ -310,6 +310,7 @@ def mix(weights, values):
 
 
 class Mix(Primitive):
+    first_step_requires_lost = True
     kind = "mix"
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS)
@@ -589,6 +590,7 @@ class Mix(Primitive):
         from ..step_constants import StepRule, _undeclared, product_stat, scaled, shared_factor_of, varies
         from ..use_kernels import Uses
         from . import of
+        from .base import GatedStatistic
         if op.attrs.get("keys") is not None:
             raise FirstStepRefused("first-step coefficients of mix over pair values: the weights are shared over the keys")
         if _streamed(op, xs):
@@ -638,16 +640,21 @@ class Mix(Primitive):
                        and sc.ctx.init_law == InitLaw.GAUSSIAN and provenance.private_draw(value_op, sc.provenance)
                        and provenance.unread_by(op.inputs[0], value_op.param.name, sc.provenance))
         orthogonal = (mapped and centred and directed_weights and not fixed_dims(op.output.dims)
-                      and independent and (not source_axes or fixed_over and uniform and lost.supported(n)))
+                      and independent)
 
         def backward(g):
             moments = g.lost
             directed = lost.only_if_empty(moments) is None
-            if directed_weights and directed and (not orthogonal or moments is None or moments.own_only
+            if directed_weights and directed and (not orthogonal or moments is None or moments.own_only or moments.own_base_delta
                                                   or moments.stored or moments.psi.shape[1:] != (1, 1)):
                 reason = g.lost_reason or ("the value-probe Gram is underived" if not orthogonal else "missing row moments")
                 raise UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: a gradient whose lost directions "
                                                 f"for the weighted sum are not derived ({reason})")
+            if directed_weights and directed and fixed_over:
+                raise GatedStatistic(self.kind, op, "lost directions for the weighted sum are not derived "
+                                                    "with unconditioned weights")
+            if directed and (not directed_weights or source_axes):
+                raise UnsupportedFirstStepError(self.kind, op, "lost directions for the weighted sum are not derived")
             shared = tuple(s.remap(rest_map, source_axes) for s in g.shared_scale) if mapped else ()
             dw = product_stat(sc, op.inputs[0], g, x, rest, shared=shared + value_scale, summed=summed, axis_map=axis_map)
             dx = product_stat(sc, op.inputs[1], g, w, shared=shared + weight_scale)
@@ -664,16 +671,8 @@ class Mix(Primitive):
                 gain = x.rms * math.sqrt(rest)
                 dw = scaled(dw, gain * math.sqrt(variance) / dw.rms if dw.rms else 0.0)
                 dw_lost = lost.scaled(moments, gain)
-                if fixed_over:
-                    directions = np.full((n, 1), 1 / math.sqrt(n))
-                    dw_lost = replace(lost.transformed(dw_lost, lambda a: a * directions), stored=True)
-                    cov = g.rms ** 2 * np.eye(n) + (g.base_ms - g.rms ** 2) * (directions @ directions.T)
-                    dw = replace(dw, along=Along(0.0, cov / base) if n > 1 else INDEPENDENT)
-                    dx_lost = lost.mapped(moments, np.full((n, 1), w.rms), directions)
-                    dx = replace(dx, along=Along(0.0, np.ones((n, n))) if n > 1 else INDEPENDENT)
-                else:
-                    dx_lost = replace(lost.scaled(moments, w.rms), own_only=True)
-                dw_lost = replace(dw_lost, deficit=np.full((n, n) if fixed_over else (1, 1), gain ** 2 * removed))
+                dx_lost = replace(lost.scaled(moments, w.rms), own_only=True)
+                dw_lost = replace(dw_lost, deficit=np.array([[gain ** 2 * removed]]))
                 dw = replace(dw, lost=dw_lost, lost_reason=None)
                 dx = replace(dx, lost=dx_lost, lost_reason=None)
             return scaled(dw, abs(s)), scaled(dx, abs(s))
@@ -683,7 +682,7 @@ class Mix(Primitive):
         return StepRule(backward,
                         abs_mean=abs(s) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
                         uses=out, gated=True if fixed_over and varies(w) and not uniform else None,
-                        random_gram=x.random_gram, structured=True, fixed_directions=orthogonal and fixed_over,
+                        random_gram=x.random_gram, structured=True,
                         along=INDEPENDENT if centred else _undeclared(xs))
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------

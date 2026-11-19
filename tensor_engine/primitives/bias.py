@@ -303,7 +303,7 @@ class Bias(Primitive):
         # read as `add` reads a sum); entries independent along fixed axes where x's are, x's mean diluted
         b = Stat(abs(std), 1.0, uses=sc.constant_uses(positions), positions=positions)
         projections = summand_projections([(xs[0].along, xs[0].rms), (Along(0.0), abs(std))])
-        return StepRule(lambda g: summand_gradients(g, projections, sc, op.inputs, (op,), values=(xs[0], b))[:1],
+        return StepRule(lambda g: summand_gradients(op, g, projections, sc, op.inputs, (op,), values=(xs[0], b))[:1],
                         gradient=gradient, fixed_directions=True,
                         kurt=sum_kurtosis(xs[0], b), uses=mix_uses(sc, [(xs[0], xs[0].rms ** 2), (b, std ** 2)]),
                         structured=True, along=_random_bias_along(op, xs[0], std, ctx),

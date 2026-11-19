@@ -16,11 +16,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import torch
-from scipy.special import hyp2f1
+from scipy.integrate import quad
+from scipy.special import expit, hyp2f1
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.along import Along, of_second
+from tensor_engine.along import Along, of_second, summand_projections
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE
 from tensor_engine.init_law import InitLaw
@@ -34,7 +35,8 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
-from tensor_engine.step_constants import (GAUSSIAN_ROWS, LOSS_HIT_UNIFORM, SCALED_ROWS, GradientLaw, PointMass, SharedScale, Stat,
+from tensor_engine.step_constants import (GAUSSIAN_ROWS, LOSS_HIT_UNIFORM, LOST_DIRECTIONS_DROPPED, SCALED_ROWS,
+                                           GradientLaw, PointMass, SharedScale, Stat,
                                            StepContext, _total, dense_columns, step_constants)
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tensor_engine.torch_ops import Context, act, sinkhorn
@@ -757,7 +759,7 @@ def test_a_fixed_jacobian_carries_the_coefficients_of_a_projected_cotangent():
     g = Stat(math.sqrt(1 - moments.removed_ms), along=Along(0.0), lost=moments)
     jacobian = np.array([[1.0, 0.5], [-0.5, 2.0]])
     op = SimpleNamespace(kind="test")
-    g = latent_module.fixed_lost(op, g, unit)
+    g = latent_module.fixed_lost(op, g, unit, _local({}))
     cotangent = latent_module._cotangent(op, g, len(unit))
     projected = latent_module._project_cotangent(op, cotangent, jacobian, None)
     out = latent_module._through(g, cotangent, jacobian, *projected)
@@ -793,33 +795,108 @@ def test_a_sum_without_freshness_refuses_uncorrelated_summands_that_share_source
         return PRIMITIVES["add"].first_step(op, [base, base], None, sc).backward(g)
 
     # The shared sum is sqrt(2) u. Projecting twice onto summands would report 3/4 instead of zero along u.
-    for branch in split(shared):
-        assert branch.lost is None
-        assert "freshness" in branch.lost_reason
+    with pytest.raises(UnsupportedFirstStepError, match="shared summands.*freshness"):
+        split(shared)
     for branch in split(fresh):
         assert directed(branch.lost, one, one).item() == pytest.approx(0.5)
 
 
-def test_a_regroup_splits_one_probe_into_orthogonal_equal_power_rows():
+def test_an_affine_offset_does_not_supply_summand_freshness():
     g = Graph()
-    heads, channels, width = g.dim("heads", width=1), g.dim("channels", base_size=2), g.dim("width", width=1)
-    x = g.input("x", (heads, channels), encoding="dense")
-    y = g.reshape(x, (width,), "regroup")
-    sc = _local({heads: 8, channels: 2, width: 16})
-    base = Stat(1.0, along=Along(0.0))
+    d = g.dim("d", width=1)
+    scalar = g.dim("scalar", base_size=1)
+    x = g.input("x", d, encoding="dense")
+    draw = g.linear(x, d, "draw")
+    a = g.offset(draw, "shifted", value=1.0)
+    shifted_sum = g.add(draw, g.offset(g.zero(x), "one", value=1.0), "shifted_sum")
+    zero_shift = g.offset(draw, "zero_shift", value=0.0)
+    seed = g.zero(g.input("seed", scalar, encoding="dense"))
+    b = g.expand(g.bias(seed, "bias", zero_init=False), (d,), "broadcast", new=())
+    y = g.add(a, b, "sum")
+    prov = provenance.init_provenance(g)
+    assert provenance.fresh_sum(((draw,), (b,)), prov, InitLaw.GAUSSIAN)
+    assert provenance.fresh_sum(((zero_shift,), (b,)), prov, InitLaw.GAUSSIAN)
+    assert not provenance.fresh_sum(((a,), (b,)), prov, InitLaw.GAUSSIAN)
+    assert not provenance.fresh_sum(((shifted_sum,), (b,)), prov, InitLaw.GAUSSIAN)
+    delta = 0.01
+    parts = [(Along(1 / math.sqrt(2)), math.sqrt(2)), (Along(0.0), delta)]
+    assert summand_projections(parts)[1] == pytest.approx(delta ** 2 / (2 + delta ** 2))
+    row = np.tile([-1.0, 1.0], 32) + 1.0 + delta  # condition on S = 1
+    exact = row.mean() ** 2 / np.square(row).mean()
+    assert exact == pytest.approx((1 + delta) ** 2 / (1 + (1 + delta) ** 2))
+    assert exact > 0.5
+
+    sc = _local({d: len(row)})
+    sc.provenance = prov
     one = np.ones((1, 1))
-    t = 0.6
-    moments = Projection(Lost(), one, one, one).normalised(t, 16, ("norm", 0))
-    incoming = dataclasses.replace(base, rms=math.sqrt(1 - moments.removed_ms), lost=moments)
-    (dx,) = _back(y, [base], incoming, sc)
-    eye = np.eye(2)
-    probe = eye.ravel() / math.sqrt(2)
-    expected = np.eye(4) - t * (2 - t) * np.outer(probe, probe)
-    np.testing.assert_allclose(directed(dx.lost, eye, eye).reshape(4, 4), expected)
-    assert dx.rms == incoming.rms and dx.base_ms == incoming.base_ms
-    correlated = dataclasses.replace(base, along=Along(0.0, np.ones((2, 2))))
-    (unknown,) = _back(y, [correlated], incoming, sc)
-    assert unknown.lost is None and "does not map the fixed rows" in unknown.lost_reason
+    radial = Projection(Lost(), one, one, one).normalised(1.0, len(row), ("norm", 0))
+    g_out = Stat(math.sqrt(1 - radial.removed_ms), along=Along(0.0), lost=radial)
+    da, db = _back(y, [Stat(rms, along=along) for along, rms in parts], g_out, sc)
+    assert da.lost.empty and db.lost.empty
+    assert da.rms == db.rms == g_out.rms
+    assert any(s.name == LOST_DIRECTIONS_DROPPED.name and "add at sum: summand freshness" in s.statement
+               for s in sc.stated)
+
+
+def test_a_regroup_states_that_its_unmapped_probe_is_dropped():
+    g = Graph()
+    ids, vocab = g.dim("ids"), g.dim("vocab")
+    heads, channels = g.dim("heads", width=1), g.dim("channels")
+    width = g.dim("width", width=1)
+    x = g.linear(g.input("ids", ids), (heads, channels), "map")
+    y = g.reshape(x, (width,), "regroup")
+    g.loss(g.linear(g.norm(y, "norm", gain=False, eps=0.25), vocab, "head"))
+    model = _fixed_model(g, {"ids": 8, "vocab": 8, "heads": 8, "channels": 2, "width": 16})
+    result = step_constants(model, SGD, betas=DEFAULT_BETAS)
+    statements = [s.statement for s in result.stated if s.name == LOST_DIRECTIONS_DROPPED.name]
+    assert any(s.startswith(LOST_DIRECTIONS_DROPPED.statement)
+               and "reshape at regroup: the reshape does not map the fixed rows" in s for s in statements)
+    assert result.backward[x.name][0] == result.backward[y.name][0] > 0.0
+
+
+def test_silu_adjoint_uses_the_gaussian_own_row_variance():
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    x = graph.input("x", d, encoding="dense")
+    y = graph.act(x, "silu", name="silu")
+    norm = graph.norm(y, "norm", gain=False, eps=0.0)
+    sc = _local({d: 64})
+    r = 0.05
+
+    def mean(f):
+        return quad(lambda z: f(z) * math.exp(-z * z / 2) / math.sqrt(2 * math.pi), -12, 12)[0]
+
+    def derivative(z):
+        p = expit(r * z)
+        return p + r * z * p * (1 - p)
+
+    y_ms = mean(lambda z: (r * z * expit(r * z)) ** 2)
+    overlap = mean(lambda z: z * r * z * expit(r * z) * derivative(z)) / math.sqrt(y_ms)
+    expected = mean(lambda z: (z * derivative(z)) ** 2) - overlap ** 2
+    assert mean(lambda z: derivative(z) ** 2) - overlap ** 2 < 0 < expected
+    (dy,) = _back(norm, [Stat(math.sqrt(y_ms))], Stat(1.0, along=Along(0.0)), sc)
+    (dx,) = _back(y, [Stat(r, row=GAUSSIAN_ROWS, along=Along(0.0))], dy, sc)
+    one = np.ones((1, 1))
+    assert (y_ms * directed(dx.lost, dx.base_ms * one, one)).item() == pytest.approx(expected)
+
+
+def test_conditioned_mix_uses_the_base_shape_softmax_weights_for_the_probe():
+    g = Graph()
+    n, d = g.dim("n"), g.dim("d", width=1)
+    logits = g.input("logits", n, encoding="dense")
+    weights = g.feature_softmax(logits, n, "weights")
+    y = g.mix(weights, g.input("values", (n, d), encoding="dense"), n, "mix")
+    width = 64
+    sc = _local({n: 2, d: width})
+    normal = Stat(1.0, along=Along(0.0))
+    p = np.array([0.75, 0.25])
+    one = np.ones((1, 1))
+    radial = Projection(Lost(), one, one, one).normalised(1.0, width, ("norm", 0))
+    incoming = dataclasses.replace(normal, rms=math.sqrt(1 - radial.removed_ms), lost=radial)
+    dp, _ = _back(y, [valued(p, normal, sc, (n,)), normal], incoming, sc)
+    (dl,) = _latent_rule(weights, [np.log(p)], sc).backward(dp)
+    probe = 3 * np.array([1.0, -1.0]) / (8 * math.sqrt(10))
+    np.testing.assert_allclose(dl.lost.deficit / width, np.outer(probe, probe))
 
 
 def test_relu_preserves_the_own_row_read_and_refuses_reexpression():
@@ -1008,18 +1085,15 @@ def test_copies_through_an_undeclared_op_are_refused_at_a_read_of_the_streams(th
         _step(g, ADAM)
 
 
-@pytest.mark.parametrize(("downstream_norm", "reason"), [
-    (False, "input entries may be correlated along fixed axes.*not entrywise"),
-    (True, r"op kind 'norm'.*joined.*are not derived \(the Gaussian sum does not transport lost directions\)"),
-])
-def test_copies_through_a_concat_are_refused_at_the_first_unsupported_read(downstream_norm, reason):
+@pytest.mark.parametrize("downstream_norm", [False, True])
+def test_copies_through_a_concat_refuse_a_non_entrywise_step(downstream_norm):
     g = Graph()
     vocab, d, n, kept = _undeclared_copies(g, "concat")
     read = g.linear(g.norm(kept, "xh", gain=False), d, "W_read")
     if downstream_norm:
         read = g.norm(read, "ln", gain=False)
     g.loss(g.linear(read, vocab, "head"))
-    with pytest.raises(UnsupportedFirstStepError, match=reason):
+    with pytest.raises(UnsupportedFirstStepError, match="input entries may be correlated along fixed axes.*not entrywise"):
         _step(g, MUON)
 
 
@@ -1117,8 +1191,7 @@ REFUSED_GATED = {**{case: POSITIVE for case in ("written_tanh", "written_tanh_tw
                                                 "lin_read", "gqa_growing", "parallel_block",
                                                 *(f"written_tanh_{op}" for op in THROUGH))},
                  "written_tanh_biased": "a random draw shared by every use",
-                 **{case: LOST_DIRECTIONS for case in ("gelu_read", "nested_sum", "nested_sum_negative",
-                                                       "shifted_read", "shifted_read_negative")},
+                 **{case: LOST_DIRECTIONS for case in ("nested_sum", "nested_sum_negative")},
                  "relu_read": r"its entries have an atom"}
 
 
@@ -1140,6 +1213,14 @@ def test_a_statistic_of_per_use_factors_outside_the_latent_is_refused(case):
     for name in ("sgd", "adam"):
         with pytest.raises(UnsupportedFirstStepError, match=REFUSED_GATED[case]):
             _predict(case, name)
+
+
+@pytest.mark.parametrize(("case", "site"), [("gelu_read", "act at post"), ("shifted_read", "offset at shift"),
+                                            ("shifted_read_negative", "offset at shift")])
+def test_an_underived_transport_after_a_conditioned_read_is_stated(case, site):
+    result = _predict(case, "adam")
+    assert LATENT_QUADRATURE in result.stated
+    assert any(s.name == LOST_DIRECTIONS_DROPPED.name and site in s.statement for s in result.stated)
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])

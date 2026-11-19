@@ -14,6 +14,7 @@ from .dependence import pointwise
 
 
 class Add(Primitive):
+    first_step_requires_lost = True
     kind = "add"
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     flip_sum = True
@@ -147,7 +148,7 @@ class Add(Primitive):
         projections = summand_projections(parts)
 
         def backward(g):                                    # claims.ADD_BACKWARD
-            return summand_gradients(g, projections, sc, op.inputs[:1], op.inputs[1:], values=xs)
+            return summand_gradients(op, g, projections, sc, op.inputs[:1], op.inputs[1:], values=xs)
         scales = summand_scales(sc.ctx, [x.name for x in op.inputs]) if any(x.random_gram for x in xs) else None
         return StepRule(backward, kurt=sum_kurtosis(xs[0], xs[1]), uses=uses, structured=True, fixed_directions=True,
                         along=along, rms=rms,

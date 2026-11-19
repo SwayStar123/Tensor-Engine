@@ -31,12 +31,6 @@ from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 
 
-FIXED_OUTPUT_PROBES = Stated(
-    "fixed-output linear probes",
-    "The growing input gradient of a fixed-output linear map uses independent probes, omitting constraints imposed "
-    "on the output cotangent, such as orthogonality to a normalised output.")
-
-
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
 STRUCTURE, RANK, ROUTED = Str("structure"), Var("rank"), Var("routed_output")
 _USED_FAN_IN = If(Flag("transpose"), Var("param_fan_out"), Var("param_fan_in"))   # the fans as used (a tied head transposed)
@@ -654,7 +648,6 @@ class Linear(Primitive):
         summed = range(prefix, len(op.output.dims))
         axis_map = tuple((i, i) for i in range(prefix))
         new_axes = tuple(i for i, d in enumerate(op.inputs[0].dims) if i >= prefix and not d.size.powers)
-        fixed_output = not any(d.size.powers for d in op.output.dims)
         carries_rows = bool(summed_side(op) and p.out_dims and not fixed_dims(summed_side(op))
                             and not fixed_dims(p.out_dims))
         fixed_rows = fixed_size(op.inputs[0].dims, ctx)
@@ -672,11 +665,7 @@ class Linear(Primitive):
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
             mixed = mixed_gaussian(sc, op.inputs[0], g, alpha2 * g.rms ** 2, fan_in,
                                    orthogonal_rows, summed=summed, axis_map=axis_map, new_axes=new_axes)
-            if fixed_output:
-                mixed = replace(mixed, lost=lost.Lost())
-                if any(d.size.powers for d in op.inputs[0].dims) and sc.reads(op.inputs[0], mixed):
-                    sc.state(FIXED_OUTPUT_PROBES)
-            elif summing_rows and independent and g.lost is not None and g.lost.flat:
+            if summing_rows and independent and g.lost is not None and g.lost.flat:
                 moments = replace(lost.scaled(g.lost, math.sqrt(alpha2)), own_only=False, flat=False)
                 mixed = replace(mixed, lost=moments, lost_reason=None)
             elif carries_rows:
@@ -693,7 +682,8 @@ class Linear(Primitive):
                         mixed = replace(mixed, lost=None, lost_reason="too many fixed rows for the linear adjoint")
                 elif p.tied and g.lost is not None and not g.lost.empty:
                     mixed = replace(mixed, lost_reason="a tied linear weight can enter later probes")
-            elif (summing_rows and independent and g.lost is not None and not g.lost.empty and not g.lost.stored
+            elif (summing_rows and independent and g.lost is not None and not g.lost.empty and not g.lost.own_only
+                  and not g.lost.stored
                   and g.lost.psi.shape[1] == fixed_size(p.out_dims, ctx)):
                 moments = lost.sum_independent(g.lost)
                 mixed = mixed.with_lost(lost.scaled(moments, math.sqrt(alpha2)), "the linear adjoint has no row map")

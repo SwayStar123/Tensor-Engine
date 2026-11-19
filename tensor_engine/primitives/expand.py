@@ -23,6 +23,7 @@ from .dependence import Gather
 
 
 class Expand(Gather, Primitive):
+    first_step_requires_lost = True
     kind = "expand"
     sums = Sums.DECLARED
     equivariant = True
@@ -219,7 +220,7 @@ class Expand(Gather, Primitive):
                 moments = lost.Lost()
             elif fixed_copies and g.lost is not None and not g.lost.empty and not coherent:
                 gather = (np.arange(size)[:, None] == entries[:, 0]).astype(float)
-                moments = lost.mapped(g.lost, gather, gather)
+                moments = lost.mapped(g.lost, gather, None if g.lost.stored else gather)
                 if moments is not None:
                     base = g.base_ms * (out.rms / g.rms) ** 2
                     removed = moments.removed_ms
@@ -267,7 +268,7 @@ def _projected(op, g, values, entries, size: int, copies: float):
     """Read the gradient against the constant direction in each row, then sum fixed copies."""
     from ..along import cancelled, of_second
     from ..lost import Lost, row_terms, stored, supported
-    if (g.lost is None or g.lost.own_only or g.along is None or entries is None
+    if (g.lost is None or g.lost.own_only or g.lost.own_base_delta or g.lost.stored or g.along is None or entries is None
             or entries.shape[1] != 1 or not supported(len(entries))):
         raise UnsupportedFirstStepError(op.kind, op, "a gradient whose lost directions for the sum over growing "
                                         f"copies are not derived ({g.lost_reason or 'missing constant-probe moments'})")

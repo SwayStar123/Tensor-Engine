@@ -184,7 +184,7 @@ class Latent:
                 gradient = _broadcast_gradient(op, gradient, jacobian, value, sc)
 
         def backward(g: Stat) -> tuple[Stat, ...]:
-            g = fixed_lost(op, g, value)
+            g = fixed_lost(op, g, value, sc)
             cotangent = _cotangent(op, g, len(value))
             return tuple(_through(g, cotangent, j, *_project_cotangent(op, cotangent, j, j0),
                                   shared_scale=g.shared_scale if g.shared_scale and t.dims == op.output.dims
@@ -194,15 +194,17 @@ class Latent:
                         structured=True, fixed_directions=True), stat
 
 
-def fixed_lost(op, g: Stat, value: np.ndarray) -> Stat:
+def fixed_lost(op, g: Stat, value: np.ndarray, sc: StepContext) -> Stat:
     """Use the realised row to express a whole-row coefficient in stored coordinates."""
     moments = g.lost
     if moments is None or moments.empty or moments.stored:
         return g
+    from .primitives import of
     from .primitives.base import UnsupportedFirstStepError
 
     norm = np.linalg.norm(value)
-    if moments.psi.shape[1:] == (1, 1) and norm and not moments.own_only and lost.supported(len(value)):
+    if (moments.psi.shape[1:] == (1, 1) and norm and not moments.own_only and not moments.own_base_delta
+            and lost.supported(len(value))):
         one = np.ones((1, 1))
         cross, square = lost.row_terms(moments, one)
         deficit = (2 * cross - square).item() / len(value)
@@ -211,8 +213,10 @@ def fixed_lost(op, g: Stat, value: np.ndarray) -> Stat:
             unit = (value / norm)[:, None]
             lifted = lost.transformed(moments, lambda a: a * unit)
             return replace(g, lost=replace(lifted, deficit=deficit * len(value) * (unit @ unit.T), stored=True))
-    raise UnsupportedFirstStepError(op.kind, op, "a fixed cotangent whose lost directions are not derived in its "
-                                    "stored coordinates")
+    reason = "a fixed cotangent whose lost directions are not derived in its stored coordinates"
+    if of(op).first_step_requires_lost:
+        raise UnsupportedFirstStepError(op.kind, op, reason)
+    return sc.drop_lost(op, g, reason)
 
 
 def _cotangent(op, g: Stat, size: int) -> np.ndarray:
@@ -236,7 +240,7 @@ def _broadcast_gradient(op, gradient, jacobian: np.ndarray, value: np.ndarray, s
         uses = sc.uses(op, x)
         # The executor's parameter Jacobian already includes the forward multiplier and the input.
         j = jacobian / (abs(base.multiplier) * x.rms or 1.0)
-        g = fixed_lost(op, g, value)
+        g = fixed_lost(op, g, value, sc)
         cotangent = _cotangent(op, g, len(j))
         delta = _through(g, cotangent, j, *_project_cotangent(op, cotangent, j, None))
         return replace(base, delta=delta, x=x, uses=uses, columns=dense_columns(1, uses, x), output_signal=False)
@@ -400,7 +404,7 @@ def _probe(instances, ctx, compose: Callable, refused):
     gated, error = [], refused
     while True:
         if any(error.op is g for g in gated):
-            raise UnsupportedFirstStepError("norm", None, "per-use factors that are not functions of the latent's "
+            raise UnsupportedFirstStepError(error.op.kind, None, "per-use factors that are not functions of the latent's "
                                             f"fixed-size Gaussian sources ({error})") from error
         gated.append(error.op)
         probe = sources(instances, ctx, gated)

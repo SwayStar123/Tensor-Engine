@@ -334,12 +334,17 @@ def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
 
 
 @functools.lru_cache(maxsize=64)
-def act_adjoint_overlap(fn: str, r: float) -> float:
-    """Gaussian overlap of the pulled-back unit output probe with the unit input probe."""
+def act_adjoint_row(fn: str, r: float) -> tuple[float, float]:
+    """Gaussian own-row overlap and base variance per unit isotropic variance."""
     f, h = _numpy(fn), 1e-5
     breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
-    return gaussian_mean(lambda z: z * f(r * z) * (f(r * z + h) - f(r * z - h)) / (2 * h),
-                         feature=1.0 / r, breaks=breaks) / act_rms(fn, r)
+
+    def adjoint(z):
+        return z * (f(r * z + h) - f(r * z - h)) / (2 * h)
+
+    overlap = gaussian_mean(lambda z: adjoint(z) * f(r * z), feature=1.0 / r, breaks=breaks) / act_rms(fn, r)
+    base = gaussian_mean(lambda z: adjoint(z) ** 2, feature=1.0 / r, breaks=breaks)
+    return overlap, base
 
 
 @functools.lru_cache(maxsize=64)

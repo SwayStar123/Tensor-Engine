@@ -159,6 +159,10 @@ class FeatureSoftmax(Primitive):
     def entry_floor(self, op, floors):
         return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
+    def noncancelling(self, op):
+        # With finite logits each weight is at least exp(min - max) / N.
+        return isinstance(op.attrs.get("over"), Dim)
+
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 
@@ -215,7 +219,7 @@ class FeatureSoftmax(Primitive):
         if not isinstance(op.attrs.get("over"), Dim):       # over a position axis's groups (`first_step_excluded`)
             return super().first_step(op, xs, y, sc)
         from .. import lost
-        from ..along import INDEPENDENT, structured
+        from ..along import INDEPENDENT, Along, structured
         from ..step_constants import StepRule, _undeclared, mapped_signal, mapped_uses, sign_mean
         sc.state(LOGIT_LAW)
         n, rms = sc.ctx.size(op.attrs["over"]), xs[0].rms
@@ -245,7 +249,7 @@ class FeatureSoftmax(Primitive):
         # every weight is positive with mean 1/N (N exchangeable weights summing to 1, claims.BLOCK_SOFTMAX_WEIGHTS)
         return StepRule(backward, abs_mean=1.0 / n, kurt=n * m.sum_p4 / m.sum_p2 ** 2,
                         uses=mapped_uses(z, correlation_map(n, rms)), structured=True, fixed_directions=True,
-                        along=_undeclared(xs))
+                        along=Along(1.0) if rms == 0.0 or n == 1 else _undeclared(xs))
 
     def limit(self, op, model, xs, layer, name):
         x, fn = xs[0], model.fn(op)

@@ -521,7 +521,7 @@ class Reshape(Gather, Primitive):
         from dataclasses import replace
 
         from .. import lost
-        from ..along import fixed_size, structured
+        from ..along import structured
         from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
         from ..use_kernels import Uses
         source = xs[0]
@@ -534,12 +534,6 @@ class Reshape(Gather, Primitive):
         axis_map = tuple((i, i) for i, d in enumerate(after) if not d.size.powers)
         order = self._lost_order(op, sc.ctx) if kept is None else None
         identity = order is not None and np.array_equal(order, np.arange(len(order)))
-        split = (not moved and kept is None and not op.attrs.get("slice") and not structured(source.along)
-                 and source.along.mean == 0.0
-                 and any(d.size.powers for d in before) and any(d.size.powers for d in after)
-                 and fixed_size(after, sc.ctx) == 1)
-        rows = fixed_size(before, sc.ctx) if split else 1
-        split = split and rows > 1 and lost.supported(rows)
 
         def along(a, permutation):
             if permutation is None:
@@ -557,9 +551,6 @@ class Reshape(Gather, Primitive):
                     raise self._unsupported(op, f"a gradient's coordinate profile through {sorted(moved)}: its map of "
                                                 "features is not derived")
                 moments = g.lost if same_layout or order is not None else lost.only_if_empty(g.lost)
-                if (split and g.lost is not None and not g.lost.empty and not g.lost.stored
-                        and not g.lost.own_only and g.lost.psi.shape[1:] == (1, 1) and not structured(g.along)):
-                    moments = lost.split_independent(g.lost, rows)
                 if (order is not None and not identity and moments is not None and not moments.empty
                         and (moments.stored or moments.psi.shape[1] == len(order))):
                     moments = lost.permuted(moments, order)

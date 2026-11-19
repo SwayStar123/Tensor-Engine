@@ -97,6 +97,7 @@ def coefficient_gradient(operand, factor):
 
 
 class HyperResidual(Primitive):
+    first_step_requires_lost = True
     kind = "hyper_residual"
     equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
     stream_role = "update"
@@ -410,7 +411,7 @@ class HyperResidual(Primitive):
         projections = summand_projections(along_parts)
 
         def backward(g):
-            mixed_grad, written_grad = summand_gradients(g, projections, sc, op.inputs[:2], op.inputs[2:],
+            mixed_grad, written_grad = summand_gradients(op, g, projections, sc, op.inputs[:2], op.inputs[2:],
                                                        values=(mixed, written))
             d_mixing, d_stream = mix_back(mixed_grad)
             d_write, d_branch = write_back(written_grad)

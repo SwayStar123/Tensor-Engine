@@ -87,6 +87,11 @@ def sign_mean() -> float:
 GAUSSIAN_ROWS = "gaussian"
 SCALED_ROWS = "scaled gaussian"
 
+LOST_DIRECTIONS_DROPPED = Stated(
+    "lost directions dropped",
+    "Where transport is underived, later reads treat the gradient as uncorrelated with lost directions "
+    "(the engine's reading before 2026-11-19). This has no error bound (up to 400x on near copies on 2026-11-16).")
+
 
 def chi_mean(k: float) -> float:
     """E||x|| / sigma for k i.i.d. N(0, sigma^2) coordinates: sqrt(2) Gamma((k + 1) / 2) / Gamma(k / 2), exactly (claim
@@ -252,10 +257,12 @@ def with_profile(stat: Stat, ms: np.ndarray) -> Stat:
             replace(out, profile=profile).with_lost(lost.only_if_empty(out.lost), "an entrywise profile rescales the rows"))
 
 
-def summand_gradients(g: Stat, projections: Sequence[float | None], sc: "StepContext",
+def summand_gradients(op: Op, g: Stat, projections: Sequence[float | None], sc: "StepContext",
                       *summands: tuple[Tensor | Op, ...], values: Sequence[Stat]) -> tuple[Stat, ...]:
     """Keep each summand's component of the probe when the other components can be dropped."""
-    from .provenance import fresh_sum
+    from .primitives import of
+    from .primitives.base import UnsupportedFirstStepError
+    from .provenance import fresh_sum, independent_summands
 
     if g.lost is None or g.lost.empty or g.lost.stored:
         return (g,) * len(projections)
@@ -265,7 +272,11 @@ def summand_gradients(g: Stat, projections: Sequence[float | None], sc: "StepCon
         if fresh is None:
             fresh = sc.fresh_sums[active] = fresh_sum(active, sc.provenance, sc.ctx.init_law)
         if not fresh:
-            return (replace(g, lost=None, lost_reason="summand freshness is not established"),) * len(projections)
+            reason = "summand freshness is not established"
+            if not of(op).first_step_requires_lost or independent_summands(active, sc.provenance):
+                dropped = sc.drop_lost(op, g, reason)
+                return (dropped,) * len(projections)
+            raise UnsupportedFirstStepError(op.kind, op, f"lost directions for shared summands are not derived ({reason})")
 
     def project(scale2, value, part):
         operand = part[-1] if part else None
@@ -281,7 +292,8 @@ def summand_gradients(g: Stat, projections: Sequence[float | None], sc: "StepCon
         if g.lost.own_only:
             return replace(g, lost=None, lost_reason="only the sum's own row direction is derived")
         ratio = math.sqrt(scale2)
-        return replace(g, lost=lost.transformed(g.lost, lambda a: ratio * a))
+        moments = lost.transformed(g.lost, lambda a: ratio * a)
+        return replace(g, lost=replace(moments, own_base_delta=scale2 * moments.own_base_delta))
 
     return tuple(map(project, projections, values, summands))
 
@@ -1077,6 +1089,16 @@ class StepContext:
         """Record an assumption a rule applied (reported by `StepConstants.stated`)."""
         self.stated[assumption] = None
 
+    def drop_lost(self, op: Op, g: Stat, reason: str, *, entries: int | None = None) -> Stat:
+        if lost.only_if_empty(g.lost) is not None:
+            return g
+        assumption = LOST_DIRECTIONS_DROPPED
+        self.state(replace(assumption, statement=f"{assumption.statement} {op.kind} at {op.output.name}: {reason}."))
+        along = g.along
+        if entries is not None and g.lost is not None and g.lost.stored and along is not None:
+            _, along = of_second(g.stored_second(entries), 0.0)
+        return replace(g, along=along, lost=lost.Lost(), lost_reason=None, removed=None)
+
     def reads(self, to, g: Stat) -> bool:
         """Whether a trained parameter's gradient reads ``g``, a nonzero gradient formed for the tensor ``to``."""
         return g.rms > 0 and to.name in self.tracked
@@ -1861,6 +1883,7 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
     latent's sources set to its values and the ops on its values executed (``latent``: `latent.Latent`, None: none)."""
     from .latent import fixed_lost, row_origin
     from .primitives import of
+    from .primitives.base import UnsupportedFirstStepError
     graph, ctx = model.graph, sc.ctx
     inputs = {t: (_correlated(replace(input_stats[t.name], positions=_input_positions(t, sc)))
                   if t.name in input_stats else _input_stat(t, sc))
@@ -1918,32 +1941,40 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
             op, layer, ins = instances[iid]
             parts, value = grads[iid], stats[iid]
             if len(parts) > 1 and value.value is not None and any(p.lost is not None and p.lost.stored for p in parts):
-                parts = [fixed_lost(op, p, value.value) for p in parts]
+                parts = [fixed_lost(op, p, value.value, sc) for p in parts]
             g = _total(parts, value, ctx.numel(op.output.dims))
             totals.append(g)
             if g.rms == 0.0:
                 continue
             rule = rules_[iid]
+            requires_lost = of(op).first_step_requires_lost
             incoming = g
-            if (not rule.fixed_directions and not any(d.size.powers for d in op.output.dims)
+            if (not requires_lost and not rule.fixed_directions and not any(d.size.powers for d in op.output.dims)
                     and lost.only_if_empty(g.lost) is None):
-                along = g.along
-                if g.lost is not None and g.lost.stored and along is not None:
-                    _, along = of_second(g.stored_second(ctx.numel(op.output.dims)), 0.0)
-                incoming = replace(g, along=along, lost=lost.Lost(), lost_reason=None)
+                incoming = sc.drop_lost(op, g, g.lost_reason or "no adjoint probe map on fixed entries",
+                                        entries=ctx.numel(op.output.dims))
             backward = rule.backward(incoming) if g.profile is None else _profiled(op, incoming, rule, sc)
             for t, i, gi in zip(op.inputs, ins, backward):
                 if i is not None:
                     growing = any(d.size.powers for d in t.dims)
                     if not rule.structured:
                         gi = replace(gi, along=None if structured(g.along) else INDEPENDENT)
-                    if gi.rms == 0.0 or not rule.fixed_directions and not growing:
+                    if gi.rms == 0.0:
                         gi = replace(gi, lost=lost.Lost(), lost_reason=None)
                     elif growing and lost.only_if_empty(gi.lost) is None and not lost.supported(fixed_size(t.dims, ctx)):
                         gi = gi.with_lost(None, "too many fixed rows to transport lost directions")
                     elif not rule.structured:
                         gi = gi.with_lost(lost.only_if_empty(incoming.lost),
                                           incoming.lost_reason or "the primitive does not transport lost directions")
+                    if gi.rms > 0.0 and gi.lost is None:
+                        reason = gi.lost_reason or "no adjoint probe map"
+                        if requires_lost:
+                            if lost.only_if_empty(incoming.lost) is None:
+                                raise UnsupportedFirstStepError(op.kind, op, f"lost directions are not derived ({reason})")
+                        else:
+                            gi = sc.drop_lost(op, gi, reason)
+                    elif gi.rms > 0.0 and not requires_lost and not rule.fixed_directions and not growing:
+                        gi = sc.drop_lost(op, gi, "no adjoint probe map on fixed entries", entries=ctx.numel(t.dims))
                     if gi.lost is not None and not gi.lost.empty and not gi.lost.stored and stats[i].rms == 0.0:
                         gi = replace(gi, lost=None, lost_reason="a zero-valued row has no direction")
                     grads[i].append(gi)
