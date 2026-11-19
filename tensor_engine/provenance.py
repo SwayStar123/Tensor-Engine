@@ -1510,6 +1510,10 @@ def built_parts(d) -> list[BuiltPart]:
     ctx, fwd, change, streams = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
+    # a part perturbs the trained state: every op reads its operands there, and the selections held where flips are
+    # dominated (`built_reading`)
+    trained = {op.output.name: solve._trained_scale(fwd[op.output], change[op.output]) for op in graph.ops}
+    reading = built_reading(graph, a, fwd, change)
     # a share's whole: at most the trained gradient, at most its W0-only backward where that reaches the tensor
     init = {name: replace(s, grown=None) for name, s in scales.items()}
     at_init, _ = solve._backward(graph, acts, init, ctx)
@@ -1522,19 +1526,29 @@ def built_parts(d) -> list[BuiltPart]:
     throughs = {}
 
     def through_of(use):
-        """The gradient of ``use``'s member seeds (`Primitive.member_backward`) passed back through the graph."""
+        """(the gradient of ``use``'s member seeds (`Primitive.member_backward`) passed back through the graph, the
+        share's whole: ``reached``, at least the uses' whole W0 backward of the same gradient passed back alike)."""
         if use.output.name not in throughs:
-            seeds = {}
+            seeds, wholes = {}, {}
             for v in graph.ops:
                 if v.param is use.param and of(v).param_transposed(v) == of(use).param_transposed(use) \
                         and grad[v.output] is not None:
                     factor = ctx.factor(v) if v.has_factor else None
-                    gx = rules.member_backward(v, [acts[t] for t in v.inputs], grad[v.output], init[v.param.name],
-                                               factor, a)
+                    xs = [acts[t] for t in v.inputs]
+                    gx = rules.member_backward(v, xs, grad[v.output], init[v.param.name], factor, a)
                     if gx is not None:
                         seeds.setdefault(v.inputs[0], []).append(gx)
+                    gw = rules.backward(v, xs, grad[v.output], init[v.param.name], factor, a)[0]
+                    if gw is not None:
+                        wholes.setdefault(v.inputs[0], []).append(gw)
             ctx.unsettled = []
-            throughs[use.output.name] = solve._backward(graph, acts, scales, ctx, seeds)[0]
+            through = solve._backward(graph, acts, scales, ctx, seeds)[0]
+            # the part and the whole's path through the uses read one gradient at their outputs, grown part and all:
+            # it cancels from the share
+            alike = solve._backward(graph, acts, scales, ctx, wholes)[0]
+            throughs[use.output.name] = through, {
+                t: alike.get(t) if g is None else g if alike.get(t) is None else mono_max((g, alike[t]))
+                for t, g in reached.items()}
         return throughs[use.output.name]
 
     def parts_at(nested) -> list[BuiltPart]:
@@ -1548,7 +1562,7 @@ def built_parts(d) -> list[BuiltPart]:
                 parts.append(BuiltPart(use.output.name, use.param.name, x.name, None, None))
                 continue
             try:
-                through = through_of(use)
+                through, whole_grad = through_of(use)
 
                 def scaled_updates(budget: int):
                     """(a key of the scales, (the scales, every trained update scaled by its built part of the
@@ -1557,9 +1571,9 @@ def built_parts(d) -> list[BuiltPart]:
                     for name, s in scales.items():
                         if s.mu is None:        # not trained: no update to scale
                             continue
-                        built = mono_max(_relative(through[o.output], reached[o.output], truncated, budget)
+                        built = mono_max(_relative(through[o.output], whole_grad[o.output], truncated, budget)
                                          for o in graph.ops if o.param is graph.params[name]
-                                         and through[o.output] is not None and reached[o.output] is not None)
+                                         and through[o.output] is not None and whole_grad[o.output] is not None)
                         scaled[name] = replace(s, mu=None if built is None else s.mu + built)
                     return tuple((name, rule_memo.param_key(s)) for name, s in scaled.items()), (scaled, truncated)
 
@@ -1572,8 +1586,8 @@ def built_parts(d) -> list[BuiltPart]:
                         try:
                             with fixpoint.bounded() as raised, exponents.search_budget(BUILT_SEARCH_STEPS):
                                 (built_ctx, _, built_change, _), logs = rule_memo.recorded(
-                                    lambda: solve._sweep(graph, scaled[0], nested, factors, like=ctx,
-                                                         ceiling=streams))
+                                    lambda: solve._sweep(graph, scaled[0], nested, factors, forward=trained,
+                                                         like=ctx, ceiling=streams))
                         except (ScaleTooComplex, SearchExhausted) as error:
                             swept[key] = error
                             raise
@@ -1594,7 +1608,7 @@ def built_parts(d) -> list[BuiltPart]:
                     truncated.append(_coarsened_note(refused, budget))
                 built = _size(built_change[x])
                 forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, nested, use, ctx, fwd,
-                                                                                        change)
+                                                                                        change, trained)
             except (ScaleTooComplex, SearchExhausted) as error:     # this use alone is read at the bound
                 parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error)))
                 continue
@@ -1609,7 +1623,7 @@ def built_parts(d) -> list[BuiltPart]:
     # `derive_propagation` reads it); every other reader of a share keeps its whole change built
     sizes = Propagation(tuple((use.output.name, None) for use in uses if _size(change[use.inputs[0]]) is not None))
     for _ in range(BUILT_PASSES):
-        parts = parts_at(replace(a, propagation=sizes))
+        parts = parts_at(replace(reading, propagation=sizes))
         implied = Propagation(tuple((p.use, p.change if p.whole or not p.settled else p.built) for p in parts
                                     if p.change is not None))
         if implied == sizes:
@@ -1620,7 +1634,39 @@ def built_parts(d) -> list[BuiltPart]:
         sizes = implied
     else:
         why = f"no fixed point within {BUILT_PASSES} passes"
-    return [replace(p, nested=why) for p in parts_at(replace(a, propagation=Propagation()))]
+    return [replace(p, nested=why) for p in parts_at(replace(reading, propagation=Propagation()))]
+
+
+def built_reading(graph: Graph, a, fwd: dict, change: dict):
+    """The assumptions a built evaluation reads at ``a``'s forward scales and changes: the selections held where every
+    re-selecting route's flip is dominated, else ``a``.
+
+    A part of a change perturbs the trained state, so its response is the ops' linear response there: `built_parts`
+    reads every op at its operands' trained scales (a norm then divides a part by its input's trained scale: it keeps
+    its ratio to the whole, not its size, where the whole saturates). A route's flip has no linear response in RMS (its
+    sqrt(fraction) is a jump's random sign), but its mean along a built direction is linear in the step's built part:
+    (members' weight) k f rho, rho the built share of the step, f = min(1, (r / sigma)^beta) the swapped fraction at the
+    ranking tensor; over the held score term's, (dw per unit score) k r rho, that is (s - r) + beta min(0, r - sigma)
+    in exponents, s and r the scores' forward scale and step (gpt-6.2 astra and sol, findings 2026-11-19; executed:
+    `tests/test_built_reading.py`). Where that is at most 1 on every ray for every route, and each still reads its
+    score change with the selection held (`route._scores_unread`), the flips' built part is at most the held
+    term's and the selection is read held."""
+    from . import rules
+    from .primitives import route
+    if a.held_selection:
+        return a
+    held = replace(a, held_selection=True)
+    beta = Fraction(a.route_margin_exponent)
+    for op in graph.ops:
+        if op.kind != route.Route.kind or not route._flips(op, a):
+            continue
+        scores, ranking = op.inputs[0], rules.operands(op)[2]
+        step, ranked = _size(change[scores]), _size(change[ranking])
+        if step is None or ranked is None:      # no step: nothing re-selects
+            continue
+        if route._scores_unread(op, held) or not (fwd[scores] - step + (ranked - fwd[ranking]).min(ONE) * beta).le(ONE):
+            return a
+    return held
 
 
 def _ascends(before: Propagation, after: Propagation) -> bool:
@@ -1693,7 +1739,7 @@ def _relative(part: Scale, whole: Scale, truncated: list[str], budget: int | Non
     return bound
 
 
-def _built_through_opposite_uses(d, a, use, ctx, fwd, change) -> tuple[Mono | None, bool, tuple[str, ...]]:
+def _built_through_opposite_uses(d, a, use, ctx, fwd, change, trained) -> tuple[Mono | None, bool, tuple[str, ...]]:
     """The size of the change of ``use``'s input built by the forward pass through the weight's OTHER orientation,
     whether that evaluation settled, and where it is an upper bound (`BuiltPart.bounded`).
 
@@ -1701,7 +1747,8 @@ def _built_through_opposite_uses(d, a, use, ctx, fwd, change) -> tuple[Mono | No
     input by the transposed matrix, and what it outputs then meets W in ``use``: W W^T z is the coherent sum, however the
     change z was made. So the random part of v acting on the whole change of its input is a built source (injected at v's
     output, with every update off), and the size it reaches ``use``'s input with is the forward built part. (The
-    backward pass through such a v applies W, the same family as ``use``'s: it is no built source.)"""
+    backward pass through such a v applies W, the same family as ``use``'s: it is no built source.) Every op reads
+    its operands at their ``trained`` scales, as in the built evaluation (`built_reading`)."""
     from . import solve
     from .primitives import of
     graph, scales, factors = d.graph, d.scales, d.evaluated_factors
@@ -1713,7 +1760,8 @@ def _built_through_opposite_uses(d, a, use, ctx, fwd, change) -> tuple[Mono | No
             continue
         random = replace(scales[v.param.name], mu=None, grown=None)
         local = solve._EvalContext(graph, a, factors, like=ctx)
-        terms = rule_memo.delta_terms(solve._delta_terms, v, [fwd[t] for t in v.inputs], change, random, random, local)
+        terms = rule_memo.delta_terms(solve._delta_terms, v, [trained.get(t.name, fwd[t]) for t in v.inputs], change,
+                                      random, random, local)
         size = _size({c: m for c, ms in terms.items() for m in [mono_max(ms) if ms else None]})
         if size is not None:
             injected[v.output] = size
@@ -1721,7 +1769,7 @@ def _built_through_opposite_uses(d, a, use, ctx, fwd, change) -> tuple[Mono | No
         return None, True, ()
     off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
     with fixpoint.bounded() as raised:
-        swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, like=ctx)
+        swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, forward=trained, like=ctx)
     return _size(via_forward[use.inputs[0]]), swept.settled, tuple(raised)
 
 
