@@ -191,7 +191,7 @@ def test_attention_common_value_term_stays_upper_only():
 _sym = attainment.sym
 
 
-SYM_ASSUMPTIONS = ([Assumptions(), Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
+SYM_ASSUMPTIONS = ([Assumptions(), Assumptions(gradient_scale="init", propagation=Propagation(whole=False)),
                     Assumptions(activation_alignment="independent", value_independence="1/2")]
                    + [Assumptions(update_alignment=s, gradient_scale=gs) for s in ("flat", "sign", "independent", "1/2")
                       for gs in ("training", "init")])

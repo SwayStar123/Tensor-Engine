@@ -1239,8 +1239,8 @@ def test_a_change_built_through_a_fixed_size_tensor_is_independent_of_the_weight
     built from finitely many sums over growing coordinates (V's output is fixed-size), so in the limit it does not
     depend on W_out (no built share) and the limit agrees on every row; trained copies build it through W_c's update."""
     d = derive_for(copy_sum(trainable=False), optimizer)
-    assert d.assumptions.propagation.share("W_out") is None
-    assert derive_for(copy_sum(), optimizer).assumptions.propagation.share("W_out") is not None
+    assert not d.assumptions.propagation.builds("W_out")
+    assert derive_for(copy_sum(), optimizer).assumptions.propagation.builds("W_out")
     result = run(d, {dim: 16 for dim in d.graph.dims}, **{**CHEAP, "steps": 2})
     assert result.applicable, result.out_of_reach
     assert result.real == []

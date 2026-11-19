@@ -174,9 +174,9 @@ def test_ngpts_binding_rows():
 
 
 def test_the_readouts_coherent_reading_of_the_stream_change_is_what_binds():
-    """Read the readout's propagated change as a CLT sum instead (nothing built: `Propagation(default=None)`): the trade-off is
-    gone and sigma[unembed] = -1/2, logits Theta(1) at init, with the stream moving by Theta(1)."""
-    d = derive_for(_ngpt(), ADAM, Assumptions(desiderata=(), propagation=Propagation(default=None)),
+    """Read the readout's propagated change as a CLT sum instead (nothing built: `Propagation(whole=False)`): the
+    trade-off is gone and sigma[unembed] = -1/2, logits Theta(1) at init, with the stream moving by Theta(1)."""
+    d = derive_for(_ngpt(), ADAM, Assumptions(desiderata=(), propagation=Propagation(whole=False)),
                    init_independent_of=("depth",))
     assert d.params["unembed"].sigma == Mono.of(width="-1/2") and d.forward["unembed"] == ONE
     assert all(("mu[embed]", "sigma[unembed]") not in c for c in _choices(_ngpt(), d.assumptions).values())

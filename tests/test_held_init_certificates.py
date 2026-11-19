@@ -210,7 +210,7 @@ def test_a_pretrained_init_held_in_its_pretraining_stays_stated(optimizer):
     assert d.held_maximal == ("A", "B", "V") and held_stated(d) == {"W"}
 
 
-INIT_GRADS = Assumptions(gradient_scale="init", propagation=Propagation(default=None))     # the grid's: shares given
+INIT_GRADS = Assumptions(gradient_scale="init", propagation=Propagation(whole=False))     # the grid's: shares given
 
 
 def fixed_multipliers(graph: Graph, d, rates) -> Graph:
@@ -261,10 +261,13 @@ def test_uncertified_previous_solve_reads_keep_the_held_inits_stated():
     assert d.held_inits and not d.held_maximal and held_stated(d) == set(d.held_inits)
 
 
-# the shares master derived for prenorm_attention_block and along each of RAYS (539cd1d53); the scenario needs them
-PRENORM_SHARES = Assumptions(propagation=Propagation(shares=(
-    ("unembed", Envelope(((Mono.of(seq=Fraction(-1, 2)),), (Mono.of(width=Fraction(-1, 2)),)))),)))
-PRENORM_ALONG_SHARES = Assumptions(propagation=Propagation(shares=(("unembed", Mono.of(t=Fraction(-1, 4))),)))
+# the shares master derived for prenorm_attention_block and along each of RAYS (539cd1d53), as sizes at unembed's
+# change n^0; the scenario needs them
+PRENORM_SHARES = Assumptions(propagation=Propagation(sizes=(
+    ("unembed", Envelope(((Mono.of(seq=Fraction(-1, 2)),), (Mono.of(width=Fraction(-1, 2)),)))),),
+    at=(("unembed", Mono()),)))
+PRENORM_ALONG_SHARES = Assumptions(propagation=Propagation(sizes=(("unembed", Mono.of(t=Fraction(-1, 4))),),
+                                                           at=(("unembed", Mono()),)))
 
 
 def test_certified_reads_give_no_gap():

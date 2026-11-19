@@ -16,7 +16,7 @@ import pytest
 from experiments.tp_engine_check import base_lr
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, limit_reference,
                            parameterize, rules, solve)
-from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, Checked, Verdict, nested_share
+from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, Checked, Verdict
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine import exponents
 from tensor_engine.exponents import ONE, mono_max, mono_min, witness
@@ -42,13 +42,18 @@ def parts(d) -> dict:
     return {p.use: p for p in built_parts(d)}
 
 
+def share_of(p) -> Mono | None:
+    """A built part's share of its change, as `Propagation.share` reads it."""
+    return Propagation(((p.use, p.built),)).share(p.use, p.change)
+
+
 # ----- readouts: the whole change is built (engine finding 7) ------------------------------------------------------
 
 @pytest.mark.parametrize("opt", [SGD, ADAM])
 def test_a_readout_is_the_losss_only_consumer_so_its_input_change_is_fully_built(opt):
     d = derive_for(M.mlp(2), opt)
     (p,) = built_parts(d)
-    assert (p.use, p.change, p.share) == ("W_out", ONE, ONE)
+    assert (p.use, p.change, p.whole) == ("W_out", ONE, True)
     assert d.assumptions.propagation == Propagation()          # nothing to list: the default is the whole change built
     assert d.issues == []
 
@@ -93,9 +98,9 @@ def test_a_consumer_much_weaker_than_the_other_builds_a_vanishing_part_of_the_ch
     all of it is built through W_main^T."""
     _, d = audited(W * F(-3, 2))
     p = parts(d)
-    assert p["W_main"].share == ONE
-    assert p["W_side"].share == W * F(-1, 2)
-    assert d.assumptions.propagation == Propagation((("W_side", W * F(-1, 2)),))
+    assert p["W_main"].whole
+    assert (p["W_side"].change, p["W_side"].built) == (ONE, W * F(-1, 2))
+    assert d.assumptions.propagation == Propagation((("W_side", W * F(-1, 2)),), at=(("W_side", ONE),))
     # the coherent gain on the built part is then fi - fo/2 + share = 1/2, not the operator-norm bound's 1
     assert rules.propagation_gain(W, ONE, W * F(-1, 2)) == W * F(1, 2)
     assert rules.propagation_gain(W, ONE, ONE) == W
@@ -116,7 +121,7 @@ def test_a_member_private_input_keeps_the_whole_change_built():
     reading keeps the operator-norm bound (each member a contraction along width)."""
     d = derive_for(M.private_members(), ADAM)
     assert "W" in {u.output.name for u in contractions(d.graph)}
-    assert parts(d)["W"].share == ONE
+    assert parts(d)["W"].whole
 
 
 @pytest.mark.parametrize("build", [moe_block, M.projected_heads, M.private_members])
@@ -179,7 +184,8 @@ def test_a_built_part_above_the_change_on_one_ray_only_exceeds():
     and above it along depth exceeds, although its share is below 1 on the width axis."""
     change, depth = W, Mono.of(depth=1)
     part = provenance.BuiltPart("u", "W", "x", change, mono_max([W * F(1, 2), depth]))
-    assert part.exceeds == part.built and part.share.get("width") == F(-1, 2) and part.share.get("depth") == 0
+    share = share_of(part)
+    assert part.exceeds == part.built and not part.whole and share.get("width") == F(-1, 2) and share.get("depth") == 0
     assert provenance.BuiltPart("u", "W", "x", change, mono_min([W, depth])).exceeds is None
 
 
@@ -222,7 +228,7 @@ def _ray_share(d, rates) -> Fraction | None:
     """W_a's built share on the ray ``rates`` alone (`provenance.along_ray`: one ray, where its evaluation settles)."""
     found = [p for p in built_parts(provenance.along_ray(d, rates)) if p.use == "W_a"]
     assert all(p.settled and not p.bounded for p in found)
-    return found[0].share.get("t") if found and found[0].share is not None else None
+    return share_of(found[0]).get("t") if found and found[0].built is not None else None
 
 
 def test_a_jumping_built_share_is_bounded_jointly_where_the_per_axis_product_under_reads():
@@ -234,7 +240,7 @@ def test_a_jumping_built_share_is_bounded_jointly_where_the_per_axis_product_und
     assert d.settled
     (p,) = [p for p in built_parts(d) if p.use == "W_a"]
     assert p.settled and p.bounded
-    share = derive_propagation(d).share("W_a")
+    share = derive_propagation(d).share("W_a", p.change)
     assert [n.reason for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_a:")] == [
         f"built share of W_a: its evaluation's streams jump inside the cone ({'; '.join(p.bounded)}): "
         f"{provenance.BOUND_READ}"]
@@ -256,7 +262,7 @@ def test_without_the_bound_a_jumping_built_evaluation_does_not_settle(monkeypatc
     monkeypatch.setattr(fixpoint, "bounded", exact)
     (p,) = [p for p in built_parts(d) if p.use == "W_a"]
     assert not p.settled and not p.bounded
-    assert derive_propagation(d).share("W_a") == ONE
+    assert derive_propagation(d).share("W_a", p.change) == ONE
 
 
 def test_a_capped_share_is_the_bound_without_negating_its_change(monkeypatch):
@@ -274,7 +280,7 @@ def test_a_capped_share_is_the_bound_without_negating_its_change(monkeypatch):
                 for p in real(derivation)]
 
     monkeypatch.setattr(provenance, "built_parts", capped)
-    assert derive_propagation(d) == Propagation((("W_side", W * F(-1, 2)),))
+    assert derive_propagation(d) == Propagation((("W_side", W * F(-1, 2)),), at=(("W_side", ONE),))
     assert d.capped_shares == {"W_main": "cap"}
 
 
@@ -294,8 +300,8 @@ def test_a_stop_gradient_input_has_nothing_built_through_the_weight():
     built through it (the Z-dot term is empty): its action on the change is the CLT one, fi/2, not the coherent fi."""
     d = derive_for(M.two_heads(detach=True), ADAM)
     p = parts(d)
-    assert p["W_main"].share == ONE
-    assert p["W_side"].share is None and p["W_side"].change is not None
+    assert p["W_main"].whole
+    assert p["W_side"].built is None and p["W_side"].change is not None
     r, r0 = d.params["W_side"], derive_for(M.two_heads(detach=True), ADAM, full_built()).params["W_side"]
     # the init the CLT reading allows: sigma + fi/2 <= 0 (n^-1/2) instead of the coherent sigma + fi <= 0 (n^-1)
     assert (r.sigma, r0.sigma) == (W * F(-1, 2), W * -1)
@@ -316,7 +322,7 @@ def test_a_use_whose_evaluation_outgrows_the_scale_cap_alone_is_read_at_the_boun
 
     monkeypatch.setattr(solve, "_backward", capped)
     d = derive_for(M.two_heads(detach=True), ADAM)
-    assert d.assumptions.propagation == Propagation((("W_side", None),))
+    assert d.assumptions.propagation == Propagation((("W_side", None),), at=(("W_side", ONE),))
     assert (d.params["W_side"].sigma, d.params["W_main"].sigma) == (W * F(-1, 2), W * -1)
     assert d.issues == [] and d.capped_shares == {"W_main": "a reduced scale of 33 monomials (more than 32)"}
     pin = Verdict(Checked.BOUNDED, ("W_h", "W_in", "W_main"),
@@ -362,7 +368,7 @@ def test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weigh
     linear in its gradient. Adam's is not short where its eps sits at the run's smallest reading (`solve.size_eps`): the
     built change then agrees too, and the disagreement shows with eps forced to the training gradient."""
     d = derive_for(fixed_bottleneck(), opt)
-    assert parts(d)["W"].share is None and parts(d)["W"].change is not None
+    assert parts(d)["W"].built is None and parts(d)["W"].change is not None
     assert d.params["W"].sigma == W * F(-1, 2)
     cut = [("agree", F(-1, 2), F(-1, 2)), ("agree", F(0), F(0))]
     assert _limit_rows(d, opt) == cut
@@ -408,12 +414,12 @@ def test_a_reader_of_a_transpose_onto_a_fixed_size_code_takes_the_clt_init(opt):
 
 def test_a_given_propagation_is_used_as_is():
     g = M.mlp(2)
-    d = derive_for(g, ADAM, Assumptions(propagation=Propagation(default=None)))     # nothing built anywhere
-    assert d.assumptions.propagation == Propagation(default=None)
+    d = derive_for(g, ADAM, Assumptions(propagation=Propagation(whole=False)))     # nothing built anywhere
+    assert d.assumptions.propagation == Propagation(whole=False)
     assert d.params["W_out"].sigma == W * F(-1, 2)            # the old 'independent' reading (its logits grow: TP limit)
     assert d.params["W_out"].sigma != derive_for(g, ADAM).params["W_out"].sigma == W * -1
     a = rules.noise_assumptions(Assumptions(), rules.Channel.NOISE)
-    assert a.propagation == Propagation(default=None) and a.propagation.share("anything") is None
+    assert a.propagation == Propagation(whole=False) and a.propagation.share("anything", ONE) is None
 
 
 def test_derivation_and_evaluation_agree_on_the_derived_reading():
@@ -426,12 +432,14 @@ def test_derivation_and_evaluation_agree_on_the_derived_reading():
 
 # ----- the fixed point -----------------------------------------------------------------------------------------------
 
-def test_damped_move_between_shares():
+def test_damped_move_between_sizes():
+    """Per use the new sizes list: averaged where both list a built size, else the new one (u averaged, w new); v,
+    unlisted in the new, reads as the new reads unlisted uses (nothing built here), at the new changes."""
     a = Propagation((("u", W * -1), ("v", None)))
-    b = Propagation((("u", ONE), ("w", W * F(-1, 2))))
+    b = Propagation((("u", ONE), ("w", W * F(-1, 2))), whole=False, at=(("u", W),))
     half = damp_propagation(a, b, F(1, 2))
-    assert half.share("u") == W * F(-1, 2) and half.share("v") == ONE and half.share("w") == W * F(-1, 4)
-    assert damp_propagation(a, b, F(1)) == Propagation((("w", W * F(-1, 2)),))          # v: new says the default
+    assert half == Propagation((("u", W * F(-1, 2)), ("w", W * F(-1, 2))), whole=False, at=(("u", W),))
+    assert damp_propagation(a, b, F(1)) == b
     assert damp_propagation(a, a, F(1, 2)) == a
 
 
@@ -475,7 +483,7 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
     [-1/2, 0], whose fixed point is -1/4. A plain iteration alternates between 0 and -1/2."""
 
     def implied(d):
-        s = d.assumptions.propagation.share("u")
+        s = d.assumptions.propagation.share("u", ONE)
         return Propagation((("u", W * F(-1, 2) - s),)) if W * F(-1, 2) - s != ONE else Propagation()
     monkeypatch.setattr(solve, "derive_propagation", implied)
     step, calls = _step(None)
@@ -492,7 +500,7 @@ def test_a_share_whose_evaluation_outgrows_the_cap_is_pinned_at_the_bound_for_go
     half, quarter = W * F(-1, 2), W * F(-1, 4)
 
     def implied(d):
-        u = d.assumptions.propagation.share("u")
+        u = d.assumptions.propagation.share("u", ONE)
         if u == quarter:
             d.capped_shares = {"u": "a reduced scale of 33 monomials (more than 32)"}
             return Propagation((("v", None),))
@@ -525,7 +533,7 @@ def test_a_pin_taken_at_the_extrapolated_limit_restarts_plain_steps(monkeypatch)
     eighth, pins = W * F(-1, 8), []
 
     def implied(d):
-        u = d.assumptions.propagation.share("u")
+        u = d.assumptions.propagation.share("u", ONE)
         if pins or u == eighth:
             pins.append(u)
             d.capped_shares = {"w": "a reduced scale of 33 monomials (more than 32)"}
@@ -583,7 +591,7 @@ def _clipped(changes):
     """A fake `derive_propagation`: u's implied share is its share clipped to [n^-1, n^-1/2] (n^-1 from nothing built),
     a monotone map whose fixed points are that whole interval; ``changes(u)``: u's input's change at the share u."""
     def implied(d):
-        u = d.assumptions.propagation.share("u")
+        u = d.assumptions.propagation.share("u", ONE)
         d.built_changes = {"u": changes(u)}
         return Propagation((("u", W * (F(-1) if u is None else max(F(-1), min(u.get("width"), F(-1, 2))))),))
     return implied
@@ -598,7 +606,7 @@ def test_the_least_fixed_point_is_reached_from_nothing_built_where_the_changes_a
     result = solve._derived_propagation(Assumptions(), step)
     assert result.assumptions.propagation == Propagation((("u", W * -1),))
     assert result.issues == [] and result.joint_optimality_unchecked == []
-    assert calls == [Propagation(), Propagation((("u", None),)), Propagation((("u", W * -1),))]
+    assert calls == [Propagation(), Propagation(whole=False), Propagation((("u", W * -1),))]
     descent = solve._derived_propagation(Assumptions(), _step(None)[0], start=Propagation())
     assert descent.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
 
@@ -610,74 +618,93 @@ def test_the_descent_is_kept_where_the_changes_differ_with_nothing_built(monkeyp
     step, calls = _step(None)
     result = solve._derived_propagation(Assumptions(), step)
     assert result.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
-    assert calls == [Propagation(), Propagation((("u", None),)), Propagation((("u", W * F(-1, 2)),))]
+    assert calls == [Propagation(), Propagation(whole=False), Propagation((("u", W * F(-1, 2)),))]
 
 
-def test_a_built_part_of_a_built_part_read_at_the_same_share_is_not_monotone_and_the_bound_states_it():
-    """The shipped rule (`rules.propagation_gain`) on a built input of size d, read at the share h - c: with CLT gain
-    0 and coherent gain n^2, raising the whole change c from 1 to n at fixed h = d = n^-1 lowers the output from 1 to
-    n^-1. So shares at or above the ones they imply bound the true sizes only on a premise, which the verdict names."""
-    def output(c, h, d):
-        return d + rules.propagation_gain(ONE, W * -4, h - c)
-    assert output(ONE, W * -1, W * -1) == ONE and output(W, W * -1, W * -1) == W * -1
-    assert provenance.NESTED_SHARE in _bound_note(Propagation()).reason
+def test_a_size_without_its_change_reads_every_change_at_the_least_monotone_majorant():
+    """A built size h listed without the change it was derived at (the built evaluations' reading) reads a change d at
+    the share min(0, h - d): the part read, min(h, d), and the rule's output on d (CLT gain n^0, coherent gain n^2: the
+    gains under which the old same-share reading's output fell as the whole change grew) are nondecreasing in d."""
+    h = W * -1
+    p = Propagation((("u", h),))
+    changes = [W * F(k, 2) for k in range(-6, 5)]
+    assert [p.share("u", d) for d in changes] == [W * min(F(0), F(-1) - F(k, 2)) for k in range(-6, 5)]
+    assert [d + p.share("u", d) for d in changes] == [W * min(F(-1), F(k, 2)) for k in range(-6, 5)]
+    out = [d + rules.propagation_gain(ONE, W * -4, p.share("u", d)) for d in changes]
+    assert all(a.le(b) for a, b in zip(out, out[1:]))
+    envelope = Propagation((("u", mono_min([W * -1, Mono.of(depth=-1)])),))       # on every ray, two axes
+    grid = [Mono.of(width=F(i, 2), depth=F(j, 2)) for i in range(-3, 2) for j in range(-3, 2)]
+    assert all((c + envelope.share("u", c)).le(d + envelope.share("u", d)) for c in grid for d in grid if c.le(d))
 
 
-NESTED = "nested built share"
+def test_a_size_with_its_change_reads_the_share_at_that_change_whatever_change_is_given():
+    """`Propagation.at`: the share a derivation's rules and linear program read is fixed at the change the size was
+    derived at, min(0, h - c), not moved by the change given."""
+    p = Propagation((("u", W * -1),), at=(("u", ONE),))
+    assert {p.share("u", d) for d in (W * -1, ONE, W)} == {W * -1}
 
 
-def nested_owners(d) -> set[str]:
-    """The coefficient owners whose premises (`Derivation.param_stated`) hold the nested-share premise."""
-    return {name for name, stated in d.param_stated.items() if any(s.name == NESTED for s in stated)}
+# graphs reading a derived share below 1 (where the removed nested-share premise was stated), by optimizer
+BELOW_ONE = {"tied_roundtrip": (M.tied_roundtrip, ADAM), "hourglass": (M.hourglass, ADAM),
+             "moe_block": (moe_block, ADAM)}
 
 
-def assert_nested(d, read_by: str, owners: set[str], given: bool = False) -> None:
-    """``d`` states the nested-share premise once, naming the parameters ``read_by`` (shares ``given`` or derived),
-    for exactly ``owners``."""
-    (stated,) = [s for s in d.stated if s.name == NESTED]
-    assert stated == nested_share(read_by.split(", "), given) and provenance.NESTED_SHARE in stated.statement
-    assert ("given (`Assumptions.propagation`" in stated.statement) == given
-    assert f"read by {read_by} are below 1" in stated.statement
-    assert nested_owners(d) == owners
-
-
-# (graph, optimizer) -> the parameters whose uses read a derived share below 1, and the owners of those shares
-NESTED_CASES = {
-    "tied_roundtrip": (M.tied_roundtrip, ADAM, "R", {"R", "V1", "W"}),      # not V0: apart from R's weight
-    "hourglass": (M.hourglass, ADAM, "merge", {"W_a", "W_b", "W_in", "W_out", "merge", "split"}),
-    "moe_block": (moe_block, ADAM, "W_gate, W_router, W_up",
-                  {"W_down", "W_gate", "W_router", "W_up", "embed", "ln", "ln_f", "unembed"}),   # not the shared expert
-}
-
-
-@pytest.mark.parametrize("case", sorted(NESTED_CASES))
-def test_a_derived_share_below_one_states_the_nested_share_premise_for_its_owners(case):
-    """`derive_for` reading a derived share below 1 states the premise, naming the use's parameter, and attaches it to
-    the rules resting on the share (`provenance.share_owners`), so to their `Rule.assumes`."""
-    build, opt, read_by, owners = NESTED_CASES[case]
+@pytest.mark.parametrize("case", sorted(BELOW_ONE))
+def test_a_derived_share_below_one_states_no_nested_share_premise(case):
+    """Built sizes read at min(h, d) are monotone, so no derivation rests on a nested-share premise: none is stated,
+    globally or for any coefficient, where a share below 1 is read."""
+    build, opt = BELOW_ONE[case]
     d = derive_for(build(), opt)
-    assert_nested(d, read_by, owners)
-    for name, rule in parameterize(d, opt).items():
-        assert any(s.name == NESTED for s in rule.assumes) == (name in owners), name
+    prop = d.assumptions.propagation
+    assert any(prop.share(use, d.built_changes[use]) not in (None, ONE) for use, _ in prop.sizes)
+    names = {s.name for s in d.stated} | {s.name for stated in d.param_stated.values() for s in stated}
+    assert not [name for name in names if "nested" in name]
 
 
-def test_an_audited_share_below_one_states_the_nested_share_premise():
-    """The evaluation path (`solve.evaluate`) states it too: W_side read at n^-1/2 for its owners, not W_main; a
-    given default below 1 reads it at every contraction, as given shares (not fixed points of the map)."""
-    _, d = audited(W * F(-3, 2))
-    assert d.assumptions.propagation == Propagation((("W_side", W * F(-1, 2)),))
-    assert_nested(d, "W_side", set(SIDE_OWNERS))
-    _, d = audited(W * -1, Assumptions(propagation=Propagation(default=W * F(-1, 2))))
-    assert_nested(d, "W_main, W_side", {"W_in", "W_h", "W_main", "W_side"}, given=True)
+def test_an_audited_or_given_share_below_one_states_no_nested_share_premise():
+    """The evaluation path (`solve.evaluate`), derived or given sizes below the change: no nested-share premise."""
+    for d in (audited(W * F(-3, 2))[1],
+              audited(W * -1, Assumptions(propagation=Propagation((("W_main", W * F(-1, 2)),
+                                                                   ("W_side", W * F(-1, 2))))))[1]):
+        prop = d.assumptions.propagation
+        assert any(prop.share(use, ONE) not in (None, ONE) for use, _ in prop.sizes)
+        names = {s.name for s in d.stated} | {s.name for stated in d.param_stated.values() for s in stated}
+        assert not [name for name in names if "nested" in name]
 
 
-@pytest.mark.parametrize("detach", [False, True], ids=["shares 1", "W_side's share None"])
-def test_shares_all_one_state_no_nested_share_premise(detach):
-    """`two_heads` derives every share 1, or W_side's None (nothing built through a detached input): no nested-share
-    premise, globally or on any rule."""
-    d = derive_for(M.two_heads(detach=detach), ADAM)
-    assert d.assumptions.propagation == (Propagation((("W_side", None),)) if detach else Propagation())
-    assert NESTED not in {s.name for s in d.stated} and not nested_owners(d)
+def stacked_heads():
+    """`two_heads` with the side head through two contractions, A (n -> n^1/2) then B (n^1/2 -> out), at hand-written
+    scales (an audit): A weak, so its built size is below its change, and the other built evaluations pass A."""
+    g = Graph()
+    d_in, n, mid, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("mid", width=F(1, 2)), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h0")
+    h = g.act(g.linear(h, n, "W_h"), "relu", name="h1")
+    g.loss(g.add(g.linear(h, d_out, "W_main"), g.linear(g.linear(h, mid, "A"), d_out, "B"), "logits"))
+    s = {"W_in": (ONE, ONE), "W_h": (W * F(-1, 2), W * -1), "W_main": (W * -1, W * -1), "A": (W * F(-3, 2), W * -1),
+         "B": (W * F(-3, 4), W * -1)}
+    return solve.evaluate(g, {name: ParamScales(sigma, mu, mu) for name, (sigma, mu) in s.items()})
+
+
+def test_a_built_size_read_inside_another_built_evaluation_is_the_least_of_it_and_the_part(monkeypatch):
+    """`built_parts` at its least fixed point: every read of A's share in the built evaluations (sizes without their
+    changes) is min(0, h_A - d) of the part d it is given, so the part read is min(h_A, d); some part lies strictly
+    between h_A and A's whole change, where the old same-share reading, d + h_A - c_A, under-reads it."""
+    d = stacked_heads()
+    reads, real = [], Propagation.share
+
+    def recorded(self, use, change):
+        reads.append((self, use, change))
+        return real(self, use, change)
+    monkeypatch.setattr(Propagation, "share", recorded)
+    found = {p.use: p for p in built_parts(d)}
+    monkeypatch.setattr(Propagation, "share", real)
+    a = found["A"]
+    assert not a.whole and a.built.le(a.change)
+    fixed = Propagation(tuple((p.use, p.change if p.whole else p.built) for p in found.values()), whole=False)
+    nested = {change for p, use, change in reads if p == fixed and use == "A"}
+    assert all(change + real(fixed, "A", change) == mono_min([a.built, change]) for change in nested)
+    strict = [c for c in nested if a.built.le(c) and c.le(a.change) and c not in (a.built, a.change)]
+    assert strict and all(c + a.built - a.change != a.built for c in strict)
 
 
 def test_implied_at_most_compares_use_by_use_on_every_ray():
@@ -701,7 +728,7 @@ def test_a_flat_piece_of_the_share_map_is_reached_by_trying_its_value(monkeypatc
     flat = mono_min([W * F(-1, 3), Mono.of(depth=F(-1, 3))])
 
     def implied(d):
-        u = d.assumptions.propagation.share("u")
+        u = d.assumptions.propagation.share("u", ONE)
         if u == ONE:
             return Propagation((("u", W * F(-1, 2)),))
         return Propagation() if u == W * F(-1, 2) else Propagation((("u", flat),))
@@ -772,7 +799,7 @@ def test_a_final_step_that_never_settles_from_below_reuses_the_default_result(mo
 
 def test_derive_propagation_lists_only_non_default_shares():
     d = derive_for(M.two_heads(detach=True), ADAM)
-    assert derive_propagation(d) == Propagation((("W_side", None),))
+    assert derive_propagation(d) == Propagation((("W_side", None),), at=(("W_side", ONE),))
     assert d.assumptions.propagation == derive_propagation(d)           # the derivation is its own fixed point
 
 
@@ -784,27 +811,32 @@ def test_the_forward_pass_through_the_opposite_orientation_builds_the_change_a_d
     of W in W's own orientation, but the input IS W^T applied to a change, so W acts on it coherently (W W^T c). The
     gradient-only derivation read it as independent (share None): the forward pass of the other orientation is a source."""
     p = parts(derive_for(M.tied_roundtrip(), opt))
-    assert p["Wf"].change is not None and p["Wf"].share == ONE
+    assert p["Wf"].change is not None and p["Wf"].whole
     # the control: the same graph with the transposed use its own weight: nothing is built through W^T
-    assert parts(derive_for(M.tied_roundtrip(tied=False), opt))["Wf"].share is None
+    assert parts(derive_for(M.tied_roundtrip(tied=False), opt))["Wf"].built is None
 
 
 def test_without_the_opposite_orientation_source_the_roundtrip_reads_as_independent(monkeypatch):
     monkeypatch.setattr(provenance, "_built_through_opposite_uses", lambda *args: (None, True, ()))
-    assert parts(derive_for(M.tied_roundtrip(), ADAM))["Wf"].share is None
+    assert parts(derive_for(M.tied_roundtrip(), ADAM))["Wf"].built is None
 
 
 def test_a_tied_head_has_no_opposite_source_because_the_embedding_lookup_has_no_input_change():
     """The tied head's other orientation is the embedding lookup, whose input is a one-hot token: nothing moves there, so
     the forward source is empty and the tied head's share is the untied head's: the whole change."""
     tied, untied = (parts(derive_for(M.deep_transformer(tied=t), ADAM)) for t in (True, False))
-    assert tied["unembed"].share == untied["unembed"].share == ONE
+    assert tied["unembed"].whole and untied["unembed"].whole
 
 
 # ----- the fixed point does not depend on where the iteration starts ----------------------------------------------
 
-STARTS = {"whole": Propagation(), "nothing": Propagation(default=None),
-          "weak": Propagation(default=W * F(-1, 4)), "mixed": Propagation((("W_side", W * F(-1, 2)),), None)}
+def weak(graph: Graph) -> Propagation:
+    """Every contraction's built part of size n^-1/4."""
+    return Propagation(tuple((op.output.name, W * F(-1, 4)) for op in contractions(graph)))
+
+
+STARTS = {"whole": lambda g: Propagation(), "nothing": lambda g: Propagation(whole=False), "weak": weak,
+          "mixed": lambda g: Propagation((("W_side", W * F(-1, 2)),), whole=False)}
 
 
 @pytest.mark.parametrize("build", [M.two_heads, lambda: M.two_heads(detach=True), M.tied_roundtrip,
@@ -817,7 +849,7 @@ def test_every_start_reaches_the_same_fixed_point(build, opt):
     draft)."""
     results = []
     for start in STARTS.values():
-        d = derived_from(build(), opt, start)
+        d = derived_from(build(), opt, start(build()))
         results.append((str(d.assumptions.propagation), {n: (r.sigma, r.mu) for n, r in d.params.items()}, d.issues))
     assert all(r == results[0] for r in results), results
     assert results[0][2] == []
@@ -830,7 +862,7 @@ def test_extrapolation_lands_on_the_limit_of_a_halving_sequence_exactly():
     seq = [Propagation((("a", W * F(-1)), ("b", W * F(-1, 2) + Mono.of(depth=-1)))),
            Propagation((("a", W * F(-1, 2)), ("b", W * F(-1, 4) + Mono.of(depth=F(-1, 2))))),
            Propagation((("a", W * F(-1, 4)), ("b", W * F(-1, 8) + Mono.of(depth=F(-1, 4)))))]
-    assert extrapolate_propagation(seq) == Propagation()          # both shares reach 0 (the default: whole change built)
+    assert extrapolate_propagation(seq) == Propagation((("a", ONE), ("b", ONE)))          # both sizes reach n^0
     assert extrapolate_propagation([seq[2], seq[2], seq[2]]) is None      # nothing moves
 
 
@@ -1031,7 +1063,7 @@ def test_a_ratio_read_past_the_cap_states_built_shares_bounded(monkeypatch):
     d = derive_for(M.two_heads(), ADAM)
     notes = [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of ")]
     assert notes and all(n.kind is Checked.BOUNDED and n.reason.endswith(provenance.RATIO_READ) for n in notes)
-    assert all(p.share == ONE and p.truncated for p in built_parts(d) if p.built is not None)
+    assert all(p.whole and p.truncated for p in built_parts(d) if p.built is not None)
     assert BUILT_SHARE_BOUNDED.name in {s.name for s in d.stated}
     # each use's note is owned by its weight and the parameters upstream of its input: W_side's not by W_main
     assert {n.reason.split(":")[0]: n.owners for n in notes} == {"built share of W_main": ("W_h", "W_in", "W_main"),
@@ -1042,8 +1074,9 @@ def test_a_ratio_read_past_the_cap_states_built_shares_bounded(monkeypatch):
 
 def _above_per_axis(d) -> set[str]:
     """The uses whose derived share is above its per-axis product on some ray."""
-    return {use for use, s in d.assumptions.propagation.shares
-            if s is not None and not s.le(Mono.from_dict({a: s.get(a) for a in s.axes}))}
+    prop = d.assumptions.propagation
+    shares = {use: prop.share(use, d.built_changes[use]) for use, _ in prop.sizes}
+    return {use for use, s in shares.items() if s is not None and not s.le(Mono.from_dict({a: s.get(a) for a in s.axes}))}
 
 
 def _moe_stack() -> Graph:
@@ -1081,7 +1114,7 @@ def test_a_share_above_its_per_axis_product_is_read_as_the_whole_change():
     assert set(d.under_read) == EXPERT_INPUTS
     assert all(n.kind is Checked.BOUNDED and n.owners == provenance.share_owners(d.graph, use)
                and n in d.joint_optimality_unchecked for use, n in d.under_read.items())
-    assert all(d.assumptions.propagation.share(use) == ONE for use in EXPERT_INPUTS)
+    assert all(d.assumptions.propagation.share(use, d.built_changes[use]) == ONE for use in EXPERT_INPUTS)
     # LINEAR_INIT_FORWARD over the experts' fan_out n / granularity
     assert all(d.params[w].sigma == Mono.of(width=F(-1, 2), granularity=F(-1, 2)) for w in EXPERT_INPUTS)
     assert _above_per_axis(d) == {"W_router1"} and "W_router1" not in d.held_inits

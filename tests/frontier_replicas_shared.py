@@ -304,7 +304,7 @@ def define_tests(namespace):
             carrying = {id(op) for op in d.graph.ops if op.kind != "stop_gradient"}
             detached = {use.output.name for use in contractions(d.graph)
                         if upstream_params(use.inputs) and not upstream_params(use.inputs, carrying)}
-            assert detached and {use for use, share in shares.shares if share is None} == detached
+            assert detached and {use for use, size in shares.sizes if size is None} == detached
         assert [issue.params for issue in row_coupled] == [(name,) for name in projections]
         assert all(isinstance(issue, NotDerived) and ROW_COUPLED[optimizer] in issue for issue in row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
@@ -313,7 +313,7 @@ def define_tests(namespace):
             # a router with a vanishing built share is solved in its axis group, which fails first on the degenerate
             # read's ray; one whose whole change is built keeps its own coupled rule, whose evaluation fails
             shared = {op.param.name for op in t.graph.ops if op.param is not None and op.param.name in routers
-                      and d.assumptions.propagation.share(op.output.name) != ONE}
+                      and d.assumptions.propagation.share(op.output.name, d.built_changes[op.output.name]) != ONE}
             kept = [note for note in d.joint_optimality_unchecked if note.kind is Checked.KEPT]
             own = {note.reason.split(":")[0] for note in kept if "coupled-rule evaluation failed" in note.reason}
             group = [note for note in kept if note.reason.startswith("every sigma / mu / alpha over (")

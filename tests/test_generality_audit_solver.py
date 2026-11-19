@@ -9,10 +9,21 @@ from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.solve import evaluate_resolved
 
 
-# the shares master derived for moe_block and sliced_moe (539cd1d53); the sampled-rule scenarios need them
+# the shares master derived for moe_block and sliced_moe (539cd1d53), as sizes at the changes the engine derives (the
+# expert inputs' n^-1 in sliced_moe); the sampled-rule scenarios need them
 _EXPERT_INPUT = Envelope(((Mono(), Mono.of(granularity=Fraction(-1, 2), width=Fraction(1, 2))),))
-MOE_SHARES = Assumptions(propagation=Propagation(shares=(
-    ("W_gate", _EXPERT_INPUT), ("W_up", _EXPERT_INPUT), ("W_router", Mono.of(granularity=Fraction(-1, 2))))))
+_SHARES = (("W_gate", _EXPERT_INPUT), ("W_up", _EXPERT_INPUT), ("W_router", Mono.of(granularity=Fraction(-1, 2))))
+
+
+def _given(changes: dict) -> Assumptions:
+    """`_SHARES` read at ``changes`` (n^0 where unlisted)."""
+    at = tuple((use, changes.get(use, Mono())) for use, _ in _SHARES)
+    return Assumptions(propagation=Propagation(tuple((use, share + c) for (use, share), (_, c) in zip(_SHARES, at)),
+                                               at=at))
+
+
+MOE_SHARES = _given({})
+SLICED_SHARES = _given({"W_gate": Mono.of(width=-1), "W_up": Mono.of(width=-1)})
 
 
 def _at_product(d, *names: str):
@@ -78,7 +89,7 @@ def test_a_sampled_rule_read_by_a_row_block_step_is_stated():
     """W_p's gradient (training and init scale) is the same with mu[W_down] at its per-axis product, but its slices'
     are not: there its row-block step reads the smaller slice (`eps_gradients`). Its rule reads mu[W_down], so states
     it. Shares given."""
-    d = derive_for(sliced_moe(), ADAM, MOE_SHARES)
+    d = derive_for(sliced_moe(), ADAM, SLICED_SHARES)
     assert d.coupled["mu[W_down]"].kind is Checked.SAMPLED
     moved = _at_product(d, "W_down")
     init = replace(d.assumptions, gradient_scale="init")

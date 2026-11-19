@@ -1504,7 +1504,7 @@ def _frontier_shortconv_growing_unit(queries: dict) -> None:
         graph, "shortconv", "delta", [Mono.of(width=Fraction(-1, 5))],
         dxs=[Mono.of(batch=Fraction(2, 9))],
         p=rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, None),
-        assumptions=Assumptions(propagation=Propagation(default=None))))
+        assumptions=Assumptions(propagation=Propagation(whole=False))))
     # a trained tap map (update and grown part) on a change of the window, the activations contracting independently
     queries.update(_direct_query(
         graph, "shortconv", "delta", [Mono.of(width=Fraction(-1, 5))],
@@ -2601,7 +2601,7 @@ def test_shortconv_growing_kernel_isolates_each_delta_contribution(contribution,
         "update": rules.ParamScales(None, Mono.of(width=Fraction(-1, 4)), None),
         "grown": rules.ParamScales(None, None, Mono.of(positions=Fraction(-2, 9))),
     }[contribution]
-    assumptions = Assumptions(activation_alignment="independent", propagation=Propagation(default=None))
+    assumptions = Assumptions(activation_alignment="independent", propagation=Propagation(whole=False))
     queries = _direct_query(graph, "shortconv", "delta", xs, dxs=dxs, p=scales, assumptions=assumptions)
     assert not _mismatches(queries)
 
@@ -2714,7 +2714,7 @@ class _AttributeReads(dict):
 
 
 def _attribute_rule_args(impl, op):
-    assumptions = (*ASSUME.values(), Assumptions(propagation=Propagation(default=None)))
+    assumptions = (*ASSUME.values(), Assumptions(propagation=Propagation(whole=False)))
     ranks = ((op.param.name, Mono.of(positions=1)),) if op.param else ()
     variants = [replace(a, update_alignment=alignment, update_ranks=ranks)         # `replace` is the generator's cost
                 for a in assumptions for alignment in ("aligned", "sign", "flat")]

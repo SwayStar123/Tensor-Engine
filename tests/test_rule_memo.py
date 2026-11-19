@@ -639,7 +639,7 @@ def test_the_unattained_gradients_memo_hits_equal_fresh_and_a_changed_key_misses
     other_graph, _ = tied_depth_stack_case()
     assumptions = derive_for(graph, ADAM).assumptions
     twin = replace(assumptions)
-    printed = [replace(assumptions, propagation=Propagation(default=envelope)) for envelope in EQUAL_ENVELOPES]
+    printed = [replace(assumptions, propagation=Propagation((("u", envelope),))) for envelope in EQUAL_ENVELOPES]
     computed = []
     real = solve._unattained_paths_of
     monkeypatch.setattr(solve, "_unattained_paths_of", lambda *args: computed.append(1) or real(*args))
@@ -777,7 +777,7 @@ def test_an_entry_is_not_replayed_under_another_zero_set():
             call(L, MONO)
             twin = rule_memo.token(replace(ASSUMPTIONS))
             assert twin is rule_memo.token(ASSUMPTIONS)
-            printed = [rule_memo.token(Assumptions(propagation=Propagation(default=e))) for e in EQUAL_ENVELOPES]
+            printed = [rule_memo.token(Assumptions(propagation=Propagation((("u", e),)))) for e in EQUAL_ENVELOPES]
             assert printed[0] is not printed[1]
         assert len(calls) == 1
         with provenance.memoized({"x": "zero"}):

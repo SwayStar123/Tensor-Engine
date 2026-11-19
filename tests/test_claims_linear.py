@@ -875,7 +875,7 @@ def test_change_channels_split_coherent_and_own_parts():
     assert "support_over" in op.attrs and op.attrs["private_input"]       # glu: silu(W_gate x) * W_up x per member
     (fi, fo), P = read_fans(op), semantics.quantity(POSITIONS, op)
     mu, dx, share = Mono.of(width=-1), Mono.of(depth=-1), Mono.of(width=F(-1, 4))
-    a = Assumptions(update_alignment="sign", propagation=Propagation(shares=((op.output.name, share),)))
+    a = Assumptions(update_alignment="sign", propagation=Propagation(((op.output.name, share + dx),)))   # at dx
     update = [mu + fi - P / 2 + K + X, mu + fi / 2 + K + X]
     built, clt = SIGMA + fi - fo / 2 + share + dx + K, SIGMA + fi / 2 + dx + K
     grown = [GROWN + fi - P / 2 + K + dx, GROWN + fi / 2 + K + dx]
@@ -902,7 +902,7 @@ def test_change_channels_split_coherent_and_own_parts():
     plain = next(o for o in moe_block().ops if o.output.name == "W_shared_down")
     assert "support_over" not in plain.attrs
     (fi, fo), P = read_fans(plain), semantics.quantity(POSITIONS, plain)
-    a = Assumptions(update_alignment="sign", propagation=Propagation(shares=((plain.output.name, share),)))
+    a = Assumptions(update_alignment="sign", propagation=Propagation(((plain.output.name, share + dx),)))
     gains = rules.update_gains(fi, fo, "sign", P)
     shared = _ChannelCtx(a, "shared")
     kept = rules.delta(plain, [X], [dx], rules.ParamScales(SIGMA, mu, GROWN), shared)

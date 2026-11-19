@@ -247,9 +247,9 @@ def test_delta_rule_random_part_uses_spectral_gain():
         claimed = mono_max(TRANSPOSE_REUSE_ACTION.exponent(sigma=sigma, fan_in=fi, fan_out=fo, dx=dx,
                                                            factor=Mono.of(width=-1)))
         assert got == [claimed], op.output.name
-        # a derived share of the change built through W^T lowers the coherent term (`Assumptions.propagation`)
+        # a built part of the change through W^T (a size n^-1 below dx) lowers the coherent term
         share = Mono.of(width="-1")
-        Ctx.assumptions = rules.Assumptions(propagation=Propagation(((op.output.name, share),)))
+        Ctx.assumptions = rules.Assumptions(propagation=Propagation(((op.output.name, share + dx),)))
         got = rules.delta(op, [x], [dx], rules.ParamScales(sigma, None), Ctx())
         assert got == [sigma + Mono.of(width=-1) + dx + rules.propagation_gain(fi, fo, share)], op.output.name
         Ctx.assumptions = rules.Assumptions()

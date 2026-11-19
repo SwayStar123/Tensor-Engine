@@ -638,27 +638,27 @@ def test_propagation_shares_are_ablated_individually():
     a = graph.linear(hidden, fixed, "a")
     b = graph.linear(hidden, fixed, "b", shared="a")
     graph.loss(graph.add(a, b, "sum"))
-    assumptions = Assumptions(propagation=Propagation((("a", Mono()), ("b", None)), None))
+    assumptions = Assumptions(propagation=Propagation((("a", Mono()), ("b", None)), whole=False))
     derivation = derive(graph, assumptions)
     data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
                         base_sizes={"width": 32}, include_provenance=True)
     rules = parameterize(derivation, ADAM)
     assert rules["embed"].eps == Mono.of(width=-1)
     assert rules["a"].init_std == Mono.of(width=-1)
-    without_a = derive(graph, Assumptions(propagation=Propagation((("b", None),), None)))
+    without_a = derive(graph, Assumptions(propagation=Propagation((("b", None),), whole=False)))
     changed = parameterize(without_a, ADAM)
     assert changed["embed"].eps == Mono.of(width="-1/2")
     assert changed["a"].init_std == Mono.of(width="-1/2")
     assert not without_a.issues
-    without_b = derive(graph, Assumptions(propagation=Propagation((("a", Mono()),), None)))
+    without_b = derive(graph, Assumptions(propagation=Propagation((("a", Mono()),), whole=False)))
     assert parameterize(without_b, ADAM) == rules
     assert not without_b.issues
     assert "assumption:propagation" in data["parameters"]["embed"]["entries"]["eps"]["depends_on"]
     assert "assumption:propagation" in data["parameters"]["a"]["entries"]["init_std"]["depends_on"]
 
 
-@pytest.mark.parametrize("propagation", [Propagation((("out", Mono.of(width=-1)),), None),
-                                         Propagation((), Mono.of(width=-1))])
+@pytest.mark.parametrize("propagation", [Propagation((("out", Mono.of(width=-1)),), whole=False, at=(("out", Mono()),)),
+                                         Propagation((("out", Mono.of(width=-1)),), at=(("out", Mono()),))])
 def test_nonunit_propagation_is_ablated_to_both_values(propagation):
     derivation = derive(_hand_graph(), Assumptions(propagation=propagation))
     rules = parameterize(derivation, ADAM)
@@ -670,11 +670,11 @@ def test_nonunit_propagation_is_ablated_to_both_values(propagation):
 
 def test_existing_propagation_share_is_also_flipped():
     graph = _hand_graph()
-    baseline = Assumptions(propagation=Propagation((("in", None), ("out", None)), None))
+    baseline = Assumptions(propagation=Propagation((("in", None), ("out", None)), whole=False))
     derivation = derive(graph, baseline)
     rules = parameterize(derivation, ADAM)
-    flipped = parameterize(derive(graph, Assumptions(propagation=Propagation((("in", None), ("out", Mono())), None))),
-                           ADAM)
+    flipped = parameterize(derive(graph, Assumptions(propagation=Propagation((("in", None), ("out", Mono())),
+                                                                                    whole=False))), ADAM)
     assert (rules["in"].eps, rules["out"].init_std) == (Mono.of(width="-1/2"), Mono.of(width="-1/2"))
     assert (flipped["in"].eps, flipped["out"].init_std) == (Mono.of(width=-1), Mono.of(width=-1))
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}, include_provenance=True)

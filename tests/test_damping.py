@@ -8,8 +8,7 @@ import torch
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
                            Grafted, Kronecker, Rotated, Sphere, derive_for, provenance, solve, step_damping)
 from tensor_engine.solve import evaluate_resolved
-from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION,
-                                      NESTED_BUILT_SHARE, Propagation, nested_share)
+from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION, Propagation
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, two_heads
@@ -374,14 +373,13 @@ def test_orders_read_at_a_bounded_share_state_it_as_bounded_not_unsettled(monkey
     assert "unsettled built shares" not in {s.name for s in stated}
 
 
-def test_orders_and_damping_read_at_shares_below_one_state_the_nested_premise():
+def test_orders_and_damping_read_at_shares_below_one_state_no_nested_premise():
     """`hourglass` under Adam reads merge below 1: `onset.orders` under a reading, and the damped steps' evaluations,
-    carry its nested-share premise."""
+    rest on no nested-share premise (built sizes read at min(h, d) are monotone)."""
     d = derive_for(hourglass(), ADAM)
-    nested = [s for s in d.stated if s.name == NESTED_BUILT_SHARE]
-    assert nested == [nested_share(["merge"], False)]
-    assert [s for s in orders(d, ADAM, reading=d.assumptions).stated if s.name == NESTED_BUILT_SHARE] == nested
-    assert [s for s in damping(d, ADAM).derivation.stated if s.name == NESTED_BUILT_SHARE] == nested
+    assert d.assumptions.propagation.share("merge", d.built_changes["merge"]) != ONE
+    for stated in (d.stated, orders(d, ADAM, reading=d.assumptions).stated, damping(d, ADAM).derivation.stated):
+        assert not [s for s in stated if "nested" in s.name]
 
 
 def test_a_built_term_leading_on_some_ray_carries_its_bound():

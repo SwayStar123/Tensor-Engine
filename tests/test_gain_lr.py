@@ -36,7 +36,7 @@ def _exponents(lr=Mono()) -> dict[str, float]:
     gain, logits = (next(op.output.name for op in graph.ops if op.param is not None and op.param.name == name)
                     for name in ("gain", "readout"))
     scales = {**alone(d, "gain"), **shifted(d, "gain", lr)}
-    step, null = predicted(d, scales), predicted(d, scales, propagation=Propagation(default=None))
+    step, null = predicted(d, scales), predicted(d, scales, propagation=Propagation(whole=False))
 
     def norm(tensor):           # the width exponent of a vector's norm over a tensor's entries of RMS 1
         return float(total_size(graph.tensors[tensor].dims).get("width")) / 2
