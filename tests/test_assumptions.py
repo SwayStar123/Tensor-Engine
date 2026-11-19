@@ -116,7 +116,7 @@ def test_stated_assumptions_are_named_and_empty_by_default():
 def test_propagation_sizes_default_to_the_whole_change_built():
     """`Assumptions.propagation` is derived (None) unless given; a `Propagation` lists the built size of each use (an
     absolute exponent, None: nothing is built), reads a change d at the share min(0, h - d) (h - c at a change c it
-    lists in ``at``) and the whole change built for the others (``whole``)."""
+    lists in ``derived_at``) and the whole change built for the others (``whole``)."""
     assert Assumptions().propagation is None
     half = Mono.of(width="-1/2")
     p = Propagation((("head", half), ("indexer", None)))

@@ -16,7 +16,7 @@ import pytest
 from experiments.tp_engine_check import base_lr
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, limit_reference,
                            parameterize, rules, solve)
-from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, Checked, Verdict
+from tensor_engine.assumptions import BUILT_PART_OF_A_PART, BUILT_SHARE_BOUNDED, Checked, Verdict
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine import exponents
 from tensor_engine.exponents import ONE, mono_max, mono_min, witness
@@ -431,14 +431,16 @@ def test_derivation_and_evaluation_agree_on_the_derived_reading():
 # ----- the fixed point -----------------------------------------------------------------------------------------------
 
 def test_damped_move_between_sizes():
-    """Per use, sizes are averaged, a use read whole at its change (u listed in both; w, whole in the old at 1, moves
-    halfway to its new size); v, unlisted in the new and nothing built on one side, reads as the new reads it."""
+    """Per use, the shares move, each read at its own change (u: n^-2 given at the evaluation's n, n^-1 derived at n,
+    halfway n^-3/2, the size n^-1/2 at n; w: whole in the old, n^-1/2 at 1 in the new, halfway n^-1/4); v, nothing
+    built on one side, reads as the new reads it."""
     a = Propagation((("u", W * -1), ("v", None)))
-    b = Propagation((("u", ONE), ("w", W * F(-1, 2))), whole=False, derived_at=(("u", W),))
-    half = damp_propagation(a, b, F(1, 2))
-    assert half == Propagation((("u", W * F(-1, 2)), ("w", W * F(-1, 4))), whole=False, derived_at=(("u", W),))
-    assert damp_propagation(a, b, F(1)) == b
-    assert damp_propagation(a, a, F(1, 2)) == a
+    b = Propagation((("u", ONE), ("w", W * F(-1, 2))), whole=False, derived_at=(("u", W), ("w", ONE)))
+    changes = {"u": W, "v": ONE, "w": ONE}
+    half = damp_propagation(a, b, F(1, 2), changes)
+    assert half == Propagation((("u", W * F(-1, 2)), ("w", W * F(-1, 4))), whole=False,
+                               derived_at=(("u", W), ("w", ONE)))
+    assert damp_propagation(a, b, F(1), changes) == b
 
 
 def _uses() -> Graph:
@@ -465,6 +467,16 @@ class _Solved:
     built_changes: dict = field(default_factory=dict)
 
 
+def _at_one(implied):
+    """A fake `derive_propagation` whose sizes are derived at the change 1 (`Propagation.derived_at`)."""
+    return lambda d: _one(implied(d))
+
+
+def _one(p: Propagation) -> Propagation:
+    """``p`` with its sizes derived at the change 1, as `_at_one`'s."""
+    return replace(p, derived_at=tuple((use, ONE) for use, h in p.sizes if h is not None))
+
+
 def _step(maps):
     """A fake solver step."""
     calls = []
@@ -483,10 +495,10 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
     def implied(d):
         s = d.assumptions.propagation.share("u", ONE)
         return Propagation((("u", W * F(-1, 2) - s),)) if W * F(-1, 2) - s != ONE else Propagation()
-    monkeypatch.setattr(solve, "derive_propagation", implied)
+    monkeypatch.setattr(solve, "derive_propagation", _at_one(implied))
     step, calls = _step(None)
     result = solve._derived_propagation(Assumptions(), step)
-    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 4)),))
+    assert result.assumptions.propagation == _one(Propagation((("u", W * F(-1, 4)),)))
     assert result.issues == []
     assert calls[0] == Propagation() and len(calls) <= 5
 
@@ -503,7 +515,7 @@ def test_a_share_whose_evaluation_outgrows_the_cap_is_pinned_at_the_bound_for_go
             d.capped_shares = {"u": "a reduced scale of 33 monomials (more than 32)"}
             return Propagation((("v", None),))
         return Propagation((("u", quarter if u == half else half), ("v", None)))
-    monkeypatch.setattr(solve, "derive_propagation", implied)
+    monkeypatch.setattr(solve, "derive_propagation", _at_one(implied))
     step, calls = _step(None)
     evaluated = []
 
@@ -512,7 +524,7 @@ def test_a_share_whose_evaluation_outgrows_the_cap_is_pinned_at_the_bound_for_go
         return evaluated[-1]
     result = solve._derived_propagation(Assumptions(), kept)
     assert all(not d.joint_optimality_unchecked for d in evaluated)     # the evaluations kept carry no pin into a retry
-    assert result.assumptions.propagation == Propagation((("v", None),))
+    assert result.assumptions.propagation == _one(Propagation((("v", None),)))
     # the pin taken at the transient quarter share stays advertised, though the fixed point's evaluation does not cap u
     assert evaluated[-1].capped_shares == {}
     assert result.capped_shares == {"u": "a reduced scale of 33 monomials (more than 32)"}
@@ -520,8 +532,8 @@ def test_a_share_whose_evaluation_outgrows_the_cap_is_pinned_at_the_bound_for_go
         provenance.capped_share(result.graph, "u", "a reduced scale of 33 monomials (more than 32)")]
     result.issues.append("a caller's issue")            # the returned copy's lists are its own, not the cached step's
     assert all(d.issues == [] for d in evaluated)
-    assert calls == [Propagation(), Propagation((("u", half), ("v", None))), Propagation((("u", quarter), ("v", None))),
-                     Propagation((("v", None),))]
+    assert calls == [Propagation(), _one(Propagation((("u", half), ("v", None)))), _one(Propagation((("u", quarter), ("v", None)))),
+                     _one(Propagation((("v", None),)))]
 
 
 def test_a_pin_taken_at_the_extrapolated_limit_restarts_plain_steps(monkeypatch):
@@ -539,12 +551,12 @@ def test_a_pin_taken_at_the_extrapolated_limit_restarts_plain_steps(monkeypatch)
         if u == ONE:
             return Propagation((("u", W * F(-1, 2)),))
         return Propagation() if u == W * F(-1, 2) else Propagation((("u", eighth + (u - eighth) * F(1, 2)),))
-    monkeypatch.setattr(solve, "derive_propagation", implied)
+    monkeypatch.setattr(solve, "derive_propagation", _at_one(implied))
     step, calls = _step(None)
     result = solve._derived_propagation(Assumptions(), step)
-    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 3)),))
-    assert calls[calls.index(Propagation((("u", eighth),))) + 1:] == [Propagation((("u", W * F(-41, 256)),)),
-                                                                       Propagation((("u", W * F(-1, 3)),))]
+    assert result.assumptions.propagation == _one(Propagation((("u", W * F(-1, 3)),)))
+    assert calls[calls.index(_one(Propagation((("u", eighth),)))) + 1:] == [_one(Propagation((("u", W * F(-41, 256)),))),
+                                                                       _one(Propagation((("u", W * F(-1, 3)),)))]
 
 
 def _bound_note(shares: Propagation) -> Verdict:
@@ -560,10 +572,10 @@ def test_shares_that_never_settle_are_read_at_the_last_iterate_above_the_shares_
     def implied(d):
         n[0] += 1
         return Propagation((("u", W * F(-n[0], 7)),))           # never repeats
-    monkeypatch.setattr(solve, "derive_propagation", implied)
+    monkeypatch.setattr(solve, "derive_propagation", _at_one(implied))
     step, calls = _step(None)
     result = solve._derived_propagation(Assumptions(), step)
-    last = Propagation((("u", W * F(1 - solve.MAX_FIXED_POINT_ITERATIONS, 7)),))
+    last = _one(Propagation((("u", W * F(1 - solve.MAX_FIXED_POINT_ITERATIONS, 7)),)))
     assert result.assumptions.propagation == last == calls[-1]
     assert result.issues == [] and result.joint_optimality_unchecked == [_bound_note(last)]
 
@@ -577,10 +589,11 @@ def test_shares_that_rise_and_never_settle_are_read_as_the_whole_change_built(mo
     def implied(d):
         n[0] += 1
         return Propagation((("u", W * F(-1, n[0])),))
-    monkeypatch.setattr(solve, "derive_propagation", implied)
+    monkeypatch.setattr(solve, "derive_propagation", _at_one(implied))
     step, calls = _step(None)
     result = solve._derived_propagation(Assumptions(), step)
-    assert all(solve._implied_at_most(later, earlier) is False for earlier, later in zip(calls[1:], calls[2:]))
+    assert all(solve._implied_at_most(later, earlier, {"u": ONE}) is False
+               for earlier, later in zip(calls[1:], calls[2:]))
     assert result.assumptions.propagation == Propagation() and result.joint_optimality_unchecked == []
     assert any("did not settle" in i for i in result.issues)
 
@@ -599,24 +612,24 @@ def test_the_least_fixed_point_is_reached_from_nothing_built_where_the_changes_a
     """The share map's fixed points fill [n^-1, n^-1/2]: the descent from the whole change built stops at the largest,
     n^-1/2. u's input changes alike with nothing built and with the whole change built, so the ascent from nothing
     built is taken, and stops at the least, n^-1."""
-    monkeypatch.setattr(solve, "derive_propagation", _clipped(lambda u: W))
+    monkeypatch.setattr(solve, "derive_propagation", _at_one(_clipped(lambda u: W)))
     step, calls = _step(None)
     result = solve._derived_propagation(Assumptions(), step)
-    assert result.assumptions.propagation == Propagation((("u", W * -1),))
+    assert result.assumptions.propagation == _one(Propagation((("u", W * -1),)))
     assert result.issues == [] and result.joint_optimality_unchecked == []
-    assert calls == [Propagation(), Propagation(whole=False), Propagation((("u", W * -1),))]
+    assert calls == [Propagation(), _one(Propagation(whole=False)), _one(Propagation((("u", W * -1),)))]
     descent = solve._derived_propagation(Assumptions(), _step(None)[0], start=Propagation())
-    assert descent.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
+    assert descent.assumptions.propagation == _one(Propagation((("u", W * F(-1, 2)),)))
 
 
 def test_the_descent_is_kept_where_the_changes_differ_with_nothing_built(monkeypatch):
     """Negative control: u's input changes less with nothing built, so the shares' denominators move and the ascent
     is not proved to reach the least fixed point: the descent's fixed point is returned."""
-    monkeypatch.setattr(solve, "derive_propagation", _clipped(lambda u: W * F(1, 2) if u is None else W))
+    monkeypatch.setattr(solve, "derive_propagation", _at_one(_clipped(lambda u: W * F(1, 2) if u is None else W)))
     step, calls = _step(None)
     result = solve._derived_propagation(Assumptions(), step)
-    assert result.assumptions.propagation == Propagation((("u", W * F(-1, 2)),))
-    assert calls == [Propagation(), Propagation(whole=False), Propagation((("u", W * F(-1, 2)),))]
+    assert result.assumptions.propagation == _one(Propagation((("u", W * F(-1, 2)),)))
+    assert calls == [Propagation(), _one(Propagation(whole=False)), _one(Propagation((("u", W * F(-1, 2)),)))]
 
 
 def test_a_size_without_its_change_reads_every_change_at_the_least_monotone_majorant():
@@ -648,26 +661,29 @@ BELOW_ONE = {"tied_roundtrip": (M.tied_roundtrip, ADAM), "hourglass": (M.hourgla
 
 
 @pytest.mark.parametrize("case", sorted(BELOW_ONE))
-def test_a_derived_share_below_one_states_no_nested_share_premise(case):
-    """Built sizes read at min(h, d) are monotone, so no derivation rests on a nested-share premise: none is stated,
-    globally or for any coefficient, where a share below 1 is read."""
+def test_a_derived_size_below_the_change_states_the_part_premise(case):
+    """A derivation reading a built size below the change rests on the parts' built components not cancelling
+    (`built part of a part`, the min(h, d) reading): stated globally and for the coefficients on that use, and the
+    removed same-share premise nowhere."""
     build, opt = BELOW_ONE[case]
     d = derive_for(build(), opt)
     prop = d.assumptions.propagation
     assert any(prop.share(use, d.built_changes[use]) not in (None, ONE) for use, _ in prop.sizes)
     names = {s.name for s in d.stated} | {s.name for stated in d.param_stated.values() for s in stated}
     assert not [name for name in names if "nested" in name]
+    assert BUILT_PART_OF_A_PART in {s.name for s in d.stated}
+    owners = {o for use, h in prop.sizes if h is not None for o in provenance.share_owners(d.graph, use)}
+    assert owners and all(BUILT_PART_OF_A_PART in {s.name for s in d.param_stated[o]} for o in owners)
 
 
-def test_an_audited_or_given_share_below_one_states_no_nested_share_premise():
-    """The evaluation path (`solve.evaluate`), derived or given sizes below the change: no nested-share premise."""
+def test_an_audited_or_given_size_below_the_change_states_the_part_premise():
+    """The evaluation path (`solve.evaluate`), derived or given sizes below the change: the part premise is stated."""
     for d in (audited(W * F(-3, 2))[1],
               audited(W * -1, Assumptions(propagation=Propagation((("W_main", W * F(-1, 2)),
                                                                    ("W_side", W * F(-1, 2))))))[1]):
         prop = d.assumptions.propagation
         assert any(prop.share(use, ONE) not in (None, ONE) for use, _ in prop.sizes)
-        names = {s.name for s in d.stated} | {s.name for stated in d.param_stated.values() for s in stated}
-        assert not [name for name in names if "nested" in name]
+        assert BUILT_PART_OF_A_PART in {s.name for s in d.stated}
 
 
 def stacked_heads():
@@ -698,25 +714,32 @@ def test_a_built_size_read_inside_another_built_evaluation_is_the_least_of_it_an
     monkeypatch.setattr(Propagation, "share", real)
     a = found["A"]
     assert not a.whole and a.built.le(a.change)
-    fixed = Propagation(tuple((p.use, p.change if p.whole else p.built) for p in found.values()), whole=False)
+    fixed = Propagation(tuple((p.use, p.change if p.whole else p.built) for p in found.values()))
     nested = {change for p, use, change in reads if p == fixed and use == "A"}
     assert all(change + real(fixed, "A", change) == mono_min([a.built, change]) for change in nested)
-    strict = [c for c in nested if a.built.le(c) and c.le(a.change) and c not in (a.built, a.change)]
-    assert strict and all(c + a.built - a.change != a.built for c in strict)
+    # parts strictly between A's size and its change: there the same-share reading c + h - change was below min(h, c)
+    assert [c for c in nested if a.built.le(c) and c.le(a.change) and c not in (a.built, a.change)]
 
 
 def test_implied_at_most_compares_use_by_use_on_every_ray():
+    at = {"u": ONE}
+
+    def most(implied, sizes):
+        return solve._implied_at_most(implied, sizes, at)
     low, high = Propagation((("u", W * F(-1, 2)),)), Propagation((("u", W * F(-1, 4)),))
-    assert solve._implied_at_most(low, high) and not solve._implied_at_most(high, low)
-    assert solve._implied_at_most(Propagation((("u", None),)), low)                     # no built part: below any
-    assert not solve._implied_at_most(low, Propagation((("u", None),)))
-    assert not solve._implied_at_most(Propagation(), low)                           # the default 1 against u's share
+    assert most(low, high) and not most(high, low)
+    assert most(Propagation((("u", None),)), low)                     # no built part: below any
+    assert not most(low, Propagation((("u", None),)))
+    assert not most(Propagation(), low)                           # the default whole change against u's size
     crossing = Propagation((("u", Mono.of(depth=F(-1, 2))),))                           # below low along depth only
-    assert not solve._implied_at_most(crossing, low) and not solve._implied_at_most(low, crossing)
+    assert not most(crossing, low) and not most(low, crossing)
     # at most b on each axis ray, but not on the diagonal (a = -2 > -3): the rays of the whole space decide
     a = Mono.of(width=-1, depth=-1)
     b = mono_max([Mono.of(width=-4, depth=1), Mono.of(width=1, depth=-4)]).min(ONE)
-    assert not solve._implied_at_most(Propagation((("u", a),)), Propagation((("u", b),)))
+    assert not most(Propagation((("u", a),)), Propagation((("u", b),)))
+    # shares compare at the change each size was derived at: equal sizes at different changes are different shares
+    assert not most(Propagation((("u", low.sizes[0][1]),), derived_at=(("u", W * F(-1, 2)),)),
+                    Propagation((("u", low.sizes[0][1]),), derived_at=(("u", ONE),)))
 
 
 def test_a_flat_piece_of_the_share_map_is_reached_by_trying_its_value(monkeypatch):
@@ -730,10 +753,10 @@ def test_a_flat_piece_of_the_share_map_is_reached_by_trying_its_value(monkeypatc
         if u == ONE:
             return Propagation((("u", W * F(-1, 2)),))
         return Propagation() if u == W * F(-1, 2) else Propagation((("u", flat),))
-    monkeypatch.setattr(solve, "derive_propagation", implied)
+    monkeypatch.setattr(solve, "derive_propagation", _at_one(implied))
     step, calls = _step(None)
     result = solve._derived_propagation(Assumptions(), step)
-    assert result.assumptions.propagation == Propagation((("u", flat),)) == calls[-1]
+    assert result.assumptions.propagation == _one(Propagation((("u", flat),))) == calls[-1]
     assert result.issues == [] and result.joint_optimality_unchecked == []
     assert len(calls) == 5      # 1, n^-1/2, two halved steps, the flat value
 
@@ -749,9 +772,9 @@ def test_a_restarted_iteration_evaluates_each_exact_shares_once(monkeypatch):
             return Propagation()
         level = drift.index(d.assumptions.propagation)
         if level + 1 == len(drift):
-            drift.append(Propagation((("u", W * F(-(level + 1), 7)),)))
+            drift.append(_one(Propagation((("u", W * F(-(level + 1), 7)),))))
         return drift[level + 1]
-    monkeypatch.setattr(solve, "derive_propagation", implied)
+    monkeypatch.setattr(solve, "derive_propagation", _at_one(implied))
     step, _ = _step(None)
     calls = []
 
@@ -778,9 +801,9 @@ def test_a_final_step_that_never_settles_from_below_reuses_the_default_result(mo
         d.issues.append("a note implied() adds")
         level = drift.index(d.assumptions.propagation)
         if level + 1 == len(drift):
-            drift.append(Propagation((("u", W * F(-1, level + 1)),)))
+            drift.append(_one(Propagation((("u", W * F(-1, level + 1)),))))
         return drift[level + 1]
-    monkeypatch.setattr(solve, "derive_propagation", implied)
+    monkeypatch.setattr(solve, "derive_propagation", _at_one(implied))
     step, _ = _step(None)
     calls = []
 
@@ -860,8 +883,9 @@ def test_extrapolation_lands_on_the_limit_of_a_halving_sequence_exactly():
     seq = [Propagation((("a", W * F(-1)), ("b", W * F(-1, 2) + Mono.of(depth=-1)))),
            Propagation((("a", W * F(-1, 2)), ("b", W * F(-1, 4) + Mono.of(depth=F(-1, 2))))),
            Propagation((("a", W * F(-1, 4)), ("b", W * F(-1, 8) + Mono.of(depth=F(-1, 4)))))]
-    assert extrapolate_propagation(seq) == Propagation((("a", ONE), ("b", ONE)))          # both sizes reach n^0
-    assert extrapolate_propagation([seq[2], seq[2], seq[2]]) is None      # nothing moves
+    changes = {"a": ONE, "b": ONE}
+    assert extrapolate_propagation(seq, changes) == Propagation()     # both shares reach 0: the whole change, unlisted
+    assert extrapolate_propagation([seq[2], seq[2], seq[2]], changes) is None      # nothing moves
 
 
 def test_the_two_consumer_fixed_point_equations_have_one_solution():

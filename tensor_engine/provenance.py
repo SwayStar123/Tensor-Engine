@@ -1356,6 +1356,7 @@ class BuiltPart:
     capped: str | None = None   # why its own evaluation is past a tractability bound (`built` is then the change)
     bounded: tuple[str, ...] = ()   # the streams `built` was read off above their least fixed point
     truncated: tuple[str, ...] = ()     # the ratios (an update's built part of its gradient) read above their value
+    nested: str | None = None   # why its built evaluation read every contraction whole (its sizes' ascent failed)
 
     @property
     def whole(self) -> bool:
@@ -1603,27 +1604,30 @@ def built_parts(d) -> list[BuiltPart]:
                                    bounded=bounds + forward_bounds, truncated=tuple(truncated)))
         return parts
 
-    # the built evaluations' reading of the other contractions: the least fixed point of the sizes at these scales,
+    # the built evaluations' reading of the contractions: the least fixed point of their sizes at these scales,
     # ascending from nothing built (monotone: gpt-6-pro P65 sections 4.2, 5.1; an unsettled part read whole, as
-    # `derive_propagation` reads it); a step down, or no fixed point within the passes: every contraction read whole
-    sizes = Propagation(whole=False)
+    # `derive_propagation` reads it); every other reader of a share keeps its whole change built
+    sizes = Propagation(tuple((use.output.name, None) for use in uses))
     for _ in range(BUILT_PASSES):
         parts = parts_at(replace(a, propagation=sizes))
         implied = Propagation(tuple((p.use, p.change if p.whole or not p.settled else p.built) for p in parts
-                                    if p.change is not None), whole=False)
+                                    if p.change is not None))
         if implied == sizes:
             return parts
         if not _ascends(sizes, implied):
+            why = "the sizes stepped down"
             break
         sizes = implied
-    return parts_at(replace(a, propagation=Propagation()))
+    else:
+        why = f"no fixed point within {BUILT_PASSES} passes"
+    return [replace(p, nested=why) for p in parts_at(replace(a, propagation=Propagation()))]
 
 
 def _ascends(before: Propagation, after: Propagation) -> bool:
-    """Whether every size of ``after`` is at least ``before``'s, on every ray (none built is the least)."""
-    old = dict(before.sizes)
-    return all(old.get(use) is None or size is not None and old[use].le(size) for use, size in after.sizes) \
-        and all(use in dict(after.sizes) for use in old)
+    """Whether every listed size of ``after`` is at least ``before``'s, on every ray (none built is the least)."""
+    old, new = dict(before.sizes), dict(after.sizes)
+    return old.keys() <= new.keys() and all(old.get(use) is None or size is not None and old[use].le(size)
+                                            for use, size in new.items())
 
 
 def _coarsened(read, run, whole, start: int = exponents.MAX_MONOMIALS, refused: Exception | None = None):
@@ -1723,14 +1727,16 @@ def _built_through_opposite_uses(d, a, use, ctx, fwd, change) -> tuple[Mono | No
 
 # how a built share read at an upper bound is noted (`Checked.BOUNDED`): its streams' pre-fixed point
 # (`fixpoint.bounded`), a ratio past the scale cap (`_relative`), a built part evaluated above the change (clipped at
-# it), the shares' last iterate above the ones it implies (`solve._derived_propagation`), or the whole change built
-# where its evaluation does not settle or outgrows the scale cap
+# it), the shares' last iterate above the ones it implies (`solve._derived_propagation`), the whole change built
+# where its evaluation does not settle or outgrows the scale cap, or every contraction whole where the sizes' ascent
+# fails (`built_parts`)
 BOUND_READ = "read at a pre-fixed point of its streams above their least fixed point (an upper bound)"
 RATIO_READ = "read with the whole's parts lowered or dropped (an upper bound)"
 CLIP_READ = "read at the change (the built part is at most the change: the operator-norm bound)"
 PRE_FIXED_READ = "read at built sizes at or above the ones they imply (an upper bound)"
 WHOLE_CHANGE_READ = "read as the whole change built (the operator-norm bound)"
-UPPER_BOUND_READS = (BOUND_READ, RATIO_READ, CLIP_READ, PRE_FIXED_READ, WHOLE_CHANGE_READ)
+NESTED_READ = "read with every contraction in its built evaluation built whole (an upper bound)"
+UPPER_BOUND_READS = (BOUND_READ, RATIO_READ, CLIP_READ, PRE_FIXED_READ, WHOLE_CHANGE_READ, NESTED_READ)
 
 
 def derive_propagation(d) -> Propagation:
@@ -1753,7 +1759,8 @@ def derive_propagation(d) -> Propagation:
                       + [f"a ratio outgrows the scale cap ({'; '.join(p.truncated)}): {RATIO_READ}"]
                       * bool(p.truncated)
                       + [f"its built part {p.exceeds} exceeds the change {p.change} on some ray: {CLIP_READ}"]
-                      * (p.exceeds is not None))
+                      * (p.exceeds is not None)
+                      + [f"its built sizes' ascent failed ({p.nested}): {NESTED_READ}"] * (p.nested is not None))
         else:
             sizes.pop(p.use, None)
             causes = [f"its evaluation does not settle: {WHOLE_CHANGE_READ}"]
@@ -1814,46 +1821,53 @@ def along_ray(d, rates: dict[str, Fraction]) -> _Along:
                   {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()})
 
 
-def _sizes_of(trail: list[Propagation]) -> list[dict]:
-    """Each iterate's size per use listed in any of them: an unlisted use read whole at its change (`derived_at`, else
-    exponent 0, the share 1), or None where nothing is built."""
+def _shares_of(trail: list[Propagation], given: dict) -> tuple[list[dict], dict]:
+    """Each iterate's share per use listed in any of them, at the change it was derived at (`Propagation.derived_at`;
+    else at ``given``, the evaluation's; an unlisted use reads 0, the whole change, or None where nothing is built), and
+    each use's latest change (none: its input does not change, no part to read)."""
     uses = {use for p in trail for use, _ in p.sizes}
-    changes = {use: c for p in trail for use, c in p.derived_at}
-    return [{use: dict(p.sizes)[use] if use in dict(p.sizes) else changes.get(use, ONE) if p.whole else None
-             for use in uses} for p in trail]
+    changes = {use: c for use, c in given.items() if c is not None} | {use: c for p in trail for use, c in p.derived_at}
+    return [{use: p.share(use, changes.get(use)) for use in uses} for p in trail], changes
 
 
-def damp_propagation(old: Propagation, new: Propagation, weight) -> Propagation:
-    """``old`` moved the fraction ``weight`` of the way to ``new``, per use (exponents are averaged exactly, a whole use
-    at its change; a use with no built part on either side takes ``new``'s reading)."""
-    before, after = _sizes_of([old, new])
+def _sizes(shares: dict, changes: dict, latest: Propagation) -> Propagation:
+    """The Propagation reading ``shares`` at ``changes``, ``latest``'s reading of unlisted uses kept."""
+    return Propagation(tuple((use, None if s is None or use not in changes else s + changes[use])
+                             for use, s in shares.items()),
+                       latest.whole, tuple((use, c) for use, c in changes.items() if use in shares))
+
+
+def damp_propagation(old: Propagation, new: Propagation, weight, changes: dict) -> Propagation:
+    """``old`` moved the fraction ``weight`` of the way to ``new``, per use in shares at each one's own change (averaged
+    exactly; a use with no built part on either side takes ``new``'s reading), read at the latest changes (``changes``:
+    the evaluation's, for a size given without one)."""
+    (before, after), changes = _shares_of([old, new], changes)
     listed = dict(new.sizes)
-    sizes = {use: b if before[use] is None or b is None else before[use] + (b - before[use]) * weight
+    moved = {use: b if before[use] is None or b is None else before[use] + (b - before[use]) * weight
              for use, b in after.items()}
-    return Propagation(tuple((use, v) for use, v in sizes.items() if use in listed or v != after[use]), new.whole,
-                       (*old.derived_at, *new.derived_at))
+    return _sizes({use: s for use, s in moved.items() if use in listed or s != after[use]}, changes, new)
 
 
-def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
-    """Aitken's extrapolation of three successive damped iterates to their limit, per use and per axis: exact when the
-    sizes move along one linear piece of the (piecewise linear) map, where the damped sequence is geometric. A use
-    without a built part or an envelope in any of the three, or not moving, keeps its latest value. None if nothing
-    moves."""
-    a, b, c = _sizes_of(trail[-3:])
-    sizes = []
+def extrapolate_propagation(trail: list[Propagation], changes: dict) -> Propagation | None:
+    """Aitken's extrapolation of three successive damped iterates to their limit, per use and per axis, in shares at
+    each iterate's change: exact when the shares move along one linear piece of the (piecewise linear) map, where the
+    damped sequence is geometric. A use without a built part or an envelope in any of the three, or not moving, keeps
+    its latest value (``changes``: as `damp_propagation`'s). None if nothing moves."""
+    (a, b, c), changes = _shares_of(trail[-3:], changes)
+    shares = {}
     for use, x2 in c.items():
         x0, x1 = a[use], b[use]
         if not all(is_mono(x) for x in (x0, x1, x2)):
-            sizes.append((use, x2))
+            shares[use] = x2
             continue
         d1, d2 = x1 - x0, x2 - x1
         limit = {}
         for axis in x2.axes | d1.axes | d2.axes:
             e1, e2 = d1.get(axis), d2.get(axis)
             limit[axis] = x2.get(axis) if e1 == e2 else x2.get(axis) - e2 * e2 / (e2 - e1)
-        sizes.append((use, Mono.from_dict(limit)))
-    out = Propagation(tuple(sizes), trail[-1].whole, tuple(e for p in trail[-3:] for e in p.derived_at))
-    return None if _sizes_of([out])[0] == _sizes_of([trail[-1]])[0] and out.whole == trail[-1].whole else out
+        shares[use] = Mono.from_dict(limit).min(ONE)
+    out = _sizes(shares, changes, trail[-1])
+    return None if out == _sizes(c, changes, trail[-1]) else out
 
 
 # ----- sums over copies: identical, mean-zero or with a training-built common part ----------------------------------

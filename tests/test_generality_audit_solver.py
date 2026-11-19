@@ -19,7 +19,7 @@ def _given(changes: dict) -> Assumptions:
     """`_SHARES` read at ``changes`` (n^0 where unlisted)."""
     at = tuple((use, changes.get(use, Mono())) for use, _ in _SHARES)
     return Assumptions(propagation=Propagation(tuple((use, share + c) for (use, share), (_, c) in zip(_SHARES, at)),
-                                               at=at))
+                                               derived_at=at))
 
 
 MOE_SHARES = _given({})

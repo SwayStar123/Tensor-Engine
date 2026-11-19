@@ -268,6 +268,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   values are independent of a later contraction's W) and a norm clipped at 1 (it keeps a part's ratio to the whole, not
   its size). Derive a part's rule through such ops (findings 2026-11-19); with it, check the hybrid demo's and Kimi K3's
   experts (init g^-1/2 n^-1/2, Complete-μE: none) and the per-head KDA q (n^-1).
+- **Formalise the built part of a part.** min(h, d) bounds the part of a sub-change built through W^T only where the
+  parts' built components do not cancel (`assumptions.built_part_of_a_part`, gpt-6-pro P65 section 5.1, whose text is
+  not in the repo). The Lean linear-rule theorems take `∀ d, shareOf … d` hypotheses: they cover unlisted and
+  `derivedAt`-pinned sizes, not the nested min(h, d) reading; quantify over the changes given instead.
 - **Seed against whole on joint rays.** The member seed reads the trained gradient at its output (the grown bound), the
   whole its W0-only backward: on a latent stack's n = g ray the share reads whole, and `solve.under_read` then pins it
   whole on every ray (findings 2026-11-19). Derive when the grown part is attained, for the seed and the whole alike.

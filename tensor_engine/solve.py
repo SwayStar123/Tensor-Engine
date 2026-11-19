@@ -81,12 +81,12 @@ from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, con
 from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
-                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE,
+                          INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, BUILT_PART_OF_A_PART, NORM_EPS_DOMINANCE,
                           PEAK_STEP_ONSET, RETRACTED_UPDATE_OPERATOR, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided, Decision, ExactRank,
                           GradientScale,
                           NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict, attained_change_uncancelled,
-                          attained_divisors, beside, entry_name, held, joint_rule, name_fields,
+                          attained_divisors, beside, entry_name, held, joint_rule, name_fields, built_part_of_a_part,
                           non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
                           previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
@@ -5913,7 +5913,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     final = final or step
     implied = implied or derive_propagation
     if assumptions.propagation is not None:
-        return final(assumptions)
+        return _part_stated(final(assumptions))
 
     assumed = {}        # id(shares) -> (shares, the assumptions with them): one object per shares (`rule_memo` keys on it)
     stepped = {}        # (step, the shares' exact key) -> (its result, implied shares): a restarted iteration revisits them
@@ -6015,13 +6015,13 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 shares, weight, seen, trail = Propagation(), Fraction(1), [], []      # restart from the default reading
                 continue
             try:
-                if (derived == shares or shares != Propagation() and _implied_at_most(derived, shares)) and repinned(
+                if (derived == shares or shares != Propagation() and _implied_at_most(derived, shares, derivation.built_changes)) and repinned(
                         derivation, shares):
                     shares = unpinned(shares)
                     continue
                 if derived == shares:
                     return fixed(derivation)
-                if shares != Propagation() and _implied_at_most(derived, shares):
+                if shares != Propagation() and _implied_at_most(derived, shares, derivation.built_changes):
                     bound = shares, derivation
                 flat, last = weight != 1 and derived == last, derived
                 if flat:        # a flat piece of the map: its value is the fixed point (a new pin there resets `bound`)
@@ -6040,7 +6040,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                 seen.append(shares)
                 trail.append(shares)
                 if weight != 1 and len(trail) >= 3:      # halving converges geometrically: extrapolate the limit, check it
-                    limit = extrapolate_propagation(trail)
+                    limit = extrapolate_propagation(trail, derivation.built_changes)
                     if limit is not None:
                         derivation, at_limit = evaluate(limit)
                         if at_limit == limit:
@@ -6048,7 +6048,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
                                 return fixed(derivation)
                             shares = unpinned(limit)
                             continue
-                shares = damp_propagation(shares, derived, weight)
+                shares = damp_propagation(shares, derived, weight, derivation.built_changes)
             except ScaleTooComplex as error:
                 return bounded() if bound is not None else (derivation, f"are not derived ({error})")
         return bounded() if bound is not None else (derivation, f"did not settle ({shares})")
@@ -6069,33 +6069,42 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
             if why is None:
                 break
     if why is None:
-        return derivation
+        return _part_stated(derivation)
     if derivation is None or derivation.assumptions.propagation != Propagation():
         derivation = unread.pop(final) if final in unread else final(replace(assumptions, propagation=Propagation()))
     return _with_issues(derivation, [f"{UNSETTLED_SHARES}{why}: read as the whole change built (the operator-norm "
                                      f"bound)"])
 
 
-WHOLE = object()        # `_implied_at_most`: an unlisted use read whole
+def _part_stated(d):
+    """``d`` with `assumptions.built_part_of_a_part` stated where it reads a built size below the whole change (a listed
+    use the graph has), in `Derivation.stated` and for the rules resting on each (`provenance.share_owners`), replacing
+    a step's own; ``d`` itself where it reads none."""
+    sizes = d.assumptions.propagation or Propagation()
+    uses = [use for use, h in sizes.sizes if h is not None and use in d.graph.tensors]
+    if not uses:
+        return d
+    premise = built_part_of_a_part(sorted({_output_param(d.graph, use) for use in uses}))
+
+    def other(stated):
+        return tuple(s for s in stated if s.name != BUILT_PART_OF_A_PART)
+    out = _with_issues(d, [])
+    out.stated = (*other(d.stated), premise)
+    out.param_stated = {name: other(stated) for name, stated in d.param_stated.items()}
+    for name in sorted({owner for use in uses for owner in share_owners(d.graph, use)}):
+        out.param_stated[name] = (*out.param_stated.get(name, ()), premise)
+    return out
 
 
-def _implied_at_most(implied: Propagation, sizes: Propagation) -> bool:
+def _implied_at_most(implied: Propagation, sizes: Propagation, changes: dict) -> bool:
     """Whether the shares a derivation at ``sizes`` implies are at most the ones it read, use by use and on every ray
-    (nothing built below every share, the whole change above): each listed size at the change it was derived at
-    (`Propagation.derived_at`), else itself. Then every size that derivation reads is at least the size reached from no change
-    (the sizes read are nondecreasing in a share, and a pre-fixed point of them: `docs/findings_log.md`, 2026-11-12), a
-    fixed point or not."""
-    def read(p: Propagation, use: str):
-        listed, at = dict(p.sizes), dict(p.derived_at)
-        if use not in listed:
-            return WHOLE if p.whole else None
-        h = listed[use]
-        return h if h is None or use not in at else (h - at[use]).min(ONE)
-
+    (nothing built the least, the whole change the most), each read at the derivation's ``changes`` where no change it
+    was derived at is listed (`Propagation.share`). Then every size that derivation reads is at least the size reached
+    from no change (they are nondecreasing in a share, and a pre-fixed point of them: findings 2026-11-12)."""
     def at_most(a, b) -> bool:
-        return a is None or b is WHOLE or b is not None and a is not WHOLE and a.le(b)
-    uses = {use for p in (implied, sizes) for use, _ in p.sizes}
-    return (sizes.whole or not implied.whole) and all(at_most(read(implied, u), read(sizes, u)) for u in uses)
+        return a is None or b is not None and a.le(b)
+    uses = {use for p in (implied, sizes) for use, _ in p.sizes} | {u for u, c in changes.items() if c is not None}
+    return all(at_most(implied.share(u, changes.get(u)), sizes.share(u, changes.get(u))) for u in uses)
 
 
 def _with_issues(derivation, issues: list[str]):

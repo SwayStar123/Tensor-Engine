@@ -553,7 +553,7 @@ OPTS = {**SHARED_OPTIMIZERS,
         "muon_rms": Chain(UnitRMS())}
 ASSUME = {
     **SHARED_ASSUMPTIONS,
-    # a vanishing built share on every contraction the graphs have (a readout / head): the coherent term lowered by it
+    # a built size n^-1/2 L^-1/4 on every contraction the graphs have (a readout / head), read at each change
     "weak_shares": Assumptions(propagation=Propagation(tuple((name, Mono.of(width="-1/2", depth="-1/4"))
                                                             for name in ("W_out", "unembed", "Wout", "W_side")))),
 

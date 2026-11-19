@@ -16,7 +16,7 @@ from fractions import Fraction
 from statistics import NormalDist
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
-from .exponents import Envelope, Mono, Var, is_mono
+from .exponents import Affine, Envelope, Mono, Var, is_mono
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -80,7 +80,7 @@ class Propagation:
             whole = {use for use, h in self.sizes if h is not None and use in at and at[use].le(h)}
             object.__setattr__(self, "sizes", tuple(e for e in self.sizes if e[0] not in whole))
         listed = dict(self.sizes)
-        object.__setattr__(self, "derived_at", tuple(e for e in self.derived_at if e[0] in listed))
+        object.__setattr__(self, "derived_at", tuple(e for e in self.derived_at if listed.get(e[0]) is not None))
 
     def builds(self, use: str) -> bool:
         """Whether some part of ``use``'s input change is built through its weight's transpose."""
@@ -94,11 +94,12 @@ class Propagation:
         sizes = dict(self.sizes)
         if use not in sizes:
             return Mono() if self.whole else None
-        h = sizes[use]
+        h, change = sizes[use], dict(self.derived_at).get(use, change)
         if h is None or change is None:
             return None
-        change = dict(self.derived_at).get(use, change)
-        return (h - change).min(Mono()) if isinstance(change, (Mono, Envelope)) else Mono()
+        if isinstance(change, Affine):      # an unknown of the linear program: min(h, d) is not linear in it
+            return Mono()
+        return (h - change).min(Mono())
 
     def __str__(self) -> str:
         parts = [f"{use}: {'-' if size is None else size}" for use, size in self.sizes]
@@ -513,6 +514,18 @@ def joint_rule(kind: Checked, reasons: str) -> Stated:
     """The statement of the rules of one unexact `Checked` kind; ``reasons``: their verdicts' reasons, by parameter."""
     caveat = _JOINT_RULES[kind]
     return replace(caveat, statement=reasons + caveat.statement)
+
+
+BUILT_PART_OF_A_PART = "built part of a part"
+
+
+def built_part_of_a_part(names) -> Stated:
+    """The premise of the built sizes below the whole change read by the uses of ``names`` (`Propagation.share`)."""
+    return Stated(BUILT_PART_OF_A_PART,
+                  f"The built sizes of the changes read by {', '.join(names)} are below the whole change. A built "
+                  "evaluation reads the part of a part d of such a change built through the weight's transpose at "
+                  "min(h, d), h the whole change's built size (gpt-6-pro P65 section 5.1, not formalised): the parts' "
+                  "built components do not cancel in the whole's.")
 
 
 READOUT_COHERENCE = "readout coherence"

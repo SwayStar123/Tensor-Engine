@@ -7,8 +7,8 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 ## Current beliefs (summary; updated 2026-11-19)
 
 A stacked weight's built share is its own member's, its part at its bound over its whole's init part: per-head and
-fused projections get one rule. Built shares are absolute sizes, a nested part read at min(h, d), with no nested-share
-premise. Inside a deep stream the shares still read whole, from per-op saturation in the built evaluation (routing
+fused projections get one rule. Built shares are absolute sizes, a nested part read at min(h, d) on a weaker premise (the parts'
+built components do not cancel). Inside a deep stream the shares still read whole, from per-op saturation in the built evaluation (routing
 flips' √ term, a clipped latent norm) and, on latent stacks, the seed's trained bound on joint rays: the hybrid demo's
 and Kimi K3's experts keep init g^-1/2 n^-1/2 against flat measured gains ([log](findings_log.md#2026-11-19--built-shares-in-absolute-sizes-the-deep-stream-whole-share-is-per-op-saturation-not-the-nested-reading)).
 

@@ -8,15 +8,20 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 `Propagation` carries each contraction's built size h (and the change c it was derived at) instead of a share. Inside
 another use's built evaluation a contraction reads a part d of its change at min(h, d), the least monotone majorant
 (gpt-6-pro P65 sections 4.2, 5.1), and `provenance.built_parts` ascends those sizes from nothing built at the
-derivation's scales: the premise `nested built share` goes. A parameterization's own evaluations (its returned rules,
-the LP) read h / c: reading min(h, d) there refused the latent experts (Adam) where the coupled rules' change is below c.
-- **No rule moves.** Derivation golden: the premise leaves the stated lists, nothing else. The break-it review (241
-  random DAGs and hourglass variants, old vs new) found identical sizes everywhere: the nested reads differ (the new
-  one is larger by c - max(h, d)) but never enough to move a size. No executed negative control exists for the removal.
+derivation's scales. The premise `nested built share` gives way to a weaker one, `built part of a part` (the parts'
+built components do not cancel in the whole's; P65 section 5.1, not formalised). A parameterization's own evaluations
+(its returned rules, the LP) read h / c: min(h, d) there refused the latent experts (Adam), whose coupled rules' change
+is below c.
+- **No grid rule moves.** Derivation golden: the premise is renamed in the stated lists. The break-it review (241
+  random DAGs and hourglass variants, old vs new) found identical sizes: the nested reads differ (the new one is larger
+  by c - max(h, d)) but never enough to move a size. The removal's negative control is derived, not trained:
+  `test_without_the_bound_a_jumping_built_evaluation_still_settles` (unsettled on cd678e801).
 - **Where the premise mattered.** `test_a_readout_in_the_block_of_its_rows_reads_its_own_blocks_write`'s tied readout T
-  (fan-in n, fan-out vocab) feeds the stream T reads: its built part re-enters T, wholly built through T^T. The old
-  same-share reading read it at s_T d (share min(L^-1 n^1/2, L^-1/2), settled); min(h, d) reads it whole, and the
-  coupled step then cycles between T at L^-1 and whole: read whole, an unsettled-shares issue, no rule moves.
+  (fan-in n, fan-out vocab) feeds the stream T reads: its built part re-enters T, wholly built through T^T. The
+  same-share reading settled T at min(L^-1 n^1/2, L^-1/2); min(h, d) leaves no fixed point, and T is read at a checked
+  pre-fixed point (L^-9/128, an upper bound, noted): B's eps moves from n^-1 to max(L^-1/2 n^-1, n^-3/2), on the joint
+  ray n = L only. On jumping_stream the reverse: W_a, led by its own coherent built term, needed the pre-fixed bound
+  (unsettled without it, cd678e801) and now settles exactly at each ray's own share (P65 section 4.2).
 - **The deep stream's whole share is not the nested reading.** On the hybrid demo (`cl-hybrid-demo`), w_gate's built
   evaluation stays Θ(1) with every update scaled down on every axis and every other contraction read as building
   nothing: `route`'s top-k flips give an RMS change ∝ √(score change) (the margin law), and in the stream loop any

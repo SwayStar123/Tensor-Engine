@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from functools import reduce
 
-from .assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, Checked, GradientScale
+from .assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, BUILT_PART_OF_A_PART, Checked, GradientScale
 from .errors import DerivationError
 from .onset import orders
 from .exponents import ONE, Mono, mono_max
@@ -206,6 +206,7 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     accumulated: dict[str, Estimate] = {}     # accumulated change deficit per tensor
     uncertain_updates: dict[str, str] = {}   # parameter -> the status of an update read off a not-exact step
     bounded_reasons: list[str] = []           # why a step's shares are not exact (its changes are then not exact)
+    parts: list = []            # the steps' premises of sizes below the change (`assumptions.built_part_of_a_part`)
     changes = []
     for k in range(1, steps + 1):
         for p in trained:
@@ -250,6 +251,7 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
             *(issue for issue in evaluated.issues if issue.startswith(UNSETTLED_SHARES)),
             *(note.reason for note in evaluated.joint_optimality_unchecked if note.kind is Checked.BOUNDED))]
         bounded_reasons += bounded
+        parts += [s for s in evaluated.stated if s.name == BUILT_PART_OF_A_PART]
         read = "upper_bound" if bounded else "exact"
         step = {t: Estimate(v, _worse(read, *(uncertain_updates[p] for p in update_dependencies[t]
                                                if p in uncertain_updates)))
@@ -264,6 +266,7 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
                 accumulated[t] = gap
     if any(step.built for steps_for_param in history.values() for step in steps_for_param):
         d = replace(d, stated=tuple(dict.fromkeys(d.stated + (BUILT_DERIVATIVE_ORDER,))))
+    d = replace(d, stated=tuple(dict.fromkeys(d.stated + tuple(parts))))       # the damped steps' sizes below the change
     if bounded_reasons:
         d = replace(d, issues=d.issues + list(dict.fromkeys(bounded_reasons)))
     return Damping(d, G0, E, history, changes)

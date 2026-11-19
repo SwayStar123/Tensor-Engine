@@ -1,7 +1,7 @@
 # Done
 - **Built shares in absolute sizes (2026-11-19).** `Propagation` carries each use's built size; a nested part is read
-  at min(h, d), ascended from nothing built at fixed scales (P65 4.2, 5.1); the nested-share premise is gone; no rule
-  moves; the deep-stream whole share traced to saturating ops (findings 2026-11-19).
+  at min(h, d), ascended from nothing built at fixed scales (P65 4.2, 5.1); the nested-share premise weakens to
+  non-cancellation (`built part of a part`); no grid rule moves; the deep-stream whole share traced to saturating ops (findings 2026-11-19).
 - **Built shares per member (2026-11-18).** A stacked weight's built part is seeded by one member's own rows
   (`RuleSet.member_backward`, Lean-checked); a share's whole is read at most its W0-only backward; stacked and fused
   projections agree; moe experts lose granularity^-1/4; executed in `experiments/built_share_members.py` (findings

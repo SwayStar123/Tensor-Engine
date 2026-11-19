@@ -8,12 +8,13 @@ import torch
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
                            Grafted, Kronecker, Rotated, Sphere, derive_for, provenance, solve, step_damping)
 from tensor_engine.solve import evaluate_resolved
-from tensor_engine.assumptions import BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION, Propagation
+from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_PART_OF_A_PART, BUILT_SHARE_BOUNDED,
+                                       MOMENTUM_NONCANCELLATION, Propagation)
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, two_heads
 from tensor_engine.onset import _step_order, orders, untrained
-from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RATIO_READ, UPPER_BOUND_READS,
+from tensor_engine.provenance import (BOUND_READ, CLIP_READ, NESTED_READ, PRE_FIXED_READ, RATIO_READ, UPPER_BOUND_READS,
                                       WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
@@ -342,6 +343,7 @@ BOUNDED_READS = {
     "a ratio past the cap": (_parts(lambda p: replace(p, truncated=("a ratio within 1 monomials",))), RATIO_READ),
     "a built part above its change": (_parts(lambda p: replace(p, built=p.change + HALF)), CLIP_READ),
     "shares that never settle": (_never_settling, PRE_FIXED_READ),
+    "a failed ascent of the built sizes": (_parts(lambda p: replace(p, nested="the sizes stepped down")), NESTED_READ),
 }
 
 
@@ -373,13 +375,13 @@ def test_orders_read_at_a_bounded_share_state_it_as_bounded_not_unsettled(monkey
     assert "unsettled built shares" not in {s.name for s in stated}
 
 
-def test_orders_and_damping_read_at_shares_below_one_state_no_nested_premise():
-    """`hourglass` under Adam reads merge below 1: `onset.orders` under a reading, and the damped steps' evaluations,
-    rest on no nested-share premise (built sizes read at min(h, d) are monotone)."""
+def test_orders_and_damping_read_at_sizes_below_the_change_state_the_part_premise():
+    """`hourglass` under Adam reads merge below its change: `onset.orders` under a reading, and the damped steps'
+    evaluations, state that the parts' built components do not cancel (`built part of a part`)."""
     d = derive_for(hourglass(), ADAM)
     assert d.assumptions.propagation.share("merge", d.built_changes["merge"]) != ONE
     for stated in (d.stated, orders(d, ADAM, reading=d.assumptions).stated, damping(d, ADAM).derivation.stated):
-        assert not [s for s in stated if "nested" in s.name]
+        assert BUILT_PART_OF_A_PART in {s.name for s in stated}
 
 
 def test_a_built_term_leading_on_some_ray_carries_its_bound():
