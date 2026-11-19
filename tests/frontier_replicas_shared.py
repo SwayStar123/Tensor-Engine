@@ -125,8 +125,8 @@ SHARDS = {
     ("deepseek_v4", "muon"): "deepseek_v4_muon",       # with a second derivation of its graph (renamed parameters)
     **{("deepseek_v4", o): "deepseek_v4_dual_hyperp" for o in ("dual", "hyperp")},
     **{("deepseek_v41", o): "deepseek_v41_adam" for o in ("adam", None)},
-    ("deepseek_v41", "muon"): "deepseek_v41_muon",
-    **{("deepseek_v41_headwise", o): "deepseek_v41_muon" for o in ("deepseek_v41", None)},
+    **{("deepseek_v41", o): "deepseek_v41_muon" for o in ("muon", "deepseek_v41")},
+    ("deepseek_v41_headwise", None): "deepseek_v41_muon",
     ("deepseek_v41", "dual"): "deepseek_v41_dual",
     **{(model, o): "kimi_k3" for model in ("kimi_k3", "kimi_k3_residual") for o in ("adam", None)},
     ("kimi_k3", "hyperp"): "kimi_k3",
@@ -149,7 +149,7 @@ def shard(model, optimizer=None):
 # HyperP's sphere step reads the router's rank off the trace's counts (`calculus.declared_rank`): exactly its N
 # outputs, below the width at the base, which lifts its lr by sqrt(N) and keeps its scores Θ(1).
 ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"),
-                     ("kimi_k3_residual", "muon"), ("kimi_k3", "moonlight"), ("deepseek_v41_headwise", "deepseek_v41")}
+                     ("kimi_k3_residual", "muon"), ("kimi_k3", "moonlight"), ("deepseek_v41", "deepseek_v41")}
 # DUAL orthogonalises the routers as Muon does (`dual.Dual`, spectral kind): Muon's degenerate reads
 ROUTER_DEGENERATE |= {(model, "dual") for model, optimizer in ROUTER_DEGENERATE if optimizer == "muon"}
 
@@ -188,7 +188,7 @@ KNOWN_ISSUES = {
     ],
 }
 # V4.1's own Muon orthogonalises the routers as Muon does: the same degenerate reads
-KNOWN_ISSUES["deepseek_v41_headwise", "deepseek_v41"] = list(KNOWN_ISSUES["deepseek_v41", "muon"])
+KNOWN_ISSUES["deepseek_v41", "deepseek_v41"] = list(KNOWN_ISSUES["deepseek_v41", "muon"])
 # DUAL: Muon's degenerate reads (see ROUTER_DEGENERATE)
 KNOWN_ISSUES.update({(model, "dual"): issues for (model, optimizer), issues in list(KNOWN_ISSUES.items())
                      if optimizer == "muon"})

@@ -180,6 +180,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Head-wise V4.1 derivation does not finish.** `DeepSeekV41(headwise_muon=True)` (per-head query stacks, heads ∝
+  width) under `DEEPSEEK_V41` on the 4-axis trace: > 110 min, still > 25 min with only `wq_b` stacked, against 135 s
+  for the default replica (2026-11-19). Undiagnosed (joint-ray / envelope solving suspected); the replica runs
+  trace-level tests only, so per-head Muon on the full replica is not yet derived.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.

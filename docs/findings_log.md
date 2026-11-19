@@ -11,6 +11,8 @@ orthogonalised whole although the paper splits Query and Key by head. Now: AdamW
 tables and class readouts (`ParamGeometry.lookup_side` / `class_readout_side`), RMS-matched Muon on every other matrix;
 the replica's `headwise_muon` writes the queries (the indexer's too: the paper's "Query" read literally) as per-head
 stacks; every key here has one head. Executed: each member's shipped step is gamma sqrt(max(rows, cols)) NS(M_h).
+On the default replica the refusals are unchanged (router rows, hc.fn's row-coupled step); the head-wise replica's
+full derivation does not finish (todo).
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
