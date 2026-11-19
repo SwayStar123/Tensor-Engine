@@ -263,18 +263,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   row (−0.46; −0.32 at a 10× router lr) is explained, not recorded (findings 2026-11-15, O9). The product's
   correlation ρ is derived at P = 1, P > 1 open (O9); on unnormalised routes the coefficients reading it (W_down's
   lr) are conservative, not maximal, where ρ k << 1.
-- **Built shares through saturating ops.** A built evaluation propagates a part's absolute size through every op, so
-  a saturating or square-root rule lifts it to the whole: `route`'s top-k flips (RMS ∝ √ score change; the flipped
-  values are independent of a later contraction's W) and a norm clipped at 1 (it keeps a part's ratio to the whole, not
-  its size). Derive a part's rule through such ops (findings 2026-11-19); with it, check the hybrid demo's and Kimi K3's
-  experts (init g^-1/2 n^-1/2, Complete-μE: none) and the per-head KDA q (n^-1).
+- **Built shares in deep MoE streams (after the trained-state reading).** Done: route flips held where dominated, ops
+  at trained scales, the whole at a single use's W0 backward of the same gradient (findings 2026-11-20); a latent
+  stack's first experts get Complete-μE's init. Open: (1) the second block's experts read whole on the joint ray
+  n ∝ g (P65's majorant min(h, d) lets block 0's experts act coherently on block 1's part; the held init then pins
+  it on every ray): derive the part a contraction builds of another use's part; (2) `depth_read` reads a changed
+  source's key change at the unit bound whatever its size (Kimi K3's AttnRes: every built part whole): read it at
+  min(1, change / source); (3) the hybrid's shares oscillate between envelopes (20 min, read whole); (4) the flip's
+  RMS undercounts its coherent mean where k f > D (astra; whole-change reading); (5) copy deviations and a grouped
+  norm's divisors in built sweeps (break-it).
 - **Formalise the built part of a part.** min(h, d) bounds the part of a sub-change built through W^T only where the
   parts' built components do not cancel (`assumptions.built_part_of_a_part`, gpt-6-pro P65 section 5.1, whose text is
   not in the repo). The Lean linear-rule theorems take `∀ d, shareOf … d` hypotheses: they cover unlisted and
   `derivedAt`-pinned sizes, not the nested min(h, d) reading; quantify over the changes given instead.
-- **Seed against whole on joint rays.** The member seed reads the trained gradient at its output (the grown bound), the
-  whole its W0-only backward: on a latent stack's n = g ray the share reads whole, and `solve.under_read` then pins it
-  whole on every ray (findings 2026-11-19). Derive when the grown part is attained, for the seed and the whole alike.
 - **Bounded built shares, executed.** Check `built shares bounded` through the shipped ops (`validate.measure` on
   jumping_stream raises KeyError 'stream' for a hand-written stream graph) and find a real graph just outside the guard
   (a no-threshold or non-monotone built stream) for a negative control.

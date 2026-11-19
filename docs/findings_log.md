@@ -3,6 +3,38 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-20 — A part of a change perturbs the trained state: flips, saturated norms and the share's whole
+
+The built evaluation re-ran each op's change rule on a part, which is wrong where the rule is not linear in the change.
+- **Theory** (gpt-6.2 astra xhigh, sol second attempt, agreeing). A route's flip has RMS jump sqrt(f), but its mean
+  along a built direction is linear in the step's built share rho: (weight) k f rho / sqrt(D), against the held score
+  term's (weight per unit score) k r rho / sqrt(D); their ratio is (s - r) + beta min(0, r - sigma) in exponents,
+  at most 1 for beta >= 1 below the margin and sigma / r above it. A saturated norm passes a part at its ratio to the
+  whole, (|b| / |dx|) |dy|. "Part keeps its ratio" is no general rule: rho RMS(J) under-reads the flip where k f > D.
+- **Engine.** `provenance.built_reading`: a built evaluation reads every op at its operands' trained scales and the
+  selections held where every route's flips are dominated (`route.flips_dominated`; not where a contraction reads its
+  input coherently at init: the swapped values may lie in its row space). A share's whole is at least a single use's
+  W0 backward of the same trained gradient (it cancels from part and whole; #338's seed-versus-whole mismatch).
+  Premises in `built part of a part`.
+- **Executed premises** (`tests/test_built_reading.py`, shipped `torch_ops.route` / `norm`): the flip's mean has slope
+  1 in rho (a re-run on the part: 1/2), null within 3 SE; its ratio to the held term is flat in the step below the
+  margin and falls along granularity (6.4, 5.5, 4.9 at g = 4, 8, 16); a saturated norm's response is 0.71 rho times
+  the whole (re-run on the part: flat).
+- **Executed** (`experiments.built_share_members`, shipped path, all parameters trained 1 / 4 / 16 steps, 3 seeds,
+  ratios 1-16). Latent stack, first block's W_gate along granularity: predicted 0 (base: 1), measured -0.02 to +0.01
+  (Adam, SGD); init n^-1/2, Complete-μE's (docs/papers/complete_mue.md L:1011-1017). Control, member-private input:
+  predicted 1, measured 0.85-0.91. Second block's W_gate (plain and latent-norm stacks): predicted 1, measured -0.02
+  to +0.00: still over-read, init g^-1/2 n^-1/2. Its share is g^-1/2 per axis but whole on the joint ray n ∝ g,
+  where P65's majorant min(h, d) lets the first block's experts act coherently on the second's part, and the held
+  init's pin (`solve.under_read`) reads it whole on every ray.
+- **Replicas** (width + granularity, Adam). Kimi K3 (AttnRes): every built part whole, unchanged: `depth_read` reads a
+  changed source's key change at its unit bound whatever the change, so in the depth stack any part is Θ(1). Plain K3
+  and the hybrid at whole shares: the first layer's w_gate built part is g^-1/2; the hybrid's share iteration then
+  oscillates between envelopes (1180 s, base 254 s) and reads whole: init unchanged.
+- **Break-it** (astra xhigh): flips between values in a contraction's row space (now guarded by init coherence); a
+  grouped or centred norm's divisor (stated); a whole raised over several uses or disjoint slices (restricted to one
+  use); copy deviations and a norm gain's grown scale in built sweeps (pre-existing, todo).
+
 ## 2026-11-19 — Built shares in absolute sizes; the deep-stream whole share is per-op saturation, not the nested reading
 
 `Propagation` carries each contraction's built size h (and the change c it was derived at) instead of a share. Inside
