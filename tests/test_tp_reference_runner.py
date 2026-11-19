@@ -6,7 +6,6 @@ import multiprocessing
 import random
 import sys
 import time
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -25,12 +24,7 @@ from tensor_engine.primitives import of
 from tensor_engine.torch_ops import ENCODINGS
 from tensor_engine.tp.reference import POSITIONS
 from tensor_engine.tp.tape import check_regroups
-from tests.synthetic_worker import _synthetic_worker
-
-
-def _row(quantity, name, kind, verdict, op_kind="act"):
-    return {"quantity": quantity, "name": name, "step": 0, "op_kind": op_kind, "engine": "0", "tp": "-1/2",
-            "kind": kind, "verdict": verdict}
+from tests.synthetic_worker import _nested_timed_worker, _row, _synthetic_task, _synthetic_worker
 
 
 def test_verdict_family_drops_the_row_detail():
@@ -228,14 +222,6 @@ def hang_seconds():
     return max(5.0, 3 * (time.monotonic() - start))
 
 
-def _nested_timed_worker(args):
-    mode, seconds, marker = args
-    try:
-        return timed_call(_synthetic_worker, (mode, marker), seconds)
-    except Overtime:
-        return {"status": "timed_out"}
-
-
 def test_deadline_terminates_only_its_native_worker_and_allows_retry(tmp_path, hang_seconds):
     unrelated = multiprocessing.get_context("spawn").Process(target=time.sleep, args=(120,))
     unrelated.start()
@@ -295,17 +281,6 @@ def test_a_deadline_must_be_positive():
 def test_timed_record_reports_a_deadline_as_timed_out():
     record = timed_record(_synthetic_worker, ("hang",), 0.01)
     assert record["status"] == "timed_out" and "0.01 s deadline" in record["reason"]
-
-
-def _synthetic_task(task):
-    source, name, optimizer, settings, seconds, identity, limit_regime = task
-    marker = Path(settings["attempt_dir"]) / "attempted"
-    mode = "retry" if marker.exists() else "hang"
-    result = _nested_timed_worker((mode, settings["hang_seconds"], Path(settings["attempt_dir"]) / "started"))
-    marker.touch()
-    return {"source": source, "graph": name, "optimizer": optimizer.name, "settings": settings,
-            "run_id": identity, **result,
-            "rows": [_row("forward", "h", "real", "TP smaller")] if result["status"] == "ran" else []}
 
 
 def test_sweep_retries_a_real_child_timeout(tmp_path, monkeypatch, hang_seconds):

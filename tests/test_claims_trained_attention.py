@@ -488,60 +488,69 @@ def test_chi_lower_tail():
 class GaussWitness:
     """Python transcription of `Rules.TrainedAttn.Gw.net` (GaussNet.lean) for any shape (T tokens, H heads), batched over
     draws, float64: T >= 2 positions holding the T distinct tokens (token s at position s), H heads, D = ceil(N) + 1,
-    d_model = H D, the query row the last position, six independent Gaussian arrays at the engine's init scales (`Ze`,
-    `Zu` hold all B draws, the four projections only the first 100, as `Zq_head`, `Zk_head`, `Zv_head`, `Zo_head`)."""
+    d_model = H D, the query row the last position. Stop at scores, value aggregation, or logits. Raw projection
+    recordings hold at most the first 100 matrices of each requested projection."""
 
-    def __init__(self, N: float, B: int, seed: int, T: int = 2, H: int = 2, value_seed: int | None = None):
+    def __init__(self, N: float, B: int, seed: int, T: int = 2, H: int = 2, *, through="logits", record_qk=True):
         self.N, self.B, self.T, self.H = N, B, T, H
         self.D = math.ceil(N) + 1
         self.V = T
         self.n = H * self.D
         g = torch.Generator().manual_seed(seed)
         n = self.n
-        sh = 1.0 / math.sqrt(N)
-
-        def project(gen_, spec, x):
-            """einsum(spec, W / sqrt(N), x) over the B draws W of torch.randn(B, n, n, generator=gen_), drawn `block` at
-            a time (the same draws as at once); also the first 100 of the W."""
-            block, out, head = 64, [], []
-            for i, w in enumerate(randn_blocks(B, (n, n), block, gen_, D64)):
-                out.append(torch.einsum(spec, w * sh, x[block * i:block * i + len(w)]))
-                head.append(w[:max(0, 100 - block * i)])
-            return torch.cat(out), torch.cat(head)
 
         self.Ze = torch.randn(B, n, self.V, generator=g, dtype=D64)
         self.h = self.Ze.transpose(1, 2).contiguous()                        # (B, T, n): token s at position s, ke = sE = 1
         ms = (self.h ** 2).mean(-1, keepdim=True)
         self.xh = self.h / torch.sqrt(ms + 1.0)                              # RMS norm, gain 1, eps 1
-        q, self.Zq_head = project(g, "bij,bj->bi", self.xh[:, T - 1])        # the query row is the last position
-        k, self.Zk_head = project(g, "bij,bsj->bsi", self.xh)
-        if value_seed is None:
-            v, self.Zv_head = project(g, "bij,bsj->bsi", self.xh)
-        else:                                                                # fresh values, rest of the stream as is
-            for _ in randn_blocks(B, (n, n), 64, g, D64):                    # skip the draws g spends on the values
-                pass
-            v, self.Zv_head = project(torch.Generator().manual_seed(value_seed), "bij,bsj->bsi", self.xh)
-        self.q, self.k, self.v = q, k, v
-        kappa = 1.0 / self.D
+        keep = 100 if record_qk else 0
+        q, self.Zq_head = self._project(g, "bij,bj->bi", self.xh[:, T - 1], keep)
+        k, self.Zk_head = self._project(g, "bij,bsj->bsi", self.xh, keep)
+        self.q, self.k = q, k
+        self.kappa = 1.0 / self.D
         qh = q.view(B, H, self.D)
         kh = k.view(B, T, H, self.D)
-        self.S = kappa * torch.einsum("bhd,bshd->bhs", qh, kh)               # (B, H, T)
+        self.S = self.kappa * torch.einsum("bhd,bshd->bhs", qh, kh)          # (B, H, T)
+        if through == "scores":
+            return
         self.P = torch.softmax(self.S, dim=-1)                               # the query row (last) attends all T keys
-        vh = v.view(B, T, H, self.D)
-        self.Z = torch.einsum("bhs,bshd->bhd", self.P, vh).reshape(B, n)
-        self.o, self.Zo_head = project(g, "bij,bj->bi", self.Z)
+        self.v, self.Zv_head, self.Z = self._draw_values(g)
+        if through == "values":
+            return
+        self.o, self.Zo_head = self._project(g, "bij,bj->bi", self.Z)
         self.Zu = torch.randn(B, self.V, n, generator=g, dtype=D64)
         self.res = self.h[:, T - 1] + self.o
         self.y = self.res / torch.sqrt((self.res ** 2).mean(-1, keepdim=True) + 1.0)
         self.lg = torch.einsum("bvj,bj->bv", self.Zu / N, self.y)
-        self.kappa = kappa
+
+    def _project(self, gen, spec, x, keep=100):
+        """Project one block at a time with the original Gaussian draw order and copy the requested raw prefix."""
+        block, out, head = 64, [], []
+        sh = 1.0 / math.sqrt(self.N)
+        start = 0
+        for w in randn_blocks(self.B, (self.n, self.n), block, gen, D64):
+            out.append(torch.einsum(spec, w * sh, x[start:start + len(w)]))
+            if start < keep:
+                head.append(w[:keep - start].clone())
+            start += len(w)
+            del w
+        return torch.cat(out), torch.cat(head) if head else None
+
+    def _draw_values(self, gen, keep=100):
+        """Draw values and aggregate them with the fixed embeddings and attention weights."""
+        v, head = self._project(gen, "bij,bsj->bsi", self.xh, keep)
+        vh = v.view(self.B, self.T, self.H, self.D)
+        Z = torch.einsum("bhs,bshd->bhd", self.P, vh).reshape(self.B, self.n)
+        return v, head, Z
+
+    def score_event(self):
+        return (self.S.abs() <= 1.0).flatten(1).all(-1)
 
     def event_failures(self):
         """Per draw: the norm-input lower-bound event `LowEv` (ms(embed) >= 1/2 at every position, ms(res) >= 1/16) and the
         score event `ScEv` (every score at most 1 in modulus) as booleans (True = holds)."""
         low = ((self.h ** 2).mean(-1) >= 0.5).all(-1) & ((self.res ** 2).mean(-1) >= 1.0 / 16)
-        sc = (self.S.abs() <= 1.0).flatten(1).all(-1)
-        return low, sc
+        return low, self.score_event()
 
 
 def _prob_bound(N, T, H):
@@ -601,13 +610,13 @@ def test_value_independence_is_one_over_T():
         N = 64
         ratios = []
         for seed in range(3):
-            w = GaussWitness(float(N), 300, seed=100 * T + seed, T=T, H=H)
+            w = GaussWitness(float(N), 300, seed=100 * T + seed, T=T, H=H, through="values", record_qk=False)
             msv = (w.v ** 2).mean(-1)[:, -1]
             msZ = (w.Z ** 2).mean(-1)
             ratios.append(float(msZ.mean() / msv.mean()))
             n = w.n
             q5 = max(1.0, 128 * n / N)
-            _, sc = w.event_failures()
+            sc = w.score_event()
             assert float((msZ * sc).mean()) <= 8 * q5 / T                     # the theorem is an expectation bound
             # the deterministic chain with measured operator norms (any draw, scores bounded by m)
             opZv = torch.linalg.matrix_norm(w.Zv_head[:100], ord=2) ** 2
@@ -628,53 +637,40 @@ def _assert_conditional_value_moments(rows, expected, z_good):
     assert torch.allclose(observed, truncated_expected, rtol=0.1, atol=0.01), (observed, truncated_expected)
 
 
-def test_gaussian_value_row_identity_is_headwise(monkeypatch):
+def test_gaussian_value_row_identity_is_headwise():
     """With embeddings and attention fixed, fresh value matrices obey the truncated identity for every draw and head."""
     N, T, H = 16, 2, 4
-    w = GaussWitness(float(N), 12, seed=902, T=T, H=H)
+    w = GaussWitness(float(N), 12, seed=902, T=T, H=H, through="values")
     coeff = torch.einsum("bht,btn->bhn", w.P, w.xh)
     expected = coeff.square().sum(-1) / N
     embedding_op = torch.linalg.matrix_norm(w.Ze, ord=2).square() <= 64 * (w.n + w.V)
-    _, sc = w.event_failures()
-    z_good = embedding_op & sc
+    z_good = embedding_op & w.score_event()
     assert 2 <= int(z_good.sum()) < len(z_good)
 
-    def outputs():
-        samples = []
-        for value_seed in range(903, 1159):
-            draw = GaussWitness(float(N), w.B, seed=902, T=T, H=H, value_seed=value_seed)
-            assert torch.equal(draw.Ze, w.Ze)
-            assert torch.equal(draw.Zq_head, w.Zq_head)
-            assert torch.equal(draw.Zk_head, w.Zk_head)
-            assert torch.equal(draw.P, w.P)
-            samples.append(draw.Z.reshape(w.B, H, w.D))
-        return torch.stack(samples)
+    Ze, Zq, Zk, P = (t.clone() for t in (w.Ze, w.Zq_head, w.Zk_head, w.P))
+    samples = []
+    for value_seed in range(903, 1159):
+        _, _, Z = w._draw_values(torch.Generator().manual_seed(value_seed), keep=0)
+        assert torch.equal(w.Ze, Ze)
+        assert torch.equal(w.Zq_head, Zq)
+        assert torch.equal(w.Zk_head, Zk)
+        assert torch.equal(w.P, P)
+        samples.append(Z.reshape(w.B, H, w.D))
+    rows = torch.stack(samples)
+    _assert_conditional_value_moments(rows, expected, z_good)
 
-    _assert_conditional_value_moments(outputs(), expected, z_good)
-    original_init = GaussWitness.__init__
-
-    def corrupt_heads(self, *args, **kwargs):
-        original_init(self, *args, **kwargs)
-        heads = self.Z.view(self.B, self.H, self.D)
-        heads[:, 1] = torch.sqrt(heads[:, 0].square() + heads[:, 1].square())
-        heads[:, 0] = 0
-
-    with monkeypatch.context() as patch:
-        patch.setattr(GaussWitness, "__init__", corrupt_heads)
-        with pytest.raises(AssertionError):
-            _assert_conditional_value_moments(outputs(), expected, z_good)
+    heads = rows.clone()
+    heads[:, :, 1] = torch.sqrt(heads[:, :, 0].square() + heads[:, :, 1].square())
+    heads[:, :, 0] = 0
+    with pytest.raises(AssertionError):
+        _assert_conditional_value_moments(heads, expected, z_good)
 
     first, second = z_good.nonzero().flatten()[:2]
-
-    def corrupt_draws(self, *args, **kwargs):
-        original_init(self, *args, **kwargs)
-        self.Z[second] = torch.sqrt(self.Z[first].square() + self.Z[second].square())
-        self.Z[first] = 0
-
-    with monkeypatch.context() as patch:
-        patch.setattr(GaussWitness, "__init__", corrupt_draws)
-        with pytest.raises(AssertionError):
-            _assert_conditional_value_moments(outputs(), expected, z_good)
+    draws = rows.clone()
+    draws[:, second] = torch.sqrt(draws[:, first].square() + draws[:, second].square())
+    draws[:, first] = 0
+    with pytest.raises(AssertionError):
+        _assert_conditional_value_moments(draws, expected, z_good)
 
 
 @pytest.mark.parametrize("T,H", [(2, 2), (4, 2)])
@@ -696,13 +692,20 @@ def test_cross_term_second_moment(T, H):
 
 @pytest.mark.parametrize("T,H", [(2, 2), (4, 2)])
 def test_score_event_bound(T, H):
-    """`Gw.score_compl`: P(some |S_(h,s)| > 1) <= H T kappa^2 D d^2 / N^2 (Markov on the CLT second moment)."""
+    """Check `Gw.score_compl` and a sharper finite-sample bound from the conditional Gaussian score tails."""
     for N in (16, 64):
-        w = GaussWitness(float(N), 3000, seed=N + T + H, T=T, H=H)
-        _, sc = w.event_failures()
+        w = GaussWitness(float(N), 3000, seed=N + T + H, T=T, H=H, through="scores", record_qk=False)
+        sc = w.score_event()
         frac = float((~sc).double().mean())
         bound = H * T * (1.0 / w.D) ** 2 * w.D * (w.n ** 2 / N ** 2)
         assert frac <= bound
+
+        # Given q and the embeddings, each score is centered Gaussian; union-bound over heads and positions.
+        q_norm = w.q.view(w.B, H, w.D).norm(dim=-1, keepdim=True)
+        score_sd = w.kappa * q_norm * w.xh.norm(dim=-1)[:, None, :] / math.sqrt(N)
+        tail_bound = float(torch.erfc(1 / (math.sqrt(2) * score_sd)).sum(dim=(1, 2)).clamp(max=1).mean())
+        slack = math.sqrt(math.log(1e6) / (2 * w.B))                         # one-sided Hoeffding, independent draws
+        assert frac <= tail_bound + slack < 1, (N, T, H, frac, tail_bound)
 
 
 def test_lower_event_bound_has_proved_mass_at_realistic_widths():

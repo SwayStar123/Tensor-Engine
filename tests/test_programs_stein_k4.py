@@ -20,6 +20,7 @@ import numpy as np
 import torch
 
 from tensor_engine import torch_ops
+from tests.cached import cache
 from tests.quadrature import normal_nodes
 from tests.test_claims_programs import _limit_t, _prog_t
 
@@ -153,6 +154,7 @@ def _used_once_program():
     return sig, phi
 
 
+@cache
 def _limits_both_ways(samples=2_000_000, seed=3):
     """(i) progVar (the used-once recursion, independent Z^m ~ N(0, v_m)) and (ii) the Cholesky limit
     (limStage: rows from the limit Gram matrix of the inputs; off-diagonal entries only for a shared matrix,

@@ -22,6 +22,7 @@ import sys
 from functools import partial
 
 import numpy as np
+import pytest
 import torch
 
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
@@ -205,16 +206,19 @@ def _weighted_init(n):
             torch.randn(n, generator=gen, dtype=D))
 
 
-def _run(init, loss, steps):
-    """`steps` shipped Adam steps on `loss` (a function of the weights U, W, v)."""
+def _run(init, loss, steps, *, record=False):
+    """Run shipped Adam and return the final weights or a snapshot after every update."""
     params = [p.clone().requires_grad_(True) for p in init]
     opt = EngineOptimizer([dict(g, params=[p], direction="adam", betas=BETAS)
                            for g, p in zip(groups(init[2].shape[0]), params)])
+    snapshots = []
     for _ in range(steps):
         opt.zero_grad()
         loss(*params).backward()
         opt.step()
-    return [p.detach() for p in params]
+        if record:
+            snapshots.append([p.detach().clone() for p in params])
+    return snapshots if record else [p.detach() for p in params]
 
 
 def _expanded_loss(U, W, v):
@@ -236,14 +240,18 @@ def _quantities(U, W, v, x, dl):
     return h1, torch.tanh(h1), h2, v, dl(f) * v * (1 - torch.tanh(h2) ** 2)
 
 
-def test_weighted_limit_quantities_are_the_weighted_class_quantities():
+@pytest.fixture(scope="module")
+def weighted_trajectories():
+    init = _weighted_init(32)
+    return init, _run(init, _expanded_loss, T, record=True), _run(init, _weighted_loss, T, record=True)
+
+
+def test_weighted_limit_quantities_are_the_weighted_class_quantities(weighted_trajectories):
     """`adam_batch_tanh_weighted_limit` (3): after k shipped Adam steps the expanded sample b has the h1, tanh(h1), h2, v
     of its class σ b in the weighted distinct run, and its δh2 is the weighted class's δh2 divided by the class weight
     (`sCoef` with s_b = 1)."""
-    init = _weighted_init(32)
-    for k in range(1, T + 1):
-        U, W, v = _run(init, _expanded_loss, k)
-        Uw, Ww, vw = _run(init, _weighted_loss, k)
+    _, expanded, weighted = weighted_trajectories
+    for (U, W, v), (Uw, Ww, vw) in zip(expanded, weighted):
         for b, u in enumerate(SIGMA):
             q = _quantities(U, W, v, XS[u], lambda f: -YS[u] / (1 + torch.exp(YS[u] * f)))
             qw = _quantities(Uw, Ww, vw, XS[u], lambda f: -WEIGHTS[u] * YS[u] / (1 + torch.exp(YS[u] * f)))
@@ -253,12 +261,11 @@ def test_weighted_limit_quantities_are_the_weighted_class_quantities():
             assert float(q[4].abs().max()) > 1e-3
 
 
-def test_unequal_multiplicities_train_like_the_weighted_distinct_batch():
+def test_unequal_multiplicities_train_like_the_weighted_distinct_batch(weighted_trajectories):
     """`adam_batch_tanh_weighted` on the shipped optimizer: the batch (x_0, x_0, x_1) (multiplicities 2, 1) and the
     distinct batch (x_0, x_1) with loss weights B' m_u / B = 4/3, 2/3 give the same Adam run."""
-    init = _weighted_init(32)
-    expanded = _run(init, _expanded_loss, T)
-    weighted = _run(init, _weighted_loss, T)
+    init, expanded_steps, weighted_steps = weighted_trajectories
+    expanded, weighted = expanded_steps[-1], weighted_steps[-1]
     moved = max(float((p - q).abs().max()) for p, q in zip(weighted, init))
     assert moved > 1e-3
     for p, q in zip(expanded, weighted):

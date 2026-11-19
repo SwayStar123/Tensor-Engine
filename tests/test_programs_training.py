@@ -33,6 +33,7 @@ from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import mlp
+from tests.cached import cache
 from .quadrature import normal_grid
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
@@ -101,6 +102,7 @@ def _ntk(n, seed, act):
 
 # ----- the limit (TP4 formula) ------------------------------------------------------------------------------
 
+@cache
 def _limit(act, n_quad=80, n_mc=4_000_000):
     """f̊' and the feature-change limit (η χ̊ c)² E φ'(Z^h)²; tanh by Gauss-Hermite, relu by Monte Carlo."""
     chi0 = -Y
@@ -190,19 +192,28 @@ def test_mup_one_step_converges_to_tp4_limit(act):
 
 def test_tp4_limit_by_monte_carlo_matches_quadrature():
     """The quadrature of the limit formula (tanh) agrees with a Monte Carlo of the same formula."""
-    f_q, feat_q = _limit("tanh")
+    f_q, _ = _limit("tanh")
     chi0, c = -Y, _gram(XI, XI_BAR)
     g = torch.Generator().manual_seed(7)
-    k = 4_000_000
+    # Contiguous float64 CPU normals are drawn in blocks of 16 entries, aligned at each chunk boundary.
+    k, chunk = 4_000_000, 250_000
+    total = total_sq = 0.0
+    cross = torch.zeros(3, 3, dtype=D)
     # (Z^h, Z^h̄) realised as in the Lean statement: rows r ~ N(0, I_(d+1)), Z^h = hrow ξ r, Z^v = vrow r
-    r = torch.randn(k, D_IN + 1, generator=g, dtype=D)
-    zh, zhb, zv = r[:, :D_IN] @ XI / math.sqrt(D_IN), r[:, :D_IN] @ XI_BAR / math.sqrt(D_IN), r[:, D_IN]
-    integrand = (zv - ETA * chi0 * torch.tanh(zh)) * torch.tanh(zhb - ETA * chi0 * c * zv * _dphi("tanh", zh))
-    se = float(integrand.std()) / math.sqrt(k)
-    assert abs(float(integrand.mean()) - f_q) < 5 * se
+    for start in range(0, k, chunk):
+        r = torch.randn(min(chunk, k - start), D_IN + 1, generator=g, dtype=D)
+        zh, zhb, zv = r[:, :D_IN] @ XI / math.sqrt(D_IN), r[:, :D_IN] @ XI_BAR / math.sqrt(D_IN), r[:, D_IN]
+        integrand = (zv - ETA * chi0 * torch.tanh(zh)) * torch.tanh(zhb - ETA * chi0 * c * zv * _dphi("tanh", zh))
+        total += float(integrand.sum())
+        total_sq += float(integrand.square().sum())
+        Z = torch.stack([zh, zhb, zv])
+        cross += Z @ Z.T
+        del r, zh, zhb, zv, integrand, Z
+    mean = total / k
+    se = math.sqrt((total_sq - total * mean) / (k - 1) / k)
+    assert abs(mean - f_q) < 5 * se
     # `rowZ_cov`: covariance of (Z^h, Z^h̄, Z^v) is [[|ξ|²/d, ⟨ξ,ξ̄⟩/d, 0], [., |ξ̄|²/d, 0], [0, 0, 1]]
-    Z = torch.stack([zh, zhb, zv])
-    cov = Z @ Z.T / k
+    cov = cross / k
     want = torch.tensor([[_gram(XI, XI), c, 0], [c, _gram(XI_BAR, XI_BAR), 0], [0, 0, 1]], dtype=D)
     assert torch.allclose(cov, want, atol=5e-3)
 

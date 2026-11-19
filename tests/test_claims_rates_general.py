@@ -340,9 +340,9 @@ def _train_step_numpy(u, w, v, y, eta, n):
     return u - eta * n * grad_u, w - eta * n * grad_w, v - eta * n * grad_v
 
 
-def _train_f1(n, seed, y, eta, check):
-    """f_1 of the T = 1 witness on the executed ops: U = [g0, 0], W, v = g1 (iid N(0, 1)), one μP SGD step on
-    ℓ(f) = (f − y)²/2 by torch autograd (lr η n); `check`: the same step by the update rule of the Lean program."""
+def _train_f1(n, seed, cases, check):
+    """From one executed initial forward, take a separate autograd SGD step on (f − y)²/2 with lr η n for each
+    (y, η) and return the resulting outputs. `check` compares each update to the Lean program's update rule."""
     gen = torch.Generator().manual_seed(104729 * n + seed)
     u = torch.randn(n, generator=gen, dtype=torch.float64)
     w = torch.randn(n, n, generator=gen, dtype=torch.float64)
@@ -354,14 +354,20 @@ def _train_f1(n, seed, y, eta, check):
         h2 = torch_ops.linear(h1, w, 1, 1, factor=1 / math.sqrt(n))
         return torch_ops.linear(h2, v[None, :], 1, 1, factor=1 / n)[0]
 
-    params = [p.clone().requires_grad_(True) for p in (u, w, v)]
-    loss = (forward(*params) - y) ** 2 / 2
-    loss.backward()
-    u1, w1, v1 = (p.detach() - eta * n * p.grad for p in params)
-    if check:
-        for got, want in zip((u1, w1, v1), _train_step_numpy(u.numpy(), w.numpy(), v.numpy(), y, eta, n)):
-            assert np.allclose(got.numpy(), want, rtol=1e-9, atol=1e-12)
-    return float(forward(u1, w1, v1))
+    params = (u.requires_grad_(), w.requires_grad_(), v.requires_grad_())
+    f = forward(*params)
+    outputs = []
+    for i, (y, eta) in enumerate(cases):
+        loss = (f - y) ** 2 / 2
+        grads = torch.autograd.grad(loss, params, retain_graph=i + 1 < len(cases))
+        updated = tuple(p.detach() - eta * n * grad for p, grad in zip(params, grads))
+        if check:
+            want = _train_step_numpy(u.detach().numpy(), w.detach().numpy(), v.detach().numpy(), y, eta, n)
+            for got, ref in zip(updated, want):
+                assert np.allclose(got.numpy(), ref, rtol=1e-9, atol=1e-12)
+        outputs.append(float(forward(*updated)))
+        del updated, grads
+    return outputs
 
 
 @pytest.mark.slow
@@ -369,12 +375,13 @@ def test_t1_training_witness_output_tends_to_3_eta_y_at_rate_n_minus_half():
     """netsor_mlp_t_steps_rate_witness: the executed step is the Lean update rule, f_1 → 3 η y (one η y per trained
     layer) with error decaying like n^-1/2; the bound (A ~ 10^(6.4e7)) is trivially satisfied at these n, so only the n^-1/2 decay is checked."""
     widths, seeds = (64, 128, 256, 512, 1024, 2048), 30
-    for y, eta in ((1.0, 1.0), (-0.7, 0.4)):
-        limit = 3 * eta * y
-        errs = np.empty((len(widths), seeds))
-        for a, n in enumerate(widths):
-            for s in range(seeds):
-                errs[a, s] = _train_f1(n, s, y, eta, check=(n == 64 and s < 3)) - limit
+    cases = ((1.0, 1.0), (-0.7, 0.4))
+    outputs = np.empty((len(cases), len(widths), seeds))
+    for a, n in enumerate(widths):
+        for s in range(seeds):
+            outputs[:, a, s] = _train_f1(n, s, cases, check=(n == 64 and s < 3))
+    for i, (y, eta) in enumerate(cases):
+        errs = outputs[i] - 3 * eta * y
         z = errs * np.sqrt(np.asarray(widths, float))[:, None]
         # the limit is 3 η y: the pooled normalised error has mean 0 up to its sampling error (the bias is O(n^-1/2))
         assert abs(z.mean()) <= _Z * z.std(ddof=1) / math.sqrt(z.size), (y, eta, z.mean(), z.std())

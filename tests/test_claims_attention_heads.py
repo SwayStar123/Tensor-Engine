@@ -294,18 +294,26 @@ def _setup(S, d, T, seed=0, tok=None):
     return x, y, tok
 
 
+def _program_init(ap: HeadsProgram, n, gen):
+    """Draw the shared matrices, then the initial G-vars in embedding and readout tag order."""
+    Ws = [torch.randn(n, n, generator=gen, dtype=D) for _ in range(4 * ap.H)]
+    ones = torch.ones(n, dtype=D)
+    g = [torch_ops.linear(ones, torch.randn(n, n, generator=gen, dtype=D), 1, 1, factor=1 / math.sqrt(n))
+         for _ in range(ap.d + 1)]
+    return g, Ws
+
+
 def _run_program(ap: HeadsProgram, n, gen):
     """The executed program at width n: the 4H shared matrices, the embedding and readout G-vars from fresh matrices with
     constant input (the other placeholders are never read, left at 0)."""
     mat, tr, sig, inputs, _ = prog = ap.prog()
-    Ws = [torch.randn(n, n, generator=gen, dtype=D) for _ in range(4 * ap.H)]
+    initial, Ws = _program_init(ap, n, gen)
     g, m = [], []
     for k in range(ap.K):
         m.append(_moment(prog, g, m, k, torch))
         fam = ap.tags[k][0]
         if fam in ("emb", "rd"):
-            a = torch.randn(n, n, generator=gen, dtype=D)
-            g.append(torch_ops.linear(torch.ones(n, dtype=D), a, 1, 1, factor=1 / math.sqrt(n)))
+            g.append(initial[k])
         elif mat[k] < 4 * ap.H:
             g.append(torch_ops.linear(sig[k] * inputs(g, m, k, n, torch), Ws[mat[k]], 1, 1, factor=1 / math.sqrt(n),
                                       transpose=tr[k]))
@@ -315,52 +323,64 @@ def _run_program(ap: HeadsProgram, n, gen):
     return g, m, Ws
 
 
-def _train_torch(ap: HeadsProgram, g, Ws, gauge, n, steps=None):
+def _head_scores(Hs, Wq, Wk, wm, n):
+    q, k = Hs @ Wq.T * wm, Hs @ Wk.T * wm
+    return torch_ops.contract(q.unsqueeze(0), k.unsqueeze(0), 1, 1.0 / n)
+
+
+def _train_torch(ap: HeadsProgram, g, Ws, gauge, n, *, scores_only=False):
     """Torch autograd SGD of the multi-head network from the program's arrays (weights iid N(0, 1), E included).
     gauge 'mult': multiplier 1/√n on the head matrices and the output projection, readout multiplier 1/n, lr η n on every
     weight (the Lean network). gauge 'engine': the engine's (W~ = W/√n with init n^-1/2 and lr η, v~ = v/n with init 1/n
     and lr η/n, the embedding unchanged: init 1 and lr η n). The output projection is ONE matrix n x (H n) acting on the
     concatenated heads (`mergeH`, `woCat`). Returns per step: f, per head scores / weights / dP, the embedding outputs H_t
-    and, at the end, the trained parameters."""
+    and, at the end, the trained parameters. With `scores_only`, return just the scores after the last update."""
     H, S, T = ap.H, ap.S, ap.T
     E0 = torch.stack([g[ap.idx[("emb", c)]] for c in range(ap.d)], 1)               # n x d
     WO0 = torch.cat([Ws[h + 3 * H] for h in range(H)], 1)                              # n x (H n)
     v0 = g[ap.idx[("rd",)]]
     X = torch.tensor(ap.x, dtype=D)
     y = torch.tensor(ap.y, dtype=D)
-    wz = [[Ws[h + H * k].clone() for h in range(H)] for k in range(3)]
     if gauge == "mult":
         sw, sv, lrw, lrv = 1.0, 1.0, ETA * n, ETA * n
         wm, vm = 1 / math.sqrt(n), 1 / n
     else:
         sw, sv, lrw, lrv = 1 / math.sqrt(n), 1 / n, ETA, ETA / n
         wm, vm = 1.0, 1.0
-    params = ([E0.clone().requires_grad_()] + [(wz[k][h] * sw).requires_grad_() for k in range(3) for h in range(H)]
+    params = ([E0.clone().requires_grad_()] + [(w * sw).requires_grad_() for w in Ws[:3 * H]]
               + [(WO0 * sw).requires_grad_(), (v0 * sv).requires_grad_()])
+    del WO0
     lrs = [ETA * n] + [lrw] * (3 * H + 1) + [lrv]
     out = []
     for t in range(T + 1):
         E, WZ, WO, v = params[0], params[1:1 + 3 * H], params[1 + 3 * H], params[2 + 3 * H]
+        if scores_only and t == T:
+            with torch.no_grad():
+                Hs = X @ E.T
+                return [_head_scores(Hs, WZ[h], WZ[H + h], wm, n)[0] for h in range(H)]
         Hs = X @ E.T                                                                   # S x n
         scs, Ps, As = [], [], []
         for h in range(H):
-            q, k_, vv = (Hs @ WZ[kk * H + h].T * wm for kk in range(3))
-            sc = torch_ops.contract(q.unsqueeze(0), k_.unsqueeze(0), 1, 1.0 / n)
+            sc = _head_scores(Hs, WZ[h], WZ[H + h], wm, n)
+            vv = Hs @ WZ[2 * H + h].T * wm
             P = causal_softmax(sc)
             P.retain_grad()
             As.append(attend(P, vv.unsqueeze(0))[0])
-            scs.append(sc.detach()[0].clone())
+            if not scores_only:
+                scs.append(sc.detach()[0].clone())
             Ps.append(P)
         Y = torch.cat(As, 1) @ WO.T * wm                                              # the concatenated heads
         f = (Y @ v) * vm
         loss = (0.5 * (f - y) ** 2).sum()
         grads = torch.autograd.grad(loss, params + Ps)
-        out.append(dict(f=f.detach().clone(), sc=scs, P=[P.detach()[0].clone() for P in Ps],
-                        dP=[gr[0].clone() for gr in grads[len(params):]], H=Hs.detach().clone()))
+        if not scores_only:
+            out.append(dict(f=f.detach().clone(), sc=scs, P=[P.detach()[0].clone() for P in Ps],
+                            dP=[gr[0].clone() for gr in grads[len(params):]], H=Hs.detach().clone()))
         if t < T:
             with torch.no_grad():
                 for prm, gr, lr in zip(params, grads, lrs):
                     prm -= lr * gr
+        del grads
     final = dict(E=params[0].detach(), WZ=[[(params[1 + k * H + h] / sw).detach() for h in range(H)] for k in range(3)],
                  WO=(params[1 + 3 * H] / sw).detach(), v=(params[2 + 3 * H] / sv).detach())
     return out, final
@@ -725,8 +745,9 @@ def test_step2_executed():
         for seed in range(6):
             gen = torch.Generator().manual_seed(seed + 10 * n)
             ap = HeadsProgram(H, S, S, 2, np.eye(S), eta, y)
-            g, _, Ws = _run_program(ap, n, gen)
-            out, _ = _train_torch(ap, g, Ws, "mult", n)
-            vals += [out[2]["sc"][h].numpy()[np.tril_indices(S)] for h in range(H)]
+            g, Ws = _program_init(ap, n, gen)
+            scores = _train_torch(ap, g, Ws, "mult", n, scores_only=True)
+            vals += [score.numpy()[np.tril_indices(S)] for score in scores]
+            del Ws
         err[n] = float(np.abs(np.mean(vals, 0) - target).max())
     assert err[2048] < 0.1 and err[2048] < err[256], err

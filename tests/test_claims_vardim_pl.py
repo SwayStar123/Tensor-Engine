@@ -37,7 +37,6 @@ Statistics (psi on the four rows, off-class rows zeroed): `gate` E G(Z_2) and `e
 `energy_true` E Z_3^2, the class energy of the gated output, and `cross` E Z_0 Z_3 (the engine's E[x x'], the same
 oriented class as W's first use) on class true.
 """
-import functools
 import math
 
 import numpy as np
@@ -49,6 +48,7 @@ from tensor_engine.claims import NETSOR_MASTER_VARDIM_REAL_PL
 from tensor_engine.claims.vardim_recursion import Instruction, Program
 from tensor_engine.gaussian_quadrature import normal_nodes
 from tensor_engine.tp.program import LimitModel
+from tests.cached import cache
 from tests.vardim_stats import (D, DISCRIMINATION, INVERTED, PARTICLES, SEEDS, SQUARE, Statistic, bonferroni_quantile,
                                 covariance)
 
@@ -119,8 +119,14 @@ COMPARISONS = sum(len(CLASSES[s]) for _, s in CELLS)
 
 
 def _certified(gate, statistic, nodes=NODES, rho=RHO):
+    return _certified_at_ratios(gate, statistic, nodes, tuple(sorted(rho.items())))
+
+
+@cache
+def _certified_at_ratios(gate, statistic, nodes, ratios):
     psi = STATISTICS[gate][statistic].psi
     program = _program(gate)
+    rho = dict(ratios)
     return np.array([NETSOR_MASTER_VARDIM_REAL_PL.evaluate(program=program, rho=rho, c=c, psi=psi, nodes=nodes)
                      for c in (False, True)])
 
@@ -149,7 +155,7 @@ def _graph(gate):
     return g
 
 
-@functools.cache
+@cache
 def _engine_means(gate):
     """Per statistic and seed, the (class false, class true) means of `LimitModel` at base sizes RHO."""
     graph = _graph(gate)
@@ -167,7 +173,6 @@ def _engine_means(gate):
     return {name: np.array(v).mean(0) for name, v in out.items()}
 
 
-@functools.cache
 def _delta_variance(gate, statistic):
     """Per class average of `statistic`, (grad_T' Sigma_T grad_T, grad_F' Sigma_F grad_F) to divide by N_T and N_F.
 
@@ -202,12 +207,13 @@ def _delta_variance(gate, statistic):
 
     lt, lf = torch.zeros(4, dtype=D, requires_grad=True), torch.zeros(6, dtype=D, requires_grad=True)
     true_s, false_s, out_false, out_true = summands(lt, lf)
-    vt, vf = torch.stack(true_s).detach(), torch.stack(false_s).detach()
+    cov_t = covariance(torch.stack(true_s).detach(), wt)
+    cov_f = covariance(torch.stack(false_s).detach(), wf)
     variances = []
     for out in (out_false, out_true):
         gt, gf = (a.detach() for a in torch.autograd.grad(out, (lt, lf), retain_graph=True,
                                                  materialize_grads=True, allow_unused=True))
-        variances.append((float(gt @ covariance(vt, wt) @ gt), float(gf @ covariance(vf, wf) @ gf)))
+        variances.append((float(gt @ cov_t @ gt), float(gf @ cov_f @ gf)))
     return np.array(variances)
 
 
@@ -215,7 +221,7 @@ def _compared(statistic, values):
     return np.asarray(values)[list(CLASSES[statistic])]
 
 
-@functools.cache
+@cache
 def _tolerance(gate, statistic):
     variance = _delta_variance(gate, statistic) @ (1 / PARTICLES_BY_CLASS) / SEEDS
     tolerance = bonferroni_quantile(COMPARISONS) * np.sqrt(variance)[list(CLASSES[statistic])]
