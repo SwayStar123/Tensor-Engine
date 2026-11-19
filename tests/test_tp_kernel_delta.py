@@ -54,10 +54,14 @@ def gdn(shared: bool, normed: bool = False) -> Graph:
 # carrying W_in's gradient; with them shared C is the keys' deterministic cosines.
 GRAMS = {"W_k": STILL, "W_beta": STILL, "W_decay": STILL}
 ADAM_FACTOR = "not its particle alone"
+# Under Adam the Grams' groups' eps (sized at their smallest gradient: W_k's n^-3/2) leaves their step on the
+# placeholder sign-like, so its bound reaches r^0 and the placeholder's reason refuses them
+SCALE_MIXTURE = "a Gaussian scale mixture, not a term"
 CASES = {
     "separate-sgd": (False, SGD, {**GRAMS, "W_q": STILL, "W_v": STILL, "W_o": STILL}),
     "shared-sgd": (True, SGD, GRAMS),
-    "shared-adam": (True, ADAM, {**GRAMS, "ln": "over a non-Gaussian law", "W_v": ADAM_FACTOR, "W_o": ADAM_FACTOR}),
+    "shared-adam": (True, ADAM, {**dict.fromkeys(GRAMS, SCALE_MIXTURE), "ln": "over a non-Gaussian law",
+                                 "W_v": ADAM_FACTOR, "W_o": ADAM_FACTOR}),
 }
 
 
