@@ -122,7 +122,8 @@ def run(graph, base: dict, name: str, axis: str, optimizer, ratios, steps, seeds
     graph = d.graph
     rules = parameterize(d, optimizer)
     (op,) = [op for op in graph.ops if op.param is not None and op.param.name == name]
-    routes = [o for o in graph.ops if o.kind == "route" and o.inputs[1].dims[0] in (op.param.group_dims or ())]
+    routes = [o for o in graph.ops if o.kind == "route" and o.inputs[1].dims[0] in (op.param.group_dims or ())
+              and any(u is op for u in Graph.upstream_ops((o.inputs[1],)))]       # the route this weight's values feed
     out = {T: tuple(np.zeros((len(seeds), len(ratios))) for _ in range(3)) for T in steps}
     for i, seed in enumerate(seeds):
         for k, ratio in enumerate(ratios):
