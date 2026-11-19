@@ -1492,9 +1492,9 @@ def built_parts(d) -> list[BuiltPart]:
     backward of the same gradient at u's output passed back alike (that gradient, grown part and all, is common to the
     part and the whole). u's backward is one member's own init rows on its own gradient, W0_j^T g_j
     (`Primitive.member_backward`): the coherent gain reads one member's fans, and the other members of a stacked weight
-    are independent of W_j. Every primitive propagates the part by its own delta rule, as a perturbation of the trained
-    state (`built_reading`). Same-orientation uses of W all build; an opposite-orientation use builds by its forward pass
-    (`_built_through_opposite_uses`); a built gradient stops at a fixed-size tensor (`solve._backward`). A built part
+    are independent of W_j. Every primitive propagates the part by its own delta rule, as a perturbation of the
+    trained state (`built_reading`). Same-orientation uses of W all build; an opposite-orientation use builds by its
+    forward pass (`_built_through_opposite_uses`); a built gradient stops at a fixed-size tensor (`solve._backward`). A built part
     through a pooling or inner product into a growing tensor keeps its size, and a contraction V it passes reads its
     part built through V^T at most min(V's built size, the part's size) (`Propagation.share` of a size with no
     ``derived_at``), at the least fixed point of those sizes at ``d``'s scales (ascending from nothing built,
@@ -1666,7 +1666,8 @@ def built_reading(graph: Graph, a, fwd: dict, change: dict):
         step, ranked = _size(change[scores]), _size(change[ranking])
         if step is None or ranked is None:      # no step: nothing re-selects
             continue
-        if route._scores_unread(op, held) or not (fwd[scores] - step + (ranked - fwd[ranking]).min(ONE) * beta).le(ONE):
+        flip_over_held = fwd[scores] - step + (ranked - fwd[ranking]).min(ONE) * beta
+        if route._scores_unread(op, held) or not flip_over_held.le(ONE):
             return a
     return held
 
