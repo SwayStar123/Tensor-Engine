@@ -1,5 +1,6 @@
 """Structural constants (`Primitive.constants`) through every op that declares them: an exact zero entering the op
 must make exactly the dependent parameters dead, checked against autograd. Plus the copy guard of the gather rules."""
+import copy
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
@@ -116,7 +117,8 @@ def test_single_score_route_weights_are_constant():
     live = liveness(model, inputs=inputs, roots=roots)
     _, grads = autograd_support(model, inputs, roots, 0)
     (router,) = [key for key in live.params if key.startswith("W_router")]
-    assert router in live.dead and grads[router].abs().max() <= rounding(model, inputs, roots, 0, grads)
+    bound = rounding(model, copy.deepcopy(model).float(), inputs, roots, 0, grads)
+    assert router in live.dead and grads[router].abs().max() <= bound
 
 
 @pytest.mark.parametrize("rank", [1, 2])
