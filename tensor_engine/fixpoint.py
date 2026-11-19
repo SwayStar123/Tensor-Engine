@@ -26,7 +26,8 @@ parameters. With other variables as parameters only +oo at their least value 0 i
 `Diverges`); the rest waits for the other variables' elimination (Bekić's lemma holds in any order), and is
 `Unsolved` where every remaining equation waits. Inside `bounded` a jump, or the first equation where every one
 waits, raises lower to each undecided group's threshold instead: lower then lies in its set on every ray, a pre-fixed
-point above the least one (a sound upper bound, over-read on the rays where the group would constrain nothing)."""
+point above the least one (a sound upper bound, over-read on the rays where the group would constrain nothing).
+A divergence after substituting a bound is the bound's, not the system's: `Unsolved`."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -34,9 +35,10 @@ from contextvars import ContextVar
 from fractions import Fraction
 
 from ._parametric_affine import _memoised_feasibility, _strict_feasible
+from .claims import FIXPOINT_BEKIC, FIXPOINT_LEAST_CANDIDATE
 from .errors import DerivationError
 from .exponents import ONE, Mono, Scale, _groups, message, mono_max, mono_min, ray_label
-from .lp import Polyhedron, rational_point
+from .lp import Polyhedron, rational_point, vertex
 
 
 class Unsolved(DerivationError):
@@ -94,21 +96,28 @@ def least_fixed_point(system: dict[str, Scale]) -> dict[str, Scale]:
     bound is a pre-fixed point in it for every value of the later ones, so the back-substituted values are one."""
     check_monotone(system)
     solved, remaining = [], dict(system)
+    raised = bounds()
+    bound_start = len(raised or ())
     while remaining:
-        undecided = []      # equations undecided only for their parameters: eliminated after the others (Bekić holds
-        for v in remaining:     # in any order)
+        variables, eliminated = frozenset(remaining), [w for w, _ in solved]
+        after_bound = raised[-1] if raised is not None and len(raised) > bound_start else None
+        undecided = []      # Bekić permits eliminating parameter-dependent equations later
+        for v in remaining:
             try:
-                closed = _least(v, remaining[v], frozenset(remaining), [w for w, _ in solved])
+                closed = _least(v, remaining[v], variables, eliminated, after_bound=after_bound)
                 break
             except _Parametric as error:
                 undecided.append(error)
         else:
-            if _BOUNDED.get() is None:
+            if raised is None:
                 raise Unsolved(str(undecided[0]))
             v = next(iter(remaining))       # every equation waits: inside `bounded` the first is bounded
-            closed = _least(v, remaining[v], frozenset(remaining), [w for w, _ in solved], wait=False)
+            closed = _least(v, remaining[v], variables, eliminated, wait=False, after_bound=after_bound)
         del remaining[v]
-        remaining = {w: substituted(scale, {v: closed}) for w, scale in remaining.items()}
+        if "variable_elimination" in FIXPOINT_BEKIC.facts:      # Bekić's lemma, Lean `fixpoint_bekic`
+            remaining = {w: substituted(scale, {v: closed}) for w, scale in remaining.items()}
+        else:
+            raise Unsolved("variable elimination rests on `claims.FIXPOINT_BEKIC`")
         solved.append((v, closed))
     values: dict[str, Scale] = {}
     for v, closed in reversed(solved):
@@ -138,7 +147,8 @@ def _split(m: Mono, v: str) -> tuple[Fraction, Mono]:
     return a, m - Mono.of(**{v: a}) if a else m
 
 
-def _least(v: str, scale: Scale, variables: frozenset[str], eliminated: list[str], wait: bool = True) -> Scale:
+def _least(v: str, scale: Scale, variables: frozenset[str], eliminated: list[str], *, wait: bool = True,
+           after_bound: str | None = None) -> Scale:
     """The least v with scale(v) <= v, the other ``variables`` as parameters (the module docstring's rule); ``wait``
     False: inside `bounded`, a wait on the parameters is bounded too."""
     decided, undecided = [ONE], []     # ONE: v >= 0, the variables' range (the map's floor keeps it there)
@@ -167,12 +177,19 @@ def _least(v: str, scale: Scale, variables: frozenset[str], eliminated: list[str
         """Whether lower can leave the group's set: at or above its threshold, or at or below a down-set's bound."""
         gaps = ([] if threshold is None else [threshold - lower]) + ([] if down is None else [lower - down])
         return not gaps or not mono_min(gaps).le(ONE)
-    if not any(outside(*u[:3]) for u in undecided):
+    if "threshold_lower_bound" in FIXPOINT_LEAST_CANDIDATE.facts and not any(outside(*u[:3]) for u in undecided):
         return lower
     try:
         return _by_cells(v, scale, variables, eliminated)
-    except (Jumps, _Parametric) as error:   # no scale: bounded at the thresholds (a divergence has no pre-fixed point)
-        if raised is None or wait and isinstance(error, _Parametric):
+    except _Parametric:
+        if raised is None or wait:
+            raise
+    except Diverges as error:      # after a bound, a divergence of the bounded substitution, not of the system
+        if after_bound is not None:
+            raise Unsolved(f"after a bounded substitution ({after_bound}): {error}") from None
+        raise
+    except Jumps:
+        if raised is None:
             raise
     while failing := [u for u in undecided if outside(*u[:3])]:
         group, threshold, _, kinds = failing[0]
@@ -214,11 +231,12 @@ def _by_cells(v: str, scale: Scale, variables: frozenset[str], eliminated: list[
         cell = values.index(None)
         empty = [g for g in _groups(scale) if not any(_holds(cells, cells.signs[cell], k, _split(m, v)) for k in
                                                        candidates for m in g)]
+        ray = cells.ray(cell)
         with message():
             sets = (f"the set of its group(s) {', '.join(_min(g) for g in empty)}" if empty else
                     "every group's set (the groups' sets do not meet)")
             raise Diverges(f"{v} = {scale}{after} has no finite least solution: on rays such as "
-                           f"{ray_label(cells.ray(cell))} no value of {v} >= 0 is in {sets}", cells.ray(cell))
+                           f"{ray_label(ray)} no value of {v} >= 0 is in {sets}", ray)
     if (jump := cells.jump(values)) is not None:
         cell, face = jump
         rays = cells.ray(cell), cells.ray(face)
@@ -251,10 +269,13 @@ def _holds(cells: "_Cells", sign: tuple[int, ...], k: Mono, piece: tuple[Fractio
 
 
 def _least_candidate(cells: "_Cells", sign: tuple[int, ...], candidates: list[Mono], groups) -> Mono | None:
-    """The least candidate at least 0 in every group's set on the cell ``sign``, or None (+oo)."""
-    found = [k for k in candidates if cells.sign(sign, k) >= 0 and all(any(_holds(cells, sign, k, p) for p in g)
-                                                                         for g in groups)]
-    return next((k for k in found if all(cells.sign(sign, k - o) <= 0 for o in found)), None)
+    """The least candidate at least 0 in every group's set on the cell ``sign``, or None (+oo): the least fixed point
+    there (Lean `fixpoint_least_candidate`)."""
+    if "least_pre_fixed_candidate" in FIXPOINT_LEAST_CANDIDATE.facts:
+        found = [k for k in candidates if cells.sign(sign, k) >= 0 and all(any(_holds(cells, sign, k, p) for p in g)
+                                                                             for g in groups)]
+        return next((k for k in found if all(cells.sign(sign, k - o) <= 0 for o in found)), None)
+    raise Unsolved("the cell rule rests on `claims.FIXPOINT_LEAST_CANDIDATE`")
 
 
 class _Cells:
@@ -322,14 +343,29 @@ class _Cells:
         return None
 
     def ray(self, cell: int) -> dict[str, Fraction]:
-        """A ray of the cell (exact: an LP vertex, rationalised and checked)."""
+        """An exact rational ray satisfying every row of the cell."""
         rows = self._rows_of[self.signs[cell]]
         n = len(self.axes)
-        polyhedron = Polyhedron([({i: c for i, c in enumerate(form) if c} | ({n: Fraction(1)} if strict else {}),
-                                  bound) for form, bound, strict in rows] + [({n: Fraction(1)}, Fraction(1))], n + 1)
-        result = polyhedron.maximize({n: 1.0})
-        point = rational_point(polyhedron.rows, {}, result.x)
-        return dict(zip(self.axes, point[:n]))
+        lp_rows = [({i: c for i, c in enumerate(form) if c} | ({n: Fraction(1)} if strict else {}), bound)
+                   for form, bound, strict in rows]
+        lp_rows += [({n: Fraction(-1)}, Fraction(0)), ({n: Fraction(1)}, Fraction(1))]  # as in _strict_feasible
+        result = Polyhedron(lp_rows, n + 1).maximize({n: 1.0})
+        if result.x is None:
+            raise RuntimeError("a feasible cell has no margin LP point")
+
+        def in_cell(point: list[Fraction]) -> bool:
+            for form, bound, strict in rows:
+                gap = bound - sum(a * b for a, b in zip(form, point))
+                if gap < 0 or (strict and gap == 0):
+                    return False
+            return True
+
+        point = rational_point(lp_rows, {}, result.x)[:n]
+        if not in_cell(point):
+            point = vertex(lp_rows, {}, result.x)[:n]
+            if not in_cell(point):
+                raise RuntimeError("the exact LP vertex is outside its cell")
+        return dict(zip(self.axes, point))
 
 
 def substituted(scale: Scale, values: dict[str, Scale]) -> Scale:

@@ -551,6 +551,7 @@ _EXACT_BY_SANDWICH = {         # reviewed: `Bounds.EXACT` from two inequalities 
     "lipschitz_stack_recurrence": "the recurrence's solution bounds x_L from above and below, its terms both ways",
     "adam_sde_limit_decay": "e^(-2l) <= (1 - l/K)^K <= e^(-l)",
     "round_nearest_stall": "a step below stall u|w| stalls, one above move u|w| moves",
+    "fixpoint_least_candidate": "the least pre-fixed candidate is both pre- and post-fixed and below every pre-fixed point",
 }
 
 

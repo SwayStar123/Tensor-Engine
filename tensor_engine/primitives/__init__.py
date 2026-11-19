@@ -61,10 +61,12 @@ KINDS = frozenset(PRIMITIVES)
 
 
 def check_rule_sets(primitives: dict[str, Primitive]) -> None:
-    """Every kind's forward and delta run its rule set: the sweep's free pass (`exponents.free`) is certified only
-    through rule-set rules, so a kind's own Python is refused."""
-    if own := sorted(kind for kind, p in primitives.items() if not all(map(p.runs_rule_set, ("forward", "delta")))):
-        raise TypeError(f"{', '.join(own)}: forward and delta must run the kind's rule set (`Primitive.runs_rule_set`)")
+    """Every kind's forward, delta and backward run its rule set: the sweeps' free passes (`exponents.free`) are
+    certified only through rule-set rules, so a kind's own Python is refused."""
+    directions = ("forward", "delta", "backward")
+    if own := sorted(kind for kind, p in primitives.items() if not all(map(p.runs_rule_set, directions))):
+        raise TypeError(f"{', '.join(own)}: forward, delta and backward must run the kind's rule set "
+                        f"(`Primitive.runs_rule_set`)")
 
 
 check_rule_sets(PRIMITIVES)

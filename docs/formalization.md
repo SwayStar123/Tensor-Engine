@@ -488,6 +488,7 @@ Since done (`docs/done.md`):
 - every primitive's Tensor Programs limit (T12, "Tensor Programs limits for every primitive").
 
 ## L1 — solver
+- [x] Stream fixed points (`Fixpoint`): least pre-fixed candidates, divergence, the threshold fast path and Bekić elimination.
 - [x] Desiderata pruning: generated certificates replay every indexed rewrite against separately supplied generated
   base rows; Lean checks exact prefix equality and derives semantic equivalence from each accepted replay.
 - [x] Per derivation, emit an LP certificate (primal solution + dual multipliers) and check it in

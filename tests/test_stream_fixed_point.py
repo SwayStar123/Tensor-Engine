@@ -284,12 +284,12 @@ def test_moves_halving_into_a_capping_piece_are_solved_at_its_fixed_point(monkey
 
 
 def test_an_unsettled_derivation_samples_no_coupled_rule_and_says_so(monkeypatch):
-    """With one stream sweep the deep transformer's rounds do not settle: it is returned unsettled at once, its per-axis
-    product named unchecked, no coupled rule sampled off its rows; with enough sweeps it settles and holds its inits."""
+    """A refused stream solve leaves the per-axis product unchecked and samples no coupled rule."""
     from tensor_engine.model_zoo.models import deep_transformer
     settled = derive_for(deep_transformer(), ADAM)
     assert settled.settled and settled.held_inits
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 1)
+    monkeypatch.setattr(solve, "_least_fixed_point", _refused)
     d = derive_for(deep_transformer(), ADAM)
     assert d.unsettled and not d.coupled and not d.held_inits
     assert d.joint_optimality_unchecked == [
@@ -550,5 +550,5 @@ def test_a_primitive_rule_of_its_own_python_is_refused_by_the_registry(direction
     route = primitives.PRIMITIVES["route"]
     own = type("OwnRule", (type(route),), {direction: lambda self, *args: getattr(route, direction)(*args)})
     primitives.check_rule_sets(primitives.PRIMITIVES)
-    with pytest.raises(TypeError, match="^route: forward and delta must run the kind's rule set"):
+    with pytest.raises(TypeError, match="^route: forward, delta and backward must run the kind's rule set"):
         primitives.check_rule_sets(primitives.PRIMITIVES | {"route": own()})
