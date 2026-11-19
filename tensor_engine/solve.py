@@ -68,7 +68,7 @@ from typing import TYPE_CHECKING
 import highspy
 import numpy as np
 
-from . import absorption, copies, crossover, fixpoint, measurable, parts, primitives, rule_memo, rules
+from . import absorption, backward_scale, copies, crossover, fixpoint, measurable, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.base import unknown_value
 from .primitives.concat import contracts_joined_axis
@@ -3648,8 +3648,8 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
 
 
 def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
-    """The assumptions with ``optimizer``'s matrix-update structure and its rescaled steps, per parameter (by its
-    geometry). If any trained step grows with the gradient (SGD), no stream is read at its start's change
+    """The assumptions with ``optimizer``'s matrix-update structure, its rescaled steps and its steps reading a weight
+    other than through products, per parameter (by its geometry). If any trained step grows with the gradient (SGD), no stream is read at its start's change
     (`_grown_starts_off`)."""
     geometry = param_geometry(graph)
     structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
@@ -3657,11 +3657,13 @@ def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
                   if (rank := optimizer.rank_for(p, geometry[name])) is not None)
     fractions = tuple(name for name, p in graph.params.items()
                       if p.trainable and rescaled(optimizer.records_for(p, geometry[name])[0]))
+    reads = tuple((name, why) for name, p in graph.params.items()
+                  if p.trainable and (why := backward_scale.weight_read(optimizer, p, geometry[name])) is not None)
     starts = assumptions.grown_starts
     if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
         starts = ()
     return replace(assumptions, structures=structures, update_ranks=ranks, fraction_steps=fractions,
-                   grown_starts=starts)
+                   grown_starts=starts, weight_reads=reads)
 
 
 def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
@@ -4132,7 +4134,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
             derivation.given_inits = fixed
             _state_uncancelled(graph, derivation, "non_lazy" in assumptions.desiderata)
             _decide_desiderata(graph, derivation)
-            derivation.decided += _decided_by_ops(graph, assumptions)
+            derivation.decided += _decided_by_ops(graph, assumptions) + backward_scale.decided(graph, assumptions)
             derivation.stated += exact_copies(graph)
             _check_previous_solve(graph, assumptions, known, zero, grown, derivation, builds[0])
             derivation.issues.extend(derivation.degenerate_issues())

@@ -399,7 +399,12 @@ ASSUMPTION_DISPOSITIONS = {
         "vectors a stored gradient sums (batch, positions, shared and depth-tied uses) neither cancel the summed CLT "
         "parts nor add coherently past a constant; stated with every random backward reading it sums (task 129's "
         "sum lemma, P51 Theorem 1B)"),
-    "trained random backward independence": "conditional modelling assumption, refuted in general — the trained gradient correlates with W0 (P48 6.4, P51 7.1: a 2/5 ratio at zero drift, an SGD ratio growing with the horizon); read at training gradient scale, never discharged",
+    "trained random backward independence": ("conditional modelling assumption, refuted in general — the trained "
+        "gradient correlates with W0 (P48 6.4: a 2/5 ratio at zero drift, about 0.7 / t after t reuses); stated where "
+        "`backward_scale` does not certify the source (P60b's query budget, on paper), never discharged there"),
+    "backward scale coefficient": ("conditional modelling assumption, refuted as stated — P60b (on paper, refereed, "
+        "not in Lean) certifies W0^T g's scale at a Gaussian product-read source within its query budget or tall, "
+        "not its coefficient 1 (an SGD network's trained gain exceeds 1)"),
     "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
     "backward CLT constant": ("conditional modelling assumption, refuted in general — a step constant reads W0^T g's "
                               "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "

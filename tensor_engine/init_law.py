@@ -105,7 +105,8 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
             "law, so every limit read through them, the whole forward pass when they are the input map, holds for "
             "the Gaussian init only" if vectors else "")
     return (Stated("uniform init law" if law == InitLaw.UNIFORM else "orthogonal init law",
-                   f"{cover}{tail}; no derived exponent depends on the law"),)
+                   f"{cover}{tail}; the backward products `backward_scale` certifies (P60b) are Gaussian sources' "
+                   "only, so there they rest on their backward regimes again; no derived exponent depends on the law"),)
 
 
 def _subgaussian_sites(graph) -> str:
