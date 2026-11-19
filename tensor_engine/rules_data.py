@@ -254,15 +254,15 @@ def _ablations(derivation: Derivation):
             for use in parameter_uses:
                 if use in selected:
                     yield f"assumption:propagation:{use}:remove", replace(assumptions, propagation=Propagation(
-                        tuple(entry for entry in value.sizes if entry[0] != use), value.whole, value.at))
+                        tuple(entry for entry in value.sizes if entry[0] != use), value.whole, value.derived_at))
                 if value.builds(use):
                     yield f"assumption:propagation:{use}:None", replace(
-                        assumptions, propagation=Propagation(_set_entry(value.sizes, use, None), value.whole, value.at))
+                        assumptions, propagation=Propagation(_set_entry(value.sizes, use, None), value.whole, value.derived_at))
                 if use in selected or not value.whole:      # the whole change built: a size at its own change
                     yield f"assumption:propagation:{use}:whole", replace(assumptions, propagation=Propagation(
-                        _set_entry(value.sizes, use, Mono()), value.whole, _set_entry(value.at, use, Mono())))
+                        _set_entry(value.sizes, use, Mono()), value.whole, _set_entry(value.derived_at, use, Mono())))
             yield f"assumption:propagation:whole:{not value.whole}", replace(
-                assumptions, propagation=Propagation(value.sizes, not value.whole, value.at))
+                assumptions, propagation=Propagation(value.sizes, not value.whole, value.derived_at))
             continue
         elif name in structural_items:
             # These have already been structurally resolved by derive. Toggle one selected

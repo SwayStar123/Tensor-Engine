@@ -265,9 +265,9 @@ def test_uncertified_previous_solve_reads_keep_the_held_inits_stated():
 # change n^0; the scenario needs them
 PRENORM_SHARES = Assumptions(propagation=Propagation(sizes=(
     ("unembed", Envelope(((Mono.of(seq=Fraction(-1, 2)),), (Mono.of(width=Fraction(-1, 2)),)))),),
-    at=(("unembed", Mono()),)))
+    derived_at=(("unembed", Mono()),)))
 PRENORM_ALONG_SHARES = Assumptions(propagation=Propagation(sizes=(("unembed", Mono.of(t=Fraction(-1, 4))),),
-                                                           at=(("unembed", Mono()),)))
+                                                           derived_at=(("unembed", Mono()),)))
 
 
 def test_certified_reads_give_no_gap():

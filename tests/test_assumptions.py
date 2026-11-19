@@ -126,7 +126,7 @@ def test_propagation_sizes_default_to_the_whole_change_built():
     assert p.builds("head") and not p.builds("indexer") and p.builds("other")
     assert p.share("other", Mono()) == Mono() and Propagation(whole=False).share("other", Mono()) is None
     assert not Propagation(whole=False).builds("other")
-    at = Propagation((("head", half),), at=(("head", Mono.of(width=1)),))
+    at = Propagation((("head", half),), derived_at=(("head", Mono.of(width=1)),))
     assert {at.share("head", d) for d in (Mono(), Mono.of(width=1), Mono.of(width=-1))} == {Mono.of(width="-3/2")}
     assert Assumptions(propagation=p).propagation is p
     assert hash(p) == hash(Propagation((("head", half), ("indexer", None))))

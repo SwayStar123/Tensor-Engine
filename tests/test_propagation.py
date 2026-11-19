@@ -100,7 +100,7 @@ def test_a_consumer_much_weaker_than_the_other_builds_a_vanishing_part_of_the_ch
     p = parts(d)
     assert p["W_main"].whole
     assert (p["W_side"].change, p["W_side"].built) == (ONE, W * F(-1, 2))
-    assert d.assumptions.propagation == Propagation((("W_side", W * F(-1, 2)),), at=(("W_side", ONE),))
+    assert d.assumptions.propagation == Propagation((("W_side", W * F(-1, 2)),), derived_at=(("W_side", ONE),))
     # the coherent gain on the built part is then fi - fo/2 + share = 1/2, not the operator-norm bound's 1
     assert rules.propagation_gain(W, ONE, W * F(-1, 2)) == W * F(1, 2)
     assert rules.propagation_gain(W, ONE, ONE) == W
@@ -231,29 +231,27 @@ def _ray_share(d, rates) -> Fraction | None:
     return share_of(found[0]).get("t") if found and found[0].built is not None else None
 
 
-def test_a_jumping_built_share_is_bounded_jointly_where_the_per_axis_product_under_reads():
-    """jumping_stream's W_a: its built evaluation is read at a pre-fixed point of its streams (`fixpoint.bounded`), an
-    upper bound on the share each ray's own evaluation implies at it, below the operator-norm bound where width grows
-    alone, and noted. The per-axis product the engine shipped (`SHIPPED_PER_AXIS`) reads below that share where depth
-    grows with width: unsound."""
+def test_a_jumping_built_share_is_exact_in_absolute_sizes_where_the_per_axis_product_under_reads():
+    """jumping_stream's W_a: its stream is led by its own coherent built term. Read in absolute sizes (a part d at
+    min(h, d)), its built evaluation settles at the least fixed point, with no pre-fixed-point bound (gpt-6-pro P65
+    section 4.2), and the share equals each ray's own evaluation exactly: below the operator-norm bound where width grows
+    alone. The per-axis product the engine shipped (`SHIPPED_PER_AXIS`) reads below it where depth grows with width."""
     g, d = jumping_stream()
     assert d.settled
     (p,) = [p for p in built_parts(d) if p.use == "W_a"]
-    assert p.settled and p.bounded
+    assert p.settled and not p.bounded
     share = derive_propagation(d).share("W_a", p.change)
-    assert [n.reason for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_a:")] == [
-        f"built share of W_a: its evaluation's streams jump inside the cone ({'; '.join(p.bounded)}): "
-        f"{provenance.BOUND_READ}"]
+    assert not [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_a:")]
     rays = [{"width": F(1), "depth": F(k, 4)} for k in range(9)]
-    exact = [_ray_share(d, ray) for ray in rays]
-    assert all(e <= share.at(ray) for e, ray in zip(exact, rays))
+    assert [_ray_share(d, ray) for ray in rays] == [share.at(ray) for ray in rays]
     assert share.at(rays[0]) < 0                # below the operator-norm bound where width grows alone
-    assert any(e > SHIPPED_PER_AXIS.at(ray) for e, ray in zip(exact, rays))
+    assert any(share.at(ray) > SHIPPED_PER_AXIS.at(ray) for ray in rays)
 
 
-def test_without_the_bound_a_jumping_built_evaluation_does_not_settle(monkeypatch):
-    """Negative control: with `fixpoint.bounded` a no-op, jumping_stream's built evaluation of W_a is refused by the
-    exact solver (unsettled) and its share read as the whole change built."""
+def test_without_the_bound_a_jumping_built_evaluation_still_settles(monkeypatch):
+    """Negative control of the nested-share premise's removal: with `fixpoint.bounded` a no-op, jumping_stream's built
+    evaluation of W_a settles in absolute sizes, at a share below the whole change; the same-share reading (cd678e801)
+    left it unsettled there and read it as the whole change built."""
     _, d = jumping_stream()
 
     @contextmanager
@@ -261,8 +259,8 @@ def test_without_the_bound_a_jumping_built_evaluation_does_not_settle(monkeypatc
         yield []
     monkeypatch.setattr(fixpoint, "bounded", exact)
     (p,) = [p for p in built_parts(d) if p.use == "W_a"]
-    assert not p.settled and not p.bounded
-    assert derive_propagation(d).share("W_a", p.change) == ONE
+    assert p.settled and not p.bounded
+    assert derive_propagation(d).share("W_a", p.change) != ONE
 
 
 def test_a_capped_share_is_the_bound_without_negating_its_change(monkeypatch):
@@ -280,7 +278,7 @@ def test_a_capped_share_is_the_bound_without_negating_its_change(monkeypatch):
                 for p in real(derivation)]
 
     monkeypatch.setattr(provenance, "built_parts", capped)
-    assert derive_propagation(d) == Propagation((("W_side", W * F(-1, 2)),), at=(("W_side", ONE),))
+    assert derive_propagation(d) == Propagation((("W_side", W * F(-1, 2)),), derived_at=(("W_side", ONE),))
     assert d.capped_shares == {"W_main": "cap"}
 
 
@@ -322,7 +320,7 @@ def test_a_use_whose_evaluation_outgrows_the_scale_cap_alone_is_read_at_the_boun
 
     monkeypatch.setattr(solve, "_backward", capped)
     d = derive_for(M.two_heads(detach=True), ADAM)
-    assert d.assumptions.propagation == Propagation((("W_side", None),), at=(("W_side", ONE),))
+    assert d.assumptions.propagation == Propagation((("W_side", None),), derived_at=(("W_side", ONE),))
     assert (d.params["W_side"].sigma, d.params["W_main"].sigma) == (W * F(-1, 2), W * -1)
     assert d.issues == [] and d.capped_shares == {"W_main": "a reduced scale of 33 monomials (more than 32)"}
     pin = Verdict(Checked.BOUNDED, ("W_h", "W_in", "W_main"),
@@ -433,12 +431,12 @@ def test_derivation_and_evaluation_agree_on_the_derived_reading():
 # ----- the fixed point -----------------------------------------------------------------------------------------------
 
 def test_damped_move_between_sizes():
-    """Per use the new sizes list: averaged where both list a built size, else the new one (u averaged, w new); v,
-    unlisted in the new, reads as the new reads unlisted uses (nothing built here), at the new changes."""
+    """Per use, sizes are averaged, a use read whole at its change (u listed in both; w, whole in the old at 1, moves
+    halfway to its new size); v, unlisted in the new and nothing built on one side, reads as the new reads it."""
     a = Propagation((("u", W * -1), ("v", None)))
-    b = Propagation((("u", ONE), ("w", W * F(-1, 2))), whole=False, at=(("u", W),))
+    b = Propagation((("u", ONE), ("w", W * F(-1, 2))), whole=False, derived_at=(("u", W),))
     half = damp_propagation(a, b, F(1, 2))
-    assert half == Propagation((("u", W * F(-1, 2)), ("w", W * F(-1, 2))), whole=False, at=(("u", W),))
+    assert half == Propagation((("u", W * F(-1, 2)), ("w", W * F(-1, 4))), whole=False, derived_at=(("u", W),))
     assert damp_propagation(a, b, F(1)) == b
     assert damp_propagation(a, a, F(1, 2)) == a
 
@@ -638,9 +636,9 @@ def test_a_size_without_its_change_reads_every_change_at_the_least_monotone_majo
 
 
 def test_a_size_with_its_change_reads_the_share_at_that_change_whatever_change_is_given():
-    """`Propagation.at`: the share a derivation's rules and linear program read is fixed at the change the size was
+    """`Propagation.derived_at`: the share a derivation's rules and linear program read is fixed at the change the size was
     derived at, min(0, h - c), not moved by the change given."""
-    p = Propagation((("u", W * -1),), at=(("u", ONE),))
+    p = Propagation((("u", W * -1),), derived_at=(("u", ONE),))
     assert {p.share("u", d) for d in (W * -1, ONE, W)} == {W * -1}
 
 
@@ -799,7 +797,7 @@ def test_a_final_step_that_never_settles_from_below_reuses_the_default_result(mo
 
 def test_derive_propagation_lists_only_non_default_shares():
     d = derive_for(M.two_heads(detach=True), ADAM)
-    assert derive_propagation(d) == Propagation((("W_side", None),), at=(("W_side", ONE),))
+    assert derive_propagation(d) == Propagation((("W_side", None),), derived_at=(("W_side", ONE),))
     assert d.assumptions.propagation == derive_propagation(d)           # the derivation is its own fixed point
 
 

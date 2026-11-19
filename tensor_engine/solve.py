@@ -4624,7 +4624,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
         def along(m):
             return None if m is None else along_scale(m, rates)
         prop = Propagation(tuple((use, along(m)) for use, m in prop.sizes), prop.whole,
-                           tuple((use, along(m)) for use, m in prop.at))
+                           tuple((use, along(m)) for use, m in prop.derived_at))
     coherent = assumptions.init_coherent
     if coherent is not None:
         outputs = {t.source: projected.tensors[name] for name, t in graph.tensors.items()}
@@ -5922,7 +5922,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     def solved(step, current):
         """(``step``'s result at the shares ``current``, the shares it implies or None where it did not settle)."""
         key = (step, tuple((use, exact_key(size)) for use, size in current.sizes), current.whole,
-               tuple((use, exact_key(c)) for use, c in current.at))
+               tuple((use, exact_key(c)) for use, c in current.derived_at))
         if key not in stepped:
             if id(current) not in assumed:
                 assumed[id(current)] = (current, replace(assumptions, propagation=current))
@@ -5969,7 +5969,7 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
 
         def unpinned(shares):
             return Propagation(tuple((use, s) for use, s in shares.sizes if use not in pinned and use not in joint),
-                               shares.whole, shares.at)
+                               shares.whole, shares.derived_at)
 
         def repinned(derivation, at) -> bool:
             """Whether `under_read` pins a share of ``at`` (where ``derivation`` was solved): a new map."""
@@ -6082,11 +6082,11 @@ WHOLE = object()        # `_implied_at_most`: an unlisted use read whole
 def _implied_at_most(implied: Propagation, sizes: Propagation) -> bool:
     """Whether the shares a derivation at ``sizes`` implies are at most the ones it read, use by use and on every ray
     (nothing built below every share, the whole change above): each listed size at the change it was derived at
-    (`Propagation.at`), else itself. Then every size that derivation reads is at least the size reached from no change
+    (`Propagation.derived_at`), else itself. Then every size that derivation reads is at least the size reached from no change
     (the sizes read are nondecreasing in a share, and a pre-fixed point of them: `docs/findings_log.md`, 2026-11-12), a
     fixed point or not."""
     def read(p: Propagation, use: str):
-        listed, at = dict(p.sizes), dict(p.at)
+        listed, at = dict(p.sizes), dict(p.derived_at)
         if use not in listed:
             return WHOLE if p.whole else None
         h = listed[use]

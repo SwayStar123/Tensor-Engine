@@ -1493,7 +1493,7 @@ def built_parts(d) -> list[BuiltPart]:
     own delta rule. Same-orientation uses of W all build; an opposite-orientation use builds by its forward pass
     (`_built_through_opposite_uses`); a built gradient stops at a fixed-size tensor (`solve._backward`). A built part
     through a pooling or inner product into a growing tensor keeps its size, and a contraction V it passes reads its
-    part built through V^T at most min(V's built size, the part's size) (`Propagation.share` of a size with no ``at``),
+    part built through V^T at most min(V's built size, the part's size) (`Propagation.share` of a size with no ``derived_at``),
     at the least fixed point of those sizes at ``d``'s scales (ascending from nothing built, `BUILT_PASSES`; not
     reached, read whole).
     Upper-bound reads: streams whose least fixed point jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios
@@ -1761,7 +1761,7 @@ def derive_propagation(d) -> Propagation:
             note = Verdict(Checked.BOUNDED, share_owners(d.graph, p.use), f"built share of {p.use}: {why}")
             if note not in d.joint_optimality_unchecked:
                 d.joint_optimality_unchecked.append(note)
-    return Propagation(tuple(sizes.items()), at=tuple((use, d.built_changes[use]) for use in sizes))
+    return Propagation(tuple(sizes.items()), derived_at=tuple((use, d.built_changes[use]) for use in sizes))
 
 
 def share_owners(graph: Graph, use: str) -> tuple[str, ...]:
@@ -1814,26 +1814,35 @@ def along_ray(d, rates: dict[str, Fraction]) -> _Along:
                   {name: along_scale(m, rates) for name, m in d.evaluated_factors.items()})
 
 
+def _sizes_of(trail: list[Propagation]) -> list[dict]:
+    """Each iterate's size per use listed in any of them: an unlisted use read whole at its change (`derived_at`, else
+    exponent 0, the share 1), or None where nothing is built."""
+    uses = {use for p in trail for use, _ in p.sizes}
+    changes = {use: c for p in trail for use, c in p.derived_at}
+    return [{use: dict(p.sizes)[use] if use in dict(p.sizes) else changes.get(use, ONE) if p.whole else None
+             for use in uses} for p in trail]
+
+
 def damp_propagation(old: Propagation, new: Propagation, weight) -> Propagation:
-    """``old`` moved the fraction ``weight`` of the way to ``new``, per use (exponents are averaged exactly; a use
-    unlisted, or with no built part, on either side takes ``new``'s reading)."""
-    before, after = dict(old.sizes), dict(new.sizes)
-    sizes = []
-    for use in after:
-        a, b = before.get(use), after[use]
-        sizes.append((use, b if a is None or b is None else a + (b - a) * weight))
-    return Propagation(tuple(sizes), new.whole, new.at)
+    """``old`` moved the fraction ``weight`` of the way to ``new``, per use (exponents are averaged exactly, a whole use
+    at its change; a use with no built part on either side takes ``new``'s reading)."""
+    before, after = _sizes_of([old, new])
+    listed = dict(new.sizes)
+    sizes = {use: b if before[use] is None or b is None else before[use] + (b - before[use]) * weight
+             for use, b in after.items()}
+    return Propagation(tuple((use, v) for use, v in sizes.items() if use in listed or v != after[use]), new.whole,
+                       (*old.derived_at, *new.derived_at))
 
 
 def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
     """Aitken's extrapolation of three successive damped iterates to their limit, per use and per axis: exact when the
     sizes move along one linear piece of the (piecewise linear) map, where the damped sequence is geometric. A use
-    unlisted, without a built part or an envelope in any of the three, or not moving, keeps its latest value. None if
-    nothing moves."""
-    a, b, c = (dict(p.sizes) for p in trail[-3:])
+    without a built part or an envelope in any of the three, or not moving, keeps its latest value. None if nothing
+    moves."""
+    a, b, c = _sizes_of(trail[-3:])
     sizes = []
     for use, x2 in c.items():
-        x0, x1 = a.get(use), b.get(use)
+        x0, x1 = a[use], b[use]
         if not all(is_mono(x) for x in (x0, x1, x2)):
             sizes.append((use, x2))
             continue
@@ -1843,8 +1852,8 @@ def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
             e1, e2 = d1.get(axis), d2.get(axis)
             limit[axis] = x2.get(axis) if e1 == e2 else x2.get(axis) - e2 * e2 / (e2 - e1)
         sizes.append((use, Mono.from_dict(limit)))
-    out = Propagation(tuple(sizes), trail[-1].whole, trail[-1].at)
-    return None if out == trail[-1] else out
+    out = Propagation(tuple(sizes), trail[-1].whole, tuple(e for p in trail[-3:] for e in p.derived_at))
+    return None if _sizes_of([out])[0] == _sizes_of([trail[-1]])[0] and out.whole == trail[-1].whole else out
 
 
 # ----- sums over copies: identical, mean-zero or with a training-built common part ----------------------------------

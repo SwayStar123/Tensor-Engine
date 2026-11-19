@@ -966,7 +966,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     def built_by(k: int, scale: GradientScale):
         """The assumptions for the changes made by steps 1 .. k."""
         dead = [(t, None) for t, j in on.grad.items() if j is None or j > k]
-        return replace(read, gradient_scale=scale, propagation=Propagation((*prop.sizes, *dead), prop.whole, prop.at))
+        return replace(read, gradient_scale=scale, propagation=Propagation((*prop.sizes, *dead), prop.whole, prop.derived_at))
 
     steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
               "tensor_grad": tensor_grad, "delta": change}

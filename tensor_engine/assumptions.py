@@ -57,7 +57,7 @@ class Propagation:
     and on the built part with the coherent gain: the exponent of W dx is max(CLT gain + |dx|, coherent gain + |built|)
     (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). ``sizes`` maps a use (its output tensor's name) to the
     exponent h of its built part, absolute (an `Envelope` where it depends on how the axes grow together), or None
-    (nothing is built: the change is independent of W, as a dropout mask's noise is). ``at``: the change c each size
+    (nothing is built: the change is independent of W, as a dropout mask's noise is). ``derived_at``: the change c each size
     was derived at (`provenance.derive_propagation`): the parameterization's own evaluations read the share there, h / c
     (at other scales too: its returned rules, the linear program). A size without one is read on the change d an
     evaluation gives, at min(1, h / d) (`share`): a part d of the change, which another use's built evaluation reads
@@ -69,12 +69,18 @@ class Propagation:
     sizes: tuple[tuple[str, Mono | Envelope | None], ...] = field(
         default=(), metadata={"names": "tensor", "fallback": "whole"})
     whole: bool = field(default=True, metadata=UNNAMED)
-    at: tuple[tuple[str, Mono | Envelope], ...] = field(default=(), metadata=UNNAMED)
+    derived_at: tuple[tuple[str, Mono | Envelope], ...] = field(default=(), metadata=UNNAMED)
 
     def __post_init__(self):
         # one entry per use (the last given wins), in name order: equal assumptions compare equal
-        for name in ("sizes", "at"):
+        for name in ("sizes", "derived_at"):
             object.__setattr__(self, name, tuple(sorted(dict(getattr(self, name)).items(), key=lambda item: item[0])))
+        at = dict(self.derived_at)
+        if self.whole:      # a size at least the change it was derived at reads the whole change: unlisted
+            whole = {use for use, h in self.sizes if h is not None and use in at and at[use].le(h)}
+            object.__setattr__(self, "sizes", tuple(e for e in self.sizes if e[0] not in whole))
+        listed = dict(self.sizes)
+        object.__setattr__(self, "derived_at", tuple(e for e in self.derived_at if e[0] in listed))
 
     def builds(self, use: str) -> bool:
         """Whether some part of ``use``'s input change is built through its weight's transpose."""
@@ -91,7 +97,7 @@ class Propagation:
         h = sizes[use]
         if h is None or change is None:
             return None
-        change = dict(self.at).get(use, change)
+        change = dict(self.derived_at).get(use, change)
         return (h - change).min(Mono()) if isinstance(change, (Mono, Envelope)) else Mono()
 
     def __str__(self) -> str:
