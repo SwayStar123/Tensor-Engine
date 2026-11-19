@@ -312,6 +312,12 @@ class Residual(Primitive):
         # stream + factor * branch; a normalised one (nGPT) pinned
         return rescaled(op, {} if _normalized(op) else {0: 1, 1: 0}, () if _normalized(op) else equal(0, 1))
 
+    def linear_inputs(self, op):
+        return () if _normalized(op) else (0, 1)
+
+    def odd_slots(self, op):
+        return ()
+
     def carried(self, op):
         return op.inputs
 
@@ -414,7 +420,7 @@ class Residual(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..along import INDEPENDENT, Along, structured, summand_projections
+        from ..along import INDEPENDENT, elementwise_size, structured, summand_projections, summed
         from ..step_constants import StepRule, mix_uses, scaled, sum_flags, sum_kurtosis, summand_gradients, summand_scales
         if _normalized(op):
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a normalised residual")
@@ -424,7 +430,8 @@ class Residual(Primitive):
         branch = scaled(xs[1], a)
         scales = (summand_scales(sc.ctx, [x.name for x in op.inputs], sc.ctx.factor_scale(op))   # none: flags kept
                   if any(x.random_gram for x in xs) and sc.ctx.factor_scale is not None else None)
-        projections = summand_projections([(x.along, x.rms) for x in (xs[0], branch)])
+        parts = [(x.along, x.rms) for x in (xs[0], branch)]
+        projections = summand_projections(parts)
 
         def backward(g):
             stored = g.lost is not None and g.lost.stored
@@ -433,7 +440,7 @@ class Residual(Primitive):
                                                         op.inputs[:1], op.inputs[1:], values=(xs[0], branch))
             return stream_grad, scaled(branch_grad, a if stored else abs(a))
 
-        along = None if any(structured(x.along) for x in xs) else Along()
+        along = summed(parts, elementwise_size(op, [p[0] for p in parts], sc.ctx))
         return StepRule(backward, kurt=sum_kurtosis(xs[0], branch), uses=uses, structured=True, fixed_directions=True,
                         along=along,
                         **sum_flags([xs[0], branch], scales, sc.ctx))

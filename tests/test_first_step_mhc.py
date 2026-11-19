@@ -777,9 +777,11 @@ def test_a_sum_without_freshness_refuses_uncorrelated_summands_that_share_source
     q = graph.scale(graph.add(u, graph.scale(v, ONE, name="minus_v", base_factor=-1.0), "difference"),
                     ONE, name="q", base_factor=math.sqrt(0.5))
     shared = graph.add(p, q, "shared").producer
-    fresh = graph.add(u, graph.linear(u, d, "weight"), "fresh").producer
+    draw = graph.bias(graph.linear(u, d, "weight"), "zero_bias")
+    fresh = graph.add(u, draw, "fresh").producer
     prov = provenance.init_provenance(graph)
     assert not provenance.fresh_sum(((p,), (q,)), prov, InitLaw.GAUSSIAN)
+    assert not provenance.fresh_sum(((u,), (fresh.output,)), prov, InitLaw.GAUSSIAN)
     sc = StepContext(SimpleNamespace(numel=lambda dims: 8 if dims else 1, init_law=InitLaw.GAUSSIAN),
                      1, 1, frozenset(), provenance=prov)
     one = np.ones((1, 1))
@@ -796,6 +798,28 @@ def test_a_sum_without_freshness_refuses_uncorrelated_summands_that_share_source
         assert "freshness" in branch.lost_reason
     for branch in split(fresh):
         assert directed(branch.lost, one, one).item() == pytest.approx(0.5)
+
+
+def test_a_regroup_splits_one_probe_into_orthogonal_equal_power_rows():
+    g = Graph()
+    heads, channels, width = g.dim("heads", width=1), g.dim("channels", base_size=2), g.dim("width", width=1)
+    x = g.input("x", (heads, channels), encoding="dense")
+    y = g.reshape(x, (width,), "regroup")
+    sc = _local({heads: 8, channels: 2, width: 16})
+    base = Stat(1.0, along=Along(0.0))
+    one = np.ones((1, 1))
+    t = 0.6
+    moments = Projection(Lost(), one, one, one).normalised(t, 16, ("norm", 0))
+    incoming = dataclasses.replace(base, rms=math.sqrt(1 - moments.removed_ms), lost=moments)
+    (dx,) = _back(y, [base], incoming, sc)
+    eye = np.eye(2)
+    probe = eye.ravel() / math.sqrt(2)
+    expected = np.eye(4) - t * (2 - t) * np.outer(probe, probe)
+    np.testing.assert_allclose(directed(dx.lost, eye, eye).reshape(4, 4), expected)
+    assert dx.rms == incoming.rms and dx.base_ms == incoming.base_ms
+    correlated = dataclasses.replace(base, along=Along(0.0, np.ones((2, 2))))
+    (unknown,) = _back(y, [correlated], incoming, sc)
+    assert unknown.lost is None and "does not map the fixed rows" in unknown.lost_reason
 
 
 def test_relu_preserves_the_own_row_read_and_refuses_reexpression():
@@ -1640,11 +1664,8 @@ def test_a_zero_summand_cannot_supply_the_copy_probe():
 
 
 @pytest.mark.parametrize("conditioned", [False, True])
-@pytest.mark.parametrize(("value", "reason"), [
-    (None, "constant init without a base value"),
-    (1.0, "a nonzero constant init where the rule reads a zero-mean draw"),
-])
-def test_a_constant_lerp_refuses_the_random_weight_law(conditioned, value, reason):
+@pytest.mark.parametrize("value", [None, 1.0])
+def test_a_constant_lerp_refuses_the_random_weight_law(conditioned, value):
     g = Graph()
     d = g.dim("d", base_size=4) if conditioned else g.dim("d", width=1)
     a, b = (g.input(name, d, encoding="dense") for name in ("a", "b"))
@@ -1653,7 +1674,7 @@ def test_a_constant_lerp_refuses_the_random_weight_law(conditioned, value, reaso
     g.params["w"].init_constant = value
     sc = _local({d: 4} if conditioned else {d: 8}, init=0.5, multiplier=2.0)
     normal = Stat(1.0, along=Along(0.0))
-    with pytest.raises(FirstStepRefused, match=reason):
+    with pytest.raises(FirstStepRefused, match="a nonzero constant init where the rule reads a zero-mean draw"):
         if conditioned:
             _latent_rule(y, [[1, -1, 1, -1], [1, 1, -1, -1]], sc)
         else:

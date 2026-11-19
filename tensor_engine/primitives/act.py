@@ -26,6 +26,12 @@ from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, POSI
                    same_axes)
 from .dependence import pointwise
 
+ACT_ADJOINT_OVERLAP = Stated(
+    "activation adjoint overlap",
+    "For a single wide row with Gaussian input, the activation's pulled-back unit output probe is projected onto "
+    "the input row using E[Z f(r Z) f'(r Z)] / RMS(f(r Z)). The gradient trace uses the existing independent "
+    "derivative-factor reading. A fresh linear adjoint can read the retained own-row overlap.")
+
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
 
@@ -424,10 +430,10 @@ class Act(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..along import fixed_size
-        from ..lost import only_if_empty, scaled
-        from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
-                                 act_kurtosis, act_moment)
-        from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
+        from ..lost import only_if_empty, scaled, transformed
+        from ..constants import (act_abs, act_adjoint_overlap, act_corr_map, act_derivative_abs, act_derivative_kurtosis,
+                                 act_derivative_rms, act_kurtosis, act_moment, act_rms)
+        from ..step_constants import GAUSSIAN_ROWS, PointMass, StepRule, mapped_signal, mapped_uses
         fn, r = executed(op), xs[0].rms
         z, hd = sc.uses_of(xs[0]), act_corr_map(fn, r, derivative=True)
 
@@ -439,10 +445,15 @@ class Act(Primitive):
             derivative_rms = act_derivative_rms(fn, r)
             if activation.preserves_values:
                 moments = scaled(g.lost, derivative_rms)
-            elif (g.lost is not None and not g.lost.empty and activation.scale == "homogeneous"
+            elif (g.lost is not None and not g.lost.empty and not g.lost.stored and g.lost.psi.shape[1:] == (1, 1)
                   and fixed_size(op.output.dims, sc.ctx) == 1):
-                # Euler's identity carries only the own-row overlap.
-                moments = replace(scaled(g.lost, derivative_rms), own_only=True)
+                if activation.scale == "homogeneous":
+                    moments = replace(scaled(g.lost, derivative_rms), own_only=True)
+                elif not g.lost.own_only and xs[0].row == GAUSSIAN_ROWS and r > 0.0 and act_rms(fn, r) > 0.0:
+                    overlap = act_adjoint_overlap(fn, r)
+                    moments = replace(transformed(g.lost, lambda a: overlap * a), own_only=True,
+                                      deficit=None if g.lost.deficit is None else derivative_rms ** 2 * g.lost.deficit)
+                    sc.state(ACT_ADJOINT_OVERLAP)
             out = mapped_signal(sc, g, z, hd, derivative_rms, g.abs * act_derivative_abs(fn, r),
                                 g.kurt * act_derivative_kurtosis(fn, r))
             out = replace(out, shared_scale=g.shared_scale if activation.preserves_values else (),

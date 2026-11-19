@@ -356,7 +356,7 @@ class Contract(Primitive):
             q = sc.uses_of(a).within
             return (through_rows(g, 0, b, rows.query, sizes[0]),
                     through_rows(g, 1, a, lambda lam: rows.source(lam * q), sizes[1]))
-        return StepRule(backward, positions=queries, classes=classes)
+        return StepRule(backward, positions=queries, classes=classes, fixed_directions=True)
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs

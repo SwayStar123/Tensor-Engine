@@ -524,7 +524,7 @@ class Norm(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from .. import lost
-        from ..along import Along, fixed_dims, of_second
+        from ..along import Along, fixed_dims, of_second, structured
         from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, broadcast_gain_probe, chi2_mean, dense_columns,
                                       gain_population, scaled, with_profile)
         refuse_unknown_gain(op)
@@ -621,6 +621,8 @@ class Norm(Primitive):
             return f(r) / (ms + eps)
 
         random_groups = gaussian and groups is not None and groups.shape[1] > 1
+        fixed_gaussian_groups = (growing and gaussian and kind == "rms" and dims == frozenset(axes)
+                                 and not any(d.size.powers for d in dims))
 
         def backward(g):
             if not (gaussian or fixed):
@@ -629,6 +631,8 @@ class Norm(Primitive):
                 sc.state(NORM_PROFILE_FLOOR)
                 out = with_profile(scaled(g, abs(gain)), self._profile_floor(op, g, kind, expected, n))
                 return (replace(out, shared_scale=()).with_lost(None, "the profiled normalisation reads only a variance floor"),)
+            if g.lost is not None and g.lost.flat:
+                raise UnsupportedFirstStepError(self.kind, op, "its gradient carries only a pooled normalisation probe")
             if g.lost is not None and not g.lost.empty and not reduces_growing:
                 raise UnsupportedFirstStepError(self.kind, op, "a gradient whose lost directions across growing "
                                                 "normalisation groups are not derived")
@@ -672,6 +676,16 @@ class Norm(Primitive):
                 else:
                     _, out_along = of_second(sigma * row_scale2, 0.0)
                     moments = lost.rescaled(moments, abs(gain) * row_scale / math.sqrt(ms + eps), probe_scale)
+            elif fixed_gaussian_groups and g.lost is not None and g.lost.empty and not structured(g.along):
+                k = abs(gain) * math.sqrt(kept)
+
+                def difference(p):
+                    return chi2_mean(lambda m: m * (k - abs(gain) * eps / (m + eps) ** 1.5) ** p, ms, dof, eps) / ms
+
+                # Average the probe's radial gain over the independent groups, weighted by their input power.
+                cross, square = (k * difference(1), difference(2)) if eps else (k ** 2, k ** 2)
+                moments = lost.Lost(((*norm, 0),), np.ones((1, 1, 1)), np.array([[[g.rms ** 2 * cross]]]),
+                                    np.array([[g.rms ** 2 * square]]), own_only=True, flat=True)
             directions = frozenset({"radial", "constant"} if kind == "layer" else {"radial"})
             reason = g.lost_reason
             if growing and kind == "layer" and not zero_mean:
@@ -754,7 +768,7 @@ class Norm(Primitive):
                 or group_sizes is not None and np.all(group_sizes == 1)
                 or gram is not None and np.array_equal(gram, np.diag(np.diag(gram)))):
             return 1.0
-        raise UnsupportedFirstStepError(self.kind, op, "a gradient whose lost directions or row moments for the "
+        raise UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: a gradient whose lost directions or row moments for the "
                                         f"normalisation are not derived ({g.lost_reason or 'missing row moments'})")
 
     def _profile_floor(self, op, g, kind, expected, n):

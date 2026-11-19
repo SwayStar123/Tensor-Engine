@@ -1939,7 +1939,7 @@ def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, inp
                         gi = replace(gi, along=None if structured(g.along) else INDEPENDENT)
                     if gi.rms == 0.0 or not rule.fixed_directions and not growing:
                         gi = replace(gi, lost=lost.Lost(), lost_reason=None)
-                    elif growing and not lost.supported(fixed_size(t.dims, ctx)):
+                    elif growing and lost.only_if_empty(gi.lost) is None and not lost.supported(fixed_size(t.dims, ctx)):
                         gi = gi.with_lost(None, "too many fixed rows to transport lost directions")
                     elif not rule.structured:
                         gi = gi.with_lost(lost.only_if_empty(incoming.lost),
@@ -2184,7 +2184,10 @@ def _total(parts: list[Stat], value: Stat | None = None, features: float = 1.0) 
         base_total = sum(base_energy)
         keyed = [p.lost for p in active_parts if not p.lost.empty]
         moments = lost.Lost()
-        if keyed:
+        if any(p.flat for p in keyed):
+            moments = None
+            reason = "pooled normalisation probes cannot be merged"
+        elif keyed:
             rows, probes = keyed[0].psi.shape[1:]
             gram = None
             if probes == 1:
@@ -2194,7 +2197,7 @@ def _total(parts: list[Stat], value: Stat | None = None, features: float = 1.0) 
             width = features / rows
             moments = lost.merged(keyed, gram, width)
         if moments is None:
-            reason = "the probe Gram for shared lost coefficients is not derived"
+            reason = reason or "the probe Gram for shared lost coefficients is not derived"
         else:
             if base_total > 0.0:
                 base_weights = [e / base_total for e in base_energy]

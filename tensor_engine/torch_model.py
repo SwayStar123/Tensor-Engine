@@ -38,7 +38,7 @@ from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
-from .primitives.base import Moments, base_constant, weight_rms
+from .primitives.base import Moments, weight_rms
 from .provenance import coherent_at_init, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, forward_scales
@@ -116,8 +116,6 @@ def initial_parameter(op: Op, ctx: ops.Context) -> torch.Tensor:
     """The stored init tensor before forward multipliers or views."""
     shape = [ctx.size(d) if hasattr(d, "name") else d for d in op.attrs.get("parameter_shape", op.param.shape)]
     scale = ctx.init_scale(op)
-    if op.param.init_law == "const" and op.param.init_constant is None:
-        base_constant(op)
     return torch.zeros(shape) if scale is None or op.param.zero_init else of(op).init(op, shape, scale, ctx)
 
 

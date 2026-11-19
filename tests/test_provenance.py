@@ -55,6 +55,7 @@ def test_sum_freshness_requires_a_private_draw_and_a_linear_path():
     g.linear(h, d, "second_use", shared="shared")
     bias = g.bias(x, "random_bias", zero_init=False).producer
     another = g.linear(h, d, "another")
+    biased = g.bias(another, "other_bias", zero_init=False)
     prov = init_provenance(g)
 
     def fresh(*terms):
@@ -65,6 +66,7 @@ def test_sum_freshness_requires_a_private_draw_and_a_linear_path():
     assert fresh(x, bias)
     assert fresh(q, bias)
     assert fresh(x, q, another)
+    assert fresh(x, biased)
     assert not fresh(x, q, nonlinear)
     assert not fresh(nonlinear, gated)
     assert not fresh(x, nonlinear)

@@ -7,11 +7,12 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import provenance, rulelang, rules
+from .. import lost, provenance, rulelang, rules
+from ..along import INDEPENDENT, rounded, structured
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME,
                            PRODUCT_CHANGE_MOMENTS,
                            SCORE_REMAINDER, SPREAD_ATTENTION, TRAINED_GAIN_READING, HEAD_AVERAGED_SCORES,
-                           VALUES_GRADIENT_INDEPENDENCE)
+                           Stated, VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
@@ -39,6 +40,13 @@ def _grows_apart(grows, fixed) -> bool:
 SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
 VALUES_COMMON = common_part(softmax.VISIBLE, Str("value_independence"))     # the values' common part over the keys
 OVERLAP_COMMON = Scale("EQUICORRELATED_SUM", "effective", Var("across_effective_count"), term=0)
+
+ATTEND_PROBES = Stated(
+    "attention adjoint probes",
+    "For a projection along a concatenation of independent wide value channels, a growing number of score groups "
+    "makes its effect on each group's score moments vanish. At uniform weights it also drops out of the softmax "
+    "Jacobian if the visible values' Gram has equal row sums. The values' VJP reads the position-averaged "
+    "same-position probe overlap, neglecting cross-position correlations of the projection coefficients.")
 
 
 class Attend(Primitive):
@@ -246,7 +254,7 @@ class Attend(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, mixed_gaussian
+        from ..step_constants import StepRule, _undeclared, mixed_gaussian, vanishing
         from ..use_kernels import Uses
         score_rms, mask = sc.ctx.notes[op.inputs[0]]
         t = sc.extent(xs[0])                                            # the queries
@@ -269,6 +277,18 @@ class Attend(Primitive):
         correlation, power = attend_output_correlation(law, value_uses.within)
         out = Uses(correlation, attend_across(law, value_uses.across_matrix, power))
         value_across = float(np.diag(value_uses.across_matrix).mean())
+        gram = value_uses.within
+        logits = weights_logits(probs)
+
+        def score_probe_vanishes():
+            if any(d.size.powers for d in probs.dims):
+                return True
+            if softmax_of(probs) is None or mask.sink is not None or logits is None or not vanishing(sc.ctx, logits):
+                return False
+            sums = visible @ gram
+            mean = (sums * visible).sum(axis=1, keepdims=True) / visible.sum(axis=1, keepdims=True)
+            delta = np.where(visible, sums - mean, 0.0)
+            return bool(np.all(rounded(np.abs(delta), 2 * (visible @ np.abs(gram)), 2 * keys + 2)))
 
         def backward(g):
             # dv_s = Sum_t p_ts g_t: its covariance is P^T G P on the source axis, and so is that of the loss kernel;
@@ -289,13 +309,29 @@ class Attend(Primitive):
             between = attend_between_sequence_covariance(law, gu.across_matrix)
             values = Uses(raw / scale, between / scale)
             # the values' features are the output's: a mix over positions keeps their profile
-            return (dprobs, replace(
+            dv = replace(
                 mixed_gaussian(sc, v, g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean,
                 uses=values, positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale),
-                profile=g.profile))
+                profile=g.profile)
+            moments = g.lost
+            if (moments is not None and not moments.empty and not moments.own_only and not moments.stored
+                    and not structured(g.along) and not structured(xs[1].along) and xs[1].along.mean == 0.0
+                    and t == keys and np.all(gram.diagonal() > 0.0) and any(d.size.powers for d in v.dims)):
+                if score_probe_vanishes():
+                    dprobs = replace(dprobs, lost=lost.Lost(), lost_reason=None)
+                dot = law.expect((("t", "s"), ("t", "k")), [(gram, "ks")], "ts")
+                projection = float(np.mean(dot.diagonal() / np.sqrt(power * gram.diagonal())))
+                moments = replace(lost.transformed(moments, lambda a: projection * a),
+                                  deficit=None if moments.deficit is None else scale * moments.deficit)
+                dv = replace(dv, lost=moments, lost_reason=None, along=g.along)
+                sc.state(ATTEND_PROBES)
+            if structured(g.along):
+                dprobs, dv = replace(dprobs, along=None), replace(dv, along=None)
+            return dprobs, dv
         noisy = xs[1].random_gram or _shared_weight_noise(op, sc.ctx, score_rms, xs[0].random_gram)
         return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()),
-                        gated=True if noisy else None,
+                        gated=True if noisy else None, structured=True, fixed_directions=True,
+                        along=INDEPENDENT if not structured(xs[1].along) and xs[1].along.mean == 0.0 else _undeclared(xs),
                         random_gram=xs[1].random_gram)     # the weights' noise is the gate's, not a Gram's
 
     def limit(self, op, model, xs, layer, name):

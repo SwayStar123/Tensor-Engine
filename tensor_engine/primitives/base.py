@@ -1517,8 +1517,6 @@ def unknown_value(op: Op) -> str | None:
     p = op.param
     if p.pretrained is not None:
         return "pretrained value"
-    if p.init_law == "const" and p.init_constant is None:
-        return "constant init without a base value"
     if p.zero_init or p.init_law == "const" or (p.init_law is None and of(op).constant_param):
         return None
     return "random draw" if sign_symmetric_draw(op) else f"{p.init_law} init"
@@ -1541,11 +1539,7 @@ def constant_start(op: Op, shape, scale, ctx):
 
 def base_constant(op: Op) -> float:
     p = op.param
-    if p.init_law != "const":
-        return 1.0
-    if p.init_constant is None:
-        raise FirstStepRefused(f"{p.name}: constant init without a base value")
-    return p.init_constant
+    return p.init_constant if p.init_law == "const" and p.init_constant is not None else 1.0
 
 
 def base_std(op: Op, ctx) -> float:
@@ -1571,7 +1565,7 @@ def weight_rms(op: Op, ctx) -> float:
 
 
 def random_weight_std(op: Op, ctx) -> float:
-    """First-step rules that read a centred draw cannot use a nonzero traced constant."""
+    """First-step rules that read a centred draw cannot use a nonzero constant."""
     std = weight_rms(op, ctx)
     if std and op.param.init_law == "const":
         raise UnsupportedFirstStepError(op.kind, op, "a nonzero constant init where the rule reads a zero-mean draw")

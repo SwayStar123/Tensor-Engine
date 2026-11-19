@@ -658,6 +658,8 @@ class Linear(Primitive):
         carries_rows = bool(summed_side(op) and p.out_dims and not fixed_dims(summed_side(op))
                             and not fixed_dims(p.out_dims))
         fixed_rows = fixed_size(op.inputs[0].dims, ctx)
+        summing_rows = (copies == 1 and fixed_rows == 1 and any(d.size.powers for d in summed_side(op))
+                        and any(d.size.powers for d in p.out_dims))
         independent = ctx.init_law == InitLaw.GAUSSIAN and provenance.private_draw(op, sc.provenance)
         alpha2 = factor ** 2 * sigma ** 2 * rows
 
@@ -674,6 +676,9 @@ class Linear(Primitive):
                 mixed = replace(mixed, lost=lost.Lost())
                 if any(d.size.powers for d in op.inputs[0].dims) and sc.reads(op.inputs[0], mixed):
                     sc.state(FIXED_OUTPUT_PROBES)
+            elif summing_rows and independent and g.lost is not None and g.lost.flat:
+                moments = replace(lost.scaled(g.lost, math.sqrt(alpha2)), own_only=False, flat=False)
+                mixed = replace(mixed, lost=moments, lost_reason=None)
             elif carries_rows:
                 if independent and not p.tied:
                     # (W^T g) . x = g . W x maps the input's own rows to the output's; every other probe upstream is
@@ -682,12 +687,16 @@ class Linear(Primitive):
                     if moments is not None and not moments.empty:
                         moments = replace(lost.scaled(moments, math.sqrt(alpha2)), own_only=False)
                     mixed = replace(mixed, along=g.along)
-                    if lost.supported(fixed_rows):
+                    if lost.only_if_empty(moments) is not None or lost.supported(fixed_rows):
                         mixed = mixed.with_lost(moments, g.lost_reason or "the outgoing lost directions are underived")
                     else:
                         mixed = replace(mixed, lost=None, lost_reason="too many fixed rows for the linear adjoint")
                 elif p.tied and g.lost is not None and not g.lost.empty:
                     mixed = replace(mixed, lost_reason="a tied linear weight can enter later probes")
+            elif (summing_rows and independent and g.lost is not None and not g.lost.empty and not g.lost.stored
+                  and g.lost.psi.shape[1] == fixed_size(p.out_dims, ctx)):
+                moments = lost.sum_independent(g.lost)
+                mixed = mixed.with_lost(lost.scaled(moments, math.sqrt(alpha2)), "the linear adjoint has no row map")
             if sc.reads(op.inputs[0], mixed):
                 sc.state(BACKWARD_CLT_CONSTANT)
             if g.profile is None:

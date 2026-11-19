@@ -23,6 +23,7 @@ class Lost:
     deficit: np.ndarray | None = field(default=None, repr=False)
     own_only: bool = False
     stored: bool = False  # rows are individual stored entries in one common feature direction
+    flat: bool = False    # whole-tensor probe only, after normalising independently within growing groups
 
     @property
     def empty(self) -> bool:
@@ -132,6 +133,19 @@ def scaled(lost: Lost | None, factor: float) -> Lost | None:
 
 def transformed(lost: Lost, transform) -> Lost:
     return replace(lost, psi=transform(lost.psi), chi=transform(lost.chi))
+
+
+def split_independent(lost: Lost, rows: int) -> Lost:
+    """Split one unit probe into equal-power orthogonal slices."""
+    eye = np.eye(rows)
+    return replace(transformed(lost, lambda a: a * (eye / np.sqrt(rows))), deficit=lost.removed_ms * eye)
+
+
+def sum_independent(lost: Lost) -> Lost:
+    """Sum independent adjoints that send their own probes to one unit input direction."""
+    rows = lost.psi.shape[1]
+    return replace(transformed(lost, lambda a: np.trace(a, axis1=1, axis2=2)[:, None, None] / np.sqrt(rows)),
+                   deficit=np.array([[lost.removed_ms]]), own_only=False)
 
 
 def stored(lost: Lost, transform, sigma: np.ndarray, covariance: np.ndarray) -> Lost | None:

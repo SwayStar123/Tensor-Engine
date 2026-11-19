@@ -214,7 +214,9 @@ class FeatureSoftmax(Primitive):
     def first_step(self, op, xs, y, sc):
         if not isinstance(op.attrs.get("over"), Dim):       # over a position axis's groups (`first_step_excluded`)
             return super().first_step(op, xs, y, sc)
-        from ..step_constants import StepRule, mapped_signal, mapped_uses, sign_mean
+        from .. import lost
+        from ..along import INDEPENDENT, structured
+        from ..step_constants import StepRule, _undeclared, mapped_signal, mapped_uses, sign_mean
         sc.state(LOGIT_LAW)
         n, rms = sc.ctx.size(op.attrs["over"]), xs[0].rms
         m = member_moments(n, rms)
@@ -224,12 +226,26 @@ class FeatureSoftmax(Primitive):
             # dx_e = p_e (g_e - <p, g>): given the weights, Gaussian of variance sigma^2 w_e (claim
             # `softmax_backward_second_moment`, w_e its energy per entry) over the logits' law
             if m.energy == 0.0:                                 # one entry: p = 1, so dx = g - g
-                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),)
-            return (mapped_signal(sc, g, z, correlation_map(n, rms, backward=True), math.sqrt(m.energy / n),
-                                  sign_mean() * g.rms * m.root / n, 3.0 * n * m.energy_sq / m.energy ** 2),)
+                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, lost=lost.Lost(), lost_reason=None),)
+            moments = g.lost
+            if (moments is not None and moments.stored and np.all(moments.psi == moments.psi[:, :1])
+                    and moments.deficit is not None and np.all(moments.deficit == moments.deficit[0, 0])
+                    and g.along is not None):
+                # The softmax Jacobian kills constant cotangents, including the entire correction.
+                cov = g.along.cov
+                ms = 1.0 if cov is None else float(cov[0, 0] - cov[0, 1])
+                if cov is None or (np.all(cov.diagonal() == cov[0, 0])
+                                   and np.all(cov[~np.eye(n, dtype=bool)] == cov[0, 1])):
+                    g = replace(g, rms=math.sqrt(g.base_ms * ms), abs_mean=None, along=INDEPENDENT,
+                                lost=lost.Lost(), lost_reason=None)
+            out = mapped_signal(sc, g, z, correlation_map(n, rms, backward=True), math.sqrt(m.energy / n),
+                                sign_mean() * g.rms * m.root / n, 3.0 * n * m.energy_sq / m.energy ** 2)
+            out = replace(out, along=None if structured(g.along) else INDEPENDENT)
+            return (out.with_lost(lost.only_if_empty(g.lost), "the feature softmax does not transport these probes"),)
         # every weight is positive with mean 1/N (N exchangeable weights summing to 1, claims.BLOCK_SOFTMAX_WEIGHTS)
         return StepRule(backward, abs_mean=1.0 / n, kurt=n * m.sum_p4 / m.sum_p2 ** 2,
-                        uses=mapped_uses(z, correlation_map(n, rms)))
+                        uses=mapped_uses(z, correlation_map(n, rms)), structured=True, fixed_directions=True,
+                        along=_undeclared(xs))
 
     def limit(self, op, model, xs, layer, name):
         x, fn = xs[0], model.fn(op)

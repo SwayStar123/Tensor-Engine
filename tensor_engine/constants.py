@@ -334,6 +334,15 @@ def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
 
 
 @functools.lru_cache(maxsize=64)
+def act_adjoint_overlap(fn: str, r: float) -> float:
+    """Gaussian overlap of the pulled-back unit output probe with the unit input probe."""
+    f, h = _numpy(fn), 1e-5
+    breaks = tuple(x / r for x in _gaussian(fn).breakpoints)
+    return gaussian_mean(lambda z: z * f(r * z) * (f(r * z + h) - f(r * z - h)) / (2 * h),
+                         feature=1.0 / r, breaks=breaks) / act_rms(fn, r)
+
+
+@functools.lru_cache(maxsize=64)
 def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0, samples: int = 20000) -> float:
     """Mean square per logit of the cross-entropy gradient p - onehot(y) at logits that are i.i.d. N(0, logit_rms^2) with a
     target independent of them: (E |p|^2 - 2 / V + 1) / V. At vanishing logits (a muP readout at init: the logit scale tends

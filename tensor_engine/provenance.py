@@ -512,10 +512,15 @@ def fresh_sum(summands: Iterable[tuple[Tensor | Op, ...]], prov: InitProvenance,
     """
     from .init_law import InitLaw
     from .primitives import of
-    from .primitives.base import random_sources, sign_symmetric_draw
+    from .primitives.base import unknown_value
 
     def unread(term, name):
         return term.param.name != name if isinstance(term, Op) else unread_by(term, name, prov)
+
+    def stochastic(term):
+        if isinstance(term, Op):
+            return unknown_value(term) is not None
+        return term.name not in prov.deterministic
 
     def fresh(term, other):
         additive = isinstance(term, Op)
@@ -523,15 +528,23 @@ def fresh_sum(summands: Iterable[tuple[Tensor | Op, ...]], prov: InitProvenance,
         if op is None or not count_grows(op.output.size):
             return False
         prim, p = of(op), op.param
-        if p is not None and (additive or prim.applies_matrix) and not p.tied and p.name not in prov.zero:
+        linear = prim.linear_inputs(op)
+        if p is not None and not op.value_mapped and (additive or prim.applies_matrix and "param" in linear) \
+                and private_draw(op, prov):
             dims = p.in_dims if prim.param_transposed(op) else p.out_dims
-            if count_grows(total_size(dims)) and sign_symmetric_draw(op) and all(
-                    unread(t, p.name) for t in (*other, *op.inputs)):
+            if count_grows(total_size(dims)) and all(unread(t, p.name) for t in other):
                 return True
-        return not additive and any(fresh(op.inputs[i], other + op.inputs[:i] + op.inputs[i + 1:])
-                                    for i in prim.linear_inputs(op) if isinstance(i, int))
+        if additive:
+            return False
+        if prim.flip_sum or (linear and linear != prim.odd_slots(op)):
+            terms = op.inputs + ((op,) if p is not None else ())
+            return all(fresh(t, other) for t in terms if stochastic(t))
+        if prim.affine and (p is None or not stochastic(op)):
+            return all(fresh(t, other) for t in op.inputs if stochastic(t))
+        return any(fresh(op.inputs[i], other + op.inputs[:i] + op.inputs[i + 1:])
+                   for i in linear if isinstance(i, int))
 
-    parts = [part for part in summands if any(isinstance(t, Op) or t.name not in prov.deterministic for t in part)]
+    parts = [part for part in summands if any(map(stochastic, part))]
     if len(parts) <= 1:
         return True
     if init_law != InitLaw.GAUSSIAN:

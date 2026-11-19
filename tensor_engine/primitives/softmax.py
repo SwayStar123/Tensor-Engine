@@ -187,7 +187,7 @@ class Softmax(Primitive):
         from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT        # a first-step claim: not a rule claim of `claims`
         rows = first_step_rows(op, xs, sc, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
         # the attend reads its weights at these classes
-        return StepRule(score_backward(sc, op.inputs[0], rows), classes=xs[0].score_classes)
+        return StepRule(score_backward(sc, op.inputs[0], rows), classes=xs[0].score_classes, fixed_directions=True)
 
     limit_masked = True
 
