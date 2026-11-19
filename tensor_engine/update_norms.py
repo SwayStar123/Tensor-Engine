@@ -439,8 +439,9 @@ SIGN_TERM_COUNT = Stated(
     "Theta(1) at every step (shared inputs lower it). Newton-Schulz of it lifts a width-independent R_K(k) = "
     "sum_l N(k, l) p_K(|lambda_l(k)|)^2 modes (15, 30 at K = 2 and k = 2, 3; the closed form's 599, 4137 at the "
     "shipped K = 5, unconfirmed at n <= 2048), so the step's counted rank is min(n, R_K(k)): the rank-one exponents, "
-    "flat only below a width j*_K(k) that geometric weights leave undetermined. Only a term count growing like the fans (`FULL_RANK_GRADIENT`) makes Sign(M) = "
-    "sqrt(2/pi) M / ||M|| plus full-rank noise and the flat rule exact (tests/test_update_norms.py).",
+    "flat only below a width j*_K(k) that geometric weights leave undetermined. Only a term count growing like the "
+    "fans (`FULL_RANK_GRADIENT`) makes Sign(M) = sqrt(2/pi) M / ||M|| plus full-rank noise and the flat rule exact "
+    "(tests/test_update_norms.py).",
     gradient_rank=True)
 SIGN_RANK_ONE_STEP = Stated(
     "sign_rank_one_step",

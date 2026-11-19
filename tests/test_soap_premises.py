@@ -57,7 +57,7 @@ def _excess(g):
     return _op(_soap_steps([g])[0][0]) - 1
 
 
-def test_step_one_is_unit_operator_for_any_spectrum():
+def test_step_one_is_flat_for_any_spectrum_up_to_roundoff():
     """Check #5 (S1): at eps = 1e-8 s_typ in float64 step one is U diag(s / (s + eps)) V^T, ||.||_op <= 1, for a
     Gaussian and for a B = n product spectrum alike, n = 128 to 2048, up to the decomposition's roundoff (within the
     `DAMPING_ABOVE_ROUNDOFF` floor C u n s_max / eps at C = 2.5). Negative control: at eps = 1e-12
