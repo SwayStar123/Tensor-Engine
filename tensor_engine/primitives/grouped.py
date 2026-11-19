@@ -5,10 +5,11 @@ its init, its update geometry (Muon orthogonalises per member, a sphere is per m
 mixture-of-experts experts (with `route`), a block-diagonal (grouped) projection, and per-head blocks of a projection
 written as a group over heads (per-head Muon): the same function as a linear map, with a different matrix structure.
 
-Every rule is the linear map's on one member (`primitives.linear`: the fans exclude the group), except the backward of
-a broadcast use: its input's gradient sums the members' contributions, dx = sum_g W_g^T dy_g. Written as one stacked
-(G out x in) matrix this is a linear backward, so its random part reads claims.LINEAR_BACKWARD_RANDOM with the stacked
-fan-out G x out. Its grown part (the members' accumulated updates) acts along the shared input's directions, aligned
+Every rule is the linear map's on one member (`primitives.linear`: the fans exclude the group), except two readings of
+a broadcast use as one stacked (G out x in) matrix. Its input's gradient sums the members' contributions, dx = sum_g
+W_g^T dy_g, a linear backward whose random part reads claims.LINEAR_BACKWARD_RANDOM with the stacked fan-out G x out.
+Its init action on an input change built that way reads claims.PROPAGATION_SPLIT at the same fan-out: a member's
+coherent term W_h W_h^T dy_h is a G^-1/2 part of the built change, the other members' terms are independent of W_h. Its grown part (the members' accumulated updates) acts along the shared input's directions, aligned
 across members (claims.SPARSE_ALIGNED_SUM's regime); when only k of the G members receive a gradient at a position (a
 routed group: `Graph.route` sets the op's ``support`` = k from the dims), that aligned sum is supported on the k active
 members: (k + G) / 2 over the gradient's RMS taken over all members, not G. A batched use sums
@@ -27,12 +28,16 @@ from .linear import Linear, spatial
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
+STACKED_FAN_OUT = Sum(MEMBERS, Var("param_fan_out"))          # the stacked (G out x in) matrix's rows
+# W_h sum_g W_g^T dy_g = W_h W_h^T dy_h + CLT cross terms: a broadcast use's change is the stacked matrix's, exactly
+PROPAGATION_FAN_OUT = If(Flag("batched"), linear.FAN_OUT, STACKED_FAN_OUT)
+_, _, _, DELTA = linear.delta(PROPAGATION_FAN_OUT)
 # the stacked (G out x in) matrix's random part: CLT over its G x out rows; each member's grown part on its own gradient,
 # aligned over the active members of a gradient whose RMS is over all (`linear.routed_grown`). The active members are
 # read first: a group routed over another dim is not supported.
 BROADCAST_BACKWARD = Do(ACTIVE, Cat(
     If(Absent(linear.SIGMA), NOTHING,
-       claim("LINEAR_BACKWARD_RANDOM", sigma=linear.SIGMA, fan_out=Sum(MEMBERS, Var("param_fan_out")), g=G, factor=K)),
+       claim("LINEAR_BACKWARD_RANDOM", sigma=linear.SIGMA, fan_out=STACKED_FAN_OUT, g=G, factor=K)),
     If(linear.GROWN_ACTS, linear.routed_grown(ACTIVE, MEMBERS, Var("param_fan_out"), Var("param_fan_in")), NOTHING)))
 
 
@@ -88,9 +93,11 @@ class Grouped(Linear):
     def capture_law(self, op, laws, scales):
         return laws[0]
 
-    # ----- theory: the linear map's per member; a broadcast use's backward sums over the members --------------------
+    # ----- theory: the linear map's per member; a broadcast use's backward and change rule are the stacked matrix's -
+    propagation_fan_out = PROPAGATION_FAN_OUT
+
     rule_set = rulelang.RuleSet(
-        "grouped", forward=linear.FORWARD, delta=linear.DELTA,
+        "grouped", forward=linear.FORWARD, delta=DELTA,
         # batched: dx[g] = W_g^T dy[g], no sum over the members (the linear map's rule)
         backward=(If(Flag("batched"), linear.BACKWARD, BROADCAST_BACKWARD),), param_activation=linear.PARAM_ACTIVATION)
     claims = rule_set.claims()

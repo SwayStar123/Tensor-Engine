@@ -96,8 +96,7 @@ SHARE = Var("share")
 # (claims.PROPAGATION_SPLIT)
 COHERENT_GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, "coherent")
 OWN_GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, "own")
-BUILT = If(present_(SHARE), Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, SHARE, "built"), DX, K), NOTHING)
-CLT = Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, SHARE, "clt"), DX, K)
+SHARED = str_eq(Str("channel"), "shared")
 
 
 def _into(channel: str, e: Expr) -> Expr:
@@ -105,26 +104,36 @@ def _into(channel: str, e: Expr) -> Expr:
     return If(str_eq(Str("channel"), channel), e, Emit(channel, e))
 
 
-# a use carrying a route's selection (``support_over``, every such use: values, gates, router): its change splits into
-# parts the route reads aligned across the members in "shared" (an update's and a grown map's coherent action, a built
-# part) and parts uncorrelated across them in "local" (the CLT action; the update's and grown map's own fluctuations
-# only on a member-private input, `route.member_private`: a shared input correlates them through shared positions)
-SPLIT_DELTA = Let("coherent", Cat(Sum(Var("mu"), COHERENT_GAINS, K, X), BUILT, Sum(GROWN, COHERENT_GAINS, K, DX)),
-                  Let("own", Cat(Sum(Var("mu"), OWN_GAINS, K, X), Sum(GROWN, OWN_GAINS, K, DX)),
-                      Cat(_into("shared", Cat(Ref("coherent"), If(Flag("private_input"), NOTHING, Ref("own")))),
-                          _into("local", Cat(CLT, If(Flag("private_input"), Ref("own"), NOTHING))))))
-SHARED = str_eq(Str("channel"), "shared")
-DELTA = If(And(StrIn(Str("channel"), ("shared", "local")), present_(Var("support_over_size"))), SPLIT_DELTA,
-           Let("updates", Sum(GAINS, K),
-               # random part of W @ dx; a random W rotates a shared change into a local one
-               Let("random", Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, SHARE), DX, K),
-                   Do(If(SHARED, Emit("local", Ref("random")), NOTHING),
-                      Acting(Cat(Sum(Var("mu"), Ref("updates"), X),                # dW @ x
-                                 If(SHARED, NOTHING, Ref("random")),
-                                 Sum(GROWN, Ref("updates"), DX)),                  # grown part of W @ dx: aligned
-                             init=(1,), grown=(2,), decorrelates=True)))))
+def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
+    """(BUILT, CLT, SPLIT_DELTA, DELTA) with W's init action on dx read on a matrix of ``fan_out`` rows
+    (claims.PROPAGATION_SPLIT): the use's own fan-out, or a broadcast stack's (`grouped.PROPAGATION_FAN_OUT`)."""
+    built = If(present_(SHARE), Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "built"), DX, K), NOTHING)
+    clt = Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "clt"), DX, K)
+    # a use carrying a route's selection (``support_over``, every such use: values, gates, router): its change splits
+    # into parts the route reads aligned across the members in "shared" (an update's and a grown map's coherent action,
+    # a built part) and parts uncorrelated across them in "local" (the CLT action; the update's and grown map's own
+    # fluctuations only on a member-private input, `route.member_private`: a shared input correlates them through shared
+    # positions)
+    split = Let("coherent", Cat(Sum(Var("mu"), COHERENT_GAINS, K, X), built, Sum(GROWN, COHERENT_GAINS, K, DX)),
+                Let("own", Cat(Sum(Var("mu"), OWN_GAINS, K, X), Sum(GROWN, OWN_GAINS, K, DX)),
+                    Cat(_into("shared", Cat(Ref("coherent"), If(Flag("private_input"), NOTHING, Ref("own")))),
+                        _into("local", Cat(clt, If(Flag("private_input"), Ref("own"), NOTHING))))))
+    whole = If(And(StrIn(Str("channel"), ("shared", "local")), present_(Var("support_over_size"))), split,
+               Let("updates", Sum(GAINS, K),
+                   # random part of W @ dx; a random W rotates a shared change into a local one
+                   Let("random", Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE), DX, K),
+                       Do(If(SHARED, Emit("local", Ref("random")), NOTHING),
+                          Acting(Cat(Sum(Var("mu"), Ref("updates"), X),                # dW @ x
+                                     If(SHARED, NOTHING, Ref("random")),
+                                     Sum(GROWN, Ref("updates"), DX)),                  # grown part of W @ dx: aligned
+                                 init=(1,), grown=(2,), decorrelates=True)))))
+    return built, clt, split, whole
+
+
+BUILT, CLT, SPLIT_DELTA, DELTA = delta(FAN_OUT)
 # a fused multiplier scales this use's gradient contribution; a lookup row's by its `read_share` of the uses
 PARAM_ACTIVATION = If(Flag("selects"), Sum(X, K, Var("read_share")), Sum(X, K))
+
 
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads: `FAN_IN`, `FAN_OUT`."""
@@ -303,6 +312,12 @@ class Linear(Primitive):
         return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
                          positions=graph.positions if positions is None else positions,
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
+
+    propagation_fan_out = FAN_OUT       # the rows of the matrix whose init action on a change `DELTA` reads
+
+    def propagation_fans(self, op) -> tuple:
+        """(fan_in, fan-out) of the matrix whose init action on an input change the change rule reads."""
+        return semantics.quantity(FAN_IN, op), semantics.quantity(self.propagation_fan_out, op)
 
     rule_set = rulelang.RuleSet("linear", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
                                 param_activation=PARAM_ACTIVATION)
