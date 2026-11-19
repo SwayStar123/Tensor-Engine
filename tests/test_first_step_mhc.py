@@ -1490,7 +1490,8 @@ def test_a_normalised_read_of_streams_matches_the_executed_gate_step(monkeypatch
 
         def back(g):
             dw, dx = backward(g)
-            assert dw.rms == 0.0, op.output.name
+            # annihilated up to the composed second moments' rounding (`PREDICTED_ZERO`, against the values' gradient)
+            assert dw.rms <= PREDICTED_ZERO * dx.rms, op.output.name
             seen.add(op.output.name)
             return dw, dx
 
