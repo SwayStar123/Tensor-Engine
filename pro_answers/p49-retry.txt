@@ -1,0 +1,1506 @@
+## Status of the requested endpoint
+
+**The critical equicorrelated constant-target spread assertion is false at the third update.** An explicit counterexample is
+\[
+\boxed{\rho=\frac12,\qquad \eta=\frac1{20},\qquad
+\ell_p(f)=\frac12(f-1)^2,\qquad \beta=\frac23.}
+\]
+For this family,
+\[
+\boxed{
+\frac{K_{\rm eff}^{*,3}(S-1)}S\longrightarrow0,
+\qquad
+S P_{\max}^{*,3}(S-1)\longrightarrow\infty.
+}
+\]
+The same conclusion holds along every row sequence \(k/S\to x>0\). Thus restricting attention to macroscopic rows does not repair the proposed all-horizon assertion.
+
+I can also prove a stronger quantitative comparison theorem for **every fixed \(T\)**, and a sharp all-horizon convergence criterion for one admissible repeated-token family. I do **not** obtain matching sharp thresholds for either equicorrelated loss class or for the entire nondegenerate class (G). Those parts remain **OPEN in this answer**.
+
+| Research part | Status |
+|---|---|
+| Sharp convergence for equicorrelation, constant squared targets | **OPEN**. An improved all-\(T\) sufficient bound is proved below, without a matching obstruction. |
+| Sharp convergence for equicorrelation, full class (L) | **OPEN**. The same uniform sufficient bound applies; sharpness is unresolved. |
+| Sharp convergence for the whole class (G) | **OPEN** in general. A sharper sufficient bound and an all-\(T\) necessary obstruction are proved. A prescribed rank-one family is solved sharply. |
+| Critical constant-target macroscopic spread for all fixed \(T\) | **REFUTED** at \(t=3\), with the explicit parameters above. |
+| Complete finite-width comparison plus spread under (G) | **PROVED** on a new, explicit, sufficient growth range, for every fixed \(T\). The range is not claimed sharp. |
+| Critical equicorrelation replacement | **PROVED**: quantitative comparison through every fixed \(T\), spread through \(t=2\), and third-step concentration for the counterexample family. |
+
+The new universal comparison exponent is
+\[
+\boxed{
+E_T=\frac{15(5^T-1)}{16}-\frac{5T}{4}-\frac{T^2}{2},
+}
+\tag{30}
+\]
+so that
+\[
+E_2=18,\qquad E_3=108,\qquad E_4=572.
+\]
+These replace the much larger sufficient exponents in Given 6. They are still conservative.
+
+---
+
+# 1. An improved quantitative comparison for every fixed horizon
+
+## Theorem 1 — Uniform all-horizon comparison: **PROVED**
+
+Assume the displayed network, realizable normalized deterministic tokens, and (L). Fix \(T\), and put
+\[
+\theta=\eta S^{2/3},\qquad h=1+\theta,\qquad
+K=10^{12}(1+L).
+\]
+
+Define constants by
+\[
+A_0=B_0=1,\qquad C_0=0,
+\]
+\[
+\begin{aligned}
+A_{t+1}&=A_t+KA_t^5,\\
+B_{t+1}&=B_t(1+KA_t^6),\\
+C_{t+1}&=(1+3KA_t^6B_t^3)C_t+KA_t^6B_t^3,
+\end{aligned}
+\tag{31}
+\]
+and set
+\[
+R_T=128B_TC_T+B_T^2.
+\tag{32}
+\]
+These constants depend only on \(T,L\). The dependence on \(\eta,S\) is displayed separately through \(h\).
+
+Let
+\[
+\varkappa=8-2\log9,\qquad
+b_T=(2T+1)!!,\qquad
+d_T=(4T+7)!!,
+\]
+\[
+j_T=\sqrt{10d_T}+640,
+\]
+and
+\[
+\delta_{n,T}(x)
+=
+\frac{b_T}{n}
++j_Te^{-\varkappa n/2}
++32(T+2)\sqrt{\frac{2x}{n}}.
+\tag{33}
+\]
+
+For
+\[
+N=(T+4)(S+1)
+\]
+and every \(x>0\),
+\[
+\boxed{
+\Pr\!\left(
+\mathcal E_{n,S,T}
+\le R_T h^{E_T}\delta_{n,T}(x)
+\right)
+\ge
+1-10e^{-\varkappa n}-2N^2e^{-x}.
+}
+\tag{34}
+\]
+
+The constants are uniform over all admissible deterministic Grams and loss families. This means that the same probability bound holds for each such choice; it does not assert one event simultaneously covering every possible token set.
+
+In particular, choosing \(x=4\log N\) proves convergence whenever
+\[
+\boxed{
+S^{(2/3)E_T}\sqrt{\frac{\log(S+1)}n}\longrightarrow0.
+}
+\tag{35}
+\]
+For polynomial growth, a sufficient condition is
+\[
+\boxed{\gamma<\frac3{4E_T}.}
+\tag{36}
+\]
+A corresponding sufficient boundary scale is
+\[
+S=o\!\left((n/\log n)^{3/(4E_T)}\right).
+\tag{37}
+\]
+
+The logarithm and exponent in these sufficient bounds are **not asserted necessary**.
+
+### Proof
+
+The proof has two components: concentration of the initial dictionary, and stability of the exact coefficient recursion.
+
+### Lemma 1.1 — Initial dictionary concentration: **PROVED**
+
+Normalize the supplied value dictionary as
+\[
+8^{-j}\mathcal D_0^j(r^0,0),\qquad
+8^{-j}\mathcal D_0^j(0,z_i^0),
+\qquad 0\le j\le T+1,
+\]
+and include the initial query/key dictionary in its separate auxiliary space. Write \(\Gamma,\Gamma_*\) for the actual and limiting dictionary Gram arrays.
+
+On the initial norm event
+\[
+\|M_Q^0\|_{\rm op},\|M_K^0\|_{\rm op},
+\|M_V^0\|_{\rm op},\|O_0\|_{\rm op},\|r^0\|\le8,
+\tag{38}
+\]
+all dictionary vectors have norm at most \(8\), so
+\[
+\|\Gamma\|_{\max}\le64.
+\]
+The probability of the complement of (38) is at most \(10e^{-\varkappa n}\).
+
+The normalized coefficient shift implementing \(\mathcal D_0\) has \(\ell^1\)-operator norm at most \(8\). There are at most \(N\) dictionary vectors.
+
+On the convex event (38), a degree-\(j\) normalized dictionary vector has derivative norm at most
+\[
+\frac{j+1}{\sqrt n}
+\]
+with respect to the unscaled Gaussian initialization variables. Indeed, differentiating the \(j\) factors of \(\mathcal D_0\) gives \(j\) terms, each bounded by \(1/\sqrt n\) after normalization; differentiating the seed gives one more.
+
+Consequently, each Gram entry has Lipschitz constant at most
+\[
+\frac{16(T+2)}{\sqrt n}.
+\]
+Using \(32(T+2)/\sqrt n\) is a safe common bound. Extend the entry from (38) with the same Lipschitz constant and clip the extension to \([-64,64]\). Gaussian Lipschitz concentration then gives a deviation radius \(32(T+2)\sqrt{2x/n}\) with failure at most \(2e^{-x}\). This is the standard Gaussian concentration inequality with its usual \(2\exp[-t^2/(2\sigma^2)]\) normalization. [ocw.mit.edu](https://www.ocw.mit.edu/courses/18-s096-topics-in-mathematics-of-data-science-fall-2015/5f0f7205d1cf274e80d77345a7edbf2a_MIT18_S096F15_TenLec.pdf?utm_source=chatgpt.com)
+
+It remains to bound the centering error.
+
+A nonzero same-origin expected Gram entry reduces, after averaging the Gaussian seed, to a factor of absolute value at most one times
+\[
+8^{-2m}\mathbb E\frac1n
+\operatorname{tr}(O_0O_0^\top)^m,
+\qquad m\le T+1.
+\]
+Its Wick expansion has nonnegative integer coefficients. The supplied Catalan limit identifies the constant term and rules out positive powers of \(n\). Every other term is bounded by \(1/n\), and there are at most \((2m-1)!!\) pairings. Hence
+\[
+\left|\mathbb E\Gamma_{ab}-(\Gamma_*)_{ab}\right|
+\le \frac{b_T}{n}.
+\tag{39}
+\]
+
+For completeness, a safe second-moment bound is
+\[
+\mathbb E|\Gamma_{ab}|^2\le d_T.
+\tag{40}
+\]
+To see this, use
+\[
+|\langle u,v\rangle|^2
+\le \tfrac12(\|u\|^4+\|v\|^4),
+\]
+condition on \(O_0\), and apply the Gaussian quadratic-form second-moment identity. Trace Cauchy–Schwarz reduces the resulting expression to at most three times a normalized Wishart trace moment of order at most \(2T+2\). Its Wick pairing count is bounded by \(3(4T+3)!!\le d_T\).
+
+The extension changes the expectation by at most
+\[
+\sqrt{10d_T}\,e^{-\varkappa n/2}
++640e^{-\varkappa n}.
+\tag{41}
+\]
+Combining (39)–(41), and taking a union bound over at most \(N^2\) entries, proves that with probability at least
+\[
+1-10e^{-\varkappa n}-2N^2e^{-x},
+\]
+both (38) and
+\[
+\|\Gamma-\Gamma_*\|_{\max}\le\delta_{n,T}(x)
+\tag{42}
+\]
+hold. ∎
+
+### Lemma 1.2 — Dimension-free coefficient bounds: **PROVED**
+
+Write
+\[
+\mathcal D_t=\mathcal D_0+E_t
+\]
+in coefficient form. Its action is
+\[
+x\longmapsto Jx+E_t\Gamma x,
+\qquad \|J\|_{1\to1}\le8,
+\]
+and the exact update of its low-rank part is
+\[
+E_{t+1}=E_t-\theta(r_tm_t^\top+m_tr_t^\top).
+\tag{43}
+\]
+
+Define coefficient norms
+\[
+V_t=\max\left\{
+1,\|r_t\|_1,\max_i\|z_i^t\|_1,
+\|E_t\|_{\mathrm{entrywise}\,1}
+\right\},
+\]
+\[
+Q_t=\max\left\{
+1,\max_i\|q_i^t\|_1,\max_i\|k_i^t\|_1
+\right\}.
+\]
+They start at \(V_0=Q_0=1\).
+
+If \(\|\Gamma\|_{\max}\le64\), then
+\[
+\|\mathcal D_tx\|_1\le72V_t\|x\|_1.
+\]
+It follows that
+\[
+|b_q|,\ |f_p|\le4608V_t^3,
+\qquad
+|d_p|\le(1+4608L)V_t^3,
+\]
+\[
+\max_p\sum_q|\mathcal G_{pq}|
+\le9216(1+4608L)V_t^6,
+\]
+\[
+\|m_t\|_1\le(1+4608L)V_t^4,
+\qquad
+|\chi_i|\le(1+4608L)V_t^3.
+\tag{44}
+\]
+
+Insert these bounds into the exact simultaneous updates. The sums over positions are normalized by \(1/S\), probability rows sum to one, and \(|C_{ij}|\le1\). Therefore
+\[
+\boxed{
+V_{t+1}\le V_t+K\theta V_t^5,
+\qquad
+Q_{t+1}\le Q_t(1+K\theta V_t^6).
+}
+\tag{45}
+\]
+No attention-spread assumption is used. ∎
+
+### Lemma 1.3 — Coefficient stability: **PROVED**
+
+Compare the exact recursions at \(\Gamma\) and \(\Gamma_*\), and put
+\[
+\epsilon=\|\Gamma-\Gamma_*\|_{\max}.
+\]
+Let \(V,Q\) bound both trajectories at the current time, and let
+\[
+X=\max_i\{\|\delta q_i\|_1,\|\delta k_i\|_1\},
+\]
+\[
+Y=\max\{\|\delta r\|_1,\max_i\|\delta z_i\|_1,\|\delta E\|_1\}.
+\]
+
+The raw score error is at most
+\[
+\tau=128QX+Q^2\epsilon.
+\tag{46}
+\]
+Causal softmax is \(2\)-Lipschitz from \(\ell^\infty\) to \(\ell^1\), because
+\[
+\sum_i |p_i(h_i-\mathbb E_p h)|
+\le2\|h\|_\infty.
+\]
+Thus each probability-row difference is at most \(2\tau\).
+
+Telescoping the multilinear expressions gives
+\[
+|\delta b_q|\le14000(V^2Y+V^3\epsilon),
+\]
+\[
+|\delta f_p|
+\le14000\bigl[V^2Y+V^3(\epsilon+\tau)\bigr],
+\]
+\[
+\max_p\sum_q|\delta\mathcal G_{pq}|
+\le3\cdot10^8(1+L)
+\bigl[V^5Y+V^6(\epsilon+\tau)\bigr],
+\]
+\[
+\|\delta m\|_1
+\le25000(1+L)
+\bigl[V^3Y+V^4(\epsilon+\tau)\bigr],
+\]
+\[
+|\delta\chi_i|
+\le25000(1+L)
+\bigl[V^2Y+V^3(\epsilon+\tau)\bigr].
+\tag{47}
+\]
+
+For example, the value score is
+\[
+r^\top\Gamma Jz+r^\top\Gamma E\Gamma z.
+\]
+The three coefficient variations in its second term cost at most
+\(3\cdot64^2V^2Y\), and the two Gram variations cost at most
+\(2\cdot64V^3\epsilon\). The first term accounts for the remaining margin in \(14000\). The other estimates follow by the same telescoping, the Lipschitz bound on \(\ell'\), and the probability-row bounds.
+
+Substitution into the updates, followed by (46), gives
+\[
+\boxed{
+\begin{aligned}
+X'&\le(1+K\theta V^6Q^2)X
+       +K\theta QV^5Y
+       +K\theta Q^3V^6\epsilon,\\
+Y'&\le(1+K\theta V^4)Y
+       +K\theta V^5QX
+       +K\theta V^5Q^2\epsilon.
+\end{aligned}}
+\tag{48}
+\]
+This comparison retains the simultaneous query/key dependence. ∎
+
+### Completion of Theorem 1
+
+Define exponents
+\[
+v_0=q_0=x_0=y_0=0,
+\]
+\[
+\begin{aligned}
+v_{t+1}&=5v_t+1,\\
+q_{t+1}&=q_t+1+6v_t,\\
+x_{t+1}&=x_t+1+6v_t+2q_t,\\
+y_{t+1}&=x_t+1+5v_t+q_t.
+\end{aligned}
+\tag{49}
+\]
+Equations (31), (45), and (48) imply
+\[
+V_t\le A_th^{v_t},\qquad Q_t\le B_th^{q_t},
+\]
+\[
+X_t\le C_th^{x_t}\epsilon,\qquad
+Y_t\le C_th^{y_t}\epsilon.
+\tag{50}
+\]
+
+The exponent comparisons needed here follow inductively from
+\[
+x_t\ge q_t,\qquad x_t\ge y_t.
+\]
+Indeed,
+\[
+x_{t+1}-q_{t+1}=x_t+2q_t\ge0,
+\qquad
+x_{t+1}-y_{t+1}=v_t+q_t\ge0.
+\]
+
+Solving the recurrences,
+\[
+v_t=\frac{5^t-1}{4},
+\qquad
+q_t=\frac{3\cdot5^t-4t-3}{8},
+\]
+\[
+x_t=\frac94v_t-\frac34t-\frac12t^2.
+\]
+Therefore \(q_T+x_T=E_T\), as in (30). Equation (46) now proves
+\[
+\mathcal E_{n,S,T}
+\le R_T h^{E_T}\epsilon.
+\]
+Combining with Lemma 1.1 proves (34). ∎
+
+The given sharp first-step theorem supersedes the conservative \(E_1=2\) produced by this argument.
+
+---
+
+# 2. A stronger comparison under (G), including its logarithmic dependence
+
+## Theorem 2 — Finite-vocabulary compression under (G): **PROVED**
+
+Condition (G) at the final prefix implies that the total number of distinct tokens is at most
+\[
+m_0=\lfloor\delta_0^{-1}\rfloor.
+\tag{51}
+\]
+Indeed, each distinct token class occupies at least \(\delta_0S\) positions.
+
+Identical tokens have identical initial query, key, and value seeds. Identify their dictionary seeds exactly. All preceding coefficient estimates remain valid: position-dependent losses and causal prefix counts remain in the recursion, but its norm bounds use averages and probability-row sums.
+
+Consequently, Theorem 1 holds with
+\[
+\boxed{N_G=(T+4)(m_0+1)}
+\tag{52}
+\]
+in place of \(N\). This removes the union-bound logarithm in \(S\).
+
+In particular,
+\[
+\boxed{
+\mathcal E_{n,S,T}
+=
+O_{\mathbb P,T,L,\delta_0}
+\left(\frac{(1+\eta S^{2/3})^{E_T}}{\sqrt n}\right).
+}
+\tag{53}
+\]
+Thus a sufficient condition is
+\[
+\boxed{
+S=o\!\left(n^{3/(4E_T)}\right).
+}
+\tag{54}
+\]
+There is no intrinsic logarithmic correction in this sufficient condition.
+
+Here is an explicit radius and failure probability tending to zero. Set
+\[
+d=\frac{(1+\eta S^{2/3})^{E_T}}{\sqrt n},
+\qquad
+x=\log(2N_G^2)+d^{-1}.
+\]
+Then take
+\[
+\boxed{
+r_{n,S,T}
+=
+R_T(1+\eta S^{2/3})^{E_T}\delta_{n,T}(x),
+}
+\tag{55}
+\]
+\[
+\boxed{
+\varepsilon_{n,S,T}
+=
+10e^{-\varkappa n}+e^{-1/d}.
+}
+\tag{56}
+\]
+If \(d\to0\), then
+\[
+r_{n,S,T}=O_{T,L,\delta_0}(\sqrt d)\to0.
+\]
+The dependence on \(\eta\) is already contained in \(d\).
+
+The prefix cutoff affects the rows on which spread is asserted. It does not enter this comparison bound, because the final-prefix implication (51) controls the entire dictionary.
+
+This theorem is a sufficient result. It does not identify the sharp threshold of the full class (G).
+
+---
+
+# 3. A sharp all-horizon example inside (G)
+
+## Theorem 3 — A prescribed repeated-token family: **PROVED, sharp**
+
+Let \(S\) be even, and choose
+\[
+h_p=(-1)^p e_1,
+\]
+\[
+\ell_{S,p}(f)=
+\begin{cases}
+0,&p\text{ even},\\
+-f,&p\text{ odd}.
+\end{cases}
+\tag{57}
+\]
+These losses satisfy (L) with Lipschitz constant zero, hence with every prescribed \(L\ge0\).
+
+The tokens have rank-one Gram. They satisfy (G) with
+\[
+\delta_0=\frac13,\qquad k_0=2.
+\]
+More generally, for every fixed \(\delta_0<1/2\), they satisfy (G) on all prefixes
+\[
+k\ge
+\max\left(2,\left\lceil\frac1{1-2\delta_0}\right\rceil\right).
+\tag{58}
+\]
+
+For this family, for every fixed \(T\ge1\),
+\[
+\boxed{
+\mathcal E_{n,S,T}\xrightarrow{\mathbb P}0
+\quad\Longleftrightarrow\quad
+\frac{\theta^T}{\sqrt n}\longrightarrow0,
+\qquad \theta=\eta S^{2/3}.
+}
+\tag{59}
+\]
+Equivalently,
+\[
+\boxed{S=o\!\left(n^{3/(4T)}\right).}
+\tag{60}
+\]
+There is no endpoint logarithm in this necessary-and-sufficient criterion.
+
+Nevertheless, the aggregate spread inequalities hold exactly at all widths and all times, by Given 5.
+
+### Proof: exact reduction
+
+Write
+\[
+q=M_Qe_1,\quad k=M_Ke_1,\quad z=M_Ve_1,
+\qquad
+g=q^\top k,\quad b=r^\top Oz.
+\]
+The token signs factor out at every time.
+
+Every active row has odd index and an exactly balanced prefix. Its output is
+\[
+f_p=-b\tanh g.
+\]
+Therefore the averaged loss is exactly
+\[
+\mathcal L_S=\frac12 b\tanh g.
+\tag{61}
+\]
+
+Put
+\[
+\lambda=\frac\theta2b\,\operatorname{sech}^2g,
+\qquad
+\mu=\frac\theta2\tanh g.
+\]
+The simultaneous updates reduce to
+\[
+\begin{aligned}
+q'&=q-\lambda k,&k'&=k-\lambda q,\\
+z'&=z-\mu O^\top r,&r'&=r-\mu Oz,
+& O'&=O-\mu rz^\top.
+\end{aligned}
+\tag{62}
+\]
+In particular,
+\[
+g'=(1+\lambda^2)g-\lambda(\|q\|^2+\|k\|^2).
+\tag{63}
+\]
+
+Let \(u=Oz\), \(v=O^\top r\). Direct multiplication gives
+\[
+b'=b-\mu K_0+\mu^2J_0-\mu^3b^2,
+\tag{64}
+\]
+where
+\[
+K_0=\|u\|^2+\|r\|^2\|z\|^2+\|v\|^2,
+\]
+\[
+J_0=b(\|r\|^2+\|z\|^2)+u^\top Ov.
+\]
+
+In the fixed-\(S\) infinite-width limit, initially \(g=b=0\), so (62) leaves the trajectory stationary. Thus
+\[
+s_{pq}^{*,t}=0,\qquad
+s_{pq}^t=(-1)^{p+q}g_t,
+\]
+and
+\[
+\mathcal E_{n,S,T}=\max_{t\le T}|g_t|.
+\tag{65}
+\]
+
+### Sufficiency, with an explicit probability bound
+
+For \(x>0\), define
+\[
+d_0=128\sqrt{x/n},\qquad
+D_T=(25000\theta)^T d_0.
+\]
+For \(\theta\ge1\), if \(D_T\le1\), then
+\[
+\boxed{
+\Pr(\mathcal E_{n,S,T}\le D_T)
+\ge1-10e^{-\varkappa n}-4e^{-2x}.
+}
+\tag{66}
+\]
+
+To verify this, suppose all current parameter vector/operator norms are at most \(9\), and
+\[
+|g|,|b|\le d,\qquad \theta d\le1.
+\]
+Then \(|\lambda|,|\mu|\le\theta d/2\), and
+\[
+K_0\le3\cdot9^4=19683,\qquad
+|J_0|\le2\cdot9^2+9^5=59211.
+\]
+Equations (63)–(64) imply
+\[
+|g'|\le83\theta d,\qquad
+|b'|\le25000\theta d.
+\tag{67}
+\]
+Each parameter norm increases by at most \(41\theta d\).
+
+Using \(d_t=(25000\theta)^td_0\), the total norm increase through time \(T\) is at most
+\[
+41\theta\sum_{t<T}d_t
+\le\frac{41D_T}{24999}<1.
+\]
+This closes the induction from the initial norm bound \(8\).
+
+Conditional Gaussian tails give the initial bounds \(|g_0|,|b_0|\le d_0\), with the stated additional failure probability. Thus (66) follows.
+
+Whenever \(\theta^T/\sqrt n\to0\), choose \(x_n\to\infty\) sufficiently slowly that \(D_T\to0\). This proves sufficiency without an intrinsic logarithm.
+
+### Boundary law
+
+Initialization satisfies
+\[
+(\sqrt n\,g_0,\sqrt n\,b_0)
+\Rightarrow(Z_Q,Z_V),
+\tag{68}
+\]
+where the two variables are independent standard Gaussians. Also
+\[
+\|q_0\|^2,\|k_0\|^2\to1,\qquad K_0\to3.
+\]
+
+Suppose
+\[
+\theta^T/\sqrt n\to\Lambda\in(0,\infty).
+\]
+All parameter increments before the final update are \(o_{\mathbb P}(1)\). For
+\[
+A_t=\sqrt n\,\theta^{-t}g_t,\qquad
+B_t=\sqrt n\,\theta^{-t}b_t,
+\]
+equations (63)–(64) yield, at the required earlier steps,
+\[
+A_{t+1}=-B_t+o_{\mathbb P}(1),\qquad
+B_{t+1}=-\frac32A_t+o_{\mathbb P}(1).
+\tag{69}
+\]
+At the final step, only the first relation is needed. Its quadratic correction is negligible because
+\[
+\frac{\theta^2b_{T-1}^2g_{T-1}}{\theta^T/\sqrt n}
+=
+O_{\mathbb P}\!\left(\frac{\theta^{2T-1}}n\right)
+=o_{\mathbb P}(1).
+\]
+
+Hence
+\[
+\boxed{
+g_T\Rightarrow
+\begin{cases}
+\Lambda(3/2)^{T/2}Z_Q,&T\text{ even},\\[1mm]
+-\Lambda(3/2)^{(T-1)/2}Z_V,&T\text{ odd}.
+\end{cases}}
+\tag{70}
+\]
+This proves failure at the boundary.
+
+### Necessity beyond the boundary
+
+If \(\theta^T/\sqrt n\not\to0\), pass to a subsequence and choose the first \(j\le T\) such that
+\[
+\lambda_n=\theta^j/\sqrt n
+\]
+does not tend to zero, while \(\theta^{j-1}/\sqrt n\to0\).
+
+The earlier linearization gives
+\[
+g_{j-1}=\frac{\lambda_n}{\theta}(A+o_{\mathbb P}(1)),
+\qquad
+b_{j-1}=\frac{\lambda_n}{\theta}(B+o_{\mathbb P}(1)),
+\tag{71}
+\]
+where \(A,B\) converge jointly to independent nondegenerate centered Gaussians with the constants from (69).
+
+A finite positive limit of \(\lambda_n\) is covered by (70). If \(\lambda_n\to\infty\), extract a further subsequence on which
+\[
+c_n=\lambda_n^2/\theta\to c\in[0,\infty].
+\]
+The exact formula (63) gives, for finite \(c\),
+\[
+\frac{g_j}{\lambda_n}
+\Rightarrow -B+\frac c4B^2A,
+\tag{72}
+\]
+and for \(c=\infty\),
+\[
+\frac{g_j}{\lambda_nc_n}
+\Rightarrow \frac14B^2A.
+\tag{73}
+\]
+These random polynomials have no atom at zero. Thus \(|g_j|\to\infty\) in probability in this case. This completes necessity and proves (59). ∎
+
+### Consequence for the full class (G)
+
+Whenever the specified multiplicity and cutoff admit this family, a uniform polynomial-growth theorem cannot include all sequences with
+\[
+\boxed{\gamma\ge\frac3{4T}.}
+\tag{74}
+\]
+This is a new all-horizon obstruction. It is not a proof that \(\gamma<3/(4T)\) suffices for the entire class.
+
+## Proposition 3.1 — The one-type part of (G): **PROVED**
+
+If \(\delta_0>1/2\), condition (G) at \(k=S\) forces all tokens to be identical. Then \(b_q=f_p\) on every unmasked position, all attention gradients vanish, and \(Q,K\) never update. Therefore
+\[
+P_{pq}^t=\frac1{p+1},\qquad
+s_{pq}^{*,t}=0,\qquad
+\mathcal E_{n,S,T}=|g_0|=O_{\mathbb P}(n^{-1/2})
+\tag{75}
+\]
+for arbitrary \(S\), every learning rate, and every fixed \(T\).
+
+At \(\delta_0=1/2\), requiring (G) at both \(S-1\) and \(S\), with \(S\ge3\), also forces one type: two distinct types would require equal counts at two consecutive prefix lengths. If instead \(k_0=S\) and \(S\) is even, the two-type example above is permitted.
+
+Thus \(\delta_0\) and the cutoff can change the admissible class qualitatively.
+
+---
+
+# 4. Critical constant-target spread fails at the third update
+
+## Theorem 4 — Third-step concentration: **PROVED; candidate REFUTED**
+
+Fix \(0<\rho<1\), write \(c=1-\rho\), and use squared targets \(1\) at exactly
+\[
+a=\eta S^{-1/3}.
+\]
+Suppose
+\[
+\boxed{A:=18\eta^3\rho^2c^2\le\frac1{5000}.}
+\tag{76}
+\]
+Then
+\[
+\boxed{
+\frac{K_{\rm eff}^{*,3}(S-1)}S\to0,
+\qquad
+S P_{\max}^{*,3}(S-1)\to\infty.
+}
+\tag{77}
+\]
+The same holds for every row sequence \(k/S\to x\in(0,1]\), with \(S\) replaced by \(k\).
+
+The condition (76) is **sufficient for the proof**, not claimed necessary. It holds for the explicit choice
+\[
+\rho=\frac12,\qquad \eta=\frac1{20},
+\qquad A=\frac9{64000}.
+\]
+
+The mechanism is a large second-update value signal followed by the quadratic term in the simultaneous query/key score update.
+
+## Lemma 4.1 — Exact second-update values: **PROVED**
+
+All objects in this subsection are deterministic fixed-\(S\) limits. Define
+\[
+\nu=U^\top\mathbf1,\qquad w=C\nu,
+\]
+\[
+d=3aUw-\mathbf1,\qquad
+\tau=U^\top d,\qquad t=C\tau,
+\]
+\[
+g=\nu^\top C\nu,\qquad h=\nu^\top C\tau.
+\]
+Put
+\[
+\mathsf A=3-6a^2h+a^4(3h^2-hg),
+\]
+\[
+\mathsf B=3+6a^2g-12a^2h+a^4(9h^2-7hg).
+\]
+Then
+\[
+\boxed{b_i^{*,2}=a\mathsf A\,w_i-a\mathsf B\,t_i.}
+\tag{78}
+\]
+
+### Proof
+
+Use \(O,r,z_i\) for the initial limiting objects and define
+\[
+v=\sum_i\nu_i z_i,\quad
+x=\sum_i\tau_i z_i,\quad
+u=O^\top r,\quad y=v-x.
+\]
+The first update is
+\[
+z_i^1=z_i+aw_i u,\qquad
+r^1=r+aOv,\qquad
+O^1=O+arv^\top.
+\]
+Also
+\[
+\sum_i\tau_i z_i^1=x+ah u.
+\]
+The exact second update consequently gives
+\[
+r^2=r-a^2h(I+OO^\top)r+aOy,
+\]
+\[
+z_i^2=z_i+a(w_i-t_i)u-a^2t_i(I+O^\top O)v,
+\]
+\[
+O^2
+=O+ary^\top-a^2hru^\top-a^2Ov x^\top-a^3hOv u^\top.
+\tag{79}
+\]
+
+The supplied dictionary contractions make the readout-origin and value-origin sectors orthogonal. The nonzero contractions needed in multiplying \(r^{2\top}O^2z_i^2\) use only
+\[
+\operatorname{Cat}_0=\operatorname{Cat}_1=1,\qquad
+\operatorname{Cat}_2=2.
+\]
+Collecting the coefficients of \(w_i,t_i\) gives
+\[
+a\,3(w_i-t_i)
++a^3(-6hw_i+12ht_i-6gt_i)
+\]
+\[
+\qquad
++a^5\bigl[(3h^2-hg)w_i+(7hg-9h^2)t_i\bigr],
+\]
+which is (78). ∎
+
+## Lemma 4.2 — Harmonic decomposition and gradient scale: **PROVED**
+
+Write
+\[
+\nu_i=H_S-H_i,\qquad
+\nu_i^{(2)}=H_S^{(2)}-H_i^{(2)},
+\]
+\[
+\psi_i=\nu_i+\frac12\bigl(\nu_i^2-\nu_i^{(2)}\bigr).
+\]
+Direct triangular summation gives
+\[
+\tau_i=(3a\rho S-1)\nu_i+3ac\psi_i,
+\]
+\[
+\sum_i\tau_i=(3a\rho S-1)S+3ac(2S-H_S),
+\]
+\[
+g=\rho S^2+c(2S-H_S).
+\tag{80}
+\]
+Thus (78) is exactly
+\[
+b_i^{*,2}=\beta_S+\zeta_S\nu_i+\xi_S\psi_i,
+\tag{81}
+\]
+where
+\[
+\beta_S=a\mathsf A\rho S-a\mathsf B\rho\sum_i\tau_i,
+\]
+\[
+\zeta_S=ac\mathsf A-ac\mathsf B(3a\rho S-1),
+\qquad
+\xi_S=-3a^2c^2\mathsf B.
+\tag{82}
+\]
+
+At the critical rate,
+\[
+h=3\eta\rho^2S^{8/3}
+\bigl(1+O_{\eta,\rho}(S^{-2/3})\bigr),
+\]
+and therefore
+\[
+\begin{aligned}
+\beta_S&=-243\eta^8\rho^6S^{16/3}
+\bigl(1+O_{\eta,\rho}(S^{-2/3})\bigr),\\
+\zeta_S&=-243\eta^8\rho^5cS^{13/3}
+\bigl(1+O_{\eta,\rho}(S^{-2/3})\bigr),\\
+\xi_S&=-243\eta^8\rho^4c^2S^{10/3}
+\bigl(1+O_{\eta,\rho}(S^{-2/3})\bigr).
+\end{aligned}
+\tag{83}
+\]
+The index dependence is entirely in the exact functions \(\nu_i,\psi_i\), so these scalar coefficient estimates are uniform.
+
+Define
+\[
+\kappa_* =59049\,\eta^{17}\rho^{11}c,
+\qquad
+\lambda_S=\kappa_*S^{28/3},
+\]
+\[
+N_S=\frac{a\mathcal G^{*,2}}{\lambda_S},
+\]
+and
+\[
+M_{pq}
+=
+P_{pq}^{*,2}
+\left(\nu_q-\sum_jP_{pj}^{*,2}\nu_j\right).
+\]
+Writing \(H=1+\log S\), equations (81)–(83) imply
+\[
+\boxed{
+\max_p\sum_q|(N_S-M)_{pq}|
+\le C_{\eta,\rho}
+\left(S^{-2/3}H+\frac{H^2}{S}\right).
+}
+\tag{84}
+\]
+Both matrices have exactly zero row sums.
+
+To obtain (84), note that
+\[
+d_p^{*,2}
+=\beta_S\bigl(1+O_{\eta,\rho}(H/S)\bigr),
+\]
+\[
+\frac{a\beta_S\zeta_S}{\lambda_S}
+=1+O_{\eta,\rho}(S^{-2/3}),
+\qquad
+\frac{\xi_S}{\zeta_S}=O_{\eta,\rho}(S^{-1}),
+\]
+and use \(\nu_i\le H\), \(|\psi_i|\le H+H^2/2\).
+
+In particular, eventually
+\[
+\max_p\sum_q|(N_S)_{pq}|\le8H.
+\tag{85}
+\]
+For every fixed \(\epsilon>0\),
+\[
+|(N_S)_{pq}|\le\frac{V_\epsilon}{S}
+\qquad(q\ge\epsilon S),
+\tag{86}
+\]
+where one permissible choice, after increasing the sufficiently-large-\(S\) threshold, is
+\[
+V_\epsilon
+=
+4\frac{C_\epsilon}{\epsilon}(1+C_\epsilon)
+\bigl(4+\log(1/\epsilon)\bigr)^2.
+\tag{87}
+\]
+Here \(C_\epsilon\) is the explicit two-step spread constant from Given (11). Equation (86) follows by bounding the first two harmonic moments using that two-step probability bound. ∎
+
+All unnamed constants in this part depend only on the displayed subscripts. In particular, none depend on the query row.
+
+## Lemma 4.3 — The limiting profile and its sign: **PROVED**
+
+For \(0<y\le1\), define
+\[
+u(y)=\log(1/y),\qquad
+F(y)=\frac12u(y)^2-u(y),
+\]
+\[
+w_A(y)=e^{-AF(y)},\qquad
+Z_A(x)=\int_0^xw_A(y)\,dy,
+\]
+\[
+\mu_A(x)
+=
+\frac{\int_0^xw_A(y)u(y)\,dy}{Z_A(x)}.
+\]
+Define
+\[
+v_A(y)
+=
+w_A(y)\int_y^1
+\frac{u(y)-\mu_A(x)}{Z_A(x)}\,dx,
+\tag{88}
+\]
+and
+\[
+R_A
+=
+\int_0^1
+\operatorname{Cov}_{\pi_x}(u,F)\,dx,
+\qquad
+\pi_x(dy)
+=
+\frac{\mathbf1_{0<y<x}w_A(y)}{Z_A(x)}\,dy.
+\tag{89}
+\]
+
+Then
+\[
+\sum_p(N_S)_{pq}\longrightarrow v_A(q/S)
+\]
+uniformly for \(q/S\in[\epsilon,1]\), and
+\[
+\frac1S\mathbf1^\top N_S F_S\longrightarrow R_A,
+\tag{90}
+\]
+where \(F_S=(F_{S,q})_q\) is the given harmonic vector.
+
+Moreover, under (76),
+\[
+\boxed{R_A\ge\frac{1-e^{-1}}2>0.}
+\tag{91}
+\]
+
+### Proof of the discrete limits
+
+For \(j\le3\), the functions
+\[
+W_j(y)=w_A(y)u(y)^j
+\]
+extend smoothly to zero with value zero and have bounded derivatives on \([0,1]\). For \(q\ge1\),
+\[
+|\nu_q-\log(S/q)|\le1/q,\qquad
+0\le\nu_q^{(2)}\le1/q.
+\]
+Hence normalized prefix sums of
+\[
+e^{-AF_{S,q}}\nu_q^j
+\]
+differ from the corresponding integrals of \(W_j\) by
+\[
+O_A(H/S),
+\tag{92}
+\]
+uniformly in the prefix. This follows by summing the \(O_A(1/q)\) harmonic approximation error and then applying the ordinary Riemann-sum estimate. The \(q=0\) summand contributes \(O_A(1/S)\).
+
+For the integrated row limit, split prefixes at
+\[
+x=e^{-\sqrt H}.
+\]
+On later prefixes,
+\[
+Z_A(x)
+\ge\frac x2
+\exp\!\left[-\frac A2\log^2(2/x)\right]
+\ge S^{-1/16}
+\tag{93}
+\]
+for sufficiently large \(S\), by (76).
+
+From the supplied two-step score formula, the correction to the base weight \(e^{-AF_{S,q}}\) is
+\[
+\exp(-BG_{pq}+R_{S,pq}),
+\qquad B=18\eta^3\rho c^3.
+\]
+On these later prefixes it differs from one by
+\[
+O_{\eta,\rho}\left(
+\frac{He^{\sqrt H}}S+\|R_S\|_\infty
+\right).
+\tag{94}
+\]
+Equations (92)–(94) control the first three normalized moments. Earlier prefixes contribute at most \(O_{\eta,\rho}(e^{-\sqrt H}H^3)\), by (85).
+
+For a macroscopic column, only macroscopic prefixes contribute, so the same argument directly gives the column limit.
+
+A deliberately loose valid common error scale is
+\[
+C_{\eta,\rho,\epsilon}
+\left[
+H^6e^{-\sqrt H}+S^{-1/2}H^6
+\right].
+\tag{95}
+\]
+The constants can be constructed from (82), the given two-step remainder, and the suprema of the first derivatives of \(W_0,\ldots,W_3\). No optimized rate is asserted.
+
+### Proof of positivity
+
+Write \(x=e^{-L_0}\) and \(z=\log(x/y)\). Under \(\pi_x\), the density of \(z\ge0\) is proportional to
+\[
+\exp\!\left[
+-(1+A(L_0-1))z-\frac A2z^2
+\right].
+\tag{96}
+\]
+For \(0\le A\le1/2\), this distribution is stochastically dominated by an exponential distribution of rate \(1/2\). Therefore its moments satisfy
+\[
+m_j\le j!2^j.
+\tag{97}
+\]
+
+The covariance in (89) equals
+\[
+\mathcal C_A(L_0)
+=
+\frac12(m_3-m_1m_2)
++(L_0-1)(m_2-m_1^2).
+\tag{98}
+\]
+For \(L_0\ge1\), both terms are nonnegative.
+
+For \(0\le L_0\le1\), differentiating the normalized moments in \(A\) and using (97) gives
+\[
+|m_1'|\le44,\qquad
+|m_2'|\le288,\qquad
+|m_3'|\le2592.
+\]
+For example,
+\[
+|m_j'|
+\le m_{j+1}+\tfrac12m_{j+2}
++m_j(m_1+\tfrac12m_2).
+\]
+Thus
+\[
+|\partial_A\mathcal C_A(L_0)|\le2224.
+\tag{99}
+\]
+At \(A=0\), exponential moments give
+\[
+\mathcal C_0(L_0)=L_0+1.
+\]
+Consequently, \(A\le1/5000\) implies
+\[
+\mathcal C_A(L_0)\ge\frac12
+\qquad(0\le L_0\le1).
+\]
+Integrating over \(x\in[e^{-1},1]\) proves (91).
+
+The same moment bounds give
+\[
+|\mathcal C_A(L_0)|\le44+12L_0,
+\]
+which also justifies integrability and the continuous early-prefix tail used above. ∎
+
+## Lemma 4.4 — The third-step score profile: **PROVED**
+
+For every fixed \(\epsilon>0\),
+\[
+\boxed{
+\frac{s_{pq}^{*,3}}{\lambda_S^2S}
+\longrightarrow
+h_A(q/S):=-c\rho A R_A\,v_A(q/S)
+}
+\tag{100}
+\]
+uniformly over causal pairs with \(q/S\ge\epsilon\).
+
+The scale is explicitly
+\[
+\boxed{\lambda_S^2S=\kappa_*^2S^{59/3}.}
+\tag{101}
+\]
+
+### Proof
+
+Let \(J_1=aD_1\). Using row-vector conventions for \(Q,K\), the deterministic second-step matrices are
+\[
+Q^2=Q^0-CJ_1K^0,\qquad
+K^2=K^0-CJ_1^\top Q^0.
+\]
+Their exact Grams are
+\[
+\Gamma_Q=C+CJ_1CJ_1^\top C,
+\]
+\[
+\Gamma_K=C+CJ_1^\top CJ_1C.
+\tag{102}
+\]
+These expressions retain the coherent query/key dependence.
+
+Here
+\[
+J_1=3a^2c\,\operatorname{diag}(E)G,\qquad
+J_1\mathbf1=0.
+\]
+With
+\[
+K_J=3\eta^2c(3\eta\rho+3\eta c+1),
+\]
+elementary row and column sum bounds give
+\[
+\max|\Gamma_Q|\le1+4K_J^2S^2H^2,
+\]
+\[
+\max|\Gamma_K|\le1+4c^2K_J^2H^4.
+\tag{103}
+\]
+The second estimate uses \(CJ_1^\top=cJ_1^\top\).
+
+The exact simultaneous score update is
+\[
+s^3
+=s^2-\lambda_SCN_S\Gamma_K
+-\lambda_S\Gamma_QN_SC
++\lambda_S^2CN_S(s^2)^\top N_SC.
+\tag{104}
+\]
+Since \(N_S\mathbf1=0\),
+\[
+N_SC=cN_S.
+\]
+
+The two-step decomposition
+\[
+s^2=-A\mathbf1F_S^\top-BG+R_S
+\tag{105}
+\]
+is valid as a full matrix identity with the same remainder control. This follows directly from Given (3), \(G\mathbf1=0\), and
+\[
+E_p=3a\rho S-1+3ac(1+H_S-H_{p+1});
+\]
+therefore it can be inserted into the full matrix product in (104).
+
+The contribution of the first term in (105) is
+\[
+-cA\lambda_S^2(CN_SF_S)(\mathbf1^\top N_S).
+\tag{106}
+\]
+
+For macro columns, the \(G\)-contribution, after division by \(\lambda_S^2S\), is bounded by
+\[
+16cBV_\epsilon H^3/S,
+\]
+and the remainder contribution by
+\[
+8cV_\epsilon H\|R_S\|_\infty.
+\tag{107}
+\]
+Both vanish.
+
+Using (85), (86), and (103), the two linear terms in (104), divided by \(\lambda_S^2S\), are bounded by
+\[
+\frac{
+8H(1+4c^2K_J^2H^4)
++cV_\epsilon(S^{-1}+4K_J^2SH^2)
+}{\lambda_S},
+\tag{108}
+\]
+which also vanishes. The original \(s^2\) is negligible on this scale.
+
+Finally,
+\[
+\frac{(CN_SF_S)_p}{S}
+=
+\rho\frac{\mathbf1^\top N_SF_S}{S}
++c\frac{(N_SF_S)_p}{S},
+\]
+and
+\[
+\sup_p|(N_SF_S)_p|\le C_{\eta,\rho}H^3.
+\]
+Lemma 4.3 applied to (106) proves (100). ∎
+
+## Lemma 4.5 — An analytic diverging profile forces loss of aggregate spread: **PROVED**
+
+The function \(v_A\) is real analytic on \((0,1)\), and
+\[
+v_A(1)=0,\qquad
+v_A'(1)=\frac{\mu_A(1)}{Z_A(1)}>0.
+\tag{109}
+\]
+Together with \(R_A>0\), this makes \(h_A\) nonconstant and real analytic. Its maximum-level set on every compact subinterval of \((0,1]\) has Lebesgue measure zero.
+
+Fix \(\epsilon>0\), and define
+\[
+M_\epsilon=\max_{y\in[\epsilon,1]}h_A(y),
+\]
+\[
+E_{\epsilon,d}
+=
+\{y\in[\epsilon,1]:h_A(y)\ge M_\epsilon-d\}.
+\]
+By the uniform profile limit, for every fixed \(d>0\), the total attention mass on macro keys outside \(E_{\epsilon,2d}\) is, eventually, at most
+\[
+S\exp\!\left[-\frac d2\lambda_S^2S\right].
+\tag{110}
+\]
+The comparison uses one key near a maximizer of \(h_A\). It does not require any bound on scores of keys below \(\epsilon S\).
+
+Thus all but a vanishing amount of mass lies on at most
+\[
+S\bigl(\epsilon+|E_{\epsilon,2d}|+o(1)\bigr)
+\]
+keys. Cauchy–Schwarz yields
+\[
+\limsup_{S\to\infty}
+\frac{K_{\rm eff}^{*,3}(S-1)}S
+\le\epsilon+|E_{\epsilon,2d}|.
+\]
+First send \(d\downarrow0\). Analyticity makes the second term vanish. Then send \(\epsilon\downarrow0\). This proves the first limit in (77).
+
+Since
+\[
+\sum_qP_q^2\le P_{\max},
+\]
+we have
+\[
+SP_{\max}\ge S/K_{\rm eff}\to\infty.
+\]
+The same argument on \([\epsilon,x]\) proves the assertion for any row sequence \(k/S\to x>0\). ∎
+
+This completes Theorem 4.
+
+**Implication for the learning-rate constant.** The failure occurs for an entire interval of arbitrarily small positive fixed \(\eta\). A condition of the form “take \(\eta\) below a sufficiently small positive constant” cannot repair the asserted all-horizon theorem at \(\beta=2/3\).
+
+---
+
+# 5. Complete finite-width statements available from these results
+
+## Lemma 5.1 — Softmax transfer from raw-score comparison: **PROVED**
+
+If
+\[
+\max_{q\le p}|s_{pq}-s_{pq}^*|\le r,
+\]
+then, for every unmasked coordinate,
+\[
+e^{-2r}P_{pq}^*\le P_{pq}\le e^{2r}P_{pq}^*.
+\tag{111}
+\]
+Indeed, the numerator and partition function each change by factors between \(e^{-r}\) and \(e^r\).
+
+Consequently,
+\[
+e^{-4r}K_{\rm eff}^*
+\le K_{\rm eff}\le e^{4r}K_{\rm eff}^*,
+\tag{112}
+\]
+and
+\[
+e^{-2r}P_{\max}^*
+\le P_{\max}\le e^{2r}P_{\max}^*.
+\tag{113}
+\]
+
+These statements use the raw-score error in the question.
+
+## Theorem 5A — Equation (29) under (G), every fixed \(T\): **PROVED**
+
+Use Theorem 2’s radius and failure probability (55)–(56), and suppose
+\[
+\frac{(1+\eta S^{2/3})^{E_T}}{\sqrt n}\to0.
+\]
+Let
+\[
+\mathcal I_S=\{k_0(S),\ldots,S\},\qquad
+C_T=\delta_0^{-1}.
+\]
+Then
+\[
+\boxed{
+\begin{aligned}
+\Pr\Bigl(
+&\mathcal E_{n,S,T}\le r_{n,S,T},\\
+&\forall t\le T,\ p+1\in\mathcal I_S:
+\quad
+\delta_0(p+1)\le K_{\rm eff}^t(p)\le p+1,\quad
+P_{\max}^t(p)\le\frac1{\delta_0(p+1)}
+\Bigr)
+\ge1-\varepsilon_{n,S,T}.
+\end{aligned}}
+\tag{114}
+\]
+The spread inequalities are exact independently of the comparison event.
+
+This gives the requested form for every fixed \(T\), on an improved sufficient range. The unresolved part is its sharp growth range.
+
+## Theorem 5B — Critical equicorrelation through two updates: **PROVED**
+
+Fix \(\eta>0\), \(0<\rho<1\), \(\delta>0\), and constant squared targets. Respect \(S\le n\).
+
+Use \(T=2\) in Theorem 1, and any \(x=x_{n,S}\) for which its error radius \(r_{n,S,2}\to0\) and its failure probability tends to zero. A sufficient condition is
+\[
+S^{12}\sqrt{\frac{\log(S+1)}n}\to0,
+\tag{115}
+\]
+or, in polynomial form, \(\gamma<1/24\).
+
+For all sufficiently large \(n,S\), take
+\[
+\mathcal I_S=\{\lceil\delta S\rceil,\ldots,S\},
+\qquad
+C_2=e^2C_\delta,
+\]
+where \(C_\delta\) is Given (11). On the comparison event,
+\[
+P_{\max}^t(p)\le\frac{C_2}{p+1},
+\qquad
+K_{\rm eff}^t(p)\ge\frac{p+1}{C_2},
+\qquad t\le2.
+\tag{116}
+\]
+Here \(r\le1\) eventually, and the lower effective-key bound also follows directly from \(K_{\rm eff}\ge1/P_{\max}\).
+
+This is aggregate spread. The early-key suppression in the two-step profile prevents a uniform lower bound on every unmasked weight.
+
+## Theorem 5C — Critical equicorrelation for every fixed \(T\ge3\): **PROVED replacement**
+
+Fix \(T\ge3\), constant squared targets, and parameters satisfying (76). Assume realizability and the sufficient comparison condition
+\[
+S^{(2/3)E_T}\sqrt{\frac{\log(S+1)}n}\to0.
+\tag{117}
+\]
+Then:
+
+1. The raw scores converge uniformly through the entire horizon \(T\), with the explicit probability bound (34).
+2. The macroscopic aggregate-spread bounds through \(t=2\) hold as above.
+3. At \(t=3\),
+   \[
+   \frac{K_{\rm eff}^{3}(S-1)}S
+   \xrightarrow{\mathbb P}0,
+   \qquad
+   S P_{\max}^{3}(S-1)
+   \xrightarrow{\mathbb P}\infty.
+   \tag{118}
+   \]
+   The corresponding statements hold along every macroscopic row sequence.
+
+The third conclusion follows from Theorem 4 and (112)–(113).
+
+For example, at \(\rho=1/2,\eta=1/20\), every polynomial sequence
+\[
+S=\lfloor n^\gamma\rfloor,\qquad 0<\gamma<1/144,
+\]
+has both uniform raw-score convergence through \(t=3\) and the concentration in (118). This is a quantitative transfer and respects \(S\le n\).
+
+For a larger fixed \(T\), condition (117) gives comparison through that larger horizon while the same \(t=3\) event invalidates its all-time spread requirement.
+
+Therefore **no version of (29) retaining the stated universal critical constant-target hypotheses and a nonempty macroscopic row domain can hold for every \(T\ge3\)**. The obstruction already occurs within the constant-target family, with common loss constant \(L=1\), at a small fixed learning-rate constant.
+
+The profiles at individual times \(t\ge4\) are not characterized here. Their behavior cannot restore an assertion that requires spread at every time \(t\le T\).
+
+---
+
+# 6. What remains open, and which hypotheses are doing what
+
+## Sharp joint-limit thresholds: **OPEN**
+
+The proved sufficient ranges and the established obstructions are:
+
+| Data/loss class | New sufficient condition | Matching sharp result? |
+|---|---|---|
+| Equicorrelation, constant squared targets | \(S^{(4/3)E_T}\log(S+1)=o(n)\), with \(S\le n\) | **No** |
+| Equicorrelation, full (L) | Same uniform sufficient condition | **No** |
+| General (G), fixed \(\delta_0>0\) | \(S^{(4/3)E_T}=o(n)\) | **No** |
+| Prescribed alternating-token family (57) | \(S^{(4/3)T}=o(n)\) | **Yes**, necessary and sufficient |
+| One-token class forced by the multiplicity conditions in Proposition 3.1 | No restriction on \(S\) | **Yes**, error \(O_{\mathbb P}(n^{-1/2})\) |
+
+For the nondegenerate part of (G) admitting (57), the proved polynomial bounds leave the gap
+\[
+\boxed{
+\text{sufficient: }\gamma<\frac3{4E_T},
+\qquad
+\text{universal obstruction: }\gamma\ge\frac3{4T}.
+}
+\tag{119}
+\]
+Closing this gap requires control of the actual trained sensitivity to initialization, including value-path amplification, and a matching noncancellation argument for a worst-case admissible family. The coefficient envelope in Theorem 1 does not distinguish all cancellations, saturation effects, or directions of random Gram perturbation.
+
+For equicorrelation, neither the rank-one obstruction nor the repeated-token criterion is a matching counterexample. The rank restriction \(S\le n\) is also separate from a convergence obstruction. No sharp equicorrelated endpoint logarithm is proved here.
+
+Different prescribed families having different thresholds does not, by itself, rule out a single worst-case threshold for a uniform class theorem. I have not proved nonexistence of such a threshold.
+
+## Hypothesis audit
+
+| Hypothesis or restriction | Status |
+|---|---|
+| Common loss control (L) | Sufficient for the uniform comparison theorem. Given 6 supplies failure without uniform control. It is not necessary for every prescribed benign loss family. |
+| Fixed \(T\) | Used throughout. All constants and powers are explicit in \(T\), but no growing-\(T\) claim follows. |
+| Growth conditions (35), (54), (117) | Sufficient proof conditions, not established necessary conditions for the corresponding full classes. |
+| (G) | Gives exact aggregate spread and permits finite-dictionary compression. It is not necessary for spread. |
+| \(\delta_0>1/2\), or the stated \(\delta_0=1/2\) cutoff condition | Forces a qualitatively simpler one-token class; this is an exact implication. |
+| Macroscopic rows for the two-step critical result | Sufficient and compatible with the supplied early-row counterexample. Macroscopic rows fail to suffice at the third step. |
+| Small-\(\eta\) condition (76) | Sufficient for the explicit positivity proof and counterexample. Necessity is not claimed. |
+| Two-sided weights and (NC) | Still separate hypotheses for the matching derivative lower bound. Aggregate spread supplies neither automatically. |
+
+---
+
+# 7. Engine consequences
+
+| Result obtained | Engine consequence |
+|---|---|
+| Theorem 1’s quantitative comparison through every fixed \(T\) | Strengthens the qualitative `attention_t_steps_limit` / `attention_limit` results on the displayed sufficient range. It is a raw-score theorem and retains query/key dependence. **Sharpness remains open.** |
+| Theorem 2 and (114) under (G) | Supplies finite-width comparison plus the aggregate clauses of `SPREAD_ATTENTION` for \(k\ge k_0(S)\), every fixed \(T\), and the stated sufficient growth range. The spread part itself is exact at every width and learning rate. |
+| Critical equicorrelation through \(t=2\), macroscopic rows | Supplies the aggregate `SPREAD_ATTENTION` clauses with \(C_2=e^2C_\delta\) on the comparison event. |
+| Critical constant-target third-step counterexample | Refutes extending those aggregate clauses to all fixed horizons at \(\beta=2/3\), even with small fixed \(\eta\). |
+| One-token class | Supplies exact uniform weights at every time, and unrestricted-\(S\) raw-score convergence. |
+| Aggregate spread under (G), or through \(t=2\) in critical equicorrelation | Supplies the operator upper bound for `softmax_derivative`: \(\|J\|_{\rm op}\le P_{\max}\le C_T/k\). |
+| Aggregate spread alone | Does **not** supply the stronger all-weight premise of `softmax_uniform_init`, or a matching derivative lower bound. |
+| Two-sided weights plus (NC) | Gives the supplied lower bound \(\|Jg\|_2\ge \underline a\varepsilon\|g\|_2/k\). A coordinatewise result continues to require pointwise noncancellation. |
+
+For the critical two-step family, early-key suppression already prevents treating aggregate spread as an all-weight lower bound. For (G), a whole token class may receive arbitrarily small total mass while the remaining classes still provide aggregate spread. The lower derivative claims therefore remain conditional.
+
+The principal resolved obstruction is that **two-step score normalization at \(\beta=2/3\) does not control the later value-path growth**. At the third update, that growth enters the simultaneous query/key quadratic term and produces a nonconstant score profile on scale \(S^{59/3}\), forcing attention onto a vanishing fraction of macroscopic-row keys. The sharp finite-width thresholds for the full requested classes remain the unfinished part of the program.

@@ -1,0 +1,1560 @@
+An **a priori positive theorem** can be proved under a quantitative bound on the output cotangent relative to Adam’s denominator floor. This improves on the previous answer: the theorem below does **not** assume trained transport, a trained signed-sum bound, or a trained Jacobian-change budget.
+
+The extra premise is stronger than either proposed hypothesis alone. For coordinate-delocalized inputs, the sufficient conditions are:
+
+\[
+\boxed{
+\frac{tN}{\varepsilon_A}
+\sup_{h\in S_{\sqrt n}}
+\left\|P_{h^\perp}\nabla(\ell\circ f)(h)\right\|
+\le n^{-\gamma}
+}
+\]
+
+for the smooth activation class, and
+
+\[
+\boxed{
+\frac{tN}{\varepsilon_A}
+\sup_{h\in S_{\sqrt n}}
+\left\|P_{h^\perp}\nabla(\ell\circ f)(h)\right\|
+\le n^{-1-\gamma}
+}
+\]
+
+for ReLU, for some fixed \(\gamma>0\). The extra factor \(n\) in the ReLU result pays for possible activation switches. It is a sufficient condition from the proof, not an optimality claim.
+
+I still cannot prove or refute the two **bare** candidates—separation alone, or positive epsilon plus a uniformly Lipschitz output gradient. I therefore cannot honestly call the result below the strongest possible theorem. It is a proved positive replacement, with a finite-width certificate computed entirely before training.
+
+Its scope also needs to be explicit: it controls training whose executed streams remain close to their initial trajectories. The regime with nonvanishing feature movement remains unresolved.
+
+---
+
+# 1. Main theorem and precise quantifiers
+
+Let
+\[
+H_n=\ell\circ f,\qquad
+g_n:=\sup_{h\in S_{\sqrt n}}
+\|P_{h^\perp}\nabla H_n(h)\|,
+\]
+and define
+\[
+b_n:=\frac{t(n)N g_n}{\varepsilon_{A,n}}.
+\tag{1.1}
+\]
+
+Only the **tangential** output gradient matters. The radial part pairs to zero with every parameter derivative of the spherical output.
+
+Assume the input streams satisfy
+\[
+H_{0,n}:=\max_i\|h_0(x_i)\|_\infty
+\le n^{\chi+o(1)},
+\qquad 0\le\chi\le\frac12.
+\tag{1.2}
+\]
+
+Thus:
+
+- \(\chi=0\) covers coordinate-delocalized streams, including bounded coordinates and polylogarithmic coordinate maxima.
+- \(\chi=\frac12\) covers arbitrary inputs on \(S_{\sqrt n}\).
+
+## Theorem A — Small-output-gradient trained transport **[proved]**
+
+Fix \(N,\rho>0,\kappa_a,\kappa_W\), and a width-independent activation in the class stated in the question. Assume \(\varepsilon_{A,n}>0\) and
+\[
+L\ge \max(64,L_*).
+\]
+
+For some fixed \(\gamma>0\), suppose:
+
+### Smooth activation case
+\[
+\boxed{b_n n^{2\chi}\le Cn^{-\gamma}.}
+\tag{1.3}
+\]
+
+### ReLU case
+\[
+\boxed{b_n n^{1+2\chi}\le Cn^{-\gamma}.}
+\tag{1.4}
+\]
+
+Then, uniformly over these depths,
+\[
+\boxed{
+Z^{\mathrm{data}}_{n,L}=n^{o_{\mathbb P}(1)},\qquad
+|S_L^{\mathrm{data}}|=n^{o_{\mathbb P}(1)},\qquad
+V_L^{\mathrm{data}}=n^{o_{\mathbb P}(1)}.
+}
+\tag{1.5}
+\]
+
+For ReLU, and for smooth activations with globally bounded \(\phi'\), the stronger conclusions hold:
+\[
+\boxed{
+V_L^{\mathrm{data}}=O_{\mathbb P}(1),
+\qquad
+S_L^{\mathrm{data}}=o_{\mathbb P}(\log n).
+}
+\tag{1.6}
+\]
+
+Here, for example, uniform subpolynomiality means
+\[
+\forall \epsilon>0,\qquad
+\lim_{n\to\infty}
+\sup_{L\ge\max(64,L_*)}
+\Pr(Z^{\mathrm{data}}_{n,L}>n^\epsilon)=0.
+\tag{1.7}
+\]
+
+There is no restriction such as \(\beta_1^2<\beta_2\), and no additional condition involving \(\Gamma_t\). The proof uses the positive denominator floor directly.
+
+**Quantifier qualification.** Equation (1.7) is a large-width statement uniform in depth. The proof also gives the finite-width certificate below. It does not, merely from the asymptotic condition, prove uniform-depth tightness at every fixed small \(n\) on the event where that finite certificate fails.
+
+The proof occupies Sections 2–7.
+
+---
+
+# 2. A finite-width certificate computed before training
+
+This is the version the engine can actually evaluate at \(n=10^2\)–\(10^4\). It has no unspecified asymptotic constants.
+
+Write the initialized executed streams as \(h^0_{j,i}\). Set
+\[
+X_j=\|W^0_{a,j}\|,\qquad
+Y_j=\|W^0_{b,j}\|,
+\]
+\[
+Z_j=\max_i\|W^0_{a,j}h^0_{j,i}\|_\infty,
+\qquad
+A_j=Z_j+X_j+1,
+\]
+\[
+w_{a,j}=X_j+\frac1r,\qquad
+w_{b,j}=Y_j+\frac1r.
+\]
+
+For a smooth activation, define
+\[
+k_{1,j}=\max_{|x|\le A_j}|\phi'(x)|,\qquad
+k_{2,j}=\max_{|x|\le A_j}|\phi''(x)|.
+\tag{2.1}
+\]
+
+For ReLU, use
+\[
+k_{1,j}=1,\qquad k_{2,j}=0;
+\]
+activation switches will be accounted for separately.
+
+Define the following nonnegative envelopes:
+\[
+p_j=|\phi(0)|+k_{1,j}w_{a,j},
+\qquad
+u_j=k_{1,j}w_{b,j},
+\qquad
+U_j=k_{1,j}w_{a,j}w_{b,j},
+\]
+\[
+m_j=\frac{U_j}{\rho},\qquad k_j=1+m_j,
+\]
+\[
+Q_j^0=\max_i\|B_j^0(h^0_{j,i})-h^0_{j,i}\|_\infty,
+\]
+\[
+\boxed{
+Q_j=Q_j^0+1+m_j+\frac{u_j+p_j}{\rho}.
+}
+\tag{2.2}
+\]
+
+The derivative envelopes are
+\[
+H_j^B=
+\frac{k_{2,j}w_{b,j}w_{a,j}^2}{\rho}
++\frac{6U_j^2}{\rho^2r},
+\tag{2.3}
+\]
+\[
+C_{a,j}
+=
+\frac{u_j+k_{2,j}r w_{b,j}w_{a,j}}{\rho}
++\frac{6U_ju_j}{\rho^2},
+\tag{2.4}
+\]
+\[
+C_{b,j}
+=
+\frac{k_{1,j}w_{a,j}}{\rho}
++\frac{6U_jp_j}{\rho^2}.
+\tag{2.5}
+\]
+
+Finally, define
+\[
+\boxed{
+\mathsf F_j
+=
+4\kappa_aQ_j^2
++\frac{25\kappa_W}{4\rho^2}(u_j^2+p_j^2),
+}
+\tag{2.6}
+\]
+\[
+\boxed{
+\mathsf H_j
+=
+640\left(\frac{k_j^2}{r}+H_j^B\right),
+}
+\tag{2.7}
+\]
+\[
+\boxed{
+\mathsf E_j
+=
+64\kappa_a k_jQ_j
++\frac{80\kappa_W}{\rho r}
+\left[
+\frac{k_j}{\rho}(u_j^2+p_j^2)
++C_{a,j}u_j+C_{b,j}p_j
+\right].
+}
+\tag{2.8}
+\]
+
+Bars denote depth averages:
+\[
+\overline{\mathsf F}=\frac1L\sum_j\mathsf F_j,
+\quad
+\overline{\mathsf H}=\frac1L\sum_j\mathsf H_j,
+\quad\text{etc.}
+\]
+
+Choose
+\[
+K_0\ge \max(1,Z^{\mathrm{data}}_{n,L}(0)),
+\qquad
+\mathcal K=2K_0,
+\qquad
+\zeta=\frac{tN\mathcal K g_n}{\varepsilon_A}.
+\tag{2.9}
+\]
+
+The bound \(K_0\) may be computed from the initialized network or chosen using your supplied initial moment theorem.
+
+## Theorem B — Finite smooth certificate **[proved]**
+
+Assume \(c\le1/8\). If
+\[
+2\kappa_a\zeta\sqrt{\overline{Q^2}}\le\frac12,
+\tag{2.10}
+\]
+\[
+c\mathcal K\zeta\,\overline{\mathsf F}\le\frac12,
+\tag{2.11}
+\]
+\[
+\frac{5\kappa_W\zeta}{2\rho}
+\max(\overline u,\overline p)\le\frac12,
+\tag{2.12}
+\]
+and
+\[
+\boxed{
+K_0\zeta
+\left(
+\mathcal K\overline{\mathsf F}\,\overline{\mathsf H}
++c\overline{\mathsf E}
+\right)
+\le\log\frac32,
+}
+\tag{2.13}
+\]
+then throughout the entire parameter interpolation,
+\[
+\boxed{
+Z^{\mathrm{data}}_{n,L}\le\frac32K_0.
+}
+\tag{2.14}
+\]
+
+Moreover,
+\[
+\max_{u,i,j}\|h^u_{j,i}-h^0_{j,i}\|
+\le c\mathcal K\zeta\,\overline{\mathsf F},
+\tag{2.15}
+\]
+and, writing \(\operatorname{TV}\) for total variation along the parameter interpolation,
+\[
+\operatorname{TV}_2(a_j)
+\le2\kappa_a c^2\zeta Q_j,
+\tag{2.16}
+\]
+\[
+\operatorname{TV}_F(W_{a,j})
+\le\frac{5\kappa_Wc^2\zeta}{2\rho r}u_j,
+\qquad
+\operatorname{TV}_F(W_{b,j})
+\le\frac{5\kappa_Wc^2\zeta}{2\rho r}p_j.
+\tag{2.17}
+\]
+
+In particular,
+\[
+\max_j\operatorname{TV}_\infty(a_j)\le c/2,
+\qquad
+r\max_j\operatorname{TV}_F(W_{a,j}),
+\ r\max_j\operatorname{TV}_F(W_{b,j})
+\le\frac12.
+\tag{2.18}
+\]
+
+Thus the supplied stretch lemma may use the fixed constant \(D_a=1/2\), independently of \(t\) and \(\Gamma_t\).
+
+These conditions are sufficient, not claimed optimal.
+
+---
+
+# 3. Proof of the finite smooth certificate
+
+## Lemma 1 — Ambient lift of tangent transport **[proved]**
+
+For \(h=rq\) and \(G(h)=rp\), define
+\[
+\mathscr A(h)=pq^\top+DG(h)P_{q^\perp}.
+\tag{3.1}
+\]
+
+Then
+\[
+\mathscr A(h)q=p,
+\]
+and its restriction to \(q^\perp\) is the tangent derivative. Therefore
+\[
+\boxed{
+\|\mathscr A_{m-1}\cdots\mathscr A_\ell\|
+=
+\max\left(1,\|T_{m\leftarrow\ell}\|\right).
+}
+\tag{3.2}
+\]
+
+**Proof.** Normalization makes \(DG(h)\) tangent-valued. The radial unit vector maps to the next radial unit vector, while the tangent space maps to the next tangent space. These images are orthogonal. Induction gives the same orthogonal decomposition for every product. \(\square\)
+
+This lift is important: at \(c=0\) it is exactly \(I\). Its variation with the stream carries a factor \(c\); a naive comparison of tangent projections would lose that factor.
+
+## Lemma 2 — Floored branch derivative bounds **[proved]**
+
+Let
+\[
+R_\rho(z)=\frac{z}{\sqrt{\rho^2+\|z\|^2/r^2}}.
+\]
+Then
+\[
+\|DR_\rho(z)\|\le\rho^{-1},
+\qquad
+\|D^2R_\rho(z)\|\le\frac6{\rho^2r}.
+\tag{3.3}
+\]
+
+**Proof.** With \(s^2=\rho^2+\|z\|^2/r^2\),
+\[
+DR_\rho=s^{-1}I-s^{-3}zz^\top/r^2.
+\]
+Its eigenvalues are \(s^{-1}\) tangentially and \(\rho^2s^{-3}\) radially.
+
+Also
+\[
+\begin{aligned}
+D^2R_\rho(z)[v,w]
+={}&-\frac{
+(z\cdot v)w+(z\cdot w)v+(v\cdot w)z
+}{r^2s^3}\\
+&+\frac{3(z\cdot v)(z\cdot w)z}{r^4s^5}.
+\end{aligned}
+\]
+For unit \(v,w\), each of the two groups has norm at most \(3/(\rho^2r)\), after writing \(\|z\|=\rho r\,x\). \(\square\)
+
+## Lemma 3 — Bounds throughout an initialization neighborhood **[proved]**
+
+Suppose
+\[
+\|h-h^0_{j,i}\|\le1,\qquad
+r\|W_a-W_a^0\|_F\le1,\qquad
+r\|W_b-W_b^0\|_F\le1.
+\tag{3.4}
+\]
+
+Then
+\[
+\|J_B\|\le m_j,\qquad
+\|D_hJ_B\|\le H_j^B,
+\tag{3.5}
+\]
+\[
+\|\delta B\|
+\le\frac r\rho
+\left(u_j\|\delta W_a\|_F+p_j\|\delta W_b\|_F\right),
+\tag{3.6}
+\]
+\[
+\|\delta J_B\|
+\le C_{a,j}\|\delta W_a\|_F+C_{b,j}\|\delta W_b\|_F,
+\tag{3.7}
+\]
+and
+\[
+\|B_j(h)-h\|_\infty\le Q_j.
+\tag{3.8}
+\]
+
+**Proof.** Every preactivation lies in \([-A_j,A_j]\), because
+\[
+\|W_ah-W_a^0h^0\|_\infty
+\le X_j\|h-h^0\|+\|W_a-W_a^0\|_F\|h\|
+\le X_j+1.
+\]
+
+For \(F=W_b\phi(W_ah)\),
+\[
+\|J_F\|\le U_j,
+\qquad
+\|D_hJ_F\|\le k_{2,j}w_{b,j}w_{a,j}^2.
+\]
+The chain rule and Lemma 2 give (3.5).
+
+Since the activation interval contains zero,
+\[
+\|\phi(W_ah)\|\le r p_j.
+\]
+Consequently
+\[
+\|\delta F\|
+\le r(u_j\|\delta W_a\|_F+p_j\|\delta W_b\|_F),
+\]
+and
+\[
+\begin{aligned}
+\|\delta J_F\|
+\le{}&
+(u_j+k_{2,j}rw_{b,j}w_{a,j})\|\delta W_a\|_F\\
+&+k_{1,j}w_{a,j}\|\delta W_b\|_F.
+\end{aligned}
+\]
+Apply Lemma 2 again to obtain (3.6)–(3.7).
+
+Finally, compare the branch value with its initial value, first changing the stream and then the weights:
+\[
+\|B_j(h)-B_j^0(h^0)\|
+\le m_j+\rho^{-1}(u_j+p_j).
+\]
+Add \(\|h-h^0\|\le1\) and the initial coordinate bound \(Q_j^0\). \(\square\)
+
+## Lemma 4 — Lift variation has the required factor \(c\) **[proved]**
+
+Suppose
+\[
+\|a-\mathbf1\|_\infty\le c,\qquad c\le1/8.
+\]
+Then, within the neighborhood in Lemma 3,
+\[
+\boxed{
+\|\mathscr A^\theta(h)-\mathscr A^\theta(h^0)\|
+\le c\mathsf H_j\|h-h^0\|.
+}
+\tag{3.9}
+\]
+
+At a fixed stream, parameter variations satisfy
+\[
+\boxed{
+\|\delta\mathscr A\|
+\le32c\left[
+k_j\|\delta a\|_\infty
++\frac{k_j}{r}\|\delta B\|
++\|\delta J_B\|
+\right].
+}
+\tag{3.10}
+\]
+
+### Proof
+
+It is useful to verify an abstract formula. Put
+\[
+A=\operatorname{diag}(a),\quad
+y=q+cA(b-q),\quad s=\|y\|,\quad p=y/s,
+\]
+\[
+C=I+cA(J-I),
+\]
+so that
+\[
+\mathscr L(q,b,J,A)
+=pq^\top+s^{-1}P_{p^\perp}CP_{q^\perp}.
+\tag{3.11}
+\]
+
+Here \(\|q\|=1,\|b\|\le1,\|J\|\le M\), and \(K=1+M\). We have
+\[
+s\ge1-2c-2c^2>\frac12,\qquad
+\|A\|\le\frac54,
+\]
+\[
+\|p-q\|\le5c,\qquad |s-1|\le\frac52c.
+\tag{3.12}
+\]
+
+For a path with \(A\) fixed, let \(u=\|\dot q\|\), \(v=\|\dot b\|\). Direct differentiation gives
+\[
+|\dot s|\le\frac{25}{4}c(u+v),
+\]
+\[
+\|\dot p-\dot q\|\le\frac{35}{2}c(u+v),
+\]
+\[
+\|\dot P_{p^\perp}-\dot P_{q^\perp}\|
+\le45c(u+v).
+\tag{3.13}
+\]
+
+To retain the factor \(c\), subtract the derivative of
+\[
+qq^\top+P_{q^\perp}=I
+\]
+when differentiating (3.11). Splitting off \(C-I\), the part without \(C-I\) is bounded by
+\[
+\frac{335}{2}c(u+v).
+\]
+The remaining terms are bounded by
+\[
+\left(10cK+\frac{475}{4}c^2K\right)(u+v)
++\frac52c\|\dot J\|.
+\]
+Since \(c\le1/4\) and \(K\ge1\), this proves the convenient bound
+\[
+\|\dot{\mathscr L}\|
+\le256cK(u+v)+3c\|\dot J\|.
+\tag{3.14}
+\]
+
+Along a stream path on \(S_r\),
+\[
+\|\dot b\|\le M\|\dot q\|,
+\qquad
+\|\dot J\|\le rH_j^B\|\dot q\|.
+\]
+Thus
+\[
+\|\dot{\mathscr A}\|
+\le320c\left(\frac{k_j^2}{r}+H_j^B\right)\|\dot h\|.
+\]
+The shortest spherical arc between \(h^0\) and \(h\) stays in the neighborhood and has length at most twice their chordal distance. This gives (3.9).
+
+For a parameter path at fixed \(q\), set
+\[
+F=2\|\dot a\|_\infty+\frac54\|\dot b\|.
+\]
+Then
+\[
+\|\dot y\|\le cF,\quad
+|\dot s|\le cF,\quad
+\|\dot p\|\le2cF,
+\]
+and
+\[
+\|\dot C\|
+\le c\left(K\|\dot a\|_\infty+\frac54\|\dot J\|\right).
+\]
+Differentiating (3.11), using
+\(\|\dot P_{p^\perp}\|=\|\dot p\|\), yields
+\[
+\|\dot{\mathscr L}\|
+\le c\left[
+27K\|\dot a\|_\infty
++\frac{125}{8}K\|\dot b\|
++\frac52\|\dot J\|
+\right].
+\]
+Since \(b=B/r\), this implies (3.10). \(\square\)
+
+## Lemma 5 — Positive-epsilon Adam variation **[proved]**
+
+Assume provisionally that all executed transports are bounded by \(\mathcal K\), the neighborhoods (3.4) hold, and the gate total variation is at most \(c\).
+
+Then (2.16)–(2.17) hold.
+
+**Proof.** Begin backpropagation with
+\[
+P_{h_L^\perp}\nabla H_n(h_L),
+\]
+whose norm is at most \(g_n\). At any layer, the backpropagated tangent cotangent has norm at most \(\mathcal K g_n\).
+
+The outer normalization derivative has norm at most \(2\). Therefore the training-loss gradients satisfy
+\[
+\|\nabla_{a_j}\mathcal R\|_2
+\le2Nc\mathcal K g_nQ_j,
+\tag{3.15}
+\]
+\[
+\|\nabla_{W_{a,j}}\mathcal R\|_F
+\le\frac{5}{2\rho}Nc\mathcal K g_n\,r u_j,
+\]
+\[
+\|\nabla_{W_{b,j}}\mathcal R\|_F
+\le\frac{5}{2\rho}Nc\mathcal K g_n\,r p_j.
+\tag{3.16}
+\]
+
+Bias-corrected \(\widehat m_s\) is a convex combination of earlier gradients for every \(0\le\beta_1<1\). Coordinatewise division by
+\(\sqrt{\widehat v_s}+\varepsilon_A\) has Euclidean operator norm at most \(1/\varepsilon_A\).
+
+Thus each update norm is bounded by its learning rate times the corresponding past gradient-norm bound divided by \(\varepsilon_A\). Sum over the \(t\) updates and insert the stated learning-rate bounds. \(\square\)
+
+This is a different estimate from the supplied gradient-free movement cap. It is what makes the new theorem possible.
+
+## Lemma 6 — Stream and lifted-Jacobian changes **[proved]**
+
+Under the same provisional assumptions,
+\[
+\max_{u,i,j}\|h^u_{j,i}-h^0_{j,i}\|
+\le c\mathcal K\zeta\,\overline{\mathsf F},
+\tag{3.17}
+\]
+and
+\[
+\boxed{
+\sum_{j=0}^{L-1}
+\|\mathscr A_j^u(h^u_{j,i})-\mathscr A_j^0(h^0_{j,i})\|
+\le
+\zeta\left(
+\mathcal K\overline{\mathsf F}\,\overline{\mathsf H}
++c\overline{\mathsf E}
+\right).
+}
+\tag{3.18}
+\]
+
+**Proof.** Differentiate an executed stream with respect to interpolation time. Its derivative is the sum of local parameter forcings propagated through the remaining blocks.
+
+The integrated gate forcing in layer \(j\) is at most
+\[
+2cQ_j\operatorname{TV}_2(a_j)
+\le4\kappa_ac^3\zeta Q_j^2.
+\]
+The matrix forcing is at most
+\[
+\frac{5c}{2\rho}r
+\left[
+u_j\operatorname{TV}_F(W_{a,j})
++p_j\operatorname{TV}_F(W_{b,j})
+\right]
+\le
+\frac{25\kappa_W}{4\rho^2}
+c^3\zeta(u_j^2+p_j^2).
+\]
+The total local forcing is therefore at most \(c^3\zeta\mathsf F_j\). Multiply by the provisional transport bound and sum, using \(Lc^3=c\), to obtain (3.17).
+
+For (3.18), split each lift change into a stream change and a parameter change. Equation (3.9) bounds the stream contribution by
+\[
+\sum_j c\mathsf H_j
+(c\mathcal K\zeta\overline{\mathsf F})
+=
+\mathcal K\zeta\overline{\mathsf F}\,\overline{\mathsf H}.
+\]
+Equations (3.6), (3.7), (3.10), and the parameter variation bounds give a parameter contribution at most \(c^3\zeta\mathsf E_j\). Sum over layers. \(\square\)
+
+## Lemma 7 — Product perturbation without inverses **[proved]**
+
+If every interval product of \(A_j^0\) has norm at most \(K_0\ge1\), then
+\[
+\boxed{
+\|A_{m-1}\cdots A_\ell\|
+\le K_0\exp\!\left(
+K_0\sum_{j=\ell}^{m-1}\|A_j-A_j^0\|
+\right).
+}
+\tag{3.19}
+\]
+
+**Proof.** With \(D_j=A_j-A_j^0\), the exact telescoping identity is
+\[
+P_{m\leftarrow\ell}
+=
+P^0_{m\leftarrow\ell}
++\sum_{j=\ell}^{m-1}
+P^0_{m\leftarrow j+1}D_jP_{j\leftarrow\ell}.
+\]
+Hence
+\[
+f_m\le K_0+K_0\sum_{j=\ell}^{m-1}\|D_j\|f_j.
+\]
+Induction gives
+\[
+f_m\le K_0\prod_{j=\ell}^{m-1}(1+K_0\|D_j\|),
+\]
+and \(1+x\le e^x\) finishes the proof. \(\square\)
+
+### Completion of Theorem B
+
+Stop at the first interpolation time when one of the following reaches its boundary:
+
+- transport reaches \(\mathcal K=2K_0\);
+- a stream displacement reaches \(1\);
+- \(r\) times a matrix’s Frobenius displacement reaches \(1\);
+- a gate’s total variation in infinity norm reaches \(c\).
+
+Before this exit, all preceding lemmas apply.
+
+The gate variation satisfies
+\[
+\frac{\max_j\operatorname{TV}_\infty(a_j)}c
+\le
+2\kappa_a\zeta\,c\max_jQ_j
+\le
+2\kappa_a\zeta\sqrt{\overline{Q^2}}
+\le\frac12.
+\]
+The stream displacement is at most \(1/2\) by (2.11).
+
+For the matrices,
+\[
+c^2\max_j u_j\le\overline u,
+\qquad
+c^2\max_j p_j\le\overline p.
+\]
+Thus (2.12) keeps both matrix quantities below \(1/2\).
+
+Finally, Lemmas 1, 6, and 7 imply
+\[
+Z^{\mathrm{data}}
+\le
+K_0\exp\!\left[
+K_0\zeta(
+\mathcal K\overline{\mathsf F}\,\overline{\mathsf H}
++c\overline{\mathsf E})
+\right]
+\le\frac32K_0<2K_0.
+\]
+Continuity excludes every possible first exit. This proves Theorem B. \(\square\)
+
+---
+
+# 4. Initial coordinate delocalization uniformly in depth
+
+This supplies the probabilistic ingredient needed to turn the finite certificate into Theorem A.
+
+## Lemma 8 — Initial coordinate maximum **[proved]**
+
+For \(L\ge16\), every activation in the question satisfies
+\[
+\boxed{
+\Pr\!\left[
+\max_{i,j}\|h^0_j(x_i)\|_\infty
+>
+e\left(
+H_{0,n}
++\sqrt{\frac{2n}{n-1}\log\frac{2Nn}{\delta}}
+\right)
+\right]\le\delta.
+}
+\tag{4.1}
+\]
+
+No input separation is required.
+
+### Proof
+
+For one input, conditional on preceding layers,
+\[
+W_{a,j}h_j\sim N(0,I_n),
+\]
+and its law does not depend on the incoming stream direction. Conditional on the activation vector, multiplication by the fresh \(W_b\) gives an isotropic Gaussian vector. Therefore \(B_j(h_j)\) is isotropic, has norm at most \(r\), and its conditional law is independent of the past.
+
+Put
+\[
+q_j=h_j/r,\qquad s=\frac c{1-c}\le\frac13.
+\]
+Then
+\[
+q_{j+1}=\frac{q_j+s b_j}{\|q_j+s b_j\|},
+\qquad \|b_j\|\le1.
+\]
+Rotational symmetry gives
+\[
+\mathbb E[q_{j+1}\mid\mathcal F_j]=\eta q_j
+\]
+for a deterministic \(\eta\).
+
+For every possible \(b_j\),
+\[
+\left\langle q_j,
+\frac{q_j+s b_j}{\|q_j+s b_j\|}
+\right\rangle
+\ge\sqrt{1-s^2}.
+\]
+Indeed, writing \(a=\langle q,b\rangle\), squaring the inequality reduces to
+\[
+(1+sa)^2-(1-s^2)(1+2sa+s^2\|b\|^2)
+\ge s^2(a+s)^2\ge0.
+\]
+Thus
+\[
+\eta\ge\sqrt{1-s^2},
+\]
+and
+\[
+\log\eta^{-L}
+\le\frac{Ls^2}{2(1-s^2)}
+=\frac1{2(1-2c)}\le1.
+\]
+Consequently \(M_{j,k}=\eta^{-j}h_{j,k}\) is a martingale and \(\eta^{-L}\le e\).
+
+The law of \(h_L\) is invariant under rotations fixing \(h_0\). Conditional on its component along \(h_0\), the orthogonal component is uniformly directed in \(h_0^\perp\).
+
+A uniform unit vector \(U\) in dimension \(d\) satisfies
+\[
+\mathbb E e^{t\langle U,v\rangle}
+\le e^{t^2\|v\|^2/(2d)}.
+\]
+This follows by expanding the exponential and using
+\[
+\mathbb EU_1^{2m}
+=
+\frac{(2m-1)!!}{d(d+2)\cdots(d+2m-2)}
+\le\frac{(2m-1)!!}{d^m}.
+\]
+Therefore
+\[
+\mathbb E e^{\lambda h_{L,k}}
+\le
+\exp\left(
+|\lambda|\,|h_{0,k}|
++\frac{\lambda^2n}{2(n-1)}
+\right).
+\]
+
+Apply the exponential maximal inequality to \(M_{j,k}\) and \(-M_{j,k}\), and optimize \(\lambda\). This yields
+\[
+\Pr\!\left[
+\max_j|h_{j,k}|>e(|h_{0,k}|+x)
+\right]
+\le2e^{-(n-1)x^2/(2n)}.
+\]
+Union over \(Nn\) input-coordinate pairs. \(\square\)
+
+## Lemma 9 — Explicit initial moment envelopes **[proved]**
+
+Define
+\[
+m_p(a)
+=
+p\int_0^\infty x^{p-1}
+\min(1,2a e^{-x^2/2})\,dx.
+\tag{4.2}
+\]
+Then
+\[
+\mathbb E Z_j^p\le m_p(Nn),
+\qquad
+\mathbb E\max_i\|B_j^0(h^0_{j,i})\|_\infty^p
+\le m_p(Nn).
+\tag{4.3}
+\]
+In particular,
+\[
+m_2(a)=2\log(2a)+2.
+\tag{4.4}
+\]
+
+**Proof.** Each initial preactivation is marginally standard Gaussian conditional on the preceding layers. An isotropic vector of radius at most \(\sqrt n\) has coordinate moment generating function bounded by \(e^{t^2/2}\), by the same sphere-moment argument as above. Union bounds and tail integration prove the claims. \(\square\)
+
+For Gaussian operator norms, the standard bounds are
+\[
+\mathbb E\|W\|\le2,\qquad
+\Pr(\|W\|>2+x)\le e^{-nx^2/2}.
+\tag{4.5}
+\]
+These are the square-matrix specialization of the Gaussian singular-value bounds. [case.edu](https://case.edu/artsci/math/szarek/TeX/DavSzaHB.pdf?utm_source=chatgpt.com)
+
+Integration gives the explicit moment bound
+\[
+\|\|W\|\|_{L^p}
+\le
+2+\sqrt{\frac2n}\,\Gamma(1+p/2)^{1/p}.
+\tag{4.6}
+\]
+
+## Corollary 10 — Sizes of the certificate coefficients **[proved]**
+
+Under \(H_{0,n}\le n^{\chi+o(1)}\), uniformly in depth,
+\[
+\overline{\mathsf F}=n^{2\chi+o_{\mathbb P}(1)},\qquad
+\overline{\mathsf H}=n^{o_{\mathbb P}(1)},\qquad
+\overline{\mathsf E}=n^{\chi+o_{\mathbb P}(1)},
+\tag{4.7}
+\]
+\[
+\overline u,\overline p=n^{o_{\mathbb P}(1)},
+\qquad
+\overline{Q^2}=n^{2\chi+o_{\mathbb P}(1)}.
+\tag{4.8}
+\]
+
+**Proof.** Polynomial growth bounds \(k_{1,j},k_{2,j}\) by fixed polynomials in \(Z_j+X_j+1\). These variables have polylogarithmic or uniformly bounded moments by Lemma 9 and (4.6).
+
+The only coordinate-size term is \(Q_j^0\). Lemma 8 and (4.3) bound its moments by \(n^{\chi p+o(1)}\). Inspecting the formulas gives the stated powers.
+
+In \(\mathsf E_j\), the factor \(r\) in \(C_{a,j}\) is canceled by the prefactor \(1/r\), so it introduces no additional width power. Hölder controls products, and Jensen controls depth averages. \(\square\)
+
+---
+
+# 5. ReLU: an explicit activation-switch correction
+
+For ReLU, use the same envelopes with \(k_1=1,k_2=0\). Define
+\[
+T=
+\zeta\left(
+\mathcal K\overline{\mathsf F}
++\frac{5\kappa_W}{2\rho}
+\right),
+\tag{5.1}
+\]
+\[
+I_j(T)=
+\mathbf1\!\left\{
+\min_{i,k}|(W^0_{a,j}h^0_{j,i})_k|
+\le cT(1+X_j+Y_j)
+\right\},
+\]
+and
+\[
+\boxed{
+\mathcal M_L(T)
+=
+\frac{32c}{\rho}
+\sum_{j=0}^{L-1}w_{a,j}w_{b,j}I_j(T).
+}
+\tag{5.2}
+\]
+
+## Theorem C — Finite ReLU certificate **[proved]**
+
+The conclusion of Theorem B holds for ReLU if (2.10)–(2.12) hold and (2.13) is replaced by
+\[
+\boxed{
+K_0\left[
+\zeta(
+\mathcal K\overline{\mathsf F}\,\overline{\mathsf H}
++c\overline{\mathsf E})
++\mathcal M_L(T)
+\right]\le\log\frac32.
+}
+\tag{5.3}
+\]
+
+Use the maximum over all formal allowable derivatives, including \(D_{kk}\in[0,1]\) at a zero preactivation.
+
+### Proof of the switching bound
+
+During the bootstrap,
+\[
+\begin{aligned}
+\|W_a^u h^u-W_a^0h^0\|_\infty
+&\le
+X_j\|h^u-h^0\|
++r\|W_a^u-W_a^0\|_F\\
+&\le
+c\mathcal K\zeta\overline{\mathsf F}X_j
++\frac{5\kappa_W}{2\rho}c^2\zeta w_{b,j}\\
+&\le cT(1+X_j+Y_j).
+\end{aligned}
+\tag{5.4}
+\]
+
+Hence every changed or ambiguous activation derivative is included in \(I_j(T)\).
+
+At fixed weights,
+\[
+\|J_B(h)-J_B(h^0)\|
+\le
+\frac{6U_j^2}{\rho^2r}\|h-h^0\|
++\frac{U_j}{\rho}I_j(T).
+\tag{5.5}
+\]
+The first term comes from the smooth floored normalization; the second comes from the changed ReLU mask.
+
+Likewise, at a fixed stream, the parameter comparison has the smooth terms \(C_{a,j},C_{b,j}\) with \(k_2=0\), plus
+\[
+(U_j/\rho)I_j(T).
+\]
+
+Apply the abstract lift bounds by linearly interpolating their endpoint variables \(b,J,A\). They put coefficients at most \(3c\) and \((5/2)c\), respectively, on these two extra Jacobian terms. Their sum is bounded by the more conservative \(32cU_j/\rho\) used in (5.2).
+
+Thus the lifted-Jacobian budget is bounded by the smooth expression plus \(\mathcal M_L(T)\). Lemma 7 gives (5.3).
+
+### Why the first-exit argument remains valid
+
+ReLU transport need not be continuous in interpolation time. The correct replacement is as follows.
+
+For finite \(n,L,N\), the set of all allowable formal derivative products has compact values and closed graph. The maximum of their norms is upper semicontinuous. At initialization, every executed preactivation is nonzero almost surely, so an initially safe neighborhood exists.
+
+Before the first exit, the executed streams are absolutely continuous and the ReLU chain rule holds almost everywhere. On a zero-level set of an absolutely continuous scalar preactivation, its derivative is zero almost everywhere, so the chain rule remains compatible with allowable derivatives.
+
+The integrated stream and parameter bounds pass to the first exit by continuity. At that point, the deterministic defect estimate applies to **every** allowable derivative and gives
+\[
+Z_*\le\frac32K_0<2K_0.
+\]
+It therefore excludes an upward jump as well as a continuous crossing. The same strict half-radius bounds exclude the other exits. \(\square\)
+
+## Lemma 11 — Weighted Gaussian small-ball bound **[proved]**
+
+Let \(h\in S_r\) be deterministic, and let \(Z=(W_ah)_k\). For \(0\le\delta\le1\),
+\[
+\boxed{
+\mathbb E\left[
+(X_a+1/r)(X_b+1/r)
+\mathbf1_{\{|Z|\le\delta(1+X_a+X_b)\}}
+\right]
+\le C_{\mathrm{sb}}(n)\delta,
+}
+\tag{5.6}
+\]
+where
+\[
+\boxed{
+C_{\mathrm{sb}}(n)
+=
+2\sqrt{\frac2\pi}
+\left[
+5+\frac{
+2[3\sqrt{\pi/2}]^{1/3}
++[2\sqrt{2/\pi}]^{1/3}
+}{\sqrt n}
+\right]^3.
+}
+\tag{5.7}
+\]
+
+In particular \(C_{\mathrm{sb}}(n)<600\) for \(n\ge4\).
+
+### Proof
+
+Put \(q=h/r\) and decompose
+\[
+W_a=M+\frac Zr e_kq^\top.
+\]
+Then \(Z\sim N(0,1)\), independently of \(M\). Let
+\[
+Y=1+\|M\|+X_b.
+\]
+On the event in (5.6),
+\[
+|Z|\le\delta(Y+|Z|/r).
+\]
+Since \(\delta/r\le1/2\),
+\[
+|Z|\le2\delta Y.
+\]
+Also
+\[
+X_a+X_b+\frac2r\le2Y,
+\]
+so AM–GM gives
+\[
+(X_a+1/r)(X_b+1/r)\le Y^2.
+\]
+Using the Gaussian density bound,
+\[
+\mathbb E[Y^2\mathbf1_{\{|Z|\le2\delta Y\}}]
+\le2\sqrt{\frac2\pi}\delta\,\mathbb EY^3.
+\]
+
+From (4.6),
+\[
+\|\|W\|\|_3
+\le2+\frac{[3\sqrt{\pi/2}]^{1/3}}{\sqrt n}.
+\]
+Minkowski and
+\(\mathbb E|Z|^3=2\sqrt{2/\pi}\) give the bracket in (5.7) as an upper bound for \(\|Y\|_3\). \(\square\)
+
+**Numerical evaluations of the explicit constant**, not simulations:
+
+| \(n\) | \(C_{\mathrm{sb}}(n)\) |
+|---:|---:|
+| \(100\) | \(255.185\) |
+| \(1{,}000\) | \(216.106\) |
+| \(10{,}000\) | \(204.636\) |
+
+## Corollary 12 — Uniform-depth switch budget **[proved]**
+
+For deterministic \(T_*\) with \(cT_*\le1\),
+\[
+\boxed{
+\mathbb E\mathcal M_L(T_*)
+\le
+\frac{32C_{\mathrm{sb}}(n)}{\rho}NnT_*.
+}
+\tag{5.8}
+\]
+
+**Proof.** Condition on preceding layers, apply Lemma 11 to each of the \(Nn\) input-row pairs, and union-bound. Then use \(Lc^2=1\). \(\square\)
+
+The threshold \(T\) in the training certificate is random. One must first localize to an event \(T\le T_*\) with deterministic \(T_*\); substituting a random threshold into (5.8) would be invalid.
+
+---
+
+# 6. Completing Theorem A, including the signed sum
+
+First, ReLU needs the initial theorem.
+
+## Lemma 13 — ReLU extension of the supplied initial theorem **[proved]**
+
+The given smooth initial theorem extends to ReLU using the constants evaluated with \(\mu_p\le1\).
+
+**Proof.** Approximate ReLU by smooth functions with derivatives between zero and one. At fixed finite \(n,L,N\), all initial executed ReLU preactivations are nonzero almost surely. The streams and their Jacobians therefore converge under smoothing. The supplied moment estimate is uniform in the smoothing parameter because its derivative-moment bounds are at most one. Apply Fatou to the finite maximum of transport norms. \(\square\)
+
+### Proof of the transport assertion in Theorem A
+
+Fix a requested exponent \(\epsilon>0\). Choose
+\[
+0<a<\min(\epsilon/2,\gamma/8),
+\qquad K_0=n^a.
+\]
+
+Quote the supplied initial bound:
+\[
+\Pr(Z^{\mathrm{data}}_{n,L}(0)>K_0)
+\le NB_q n^{1-2qa}.
+\tag{6.1}
+\]
+Choose a sufficiently large dyadic \(q\).
+
+For the smooth case, Corollary 10 and \(b_n n^{2\chi}\le Cn^{-\gamma}\) imply that all four certificate expressions tend to zero in probability, uniformly in depth. The dominant expression has size
+\[
+b_n K_0^3 n^{2\chi+o_{\mathbb P}(1)}
+\le n^{3a-\gamma+o_{\mathbb P}(1)}.
+\]
+Thus Theorem B applies with probability tending to one, and
+\[
+Z^{\mathrm{data}}\le\frac32n^a<n^\epsilon
+\]
+eventually.
+
+For ReLU, localize additionally to
+\[
+\overline{\mathsf F}\le n^{2\chi+a}
+\]
+and analogous bounds for the other initialized coefficients. Then
+\[
+T\le Cb_n n^{2\chi+3a}=:T_*.
+\]
+By (5.8) and Markov,
+\[
+\Pr(K_0\mathcal M_L(T_*)>\eta)
+\le
+C_{\rho,N,\eta}\,b_n n^{1+2\chi+4a}
+\le C_{\rho,N,\eta}n^{4a-\gamma}.
+\tag{6.2}
+\]
+This tends to zero. Theorem C proves the ReLU transport conclusion. \(\square\)
+
+## Lemma 14 — Energy on the certified event **[proved]**
+
+On the event certified by Theorem B or C,
+\[
+\boxed{
+V_L^{\mathrm{data}}
+\le\frac1L\sum_{j=0}^{L-1}(1+m_j)^2.
+}
+\tag{6.3}
+\]
+
+Consequently it is subpolynomial uniformly in depth. For globally bounded \(\phi'\), including ReLU, it is tight in the asymptotic uniform-depth sense of Theorem A.
+
+**Proof.** Lemma 3 bounds every relevant branch derivative envelope by \(m_j\), throughout the interpolation. Nonnegative interval sums are bounded by the full-depth sum. Apply the initialized moment bounds from Section 4. \(\square\)
+
+The next lemma avoids needing a separate trained martingale theorem for \(S\).
+
+## Lemma 15 — Signed sum from transport and energy, without a global small-block condition **[proved]**
+
+Under the supplied gate and step conditions, write
+\[
+K=\max(1,Z^{\mathrm{data}}_{n,L}),\qquad V=V_L^{\mathrm{data}}.
+\]
+Then
+\[
+\boxed{
+S_L^{\mathrm{data}}
+\le
+(1+256V)\log K
++\bigl(64(1+D_a)^2+16\bigr)V.
+}
+\tag{6.4}
+\]
+
+### Proof of the local reverse estimate
+
+For one block set \(M=\|J_B\|\), \(x=c(1+M)\), and suppose \(x\le1/16\). Write
+\[
+z=v+c(J_B-I)v+c^2e,
+\qquad \|e\|\le D_a(1+M).
+\]
+The cap implies \(D_ac\le1/4\), so
+\[
+\|z\|\ge1-\frac54x.
+\]
+With \(p\) the output unit stream direction,
+\[
+|p\cdot z|\le\frac{25}{4}x.
+\]
+Hence the projection-angle ratio is at most \(7x\), and
+\[
+\log\|P_{p^\perp}z\|\ge\log\|z\|-49x^2.
+\]
+
+The scalar projection onto \(v\), together with
+\(\log(1+y)\ge y-y^2\) for \(|y|\le1/2\), gives
+\[
+\log\|z\|
+\ge
+c(\langle v,J_Bv\rangle-1)
+-\left(D_a+\frac{25}{16}\right)x^2.
+\]
+For the pre-normalization vector \(y\),
+\[
+\log\|y/r\|
+\le
+c(\langle q,b\rangle-1)
++\left(2D_a+\frac{25}{8}\right)x^2.
+\]
+Combining,
+\[
+c\xi
+\le
+\log\|J_Gv\|+
+\left(3D_a+\frac{859}{16}\right)x^2
+\le
+\log\|J_Gv\|+64(1+D_a)^2x^2.
+\tag{6.5}
+\]
+
+### Splitting at large blocks
+
+Call a layer bad when \(x_j=c(1+M_j)>1/16\). Along any allowed interval,
+\[
+\#\{\text{bad layers}\}\le256V,
+\qquad
+\sum_{\text{bad}}c\xi_j\le\sum_{\text{bad}}x_j\le16V.
+\]
+The good layers form at most \(1+256V\) runs. On each run, (6.5) telescopes, and the run’s actual transport is bounded by \(K\). Sum over the runs and bad layers to obtain (6.4). \(\square\)
+
+In the certified theorem \(D_a=1/2\), so the last coefficient is \(160\).
+
+The negative part of \(S\) is controlled by an initial one-block interval:
+\[
+S_L^{\mathrm{data}}\ge-c(1+M_0^0).
+\tag{6.6}
+\]
+The initialized moment bounds control this quantity.
+
+Combining (6.3)–(6.6) with the transport conclusion proves all remaining assertions of Theorem A. In particular, when \(V=O_{\mathbb P}(1)\),
+\[
+(1+256V)\log K=o_{\mathbb P}(\log n),
+\]
+so \(S=o_{\mathbb P}(\log n)\). \(\square\)
+
+---
+
+# 7. Exactly what the engine checks
+
+The proved premise concerns **gradient magnitude relative to epsilon**, and **coordinate concentration**, rather than pairwise separation.
+
+## Proposition 16 — Checkable scalar-readout specialization **[proved]**
+
+Suppose
+\[
+f_n(h)=w_n^\top h+b_n
+\]
+and
+\[
+|\ell'(z)|\le A
+\]
+on
+\[
+[b_n-r\|w_n\|,\ b_n+r\|w_n\|].
+\]
+Then
+\[
+g_n\le A\|w_n\|.
+\tag{7.1}
+\]
+
+If
+\[
+f_n(h)=\frac1n v_n^\top h+b_n,
+\qquad
+\|v_n\|\le C\sqrt n,
+\]
+then
+\[
+g_n\le ACn^{-1/2}.
+\tag{7.2}
+\]
+
+**Proof.**
+\[
+\nabla(\ell\circ f_n)(h)=\ell'(f_n(h))w_n,
+\]
+and tangential projection cannot increase its norm. \(\square\)
+
+For delocalized inputs, fixed positive epsilon, and a smooth activation, (7.2) permits
+\[
+t(n)\le C' n^{1/2-\eta}
+\]
+for any fixed \(\eta>0\). In particular it permits slowly growing \(t\).
+
+For ReLU, the proved switching argument requires the extra \(1/n\). For example, \(g_n=O(n^{-3/2})\) permits the same time scale. Improving that exponent would require a sharper treatment of activation switches.
+
+## Proposition 17 — Separation does not supply the property used here **[proved]**
+
+A normalized Gram lower bound implies separation:
+\[
+C_{ij}=\langle h_i/r,h_j/r\rangle,\quad C\succeq\lambda I
+\quad\Longrightarrow\quad
+\|h_i-h_j\|\ge\sqrt{2\lambda}\,r.
+\]
+But it does not imply coordinate delocalization. The inputs
+\[
+h_i=\sqrt n\,e_i
+\]
+have normalized Gram matrix \(I\) and coordinate maximum \(\sqrt n\).
+
+Conversely, coordinate delocalization permits identical inputs and therefore does not imply separation. \(\square\)
+
+## Proposition 18 — The two proposed hypotheses are independent **[proved]**
+
+Separated inputs impose no condition on Adam epsilon or on the output Hessian. For instance, orthogonal inputs may be paired with \(\varepsilon_A=0\) or
+\[
+H_n(h)=\frac n2h_1^2,
+\]
+whose gradient Lipschitz constant is \(n\).
+
+Conversely, duplicate inputs may be paired with \(\varepsilon_A=1\) and
+\[
+H(h)=h_1^2/2,
+\]
+whose gradient is \(1\)-Lipschitz. \(\square\)
+
+## Proposition 19 — A Lipschitz gradient does not bound its magnitude **[proved]**
+
+For arbitrary \(A_n>0\),
+\[
+H_n(h)=A_n v^\top h,\qquad \|v\|=1,
+\]
+satisfies
+\[
+\operatorname{Lip}(\nabla H_n)=0,\qquad g_n=A_n.
+\tag{7.3}
+\]
+
+Thus the small-gradient premise is not implied by a width-uniform Lipschitz constant.
+
+This observation alone is not a counterexample to target 2; it identifies a distinction the engine must preserve.
+
+## Proposition 20 — Why this does not cover \(\varepsilon_A=0\) **[proved]**
+
+With \(\varepsilon_A=0\), multiplying the loss by a positive scalar does not change Adam’s parameter trajectory, provided the same convention is used at zero gradients.
+
+**Proof.** Inductively, multiplying the loss by \(\lambda>0\) multiplies all gradients and first moments by \(\lambda\), and second moments by \(\lambda^2\). The ratio \(\widehat m/\sqrt{\widehat v}\) is unchanged. \(\square\)
+
+Therefore decreasing the output-gradient magnitude cannot establish the same result for zero-epsilon Adam through this argument.
+
+### Moderate-width interpretation
+
+The finite certificate, rather than the asymptotic exponent alone, is the appropriate statement at \(n=10^2\)–\(10^4\).
+
+**Numerical evaluation:** if \(g_n=n^{-1/2}\) and \(\varepsilon_A=10^{-8}\), then
+\[
+g_n/\varepsilon_A=
+10^7\quad(n=100),\qquad
+10^6\quad(n=10^4).
+\]
+The finite certificate can fail badly in that regime. The theorem should not be advertised as automatically certifying ordinary near-sign Adam at these widths.
+
+The useful engine premise is the actual quantitative bound on \(tNg_n/\varepsilon_A\), together with the initialization inequalities (2.10)–(2.13), or (5.3) for ReLU.
+
+---
+
+# 8. Uniformity as \(\rho\downarrow0\) is false
+
+This part has a complete counterexample even with zero training loss.
+
+## Theorem D — Failure of floor-uniform energy tightness **[proved]**
+
+For every fixed \(n\ge4\) and \(0<\rho\le n^{-1/2}\), an initial ReLU block satisfies
+\[
+\boxed{
+\mathbb EM_\rho^2
+\ge
+\frac{n^{3/2}}{6144\,2^{n-1}\rho}.
+}
+\tag{8.1}
+\]
+
+Consequently \(V_L^{\mathrm{data}}\) is not tight uniformly over admissible depths and \(\rho>0\).
+
+This remains a counterexample with two orthogonal separated inputs, normalized Gram matrix \(I\), \(\varepsilon_A=1\), and constant output loss. Thus it satisfies both proposed extra hypotheses and the small-gradient premise.
+
+### Proof
+
+Rotate one incoming stream to \(h=\sqrt n\,e_1\). Let
+\[
+z_i=(W_ah)_i,
+\]
+and let \(w_k\) be row \(k\) of \(W_a\), \(b_k\) column \(k\) of \(W_b\).
+
+Consider the event
+\[
+0<z_k<\frac{\rho\sqrt n}{2},
+\qquad z_i<0\ (i\ne k),
+\]
+\[
+\frac12\le\|b_k\|\le2,
+\qquad
+\|P_{h^\perp}w_k\|\ge\frac12.
+\tag{8.2}
+\]
+
+There is exactly one active neuron, so
+\[
+F=b_kz_k,\qquad W_bDW_a=b_kw_k^\top.
+\]
+On this event,
+\[
+\|F\|^2/n\le\rho^2,
+\]
+and
+\[
+M_\rho^2
+=
+\frac{\|b_k\|^2\|w_k\|^2}
+{\rho^2+\|F\|^2/n}
+\ge\frac1{32\rho^2}.
+\tag{8.3}
+\]
+
+The standard Gaussian density on \([0,1/2]\) is at least \(1/3\), so the small-positive-preactivation event has probability at least \(\rho\sqrt n/6\). The other signs contribute \(2^{-(n-1)}\).
+
+For \(X=\|b_k\|^2\),
+\[
+\mathbb EX=1,\qquad \mathbb EX^2\le3/2.
+\]
+Paley–Zygmund and Markov give
+\[
+\Pr(1/4\le X\le4)\ge3/8-1/4=1/8.
+\]
+For \(Y=\|P_{h^\perp}w_k\|^2\),
+\[
+\mathbb EY\ge3/4,\qquad \mathbb EY^2\le1,
+\]
+and Cauchy–Schwarz gives
+\[
+\Pr(Y\ge1/4)
+\ge\frac{(\mathbb EY-1/4)^2}{\mathbb EY^2}\ge1/4.
+\]
+
+These factors are independent, and the events for different \(k\) are disjoint. Their union therefore has probability at least
+\[
+\frac{n^{3/2}\rho}{192\,2^{n-1}}.
+\]
+Multiply by (8.3) to obtain (8.1).
+
+At initialization, for a fixed executed input, the \(M_j\) are iid: right-orthogonal invariance of each fresh \(W_{a,j}\) makes their conditional law independent of the incoming stream direction. Their law does not depend on \(c\).
+
+For fixed \(\rho>0\), their moments are finite, and the weak law gives
+\[
+\frac1L\sum_{j=0}^{L-1}(1+M_j)^2
+\longrightarrow\mathbb E(1+M_\rho)^2.
+\]
+Given a threshold \(R\), choose \(\rho\) so that (8.1) exceeds \(2R\), then choose \(L\) sufficiently large, including \(L\ge L_*(\rho)\). The probability that \(V_L^{\mathrm{data}}>R\) can be made arbitrarily close to one. \(\square\)
+
+This is not only an artifact of the upper bound \(M\). On the same event,
+\[
+J_B
+=
+\lambda(F)
+\frac{\rho^2}{\rho^2+\|F\|^2/n}
+b_kw_k^\top,
+\]
+so
+\[
+\|J_B\|\ge M_\rho/2.
+\tag{8.4}
+\]
+
+## Proposition 21 — A sufficient replacement for floor uniformity **[proved]**
+
+If every relevant executed branch satisfies
+\[
+\operatorname{RMS}(F_j^u(h_j^{u,i}))\ge\sigma>0,
+\tag{8.5}
+\]
+then all energy bounds using \(\rho^{-1}\) may instead use \(\sigma^{-1}\), uniformly in \(\rho>0\).
+
+Alternatively,
+\[
+\|J_{F_j}\|\le K\,\operatorname{RMS}(F_j)
+\tag{8.6}
+\]
+implies \(M_j\le K\), and hence
+\[
+V_L^{\mathrm{data}}\le(1+K)^2
+\]
+uniformly in \(\rho\).
+
+**Proof.** Use
+\[
+\lambda(F)\le\operatorname{RMS}(F)^{-1}
+\]
+when the RMS is positive. In (8.6), \(F=0\) also forces \(J_F=0\). \(\square\)
+
+---
+
+# 9. What is established, and what remains open
+
+The proved replacement uses these properties:
+
+| Property | Role in the proof |
+|---|---|
+| Tangential output-gradient bound \(g_n\) | Bounds every backpropagated training cotangent |
+| Positive \(\varepsilon_A\) | Converts that bound into total parameter variation |
+| Initial coordinate maximum \(H_{0,n}\) | Controls amplification through trainable coordinatewise gates |
+| Initial data transport theorem | Supplies the reference product bound |
+| Smooth activation derivatives | Control Jacobian changes in a small neighborhood |
+| Initial ReLU margins | Account for nonsmooth Jacobian changes |
+| Positive branch RMS, if floor uniformity is wanted | Prevents the \(\rho\downarrow0\) obstruction |
+
+The initialization certificate is finite and contains explicit constants. For any deterministic \(K_0\ge1\), it also gives the probability bound
+\[
+\Pr\!\left(Z^{\mathrm{data}}>\frac32K_0\right)
+\le
+NB_q nK_0^{-2q}
++\Pr(\text{the applicable initialization inequalities fail}).
+\tag{9.1}
+\]
+Every quantity in the second event is evaluated before training.
+
+For Lean, the central proof can be separated into:
+
+1. the radial-and-tangent lift and its exact product identity;
+2. the explicit branch and lift derivative inequalities;
+3. Adam’s positive-epsilon total-variation bound;
+4. the finite first-exit argument;
+5. the initial coordinate martingale estimate;
+6. the ReLU weighted small-ball estimate;
+7. the good-run/bad-layer signed-sum lemma.
+
+**The unresolved claims are still the original separation-only theorem, including zero-epsilon Adam, and the theorem from positive epsilon plus a Lipschitz output gradient without an amplitude condition.** The results here do not establish those claims or their negations. What they do establish is a pretraining-checkable positive theorem, including growing training time, for the quantitatively small-gradient regime described above.
