@@ -1137,6 +1137,8 @@ class Primitive:
     def init(self, op: Op, shape: list[int], scale: float, ctx):
         """The stored parameter at init, ``scale`` being its rule's init scale: `draw`n at the base std (1 for unit
         scaling, else the op's base gain) x scale."""
+        if op.param.init_law == "const":
+            return constant_start(op, shape, scale, ctx)
         return draw(op, shape, base_std(op, ctx) * scale, ctx)
 
     def base_gain(self, op: Op, ctx) -> float:
@@ -1471,13 +1473,16 @@ MOVES_COORDINATES = "its output's coordinates are not its input's, which the own
 
 
 def init_value(op: Op, ctx) -> float:
-    """The effective value of a constant-init parameter's entries at init (gains start at their scale; 0 at a zero
-    init), through its parameter map."""
-    value = ctx.init_scale(op)
-    value = None if value is None else value * ctx.multiplier(op)
-    if "parameter_map" in op.attrs:
-        value, _ = mapped_parameter(op.attrs["parameter_map"], value)
-    return 0.0 if value is None else value
+    """A constant-init parameter's effective entry value, through its parameter map."""
+    return init_value_and_derivative(op, ctx)[0]
+
+
+def init_value_and_derivative(op: Op, ctx) -> tuple[float, float]:
+    """The effective entry value and the parameter map's derivative at init."""
+    scale = ctx.init_scale(op)
+    value = 0.0 if scale is None or op.param.zero_init else _base_constant(op) * scale * ctx.multiplier(op)
+    parameter_map = op.attrs.get("parameter_map")
+    return (value, 1.0) if parameter_map is None else mapped_parameter(parameter_map, value)
 
 
 def draw(op: Op, shape, std: float, ctx):
@@ -1525,10 +1530,13 @@ def refuse_unknown_gain(op: Op) -> None:
 
 
 def constant_start(op: Op, shape, scale, ctx):
-    """A constant-param primitive's start: ones times ``scale``, or, under a traced "normal" law, `draw`n at that
-    RMS."""
+    """A scaled constant (ones by default), or a draw under a traced "normal" law."""
     import torch
-    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
+    return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.full(shape, _base_constant(op) * scale)
+
+
+def _base_constant(op: Op) -> float:
+    return op.param.init_constant if op.param.init_law == "const" else 1.0
 
 
 def base_std(op: Op, ctx) -> float:
@@ -1542,7 +1550,10 @@ def base_std(op: Op, ctx) -> float:
 def stored_std(op: Op, ctx) -> float:
     """Entry std of an op's stored parameter at init, from the rules (0: a zero init)."""
     scale = ctx.init_scale(op)
-    return 0.0 if scale is None else base_std(op, ctx) * scale
+    if scale is None or op.param.zero_init:
+        return 0.0
+    base = abs(op.param.init_constant) if op.param.init_law == "const" else base_std(op, ctx)
+    return base * scale
 
 
 def weight_std(op: Op, ctx) -> float:

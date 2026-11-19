@@ -112,6 +112,21 @@ class _Params(torch.nn.ParameterDict):
         return [(k.replace(self.DOT, "."), v) for k, v in super().items()]
 
 
+def initial_parameter(op: Op, ctx: ops.Context) -> torch.Tensor:
+    """The stored init tensor before forward multipliers or views."""
+    shape = [ctx.size(d) if hasattr(d, "name") else d for d in op.attrs.get("parameter_shape", op.param.shape)]
+    scale = ctx.init_scale(op)
+    return torch.zeros(shape) if scale is None or op.param.zero_init else of(op).init(op, shape, scale, ctx)
+
+
+def parameter_for_use(op: Op, stored: torch.Tensor, multiplier: float) -> torch.Tensor:
+    """The parameter as read by one op."""
+    w = stored * multiplier
+    if op.attrs.get("parameter_detached"):
+        w = w.detach()
+    return op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w
+
+
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
                  base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
@@ -419,12 +434,7 @@ class GraphModel(torch.nn.Module):
 
     def _init(self, op: Op) -> torch.nn.Parameter:
         """A parameter at its engine init; a frozen one (`Param.trainable`) does not require gradients."""
-        shape = op.attrs.get("parameter_shape", op.param.shape)
-        shape = [self.shape.size(self.graph, extent.name) if hasattr(extent, "name") else extent
-                 for extent in shape]
-        scale = self._init_scale(op)
-        value = torch.zeros(shape) if scale is None else of(op).init(op, shape, scale, self.ctx)
-        return torch.nn.Parameter(value, requires_grad=op.param.trainable)
+        return torch.nn.Parameter(initial_parameter(op, self.ctx), requires_grad=op.param.trainable)
 
     def initial_params(self) -> dict[str, torch.nn.Parameter]:
         """Every stored parameter at a fresh engine init (`_init`), drawn in graph order from the global RNG; a shared
@@ -571,10 +581,7 @@ class GraphModel(torch.nn.Module):
 
     def used_parameter(self, op: Op, layer: int):
         """The op's parameter at ``layer`` as the op uses it: multiplier x stored, then any parameter map."""
-        w = self.params[self._key(op, layer)] * self.use_multiplier(op)
-        if op.attrs.get("parameter_detached"):
-            w = w.detach()
-        return op.attrs["parameter_map"].apply(w) if "parameter_map" in op.attrs else w
+        return parameter_for_use(op, self.params[self._key(op, layer)], self.use_multiplier(op))
 
     def execute(self, op: Op, xs, layer: int) -> torch.Tensor:
         """``op`` at ``layer`` on inputs ``xs``: its used parameter, its layer's buffers and unit scale."""

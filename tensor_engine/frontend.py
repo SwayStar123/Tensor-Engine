@@ -3335,6 +3335,9 @@ class _Builder:
                 self.hide(name, f"internal to the lowering of {node}", tuple(
                     q for q in ("forward", "grad", "delta") if (q, name) not in self.traced.unobservable))
         self.hide_shared_layout_grads()
+        for name, param in self.g.params.items():
+            if param.init_law == "const":
+                param.init_constant = self.traced.base_init[name][1]
         uses = {name: [op for op in self.g.ops if op.param is param]
                 for name, param in self.g.params.items()}
         detached_only = {name for name, ops in uses.items()

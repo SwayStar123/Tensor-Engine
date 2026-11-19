@@ -98,18 +98,25 @@ def _shifted_read(shift, values="sigmoid"):
     return g
 
 
-def _written(whole, gate_fn="sigmoid", streams="n", through=None, random_bias=False, between=None, sharp=None):
+def _written(whole, gate_fn="sigmoid", streams="n", through=None, random_bias=False, between=None, sharp=None,
+             gain=None):
     """Gates times a branch, written into the streams and normalised over the streams and features (``whole``) or per
     stream: the write gates' gradient is orthogonal to the gates (whole) or zero (per stream); the normalisation's
     statistic varies per use with the gates. ``through(g, write, embedding)``: an op between the write and the norm;
-    ``sharp``: a fixed factor on the gates' pre-activation."""
+    ``sharp``: a fixed factor on the gates' pre-activation. ``gain``: a learned scalar's base init before the bias."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim(streams)
     e = g.linear(g.input("tokens", vocab), d, "embed")
     if gate_fn is None:
         gate = g.offset(g.linear(e, (n,), "W_post"), "shift", value=0.5)
     else:
-        z = g.bias(g.linear(e, (n,), "W_post"), "S_post", zero_init=not random_bias)
+        z = g.linear(e, (n,), "W_post")
+        if gain is not None:
+            g.init_laws["alpha"] = "const"
+            z = g.gain(z, "alpha", dims=())
+            z.producer.param.init_constant = gain
+            z.producer.attrs["parameter_shape"] = (1,)
+        z = g.bias(z, "S_post", zero_init=not random_bias)
         if sharp is not None:
             z = g.scale(z, ONE, name="sharp", base_factor=sharp)
         gate = g.act(z, gate_fn, name="C")
@@ -345,7 +352,8 @@ CASES = {
     "written_relu": (lambda: _written(True, "relu"), BASE, {}),
     "written_relu_scaled": (lambda: _written(True, "relu", between=lambda g, x: g.scale(x, name="s")), BASE, {}),
     "written_shifted_gaussian": (lambda: _written(True, None), BASE, {}),
-    "written_tanh_biased": (lambda: _written(True, "tanh", random_bias=True), BASE, {}),
+    "written_gained": (lambda: _written(True, gain=0.25), BASE, {}),
+    "written_random_bias": (lambda: _written(True, random_bias=True), BASE, {}),
     "relu_read": (lambda: _read_through("relu"), BASE, {}),
     "lin_read": (lambda: _zero_mean_read(), BASE, {}),
     "tanh_read": (lambda: _zero_mean_read("tanh"), BASE, {}),
@@ -782,13 +790,12 @@ RADIAL = r"orthogonality.* is not derived"
 DERIVED_GATED = ("written_whole", "written_two", "shifted_read_tanh", "bias_before_norm", "mixed_biased_written",
                  "gated_experts")
 # factors that can vanish or change sign (zero-mean, tanh, relu, shifted Gaussian gates; copies of a fixed-size
-# Gaussian value along growing heads), a gate bias drawn at init (shared by every use), and refusals of the rules
-# after the latent (a radial share not derived, or lost along a shifted read: `Stat.oblique`; an atom)
+# Gaussian value along growing heads), and refusals of the rules after the latent (a radial share not derived, or
+# lost along a shifted read: `Stat.oblique`; an atom)
 REFUSED_GATED = {**{case: POSITIVE for case in ("written_tanh", "written_tanh_two", "written_relu",
                                                 "written_relu_scaled", "written_shifted_gaussian", "tanh_read",
                                                 "lin_read", "gqa_growing", "parallel_block",
                                                 *(f"written_tanh_{op}" for op in THROUGH))},
-                 "written_tanh_biased": "a parameter of nonzero init acting on the latent's values",
                  **{case: RADIAL for case in ("written_per_stream", "gelu_read", "nested_sum", "nested_sum_negative",
                                               "shifted_read", "shifted_read_negative")},
                  "relu_read": r"its entries have an atom"}
@@ -808,11 +815,25 @@ def test_a_statistic_of_positive_per_use_factors_is_derived_from_the_latent(case
 @pytest.mark.parametrize("case", REFUSED_GATED)
 def test_a_statistic_of_per_use_factors_outside_the_latent_is_refused(case):
     """Gates that can vanish or change sign let the conditioned statistic reach 0 (its inverse moments are not
-    bounded); a bias drawn at init is shared by every use, not part of the per-use latent; elsewhere a rule after the
-    latent refuses its own reading."""
+    bounded); elsewhere a rule after the latent refuses its own reading."""
     for name in ("sgd", "adam"):
         with pytest.raises(UnsupportedFirstStepError, match=REFUSED_GATED[case]):
             _predict(case, name)
+
+
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_a_constant_init_gate_gain_matches_the_executed_step(name):
+    predicted = _predict("written_gained", name)
+    assert LATENT_QUADRATURE in predicted.stated
+    assert predicted.forward["alpha"][0].rms == pytest.approx(0.25 * predicted.forward["W_post"][0].rms)
+    assert _measured("written_gained", name)[("alpha", 0)].mean() > 0
+    assert _misses("written_gained", name, predicted) == []
+
+
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_a_random_parameter_on_latent_values_is_refused(name):
+    with pytest.raises(UnsupportedFirstStepError, match="a random draw shared by every use"):
+        _predict("written_random_bias", name)
 
 
 @pytest.mark.parametrize("name", ["sgd", "adam"])

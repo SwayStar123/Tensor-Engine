@@ -25,7 +25,7 @@ from .assumptions import Stated
 from .errors import FirstStepRefused
 from .gaussian_quadrature import normal_stream
 from .step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, Column, GradientLaw, Stat, StepContext, StepRule,
-                             _unit_diagonal)
+                             _unit_diagonal, dense_columns, scaled)
 from .use_kernels import Block, Coherence, Uses
 
 LATENT_QUADRATURE = Stated(
@@ -39,8 +39,10 @@ LATENT_QUADRATURE = Stated(
     "conditioned statistic's inverse moments finite (not proved); a source's shared part is its input's "
     "across-sequence use correlation, the within-sequence excess read as per-use (unbounded approximation); a value's "
     "use correlation is m^2 + (1 - m^2) u for its entries' mean ratio m and fluctuation correlation u, exact for "
-    "exchangeable entries, not bounded otherwise; given the common draw the uses' energies are Gamma-matched, one-hot "
-    "columns read at the draws' mean, and the function-space factors of the uses' coherence averaged over the draws "
+    "exchangeable entries, not bounded otherwise; broadcast parameter gradients contract the feature covariance "
+    "within a use and retain the primitive's across-use coherence; given the common draw the uses' energies are "
+    "Gamma-matched, one-hot columns read at the draws' mean, and the function-space factors of the uses' coherence "
+    "averaged over the draws "
     "weighted by their gradient energy at the mixed step (`ParamStep.drawn`: their covariance with the energies' "
     "mixing not carried), none of these errors bounded")
 REPLICAS, POINTS, MAX_POINTS = 8, 8, 64      # scramblings, and the groups of each, doubled up to the most
@@ -127,45 +129,82 @@ class Latent:
         import torch
 
         from .primitives import of
-        from .primitives.base import UnsupportedFirstStepError
+        from .primitives.base import POSITION_WISE, UnsupportedFirstStepError, unknown_value
+        from .torch_model import initial_parameter, parameter_for_use
         ctx = sc.ctx
+        primitive = of(op)
         w = None
         if op.param is not None:
-            if not op.param.zero_init:
-                raise UnsupportedFirstStepError(op.kind, op, "a parameter of nonzero init acting on the latent's "
-                                                "values: a draw is shared by every use, a constant init not executed")
-            w = torch.zeros(tuple(ctx.size(d) for d in op.param.shape), dtype=torch.float64)
+            first = ctx.init_op(op) if ctx.init_op is not None else op
+            if unknown := unknown_value(first):
+                raise UnsupportedFirstStepError(op.kind, op, f"a parameter acting on the latent's values has a "
+                                                f"{unknown} shared by every use, outside the conditioned latent")
+            stored = initial_parameter(first, ctx).double()
+            multiplier = ctx.multiplier(op)
+            w = parameter_for_use(op, stored, multiplier)
         shapes = [tuple(ctx.size(d) for d in t.dims) for t in op.inputs]
         values = [torch.tensor(x.value, dtype=torch.float64).reshape(1, 1, *s) for x, s in zip(xs, shapes)]
 
-        def run(inputs, at=ctx):
-            return factor * of(op).run(op, inputs, w, at).reshape(len(inputs[0]), -1)
-        value = run(values)[0].numpy()
+        def run(inputs, at=ctx, weight=w):
+            return primitive.run(op, inputs, weight, at).reshape(len(inputs[0]), -1)
+        raw = run(values)[0].numpy()
+        value = factor * raw
 
         def jacobians(at):
             found = []
             for k in range(len(xs)):        # one batch row per output entry, a unit cotangent on each
                 batched = [v.expand(len(value), *v.shape[1:]).clone().requires_grad_(i == k)
                            for i, v in enumerate(values)]
-                (grad,) = torch.autograd.grad(run(batched, at), batched[k], torch.eye(len(value), dtype=torch.float64))
+                eye = torch.eye(len(value), dtype=torch.float64)
+                (grad,) = torch.autograd.grad(run(batched, at), batched[k], factor * eye)
                 found.append(grad.reshape(len(value), -1).numpy())
             return found
         regularised = "eps" in op.attrs and ctx.numeric(op, "eps") != 0
         free = replace(ctx, constant=lambda o, attribute: 0.0 if attribute == "eps" else ctx.numeric(o, attribute))
         pairs = list(zip(jacobians(ctx), jacobians(free) if regularised else [None] * len(xs)))
-        rule = of(op).first_step(op, xs, None, sc) if op.param is not None else None     # its parameter's law
+        stat = valued(value, _fluctuating(op, xs), sc, op.output.dims)
+        gradient = None
+        if op.param is not None and not op.attrs.get("parameter_detached"):
+            y = float(np.sqrt(np.mean(raw ** 2))), stat.rho
+            gradient = primitive.first_step(op, xs, y, sc).gradient
+            if (gradient is not None and primitive.position_map(op) == POSITION_WISE and not op.param.is_matrix
+                    and stored.numel() != len(value)):
+                def output(weight):
+                    return run(values, weight=parameter_for_use(op, weight, multiplier))[0]
+                jacobian = torch.autograd.functional.jacobian(output, stored).reshape(len(value), -1).numpy()
+                gradient = _broadcast_gradient(op, gradient, jacobian, sc)
 
         def backward(g: Stat) -> tuple[Stat, ...]:
-            if g.along is None or g.along.mean != 0.0:
-                raise UnsupportedFirstStepError(op.kind, op, "a cotangent on the latent's values whose covariance over "
-                                                "their entries is not derived, or of nonzero mean")
-            cotangent = g.along.second(len(value))
-            if g.profile is not None:
-                scale = np.sqrt(g.profile)
-                cotangent = scale[:, None] * cotangent * scale[None, :]
+            cotangent = _cotangent(op, g, len(value))
             return tuple(_through(g, cotangent, j, _vanishing(op, cotangent, j, j0)) for j, j0 in pairs)
-        return (StepRule(backward, gradient=None if rule is None else rule.gradient, structured=True),
-                valued(value, _fluctuating(op, xs), sc, op.output.dims))
+        return StepRule(backward, gradient=None if gradient is None else lambda g: gradient(scaled(g, factor)),
+                        structured=True), stat
+
+
+def _cotangent(op, g: Stat, size: int) -> np.ndarray:
+    from .primitives.base import UnsupportedFirstStepError
+    if g.along is None or g.along.mean != 0.0:
+        raise UnsupportedFirstStepError(op.kind, op, "a cotangent on the latent's values whose covariance over "
+                                        "their entries is not derived, or of nonzero mean")
+    cotangent = g.along.second(size)
+    if g.profile is not None:
+        scale = np.sqrt(g.profile)
+        cotangent = scale[:, None] * cotangent * scale[None, :]
+    return cotangent
+
+
+def _broadcast_gradient(op, gradient, jacobian: np.ndarray, sc: StepContext):
+    """One cotangent per stored entry per use, summing the copies with their conditioned covariance."""
+    def law(g: Stat) -> GradientLaw:
+        base = gradient(replace(g, profile=None))
+        x = replace(base.x, abs_mean=base.x.rms, kurt=1.0)
+        uses = sc.uses(op, x)
+        # The executor's parameter Jacobian already includes the forward multiplier and the input.
+        j = jacobian / (abs(base.multiplier) * x.rms or 1.0)
+        cotangent = _cotangent(op, g, len(j))
+        delta = _through(g, cotangent, j, _vanishing(op, cotangent, j, None))
+        return replace(base, delta=delta, x=x, uses=uses, columns=dense_columns(1, uses, x))
+    return law
 
 
 def _fluctuating(op, xs: Sequence[Stat]) -> Stat:

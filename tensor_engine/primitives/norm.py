@@ -24,8 +24,8 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from .base import (ANY, FEATURES, MAPS, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
                    GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError, backward_sum,
-                   constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain, rescaled,
-                   unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+                   constant_start, gradient_formed, init_value, init_value_and_derivative, passes,
+                   refuse_unknown_gain, rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -512,12 +512,7 @@ class Norm(Primitive):
         else:
             denominator = n * ms + eps if kind == "l2" else ms + eps
             attenuation = math.sqrt(ms / denominator) if ms else 0.0
-        parameter_gain = ctx.init_scale(op) if op.param is not None else 1.0
-        if parameter_gain is not None and op.param is not None:
-            parameter_gain *= ctx.multiplier(op)
-        if op.param is not None and "parameter_map" in op.attrs:
-            parameter_gain, _ = mapped_parameter(op.attrs["parameter_map"], parameter_gain)
-        parameter_gain = 0.0 if parameter_gain is None else parameter_gain
+        parameter_gain = init_value(op, ctx) if op.param is not None else 1.0
         gain = attenuation * abs(parameter_gain * op.attrs.get("constant_gain", 1.0))
         return gain, xs[0][1]
 
@@ -541,13 +536,7 @@ class Norm(Primitive):
         ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if kind == "layer" else x.rms ** 2
         r = ms / (ms + eps)
         fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
-        parameter_map = op.attrs.get("parameter_map")
-        init_gain = ctx.init_scale(op) if op.param is not None else 1.0
-        if init_gain is not None and op.param is not None:
-            init_gain *= ctx.multiplier(op)
-        init_gain = 0.0 if init_gain is None else init_gain
-        mapped_gain, map_derivative = (mapped_parameter(parameter_map, init_gain)
-                                       if parameter_map is not None else (init_gain, 1.0))
+        mapped_gain, map_derivative = init_value_and_derivative(op, ctx) if op.param is not None else (1.0, 1.0)
         mapped_gain = abs(mapped_gain)
         # one statistic per position divides every entry alike, keeping the correlation along fixed axes it reduces
         # over; LayerNorm's centring removes the mean (of independent entries: they stay so; a correlation about a
