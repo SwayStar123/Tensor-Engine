@@ -26,7 +26,7 @@
  "tests/test_frontier_replicas.py": 0.8,
  "tests/test_frontier_replicas_deepseek_v41_muon.py": 1.6,
  "tests/test_frontier_replicas_deepseek_v4_adam.py": 3.1,
- "tests/test_frontier_replicas_kimi_k3.py": 15.5,
+ "tests/test_frontier_replicas_kimi_k3.py": 8.9,
  "tests/test_hdit_jupiter.py": 4.6,
  "tests/test_hf_transfer.py": 0.7,
  "tests/test_lint.py": 1.0,
