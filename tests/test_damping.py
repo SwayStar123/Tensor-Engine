@@ -3,15 +3,17 @@ from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import replace
 from fractions import Fraction
+from importlib import import_module
+from pkgutil import walk_packages
 from types import SimpleNamespace
 
 import pytest
 import torch
 
+import tensor_engine
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
                            Grafted, Kronecker, Rotated, Sphere, derive_for, exponents, fixpoint, provenance, solve,
                            step_damping)
-from tensor_engine import _parametric_affine, lp
 from tensor_engine.solve import evaluate_resolved
 from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION,
                                       NESTED_BUILT_SHARE, Propagation, nested_share)
@@ -143,6 +145,7 @@ def test_stream_memo_replays_refusal_type_message_and_witnesses(kind, witnesses,
     assert memo.hits == 1
 
 
+@exponents.unmetered()
 def test_stream_memo_replays_only_when_its_search_steps_fit(monkeypatch):
     """At the exact allowance a hit charges the recorded steps. A repeat with no allowance solves fresh."""
     system = {"x": Mono.of(width=1).max(Mono.of(depth=1))}
@@ -181,15 +184,59 @@ def test_stream_memo_replays_only_when_its_search_steps_fit(monkeypatch):
 
 
 def test_stream_memo_accounts_for_solver_context():
-    """Audit the ContextVars handled by `scale_context_key`, `_memo_key` and the replay bypasses."""
+    """Classify every module-level ContextVar in Tensor Engine for exact stream replay."""
+    # The fixed-point solver receives the formed equations and uses scale arithmetic and cell feasibility.
     audited = {
-        exponents: {"_BUDGET", "_EXACT", "_FREE", "_FREE_BUDGET", "_MAX_HOOK", "_MESSAGE", "_STEPS", "_SWEPT"},
-        fixpoint: {"_BOUNDED", "_SOLVES"},
-        _parametric_affine: {"_feasibility_cache", "_work_budget"},
-        lp: set(),
+        "_parametric_affine._feasibility_cache": "`mutable_lp_state_active` bypasses an enclosing feasibility cache.",
+        "_parametric_affine._work_budget": "`mutable_lp_state_active` bypasses an active LP work budget.",
+        "claims.core._ATTRIBUTION": "`rule_memo._live` bypasses an active claim attribution recorder.",
+        "claims.core._COMPUTED": "The solver evaluates no claims. `Logs` forwards recorded claim computations.",
+        "claims.core._GRADIENT_OF": "The solver calls no backward rules or `read_under`.",
+        "claims.core._READS": "The solver reads no claims. `Logs.replayable` checks the claim-read scope.",
+        "claims.core._REGIMES": "`rule_memo._live` bypasses backward regimes. `Logs` handles change regimes.",
+        "claims.core._SHIFT": "`rule_memo._live` bypasses active claim shifts.",
+        "claims.core._USED": "The solver reads no claims. `Logs` forwards recorded claim uses.",
+        "exchange.exchange_orders": "Alias of `solve.exchange_orders`, used for exchange re-derivations.",
+        "exponents._BUDGET": "`scale_context_key` keys the monomial budget.",
+        "exponents._EXACT": "`scale_context_key` keys exact arithmetic mode.",
+        "exponents._FREE": "`scale_context_key` keys the free axes.",
+        "exponents._FREE_BUDGET": "`scale_context_key` keys the free-axis budget mode.",
+        "exponents._MAX_HOOK": "`rule_memo._live` bypasses an active max hook.",
+        "exponents._MESSAGE": "`scale_context_key` keys message mode.",
+        "exponents._STEPS": "`scale_context_key` keys the budget message. Replay checks and charges the allowance.",
+        "exponents._SWEPT": "`scale_context_key` keys the swept axes.",
+        "fixpoint._BOUNDED": "`_memo_key` keys bounded mode. `_stream_solve` replays the appended notes.",
+        "fixpoint._SOLVES": "`_stream_solve` selects the memo or bypasses it when the scope is absent.",
+        "parametric_explore._work_budget": "Alias of the LP work budget checked by `mutable_lp_state_active`.",
+        "primitives.base._VISIBLE": "The solver walks no producer graph to compute visible keys.",
+        "provenance._CEILINGS": "The solver reads no built shares or their ratio ceilings.",
+        "provenance._memo": "The solver reads no graph provenance or initialization zero set.",
+        "rule_memo._MEMO": "The solver calls no forward or delta rules.",
+        "rule_memo._ONCE": "`_stream_solve` calls its own `OnceMemo` directly. The solver never calls `once`.",
+        "rule_memo._POOL": "The solver does no interning of rule terms or logs through `_pooled`.",
+        "rule_memo._TOKENS": "The solver never calls `token` to intern derivation assumptions.",
+        "solve._PROBE": "The solver opens no crossover probe scopes for rule evaluation.",
+        "solve._branch_requests": "The solver never runs the axis desiderata search that records branch requests.",
+        "solve._formal_axes": "The solver calls no formal build guards or `_proof`.",
+        "solve._gradient_evaluators": "The solver neither evaluates graph gradients nor verifies their certificates.",
+        "solve._row_log": "The solver builds no graph-derived rows or rule logs.",
+        "solve._solve_certificates": "Cell feasibility uses `lp` directly, outside the derivation certificate machinery.",
+        "solve._solve_log": "The solver never calls the logged lexicographic axis solver.",
+        "solve._solve_memo": "The solver never calls the memoized derivation build or axis solver.",
+        "solve.exchange_orders": "The solver does no averaging or selection of exchange orders in `_order_choices`.",
+        "solve.probing": "The solver neither runs `_order_choices` probes nor logs their axis solves.",
+        "torch_ops._chooser": "The solver executes no Torch top-k routing or selection.",
+        "tp.series._WINDOW": "The solver uses scales and exact LPs without computing truncated series.",
     }
-    for module, names in audited.items():
-        assert {name for name, value in vars(module).items() if isinstance(value, ContextVar)} == names, module.__name__
+    prefix = f"{tensor_engine.__name__}."
+    modules = [tensor_engine.__name__, *(info.name for info in walk_packages(tensor_engine.__path__, prefix))]
+    observed = {
+        f"{module}.{name}".removeprefix(prefix)
+        for module in modules
+        for name, value in vars(import_module(module)).items()
+        if isinstance(value, ContextVar)
+    }
+    assert observed == set(audited)
 
 
 def test_retained_attention_gradient_damps_the_first_step_only():
