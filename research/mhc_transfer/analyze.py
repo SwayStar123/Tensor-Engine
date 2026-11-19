@@ -104,11 +104,14 @@ def optima(rows, study, arm, axis, key="val"):
     for s in sizes:
         w, d = (W0, s) if axis == "depth" else (s, L0)
         own = cell_rows(rows, study, arm, w, d)
-        if not own:
+        if len({r[COORD[study]] for r in own}) < 3:        # a factor scan's k = 0 runs alone are not a cell
             continue
         mean_opt[s] = fit_optimum(curve(own, key, study))
         for seed in seeds:
-            o, flag = fit_optimum(curve([r for r in own if r["seed"] == seed], key, study))
+            mine = [r for r in own if r["seed"] == seed]
+            if not mine:
+                continue
+            o, flag = fit_optimum(curve(mine, key, study))
             per_seed.append((s, seed, o))
             flags += [f"{axis}{s}s{seed}:{flag}"] if flag else []
     return per_seed, mean_opt, flags
@@ -169,7 +172,8 @@ def exponent_report(rows, key):
         b, se = fit
         seeds = CONTROL_SEEDS if study == "control" else SEEDS
         seed_slopes = [ols([math.log2(s / L0) for s, s2, _ in per_seed if s2 == q],
-                           [o for _, s2, o in per_seed if s2 == q])[0] for q in seeds]
+                           [o for _, s2, o in per_seed if s2 == q])[0] for q in seeds
+                       if len({s for s, s2, _ in per_seed if s2 == q}) > 2]
         m = DECLARED[study] + b
         opts = " ".join(f"{s}:{o:+.2f}{'(' + f + ')' if f else ''}" for s, (o, f) in mean_opt.items())
         print(f"| {study} | {DECLARED[study]:+g} | {b:+.3f} | {se:.3f} | {m:+.3f} | {PREDICTED[study]:+g} | "
