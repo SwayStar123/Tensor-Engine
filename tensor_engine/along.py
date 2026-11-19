@@ -18,7 +18,7 @@ class Along:
     has mean ``mean`` (E y / RMS; None: not derived) and the fluctuations covariance ``cov`` (None: independent,
     (1 - mean^2) I), the same at every coordinate of its other feature axes, along which entries are independent. At
     two uses the fluctuations are read as correlated by the tensor's fluctuation use correlation (`fluctuation`),
-    separable from ``cov``: exact for copies of one tensor and for independent entries."""
+    separable from ``cov``: exact for copies of one tensor and for independent entries, with lost moments read per use."""
     mean: float | None = None
     cov: np.ndarray | None = field(default=None, compare=False)
 

@@ -9,7 +9,7 @@ import numpy as np
 
 from .. import lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
-                           RANDOM_FORWARD_INDEPENDENCE,
+                           RANDOM_FORWARD_INDEPENDENCE, Stated,
                            TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
@@ -29,6 +29,12 @@ from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulati
                    weight_std)
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
+
+
+FIXED_OUTPUT_PROBES = Stated(
+    "fixed-output linear probes",
+    "The growing input gradient of a fixed-output linear map uses independent probes, omitting constraints imposed "
+    "on the output cotangent, such as orthogonality to a normalised output.")
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
@@ -645,8 +651,12 @@ class Linear(Primitive):
         stored = stored_std(op, ctx)
         copies = ctx.numel(op.inputs[0].dims) // fan_in          # the uncontracted (prefix) coordinates
         fixed_output = not any(d.size.powers for d in op.output.dims)
-        carries_rows = not fixed_dims(summed_side(op)) and not fixed_dims(p.out_dims)
+        carries_rows = bool(summed_side(op) and p.out_dims and not fixed_dims(summed_side(op))
+                            and not fixed_dims(p.out_dims))
         fixed_rows = fixed_size(op.inputs[0].dims, ctx)
+        independent = ctx.init_law == InitLaw.GAUSSIAN and measurable.independent_of_weight(sc.facts, op)
+        # On a fresh map, adjointness gives alpha = s_y sqrt(fan_out) / (s_x sqrt(fan_in)).
+        alpha2 = factor ** 2 * sigma ** 2 * rows
 
         def backward(g):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
@@ -655,13 +665,18 @@ class Linear(Primitive):
                 return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None, along=INDEPENDENT,
                                 lost=lost.Lost()),)
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
-            mixed = mixed_gaussian(sc, op.inputs[0], g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in,
-                                   orthogonal_rows)
+            mixed = mixed_gaussian(sc, op.inputs[0], g, alpha2 * g.rms ** 2, fan_in, orthogonal_rows)
             if fixed_output:
                 mixed = replace(mixed, lost=lost.Lost())
+                if any(d.size.powers for d in op.inputs[0].dims) and sc.reads(op.inputs[0], mixed):
+                    sc.state(FIXED_OUTPUT_PROBES)
             elif carries_rows:
-                # A fresh W sends W.T y back to x's span with the same factor as the base RMS.
-                mixed = replace(mixed, along=g.along, lost=g.lost if lost.supported(fixed_rows) else None)
+                if independent and not p.tied:
+                    # The overlap and base RMS scale alike for probes independent of W.
+                    moments = g.lost if g.lost is None or not g.lost.own_only else None
+                    mixed = replace(mixed, along=g.along, lost=moments if lost.supported(fixed_rows) else None)
+                elif p.tied and g.lost is not None and not g.lost.empty:
+                    mixed = replace(mixed, lost_reason="a tied linear weight can enter later probes")
             if sc.reads(op.inputs[0], mixed):
                 sc.state(BACKWARD_CLT_CONSTANT)
             if g.profile is None:
@@ -688,7 +703,6 @@ class Linear(Primitive):
         # given a summed input row of fixed mean square (one-hot, normalised), a Gaussian weight independent of it gives
         # i.i.d. Gaussian outputs of one variance
         fixed = selects or (isinstance(x.row, frozenset) and x.row <= set(summed_side(op)))
-        independent = ctx.init_law == InitLaw.GAUSSIAN and measurable.independent_of_weight(sc.facts, op)
         # given a summed row of i.i.d. Gaussian entries, the same outputs of a variance its mean square scales
         scaled_rows = (not fixed and x.row == GAUSSIAN_ROWS and set(op.inputs[0].dims) <= set(summed_side(op))
                        and independent)

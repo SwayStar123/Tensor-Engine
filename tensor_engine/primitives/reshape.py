@@ -518,13 +518,21 @@ class Reshape(Gather, Primitive):
         from dataclasses import replace
 
         from .. import lost
-        from ..along import INDEPENDENT, structured
+        from ..along import structured
         from ..step_constants import GAUSSIAN_ROWS, StepRule, restrict_gradient, with_profile
         from ..use_kernels import Uses
         source = xs[0]
         moved = {"order", "physical_shape", "physical_identity"} & set(op.attrs)     # `run` reads these first
         kept = None if moved else self._kept_features(op, sc)
         order = self._lost_order(op, sc.ctx) if kept is None else None
+
+        def along(a, permutation):
+            if permutation is None:
+                return None if structured(a) else a
+            return replace(a, cov=a.cov[np.ix_(permutation, permutation)]) if a is not None and a.cov is not None else a
+
+        forward_order = None if order is None else np.argsort(order)
+        value = None if source.value is None or forward_order is None else source.value[forward_order]
 
         def features(g):
             if kept is None:
@@ -533,19 +541,18 @@ class Reshape(Gather, Primitive):
                                                 "features is not derived")
                 moments = lost.unmapped(g.lost)
                 if g.lost is not None and not g.lost.empty and order is not None:
-                    moments = lost.transformed(g.lost, len(order), lambda a: a[np.ix_(order, order, order, order)])
-                return replace(g, lost=moments)
+                    permutation = (np.arange(len(order)) == order[:, None]).astype(float)
+                    moments = lost.mapped(g.lost, permutation, permutation, own=True)
+                return replace(g, along=along(g.along, order), lost=moments)
             if g.score_rows is not None:
                 raise self._unsupported(op, "a score gradient's row moments under a feature selection")
             ms = np.zeros(kept.size)        # the scatter: n ms(input) = m ms(output) (claims.RESHAPE_BACKWARD_SCATTER)
             ms[kept] = 1.0 if g.profile is None else g.profile
-            return with_profile(g, ms)
+            return with_profile(replace(g, along=along(g.along, None), lost=lost.unmapped(g.lost)), ms)
         if "position_index" not in op.attrs:
             # Selection and regrouping preserve i.i.d. rows, but do not carry a fixed statistic's groups.
-            def backward(g):
-                return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
-            return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, inherit=True, structured=True,
-                            along=None if structured(source.along) else source.along,
+            return StepRule(lambda g: (features(g),), abs_mean=source.abs, kurt=source.kurt, inherit=True,
+                            structured=True, along=along(source.along, forward_order), value=value,
                             row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
         axis, index = op.attrs["position_index"]
         if axis != 1:
@@ -567,11 +574,10 @@ class Reshape(Gather, Primitive):
         def backward(g):
             # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
             out = restrict_gradient(sc, features(g), lambda m: selection.T @ m @ selection, source.positions)
-            return (replace(out, along=None if structured(g.along) else INDEPENDENT,
-                            lost=out.lost if len(set(selected)) == len(selected) else lost.unmapped(out.lost)),)
+            return (replace(out, lost=out.lost if len(set(selected)) == len(selected) else lost.unmapped(out.lost)),)
         return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
                         positions=len(selected), rms=source.rms * math.sqrt(scale), structured=True,
-                        along=None if structured(source.along) else source.along)
+                        along=along(source.along, forward_order))
 
     def _lost_order(self, op, ctx):
         """Output row indices in input order, for a regroup or axis permutation preserving row spans."""

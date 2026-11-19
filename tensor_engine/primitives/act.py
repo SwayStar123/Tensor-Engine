@@ -435,12 +435,13 @@ class Act(Primitive):
             # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
             # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2); the correlation of two uses' gradients is multiplied by that of
             # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
-            # For one row the homogeneous identity x f'(x) = f(x) cancels the RMS factors.
             moments = unmapped(g.lost)
-            if g.lost is not None and not g.lost.empty and (
-                    activation.preserves_values or activation.scale == "homogeneous"
-                    and fixed_size(op.output.dims, sc.ctx) == 1):
+            if activation.preserves_values:
                 moments = g.lost
+            elif (g.lost is not None and not g.lost.empty and activation.scale == "homogeneous"
+                  and fixed_size(op.output.dims, sc.ctx) == 1):
+                # Euler's identity carries only the own-row overlap.
+                moments = replace(g.lost, own_only=True)
             return (replace(mapped_signal(sc, g, z, hd, act_derivative_rms(fn, r), g.abs * act_derivative_abs(fn, r),
                                           g.kurt * act_derivative_kurtosis(fn, r)),
                             along=_derivative_along(hd, correlation, g.along), lost=moments),)

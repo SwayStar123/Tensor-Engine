@@ -46,8 +46,7 @@ def concentrated(monkeypatch):
 
 def projected_twice(monkeypatch):
     """Mutant: a norm's signal forgets that the norm after it removed its radial part."""
-    monkeypatch.setattr(norm_module, "already_removed", lambda g, tensor, dims: frozenset())
-    monkeypatch.setattr(Norm, "_lost_shares", lambda self, op, g, sigma, gram, groups: 1.0)
+    monkeypatch.setattr(Norm, "_lost_shares", lambda self, op, g, sigma, gram, groups: g.lost.kept)
 
 
 def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0):

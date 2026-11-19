@@ -7,9 +7,9 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (CARRIES, KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
-                   Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter, param_along,
-                   passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes, sign_symmetric_draw,
-                   weight_gradient)
+                   Sums, Tail, UnsupportedFirstStepError, bounded, constant_start, derived_scale_tail, init_value,
+                   mapped_parameter, param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
+                   sign_symmetric_draw, weight_gradient)
 from .dependence import param_copies, pointwise
 
 
@@ -162,12 +162,16 @@ class Gain(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from ..lost import unmapped
         from ..step_constants import GradientLaw, StepRule, dense_columns, scaled
         refuse_unknown_gain(op)
         ctx, x = sc.ctx, xs[0]
         w = y[0] / x.rms if x.rms else 0.0                           # the gain's init value (`predict`)
 
         def gradient(g):
+            if unmapped(g.lost) is None and any(d.size.powers and d not in op.param.shape for d in op.output.dims):
+                raise UnsupportedFirstStepError(self.kind, op, "lost directions for the broadcast gain's probe are "
+                                                "not derived")
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             effective_init = ctx.init_scale(op)
@@ -178,7 +182,7 @@ class Gain(Primitive):
                                corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))
         # one init value for every entry: second moments along fixed axes per unit mean square are x's
         return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
-                        structured=True, along=x.along)
+                        structured=True, along=x.along, value=None if x.value is None else init_value(op, ctx) * x.value)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),

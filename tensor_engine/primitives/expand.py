@@ -154,7 +154,7 @@ class Expand(Gather, Primitive):
 
     def first_step(self, op, xs, y, sc):
         from .. import lost
-        from ..step_constants import StepRule, gaussian_read, varies
+        from ..step_constants import StepRule, fixed_values, gaussian_read, scaled, varies
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
         coherent = op.output.name in sc.coherent
         x, size = xs[0].along, fixed_size(op.inputs[0].dims, sc.ctx)
@@ -174,6 +174,8 @@ class Expand(Gather, Primitive):
         copied = bool({d for d in op.output.dims if d.size.powers} - set(op.inputs[0].dims))
         projects = copied and not any(d.size.powers for d in op.inputs[0].dims)
         fixed_copies = not copied and entries is not None and entries.shape[1] == 1
+        constant_rows = projects and entries is not None and entries.shape[1] == 1
+        values = fixed_values(xs[0], size) if constant_rows else None
 
         def backward(g):
             # the gradient of a feature sums over its copies' gradients (claim BROADCAST_BACKWARD_SUM): read coherent,
@@ -187,7 +189,7 @@ class Expand(Gather, Primitive):
                 if coherent:
                     raise UnsupportedFirstStepError(self.kind, op, "a coherent sum over growing copies whose lost "
                                                     "directions are not derived")
-                return (gaussian_read(sc, op.inputs[0], _projected(op, g, x, entries, size, copies)),)
+                return (gaussian_read(sc, op.inputs[0], _projected(op, g, values, entries, size, copies)),)
             if (g.along is None and repeats or entries is None and structured(g.along)) and not coherent:
                 raise UnsupportedFirstStepError(self.kind, op, "copies along fixed axes whose gradients' correlation "
                                                 "is not derived (a rule that derives none read a correlated gradient)")
@@ -209,13 +211,16 @@ class Expand(Gather, Primitive):
             if projects or out.rms == 0.0:
                 moments = lost.Lost()
             elif fixed_copies and g.lost is not None and not g.lost.empty and not coherent:
-                gather = np.eye(size)[entries[:, 0]].T
-                moments = lost.mapped(g.lost, gather, gather, (g.rms / out.rms) ** 2)
+                gather = (np.arange(size)[:, None] == entries[:, 0]).astype(float)
+                moments = lost.mapped(g.lost, gather * (g.rms / out.rms), gather)
+                if moments is not None:
+                    out = scaled(out, math.sqrt(max(0.0, moments.kept) / g.lost.kept))
             return (gaussian_read(sc, op.inputs[0], replace(out, lost=moments)),)
         # copies along growing axes repeat each varying entry in a group (fixed-size inputs: their per-use mean square
         # scales every copy), so its statistic does not concentrate (`Stat.gated`, conservatively)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,
                         gated=True if copied and varies(xs[0]) else None, atom=xs[0].atom,
+                        value=values[entries[:, 0]] if values is not None else None,
                         row_atom=xs[0].row_atom)
 
     limit_masked = True
@@ -243,18 +248,23 @@ class Expand(Gather, Primitive):
         return out
 
 
-def _projected(op, g, x, entries, size: int, copies: float):
+def _projected(op, g, values, entries, size: int, copies: float):
     """Read the gradient against the constant direction in each row, then sum fixed copies."""
     from ..along import cancelled, of_second
     from ..lost import Lost, supported
-    if (g.lost is None or g.along is None or x is None or x.mean is None or entries is None
+    if (g.lost is None or g.lost.own_only or g.along is None or entries is None
             or entries.shape[1] != 1 or not supported(len(entries))):
-        raise UnsupportedFirstStepError(op.kind, op, "a gradient whose lost directions, row covariance or copied "
-                                        "direction for the sum over growing copies are not derived")
+        raise UnsupportedFirstStepError(op.kind, op, "a gradient whose lost directions for the sum over growing "
+                                        f"copies are not derived ({g.lost_reason or 'missing constant-probe moments'})")
+    if values is None:
+        raise UnsupportedFirstStepError(op.kind, op, "a gradient whose lost directions for the sum over growing "
+                                        "copies are not derived (per-use copied values are unconditioned)")
     order = entries[:, 0]
-    gather = np.eye(size)[order].T
+    gather = (np.arange(size)[:, None] == order).astype(float)
     rows = len(order)
-    second = x.second(size)[np.ix_(order, order)]
+    c = values[order]
+    ms = float(np.mean(c ** 2))
+    second = np.outer(c, c) / ms if ms else np.zeros((rows, rows))
     base = Along(0.0, g.along.cov).second(rows)
     cross, self_ = (0.0 if a is None else np.einsum("fqsp,qp->fs", a, second)
                    for a in (g.lost.cross, g.lost.self_))
@@ -263,7 +273,7 @@ def _projected(op, g, x, entries, size: int, copies: float):
     cov = cancelled(gather @ cov @ gather.T, gather @ terms @ gather.T, rows * rows + 3)
     per, along = of_second(cov, 0.0)
     growing = copies * size / rows
-    return replace(g, rms=g.rms * math.sqrt(growing * per), along=along, lost=Lost())
+    return replace(g, rms=g.rms * math.sqrt(growing * per / g.lost.kept), along=along, lost=Lost())
 
 
 def _fixed_map(op, ctx) -> np.ndarray | None:

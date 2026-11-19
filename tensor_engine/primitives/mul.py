@@ -162,8 +162,8 @@ class Mul(Primitive):
         import numpy as np
 
         from .. import lost
-        from ..along import elementwise_size, fixed_size, product
-        from ..step_constants import StepRule, product_stat
+        from ..along import Along, elementwise_size, fixed_size, product
+        from ..step_constants import StepRule, product_stat, scaled
         from ..use_kernels import Uses
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)
@@ -171,6 +171,9 @@ class Mul(Primitive):
         out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
         # and so are their second moments along fixed axes (`Graph.mul` takes operands of the output's dims)
         size = elementwise_size(op, (a.along, b.along), sc.ctx)
+        along = product(a.along, b.along, size)
+        mean_square = (float(np.diag(a.along.second(size) * b.along.second(size)).mean())
+                       if size > 1 and along is not None else 1.0)
 
         def backward(g):
             gsize = elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
@@ -178,16 +181,30 @@ class Mul(Primitive):
             out = []
             for to, other in zip(op.inputs, (b, a)):
                 moments = lost.unmapped(g.lost)
-                if rows and lost.supported(rows) and (
-                        rows == 1 or other.along is not None and other.along.mean is not None):
+                reason = g.lost_reason
+                grad = product_stat(sc, to, g, other)
+                if rows and other.gated and other.value is None:
+                    reason = "per-use product factors are unconditioned"
+                elif (rows and not g.lost.own_only and lost.supported(rows) and mean_square > 0
+                      and (rows == 1 or other.along is not None and other.along.mean is not None and g.along is not None)):
+                    # Coordinate overlaps concentrate unless the factor is a realised row constant.
                     second = np.ones((1, 1)) if rows == 1 else other.along.second(rows)
-                    moments = lost.transformed(g.lost, rows, lambda m: m * second[:, :, None, None] * second)
-                out.append(replace(product_stat(sc, to, g, other), along=product(g.along, other.along, gsize),
-                                   lost=moments))
+                    if other.value is not None and other.rms:
+                        second = np.outer(other.value, other.value) / other.rms ** 2
+                    sigma = np.ones((1, 1)) if rows == 1 else Along(0.0, g.along.cov).second(rows)
+                    base_ms = float(np.diag(sigma * second).mean())
+                    if base_ms > 0:
+                        pair = second / math.sqrt(base_ms * mean_square)
+                        moments = lost.transformed(g.lost, lambda m: m * pair[:, :, None, None] * pair)
+                        if g.lost.deficit is not None:
+                            moments = replace(moments, deficit=g.lost.deficit * second / base_ms)
+                        grad = scaled(grad, math.sqrt(max(0.0, base_ms * moments.kept) / g.lost.kept))
+                out.append(replace(grad, along=product(g.along, other.along, gsize), lost=moments, lost_reason=reason))
             return tuple(out)
         # E|ab| = E|a| E|b|
+        rms = a.rms * b.rms * math.sqrt(mean_square)
         return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
-                        along=product(a.along, b.along, size))
+                        along=along, rms=rms)
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")

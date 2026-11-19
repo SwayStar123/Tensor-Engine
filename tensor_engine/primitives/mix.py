@@ -52,10 +52,8 @@ STREAM_MOMENTS = Stated(
     "a weighted sum over fixed axes is read from "
     "second moments: weights independent of the values' coordinates (they read them through a fresh map's "
     "contraction: the width limit), entries' moments along fixed axes separable from those across uses "
-    "(`along.Along`: exact for copies and independent entries), a sum of several terms Gaussian, and the gradient of "
-    "a normalised read projected at the ratio of expectations over the weights (exact for copies); transporting "
-    "lost moments uses a Gaussian fourth-moment closure for unconditioned weights (zero higher cumulants), "
-    "exact for conditioned or deterministic weights")
+    "(`along.Along`: exact for copies and independent entries), a sum of several terms Gaussian, and lost moments "
+    "read per use with independent paths and conditioned or deterministic weights")
 
 
 def _streamed(op, xs) -> bool:
@@ -68,12 +66,11 @@ def _streamed(op, xs) -> bool:
             and w is not None and w.mean is not None and x is not None and x.mean is not None)
 
 
-def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float):
-    """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
-    (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
-    the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
-    from ..step_constants import Stat, _correlation, inherited_atoms, product_stat, scaled, varies
+def mixed_stream(sc, op, operands, w, x, over: int, targets: int, rest: int, scale: float):
+    """A weighted read of rows with independent growing coordinates."""
+    from ..step_constants import Stat, _correlation, fixed_values, inherited_atoms, product_stat, scaled, varies
     from ..use_kernels import Uses
+    weights_tensor, values_tensor = operands
     mw, mx = w.along.mean, x.along.mean
     w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
     x2 = x.along.second(over)
@@ -86,9 +83,10 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     ms, along = of_second(np.einsum("otps,op->ts", w2, x2), over * mw * mx)
     parts = (over * over * mw ** 2 * mx ** 2, mw ** 2 * cx.sum(), mx ** 2 * np.einsum("otpt->", cw) / targets,
              np.einsum("otpt,op->", cw, cx) / targets)
+    energy = sum(parts)
 
     def correlation(a, b):
-        return (parts[0] + parts[1] * b + parts[2] * a + parts[3] * a * b) / sum(parts)
+        return (parts[0] + parts[1] * b + parts[2] * a + parts[3] * a * b) / energy if energy > 0 else np.zeros_like(a)
     single = over == 1 and targets == 1
     out = Stat(abs(scale) * w.rms * x.rms * math.sqrt(ms),
                abs_mean=abs(scale) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
@@ -98,45 +96,49 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
                **inherited_atoms([w, x]))
 
     def backward(g):
+        moments = g.lost
+        weights = fixed_values(w, over * targets) if moments is not None and not moments.empty else None
+        reason = g.lost_reason if moments is None else None
+        if moments is not None and not moments.empty:
+            if weights is None:
+                reason = "per-use weights are unconditioned"
+            elif moments.own_only:
+                reason = "only the gradient's own row direction is derived"
+            elif ms == 0.0 or w.rms == 0.0:
+                reason = "the weighted sum has no row direction"
+            else:
+                weights = weights.reshape(over, targets) / w.rms
+        if moments is None or reason or not lost.supported(max(over, targets)):
+            raise UnsupportedFirstStepError(op.kind, op, "a gradient whose lost directions for the weighted sum "
+                                            f"are not derived ({reason or 'missing moments or too many fixed rows'})")
         if g.along is None:
             raise UnsupportedFirstStepError(op.kind, op, "a weighted sum whose output gradient's "
                                             "correlation along fixed axes is not derived")
         cg = Along(0.0, g.along.cov).fluctuation_cov(targets)
-        if g.lost is None or not lost.supported(max(over, targets)):
-            raise UnsupportedFirstStepError(op.kind, op, "a gradient whose lost directions for the weighted sum "
-                                            "are not derived (missing moments or too many fixed rows)")
         # Values' VJP carries the weights' use correlations and maps both factors of the lost moments.
         ms_x, dx_along = of_second(np.einsum("otps,ts->op", w2, cg), 0.0)
         d0, d1 = mw ** 2 * cg.sum(), np.einsum("otos,ts->", cw, cg) / over
         factor = Uses(*((d0 + d1 * v) / (d0 + d1) for v in vw)) if ms_x > 0 else None
-        dx = product_stat(sc, op.inputs[1], g,
+        dx = product_stat(sc, values_tensor, g,
                           Stat(w.rms * math.sqrt(ms_x), abs_mean=w.abs, kurt=w.kurt, uses=factor))
         if targets > 1:                                     # a sum over the targets
             dx = replace(dx, abs_mean=None, kurt=3.0, mixed=True)
         # Read dw against the values' rows, first expressing the output probes in those rows.
-        in_rows = lost.transformed(g.lost, over, lambda a: np.einsum("qjpl,ijkl->iqkp", w2, a, optimize=True) / ms)
+        right = None if moments.empty else weights / math.sqrt(ms)
+        in_rows = moments if right is None else lost.mapped(moments, np.eye(targets), right)
         terms = lost.directed_terms(in_rows, cg, x2)
         size = over * targets
         dw2 = cancelled(sum(terms).transpose(1, 0, 3, 2).reshape(size, size),
                         sum(np.abs(a) for a in terms).transpose(1, 0, 3, 2).reshape(size, size), size * size + 3)
         ms_w, dw_along = of_second(dw2, 0.0)
-        dw = product_stat(sc, op.inputs[0], g, replace(x, rms=x.rms * math.sqrt(ms_w)), rest)
+        dw = product_stat(sc, weights_tensor, g, replace(x, rms=x.rms * math.sqrt(ms_w / moments.kept)), rest)
         if ms_x == 0.0:
             dx_lost = lost.Lost()
-        elif single:
-            dx_lost = g.lost
-        elif w.value is not None:
-            weights = w.value.reshape(over, targets) / w.rms
-            dx_lost = lost.mapped(g.lost, weights, weights, 1.0 / (ms * ms_x))
+        elif right is None:
+            dx_lost = moments
         else:
-            def fourth(a):
-                # Three pairings of raw second moments, with the repeated mean term removed.
-                return (np.einsum("fisk,qjpl,ijkl->fqsp", w2, w2, a, optimize=True)
-                        + np.einsum("fiqj,skpl,ijkl->fqsp", w2, w2, a, optimize=True)
-                        + np.einsum("fipl,skqj,ijkl->fqsp", w2, w2, a, optimize=True)
-                        - 2 * mw ** 4 * a.sum()) / (ms * ms_x)
-
-            dx_lost = lost.transformed(g.lost, over, fourth)
+            dx_lost = lost.mapped(moments, weights / math.sqrt(ms_x), right)
+            dx = scaled(dx, math.sqrt(max(0.0, dx_lost.kept) / moments.kept))
         return (replace(scaled(dw, abs(scale)), along=dw_along, lost=lost.Lost()),
                 replace(scaled(dx, abs(scale)), along=dx_along, lost=dx_lost))
     return out, backward
@@ -492,7 +494,7 @@ class Mix(Primitive):
                                                 "mixing through them, which second moments do not carry")
             ctx = sc.ctx
             sc.state(STREAM_MOMENTS)
-            out, backward = mixed_stream(sc, op, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
+            out, backward = mixed_stream(sc, op, op.inputs, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
                                          ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
                             structured=True, along=out.along, gated=out.gated, atom=out.atom,
@@ -518,7 +520,7 @@ class Mix(Primitive):
         def backward(g):
             if directed_weights and lost.unmapped(g.lost) is None:
                 raise UnsupportedFirstStepError(self.kind, op, "a gradient whose lost directions for the weighted "
-                                                "sum are not derived")
+                                                f"sum are not derived ({g.lost_reason or 'missing row moments'})")
             return (scaled(product_stat(sc, op.inputs[0], g, x, rest), abs(s)),
                     scaled(product_stat(sc, op.inputs[1], g, w), abs(s)))
         return StepRule(backward,

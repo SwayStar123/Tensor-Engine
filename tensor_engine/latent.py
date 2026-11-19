@@ -81,7 +81,8 @@ class Latent:
         from .primitives import of
         from .primitives.base import UnsupportedFirstStepError
         for t, x in zip(op.inputs, xs):
-            if x.value is not None and not of(t.producer).noncancelling(t.producer):
+            if (x.value is not None and not any(d.size.powers for d in t.dims)
+                    and t.producer is not None and not of(t.producer).noncancelling(t.producer)):
                 raise UnsupportedFirstStepError(op.kind, op, f"{t.name}: a per-use factor not shown to stay away from "
                                                 "0 (`Primitive.noncancelling`): a normalisation's statistic "
                                                 "conditioned on it may reach 0")

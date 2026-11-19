@@ -210,6 +210,8 @@ class Dropout(Primitive):
             mean = None if a.mean is None else math.sqrt(q) * a.mean
             if a.cov is None:
                 return Along(mean)
+            if a.mean is None:
+                return None
             return Along(mean, q * a.cov + (1.0 - q) * np.diag(np.diag(a.cov) + a.mean ** 2))
 
         def masked(stat):
@@ -225,12 +227,12 @@ class Dropout(Primitive):
         out = masked(x)
 
         def backward(g):
-            # The same mask meets both row factors on the diagonal, independent masks off it.
-            def transform(a):
+            moments = g.lost if q == 1 else lost.unmapped(g.lost)
+            if q != 1 and g.lost is not None and not g.lost.empty and not g.lost.own_only:
                 pair = q + (1.0 - q) * np.eye(rows)
-                return a * pair[:, :, None, None] * pair
-
-            moments = g.lost if q == 1 else lost.transformed(g.lost, rows, transform)
+                moments = lost.transformed(g.lost, lambda a: a * pair[:, :, None, None] * pair)
+                if moments.deficit is not None:
+                    moments = replace(moments, deficit=moments.deficit * pair)
             return (replace(masked(g), along=along(g.along), lost=moments),)
         return StepRule(backward, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
                         structured=True, along=along(x.along),

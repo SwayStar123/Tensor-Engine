@@ -427,6 +427,8 @@ class Residual(Primitive):
         def backward(g):
             along = None if structured(g.along) else INDEPENDENT
             g = replace(g, along=along)
+            if all(energies):
+                g = sc.checked_sum_gradient(g, op.inputs[:1], op.inputs[1:])
             return summand_gradient(g, stream_projection), scaled(summand_gradient(g, branch_projection), abs(a))
 
         along = None if any(structured(x.along) for x in xs) else Along()
