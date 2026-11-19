@@ -1127,30 +1127,42 @@ def _moe_stack() -> Graph:
 EXPERT_INPUTS = {f"W_{w}{i}" for i in range(2) for w in ("gate", "up")}
 
 
-def test_a_share_above_its_per_axis_product_is_read_as_the_whole_change():
-    """A held init keeps its per-axis rules on joint rays, so the solve reads its use's share at the share's per-axis
-    product there. In `_moe_stack` the expert inputs' shares are above that product where width and granularity grow
-    together, and requirements resting on their changes fail there: each is pinned at the whole change
-    (`solve.under_read`, a bound owned by `share_owners`), and nothing fails. The second router's share is also above its
-    per-axis product (the first's is not), but its init is not held (its crossed fans are reported as an issue): no
-    note. The traced DeepSeek stack this test read before reads every share whole now, so pins nothing."""
+def test_a_stacks_expert_inputs_read_one_members_share_of_the_gradient_their_whole_shares():
+    """`_moe_stack`'s expert inputs: the member seed reads the trained gradient at the use's output and the share's whole
+    reads the use's whole W0 backward of that same gradient, so its grown part cancels (`provenance.built_parts`): no
+    share is above its per-axis product and nothing is pinned. On 24aafa3a5's reading (the whole at its W0-only
+    backward) every one read whole on the joint ray width = granularity and was pinned whole."""
     d = derive_for(_moe_stack(), ADAM)
     assert d.violations == ()
-    assert set(d.under_read) == EXPERT_INPUTS
+    assert not set(d.under_read) & EXPERT_INPUTS and not _above_per_axis(d) & EXPERT_INPUTS
+
+
+def _latent_stack():
+    from experiments.built_share_members import latent_stack
+    return latent_stack()
+
+
+def test_a_share_above_its_per_axis_product_is_read_as_the_whole_change():
+    """A held init keeps its per-axis rules on joint rays, so the solve reads its use's share at the share's per-axis
+    product there. On a two-block latent stack the second block's W_gate1 share is above that product where width and
+    granularity grow together (P65's majorant lets the first block's experts act on its part), and a requirement
+    resting on its change fails there: it is pinned at the whole change (`solve.under_read`, a bound owned by
+    `share_owners`), and nothing fails."""
+    d = derive_for(_latent_stack(), ADAM)
+    assert d.violations == ()
+    assert set(d.under_read) == {"W_gate1"}
     assert all(n.kind is Checked.BOUNDED and n.owners == provenance.share_owners(d.graph, use)
                and n in d.joint_optimality_unchecked for use, n in d.under_read.items())
-    assert all(d.assumptions.propagation.share(use, d.built_changes[use]) == ONE for use in EXPERT_INPUTS)
-    # LINEAR_INIT_FORWARD over the experts' fan_out n / granularity
-    assert all(d.params[w].sigma == Mono.of(width=F(-1, 2), granularity=F(-1, 2)) for w in EXPERT_INPUTS)
-    assert _above_per_axis(d) == {"W_router1"} and "W_router1" not in d.held_inits
+    assert d.assumptions.propagation.share("W_gate1", d.built_changes["W_gate1"]) == ONE
+    assert d.params["W_gate1"].sigma == Mono.of(width=F(-1, 2), granularity=F(-1, 2))
 
 
 def test_without_the_pin_the_held_inits_fail_where_the_axes_grow_together(monkeypatch):
-    """Negative control: with no share pinned (`solve.under_read` keeping every one), `_moe_stack`'s derivation fails
-    requirements resting on the expert inputs' changes, on rays where width and granularity grow together only."""
+    """Negative control: with no share pinned (`solve.under_read` keeping every one), the latent stack's derivation fails
+    requirements resting on W_gate1's change, on rays where width and granularity grow together only."""
     monkeypatch.setattr(solve, "under_read", lambda d, shares: {})
-    d = derive_for(_moe_stack(), ADAM)
-    assert EXPERT_INPUTS <= _above_per_axis(d)
+    d = derive_for(_latent_stack(), ADAM)
+    assert "W_gate1" in _above_per_axis(d)
     assert d.violations
     assert all(v.excess.get(axis) <= 0 for v in d.violations for axis in ("width", "granularity", "experts"))
     rays = [witness(v.excess, ONE) for v in d.violations]
