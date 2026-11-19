@@ -70,6 +70,9 @@ def report_selector(rows):
     for model in ("prenorm", "attnres", "mhc"):
         for fraction, kind in ((1.0, "cumulative"), (0.5, "cumulative"), ("step at 0.5", "step")):
             depths, beta, se, cells = selector(rows, model, fraction, kind)
+            if len(depths) < 3:
+                print(f"{model} {kind} @{fraction}: incomplete ({len(depths)} depths with every seed)")
+                continue
             per = "  ".join(
                 f"L={d}: rho2 {np.mean([probe(r, fraction, kind)['rho2'] for r in cells[d]]):.3f} "
                 f"R {np.mean([probe(r, fraction, kind)['sum_ratio'] for r in cells[d]]):.3f}" for d in depths)
