@@ -11,8 +11,10 @@ normalisation group, keyed by that group, with E[b c_k] and E[c_k c_l] carried. 
 E[b c_k]; a norm adds its groups' keys; a merge adds the same key's factors across paths (skip and branch carry one
 downstream projection). A summand's part is dropped only where the other summand is fresh: linear in a private
 Gaussian draw (`provenance.fresh_sum`). Per-use values in a transform must be conditioned (latent) or deterministic,
-else refused (a projector's E[w²/|w|²] is not a ratio of expectations). Two independent break-it reviews (sol,
-astra) found 15 errors in the drafts, all fixed or refused: shared coefficients across paths, fixed-size norms
+else refused (a projector's E[w²/|w|²] is not a ratio of expectations). Where another op's transport is not derived
+(attention values and scores, regroups of random power, a router at the base shape) the lost part is dropped as the
+engine read it before, stated (`LOST_DIRECTIONS_DROPPED`, not bounded). Three break-it reviews (sol, astra twice) found
+21 errors in the drafts, all fixed, refused or moved under that statement: shared coefficients across paths, fixed-size norms
 removing a direction twice, zero rows, constant-init draws read as random, the latent mixture dropping the
 population-mean variance, rounding bounds. `multi_stream` (2 and 3 blocks), `hyper`, the one-stream stacks and the
 near / exact copies now match the executed step within budget at 48 seeds (Adam and SGD); vocab 2 stays a strict Adam
