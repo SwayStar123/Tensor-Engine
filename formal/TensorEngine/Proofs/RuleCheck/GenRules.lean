@@ -209,6 +209,16 @@ def selectedLinearGains (op : OpInfo) (how : String) (gains : RuleM (List Exp)) 
 def linearUpdateGains (op : OpInfo) (how : String) (rank : Option RankSetting) : RuleM (List Exp) :=
   selectedLinearGains op how (updateGains (fans op).1 (fans op).2 how (positionsOf op) rank)
 
+theorem linearUpdateGains_of_ne_flat {op : OpInfo} {how : String} {rank : Option RankSetting}
+    (h : how ≠ "flat") :
+    linearUpdateGains op how rank = updateGains (fans op).1 (fans op).2 how (positionsOf op) rank := by
+  simp [linearUpdateGains, selectedLinearGains, h]
+
+theorem linearUpdateGains_of_unrouted {op : OpInfo} {how : String} {rank : Option RankSetting}
+    (h : op.routedOutput = none) :
+    linearUpdateGains op how rank = updateGains (fans op).1 (fans op).2 how (positionsOf op) rank := by
+  by_cases hflat : how = "flat" <;> simp [linearUpdateGains, selectedLinearGains, hflat, h]
+
 private theorem selectedLinearGains_bind {α : Type} (op : OpInfo) (how : String) (m : RuleM α)
     (gains : α → RuleM (List Exp)) :
     selectedLinearGains op how (m >>= gains) = (m >>= fun a => selectedLinearGains op how (gains a)) := by

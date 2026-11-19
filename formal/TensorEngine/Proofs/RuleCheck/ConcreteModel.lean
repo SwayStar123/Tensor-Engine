@@ -84,19 +84,25 @@ theorem mlp2_relu_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
   match j, hj with
   | 0, _ =>
     exact nodeHyp_linearInit (op := (Mlp2.ops[0]'(by decide)).op) (ctx := (Mlp2.ops[0]'(by decide)).ctx) rfl rfl rfl rfl rfl
-      (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+      (by
+        rewrite [linearUpdateGains_of_ne_flat (by decide : "sign" ≠ "flat")]
+        exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
       (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_in rfl
   | 1, _ => exact nodeHyp_biasZero (op := (Mlp2.ops[1]'(by decide)).op) (ctx := (Mlp2.ops[1]'(by decide)).ctx) rfl hb_in
   | 2, _ => exact nodeHyp_relu (op := (Mlp2.ops[2]'(by decide)).op) (p := none) (ctx := (Mlp2.ops[2]'(by decide)).ctx) rfl rfl hh0
   | 3, _ =>
     exact nodeHyp_linearInit (op := (Mlp2.ops[3]'(by decide)).op) (ctx := (Mlp2.ops[3]'(by decide)).ctx) rfl rfl rfl rfl rfl
-      (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+      (by
+        rewrite [linearUpdateGains_of_ne_flat (by decide : "sign" ≠ "flat")]
+        exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
       (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_h1 rfl
   | 4, _ => exact nodeHyp_biasZero (op := (Mlp2.ops[4]'(by decide)).op) (ctx := (Mlp2.ops[4]'(by decide)).ctx) rfl hb_h1
   | 5, _ => exact nodeHyp_relu (op := (Mlp2.ops[5]'(by decide)).op) (p := none) (ctx := (Mlp2.ops[5]'(by decide)).ctx) rfl rfl hh1
   | 6, _ =>
     exact nodeHyp_linearInit (op := (Mlp2.ops[6]'(by decide)).op) (ctx := (Mlp2.ops[6]'(by decide)).ctx) rfl rfl rfl rfl rfl
-      (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+      (by
+        rewrite [linearUpdateGains_of_ne_flat (by decide : "sign" ≠ "flat")]
+        exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
       (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_out rfl
   | 7, _ => exact nodeHyp_biasZero (op := (Mlp2.ops[7]'(by decide)).op) (ctx := (Mlp2.ops[7]'(by decide)).ctx) rfl hb_out
   | n + 8, h => exact absurd h (by omega)
