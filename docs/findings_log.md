@@ -5,11 +5,30 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-19 — Top-k attention's selected-set boundary and auxiliary loss
 
-The flip is at most the post-step value diameter, bounded by 2 sqrt(K) times the row's value RMS. The upper exponent
-is covered where softmax rows stay nonempty, the visible count K is fixed, and the held change reaches the values'
-scale. Attainment stays stated because the flip can cancel the held change. All loss inputs get a unit seed.
-The auxiliary cross-entropy reading flags growing or unknown visible counts. Detached-target KL has different
-first-step constants.
+The zero-valued sink keeps every row defined. At fixed top-k and attended counts, exchangeable rows and keys put
+the row RMS at the values' scale. The flip is at most the post-step diameter, bounded by 2 sqrt(K) times that RMS
+for K slots in the union. The held change covers the upper exponent if it reaches that scale. Attainment stays
+stated because the flip can cancel the held change. The unit seed for auxiliary cross-entropy fails for one visible
+key (zero gradient), a growing count, or an unknown count. Detached-target KL has different first-step constants.
+
+## 2026-11-19 — Pool's shared input at random logits
+
+For normalized input Gram C and softmax Jacobian P, the logit map's gradient energy ratio uses E tr(PCPC) at
+conditional logits over the engine's E tr(P²) at i.i.d. logits, summed over rows. The denominator uses the
+score-row law's fixed-seed draws at the rounded score RMS. The rule requires engine-drawn dense inputs through
+fresh Gaussian maps and equal, uncorrelated cotangents independent of the forward draw. The conditional estimate uses
+20000 fixed-seed draws per layout. A uniform block gives a + r b (1 + r/d for isotropic input). Output moments, raw
+logit and bias gradients, and value-map gradients keep the independent reading with no derived error bound.
+
+## 2026-11-19 — Attention's query side drops the realised Gram pairing: exact a + b m at uniform weights
+
+For independent Gaussian key and value maps of one input with i.i.d. positions given its covariance Sigma, Isserlis
+gives E tr(J_t R J_u R) = (a + b) tr(J_t J_u) + b tr(J_t) tr(J_u) for fixed Jacobians and an independent cotangent.
+Here a = E[(tr Sigma)^2] / (E tr Sigma)^2 and b = E[tr(Sigma^2)] / (E tr Sigma)^2, as for the learned pool.
+The rule covers uniform rows with zero between-sequence cotangent covariance and has diagonal factor a + b m
+(1 + m/n for isotropic input width n). The frozen-weight omission is (a - 1) + c b, with 2 <= c <= m for sink-free
+rows. Random scores also add score response and an O(1/head_dim) Stein term. The readout cotangent depends on the
+output, with no bound on the combined error.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
@@ -9982,20 +10001,3 @@ grad x width = 0.044 constant over widths 128-8192. CompleteP's reference code (
 epsilon fix) uses eps/m_N for ln_f, agreeing with the engine. Likely a table error.
 
 [Correction: the nanoGPT-mup code claim above is an external source and was not transcribed; the paper-table mismatch remains (`docs/papers/complete_d_p.md:72-79`).]
-
-## 2026-11-19 — Pool's shared input at random logits
-
-For normalized input Gram C and softmax Jacobian P, the logit map's gradient energy ratio uses E tr(PCPC) at
-conditional logits over E tr(P²) at i.i.d. logits of the same RMS, summed over rows. The rule requires a default
-dense Gaussian input through Gaussian maps and equal, uncorrelated cotangents, read independent of the forward draw.
-Random logits use 20000 fixed-seed draws per slot layout. A uniform block gives a + r b (1 + r/d for isotropic input).
-Output moments, raw logit gradients and the value-map gradient keep the independent reading.
-
-## 2026-11-19 — Attention's query side drops the realised Gram pairing: exact a + b m at uniform weights
-
-For independent Gaussian key and value maps of one input with i.i.d. positions given its covariance Sigma, Isserlis
-gives E tr(J_t R J_u R) = (a + b) tr(J_t J_u) + b tr(J_t) tr(J_u) for fixed Jacobians and an independent cotangent.
-Here a = E[(tr Sigma)^2] / (E tr Sigma)^2 and b = E[tr(Sigma^2)] / (E tr Sigma)^2, as for the learned pool.
-Shipped on uniform rows, where the diagonal factor is a + b m (1 + m/n for isotropic input width n). At random scores
-the frozen-weight omission is (a - 1) + c b, 2 <= c <= m, alongside score response and an O(1/head_dim) Stein term.
-The readout cotangent depends on the output, with no bound on the combined error.

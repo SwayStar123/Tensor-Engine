@@ -3403,21 +3403,31 @@ def _auxiliary_loss_premises(d: Derivation) -> None:
     for t in d.graph.loss_inputs:
         if t in d.graph.return_inputs:
             continue
+        op = t.producer
+        count = None
         restriction = visible_keys(t)
         if restriction is not None and restriction.hidden == MASKED:
             keys = () if restriction.pairs is None else (restriction.pairs.keys,)
+            if op.kind == "keymask":
+                count = op.attrs["count"]
         elif (pairs := contracted_pairs(t)) is not None:
             keys = (pairs.keys,)
+            if op.kind == "contract":
+                count = op.attrs.get("position_count")
         elif (layout := layout_of(t)) is not None and len(layout) == 3 + len(t.dims) and layout[3:] == t.dims:
-            keys = counts.raw(layout[2]) or ()
+            count = layout[2]
+            keys = counts.raw(count) or ()
         else:
             continue
-        if not keys:
+        if count == 1:
+            decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED,
+                   f"{t.name}: one visible key per row gives an identically zero cross-entropy gradient")
+        elif not keys:
             decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED, f"{t.name}: visible key count not derived")
         elif any(not k.le(ONE) for k in keys):
             decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED,
-                   f"{t.name}: visible key count {mono_max(keys)} grows. In spread cross-entropy the softmax "
-                   "and mean-target entries scale as 1/keys, and the sampled gradient has RMS 1/sqrt(keys)")
+                   f"{t.name}: the unit seed fails for spread cross-entropy when visible key count {mono_max(keys)} grows. "
+                   "The softmax and mean-target entries scale as 1/keys, and the sampled gradient has RMS 1/sqrt(keys)")
         elif AUXILIARY_SELECTOR_OBJECTIVE not in d.stated:
             d.stated += (AUXILIARY_SELECTOR_OBJECTIVE,)
 

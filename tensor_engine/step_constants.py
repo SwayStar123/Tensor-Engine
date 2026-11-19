@@ -155,8 +155,8 @@ class Stat:
     # a pairwise (query, key) tensor's gradient: its covariance on the source (key) axis, unit mean diagonal, merged like
     # ``uses`` (None: no key-axis covariance carried)
     key_uses: np.ndarray | None = field(default=None, compare=False, repr=False)
-    # the value operand if a single attend formed this gradient
-    key_source: Tensor | None = field(default=None, compare=False, repr=False)
+    # the value operand and whether its attend's output cotangent has nonzero between-sequence covariance
+    key_source: tuple[Tensor, bool] | None = field(default=None, compare=False, repr=False)
     # scores and the softmax weights read from them: their operands' position classes (`softmax.ScoreClasses`; None: one
     # law, independent keys, or dropped by an op that is not position-wise)
     score_classes: ScoreClasses | None = field(default=None, compare=False, repr=False)

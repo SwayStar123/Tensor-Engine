@@ -690,9 +690,9 @@ ASSUMPTION_DISPOSITIONS = {
                              "step's exponents, the part along the output gradient as an upper bound not derived"),
     "selection fixed over a step": ("conditional attainment assumption — re-selection can cancel the held change. "
                                     "The upper side is decided separately"),
-    "re-selection bounded by the held change": ("decided, never stated — derived for nonempty softmax–attend rows "
-                                                "at fixed visible count when the held change reaches the values' "
-                                                "scale, using the split's first conjunct and the Gate diameter bound"),
+    "re-selection bounded by the held change": ("decided — derived for sink-softmax attention with fixed top-k and "
+                                                "attended counts when the held change reaches the values' scale, "
+                                                "using the split's first conjunct and the value diameter bound"),
     "selection bias": ("conditional modelling approximation — a biased selection's margin is read at the scores' "
                        "scale; a bias updated between steps re-selects outside the graph"),
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
@@ -892,9 +892,13 @@ ASSUMPTION_DISPOSITIONS = {
     "normalisation statistic at its mean": "approximation, not proved — m's Jensen gap derived, the backward factors' covariance with the entries' squares not (see the statement)",
     "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
-    "pooled values and logits of one input": "conditional modelling assumption — the logit map's gradient energy uses the conditional Gaussian-chain Gram law against the independent score-row baseline, with equal, uncorrelated output cotangents. Isserlis at uniform weights and fixed-seed Monte Carlo at random logits",
-    "auxiliary selector objective": "conditional modelling assumption — every loss input gets a unit seed. The cross-entropy reading uses a parameter-independent target and is flagged failed for growing or unknown visible counts. The seed is unchanged",
-    "uniform query realised Gram": "conditional modelling assumption — the within-sequence query covariance from Isserlis at uniform weights with independent Gaussian key and value maps of one input and an independent output cotangent",
+    "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "
+        "the conditional Gaussian-chain Gram law against the rounded-RMS score-row baseline, with equal, uncorrelated "
+        "output cotangents. Isserlis at uniform weights and fixed-seed Monte Carlo at random logits"),
+    "auxiliary selector objective": ("conditional modelling assumption — the cross-entropy reading of the unit seed "
+        "fails for singleton, growing or unknown visible counts"),
+    "uniform query realised Gram": ("conditional modelling assumption — Isserlis at uniform weights with independent "
+        "Gaussian key and value maps of one input and an independent output cotangent with zero between-sequence covariance"),
     "sink rows": "conditional modelling assumption, the backward second moment proved (claim sink_softmax_backward_second_moment) — the sink logit's gradient read Gaussian at the row law; its population part's linearised softmax and isotropic Jacobian are derived, not proved",
     "latent first-step quadrature": "approximation, not proved — the expectation over the gates' Gaussian sources is randomized quasi-Monte Carlo over groups of per-use draws sharing a common draw; its error a standard-error estimate on scramblings fresh after the doubling stopped (refused above 3%), not a bound; noncancelling factors read as keeping the conditioned statistic's inverse moments finite; the within-sequence excess correlation read as per-use, a value's use correlation m^2 + (1 - m^2) u exact only for exchangeable entries, the uses' energies Gamma-matched given the common draw and the coherence ratios at their variance-weighted mean, none of these errors bounded",
     "sinkhorn first-step quadrature": "approximation, not proved — moments are scrambled-Sobol quasi-Monte Carlo over i.i.d. Gaussian logits, the cotangent Gaussian and independent of them; the error is measured (relative 0 to 8e-4), not bounded",

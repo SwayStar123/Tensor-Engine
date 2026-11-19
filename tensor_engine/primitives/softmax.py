@@ -38,14 +38,16 @@ SCORE_ROWS = Stated(
     "keys at their key-centred RMS (`centred_share`) and score 0 at zero keys, rows independent; score and output "
     "gradients independent of what they multiply; the values' shared part uncentred on the query side, position powers "
     "at their mean. For Gaussian key and value maps of one input the query side drops the realised Gram pairing, "
-    "a relative (a - 1) + c b with 2 <= c <= m at frozen random weights (m > 1 visible keys). The uniform factor a + b m "
-    "is derived where stated. Random scores add score response and an O(1/head_dim) Stein term. The readout cotangent "
-    "depends on the output even at uniform weights. The full error has no derived bound (findings 2026-11-19)")
+    "a relative (a - 1) + c b at frozen random weights, with 2 <= c <= m for sink-free rows of m > 1 keys. "
+    "The uniform factor a + b m is derived where stated. Random scores add score response and an O(1/head_dim) Stein "
+    "term. The readout cotangent depends on the output even at uniform weights. The full error has no derived bound "
+    "(findings 2026-11-19)")
 QUERY_SHARED_INPUT = Stated(
     "uniform query realised Gram",
     "uniform attention over independent positions given their Gaussian feature covariance, with independent Gaussian "
-    "key and value maps of one input and an independent output cotangent: within a sequence the query transport reads "
-    "E tr(J_t R J_u R) = (a + b) tr(J_t J_u) + b tr(J_t) tr(J_u) by Isserlis (findings 2026-11-19)")
+    "key and value maps of one input and an independent output cotangent with zero between-sequence covariance. "
+    "The query transport reads E tr(J_t R J_u R) = (a + b) tr(J_t J_u) + b tr(J_t) tr(J_u) within a sequence "
+    "by Isserlis (findings 2026-11-19)")
 # what execution leaves unconfirmed on the rows, stated where the rows have the structure (findings 2026-11-06)
 CONSTANT_KEY_UNCONFIRMED = Stated(
     "constant-key rows unconfirmed",
@@ -544,7 +546,8 @@ class ScoreRows:
     values: np.ndarray | None = None    # V (None: independent values, the identity)
     classes: ScoreClasses | None = None     # the operands' classes the rows were built on (None: none noted)
     uniform: bool = False               # all score RMSs exactly zero before rounding, without a sink
-    value_source: Tensor | None = None  # a single attend's value operand
+    # The attend's value operand and whether its output cotangent covaries between sequences.
+    value_source: tuple[Tensor, bool] | None = None
 
     @property
     def visible(self) -> np.ndarray:

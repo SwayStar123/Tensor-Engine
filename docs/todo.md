@@ -602,8 +602,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     dim named like a copy axis joins its flow (the kept n of (n,) -> (n, n)); `carries_copies` unchecked for lerp,
     delta_rule, depth_stack / depth_push, spatial_pool, spatial_transform and zero, and a slice or regroup along a copy
     axis claims none (both under-claim: a missed refusal or null); the growing-k swap count (needs the Gaussian margin lemmas #131 left
-    open); top-k attention's attainment and the upper bound outside nonempty, fixed-count rows whose held change
-    reaches the value scale; auxiliary cross-entropy with growing or unknown visible counts; an unstepped top-1 router
+    open); top-k attention's attainment and the upper bound beyond sink rows with fixed counts whose held change
+    reaches the value scale; auxiliary cross-entropy with singleton, growing or unknown counts; an unstepped top-1 router
     still reads its input's change aligned with its init though no gradient reaches it
     (`test_top1_router_logits_change_as_derived`, xfail).
 - **Frozen / pretrained parameters; dropout.** LoRA c_out rate, onset, finite-width validation; fading dropout.

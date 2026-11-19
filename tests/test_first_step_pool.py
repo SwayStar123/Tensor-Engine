@@ -13,6 +13,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
+from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.graph import DENSE
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import softmax
@@ -258,16 +259,18 @@ def sampled_factor(graph, base, seeds=4000):
 
 
 def gram_sampling_se(widths, ratio, overlap, logit_rms, factor):
-    """Delta-method SE from per-draw numerator minus F times denominator, summed conservatively across layouts
-    since they share a seed. Uniform weights use the closed form."""
+    """Delta-method SE from the two draw streams, summed conservatively across layouts since they share seeds."""
     if logit_rms == 0:
         return 0.0
     rows = SEQ // ratio
     layouts = [((ratio,), 1), ((ratio, ratio), rows - 1)] if overlap else [((ratio,), rows)]
     error = energy = 0.0
     for layout, count in layouts:
-        num, den = np.concatenate(list(pool_module._gram_energy_draws(layout, widths, logit_rms)), axis=1)
-        error += count * np.std(num - factor * den, ddof=1) / np.sqrt(len(num))
+        num = np.concatenate(list(pool_module._gram_energy_draws(layout, widths, logit_rms)))
+        den = SOFTMAX_BACKWARD_SECOND_MOMENT.formula(softmax.softmax_draws(sum(layout), round(logit_rms, 3)))
+        num_se = np.std(num, ddof=1) / np.sqrt(len(num))
+        den_se = np.std(den, ddof=1) / np.sqrt(len(den)) if len(den) > 1 else 0.0
+        error += count * np.hypot(num_se, factor * den_se)
         energy += count * den.mean()
     return error / energy
 
@@ -300,11 +303,31 @@ def test_shared_input_factor_matches_the_sampled_energy_ratio(case):
 def test_conditional_gram_evaluator_matches_the_uniform_closed_form(overlap):
     widths = (BASE["feats"], BASE["d"])
     r, rows = BASE["block"], SEQ // BASE["block"]
-    num, den = pool_module._gram_energies((r,), widths, 0.0)
-    rest_num, rest_den = pool_module._gram_energies((r, r) if overlap else (r,), widths, 0.0)
+    m = 2 * r if overlap else r
+    num = pool_module._shared_gram_energy((r,), widths, 0.0)
+    rest_num = pool_module._shared_gram_energy((r, r) if overlap else (r,), widths, 0.0)
+    den, rest_den = (r - 1) / r ** 2, (m - 1) / m ** 2
     sampled = (num + (rows - 1) * rest_num) / (den + (rows - 1) * rest_den)
     closed = coupling(pool_graph(overlap=overlap, zero_logits=True, shared=True), BASE).energy
     assert sampled == pytest.approx(closed, rel=0.01)
+
+
+def test_random_pool_factor_multiplies_the_rounded_score_row_baseline():
+    d, r = BASE["d"], BASE["block"]
+    graph = chain_graph((d,), overlap=True, logit_scale=1.23449)
+    result = predict(graph, SGD, dict(BASE, h0=d), {}, BATCH, SEQ)
+    score_rms = result.forward["W_z"][-1].rms
+    rounded = round(score_rms, 3)
+    assert score_rms != rounded
+    layouts = (((r,), 1), ((r, r), SEQ // r - 1))
+    baseline = sum(count * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(
+        softmax.softmax_draws(sum(layout), rounded)).mean() for layout, count in layouts)
+    shared = sum(count * pool_module._shared_gram_energy(layout, (BASE["feats"], d), score_rms)
+                 for layout, count in layouts)
+    factor = result.params[("W_z", 0)].law.delta.coupled.energy
+    assert factor * baseline == pytest.approx(shared, rel=1e-13)
+    scale = result.forward["W_v"][-1].rms ** 2 * result.backward["pooled"][-1] / (2 * SEQ)
+    assert factor * result.backward["W_z"][-1] == pytest.approx(scale * shared, rel=1e-13, abs=0.0)
 
 
 @pytest.mark.parametrize("variant", VARIANTS)
@@ -329,10 +352,10 @@ def test_the_gain_gate_catches_the_wrong_shared_input_factor(monkeypatch, varian
     assert_gains_within(predicted("sgd", variant, shared=True, block=block), ms, keep, tol)
     shared_input = pool_module._shared_input
 
-    def mutate(op, sc, keys, rms):
+    def mutate(op, sc, keys, rms, baseline):
         if uniform:
-            return shared_input(op, sc, keys, 0.0)
-        return Coupling(shared_input(op, sc, keys, rms).input, 1.0)
+            return shared_input(op, sc, keys, 0.0, baseline)
+        return Coupling(shared_input(op, sc, keys, rms, baseline).input, 1.0)
 
     monkeypatch.setattr(pool_module, "_shared_input", mutate)
     with pytest.raises(AssertionError, match=r"\('W_z', 0\), 'off'"):
@@ -421,6 +444,29 @@ def test_shared_pool_refuses_a_shared_output_gradient():
     data = DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)
     with pytest.raises(UnsupportedFirstStepError, match="output gradient correlations within and between sequences"):
         predict(pool_graph(shared=True, zero_logits=True), SGD, BASE, {}, BATCH, SEQ, data=data)
+
+
+def test_shared_pool_refuses_diagonal_but_unequal_output_gradient_variances():
+    graph = pool_graph(shared=True, zero_logits=True)
+    logits = graph.loss_inputs.pop()
+    selected = graph.slice(logits, logits.dims, "strided", position_index=(1, slice(0, None, 2)))
+    graph.loss(selected)    # independent gradients on the kept rows, zero gradients on the dropped rows
+    with pytest.raises(UnsupportedFirstStepError, match="requires equal per-row output gradient variances"):
+        predict(graph, SGD, BASE, {}, BATCH, SEQ)
+
+
+def test_shared_pool_refuses_a_fixed_projection_pseudo_input():
+    graph = pool_graph(shared=True)
+    graph.tensors["x"].origin = "fixed_map"   # the frontend's marker for a fixed projection such as x @ B
+    with pytest.raises(UnsupportedFirstStepError, match="x is a fixed_map pseudo-input"):
+        predict(graph, SGD, BASE, {}, BATCH, SEQ)
+
+
+def test_shared_pool_refuses_a_nondrawn_nonzero_logit_map():
+    graph = pool_graph(shared=True)
+    graph.params["W_z"].init_law = "const"
+    with pytest.raises(UnsupportedFirstStepError, match="requires .* a fresh Gaussian logit map"):
+        predict(graph, SGD, BASE, {}, BATCH, SEQ)
 
 
 def test_shared_pool_refuses_overridden_input_moments_even_if_the_rows_are_gaussian():

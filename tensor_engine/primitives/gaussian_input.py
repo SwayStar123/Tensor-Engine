@@ -29,7 +29,9 @@ def gaussian_widths(t: Tensor, sc, refuse=None) -> tuple[int, ...] | None:
     if t.producer is None:
         if t.name in sc.overridden_inputs:
             reason = f"{t.name} is supplied by input_stats (jointly independent Gaussian positions are not derived)"
-        elif t.encoding == DENSE and t in sc.graph_inputs:
+        elif t.origin in ("fixed_map", "capped_map"):
+            reason = f"{t.name} is a {t.origin} pseudo-input (its features are not engine-drawn i.i.d. Gaussians)"
+        elif t.origin == "data" and t.encoding == DENSE and t in sc.graph_inputs:
             return (sc.ctx.numel(t.dims),)
         else:
             reason = f"{t.name} is not a default dense input of i.i.d. Gaussian entries"

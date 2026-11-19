@@ -833,8 +833,7 @@ AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",
     "Every loss input gets a unit seed per entry before averaging. A selector gets its gradient from its own "
     "objective. Cross-entropy with a visibility-conditioned, parameter-independent target reads at that scale "
-    "for fixed visible counts. FAILED flags a contradiction at growing counts or an unknown visible count. "
-    "The seed is unchanged. "
+    "for fixed visible counts with nonzero gradient. FAILED flags a singleton, growing or unknown visible count. "
     "KL to detached attention weights has the same order at fixed counts for nondegenerate error, with different "
     "first-step constants.")
 

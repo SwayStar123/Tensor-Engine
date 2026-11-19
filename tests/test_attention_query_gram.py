@@ -5,9 +5,10 @@ import pytest
 from tensor_engine import ADAM
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT
 from tensor_engine.primitives import contract, softmax
+from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.validate import measure_signals_batched
-from tests.step_constants_cases import SIGNAL_CASES, _attention_graph, hashed_seeds, predict, sampling_sds
+from tests.step_constants_cases import SIGNAL_CASES, SKEWED_TARGETS, _attention_graph, hashed_seeds, predict, sampling_sds
 
 
 def test_uniform_gram_pairs_include_disjoint_rows_and_zero_singletons():
@@ -35,6 +36,13 @@ def test_uniform_query_gram_is_stated_only_on_its_law(options, applies):
     _, base, seq = SIGNAL_CASES["T4"]
     result = predict(_attention_graph(**options), ADAM, {**base, "vocab": 4}, {}, 4, seq)
     assert (softmax.QUERY_SHARED_INPUT in result.stated) == applies
+
+
+def test_uniform_query_gram_refuses_between_sequence_cotangent_covariance():
+    _, base, seq = SIGNAL_CASES["T4"]
+    with pytest.raises(UnsupportedFirstStepError, match="uniform query Gram pairing requires zero "
+                       "between-sequence cotangent covariance"):
+        predict(_attention_graph(zero_query=True), ADAM, base, {}, 4, seq, data=SKEWED_TARGETS)
 
 
 @pytest.mark.slow

@@ -356,8 +356,13 @@ class Contract(Primitive):
                 sc.state(statement)
             query = rows.query
             if rows.uniform and rows.value_source is not None:
-                shared = shared_map_input(op.inputs[1], rows.value_source, sc)
+                values, cotangent_across = rows.value_source
+                shared = shared_map_input(op.inputs[1], values, sc)
                 if shared is not None and (widths := gaussian_widths(shared, sc)) is not None:
+                    if cotangent_across:
+                        raise UnsupportedFirstStepError(op.kind, op, "uniform query Gram pairing requires zero "
+                                                        "between-sequence cotangent covariance: the term "
+                                                        "b tr(J_t) tr(J_u) is not carried between sequences")
                     traces = rows.uniform_query_traces(*covariance_moments(widths))
                     query = lambda weights: weights * traces
                     sc.state(softmax.QUERY_SHARED_INPUT)

@@ -1020,15 +1020,16 @@ def _assert_selection_upper_bound(d, attend):
     assert "RouteFlips.norm_sum_sub_le" in decision.reason
 
 
-def test_conformance_derives_the_selection_boundary_and_states_the_selector_objective():
+def test_conformance_refuses_the_selection_bound_without_a_sink_even_with_a_joined_window():
     from tensor_engine.primitives.keymask import conformance_graph
     d = derive_for(conformance_graph(), ADAM)
     assert AUXILIARY_SELECTOR_OBJECTIVE in d.stated
-    _assert_selection_upper_bound(d, "attended")
+    decision = _reselection_decision(d)
+    assert decision.outcome is Decision.FAILED and "probs: re-selection can leave an empty row" in decision.reason
 
 
 def _selector_boundary_graph(seq=Mono(), window=None, auxiliary=True, *, score_window=False, sink=True,
-                             growing_window=False):
+                             growing_window=False, growing_topk=False, topk_keys=None, objective_top1=False):
     g = Graph(seq=seq)
     f, h, i = g.dim("features", width=1), g.dim("head"), g.dim("selector")
     x = g.input("x", f, encoding="dense")
@@ -1039,10 +1040,12 @@ def _selector_boundary_graph(seq=Mono(), window=None, auxiliary=True, *, score_w
     if window is not None:
         index = g.keymask(index, "index_window", "window", count=window)
     if auxiliary:
-        g.loss(index)
+        objective_scores = g.keymask(index, "index_top1", "topk", count=1, selector=index) if objective_top1 else index
+        g.loss(objective_scores)
     scores = g.contract(q, v, over=h, name="scores")
     masked = g.keymask(scores, "score_window", "window", count=1) if score_window else scores
-    selected = g.keymask(masked, "selected", "topk", count=1 if score_window else 2, selector=index)
+    count = g.dim("topk", seq=1) if growing_topk else (1 if score_window else 2)
+    selected = g.keymask(masked, "selected", "topk", count=count, keys=topk_keys, selector=index)
     logits = selected
     if growing_window:
         near = g.keymask(scores, "near", "window", count=g.dim("near_width", seq=1))
@@ -1070,13 +1073,26 @@ def test_reselection_can_empty_a_one_key_window_without_a_sink(sink):
         _assert_selection_upper_bound(d, "attended")
     else:
         decision = _reselection_decision(d)
-        assert decision.outcome is Decision.FAILED and "probs: re-selection can leave an empty" in decision.reason
+        assert decision.outcome is Decision.FAILED and "probs: re-selection can leave an empty row" in decision.reason
 
 
 def test_reselection_upper_bound_requires_a_fixed_attended_count():
-    g, _ = _selector_boundary_graph(seq=T, sink=False, growing_window=True)
+    g, _ = _selector_boundary_graph(seq=T, growing_window=True)
     decision = _reselection_decision(derive_for(g, ADAM))
     assert decision.outcome is Decision.FAILED and "attended key count seq is not fixed" in decision.reason
+
+
+def test_reselection_upper_bound_refuses_growing_topk_even_with_a_fixed_attended_count():
+    g, selected = _selector_boundary_graph(growing_topk=True)
+    assert selected.producer.attrs["keys"] == g.tensors["attended"].producer.attrs["keys"] == Mono()
+    decision = _reselection_decision(derive_for(g, ADAM))
+    assert decision.outcome is Decision.FAILED and "top-k count seq is not fixed" in decision.reason
+
+
+def test_reselection_upper_bound_refuses_a_growing_declared_keymask_count():
+    g, _ = _selector_boundary_graph(seq=T, topk_keys=T)
+    decision = _reselection_decision(derive_for(g, ADAM))
+    assert decision.outcome is Decision.FAILED and "top-k declared key count seq is not fixed" in decision.reason
 
 
 def test_selection_stays_stated_when_only_the_selector_moves():
@@ -1106,9 +1122,20 @@ def test_the_selector_loss_seed_uses_the_visible_count(window):
     if window is None:
         assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
         failure, = failures
-        assert failure.outcome is Decision.FAILED and "seq" in failure.reason and "1/keys" in failure.reason
+        assert failure.outcome is Decision.FAILED
+        assert "spread cross-entropy" in failure.reason and "seq" in failure.reason and "1/keys" in failure.reason
     else:
         assert AUXILIARY_SELECTOR_OBJECTIVE in d.stated and not failures
+
+
+@pytest.mark.parametrize("window,top1,name", [(1, False, "index_window"), (None, True, "index_top1")])
+def test_single_visible_key_refuses_the_unit_selector_loss_seed(window, top1, name):
+    g, _ = _selector_boundary_graph(seq=T, window=window, objective_top1=top1)
+    d = derive_for(g, ADAM)
+    assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
+    failure, = (item for item in d.decided if item.name == AUXILIARY_SELECTOR_OBJECTIVE.name)
+    assert failure.outcome is Decision.FAILED
+    assert f"{name}: one visible key per row gives an identically zero cross-entropy gradient" in failure.reason
 
 
 def test_the_selector_loss_reports_an_underived_visible_count():
