@@ -11,6 +11,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, trace, validate
 from tensor_engine.init_law import InitLaw, orthogonal_, plan_stated, stated, uniform_, vector_like
+from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.step_constants import haar_inv_width, step_constants
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -329,8 +330,10 @@ def test_vector_like_parameters_are_those_whose_fan_does_not_grow():
 def test_stated_names_what_each_law_covers_and_the_vector_like_set():
     graph = mlp(depth=2, zero_bias=False)
     assert stated(InitLaw.GAUSSIAN, graph) == ()
-    (uniform,) = stated("uniform", graph)
-    (orthogonal,) = stated(InitLaw.ORTHOGONAL, graph)
+    uniform, *regimes = stated("uniform", graph)
+    orthogonal, *again = stated(InitLaw.ORTHOGONAL, graph)
+    # `backward_scale` certifies Gaussian draws only: the backward regimes it replaces are stated again
+    assert regimes == again == [RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE]
     assert "netsor_general_master_univ" in uniform.statement and "netsor_layered_haar" in orthogonal.statement
     for claim in ("square hidden matrices", "not covered: rectangular", "formalised for tanh only",
                   "netsor_layered_univ", "`uniform_` draws them uniform: not covered"):

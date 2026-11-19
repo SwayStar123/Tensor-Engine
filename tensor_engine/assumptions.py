@@ -622,14 +622,27 @@ SUMMED_BACKWARD_NONCANCELLATION = Stated(
     "Theorem 1B). That the sum's coherent part keeps one use's is `use-sum noncancellation`.",
 )
 
+PRODUCT_SCALE_COEFFICIENT = Stated(
+    "product scale coefficient",
+    "The backward product W0^T g at a use `backward_scale` certifies is read at its CLT size s^2 fan_out ms(g) with "
+    "coefficient 1, every coordinate and slice alike. Only the whole vector's scale is certified (P60b, P60c: refereed "
+    "on paper, not in Lean): the coefficient and that delocalisation are assumed. Certified for a Gaussian source "
+    "tall on the whole family (any g, any training), else read only through causal products with Q queries per "
+    "orientation fixed along the axes the traced uses carry and d* >= 4Q - 2 at the base build, within "
+    "`backward_scale.band`. In training that Q counts the stated run length (`Assumptions.steps`): the premise is that "
+    "the run length is fixed, the certificate does not hold across a duration or batch transfer, which the engine does "
+    "not check. "
+    "The skip-branch cross moment is not covered (`attained change not cancelled`).",
+    summed=SUMMED_BACKWARD_NONCANCELLATION,
+)
+
 TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "trained random backward independence",
     "At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over "
-    "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient: training correlates g with W0 (each step's "
-    "update is built from W0's own backward products), and neither its cancellation nor a growth past a constant is "
-    "excluded. Refuted in general (P48 6.4, P51 7.1): a frozen square source reused by a trained vector reaches 2/5 of "
-    "the CLT size at zero matrix drift, and SGD on -|T e|^2 / 2n lifts it to 1 + rho (1 + eta)^2t after t steps. No "
-    "per-use certificate.",
+    "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient, which training correlates with W0. Stated "
+    "where `backward_scale` does not certify the use (`Derivation.decided` gives the reason). Past the query budget at "
+    "fan_out / fan_in >= 1 it is refuted in general (P60c: constructed losses drive the gain to d^-2 or into W0^T's "
+    "kernel); natural training kept it within [0.58, 3.6] (P60c 5d), unproved.",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 
@@ -690,8 +703,9 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "batch x seq at least), so at least 64 ln 9 (1 + rho) cap / eps^2, unsatisfiable at realistic widths; reading the "
     "engine's pass as such a program is not formalised. A fan ratio growing with width has only the operator-norm "
     "upper bound (claims.PROPAGATION_SPLIT). Out of order a square W0 can cancel it or exceed 1 + rho (P51 6.1; "
-    "measured: tests/test_transpose_bounds.py, tests/test_backward_chronology.py). At training gradient scale: "
-    "`trained random backward independence`.",
+    "measured: tests/test_transpose_bounds.py, tests/test_backward_chronology.py). Stated where `backward_scale` does "
+    "not certify its source at one snapshot (Q = its per-step uses), in any order; where it does, only the coefficient "
+    "(`product scale coefficient`). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich_limit", "transpose_event_program"),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
@@ -2013,6 +2027,12 @@ class Assumptions:
     route_margin_exponent: beta > 0 of the routes' margin law (`ROUTE_MARGIN`): a step r at the ranking tensor
         re-selects a fraction min(1, (r / sigma)^beta). Default 1, the Gaussian scores' (p22 Lemma 8); a stated
         modelling choice, not derived.
+    steps: the run's optimizer steps T, a fact of the user's run (the traced example is its step's batch and positions,
+        `trace`): a Gaussian source's vector queries through T + 1 snapshots, which the trained backward scale's
+        certificate counts (`backward_scale`). None: not stated, so no source is certified by its query count.
+    weight_reads: (parameter, why its executed step reads the weight other than through products) for the trained
+        parameters whose optimizer does (a retraction, a trust ratio, L2 coupled into a nonlinear step), set by
+        `solve.derive_for` from the optimizer (`backward_scale.weight_read`). None (a bare `derive`): not known for any.
 
     Strings are accepted for every choice ("aligned", "1/2", ...) and coerced; unknown values raise
     ValueError. A `Beta` must lie in [0, 1]; route_margin_exponent need only be positive (it may exceed 1).
@@ -2038,6 +2058,8 @@ class Assumptions:
     desiderata: tuple[str, ...] = field(default=DESIDERATA, metadata=UNNAMED)
     held_selection: bool = field(default=False, metadata=UNNAMED)
     route_margin_exponent: Fraction = field(default=Fraction(1), metadata=UNNAMED)
+    steps: int | None = field(default=None, metadata=UNNAMED)
+    weight_reads: tuple[tuple[str, str], ...] | None = field(default=None, metadata={"names": "param"})
 
     def __post_init__(self):
         def put(name: str, value) -> None:
@@ -2086,6 +2108,8 @@ class Assumptions:
         if beta <= 0:
             raise ValueError(f"route_margin_exponent = {beta} must be positive")
         put("route_margin_exponent", beta)
+        if self.steps is not None and (isinstance(self.steps, bool) or not isinstance(self.steps, int) or self.steps < 0):
+            raise ValueError(f"steps must be a nonnegative integer or None, not {self.steps!r}")
 
     def held_for(self, name: str) -> tuple:
         """What the assumptions hold for the parameter or tensor ``name``, each field's default filled in (a restated

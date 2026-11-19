@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — P60b and P60c certify product scales by shape or within a query budget, which realistic runs exceed
+
+P60b, P60c (refereed: `results/pro_answers/verify/p60b.md`, `p60c.md`; on paper) for a Gaussian source W0, checked per
+use by `backward_scale`:
+- **Tall, any training:** ‖W0ᵀg‖² stays within [(1 − √ρ)², (1 + √ρ)²] of its CLT size for every g. Only the whole
+  vector's scale: a slice, mask or coordinate stays stated (`product scale coefficient`). Wide forward scale from shape
+  is not used: it under-states at dependent wide uses.
+- **Query budget:** read only through causal products, Q = uses per step × (T + 1) fixed along every scaling axis
+  (duration or batch moving T refuses) and d* ≥ 4Q − 2: within the sharp band of P60c.
+- **Past it, ρ ≥ 1, refuted in general** (constructed losses); natural training stayed in [0.58, 3.6] (B = 128,
+  T = 2000, Q ≈ 2.6e5 ≫ d), so stated as "query budget exceeded" at realistic scale.
+- The old "SGD lifts it to 1 + ρ(1 + η)²t" was the trained matrix's drift; the init product stays 1 + ρ. Removed.
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step

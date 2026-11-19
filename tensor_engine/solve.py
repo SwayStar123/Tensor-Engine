@@ -68,7 +68,7 @@ from typing import TYPE_CHECKING
 import highspy
 import numpy as np
 
-from . import absorption, copies, crossover, fixpoint, measurable, parts, primitives, rule_memo, rules
+from . import absorption, backward_scale, copies, crossover, fixpoint, measurable, parts, primitives, rule_memo, rules
 from .crossover import Crossover, Rise
 from .primitives.base import pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
@@ -3347,7 +3347,17 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d.stated = tuple(dict.fromkeys(d.stated + used + read_gradients + capture_stated + readouts))
     d.param_stated = by_param
     d.rises = _rises(graph, d, optimizer, geometry)
+    _decide_product_scales(d)
     return d
+
+
+def _decide_product_scales(d: Derivation) -> None:
+    """The product scale certificates' records (`backward_scale.decided`), a failure only where its regime is stated."""
+    from .provenance import scoped, zero_set     # cycle: provenance imports solve
+    stated = {s.name for s in d.stated}
+    with scoped(zero_set(d)):       # the derive's own zero set, as `_gradient_flow` read it
+        found = backward_scale.decided(d.graph, d.assumptions)
+    d.decided += tuple(o for o in found if o.outcome is not Decision.FAILED or o.name in stated)
 
 
 def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:
@@ -3684,20 +3694,22 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
 
 
 def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
-    """The assumptions with ``optimizer``'s matrix-update structure and its rescaled steps, per parameter (by its
-    geometry). If any trained step grows with the gradient (SGD), no stream is read at its start's change
-    (`_grown_starts_off`)."""
+    """The assumptions with ``optimizer``'s matrix-update structure, its rescaled steps and its steps reading a weight
+    other than through products, per parameter (by its geometry). If any trained step grows with the gradient (SGD),
+    no stream is read at its start's change (`_grown_starts_off`)."""
     geometry = param_geometry(graph)
     structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
     ranks = tuple((name, rank) for name, p in graph.params.items()
                   if (rank := optimizer.rank_for(p, geometry[name])) is not None)
     fractions = tuple(name for name, p in graph.params.items()
                       if p.trainable and rescaled(optimizer.records_for(p, geometry[name])[0]))
+    reads = tuple((name, why) for name, p in graph.params.items()
+                  if p.trainable and (why := backward_scale.weight_read(optimizer, p, geometry[name])) is not None)
     starts = assumptions.grown_starts
     if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
         starts = ()
     return replace(assumptions, structures=structures, update_ranks=ranks, fraction_steps=fractions,
-                   grown_starts=starts)
+                   grown_starts=starts, weight_reads=reads)
 
 
 def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
@@ -3720,6 +3732,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     _decide_grown_operators(d, set())
     if optimizer is not None:
         _size_all_eps(d, optimizer)
+    _decide_product_scales(d)
     return d
 
 

@@ -105,7 +105,15 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
             "law, so every limit read through them, the whole forward pass when they are the input map, holds for "
             "the Gaussian init only" if vectors else "")
     return (Stated("uniform init law" if law == InitLaw.UNIFORM else "orthogonal init law",
-                   f"{cover}{tail}; no derived exponent depends on the law"),)
+                   f"{cover}{tail}; no derived exponent depends on the law"), *_uncertified(graph))
+
+
+def _uncertified(graph) -> tuple[Stated, ...]:
+    """The backward regimes `backward_scale` certifies for Gaussian draws only, restated where a random matrix reads."""
+    from .assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
+    from .primitives import of
+    drawn = any(of(op).applies_matrix and not op.param.zero_init for op in graph.ops if op.param is not None)
+    return (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE) if drawn else ()
 
 
 def _subgaussian_sites(graph) -> str:
