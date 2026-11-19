@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-19 — P60b certifies the backward scale within a query budget, which realistic runs exceed
+
+P60b (refereed: `results/pro_answers/verify/p60b.md`; on paper, not in Lean): a Gaussian source read only through
+causal products, with Q vector queries per orientation and d* = min(fan_in, fan_out) ≥ 4Q − 2, keeps every
+‖W0ᵀg‖² within [4^−Q K*^−2(Q−1), K*²] of its CLT size, at init and under SGD, Adam and sign; a tall source
+(fan_out / fan_in ≤ ρ < 1) does at any Q. `backward_scale` checks it per source, Q = traced uses per step × (T + 1),
+T = `Assumptions.steps`:
+- Where certified the random backward reading's exponent is derived; its coefficient stays stated
+  (`backward scale coefficient`): the lower constant is vacuous, and an SGD residual network's trained gain exceeds 1
+  (1.058 at τ = 1, P60b X (34)).
+- Batch × positions × steps exceeds the width in any realistic run, so square and wide sources stay stated ("query
+  budget exceeded"); tall ones (down-projections, readouts below the width) are certified at any horizon.
+- The old text's "SGD lifts it to 1 + ρ(1 + η)^2t" was about the trained matrix (drift, `backward alignment`); the
+  init product stayed at 1 + ρ (referee numerics (b)). Removed.
+- Executed (tests/test_backward_scale.py): the reuse adversary at a fixed Q = 5 reads 0.15 at d = 64 to 1024 (scale
+  kept, coefficient off 1); at Q = d / 2, past the threshold, it falls from 0.024 to 0.0015 (like 1 / Q).
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step

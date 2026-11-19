@@ -64,6 +64,9 @@ def _budget(name: str, ops, geometry, snapshots: int | None, steps: str | None) 
     p = ops[0].param
     if p.pretrained or not drawn(p):
         return Budget(False, f"{name}: its init is not a Gaussian draw")
+    if transposed := next((op for op in ops if of(op).param_transposed(op)), None):
+        return Budget(False, f"{name}: its use {transposed.output.name} reads it transposed, whose backward is a "
+                             "forward product W0 g (P60b's corollary, not written out)")
     if (k := geometry.base_fan_out) is None or (d := geometry.base_fan_in) is None:
         return Budget(False, f"{name}: its fans at the base build are unknown")
     if widening := _grows(p.fan_out - p.fan_in):
