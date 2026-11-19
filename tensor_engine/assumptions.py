@@ -628,8 +628,10 @@ PRODUCT_SCALE_COEFFICIENT = Stated(
     "coefficient 1, every coordinate and slice alike. Only the whole vector's scale is certified (P60b, P60c: refereed "
     "on paper, not in Lean): the coefficient and that delocalisation are assumed. Certified for a Gaussian source "
     "tall on the whole family (any g, any training), else read only through causal products with Q queries per "
-    "orientation fixed along every scaling axis (the batch, positions and, in training, `Assumptions.steps`, which "
-    "may not grow with duration or batch) and d* >= 4Q - 2 at the base build, within `backward_scale.band`. "
+    "orientation fixed along every scaling axis (batch and positions) and d* >= 4Q - 2 at the base build, within "
+    "`backward_scale.band`. In training that Q counts the stated run length (`Assumptions.steps`): the premise is that "
+    "the run length is fixed, the certificate does not hold across a duration or batch transfer, which the engine does "
+    "not check. "
     "The skip-branch cross moment is not covered (`attained change not cancelled`).",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )

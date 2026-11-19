@@ -10,7 +10,6 @@ from dataclasses import dataclass, replace
 from .assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE,
                           TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Decided, Decision, GradientScale, Stated)
 from .errors import DerivationError
-from .claims.schedules import SDE_STEPS
 from .exponents import ONE, Mono
 
 REGIMES = {GradientScale.INIT: RANDOM_BACKWARD_INDEPENDENCE,
@@ -97,7 +96,8 @@ def _tall(op) -> str | None:
         return None
     (k, out), (d, inp) = sizes
     if k < d and not _grows(out - inp) and _grows(inp):
-        return f"tall, fan_out / fan_in = {k}/{d} at the base build, its fan-in growing along {', '.join(sorted(_grows(inp)))} and the ratio not: every g"
+        grown = ", ".join(sorted(_grows(inp)))
+        return f"tall, fan_out / fan_in = {k}/{d} at the base build, its fan-in growing along {grown} and the ratio not: every g"
     return None
 
 
@@ -129,17 +129,11 @@ def _uncounted(ops, tied: bool) -> str | None:
     return None if detached is None else f"a detached use ({detached.output.name}) whose queries are not counted"
 
 
-def _steps_clock() -> Mono:
-    """The optimizer steps T = D / B of a duration or batch transfer (`sde.SDE_STEPS`)."""
-    return SDE_STEPS.exponent(tokens=Mono.of(tokens=1), batch=Mono.of(batch=1))[0]
-
-
-def _queries(ops, geometry, snapshots: int | None, read: str | None, tied: bool, moving: set[str]) -> int | str:
-    """The source's vector queries per orientation, or why they are not bounded; ``moving``: the scaling axes the
-    steps T grow along (training only)."""
+def _queries(ops, geometry, snapshots: int | None, read: str | None, tied: bool) -> int | str:
+    """The source's vector queries per orientation, or why they are not bounded."""
     if (why := read or _uncounted(ops, tied)) is not None:
         return why
-    if growing := _grows(geometry.uses) | moving:
+    if growing := _grows(geometry.uses):
         return f"query budget exceeded: its queries grow along {', '.join(sorted(growing))}"
     if not geometry.base_uses:
         return "its per-step uses at the base build are unknown"
@@ -206,16 +200,15 @@ def _budgets(graph, snapshots, reads, training) -> dict[str, Budget]:
         if reads is not None:
             return reads.get(name)
         return "no optimizer, so its step's reads are not known" if training and graph.params[name].trainable else None
-    moving = _grows(_steps_clock()) & graph.scaling_axes if training else set()
     out = {}
     for name, ops in sources.items():
         if (why := _refusal(ops[0].param, ops)) is not None:
             out.update({op.output.name: Budget(False, f"{name}: {why}") for op in ops})
             continue
-        if reads is not None and (why := read(name)) is not None:     # W_t is not c W0 + Delta: even a tall readout
+        if (why := read(name)) is not None:     # W_t may not be c W0 + Delta (or the step is unknown): even a tall readout
             out.update({op.output.name: Budget(False, f"{name} at {op.output.name}: {why}") for op in ops})
             continue
-        queries = _queries(ops, geometry[name], snapshots, read(name), name in graph.depth_tied, moving)
+        queries = _queries(ops, geometry[name], snapshots, read(name), name in graph.depth_tied)
         out.update({op.output.name: (Budget(False, f"{name}: its fans at the base build are unknown")
                                      if oriented(op, True) is None else _budget(op, queries, geometry[name].base_uses))
                     for op in ops})

@@ -94,16 +94,9 @@ def test_a_step_reading_the_weight_other_than_through_products_is_not_certified(
     assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in d.param_stated["V"]
 
 
-def test_a_step_that_moves_with_the_duration_or_batch_is_not_certified_past_a_tall_use():
-    """T = D / B (`sde.SDE_STEPS`) grows along tokens: a source certified at the base T is not at a longer run (a
-    scaling axis of the graph tokens); at init (one snapshot) it is."""
-    def long_run():
-        g = chain()
-        g.dim("duration", tokens=1, base_size=4)
-        return g
-    assert reason(long_run()) == ("W at W: query budget exceeded: its queries grow along tokens")
-    assert reason(chain()).startswith("certified: W at W: Q = 4 uses per step x 4 snapshot(s)")
-    assert budgets(long_run(), Assumptions(gradient_scale="init"))["W"].certified
+def test_a_query_count_growing_with_the_batch_is_not_certified():
+    """Uses per step carrying a batch exponent (`geometry.uses`) lose the width-free constant."""
+    assert reason(chain(uses=Mono.of(batch=1))).startswith("W at W: query budget exceeded: its queries grow along batch")
 
 
 def test_a_zero_init_parameter_is_not_a_certified_random_source():
@@ -127,8 +120,14 @@ def test_l2_coupled_into_a_linear_step_keeps_product_access():
 
 
 def test_no_optimizer_leaves_a_trained_source_uncertified():
-    reasons = decided(derive(chain(), Assumptions(steps=3)), TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
-    assert "W at W: no optimizer" in reasons[Decision.FAILED]
+    """Without the optimizer's reads (a bare `derive`, or one given an optimizer, which skips `_for`) W_t may not be
+    c W0 + Delta: not even the tall R is certified; `derive_for` is the positive control."""
+    for d in (derive(chain(), Assumptions(steps=3)), derive(chain(), Assumptions(steps=3), optimizer=Sphere(ADAM))):
+        reasons = decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
+        assert "W at W: no optimizer" in reasons[Decision.FAILED] and "R at R: no optimizer" in reasons[Decision.FAILED]
+        assert Decision.DERIVED not in reasons
+    assert "R at R: tall" in decided(derive_for(chain(), ADAM, Assumptions(steps=3)),
+                                     TRAINED_RANDOM_BACKWARD_INDEPENDENCE)[Decision.DERIVED]
 
 
 def _square(out=None, grows: bool = True) -> Graph:
