@@ -180,7 +180,8 @@ shifts that role's optimum by a predicted amount
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
-(neither vanishing nor attained): the copied-stream gradient is a contracting defect eps C rho^(K-1) (proved in ℓ1 over
+(neither vanishing nor attained; the defect's eps law holds only past a crossover the logits' law sets, findings
+2026-11-19): the copied-stream gradient is a contracting defect eps C rho^(K-1) (proved in ℓ1 over
 the logits, C n-free: claims.SINKHORN_COLUMN_SENSITIVITY), exactly zero only at `eps = 0`. At fixed matrix size and iteration count it is bounded by eps times the cotangent (no contraction needed), so
 a depth-transferred eps ~ L^-1 reads as `eps = 0`; a width-constant eps keeps the gradient scale unless the iteration
 growth is declared
@@ -611,7 +612,8 @@ before they are relied on.
 - "a near-zero embedding init is an lr schedule in disguise", which is likely tied to the pre-fix embedding scale.
 
 **Tested on GPU, mixed** (2026-10-06):
-- **mHC under DeepSeek's gate init** (learned α, 0.01 at every model size, no stated rule; `docs/papers/mhc.md`): the
+- **mHC under DeepSeek's gate init** (learned α, 0.01 at every model size; the engine's init is Θ(1), maximality not
+  verified; `docs/papers/mhc.md`): the
   engine's `hyper_stream_deviation` reading is an upper bound
   (`upper_only`), not shown attained for a near-identity mixing (inconclusive run); the predictions it feeds changed
   with the executed-Sinkhorn copy rules (findings 2026-10-16 "DeepSeek V4 / V4.1 predictions ...").
@@ -657,6 +659,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Sinkhorn's backward is two-sided off the gauge; its defects cross over per mode; row-coupled slice shares are derived](findings_log.md#2026-11-19--sinkhorns-backward-is-two-sided-off-the-gauge-its-defects-cross-over-per-mode-row-coupled-slice-shares-are-derived)
 - [P60b and P60c certify product scales by shape or within a query budget, which realistic runs exceed](findings_log.md#2026-11-19--p60b-and-p60c-certify-product-scales-by-shape-or-within-a-query-budget-which-realistic-runs-exceed)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)
 - [A product of two copied streams misses the executed Adam step](findings_log.md#2026-11-18--a-product-of-two-copied-streams-misses-the-executed-adam-step)

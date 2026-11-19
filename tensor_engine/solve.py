@@ -2962,7 +2962,8 @@ def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
 
 # row-block shares whose eps reads the whole matrix (statistics pooled over rows, spanned or equalised blocks); an
 # undeclared (None) step is read per slice
-WHOLE_MATRIX_EPS = (RowBlocks.POOLED, RowBlocks.SPANNED, RowBlocks.EQUAL)
+WHOLE_MATRIX_EPS = (RowBlocks.POOLED, RowBlocks.SPANNED, RowBlocks.SPANNED_BAND, RowBlocks.RATIO, RowBlocks.EQUAL,
+                    RowBlocks.THRESHOLD)
 
 
 def eps_params(d: Derivation, optimizer) -> list[str]:
@@ -5048,7 +5049,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
 
 
 def maxima_alone(d: Derivation, graph: Graph, assumptions: Assumptions, copies, tested: set[str],
-                 moved: dict[str, Mono] | None = None) -> dict[tuple[Var, str], tuple[Fraction, Fraction | None]]:
+                 moved: dict[str, Scale] | None = None) -> dict[tuple[Var, str], tuple[Fraction, Fraction | None]]:
     """Per (variable, axis) of the parameters ``tested`` of ``graph`` (a copy of ``d.graph`` whose names ``copies``,
     `parts.Copies`, maps from the originals): its value at ``d``'s rules (a copy's mu times its ``moved`` factor) and
     its maximum over stability and the imposed desiderata with every other sigma, mu and alpha at theirs (None:

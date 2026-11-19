@@ -822,8 +822,6 @@ ASSUMPTION_DISPOSITIONS = {
                                     "n/(n+eps) is `claims.SINKHORN_LEAKAGE` and the write-free collapse "
                                     "(the only-if) is `claims.SINKHORN_STACK_SUP`, both on the executed op; exact "
                                     "for a copy-constant stream, leading order with disagreement"),
-    "uniform init mixing": ("conditional modelling assumption, not proved — the vanishing-logit mixing s J is "
-                            "gpt-6-pro p21 Lemma 4 (tested numerically on the executed op)"),
     "stream consensus": ("conditional modelling assumption — the bounded gap's geometric memory is "
                          "`claims.HYPER_STREAM_DEVIATION`; the leading-order reach of the mixer through the sums' "
                          "defects is gpt-6-pro p21 Theorem 8, unproved (task 85)"),
@@ -890,6 +888,7 @@ ASSUMPTION_DISPOSITIONS = {
     "slice maximality unchecked": "conditional modelling assumption — a sliced parameter that cannot be split is read as maximal for every row slice; only its binding slice is certified",
     "gradient-free slice": "structural, not proved: a fused slice no gradient reaches takes no step and is left out of the row-block comparison (`parts.row_block_steps`, tests/test_fused_slices.py)",
     "row-block spectra comparable": "conditional modelling assumption, not proved: a row-coupled step over slices of one gradient scale shares itself evenly; unequal slices are bracketed or derived (`parts.row_block_steps`, measured in tests/test_fused_slices.py)",
+    "row-block Newton-Schulz saturation": "conditional transfer regime — all row slices stay in the singular-value band over a bounded range of gradient gaps",
     "row-block step unchecked": "conditional modelling assumption — an unsplit sliced parameter's slice gradients are unknown, so its step is read at the rule for every slice; split ones are checked",
     "shared batch mean": "conditional modelling assumption — a batch-statistics norm's entries share a per-feature mean, so the sum is aligned (an upper bound for centred entries)",
     "stationary step RMS": "conditional modelling assumption — the base step RMS is the stationary one at peak lr",

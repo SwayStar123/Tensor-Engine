@@ -9,20 +9,26 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, SGD, Graph, Mono, parameterize
+from tensor_engine import ADAM, SGD, Graph, Mono, parameterize, parts
 from tensor_engine.assumptions import NotDerived, one_sided_gradient_coefficients
 from tensor_engine.bounds import UPPER, bounds
-from tensor_engine.model_zoo import models as M
-from tensor_engine.parameterization import Rule
-from tensor_engine.calculus import MUON
+from tensor_engine.calculus import MUON, Assignment, Chain
+from tensor_engine.exponents import mono_max
 from tensor_engine.frontend import trace
+from tensor_engine.model_zoo import models as M
+from tensor_engine.newton_schulz import ROW_BLOCK_SATURATION
+from tensor_engine.parameterization import Rule
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
+from tensor_engine.provenance import scoped, zero_set
 from tensor_engine.solve import derive_for, upstream_params
 from tensor_engine.torch_ops import sinkhorn
+from tensor_engine.update_norms import Balanced
+from tensor_engine.validate import module_conformance
 
 from experiments.frontier_rules import OPTIMIZERS
 from experiments.models.deepseek import STREAMS, Collapse, Sublayer
+from tests.slope_null import Mean
 
 
 def _logits(n, scale):
@@ -76,7 +82,7 @@ def _leakage(iters, depth):
 
 def test_stated_consensus_and_leakage():
     positive = {s.name: s.statement for s in derive_for(conformance_graph(eps=1e-6), ADAM).stated}
-    assert "stream consensus" in positive and "uniform init mixing" in positive
+    assert "stream consensus" in positive
     assert "eps=1e-06" in positive["Sinkhorn leakage over depth"]
     exact = {s.name for s in derive_for(conformance_graph(eps=0.0), ADAM).stated}
     assert "stream consensus" in exact
@@ -208,17 +214,89 @@ def fused_mhc():
 def test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_optimizer(fused_mhc, name):
     """The DeepSeek replicas' `test_mhc_mixing_only_gradients_are_upper_bounds` on V4's mHC block alone (the replica's
     classes and Sinkhorn eps, an MLP body), under each frontier optimizer: exactly the mixing-only parameters have an
-    upper-bound gradient; the fused projection, upstream of the logits but also feeding the gates, does not; an
-    optimizer stepping its slices together leaves exactly its coefficients underived, as on the replicas."""
-    d = derive_for(fused_mhc, OPTIMIZERS[name])
+    upper-bound gradient. The fused projection also feeds the gates and keeps its gradient derived. Slice-step issues
+    occur exactly for the same optimizer declarations as on the replicas."""
+    optimizer = OPTIMIZERS[name]
+    d = derive_for(fused_mhc, optimizer)
     behind = behind_sinkhorns(d.graph)
     (fused,) = mhc_projections(d.graph)
     assert fused in upstream_params(mixing_logits(d.graph)) - behind
     assert behind and upper_gradients(d) == behind
     assert all(d.delta[t.name] == d.forward[t.name] for t in mixing_logits(d.graph))
-    from tests.frontier_replicas_shared import ROW_COUPLED     # it imports this module
-    assert [issue.params for issue in d.issues] == ([(fused,)] if name in ROW_COUPLED else [])
-    assert all(isinstance(issue, NotDerived) and ROW_COUPLED[name] in issue for issue in d.issues)
+    assert_mhc_row_steps(d, name, [fused], d.unresolved)
+
+
+# per frontier optimizer, the fused mHC projection's one step over its unequal slices (L^-2, L^-1, L^-1): "rule" (each
+# row's own step, no premise), "band" (Muon's polar branch: the rule under `ROW_BLOCK_SATURATION`), or the refusal
+MHC_ROW_STEPS = {"adam": "rule", "moonlight": "rule", "muon": "band", "dual": "declares no share (`RowBlocks`)",
+                 "hyperp": "manifold's retraction couples them",
+                 "deepseek_v41": "zeroed by the relative row threshold tau"}
+
+
+def assert_mhc_row_steps(d, optimizer, projections, issues):
+    """``issues``: the row-block refusals among ``d``'s, checked against `MHC_ROW_STEPS[optimizer]`."""
+    expected = MHC_ROW_STEPS[optimizer]
+    if expected in ("rule", "band"):
+        assert issues == []
+        for name in projections:
+            assert name not in d.row_steps[1].shifts
+            assert (ROW_BLOCK_SATURATION in d.param_stated.get(name, ())) == (expected == "band")
+    else:
+        assert [issue.params for issue in issues] == [(name,) for name in projections]
+        assert all(isinstance(issue, NotDerived) and expected in issue for issue in issues)
+
+
+@pytest.fixture
+def float64():
+    previous = torch.get_default_dtype()
+    torch.set_default_dtype(torch.float64)
+    yield
+    torch.set_default_dtype(previous)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("step", [MUON, Chain(Balanced())], ids=lambda o: o.name)
+def test_fused_mhc_slice_deltas_follow_the_rule_along_depth(float64, step):
+    """Traced along width and depth, so the projection's fixed rows give unit rows: Muon derives every slice at the rule
+    under `ROW_BLOCK_SATURATION` (no issue), and along depth (2-16, through `validate`) the weak slice measures at the
+    rule and rejects its gradient-ratio end; under Balanced it is reported zeroed in the limit and measures below the
+    rule. The gap-zero slices' ~0.1 depth bias is the base rule's, not the share's, and is not asserted."""
+    def build(width, depth):
+        return _FusedMHC(width=width, depth=depth)
+
+    def example(_model):
+        return (torch.randint(0, 64, (2, 16)),)
+
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
+    (fused,) = mhc_projections(traced.graph)
+    optimizer = MUON if step is MUON else Assignment(
+        [(lambda param, _: param.name == fused, step, None), (lambda *_: True, ADAM, None)], "balanced_mhc")
+    d = derive_for(traced.graph, optimizer)
+    assert fused not in d.row_steps[1].shifts
+    split = parts.slices_of(d.graph)
+    with scoped(zero_set(d)):
+        blocks = dict(parts._slice_gradients(d, optimizer, split, {fused}, parts.RowBlockSteps()))[fused]
+    largest = mono_max(g for g, _ in blocks.values())
+    gaps = {reader: g - largest for reader, (g, _) in blocks.items()}
+    (weak,) = [reader for reader, gap in gaps.items() if gap.get("depth") < 0]
+    issues = [i for i in d.row_steps[1].issues if i.params == (fused,)]
+    if step is MUON:
+        assert issues == [] and ROW_BLOCK_SATURATION in d.param_stated[fused]
+    else:
+        (issue,) = issues
+        assert isinstance(issue, NotDerived) and f"{weak} takes no step in the limit" in issue
+
+    # Use the six individual seed slopes: module_conformance fits log RMS separately for each seed.
+    result = module_conformance(build, example, traced, d, parameterize(d, optimizer), optimizer,
+                                ratios={"width": (1, 2, 4), "depth": (2, 4, 8, 16)}, seeds=6)
+    (check,) = [c for c in result["depth"] if (c.quantity, c.name) == ("delta", weak)]
+    mean = Mean(check.measured, check.se, check.seeds - 1)
+    if step is MUON:
+        ratio_end = check.engine + float(gaps[weak].get("depth"))
+        assert mean.within(check.engine), (weak, mean, check.engine)
+        assert mean.rejects(ratio_end, at=check.engine), (weak, mean, ratio_end)
+    else:
+        assert mean.value + mean.band < check.engine, (weak, mean, check.engine)
 
 
 GRAPHS = {"mhc": lambda: conformance_graph(random_biases=True, eps=1e-6), "readout_stack": M.readout_into_stack}

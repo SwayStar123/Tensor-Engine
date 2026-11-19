@@ -176,6 +176,18 @@ def orthogonal_saturated_branch() -> Stated:
         gradient_rank=True)
 
 
+ROW_BLOCK_SATURATION = Stated(
+    "row-block Newton-Schulz saturation",
+    "Every row slice's normalised singular values stay in the Newton-Schulz band: the fused gradient has full row "
+    f"rank with s / (||G||_F + eps) at least delta = {NEWTON_SCHULZ_BAND.value('delta')} (`newton_schulz_band`). "
+    "This is a finite-size reading like the polar branch for a growing rank, valid over a bounded range of slice gradient "
+    "gaps: a slice whose gradient is a factor C N^-a below the largest's leaves the band near N^a ~ a^K / (lo C) "
+    f"(a^K / lo = {NEWTON_SCHULZ_LINEAR_GAIN / float(NEWTON_SCHULZ_BAND.value('lo')):.3g}; a gap L^-1 at C ~ 1: "
+    "L ~ 700). "
+    "Past it the slice moves less than the rule, by its gradient ratio (the linear branch's reading): its update is "
+    "no longer maximal.")
+
+
 ORTHOGONAL_LINEAR_BRANCH = Stated(
     "orthogonal linear Newton-Schulz branch",
     f"Every counted Frobenius-normalised singular value lies below a^-K, a^K = {NEWTON_SCHULZ_LINEAR_GAIN:.4g} (a "

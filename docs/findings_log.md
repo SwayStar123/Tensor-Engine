@@ -15,6 +15,23 @@ use by `backward_scale`:
 - **Past it, ρ ≥ 1, refuted in general** (constructed losses); natural training stayed in [0.58, 3.6] (B = 128,
   T = 2000, Q ≈ 2.6e5 ≫ d), so stated as "query budget exceeded" at realistic scale.
 - The old "SGD lifts it to 1 + ρ(1 + η)²t" was the trained matrix's drift; the init product stays 1 + ρ. Removed.
+## 2026-11-19 — Sinkhorn's backward is two-sided off the gauge; its defects cross over per mode; row-coupled slice shares are derived
+
+From gpt-6.2-astra and -sol (independent, in agreement, unformalised); each point checked on the executed ops:
+- **Sinkhorn (gaps 7, 8).** At eps = 0, J^T M = S ⊙ M on the S-weighted gauge complement at every K; gauge parts pass
+  only through the sums' defects, eps (σ_l² + eps)^(K−1) per nonconstant balanced mode (`tests/test_streammix.py`). The
+  defect is Θ(eps) for a fixed draw only once eps ≪ σ_l², a crossover the logits' law sets: mHC's init sits in the
+  eps^K branch, below fp64. Reading it as 0 would claim that branch's exponent, false past the crossover, so the
+  mixing-only gradients stay upper bounds (`Assumptions.sinkhorn_defect_decay` declares a regime).
+- **Row-coupled steps (gap 9).** Fixed-K Newton-Schulz moves a slice a power below the largest by its gradient ratio
+  (two-sided, any rank) once its singular values leave the band (~1.4e-3 of the largest's), at its own rule before.
+  Muon is read in its declared regime: polar, the rule under `ROW_BLOCK_SATURATION`; linear, the ratio. Through
+  `validate` along depth 2–16, width growing, mHC's read slice sits at the rule and rejects the ratio end. Balanced
+  zeroes rows below τ × the mean row RMS: a slice a power below takes no step in the limit, and at mHC's α = 0.01 it
+  already leaves the rule in that range. The exact polar factor's SVD cutoff drops weak rows: bracketed.
+- **Gate init (gap 10).** The engine's α init is Θ(1) along width and depth; whether that is the maximal stable init is
+  not verified, and 0.01 is a base constant. The uniform-init-mixing premise is dropped (no rule reads it); fixed-mixing
+  assumes the gate's correlation with earlier writes away at any gate scale.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
