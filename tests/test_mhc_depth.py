@@ -14,7 +14,7 @@ from tensor_engine.assumptions import NotDerived, one_sided_gradient_coefficient
 from tensor_engine.bounds import UPPER, bounds
 from tensor_engine.model_zoo import models as M
 from tensor_engine.parameterization import Rule
-from tensor_engine.calculus import MUON
+from tensor_engine.calculus import MUON, RowBlocks
 from tensor_engine.frontend import trace
 from tensor_engine.newton_schulz import ROW_BLOCK_SATURATION
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -220,8 +220,14 @@ def test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_o
     from tests.frontier_replicas_shared import ROW_COUPLED     # it imports this module
     assert [issue.params for issue in d.issues] == ([(fused,)] if name in ROW_COUPLED else [])
     assert all(isinstance(issue, NotDerived) and ROW_COUPLED[name] in issue for issue in d.issues)
-    if name == "muon":
-        assert ROW_BLOCK_SATURATION in d.param_stated[fused] and fused not in d.row_steps[1].shifts
+    banded = (_transform(d, OPTIMIZERS[name], fused).row_blocks is RowBlocks.SPANNED_BAND
+              and not any(fused in issue.params for issue in d.issues))       # a coupled manifold refuses first
+    assert (ROW_BLOCK_SATURATION in d.param_stated.get(fused, ())) == banded
+    assert not banded or fused not in d.row_steps[1].shifts
+
+
+def _transform(d, optimizer, name):
+    return optimizer.transform_for(d.params[name].param, d.params[name].geometry)
 
 
 GRAPHS = {"mhc": lambda: conformance_graph(random_biases=True, eps=1e-6), "readout_stack": M.readout_into_stack}

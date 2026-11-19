@@ -174,7 +174,8 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
         else:
             why = _spanned(steps, name, transform, largest, r, by_reader)
         if why is None:
-            if name in shared:
+            # a thresholded slice at the largest's power keeps its rows only for comparable constants: still stated
+            if name in shared and share is not RowBlocks.THRESHOLD:
                 shared.remove(name)
             continue
         listed = ", ".join(f"{reader} {g}" for reader, (g, _) in by_reader.items())

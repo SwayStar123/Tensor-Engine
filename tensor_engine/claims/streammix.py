@@ -148,16 +148,11 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
                "lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
-    unattained=("the backward is two-sided only on the cotangent's part orthogonal (S-weighted) to the gauge "
-                "matrices alpha 1^T + 1 beta^T, uniformly in n, K and eps (gpt-6.2-astra, checked numerically, not "
-                "formalised); gauge parts pass through the sums' defects only: 1 beta^T (constant over the summed "
-                "index, the column sums: all of a copy stream's mixing gradient <g_k, X_j>) exactly zero at eps = 0 "
-                "and per singular mode sigma_l of the balanced input eps (sigma_l^2 + eps)^(K-1) for eps > 0, "
-                "alpha 1^T (the row sums: <mean g, X_j - mean X>) eps-free but ~sigma_l^(2K-1); so the eps-defect's "
-                "exponent is eps's only once eps << sigma_l^2, a crossover the logits' law sets and the derivation "
-                "does not see (eps^K before it: below fp64 at mHC's init, K = 20), and the source-centred part "
-                "passes fully only through its double-centred part <g_k - mean g, X_j - mean X>; one Adam step of "
-                "mHC's mixer: ~L^-0.93 against L^0, `experiments/mhc_depth_checks.py`"),
+    unattained=("two-sided only on the cotangent's part S-weighted orthogonal to the gauge matrices a 1^T + 1 b^T "
+                "(findings 2026-11-19); gauge parts pass only through the sums' defects, eps (sigma^2 + eps)^(K-1) "
+                "per balanced mode for a copy stream's whole mixing gradient, with a crossover eps ~ sigma^2 the "
+                "logits' law sets, so mHC's mixer reaches the output at ~L^-0.93 against L^0 "
+                "(`experiments/mhc_depth_checks.py`)"),
     lean_identity="""
 (∀ (n : ℕ) (ε t₀ : ℝ) (x : ℝ → Fin n → ℝ) (w : Fin n → ℝ) (i : Fin n),
     0 ≤ ε → (∀ k, 0 < x t₀ k) → (∀ k, HasDerivAt (fun t => x t k) (x t₀ k * w k) t₀) →

@@ -19,8 +19,9 @@ executed op and steps:
   ⟨g_k − mean g, X_j − mean X⟩, not yet read by the engine. Coefficients unchanged.
 - **Row-coupled steps (gap 9).** Q = G h(GᵀG): fixed-K Newton-Schulz keeps h in [κ^K, a^K]/‖G‖_F (κ = 0.6386), so a
   slice below the band moves by its gradient ratio, two-sided at any rank (measured slopes −2.0, −1.0 on [L^-2, L^-1, 1]
-  slices, alignment 0.96); unit rows (exact polar; Newton-Schulz on its saturated branch while every slice stays in
-  band) move each slice at its own rule. Balanced zeroes rows below τ × the mean row norm, then is invariant to row
+  slices, alignment 0.96); unit rows (exact polar; Newton-Schulz while every slice stays in band) move each slice at
+  its own rule. The engine reads Muon's declared branch: linear, the ratio (the limit); polar, the rule over the band's
+  range of gaps (stated, a finite-size reading as the polar branch is for a growing rank). Balanced zeroes rows below τ × the mean row norm, then is invariant to row
   scaling: a slice a power below the largest takes no step in the limit (measured: exactly 0 past the threshold).
 - **Gate init (gap 10).** (αc, W/c) is a symmetry only with W's init and the lr / eps transformed, and a whole-matrix
   Muon step breaks per-slice rescalings; with W's init fixed the maximal stable α is Θ(1) along width and depth (the

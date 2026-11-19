@@ -179,7 +179,7 @@ shifts that role's optimum by a predicted amount
 ([findings_log](findings_log.md#2026-10-22--base-constants-do-not-transfer-across-architectures-by-gauge-gates-and-exposure-break-even-the-one-scalar-form)).
 
 Direct operand reads are classified from attained forward and change alternatives; mHC's Sinkhorn reads stay `unknown`
-(neither vanishing nor attained; the defect is Θ(eps) for a fixed draw but only past a per-mode crossover eps ≪ σ_l² the logits' law sets, so not over a transfer range: [findings_log](findings_log.md#2026-11-19--sinkhorns-backward-is-two-sided-off-the-gauge-its-defects-cross-over-per-mode-row-coupled-slice-shares-are-derived)): the copied-stream gradient is a contracting defect eps C rho^(K-1) (proved in ℓ1 over
+(neither vanishing nor attained; the defect's eps law holds only past a crossover the logits' law sets, [log](findings_log.md#2026-11-19--sinkhorns-backward-is-two-sided-off-the-gauge-its-defects-cross-over-per-mode-row-coupled-slice-shares-are-derived)): the copied-stream gradient is a contracting defect eps C rho^(K-1) (proved in ℓ1 over
 the logits, C n-free: claims.SINKHORN_COLUMN_SENSITIVITY), exactly zero only at `eps = 0`. At fixed matrix size and iteration count it is bounded by eps times the cotangent (no contraction needed), so
 a depth-transferred eps ~ L^-1 reads as `eps = 0`; a width-constant eps keeps the gradient scale unless the iteration
 growth is declared

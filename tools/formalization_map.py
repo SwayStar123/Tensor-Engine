@@ -611,7 +611,7 @@ ASSUMPTION_DISPOSITIONS = {
     "depth cone geometry": ("conditional modelling assumption — conditioning, comparable size, transport and momentum "
                             "preservation are not derived; the linked consequence uses the conditioning part only"),
     "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
-    "row-block Newton-Schulz saturation": "conditional modelling assumption — every counted singular direction must enter the band for the unit-row share (`newton_schulz.ROW_BLOCK_SATURATION`)",
+    "row-block Newton-Schulz saturation": "conditional transfer regime — a bounded range of slice-gradient gaps; past it the linear branch's ratio (`newton_schulz.ROW_BLOCK_SATURATION`)",
     "nominal shape RMS": ("conditional modelling assumption — rho is read off the full-rank entry where the shape fixes "
                           "no RMS; the transform does not execute, so nothing checks the reading"),
     "orthogonal linear Newton-Schulz branch": ("conditional modelling assumption — a flat spectrum reaches the "

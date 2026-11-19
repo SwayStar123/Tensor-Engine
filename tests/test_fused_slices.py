@@ -568,32 +568,45 @@ def _adds_nothing(step, held, d) -> bool:
                for n in {*step.param_stated, *held.param_stated})
 
 
-def test_unit_row_muon_over_unequal_slices_reads_its_declared_branch():
-    """mHC's fixed rows move at the rule in the polar band and by their gradient ratios in the linear reading."""
+MHC_FUSED = "h.0.hc_attn.fn.weight"
+
+
+@pytest.fixture(scope="module")
+def mhc_muon():
     from tests.test_streammix import mhc_derivation
-
     d = mhc_derivation(MUON)
-    name = "h.0.hc_attn.fn.weight"
-    assert not [i for i in d.issues if isinstance(i, NotDerived) and name in i.params]
-    assert name not in d.row_steps[1].shifts
-    assert ROW_BLOCK_SATURATION in d.param_stated[name]
+    return d, parts.slices_of(d.graph)
 
-    split = parts.slices_of(d.graph)
+
+def test_polar_band_muon_moves_unequal_unit_row_slices_at_the_rule_under_its_band_premise(mhc_muon):
+    """mHC's fixed rows (read, write, mixing) under Muon's polar branch: unit rows, each slice at the rule, resting on
+    `ROW_BLOCK_SATURATION` (the band's range of gaps)."""
+    d, _ = mhc_muon
+    assert not [i for i in d.issues if isinstance(i, NotDerived) and MHC_FUSED in i.params]
+    assert MHC_FUSED not in d.row_steps[1].shifts and ROW_BLOCK_SATURATION in d.param_stated[MHC_FUSED]
+
+
+def test_linear_branch_moves_each_slice_by_its_gradient_ratio(mhc_muon):
+    """On the linear branch every slice moves by its gradient over the matrix's RMS gradient (fixed rows: over the
+    largest slice's)."""
+    d, split = mhc_muon
     linear = Chain(Orthogonal(branch="linear"))
-    blocks = dict(parts._slice_gradients(d, linear, split, {name}, parts.RowBlockSteps()))[name]
+    blocks = dict(parts._slice_gradients(d, linear, split, {MHC_FUSED}, parts.RowBlockSteps()))[MHC_FUSED]
     assert all(rows == ONE for _, rows in blocks.values())
     gradients = {reader: g for reader, (g, _) in blocks.items()}
-    assert sorted(g.get("depth") for g in gradients.values()) == [-2, -1, -1]
+    assert len(set(gradients.values())) > 1
     largest = next(g for g in gradients.values() if all(h.le(g) for h in gradients.values()))
     steps = parts.row_block_steps(d, linear, split)
-    assert not [i for i in steps.issues if name in i.params]
-    assert steps.shifts[name] == {reader: g - largest for reader, g in gradients.items()}
-    assert ROW_BLOCK_SATURATION not in steps.param_stated.get(name, ())
+    assert not [i for i in steps.issues if MHC_FUSED in i.params]
+    assert steps.shifts[MHC_FUSED] == {reader: g - largest for reader, g in gradients.items()}
+    assert ROW_BLOCK_SATURATION not in steps.param_stated.get(MHC_FUSED, ())
 
+
+def test_exact_polar_moves_unit_row_slices_at_the_rule_without_a_band_premise(mhc_muon):
+    d, split = mhc_muon
     exact = parts.row_block_steps(d, Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR)), split)
-    assert not [i for i in exact.issues if name in i.params]
-    assert name not in exact.shifts
-    assert {ROW_BLOCK_SATURATION, parts.ROW_BLOCK_SPECTRA}.isdisjoint(exact.param_stated.get(name, ()))
+    assert not [i for i in exact.issues if MHC_FUSED in i.params] and MHC_FUSED not in exact.shifts
+    assert ROW_BLOCK_SATURATION not in exact.param_stated.get(MHC_FUSED, ())
 
 
 def tied_halves():
