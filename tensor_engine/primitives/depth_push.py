@@ -90,8 +90,10 @@ class DepthPush(Gather, Primitive):
     # ----- theory ----------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
         "depth_push",
-        # the start plus the entries over depth, as a residual's stream plus its branches; the reads' re-weighting sums
-        # the entries coherently (`depth_read.QUERY_UPDATE`), so their coherent sum stays within the start too
+        # the start plus the entries over depth, as a residual's stream plus its branches. A read's re-weighting sums the
+        # init entries coherently at every step, from the first (`depth_read.QUERY_UPDATE`), and the read sees only the
+        # stack: so the entries' coherent init sum is bounded here, within the stack's scale, before the CLT depth bound
+        # (`residual.summed_share` reads that last requirement)
         forward=Do(Require(Sub(Sum(SumGains(DEPTH, "aligned"), ENTRY), STACK),
                            "{name}: the entries summed coherently over depth stay within the stack's start at init"),
                    summed_forward(PUSHED)),

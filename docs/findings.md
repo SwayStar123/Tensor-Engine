@@ -414,12 +414,10 @@ before they are relied on.
     can attain one, and value-preserving primitive rules carry established bounds without changing them.
   - Conformance holds for the MLP (within 0.15 over 16x width; Adam / SGD / Muon), the modern transformer along width
     and depth, and attention's sequence-length gradients.
-  - Every frontier primitive has a conformance case. AttnRes depth changes are whitelisted; its later-step behavior is
-    uncalibrated and its detector has no measured power control, so the optimizer-dependent interpretation and earlier
-    raw counts are not current beliefs.
-  - depth_stack's backward gives the stack's first entry (an embedding) the typical entry's gradient, L^-1/2 at init;
-    the early reads make it depth-independent (derived, K = 1 approximation; measured flat over 2-128 blocks; strict
-    xfail; findings log 2026-11-06 'A wrong rule of a primitive's own').
+  - Every frontier primitive has a conformance case. A depth stack is read as its state (start + entries, a residual
+    stream with factor 1; a zero-query read is that over n): Block AttnRes takes its pre-norm twin's coefficients, and
+    its depth case passes with no transient, profile or first-entry deviation, only the executor's entries-for-state
+    one; its push's summed change is unseen there (the embedding's change hides it). Findings log 2026-11-19.
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a

@@ -99,8 +99,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
-    arch seeds not hunted; no null on random graphs; the under band 0.24 is set by `depth_push` / `depth_stack`
-    (unexplained excess along depth). Engine defects hit: `validate._checks` crashes on a dead parameter; a
+    arch seeds not hunted; no null on random graphs; the under band 0.24 was set by `depth_push` / `depth_stack`
+    (excess along depth under the old mixture-unit rule): recalibrate under the state reading. Engine defects hit: `validate._checks` crashes on a dead parameter; a
     fixed-position `contract` into a `residual` crashes the executor; a live broadcast bias refuses (ops seed 55).
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251; the cap
@@ -123,8 +123,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise the most-read ones, each tied to the shipped rule. R3 (TP master theorems)
     resumes after.
-  - **O7 Stale wrong-exponent xfails.** depth_stack's first-entry gradient L^½ low (`test_depthmix.py:280`); GA2-Q-1
-    pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
+  - **O7 Stale wrong-exponent xfails.** GA2-Q-1 pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
     (`test_position_reduce.py:287`; read #242's data parity).
   - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
     one; unattributed failed requirements.
@@ -703,7 +702,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 ## Open questions (not tasks yet)
 
 Grown-map near identity (findings 2026-11-10): Bai–Yin / sign-operator asymptotics, init factors and the sandwiched
-gate term on one event over depths, and an L⁻¹ check for depth_push (`grown response unchecked`). Two stated flat readings measured
+gate term on one event over depths. Two stated flat readings measured
 off at the grown-map operator (executed ||ΔW||_R over μ N^gain): AdaMuon at one use per step, step 2 (two terms in M),
 1.02 / 2.10 / 4.08 at n = 64 / 256 / 1024 (∝ √N; `sign_full_rank` says two terms are flat; 0.35–0.39 by step 5;
 step 1, 1.6 / 3.2 / 6.4, is the stated `sign_rank_one_step` lift). Declared counts cannot check it: momentum supplies

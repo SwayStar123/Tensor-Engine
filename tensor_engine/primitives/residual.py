@@ -244,8 +244,9 @@ class Residual(Primitive):
         scales = _DerivedScales(derivation.forward)
         scales.factors = derivation.factors
         scales.params = {name: result.sigma for name, result in derivation.params.items()}
-        _, changes = self.depth_rules(op, derivation, [None, derivation.delta[branch.name]])
-        _, one_changes = self.depth_rules(op, derivation, [None, derivation.delta[branch.name]], one_block=True)
+        dxs = [None, derivation.delta[branch.name]]
+        _, changes = self.depth_rules(op, derivation, dxs)
+        _, one_changes = self.depth_rules(op, derivation, dxs, one_block=True)
         return DepthShare(stream, (branch,), self.capture_write_scale(op, scales),
                           mono_max(one_changes) if one_changes else None, None,
                           mono_max(changes) if changes else None,

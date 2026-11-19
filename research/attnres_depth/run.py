@@ -35,7 +35,7 @@ def engine(attnres: bool):
                    {"idx": "BT"}, axes={"width": (WIDTH, 2 * WIDTH), "depth": (1, 2)})
     derivation = derive_for(traced.graph, ADAM)
     # a depth stack's reads fade as L^-1 at a fixed embedding: their norms' inputs are reported degenerate along depth
-    unexpected = [u for u in derivation.unresolved if not (u.startswith("degenerate: norm") and "ray depth=1" in u)]
+    unexpected = [u for u in derivation.unresolved if u not in derivation.degenerate_issues() or "ray depth=1" not in u]
     assert not unexpected, unexpected
     return traced, parameterize(derivation, ADAM, MultiplierFree())
 

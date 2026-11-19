@@ -77,10 +77,10 @@ FORWARD = If(Absent(RANDOM), MEAN, Do(
 def logit_read(dls: Expr) -> Expr:
     """sum_s dalpha_s v_s for each logit change in ``dls`` (every one must be O(1)): dalpha ~ dl / n
     (claims.DEPTHMIX_SPREAD_WEIGHTS) times the sources summed as the stack's state at its trained scale (`QUERY_UPDATE`),
-    the partial sum's too."""
+    the partial sum's at its trained scale too."""
     return Let("dl", dls, Do(Require(Ref("dl"), "{name}: the mixture's logits change by O(1) per step"),
                              Sum(present("DEPTHMIX_SPREAD_WEIGHTS", dl=Ref("dl"), sources=SOURCES),
-                                 Cat(X, DX, PARTIAL))))
+                                 Cat(X, DX, PARTIAL, Each(Item("change"), first=1)))))
 
 
 # The logit change of the query: its update on the unit keys as a readout's update on its input (a pseudo-query's scalar
