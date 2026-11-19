@@ -1,6 +1,7 @@
 """mul: the elementwise product a * b of two activations (e.g. a GLU gate)."""
 from __future__ import annotations
 
+import math
 from collections import Counter
 
 from .. import provenance, rulelang, rules

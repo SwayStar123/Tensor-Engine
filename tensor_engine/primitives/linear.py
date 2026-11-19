@@ -658,7 +658,7 @@ class Linear(Primitive):
         carries_rows = bool(summed_side(op) and p.out_dims and not fixed_dims(summed_side(op))
                             and not fixed_dims(p.out_dims))
         fixed_rows = fixed_size(op.inputs[0].dims, ctx)
-        independent = ctx.init_law == InitLaw.GAUSSIAN and measurable.independent_of_weight(sc.facts, op)
+        independent = ctx.init_law == InitLaw.GAUSSIAN and provenance.private_draw(op, sc.provenance)
         alpha2 = factor ** 2 * sigma ** 2 * rows
 
         def backward(g):
@@ -676,8 +676,9 @@ class Linear(Primitive):
                     sc.state(FIXED_OUTPUT_PROBES)
             elif carries_rows:
                 if independent and not p.tied:
-                    # The overlap and base RMS scale alike for probes independent of W.
-                    moments = g.lost if g.lost is None or not g.lost.own_only else None
+                    # (W^T g) . x = g . W x maps the input's own rows to the output's; every other probe upstream is
+                    # W-free, along which W^T's image vanishes: the own rows carry the whole part (own-only no more)
+                    moments = g.lost if g.lost is None or g.lost.empty else replace(g.lost, own_only=False)
                     mixed = replace(mixed, along=g.along, lost=moments if lost.supported(fixed_rows) else None)
                 elif p.tied and g.lost is not None and not g.lost.empty:
                     mixed = replace(mixed, lost_reason="a tied linear weight can enter later probes")

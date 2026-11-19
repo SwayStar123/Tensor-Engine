@@ -489,6 +489,21 @@ def _reads(graph: Graph, streams: dict, deterministic: frozenset) -> dict[str, f
         layers = settled
 
 
+def unread_by(t: Tensor, name: str, prov: InitProvenance) -> bool:
+    """Whether no op upstream of ``t`` reads parameter ``name``."""
+    from .primitives.base import random_sources
+    return name not in prov.lineage[t.name] and ("param", name) not in random_sources(t)
+
+
+def private_draw(op: Op, prov: InitProvenance) -> bool:
+    """Whether ``op``'s parameter is an untied zero-mean Gaussian draw its input does not read: W x is independent of
+    every vector built without W."""
+    from .primitives.base import sign_symmetric_draw
+    p = op.param
+    return (not p.tied and p.name not in prov.zero and sign_symmetric_draw(op)
+            and all(unread_by(t, p.name, prov) for t in op.inputs))
+
+
 def fresh_sum(summands: Iterable[tuple[Tensor | Op, ...]], prov: InitProvenance, init_law) -> bool:
     """All but one stochastic summand have a private Gaussian draw carried linearly.
 
@@ -500,9 +515,7 @@ def fresh_sum(summands: Iterable[tuple[Tensor | Op, ...]], prov: InitProvenance,
     from .primitives.base import random_sources, sign_symmetric_draw
 
     def unread(term, name):
-        if isinstance(term, Op):
-            return term.param.name != name
-        return name not in prov.lineage[term.name] and ("param", name) not in random_sources(term)
+        return term.param.name != name if isinstance(term, Op) else unread_by(term, name, prov)
 
     def fresh(term, other):
         additive = isinstance(term, Op)
