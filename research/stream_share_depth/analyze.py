@@ -214,6 +214,100 @@ def show_measured(rows, model, label):
               + (f"  flags {' '.join(flags)}" if flags else ""))
 
 
+CLOSED_FORM_P = {"attnres": -0.92, "prenorm": 0.08}      # per-step account, transported rho (PREREG.md)
+FROZEN_S = {100: (-0.526, 0.087), 400: (-0.697, 0.065)}  # E2 share forecasts from the pilot (PREREG.md)
+
+
+def consistent(a, sa, b, sb):
+    return abs(a - b) <= 2 * math.hypot(sa, sb)
+
+
+def per_step_forecast(rows, model):
+    """Movement matching if its L = 4 anchor elasticity is resolved (> 2 SE from 0), else the closed form."""
+    m, se = elasticity(rows, "move", L0, K_REF[model])
+    if abs(m) > 2 * se:
+        b, sb, *_ = forecast(rows, "move", K_REF[model])
+        return b, sb, f"movement matching (anchor elasticity {m:+.3f} ± {se:.3f})"
+    return CLOSED_FORM_P[model], 0.0, f"closed form (movement ill-conditioned: anchor elasticity {m:+.3f} ± {se:.3f})"
+
+
+def at_optimum_slope(rows, stat):
+    """Per seed, slope in log2 L of log2 stat at each L's rounded seed-mean vertex; mean ± SE."""
+    opt = {d: round(bde.fit_optimum(bde.curve([r for r in rows if r["depth"] == d]))[0])
+           for d in sorted({r["depth"] for r in rows})}
+    slopes = [slope({d: math.log2(STATS[stat](by_l[d][k])) for d, k in opt.items() if k in by_l.get(d, {})})
+              for by_l in cells(rows).values()]
+    return opt, *mean_se(slopes)
+
+
+def premise(rows, model):
+    """rho_T(L) at k_ref (full and accumulated writes), its fit rho_0 (L/4)^-g, and the implied slope of the closed form
+    [L(1 + (L-1) rho_0 (L/4)^-g)]^-1/2 over the scanned depths."""
+    for part in ("writes_full", "writes_change"):
+        by_d = {}
+        for by_l in cells(rows).values():
+            for d, by_k in by_l.items():
+                if K_REF[model] in by_k:
+                    by_d.setdefault(d, []).append(rho_T(by_k[K_REF[model]], part))
+        rho = {d: statistics.mean(v) for d, v in sorted(by_d.items())}
+        g = -slope({d: math.log2(v) for d, v in rho.items()})
+        rho0 = 2 ** np.polyval(np.polyfit(np.log2(list(rho)), [math.log2(v) for v in rho.values()], 1), 2)
+        gain = {d: math.log2(d * (1 + (d - 1) * rho0 * (d / L0) ** -g)) / 2 for d in rho}
+        flat = {d: math.log2(d * (1 + (d - 1) * rho[L0])) / 2 for d in rho}
+        print(f"  {part}: rho_T " + " ".join(f"L{d}:{v:.3f}" for d, v in rho.items()) +
+              f"; rho_0 = {rho0:.3f}, g = {g:+.3f}; closed-form slope {-slope(gain) - ENGINE[model]:+.3f} "
+              f"(constant rho_0 = rho_T(4): {-slope(flat) - ENGINE[model]:+.3f})")
+
+
+def verdicts_e1(rows, model):
+    bs, ss, *_ = forecast(rows, "share", K_REF[model])
+    bp, sp, how = per_step_forecast(rows, model)
+    bm, sm, *_ = measured(rows)
+    print(f"\n### E1 verdicts\n\nS forecast {bs:+.3f} ± {ss:.3f}; P forecast {bp:+.3f} ± {sp:.3f} [{how}]; "
+          f"measured {bm:+.3f} ± {sm:.3f}")
+    sep = abs(bs - bp) >= 0.2 and not consistent(bs, ss, bp, sp)
+    print(f"rule 1 calibration: |b_S - b_P| = {abs(bs - bp):.3f} (combined SE {math.hypot(ss, sp):.3f}) -> "
+          f"{'separable' if sep else 'cannot separate'}")
+    s_ok, p_ok = consistent(bm, sm, bs, ss), consistent(bm, sm, bp, sp)
+    print(f"rule 2: |b_meas - b_S| = {abs(bm - bs):.3f} ({abs(bm - bs) / math.hypot(sm, ss):.1f} SE_c), "
+          f"|b_meas - b_P| = {abs(bm - bp):.3f} ({abs(bm - bp) / math.hypot(sm, sp):.1f} SE_c) -> "
+          f"S {'passes' if s_ok and not p_ok else 'fails' if not s_ok else 'consistent, not decisive'}; "
+          f"P {'passes' if p_ok and not s_ok else 'fails' if not p_ok else 'consistent, not decisive'}")
+    el = {d: elasticity(rows, "move", d, K_REF[model]) for d in sorted({r['depth'] for r in rows})}
+    print("3a d log2 move/dk <= 0.35 at k_ref: " + " ".join(f"L{d}:{m:+.3f}±{s:.3f}" for d, (m, s) in el.items())
+          + f" -> {'pass' if all(m <= 0.35 for m, _ in el.values()) else 'fail'}")
+    for stat in ("share", "move"):
+        opt, m, s = at_optimum_slope(rows, stat)
+        print(f"3b slope of log2 {stat} at k*(L) {opt}: {m:+.3f} ± {s:.3f}" +
+              (f" -> {'pass' if abs(m) <= 2 * s else 'fail'}" if stat == "share" else " (reported)"))
+    hg, hs = formulas(rows, model, K_REF[model])["horizon Gram"]
+    print(f"3c horizon-Gram closed form {hg:+.3f} ± {hs:.3f} vs measured -> "
+          f"{'pass' if consistent(bm, sm, hg, hs) else 'fail'} ({abs(bm - hg) / math.hypot(sm, hs):.1f} SE_c)")
+    print("\nengine premise (k_ref):")
+    premise(rows, model)
+
+
+def verdicts_e2(rows, old):
+    b1, s1, *_ = measured(rows)
+    b4, s4, *_ = measured(old)
+    d, sd = b1 - b4, math.hypot(s1, s4)
+    ps, pss = FROZEN_S[100]
+    ds, dss = ps - FROZEN_S[400][0], math.hypot(pss, FROZEN_S[400][1])
+    pp = CLOSED_FORM_P["attnres"]
+    print(f"\n### E2 verdicts\n\nb_meas(100) = {b1:+.3f} ± {s1:.3f}; b_meas(400) = {b4:+.3f} ± {s4:.3f}; "
+          f"Δb = {d:+.3f} ± {sd:.3f}{' (underpowered: SE > 0.1)' if sd > 0.1 else ''}")
+    r1s, r1p = consistent(b1, s1, ps, pss), consistent(b1, s1, pp, 0)
+    r2s, r2p = consistent(d, sd, ds, dss), consistent(d, sd, 0, 0)
+    print(f"rule 1 level: S {ps:+.3f}: {abs(b1 - ps) / math.hypot(s1, pss):.1f} SE_c -> "
+          f"{'consistent' if r1s else 'inconsistent'}; P {pp:+.2f}: {abs(b1 - pp) / s1:.1f} SE -> "
+          f"{'consistent' if r1p else 'inconsistent'}")
+    print(f"rule 2 horizon: S {ds:+.3f} ± {dss:.3f}: {abs(d - ds) / math.hypot(sd, dss):.1f} SE_c -> "
+          f"{'consistent' if r2s else 'inconsistent'}; P 0: {abs(d) / sd:.1f} SE -> "
+          f"{'consistent' if r2p else 'inconsistent'}")
+    print(f"rule 3: S {'passes' if r1s and r2s and not r1p else 'fails'}; "
+          f"P {'passes' if r1p and r2p and not r1s else 'fails'}")
+
+
 def main():
     out_dir, name = Path(sys.argv[1]), sys.argv[2]
     rows = load(out_dir / f"{name}.jsonl")
@@ -232,8 +326,9 @@ def main():
         old = [r for r in old_runs("attnres") if r["depth"] in {r["depth"] for r in rows}]
         print("\n### e2: 400-step side (branch_depth_exponent, seeds 10-12, same depths)\n")
         show_measured(old, "attnres", "400 steps")
-        (m1, s1, *_), (m4, s4, *_) = measured(rows), measured(old)
-        print(f"\nhorizon lever: b(100) - b(400) = {m1 - m4:+.3f} ± {math.hypot(s1, s4):.3f}")
+        verdicts_e2(rows, old)
+    if name == "e1":
+        verdicts_e1(rows, "prenorm")
 
 
 if __name__ == "__main__":
