@@ -480,8 +480,17 @@ def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(case, refu
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
 def test_a_gated_mix_of_streams_derives_its_mix_weights(name):
-    """The mix weights and both embeddings agree with execution after the copy sums retain their common scale."""
-    assert _misses("gated_mix", name, _predict("gated_mix", name), ("W_res", "S_res", "E_gate", "embed")) == []
+    """The mix weights, both embeddings (copy sums keep their common scale) and the Adam readout (its two-point loss
+    signal) match the executed step."""
+    predicted = _predict("gated_mix", name)
+    params = ("W_res", "S_res", "E_gate", "embed")
+    if name == "adam":
+        params += ("head",)
+        law = dataclasses.replace(predicted.params[("head", 0)].law, coherence=None)
+        # For eight independent product-Gaussian inputs the weighted chi-square roots sum to 0.134030738.
+        ratio = law.grad_l1() / math.sqrt(law.numel * law.grad_f2())
+        assert ratio == pytest.approx(0.30486613, abs=1e-8)
+    assert _misses("gated_mix", name, predicted, params) == []
 
 
 def test_a_copy_sum_keeps_the_gate_gradients_shared_gaussian_scale():

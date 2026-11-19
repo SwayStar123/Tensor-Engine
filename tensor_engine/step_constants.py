@@ -655,6 +655,8 @@ class GradientLaw:
     # E sqrt(Sum_u w_u) / sqrt(E w) of the uses' energies where integrated over a per-use latent (`latent.mixed_law`;
     # None: Gamma-matched from the kurtoses)
     root: float | None = None
+    # Direct cross-entropy signal: class count and target probabilities (None for uniform targets).
+    loss_hits: tuple[int, tuple[float, ...] | None] | None = None
     # the step context a first step read on the law's draw states `DRAWN_STEP` in (`_gradient_draw`; None: none)
     context: StepContext | None = field(default=None, compare=False, repr=False)
 
@@ -753,14 +755,70 @@ def folded_mean(mean: float, sd: float) -> float:
     return sd * math.sqrt(2 / math.pi) * math.exp(-z * z / 2) + mean * math.erf(z / math.sqrt(2))
 
 
+def _loss_hit_l1(law: GradientLaw, count: float) -> float:
+    """Mean absolute gradient per entry in units of |k| rms(delta) rms(x), with uniform softmax probabilities."""
+    classes, targets = law.loss_hits
+    miss = 1 / classes
+    p = np.array([miss] if targets is None else targets)
+    uses = count * (law.effective_uses / law.uses)
+    if uses <= 0:
+        return 0.0
+    x = law.x
+    mean = (x.along.mean or 0.0) if x.along is not None else 0.0
+    m2 = miss * (1 - miss)
+    skew = float(np.mean((p - miss) ** 2)) / m2
+    if abs(mean) >= 1 or (x.kurt == x.rho == 1 and x.rho_across in (None, 1)):
+        from scipy.stats import binom
+
+        # A constant input sums signed signals, with the skew already contributing to the sum's second moment.
+        n = round(count)
+        cut = n * miss
+        below = math.floor(cut)
+        l1 = n * p - cut + 2 * (cut * binom.cdf(below, n, p) - n * p * binom.cdf(below - 1, n - 1, p))
+        return float(l1.mean()) * math.sqrt(uses / (n * m2 * (1 + (n - 1) * skew)))
+
+    from scipy.integrate import quad
+
+    # x = mean + s Z: match the scale energy of the symmetric fluctuations using their fourth moment.
+    variance = 1 - mean * mean
+    fourth = x.kurt - mean ** 4 - 6 * mean * mean * variance
+    nu = max(fourth / (3 * variance ** 2) - 1, 0.0)
+    atoms = np.array([miss - 1, miss]) / math.sqrt(m2 * uses)
+    squares = variance * atoms ** 2
+    n = math.floor(uses)
+    fraction = uses - n
+
+    def integrand(t):
+        energy = t * t * squares
+        log_atoms = -np.log1p(nu * energy) / nu if nu else -energy
+        if mean:
+            log_atoms = log_atoms + (math.sqrt(2) * mean * t * 1j) * atoms
+        hit_log, miss_log = log_atoms
+        # The binomial theorem sums the conditional transforms over the hit count.
+        with np.errstate(divide="ignore"):
+            log_draw = miss_log + np.log1p(p * np.expm1(hit_log - miss_log))
+        log_draw = np.where(p == 1, hit_log, log_draw)
+        deficit = -np.expm1(n * log_draw) if n else 0.0
+        # A fractional effective count mixes its neighbouring integers, preserving its mean energy.
+        deficit -= fraction * (1 - deficit) * np.expm1(log_draw)
+        return float(np.mean(deficit).real) / (t * t)
+
+    # E|Y| = sqrt(2)/pi times the integral of (1 - Re phi_Y(sqrt(2) t)) / t^2.
+    root = quad(integrand, 0, np.inf, epsabs=0.0, epsrel=1e-9)[0]
+    # The effective count already carries the cross-use energy from target skew.
+    energy = uses + n * (n - 1 + 2 * fraction) * mean ** 2 * skew
+    return sign_mean() * uses / math.sqrt(math.pi * energy) * root
+
+
 def expected_l1(law: GradientLaw) -> float:
     """E ||G||_1. One use: G_ij = k delta_i x_j and E|G_ij| = |k| E|delta| E|x_j| (independent factors; claim
     `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: the entries are
     Gaussian scale mixtures given the energies, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u the unit-mean
     energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
     whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
-    and sqrt(K) for a constant input, or the law's own root over a latent (`GradientLaw.root`); a lookup's inputs are
-    the given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`)."""
+    and sqrt(K) for a constant input. A direct loss signal uses binomial target hits and Gamma-matched input scale energies,
+    approximating softmax probabilities as uniform at finite logits. A supplied latent root takes precedence; lookups
+    use their column counts and signal moments (`sum_root`; claim `step_gain_gaussian`)."""
     if law.mean or law.mean_sd:
         entries = law.numel
         noise = _noise_f2(law) / entries if entries else 0.0
@@ -776,6 +834,10 @@ def expected_l1(law: GradientLaw) -> float:
         return rows * k * c * d.rms * columns
     if law.uses == 1:
         return rows * k * d.abs * columns
+    if law.loss_hits is not None and law.root is None and law.uses > 0 and x.rms > 0:
+        ms = x.rms ** 2
+        absolute = sum(col.count * _loss_hit_l1(law, col.energy / ms if ms else law.uses) for col in law.columns)
+        return rows * k * d.rms * x.rms * absolute
     root = gamma_root_var(law.effective_uses, max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)) if law.root is None else law.root
     return rows * law.cols * k * c * d.rms * x.rms * root
 
@@ -1739,6 +1801,9 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                 continue
             law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
                                         spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))
+            # A direct loss consumer can keep the seed per class (up to scaling) or transform it in its gradient rule.
+            if iid == logits and law.delta.uses is seed.uses and law.rows == classes:
+                law = replace(law, loss_hits=(classes, data.targets))
             if group["step"] == "tangent":
                 raise FirstStepRefused(f"{op.param.name}: a tangent step's first step is not its transform's "
                                           "(`Transform.first_step`)")
@@ -1817,8 +1882,8 @@ def _profiled(op, g: Stat, rule: StepRule, sc: StepContext) -> list[Stat]:
 
 def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_probs: Sequence[float] | None = None,
                energy: float | None = None, logits: Stat | None = None, uses: Uses | None = None) -> Stat:
-    """The mean cross-entropy gradient's entries (p - onehot(y)) / rows (mean |.| 2 (V - 1) / V^2 at a uniform p, claim
-    `cross_entropy_uniform_gradient`; the kurtosis of that two-point law). Its mean over the targets is not zero: E l = p - pi,
+    """The mean cross-entropy gradient's entries (p - onehot(y)) / rows (mean |.| 2 (V - 1) / V^2, claim
+    `cross_entropy_uniform_gradient`; kurtosis at uniform p). Its mean over the targets is not zero: E l = p - pi,
     with pi the targets' law (uniform by default), a POPULATION gradient (the gradient of the expected loss) that each use
     has on top of its target noise e_y - pi (independent across uses). It has two parts: 1/V - pi, the same for every use (a
     skewed target law; energy Sum pi^2 - 1/V), and p - 1/V, which follows the use's logits (energy E |p|^2 - 1/V, zero at
