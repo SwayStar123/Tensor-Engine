@@ -94,7 +94,7 @@ ROW_BLOCK_SPECTRA = Stated(
     "row-block spectra comparable",
     "A row-coupled step (Muon, Shampoo, SOAP, Newton-Schulz of Sign) over row slices whose gradients share one scale "
     "moves each at the parameter's rule: no slice's gradient (or its Sign) has a spectrum much narrower than the "
-    "others'.")
+    "others', and under a relative row threshold (Balanced's tau) no slice's rows fall below it by a constant factor.")
 
 
 GRADIENT_FREE_SLICE = Stated(
@@ -139,8 +139,7 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
         r, transform = d.params[name], steps_of[name]
         share = transform.row_blocks
         gradients = [g for g, _ in by_reader.values()]
-        unequal = len(set(gradients)) > 1
-        if not unequal and share is not RowBlocks.THRESHOLD:
+        if len(set(gradients)) == 1:
             continue
         # an envelope's order on every ray is exact (`Scale.le`), so the smallest and largest are read off it
         smallest = next((g for g in gradients if all(g.le(h) for h in gradients)), None)
@@ -176,14 +175,12 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
         else:
             why = _spanned(steps, name, transform, largest, r, by_reader, manifold)
         if why is None:
-            # Rows at the mean's power stay above the threshold for comparable constants.
-            if name in shared and share is not RowBlocks.THRESHOLD:
+            if name in shared and share is not RowBlocks.THRESHOLD:     # `ROW_BLOCK_SPECTRA` covers its constants
                 shared.remove(name)
             continue
         listed = ", ".join(f"{reader} {g}" for reader, (g, _) in by_reader.items())
-        slices_desc = "slices of unequal gradients" if unequal else "row slices"
-        steps.issues.append(NotDerived(f"coefficients not derived: {name}'s one {transform.name} step over "
-                                       f"{slices_desc} ({listed}): {why}", (name,)))
+        steps.issues.append(NotDerived(f"coefficients not derived: {name}'s one {transform.name} step over slices of "
+                                       f"unequal gradients ({listed}): {why}", (name,)))
     if shared:
         _state(steps, ROW_BLOCK_SPECTRA, shared)
     return steps

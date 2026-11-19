@@ -5,37 +5,21 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-19 — Sinkhorn's backward is two-sided off the gauge; its defects cross over per mode; row-coupled slice shares are derived
 
-gpt-6.2-astra and -sol, independently and in agreement (unformalised), each claim checked numerically on the
-executed op and steps:
-- **Sinkhorn backward.** At eps = 0, J^T M = S ⊙ M on the S-weighted complement of the gauge matrices α1ᵀ + 1βᵀ, at
-  every iteration count (`tests/test_streammix.py`). Gauge parts pass through the sums' defects only: constant over the
-  summed index (a copy stream's whole mixing gradient) exactly 0 at eps = 0 and, at a balanced input, eps (σ_l² +
-  eps)^(K−1) per nonconstant singular mode σ_l; constant over the other index (⟨mean g, X_j − mean X⟩) ~σ_l^(2K−1) at
-  eps = 0, not eps-scaled. No law is uniform over inputs: near an unbalanced rank-one input the defect is eps(|u| +
-  eps) (n = K = 2); for eps > 0 at uniform logits the complement's gain is 1/(1 + n eps).
-- **Attainment (gaps 7, 8).** For a fixed generic logit draw the defect is Θ(eps) (an analytic nonzero coefficient), so
-  eps ~ L^-1 gives an eventual L^-1, but only once eps ≪ σ_l², a crossover the logits' law sets (not their spread
-  alone): at mHC's init (spread ~0.006, σ² ~ 1e-5, eps 1e-3, K = 20) the defect sits in its eps^K branch, below fp64.
-  The mixing-only gradients stay upper bounds: reading the defect as 0 there would be the eps^K branch's exponent,
-  false past the crossover, which the derivation cannot place (it depends on the logits' law, not on the axes); the
-  attained part is the double-centred ⟨g_k − mean g, X_j − mean X⟩, not yet read. Coefficients unchanged.
-- **Row-coupled steps (gap 9).** Q = G h(GᵀG): fixed-K Newton-Schulz keeps h in [κ^K, a^K]/‖G‖_F (κ = 0.6386), so a
-  slice a power below the largest moves by its gradient ratio, two-sided at any rank, once its singular values fall
-  below ~lo/a^K ≈ 1.4e-3 of the largest's (executed op: slopes −2.0, −1.0 past L ~ 30, ~500); in band it moves at its
-  own rule. The engine reads Muon in its declared regime, as it reads the polar branch for a growing rank: polar,
-  each slice at the rule under `ROW_BLOCK_SATURATION` (its crossover stated); `branch="linear"`, the ratio. Through
-  `validate` along depth (2–16) mHC's read slice measures −0.03 ± 0.02 (rule 0, ratio end −1 rejected). Balanced
-  zeroes rows below τ × the mean row RMS, then is invariant to row scaling: a slice a power below takes no step in the
-  limit (the engine's reading); with mHC's α = 0.01 the crossover is in range (read slice −0.60 ± 0.07 at L 2–16). The
-  exact polar factor's SVD cutoff drops a weak row, so it stays bracketed. The gap-0 slices miss by ~0.1 along depth
-  (−0.12, +0.09 Muon; +0.18 Balanced): the base rule's, open.
-- **Gate init (gap 10).** (αc, W/c) is a symmetry only with W's init and the lr / eps transformed, and a whole-matrix
-  Muon step breaks per-slice rescalings; with W's init fixed the maximal stable α is Θ(1) along width and depth (the
-  engine's init), 0.01 a base constant. No exponent rests on it: the uniform-init-mixing premise (p21 Lemma 4) is
-  dropped (no rule reads one-block consensus; the entry floor's contraction bounds the disagreement), and the
-  fixed-mixing premise says what a small gate buys: a smaller constant, not a different order. An adaptive mixing
-  correlated with the writes can drift the mean like √L even at eps = 0 (finite-K row sums are not one), which that
-  premise assumes away.
+From gpt-6.2-astra and -sol (independent, in agreement, unformalised); each point checked on the executed ops:
+- **Sinkhorn (gaps 7, 8).** At eps = 0, J^T M = S ⊙ M on the S-weighted gauge complement at every K; gauge parts pass
+  only through the sums' defects, eps (σ_l² + eps)^(K−1) per nonconstant balanced mode (`tests/test_streammix.py`). The
+  defect is Θ(eps) for a fixed draw only once eps ≪ σ_l², a crossover the logits' law sets: mHC's init sits in the
+  eps^K branch, below fp64. Reading it as 0 would claim that branch's exponent, false past the crossover, so the
+  mixing-only gradients stay upper bounds (`Assumptions.sinkhorn_defect_decay` declares a regime).
+- **Row-coupled steps (gap 9).** Fixed-K Newton-Schulz moves a slice a power below the largest by its gradient ratio
+  (two-sided, any rank) once its singular values leave the band (~1.4e-3 of the largest's), at its own rule before.
+  Muon is read in its declared regime: polar, the rule under `ROW_BLOCK_SATURATION`; linear, the ratio. Through
+  `validate` along depth 2–16, width growing, mHC's read slice sits at the rule and rejects the ratio end. Balanced
+  zeroes rows below τ × the mean row RMS: a slice a power below takes no step in the limit, and at mHC's α = 0.01 it
+  already leaves the rule in that range. The exact polar factor's SVD cutoff drops weak rows: bracketed.
+- **Gate init (gap 10).** The engine's α init is Θ(1) along width and depth; whether that is the maximal stable init is
+  not verified, and 0.01 is a base constant. The uniform-init-mixing premise is dropped (no rule reads it); fixed-mixing
+  assumes the gate's correlation with earlier writes away at any gate scale.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

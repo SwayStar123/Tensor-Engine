@@ -355,19 +355,27 @@ def test_exact_sinkhorn_backward_is_the_identity_on_the_weighted_gauge_complemen
 
 def test_sinkhorn_column_defect_passes_each_balanced_mode_at_eps_times_its_rate():
     """At a doubly stochastic input P = J/3 + s u v^T the column sums' logit gradient along a right singular mode is
-    eps (s^2 + eps)^(K-1) up to K-fixed constants, for eps on both sides of the crossover eps ~ s^2; along the
-    zero mode it is eps^K (gpt-6.2-astra's mode law; `SINKHORN_STEP_DERIVATIVE.unattained`)."""
-    n, s = 3, 0.3
+    eps (s^2 + eps)^(K-1) up to K-fixed constants, for eps across the crossover eps ~ s^2 = 9e-4; along the zero mode
+    it is eps^K (gpt-6.2-astra's mode law; `SINKHORN_STEP_DERIVATIVE.unattained`). The bound 4 on the ratio's spread
+    over eps: the executed op gives 2.03, 2.50, 3.24 at K = 2, 3, 4 (deterministic), while the eps-only and eps^K
+    readings spread by at least 54 and 180, which the test also requires."""
+    n, s = 3, 0.03
     u = torch.tensor([1.0, -1.0, 0.0], dtype=torch.float64) / 2 ** 0.5
     v = torch.tensor([1.0, 1.0, -2.0], dtype=torch.float64) / 6 ** 0.5
     w = torch.tensor([1.0, -1.0, 0.0], dtype=torch.float64) / 2 ** 0.5         # orthogonal to v and to 1
     z = torch.log(torch.full((n, n), 1 / n, dtype=torch.float64) + s * torch.outer(u, v))
+
+    def spread(values):
+        return max(values) / min(values)
+
     for iters in (2, 3, 4):
         def norm(mode, eps):
             return _logit_gradient(z, iters, eps, mode.expand(n, n)).norm().item()
         epsilons = (1e-1, 1e-2, 1e-3, 1e-4, 1e-5)
-        ratios = [norm(v, eps) / (eps * (s * s + eps) ** (iters - 1)) for eps in epsilons]
-        assert max(ratios) < 4 * min(ratios), ratios
+        sizes = [norm(v, eps) for eps in epsilons]
+        assert spread([g / (eps * (s * s + eps) ** (iters - 1)) for g, eps in zip(sizes, epsilons)]) < 4
+        assert min(spread([g / eps for g, eps in zip(sizes, epsilons)]),
+                   spread([g / eps ** iters for g, eps in zip(sizes, epsilons)])) > 50
         slope = math.log(norm(w, 1e-3) / norm(w, 1e-4)) / math.log(10)
         assert slope == pytest.approx(iters, abs=0.05)
 

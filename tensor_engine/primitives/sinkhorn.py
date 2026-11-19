@@ -200,7 +200,8 @@ class Sinkhorn(Primitive):
         rows = op.attrs["rows"]
         if scale is None:
             return MixingBound((Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
-                                       "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),), None)
+                                       "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),),
+                               None)
         stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}")
         defect = mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE])
         return MixingBound((stated, self._leakage(rows, iters, eps, scale)), defect)

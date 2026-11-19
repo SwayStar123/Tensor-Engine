@@ -58,7 +58,7 @@ from experiments.models.frontier import REDUCED, REPLICAS
 from tests.cached import copied
 from tests.propagation_cases import read_snapshot
 from tests.propagation_prereg_shared import DEEPSEEK_ISSUES, DERIVED, FRONTIER_KEYS, GROWN_MAP_ISSUE, Issue
-from tests.test_mhc_depth import (assert_mhc_row_refusals, assert_mhc_slice_steps, behind_sinkhorns, mhc_projections,
+from tests.test_mhc_depth import (assert_mhc_row_steps, behind_sinkhorns, mhc_projections,
                                   mixing_logits, upper_gradients)
 
 
@@ -299,8 +299,7 @@ def define_tests(namespace):
             detached = {use.output.name for use in contractions(d.graph)
                         if upstream_params(use.inputs) and not upstream_params(use.inputs, carrying)}
             assert detached and {use for use, share in shares.shares if share is None} == detached
-        assert_mhc_row_refusals(d, OPTIMIZERS[optimizer], projections, row_coupled)
-        assert_mhc_slice_steps(d, OPTIMIZERS[optimizer], projections)
+        assert_mhc_row_steps(d, optimizer, projections, row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
             # a consistency check against the derivation's own propagation (which router's built share vanishes)
             routers = {name for name in d.params if ".router." in name}

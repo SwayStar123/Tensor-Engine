@@ -752,9 +752,9 @@ def test_a_shared_slices_unchecked_step_is_in_its_rule():
     (Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, SPHERE)], "sphere"), "manifold's retraction")],
     ids=["exact-polar", "shampoo", "soap", "balanced-out", "sphere"])
 def test_unbalanced_slices_under_a_coupled_step_are_reported(optimizer, why):
-    """Exact polar / Shampoo: the hidden slice moves between its gradient ratio and its own step, set by the pooled slice's
-    gradient spectrum: reported with the bracket. Column balancing and SOAP report an undeclared share, and the
-    whole-matrix sphere reports its coupled retraction."""
+    """Exact polar / Shampoo: the hidden slice moves between its gradient ratio and its own step, set by the pooled
+    slice's gradient spectrum: reported with the bracket. Column balancing and SOAP report an undeclared share, and the
+    whole-matrix sphere its coupled retraction."""
     _, d, (a, _) = pooled(optimizer)
     (issue,) = row_issues(d)
     assert why in issue and a in issue
@@ -772,6 +772,20 @@ def test_a_per_row_sphere_keeps_the_newton_schulz_bracket(request, step):
     assert all(f"{reader} moves by its rule times {ratio} to 1" in issue
                for reader, ratio in ratios.items() if ratio != ONE)
     assert "gradient spectrum covers the step's (not derived)" in issue
+
+
+def test_balanced_moves_equal_slices_of_unequal_row_counts_at_the_rule(monkeypatch):
+    """Equal gradients put no slice below the mean row RMS, whatever the slices' row counts (GQA's q / k / v): no issue,
+    the comparable-spectra premise stated."""
+    d = derive_for(tied_halves(), SGD)
+    name = "W_p"
+    rows = d.params[name].param.fan_out
+    g = tied_gradients(d, SGD)["k"]
+    assert ONE.strictly_below(rows)
+    monkeypatch.setattr(parts, "_slice_gradients", lambda *args: [(name, {"q": (g, ONE), "k": (g, rows)})])
+    steps = parts.row_block_steps(d, Chain(Balanced()))
+    assert steps.issues == [] and name not in steps.shifts
+    assert parts.ROW_BLOCK_SPECTRA in steps.param_stated[name]
 
 
 @pytest.mark.parametrize("optimizer", [Chain(Orthogonal(branch="linear")), Chain(Balanced())],
@@ -818,7 +832,8 @@ def test_row_block_declarations():
     assert SignOrthogonal().row_blocks is RowBlocks.EQUAL
     assert Orthogonal().row_blocks is RowBlocks.SPANNED_BAND
     assert Orthogonal(branch="linear").row_blocks is RowBlocks.RATIO
-    assert Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR).row_blocks is Kronecker().row_blocks is RowBlocks.SPANNED
+    exact = Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR)
+    assert exact.row_blocks is Kronecker().row_blocks is RowBlocks.SPANNED
     assert Balanced().row_blocks is RowBlocks.THRESHOLD
     assert Balanced(tau=0).row_blocks is RowBlocks.EQUAL
     assert Balanced(side="out").row_blocks is None

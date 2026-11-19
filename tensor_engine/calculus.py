@@ -325,7 +325,7 @@ class RowBlocks(Choice):
     SPANNED_BAND = "spanned_band"   # own step with unit rows in the declared band, otherwise bracketed
     RATIO = "ratio"                 # each slice moves by its gradient ratio to the largest slice
     THRESHOLD = "threshold"         # rows a power below the mean row RMS take no step in the limit
-    EQUAL = "equal"                 # the step's input has unit entries whatever the gradient (Sign): the fused step's scale
+    EQUAL = "equal"         # the step's input has unit entries whatever the gradient (Sign): the fused step's own scale
 
 
 class MemoryClass(Choice):
@@ -2139,7 +2139,6 @@ class Orthogonal(Transform):
         if not self.orthogonaliser.rules.linear_branch:
             return RowBlocks.SPANNED
         return RowBlocks.RATIO if self.branch == "linear" else RowBlocks.SPANNED_BAND
-
 
     @property
     def orthogonalised(self) -> Expression:

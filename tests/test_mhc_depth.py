@@ -12,7 +12,7 @@ from torch import nn
 from tensor_engine import ADAM, SGD, Graph, Mono, parameterize, parts
 from tensor_engine.assumptions import NotDerived, one_sided_gradient_coefficients
 from tensor_engine.bounds import UPPER, bounds
-from tensor_engine.calculus import MUON, Assignment, Chain, ManifoldPer, RowBlocks
+from tensor_engine.calculus import MUON, Assignment, Chain
 from tensor_engine.exponents import mono_max
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
@@ -223,34 +223,27 @@ def test_fused_mhc_projection_has_no_upper_bound_gradient_under_every_frontier_o
     assert fused in upstream_params(mixing_logits(d.graph)) - behind
     assert behind and upper_gradients(d) == behind
     assert all(d.delta[t.name] == d.forward[t.name] for t in mixing_logits(d.graph))
-    assert_mhc_row_refusals(d, optimizer, [fused], d.unresolved)
-    assert_mhc_slice_steps(d, optimizer, [fused])
+    assert_mhc_row_steps(d, name, [fused], d.unresolved)
 
 
-def assert_mhc_row_refusals(d, optimizer, projections, issues):
-    expected = {}
-    for name in projections:
-        p = d.params[name]
-        manifold = optimizer.manifold_for(p.param, p.geometry)
-        share = optimizer.transform_for(p.param, p.geometry).row_blocks
-        if manifold is not None and manifold.per is not ManifoldPer.ROW:
-            expected[name] = "manifold's retraction couples them"
-        elif share is None:
-            expected[name] = "declares no share (`RowBlocks`)"
-        elif share is RowBlocks.THRESHOLD:
-            expected[name] = "zeroed by the relative row threshold tau"
-    assert [issue.params for issue in issues] == [(name,) for name in expected]
-    assert all(isinstance(issue, NotDerived) and expected[issue.params[0]] in issue for issue in issues)
+# per frontier optimizer, the fused mHC projection's one step over its unequal slices (L^-2, L^-1, L^-1): "rule" (each
+# row's own step, no premise), "band" (Muon's polar branch: the rule under `ROW_BLOCK_SATURATION`), or the refusal
+MHC_ROW_STEPS = {"adam": "rule", "moonlight": "rule", "muon": "band", "dual": "declares no share (`RowBlocks`)",
+                 "hyperp": "manifold's retraction couples them",
+                 "deepseek_v41": "zeroed by the relative row threshold tau"}
 
 
-def assert_mhc_slice_steps(d, optimizer, projections):
-    """Check the conditional share each mHC projection declares."""
-    steps = d.row_steps[1]
-    for name in projections:
-        p = d.params[name]
-        if optimizer.transform_for(p.param, p.geometry).row_blocks is RowBlocks.SPANNED_BAND:
-            assert name not in steps.shifts
-            assert {ROW_BLOCK_SATURATION, parts.ROW_BLOCK_SPECTRA} & set(d.param_stated[name]) == {ROW_BLOCK_SATURATION}
+def assert_mhc_row_steps(d, optimizer, projections, issues):
+    """``issues``: the row-block refusals among ``d``'s, checked against `MHC_ROW_STEPS[optimizer]`."""
+    expected = MHC_ROW_STEPS[optimizer]
+    if expected in ("rule", "band"):
+        assert issues == []
+        for name in projections:
+            assert name not in d.row_steps[1].shifts
+            assert (ROW_BLOCK_SATURATION in d.param_stated.get(name, ())) == (expected == "band")
+    else:
+        assert [issue.params for issue in issues] == [(name,) for name in projections]
+        assert all(isinstance(issue, NotDerived) and expected in issue for issue in issues)
 
 
 @pytest.fixture
@@ -264,15 +257,17 @@ def float64():
 @pytest.mark.slow
 @pytest.mark.parametrize("step", [MUON, Chain(Balanced())], ids=lambda o: o.name)
 def test_fused_mhc_slice_deltas_follow_the_rule_along_depth(float64, step):
-    """The weak slice follows Muon's bracket upper end and leaves the rule under Balanced (about 70 s each).
-    The roughly 0.1 depth bias on the gap-zero slices belongs to the base rule, independent of the share."""
-    def build(depth):
-        return _FusedMHC(width=32, depth=depth)
+    """Traced along width and depth, so the projection's fixed rows give unit rows: Muon derives every slice at the rule
+    under `ROW_BLOCK_SATURATION` (no issue), and along depth (2-16, through `validate`) the weak slice measures at the
+    rule and rejects its gradient-ratio end; under Balanced it is reported zeroed in the limit and measures below the
+    rule. The gap-zero slices' ~0.1 depth bias is the base rule's, not the share's, and is not asserted."""
+    def build(width, depth):
+        return _FusedMHC(width=width, depth=depth)
 
     def example(_model):
         return (torch.randint(0, 64, (2, 16)),)
 
-    traced = trace(build, example, None, {"idx": "BT"}, axes={"depth": (1, 2)})
+    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
     (fused,) = mhc_projections(traced.graph)
     optimizer = MUON if step is MUON else Assignment(
         [(lambda param, _: param.name == fused, step, None), (lambda *_: True, ADAM, None)], "balanced_mhc")
@@ -284,16 +279,16 @@ def test_fused_mhc_slice_deltas_follow_the_rule_along_depth(float64, step):
     largest = mono_max(g for g, _ in blocks.values())
     gaps = {reader: g - largest for reader, (g, _) in blocks.items()}
     (weak,) = [reader for reader, gap in gaps.items() if gap.get("depth") < 0]
-    (issue,) = [i for i in d.row_steps[1].issues if i.params == (fused,)]
-    assert isinstance(issue, NotDerived)
+    issues = [i for i in d.row_steps[1].issues if i.params == (fused,)]
     if step is MUON:
-        assert f"{weak} moves by its rule times {gaps[weak]} to 1" in issue
+        assert issues == [] and ROW_BLOCK_SATURATION in d.param_stated[fused]
     else:
-        assert f"{weak} takes no step in the limit" in issue
+        (issue,) = issues
+        assert isinstance(issue, NotDerived) and f"{weak} takes no step in the limit" in issue
 
     # Use the six individual seed slopes: module_conformance fits log RMS separately for each seed.
     result = module_conformance(build, example, traced, d, parameterize(d, optimizer), optimizer,
-                                ratios=(2, 4, 8, 16), seeds=6)
+                                ratios={"width": (1, 2, 4), "depth": (2, 4, 8, 16)}, seeds=6)
     (check,) = [c for c in result["depth"] if (c.quantity, c.name) == ("delta", weak)]
     mean = Mean(check.measured, check.se, check.seeds - 1)
     if step is MUON:
