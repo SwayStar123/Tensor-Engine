@@ -48,6 +48,9 @@ class Scale(Primitive):
     def axis_links(self, op):
         return same_axes(op, [0])
 
+    def linear_inputs(self, op):
+        return (0,)
+
     builders = ("scale",)
 
     sums = Sums.NONE  # a multiplier
@@ -138,9 +141,6 @@ class Scale(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
-
     def lipschitz_layouts(self, op):
         return True                    # entrywise
 
@@ -190,7 +190,7 @@ class Scale(Primitive):
         if f < 0 and along is not None and along.mean:
             along = replace(along, mean=-along.mean)
         return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
-                        structured=True, along=along)
+                        structured=True, along=along, value=None if xs[0].value is None else f * xs[0].value)
 
     limit_masked = True
 

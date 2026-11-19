@@ -67,11 +67,14 @@ or stated, never filled in empirically. Results resting on an approximation say 
     docs/cloud_leads/N.md" (`docs/cloud_leads/README.md` holds their rules).
   - Cloud VMs start bare (Python and numpy only). Cloud agents are allowed to install whatever they need without
     asking: the Python requirements, pytest, elan with the toolchain in `formal/lean-toolchain`, and the Mathlib cache.
-  - **Local agents write code; the cloud runs it.** This PC froze or crashed from memory on 2026-10-15 and twice on
-    2026-11-09. Local agents (ccpool `mode: local`, Codex swarms) read, edit, commit and push; they never run pytest,
-    `lake`, `lean` or any build or benchmark. Every local prompt says so; the tests and builds run on the pushed
-    branch in the cloud. The one local run is the Windows execution-golden test. Backstop: all local agents, their
-    children and `ccpool run -- <cmd>` share one job capped at `local_memory_gb` (24 GB).
+  - **Only leads run expensive work.** This PC froze or crashed from memory on 2026-10-15, twice on 2026-11-09 and on
+    2026-11-19.
+    - A lead runs tests, Lean builds and derivations itself, through `ccpool run -- <cmd>`: one at a time, pytest at
+      `-n 2` at most, after checking that no other lead's run is going. Long suites go to the cloud.
+    - Its subagents and Codex workers only read, write and think, as many as the work needs. Every worker prompt
+      forbids pytest, `lake`, `lean`, builds, benchmarks and derivations.
+    - Backstop: all local agents, their children and `ccpool run -- <cmd>` share one job capped at `local_memory_gb`
+      (24 GB).
   - Keep one `ccpool watch` running under the Monitor tool while pool tasks exist (`py C:\Users\ASUS\ccpool\ccpool.py
     watch` from this checkout, longest timeout, re-arm on expiry). Each line is one task done, failed or asking a
     question: act on it. Never wait on or poll agents one by one.

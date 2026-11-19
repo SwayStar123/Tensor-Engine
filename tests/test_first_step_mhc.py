@@ -25,9 +25,11 @@ from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.along import Along
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE
-from tensor_engine import latent as latent_module
+from tensor_engine.init_law import InitLaw
+from tensor_engine import latent as latent_module, provenance
 from tensor_engine.primitives import mix as mix_module
 from tensor_engine.latent import LATENT_QUADRATURE, TOLERANCE, Latent, mixed_law
+from tensor_engine.lost import Lost, directed, mapped, normalised
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -194,9 +196,7 @@ def _zero_mean_read(gate_fn=None):
 
 
 def _mixed_biased_written(**sinkhorn):
-    """Copied streams mixed by a Sinkhorn (``sinkhorn``: its iters, eps), a bias of nonzero init, a gated write added,
-    normalised over the streams and features: the bias over every stream entry keeps the along; each summand takes its
-    share of the orthogonality."""
+    """A biased Sinkhorn mix and a fresh gated write, normalised together."""
     g = Graph()
     vocab, d, n, x = _copies(g)
     d_ff = g.dim("d_ff", width=1)
@@ -234,9 +234,7 @@ def _mixed_copies(sinkhorn=True):
 
 
 def _gated_mix(reshaped=False, normalised=False):
-    """Copies mixed by a Sinkhorn of their norm, gated entrywise by copies of a second embedding (``reshaped``: through
-    a reshape, which composes no covariance along fixed axes), read out (``normalised``: through a norm over the streams
-    and features). The gate is built first, so the mix's backward runs before the gate copies' own."""
+    """Mix copies with Sinkhorn weights and gate by a second embedding before the readout."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
     tokens = g.input("tokens", vocab)
@@ -354,6 +352,7 @@ CASES = {
     "written_shifted_gaussian": (lambda: _written(True, None), BASE, {}),
     "written_gained": (lambda: _written(True, gain=0.25), BASE, {}),
     "written_random_bias": (lambda: _written(True, random_bias=True), BASE, {}),
+    "written_tanh_biased": (lambda: _written(True, "tanh", random_bias=True), BASE, {}),
     "relu_read": (lambda: _read_through("relu"), BASE, {}),
     "lin_read": (lambda: _zero_mean_read(), BASE, {}),
     "tanh_read": (lambda: _zero_mean_read("tanh"), BASE, {}),
@@ -408,6 +407,8 @@ def _measured(case, name, batch=BATCH, seq=SEQ, seeds=SEEDS):
 def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEEDS):
     """The parameters (of ``params``, default all) whose predicted gain falls outside the budget of the measured one."""
     measured = _measured(case, name, batch, seq, seeds)
+    if params is not None:
+        assert set(params) <= {key[0] for key in measured}
     total = sum(gains.mean() for gains in measured.values())
     misses = []
     for key, gains in measured.items():
@@ -443,37 +444,41 @@ def test_the_comparison_catches_a_sinkhorn_reading_independent_cotangents(monkey
     assert _misses("mixed_copies", "adam", _predict("mixed_copies", "adam"))
 
 
-def directed(kind: str) -> str:
-    """The refusal of a directed read by op ``kind`` of a gradient whose share is not derived (`RADIAL`)."""
-    return rf"op kind '{kind}'.*{RADIAL}"
+LOST_DIRECTIONS = r"lost directions.*are not derived"
+
+
+def _drop_mix_moments(monkeypatch, field, where):
+    mixed_stream = mix_module.mixed_stream
+
+    def drop_moments(sc, op, *args):
+        out, backward = mixed_stream(sc, op, *args)
+
+        def back(g):
+            if where(op) and (field != "lost" or g.lost is not None and not g.lost.empty):
+                g = dataclasses.replace(g, **{field: None})
+            return backward(g)
+        return out, back
+
+    monkeypatch.setattr(mix_module, "mixed_stream", drop_moments)
 
 
 @pytest.mark.parametrize(("case", "kind"), [("multi_stream", "mix"), ("multi_stream_3", "mix"),
                                             ("hyper", "hyper_residual")])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_mhc_stacks_refuse_a_directed_read_of_a_normalised_read_of_streams(case, kind, name):
-    """A normalised read y = sum_o w_o x_o of several streams hands each stream w_o g, g orthogonal to y: dx loses
-    W y^, not x's own direction, so a read of dx along V (the next block's Sinkhorn weights, a gate's copies) loses
-    (2a - a^2) cos^2(y^, V) of its mean square, which no share bounds (`mix.mixed_stream`: radial None). mHC's stacks
-    read their streams so (they derived within budget at 48 seeds, an omission the break-it round inflated 400x on
-    near copies): refused where a directed read meets it, the next block's stream mix's weights. A read whose dx meets
-    no directed read derives (`bias_before_norm`, `DERIVED_GATED`)."""
-    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '{kind}'.*{STREAM_UNDERIVED}"):
+def test_mhc_stacks_match_with_a_directed_read_of_a_normalised_stream_mix(monkeypatch, case, kind, name):
+    assert _misses(case, name, _predict(case, name)) == []
+    _drop_mix_moments(monkeypatch, "lost", lambda op: op.kind == kind)
+    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '{kind}'.*{LOST_DIRECTIONS}"):
         _predict(case, name)
 
 
-# `mix.mixed_stream`'s backward refusals, each by its own text
-STREAM_ALONG = r"output gradient's correlation along fixed axes is not derived"
-STREAM_UNDERIVED = r"orthogonality to the weighted sum \(.*\) is not derived"
-STREAM_OBLIQUE = r"orthogonality was lost along another direction than the weighted sum"
-
-
-@pytest.mark.parametrize(("case", "refusal"), [("gated_mix_reshaped", STREAM_ALONG),
-                                               ("gated_mix_normalised", STREAM_OBLIQUE)])
+@pytest.mark.parametrize(("case", "missing", "refusal"), [
+    ("gated_mix_reshaped", "along", r"output gradient's correlation along fixed axes is not derived"),
+    ("gated_mix_normalised", "lost", LOST_DIRECTIONS),
+])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(case, refusal, name):
-    """A gate through a reshape hands the stream mix a gradient of no along; a norm after the gate a share lost along
-    the product (`Stat.oblique`): both are refused at the mix."""
+def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(monkeypatch, case, missing, refusal, name):
+    _drop_mix_moments(monkeypatch, missing, lambda op: op.kind == "mix")
     with pytest.raises(UnsupportedFirstStepError, match=rf"op kind 'mix'.*{refusal}"):
         _predict(case, name)
 
@@ -509,28 +514,36 @@ def test_a_weighted_sum_multiplies_the_independent_scale_moments():
     normal = Stat(1.0, along=Along(0.0))
     scale = SharedScale(frozenset({0}), math.sqrt(2 / math.pi), 3.0)
     g = dataclasses.replace(normal, abs_mean=2 / math.pi, kurt=9.0, shared_scale=(scale,))
-    _, backward = mix_module.mixed_stream(sc, op, normal, normal, op.attrs["over"], op.attrs["targets"], 32, 1.0)
+    _, backward = mix_module.mixed_stream(sc, op, op.inputs, normal, normal, op.attrs["over"], op.attrs["targets"],
+                                          32, 1.0)
     _, delta = backward(g)
     assert delta.abs / delta.rms == pytest.approx((2 / math.pi) * 3 * math.sqrt(2 * math.pi) / 8, rel=1e-12)
     assert delta.kurt == pytest.approx(9 * 1.5, rel=1e-12)
 
 
+@pytest.mark.parametrize("case", ["gated_mix_reshaped", "gated_mix_normalised"])
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_a_gated_mix_derives_its_mix_weights_through_a_reshape_or_norm(case, name):
+    assert _misses(case, name, _predict(case, name), ("W_res", "S_res")) == []
+
+
 def _over_one(monkeypatch, mutant=False):
-    """Records g's share at every `mix.mixed_stream` backward over one source; ``mutant``: dx's share not derived
-    instead (the rule over several sources)."""
+    """Record the incoming one-stream moment, or drop its value adjoint's moments."""
     rule, seen = mix_module.mixed_stream, []
 
-    def recorded(sc, op, w, x, over, targets, rest, scale):
-        out, backward = rule(sc, op, w, x, over, targets, rest, scale)
+    def recorded(sc, op, operands, w, x, over, targets, rest, scale):
+        out, backward = rule(sc, op, operands, w, x, over, targets, rest, scale)
 
         def back(g):
             dw, dx = backward(g)
-            if sc.ctx.numel(over) == 1:
-                seen.append(g.radial)
-                if mutant and g.radial != 1.0:
-                    dx = dataclasses.replace(dx, radial=None)
+            if sc.ctx.numel(over) == sc.ctx.numel(targets) == 1 and g.lost is not None:
+                one = np.ones((1, 1))
+                seen.append(directed(g.lost, one, one).item())
+                if mutant and not g.lost.empty:
+                    dx = dataclasses.replace(dx, lost=None)
             return dw, dx
         return out, back
+
     monkeypatch.setattr(mix_module, "mixed_stream", recorded)
     return seen
 
@@ -538,25 +551,24 @@ def _over_one(monkeypatch, mutant=False):
 @pytest.mark.parametrize("case", ["multi_stream_1", "hyper_1"])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
 def test_one_stream_hands_its_values_the_output_gradient_s_share(monkeypatch, case, name):
-    """mHC over one stream (n of extent 1; unrolled, and as `hyper_residual`) reaches a one-source stream mix under a
-    share strictly between 0 and 1 and derives within budget of the executed step; a mutant that does not derive dx's
-    share is refused at the previous block's stream mix."""
     seen = _over_one(monkeypatch)
     predicted = _predict(case, name)
     assert any(0.0 < q < 1.0 for q in seen)
     assert _misses(case, name, predicted) == []
     monkeypatch.undo()
     _over_one(monkeypatch, mutant=True)
-    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '(mix|hyper_residual)'.*{STREAM_UNDERIVED}"):
+    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '(mix|hyper_residual)'.*{LOST_DIRECTIONS}"):
         _predict(case, name)
 
 
-def _executed_share(a, cov, mean, draws=4096, rest=256):
-    """(R E (dx . x^)^2 / E |dx|^2, its standard error) of the executed `mix.mix_values` over one source into
-    len(cov) targets, y_t = w_t x with w_t independent of unit mean square and mean ``mean``, under
-    g = h - a (h . y^) y^ with h of covariance ``cov`` over the targets."""
+def _executed_share(a, cov, weights, draws=4096, rest=256):
+    """The input's directed share and standard error under a projected cotangent."""
     gen = torch.Generator().manual_seed(0)
-    w = mean + math.sqrt(1 - mean ** 2) * torch.randn(draws, 1, 1, len(cov), generator=gen, dtype=torch.float64)
+    if np.isscalar(weights):
+        mean = weights
+        w = mean + math.sqrt(1 - mean ** 2) * torch.randn(draws, 1, 1, len(cov), generator=gen, dtype=torch.float64)
+    else:
+        w = torch.from_numpy(weights.reshape(1, 1, 1, -1))
     x = torch.randn(draws, 1, 1, rest, generator=gen, dtype=torch.float64, requires_grad=True)
     y = mix_module.mix_values(w, x, 1, n_targets=1)
     root = torch.from_numpy(np.linalg.cholesky(cov))
@@ -570,24 +582,152 @@ def _executed_share(a, cov, mean, draws=4096, rest=256):
 
 
 @pytest.mark.parametrize("a", [0.0, 0.5, 0.9])
-def test_a_one_source_mix_hands_its_values_the_executed_share(a):
-    """`mix.mixed_stream`'s backward over one source into four targets (`hyper_residual`'s write) gives dx the share
-    the executed `mix.mix_values` reaches (autograd, 4096 draws, R = 256, the same weight law) up to O(1 / R), within
-    four standard errors; a mutant share sqrt(q) = 1 - a misses."""
+@pytest.mark.parametrize("targets", [1, 4])
+def test_a_one_source_mix_hands_its_values_the_executed_share(a, targets):
+    """Compare the directed variance in actual gradient units with autograd."""
     op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
-    ctx = SimpleNamespace(size=lambda dim: BASE[dim.name],
-                          numel=lambda dims: math.prod(BASE[dim.name] for dim in dims), factor=lambda op: 1.0)
+    base = {**BASE, "n": targets}
+    ctx = SimpleNamespace(size=lambda dim: base[dim.name], numel=lambda dims: math.prod(base[d.name] for d in dims))
     sc = StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())
-    root = np.tril(np.full((4, 4), 0.5)) + np.diag([0.5, 0.3, 0.2, 0.1])
+    root = (np.tril(np.full((4, 4), 0.5)) + np.diag([0.5, 0.3, 0.2, 0.1]))[:targets, :targets]
     cov = root @ root.T / np.outer(np.linalg.norm(root, axis=1), np.linalg.norm(root, axis=1))
-    rest, mean = 256, 0.5
-    _, backward = mix_module.mixed_stream(sc, op, Stat(1.0, along=Along(mean)), Stat(1.0, along=Along(0.0)),
-                                          (), op.inputs[2].dims, rest, 1.0)
-    _, dx = backward(Stat(1.0, along=Along(0.0, cov), radial=(1 - a) ** 2))
-    share, se = _executed_share(a, cov, mean, rest=rest)
-    assert share == pytest.approx(dx.radial, abs=4 * se)
-    if a:
-        assert share != pytest.approx(1 - a, abs=4 * se)
+    rest = 256
+    weights = np.array([0.2, 0.5, 0.6, 0.9])[:targets]
+    w = latent_module.valued(weights, Stat(1.0), sc, ())
+    values = Stat(1.0, along=Along(0.0))
+    _, backward = mix_module.mixed_stream(sc, op, op.inputs[2:], w, values, (), op.inputs[2].dims, rest, 1.0)
+    removed = normalised(Lost(), cov, w.along.second(targets), np.ones((targets, 1)), a, rest)
+    g = Stat(math.sqrt(removed.kept), along=Along(0.0, cov), lost=removed)
+    dw, dx = backward(g)
+    predicted = directed(dx.lost, np.ones((1, 1)), np.ones((1, 1))).item() / dx.lost.kept
+    assert predicted == pytest.approx((1 - a) ** 2 / (1 - a * (2 - a) / rest), rel=1e-13)
+    if targets == 1:
+        assert dw.rms ** 2 == pytest.approx(rest * (1 - a) ** 2, rel=1e-13)
+    # The single source's share is independent of the realised weights.
+    for weight_law in (weights, 0.5) if targets > 1 else (weights,):
+        share, se = _executed_share(a, cov, weight_law, rest=rest)
+        assert share == pytest.approx(predicted, abs=4 * se)
+        if a:
+            assert share != pytest.approx(1 - a, abs=4 * se)
+    if targets > 1 and a:
+        _, unconditioned = mix_module.mixed_stream(sc, op, op.inputs[2:], Stat(1.0, along=Along(0.5)), values,
+                                                   (), op.inputs[2].dims, rest, 1.0)
+        with pytest.raises(UnsupportedFirstStepError, match="per-use weights are unconditioned"):
+            unconditioned(g)
+
+
+def test_directed_moments_match_two_explicit_projections():
+    """A second norm with unequal gains preserves the covariance between every pair of probes."""
+    rng = np.random.default_rng(23)
+    draws, r = 40_000, 5
+    x = np.array([0.5, 1.0, 2.0])[:, None] * rng.normal(size=(3, r))
+    eps = 0.25
+    ms = np.mean(x ** 2, axis=1)
+    gain = 1 / np.sqrt(ms + eps)
+    y = x * gain[:, None]
+    x_probes, y_probes = (a / np.sqrt(np.mean(a ** 2) * r) for a in (x, y))
+    weights = np.array([[0.6], [-0.2], [0.7]])
+    variance = float(np.mean(weights ** 2))
+    sigma = weights @ weights.T / variance
+    mix = weights.T @ y_probes
+    read_fraction = 0.75
+    one = np.ones((1, 1))
+    read = normalised(Lost(), one, one, one, read_fraction, r)
+    streams = mapped(read, weights / np.sqrt(variance), weights / np.linalg.norm(mix))
+
+    graph = Graph()
+    n, d = graph.dim("rows", base_size=3), graph.dim("features", width=1)
+    op = graph.norm(graph.input("x", (n, d)), "ny", gain=False, over=(d,), eps=eps).producer
+    size = {n: 3, d: r}.__getitem__
+    sc = StepContext(SimpleNamespace(size=size, numel=lambda dims: math.prod(map(size, dims))), 1, 1, frozenset())
+    gram = x_probes @ x_probes.T
+    x_stat = Stat(math.sqrt(ms.mean()), along=Along(0.0, gram))
+    incoming = Stat(math.sqrt(variance * streams.kept), along=Along(0.0, sigma), lost=streams)
+    (result,) = PRIMITIVES["norm"].first_step(op, [x_stat], None, sc).backward(incoming)
+    expected = directed(result.lost, result.along.second(3), gram) * (result.rms ** 2 / result.lost.kept)
+
+    h = rng.normal(size=(draws, r))
+    unit = mix / np.linalg.norm(mix)
+    g_read = h @ (np.eye(r) - read_fraction * unit.T @ unit)
+    projector = np.eye(r) - np.einsum("fi,fj->fij", y, y) / r
+    g_rows = np.einsum("di,f,fij->dfj", g_read, weights[:, 0] * gain, projector)
+    probes = g_rows @ x_probes.T
+    samples = np.einsum("dfq,dsp->dfqsp", probes, probes)
+    se = samples.std(axis=0, ddof=1) / math.sqrt(draws)
+    np.testing.assert_allclose((samples.mean(axis=0) - expected) / se, 0.0, atol=5.0, rtol=0.0)
+    energy = np.mean(g_rows ** 2, axis=(1, 2))
+    assert result.rms ** 2 == pytest.approx(energy.mean(), abs=5 * energy.std(ddof=1) / math.sqrt(draws))
+
+
+def test_a_sum_without_freshness_refuses_uncorrelated_summands_that_share_sources():
+    graph = Graph()
+    d = graph.dim("features", width=1)
+    u, v = (graph.input(name, d, encoding="dense") for name in ("u", "v"))
+    p = graph.scale(graph.add(u, v, "sum"), ONE, name="p", base_factor=math.sqrt(0.5))
+    q = graph.scale(graph.add(u, graph.scale(v, ONE, name="minus_v", base_factor=-1.0), "difference"),
+                    ONE, name="q", base_factor=math.sqrt(0.5))
+    shared = graph.add(p, q, "shared").producer
+    fresh = graph.add(u, graph.linear(u, d, "weight"), "fresh").producer
+    prov = provenance.init_provenance(graph)
+    assert not provenance.fresh_sum(((p,), (q,)), prov, InitLaw.GAUSSIAN)
+    sc = StepContext(SimpleNamespace(numel=lambda dims: 8 if dims else 1, init_law=InitLaw.GAUSSIAN),
+                     1, 1, frozenset(), provenance=prov)
+    one = np.ones((1, 1))
+    moments = normalised(Lost(), one, one, one, 1.0, 8)
+    base = Stat(1.0, along=Along(0.0))
+    g = dataclasses.replace(base, rms=math.sqrt(moments.kept), lost=moments)
+
+    def split(op):
+        return PRIMITIVES["add"].first_step(op, [base, base], None, sc).backward(g)
+
+    # The shared sum is sqrt(2) u. Projecting twice onto summands would report 3/4 instead of zero along u.
+    for branch in split(shared):
+        assert branch.lost is None
+        assert "freshness" in branch.lost_reason
+    for branch in split(fresh):
+        assert directed(branch.lost, one, one).item() == pytest.approx(0.5)
+
+
+def test_relu_preserves_the_own_row_read_and_refuses_reexpression():
+    graph = Graph()
+    d = graph.dim("features", width=1)
+    x = graph.input("x", d, encoding="dense")
+    norm = graph.norm(x, "norm", gain=False, eps=1.0)
+    relu = graph.act(norm, "relu", name="relu")
+    fixed = graph.input("fixed", (), encoding="dense")
+    copies = graph.expand(fixed, (d,), "copies", new=(0,))
+    sc = StepContext(SimpleNamespace(size=lambda d: 8, numel=lambda dims: 8 if dims else 1), 1, 1, frozenset())
+    one = np.ones((1, 1))
+    moments = normalised(Lost(), one, one, one, 0.6, 8)
+    stat = Stat(1.0, along=Along(0.0))
+    (through_relu,) = PRIMITIVES["act"].first_step(relu.producer, [stat], None, sc).backward(
+        dataclasses.replace(stat, rms=math.sqrt(moments.kept), lost=moments))
+    assert through_relu.lost.own_only
+    assert directed(through_relu.lost, one, one).item() == pytest.approx(0.4 ** 2)
+    (through_norm,) = PRIMITIVES["norm"].first_step(norm.producer, [stat], None, sc).backward(through_relu)
+    assert directed(through_norm.lost, one, one).item() == pytest.approx((0.5 * 0.4) ** 2)
+    fixed_stat = Stat(1.0, along=Along(1.0))
+    with pytest.raises(UnsupportedFirstStepError, match=LOST_DIRECTIONS):
+        PRIMITIVES["expand"].first_step(copies.producer, [fixed_stat], None, sc).backward(through_relu)
+
+
+def test_the_copy_sum_reads_a_per_use_projector_with_a_zero_row():
+    graph = Graph()
+    n, d = graph.dim("rows", base_size=3), graph.dim("features", width=1)
+    op = graph.expand(graph.input("c", n), (n, d), "copies", new=(1,)).producer
+    size = {n: 3, d: 5}.__getitem__
+    sc = StepContext(SimpleNamespace(size=size, numel=lambda dims: math.prod(map(size, dims))), 1, 1, frozenset())
+    c, t = np.array([0.0, 2.0, 1.0]), 0.75
+    sigma = np.full((3, 3), 0.25) + 0.75 * np.eye(3)
+    stat = Stat(1.0, along=Along(0.0))
+    valued = latent_module.valued(c, stat, sc, (n,))
+    moments = normalised(Lost(), sigma, valued.along.second(3), np.ones((3, 1)), t, size(d))
+    g = Stat(math.sqrt(moments.kept), along=Along(0.0, sigma), lost=moments)
+    (read,) = PRIMITIVES["expand"].first_step(op, [valued], None, sc).backward(g)
+    projector = np.eye(3) - t * np.outer(c, c) / (c @ c)
+    np.testing.assert_allclose(read.rms ** 2 * read.along.second(3), size(d) * projector @ sigma @ projector)
+    with pytest.raises(UnsupportedFirstStepError, match="per-use copied values are unconditioned"):
+        PRIMITIVES["expand"].first_step(op, [stat], None, sc).backward(g)
 
 
 def test_an_unbounded_mixing_of_streams_is_refused():
@@ -750,8 +890,7 @@ def _step(graph, optimizer, base=BASE):
 @pytest.mark.parametrize("case", ["summed_sigmoids", "summed_sigmoids_shifted"])
 @pytest.mark.parametrize("name", ["sgd", "adam"])
 def test_summands_of_nonzero_mean_carry_a_normalisation_orthogonality(case, name):
-    """Each summand of the normalised sum takes its share of the orthogonality by its cosine with the sum, the means'
-    cross term included: every gain within budget (no gated read, so the at-mean reading of the norm stands)."""
+    """An underived direction leaves the bulk step usable when the branches have no directed read."""
     assert _misses(case, name, _predict(case, name)) == []
 
 
@@ -813,20 +952,18 @@ def _at_mean(monkeypatch):
 
 
 POSITIVE = r"a per-use factor not shown to stay away from 0"
-RADIAL = r"orthogonality.* is not derived"
 # per-use gates whose op keeps them positive (sigmoid), on four or two streams, a shifted read of tanh copies, a bias
 # of nonzero init after the read, a Sinkhorn mixing beside a write: conditioned on the latent, derived
-DERIVED_GATED = ("written_whole", "written_two", "shifted_read_tanh", "bias_before_norm", "mixed_biased_written",
-                 "gated_experts")
-# factors that can vanish or change sign (zero-mean, tanh, relu, shifted Gaussian gates; copies of a fixed-size
-# Gaussian value along growing heads), and refusals of the rules after the latent (a radial share not derived, or
-# lost along a shifted read: `Stat.oblique`; an atom)
+DERIVED_GATED = ("written_whole", "written_two", "written_per_stream", "shifted_read_tanh", "bias_before_norm",
+                 "mixed_biased_written", "gated_experts")
+# Vanishing or sign-changing gates, random init shared by every use, and missing moments after the latent.
 REFUSED_GATED = {**{case: POSITIVE for case in ("written_tanh", "written_tanh_two", "written_relu",
                                                 "written_relu_scaled", "written_shifted_gaussian", "tanh_read",
                                                 "lin_read", "gqa_growing", "parallel_block",
                                                 *(f"written_tanh_{op}" for op in THROUGH))},
-                 **{case: RADIAL for case in ("written_per_stream", "gelu_read", "nested_sum", "nested_sum_negative",
-                                              "shifted_read", "shifted_read_negative")},
+                 "written_tanh_biased": "a random draw shared by every use",
+                 **{case: LOST_DIRECTIONS for case in ("gelu_read", "nested_sum", "nested_sum_negative",
+                                                       "shifted_read", "shifted_read_negative")},
                  "relu_read": r"its entries have an atom"}
 
 
@@ -869,9 +1006,7 @@ def test_a_random_parameter_on_latent_values_is_refused(name):
 
 @pytest.mark.parametrize("name", ["sgd", "adam"])
 def test_the_latent_reading_matches_sharpened_gates_where_the_at_mean_reading_misses(name):
-    """Sigmoid gates of pre-activation std x4 written into four streams (8 sequences of 16): conditioned on the latent
-    every gain is within budget, where the at-mean reading misses W_post (0.60 SGD, 0.79 Adam:
-    `test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step`)."""
+    """Conditioning resolves the sharpened gates' direction and matches execution."""
     assert _misses("written_sharp", name, _predict("written_sharp", name, 8, 16), None, 8, 16) == []
 
 
@@ -1066,19 +1201,48 @@ def test_a_near_constant_value_is_checked_to_its_own_rounding():
     assert not latent_module._close((1.0, 2.0), (1.0,), 1.0)
 
 
-@pytest.mark.parametrize(("case", "kind"), [("written_read", "expand"), ("scaled_copies", "mix"),
-                                            ("written_read_copy", "expand"), ("near_copies_0.1", "expand"),
-                                            ("near_copies_0.01", "expand")])
-def test_a_normalised_read_of_streams_refuses_the_gates_read_of_its_gradient(case, kind):
-    """Streams X_j = C_j b + s e read by gates and normalised: g is orthogonal to the read, so C's gradient, read along
-    b (its copies' sum), loses (2a - a^2) cos^2(y^, b) of its mean square: all of it at s = 0 (executed gain exactly 0),
-    1 - O(s^2) near it (executed W_post 0.98 / 0.10 at s = 0.1 / 0.01, predicted ~4.1 at both when dx was read as
-    independent: 4x / 41x), an order-1 fraction at s = 1 (within budget at 64 seeds, not bounded). No share of the
-    stream sum bounds it: refused at C's copies (expand), at every s; a one-iteration Sinkhorn of copies at its mix's
-    weights."""
-    for name in ("adam", "sgd"):
-        with pytest.raises(UnsupportedFirstStepError, match=directed(kind)):
-            _predict(case, name)
+@pytest.mark.parametrize("case", ["written_read", "written_read_copy", "near_copies_0.1", "near_copies_0.01",
+                                  "scaled_copies"])
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_a_normalised_read_of_streams_matches_the_executed_gate_step(monkeypatch, case, name):
+    """Gate gains reflect the direction removed by the normalised read, including on exact and near copies."""
+    assert _misses(case, name, _predict(case, name)) == []
+    if case == "scaled_copies":
+        _drop_mix_moments(monkeypatch, "lost", lambda op: op.output.name == "mixed")
+        kind = "mix"
+    else:
+        expand = type(PRIMITIVES["expand"])
+        first_step = expand.first_step
+
+        def drop_moments(self, op, xs, y, sc):
+            rule = first_step(self, op, xs, y, sc)
+            if op.output.name == "Cx":
+                return dataclasses.replace(rule, backward=lambda g: rule.backward(dataclasses.replace(g, lost=None)))
+            return rule
+
+        monkeypatch.setattr(expand, "first_step", drop_moments)
+        kind = "expand"
+    with pytest.raises(UnsupportedFirstStepError, match=rf"op kind '{kind}'.*{LOST_DIRECTIONS}"):
+        _predict(case, name)
+
+
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_reading_mix_values_as_independent_misses_near_copies(monkeypatch, name):
+    """Reading the values' gradient as independent misses the write gate's small step on near copies."""
+    original = mix_module.mixed_stream
+
+    def independent(*args):
+        out, backward = original(*args)
+
+        def back(g):
+            dw, dx = backward(g)
+            return dw, dataclasses.replace(dx, lost=Lost())
+
+        return out, back
+
+    monkeypatch.setattr(mix_module, "mixed_stream", independent)
+    case = "near_copies_0.01"
+    assert _misses(case, name, _predict(case, name), ("W_post",))
 
 
 @pytest.mark.parametrize("eps", [1e-3, 1e-6])
@@ -1169,11 +1333,7 @@ def test_mixed_law_reads_a_shared_sigmoid_gate_scale():
 
 
 def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch):
-    """`mix.mixed_stream` mixes the fluctuations' use correlations of its weights and values (`along.fluctuation`). On
-    `multi_stream` a gate value conditioned on the latent (`latent.valued`) carries its source's use correlation (1/64,
-    token collisions) beside its entries' mean ratio (~0.9997, sigmoid values near 0.5), so (u - m^2) / (1 - m^2)
-    reached -1500; at vocab 2 the mix exceeded 1 by 0.30, which `_correlation` refuses (`FirstStepRefused`). Each
-    fluctuation correlation the mix reads, before the stack's refusal, is now within [-1, 1]."""
+    """The conditioned forward uses valid fluctuation correlations."""
     seen, original = [], mix_module.fluctuation
 
     def recorded(u, mean):
@@ -1181,40 +1341,29 @@ def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch
         seen.append(float(np.max(np.abs(out))))
         return out
     monkeypatch.setattr(mix_module, "fluctuation", recorded)
-    with pytest.raises(UnsupportedFirstStepError, match=directed("mix")):     # after the forward reads
-        _predict("multi_stream", "adam")
+    _predict("multi_stream", "adam")
     assert seen and max(seen) <= 1.0 + 1e-12
 
 
 def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
-    """Token collisions make every use share half its embedding: the latent reading of `multi_stream` raised
-    `ValueError` (a mixed use correlation of 1.30, from the rounding guard). It now reaches its backward's refusal; a
-    Sinkhorn stack read whole derives within the quadrature's tolerance. Gains are not compared: they miss ~2x
-    engine-wide at small vocabularies (todo O2: token collisions), before this reading too."""
-    with pytest.raises(UnsupportedFirstStepError, match=directed("mix")):
-        _predict("multi_stream_vocab2", "adam")
-    predicted = _predict("mixed_biased_written_vocab2", "adam")
-    assert LATENT_QUADRATURE in predicted.stated
-    assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
+    """Token collisions leave both latent readings within quadrature tolerance."""
+    for case in ("multi_stream_vocab2", "mixed_biased_written_vocab2"):
+        predicted = _predict(case, "adam")
+        assert LATENT_QUADRATURE in predicted.stated
+        assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
 
 
-@pytest.mark.parametrize(("case", "name", "params", "batch", "seq"), [
-    *((case, name, None, BATCH, SEQ) for case in ("written_tanh", "written_tanh_two", "tanh_read", "written_tanh_relu")
-      for name in ("sgd", "adam")),
-    ("written_relu", "adam", None, BATCH, SEQ),
-    *(("written_shifted_gaussian", name, None, BATCH, SEQ) for name in ("sgd", "adam")),
-    *(("lin_read", name, {"W_pre"}, 8, 32) for name in ("sgd", "adam")),
-    *(("written_tanh_offset_0.05", name, None, 8, 16) for name in ("sgd", "adam")),
-    *(("written_sharp", name, None, 8, 16) for name in ("sgd", "adam"))])
-def test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step(case, name, params, batch, seq,
-                                                                           monkeypatch):
-    """Negative control for the latent reading and its refusals: read at its mean, tanh-gated writes over four streams
-    predict W_post 0.47 (SGD) and 0.74 (Adam) of measured; a read of copies by a gate sum reaching 0 predicts no gate gradient where uses
-    whose sum nears 0 leave one (bare linear gates: seen at 256 uses per seed). A small shift (0.05) of tanh-gated
-    writes: W_post 0.49 (SGD), 0.72 (Adam); sigmoid gates of pre-activation std x4: 0.60, 0.79. Not listed: relu gates
-    under SGD (W_post 0.37) and sigmoid gates over two streams (0.75, SGD), inside their budget at 48 seeds."""
+@pytest.mark.parametrize(("case", "batch", "seq"), [
+    *((case, BATCH, SEQ) for case in ("written_tanh", "written_tanh_two", "tanh_read", "written_tanh_relu",
+                                     "written_relu", "written_shifted_gaussian", "lin_read",
+                                     "written_tanh_offset_0.05", "written_sharp")),
+    ("lin_read", 8, 32), ("written_tanh_offset_0.05", 8, 16), ("written_sharp", 8, 16),
+])
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_an_at_mean_norm_cannot_supply_conditioned_directions(case, batch, seq, name, monkeypatch):
     _at_mean(monkeypatch)
-    assert _misses(case, name, _predict(case, name, batch, seq), params, batch, seq) != []
+    with pytest.raises(UnsupportedFirstStepError, match=LOST_DIRECTIONS):
+        _predict(case, name, batch, seq)
 
 
 def test_an_activation_marks_an_atom_at_its_zero_pieces():

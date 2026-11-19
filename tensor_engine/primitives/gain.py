@@ -1,15 +1,17 @@
 """gain: x * w with a learned parameter w broadcast over x (e.g. a per-head temperature)."""
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .. import rulelang
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from .base import (CARRIES, KEPT, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, ZERO, Dependence, OwnGains, Primitive,
-                   Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, init_value_and_derivative,
-                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
-                   sign_symmetric_draw, weight_gradient)
+                   Sums, Tail, UnsupportedFirstStepError, bounded, constant_start, derived_scale_tail, init_value,
+                   init_value_and_derivative, param_along, passes, per_entry_support, refuse_unknown_gain, rescaled,
+                   same_axes, sign_symmetric_draw, weight_gradient)
 from .dependence import param_copies, pointwise
 
 
@@ -162,21 +164,25 @@ class Gain(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from ..lost import unmapped
         from ..step_constants import GradientLaw, StepRule, dense_columns, population_gradient, scaled
         refuse_unknown_gain(op)
         ctx, x = sc.ctx, xs[0]
         w, derivative = init_value_and_derivative(op, ctx)
 
         def gradient(g):
+            if unmapped(g.lost) is None and any(d.size.powers and d not in op.param.shape for d in op.output.dims):
+                raise UnsupportedFirstStepError(self.kind, op, "lost directions for the broadcast gain's probe are "
+                                                f"not derived ({g.lost_reason or 'missing row moments'})")
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             multiplier = ctx.multiplier(op) * derivative
             mean = population_gradient(sc, g, uses * w * x.rms ** 2, multiplier)
             return GradientLaw(rows, dense_columns(1, uses, x), multiplier, g, uses, False, x,
                                corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g), mean=mean)
-        # one init value for every entry: second moments along fixed axes per unit mean square are x's
+        along = replace(x.along, mean=-x.along.mean) if w < 0 and x.along is not None and x.along.mean else x.along
         return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
-                        structured=True, along=x.along)
+                        structured=True, along=along, value=None if x.value is None else w * x.value)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),

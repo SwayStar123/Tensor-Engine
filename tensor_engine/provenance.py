@@ -55,7 +55,7 @@ from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
 from .bitmask import Registry
-from .graph import DENSE, Dim, Graph, Param, Tensor, along_scale, total_size
+from .graph import DENSE, Dim, Graph, Op, Param, Tensor, along_scale, total_size
 from .overlap import overlap
 from .param_geometry import is_lookup_input
 
@@ -487,6 +487,50 @@ def _reads(graph: Graph, streams: dict, deterministic: frozenset) -> dict[str, f
         if settled == layers:
             return reads
         layers = settled
+
+
+def fresh_sum(summands: Iterable[tuple[Tensor | Op, ...]], prov: InitProvenance, init_law) -> bool:
+    """All but one stochastic summand have a private Gaussian draw carried linearly.
+
+    Each tuple contains the factors of a summand, an additive parameter's op alone, or nothing for a constant.
+    At growing width, the draw and its transpose give vanishing relative overlaps with draw-free probes.
+    """
+    from .init_law import InitLaw
+    from .primitives import of
+    from .primitives.base import random_sources, sign_symmetric_draw
+
+    def unread(term, name):
+        if isinstance(term, Op):
+            return term.param.name != name
+        return name not in prov.lineage[term.name] and ("param", name) not in random_sources(term)
+
+    def fresh(term, other):
+        additive = isinstance(term, Op)
+        op = term if additive else term.producer
+        if op is None or not count_grows(op.output.size):
+            return False
+        prim, p = of(op), op.param
+        if p is not None and (additive or prim.applies_matrix) and not p.tied and p.name not in prov.zero:
+            dims = p.in_dims if prim.param_transposed(op) else p.out_dims
+            if count_grows(total_size(dims)) and sign_symmetric_draw(op) and all(
+                    unread(t, p.name) for t in (*other, *op.inputs)):
+                return True
+        return not additive and any(fresh(op.inputs[i], other + op.inputs[:i] + op.inputs[i + 1:])
+                                    for i in prim.linear_inputs(op) if isinstance(i, int))
+
+    parts = [part for part in summands if any(isinstance(t, Op) or t.name not in prov.deterministic for t in part)]
+    if len(parts) <= 1:
+        return True
+    if init_law != InitLaw.GAUSSIAN:
+        return False
+    unproved = 0
+    for i, part in enumerate(parts):
+        rest = tuple(t for j, other in enumerate(parts) if i != j for t in other)
+        if not any(fresh(t, rest + part[:j] + part[j + 1:]) for j, t in enumerate(part)):
+            unproved += 1
+            if unproved > 1:
+                return False
+    return True
 
 
 def _changed(before: dict, after: dict) -> set[str]:

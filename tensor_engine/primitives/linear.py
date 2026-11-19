@@ -9,7 +9,7 @@ import numpy as np
 
 from .. import lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
-                           RANDOM_FORWARD_INDEPENDENCE,
+                           RANDOM_FORWARD_INDEPENDENCE, Stated,
                            TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
@@ -29,6 +29,12 @@ from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulati
                    weight_std)
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
+
+
+FIXED_OUTPUT_PROBES = Stated(
+    "fixed-output linear probes",
+    "The growing input gradient of a fixed-output linear map uses independent probes, omitting constraints imposed "
+    "on the output cotangent, such as orthogonality to a normalised output.")
 
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
@@ -631,8 +637,9 @@ class Linear(Primitive):
     # ----- the infinite-width limit --------------------------------------------------------------------------------
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from .. import lost
         from ..init_law import InitLaw
-        from ..along import INDEPENDENT, structured
+        from ..along import Along, INDEPENDENT, fixed_dims, fixed_size, structured
         from ..step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, PointMass, GradientLaw, StepRule, dense_columns,
                                       mixed_gaussian, scaled, union_mass, varies, with_profile)
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
@@ -647,15 +654,33 @@ class Linear(Primitive):
         summed = range(prefix, len(op.output.dims))
         axis_map = tuple((i, i) for i in range(prefix))
         new_axes = tuple(i for i, d in enumerate(op.inputs[0].dims) if i >= prefix and not d.size.powers)
+        fixed_output = not any(d.size.powers for d in op.output.dims)
+        carries_rows = bool(summed_side(op) and p.out_dims and not fixed_dims(summed_side(op))
+                            and not fixed_dims(p.out_dims))
+        fixed_rows = fixed_size(op.inputs[0].dims, ctx)
+        independent = ctx.init_law == InitLaw.GAUSSIAN and measurable.independent_of_weight(sc.facts, op)
+        alpha2 = factor ** 2 * sigma ** 2 * rows
 
         def backward(g):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
             # outputs); a one-hot input has no gradient
             if selects:
-                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None, along=INDEPENDENT, radial=1.0),)
+                return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None, along=INDEPENDENT,
+                                lost=lost.Lost(), shared_scale=()),)
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
-            mixed = mixed_gaussian(sc, op.inputs[0], g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in,
+            mixed = mixed_gaussian(sc, op.inputs[0], g, alpha2 * g.rms ** 2, fan_in,
                                    orthogonal_rows, summed=summed, axis_map=axis_map, new_axes=new_axes)
+            if fixed_output:
+                mixed = replace(mixed, lost=lost.Lost())
+                if any(d.size.powers for d in op.inputs[0].dims) and sc.reads(op.inputs[0], mixed):
+                    sc.state(FIXED_OUTPUT_PROBES)
+            elif carries_rows:
+                if independent and not p.tied:
+                    # The overlap and base RMS scale alike for probes independent of W.
+                    moments = g.lost if g.lost is None or not g.lost.own_only else None
+                    mixed = replace(mixed, along=g.along, lost=moments if lost.supported(fixed_rows) else None)
+                elif p.tied and g.lost is not None and not g.lost.empty:
+                    mixed = replace(mixed, lost_reason="a tied linear weight can enter later probes")
             if sc.reads(op.inputs[0], mixed):
                 sc.state(BACKWARD_CLT_CONSTANT)
             if g.profile is None:
@@ -682,7 +707,6 @@ class Linear(Primitive):
         # given a summed input row of fixed mean square (one-hot, normalised), a Gaussian weight independent of it gives
         # i.i.d. Gaussian outputs of one variance
         fixed = selects or (isinstance(x.row, frozenset) and x.row <= set(summed_side(op)))
-        independent = ctx.init_law == InitLaw.GAUSSIAN and measurable.independent_of_weight(sc.facts, op)
         # given a summed row of i.i.d. Gaussian entries, the same outputs of a variance its mean square scales
         scaled_rows = (not fixed and x.row == GAUSSIAN_ROWS and set(op.inputs[0].dims) <= set(summed_side(op))
                        and independent)
@@ -694,9 +718,15 @@ class Linear(Primitive):
         atoms = [a for a in (None if x.atom is None else replace(x.atom, mass=x.atom.mass ** fan_in), x.row_atom)
                  if a is not None]
         row_atom = PointMass(union_mass(atoms), zero=all(a.zero for a in atoms)) if atoms else None
+        along = None if carried and structured(x.along) else INDEPENDENT
+        if carries_rows and fixed_rows > 1:
+            if x.along is None or x.along.mean is None or not lost.supported(fixed_rows):
+                along = None
+            elif x.along.mean != 0.0 or x.along.cov is not None:
+                along = Along(0.0, x.along.second(fixed_rows))
         return StepRule(backward, gradient=gradient, inherit=True,
                         row=GAUSSIAN_ROWS if fixed and independent else SCALED_ROWS if scaled_rows else None,
-                        structured=True, along=None if carried and structured(x.along) else INDEPENDENT,
+                        structured=True, along=along,
                         gated=True if per_use else None, atom=None, row_atom=row_atom)
 
     def _row_profile(self, op, profile, copies, rows):

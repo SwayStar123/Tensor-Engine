@@ -12,6 +12,7 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph,
                            limit_reference, rules, torch_ops)
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, GradientScale, Propagation, name_fields
 from tensor_engine.exponents import ONE
+from tensor_engine.init_law import InitLaw
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
 from tensor_engine import solve
@@ -39,6 +40,36 @@ def test_parity_algebra():
     assert par_merge({"W": -1}, {}) == {"W": 0}
     assert odd_product({"W": -1}, {"V": -1})
     assert not odd_product({"W": 0}, {"W": -1})
+
+
+def test_sum_freshness_requires_a_private_draw_and_a_linear_path():
+    g = Graph()
+    d = g.dim("features", width=1)
+    x = g.input("x", d, encoding="dense")
+    h = g.act(x, "relu", name="h")
+    q = g.linear(h, d, "w")
+    nonlinear = g.act(q, "relu", name="nonlinear")
+    gated = g.mul(x, q, "gated")
+    reused = g.mul(nonlinear, q, "reused")
+    tied = g.linear(h, d, "shared")
+    g.linear(h, d, "second_use", shared="shared")
+    bias = g.bias(x, "random_bias", zero_init=False).producer
+    another = g.linear(h, d, "another")
+    prov = init_provenance(g)
+
+    def fresh(*terms):
+        return provenance.fresh_sum(tuple((term,) for term in terms), prov, InitLaw.GAUSSIAN)
+
+    assert fresh(x, q)
+    assert fresh(x, gated)
+    assert fresh(x, bias)
+    assert fresh(q, bias)
+    assert fresh(x, q, another)
+    assert not fresh(x, q, nonlinear)
+    assert not fresh(nonlinear, gated)
+    assert not fresh(x, nonlinear)
+    assert not fresh(x, reused)
+    assert not fresh(x, tied)
 
 
 def test_standard_graphs_match_the_engine():

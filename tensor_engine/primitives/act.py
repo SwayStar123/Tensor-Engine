@@ -423,6 +423,8 @@ class Act(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
+        from ..along import fixed_size
+        from ..lost import unmapped
         from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
                                  act_kurtosis, act_moment)
         from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
@@ -433,23 +435,20 @@ class Act(Primitive):
             # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
             # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2); the correlation of two uses' gradients is multiplied by that of
             # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
+            moments = unmapped(g.lost)
+            if activation.preserves_values:
+                moments = g.lost
+            elif (g.lost is not None and not g.lost.empty and activation.scale == "homogeneous"
+                  and fixed_size(op.output.dims, sc.ctx) == 1):
+                # Euler's identity carries only the own-row overlap.
+                moments = replace(g.lost, own_only=True)
             return (replace(mapped_signal(sc, g, z, hd, act_derivative_rms(fn, r), g.abs * act_derivative_abs(fn, r),
                                           g.kurt * act_derivative_kurtosis(fn, r)),
                             shared_scale=g.shared_scale if activation.preserves_values else (),
-                            along=_derivative_along(hd, correlation, g.along), **radial(g)),)
+                            along=_derivative_along(hd, correlation, g.along), lost=moments),)
         # the output's correlation across uses is the activation's Mehler map of its input's, and so is that of its
         # entries along fixed axes, about the activation's mean
         activation = ACTIVATIONS[op.attrs["fn"]]
-
-        def radial(g):
-            # (g o f'(x)) . x = g . f(x) for a positively homogeneous f, whose f'^2 and x^2 are independent (f' reads
-            # the sign): the share is kept exactly, its lost direction now f(x)'s (oblique) unless f is the identity;
-            # another activation's share is not derived
-            if g.radial == 1.0:
-                return {"radial": 1.0, "oblique": False}
-            if activation.scale != "homogeneous":
-                return {"radial": None}
-            return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}
         h, correlation = act_corr_map(fn, r), _input_correlation(xs[0].along)
         # an odd activation of a centred Gaussian has mean zero exactly
         mean = 0.0 if activation.odd else act_moment(fn, 1, r) / math.sqrt(act_moment(fn, 2, r))

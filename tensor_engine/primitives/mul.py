@@ -159,8 +159,11 @@ class Mul(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import elementwise_size, identical_axes, product
-        from ..step_constants import StepRule, product_stat, shared_factor_of
+        import numpy as np
+
+        from .. import lost
+        from ..along import Along, elementwise_size, fixed_size, identical_axes, product
+        from ..step_constants import StepRule, product_stat, scaled, shared_factor_of
         from ..use_kernels import Uses
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)
@@ -169,19 +172,40 @@ class Mul(Primitive):
         # and so are their second moments along fixed axes (`Graph.mul` takes operands of the output's dims)
         size = elementwise_size(op, (a.along, b.along), sc.ctx)
         scales = tuple(shared_factor_of(x, identical_axes(x.along, op.output.dims, sc.ctx)) for x in (b, a))
+        along = product(a.along, b.along, size)
+        mean_square = (float(np.diag(a.along.second(size) * b.along.second(size)).mean())
+                       if size > 1 and along is not None else 1.0)
 
         def backward(g):
-            # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other.
-            # (g o b) . a = g . y with E y^2 = E a^2 E b^2: each factor's gradient keeps g's radial share exactly, its
-            # lost direction y o b (oblique)
-            radial = {"radial": 1.0, "oblique": False} if g.radial == 1.0 else {"radial": g.radial, "oblique": True}
             gsize = elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
-            return tuple(replace(product_stat(sc, to, g, other, shared=g.shared_scale + scale),
-                                 along=product(g.along, other.along, gsize), **radial)
-                         for to, other, scale in zip(op.inputs, (b, a), scales))
+            rows = fixed_size(op.output.dims, sc.ctx) if g.lost is not None and not g.lost.empty else 0
+            out = []
+            for to, other, scale in zip(op.inputs, (b, a), scales):
+                moments = lost.unmapped(g.lost)
+                reason = g.lost_reason
+                grad = product_stat(sc, to, g, other, shared=g.shared_scale + scale)
+                if rows and other.gated and other.value is None:
+                    reason = "per-use product factors are unconditioned"
+                elif (rows and not g.lost.own_only and lost.supported(rows) and mean_square > 0
+                      and (rows == 1 or other.along is not None and other.along.mean is not None and g.along is not None)):
+                    # Coordinate overlaps concentrate unless the factor is a realised row constant.
+                    second = np.ones((1, 1)) if rows == 1 else other.along.second(rows)
+                    if other.value is not None and other.rms:
+                        second = np.outer(other.value, other.value) / other.rms ** 2
+                    sigma = np.ones((1, 1)) if rows == 1 else Along(0.0, g.along.cov).second(rows)
+                    base_ms = float(np.diag(sigma * second).mean())
+                    if base_ms > 0:
+                        pair = second / math.sqrt(base_ms * mean_square)
+                        moments = lost.transformed(g.lost, lambda m: m * pair[:, :, None, None] * pair)
+                        if g.lost.deficit is not None:
+                            moments = replace(moments, deficit=g.lost.deficit * second / base_ms)
+                        grad = scaled(grad, math.sqrt(max(0.0, base_ms * moments.kept) / g.lost.kept))
+                out.append(replace(grad, along=product(g.along, other.along, gsize), lost=moments, lost_reason=reason))
+            return tuple(out)
         # E|ab| = E|a| E|b|
+        rms = a.rms * b.rms * math.sqrt(mean_square)
         return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
-                        along=product(a.along, b.along, size))
+                        along=along, rms=rms)
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")

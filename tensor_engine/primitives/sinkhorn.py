@@ -296,6 +296,7 @@ class Sinkhorn(Primitive):
         square, fourth moment and covariance over its (rows, cols) entries, its use correlation from the logits'; the
         logits' gradient J^T g from the cotangent's covariance over the entries, Gaussian given the logits."""
         from ..along import INDEPENDENT, Along, fixed_dims, fluctuation
+        from ..lost import Lost, unmapped
         from ..step_constants import StepRule, sign_mean
         from ..use_kernels import Uses, mean_offdiagonal
         from .base import UnsupportedFirstStepError
@@ -322,6 +323,7 @@ class Sinkhorn(Primitive):
         spread = None if uz.spread_within is None else kept * uz.spread_within
         rms = math.sqrt(law.ms)
         exact = np.eye(law.size) - np.kron(np.full((n, n), 1.0 / n), np.eye(n))     # (rows, cols) flattened
+        growing = any(d.size.powers for d in op.inputs[0].dims)
 
         def backward(g):
             if g.along is None:
@@ -333,7 +335,7 @@ class Sinkhorn(Primitive):
             covariance, root, square = law.backward(cotangent)
             ms = float(np.mean(np.diag(covariance)))
             if ms == 0.0:                           # annihilated (copies along the rows, exact column sums)
-                return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, radial=1.0, score_rows=None),)
+                return (replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, lost=Lost(), score_rows=None),)
             def transmission(c):
                 return _by_value(lambda value: law.transmission(cotangent, value), c)
             unit = float(transmission(1.0))
@@ -343,7 +345,8 @@ class Sinkhorn(Primitive):
             return (replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.rms * sign_mean() * root, shared_scale=(),
                             kurt=3.0 * square / ms ** 2, uses=Uses(gw, ga), rho=mean_offdiagonal(gw),
                             rho_across=float(ga.mean()), share=g.share * float(transmission(0.0)) / unit,
-                            score_rows=None, along=Along(0.0, covariance / ms), radial=1.0),)
+                            score_rows=None, along=Along(0.0, covariance / ms),
+                            lost=unmapped(g.lost) if growing else Lost()),)
         return StepRule(backward, rms=rms, abs_mean=law.mean, kurt=law.fourth / law.ms ** 2,
                         uses=Uses(within, across, spread, kept * uz.spread_across), structured=True,
                         along=Along(law.mean / rms, law.second / law.ms - law.mean ** 2 / law.ms),

@@ -83,7 +83,8 @@ class Latent:
         from .primitives import of
         from .primitives.base import UnsupportedFirstStepError
         for t, x in zip(op.inputs, xs):
-            if x.value is not None and not of(t.producer).noncancelling(t.producer):
+            if (x.value is not None and not any(d.size.powers for d in t.dims)
+                    and t.producer is not None and not of(t.producer).noncancelling(t.producer)):
                 raise UnsupportedFirstStepError(op.kind, op, f"{t.name}: a per-use factor not shown to stay away from "
                                                 "0 (`Primitive.noncancelling`): a normalisation's statistic "
                                                 "conditioned on it may reach 0")
@@ -279,16 +280,16 @@ def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, zero: np.ndar
     ``zero`` entries (`_vanishing`) exactly 0. Each entry's variance v_b is a scale on it, which E|.| and the kurtosis
     carry in place of the cotangent's own entries' spread u_a (as `Stat.abs` and `Stat.kurt` read a covariance's
     diagonal): E|.| by E sqrt(v) / E sqrt(u), the kurtosis by (E v^2 / (E v)^2) / E u^2."""
+    from .lost import Lost
     cov = jacobian.T @ cotangent @ jacobian * np.outer(~zero, ~zero)
     u, v = np.clip(np.diag(cotangent), 0.0, None), np.clip(np.diag(cov), 0.0, None)
     ms = float(v.mean())
-    common = dict(profile=None, score_rows=None, key_uses=None, shared_scale=shared_scale)
+    common = dict(profile=None, score_rows=None, key_uses=None, shared_scale=shared_scale, lost=Lost())
     if ms <= 0.0:
-        return replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, radial=1.0, **common)
+        return replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, **common)
     return replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.abs * float(np.sqrt(v).mean() / np.sqrt(u).mean()),
                    kurt=g.kurt * float((v * v).mean()) / ms ** 2 / float((u * u).mean()),
-                   along=Along(0.0, cov / ms) if len(v) > 1 else INDEPENDENT,
-                   radial=1.0 if g.radial == 1.0 else None, **common)
+                   along=Along(0.0, cov / ms) if len(v) > 1 else INDEPENDENT, **common)
 
 
 def valued(value: np.ndarray, like: Stat, sc: StepContext, dims) -> Stat:
