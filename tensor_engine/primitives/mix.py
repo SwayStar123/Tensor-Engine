@@ -23,7 +23,7 @@ from dataclasses import replace
 import numpy as np
 
 from .. import lineage, provenance, rulelang, rules
-from ..along import Along, cancelled, fluctuation, of_second
+from ..along import Along, cancelled, fluctuation, identical_axes, of_second
 from ..errors import DerivationError, FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
                            Coherence, Stated)
@@ -52,7 +52,7 @@ STREAM_MOMENTS = Stated(
     "a weighted sum over a fixed-size axis whose values are correlated along it (copies, mixed streams) is read from "
     "second moments: weights independent of the values' coordinates (they read them through a fresh map's "
     "contraction: the width limit), entries' moments along fixed axes separable from those across uses "
-    "(`along.Along`: exact for copies and independent entries), a sum of several terms Gaussian, and the gradient of "
+    "(`along.Along`: exact for copies and independent entries), sums Gaussian given any shared scale, and the gradient of "
     "a normalised read orthogonal to it at each use with the ratio of expectations over the weights for its "
     "projection (exact for copies)")
 
@@ -69,12 +69,14 @@ def _streamed(op, xs) -> bool:
             and (x.cov is not None or all(d.extent == 1 for d in op.attrs["over"]) or bool(op.attrs["targets"])))
 
 
-def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float):
+def mixed_stream(sc, op, w, x, source_axes, target_axes, rest: int, scale: float):
     """y[t, r] = scale sum_o w[o, t] x[o, r] from second moments (`STREAM_MOMENTS`): w over (over, targets) and x over
     (over) carry their `along.Along`, x's ``rest`` other coordinates are independent. Returns the output's `Stat` and
     the backward map g -> (dw, dx); ``op`` is the op its refusals name."""
-    from ..step_constants import Stat, _correlation, inherited_atoms, product_stat, scaled, varies
+    from ..step_constants import (Stat, _correlation, inherited_atoms, product_stat, scaled, shared_factor_of,
+                                  summed_gradient, varies)
     from ..use_kernels import Uses
+    over, targets = sc.ctx.numel(source_axes), sc.ctx.numel(target_axes)
     mw, mx = w.along.mean, x.along.mean
     w2 = w.along.second(over * targets).reshape(over, targets, over, targets)
     x2 = x.along.second(over)
@@ -82,6 +84,10 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
     uw, ux = sc.uses_of(w), sc.uses_of(x)
     vw = [fluctuation(m, mw) for m in (uw.within, uw.across_matrix)]
     vx = [fluctuation(m, mx) for m in (ux.within, ux.across_matrix)]
+    sources = frozenset(range(len(source_axes)))
+    targets_to_sum = frozenset(range(len(target_axes)))
+    identical = identical_axes(w.along, source_axes + target_axes, sc.ctx)
+    weights_shared_on_targets = all(i + len(sources) in identical for i in targets_to_sum)
     # E[y_t y_t'] = sum_oo' E[w_ot w_o't'] E[x_o x_o'] (units ms_w ms_x); across uses the means, the weights' and the
     # values' fluctuations weigh the fluctuation correlations
     ms, along = of_second(np.einsum("otps,op->ts", w2, x2), over * mw * mx)
@@ -107,13 +113,30 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
         # weights'. Under g = h - a (h . y^) y^ dx loses W y^, over several sources not x's own direction (no share
         # bounds a directed read of it: radial None); over one (a write into the targets too) W y^ is x^, so dx keeps
         # g's share (up to its O(1 / rest) energy)
-        ms_x, dx_along = of_second(np.einsum("otps,ts->op", w2, cg), 0.0)
+        second = np.einsum("otps,ts->op", w2, cg)
+        ms_x, dx_along = of_second(second, 0.0)
         d0, d1 = mw ** 2 * cg.sum(), np.einsum("otos,ts->", cw, cg) / over
         factor = Uses(*((d0 + d1 * v) / (d0 + d1) for v in vw))
-        dx = product_stat(sc, op.inputs[1], g,
-                          Stat(w.rms * math.sqrt(ms_x), abs_mean=w.abs, kurt=w.kurt, uses=factor))
-        if targets > 1:                                     # a sum over the targets
-            dx = replace(dx, abs_mean=None, kurt=3.0, mixed=True)
+        weight = replace(scaled(w, math.sqrt(ms_x)), uses=factor)
+        dx = product_stat(sc, op.inputs[1], g, weight)
+        common_scales = tuple(s for s in g.shared_scale if targets_to_sum <= s.axes)
+        if targets > 1:
+            if common_scales:
+                # Conditional on the shared scales and W, the core has variance w_o^T C_g w_o.
+                dx = summed_gradient(sc, op.inputs[1], replace(dx, shared_scale=common_scales), targets_to_sum,
+                                     new_axes=sources)
+                if not weights_shared_on_targets and ms_x > 0.0:
+                    indices = np.arange(over)
+                    weight = _weighted_scale(sc, w, weight, cg, cw[indices, :, indices, :], np.diag(second))
+                dx = replace(dx, abs_mean=dx.abs * weight.abs / weight.rms if weight.rms else 0.0,
+                             kurt=dx.kurt * weight.kurt)
+            else:
+                dx = replace(dx, abs_mean=None, kurt=3.0)
+            dx = replace(dx, mixed=True)
+        else:
+            dx = replace(dx, shared_scale=tuple(s.remap((), sources) for s in common_scales if sources))
+        if targets == 1 or common_scales:
+            dx = replace(dx, shared_scale=dx.shared_scale + shared_factor_of(weight, identical & sources))
         # weights: dw_ot = scale sum_r g_tr x_or over the rest (claim COEFFICIENT_GRADIENT). A gradient g = h - a (h . y^) y^
         # with radial share q = (1 - a)^2 along the output y (h of covariance cg over the targets) loses its terms
         # along y: -a [(cg A) (x) A + A (x) (cg A)] / Y + a^2 A (x) A Z / Y^2 with A_to = y_t . x_o, Y = |y|^2,
@@ -144,6 +167,28 @@ def mixed_stream(sc, op, w, x, over: int, targets: int, rest: int, scale: float)
                 replace(scaled(dx, abs(scale)), along=dx_along,
                         radial=g.radial if over == 1 or g.radial == 1.0 else None))
     return out, backward
+
+
+WEIGHTED_SCALE = Stated(
+    "weighted gradient scale",
+    "the weights are independent of the shared gradient scale and its Gaussian core; the variance of w^T C w "
+    "uses Gaussian weight fluctuations, and its square root uses a Gamma law matched to those two moments")
+
+
+def _weighted_scale(sc, w, scale, core, covariance, energy):
+    """Moments of sqrt(w^T C w), in squared units of the weights' RMS."""
+    from ..step_constants import gamma_root_var
+    mean = float(energy.mean())
+    variance = np.zeros_like(energy)
+    if w.value is None and np.any(covariance):
+        sc.state(WEIGHTED_SCALE)
+        cross = covariance @ core
+        sums = core.sum(axis=0)
+        variance = np.maximum(2 * np.einsum("oij,oji->o", cross, cross)
+                              + 4 * w.along.mean ** 2 * np.einsum("i,oij,j->o", sums, covariance, sums), 0.0)
+    root = sum(math.sqrt(m) * gamma_root_var(1, v / m ** 2) for m, v in zip(energy, variance) if m > 0)
+    return replace(scale, abs_mean=scale.rms * root / (len(energy) * math.sqrt(mean)),
+                   kurt=float(np.mean(energy ** 2 + variance)) / mean ** 2)
 
 
 VALUES, OVER = Input(1), Var("over_size")
@@ -481,7 +526,7 @@ class Mix(Primitive):
         return frozenset((1, d.name) for d in op.attrs["over"]) if streamed else frozenset()
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, product_stat, scaled, varies
+        from ..step_constants import StepRule, product_stat, scaled, shared_factor_of, varies
         from ..use_kernels import Uses
         if op.attrs.get("keys") is not None:
             raise FirstStepRefused("first-step coefficients of mix over pair values: the weights are shared over the keys")
@@ -496,7 +541,7 @@ class Mix(Primitive):
                                                 "mixing through them, which second moments do not carry")
             ctx = sc.ctx
             sc.state(STREAM_MOMENTS)
-            out, backward = mixed_stream(sc, op, *xs, ctx.numel(op.attrs["over"]), ctx.numel(op.attrs["targets"]),
+            out, backward = mixed_stream(sc, op, *xs, op.attrs["over"], op.attrs["targets"],
                                          ctx.numel(op.inputs[1].dims[len(op.attrs["over"]):]), ctx.factor(op))
             return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
                             structured=True, along=out.along, gated=out.gated, atom=out.atom,
@@ -516,10 +561,25 @@ class Mix(Primitive):
         # uses is the product of the factors'; a single term is the product itself
         out = Uses(uw.within * ux.within, uw.across_matrix * ux.across_matrix)
         single = n == 1
+        prefix = len(op.attrs["over"])
+        source_axes = frozenset(i for i, d in enumerate(op.attrs["over"]) if not d.size.powers)
+        rest_map = tuple((i, i + prefix) for i, d in enumerate(op.output.dims) if not d.size.powers)
+        rest_axes = frozenset(j for _, j in rest_map)
+        mapped = "values_order" not in op.attrs
+        summed = tuple(i + prefix for i, d in enumerate(op.output.dims) if sc.ctx.size(d) > 1) if mapped else None
+        axis_map = tuple((i, i) for i in source_axes)
+        value_scale = shared_factor_of(x, identical_axes(x.along, op.inputs[1].dims, sc.ctx)) if mapped else ()
+        weight_scale = shared_factor_of(w, rest_axes | identical_axes(w.along, op.inputs[0].dims, sc.ctx)) if mapped else ()
+
+        def backward(g):
+            shared = tuple(s.remap(rest_map, source_axes) for s in g.shared_scale) if mapped else ()
+            dw = product_stat(sc, op.inputs[0], g, x, rest, shared=shared + value_scale, summed=summed, axis_map=axis_map)
+            dx = product_stat(sc, op.inputs[1], g, w, shared=shared + weight_scale)
+            return scaled(dw, abs(s)), scaled(dx, abs(s))
+
         # claim COEFFICIENT_GRADIENT: dw_i = s Sum_r g_r x_ir over the values' other coordinates; claim WEIGHTED_SUM_VJP:
         # dx_ir = s w_i g_r
-        return StepRule(lambda g: (scaled(product_stat(sc, op.inputs[0], g, x, rest), abs(s)),
-                                   scaled(product_stat(sc, op.inputs[1], g, w), abs(s))),
+        return StepRule(backward,
                         abs_mean=abs(s) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
                         uses=out, gated=True if fixed_over and varies(w) and not _uniform(op, sc.ctx) else None,
                         random_gram=x.random_gram)

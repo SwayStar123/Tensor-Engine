@@ -33,8 +33,8 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
-from tensor_engine.step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, GradientLaw, PointMass, Stat, StepContext,
-                                          dense_columns, step_constants)
+from tensor_engine.step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, GradientLaw, PointMass, SharedScale, Stat,
+                                          StepContext, dense_columns, step_constants)
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import act, sinkhorn
 from tensor_engine.use_kernels import Coherence, Uses
@@ -480,10 +480,30 @@ def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(case, refu
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
 def test_a_gated_mix_of_streams_derives_its_mix_weights(name):
-    """The refusals' control, the gate alone: derived, the mix's weights within budget of the executed step. Its other
-    gains are not compared: Adam misses E_gate, embed and head by up to 23% (findings 2026-11-18 'A product of two
-    copied streams misses the executed Adam step')."""
-    assert _misses("gated_mix", name, _predict("gated_mix", name), ("W_res", "S_res")) == []
+    """The mix weights and both embeddings agree with execution after the copy sums retain their common scale."""
+    assert _misses("gated_mix", name, _predict("gated_mix", name), ("W_res", "S_res", "E_gate", "embed")) == []
+
+
+def test_a_copy_sum_keeps_the_gate_gradients_shared_gaussian_scale():
+    """The sum has the entry law of two independent Gaussians multiplied together."""
+    delta = _predict("gated_mix", "adam").params[("E_gate", 0)].law.delta
+    gaussian = math.sqrt(2 / math.pi)
+    assert delta.abs / (delta.rms * gaussian) == pytest.approx((2 / math.pi) / gaussian, rel=1e-12)
+    assert delta.kurt == pytest.approx(9.0, rel=1e-12)
+
+
+def test_a_weighted_sum_multiplies_the_independent_scale_moments():
+    """Four independent Gaussian weights add a chi_4 scale to the common Gaussian factor."""
+    op = _gated_mix().tensors["mixed"].producer
+    ctx = SimpleNamespace(size=lambda dim: BASE[dim.name], numel=lambda dims: math.prod(BASE[d.name] for d in dims))
+    sc = StepContext(ctx, 1, 1, frozenset())
+    normal = Stat(1.0, along=Along(0.0))
+    scale = SharedScale(frozenset({0}), math.sqrt(2 / math.pi), 3.0)
+    g = dataclasses.replace(normal, abs_mean=2 / math.pi, kurt=9.0, shared_scale=(scale,))
+    _, backward = mix_module.mixed_stream(sc, op, normal, normal, op.attrs["over"], op.attrs["targets"], 32, 1.0)
+    _, delta = backward(g)
+    assert delta.abs / delta.rms == pytest.approx((2 / math.pi) * 3 * math.sqrt(2 * math.pi) / 8, rel=1e-12)
+    assert delta.kurt == pytest.approx(9 * 1.5, rel=1e-12)
 
 
 def _over_one(monkeypatch, mutant=False):
@@ -496,7 +516,7 @@ def _over_one(monkeypatch, mutant=False):
 
         def back(g):
             dw, dx = backward(g)
-            if over == 1:
+            if sc.ctx.numel(over) == 1:
                 seen.append(g.radial)
                 if mutant and g.radial != 1.0:
                     dx = dataclasses.replace(dx, radial=None)
@@ -552,8 +572,8 @@ def test_a_one_source_mix_hands_its_values_the_executed_share(a):
     root = np.tril(np.full((4, 4), 0.5)) + np.diag([0.5, 0.3, 0.2, 0.1])
     cov = root @ root.T / np.outer(np.linalg.norm(root, axis=1), np.linalg.norm(root, axis=1))
     rest, mean = 256, 0.5
-    _, backward = mix_module.mixed_stream(sc, op, Stat(1.0, along=Along(mean)), Stat(1.0, along=Along(0.0)), 1, 4,
-                                          rest, 1.0)
+    _, backward = mix_module.mixed_stream(sc, op, Stat(1.0, along=Along(mean)), Stat(1.0, along=Along(0.0)),
+                                          (), op.inputs[2].dims, rest, 1.0)
     _, dx = backward(Stat(1.0, along=Along(0.0, cov), radial=(1 - a) ** 2))
     share, se = _executed_share(a, cov, mean, rest=rest)
     assert share == pytest.approx(dx.radial, abs=4 * se)
@@ -826,6 +846,8 @@ def test_a_constant_init_gate_gain_matches_the_executed_step(name):
     predicted = _predict("written_gained", name)
     assert LATENT_QUADRATURE in predicted.stated
     assert predicted.forward["alpha"][0].rms == pytest.approx(0.25 * predicted.forward["W_post"][0].rms)
+    law = predicted.params[("alpha", 0)].law
+    assert law.mean > 0.0 and law.mean_sd == 0.0
     assert _measured("written_gained", name)[("alpha", 0)].mean() > 0
     assert _misses("written_gained", name, predicted) == []
 

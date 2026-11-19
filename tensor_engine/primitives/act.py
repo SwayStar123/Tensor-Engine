@@ -435,6 +435,7 @@ class Act(Primitive):
             # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
             return (replace(mapped_signal(sc, g, z, hd, act_derivative_rms(fn, r), g.abs * act_derivative_abs(fn, r),
                                           g.kurt * act_derivative_kurtosis(fn, r)),
+                            shared_scale=g.shared_scale if activation.preserves_values else (),
                             along=_derivative_along(hd, correlation, g.along), **radial(g)),)
         # the output's correlation across uses is the activation's Mehler map of its input's, and so is that of its
         # entries along fixed axes, about the activation's mean

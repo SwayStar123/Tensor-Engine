@@ -37,9 +37,9 @@ covariance spectra unless a probe measured them (`assumptions.SpectralProbe`; ra
 use; the steps without a closed form over the law, `drawn_step`, are the executed steps on that draw, whose Gaussian
 entries miss non-Gaussian signals such as the readout's); (6) the damping eps is negligible against the gradient (Adam is its
 sign at step 1); (7) the data's laws are `assumptions.DataLaw`:
-by default uniform tokens and targets independent of the inputs, so the batch gradient has no population part (E dL/df = 0) and
-everything predicted is the first step's fit of ITS OWN batch; a skewed unigram law of the targets gives every use the same logit
-gradient, whose shared part sums coherently. The law is a structural input, not derivable from the graph.
+by default uniform tokens and targets independent of the inputs. The population gradient vanishes at uniform logits;
+at finite logit scale rules can read its linearisation (`population_gradient`). A skewed target law also gives every
+use the same logit gradient, which sums coherently. The data law is a structural input.
 
 Measured limits (findings 2026-10-04, T11): the gains are accurate (hidden, lookup and readout classes within 0-25% at widths
 64-256 for Adam, SGD and Muon on an MLP and a GPT; the Muon hidden gain grows to +19-27% at width 256 with flat spectra, -4% with a
@@ -117,6 +117,17 @@ def raised(x: "Stat", floor: float) -> dict:
 
 
 @dataclass(frozen=True)
+class SharedScale:
+    """One independent scale's E|s| / rms and E s^4 / rms^4, with s identical along `axes`."""
+    axes: frozenset[int]
+    abs_ratio: float
+    kurt: float
+
+    def remap(self, axis_map, new_axes=()) -> SharedScale:
+        return replace(self, axes=frozenset(j for i, j in axis_map if i in self.axes) | frozenset(new_axes))
+
+
+@dataclass(frozen=True)
 class Stat:
     """A tensor's statistics at init, over its entries and positions: RMS, cross-position correlation (as
     `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only), mean
@@ -191,6 +202,7 @@ class Stat:
     # forward tensors only: deterministic given the per-use latent the step is conditioned on (`latent`): its entries
     # over its fixed axes (flattened), the same at every use; None: not conditioned
     value: np.ndarray | None = field(default=None, compare=False, repr=False)
+    shared_scale: tuple[SharedScale, ...] = ()     # independent gradient scale factors shared along fixed axes
 
     @property
     def abs(self) -> float:
@@ -262,19 +274,37 @@ def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
     where a trained parameter's gradient reads it (`StepContext.reads`)."""
     if sc.reads(to, g):
         sc.state(GAUSSIAN_BACKWARD_LAW)
-    return replace(g, abs_mean=None, kurt=3.0)
+    return replace(g, abs_mean=None, kurt=3.0, shared_scale=())
+
+
+def summed_gradient(sc: "StepContext", to, g: Stat, axes, axis_map=(), new_axes=()) -> Stat:
+    """Read a sum (RMS already computed) as Gaussian conditional on its common scales."""
+    axes = frozenset(axes)
+    shared = tuple(s.remap(axis_map, new_axes) for s in g.shared_scale if axes <= s.axes)
+    if not shared:
+        return gaussian_read(sc, to, g)
+    sc.state(SHARED_SCALE_SUM)
+    return replace(g, abs_mean=g.rms * sign_mean() * math.prod(s.abs_ratio for s in shared),
+                   kurt=3.0 * math.prod(s.kurt for s in shared), shared_scale=tuple(s for s in shared if s.axes))
+
+
+SHARED_SCALE_SUM = Stated(
+    "shared gradient scale",
+    "a gradient sum over fixed axes is Gaussian conditional on the independent scale factors common to its terms; "
+    "their normalised first absolute and fourth moments multiply")
 
 
 def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | None = None,
-                   orthogonal_rows: float | None = None) -> Stat:
+                   orthogonal_rows: float | None = None, *, summed=None, axis_map=(), new_axes=()) -> Stat:
     """The gradient formed for ``to`` as a sum over many independent terms (e.g. a random map's transpose): Gaussian of
     mean square ``ms`` (`gaussian_read`), the correlations of the uses kept (the same matrix acts on every use), and now a
     random Jacobian. ``fan_in``: the map's input size, which it adds to the Jacobian's anisotropy (`inv_width`, the
     recursion of claim `readout_coherence`); ``orthogonal_rows``: the map is an orthogonal init matrix with that fan-out
     (`haar_inv_width`), else Gaussian."""
     # the map's input gradient: coupling is read at uniform weights only, W_z zero there
-    out = gaussian_read(sc, to, replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None,
-                                        along=INDEPENDENT, radial=1.0, profile=None, coupled=None))
+    out = replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None,
+                  along=INDEPENDENT, radial=1.0, profile=None, coupled=None)
+    out = gaussian_read(sc, to, out) if summed is None else summed_gradient(sc, to, out, summed, axis_map, new_axes)
     if fan_in is None:
         return out
     w = (wishart_inv_width(g.inv_width, fan_in) if orthogonal_rows is None
@@ -324,7 +354,8 @@ def logit_moment(stat: Stat, classes: int) -> float:
     return 1.0 + (classes + 1) * stat.inv_width
 
 
-def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) -> Stat:
+def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0, *, shared=(), summed=None,
+                 axis_map=()) -> Stat:
     """The statistics of the gradient formed for ``to``, g times an independent factor x per entry (the gradient of
     the other factor of a product), summed over ``count`` entries: the correlation of the uses is the Hadamard product
     of g's and x's, a shared gradient stays shared in proportion to x's pair correlation, E|g x| = E|g| E|x|, the
@@ -337,8 +368,17 @@ def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) ->
     uses = times_x(ug)
     out = replace(g, rms=g.rms * x.rms * math.sqrt(count), abs_mean=g.abs * x.abs, kurt=g.kurt * x.kurt,
                   rho=uses.mean, rho_across=uses.across_mean, uses=uses,
-                  loss_kernel=times_x(g.loss_kernel), share=g.share * sc.pair_correlation(x), score_rows=None)
-    return out if count == 1 else gaussian_read(sc, to, replace(out, mixed=True))
+                  loss_kernel=times_x(g.loss_kernel), share=g.share * sc.pair_correlation(x), score_rows=None,
+                  shared_scale=shared)
+    if count == 1:
+        return out if summed is None else replace(out, shared_scale=tuple(s.remap(axis_map) for s in shared))
+    out = replace(out, mixed=True)
+    return gaussian_read(sc, to, out) if summed is None else summed_gradient(sc, to, out, summed, axis_map)
+
+
+def shared_factor_of(x: Stat, axes) -> tuple[SharedScale, ...]:
+    """The scale from an independent operand replicated along `axes`."""
+    return (SharedScale(frozenset(axes), x.abs / x.rms, x.kurt),) if axes and x.rms and x.kurt != 1.0 else ()
 
 
 def _unit_diagonal(m) -> np.ndarray:
@@ -365,7 +405,7 @@ def mapped_signal(sc: "StepContext", g: Stat, z: Uses, hd: Callable, factor: flo
     within, across = gu.within * _unit_diagonal(hd(z.within)), gu.across_matrix * hd(z.across_matrix)
     return replace(g, rms=g.rms * factor, abs_mean=abs_mean, kurt=kurt, rho=mean_offdiagonal(within),
                    rho_across=float(across.mean()), uses=Uses(within, across), share=g.share * float(hd(0.0)),
-                   score_rows=None)
+                   score_rows=None, shared_scale=())
 
 
 def _correlation(mixed: np.ndarray, parts: int) -> np.ndarray:
@@ -609,9 +649,7 @@ class GradientLaw:
     dense: bool = True
     corr: float = 0.0                       # the average correlation of the input over two distinct uses (`StepContext.pair_correlation`)
     coherence: Coherence | None = None      # what the uses' correlations (input and signals) do to the step (`use_kernels`)
-    # the population gradient E_y G of every entry (the gradient of the expected loss, `population_gradient`), where it has a
-    # sign shared by all entries, and the spread of that mean over the init (a part proportional to the entry's own init
-    # value); 0: none modelled
+    # The population gradient and its init spread, per entry at unit signal profile (`population_gradient`).
     mean: float = 0.0
     mean_sd: float = 0.0
     # E sqrt(Sum_u w_u) / sqrt(E w) of the uses' energies where integrated over a per-use latent (`latent.mixed_law`;
@@ -625,8 +663,6 @@ class GradientLaw:
         if p is not None and len(p) != self.rows:
             raise FirstStepRefused(f"a gradient law of {self.rows} rows whose signal has a profile over {len(p)} "
                                       "coordinates: its rows are not the signal's features")
-        if p is not None and (self.mean or self.mean_sd):
-            raise FirstStepRefused("a population gradient with a signal profile: its mean per row is not derived")
 
     @property
     def effective_uses(self) -> float:
@@ -697,7 +733,16 @@ def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, mu
     ``energy_derivative``: d Sum_u |y_u|^2 / d theta_entry / 2 at init (an op's own rule: for a lerp's weight, the skip path's
     energy, -K ms(a) per output coordinate it scales); ``multiplier``: the parameter's forward multiplier."""
     sigma2 = g.rms ** 2 * sc.loss_rows ** 2 / sc.loss_energy if sc.loss_energy else 0.0
-    return multiplier * sigma2 * energy_derivative / sc.loss_rows
+    mean = multiplier * sigma2 * energy_derivative / sc.loss_rows
+    if mean:
+        sc.state(POPULATION_GRADIENT)
+    return mean
+
+
+POPULATION_GRADIENT = Stated(
+    "first-step population gradient",
+    "softmax is linearised at uniform and the loss Jacobian's Gram is read as isotropic; the gradient of the "
+    "output energy sums coherently over uses and scales with the signal's per-row variance (population_gradient)")
 
 
 def folded_mean(mean: float, sd: float) -> float:
@@ -718,8 +763,11 @@ def expected_l1(law: GradientLaw) -> float:
     the given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`)."""
     if law.mean or law.mean_sd:
         entries = law.numel
-        noise = math.sqrt(_noise_f2(law) / entries + law.mean_sd ** 2) if entries else 0.0
-        return entries * folded_mean(law.mean, noise)
+        noise = _noise_f2(law) / entries if entries else 0.0
+        if law.delta.profile is None:
+            return entries * folded_mean(law.mean, math.sqrt(noise + law.mean_sd ** 2))
+        return law.cols * sum(folded_mean(p * law.mean, math.sqrt(p * noise + (p * law.mean_sd) ** 2))
+                              for p in law.delta.profile)
     k, d, x = abs(law.multiplier), law.delta, law.x
     c = STEP_GAIN_GAUSSIAN.value("sign_mean")
     columns = sum(col.count * col.root for col in law.columns)
@@ -736,7 +784,10 @@ def expected_f2(law: GradientLaw) -> float:
     """E ||G||_F^2 = m k^2 sigma^2 Sum_j E X_j (claim `step_gain_gaussian`, part 4: uncorrelated uses; the constant 1 of
     this second moment has nothing to read), times sum(Gamma o S) / K for correlated uses (a lookup's columns carry it), plus
     the population gradient's square (`GradientLaw.mean`)."""
-    return _noise_f2(law) + law.numel * (law.mean ** 2 + law.mean_sd ** 2)
+    noise = _noise_f2(law)
+    if not (law.mean or law.mean_sd):
+        return noise
+    return noise + law.numel * profile_square(law.delta) * (law.mean ** 2 + law.mean_sd ** 2)
 
 
 def _noise_f2(law: GradientLaw) -> float:
@@ -1139,7 +1190,8 @@ def gradient_matrix(law: GradientLaw) -> tuple[np.ndarray, np.ndarray | None]:
         norm = float(np.linalg.norm(noise))
         g[:, :noise.shape[1]] = noise * (math.sqrt(_noise_f2(law)) / norm if norm > 0 else 0.0)
     if law.mean or law.mean_sd:
-        g += law.mean + law.mean_sd * np.random.default_rng(1).standard_normal(g.shape)
+        population = law.mean + law.mean_sd * np.random.default_rng(1).standard_normal(g.shape)
+        g += population if law.delta.profile is None else population * law.delta.profile[:, None]
     return g, b
 
 

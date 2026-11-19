@@ -337,7 +337,7 @@ class Pool(Primitive):
             kernel = Uses(*(gather(m) / scale for m in transport(g.loss_kernel.within, g.loss_kernel.across_matrix)))
             return replace(g, rms=math.sqrt(unit * scale), abs_mean=None, kurt=kurt * g.kurt, rho=uses.mean,
                            rho_across=uses.across_mean, uses=uses, positions=len(cov[0]), loss_kernel=kernel,
-                           share=share, score_rows=None, key_uses=None)
+                           share=share, score_rows=None, key_uses=None, shared_scale=())
 
         @functools.cache
         def logit_share():

@@ -340,7 +340,7 @@ class Sinkhorn(Primitive):
             ug = sc.uses_of(g)
             gw, ga = (u * transmission(v) / unit for u, v in zip((ug.within, ug.across_matrix), vz))
             np.fill_diagonal(gw, np.diag(ug.within))
-            return (replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.rms * sign_mean() * root,
+            return (replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.rms * sign_mean() * root, shared_scale=(),
                             kurt=3.0 * square / ms ** 2, uses=Uses(gw, ga), rho=mean_offdiagonal(gw),
                             rho_across=float(ga.mean()), share=g.share * float(transmission(0.0)) / unit,
                             score_rows=None, along=Along(0.0, covariance / ms), radial=1.0),)

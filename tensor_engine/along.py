@@ -55,6 +55,25 @@ def fixed_size(dims, ctx) -> int:
     return ctx.numel(fixed_dims(dims))
 
 
+def identical_axes(along: Along | None, dims, ctx) -> frozenset[int]:
+    """Indices of fixed axes with zero mean square difference between adjacent entries."""
+    fixed = [(i, d) for i, d in enumerate(dims) if not d.size.powers]
+    if along is None or not fixed:
+        return frozenset()
+    if along.cov is None:
+        return frozenset(i for i, d in fixed if along.mean in (-1.0, 1.0) or ctx.size(d) == 1)
+    grid = np.arange(len(along.cov)).reshape(tuple(ctx.size(d) for _, d in fixed))
+    diagonal = np.diag(along.cov)
+    identical = []
+    for axis, (i, _) in enumerate(fixed):
+        entries = np.moveaxis(grid, axis, 0)
+        a, b = entries[:-1], entries[1:]
+        total = diagonal[a] + diagonal[b]
+        if np.all(np.abs(total - 2 * along.cov[a, b]) <= 8 * np.finfo(float).eps * total):
+            identical.append(i)
+    return frozenset(identical)
+
+
 def checked_entries(size: int) -> bool:
     """Whether an explicit covariance over ``size`` fixed entries is within `ALONG_ENTRIES`."""
     return size <= ALONG_ENTRIES

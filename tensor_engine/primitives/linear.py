@@ -643,6 +643,10 @@ class Linear(Primitive):
         rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
         stored = stored_std(op, ctx)
         copies = ctx.numel(op.inputs[0].dims) // fan_in          # the uncontracted (prefix) coordinates
+        prefix = len(op.output.dims) - len(p.out_dims)
+        summed = range(prefix, len(op.output.dims))
+        axis_map = tuple((i, i) for i in range(prefix))
+        new_axes = tuple(i for i, d in enumerate(op.inputs[0].dims) if i >= prefix and not d.size.powers)
 
         def backward(g):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
@@ -651,7 +655,7 @@ class Linear(Primitive):
                 return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None, along=INDEPENDENT, radial=1.0),)
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
             mixed = mixed_gaussian(sc, op.inputs[0], g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in,
-                                   orthogonal_rows)
+                                   orthogonal_rows, summed=summed, axis_map=axis_map, new_axes=new_axes)
             if sc.reads(op.inputs[0], mixed):
                 sc.state(BACKWARD_CLT_CONSTANT)
             if g.profile is None:

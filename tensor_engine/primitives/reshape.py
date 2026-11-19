@@ -523,18 +523,19 @@ class Reshape(Gather, Primitive):
         source = xs[0]
         moved = {"order", "physical_shape", "physical_identity"} & set(op.attrs)     # `run` reads these first
         kept = None if moved else self._kept_features(op, sc)
+        same_axes = not moved and kept is None and op.inputs[0].dims == op.output.dims
 
         def features(g):
             if kept is None:
                 if moved and g.profile is not None:
                     raise self._unsupported(op, f"a gradient's coordinate profile through {sorted(moved)}: its map of "
                                                 "features is not derived")
-                return g                    # a row-major regroup: the profile's order is the output's
+                return g if same_axes else replace(g, shared_scale=())
             if g.score_rows is not None:
                 raise self._unsupported(op, "a score gradient's row moments under a feature selection")
             ms = np.zeros(kept.size)        # the scatter: n ms(input) = m ms(output) (claims.RESHAPE_BACKWARD_SCATTER)
             ms[kept] = 1.0 if g.profile is None else g.profile
-            return with_profile(g, ms)
+            return with_profile(replace(g, shared_scale=()), ms)
         if "position_index" not in op.attrs:
             # independent entries of one mean stay so, selected or regrouped (their order along fixed axes is not
             # composed: a covariance is not derived); g . x = g_out . y keeps the radial share; a regroup or selection
@@ -563,6 +564,8 @@ class Reshape(Gather, Primitive):
 
         def backward(g):
             # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
+            if len(np.unique(selected)) < len(selected):
+                g = replace(g, shared_scale=())
             return (restrict_gradient(sc, features(g), lambda m: selection.T @ m @ selection, source.positions),)
         return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
                         positions=len(selected), rms=source.rms * math.sqrt(scale))

@@ -201,7 +201,8 @@ class Rope(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..step_constants import StepRule, gaussian_read
+        from ..step_constants import StepRule, summed_gradient
+        axes = tuple((i, i) for i, d in enumerate(op.output.dims) if not d.size.powers)
         # a rotation preserves the sum of squares; it differs between positions, so a shared gradient does not stay shared
         def backward(g):
             # a pair (i, i + d/2) of one scale rotates into that scale exactly; two scales mix by position-dependent
@@ -210,7 +211,7 @@ class Rope(Primitive):
             if pairs is not None and not np.allclose(pairs[:, 0], pairs[:, 1]):
                 raise UnsupportedFirstStepError(self.kind, op, "rotated pairs of different gradient scales "
                                                                "(`Stat.profile`): their mix varies with the position")
-            return (gaussian_read(sc, op.inputs[0], replace(g, share=0.0)),)
+            return (summed_gradient(sc, op.inputs[0], replace(g, share=0.0), (len(op.output.dims) - 1,), axes),)
         return StepRule(backward)
 
     def limit(self, op, model, xs, layer, name):

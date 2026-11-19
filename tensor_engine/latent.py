@@ -176,7 +176,10 @@ class Latent:
 
         def backward(g: Stat) -> tuple[Stat, ...]:
             cotangent = _cotangent(op, g, len(value))
-            return tuple(_through(g, cotangent, j, _vanishing(op, cotangent, j, j0)) for j, j0 in pairs)
+            return tuple(_through(g, cotangent, j, _vanishing(op, cotangent, j, j0),
+                                  g.shared_scale if g.shared_scale and t.dims == op.output.dims
+                                  and np.count_nonzero(j) == np.count_nonzero(np.diag(j)) else ())
+                         for t, (j, j0) in zip(op.inputs, pairs))
         return StepRule(backward, gradient=None if gradient is None else lambda g: gradient(scaled(g, factor)),
                         structured=True), stat
 
@@ -271,7 +274,7 @@ def _vanishing(op, cotangent: np.ndarray, jacobian: np.ndarray, unregularised: n
     return free
 
 
-def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, zero: np.ndarray) -> Stat:
+def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, zero: np.ndarray, shared_scale=()) -> Stat:
     """``g`` (second moments ``cotangent`` over its entries, unit mean square) through a fixed Jacobian: J^T S J, its
     ``zero`` entries (`_vanishing`) exactly 0. Each entry's variance v_b is a scale on it, which E|.| and the kurtosis
     carry in place of the cotangent's own entries' spread u_a (as `Stat.abs` and `Stat.kurt` read a covariance's
@@ -279,7 +282,7 @@ def _through(g: Stat, cotangent: np.ndarray, jacobian: np.ndarray, zero: np.ndar
     cov = jacobian.T @ cotangent @ jacobian * np.outer(~zero, ~zero)
     u, v = np.clip(np.diag(cotangent), 0.0, None), np.clip(np.diag(cov), 0.0, None)
     ms = float(v.mean())
-    common = dict(profile=None, score_rows=None, key_uses=None)
+    common = dict(profile=None, score_rows=None, key_uses=None, shared_scale=shared_scale)
     if ms <= 0.0:
         return replace(g, rms=0.0, abs_mean=0.0, along=INDEPENDENT, radial=1.0, **common)
     return replace(g, rms=g.rms * math.sqrt(ms), abs_mean=g.abs * float(np.sqrt(v).mean() / np.sqrt(u).mean()),
@@ -538,14 +541,15 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
     columns = tuple(Column(col.count, mean(lambda law, c=c: law.delta.rms ** 2 * law.columns[c].energy) / rms ** 2
                            if rms else 0.0, root_c, mean(lambda law, c=c: law.columns[c].active))
                     for c, (col, root_c) in enumerate(zip(first.columns, roots)))
+    # Integrate the per-use population mean, keeping only the law's own init spread.
     population = mean(lambda law: law.mean)
-    spread = mean(lambda law: law.mean_sd ** 2 + law.mean ** 2) - population ** 2
+    spread = mean(lambda law: law.mean_sd ** 2)
     weights = _weights(laws)
     coherence = None if first.coherence is None else Coherence(**{
         f.name: _blend([getattr(law.coherence, f.name) for law in laws], weights) for f in fields(Coherence)
         if f.name not in ("effective_uses", "batch")}, effective_uses=effective / first.copies,
         batch=first.coherence.batch)
-    return replace(first, columns=columns, delta=delta, x=x, mean=population, mean_sd=math.sqrt(max(spread, 0.0)),
+    return replace(first, columns=columns, delta=delta, x=x, mean=population, mean_sd=math.sqrt(spread),
                    corr=_blend([law.corr for law in laws], weights), coherence=coherence, root=root)
 
 

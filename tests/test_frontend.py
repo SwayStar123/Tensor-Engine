@@ -1828,11 +1828,13 @@ def test_parameter_map_changes_predicted_gain_value_and_gradient_law(caller_mode
     with caller_mode():
         assert Gain().predict(op, [(1.0, 0.0)], ctx)[0] == reference.item()
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+                         coherence=lambda op, x, g: None, loss_energy=1.0, loss_rows=1, state=lambda assumption: None)
     with caller_mode():
         law = Gain().first_step(op, [Stat(1.0)], (reference.item(), 0.0), sc).gradient(Stat(1.0))
     # The map sees the effective value 1 * 3, while its stored parameter still contributes through the multiplier.
-    assert law.multiplier == pytest.approx(3 * torch.autograd.grad(reference, effective)[0].item())
+    derivative = torch.autograd.grad(reference.square() / 2, effective)[0].item()
+    assert law.mean == pytest.approx(3 * derivative)
+    assert law.multiplier == pytest.approx(3 * derivative / reference.item())
 
 
 def test_tensor_parameter_map_prediction_and_gradient_match_model():
@@ -1860,7 +1862,7 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
     predicted = Gain().predict(op, [(1.0, 0.0)], ctx)
     assert predicted[0] == pytest.approx(output.square().mean().sqrt().item())
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+                         coherence=lambda op, x, g: None, loss_energy=0.0, loss_rows=1)
     rule = Gain().first_step(op, [Stat(1.0)], predicted, sc)
     law = rule.gradient(Stat(1.0))
     effective_grad, input_grad = torch.autograd.grad(output.sum(), (model.gain, x))
@@ -1892,12 +1894,13 @@ def test_mapped_norm_and_default_epsilon_use_execution_initialization_and_dtype(
     with caller_mode():
         assert Norm().predict(op, [(1e-5, 0.0)], ctx)[0] == pytest.approx(9 * expected)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+                         coherence=lambda op, x, g: None, loss_energy=1.0, loss_rows=1, state=lambda assumption: None)
     with caller_mode():
         law = Norm().first_step(op, [Stat(1e-5)], (9 * expected, 0.0), sc).gradient(Stat(1.0))
     effective = torch.tensor(3.0, requires_grad=True)
     derivative = torch.autograd.grad(effective.square(), effective)[0].item()
     assert law.multiplier == pytest.approx(3 * derivative)
+    assert law.mean == pytest.approx(3 * derivative * 9 * expected ** 2)
 
 
 def test_parameter_detachment_and_value_maps_are_per_use():

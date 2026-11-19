@@ -159,8 +159,8 @@ class Mul(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..along import elementwise_size, product
-        from ..step_constants import StepRule, product_stat
+        from ..along import elementwise_size, identical_axes, product
+        from ..step_constants import StepRule, product_stat, shared_factor_of
         from ..use_kernels import Uses
         a, b = xs
         ua, ub = sc.uses_of(a), sc.uses_of(b)
@@ -168,6 +168,7 @@ class Mul(Primitive):
         out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
         # and so are their second moments along fixed axes (`Graph.mul` takes operands of the output's dims)
         size = elementwise_size(op, (a.along, b.along), sc.ctx)
+        scales = tuple(shared_factor_of(x, identical_axes(x.along, op.output.dims, sc.ctx)) for x in (b, a))
 
         def backward(g):
             # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other.
@@ -175,8 +176,9 @@ class Mul(Primitive):
             # lost direction y o b (oblique)
             radial = {"radial": 1.0, "oblique": False} if g.radial == 1.0 else {"radial": g.radial, "oblique": True}
             gsize = elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
-            return tuple(replace(product_stat(sc, to, g, other), along=product(g.along, other.along, gsize), **radial)
-                         for to, other in zip(op.inputs, (b, a)))
+            return tuple(replace(product_stat(sc, to, g, other, shared=g.shared_scale + scale),
+                                 along=product(g.along, other.along, gsize), **radial)
+                         for to, other, scale in zip(op.inputs, (b, a), scales))
         # E|ab| = E|a| E|b|
         return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
                         along=product(a.along, b.along, size))

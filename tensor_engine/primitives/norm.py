@@ -522,8 +522,8 @@ class Norm(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..along import Along, fixed_dims
-        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns, scaled,
-                                      with_profile)
+        from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns,
+                                      population_gradient, scaled, with_profile)
         refuse_unknown_gain(op)
         kind = op.attrs.get("norm_kind", "rms")
         if kind == "l2":
@@ -537,7 +537,6 @@ class Norm(Primitive):
         r = ms / (ms + eps)
         fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
         mapped_gain, map_derivative = init_value_and_derivative(op, ctx) if op.param is not None else (1.0, 1.0)
-        mapped_gain = abs(mapped_gain)
         # one statistic per position divides every entry alike, keeping the correlation along fixed axes it reduces
         # over; LayerNorm's centring removes the mean (of independent entries: they stay so; a correlation about a
         # nonzero mean is not derived); fixed axes it does not reduce over get statistics of their own, which change a
@@ -579,6 +578,7 @@ class Norm(Primitive):
             return f(r) / (ms + eps)
 
         def backward(g):
+            g = replace(g, shared_scale=())
             if not (gaussian or fixed):
                 sc.state(NORM_STATISTIC_AT_MEAN)
             if g.profile is not None:
@@ -607,9 +607,12 @@ class Norm(Primitive):
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
             xhat = Stat(math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,
                         uses=x.uses, positions=x.positions, along=along)
-            multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
-            return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
-                               corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
+            multiplier = ctx.multiplier(op) * map_derivative
+            # Half the energy derivative in the mapped gain: uses * gain * ms(constant_gain * xhat).
+            energy = uses * y[0] ** 2 / mapped_gain if mapped_gain else 0.0
+            mean = population_gradient(sc, g, energy, multiplier)
+            return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier * fixed_gain, g, uses, False, xhat,
+                               corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g), mean=mean)
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
                         row=dims if settled else None, structured=True, along=along)
 

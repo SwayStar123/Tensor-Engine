@@ -976,8 +976,9 @@ class Primitive:
     def noncancelling(self, op: Op) -> bool:
         """Whether an axis-sum of the output has the entries' two-sided scale: entries one-signed and nonvanishing (a
         positive activation, a Sinkhorn matrix), whose decay toward 0 is at most exponential in a Gaussian input (the
-        premise `latent` reads as keeping a conditioned statistic's inverse moments finite; not proved)."""
-        return False
+        premise `latent` reads as keeping a conditioned statistic's inverse moments finite; not proved). Default:
+        entries floored at a positive constant (`entry_floor`)."""
+        return entry_floor(op.output) == POSITIVE
 
     def coherence_sign(self, op: Op, own: bool) -> str | None:
         """Why this op can flip the sign of a change's terms along a readout's init weight, so that its coherence

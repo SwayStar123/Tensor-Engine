@@ -210,7 +210,7 @@ class Dropout(Primitive):
             across = q * u.across_matrix
             return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
                            rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
-                           uses=Uses(within, across), score_rows=None)
+                           uses=Uses(within, across), score_rows=None, shared_scale=stat.shared_scale if q == 1 else ())
         out = masked(x)
         return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
                         **({} if q == 1 else _dropped(xs[0], q)))

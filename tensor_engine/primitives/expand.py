@@ -153,8 +153,12 @@ class Expand(Gather, Primitive):
         return xs[0]
 
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, gaussian_read, varies
+        from ..step_constants import StepRule, summed_gradient, varies
         copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
+        sources = op.attrs["sources"]
+        axes = tuple(j for j, (d, i) in enumerate(zip(op.output.dims, sources))
+                     if sc.ctx.size(d) != (1 if i is None else sc.ctx.size(op.inputs[0].dims[i])))
+        axis_map = tuple((j, i) for j, i in enumerate(sources) if i is not None and not op.inputs[0].dims[i].size.powers)
         coherent = op.output.name in sc.coherent
         x, size = xs[0].along, fixed_size(op.inputs[0].dims, sc.ctx)
         entries = _fixed_map(op, sc.ctx)
@@ -182,7 +186,7 @@ class Expand(Gather, Primitive):
             # else independent ones add in mean square, those along fixed axes as their covariance says, read Gaussian;
             # its radial share follows from g_in . c = g . x
             if copies == 1:
-                return (g,)
+                return (replace(g, shared_scale=tuple(s.remap(axis_map) for s in g.shared_scale)),)
             if g.along is None and repeats and not coherent:
                 raise UnsupportedFirstStepError(self.kind, op, "copies along fixed axes whose gradients' correlation "
                                                 "is not derived (a rule that derives none read a correlated gradient)")
@@ -209,7 +213,8 @@ class Expand(Gather, Primitive):
                 radial = g.radial * copies * g.rms ** 2 / out.rms ** 2
             else:
                 radial = 1.0
-            return (gaussian_read(sc, op.inputs[0], replace(out, radial=radial)),)
+            out = summed_gradient(sc, op.inputs[0], out, axes, axis_map)
+            return (replace(out, radial=radial),)
         # copies along growing axes repeat each varying entry in a group (fixed-size inputs: their per-use mean square
         # scales every copy), so its statistic does not concentrate (`Stat.gated`, conservatively)
         return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True, structured=True, along=along,

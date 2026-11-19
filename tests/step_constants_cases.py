@@ -1365,7 +1365,8 @@ def test_auxiliary_stats_keep_the_source_position_extent():
     assert lerp_law.uses == 40
     assert lerp_law.corr == pytest.approx((4 * 0.25 + 5 * 0.1) / 9)
 
-    norm_law = PRIMITIVES["norm"].first_step(norm, [source], None, sc).gradient(gradient)
+    norm_rule = PRIMITIVES["norm"]
+    norm_law = norm_rule.first_step(norm, [source], norm_rule.predict(norm, [(1.0, 0.25)], ctx), sc).gradient(gradient)
     assert norm_law.x.positions == 5
     assert norm_law.uses == 10
     assert norm_law.corr == pytest.approx((4 * 0.25 + 5 * 0.1) / 9)
@@ -2326,7 +2327,7 @@ def test_constant_norm_gain_scales_learned_gain_gradient_law():
     ctx = SimpleNamespace(numel=lambda dims: 8, multiplier=lambda operation: 1.0,
                           init_scale=lambda operation: 1.0)
     sc = SimpleNamespace(ctx=ctx, uses=lambda operation, x=None: 1.0, pair_correlation=lambda x: 0.0,
-                         coherence=lambda op, x, g: None)
+                         coherence=lambda op, x, g: None, loss_energy=0.0, loss_rows=1)
     x = torch.randn(8, dtype=torch.float64, generator=torch.Generator().manual_seed(7))
     x = x / x.square().mean().sqrt()
     gain = torch.ones(8, dtype=torch.float64, requires_grad=True)

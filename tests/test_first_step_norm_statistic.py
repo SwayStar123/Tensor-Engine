@@ -25,7 +25,7 @@ from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, chi2_mean
 from tensor_engine.validate import measure_first_step
-from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
+from tests.step_constants_cases import check, hashed_seeds, predict, sampling_sds
 
 SEED_BLOCK = 13                     # `hashed_seeds` block of this file
 BASE = {"feats": 32, "heads": 4, "head": 8, "d": 32, "out": 16}
@@ -366,6 +366,25 @@ def relu_mlp(fan_in_grows=True, norm=True, p=0.0):
 
 MLP_BASE = {**BASE, "hidden": 64, "narrow": 4}
 ROW_ATOM_REFUSAL = r"\}: out_norm: its rows sit at an atom \(`Stat.row_atom`\)"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_final_rms_norm_gain_includes_the_population_gradient(optimizer):
+    """The final gain's coherent population gradient increases both first-step gains at 128 uses."""
+    g = Graph()
+    vocab, d, hidden = g.dim("vocab"), g.dim("d", width=1), g.dim("hidden", width=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "in_norm", gain=False)
+    h = g.act(g.linear(x, hidden, "up"), "relu", name="act")
+    h = g.norm(g.linear(h, d, "down"), "ln_f", gain=True)
+    g.loss(g.linear(h, vocab, "head"))
+    base, batch, seq = {"vocab": 64, "d": 32, "hidden": 64}, 8, 16
+    predicted = predict(g, optimizer, base, {"width": 1.0}, batch, seq)
+    assert predicted.params[("ln_f", 0)].law.mean > 0.0
+    derivation = derive_for(g, optimizer, init_independent_of=("depth",))
+    measured = [measure_first_step(g, optimizer, base, {"width": 1.0}, batch=batch, seq=seq, seed=seed,
+                                   derivation=derivation) for seed in hashed_seeds(SEEDS, SEED_BLOCK)]
+    check(predicted, measured, {"ln_f"}, CONTROL_BUDGET[optimizer])
 
 
 def norm_as_identity(monkeypatch):
