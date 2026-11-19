@@ -12,8 +12,6 @@ one, the Tensor Programs limit's verdicts under each, and measured width slopes 
 * the readings the old engine could be configured with disagree exactly where the derivation says the choice matters.
 """
 
-import re
-
 import pytest
 
 from tensor_engine import Assumptions
@@ -73,24 +71,6 @@ SHARES_COARSENED = {
 }
 
 
-# #169 (ed320f8): a linear-in-gradient step sized at one gradient scale is reported not maximal where the other
-# is larger
-STEP_SIZED_ISSUE = re.compile(r"(\S+)'s step, linear in its gradient, is sized at the larger of its training-scale "
-                              r"gradient .+ and init-scale one .+ \(`ParamResult\.grad_peak`\), so it is below its "
-                              r"derived update (?:at init|in training) by .+ on the rays where that ratio is below 1")
-STEP_SIZED = ("#169 reports an SGD step sized at the larger of its training- and init-scale gradients as not maximal "
-              "where the other is larger (`solve`, `ParamResult.grad_peak`): a new issue, no exponent changes")
-# the uses #169 reports, in issue order
-STEP_SIZED_USES = {
-    "gqa_fixed_kv/sgd": ("ln_attn", "W_q", "W_k", "W_v", "q_norm", "k_norm", "W_o"),
-    "gqa_head_dim/sgd": ("W_q", "W_k", "q_norm", "k_norm"),
-    "shared_qk_head_dim/sgd": ("W_q",),
-    "tied_unit_logits/sgd": ("q_norm", "k_norm"),
-    "transformer_head_dim_unembed/sgd": ("W_q", "W_k", "q_norm", "k_norm"),
-    "transformer_tied_blocks/sgd": ("q_norm", "k_norm"),
-    "transformer_tied_head/sgd": ("q_norm", "k_norm"),
-    "transformer_unembed/sgd": ("q_norm", "k_norm"),
-}
 # the experts' sign updates outgrow their tested gain (`solve._grown_operator_issues`, task 114a), and the coupled
 # derivation fails its evaluation, so the routers' crossed inits are held (`Checked.HELD`); master's capped-share issues
 # are gone (the uses are read coarsened, and stated)
@@ -276,8 +256,6 @@ CHANGED = {
        for model in ("deepseek_v4", "deepseek_v41") for opt in ("adam", "muon")},
     **{f"{model}/{opt}": _kimi_changes(opt, model == "kimi_k3")
        for model in ("kimi_k3", "kimi_k3_residual") for opt in ("adam", "muon")},
-    **{key: {("issues",): ([], [Issue(STEP_SIZED_ISSUE, use) for use in uses], STEP_SIZED)}
-       for key, uses in STEP_SIZED_USES.items()},
 }
 
 
