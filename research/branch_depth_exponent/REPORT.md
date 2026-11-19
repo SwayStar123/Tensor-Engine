@@ -9,13 +9,13 @@ the pilot (28 runs). No run diverged. Reproduce: `scan.py OUT`, then `analyze.py
 | model | engine predicts | CompleteP (α = 1) predicts | measured (val, pre-registered) | measured (test) | verdict |
 |---|---|---|---|---|---|
 | Block AttnRes | 0 | −1 (by analogy) | **−0.74 ± 0.06** | −0.75 ± 0.06 | engine **fails**; CompleteP **fails** |
-| pre-norm | −1 | −1 | **−0.66 ± 0.12** | −0.95 ± 0.17 | engine = CompleteP **fails** on val (2.7 SE), passes on test; L = 4 surface flagged flat |
+| pre-norm | −1 | −1 | **−0.66 ± 0.12** | −0.95 ± 0.17 | engine = CompleteP **fails** on val (2.7 SE); flagged: L = 4 surface flat, test passes |
 | pre-norm control (declared −2) | (−1) | (−1) | −0.57 ± 0.11 | −0.56 ± 0.09 | declared −2 **fails** (as required); recovers the engine arm's exponent |
 
 Exponent of L in the wo / w2 init and lr factor (init and lr together); ± is the OLS SE over 12 per-(L, seed) optima.
 
 - **The test can fail, and it does.** The control arm planted a wrong exponent (−2) on pre-norm. Its declared value is
-  rejected by 12 SE. Its measured exponent (−0.57 ± 0.11) agrees with the pre-norm engine arm's (−0.66 ± 0.12), on
+  rejected by 13 SE. Its measured exponent (−0.57 ± 0.11) agrees with the pre-norm engine arm's (−0.66 ± 0.12), on
   independent seeds. Its L = 32 optimum sat 3 octaves from the grid's starting centre, and the edge-growth rule found it.
 - **Block AttnRes: the branch-output factor needs L^-0.74, not the engine's L^0.** The post-hoc reading (≤ −⅓) is
   confirmed and sharpened. The L = 4 surface is clearly curved (+0.073 / +0.079 nats 2 octaves either side, SE ≤ 0.013).
@@ -23,24 +23,23 @@ Exponent of L in the wo / w2 init and lr factor (init and lr together); ± is th
   transferred to L = 32:
   - by the engine's rule, it lands at k = +2: val 1.905 against the best 1.79, which loses 0.11 nats;
   - by CompleteP's, it lands at k = −1: 1.796, which loses ≈ 0.003.
-- **Pre-norm: the departure from α = 1 does not hold up.** On val (the pre-registered selector), −0.66 ± 0.12 fails
-  −1 at 2.7 SE. But three things weaken it:
+- **Pre-norm: fails on val, with the pre-registered flag.** On val (the pre-registered selector), −0.66 ± 0.12 fails
+  −1 at 2.7 SE. Reported alongside, as pre-registered:
   - the engine arm's L = 4 surface fails the not-flat check;
-  - the test fit passes (−0.95 ± 0.17);
-  - the regret is small (at L = 32, k = −1 is the grid argmin).
+  - its test fit passes (−0.95 ± 0.17).
 
-  The independent control seeds give −0.57 ± 0.11 on both splits, so a departure toward α ≈ ½–⅔ is likely, but it
-  is not established here.
+  Supporting evidence: the control arm, on independent seeds and with a curved L = 4 surface, measures −0.57 ± 0.11
+  on val and −0.56 ± 0.09 on test. Post hoc, the cost is small: at L = 32, k = −1 (the rule's point) is the grid argmin.
 - **Assumptions (step 4).** For AttnRes, the three stated assumptions were measured directly:
   - `uncorrelated depth sources` holds as stated (at init).
-  - `query update as a readout` holds for the reads on average. It fails for the widest reads, which concentrate
-    with depth: n_eff/n of the final read goes as L^-0.16. This has the right sign but explains at most ≈ 0.16 of the
-    0.74.
+  - `query update as a readout` holds for the reads on average. The widest reads concentrate with depth: at
+    k = +2, n_eff/n of the final read goes as L^-0.16; at each L's near-optimal k, as L^-0.09. This has the right
+    sign but explains at most ≈ 0.16 of the 0.74.
   - `depth coherence policy` holds at init (HORTH). Its coherent sum over blocks fails: the blocks' changes add as
     L^-0.18 ± 0.07 less than coherently. That is the wrong sign to explain a falling optimum.
 
-  **None of the three accounts for the departure. About −0.6 of the exponent is unexplained by the stated assumptions:
-  an open engine question, not a bug found.** On pre-norm, the coherent sum's failure (L^-0.32 ± 0.02) matches the
+  **None of the three accounts for the departure, at the pre-registered k = +2 or at each L's near-optimal k. About
+  −0.6 of the exponent is unexplained by the stated assumptions: an open engine question, not a bug found.** On pre-norm, the coherent sum's failure (L^-0.32 ± 0.02) matches the
   size and sign of the (unconfirmed) departure from α = 1.
 - No engine bug found (no code path disagrees with the derivation's own outputs; the disagreement is with the depth
   scaling the derivation predicts).
@@ -80,7 +79,7 @@ slope −0.76 per doubling, with no sign of levelling off by L = 32.
 |---|---|---|---|---|---|
 | attnres | engine | fail (13 SE) | fail (4.6 SE) | fail | yes |
 | prenorm | engine | fail (2.7 SE; test: pass) | fail (same) | fail | yes |
-| prenorm | control δ = −1 | fail | fail | fail (12 SE) | yes |
+| prenorm | control δ = −1 | fail | fail | fail (13 SE) | yes |
 
 The control requirements:
 - **(a)** Its measured exponent agrees with the engine arm's. The difference is +0.09 against a combined SE of 0.16.
@@ -91,7 +90,8 @@ Both hold, so the measurement can detect a wrong exponent, and a verdict is draw
 ### L = 4 not-flat check
 
 - attnres passes.
-- The prenorm engine arm is **flat** by the pre-registered criterion: +0.033 ± 0.020 at −3 and +0.020 ± 0.023 at +1.
+- The prenorm engine arm is **flat** by the pre-registered criterion. Its vertex is convex and inside the window,
+  but the rises are not significant: +0.033 ± 0.020 at −3 and +0.020 ± 0.023 at +1.
   Its per-seed L = 4 optima spread from −0.70 to −1.95, and the test fit of one seed is concave. This is why the
   prenorm val and test exponents differ.
 - The control's L = 4 cell has the same parameterization on other seeds, and it is not flat.
@@ -101,23 +101,28 @@ Both hold, so the measurement can detect a wrong exponent, and a verdict is draw
 | assumption | pre-registered probe and criterion | measured | holds? |
 |---|---|---|---|
 | `uncorrelated depth sources` (at init) | mean pairwise source cosine, \|cos\| ≤ 0.05 at step 0 | −0.005, 0.005, −0.001, 0.003 at L = 4..32 | **holds** (as stated, at init) |
-| `query update as a readout` (reads stay spread) | n_eff/n ≥ ½ at the end, log-log slope in L ≥ −0.1 | mean over reads 0.89–0.90, slope +0.007; **final read** 0.94 → 0.67, slope −0.16 ± 0.03; lowest read 0.75 → 0.55, −0.15 | **holds on average, fails for the widest reads** |
+| `query update as a readout` (reads stay spread) | n_eff/n ≥ ½ at the end, log-log slope in L ≥ −0.1 | mean over reads 0.89–0.90, slope +0.007; **final read** 0.94 → 0.67, slope −0.16 ± 0.03; lowest read 0.75 → 0.55, −0.15. At k*(L): mean −0.011, final read −0.09, lowest read −0.12 | **holds on average, fails for the widest reads** |
 | `depth coherence policy`, HORTH | write–input cosine at step 0, \|cos\| ≤ 0.1 | 0.003–0.013 | **holds** |
-| `depth coherence policy`, coherent sum over blocks | \|Σ Δw_b\| / Σ \|Δw_b\| slope in L within ±0.1 | 0.60, 0.47, 0.40, 0.42: slope −0.18 ± 0.07 | **fails** |
+| `depth coherence policy`, coherent sum over blocks | \|Σ Δw_b\| / Σ \|Δw_b\| slope in L within ±0.1 | 0.60, 0.47, 0.40, 0.42: slope −0.18 ± 0.07 (at k*(L): −0.20 ± 0.03) | **fails** |
+
+Probes are pre-registered at k = +2 for every L. Since the optimum moves to k ≈ −0.4 at L = 32, they are also reported
+at each L's seed-mean optimum rounded (k*(L) = +2, +1, 0, 0), from runs already in the scan. The conclusions are the
+same.
 
 Attribution (the pre-registered rule: a failing probe whose depth trend has the departure's sign):
 - **Coherent sum.** Changes summing *less* coherently with depth mean a deep model's branch updates move the read
   less than counted. That would raise the optimal factor with L. The optimum falls instead, so this failure cannot
   explain the departure. Corrected for it, the unexplained part grows to ≈ −0.9.
 - **Concentrating widest reads.** A source read with weight 1/n_eff rather than 1/n is read (n/n_eff) more strongly:
-  ≈ 1.07× at L = 4 and 1.5× at L = 32, an exponent of ≈ −0.16. This is the right sign, but at most a fifth of the size,
+  ≈ 1.07× at L = 4 and 1.5× at L = 32, an exponent of ≈ −0.16. This is the right sign, but only about a fifth of the size,
   and it holds only for the reads with the most sources. Averaged over all reads, the weights stay as spread at L = 32
   as at L = 4.
 - **Outside the stated scope.** In training the sources correlate, and more so with depth:
   - mean source cosine peaks at 0.17, 0.25, 0.31, 0.40 at L = 4, 8, 16, 32;
   - at the end it is 0.03, 0.06, 0.08, 0.11 (slope +0.58);
   - the reads' RMS over their sources' falls as L^-0.32 at init (≈ the uncorrelated n^-½) but only as L^-0.13 at the
-    end.
+    end;
+  - at k*(L), end-of-run cosine goes as L^+0.74 and read RMS as L^-0.10.
 
   `uncorrelated depth sources` is stated for init only, so this is not a failure of the assumption as stated. It is
   the largest depth trend among the probes, and the obvious candidate for the unexplained −0.6: how the read's scale and
@@ -131,7 +136,8 @@ Pre-norm (the departure from α = 1 is on val only):
 - That failure has the departure's sign, and its size matches: +0.32, against +0.34 ± 0.12 (engine arm) and
   +0.43 ± 0.11 (control).
 - The consistency check agrees. The final change falls as L^-0.31 at fixed k, and its sensitivity to k is
-  0.57–0.89 / octave, which implies an exponent ≈ −1 + 0.31 / 0.7 ≈ −0.55.
+  0.57–0.89 / octave. Restoring a depth-flat change takes Δk ≈ 0.31 / 0.7 per doubling, so the implied exponent is
+  ≈ −1 + 0.45 ≈ −0.55.
 
 So if pre-norm departs from α = 1 at this size, the reason is that the blocks' changes do not sum fully coherently: the
 `depth coherence policy`'s coherent-sum reading. CompleteP's α ∈ [½, 1] family covers this case.
@@ -139,7 +145,7 @@ So if pre-norm departs from α = 1 at this size, the reason is that the blocks' 
 ## Caveats
 
 - One width (64), 400 steps, base lr tuned at L = 4 with k = 0 only (the k–lr surface is not scanned jointly).
-- Probes are at the L = 4 optimum k = +2 for every L, which is off-optimum at L = 32.
+- Probes are pre-registered at k = +2 for every L. The k*(L) rows use one rounded k per L, not the exact optimum.
 - The model replaces KDA / MLA / LatentMoE by attention + dense MLP, one layer per block (as `attnres_depth`).
 - The fit assumes k* linear in log2 L. AttnRes shows no curvature over L = 4..32, but asymptotic behaviour is not
   measured.
@@ -197,9 +203,9 @@ per-depth optima k* (seed-mean curve; per-seed):
 
 ### L = 4 not-flat check (val rise 2 octaves from the argmin, mean ± SE over seeds)
 
-attnres delta=+0: argmin +2; k=+0: 0.0733 ± 0.0023; k=+4: 0.0791 ± 0.0129 -> not flat
-prenorm delta=+0: argmin -1; k=-3: 0.0327 ± 0.0204; k=+1: 0.0198 ± 0.0232 -> flat
-prenorm delta=-1: argmin -1; k=-3: 0.0451 ± 0.0104; k=+1: 0.0618 ± 0.0179 -> not flat
+attnres delta=+0: argmin +2, vertex +1.90; k=+0: 0.0733 ± 0.0023; k=+4: 0.0791 ± 0.0129 -> not flat
+prenorm delta=+0: argmin -1, vertex -0.78; k=-3: 0.0327 ± 0.0204; k=+1: 0.0198 ± 0.0232 -> flat
+prenorm delta=-1: argmin -1, vertex -1.30; k=-3: 0.0451 ± 0.0104; k=+1: 0.0618 ± 0.0179 -> not flat
 
 ### assumption probes (engine arms, k = the L = 4 centre; seed means; reads with n >= 2)
 
@@ -268,12 +274,26 @@ attnres k=+2 source cos, mean over reads (init): -0.005 0.005 -0.001 0.003
 attnres k=+2 source cos, mean over reads (end): 0.032 0.061 0.083 0.108; slope +0.575 ± 0.092
 attnres k=+2 read/source RMS, mean over reads (init): 0.563 0.474 0.372 0.292; slope -0.320 ± 0.018
 attnres k=+2 read/source RMS, mean over reads (end): 0.602 0.553 0.497 0.458; slope -0.134 ± 0.005
+attnres k=k*(L) (+2 +1 +0 +0) write sum ratio (end): 0.599 0.491 0.428 0.398; slope -0.197 ± 0.029
+attnres k=k*(L) (+2 +1 +0 +0) final change (end): 3.470 3.605 4.127 4.921; slope +0.171 ± 0.032
+attnres k=k*(L) (+2 +1 +0 +0) n_eff/n, mean over reads (init): 1.000 1.000 1.000 1.000; slope +0.000 ± 0.000
+attnres k=k*(L) (+2 +1 +0 +0) n_eff/n, mean over reads (end): 0.892 0.890 0.868 0.876; slope -0.011 ± 0.006
+attnres k=k*(L) (+2 +1 +0 +0) n_eff/n, lowest read (init): 1.000 1.000 1.000 1.000; slope -0.000 ± 0.000
+attnres k=k*(L) (+2 +1 +0 +0) n_eff/n, lowest read (end): 0.750 0.713 0.612 0.602; slope -0.117 ± 0.025
+attnres k=k*(L) (+2 +1 +0 +0) n_eff/n, final read (init): 1.000 1.000 1.000 1.000; slope -0.000 ± 0.000
+attnres k=k*(L) (+2 +1 +0 +0) n_eff/n, final read (end): 0.938 0.877 0.823 0.775; slope -0.092 ± 0.001
+attnres k=k*(L) (+2 +1 +0 +0) source cos, mean over reads (init): -0.005 0.000 0.001 0.004
+attnres k=k*(L) (+2 +1 +0 +0) source cos, mean over reads (end): 0.032 0.079 0.128 0.150; slope +0.740 ± 0.173
+attnres k=k*(L) (+2 +1 +0 +0) read/source RMS, mean over reads (init): 0.563 0.507 0.483 0.367; slope -0.193 ± 0.048
+attnres k=k*(L) (+2 +1 +0 +0) read/source RMS, mean over reads (end): 0.602 0.557 0.519 0.485; slope -0.104 ± 0.002
 attnres L=4: d log2(final change) / dk = -0.035
 attnres L=8: d log2(final change) / dk = -0.040
 attnres L=16: d log2(final change) / dk = +0.024
 attnres L=32: d log2(final change) / dk = +0.023
 prenorm k=-1 write sum ratio (end): 0.600 0.467 0.370 0.310; slope -0.320 ± 0.017
 prenorm k=-1 final change (end): 4.617 3.463 2.845 2.395; slope -0.313 ± 0.027
+prenorm k=k*(L) (-1 -1 +0 +0) write sum ratio (end): 0.600 0.467 0.388 0.321; slope -0.297 ± 0.016
+prenorm k=k*(L) (-1 -1 +0 +0) final change (end): 4.617 3.463 5.060 3.987; slope -0.009 ± 0.132
 prenorm L=4: d log2(final change) / dk = +0.889
 prenorm L=8: d log2(final change) / dk = +0.760
 prenorm L=16: d log2(final change) / dk = +0.647

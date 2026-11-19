@@ -115,6 +115,11 @@ def report_exponents(rows):
                 print(f"  {arm[0]} delta={arm[1]:+g} flagged per-seed fits: {' '.join(e['flags'])}")
 
 
+def neff(read):
+    """A read's effective number of sources over its n: exp(entropy) / n."""
+    return math.exp(read["entropy"] * math.log(read["n"])) / read["n"]
+
+
 def probe_summary(rows):
     """Seed-mean probes at each arm's L0 centre k, per depth and checkpoint."""
     print("\n### assumption probes (engine arms, k = the L = 4 centre; seed means; reads with n >= 2)\n")
@@ -137,7 +142,6 @@ def probe_summary(rows):
                 m = lambda f: statistics.mean(f(p) for p in ps)
                 reads = lambda f: m(lambda p: statistics.mean(f(x) for x in p["reads"]) if p["reads"] else math.nan)
                 last = lambda f: m(lambda p: f(p["reads"][-1]) if p["reads"] else math.nan)
-                neff = lambda x: math.exp(x["entropy"] * math.log(x["n"])) / x["n"]
                 coh = lambda f: m(lambda p: p["write_coherence"][f]) if p0["write_coherence"] else math.nan
                 print(f"| {model} | {d} | {k:+d} | {p0['step']} | {reads(neff):.3f} | {reads(lambda x: x['conc']):.2f} | "
                       f"{reads(lambda x: x['newest']):.2f} | {reads(lambda x: x['cos']):.3f} | "
@@ -147,7 +151,8 @@ def probe_summary(rows):
 
 
 def flatness(rows):
-    """The L = 4 not-flat check: each arm's seed-mean argmin against the points 2 octaves either side (paired over seeds)."""
+    """The L = 4 not-flat check: a convex in-window vertex, and the argmin against the points 2 octaves either side
+    (paired over seeds)."""
     print("\n### L = 4 not-flat check (val rise 2 octaves from the argmin, mean ± SE over seeds)\n")
     for model, delta, seeds in ARMS:
         own = cell_rows(rows, model, delta, L0)
@@ -158,16 +163,15 @@ def flatness(rows):
         for k in (best - 2, best + 2):
             d = [val[k, s] - val[best, s] for s in seeds]
             rises.append((k, statistics.mean(d), statistics.stdev(d) / math.sqrt(len(d))))
-        flat = any(mean <= 2 * se for _, mean, se in rises)
-        print(f"{model} delta={delta:+g}: argmin {best:+g}; " + "; ".join(f"k={k:+g}: {m:.4f} ± {se:.4f}"
-                                                                     for k, m, se in rises)
-              + f" -> {'flat' if flat else 'not flat'}")
+        vertex, flag = fit_optimum(c)
+        flat = bool(flag) or any(mean <= 2 * se for _, mean, se in rises)
+        print(f"{model} delta={delta:+g}: argmin {best:+g}, vertex {vertex:+.2f}{' ' + flag if flag else ''}; "
+              + "; ".join(f"k={k:+g}: {m:.4f} ± {se:.4f}" for k, m, se in rises) + f" -> {'flat' if flat else 'not flat'}")
 
 
 def probe_slopes(rows):
-    """Log-log slopes in L of the end-of-training probes (PREREGISTRATION.md criteria), engine arms at the L0 centre."""
+    """Log-log slopes in L of the probes (PREREGISTRATION.md criteria), engine arms, and d log2(final change) / dk."""
     print("\n### end-of-training probe slopes in L (log2-log2 OLS over L = 4..32; values per L)\n")
-    neff = lambda x: math.exp(x["entropy"] * math.log(x["n"])) / x["n"]
     probes = {"write sum ratio": lambda p: p["write_coherence"]["sum_ratio"], "final change": lambda p: p["final_change"]}
     reads = {"n_eff/n, mean over reads": lambda p: statistics.mean(neff(x) for x in p["reads"]),
              "n_eff/n, lowest read": lambda p: min(neff(x) for x in p["reads"]),
@@ -177,21 +181,25 @@ def probe_slopes(rows):
     for model, delta, _ in ARMS:
         if delta:
             continue
-        k = round(fit_optimum(curve(cell_rows(rows, model, delta, L0)))[0])
-        own = {d: [r for r in cell_rows(rows, model, delta, d) if r["k"] == k] for d in DEPTHS}
-        for name, f in {**probes, **(reads if model == "attnres" else {})}.items():
-            for i, when in ((0, "init"), (-1, "end")):
-                if when == "init" and name in probes:
-                    continue
-                v = [statistics.mean(f(r["probes"][i]) for r in own[d]) for d in DEPTHS]
-                if min(v) <= 0:
-                    print(f"{model} k={k:+d} {name} ({when}): " + " ".join(f"{x:.3f}" for x in v))
-                    continue
-                slope, se = ols([math.log2(d / L0) for d in DEPTHS], [math.log2(x) for x in v])
-                print(f"{model} k={k:+d} {name} ({when}): " + " ".join(f"{x:.3f}" for x in v) +
-                      f"; slope {slope:+.3f} ± {se:.3f}")
+        centre = round(fit_optimum(curve(cell_rows(rows, model, delta, L0)))[0])
+        # the pre-registered k (the L0 centre at every L), and alongside each L's own seed-mean optimum rounded
+        for label, ks in ((f"k={centre:+d}", {d: centre for d in DEPTHS}),
+                          ("k=k*(L)", {d: round(fit_optimum(curve(cell_rows(rows, model, delta, d)))[0])
+                                       for d in DEPTHS})):
+            own = {d: [r for r in cell_rows(rows, model, delta, d) if r["k"] == ks[d]] for d in DEPTHS}
+            label += " (" + " ".join(f"{k:+d}" for k in ks.values()) + ")" if label == "k=k*(L)" else ""
+            for name, f in {**probes, **(reads if model == "attnres" else {})}.items():
+                for i, when in ((0, "init"), (-1, "end")):
+                    if when == "init" and name in probes:
+                        continue
+                    v = [statistics.mean(f(r["probes"][i]) for r in own[d]) for d in DEPTHS]
+                    line = f"{model} {label} {name} ({when}): " + " ".join(f"{x:.3f}" for x in v)
+                    if min(v) > 0:
+                        slope, se = ols([math.log2(d / L0) for d in DEPTHS], [math.log2(x) for x in v])
+                        line += f"; slope {slope:+.3f} ± {se:.3f}"
+                    print(line)
         for d in DEPTHS:
-            ks = sorted({r["k"] for r in own[d] + cell_rows(rows, model, delta, d)})
+            ks = sorted({r["k"] for r in cell_rows(rows, model, delta, d)})
             fc = [math.log2(statistics.mean(r["probes"][-1]["final_change"] for r in cell_rows(rows, model, delta, d)
                                             if r["k"] == x)) for x in ks]
             print(f"{model} L={d}: d log2(final change) / dk = {ols(ks, fc)[0]:+.3f}")

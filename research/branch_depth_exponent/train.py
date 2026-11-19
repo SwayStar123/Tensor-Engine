@@ -67,10 +67,9 @@ def read_stats(reads):
         ent = -(alpha * alpha.clamp_min(1e-30).log()).sum(-1) / math.log(n)
         gram = torch.einsum("btsd,btud->btsu", keys, keys) / keys.shape[-1]
         cos = (gram.sum((-1, -2)) - gram.diagonal(dim1=-2, dim2=-1).sum(-1)) / (n * (n - 1))
-        rms = lambda x: x.pow(2).mean().sqrt().item()
         rows.append({"n": n, "conc": (n * alpha.amax(-1)).mean().item(), "entropy": ent.mean().item(),
                      "newest": (n * alpha[..., -1]).mean().item(), "cos": cos.mean().item(),
-                     "read_over_source": rms(out) / values.pow(2).mean((0, 1, 3)).sqrt().mean().item()})
+                     "read_over_source": out.pow(2).mean().sqrt().item() / values.pow(2).mean((0, 1, 3)).sqrt().mean().item()})
     return rows
 
 
