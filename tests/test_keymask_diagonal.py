@@ -153,7 +153,8 @@ def _softcapped() -> Graph:
 ])
 def test_premises_are_stated_only_where_not_derived(make, restriction):
     """keymask_restriction's premise is stated exactly where the structure does not derive the visible scale; the
-    hidden-diagonal reading (wherever it is read) states none."""
+    hidden-diagonal reading is never upper-only (a dense input's Gram states its own premise,
+    `test_a_dense_inputs_gram_is_a_stated_premise`)."""
     g = make()
     d = derive_for(g, ADAM)
     text = " ".join(s.statement for s in d.stated if s.name == "upper-only terms read attained")

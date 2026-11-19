@@ -114,7 +114,7 @@ def keymask_restriction_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     N ^ ξ = N ^ ((1 : ℝ) * ξ)
 
-/-- The executed scores S = Ops.contract factor a a of a = Ops.linear m W x (rows of a fresh map; a lookup is the map of one-hot ids), q != k, given the inputs x. (1) Any W with E[W_ci W_c'j] = sigma^2 delta_cc' delta_ij: E[S_qk] = factor d m^2 sigma^2 <x_q, x_k>, and E[S_qk^2] |x_q|^2 |x_k|^2 >= E[S_qq] E[S_kk] <x_q, x_k>^2: the RMS is at least the geometric mean of the two diagonals times |C_qk|, C the inputs' normalised Gram (P >= E[C^2]). (2) A lookup's distinct ids, all entries of W independent, mean 0, variance sigma^2: E[S_qk^2] = factor^2 m^4 d sigma^4 = E[S_qq] E[S_kk] / d, P's 1/d floor. Not in Lean: the upper side, the fresh map's 1/d floor (a fourth moment), the mixture over colliding and distinct ids. Exponent reading: x + overlap, overlap the exponent of P^1/2 (`overlap.gram`), a lower bound.
+/-- The executed scores S = Ops.contract factor a a of a = Ops.linear m W x (rows of a fresh map; a lookup is the map of one-hot ids), q != k, given the inputs x. (1) Any W with E[W_ci W_c'j] = sigma^2 delta_cc' delta_ij: E[S_qk] = factor d m^2 sigma^2 <x_q, x_k>, and E[S_qk^2] |x_q|^2 |x_k|^2 >= E[S_qq] E[S_kk] <x_q, x_k>^2: the RMS is at least the geometric mean of the two diagonals times |C_qk|, C the inputs' normalised Gram; at equal per-position norms, at least the diagonal times E[C^2]^1/2 over the pairs (P >= E[C^2]). (2) A lookup's distinct ids, all entries of W independent, mean 0, variance sigma^2: E[S_tt] = factor m^2 d sigma^2 and E[S_qk^2] = factor^2 m^4 d sigma^4 = E[S_qq] E[S_kk] / d, P's 1/d floor. Upper side: exact for distinct ids (2); for colliding ids and a dense input (overlap 0) it is Cauchy-Schwarz |S_qk| <= sqrt(S_qq S_kk) (contract_self_diagonal). Not in Lean: the fresh map's 1/d floor (a fourth moment), the mixture over colliding and distinct ids. Exponent reading: x + overlap, overlap the exponent of P^1/2 (`overlap.gram`), a lower bound.
     Used by: the keymask primitive's forward where it alone hides every query's own position from a self-contraction of a fresh map's (or lookup's) output (`keymask.hidden_diagonal`): the visible scores are the off-diagonal ones, P^1/2 below the coherent diagonal (claims.CONTRACT_SELF_DIAGONAL).
     Read by (generated): primitives.keymask.Keymask.rule_set.forward. -/
 def keymask_hidden_diagonal_identity : Prop :=
@@ -133,7 +133,8 @@ def keymask_hidden_diagonal_identity : Prop :=
       (∀ c i, ∫ ω, W c i ω = 0) → (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) →
       ∀ q k : Fin T, ids q ≠ ids k →
         let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
-        ∫ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)
+        (∀ t, ∫ ω, Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) t t = factor * m ^ 2 * ((d : ℝ) * σ ^ 2)) ∧
+          ∫ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t)) (fun t => Ops.linear m (fun c i => W c i ω) (x t)) q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)
 
 /-- Exponent reading of `keymask_hidden_diagonal_identity` (coefficients generated from the engine). -/
 def keymask_hidden_diagonal_scaling : Prop :=

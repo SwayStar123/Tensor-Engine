@@ -499,6 +499,12 @@ theorem keymask_hidden_diagonal_identity_holds : keymask_hidden_diagonal_identit
       rw [mapped_score]
       simp only [hx]
       ring
+    refine ⟨fun t => ?_, ?_⟩
+    · have hsq : ∀ c, Integrable (fun ω => W c (ids t) ω * W c (ids t) ω) := fun c => by
+        simpa [sq] using (hL2 c (ids t)).integrable_sq
+      simp only [mapped_score, hx]
+      rw [integral_const_mul, integral_finsetSum _ fun c _ => hsq c]
+      simp only [← sq, hvar, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
     simp_rw [e]
     set g : Fin d ⊕ Fin d → Fin d × Fin n := Sum.elim (fun c => (c, ids q)) (fun c => (c, ids k))
     have hg : Function.Injective g := by

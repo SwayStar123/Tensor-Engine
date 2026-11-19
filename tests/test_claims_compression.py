@@ -7,6 +7,7 @@
 """
 import itertools
 import math
+import re
 from fractions import Fraction
 
 import pytest
@@ -276,8 +277,9 @@ def test_lean_templates_fill(claim):
     for template in templates:
         filled = claim._fill(template)
         assert "{c" not in filled and "{k_" not in filled
-    # self-contained Mathlib statements, but the hidden diagonal's, on the executed contract of a map's output
-    assert ("Ops." in claim.lean_identity) == (claim is C.KEYMASK_HIDDEN_DIAGONAL)
+    # Mathlib statements, or on executed ops: those bridged to the reals (`OpsReal`), imported with the area
+    used = set(re.findall(r"\bOps\.(\w+)", claim.lean_identity))
+    assert used <= {"contract", "linear"} and (not used or "TensorEngine.Ops" in C.LEAN_IMPORTS), used
     assert claim.lean_identity.count("(") == claim.lean_identity.count(")")
     for i, term in enumerate(claim.terms):
         for name, _ in term:

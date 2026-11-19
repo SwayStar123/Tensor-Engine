@@ -223,11 +223,13 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
                "lookup is the map of one-hot ids), q != k, given the inputs x. (1) Any W with E[W_ci W_c'j] = sigma^2 "
                "delta_cc' delta_ij: E[S_qk] = factor d m^2 sigma^2 <x_q, x_k>, and E[S_qk^2] |x_q|^2 |x_k|^2 >= "
                "E[S_qq] E[S_kk] <x_q, x_k>^2: the RMS is at least the geometric mean of the two diagonals times "
-               "|C_qk|, C the inputs' normalised Gram (P >= E[C^2]). (2) A lookup's distinct ids, all entries of W "
-               "independent, mean 0, variance sigma^2: E[S_qk^2] = factor^2 m^4 d sigma^4 = E[S_qq] E[S_kk] / d, P's "
-               "1/d floor. Not in Lean: the upper side, the fresh map's 1/d floor (a fourth moment), the mixture over "
-               "colliding and distinct ids. Exponent reading: x + overlap, overlap the exponent of P^1/2 "
-               "(`overlap.gram`), a lower bound."),
+               "|C_qk|, C the inputs' normalised Gram; at equal per-position norms, at least the diagonal times "
+               "E[C^2]^1/2 over the pairs (P >= E[C^2]). (2) A lookup's distinct ids, all entries of W independent, "
+               "mean 0, variance sigma^2: E[S_tt] = factor m^2 d sigma^2 and E[S_qk^2] = factor^2 m^4 d sigma^4 = "
+               "E[S_qq] E[S_kk] / d, P's 1/d floor. Upper side: exact for distinct ids (2); for colliding ids and a "
+               "dense input (overlap 0) it is Cauchy-Schwarz |S_qk| <= sqrt(S_qq S_kk) (contract_self_diagonal). "
+               "Not in Lean: the fresh map's 1/d floor (a fourth moment), the mixture over colliding and distinct "
+               "ids. Exponent reading: x + overlap, overlap the exponent of P^1/2 (`overlap.gram`), a lower bound."),
     terms=((("x", F(1)), ("overlap", F(1))),),
     lean_identity=f"""
 (∀ {{Ω : Type*}} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -245,7 +247,8 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
     (∀ c i, ∫ ω, W c i ω = 0) → (∀ c i, ∫ ω, W c i ω ^ 2 = σ ^ 2) →
     ∀ q k : Fin T, ids q ≠ ids k →
       let x : Fin T → Fin n → ℝ := fun t i => if i = ids t then 1 else 0
-      ∫ ω, ({_SCORE} q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)
+      (∀ t, ∫ ω, {_SCORE} t t = factor * m ^ 2 * ((d : ℝ) * σ ^ 2)) ∧
+        ∫ ω, ({_SCORE} q k) ^ 2 = factor ^ 2 * m ^ 4 * ((d : ℝ) * σ ^ 4)
 """,
     lean_scaling="""
 ∀ (N ξ o : ℝ), 0 < N →
