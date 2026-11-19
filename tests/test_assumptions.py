@@ -221,7 +221,14 @@ def test_every_stated_rung_reads_without_torch():
 
     code = """
 import importlib, json, pkgutil, sys
-sys.modules["torch"] = None
+
+class WithoutTorch:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split(".", 1)[0] == "torch":
+            raise ModuleNotFoundError(f"No module named {fullname!r}", name=fullname)
+
+# Keep torch absent from sys.modules so SciPy can detect that it is unloaded.
+sys.meta_path.insert(0, WithoutTorch())
 import tensor_engine
 from tensor_engine.assumptions import Stated
 read, blocked = [], []
@@ -237,7 +244,7 @@ from tensor_engine.exponents import Mono
 from tensor_engine.sde import TrainingScale, schedule
 scheduled = [o.outcome.value for o in schedule(Elementwise(), TrainingScale(Mono.of(tokens=-1)), betas=(0.9, 0.95),
                                                eps=1e-8).decided if o.name == "moving-beta step bound"]
-assert sys.modules["torch"] is None
+assert "torch" not in sys.modules
 print(json.dumps({"read": read, "blocked": blocked, "scheduled": scheduled}))
 """
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
@@ -249,6 +256,7 @@ print(json.dumps({"read": read, "blocked": blocked, "scheduled": scheduled}))
     for module, attr, rung in result["read"]:
         assert getattr(importlib.import_module(module), attr).rung.value == rung, (module, attr)
     assert ["tensor_engine.assumptions", "DECAY_EQUILIBRIUM_TANGENT", "stated"] in result["read"]
+    assert ["tensor_engine.latent", "LATENT_QUADRATURE", "stated"] in result["read"]
 
 
 def test_no_held_assumption_carries_an_irreducible_mark():

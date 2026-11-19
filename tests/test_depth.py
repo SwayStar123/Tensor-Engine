@@ -13,28 +13,28 @@ from .patching import patch_depth_coherence
 BIASES = ("b_q", "b_k", "b_v", "b_o", "b_up", "b_down")
 
 
-def scalar_gain_stack():
+def scalar_gain_stack(*, recurrent=True):
     graph = Graph()
     width = graph.dim("hidden", width=1)
     features = graph.dim("features")
     depth = Mono.of(depth=1)
-    stream = graph.stream(graph.linear(graph.input("x", features, encoding="dense"), width, "input"), "stream", depth)
-    branch = graph.linear(stream, width, "branch")
+    x = graph.linear(graph.input("x", features, encoding="dense"), width, "input")
+    stream = graph.stream(x, "stream", depth)
+    branch = graph.linear(stream if recurrent else x, width, "branch")
     gain = graph.gain(branch, "gain", ())
     graph.loss(graph.linear(graph.residual(stream, gain, "res", scale=-depth / 2), features, "readout"))
     graph.freeze("input", "branch", "readout")
     return graph
 
 
-def test_scalar_branch_gain_lr_follows_the_init_write_depth_sum(monkeypatch):
-    fixed = derive_for(scalar_gain_stack(), ADAM, init_independent_of=("depth",))
-    assert FORWARD_WRITE_ORTHOGONALITY in fixed.stated
-    patch_depth_coherence(monkeypatch, init_direction="aligned")
-    old = derive_for(scalar_gain_stack(), ADAM, init_independent_of=("depth",))
-    depth = fixed.graph.tensors["res"].producer.attrs["depth"]
-    aligned, independent = (rules.aligned_gain(depth, how) for how in (rules.Coherence.ALIGNED, rules.Coherence.INDEPENDENT))
-    assert parameterize(fixed, ADAM)["gain"].lr.get("depth") == (
-        parameterize(old, ADAM)["gain"].lr + aligned - independent).get("depth")
+def test_scalar_branch_gain_lr_follows_the_init_write_depth_sum():
+    # A fixed input removes the grown gain's action on the recurrent stream change.
+    d = derive_for(scalar_gain_stack(recurrent=False), ADAM, init_independent_of=("depth",))
+    assert FORWARD_WRITE_ORTHOGONALITY in d.stated
+    op = d.graph.tensors["res"].producer
+    depth_gain = rules.aligned_gain(op.attrs["depth"], rules.Coherence.INDEPENDENT)
+    expected = -op.factor - d.forward["branch"] - depth_gain
+    assert parameterize(d, ADAM)["gain"].lr.get("depth") == expected.get("depth")
 
 
 def regression_pins(alpha):

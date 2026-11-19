@@ -77,7 +77,7 @@
      linear / grouped use whose input is member-private), selects_all (bool: a route selecting every member at every
      size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
-   Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
+   Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `init_direction`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
      deviation_axis (`ctx.deviation_axis`, the axis a `deviation`-channel call propagates along, `-` none: read only by
      `DeviatingAlong`) and deviations (devList, sent for an op with a copy axis, `-` otherwise: per input i,
