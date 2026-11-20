@@ -1,7 +1,7 @@
 /- Even moments of a shifted Gaussian vector (P154 B1, the referee's derivative-free recurrence): for g ~ N(0, I_n) and
    S = |z + a g|², M_j = E S^j satisfies M_(j+1) ≤ (|z|² + 2a²(n + 2j)) M_j (`shiftMoment_succ_le`): write
-   S^(j+1) = Σ_i z_i Y_i S^j + a Σ_i g_i Y_i S^j (Y = z + a g), bound the first sum by (|z|² S^j + S^(j+1))/2 and evaluate
-   the second by Stein's identity on Y_i S^j. Hence M_k ≤ (|z|² + 2a²(n + 2k))^k (`gauss_shift_even`). -/
+   S^(j+1) = Σ_i z_i Y_i S^j + a Σ_i g_i Y_i S^j (Y = z + a g), bound the first sum by (|z|² S^j + S^(j+1))/2 and
+   evaluate the second by Stein's identity on Y_i S^j. Hence M_k ≤ (|z|² + 2a²(n + 2k))^k (`gauss_shift_even`). -/
 import TensorEngine.Proofs.Programs.Stein
 import TensorEngine.Proofs.TrainedDeep.InitMoments
 
@@ -132,7 +132,8 @@ lemma stein_shift (z : Fin n → ℝ) (a : ℝ) (j : ℕ) (i : Fin n) :
     nlinarith [mul_le_mul_of_nonneg_left hY2 (by positivity : (0 : ℝ) ≤ 2 * j)]
   have hSc := continuous_shift z a
   exact ⟨Programs.integrable_stdPi_of_growth (by fun_prop : Continuous _).aestronglyMeasurable (hb hdb),
-    (Programs.stein_stdPi i hF (hb hfb) (hb fun g => (congrArg (fun x => |x|) (hev g)).trans_le (hdb g))).trans (by simp only [hev])⟩
+    (Programs.stein_stdPi i hF (hb hfb) (hb fun g => (congrArg (fun x => |x|) (hev g)).trans_le (hdb g))).trans
+      (by simp only [hev])⟩
 
 /-- `shiftMoment_succ_le`'s pointwise step: S^(j+1) ≤ (|z|² S^j + S^(j+1))/2 + a Σ_i g_i Y_i S^j. -/
 lemma shiftPow_succ_le (z g : Fin n → ℝ) (a : ℝ) (j : ℕ) :
@@ -167,7 +168,8 @@ theorem shiftMoment_succ_le (z : Fin n → ℝ) (a : ℝ) (j : ℕ) :
     fun i => integrable_of_shift_growth z a (by fun_prop) (K := 1) (m := j + 2) fun g => by
       obtain ⟨hg, hf, -, -⟩ := shift_terms z g a j i
       rw [one_mul, abs_mul, abs_mul, abs_of_nonneg (pow_nonneg (sqLen_nonneg _) j)]
-      exact (mul_le_mul hg hf (mul_nonneg (abs_nonneg _) (pow_nonneg (sqLen_nonneg _) j)) (by positivity)).trans_eq (pow_succ' _ (j + 1)).symm
+      exact (mul_le_mul hg hf (mul_nonneg (abs_nonneg _) (pow_nonneg (sqLen_nonneg _) j)) (by positivity)).trans_eq
+        (pow_succ' _ (j + 1)).symm
   have hstein : ∑ i, ∫ g, g i * ((z i + a * g i) * sqLen (z + a • g) ^ j) ∂Programs.stdPi n
       = a * ((n : ℝ) + 2 * j) * ∫ g, sqLen (z + a • g) ^ j ∂Programs.stdPi n := by
     rw [Finset.sum_congr rfl fun i _ => (stein_shift z a j i).2,
@@ -190,7 +192,7 @@ theorem shiftMoment_succ_le (z : Fin n → ℝ) (a : ℝ) (j : ℕ) :
     integral_const_mul, integral_const_mul, integral_finsetSum _ fun i _ => hgf i, hstein] at h
   linarith
 
-/-- **B1**: for g ~ N(0, I_n), E |z + a g|^(2k) ≤ (|z|² + 2a²(n + 2k))^k (and the moment is finite). -/
+/-- For g ~ N(0, I_n), E |z + a g|^(2k) ≤ (|z|² + 2a²(n + 2k))^k (and the moment is finite). -/
 theorem gauss_shift_even (z : Fin n → ℝ) (a : ℝ) (k : ℕ) :
     Integrable (fun g => sqLen (z + a • g) ^ k) (Programs.stdPi n) ∧
       ∫ g, sqLen (z + a • g) ^ k ∂Programs.stdPi n ≤ (sqLen z + 2 * a ^ 2 * ((n : ℝ) + 2 * k)) ^ k := by
