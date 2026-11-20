@@ -1,0 +1,206 @@
+**Proved.** The six coefficients do not have a positive certificate on the full domain in the question. There are two exact obstructions. With one visible key, both SGD gain gradients vanish at every step. At physical stream width one and \(\epsilon_{\rm norm}=0\), the final RMSNorm kills the entire stream cotangent, so neither residual family moves under a gradient-only first step. The second obstruction applies to a theorem covering every finite width. It leaves a large-width theorem possible. [Certificate domain](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/coefficient_certificates.py:790>) · [Single-key zero theorem](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AttnBall.lean:181>) · [Executed final norm](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/model_zoo/models.py:145>)
+
+| Target | Result |
+|---|---|
+| SGD `mu[q_norm]`, `mu[k_norm]` | **Proved** that the two gains share one trained-gradient problem. There is a strictly positive step-2 lower bound for the value-update contribution. A quantitative noncancellation bound for simultaneous SGD on the full transformer remains open. |
+| Four `alpha[res_*]` rows | **Proved** a finite-width first-order pairing bound for the actual untied cross-entropy model, and a finite-\(\eta_0\) remainder inequality. The constants and the identification with each binding stream term remain open. |
+| A and K for deeper blocks | **Proved** correlated-key lower bounds retaining \(e^{-3\tau^2}\) for the query and \(e^{-2\tau^2}\) for the keys. They allow unequal correlations and unequal key variances. A positive position-Gram gap suffices. |
+| Shipped impact | **Measured from repo data.** Both generated certificates still list eight open rows. The referee's 10 of 16 is a result under research hypotheses. **Zero of the last six should be promoted by this review.** The correlated-key result broadens the mathematical scope of the two weight-gradient readings used by four other rows. [SGD report](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Coefficients/DeepTransformerSgd.lean:22>) · [Adam report](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Coefficients/DeepTransformerAdam.lean:22>) · [Referee's accounting](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/nondeg.md:51>) |
+
+Here **proved** denotes an argument below or an identified existing theorem. The new arguments have not been checked in Lean. I read the checkout at `9ca8e43e5` without running tests, builds, Lean, derivations, or training. No files changed.
+
+## 1. The two SGD gains and their onset
+
+**Proved.** Write \(\tilde q,\tilde k\) for the normalized inputs before applying the learned gains. In the default graph, each score uses the gains through the coordinatewise products \(\gamma_{q,c}\gamma_{k,c}\). For each coordinate, define
+\[
+S_c=f\sum_{h,t,j} (\partial_{z_{htj}}\ell)\,
+                    \tilde q_{htc}\tilde k_{hjc}.
+\]
+At **every** parameter state,
+\[
+\partial_{\gamma_{q,c}}\ell=\gamma_{k,c}S_c,\qquad
+\partial_{\gamma_{k,c}}\ell=\gamma_{q,c}S_c.
+\]
+The identities also hold for the individual head contributions. Thus one lower bound on \(S\) proves both gradient bounds when the gains stay bounded away from zero. This uses the default dot product. Coordinate mixing between the gains and the dot product, as in the optional RoPE graph, requires a different identity. [Executed gain and score graph](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/model_zoo/models.py:124>)
+
+**Proved.** There is a precise statistic the step-2 theorem must bound. Let \(X_h\) be the exchangeable head contributions at \(\theta_1\), scaled so \(H^{-1}\sum_h X_h\) is the gain gradient in the engine's trained units. Then
+\[
+\mathbb E\left\|H^{-1}\sum_hX_h\right\|^2
+=\frac{\mathbb E\|X_1\|^2}{H}
+ +\frac{H-1}{H}\mathbb E\langle X_1,X_2\rangle .
+\]
+With bounded diagonal second moments, a positive limiting lower bound is equivalent to a positive lower limit for the **two-head cross moment**. This formulation also handles random shared data or a shared loss gradient. Under a conditionally iid limit, the cross moment is \(\mathbb E\|\mathbb E[X_1\mid\text{shared data}]\|^2\), which can be positive even when the unconditional signed mean vanishes.
+
+At initialization the centered-head law in Theorem G kills this cross term. For \(H\asymp n\), its nondegenerate case gives an SGD gain update of RMS order \(H^{-1/2}\), or mean square of order \(H^{-1}\), at the shipped learning rate proportional to \(L\). This concerns the gradient-driven update. A separate decay term would have to be accounted for separately. [Theorem G](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/nondeg-fable.txt:190>) · [Golden SGD rates](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/deep.txt:113>) · [Referee's exponent check](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/nondeg.md:27>)
+
+### A strict step-2 lower bound for one training contribution
+
+**Proved.** Take one loss query, a repeated sample with input Gram \(a^2I\), and hold the queries, keys, gains and incoming head cotangents \(u_h\) fixed during the first update. Apply SGD to \(W_v\). For \(p=\mathrm{softmax}(z)\) and \(C=\operatorname{diag}(p)-pp^\top\), this gives exactly
+\[
+\Delta v_{hj}=-c_v p_{hj}u_h,\qquad
+D_1-D_0=-c_v\sum_h\|u_h\|^2 z_h^\top C_h p_h,
+\quad D=\gamma_q\cdot\nabla_{\gamma_q}\ell ,
+\]
+where \(c_v>0\) includes the learning rate, squared projection multiplier and input norm squared. The radial derivative of the scores is \(z\), which gives the second identity. Moreover,
+\[
+z^\top Cp=\sum_{i<j}p_ip_j(z_i-z_j)(p_i-p_j).
+\]
+Every summand is nonnegative, and the sum is positive whenever two scores differ. This holds for the **finite** value update.
+
+For an explicit coefficient, suppose \(|z_j|\le B\). The mean value theorem gives \((z_i-z_j)(p_i-p_j)\ge p_{\min}(z_i-z_j)^2\), and \(p_{\min}\ge e^{-2B}/K\). Under the paper's orthogonal-input cosine law at \(\epsilon_{\rm norm}=0\), each score has variance \(\tau^2\) and distinct scores have zero covariance. Hence
+\[
+\mathbb E[z^\top Cp]\ge
+e^{-6B}\tau^2\frac{K-1}{K^2}.
+\]
+Under H3, \(\mathbb E D_0=0\). Consequently \(-\mathbb E D_1\) is at least this constant times \(c_v\sum_h\mathbb E\|u_h\|^2\), and \(\mathbb E\|\nabla_{\gamma_q}\ell_1\|^2\ge(\mathbb E D_1)^2/\|\gamma_q\|^2\). For an equicorrelated input Gram \(a^2[(1-\rho)I+\rho11^\top]\), the same identity acquires the factor \(1-\rho\), since \(C1=0\).
+
+**Heuristic for the full SGD step.** The value update gives a coherent term of the proposed order. In the shipped run, \(W_q,W_k,W_o\), the stream, and the readout also move, and the incoming cotangent is recomputed. The trained \(S_c\) contains all those changes with cross terms of unrestricted sign. A proof can close the gap either by bounding the two-head cross moment directly in the executed training limit, or by bounding the adverse terms against the signed value contribution above. The existing all-parameter block theorem uses a squared loss and a different stream and readout. Its executed-state bridge does not include these norm gains or this cross-entropy model. [Existing block program](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Blocks/TrainAll.lean:1>)
+
+There is also an exact way to bridge a trained **gradient** bound to the **own-output** quantity the certificate measures. **Proved.** For the \(M\) uses of a gain, let \(g_c=\sum_r x_{rc}y_{rc}\), \(Q_c=M^{-1}\sum_r x_{rc}^2\), and \(W_c=M\sum_r y_{rc}^2\). Cauchy–Schwarz gives \(g_c^2\le Q_cW_c\), then
+\[
+\mathbb E\,\mathrm{ms}(\Delta\gamma\odot x)
+=\frac{\eta_\gamma^2}{d}\mathbb E\sum_c Q_cg_c^2
+\ \ge\
+\frac{\eta_\gamma^2}{d}
+\frac{(\mathbb E\|g\|^2)^2}{\mathbb E\sum_c W_c}.
+\]
+Thus a trained cotangent energy upper bound suffices alongside the two-head lower bound. This avoids assuming independence between a gain update and the features that produced it. Use the same position averaging on both sides. [Current norm-gain coefficient](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/coefficient_certificates.py:1569>)
+
+**Measured from repo data.** The recorded untied SGD experiment reports a layer-0 coherent statistic of \(2.0\times10^{-5}\pm1.4\times10^{-6}\) after one update. The regression uses 24 seeds, width ratios 16 and 64, and two layers. It selects `k_norm`. Its measured per-head quantity is *gain output times cotangent*, so the product identity makes its q and k statistics equal on this graph. The experiment reuses a minibatch. It supports the proposed onset without supplying a uniform coefficient for the one-position certificate. [Recorded measurement](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:1900>) · [Statistic](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/tied_knorm.py:31>) · [Powered test and nulls](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_knorm_attained.py:64>)
+
+**Engine wording.** For a nondegenerate multi-key row, report **“Structurally live at update 1. Step-1 SGD update RMS scales as \(n^{-1/2}\) under the centered init law. The trained-order recurrence first predicts order one at update 2. Attainment at update 2 is conditional on the training-built broadcast mean.”** Even a proof at \(\theta_1\) would justify “at update 2.” Saying “from update 2 onward” requires persistence. The engine already has `Orders.first` and `rests_on_alignment`. The certificate dispatcher currently takes its step directly from structural `onset.update`. [Onset semantics](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/onset.py:62>) · [Recurrence API](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/onset.py:660>) · [Certificate dispatch](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/coefficient_certificates.py:2074>)
+
+## 2. The four residual multipliers
+
+**Measured from repo data.** The default factors are \(a=L^{-1}\) for both families and both optimizers. With fresh centered output projections, the init variance contribution is \(a^2\sum_{\ell=1}^L\mathbb E\,\mathrm{ms}(b_\ell)\). For order-one branch moments this is order \(L^{-1}\). The research proof's \(a^2L=\Theta(1)\) argument applies at \(\alpha=1/2\). Using it to assert depth attainment at the shipped \(\alpha=1\) would certify the wrong power. The report keeps each dual's axis, but the coefficient builder subsequently merges the axes. [SGD golden](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/deep.txt:105>) · [Adam golden](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/deep.txt:340>) · [Research argument](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/nondeg-fable.txt:242>) · [Axis merge](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/coefficient_certificates.py:2037>)
+
+### Finite-width pairing for the actual loss
+
+**Proved.** Fix the terminal stream cotangent \(v\) at initialization. Let \(H(t)\) be the final stream after moving a specified set of parameters by \(-t r_j U_j\), where \(r_j\) is the group's learning-rate multiplier. For a first step without weight decay,
+\[
+-\langle v,H'(0)\rangle=A=\sum_j r_j\langle G_j,U_j\rangle .
+\]
+This identity is exact at finite width. SGD contributes \(r_j\|G_j\|_F^2\). First Adam contributes \(r_j\sum_iG_{j,i}^2/(|G_{j,i}|+\epsilon_j)\) wherever its update is defined. At an earlier block \(G_j\) contains a **sum over token positions**. One terminal loss token does not make every parameter gradient rank one. [First-step pairing](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Pairing.lean:23>) · [Adam pairing](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Pairing.lean:176>) · [Current rank-one assumption](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/coefficient_certificates.py:1710>)
+
+There is a finite-width lower bound on the actual \(G_j\) that avoids assuming fresh backward matrices. **Proved** for the default untied Gaussian output projections, one terminal cross-entropy loss, scalar final RMS gain, and integrable tangents. Positive norm epsilon suffices for the following finite-network argument.
+
+Let \(h\) be the last-token stream and \(y\) its forward derivative with respect to one earlier scalar parameter. Across a later residual sublayer,
+\[
+ h'=h+aWx,\qquad y'=y+aWz.
+\]
+Here \(x,z\) are determined before the fresh output matrix \(W_o\) or \(W_{\rm down}\) is drawn. The tangent \(z\) may already contain contributions from every token. Conditional on the past, the linear terms in \(h'\wedge y'\) have mean zero. The quadratic term also has mean zero because \(\mathbb E[(Wx)_i(Wz)_j]\) is proportional to \(\delta_{ij}\). Thus \(h\wedge y\) is a forward martingale through the remaining sublayers.
+
+Let \(n\) be the stream width, \(V\) the vocabulary size, \(s_U^2\) the variance of an effective unembedding entry, \(\gamma_f\) the final RMS gain, and \(D_F=\|h_F\|^2(\|h_F\|^2/n+\epsilon_{\rm norm})\). Conditional on the initialized body and final logits, the unembedding components perpendicular to the final normalized input are fresh Gaussian. Their variance contribution to the squared loss derivative is
+\[
+ s_U^2\|p-e_y\|^2\gamma_f^2\,
+ \frac{\|h_F\wedge y_F\|^2}{D_F}.
+\]
+The logits are exchangeable given the body, so \(\mathbb E[\|p-e_y\|^2\mid\mathrm{body}]\ge 1-1/V\). For a selected terminal branch matrix, the tangent immediately after its sublayer for entry \(ij\) is \(a_\ell k_\ell x_{T,j}e_i\), with \(k_\ell\) its execution multiplier. Apply conditional Cauchy–Schwarz to the martingale, then sum \(i,j\). With \(\mathcal F_{\ell+}\) the forward history just after that sublayer,
+\[
+\boxed{\displaystyle
+\mathbb E\|G_\ell\|_F^2\ \ge\
+s_U^2(1-1/V)\gamma_f^2(a_\ell k_\ell)^2(n-1)
+\mathbb E\!\left[
+ \frac{\|x_T\|^2\|h_{\ell+,T}\|^2}
+      {\mathbb E[D_F\mid\mathcal F_{\ell+}]}
+\right].}
+\]
+This applies separately to \(W_o\) and \(W_{\rm down}\). It accounts for cancellation across earlier positions and for dependence of the true cross-entropy cotangent on the readout. It also exposes the factor \(n-1\) that vanishes in the scalar counterexample. [Residual sublayers and readout](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/model_zoo/models.py:135>) · [Executed block iteration](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_model.py:521>) · [RMS operation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:293>)
+
+### Finite learning rate and the exact remaining obligation
+
+**Proved.** For \(H_\ell(t)=H_{\ell-1}(t)+a_\ell B_\ell(H_{\ell-1}(t),t)\) and fixed initial stream, define \(b,p,q,r,s\) as the sums over sublayers of \(|a_\ell|\) times the supremum on the actual step segment of, respectively,
+\(\|B_x\|,\|B_t\|,\|B_{xx}\|,\|B_{xt}\|,\|B_{tt}\|\). Use one consistent stream norm. Differentiating the recurrence twice and bounding the products of \(1+|a_\ell|\|B_x\|\) gives
+\[
+V_1=e^b p,\qquad
+\sup_t\|H''(t)\|\le M=e^b(qV_1^2+2rV_1+s).
+\]
+For a family restricted to terminal branch matrices, \(B_{tt}=0\) at fixed input. Taylor's theorem now yields
+\[
+\|H(\eta_0)-H(0)\|\ge \eta_0 A/\|v\|-\eta_0^2M/2.
+\]
+If \(A/\|v\|\ge c>0\) and \(M\le m\) on the **same** event of probability at least \(\pi\), then \(\mathbb E\|\Delta H\|^2\ge\pi\eta_0^2c^2/4\) for \(\eta_0m\le c\). Divide by the number of measured coordinates for the engine's mean square. This gives an explicit sufficient condition that can be checked against the claimed width and depth powers. [Existing Taylor lemma](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Coefficients/SmoothShift.lean:71>)
+
+**Proved limitation.** Strict initial descent gives no positive secant bound at every learning rate. For two scalar residual blocks, \(H=(1+w_2)(1+w_1)\), \(w_1=w_2=0\), and linear loss \(H\), both gradients are one. Simultaneous SGD with \(\eta_0=2\) returns \(H\) exactly to one. This refutes the inference from first order alone. For the actual transformer, physical width one and \(\epsilon_{\rm norm}=0\) give the stronger executed obstruction described above, for any positive rate and positive Adam epsilon.
+
+**Heuristic for closing the four rows.** Establish a dimension- and depth-uniform lower event for the SGD pairing above and the Adam absolute-gradient pairing. Prove a remainder budget on that event over the claimed rate range, which currently extends to 10 and includes \(\epsilon_{\rm norm}=0\). Then match the displacement to the **particular family, axis, and term in the LP dual**. The solver assigns `PROP` to `Sprop` and `PROP_GROWN`, `SHARED`, and `LOCAL` to `S`. A lower bound on total stream displacement alone cannot identify which term attained its bound. These are the reasons the four rows remain open even with finite-width pairing. [Stream inequalities](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:1621>) · [Named attainment assumption](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:861>) · [Residual rule](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/residual.py:97>)
+
+## 3. Correlated-key versions of Theorems A and K
+
+**Proved.** Condition on the block input. Take \(K\ge2\) visible keys and \(d\ge2\). The query is \(N(0,v_qI_d)\), independent of the jointly Gaussian keys. Key \(j\) has variance \(v_jI_d\), with correlation matrix \(R\) across positions. Write
+\[
+r(x)^2=\|x\|^2/d+\epsilon_{\rm norm},\quad
+y_j=\gamma_k k_j/r(k_j),\quad
+\hat q=\gamma_q q/r(q),\quad
+\beta=1-1/d,\quad \tau^2=f^2d\gamma_q^2\gamma_k^2 .
+\]
+Assume the conditional second moment of the probability cotangent \(dP\), given query and keys, is at least \(s^2I\) on the zero-sum subspace. Under H3 with fresh Gaussian values this holds with \(s^2=\|u\|^2\lambda_{\min}(\Sigma_v)\), where \(\Sigma_v\) is the **actual** value covariance across positions. There is no iid-value assumption here.
+
+The following are lower bounds for the query VJP and the sum of the key VJPs:
+\[
+\boxed{\displaystyle
+\mathbb E\|\delta^q\|^2
+\ge
+\frac{f^2\gamma_q^2s^2}{v_q+\epsilon_{\rm norm}}\,
+\frac{\beta^4e^{-3\tau^2}}{K^3}
+\sum_{i<j}\mathbb E\|y_i-y_j\|^2 .}
+\tag{A}
+\]
+\[
+\boxed{\displaystyle
+\sum_j\mathbb E\|\delta^k_j\|^2
+\ge f^2\gamma_k^2s^2\,
+\frac{\beta^5e^{-2\tau^2}(K-1)}{K^3}\,
+\mathbb E\|\hat q\|^2
+\sum_j\frac{1}{v_j+\epsilon_{\rm norm}} .}
+\tag{K}
+\]
+Here \(s^2\) is a lower bound after conditioning on the inputs and, under H3, on \(u\). These statements extend the **energy lower bounds**. The iid calculation giving an equality between radius-weighted query and key energies uses additional symmetry.
+
+**Proof of (A).** Fix all keys and the query radius. The query direction \(e\) is uniform on the sphere. Put \(P_e=I-ee^\top\), \(a_j=e^{z_j}\), \(S=\sum a_j\), \(Q=\sum a_j^2\). The tangential part of the RMS VJP and the cotangent covariance bound reduce the problem to the softmax spread of \(P_e y_j\). Weighted least squares bounds that spread below by
+\[
+\sum_{i<j}\frac{a_i^2a_j^2}{S^2Q}\,Y_{ij},
+\qquad Y_{ij}=\|P_e(y_i-y_j)\|^2.
+\]
+For each nonzero contrast, tilt the query-direction law by \(Y_{ij}/\mathbb E_eY_{ij}\). Since \(\mathbb E_eY_{ij}=\beta\|y_i-y_j\|^2\), the density is at most \(1/\beta\). It is even under \(e\mapsto-e\), so every score has tilted mean zero. The spherical cosine MGF gives \(\mathbb E_e e^{t z_j}\le e^{t^2\tau^2/2}\) for **each fixed key**. Thus under the tilt,
+\[
+\mathbb E S\le K e^{\tau^2/2}/\beta,\qquad
+\mathbb E Q\le K e^{2\tau^2}/\beta .
+\]
+Apply Jensen to the exponential of \(2z_i+2z_j-2\log S-\log Q\), then to the two logarithms. The resulting pair bound is \(\beta^4\|y_i-y_j\|^2e^{-3\tau^2}/K^3\). Finally \(\mathbb E[1/r(q)^2]\ge1/(v_q+\epsilon_{\rm norm})\). This proof averages over the query direction after fixing **all** keys, so correlations between keys never enter the MGF step. [Cosine MGF in the research proof](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/nondeg-fable.txt:102>)
+
+**Proof of (K).** Fix all keys and the query radius again. For key \(j\), tilt by the squared sine of the angle between the query and key directions. Its mean is \(\beta\) and its tilted density is at most \(1/\beta\). The conditional energy of \(dz_j\) is at least \(s^2(C^2)_{jj}\), with
+\[
+(C^2)_{jj}=
+\frac{a_j^2}{S^4}
+\left[\left(\sum_{\ell\ne j}a_\ell\right)^2+\sum_{\ell\ne j}a_\ell^2\right].
+\]
+There are \(K(K-1)\) numerator monomials counting multiplicity. For each, the logarithm of the numerator has tilted mean zero. The same Jensen argument gives a lower bound \(\beta^5e^{-2\tau^2}/K^4\) including the sine factor. Restore the tangential VJP factor \(f^2\gamma_k^2\|\hat q\|^2/r(k_j)^2\), and use \(\mathbb E[1/r(k_j)^2]\ge1/(v_j+\epsilon_{\rm norm})\). This proves (K), including positive norm epsilon.
+
+**Proved quantitative spread.** If \(R\succeq\lambda I\), put \(X_j=k_j/\sqrt{v_j}\) and \(b_j=d^{-1}\mathbb E\langle y_j,X_j\rangle\). Gaussian regression makes \(y_j-b_jX_j\) orthogonal in \(L^2\) to every linear \(X_i\). Therefore
+\[
+\mathbb E\|y_i-y_j\|^2\ge d\lambda(b_i^2+b_j^2),\qquad
+b_j^2\ge\frac{\gamma_k^2v_j}{(1+2/d)v_j+\epsilon_{\rm norm}}.
+\]
+The last inequality is Jensen under the law tilted by \(Z=\|X_j\|^2/d\), using \(\mathbb EZ=1\) and \(\mathbb EZ^2=1+2/d\). This supplies an explicit coefficient for (A). The bounds deteriorate as the Gram gap closes. With identical tokens in the default graph, all values in a causal row are identical, \(C\,dP=0\), and zero is attained exactly.
+
+**Proved source of the gap in deeper blocks.** For distinct initial tokens, let \(S_\ell\) be the limiting raw token-stream Gram at initialization, width first with fixed \(K,L\). Across each untied residual output projection,
+\[
+S_{\ell+1}=S_\ell+a_\ell^2 B_\ell,\qquad B_\ell\succeq0 .
+\]
+Conditional on the incoming stream and branch features, the fresh centered output matrix makes the empirical cross term vanish in the width limit and the branch Gram is positive semidefinite. Hence \(S_\ell\succeq S_0=s_{\rm emb}^2 I\). If the diagonal is bounded above by \(U\), the position **correlation** matrix has gap at least \(s_{\rm emb}^2/U\). Scalar-gain tokenwise RMSNorm preserves these correlations. The existing stream upper-bound calculation supplies the relevant form of the diagonal budget. This works for the causal stack without assuming all off-diagonals equal. At finite width the cross term is random and signed. Use the **observed Gram** in the conditional theorem, or prove a simultaneous Gram event before replacing it with a deterministic floor. [Stream moment calculation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/coefficient_certificates.py:1137>) · [Gaussian projections conditional on inputs](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AttnCond/Gaussian.lean:170>)
+
+Two boundaries matter for using this result. First, (A) and (K) as stated retain a cotangent hypothesis. In the executed model the backward \(u\) depends on the forward output projection. Conditioning only on \(W_o\)'s forward action does not establish H3. Second, a shared \(W_k\) has gradient \(k\sum_j\delta_j a_j^\top\). For SGD, the input-Gram lower bound transfers the result to the **sum of fixed-input response energies** through \(\|\Delta A^\top A\|_F\ge\lambda_{\min}(A^\top A)\|\Delta\|_F\), with \(A\) holding input columns. Adam also needs a quantitative absolute-gradient or small-ball bound. Neither transfer establishes the same response at each token. [Referee on H3](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/nondeg.md:12>) · [Rank-\(K\) pairing](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/nondeg-fable.txt:179>)
+
+## 4. Changes, Lean statements, and acceptance tests
+
+The following are proposed changes and tests. The formulas above specify their mathematical acceptance conditions.
+
+| Change point | Lean statement and implementation | Exact regression |
+|---|---|---|
+| [Structural onset in the report](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/nondegeneracy.py:463>) and [step dispatch](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/coefficient_certificates.py:2074>) | Preserve structural onset. Expose the candidate trained-order step and its alignment dependency separately. Add `shared_dot_gain_gradient_identity`, the two-head moment identity, and `value_step_radial_gain_lower` using the executed `contractBackA/B` and `causalSoftmaxBackRow`. Require an executed trained-state theorem before emitting a step-2 entry. [Existing adjoint](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AttnBall/Query/Perp.lean:90>) | Add `tests/test_nondegeneracy.py::test_shared_gain_structural_and_trained_order_onset` with SGD, an Adam control, and the one-key zero case. Add `tests/test_claims_attention_ball.py::test_value_only_step_builds_both_log_gain_gradients` with unequal nonzero gains, checking the exact per-head identity against autograd. Retain `tests/test_knorm_attained.py::test_the_k_norm_gains_common_part_is_attained_after_one_sgd_step` and both its nulls. |
+| [Attention law](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/attention_ball.py:473>) and [unavailable backward reading](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/coefficient_certificates.py:1275>) | Add `attention_query_backward_energy_correlated` and `attention_key_backward_energy_correlated` with the conditional Gram law and the executed VJP on the RHS. Prove the pair-spread projection, even tilt, MGF and Jensen bounds, then assemble (A) and (K). Route through the `attend`, `softmax`, `contract` and `norm` primitive readings. Express the value covariance using the same input Gram. For interval evaluation a rational lower bound \((1-x/2^m)^{2^m}\le e^{-x}\) works with a checked \(0\le x<2^m\). [Current assembly](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AttnBall/Query/Assembly.lean:13>) · [Mathlib integral Jensen](https://leanprover-community.github.io/mathlib4_docs/Mathlib/Analysis/Convex/Integral.html#ConvexOn.map_integral_le) | Add `tests/test_claims_attention_ball.py::test_correlated_query_and_key_vjp_energy`. Check identity Gram, two positively correlated keys, a three-key positive-definite Gram with unequal off-diagonals, and identical keys. For a fixed score row use a covariance square root and a sum over basis cotangents to check the conditional energy exactly against autograd. Keep separate \(K=1\) and \(d=1,\epsilon_{\rm norm}=0\) zero controls for the score and norm-input VJPs. |
+| [Residual requirement](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/residual.py:97>) and [per-axis dual rows](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/nondegeneracy.py:473>) | Keep `target @ axis`, row index, source family and channel through certificate construction. Add `residual_terminal_wedge_condexp`, the finite-width writer-gradient inequality above, and `residual_family_secant_lower` for the actual parameter segment. Reuse first-Adam pairing and a segment-local version of `taylor_second_order`. Emit an entry only when its normalized coefficient and every side condition pass the existing box checker. [Checker](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/coefficient_certificates.py:2098>) | Add `tests/test_coefficient_certificates.py::test_residual_family_pairing_and_secant` for `W_o` and `W_down`, each optimizer, and depth greater than one. Compare a JVP with the sum of actual parameter pairings, then recompute the family-isolated forward step and the simultaneous forward step separately. Include the scalar final-norm zero witness and the two-block \(\eta=2\) cancellation control. Assert the witness axis and channel. |
+| [Executed validation harness](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_coefficient_certificates.py:729>) | Add a step-aware measurement for gain updates and grouped projection weights. Use fixed pre-update inputs for the own-output reading, and record the actual recomputed stream for a stream reading. Update the P0.3 scope and the stale self-score note. [P0.3](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/formalization.md:2314>) · [Self-score note](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/formalization.md:853>) | Keep `test_transformer_coefficients_lower_bound_the_executed_model`. It skips every `alpha`, uses head dimension one and measures the last block. Add a separate case with distinct token IDs, \(d\ge3\), at least two blocks, one terminal loss and two SGD steps. Measure grouped \(W_k\) over all visible positions. Keep `test_certified_targets`, `test_reasons_for_what_is_not_certified`, `test_certificates_verify_exactly`, `test_certificate_files_are_current`, and the generated-statement axiom scan. [Existing fixture](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_coefficient_certificates.py:821>) · [Exact target assertions](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_coefficient_certificates.py:431>) · [Lean claim audit](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_claims.py:689>) |
+
+**Measured from repo data.** The recorded fast portions are 22.9 seconds for `test_coefficient_certificates.py` and 11.0 seconds for `test_nondegeneracy.py`. `tests/file_memory.json` is absent from this checkout. Its historical snapshot at `bab9a4395` records 1.0 GiB for `test_coefficient_certificates.py`. These figures supply no measured runtime or memory saving. The immediate effect is **two corrected onset descriptions, one shared proof obligation for those two gains, a correlated-key extension for four weight-row applications, and zero newly certified residual or gain coefficients**. [Certificate timing](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/file_times.json:355>) · [Nondegeneracy timing](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/file_times.json:828>)
