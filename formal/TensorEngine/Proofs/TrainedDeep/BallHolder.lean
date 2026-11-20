@@ -4,6 +4,7 @@ import Mathlib.MeasureTheory.Measure.Lebesgue.EqHaar
 import Mathlib.Probability.ConditionalProbability
 import Mathlib.Analysis.InnerProductSpace.PiL2
 import Mathlib.Analysis.MeanInequalitiesPow
+import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
 
 open MeasureTheory ProbabilityTheory Metric Module
 open scoped ENNReal
@@ -428,5 +429,174 @@ theorem ball_holder (hf : Continuous f) (hp : 33 * finrank ℝ E ≤ p) (hp1 : 1
       _ ≤ _ := by gcongr; exact Real.one_le_rpow hd1.le (by norm_num)
 
 end Ball
+
+section Chain
+
+variable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {n p : ℕ}
+
+/-- **B2'**: the RMS isometry x ↦ x / √n onto Euclidean space, ‖rmsIso x‖ = rmsSN x. -/
+noncomputable def rmsIso (hn : 0 < n) : (Fin n → ℝ) ≃L[ℝ] EuclideanSpace ℝ (Fin n) :=
+  ((LinearEquiv.smulOfNeZero ℝ (Fin n → ℝ) (Real.sqrt n)⁻¹ (by positivity)).trans
+    (WithLp.linearEquiv 2 ℝ (Fin n → ℝ)).symm).toContinuousLinearEquiv
+
+lemma norm_rmsIso (hn : 0 < n) (x : Fin n → ℝ) : ‖rmsIso hn x‖ = rmsSN n x := by
+  change ‖(WithLp.toLp 2 ((Real.sqrt n)⁻¹ • x) : EuclideanSpace ℝ (Fin n))‖ = Real.sqrt (ms n x)
+  rw [EuclideanSpace.norm_eq, ms, Ops.meanSquare_eq]
+  congr 1
+  simp only [PiLp.toLp_apply, Pi.smul_apply, smul_eq_mul, Real.norm_eq_abs, sq_abs, mul_pow, inv_pow,
+    Real.sq_sqrt n.cast_nonneg, ← Finset.mul_sum]
+  ring
+
+/-- A p-th moment bound as a lintegral bound. -/
+lemma PBound.lintegral_le {X : Ω → ℝ} {c : ℝ} (h : PBound μ p X c) (hp : 1 ≤ p) :
+    ∫⁻ ω, ‖X ω‖ₑ ^ (p : ℝ) ∂μ ≤ ENNReal.ofReal c ^ (p : ℝ) := by
+  have he : eLpNorm X p μ ≤ ENNReal.ofReal c := by
+    rw [← ofReal_lpNorm h.1]
+    exact ENNReal.ofReal_le_ofReal h.2
+  rw [eLpNorm_eq_lintegral_rpow_enorm_toReal (by positivity) (by simp) h.1.aestronglyMeasurable,
+    ENNReal.toReal_natCast] at he
+  calc ∫⁻ ω, ‖X ω‖ₑ ^ (p : ℝ) ∂μ = ((∫⁻ ω, ‖X ω‖ₑ ^ (p : ℝ) ∂μ) ^ (1 / p : ℝ)) ^ (p : ℝ) := by
+        rw [← ENNReal.rpow_mul, one_div_mul_cancel (by positivity), ENNReal.rpow_one]
+    _ ≤ _ := by gcongr
+
+/-- A lintegral bound as a p-th moment bound. -/
+lemma PBound.of_lintegral {X : Ω → ℝ} {c : ℝ} (hX : AEStronglyMeasurable X μ) (hc : 0 ≤ c) (hp : 1 ≤ p)
+    (h : ∫⁻ ω, ‖X ω‖ₑ ^ (p : ℝ) ∂μ ≤ ENNReal.ofReal c ^ (p : ℝ)) : PBound μ p X c := by
+  have he : eLpNorm X p μ ≤ ENNReal.ofReal c := by
+    rw [eLpNorm_eq_lintegral_rpow_enorm_toReal (by positivity) (by simp) hX, ENNReal.toReal_natCast]
+    calc (∫⁻ ω, ‖X ω‖ₑ ^ (p : ℝ) ∂μ) ^ (1 / p : ℝ) ≤ (ENNReal.ofReal c ^ (p : ℝ)) ^ (1 / p : ℝ) := by gcongr
+      _ = _ := rpow_inv_pow hp _
+  refine ⟨he.trans_lt ENNReal.ofReal_lt_top, ?_⟩
+  rw [← toReal_eLpNorm]
+  exact (ENNReal.toReal_le_toReal (he.trans_lt ENNReal.ofReal_lt_top).ne ENNReal.ofReal_ne_top).2 he
+    |>.trans_eq (ENNReal.toReal_ofReal hc)
+
+/-- The displacement of the dyadic interval (s, k) at draw ω, on the Euclidean model. -/
+noncomputable def dispE (hn : 0 < n) (F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ) (s k : ℕ) (ω : Ω)
+    (u : EuclideanSpace ℝ (Fin n)) : EuclideanSpace ℝ (Fin n) :=
+  rmsIso hn (disp F s k ω ((rmsIso hn).symm u))
+
+/-- The dyadic intervals of the grid of 2^r steps: level s ≤ r and index k < 2^(r - s). -/
+abbrev DyIdx (r : ℕ) := Σ s : Fin (r + 1), Fin (2 ^ (r - s))
+
+lemma dyadic_iff {r s k : ℕ} : (k + 1) * 2 ^ s ≤ 2 ^ r ↔ s ≤ r ∧ k < 2 ^ (r - s) := by
+  constructor
+  · intro h
+    have hs : s ≤ r := (Nat.pow_le_pow_iff_right (by norm_num)).1
+      ((Nat.le_mul_of_pos_left _ (Nat.succ_pos k)).trans h)
+    refine ⟨hs, Nat.lt_of_succ_le (Nat.le_of_mul_le_mul_right ?_ (Nat.two_pow_pos s))⟩
+    rwa [← pow_add, Nat.sub_add_cancel hs]
+  · rintro ⟨hs, hk⟩
+    calc (k + 1) * 2 ^ s ≤ 2 ^ (r - s) * 2 ^ s := Nat.mul_le_mul_right _ hk
+      _ = 2 ^ r := by rw [← pow_add, Nat.sub_add_cancel hs]
+
+variable (p) in
+/-- The value energy of interval I on the ball of radius 2^j. -/
+noncomputable def eVal (hn : 0 < n) (F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ) {r : ℕ} (I : DyIdx r) (j : ℕ)
+    (ω : Ω) : ℝ≥0∞ :=
+  ∫⁻ u, ‖dispE hn F I.1 I.2 ω u‖ₑ ^ (p : ℝ) ∂(volume : Measure (EuclideanSpace ℝ (Fin n)))[|closedBall 0 (2 ^ j)]
+
+variable (p) in
+/-- The increment energy of interval I on the ball of radius 2^j. -/
+noncomputable def eInc (hn : 0 < n) (F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ) {r : ℕ} (I : DyIdx r) (j : ℕ)
+    (ω : Ω) : ℝ≥0∞ :=
+  ∫⁻ z, holdQ (dispE hn F I.1 I.2 ω) z ^ (p : ℝ)
+    ∂((volume : Measure (EuclideanSpace ℝ (Fin n)))[|closedBall 0 (2 ^ j)]).prod
+      ((volume : Measure (EuclideanSpace ℝ (Fin n)))[|closedBall 0 (2 ^ j)])
+
+variable (n p) in
+/-- The chaining coefficient 16 h^(-3/8) R^(2n/p - 1/16) of level s and radius R = 2^j. -/
+noncomputable def chainC (r s j : ℕ) : ℝ :=
+  16 * Sewing.hl r s ^ (-(3 / 8 : ℝ)) * ((2 : ℝ) ^ j) ^ (2 * ((n : ℝ) / p) - 1 / 16)
+
+variable (p) in
+/-- K^p: the energies summed over intervals and radii with weights 2^(p-1) chainC^p. -/
+noncomputable def chainKp (hn : 0 < n) (F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ) (r : ℕ) (ω : Ω) : ℝ≥0∞ :=
+  ∑ I : DyIdx r, ∑' j, ENNReal.ofReal (2 ^ ((p : ℝ) - 1) * chainC n p r I.1 j ^ (p : ℝ))
+    * (eVal p hn F I j ω + eInc p hn F I j ω)
+
+/-- One chaining term is at most K = (K^p)^(1/p). -/
+lemma chainC_mul_le (hn : 0 < n) (hp : 1 ≤ p) (F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ) {r : ℕ} (I : DyIdx r)
+    (j : ℕ) (ω : Ω) (hV : eVal p hn F I j ω ≠ ⊤) (hA : eInc p hn F I j ω ≠ ⊤) (hK : chainKp p hn F r ω ≠ ⊤) :
+    chainC n p r I.1 j * ((eVal p hn F I j ω).toReal ^ (1 / p : ℝ) + (eInc p hn F I j ω).toReal ^ (1 / p : ℝ))
+      ≤ (chainKp p hn F r ω ^ (1 / p : ℝ)).toReal := by
+  have hc : 0 ≤ chainC n p r I.1 j := by unfold chainC Sewing.hl; positivity
+  have hp0 : (0 : ℝ) < p := by exact_mod_cast hp
+  have hp1 : (1 : ℝ) ≤ p := by exact_mod_cast hp
+  set X := ENNReal.ofReal (chainC n p r I.1 j) * (eVal p hn F I j ω ^ (1 / p : ℝ) + eInc p hn F I j ω ^ (1 / p : ℝ))
+  have hX : X ≤ chainKp p hn F r ω ^ (1 / p : ℝ) := by
+    rw [← rpow_inv_pow hp X]
+    gcongr
+    calc X ^ (p : ℝ) ≤ ENNReal.ofReal (chainC n p r I.1 j) ^ (p : ℝ)
+          * (2 ^ ((p : ℝ) - 1) * (eVal p hn F I j ω + eInc p hn F I j ω)) := by
+          rw [ENNReal.mul_rpow_of_nonneg _ _ hp0.le]
+          gcongr
+          refine (ENNReal.rpow_add_le_mul_rpow_add_rpow _ _ hp1).trans_eq ?_
+          rw [← ENNReal.rpow_mul, ← ENNReal.rpow_mul, one_div_mul_cancel hp0.ne', ENNReal.rpow_one,
+            ENNReal.rpow_one]
+      _ = ENNReal.ofReal (2 ^ ((p : ℝ) - 1) * chainC n p r I.1 j ^ (p : ℝ))
+          * (eVal p hn F I j ω + eInc p hn F I j ω) := by
+          rw [ENNReal.ofReal_mul (by positivity), ← ENNReal.ofReal_rpow_of_nonneg hc hp0.le,
+            ← ENNReal.ofReal_rpow_of_nonneg (by norm_num) (by linarith), ENNReal.ofReal_ofNat]
+          ring
+      _ ≤ chainKp p hn F r ω := by
+          unfold chainKp
+          refine le_trans ?_ (Finset.single_le_sum (fun I _ => zero_le) (Finset.mem_univ I))
+          exact ENNReal.le_tsum (f := fun j => ENNReal.ofReal (2 ^ ((p : ℝ) - 1) * chainC n p r I.1 j ^ (p : ℝ))
+            * (eVal p hn F I j ω + eInc p hn F I j ω)) j
+  have hfin : chainKp p hn F r ω ^ (1 / p : ℝ) ≠ ⊤ := ENNReal.rpow_ne_top_of_nonneg (by positivity) hK
+  refine (ENNReal.toReal_mono hfin hX).trans_eq' ?_
+  rw [ENNReal.toReal_mul, ENNReal.toReal_ofReal hc, ENNReal.toReal_add
+    (ENNReal.rpow_ne_top_of_nonneg (by positivity) hV) (ENNReal.rpow_ne_top_of_nonneg (by positivity) hA),
+    ← ENNReal.toReal_rpow, ← ENNReal.toReal_rpow]
+
+/-- The chaining coefficient converts the ball bound 13 (2R)^(2n/p) X into the weights of `DyadicHolder`
+    (R ≤ 2m, 33 n ≤ p). -/
+lemma ball_to_dyadic (hp : 33 * n ≤ p) {r s j : ℕ} (hs : s ≤ r) {m X K : ℝ} (hm : 1 ≤ m)
+    (hR : (2 : ℝ) ^ j ≤ 2 * m) (hX : 0 ≤ X) (hK : chainC n p r s j * X ≤ K) :
+    13 * (2 * (2 : ℝ) ^ j) ^ (2 * ((n : ℝ) / p)) * X ≤ K * Sewing.hl r s ^ (3 / 8 : ℝ) * m ^ (1 / 16 : ℝ) := by
+  have hh : 0 < Sewing.hl r s := by unfold Sewing.hl; positivity
+  have hR0 : (0 : ℝ) < 2 ^ j := by positivity
+  have hb : 2 * ((n : ℝ) / p) ≤ 1 / 16 := by
+    rcases Nat.eq_zero_or_pos p with h | h
+    · simp [h]
+    rw [mul_div_assoc', div_le_div_iff₀ (by positivity) (by norm_num)]
+    have : (33 * n : ℝ) ≤ p := by exact_mod_cast hp
+    linarith
+  set A := ((2 : ℝ) ^ j) ^ (2 * ((n : ℝ) / p))
+  set Q := (2 : ℝ) ^ (1 / 16 : ℝ)
+  have hA : 0 < A := by positivity
+  have hP : (2 : ℝ) ^ (2 * ((n : ℝ) / p)) ≤ Q := Real.rpow_le_rpow_of_exponent_le (by norm_num) hb
+  have hRm : ((2 : ℝ) ^ j) ^ (1 / 16 : ℝ) ≤ Q * m ^ (1 / 16 : ℝ) := by
+    rw [← Real.mul_rpow (by norm_num) (by linarith)]
+    exact Real.rpow_le_rpow hR0.le hR (by norm_num)
+  have hQ : Q * Q ≤ 16 / 13 := by
+    rw [← Real.rpow_add (by norm_num), show (1 / 16 + 1 / 16 : ℝ) = 8⁻¹ by norm_num,
+      Real.rpow_inv_le_iff_of_pos (by norm_num) (by norm_num) (by norm_num)]
+    norm_num
+  have hkey : 13 * (2 * (2 : ℝ) ^ j) ^ (2 * ((n : ℝ) / p))
+      ≤ chainC n p r s j * Sewing.hl r s ^ (3 / 8 : ℝ) * m ^ (1 / 16 : ℝ) := by
+    have hcancel : Sewing.hl r s ^ (-(3 / 8 : ℝ)) * Sewing.hl r s ^ (3 / 8 : ℝ) = 1 := by
+      rw [Real.rpow_neg hh.le, inv_mul_cancel₀ (by positivity)]
+    have hRm0 : 0 < ((2 : ℝ) ^ j) ^ (1 / 16 : ℝ) := by positivity
+    have hM0 : 0 < m ^ (1 / 16 : ℝ) := by positivity
+    rw [chainC, show 16 * Sewing.hl r s ^ (-(3 / 8 : ℝ)) * ((2 : ℝ) ^ j) ^ (2 * ((n : ℝ) / p) - 1 / 16)
+        * Sewing.hl r s ^ (3 / 8 : ℝ) * m ^ (1 / 16 : ℝ)
+        = 16 * (Sewing.hl r s ^ (-(3 / 8 : ℝ)) * Sewing.hl r s ^ (3 / 8 : ℝ)) * (A * m ^ (1 / 16 : ℝ)
+          / ((2 : ℝ) ^ j) ^ (1 / 16 : ℝ)) by rw [Real.rpow_sub hR0]; ring,
+      hcancel, Real.mul_rpow (by norm_num) hR0.le, mul_one]
+    have h1 : 13 * ((2 : ℝ) ^ (2 * ((n : ℝ) / p)) * A) * ((2 : ℝ) ^ j) ^ (1 / 16 : ℝ)
+        ≤ 13 * (Q * A) * (Q * m ^ (1 / 16 : ℝ)) := by gcongr
+    have h2 : 13 * ((2 : ℝ) ^ (2 * ((n : ℝ) / p)) * A) * ((2 : ℝ) ^ j) ^ (1 / 16 : ℝ)
+        ≤ 16 * (A * m ^ (1 / 16 : ℝ)) := by
+      nlinarith [mul_le_mul_of_nonneg_right hQ (mul_nonneg hA.le hM0.le)]
+    exact ((le_div_iff₀ hRm0).2 h2).trans_eq (mul_div_assoc _ _ _)
+  calc 13 * (2 * (2 : ℝ) ^ j) ^ (2 * ((n : ℝ) / p)) * X
+      ≤ chainC n p r s j * Sewing.hl r s ^ (3 / 8 : ℝ) * m ^ (1 / 16 : ℝ) * X := by gcongr
+    _ = chainC n p r s j * X * (Sewing.hl r s ^ (3 / 8 : ℝ) * m ^ (1 / 16 : ℝ)) := by ring
+    _ ≤ K * (Sewing.hl r s ^ (3 / 8 : ℝ) * m ^ (1 / 16 : ℝ)) := by gcongr
+    _ = _ := by ring
+
+end Chain
 
 end TensorEngine.Rules.TrainedDeep
