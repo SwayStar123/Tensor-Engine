@@ -1,0 +1,242 @@
+**Proved.** On an abstract `Ω N`, HORTH follows from sign invariance of the joint initialization law under negating the entries of `Zb l`, with `X0` held fixed. The flip acts on the **law of the initialization data**. The proof needs no map on `Ω N` and uses no training quantities. For the trained α = ½ theorem, I recommend a single product-law premise for `(X0, all init coordinates)`. It supplies HORTH, the block law for HDEPTH, and the Gaussian marginals for the event tail bound. It also supplies all five readout fields of `PNBase0`.
+
+**Proved — scope and verification.** The proof below is for `origin/cl-initholder-verify` at `cc45468ea14e1a32073e863471df92bc1832693b`. I checked the Mathlib declarations against the local source at the branch manifest’s pin, `d13f23b723b8a846827a245b89c10fc7d3f11612`. The new Lean signatures and proof steps are proposed source. They were not elaborated. I made no file edits and ran no tests, builds, derivations, or training.
+
+## 1. Statements for the lead
+
+**Proved — coordinate definitions.** Work in `TensorEngine.Rules.TrainedDeep` with `open MeasureTheory ProbabilityTheory Finset` and `open TensorEngine.Rules Exp Trained Trained.Witness`. The input is the first component of the draw. This lets the flip be the product of the identity and a coordinate sign change. The middle summand reuses `BlkIdx` and `blocks` verbatim.
+
+```lean
+variable {Ω : ℝ → Type} {d0 n m d3 : ℝ → ℕ}
+
+abbrev PNInitIdx (L d0 n m d3 : ℕ) :=
+  (Fin n × Fin d0) ⊕ (BlkIdx L n m ⊕ (Fin d3 × Fin n))
+
+abbrev PNInitCoord (L d0 n m d3 : ℕ) :=
+  (Fin d0 → ℝ) × (PNInitIdx L d0 n m d3 → ℝ)
+
+def pnInitZ (Lb : ℝ → ℕ)
+    (Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ)
+    (Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ)
+    (Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ)
+    (Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ)
+    (N : ℝ) (ω : Ω N) : PNInitIdx (Lb N) (d0 N) (n N) (m N) (d3 N) → ℝ
+  | .inl (i, j) => Ze N i j ω
+  | .inr (.inl c) => blocks Za Zb (Lb N) N ω c
+  | .inr (.inr (i, j)) => Zo N i j ω
+
+def pnInitDraw (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ)
+    (Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ)
+    (Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ)
+    (Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ)
+    (Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ)
+    (N : ℝ) (ω : Ω N) : PNInitCoord (Lb N) (d0 N) (n N) (m N) (d3 N) :=
+  (M.X0 N ω, pnInitZ Lb Ze Za Zb Zo N ω)
+
+def pnIsBCoord {L d0 n m d3 : ℕ} (l : ℕ) :
+    PNInitIdx L d0 n m d3 → Prop
+  | .inr (.inl (.inr c)) => c.1.val = l
+  | _ => False
+
+noncomputable def pnFlipB (L d0 n m d3 l : ℕ) :
+    PNInitCoord L d0 n m d3 ≃ᵐ PNInitCoord L d0 n m d3 := by
+  classical
+  exact (MeasurableEquiv.refl (Fin d0 → ℝ)).prodCongr
+    (MeasurableEquiv.piCongrRight
+      (fun q : PNInitIdx L d0 n m d3 =>
+        if pnIsBCoord l q then MeasurableEquiv.neg ℝ else MeasurableEquiv.refl ℝ))
+```
+
+**Proved — standalone HORTH.** This is premise (c). The law can be arbitrary apart from the specified invariance. `AEMeasurable` suffices for the pushforward. In particular, ordinary measurability of `X0` and of all active `Z` entries suffices by `Measurable.prodMk` and `measurable_pi_iff`. The standalone statement works for every real `N` and for any value of `M.eps` in Lean’s totalized real arithmetic. It needs no scale, size, Adam, or probability-measure hypothesis.
+
+```lean
+variable [∀ N, MeasureSpace (Ω N)]
+
+theorem horth_of_gauss
+    {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ}
+    {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ}
+    {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ}
+    {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ}
+    {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ}
+    (hg : PNIsGauss M Lb Ze Za Zb Zo)
+    (hV : ∀ N, AEMeasurable (pnInitDraw M Lb Ze Za Zb Zo N) volume)
+    (hflip : ∀ N, ∀ l < Lb N,
+      Measure.map (pnFlipB (Lb N) (d0 N) (n N) (m N) (d3 N) l)
+        (Measure.map (pnInitDraw M Lb Ze Za Zb Zo N) volume) =
+      Measure.map (pnInitDraw M Lb Ze Za Zb Zo N) volume) :
+    ∀ N, ∀ l < Lb N,
+      ∫ ω, (PNEvent Lb Ze Za Zb Zo N).indicator
+        (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0
+```
+
+**Proved — recommended assembled statement.** `hjoint` is premise (a) in one `HasLaw`, using the actual input marginal. A deterministic input is included. `hmZ` is equivalent to the old four families of pointwise measurability hypotheses for the active Gaussian entries. `PNMeas.hX` already provides a.e. strong measurability of `X0`, so a second input-measurability binder is unnecessary. The theorem carries the existing structural ray premise `hr` and probability-space instances.
+
+```lean
+variable [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+variable {A : Finset String} {r : String → ℝ}
+
+theorem prenorm_trained_half_gauss_full
+    (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ}
+    (H0 : PNBase0 M Lb A r muHalf (PreNorm.depth (-1/2)))
+    {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ}
+    {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ}
+    {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ}
+    {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ}
+    (hg : PNIsGauss M Lb Ze Za Zb Zo)
+    (hmeas : PNMeas M)
+    (hmZ : ∀ N, Measurable (pnInitZ Lb Ze Za Zb Zo N))
+    (hjoint : ∀ N,
+      HasLaw (pnInitDraw M Lb Ze Za Zb Zo N)
+        ((Measure.map (M.X0 N) volume).prod
+          (gaussPi (PNInitIdx (Lb N) (d0 N) (n N) (m N) (d3 N)))) volume) :
+    (∀ i (hi : i < PreNorm.valsHalf.length),
+      ChangeR A r (M.q (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.valsHalf[i]) ∧
+    (∀ N : ℝ, volume (PNEvent Lb Ze Za Zb Zo N)ᶜ ≤
+      ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n N))
+      + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
+      + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N)))
+```
+
+## 2. Proof of `horth_of_gauss`
+
+**Proved — factorization.** Fix `N`. Write \(L=L_b(N)\), \(C=\texttt{PNInitCoord}\), and \(V=\texttt{pnInitDraw}\) at this width. The following definitions give the coordinate versions of `xs` and `b` directly from the canonical maps already in `InitLaw.lean`.
+
+```lean
+noncomputable def pnCoordXs (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ)
+    (N : ℝ) (v : PNInitCoord (Lb N) (d0 N) (n N) (m N) (d3 N))
+    (j : ℕ) : Fin (n N) → ℝ :=
+  Nat.rec (motive := fun _ => Fin (n N) → ℝ)
+    (Ops.linear (M.We.kf N) (fun i k => M.We.sd N * v.2 (.inl (i, k))) v.1)
+    (fun k x => M.Fcan N (Lb N) (fun c => v.2 (.inr (.inl c))) k x) j
+
+noncomputable def pnCoordB (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ)
+    (N : ℝ) (v : PNInitCoord (Lb N) (d0 N) (n N) (m N) (d3 N))
+    (l : Fin (Lb N)) : Fin (n N) → ℝ :=
+  M.cU N (fun c => v.2 (.inr (.inl c))) l (pnCoordXs M Lb N v l)
+
+def pnCoordEvent (L d0 n m d3 : ℕ) : Set (PNInitCoord L d0 n m d3) :=
+  PNEvent (Ω := fun _ => PNInitCoord L d0 n m d3)
+    (d0 := fun _ => d0) (n := fun _ => n) (m := fun _ => m) (d3 := fun _ => d3)
+    (fun _ => L)
+    (fun _ i j v => v.2 (.inl (i, j)))
+    (fun l _ i j v =>
+      if hl : l < L then v.2 (.inr (.inl (eA ⟨l, hl⟩ (i, j)))) else 0)
+    (fun l _ i j v =>
+      if hl : l < L then v.2 (.inr (.inl (eB ⟨l, hl⟩ (i, j)))) else 0)
+    (fun _ i j v => v.2 (.inr (.inr (i, j))))
+    0
+```
+
+**Proved — factorization lemma.** With exactly the `{M}`, `{Lb}`, `{Ze}`, `{Za}`, `{Zb}`, `{Zo}`, and `hg` binders of `horth_of_gauss`, the conclusion of `pnCoord_factor` is:
+
+```lean
+    ∀ (N : ℝ) (ω : Ω N),
+      (∀ j ≤ Lb N, M.xs N ω j =
+        pnCoordXs M Lb N (pnInitDraw M Lb Ze Za Zb Zo N ω) j) ∧
+      (∀ l : Fin (Lb N), M.b N ω l =
+        pnCoordB M Lb N (pnInitDraw M Lb Ze Za Zb Zo N ω) l) ∧
+      (ω ∈ PNEvent Lb Ze Za Zb Zo N ↔
+        pnInitDraw M Lb Ze Za Zb Zo N ω ∈
+          pnCoordEvent (Lb N) (d0 N) (n N) (m N) (d3 N))
+```
+
+1. **Proved.** At `j = 0`, unfold `PNNet.xs`, `state`, `emb`, and `linAt`. The embedding component of `hg` gives equality of the init matrices by two `funext`s. At `j + 1 ≤ Lb N`, `PNNet.xs_succ` is `M.Fi N ω j (M.xs N ω j)`. Since `j < Lb N`, identify `Fi` with `Fpad` at that index and rewrite with `Fpad_eq_Fcan`. Apply the induction hypothesis. This proof uses only the first component of `state`. `Net.lean:79–89,107–139`, `Flow.lean:59–64`, `InitLaw.lean:173–188`.
+2. **Proved.** For `b`, first rewrite `xs` by the induction result. Unfold `b`, `bb`, `bh`, `ba`, `bu`, and `linAt`. The two block components of `hg` identify `W0'` with `cA` and `cB` at `l`. Reuse the entrywise equalities in `Fpad_eq_Fcan`. This proves the branch equality even when `M.kres N = 0`. `Net.lean:94–128`, `InitLaw.lean:91–107,178–187`.
+3. **Proved.** For the event, apply `mem_pnEvent` on both sides. A coordinate read on `V ω` is the original matrix entry by `pnInitZ`, `blocks`, `eA`, and `eB`. Use `dif_pos` for each active layer, then unfold `Trained.GaussEv`. The dummy width `0` in `pnCoordEvent` just selects the constant families in this definition. `Gauss.lean:34–45`, `InitLaw.lean:63–74,168–171`, `TrainedRules/Gauss.lean:27–28`.
+
+**Proved — measurability.** Let \(D\) be `pnCoordEvent`, let \(F(v)=\texttt{crossN}\,(x_l^c(v))\,(b_l^c(v))\), and let \(G=D.\texttt{indicator}\,F\). `measurableSet_pnEvent` gives `MeasurableSet D` on the constant families above using `measurable_pi_apply`, `measurable_snd`, and the constant branch for unused indices. With `0 < M.eps`, the existing `cont_Fcan`, `cont_cH`, `cont_linear`, `cont_rmsnorm`, and `cont_reluV` give continuity of the canonical maps and the `Nat.rec` by induction. The existing proof of `cont_Fcan` already contains the continuity proof for `cU`. For `crossN`, use the same `unfold crossN; fun_prop` proof as `ThmHalf.lean:381–382`. For the standalone signature without `heps`, import `TensorEngine.OpsReal.ConvexRead` and use `Ops.measurable_rmsnorm` with `measurable_pi_iff` in the same induction. A linear evaluation is continuous in its pair of arguments by `cont_linear` and can be composed with a measurable pair. `Measurable.indicator` and `Measurable.aestronglyMeasurable` finish. `Meas.lean:24–48`, `InitLaw.lean:125–140`, `Gauss.lean:68–98`, `OpsReal/ConvexRead.lean:58–62`.
+
+**Proved — parity.** For \(\tau=\texttt{pnFlipB}\,L\,d_0\,n\,m\,d_3\,l\), the embedding is fixed. Every canonical update with index `j < l` is fixed by `Fcan_congr`, since the flipped coordinate has `rank = 2*l + 1` and the reads for update `j` have `rank < 2*j + 2`. Thus `pnCoordXs ... v l` is fixed. `cH_congr` fixes `cH` at `l`, since it reads `cA` and the incoming stream. In `cU`, the matrix `cB` is negated by `mul_neg` and the entries of `pnFlipB`. Apply `linear_neg_mat_gen` and then `crossN_neg_gen`. `mem_pnEvent` reduces event invariance to the single flipped matrix. Its action on each test vector is negated, and `neg_mul`, `Finset.sum_neg_distrib`, and `neg_sq` preserve the defining inequality. `Witness4.lean:96–119` is the exact proof pattern, with its domain generalized from `Om N`. Therefore \(G(\tau v)=-G(v)\) everywhere. `InitLaw.lean:20–29,142–160`, `Sym.lean:118–126`.
+
+**Proved — change of measure and cancellation.** Put `ν := Measure.map V volume`. By `hflip`, `⟨τ.measurable, hflip N l hl⟩` proves `MeasurePreserving τ ν ν`. The factorization above gives the original integrand as `G ∘ V` pointwise. `(hasLaw_map (hV N)).integral_comp hG.aestronglyMeasurable` moves the integral to `ν`. `HasLaw.integral_comp` takes `AEStronglyMeasurable G ν` and gives the desired orientation. `integral_map` takes the same condition relative to `Measure.map V volume` and gives the reverse orientation.
+
+On the coordinate space one can install `letI : MeasureSpace C := { toMeasurableSpace := ‹MeasurableSpace C›, volume := ν }` locally and apply `integral_ind_odd D τ hτ hD F hF`. The following explicit-measure version is also reusable by other init proofs and avoids installing a local instance.
+
+```lean
+theorem integral_comp_eq_zero_of_odd_law
+    {α β : Type*} [MeasurableSpace α] [MeasurableSpace β]
+    {μ : Measure α} {ν : Measure β} {V : α → β}
+    (hV : HasLaw V ν μ) (τ : β ≃ᵐ β)
+    (hτ : MeasurePreserving τ ν ν) {G : β → ℝ}
+    (hG : AEStronglyMeasurable G ν)
+    (hodd : ∀ v, G (τ v) = -G v) :
+    ∫ ω, G (V ω) ∂μ = 0 := by
+  have h₁ := hτ.integral_comp' G
+  have h₂ : (∫ v, G (τ v) ∂ν) = -(∫ v, G v ∂ν) := by
+    simp only [hodd, integral_neg]
+  calc
+    _ = ∫ v, G v ∂ν := hV.integral_comp hG
+    _ = 0 := by linarith [h₁.symm.trans h₂]
+```
+
+**Proved — integrability.** The HORTH equality uses the total Bochner integral. `integral_comp'` for a measure-preserving measurable equivalence and `integral_neg` require no integrability hypothesis. In the trained setting the truncated integrand is genuinely integrable. At each fixed width the op-norm event bounds every matrix, the input bound controls the embedding, and the finite base-point recursion bounds `xs` and `b` on the event. Apply `abs_crossN_le` and `integrable_ind`. The existing α = ½ proof already does this before distributing the integral over the stream-energy recursion. `Sym.lean:128–141`, `ThmHalf.lean:40,363–422`, pinned `Mathlib/Probability/HasLaw.lean:171–175`, `Mathlib/MeasureTheory/Integral/Bochner/Basic.lean:256,1076,1110–1117`.
+
+## 3. Law strength, counterexamples, and assembly
+
+**Proved — (a) and (b) imply (c).** For (a), let \(\gamma=\texttt{gaussPi}\) on `PNInitIdx` and \(\nu_X=\operatorname{map}(X_0,\mathrm{volume})\). If starting with independence and the law of `pnInitZ`, apply `IndepFun.hasLaw_prod` to `hasLaw_map` of `X0` and the Gaussian vector law. The underlying equality is `indepFun_iff_map_prod_eq_prod_map_map`, whose measurability arguments are a.e. measurability. `indepFun_const_left` handles deterministic input. On \(\gamma\), use `measurePreserving_pi` with identity or negation at each coordinate. For negation, `gaussianReal_map_neg` followed by `simp` gives the scalar map equality. `MeasurePreserving.id` handles the other coordinates. `MeasurePreserving.prod` extends the flip by the identity on the input factor. This is `Witness4.lean:25–57` with the extra input factor. Its `measurePreserving_pi` proof uses `Measure.pi_map_pi` internally, so the lead can avoid constructing the mapped scalar `SigmaFinite` instances explicitly.
+
+For (b), apply the same product-law lemma to the grouped pair `((Ze, Zo, X0), blocks ...)`, using symmetry of `IndepFun` if needed. The product flip acts only on the block factor, and the same proof gives HORTH. To use `horth_of_gauss` as stated, pack that grouped pair into `pnInitDraw`. The packing commutes with the flips, so `Measure.map_map` transports the invariance. This argument allows arbitrary dependence *within* `(Ze, Zo, X0)`. Pinned `Mathlib/Probability/HasLaw.lean:243–253`, `Mathlib/Probability/Independence/Basic.lean:703–713,769–777`, `Mathlib/Probability/Distributions/Gaussian/Real.lean:360`, `Mathlib/MeasureTheory/Constructions/Pi.lean:385–399,907–918`, `Mathlib/MeasureTheory/Measure/Prod.lean:897–902`.
+
+**Proved — how weak the law can be.** Full joint sign symmetry is sufficient and strictly weaker than independence. For example, with all matrix coordinates iid, an input depending on \(|Z_{b,0,0,0}|\) is compatible with every whole-matrix \(B\)-flip. For a measurable involution \(S\) and a probability law \(\lambda\), invariance under \(S\) is equivalent to annihilating **every bounded measurable odd function**. Necessity follows by testing \(1_A-1_A\circ S\) for every measurable \(A\), and sufficiency is the odd-integral proof. This characterizes the law assumption for a reusable cancellation theorem. For HORTH alone, only the sign symmetry of the joint law of `(x_l, h_l, 1_E, Zb_l)` under negation of its last component is needed. With an integrable cross term and bounded truncated matrix entries, even the truncated conditional first moment \(\mathbb E[1_E Z_{b,l}\mid x_l,h_l]=0\) suffices. Neither symmetry nor independence is necessary for the single scalar expectation to vanish. For example, in the scalar one-block model below, taking \(X_0=\operatorname{sgn}B\) violates the full \(B\)-flip law. The simultaneous flip of \(U\) and \(A\) still cancels the integrand because it negates \(x\), fixes the hidden ReLU output, and fixes the event.
+
+**Proved — dropping the joint-law protection can break HORTH.** Take one scalar block, unit matrix scales and multipliers, \(\varepsilon=1\), and zero training changes. Write \(U,A,B,O\) for `Ze`, `Za 0`, `Zb 0`, and `Zo`. The scalar event is \(|U|,|A|,|B|,|O|\le t\) with \(t=8\sqrt2\). The cross term is \(xB[A x/\sqrt{1+x^2}]_+\), where \(x=U X_0\).
+
+| Hypotheses kept | Counterexample |
+|---|---|
+| **Proved.** All four init variables jointly iid standard Gaussian and the input bounded and measurable. | Set \(X_0=\operatorname{sgn}U\,\operatorname{sgn}B\). Then \(xB=|U||B|\), so the truncated integrand is nonnegative and strictly positive on a positive-probability subset. In this example \(X_0\) is even marginally independent of the blocks as a group, since the independent fair sign of \(U\) masks the sign of \(B\). It is the joint coupling with the embedding and blocks that matters. |
+| **Proved.** Deterministic input, product block law, all per-matrix Gaussian laws, independent readout. | Set \(X_0=1\), \(U=B\), and take \(A,B,O\) independent standard Gaussian. The event is still the stated event, and \(xB=B^2\) yields the same strict positivity. |
+| **Proved.** Deterministic input and jointly iid \(U,A,B\), with a standard Gaussian marginal for \(O\). | Let \(S=\operatorname{sgn}(UB)\), take an independent uniform \(R\in(0,1)\) and independent fair sign \(\xi\), and put \(O=\xi Q((R+1_{\{S=-1\}})/2)\), where \(Q\) is the quantile of the absolute standard Gaussian. The quantile argument is uniform, so \(O\) has the required marginal. For \(S=1\), \(|O|\) is below the median and the readout test always passes. For \(S=-1\), the readout test excludes some draws with strictly negative cross term. Before that test, the integral vanishes by the \(B\)-flip. After it, the integral is strictly positive. |
+
+**Proved.** The integrands in all three counterexamples are bounded on the event. The first two examples also satisfy the readout independence in `PNBase0`, since `O` is independent of the whole incoming computation. They can be made constant families over `N` with zero ray rates and zero Adam steps in value. The third example shows why the readout event must be accounted for even though the readout matrix is absent from `xs` and `b`. Thus the old block law and per-matrix premises do not imply HORTH. Either (c) or a joint independence condition that implies it is the appropriate repair.
+
+**Proved — how to close the assembled theorem.**
+
+1. Use `(hjoint N).aemeasurable` for `hV` and the product flip above for `hflip`. Apply `horth_of_gauss`. This handles **all** `N`, including `N < 1`; the block law for `PNInitHolder` is used only on `1 ≤ N`.
+2. Project the joint law with `measurePreserving_snd` and `HasLaw.fun_comp` to obtain the law of `pnInitZ`. The input marginal is a probability measure by `(Measure.isProbabilityMeasure_map_iff (hmeas.hX N).aemeasurable).2 inferInstance`. For each injection \(e:J\to\texttt{PNInitIdx}\), use `gaussPi_map_restrict` and `measurable_pi_iff` to make the restriction a measure-preserving map, then compose with the vector law using `MeasurePreserving.hasLaw_fun_comp`. The injection for `hlaw` is `fun c => .inr (.inl c)`. The injections for the four matrix types are `.inl`, `.inr ∘ .inl ∘ eA ⟨l, hl⟩`, `.inr ∘ .inl ∘ eB ⟨l, hl⟩`, and `.inr ∘ .inr`. Use `eA_inj` and `eB_inj`. `Witness7.blocks_hasLaw` is a branch example of this restriction argument. `InitLaw.lean:63–74,194–199`, `Witness7.lean:17–29`.
+3. From each matrix-vector law, get the scalar `HasLaw`s by composing with evaluation, using `measurePreserving_eval` or `Trained.Witness.hasLaw_coord`. Get its `iIndepFun` via `(iIndepFun_iff_hasLaw_pi_pi hentry).2 hmatrix`. `hmZ` composed with each coordinate evaluation supplies the pointwise measurable entries required by `measurableSet_pnEvent`. Delete all eight per-matrix law and independence binders and the old `hlaw` binder from the public wrapper. `TrainedRules/WitnessSpace.lean:25–33`, pinned `Mathlib/Probability/HasLaw.lean:120–131,264–272`.
+4. Apply `prenorm_trained_half_gauss_natural` with these facts and HORTH, or use its two-line assembly. `pnHop_of_gauss` supplies the event’s op-norm bound. `pnInitHolder_of_blockLaw` supplies the input to `hdepth_of_flow` through `prenorm_trained_half_gauss`. `measure_pnEvent_compl` supplies the tail. The generated identity adds `PreNorm.evaluates_half` by the existing `.imp_left` proof. `Gauss.lean:48–65,100–142`, `InitHolderGauss.lean:517–561,585–644`, `Proofs/TrainedDeep.lean:79–83`.
+
+**Proved — weaker assembled option.** If allowing input dependence is important, use `HasLaw pnInitZ (gaussPi _) volume` and the `hflip` of `horth_of_gauss` as a single conjunctive law premise. The projections for HDEPTH and the tail are unchanged, and sign symmetry now allows the input to depend on even functions of the blocks. A further weakening separates the block product law on `N ≥ 1`, the per-matrix product marginals at all `N`, and (c). Even those marginal hypotheses can be replaced by the actual event-tail bound when it is available separately. Premise (c) alone cannot give the stated tail bound or the block product law. For instance, in the scalar example, deterministic \(U=100\) and \(A=B=O=0\) satisfy every \(B\)-flip invariance, while the event is empty and the claimed tail bound is less than one.
+
+**Heuristic — Lean proof sizes.** These are estimates in proof lines, excluding signatures and imports. The Mathlib names used above were found at the pin. The elaboration-sensitive parts are finite-index coercions, sum-constructor simplification, and the `MeasureSpace` instance if using `integral_ind_odd` directly.
+
+| Piece | Estimated lines |
+|---|---:|
+| `pnCoord_factor`, including the event | 35–55 |
+| Measurability of the canonical stream, branch, and indicator without `heps` | 25–40 |
+| Stream, branch, and event parity | 30–45 |
+| Generic change-of-measure cancellation and HORTH call | 15–25 |
+| Gaussian product flip | 15–25 |
+| Restriction helper, four matrix marginal producers, trained wrapper | 40–65 |
+| Optional `PNBase0` readout producer below | 30–50 |
+
+## 4. Readout fields and engine claim
+
+**Proved — all five readout fields follow under the full product law.** With `hg`, `hjoint`, and the indicated measurability, `hWo2`, `horthO`, `hsdO`, `hindO`, and `hfm` are redundant as independent hypotheses.
+
+- **Proved.** For `hWo2`, transport `Trained.Witness.memLp_coord` under the `pnInitZ` law with `HasLaw.memLp_comp` and apply `MemLp.const_mul` by `M.Wo.sd N`. For `horthO` and `hsdO`, use `Trained.Witness.integral_coord_mul` at distinct readout indices and `integral_coord_sq` at a single index. Transport their measurable integrands by `HasLaw.integral_comp` and pull out the deterministic factor \((M.Wo.sd\,N)^2\) using `integral_const_mul`. `Hyp.lean:102–104`, `TrainedRules/WitnessSpace.lean:35–56`.
+- **Proved.** For `hindO`, reindex the finite sum to `(embedding ⊕ blocks) ⊕ readout` using `measurePreserving_piCongrLeft`, then split with `measurePreserving_sumPiEquivProdPi`. Use `MeasurePreserving.prod` on the input factor and `measurePreserving_prodAssoc` in reverse. The resulting law is a product of `(input, embedding and blocks)` and `readout`. Take the two marginals and use `indepFun_iff_hasLaw_prodMk_prod` backwards. `IndepFun.comp` applies this independence to the scaled readout row and the canonical `Ops.rmsnorm M.eps` of the final stream. The latter depends only on the first factor by `pnCoord_factor` at `j = Lb N`. For `hfm`, compose that same measurable function with the a.e.-measurable joint draw, project at `j`, and use `Measurable.aestronglyMeasurable` on a measurable representative, or `AEMeasurable.aestronglyMeasurable` directly. `Hyp.lean:105–106`, `Net.lean:131–135`, `Witness2.lean:206–222`, pinned `Mathlib/MeasureTheory/Constructions/Pi.lean:731,795–799`, `Mathlib/MeasureTheory/Measure/Prod.lean:1248–1252`, `Mathlib/Probability/Independence/Basic.lean:756–760`.
+
+**Proved — remaining base assumptions.** The wrapper above accepts `PNBase0` intact for compatibility with the consumer. A smaller public base record can keep its fields `pos` through `adam` and construct the five readout fields internally. The readout’s \(L^2\), second-moment, and independence properties then continue to be used in the forward argument as derived facts. Positivity of sizes, their ray scaling, the deterministic scales, \(\varepsilon>0\), the bounded input, and Adam’s step form and learning-rate envelopes are still premises. The block-only law plus (c) need not imply `hindO`, since it can leave dependence of readout on embedding or input. `Hyp.lean:81–106`, `Meas.lean:151–161`.
+
+**Proved — engine scope.** The HORTH integral is used at `ThmHalf.lean:400–422` to cancel the mixed term in the forward residual stream energy. It is the HORTH component of `DEPTH_SUM = DEPTH_COHERENCE.name` in `tensor_engine/claims/core.py:287–288`. The other component, HDEPTH, verifies the untied `PROP` depth reading of `rules.depth_coherence` under the gain-free Gaussian pre-norm hypotheses. `solve.py:7008` emits the broader `Stated` for growing propagated changes. In the Gaussian special case, remove the HORTH conditional from `PRENORM_ADAM_TRAINED_ALPHA_HALF_GAUSS`, replace `_GAUSS_HYPS` by the joint law and measurability, and regenerate the identity at `formal/TensorEngine/Generated/TrainedDeep.lean:227–255`. The general depth-coherence entry still describes stacks for which those premises have not been verified. `tensor_engine/assumptions.py:853–864`, `tensor_engine/rules.py:273–284`, `tensor_engine/claims/trained_deep.py:530–569`.
+
+**Proved — one sentence for the claim.** “For the gain-free pre-norm ReLU stack with jointly iid Gaussian initialization independent of the input, the block law gives HDEPTH and the last-matrix sign flip gives HORTH on `PNEvent` for every Adam history admitted by `PNBase0` and `PNMeas`.”
+
+**Proved — relation to `INIT_STREAM_BRANCH_ORTHOGONALITY`.** The same argument proves zero expected coordinate cross products at each finite width in this pre-norm model. The similarly named `Stated` is attached to the **normalized residual forward lower bound**. Its existing `normalized_residual_forward_lower_flip` proves the expectation-level part given an odd product. The coordinate-law lemma supplies that part for any normalized architecture whose fresh branch has the same parity and whose event has the same invariance. The lower bound itself requires a per-draw small-cross condition. Zero expectation cannot imply that condition, as the scalar Gaussian example with independent input and matrices already has a nonzero cross term of either sign with positive probability. `tensor_engine/assumptions.py:1717–1721`, `tensor_engine/claims/positivity.py:598–607,630–636,1367`, `formal/TensorEngine/Proofs/Positivity.lean:445–456`.
+
+## 5. Further consequences and the limit of the flip
+
+**Proved — finite-width orthogonality and an exact energy identity.** Under the same joint flip laws, with the bounded input and `PNEvent` giving integrability, the flip at \(l\) fixes the embedding and all \(b_j\) for \(j<l\). Therefore every coordinate product \(x_{l,i}b_{l,k}\), \(b_{j,i}b_{l,k}\) for \(j<l\), and \(x_{0,i}b_{l,k}\) has truncated mean zero. The same factorization and cancellation apply to each product. In particular, for every \(p\le L\),
+\[
+\mathbb E[1_E\,\mathrm{ms}(x_p)]
+=\mathbb E[1_E\,\mathrm{ms}(x_0)]
++k_{\rm res}^{\,2}\sum_{j<p}\mathbb E[1_E\,\mathrm{ms}(b_j)].
+\]
+Use `xs_succ`, `ms_add_smul`, and `integral_add` with the integrability bounds already present in `ThmHalf.lean:375–422`. These statements are independent of α. The existing trained α = 1 upper-bound theorem already needs no HORTH. Its natural wrapper can use the same Gaussian marginal and readout producers. `GaussClaims.lean:19–44`.
+
+**Proved — `prenorm_stream_init_part_one` requires a different parity check.** Its “init part” is \(D_l=\texttt{dbW}_l\), the **trained** stream change through an init matrix. `dbW` reads `propSum (M.dh ... l)`, which can depend on the flipped matrix through `ss` or the history. The full Gaussian initialization law cannot supply `BSym` for arbitrary allowed histories. `drawNet_not_bsym` already gives the branch’s formal counterexample. In `stream_init_of_gs`, the needed cancellation is the truncated cross integral of \(\sum_{j<l}D_j\) with \(D_l\). A sufficient replacement for the symmetry binder is an invariant joint law of \((1_E,\sum_{j<l}D_j,D_l)\) under negating its last component. A producer can prove this by factoring the earlier terms and the input to `dbW l` through data fixed in law by the \(B_l\)-flip. The exact prefix cross-integral equality is enough for the consumer, with its existing measurability and pointwise gain bounds. `Sym.lean:44–45,205–225,246–275`, `TrainedStack/StreamProp.lean:43–47,82–86,134–171`, `Witness7.lean` (`drawNet_not_bsym`).
+
+**Proved — the trained cross integral really can be positive.** Take a scalar two-block stack with full iid Gaussian init, \(X_0=1\), positive deterministic gains and branch multiplier, and \(\varepsilon>0\). Use one Adam step with a positive embedding change on the event that the embedding and both blocks’ \(A,B\) entries are positive, and zero change elsewhere. This is realized by a fixed negative embedding gradient on that event and zero gradient elsewhere. Set all other gradients to zero. The grown parts are zero at the first step. On the gate the two base streams are positive, the incoming stream changes are positive, scalar RMSNorm is strictly increasing, and both ReLUs act on positive arguments. In `linChg` and `dbW` this gives \(D_0,D_1>0\). Off the gate both are zero. The gate intersects `PNEvent` in positive probability, hence \(\mathbb E[1_E D_0D_1]>0\). The init-only HORTH proof is valid on this very same model. This establishes the distinction at the exact cross-integral level. `Net.lean:34–39,94–112`, `Hyp.lean:69–76`, `Sym.lean:44–45`.
+
+**Proved — reuse.** `integral_comp_eq_zero_of_odd_law` is the model-independent lemma. Given a measurable carrier of the data, a measure-preserving equivalence of its law, and an odd integrand, it proves the zero Bochner integral on the original space. A symmetric independent block supplies the law-preserving equivalence by `IndepFun.hasLaw_prod` and `MeasurePreserving.prod`. Conditional sign symmetry supplies it directly. Each engine claim then has one model-specific obligation: identify the data its integrand reads and prove the parity, including the parity of any truncation event.

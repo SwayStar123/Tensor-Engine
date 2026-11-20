@@ -1,0 +1,365 @@
+**Proved.** HORTH holds on an arbitrary `Ω N` if the joint law of the input and initialization coordinates is invariant under negating the entire last matrix of block `l`, for each `l < Lb N`. The flip fixes the incoming stream and the operator-norm event and negates the branch. All three assertions hold on the **coordinate space**. No symmetry of the Adam history, or lift of the flip to `Ω N`, is required.
+
+**Proved.** For the public α = ½ theorem, use one `HasLaw` for **all standardized weights together with the input**. Its target is the product of `gaussPi` on the weights and the input’s own law. This gives HORTH, the block law for HDEPTH, every per-matrix premise of the union bound, and all five readout fields of `PNBase0`. The law must hold at **every real `N`** for the branch’s exact HORTH and tail statements. Only the HDEPTH application restricts to `1 ≤ N`.
+
+**Verification status.** These are mathematical proofs and proposed Lean declarations. I checked the branch at `cc45468ea` and the local Mathlib source against the manifest pin `d13f23b723b8a846827a245b89c10fc7d3f11612` (`v4.34.1`). I did not elaborate the proposed declarations, run a build or tests, or edit files. Branch-relative Lean paths below start at `formal/TensorEngine/`.
+
+## 1. The law and the exact theorem statements
+
+**Proved — coordinate representation.** Use the existing `BlkIdx` unchanged. Putting the readout in the first summand makes the later proof of `hindO` a single product split. The following snippets share section variables.
+
+```lean
+open MeasureTheory ProbabilityTheory Finset
+open scoped ENNReal
+
+namespace TensorEngine.Rules.TrainedDeep
+
+open TensorEngine.Rules Exp Trained.Witness
+
+abbrev Entries (Ω : ℝ → Type) (p q : ℝ → ℕ) :=
+  ∀ N : ℝ, Fin (p N) → Fin (q N) → Ω N → ℝ
+
+abbrev InitIdx (d w h o L : ℕ) :=
+  (Fin o × Fin w) ⊕ ((Fin w × Fin d) ⊕ BlkIdx L w h)
+
+abbrev InitDraw (d w h o L : ℕ) :=
+  (InitIdx d w h o L → ℝ) × (Fin d → ℝ)
+
+variable {Ω : ℝ → Type} {d0 n m d3 : ℝ → ℕ}
+
+def initZ (Lb : ℝ → ℕ) (Ze : Entries Ω n d0)
+    (Za : ℕ → Entries Ω m n) (Zb : ℕ → Entries Ω n m)
+    (Zo : Entries Ω d3 n) (N : ℝ) (ω : Ω N) :
+    InitIdx (d0 N) (n N) (m N) (d3 N) (Lb N) → ℝ
+  | .inl q => Zo N q.1 q.2 ω
+  | .inr (.inl q) => Ze N q.1 q.2 ω
+  | .inr (.inr c) => blocks Za Zb (Lb N) N ω c
+
+def initV (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ)
+    (Ze : Entries Ω n d0) (Za : ℕ → Entries Ω m n)
+    (Zb : ℕ → Entries Ω n m) (Zo : Entries Ω d3 n)
+    (N : ℝ) (ω : Ω N) :
+    InitDraw (d0 N) (n N) (m N) (d3 N) (Lb N) :=
+  (initZ Lb Ze Za Zb Zo N ω, M.X0 N ω)
+
+variable [∀ N, MeasureSpace (Ω N)]
+variable [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+
+def PNJointInitLaw (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ)
+    (Ze : Entries Ω n d0) (Za : ℕ → Entries Ω m n)
+    (Zb : ℕ → Entries Ω n m) (Zo : Entries Ω d3 n) : Prop :=
+  ∀ N : ℝ, HasLaw (initV M Lb Ze Za Zb Zo N)
+    ((gaussPi (InitIdx (d0 N) (n N) (m N) (d3 N) (Lb N))).prod
+      (Measure.map (M.X0 N) (volume : Measure (Ω N)))) volume
+
+def PNHOrth (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ)
+    (E : ∀ N, Set (Ω N)) : Prop :=
+  ∀ N, ∀ l < Lb N,
+    ∫ ω, (E N).indicator
+      (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0
+
+variable {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ}
+variable {Ze : Entries Ω n d0} {Za : ℕ → Entries Ω m n}
+variable {Zb : ℕ → Entries Ω n m} {Zo : Entries Ω d3 n}
+variable {A : Finset String} {r : String → ℝ}
+```
+
+**Proved.** `PNHOrth` unfolds to `PNHalf0.horth` verbatim. `PNIsGauss` supplies the pointwise identities `W0 = sd * Z`. The distributional content comes from `PNJointInitLaw`. For an a.e.-measurable input, the usual formulation “`initZ` has law `gaussPi` and is independent of `X0`” gives the displayed joint law by `indepFun_iff_hasLaw_prodMk_prod` with `hasLaw_map` for the input. A deterministic input is a special case. [Branch HORTH field, `ThmHalf.lean:73–78`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/ThmHalf.lean#L73) · [Pointwise weight identities, `Gauss.lean:25`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/Gauss.lean#L25) · [Pinned Mathlib `HasLaw`](https://github.com/leanprover-community/mathlib4/blob/d13f23b723b8a846827a245b89c10fc7d3f11612/Mathlib/Probability/HasLaw.lean)
+
+**Proved — the two HORTH statements.** Define the flip by the following coordinate selector. It negates every entry of a single `B` matrix with the **same** sign.
+
+```lean
+def inBSlice {d w h o L : ℕ} (t : Fin L) :
+    InitIdx d w h o L → Prop
+  | .inr (.inr (.inr (s, _, _))) => s = t
+  | _ => False
+
+noncomputable def flipZ {d w h o L : ℕ} (t : Fin L) :
+    (InitIdx d w h o L → ℝ) ≃ᵐ (InitIdx d w h o L → ℝ) := by
+  classical
+  exact MeasurableEquiv.piCongrRight (fun c =>
+    if inBSlice t c then MeasurableEquiv.neg ℝ
+    else MeasurableEquiv.refl ℝ)
+
+noncomputable def flipV {d w h o L : ℕ} (t : Fin L) :
+    InitDraw d w h o L ≃ᵐ InitDraw d w h o L :=
+  (flipZ t).prodCongr (MeasurableEquiv.refl _)
+```
+
+```lean
+theorem horth_of_flipLaw
+    (hg : PNIsGauss M Lb Ze Za Zb Zo)
+    (hm : ∀ N, AEMeasurable (initV M Lb Ze Za Zb Zo N) volume)
+    (hs : ∀ N (t : Fin (Lb N)),
+      let ν := Measure.map (initV M Lb Ze Za Zb Zo N)
+        (volume : Measure (Ω N))
+      MeasurePreserving (flipV t) ν ν) :
+    PNHOrth M Lb (PNEvent Lb Ze Za Zb Zo)
+
+theorem horth_of_gauss
+    (hg : PNIsGauss M Lb Ze Za Zb Zo)
+    (hJ : PNJointInitLaw M Lb Ze Za Zb Zo) :
+    PNHOrth M Lb (PNEvent Lb Ze Za Zb Zo)
+```
+
+**Proved — choice among (a), (b), and (c).**
+
+| Premise at a fixed width | Consequence |
+|---|---|
+| **(c)** The actual joint law is invariant under `flipV t`. | Gives HORTH at `t`. No Gaussian moments or independence are needed. |
+| **(b)** The complete block vector has law `gaussPi` and is independent of the **tuple** `(Ze, Zo, X0)`. | Gives (c), whatever the joint distribution of that tuple. Apply `IndepFun.hasLaw_prod`, flip in the block factor, and repack. For all-width HORTH this premise is needed at all widths where it is used. |
+| **(a)** `PNJointInitLaw` above. | Gives (b), the Gaussian embedding and readout marginals, the readout’s independence of all forward inputs, and every law used by the assembled theorem. |
+
+**Proved — sharpness of (c).** For a probability law \(\nu\) and an involution \(T\), \(T_*\nu=\nu\) is equivalent to the vanishing of the integral of **every bounded measurable \(T\)-odd test**. For the converse take \(f=1_C-1_C\circ T\) for each measurable \(C\). HORTH tests just one observable. An even weaker sufficient symmetry for that observable is equality in law of
+\[
+  (1_E,x_l,h_l,Z_{b,l})\quad\text{and}\quad
+  (1_E,x_l,h_l,-Z_{b,l}).
+\]
+This formulation explains which information about `Zo` matters for HORTH: only its contribution to the event. Full independence is sufficient and can fail without affecting HORTH. For example, a bounded input depending on \(|Z_{b,l,ij}|\) preserves the required flip when the other initial coordinates are iid.
+
+## 2. Factorization and cancellation on the coordinate space
+
+**Proved — deterministic factorization.** At fixed `N`, put `L := Lb N`. For `v : InitDraw ... L`, write `z := v.1`, `x₀ := v.2`, and `u c := z (.inr (.inr c))`. The following are definitions of the two forward functions; in particular there is no division by `M.kres N`.
+
+```lean
+noncomputable def coordX (M : PNNet Ω d0 n m d3) (N : ℝ)
+    (L k : ℕ) (v : InitDraw (d0 N) (n N) (m N) (d3 N) L) :
+    Fin (n N) → ℝ :=
+  Sewing.flow (M.Fcan N L (fun c => v.1 (.inr (.inr c)))) 0 k
+    (Ops.linear (M.We.kf N)
+      (fun i j => M.We.sd N * v.1 (.inr (.inl (i, j)))) v.2)
+
+noncomputable def coordB (M : PNNet Ω d0 n m d3) (N : ℝ)
+    (L : ℕ) (t : Fin L)
+    (v : InitDraw (d0 N) (n N) (m N) (d3 N) L) :
+    Fin (n N) → ℝ :=
+  M.cU N (fun c => v.1 (.inr (.inr c))) t (coordX M N L t v)
+```
+
+**Proved — the event definition.** Use a pure matrix test
+
+```lean
+def opGood {p q : ℕ} (Z : Fin p → Fin q → ℝ) : Prop :=
+  ∀ u : Fin q → ℝ,
+    ∑ i, (∑ j, Z i j * u j) ^ 2 ≤
+      64 * ((q : ℝ) + p) * ∑ j, u j ^ 2
+
+def coordEvent (d w h o L : ℕ) : Set (InitDraw d w h o L) :=
+  {v | opGood (fun i j => v.1 (.inr (.inl (i, j)))) ∧
+       (∀ t : Fin L,
+         opGood (fun i j => v.1 (.inr (.inr (eA t (i, j))))) ∧
+         opGood (fun i j => v.1 (.inr (.inr (eB t (i, j)))))) ∧
+       opGood (fun i j => v.1 (.inl (i, j)))}
+```
+
+**Proved — factorization lemma with its endpoint.**
+
+```lean
+theorem init_forward_factors (hg : PNIsGauss M Lb Ze Za Zb Zo)
+    (N : ℝ) (ω : Ω N) :
+    let v := initV M Lb Ze Za Zb Zo N ω
+    (∀ k ≤ Lb N, M.xs N ω k = coordX M N (Lb N) k v) ∧
+    (∀ t : Fin (Lb N), M.b N ω t = coordB M N (Lb N) t v) ∧
+    (ω ∈ PNEvent Lb Ze Za Zb Zo N ↔
+      v ∈ coordEvent (d0 N) (n N) (m N) (d3 N) (Lb N))
+```
+
+**Proved — formalization steps.**
+
+1. **Embedding.** `funext i j` and `hg.1 N i j ω` identify `M.We.W0' N ω` with the matrix in `coordX`. At `k = 0`, unfold `PNNet.xs`, `PNNet.state`, `PNNet.emb`, `PNNet.linAt` and `Sewing.flow`. This gives the base case for the first conjunct.
+2. **Stream.** Induct on `k`, generalizing the proof `k ≤ Lb N`. In the successor case `k < Lb N`. `M.xs_succ` gives `M.Fi N ω k (M.xs N ω k)` by definition. This is `M.Fpad (Lb N) N ω k` at that argument. Rewrite by `Fpad_eq_Fcan hg N ω` and the induction hypothesis. `Sewing.flow` at a successor and `Nat.zero_add` finish. The `≤` endpoint is needed later for the readout.
+3. **Branch.** At `t : Fin (Lb N)`, the `ha` and `hb` conjuncts of `hg` give `(M.Wa t).W0' N ω = M.cA N u t` and `(M.Wb t).W0' N ω = M.cB N u t` by two `funext`s each. Unfold `PNNet.b`, `bb`, `bh`, `ba`, `bu`, `linAt`, `cU`, `cH`, and rewrite the stream equality. The branch contains this exact matrix rewrite at `InitLaw.lean:181–187`.
+4. **Event.** Rewrite by `mem_pnEvent`. Unfold `Trained.GaussEv`, `opGood`, `initV`, `initZ`, `blocks`, `eA`, `eB`. In one direction specialize the block hypothesis at `t.val, t.isLt`. In the other use `⟨l, hl⟩`. The operator event uses the raw standardized coordinates, including when a layer’s `sd` vanishes.
+
+[Forward recursion, `Net.lean:138`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/Net.lean#L138) · [Padded map identity, `InitLaw.lean:174`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/InitLaw.lean#L174) · [Event membership, `Gauss.lean:39`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/Gauss.lean#L39)
+
+**Proved — measurability of the coordinate observable.** With `H0.heps : 0 < M.eps`, `coordX` is continuous by `M.cont_flow H0.heps 0 k` composed with the pair of the block projection and the embedding. The embedding is continuous by `cont_linear`, `continuous_pi`, `continuous_apply`, and multiplication by constants. `coordB` is continuous by `cont_linear` and `M.cont_cH`; `InitLaw.lean:134–136` contains the required `cU` continuity proof. For `crossN`, use `unfold crossN; fun_prop` on the pair space, exactly as at `ThmHalf.lean:381–382`. For `opGood`, write its matrix set as an intersection over all `u` of closed polynomial inequalities. Apply `isClosed_iInter`, `isClosed_le`, and `IsClosed.measurableSet`. The intersection over `u` can be uncountable; **closedness** justifies this step. The remaining intersection over `Fin L` is finite. Finally use `Measurable.indicator` and `.aestronglyMeasurable`. [`cont_flow`, `InitHolderGauss.lean:106`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/InitHolderGauss.lean#L106) · [Closed matrix test, `Gauss.lean:69–81`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/Gauss.lean#L69)
+
+**Proved — why the standalone HORTH signatures can omit `heps`.** They need Borel measurability only. For every real `eps`, `Ops.rmsnorm_apply` gives the coordinate `x i / Real.sqrt (Ops.meanSquare n x + eps)`. Use `measurable_pi_iff.2`, `Measurable.div`, `Real.continuous_sqrt.measurable`, and `Ops.meanSquare_eq`. Real division in Lean is total. Measurability of `cH` and `cU` now follows by composition with `cont_linear` and `cont_reluV`. For `coordX`, induct on the length of `Sewing.flow`; split the deterministic test `k < L` in `Fcan`, taking the identity in the padded case. This proves exactly the measurability above for arbitrary `eps`. Positive ε remains an essential hypothesis of the **existing trained bound**, where Lipschitz control is used. [`OpsReal.lean:66–75`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/OpsReal.lean#L66) · [Existing continuous versions, `Meas.lean:24–48`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/Meas.lean#L24)
+
+**Proved — the three flip identities.** Fix `t : Fin L` and write \(T=\texttt{flipV t}\).
+
+- `coordX M N L t (T v) = coordX M N L t v`. The embedding is fixed. Apply **`M.flow_reads 0 x t`** at that fixed embedding `x`. Its required set is `past L (n N) (m N) (2*t.val)`. Every changed index is a `B_t` coordinate of rank `2*t.val + 1`. For the Lean side condition, split `c` into `.inl` and `.inr`, unfold `past`, simplify `rank_inl`, `rank_inr`, and use `omega`. This reuses the branch’s dependency proof.
+- `coordB M N L t (T v) = fun i => -coordB M N L t v i`. The `A_t` entries are fixed, so `M.cH_congr` and the preceding equality fix the hidden activation. For `cB`, `funext i j` and `mul_neg` give the negative matrix, including its factor `sd`. Then apply `linear_neg_mat_gen`.
+- `T v ∈ coordEvent d w h o L ↔ v ∈ coordEvent d w h o L`. All tests except the selected one have identical arguments. In the selected test each inner sum changes sign, so its square agrees. The proof is `Finset.sum_congr` with `neg_mul`, `Finset.sum_neg_distrib`, `neg_sq`, then `forall_congr'`. Split the finite block index on `s = t`. This is the matrix-level calculation at `Witness4.lean:96–102`.
+
+Thus \(F(v)=\texttt{crossN (coordX ... t v) (coordB ... t v)}\) satisfies \(F(Tv)=-F(v)\) by `crossN_neg_gen`. [`flow_reads`, `InitHolderGauss.lean:116`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/InitHolderGauss.lean#L116) · [Generic matrix and cross-term signs, `Sym.lean:118–124`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/Sym.lean#L118)
+
+**Proved — one reusable pushforward lemma.** This is the abstraction I would export for other models. It takes an arbitrary law, an event, and an odd observable. Independent symmetric blocks are one constructor for its `hτ` argument.
+
+```lean
+theorem integral_ind_odd_of_law
+    {S D : Type*} [MeasurableSpace S] [MeasurableSpace D]
+    {P : Measure S} {ν : Measure D} {V : S → D}
+    (hV : HasLaw V ν P) (τ : D ≃ᵐ D)
+    (hτ : MeasurePreserving τ ν ν)
+    (E : Set D) (F : D → ℝ)
+    (hm : AEStronglyMeasurable (E.indicator F) ν)
+    (hE : ∀ v, τ v ∈ E ↔ v ∈ E)
+    (hF : ∀ v ∈ E, F (τ v) = -F v) :
+    (∫ ω, E.indicator F (V ω) ∂P) = 0 := by
+  calc
+    (∫ ω, E.indicator F (V ω) ∂P)
+        = ∫ v, E.indicator F v ∂ν := hV.integral_comp hm
+    _ = 0 := by
+      letI : MeasureSpace D := ⟨ν⟩
+      exact integral_ind_odd E τ hτ hE F hF
+```
+
+**Proved.** The local `MeasureSpace` matters because the branch’s `integral_ind_odd` is stated with `volume`. `HasLaw.integral_comp` requires a.e. **strong** measurability of the indicator observable **under the target law**. It has no `Integrable` argument. The fallback is `(integral_map hV.aemeasurable ...).symm` followed by `hV.map_eq`. Inside `integral_ind_odd`, `MeasurePreserving.integral_comp'`, `integral_neg` and `integral_congr_ae` give \(I=-I\). This is valid for Mathlib’s total Bochner integral. In the assembled network the truncated cross term is genuinely integrable as well: the branch proves it using `abs_crossN_le`, `integrable_ind`, and the bounds on `xs` and `b` on the event. [Pinned `HasLaw.integral_comp`](https://github.com/leanprover-community/mathlib4/blob/d13f23b723b8a846827a245b89c10fc7d3f11612/Mathlib/Probability/HasLaw.lean#L171) · [`Sym.lean:128–141`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/Sym.lean#L128) · [Truncated integrability, `ThmHalf.lean:363–387`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/ThmHalf.lean#L363)
+
+**Proved — finish `horth_of_flipLaw`.** Introduce `N l hl`, set `t := (⟨l, hl⟩ : Fin (Lb N))`, and take `hV := hasLaw_map (hm N)`. The three factorization equalities identify the source integrand pointwise with `coordEvent.indicator F (initV … N ω)` by a single split on event membership. Apply `integral_ind_odd_of_law hV (flipV t) (hs N t)` with the three flip identities.
+
+**Proved — finish `horth_of_gauss`.** On each selected real coordinate `MeasurableEquiv.neg ℝ` preserves `gaussianReal 0 1`, since `gaussianReal_map_neg` changes the mean to `-0`. On each other coordinate use `MeasurePreserving.id`. Apply `measurePreserving_pi` to these maps, then `MeasurePreserving.prod` with the identity on the input. This gives `MeasurePreserving (flipV t) (γ.prod νX) (γ.prod νX)`. The witness uses the identical pi construction at `Witness4.lean:43–57`. If instance search needs the input law’s probability instance, use
+`(Measure.isProbabilityMeasure_map_iff hx).2 inferInstance`, where `hx` comes from the measurable second projection and `(hJ N).aemeasurable`. Now apply `horth_of_flipLaw` with `(hJ N).aemeasurable` and rewrite its measure by `(hJ N).map_eq`. For premise (b), use exactly this construction on `gaussPi (BlkIdx …)` times the law of the external tuple, then compose with the measurable coordinate repacking. [Witness flip, `Witness4.lean:43–57`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/Witness4.lean#L43) · [Pinned `measurePreserving_pi`](https://github.com/leanprover-community/mathlib4/blob/d13f23b723b8a846827a245b89c10fc7d3f11612/Mathlib/MeasureTheory/Constructions/Pi.lean#L907) · [Pinned `MeasurePreserving.prod`](https://github.com/leanprover-community/mathlib4/blob/d13f23b723b8a846827a245b89c10fc7d3f11612/Mathlib/MeasureTheory/Measure/Prod.lean#L897)
+
+## 3. Counterexamples to weaker hypotheses
+
+**Proved — common setup.** Take one block, all dimensions one, ε = 1, and all `kf` and `sd` equal to one. Write \(e,a,b,o\) for the standardized scalar weights. For the incoming stream \(x=eX_0\), write \(h=(a x/\sqrt{1+x^2})_+\). The cross term is \(x b h\). The exact `PNEvent` is
+\[
+ |e|,|a|,|b|,|o|\le T,\qquad T=\sqrt{128}.
+\]
+Thus the examples address the branch’s **truncated** HORTH. They can all be repeated at each width with constant sizes, `r = 0`, and zero Adam steps and grown parts. The input is bounded. Take `kres = 1` in the first two examples.
+
+1. **Proved — the full iid weight law alone fails.** Let all four weights be iid standard normal and set \(X_0=\operatorname{sgn}(e)\operatorname{sgn}(b)\). Then \(x=|e|\operatorname{sgn}(b)\), and \(xbh=|e||b|h\ge0\). It is strictly positive, for example, when \(0<e,a,b<1\) and \(|o|<1\). The truncated integral is positive. The independent readout satisfies `hindO`. Moreover `X0` is independent of the **whole block tuple** `(a,b)` and separately independent of `e`; the unused independent fair sign proves each assertion. Separate independence tests miss the joint dependence that breaks HORTH.
+2. **Proved — embedding dependence fails with deterministic input.** Take \(X_0=1,\ e=b\), with \(a,b,o\) independent standard normals. The block law and all per-matrix laws on the branch hold. The cross term is \(b^2(a b/\sqrt{1+b^2})_+\), nonnegative and strictly positive on a positive-probability subset of the event. Again `hindO` holds.
+3. **Proved — the readout can break HORTH solely through event selection.** Take \(X_0=1\), `kres = 0`, and independent standard normals \(e,a,b,g\). Let \(S\) be a further independent fair sign. Set
+   \[
+   C=\{eb>0\},\qquad o=S\begin{cases}|b|&C,\\ |g|&C^c.\end{cases}
+   \]
+   Conditional on \(e\), either selected magnitude is half-normal, since the sign and magnitude of \(b\) are independent. Thus \(o\) is standard normal and independent of \(e\). With `kres = 0` the final normalized stream is a function of \(e\), so `hindO` holds with nonzero readout `sd`. Put \(K=\{|e|,|a|,|b|\le T\}\) and \(p=\Pr(|g|\le T)<1\). On \(K\cap C\) the readout test always passes. On \(K\cap C^c\) it passes with probability \(p\). Pairing \(b\) and \(-b\) gives
+   \[
+   \mathbb E[1_{\rm PNEvent}\,e b h]
+       =(1-p)\mathbb E[1_{K\cap C}\,e b h]>0 .
+   \]
+   `PNBase0.kres` is an upper bound, so zero is an allowed multiplier. HORTH itself contains no factor `kres`.
+4. **Proved — (b) or (c) alone cannot replace all law premises of the assembled theorem.** Keep the block entries iid Gaussian, choose deterministic \(e=100,\ X_0=1\), and take an independent standard Gaussian readout. Both (b) and (c) hold. The one-dimensional embedding fails `opGood` at every draw. The event has complement probability one, whereas the displayed union bound is \(4(9e^{-8})^2<1\). Under (b), adding the embedding and readout **per-matrix** Gaussian laws suffices for that tail. Under (c), one must also supply the appropriate block law for the existing HDEPTH proof. The public product law packages all three requirements.
+
+**Proved — scope of the counterexamples.** The first three disprove derivability of exact HORTH under the indicated omissions. The fourth disproves the claimed tail under the weaker law. No failure of a trained asymptotic upper bound is needed for any of these conclusions.
+
+## 4. The assembled theorem and its marginals
+
+**Proved — strongest public statement with the existing `PNBase0` bundle.**
+
+```lean
+theorem prenorm_trained_half_gauss_full
+    (hr : ∀ a, 0 ≤ r a)
+    (H0 : PNBase0 M Lb A r muHalf (PreNorm.depth (-1/2)))
+    (hg : PNIsGauss M Lb Ze Za Zb Zo)
+    (hJ : PNJointInitLaw M Lb Ze Za Zb Zo)
+    (hmeas : PNMeas M) :
+    (∀ i (hi : i < PreNorm.valsHalf.length),
+      ChangeR A r (M.q (PNEvent Lb Ze Za Zb Zo) Lb i)
+        PreNorm.valsHalf[i]) ∧
+    (∀ N : ℝ, volume (PNEvent Lb Ze Za Zb Zo N)ᶜ ≤
+      ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n N))
+      + (Lb N : ENNReal) *
+          (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
+      + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N)))
+```
+
+**Proved — marginal derivation.** At `N` let `γ := gaussPi (InitIdx …)` and `νX := volume.map (M.X0 N)`. `measurePreserving_fst.hasLaw.comp (hJ N)` gives `hZ : HasLaw (initZ … N) γ volume`. For any finite `κ` and injection `i : κ → InitIdx …`, use the following small lemma. `HasLaw.comp` takes the **outer** law first.
+
+```lean
+theorem hasLaw_gaussPi_restrict
+    {S ι κ : Type} [MeasurableSpace S] {P : Measure S}
+    [Fintype ι] [DecidableEq ι] [Fintype κ]
+    {Z : S → ι → ℝ} (hZ : HasLaw Z (gaussPi ι) P)
+    {i : κ → ι} (hi : Function.Injective i) :
+    HasLaw (fun s k => Z s (i k)) (gaussPi κ) P := by
+  have hR : HasLaw (fun z : ι → ℝ => fun k => z (i k))
+      (gaussPi κ) (gaussPi ι) :=
+    ⟨(measurable_pi_iff.2 fun k => measurable_pi_apply (i k)).aemeasurable,
+      gaussPi_map_restrict hi⟩
+  exact hR.comp hZ
+```
+
+| Required vector | Injection into `InitIdx` |
+|---|---|
+| Readout | `fun q => .inl q` |
+| Embedding | `fun q => .inr (.inl q)` |
+| All blocks | `fun c => .inr (.inr c)` |
+| `A_t` | `fun q => .inr (.inr (eA t q))` |
+| `B_t` | `fun q => .inr (.inr (eB t q))` |
+
+**Proved.** Injectivity uses sum-constructor injectivity and `eA_inj`, `eB_inj`. On each projected matrix law `hMat`, `(hasLaw_coord q).comp hMat` is the scalar law. Then `(iIndepFun_iff_hasLaw_pi_pi hCoord).2 hMat` gives `iIndepFun`, unfolding `gaussPi`. A fallback is `iIndepFun_iff_map_fun_eq_pi_map` followed by `hMat.map_eq` and `(hCoord q).map_eq`. The projection onto all blocks is definitionally `blocks Za Zb (Lb N) N`, so `fun N _ => hBlocks N` is the precise old `hlaw`. Delete all eight public per-matrix law/independence binders and the separate `hlaw`. [`InitLaw.lean:62–74,195`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/InitLaw.lean#L195) · [Pinned finite-family law equivalence](https://github.com/leanprover-community/mathlib4/blob/d13f23b723b8a846827a245b89c10fc7d3f11612/Mathlib/Probability/HasLaw.lean#L264)
+
+**Proved — shortest implementation with the branch’s four raw measurability binders.** If the lead keeps `hme hma hmb hmo` exactly as at `InitHolderGauss.lean:628–629`, the entire assembly after deriving the marginals is
+
+```lean
+exact prenorm_trained_half_gauss_natural hr H0 hg
+  (fun N _ => hBlocks N) hmeas (horth_of_gauss hg hJ)
+  hme hma hmb hmo
+  hinde hlawe hinda hlawa hindb hlawb hindo hlawo
+```
+
+**Proved — removing those four binders for the stronger displayed statement.** `HasLaw` supplies a.e. measurability. On an arbitrary source measure space, one cannot turn it into pointwise `Measurable` for the original coordinates. The following argument preserves the exact `PNEvent` in the conclusion.
+
+1. Write `E N := PNEvent … N`. The event factorization says `E N = (initV … N) ⁻¹' coordEvent …`. Thus `(hJ N).aemeasurable.nullMeasurableSet_preimage hCoordEvent` gives `NullMeasurableSet (E N) volume`.
+2. Use `NullMeasurableSet.exists_measurable_subset_ae_eq` and `choose` to get `D N ⊆ E N`, `MeasurableSet (D N)`, and `D N =ᵐ[volume] E N`. The subset direction ensures the **pointwise** operator bounds on `D`: restrict `pnHop_of_gauss hg` along the inclusion.
+3. Transfer HORTH from `E` to `D` by `indicator_ae_eq_of_ae_eq_set` and `integral_congr_ae`. Apply `prenorm_trained_half_gauss` at `D` with `⟨H0, hopD⟩`, `hmeas`, HORTH on `D`, measurability of `D`, `hg`, and `fun N _ => hBlocks N`.
+4. Transfer the result back. For every `X`, `EQT D X = EQT E X` by `funext N` and the same two indicator lemmas. For `avgT`, use `funext N` and `Finset.sum_congr` on the finite prefix. Unfold the ten branches of `PNNet.q` to obtain `M.q D Lb i = M.q E Lb i`. The default branch is reflexive.
+5. Apply `measure_pnEvent_compl` **directly to the original coordinates** with the eight derived families. Its signature has no raw measurability binders.
+
+[`prenorm_trained_half_gauss`, `InitHolderGauss.lean:585–592`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/InitHolderGauss.lean#L585) · [`EQT`, `avgT`, `q`, `Net.lean:167–182`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/Net.lean#L167) · [Pinned measurable-subset lemma](https://github.com/leanprover-community/mathlib4/blob/d13f23b723b8a846827a245b89c10fc7d3f11612/Mathlib/MeasureTheory/Measure/NullMeasurable.lean#L214)
+
+## 5. The readout and the engine claim
+
+**Proved — all five readout fields follow under (a).** Fix `N` and write \(s=\texttt{M.Wo.sd N}\). The exact fields are at `Proofs/TrainedDeep/Hyp.lean:102–106`.
+
+| Field | Derivation |
+|---|---|
+| `hWo2` | For the standardized readout coordinate use `memLp_coord` and `HasLaw.memLp_comp`, then `MemLp.const_mul s` and the readout conjunct of `hg`. |
+| `horthO` | For `j ≠ j'`, `(i,j) ≠ (i,j')`. Transfer the polynomial product from the readout matrix law with `HasLaw.integral_comp`, use `integral_coord_mul`, and factor out `s²` with `integral_const_mul`. |
+| `hsdO` | The same transfer with `integral_coord_sq` gives `s² * 1`. |
+| `hindO` | Split the first summand of `InitIdx` using `measurePreserving_sumPiEquivProdPi`, take its product with the identity on the input, then use `measurePreserving_prodAssoc`. The resulting law is `γO.prod (γRest.prod νX)`. The scaled readout row is a measurable function of the first factor. By `init_forward_factors` at **`k = Lb N`**, the final RMS-normalized stream is a measurable function of the second. `indepFun_prod` gives independence there. Transfer the pair law back by `HasLaw.comp` and `indepFun_iff_hasLaw_prodMk_prod`. This proves the branch’s unconditional `IndepFun` on `Ω N`. |
+| `hfm` | Already follows from `PNMeas` and positive ε: compose `M.aesm_xs hmeas H0.heps N (Lb N)` with `cont_rmsnorm H0.heps` and evaluation at `j` using `Continuous.comp_aestronglyMeasurable`. The coordinate factorization gives another proof. |
+
+**Proved.** The requested statement keeps `PNBase0` intact, so the five fields are syntactically present. A constructor from its fields through `adam` can fill the last five automatically under the joint law. What remains substantive is `hr`, positive sizes and their `SizeTheta` bounds, common block scales, the multiplier and initialization-scale upper bounds, positive norm ε, the uniformly bounded input, and `PNAdam` with its schedule and rate bounds. Draw-dependent steps and grown parts still need the measurability in `PNMeas`. Under (c) alone `hindO` can fail: take iid weights, `kres = 0`, and \(X_0=1_{\{Z_o>0\}}\) in the scalar example. Every block flip preserves this input, while the final norm is zero a.s. on \(Z_o\le0\) and nonzero a.s. on \(Z_o>0\). [Base fields, `Hyp.lean:81–106`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/Hyp.lean#L81) · [Gaussian moment lemmas, `WitnessSpace.lean:29–62`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedRules/WitnessSpace.lean#L29) · [Pinned product split](https://github.com/leanprover-community/mathlib4/blob/d13f23b723b8a846827a245b89c10fc7d3f11612/Mathlib/MeasureTheory/Constructions/Pi.lean#L795)
+
+**Proved — engine tie.** `tensor_engine/rules.py:273–284` returns `Coherence.INDEPENDENT` for untied `PROP`. `tensor_engine/claims/core.py:287–288` already has both `DEPTH_SUM` and the separate `BRANCH_ORTHOGONALITY` string on this branch. The Gaussian claim at `tensor_engine/claims/trained_deep.py:530–549` still uses `conditional_on=(BRANCH_ORTHOGONALITY,)`. Change that Gaussian claim to `conditional_on=()`, replace `_GAUSS_HYPS` with the joint-law interface, and keep the generated `EvaluatesTo` and tail conjuncts. `Proofs/TrainedDeep.lean:79–83` already demonstrates the wrapper with `Rules.PreNorm.evaluates_half`. The generated identity begins at `Generated/TrainedDeep.lean:229`; its obsolete HORTH binder is at `:240–241`. The conclusion certifies upper exponents for event-truncated mean squares of the model’s base-point channel decomposition. [Claim source](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/tensor_engine/claims/trained_deep.py#L530) · [Generated identity](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Generated/TrainedDeep.lean#L229)
+
+**Proved — proposed one-sentence claim text.** “For the gain-free pre-norm ReLU stack at α = ½, jointly iid standardized Gaussian initialization independent of the input gives exact stream–branch orthogonality on `PNEvent` and the depth-uniform propagated-change prefix bound for every measurable Adam history satisfying `PNBase0`, yielding the engine’s `valsHalf` upper exponents with the stated event-tail bound.”
+
+**Proved — PR #372 M2 still matters.** To cite the Gaussian result as a `DEPTH_COHERENCE.special_cases` theorem, export the prefix bound itself. The `ChangeR` conjunct alone does not expose it. The strongest existing internal form to export, under the same hypotheses and with `E := PNEvent …`, is
+
+```lean
+∃ R : ℝ → ℝ, (∀ N, 0 ≤ R N) ∧ UB R 0 ∧
+  ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
+    M.kres N ^ 2 *
+      (∫ ω, (E N).indicator
+        (fun ω => ms (n N)
+          (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω) ≤ R N
+```
+
+**Proved.** Expose this as a conjunct or a separately cited `prenorm_hdepth_from_gauss`. Extract the witness before weakening it to `PNHDepth`: `Flow.lean:456` explicitly constructs `⟨0, le_rfl, R, ...⟩`. An arbitrary proof of the existential `PNHDepth` cannot be specialized afterward to `κ = 0`. Reuse the gain and scale arguments at `ThmHalf.lean:447–469` and `InitHolderGauss.lean:593–614`. HORTH can likewise be exported directly as the init-only `horth_of_gauss`. This makes the two facts cited at `tensor_engine/assumptions.py:853–863` independently inspectable. [Additive witness, `Flow.lean:456`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/Flow.lean#L456)
+
+**Proved — scope of `INIT_STREAM_BRANCH_ORTHOGONALITY`.** The result justifies its zero **expected** cross-moment mechanism exactly at finite width for this pre-norm stack. `assumptions.py:1717–1721` also serves a normalized-residual reading with a width-limit step. Its consumer at `claims/positivity.py:599–608` needs a small **per-draw** spatial cross moment for a lower bound. A scalar iid example already has nonzero spatial cross term with positive probability while its expectation is zero. Thus this proof discharges HORTH for the Gaussian trained claim and supports the expectation part of that `Stated`; concentration and the normalized-residual lower-bound reading remain separate. [Normalized-residual consumer](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/tensor_engine/claims/positivity.py#L599)
+
+## 6. Further consequences and implementation size
+
+**Proved — exact forward prefix identity at either α.** Under the joint flip law, every earlier branch and the embedding are fixed by the later block’s flip. Hence the same proof gives zero truncated cross moment between **each pair** of distinct forward branches and between the embedding and each branch. More generally it gives \(\int 1_E U\,b_{l,i}=0\) for every measurable flip-invariant scalar test \(U\). Under the bounded-input and operator-event hypotheses, all terms in the following finite expansion are integrable, and for every \(j\le L\),
+\[
+ \mathbb E[1_E\,\mathrm{ms}(x_j)]
+ =\mathbb E[1_E\,\mathrm{ms}(x_0)]
+   +\mathrm{kres}^2\sum_{l<j}\mathbb E[1_E\,\mathrm{ms}(b_l)] .
+\]
+Here \(x_0\) is the **embedded** stream. The identity follows either by expanding `PNNet.xs_eq` or by `xs_succ` and HORTH one step at a time. Thus the result applies at α = 1 as well; `prenorm_trained_one_natural` already obtains its upper bounds without HORTH, and its per-matrix Gaussian premises can be supplied by the same marginal lemma. [`GaussClaims.lean:25–44`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/GaussClaims.lean#L25)
+
+**Proved — boundary for the trained α = 1 stream part.** `prenorm_stream_init_part_one_natural` sums `M.db … 2`, which equals `M.dbW`. Its exact definition is `Ops.linear ... W0_B (propSum (M.dh ...))`. The multiplier of `W0_B` can read the same block through the history. The Gaussian law supplies the symmetry of the **forward** quantities; it does not supply invariance of this trained multiplier or earlier trained summands. The branch has an explicit Gaussian counterexample to deducing `BSym` in `Witness7.lean:150`. A sufficient weaker replacement for the symmetry used in the prefix calculation is joint sign invariance of the event, the earlier `dbW` sum and the current `dbW`, fixing the first two and negating the last. Under that law the generic odd-integral lemma kills the precise cross term in `E_ms_Sw`. No symmetry at block zero is needed for the empty preceding sum. [`Sym.lean:44–59,246`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/Sym.lean#L44) · [Actual use, `TrainedStack/StreamProp.lean:82–94`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedStack/StreamProp.lean#L82) · [Counterexample to `BSym`](https://github.com/SwayStar123/Tensor-Engine/blob/cc45468ea14e1a32073e863471df92bc1832693b/formal/TensorEngine/Proofs/TrainedDeep/Witness7.lean#L150)
+
+**Heuristic — Lean source-line estimates.** These estimates assume reuse of `InitLaw`, `cont_flow`, `flow_reads`, and `Sym`, and exclude generated claim text.
+
+| Unit | Estimated new lines |
+|---|---:|
+| Coordinate packing, law, selector and flip | 35–55 |
+| `coordX`, `coordB`, `coordEvent`, pointwise factorization | 50–80 |
+| Event measurability and forward measurability | 25–45 with positive ε, 15–30 additional for arbitrary ε |
+| Three deterministic flip identities | 35–55 |
+| Gaussian measure preservation and `integral_ind_odd_of_law` | 20–35 |
+| `horth_of_flipLaw` and `horth_of_gauss` after those helpers | 15–30 |
+| Matrix marginals and assembly using the four existing measurability binders | 25–45 |
+| Stronger assembly via a measurable subset of `PNEvent` | 25–45 additional |
+| Optional constructor discharging all five `PNBase0` readout fields | 40–70 |
+
+**Proved — implementation priority.** The shortest path to the engine claim is the coordinate flip, `flow_reads`, the marginal projection lemma, and the existing natural theorem. The measurable-subset argument strengthens the public interface. Exporting the additive prefix witness is the separate step that makes the resulting claim certify both parts of the engine’s depth-coherence reading.
