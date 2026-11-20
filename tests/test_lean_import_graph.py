@@ -13,10 +13,11 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # adds modules, not lines), rounded up to the next thousand. Measured 2026-11-20 on master / with the HDEPTH producer
 # (`Proofs/TrainedDeep/Flow.lean`, a reader of the executed norm): 29473 / 29482 (Rules.Model), 32053 / 32062
 # (Rules.Forward), 32774 / 32783 (Rules.Delta), 2494 / 2494 (Rules.Backward), 44462 / 45045 (Ops.Norm); a generated
-# claim file's at most 22567 / 23150 (Generated.Norm).
+# claim file's at most 22567 / 23150 (Generated.Norm). With P154 part B (`InitMoments`, `GaussShift`, `BallHolder`,
+# 1258 lines below Flow): 46303 (Ops.Norm), 24408 (Generated.Norm).
 BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 33000,
-           "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 46000}
-GENERATED_BUDGET = 24000
+           "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 47000}
+GENERATED_BUDGET = 25000
 
 
 def test_transitive_reverse_dependents(tmp_path: Path):
