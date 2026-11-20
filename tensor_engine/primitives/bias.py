@@ -297,7 +297,7 @@ class Bias(Primitive):
         if std == 0.0:                                              # claims.ADD_BACKWARD
             return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True,
                             structured=True, fixed_directions=True, along=xs[0].along, atom=xs[0].atom,
-                            row_atom=xs[0].row_atom, row=xs[0].row)
+                            row_atom=xs[0].row_atom, row=xs[0].row, energy_scale=1.0)   # y = x at init
         # x plus an independent zero-mean Gaussian b shared by every use: uses mixed by energy (the constant's all
         # correlated), the kurtosis exact; E|y| a Gaussian's of the predicted RMS (exact for a Gaussian or zero x, else
         # read as `add` reads a sum); entries independent along fixed axes where x's are, x's mean diluted
