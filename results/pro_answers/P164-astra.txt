@@ -1,0 +1,264 @@
+OpenAI GPT-6.2 Astra — `gpt-6.2-astra`
+
+**Proved.** For a globally averaged loss, balanced top-\(K\) routing determines the probability \(p=K/N\) that a token reaches a member. Two additional quantities determine the gradient-entry RMS: the second moment of one selected contribution and the product moment of two selected contributions. In DeepSeek’s granularity parameterization \(p=2/E\) exactly. **Exposure itself contributes no power of \(G\).** The \(G\) powers in the shipped tables come from the selected gradient’s magnitude, including the route normalization, expert width, and initialization.
+
+**Proved.** The three proposed \(E\) exponents describe two different statistics. The unconditional RMS has a coherent \(E^{-1}\) window and an incoherent \(E^{-1/2}\) window. In the sparse limit it still scales as \(E^{-1/2}\), for a fixed nonzero selected second moment. The \(E^0\) law holds for the RMS **conditional on a hit**. Adam’s state on a hit also depends on the age of its second-moment accumulator. These distinctions change what an engine can certify about \(\epsilon\).
+
+## 1. The exposure moment theorem
+
+**Proved — hypotheses and normalization.** Fix one parameter entry, a layer, an optimizer step, and \(M\ge1\) loss positions. Let \(I_i\) indicate that position \(i\) selects its member. Write \(X_i\) for the entry’s contribution on selection, including the route weight, local Jacobian, and upstream cotangent. Put \(Y_i=I_iX_i\). For a mean loss the executed gradient is
+\[
+g=\frac1M\sum_{i=1}^M Y_i .
+\]
+The divisor is the global \(M\), even when only one position selects the member. With contextual backpropagation one can define the local cotangent as \(M\,\partial\mathcal L/\partial y_i\), so the identity still holds although the \(X_i\) may be dependent. This is the convention in `tensor_engine/rules.py:643–653`. The release computes mean cross-entropy and divides accumulated microbatch losses by the accumulation count at `experiments/release/train.py:145–149,525–559`.
+
+**Proved — general law.** Under finite second moments, without independence,
+\[
+\boxed{\quad
+\mathbb E g^2
+ =\frac1{M^2}\left(\sum_i\mathbb E Y_i^2+
+                         \sum_{i\ne j}\mathbb E[Y_iY_j]\right).
+\quad} \tag{1}
+\]
+This follows by expanding the square before integrating. It also covers different position types, correlated sequence positions, shared weights, and tied uses if their contributions and cross terms are included. For example, a completely general pair term is
+\(\Pr(I_i=I_j=1)\mathbb E[X_iX_j\mid I_i=I_j=1]\).
+
+**Proved — balanced specialization.** Suppose each position selects the fixed member with probability \(p>0\), and distinct position indicators are pairwise independent, as in the cross-position part of `BALANCED_EXPOSURE` at `tensor_engine/assumptions.py:1340–1352`. Define
+\[
+a=\mathbb E[X_i^2\mid I_i=1],\qquad
+c=\mathbb E[X_iX_j\mid I_i=I_j=1]\quad(i\ne j).
+\]
+For nonexchangeable positions use the averages of these quantities over positions and ordered distinct pairs. Then
+\[
+\boxed{\quad Q:=\mathbb E g^2
+    =\frac{pa}{M}+\frac{M-1}{M}p^2c .\quad} \tag{2}
+\]
+For \(M=1\) the second term is absent. Joint independence of the masks and gradients is unnecessary. In particular, conditioning on selection **inside** \(a,c\) retains top-\(K\) order statistics and selection bias.
+
+**Proved — an interpretable closure.** If marked tokens are iid at a fixed model state, write \(\mu=\mathbb E[X_i\mid I_i=1]\). Then \(c=\mu^2\), including for a selector that depends on its own token. Equivalently,
+\[
+\mathbb Eg=p\mu,\qquad
+\operatorname{Var}g=(pa-p^2\mu^2)/M .
+\]
+If the state \(W\) is random, tokens are iid conditional on \(W\), and balance holds at that state, the annealed pair term uses \(c=\mathbb E_W[\mu_W^2]\). A symmetric initialization can have \(\mathbb E_W\mu_W=0\) and \(c>0\). If only ensemble symmetry gives \(\mathbb E_Wp_W=p\), the corresponding pair term uses \(\mathbb E_W[p_W^2\mu_W^2]\). This is one reason that init symmetry alone cannot classify the demo.
+
+**Proved — non-identifiability and sharp bounds.** At the same dimensions, masks, and selected RMS \(A>0\), take selected marks to be independent fair \(\pm A\), or take them all to be \(A\). The resulting second moments are
+\[
+Q_{\rm ind}=\frac{pA^2}{M},\qquad
+Q_{\rm agree}=\frac{pA^2}{M}\bigl[1+(M-1)p\bigr].
+\]
+These attain the sharp lower and upper bounds for the iid-mark closure with \(a=A^2\), since \(0\le\mu^2\le a\). Balance alone even permits negative cross terms. With \(M=2,p=1\), the marks \((Z,-Z)\) for a fair sign \(Z\) give \(g=0\) identically. Thus no function of \((n,E,G,K,M,\beta_2,t)\) alone returns the requested moment for all declared balanced selectors.
+
+### Regime boundaries
+
+**Proved.** For \(a>0,c\ge0\), write \(\rho=c/a\) and \(r=(M-1)p\rho\). The exact unconditional RMS is
+\[
+F=\sqrt Q=\sqrt{\frac{pa}{M}}\sqrt{1+r}. \tag{3}
+\]
+The following are the exposure factors when the indicated mark moments have fixed scale along the sweep.
+
+| Reading | Condition | Leading RMS | Exposure power along DeepSeek \(E\) |
+|---|---|---|---:|
+| Unconditional, diagonal term leading | \(r\ll1\), including \(c=0\) | \(\sqrt{pa/M}\) | \(-1/2\) |
+| Unconditional, cross term leading | \(r\gg1\) | \(p\sqrt{(1-1/M)c}\) | \(-1\) |
+| Conditional on a selected step, isolated token | \(Mp\ll1\), iid marked tokens | \(\sqrt a/M\) | \(0\) |
+| Unconditional in that same isolated-token limit | \(Mp\ll1\), iid marked tokens | \(\sqrt{pa/M}\) | \(-1/2\) |
+
+**Proved.** The two terms in (2) are equal at \(r=1\). For \(p=k_0/E\), this gives \(E_*=k_0(M-1)\rho\) when \(\rho\) is constant. If \(\rho\) varies, solve \(E=k_0(M-1)\rho(n,E,G)\) on the valid shapes. At fixed \(M\), with iid marks, \(r\le(M-1)p\). Consequently the coherent law can be a large-overlap window or a joint limit with growing \(M\). It cannot be the terminal \(E\to\infty\) asymptote at fixed \(M,k_0\). The count crossover \(Mp=1\) is a different boundary.
+
+**Proved.** These boundaries admit absolute tolerances in the sense requested by P159. For a fractional error measured as \(F/F_{\rm leading}-1\), put \(d_\delta=(1+\delta)^2-1\). The diagonal approximation is within \(\delta\) exactly when \(r\le d_\delta\). The coherent approximation is within \(\delta\) exactly when \(r\ge1/d_\delta\). In between, report (3). For fixed \(a,\rho,M\), the local \(E\)-slope and the finite-window slope are
+\[
+-\frac12-\frac{r}{2(1+r)},\qquad
+\frac{\log F(E_1)-\log F(E_0)}{\log(E_1/E_0)} .
+\]
+The second expression applies to integer build sizes without differentiating a discrete architecture.
+
+**Proved — coverage and conditioning.** Under independent position masks the ordinary count \(C=\sum I_i\) is \(\mathrm{Bin}(M,p)\). Thus
+\[
+q:=\Pr(C>0)=1-(1-p)^M,\qquad
+\mathbb E[g^2\mid C>0]=Q/q,\qquad
+\Pr(C=1\mid C>0)=\frac{Mp(1-p)^{M-1}}q . \tag{4}
+\]
+The middle identity needs only \(g=0\) on a miss. The last expression gives an exact single-token boundary for any desired conditional probability. Since \(q\sim Mp\) as \(Mp\to0\), (4) proves the last two rows of the table under the iid closure. A particularly short counterexample to an unconditional \(E^0\) law is \(M=1,X=A\): the active gradient is \(A\), its unconditional RMS is \(|A|\sqrt p\), and its unconditional mean absolute value is \(|A|p\). Each statistic is observable and has a different interpretation.
+
+## 2. What Adam’s accumulator sees
+
+**Proved — finite time, including training drift.** For ordinary outside-the-root Adam with dense entry updates, \(v_0=0\), deterministic \(0\le\beta=\beta_2<1\), and \(t\ge1\), set
+\[
+w_s=\frac{(1-\beta)\beta^{t-s}}{1-\beta^t},\quad 1\le s\le t,\qquad
+\widehat v_t=\sum_{s=1}^t w_sg_s^2 .
+\]
+Writing \(Q_s=\mathbb Eg_s^2\), finite fourth moments give
+\[
+\begin{split}
+\mathbb E\widehat v_t&=\sum_s w_sQ_s,\\
+\operatorname{Var}\widehat v_t
+ &=\sum_{s,u}w_sw_u\,\operatorname{Cov}(g_s^2,g_u^2),\\
+\mathbb E(\widehat v_t-Q_t)^2
+ &=\operatorname{Var}\widehat v_t+\left(\sum_s w_sQ_s-Q_t\right)^2 . \tag{5}
+\end{split}
+\]
+The proof is the EMA unroll, bilinearity of covariance, and the bias–variance identity. The last term matters when training changes the gradient scale within the window. For deterministic varying betas, replace \(w_s\) by \((1-\beta_s)\prod_{j>s}\beta_j/(1-\prod_{j\le t}\beta_j)\). The engine implements the product correction at `tensor_engine/calculus.py:404–419`, the entry-square update at `:1172–1179`, and the actual divisor at `:1452–1473`.
+
+**Proved — explicit fluctuation formula.** For iid steps of iid marked tokens let \(m_j=\mathbb E Y^j=p\,\mathbb E[X^j\mid I=1]\), and write \(M_{\underline j}=M(M-1)\cdots(M-j+1)\). Then
+\[
+T_4:=\mathbb E g^4=\frac{1}{M^4}
+\left[
+ M m_4
+ +4M_{\underline2}m_3m_1
+ +3M_{\underline2}m_2^2
+ +6M_{\underline3}m_2m_1^2
+ +M_{\underline4}m_1^4
+\right].
+\]
+Indeed, the four indices in the expansion of the fourth power have multiplicities \(4,31,22,211,1111\), respectively. With \(Q\) from (2),
+\[
+\boxed{\quad
+\operatorname{Var}\widehat v_t=\frac{T_4-Q^2}{H_t},\qquad
+H_t=\frac1{\sum_s w_s^2}
+=\frac{1+\beta}{1-\beta}\frac{1-\beta^t}{1+\beta^t}.
+\quad} \tag{6}
+\]
+In particular \(H_1=1\). Reusing the same random \(g^2\) every step gives \(\operatorname{Var}\widehat v_t=T_4-Q^2\) instead, despite identical one-step laws. Even for independent steps, selected Rademacher and Gaussian marks of equal variance have different \(T_4\). Both a fourth-moment law and a time-dependence law are necessary.
+
+**Proved — when a single entry tracks the population RMS.** \(\sqrt{\mathbb E\widehat v_t}\) is the RMS of the executed denominator before adding \(\epsilon\). A typical \(\sqrt{\widehat v_t}\), or its arithmetic mean, need not equal it. For stationary iid steps the exact relative RMS fluctuation of \(\widehat v_t\) is \(\sqrt{(T_4/Q^2-1)/H_t}\). For fair signed selected marks of fixed magnitude it is
+\[
+\sqrt{\frac{1/(Mp)+2-3/M}{H_t}} .
+\]
+Thus there is a separate window boundary of order \(H_tMp=1\) in the rare-hit regime, with the exact tolerance obtained from (6). Increasing \(\beta_2\) can stabilize the accumulator without moving the coherent–incoherent boundary in the one-step moment. For the general law (5), the same concentration decision requires the covariance sum.
+
+### Sizing \(\epsilon\) on misses and hits
+
+**Proved.** With zero previous state and no hit, the entry’s \(v\) is zero. With previous positive state, \(0<\beta_2<1\), and a missed step, \(v_t=\beta_2v_{t-1}>0\) in real arithmetic. Previous first-moment state can also produce an update on that miss. In a stacked tensor the engine advances the member state on a dense zero gradient, whereas it skips a whole parameter whose `.grad is None` at `tensor_engine/torch_optim.py:225–254`. Coupled L2 would add a term even to the optimizer input on a data miss. The pure exposure law applies to the data gradient and to AdamW’s decoupled path.
+
+**Proved.** Under iid steps the exact accumulator reading **conditioned on a current hit** is
+\[
+F_{+,t}^2:=\mathbb E[\widehat v_t\mid C_t>0]
+=Q\left[(1-w_t)+\frac{w_t}{q}\right],\qquad
+w_t=\frac{1-\beta}{1-\beta^t}. \tag{7}
+\]
+Past terms retain their unconditional expectations by independence. On the **first ever** hit at step \(t\), the reading is exactly \(\sqrt{w_t}|g_t|\). At a rare isolated hit it therefore has RMS \(\sqrt{w_t a}/M\). Equation (7) separates rare hits within a step from rare hits within memory: the current-hit term dominates when \(w_t/q\gg1-w_t\). A long memory with many hits can give an active denominator close to the unconditional scale. With correlated steps one must condition the past terms too.
+
+**Proved.** Across \(t\) steps, the fraction of members ever touched is at most \(\min(1,MtK/N)\) deterministically. With independent steps and positions the expected untouched fraction is \((1-p)^{Mt}\). A sufficient simultaneous-coverage certificate at failure probability \(\alpha\) is \(N(1-p)^{Mt}\le\alpha\), by a union bound. Thus \(G\) can affect coverage of **every** member through \(N=EG\) even though it cancels out of a **single** member’s hit probability. No learning-rate or epsilon exponent supplies missing observations. This verifies the scope of G2 at `results/blind/P156_verdicts.md:148–153`.
+
+**Proved — engine interpretation.** `eps_readings` takes a minimum over declared gradient scales, eligible slices, and onset readings. It skips certain pre-onset terms and returns an unresolved size for an exactly zero required reading. It does not compute the smallest realized entry over every random minibatch. See `tensor_engine/solve.py:3025–3063` and `tensor_engine/assumptions.py:803–820`. A literal all-history, all-entry positive lower bound is impossible here: an untouched entry is a counterexample, and selected continuous gradients can come arbitrarily close to zero.
+
+**Proved — conditional rule.** For a group whose objective is population RMS tracking, use
+\[
+\epsilon=\epsilon_{\rm base}
+\frac{\min_{b,t}(\sum_{s\le t}w_{ts}Q_{b,s})^{1/2}}
+     {\big[\min_{b,t}(\sum_{s\le t}w_{ts}Q_{b,s})^{1/2}\big]_{\rm base}},
+\tag{8}
+\]
+where \(b\) runs over the required nondegenerate slice and regime readings in the same units. For an active-update objective, use the corresponding conditional accumulator RMS, such as (7), in both places. Declare which objective is being transferred. Take each minimum **at the build being evaluated** because the minimizing slice or phase can switch. A group with no active gradient has no exposure-derived epsilon size. If the objective is protection of a specified fraction of live denominators against damping, a conditional lower quantile or a certified lower-tail bound is needed. A second moment by itself gives no such guarantee. These are distinct output contracts for `EPS_DAMPED_ONSET` and `EPS_BELOW_TRAINED_GRADIENT`.
+
+## 3. Router, gate, up, and down have different selected marks
+
+**Proved — exact local Jacobians.** Use the code’s definitions \(N=EG\), \(K=k_0G\), \(k_0=2\), and \(h=\lfloor n/2\rfloor/G\) on valid builds. Let \(R\) be the route scale, \(z_e\) the logit, \(s_e=f(z_e)\) with \(f=\sqrt{\mathrm{softplus}}\), \(S=\sum_{l\in T}s_l\), \(w_e=s_e/S\), and \(\bar v=\sum_{l\in T}w_lv_l\). For expert \(e\), write \(b=W_gx,\ u=W_ux,\ H_r=\phi(b_r)u_r,\ v_e=DH\), with \(\phi=\mathrm{SiLU}\). For token cotangent \(d\), on a fixed selected set the four selected marks are
+\[
+\begin{array}{ll}
+X_{D_{ar}}       =R w_e d_a H_r,&
+X_{(W_u)_{rj}}  =R w_e (D^\top d)_r\,\phi(b_r)x_j,\\
+X_{(W_g)_{rj}}  =R w_e (D^\top d)_r\,\phi'(b_r)u_r x_j,&
+X_{(W_R)_{ej}}  =R\,x_j\,\dfrac{f'(z_e)}{S}
+                     \langle d,v_e-\bar v\rangle .
+\end{array} \tag{9}
+\]
+Multiply each by \(I_i\) in (1). The router formula follows from differentiating both numerator and denominator of the selected mixture. The balancing bias affects selection only. The detach, normalization, and expert computation are explicit at `experiments/models/deepseek.py:81–92,99–130` and `tensor_engine/torch_ops.py:177–194`. This verifies the support and the centering in `tensor_engine/primitives/route.py:23–32,351–357`. For normalized \(K=1\) the router mark is exactly zero. Identical expert outputs also give zero router gradient at any \(K\); expert parameter gradients can remain nonzero. A router with an additional dense loss path requires that path and its cross terms.
+
+**Proved — one solvable init law.** Here are sufficient assumptions under which the table’s \(G\) powers can actually be derived. Conditional on \(x,d,\) and the scores, let expert gate, up, and down matrices be independent centered Gaussian draws, independent across experts, with down-entry variance \(\sigma_D^2\). This is an independent-cotangent model of the local Jacobian. Set \(B\sim N(0,\sigma_g^2\|x\|^2)\), \(U\sim N(0,\sigma_u^2\|x\|^2)\) independently and \(J=\mathbb E[\phi(B)^2]\mathbb E[U^2]\). The conditional single-hit second moments from (9) are
+\[
+\begin{array}{ll}
+a_D=R^2w_e^2d_a^2J,&
+a_u=R^2w_e^2x_j^2\sigma_D^2\|d\|^2\,\mathbb E[\phi(B)^2],\\
+a_g=R^2w_e^2x_j^2\sigma_D^2\|d\|^2\,\mathbb E[\phi'(B)^2]\mathbb E[U^2],\\
+a_R=R^2x_j^2(f'(z_e)/S)^2\,h\sigma_D^2\|d\|^2J
+             \left(1-2w_e+\sum_{l\in T}w_l^2\right).
+\end{array} \tag{10}
+\]
+For the router, the independent centered scalar projections \(\langle d,v_l\rangle\) have common variance \(h\sigma_D^2\|d\|^2J\). Their coefficients in the contrast are \(\mathbf1_{l=e}-w_l\), giving the displayed factor. For uniform weights it is \(1-1/K\). For gate and up there is a single column of \(D\) in the derivative; down has no such factor. The remaining integrals are Gaussian integrals and an expectation over the **selected** score and input law. Pair moments require a two-token integral with the **same weights**. Independent redraws of the network for the two tokens would erase a possible coherent part.
+
+**Proved — conditional \(G\) exponents.** Hold \(n,L,R\) fixed for the comparison, take \(h\sigma_D^2\asymp1\), comparable selected weights \(w_e\asymp1/K\), a nondegenerate contrast for \(K\ge2\), and \(f'(z_e)/s_e\asymp1\) on the contributing law. Assume the input and cotangent factors in (10) carry no additional \(E,G\) powers and have nonzero moments. If both gate and up preactivation standard deviations scale as \(G^{-u_0}\), \(u_0\ge0\), the single-hit RMS powers in the order **router, gate/up, down** are
+\[
+\boxed{\quad
+(-1-2u_0,\ -\tfrac12-u_0,\ -1-2u_0).
+\quad} \tag{11}
+\]
+Indeed \(\sigma_D\asymp h^{-1/2}\propto G^{1/2}\) at fixed \(n\), \(\phi(B)\) has RMS of order \(G^{-u_0}\), and \(\phi'(B)\) has order one. For shrinking centered Gaussian preactivations the last two statements follow from \(\phi'(0)=1/2\) and dominated convergence. For fixed nonzero preactivation variance they are fixed Gaussian moments. Spread weights alone do not control the router logarithmic derivative \(f'/f\), or the correlation of the expert contrast with \(d\).
+
+**Proved — coefficient comparison under these hypotheses.** In the table below, also assume that \(\rho\) is scale-independent on the coherent branch and that selected amplitudes have no extra \(E\) power. Each entry gives \((e_E,e_G)\) for the indicated epsilon reading. The last column is for an isolated active hit with fixed \(M,\beta,t\). The unconditional sparse reading uses the diagonal column.
+
+| Init and entry | Diagonal | Coherent | Isolated active hit |
+|---|---:|---:|---:|
+| Fan-in gate/up init, router | \((-1/2,-1)\) | \((-1,-1)\) | \((0,-1)\) |
+| Fan-in gate/up init, gate or up | \((-1/2,-1/2)\) | \((-1,-1/2)\) | \((0,-1/2)\) |
+| Fan-in gate/up init, down | \((-1/2,-1)\) | \((-1,-1)\) | \((0,-1)\) |
+| R3 AdamW’s shrunken gate/up init, router | \((-1/2,-2)\) | \((-1,-2)\) | \((0,-2)\) |
+| R3 AdamW’s shrunken gate/up init, gate or up | \((-1/2,-1)\) | \((-1,-1)\) | \((0,-1)\) |
+| R3 AdamW’s shrunken gate/up init, down | \((-1/2,-2)\) | \((-1,-2)\) | \((0,-2)\) |
+
+**Proved — implications for the files.** `tests/golden/derivation/moe.txt:294–297` uses \(u_0=0\); its three \(E,G\) pairs agree with the first three diagonal predictions. The archived V4.1 AdamW output uses gate/up init \(n^{-1/2}G^{-1/2}\), hence \(u_0=1/2\); its three pairs agree with the last three diagonal predictions. This accounts for its extra \(G^{-1}\) on router and down, and \(G^{-1/2}\) on gate/up. Under the refereed fan-in gate/up init, the corresponding V4.1 **diagonal** predictions change from \(G^{-2},G^{-1},G^{-2}\) to \(G^{-1},G^{-1/2},G^{-1}\). On a coherent branch of either fixture the exposure exponent changes from \(-1/2\) to \(-1\); on the isolated-active contract it changes to zero. These are conditional replacements, not certifications of the minimum over an undeclared training law. The relevant init and epsilon cells are `results/pro_answers/P156-engine-9ca8e43e5.txt:211–214`, `results/blind/P156_cells.md:337–340,388–391`, and `results/pro_answers/verify/P149.md:65–85`. Complete-μE’s source-anchored gate/up init rule is `docs/papers/complete_mue.md:115–125`. Its stacked-action result does not supply a token pair moment.
+
+**Proved — general exponent rule and shape boundary.** With \(M\) fixed, let \({\bf e}_u\) denote the axis exponents of a positive quantity \(u\). The diagonal, coherent, and isolated-current-gradient answers are, respectively,
+\[
+\tfrac12({\bf e}_p+{\bf e}_a),\qquad
+{\bf e}_p+\tfrac12{\bf e}_c,\qquad
+\tfrac12{\bf e}_a .
+\]
+Use these versions whenever signal and RMS have different axis dependences. In DeepSeek \(K=2G,N=EG\), so neither \(Mp=1\) nor, for constant \(\rho\), \(r=1\) gives a \(G\) crossover. A \(G\) crossover can still come from \(\rho(n,E,G)\), the score or expert moments, the memory law, coverage of the whole stack, or a switch of the minimizing reading. If “fixed \(k\)” means fixed **physical** \(K\) while \(N=EG\), that is a different sweep: the two boundaries become \(EG=MK\) and \(EG=(M-1)K\rho\). Finally the current constructor requires \(G\) to divide \(\lfloor n/2\rfloor>0\). It rejects invalid shapes at `experiments/models/deepseek.py:102–110`. The blind floored implementation instead reached zero hidden width. Neither supports a nonzero \(G\to\infty\) expert gradient at fixed \(n\).
+
+### Which regime is the demo in?
+
+**Proved — configuration and occupancy.** The current `experiments/demos/PROTOCOL.md:13–26` registers dense Llama, GDN, and KDA. The DeepSeek configuration is the **release** replica. Its proxy has \(n=512,L=2,E=8,G=1,K=2,M=128\cdot1024\), base \(\beta_2=0.95\). The width sweep uses \(n=256,512,1024,2048\), \(M=256\cdot1024\). Target batches are 256 or 512 sequences. Thus \(p=1/4\) and \(Mp\) is **32,768 at proxy**, **65,536 on the width sweep**, and **65,536 or 131,072 at target**. Under balanced independent routing all are on the many-hit side at init and at every training step for which the premise holds. The base beta has \(H_\infty=39\); transferred groups must use their rendered betas. See `experiments/release/sweep.py:34–60,278–320`, `experiments/release/arms.py:46–59`, and `experiments/release/PROTOCOL.md:45–49,63–72`.
+
+**Proved — what can be decided at init and in training.** At proxy the cross term wins precisely when \(\rho>1/32767.75\). At the width-sweep batch the threshold is \(1/65535.75\). None of those configuration fields declares the selected gradient pair moment. An independent fair target sign and a common target sign yield opposite classifications with the same routing loads. The code’s zero balancing buffer also does not prove balanced routing for a fixed realized selector. Therefore **occupancy is classifiable under balance; coherence at init and in training is undetermined for each of the four entries**. The many-hit conclusion also holds under balance for the separate blind check at \(B=8,T=64,E=4,G=1\), where \(Mp=256\). These are different builds.
+
+**Numerical — scope of existing evidence.** The blind referee measured the router gradient-entry **width** slope as \(-0.45\) at init and \(-0.24\pm0.14\) in training, and found comparatively stable expert width slopes. The report explicitly marks the \(E,G\) epsilon parts unmeasured. Those width observations do not determine \(c/a\) or the \(G\) exponent of the trained contrast. `results/blind/P156_verdicts.md:5–8,108–134`.
+
+## 4. Shared mechanism for other coefficients
+
+**Proved — SGD, Adam, and decay.** For plain SGD, if the declared objective holds the per-entry update RMS fixed and no other gain varies, \(\eta_{\rm SGD}\propto1/F\). Its exposure-only \(E\) factors are \(E^{1/2}\) on the diagonal branch, \(E\) on the coherent branch, and \(1\) for the isolated-active objective. Invert the applicable \(G\) factor as well if the target fixes the entire entry displacement. For momentum SGD the corresponding RMS uses the covariance of the filtered **signed** gradients. A layer-output maximal-update objective additionally needs the action of the gradient matrix on its input. Equation (2) alone does not determine that action.
+
+**Proved.** Scaling a whole gradient history by \(s>0\) scales Adam’s \(\widehat m\) by \(s\) and \(\sqrt{\widehat v}\) by \(s\); co-scaling outside-root \(\epsilon\) leaves the direction invariant. Thus there is no inverse-amplitude Adam lr factor from (2). Changing hit frequency changes the *shape* of the history, so amplitude invariance also supplies no universal frequency correction to Adam lr. Under the decoupled convention of fixed per-step shrinkage \(1-\eta\lambda\), the decay exponent is the negative of any established lr exponent. There is no independent decay exponent from exposure. For an elementwise transform adding \(\epsilon\) to a **square**, double the RMS exponent. A sign transform without damping has no epsilon entry. Factored statistics require their own joint law. The descriptors distinguish these cases at `tensor_engine/calculus.py:1075–1093,1308–1342`.
+
+**Proved — sign-like effective positions.** Conditional on one **tagged position** selecting the member, the count has law
+\[
+C_{\rm tag}=1+\mathrm{Bin}(M-1,p),\qquad
+\mathbb E C_{\rm tag}=1+(M-1)p .
+\]
+This differs from the zero-truncated count for a member chosen before the step. If a sign-coherence calculation needs the reciprocal count, the exact tagged mean is
+\[
+\mathbb E[1/C_{\rm tag}]=\frac{1-(1-p)^M}{Mp}.
+\]
+To prove it, use \(1/(j+1)=\int_0^1x^j\,dx\) in the binomial sum. Under the engine’s additional `ROUTED_SIGN_COHERENCE` assumption the effective count has order \(\max(1,Mp)\), hence \(E^{-1}\) on the many-hit side and \(E^0\) on the isolated side, with no DeepSeek exposure power of \(G\). The count law does not prove the sign-response assumption. Unequal coefficients can make a single selected position dominate. See `tensor_engine/claims/routing.py:229–249`, `tensor_engine/assumptions.py:1361–1367`, `tensor_engine/primitives/linear.py:41–55`, and `tensor_engine/rules.py:352–406`.
+
+**Numerical.** The measured \(+0.27\pm0.02\) is a **routed output change** for \(M=32,K=2,N=4\ldots16\), not an epsilon measurement. `docs/findings_log.md:2982–2994,3007–3015`.
+
+**Heuristic — mechanism for that observation.** In this window \(Mp\) falls from 16 to 4. Substituting the tagged mean into the coherent sign gain \(1/\sqrt{P_{\rm eff}}\) gives a factor \(\sqrt{16.5/4.875}\), an \(E\)-secant of \(+0.440\) for that component. The incoherent component and router propagation also enter the measured output. `crossover_reach` reports opposite directions for the member-count and router-propagation contributions. The count law explains a positive contribution relative to the asymptotic zero reading. It does not predict \(+0.27\), or even certify the aggregate sign without the competing amplitudes. The MSSP result at `docs/findings_log.md:5959–5963` likewise changes the physical active count along its width ray and cannot select one of the fixed-\(M\) exposure regimes here.
+
+## 5. Engine rule, formalization, and conformance
+
+**Proved — implementable reporting rule under the preceding hypotheses.**
+
+1. **Read the physical support and loss divisor.** Use `route._exposure` and `reference_top` at `tensor_engine/primitives/route.py:676–693`, the use’s `op_share` at `tensor_engine/param_geometry.py:384–392`, and the declared global token count. Use the router **row’s** support for entrywise moments; the router matrix as a whole spans all members. Reserve `routed_share`’s integrality check at `param_geometry.py:364–370` for actual integer counts such as \(K\). \(Mp\) is a rational expectation and can be below one. Preserve the incompatible-exposures diagnosis at `tensor_engine/sde.py:47–69` unless the joint use law is available.
+2. **Form the marked entry at the parameter-use reduction.** `ROUTE_BACKWARD_VALUES` already computes the exact one-position mean square across members. Keep that identity. At `tensor_engine/solve.py:6641–6664` and `tensor_engine/rules.py:643–653`, use (1) or (2) when reducing the marked contributions to a parameter gradient. Replace the existing single-position exposure reading there; multiplying it by another \(\sqrt p\) would count sparsity twice. The grouped factor at `tensor_engine/primitives/grouped.py:8–15,28–36` governs a broadcast **input gradient summed across members**. It is not a second across-token exposure factor. Likewise \(B_p=Bp,\ D_p=Dp\) in `tensor_engine/sde.py:953–965` are clocks. If the full normalized mean already supplies the batch-noise factor in (2), compose only the remaining schedule factors.
+3. **Require the law that each answer uses.** Balance supplies the mask moments it declares. For the entry RMS require selected one- and two-position moments, or a stated iid marked-token law from which to integrate them. For realized-state concentration require fourth moments and temporal dependence or a proved bound. Read the transform’s statistic, epsilon placement, clock, betas, and actual step count. Treat `DataLaw` at `tensor_engine/assumptions.py:1825–1835` according to its declared token and target independence; it does not specify trained cotangent–expert correlations. Emit occupancy alone if that is all the premises determine. Refuse a numerical mark scale, crossover, training law, all-member guarantee, or quantile separately when its input is missing. Exact cancellation and invalid shapes get distinct diagnostics.
+4. **Report the finite reading and its range.** For each affected coefficient and phase return the conditioning event, \(p,Mp,q,\rho,r,H_t\) where available, the finite RMS, the limiting exponent vector, the absolute tolerance interval, and the secant over the requested builds. Report the minimizing slice or phase from (8), including changes of minimizer. Extend the existing coverage record at `tensor_engine/primitives/route.py:755–775` and coefficient reach at `tensor_engine/solve.py:494–516`; `tensor_engine/crossover.py:21,51–62`’s unit-constant convention cannot locate \(r=1\) when \(\rho\) is unknown. If \(c<0\), retain (1) with its sign and decline positive-term dominance logic. No fitted constants enter any of these decisions.
+
+**Proved — Lean statement and proof route.** A useful new theorem on a probability space takes \(T:\mathrm{Fin}\ M\to\Omega\to\mathrm{Finset}(\mathrm{Fin}\ N)\), a fixed \(e:\mathrm{Fin}\ N\), and real marks \(X_i\). Define \(Y_i(\omega)=\texttt{if }e\in T_i(\omega)\texttt{ then }X_i(\omega)\texttt{ else }0\). Assume \(0<M\), each \(Y_i\in L^2\), \(\int Y_i^2=pa\), and \(\int Y_iY_j=p^2c\) for \(i\ne j\). Its conclusion is
+\[
+\int \left((M:\mathbb R)^{-1}\sum_iY_i\right)^2
+=(M:\mathbb R)^{-1}pa+
+ \bigl(1-(M:\mathbb R)^{-1}\bigr)p^2c.
+\]
+Use joint-event integrals as hypotheses so that conditioning on a null pair event never enters the theorem. Prove the marked-iid corollary separately. The existing declarations supply the following pieces.
+
+- **Proved.** `Ops.route_apply` and `Ops.routeSel_card` at `formal/TensorEngine/OpsReal/Route.lean:33,41` identify the executed support and its cardinality. `route_backward_values_identity_holds` and `route_backward_values_scaling_holds` at `formal/TensorEngine/Proofs/Routing.lean:177,209` give the marked value adjoint and its one-position \(\sqrt{K/N}\) reading. For the router, differentiate the finite normalized sum on a support cell with \(S>0\), using the quotient rule and `RoutingProofs.hasDerivAt_sqrt_softplus` at `:93` for the ideal score function, respecting the executed softplus branch where relevant. Cardinality gives the proportion after averaging over members. Equal probability for each fixed member requires the balance hypothesis.
+- **Proved.** For (1), use the pre-factorization expansion in `SignStein.sq_sum_expand` at `formal/TensorEngine/Proofs/SignStein/SumMoment.lean:21–39`: `Finset.sum_mul_sum`, `MemLp.integrable_mul`, and twice `integral_finsetSum`. Insert diagonal and off-diagonal hypotheses, use `SignStein.offdiag_const` at `:13`, and clear \(M\ne0\). For independent marked tokens the existing `sq_sum_expand` itself factors the off-diagonal integrals. For (4) use the product Bernoulli law. `routed_effective_positions_identity_holds` at `Proofs/Routing.lean:636–670` already proves the tagged mean, variance and order bounds under its stated moment hypotheses; the full binomial PMF uses joint independence.
+- **Proved.** For the fourth moment, a finite-sum induction on independent \(L^4\) summands expands \((S+Y)^j\) for \(j=1,2,3,4\), factors the mixed moments, and collects the falling factorials above. `SignStein.sum_fourth` at `formal/TensorEngine/Proofs/SignStein/SmallBall.lean:173–193` already handles the centered case and exhibits the needed `iIndepFun.indepFun_finsetSum_of_notMem₀` step. For (5)–(6) reuse `Ops.adamEma_eq_sum`, `Ops.sum_emaWeights`, and `Ops.adamUpdate_eq` at `formal/TensorEngine/OpsReal/Updates.lean:63,100,109`. Apply the covariance expansion, or `IndepFun.variance_sum` for independent squares, and sum the finite geometric series in \(\beta^2\). This ties the new theorem to the executed Adam divisor. The new marked-token theorem and its network hypotheses are proposed here, not reported as Lean-checked.
+
+**Proved — shipped-path conformance specification.** A discriminating test can use the real normalized `route` with independently sampled uniform \(K\)-subsets supplied by detached selection-only biases, constant nonzero input coordinate \(x_j=1\), equal raw logits, and a mean linear loss. Set all hidden preactivations to one. For a tagged expert choose its observed down row to have first coefficient \(h^{-1/2}\) and fixed row sum, and choose all other experts’ observed outputs equal with a fixed nonzero contrast to the tagged one. This is realizable for \(h\ge2\). Use independent fair cotangent signs in one arm and all-positive signs in the other. Hold weights fixed with lr zero and positive epsilon while advancing the **real** Adam state. The gradient then has known constant selected magnitude for each tested entry. Along \(G\), those magnitudes are proportional to \(K^{-1}\) for down, \(K^{-1}h^{-1/2}\) for gate/up, and \(K^{-1}(1-1/K)\) for the router. The last expression tests router centering, including its finite-\(K\) correction.
+
+**Proved — predicted observations.** At \(M=32,k_0=2,E=4\to16\), the unconditional RMS secants for this fixture are exactly \(-1/2\) in the fair-sign arm and approximately \(-0.939748\) in the all-positive arm by (3). Sweep valid \(G\) divisors at fixed \(E,n\) and compare with the exact three amplitude ratios above. Include sparse builds and check \(Q/q\) for the active gradient and (7) for the active accumulator. Read `state["v"]` and its bias correction from the actual per-member states at `tensor_engine/torch_optim.py:247–254,258–274`, and `exp_avg_sq` from `torch.optim.AdamW` for the release path at `experiments/release/train.py:471`. Aggregate as \(\sqrt{\mathrm{mean}(\widehat v)}\) for the population RMS prediction. Comparing `mean(sqrt(v̂))` against \(\sqrt Q\) would test a different claim. The existing `tests/test_routing.py:363–372` asserts derived exponents; it does not make this state measurement.
+
+**Numerical — execution status.** I ran only the permitted tiny formula check, enumerating \(M=3,p=1/4\), selected fair signs, two independent steps and \(\beta_2=1/2\). It gave \(Q=1/12\), \(T_4=5/216\), \(q=37/64\), \(Q/q=16/111\), and \(\operatorname{Var}\widehat v_2=35/3888\), agreeing exactly with (2), (4), and (6). **The shipped-optimizer conformance test remains unexecuted** under the explicit no-tests instruction. The reported \(E,G\) slopes above are predictions. No repository files were edited.

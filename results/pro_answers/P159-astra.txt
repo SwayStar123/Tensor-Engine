@@ -1,0 +1,259 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** An absolute crossover belongs to a **coefficient, observable, scaling path, and accuracy criterion**. Even for one square Gaussian layer with 256 independent tokens, three different answers are correct. The algebraic rank changes branch at \(n=256\). For mean-reduced SGD evaluated on a token in that step, the wide-limit learning rate is accurate to 10% from \(n=1096\), and the wide-limit unit-learning-rate action is accurate to 10% from \(n=1224\). For the ensemble RMS of a gradient entry, the rank mechanism introduces zero error at every width. These are exact results under the hypotheses below.
+
+**Proved.** The proposed universal Marchenko–Pastur law with a momentum-adjusted aspect ratio is false. Even with independent Gaussian inputs and independent Gaussian backward signals, the gradient has **two** random factors. Its squared singular values have a product-Wishart law. With equal input, output, and token dimensions, its normalized limiting second spectral moment is **3**. Ordinary square Marchenko–Pastur gives **2**. The finite law, a finite participation-ratio certificate, and exact SGD coefficient thresholds can all be obtained without fitting a constant.
+
+## 1. Absolute crossover theorem
+
+**Proved — hard envelopes.** Let \(I\) be finite and nonempty, all axes \(N_a>0\), and
+\[
+m_i(N)=c_i\prod_a N_a^{e_{ia}},\qquad c_i>0.
+\]
+Suppose the observable is **equal** to \(Q=\min_i m_i\) or \(Q=\max_i m_i\). For any candidate leading term \(j\), its exact coefficient correction is
+\[
+F_j(N)=\frac{Q(N)}{m_j(N)}
+ =\underset{i}{\operatorname{min/max}}\;
+       \frac{c_i}{c_j}\prod_a N_a^{e_{ia}-e_{ja}}.
+\]
+Indeed, division by the positive \(m_j\) preserves order. For an admissible band \(\ell\le F_j\le u\), with \(0<\ell\le1\le u\), the min case requires **every** displayed ratio to be at least \(\ell\). The max case requires every ratio to be at most \(u\). These are closed half-spaces in \((\log N_a)_a\). Their intersection is the exact joint answer, including ties and bounded regimes. Use \((\ell,u)=(1-\delta,1+\delta)\) for error relative to the leading coefficient, or \((2^{-\eta},2^\eta)\) for \(\eta\) octaves.
+
+**Proved — least absolute width.** On a specified ray \(N_a=s_a n^{v_a}\), write \(b_i=c_i\prod_a s_a^{e_{ia}}\), \(d_i=\sum_a v_a e_{ia}\). For the eventual min choose the least \(d_j\), breaking ties by least \(b_j\). For the eventual max choose the greatest \(d_j\), breaking ties by greatest \(b_j\). For integer widths \(n\ge n_b\), the exact first width from which every width passes is
+\[
+\begin{aligned}
+n^*_{\min}&=\max\left(n_b,
+ \left\lceil\max_{d_i>d_j}
+       (\ell b_j/b_i)^{1/(d_i-d_j)}\right\rceil\right),\\
+n^*_{\max}&=\max\left(n_b,
+ \left\lceil\max_{d_i<d_j}
+       (b_i/(u b_j))^{1/(d_j-d_i)}\right\rceil\right).
+\end{aligned}
+\]
+An empty set contributes no constraint. Each formula follows by solving the preceding inequalities term by term. Equal slopes have constant ratios. Taking \(\ell=u=1\) gives the exact branch boundary. For an intermediate branch some inequalities give upper endpoints. For grouped widths use the next *admissible* build, and evaluate actual integer dimensions where the graph rounds them. Interchanging the varied axis gives \(T^*\). For example, \(n\ge kT\) defines a region and has no single pair of lower endpoints that works for all independently larger \(n,T\).
+
+**Proved — smooth envelopes.** If the claim instead proves \(Q=(\sum_i m_i^s)^{1/s}\), \(s\ne0\), its exact correction is \((\sum_i(m_i/m_j)^s)^{1/s}\). Relative to the hard max for \(s>0\), the factor lies in \([1,|I|^{1/s}]\). Relative to the hard min for \(s<0\), it lies in \([|I|^{1/s},1]\). Equality at the nonunit endpoint occurs when all terms tie. On a ray the exact log slope is \(\sum_i d_i m_i^s/\sum_i m_i^s\), by differentiation. For an eventual leading term, the normalized residual sum is monotone, so a one-dimensional root with outward rounding gives the absolute threshold. Equal leading powers in a sum must first be combined with their constants.
+
+**Proved — the example in the question.** For \(Q=(1+n/T)^{-1/2}\), the hard reading is \(H=\min(1,\sqrt{T/n})\), and
+\[
+\frac QH=(1+\min(n/T,T/n))^{-1/2}.
+\]
+At equality the factor is \(1/\sqrt2\). On the wide branch the least width for relative coefficient error \(\delta\in(0,1)\) against \(\sqrt{T/n}\) is \(\lceil T/((1-\delta)^{-2}-1)\rceil\), clipped to the base. The width for local slope error \(\tau>0\) against \(-1/2\) is instead \(\lceil T(1/(2\tau)-1)\rceil\), clipped to the base. This distinction matters because the shipped `min_ratio` and `max_ratio` accept a **slope** tolerance. [crossover.py:104](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:104>)
+
+**Proved — transfer from a tuned base.** For any positive row \(Q(n)=b n^d F(n)\),
+\[
+\frac{Q(n_1)}{Q(n_0)}
+ = (n_1/n_0)^d\frac{F(n_1)}{F(n_0)},\qquad
+d_{\rm eff}[n_0,n_1]
+ =d+\frac{\log F(n_1)-\log F(n_0)}{\log(n_1/n_0)}.
+\]
+The unknown common base multiplier cancels. A base tuned inside a crossover can give a persistent transfer error even at arbitrarily large destination width. In the preceding example, a base at \(n_0=T\) gives a limiting true-to-monomial transfer ratio of \(\sqrt2\). A destination-only `MinWidth` misses this.
+
+**Proved — limit of the theorem.** A claim \(Q=\Theta(H)\), an upper envelope, or even \(Q/H\to1\) without a modulus supplies no finite accuracy threshold. For any proposed \(M\), take \(Q/H=2\) up through \(M\), then smoothly decrease it to 1. The same exponent and limiting constant allow arbitrarily late crossover. For sums of signed or correlated changes, one also needs their cross terms. Two equal-norm channels can reinforce or cancel exactly. This is where retaining the finite terms in a claim helps, and where reading each unknown ratio at 1 cannot certify a result. The batch-noise example has the same issue if its noise scale is unknown. [findings.md:387](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings.md:387>) · [findings_log.md:9872](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:9872>)
+
+## 2. Which rank is being read?
+
+**Proved — algebraic rank.** Write the input fan as \(p\), output fan as \(q\), and stack token and lag columns into \(X\in\mathbb R^{p\times M}\), \(D\in\mathbb R^{q\times M}\). For a linear filter, \(G=DWX^\top\), with the loss reduction and lag amplitudes in \(W\). Always
+\[
+\operatorname{rank}G\le
+ \min(\operatorname{rank}D,\operatorname{rank}W,\operatorname{rank}X,p,q).
+\]
+A fixed input span of dimension \(V\) gives a further cap \(V\). Equality requires a nonvanishing minor of the product. Separate spanning statements alone can fail when there are redundant uses. For example, \(D=[I,I]\), \(X=[I,-I]\), \(W=I\) give \(G=0\) although both factors have full row rank. For independent standard Gaussian \(D,X\) and fixed \(W\) of rank \(m\), equality with \(\min(p,q,m)\) holds almost surely. Rotate \(W\) to diagonal form, exhibit coordinate factors for which a minor of that order is nonzero, then use that a nonzero polynomial has Gaussian-null zero set. This sharpens the spanning premise in `RANK_READING`. [calculus.py:1610](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1610>) · [calculus.py:1815](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1815>)
+
+**Proved — spectral rank.** For nonzero \(G\), let \(\lambda_i\) be its positive squared singular values and \(r\) its algebraic rank. Then
+\[
+ r_{\rm st}=\frac{\sum_i\lambda_i}{\max_i\lambda_i},\qquad
+ r_{\rm PR}=\frac{(\sum_i\lambda_i)^2}{\sum_i\lambda_i^2},
+ \qquad 1\le r_{\rm st}\le r_{\rm PR}\le r .
+\]
+Use \(\sum\lambda_i^2\le\max\lambda_i\sum\lambda_i\) and Cauchy–Schwarz. These bounds are sharp, allowing limits at fixed full rank. One large singular value and \(r-1\) arbitrarily small ones make both effective ranks arbitrarily close to 1. A flat spectrum gives \(r\). For zero gradient report zero action and a separate zero-gradient status for ratios. Thus even exact knowledge of \(r=\min(T,p,q)\) leaves the spectral error undetermined.
+
+**Proved — four distinct token or lag counts.** Suppose there are \(T\) equal-strength directions per lag, all left frames mutually orthonormal and all right frames mutually orthonormal. For amplitudes \(a_k\) the singular values of the sum are precisely \(|a_k|\), each repeated \(T\) times. With \(S_j=\sum_k|a_k|^j\), one obtains
+\[
+\begin{array}{c|c}
+\text{observable} & \text{exact count}\\ \hline
+\text{algebraic rank} & T\,\#\{k:a_k\ne0\}\\
+\|G\|_F^2/a_0(1)^2 & T S_2/a_0(1)^2\\
+r_{\rm PR} & T S_2^2/S_4\\
+r_{\rm st} & T S_2/\max_k a_k^2 .
+\end{array}
+\]
+This follows by multiplying the two orthonormal frames around a diagonal matrix. The second line is precisely the fresh-frame interpretation of `LAG_LIFT`. For an executed transform, its \(a_k\) here are its **output** lag responses on those frames. To compute the spectrum entering the transform, use the raw linear filter weights instead. In particular \(8.19T\) is a participation count for the specified Nesterov input filter. It does not predict a \(127T\) executed Frobenius lift. Two nonzero lags of weights \(1,\varepsilon\) already distinguish algebraic rank from all three continuous counts. [calculus.py:1621](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1621>) · [calculus.py:1952](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1952>) · [adam_clock_rule.md:124](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/research/adam_clock_rule.md:124>)
+
+## 3. Exact finite spectrum under a declared Gaussian law
+
+**Proved — hypotheses and finite law.** Assume the \(q\) rows of \(D\) are independent centered Gaussian vectors with token-and-lag covariance \(K_d\), the \(p\) rows of \(X\) are independent centered Gaussian vectors with covariance \(K_x\), and the two families are independent. The PSD kernels can be singular. Set
+\[
+ B=K_d^{1/2}W K_x^{1/2},\qquad
+ b_1\ge\cdots\ge b_m>0
+\]
+for its nonzero singular values. By the SVD and orthogonal invariance,
+\[
+ G\ \overset d=\ Z_q\,\operatorname{diag}(b)\, Z_p^\top ,
+\]
+where \(Z_q,Z_p\) are independent standard real Gaussian matrices of sizes \(q\times m,p\times m\). Thus relative token-kernel eigenspaces matter through \(B\). Specifying only their two marginal eigenvalue lists generally loses information. For example, with \(W=I\), two rank-one kernel projectors can have identical lists and either coincide or have orthogonal ranges. The latter gives \(B=0\).
+
+**Proved — exact error at any \(p,q,T\).** Let \(A_p=Z_p^\top Z_p/p\), \(A_q=Z_q^\top Z_q/q\), and \(J=\operatorname{diag}(b)\). The squared singular values of \(G/\sqrt{pq}\) are the nonzero eigenvalues of
+\[
+ H=A_q^{1/2}J A_p J A_q^{1/2}.
+\]
+This follows from equality of the nonzero spectra of \(CC^\top\) and \(C^\top C\), including when the Grams are singular. For any specified spectral observable \(\phi\), its exact ensemble correction to a positive leading reading \(L\) is
+\[
+ \frac{1}{L}\int \phi\bigl(\lambda(H)\bigr)\,d\gamma(Z_p)d\gamma(Z_q),
+\]
+with the \(\sqrt{pq}\) scale restored if \(\phi\) is dimensional. Integrating a band indicator gives its exact coverage probability. Taking \(\phi=(\operatorname{tr}H)^2/\operatorname{tr}(H^2)\) or \(\operatorname{tr}H/\lambda_{\max}(H)\) gives the actual expected PR or stable rank. Taking \(\phi=\sum\sqrt{\lambda_i}/\sqrt{r\sum\lambda_i}\) gives the exact correction to the flat-rank prediction for nuclear/Frobenius. An individual draw has a distribution of errors. A deterministic answer for that draw does not follow from dimensions. The shipped `gradient_spectrum` uses one fixed-seed draw rescaled to a predicted Frobenius norm, and `_draw` includes a many-use Gaussian-matrix shortcut. Neither operation supplies quadrature error bounds or a confidence certificate. [step_constants.py:965](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:965>) · [step_constants.py:987](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:987>)
+
+**Proved — a closed-form finite participation certificate.** Define \(s_j=\sum_i b_i^j\), \(h=s_2^2/s_4\), and \(H\) as above. Then
+\[
+\begin{aligned}
+ E\operatorname{tr}H &=s_2,\\
+ pq\,E\operatorname{tr}(H^2)
+   &=(p+q+1)s_2^2+(pq+p+q+3)s_4,\\
+ pq\,E[(\operatorname{tr}H)^2]
+   &=(pq+2)s_2^2+2(p+q+1)s_4 .
+\end{aligned}
+\]
+For the proof condition on \(C=JZ_p^\top Z_pJ\). For \(Y=Z_qCZ_q^\top\), Gaussian fourth moments give
+\[
+ E[\operatorname{tr}Y^2\mid C]=q(q+1)\operatorname{tr}C^2+q(\operatorname{tr}C)^2,\qquad
+ E[(\operatorname{tr}Y)^2\mid C]=q^2(\operatorname{tr}C)^2+2q\operatorname{tr}C^2 .
+\]
+One further contraction gives \(E\operatorname{tr}C^2=p\,s_2^2+p(p+1)s_4\) and \(E(\operatorname{tr}C)^2=p^2s_2^2+2p\,s_4\). Substitute and divide by \((pq)^2\). The repository already proves the principal Wishart contraction. [Wishart.lean:270](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StepConstants/Wishart.lean:270>)
+
+**Proved — an absolute spectral threshold with no integral.** A useful separately named statistic is the \(\operatorname{tr}(H^2)\)-weighted mean PR,
+\[
+ R_w=\frac{E[(\operatorname{tr}H)^2]}{E\operatorname{tr}(H^2)}.
+\]
+Its exact deviation from its wide limit is
+\[
+ \boxed{\quad
+ 1-\frac{R_w}{h}=
+ \frac{(h-1)(h+2)(p+q+1)}
+ {h\,[pq+(h+1)(p+q)+h+3]} .\quad}
+\]
+For fixed kernel and \(p=q=n\), the least \(n^*\ge n_b\) is the least integer satisfying
+\[
+ (h-1)(h+2)(2n+1)
+ \le \delta h[n^2+2(h+1)n+h+3].
+\]
+This is a quadratic root with no fitted parameter. Monotonicity follows because the derivative in \(p\) of \((p+q+1)/[pq+(h+1)(p+q)+h+3]\) has numerator \(-(q-1)(q+2)\), and likewise in \(q\). For \(h=1\) every width passes. For equal weights with \(T,n\) large and proportional, \(R_w/T\to(1+2T/n)^{-1}\) in the sense of the corresponding aspect-ratio limit. Its 10% boundary is asymptotically \(18T\). This threshold certifies the named weighted mean. The ordinary mean PR uses the integral above. Replacing an expectation of a ratio by a ratio of moments would silently change the quantity being certified.
+
+**Proved — stable rank and a uniform finite probability bound.** For fixed \(B\), as both fans tend to infinity, the two normalized Grams tend to \(I_m\). Thus PR tends to \(h\) and stable rank tends to \(s_2/b_1^2\). The two limiting counts themselves need different information. The squared-weight lists \((1/2,1/2,0)\) and \((2/3,1/6,1/6)\) both have \(h=2\), with stable ranks 2 and \(3/2\).
+
+For a finite certificate fix \(0<g<1\). On the event \(\|A_p-I\|_{\rm op},\|A_q-I\|_{\rm op}\le g\), the singular-value min–max principle bounds each \(\lambda_i(H)/b_i^2\) between \((1-g)^2\) and \((1+g)^2\). Put \(k=((1+g)/(1-g))^2\). Stable rank is within a multiplicative factor \(k\) of its limit, and PR within \(k^2\), by substitution in their definitions. A sufficient absolute size at failure probability \(\alpha\) is
+\[
+ \min(p,q)\ \ge\ \frac{32}{g^2}\bigl(m\log 9+\log(4/\alpha)\bigr).
+\]
+Indeed, a \(1/4\)-net of the unit sphere has size at most \(9^m\), a symmetric operator norm is at most twice its largest absolute quadratic form on that net, and each fixed quadratic form of \(A_p\) has law \(\chi_p^2/p\). Its Chernoff tail at \(g/2\) is at most \(2e^{-pg^2/32}\). Union bound over the net and both factors. Choose \(g\) from the requested factor. This bound is conservative, uniform in the \(b_i\), and valid at each larger width. Infinite filter histories require a tail bound or an exact infinite-history argument before using a finite \(m\).
+
+**Proved — where Marchenko–Pastur applies.** With equal weights and one token-side Gram exactly \(I\), the other Gram is Wishart. In the proportional limit its bulk is Marchenko–Pastur with aspect \(c=m/p\), edges \((1\pm\sqrt c)^2\), and zero mass \((1-1/c)_+\). With both Gaussian sides present there are two independent Wisharts. In the square equal-weight case the limiting squared-singular law is the order-two Fuss–Catalan law. The second-moment contradiction in the opening follows already by putting \(b_i=1,\ m=p=q\) in the finite trace formula and dividing by \(m\). Unequal filter weights insert \(J\) twice in \(H\). Substituting \(T_{\rm eff}\) into one MP aspect does not recover that law. A limiting density alone also gives no finite confidence level. [Marchenko and Pastur](https://www.mathnet.ru/eng/sm4101) · [Alexeev, Götze and Tikhomirov](https://arxiv.org/abs/1012.2586)
+
+## 4. Absolute thresholds for the coefficients
+
+**Proved — SGD on a token in the update.** Continue with the centered two-family Gaussian law. Let \(j\) index the evaluated input column, let \(C=W^\top K_d W\), \(u=K_x e_j\), and define
+\[
+ s=\operatorname{tr}(C K_x),\qquad z=u^\top C u,\qquad v=(K_x)_{jj}.
+\]
+For unit learning rate, with action measured as ensemble RMS per output coordinate,
+\[
+ \boxed{\quad A_j^2=\frac1q E\|Gx_j\|^2=pvs+p(p+1)z .\quad}
+\]
+To prove it, integrate the backward row first. Its conditional action variance is \((X^\top x_j)^\top C(X^\top x_j)\). In the double sum over input coordinates, unequal coordinates give the product of the two covariances with \(x_j\). Equal coordinates add \(v(K_x)_{il}+u_i u_l\) by Gaussian fourth moments. Summing gives the displayed expression. For an independent fresh isotropic input of coordinate variance \(v\), the answer is exactly \(pvs\). This calculation gives a finite replacement for the aligned SGD gain on this law. It also specifies which evaluation batch the claim concerns. [rules.py:352](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:352>) · [Wishart.lean:86](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StepConstants/Wishart.lean:86>)
+
+**Proved — width, token threshold, and slopes.** Hold the kernels and reduction fixed along width. If \(z>0\), put \(H_j=1+vs/z\). For target output RMS one the exact action and learning rate are
+\[
+ A_j=p\sqrt z\,(1+H_j/p)^{1/2},\qquad
+ \eta_j=(p\sqrt z)^{-1}(1+H_j/p)^{-1/2}.
+\]
+The two least wide-limit fan-ins, clipped to the base, are
+\[
+ p^*_A=\left\lceil\frac{H_j}{(1+\delta)^2-1}\right\rceil,\qquad
+ p^*_\eta=\left\lceil\frac{H_j}{(1-\delta)^{-2}-1}\right\rceil .
+\]
+The exact action slope in \(p\) is \(1-H_j/[2(p+H_j)]\), and the lr slope is its negative. Either slope is within \(\tau\) of its wide limit for \(p\ge H_j(1/(2\tau)-1)\). If \(z=0\) and \(vs>0\), the action instead has exponent \(1/2\) at every width. Arbitrarily small positive \(z\) permits arbitrarily late onset of exponent 1. An unquantified alignment premise cannot bound \(p^*\).
+
+**Proved — independent uses and linear momentum.** For \(T\) fresh uses per lag, weight \(a_k\) per use including any reduction, unit coordinate variances, and an evaluated current token with \(a_0\ne0\),
+\[
+ s=T\sum_k a_k^2,\quad z=a_0^2,\quad H_j=1+T\sum_k a_k^2/a_0^2 .
+\]
+Here \(a_0\) is the current weight **at the queried step**. The count entering own-token SGD action differs from \(T_{\rm eff}=T(\sum a_k^2)^2/\sum a_k^4\) entering wide PR. At fixed \(p\) the ratio of the exact action to its many-token leading term \(\sqrt{pT\sum a_k^2}\) is \(\sqrt{1+(p+1)a_0^2/(T\sum a_k^2)}\). Thus the large-token lr is within \(\delta\) from
+\[
+ T^*_\eta=
+ \left\lceil\frac{(p+1)a_0^2}
+ {(\sum_k a_k^2)((1-\delta)^{-2}-1)}\right\rceil ,
+\]
+when the relative filter weights stay fixed along \(T\). For the action use \((1+\delta)^2-1\) in the denominator. A common \(1/T\) reduction changes the leading token exponent and cancels from these error ratios.
+
+**Proved — worked engine row.** Take \(p=q=n\), one step, mean reduction \(a_0=1/T\), \(T=256\), base \(n_b=256\), own-token evaluation, Gaussian independent families, and no further width-dependent multipliers. The exact row is
+\[
+ \eta(n)=\frac{256}{n\sqrt{1+257/n}},\qquad
+ d_{\rm eff}[256,4096]
+ =-1+\frac{\log[(1+257/256)/(1+257/4096)]}{2\log16}.
+\]
+Its eventual exponent is \(-1\), its 10% coefficient threshold is **1096**, and its unit-lr action threshold is **1224**. The window exponent is approximately **\(-0.886\)**. This is a derivation for the specified ensemble RMS objective. A trained network with a different backward law needs its own row.
+
+**Proved — gradient scale and \(\epsilon\).** In the same Gaussian model \(E G_{ij}^2=s\) and \(E\|G\|_F^2=pqs\). Consequently a descriptor tracking ensemble entry RMS reads \(\sqrt s\), and one tracking root-mean-square Frobenius norm reads \(\sqrt{pqs}\), times its prescribed multiplier. Both hold at every width under these hypotheses. Preserve any fan dependence already present in the input or backward scales. An \(\epsilon\) tracking an operator norm, an expected *unsquared* norm, or a quantile needs that specific spectral functional. Plain SGD supplies no \(\epsilon\) row. Applying a PR correction indiscriminately to gradient-reading \(\epsilon\) would introduce a spurious exponent. [calculus.py:656](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:656>) · [calculus.py:2230](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2230>)
+
+**Proved — flat-update action.** Let \(U=\sigma L V^\top\) have \(r>0\) identical singular values and orthonormal frames. With evaluation second moment \(C_x\), set \(\rho=\operatorname{tr}(VV^\top C_x)/\operatorname{tr}C_x\). This can be read conditionally on the update, including from the empirical covariance of its own batch. For nonzero input energy,
+\[
+ \frac{\mathrm{RMS}_{\rm out}(Ux)}{\mathrm{RMS}_{\rm in}(x)}
+   =\sigma\sqrt{p\rho/q}
+   = u_{\rm ent}\,\frac{p}{\sqrt r}\sqrt\rho,\qquad
+ u_{\rm ent}=\sigma\sqrt{r/(pq)} .
+\]
+This is the trace identity \(U^\top U=\sigma^2VV^\top\). It supplies the exact missing factor in `update_gains`. If the row space contains the evaluation inputs, \(\rho=1\). For an isotropic fresh input, \(\rho=r/p\). For a Haar \(r\)-plane independent inside an \(s\)-dimensional evaluation span, \(E\rho=r/s\), by rotation invariance and the trace of the projector. Knowledge of \(r,s\) alone permits nearly all energy in a missed direction. Therefore `ROW_SPACE_SHARE` needs a capture or isotropy premise to yield a numerical coefficient. Gaussian initialization alone does not supply one. [capture.py:159](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/capture.py:159>) · [rules.py:380](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:380>) · [Updates.lean:250](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Updates.lean:250>)
+
+**Proved — which flat rows inherit a rank crossover.** If the rank premise gives \(r=\min(cn,R)\) and a fully composed coefficient contains \(r^d\), with other factors exact monomials, its correction to the token-limited branch is \(\min(1,cn/R)^d\). For \(d>0\) the 10%-style general threshold is \(n\ge (R/c)(1-\delta)^{1/d}\). For \(d<0\) it is \(n\ge (R/c)(1+\delta)^{-1/|d|}\). Round up and clip to base. For \(d=0\) every width passes. The exact branch begins at \(cn=R\). At fixed \(n\), interchanging the varying count gives the fan-limited \(T^*\), provided \(R(T)\) is actually known. At fixed entry RMS and full capture the gain has \(d=-1/2\) and its inverse lr has \(d=+1/2\). At fixed singular amplitude and full capture the rank factors **cancel**. For square fans and an extra shape multiplier proportional to \(\sqrt n\), the latter action is proportional to \(\sqrt n\) and its inverse lr to \(n^{-1/2}\) throughout the captured regime. This explains how the Llama in-batch exponent survives a per-step rank cap of 256. Init-only coefficients likewise receive no rank correction unless their actual expression reads a rank-dependent term. [P157 Llama verdict, Q4:59](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P157_llama_verdicts.md:59>)
+
+## 5. What the engine can know, and what the measurements identify
+
+**Proved — declaration boundary.** The graph and trace can supply read fans, their base dimensions and scaling rays, shared uses, batch times positions, fixed vocabulary caps, and routed shares. The descriptor can supply loss reduction if recorded in the graph, filter initialization, partial-step weights, and executed lag responses where implemented. A token already counted as a position must be counted once. `DataLaw` supplies iid unigram tokens and a separate input-independent target law. `InitLaw` specifies a weight initialization. Neither declaration by itself says that the rows of the hidden activations and backward signals form the two independent Gaussian families used above. At step one a sufficiently specified graph, loss, token law, and initialization may induce the whole joint law by pushforward. At later steps one also needs the batch coupling across steps and the parameter trajectory, or a theorem replacing them. The engine already carries some within- and across-example kernels. Its spectral probe is expressly validation-only. [assumptions.py:1825](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1825>) · [init_law.py:25](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/init_law.py:25>) · [use_kernels.py:137](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/use_kernels.py:137>) · [assumptions.py:1879](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1879>)
+
+**Proved — worst case and declared law.** Over the unrestricted nonzero-gradient class the sharp guarantees are the algebraic cap and \(1\le r_{\rm st}\le r_{\rm PR}\le r\). A token law concentrated on one symbol can give rank one at every \(T\). Even Gaussian marginals on both sides do not establish the product law. At square fans take \(\delta_t=x_t\) for iid standard Gaussian \(x_t\). The gradient becomes \(XX^\top\), with the same two marginal token kernels as the independent-factor example. Thus no finite worst-case width certifies approach to a generic full-rank or flat-spectrum coefficient. For the declared separable Gaussian class, the finite integral and the uniform probability bound in §3 apply. For a specified iid lookup law \(\pi\), the exact expected number of distinct inputs is \(\sum_v[1-(1-\pi_v)^T]\), by summing occupancy indicators. The probability of missing any positive-probability symbol is at most \(\sum_{v:\pi_v>0}(1-\pi_v)^T\), or exactly computable by inclusion–exclusion. These give a law-specific input cap or coverage guarantee. A backward-span premise is still required to attain it.
+
+**Proved — routing and drift.** Balanced exposure \(Ba/N\) gives the mean number of examples seen by a member selected with marginal probability \(a/N\). Multiply by positions only according to the actual routing granularity. Under independent token routing there is probability \((1-a/N)^T\) of no selection in \(T\) opportunities. A balanced deterministic assignment, a binomial count, and clustered routing therefore need different certificates despite identical mean exposure. A fractional exposure is unsuitable as an exact nonzero rank. Similarly, a vocabulary of frozen vectors caps the span across lags, while trained embeddings can move that span. Report the missing selection or drift law where it matters. [calculus.py:1971](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1971>) · [calculus.py:1629](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1629>)
+
+**Numerical — measured meetings.** In the shipped square, one-step fixtures, Shampoo/SOAP put the occupied singular directions at unit amplitude to measurement precision. Under exact partial isometry the proved formula is \(\mathrm{RMS}(\Delta W)/\eta=\sqrt{\min(n,64)}/n\). It gives slopes \(-1/2,-1\) and meeting exactly 64, consistent with 63.9–64.1. Muon's recorded meetings are 58/56 and, in the more detailed analysis, 54.6–57.1. Its executed squared Frobenius norm sums the squared quintic responses of the individual normalized singular values. A rank-seven spike carries about 93% of the input energy. The flat Gaussian product prediction 70–76 misses in the opposite direction, and even the stated spiked model's 60.7/60.9 misses the above-side slopes. Reproducing those fitted-line meetings from theory requires the width-dependent spike and bulk law, damping, and the same fitting windows. There is no justified universal correction \(56/64\). [findings_log.md:2921](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:2921>) · [findings_log.md:2942](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:2942>)
+
+**Numerical — measured lifts.** The fresh-frame response gives the reported Muon values 6.98 at step 3 in the \(R=1\) setting, stationary 186.9 at \(R=1\), 127 at \(R=64\), and 30.6 at \(R=1024\). The reported Shampoo value is 1.357 at its stated betas. In the \(R=64\) hidden-matrix fixture, step 2/3/10 fresh lifts are 2.49/3.62/23.6, while real step 2/3/10/30 lifts are 2.5/3.0/5.4/6.1. The \(W_{\rm in}\) experiment predicts a 64-to-128 change because the fixed input fan caps the lifted location. Its measured meetings 70/142 distinguish the regimes but do not identify the magnitude of the uncapped lift. [findings_log.md:2701](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:2701>) · [findings_log.md:2902](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:2902>)
+
+**Proved — what would explain the remaining lift error.** Even before a nonlinear spectral transform,
+\[
+ \left\|\sum_k a_kG_k\right\|_F^2
+ =\sum_{k,l}a_ka_l\langle G_k,G_l\rangle_F .
+\]
+Reusing the identical rank-one matrix at every lag keeps rank and PR equal to one and can increase Frobenius energy quadratically in the sum of the weights. Disjoint frames give §2 instead. For the executed transformed norm one needs the joint lag Grams on both sides or their joint law. The filter alone cannot determine the real sequence and its fresh-frame partial value is no universal upper bound.
+
+**Heuristic — interpretation of the other probes.** The GDN increase of nuclear/Frobenius from 10 to 13 is consistent with a spectrum flattening as the fans grow through the token count. For the ideal polar direction the exact identity \(\langle G,\operatorname{polar}G\rangle=\|G\|_*\) explains why this changes the observed loss-change slope. The measured slopes 0.65–0.82 do not identify a unique MP law. The observed Newton–Schulz input PR of roughly 2–8 and the separate absolute-rank knee of the executed polynomial are further reasons to keep the spectral observable in the report. [P157 GDN verdict:105](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P157_gdn_verdicts.md:105>) · [findings_log.md:4359](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:4359>) · [findings_log.md:4496](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:4496>)
+
+## 6. Reporting rule and Lean certificate
+
+**Proved — sufficient reporting rule.** For each coefficient, carry the positive finite observable \(Q\), the proposed leading monomial \(L\), and a proved expression or enclosure for \(F=Q/L\). Compose the actual coefficient before locating the crossing. For a product \(\prod_i F_i^{d_i}\), add \(d_i\log F_i\), accounting for their signs and common factors. For a true max or min, propagate the finite alternatives. For correlated channels, propagate the Gram expression or a proved bound. Taking the largest individual crossover can miss accumulation or report a crossing that cancels. A signed `Reach` or an exponent-only LP solution identifies affected rows but does not by itself certify a finite coefficient. [crossover.py:208](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:208>) · [crossover.py:305](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:305>) · [solve.py:510](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:510>)
+
+**Proved — certificate fields and refusal conditions.** A row can report the following with the stated mathematical meanings.
+
+| Field | What the engine reports |
+|---|---|
+| Observable and regime | Parameter, coefficient, measured quantity, optimizer step or horizon, own/fresh evaluation law, axis ray, fixed axes, reduction, active branch |
+| Accuracy | Relative coefficient band, octave band, or slope tolerance. For random observables distinguish ensemble RMS, expectation, and probability at failure level \(\alpha\) |
+| Absolute domain | Exact validity interval or joint region. On a ray, least \(n^*\) or \(T^*\) when proved, otherwise a sufficient threshold explicitly identified as such. Print “holds at every width ≥ base” when justified |
+| Transfer | \(F(n_0)\), \(F(n_1)\), their ratio, eventual exponent, and secant across the requested window. A common undetermined base multiplier may cancel |
+| Provenance | Finite identity or inequality, all constants and their sources, input law, filter, capture premise, quadrature enclosure, and any tail probability |
+| Undetermined | Name the missing constant ratio, joint kernel, lag law, capture, routing law, or finite remainder. Distinguish a proved impossibility of the requested regime from an unavailable certificate |
+
+**Proved — all-larger-width obligation.** For a nonmonotone correction the exact definition is the first admissible width after its **last** band violation. Checking a finite grid certifies only that grid. A tail inequality plus a finite certified search can establish a global result. For a probabilistic report the usual meaning is “for each \(n\ge n^*\), failure probability is at most \(\alpha\).” A simultaneous statement over widths or steps requires a coupling and a joint bound. In `MinWidth`, `delta` already denotes failure probability, so the training extension needs separate fields for coefficient tolerance and failure probability. Preserve existing certified init rows. Use absolute values of graph dimensions, with base-relative ratios as a display conversion. Replace `UNIT_CROSSOVER_CONSTANT` in the certified path with a derived ratio, cancellation proof, interval over declarations, or `Undetermined`. The current unit reading can only support a labeled heuristic location. [crossover.py:21](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:21>) · [crossover.py:502](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:502>) · [solve.py:494](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:494>) · [min_width.py:45](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/min_width.py:45>)
+
+**Proved — formalization obligations.** The following are theorem statements and proof routes. The new certificates have not been machine-checked.
+
+1. **`finite_monomial_band_iff`.** For a finite nonempty index set, positive \(b_i,n\), and \(0<\ell\le1\le u\), prove
+   \[
+   \ell\le\frac{\min_i b_i n^{d_i}}{b_j n^{d_j}}
+   \iff \forall i,\ \ell b_j\le b_i n^{d_i-d_j},
+   \]
+   and the max counterpart. Use `Finset.min'`/`max'` order lemmas, `Real.rpow_pos_of_pos`, `Real.rpow_sub`, and positive-denominator comparisons. With ordered slopes solve by monotonicity of positive `rpow`, then apply the natural ceiling specification. For multiple axes evaluate actual terms on the ray before comparing them. Reuse `Exp.val_mono` and `val_le_maxList` for the existing exponent interface. `rank_min_lower` assumes unit-prefactor sizes and a pointwise rank-min hypothesis. The new result supplies a constant-bearing finite comparison once the rank equality has been established. [Exp.lean:211](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/RuleCheck/Exp.lean:211>) · [Lower2.lean:87](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/RuleCheck/Lower2.lean:87>)
+2. **`filtered_outer_participation`.** For \(G=DWX^\top\ne0\) over finite real matrices, prove \(1\le r_{\rm st}\le r_{\rm PR}\le\operatorname{rank}G\le\min(p,q,\operatorname{rank}W)\). Use PSD of the Gram, spectral trace identities, finite Cauchy–Schwarz on its positive support, and `Matrix.rank_mul_le_left/right`. `RankCap.frob_eq_trace` and `card_nonzero_le_rank` already bridge the Gram spectrum to Frobenius energy and matrix rank. In the two orthonormal-frame specialization, multiply the frames to identify the diagonal eigenvalues \(a_k^2\) repeated \(T\) times, then obtain all four lines of §2. For a trace-spread hypothesis \(\lambda_{\max}\le K\operatorname{tr}(H)/P\), the same proof gives \(r_{\rm PR}\ge r_{\rm st}\ge P/K\), and `StepShare.rank_fraction_bound` supplies a thresholded-direction count. [RankCap.lean:23](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/MuonBatch/RankCap.lean:23>) · [RankCap.lean:57](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/MuonBatch/RankCap.lean:57>) · [RankFraction.lean:10](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StepShare/RankFraction.lean:10>)
+3. **`gaussian_product_trace_pair` and `sgd_own_token_action`.** On the product probability space of the two standard Gaussian factors, integrate finite sums by Fubini. Apply `StepConstants.wishart_moments`, `quad_second`, and independent row factorization for the two trace moments. Apply `isserlis_four` after expanding the colored input rows for the own-token identity. The remaining proofs are polynomial identities, denominator positivity, then the scalar band theorem. These are finite proofs and need no formal MP theorem. They establish the weighted PR, action, lr and gradient-RMS certificates above. [Wishart.lean:86](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StepConstants/Wishart.lean:86>) · [Wishart.lean:170](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StepConstants/Wishart.lean:170>) · [Wishart.lean:270](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StepConstants/Wishart.lean:270>)
+4. **`flat_action_capture_eq` and coefficient composition.** Use the arbitrary-rank clause of `flat_update_action_identity_holds`, integrate its projection energy, and prove the identity in §4. `flat_update_action_scaling_holds` already handles the exponent algebra. `updateAction_flat` supplies an upper action bound under orthonormal rows. A matching or exact finite coefficient requires the stated \(\rho\) premise. Carry this distinction through the coefficient solve and add the exact secant identity by `Real.log_mul` and `Real.log_div`. [Updates.lean:209](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Updates.lean:209>) · [Updates.lean:220](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Updates.lean:220>) · [LinkActions.lean:51](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/RuleCheck/LinkActions.lean:51>)
+
+**Proved — mapping to existing tests at `9ca8e43e5`.** The synthetic mixed-Gram test in singular `test_crossover.py:32` can predict a band boundary and secant from its known Gram. Its real-run decomposition test at line 40 validates reconstruction and supplies no theory constant. Plural `test_crossovers.py:100,113,130,511` exercises the production distinction between conditional claims, derived constants, unknown bases, and slope tolerances. `test_rank_reading.py:204,289,336,367,382,510,596` can assert absolute domains, both sides of a meeting, and the correct unknown outcomes for lifts, drift and routing. `test_rank_regime_measured.py:294,414,419,449` already tests slopes, some line locations, and a partial-lift magnitude. Its partial-isometry fixture can validate the predicted absolute 64 directly. Its Muon line fit remains validation unless the joint spectral law and fitting-window observable are certified. The \(W_{\rm in}\) location test checks passage of the 128 fan cap. Treating it as a measurement of the uncapped participation count would test a different statement. [test_crossover.py:32](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_crossover.py:32>) · [test_crossovers.py:100](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_crossovers.py:100>) · [test_rank_reading.py:204](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_rank_reading.py:204>) · [test_rank_regime_measured.py:392](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_rank_regime_measured.py:392>)
+
+**Proved — scope of the result.** The engine can issue absolute training crossovers for exact hard-rank rows, for flat rows with certified capture, and for the specified Gaussian SGD and spectral observables. For a trained row with unknown joint forward/backward or lag law, the mathematically determined output is the structural rank bound, any surviving coefficient cancellations, and the specific missing premise. A single numerical \(n^*\) for every coefficient from `DataLaw`, `InitLaw`, and token count alone is impossible. The repository review was read-only. No tests, builds, Lean, engine derivations, or training were run.

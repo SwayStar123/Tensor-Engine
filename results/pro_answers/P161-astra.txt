@@ -1,0 +1,277 @@
+GPT-6.2 Astra — `gpt-6.2-astra`
+
+**Proved.** For a specified parameter group, optimizer step, and tested input, two second-moment statistics determine the exact finite-width RMS action. Under conditional independence of feature coordinates they give
+\[
+\boxed{\quad K(n,T,s)^2=nV(n,T,s)+n^2C(n,T,s).\quad}
+\]
+Here \(C\) is the mean square of the **conditional tested-input response** of one coordinate, and \(V\) is its mean conditional variance. The learning rate preserving a specified one-step feature RMS is proportional to \(1/K\). For centered Gaussian positions and an undamped sign step, \(C=(2/\pi)S/P_{\rm eff}\) and \(V=S-C\), where \(S\) is the tested coordinate's variance. For Adam, both statistics are integrals of the executed, bias-corrected update over its history. The batch-noise crossover reads a different statistic, the variance of the sample gradient divided by its squared population mean.
+
+**Proved.** These results give absolute thresholds when the statistics are declared as functions of width, batch, and step, or have certified bounds on those functions. Marginal laws, scaling exponents, and the number 256 alone do not identify the release-model thresholds. There is already an exact Gaussian finite-width theorem at this checkout. The missing engine work is to use the appropriate response for each tested use, propagate its constants to coefficients, and distinguish a tested-input certificate from an operator-norm certificate. [Existing Gaussian theorem, `Model.lean:179`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AdamPositions/Model.lean:179>) · [Existing finite-width computation, `calculus.py:1524`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1524>)
+
+## 1. Exact tested-input action
+
+**Proved — arbitrary joint law.** Let \(n=\mathrm{fan\_in}\), \(m=\mathrm{fan\_out}\), \(s\) be the optimizer step, and \(T\) the physical tokens per step. Let \(U_{ij}\) be the executed optimizer direction before multiplication by the learning rate. For a specified training position, held-out position, or fresh input \(X^*\), put \(Y_{ij}=X_j^*U_{ij}\). Assume \(Y_{ij}\in L^2\). The observable is
+\[
+K^2=\frac1m\sum_i\mathbb E\left(\sum_jY_{ij}\right)^2.
+\]
+For \(n>1\), define \(d\) as the average of \(\mathbb E Y_{ij}^2\) over \(i,j\), and \(c_2\) as the average of \(\mathbb E Y_{ij}Y_{ik}\) over rows and ordered distinct columns. Then
+\[
+ K^2=nd+n(n-1)c_2. \tag{1}
+\]
+For \(n=1\) only the diagonal term occurs. Expanding the finite square proves the identity. It covers shared denominators, tied features, nonexchangeable columns, and sign ties. In a dependent model \(c_2\) can be negative. Thus even a decomposition into two positive competing terms requires a hypothesis. Fan-out enters through the row average and the law of \(U\). For expected squared Euclidean output norm multiply by \(m\). For a backward tested action transpose the matrix and specify the backward test law.
+
+**Proved — conditional response.** Suppose there is a declared latent state \(H\) such that, within each row and conditionally on \(H\), the \(Y_{ij}\) have common first and second moments and are pairwise uncorrelated. This holds for independent column draws with fixed backward coefficients. For an actual network, treating its backward coefficients as independent of a tested feature coordinate is a leave-one-out premise unless separately proved. Define
+\[
+ a_i(H)=\mathbb E[Y_{ij}\mid H],\qquad d_i(H)=\mathbb E[Y_{ij}^2\mid H],
+\]
+\[
+ C=\frac1m\sum_i\mathbb E a_i(H)^2,\qquad
+ D_2=\frac1m\sum_i\mathbb E d_i(H),\qquad V=D_2-C .
+\]
+In (1) the cross moment becomes \(\mathbb E a_i(H)^2\), so
+\[
+ K^2=nD_2+n(n-1)C=nV+n^2C. \tag{2}
+\]
+Square the conditional mean **before** averaging over backward signals, positions, or row types. Symmetric backward signals can have \(\mathbb E a_i=0\) and \(C>0\). If \(\bar e\) bounds the absolute average residual off-diagonal conditional covariance, the error in (2) is at most \(n(n-1)\bar e\). This gives a quantitative requirement on a leave-one-out approximation at the width being certified. [General independent-coordinate identity, `SumMoment.lean:21`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SignStein/SumMoment.lean:21>) · [Engine's conditional premise, `assumptions.py:1255`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1255>)
+
+**Proved — centered Gaussian sign.** Condition on a row's coefficient vector \(g=(\delta_{ti})_{t\le T}\). In each independent column let the vector of position features be \(x\sim N(0,S_x)\), and test \(X^*=x_q\). Write
+\[
+ G=g^\top x,\quad w=g^\top S_xg,\quad \gamma=(S_xg)_q,\quad S=(S_x)_{qq}.
+\]
+Assume \(S,w>0\). Gaussian regression gives \(\mathbb E[X^*\mid G]=\gamma G/w\). Hence \(a=\sqrt{2/\pi}\,\gamma/\sqrt w\) and \(d=S\). For a single row and tested use, \(P_{\rm eff}=Sw/\gamma^2\), with infinity at \(\gamma=0\). For a mixture of rows or tested uses, set \(S=\mathbb E S_{qq}\) and \(1/P_{\rm eff}=\mathbb E[\gamma^2/w]/S\), with the specified averaging weights and nondegenerate gradient rows. With \(c=2/\pi\),
+\[
+ \boxed{K^2=nS\left(1+c\,\frac{n-1}{P_{\rm eff}}\right).} \tag{3}
+\]
+The findings-log approximation with \(n\) in the numerator overestimates \(K^2\) by exactly \(nSc/P_{\rm eff}\). The relative error in squared gain is \(c/[P_{\rm eff}+c(n-1)]\). For zero-gradient atoms the sign implementation uses zero and the affected diagonal contribution must also be removed. [Claim, `claims/adam_positions.py:80`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/adam_positions.py:80>) · [Experiment's actual prediction, `sign_update_theory.py:23`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/sign_update_theory.py:23>)
+
+**Proved — an absolute-constant correction to the shipped computation.** `Elementwise.action_ratio` already returns \(1+(n-1)(2/\pi)\,\texttt{sign_action}\) on its sign path. Its covariance fallback, and the ratio of traces in `use_kernels`, need an additional hypothesis for random backward coefficients. Even with independent Gaussian \(g\) and Gaussian position features, an expectation of a ratio can differ from the ratio of expectations. Take two positions with unit diagonal and correlation \(1/2\), \(g\sim N(0,I_2)\), and test a uniformly chosen position. The required fraction is
+\[
+ \mathbb E\frac{g^\top S_x^2g}{2g^\top S_xg}.
+\]
+The two eigenvalues are \(a=3/2,b=1/2\). Integrating over the uniform angle of \(g\), the mean weight on the first eigenvalue is \(\sqrt a/(\sqrt a+\sqrt b)\), obtained by substituting \(t=\tan\theta\) in the quadrant integral. The fraction is therefore
+\[
+ \frac{a^{3/2}+b^{3/2}}{2(\sqrt a+\sqrt b)}
+ =0.566987\ldots .
+\]
+The fallback gives \(\rho^2+(1-\rho^2)/2=0.625\). A direct replacement under any declared law of \(g\) is quadrature of the conditional fraction. For Gaussian \(g=\Gamma^{1/2}z\), a one-dimensional quadrature suffices. Set \(L=\Gamma^{1/2}S_x\Gamma^{1/2}\) and \(J=\Gamma^{1/2}S_x^2\Gamma^{1/2}\). For a uniform test among \(T\) unit-variance positions and \(L\ne0\), the fraction is
+\[
+ \frac1T\int_0^\infty
+ \frac{\operatorname{tr}\!\left[J(I+2tL)^{-1}\right]}
+      {\sqrt{\det(I+2tL)}}\,dt .
+\]
+Use \(1/u=\int_0^\infty e^{-tu}dt\), Tonelli, and the Gaussian quadratic-form integral. This correction matters for the absolute width even when the exponent agrees. [Fallback, `calculus.py:1538`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1538>) · [Trace computation, `use_kernels.py:183`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/use_kernels.py:183>)
+
+**Proved — arbitrary marginals, nonzero mean, and fresh inputs.** For sign, the general response is \(a=\mathbb E[X^*\operatorname{sign}G\mid H]\), and \(d=\mathbb E[(X^*)^2{\bf1}_{G\ne0}\mid H]\). For \(G=uX^*+R\), with \(R\) independent of \(X^*\) conditionally on \(H\), integrate \(x[\Pr(R>-ux)-\Pr(R<-ux)]\) over the declared feature law. Conditional probabilities given \(x\) give the corresponding formula under dependence. This is implementable for discrete laws with ties. Covariance cannot replace the integral. For example, take two independent Rademacher features, \(G=uX_1+X_2\), \(0<u<1\), and test \(X_1\). Then \(\operatorname{sign}G=X_2\), so \(C=0\) despite positive covariance \(u\). Changing \(u\) across 1 also disproves universal smoothness for arbitrary laws. [Existing response claim, `claims/sign_stein.py:28`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/sign_stein.py:28>) · [Formal cancellation witness, `Counterexamples.lean:14`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SignStein/Counterexamples.lean:14>)
+
+**Proved.** For a jointly Gaussian \((X^*,G)\) with means \(u,b\), gradient variance \(w>0\), and covariance \(\gamma\), set \(h=b/\sqrt w\). Regression now gives
+\[
+ a=u[2\Phi(h)-1]+\frac{2\gamma}{\sqrt w}\phi(h),\qquad
+ d=\operatorname{Var}X^*+u^2. \tag{4}
+\]
+For a fresh input independent of \(U\), with mean vector \(\mu\) and covariance \(\Sigma\), the exact answer for any optimizer is
+\[
+ K_{\rm fresh}^2
+ =m^{-1}\mathbb E\left[\operatorname{tr}(U\Sigma U^\top)+\|U\mu\|^2\right].
+\]
+In particular, centered isotropic fresh features of variance \(S\) and an atomless sign step give \(K_{\rm fresh}^2=nS\) at every \(T\). A shared feature mean can give \(C\) bounded away from zero at large \(T\). A nonzero mean alone cannot guarantee it. For example, take \(x_t=u+Z_t\) with independent standard Gaussian \(Z_t\) and balanced coefficients \(g_t=\pm1\) summing to zero. Then \(b=0\). For a fresh independent input the conditional sign response is zero. For an in-batch position the response is only \(\sqrt{2/\pi}\,g_q/\sqrt T\). Equation (4) states precisely which shared-mean effect the experiment can exhibit. [Experiment's shared-mean model, `sign_update_theory.py:17`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/sign_update_theory.py:17>)
+
+### Momentum, Adam, and Adafactor
+
+**Proved — finite history.** Let \(Z=(G_s,G_{s-1},\ldots,G_1)\) be the history of one stored gradient entry, including the actual loss reduction and storage multiplier. Use the executed readout \(f(Z)\) for \(U\).
+
+| Readout | Exact \(f\) for zero initial state |
+|---|---|
+| Sign of a linear filter | \(\operatorname{sign}(\sum_l h_l Z_l)\) |
+| Lion | The same, with \(h_0=1-\beta_1\) and \(h_l=\beta_1(1-\beta_2)\beta_2^{l-1}\) for \(1\le l<s\) |
+| Entrywise Adam / AdamW gradient direction | \(\displaystyle f(Z)=\frac{\sum_l p_lZ_l}{\sqrt{\sum_l b_l Z_l^2}+\epsilon}\), with \(p_l=(1-\beta_1)\beta_1^l/(1-\beta_1^s)\), \(b_l=(1-\beta_2)\beta_2^l/(1-\beta_2^s)\) |
+
+**Proved.** For variable betas, use the products of the actual intervening betas and their actual bias corrections. An inherited state contributes its decayed initial value. At \(\epsilon=0\) a denominator that vanishes with positive probability needs an explicit execution convention. For Adam with \(b_l>0\) wherever \(p_l\ne0\), Cauchy–Schwarz gives \(|f|\le(\sum_l p_l^2/b_l)^{1/2}\). This supplies integrability, not a lower bound on tested action. At fixed positive \(\beta_2<1\) the sharp bounds stay uniform in history length when \(\beta_1^2<\beta_2\). At \(\beta_2=0<\beta_1\), a previous nonzero gradient and an arbitrarily small current gradient defeat a uniform undamped bound. At step one the bias-corrected readout is exactly \(G/(|G|+\epsilon)\). Later histories \(G_1=G_2\) and \(G_1=-G_2\) can have identical one-time marginals and different responses to the current input. [Executed Adam, `calculus.py:1452`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1452>) · [Executed Lion, `calculus.py:1485`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1485>) · [Sharp finite-history bound, `AdamSharp.lean:72`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/AdamSharp.lean:72>)
+
+**Proved — computable Gaussian-history rule.** Conditionally on \(H\), suppose \((X^*,Z)\) is jointly Gaussian, with means \(u,\nu\), history covariance \(M\), cross-covariance \(k=\operatorname{Cov}(Z,X^*)\), and feature variance \(S\). Define
+\[
+ l(z)=u+k^\top M^\dagger(z-\nu),\qquad v=S-k^\top M^\dagger k.
+\]
+The two integrals for (2) are
+\[
+ a=\int l(z)f(z)\,dN(\nu,M),\qquad
+ d=\int [v+l(z)^2]f(z)^2\,dN(\nu,M). \tag{5}
+\]
+Project \(X^*-u\) onto the span of \(Z-\nu\). The Gaussian residual is independent of \(Z\), has mean zero and variance \(v\). This proves (5), including singular \(M\) by integration on its support. For filtered sign, (4) applies directly with \(b=h^\top\nu,\ w=h^\top Mh,\ \gamma=h^\top k\). For independent, equal-variance step gradients and a test correlated only with the current step, the squared correlation is the instantaneous squared correlation times \(h_0^2/\sum_l h_l^2\). This is a tested-input statement about the specified filter. For non-Gaussian histories use the declared joint law in (2), or its conditional first and second feature moments given \(Z\). Substituting a stationary Gaussian for an endogenous training history is **heuristic** unless that law or its approximation error is derived. [Fixed-direction scope of the current claim, `claims/updates.py:88`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/updates.py:88>) · [Refereed moving-history results, `codex62_adam.md:13`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/codex62_adam.md:13>)
+
+**Proved — factored second moment.** Let \(r_i,c_j,h\) be the bias-corrected temporal averages of the undamped row mean square, column mean square, and global mean square. With constant \(\epsilon_1\) on \(G^2\), zero initial state, and inactive arithmetic floor, the executed factored estimate is exactly
+\[
+ \widehat V_{ij}(\epsilon_1)=
+ \frac{(r_i+\epsilon_1)(c_j+\epsilon_1)}{h+\epsilon_1}. \tag{6}
+\]
+This follows by writing the row and column sums in the implementation as \(nr_i\) and \(mc_j\) in corrected units and cancelling their common total. Read \(Y_{ij}=X_j^*\hat m_{ij}/\sqrt{\widehat V_{ij}}\) in (1). Shared row and global totals can couple distinct columns. Equation (2) requires its own covariance certificate here. On a rank-one first gradient without damping the factored direction agrees with sign on nonzero entries. For a counterexample to a general unit-entry bound take \(G=I_n\) at step one. Then \(\widehat V_{ij}=1/n\) and every diagonal update is \(\sqrt n\). Include an outer clip if the resolved descriptor has one, and include the dtype floor if it can activate. [Estimator and floor, `calculus.py:1172`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1172>) · [Rank-one dispatch, `calculus.py:1190`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1190>)
+
+### Absolute width and transfer slope
+
+**Proved.** Fix \(T,s\), the tested use, and a width-independent target feature RMS \(L>0\). Suppose \(V,C\) in (2) are constant along the width ray and \(C>0\). Put \(k=V/C\). Then
+\[
+ \eta(n)=\frac{L}{n\sqrt C}(1+k/n)^{-1/2},\quad
+ e(n)=\frac{d\log\eta}{d\log n}=-1+\frac{k}{2(n+k)},
+\]
+\[
+ e_{[n_0,n_1]}
+ =-\frac12-\frac12\frac{\log[(n_1+k)/(n_0+k)]}{\log(n_1/n_0)}. \tag{7}
+\]
+Coherent and conditional-variance energies are equal at \(n=k\). In (3), \(k=\pi P_{\rm eff}/2-1\). Equating the diagonal and off-diagonal terms of (1) would instead give \(n=1+\pi P_{\rm eff}/2\). Both conventions are exact for their named quantities.
+
+**Proved.** For \(0<\delta<1/2\), the first integer width from which the local exponent is within \(\delta\) of \(-1\) is
+\[
+ n^*_{\rm slope}=\max\!\left(1,\left\lceil k\left(\frac1{2\delta}-1\right)\right\rceil\right).
+\]
+For relative coefficient accuracy defined by \(\eta_\infty/\eta-1\le\delta\), with \(\eta_\infty=L/(n\sqrt C)\), it is
+\[
+ n^*_{\rm value}=\max\!\left(1,\left\lceil\frac{k}{(1+\delta)^2-1}\right\rceil\right).
+\]
+For \(\tau\) octaves use \(2^{2\tau}-1\) in the denominator. Intersect with the supported width grid and base width. For \(C=0,V>0\) the exponent is exactly \(-1/2\). For \(V=0,C>0\) it is exactly \(-1\). For \(C=V=0\) the tested use cannot size a learning rate. These statements follow by differentiation or squaring positive quantities.
+
+**Proved — consequence for a tuned base.** The transfer multiplier is \(K(n_0)/K(n_1)\) at fixed \(L\). Pure \(1/n\) transfer anchored at \(n_0\) gives a learning rate whose ratio to the correct one at \(n\) is
+\[
+ \sqrt{\frac{1+k/n}{1+k/n_0}}.
+\]
+Even at infinite target width, a base tuned inside the crossover retains the factor \(1/\sqrt{1+k/n_0}\). An engine report should give this multiplier alongside \(n^*\). If \(P_{\rm eff},V,C\), the test distribution, or the target changes along the ray, evaluate the endpoint gains directly. For example, in (3) with constant \(S\) and \(P_{\rm eff}\asymp n^p\), \(p\ge0\), the lr power is \(-\max(1-p/2,1/2)\). At fixed fan-in and \(P_{\rm eff}=T\), the action's local token exponent is \(-z/[2(1+z)]\), \(z=(2/\pi)(n-1)/T\). This gives the fixed-input-dimension floor relevant to the growing-sequence example. Predicting that scan's output additionally requires its tested and propagated responses. [Open scan measurement, `findings_log.md:2385`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:2385>)
+
+**Numerical — direct evaluation of (7).** With centered Gaussian features, \(P_{\rm eff}=T=256\), and fixed \(S\), \(k=401.124\). The local lr exponents at 256 and 4096 are \(-0.695\) and \(-0.955\). A slope tolerance of \(0.05\) gives \(n^*=3611\). The secants are:
+
+| Width window | Gaussian lr secant | Llama lr secant from the reported sign-action slopes |
+|---|---:|---:|
+| 256–512 | −0.737 | ≈ −0.80 |
+| 512–1024 | −0.821 | ≈ −0.86 |
+| 1024–2048 | −0.891 | ≈ −0.93 |
+| 2048–4096 | −0.938 | ≈ −0.96 |
+| **256–4096** | **−0.847** | **≈ −0.888** |
+
+**Numerical.** The Llama referee describes four successive slopes. Their equal-log-width average gives the last cell. The Gaussian model reproduces the drift toward \(-1\) and gives a local endpoint near \(-0.96\). It misses the early secant. For the KDA comparison, imposing \(\eta\propto n^{-1}\) on the same Gaussian model gives a feature-change slope \(-k/[2(n+k)]\), equal to \(-0.305\) at 256 and \(-0.220\) at 512. Its 64–512 secant is \(-0.338\). Thus the model accounts for slopes of the observed size, without predicting the measured step-five \(-0.29\pm0.01\). [Llama probe and its windows, `P157_llama_verdicts.md:35`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P157_llama_verdicts.md:35>) · [KDA widths and data law, `P157_kda_verdicts.md:33`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P157_kda_verdicts.md:33>) · [KDA result, `P157_kda_verdicts.md:138`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P157_kda_verdicts.md:138>)
+
+**Proved — missing statistics.** For Llama's one-step observable the missing quantities are \(d,c_2\) of \(x_{qj}\operatorname{sign}G_{ij}\) at the tested uses and widths, reducible to \(S,\mathbb E[\gamma^2/w]\) under the Gaussian hypotheses. For KDA they are the corresponding quantities of \(x_{qj}\hat m_{ij}/(\sqrt{\hat v_{ij}}+\epsilon)\) at step five. If the observable changes the input as well as the weight, it also needs the second moments and cross moments of \(\Delta W x,\ W\Delta x,\ \Delta W\Delta x\). One token count supplies none of these cross moments. **Numerical.** The observed HDiT saturation after about 512–1024 and its dependence on the training learning rate likewise concern the function \(P_{\rm eff}(n,s)\). They are validation evidence, not constants to import into this rule. [HDiT table and training dependence, `findings_log.md:9645`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:9645>)
+
+## 2. Absolute ε dominance in width and step
+
+**Proved — specify the group statistic.** Let \(R_s\) be the chosen scale of the undamped root second moment in stored-gradient units. A useful group-RMS definition for entrywise Adam is
+\[
+ R_s^2=\mathbb E_{\rm group,law}\hat v_s
+       =\sum_{l=0}^{s-1} b_l\,\mathbb E_{\rm group,law}G_{s-l}^2. \tag{8}
+\]
+There is no temporal independence assumption in (8). A lower quantile of \(\sqrt{\hat v_s}\) instead certifies a fraction of entries. An essential infimum certifies every entry. These yield different answers. For instance at a centered Gaussian first step with gradient SD \(\sigma>0\),
+\[
+ \Pr\{\epsilon\ge q\sqrt{\hat v_1}\}=2\Phi(\epsilon/(q\sigma))-1.
+\]
+It is positive for every \(\epsilon,q>0\), however large the RMS margin. A group with sparse unread entries needs a declared support or a distinct zero-gradient row.
+
+**Proved — width threshold.** Write \(u=n/n_0\). On a ray where the chosen statistic is exactly \(R_s=C_su^{g_s}\), \(C_s>0\), and \(\epsilon=\epsilon_0u^e>0\), the ratio and equality at a requested fraction \(q>0\) are
+\[
+ r_s(u)=\frac{\epsilon_0}{C_s}u^{e-g_s},\qquad
+ n_\times=n_0(qC_s/\epsilon_0)^{1/(e-g_s)}. \tag{9}
+\]
+If \(e>g_s\), \(\epsilon\ge qR_s\) above the crossing. If \(e<g_s\), it holds below. If \(e=g_s\), the ratio is constant and the test holds everywhere or nowhere, with equality everywhere in the boundary case. With \(\epsilon_0=0\) and \(R_s>0\) there is no damping. With \(R_s=0\), positive \(\epsilon\) controls the divisor and the numerator must be evaluated separately. Consequently **ideal gradient tracking creates no width-induced ε crossover** when the entire normalized history law and clock are fixed. Tuning \(\epsilon_0\) selects the constant fraction. [Executed exponent, `calculus.py:1433`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1433>) · [Homogeneity claim, `claims/calculus.py:634`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/calculus.py:634>)
+
+**Proved — onset, time, and ε-dominated action.** If different steps have different gradient orders, insert their squared scales into (8), then solve \(\epsilon^2=q^2R_s^2\). Taking a maximum exponent first loses the finite-width constants. For a declared sequence, the first crossing step is \(\min\{s:\epsilon_s\ge qR_s\}\), and persistence needs the inequality at all subsequent steps in scope. For example, a constant deterministic gradient gives \(R_s=|G_1|\) at every bias-corrected step. A single pulse \(G_1=g\ne0\) followed by zeros gives
+\[
+ R_s^2=g^2(1-\beta_2)\beta_2^{s-1}/(1-\beta_2^s).
+\]
+For \(0<\beta_2<1\) and \(b=(\epsilon/q)^2>0\), the first qualifying step is the first \(s\ge1\) with
+\[
+ \beta_2^{s-1}\le b/[(1-\beta_2)g^2+\beta_2 b].
+\]
+A later pulse can reverse the inequality. There is no universal crossing step from the gradient exponent. `size_eps` can size at a smaller onset exponent than the trained one, so the trained ratio falls along width. A concat with unequal column scales needs (8) per block. A closed loop with undeclared future gradient growth has no certified recovery time. [Sizing, `solve.py:3074`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3074>) · [The two onset premises, `assumptions.py:803`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:803>) · [Task 133, `todo.md:15`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/todo.md:15>)
+
+**Proved.** Entrywise, write \(v=\sqrt{\hat v}>0\). Relative to \(\hat m/v\), damping multiplies the direction by \(1/(1+\epsilon/v)\). Relative to the linear response \(\hat m/\epsilon\), it multiplies by \(1/(1+v/\epsilon)\). For example, \(\epsilon/v\le q\) bounds relative attenuation by \(q/(1+q)\). These are entrywise bounds. Cancellation can amplify relative errors in a tested sum, for which (1) or (5) supplies the certificate. On the centered Gaussian first-step model, the linear response \(G/\epsilon\) has exactly
+\[
+ K_{\rm lin}^2=\epsilon^{-2}\{nSw+n(n+1)\gamma^2\}.
+\]
+Indeed \(\mathbb E[XG]=\gamma\) and \(\mathbb E[X^2G^2]=Sw+2\gamma^2\). On this face the step follows gradient magnitudes and can change direction after vector normalization. For Adafactor compare \(\epsilon_1\) in square units and evaluate (6). In positive cells the exact change in the estimated square is the factor
+\[
+ (1+\epsilon_1/r_i)(1+\epsilon_1/c_j)/(1+\epsilon_1/h).
+\]
+If \(\epsilon_1\) dominates all three, the divisor approaches \(\sqrt{\epsilon_1}\). A comparison to a single undamped factored entry can miss a sparse row or column. [Formal linear response, `Linear.lean:143`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AdamPositions/Linear.lean:143>) · [All-ε result and its hypotheses, `verify/P138.md:12`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P138.md:12>)
+
+**Numerical.** The repository default is \(10^{-12}\). The cited fresh-GPT check used base \(\epsilon=10^{-8}\), widths 64–512, and reported gradients \(4\cdot10^4\) to \(2\cdot10^5\) times \(\epsilon\). The reciprocals are \(5\cdot10^{-6}\) to \(2.5\cdot10^{-5}\). **Proved.** If that lower margin holds for the actual root statistic over a declared operating range, damping changes that denominator's undamped response by at most \(1/40001\) there. For the same gradient history, reducing ε only reduces the attenuation. The observation does not certify all entries, a changed trajectory, or a different group. The shipped TP already computes a restricted equality crossing from `root.max()` when ε has larger exponent and records impractical ratios above `REACH`. Equation (9) extends it to the named statistic, either direction, arbitrary fraction, and absolute width. [Default, `torch_optim.py:39`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:39>) · [Measured settings, `findings_log.md:7741`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:7741>) · [Existing TP crossing, `tp/updates.py:379`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/updates.py:379>)
+
+## 3. Tokens per step and the SNR crossover
+
+**Proved — raw gradient.** Condition on the parameter state or on a declared training phase. For a given stored entry let a single exposed token contribute \(H_t\), with mean \(A\) and variance \(\sigma^2\). With a mean reduction over \(T\) equally weighted tokens, write
+\[
+ N_{\rm noise}(T)=
+ \frac{\sigma^2 T^2}{\sum_{t,u}\operatorname{Cov}(H_t,H_u)},\qquad
+ \operatorname{Var}(\bar H_T)=\frac{\sigma^2}{N_{\rm noise}(T)} .
+\]
+Use the actual reduction weights for unequal exposures. For positive finite noise and nonzero signal,
+\[
+ \boxed{\quad N_{\rm noise}(T^*)=\sigma^2/A^2.\quad} \tag{10}
+\]
+For independent tokens \(T^*=\sigma^2/A^2\). With \(A=A_0(n/n_0)^{a}\) and \(\sigma=\sigma_0(n/n_0)^{b}\), this becomes \(T^*(n)=(\sigma_0/|A_0|)^2(n/n_0)^{2(b-a)}\). At a specified group-RMS level use \(\sum w_i\sigma_i^2/\sum w_i A_i^2\) for independent tokens and nonnegative group weights. It certifies aggregate energy, not simultaneous entrywise dominance. If \(A=0<\sigma\), there is no finite signal-dominated batch under independent sampling. If \(\sigma=0<|A|\), signal dominates at every batch. If both vanish the SNR is undefined. For correlated tokens the effective count need not increase without bound. If it is nonmonotone, report crossing intervals. A sum reduction has the same SNR but a different absolute gradient scale for ε.
+
+**Proved — how to derive the constants without a run.** At a fixed model state \(\theta\) draw two conditionally independent data examples \(z,z'\) from the declared law, with per-entry gradients \(H,H'\) at the **same** weights. Then
+\[
+ A_\theta^2=\mathbb E[HH'\mid\theta],\qquad
+ \sigma_\theta^2=\tfrac12\mathbb E[(H-H')^2\mid\theta].
+\]
+Integrate these observables by closed form or quadrature on the declared TP law, retaining the first nonzero order of each. Average over \(\theta\) afterwards if the reported quantity is group or initialization energy. Averaging a randomly signed population gradient over initialization before squaring can erase its whole signal. At fixed initialization `step_constants` already splits a supported gradient law's Frobenius second moment into noise and squared population-gradient contributions. The TP has stored cotangents, outer-product factors, and Adam gradient histories. Its reported update RMS or fresh-mask noise alone is insufficient for this replica calculation. It explicitly marks some updated gradients' sampled moments untracked, and the elementwise TP limit hook supports plain entrywise Adam only. An unsupported transform, unknown data/target law, unresolved cancellation, or unspecified later state leaves the corresponding absolute \(T^*\) undetermined. [Existing signal/noise split, `step_constants.py:735`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:735>) · [TP gradient and noise scope, `tp/program.py:1187`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/program.py:1187>) · [Limit hook, `calculus.py:1497`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1497>)
+
+**Proved — accuracy and filtered SNR.** For iid tokens and a fixed state, the raw gradient RMS is
+\[
+ R(T)=|A|\sqrt{1+T^*/T}.
+\]
+Its local token exponent is \(-T^*/[2(T+T^*)]\), so the strong-signal exponent \(0\) is accurate within \(\delta<1/2\) once \(T\ge T^*(1/(2\delta)-1)\). For a sign filter \(h\) with independent batches, constant mean, and fixed weights, the readout argument has squared SNR
+\[
+ r_h^2=\frac{A^2N_{\rm noise}(T)}{\sigma^2}
+             \frac{(\sum_l h_l)^2}{\sum_l h_l^2}.
+\]
+Consequently its argument reaches SNR one when \(N_{\rm noise}(T)=T^*\,\sum h_l^2/(\sum h_l)^2\), where \(T^*=\sigma^2/A^2\) in effective-token units. With temporal covariance replace the variance by \(h^\top\operatorname{Cov}(Z)h\). For Gaussian batches the exact sign drift is \(F(r_h)=2\Phi(r_h)-1\) for a positive signal. A relative weak-response tolerance follows from \(1-r^2/6\le F(r)/(\sqrt{2/\pi}\,r)\le1\), by integrating \(1-x^2/2\le e^{-x^2/2}\le1\). A signal-saturation error at most \(\delta\) requires \(r_h\ge\Phi^{-1}(1-\delta/2)\). These are response thresholds with an accuracy specification beyond merely reporting \(r_h=1\). [Filtered noise comparison, `sde.py:643`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/sde.py:643>) · [Sign susceptibility, `sde.py:233`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/sde.py:233>)
+
+**Proved — Adam response and the limit of an lr prediction.** For iid Gaussian batch histories of fixed standardized mean \(r=A\sqrt{N_{\rm noise}}/\sigma\), integrate the Adam readout in (5) with \(Z_l=r+\xi_l\), \(\xi_l\sim N(0,1)\), and dimensionless \(\epsilon\sqrt{N_{\rm noise}}/\sigma\). For example, at zero ε and positive \(b_l\) the mean readout has the scalar quadrature
+\[
+ F_s(r)=\frac r{\sqrt\pi}\int_0^\infty
+ \frac{\exp[-t r^2\sum_l b_l/(1+2tb_l)]}
+      {\sqrt{t\prod_l(1+2tb_l)}}
+ \left(\sum_l\frac{p_l}{1+2tb_l}\right)dt .
+\]
+Apply the Laplace integral for \(1/\sqrt{\sum b_lZ_l^2}\) and complete each Gaussian square. For positive ε, the direct Gaussian integral in (5) works without a small-ε expansion. This mean readout and the tested-input response \(a=\mathbb E[X^*f(Z)]\) are different integrals. Neither alone fixes loss-optimal lr. For a scalar quadratic with population gradient \(A>0\), curvature \(H_0>0\), and sign direction \(U\) with \(U^2=1\), minimizing the one-step expected loss gives \(\eta_{\rm opt}=A\,\mathbb E U/H_0\) when \(\mathbb E U>0\). Thus Gaussian sign gives \(A[2\Phi(r)-1]/H_0\), disproving a universal \((1+T^*/T)^{-1/2}\) optimum even in one dimension. At the same initial gradient and noise law, another curvature also changes the optimum.
+
+**Heuristic.** The findings-log interpolation \(\eta_{\rm opt}\propto(1+B_{\rm noise}/B)^{-1/2}\) can describe a normalized, slowly varying denominator with an appropriate optimization objective. **Numerical.** The cited sweep located a noise scale of roughly 10–30 sequences of 128 tokens, about 1.3k–3.8k physical tokens. The frozen-\(P_0\) result of ±0.37 octave at initial SNR at most one is for the referee's tested families and horizons. The hybrid-model referee found groups near zero initial SNR that still wanted the largest moves. These are consistent with (10) as a regime diagnostic and rule out using those measurements as a universal lr calibration. [Batch sweep, `findings_log.md:9882`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:9882>) · [Adam referee, `codex62_adam.md:81`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/codex62_adam.md:81>) · [Group comparison, `verify/p132.md:137`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p132.md:137>)
+
+**Proved — interaction of the two crossovers.** \(P_{\rm eff}\) measures the tested feature's share of its optimizer input. \(N_{\rm noise}\) measures the noise of a batch mean. Even with independent centered features and independent zero-mean backward coefficients, the raw population gradient can be zero while the in-batch sign action has \(C>0\). For independent equal-energy positions with \(P_{\rm eff}=T\), the spatial boundary is \(T=(2/\pi)(n+1)\) under the coherent-versus-variance convention. The raw SNR boundary is \(T=\sigma^2/A^2\). Either can come first. In general report both surfaces at the same \((n,T,s)\), including conditional history where needed. Do not multiply a token factor already included in the full-batch \(K\) by a second copy from the batch schedule. The shipped factorization expressly declares graph positions *per token* for this reason. [Per-token premise, `assumptions.py:1607`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1607>)
+
+## 4. What the engine should report
+
+**Proved — proposed coefficient contract under the preceding hypotheses.** For every stepped group, read the physical base fans, width and token ray, exposure and reduction, tested use and observable, optimizer descriptor including ε placement and clips, clock class and initial state, step or phase, base coefficient, and requested accuracy metric. Read effective counts from their declared source. Read any further moments from the declared law. For each positive coefficient \(q\), report the finite multiplier \(q_1/q_0\), the window secant \(\log(q_1/q_0)/\log(n_1/n_0)\) or its token counterpart, the certified interval and absolute \(n^*,T^*\), and the premise on which each depends.
+
+| Coefficient or diagnostic | **Proved** output under the indicated premise |
+|---|---|
+| **Feature-maximal lr** | For target \(L\), report \(\eta_1/\eta_0=(L_1/L_0)(K_0/K_1)\) in consistent stored units, including graph multipliers. Use (1), (2), or (5) for the declared input and step. Multiple tested uses require their own constraints and the active constraint or joint observable. A zero or uncertified response cannot size a positive update. |
+| **ε** | Report the current and target ratios, equality surface, side of dominance, and RMS, quantile, or uniform scope. Use (8)–(9) outside the root and (6) for the factored square placement. For sign/Lion there is no ε coefficient. |
+| **AdamW decay** | For equal per-step shrink, \(\eta_1\lambda_1=\eta_0\lambda_0\), so the width secant of \(\lambda\) is the negative of the lr secant. For equal total retention over \(K_0,K_1\) constant-lr steps with positive retention, \(1-\eta_1\lambda_1=(1-\eta_0\lambda_0)^{K_0/K_1}\). For a schedule use its product of retentions. For the engine's equilibrium-radius objective, propagate its declared step/radius ratio through `wd = 2 ratio − lr` in exponent units. Gradient-coupled L2 enters \(G+\lambda W\) before normalization and needs that joint law. Fixed-radius groups follow their manifold descriptor. |
+| **β clocks** | Fixed batch, duration, and memory declaration give no additional width exponent from (2). Recompute the history moments at the emitted betas. Across batch/duration, retain the declared fixed, hybrid, slow, or explicit gap clocks at the group's exposure. The shipped convention transfers \(1-\beta\) by its clock factor. An exact exponential-retention convention would transfer \(\beta\) by a power and must be identified separately. |
+| **Batch/SDE lr** | Report raw, filtered, and root-second-moment crossings separately when they differ. If the requested output matches a whole trajectory, require the corresponding drift, integrated covariance, state/forgetting, and memory-class premises. A one-step RMS certificate alone determines only its named one-step observable. |
+
+[Coefficient assembly, `parameterization.py:228`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/parameterization.py:228>) · [Decay objective, `calculus.py:276`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:276>) · [Two executed decay paths, `torch_optim.py:238`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:238>) · [Clock convention, `sde.py:183`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/sde.py:183>)
+
+**Proved — which SDE refusal can be lifted.** `TrainingScale.moments` compares the mean with noise at two exposure scales, the first-moment candidate using duration and the root-second-moment candidate using batch. Its corner check already detects a boundary or interior crossing. With derived constants, return the equality surface \(\log|A|-\log\sigma+\tfrac12\log N=0\), both sides, and the exact RMS where available. With only exponent monomials and an undeclared base ratio, the location remains undetermined. `weak_force`'s base ratio \(0.5\) is an explicit convention. For a fixed-memory stationary update with mean \(b_U\), integrated variance \(\Gamma\), and \(K\) steps, drift matching reads \(K\eta b_U\) and diffusion matching reads \(K\eta^2\Gamma\), under the SDE's stationary-limit assumptions. Both can be preserved by one lr only if the implied multipliers agree. This recovers the shipped exponent test \(2e_{b_U}-e_\Gamma=e_{B/D}\). A crossing can therefore become a **reported crossover while a single trajectory exponent remains refused**. Across a phase change carry the state or certify forgetting, including \(\kappa_1\Delta s\ge\frac12\log D+\log(|m_0|/\sigma)\) under the engine's stated normalization. [Corner check and the two candidates, `sde.py:347`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/sde.py:347>) · [Forgetting hypothesis, `sde.py:248`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/sde.py:248>) · [Crossover mismatch, `adam_clock_rule.md:282`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/research/adam_clock_rule.md:282>)
+
+**Numerical.** The reported sign-like intermediate-clock example gives a duration slope \(-0.785\) against \(-3/4\) for the declared gap exponent \(a=1/2\). Its stated lr law \((B/D)^{(1+a)/2}\) concerns accumulated temporal covariance. It supplies no spatial \(P_{\rm eff}\) or absolute width by itself. [Clock finding, `findings.md:74`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings.md:74>)
+
+**Proved — operator and refusal boundary.** Extend `rules.update_gains`' tested sign branch with \(K=\sqrt{nV+n^2C}\), or (1) for dependent columns. If one wants the existing notation \(n/\sqrt t\), at normalized \(D_2=1\) the exact tested value is \(t=n/[1+(n-1)C]\). This replaces the hard minimum **for the tested action**. It cannot discharge `SIGN_UPDATE_OPERATOR`. For a square Hadamard width, compare a Hadamard matrix with independently randomized column signs to a matrix whose rows all equal the same random sign row. Both have \(K^2=n\) on centered isotropic fresh inputs. Their spectral norms are \(\sqrt n\) and \(n\). For an operator-dependent coefficient require the appropriate operator moment or event, fan aspect, and best-direction coherence certificate. The existing assumption already states the extra best-direction and fan-out conditions. [Tested gain, `rules.py:366`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:366>) · [Operator hypothesis, `assumptions.py:887`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:887>)
+
+**Proved — what qualifies as “from this width onward.”** Use the exact ray law or a uniform remainder over the claimed tail. Leading TP exponents and coefficients alone cannot certify an absolute onset. Multiplying a positive exact law by \(1+L\exp[-(\log(n/R))^2]\) preserves its leading exponent and constant but produces an arbitrarily late departure by choosing \(R\). A value bound controls endpoint secants. For example, a relative error at most \(e<1\) on predicted \(K^2\) at both endpoints gives an lr-secant error at most \(\log[(1+e)/(1-e)]/[2\log(n_1/n_0)]\). A local-slope guarantee additionally needs derivative or shape control. Emit “conditional on the Gaussian finite model,” a certified interval, or “undetermined” accordingly. Never fill a missing response, signal/noise ratio, or onset constant with one. The existing ratio-to-base crossover API and `min_ratio` can carry the result once its constants, base count, and scope are supplied. [Unit-constant convention, `crossover.py:21`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:21>) · [Slope tolerance, `crossover.py:104`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:104>) · [Coefficient-facing crossover query, `solve.py:494`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:494>)
+
+## 5. Lean statements and proof route
+
+**Proved — mathematical statements, with existing formal coverage identified.** The central Gaussian identity already has a Lean proof. The following are sufficient additions or specializations for a coefficient certificate.
+
+1. **Proved — response identity with error.** For \(Y:\mathrm{Fin}\ n\to\Omega\to\mathbb R\) with each \(Y_j\in L^2\), assume \(|\mathbb EY_j^2-D_0|\le u\) and \(|\mathbb E Y_jY_k-D_0c/P|\le v\) for \(j\ne k\), \(P>0\). Then
+   \[
+   \left|\mathbb E(\sum_jY_j)^2-nD_0[1+(n-1)c/P]\right|
+      \le nu+n(n-1)v .
+   \]
+   The requested \(1+cn/P\) version adds \(nD_0c/P\) to the bound for \(D_0,c\ge0\). Expand with `Finset.sum_mul_sum`, use `MemLp.integrable_mul` and `integral_finsetSum`, split diagonal from off-diagonal, apply the finite-sum triangle inequality and `SignStein.offdiag_const`. Under pairwise independence reuse `SignStein.sq_sum_expand` directly. For conditional draws prove the inner identity at fixed latent value, then integrate on the declared product or kernel law by Fubini. This avoids assuming independence after mixing over \(g\). [Reusable expansion and count, `SumMoment.lean:13`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SignStein/SumMoment.lean:13>)
+
+2. **Proved — Gaussian specialization and non-Gaussian fallback.** Instantiate \(u=v=0,D_0=S,c=2/\pi\) using `AdamPositions.sign_positions_second_moment`, `StdNoise.sign_term`, and `posGamma_sq_le`. The existing wrappers are `positions_sign_action_identity_holds`, `positions_effective_identity_holds`, and `sign_update_coherence_identity_holds`. `sign_positions_lln` supplies the finite mean-square error of the coordinate average. For arbitrary nonzero sign inputs reuse `SignStein.response_sum`. For atoms reuse `sign_integral` with the two open half-lines. For RMS-to-fixed-probability claims add the fourth-moment/small-ball hypotheses of `sign_sum_small_ball_identity_holds`. An RMS identity alone does not give a per-run lower bound. [Gaussian wrappers, `AdamPositions.lean:18`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AdamPositions.lean:18>) · [Original sign claim, `Updates.lean:120`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Updates.lean:120>) · [Small-ball wrapper, `SignStein.lean:17`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SignStein.lean:17>) · [Tie-aware sign integral, `FilterWitnesses.lean:135`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/FilterWitnesses.lean:135>)
+
+3. **Proved — history readouts.** For measurable \(f\) and a declared Gaussian factor representation of \((X,Z)\), formalize (5) by orthogonally decomposing the coefficient vector of \(X\) into its projection onto the history span and its perpendicular residual. Gaussian orthogonality gives independence. Expand \(Xf(Z)\) and \(X^2f(Z)^2\) and integrate each product. This proof works with singular history covariance without formalizing a pseudoinverse. `AdamPositions.stein_lin`, `positions_second_moment`, and `positions_step_bound_identity_holds` cover the scalar-history route. Obtain Adam's weights from `mom1_eq` and `mom2_eq`, discharge \(L^2\) domination by `abs_adamDir_le_cs` or `adam_step_bound_identity_holds`, then apply the response identity. Keep the factored denominator under (1) unless its off-diagonal hypothesis is proved. [Gaussian regression, `Pair.lean:104`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AdamPositions/Pair.lean:104>) · [General scalar readout, `General.lean:148`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AdamPositions/General.lean:148>) · [Adam weights and bound, `AdamSharp.lean:27`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/AdamSharp.lean:27>)
+
+4. **Proved — coefficient thresholds.** State the width lemma over positive reals with \(K^2=Cn^2+Vn,\ C>0,\ V\ge0\). Derive (7) by `Real.log_mul`, `Real.log_div`, and the derivative rules for log and square root. Clear positive denominators to prove the two tolerance equivalences and restrict to natural widths by ceiling. For ε reuse `adam_damping_identity_holds` and `adam_damping_scaling_holds`, expand the finite weighted-square mean, and use monotonicity of positive real powers separately for the three signs of \(e-g_s\). For SNR prove the equal-state, independent-replica identities by product integration and finite square expansion. Then (10) is positive scalar algebra. Reuse `sde_moment_candidate_identity_holds` for the exponent candidate and `sde_fixed_matching_identity_holds` for the drift/diffusion compatibility test. Their existing conclusions do not supply the missing constants or history law. [Damping proofs, `Calculus.lean:367`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Calculus.lean:367>) · [Schedule proofs, `Schedules.lean:53`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Schedules.lean:53>)
+
+**Proved — scope of delivery.** The absolute numerical widths above are for the explicitly specified Gaussian \(P_{\rm eff}=256\) model. The release observations remain measurements with the identified missing response statistics. I inspected revision `9ca8e43e5` read-only. The proposed extensions are mathematical statements in this reply. No files were edited, and no tests, builds, Lean, engine derivations, or training were run.

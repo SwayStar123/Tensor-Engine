@@ -1,0 +1,235 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** The finite-width quantity that determines Muon’s learning rate is the **energy of the tested input captured by the filtered gradient’s right singular vectors**, weighted by the executed singular-value map. Fan sizes and \(T_{\rm eff}\) do not determine it. Even with independent Gaussian features and isotropic cotangents, the exact finite-width answer differs from the spread-frame formula in the question. At 256 tokens, the two laws give gate lr exponents of **−0.885 and −1**, respectively, over widths 256–4096. Both numbers follow from closed forms. Neither is a fitted prediction for GDN.
+
+**Proved.** There are also three distinct crossover questions. The output-action crossover concerns a projection, the first-order loss crossover concerns a signed pairing, and the NS damping crossover concerns a Frobenius norm. Decoupled decay inherits the lr crossover exactly when \(\eta\lambda\) is fixed. The NS damping coefficient generally has its own crossover. Below I give an absolute width and token rule wherever the law identifies one, and a refusal criterion elsewhere.
+
+## 1. Exact finite-matrix law
+
+**Proved — hypotheses and observable.** Write \(w\) for model width, \(p\) for fan-in, \(m\) for fan-out, and \(M=\max(p,m)\). Let \(X=[x_1,\ldots,x_H]\in\mathbb R^{p\times H}\) contain the actual inputs in the filter history. Let \(C\in\mathbb R^{m\times H}\) contain the corresponding cotangents, including the filter weights, averaging factors and signs. Thus \(D=CX^\top\). Zero-padding a current-step coefficient matrix \(C_0\) gives \(G=C_0X^\top\) in the same notation. \(H\) is an actual column count. \(T_{\rm eff}\) is P159’s effective count. They can differ. I use RMS per output coordinate, pooled in **mean square** over the declared test-token distribution. An individual output coordinate or a downstream logit with a non-isometric Jacobian has a different observable.
+
+**Proved — action and loss.** Take a compact SVD \(D=L\operatorname{diag}(\sigma_i)V^\top\) over its positive singular values. Define
+\[
+ Q_f=L\operatorname{diag}(f_i)V^\top,\qquad U_f=\gamma\sqrt M\,Q_f,\qquad \gamma=0.2.
+\]
+For mathematical polar, \(f_i=1\). For the shipped NS in real arithmetic,
+\[
+ f_i=h^{\circ5}\!\left(\frac{\sigma_i}{\|D\|_F+\epsilon}\right),\qquad
+ h(t)=3.4445t-4.7750t^3+2.0315t^5.
+\]
+For any tested vector \(x\), and any current gradient \(G\),
+\[
+\boxed{\begin{aligned}
+ U_fx&=\gamma\sqrt M\sum_i f_i\,l_i(v_i^\top x),\\
+ \frac{\|U_fx\|^2}{m}
+   &=\frac{\gamma^2 M}{m}\sum_i f_i^2|v_i^\top x|^2,\\
+ \langle G,U_f\rangle_F
+   &=\gamma\sqrt M\sum_i f_i\,l_i^\top Gv_i .
+\end{aligned}}\tag{1}
+\]
+The first equality is matrix multiplication, the second uses \(L^\top L=I\), and the third is the trace inner product. A descent step has first-order loss change \(-\eta\langle G,U_f\rangle_F\). The shape multiplier is the shipped one at every rank. The optional SVD polar implementation keeps only modes above its dtype-dependent cutoff. The formulas for that implementation use its retained modes. NS at \(D=0,\epsilon=0\) has an undefined executed normalization. [Shape normalization](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:179>) · [Full-rank RMS](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2319>) · [NS and SVD implementations](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/newton_schulz.py:75>)
+
+**Proved — in-batch and fresh inputs.** Let \(S_x=\mathbb E[xx^\top\mid D]\) be the conditional **uncentred** second moment of the tested vector. Both sampling schemes are covered by
+\[
+ A_f^2:=\frac1m\mathbb E\|U_fx\|^2
+ =\frac{\gamma^2 M}{m}\mathbb E\sum_i f_i^2\,v_i^\top S_xv_i .
+ \tag{2}
+\]
+For current tokens one can equivalently compute the trace against the realised current-token second moment and then average over histories. For an independent fresh input with second moment \(\tau_x^2 I_p\), (2) becomes \(\gamma^2 M\tau_x^2\,\mathbb E\sum_i f_i^2/m\). In particular, for full-row-rank polar with \(m\le p\), the fresh RMS is exactly \(\gamma\tau_x\sqrt p\), including deep inside the narrow-matrix window. For fixed rank and proportional fans it is order one. A fresh token sharing a dictionary, context or mean with the training tokens requires its own \(S_x\).
+
+**Proved — first-order loss.** At \(D=cG\), \(c>0\), the polar gain is \(\gamma\sqrt M\|G\|_*\). For NS it is \(\gamma\sqrt M\sum_i\sigma_i(G) f_i\). For example, if \(\|G\|_F\) is width-flat and its \(r\) positive singular values are equal, the polar loss gain scales as \(\sqrt{Mr}\). With \(r=m\propto w\) this gives a loss slope of \(1\), even when the feature slope is smaller. Past step one, a history with \(D=-G\ne0\) reverses the sign. A positive loss-based lr therefore needs the joint current-gradient/filter law and a positive gain. This distinction already appears in the pairing proofs and in the first-step spectrum calculation. [First-step response](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:1078>) · [Polar and NS pairing](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Pairing.lean:298>) · [Late-step momentum counterexample](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Pairing.lean:248>)
+
+**Proved — computation from a declared joint law.** An engine can evaluate (1) without building a \(p\)-wide update. Put \(K_X=X^\top X\), \(B=CK_XC^\top\), and define \(J_f(B)\) to have eigenvalues \(f_i/\sigma_i\) on the positive spectrum of \(B\) and zero on its kernel. Then
+\[
+ Q_fx=J_f(B)\,C X^\top x,\qquad
+ \langle G,Q_f\rangle_F=\operatorname{tr}\!\left[J_f(B)CK_X C_0^\top\right],
+ \qquad \|D\|_F^2=\operatorname{tr}B . \tag{3}
+\]
+For \(x=x_s\), \(X^\top x_s\) is column \(s\) of \(K_X\). Thus the joint law of the two coefficient matrices, the token Gram, and the test cross-Gram suffices for all three requests. Integrating (3) is an exact finite-law prescription. A limiting spectral equivalent used in its place needs a finite-size error bound to certify an absolute tolerance. P121’s general trace action identity is consistent with (2). [P121, equation 80](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/p121.txt:1875>) · [P121 referee on finite-size certificates](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p121.md:35>)
+
+### What the dimension inequalities actually prove
+
+**Proved.** For polar, \(P=Q_f^\top Q_f=VV^\top\) is the projector onto \(\operatorname{row}D\), and \(Q_fQ_f^\top\) projects onto \(\operatorname{col}D\). Consequently:
+
+- If \(\operatorname{rank}D=\operatorname{rank}X\), every history input is captured exactly. Indeed \(\operatorname{row}D\subseteq\operatorname{col}X\), and the dimensions are equal. With \(p,m,M\propto w\) and \(\mathbb E\|x_s\|^2\propto p\), (2) gives \(\eta\propto w^{-1/2}\).
+- If \(\operatorname{rank}D=m\), the polar rows are orthonormal and \(Q_f=(DD^\top)^{-1/2}D\). This is **joint row whitening**. Normalising each original row separately gives exactly the same matrix iff those rows are mutually orthogonal. For example, the unit normalisations of \((1,0,0)\) and \((1,1,0)\) have inner product \(1/\sqrt2\).
+- The condition \(m\ge T_{\rm eff}\) alone does not ensure capture. With \(m=H=p=2\), \(X=I\), and identical nonzero cotangents, each token has only half its energy captured. Even the effective count can hide additional directions. Filter amplitudes \((1,1)\) and \((1,\tfrac12,\tfrac12)\) both have \((\sum a^2)^2/\sum a^4=2\), with different support sizes.
+
+**Proved — sharp law-free bounds.** For a uniform current token, let \(K_c=X_cX_c^\top\). If the update row space is an \(r\)-plane inside a specified history span \(S\), compress \(K_c\) to \(S\), and order its \(s=\dim S\) eigenvalues as \(\lambda_1\ge\cdots\ge\lambda_s\). The captured energy satisfies
+\[
+ \sum_{j=s-r+1}^s\lambda_j
+ \ \le\ \operatorname{tr}(PK_c)\
+ \le\ \sum_{j=1}^r\lambda_j . \tag{4}
+\]
+In an eigenbasis, the trace is \(\sum\lambda_j d_j\) with \(0\le d_j\le1\), \(\sum d_j=r\). Moving weight to either end proves the inequalities. Both endpoints are attained by eigenplanes. For a single marked token the corresponding range can be the entire interval from zero to full capture. Thus there is no stronger universally positive per-token lower bound from a rank count. There is also no globally smooth polar interpolation through rank changes. For \(D=\operatorname{diag}(1,t)\), the polar action energy on \(e_2\) jumps at \(t=0\).
+
+## 2. An exact interpolation and the kernel statistic it reads
+
+**Proved — conditional Gaussian feature theorem.** Suppose
+\[
+ X=Z S^{1/2},
+\]
+where the \(p\) rows of \(Z\) are independent standard Gaussian vectors in \(\mathbb R^H\), \(S\succeq0\) is the declared token kernel, and \(C\) is independent of \(Z\), or the same Gaussian law holds conditionally on \(C\). Filter weights can be unequal. For token \(s\) with \(S_{ss}>0\), set
+\[
+ b_s=S^{1/2}e_s,\quad
+ E=\operatorname{ran}(S^{1/2}C^\top),\quad d=\dim E,\quad
+ r=\min(p,d),\quad
+ h_s=\frac{\|\Pi_E b_s\|^2}{\|b_s\|^2}.
+\]
+Then, for exact polar,
+\[
+ \boxed{\frac{\mathbb E_Z\|Q_fx_s\|^2}{pS_{ss}}
+      =h_s+\frac rp(1-h_s).}\tag{5}
+\]
+Here \(h_s\) is the token’s leverage in the **weighted cotangent span**. The second term is the energy of its independent residual that falls into the sampled feature-space plane. Dropping that term can materially change a narrow-layer exponent.
+
+**Proved — proof of (5).** Write \(b_s=b_\parallel+b_\perp\) relative to \(E\). The update row space is \(ZE\), of dimension \(r\) almost surely. \(Zb_\parallel\) belongs to it. In orthogonal coordinates on the token space, \(Zb_\perp\) is independent of \(Z|_E\), centred, and has covariance \(\|b_\perp\|^2 I_p\). Conditional on \(Z|_E\), its projected mean square is \(r\|b_\perp\|^2\) and the cross term vanishes. Finally \(\mathbb E\|Zb_\parallel\|^2=p\|b_\parallel\|^2\). Adding gives (5). It is a ratio of expected energies, the quantity appropriate to pooled RMS. An average of per-draw fractions is a different statistic.
+
+**Proved — evaluating the leverage.** If the rows of \(C\) are also independent centred Gaussians with token covariance \(\Gamma\) including their filter weights, diagonalise \(S^{1/2}\Gamma S^{1/2}=W\operatorname{diag}(\lambda_j)W^\top\). For independent \(g_j\sim N(0,I_m)\), define
+\[
+ \pi_j=\mathbb E\!\left[\lambda_j g_j^\top
+       \left(\sum_k\lambda_k g_kg_k^\top\right)^\dagger g_j\right].
+\]
+The projector formula \(B(B^\top B)^\dagger B^\top\) for \(B=S^{1/2}C^\top\), followed by independent row-sign flips in the eigenbasis, gives
+\[
+ \mathbb E h_s=\sum_j \pi_j
+       \frac{|(W^\top b_s)_j|^2}{S_{ss}},\qquad \sum_j\pi_j=d
+ \quad\text{a.s.-constant }d=\min(m,\operatorname{rank}(S^{1/2}\Gamma S^{1/2})).
+ \tag{6}
+\]
+This is finite Gaussian quadrature, including for singular kernels. It explains exactly when eigenvalues suffice: the test averaging must also determine the masses on their eigenspaces. For a realised \(X\) and Gaussian cotangents conditional on \(X\), the same projector integration works directly in feature space with covariance \(X\Gamma X^\top\) and probe \(x_s\). That version does not require Gaussian features.
+
+**Heuristic — participation-ratio approximation.** If \(B^\top B\) concentrates around \(\operatorname{tr}(S\Gamma)I_m\) with controlled inverse on the contributing draws, (6) gives
+\[
+ \mathbb E h_s\simeq
+ m\,\frac{(S\Gamma S)_{ss}}{S_{ss}\operatorname{tr}(S\Gamma)}.
+\]
+For \(\Gamma=I\), pooling tokens with their energy weights yields \(m\,\operatorname{tr}(S^2)/(\operatorname{tr}S)^2\). This identifies the participation ratio that can appear in a spread approximation. It also identifies its failure mode: a spike, a preferred current token, or correlation with its cotangent changes the leverage. Outside this concentration regime use (5)–(6) or (3).
+
+**Proved — why a covariance declaration alone can fail.** Let \(C\) have one row in two token coordinates. Choose direction \(e_1\) with probability \(u\), \(e_2\) otherwise, with independent random signs and respective lengths \(u^{-1/2}\) and \((1-u)^{-1/2}\). For every \(0<u<1\), the full cotangent second moment is \(I_2\). With \(X=I_2\), the expected captured energy of token 1 is \(u\). The full input kernel, cotangent covariance, rank and token count are identical throughout this example. A trained-layer calculation must declare the joint law or the directional statistic itself.
+
+### Two spread laws with different exact answers
+
+**Proved — tight-frame law.** Suppose the evaluation tokens are the history tokens, with mean squared norm \(p\), and \(XX^\top\) is scalar on its \(s=\min(p,T)\) dimensional support. Suppose also \(\operatorname{rank}D=r=\min(m,s)\). Here \(T\) is the actual number of equally represented directions in the model. By (4) the pooled captured fraction is exactly \(q=r/s\), whatever the orientation of the cotangents. For \(p\ge T,\ m\le p\),
+\[
+ A_P=\gamma\sqrt{\frac{Mp}{m}}\sqrt{\min(1,m/T)}.
+ \tag{7}
+\]
+With \(p=\alpha w,\ m=\beta w\), this gives the two requested lr powers. At \(m<T\), \(A_P=\gamma\sqrt{Mp/T}\propto w\). At \(m\ge T\), \(A_P=\gamma\sqrt{Mp/m}\propto\sqrt w\). The kink is exact under these hypotheses. In **fan-in units** the knee is \(p_{\rm knee}=T(p/m)\). In **model-width units** it is \(w_{\rm knee}=T/\beta\). These differ for `w2`.
+
+**Proved — iid Gaussian law.** Suppose \(S=I_T\) and the coefficient row plane is independent and rotation-invariant with dimension \(d=\min(m,T)\). By invariance and trace, \(\mathbb E h_s=d/T\). Equation (5) gives the exact interpolation
+\[
+ q_{\rm G}=\frac dT+\frac{\min(p,d)}p\left(1-\frac dT\right),
+ \qquad A_P=\gamma\sqrt{\frac{Mp}{m}q_{\rm G}}. \tag{8}
+\]
+For \(m/p=c<1\) fixed, this is \(q_{\rm G}=c+(1-c)\min(m/T,1)\). The part below the knee is an affine energy law, so the feature RMS varies as its square root. Its local lr slope there is
+\[
+ -\frac12-\frac12\frac{(1-c)m/T}{c+(1-c)m/T}.
+\]
+The slope approaches \(-1\) in a window with \(m\ll T\) **and** \((1-c)m/T\gg c\). At \(p\lesssim T\), incidental feature-space overlap matters. This supplies a counterexample to inferring the \(-1\) power from \(m\ll T\) alone. In (7) or (8), replacing an actual direction count by \(T_{\rm eff}\) is a **heuristic** unless P159’s declared law establishes the required equal-direction model.
+
+**Numerical — comparison with the refereed GDN probe.** If `frac` denotes the *squared* captured fraction and the input coordinate RMS is width-flat, a polar fraction slope of \(0.67\) or \(0.60\) implies an output slope of \(0.835\) or \(0.800\). For NS use the \(f_i^2\)-weighted fraction in (2). If `frac` is a norm fraction, square it before using this conversion. The referee reports output slopes \(0.80/0.86\) at init and \(0.77/0.78\) trained, and separately measures the loss pairing. These are compatible with different feature and loss exponents. [Probe observable and setup](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P157_gdn_verdicts.md:13>) · [Measurements](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P157_gdn_verdicts.md:91>)
+
+**Numerical — absolute values without fitting.** At \(p=w,\ m=w/64,\ T=256\), (7) gives \(3.20,6.40,12.80\) at \(w=256,512,1024\). Equation (8) gives \(4.51,7.80,14.22\). The reported values are \(4.0,8.5,12.3\). There is a useful exclusion here: with the exact input normalization and capture of (7), NS can increase a polar action by at most \(1.21\); the first two observed-to-model ratios are \(1.25\) and \(1.33\). Thus changing only the singular-value map cannot produce those two central values. A quantitative explanation needs the gate’s current-token energies, marked leverage or current cross-Gram with the filtered history, and its overlap-weighted NS spectrum at each width. The supplied measurements do not identify those inputs or their continuation to 4096.
+
+## 3. Absolute crossovers, tokens and finite-window exponents
+
+**Proved — reporting rule.** For a fixed layer-output RMS target \(a>0\), put \(\eta(w)=a/A_f(w)\). The transfer relative to a tuned base is exactly \(\eta(w)/\eta(w_0)=A_f(w_0)/A_f(w)\). For a positive coefficient \(k\), report
+\[
+ s_k[u,v]=\frac{\log(k(v)/k(u))}{\log(v/u)}.
+\]
+If its derived leading coefficient is \(k_\infty(w)=Cw^e\), an absolute **coefficient** crossover at tolerance \(\delta\) octaves is
+\[
+ w_\delta=\min\left\{w\ {\rm legal}:
+  \sup_{\substack{v\ge w\\ v\ {\rm legal}}}
+   |\log_2(k(v)/k_\infty(v))|\le\delta\right\}. \tag{9}
+\]
+For an **exponent** tolerance, use \(\sup_{v\ge w}|s_k[v,2v]-e|\le\delta\) on a doubling grid, or the specified adjacent legal sizes. These are different accuracy requests. For proportional fans and constant input RMS the lr secant is \(-1/2-\log(q(v)/q(u))/(2\log(v/u))\), with \(q=\mathbb E\sum_i f_i^2|v_i^\top x|^2/\mathbb E\|x\|^2\). This yields the exponent-tolerance test directly. A first crossing suffices only with a tail certificate.
+
+**Proved — explicit polar thresholds.** Let \(c=\beta/\alpha<1\), \(q_0=2^{-2\delta}\), and keep \(T\) fixed. In both proportional-fan models, \(k=\eta\) obeys (9) exactly when \(q\ge q_0\) on the tail. For a one-sided relative error \(\eta/\eta_\infty-1\le d_0\), use \(q_0=(1+d_0)^{-2}\). Round the following up to the next legal width and enforce the base width:
+
+| Declared law | Captured fraction \(q\) | First width at tolerance when \(q_0>c\) |
+|---|---|---:|
+| Tight frame, including \(p<T\) | \(\min(1,\max(c,m/T))\) | \(Tq_0/\beta\) |
+| iid Gaussian, independent isotropic coefficient plane | \(c+(1-c)\min(1,m/T)\) | \(T(q_0-c)/[\beta(1-c)]\) |
+
+If \(q_0\le c\), the tolerance holds throughout. To report **tokens per step**, invert the declared count-to-law map at the same width and step. For example, if the equal-direction model declares \(T=\kappa B\), the Gaussian threshold is \(B\le (1-c)m/[\kappa(q_0-c)]\), and the tight-frame threshold is \(B\le m/(\kappa q_0)\), for \(q_0>c\). The zero-error knee is \(B=m/\kappa\). For a general filtered kernel, vary \(B\) in (2) or (5) with that kernel and test (9). \(N_{\rm cov}=8.194B\) is a supplied stationary independent-factor example, with its own hypotheses. Its value alone does not turn unequal Nesterov lags into an isotropic plane of that dimension. [Declared covariance clock](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/research/adam_clock_rule.md:124>)
+
+**Numerical — first-step polar predictions under the two stated laws.** The table uses \(T=256\), unit input coordinate RMS, constant output target, and exact legal fans at the endpoints. The knee column is the full-capture knee, distinct from a positive-tolerance \(w_\delta\).
+
+| Matrix | \((p,m)\) | Width knee | Tight-frame lr secant 256–4096 | iid Gaussian lr secant 256–4096 |
+|---|---|---:|---:|---:|
+| GDN `a_proj`, `b_proj` | \((w,w/64)\) | \(64T=16384\) | −1.000 | −0.885 |
+| GQA `wk`, `wv` | \((w,w/4)\) | \(4T=1024\) | −0.750 | −0.649 |
+| MLP `w2` | \((11w/4,w)\) | \(T=256\) | −0.500 | −0.500 |
+
+**Proved — interpretation of the practical window.** In the equal-direction model, the gates have \(w_{\rm knee}/w\ge1\) through 16384 iff \(T\ge256\), GQA with \(m=w/4\) iff \(T\ge4096\), and `w2` iff \(T\ge16384\). Equality is the knee itself. A positive accuracy tolerance starts earlier in the table above. `w2` can enter a narrow-row window at \(w\ge256\) when history contributes directions beyond \(m=w\); its fan-in knee in that case is \(11T/4\). The measured trained `w2` slope \(0.665\), the milder GQA slopes, and the Llama transition near 1024 are observations on their respective laws. A numerical NS5 or trained secant over **256–4096** for those probes is **undetermined** by the supplied numbers. The actual Llama dump reports the asymptotic GQA values \(n^{-1/2}\) for lr and \(n^{1/2}\) for decay. [GDN verdict](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P157_gdn_verdicts.md:103>) · [Llama Q4–Q5](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P157_llama_verdicts.md:59>) · [Engine output](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-llama-engine.txt:41>)
+
+**Proved — fixed head count and fixed router output.** Use the actual \(m(w)=\text{kv_heads}(w)\,\text{head_dim}(w)\), including floors. For a router with fixed \(m=EG\) or \(E\), or GQA with fixed \(m\), there is no width crossing of \(m=T\) at fixed \(T\). For large \(p\propto w\), a fixed positive captured fraction gives **\(\eta\propto w^{-1}\)** even if \(m\ge T\) and every training token is captured. The factor \(1/\sqrt m\) in (1) is now constant. More explicitly, in (8), let \(d=\min(m,T)\) and suppose \(p\ge m\). Then
+\[
+ A_P=\gamma p\sqrt{\frac{d}{mT}}\sqrt{1+\frac{T-d}{p}}.
+\]
+Thus the Gaussian lr secant is
+\[
+ -1-\frac{\log[(1+(T-d)/p_1)/(1+(T-d)/p_0)]}{2\log(w_1/w_0)},
+\]
+and the octave tolerance around its \(w^{-1}\) coefficient holds at \(p\ge (T-d)/(2^{2\delta}-1)\) for \(\delta>0\). In the tight-frame example with \(p\ge\max(m,T)\), the secant is exactly \(-1\). If a traced interval crosses \(p=m\), use (2) with its actual \(M\) at both ends. The statement concerns only matrix action for fixed routing structure.
+
+**Proved — weight decay.** For the requested update \(W^+=(1-\eta\lambda)W-\eta U\), fixing per-step shrink \(b=\eta\lambda\) gives \(\lambda=b/\eta\). Its secant is the negative of the lr secant, and its absolute log-error and exponent-tolerance crossovers are identical. Ordinary asymmetric percentage tolerances should be applied after taking the reciprocal. This verifies the default inverse-lr reading under this decay objective. [Decay rule](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:276>) · [Executed shrink](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:238>)
+
+**Proved — NS normaliser \(\epsilon\).** If the declared convention is constant \(\epsilon/F(w)\) for RMS Frobenius scale, use
+\[
+ F(w)=\sqrt{\mathbb E\,\operatorname{tr}(CK_XC^\top)},\qquad
+ \epsilon(w)=\epsilon(w_0)\frac{F(w)}{F(w_0)} . \tag{10}
+\]
+For the conditional Gaussian theorem \(F^2=p\,\mathbb E\operatorname{tr}(CSC^\top)\). Consequently \(\epsilon\) is exactly width-flat whenever this product is constant. Its secant otherwise is \(s_F\), and its crossover is (9) for \(F\). A probability guarantee on damping needs a lower quantile or a lower-tail bound for \(\|D\|_F\). An RMS alone cannot give it. Multiplying every cotangent by an arbitrary positive width function leaves exact polar action unchanged and multiplies \(F\) by that function. This rules out any universal lr-derived \(\epsilon\) knee. Exact polar has no damping coefficient. The near-zero measured width slopes and the separate bounded late-step \(\epsilon/Q\) drift concern (10). [Damping computation](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2230>) · [Damping-floor premise](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/capture.py:132>) · [Measured drift](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:86>)
+
+## 4. The five-step quintic
+
+**Proved.** Let \(t_i=\sigma_i/(\|D\|_F+\epsilon)\), and let \(z_i=|v_i^\top x|^2\). Whenever polar captures positive energy, the exact squared-action ratio for a tested vector is
+\[
+ \frac{\|Q_5x\|^2}{\|Q_Px\|^2}
+ =\frac{\sum_i z_i h^{\circ5}(t_i)^2}{\sum_i z_i}. \tag{11}
+\]
+For pooled RMS, take expectations of the numerator and denominator before dividing. The positive first-step loss has the corresponding ratio with \(\sigma_i(G)\) weights and one power of \(h^{\circ5}\). These are the tests for a requested coefficient accuracy. A singular-value histogram without the action weights answers a different question.
+
+**Proved.** With \(a=3.4445\), \(h^{\circ5}(t)=a^5t+O(t^3)\) near zero. The proved band is \([0.68,1.21]\) for \(t\in[1/500,1]\); across the normalised domain the upper bound is \(1.21\), and the lower bound is \(\min(3.21^5t,0.68)\). For example, if a fraction \(u\) of the **polar-captured energy** is on modes in the certified band, (11) is at least \(0.68^2u\). This is an attained-action certificate even when many irrelevant modes lie below the band. It does not certify 10% agreement with polar. [Rational band constants](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/updates.py:202>) · [Engine branch premise](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/newton_schulz.py:156>)
+
+**Numerical — direct scalar polynomial evaluation.** \(a^5=484.8763\) and \(a^{10}=235105.0\). On a flat undamped rank-\(r\) spectrum every mode receives \(h^{\circ5}(1/\sqrt r)\). At \(r=4,8,16,256\) this gives \(0.7654,1.0670,0.7145,1.0705\). Thus even a gate with four active directions can differ appreciably from polar; its modes are well above \(1/485\). On a flat spectrum with damping fraction \(v=\|D\|_F/(\|D\|_F+\epsilon)\), the linear scale is \(r\sim v^2a^{10}\). An arbitrarily small second singular value can enter the linear range already at rank two.
+
+**Proved — consequence for these shapes.** Up to \(w=16384\) the short fans of the three proportional examples are at most \(256,4096,16384\), respectively. They cannot reach the undamped **flat-rank** linear knee there. They can have small singular modes, strong damping, or width-dependent oscillation inside the band. The first two give a separate spectral attenuation mechanism if the tested token or the loss weights those modes. At fixed finite history with convergent normalized spectrum and positive limiting weighted action, NS contributes a limiting coefficient; its approach still needs (11). A growing diffuse rank can instead enter the genuinely linear branch. The Marchenko–Pastur quadrature in `newton_schulz.py` is for the Gaussian-gradient correlation map. It does not establish a marked-token law for a product gradient. [Gaussian map](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/newton_schulz.py:16>) · [Absolute rank and small lag modes](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:4496>)
+
+**Numerical — scope of existing evidence.** The repository records input participation ratios around 2–8 in the cited models and lifted lag counts 102/88/75 at \(BP=1/4/16\). Neither statistic measures the \(z_i\) in (11). The low-rank limit can have different entry exponents and the same in-batch action, exactly as (1) permits. The reported DeepSeek shared-lr drift is evidence against a single finite-width transfer coefficient across those groups; it supplies no gate-specific constant. [Participation ratios](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:4359>) · [Lag counts](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:4517>) · [Equal actions at different ranks](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:6589>) · [DeepSeek measurements](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings.md:532>)
+
+## 5. NorMuon, Shampoo and SOAP
+
+**Proved — NorMuon.** Let \(Q\) be its EMA-filtered NS output and \(H_v=\operatorname{diag}((\sqrt{v_i}+\epsilon)^{-1})\) the executed row rescaling. On a nonzero step its final `by="actual"` normalization gives
+\[
+ U=\gamma\sqrt{mp}\,\frac{H_v Q}{\|H_vQ\|_F}.
+\]
+Use this matrix in (2) and the trace pairing. If polar has full row rank throughout the contributing history, every row mean square is \(1/p\). Starting from equal row states, \(H_v\) is scalar and NorMuon then agrees exactly with shape-scaled polar. More generally, for scalar \(H_v\) and polar rank \(r\), its multiplier is \(\gamma\sqrt{mp/r}\). At rank one with all cotangent coordinates nonzero, one use, zero initial state and negligible damping, the first-step row normalization gives rows \(\gamma\sqrt p\,\operatorname{sign}(\delta_i)x^\top/\|x\|\). Its action per output on \(x\) is \(\gamma p\) for \(\|x\|=\sqrt p\). This explains why NorMuon can retain a rank-one \(w^{-1}\) lr. With NS or unequal row histories, the engine needs the joint row-state law, including its shared damping. [Executed NorMuon composition](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:781>) · [One-use computation](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:711>) · [Rank-dependent hidden lr](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:2933>)
+
+**Proved — Shampoo and SOAP.** At an unblocked bias-corrected first Shampoo step with negligible damping, the singular map is \(\sigma^{1-2(e_L+e_R)}\) on the positive support. For \(e_L=e_R=1/4\) it gives polar. Two-sided first-step SOAP gives polar with *paired* singular bases, small damping, and zeros treated on their proper support. With repeated singular values, independent eigenbases within a tied block need not pair: for \(G=I_2\), choose the left basis \(I\) and the right basis a \(45^\circ\) rotation. The entrywise sign in that block gives a returned matrix \(\sqrt2 I\) in the zero-damping limit. The feature projection law transfers in the polar cases with each optimizer’s **own** outer multiplier. Bare Shampoo and SOAP do not acquire Muon’s \(\gamma\sqrt M\). At later steps their stored preconditioners or rotated second moments generally require the history law of the actual update. [Shampoo execution and first step](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2497>) · [SOAP execution and first step](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2729>)
+
+## 6. Engine rule and Lean obligations
+
+**Proved — proposed engine computation at `9ca8e43e5`.** Keep the algebraic entry-scale claim. It correctly gives \(\|L\operatorname{diag}(f_i)V^\top\|_F^2=\sum_i f_i^2\). Change the **attainment** reading for a declared test distribution. `rules.update_gains` uses the maximal flat action. `capture._row_space_share` already evaluates \(\sqrt{\min(H,p,m)/\min(H,p)}\) from base sizes and uses, and its premise describes a rise toward full capture. That factor is exact for pooled tight frames under the rank hypotheses above. `Orthogonal.action_ratio` separately uses a shared-correlation surrogate. None of these computes (2) for a general marked token. [Entry claim](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/calculus.py:72>) · [Flat action](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:352>) · [Row-space share](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/capture.py:159>) · [Existing action ratio](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2285>)
+
+**Proved — what `rank="auto"` contributes.** It reads graph uses, distinct-input cap, actual base fans, the winning dimension term and its crossings, with its lag-lift declaration. Thus it can correctly select four rows for a base gate and correct the nominal-full-rank entry count. The lr calculation can still use maximal input capture when those four directions see only a small fraction of the current token. `unit_rows` also deliberately declines to infer a literal row ordering from equal fan exponents. The new information is \(v_i^\top S_xv_i\) and, for NS, its association with \(f_i\). [Rank reading](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1815>) · [Unit-row check](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2304>) · [Capture assumption](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2066>)
+
+**Proved — sufficient inputs, outputs and refusals.**
+
+1. Read actual fan functions and legal widths, per-step exposure, step index, filtered-direction declaration from P159, optimizer map, damping convention, outer multiplier, test-token distribution, and objective. Obtain the required joint Gram law from the graph and its declared probability model, or accept a user declaration of the sufficient directional statistics as functions of width and exposure. The current `DataLaw` declares token and target unigram laws. It does not by itself declare a trained gate’s joint history. [DataLaw](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1825>) · [Existing use kernels](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/use_kernels.py:121>)
+2. Evaluate (2), (3), and (10), or their applicable closed forms. Return the observable and norm convention, finite-width coefficient relative to base, regime, legal absolute \(w_\delta\), tokens per step at the boundary, window secant, law and accuracy criterion. Use a certified tail envelope or a proved monotonicity interval for (9). NS is nonmonotone, so endpoint agreement alone cannot certify all larger widths. A proved finite-window result remains reportable when an infinite tail is unresolved. This extends the ratio-to-base crossover API and the init-only minimum-width result. [Crossover representation](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:51>) · [Public crossover query](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:494>) · [Current minimum-width scope](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/min_width.py:7>) · [Refereed NS nonmonotonicity issue](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p125.md:167>)
+3. If only counts are declared, return the structural knee under its explicit spread premise and the sharp applicable bounds (4). Mark the law-specific coefficient, secant or tail **undetermined** wherever those bounds do not resolve it. A zero action cannot attain a positive feature target. A nonpositive signed gain cannot attain a positive descent target. An undeclared fresh cross-law, row-state history, or Frobenius scale blocks only the corresponding result. No fitted constant, unit crossover constant, or extrapolation of the 256–1024 probe is needed.
+
+**Proved — Lean statements and proof route.** The following are proposed theorem statements, not claims that this reply was compiled.
+
+| Proposed statement | Existing declarations and remaining argument |
+|---|---|
+| `polar_action_energy`: for compact factors with `Lᵀ * L = 1`, `Vᵀ * V = 1`, the squared action is \(\sum_i f_i^2(v_i^\top x)^2\). For \(f=1\) it equals \(\|\Pi_{\mathrm{ran}V}x\|^2\); equality with \(\|x\|^2\) holds iff \(x\in\mathrm{ran}V\). At \(r=m\), \(QQ^\top=I_m\). | Apply `Updates.sum_sq_of_orthonormal` to the left factor. The arbitrary-rank case of `flat_update_action_identity_holds` already expands the projection residual. Reassociate the Gram product as in `un_frob_UVt`; for square orthonormal \(L\), its inverse is its transpose. Mathlib’s `Submodule.starProjection` represents the projection in the ambient space. [Finite-sum lemma](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdatesBasic.lean:208>) · [Arbitrary-rank action](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Updates.lean:249>) · [Gram proof](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateNorms.lean:88>) · [Mathlib projection API](https://leanprover-community.github.io/mathlib4_docs/Mathlib/Analysis/InnerProductSpace/Projection/Basic.html) |
+| `polar_frame_capture`: for a rank-\(r\) update plane in an \(s\)-dimensional history span, (4) holds; on a tight frame the pooled energy fraction is \(r/s\). | Use `Rules.Actions.exists_orth_diag` on the compressed test second moment. Show the projector diagonal lies in \([0,1]\) by squared norms and its sum is \(r\) by `Matrix.trace_mul_comm`. The ordered-sum inequality follows by bounding mass shifted across the \(r\)-th eigenvalue. For a tight frame the trace is exactly the frame eigenvalue times \(r\). This supplies a finite attainment hypothesis alongside `actions_of_muon`, whose `hmu`, `hgr`, `hgs` currently prove upper actions. [Diagonalisation](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean:20>) · [Existing action theorem and hypotheses](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/Muon.lean:31>) |
+| `gaussian_token_polar_capture`: for deterministic \(C,S\), (5) holds; integration over independent \(C\) gives the population formula. For an invariant white row plane it reduces to (8). | First state the result for deterministic orthonormal bases of \(E,E^\perp\). `Blocks.map_orth_family` gives independent transformed Gaussian coordinates. Induct on the columns up to \(\min(p,d)\), using `stdGaussian_subspace_null` for full image rank a.s. Integrate the independent residual against a fixed projector using its trace, then use product integration. For the white plane, sign symmetry kills off-diagonals, permutation symmetry equalises the diagonals, and trace \(d\) fixes each to \(d/T\). This keeps Gaussian independence as an explicit hypothesis. [Gaussian coordinate map](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Blocks/RandStream/GramSchmidt.lean:195>) · [Gaussian subspace-null lemma](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Programs/Univ/Haar/Orth.lean:30>) |
+| `ns_marked_action` and `ns_marked_band`: the executed NS squared action is (1), and a band carrying polar-energy fraction \(u\) gives the lower bound \(0.68^2u\) in (11). | Rewrite with `newton_schulz_spectral_identity_holds`, apply the first proposed statement, and split the finite sum at \(t_i=1/500\). Use `newton_schulz_band_identity_holds` termwise. `nsIter_gram` and `phi_iterate_eq_sq` give the Gram-only route. Reuse `orthogonal_pairing_identity_holds` for the first-step loss and `damping_floor_limit_identity_holds` for its separate damping-floor obligation. [Spectral and band theorems](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Updates.lean:289>) · [Gram iteration](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean:145>) · [Damping floor](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StepShare.lean:20>) |
+
+**Proved.** Under a declared tight frame or conditional Gaussian law, these results give a finite coefficient, a transfer exponent, and an absolute accuracy threshold. For the actual trained GDN gates, the strongest identified result is the conditional rule (1)–(3) and the measured short-window behavior. The missing quantity for a 4096-width prediction is the current-token energy on the filtered gradient’s singular directions as width changes. A larger rank count cannot supply it.

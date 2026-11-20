@@ -1,0 +1,212 @@
+OpenAI GPT-6 (Codex) · Exact serving model ID unavailable
+
+# P165 — Sinkhorn sensitivity and the mHC Adam ε rule
+
+**Proved, in real arithmetic.** The executed Sinkhorn has four mixing-gradient channels. At Sinkhorn ε = 0, two vanish exactly, and the row-sum channel has an extra *linear* logit factor on top of the per-sweep quadratic rate. At positive ε, the column-sum channel has a genuine ε floor. A fixed-point spectral rate alone does not bound the finite-sweep derivative with a dimension-free prefactor. Below I give a separate finite-sweep bound with explicit constants, including for the total-mass channel.
+
+**Heuristic, under the engine-scaled initialization and the stated gradient-attainment assumptions below.** At practical widths and \(K=20\), the S_res/W_res Adam ε width exponent is \(-3/2\). The res slice also sets the fused `hc.fn` Adam ε along width, while the pre slice can set it along depth. At fixed positive Sinkhorn ε, the eventual width exponent is generically \(-1\). These are distinct readings of the same coefficient. The shipped engine should report the finite-width regime when it can certify it and keep the real-arithmetic asymptote visible.
+
+## W1(a) — The rate and a finite-sweep theorem
+
+**Proved.** Write \(N\) for model width, \(m\) for stream count, \(e\) for Sinkhorn ε, and \(k=K-1\). Use the row-gauge-invariant input
+\[
+w=\max_i\max_{j,l}|Z_{ij}-Z_{il}|,\qquad D=2w.
+\]
+The executed initial matrix is \(A=\operatorname{softmax}_{\rm row}(Z)+e\). Within each row, \(A_{ij}/A_{il}\le e^w\), since adding the same nonnegative number to numerator and denominator moves a ratio toward one. Thus the projective diameter of \(A\) is at most \(D\). Diagonal scaling preserves its cross ratios. In particular, the balanced doubly stochastic \(B\) from P140 has the same diameter bound. With \(a=1-e\), \(\kappa=\tanh(D/4)\), and \(0\le e<1\), the P140 quotient spectral rate satisfies
+\[
+s=\sigma_2(B)\le\kappa,\qquad
+\rho_*=\left(\frac{as+\sqrt{a^2s^2+4e}}2\right)^2
+\le a^2\kappa^2+2e\le a^2D^2/16+2e.
+\]
+For \(m=1\) all logit derivatives vanish. For \(m>1\), apply `crossRatio_tv` and `dobrushin_osc` to \(B\) and \(B^\mathsf T\) in succession. A nonconstant eigenvector of \(B^\mathsf TB\) on \(\mathbf 1^\perp\) has positive oscillation, so its eigenvalue is at most \(\kappa^2\). The scalar rate bound follows by squaring \(as\sqrt{a^2s^2+4e}\le a^2s^2+2e\), with both sides nonnegative. Equal-group examples from P140 show why the quadratic term cannot be improved uniformly at \(e=0\) using just the diameter. This is a fixed-point theorem. [P140 referee, items (4)–(6)](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P140.md:13>)
+
+**Proved, counterexample to using the pointwise \(\rho_*\) in a dimension-free finite-\(K\) bound.** Already at \(K=2\), take
+\[
+B=J+suv^\mathsf T,\qquad J=\mathbf1\mathbf1^\mathsf T/m,
+\]
+with centred Euclidean unit vectors \(u,v\) and \(s>0\) small enough for positivity and \(w\le 1/20\) at \(Z=\log B\). Use a logit direction \(E_{ij}=\operatorname{sign}(v_j)\). At \(e=0\) the first pre-column derivative is \(q=(I-B^\mathsf TB)\operatorname{sign}(v)\). The first post-column derivative has zero column sums and row sums \(-Bq\). Consequently the second pre-column derivative is \(B^\mathsf TBq\). The positive-\(e\) second column derivative divided by \(e\) tends to this vector as \(e\downarrow0\), by the exact column readout. Its \(j\)-th entry is \(s^2(1-s^2)v_j\|v\|_1\). For even \(m\), take \(v\) proportional to \((1,-1,(m-2)^{-1/2},-(m-2)^{-1/2},\ldots)\). Then \(|v_1|\|v\|_1\) grows like \(\sqrt m\), while \(\rho_*\to s^2\). Thus a universal \(C_2\) multiplying \(e\rho_*\) fails even in the small-logit window. The range-based envelope below is the useful uniform replacement. A \(K\)-independent prefactor at the sharp rate also fails, by P140’s two-group witness and its differentiated geometric factor. [P140 answer, sharpness witnesses](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P140-astra.txt:154>)
+
+### A finite-sweep claim for the engine
+
+**Proved.** Suppose \(m\ge1\), \(K\ge1\), \(0\le e\le 10^{-3}\), \(0\le w\le1/20\), and \(\|E\|_\infty\le1\). Let \(M=\operatorname{Ops.sinkhorn}(K,e,Z)\). Define \(r_i=\sum_j M_{ij}\), \(c_j=\sum_i M_{ij}\), and \(S=\sum_i r_i\). Dots denote differentiation at \(Z\) in direction \(E\). Use
+\[
+ b=w/2,\quad \eta=2e,\quad
+ \ell=\frac{b+\eta+\sqrt{(b-\eta)^2+8\eta}}2,\quad Q=\ell^2.
+\]
+Then
+\[
+\begin{aligned}
+|\dot r_i|&\le150K\,\ell Q^k,\\
+|\dot c_j|&\le250K\,e Q^k,\\
+|\dot S|/m&\le20000K\,e\,\ell Q^{2k},\\
+\operatorname{osc}_i\log(r_i+e)&\le8\ell^2 Q^k.
+\end{aligned}\tag{1}
+\]
+In particular, \(Q\le b^2+8e+8e^2\) and \(Q<1/100\). One can use \(250KQ^k\) directly for the column coefficient. If the claim interface uses the requested \(U=a^2\tanh^2(D/4)+2e\), the same bound holds with \(C_K=250K(4.01)^k\) multiplying \(eU^k\). Indeed \(b/\tanh b\le1.001\) for \(0<b\le1/40\), \(a\ge0.999\), and \(8e+8e^2\le4.004(2e)\). The polynomial envelope \(a^2D^2/16+2e\) also works. For execution I would retain \(Q\) or the two-term bound on it. At \(e=0\), (1) gives the row rate with the extra factor \(w\), while \(\dot c=\dot S=0\) exactly.
+
+**Proved, details of the finite-sweep estimate.** Use the half-step notation of `sinkrows-fable.txt` §1. Write \(\zeta_0=(0,0)\), \(\zeta_1=(0,y_0)\) after the first column step, \(\zeta_2=(x_1,y_0)\) after the first row step, and \(\zeta_3=(x_1,y_1)\). Put \(d_p=\zeta_{p+2}-\zeta_p\) and \(f_p=\dot d_p\). Let \(o_p\) be oscillation in the component read by half-step \(p\), and \(\gamma\) the maximum absolute difference across the two components. Set \(V_p=o_p+(\ell-b)\gamma\). For \(e>0\), row-shift to \(|Z_{ij}|\le w/2\) and use the invariant interval. Its pre-divisor sum floor is at least \(0.9\) on the iterates and the same-parity segments starting at \(\zeta_1\), and \(r_i+e<1.2\). The initial column floor holds separately since \(t_j=\sum_i A_{ij}\ge\exp(-w)\). These floors give self weights at most \(\eta\). The half-step matrix from the refereed Lemma N is \(\left(\begin{smallmatrix}b&2\eta\\1&\eta\end{smallmatrix}\right)\), with left Perron vector \((1,\ell-b)\). It contracts \(V\) by \(\ell\). Also \(\ell\ge b\), \(\ell^2\ge2\eta\), \(\ell<0.1\), and \(\ell-b\ge\eta\).
+
+The gain comes from **starting at \(p=1\)**. The large, common first column potential can contain \(-\log(1+me)\). The following seed bounds never use its size:
+\[
+\begin{array}{c|cc}
+ &\operatorname{osc}&\|\cdot\|_\infty\\\hline
+x_1 &2\ell^2&3\ell^2\\
+y_1-y_0 &3\ell^3&4\ell^3\\
+\dot x_1 &9\ell&9\ell\\
+\dot y_1-\dot y_0 &16\ell^2&10\ell
+\end{array}
+\]
+Here is the derivation.
+
+1. \(y_{0j}=-\log(t_j+e)\) has oscillation at most \(w\), and \(|\dot y_{0j}|\le2\). In the first row step, the common row mass of \(A\) is \(1+me\). Compare the log of its row averages of \(\exp y_0\) using Hopf contraction. Adding the common \(e\) before taking the log is 1-Lipschitz in log coordinates. This gives \(\operatorname{osc}x_1\le bw\). Since the average first row mass equals the average first column mass, which is in \([1-2e,1]\), \(\|x_1\|_\infty\le bw+2e\).
+2. In \(\dot x_1\), the row expectation of \(\dot{\log A}\) under the original row probability vanishes because the row mass of \(A\) is constant. Tilting a probability by \(\exp v\) changes its expectation of any function bounded by 2 by at most \(\operatorname{osc}v\). This follows from `crossRatio_tv` with log likelihood-ratio spread \(\operatorname{osc}v\). Comparing the tilted row probabilities on \(\dot y_0\), adding the two tilt errors, and bounding the variation of the self weight gives \(\operatorname{osc}\dot x_1\le4b+2w+4\eta\le4w+4\eta\). Its \((r_i+e)\)-weighted mean has absolute value at most \(3\eta\), by differentiating equality of row and column mass. Hence \(\|\dot x_1\|_\infty\le4w+8\eta\).
+3. The next pre-column mass is \(s_j=c_j^{(1)}\,\mathbb E_{P_j}\exp(-x_1)\), where \(P_j\) is the column conditional of \(A\). The two log terms have oscillations at most \(\eta w\) and \(b\,\operatorname{osc}x_1\). Thus \(\operatorname{osc}(y_1-y_0)\le(\eta+b^2)w\). The average of \(s_j+e\) is \(1+e\,\operatorname{avg}_i(1-\exp(-x_{1i}))\), which controls its common part and gives the stated absolute bound. In the derivative of \(\log s_j\), the initial column-mass log derivative is bounded by \(2\eta\). The difference of tilted column expectations of \(\dot x_1\) is bounded by \(b\,\operatorname{osc}\dot x_1\), and each tilt error on \(\dot{\log A}\) is at most \(\operatorname{osc}x_1\). Passing from \(\log s_j\) to \(\log(s_j+e)\) costs at most another \(\eta\) in oscillation since \(\|(\log s_j)^{\boldsymbol\cdot}\|_\infty<1\). These give the last row of the table.
+
+Now \(V_1(d_1)\le8\ell^3\), \(V_1(f_1)\le40\ell^2\). The value contraction gives \(V_p(d_p)\le8\ell^{p+2}\) and \(\gamma(d_p)\le8\ell^{p+1}\) for \(p\ge1\). The uniform tangent estimates of Lemma U give \(o_p(\dot\zeta_p)\le5\), \(\gamma(\dot\zeta_p)\le7\), using \(2\) for the bound on \(|\dot{\log A}|\). In Lemma G, the ordinary covariance contributes at most \(8(5+4)\ell^{p+2}/4\). The self atom contributes at most \(8\eta(7+2)\ell^{p+1}\). Multiplying their sum by \(2+\ell-b\) bounds the forcing in \(V\) by \(50\ell^{p+2}\). Thus
+\[
+V_p(f_p)\le[40+50(p-1)]\ell^{p+1}\quad(p\ge1).
+\]
+This is the source of the linear \(K\) prefactor.
+
+For the rows, apply the mass-mean removal in Theorem R at \(p=2k\), using \(\chi=\eta/(1-\eta)\), and the seed for \(K=1\). This gives \(\|f_{2k}^x\|_\infty\le110K\ell^{2k+1}\). For the columns at \(K\ge2\), the oscillation of \(f_{2k}^y\) is bounded by \(V_{2k-1}(f_{2k-1})\). Its weighted mean is bounded by \(\eta\|f_{2k-2}^x\|_\infty/(0.9+e)\) by (I2). The sum is at most \(110K\ell^{2k}\). Multiply by \(e/(s_j+e)\). At \(K=1\) differentiate \(t_j/(t_j+e)\) directly. For mass, Theorem M’s recursion has multiplier at most \(\ell^4/8\). For \(K\ge2\), the two log divisor oscillations in its forcing are bounded by \(8\ell^{2k+1}\) and \(8\ell^{2k}\). Using \(\exp(2v)-1\le3v\) in that range bounds the forcing per stream by \(4000K e\ell^{4k+1}\). The initial mass derivative is at most \(14e\ell\) per stream by Theorem M’s first-step bound. Induction gives (1). Finally, take \(e\downarrow0\) for each finite \(m,K,Z,E\). The maps and their logit tangents are continuous there because each real divisor is positive. The finite estimates retain their uniform constants. [Refereed half-step estimates and mass identities](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/sinkrows.md:11>)
+
+**Proved, sharpness of the powers used along width.** At \(e=0\) and balanced two-group logits, the linearized first column step has input column tangent \(q\). Successive pre-column tangents are \((B^\mathsf TB)^kq\) and post-column row tangents are \(-B(B^\mathsf TB)^kq\). The column logit direction in the previous witness makes \(q\) nonzero on the nontrivial singular pair. As \(s\to0\), these examples attain the powers \(w^{2k}\) for \(\dot c/e\) in the \(e\downarrow0\) limit and \(w^{2k+1}\) for \(\dot r\) at \(e=0\). Conversely, at **uniform** logits and fixed \(m>1\), \(\dot c^{(1)}= e q/(1+(m+1)e)^2\), with \(q_j=\operatorname{avg}_i(E_{ij}-\operatorname{avg}_l E_{il})\). Every subsequent round multiplies this column tangent by \(e/[(r+e)(s+e)^2]>0\), where \(r,s\) are the scalar pre-row and pre-column sums. The row tangent and total-mass tangent are zero there. For fixed \(m,K\) and small \(e\), this gives a true \(\Theta(e^K)\) column sensitivity. A zero-logit estimate proportional to \(e w^{2k}\) for \(K>1\) would therefore be false. [Executed normalization order](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:61>)
+
+### Lean statements and dependency path
+
+**Proved as paper statements.** The following is a proposed Lean interface, with `smallHalfRate w ε` defined by the formula for \(\ell\). Indexing by `k` avoids truncated subtraction in the induction. `LineBound` is a per-direction statement, which avoids formalizing dual norms for the generated claim.
+
+```lean
+def LineBound (f : ℝ → ℝ) (C : ℝ) : Prop :=
+  ∃ d : ℝ, HasDerivAt f d 0 ∧ |d| ≤ C
+
+theorem executed_small_logit_marginals
+    {m : ℕ} (hm : 1 ≤ m) (k : ℕ) (ε w : ℝ)
+    (hε : 0 ≤ ε) (hε' : ε ≤ 1 / 1000)
+    (hw : 0 ≤ w) (hw' : w ≤ 1 / 20)
+    (Z E : Fin m → Fin m → ℝ)
+    (hZ : ∀ i j l, |Z i j - Z i l| ≤ w)
+    (hE : ∀ i j, |E i j| ≤ 1) :
+    let M := fun t : ℝ => Ops.sinkhorn (k + 1) ε
+      (fun i j => Z i j + t * E i j)
+    let l := smallHalfRate w ε
+    let Q := l ^ 2
+    (∀ i, LineBound (fun t => ∑ j, M t i j)
+      (150 * ((k : ℝ) + 1) * l * Q ^ k)) ∧
+    (∀ j, LineBound (fun t => ∑ i, M t i j)
+      (250 * ((k : ℝ) + 1) * ε * Q ^ k)) ∧
+    LineBound (fun t => (∑ i, ∑ j, M t i j) / (m : ℝ))
+      (20000 * ((k : ℝ) + 1) * ε * l * Q ^ (2 * k)) ∧
+    (∀ i i', |Real.log ((∑ j, M 0 i j) + ε) -
+               Real.log ((∑ j, M 0 i' j) + ε)| ≤ 8 * l ^ 2 * Q ^ k)
+```
+
+**Proved, formalization route.**
+
+- For the spectral claim, a short scalar theorem can take `(ε w s : ℝ)`, `0 ≤ ε`, `ε < 1`, `0 ≤ w`, and `0 ≤ s ∧ s ≤ κ w`, and conclude both rate inequalities. Use \(\kappa(w)=(\exp w-1)/(\exp w+1)\), the form already used by `sinkTau` and `crossRatio_tv`. Its derivative is \(2\exp w/(1+\exp w)^2\le1/2\), by \((\exp w-1)^2\ge0\). `Real.hasDerivAt_exp`, `HasDerivAt.div`, `coord_mvt`, `Real.sq_sqrt`, `mul_le_mul`, and `nlinarith` suffice. This proves the needed tanh inequality without relying on a particular Mathlib spelling of `tanh_le`. For the spectral hypothesis use `balanced_scaling` (`Balanced.lean:152`), `scaled_cross_ratio` (`Conditional.lean:13`), `crossRatio_tv` and `dobrushin_osc` (`Oscillation.lean:77,181`), and the finite-dimensional real symmetric spectral theorem on \(\mathbf1^\perp\). The engine claim can consume the scalar range envelope directly.
+- For execution use `sinkhorn_eq_scaled`, `scaled_rowPot`, `scaled_colPot`, `row_interval_invariant`, `executed_interval`, and `interval_convex`. Reuse `pot_hasDerivAt`, `sweep_hasDerivAt`, `rowPot_hasDerivAt`, and `colPot_hasDerivAt`. `logInput_line` gives the bounded log-input tangent. `rowPot_second`, `colPot_second`, and `variance_le_osc_sq` supply the Hessian interface. Add the covariance version by weighted Cauchy–Schwarz, and use `pair_mvt` and `coord_mvt` for the two segment estimates. `Finset.sum_comm`, sum monotonicity and positivity, `HasDerivAt.sum`, and `pow_succ` handle the mass identities and induction. Reuse `column_sum_readout` and `log_row_divisor`/`log_col_divisor`. The new lemmas are the two-variable half-step bound, the \(p=1\) seed, weighted-mean removal for both readouts, and the mass recursion. `sweep_contract` is a coarse bounded-logit fallback. Its combined oscillation estimate loses the small-logit square, and `column_sensitivity_taylor` loses another square root and introduces \(H+1\).
+- The executed theorem above replaces the third fact of `SINKHORN_COLUMN_SENSITIVITY` at `tensor_engine/claims/sinkhorn_sensitivity.py:33–53` inside the stated small-logit window. Its row and mass conjuncts supply `SINKHORN_ROW_SENSITIVITY` and the mass bound consumed by the fourth-channel rule. `SINKHORN_EXECUTED` still supplies the exact sums and entry bounds at `tensor_engine/claims/streammix.py:177`. The consensus leakage bound at `tensor_engine/claims/hyper_depth.py:59` concerns values over depth and is a separate read.
+
+**Heuristic, Lean effort.** Budget roughly 1,000–1,700 lines for the finite estimates including the mass recursion and \(e=0\) bridge. The scalar rate and cross-ratio cap are roughly 100–200 lines. The separate spectral packaging may add 250–500 lines. It need not block the engine-facing finite claim. I did not elaborate these signatures or run Lean.
+
+## W2(c) — The four channels and backward consensus
+
+**Proved.** Use source \(i\), target \(j\), stream mean \(x\), input deviation \(d_i=X_i-x\), mean cotangent \(g\), and target deviation \(h_j=g_j-g\). The VJP paired against any logit direction is exactly
+\[
+\begin{array}{ccl}
+\mathrm{T4}&:&\sum_{ij}\langle d_i,h_j\rangle\,\dot M_{ij},\\
+\mathrm{T3}&:&\sum_i\langle d_i,g\rangle\,\dot r_i,\\
+\mathrm{T2}&:&\sum_j\langle x,h_j\rangle\,\dot c_j,\\
+\mathrm{T1}&:&\langle x,g\rangle\,\dot S .
+\end{array}
+\]
+Expand the bilinear pairing and interchange the finite sums. The T4 coefficient matrix has zero row and column sums. T2 and T1 vanish at \(e=0\) for **every** \(K\ge1\). T3 generally survives at \(e=0\). Formula (1) bounds it by \(150K\,\ell Q^k\sum_i|\langle d_i,g\rangle|\). For T2 use \(250K\,e Q^k\sum_j|\langle x,h_j\rangle|\), and for T1 use \(20000K\,me\,\ell Q^{2k}|\langle x,g\rangle|\). These are dimension-free bounds with the displayed sums. For instance the per-entry logit-gradient RMS of T2 is bounded by \(250K\,eQ^k\operatorname{avg}_j|\langle x,h_j\rangle|\), since Frobenius norm is at most the entrywise \(\ell^1\) norm and RMS divides Frobenius norm by \(m\). The same conversion applies to T1 and T3. A fixed-size sinkhorn read need not use a whole-gradient bound just to absorb those sums.
+
+**Proved, qualification to the \(K=1\) consensus statement.** At \(K=1\), \(\dot S=e\sum_j \dot t_j/(t_j+e)^2\) and \(\sum_j\dot t_j=0\). T1 is identically zero at uniform logits, and is generally nonzero at nonuniform logits because the weights differ. For example take two identical nonuniform rows and a shared nonconstant column direction. The two \(\dot t_j\) have opposite signs and their denominators differ. The linear-in-\(w\) mass bound is the replacement for exact T1 cancellation at nonuniform logits.
+
+**Proved, backward consensus with explicit hypotheses.** Suppose \(M_{ij}\ge\delta\ge0\) and let \(r_{\max}=\max_i r_i\). For each feature, let \(\Gamma'\) be the range of the target cotangent over streams. The input cotangent has the form \(Mg'+F\), with \(F\) the VJPs from all the other input uses. For each feature,
+\[
+\Gamma_{\rm in}
+ \le (r_{\max}-m\delta)\Gamma'
+       +\operatorname{osc}(r)\,|\bar g'|
+       +\operatorname{osc}(F).
+\tag{2}
+\]
+To prove it, subtract the common \(\delta\) from each matrix entry. Subtract the stream mean from the target cotangent. Its range contains zero, so pad each remaining row’s weights to mass \(r_{\max}-m\delta\) with an atom at zero. Each weighted average then lies in the same interval of length \((r_{\max}-m\delta)\Gamma'\). The mean term supplies \((r_i-r_{i'})\bar g'\). This argument also works for vector diameter by the convex-hull diameter inequality. If \(q=\sup_l(r_{\max,l}-m\delta_l)<1\), iterate (2) to obtain a boundary term \(q^{L-l}\Gamma_L\) plus the geometrically weighted sum of the two local sources. A uniform source bound \(B\) contributes at most \(B/(1-q)\). The centred RMS is at most the range. Formula (1) controls the row-spread source by \(1.2\cdot8\ell^2Q^k\) in its window. Neither (2) nor a small row spread implies a lower bound on the centred cotangent. Exact constant gates with no other asymmetric use give zero under this recursion.
+
+**Proved, Lean interface.** For `sinkhorn_channels`, bind `{m d : ℕ}`, `hm : 1 ≤ m`, `X g : Fin m → Fin d → ℝ`, and `D : Fin m → Fin m → ℝ`. Define the means by `∑ / (m : ℝ)` and the inner products by a feature sum. State the four-term equality for `∑ i, ∑ j, inner (X i) (g j) * D i j`. For each exact-marginal corollary take `HasDerivAt` for each entry, use `HasDerivAt.sum` and derivative uniqueness against a constant function. For `hyper_cotangent_deviation`, bind `M`, `g`, `F`, `δ R Γ : ℝ` with `0 ≤ δ`, `∀ i j, δ ≤ M i j`, row masses `≤ R`, and `∀ j j' a, |g j a - g j' a| ≤ Γ`. Conclude the pairwise version of (2), with the pair’s \(|r_i-r_{i'}|\) and \(|F_i-F_{i'}|\) before taking maxima. The proof is scalar finite-sum arithmetic plus the bounds of an average by its minimum and maximum. Reuse `fixed_sum_annihilation_identity_holds`, `sinkhorn_executed_eps_zero_column_sums_one_holds`, `hyper_stream_deviation_identity_holds` applied to the transpose, and the residual-weight argument of `dobrushin_osc`. `coefficient_gradient_identity_holds` supplies the subsequent variance read, under its independence hypotheses. The new claim verifies the centred stream VJP currently assigned the whole gradient at `tensor_engine/primitives/hyper_residual.py:279–299`. The existing forward counterpart is `HYPER_STREAM_DEVIATION` at `tensor_engine/claims/streammix.py:304–331`.
+
+## W1(b) and W2(d) — What the engine should read and report
+
+**Proved, rule algebra.** At each Sinkhorn output, carry source and target projectors separately. A key must identify a **tensor-axis position and its stream index set**. For \(M\), the row slot and the column slot are distinct even when both reference the same `Dim("n")`. The symbolic read is per component over the corresponding stream indices, with means taken over those indices. It need not allocate \(m\) symbolic scalar entries. Represent the four components by which slots are centred and which are averaged. Preserve the doubly centred component explicitly. Knowing only the whole gradient and two marginal deviations is insufficient to recover its scale. The current `OpSymmetry.centered` at `tensor_engine/copies.py:226–255` uses one key per flow name. The dispatch at `tensor_engine/solve.py:8015` must preserve the slot maps through transpose, reshape, slices and the backward accumulation of multiple uses.
+
+**Proved, proposed primitive reads.**
+
+| Consumer | Component | Computation and claim |
+|---|---|---|
+| `HyperResidual.copy_backward` | Mixing T4, T3, T2, T1 operands | Apply `COEFFICIENT_GRADIENT` to \((d,h),(d,g),(x,h),(x,g)\) with their own coherence reads. |
+| `HyperResidual.copy_backward` | Centred stream operand | Read the maximum of contracted centred output, row-spread times mean output, and the centred VJPs of other uses, by (2). Preserve the incoming boundary contribution. |
+| `HyperResidual.copy_backward` | Write operand | Use the whole \(g_j\) for the full write gradient and \(h_j\) for its centred part, paired with the body output and multiplied by the residual factor. This is the existing distinction at `hyper_residual.py:297–299`. |
+| `Sinkhorn.copy_backward` | T4 | Apply the full step VJP to the doubly centred cotangent, using `SINKHORN_STEP_DERIVATIVE`. Use an attained read only with a Jacobian and contraction lower bound. |
+| `Sinkhorn.copy_backward` | T3 | Multiply by the row read in (1). Keep this at \(e=0\). |
+| `Sinkhorn._source_constant` | T2 and T1 | Multiply by the column read and the normalized mass read in (1), respectively. Skip these two at \(e=0\). |
+
+The sum of the four bounds is a real-norm upper bound. The max is its scale envelope, since the sum of four positive terms is within a factor four of their max. Equality of **orders** requires attainment and control of cross-channel cancellation. At fixed \(m,K,e\) the T4 map on doubly centred directions at \(Z=0\) is multiplication by \(c^{(K)}/[m(1+me)]>0\). This follows by differentiating the initial softmax and each scalar normalization, all with zero row and column tangent sums. The complementary subspace maps into itself there, so the same statement holds for the adjoint. Continuity gives a T4 lower bound in a neighborhood for fixed \(m,K,e\). Exact-copy inputs, orthogonal feature subspaces for \(d_i\) and \(h_j\), and cancellation in a parameter’s position sum are counterexamples to unconditional growth or ε-sizing claims. The max-of-bounds must remain an upper read in those cases. [Current Sinkhorn copy rule](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/sinkhorn.py:241>)
+
+**Proved, regime arithmetic.** For a certified range \(w\le A N^{-p}\), \(p>0\), and fixed \(e>0\), the upper envelope \(Q\le U_N+F\) has \(U_N=A^2 N^{-2p}/4\) and \(F=8e+8e^2\). The internal rate knee is \(N_\rho=(A^2/(4F))^{1/(2p)}\). One can equally use the \(a^2D^2/16+2e\) envelope with its converted prefactor and knee. When \(k>0\),
+\[
+\max(U_N^k,F^k)\le (U_N+F)^k\le2^k\max(U_N^k,F^k).
+\]
+Thus on the column channel the logit-dominated width shift is \(-2pk\), and the floor shift is zero. At \(K=1\) there is no rate knee. If the engine transfers \(e\) on an axis, both its outer factor and the floor inside \(Q^k\) use that transfer. The mass and row channels use their own powers from (1). At fixed \(m,K,e>0\) the row VJP is \(O(w)\) as \(w\to0\) by smoothness and the zero row derivative at uniform logits. This removes the apparent constant-width row term one would get by using only the \(\ell Q^k\) envelope in the floor regime.
+
+**Proved, the two different crossovers.** \(N_\rho\) is a crossover *inside* a rate bound. At \(p=1/2\) it is just a constant divided by \(e\), and can be modest when the logit coefficient is small. A crossover of the **gradient** occurs when the surviving floor overtakes the doubly centred channel. For attained sizes \(B_4N^{-3/2}\) and \(B_f e^K N^{-1}\), their equality is
+\[
+N_g=\left(\frac{B_4}{B_f e^K}\right)^2.
+\]
+An upper bound on the floor and lower bound on T4 give a conservative “holds below” width, with the requested tolerance multiplying the numerator. They do not give an exact crossover. This is where a huge width can occur. With coefficients of order one and \(e=10^{-6}\), the illustrative power is \(10^{12K}\). The exponent of \(N_g\), and the distinction from \(N_\rho\), follow from the inequalities. Its numerical value for a model requires the channel coefficients. [Crossover interface](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:51>)
+
+**Proved, arithmetic and engine semantics.** \(10^{-120}\) is representable in float64. A signal that small can still sit far below cancellation error in the executed VJP. For example, conditional on \(w\le0.05\), \(e=10^{-6}\), \(K=20\), (1) gives per-marginal sensitivity bounds below \(10^{-62}\) for columns and \(10^{-58}\) for rows. `tp/updates.py:380–394` compares **Adam ε** to a gradient exponent and uses `UNREACHED` for a far-away damping crossover. `representable` at `tp/updates.py:216` checks for nonfinite coefficients. Neither is a Sinkhorn cancellation test. `EPS_BELOW_TRAINED_GRADIENT` at `tensor_engine/solve.py:3328–3331` says the chosen Adam ε has a lower order than the trained gradient. It cannot erase a real gradient channel. Report “holds below” when the coefficient comparison certifies that window, and report any executed-precision exclusion separately, against a roundoff or cancellation bound for that execution.
+
+**Proved, inputs and refusals for the engine rule.** `_source_constant` should read `K`, the regularizer and its numeric-scale transfer, stream extent, the logit fluctuation range bound or declared input law, and the projected cotangent reads. It must also know whether a law-based coefficient is a bound, a moment, or a quantile. A Gaussian RMS does not give a deterministic range cap. With fixed stream count, a fixed-confidence range bound has the same exponent under a sub-Gaussian law, with a coefficient from that law. Growing stream count or position count can introduce a maximum correction. For trained logits, bounded bias and a coherent \(O(N)\)-term projection with effective weight entries \(O(N^{-1})\) give range \(O(1)\). An attained \(N^0\) range requires a nonzero spread and is not needed for an upper bound. Where the small-logit window, the declared growth of \(K\), or the attainment hypotheses are unavailable, keep the applicable coarse upper read and refuse to certify that it sizes Adam ε. In particular, `EPS_DAMPED_ONSET` is appropriate when the small-gradient reading is unresolved. With a valid certificate, pass the per-regime attained gradient reads to `solve.eps_readings:3025–3063`, which takes the minimum across regimes, slices and onset reads. Structural exact-zero steps require exact handling. A tiny positive read cannot be substituted for `onset.block_null` at `tensor_engine/onset.py:373`.
+
+### Width and depth predictions
+
+**Heuristic, conditional width powers.** Fix \(m=4\), position count and depth. Use zero static gate biases and the **engine** init projection standard deviation \(N^{-1}\), as in `tests/test_streammix.py:158–161`. This leads to \(w\) and write/read gate spread of order \(N^{-1/2}\) under the fan-in CLT. Assume per-feature mean cotangent \(N^{-1}\), body activations \(N^0\), a bounded consensus gap, and attained forward and backward deviation sources. Then the per-feature stream deviation has width power \(-1/2\) and the centred cotangent power \(-3/2\). For the latter, a downstream read-gate variation \(N^{-1/2}\) multiplies its \(N^{-1}\) input cotangent. A gate-feedback path with projection entry \(N^{-1}\) and post-gate gradient \(N^{-1/2}\) has the same power per feature. Equation (2) transports these sources without a width-dependent sum over blocks. Assume the init feature contractions have nondegenerate CLT variance and the finite position sums and weight-input pullbacks preserve that power. The four contraction powers *before* the Sinkhorn marginal factors are T4 \(-3/2\), T3 \(-1\), T2 \(-1\), and T1 \(-1/2\). With \(Q\) logit-dominated, T3 is at most \(-K-1/2\), T2 at most \(-K\), and T1 at most \(-(2K-1)\), including its extra \(\ell\). The reported \(+2,+3.5\) slopes in logit scale for \(K=2,3\) are compatible with the logit-branch powers \(+2,+4\) and a floor, but do not establish a universal secant slope. [Width measurements and init assumptions](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/mhc_eps.md:21>)
+
+**Heuristic, predicted S_res/W_res width exponents.** The table assumes the preceding init conditions, a live non-copy block, no leading parameter cancellation, and the refereed coherent training read with nonzero contraction. “Init before \(N_g\)” assumes the T4 channel attains and that the other channels with slower decay are below it. The Adam ε column assumes that no still smaller positive onset or slice read controls the parameter.
+
+| \(e\) | \(K\) | Init before \(N_g\) | Init, eventual real arithmetic | Trained gradient | Adam ε before \(N_g\) / eventual |
+|---|---:|---:|---:|---:|---:|
+| \(0\) | \(1\) | \(-3/2\) | \(-3/2\) | \(0\) | \(-3/2\) / \(-3/2\) |
+| \(0\) | \(2,3,20\) | \(-3/2\) | \(-3/2\) | \(0\) | \(-3/2\) / \(-3/2\) |
+| \(10^{-6}\) | \(1\) | \(-3/2\), if T2/T1 are smaller | \(-1\) | \(0\) | \(-3/2\) / \(-1\) |
+| \(10^{-6}\) | \(2,3,20\) | \(-3/2\) | \(-1\) | \(0\) | \(-3/2\) / \(-1\) |
+
+**Heuristic, scope of the table.** At \(K=1,e=0\), T3 can have the same width exponent as T4. It need not have the same depth exponent. On exact copies T4 and T3 vanish. With \(e>0\), a live \(K=1\) copy gradient then has width power \(-1\) under these assumptions, including the possible T1 contribution. With \(K=20\) the same exact-copy gradient can be unresolved to executed precision. A nonzero \(\Theta(e^K)\) column Jacobian at \(Z=0\) establishes the possibility of the eventual \(-1\) regime, with a leading coefficient that still depends on the law of the parameter pullback. The table applies to DeepSeek’s `base_res` and the res weight slice with width-free `alpha_res`. The scalar parameter `alpha_res` has an additional contraction against the **unscaled** projection, typically another \(N^{-1/2}\) at engine init if that contraction attains. This distinction matters for the P156 coefficient rows. The native `nn.Linear` initialization in `experiments/models/deepseek.py:63–77` also differs from the engine parameterization. With native \(N^{-1/2}\) weights, fixed α and nondegenerate gate spreads, the logits have width power zero, the two deviations lose their extra \(N^{-1/2}\) factors, and the CLT contraction predicts \(-1/2\), subject to the same attainment conditions. Neither initialization theorem alone determines a coefficient for the released trained checkpoint.
+
+**Heuristic, depth with explicit hypotheses.** At fixed width, assume a bounded mixing gap, \(L^{-1}\) local writes and gate feedback, and marginal-spread forcing smaller than the local writes in the window under consideration. Interior \(d\) and \(h\) then have \(L^{-1}\) reads when their sources attain. T4 is \(L^{-2}\) in the bulk. A boundary with an unsuppressed nonconstant reader has \(h=\Theta(1)\), hence T4 is \(L^{-1}\) there. T3 in the bulk can be \(L^{-1}\) times its small row sensitivity, and at fixed \(K\) and fixed nonuniform logits this can be the real-arithmetic asymptote. The same marginal-spread source in (2) can also lift T4 at enormous depth. With transfer \(e\propto L^{-1}\), bulk T2 is \(L^{-2}\) times its rate and T1 is \(L^{-1}\) times its much smaller rate. Report the bulk envelope and a separate boundary reading. A declared decay of at least \(L^{-1}\) for the relevant leak coefficients, including their prefactors, suffices for the formal bulk \(-2\). A boundary needs to be derived from the reader’s incoming cotangent. The mere presence of `enc_collapse` does not imply an unsuppressed boundary. The ε-sized bulk read and the boundary/peak gradient for learning-rate sizing are separate fields.
+
+**Numerical, existing evidence.** The referee’s width port at \(K=20\) measures \(-1.38,-1.43,-1.29\), and the executed limit fixture records \(-1.43\) over width ratios 8–128. Under the small-range hypothesis of (1), a real Sinkhorn marginal channel at \(K=20\) is too small to explain this gap at those widths unless the main contraction is correspondingly tiny. The existing slopes do not distinguish finite-width changes in the effective CLT variance, partial feature coherence, or other contributions to the centred cotangent. A surviving coherent feature contraction of \(d\) with \(h\) would give \(-1\) and is a concrete alternative asymptote when the init independence hypothesis fails. The DeepSeek-definition depth port gives bulk base_res \(-1.96/-1.99\), last decoder \(-1.05\), and bulk \(K=1\) off-init \(-0.97/-0.99\). The encoder’s last-block slope \(-1.78\) is consistent with a suppressed incoming cotangent. [Width limit fixture](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_tp_primitives.py:964>) · [Depth referee rows](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/sinkhorn.md:35>)
+
+**Heuristic, conformance predictions to check through the shipped execution path.** The following rows specify the prospective checks. The requested \(K=1\) width and split bulk/boundary checks are not existing passing engine conformance rows at this revision. `conformance_graph` currently fixes the Sinkhorn default count at `tensor_engine/primitives/hyper_residual.py:450–465`, and its case opts out of the relevant unattained reads at `:432–447`.
+
+- `width_live_mixer_K20` measures the first live S_res/W_res block against width, with float64 and both Sinkhorn ε settings. Predicted \(-3/2\) in the certified window. Inspect the projected T4 read on the same autograd path.
+- `width_copy_mixer_K1` uses exact source copies and a nonconstant target cotangent with a live pullback. At \(e=0\) the gradient is exactly zero. At positive \(e\) the centred-copy contribution has slope \(-1\). Hold the same detector at \(K=20\) to verify the sharp coefficient difference. For an isolated logit-dominated T2 check at \(K=2,3\), predicted width slopes are \(-2,-3\). The ordinary live-block \(K=1\) width slope alone is insufficient as a detector because T4 can still win.
+- `depth_mixer_bulk_and_last` records per-block gradients of S_res/W_res or `base_res` and the decoder last block separately. At \(K=20\) the window predicts \(-2,-1\), respectively. At \(K=1\) with nondegenerate row leakage the bulk is \(-1\) and the unsuppressed last block remains \(-1\). The bulk sum of gradient magnitudes changes from \(-1\) to \(0\). Use the same executed gates and derive the boundary classification from the reader and its cotangent.
+- Keep `test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_gradient` unchanged. It compares the coefficients at \(e=0\) and transferred positive \(e\); it does not by itself show that the \(K=1\) channel is alive. For `test_hyper_residual_limit`, the corresponding check uses derived Adam ε, propagates `block_null` as exact zero, and validates the first live block above the reference roundoff. The finite reference must resolve a gradient before an Adam-normalized step is used as its check. [Existing transfer invariant](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_streammix.py:386>)
+
+## W2(e) — Post, pre and fused `hc.fn`
+
+**Proved, pre-gradient identity.** Write the read as \(y=\sum_i A_i X_i\), \(A_\Sigma=\sum_i A_i>0\), followed by RMSNorm with numerical regularizer \(\delta\). Let \(u\) be the cotangent after the norm, including its gain, \(R^2=\operatorname{ms}(y)+\delta\), and \(v\) the norm VJP. Then
+\[
+\langle X_i,v\rangle
+ =\left\langle d_i-\sum_j\frac{A_j}{A_\Sigma}d_j,\ v\right\rangle
+   +\frac{\delta}{A_\Sigma R^3}\langle y,u\rangle.
+\]
+This follows by substituting \(X_i-y/A_\Sigma\) and using \(\langle y,v\rangle=\delta\langle y,u\rangle/R^3\). Exact radial annihilation requires \(\delta=0\) or zero radial contraction. On exact stream copies the first term vanishes and the second is the entire gradient. This is already checked as an ε-only path in `tests/test_tp_primitives.py:983–1015`. The Lean reuse is `rms_norm_backward_adjoint_identity_holds` and finite-sum rearrangement. The consumer is the pre `Mix` VJP followed by the norm and sigmoid reads, at `hyper_residual.py:463–467` and `experiments/models/deepseek.py:73–76,266–268`.
+
+**Heuristic, settled comparison under the declared initialization and contraction law.** Take an interior *live* block, norm radial leakage negligible in the width window, sigmoid slopes of order one, and nonzero conditional feature variance of the centred pre pairing. The post pairing is \(L^{-1}\langle b,g_j\rangle\), so its init width power is \(-1/2\). The pre pairing is the feature sum of a deviation of order \(L^{-1}N^{-1/2}\) with a body cotangent of order \(L^{-1}N^{-1}\). Its CLT RMS is \(L^{-2}N^{-1}\). These orders follow as two-sided RMS estimates under the corresponding conditional variance hypothesis in `COEFFICIENT_GRADIENT`. In coherent training, the pre and post have width power zero and depth powers \(-2\) and \(-1\), respectively, under the refereed scaling. The finite RMSNorm radial term can add a pre channel with width power \(-1/2\) and a small coefficient, making pre larger at sufficiently large width under an attained radial contraction.
+
+**Proved, conditional fused result and its limitation.** For elementwise Adam in the \(K=20\) T4 window, the three live init width powers are \((-1,-1/2,-3/2)\) for pre, post, res. The minimum is the res slice’s \(-3/2\), so it sets the fused `hc.fn.weight` Adam ε **along width** if no lower onset reading intervenes. In the positive-\(e\) mathematical floor regime the res slice has predicted power \(-1\), so it can tie the pre slice in exponent when the pre radial channel is absent. Coefficients then determine the minimum. Along depth in the bulk, pre and res can both read \(-2\) in the T4 window, and pre can remain \(-2\) when res crosses to \(-1\). This uses `parts.slice_gradients` and `parts.slice_steps` at `tensor_engine/parts.py:241,262` and `solve.eps_readings:3049–3063`. There is no architecture-only theorem forcing strict slice ordering. For a counterexample, choose a body cotangent orthogonal to the weighted pre deviations with zero radial contraction. The pre gradient then vanishes even if the res contraction is live. Exact copies at the first block provide an actual architecture-level instance of the missing pre-deviation term. Hence the engine can settle the comparison for the declared live-block law, and must keep the slice or onset reading unresolved where those hypotheses fail. The argument does not size Muon’s whole-matrix normalization ε.
+
+**Proved, scope of this report.** I inspected master at `9ca8e43e5`, edited no files, and ran no tests, builds, Lean, derivations or training. The theorem constants come from the executed recurrences. The model coefficient predictions require the range and attainment hypotheses stated above, and the quoted measurements are from the repository’s existing referee and fixture records.

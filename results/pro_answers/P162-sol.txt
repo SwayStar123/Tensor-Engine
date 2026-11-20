@@ -1,0 +1,191 @@
+OpenAI Codex (GPT-6) · Exact runtime model ID is unavailable in this session.
+
+# P162 — Horizon coherence and the tuned depth factor
+
+**Proved.** The engine’s current inputs do not determine the realized horizon Gram ratio or the loss-optimal depth transfer. This holds even with the same exact base constants, the same initialization, the same IID training law, the same validation objective, and a unique optimum at each depth. A one-step example below gives two positive-probability histories with the same base optimum and base Gram ratio, but different target-depth ratios and transfers. A second example holds the Gram ratio fixed at both depths and changes the transfer through makeup alone.
+
+**Proved.** A complete stochastic training specification determines the **joint law** of these quantities whenever the quantities exist. A specified realization determines their conditional values. Neither conclusion supplies a power law in depth. The engine can evaluate a closed-form producer or a justified quadrature over a declared law. Its shipped TP reference does not turn the current `DataLaw` into a horizon-coherence or tuned-makeup producer.
+
+## 1. What has to be determined
+
+**Proved — exact transfer identity.** Fix a depth \(L\), horizon \(T\), probe metric, and decomposition of the terminal stream into an embedding term \(E\) and the writes \(U_1,\ldots,U_L\) in that same metric. For a normalized or mixed stream, use the contributions transported to the common read. Assume a positive attained tuned factor \(c^*\), \(\|E\|>0\), positive diagonal write energy, and a nonzero write sum. Define, at the tuned point,
+\[
+\begin{gathered}
+V_i=U_i/c^*,\qquad D=\sum_i\|V_i\|^2,\qquad Q=\Big\|\sum_i V_i\Big\|^2,\qquad G=Q/D,\\
+\rho_T=(G-1)/(L-1)\quad(L>1),\qquad
+d=\frac{\sqrt{D/L}}{\|E\|},\qquad
+s=\frac{\|\sum_i U_i\|}{\|E\|},\qquad m=s/d .
+\end{gathered}
+\]
+The Gram ratio is unchanged if computed with the \(U_i\). It uses the whole writes, including initialization. At \(L=1\), \(G=1\) and there is no pair ratio. Direct substitution gives
+\[
+ c^*(L)=\frac{m(L)}{\sqrt{L G(L)}},
+ \qquad
+ \frac{c^*(L_1)}{c^*(L_0)}
+ =\frac{m(L_1)}{m(L_0)}\sqrt{\frac{L_0G(L_0)}{L_1G(L_1)}}. \tag{1}
+\]
+This identity allows the trained writes and embedding to depend on \(c\). Its use as a prediction requires a producer for the right-hand side. Flat makeup \(s\) and flat relative write RMS \(d\) are sufficient for flat \(m\). Flat \(m\) is the exact necessary and sufficient condition for the normalized movement transfer in (1) to equal the tuned branch transfer.
+
+**Proved — information boundary.** Let \(I\) contain the depth-indexed graph and fixed buffers, primitive rules, optimizer descriptor, `InitLaw`, `DataLaw`, horizon and batch shape, stated premises, and available base constants. This includes the first-step IID token and independent target assumptions. It does not select a realization of a finite batch. `InitLaw` is an initialization-family choice. `DataLaw` stores token and target probability vectors and a target-fill flag. It has no fields for a realized schedule, a validation criterion, a probe metric, or a convention for selecting an optimum. The counterexample fixes those last three identically across histories and fixes the constants exactly, so their absence from `DataLaw` plays no role in the counterexample. [DataLaw](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1825>) · [InitLaw](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/init_law.py:25>)
+
+## 2. Two histories under one declared law
+
+**Proved — construction and optimizer.** Use a real Hilbert stream with orthonormal \(E,u,e_1,\ldots,e_4\), with \(\|E\|=1\), and set \(v_i=u+e_i\). Use depths \(2,4\), the prefix of the same block family, and train one scalar \(a_i\) per block from \(a_i=0\). The terminal normalized read is
+\[
+ n(a,c)=\frac{E+c\lambda\sum_{i\le L}a_i v_i}
+              {\|E+c\lambda\sum_{i\le L}a_i v_i\|},\qquad 0<c\le1,
+\]
+where \(\lambda=1/32\) is fixed. The writes in the additive representation are \(c\lambda a_i v_i\). The token \(X\) selects the readout and leaves the stream itself unchanged. Use four tokens \(A,B,C,P\), each with probability \(1/4\), and a binary label \(Y\), independently drawn with \(\Pr(Y=1)=5/8\). Use one update on one IID example. For \(X=A,B,C\) the class-1 logit is \(\langle w_X,n\rangle\), and the class-0 logit is zero, where
+\[
+ w_X=L^{-1/2}\sum_{i\le L}\sigma_i(X)e_i,\qquad
+ \sigma(A)=(+,+,+,+),\quad
+ \sigma(B)=(+,+,+,-),\quad
+ \sigma(C)=(+,+,-,+).
+\]
+The validation law, fixed in advance and common to the histories, is the product law conditioned on \(X=P\). The Gram metric is independent of that conditioning because \(X\) affects only the head.
+
+At initialization \(n=E\), the training logit for \(A,B,C\) is zero, and for \(Y=1\) the gradient in coordinate \(i\) is \(-c\lambda\sigma_i/(2\sqrt L)\). A unit sign step gives \(a_i=\sigma_i\). The same result holds for one bias-corrected Adam step from zero moments with learning rate \(2\) and \(\epsilon=c\lambda/(2\sqrt L)\). This is a common, exact co-scaling prescription across candidates. The direction is \(g/(|g|+\epsilon)\), so the Adam update is precisely the unit sign step on the displayed events. The positive \(\epsilon\) also defines the Adam update on the other events. Each selected event \((X,Y)=(A,1),(B,1),(C,1)\) has probability \(5/32\). In particular, the histories below agree even on the **full training law**, including independence. They differ in the sampled atom.
+
+**Proved — coherence changes the tuned transfer with flat makeup.** Write \(S=\sum_i\sigma_i\) and \(B_\sigma=\sum_i\sigma_i v_i=S u+\sum_i\sigma_i e_i\). Then
+\[
+ \|B_\sigma\|^2=L+S^2,\qquad D=2\lambda^2L,\qquad
+ \rho_T=\frac{S^2-L}{2L(L-1)}.
+\]
+For the token \(P\), use class-1 logit \(t+\langle E,n\rangle-(1+\lambda^2)^{-1/2}\), where \(t=\log(5/3)\). The expected binary cross-entropy at a logit \(z\) has derivative \(\operatorname{sigmoid}(z)-5/8\) and unique minimum at \(t\). The coordinate \(\langle E,n\rangle=(1+c^2\lambda^2\|B_\sigma\|^2)^{-1/2}\) decreases strictly with \(c>0\). Thus the unique validation optimum is \(c^*=1/\|B_\sigma\|\), in the declared domain, and \(s^*=\lambda\). Use the same selected token at both depths within each history.
+
+| History | \(\rho_T(2)\) | \(\rho_T(4)\) | \(c^*(2)\) | \(c^*(4)/c^*(2)\) |
+|---|---:|---:|---:|---:|
+| \(A,1\) | \(1/2\) | \(1/2\) | \(1/\sqrt6\) | \(\sqrt{3/10}\) |
+| \(B,1\) | \(1/2\) | \(0\) | \(1/\sqrt6\) | \(\sqrt{3/4}\) |
+
+**Proved — makeup changes the transfer at fixed Gram.** Keep the training heads and data law above. Within this second example change the common validation head to \(z=\kappa\langle y,n\rangle\), with \(y=E+\lambda(u+e_4)\) and \(\kappa=t/(2\|y\|)>0\). All attainable logits are below \(t\), so minimizing validation cross-entropy is equivalent to maximizing \(\langle y,n\rangle\). Put \(b=\langle u+e_4,B_\sigma\rangle\) and \(q=\|B_\sigma\|^2\). The derivative of \((1+c\lambda^2 b)/\sqrt{1+c^2\lambda^2 q}\) has the sign of \(b-cq\). For \(B,C\) at depth 2, \(b=2,q=6\). At depth 4, \(q=8\) for both histories, with \(b=1\) for \(B\) and \(b=3\) for \(C\). Thus both have the base optimum \(1/3\) and the same pair of Gram ratios \((1/2,0)\). Their unique target optima are \(1/8\) and \(3/8\), giving transfers \(3/8\) and \(9/8\). Their relative write RMS \(d=\lambda\sqrt2\) is identical. This proves that even the **two endpoint Grams**, the exact base optimum, and the declared law do not fix makeup transfer.
+
+**Proved — width limit and depth extrapolation.** The finite-dimensional construction embeds isometrically into the RMS metric at every width that is a multiple of its coordinate dimension. Repeat each coordinate equally often, with the fixed normalization needed for the RMS inner product, and implement the fixed heads as the corresponding RMS contractions. All scalar gradients and statistics are unchanged. Since the two sample events have width-independent probabilities, width concentration cannot select between them. For the power-law target, the \(B\) prefix already gives \(\rho_T(2)=\rho_T(3)=1/2\), \(\rho_T(4)=0\). It is incompatible with any finite \(g\) and positive \(\rho_0\). A base value, even together with an exact base optimum, therefore fails to determine a target value or a power family.
+
+### Architecture scope
+
+**Proved — the same examples apply to the following architecture classes.** These are witnesses within each class, with fixed feature maps and trainable scalar gains. They do not require a conjecture about the dynamics of a particular dense transformer.
+
+| Class | Realization and hypothesis |
+|---|---|
+| **Pre-norm** | Use the additive update with a normed read at every block. From the normalized input \(h/\|h\|\), project onto \(E\) and normalize that nonzero projection. It is exactly \(E\), since the \(E\) component is positive throughout. Map it to \(v_i\) and multiply by the scalar gain. The final normalized read is \(n(a,c)\). |
+| **Post-norm** | Set \(h_i=N_\epsilon(h_{i-1}+c\lambda a_i\langle h_{i-1},E\rangle v_i)\), with \(h_0=E\), where \(N_\epsilon\) divides by a positive scalar. Dividing the recurrence by \(\langle h_i,E\rangle\) cancels that scalar and adds \(c\lambda a_i v_i\) to the lifted stream. Hence the last pre-normalization vector is a positive scalar times \(E+c\lambda\sum_i a_i v_i\). Read its direction. The same example works with centered normalization on the mean-zero subspace and fixed gain. |
+| **nGPT normalized stream** | Use a frozen per-channel step mask supported on \(F=\operatorname{span}(u,e_1,\ldots,e_4)\), with multiplier \(c\). Let the unit branch candidate have \(F\)-projection \(P_Fh+\lambda a_i\langle h,E\rangle v_i\), with the missing norm filled along one extra orthogonal padding coordinate outside the mask. On \(L\le4,\ 0<c\le1,\ |a_i|\le2\), this projection has norm at most \(8\sqrt2\lambda<1\) along the constructed trajectories, so the padding is real and smooth. Interpolation gives exactly the post-norm pre-normalization vector above. A read of its direction works with positive scalar normalization epsilon, including the shipped outer epsilon. With zero epsilon it is the direct read of the unit stream. The witness concerns the Gram of the **net** writes transported through the scalar retractions. |
+| **mHC** | Duplicate the embedding in a fixed number of copies. Use zero mixing logits, exact Sinkhorn column sums (\(\epsilon=0\)), and fixed identical write gates of value one. Every copy stays identical by induction because a common vector is preserved by column-stochastic mixing. The mean read has the additive writes above. Count the graph’s `hyper_residual` writes as the depth units \(K\). |
+
+**Proved — transport scope.** An untransported Gram has no general transfer interpretation for post-norm, nGPT, or mHC. For a scalar retraction, unroll the realized scalar carry factors to the last pre-normalization input. For a mixed stream, unroll the realized mixing products into the declared read. For a normalized interpolation, specify whether the write is the net displacement before retraction or the branch term in a split that includes attenuation in the carry. Those decompositions can assign different individual writes to the same endpoint. The hypotheses of (1) concern the chosen decomposition and do not establish tangent-gradient transport or near-identity grown-map attainment. In mHC the exact-copy witness has zero mean-stream leak. For the general mean reduction, retain the column-sum and mean-stream-leak conditions of the refereed result. [Normalized residual](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/residual.py:181>) · [mHC update](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/hyper_residual.py:150>) · [mHC referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p134d.md>)
+
+## 3. What a declared law and a limit calculator can give
+
+**Proved — conditional and law-level functionals.** A complete specification consists of exact coefficients and schedules, a joint law of initialization and all inputs/randomness, the update map, a common random-history convention across candidate factors, the probe and write decomposition, the validation functional, and an optimum-selection rule. For measurable update maps and statistics, supported nonzero denominators, and a measurable choice of optima where needed, compose the \(T\) updates and the terminal read. This gives a measurable function from the specified randomness to the writes and makeup. Its pushforward determines the joint law. A fixed history determines a conditional evaluation. For a population objective, declare whether the optimum minimizes expected validation loss or whether the reported statistic averages optima of individual histories. These operations need not commute. Likewise \(\mathbb E[Q/D]\) and \(\mathbb E Q/\mathbb E D\) are different statistics. The complete specification must identify the one requested.
+
+**Proved — exact computation in an affine or fixed-kernel class.** Suppose parameters enter logits affinely, let \(J_i(X_t)\) be the fixed training Jacobian of block \(i\), and let \(V_i(P)\) be the fixed map from its parameters to its write in a common probe metric \(P\). With plain SGD, specified batches \(X_t,Y_t\), and exact learning rates,
+\[
+ \Delta\theta_{it}=-\eta_{it}J_i(X_t)^*\nabla_f\ell(f_t(X_t),Y_t),
+ \qquad
+ U_i(P)=U_i(0;P)+\sum_{t<T}V_i(P)\Delta\theta_{it}.
+\]
+Induction using the affine logits gives the entire recursion in terms of the cross-kernels \(J_i(X)J_i(X_t)^*\), their probe analogues, and the initial logits and writes. For a fixed repeated batch and squared loss, the training residual obeys \(r_{t+1}=(I-\sum_i\eta_{it}J_iJ_i^*)r_t\). These equations compute \(D,Q\) at a specified \(c\) and after exactly \(T\) updates. They compute them at the optimum if the task also supplies a closed-form optimum or a proof that identifies it. Applying this argument to a network limit requires convergence of the block-resolved kernels and initial quantities and continuity of the finite recursion. A sign update also needs the relevant nonzero-gradient conditions or a direct treatment of the zero sets. In the constructed example the sign calculation and optimum are exact and cost \(O(L)\) per atom using \(S\), with a constant-size support. Even a full training kernel summed over blocks does not generally give the individual write energies and the probe cross terms.
+
+**Proved — shipped TP scope and cost.** `LimitModel.train` takes explicit token and target arrays, reuses them for its update loop, and records `Trace.values[T]` after the final update. `limit_reference` builds its own fixed synthetic arrays through `limit_data`; this is separate from `DataLaw` as consumed by the first-step constants. For supported programs a horizon producer would use the initialized limit state and the declared batch sequence, then do a terminal forward pass on the common probe. It would extract the jointly represented \(E,U_i\) at that pass, including initialization, and compute the diagonal energy and the energy of their sum **in the same particle coordinates and metric**. A list of marginal RMSs or `movement_rms` alone is insufficient. For \(N\) represented probe coordinates, and writes already expressed in their common read metric, the two energy reductions cost \(O(LN)\) time and \(O(N)\) additional streaming storage. A full Gram costs \(O(L^2N)\) time and is unnecessary. This is on top of \(T\) limit forward/backward/update iterations and one terminal probe pass per trajectory. For IID finite tokens and labels with \(A\) possible token-label pairs and \(B S\) sites per batch, exact history enumeration costs up to \(A^{B S T}\) such evaluations, before integration over any surviving initialization or model randomness. A sequence of different batches requires a caller of the forward/backward/step interface or an extension of the loop. [TP scope and approximations](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/program.py:19>) · [Trace](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/program.py:171>) · [Training loop](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/program.py:1231>) · [Reference data](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/reference.py:113>)
+
+**Proved — theory-only boundary.** A closed form or justified quadrature of the declared model and law is a theory producer under `CLAUDE.md`. It needs no finite-width training result as an input. The current particle trace approximates the limit recursion and can retain unresolved series orders, null-test ambiguity, and conditioning error. It does not certify a numerical Gram ratio or a global optimum from one trajectory. A producer must refuse an exact coefficient if the required limit rules or transport are unavailable, an order or cancellation in the relevant moments is unresolved, the terminal state is absent, or either required energy or the embedding norm is degenerate. An analysis that resolves these quantities with certified error can report an interval propagated through (1). General held-out minimization over factors would be a tuning helper, outside the engine rule. [Theory-only rule](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/CLAUDE.md:28>) · [TP reference refusals](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/reference.py:137>)
+
+**Proved — depth laws require depth-uniform premises.** If the transported writes are square-integrable depth martingale differences in the specified \(L^2\) metric, the tower property gives all cross terms zero and \(G=1\) at all covered depths. If \(V_i=A+Z_i\), with mutually orthogonal \(Z_i\) orthogonal to \(A\), equal private energy \(z^2\), and depth-free common energy \(a^2\), then \(\rho_T=a^2/(a^2+z^2)\) and \(g=0\) when \(a>0\). These are examples of derived depth laws under whole-write premises. Under the **assertion** \(\rho_0>0,\ \rho(L)=\rho_0(L/L_0)^{-g},\ g\ge0\), one instead obtains \(W=\sqrt{LG}=\Theta(L^{\max(1/2,1-g/2)})\). Expand \(G=1+\rho_0L_0^g(L-1)L^{-g}\) to see the three regimes \(g<1,\ g=1,\ g>1\). At \(\rho_0=0\), \(W=\sqrt L\) and \(g\) is unidentifiable. Two positive ratios at distinct depths identify \(g\) **within** the power family by the log secant. They do not verify membership in that family. A finite constant-coherence crossover \((1-\rho)/\rho\) likewise requires constant \(0<\rho\le1\).
+
+## 4. The smallest useful declaration and the sharp bounds
+
+**Proved — sufficient declarations for a single transfer.** Subject to the stream and coefficient hypotheses, declare the two positive ratios
+\[
+ H=\frac{G(L_1)}{G(L_0)},\qquad M=\frac{m(L_1)}{m(L_0)}.
+\]
+These suffice for the branch transfer and allow a report to distinguish movement from makeup. If only the tuned factor is requested, the single scalar \(H/M^2\) suffices. It is the exact combination needed by (1), so supplying it with no independent producer amounts to asserting the transfer. For an entire depth family the corresponding declaration is its profile anchored at \(L_0\). A base scalar and a flat-makeup declaration suffice only when a structural law or a separately stated depth law gives \(H\). The two counterexamples prove that neither physical component can in general be dropped when the other is supplied. They also show why selecting an optimizer, a horizon, or a target projection at one depth does not by itself provide both components.
+
+**Proved — a task class that supplies makeup.** Under the refereed single-read, orthogonal-embedding cosine model, with fixed \(\phi\in(0,\pi/2)\), positive target projection, and a terminal branch vector independent of the scale candidate or jointly optimal with it over the declared box, \(s^*=\tan\phi\,\chi_T\). For a fixed terminal \(B\), apply two-dimensional Cauchy–Schwarz to the numerator \(a\sigma+b\) and denominator \(\sqrt{\sigma^2+\|B\|^2}\), with \(a=\cos\phi,\ b=\sin\phi\langle B,\hat y\rangle>0\), or differentiate to get the unique optimum \(\sigma=a\|B\|^2/b\). The box-optimal case follows by maximizing jointly. Thus a declared task class that gives \(\chi_T(L)\) and \(d(L)\) gives \(M\). If the reachable optimal branch ray has constant alignment and \(d\) is depth-free, it proves \(M=1\). If alignment varies, its ratio belongs in the answer. P142 and the same-law witness above rule out the general flat-makeup claim even with a normed read in every pre-norm block. [Makeup referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/makeup.md>) · [P142 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P142.md>)
+
+**Proved — sharp geometric information.** For \(L\ge2,\ D>0\), the triangle inequality and Cauchy–Schwarz give \(0\le G\le L\), hence
+\[
+ -\frac1{L-1}\le\rho_T\le1.
+\]
+All values occur even with equal nonzero write norms. Take \(V_i=\sqrt{z}\,u+\sqrt{1-z}\,p_i\), \(0\le z\le1\), with a centered unit regular simplex \(p_i\) orthogonal to \(u\). Then \(G=Lz\). At full cancellation \(G=0\), (1) cannot give a finite positive coefficient for positive target makeup. Even excluding exact cancellation, a nontrivial two-depth transfer can be arbitrarily small or large when the two Grams may approach cancellation independently and both depths exceed one. This rules out a universal finite positive two-depth bracket from Gram geometry alone. An assumption of nonnegative aggregate cross term gives \(1\le G_j\le L_j\) and the sharp independent-endpoint interval \(1/L_0\le H\le L_1\). If instead the **same** nonnegative \(\rho\) holds at both endpoints and \(L_1\ge L_0\), then \(1\le H\le L_1/L_0\), because \((1+(L_1-1)x)/(1+(L_0-1)x)\) increases in \(x\). That is the hypothesis for the shipped two-scenario transfer bracket, together with flat \(M\). Nonnegativity alone gives the pointwise movement bracket \(\sqrt L\le W\le L\). It need not bound a secant exponent: \(L=2\to4,\ \rho:1\to0\) gives \(W:2\to2\) and exponent zero. The reverse coherences give exponent \(3/2\).
+
+**Proved — narrower intervals from quantitative premises.** At each endpoint, if \(G_j\in[g_j^-,g_j^+]\) with \(g_j^->0\) and \(M\in[M^-,M^+]\), propagate
+\[
+ H\in[g_1^-/g_0^+,\,g_1^+/g_0^-],\qquad
+ \frac{c_1^*}{c_0^*}\in
+ \sqrt{\frac{L_0}{L_1}}
+ \left[M^-\sqrt{\frac{g_0^-}{g_1^+}},\
+       M^+\sqrt{\frac{g_0^+}{g_1^-}}\right].
+\]
+Use any proved coupling between endpoints before taking extrema. For example, start from orthogonal init writes \(V_i^0\) in the same metric, with \(A=\sqrt{\sum_i\|V_i^0\|^2}>0\). For the **whole** horizon perturbations \(\Delta_i=V_i-V_i^0\), suppose \((\sum_i\|\Delta_i\|^2)^{1/2}\le\eta A\), \(0\le\eta<1\), and \(\|\sum_i\Delta_i\|\le\xi A\). The reverse and forward triangle inequalities in the product space and the stream give
+\[
+ G_T\in
+ \left[\frac{(1-\xi)_+^2}{(1+\eta)^2},
+       \frac{(1+\xi)^2}{(1-\eta)^2}\right]\cap[0,L].
+\]
+The lower end is positive for \(\xi<1\). The upper end improves on the geometric end when it is below \(L\). If only the first perturbation bound is available, \(\xi=\sqrt L\,\eta\) is safe. This shows explicitly how small the **whole** update must be for an init-based conclusion.
+
+**Proved — what P137/P154 supply.** The refereed additive bound concerns the specified init-map PROP prefix sum, under its joint Gaussian, aspect-ratio, norm-epsilon and bounded-history hypotheses. If a consumer also has \(k_{\rm res}^2D_{\rm PROP}\ge d_0>0\) in the *same* metric as \(k_{\rm res}^2Q_{\rm PROP}\le C\), it can report \(G_{\rm PROP}\le\min(L,C/d_0)\). This gives \(\rho_{\rm PROP}\le(C/d_0-1)/(L-1)\), with the geometric lower end or zero under a proved nonnegative cross term. The \(\kappa=0\) additive remainder formulation supplies an upper bound; it does not set the ratio to zero. Exact orthogonality under the separate symmetry hypotheses does give \(G=1\) for the covered channel. No premise here controls the whole-write direct, grown and cross-channel terms. The trained-side interval therefore requires an additional whole-write bound such as the one above. [P137 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P137.md>) · [P154 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P154.md>)
+
+## 5. Engine change and regression test
+
+**Proved — coefficient formula and its scope.** Suppose a coefficient, in the chosen gauge, has verified finite dependence \(k=L^a X^b\) up to a depth-free base constant. For movement transfer use \(X=\sqrt{LG}\). For tuned transfer use \(X=\sqrt{LG}/m=1/c^*\) **only** when the coefficient rule has the same homogeneity in the inverse branch factor and no other depth-dependent task term. The independent and aligned endpoint exponents are \(e_{\rm ind}=a+b/2\) and \(e_{\rm coh}=a+b\). The resulting tuned factor is
+\[
+ R_k
+ =r^{e_{\rm ind}}H^{e_{\rm coh}-e_{\rm ind}}\,
+       M^{-2(e_{\rm coh}-e_{\rm ind})},\qquad r=L_1/L_0. \tag{2}
+\]
+For the effective branch multiplier \(a=0,\ b=-1\), (2) is (1). With several streams and verified \(k=L^a\prod_j X_j^{b_j}\), apply the corresponding product of stream factors. A single pair of exponent solves identifies only the sum of the \(b_j\) when every stream is varied together. Exact exponent affinity alone is also insufficient for exact finite dependence. Multiplication by \(1+1/L\) preserves the asymptotic exponents and changes the finite transfer. The three sampled `Beta` checks at `depth_law.py:154-158` cannot certify even global affine exponents. A piecewise-linear bump supported in \((1/16,3/16)\) passes all three and both endpoints.
+
+**Proved — proposed contract for `origin/cl-train-v42:tensor_engine/depth_law.py:136-174`.** The following behavior implements (1)–(2) under their hypotheses.
+
+1. Read positive integer depth counts, the existing graph/optimizer/gauge, and per-stream declared or certified \(H,M\) with horizon and metric provenance. Accept certified coupled intervals. A constant-\(\rho\) or power-profile declaration is a producer for \(H\), with domain checks at both depths. A verified task family can produce \(M\). Allow an explicit flat-\(m\) declaration as \(M=1\), with flat \(s\) and flat \(d\) as one producer. Keep movement transfer available as an explicitly named output.
+2. Retain depth-unit checks, parameter presence checks, unresolved-coefficient checks, and solver issues from `:140-158,168-172`. For an exact coefficient require a primitive/rule certificate of the finite dependence above. Use endpoint solves to read or check its powers. A global piecewise-affine exponent certificate can verify exponents, with all active intervals and boundaries covered. Sampled exponent agreement can support a conditional interpolation report. For independently varying streams require per-stream powers or a declaration that all relevant \(X_j\) ratios agree.
+3. Replace `:159-167` with evaluation of (2), or with monotone interval evaluation using the sign of each power. Missing or invalid input produces an undetermined result for the affected coefficient. A verified \(b=0\) needs neither \(H\) nor \(M\). Refuse nonpositive or nonfinite denominators, mismatched horizon or read metric, unsupported transport, and exact transfer claims for unresolved gauges or coefficient dependencies. If all that is available is the independent and aligned solves, report those as scenarios. Report a finite bracket only with the coupling and makeup premises that justify it, and preserve open or unbounded ends when applicable.
+4. At `:169-174` retain the provenance for every active premise. Replace the trained-coherence assumption only for the channels whose factor is covered by the certified horizon law. Preserve independent backward or grown-map assumptions unless separately proved.
+
+**Proved — proposed `Stated` text.** The following texts record exactly the premises used by the computation.
+
+- `RUN_DEPTH_COHERENCE`, `depth_law.py:28-38` — “At the named horizon, use each depth unit’s whole write, including initialization, transported into the declared stream read and metric. The ratio \(G\) is squared norm of the write sum divided by total squared write norms. Use the declared or derived endpoint values, with their source and conditioning. A power profile is a separate depth-uniform premise.”
+- `DEPTH_FREE_MAKEUP`, `depth_law.py:40-47` — “At the selected tuning optima and horizon, branch-sum norm divided by embedding norm is depth-free. For tuned transfer also use the declared transfer of relative per-unit-factor write RMS. Depth-free relative write RMS gives \(M=1\); a task producer may instead give their combined ratio directly.”
+- `TRAINED_DEPTH_COHERENCE`, train `assumptions.py:913-921` — “With additive diagonal energy of order \(L\) and whole-write \(\rho_T\) bounded below by a positive constant, the horizon forward write norm is of order \(L\). The aligned forward sum is an upper bound by the triangle inequality. Backward and grown-map attainment require their own premises.”
+- `ASSERTED_DEPTH_COHERENCE`, train `assumptions.py:923-927` — “The declared update-built channels use the specified depth-sum exponent or a derived horizon profile. Under additive diagonal energy and a positive nonnegative-power coherence profile of exponent \(g\), the horizon forward norm exponent is \(\max(1/2,1-g/2)\). State separately which training channels the assertion covers.”
+
+**Proved — rule and hypothesis mapping.** This separates the untied PROP interpretation in master `rules.py:273-284` and train `rules.py:273-283` from the horizon-forward claim. The init case belongs with `PRENORM_INIT_DEPTH_THETA` and the init orthogonality result. The bounded-history case verifies the scoped additive consumer of `PNHalf0.hdepth` under the refereed hypotheses. It leaves `PNHalf0.horth`, `GROWN_MAP_ATTAINMENT` and normalized tangent transport on their own hypotheses. In master `bounds.py:88-101`, the triangle inequality still gives the grown-channel upper bound. Attainment of that bound does not follow from a whole-write Gram. [Channel rule](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:273>) · [Master assumptions](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:853>) · [Init-depth claim](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/prenorm_limit.py:449>) · [Grown-channel bound](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/bounds.py:88>)
+
+**Proved — exact oracle for a shipped-entry regression, specified but unexecuted.** Extend train `tests/test_depth_law.py` to call the revised public `depth_factors` on a real `derive_for(..., ADAM)` one-stream additive pre-norm derivation whose effective branch multiplier has \(a=0,b=-1\). Assert the multiplier’s reported transfer, using the shipped coefficient path. Feed the analytic inputs from refereed Model I with \(L_0=2,\ L_1=4,\ \tau=a_0=1,\ \tan\phi=1\), and common fraction \(1/2\) for the trained part. Whole-write diagonal energy per unit is \(2\), and the whole-write Gram ratio is \(1/4\). The purity formula gives \(M=\sqrt{10/7}\) and the movement ratio is \(\sqrt{5/14}\). The independently derived Model I optimum therefore gives \(c^*(4)/c^*(2)=5/7\). Assert all three outcomes through the public API: movement reports \(\sqrt{5/14}\), tuned transfer with the analytic makeup reports \(5/7\), and tuned transfer with missing makeup is undetermined. The nonflat case detects a silent \(M=1\) default or a sign error in (2). Add a range regression with \(L_0=2,L_1=4,\rho_0=1,\rho_1=0,M=1\): the reported factor is \(1\), outside the same-\(\rho\) scenario bracket. The input profiles and oracle are closed forms. No measurement feeds the test.
+
+## 6. Lean statements and proof route
+
+**Proved — finite statements to formalize.** The following is the interface shape. Define `WitnessRun` by the finite program in §2, with the shared law and optimizer in `info`, and the sampled token and label in `history`. Define `cStar` using the displayed optimizer-independent closed forms and prove `IsUniqueOpt` against the actual one-step validation loss before using it in `transfer`. Thus the counterexample cannot be proved by assigning arbitrary values to record fields.
+
+```lean
+theorem same_info_different_rho_and_transfer :
+    ∃ A B : WitnessRun,
+      A.info = B.info ∧
+      0 < A.historyProb ∧ 0 < B.historyProb ∧
+      A.rho 2 = B.rho 2 ∧ A.cStar 2 = B.cStar 2 ∧
+      A.rho 4 = (1 / 2 : ℝ) ∧ B.rho 4 = 0 ∧
+      A.transfer 2 4 = Real.sqrt (3 / 10) ∧
+      B.transfer 2 4 = Real.sqrt (3 / 4)
+
+theorem same_info_same_grams_different_makeup_transfer :
+    ∃ B C : WitnessRun,
+      B.info = C.info ∧
+      0 < B.historyProb ∧ 0 < C.historyProb ∧
+      B.rho 2 = C.rho 2 ∧ B.rho 4 = C.rho 4 ∧
+      B.cStar 2 = C.cStar 2 ∧
+      B.transfer 2 4 = (3 / 8 : ℝ) ∧
+      C.transfer 2 4 = (9 / 8 : ℝ)
+```
+
+**Proved — proof dependencies.**
+
+1. **Algebra and transfer.** In finite RMS coordinates reuse `TensorEngine.Rules.TrainedDeep.crossN`, `ms_smul`, `ms_add_smul`, and `ms_sum_range_le`. In an inner-product space expand with `sum_inner`, `inner_sum`, and Cauchy–Schwarz, or use `norm_sum_le` followed by `Finset.sum_sq_le_sum_mul_sum_of_sq_le_mul` with unit weights. For (1) clear the positive denominators and use `Real.sqrt_mul`, `Real.sq_sqrt`; for (2) use the positive-base `Real.mul_rpow` and exponent addition. In the finite witness, evaluating the two sums with `Fin.sum_univ_succ` reduces the Gram equalities to rational arithmetic. [RMS and cross-term lemmas](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/Basic.lean:57>)
+2. **Forward and update.** Prove the additive recurrence by induction in the form of `PNNet.xs_eq`; for scalar retraction or mixing use the finite unroll pattern of `TensorEngine.HDepth.unroll`. For nGPT the masked `Ops.normResidualMix` removes the padding and gives the same lift. Differentiate the normalized head at \(E\), using orthogonality to make the denominator derivative zero. The coordinate Adam calculation reuses `TensorEngine.Rules.Actions.adamDir_one_step` and, for the zero-epsilon nonzero-gradient case, `adamDir_one_sign`. Expand the one-step direction and use the computed absolute gradient. [TrainedDeep stream unroll](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/Net.lean:146>) · [Forced-response unroll](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/HDepth/ForcedResponse.lean:25>) · [First Adam step](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AttentionLimit/AdamFirst.lean:22>)
+3. **Unique optimum and non-identifiability.** Derive the logistic derivative with `Real.hasDerivAt_exp`, `Real.hasDerivAt_log` and the chain rule. Use `strictAntiOn_of_deriv_neg` and `strictMonoOn_of_deriv_pos` on either side of \(t\). The radial head is strictly decreasing and hits \(t\) at the displayed value by `Real.sq_sqrt`. For the angular head the derivative sign \(b-cq\) proves the unique maximum by the same monotonicity lemmas. Positive event weights follow by finite product arithmetic. A hypothetical function of `info` agreeing with the realized \(\rho_T\) or transfer yields equal outputs by `congrArg` on `info` equality, contradicting the tables.
+4. **Positive channels and bounds.** Reuse `TensorEngine.DepthRay.block_orth` and `block_sq` for fresh-coordinate orthogonality under the stated independence and measurability assumptions. Reuse `gstream_succ`, `ms_succ` and `stream_init_limit` for the init consumer. `PNNet.db_two` identifies the init-map channel, while `PNNet.db_prop` displays the additional grown contribution. `horth_of_sym`, `E_ms_Sw` and `pnHalf_of_sym` provide the exact symmetry route already present. `PNHalf0.hdepth` and `stream_half` are the consumers of the scoped PROP bound. For the additive variant use the **scaled** remainder from P137, with \(0\le R_N\) and a depth-uniform upper bound, so there is no division by a potentially zero residual coefficient. The interval theorem for whole writes uses two triangle inequalities and positive division and has a separate whole-write hypothesis. [DepthRay orthogonality](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/DepthRay/StreamScale.lean:85>) · [Init limit](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/DepthRay/Limit.lean:117>) · [Channel split](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/Sym.lean:51>) · [HDEPTH consumer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/ThmHalf.lean:54>)
+
+**Proved — end rule.** Report a single tuned factor when a certified model or explicit declaration supplies the required Gram and makeup transfer for a supported coefficient. Report a premise-labelled interval when certified bounds supply it. With only the current structural inputs, the two endpoint re-derivations are scenarios. The same-law witnesses rule out identifying one of them, interpolating between them as a tuned prediction, or extracting a universal \(g\) from base-depth dynamics.
+
+I inspected master `9ca8e43e5` and read `origin/cl-train-v42` without checking it out. No files were edited. The proposed regression and Lean statements were not executed.

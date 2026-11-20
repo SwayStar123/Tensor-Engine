@@ -1,0 +1,228 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved — P163 has a conditional law and an identifiability obstruction.** For the router’s own update, the exact learning-rate multiplier is the inverse of a *selected, in-batch polar action*. It is computable from the joint law of the token inputs, signed router cotangents, selection masks, and momentum weights. Balanced exposure and the \(\sqrt{\mathrm{softplus}}\) Jacobian do not determine it. Even adding the exact gradient singular values and the exact input Gram matrix does not suffice. Below I give the finite-dimensional formula, a counterexample, a two-sided bound, and a routing law under which both requested limits and their crossover are derivable in closed form. The same law gives an exact finite–Newton–Schulz interpolation.
+
+**Numerical — scope of verification.** I read master at `9ca8e43e5`, the two P156 engine dumps, the referee’s probe and its saved output. I executed tiny NumPy formula checks, including the shipped scalar Newton–Schulz map. The requested end-to-end conformance run conflicts with the explicit instruction against running tests or training. I give its fully specified predictions below and distinguish them from the executed checks. I edited no file.
+
+## 1. The exact finite-step law
+
+**Proved — hypotheses and observable.** Let \(N=EG,\ k=2G\) for the V4.1 replica, or use the graph’s actual \(N,k\) for another router. Let \(S_t\) be the pre-step top-\(k\) set, \(P_t\) its diagonal projection, and \(x_t\in\mathbb R^n\) the input used to form the gradient. Hold \(x_t\) fixed when measuring the router’s own update. Write \(b=0.18\sqrt{\max(n,N)}\) for the V4.1 shape-scaled update and \(b=1\) for plain `Orthogonal()`. The observable in P156 is RMS over every selected slot of every measured token. It is neither a fresh-token observable nor the change in the routed output. [Referee probe](C:/blind/referee-v41/exp4_router.py:25) · [Shape multiplier](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:4>)
+
+**Proved — router cotangent.** Put \(f(z)=\sqrt{\log(1+e^z)}\), \(Z_t=\sum_{j\in S_t}f(z_{jt})\), \(w_{et}=f(z_{et})/Z_t\) on \(S_t\), and \(\bar v_t=\sum_{j\in S_t}w_{jt}v_{jt}\). If \(g_t\) is the cotangent of the routed output, \(c\) is the route scale, and differentiation holds the selected indices fixed, then
+\[
+ \delta_{et}=\mathbf1_{e\in S_t}
+       \frac{c f'(z_{et})}{Z_t}\langle g_t,v_{et}-\bar v_t\rangle,
+ \qquad f'(z)=\frac{\operatorname{sigmoid}(z)}{2f(z)}.
+ \tag{1}
+\]
+This follows by the quotient rule. The balancing bias enters \(S_t\) only. The shared expert can affect \(g_t\), but adds no direct term to this derivative. In particular \(\sum_{e\in S_t}[f(z_{et})/f'(z_{et})]\delta_{et}=0\). At equal selected logits the constraint is an ordinary zero sum. In general its normal varies from token to token, so a global rank bound \(N-1\) does not follow. Normalised \(k=1\) gives zero local router gradient from this objective. [Model](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:81>) · [Backward rule](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:351>) · [Normalised \(k=1\)](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:102>)
+
+**Proved — exact spectrum and action, including rank deficiency.** Put the loss-reduction and lag weights \(h_t\) into the columns \(A_t=h_t\delta_t\) of \(A\in\mathbb R^{N\times M}\). Put \(X=[x_1,\ldots,x_M]\), so \(D=AX^\top\). Define
+\[
+ H=A^\top A,\quad B=X^\top X,\quad C=H^{1/2}B^{1/2},\quad
+ L=A H^{\dagger/2},\quad J=X B^{\dagger/2}.
+\]
+Here \(H^{\dagger/2}\) inverts the square root on its range and is zero on its kernel. Then
+\[
+ \begin{split}
+ D&=LCJ^\top,\\
+ \sigma_i(D)^2&=\lambda_i(B^{1/2}HB^{1/2})\quad\text{on the positive spectrum},\\
+ Q=\operatorname{polar}_0(D)&=L\,\operatorname{polar}_0(C)\,J^\top .
+ \end{split}\tag{2}
+\]
+The subscript denotes the canonical partial polar factor, zero on the kernel. Indeed, \(L^\top L\) and \(J^\top J\) are the support projections of \(H\) and \(B\). The positive left and right singular vectors of \(C\) belong to these supports. Multiplying them by \(L,J\) therefore gives a compact SVD of \(D\). This is also the algebra used by the engine’s existing `polar_core`. [Token-span implementation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/updates.py:244>)
+
+**Proved — learning rate.** For the same \(M\) tokens used to form \(D\), set
+\[
+ \mathcal A(Q)^2=\frac1{Mk}\sum_t\|P_t Qx_t\|^2 .
+ \qquad
+ \boxed{\quad \frac{\operatorname{RMS}(\Delta z_{\rm sel})}{|\eta|}
+           =b\,\mathcal A(Q).\quad}                                      \tag{3}
+\]
+For an individual token the full selected vector is \(-\eta b P_tQx_t\). For a declared population RMS, the coefficient for target displacement \(d_0>0\) is
+\[
+             \boxed{\eta=\frac{d_0}{b\sqrt{\mathbb E\,\mathcal A(Q)^2}}.} \tag{4}
+\]
+A transfer multiplier uses the ratio of the reference and target denominators, so \(d_0\) cancels. If the observable is the expectation of the *batch* RMS, move the square root inside the expectation. For a current batch inside a longer momentum history, evaluate (3) over the current tokens, retaining the whole history in (2). These statements isolate the gradient step. Decoupled decay also contributes \(-\eta\lambda z_t\) to the logit change at fixed input.
+
+**Proved — sufficient data for quadrature.** With \(K=H^{\dagger/2}\operatorname{polar}_0(C)B^{\dagger/2}\), the \(t\)-th summand in (3) is
+\[
+ e_t^\top B K^\top \underbrace{(A^\top P_t A)}_{\text{signed, mask-restricted Gram}}K B e_t .
+ \tag{5}
+\]
+Thus the joint law of \(B,H,(A^\top P_tA)_t\) suffices. Marginal row counts omit both signs and token geometry. Even \(H\) alone loses the position of the selected coordinates. Equations (2)–(5) are a finite-size interpolation with no fitted constants. For a fixed mask and fixed rank the canonical polar map is smooth on the rank stratum. A globally smooth exact polar law through rank changes is impossible, already for the scalar \(\operatorname{polar}_0(d)=\operatorname{sgn}(d)\).
+
+**Proved — counterexample with matching spectrum.** Take \(N=k=M=2\), \(u=(1,-1)/\sqrt2\), \(\|x_i\|^2=n\), and \(x_1^\top x_2=n\rho\), \(0<\rho<1\). Compare
+\[
+ A_\pm=u(1,\ \pm1)/\sqrt{1\pm\rho}.
+\]
+Both laws have exactly the same selected slots, exposure, \(X\), and score Jacobian. Both are possible in (1) at equal selected logits by choosing the expert contrasts. Both gradients have the *same* unique positive singular value \(\sqrt{2n}\). Their right singular vectors are proportional to \(x_1\pm x_2\), whence
+\[
+                     \mathcal A(Q_\pm)^2=\frac{n(1\pm\rho)}4 .            \tag{6}
+\]
+The ratio is unbounded as \(\rho\uparrow1\). At coincident inputs, equal opposite cotangents can cancel the gradient exactly while equal agreeing ones give a nonzero step. The missing information is the orientation of the signed contrasts relative to the input modes. A scalar “dense” label cannot supply it.
+
+**Numerical — check of (6).** For \(n=2,\rho=0.98\), a two-by-two NumPy SVD gave positive singular value \(2\) in both cases and selected mean squares \(0.99\) and \(0.01\).
+
+## 2. What proves the sparse and dense laws
+
+**Proved — a two-sided polar-action certificate.** For \(A\ne0\), let \(r=\operatorname{rank}D\), and let \(V\) contain the compact right singular vectors of \(D\). Then
+\[
+ \boxed{\quad
+ \frac{\|D\|_*^2}{\|A\|_F^2}
+ \ \le\ Mk\,\mathcal A(Q)^2
+ \ \le\ \|V^\top X\|_F^2
+ \ \le\ \min\{\|X\|_F^2,\ r\|X\|_{\rm op}^2\}.\quad}                  \tag{7}
+\]
+For the lower bound, \(\|D\|_*=\langle D,Q\rangle_F=\sum_t\langle A_t,P_tQx_t\rangle\), then apply Cauchy–Schwarz. For the upper bound, remove the coordinate projections and use \(Q^\top Q=VV^\top\). The lower bound applies to the tokens and weights that formed \(D\). It need not apply to a current-only read of a history-filtered update.
+
+**Proved — sparse limit.** Suppose the nonzero \(A_t\) have disjoint supports and \(B=nI\). The normalised \(A_t\) and \(x_t/\sqrt n\) are two orthonormal systems. Pairing them gives \(Qx_t=\sqrt n\,A_t/\|A_t\|\) regardless of the magnitudes of the nonzero columns. Hence
+\[
+        \mathcal A^2=n/k,\qquad
+        \eta_{\rm sparse}=d_0\sqrt{k}/(b\sqrt n).                         \tag{8}
+\]
+No assumption that all \(k\) individual changes are equal is needed for the RMS. The input condition matters. In fact, for disjoint supports and arbitrary \(B\), put \(T=\operatorname{diag}(\|A_t\|)\), omitting zero columns. The selected norm of token \(t\) is exactly \([(TBT)^{1/2}]_{tt}/T_{tt}\). This follows from \(\operatorname{polar}_0(XT)^\top XT=(TBT)^{1/2}\). For equal column sizes and identical inputs it is \(\sqrt{n/M}\), even with perfectly disjoint routing. This identifies precisely where an input-capture premise enters the sparse argument.
+
+**Proved — dense incoherent limit under a sufficient spectral hypothesis.** Suppose \(a n I\preceq B\preceq a' n I\), with \(0<a\le a'<\infty\), and
+\[
+             r_A=\operatorname{rank} A\asymp N,\qquad
+             \|A\|_*^2/\|A\|_F^2\asymp N .
+\]
+Then \(DD^\top=ABA^\top\succeq anAA^\top\). Taking square roots of ordered eigenvalues gives \(\|D\|_*\ge\sqrt{an}\|A\|_*\). Equation (7) now bounds \(Mk\mathcal A^2\) above and below by constant multiples of \(nN\). Consequently
+\[
+           \mathcal A\asymp\sqrt{\frac{nN}{Mk}},\qquad
+           \eta_{\rm dense}\asymp \frac1{b\sqrt n}\sqrt{\frac{Mk}{N}} .
+ \tag{9}
+\]
+This proof exhibits an actual coherence hypothesis. Independent row occupancy alone proves neither spectral premise. This particular sufficient input condition requires \(M\le n\). For \(M>n\), a separately certified per-row input action, as in the scope of P160, or the full expression (5) is needed. Substituting \(B=nI_M\) for the 4,096-token, width-128 measurement would be a rank error.
+
+**Proved — a closed-form interpolation with derived constants.** Here is one declared law realising both limits. It also shows why the crossover cannot be unique. Assume \(k\ge2,\ k\mid N,\ M\le n,\ B=nI\). Partition the experts into \(N/k\) blocks of \(k\). In each block choose an orthonormal basis of its zero-sum contrast space. There are
+\[
+                        R=(N/k)(k-1)
+\]
+orthonormal contrast vectors altogether. Each token independently chooses one uniformly, selects its block, and has that contrast as its unit cotangent. This gives each expert independent Bernoulli \(k/N\) exposure across tokens, exactly as required by `BALANCED_EXPOSURE`. It honours (1). For orthogonal \(x_t\), router rows can assign equal logits inside each chosen block and strictly smaller logits outside it. Expert contrasts generate the chosen zero-sum directions.
+
+If mode \(j\) occurs \(m_j>0\) times, its singular value is \(\sqrt{n m_j}\), and \(Qx_t=\sqrt{n/m_j}\,u_j\) for its tokens. Its entire image is selected. Its total contribution to \(Mk\mathcal A^2\) is therefore \(n\), independently of \(m_j\). Averaging the number of occupied modes gives
+\[
+ \boxed{\quad
+ \mathbb E\mathcal A^2=\frac{n}{Mk}\,q(R,M),\qquad
+ q(R,M)=R[1-(1-1/R)^M].\quad}                                          \tag{10}
+\]
+For \(M/R\to0\), \(q/M\to1\), yielding (8). For \(M/R\to\infty\), \(q/R\to1\), yielding (9) with the explicit centering factor \(R/N=1-1/k\). In particular the two regimes can be transitions in *occupied contrast directions*. Two tokens may share every selected expert and still occupy orthogonal contrast directions.
+
+**Proved — absolute crossover for (10).** The scale where the two limiting terms meet is \(R=M\). For \(N=EG,\ k=2G\), this means \(E(G-\tfrac12)=M\). Thus \(E_*=M/(G-\tfrac12)\) or \(G_*=\tfrac12+M/E\), evaluated on admissible integer shapes. An accuracy boundary is more informative. For relative error at most \(\xi\) in the limiting **learning rate**, the sparse boundary is exactly \(q/M\ge(1+\xi)^{-2}\), and the dense boundary is exactly \(q/R\ge(1+\xi)^{-2}\). For \(R>1\) the latter is
+\[
+         M\ \ge\ \frac{\log[1-(1+\xi)^{-2}]}{\log(1-1/R)} .
+\]
+The independent shape boundary is \(n=EG\). These are predictions of the specified law. A different joint law can have the same balanced exposure and different boundaries.
+
+**Proved — coverage gives other curves with different meanings.** Under independent per-token exposure for a given row, a selected row sees \(1+\mathrm{Binomial}(M-1,k/N)\) tokens including the query. Ordinary row coverage is \(1-(1-k/N)^M\), with mean-count meeting \(Mk/N=1\), or \(E=2M\). Under the *stronger* law of independent uniform \(k\)-subsets, a tagged token has support disjoint from every other token with probability
+\[
+ \left[\binom{N-k}{k}\big/\binom Nk\right]^{M-1}.
+\]
+The sufficient small parameter for a tagged support collision is \((M-1)k^2/N\), and for a collision anywhere it is \(\binom M2 k^2/N\). Row coverage, disjoint supports, occupied contrast directions, the fan crossing \(EG=n\), and P160’s input-capture crossing are distinct. The existing engine already labels its row-coverage crossover as coverage. [Exposure premise](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1340>) · [Coverage implementation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:755>)
+
+**Proved — exponent vectors conditional on the corresponding action law.** For fixed \(M\), \(N=EG,\ k=2G\), fixed target RMS, and V4.1’s shape multiplier, the vectors below are ordered \((n,E,G)\). Equality of fans is a boundary where the directional derivative depends on the ray.
+
+| Hypothesis on the unscaled selected RMS | \(\eta\), \(EG<n\) | \(\eta\), \(EG>n\) |
+|---|---:|---:|
+| Equation (8), \(\mathcal A\asymp\sqrt{n/k}\) | \((-1,0,+1/2)\) | \((-1/2,-1/2,0)\) |
+| Equation (9), \(\mathcal A\asymp\sqrt{nN/(Mk)}\) | \((-1,-1/2,0)\) | \((-1/2,-1,-1/2)\) |
+
+The tall dense entry is the implication **if** that per-row action is separately established there. Neither the near-isometry proof nor the orthogonal-token dense limit establishes it for \(N\gg n\). For \(N=E\) one substitutes the actual \(k\) in (8)–(9). For plain Muon multiply each rate by \(0.18\sqrt{\max(n,N)}\) to convert units. All \(\lambda\) vectors are the negatives of their \(\eta\) vectors under fixed decoupled \(\eta\lambda\).
+
+**Proved — coherent dense example.** Use the same block contrasts, but give every token of type \(j\) the same input \(\sqrt n\,v_j\), with the \(v_j\) orthonormal across types. With agreeing cotangents, \(D=\sqrt n\sum_j m_j u_jv_j^\top\), so \(Qx_t=\sqrt n\,u_j\) for every occupied type, however dense its occupancy. This yields (8) even when \(M\gg R\), and no \(E\) power below the fan crossing. This example requires enough input dimensions for the types used. Coherence can therefore remove the dense \(E^{-1/2}\) factor. It does not specify a unique \(G\) exponent. In fact \(\mathcal A\le\sqrt{n/k}\) for inputs of norm \(\sqrt n\), ruling out a size-uniform selected RMS of order \(\sqrt n\) when \(k\to\infty\).
+
+## 3. What P156 measured
+
+**Numerical — recorded experiment.** The probe used the real replica’s `enc.0` router gradient at initialisation, zero balance buffers, a sparse bigram chain, CE plus indexer loss, and a head reinitialised with \(\sigma\propto n^{-1}\). Its initialiser changes the **head**. The router itself retains the source `nn.Linear` initialisation. The 4,096-token setting accumulates eight backward passes at unchanged weights. It is not eight steps of Nesterov history. The reported slopes are per-seed log-log least-squares slopes over the grids, rather than endpoint secants. [Measurement and grids](C:/blind/referee-v41/exp4_router.py:12) · [Head initialiser](C:/blind/referee-v41/te_common.py:134) · [Referee report](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P156_verdicts.md:63>)
+
+| Selected-logit change per unit \(\eta\) | \(M=64\) | \(M=512\) | \(M=4096\) |
+|---|---:|---:|---:|
+| \(E=4,\ldots,64\), \(n=128,G=1\) | \(+0.34\pm0.02\) | \(+0.33\pm0.04\) | \(+0.33\pm0.03\) |
+| \(G=1,\ldots,16\), \(n=256,E=4\) | \(-0.09\pm0.02\) | \(-0.06\pm0.03\) | \(-0.07\pm0.02\) |
+| \(n=64,\ldots,512\), \(E=4,G=1\) | \(+0.94\pm0.07\) | \(+0.88\pm0.03\) | \(+0.88\pm0.03\) |
+
+**Proved — the reported \(1/3\) cannot be assigned to the row-occupancy crossing from these data.** On the \(E\) grid the expected row load \(2M/E\) ranges from \(32\) to \(2\), \(256\) to \(16\), and \(2048\) to \(128\), respectively. The larger two windows are far from mean load one. The recorded touched-row fractions are \(1.00\) at all their settings. On the \(G\) grid, \(k/N=1/2\) is exactly constant, while the number and orientation of available contrast directions can change. All three sweeps stay on the \(N\le n\) side of the shape multiplier. Thus the observed window is known, but a pair of regimes bracketing its \(1/3\) slope is unidentified. A universal occupancy interpolation fitted to it would disagree with (6) and would use the measurement as an engine input. [Saved numerical output](C:/blind/referee-v41/exp4_router.out:1)
+
+**Proved — the probe and the shipped orthogonalisers differ on an identifiable point.** The referee’s `polar` returns `U @ Vh` over **all** thin-SVD columns. At deficient rank this adds \(U_0V_0^\top\) on the zero singular modes. The engine’s `exact_polar` masks singular values at its numerical rank tolerance. Default Muon instead applies the five-step quintic, which maps zero to zero. A completion can affect the measured statistic when \(P_tU_0V_0^\top x_t\ne0\). It is harmless, for example, if the extra left vectors lie entirely on never-selected rows. The saved output does not identify its contribution. This distinction preserves P156’s measurements and prevents treating them as a shipped-code conformance test. [Referee SVD](C:/blind/referee-v41/te_common.py:45) · [Engine SVD and rank cut](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/newton_schulz.py:98>)
+
+**Heuristic — interpretation of the operating point.** Partial alignment of repeated token features with signed expert contrasts can put selected action between the conditional \(E^0\) and \(E^{1/2}\) laws. Finite-width changes in those contrasts and in input capture can also produce the observed \(G\) and \(n\) slopes. There is no basis here for choosing that explanation uniquely or predicting the three decimal slopes. The missing declaration is the joint, mask-conditioned feature and expert-contrast law under the actual initialisation and data, together with the spectral map used by the probe. The repository independently observes pre-asymptotic expert-value differences even when the output-gradient width slope is already \(-1.00\) under Muon. [Recorded gradient and contrast slopes](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:3037>)
+
+## 4. Training, decay, and Newton–Schulz damping
+
+**Proved — training extension.** At step \(s\), concatenate the historical factors with their actual loss and filter weights. In the specified heavy-buffer Nesterov convention \(m_s=\beta m_{s-1}+g_s,\ D_s=g_s+\beta m_s\), the current gradient has weight \(1+\beta\) and lag \(j\ge1\) has weight \(\beta^{j+1}\) from zero initial state. Use (2) on all these factors and (3) on the intended evaluation tokens. Repeated historical directions can raise singular values without raising rank. Opposite historical directions can cancel. A scalar lag count or effective sample size cannot distinguish these cases. `read_rank` and `lag_response` supply useful counts under their own lag-direction premises. [Lag-lift premise](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1621>) · [Rank reading](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1815>) · [Executed filter and lag map](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2257>)
+
+**Proved — premise needed for one exponent throughout training.** A sufficient premise is uniform two-sided control, over the claimed steps and shapes, of the *current-batch masked action of the history-filtered update* relative to the proposed scaling function. This can follow from a declared evolving joint law or a more restrictive stationary law with uniform capture and contrast bounds. Balanced marginal loads at every step do not imply it. Bounded \(O(1)\) logits keep \(f\) and \(f'\) bounded above and away from zero on their bounded interval, yet change the weighted centering in (1). Rank, contrasts, temporal signs, and input capture can all change. A trained balancing bias also changes future masks. A guarantee for the routed output additionally needs the selection-margin and expert-value laws. It cannot be inferred from an RMS logit displacement. [Training margin and router maximality](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1406>)
+
+**Proved — decay and damping enforce different invariants.** Under the requested convention \(\lambda=(\eta\lambda)_{\rm ref}/\eta\). For finite NS, holding a damping ratio \(\kappa=\epsilon/\|D\|_F\) fixed requires
+\[
+ \boxed{\epsilon=\kappa\sqrt{\operatorname{tr}(HB)}},\qquad
+ \operatorname{tr}(HB)=\sum_{s,t} h_sh_t
+                 \langle\delta_s,\delta_t\rangle\langle x_s,x_t\rangle .
+ \tag{11}
+\]
+For a deterministic hyperparameter under a random law, one must specify the reference scale, for example \(\sqrt{\mathbb E\operatorname{tr}(HB)}\), or a lower quantile if negligible damping is required with stated probability. A per-realisation fixed ratio is a different policy. Exact canonical polar is invariant to positive scalar normalisation and has no damping exponent. Multiplying every cotangent by any \(a(n,E,G)>0\) leaves all polar actions unchanged and multiplies the tracking \(\epsilon\) by \(a\). Hence even a *perfect* \(\eta\) derivation cannot identify \(\epsilon\). [Engine damping rule](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2230>) · [Existing trace implementation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/updates.py:232>)
+
+**Proved — conditional \(\epsilon\) exponents.** For example, suppose the selected logits are zero, the uncentred scalar contrasts \(\langle g_t,v_{et}\rangle\) have common mean and independent variance \(\tau^2\) across selected experts, and \(\|x_t\|^2=n\). Then (1) gives
+\[
+ \mathbb E\|\delta_t\|^2
+ =\left(\frac{c}{4\log2}\right)^2\tau^2\,\frac{k-1}{k^2}.
+\]
+With orthogonal inputs, or vanishing expected off-diagonal terms in (11), the RMS Frobenius scale is exactly
+\[
+ \frac{|c|\tau}{4\log2}\,\frac{\sqrt{k-1}}{k}\sqrt{n\sum_t h_t^2}.
+ \tag{12}
+\]
+For fixed mean reduction, \(M,c,\tau\), this gives vector \((1/2,0,-1/2)\) in both sparse and incoherent dense regimes, up to the displayed centering factor. For the repeated-input coherent example with unit contrast directions of common norm \(d\), equal weights \(1/M\), and iid uniform types, the exact mean square is \(nd^2[1/M+(1-1/M)/R]\), since \(\mathbb E\sum_jm_j^2=M+M(M-1)/R\). In its dense limit, taking \(d\asymp\tau/\sqrt{k}\) gives vector \((1/2,-1/2,-1)\) where the construction is feasible. These examples explain exactly which extra amplitude and correlation premises can change \(\epsilon\). The printed \(L^{-1}G^{-1}\) requires \(\operatorname{tr}(HB)^{1/2}\asymp L^{-1}G^{-1}\) in the chosen scale convention. Routing structure does not establish that premise.
+
+**Proved — exact finite-NS correction.** Let \(p(s)=3.4445s-4.7750s^3+2.0315s^5\), \(F=p^{\circ5}\). Replace each unit positive singular value of \(Q\) in (2) by \(F(\sigma_i/(\|D\|_F+\epsilon))\), keeping its singular vectors. In the law of (10), with \(\epsilon=\kappa\|D\|_F\), even this correction has a closed form. For \(Z\sim{\rm Binomial}(M,1/R)\),
+\[
+       \boxed{\mathbb E\mathcal A_{\rm NS}^2
+          =\frac{nR}{Mk}\,
+             \mathbb E F\!\left(\frac{\sqrt{Z/M}}{1+\kappa}\right)^2.}      \tag{13}
+\]
+Each mode contributes \(nF^2\) to the selected sum, including zero contribution at zero occupancy. Thus a finite sum gives the crossover and any window slope without treating five quintics as exact polar. On a flat occupied spectrum of rank \(r\), the polar action is multiplied exactly by \(F(1/[(1+\kappa)\sqrt r])\). At large \(r\) this is asymptotic to \(3.4445^5/[(1+\kappa)\sqrt r]\). Even a correct polar exponent can then change. For general masks, a band statement about the *number* of saturated modes alone does not control the masked action. [Shipped polynomial](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/newton_schulz.py:75>) · [Existing band and rank window](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/newton_schulz.py:156>)
+
+## 5. Engine rule and coefficient changes
+
+**Proved — current behaviour at the requested commit.** Three outputs are easy to conflate.
+
+| Evidence | Router row actually printed |
+|---|---|
+| `moe.txt`, plain Muon, \(\mu\)P, no training-scale override | \(\sigma=n^{-1}\), \(\eta=E^{1/2}G^{1/2}n^{-1/2}\), \(\epsilon=G^{-1}\), \(\lambda=E^{-1/2}G^{-1/2}n^{1/2}\). The same block lists `W_router` and `embed` in a `NotDerived` issue. [Golden issue](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/moe.txt:484>) · [Golden row](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/moe.txt:494>) |
+| V4.1 recipe dump at `9ca8e43e5`, both routers | Shape-scaled quintic Muon, \(\sigma=n^{-1}\), \(\eta=n^{-1}\), \(\epsilon=L^{-1}G^{-1}\), \(\lambda=n\), with unresolved route obligations. [Assignment](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:37>) · [Encoder row](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:122>) · [Decoder row](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:162>) · [Issues](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:176>) |
+| P156’s R3 at `eab8a26ad` | \(\eta=E^{-1/2}n^{-1}\), \(\lambda=E^{1/2}n\), with the same displayed NS \(\epsilon\). Attributing this \(\eta\) to `9ca8e43e5` would give the wrong baseline. [R3 row](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-eab8a26ad.txt:122>) · [Blind mapping](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P156_mapping_and_notes.md:85>) |
+
+**Proved — proposed rule and its scope.** The following outputs follow from (1)–(13) under the hypotheses stated for each. They describe a change to the engine, not a patch applied in this session.
+
+1. **Identify the use and observable.** Read the router matrix, \(N,k\), base counts, normalisation, weighting, and selection bias from graph structure. The golden fixture defaults to **sigmoid** and has \(N\propto EG,\ k\propto G\). V4.1 uses \(\sqrt{\mathrm{softplus}}\). Read the actual scalar Jacobian for each. Read \(M\), loss reduction, filter, measured token set, and a joint contrast/input law or a proved action certificate. Expert exposure \(Bk/N\) supplies a marginal count, not that law. [Golden graph](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:960>) · [Route attributes](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:676>) · [Exposure clocks](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/sde.py:47>)
+2. **Compute one local response.** In `calculus.py` beside `Orthogonal.entry`, `eps` and `execute`, expose the executed spectral response and damping scale to the router’s local action computation. Reuse `tp/updates.py`’s Gram cores and the actual `UnitRMS` multiplier. Use (5) or its declared-law reduction, take its reciprocal for \(\eta\), and apply the existing decay convention. At `parameterization.py:230` account for the stored-weight multiplier once. A full-rank entry RMS is insufficient for this row. [Orthogonal transform](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2215>) · [Parameterisation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/parameterization.py:230>)
+3. **Discharge only the matching obligation.** At `route.py:190,205,232,416,521`, recognise a certificate for the *direct router’s own selected-logit action*. `UNSPLIT_ROUTED_UPDATE` covers the members. `UNSPLIT_ROUTER_UPDATE` is the router obligation. A selected-logit certificate justifies the local maximality convention. To clear the route-output obligation, also propagate the joint step through the score Jacobian, normalisation, expert values, and flips, or prove a bound for those terms. In particular a common score rescaling can move all selected logits while leaving every normalised weight fixed. Flat upstream embedding and attention updates need their own certificates. [Refusal](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:205>) · [Route-output bundle](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:314>) · [Maximality convention](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1417>)
+4. **Report finite-size results.** Emit the observable, step range, orthogonaliser, regime hypotheses, base-to-target multiplier, limiting vector if certified, and the window secant \([\log\eta(a_1)-\log\eta(a_0)]/\log(a_1/a_0)\) for each requested axis. Give all admissible intervals meeting the stated accuracy. For (10), use its explicit tolerance boundaries. For (13), evaluate the binomial sum on valid shapes. In general define an asymptotic boundary as the first admissible size beyond which the tolerance holds throughout the stated ray. A finite NS map can be nonmonotone, so the first isolated crossing need not be this boundary. The existing `Crossover` already distinguishes step one and later steps. Its optional unit-constant convention cannot locate an absolute polar-action crossover without a law. [Crossover semantics](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:21>)
+5. **Return the strongest supported result when information is missing.** With counts alone report coverage and the operator upper bound. With a certified action but unknown gradient amplitude, report \(\eta,\lambda\) and undetermined tracking \(\epsilon\). With unknown signed capture, missing history law, or only an aggregate-output certificate for a local-logit question, report the missing premise for that coefficient. A zero response makes a positive target unattainable. Enforce \(1\le k\le N\) and the model’s shape domain. The blind model has zero routed width for \(G>n/2\). This checkout rejects invalid granularity earlier and requires \(G\) to divide \(\lfloor n/2\rfloor\). Over a run of \(T\) tokens, at most \(Tk\) experts can be touched, so a selected-slot rate cannot guarantee per-expert transfer as \(Tk/N\to0\). [Shipped shape check](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:99>) · [Refereed coverage obstruction](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P156_verdicts.md:148>)
+
+**Proved — predicted rows if certified.** For the **plain-Muon** golden, a polar-action certificate in the sparse regime gives \(\eta\asymp G^{1/2}n^{-1/2}\). The dense incoherent certificate gives \(\eta\asymp E^{-1/2}n^{-1/2}\) at fixed \(M\). For the **shape-scaled V4.1** rows use the two vectors in the table in §2, with the exact finite-NS adjustment from the declared law. For either graph, \(\lambda\) inverts the rate and \(\epsilon\) follows (11) under its own amplitude premise. On the declarations supplied in the question, the honest change is a qualified local result or an explicit undetermined coefficient. No replacement numerical monomial for the release recipe follows. P149’s grouped-expert action bound concerns a different matrix and supplies no missing router lower bound. The cited MSSP table specifies router **SGD and Adam** rates. [Grouped-expert referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P149.md:23>) · [MSSP table](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/papers/moe_mss.md:81>)
+
+## 6. Lean statement and conformance prediction
+
+**Proved — finite theorem suitable for Lean.** Use `Matrix (Fin N) (Fin M) ℝ` for \(A\), `Matrix (Fin n) (Fin M) ℝ` for \(X\), and `S : Fin M → Finset (Fin N)`. Assume `A e t = 0` off `S t`, `card (S t) = k`, \(D=AX^\top=U\operatorname{diag}(s)V^\top\), \(U^\top U=I,\ V^\top V=I,\ s_i>0\). The compact dimension \(r\) may be zero. Define \(Q=UV^\top\) and \(Y=\sum_t\sum_{e\in S_t}(QX)_{et}^2\). The division-free statement is
+\[
+       \left(\sum_i s_i\right)^2\le\|A\|_F^2Y,\qquad
+       Y\le\|V^\top X\|_F^2\le\|X\|_F^2 .
+\]
+Add the two regime corollaries: \(Y=nM\) under disjoint nonzero cotangents and \(X^\top X=nI\), and \(an\|A\|_*^2/\|A\|_F^2\le Y\le a'nr_A\) under the frame bounds in §2. These statements allow deficient rank throughout and express a selected-coordinate lower bound that the existing flat-action theorem does not provide.
+
+**Proved — proof dependencies.**
+
+- Expand the Frobenius pairing using `Matrix.mul_assoc`, `Matrix.trace_mul_comm` and finite-sum commutation. `TensorEngine.pair_spectral` with \(c=1\) gives \(\langle D,Q\rangle_F=\sum_i s_i\). Restrict the double sum using the support hypothesis, then use finite-sum Cauchy–Schwarz on \((e,t)\). Remove the mask by nonnegativity of squares. `sum_sq_mulVec_semi` and `sum_sq_transpose_mulVec_le` give the two upper inequalities. [Existing pairing and isometry lemmas](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Calculus/Semi.lean:33>)
+- For the sparse equality, normalise the nonzero columns, prove their Gram is diagonal by `Finset.sum_eq_zero` off the diagonal, and use the explicit compact factorisation. For the dense bound use the positive Gram comparison in §2, or pass the resulting nuclear-norm bound as a separate spectral certificate. `Rules.Actions.exists_orth_diag` and `sq_sum_eq_gram` supply the existing real Gram-diagonalisation interface. The quotient identity for (1) starts from `route_weight_change_identity_holds`. `routed_effective_positions_identity_holds` supplies the selected-row count, with no assertion about its signed Gram. [Gram lemmas](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean:20>) · [Route quotient](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:216>) · [Selected-row count](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:636>)
+- For finite NS, `Updates.nsStepMatrix_iterate_svd` and `Updates.svd_frobenius` give the map and its denominator on the compact factors. Generalise the outer dimensions of `Programs.GenX.Muon.nsStep_core` from square to rectangular, using the existing transpose identity for the other orientation. `RankCap.frob_eq_trace` gives (11). For (13), group tokens by contrast index, use orthogonality within each occupied mode, then sum its binomial marginal. The existing `actions_of_muon` proves an upper `ActionsField` using a \(1.21\) operator bound and hypotheses `hmu`, `hgr`, `hgs`. It does not prove masked attainment. The proposed lemma supplies that missing information only on its stated hypotheses. [SVD iteration](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdatesBasic.lean:259>) · [Core identity](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Programs/Muon/Core.lean:42>) · [Rank and trace](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/MuonBatch/RankCap.lean:23>) · [Existing action theorem](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/Muon.lean:31>)
+
+**Proved — an end-to-end fixture with predetermined slopes.** Use \(M=12\) orthogonal inputs of norm \(\sqrt n\), the block construction in §2, and exactly \(M/R\) tokens per contrast direction. Choose equal selected logits above a strict cutoff, and values and a linear loss realising the prescribed cotangents via (1). Freeze other parameters, set decay and \(\epsilon\) to zero, and measure pre-step selected logits across a router-only `EngineOptimizer.step`. Start from \((n,E,G)=(16,4,1)\) and double one axis at a time. The three relevant ranks are \(2,4,6\). For shape-scaled Muon the selected RMS per unit \(\eta\) is exactly, in real arithmetic,
+\[
+        0.18\,n\sqrt{\frac{R}{Mk}}\ F(1/\sqrt R).
+\]
+For canonical polar replace \(F\) by \(1\). The predicted **action** secants in axis order \((n,E,G)\) are therefore \((1,1/2,\tfrac12\log_2(3/2))\) for polar. The learning-rate secants have opposite signs. [Optimizer matrix step](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:258>)
+
+**Numerical — executed part of that prediction.** Calling the shipped `newton_schulz_polynomial` on the three normalised singular values gave \(1.10811112,\ 0.76543853,\ 1.10458834\). The resulting finite-NS action secants are **\((1.000000,-0.033744,+0.287887)\)**. The small \(E\)-sweep even reverses sign relative to exact polar. This was a scalar formula check. The existing shipped-path regression measures a different observable, `delta,routed`, and already records failure of the old reading. The three-axis end-to-end selected-logit run remains unexecuted under the task’s execution restriction. [Shipped scalar map](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/newton_schulz.py:90>) · [Existing routed-output regression](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_routing.py:2971>)

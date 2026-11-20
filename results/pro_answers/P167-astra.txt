@@ -1,0 +1,205 @@
+GPT-6.2 Astra — `gpt-6.2-astra`
+
+**Proved — decision at master `9ca8e43e5`.** The supplied results do not certify a 10%-accurate κ ratio at 95% confidence for hybrid `tok.weight`, `wq`, `wk`, or `b_proj`. They also do not prove that 6,144 independent heads would be insufficient. The missing quantities are the variance of each **whole loss derivative**, the part of that variance shared by the heads in one replica, and a bound connecting the finite-particle means to the target means. P151 measures a query-tap diagonal under a distinct-token law. None of those three quantities is determined by that diagonal. Theorem S specifies how a κ-ratio error multiplies the converted constant, but gives no numerical tolerance for that error. I use the requested 10% at 95%, for one transfer at a time. [P151 referee, moment table](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P151.md:75>) · [Theorem S](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/research/cross_arch_conversion.md:16>) · [Persistence premise](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/research/cross_arch_conversion.md:157>)
+
+**Numerical — why whole-group certification is still worth pursuing.** In an explicit planning model that gives the four early positions equal signal per position, makes the other 28 deterministic, and supplies 6,144 independent whole-head contributions, a variance-certified robust estimator gives a 95% transfer interval with an upper excursion of **8.91%**, even allowing arbitrary dependence among the four positions. The same calculation on the **12 independent replicas** needs a whole-replica standard deviation of roughly **1.02% of the signal**. There is no such bound in the givens. These are two different experiments. The distinction determines the answer for the demo.
+
+## 1. A finite-sample certificate for the means
+
+**Proved — target and coverage contract.** Fix the graph, parameters stepped, optimizer, init law, data law, batch, positions, depth, vocabulary, and the stated TP limit hypotheses. Write \(A=E[-L'(0)]\), \(B=E[L''(0)]\). A certificate returns a random set \(C\) with
+\[
+                 \Pr\{(A,B)\in C\}\ge 1-\alpha .
+\]
+For transfer, \(C\) contains the four population means simultaneously. Probability is over independent draws from the declared law, including the step batch. Any external assumptions used in the law or in a deterministic error bound travel with the certificate. A refusal can return the whole parameter space. The guarantee then bounds the probability of issuing a false certificate; it does not assert 95% coverage conditional on passing a data-dependent gate. This is the target defined by the held-out quadratic model. [Estimator definition](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:4>) · [Population derivatives](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/research/cross_arch_conversion.md:50>)
+
+**Proved — known second or fourth moment.** Let \(X_1,\ldots,X_n\) be iid copies of a whole statistic with mean \(\mu\). A law-certified upper bound \(\operatorname{Var}X\le s^2\) gives the interval \(\bar X\pm r_2\). If also \(E(X-\mu)^4\le M_4\), one may instead use \(\bar X\pm r_4\), where
+\[
+ r_2=\frac{s}{\sqrt{n\delta}},\qquad
+ r_4=\left(\frac{M_4+3(n-1)s^4}{n^3\delta}\right)^{1/4}.
+\]
+Each has coverage at least \(1-\delta\). Independence gives \(\operatorname{Var}\bar X=\operatorname{Var}X/n\). In the fourth power of the centered sum only the single-index fourth powers and the \(6\binom n2\) paired products survive. Markov's inequality gives the two claims. Since both radii are deterministic bounds around the same center, the smaller can be chosen in advance. A certified \(E|X-c|^4\le H\) at any known \(c\) already supplies \(s^2=\sqrt H\) by Cauchy–Schwarz.
+
+**Proved — a whole-statistic moment witness from the graph.** For a convex weighted average of softmax cross-entropies, let \(v=\dot f\), \(w=\ddot f\) be the logit derivatives along the *executed group step*, and let \(\langle\cdot\rangle\) average the loss rows. The gradient in a row has Euclidean norm at most \(\sqrt2\). Its Hessian has operator norm at most \(1/2\), since its quadratic form is the variance of a coordinate sampled from \(p\), bounded by one quarter of its squared range. Consequently
+\[
+ E[a^2]\le 2E\langle\|v\|^2\rangle,\qquad
+ E[b^2]\le \tfrac12E\langle\|v\|^4\rangle+4E\langle\|w\|^2\rangle .
+\]
+These follow from Jensen and \((x+y)^2\le2x^2+2y^2\). They give concrete integrals to certify from the declared joint law. One can get sharper bounds by integrating the centered derivatives or a paired linear combination directly. P151's \(\|DF_\epsilon\|\le\epsilon^{-1/2}\) and \(\|D^2F_\epsilon\|\le6/s_{\rm norm}\) are local inputs to this calculation. The witness must also cover the optimizer marks, shared batches, downstream maps, and any inverse Gram factors. The network-curvature term in \(b\) is essential. [Loss Hessian and network curvature](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/research/cross_arch_conversion.md:41>) · [Fixed-\(\epsilon\) hypotheses](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P151.md:31>)
+
+**Proved — finite variance of unknown size does not give an observable, uniformly valid finite radius.** On a sample of \(n\) zeros, suppose a proposed interval has finite upper endpoint \(u\). Take \(X=0\) with probability \(1-p\) and \(X=M/p\) with probability \(p\), where \(M>\max(u,0)\). Choose \(p\) so \((1-p)^n>\delta\). The law has all moments finite, its mean is \(M\), and the interval misses with probability greater than \(\delta\). The same construction works for the quotient with \(a\equiv1\). More generally, mixing a rare atom into any base law leaves its entire uncontaminated sample unchanged with probability \((1-p)^n\). This rules out a uniformly honest, almost surely bounded interval over the unrestricted finite-variance class. It does not preclude using quantitative information about the particular declared law.
+
+**Proved — median of means with explicit constants.** Choose odd \(k\), \(m=\lfloor n/k\rfloor\ge1\), and form the median \(T\) of \(k\) disjoint block means of size \(m\). For a certified \(s\), choose \(0<p<1/2\) with
+\[
+ \sum_{j=(k+1)/2}^{k}\binom kjp^j(1-p)^{k-j}\le\delta .
+\]
+Then \(T\pm s/\sqrt{mp}\) covers \(\mu\) with probability at least \(1-\delta\). Each block is bad with probability at most \(p\) by Chebyshev. Its indicator is independent of those of the other blocks. A bad median requires a majority of bad blocks, and their count is dominated by \(\mathrm{Bin}(k,p)\). With only \(s^2=\operatorname{Var}X<\infty\), this is still a deviation theorem in units of the unknown \(s\). It becomes a reportable interval once there is an upper bound on that scale.
+
+**Proved — a sharper variance-only choice for this budget.** For \(s>0\), \(L=\log(2/\delta)\), \(n>2L\), put
+\[
+ r_C=s\sqrt{\frac{2L}{n-2L}},\qquad
+ \lambda=\frac{r_C}{s^2+r_C^2},\qquad
+ \phi(x)=\operatorname{sgn}(x)\log(1+|x|+x^2/2).
+\]
+Use the unique root \(T\) of \(\sum_i\phi(\lambda(X_i-T))=0\). Then \(T\pm r_C\) covers \(\mu\) with probability at least \(1-\delta\). Indeed \(e^{\pm\phi(x)}\le1\pm x+x^2/2\). At \(t=\mu+r_C\), independence and \(1+u\le e^u\) bound the expectation of the exponentiated sum by
+\[
+ \exp\{n[-\lambda r_C+\lambda^2(s^2+r_C^2)/2]\}=\delta/2.
+\]
+The sum is strictly decreasing in \(t\). Markov bounds the upper miss, and changing the sign bounds the lower miss. For \(s=0\) one observation is exact. This Catoni-type interval is particularly relevant because it can clear the illustrative demo budget using second moments alone. [Catoni, *High confidence estimates of the mean of heavy-tailed real random variables*](https://arxiv.org/abs/0909.5366)
+
+**Proved — an empirical-Bernstein alternative needs a range or a certified tail.** If \(X\) lies almost surely in a known interval of length \(D\), \(n\ge2\), and \(S^2\) is the unbiased sample variance, a two-sided radius is
+\[
+ \sqrt{2S^2\log(4/\delta)/n}
+       +\frac{7D\log(4/\delta)}{3(n-1)}.
+\]
+Rescale the interval to \([0,1]\), apply Maurer–Pontil's Theorem 4 at failure probability \(\delta/2\) to each sign, and take the union bound. For unbounded \(X\), apply this to its clipped version and add a **law-certified** upper bound on \(E|X-\operatorname{clip}(X)|\). Neither a sample maximum nor the observed sample variance supplies that missing tail. The supplied numbers give no whole-group value of \(D\) or clipping bias. [Maurer and Pontil, Theorem 4](https://arxiv.org/pdf/0907.3740)
+
+**Proved — the independent unit on master.** Master pilots \(h\) on the first seed and reuses it across widths and subsequent replicas. Its leave-one-out controls share fitted coefficients, and the code explicitly calls their independent-replica SE approximate. For the theorems above, use a deterministic \(h\), an independent pilot, or discard the pilot seed from **all** inference widths and both models. In the last case only 11 inference replicas remain. Use raw statistics or fixed controls of known mean with a proved adjusted variance. Independently trained controls also work conditional on the pilot if their conditional variance bound holds. Within each inference seed keep all dependence across stencils, widths, and models. These guarantees assume independent law draws as modeled by the seed streams. A pathwise refusal must propagate to the result, without dropping failed replicas and resampling survivors. [Pilot](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:253>) · [Controls](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:348>) · [Width and seed loop](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:465>)
+
+## 2. From finite-particle measurements to the target derivatives
+
+**Proved — the current premises have the wrong scope for absolute mean intervals.** `KAPPA_STEP_EXPANSION` and `KAPPA_PARTICLE_BIAS` state properties of κ and its paired ratio. Multiplying \(A\) and \(B\) at each width or step by the same arbitrary positive function preserves every quotient premise while moving both means. Thus even exact knowledge of the quotient bias gives no absolute bias bound for either mean. Master also Richardson-extrapolates **the two quotients** for `FirstStep.kappa`, while separately extrapolating the means displayed as `a` and `b`. These operations generally differ. A means-first certificate needs its own estimand and bias witnesses. [Step premise](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:658>) · [Particle premise](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:673>) · [Richardson computation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:316>) · [Reported means](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:483>)
+
+**Proved — a separate defect in the three-width inference.** Even for a scalar quotient, the written condition on \(r(2V)\) does not justify solving for two coefficients from three contaminated population values. Set \(x=V/w\) and
+\[
+ F(w)=1+\eta(x-2)(x-1)(x-\tfrac12),\qquad 0<\eta<\tfrac14 .
+\]
+At \(w=V/2,V,2V\) all values are 1. The two differences and the inferred `_particle` bound are zero. But \(F(\infty)=1-\eta\). The expansion has quadratic term \(-7\eta x^2/2\) and remainder \(\eta x^3\), so it satisfies the stated remainder inequality at \(2V\), even at all three nodes. This is a counterexample to the inference from the premise, without any sampling noise. Three equal outputs can hide a nonzero bias. [Population formula used by `_particle`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:401>)
+
+**Proved — sufficient particle replacement.** For each derivative \(j\in\{a,b\}\), suppose that at the three widths the exact derivative means satisfy
+\[
+ \mu_j(w)=\mu_j(\infty)+c_{1j}/w+c_{2j}/w^2+r_j(w),
+ \qquad |r_j(w)|\le e_j(w),
+\]
+with certified numerical bounds at **all three** nodes. The weights \(\ell=(1/3,-2,8/3)\), in increasing width order, sum to one and annihilate \(1/w,1/w^2\). Therefore
+\[
+ \left|\mu_j(\infty)-\sum_i\ell_i\mu_j(w_i)\right|
+       \le\sum_i|\ell_i|e_j(w_i).
+\]
+Apply the sampling theorem to the **per-seed weighted sum** to preserve the width covariance. For example \(e_j(w)\le M_j/w^3\) gives \(5M_j/V^3\). A proved direct bound at \(2V\) alone is sufficient if that width alone is used. An exact kernel, an unbiased construction for the relevant functional, or validated quadrature enclosing the limit directly can set this particle term to zero. Otherwise the finite-width-to-limit comparison stays stated, with quantitative content stronger than the current text.
+
+**Proved — sufficient step replacement, with sharp stencil constants.** At one width let \(D_a(h)=[L(-h)-L(h)]/(2h)\) and \(D_b(h)=[L(h)-2L(0)+L(-h)]/h^2\). For each use \(Y_j=(4D_j(h/2)-D_j(h))/3\). Suppose the path has the required derivatives on \([-h,h]\) and
+\[
+ E\sup_{|t|\le h}|L^{(5)}(t)|\le H_5,\qquad
+ E\sup_{|t|\le h}|L^{(6)}(t)|\le H_6 .
+\]
+Then
+\[
+ |EY_a-Ea|\le H_5 h^4/480,\qquad
+ |EY_b-Eb|\le H_6 h^4/1440 .
+\]
+For the first bound, interpolate the odd part by its odd cubic at \(h/2,h\). The interpolant's derivative at zero is the Richardson stencil, up to the slope sign. Subtract a multiple of \(t(t^2-h^2/4)(t^2-h^2)\) to match the derivative at zero. Repeated Rolle gives the multiple as a fifth derivative divided by \(5!\). For the second, interpolate the even part by its even quartic at \(0,h/2,h\), and use \(t^2(t^2-h^2/4)(t^2-h^2)\) to match the second derivative at zero. The multiple is a sixth derivative divided by \(6!\). Taking expectations gives the bounds. If using three widths, multiply each width's step bound by \(|\ell_i|\) before summing.
+
+**Proved — limits of the step argument.** A maximum reach over the sampled paths does not establish either expected supremum. Kinks require separate treatment. For example, for \(L(c)=(U+c)_+\) with \(U\) uniform on \([-1,1]\), the pathwise \(L''(0)=0\) almost surely while the centered second difference of \(EL(c)\) tends to \(1/2\). A twice-differentiated path program computing the defined \(E[L''(0)]\) removes stencil bias when its path derivatives exist and are integrable. Identifying that target with \((EL)''(0)\) requires a differentiation-under-expectation argument. Alternatively, the original **quotient-only** step bound can remain explicitly conditional on its coefficient hypothesis, a valid population reach, and a simultaneous interval for the removed term. Its \(\rho^2<3/7\) refusal remains on that route. [Reach and degeneracy](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/program.py:874>) · [Step bound](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:384>)
+
+**Proved — exact integration of part of the law.** Let \(X\) be an integrable whole derivative, \(U\) the retained random inputs, and \(g(U)=E[X\mid U]\). If \(X\in L^2\), the tower property gives \(Eg=EX\), and total variance gives
+\[
+ \operatorname{Var}g=\operatorname{Var}X-E\operatorname{Var}(X\mid U).
+\]
+Apply a mean theorem to independent outer draws of \(g\), using a certified bound on its variance. A validated quadrature returning \([g_i^-,g_i^+]\) per outer draw also works. For the sample mean, use \([\overline{g^-}-r,\overline{g^+}+r]\), since the unobserved exact sample mean lies between the two averages on every draw. Block medians and the Catoni center are coordinatewise monotone, so endpoint evaluations work for them as well. If instead \(X=H+Y\) is an exact additive decomposition and \(EH\in[l,u]\) is integrated unconditionally, add \([l,u]\) to the confidence interval for \(EY\). Both constructions retain deterministic quadrature and rounding error.
+
+**Proved — what has to be integrated.** Integrating a marginal early-row Gram, then inserting its mean into a nonlinear step or curvature, fails already for \(E[Z^2]\ne(EZ)^2\). The conditional integral must preserve train–held correlations, optimizer marks, later uses of the row and both curvature terms, or prove an additive decomposition that bypasses them. The P141 reduction still involves a 64-fold channel convolution, with 15–33 aggregate dimensions in the referee's cost analysis. A one- or two-dimensional **inner** integral leaves a random outer integrand. P141 supplies neither a certified outer variance adequate here nor a general one- or two-dimensional integral for the whole derivative. Its one-coordinate experiment gained only 1.05–1.75× at the shipped floor. The dimension count does not rule out a better future reduction. [P141 referee, cubature and conditional integration](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P141.md:70>)
+
+## 3. Quotient and paired transfer
+
+**Proved — positive rectangle.** Allocate failures so \(\sum_j\delta_j\le\alpha\). Enlarge each sampling interval by its certified particle, step, integration and arithmetic errors. If \(I_A=[a_-,a_+]\), \(I_B=[b_-,b_+]\) and \(a_-,b_->0\), then
+\[
+ I_\kappa=[b_-/a_+,\,b_+/a_-].
+\]
+For simultaneous intervals for both models, put
+\[
+ I_{g/h}=
+ \left[
+ \frac{b_{g,-}a_{h,-}}{a_{g,+}b_{h,+}},
+ \frac{b_{g,+}a_{h,+}}{a_{g,-}b_{h,-}}
+ \right].
+\]
+The union bound supplies the common coverage event. Monotonicity on positive coordinates gives the endpoints, which are sharp given only the rectangle. There is **no \(O(1/R)\) ratio-bias correction** to add. This construction covers a function of the population means directly. If \(A\) can approach zero with \(B>0\), the quotient can be arbitrarily large. If \(B\) can reach zero the positive quadratic optimum is uncertified.
+
+**Proved — using the pairing.** With one simultaneous confidence region \(C\) for the shared-seed vector \((A_g,B_g,A_h,B_h)\), return the infimum and supremum of \(b_ga_h/(a_gb_h)\) over its admissible positive domain, after enlarging \(C\) by deterministic errors. For example, for an iid vector with covariance bounded above by a fixed positive-definite matrix \(S\), dimension \(d\), a valid sampling region is
+\[
+ n(\bar X-\mu)^\top S^{-1}(\bar X-\mu)\le d/\alpha .
+\]
+The expectation of the left side is \(\operatorname{tr}(S^{-1}\operatorname{Cov}X)\le d\); apply Markov. A known lower-dimensional affine support permits reduction to that support. Certified off-diagonal bounds can preserve cancellation between models or between slope and curvature. An observed four-by-four covariance from 12 seeds is not a certified \(S\).
+
+**Proved — Fieller inversion without normality.** For one group, suppose \(v(t)\) bounds \(\operatorname{Var}(X_b-tX_a)\) and \(d_a,d_b\) bound coordinate biases. Retain the real \(t\) satisfying
+\[
+ |\bar X_b-t\bar X_a|
+       \le \sqrt{v(t)/(n\alpha)}+d_b+|t|d_a .
+\]
+At \(t=B/A\) the population contrast vanishes after allowing for those biases. One application of Chebyshev proves coverage; searching over \(t\) costs no multiplicity because only the test at the true \(t\) needs to cover. The set can be disconnected or unbounded. For a direct paired variant with unbiased coordinates, form independent two-seed blocks and use \(P=B_{g,1}A_{h,2}\), \(Q=B_{h,1}A_{g,2}\) as the observations in the same inversion. Then \(EP/EQ=\kappa_g/\kappa_h\), and their second moments need only second moments from each seed. Symmetrizing over the two seed orders also works. A product of means must not be estimated as the mean of same-seed products without correcting their covariance. The four-dimensional projection avoids halving the number of blocks. If marginal intervals and a separate Fieller interval are all advertised as simultaneous, allocate the failure budget to cover all of them or derive them from the same region. [Current paired computation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:515>)
+
+## 4. What the demo budget buys
+
+**Proved — non-identifiability even with four heavy and 28 light positions.** Fix the joint distribution of the four measured positive rows \(Z_t\), each normalized to mean one. Consider a hypothetical slope
+\[
+ X_\eta=\eta+\tfrac1{32}\sum_{t=0}^3(Z_t-1),\qquad B=1 .
+\]
+The remaining positions can be constants. Every early-row moment stays fixed, \(EX_\eta=\eta>0\), and, for independent early rows, the absolute variance stays strictly positive as \(\eta\downarrow0\). The relative slope error and κ are unbounded. Conversely, take \(b=k a\) pathwise and \(Ea>0\). The quotient is exactly \(k\), however noisy the individual rows. These examples disprove a group-specific half-width or a necessary particle count inferred from position counts and marginal moments. Held-out slopes can be signed. Even for positive summands, four positions need not supply \(4/32\) of the signal.
+
+**Proved — the replica floor.** In the favorable case that each replica is itself a mean of \(H\) conditionally iid head contributions \(Z\) given a shared batch and kernel \(U\), the variance of the grand mean is
+\[
+ \frac{\operatorname{Var}(E[Z\mid U])}{R}
+ +\frac{E\operatorname{Var}(Z\mid U)}{RH}.
+\]
+This follows by total variance twice. Only the second term gets the factor \(H\). Taking every head equal to a bounded nonconstant function of the batch leaves the first term intact even as \(H\to\infty\). A nonlinear finite-particle loss needs a separate argument even for this representation. The largest width has **at most** \(512\times12=6,144\) heads. At the preceding widths the corresponding ceilings are 1,536 and 3,072. They reuse seeds. [Defaults](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/program.py:357>) · [P151 budget](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P151.md:75>)
+
+**Numerical — a reproducible sensitivity calculation.** Assume each coordinate on each side is an average of \(N\) independent whole-head observations, with zero outer noise and zero systematic error. In each observation suppose the four positive early rows have unit mean and the P151 moment numbers as exact upper inputs, while the other 28 rows are constant one. This is a planning model for all four coordinates. It is much stronger than “other positions are light-tailed.” With \(v_t=m_{2,t}-1\), the whole-coordinate standard deviation in signal units is bounded by
+\[
+ c_{\rm ind}=\sqrt{\sum v_t}/32=0.26707,\qquad
+ c_{\rm dep}=\sum\sqrt{v_t}/32=0.52418 .
+\]
+The first uses independent positions, the second permits arbitrary position dependence. For the fourth-moment rows of the table, use \(K_t=m_{4,t}+6m_{2,t}\) as a conservative central fourth bound for each positive unit-mean row. The whole fourth bounds are \((\sum K_t+6\sum_{i<j}v_iv_j)/32^4=1.709\) under independence and \((\sum K_t^{1/4}/32)^4=93.39\) rounded up under arbitrary dependence. The row inputs are measured, not certified engine constants. SGD's reading of \(Z^2\) instead has per-head relative second moment \(m_4/m_2^2\), about 450–1,700 in the referee. The demo arm uses Adam. [P151 table and optimizer distinction](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P151.md:82>)
+
+**Numerical — interval half-widths and sufficient counts.** Errors are allocated at .025 per coordinate for one κ and .0125 for a transfer. To state widths unambiguously, evaluate at centers equal to their nominal signals. If every coordinate radius is \(e\) of its center, the normalized endpoints are \([1/W,W]\), where \(W=((1+e)/(1-e))^d\), with \(d=1\) for κ and \(d=2\) for transfer. The width columns show the literal half-span \((W-W^{-1})/2\). The count columns use the stricter criterion \(W-1\le10\%\), requiring respectively \(e\le1/21\) and \(e\le0.0238230\). Counts are sufficient for the displayed rule and nominal signals. Actual admission uses the observed interval endpoints.
+
+| Rule | Dependence across positions | κ half-width at 6,144 | Transfer half-width at 6,144 | \(N\) for one κ | \(N\) for transfer |
+|---|---|---:|---:|---:|---:|
+| Chebyshev | Independent | 4.31% | 12.22% | 1,259 | 10,055 |
+| Chebyshev | Arbitrary | 8.47% | 24.18% | 4,847 | 38,731 |
+| Median of means | Independent | 3.85% | 9.03% | 1,002 | 5,500 |
+| Median of means | Arbitrary | 7.55% | 17.80% | 3,855 | 21,175 |
+| Fourth moment | Independent | 2.27% | 5.39% | 391 | 2,001 |
+| Fourth moment | Arbitrary | 4.50% | 10.72% | 1,499 | 7,698 |
+| Catoni | Independent | 2.02% | 4.35% | 285 | 1,286 |
+| Catoni | Arbitrary | 3.96% | 8.54% | 1,071 | 4,925 |
+
+**Numerical — interpreting the counts.** The median uses three blocks for κ and five for transfer, with \(p\) obtained from the displayed binomial tail. In the arbitrary-dependence planning case the transfer needs 32,587 extra independent observations by Chebyshev, 15,031 by this median, and 1,554 by the fourth-moment rule. Catoni clears the budget. Conversely, substituting even the referee's *oracle* “careful” row bounds \(1300,23000,7400,880\) into the equal-mean, independent-position calculation gives \(c\simeq5.64\) and a Catoni transfer budget of about **569,000**, roughly 93 times the available heads. None of these counts is a lower bound for the declared architecture.
+
+**Numerical — a research target in the units the engine actually samples.** With 12 iid whole replicas and no systematic error, the four-coordinate Chebyshev rectangle requires an SD of at most \(0.023823\sqrt{12(0.0125)}=0.00923\) of each nominal signal. Catoni allows \(0.01017\). At 6,144 genuinely independent contributions the corresponding Catoni threshold is \(0.58563\). Bias, quadrature error or a smaller denominator uses part of the same margin. A direct paired contrast may do better. These thresholds give a concrete test of whether a proposed moment proof would be sharp enough to matter.
+
+**Proved — group conclusions under the supplied evidence.**
+
+| Group | Consequence at the demo budget |
+|---|---|
+| Hybrid `tok.weight` | Its upstream gradient reaches live query and key paths in delta layers. No absolute \(A,B\) bounds, denominator floor, or certified paired residual variance follow. |
+| `wq`, `wk` | The measured query-tap diagonal gives neither projection's whole loss statistics. A zero leading logit response would make κ unavailable at every \(N\). An analytic tail treatment alone does not establish a nonzero response. |
+| `b_proj` | Under the inverse-\(\beta\) and value-conditioning moment hypotheses, erasing \(\beta\) is radial. This removes a local obstruction. It supplies neither the signal nor its error bar. Master currently includes `beta` only without erasure. |
+
+**Proved — relation to the existing refusals.** Master also refuses a sampled readout with \(K/N\ge1/2\) at the smallest width. PR #354's analytic readout at `53030a1b7:tensor_engine/tp/kappa.py:230,254,270` removes the sampled readout contribution on its supported path. Its radial rule distinguishes a fixed-radius hidden group from the final gain, whose finite-width curvature can have a leading \(K/n\) contribution. The remaining hidden-layer and data variances still need bounds. The exported matched roles identified by the referee are `tok.weight`, `norm.weight`, and `out.weight`; a κ for an internal projection would also need a role match before transfer. [Master readout refusal](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:455>) · [Master radial rule](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/delta_rule.py:448>) · [P141 radial proof and live paths](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P141.md:99>) · [Finite-width readout correction and matched roles](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/kappaexact.md:38>)
+
+## 5. Engine rule, calibration, and Lean
+
+**Proved — implementable rule conditional on the stated witnesses.** `first_steps` would read the declared laws and graph, fixed step or independent pilot, independent inference replicas, confidence allocation, and a witness for the particular whole statistic at each required width. The witness supplies a variance, fourth moment, or range and tail bound, plus deterministic intervals for step, width, quadrature and numerical error. Construct per-seed statistics before concentration, including any signed width combination. Report \(I_A,I_B,I_\kappa\), the confidence level, independent unit and count, bias allowances, and outstanding premises. Make endpoints authoritative. If retaining `FirstStep.error`, set it to \(\max(\hat\kappa-L,U-\hat\kappa)\) for a reported center in \([L,U]\). `ratio` aligns seeds and widths as today, builds one joint region, and reports its projected endpoints. A marginally inconclusive side can still participate if the joint proof establishes the required positivity and bounds.
+
+**Proved — refusal and premise accounting.** Return `Undetermined` for a missing law or bias witness, an undefined derivative, a structural zero, an uncertified positive optimum, or a quotient projection reaching zero or infinity. A positive finite interval wider than tolerance is a valid interval and should be reported as failing demo precision. Multiple reported transfers need a common failure allocation for a family-wide guarantee. This replaces the Student-\(t\) and delta-bias terms. It replaces `KAPPA_STEP_EXPANSION` only on a proved derivative or stencil route, and `KAPPA_PARTICLE_BIAS` only on an exact or quantitatively bounded particle route. TP-limit assumptions, finite-model approximation, and Theorem S's persistence and matching premises remain separate. The P151 fixed-floor correction applies at width order zero; the measured maximum reach and the multiplicity veto do not establish population precision. [Current error assembly](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:479>) · [Current ratio refusal](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:545>) · [Transfer consumer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/cross_arch.py:385>) · [P151 veto analysis](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P151.md:101>)
+
+**Numerical — exact calibration reference, checked by binomial enumeration.** Take one binary logit initialized at zero, one unit SGD step on \(Y\sim\mathrm{Bernoulli}(15/16)\), with the held-out target integrated under the same law. The logit direction is \(u=Y-1/2\). Hence \(a=(7/16)u\), \(b=u^2/4=1/16\), \(A=49/256\), and \(\kappa=16/49\). For 12 replicas the known-variance 95% Chebyshev interval for \(A\) has radius \(35/256\). Writing \(J=\sum Y_i\), it covers precisely for \(J\ge8\), with probability **0.9994796241**. Its lower endpoint is positive for \(J\ge10\), with probability **0.9649253271**. A detector for replacing this radius by a sample-SE-only radius **must fire on \(J=12\)**. There the sample SE is zero and the resulting point estimate misses the exact mean. This event alone has probability **0.4609515894**. I checked the binomial sums arithmetically. No engine calibration test, build, Lean run or derivation was run, and no file was edited.
+
+**Proved — Lean statement and reuse for interval propagation.** A sufficient deterministic lemma has the following signature. Its proof applies `div_le_div_iff₀` with positive denominators and orders the cross-products with `mul_le_mul`. Apply it twice for transfer. Combine the coordinate events by `measure_union_le` on their complements.
+
+```lean
+theorem quotient_mem_Icc
+    {a b al au bl bu : ℝ}
+    (ha : a ∈ Set.Icc al au) (hb : b ∈ Set.Icc bl bu)
+    (hal : 0 < al) (hbl : 0 ≤ bl) :
+    b / a ∈ Set.Icc (bl / au) (bu / al)
+```
+
+**Proved — Lean statement and reuse for sampling.** On `Measure.pi (fun _ : Fin k => Measure.pi (fun _ : Fin m => ν))`, assume `[IsProbabilityMeasure ν]`, `MemLp X 2 ν`, `0 < m`, odd positive `k`, `0 < t`, and `Var[X;ν] ≤ m * p * t^2` with \(0\le p<1/2\). The proposed `median_block_mean_tail` concludes
+\[
+ P\{|\operatorname{median}_i(m^{-1}\textstyle\sum_j X_{ij})-\int X\,d\nu|>t\}
+ \ \le\ \sum_{j=(k+1)/2}^{k}\binom kj p^j(1-p)^{k-j}.
+\]
+`TensorEngine.Programs.lln_pi_gen` already gives the needed block Chebyshev bound with the **variance** constant. On the outer product use `iIndepFun_pi` for the block indicators. Partition by the exact subset of bad blocks, use product measure, group subsets by cardinality, and use monotonicity of the binomial tail by coupling Bernoulli indicators with common uniforms. The only median-specific lemma says an odd median outside a closed interval requires a majority outside it. For the sharper fourth-moment radius reuse `TensorEngine.Rate.sum_moments` before the loosening in `lln_pi_fourth`. For conditional integration use `integral_condExp` and `integral_condVar_add_variance_condExp`. For executable outward rounding reuse `Ival.memAt_mulAt` and `Ival.memAt_invPos`. These certify the probability and arithmetic steps once the model-specific hypotheses have witnesses. [Whole-observation Chebyshev](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Programs/Plumbing.lean:151>) · [Fourth-moment sum](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Programs/Rate/Fourth.lean:23>) · [Dyadic multiplication](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/LearningRateTransfer/Instance/Window/Check/Dyadic.lean:347>) · [Dyadic positive reciprocal](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/LearningRateTransfer/Instance/Window/Check/Dyadic.lean:377>)
+
+**Heuristic — smallest research step with a demo payoff.** Start with the matched `tok.weight` pair and the analytic readout. Derive a law-certified joint bound for its **paired whole loss derivatives**, separating the variance across batches from the conditional particle variance, and enclose its finite-width bias. Exact path derivatives would remove the step obligation in the same calculation. The quantitative target is the projected 10% interval above. A sharper local small-ball exponent alone cannot answer whether it is met. Option B remains the supported demo choice with its stated precision gap and calibrated detector. Option D becomes preferable for a group as soon as it supplies this witness and the projected interval passes.
