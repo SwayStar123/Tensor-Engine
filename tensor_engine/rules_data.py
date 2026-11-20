@@ -413,7 +413,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE,
                  include_provenance: bool = False, base_dims: Mapping[str, int] | None = None) -> dict:
     """Rules must match the rendering options. Provenance re-derives each alternative; O(1) constants are omitted, but
-    a unit gauge's base gains (`base_gains`, at the base build's dim sizes ``base_dims``, which it requires) are kept."""
+    a unit gauge's base gains (`base_gains`, at the base build's dim sizes ``base_dims``, which it requires) are kept;
+    its op constants, which read a sequence length, are not (`Traced.unit_factors` computes them)."""
     used = {axis for rule in rules.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
     used |= {axis for rule in rules.values() for axis in rule.exposure.scale.axes}
@@ -691,7 +692,7 @@ def load_rules(data: Mapping) -> LoadedRules:
     premises |= {name: rule.qualified_by for name, rule in result.items()}
     gains = data["base_gains"]
     if (not isinstance(gains, Mapping) or bool(gains) != unit_rules(result)
-            or any(type(value) is not float or not value > 0 for value in gains.values())):
+            or any(type(value) is not float or not 0 < value < math.inf for value in gains.values())):
         raise ValueError("base_gains: expected positive floats by op, present exactly for a unit gauge's rules")
     return LoadedRules(result, sizes, assumptions, decided, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,

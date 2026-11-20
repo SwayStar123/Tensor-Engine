@@ -278,7 +278,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                          "`coefficient_premises` of the derivation they render")
     qualified_by = {name: tuple(f"{item.name}: {item.statement}" for item in premises[owner])
                     for name, owner in owners.items() if premises[owner]}
-    parameter_multipliers = traced.parameter_multipliers(model, rules, ratios, derivation, seq_len)
+    parameter_multipliers = traced.parameter_multipliers(model, rules, ratios, derivation, seq_len, init_law)
     from .primitives import of
     expected_scales = {(op.output.name, attribute): value for op in reached.ops
                        for attribute, value in of(op).numeric_scales(op, reached).items()}

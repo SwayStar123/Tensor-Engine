@@ -862,7 +862,10 @@ class Traced:
                      init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None):
         """The engine-init `GraphModel` (float64) of the graph at ``scale`` with ``rules`` (and ``derivation``, for
         derived factors); one base block, the scale's depth sets the layers. At the base init std the trace recorded,
-        or, for a unit gauge's rules (`unit_rules`), unit scaling (with ``seq_len``, its op constants)."""
+        or, for a unit gauge's rules (`unit_rules`), unit scaling with its op constants at ``seq_len``."""
+        if unit_rules(rules) and seq_len is None:
+            raise ValueError("a unit gauge's rules execute as unit scaling: pass the seq_len its op constants are "
+                             "computed at")
         return self._graph_model(self.ratios(scale), rules, derivation, init_law, seq_len).double()
 
     def _graph_model(self, ratios: Mapping[str, float], rules: Mapping[str, Rule], derivation, init_law,
@@ -915,7 +918,7 @@ class Traced:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal``
         ones carry (std, members, rows) (`init_law.orthogonal_`), ``uniform`` ones the std (`init_law.uniform_`),
         ``rescaled`` ones the RMS the module's own tensor is scaled to. Under a unit gauge's rules (`unit_rules`) every
-        non-constant base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
+        non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
         ``scale`` must be the one the model is built at."""
         law = InitLaw(init_law)
         unit = unit_rules(rules)
@@ -938,7 +941,7 @@ class Traced:
             if rule.init_std is None:
                 plan.append((name, "zero", 0.0))
                 continue
-            scaled = (1.0 if unit and kind != "const" else value) * rule.init_std.value(ratios)
+            scaled = (1.0 if unit else value) * rule.init_std.value(ratios)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 numel = functools.partial(self._numel, sizes=built[engine])
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
@@ -967,10 +970,12 @@ class Traced:
                                 f"{value}: torch would renormalise the scaled temporary, not the stored table")
 
     def parameter_multipliers(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float],
-                              derivation=None, seq_len: int | None = None) -> dict[str, float]:
+                              derivation=None, seq_len: int | None = None,
+                              init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, float]:
         """Each parameter's non-unit multiplier at ``ratios``, by its original name (`check_multiplier`-checked); under
-        a unit gauge's rules times its unit factor (`unit_factors`, from ``derivation`` at ``seq_len``)."""
-        unit = self.unit_factors(model, rules, ratios, derivation, seq_len) if unit_rules(rules) else {}
+        a unit gauge's rules times its unit factor (`unit_factors`, from ``derivation`` at ``seq_len`` and the init
+        law of `init_`)."""
+        unit = self.unit_factors(model, rules, ratios, derivation, seq_len, init_law) if unit_rules(rules) else {}
         multipliers = {}
         for stored_name, _ in model.named_parameters(remove_duplicate=False):
             name = original_parameter_name(stored_name)
@@ -984,53 +989,52 @@ class Traced:
         return multipliers
 
     def unit_factors(self, model: nn.Module, rules: Mapping[str, Rule], ratios: Mapping[str, float], derivation,
-                     seq_len: int | None) -> dict[str, float]:
+                     seq_len: int | None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> dict[str, float]:
         """Unit scaling's forward factor of each parameter name of ``model`` at ``ratios``: its use's base gain
-        (`Primitive.base_gain`) times the op constants (`GraphModel.unit_op_scales` at ``seq_len``) moved exactly into
-        it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them. Refused where one name would need two
-        factors (uses or layers of one stored tensor that differ)."""
+        (`Primitive.base_gain`) times the op constants (`GraphModel.unit_op_scales` at ``seq_len``, under ``init_law``)
+        moved exactly into it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them. Refused where one
+        name would need two factors (uses or layers of one stored tensor that differ)."""
         from .rescaling import absorbed
         if derivation is None or seq_len is None:
             raise ValueError("a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its "
                              "op constants are computed from")
         with torch.random.fork_rng(devices=[]), torch.device("meta"):      # read its constants only: no parameters
-            engine = self._graph_model(ratios, rules, derivation, InitLaw.GAUSSIAN, None)
+            engine = self._graph_model(ratios, rules, derivation, init_law, None)
         constants = absorbed(self.graph, engine.unit_op_scales(seq_len))
         uses: dict[str, list[Op]] = {}
         for op in self.graph.ops:
             if op.param is not None:
                 uses.setdefault(op.param.name, []).append(op)
-        members = None
 
-        def layer_factors(op: Op, name: str) -> set[float]:
-            nonlocal members
-            layers = range(engine.copies(op))
-            values = {engine.base_multiplier[op] * constants.get((op, layer), 1.0) for layer in layers}
-            if len(values) > 1 and stack_member(self.stack_outside, name) is not None:
-                members = members or _concrete_stack_members(self, _symbolic_trace(model))
-                layer = _stack_layer(self, name, members)
-                values = {engine.base_multiplier[op] * constants.get((op, layer), 1.0)}
-            if len(values) > 1:
-                raise FrontendError(f"{name}: one stored tensor serves layers whose unit op constants differ "
-                                    f"({sorted(values)}): its multiplier cannot carry them")
-            return values
+        def factor(op: Op, layer: int) -> float:
+            return engine.base_multiplier[op] * constants.get((op, layer), 1.0)
 
-        out = {}
+        out, members = {}, None
         for stored_name, _ in model.named_parameters(remove_duplicate=False):
             name = original_parameter_name(stored_name)
-            engine_name = self.engine_name(name)
-            ops = uses.get(engine_name, [])
-            values = {op: layer_factors(op, name).pop() for op in ops}
-            if len(set(values.values())) > 1:      # a tied tensor's uses differ: the ones read under this name
+            ops = uses.get(self.engine_name(name), [])
+            layers = {op: {factor(op, layer) for layer in range(engine.copies(op))} for op in ops}
+            if len({frozenset(values) for values in layers.values()}) > 1:   # a tied tensor's uses differ
                 read = self._unstacked_name(name)
+                unmapped = [op.output.name for op in ops if op.output.name not in self.use_names]
                 ops = [op for op in ops if self.use_names.get(op.output.name) == read]
-                if not ops or any(op.output.name not in self.use_names for op in values):
-                    raise FrontendError(f"{name}: the uses of {engine_name} differ in unit factor and the trace does "
-                                        "not map each to the name it reads")
-            found = {values[op] for op in ops}
-            if len(found) > 1:
-                raise FrontendError(f"{name}: its uses need different unit factors ({sorted(found)}) under one name")
-            out[name] = found.pop() if found else 1.0
+                if unmapped or not ops:
+                    raise FrontendError(f"{name}: the uses of {self.engine_name(name)} differ in unit factor and the "
+                                        f"trace maps {unmapped or 'none'} to no name it reads (only linear uses are "
+                                        "mapped)")
+            values = set().union(*(layers[op] for op in ops))
+            if len(values) > 1 and stack_member(self.stack_outside, name) is not None:
+                if members is None:
+                    try:
+                        members = _concrete_stack_members(self, _symbolic_trace(model))
+                    except FX_TRACE_ERRORS as error:
+                        raise FrontendError(f"{name}: its layer's unit op constant needs the blocks' order, but the "
+                                            f"model does not FX-trace without inputs: {error}") from error
+                values = {factor(op, _stack_layer(self, name, members)) for op in ops}
+            if len(values) > 1:
+                raise FrontendError(f"{name}: one stored tensor serves uses or layers whose unit factors differ "
+                                    f"({sorted(values)}): its multiplier cannot carry them")
+            out[name] = values.pop() if values else 1.0
         return out
 
     @property
@@ -1042,10 +1046,10 @@ class Traced:
     def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
                           scale: Mapping[str, float],
                           factors: Mapping[str, Mono | Envelope] | None = None, *, derivation=None,
-                          seq_len: int | None = None) -> list:
+                          seq_len: int | None = None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list:
         """Apply gauge multipliers to every parameter use and derived ``free`` module factors (``scale``: the one the
-        model is built at); a unit gauge's rules need the ``derivation`` and the ``seq_len`` its op constants are
-        computed at (`parameter_multipliers`).
+        model is built at); a unit gauge's rules need the ``derivation``, the ``seq_len`` its op constants are
+        computed at and `init_`'s ``init_law`` (`parameter_multipliers`).
 
         Parameterizations retain the unscaled parameter as the optimizer's leaf, so autograd includes the
         multiplier in both the forward pass and its gradient. Registering each named use also handles tied weights.
@@ -1060,7 +1064,8 @@ class Traced:
         _, ratios = self._check_built_at(model, scale, frozenset(required))
 
         registrations = []
-        for original, value in self.parameter_multipliers(model, rules, ratios, derivation, seq_len).items():
+        for original, value in self.parameter_multipliers(model, rules, ratios, derivation, seq_len,
+                                                          init_law).items():
             path, attribute = original.rsplit(".", 1) if "." in original else ("", original)
             module = model.get_submodule(path) if path else model
             if parametrize.is_parametrized(module, attribute):

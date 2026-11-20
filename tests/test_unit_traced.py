@@ -91,7 +91,7 @@ def _compare(case, unit_execution=True):
     engine, engine_step, gm, recorded = _engine(traced, d, unit, model, inputs, case)
     scale = CASES[case][4]
     stds = [(value, stored_std(engine.first_use[traced.engine_name(name)], engine.ctx))
-            for name, kind, value in traced.init_plan(CASES[case][0](scale), rules, scale) if kind == "normal"]
+            for name, kind, value in traced.init_plan(CASES[case][0](scale), rules, scale) if kind != "zero"]
     gap, module_out, engine_out = _gap(traced, model, engine, inputs, gm, recorded)
     torch.manual_seed(1)
     weights = [torch.randn_like(out) for out in module_out]
@@ -106,7 +106,7 @@ def _compare(case, unit_execution=True):
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_a_traced_module_under_the_unit_gauge_is_graph_model_s_unit_scaling(case):
     """Logits and one AdamW step equal `GraphModel(unit=True)`'s to 1e-12 (float64), on the same stored tensors; each
-    drawn tensor's std is `GraphModel`'s."""
+    initialised tensor's std is `GraphModel`'s."""
     gap, after, stated, stds = _compare(case)
     assert gap <= 1e-12 and after <= 1e-12, (gap, after)
     assert stds and all(plan == engine for plan, engine in stds), stds
@@ -142,9 +142,22 @@ class _SkipActivation(nn.Module):
         return self.out(h + F.silu(self.mix(h)))
 
 
-def test_an_op_constant_that_does_not_move_exactly_is_refused():
-    traced = trace(_SkipActivation, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
+class _ActivationOut(nn.Module):
+    """An activation returned as the output: its constant would change what the module returns."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(16, width)
+
+    def forward(self, x):
+        return F.silu(self.fc(x))
+
+
+@pytest.mark.parametrize("build, message", [(_SkipActivation, "ties or pins the slot"),
+                                            (_ActivationOut, "returned or loss tensor")])
+def test_an_op_constant_that_does_not_move_exactly_is_refused(build, message):
+    traced = trace(build, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
     d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM, UnitInit())
-    with pytest.raises(DerivationError, match="ties or pins the slot"):
-        traced.apply_multipliers(_SkipActivation(64), rules, {"width": 64}, d.factors, derivation=d, seq_len=1)
+    with pytest.raises(DerivationError, match=message):
+        traced.apply_multipliers(build(64), rules, {"width": 64}, d.factors, derivation=d, seq_len=1)
