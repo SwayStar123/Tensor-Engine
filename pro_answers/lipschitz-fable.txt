@@ -1,0 +1,378 @@
+Model: Claude Fable 5.2 (`claude-fable-5-2`). Problem HARD4: the local, per-row Lipschitz bound of a pre-norm attention block's kernel map, and whether it makes Theorem D a certificate through depth (todo R2, arm (d)). 2026-11-20.
+
+# The attention kernel map is locally Lipschitz with constant ≈ 1 per row pair; a per-layer certificate survives depth
+
+Labels: **proved** (argument here, or a classical theorem plus algebra), **heuristic**, **numerical**.
+Nothing was run on the engine: no pytest, no derivation, no Lean. Numpy checks, all in
+`C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/math/h4lip/`:
+`fd.py`, `fd_ones.py` (Theorem A against a finite difference), `demo2.py` (the stack at the demo shape; `table2.py` prints
+its JSON), `decoupled.py` (Corollary B'). Notation follows `attnkernel-fable.txt` (Theorem D, T6) and
+`deltakernel-fable.txt` (Theorem L, Lemma N, §3.3–3.4).
+
+## 0. Verdicts
+
+| Target | Verdict |
+|---|---|
+| The local per-row bound of §3.4 | **Proved, in a stronger form** (Theorem A, Corollary B). The derivative of the kernel map along any unit-diagonal perturbation is an exact five-term formula that uses only first derivatives of the score map. It therefore holds verbatim for plain softmax, QK-norm, RoPE and both together, which §3.3 left "not derived". Per row pair, λ_{rr'} = (value term ≤ 1) + (four law terms, each a head-law expectation of a statistic of the draw). |
+| Its size at the demo shape (T = 32, d = 64, QK-norm τ = 1, RoPE) | **numerical.** On synthetic Zipf tokens [near-copy sequences]: λ_{rr'} ≤ 1.23 [1.69] (mean 1.05 [1.10]) with pair statistics, ≤ 1.69 [1.99] with their Cauchy–Schwarz forms, ≤ 2.84 from single-row statistics only. The exact row norm of the Jacobian is 1.06 [1.25]. The worst-case constant is 6.6–6.9 (Corollary G, the QK-norm + RoPE analogue of the givens' 5.6). |
+| Does a per-layer certificate survive 4–8 layers? | **Yes.** At the demos' init a unit max-norm error in the stream kernel at layer 0 reaches the final normalised kernel as 2.9 (4 layers) and 3.8 (8 layers); 1.86 and 1.68 of that is the last normalisation alone. The entrywise local bound gives 2.9 and 3.9, the cheap per-row-pair bound 4.7 and 9.9, the worst-case bound 80 and 2.6·10³. With unit-variance branches (the givens' "multiplier 1") the truth is 8.5 and 9.1, the entrywise bound 12 and 18, the semi-local one 25 and 49, the worst case 5·10⁴ and 10⁷ (§6.3). |
+| Is Theorem D then a usable certificate? | **Yes for the dense stack, with the numbers of §7**: the 4-layer bound on the final normalised kernel is 0.6–1.2 times the single-layer Theorem D bound at the demos' init (1.4–3.6 times at 8 layers; 5–30 times with unit branches), because each layer's error enters the stream through the branch variance 1/9. It is not one for the hybrids: their three delta blocks have no local constant (givens, Theorem 4). |
+| Obstruction | **Proved (Proposition O):** no local constant below 1 − Y_{rr'} − ℓ_{rr'} exists; the value term is attained along the common-mode direction. So the "1" of the pooling counterexample is forced for every score map, and λ is sharp to within its law part (≤ 0.23 on Zipf tokens, ≤ 0.69 on near-copy sequences). What is false is that this compounds badly: see §5.3. |
+
+Two corrections to the givens (the branch sizes are read from the model code, not from an executed derivation):
+- "Vacuous at multiplier 1" rests on branch kernels of unit size. At the demos' init they are 𝒴_attn/9 and 0.011
+  (§1). With those, even Theorem L with the *worst-case* constant gives 80 over 4 layers, not 10⁴–10⁶ (§6.2).
+- γ ≥ 1 is true and stays true with the local constant (γ ≈ 4–15), but it is not what decides vacuity. The quantity that
+  matters is Π_l (1 + (1 + c_l) m_l² λ_l / σ_l) · (1 + c_M)/σ_M (§5.2).
+
+## 1. Setting, and what the demos' multipliers are
+
+Rows r = (sequence a, position t), N rows. 𝒞: correlation matrices (PSD, unit diagonal). 𝒮₀: symmetric matrices with
+zero diagonal. Stream kernels Σ^{l+1} = Σ^l + 𝒴_l(N(Σ^l)), N(Σ)_{rr'} = Σ_{rr'}/√(Σ_{rr}Σ_{r'r'}), over sub-blocks (mixer, MLP).
+
+Attention block (hypotheses (G), (H) of the givens: class 𝒫, heads → ∞ at fixed d). Query and key fields
+q, k ~ N(0, C ⊗ I_d), independent; values integrate out; weights p^{(r)} = softmax of the scores over the keys
+𝒦_r = {(a, s): s ≤ t}:
+
+  Y(C)_{rr'} = E_C[ p^{(r)ᵀ} C p^{(r')} ],  𝒴_attn = m² Y.
+
+**Score maps covered (class Φ).** S_{rs} = φ_{rs}(q_r, k_s): each score reads one query row and one key row. Write
+g_{rs} := ∇_k φ_{rs}, h_{rs} := ∇_q φ_{rs} ∈ ℝ^d. Instances:
+- plain: φ = θ q·Ω_{rs}k/√d, g = θ Ω_{rs}ᵀq/√d, h = θ Ω_{rs}k/√d (Ω_{rs} = R_tᵀR_s the RoPE rotation, or I);
+- QK-norm (RMS norm then 1/√d, the demos'): φ = τ√d u_r·Ω_{rs}w_s with u = q/|q|, w = k/|k|,
+  g_{rs} = (τ√d/|k_s|) P^⊥_{w_s} Ω_{rs}ᵀu_r, h_{rs} = (τ√d/|q_r|) P^⊥_{u_r} Ω_{rs}w_s, so |g_{rs}|² ≤ τ²d/|k_s|², |h_{rs}|² ≤ τ²d/|q_r|².
+The demos: τ = 1, d = 64, RoPE on (`experiments/models/llama.py:46-59`).
+
+**The demos' branch sizes (read from code).** `Traced.init_` rescales the module's own init by the rule's coefficient,
+which is 1 at the proxy (`frontend.py:873-935`; PROTOCOL "at the proxy every group's … init … are the protocol's base
+values"). `nn.Linear`'s default is variance 1/(3·fan_in); `nn.Embedding` is N(0, 1); RMSNorm weights are 1. Hence
+Σ⁰_{rr} = 1, the attention branch is W_o(Σ p v) with σ_v² = σ_o²·fan_in = 1/3, so **m²_attn = 1/9**, and the SwiGLU branch
+kernel is 𝒴_mlp(ρ) = (ρ/9)·κ_silu(ρ; variance 1/3), diagonal **0.0111**. QK-norm makes the scores independent of the
+init scale. Width does not change these ratios (hidden-like init ∝ fan_in^{-1/2}). The delta mixers' branch is of the
+same size (≈ (1/3)·E σ(g)² ≈ 0.09; not used below).
+
+## 2. Theorem A: the exact derivative (**proved**; **numerical** check)
+
+For a draw of the head and a row pair (r, r') write p = p^{(r)}, p' = p^{(r')}, w := Cp' (restricted to 𝒦_r), w' := Cp,
+y := pᵀCp', and the doubly centred kernel C̃_{ij} := C_{ij} − w_i − w'_j + y (i ∈ 𝒦_r, j ∈ 𝒦_{r'}). Gram matrices of the
+score gradients: Γ^r_{ij} := ⟨g_{ri}, g_{rj}⟩, Γ^×_{ij} := ⟨g_{ri}, g_{r'j}⟩, H^×_{ij} := ⟨h_{ri}, h_{r'j}⟩.
+
+**Theorem A.** Let φ ∈ Φ, C ∈ 𝒞, Δ ∈ 𝒮₀ with C_ε := C + εΔ ∈ 𝒞 for ε ∈ [0, 1]. Then ε ↦ Y(C_ε) is absolutely
+continuous and, at every ε, with all expectations under C_ε,
+
+  d/dε Y_{rr'} = E[ pᵀΔp' ]                                    (V: value slot)
+        − E[ Cov_p(w, (Δ∘Γ^r)p) ] − E[ Cov_{p'}(w', (Δ∘Γ^{r'})p') ]      (K, K': each row's own keys)
+        + E[ Σ_{i∈𝒦_r, j∈𝒦_{r'}} p_i p'_j C̃_{ij} Γ^×_{ij} Δ_{ij} ]               (K×: the two rows' keys)
+        + Δ_{rr'} E[ Σ_{i,j} p_i p'_j C̃_{ij} H^×_{ij} ]                        (Q: the two queries; absent for r = r').
+
+Hypothesis on φ (regularity): φ is a pointwise a.e. limit of C² maps φ^η with bounded derivatives whose gradients
+are dominated by functions G(k), G'(q) with E[G(k_i)G(k_j)] + E[G'(q_r)G'(q_{r'})] < ∞ on the segment. Plain: no
+approximation needed. QK-norm: φ^η = τ√d q·Ωk/√((|q|² + η)(|k|² + η)), G = τ√d/|k|, finite for **d ≥ 3**.
+
+Proof. Price's theorem (Gaussian interpolation) for a C² function F of a centred Gaussian vector with covariance
+K(ε): d/dε E F = ½ Σ_{a,b} K'_{ab} E ∂_a∂_b F; it holds for degenerate K. Here the vector is (q_r)_r, (k_i)_i with
+K = C ⊗ I_d on each field, F = Σ_{s,s'} C_{ss'} p_s p'_{s'}, and the value kernel's explicit dependence gives (V).
+Because Δ_{ii} = 0, only *mixed* derivatives ∂_{k_i}∂_{k_j}, i ≠ j, occur, and each score reads one key, so
+Σ_c ∂_{k_{ic}}∂_{k_{jc}} p_s = (∂²p_s/∂S_i∂S_j) Γ^r_{ij}: **no second derivative of the score map appears**. With the softmax
+Hessian ∂²_{ij}p_s = p_s[(δ_{si} − p_i)(δ_{sj} − p_j) − p_i(δ_{ij} − p_j)] and M := Δ∘Γ^r (symmetric, zero diagonal),
+
+  Σ_{i≠j} M_{ij} ∂²_{ij}p_s = 2p_s(pᵀMp − (Mp)_s),  so  ½ Σ_s w_s Σ_{i≠j} M_{ij}∂²_{ij}p_s = −Cov_p(w, Mp),
+
+which is (K), and (K') by symmetry. The cross terms ∂_{k_i}p_s ∂_{k_j}p'_{s'} with ∂_i p_s = p_s(δ_{si} − p_i) give
+Σ_{ss'} C_{ss'} p_s(δ_{si} − p_i) p'_{s'}(δ_{s'j} − p'_j) = p_i p'_j C̃_{ij}, times Γ^×_{ij}Δ_{ij}: (K×). The query field has the
+single off-diagonal pair (r, r'), with the same algebra and h in place of g: (Q). For φ ∉ C², apply this to φ^η in
+integrated form Y^η(C_1) − Y^η(C_0) = ∫₀¹ … dε and let η → 0 by dominated convergence (F is bounded by 1, the integrands
+by products G(k_i)G(k_j), G'(q_r)G'(q_{r'}) times bounded softmax factors). ∎
+
+Remarks (**proved**).
+- The givens' §3.3 formulas are the plain case Γ^r = G_{rr}𝟙𝟙ᵀ. Their "curvature of the normalisation" terms for
+  QK-norm do not exist: unit-diagonal perturbations never differentiate one key twice.
+- GQA does not change Y (givens), so nothing changes. A temperature, a soft cap, any score that is a function of
+  one (q_r, k_s) pair is in Φ.
+- The diagonal Y_{rr}: Q = 0 and the three key terms are −2E Cov_p(Cp, Mp) + E[Σ p_ip_jC̃_{ij}Γ^r_{ij}Δ_{ij}].
+
+**Numerical** (`fd.py`: T = 5, B = 2, d = 16, generic positive-definite C, 10⁵ draws; pathwise finite difference with
+common random numbers and Cholesky factors of C ± εΔ; all 100 entries, same-sequence and diagonal ones included):
+
+| score map | max \|formula\| | max \|formula − FD\| | max \|value term only − FD\| |
+|---|---|---|---|
+| QK-norm + RoPE | 0.303 | 0.0021 | 0.054 |
+| QK-norm | 0.307 | 0.0014 | 0.058 |
+| plain, θ = 1 | 0.306 | 0.0016 | 0.058 |
+
+The residual is the Monte Carlo error of the formula (≈ 0.3/√10⁵ per entry, maximum over 100); halving and doubling
+ε changes nothing. Along Δ = 𝟙𝟙ᵀ − I (`fd_ones.py`): formula 1.0021, residual 0.0020, second derivative 0.25.
+
+## 3. Corollary B: local constants per row pair (**proved**)
+
+For Δ ∈ 𝒮₀, ‖Δ‖_max ≤ δ, at any C ∈ 𝒞:
+
+  |DY(C)[Δ]_{rr'}| ≤ λ_{rr'}(C) δ,  λ_{rr'} := v_{rr'} + k_{rr'} + k_{r'r} + x_{rr'} + q_{rr'},
+
+  v_{rr'} := 1 − E Σ_{s ∈ 𝒦_r ∩ 𝒦_{r'}} p_s p'_s ≤ 1,
+  k_{rr'} := E[ sd_p(Cp') · β_r ],  β_r := (E_p b²)^{1/2}, b_s := Σ_{j≠s} |Γ^r_{sj}| p_j,
+  x_{rr'} := E[ Σ_{i≠j} p_i p'_j |C̃_{ij}| |Γ^×_{ij}| ],
+  q_{rr'} := E| Σ_{i,j} p_i p'_j C̃_{ij} H^×_{ij} |  (0 for r = r').
+
+Proof. (V): |pᵀΔp'| ≤ δ Σ_{i≠j} p_ip'_j. (K): |Cov_p(w, Mp)| ≤ sd_p(w) sd_p(Mp) and |(Mp)_s| ≤ δ b_s. (K×), (Q): absolute
+values. ∎ The entrywise form is sharper: |DY[Δ]_{rr'}| ≤ Σ_{ij} L_{rr',ij}|Δ_{ij}| with L the absolute value of the
+coefficient tensor of Theorem A; it is what §6 calls level S.
+
+**Cheaper forms (proved; Cauchy–Schwarz).** With γ̂_r := E_p|g_{r·}|², V̂_r := Var_p(h_{r·}) (trace of the covariance), and
+e² := E_{p⊗p'} C̃² = E_{p⊗p'}C² − E_p w² − E_{p'} w'² + y²:
+
+  β_r ≤ (γ̂_r)^{1/2} E_p|g| ≤ γ̂_r,  x_{rr'} ≤ E[ e (γ̂_r γ̂_{r'})^{1/2} ],  q_{rr'} ≤ E[ e (V̂_r V̂_{r'})^{1/2} ]
+
+(for Q: Σ_i p_iC̃_{ij} = 0, so h may be centred under p). Every statistic costs O(T²) per row pair and draw, given
+A, AC, A(C∘C)Aᵀ.
+
+**Corollary B' (single-row statistics only; proved).** With γ_r := E γ̂_r, V_r := E V̂_r and
+ω_{rr'} := osc of C over 𝒦_r × 𝒦_{r'}:
+
+  k_{rr'} ≤ E[ β_r max_{j ∈ 𝒦_{r'}} sd_p(C_{·j}) ],  x_{rr'} ≤ ½ω_{rr'} (γ_rγ_{r'})^{1/2},  q_{rr'} ≤ ½ω_{rr'} (V_rV_{r'})^{1/2}.
+
+Proof. sd_p is a seminorm and Cp' is a p'-mixture of columns; e ≤ ½ω (C̃ is the residual of C after removing its
+additive part, so its L² norm is at most that of C minus its mid-range); Cauchy–Schwarz over the head law separates
+the rows. ∎ These need only the per-sequence draws Theorem D's estimator already makes.
+
+**Corollary G (worst case for QK-norm with or without RoPE; proved).** sd_p(Cp') ≤ 1, e ≤ 1, |g_{rs}|² ≤ τ²d/|k_s|²,
+E[d/|q|²] = d/(d − 2):
+
+  Λ ≤ 1 + τ²(3 m⁻_{T,d} + d/(d − 2)),  m⁻_{T,d} := E max_{i ≤ 2T} d/|k_i|²  (**numerical**: 1.5–1.6 at T = 32, d = 64),
+
+so Λ ≤ 6.6–6.9 at the demo shape: the same size as the plain constant 5.6 of the givens.
+
+**When the law terms are small (proved).** sd_p(Cp') ≤ ½ osc_{s∈𝒦_r}(Cp')_s, and e ≤ ½ω_{rr'}: all four law terms vanish as
+the kernel's columns become constant over a row's keys (the common-mode regime §3.4 names), and for token-like
+kernels they are of order (mass a row puts on a repeated token)^{1/2}.
+
+## 4. Proposition O: what cannot be improved (**proved**)
+
+Let C ∈ 𝒞 and Δ° := 𝟙𝟙ᵀ − C. Then C + εΔ° = (1 − ε)C + ε𝟙𝟙ᵀ ∈ 𝒞, Δ° ∈ 𝒮₀, ‖Δ°‖_max = 1 − min C, and by Theorem A
+
+  DY(C)[Δ°]_{rr'} = 1 − Y_{rr'}(C) + (law terms),  |law terms| ≤ (λ_{rr'} − v_{rr'}) ‖Δ°‖_max.
+
+So every valid local constant λ* obeys λ*_{rr'} ≥ (1 − Y_{rr'})/‖Δ°‖_max − ℓ_{rr'}, ℓ := λ − v. In this stack every kernel is
+entrywise non-negative (token kernels are; E[ACAᵀ] and ρκ_silu(ρ) preserve it), so ‖Δ°‖_max ≤ 1 and
+
+  1 − Y_{rr'} − ℓ_{rr'} ≤ λ*_{rr'} ≤ v_{rr'} + ℓ_{rr'} ≤ 1 + ℓ_{rr'}.
+
+For two rows of different sequences Y_{rr'} is the pooled collision rate (0.01 on average in §6). Hence the "1" of the
+pooling counterexample (givens §3.2) is forced for every score map and every kernel, the bound of Corollary B is
+sharp up to its law part, and a per-block factor 1 + m²(1 − Y − ℓ)/σ in the stream kernel's max norm is real. No
+argument "after removing the shift direction" can remove it: it is the value slot, not the softmax law.
+
+## 5. Theorem P: propagation through depth (**proved**)
+
+### 5.1 Entrywise
+
+Let the computed sequence satisfy Σ̃^{l+1} = Σ̃^l + 𝒴_l(N(Σ̃^l)) + E_l, |E_l| ≤ ε^l entrywise, s̃^l := diag Σ̃^l, C̃^l := N(Σ̃^l).
+Assume for each l a non-negative linear operator 𝓛_l on 𝒮₀ with |D𝒴_l(C)[Δ]| ≤ 𝓛_l|Δ| entrywise for every C on the
+segment between N(Σ^l) and C̃^l (hypothesis (loc)). Define, for an entrywise bound e with e_{rr} < s̃_r, η_r := e_{rr}/s̃_r,
+
+  𝒩(e; Σ̃)_{rr'} := e_{rr'}/((s̃_r − e_{rr})(s̃_{r'} − e_{r'r'}))^{1/2} + |C̃_{rr'}| ( ((1 − η_r)(1 − η_{r'}))^{-1/2} − 1 )  (r ≠ r'),  0 on the diagonal,
+
+and e^0 ≥ |Σ̃⁰ − Σ⁰|, e^{l+1} := e^l + 𝓛_l 𝒩(e^l; Σ̃^l) + ε^l. Then for all l
+
+  |Σ̃^l − Σ^l| ≤ e^l,  |N(Σ̃^M) − N(Σ^M)| ≤ 𝒩(e^M; Σ̃^M)  entrywise.
+
+Proof. Lemma N entrywise: C_{rr'} − C̃_{rr'} = (Σ − Σ̃)_{rr'}/√(s_rs_{r'}) + C̃_{rr'}(√(s̃_rs̃_{r'}/(s_rs_{r'})) − 1) with
+s_r ∈ [s̃_r − e_{rr}, s̃_r + e_{rr}]; the bracket's largest deviation is the upper one. The segment between two
+correlation matrices lies in 𝒞, so 𝒴_l(N(Σ̃^l)) − 𝒴_l(N(Σ^l)) = ∫₀¹ D𝒴_l(C_ε)[Δ]dε is bounded by 𝓛_l|Δ|; induction. ∎
+To first order 𝒩(e)_{rr'} = e_{rr'}/√(s̃_rs̃_{r'}) + |C̃_{rr'}|(η_r + η_{r'})/2.
+
+Blocks: attention 𝓛 = m²L (Corollary B). An entrywise branch 𝒴(C)_{rr'} = κ(C_{rr'}) with non-negative power-series
+coefficients (MLP, SwiGLU): 𝓛 = diag κ'(max(|C_{rr'}|, |C̃_{rr'}|)) off the diagonal and 0 on it (the branch's own
+diagonal κ(1) is exact).
+
+### 5.2 Scalar form
+
+With λ_l ≥ every row sum of 𝓛_l, c_l := max_{r≠r'}|C̃^l_{rr'}|, σ_l := min_r s̃^l_r, δ_l := ‖e^l‖_max < σ_l:
+
+  δ_{l+1} ≤ δ_l (1 + (1 + c_l) λ_l/(σ_l − δ_l)) + ‖ε^l‖_max,  ‖N(Σ̃^M) − N(Σ^M)‖_max ≤ (1 + c_M) δ_M/(σ_M − δ_M).
+
+This is Theorem L with (a) λ_l local, (b) Lemma N's 2 replaced by 1 + c_l, and by 1 when the diagonal is exact
+(e_{rr} = 0). To first order a layer-l error reaches the final normalised kernel multiplied by at most
+
+  𝒜_{l→M} := ((1 + c_M)/σ_M) Π_{j=l}^{M−1} (1 + (1 + c_j) λ_j/σ_j).
+
+### 5.3 Why it does not blow up (**proved** as an inequality, sizes **numerical**)
+
+λ_j = m_j²(1 + ℓ_j) for attention, and σ grows by at least m_j² y_j per block. Three things keep 𝒜 of order 1, none of
+which is γ ≤ ½: the branch variance m² (1/9 in the demos) multiplies λ; ℓ is 0.05–0.7 instead of the worst-case
+4.6–5.9; and the factor (1 + c_M)/σ_M ≤ 2 closes the product. With unit branches the product over attention blocks is
+Π(1 + 2(1 + ℓ)/σ_j) with σ_j growing by more than 1 per layer, a power of the depth (the givens' power law), divided
+by σ_M ∝ depth.
+
+**(loc) to first order.** Statistics evaluated at C̃^l bound the derivative at C̃^l, not on the whole segment. With H a
+bound on the second derivative of Y along unit max-norm directions, λ_l on the segment is at most
+λ_l(C̃^l) + H·𝒩(e^l). H is finite (the same interpolation once more; for QK-norm it needs E|k|⁻⁴ < ∞, d ≥ 5) but
+**I have not derived its constant.** **Numerical:** 0.07–0.08 along random directions and 0.25 along 𝟙𝟙ᵀ − I
+(T = 5, d = 16). At a radius 10⁻² that moves λ by ≤ 3·10⁻³. Until H is proved the certificate is rigorous to first
+order in the error and conditional on (loc) beyond it.
+
+## 6. Numbers at the demo shape (**numerical**)
+
+### 6.1 Setup
+
+`demo2.py`: B = 2 sequences, T = 32, d = 64, QK-norm τ = 1, RoPE (base 10⁴), causal; (attention, SwiGLU) × 8; the
+final normalised kernel read after 4 and after 8 layers. Tokens: synthetic Zipf(1) draws over the 50304 vocabulary
+(19 repeated-token row pairs), **not real text**; "near-copy": the second sequence is the first with 10% of its tokens
+redrawn. Per attention block, 100 joint draws of the head law give the kernel, the full coefficient tensor of
+Theorem A (N⁴ = 1.7·10⁷ numbers) and every statistic of Corollary B. Two branch scalings: **demo** (§1: 1/9 and
+(ρ/9)κ_silu) and **unit** (attention kernel Y itself, SwiGLU kernel normalised to κ(1) = 1: the givens' "multiplier 1").
+
+Levels compared, for a unit max-norm error in the stream kernel before sub-block j:
+- **truth**: the max→max norm of the composed linearised map to the final normalised kernel, built from the Monte
+  Carlo Jacobians (their noise biases this norm upward, so the ratios below flatter no bound);
+- **S**: Theorem P with 𝓛 = |coefficient tensor| (the best Theorem P can give; costs N⁴);
+- **semi**: the value term through the mean weights Ā and a running maximum over the other row's keys, the law
+  terms through pair statistics times the maximum of the error over the sequence blocks they read (costs N³);
+- **pair**: one constant λ_{rr'} per row pair times the maximum error (Corollary B; "cs": its Cauchy–Schwarz forms);
+- **scalar**: §5.2 with max λ; **worst case**: Theorem L with Corollary G and Lemma N's 2.
+
+### 6.2 The demos' init
+
+Per block (Zipf tokens; the 8 attention blocks differ by < 10%, block 0 shown, near-copy in brackets):
+
+| quantity | value |
+|---|---|
+| stream diagonal after 4 / 8 layers | 1.08–1.49 / 1.18–1.98 |
+| attention diagonal Y_{rr} | 0.08–1, mean 0.21 |
+| cross-sequence correlation, mean | 0.009 [0.035] |
+| exact Jacobian row norm, max over row pairs | 1.06 [1.25]; 1.11 at B = 4, T = 16 |
+| λ, pair statistics: mean / max | 1.05 / 1.23 [1.10 / 1.69] |
+| λ, Cauchy–Schwarz forms: mean / max | 1.28 / 1.69 [1.44 / 1.99] |
+| λ, single-row statistics (B', `decoupled.py`): mean / max | 2.38 / 2.84 [2.65 / 2.84] |
+| law terms, max: keys (both rows) / cross / query | 0.22 / 0.17 / 0.11 [0.22 / 0.35 / 0.18] |
+| worst case 1 + 3m⁻ + d/(d − 2) | 6.6–6.9 |
+| SwiGLU: κ'(1) and the branch diagonal | 0.0227, 0.0111 |
+
+Amplification into the normalised kernel (error injected before sub-block j; j = 0 is the embedding kernel):
+
+| case | j | truth | S | semi | pair | pair, cs | scalar | worst case |
+|---|---|---|---|---|---|---|---|---|
+| 4 layers, Zipf | 0 | 2.87 | 2.91 | 3.61 | 4.65 | 5.82 | 6.67 | 80 |
+| | 3 | 2.31 | 2.34 | 2.60 | 2.94 | 3.28 | 3.48 | 12 |
+| | 7 (last normalisation only) | 1.86 | 1.86 | 1.86 | 1.86 | 1.86 | 1.86 | 1.9 |
+| 4 layers, near-copy | 0 | 3.04 | 3.08 | 4.27 | 4.95 | 6.15 | 8.09 | 76 |
+| 4 layers, B = 4, T = 16 | 0 | 2.68 | 2.70 | 3.69 | 4.43 | 5.63 | 6.18 | 76 |
+| 8 layers, Zipf | 0 | 3.79 | 3.93 | 5.95 | 9.89 | 15.0 | 18.8 | 2.6·10³ |
+| | 7 | 2.47 | 2.55 | 3.12 | 3.95 | 4.80 | 5.24 | 62 |
+
+With an error that has no diagonal part at injection (the diagonal computed exactly): truth 1.89, S 1.90, semi 2.23
+(4 layers); 2.84, 2.88, 4.01 (8 layers).
+
+Reading. (i) The truth is of order 1 and most of it is the last normalisation ((1 + c_M)/σ_M = 1.86: repeated
+tokens give c = 1). (ii) S equals the truth to 1–4%: taking absolute values layer by layer loses nothing, because the
+dominant value operator is entrywise positive. (iii) The cheap bounds lose a factor 1.3–2.7 at 4 layers and 1.6–5 at
+8. (iv) The worst-case bound is 80, not 10⁴–10⁶: most of the givens' vacuity was the unevaluated branch variance.
+
+### 6.3 Unit branches
+
+Here the SwiGLU block dominates: κ'(1)/κ(1) = 2.07, against a first stream diagonal of 1.08.
+
+| case | j | truth | S | semi | pair | pair, cs | scalar | worst case |
+|---|---|---|---|---|---|---|---|---|
+| 4 layers, Zipf | 0 | 8.51 | 11.7 | 24.5 | 68.5 | 117 | 149 | 5.2·10⁴ |
+| | 1 (after attention 0) | 4.59 | 6.02 | 9.68 | 21.4 | 29.9 | 34.1 | 3.6·10³ |
+| | 3 | 1.56 | 1.95 | 2.44 | 3.69 | 4.49 | 4.77 | 100 |
+| | 5 | 0.80 | 0.91 | 1.00 | 1.17 | 1.28 | 1.31 | 6.6 |
+| 4 layers, near-copy | 0 | 14.5 | 14.9 | 41.0 | 84.0 | 134 | 253 | 4.9·10⁴ |
+| 8 layers, Zipf | 0 | 9.05 | 17.6 | 48.9 | 255 | 552 | 755 | 1.3·10⁷ |
+| | 3 | 2.18 | 3.11 | 5.12 | 13.8 | 21.2 | 24.1 | 2.5·10⁴ |
+
+Reading. The true amplification of a layer-0 error is 9–15 and saturates with depth (8.5 at 4 layers, 9.05 at 8);
+errors injected from the second layer on are amplified by less than 3.2. The entrywise bound stays within a factor
+2 of the truth; one constant per row pair does not (255 at 8 layers), because a single maximum of the error forgets
+that only repeated-token pairs have c = 1 and κ' = 2. So at unit branches the certificate needs the entrywise or
+semi-local recursion, and it holds: 12–18 and 25–49 against a worst case of 5·10⁴–10⁷.
+
+## 7. Does this make Theorem D a usable certificate through depth?
+
+Theorem D certifies each attention block's cross-row entries to ε_D := ρ*⁵√(E_rE_{r'}) (plus sampling). The block's
+error enters the stream as m²ε_D after that block (j = 2l + 1). By Theorem P the final normalised kernel is then
+certified to Σ_l 𝒜_{2l+1→M} m_l² ε_{D,l} (first order). From §6, with one common ε_D, in units of ε_D:
+
+| stack | truth, off-diagonal injection | S / semi, off-diagonal injection | semi / pair, any injection | worst case |
+|---|---|---|---|---|
+| demo init, 4 layers | 0.56 | 0.56 / 0.60 | 1.08 / 1.21 | 5.7 |
+| demo init, 4 layers, near-copy | 0.57 | 0.57 / 0.62 | 1.16 / 1.24 | 5.5 |
+| demo init, 8 layers | 1.39 | 1.40 / 1.66 | 2.75 / 3.6 | 189 |
+| unit branches, 4 layers | 4.4 | 5.5 / 7.8 | 13.6 / 26.7 | 3.7·10³ |
+| unit branches, 8 layers | 6.1 | 10.0 / 17.4 | 29.4 / 101 | 9.2·10⁵ |
+
+**Verdict.** Through depth, yes. At the demos' init the 4-layer certificate is 0.6–1.2 times one layer's Theorem D
+bound, and the 8-layer one 1.4–3.6 times. The referee's requirement "per-layer errors ≲ 5·10⁻⁷" becomes "per-layer
+errors ≈ the accuracy wanted in the final kernel". At unit branches a factor 5–30 remains, with the entrywise or
+semi-local recursion.
+
+What now limits the certificate is Theorem D's own remainder, not depth:
+- With the referee's T = 6 bounds ε_D = 3·10⁻³–2·10⁻² the 4-layer bound on Ĉ^L is 2·10⁻³–2·10⁻² in max norm, for a
+  kernel whose mean cross-sequence entry is 10⁻². With the referee's observed residuals (10⁻⁵–7·10⁻³) the error
+  itself would be 6·10⁻⁶–8·10⁻³. Whether 10⁻² in max norm is enough depends on the consumer (Theorem O's κ), whose
+  sensitivity to Ĉ^L I did not derive.
+- At T = 32 I did not evaluate Y⁽³⁾ (it needs the RoPE plane arrays). **Numerical**: D_r := Y_{rr} − Y⁽¹⁾_{rr} is 0.07 on
+  average, 0.15 at most; E_r ≤ D_r (**proved**); E_r ≈ 0.1–0.2 D_r is an extrapolation from T = 6 (**heuristic**).
+  Repeated tokens give ρ* = 1, so ε_D ≈ 10⁻²–3·10⁻² there.
+- The chaos-1 closure alone (deterministic attention with the mean weights) is off by |Y − Y⁽¹⁾| ≤ 0.010 on
+  cross-sequence entries for Zipf tokens (Monte Carlo noise included) and **0.15 for near-copy sequences** (the
+  referee's hard regime, reproduced at T = 32). Its certificate ρ*³√(D_rD_{r'}) ≤ 0.15 is no use.
+- So the givens' open item 1 (a remainder sharper than ρ*⁵√(E_rE_{r'}) when ρ* = 1) is now the binding one.
+
+Scope. This certifies the dense side, and the hybrids' fourth block in isolation. A hybrid's kernel reaches that
+block through three delta blocks, whose kernel map has no uniform Lipschitz constant (givens, Theorem 4) and no
+local one here. The RoPE form of Theorem D (givens' D-RoPE) is assumed for ε_D; Theorem A itself covers RoPE.
+
+## 8. What is not proved, and the next lemma
+
+1. **(loc) beyond first order** (§5.3): the constant H of the second derivative. Routine (Price twice; fourth
+   softmax derivatives; for QK-norm one pure second derivative of the score map, d ≥ 5), but not done. It is the one
+   step between this and an unconditional certificate. **Most valuable next lemma.**
+2. A finite-sample bound for the statistics. They are unbounded under QK-norm (d/|k|², inverse χ²_d), so empirical
+   Bernstein needs a truncation; the tail is explicit. Not worked out (**heuristic**). A 10% error in λ changes
+   little, so ≈ 10² joint draws suffice; B' needs no joint draws at all.
+3. Real tokens, T = 1024, B = 256: not run. The value term is ≤ 1 for every kernel (**proved**); the law terms are
+   **numerical** at T ≤ 32 on synthetic tokens and may differ on real text.
+4. The delta block's local constant away from coincident rows (givens §2.5): untouched.
+5. Finite heads (4 at the proxy): hypothesis (H), as in the givens.
+6. "truth" is a Monte Carlo operator norm at V = 100. S is computed from the same Jacobians, so S/truth is
+   internally consistent, but neither is a certified number.
+7. The branch variances of §1 are read from the model code and `frontend.py`; no derivation was run.
+
+## 9. Lean plan
+
+| Step | Lemma | Repo / Mathlib |
+|---|---|---|
+| Theorem P, entrywise Lemma N | real algebra with square roots; induction; the mean-value inequality on a segment of 𝒞 | Mathlib `Convex.norm_image_sub_le_of_norm_hasFDerivWithin_le`; the scalar form reuses `Proofs/Lipschitz.lean` (`lipschitz_residual_product_identity_holds`, `lipschitz_stack_recurrence_identity_holds`: names only inspected). With (loc) as a hypothesis it needs no Gaussian analysis |
+| Softmax contraction | Σ_{i≠j} M_{ij}∂²_{ij}p_s = 2p_s(pᵀMp − (Mp)_s); ∂_ip_s ∂_jp'_{s'} contracted with C gives p_ip'_jC̃_{ij} | finite algebra; candidates `Proofs/AttnCalc/SoftmaxBound.lean`, `Proofs/AttentionLimit/Softmax.lean` (by name) |
+| Corollaries B, B', G | Cauchy–Schwarz for a finite probability vector; \|Cov\| ≤ sd·sd; sd a seminorm; L² projection onto additive functions | Mathlib inner-product and variance lemmas |
+| Proposition O | convexity of 𝒞; entrywise non-negativity of E[ACAᵀ] and of a power series with non-negative coefficients | elementary |
+| Theorem A | Price's theorem for C² functions with bounded derivatives under a PSD covariance path; the η-regularisation of QK-norm with dominated convergence | **not in Mathlib**; the same lemma T6 and §3.3 of the givens need. `Proofs/SignStein*`, `Proofs/Gaussian.lean` hold scalar Stein and conditioning identities (by name) |
+
+Formalise first: Theorem P with the entrywise Lemma N. It is elementary, it contains Theorem L, and every per-layer
+certificate (Theorem D's, a sampled delta kernel's) consumes it. Then the softmax contraction identity, which makes
+Theorem A a corollary of Price's theorem for every score map in Φ at once.
+
+## 10. Tie to the shipped engine
+
+- Nothing on master computes a kernel through attention at fixed d_head, so this verifies no shipped number. It is
+  the missing half of the kernel path on `cl-kappa-exact-a-2` (`tp/law.py`, `tp/kernel.py`): the givens' proposed
+  `KERNEL_DEPTH_UNCERTIFIED` becomes, for softmax / QK-norm / RoPE attention and entrywise branches, a computed
+  `Num(v, e)` whose e is Theorem P's recursion, conditional on (loc) until H is proved.
+- It replaces the givens' worst-case constants (T6's 28, §3.3's 5.6) by statistics of draws the estimator already
+  makes, and supplies the constant the givens lacked for the demos' own attention (QK-norm + RoPE).
+- Inputs are the engine's own: the kernel state, d_head, the score map, and the init coefficients that fix m².
+  Nothing is fitted. m² must come from the derivation, not from my reading of the code.
+- Cost at B = 256, T = 32 (N = 8192): pair statistics from ≈ 10² joint draws at N²d + N²T² each (≈ 10¹³), or B' from
+  the per-sequence draws; the semi-local recursion is one N³ product per attention block (≈ 5·10¹¹).
+- It does not touch: the delta mixers' kernel, the backward operator 𝒯, finite heads, or the K/N readout bias (the
+  referee's actual blocker for arm (d)).
+
+## 11. Open, in order of value
+
+1. H (§8.1): makes the certificate unconditional.
+2. A remainder for Theorem D that does not degrade to √(E_rE_{r'}) when repeated tokens force ρ* = 1 (§7).
+3. The same interpolation for the Jacobian-Gram operator 𝒯 (Theorem B's Lipschitz constant): not derived.
+4. The delta block away from coincident rows, with the gate and output-norm factors (D1, D3 of the givens).
+5. Re-run §6 on the engine's own kernel recursion with real token windows, once the branch has a head-law backend.

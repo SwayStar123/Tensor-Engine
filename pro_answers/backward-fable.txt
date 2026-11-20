@@ -1,0 +1,315 @@
+Model: Claude Fable 5.2 (`claude-fable-5-2`). Problem HARD4: the backward (Jacobian-Gram) truncation error through attention — chaos-5 in closed form, a resummation, a certified remainder (todo R2, arm (d)). 2026-11-20.
+
+# The backward chaos series through attention: chaos-5 in closed form does not reach 1%; a two-point resummation with a certified bracket does
+
+Labels: **proved** (argument here, or a classical theorem plus algebra), **heuristic**, **numerical**.
+Nothing was run on the engine. My own numpy scripts (none of the givens' or the referee's reused), all in
+`C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/math/h4bw/`:
+`lib.py` (direct Monte Carlo by slot, Stein arrays of order 2 and 4, the series), `run_scalar.py`, `endpoint.py`
+(single-row moments at c = 1), `series_extra.py`, `analyse.py`, `radau.py`, `lead4.py`, `run_general.py`,
+`gen_table.py`, `recheck.py`, `fd_check.py`; outputs `tab_*.txt`, `gen_*.log`, `*.json` beside them.
+Notation follows `attnkernel-fable.txt` (Theorem D, Lemma M) and `deltakernel-fable.txt` (Theorems D-RoPE, B).
+
+## 0. Verdicts
+
+| Target | Verdict |
+|---|---|
+| Chaos-5 in closed form | **Done for every O(d)-invariant score map** (softmax, temperature, QK-norm; Theorem C5, **proved**, **numerical** at d = 16, 64). One array of (T+1)⁴ numbers per (row, source), the backward order-4 term is its slot derivative. With RoPE the exact term needs one such array per pair of frequency planes; I give its leading-order form (relative error O(1/d): 9% at d = 16, 3% at d = 64, **numerical**). |
+| "Chaos-5 brings the backward error below 1% on c ∈ [0, 0.95]" | **False.** Counterexample (§6): with the exact chaos-5 term the backward error is still 3.4% at c = 0.9 and 4.5% at c = 0.95 (T = 3; 4.7% and 5.9% at T = 6; 5–7% for X = Ĉ). It is below 1% only for c ≲ 0.6. Cause: the chaos spectrum is not geometric (**numerical**; at T = 2 the leading chaos-5 coefficient vanishes identically, **proved**), so a one-point Padé fails too (3.0% at c = 0.95). |
+| Strongest true replacement: resummation | **Two-point, from c = 0 and c = 1** (§4, §5). On product kernels C = [[1, c], [c, 1]] ⊗ A the forward and backward kernels are generating functions Σ aₙcⁿ of *positive* measures (Theorem G, **proved**), and their value and slope at c = 1 are single-row moments. Two-point Padé (**heuristic**, **numerical**): backward error ≤ 0.3% of the correction on c ∈ [0.6, 0.95] at T = 3 (≤ 0.55% at T = 6), at d = 16 and 64, with and without RoPE, from orders ≤ 2 only (no chaos-5 array); within Monte Carlo error at c ≤ 0.4. |
+| Certified remainder | **Theorem R (proved):** a two-sided bracket from the tail's mass and mean order, e₀c^{m̄} ≤ R(c) ≤ e₀c^{m₀}. Certified half-width (**numerical**): forward ≤ 0.9% from chaos ≤ 3 (RoPE or not); backward ≤ 0.9% with the order-4 term (no RoPE), ≤ 3.5% from orders ≤ 2 (RoPE). A third endpoint moment halves these. For a general pair the certificate is one-sided: \|R\| ≤ √(R_r(ρ*)R_{r'}(ρ*)). |
+| Copy-like kernels (general pairs, rows with different laws) | Chaos-5 alone: forward 9.3% → 1.6%, backward 16.4% → 4.2% at ρ* = 0.97. With the **equivalent-correlation closure** (§5.2, **heuristic**, **numerical**): from orders ≤ 3 (forward) / ≤ 2 (backward) the error is 0.1% / 0.5% at ρ* = 0.97 and at most 2% on the kernels tried; with the order-4 term it is ≤ 0.3% (backward) and within Monte Carlo error (forward) on all of them. |
+| tok.weight's κ, dense side of arm (d) | **Usable as a stated estimate, not as a certified number** (§7). |
+
+## 1. Setting
+
+One head, heads → ∞ at fixed d (hypotheses (G), (H) of the givens). Row r = (sequence, position t) reads the vectors
+φ_a ∈ ℝᵈ, a ∈ I_r := {q_t} ∪ {k_s : s ∈ 𝒦_r}, and the values v_s; per channel their covariance is
+Σ_r := diag(σ_q²Ĉ_tt, σ_k²Ĉ_{𝒦_r}) for the vectors and Ĉ_{𝒦_r} for the values. F_r := Σ_s p_s(φ) v_s (one output channel).
+For a pair (r, r') the cross covariance is K := diag(σ_q²Ĉ_tt', σ_k²Ĉ_{𝒦_r𝒦_r'}), and a tangent kernel X enters through
+X^φ := diag(σ_q²X_tt', σ_k²X_{𝒦_r𝒦_r'}) and its value block X_{𝒦_r𝒦_r'}. Forward Y_rr' = E[F_rF_r'], backward
+𝒯(X)_rr' = E[dF_r dF_r'] (Theorem B). G_ab := φ_a·φ_b. J_n is the projection on the n-th Wiener chaos of the row's
+inputs, a_n(r) := ‖J_nF_r‖².
+
+**Product pair.** (r, r') is a product pair with correlation c if the two key sets correspond position by position
+(same offsets s − t), Σ_r = Σ_r' =: Σ under that correspondence, and K = cΣ, Ĉ_{𝒦_r𝒦_r'} = cĈ_{𝒦_r}. This is the referee's
+family C = [[1, c], [c, 1]] ⊗ A; the head map is then the same function on both rows.
+
+## 2. Theorem G: the two generating functions (**proved**)
+
+For a product pair, with Z the row's inputs and Z_c := cZ + √(1 − c²)Z̃ an independent-noise (Ornstein–Uhlenbeck) copy:
+
+(a) Y_rr'(c) = E[F(Z)F(Z_c)] = Σ_{n odd} a_n cⁿ, a_n ≥ 0.
+
+(b) 𝒯(X)_rr'(c) = Σ_{m even} τ_m[X] c^m with τ_m[X] = ⟨X, 𝔊^{(m)}⟩, where 𝔊^{(m)}_{ab} := ⟨J_m∂_aF, J_m∂_bF⟩ over all input
+slots (query, keys, values) is a symmetric PSD matrix. So only the symmetric part of X's cross block enters, and
+τ_m[X] ≥ 0 whenever that part is PSD (x ≥ 0 on the query, U ⪰ 0 on keys and values).
+
+(c) Sum rules, all single-row: Σ_n a_n = Y_rr; Σ_n n a_n = 𝒯(Ĉ)_rr (the Dirichlet energy E‖∇F‖²_Σ);
+Σ_m τ_m[X] = Φ_X(1) := ⟨X, Θ⁰_r⟩, Θ⁰_ab := E[∂_aF ∂_bF]; Σ_m m τ_m[X] = Φ_X'(1) = ⟨X, Θ¹_r⟩, Θ¹_ab := E⟨∇∂_aF, ∇∂_bF⟩_Σ.
+Θ⁰, Θ¹ are per-row arrays of 2T² + 1 numbers each, independent of X and c.
+
+(d) With X the row's own kernel (X^φ = Σ, value block Ĉ_𝒦): 𝒯(X)(c) = dY/dc. So the backward measure is n·a_n at
+exponent n − 1: this is the referee's "(5/3)/ρ* times worse".
+
+(e) Monotone sandwich. Write Φ_r(σ) := Σ_n a_n(r)σⁿ. If two rows have the same law and their whitened cross operator
+T is symmetric with σ_min I ⪯ T ⪯ σ_max I, σ_min ≥ 0, then Φ_r(σ_min) ≤ Y_rr' ≤ Φ_r(σ_max), and the same for 𝒯(X) with
+X ⪰ 0.
+
+Proof. (a) Lemma M with cross operator cI. (b) dF = ⟨∇F(Z), dZ⟩ with dZ, dZ' independent of (Z, Z') and
+E[dZ dZ'ᵀ] = X ⊗ I_d, so 𝒯 = Σ_ab X_ab E[∂_aF(Z)∂_bF(Z_c)]; Lemma M on each pair (∂_aF, ∂_bF) gives c^m𝔊^{(m)}_ab, a Gram
+matrix. (c) Σ_m 𝔊^{(m)} = Θ⁰ (Parseval) and Σ_m m‖J_mg‖² = E‖∇g‖²_Σ, polarised. (d) J_m∂_aF = ∂_aJ_{m+1}F and
+Σ_a‖∂_aJ_nF‖²_Σ = n a_n. (e) 0 ⪯ T₁ ⪯ T₂ implies T₁^{⊗n} ⪯ T₂^{⊗n} (telescoping sum of tensor products of PSD
+operators), so ⟨F, Γ(T)F⟩ is monotone in T. ∎
+
+For softmax with rotate-half RoPE (θ = 1, unit diagonal; `endpoint.py`), with p, J_sj = p_s(δ_sj − p_j),
+π_{s,ij} := ∂²p_s/∂S_i∂S_j = p_s[(δ_si − p_i)(δ_sj − p_j) − p_i(δ_ij − p_j)], κ_j the keys in the row frame, K̂_ij := ⟨κ_i, κ_j⟩/d,
+Q̂_jj' := Σ_p|q^p|²cos(ω_p(j − j'))/d, γ_jj' := (2/d)Σ_p cos(ω_p(j − j')), S^×_{i,jj'} := Re⟨κ_i, q e^{iω(j'−j)}⟩/√d (without RoPE:
+Q̂ = |q|²/d, γ = 1, S^× = S), B := Σ_ss' Ĉ_ss' J_s ⊗ J_s', P := Σ_ss' Ĉ_ss' π_s ⊗ π_s', m_{s,jj'} := Σ_i π_{s,ij}S^×_{i,jj'}, and X = (x; U):
+
+  Φ_X(1) = E[pᵀUp + x⟨B, K̂⟩ + ⟨B, U∘Q̂⟩],
+  Φ_X'(1) = E[⟨JᵀUJ, K̂ + Ĉ∘Q̂⟩ + x⟨B, K̂⟩ + ⟨B, U∘Q̂⟩ + x(E_qq + E_qk[Ĉ]) + E_qk[U] + E_kk[U, Ĉ]],
+  E_qq = Σ P_{ij,i'j'}K̂_ii'K̂_jj',  E_kk[U, V] = Σ P_{ij,i'j'}U_ii'V_jj'Q̂_ii'Q̂_jj',
+  E_qk[U] = Σ_jj' U_jj'[Q̂_jj' Σ_ii' P_{ij,i'j'}K̂_ii' + Σ_ss' Ĉ_ss'(m_{s,jj'}J_s'j' + J_sj m_{s',j'j})/d + γ_jj'B_jj'].
+
+(**proved**: chain rule; the mixed derivative ∂_q∂_{k_j}S_j is a rotation over √d. **numerical**: Φ_X(1) equals the
+direct c = 1 value within about 2 s.e. in all runs; Φ_X'(1) agrees with a finite difference of the direct runs to
+0.1–0.5%, §6.)
+
+## 3. Theorem C5: the chaos-5 term (**proved**; **numerical**)
+
+Any O(d)-invariant score map, d ≥ 2. With the Wick polynomial of two Gram entries
+
+  W_r(ab|ce) := G_abG_ce − dΣ_abG_ce − dΣ_ceG_ab − Σ_acG_be − Σ_aeG_bc − Σ_bcG_ae − Σ_beG_ac + d²Σ_abΣ_ce + d(Σ_acΣ_be + Σ_aeΣ_bc),
+
+define per (row, source) the array D_s(ab|ce) := E[p_s W_r(ab|ce)] and
+
+  M_s(ab|ce) := [D_s(ab|ce) − (D_s(ab|ce) + D_s(ac|be) + D_s(ae|bc))/(d + 2)] / (d(d − 1)).
+
+Let R := Σ_r⁺KΣ_r'⁺, ⟨M, N⟩_R := Σ M(ab|ce)R_aa'R_bb'R_cc'R_ee'N(a'b'|c'e'), ⟨M, N⟩^×_R the same with N(a'c'|b'e'), and
+Q_ss'(R) := 3d²⟨M_s, M'_s'⟩_R + 6d⟨M_s, M'_s'⟩^×_R. Then
+
+  Y⁽⁵⁾_rr' = (1/24) Σ_ss' Ĉ_ss' Q_ss'(R),  |Y − Y⁽¹⁾ − Y⁽³⁾ − Y⁽⁵⁾| ≤ ρ*⁷√(E⁽⁵⁾_rE⁽⁵⁾_r'),
+  𝒯⁽⁴⁾(X)_rr' = (1/24) Σ_ss' X_ss' Q_ss'(R) + (1/24) Σ_ss' Ĉ_ss' (d/dε) Q_ss'(R + εR^X)|_{ε=0},  R^X := Σ_r⁺X^φΣ_r'⁺,
+
+with E⁽⁵⁾_r := Y_rr − Y⁽¹⁾_rr − Y⁽³⁾_rr − Y⁽⁵⁾_rr ≥ 0.
+
+Proof. Y⁽⁵⁾ = (1/4!)Σ Ĉ_ss'⟨E∇⁴p_s, (K ⊗ I_d)^{⊗4}E∇⁴p'_s'⟩ (Lemma M; one of five derivatives falls on v; the odd orders of
+p vanish because −I ∈ O(d)). E∇⁴p_s is an O(d)-invariant 4-tensor in the channel indices, hence
+(Σ_r⁺)^{⊗4} applied to M(a₁a₂|a₃a₄)δδ + M(a₁a₃|a₂a₄)δδ + M(a₁a₄|a₂a₃)δδ, with one array M by the symmetry of
+derivatives (the three δδ are independent for d ≥ 2: their Gram matrix has eigenvalues d(d−1), d(d−1), d(d+2)).
+Stein's identity gives E∇⁴p = (Σ⁺)^{⊗4}E[p :φφφφ:]; tracing the two channel pairs turns the Wick product into W
+(E W = 0 checks the constants) and the tensor into D(ab|ce) = d²M(ab|ce) + dM(ac|be) + dM(ae|bc), inverted as
+stated. The Σ⁺ factors join K in R. Contracting two such tensors gives d² for equal pairings (3 of them) and d for
+different ones (6). The backward term is Theorem B: X in one covariance slot at a time, i.e.
+the derivative of the symmetric 4-form. ∎
+
+- Cost: (T+1)⁴ numbers per (row, source), T⁵ per row; contraction 4(T+1)⁵ per (pair, source). At T = 32 this is 3.9·10⁷
+  numbers per row: per sequence it is affordable, for all N rows it is not (6·10¹¹).
+- **Leading order (heuristic at fixed d; numerical).** M(qk_i|qk_j) = E π_{s,ij}/d·(1 + O(1/d)) and the other entries are
+  O(1/d) smaller, so with H̄_r := E π (the mean score Hessian, T³ numbers per row, the cost of Theorem D's w) and
+  Λ_jj' := θ²Ĉ_tt'Ĉ_jj'γ((j − t) − (j' − t')):
+  Y⁽⁵⁾ ≈ ½ Σ H̄_{s,ij}Ĉ_ss'Λ_ii'Λ_jj'H̄'_{s',i'j'}, and 𝒯⁽⁴⁾ its slot derivative. Against Theorem C5 (`lead4.py`): forward
+  −9% at d = 16, −3.4% at d = 64; backward slots within 4–9% and 1–3%.
+- **RoPE.** The invariance group is the torus, so E∇⁴p has one complex array per pair of planes and pairing:
+  (d/2)²(T+1)⁴ numbers per (row, source) (**proved** structure, formula not written out: 10³ times Theorem C5's cost
+  at d = 64). The leading-order form above holds with γ and is consistent with the RoPE residual over c⁴ at c = 0.6
+  (−0.0073 ± 0.0003 against −0.0073 at d = 16; −0.0069 ± 0.0005 against −0.0069 at d = 64; the residual also holds
+  the higher orders, so this checks the size, not the 1/d term).
+- **The spectrum is not geometric.** For two keys (**proved**) p₁ = σ(S₁ − S₂); the laws are symmetric under k ↦ −k,
+  and p₁ − ½ is odd under it and under q ↦ −q. So p has only components of odd degree in q and odd degree in k:
+  H̄ = 0, and chaos 5 consists of the (1, 3) and (3, 1) pieces alone. **Numerical**, d = 16: at T = 3,
+  (a₃, a₅, Σ_{n≥7}a_n) = (0.1475, 0.0054, 0.0056), tail mean order 7.9; at T = 6, (0.1606, 0.0189, 0.0055), mean order
+  8.5. The ratio a₅/a₃ (0.04, 0.12) says nothing about what follows, so every extrapolation from c = 0 alone fails.
+
+## 4. Theorem R: certified remainder (**proved**)
+
+Let μ ≥ 0 on [m₀, ∞) with mass e₀ > 0, first moment e₁, m̄ := e₁/e₀, and R(c) := ∫cᵐdμ, 0 < c ≤ 1. Then
+
+  e₀c^{m̄} ≤ R(c) ≤ e₀c^{m₀}.
+
+With the second moment e₂ and u₁ := e₁ − m₀e₀, u₂ := e₂ − 2m₀e₁ + m₀²e₀, τ := u₂/u₁, w := u₁²/u₂:
+
+  R(c) ≤ c^{m₀}[(e₀ − w) + w c^τ].
+
+Proof. m ↦ cᵐ is convex and decreasing: Jensen and monotonicity. For the last line let P be the quadratic that
+interpolates c^t at t = 0 and to first order at t = τ; the Hermite remainder is c^t − P(t) = (ln c)³c^ξ t(t − τ)²/6 ≤ 0
+on t ≥ 0, so ∫c^{m−m₀}dμ ≤ ∫P(m − m₀)dμ, which is the value of the measure with atoms e₀ − w at 0 and w at τ (it has
+the same three moments; w ≤ e₀ by Cauchy–Schwarz). ∎ (The lower bound is attained by δ_{m̄}, the
+three-moment upper bound by its two atoms; these are the Jensen and Gauss–Radau ends of the Chebyshev–Markov
+inequalities, and each further endpoint moment tightens one side.)
+
+**Corollary R1 (product pairs; proved).** Let the orders ≤ M be known exactly (Theorems D, B, C5) and let Φ(1), Φ'(1)
+be the single-row moments of Theorem G(c). Then the tail lies in [e₀c^{m̄}, e₀c^{M+2}] with e₀ = Φ(1) − Σ_{known},
+e₁ = Φ'(1) − Σ_{known} m·coefficient:
+- forward: orders a₁, a₃ (a₅); Φ(1) = Y_rr, Φ'(1) = 𝒯(Ĉ)_rr. No new array: the Dirichlet energy is the diagonal of
+  the backward operator at X = Ĉ.
+- backward, X with PSD symmetric part: τ₀, τ₂ (τ₄); Φ_X(1), Φ_X'(1) from Θ⁰, Θ¹.
+- backward, general X: split the symmetric part X = X₊ − X₋ (x into its positive and negative parts, U by its
+  eigenvalues), bracket each, and subtract: [lo₊ − hi₋, hi₊ − lo₋].
+
+**Corollary R2 (general pairs; proved).** For any two rows, with R_r^{(M)}(ρ) := Σ_{n>M} a_n(r)ρⁿ the row's own exact tail
+(bounded above by Theorem R, or evaluated by an OU copy of the row) and D_r^{(M)}(ρ) := Σ_{n>M+1} n a_n(r)ρ^{n−1}:
+
+  |Y_rr' − Σ_{n≤M}| ≤ √(R_r^{(M)}(ρ*)R_r'^{(M)}(ρ*)) ≤ ρ*^{M+2}√(E_rE_r'),
+  |𝒯(X)_rr' − Σ_{m≤M}| ≤ ξ_X √(D_r^{(M)}(ρ*)D_r'^{(M)}(ρ*)),  ξ_X := ‖Σ̄_r^{−1/2} X Σ̄_r'^{−1/2}‖_op,  Σ̄_r := diag(Σ_r, Ĉ_{𝒦_r}).
+
+Proof: |⟨J_nF_r, T^{⊗n}J_nF_r'⟩| ≤ ρ*ⁿ√(a_na'_n), then Cauchy–Schwarz over n; the backward line uses
+Σ_a‖J_m∂_aF‖² = (m+1)a_{m+1}. ∎ This is one-sided: for a general pair the terms have no sign.
+
+**Remark (proved; no RoPE).** p depends on the keys only through their differences, so ρ* for the query and key
+slots may be taken on the keys centred over the row's key set (Π Ĉ_𝒦 Π, Π = I − 11ᵀ/|𝒦|): a common mode shared by
+all rows costs nothing beyond chaos 1. With RoPE this holds only on planes with ω_pT ≪ 1.
+
+## 5. Resummation
+
+### 5.1 Product pairs: two-point Padé (**heuristic**; **numerical**)
+
+In x = c², match the known orders at 0 and the endpoint data at 1:
+
+  Φ(c) ≈ c^o[t₀ + t₂x(1 + αx)/(1 − βx)],  o = 1 forward, 0 backward,
+
+- from orders ≤ 2 and Φ(1), Φ'(1): ϱ := (Φ(1) − t₀)/t₂, D := (Φ'(1) − oΦ(1))/(2t₂), β = (D − 2ϱ + 1)/(D − ϱ), α = ϱ(1 − β) − 1;
+- from orders ≤ 4 and Φ(1): r := t₄/t₂, β = (ϱ − 1 − r)/(ϱ − 1), α = r − β.
+
+Nothing is fitted: every input is an exact coefficient or a single-row moment. It is not certified (the spectrum
+is not a Stieltjes sequence, §3); the certificate is Theorem R, whose midpoint is a second estimate. The first form
+predicts the exact chaos-5 coefficient τ₄/τ₂ to 4% at d = 16 and 0.07% at d = 64.
+
+### 5.2 General pairs: equivalent-correlation closure (**heuristic**; **numerical**)
+
+For a pair with forward terms y_n (Theorems D, C5) and rows' own spectra a_n(r), a_n(r') (the same contraction with
+K = Σ_r), let n be the last known order and
+
+  c_eq := (|y_n| / √(a_n(r)a_n(r')))^{1/n},
+  Y_rr' ≈ Σ_{known} y + sign(y_n)√(R_r^{(n)}(c_eq)R_r'^{(n)}(c_eq)),
+  𝒯(X)_rr' ≈ Σ_{known} τ + τ_{n−1}[X] · √(Π_{r,r'} D^{(n−1)}(c_eq) / (n a_n c_eq^{n−1})).
+
+It treats the pair beyond its last known order as a product pair at the correlation that reproduces that order,
+and is exact on product pairs. The rows' tails R, D come from §5.1 or an OU copy of the row.
+
+## 6. Numerical checks
+
+Setup: one softmax head, θ = 1, T = 3 keys, query at the last position, A a random correlation matrix, X a random PSD
+tangent kernel (the referee's construction, my code), d ∈ {16, 64}, rotate-half RoPE off / on (ω_p = 10⁴^{−p/(d/2)}).
+Truth: direct Monte Carlo of the pair with the tangent integrated analytically, 6·10⁶ draws (d = 16), 3·10⁶ (d = 64).
+Series coefficients from Stein arrays on independent single-row draws. Errors are in **% of the correction**
+(value minus its order-0 term, the referee's convention); "±" is a certified half-width. Every entry carries
+0.05–0.3% Monte Carlo error (truth and coefficients). At c = 0.4 the correction is small and the d = 64 rows are off by
+a common 1.9% in every column: that is Monte Carlo error (a second independent truth, `recheck.py`, 8·10⁶ draws, moved
+the row by 1.4%).
+
+**Backward, random X, no RoPE (d = 16 / d = 64).**
+
+| c | orders ≤ 2 | + order 4 (Th. C5) | one-point Padé | two-point Padé, orders ≤ 4 | two-point Padé, orders ≤ 2 + slope | bracket, orders ≤ 4 |
+|---|---|---|---|---|---|---|
+| 0.4 | 2.3 / 4.1 | 0.2 / 2.0 | 0.2 / 2.0 | 0.1 / 1.9 | 0.2 / 1.9 | 0.1 ± 0.15 / 1.9 ± 0.14 |
+| 0.6 | 5.2 / 5.4 | 0.6 / 0.9 | 0.3 / 0.6 | −0.1 / 0.2 | 0.1 / 0.2 | −0.1 ± 0.54 / 0.2 ± 0.49 |
+| 0.8 | 10.0 / 9.8 | 2.2 / 2.0 | 1.4 / 1.3 | −0.1 / −0.2 | 0.2 / −0.2 | −0.1 ± 0.88 / −0.4 ± 0.78 |
+| 0.9 | 13.0 / 13.0 | 3.4 / 3.5 | 2.2 / 2.3 | −0.3 / −0.3 | −0.2 / −0.3 | −0.4 ± 0.70 / −0.4 ± 0.62 |
+| 0.95 | 15.0 / 14.9 | 4.5 / 4.5 | 3.0 / 3.1 | −0.2 / −0.2 | −0.1 / −0.2 | −0.2 ± 0.43 / −0.3 ± 0.38 |
+
+**Backward, random X, RoPE (orders ≤ 2 only; d = 16 / d = 64).**
+
+| c | orders ≤ 2 | two-point Padé, Φ(1) only | two-point Padé, + slope | bracket, orders ≤ 2 |
+|---|---|---|---|---|
+| 0.4 | 2.4 / 4.0 | −0.3 / 1.3 | 0.2 / 1.8 | 0.3 ± 2.0 / 1.9 ± 1.9 |
+| 0.6 | 5.1 / 5.3 | −1.0 / −0.8 | 0.0 / 0.2 | −0.3 ± 3.1 / −0.1 ± 3.1 |
+| 0.8 | 9.8 / 9.6 | −1.1 / −1.3 | 0.1 / −0.3 | −0.6 ± 2.9 / −0.9 ± 2.8 |
+| 0.9 | 12.7 / 12.7 | −1.0 / −1.0 | −0.2 / −0.3 | −0.7 ± 1.8 / −0.8 ± 1.8 |
+| 0.95 | 14.6 / 14.6 | −0.6 / −0.7 | −0.1 / −0.2 | −0.5 ± 1.0 / −0.6 ± 1.0 |
+
+**Backward, X = Ĉ (= dY/dc), and forward, no RoPE, d = 16 / d = 64** (RoPE rows agree within 0.2).
+
+| c | backward: orders ≤ 2 | + order 4 | Padé + slope | bracket, orders ≤ 4 | forward: chaos ≤ 3 | chaos ≤ 5 | Padé + slope | bracket, chaos ≤ 3 | bracket, chaos ≤ 5 |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.6 | −3.0 / −2.8 | −0.9 / −1.0 | 0.2 / 0.3 | 0.0 ± 0.35 / 0.0 ± 0.33 | −1.7 / −1.6 | −0.4 / −0.5 | 0.1 / 0.0 | 0.3 ± 0.70 / 0.2 ± 0.69 | 0.0 ± 0.09 / −0.1 ± 0.09 |
+| 0.8 | −6.7 / −6.3 | −3.1 / −3.2 | 0.1 / 0.2 | 0.2 ± 0.58 / 0.1 ± 0.53 | −3.6 / −3.3 | −1.3 / −1.4 | 0.1 / 0.0 | 0.4 ± 0.65 / 0.3 ± 0.65 | 0.1 ± 0.14 / 0.0 ± 0.15 |
+| 0.9 | −9.7 / −9.2 | −5.2 / −5.4 | 0.1 / 0.1 | 0.3 ± 0.46 / 0.2 ± 0.42 | −5.0 / −4.6 | −2.2 / −2.2 | 0.0 / 0.0 | 0.3 ± 0.42 / 0.3 ± 0.42 | 0.1 ± 0.11 / 0.0 ± 0.11 |
+| 0.95 | −11.6 / −11.1 | −6.8 / −6.9 | 0.0 / 0.0 | 0.2 ± 0.29 / 0.2 ± 0.26 | −5.9 / −5.5 | −2.8 / −2.8 | 0.0 / 0.0 | 0.2 ± 0.23 / 0.2 ± 0.24 | 0.1 ± 0.07 / 0.1 ± 0.07 |
+
+- The truth lies inside every bracket (within 2 s.e.), at every c, d, RoPE setting and X.
+- Tail statistics (d = 16 / 64): after chaos 3 the forward tail has mass 0.0110 / 0.0105 and mean order 6.5 / 6.6;
+  after chaos 5, mass 0.0056 / 0.0058 and mean order 7.9 / 8.0.
+- Third endpoint moment (forward, `radau.py`; Φ''(1) from the Hessian energy): the half-width from chaos ≤ 3 falls
+  from 0.70 / 0.65 / 0.42 / 0.23 to 0.33 / 0.18 / 0.06 / 0.02 at c = 0.6 / 0.8 / 0.9 / 0.95.
+- T = 6 (d = 16, no RoPE, 3·10⁶ draws; `tab_d16_T6.txt`), backward with random X at c = 0.8 / 0.9 / 0.95:
+  orders ≤ 2: 11.5 / 15.2 / 17.4; + order 4: 2.8 / 4.7 / 5.9; one-point Padé 1.9 / 3.2 / 4.1; two-point Padé, orders
+  ≤ 4: 0.0 / 0.0 / 0.0; orders ≤ 2 + slope: 0.3 / 0.2 / 0.1 (0.5 at c ≤ 0.6); bracket, orders ≤ 4: −0.1 ± 0.87 /
+  −0.1 ± 0.70 / −0.1 ± 0.44; bracket, orders ≤ 2: half-width ≤ 3.5. Forward bracket from chaos ≤ 3: half-width ≤ 0.86.
+- Φ_X'(1) against a finite difference of the direct runs (`fd_check.py`, Richardson, common random numbers), d = 16:
+  −0.1488 vs −0.1496 (X), 1.3298 vs 1.3312 (X = Ĉ); with RoPE −0.1544 vs −0.1551 and 1.2882 vs 1.2888.
+
+**General copy-like pairs** (`run_general.py`: T = 4, no RoPE, rows with different laws, sequence b's features =
+mix·a's + fresh; 3·10⁶ draws; errors in % of Y − Y⁽¹⁾ or 𝒯 − 𝒯⁽⁰⁾).
+
+| kernel (d = 16) | ρ* | y_n/√(a_na'_n), n = 1, 3, 5 | forward: chaos ≤ 3 | + closure | chaos ≤ 5 | + closure | Cor. R2 after 3 / 5 | backward: orders ≤ 2 | + closure | orders ≤ 4 | + closure |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| mix 0.6 | 0.87 | 0.70, 0.24, 0.07 | 3.3 | −0.9 | 0.3 | 0.0 | 24.8 / 3.9 | 5.3 | −1.9 | 0.8 | 0.3 |
+| mix 0.9 | 0.97 | 0.95, 0.76, 0.63 | 9.3 | −0.1 | 1.6 | 0.0 | 13.0 / 2.7 | 16.4 | 0.5 | 4.2 | 0.1 |
+| mix 0.97 | 0.99 | 0.99, 0.93, 0.88 | 10.7 | −0.1 | 2.2 | 0.0 | 11.7 / 2.5 | 19.6 | 1.5 | 5.8 | −0.1 |
+| tokens (equal 1, else 0.3) | 1 | 0.91, 0.21, 0.05 | 1.8 | −1.9 | −0.5 | −0.7 | 56 / 7.9 | 4.1 | −2.0 | 0.1 | −0.1 |
+| mix 0.9, d = 64 (2·10⁶ draws) | 0.97 | 0.95, 0.76, 0.63 | 9.1 | −0.1 | 1.5 | 0.0 | 12.8 / 2.4 | 16.1 | 0.4 | 3.8 | 0.0 |
+
+- Monte Carlo error by row: forward 0.17, 0.06, 0.05, 0.26, 0.07; backward 0.08, 0.04, 0.04, 0.09, 0.05. The rows'
+  own tails R, D in the closure are OU copies of each row (same script).
+- The referee's numbers reproduce: 7–10% left forward and 16% backward at ρ* ≈ 0.9–0.97 after chaos 3.
+- Chaos-5 alone removes 70–90% of the residual, and does not reach 1% on copy-like pairs.
+- The closure is good where the alignment is high (copy-like) and useless where it decays fast (tokens: from
+  order 3 it over-corrects; there truncation is already at 2–4%). With the order-4 term it is within 0.3% everywhere
+  (0.7 ± 0.26 for the tokens' forward).
+- Corollary R2 holds in all cases and is 1.1–30 times the true residual; evaluating the rows' tails at ρ* instead
+  of ρ*ⁿ√(E_rE_r') gains at most 8% at these ρ*. The certificate for general pairs stays loose.
+
+## 7. Does this make tok.weight's κ usable on the dense side of arm (d)?
+
+**As a stated estimate, yes; as a certified number, no.**
+- What it needs: 𝒯 through four attention blocks (QK-norm, RoPE, T = 32, d = 64) between closed-form MLP and norm
+  maps, on cross-sequence pairs by contraction and on same-sequence blocks by per-sequence sampling.
+- What this note gives per layer: the backward truncation error falls from 5–16% of the correction to ≤ 0.5% on
+  product-like pairs and to 0.5–2% on general copy-like pairs, from the order-2 arrays the forward already has plus
+  two per-row matrices (Θ⁰, Θ¹: first and second softmax derivatives, bounded integrands times polynomials). The
+  correction is 25–100% of 𝒯 in these tests, so the kernel entries are right to about 0.1–2%.
+- What it does not give:
+  1. A two-sided certificate for general pairs (Corollary R2 is one-sided and 1.1–30 times the true residual), and
+     the closure does nothing for token-like pairs (block 0), where truncation leaves 2–4%.
+  2. A certified bracket below 1% with RoPE: 1–3.5% from orders ≤ 2; the exact RoPE chaos-5 array is too large.
+  3. The QK-norm forms of Θ⁰, Θ¹ (Theorems G, R, C5 hold for QK-norm; `endpoint.py` is plain softmax).
+  4. Anything at T = 32 (checked at T ≤ 6), or through depth (Theorem L's factor stays vacuous).
+- So `tok.weight` on the dense side can carry a value with a `Stated` closure and a per-layer bound, never an
+  exact one. The referee's route (analytic readout inside the particle program) remains the one that yields a
+  bounded κ; there the truncated series is the control variate and the resummed value an independent cross-check
+  (the resummation gives expectations, not a pointwise approximation, so it does not lower the sampler's variance).
+- The ratio still needs the hybrid side, which stays refused (row 0 per #289, rows 1–3 without theory).
+
+## 8. Lean plan
+
+| Result | Lemmas | Repo / Mathlib |
+|---|---|---|
+| Theorem R | Jensen for m ↦ cᵐ; Hermite interpolation remainder of a C³ function with a double node | Mathlib's integral Jensen inequality and convexity of `Real.rpow` in the exponent; the remainder by Rolle three times (Mathlib names not checked). `Proofs/Positivity/Norm.lean` `inv_moment_jensen` is the same pattern (name only inspected). Small; **formalise first** |
+| Corollary R1, R2 | Cauchy–Schwarz over ℕ; PSD split of a symmetric matrix | Mathlib Cauchy–Schwarz for sums, `Matrix.PosSemidef`, the spectral theorem |
+| Theorem G (a), (b), (e) | Lemma M with cross operator cI; Gram matrices are PSD; tensor powers preserve the Loewner order | Lemma M is the givens' open cost (no Hermite basis in Mathlib to my knowledge). `Proofs/Poincare/` (`efron_stein`, `variance_eq_half`: names only inspected) has the first-order Gaussian tools |
+| Theorem G (c), (d) | Σ n‖J_nF‖² = E‖∇F‖²; ∂ commutes with J_n | same dependency; `Proofs/Programs/Measurable/GaussStein.lean` `stein_multivariateGaussian` for the Stein step |
+| Theorem C5 | O(d)-invariant 4-tensors are spanned by the three pairings; the 3 × 3 inversion; Wick formula for four Gaussians | first fundamental theorem for O(d) is not in Mathlib to my knowledge; the algebra is `ring`/`decide`-size once it is |
+| §3, T = 2 | parity under k ↦ −k and q ↦ −q kills even score orders | small, measure-preserving involutions |
+
+## 9. Tie to the shipped engine
+
+- Verifies nothing shipped: master has no attention kernel path (`contract.py:385`, `softmax.py:237` refuse on
+  `cl-kappa-exact-a-2`). It is a specification for the givens' proposed `HEAD_CHAOS_CLOSURE` statement.
+- Replaces in that statement: the remainder ρ*^{M+2}√(E_rE_r') by Corollary R2's √(R_rR_r') with Theorem R's bracket on
+  the rows' tails; Theorem B's "remainder of order ρ*⁴" by the same with D_r; and the truncated value by §5's
+  resummed one, recorded as a second `Stated` (heuristic closure), since CLAUDE.md lets nothing unproved pass as
+  derived.
+- Inputs are single-row moments and exact coefficients; nothing is fitted or tuned.
+
+## 10. What blocks the rest, in order of value
+
+1. **Most valuable next lemma:** a two-sided bound for general pairs. Candidate: write T = c_eq·W + Δ and bound the
+   closure's error by ‖Δ‖ times the rows' Dirichlet tails (Theorem G(d) makes the first-order term in Δ a backward
+   operator at a product point). The closure's errors (≤ 2%, ≤ 0.3% with order 4) suggest the constant is small.
+2. Θ⁰, Θ¹ for QK-norm (the demos' attention), and the T = 32 size of the tails.
+3. Certified < 1% with RoPE: Φ_X''(1) (third softmax derivatives), or a bound on the leading-order chaos-5 form's
+   O(1/d) error so that it can enter Theorem R as a known order.
+4. Whether the spectrum's shape (mean order of the tail within 1–2 of its first order) persists at large T; if
+   so the two-moment bracket stays tight and no higher chaos array is ever needed.
