@@ -9,15 +9,15 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
-from tensor_engine.graph import Reduction
+from tensor_engine.graph import Graph, Reduction
 from tensor_engine.model_zoo import torch_models
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import Primitive
+from tensor_engine.primitives.base import POSITION, Primitive
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import norm
@@ -66,17 +66,6 @@ class Biased(nn.Module):
     def forward(self, x):
         x = self.conv1(x)
         return self.fc(F.relu(self.bn(x if self.between is None else self.between(x))).mean((2, 3)))
-
-
-class Unflattened(nn.Module):
-    """A linear with a bias whose outputs a view lays out over positions, then BatchNorm2d (a generator's head)."""
-    def __init__(self, width):
-        super().__init__()
-        self.lin, self.bn, self.fc = nn.Linear(16, width * 4), nn.BatchNorm2d(width), nn.Linear(width, 10)
-
-    def forward(self, x):
-        h = self.lin(x).view(x.shape[0], -1, 2, 2)
-        return self.fc(F.relu(self.bn(h)).mean((2, 3)))
 
 
 def _rows(batch):
@@ -275,6 +264,9 @@ CENTRED = {
     "batch_norm": (torch_models.CNN, (3, 8, 8), "BCHW", ("conv1", "conv2"), True),
     "unpadded_conv_between": (lambda w: Biased(w, between=nn.Conv2d(w, w, 1, bias=False)), (3, 8, 8), "BCHW",
                               ("conv1",), True),
+    "reflect_padded_conv_between": (
+        lambda w: Biased(w, between=nn.Conv2d(w, w, 3, padding=1, padding_mode="reflect", bias=False)), (3, 8, 8),
+        "BCHW", ("conv1",), True),
     "padded_conv_between": (lambda w: Biased(w, between=nn.Conv2d(w, w, 3, padding=1, bias=False)), (3, 8, 8),
                             "BCHW", ("conv1",), False),
     "group_norm": (lambda w: Biased(w, norm=lambda c: nn.GroupNorm(2, c)), (3, 8, 8), "BCHW", ("conv1",), False)}
@@ -283,8 +275,8 @@ CENTRED = {
 @pytest.mark.parametrize("case", CENTRED)
 def test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients(case):
     """Blind test P157 (cnn): a conv bias into training-mode BatchNorm, directly or through a map keeping a shift the
-    same at every position (an unpadded conv), is removed by the norm's one mean per channel: its gradient is
-    structurally zero, the executed fp64 one rounding residue, and the engine gives it no lr, eps or decay, stating
+    same at every position (an unpadded or reflect-padded conv), is removed by the norm's one mean per channel: its
+    gradient is structurally zero, its executed fp64 gradient is rounding residue, and the engine gives it no lr, eps or decay, stating
     why (not the norm's eps premise: centring is exact). The controls keep their coefficients: a zero-padded conv
     drops taps at the border, a GroupNorm mean spans several channels."""
     build, shape, layout, biases, cancelled = CENTRED[case]
@@ -304,8 +296,16 @@ def test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients(case):
             assert None not in (rule.lr, rule.eps, rule.weight_decay) and residue > 1e-3, (name, rule, residue)
 
 
-def test_a_bias_laid_out_over_positions_does_not_reach_batch_norm():
-    """The control `Reshape.invariance` guards (a view moving a linear's features, bias included, onto positions:
-    the bias then varies over them and survives BatchNorm) is refused by the frontend before any invariance reads it."""
-    with pytest.raises(FrontendError, match="channel axis is not its one feature axis"):
-        trace(Unflattened, lambda m: (torch.randn(2, 16),), (32, 64), {"x": "BF"})
+
+def test_a_regroup_onto_positions_stops_a_position_shift():
+    """`Reshape.invariance` passes a shift the same at every position through a feature regroup, not through one
+    laying features out over positions (the shift then varies over them, and a BatchNorm after it keeps it)."""
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W")
+    h.layout = ("batch", width)
+    plain, spatial = g.reshape(h, h.dims, "plain"), g.reshape(h, h.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
+    shift = frozenset({POSITION})
+    assert POSITION in of(plain.producer).invariance(plain.producer, shift, [frozenset()])[0]
+    assert POSITION not in of(spatial.producer).invariance(spatial.producer, shift, [frozenset()])[0]

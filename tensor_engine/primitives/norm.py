@@ -22,10 +22,10 @@ from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (ANY, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
-                   GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError, backward_sum,
-                   constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain, rescaled,
-                   unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+from .base import (ANY, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains,
+                   PositionMap, GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError,
+                   backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
+                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
