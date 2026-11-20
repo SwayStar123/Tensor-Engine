@@ -1,4 +1,4 @@
-"""Is a grouped weight's input change built through its own member's transpose? (`provenance.built_parts`.)
+"""Is a weight's input change built through its transpose, on the rows the build reaches (`provenance.built_parts`)?
 
 Per member j of a contraction use (weight W, input x), after T steps of training every parameter on one fixed batch,
 with dx = x_T - x_0 on that batch and W0_j the init member matrix, per position p (a routed member: only the positions
@@ -10,10 +10,12 @@ slope of r2 is 2 (propagation_gain(share) - propagation_gain(None)) on the axis 
 derivation the run uses. Null: the same r2 with W0_j replaced by an independent Gaussian of its scale (mean 1, slope 0).
 
     python -m experiments.built_share_members [--steps 1 4 16] [--ratios 1 2 4 8] [--seeds 0 1 2] [--lr 1e-3]
+    python -m experiments.built_share_members --cases "D sqrt heads" "D fused" --ratios 1 4 16
 """
 from __future__ import annotations
 
 import argparse
+from fractions import Fraction
 from pathlib import Path
 import sys
 import time
@@ -51,6 +53,25 @@ def latent_experts() -> Graph:
     return g
 
 
+def sqrt_heads(fused: bool = False) -> Graph:
+    """D: `projected_heads` with heads ~ width^1/2 (a fixed head_dim): the query projection's rows n^1/2 narrow below
+    its fan-in n, a contraction whose built term the stacked and the one-member readings tell apart (run at ratios
+    1 4 16, which keep the head count whole)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=Fraction(1, 2)), g.dim("head_dim")
+    merged = g.dim("merged", width=Fraction(1, 2))
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    z = g.linear(g.norm(h, "ln"), d, "W_v")
+    if fused:
+        q = g.act(g.linear(z, merged, "W_q"), "silu", "q")
+    else:
+        q = g.reshape(g.act(g.grouped(z, heads, head_dim, "W_q"), "silu", "q"), (merged,), "merge")
+    h = g.add(h, g.linear(q, d, "W_o"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
 VOCAB, WIDTH = 64, 32
 # name: (builder, base sizes, measured weight, axes)
 CASES = {
@@ -62,6 +83,10 @@ CASES = {
                                                         "head_dim": 8}, "W_q", ("width",)),
     "C private members": (M.private_members, {"vocab": VOCAB, "d_model": WIDTH, "members": 4, "f": WIDTH, "c": 8,
                                             "merged": 32}, "W", ("width",)),
+    "D sqrt heads": (sqrt_heads, {"vocab": VOCAB, "d_model": WIDTH, "merged": 32, "heads": 4, "head_dim": 8}, "W_q",
+                     ("width",)),
+    "D fused": (lambda: sqrt_heads(fused=True), {"vocab": VOCAB, "d_model": WIDTH, "merged": 32, "heads": 4,
+                                                 "head_dim": 8}, "W_q", ("width",)),
 }
 
 
