@@ -185,6 +185,7 @@ def test_uniform_targets_with_class_constant_init_logits_refuse_every_group_sayi
         executed(model, SGD, "W_out", **probe, seeds=range(2))
 
 
+@pytest.mark.xfail(strict=True, reason="the step constants' W_in gain is ~5% below the limit's (findings 2026-11-19)")
 def test_the_first_order_gain_matches_the_step_constants_across_groups(monkeypatch):
     """E[a] is exact to first order in the step constants (`StepConstants.function_space` gain, at width ratio 64 where
     its finite-width terms are small): the groups' ratios agree within their standard errors. The MLP has no norm

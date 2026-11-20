@@ -14,6 +14,10 @@ out at n = 32, σ² = 1, Adam (`tests/test_kappa_radial.py`):
   energy at finite n, which the limit drops (−28% at K = 64 with 32 step rows, −5% at K = 512; same at n = 8, 32, 128).
 - out.weight's executed b exceeds the limit's 1.5–2.1× at n = 32 (not b_⊥: z fixed); it closes with width.
 - A readout input moving off any sphere, not affine in c, now refuses κ (a norm-free MLP's hidden groups).
+- The step constants' first-order gain for W_in (two tanh layers below the readout, SGD) is ~5% below the limit's:
+  E[a]_W_in / E[a]_W_out = 0.0783 ± 0.0007 here, 0.0777 ± 0.0021 on master's estimator, against 0.0743. Master's
+  wider se hid it (1.6 se); #291's variance reduction shows 6 se. W_h agrees (1.061 ± 0.009 against 1.046). Open:
+  which step-constants reading (tanh statistics, independence) is off.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

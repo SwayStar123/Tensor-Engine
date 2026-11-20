@@ -33,7 +33,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `_perp` adds the readout's finite-K term b_⊥ (0 behind the final norm; the final gain's, dominant at the proxy).
     `_slices` returns views since #260, so the export's copies are gone; it stays blocked at Ĉ^L through O(1)-score
     attention and the delta rule. Open: the D in-span directions' finite-n energy (the gain's executed b reads
-    (K−1)/K, not (K−1−D)/K: findings 2026-11-19).
+    (K−1)/K, not (K−1−D)/K: findings 2026-11-19); the step constants' W_in gain ~5% below the limit's (same entry,
+    `test_the_first_order_gain_matches_the_step_constants_across_groups` xfail).
   - GDN / KDA: a delta layer's v and per-head decay are radial (`DeltaRule.radial_inputs`), so only q / k / β / a
     per-channel decay and what feeds them stay refused (the stream gradient through W_qᵀ reads E‖Jᵀg‖² ~ ε^-½ at order
     1). In the demos the radial groups' first step does not move the logits (a → 0, as dense's q / k / v), so no new
