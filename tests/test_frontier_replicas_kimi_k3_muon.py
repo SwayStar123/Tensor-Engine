@@ -12,6 +12,7 @@ F = Mono.of
 shared.define_tests(globals())
 
 
+@shared.reading("kimi_k3", "moonlight")
 def test_rms_matched_muon_does_not_transfer_across_width_on_its_own(replica_tier):
     """Moonlight / Kimi / DeepSeek's update-RMS matching (gamma sqrt(max(n, m)) NS(M)) pins the update's entries, so
     the engine's maximal-update lr for a hidden matrix goes as n^-1/2 (published: one width-independent lr)."""
