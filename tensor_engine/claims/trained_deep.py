@@ -25,7 +25,7 @@ AREA = "TrainedDeep"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw", "TensorEngine.Proofs.TrainedDeep.Model",
                                  "TensorEngine.Proofs.TrainedDeep.Uniform",
                                  "TensorEngine.Proofs.TrainedDeep.Witness6")
-AXIOM_IMPORTS = ("TensorEngine.Proofs.TrainedDeep.Flow", "TensorEngine.Proofs.TrainedDeep.GaussShift",
+AXIOM_IMPORTS = ("TensorEngine.Proofs.TrainedDeep.GaussShift",
                  "TensorEngine.Proofs.TrainedDeep.BallHolder")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
