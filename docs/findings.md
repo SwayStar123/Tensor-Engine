@@ -12,6 +12,13 @@ SOAP's and Shampoo's flat U Vᵀ reading holds only while the gradient stays dia
 (SOAP) the eps sits above eigh's roundoff, which grows with the rank (an undetermined width crossover); the noisy
 regime is not derived. Sign(M) of a fixed term count has Θ(1) stable rank, so AdaMuon reads the gradient's rank (a
 fixed count at the rank-one cap, unlike Muon's flat fixed rank), its flat window's width undetermined ([log](findings_log.md#2026-11-19--soaps-flat-reading-needs-a-diagonal-gradient-above-eighs-roundoff-signm-of-fixed-terms-is-rank-θ1)).
+A depth stack's zero-query read is its state over n: zero-query Block AttnRes and pre-norm share the L ≫ L* rule. The depth
+factor is the finite-depth law Q(L)^-1/2, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation (`depth_factors`), at a ρ_T
+asserted on the target run: the Gram ratio of the accumulated writes (init writes included) at the tuning horizon,
+drifting as ρ_0 (L/L_0)^-g (asymptotic exponent max(½, 1 − g/2)), each unit's write norm depth-free. It rests on the
+depth-free stream makeup, an unproved premise with a known counterexample class (solvable single-read models); without
+it the factor is undetermined. α = 1 is its L ≫ L* limit at g = 0; ρ_T = 0 gives L^-1/2. The push's per-step summed
+change has no executed check yet (todo O7b) ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
@@ -422,12 +429,13 @@ before they are relied on.
     can attain one, and value-preserving primitive rules carry established bounds without changing them.
   - Conformance holds for the MLP (within 0.15 over 16x width; Adam / SGD / Muon), the modern transformer along width
     and depth, and attention's sequence-length gradients.
-  - Every frontier primitive has a conformance case. AttnRes depth changes are whitelisted; its later-step behavior is
-    uncalibrated and its detector has no measured power control, so the optimizer-dependent interpretation and earlier
-    raw counts are not current beliefs.
-  - A depth stack's gradients are read at its earliest entries' (embedding, block 1): L^0 at init, measured flat;
-    entries below the first and random queries are stated, not derived (findings log 2026-11-15 'A depth stack's
-    gradients'). Open: a push with no parameter upstream does not state entries below the first.
+  - Every frontier primitive has a conformance case. A depth stack is read as its state (start + entries, a residual
+    stream with factor 1; a zero-query read is that over n): Block AttnRes takes its pre-norm twin's coefficients, and
+    its depth case passes with only the executor's entries-for-state deviation; its push's summed change is unseen
+    there (the embedding's change hides it). A norm after each read cancels the read's 1/l, so every entry, the earliest
+    included, gets the representative's gradient (L^0 at init, measured flat); #287's earliest-entry reading applies
+    only to reads whose scale the loss sees (stated, `EARLY_READS`). Random queries are stated (`RANDOM_QUERY`).
+    Findings log 2026-11-19.
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
@@ -664,6 +672,9 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The depth factor is the finite-depth law Q(L)^-1/2 at a run-stated rho](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)
+- [The depth exponent is selected by the blocks' common share: a stated family, a finite-depth crossover](findings_log.md#2026-11-19--the-depth-exponent-is-selected-by-the-blocks-common-share-a-stated-family-a-finite-depth-crossover)
+- [A depth stack is a residual stream read over n: Block AttnRes takes its pre-norm twin's depth rule](findings_log.md#2026-11-19--a-depth-stack-is-a-residual-stream-read-over-n-block-attnres-takes-its-pre-norm-twins-depth-rule)
 - [The finite-K readout term b_⊥: zero behind the final norm, the gain's κ; the in-span share is missing](findings_log.md#2026-11-19--the-finite-k-readout-term-b_-zero-behind-the-final-norm-the-gains-κ-the-in-span-share-is-missing)
 - [A broadcast stack's change rule over-read its built term by G^1/2](findings_log.md#2026-11-19--a-broadcast-stacks-change-rule-over-read-its-built-term-by-g12)
 - [SOAP's flat reading needs a diagonal gradient above eigh's roundoff; Sign(M) of fixed terms is rank Θ(1)](findings_log.md#2026-11-19--soaps-flat-reading-needs-a-diagonal-gradient-above-eighs-roundoff-signm-of-fixed-terms-is-rank-θ1)

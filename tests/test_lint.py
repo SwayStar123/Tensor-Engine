@@ -12,8 +12,7 @@ from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
 from tensor_engine.assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence
-from tensor_engine.claims import (DEPTHMIX_UNIFORM_WEIGHTS, HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA,
-                                  RESIDUAL_DEPTH_BOUND)
+from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA, RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.findings import KINDS
 from tensor_engine.model_zoo.models import completep_transformer, deep_transformer, gpt, mlp, prenorm_mlp_stack
@@ -64,10 +63,11 @@ BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUM
 ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, or "
               "depth-tied blocks' near-identical ones, stated)")
 EPS = f" (resting on: {NORM_EPS_DOMINANCE.name}, {NORM_EPS_DOMINANCE_BEYOND_SAMPLE.name})"
+MOVES = linting.SCOPES[STREAM]       # the stream direction's note
 DEEP_TRANSFORMER_GAUGES = [         # (parameters, reason); `test_deep_transformer_directions_hold_on_the_executed_model`
     (("W_down", "W_o", "W_v", "embed", "ln_attn"),
      "the loss is invariant to 3 independent rescalings: (1) W_o by c^-1, W_v by c [in each layer]; (2) W_v by c^-1, "
-     "ln_attn by c [in each layer]; (3) W_down by c, W_o by c, embed by c [moves the stream]" + EPS),
+     "ln_attn by c [in each layer]; (3) W_down by c, W_o by c, embed by c" + MOVES + EPS),
     (("W_k",), "the loss is invariant to rescaling W_k by c [in each layer]" + EPS),
     (("W_q",), "the loss is invariant to rescaling W_q by c [in each layer]" + EPS),
     (("W_up", "ln_mlp"), "the loss is invariant to rescaling W_up by c^-1, ln_mlp by c [in each layer]"),
@@ -315,30 +315,15 @@ def test_tied_hyper_residual_blocks_fading_with_depth():
                              f"L^(-1/2) per step ({BOUND}): L^(-1/2) of the trained stream, vanishing on the ray depth=1")
 
 
-PUSH_INIT = "no sum: each entry its own slot of the stack, the forward rule"
-
-
-@pytest.mark.parametrize("branch_scale", [ONE, None, Mono.of(depth=-1)])
-def test_depth_push_share_is_one_entrys_at_every_depth(branch_scale):
-    """A push writes its block's sum into its own slot of the stack: at init no sum, per step the uniform mixture's
-    change with each entry 1/n, summed coherently over the n blocks, so one entry's change. Its depth exponents
-    cancel: a push cannot fade with depth by structure, only when its entry is below the stack's scale."""
-    graph = attnres_graph(branch_scale=branch_scale)
-    derivation = derive_for(graph, ADAM)
-    op = graph.tensors["push"].producer
-    share = of(op).depth_share(op, derivation)
-    assert (share.init, share.init_reading) == (share.each, PUSH_INIT)
-    assert share.each == derivation.forward["sum_mlp1"] and share.change == share.each_change == derivation.delta["sum_mlp1"]
-
-
 def _expected_share(op, derivation, how):
     """(each, each_change, init, change) of a stream update's blocks from its claims, with the shared channel's depth sum
     read as ``how``, independently of the rules' evaluation: one block's write and its change, then summed over depth."""
     forward, delta = derivation.forward, derivation.delta
     stream, depth = forward[op.inputs[0].name], Mono.of(depth=1)
     gain = aligned_gain(depth, how)
-    factor = None if not op.has_factor else derivation.factors[op.output.name] if op.factor is None else op.factor
-    if op.kind == "residual":
+    factor = (Mono() if op.kind == "depth_push" else None if not op.has_factor else
+              derivation.factors[op.output.name] if op.factor is None else op.factor)
+    if op.kind in ("residual", "depth_push"):     # a push adds its entry to the stack's state as a residual's branch
         branch = op.inputs[1].name
         each_change = factor + delta[branch]
         (gap,) = RESIDUAL_DEPTH_BOUND.exponent(factor=factor, depth=depth, branch=forward[branch], stream=stream)
@@ -350,9 +335,7 @@ def _expected_share(op, derivation, how):
         (gap,) = HYPER_DEPTH_BOUND.exponent(factor=factor, depth=depth, write=forward[write], branch=forward[branch],
                                             stream=stream)
         return factor + forward[write] + forward[branch], each_change, gap + stream, each_change + gain
-    entry = op.inputs[1].name
-    (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=depth)
-    return forward[entry], delta[entry], forward[entry], delta[entry] + weight + gain
+    raise ValueError(f"{op.kind}: not a stream update")
 
 
 @pytest.mark.parametrize("how", ["aligned", "independent"])
@@ -378,14 +361,14 @@ def test_depth_push_blocks_kept_in_the_stack(branch_scale):
 
 
 def test_depth_push_blocks_fading_below_the_stack():
-    """Every sublayer at a fixed L^-1 (as if the stack summed its entries): each pushed entry is L^-1 of the stack's
-    scale, the embedding's, at init and per step: the blocks fade, with the push's own fix (it has no factor)."""
-    (found,) = _fading(attnres_graph(branch_scale=Mono.of(depth=-1)))
+    """Every sublayer at a fixed L^-3/2: each pushed entry is L^-3/2 of the stack's scale, the embedding's, at init and
+    per step, summed over the L blocks as a residual's branches (L^-1 at init, L^-1/2 per step): the blocks fade, with
+    the push's own fix (it has no factor)."""
+    (found,) = _fading(attnres_graph(branch_scale=L32))
     assert found.reason == "the L blocks of depth_push 'push' (writing 'sum_mlp1') vanish from the trained stream 'stack'"
-    assert found.scaling == (f"per block L^-1 of the stream at init and 1 per step; summed over the L blocks L^-1 at "
-                             f"init ({PUSH_INIT}) and 1 per step (the uniform mixture's change, each entry 1/n summed "
-                             "coherently, claims.DEPTHMIX_UNIFORM_WEIGHTS and claims.RESIDUAL_DEPTH_SUMS (2)): L^-1 "
-                             "of the trained stream, vanishing on the ray depth=1")
+    assert found.scaling == (f"per block L^(-3/2) of the stream at init and L^(-3/2) per step; summed over the L "
+                             f"blocks L^-1 at init ({CLT}) and L^(-1/2) per step ({BOUND}): L^(-1/2) of the trained "
+                             "stream, vanishing on the ray depth=1")
     assert found.fix == ("nothing in depth_push 'push' scales its writes: keep what it writes at the stream's scale "
                          "(let the engine derive the multipliers upstream of it, scale=None)")
 

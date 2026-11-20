@@ -78,11 +78,11 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
-from .assumptions import (AUXILIARY_SELECTOR_OBJECTIVE, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE,
-                          DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION,
-                          GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR,
-                          INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE,
-                          NORM_EPS_DOMINANCE,
+from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, CROSSED_FAN_INITS,
+                          DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT,
+                          EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT,
+                          GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, INPUT_PROPORTIONAL_UPDATE,
+                          LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE, TRAINED_DEPTH_COHERENCE,
                           PEAK_STEP_ONSET, RETRACTED_UPDATE_OPERATOR, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided,
                           Decision, ExactRank, GradientScale,
@@ -7097,6 +7097,9 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     growing = _growing_updates(graph)
     if any(change[op.output][Channel.PROP] is not None for op in growing):
         stated.append(DEPTH_COHERENCE)
+    if any(term is not None for op in growing for term in change[op.output].values()):     # the stream changes
+        stated.append(TRAINED_DEPTH_COHERENCE if assumptions.depth_coherence == Coherence.ALIGNED
+                      else ASSERTED_DEPTH_COHERENCE)
     grown = [op for op in growing if change[op.output][Channel.PROP_GROWN] is not None]
     if grown:
         stated.append(GROWN_MAP_NEAR_IDENTITY)
@@ -8103,9 +8106,9 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep; the
     tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none; the edges ``drop`` (id(op), input
     index) pass none (`_attained_by_order`). Also returns, by history stream start, what each of its reads sends it
-    per copy with its sum's gains (`_earliest`)."""
+    per copy (`_earliest`)."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
-    reads: dict[Op, list] = {}                   # history stream start -> (gradient per copy, gains) of its reads
+    reads: dict[Op, list] = {}                   # history stream start -> its reads' gradients per copy
     parts: dict[tuple, list[Mono]] = {}           # (tensor, axis) -> centered contributions
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
     seeded = seeds is not None
@@ -8150,7 +8153,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             gains, start = repeated.get((id(op), i), (None, None))
             contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
             if start is not None:
-                reads.setdefault(start, []).append((gx, gains))
+                reads.setdefault(start, []).append(gx)
             for a, cx in cxs[i].items():
                 if cx is not None:
                     parts.setdefault((t, a), []).extend([cx] if gains is None else [cx + gain for gain in gains])
@@ -8166,6 +8169,18 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
 def keeps_history(start: Op) -> bool:
     """Whether the stream ``start`` starts keeps every block's writes as entries (`Primitive.earliest_gradient`)."""
     return primitives.of(start).earliest_gradient(start, ONE, []) is not None
+
+
+def profiled_reads(graph: Graph) -> frozenset[str]:
+    """The outputs of the ops reading a depth stack (`keeps_history`) whose scale the loss sees (no normaliser after
+    them: `onset.loss_scale_invariant`). A read at block l is the stack's state over l; only there does its 1/l reach
+    the loss, so that the early blocks' reads send the early entries more than the representative read
+    (`depth_stack.EARLY_READS`)."""
+    from .onset import loss_scale_invariant        # cycle: onset imports solve
+    invariant = loss_scale_invariant(graph)
+    return frozenset(op.output.name for op in graph.ops if not _in_stream(op) and op.output.name not in invariant
+                     and any(t.producer is not None and _in_stream(t.producer)
+                             and keeps_history(graph.stream_of(t).producer) for t in op.inputs))
 
 
 def _earliest(streams: dict, reads: dict) -> dict:
@@ -8189,18 +8204,22 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     """(id(op), input index) -> the gain terms of the sum over blocks, for every input of an op in a stream's block
     (`roles.blocks`) that every copy of the block reads: a tensor computed outside the block that is not part of a
     stream, or the stream itself when its start keeps every block's writes as entries that every later block reads
-    (`keeps_history`, a depth stack) and the op reads it (is not a stream op), paired with that start (else
+    (`keeps_history`, a depth stack) and the op reads it (is not a stream op), paired with that start where the loss
+    sees the read's scale (`profiled_reads`: the read's 1/l at block l reaches it, `Primitive.earliest_gradient`; else
     None). The executor runs the block once per layer, every copy reading the same tensor (or entry), so its gradient
     sums the copies' contributions (the multivariate chain rule). The sum's coherence is that of the copies' backward
-    signals: independent at init (``gradient_scale`` "init": each block's own random weights), else read coherently:
-    the grown parts carry the stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`).
-    Any other stream tensor is left out: a stream op's output stands for the stream at one typical layer, read once per
-    layer."""
+    signals: independent at init (``gradient_scale`` "init": each block's own random weights), else that of their grown
+    parts, which carry the stream's gradient (the init parts do not, an upper bound): the transpose of the grown maps
+    acting on a change, so read as the forward reads those ("prop_grown", `rules.depth_coherence`). Any other stream
+    tensor is left out: a stream op's output stands for the stream at one typical layer, read once per layer."""
     from .roles import blocks
-    how = Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else Coherence.ALIGNED
+    profiled = profiled_reads(graph)
     out: dict[tuple[int, int], tuple[list, Op | None]] = {}
     for block in blocks(graph).values():
         start = block.stream.producer
+        hows = {rules.depth_coherence(rules.Channel.PROP_GROWN, op, a) for op in block.updates}   # aligned if tied
+        how = (Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else
+               Coherence.ALIGNED if Coherence.ALIGNED in hows else hows.pop())
         gains = rules.sum_gains(primitives.of(start).stream_depth(start), how)
         history = keeps_history(start)
         inside = {op.output for op in block.ops}
@@ -8209,7 +8228,7 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
                 if t.producer is not None and _in_stream(t.producer):
                     if not history or _in_stream(op) or graph.stream_of(t) is not block.stream:
                         continue
-                    out[(id(op), i)] = (gains, start)
+                    out[(id(op), i)] = (gains, start if op.output.name in profiled else None)
                 elif t not in inside:
                     out[(id(op), i)] = (gains, None)
     return out

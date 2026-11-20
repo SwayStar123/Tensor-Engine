@@ -45,7 +45,10 @@ What the engine assumes (modelling choices are `Assumptions` fields; the stated 
    Backpropagation builds such changes along the weight's rows, so a weight is sized for that coherent action, not
    only for its variance at init (`Assumptions.propagation`).
 4. **Every update moves its output by Θ(1), and each of L residual blocks by Θ(1/L).** The blocks' own updates add
-   coherently over depth (`depth coherence policy`).
+   coherently over depth (`trained depth coherence`): the L ≫ L* limit. At a run's asserted horizon write coherence
+   ρ_T (the accumulated writes' Gram ratio) the factor is Q(L)^-½, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation
+   (`depth_factors`; it replaces the depth part of a transfer). It rests on a depth-free stream makeup, an unproved
+   premise; without it the factor is undetermined.
 5. **How a step's size follows the gradient belongs to the optimizer** (`calculus.py`): linear for SGD, scale-free
    for Adam, Lion and Muon.
 

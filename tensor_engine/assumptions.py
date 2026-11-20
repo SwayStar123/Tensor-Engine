@@ -906,9 +906,25 @@ DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Untied PROP is read independently over depth: assumes a depth-uniform init-map prefix bound (HDEPTH) and each "
     "block's branch orthogonal to its incoming stream at init (HORTH); a sign-flip symmetric init map given history "
-    "gives both.",
+    "gives both. The changes the blocks' updates build are summed as `trained depth coherence` states.",
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
+
+TRAINED_DEPTH_COHERENCE = Stated(
+    "trained depth coherence",
+    "For each residual stream, at the tuning horizon T, the blocks' accumulated writes U_l (each depth unit's whole "
+    "write, init writes included, in the stream metric before the final norm) have a Gram ratio rho_T (Q_T = "
+    "sum_l ||U_l||^2 (1 + (L - 1) rho_T)) bounded below uniformly in L. Then L of them add as L and alpha + gamma = 1 "
+    "(alpha = 1 at gamma = 0), the gradients their transposed grown maps carry back alike; the coherent sum is also a "
+    "proven upper bound whatever rho_T (claims.RESIDUAL_DEPTH_SUMS (2)). This is the L >> L* asymptote, "
+    "L* = (1 - rho_T) / rho_T, which init, graph and optimizer do not determine; at a run-asserted rho_T the "
+    "finite-depth factor is `depth_law`'s. A per-step coherence of the updates is a different quantity.")
+
+ASSERTED_DEPTH_COHERENCE = Stated(
+    "asserted depth coherence",
+    "The user asserts the blocks' update-built changes add over depth as `Assumptions.depth_coherence` reads them "
+    "(independent, or a Gram ratio ~ L^-beta: L of them add as L^(1 - beta/2)) in place of `trained depth "
+    "coherence`; the coherent sum's proven upper bound no longer covers the reading.")
 
 GROWN_MAP_ATTAINMENT = Stated(
     "grown-map attainment",
@@ -923,8 +939,9 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "Gronwall is not formalised), and does not supply it (an exact consensus mix still compounds (1 + a)^L). The engine "
     "checks only a block's tested change against L^-1, which does not bound the sandwiched gate term W2^0 (D - D0) "
     "W1^0, the init factors or each update's operator (`grown update operator`); claims.GROWN_STEP_CERTIFICATE's "
-    "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. An update without the applied check states "
-    "`grown response unchecked`.",
+    "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. Under a user-asserted fractional depth "
+    "coherence the per-block deviation is L^-(1 - beta/2), outside the claim, and the check is not applied. An update "
+    "without the applied check states `grown response unchecked`.",
     consequence=("forced_response_near_identity",),
     special_cases=("grown_depth_certificate", "grown_step_certificate", "grown_block_jacobian"),
 )
@@ -1997,6 +2014,10 @@ class Assumptions:
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
         then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
         docs/findings.md for measured values.
+    depth_coherence: how the blocks' update-built per-step changes add over the L blocks of a stream, the derivation's
+        per-step sum standing for the horizon writes' Gram sum (`DEPTH_COHERENCE`): ALIGNED (default: a Gram ratio
+        bounded below, `TRAINED_DEPTH_COHERENCE`, L terms add as L), or a user-stated beta in [0, 1] (a Gram ratio
+        ~ L^-beta: the sum is L^(1 - beta/2); 1 is INDEPENDENT).
     capture_joint_law: whether data-dependent weighted selections and products satisfy
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono, or the rank itself
@@ -2083,6 +2104,7 @@ class Assumptions:
     activation_alignment: Coherence = field(default=Coherence.ALIGNED, metadata=UNNAMED)
     gradient_scale: GradientScale = field(default=GradientScale.TRAINING, metadata=UNNAMED)
     value_independence: Beta = field(default=Beta("1"), metadata=UNNAMED)
+    depth_coherence: Coherence | Beta = field(default=Coherence.ALIGNED, metadata=UNNAMED)
     capture_joint_law: JointLaw = field(default=JointLaw.UNKNOWN, metadata=UNNAMED)
     update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = field(default=(), metadata={"names": "param"})
     fraction_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
@@ -2116,6 +2138,8 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
+        how = _unit(coherence(self.depth_coherence), "depth_coherence")       # beta 0 / 1 are aligned / independent
+        put("depth_coherence", {Beta("0"): Coherence.ALIGNED, Beta("1"): Coherence.INDEPENDENT}.get(how, how))
         for named in name_fields():
             if len(named.path) == 1 and getattr(self, named.path[0]) is not None:
                 put(named.path[0], tuple(getattr(self, named.path[0])))

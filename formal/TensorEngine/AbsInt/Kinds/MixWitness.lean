@@ -64,7 +64,7 @@ theorem pool_witness (asm : String → Prop) :
 
 /-- The depth read witness node: `Ops.depthRead` (the shipped eps 10⁻¹²) at `⌈N⌉` positions of one stack
     entry and one partial sum of one feature, by the query 1; no pseudo-query scale
-    (`p = some ⟨none, none, none⟩`: the coherent branch). -/
+    (`p = some ⟨none, none, none⟩`: the zero-query branch). -/
 noncomputable def depthReadWitness : Node WΩ :=
   { op := ⟨{ kind := "depth_read", stackDepth := some Exp.one, inputSizes := [Mlp2.width 1, Mlp2.width 1] },
       [0, 1], some ⟨none, none, none⟩, {}⟩

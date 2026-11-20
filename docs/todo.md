@@ -97,8 +97,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     delta rule's ε-dominated position-0 rows (`cl-kappa-variance`); (c) b_h's recursion (P77, gpt-6-pro).
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
-    arch seeds not hunted; no null on random graphs; the under band 0.24 is set by `depth_push` / `depth_stack`
-    (unexplained excess along depth). Engine defects hit: `validate._checks` crashes on a dead parameter; a
+    arch seeds not hunted; no null on random graphs; the under band 0.24 was set by `depth_push` / `depth_stack`
+    (excess along depth under the old mixture-unit rule): recalibrate under the state reading. Engine defects hit: `validate._checks` crashes on a dead parameter; a
     fixed-position `contract` into a `residual` crashes the executor; a live broadcast bias refuses (ops seed 55).
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251; the cap
@@ -121,6 +121,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise the most-read ones, each tied to the shipped rule. R3 (TP master theorems)
     resumes after.
+  - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
+    the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
+    check in `residual` / `hyper_residual` (mHC-gated lead); an executed check of the push's summed per-step change
+    (the AttnRes conformance case cannot see it); AbsInt `depth_read_state`; why the derived gauge degenerates the
+    AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); the early blocks'
+    forward under a read whose scale the loss sees (`EARLY_READS`).
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:
@@ -745,7 +751,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 ## Open questions (not tasks yet)
 
 Grown-map near identity (findings 2026-11-10): Bai–Yin / sign-operator asymptotics, init factors and the sandwiched
-gate term on one event over depths, and an L⁻¹ check for depth_push (`grown response unchecked`). Matrix optimizers
+gate term on one event over depths. Matrix optimizers
 (findings 2026-11-19): SOAP's noisy full-rank regime (Adam in a fixed rotation) as a derived reading; the spectrum of
 sgn(zᵀDw) for geometric lags, which would place AdaMuon's flat-window crossover; Lean: the k = 2 kernel identity in
 Abel form, SOAP's step one at any rank, the stale-basis algebra, the kernel lower bound, its spectrum at ℓ = 1 and
@@ -754,6 +760,11 @@ inputs) carry rank-one exponents with `SIGN_TERM_COUNT`'s flat window stated but
 Shampoo at e_left + e_right = 1/2 has no roundoff control on a rank-deficient or float32 gradient; the roundoff floor's
 crossover reads eps / s_typ, not eps / ||G||_op (they differ off a flat spectrum); blocked SOAP's floor reads the whole
 fans (over-stated); AdaMuon "auto" refuses a count growing below the fans (was "full").
+Measured at the grown-map operator (executed ||ΔW||_R over μ N^gain, #350): AdaMuon at one use per step, step 2,
+1.02 / 2.10 / 4.08 at n = 64 / 256 / 1024 (∝ √N, as `SIGN_TERM_COUNT` reads two terms; undeclared counts still read
+"full"; 0.35–0.39 by step 5; step 1, 1.6 / 3.2 / 6.4, is the stated `sign_rank_one_step` lift); SOAP at a full-rank
+batch (B = n), 1.05 / 1.30 / 2.05 at n = 128 / 512 / 2048 (cause open; a Marchenko–Pastur gradient spectrum is not
+flat, the noisy regime `EIGENBASIS_DIAGONAL_GRADIENT` excludes).
 
 Nonlinear lr transfer, HDiT merge / split and four-axis transfer, the CNN lr grid, Proposition 4, unbriefed moonshot
 follow-ups. → `research/open_questions.md`
