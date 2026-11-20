@@ -224,7 +224,8 @@ class Keymask(Primitive):
         "keymask", forward=claim("KEYMASK_RESTRICTION", x=X), delta=present("KEYMASK_RESTRICTION", x=DX),
         backward=(claim("KEYMASK_RESTRICTION", x=G),))
     claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS",       # its builder reads
-                                  "ROUTED_EFFECTIVE_POSITIONS")                               # the counts
+                                  "ROUTED_EFFECTIVE_POSITIONS",                               # the counts
+                                  "CONVEX_COMBINATION_DIAMETER")      # its re-selection bound (`post_solve_premises`)
 
     def visible_keys(self, op):
         return self.pair_restriction(op)

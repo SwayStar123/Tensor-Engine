@@ -3375,8 +3375,8 @@ def _decide_product_scales(d: Derivation) -> None:
 
 def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:
     """The descriptor's evidence on its grown maps (`_grown_maps`), whose readings cover the transform's step only.
-    Flat readings retain rank and spectrum premises unless a primitive's history-wide operator bound alone proves
-    the tested ceiling; entry exponents do not certify the executed history. Each use's reading is a premise of its
+    Flat readings below the Frobenius ceiling (`_at_ceiling`) retain rank and spectrum premises unless a primitive's
+    history-wide operator bound alone proves the tested gain; entry exponents do not certify the executed history. Each use's reading is a premise of its
     parameter (`param_stated`, so `Rule.assumes`). The executed step's other parts are stated: decoupled decay
     wherever the engine derives one (`Assignment.weight_decay`: no fixed radius), sized by the init (lr wd = Theta(1)),
     not the update, so no update ceiling bounds it; a constraint's retraction unless the Frobenius ceiling
@@ -3393,7 +3393,7 @@ def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:
         rank = rules.update_rank(op, d.assumptions)
         gain = mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rank))
         raw = manifold is None or manifold.step == ManifoldStep.RAW
-        if how == transform.structure == Structure.FLAT:
+        if how == transform.structure == Structure.FLAT and not _at_ceiling(fi, fo, how, rank):
             spectrum = tuple(s for s in transform.assumes if s.gradient_rank)     # what its entry rule rests on
             bound = transform.operator_bound(fi, fo)
             # The bound covers the transform at the stored entry rule's lr, not a manifold's normalized step.
@@ -3439,7 +3439,9 @@ def _auxiliary_loss_premises(d: Derivation) -> None:
     for t in d.graph.loss_inputs:
         if t in d.graph.return_inputs:
             continue
-        count, keys = loss_key_count(t)
+        if (found := loss_key_count(t)) is None:      # not a selector over keys (e.g. class logits)
+            continue
+        count, keys = found
         if isinstance(count, Dim):
             count = count.extent
         if count == 1:
@@ -7059,8 +7061,9 @@ def _grown_starts_off(streams: tuple[str, ...]) -> Stated:
 def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> list[tuple[Op, tuple[Stated, ...] | None]]:
     """The trained matrix uses in a growing stream's branches whose grown part acts on a propagated stream change (the
     maps `GROWN_MAP_NEAR_IDENTITY` is about), each with its update operator's reading (`rules.grown_operator`). A flat
-    reading rests on its counted rank (`calculus.flat_rank_premise`) and the descriptor's spectrum premises
-    (`_descriptor_operators`)."""
+    reading below the Frobenius ceiling fan_in rests on its counted rank (`calculus.flat_rank_premise`) and the
+    descriptor's spectrum premises (`_descriptor_operators`); at the ceiling (claims.NORMALIZED_UPDATE_OPERATOR: any
+    normalised step, any rank) on nothing."""
     from .primitives.linear import read_fans
     branches = [t for op in _growing_updates(graph) if change[op.output][Channel.PROP_GROWN] is not None
                 for t in op.inputs[1:]]
@@ -7070,12 +7073,18 @@ def _grown_maps(graph: Graph, a: Assumptions, change: dict[Tensor, dict]) -> lis
         if (op.param is None or not op.param.trainable or not op.param.is_matrix or not primitives.of(op).applies_matrix
                 or x not in change or change[x][Channel.PROP] is None and change[x][Channel.PROP_GROWN] is None):
             continue
-        how = rules.param_structure(op, a)
-        reading = rules.grown_operator(*read_fans(op), how)
-        if reading == () and how == Structure.FLAT:
-            reading = _flat_rank_reading(graph, op, rules.update_rank(op, a))
+        (fi, fo), how, rank = read_fans(op), rules.param_structure(op, a), rules.update_rank(op, a)
+        reading = rules.grown_operator(fi, fo, how)
+        if reading == () and how == Structure.FLAT and not _at_ceiling(fi, fo, how, rank):
+            reading = _flat_rank_reading(graph, op, rank)
         out.append((op, reading))
     return out
+
+
+def _at_ceiling(fi: Mono, fo: Mono, how, rank) -> bool:
+    """Whether a use's tested gain (P_eff = fan_in) reaches the Frobenius ceiling fan_in, which bounds every normalised
+    step's RMS operator norm (claims.NORMALIZED_UPDATE_OPERATOR)."""
+    return fi.le(mono_max(rules.update_gains(fi, fo, how, positions=fi, rank=rank)))
 
 
 def _flat_rank_reading(graph: Graph, op: Op, rank) -> tuple[Stated, ...]:

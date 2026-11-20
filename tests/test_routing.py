@@ -3152,15 +3152,16 @@ def test_refused_rescaled_members_count_failed_and_unchecked_in_the_reach_tool()
     """`test_routed_members_stepped_by_the_whole_step_are_refused`'s rescaled members: recorded `rescaled routed
     update` FAILED, which the reach tool counts once more unchecked than the same derivation without that record."""
     from dataclasses import replace
-    from tensor_engine.assumptions import RESCALED_ROUTED_UPDATE, Decision
+    from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE, RESCALED_ROUTED_UPDATE
     from tools import assumption_reach as reach
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     graph.freeze("embed", "ln", "W_router", "W_shared_up", "W_shared_down")
     optimizer = _rescaled_sign()
     d = derive_for(graph.along({"experts": Fraction(1)}, axis="t"), optimizer, INIT)
     rules_list = [parameterize(d, optimizer)]
-    (failed,) = [o for o in d.decided if o.outcome is Decision.FAILED]
-    assert failed.name == RESCALED_ROUTED_UPDATE.name and RESCALED_ROUTED_UPDATE not in d.stated
+    (failed,) = [o for o in d.decided if o.name == RESCALED_ROUTED_UPDATE.name]
+    assert failed.outcome is Decision.FAILED and RESCALED_ROUTED_UPDATE not in d.stated
+    assert not any(o.name == AUXILIARY_SELECTOR_OBJECTIVE.name for o in d.decided)     # class logits: no selector
     counted = reach.counts(reach.assess(d, rules_list, "grid:routed", {}))
     without = reach.counts(reach.assess(replace(d, decided=tuple(o for o in d.decided if o is not failed)),
                                         rules_list, "grid:routed", {}))
@@ -3244,19 +3245,19 @@ def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
         _fixed_k_growing_experts(RANK_ONE_STEPS[step])
 
 
-def test_auto_muon_refuses_the_unsplit_router_at_16_fixed_positions():
+def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions():
     """A growing expert count with 16 fixed positions per step: the router reads a fixed rank above one, a flat Muon
-    update, and its unsplit update has no derived coefficients (master read it "one", aligned, and derived them)."""
+    update (master read it "one", aligned) whose use carries the selection, so its update is read on the selected
+    rows (`POLAR_ROUTER_ROWS`, #336), not refused as unsplit."""
     from tensor_engine.assumptions import UNSPLIT_ROUTER_UPDATE
     from tensor_engine.validate import at_measurement
 
     graph = at_measurement(_growing_experts_router(), {**MOE_BASE, "experts": 16}, {}, batch=1, seq=16)
     optimizer = MUON.with_settings(rank="auto")
     d = derive_for(graph, optimizer, INIT)
-    assert [o.outcome for o in d.decided if o.name == UNSPLIT_ROUTER_UPDATE.name] == [Decision.FAILED]
-    assert UNSPLIT_ROUTER_UPDATE not in d.stated
-    assert [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
-        ("W_router",)]
+    assert POLAR_ROUTER_ROWS in d.stated
+    assert not any(o.name == UNSPLIT_ROUTER_UPDATE.name for o in d.decided)
+    assert not any(isinstance(i, NotDerived) and "upstream of its scores" in i for i in d.issues)
     r = d.params["W_router"]
     reading = optimizer.rank_reading(r.param, r.geometry)
     assert (reading.rank, reading.base) == (ExactRank(ONE), 16)
