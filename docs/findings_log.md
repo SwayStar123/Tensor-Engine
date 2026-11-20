@@ -15,6 +15,10 @@ fan_in / (k^2 out). Kept #353's reading and, of #325, only what holds without th
   (`GROWN_WHOLE_READ`); that backward past the scale cap reads every use at the bound.
 - `NESTED_SHARE` covers any contraction a built part passes; `private_members` (grid) and the stacked-vs-fused test
   under SGD too.
+- **Coefficients moved** (goldens, on cl-train-v42). `moe` / `moe_unnormalized` W_router (every optimizer): init
+  n^-1 (held: the coupled derivation's shares oscillated) -> min(experts^1/2 granularity^1/2 n^-1, n^-1/2), the
+  crossed-fan maximum v42 stated as unattained; its share over the W0-only whole settles. Along width alone n^-1
+  (P156 DIFF 3's). V4.1 replica (Adam, its own optimizer, head-wise): no rule moves.
 - **Negative control** (`cl-moe-negctl`, the seed restored): the stacked-vs-fused test fails on crossed fans, stacked
   wq_b at share groups^-1/2 rank^1/2 n^-1/2 against the fused whole (Adam and SGD).
 - **Executed** (`experiments/built_share_members.py` case E, heads ~ n^1/2, a stacked contraction, 3 seeds, ratios
