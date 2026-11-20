@@ -858,6 +858,15 @@ DEPTH_COHERENCE = Stated(
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
 
+BUILT_READ_COHERENCE = Stated(
+    "built read coherence",
+    "a tensor every block of a stream reads through a matrix zero at init gets from each block that matrix's grown "
+    "part acting on the block's output gradient: in the span of the inputs its updates read (the shared tensor), with "
+    "a coefficient <phi(g_t), g> positive under backward alignment (gradient persistence), so the sum over depth adds "
+    "coherently (L, not sqrt L) at the init gradient scale too; it fails if the blocks' output gradients turn against "
+    "those their matrices were built from",
+)
+
 GROWN_MAP_ATTAINMENT = Stated(
     "grown-map attainment",
     "Nondegeneracy reads the coherent grown-map (PROP_GROWN) depth sum as attained.",

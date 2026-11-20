@@ -2,7 +2,7 @@
 import pytest
 import torch
 
-from tensor_engine import ADAM, Envelope, Mono, derive, parameterize
+from tensor_engine import ADAM, Envelope, Mono, derive, parameterize, solve
 from tensor_engine.assumptions import Checked
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.errors import FrontendError
@@ -29,14 +29,57 @@ def hdit_half_derivation():
                   optimizer=ADAM)
 
 
+def random_gates(width):
+    """HDiT with its AdaRMSNorm linears and its readout drawn N(0, 1 / fan_in) instead of zero."""
+    model = HDiT(width)
+    with torch.no_grad():
+        for name, p in model.named_parameters():
+            if name.endswith("norm.linear.weight") or name == "patch_out.proj.weight":
+                torch.nn.init.normal_(p, std=p.shape[1] ** -0.5)
+    return model
+
+
 @copied
-def declared_stacks():
-    """HDiT traced with its stacks declared, its derivation and rules; the tests only read them."""
+def declared_stacks(build=HDiT):
+    """HDiT (``build(width)``) traced with its stacks declared, its derivation and rules; the tests only read them."""
     # check=False: missing executable rule for HDiT's sliced-feature physical reshape (todo P0.10.1).
-    t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"},
+    t = trace(build, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"},
               stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False)
     d = derive(t.graph, optimizer=ADAM)
     return t, d, parameterize(d, ADAM)
+
+
+# P155's confirmed cells: the mapping network, whose gradient reaches it through every block's zero-init AdaRMSNorm
+# linear, and split.fac, read out through the zero-init patch_out
+P155_CELLS = {"mapping": ("time_in.weight", "mapping_in.weight", "mapping.norm.weight", "mapping.up_proj.weight",
+                          "mapping.down_proj.weight", "mapping_out.weight"),
+              "split.fac": ("split.fac",)}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("cell", P155_CELLS)
+def test_hdit_zero_gated_eps_tracks_the_trained_gradient(cell):
+    """Blind test P155: these gradients are exactly zero until the zero-init gate has stepped, and from then on carry
+    what the gate was built from, so the depth (mapping) and width (fac) sums add coherently from their first nonzero
+    step. Their eps is their trained gradient, which their init reading agrees with (it read the gates as random:
+    max(depth_outer, depth_mid)^-1/2 lower for the mapping network, n^-1/2 for fac)."""
+    _, d, _ = declared_stacks()
+    at_init = solve._at_other_scale(d)      # the init-scale reading eps reads
+    for name in P155_CELLS[cell]:
+        r = d.params[name]
+        assert r.eps_gradient == r.grad == at_init.params[name].grad, name
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("cell", P155_CELLS)
+def test_hdit_random_gates_keep_the_init_reading(cell):
+    """Negative control: with the AdaRMSNorm linears and the readout random, the init reading is the first steps'
+    regime, strictly below the trained gradient, and sets eps."""
+    _, d, _ = declared_stacks(random_gates)
+    at_init = solve._at_other_scale(d)      # the init-scale reading eps reads
+    for name in P155_CELLS[cell]:
+        r = d.params[name]
+        assert r.eps_gradient == at_init.params[name].grad != r.grad and r.eps_gradient.le(r.grad), name
 
 
 @pytest.mark.slow

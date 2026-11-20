@@ -78,17 +78,16 @@ from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complet
 from .claims.core import claim_reads, claims_used, regimes_read, shifted
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
-from .assumptions import (CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
+from .assumptions import (BUILT_READ_COHERENCE, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR, DEPTH_COHERENCE, DESIDERATA,
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
                           PEAK_STEP_ONSET, RETRACTED_UPDATE_OPERATOR, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided,
-                          Decision, ExactRank, GradientScale,
-                          NotDerived, NotMaximal, Propagation, Stated, Structure, Verdict, attained_change_uncancelled,
-                          attained_divisors, beside, entry_name, held, joint_rule, name_fields, nested_share,
-                          non_lazy_tensors, nondegenerate_reads, one_sided_gradient_coefficients,
-                          previous_solve_fixed_point, readout_coherence, with_held)
+                          Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
+                          Verdict, attained_change_uncancelled, attained_divisors, beside, entry_name, held, joint_rule,
+                          name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
+                          one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
 from .errors import (BoundedCopySum, CaseSplitLimitError, CertificateValidationError, DerivationError,
                      ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, axes_carried, carries_axis, exact_key,
@@ -116,7 +115,7 @@ from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_
                          coherent_copies_stated, coherent_copy_sums, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, grows, init_coherence, nonlinear_gradients, reads_copies_coherent,
-                         score_readers, share_owners, stated_for)
+                         score_readers, share_owners, stated_for, zero_at_init)
 from .rules import Assumptions, Channel, ParamScales
 
 if TYPE_CHECKING:
@@ -7006,6 +7005,9 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     growing = _growing_updates(graph)
     if any(change[op.output][Channel.PROP] is not None for op in growing):
         stated.append(DEPTH_COHERENCE)
+    reads = _repeated_reads(graph, assumptions)
+    if any(built_read(op) and (id(op), i) in reads for op in graph.ops for i in range(len(op.inputs))):
+        stated.append(BUILT_READ_COHERENCE)
     grown = [op for op in growing if change[op.output][Channel.PROP_GROWN] is not None]
     if grown:
         stated.append(GROWN_MAP_NEAR_IDENTITY)
@@ -8055,6 +8057,12 @@ def _earliest(streams: dict, reads: dict) -> dict:
     return out
 
 
+def built_read(op: Op) -> bool:
+    """Whether ``op`` reads its inputs through a trained matrix zero at init: its backward is that matrix's grown part
+    alone, in the span of the inputs its updates read (`assumptions.BUILT_READ_COHERENCE`)."""
+    return op.param is not None and op.param.is_matrix and op.param.trainable and zero_at_init(op.param)
+
+
 def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple[list, Op | None]]:
     """(id(op), input index) -> the gain terms of the sum over blocks, for every input of an op in a stream's block
     (`roles.blocks`) that every copy of the block reads: a tensor computed outside the block that is not part of a
@@ -8064,17 +8072,19 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     sums the copies' contributions (the multivariate chain rule). The sum's coherence is that of the copies' backward
     signals: independent at init (``gradient_scale`` "init": each block's own random weights), else read coherently:
     the grown parts carry the stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`).
-    Any other stream tensor is left out: a stream op's output stands for the stream at one typical layer, read once per
-    layer."""
+    A read through a matrix zero at init has no init part: coherent at init too (`built_read`). Any other stream tensor
+    is left out: a stream op's output stands for the stream at one typical layer, read once per layer."""
     from .roles import blocks
-    how = Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else Coherence.ALIGNED
+    init = a.gradient_scale == GradientScale.INIT
     out: dict[tuple[int, int], tuple[list, Op | None]] = {}
     for block in blocks(graph).values():
         start = block.stream.producer
-        gains = rules.sum_gains(primitives.of(start).stream_depth(start), how)
+        depth = primitives.of(start).stream_depth(start)
         history = keeps_history(start)
         inside = {op.output for op in block.ops}
         for op in block.ops:
+            how = Coherence.INDEPENDENT if init and not built_read(op) else Coherence.ALIGNED
+            gains = rules.sum_gains(depth, how)
             for i, t in enumerate(op.inputs):
                 if t.producer is not None and _in_stream(t.producer):
                     if not history or _in_stream(op) or graph.stream_of(t) is not block.stream:

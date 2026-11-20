@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-20 — Adam eps read gates zero at init as random (blind test P155)
+
+HDiT's zero-init AdaRMSNorm linears and readout gate the mapping network's and `split.fac`'s gradients at init. Their
+init readings treated the gates as random: the conditioning's sum over blocks as a CLT sum (`solve._repeated_reads`),
+fac's mean over width as zero by Stein's lemma through the readout (`provenance.read_out`). A zero-init matrix has no
+random part; its value is its updates, built from what it reads. So eps was `max(D_o, D_m)^-1/2 n^-1` for the mapping
+network (correct: n^-1) and n^-1/2 for fac (correct: 1); the referee's probe measured depth and width exponents
+≈ 0. Fixed: a read through a trained matrix zero at init is coherent at init too (`BUILT_READ_COHERENCE`, stated),
+and such a matrix is no readout. Random gates keep the CLT reading (`tests/test_eps_gated.py` executes both). Only
+traced HDiT changes (its Muon NS eps of the mapping matrices too); the derivation goldens do not.
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step

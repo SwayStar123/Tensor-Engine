@@ -2080,15 +2080,18 @@ def _trained_after(graph: Graph, site) -> bool:
 
 def read_out(graph: Graph, t: Tensor, reach: set[str], separators: set[str]) -> bool:
     """Whether ``t`` reads the copies (the tensors ``reach``) only through readouts, and the copies' separating weights
-    (``separators``) only through the copies: it is of fixed size, and the output of a weight matrix summing over a
-    growing input dim (any weight, its input coherent with it or not, a separator too: their Stein term through it
-    carries the weight's variance), or of an op (a position-wise map, a norm over the
-    fixed outputs) whose inputs the copies reach are all such and whose other inputs read no separator."""
+    (``separators``) only through the copies: it is of fixed size, and the output of a random weight matrix summing
+    over a growing input dim (its input coherent with it or not, a separator too: their Stein term through it carries
+    the weight's variance; a zero or constant init has none, a zero one being the updates built from the copies), or
+    of an op (a position-wise map, a norm over the fixed outputs) whose inputs the copies reach are all such and whose
+    other inputs read no separator."""
+    from .primitives import differs_at_init
     producer, out = t.producer, init_provenance(graph)
     if producer is None or any(d.size.powers for d in t.dims):
         return False                    # a growing dim (features, or batch / sequence) is no fixed output
     if producer.param is not None and producer.param.is_matrix:
-        return any(d.size.powers for d in producer.inputs[0].dims if d not in t.dims)
+        return (differs_at_init(producer) and not zero_at_init(producer.param)
+                and any(d.size.powers for d in producer.inputs[0].dims if d not in t.dims))
     ins = [x for x in producer.inputs if x.name in reach]
     return bool(ins) and all(read_out(graph, x, reach, separators) for x in ins) and not any(
         separators & {k.removesuffix(OWN) for k in (*out.parity[x.name], *out.lineage[x.name])}
