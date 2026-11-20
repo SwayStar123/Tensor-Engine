@@ -1,8 +1,18 @@
-"""DeepSeek-V4 replica: the Adam derivation and its trace structure (see `test_frontier_replicas.py`)."""
+"""DeepSeek-V4 replica: the Adam derivation, its trace structure (see `test_frontier_replicas.py`) and the damping
+experiment run on it."""
+import json
+import re
+from fractions import Fraction
 
+import numpy as np
+import pytest
+
+from experiments import damping_regime
+from experiments.frontier_rules import OPTIMIZERS
 from experiments.models import deepseek
+from tensor_engine.exponents import Mono
 from tests import frontier_replicas_shared as shared
-from tests.frontier_replicas_shared import registry, traced
+from tests.frontier_replicas_shared import reading, registry, rules, traced
 
 
 shared.define_tests(globals())
@@ -92,3 +102,41 @@ def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output(repl
     decoder_projection = next(op for op in v41.ops if op.param is not None
                               and op.param.name == "dec.0.attn.body.out.wo_b.weight")
     assert v41.ops.index(global_rope) < v41.ops.index(decoder_projection)
+
+
+@pytest.mark.slow
+@pytest.mark.full_replica
+@reading("deepseek_v4", "adam")
+def test_registered_damping_case_derives_sinkhorn_eps_at_inverse_composed_depth(monkeypatch, tmp_path, capsys):
+    """The full V4 damping run uses inverse-depth Sinkhorn epsilon, pins no built shares, and reports a finite P3.2
+    failure. Its CLI traces the replica as the shared derivation did (`traced`), and its one Adam derivation is that
+    shared one (the experiment's own derivation costs ~45 CPU-min)."""
+    monkeypatch.setattr(damping_regime, "REGISTERED", {"P3.2": damping_regime.REGISTERED["P3.2"]})
+    derivation, _ = rules("deepseek_v4", "adam", "full")
+    monkeypatch.setattr("experiments.tp_frontier_check.traced", lambda model: traced(model, "full"))
+    asked = []
+
+    def derive(graph, opt):
+        asked.append(opt)
+        return derivation
+
+    monkeypatch.setattr(damping_regime, "derive_for", derive)
+    monkeypatch.chdir(tmp_path)
+    assert damping_regime.main([
+        "--case", "deepseek_v4", "--ratios", "0.5", "1", "2", "--seeds", "1", "--steps", "3",
+    ]) == 0
+    assert asked == [OPTIMIZERS["adam"]]
+    (ratios,) = re.findall(r"^  EXPECTED-FAIL P3\.2: ratios ([^;]+);", capsys.readouterr().out, re.MULTILINE)
+    assert np.isfinite([float(value) for value in ratios.split(", ")]).all()
+    result = tmp_path / "results" / "damping_regime_deepseek_v4_adam_lr0.02_eps1_k3_s0.json"
+    assert set(json.loads(result.read_text())["registered"]) == {"P3.2"}
+
+    # its issues: the grown maps whose update's operator norm outgrows its tested gain (`solve._grown_operator_issues`)
+    refuted = {name for name, reading in derivation.grown_operators.items() if reading is None}
+    assert sorted(str(i).split(": its ", 1)[0] for i in derivation.unresolved) == sorted(refuted), derivation.unresolved
+    # nothing pinned: the over-cap built sweeps fit with coarsened ratios (`provenance._coarsened`, `RATIO_READ`)
+    assert derivation.capped_shares == {} and derivation.under_read == {}
+    sinkhorns = [op for op in derivation.graph.ops if op.kind == "sinkhorn"]
+    assert sinkhorns and all(op.attrs["eps"] > 0 for op in sinkhorns)
+    eps = [derivation.numeric_scales[(op.output.name, "eps")][0] for op in sinkhorns]
+    assert eps == [Mono.of(depth=Fraction(-1))] * len(sinkhorns)
