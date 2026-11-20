@@ -64,8 +64,9 @@ def test_grouped_stack_limit(optimizer, monkeypatch):
     base = {"vocab": 16, "d_model": 16, "heads": 3, "head_dim": 8, "merged": 24}
     record = record_muon(monkeypatch)
     d = _derived(grouped_block(), optimizer)
+    ratios = (8, 32) if optimizer is MUON else (32,)      # Muon's participation slope needs both widths
     cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
-                          derivation=d)
+                          ratios=ratios, derivation=d)
     _check_muon(optimizer, record, d, {1: set(), 2: {"grown", "explicit"}}, {"W_q", "W_block", "W_o"},
                 straddling={"grown"})
     assert_matches(cmp, 32, at_least=6)
@@ -81,7 +82,8 @@ def test_grouped_heads_limit(optimizer, monkeypatch):
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "merged": 16}
     record = record_muon(monkeypatch)
     d = _derived(grouped_heads(), optimizer)
+    ratios = (8, 32) if optimizer is MUON else (32,)
     cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
-                          derivation=d)
+                          ratios=ratios, derivation=d)
     _check_muon(optimizer, record, d, {1: {"member", "dense"}, 2: {"member", "dense", "grown", "explicit"}}, {"W_o"})
     assert_matches(cmp, 32, at_least=4)

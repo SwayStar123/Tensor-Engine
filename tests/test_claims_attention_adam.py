@@ -28,6 +28,7 @@ from tensor_engine.claims import (AREAS, ATTENTION_ADAM_AVG_LIMIT, ATTENTION_ADA
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.torch_optim import EngineOptimizer
+from tests.cached import cache
 
 from .adam_programs import adam_hist, check_limit, outer_avg, outer_avg_T, run_program
 from .test_claims_attention_limit import _engine_graph
@@ -78,11 +79,16 @@ def _wo_pivots(S, T, n, seed, y=None, eps0=EPS0):
     return pivots(torch.cat(fwd)), pivots(torch.cat(bwd)), x, steps
 
 
+@cache
+def _step1_pivots(seed, labels=(1.0, 1.0)):
+    return _wo_pivots(2, 1, 1024, seed, y=labels)
+
+
 def test_step1_pivot_vanishes_shipped_run():
     """`attention_adam_step1_pivot_vanishes` at finite width (S = 2, T = 1): the step-1 W_O input at p = 1 adds no
     direction, its pivot is ~0 at n = 1024 (relative < 1e-5), while the one at p = 0 is not (> 0.02); 3 seeds."""
     for seed in range(3):
-        two, _, _, _ = _wo_pivots(2, 1, 1024, seed)
+        two, _, _, _ = _step1_pivots(seed)
         assert two[2] > 0.02 * two[0]
         assert two[3] < 1e-5 * two[0]
 
@@ -96,7 +102,7 @@ def test_out10_sign_shipped_run():
     for labels in ((1.0, 1.0), (1.0, -3.0)):
         y = torch.tensor(labels, dtype=D)
         for seed in range(3):
-            _, _, x, steps = _wo_pivots(2, 1, 1024, seed, y=labels)
+            _, _, x, steps = _step1_pivots(seed, labels)
             P0, f0 = steps[0]
             x0k0 = x[0] @ ((P0.T @ (-y * torch.sigmoid(-y * f0))) @ x)
             f10 = steps[1][1][0]
