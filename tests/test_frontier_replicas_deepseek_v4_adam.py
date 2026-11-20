@@ -110,13 +110,16 @@ def test_deepseek_attention_traces_partial_rope_on_every_kv_path_and_output(repl
 def test_registered_damping_case_derives_sinkhorn_eps_at_inverse_composed_depth(monkeypatch, tmp_path, capsys):
     """The full V4 damping run uses inverse-depth Sinkhorn epsilon, pins no built shares, and reports a finite P3.2
     failure. Its CLI traces the replica as the shared derivation did (`traced`), and its one Adam derivation is that
-    shared one (the experiment's own derivation costs ~45 CPU-min)."""
+    shared one (the experiment's own `derive_for` call would cost ~45 CPU-min and is not run)."""
     monkeypatch.setattr(damping_regime, "REGISTERED", {"P3.2": damping_regime.REGISTERED["P3.2"]})
     derivation, _ = rules("deepseek_v4", "adam", "full")
     monkeypatch.setattr("experiments.tp_frontier_check.traced", lambda model: traced(model, "full"))
     asked = []
 
     def derive(graph, opt):
+        assert [(op.kind, op.output.name) for op in graph.ops] == [(op.kind, op.output.name)
+                                                                    for op in derivation.graph.ops]
+        assert graph.params.keys() == derivation.graph.params.keys()
         asked.append(opt)
         return derivation
 
