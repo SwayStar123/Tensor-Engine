@@ -39,7 +39,7 @@ theorem measurable_gDraw (N : ℝ) : Measurable (gDraw N) :=
     Finset.measurable_sum _ fun l _ => measurable_Zb l N _ _
 
 /-- The draw with a single 1, at the first entry of block l's second matrix. -/
-noncomputable def oneAt {N : ℝ} {l : ℕ} (hl : l < Lb N) : Idx N → ℝ := fun s =>
+noncomputable def oneAt {N : ℝ} {l : ℕ} (hl : l < Lb N) : Om N := fun s =>
   if s = Sum.inr (Sum.inr (Sum.inl (⟨l, hl⟩, ⟨0, n_pos N⟩, ⟨0, n_pos N⟩))) then 1 else 0
 
 theorem Zb_oneAt {N : ℝ} {l : ℕ} (hl : l < Lb N) (j : ℕ) :
@@ -211,7 +211,7 @@ theorem drawNet_not_bsym (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' :
       = -c * Actions.adamDir b1 b2 ε (fun _ => gDraw N (oneAt hl)) t :=
     congrFun (congrFun ((hτ.fe (oneAt hl)).2.2) ⟨0, n_pos N⟩) ⟨0, Nat.one_pos⟩
   have e1 : (1 : ℝ) - 2 * 1 = -1 := by norm_num
-  rw [hsum, gDraw_oneAt hl, Zb_oneAt hl l, if_pos rfl, e1, adamDir_frozen hb1 hb1' hb2 hb2' ht,
+  rw [hsum (oneAt hl), gDraw_oneAt hl, Zb_oneAt hl l, if_pos rfl, e1, adamDir_frozen hb1 hb1' hb2 hb2' ht,
     adamDir_frozen hb1 hb1' hb2 hb2' ht, abs_neg, abs_one] at hst
   have hd : -c * (-1 / (1 + ε)) - -c * (1 / (1 + ε)) = 2 * c / (1 + ε) := by ring
   rw [hst, sub_self] at hd
