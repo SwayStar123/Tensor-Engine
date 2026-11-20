@@ -656,6 +656,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [#325's member seed on #353's stacked change rule under-reads by the active members' root](findings_log.md#2026-11-20--325s-member-seed-on-353s-stacked-change-rule-under-reads-by-the-active-members-root)
 - [A broadcast stack's change rule over-read its built term by G^1/2](findings_log.md#2026-11-19--a-broadcast-stacks-change-rule-over-read-its-built-term-by-g12)
 - [Top-k attention's selected-set boundary and auxiliary loss](findings_log.md#2026-11-19--top-k-attentions-selected-set-boundary-and-auxiliary-loss)
 - [Pool's shared input at random logits](findings_log.md#2026-11-19--pools-shared-input-at-random-logits)

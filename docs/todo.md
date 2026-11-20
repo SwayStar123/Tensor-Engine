@@ -357,6 +357,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   row (−0.46; −0.32 at a 10× router lr) is explained, not recorded (findings 2026-11-15, O9). The product's
   correlation ρ is derived at P = 1, P > 1 open (O9); on unnormalised routes the coefficients reading it (W_down's
   lr) are conservative, not maximal, where ρ k << 1.
+- **A share's whole where the grown part is attained.** `provenance.built_parts` reads a share over the whole's
+  W0-only backward, an upper bound where the trained gradient's grown part is attained (`GROWN_WHOLE_READ`): read the
+  trained whole there (certified attainment, `GROWN_MAP_ATTAINMENT`), keep the W0-only one elsewhere.
 - **Built shares in absolute sizes.** Carry each use's built size h in `Propagation` instead of its share: the use
   map max(a + c, b + h) has the finite fixed point c* = max(c0, b + beta0) for a stream led by its coherent built
   term, where shares have none, and `BuiltPart.share`'s subtraction goes (gpt-6-pro P65 section 4.2). With it, read a
