@@ -87,12 +87,10 @@ theorem Fpad_eq_Fcan {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {Ze : ∀ N, Fi
       funext fun i => funext fun j => ha N l hl i j ω
     have eB : (M.Wb l).W0' N ω = M.cB N (blocks Za Zb (Lb N) N ω) ⟨l, hl⟩ :=
       funext fun i => funext fun j => hb N l hl i j ω
-    unfold PNNet.Fpad PNNet.Fcan
-    rw [if_pos hl, dif_pos hl]
+    simp only [PNNet.Fpad, PNNet.Fcan, hl, ↓reduceIte, ↓reduceDIte]
     funext i
     simp only [PNNet.Fi, PNNet.bb, PNNet.bh, PNNet.ba, PNNet.bu, PNNet.linAt, PNNet.cU, PNNet.cH, eA, eB]
-  · unfold PNNet.Fpad PNNet.Fcan
-    rw [if_neg hl, dif_neg hl]
+  · simp only [PNNet.Fpad, PNNet.Fcan, hl, ↓reduceIte, ↓reduceDIte]
 
 /-! ### the product Gaussian -/
 
@@ -139,7 +137,7 @@ theorem act_law {n m : ℕ} (b : Fin m → ℝ) :
     rw [Matrix.mul_apply, Matrix.mul_apply]
     simp only [A, B, Matrix.transpose_apply, Matrix.of_apply, Matrix.smul_apply, Matrix.one_apply, smul_eq_mul,
       Fintype.sum_prod_type, mul_ite, ite_mul, mul_zero, zero_mul, mul_one, Finset.sum_ite_eq, Finset.mem_univ,
-      if_true]
+      ite_true]
     rw [Finset.sum_comm]
     by_cases h : i = i'
     · subst h

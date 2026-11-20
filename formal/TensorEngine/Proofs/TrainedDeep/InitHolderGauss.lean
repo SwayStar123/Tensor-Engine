@@ -99,13 +99,11 @@ variable {Ω : ℝ → Type} {d0 n m d3 : ℝ → ℕ} (M : PNNet Ω d0 n m d3) 
 
 theorem Fcan_of_lt {l : ℕ} (hl : l < L) (ω : BlkIdx L (n N) (m N) → ℝ) (y : Fin (n N) → ℝ) :
     M.Fcan N L ω l y = fun i => y i + M.kres N * M.cU N ω ⟨l, hl⟩ y i := by
-  unfold Fcan
-  rw [dif_pos hl]
+  simp only [Fcan, hl, ↓reduceDIte]
 
 theorem Fcan_of_ge {l : ℕ} (hl : ¬l < L) (ω : BlkIdx L (n N) (m N) → ℝ) (y : Fin (n N) → ℝ) :
     M.Fcan N L ω l y = y := by
-  unfold Fcan
-  rw [dif_neg hl]
+  simp only [Fcan, hl, ↓reduceDIte]
 
 theorem cont_Fcan (heps : 0 < M.eps) (l : ℕ) :
     Continuous fun p : (BlkIdx L (n N) (m N) → ℝ) × (Fin (n N) → ℝ) => M.Fcan N L p.1 l p.2 := by
@@ -596,13 +594,13 @@ theorem pnInitHolder_of_blockLaw {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {Ze
   · show 0 ≤ if h : 1 ≤ N then Kc N h (blocks Za Zb (Lb N) N ω) else 0
     split_ifs with h
     exacts [hK0 N h _, le_rfl]
-  · simp only [dif_pos hN, PNNet.InitHolder, Fpad_eq_Fcan hg]
+  · simp only [hN, ↓reduceDIte, PNNet.InitHolder, Fpad_eq_Fcan hg]
     exact hKH N hN _
   · have h := (twelfth_le (by have := (hdim N hN).1; omega) (hK0 N hN) (hKp N hN)).1
-    simp only [dif_pos hN]
+    simp only [hN, ↓reduceDIte]
     exact (hlaw N hN).integrable_comp h
   · have h := (twelfth_le (by have := (hdim N hN).1; omega) (hK0 N hN) (hKp N hN)).2
-    simp only [dif_pos hN, Real.rpow_zero, mul_one]
+    simp only [hN, ↓reduceDIte, Real.rpow_zero, mul_one]
     refine le_of_eq_of_le ?_ h
     exact (hlaw N hN).integral_comp (f := fun K => (1 + Kc N hN K) ^ 12)
       ((((hKm N hN).const_add 1).pow_const 12).aestronglyMeasurable)
