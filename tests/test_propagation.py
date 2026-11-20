@@ -14,8 +14,8 @@ from fractions import Fraction
 import pytest
 
 from experiments.tp_engine_check import base_lr
-from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, limit_reference,
-                           parameterize, rules, solve)
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint,
+                           limit_reference, parameterize, rules, solve)
 from tensor_engine.assumptions import BUILT_PART_OF_A_PART, BUILT_SHARE_BOUNDED, Checked, Verdict
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine import exponents
@@ -1155,10 +1155,10 @@ def test_a_built_sweep_past_its_search_budget_is_read_at_the_bound(monkeypatch):
 
 
 def test_a_share_over_the_w0_only_whole_is_a_noted_upper_bound():
-    """`moe_block` under Adam: the trained gradient's grown part leads the whole at the router's upstream updates, so its
+    """`moe_block` under Muon: the trained gradient's grown part leads the whole at the router's upstream updates, so its
     share, below the whole change, read over the W0-only whole is an upper bound (exact only where that grown part is
     not attained): a `Checked.BOUNDED` note owned by `share_owners`."""
-    d = derive_for(moe_block(), ADAM)
+    d = derive_for(moe_block(), MUON)
     assert d.assumptions.propagation.share("W_router", d.built_changes["W_router"]) not in (None, ONE)
     (note,) = [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_router: the trained")]
     assert note.kind is Checked.BOUNDED and note.reason.endswith(provenance.GROWN_WHOLE_READ)
