@@ -9,8 +9,8 @@ from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
-                           FIXED_NORM_GROUP_ENTRIES,
-                           LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL, SHARED_BATCH_MEAN,
+                           FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL,
+                           SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
 from ..claims import CENTRED_MEAN_SQUARE
@@ -837,19 +837,14 @@ def _reach(op, x, init, shape, coef, power, eps):
 
 
 def _tail_guard(op, model, name, out, layer: int, fixed: bool) -> None:
-    """A normaliser over a fixed statistic of d free entries (d - 1 centred), its rows particles of a law. Where eps
-    vanishes in the limit (not ``fixed``) its k-th derivative is of size ||x||^-k, and the limit reads the leading
-    gradient J(x)^T g by its RMS, E ||x||^-2, whose particle estimate has variance E ||x||^-4: finite iff the input's
-    vanishing order exceeds 4 (else eps-dominated, the tail cut at ||x|| ~ sqrt(eps), and not sampled); 8 under a step
-    linear in the gradient (SGD), whose b reads the gradient twice (`NORMALISER_TAIL`). The order is derived along the
-    producers (`Orders`), at most d; at most the threshold or underived, the gradient pulled back through ``out`` is
-    refused (`Tape.refuse_gradient`; its forward value stands) except along the producer's inputs radial on the
-    degenerate positions (`Primitive.radial_inputs`: their change is O(|x|), so J(x) times it is bounded; the others'
-    gradients are refused), else the density near 0 is stated. Where the limit keeps eps (``fixed``: the statistic of
-    order 0, `_floor`) eps bounds every derivative (||DF|| <= eps^-1/2, a clamp's 1 / eps), so every moment is finite:
-    such an order is read under `FIXED_EPS_PARTICLES`. The
-    orders are over feature entries (`Primitive.vanishing_order`): a statistic over batch or position entries has
-    none derived."""
+    """A normaliser over a fixed statistic of d free entries (d - 1 centred), its rows particles of a law: its leading
+    gradient's RMS, E ||x||^-2, has a particle estimate of variance E ||x||^-4. Where eps vanishes in the limit (not
+    ``fixed``) that is finite iff the input's vanishing order (`Orders`, at most d) exceeds 4, 8 under a step linear in
+    the gradient (SGD), whose b reads it twice (`NORMALISER_TAIL`); at most that or underived, the gradient pulled back
+    through ``out`` is refused (`Tape.refuse_gradient`; its forward value stands) except along the producer's inputs
+    radial there (`Primitive.radial_inputs`: a change O(|x|), so J(x) times it is bounded; none under centring). Where
+    the limit keeps eps (``fixed``: order 0, `_floor`) eps bounds every derivative, so every moment is finite: such an
+    order is read under `FIXED_EPS_PARTICLES`. The orders are over feature entries (`Primitive.vanishing_order`)."""
     from . import of
     centred = op.attrs.get("norm_kind", "rms") == "layer"
     orders = Orders(model.ctx)

@@ -26,7 +26,8 @@ remainder (`_step_bound`, under `KAPPA_STEP_EXPANSION`: the expansion of kappa_h
 ratio rho^2 per order, rho the stencil's largest, no singularity nearer than the recorded ones). A bound reaching
 kappa refuses, as does a value resting on `FIXED_EPS_PARTICLES` whose paired replicas' particle variance does not
 halve per doubling of V (`_doubling`). Two models' kappas run on the same seeds draw every source they share alike
-(`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas, pairing a side `Unbounded` by its own particle bias too.
+(`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas, pairing a side `Unbounded` by its
+own particle bias too.
 """
 from __future__ import annotations
 
@@ -418,7 +419,8 @@ def _doubling(x: torch.Tensor) -> float:
     each term has mean log 2 (a particle error ~ V^-1/2, Gaussian given the replica's data, its draws shared alike at
     each doubling) to log 4 (the `KAPPA_PARTICLE_BIAS` series' c1 / V), whatever the replica's own scale, and variance
     at most pi^2 (two log chi^2_1); undersampled heavy tails break it. Returns the larger distance outside
-    [log 2, log 4] in units of the normal quantile at `TAIL` times pi / sqrt(R): above 1 it fires."""
+    [log 2, log 4] in units of the normal quantile at `TAIL` times pi / sqrt(R): above 1 it fires. A screen, not a
+    certificate: it fires on about half the replica sets of an eps-free order-1 tail at R = 12."""
     half = float(stats.norm.ppf(1 - TAIL)) * math.pi / math.sqrt(len(x))
     worst = 0.0
     for j in (0, 1):
@@ -426,7 +428,7 @@ def _doubling(x: torch.Tensor) -> float:
         early, late = (at[0] - at[1]).square(), (at[1] - at[2]).square()
         moved = (early > 0) | (late > 0)        # both 0: no particle error on that replica
         if moved.any():
-            t = (early[moved].log() - late[moved].log()).mean().item()
+            t = (early[moved].log() - late[moved].log()).mean().item()     # nan: +inf and -inf, a change 0
             worst = max(worst, math.inf if math.isnan(t) else max(math.log(2) - t, t - math.log(4)) / half)
     return worst
 
