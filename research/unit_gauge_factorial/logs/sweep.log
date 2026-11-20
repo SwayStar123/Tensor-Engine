@@ -137,3 +137,54 @@ edges MMMM []
 wall 401 s; 1.154 CPU-h spent
 edges UUMM []
 48 jobs on 4 workers; 1.154 CPU-h spent
+     41s 1.164h MMUU dense h=-10.0 seed=3 val=2.115608811378479
+     42s 1.174h MMUU dense h=-10.0 seed=1 val=2.1142657995224
+     43s 1.185h MMUU dense h=-10.0 seed=2 val=2.1101757884025574
+     44s 1.195h MMUU dense h=-9.5 seed=1 val=2.0836868286132812
+     74s 1.204h MMUU dense h=-9.5 seed=2 val=2.077374279499054
+     75s 1.212h MMUU dense h=-9.0 seed=1 val=2.0588488578796387
+     76s 1.221h MMUU dense h=-9.0 seed=2 val=2.057227849960327
+     77s 1.230h MMUU dense h=-9.5 seed=3 val=2.082511782646179
+    105s 1.238h MMUU dense h=-9.0 seed=3 val=2.0617884397506714
+    108s 1.247h MMUU dense h=-8.5 seed=1 val=2.047269284725189
+    109s 1.255h MMUU dense h=-8.5 seed=2 val=2.0357845425605774
+    109s 1.264h MMUU dense h=-8.5 seed=3 val=2.0454099774360657
+    135s 1.272h MMUU dense h=-8.0 seed=1 val=2.0374034643173218
+    140s 1.281h MMUU dense h=-8.0 seed=2 val=2.03596830368042
+    142s 1.289h MMUU dense h=-8.0 seed=3 val=2.0388864278793335
+    143s 1.298h MMUU dense h=-7.5 seed=1 val=2.041532039642334
+    166s 1.307h MMUU dense h=-7.5 seed=2 val=2.048921763896942
+    175s 1.316h MMUU dense h=-7.5 seed=3 val=2.040830969810486
+    175s 1.325h MMUU dense h=-7.0 seed=1 val=2.0733940601348877
+    177s 1.334h MMUU dense h=-7.0 seed=2 val=2.0652520656585693
+    200s 1.343h MMUU dense h=-7.0 seed=3 val=2.053979218006134
+    209s 1.352h MMUU dense h=-6.5 seed=2 val=2.0714409947395325
+    210s 1.361h MMUU dense h=-6.5 seed=1 val=2.0557896494865417
+    211s 1.370h MMUU dense h=-6.5 seed=3 val=2.069953680038452
+    239s 1.380h MMUU dense_out8 h=-9.0 seed=1 val=2.401965856552124
+    248s 1.390h MMUU dense_out8 h=-9.0 seed=3 val=2.3865097165107727
+    250s 1.401h MMUU dense_out8 h=-9.0 seed=2 val=2.3852319717407227
+    253s 1.412h MMUU dense_out8 h=-8.5 seed=1 val=2.3306459188461304
+    273s 1.421h MMUU dense_out8 h=-8.5 seed=2 val=2.3140549063682556
+    280s 1.429h MMUU dense_out8 h=-8.5 seed=3 val=2.3146695494651794
+    284s 1.438h MMUU dense_out8 h=-8.0 seed=1 val=2.2798025012016296
+    286s 1.447h MMUU dense_out8 h=-8.0 seed=2 val=2.2602800726890564
+    306s 1.456h MMUU dense_out8 h=-8.0 seed=3 val=2.2684326767921448
+    315s 1.465h MMUU dense_out8 h=-7.5 seed=1 val=2.25457102060318
+    317s 1.474h MMUU dense_out8 h=-7.5 seed=2 val=2.2609832882881165
+    321s 1.483h MMUU dense_out8 h=-7.5 seed=3 val=2.249966561794281
+    340s 1.492h MMUU dense_out8 h=-7.0 seed=1 val=2.258295238018036
+    348s 1.501h MMUU dense_out8 h=-7.0 seed=2 val=2.259263813495636
+    352s 1.511h MMUU dense_out8 h=-7.0 seed=3 val=2.2337437868118286
+    355s 1.520h MMUU dense_out8 h=-6.5 seed=1 val=2.259561777114868
+    373s 1.529h MMUU dense_out8 h=-6.5 seed=2 val=2.2420469522476196
+    381s 1.537h MMUU dense_out8 h=-6.5 seed=3 val=2.2552428245544434
+    387s 1.547h MMUU dense_out8 h=-6.0 seed=1 val=2.2586299777030945
+    389s 1.556h MMUU dense_out8 h=-6.0 seed=2 val=2.2491130232810974
+    406s 1.564h MMUU dense_out8 h=-6.0 seed=3 val=2.2506003379821777
+    415s 1.574h MMUU dense_out8 h=-5.5 seed=1 val=2.271105170249939
+    423s 1.583h MMUU dense_out8 h=-5.5 seed=2 val=2.281238615512848
+    424s 1.592h MMUU dense_out8 h=-5.5 seed=3 val=2.2731308937072754
+wall 424 s; 1.592 CPU-h spent
+edges MMUU []
+48 jobs on 4 workers; 1.592 CPU-h spent
