@@ -20,13 +20,16 @@ class Probe:
     def __init__(self):
         self.start = time.time()
         self.seconds, self.tests, self.ran, self.failed, self.files = {}, {}, set(), [], set()
+        self.collected, self.torn = set(), set()
 
     @pytest.hookimpl(optionalhook=True)
     def pytest_xdist_node_collection_finished(self, node, ids):
         self.files.update(file_of(nodeid) for nodeid in ids)
+        self.collected.update(ids)
 
     def pytest_collection_finish(self, session):
         self.files.update(file_of(item.nodeid) for item in session.items)
+        self.collected.update(item.nodeid for item in session.items)
 
     def pytest_runtest_logreport(self, report):
         file, kind = file_of(report.nodeid), time_class(report.keywords)
@@ -37,6 +40,8 @@ class Probe:
             self.ran.add(f"{file}|{kind}")
         if report.failed:
             self.failed.append([report.nodeid, report.when])
+        if report.when == "teardown":
+            self.torn.add(report.nodeid)
 
     def pytest_sessionfinish(self, session, exitstatus):
         big = {file for file, classes in self.seconds.items() if sum(classes.values()) > 300}
@@ -45,6 +50,7 @@ class Probe:
             "selected_files": sorted(self.files),
             "seconds": {file: {k: round(v, 2) for k, v in c.items()} for file, c in sorted(self.seconds.items())},
             "ran": sorted(self.ran), "failed": self.failed,
+            "complete_files": sorted(self.files - {file_of(nodeid) for nodeid in self.collected - self.torn}),
             "tests": {nodeid: round(s, 2) for nodeid, s in sorted(self.tests.items()) if file_of(nodeid) in big},
         }, indent=0) + "\n")
 
