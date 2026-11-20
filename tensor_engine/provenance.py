@@ -1827,7 +1827,7 @@ def derive_propagation(d) -> Propagation:
                       + [f"a ratio outgrows the scale cap ({'; '.join(p.truncated)}): {RATIO_READ}"]
                       * bool(p.truncated)
                       + [f"the trained gradient's grown part leads at {', '.join(p.grown_dropped)}: {GROWN_WHOLE_READ}"]
-                      * bool(p.grown_dropped and p.share != ONE)
+                      * bool(p.grown_dropped and p.share not in (None, ONE))
                       + [f"its built part {p.exceeds} exceeds the change {p.change} on some ray: {CLIP_READ}"]
                       * (p.exceeds is not None))
         else:
