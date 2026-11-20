@@ -253,6 +253,8 @@ class Stated:
     rank itself, so a flat step reading that rank adds no counted-rank premise (`calculus.with_rank_premise`); not
     part of its identity. ``remainder``: what it leaves to another statement (a check's base-build part leaves other
     sizes, rows and training), stated beside it wherever it is stated (`beside`); not part of its identity.
+    ``rank_floor``: it bounds eps / ||G|| below by a floor growing with a flat step's counted rank, so it holds only below
+    an undetermined width (`solve._rank_floor_crossovers`); not part of its identity.
 
     Evidence (`rung` validates it; at most one kind): ``references``: claims listing it in `Claim.discharges`.
     ``check``: a `validate` function listing it in ``checks``. ``irreducible``: set by `supplied` where the input
@@ -273,6 +275,7 @@ class Stated:
     gradient_rank: bool = field(default=False, compare=False, repr=False)
     counted_rank: bool = field(default=False, compare=False, repr=False)
     remainder: Stated | None = field(default=None, compare=False, repr=False)
+    rank_floor: bool = field(default=False, compare=False, repr=False)
     references: tuple[str, ...] = ()
     check: str = ""
     irreducible: Irreducible | None = None
@@ -686,7 +689,8 @@ KAPPA_AT_INIT = Stated(
     "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read as O(1/V)). "
     "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
     "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; the readout's GP "
-    "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width. A kappa ratio predicts the ratio of "
+    "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width, plus the readout's finite-vocabulary "
+    "term b_perp at the model's own width and vocabulary (`KAPPA_LIMIT_READOUT`). A kappa ratio predicts the ratio of "
     "optimal constants only under Theorem S's premise: (Q)'s additive block risk, the matched groups' risks differing "
     "by a rate rescale alone (same spectral shapes, alpha, noise, horizon), and that rescale persisting in training.",
 )
@@ -708,11 +712,36 @@ def buffer_law(law: str) -> Stated:
 
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
-    "`tp.kappa`'s particle bias: kappa (and a paired ratio of two models' kappas) at virtual width V is the limit's plus "
-    "c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): solved and bounded "
-    "from V/2, V, 2V. With a sampled readout the coefficients are affine in its classes K (a readout Gram read as a "
-    "particle average: E[G J G] = (1 + 1/N) J + tr(J) I / N, N its particles), so K / N < 1/2 at V/2 is required; a "
-    "sign-like step on particle averages, whose bias is not such a series, is refused. Not derived.")
+    "`tp.kappa`'s particle bias: E[a], E[b] and kappa (and a paired ratio of two models' kappas) at virtual width V are "
+    "the limit's plus c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): "
+    "solved and bounded from V/2, V, 2V. The bias is the hidden law's population statistics' (normalisers, attention, "
+    "conditioning); the readout is in its limit (`KAPPA_LIMIT_READOUT`), so the coefficients do not grow with the "
+    "classes K. No certificate exists at this scale (P112: local analyticity cannot certify the remainder, a global "
+    "bound only from V of order 10^7). A sign-like step on particle averages, whose bias is not such a series, is "
+    "refused. The series assumes a deterministic limit: a fixed-size map shared across particles (KDA's f_down, shared "
+    "across heads) after its own step has a random rank-d Gram the heads do not average, so kappa there is the "
+    "init-averaged E[b] / E[a] over replicas, whose spread does not shrink with V. Not derived.")
+
+KAPPA_LIMIT_READOUT = Stated(
+    "kappa limit readout",
+    "`tp.kappa` reads the readout in its width limit (P115 §1.1): an untied Gaussian readout from the growing width to "
+    "fixed logits whose init logits vanish, so the held-out residual is r0 = 1/K - e_y and the cross-entropy Hessian "
+    "H0 = I/K - 1 1^T/K^2 exactly, b is the Gauss-Newton term fdot^T H0 fdot, and the logits' own curvature r0^T fddot "
+    "vanishes in the limit (given, not derived); the tangent lies in the span of the step targets' residuals. The data "
+    "law draws targets i.i.d., independently of the inputs. At the model's own width n and vocabulary K the readout's "
+    "components outside that span add b_perp = (K - 1 - D) v / (2K) d^2/dc^2 ||z||^2 (z the readout's input, v its "
+    "entry variance, D the step's distinct targets: the executed Gauss-Newton and network-curvature K / n pieces, to "
+    "first order in the init logits; refereed kappaexact §2). The limit is accurate at K >> n only because these cancel "
+    "where z leaves a fixed-radius producer of uniform fixed gain (an eps-free norm; machine eps counts as free: "
+    "b_perp = 0); a z affine in the step (a norm's gain under sign: (K - 1 - D) v n eta^2 / K) reads it, any other "
+    "refuses. Dropped at finite n: the D in-span directions' own random energy (D / (K - 1 - D) of a gain's b_perp, "
+    "findings 2026-11-19), and the readout step's finite-n excess, which closes with width.")
+
+KAPPA_SAMPLING_NORMAL = Stated(
+    "kappa sampling normal",
+    "`tp.kappa`'s sampling error: the replica means of a and b are within a Student-t quantile (two-sided 0.27%) times "
+    "their standard error of their expectations, as if the replicas were normal. Not a finite-sample guarantee: the "
+    "replicas are skewed (P115 §10.2), and the certified empirical-Bernstein range is vacuous at R = 32 (§10.3).")
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
@@ -900,9 +929,25 @@ DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Untied PROP is read independently over depth: assumes a depth-uniform init-map prefix bound (HDEPTH) and each "
     "block's branch orthogonal to its incoming stream at init (HORTH); a sign-flip symmetric init map given history "
-    "gives both.",
+    "gives both. The changes the blocks' updates build are summed as `trained depth coherence` states.",
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
+
+TRAINED_DEPTH_COHERENCE = Stated(
+    "trained depth coherence",
+    "For each residual stream, at the tuning horizon T, the blocks' accumulated writes U_l (each depth unit's whole "
+    "write, init writes included, in the stream metric before the final norm) have a Gram ratio rho_T (Q_T = "
+    "sum_l ||U_l||^2 (1 + (L - 1) rho_T)) bounded below uniformly in L. Then L of them add as L and alpha + gamma = 1 "
+    "(alpha = 1 at gamma = 0), the gradients their transposed grown maps carry back alike; the coherent sum is also a "
+    "proven upper bound whatever rho_T (claims.RESIDUAL_DEPTH_SUMS (2)). This is the L >> L* asymptote, "
+    "L* = (1 - rho_T) / rho_T, which init, graph and optimizer do not determine; at a run-asserted rho_T the "
+    "finite-depth factor is `depth_law`'s. A per-step coherence of the updates is a different quantity.")
+
+ASSERTED_DEPTH_COHERENCE = Stated(
+    "asserted depth coherence",
+    "The user asserts the blocks' update-built changes add over depth as `Assumptions.depth_coherence` reads them "
+    "(independent, or a Gram ratio ~ L^-beta: L of them add as L^(1 - beta/2)) in place of `trained depth "
+    "coherence`; the coherent sum's proven upper bound no longer covers the reading.")
 
 GROWN_MAP_ATTAINMENT = Stated(
     "grown-map attainment",
@@ -917,8 +962,9 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "Gronwall is not formalised), and does not supply it (an exact consensus mix still compounds (1 + a)^L). The engine "
     "checks only a block's tested change against L^-1, which does not bound the sandwiched gate term W2^0 (D - D0) "
     "W1^0, the init factors or each update's operator (`grown update operator`); claims.GROWN_STEP_CERTIFICATE's "
-    "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. An update without the applied check states "
-    "`grown response unchecked`.",
+    "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. Under a user-asserted fractional depth "
+    "coherence the per-block deviation is L^-(1 - beta/2), outside the claim, and the check is not applied. An update "
+    "without the applied check states `grown response unchecked`.",
     consequence=("forced_response_near_identity",),
     special_cases=("grown_depth_certificate", "grown_step_certificate", "grown_block_jacobian"),
 )
@@ -1991,6 +2037,10 @@ class Assumptions:
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
         then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
         docs/findings.md for measured values.
+    depth_coherence: how the blocks' update-built per-step changes add over the L blocks of a stream, the derivation's
+        per-step sum standing for the horizon writes' Gram sum (`DEPTH_COHERENCE`): ALIGNED (default: a Gram ratio
+        bounded below, `TRAINED_DEPTH_COHERENCE`, L terms add as L), or a user-stated beta in [0, 1] (a Gram ratio
+        ~ L^-beta: the sum is L^(1 - beta/2); 1 is INDEPENDENT).
     capture_joint_law: whether data-dependent weighted selections and products satisfy
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono, or the rank itself
@@ -2077,6 +2127,7 @@ class Assumptions:
     activation_alignment: Coherence = field(default=Coherence.ALIGNED, metadata=UNNAMED)
     gradient_scale: GradientScale = field(default=GradientScale.TRAINING, metadata=UNNAMED)
     value_independence: Beta = field(default=Beta("1"), metadata=UNNAMED)
+    depth_coherence: Coherence | Beta = field(default=Coherence.ALIGNED, metadata=UNNAMED)
     capture_joint_law: JointLaw = field(default=JointLaw.UNKNOWN, metadata=UNNAMED)
     update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = field(default=(), metadata={"names": "param"})
     fraction_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
@@ -2110,6 +2161,8 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
+        how = _unit(coherence(self.depth_coherence), "depth_coherence")       # beta 0 / 1 are aligned / independent
+        put("depth_coherence", {Beta("0"): Coherence.ALIGNED, Beta("1"): Coherence.INDEPENDENT}.get(how, how))
         for named in name_fields():
             if len(named.path) == 1 and getattr(self, named.path[0]) is not None:
                 put(named.path[0], tuple(getattr(self, named.path[0])))

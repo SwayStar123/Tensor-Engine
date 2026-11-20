@@ -44,7 +44,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.graph import Tensor, total_size
-from tensor_engine.solve import resolve_assumptions
+from tensor_engine.solve import Infeasible, resolve_assumptions
 from tensor_engine.primitives.base import entry_tail
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
@@ -338,7 +338,7 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
           lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1),
           lambda: M.dropout_attention(),
-          # a depth-tied stack: its zero-query reads are coherent averages (`Assumptions.init_coherent`)
+          # a depth-tied stack: its push reads the entries coherently (`Assumptions.depth_tied`)
           _tied_attnres,
           # positive-epsilon Sinkhorn mixing (the conformance cases use eps = 0)
           lambda: hyper_residual_graph(eps=1e-6)]
@@ -563,6 +563,8 @@ CONFIGURATIONS = (
 REFUSED = {
     "zero.zero[as built]": "identically zero at every step",          # a norm of an exact zero: an exact saddle
 }
+# a push of the stack onto itself doubles the stack's state every block: no init keeps it within its start
+INFEASIBLE = {"depth_push.depth_push[entry is stack]": "summed over depth stay within the stream's scale at init"}
 
 
 def test_every_builder_is_called_by_some_graph():
@@ -597,10 +599,14 @@ def test_every_literal_member_of_a_builder_argument_builds(prefix, label, as_bui
 @pytest.mark.parametrize("name", sorted(CONFIGURATIONS))
 def test_every_configuration_with_a_downstream_divisor_derives(name):
     """No builder configuration is refused for an unclassified forward term (fuzz A4: hardswish / relu6 /
-    hardsigmoid, a delta rule without beta or with q = k, a zero-init shortconv); the refused ones give their derived
-    reason. A divisor whose terms the table attains is not stated as read attained (`attained divisors`)."""
+    hardsigmoid, a delta rule without beta or with q = k, a zero-init shortconv); the refused and infeasible ones give
+    their derived reason. A divisor whose terms the table attains is not stated as read attained (`attained divisors`)."""
     if name in REFUSED:
         with pytest.raises(DegenerateInit, match=REFUSED[name]):
+            derive_for(CONFIGURATIONS[name](), ADAM)
+        return
+    if name in INFEASIBLE:
+        with pytest.raises(Infeasible, match=INFEASIBLE[name]):
             derive_for(CONFIGURATIONS[name](), ADAM)
         return
     d = derive_for(CONFIGURATIONS[name](), ADAM)

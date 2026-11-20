@@ -756,6 +756,11 @@ class Primitive:
         (`solve`); default: none."""
         return ()
 
+    def fixed_radius(self, op: Op) -> bool:
+        """Whether each position's output has a squared norm independent of the input while the op's parameter, a
+        per-slot gain, is uniform (`tp.kappa._radial`). Default: no."""
+        return False
+
     def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
         `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning."""
@@ -855,8 +860,8 @@ class Primitive:
         """For a stream-starting op whose stream keeps what every block writes as a separate entry that every later
         block reads (a depth stack; an op of the block reading it reads every earlier entry, so the gradient it sends
         sums over the later blocks, `solve._repeated_reads`): the gradient of its earliest entries (the start's and the
-        first blocks' writes), given the stream's typical gradient ``g`` and, per read of the block, the gradient it
-        sends per copy with the gain terms of its sum over the blocks; `solve._backward` reports every gradient at it.
+        first blocks' writes), given the stream's typical gradient ``g`` and, per read of the block whose scale the loss
+        sees (`solve.profiled_reads`), the gradient it sends per copy; `solve._backward` reports every gradient at it.
         None: a stream each block adds into (a residual stream, read once per layer)."""
         return None
 
@@ -1384,17 +1389,18 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     mean = d.write_means.get(op.output.name)             # the writes' part identical in every block (`solve`)
     parts = [(d.forward[branch], Coherence.ALIGNED if tied else Coherence.INDEPENDENT),
              (mean, Coherence.ALIGNED),
-             (d.own.get(branch), rules.depth_coherence(rules.Channel.SHARED, tied)),
-             (d.delta.get(branch), rules.depth_coherence(rules.Channel.PROP, tied))]
+             (d.own.get(branch), rules.depth_coherence(rules.Channel.SHARED, op, d.assumptions)),
+             (d.delta.get(branch), rules.depth_coherence(rules.Channel.PROP, op, d.assumptions))]
     present = [(scale, how) for scale, how in parts if scale is not None]
     gain = (mono_max([scale + rules.aligned_gain(depth, how) for scale, how in present])
             - mono_max([scale for scale, _ in present]))
     sums = (Accumulation("depth", depth, gain, assumes + ((TRAINED_GAIN_READING,) if len(present) > 1 else ())),)
     if d.grad.get(op.output.name) is None:
         return sums
+    # the transposed blocks' maps: init (untied blocks' Jacobians independent) or grown, as the forward reads them
     how, stated = backward_coherence(d)
-    if how == Coherence.INDEPENDENT:
-        how = rules.depth_coherence(rules.Channel.PROP, tied)     # untied blocks' Jacobians are independent
+    channel = rules.Channel.PROP if how == Coherence.INDEPENDENT else rules.Channel.PROP_GROWN
+    how = rules.depth_coherence(channel, op, d.assumptions)
     return sums + (Accumulation("depth gradient", depth, rules.aligned_gain(depth, how), stated),)
 
 

@@ -30,6 +30,7 @@ structure Assumptions where
   activationAlignment : String := "aligned"
   gradientScale : String := "training"
   valueIndependence : String := "1"
+  depthCoherence : String := "aligned"   -- how the blocks' update-built changes add over depth (a coherence or a beta)
   updateRanks : List (String × RankSetting) := []   -- per-parameter rank of a "flat" update (cap or exact)
   initCoherent : Option (List (String × List (String × Exp))) := none   -- per op read coherent at init along some
     -- dims: its output name and each dim's name and size (a summed dim or count; `averagedCount`: its averaged count)

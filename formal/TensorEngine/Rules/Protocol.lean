@@ -86,9 +86,9 @@
      `use>size|use>size`, a size a mono or `_` (no built part), `-` empty), pra (the changes they were derived at:
      `use>mono|...`, `-` empty), prw (`0`: an unlisted use builds nothing; absent: its whole change built),
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
-     vi (value_independence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent: `name>dim~mono;...|...`,
-     the dims each is coherent along, percent-encoded, with their sizes, `-` empty, `_` None), bm
-     (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty), hs
+     vi (value_independence), dc (depth_coherence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent:
+     `name>dim~mono;...|...`, the dims each is coherent along, percent-encoded, with their sizes, `-` empty, `_` None),
+     bm (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty), hs
      (held_selection: `1` held, else `0`), rme (route_margin_exponent, a rational).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
@@ -249,7 +249,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let derivedAt ← if pra == "-" then pure [] else (pra.splitOn "|").mapM (parseNamed "propagation change")
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { sizes, whole, derivedAt },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
-           valueIndependence := str f "vi" "1", updateRanks, initCoherent, acrossOverlaps, depthTied, copyCommon,
+           valueIndependence := str f "vi" "1", depthCoherence := str f "dc" "aligned", updateRanks, initCoherent,
+           acrossOverlaps, depthTied, copyCommon,
            broadcastMeans, heldSelection := str f "hs" "0" == "1", routeMarginExponent := str f "rme" "1" }
 
 def opInfo (f : Fields) : Except String OpInfo := do

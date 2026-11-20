@@ -4,20 +4,16 @@ import TensorEngine.Rules.Gains
 
 namespace TensorEngine.Rules
 
-/-- `rules.depth_coherence`: the executable stated coherence policy. Graph structure supplies only the tied/untied
-    selector. -/
-def depthCoherencePolicy (channel : String) (tied : Bool) : String :=
-  if channel == "shared" || channel == "local" || channel == "prop_grown" || channel == "deviation" ||
-      (tied && channel == "prop") then "aligned"
+/-- `rules.depth_coherence`: the executable stated coherence policy. The update-built channels add with the stated
+    `depthCoherence` (`Assumptions.depth_coherence`); graph structure supplies only the tied/untied selector. -/
+def depthCoherencePolicy (channel : String) (tied : Bool) (own : String) : String :=
+  if channel == "shared" || channel == "local" || channel == "prop_grown" || channel == "deviation" then
+    if tied then "aligned" else own
+  else if tied && channel == "prop" then "aligned"
   else "independent"
 
 def opDepthCoherencePolicy (op : OpInfo) (a : Assumptions) (channel : String) : String :=
-  depthCoherencePolicy channel (a.depthTied.contains op.outputName)
-
-theorem untiedPropPolicyEvaluatesIndependent : depthCoherencePolicy "prop" false = "independent" := by decide
-theorem tiedPropPolicyEvaluatesAligned : depthCoherencePolicy "prop" true = "aligned" := by decide
-theorem propGrownPolicyEvaluatesAligned (tied : Bool) : depthCoherencePolicy "prop_grown" tied = "aligned" := by
-  cases tied <;> decide
+  depthCoherencePolicy channel (a.depthTied.contains op.outputName) a.depthCoherence
 
 /-- `rules.acting_routes`: where a parameter map acting on an input change sends its init and grown parts (`none`:
     kept in `channel`). The grown part goes to `prop_grown`; an init map drawn independently per block with mean zero
