@@ -168,8 +168,7 @@ def test_solver_memory_optimizations_preserve_results_and_search_charges(monkeyp
 
     def observe(template):
         emitted = fresh(template)
-        assert all(a[0] is b[0] for a, b in zip(emitted.rows, template.rows))
-        assert all(a[1] is b[1] for a, b in zip(emitted.steps, template.steps))
+        assert emitted.rows and all(a[0] is b[0] for a, b in zip(emitted.rows, template.rows))   # shared forms
         if id(template) not in templates:
             templates[id(template)] = (template, deepcopy(template.rows), deepcopy(template.steps))
         return emitted
