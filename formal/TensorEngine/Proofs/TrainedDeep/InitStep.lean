@@ -1,7 +1,6 @@
 /- One block's step at Gaussian init, on the block coordinates, with moments kept in [0, ∞] (`mq`, the L^q norm of a
    nonnegative function, so mq q (ms v) is the squared L^(2q) norm of rms v). A fresh Gaussian matrix costs
    2 a² m (1 + 2q/n) (`mq_fresh`); block l's two matrices are integrated in turn (`block_step_val`, `block_step`). -/
-import TensorEngine.Proofs.TrainedDeep.BasicClaims
 import TensorEngine.Proofs.TrainedDeep.GaussShift
 import TensorEngine.Proofs.TrainedDeep.InitLaw
 
@@ -139,7 +138,7 @@ theorem linear_coords {p q' : ℕ} {ι : Type} (k s : ℝ) (ω : ι → ℝ) (e 
   simp only [Ops.linear_apply, Finset.mul_sum, Finset.sum_mul]
   exact Finset.sum_congr rfl fun j _ => by ring
 
-theorem _root_.TensorEngine.Ops.linear_sub {p q' : ℕ} (k : ℝ) (W : Fin p → Fin q' → ℝ) (u v : Fin q' → ℝ) :
+private theorem linear_sub {p q' : ℕ} (k : ℝ) (W : Fin p → Fin q' → ℝ) (u v : Fin q' → ℝ) :
     (fun i => Ops.linear k W u i - Ops.linear k W v i) = Ops.linear k W (fun j => u j - v j) :=
   funext fun i => by simp only [Ops.linear_apply, mul_sub, Finset.sum_sub_distrib, sub_mul]
 
@@ -167,6 +166,12 @@ variable {N : ℝ} {L : ℕ}
 
 theorem cB_eq (l : Fin L) (ω : BlkIdx L (n N) (m N) → ℝ) :
     M.cB N ω l = fun i j => (M.Wb l).sd N * ω (eB l (i, j)) := rfl
+
+/-- The branch's change is the second matrix on the hidden change. -/
+theorem cU_sub (l : Fin L) (ω : BlkIdx L (n N) (m N) → ℝ) (y y' : Fin (n N) → ℝ) :
+    (fun i => M.cU N ω l y i - M.cU N ω l y' i) =
+      Ops.linear ((M.Wb l).kf N) (M.cB N ω l) (fun j => M.cH N ω l y j - M.cH N ω l y' j) :=
+  linear_sub _ _ _ _
 
 /-- **The first matrix of block l on a vector read from the earlier blocks.** -/
 theorem mq_hidden (hm : 0 < m N) (l : Fin L) {q : ℕ} (hq : 0 < q) {u : (BlkIdx L (n N) (m N) → ℝ) → Fin (n N) → ℝ}
@@ -220,7 +225,7 @@ theorem ms_cH_sub_le (l : Fin L) (ω : BlkIdx L (n N) (m N) → ℝ) (y y' : Fin
     ms (m N) (fun j => M.cH N ω l y j - M.cH N ω l y' j) ≤
       ms (m N) (Ops.linear ((M.Wa l).kf N) (M.cA N ω l)
         (fun j => Ops.rmsnorm M.eps y j - Ops.rmsnorm M.eps y' j)) := by
-  rw [← Ops.linear_sub]
+  rw [← linear_sub]
   have h := ms_relu_change (m N) (Ops.linear ((M.Wa l).kf N) (M.cA N ω l) (Ops.rmsnorm M.eps y'))
     (fun i => Ops.linear ((M.Wa l).kf N) (M.cA N ω l) (Ops.rmsnorm M.eps y) i -
       Ops.linear ((M.Wa l).kf N) (M.cA N ω l) (Ops.rmsnorm M.eps y') i)
@@ -278,7 +283,7 @@ theorem block_step (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (l : Fin L) 
   have e : ∀ ω, (fun i => Z ω i + M.kres N * (M.cU N ω l (X ω) i - M.cU N ω l (Y ω) i)) =
       fun i => Z ω i + M.kres N * Ops.linear ((M.Wb l).kf N) (M.cB N ω l) (h ω) i :=
     fun ω => funext fun i => by
-      simp only [h, cU, ← Ops.linear_sub]
+      rw [← congrFun (M.cU_sub l ω (X ω) (Y ω)) i]
   simp only [e]
   refine (M.mq_branch hn l hq hZ hh hZd hhd).trans (add_le_add le_rfl ((mul_le_mul' le_rfl
     (M.mq_cH_sub_le heps hm l hq hX hY hXd hYd)).trans (le_of_eq ?_)))

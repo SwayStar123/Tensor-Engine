@@ -1,10 +1,9 @@
 /- `PNInitHolder` at Gaussian init: the canonical maps' flow moments (`flow_moments`) give every dyadic displacement's
    moment bound (`dyMom_Fcan`), the chaining (`dyadicHolder_of_moments`) a Hölder constant on the block coordinates,
    and the block law pulls it back to the network (`pnInitHolder_of_blockLaw`, `prenorm_trained_half_gauss`). -/
-import TensorEngine.Proofs.TrainedDeep.BallHolder
-import TensorEngine.Proofs.TrainedDeep.GainsRay
-import TensorEngine.Proofs.TrainedDeep.InitStep
 import TensorEngine.Proofs.TrainedAttention.Det
+import TensorEngine.Proofs.TrainedDeep.BallHolder
+import TensorEngine.Proofs.TrainedDeep.InitStep
 import TensorEngine.Proofs.TrainedDeep.Witness6
 
 open MeasureTheory ProbabilityTheory Finset
@@ -321,7 +320,8 @@ theorem dyMom_Fcan (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (hL : 0 < L)
       refine (mq_add_le (hu.const_mul 2) hv (fun ω => mul_nonneg zero_le_two (ms_nonneg _ _))
         (fun ω => ms_nonneg _ _) zero_le_two hq).trans ?_
       rw [mq_const_mul zero_le_two hq]
-      refine (add_le_add (mul_le_mul' le_rfl (by exact_mod_cast hVx)) (mul_le_mul' le_rfl (by exact_mod_cast hVy))).trans
+      refine (add_le_add (mul_le_mul' le_rfl (by exact_mod_cast hVx))
+        (mul_le_mul' le_rfl (by exact_mod_cast hVy))).trans
         (le_of_eq ?_)
       rw [← ENNReal.ofReal_mul zero_le_two, ← ENNReal.ofReal_add (by positivity) (by positivity)]
     refine (pbound_of_mq hq ((hmeas x).sub (hmeas y)) (by positivity) hsum).mono ?_
@@ -388,10 +388,11 @@ theorem Fcan_reg (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (ω : BlkIdx L
       have e : ((fun i => y i + M.kres N * M.cU N ω ⟨l, hl⟩ y i) - fun i => y' i + M.kres N * M.cU N ω ⟨l, hl⟩ y' i) =
           (y - y') + fun i => M.kres N * Ops.linear ((M.Wb l).kf N) (M.cB N ω ⟨l, hl⟩)
             (fun j => M.cH N ω ⟨l, hl⟩ y j - M.cH N ω ⟨l, hl⟩ y' j) i := by
-        rw [← Ops.linear_sub]
         funext i
-        simp only [Pi.sub_apply, Pi.add_apply, cU]
-        ring
+        have hc : M.cU N ω ⟨l, hl⟩ y i - M.cU N ω ⟨l, hl⟩ y' i = Ops.linear ((M.Wb l).kf N) (M.cB N ω ⟨l, hl⟩)
+            (fun j => M.cH N ω ⟨l, hl⟩ y j - M.cH N ω ⟨l, hl⟩ y' j) i := congrFun (M.cU_sub ⟨l, hl⟩ ω y y') i
+        simp only [Pi.sub_apply, Pi.add_apply]
+        linear_combination M.kres N * hc
       rw [e]
       refine (map_add_le_add _ _ _).trans ?_
       have hb : rmsSN (n N) (fun i => M.kres N * Ops.linear ((M.Wb l).kf N) (M.cB N ω ⟨l, hl⟩)
@@ -476,7 +477,7 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
 variable {d0 n m d3 : ℝ → ℕ}
 
 omit [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] in
-/-- The per-block cost at q = 17n (p = 34n, even and ≥ 33n, so 1 + 2q/n = 35) under the scale bounds m ≤ B n,
+/-- The per-block cost at q = 17n (p = 34n; q = 17n gives 1 + 2q/n = 35) under the scale bounds m ≤ B n,
     n (kf sd)² ≤ B: at most k² 140 B (B² + 34 B). -/
 theorem kap_le (M : PNNet Ω d0 n m d3) {N : ℝ} {l : ℕ} (hn : 0 < n N) (hm : 0 < m N) {B : ℝ} (hB : 0 ≤ B)
     (hmn : (m N : ℝ) ≤ B * n N) (hA : (n N : ℝ) * ((M.Wa l).kf N * (M.Wa l).sd N) ^ 2 ≤ B)

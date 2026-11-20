@@ -239,7 +239,8 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF = Claim(
                "read coherently and summed coherently in the proof, costing L tB = O(1)) and is not implied by the "
                "other stated hypotheses (`hdepth_of_flow` reduces it, kappa = 0, to an init-only dyadic Hoelder "
                "bound of the blocks' init maps with a constant of bounded twelfth moment, `PNInitHolder`, proved for "
-               "jointly iid Gaussian blocks, `pnInitHolder_of_blockLaw`): without it only the coherent bound holds, "
+               "jointly iid Gaussian blocks with eps > 0 and k^2 L, m/n, n (kf sd)^2 = O(1), "
+               "`pnInitHolder_of_blockLaw`): without it only the coherent bound holds, "
                "whose Gronwall factor "
                "exp(O(k^2 L^2 G_P)) = exp(O(L)) is not uniform in depth. With it the expected change recursion "
                "a_j <= A0 + 8 R + 8 k^2 (kappa G_P + L G_G) sum_{l<j} a_l (G_P, G_G the per-block gains of the prop and "
@@ -252,9 +253,8 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF = Claim(
                "(tests/test_claims_trained_deep.py): the aggregate cross terms of the prop changes are near 0 "
                "for independently initialised blocks and of order L for blocks that share their matrices, so HDEPTH "
                "holds with small kappa for the former and fails (kappa ~ L) for the latter. " + _SCOPE + _HYPS +
-               "Not covered: networks violating HDEPTH, that HDEPTH holds for a given training run (a hypothesis, "
-               "derived only for jointly iid Gaussian blocks, any history: `prenorm_trained_half_gauss`, with an "
-               "exp(O(1/eps)) constant and HORTH still assumed), the same exclusions as "
+               "Not covered: HDEPTH outside jointly iid Gaussian blocks (there `prenorm_trained_half_gauss` derives "
+               "it, constant exp(O(Bc B^3/eps)), HORTH still assumed), the same exclusions as "
                "`prenorm_adam_trained_alpha_one`."),
     terms=(),
     lean_identity=(_binders(" Rules.TrainedDeep.PNHalf0 M Lb (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) →" + _MEAS_HYPS,

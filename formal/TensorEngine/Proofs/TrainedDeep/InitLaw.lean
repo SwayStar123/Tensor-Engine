@@ -4,7 +4,6 @@
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.TrainedDeep.Gauss
 import TensorEngine.Proofs.TrainedDeep.InitMoments
-import TensorEngine.Proofs.TrainedDeep.Meas
 import TensorEngine.Proofs.TrainedRules.WitnessSpace
 
 open MeasureTheory ProbabilityTheory Finset
