@@ -228,25 +228,22 @@ def ratios_of_gain(sc, ms):
     return out
 
 
-def assert_gains_within(sc, ms, keep, tol, gaps=(), caps=None):
+def assert_gains_within(sc, ms, keep, tol, gaps=()):
     """Every kept parameter's predicted / measured gain within ``tol(key)`` plus the sampling margin (`sampling_sds`, the
     kept parameters the comparisons), which ``tol`` must exceed (else the seeds are too few to resolve it). A parameter in
-    ``gaps`` or ``caps`` (listed misses, `tests/known_misses.py`; caps: key -> its cap) must instead lie beyond it, and a
-    capped one within its cap: it fails when the gap closes. All failures are reported."""
-    caps = caps or {}
+    ``gaps`` (a listed miss, `tests/known_misses.py`) must instead lie beyond it: it fails when the gap closes. All
+    failures are reported."""
     gains = {key: v for key, v in ratios_of_gain(sc, ms).items() if keep(key)}
     k = sampling_sds(len(ms), len(gains))
     failures = []
     for key, (ratio, se) in gains.items():
-        allowance, listed_miss = tol(key), key in gaps or key in caps
+        allowance = tol(key)
         beyond = abs(ratio - 1) > allowance + k * se
         if k * se > allowance:
             failures.append((key, "underpowered: raise the seeds", k * se, allowance))
-        elif beyond != listed_miss:
-            failures.append((key, "gap closed: remove it from tests/known_misses.py" if listed_miss else "off", ratio,
+        elif beyond != (key in gaps):
+            failures.append((key, "gap closed: remove it from tests/known_misses.py" if key in gaps else "off", ratio,
                              se))
-        elif key in caps and abs(ratio - 1) > caps[key] + k * se:
-            failures.append((key, f"beyond its listed cap {caps[key]}", ratio, se))
     assert not failures, failures
 
 
@@ -2135,14 +2132,12 @@ def test_gpt_matrix_gains_match_the_measured_first_step_for_sgd():
 @pytest.mark.slow
 def test_hyperp_head_and_embedding_gains_on_the_sphere():
     """The normalised sphere step scales the gain by ||W||_F / ||T(G)||_F (`ParamStep.step_fro`): checked on the Adam-type
-    head and the embedding lookup of HyperP; Muon hidden matrices at their listed caps (`tests/known_misses.py`)."""
+    head and the embedding lookup of HyperP, and on Muon hidden matrices."""
     graph, base = gpt(2), {"vocab": 64, "ctx": 16, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
     sc = predict(graph, HYPERP, base, {"width": 1.0}, 8, 16)
     ms = measure(graph, HYPERP, base, {"width": 1.0}, 8, 16, seeds=6)
     check(sc, ms, {"head", "wte"}, 0.15)
-    caps = listed("hyperp muon hidden caps")
-    assert_gains_within(sc, ms, lambda key: key[0] in {"W_q0", "W_o1", "W_down0"}, lambda key: 0.15,
-                        caps={key: caps[key[0]] for key in ratios_of_gain(sc, ms) if key[0] in caps})
+    check(sc, ms, {"W_q0", "W_o1", "W_down0"}, 0.15)
 
 
 @pytest.mark.slow
@@ -2411,16 +2406,13 @@ NEW_PRIMITIVES = {
 @pytest.mark.parametrize("batch, seq", [(1, 1), (8, 4)])
 def test_first_step_rules_of_the_covered_primitives_match_the_measured_step(kind, optimizer, batch, seq):
     """Every parameter's gain around the op (the layers before and after it, and its own parameter): predicted / measured within
-    the documented accuracy, known gaps at their listed caps (`tests/known_misses.py`). Lerp's weight carries the
+    the documented accuracy. Lerp's weight carries the
     population gradient (the gradient of the expected loss at init, `step_constants.population_gradient`), which
     dominates its gradient at K > 1."""
     build, base = NEW_PRIMITIVES[kind]
     sc = predict(build(), optimizer, base, {"width": 1.0}, batch, seq)
     ms = measure(build(), optimizer, base, {"width": 1.0}, batch, seq, seeds=130)
-    caps = listed("covered primitive gain caps")
-    assert_gains_within(sc, ms, lambda key: True, lambda key: 0.25,
-                        caps={key: caps[kind, key[0], batch, seq] for key in ratios_of_gain(sc, ms)
-                              if (kind, key[0], batch, seq) in caps})
+    assert_gains_within(sc, ms, lambda key: True, lambda key: 0.25)
 
 
 @pytest.mark.slow

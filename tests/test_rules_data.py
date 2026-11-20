@@ -387,6 +387,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         "status": "undetermined",
         "reason": "skewed response below sqrt(duration) has no scalar transfer rule",
         "depends_on": [],
+        "level": "undetermined",
     }
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules["W_h1"].lr == rule.lr
@@ -442,7 +443,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 21
+    assert data["schema_version"] == 22
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))

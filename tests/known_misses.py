@@ -362,33 +362,6 @@ MISSES: tuple[Miss, ...] = (
          "measured 0.89 / 0.88: gelu kurtosis and per-row / per-column weight scales the uses share)",
          "todo 'Generality audit 2 (task 88)' (research/generality_audit.md 'Drawn first steps read i.i.d. Gaussian "
          "rows'); findings 2026-11-04 'Adafactor's 8-use gap is the draw's too-uniform rows'"),
-    # tests/step_constants_cases.py `test_hyperp_head_and_embedding_gains_on_the_sphere`: parameter -> its gain band
-    Miss("hyperp muon hidden caps", "W_q0",
-         "over-predicted by up to 30% at d_model 64 (per matrix not recorded); standard band 0.15",
-         "Muon's gain read on flat covariance spectra (`step_constants` assumption 5): the hidden gain grows with "
-         "width without a probe",
-         "none in docs/todo.md; findings 2026-10-05 'First-step constants from the limit' (cloud task T11)",
-         0.40),
-    Miss("hyperp muon hidden caps", "W_o1",
-         "over-predicted by up to 30% at d_model 64 (per matrix not recorded); standard band 0.15",
-         "Muon's gain read on flat covariance spectra (`step_constants` assumption 5): the hidden gain grows with "
-         "width without a probe",
-         "none in docs/todo.md; findings 2026-10-05 'First-step constants from the limit' (cloud task T11)",
-         0.40),
-    Miss("hyperp muon hidden caps", "W_down0",
-         "over-predicted by up to 30% at d_model 64 (per matrix not recorded); standard band 0.15",
-         "Muon's gain read on flat covariance spectra (`step_constants` assumption 5): the hidden gain grows with "
-         "width without a probe",
-         "none in docs/todo.md; findings 2026-10-05 'First-step constants from the limit' (cloud task T11)",
-         0.40),
-    # tests/step_constants_cases.py `test_first_step_rules_of_the_covered_primitives_match_the_measured_step`:
-    # (kind, parameter, batch, seq) -> its gain band (else 0.25)
-    Miss("covered primitive gain caps", ("shortconv", "sc", 8, 4),
-         "not recorded at this point (findings 2026-10-05: shortconv 0.83-1.22 over B = 1 and 8); standard band 0.25",
-         "the taps use K = 32 positions, whose coherent (aligned) part the independent-uses model misses (a lower "
-         "bound there)",
-         "none in docs/todo.md; findings 2026-10-05 'First-step constants from the limit' (cloud task T11)",
-         0.3),
     # tests/step_constants_cases.py `OPEN_RMS`: (case, name) -> the engine-over-executed per-entry mean square, pinned
     # within its sampling margin both ways (`_check_rms`; 1,800 hashed seeds)
     Miss("square signal rms pins", ("two_layer", "W_q"),
@@ -466,12 +439,8 @@ MISSES: tuple[Miss, ...] = (
          "undiagnosed (possibly the sign step reading copies along the head's fan-in as independent)",
          "todo R2 '`_gated_mix` ... misses the executed Adam step'; findings 2026-11-18 'A product of two copied "
          "streams misses the executed Adam step'"),
-    Miss("mhc first-step misses", ("written_shared", "sgd", "head"),
-         "not recorded",
-         "read at the mean: a normalised input of nonzero mean",
-         "none in docs/todo.md (test docstring only)"),
     Miss("mhc first-step misses", ("written_shared", "adam", "head"),
-         "not recorded",
+         "beyond the Adam budget (0.15 + 2 se) at 48 and 1024 seeds; the ratio is not recorded (SGD's is within)",
          "read at the mean: a normalised input of nonzero mean",
          "none in docs/todo.md (test docstring only)"),
     # tests/test_attention_mask_signals.py `OPEN_RMS`: (case, target) -> r, pinned two-sided against the test block
