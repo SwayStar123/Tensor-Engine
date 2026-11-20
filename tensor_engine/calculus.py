@@ -1660,7 +1660,8 @@ class RankReading:
     ``base``: r at the base build (None: unknown); ``limits``: per axis, the term r is along it alone in the limit;
     ``crossings``: where its exponents start or stop holding at step one; ``premises``: what it rests on (`stated`);
     ``lifted_by``: the transform whose `lag_response` lifts R past step one (`LAG_LIFT`; None: R declared); ``terms``:
-    the min's terms (R first, if read); ``derived``: the rank exponent along each axis; ``drifting``: the input-set term's inputs depend on trained parameters."""
+    the min's terms (R first, if read); ``derived``: the rank exponent along each axis; ``drifting``: the input-set
+    term's inputs depend on trained parameters."""
     rank: str | ExactRank
     size: Scale
     base: int | None
@@ -1845,7 +1846,8 @@ def _limit(terms, axis: str | None) -> BaseCount:
     along another axis is never below the fixed fan it ties), else R and the distinct-input cap first."""
     def order(c):
         return (0 if axis is None else c.size.get(axis), c.base)
-    tied = [c for c in terms if order(c) == min(map(order, terms))]
+    least = min(map(order, terms))
+    tied = [c for c in terms if order(c) == least]
     return min(tied, key=lambda c: (not all(c.size.le(o.size) for o in tied), c.input not in ("uses", "input_set")))
 
 
