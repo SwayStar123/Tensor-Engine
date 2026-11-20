@@ -1,5 +1,4 @@
-"""`test_coupled_gate.py`'s level check at few seeds and the registered looks on cubic terms differing across widths:
-one curve per file, so the shards split the two."""
+"""`test_coupled_gate.py`'s level check at few seeds and the registered looks, on cubic terms differing across widths."""
 import pytest
 
 from tests.test_coupled_gate import assert_level_at_few_seeds_and_the_registered_looks

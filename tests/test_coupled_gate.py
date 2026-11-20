@@ -1,5 +1,5 @@
 """The coupled optimum's gate pipeline (`experiments.coupled_optimum`): drift curves, the gate's counts and its level
-through the collector (split from `test_coupled_analysis.py`, so the shards place it apart)."""
+through the collector."""
 import math
 
 import numpy as np
