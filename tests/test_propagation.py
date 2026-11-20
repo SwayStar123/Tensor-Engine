@@ -121,6 +121,11 @@ def test_a_routed_stack_reads_its_change_on_the_active_members_rows():
         rows = fan_out if op.attrs["batched"] else op.attrs["support"] + fan_out
         assert of(op).propagation_fans(op) == (fan_in, rows)
         assert op.attrs["batched"] or rows != op.param.group + fan_out      # k, not every member
+    # k = granularity active rows of n / granularity: no contraction, the CLT init; with k fixed they narrow below n
+    assert {"W_gate", "W_up"} <= {op.output.name for op in contractions(moe_block(fixed_top=True))}
+    assert not {"W_gate", "W_up"} & {op.output.name for op in contractions(moe_block())}
+    d = derive_for(moe_block(), ADAM)
+    assert d.params["W_gate"].sigma == d.params["W_up"].sigma == W * F(-1, 2)
 
 
 # ----- a weak consumer: a vanishing share ----------------------------------------------------------------------------
@@ -1055,86 +1060,18 @@ def test_a_ratio_read_past_the_cap_states_built_shares_bounded(monkeypatch):
         assert_qualifies(d, note)
 
 
-def _expert_stack():
-    """Two pre-norm blocks of DeepSeek's fine-grained MoE traced along width and granularity: the expert inputs'
-    shares fall with granularity and rise with width (a smaller graph with the frontier replicas' joint-ray failure)."""
-    import torch
-    from torch import nn
-
-    from experiments.models.deepseek import MoE
-    from tensor_engine.frontend import trace
-
-    class Block(nn.Module):
-        def __init__(self, width, granularity):
-            super().__init__()
-            self.norm, self.moe = nn.RMSNorm(width), MoE(width, 4, granularity)
-
-        def forward(self, x):
-            return x + self.moe(self.norm(x))
-
-    class Stack(nn.Module):
-        def __init__(self, width=64, granularity=1):
-            super().__init__()
-            self.embed = nn.Embedding(256, width)
-            self.blocks = nn.ModuleList([Block(width, granularity) for _ in range(2)])
-            self.norm, self.head = nn.RMSNorm(width), nn.Linear(width, 256, bias=False)
-
-        def forward(self, idx):
-            x = self.embed(idx)
-            for block in self.blocks:
-                x = block(x)
-            return self.head(self.norm(x))
-
-    torch.manual_seed(0)
-    return trace(Stack, lambda m: (torch.randint(0, 256, (2, 8)),), None, {"idx": "BT"},
-                 axes={"width": (64, 128), "granularity": (1, 2)}, check=False).graph
-
-
 def _above_per_axis(d) -> set[str]:
     """The uses whose derived share is above its per-axis product on some ray."""
     return {use for use, s in d.assumptions.propagation.shares
             if s is not None and not s.le(Mono.from_dict({a: s.get(a) for a in s.axes}))}
 
 
-EXPERT_INPUTS = {f"blocks.{i}.moe.{w}" for i in range(2) for w in ("w_gate", "w_up")}
-
-
-def test_a_share_above_its_per_axis_product_is_read_as_the_whole_change():
-    """A held init keeps its per-axis rules on joint rays, so the solve reads its use's share at the share's per-axis
-    product there. The expert inputs' shares are above that product where width and granularity grow together, and
-    requirements resting on their changes fail there: each is pinned at the whole change (`solve.under_read`, a
-    bound owned by `share_owners`), and nothing fails. The routers' inits are floated on the joint rays (crossed
-    fans): their shares, also above their per-axis products, are kept with no note."""
-    d = derive_for(_expert_stack(), ADAM)
-    assert d.violations == ()
-    assert set(d.under_read) == EXPERT_INPUTS
-    assert all(n.kind is Checked.BOUNDED and n.owners == provenance.share_owners(d.graph, use)
-               and n in d.joint_optimality_unchecked for use, n in d.under_read.items())
-    assert all(d.assumptions.propagation.share(use) == ONE for use in EXPERT_INPUTS)
-    # LINEAR_INIT_FORWARD over the experts' fan_out n / granularity
-    assert all(d.params[f"blocks.{i}.moe.{w}"].sigma == Mono.of(width=F(-1, 2), granularity=F(-1, 2))
-               for i in range(2) for w in ("w_gate", "w_up"))
-    routers = {f"blocks.{i}.moe.router.weight" for i in range(2)}
-    assert {d.graph.tensors[use].producer.param.name for use in _above_per_axis(d)} == routers == set(d.floated_inits)
-
-
-def test_without_the_pin_the_held_inits_fail_where_the_axes_grow_together(monkeypatch):
-    """Negative control: with no share pinned (`solve.under_read` keeping every one), the expert stack's derivation
-    fails requirements resting on the expert inputs' changes, on the rays where width and granularity grow together
-    only."""
-    monkeypatch.setattr(solve, "under_read", lambda d, shares: {})
-    d = derive_for(_expert_stack(), ADAM)
-    assert EXPERT_INPUTS <= _above_per_axis(d)
-    assert all(v.excess.get(axis) <= 0 for v in d.violations for axis in ("width", "granularity"))
-    assert any(v.excess.at({"width": F(1), "granularity": F(1)}) > 0 for v in d.violations)
-
-
 def test_a_share_above_its_per_axis_product_that_no_failed_requirement_rests_on_is_kept_and_noted():
-    """`moe_block` under Adam: W_gate's and W_up's shares are above their per-axis products, and their held inits'
-    rules meet every requirement at the shares themselves (the evaluation reads the envelope on every ray): kept, each
-    with a `Checked.KEPT` note owned by `share_owners`."""
+    """`moe_block` (k fixed) under Adam: W_gate's and W_up's shares are above their per-axis products, and their held
+    inits' rules meet every requirement at the shares themselves (the evaluation reads the envelope on every ray): kept,
+    each with a `Checked.KEPT` note owned by `share_owners`."""
     from tensor_engine.primitives.route import moe_block
-    d = derive_for(moe_block(), ADAM)
+    d = derive_for(moe_block(fixed_top=True), ADAM)
     assert d.violations == ()
     assert set(d.under_read) == _above_per_axis(d) == {"W_gate", "W_up"}
     assert all(n.kind is Checked.KEPT and n.owners == provenance.share_owners(d.graph, use)

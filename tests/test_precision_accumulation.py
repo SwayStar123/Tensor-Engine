@@ -23,7 +23,7 @@ from experiments.reporting import slope
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint, parameterize
 from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION,
                                        TRAINED_GAIN_READING, UNIFORM_IDS, Assumptions, Coherence)
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.formats import BF16, FP16, FP32
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo.models import (lookup_mlp, multi_stream, prenorm_attention_block, prenorm_mlp_stack,
@@ -1071,9 +1071,12 @@ def test_declared_lengths_and_gains():
       weighted gradient at the training scale: aligned, c. The positional bias's slot j sums the logits' gradients
       at its slot of the B x T / r blocks (uses fixed): K = B c^-1, independent blocks (P_eff = positions / r = K / B):
       (B c^-1)^1/2.
-    - grouped W_q (broadcast, fan-in n, G members of head_dim fixed): forward n (aligned as a linear's); the input
-      gradient sums G x head_dim terms, aligned over the members (`ALIGNED_MEMBERS`): G; the weight gradient sums the B
-      positions (uses fixed): B^1/2. The batched W_block's input gradient sums its fixed fan-out only: K = gain = 1.
+    - grouped W_q (broadcast, fan-in n, G members of head_dim fixed): the stacked (G head_dim x n) matrix's crossed
+      fans give its init min(G^1/2 n^-1, n^-1/2), its trained output 1 on an O(1) input: forward over n terms, gain
+      1 - sigma = max(G^-1/2 n, n^1/2) (n along width alone); the input gradient sums G x head_dim terms, aligned over
+      the members (`ALIGNED_MEMBERS`), of a trained O(1) gradient: gain -sigma - 0 + 0 = max(G^1/2, G n^-1/2) (G along
+      groups alone); the weight gradient sums the B positions (uses fixed): B^1/2. The batched W_block's input
+      gradient sums its fixed fan-out only: K = gain = 1.
     - routed experts (top-1 of n, `Graph.route`): a member's output gradient is nonzero at its selected positions
       only. expert_up's input gradient sums n x ff terms of which ff = n are nonzero: K = n; the backward rule's
       aligned sum over the active member, (k + N) / 2 + ... = n over the RMS over all members, is n - n/2 over the
@@ -1112,8 +1115,9 @@ def test_declared_lengths_and_gains():
     assert sums("pooled", "pooled") == {"denominator": (c, c, ()), "pooled values": (c, c, (SPREAD_POOLING, trained)),
                                         "weighted gradient": (c, c, (trained,)),
                                         "weight gradient": (b - c, (b - c) * half, ())}
-    assert sums("grouped", "W_q") == {"forward": (n, n, (trained,)),
-                                      "input gradient": (groups, groups, (trained, ALIGNED_MEMBERS)),
+    assert sums("grouped", "W_q") == {"forward": (n, mono_max((n - groups * half, n * half)), (trained,)),
+                                      "input gradient": (groups, mono_max((groups * half, groups - n * half)),
+                                                         (trained, ALIGNED_MEMBERS)),
                                       "weight gradient": (b, b * half, ())}
     assert sums("grouped", "W_block")["input gradient"] == (Mono(), Mono(), (trained,))
 
