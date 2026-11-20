@@ -3,6 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-20 — A part of a change through routing flips: a route's selection held where its flips are dominated
+
+The built evaluation re-ran each op's change rule on a part, which is wrong where the rule is not linear in the change.
+- **Theory** (gpt-6.2 astra xhigh, sol second attempt, agreeing). A route's flip has RMS jump sqrt(f), but its mean
+  along a built direction is linear in the step's built share rho: (weight) k f rho / sqrt(D), against the held score
+  term's (weight per unit score) k r_s rho / sqrt(D); their ratio is (s - r_s) + beta min(0, r - sigma) in exponents
+  (r_s the scores' step, r and sigma the ranking's). A saturated norm passes a part at its ratio to the whole.
+- **Engine.** `provenance.built_reading`: a built evaluation reads the selections held where every re-selecting op's
+  flips are dominated (`Primitive.flips_dominated`, derived by `Route`; not where a contraction reads its input
+  coherently at init). Premises in `built part of a part`. Ported onto #353's stacked reading (`cl-moe-355b`) without
+  #355's 'alike' whole: with the stacked seed, u's whole W0 backward of the same gradient is the part itself, so it
+  moves no share.
+- **Executed premises** (`tests/test_built_reading.py`, shipped `torch_ops.route` / `norm`): the flip's mean has slope
+  1 in rho, null within 3 SE; its ratio to the held term is flat in the step below the margin and falls along
+  granularity; a saturated norm's response is 0.71 rho times the whole.
+- **Coefficients.** On the stacked reading latent experts are no contraction (k ff rows ~ their fan-in): #355's
+  latent-stack result (first experts at n^-1/2, Complete-μE's) already holds without it; every latent W_gate measured
+  flat (`experiments.built_share_members`, slopes 0.00 ± 0.04).
+- **Break-it** (Codex sol, read-only, on the stack): a stop-gradient common shift of the ranking makes the whole score
+  and ranking steps dominate while a smaller built update decides the swaps (the premise "one built share" fails):
+  held there, the readout's built input reads n^-1 against a true n^-5/8 (open, todo).
+
 ## 2026-11-20 — #325's member seed on #353's stacked change rule under-reads by the active members' root
 
 #325 seeded a broadcast stack's built part with one member's rows W0_j^T g_j read on one member's fans; #353 reads the

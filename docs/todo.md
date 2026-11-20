@@ -361,11 +361,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   W0-only backward, an upper bound where the trained gradient's grown part is attained (`GROWN_WHOLE_READ`): read the
   trained whole there (certified attainment, `GROWN_MAP_ATTAINMENT`), keep the W0-only one elsewhere; the seed W0^T g
   reads the trained g at its output alike.
-- **Built shares through saturating ops.** A built evaluation propagates a part's absolute size through every op, so
-  a saturating or square-root rule lifts it to the whole: `route`'s top-k flips (RMS ∝ √ score change; the flipped
-  values are independent of a later contraction's W) and a norm clipped at 1 (it keeps a part's ratio to the whole, not
-  its size). Derive a part's rule through such ops (findings 2026-11-19); with it, check the hybrid demo's and Kimi K3's
-  experts and the per-head KDA q.
+- **Built shares in deep MoE streams** (findings 2026-11-20). (1) a saturated norm keeps a part's ratio to the whole
+  (executed, `test_built_reading`), but reading ops at their trained scales made jumping_stream's built evaluation
+  intractable; (2) `depth_read` reads a changed source's key change at the unit bound whatever its size (Kimi K3's
+  AttnRes: every built part whole): read min(1, change / source); (3) the flip's RMS undercounts its coherent mean
+  where k f > D; (4) held selections assume the scores' and ranking's steps share one built share: a stop-gradient
+  common shift breaks it (break-it): split the steps by built share before `Route.flips_dominated`; (5) copy deviations
+  and a norm gain's grown scale in built sweeps, a share over disjoint slices of one parameter.
 - **Formalise the built part of a part.** min(h, d) bounds the part of a sub-change built through W^T only where the
   parts' built components do not cancel (`assumptions.built_part_of_a_part`, gpt-6-pro P65 section 5.1, whose text is
   not in the repo). The Lean linear-rule theorems take `∀ d, shareOf … d` hypotheses, discharged only for unlisted

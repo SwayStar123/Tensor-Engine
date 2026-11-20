@@ -1,4 +1,6 @@
 # Done
+- **Built shares through routing flips (2026-11-20).** A built evaluation holds a route's selection where its flips'
+  mean is dominated by its held score term (`Primitive.flips_dominated`); executed premises in `test_built_reading`.
 - **Built shares over the W0-only whole (#325 without its seed, 2026-11-20).** A share's whole is at most its
   W0-only backward (a noted upper bound); #325's member seed dropped (with #353 it under-read); private_members in the grid.
 - **Polar router rows (V4.1 router lead, 2026-11-19).** A flat update on a route's router use is read on the selected
