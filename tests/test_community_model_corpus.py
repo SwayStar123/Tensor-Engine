@@ -495,8 +495,7 @@ def test_gpt2_key_bias_slice_is_proved_dead_on_the_module():
     case = next(case for case in CASES if case.name == "hf_gpt2")
     require_pinned(case.package)
     traced = traced_case(case.name)
-    d = derive_for(traced.graph, ADAM)
-    module = validate.UserModule(case.build, case.example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
+    module = validate.UserModule(case.build, case.example, traced, *_adam_rules(case.name), inputs_are_data=True)
     bias = "model.transformer.h.0.attn.c_attn.bias"
     live = module.live()
     third = live.params[f"{bias}__0"].numel() // 3
