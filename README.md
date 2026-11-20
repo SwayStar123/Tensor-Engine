@@ -559,12 +559,13 @@ An integration train runs the full suite once, on its frozen merged head, as thr
 ```bash
 TE_REQUIRE_LEAN=1 python -m pytest --shard I/3 -n 4 --dist loadfile --basetemp=<dir> --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
-python -m pytest --collect-only -q --shard I/3 > shard_I.txt     # the three lists partition `--collect-only -q`
+python -m pytest --collect-only -q --shard I/3 > shard_I.txt
 ```
 
-Each machine reports its raw summary line, its elapsed time and its `file_times.json` / `file_memory.json` rows; the
-train commits the merged rows. The floor is the longest indivisible unit (a file, or the readers of one shared build);
-the plan's wall-clock is unmeasured until the first train records its per-shard times.
+A shard expects only the failures in its own files. Each machine reports its raw summary line, its elapsed time and
+its `file_times.json` / `file_memory.json` rows; the train commits the merged rows and checks that the three
+`shard_I.txt` lists together are `--collect-only -q`'s, each test once. The first train's per-shard times replace the
+plan's estimate (unmeasured; the floor is the longest file or shared-build unit).
 
 The suite is CPU-bound; the rulecheck attribute corpus is built once per run in a process pool (half the cores while
 other files run, all of them otherwise) and shared by the workers through `tests/disk_cache.py`. A test that reads such
