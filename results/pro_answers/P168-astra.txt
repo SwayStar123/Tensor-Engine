@@ -1,0 +1,238 @@
+OpenAI GPT-6.2 Astra — `gpt-6.2-astra`
+
+**Proved.** For one attained positive sum of powers on a continuous scaling ray, the largest safe ε exponent is the **weighted log-slope at the base**. For one ε shared by several readings, the sharp answer is an **infimum of secants from the common base calibration**. Taking the minimum of the individual base slopes solves a stronger contract and can undersize ε.
+
+**Proved.** The executed finite-iteration Sinkhorn Jacobian and its adjoint are bounded below on doubly-centred matrices in an explicit logit-range ball. The gate initialization in P168 does **not** imply that the operand has positive variance on that subspace. Even Gaussian feature marginals with the specified scales admit an identically zero contraction. Consequently the shipped mHC reading must retain `EPS_DAMPED_ONSET` on the evidence given. Below I give the missing moment condition, an explicit law that satisfies it, and the resulting lower constant.
+
+**Proved.** The routed case has a stronger conclusion. P164’s exposure identity itself supplies both lower bounds once the selected marks have the stated positive moments and their cross term has the appropriate sign. The exact base exponent is generally strictly between \(-1\) and \(-1/2\).
+
+## 1. The sizing theorem
+
+**Proved — one reading.** Let \(n_0>0\), \(r=n/n_0\), \(x=\log r\), and \(\delta>0\). Suppose there are finitely many channels, at least one active, with **exact** law on \(r\ge1\)
+\[
+ G(n_0r)^2=\sum_i A_i r^{2e_i},\qquad A_i=c_i n_0^{2e_i}>0.
+\]
+For example, this follows if the entry gradient is \(\sum_i r^{e_i}Y_i\) in \(L^2\), with \(\mathbb E[Y_iY_j]=0\) for \(i\ne j\) and \(A_i=\mathbb E Y_i^2\). This uses raw second moments. Uncorrelated non-centred random variables can still have nonzero raw cross moments.
+
+Put
+\[
+ f(x)=\log G(n_0e^x),\qquad
+ p_i(x)=\frac{A_i e^{2e_ix}}{\sum_j A_j e^{2e_jx}} .
+\]
+Direct differentiation gives
+\[
+ f'(x)=\sum_i p_i(x)e_i,\qquad
+ f''(x)=2\sum_i p_i(x)(e_i-f'(x))^2\ge0 .
+\]
+With \(\epsilon(n_0r)=\delta G(n_0)r^s\),
+\[
+ \boxed{\quad
+ \forall r\ge1,\quad\frac{\epsilon(n_0r)}{G(n_0r)}\le\delta
+ \quad\Longleftrightarrow\quad
+ s\le s_0:=\frac{\sum_i A_i e_i}{\sum_i A_i}.
+ \quad} \tag{1}
+\]
+Indeed, convexity gives \(f(x)\ge f(0)+xf'(0)\). Conversely, the claimed bound for \(x>0\) gives \(s\le[f(x)-f(0)]/x\). Let \(x\downarrow0\). Moreover, the log derivative of ε’s share is \(s-f'(x)\). At \(s=s_0\) the share falls strictly at every \(r>1\) if two distinct exponents have positive mass. It already falls **before** their amplitude crossover.
+
+**Proved — three distinctions that affect implementation.**
+
+- A dominant term’s exponent need not equal \(s_0\). For \(G^2=r^{-3}+r^{-2}/16\), the base-dominant exponent is \(-3/2\), the terminal exponent is \(-1\), and the sharp answer is \(-25/17\). For a genuine hard maximum \(G=\max_i b_i r^{e_i}\), \(\log G\) is piecewise affine. Its sharp exponent is the **right derivative**, the largest exponent among base-tied maximizers. A hard maximum and an RMS sum require different claim semantics.
+- If only discrete builds are in scope, take the infimum of the secants over the allowed builds. For a single convex log reading with a first allowed \(r_1>1\), the largest exponent is \([f(\log r_1)-f(0)]/\log r_1\). Equation (1) is the sharp continuous-ray guarantee and remains safe on every such grid.
+- A uniform two-sided non-cancellation bound does not imply (1) for the actual gradient. Take two unit-\(L^2\) channels of exponents \(0,1\) and raw correlation \(-1/2\). Then \(G(n)^2=1-n+n^2\), between \(\tfrac12(1+n^2)\) and \(\tfrac32(1+n^2)\). At \(n_0=3\) its log-slope is \(15/14\), but its terminal slope is \(1\). The base tangent fails. A fixed Gram matrix with **nonnegative power coefficients after grouping equal exponents** does suffice: expand the Gram form and apply (1), using \((e_i+e_j)/2\) for a cross term. More generally, a lower comparison suffices if it touches the actual RMS at the base and dominates the proposed transferred ε everywhere. An unanchored order bound cannot do that.
+
+**Proved — a shared ε and `mono_min`.** Let reading \(j\) apply on log-ratios \(D_j\subseteq[0,\infty)\). Write \(f_j(x)=\log G_j(n_0e^x)\), and \(B=\epsilon_0/\delta>0\). First require \(B\le G_j(n_0)\) for every reading applicable at the base. Then the exact answer, even without log-convexity, is
+\[
+ \boxed{\quad
+ s_*=\inf_j\ \inf_{\substack{x\in D_j\\x>0}}
+       \frac{f_j(x)-\log B}{x}.
+ \quad} \tag{2}
+\]
+This follows by taking logarithms of each required inequality. In particular, it never assumes the minimum of convex functions is convex.
+
+For full-ray log-convex readings, the following are two distinct contracts.
+
+1. If each reading must preserve **its own base share**, the sharp answer is \(\min_j f_j'(0)\). This also solves the common-δ contract when all the base readings equal \(B\). With unknown relative amplitudes, it is safe for \(B\le\min_j G_j(n_0)\), and is sharp uniformly if the amplitudes can vary freely so that any reading can bind at the base.
+2. If the one ε is calibrated to \(B=\min_j G_j(n_0)\) and the relative amplitudes are known, use (2). For instance, \(G_1=1,\ G_2=\sqrt{4+r^{-2}}\) gives \(s_*=0\), although the second base slope is \(-1/5\). Conversely, looking only at base minimizers fails for \(G_1=1,\ G_2=2r^{-1}\). The first reading binds at the base, but \(s_*=-1\).
+
+**Proved — computability of (2).** On an interval, the derivative of the secant in (2) has the sign of
+\[
+ h_j(x)=xf'_j(x)-f_j(x)+\log B,\qquad h'_j(x)=xf''_j(x)\ge0 .
+\]
+Evaluate the interval endpoints, including the right limit at zero and the limit at infinity where applicable, and any interior zero of \(h_j\). For a base-tight reading the infimum is the base derivative. For a slack reading it can be an interior tangency or the terminal slope. This gives a one-dimensional certified root problem. Under this common-cap contract an individual slack reading’s ε share can initially rise while remaining below \(\delta\). Its falling-share threshold is where \(f_j'(x)\ge s_*\), which can differ from a channel equality.
+
+**Proved — bounded and unit constants.** For independent fixed coefficient intervals \(0<L_i\le A_i\le U_i\), with ε calibrated to the *actual* base RMS, the sharp coefficient-robust answer for one reading is
+\[
+ s_{\rm rob}=\min_{L\le A\le U}\frac{\sum_i A_i e_i}{\sum_i A_i}.
+ \tag{3}
+\]
+For a trial \(s\), minimize \(\sum_i A_i(e_i-s)\). Use \(U_i\) where \(e_i<s\) and \(L_i\) where \(e_i>s\). Its zero is (3). Reversing the choices gives the upper endpoint of the possible sharp slopes. This is a closed-form, piecewise-linear calculation after sorting the \(e_i\). For joint constraints on the constants, optimize over their actual feasible set. For a common base calibrated separately in each feasible model, the sharp robust answer is \(\inf_A s_*(A)\) with that model’s \(B(A)\) in (2).
+
+With only positivity and freely varying relative constants, the sharp uniformly safe exponent for **the specified positive-sum family** is \(\min_i e_i\): the weighted mean approaches it by concentrating base mass there. This is a worst-case certificate, and can be very conservative. It does not authorize minimizing over negligible upper-bound channels in mHC. A unit-constant evaluation is a stated scenario. If even the positive-sum or lower-comparison premise is missing, an upper reading alone gives no certificate for a positive ε. Also, width-dependent coefficients merely lying in intervals are a different problem: a coefficient can fall immediately after base calibration. Equations (1) and (3) require fixed coefficients or a proved normalized growth bound.
+
+**Proved — reporting crossovers.** Two variance terms with \(e_h>e_l\) are equal at the ratio
+\[
+ r_\times=(A_l/A_h)^{1/[2(e_h-e_l)]}.
+\]
+With boxes, replace \(A_l/A_h\) by \([L_l/U_h,U_l/L_h]\). With unidentified relative constants, state the crossover without a certified location. For a group of dropped positive variance terms with total \(D\) and retained variance \(V\), the RMS excess over the retained amplitude is at most \(\tau\) exactly when \(D/V\le(1+\tau)^2-1\). Apply the budget to the **sum** of dropped terms. An attained RMS identity belongs in `Crossover(kind="identity", power=2)` with the appropriate leading branch and `holds`; reserve `"alternatives"` for an actual max/min. The distinction is observable because `min_ratio` treats an alternative as exact immediately past equality. `Rise` represents a different finite-size factor and supplies no attainment certificate. [crossover.py:50](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:50>) · [crossover.py:104](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:104>) · [crossover.py:305](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:305>)
+
+**Proved — Lean statement and proof route.** The following is the proposed statement, with `^` on real exponents denoting `Real.rpow`. It suffices to work with base weights \(A_i\); `Real.rpow_def_of_pos` recovers the absolute-width formulation.
+
+```lean
+-- ι finite and nonempty, A i > 0 for every i
+G r := Real.sqrt (∑ i, A i * r ^ (2 * e i))
+F x := (1 / 2 : ℝ) * Real.log (∑ i, A i * Real.exp (2 * e i * x))
+s₀  := (∑ i, A i * e i) / ∑ i, A i
+
+ConvexOn ℝ Set.univ F
+HasDerivAt F s₀ 0
+(∀ r : ℝ, 1 ≤ r → G 1 * r ^ s ≤ G r) ↔ s ≤ s₀
+```
+
+Instantiate the existing `TensorEngine.SinkhornSensitivity.lse_hasDerivAt` and `lse_mean_hasDerivAt` on \(u_i(x)=2e_ix\). Use `lseWeights_prob` and expand the sum of weighted squares for the second derivative. Apply `convexOn_of_deriv2_nonneg`, then `ConvexOn.le_slope_of_hasDerivAt`. For necessity use `hasDerivAt_iff_tendsto_slope_left_right` on the right secants. Formula (2) is a separate order lemma, obtained by moving the universal quantifiers through the lower-bound predicate. For several scaling axes a single reading has supporting exponent vector \(\sum_i p_i(0)\mathbf e_i\), by restricting the same proof to each ray. This avoids reconstructing joint-ray rules from unrelated per-axis winners. [LogSumExp.lean:22](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/LogSumExp.lean:22>) · [Mathlib convex derivative lemmas](https://leanprover-community.github.io/mathlib4_docs/Mathlib/Analysis/Convex/Deriv.html)
+
+## 2. mHC — the operator lower bound and the missing stochastic lower bound
+
+**Proved — an explicit radius for the executed operator.** Let \(m\ge2\) be the fixed number of streams, \(K\ge1\) the number of iterations, and \(\eta\ge0\) the **Sinkhorn** ε. Let \(S\) be precisely row softmax plus \(\eta\), one column division, then \(K-1\) row/column pairs, each divisor including \(\eta\). Let \(J_Z=DS(Z)\), with Frobenius norms and adjoints. Set \(P=I-\mathbf1\mathbf1^\top/m\), \(\Pi H=PHP\), and \(\mathcal D=\operatorname{im}\Pi\). Define
+\[
+ q=2K-1,\qquad u_0=1+m\eta,\qquad
+ u_{t+1}=\frac{u_t}{u_t+\eta}\quad(0\le t<q),\qquad
+ b=\frac{u_q}{m},\qquad \lambda=\frac b{u_0}.
+\]
+Thus \(\lambda\) is sol’s \(c^{(K)}/[m(1+m\eta)]\). For the maximum within-row logit range \(\omega\), one valid radius is
+\[
+ \boxed{\quad \omega_*=
+ \frac{\log(1+1/(2u_0))}{m(1+4Km)} .\quad} \tag{4}
+\]
+Whenever \(\omega\le\omega_*\), for every \(H\in\mathcal D\),
+\[
+ \|\Pi J_Z H\|_F\ge\tfrac{\lambda}{2}\|H\|_F,\qquad
+ \|\Pi J_Z^*H\|_F\ge\tfrac{\lambda}{2}\|H\|_F.
+ \tag{5}
+\]
+This also bounds the unprojected output norms from below. The radius is sufficient and need not be sharp. [torch_ops.py:61](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:61>) · [Ops/Sinkhorn.lean:35](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Ops/Sinkhorn.lean:35>)
+
+**Proved — proof of (4)–(5).** Use entrywise log coordinates after the initial logits and before the final entrywise exponential. There are \(N=2K\) log-coordinate maps. The first is \(z\mapsto\log(\operatorname{softmax}_{\rm row}z+\eta)\). Every later one subtracts from each entry the log of the corresponding row or column divisor. At the uniform trajectory their derivatives are, respectively, \(u_0^{-1}(I-P_r)\) and \(I-\theta P_a\). Here \(P_r,P_a\) are the orthogonal projections averaging the relevant row or column, and \(0\le\theta\le1\) is the fraction of the divisor supplied by its entries. All these maps have operator norm at most one at uniformity. On \(\mathcal D\) they act by \(u_0^{-1}\) and \(1\). The final exponential has derivative \(bI\). In particular the compression of \(J_0\) is \(\lambda I\), as is its adjoint.
+
+Each log-coordinate map has global mixed Hessian norm, Frobenius to Frobenius, at most \(L=2m\). To verify this, take two unit Frobenius directions. Their entries have absolute value at most one. A log-sum-exp mixed derivative is the covariance of these entries under its probability weights, of absolute value at most one by Cauchy–Schwarz. The additive \(\eta\) in a divisor contributes an atom with both directions zero. For the first map, a log-softmax first derivative has absolute value at most two and its mixed derivative at most one. Composing it with \(v\mapsto\log(e^v+\eta)\), whose first and second derivatives are bounded by \(1\) and \(1/4\), gives at most two per output entry. Passing to the Frobenius norm costs at most \(m\).
+
+Subtract the midpoint of each row’s logits. Row-gauge invariance preserves \(J_Z\), and the new input distance from zero is \(d\le m\omega/2\). If \(d_t\) is the distance from the uniform trajectory after \(t\) maps, Taylor’s inequality gives
+\[
+ d_{t+1}\le d_t+\tfrac L2d_t^2,\qquad
+ d_t\le\frac d{1-tLd/2}\le2d\quad(NLd\le1).
+\]
+The middle inequality follows by induction using \(y+(L/2)y^2\le y/(1-Ly/2)\). Each layer derivative therefore differs from its uniform derivative by at most \(2Ld\). The last exponential derivative divided by \(b\) differs from \(I\) by at most \(e^{2d}-1\). Telescoping the derivative products gives
+\[
+ \|J_Z-J_0\|_{F\to F}
+ \le b\bigl[e^{2d}(1+2Ld)^N-1\bigr]
+ \le b\bigl[e^{2d(1+NL)}-1\bigr].
+\]
+Equation (4) ensures \(NLd\le1\) and makes the last expression at most \(b/(2u_0)=\lambda/2\). Compression and taking adjoints preserve this perturbation bound. This proves (5).
+
+**Proved — why the requested unconditional T4 theorem fails.** Write \(D_j=X_j-\bar X\), \(C_k=g_k-\bar g\), and \(H_{jk}=\langle D_j,C_k\rangle\). The matrix \(H\) belongs to \(\mathcal D\). The gate-weight standard deviation and zero biases determine neither the feature-product covariance nor the upstream cotangent. The first block of the actual conformance graph already has exact input copies, hence \(D=0\). There is also a counterexample with live contrasts. For even feature width \(n\), take \(U\sim N(0,I_n)\), take an orthogonal skew-symmetric \(R\), and choose nonzero centred stream vectors \(a,b'\). Set
+\[
+ D_j=a_j n^{-1/2}U,\qquad C_k=b'_k n^{-3/2}RU .
+\]
+Each vector separately has independent Gaussian feature coordinates of the indicated scale. Both stream contrasts are live. Yet \(U^\top RU=0\) identically. One can attach the declared independent Gaussian logit law without changing this identity. Even independence of the two *fields* is insufficient if within-field feature covariances are free: use feature pairs \((U_l,U_l)\) for \(D\) and \((V_l,-V_l)\) for \(C\), with independent Gaussian families. These counterexamples disprove the implication from the declared marginal laws. They do not determine the value of the full live-block integral for the particular conformance network. The repository explicitly marks the coefficient-gradient claim as upper and omits those mixer slopes from attained conformance. [tests/test_streammix.py:143](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_streammix.py:143>) · [hyper_residual.py:432](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/hyper_residual.py:432>) · [hyper_residual.py:450](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/hyper_residual.py:450>) · [claims/streammix.py:68](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/streammix.py:68>)
+
+**Proved — the exact missing moment.** For fixed \(j,k\), let \(Y_l=n^2 D_{jl}C_{kl}\) and let \(\Gamma_n\) be the covariance matrix of \(Y_1,\ldots,Y_n\). With finite second moments,
+\[
+ n^3\operatorname{Var}(H_{jk})
+   =\frac1n\mathbf1^\top\Gamma_n\mathbf1,\qquad
+ n^3\mathbb E H_{jk}^2
+   =\frac{\mathbf1^\top\Gamma_n\mathbf1+(\sum_l\mathbb EY_l)^2}{n}.
+ \tag{6}
+\]
+Positive lower and finite upper bounds on the first right-hand side are **necessary and sufficient** for variance of exact order \(n^{-3}\). For an RMS upper bound also control the displayed mean. A useful sufficient condition allowing dependent features is
+\(\operatorname{Cov}(C_k\mid D_j)\succeq v n^{-3}P_0\) and \(\mathbb E\|P_0D_j\|^2\ge d_0>0\), for a fixed orthogonal projector \(P_0\). Conditional variance then gives \(\operatorname{Var}(H_{jk})\ge vd_0 n^{-3}\). A variance identity alone gives no Gaussian limit.
+
+**Proved — one explicit attained CLT law.** Suppose the feature pairs \((U_l,V_l)\) are iid across \(l\), with independent centred Gaussian stream vectors of covariances \(\sigma_D^2P,\sigma_C^2P\), both scales positive. Set \(D_{\cdot l}=n^{-1/2}U_l,\ C_{\cdot l}=n^{-3/2}V_l\). Then
+\[
+ \mathbb E[H_{jk}H_{j'k'}]
+   =n^{-3}\sigma_D^2\sigma_C^2 P_{jj'}P_{kk'},\qquad
+ \boxed{\operatorname{Var}(H_{jk})
+   =\sigma_D^2\sigma_C^2(1-1/m)^2 n^{-3}.} \tag{7}
+\]
+Expand the double feature sum. Distinct features have zero cross moment, and the two independent stream vectors factor the same-feature term. The scalar iid CLT for \(U_{jl}V_{kl}\) now gives \(n^{3/2}H_{jk}\) a centred Gaussian limit with exactly the variance constant in (7). Shared random gates can instead give a conditional CLT with a random limiting variance, so an unconditional Gaussian conclusion requires its own hypothesis. [SignStein/SumMoment.lean:21](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SignStein/SumMoment.lean:21>) · [Mathlib central limit theorem](https://leanprover-community.github.io/mathlib4_docs/Mathlib/Probability/CentralLimitTheorem.html)
+
+**Proved — transfer of the lower bound to T4.** Under (7), add independence of \(H\) and \(Z\). If \(\Pr(\omega\le\omega_*)\ge1/2\), then
+\[
+ \frac1{m^2}\mathbb E\|J_Z^*H\|_F^2
+ \ \ge\
+ \frac{\lambda^2}{8}\sigma_D^2\sigma_C^2(1-1/m)^2 n^{-3}.
+ \tag{8}
+\]
+This follows by applying (5) on the event and summing (7). For iid \(Z_{ij}\sim N(0,\tau_Z^2/n)\), a union bound on within-row Gaussian differences gives
+\(\Pr(\omega>\omega_*)\le m^2(m-1)\exp[-n\omega_*^2/(4\tau_Z^2)]\).
+Without independence, the correct input in this proof is the **joint** truncated moment \(\mathbb E[\|H\|_F^2\mathbf1_{\omega\le\omega_*}]\). A small tail probability alone does not lower-bound it. At fixed \(m,K,\eta\) the log-layer first-derivative bounds and final entries \(\le1\) give a uniform upper bound for \(J_Z\). Thus (8) and (7) give \(\Theta(n^{-3/2})\) for T4’s per-entry RMS under this law. Row and column exchangeability give the same second moment at every logit entry.
+
+**Proved — what remains between T4 and `S_res`/`W_res`.** Let \(Q_p\) be the **total** logit VJP at position \(p\), including T1–T4. The bias reads \(\sum_p Q_p\). A projected-weight row reads the corresponding component of \(\sum_p Q_p\hat X_p^\top\), including any graph multiplier. At one position, the outer product’s mean squared entry is the mean squared logit cotangent times \(\|\hat X\|^2/d_{\rm in}\), exactly. At several positions, the cross moments enter again. Sufficient lower certificates are a positive residual variance of T4 conditional on the other channel contributions, or an \(L^2\)-smaller remainder, **and** non-cancellation in the parameter’s position sum. For the weight, a positive lower eigenvalue of the normalized position input Gram matrix is another sufficient certificate for that last step. Opposite cotangents at two identical positions cancel both parameter gradients. In particular \(K=1\) can tie T3 with T4. At fixed positive \(\eta\) an excited \(\eta^K n^{-1}\) floor also precludes \(\Theta(n^{-3/2})\) for the **total** gradient on the infinite ray. [hyper_residual.py:279](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/hyper_residual.py:279>) · [sinkhorn.py:241](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/sinkhorn.py:241>) · [DeepSeek gate parameterization](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:65>)
+
+**Proved — exact consequence for the proposed mHC ε.** If the *entire active reading* has just the two orthogonal amplitudes \(B_4n^{-3/2}\) and \(B_f\eta^K n^{-1}\), put \(t_0=n_0 B_f^2\eta^{2K}/B_4^2\). Its exact exponent and equality width are
+\[
+ s_0=-\frac32+\frac{t_0}{2(1+t_0)},\qquad
+ n_\times=\left(\frac{B_4}{B_f\eta^K}\right)^2 .
+\]
+Here \(-3/2\) is safe for every positive ratio of these two constants. It is strictly conservative at \(\eta>0\). If a faster-decaying attained term is present, even that last safety conclusion needs checking: \(G^2=r^{-3}+a r^{-5}\), \(a>0\), has base slope strictly **below** \(-3/2\). Consequently an exact-slope implementation cannot promise the bit-for-bit equality of ε coefficients at \(\eta=0\) and \(10^{-6}\) asserted by the existing depth-transfer test merely because both round to the same practical branch. A certified conservative branch rule or amplitude-band test can express that different requirement. [test_streammix.py:388](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_streammix.py:388>)
+
+**Numerical — supplied P165 port, fixed stream count and tested initialization.** The first live block gave slopes \(-1.54\) for `S_res` and \(-1.55\) for `W_res`; the deviation and centred-cotangent slopes were \(-0.53,-1.52\). The copied positive-\(\eta\) block gave \(-1.06,-2.00\) at \(K=1,2\). The reported \(K=1\) practical crossover and the \(K=20\) unit-amplitude estimate do not supply the missing joint-moment constants. **Heuristic for the release live block:** \(-3/2\) is the supported practical width branch, with the referee’s boundary \(L^{-1}\) reading where applicable. An exact coefficient or removal of `EPS_DAMPED_ONSET` requires the certificates above and the run minimum. [P165 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P165.md>)
+
+**Proved — Lean obligations.** Define `doubleCenter`, `rowOsc`, and a Frobenius norm explicitly, or use a finite Euclidean space. The ambient function-space sup norm is not the Frobenius norm. State (5) for the compression of `fderiv ℝ (Ops.sinkhorn K η)` and its Euclidean adjoint. Prove the uniform scalar recurrence by induction on `Ops.sinkhornRounds`. The existing `sinkhorn_eps_step_hasDerivAt`, `sinkhorn_eq_scaled`, `logInput_line`, `rowPot_second`, `colPot_second`, and `coord_mvt` supply the executed-map, derivative, covariance and segment interfaces. The new work is the mixed-norm estimate and the finite-product perturbation above. Use `hyper_stream_deviation_identity_holds` on the forward and transposed stream maps and `fixed_sum_annihilation_identity_holds` for the fixed-sum components. Neither declaration contains a variance lower hypothesis. For (6)–(7), reuse `sq_sum_expand` or condition the existing `coefficient_gradient_identity_holds` on the independent operand, then use `ProbabilityTheory.tendstoInDistribution_inv_sqrt_mul_sum_sub` for the iid corollary. The engine’s `SINKHORN_QUADRATURE` assumes a cotangent covariance and states that its quadrature error is unbounded; by itself it cannot prove strict positivity of the required joint integral. [StreamMix.lean:91](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StreamMix.lean:91>) · [StreamMix.lean:1700](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StreamMix.lean:1700>) · [StreamMix.lean:1909](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StreamMix.lean:1909>) · [StreamMix.lean:1923](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StreamMix.lean:1923>) · [sinkhorn.py:65](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/sinkhorn.py:65>)
+
+## 3. Routed ε
+
+**Proved — exact lower bounds.** Fix a member and entry, \(M\ge1\) globally averaged positions, balanced exposure \(p=k_0/E\le1\), and the P164 joint-event moment hypotheses. Write \(a=\mathbb E[X_i^2\mid I_i=1]\) and \(c=\mathbb E[X_iX_j\mid I_i=I_j=1]\) for the position and ordered-pair averages. For \(M=1\) omit the pair term. Expansion of the squared global mean gives
+\[
+ Q=\mathbb E g^2=\frac{pa}{M}+(1-1/M)p^2c .
+\]
+If \(a>0,\ c\ge0\), the square root of **each** summand is a lower bound. With \(R=(M-1)pc/a\), the following give matching upper bounds with explicit constants.
+
+| Hypothesis | Attained RMS interval |
+|---|---|
+| \(0\le R\le1\) | \(\sqrt{pa/M}\le\sqrt Q\le\sqrt2\,\sqrt{pa/M}\) |
+| \(R\ge1,\ M>1,\ c>0\) | \(p\sqrt{(1-1/M)c}\le\sqrt Q\le\sqrt2\,p\sqrt{(1-1/M)c}\) |
+
+For fixed positive mark scales this attains \(E^{-1/2}\) and \(E^{-1}\) in their respective windows. Independent fair signed marks attain the diagonal formula exactly. Constant nonzero marks give \(c=a>0\) and attain the coherent window. More generally, a common hit mean \(\mu\) gives \(\sqrt Q\ge|\mathbb Eg|=p|\mu|\) without independence. A symmetric random model state can instead have coherent moment \(c=\mathbb E_W\mu_W^2>0\) under conditionally iid marked tokens with balance in each state. [P164 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P164.md>) · [assumptions.py:1340](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1340>)
+
+**Proved — exact ε rule.** Hold \(k_0,M,a,c\) fixed along the ray, with \(a>0,c\ge0\). Then
+\[
+ E_* = k_0(M-1)c/a,\qquad
+ s_0=-\frac12-\frac{R_0}{2(1+R_0)},\qquad R_0=E_*/E_0.
+\]
+Thus \(-1\) is always safe under this premise, \(-1/2\) is sharp when \(c=0\), and \(-1/2\) is too large at every finite base with a positive pair term. With \(0<c<\infty\) and fixed \(M\), the terminal exponent is \(-1/2\). If only \(0\le c/a\le\rho_{\max}\) is known for *fixed* mark moments, insert \(\rho_{\max}\) into \(R_0\) for the sharp robust bound if that endpoint is feasible. In the iid-mark closure \(\rho_{\max}=1\), so known \(M,p_0\) already improve the conservative \(-1\). When marks vary with width, their variation must enter the reading. A sign premise at each build does not control their base-normalized growth.
+
+**Proved — failure under balance alone.** At \(M=2,p=1\), marks \(Z,-Z\) with \(Z\) a fair sign have \(a=1\) and \(g=0\) identically. Balance also permits a zero mark. It supplies neither a positive selected moment nor non-cancellation. The certified statistic is the unconditional entry RMS. For deterministic Adam EMA weights, \(\mathbb E\hat v_t=\sum_s w_{ts}Q_s\), so a stationary \(Q\) carries over exactly without temporal independence. This does not give a lower bound on every realized denominator or on a hit-conditioned quantile. The Lean proof reuses `SignStein.sq_sum_expand`, `offdiag_const`, `Ops.adamEma_eq_sum`, and `sum_emaWeights`. `route_backward_values_identity_holds` and `routed_effective_positions_identity_holds` connect the routing and count to the graph; the selected-mark joint integrals are the additional hypotheses. [Routing.lean:177](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:177>) · [Routing.lean:636](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:636>) · [Updates.lean:63](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/OpsReal/Updates.lean:63>) · [Updates.lean:100](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/OpsReal/Updates.lean:100>)
+
+## 4. Engine rule, golden audit, and detector
+
+**Proved — proposed computation at `eps_readings`.**
+
+1. Preserve the current list of applicable readings: both gradient scales, each applicable row slice and split step for per-entry transforms, and both undamped onset brackets. Carry with **each** reading its statistic, applicability interval, base counts, ray exponents, base variance coefficients or enclosures, and attainment premises. An exact monomial is the one-channel case. For Adam the statistic is the RMS of the quantity under the square root. Where the actual finite-history RMS is derived, its deterministic EMA weights combine variance channels before sizing. [solve.py:3025](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3025>) · [claims/calculus.py:634](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/calculus.py:634>) · [Calculus.lean:367](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Calculus.lean:367>)
+2. Within each reading compute the attained base derivative by (1), the true hard-max right derivative where applicable, or the robust bound (3). Across readings use (2) for the calibrated common cap. Use `mono_min` of the per-reading safe exponents for the own-base contract or when relative amplitudes are unidentified and independently free. Export which contract supplied the exponent. A symbolic slope or outward-rounded lower endpoint may be necessary: quadrature and interior tangencies need not yield rational exponents. A rounded-up `Fraction` would invalidate a sharp certificate. Apply the optimizer’s existing stored-parameter and damping-power conversion afterward, including the factor two for ε added to \(g^2\). [exponents.py:299](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/exponents.py:299>) · [exponents.py:593](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/exponents.py:593>) · [calculus.py:3199](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:3199>)
+3. Attach gradient crossovers to the parameter, reading, ray and regime that actually supplied them. Report equality ratios or certified intervals, the amplitude band if requested, and `EPS_BELOW_TRAINED_GRADIENT` where the trained share falls, with rate \(s_\epsilon-e_{\rm trained}\) on a single trained power. For a smooth transition report the actual share or slope condition. Ideal tracking creates no extra width crossover. `_eps_crossovers` currently handles *forward primitive* ε; `_crossovers` explicitly says gradient-rule readings are unrecorded. Neither a forward crossover nor `DEFAULT_EPS` supplies the missing read. Keep positive floor constants in log or factored form, even past floating-point underflow of their squared amplitude. [solve.py:3328](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3328>) · [solve.py:7066](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:7066>) · [solve.py:7156](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:7156>) · [tp/updates.py:380](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/updates.py:380>)
+4. Preserve refusal for unsettled, cut or unbracketed runs, required zero readings, unread column blocks, a falling step whose required sizing fails, and downstream gradients invalidated by a damped recurrence. Preserve the existing explicit skip for gradient-free slices and pre-onset no-step entries. Also withhold an attained size where the projected operand, cross moments, position sum, or normalized lower comparison is missing. Unknown constants alone warrant the robust calculation where its hypotheses hold. For mHC, preserve the two stream **dimension positions** in `copies`, form all four projected operands in `HyperResidual.copy_backward`, and apply the corresponding Sinkhorn factors. Until the total-read lower certificate exists, an upper result must carry `EPS_DAMPED_ONSET`. [copies.py:226](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/copies.py:226>) · [solve.py:3043](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3043>) · [solve.py:3074](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3074>) · [assumptions.py:803](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:803>)
+
+**Proved — static audit of all 25 `tests/golden/derivation/*.txt` files at `9ca8e43e5`.** I scanned the ε **column** of the rule tables and the quantity of every printed crossover. The ε cells containing explicit max/min envelopes occur in these shards.
+
+| Shard | Parameters with an envelope in at least one ε cell |
+|---|---|
+| `hdit.txt` | `time_in`, `map_in`, `map_out`, `map.norm`, `map.norm2`, `map.gate`, `map.up`, `map.down` |
+| `hourglass.txt` | `merge`, `split`, `W_b` |
+| `readout_stack.txt` | `merge`, `split` |
+| `readout_stack_final_norm.txt` | `merge` |
+
+The printed crossover records comprise 38 `delta` rank records in `rank_auto`, five `forward` records in `readout_stack`, and ten `forward` records in `readout_stack_final_norm`. **Zero existing cells identify an attained gradient-channel crossover beyond base from which a changed ε coefficient can be certified.** For example, HDiT prints a max over two depth monomials. `Envelope` stores a homogeneous max of minima with no channel amplitudes. It cannot distinguish a finite-width RMS mixture from the exponent envelope of other operations. The dumper selects forward norm-ε crossovers and handles rank separately. Thus the static result is “no certified coefficient change from these records”; the records cannot prove that every underlying gradient is a monomial. [hdit.txt:1320](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/hdit.txt:1320>) · [hourglass.txt:206](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/hourglass.txt:206>) · [readout_stack.txt:282](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/readout_stack.txt:282>) · [readout_stack_final_norm.txt:254](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/readout_stack_final_norm.txt:254>) · [rank_auto.txt:8](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/rank_auto.txt:8>) · [behaviour_dump.py:62](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tools/behaviour_dump.py:62>) · [exponents.py:462](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/exponents.py:462>)
+
+**Proved — release attribution.** The separate V4.1 dump actually prints \(L^{-1}n^{-1/2}\) for the four displayed `hc.base_res` Adam rows and assigns `hc.fn.weight` a balanced transform. The former are candidates for the conditional live-block correction derived above. They cannot be certified as exact \(L^{-1}n^{-3/2}\) cells by changing `eps_readings` alone. The scalar `alpha_res` has another contraction and needs its own lower certificate. The `moe.txt` identity rows actually print \(E^{-1/2}\) and its noise rows omit that \(E\) power. Their P164 exposure correction is separate from the base-slope rule; after that correction, known \(a,c\) would permit the sharper slope in §3. [V4.1 table:92](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:92>) · [V4.1 table:120](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:120>) · [V4.1 table:141](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:141>) · [V4.1 table:160](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:160>) · [moe.txt:294](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/moe.txt:294>) · [moe.txt:308](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/moe.txt:308>)
+
+**Proved — a detector with an exact positive control.** Plant an entry gradient
+\[
+ g(r)=r^{-3/2}\xi+\tfrac14r^{-1}\zeta
+\]
+using two independent fair signs. Enumerate the four sign pairs exactly. Feed the two channel readings through the normal `derive_for` → `eps_readings` → `parameterize` path. At step one, the four-case mean of the executed bias-corrected second moment equals \(r^{-3}+r^{-2}/16\) exactly. Set the base ε to \(\delta\sqrt{17/16}\). Require the rule to return \(-25/17\), equality ratio \(16\), and \(\epsilon(4)/\sqrt{\mathbb E\hat v_1(4)}\le\delta\). In the positive-control arm substitute the strict-limit exponent \(-1\), leaving the data and base tuning identical. At \(r=4\) the detector must report
+\[
+ \frac{\epsilon_{\rm strict}(4)}
+      {\delta\sqrt{\mathbb E\hat v_1(4)}}=\sqrt{17/5}>1 .
+\]
+The exact exponent assertion also rejects silently using the dominant branch \(-3/2\), which would pass the safety inequality. A companion refusal arm can use the skew-Gaussian operand above: the nonzero operator certificate must coexist with a zero operand and an uncertified ε. These tests distinguish the three outcomes the engine needs to expose: sharp sizing, conservative sizing, and missing attainment.
+
+**Proved — scope of verification.** I verified the source and stored outputs at commit `9ca8e43e5` read-only. The new results are paper proofs and proposed Lean statements. I edited no files and ran no tests, builds, Lean, derivations or training.
