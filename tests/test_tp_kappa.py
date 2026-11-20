@@ -426,17 +426,55 @@ def test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too():
     assert "at order 8 or below" in why
 
 
-def test_a_single_sampled_row_below_eps_is_a_tail_draw_and_two_are_not():
-    """Rows over 16 particles (axis 1) of an RMS statistic over 4 features: one particle below eps in its slice is a
-    tail draw, not eps-dominated; two in a slice read a sub-population at eps (negative control), refused on those rows;
-    without particles every row below eps is (marked on each of a row's 4 entries)."""
+def test_sampled_rows_below_eps_are_draws_at_order_0_and_tail_draws_above_it():
+    """Rows over 16 particles (axis 1) of an RMS statistic over 4 features, one slice with one particle below eps and
+    one with two: at order 0 neither is marked (eps is in the limit, a sub-eps particle a draw of its law); at order
+    r^1 the one is a tail draw and the two read a sub-population at eps (negative control, marked on those rows);
+    without particles every row below eps is (negative control, on each of a row's 4 entries)."""
     op = _over_rows({"norm_kind": "rms"})
     a = torch.ones(2, 16, 4, dtype=torch.float64)
     a[0, 3] = 1e-5
     a[1, 5:7] = 1e-5
-    found = _degenerate(op, Series.of(a), a.shape, 1.0, 0, 1e-6, None, (1,))
+    assert _degenerate(op, Series.of(a), a.shape, 1.0, 0, 1e-6, None, (1,)) is None
+    found = _degenerate(op, Series.of(a, Fraction(1, 2)), a.shape, 1.0, 0, 1e-6, None, (1,))
     assert found[1] and found[2][0].sum() == 0 and found[2][1].sum() == 2 * 4
     assert _degenerate(op, Series.of(a), a.shape, 1.0, 0, 1e-6, None)[2].sum() == 3 * 4
+
+
+SUB_EPS = 1e-2     # P(mean(o_0^2) <= eps) ~ 0.13 at the delta readout's first position (executed, 4000 rows)
+
+
+@pytest.mark.parametrize("virtual", [2, 8, 32])
+def test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them(virtual):
+    """The delta readout at eps `SUB_EPS`: ~13% of the first position's heads sit below eps, so a slice of 4 V heads
+    has two or more of them with probability -> 1 in V; at order 0 they are draws of the eps-regularised law, so
+    W_v's radial step is not refused for moving them."""
+    found = first_steps(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=virtual,
+                        groups={"W_v"})["W_v"]
+    assert isinstance(found, FirstStep) or "and the step moves it" not in found.reason, found
+
+
+def test_the_value_path_over_sub_eps_particles_matches_the_executed_step():
+    """At eps `SUB_EPS` W_v's limit kappa is determined and bounds the executed one at width ratios 1 and 4."""
+    found = limit(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, "W_v", 16)
+    for width in (1.0, 4.0):
+        run = executed(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, width), ADAM, "W_v", **PROBE, seeds=range(64))
+        assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (width, run, found)
+
+
+def test_sub_eps_particles_of_a_growing_statistic_are_refused_outright():
+    """Negative control: the delta output times r^1/2 (order r^1), 1e-2 at the base shape: eps 1e-6 is dropped by the
+    limit while two or more heads of a slice sit below it at the base shape, so even the readout is refused."""
+    g = Graph()
+    heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
+    h = g.linear(g.input("x", g.dim("in")), g.dim("d", width=1), "W_in")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
+    o = g.scale(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o"), Mono.of(width=Fraction(1, 2)),
+                base_factor=1e-2, name="os")
+    o = g.norm(o, "on", gain=False, over=(dv,), eps=1e-6)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    found = first_steps(_model(g, ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=8, groups={"W_out"})["W_out"]
+    assert refused(found).startswith("on@0: its mean square is eps-dominated at init (order r^1, "), found
 
 
 @pytest.mark.parametrize("decay, beta, erase, threshold, radial", [

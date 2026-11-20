@@ -759,10 +759,11 @@ def _degenerate(op, x, shape, coef, power, eps, held, particles=()) -> tuple[str
     kinds are marked. Eps-dominated of order above r^0 the limit drops eps that the base shape's value is set by: refused
     outright (`Norm.limit`); the rest only where a step moves them. A clamp is linear (x / eps) below its threshold, so
     its zero rows are clamped, not singular. An undetermined input is refused already (`Tape.record`). A normaliser's
-    rows that are ``particles`` (axes) of a law (`_tail_guard`'s, its density near 0 stated: mass p = O(eps^(k/2))
-    below eps at the input's order k) are tail draws where at most one of the N particles of their slice is below eps
-    (two or more have probability at most (N p)^2 / 2 under the law, so they read a sub-population at eps, refused;
-    over many slices a tail can trip this, which only over-refuses)."""
+    rows that are ``particles`` (axes) of a law are draws of it: at order 0 none is marked (eps is in the limit and a
+    sub-eps particle's radius sqrt((s0 + eps) / s(u)) stays positive, read by `_reach`); above it (`_tail_guard`'s
+    density near 0 stated: mass p = O(eps^(k/2)) below eps at the input's order k) a slice of N particles is a tail
+    draw where at most one is below eps (two or more have probability at most (N p)^2 / 2 under the law, so they read
+    a sub-population at eps, refused; over many slices a tail can trip this, which only over-refuses)."""
     import torch
     clamp = op.attrs.get("clamp")
     what = "norm" if clamp else STATISTICS[op.attrs.get("norm_kind", "rms")]
@@ -778,7 +779,7 @@ def _degenerate(op, x, shape, coef, power, eps, held, particles=()) -> tuple[str
         statistic <= CANCELLED * _per_statistic(op, a.pow(2), lambda t, ds: t.mean(ds, keepdim=True))
     order, at_eps = _order(op, x, power), (statistic <= _against(op, eps)) & ~cancelled
     if particles and not clamp:
-        at_eps = at_eps & (at_eps.sum(particles, keepdim=True) > 1)
+        at_eps = at_eps & (at_eps.sum(particles, keepdim=True) > 1) if order > 0 else torch.zeros_like(at_eps)
     dominates = held is None and (order < 0 or bool(at_eps.any()))
     found = [f"its {what} is zero at init (a cancellation, at most {CANCELLED:g} of its input's mean square): "
              f"{SINGULAR}"] if cancelled.any() else []
