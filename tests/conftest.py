@@ -767,9 +767,10 @@ def pytest_xdist_make_scheduler(config, log):
         def _light_scope(self, node):
             assigned = self.assigned_work[node]
             if len(self.workqueue) == 1 and HEAVY_SCOPE in self.workqueue:
-                if assigned and self._pending_of(assigned) <= 1:
+                live = [other for other in self.assigned_work if other is not node and not other.shutting_down]
+                if assigned and self._pending_of(assigned) <= 1 and live:
                     node.shutdown()  # xdist needs a next item or shutdown to run a worker's last queued item.
-                return None
+                return None     # the last live worker waits to take the heavy scope (`_admit_waiting`)
             if not assigned and self.heavy:
                 heavy = next((work[HEAVY_SCOPE] for work in self.assigned_work.values() if HEAVY_SCOPE in work), {})
                 if not self._heavy_fits(heavy):
@@ -811,7 +812,7 @@ def pytest_xdist_make_scheduler(config, log):
         def _admit_waiting(self):
             if self.heavy and self.workqueue:
                 for node, work in self.assigned_work.items():
-                    if not work:
+                    if not node.shutting_down and self._pending_of(work) <= 1:
                         self._reschedule(node)
 
         def mark_test_complete(self, node, item_index, duration=0):
