@@ -418,7 +418,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   no contractions, and no graph tried (fixed or growing top-k, experts narrowing as granularity^-1 or ^-2, 1-3 blocks,
   shared experts, sliced inputs) gives two solver paths a case: `solve.under_read`'s BOUNDED pin (with its negative
   control) and a sampled coupled rule read only through a row-block step (`parts.row_block_steps`). Their tests were
-  removed; each needs a graph that fires it.
+  removed; each needs a graph that fires it. Break-it (2026-11-20): the routed k·out read rests on premises only a
+  docstring states (the active set independent of the stack's weights; dy comparable across the members it reaches,
+  which a per-head norm reads member by member): state them; its routed-rows test restates the rule.
 - **TP limit: width-varying `Mono` route top** (refused in `Route.limit`). With members growing as the top (k/N = f)
   the selection is the score law's (1-f)-quantile threshold over N -> inf members. The limit has no such quantile
   (it holds a fixed member count; `tp.select.topk_mask` ranks finite virtual particles, error ~1/sqrt(virtual)), nor its
