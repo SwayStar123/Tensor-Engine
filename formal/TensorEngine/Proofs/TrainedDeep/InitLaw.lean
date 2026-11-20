@@ -26,6 +26,10 @@ def rank {L n m : ℕ} : BlkIdx L n m → ℕ
   | .inl c => 2 * c.1
   | .inr c => 2 * c.1 + 1
 
+@[simp] theorem rank_inl {L n m : ℕ} (c : Fin L × Fin m × Fin n) : rank (.inl c : BlkIdx L n m) = 2 * c.1 := rfl
+
+@[simp] theorem rank_inr {L n m : ℕ} (c : Fin L × Fin n × Fin m) : rank (.inr c : BlkIdx L n m) = 2 * c.1 + 1 := rfl
+
 /-- The coordinates before place t. -/
 def past (L n m t : ℕ) : Finset (BlkIdx L n m) := univ.filter fun c => rank c < t
 
@@ -45,10 +49,15 @@ def cA (N : ℝ) {L : ℕ} (ω : BlkIdx L (n N) (m N) → ℝ) (l : Fin L) : Fin
 def cB (N : ℝ) {L : ℕ} (ω : BlkIdx L (n N) (m N) → ℝ) (l : Fin L) : Fin (n N) → Fin (m N) → ℝ :=
   fun i j => (M.Wb l).sd N * ω (.inr (l, i, j))
 
+/-- Block l's hidden vector relu(A_l N(y)) on the coordinates. -/
+noncomputable def cH (N : ℝ) {L : ℕ} (ω : BlkIdx L (n N) (m N) → ℝ) (l : Fin L) (y : Fin (n N) → ℝ) :
+    Fin (m N) → ℝ :=
+  reluV (Ops.linear ((M.Wa l).kf N) (M.cA N ω l) (Ops.rmsnorm M.eps y))
+
 /-- Block l's branch B_l relu(A_l N(y)) on the coordinates. -/
 noncomputable def cU (N : ℝ) {L : ℕ} (ω : BlkIdx L (n N) (m N) → ℝ) (l : Fin L) (y : Fin (n N) → ℝ) :
     Fin (n N) → ℝ :=
-  Ops.linear ((M.Wb l).kf N) (M.cB N ω l) (reluV (Ops.linear ((M.Wa l).kf N) (M.cA N ω l) (Ops.rmsnorm M.eps y)))
+  Ops.linear ((M.Wb l).kf N) (M.cB N ω l) (M.cH N ω l y)
 
 /-- The canonical init maps on the block coordinates: F_l(y) = y + k B_l relu(A_l N(y)) for l < L, the identity
     after. They read M's multipliers, standard deviations and ε, and no random quantity of M. -/
@@ -81,7 +90,7 @@ theorem Fpad_eq_Fcan {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {Ze : ∀ N, Fi
     unfold PNNet.Fpad PNNet.Fcan
     rw [if_pos hl, dif_pos hl]
     funext i
-    simp only [PNNet.Fi, PNNet.bb, PNNet.bh, PNNet.ba, PNNet.bu, PNNet.linAt, PNNet.cU, eA, eB]
+    simp only [PNNet.Fi, PNNet.bb, PNNet.bh, PNNet.ba, PNNet.bu, PNNet.linAt, PNNet.cU, PNNet.cH, eA, eB]
   · unfold PNNet.Fpad PNNet.Fcan
     rw [if_neg hl, dif_neg hl]
 
