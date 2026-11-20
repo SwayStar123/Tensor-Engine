@@ -106,6 +106,18 @@ For Gaussian key and value maps of one Gaussian chain with normalized position G
 a = E[(tr Sigma)^2] / (E tr Sigma)^2 and b = E[tr(Sigma^2)] / (E tr Sigma)^2. The uniform query rule
 requires zero between-sequence cotangent covariance and gives same-row factor a + b m. At random scores the query
 rule drops the frozen-weight relative contribution (a - 1) + c b with row-dependent c >= 0.
+## 2026-11-19 — A broadcast stack's change rule over-read its built term by G^1/2
+
+A broadcast `grouped` use read claims.PROPAGATION_SPLIT at a member's fan-out, while its built part was seeded through
+the stacked backward (G·out). Since W_h Σ_g W_g^T dy_g = W_h W_h^T dy_h + CLT cross terms, the split belongs to the
+stacked matrix: on the rows dy reaches, k·out for a route's k active members. Read that way:
+- stacked per-head q gets the fused matrix's init n^-1/2 (it was n^-3/4), and Kimi K3's per-head q / k / v stacks get
+  n^-1/2 (they were n^-1);
+- MoE expert gate / up inits lose their granularity factor: g^-1/4 in the grid (as with #325), g^-1/2 on the DeepSeek
+  and K3 replicas. This now agrees with Complete-μE's backbone-width rule (`docs/papers/complete_mue.md:35`).
+
+Head-wise V4.1 under `DEEPSEEK_V41` used to spend over 60 min in its first `derive_propagation`, in `built_parts`'
+`fixpoint._Cells._split` on the live `wq_b` share. It now derives in 368 s.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

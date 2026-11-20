@@ -1083,16 +1083,19 @@ def test_router_dependent_weights_follow_the_routed_count_exponent(branch):
 
 def test_normalised_routing_shrinks_the_routed_output_with_k():
     """Normalised weights are ~1/k each: the routed output at init is k^(-1/2) of a member's (claims.ROUTE_FORWARD)."""
-    d, _ = _moe_derived("sigmoid")
     k_axis = moe_block().dims["topk"].size
     assert k_axis == Mono.of(granularity=1)
-    # granularity: the members' outputs stay O(1) (the narrow experts' gate / up take the CLT init: the derived share of
-    # the stream's change built through their transposes is g^-1/2, not the whole change; under the whole-change-built
-    # reading they would start at g^-1/2 and shrink the members' outputs to g^-1), the normalised sum of k = granularity
-    # of them by k^(-1/2)
+    # granularity: the members' outputs stay O(1) (the narrow experts' gate / up take the CLT init: their change rule
+    # reads the stacked rows the gradient reaches, k x ff = n, not below their fan-in), the normalised sum of
+    # k = granularity of them by k^(-1/2)
+    d, _ = _moe_derived("sigmoid")
     assert d.forward["W_down"].get("granularity") == 0 and d.forward["routed"].get("granularity") == F_(-1, 2)
-    spectral, _ = _derive(moe_block(), propagation=Propagation())
-    assert spectral.forward["W_down"].get("granularity") == -1 and spectral.forward["routed"].get("granularity") == F_(-3, 2)
+    # k fixed: the k x ff rows narrow below the fan-in, a contraction. The derived share of the stream's change built
+    # through their transposes is below the whole change, so the members' outputs shrink by granularity^-1/2, not
+    # the whole-change-built reading's granularity^-1
+    for propagation, member in ((None, F_(-1, 2)), (Propagation(), -1)):
+        d, _ = _derive(moe_block(fixed_top=True), propagation=propagation)
+        assert d.forward["W_down"].get("granularity") == d.forward["routed"].get("granularity") == member
 
 
 @pytest.mark.parametrize("normalize,alignment,scale", [

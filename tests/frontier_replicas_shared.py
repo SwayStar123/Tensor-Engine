@@ -46,7 +46,7 @@ import torch
 
 from tensor_engine import derive_for
 from tensor_engine.assumptions import Checked, NotDerived
-from tensor_engine.exponents import ONE, Mono, ray_label
+from tensor_engine.exponents import Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
@@ -301,18 +301,14 @@ def define_tests(namespace):
             assert detached and {use for use, share in shares.shares if share is None} == detached
         assert_mhc_row_steps(d, optimizer, projections, row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
-            # a consistency check against the derivation's own propagation (which router's built share vanishes)
+            # each router keeps its own coupled rule, whose evaluation fails; its axis group (the experts' inputs no
+            # contraction: `grouped.PROPAGATION_FAN_OUT`) has a stable point on the degenerate read's ray
             routers = {name for name in d.params if ".router." in name}
-            # a router with a vanishing built share is solved in its axis group, which fails first on the degenerate
-            # read's ray; one whose whole change is built keeps its own coupled rule, whose evaluation fails
-            shared = {op.param.name for op in t.graph.ops if op.param is not None and op.param.name in routers
-                      and d.assumptions.propagation.share(op.output.name) != ONE}
             kept = [note for note in d.joint_optimality_unchecked if note.kind is Checked.KEPT]
             own = {note.reason.split(":")[0] for note in kept if "coupled-rule evaluation failed" in note.reason}
             group = [note for note in kept if note.reason.startswith("every sigma / mu / alpha over (")
                      and f"no stable point along {_ROUTER_RAY} (" in note.reason]
-            assert own == {f"mu[{name}]" for name in routers - shared}
-            assert bool(group) == bool(shared)
+            assert own == {f"mu[{name}]" for name in routers} and not group
         rep = registry(replica_tier)[model]
         names = {t.engine_name(n) for n, _ in rep.build(**rep.defaults).named_parameters()}
         assert set(r) == names

@@ -3,6 +3,10 @@
   members at sqrt(N / k) times its all-row gain (`SELECTED_RMS`, Lean), so Muon / Dual / V4.1's own optimizer no longer
   refuse a router whose use carries the selection, nor flat parameters upstream of it; a flat use whose logits have
   other readers stays refused. Gaussian top-k swaps at init: beta = 1 uniformly in N and k (stated).
+- **Broadcast stacks propagate as the stacked matrix (2026-11-19).** A broadcast `grouped` use reads
+  PROPAGATION_SPLIT, its contraction test and the crossed-fan bound on the stacked rows dy reaches (k·out routed, else
+  G·out), not on one member's: a G^1/2 over-read removed. Stacked q derives as fused q, and head-wise V4.1 now derives
+  in 368 s (before: > 110 min).
 - **Train 1123 blockers (2026-11-18).** Limit-vs-finite tolerance reads the seeds' own scatter (`tp_checks`); a mix
   over one stream keeps g's radial share; the unit-gauge test bounds dead parameters by `onset.invariant_layers`.
 - **Copy sums derived (#208, 2026-11-15).** `provenance.copy_sums`: copies nothing separates sum coherently at either
