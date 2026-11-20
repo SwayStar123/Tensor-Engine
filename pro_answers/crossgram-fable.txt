@@ -1,0 +1,217 @@
+Model: Fable 5.2 (`claude-fable-5-2`)
+
+# HARD4: the expected cross-Gram bias of the residual writes at finite width (blocker of `PNHalf0.hdepth`)
+
+Labels: **[P]** proved here, hypotheses stated. **[H]** heuristic. **[N]** numerical (this session,
+`…/scratchpad/math/h4/crossgram.py`, `pn2b.py`). No repo file edited; no pytest / lake / derivation run.
+Givens: `prenormhdepth-fable.txt` (Theorem P, Corollary Q′, §8 step 6) and its referee report.
+
+## 0. Verdict
+
+**The target is not proved.** A depth-uniform finite-width bound on the expected cross-Gram is reduced to one named
+stability statement, which I could not close at finite width. What is established:
+
+1. **[P] The displacement floor is removed.** `stream_half` uses `hdepth` in one line and only needs an additive
+   form (HDEPTH⁺, §1). The ratio form needs the floor; the consumer does not.
+2. **[P] Only first-order smallness is needed.** HDEPTH⁺ follows from a bound ι on the cross term of each block's
+   write with the prefix before it, with ι²L = O(1) (§2). "Relative O(1/L) averaged over pairs" is this statement.
+3. **[P] Two exact finite-width identities, optimizer-agnostic, with no Gram inverse (history-Gram floor removed
+   from the reduction):** the leave-one-block-out exchange identity (§3) and the two-block Stein identity (§4).
+   Both hold for SGD and Adam (any ε̄ > 0; the exchange identity also at ε = 0 and for ReLU).
+4. **[P] given (HS2)** (§4): if the first- and second-order Hilbert–Schmidt influences of single init matrices are
+   depth-uniform, the per-pair bias is ≤ K(c+ω)² **at every width**, so HDEPTH⁺ holds on **every ray**, not only n ≳ L.
+5. **[N] The restriction n ≳ L is an artefact of the given's route.** At n = 4 and L = 1024 (L/n = 256), SGD and
+   Adam, tanh and ReLU, κ − 1 stays at 0.1 (§6). The given's "k²·O(c² + 1/n) per pair" overcounts: the O(1/n) terms
+   are centred; a bias needs one Gaussian pairing per block and each pairing costs a factor c or ω (§4).
+6. **The blocker, exactly** (§5): (HS2), equivalently leave-one-out stability (LOO), at finite width. Every
+   second-moment method I tried gives "level p energy needs level p+1 first-order smallness" and never closes; the
+   only a-priori bound on the event is e^{K√L}. The width limit closes it by the deterministic-coefficient structure
+   (Theorem P); the pathwise conditioning route closes it only for n ≳ L log L and with the history-Gram floor.
+
+## 1. What the consumer needs: the displacement floor is not needed [P]
+
+Notation: P_l := `M.db N ω l 2` = k_b W0_{B,l} v_l with v_l := `propSum (M.dh N ω l)` (the given's dh₂ + dh₃),
+W_j := Σ_{l<j} P_l, E1[·] := ∫ 1_E ·, a_l := E1 ms(ss_l), k := `M.kres`, c = k, q = k²L, ω = a/(cL).
+
+**Proposition 1 [P].** In `stream_half` (`ThmHalf.lean`) `Hh.hdepth` is used once, as `step2` inside `hrec`, and only
+through `hdb2 := step2.trans (κ · step3)`. Replace it by
+
+    (HDEPTH⁺)  ∃ κ ≥ 0, ∃ R : ℝ → ℝ, UB (fun N => k N ^ 2 * R N) 0 ∧ ∀ N ≥ 1, ∀ j ≤ Lb N,
+               E1 ms(W_j) ≤ κ · Σ_{l<j} E1 ms(P_l) + R N.
+
+Then `hrec` reads a_j ≤ (A0 + 8k²R) + cR·Σ_{l<j} a_l, `gronwall_sum` applies unchanged, and S := (A0 + 8k²R)·exp(L·cR)
+is still `UB S 0`. Every later use (`core_bounds`, `prenorm_half_of_gs_hdepth`, `PNHalfG0`) sees only S.
+*Proof.* Read lines 100–270 of `ThmHalf.lean`: A0 enters only as a non-negative additive constant with `UB` exponent 0. ∎
+
+- The shipped ratio form is HDEPTH⁺ with R = 0. The symmetric instance (`pnHalf_of_sym`, κ = 1, R = 0) is unchanged.
+- **The ratio form needs the floor.** From Prop. 2 below, w_j ≤ e(Σ_{l<j} p_l + b²j²). If every block has p_l ≥ d² then
+  w_j ≤ e(1 + b²L/d²)·Σ_{l<j} p_l: the shipped form, with κ depending on the floor d. Without a floor it is not implied:
+  the bias terms of §4 are not homogeneous in the displacement (at T ≥ 2, v_l can be small at a block while the
+  drift it is paired with is not) **[H]**.
+- So (O4) of the given is a property of the shipped statement, not of the theorem it feeds. No backwards
+  compatibility is owed: change `PNHalf0.hdepth` to HDEPTH⁺.
+
+## 2. First-order sufficiency [P]
+
+**Proposition 2 [P].** Let w_j := E1 ms(W_j), p_j := E1 ms(P_j). Then w_{j+1} = w_j + 2·E1 crossN(W_j, P_j) + p_j.
+If for all j < J: |E1 crossN(W_j, P_j)| ≤ b·√w_j, then for all j ≤ J
+
+    w_j ≤ e·( Σ_{l<j} p_l + b² j² ).
+
+*Proof.* 2b√w ≤ w/J + b²J, so w_{j+1} ≤ (1 + 1/J) w_j + b²J + p_j; iterate, (1+1/J)^J ≤ e. ∎
+
+So HDEPTH⁺ holds with κ = e and R = e·b²L², and k²R = e·q·b²L. **The whole target is: b² L = O(1)**, where b bounds the
+normalised cross of one block's init-map write with the prefix sum before it. b = K(c + ω) gives k²R ≤ eK²(q + a)²
+at every width; b = K(c + ω + n^-½) gives the extra q·L/n, bounded iff n ≳ L. In pair terms: w_j − Σp_l = Σ_{l≠l′<j} E1 crossN(P_l,P_l′)
+≤ e b² j² + (e−1)Σp, a relative O(b²) = O(1/L) per pair. No second-order (c²) estimate of any single quantity is needed.
+
+## 3. The exchange identity (leave one block out) [P]
+
+Setting: Gaussian init (`PNIsGauss`), any history that is a measurable function of the init matrices and the data
+(SGD; Adam with any ε ≥ 0; ReLU or smooth φ). For block j let B′_j be an independent copy of W0_{B,j}, and let
+(W_j′, v_j′) be W_j, v_j of the same pipeline (training and channel model) run with W0_{B,j} replaced by B′_j.
+Event E⁺ := E ∩ ⋂_j {‖B′_j‖_op ≤ K} (same probability bound as `measure_pnEvent_compl`, doubled).
+
+**Lemma X [P].** E1⁺ crossN(W_j′, k_b W0_{B,j} v_j′) = 0, hence
+
+    E1⁺ crossN(W_j, P_j) = E1⁺ crossN(W_j − W_j′, P_j) + E1⁺ crossN(W_j′, k_b W0_{B,j}(v_j − v_j′)),
+    |E1⁺ crossN(W_j, P_j)| ≤ g_B·[ (E1⁺ ms(W_j − W_j′))^½ (E1⁺ ms v_j)^½ + (E1⁺ ms W_j′)^½ (E1⁺ ms(v_j − v_j′))^½ ].
+
+*Proof.* The flip τ_j: W0_{B,j} ↦ −W0_{B,j} is measure preserving, fixes E⁺ (operator norms) and fixes (W_j′, v_j′),
+which do not read W0_{B,j}; the integrand is odd. Then Cauchy–Schwarz and the gain g_B of W0_{B,j} on E. ∎
+
+This is `BSymAt` applied to the leave-one-out network instead of the trained one: no symmetry of the history is
+assumed, no conditioning, no projection, no Gram inverse, no truncation remainder.
+
+**(LOO)** ∃ K, ι(N): for all j ≤ Lb N,  E1⁺ ms(W_j − W_j′) ≤ K ι² j  and  E1⁺ ms(v_j − v_j′) ≤ K ι².
+
+**Theorem C [P given (LOO)].** Assume (LOO) and π̄ := sup_j E1⁺ ms(v_j) < ∞. Then with K₁ := g_B√K(1 + √π̄):
+|E1⁺ crossN(W_j, P_j)| ≤ K₁ ι (√j + √w_j), and w_J ≤ e(Σ_{l<J} p_l + K₁²ι²J² + 2K₁ιJ^{3/2}). So HDEPTH⁺ holds with κ = e and
+k²R ≤ e·q·(K₁²ι²L + 2K₁ι√L), bounded iff ι²L = O(1); by Prop. 1 the conclusion of `prenorm_trained_half` follows with E⁺ for E.
+*Proof.* Lemma X, and E1⁺ ms(W_j′) = w_j (E⁺ and the law are symmetric under W0_{B,j} ↔ B′_j). Then as in Prop. 2, with
+2K₁ι√w ≤ w/J + K₁²ι²J and √j ≤ √J. ∎
+ι = K(c + ω): every ray. ι = K(c + ω + n^-½): rays with n ≳ L.
+
+Remark (why (LOO) is the right size). Resampling W0_{B,j} changes block j's write by c (relative), its backward
+vector e_j completely, hence d_j, hence the own update of A_j by ω and the gradient below j by c. So v_j moves by
+O(c + ω). W_j − W_j′ = Σ_{l<j} k_b W0_{B,l}(v_l − v_l′) has j terms of size c; (LOO-a) says they add incoherently. It is
+HDEPTH for the *difference* of two coupled runs. That is the hierarchy of §5.
+
+## 4. The two-block Stein identity: why the bias is O((c+ω)²) at every width
+
+Entries of W0_{B,l} are iid N(0, 1/m) (absorb k_b). ∂_{l,ia} := ∂/∂(W0_{B,l})_{ia}. Hypotheses for this section: the
+pipeline is C² in the init entries with polynomially bounded derivatives (φ ∈ C², ε_N > 0, ℓ ∈ C³, SGD or Adam with
+ε̄ > 0), untruncated or with a smooth cutoff. (ReLU: distributional derivatives; needs Lemma G of the given, **[H]**.)
+
+**Proposition 4 [P].** For l ≠ l′,
+
+    E ⟨P_l, P_l′⟩ = (1/m²) Σ_{i,a,b} E ∂_{l,ia} ∂_{l′,ib} ( v_{l,a} v_{l′,b} )  =  (T1 + T2 + T3 + T4)/m²,
+    T1 = E⟨div_l v_l, div_l′ v_l′⟩,  (div_l v_l)_i := Σ_a ∂_{l,ia} v_{l,a}        (own drifts: the coherent a/L per block)
+    T2 = E Σ ∂_{l′,ib} v_{l,a} · ∂_{l,ia} v_{l′,b}                              (mutual first-order influence)
+    T3 = E Σ v_{l′,b} ∂_{l,ia}∂_{l′,ib} v_{l,a},   T4 = E Σ v_{l,a} ∂_{l,ia}∂_{l′,ib} v_{l′,b}   (mixed second-order influence)
+
+*Proof.* Gaussian integration by parts in (W0_{B,l})_{ia}, then in (W0_{B,l′})_{ib} (independent entries, variance 1/m). ∎
+
+Every term has one derivative in each block: **a cross term needs one Wick pairing per block, and each pairing
+costs the weight with which the rest of the computation reads that matrix** (c for the write, ω for the own update).
+Nothing of size 1/n without such a factor exists; the O(n^-½) projections of the given's §8.6 are centred.
+
+**Influence constants.** For a vector X ∈ ℝ^d: I₁(X; l) := ‖∇_{W0_{B,l}} X‖_F / ((c+ω)√(m d)),
+I₂(X; l,l′) := ‖∇_{W0_{B,l}}∇_{W0_{B,l′}} X‖_F / ((c+ω)² m √d), in L²(P). (I₁: an independent Gaussian perturbation of
+W0_{B,l} of relative size ε moves X by ε(c+ω)I₁ in rms. Frobenius = average over directions, not operator norm.)
+
+**(HS2)** sup over N, l ≠ l′ ≤ Lb N of I₁(v_l; l), I₁(v_l; l′), I₂(v_l; l,l′) ≤ I < ∞.
+
+**Theorem D [P given (HS2)].** |E crossN(P_l,P_l′)| ≤ (c+ω)²·I·[ I·m/n + I/n + 2√(m/n)·max_l (E ms v_l)^½ ] for all l ≠ l′,
+at every width. Hence, with K_D the bracket times I: w_j ≤ Σ_{l<j} p_l + K_D(c+ω)²j², i.e. HDEPTH⁺ (untruncated) with κ = 1,
+R = K_D(c+ω)²L² and k²R = K_D(q + a)² at α = ½, on every ray.
+*Proof.* T1: |div_i|² ≤ m Σ_a |∂_{ia}v_a|², so ‖div_l v_l‖ ≤ √m ‖∇v_l‖_F ≤ I(c+ω)m^{3/2}. T2 ≤ ‖∇_{l′}v_l‖_F‖∇_l v_l′‖_F ≤ I²(c+ω)²m².
+T3: Cauchy–Schwarz over (i,b): ≤ √n‖v_l′‖·√m‖∇∇′v_l‖_F ≤ I(c+ω)² m² √n ‖v_l′‖. Divide by m² n. Sum over pairs. ∎
+
+No Gram inverse, no floor, no ray restriction. Adam enters only through the constants (∂Ψ ≤ C/ε̄: I ∝ 1 + 1/ε̄).
+
+## 5. Status of (LOO) / (HS2), and exactly what blocks
+
+- **Width limit [P, given].** With (H-TP), I₁ and the coefficient form of I₂ are Theorem P (ii)–(iii) (SGD, C^{2,1}_b)
+  and Theorem A (Adam, ε̄ > 0, [P-diff]). So on width-first rays Theorem D reproduces Corollary Q′ (d)–(f).
+- **Init pass, every width [P].** (a) The forward chain (x_l, any finite set of tangents and coupled copies) is Markov
+  in depth with fresh (A_l, B_l): E‖X + cB_l y‖² = E‖X‖² + c²(n/m)E‖y‖² exactly, so all second (and fourth) moments
+  obey (1 + Kc²)-recursions with deterministic conditional bounds, at any n and L. (b) Frobenius duality: with the
+  readout v ~ N(0, I) independent of the forward pass, E‖J_{k→l}ᵀ g_l‖² and E ms(g_l) are forward tangent energies with a
+  uniformly random start, bounded by (a). So I₁ of every init forward/backward vector is ≤ e^{Kq} at every width.
+  This does not reach v_l: the channel model re-reads W0_{A,l}, W0_{B,l} after the backward pass.
+- **Finite width, T ≥ 1: open.** The blocker in one line: the energy recursion of a level-p object (p-th derivative or
+  p-th coupled difference) along depth has the cross term E⟨D_p x_l, c·W0_{B,l} D_p h_l⟩, which is zero only to
+  first order; its bound by Stein or by Lemma X is c·(level p+1 energy)^½. So E_p ≤ C_p + C_p q′ (E_p E_{p+1})^½, i.e.
+  E_p ≤ 2C_p + (C_p q′)² E_{p+1}: linear in the next level with no decay, and the only a-priori bound on the event is
+  (1 + cK)^L = e^{K√L}. Second-moment methods alone do not close **[P as a description of these methods; no impossibility claim]**.
+- **Route FS (the given's §8.6) [H].** Gaussian conditioning in program order with pathwise bounds: all normalised
+  inner products of program vectors within δ = K√(log(nL)/n) of the (PN) limit at that L, uniformly in the program
+  length LT. Errors add as c·(martingale increments), so δ does not grow with L. With Prop. 2 this needs only
+  b ≤ K(c + ω + δ), i.e. **n ≳ L log(nL)**; without Prop. 2 it would need n ≳ L² log. It needs the history-Gram floor (V)
+  to turn projections onto history spans into coefficients (the given's (E_V)), and (R). It is fluctuation-scale: it
+  cannot see that the O(n^-½) terms are centred, so it cannot reach L ≫ n.
+- **History-Gram floor.** Not used in §1–§4. It re-enters only inside route FS, and in the limit theory for ReLU at
+  T ≥ 2 and for ε = 0 (as in the given). ReLU in (HS2) needs a density bound for a_l, i.e. the stream floor (R), not (V).
+- **Most valuable next lemma.** (HS2) for the deep linear residual stack at T = 1 (φ = id, no norm, the given LIN
+  class): there ss_l = −χ Θ_l g_l with Θ_l the finite-width stream NTK, a matrix Markov chain
+  Θ_{l+1} = (I + cΥ_l)Θ_l(I + cΥ_l)ᵀ + (a/L)(…), Υ_l = B_l A_l, and E_v‖Σ_l Υ_lΘ_l J_{l→L}ᵀ‖_F² is a trace moment of a
+  chain with fresh increments. If a finite family of trace moments closes, that is the first depth-uniform
+  every-width HDEPTH under a gradient history, and it shows how the hierarchy closes (or that it does not).
+
+## 6. Numerics [N]
+
+Finite width, α = ½, T = 2 (and T = 1 at n = 16), a = a_E = a_v = 0.3, c0 = 1, ε_N = 0.1, Adam ε̄ = 0.1, loss (f−1)²/2.
+κ := E‖Σ_l X_l‖² / E Σ_l‖X_l‖² (ratio of expectations over seeds), X = Q (init-map channel) or the Lean object (dh₂ + dh₃).
+
+| setting | seeds | L/n | κ_Q − 1 (se) | κ_Lean − 1 |
+|---|---|---|---|---|
+| tanh SGD n=4 | 1500 | 1 / 16 / 256 | .09 / .07 / .12 (.03) | −.03 / −.08 / −.04 |
+| ReLU SGD n=4 | 1500 | 1 / 16 / 256 | .04 / .08 / .13 (.03) | −.04 / −.02 / .01 |
+| ReLU Adam n=4 | 1500 | 1 / 16 / 256 | .05 / .05 / .10 (.03) | .01 / −.01 / .04 |
+| tanh SGD n=16, T=1 | 300 | ¼ / 1 / 4 / 16 | .17 / .18 / .27 / .23 (.03) | .12 / .11 / .19 / .15 |
+| tanh SGD n=16 | 300 | ¼ / 1 / 4 / 16 | .16 / .16 / .26 / .21 (.03) | .11 / .10 / .18 / .13 |
+| tanh SGD n=64 | 150 | 1/16 / 1 / 8 | .16 / .26 / .25 (.02) | .13 / .21 / .20 |
+| ReLU Adam n=64 | 150 | 1/16 / 1 / 8 | .09 / .15 / .16 (.015) | .08 / .11 / .13 |
+
+κ − 1 does not grow with L/n over three decades, and is smaller at small n. A bias k²·O(1/n) per pair would give
+κ − 1 ∝ L/n (25 at n = 4, L = 1024 with unit constant). Evidence that HDEPTH⁺ holds on every ray, bounded width
+included, as the shipped quantifier asks; not a proof. One learning rate, one loss, fixed T.
+
+## 7. Lean route
+
+| Step | New declaration | Reuses | Cost |
+|---|---|---|---|
+| Prop. 1 | change `PNHalf0.hdepth` (and `PNHalfG0.hdepth`) to HDEPTH⁺; `stream_half` gets A0 + 8k²R | `gronwall_sum`, `UB.add` | small, certain |
+| Prop. 2 | `prefix_cross_gronwall` (reals: w_{j+1} ≤ w_j + 2b√w_j + p_j ⇒ w_j ≤ e(Σp + b²j²)) | `one_add_pow_le_exp` | small |
+| Lemma X | `PNLoo`: a second net M′_j with `LayFix` for every field under the flip of `M.Wb j`; `cross_exchange` | `BSymAt` fields, `integral_ind_odd`, `crossN`, `dbW`, `db_two` | moderate |
+| Thm C | `hdepthAdd_of_loo`: (LOO) ⇒ HDEPTH⁺ | `ms_add2`, `abs_crossN_le`, `integrable_ind` | moderate |
+| Prop. 4 | `two_block_stein` (finite-dimensional Gaussian IBP, twice) | `stein_stdPi_pl`, `PNIsGauss` | moderate |
+| Thm D | `hdepthAdd_of_hs2` | Cauchy–Schwarz on `Finset` sums | moderate |
+| (LOO)/(HS2) | **open**: no shipped master theorem has a rate; `gaussian_conditioning_two_sided` is for fixed, full-rank X, Y | — | research |
+
+Order: Prop. 1 now (it weakens a shipped hypothesis, so every theorem resting on `PNHalf` gets stronger, and removes
+the floor from any future discharge). Lemma X + Thm C next: they turn "discharge hdepth" into "prove (LOO)", a
+statement about two coupled runs with no Gaussian conditioning in it. Nothing here should be formalised as a
+standalone model theorem: each step is a statement about `PNNet`.
+
+## 8. Engine tie
+
+- Verifies nothing new in the engine. It sharpens what `rules.depth_coherence(Channel.PROP, tied=False) = INDEPENDENT`
+  (used by `primitives/base.stream_depth_sums`) has to mean for the α = ½ solve: an expectation-level, first-order
+  statement (Prop. 2), additive (Prop. 1), with the own-drift term T1 read ALIGNED (it is the a/L per block of the
+  referee's finding, harmless at α = ½).
+- `assumptions.DEPTH_COHERENCE` stays stated. After Prop. 1 + Lemma X its Lean form can be (LOO) instead of the ratio.
+- The given's (O3) "no discharge on rays with L ≳ n" is now an open question with numerical evidence for "true" (§6).
+
+## 9. Not done, and risks
+
+- (LOO) and (HS2) at finite width: unproved for every T ≥ 1. Theorem C and Theorem D are conditional.
+- Theorem C's bookkeeping (the √j term from E1 ms v_j·ms(W_j − W_j′)) is written in one line; check it when formalising.
+- Theorem D is untruncated (or smooth cutoff); `hdepth` carries 1_E. The remainder is sup_E|·|·P(Eᶜ)^½-type and needs
+  polynomial moments off the event **[H]**. Lemma X has no such remainder.
+- Prop. 4 is for C² pipelines; the shipped `PNNet` is ReLU. ReLU needs BV Stein + gate freezing at finite n **[H]**.
+- (HS2) in the width limit is read off Theorem P's coefficient bounds by analogy; the entrywise-derivative form was
+  not derived from (PN) here.
+- §6: two optimizers, two activations, T ≤ 2, one set of rates; ratio-of-expectations with se ≈ 0.03.
+- Not treated: attention, learned gains, m ≠ n beyond the m/n factors, weight decay, ε = 0 in §4.

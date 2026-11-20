@@ -1,0 +1,341 @@
+Model: Claude Fable 5.2 (`claude-fable-5-2`)
+
+# HARD4 / Hypothesis H: aligned rows with a margin for all time, first layer trained (task 57)
+
+Labels: **proved** (complete argument in this file, hypotheses explicit; nothing here is refereed or formalised),
+**outline** (= heuristic: every step stated, not every inequality written), **heuristic**, **numerical**
+(`scratchpad/math/h4/sim.py`, numpy, n ≤ 200, 7 runs; `h4/consts.py` evaluates the constants by formula).
+Givens used as refereed: Lemma 1/1′, P1, P2 of `n1-fable.txt`; the executed step and the ϑ = (a, u, nA) coordinates as
+checked in `verify/adameta0.md`.
+
+## 0. Verdict
+
+1. **H is true in the form the contraction proof consumes, and it is proved here with the first layer trained**
+   (Theorem S₀, β₁ = β₂ = 0: **proved**; Theorem S, 0 ≤ β₁ < β₂ < 1: **proved** for ε ≤ ε₀′, **outline** up to ε₀).
+   Time-indexed form H_loc(μ, M): at every step t after an anchor time T_A there is a set G_t of rows of mass ≥ μ
+   with a_{t,i} z_{t,i} > 0 and |v_{t,i}| ≥ M. Here μ = M = w̲/2, and ⟨|z_t|⟩ₙ ≥ w̲ for all t ≥ 0 (before T_A the feature
+   mass is ≥ m̲/2 without an alignment statement; the contraction needs only the mass). w̲ > 0 depends only on
+   (Y, β₁, β₂) and the init event. It holds for every target |y| ≤ Y, every n on the event, η ≤ c ε, and **every ε ≤ ε₀(Y)** (ε₀ ≈ 8·10⁻⁸ at
+   Y = 1, so the engine's base ε = 10⁻⁸ … 10⁻¹² is inside).
+2. **The fixed-set form of H** (one set of rows for all t, as n1 §8 wrote it) is **not proved and not refuted**. It
+   is not needed: §2 shows the contraction uses only H_loc. Numerically it holds with no loss: in 7 runs, 100% of the
+   rows aligned at init with |v₀| ≥ 0.4 stay aligned with |v_t| ≥ 0.2 for all t. No counterexample exists.
+3. **Why it works: the right geometry at small ε is ℓ^∞/ℓ¹, not ℓ².** The Lean proof and both givens bound the kernel
+   by ‖z‖ₙ ≥ f/‖a‖ₙ and compare readout growth with progress in ℓ². Under Adam that costs an exponent m ≈ √(1+ρ/ε)
+   (`mstar` = ⌈9D_*/(7ε)⌉ in Lean), which is 4 at ε = 1 and 2.6·10⁸ at ε = 10⁻⁸. In the sign regime ρ|ψ| ≫ ε every
+   readout entry moves by the same amount, so the natural pairing is f ≤ ‖a‖_∞ ⟨|z|⟩ₙ and progress is ∝ ⟨|z|⟩ₙ.
+   The truncated invariant **w_t = (f_t − t₀)/L_t** (L_t = L₀ + readout clock, t₀ = ⟨(|a₀| − L₀)₊⟩ₙ) is then
+   nondecreasing up to a factor (F_A/Y)^{Γ₀−1} e^{−O(ε log(1/ε))/w}, with Γ₀ → 1. No first-layer control is needed:
+   the argument uses the readout block only, so A₀(x_t − x₀) (the n1 obstruction) never has to be bounded.
+4. **N1 and the order-one theorem follow with explicit polynomial constants** (Corollaries 1–3). At Y = 1,
+   ε = 10⁻⁸: c ≈ 2⁻⁷⁵ (β = (0,0)) and 2⁻⁹⁸ (β = (0.9, 0.999)), rate per step η w̲²/(ε + ρ_t w̲), width threshold
+   n₀ ≈ 2¹⁹. Today's Lean η₀ evaluated at ε = 10⁻⁸ is ≈ 2^(−5·10¹¹)·ε and its width threshold is ≥ 2⁷³.
+   The constants are still far from the truth (clock ≤ 1600 Y against ≈ 0.9 Y measured, ⟨|z|⟩ ≥ 6·10⁻⁴ against 0.39).
+5. **Not covered:** ε > ε₀ (the ε-dominated and mixed regimes; there the ℓ² invariant is the right one and the
+   exponent √(1+Y/ε) is moderate only for ε ≳ Y). A single interpolating duality is the next lemma (§9).
+
+## 1. Setting
+
+As in the givens. u, a ∈ ℝⁿ, A ∈ ℝ^{n×n}; x = tanh u, v = Ax, z = tanh v, f = ⟨a, z⟩ₙ, p = a ⊙ φ′(v), b = Aᵀp,
+c = φ′(u) ⊙ b. Entries: a_i (ψ = z_i, weight 1/n), u_j (ψ = c_j, 1/n), nA_ij (ψ = p_i x_j, 1/n²). ⟨·⟩ₙ is the mean
+over the index, ‖·‖ₙ, ‖·‖₄,ₙ the normalised norms, ‖A‖ the operator norm, L₂ = sup|φ″| = 4/(3√3).
+Executed step, g_{s,e} = r_s ψ_e(θ_s), r_s = f_s − y:
+
+  ϑ_{t+1,e} − ϑ_{t,e} = −η m_{t,e}/(ε + s_{t,e}), m_{t,e} = Σ_{s≤t} π¹_{t,s} g_{s,e}, s_{t,e} = (Σ_{s≤t} π²_{t,s} g_{s,e}²)^{1/2}.
+
+WLOG y > f₀ (`isTraj_flipA`). ρ_t = y − f_t, ρ₀ ≤ Y′ := Y + |f₀|. m_t := ⟨|z_t|⟩ₙ (the feature mass; not the momentum).
+
+Init event 𝓔 (deterministic conditions on θ₀; probabilities in §6):
+‖A₀‖ ≤ Ā₀ = 2.2, ‖a₀‖ₙ ≤ α₂ = 1.1, ‖a₀‖₄,ₙ ≤ α₄ = 1.5, m₀ ≥ m̲ = 0.36, t₀ := ⟨(|a₀| − L₀)₊⟩ₙ ≤ t̄ = 1.75·10⁻⁴
+(L₀ = 3.5), |f₀| ≤ φ₀ = 0.003.
+
+## 2. What the contraction needs: H_loc, not a fixed set (proved)
+
+Theorem F's proof used the fixed set I₀ for one purpose: a lower bound on Σ_i z_i(ξ_t) z_i(θ_s)/(ε + s_{t,i}) over the
+momentum window. That needs sign-coherence of z_i between ξ_t and θ_s for s in the window, which is continuity over a
+few steps, not invariance for all time. Precisely (general β; it is Lemma W3 below, and Lemma P for β = 0):
+
+**Proposition R (H_loc ⟹ contraction).** Let the trajectory satisfy, for all s ≤ t: r_s < 0, the ratio bounds of
+Lemma 1′, the envelope ‖A_s‖ ≤ Ā, ‖a_s‖ₙ ≤ ā₂, ‖a_s‖₄,ₙ ≤ ā₄, m_t ≥ w, and η ≤ c ε with the c of §5 evaluated at
+w̲ = w. Then
+ρ_t − ρ_{t+1} ≥ (1−4ϑ) η ρ_t m_t²/(ε + (1+ϑ) ρ_t m_t). In particular H_loc(μ, M) at step t (so m_t ≥ μ tanh M) gives
+ρ_{t+1} ≤ ρ_t (1 − (1−4ϑ) η (μ tanh M)²/(ε + (1+ϑ) ρ_t)).
+So N1's kernel bound is needed only through m_t = ⟨|z_t|⟩ₙ, a one-time functional.
+
+## 3. The mechanism in two lines (flow form; heuristic, made exact in §4)
+
+Sign regime (ρ|ψ_e| ≫ ε): every entry moves at unit speed in the sign-time σ, so |a_i(σ)| ≤ |a_{0,i}| + σ and
+df/dσ ≥ ⟨|z|⟩ₙ. Truncating at L = L₀ + σ: f ≤ L⟨|z|⟩ₙ + t₀. Hence d(f − t₀)/dσ ≥ (f − t₀)/L, i.e.
+**(f − t₀)/L is nondecreasing**, f − t₀ grows at least linearly in L, and ⟨|z|⟩ₙ ≥ (f − t₀)/L never drops below its
+value at an anchor time. The anchor comes from the readout block alone: ⟨|z_σ|⟩ₙ ≥ ⟨|z₀|⟩ₙ − ‖v_σ − v₀‖ₙ ≥ m₀ − κσ.
+With the exact Adam weights the invariant degrades by the factor γ = m(ε+ρ)/(ε+ρm) ≥ 1 − ε/(ρm), whose total cost is
+∫ ε dF/(F(ε + Y − F)) ≈ (ε/Y) log(Y²/(F_A ε)): negligible for ε ≪ w Y. Small ε is the easy side.
+
+## 4. Theorem S₀ (β₁ = β₂ = 0; proved)
+
+Step: ϑ_{t+1,e} − ϑ_{t,e} = η h_t(ψ_e(θ_t)), h_t(x) = ρ_t x/(ε + ρ_t|x|) (odd, increasing, |h_t| ≤ min(1, ρ_t|x|/ε)).
+
+Clocks. λ_t := η ρ_t/(ε + ρ_t), σ_t := Σ_{s<t} λ_s, L_t := L₀ + σ_t, F_t := f_t − t₀, w_t := F_t/L_t,
+Ŷ := y − t₀ (so ρ_t = Ŷ − F_t), γ(m, ρ) := m(ε+ρ)/(ε+ρm) ∈ [m, 1].
+
+Constants (ϑ ∈ (0, 1/8], Λ₀ = 100):
+- σ_A: the largest σ with 2σ(Ā₀ + 1 + 2σ) + κ₁ε ≤ m̲/2, κ₁ = 300(Ā₀+2)²; κ := (1+1/Λ₀)(Ā₀ + 1 + (1+1/Λ₀)σ_A);
+  γ₀ := 1/(1 + 2/(Λ₀ m̲)); σ_A⁻ := σ_A − Λ₀ ε/((1−ϑ)(m̲/2)²).
+- F̲_A := (1−ϑ) γ₀ (m̲ σ_A⁻ − κ σ_A⁻²/2) − φ₀ − t̄ (> 0), w_A := F̲_A/(L₀ + σ_A + η), **w̲ := ½ w_A (F̲_A/Y)^{ϑ/(1−ϑ)}**.
+- Envelope: σ* := Y/w̲, ā₂ := α₂ + σ*, ā₄ := α₄ + σ*, Ā := Ā₀ + 2σ* + 2, B² := 1 + (Ā² + 1) ā₂²,
+  C_b := 2Ā² ā₄² L₂ (Ā+1) + 2(ā₂ + Ā)².
+- **c := min( 1/B² , ϑ w̲/(8 Y C_b) , ϑ w̲²/(8(Ā + ā₂ + 2)) )**.
+- **ε₀** := the largest ε ≤ min(w̲/3, σ_A (m̲/2)²/(200 Λ₀)) with
+  J(ε) := (ε/(ε+Ŷ)) [log(Ŷ/F̲_A) + log(1 + Ŷ/ε)] ≤ w̲/8.
+
+**Theorem S₀.** Let β₁ = β₂ = 0, θ₀ ∈ 𝓔, |y| ≤ Y, Y ≥ 1, 0 < ε ≤ ε₀, 0 < η ≤ c ε. Then for every n and all t:
+1. (sign, monotone) ρ_t ≥ 0 is nonincreasing; ρ_t − ρ_{t+1} ≥ (1−ϑ) η ρ_t w̲²/(ε + ρ_t w̲), hence
+   ρ_t ≤ ρ₀ (1 − (1−ϑ) η w̲²/(ε + ρ₀ w̲))^t.
+2. (**H_loc**) m_t = ⟨|z_t|⟩ₙ ≥ w̲, and G_t := {i : a_{t,i} z_{t,i} > 0, |z_{t,i}| ≥ w̲/2} has mass ≥ w̲/2 once σ_t > σ_A
+   (before that, {|z_{t,i}| ≥ m̲/4} has mass ≥ m̲/4).
+3. (clock, envelope) σ_t ≤ σ*, |a_{t,i}| ≤ |a_{0,i}| + σ*, ‖A_t‖ ≤ Ā, ‖ψ(θ_t)‖ ≤ B.
+
+### Lemmas
+
+**L1 (step sizes; proved).** |Δa_i| ≤ λ_t. Every entry moves by ≤ η. In the normalised group norms,
+‖Δu‖ₙ ≤ η min(1, ρ_t‖c‖ₙ/ε) and ‖Δ(nA)‖ ≤ η min(1, ρ_t‖p‖ₙ‖x‖ₙ/ε); when ρ_t ≥ Λε these are ≤ (1+1/Λ)λ_t, and when
+ρ_t < ε they are ≤ 2λ_t‖c‖ₙ and 2λ_t‖p‖ₙ. Proof: |h_t(x)| ≤ ρ_t|x|/(ε+ρ_t|x|), increasing in |x|, and |z_i| ≤ 1. ∎
+
+**L2 (truncated duality; proved).** For all t: F_t ≤ L_t m_t. Proof. |a_{t,i}| ≤ |a_{0,i}| + σ_t by L1, so
+(|a_{t,i}| − L_t)₊ ≤ (|a_{0,i}| − L₀)₊ and f_t ≤ ⟨min(|a_t|, L_t)|z_t|⟩ₙ + ⟨(|a_t| − L_t)₊⟩ₙ ≤ L_t m_t + t₀. ∎
+(Numerical: the slack L_t m_t − F_t is ≥ 0 at every step of all 7 runs, as it must be.)
+
+**L3 = Lemma P (progress; proved).** On a step with ‖A‖ ≤ Ā, ‖a‖ₙ ≤ ā₂, ‖a‖₄,ₙ ≤ ā₄ on the segment [θ_t, θ_{t+1}]:
+
+  f_{t+1} − f_t ≥ λ_t [ m_t γ(m_t, ρ_t) − E_t ],
+  E_t ≤ (Ā+1)η + 2η(1 + ā₂ + η ā₂²) + min( 2(D_b + D_b²), (1 + ρ_t/ε) D_b² ),
+  D_b := η(ā₂ + Ā) + Ā ā₄ (L₂ (Ā+1) η)^{1/2}.
+
+Also 0 ≤ f_{t+1} − f_t ≤ η ρ_t B²/ε whenever the bracket is ≥ 0.
+Proof. f_{t+1} − f_t = Σ_e w_e ψ_e(ξ) Δϑ_e for a ξ on the segment (mean value, `Core`).
+- *Readout block.* n⁻¹Σ_i z_i(ξ) η h_t(z_i) ≥ η⟨z h_t(z)⟩ₙ − (ρ_t/(ε+ρ_t)) η ⟨|v(ξ) − v|⟩ₙ. The map x ↦ x²/(ε + ρx) is
+  convex on x ≥ 0, so by Jensen ⟨ρ z²/(ε + ρ|z|)⟩ₙ ≥ ρ m²/(ε + ρ m) = (ρ/(ε+ρ)) m γ(m, ρ). And
+  ‖v(ξ) − v‖ₙ ≤ ‖A‖‖Δu‖ₙ + ‖ΔA‖_F ≤ (Ā+1)η.
+- *u block.* A term c_j(ξ) h_t(c_j) is negative only if b_j changes sign on the segment; then |c_j(ξ)|, |c_j| ≤ |Δb_j|
+  and the term is ≥ −|Δb_j| min(1, ρ|Δb_j|/ε). Use min(1, ρd/ε) ≤ 2(ρ/(ε+ρ)) max(1, d), or min(1, ρd/ε) ≤ ρd/ε.
+  ‖Δb‖ₙ ≤ ‖ΔA‖_F‖p‖ₙ + ‖A‖(‖Δa‖ₙ + ‖a Δφ′(v)‖ₙ), and ‖a Δφ′(v)‖ₙ ≤ ‖a‖₄,ₙ ‖Δφ′(v)‖₄,ₙ ≤ ā₄ (L₂‖Δv‖ₙ)^{1/2}
+  (|Δφ′| ≤ 1, so ‖Δφ′‖₄⁴ ≤ ‖Δφ′‖₂² ≤ L₂²‖Δv‖ₙ²). This gives D_b.
+- *A block.* p_i x_j changes sign only if a_i or x_j does; then |a_i|, |a_i(ξ)| ≤ η, or |x_j|, |x_j(ξ)| ≤ η. The term
+  is ≥ −2(ρ/(ε+ρ)) η (1 + |a_i(ξ)| max(1, |a_i| η)); average over (i, j).
+- *Upper bound.* |h_t(x)| ≤ ρ|x|/ε and Cauchy–Schwarz: ≤ (ηρ/ε)‖ψ(ξ)‖‖ψ(θ_t)‖. ∎
+
+**L4 (near-init feature mass; proved).** m_t ≥ m₀ − ‖v_t − v₀‖ₙ and ‖v_t − v₀‖ₙ ≤ (Ā₀ + P^A_t) P^u_t + P^A_t, where
+P^u, P^A are the path lengths of u and nA in their group norms. Proof: |tanh| is 1-Lipschitz and
+v_t − v₀ = A_t(x_t − x₀) + (A_t − A₀)x₀, ‖(A_t − A₀)x₀‖ₙ ≤ ‖A_t − A₀‖_F. ∎
+
+**L5 (phase-2 path; proved).** On steps with ρ_t < ε: ‖Δ(nA)‖ ≤ (ηρ_t/ε) D_P + ((ηρ_t/ε)(Δf_t + λ_t E_t))^{1/2},
+D_P := η(1 + ā₂) + ā₄(L₂(Ā+1)η)^{1/2}. Proof. Δ(nA_ij)² = (ηρ/(ε+ρ|ψ_ij|)) ψ_ij Δ(nA_ij) ≤ (ηρ/ε) ψ_ij Δ(nA_ij). Average:
+‖Δ(nA)‖² ≤ (ηρ/ε) × (nominal A-block progress) ≤ (ηρ/ε)(Δf_t + λ_t E_t + ‖(p⊗x)(ξ) − p⊗x‖ ‖Δ(nA)‖), because the other
+blocks are ≥ −λ_t E_t; solve the quadratic inequality. ∎
+
+### Proof of Theorem S₀
+
+Induction on t with hypothesis: 1–3 for all s ≤ t. The step t moves every entry by ≤ η, so the segment satisfies
+the envelope (the constants carry that slack). By c ≤ 1/B² and L3's upper bound, ρ_{t+1} ≥ 0.
+
+*Error term.* With m_t ≥ w̲ (hypothesis), γ ≥ w̲(ε+ρ)/(ε+ρw̲). The three parts of c give
+(Ā+1)η + 2η(1 + ā₂ + ηā₂²) ≤ ϑ w̲²/2 and (1+ρ_t/ε) D_b² ≤ (ϑ/2) w̲²(ε+ρ_t)/(ε+ρ_t w̲) (use D_b² ≤ C_b η, ε ≤ Y w̲).
+So E_t ≤ ϑ m_t γ_t and
+
+  (★) F_{t+1} − F_t ≥ (1−ϑ) λ_t m_t γ(m_t, ρ_t) ≥ (1−ϑ) η ρ_t w̲²/(ε + ρ_t w̲).
+
+*Pre-phase (σ_t ≤ σ_A).* While ρ_s ≥ ε, P^u, P^A ≤ 2σ_s (L1). Steps with ρ_s < ε in the pre-phase have total clock
+≤ ε/((1−ϑ)(m̲/2)²) by (★) with m ≥ m̲/2, and add ≤ 2(Ā₀+2)(α₂+1) × that ≤ κ₁ε/(Ā₀+2) to the paths. L4 and the
+choice of σ_A give m_t ≥ m̲/2 ≥ w̲ throughout the pre-phase. If the clock never exceeds σ_A, the theorem holds with
+m̲/2 in place of w̲ and nothing more is needed (this covers small targets).
+
+*Anchor.* Otherwise let T_A be the first t with σ_t > σ_A. If ρ_t < Λ₀ε at some t with σ_t ≤ σ_A⁻, then by (★) the
+remaining clock is < Λ₀ε/((1−ϑ)(m̲/2)²) = σ_A − σ_A⁻ and the clock never exceeds σ_A: contradiction. So ρ_t ≥ Λ₀ε
+on σ_t ≤ σ_A⁻; there the paths are ≤ (1+1/Λ₀)σ_t, m_t ≥ m̲ − κσ_t, γ ≥ γ₀, and summing (★) (a left Riemann sum of a
+decreasing function) gives F_{T_A} ≥ −φ₀ − t̄ + (1−ϑ)γ₀(m̲σ_A⁻ − κσ_A⁻²/2) = F̲_A, so w_{T_A} ≥ w_A.
+
+*Invariant (t ≥ T_A).* By L2, m_t ≥ w_t, and m ↦ mγ(m, ρ) is increasing, so (★) gives
+w_{t+1} ≥ w_t (L_t + (1−ϑ)λ_tγ(w_t, ρ_t))/(L_t + λ_t), hence
+
+  log w_{t+1} − log w_t ≥ −(λ_t/L_t)[ ϑ + (1 − γ(w_t, ρ_t)) ],  1 − γ(w, ρ) = ε(1−w)/(ε+ρw) ≤ ε/(ε+ρw).
+
+Sum from T_A. (i) Σ λ_s/L_s ≤ (1+η) log(L_t/L_{T_A}) and L_t/L_{T_A} = (F_t/F_{T_A})(w_{T_A}/w_t) ≤ (Ŷ/F̲_A)(w_{T_A}/w_t).
+(ii) By (★), λ_s ≤ ΔF_s/((1−ϑ) w_s γ(w_s, ρ_s)), so (λ_s/L_s)·ε/(ε+ρ_s w_s) ≤ ΔF_s ε/((1−ϑ) F_s w_s (ε+ρ_s)). With
+w_s ≥ w̲ (hypothesis) and ρ_s = Ŷ − F_s this is a Riemann sum of g(F) = ε/(F(ε+Ŷ−F)), which decreases then increases;
+the sum is ≤ ∫_{F̲_A}^{Ŷ} g + ΔF_max g(F̲_A) and ∫ g = J(ε) by partial fractions. So
+
+  (1 − ϑ(1+η)) log(w_{T_A}/w_t) ≤ ϑ(1+η) log(Ŷ/F̲_A) + (J(ε) + small)/((1−ϑ) w̲) ≤ ϑ′ log(Y/F̲_A) + 1/7,
+
+and w_t ≥ w_A (F̲_A/Y)^{ϑ/(1−ϑ)} e^{−1/6} > w̲. This closes m_t ≥ w_t > w̲ and L_t = F_t/w_t ≤ Ŷ/w̲ = σ* + L₀-slack.
+
+*Envelope.* ‖a_t‖ₙ ≤ α₂ + σ_t, ‖a_t‖₄,ₙ ≤ α₄ + σ_t (L1). ‖A_t‖ ≤ Ā₀ + P^A_t; steps with ρ ≥ ε contribute ≤ 2σ*; steps
+with ρ < ε have Σ(ηρ_s/ε) ≤ 2ε/((1−ϑ)w̲²) and ΣΔf ≤ ε, so by L5 and Cauchy–Schwarz they contribute
+≤ 2D_P ε/((1−ϑ)w̲²) + 1.7ε/w̲ ≤ 1 (ε ≤ w̲/3; D_P ≤ w̲²/4 from c and ε ≤ w̲/3). So ‖A_t‖ ≤ Ā and ‖ψ‖² ≤ 1 + ‖b‖ₙ² + ‖p‖ₙ² ≤ B².
+
+*H_loc.* From f_t − t₀ ≤ ⟨(a z)₊ 1_{|a| ≤ L_t}⟩ₙ: rows with a z > 0, |a| ≤ L_t, |z| < F_t/(2L_t) contribute ≤ F_t/2, the
+others ≤ L_t μ(G_t), so μ(G_t) ≥ w_t/2. ∎
+
+## 5. Theorem S (0 ≤ β₁ < β₂ < 1): same statement, constants changed
+
+q = (1−√β₁)/(1+√β₁), κ₁₂ = (1−β₁)/(1−β₁/β₂), ℓ₂ = log(1/β₂)/(1−β₂), **c̄ = √(κ₁₂ ℓ₂)** (1.0048 at (0.9, 0.999)),
+C₁₂ = (max(1, (1−β₁)/(1−β₂))/(1−β₁²/β₂))^{1/2} (≤ 23; the asymptotic value is 7.3), D₁ = 1 + √β₁/(1−√β₁)²,
+D_w = 1/(1−√β₁)², Γ₀ = c̄(1+ϑ)/(1−4ϑ), Γ₁ = (1+√β₁+1.25c̄)/(1−4ϑ).
+Clock: λ_t = η min(c̄, (1+√β₁)ρ_t/ε), L_t = L₀ + ηE₃ + Σ_{s<t}λ_s,
+E₃ = κ₁₂(log(1+Y′²B²/ε²) + β₁/(1−β₁)²)/(2c̄(1−β₂)) (a number of steps; ηE₃ is negligible).
+
+**W1 (time-averaged Adam clock; proved).** For any scalar gradient sequence g_s and q_t := |m_t|/(ε + s_t):
+Σ_{t<T} q_t² ≤ κ₁₂ [T ℓ₂ + (log(1 + v_{T−1}/ε²) + β₁/(1−β₁)²)/(1−β₂)], v the uncorrected second-moment EMA. Hence
+Σ_{t<T} q_t ≤ c̄ T + E₃, per entry; and in group norm with log(1 + ⟨v⟩/ε²) (Jensen). Also q_t ≤ C₁₂ pointwise.
+Proof. V_t := ε² + v_t ≤ (ε + s_t)², V_t ≥ β₂^{t−s} V_s, m_t² ≤ Σ_s π¹_{t,s} g_s² (Jensen), so
+q_t² ≤ Σ_s π¹_{t,s} β₂^{−(t−s)} g_s²/V_s. Sum over t: Σ_{t≥s} π¹_{t,s} β₂^{−(t−s)} ≤ κ₁₂/(1−β₁^{s+1}). And
+(1−β₂) g_s²/V_s ≤ −log(1 − (v_s − β₂v_{s−1})/V_s) ≤ log(V_s/V_{s−1}) + log(1/β₂), which telescopes; g_s²/V_s ≤ 1/(1−β₂)
+bounds the β₁^{s+1}/(1−β₁^{s+1}) corrections. Then √(T(aT + b)) ≤ √a T + b/(2√a). C₁₂ is Cauchy–Schwarz on π¹/√π². ∎
+So the time-averaged per-entry speed is c̄ η per step, the same constant as the progress in W3. (Numerical: max row
+clock 1.26, 9.75, 3.22 against the bound c̄ηt = 1.43, 10.4, 4.09 in the three Adam runs.)
+
+**W2 (ratio bounds and quasi-static second moment; proved).** If r_s < 0 and progress ≥ 0 for s ≤ t, and
+ηB²/ε ≤ min(q, ϑ(1−β₂)/(6(1+√β₁))): ρ_s nonincreasing, ρ_{t+1} ≥ (1 − (1+√β₁)ηB²/ε) ρ_t ≥ √β₁ρ_t,
+ρ_t ≤ H_t ≤ (1+√β₁)ρ_t, and S_t := (Σ_s π²_{t,s}ρ_s²)^{1/2} ∈ [ρ_t, (1+ϑ)ρ_t]. Proof: Lemma 1′ for the first three;
+then ρ_{t−k} ≤ ρ_t(1−κ′)^{−k}, κ′ = (1+√β₁)ηB²/ε, and Σ_k π²_{t,t−k}(1−κ′)^{−2k} ≤ (1−β₂)/(1−β₂(1−κ′)^{−2}). ∎
+
+**W3 (progress; proved).** Under W2 and the envelope, with ϵ_e := 2.8(Ā+1)ηC₁₂/(1−β₂) ≤ ϑ w̲²/2.25,
+η/ε ≤ ϑ w̲/(2.25 Y (Ā+1) C₁₂ D₁), η/ε ≤ ϑ w̲/(2.25 Y C_b C₁₂ D_w), ε ≤ Y w̲:
+
+  f_{t+1} − f_t ≥ (1−4ϑ) η ρ_t m_t²/(ε + (1+ϑ) ρ_t m_t).
+
+Proof. Readout block, row i, z = z_i(θ_t): z_i(ξ) m_i ≥ H_t(z² − d_i),
+d_i = Σ_s (π¹_{t,s}ρ_s/H_t)|z_i(θ_s) − z| + |z_i(ξ) − z|, and s_i ≤ S_t|z| + e_i,
+e_i = (Σ_s π²_{t,s} ρ_s² (z_i(θ_s) − z)²)^{1/2} (Minkowski). In both sign cases
+z_i(ξ) m_i/(ε + s_i) ≥ H_t z²/(ε + S_t|z| + e_i) − H_t d_i/ε, and z²/(ε + S|z| + e) ≥ z²/(ε + S|z|) − e/max(ε, S)².
+Jensen as in L3. ⟨d⟩ₙ ≤ (Ā+1) η C₁₂ D₁ (window motion ≤ kηC₁₂, ρ_s ≤ β₁^{−k/2}ρ_t) and ‖e‖ₙ ≤ ρ_t ϵ_e (W2's geometric
+bound, Σ_k π² k² ≤ 3.2/(1−β₂)² × 2.4). The u and A blocks are ≥ −(H_t/(4ε)) Σ_s (π¹ρ_s/H_t)(squared window motion of
+b, of a and u) by P2, with ‖b(ξ) − b(θ_s)‖ₙ² ≤ C_b (k+1) η C₁₂. Each error is ≤ ϑ × the main term by the three
+conditions. ∎
+
+**W4 (invariant with the clock λ_t; proved given W1–W3).** γ_t := progress/(λ_t m_t).
+- Regime 1 (ρ_t ≥ ρ₁ := c̄ε/(1+√β₁)): γ_t ≥ (1/Γ₀)(1 − ε/(ε + ρ_t m_t)). As in §4:
+  (1/Γ₀ − η) log(w_A/w_t) ≤ (1 − 1/Γ₀) log(Ŷ/F̲_A) + Γ₀ J′(ε)/w̲, J′ = (ε/Ŷ) log(Ŷ²(1+√β₁)/(F̲_A c̄ ε)).
+  So w_t ≥ w_A (F̲_A/Y)^{Γ₀−1} e^{−0.2} when Γ₀² J′ ≤ 0.1 w̲.
+- Regime 2 (ρ_t < ρ₁): γ_t ≥ m_t/Γ₁, so 1/F − 1/(Γ₁L) is nonincreasing up to 1+O(η); the remaining progress is
+  ≤ ρ₁ and L at most doubles when 2Γ₁ρ₁L ≤ F̲_A², i.e. ε ≲ F̲_A w̲/Γ₁.
+Result: **w̲ := ¼ w_A (F̲_A/Y)^{Γ₀−1} e^{−0.2}**, σ* := Y/w̲. The pre-phase and anchor are as in §4 with group paths
+≤ c̄ηt + ηE₃ (W1 in group norm). ∎
+
+**W5 (phase-2 path under momentum; outline).** ‖Δ(nA)‖² ≤ (ηH_t/ε)[Δf_t(1+ϑ) + (η/ε)H_t ā₂ ‖δ^A‖],
+δ^A_ij = Σ_s π¹ρ_s(ψ_ij(θ_s) − ψ_ij(ξ))/H_t, from m_ij² = m_ij(H_tψ_ij(ξ) + H_tδ_ij). It gives the regime-2 A-path
+≤ ε/w̲ + (small), as L5. Without W5 the crude bound ā₂ × (regime-2 clock) ≤ 1 needs ε ≤ ε₀′ := 1.5 w̲²/ā₂.
+
+**Theorem S.** Let 0 ≤ β₁ < β₂ < 1, θ₀ ∈ 𝓔, |y| ≤ Y, 0 < η ≤ c ε with
+c = min( q/B², ϑ(1−β₂)/(6(1+√β₁)B²), ϑ w̲/(2.25 Y C_b C₁₂ D_w), ϑ w̲/(2.25 Y (Ā+1) C₁₂ D₁), ϑ w̲²(1−β₂)/(6.3(Ā+1)C₁₂) ).
+Then 1–3 of Theorem S₀ hold with the rate (1−4ϑ) η ρ_t w̲²/(ε + (1+ϑ)ρ_t w̲) and √β₁ρ_t ≤ ρ_{t+1}:
+**proved** for ε ≤ min(ε₀, ε₀′) (≈ 8·10⁻¹² at (0.9, 0.999), Y = 1); **outline** for ε ≤ ε₀ ≈ 8·10⁻⁸ (needs W5).
+The least-checked step is W3's bookkeeping of d_i, e_i; referee it first.
+β₂ ≤ β₁ < √β₂: W1's average fails; with the pointwise C₁₂ the exponent Γ₀ becomes ≈ C₁₂ (**heuristic**).
+
+## 6. Corollaries, constants, width
+
+**Corollary 1 (N1; proved from S₀/S).** For all t: (i) ‖a_t‖ₙ ≥ min(‖a₀‖ₙ − σ_A, F̲_A) (f_t ≤ ‖a_t‖ₙ);
+(ii) ‖a_t‖₄,ₙ ≤ α₄ + σ*; (iii) ‖x_t‖ₙ ≥ ‖z_t‖ₙ/‖A_t‖ ≥ w̲/Ā; and K_t ≥ ‖z_t‖ₙ² ≥ w̲².
+
+**Corollary 2 (H).** H_loc(w̲/2, w̲/2) for all t. The fixed-set H: open (§7).
+
+**Corollary 3 (order-one, uniform in time).** For |y| ≤ Y, ε ≤ ε₀, η ≤ cε: on 𝓔, |f_t − y| ≤ (Y + φ₀)(1 − ηk/ε)^t,
+k = (1−4ϑ)ε w̲²/(ε + 1.25(Y+φ₀)w̲), for all t and n. With `Adam.Law.fixed_time` (needs β₂ > 0, so Theorem S, not S₀) and
+`Core.all_time_from_fixed_time`: sup_t |f_t(n) − f_t^∞| → 0 in probability. **proved** given S; S₀ alone has no
+fixed-time limit in Lean.
+
+Constants by formula (`h4/consts.py`; not optimised, not machine-checked; ε = 10⁻⁸, ϑ = 0.01):
+
+| | Lean today | S₀, β = (0,0) | S, β = (0.9, 0.999) | measured (n = 200) |
+|---|---|---|---|---|
+| η₀/ε at Y = 1 | ≈ 2^(−5·10¹¹) (m* = 2.6·10⁸) | 2⁻⁷⁵ | 2⁻⁹⁸ | 0.2 works |
+| η₀/ε at Y = 10 | smaller still | 2⁻⁹⁵ | 2⁻¹²⁰ | 0.2 works |
+| ⟨\|z_t\|⟩ₙ ≥ | ν ≈ 2^(−1.6·10¹⁰) | 6.3·10⁻⁴ | 2.0·10⁻⁴ | 0.39 |
+| readout clock ≤ | — | 1.6·10³ Y | 5.1·10³ Y | ≈ 0.9 Y |
+| ε range | all ε > 0 | ε ≤ 8·10⁻⁸ | ≤ 8·10⁻¹² proved, ≤ 8·10⁻⁸ outline | — |
+| width n₀ | ≥ 2⁷³ (at ε = 1) | 2¹⁹ | 2¹⁹ | none seen |
+
+Intermediate values: σ_A = 0.0276, F̲_A = 0.0047, w_A = 0.0013. The binding condition is the u-block deficit
+(C_b ∝ Ā³ā₄², the Hölder modulus of p), then the sign condition 1/B² (2⁻⁴⁵, 2⁻⁵⁷).
+
+**Width.** 𝓔 fails with probability ≤ δ once n ≥ n₀: |f₀| ≤ φ₀ is Gaussian given (u, A) with variance ‖z₀‖ₙ²/n ≤ 0.3/n,
+so n ≥ 0.6 log(2/δ)/φ₀² = 2¹⁹ at δ = 10⁻³ (binding); m₀ ≥ 0.36 by two Hoeffding steps (E|tanh(√0.3 g)| = 0.376,
+‖x₀‖ₙ² ≥ 0.3); ‖A₀‖ ≤ 2.2 with failure ≤ 2e^{−n/50}; the a₀ moments and t₀ by Chebyshev. Estimates, not certified.
+
+## 7. The fixed-set form of H
+
+**Open.** For a fixed row, v_{t,i} = (A₀x_t)_i + n⁻¹Σ_l x_l(t)(nA_il(t) − nA_il(0)) exactly. The second term is
+cooperative for rows whose a_i keeps its sign, up to column sign flips; the first has no sign (the n1 obstruction).
+- Deterministic bounds cannot give it for order-one targets: Markov on ‖A₀(x_t − x₀)‖ₙ ≤ 2‖A₀‖ loses to the Gaussian
+  tail of v₀ (n1, Proposition G).
+- In the limit (**heuristic**), (A₀x_t)_i = Gaussian of variance ‖x_t‖ₙ², independent of a_{0,i}, plus an Onsager term
+  Σ_j A_ij² φ′(u_j)² p_i that is cooperative. Rows with |v₀| large keep their sign with probability bounded below.
+- **Numerical:** fraction of rows with a₀v₀ > 0, |v₀| ≥ 0.4 that keep a_t v_t > 0, |v_t| ≥ 0.2 for all t: 1.00 in all
+  7 runs (y ∈ {0.05, 1, 3, 5, 10}, ε ∈ {10⁻², 10⁻³, 10⁻⁴}, β ∈ {(0,0), (0.9, 0.999)}, η ∈ [0.05, 0.5]ε).
+It would improve constants (μ ≈ 0.25, M = 0.2 against w̲/2 ≈ 3·10⁻⁴), not the statement.
+
+## 8. Numerics (numerical; n = 200 unless stated, tolerance |r| ≤ 10⁻³|y|)
+
+| run (ε, η/ε, β, y, seed) | steps | min ⟨\|z\|⟩ₙ | min K | w at clock 0.1 → final | max / mean row clock | ‖a‖ₙ, ‖a‖₄ end | ‖A‖ end |
+|---|---|---|---|---|---|---|---|
+| 10⁻³, 0.2, (0,0), 1, 0 | 4323 | 0.427 | 0.75 | — → 0.259 | 0.858 / 0.849 | 1.51, 1.84 | 1.98 |
+| 10⁻³, 0.2, (.9,.999), 1, 0 | 7112 | 0.428 | 0.75 | — → 0.234 | 1.262 / 0.835 | 1.56, 1.89 | 1.98 |
+| 10⁻³, 0.2, (0,0), 5, 1 | 23050 | 0.392 | 0.75 | 0.029 → 0.657 | 4.60 / 4.60 | 5.06, 5.19 | 4.63 |
+| 10⁻⁴, 0.5, (0,0), 1, 2 | 17060 | 0.413 | 0.68 | 0.047 → 0.259 | 0.852 / 0.851 | 1.47, 1.77 | 2.00 |
+| 10⁻³, 0.2, (.9,.999), 10, 3 | 51970 | 0.424 | 0.88 | 0.015 → 0.783 | 9.75 / 9.46 | 10.0, 10.1 | 6.26 |
+| 10⁻², 0.05, (.9,.999), 3, 4 | 8177 | 0.406 | 0.81 | 0.030 → 0.482 | 3.22 / 2.54 | 3.20, 3.40 | 2.67 |
+| 10⁻³, 0.2, (0,0), 0.05, 5 (n = 100) | 469 | 0.387 | 0.85 | (pre-phase only) | 0.086 / 0.076 | 1.03, 1.32 | 1.91 |
+
+- L2 holds exactly at every step. After the anchor w_t never falls below its value at clock 0.1 (it increases).
+- The clock is ≈ 0.9 Y, as the sign picture predicts (df/dσ ≈ ⟨|z|⟩+⟨|c|⟩+⟨|p|⟩⟨|x|⟩ ≈ 1.1).
+- These runs use η far above the theorem's c and ε above ε₀ in one case; they test the mechanism, not the constants.
+- Base ε with η ≤ cε cannot be simulated (≥ 10⁹ steps); the sign-phase curve does not depend on ε.
+
+## 9. What is not established, and the next lemma
+
+- Theorem S beyond ε₀′ needs W5 written out. S₀ and W1–W4 are proved on paper, unrefereed. All constants are
+  formula evaluations.
+- ε > ε₀: not covered. For ε ≥ Y the ℓ² invariant f/‖a‖ₙ works with exponent ≤ √2 (**heuristic**, adameta0 §1); for
+  ε₀ < ε < Y neither geometry is tight.
+- β₂ ≤ β₁, and β₂ → 1 uniformly (c ∝ 1−β₂ here; the Lean theorem is β₂-free).
+- Fixed-set H (§7).
+- **Where the constants are lost:** (1) the anchor: F̲_A = 0.005 because the pre-phase uses only the readout block and
+  the worst-case ‖v_t − v₀‖ₙ ≤ κσ (true feature mass does not move: 0.39 throughout); (2) the envelope ‖A_t‖ ≤ Ā₀ + 2σ*
+  (true 2–6); (3) the Hölder modulus of p in the u-block deficit.
+
+**Most valuable next lemma (one statement, removes (1) and the ε range).** An interpolating duality for the Adam
+weights: for the step Δa_i ∝ h(z_i), h(x) = ρx/(ε+ρ|x|), find the norm pair (N, N*) with f ≤ N(a)N*(z),
+ΔN(a) ≤ λ and progress ≥ λ N*(z) for every ε/ρ (N = ‖·‖_∞ as ε/ρ → 0, N = ‖·‖ₙ as ε/ρ → ∞; the Orlicz pair of
+Φ(x) = |x| − (ε/ρ) log(1 + ρ|x|/ε)). With it f/N(a) is nondecreasing for all ε, the anchor is ⟨|z₀|⟩ itself up to
+O(n^{-1/2}), and the expected constants are w̲ ≈ m̲/L₀ ≈ 0.1, clock ≈ 10 Y, c ≈ 2⁻²⁰.
+Second: an operator bound ‖A_t‖ ≤ C(1 + Y) from the balance law (n1 §5) in place of the path bound.
+
+## 10. Lean route
+
+| Statement | New lemmas | Reuses |
+|---|---|---|
+| L1, L2 | `readout_step_le_clock`, `trunc_duality` (pointwise min/positive-part split) | `Adam.IsTraj`, `upd`, `Tanh.State`, `norm_pack_sq` |
+| L3 / W3 | `convexOn_sq_div` (x²/(ε+ρx)), Jensen via `ConvexOn.map_sum_le`; `neg_part_mul_le_sq` (P2); `holder_p` (ℓ⁴ step) | `Core` mean-value lemma (`Secant.lean`), `Tanh.G`, `hasGradientAt_out`, `Tanh.D_interval`, `l1_le` |
+| W1 | `adam_ratio_sq_sum_le` (log telescoping, `Real.add_one_le_exp`), `piW_sq_div_le` (C₁₂) | `piW`, `piW_nonneg`, `sum_piW`, `bias_corr` |
+| W2 | `ema_overdamped_windowed` (Lemma 1′), `second_moment_quasistatic` | `Hm`, `Ssum`, `momentum_bounds` |
+| Invariant | `w_invariant` (discrete log-sum; Riemann comparison for g), `anchor_phase` (first-exit dichotomy) | — |
+| Theorem S | `Adam.deterministic_base_eps` (induction as `Adam.deterministic`) | `isTraj_flipA`, `traj_isTraj`, `traj_out` |
+| Event | `InitEventL1` (m₀, t₀ in place of `feature`, `fourth` kept, `output` at φ₀) | `FeatureEvent.lean`, `Gaussian.lean`, `event_bad_le` pattern |
+| Corollary 3 | `adam_uniform_in_time_base_eps` | `Adam.Law.fixed_time`, `Core.all_time_from_fixed_time`, `adam_limit_tail` |
+
+Size: comparable to `Adam/Closure.lean` + `Secant.lean`; none of the M, P, C envelopes of `Defs.lean` are needed.
+Statement-review points: the claim must carry β₁ < β₂ and ε ≤ ε₀(Y); c depends on β₂.
+
+## 11. Engine tie
+
+- Instance and reading are those of `adam_uniform_in_time` (`_HORIZON_ADAM`, `claims/uniform_in_time.py`): the μP
+  two-hidden-layer tanh MLP, one input, executed bias-corrected Adam with the μP epsilons, all three groups trained
+  (no frozen group, unlike Theorem F). It verifies that `solve.derive`'s width exponents are read at every step
+  count for order-one targets at 0 < η ≤ c(β₁, β₂, Y) ε, for base ε ≤ ε₀(Y), with a width threshold ≈ 2¹⁹.
+- It would be a second claim next to the existing one (which covers every ε > 0 and is β₂-free), not a replacement.
+  `_HORIZON_ADAM` could then read "η ≤ cε at the base ε, c ≈ 2⁻⁹⁸ at Y = 1, β = (0.9, 0.999)" in place of
+  "≈ 2⁻⁵³¹³ at ε = 1"; it is still not a practical lr, and the text should keep saying so.
+- It reads no new coefficient (the claim is in the map's "cited" bucket). Its value is the stated assumption: the
+  all-time Adam reading rests on feature non-collapse, and this is the first proof of it at the ε the engine ships.
+- It replaces nothing in the engine's derivation; it removes the "first layer frozen" restriction from the
+  documented mechanism and corrects the diagnosis "N1 needs the limit law at all times": at small ε it does not.
