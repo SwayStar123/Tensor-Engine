@@ -3,6 +3,24 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-20 — #325's member seed on #353's stacked change rule under-reads by the active members' root
+
+#325 seeded a broadcast stack's built part with one member's rows W0_j^T g_j read on one member's fans; #353 reads the
+stacked seed sum_j W0_j^T g_j on the stacked rows (k active x out). Either alone gives the coherent excess
+r^2 - 1 ~ fan_in / (k out) of a fully built change; together the seed's share k^-1/2 meets the stacked fans and reads
+fan_in / (k^2 out). Kept #353's reading and, of #325, only what holds without the seed:
+- **The share's whole at most its W0-only backward.** The trained gradient's grown part is only a bound, so a share
+  over it under-reads. Over the W0-only whole the share is an upper bound where the dropped grown part is attained
+  (break-it: a zero-init readout's rank-one update moves an SGD bound n^1/2): now a `Checked.BOUNDED` note
+  (`GROWN_WHOLE_READ`); that backward past the scale cap reads every use at the bound.
+- `NESTED_SHARE` covers any contraction a built part passes; `private_members` (grid) and the stacked-vs-fused test
+  under SGD too.
+- **Negative control** (`cl-moe-negctl`, the seed restored): the stacked-vs-fused test fails on crossed fans, stacked
+  wq_b at share groups^-1/2 rank^1/2 n^-1/2 against the fused whole (Adam and SGD).
+- **Executed** (`experiments/built_share_members.py` case E, heads ~ n^1/2, a stacked contraction, 3 seeds, ratios
+  1 4 16): predicted built slope 0.50, measured 0.59 (Adam) / 0.53 (SGD), stacked = fused (init n^-3/4); null 0.99,
+  slope -0.03. Case E does not separate the readings: the seeded branch derives share 1 there too.
+
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 
 With #340, V4.1's preset steps `hc.fn` by RMS-matched Muon (`UnitRMS` over `Orthogonal`), not Balanced, so #334's

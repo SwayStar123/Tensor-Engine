@@ -1,4 +1,6 @@
 # Done
+- **Built shares over the W0-only whole (#325 without its seed, 2026-11-20).** A share's whole is at most its
+  W0-only backward (a noted upper bound); #325's member seed dropped (with #353 it under-read); private_members in the grid.
 - **Polar router rows (V4.1 router lead, 2026-11-19).** A flat update on a route's router use is read on the selected
   members at sqrt(N / k) times its all-row gain (`SELECTED_RMS`, Lean), so Muon / Dual / V4.1's own optimizer no longer
   refuse a router whose use carries the selection, nor flat parameters upstream of it; a flat use whose logits have
