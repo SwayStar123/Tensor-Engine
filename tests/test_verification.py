@@ -22,12 +22,39 @@ def mlp():
 def test_every_coefficient_carries_every_claim_and_assumption_of_its_derivation(mlp):
     d, rules = mlp
     uncredited = {c for c in d.claims_read if not verification.credited(c)}
-    assert uncredited and d.stated
+    stated = {s.name for s in (*d.stated, *(s for f in d.param_stated.values() for s in f),
+                               *(s for r in rules.values() for s in r.assumes))}
+    assert uncredited and stated
     for rule in rules.values():
         assert set(rule.verification) == {c for c in COEFFICIENTS if getattr(rule, c) is not None}
         for v in rule.verification.values():
-            assert uncredited <= set(v.uncredited) and {s.name for s in (*d.stated, *rule.assumes)} == set(v.stated)
-            assert v.level is Level.STATED
+            assert uncredited <= set(v.uncredited) and set(v.stated) == stated and v.level is Level.STATED
+
+
+def test_claims_read_while_rendering_are_charged(monkeypatch):
+    """`parameterize`'s own reads (the optimizer calculus, eps sizing) reach every coefficient."""
+    from tensor_engine import parameterization
+    from tensor_engine.claims.core import claims_computed
+    d, seen, statuses = derive_for(M.mlp(2), ADAM), [], verification.statuses
+    monkeypatch.setattr(parameterization, "statuses", lambda d, rules, read: seen.append(set(read)) or
+                        statuses(d, rules, read))
+    with claims_computed() as read:
+        rules = parameterize(d, ADAM)
+    assert seen == [read] and read
+    assert all(read - set(d.claims_read) <= set(v.uncredited) | {c for c in read if verification.credited(c)}
+               for rule in rules.values() for v in rule.verification.values())
+
+
+def test_a_replayed_rule_call_logs_its_computed_claims_in_another_block():
+    """`rule_memo` replays a recorded call's coef / value reads (`Logs.computed`) into the block it is replayed in."""
+    from tensor_engine import rule_memo
+    from tensor_engine.claims import EQUICORRELATED_SUM
+    from tensor_engine.claims.core import claims_computed
+    with rule_memo.scope():
+        rule_memo.once(("test",), (), lambda: EQUICORRELATED_SUM.coef(0, "effective"))
+        with claims_computed() as replayed:
+            rule_memo.once(("test",), (), lambda: None)
+    assert EQUICORRELATED_SUM.name in replayed
 
 
 def test_the_record_does_not_depend_on_what_ran_before(mlp):
@@ -75,23 +102,24 @@ def test_an_undetermined_coefficient_is_undetermined_whatever_it_reads(mlp):
 
 def test_a_miss_fails_its_parameter_and_a_tensor_miss_every_parameter(mlp):
     _, rules = mlp
-    own = verification.failed(rules, {"W_h1": ("delta W_h1 off",)})
+    own = verification.failed(rules, {("param", "W_h1"): ("param W_h1 off",)})
     assert {v.level for v in own["W_h1"].verification.values()} == {Level.CONFORMANCE_FAILED}
     assert own["W_out"] is rules["W_out"]
-    shared = verification.failed(rules, {"h1": ("forward h1 off",)})
-    assert all(v.level is Level.CONFORMANCE_FAILED and v.misses == ("forward h1 off",)
-               for rule in shared.values() for v in rule.verification.values())
+    for tensor in ("h1", "W_out"):      # a use's output may carry its weight's name: still a tensor's row
+        shared = verification.failed(rules, {("delta", tensor): ("delta off",)})
+        assert all(v.level is Level.CONFORMANCE_FAILED and v.misses == ("delta off",)
+                   for rule in shared.values() for v in rule.verification.values())
 
 
 def test_executed_misses_are_grouped_by_checked_name():
     off, on = (validate.Check("delta", name, 0.0, measured, 0.01, 8) for name, measured in (("W_out", 1.0), ("h", 0.0)))
-    assert set(validate.misses([off, on], 0.25)) == {"W_out"}
+    assert set(validate.misses([off, on], 0.25)) == {("delta", "W_out")}
 
 
 def test_lint_reports_the_coefficients_a_conformance_run_fails(mlp):
     d, _ = mlp
-    found = lint(d.source, SGD, derivation=d, conformance={"W_out": ("delta W_out off",)})
-    assert [(f.params, f.reason) for f in found if f.kind == "conformance"] == [(("W_out",), "delta W_out off")]
+    found = lint(d.source, SGD, derivation=d, conformance={("param", "W_out"): ("param W_out off",)})
+    assert [(f.params, f.reason) for f in found if f.kind == "conformance"] == [(("W_out",), "param W_out off")]
 
 
 def test_a_listed_release_miss_fails_its_coefficients(mlp, monkeypatch):
@@ -104,10 +132,15 @@ def test_a_listed_release_miss_fails_its_coefficients(mlp, monkeypatch):
     assert all(out[name] is rule for name, rule in rules.items() if name != "W_out")
 
 
-def test_the_status_survives_the_json_export(mlp):
+def test_the_status_survives_the_json_export_and_is_never_upgraded_there(mlp):
     d, rules = mlp
-    loaded = load_rules(export_rules(d, rules, optimizer=SGD, base_sizes={"width": 32}))
-    assert {n: r.verification for n, r in loaded.rules.items()} == {n: r.verification for n, r in rules.items()}
+    failed = verification.failed(rules, {("param", "W_out"): ("param W_out off",)})
+    loaded = load_rules(export_rules(d, failed, optimizer=SGD, base_sizes={"width": 32}))
+    assert {n: r.verification for n, r in loaded.rules.items()} == {n: r.verification for n, r in failed.items()}
+    upgraded = {**rules, "W_out": replace(rules["W_out"], verification={
+        c: replace(v, level=Level.PROVED) for c, v in rules["W_out"].verification.items()})}
+    with pytest.raises(ValueError, match="not the rendered one"):
+        export_rules(d, upgraded, optimizer=SGD, base_sizes={"width": 32})
 
 
 def test_the_summary_counts_every_coefficient_once(mlp):
@@ -115,3 +148,13 @@ def test_the_summary_counts_every_coefficient_once(mlp):
     found = dict(reversed(part.split(" ", 1)) for part in verification.counts(rules).split(", "))
     assert list(found) == [level.value for level in reversed(Level)]
     assert sum(map(int, found.values())) == sum(len(r.verification) for r in rules.values())
+
+
+def test_the_summary_names_the_parameters_at_each_level(mlp):
+    _, rules = mlp
+    undetermined = {**rules, "W_h1": replace(rules["W_h1"], verification={
+        **rules["W_h1"].verification, "lr": replace(rules["W_h1"].verification["lr"], level=Level.UNDETERMINED)})}
+    lines = verification.summary(undetermined).splitlines()
+    assert lines[0] == verification.counts(undetermined)
+    w_h1 = "W_h1 [" + " ".join(c for c in rules["W_h1"].verification if c != "lr") + "]"
+    assert lines[1:] == [f"stated: {', '.join(w_h1 if n == 'W_h1' else n for n in rules)}", "undetermined: W_h1 [lr]"]

@@ -324,13 +324,15 @@ def off(checks: Sequence[Check], allowance: float) -> list[str]:
     return failing + underpowered
 
 
-def misses(checks: Sequence[Check], allowance: float, level: float | None = None) -> dict[str, tuple[str, ...]]:
-    """`gate`'s failures, underpowered ones included, by checked name: what `verification.failed` charges."""
+def misses(checks: Sequence[Check], allowance: float,
+           level: float | None = None) -> dict[tuple[str, str], tuple[str, ...]]:
+    """`gate`'s failures, underpowered ones included (unresolved, so not passed), by (quantity, checked name): what
+    `verification.failed` charges."""
     level = ERROR_RATE / max(n_tests(checks), 1) if level is None else level
-    out: dict[str, tuple[str, ...]] = {}
+    out: dict[tuple[str, str], tuple[str, ...]] = {}
     for c in checks:
         if found := [*itertools.chain(*gate([c], allowance, level))]:
-            out[c.name] = (*out.get(c.name, ()), *found)
+            out[c.quantity, c.name] = (*out.get((c.quantity, c.name), ()), *found)
     return out
 
 

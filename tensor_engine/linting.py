@@ -44,8 +44,8 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
     small executed sizes (`liveness.executed`: a trace's base sizes, else exact extents, concat sums,
     else 4; ``sizes`` per-dim overrides, which a hand-built graph with reshapes needs; ``seq`` positions; two
     blocks per stream); its dead findings hold at those sizes. ``precision``: the run's number formats, checked
-    against the exponents (`precision.lint`). ``conformance``: an executed conformance run's misses by checked name
-    (`validate.misses`), charged to the coefficients (`verification.failed`)."""
+    against the exponents (`precision.lint`). ``conformance``: an executed conformance run's misses by (quantity,
+    checked name) (`validate.misses`), charged to the coefficients (`verification.failed`)."""
     from .parameterization import parameterize
     from .solve import derive_for
     graph = model if isinstance(model, Graph) else model.graph

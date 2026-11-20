@@ -69,10 +69,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     "mhc first-step misses", findings 2026-11-18).
   - "One source" is structural (a summed dim of exact extent 1): a dim of base size 1 without an exact extent takes
     the generic mix rule, which predicts nonzero read-gate gains the executed step annihilates.
-  - Engine-wide, not mHC's, measured off-suite: ln_f's first-step gain at 8x16 and 2x32 (0.41–0.55 Adam / 0.20 SGD
-    in every mHC model, 0.44 in a plain embed→norm→MLP→norm→head; `NORM_STATISTIC_AT_MEAN`), vocab 4 (token
-    collisions), vocab 2's mHC stack (W_res1 2.0x). Gate them in a first-step test with their misses in
-    `tests/known_misses.py` (CLAUDE.md "Experiment protocol").
+  - Engine-wide, not mHC's: ln_f's first-step gain (`NORM_STATISTIC_AT_MEAN`) and small vocabularies (token
+    collisions) miss the executed step (`tests/known_misses.py` "mhc first-step misses": a plain norm stack, vocab 4
+    and 2). Diagnose; measure the release models' first steps, so their misses can block the release.
   - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
   - attend's gate (O2(b)), open: q / k from a fixed-size embedding with heads growing leave a ~0.05 CV floor (pinned by
     verdict only); a drawn v bias shared by growing heads (now gated) leaves W_q at 1.53× (Adam) / 1.95× (SGD) of the

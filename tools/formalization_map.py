@@ -2001,6 +2001,8 @@ def release_rules() -> dict[str, dict]:
     out["deepseek_v41"] = parameterize(derive_for(traced.graph, ADAM), ADAM, PRESETS["mup"].gauge)
     if set(out) != set(RELEASE_MODELS):
         raise SystemExit(f"release models {sorted(out)} are not the known-miss list's {RELEASE_MODELS}")
+    if unknown := {(model, name) for model in out for _, name in failed_params(model) if name not in out[model]}:
+        raise SystemExit(f"known misses name parameters the release models lack: {sorted(unknown)}")
     return {model: failed(rules, failed_params(model)) for model, rules in out.items()}
 
 
@@ -2020,7 +2022,8 @@ def credit_order(grid: dict[str, dict[str, float]], release: dict[str, dict]) ->
              *(f"| {i} | `{c}` | {credit.BRIDGES.get(c, 'reads no claim' if c.endswith(' rules') else 'no record')} | "
                f"{mean(release_shares, c):.2f} | "
                f"{mean(grid, c):.2f} |" for i, c in enumerate(ranked, 1))]
-    return table, [f"**{model}**: {counts(rules)}" for model, rules in release.items()]
+    return table, [f"**{model}**: {counts(rules)} (conformance-failed: the listed misses only)"
+                   for model, rules in release.items()]
 
 
 def published() -> str:

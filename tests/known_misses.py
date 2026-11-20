@@ -428,21 +428,44 @@ MISSES: tuple[Miss, ...] = (
          "under-predicted, 0.56 (readout and values; per parameter not recorded) against 0.25",
          "undiagnosed: the attention layer's, not the sink's",
          "none in docs/todo.md; findings 2026-11-12 'A sink's first-step gradient is mostly its population part'"),
-    # tests/test_first_step_mhc.py `_assert_listed_misses`: (case, optimizer, parameter) beyond `BUDGET` + 2 SE
-    Miss("mhc first-step misses", ("gated_mix", "adam", "E_gate"),
-         "1.23 predicted / measured (SE about 1.5%, 48 seeds) against 0.15",
-         "undiagnosed (possibly the sign step reading copies along the head's fan-in as independent)",
-         "todo R2 '`_gated_mix` ... misses the executed Adam step'; findings 2026-11-18 'A product of two copied "
-         "streams misses the executed Adam step'"),
-    Miss("mhc first-step misses", ("gated_mix", "adam", "embed"),
-         "1.22 predicted / measured (SE about 1.5%, 48 seeds) against 0.15",
-         "undiagnosed (possibly the sign step reading copies along the head's fan-in as independent)",
-         "todo R2 '`_gated_mix` ... misses the executed Adam step'; findings 2026-11-18 'A product of two copied "
-         "streams misses the executed Adam step'"),
-    Miss("mhc first-step misses", ("written_shared", "adam", "head"),
-         "beyond the Adam budget (0.15 + 2 se) at 48 and 1024 seeds; the ratio is not recorded (SGD's is within)",
-         "read at the mean: a normalised input of nonzero mean",
-         "none in docs/todo.md (test docstring only)"),
+    # tests/test_first_step_mhc.py `_assert_listed_misses`: (case, optimizer, batch, seq, seeds, parameter) -> its
+    # predicted / measured gain, pinned within 2 sqrt(2) standard errors (48 hashed seeds unless stated)
+    *(Miss("mhc first-step misses", ("gated_mix", "adam", 2, 4, 48, p),
+           f"{r} predicted / measured (se {se}) against 0.15",
+           "undiagnosed (possibly the sign step reading copies along the head's fan-in as independent)",
+           "todo R2 'Diagnose `_gated_mix`'s Adam miss'; findings 2026-11-18 'A product of two copied streams misses "
+           "the executed Adam step'", r)
+      for p, r, se in (("E_gate", 1.23, 0.015), ("embed", 1.224, 0.0169))),
+    *(Miss("mhc first-step misses", ("written_shared", "adam", 8, 16, seeds, "head"),
+           f"{r} predicted / measured (se {se}) against 0.15 (SGD within its budget)",
+           "read at the mean: a normalised input of nonzero mean", "findings 2026-11-18 (the test's docstring)", r)
+      for seeds, r, se in ((48, 1.64, 0.0182), (1024, 1.658, 0.0038))),
+    *(Miss("mhc first-step misses", ("mixed_biased_written_vocab2", "adam", 2, 4, 48, p),
+           f"{r} predicted / measured (se {se}) against 0.15", "token collisions at a vocabulary of 2",
+           "todo R2 'Engine-wide, not mHC's ... vocab 2's mHC stack'", r)
+      for p, r, se in (("W_up", 1.398, 0.0795), ("W_down", 1.547, 0.0833))),
+    *(Miss("mhc first-step misses", ("norm_stack", name, b, q, 48, "ln_f"),
+           f"{r} predicted / measured (se {se}) against {budget}",
+           "the final norm's gain reads the stream sum's row statistic at the mean (`NORM_STATISTIC_AT_MEAN`)",
+           "todo R2 'Engine-wide, not mHC's ... ln_f's first-step gain'", r)
+      for name, budget, b, q, r, se in (("adam", 0.15, 8, 16, 0.409, 0.0161), ("adam", 0.15, 2, 32, 0.558, 0.018),
+                                        ("sgd", 0.25, 8, 16, 0.18, 0.0284), ("sgd", 0.25, 2, 32, 0.313, 0.0368))),
+    *(Miss("mhc first-step misses", ("norm_stack_vocab4", name, b, q, 48, p),
+           f"{r} predicted / measured (se {se}) against {0.15 if name == 'adam' else 0.25}",
+           "token collisions at a vocabulary of 4 (and ln_f's statistic at the mean)",
+           "todo R2 'Engine-wide, not mHC's ... vocab 4'", r)
+      for name, b, q, p, r, se in (
+          ("adam", 8, 16, "embed", 0.605, 0.0386), ("adam", 8, 16, "ln_in", 0.621, 0.0472),
+          ("adam", 8, 16, "W_up", 0.678, 0.0368), ("adam", 8, 16, "ln_f", 0.627, 0.0426),
+          ("adam", 8, 16, "head", 0.664, 0.0346), ("adam", 2, 32, "embed", 0.693, 0.0437),
+          ("adam", 2, 32, "ln_in", 0.713, 0.043), ("adam", 2, 32, "ln_f", 0.701, 0.0435),
+          ("adam", 2, 32, "head", 0.731, 0.0345), ("sgd", 8, 16, "embed", 0.299, 0.0868),
+          ("sgd", 8, 16, "ln_in", 0.292, 0.1043), ("sgd", 8, 16, "W_up", 0.281, 0.0774),
+          ("sgd", 8, 16, "W_down", 0.371, 0.0967), ("sgd", 8, 16, "ln_f", 0.266, 0.0869),
+          ("sgd", 8, 16, "head", 0.373, 0.0718), ("sgd", 2, 32, "embed", 0.368, 0.0988),
+          ("sgd", 2, 32, "ln_in", 0.418, 0.0882), ("sgd", 2, 32, "W_up", 0.371, 0.0778),
+          ("sgd", 2, 32, "W_down", 0.463, 0.0727), ("sgd", 2, 32, "ln_f", 0.324, 0.0931),
+          ("sgd", 2, 32, "head", 0.454, 0.0676))),
     # tests/test_attention_mask_signals.py `OPEN_RMS`: (case, target) -> r, pinned two-sided against the test block
     Miss('mask signal rms pins', ('causal_4q_6k', 'W_q'),
          'r 0.7973 against the 0.20 RMS budget (calibration block, 10,000 seeds)',
@@ -618,11 +641,11 @@ def release_blockers() -> list[Miss]:
     return [m for m in MISSES if m.model]
 
 
-def failed_params(model: str) -> dict[str, tuple[str, ...]]:
-    """By parameter of the release model, the misses failing its coefficients (`verification.failed`)."""
-    out: dict[str, tuple[str, ...]] = {}
+def failed_params(model: str) -> dict[tuple[str, str], tuple[str, ...]]:
+    """The release model's misses, by ("param", parameter) whose coefficients they fail (`verification.failed`)."""
+    out: dict[tuple[str, str], tuple[str, ...]] = {}
     for m in MISSES:
         if m.model == model:
             for name in m.params:
-                out[name] = (*out.get(name, ()), f"{m.group} {m.key}: {m.measured}")
+                out["param", name] = (*out.get(("param", name), ()), f"{m.group} {m.key}: {m.measured}")
     return out

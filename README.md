@@ -134,7 +134,8 @@ exported under `capture`). The derivation's issues and unmet desiderata are expo
 
 Every coefficient says how it is verified (`Rule.verification`; exported as each entry's `level` beside its parameter's
 `verification` links), its weakest link: `proved` (every claim it reads is Lean-credited, nothing stated), `derived`
-(some claim it reads has no Lean credit), `stated` (it rests on named assumptions), `conformance-failed` (an executed
+(some claim it reads has no Lean credit), `stated` (it rests on named assumptions or the derivation's unresolved
+issues), `conformance-failed` (an executed
 check misses: `validate.misses` of a conformance run, applied by `verification.failed` or `lint(...,
 conformance=...)`) or `undetermined`. `verification.summary(rules)` prints the counts per level and the parameters at
 each.

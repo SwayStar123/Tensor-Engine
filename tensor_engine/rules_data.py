@@ -21,7 +21,7 @@ from .provenance import across_overlaps, averages, coherent_at_init, memoized
 from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
-from .verification import Level, Verification, verified
+from .verification import Level, Verification, charged, follows, verified
 
 SCHEMA_VERSION = 22
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
@@ -415,6 +415,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         different = sorted(set(rules) | set(rendered))
         different = [name for name in different if rules.get(name) != rendered.get(name)]
         raise ValueError(f"rules do not match the derivation and rendering options: {different}")
+    if unverified := sorted(name for name, rule in rules.items()
+                            if not follows(rule.verification, rendered[name].verification)):
+        raise ValueError(f"rules {unverified}: their verification is not the rendered one (`verification.failed`)")
     provenance = {name: {coefficient: () for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
     if include_provenance:
@@ -472,7 +475,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     rests_on = [_stated(item) for item in stated]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
-    factors = {name: verified(derivation, derivation.param_stated.get(name, ())) for name in derivation.factors}
+    factors = dict.fromkeys(derivation.factors, verified(derivation, charged(derivation, rules)))
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",

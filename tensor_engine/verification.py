@@ -3,7 +3,7 @@
 No narrowing to the rows a coefficient enters is proved (the LP couples them, and every row reads the scales upstream),
 so every coefficient of a derivation is charged with every claim it and the rendering computed from
 (`Derivation.claims_read`, `parameterize`), the rules of every op kind declaring no claim (`Primitive.claims`), every
-assumption the derivation states (`Derivation.stated`, and the rule's own `Rule.assumes`) and its unresolved issues.
+assumption the derivation and its rendering state (`charged`) and its unresolved issues.
 A claim is credited when Lean proves what the engine computes from it (`claims.credit`: the `rule` and `executor`
 bridges of `tools/formalization_map.py`); a claim without a credit record is not.
 """
@@ -41,6 +41,13 @@ def credited(claim: str) -> bool:
     return BRIDGES.get(claim) in CREDITED
 
 
+def charged(d, rules: Mapping) -> tuple:
+    """The assumptions every coefficient of ``d`` rests on: the derivation's, every parameter's
+    (`Derivation.param_stated`) and every rendered rule's (`Rule.assumes`)."""
+    return tuple(dict.fromkeys((*d.stated, *(s for found in d.param_stated.values() for s in found),
+                                *(s for rule in rules.values() for s in rule.assumes))))
+
+
 def verified(d, assumes: tuple = (), rendered: Iterable[str] = ()) -> Verification:
     """A coefficient of derivation ``d`` resting on ``assumes`` too and reading the claims ``rendered`` too."""
     from .primitives import of
@@ -59,27 +66,36 @@ def statuses(d, rules: Mapping, rendered: Iterable[str]) -> dict[str, dict[str, 
     `parameterize` read."""
     from .parameterization import COEFFICIENTS     # cycle: parameterization imports this module
     from .sde import Undetermined
-    rendered, out = frozenset(rendered), {}
-    for name, rule in rules.items():
-        base = verified(d, rule.assumes, rendered)
-        out[name] = {c: replace(base, level=Level.UNDETERMINED) if isinstance(v, Undetermined) else base
-                     for c in COEFFICIENTS if (v := getattr(rule, c)) is not None}
-    return out
+    base = verified(d, charged(d, rules), rendered)
+    return {name: {c: replace(base, level=Level.UNDETERMINED) if isinstance(v, Undetermined) else base
+                   for c in COEFFICIENTS if (v := getattr(rule, c)) is not None} for name, rule in rules.items()}
 
 
-def failed(rules: Mapping, misses: Mapping[str, Iterable[str]]) -> dict:
+def failed(rules: Mapping, misses: Mapping[tuple[str, str], Iterable[str]]) -> dict:
     """``rules`` with executed conformance misses on their coefficients, the determined ones `CONFORMANCE_FAILED`.
-    ``misses``: by checked name (a parameter, or a tensor: every rule rests on every row), its misses."""
-    found = {name: tuple(texts) for name, texts in misses.items() if texts}
-    shared = tuple(t for name, texts in found.items() if name not in rules for t in texts)
+    ``misses``: by (quantity, checked name) (`validate.misses`), its misses: a parameter's gradient ("param") fails its
+    own rule, any other check every rule (every rule rests on every row)."""
+    own_of = {name: tuple(texts) for (quantity, name), texts in misses.items() if quantity == "param" and name in rules}
+    shared = tuple(t for (quantity, name), texts in misses.items() if quantity != "param" or name not in rules
+                   for t in texts)
     out = dict(rules)
     for name, rule in rules.items():
-        if own := (*found.get(name, ()), *shared):
+        if own := (*own_of.get(name, ()), *shared):
             out[name] = replace(rule, verification={
                 c: replace(v, misses=(*v.misses, *own),
                            level=v.level if v.level is Level.UNDETERMINED else Level.CONFORMANCE_FAILED)
                 for c, v in rule.verification.items()})
     return out
+
+
+def follows(given: Mapping[str, Verification] | None, rendered: Mapping[str, Verification]) -> bool:
+    """Whether ``given`` is ``rendered``, or it with executed misses applied (`failed`): never a stronger level."""
+    def one(g, r):
+        added = g.misses[len(r.misses):]
+        level = r.level if not added or r.level is Level.UNDETERMINED else Level.CONFORMANCE_FAILED
+        return (g.misses[:len(r.misses)] == r.misses and replace(g, level=r.level, misses=r.misses) == r
+                and g.level is level)
+    return given is not None and given.keys() == rendered.keys() and all(one(given[c], rendered[c]) for c in given)
 
 
 def uncredited_counts(rules: Mapping) -> Counter:
