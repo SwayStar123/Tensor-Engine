@@ -175,7 +175,7 @@ INTENTIONAL_RULE_GAPS = {
     "Relative": "the inner's exponents shifted by the weight scale over the update's (a ratio of two derived scales); "
                 "its trust-ratio norm identity is a Lean candidate (todo P0.13)",
     "PostSecondMoment": "its degree-0 bound |u| <= sqrt(V / (1 - beta)) is a Lean candidate (todo P0.13)",
-    "SignOrthogonal": "Orthogonal's exponents on a unit-entry Sign(M); its rank reading is stated (`SIGN_FULL_RANK`)",
+    "SignOrthogonal": "Orthogonal's exponents on a unit-entry Sign(M); its rank is the gradient's reading, its term-count premise stated (`SIGN_TERM_COUNT`)",
 }
 
 PREFIX_MARK = "…"            # ends a Stated name read from an f-string's literal prefix (`_literal_names`)
@@ -256,7 +256,7 @@ ASSUMPTION_DISPOSITIONS = {
     "relative step weight scale": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
     "second-moment blocks are dense": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
     "sign_correlation_map": "approximation, not proved: the Sign-then-Newton-Schulz correlation map by universality",
-    "sign_full_rank": "conditional modelling assumption with a measured scope: flat below n ~ 1e3, rank-capped beyond (modes pinned by a test); open across the crossover",
+    "sign_term_count": "conditional modelling assumption with proved parts: the kernel lower bound and its k = 2 spectrum (pro answer matrixopt T1, T2), Newton-Schulz's mode count numerical; the flat window's width j* under geometric weights is undetermined",
     "sign_rank_one_step": "exact case: the first step of a one-use run (or zero momentum) is rank one and aligned",
     "sign_shared_input": "open limitation, not proved: a shared input component acts coherently on the spread Sign step (relu deviates at step 4)",
     "uncertified input capture": "conditional modelling assumption, not proved: a step no certified capture describes (a graft's norm part, a manifold's retraction) captures a Theta(1) input share",
@@ -477,7 +477,8 @@ ASSUMPTION_DISPOSITIONS = {
         "conditional modelling assumption — a coupled rule is read off sampled rays by finite differences where no "
         "certified atlas covers its axes, or summed from its axis groups' rules, and checked at sampled rays' "
         "certificates only, not on the whole cone"),
-    "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices",
+    "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices; its width crossover is reported undetermined",
+    "eigenbasis_diagonal_gradient": "conditional modelling assumption — whether gradient noise exceeds eps in the statistics' eigenbases depends on data and batch; the stale-basis step-two algebra is exact (tested)",
     "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound is proved only in "
                                "expectation under a last-matrix sign symmetry that gradient histories break; "
                                "`claims.PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION` bounds the stream by it only with "
@@ -525,6 +526,7 @@ ASSUMPTION_DISPOSITIONS = {
         "(three centred); the graph does not fix its count (tests/test_centred_norm_backward.py)"),
     "first-order change": "conditional modelling assumption — neglecting higher-order update products requires a small-step regime",
     "flat_gradient_spectrum": "conditional modelling assumption — gradient singular values depend on data and training state",
+    "spectrum_sized_eps": "conditional modelling assumption — gradient singular values depend on data and training state; the U V^T step it sizes the eps of reads no spectrum (tested)",
     "capped_rank_gradient": "conditional modelling assumption — whether a capped step's gradient reaches its counted rank at the trained sizes is not fixed by the graph's use count",
     "full_rank_gradient": "conditional modelling assumption — whether per-step batch x positions exceed the fans, and the inputs and backward signals span them, at the trained sizes is not fixed by the graph's use count",
     "fresh masks": "conditional modelling assumption — mask resampling is an executor/data-stream choice",

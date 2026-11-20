@@ -445,34 +445,39 @@ def test_one_sided_rotation_requires_a_declared_rank_one():
             one_sided.resolved(geometry)
 
 
-def test_sign_orthogonal_is_rank_one_only_for_one_exact_term_without_momentum():
-    """Its own mapping of the shared reading: Sign(M) is spread unless M is one term (R = 1 at the base, fixed) and
-    there is no momentum."""
+def test_sign_orthogonal_reads_the_shared_reading_alone():
+    """B (`update_norms.SIGN_TERM_COUNT`): Sign(M) of a fixed term count keeps a Theta(1) stable rank, so "auto" is the
+    reading's rank whatever the term count or momentum."""
     exact, few, many = (param_geometry(_graph(r, ONE))["W"] for r in (1, FEW, MANY))
+    for momentum in (0.0, 0.95):
+        for geometry in (exact, few, many):
+            sign = SignOrthogonal(rank="auto", momentum=momentum)
+            assert sign.resolved(geometry).rank == read_rank(geometry, sign).rank
     assert (_read(exact).rank, _read(few).rank, _read(many).rank) == (ExactRank(ONE), ExactRank(ONE), "full")
     assert SignOrthogonal(rank="auto", momentum=0.0).resolved(exact).rank == "one"
-    for geometry in (few, many):
-        assert SignOrthogonal(rank="auto", momentum=0.0).resolved(geometry).rank == "full"
-    assert SignOrthogonal(rank="auto").resolved(exact).rank == "full"
+    for geometry in (exact, few):
+        assert SignOrthogonal(rank="auto").resolved(geometry).rank == ExactRank(ONE)
     with pytest.raises(DerivationError, match="unknown base"):
         SignOrthogonal(rank="auto").resolved(param_geometry(_graph(None, ONE))["W"])
 
 
 @pytest.mark.parametrize("base_uses,momentum", [(4, 0.95), (FEW, 0.0), (MANY, 0.95), (1, 0.95), (1, 0.0)])
-def test_sign_orthogonal_carries_the_crossovers_of_the_regime_it_resolves_to(base_uses, momentum):
-    """Sign(M) uses the rank reading only in the single-term regime, where its lag response is known."""
+def test_sign_orthogonal_carries_the_crossovers_of_its_reading(base_uses, momentum):
+    """Its exponents rest on the reading and carry its crossovers, at every term count and momentum; past step one they
+    are unknown (`SIGN_TERM_COUNT`'s undetermined flat window) but for one term without momentum (no lift)."""
     graph = _graph(base_uses, ONE)
     sign = SignOrthogonal(rank="auto", momentum=momentum)
     d = derive_for(graph, Chain(sign))
     geometry = param_geometry(graph)
     for name in ("W_in", "W", "head"):
         reading = read_rank(geometry[name], sign)
-        expected = ({(c.axis, c.holds, c.regime): (c.crossover, c.constant) for c in reading.crossovers_at(name)}
-                    if sign.resolved(geometry[name]).rank == "one" else {})
+        expected = {(c.axis, c.holds, c.regime): (c.crossover, c.constant) for c in reading.crossovers_at(name)}
         assert _rank_crossovers(d, name) == expected, name
     one_term = (base_uses, momentum) == (1, 0.0)
-    assert (RANK_READING in d.param_stated["W"]) == one_term
-    assert bool(read_rank(geometry["W"], sign).bounds) == (not one_term)
+    assert RANK_READING in d.param_stated["W"]
+    found = _rank_crossovers(d).items()
+    unknown = any(regime == "past step one" and ratio is None for (_, _, regime), (ratio, _) in found)
+    assert unknown == (not one_term)
 
 
 def _vocab_graph(vocab_size: int):

@@ -225,6 +225,8 @@ class Stated:
     rank itself, so a flat step reading that rank adds no counted-rank premise (`calculus.with_rank_premise`); not
     part of its identity. ``remainder``: what it leaves to another statement (a check's base-build part leaves other
     sizes, rows and training), stated beside it wherever it is stated (`beside`); not part of its identity.
+    ``rank_floor``: it bounds eps / ||G|| below by a floor growing with a flat step's counted rank, so it holds only below
+    an undetermined width (`solve._rank_floor_crossovers`); not part of its identity.
 
     Evidence (`rung` validates it; at most one kind): ``references``: claims listing it in `Claim.discharges`.
     ``check``: a `validate` function listing it in ``checks``. ``irreducible``: set by `supplied` where the input
@@ -245,6 +247,7 @@ class Stated:
     gradient_rank: bool = field(default=False, compare=False, repr=False)
     counted_rank: bool = field(default=False, compare=False, repr=False)
     remainder: Stated | None = field(default=None, compare=False, repr=False)
+    rank_floor: bool = field(default=False, compare=False, repr=False)
     references: tuple[str, ...] = ()
     check: str = ""
     irreducible: Irreducible | None = None

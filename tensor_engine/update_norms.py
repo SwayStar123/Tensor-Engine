@@ -37,10 +37,10 @@ import math
 import numpy as np
 from dataclasses import dataclass
 
-from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
+from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, ExactRank, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
-                       _checked_rank, _entails_attainment, _inner, _linear_map, _rank_cap, read_rank, scaled_l2)
+                       _checked_rank, _entails_attainment, _inner, _linear_map, _rank_cap, scaled_l2)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .errors import DerivationError, FirstStepRefused, LimitRefusal
 from .exponents import ONE, Mono, mono_max, mono_min
@@ -441,12 +441,18 @@ class Balanced(Transform):
         return functools.partial(self.balance, tau=self.tau, iterations=self.iterations, side=self.side)
 
 
-SIGN_FULL_RANK = Stated(
-    "sign_full_rank",
-    "Newton-Schulz of Sign(M) is flat over min(fan_in, fan_out) directions once M holds two or more rank-one terms "
-    "(uses, or momentum history), whose mixed modes it lifts while they stay above its crossover: measured flat below "
-    "n ~ 10^3 (findings_log 2026-10-30, tests/test_update_norms.py). Beyond, the flat rule (emitted at every width) is "
-    "open.", gradient_rank=True, counted_rank=True)
+SIGN_TERM_COUNT = Stated(
+    "sign_term_count",
+    "Sign(M) of k comparable rank-one terms (uses times momentum lags) is a kernel matrix whose top singular value is "
+    "at least (sigma_1(k) - o(1)) n, sigma_1(k) = Gamma(k/2) / (sqrt(pi) Gamma((k + 1)/2)) for equal uncorrelated terms "
+    "(1, 2/pi, 1/2, ...), and momentum's geometric weights keep it Theta(n): at a fixed term count its stable rank is "
+    "Theta(1) at every step (shared inputs lower it). Newton-Schulz of it lifts a width-independent R_K(k) = "
+    "sum_l N(k, l) p_K(|lambda_l(k)|)^2 modes (15, 30 at K = 2 and k = 2, 3; the closed form's 599, 4137 at the "
+    "shipped K = 5, unconfirmed at n <= 2048), so the step's counted rank is min(n, R_K(k)): the rank-one exponents, "
+    "flat only below a width j*_K(k) that geometric weights leave undetermined. Only a term count growing like the "
+    "fans (`FULL_RANK_GRADIENT`) makes Sign(M) = sqrt(2/pi) M / ||M|| plus full-rank noise and the flat rule exact "
+    "(tests/test_update_norms.py).",
+    gradient_rank=True)
 SIGN_RANK_ONE_STEP = Stated(
     "sign_rank_one_step",
     "For M exactly rank one (one use, no momentum) Newton-Schulz of Sign(M) is the sign outer product, aligned on its "
@@ -467,11 +473,12 @@ SIGN_CORRELATION_MAP = Stated(
 class SignOrthogonal(Orthogonal):
     """AdaMuon's direction: Newton-Schulz of Sign(M) (adamuon sec/1.intro.tex:37). Sign(M) has unit entries, so the
     damped quantity ||Sign(M)||_F = sqrt(fan_in fan_out) does not depend on the gradient (degree 0, never damped by
-    it). Rank: Sign(M) of a rank-one M is the sign outer product (`SIGN_RANK_ONE_STEP`); of two or more terms it is
-    spread (`SIGN_FULL_RANK`), so "auto" resolves to "full" unless the reading (`calculus.read_rank`) is exactly one
-    term at the base and there is no momentum, and only then rests on it (`lifted_by`); a growing rank cap R is refused
-    (Sign does not keep it). Its rows leave M's row space: its capture certificate has only the flat saturated branch
-    (`capture.py`). Not a variant on its own (`ADAMUON`)."""
+    it). Rank: Sign(M) of a rank-one M is the sign outer product (`SIGN_RANK_ONE_STEP`); of a fixed count of terms its
+    stable rank stays Theta(1) (`SIGN_TERM_COUNT`), so "auto" resolves to the gradient's reading (`calculus.read_rank`)
+    alone: "full", "one" (one term, no momentum) or a fixed count (an `ExactRank` of exponent 0, at the rank-one cap),
+    whose crossings past step one are unknown but for one term without momentum; a growing rank cap R is refused (Sign
+    does not keep it). Its rows leave M's row space: its capture certificate has only the flat saturated
+    branch (`capture.py`). Not a variant on its own (`ADAMUON`)."""
     spectral = False                # Sign(M) mixes M's singular directions
     keeps_row_space = False         # Newton-Schulz's input is Sign(M)
     step_form = None
@@ -481,9 +488,9 @@ class SignOrthogonal(Orthogonal):
 
     def __post_init__(self):
         super().__post_init__()
-        if self.rank not in ("one", "full", "auto"):
-            raise ValueError(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full' or "
-                             "'auto'")
+        if self.rank not in ("one", "full", "auto", ExactRank(ONE)):
+            raise ValueError(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full', 'auto' "
+                             "or a fixed count (ExactRank(ONE))")
 
     @classmethod
     def variants(cls):
@@ -498,26 +505,30 @@ class SignOrthogonal(Orthogonal):
         return MOMENTUM / Norm(MOMENTUM, "|M|")      # Sign(M): unit entries, grade 0
 
     @property
+    def cap(self):
+        """A fixed term count is at the rank-one cap: its stable rank stays Theta(1) (`SIGN_TERM_COUNT`)."""
+        return ONE if isinstance(self.rank, ExactRank) else super().cap
+
+    @property
     def assumes(self):
-        regime = (RANK_ONE_GRADIENT,) if self.cap == ONE else (SIGN_FULL_RANK, SIGN_SHARED_INPUT)
-        return (SIGN_RANK_ONE_STEP, *regime, SIGN_CORRELATION_MAP, self.spectrum_assumption, *self.capture_assumptions)
+        if self.cap is None:
+            regime = (FULL_RANK_GRADIENT, SIGN_SHARED_INPUT)
+        else:       # a fixed term count rests on `SIGN_TERM_COUNT` alone
+            regime = (RANK_ONE_GRADIENT,) if self.rank == "one" else ()
+        return (SIGN_RANK_ONE_STEP, *regime, SIGN_TERM_COUNT, SIGN_CORRELATION_MAP, self.spectrum_assumption,
+                *self.capture_assumptions)
 
     def resolved(self, geometry):
         if not self.unresolved_rank:
             return self
-        return dataclasses.replace(self, rank="one" if self._one_term(geometry) else "full")
-
-    def _one_term(self, geometry) -> bool:
-        return read_rank(geometry, self).rank == "one"
+        rank = self._read_rank(geometry)
+        if isinstance(rank, ExactRank) and rank.r != ONE:
+            raise DerivationError(f"SignOrthogonal rank 'auto' read {rank}: Sign(M) keeps no rank cap")
+        return dataclasses.replace(self, rank=rank)
 
     def lag_response(self, t, uses):
         """One term without momentum: lag 0 alone (no lift); else None (Sign(M) mixes the lags' directions)."""
         return np.eye(1, t)[0] if self.momentum == 0 and uses == 1 else None
-
-    def lifted_by(self, geometry):
-        """Itself where it resolves to rank one (`_one_term`); None where it resolves to "full", which rests on no
-        reading (spread at every one but one exact term)."""
-        return self if self.unresolved_rank and self._one_term(geometry) else None
 
     def eps(self, g, fi, fo):
         return Orthogonal.eps(self, ONE, fi, fo)     # ||Sign(M)||_F: a unit-entry block (RANK_ONE_FROBENIUS, any rank)
@@ -571,7 +582,11 @@ BLOCK_MOMENTS_COMPARABLE = Stated(
 ENTRY_MOMENTS_SPREAD = Stated(
     "entry_moments_spread",
     "Q / sqrt(V) per entry of a flat Q is sign-like: O(1) entries over min(fan_in, fan_out) directions, its part "
-    "linear in Q flat and the rest full rank (`SIGN_FULL_RANK`).")
+    "linear in Q flat and the rest full rank. Hypothesis: Q's sign pattern is incoherent (sgn Q of stable rank growing "
+    "with the fans). It fails for Newton-Schulz of Sign(M) at a fixed term count (`SIGN_TERM_COUNT`): at two terms "
+    "sgn Q is Sign(M) for the exact polar factor and has its sigma_1 ~ (2/pi) n to 2% after Newton-Schulz, so the step "
+    "is sqrt(n) above the flat rule "
+    "(tests/test_update_norms.py).")
 UNIT_ROW_MOMENT = Stated(
     "unit_row_moment",
     "Newton-Schulz output of full row rank (counted rank min(R, fan_in, fan_out) literally fan_out) has rows of norm "
