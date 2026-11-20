@@ -1585,9 +1585,8 @@ def built_parts(d) -> list[BuiltPart]:
     part of the gradient at V's output that came through u's backward relative to the whole (the Z-dot term of W x,
     claims.NETSOR_YANG_ZDOT): Adam, sign, Muon and SGD alike respond to a part of a gradient in proportion to its
     relative size. The part is read at its bound, the whole at most its W0-only backward (on the trained activations):
-    the trained whole's grown part is only a bound, which would under-read the share. u's backward is W0^T g, a
-    broadcast stack's the stacked sum_j W0_j^T g_j, which its change rule reads on the stacked matrix
-    (`Linear.propagation_fans`). Every primitive propagates the part by its own delta rule. Same-orientation uses of W
+    the trained whole's grown part is only a bound, which would under-read the share. u's backward is W0^T g (a
+    broadcast stack's stacked, `Linear.propagation_fans`). Every primitive propagates the part by its own delta rule. Same-orientation uses of W
     all build; an opposite-orientation use builds by its forward pass (`_built_through_opposite_uses`); a built gradient
     stops at a fixed-size tensor (`solve._backward`). A built part through a pooling or inner product into a growing
     tensor keeps its size, and a contraction it passes acts on it at its own share (`assumptions.NESTED_SHARE`, stated
@@ -1608,7 +1607,7 @@ def built_parts(d) -> list[BuiltPart]:
     init = {name: replace(s, grown=None) for name, s in scales.items()}
     try:
         at_init, _ = solve._backward(graph, acts, init, ctx)
-    except ScaleTooComplex as error:        # every use read at the bound (`capped`), as one past the cap alone is
+    except ScaleTooComplex as error:        # no use has a whole to read its share over: each read at the bound
         return [BuiltPart(use.output.name, use.param.name, use.inputs[0].name, w, w, ctx.settled, None if w is None
                           else f"the share's W0-only whole: {error}") for use in uses
                 for w in (_size(change[use.inputs[0]]),)]
@@ -1684,7 +1683,8 @@ def built_parts(d) -> list[BuiltPart]:
             built = _size(built_change[x])
             dropped = tuple(o.output.name for o in graph.ops
                             if o.param is not None and scales[o.param.name].mu is not None
-                            and None not in (through[o.output], reached[o.output], grad[o.output])
+                            and reached[o.output] != grad[o.output]
+                            and None not in (through[o.output], reached[o.output])
                             and _relative(through[o.output], reached[o.output], [])
                             != _relative(through[o.output], grad[o.output], []))
             forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, use, ctx, fwd, change)

@@ -668,7 +668,8 @@ def assert_nested(d, read_by: str, owners: set[str], given: bool = False) -> Non
     assert nested_owners(d) == owners
 
 
-# (graph, optimizer) -> the parameters whose uses read a derived share below 1, and the owners of those shares
+# (graph, optimizer) -> the parameters whose uses read a derived share below 1, and the owners of those shares (the
+# readouts of mlp_with_positions and prenorm_attention_block read whole over their W0-only wholes)
 NESTED_CASES = {
     "tied_roundtrip": (M.tied_roundtrip, ADAM, "R", {"R", "V1", "W"}),      # not V0: apart from R's weight
     "hourglass": (M.hourglass, ADAM, "merge", {"W_a", "W_b", "W_in", "W_out", "merge", "split"}),

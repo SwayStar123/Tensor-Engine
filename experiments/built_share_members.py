@@ -53,6 +53,24 @@ def latent_experts() -> Graph:
     return g
 
 
+def projected_heads(fused: bool = False) -> Graph:
+    """A pre-norm block whose query projection reads a trained projection's output: stored as a stack of per-head
+    matrices (`grouped` over ``heads``, fixed ``head_dim``) or ``fused`` into one matrix. Under an elementwise optimizer
+    both are one function at one init law, so their rules agree. Axis: width (d_model, heads)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim, merged = g.dim("heads", width=1), g.dim("head_dim"), g.dim("merged", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    z = g.linear(g.norm(h, "ln"), d, "W_v")
+    if fused:
+        q = g.act(g.linear(z, merged, "W_q"), "silu", "q")
+    else:
+        q = g.reshape(g.act(g.grouped(z, heads, head_dim, "W_q"), "silu", "q"), (merged,), "merge")
+    h = g.add(h, g.linear(q, d, "W_o"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
 def sqrt_heads(fused: bool = False) -> Graph:
     """E: `projected_heads` with heads ~ width^1/2 (a fixed head_dim): the query projection's rows n^1/2 narrow below
     its fan-in n, a contraction whose built term the stacked and the one-member readings tell apart (run at ratios
@@ -77,9 +95,9 @@ VOCAB, WIDTH = 64, 32
 CASES = {
     "A latent experts": (latent_experts, {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts": 4,
                                           "topk": 2}, "W_gate", ("granularity", "width")),
-    "B stacked heads": (M.projected_heads, {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,
+    "B stacked heads": (projected_heads, {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,
                                               "head_dim": 8}, "W_q", ("width",)),
-    "B fused": (lambda: M.projected_heads(fused=True), {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,
+    "B fused": (lambda: projected_heads(fused=True), {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,
                                                         "head_dim": 8}, "W_q", ("width",)),
     "C private members": (M.private_members, {"vocab": VOCAB, "d_model": WIDTH, "members": 4, "f": WIDTH, "c": 8,
                                             "merged": 32}, "W", ("width",)),

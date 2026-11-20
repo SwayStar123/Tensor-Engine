@@ -11,7 +11,6 @@ from scipy import stats
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive, derive_for, frozen_reads, solve
 from tensor_engine.assumptions import Decision, NotMaximal
-from tensor_engine.exponents import Envelope
 from tensor_engine.graph import along_scale
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hourglass, prenorm_attention_block
 from tensor_engine.validate import BATCH, SEQ, measure
@@ -261,18 +260,11 @@ def test_uncertified_previous_solve_reads_keep_the_held_inits_stated():
     assert d.held_inits and not d.held_maximal and held_stated(d) == set(d.held_inits)
 
 
-# the shares master derived for prenorm_attention_block and along each of RAYS (539cd1d53); the scenario needs them
-PRENORM_SHARES = Assumptions(propagation=Propagation(shares=(
-    ("unembed", Envelope(((Mono.of(seq=Fraction(-1, 2)),), (Mono.of(width=Fraction(-1, 2)),)))),)))
-PRENORM_ALONG_SHARES = Assumptions(propagation=Propagation(shares=(("unembed", Mono.of(t=Fraction(-1, 4))),)))
-
-
 def test_certified_reads_give_no_gap():
-    """prenorm_attention_block (ADAM, master's shares given, joint and along each ray): the reads are certified but the
-    atlas at reads 1 moves past the returned rules. That relaxation's maximum need not be self-consistent: no
-    `NotMaximal`, the statement stays. Executed: along joint rays a held init really is below the single-axis maximum
-    (and above the relaxation's)."""
-    d = derive_for(prenorm_attention_block(), ADAM, PRENORM_SHARES)
+    """prenorm_attention_block (ADAM, shares given): the reads are certified but the atlas at reads 1 moves past the
+    returned rules. That relaxation's maximum need not be self-consistent: no `NotMaximal`, the statement stays.
+    Executed: along joint rays a held init really is below the single-axis maximum (and above the relaxation's)."""
+    d = derive_for(prenorm_attention_block(), ADAM, given(prenorm_attention_block))
     check = d.held_check
     assert check.reads and check.reads_certified and not check.unchecked
     assert any(not solve.same(rule, solve._returned(d, label)) for label, rule in check.floated.items())
@@ -280,8 +272,7 @@ def test_certified_reads_give_no_gap():
     shortfalls = []
     for ray in RAYS:
         rates = dict(zip(check.axes, map(Fraction, ray)))
-        along = derive_for(fixed_multipliers(prenorm_attention_block(), d, rates).along(rates), ADAM,
-                           PRENORM_ALONG_SHARES)
+        along = derive_for(fixed_multipliers(prenorm_attention_block(), d, rates).along(rates), ADAM)
         for name in d.held_inits:
             alone, returned = along.params[name].sigma.get("t"), d.params[name].sigma.at(rates)
             if alone != returned:

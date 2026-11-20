@@ -644,8 +644,7 @@ ASSUMPTION_DISPOSITIONS = {
     "nested built share": (
         "conditional modelling assumption, not derived — a built share below 1 bounds the sizes reached from no "
         "change only where a built part passing a contraction has at most that contraction's share; the same-share "
-        "reading is not "
-        "monotone in the change (gpt-6-pro P65 section 2.3), its monotone majorant min(h, d) is not implemented"),
+        "reading is not monotone in the change (gpt-6-pro P65 section 2.3), its monotone majorant min(h, d) is not implemented"),
     "readout coherence": ("conditional modelling assumption — a readout's coherent init gain is attained only while "
                           "its coherence coefficient stays away from zero; for one sample, one use per matrix and "
                           "sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, "
