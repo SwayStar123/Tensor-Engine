@@ -1470,7 +1470,7 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   so one data-free search serves every draw) instead of a per-draw `polar_support` search. Same level argument; a
   certificate missing its threshold is undetermined where the slope search it uses ran out.
 - 2026-11-20, before any release stage ran: `DeepSeekV41`'s decoder (CSA2 ratio 1) gave its indexer's scores no
-  causal mask, so its top-128 over the global KV could select future positions, whose encoder state holds the next
+  causal mask, so its top-k over the global KV could select future positions, whose encoder state holds the next
   tokens. Fixed (masked at every ratio; `test_every_replica_is_causal`, `test_the_trained_executors_are_causal`).
   Every DeepSeek number registered above from CPU pilots (2026-11-04 to 11-10: seed counts, μP keymask_1 / mix_5
   t-values, pilot sizes, "binding Engine mix_5") was measured on the non-causal decoder, and the trace now holds one
