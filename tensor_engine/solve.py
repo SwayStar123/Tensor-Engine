@@ -3376,10 +3376,10 @@ def _decide_product_scales(d: Derivation) -> None:
 def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:
     """The descriptor's evidence on its grown maps (`_grown_maps`), whose readings cover the transform's step only.
     Flat readings below the Frobenius ceiling (`_at_ceiling`) retain rank and spectrum premises unless a primitive's
-    history-wide operator bound alone proves the tested gain; entry exponents do not certify the executed history. Each use's reading is a premise of its
-    parameter (`param_stated`, so `Rule.assumes`). The executed step's other parts are stated: decoupled decay
-    wherever the engine derives one (`Assignment.weight_decay`: no fixed radius), sized by the init (lr wd = Theta(1)),
-    not the update, so no update ceiling bounds it; a constraint's retraction unless the Frobenius ceiling
+    history-wide operator bound alone proves the tested gain; entry exponents do not certify the executed history.
+    Each use's reading is a premise of its parameter (`param_stated`, so `Rule.assumes`). The executed step's other
+    parts are stated: decoupled decay wherever the engine derives one (`Assignment.weight_decay`: no fixed radius),
+    sized by the init (lr wd = Theta(1)), not the update, so no update ceiling bounds it; a constraint's retraction unless the Frobenius ceiling
     (claims.NORMALIZED_UPDATE_OPERATOR) bounds a raw step and the constraint's retraction is nonexpansive
     (`Constraint.nonexpansive_retraction`). Normalised and tangent steps are not the transform's own step."""
     from .primitives.linear import read_fans
@@ -3435,11 +3435,12 @@ def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reaso
 
 
 def _auxiliary_loss_premises(d: Derivation) -> None:
-    """Check the visible keys of non-returned loss inputs."""
+    """Check the visible keys of non-returned pairwise loss inputs (key selectors, `loss_key_count`); one with no key
+    restriction and no contracted pairs (class logits) selects no keys, which `AUXILIARY_SELECTOR_OBJECTIVE` is about."""
     for t in d.graph.loss_inputs:
         if t in d.graph.return_inputs:
             continue
-        if (found := loss_key_count(t)) is None:      # not a selector over keys (e.g. class logits)
+        if (found := loss_key_count(t)) is None:
             continue
         count, keys = found
         if isinstance(count, Dim):
