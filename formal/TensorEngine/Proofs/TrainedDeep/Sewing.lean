@@ -609,7 +609,7 @@ theorem final_poly {Y K H y0 : ℝ} (hY : 0 ≤ Y) (hK : 0 ≤ K) (hH : 0 ≤ H)
   calc
     Y ≤ Z := by dsimp only [Z]; linarith only [hY]
     _ ≤ sewC * A ^ 6 :=
-      le_of_pow_le_pow_left₀ (n := 3) (by norm_num) sewC_pos.le hCube
+      le_of_pow_le_pow_left₀ (n := 3) (by norm_num) (mul_nonneg sewC_pos.le (pow_nonneg hA0 6)) hCube
 
 /-- **P137 (5), the dyadic sewing estimate**: a path of the maps F with forcings |e_l| ≤ H / 2^r stays at most
     sewC (1 + K + H + |y_0|)^6 on the whole grid when (7) holds with constant K. -/
