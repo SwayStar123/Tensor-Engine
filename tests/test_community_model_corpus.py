@@ -21,7 +21,7 @@ from tensor_engine.frontend import runtime_mask_reason, trace
 from tensor_engine.parts import sliced
 from tensor_engine.primitives import of
 from tensor_engine.rescaling import placements
-from tests.cached import copied
+from tests.cached import cache
 
 pytestmark = pytest.mark.corpus
 
@@ -433,11 +433,20 @@ def require_pinned(package: str) -> None:
             "tests/requirements-corpus.txt"
 
 
-@copied
+@cache
 def traced_case(name: str):
-    """The trace of a corpus case, built once for the tests that read it (each gets its own copy)."""
+    """The trace of a corpus case, built once and only read by consumers that set up fresh models."""
     case = next(case for case in CASES if case.name == name)
     return trace(case.build, case.example, (8, 16), case.layouts, **case.options)
+
+
+TIED_HEAD_CASES = ("hf_gpt2", "hf_gemma", "hf_gemma3")
+
+
+@cache
+def _adam_rules(name):
+    derivation = derive_for(traced_case(name).graph, ADAM)
+    return derivation, parameterize(derivation, ADAM)
 
 
 @pytest.mark.slow
@@ -453,11 +462,10 @@ def test_community_model_corpus(case, record_property):
         return
     record_property("status", "traced")
     assert case.expected is None
-    derivation = derive_for(traced.graph, ADAM)
-    rules = parameterize(derivation, ADAM)
+    derivation, rules = _adam_rules(case.name)
     assert set(rules) == set(traced.graph.params)
     if case.lint is not None:
-        findings = lint(traced)
+        findings = lint(traced, derivation=derivation)
         assert [finding.kind for finding in findings] == list(case.lint)
         assert [finding.params for finding in findings
                 if finding.reason.startswith("fixed multipliers")] == [tuple(sorted(p)) for p in case.placed]
@@ -498,23 +506,32 @@ def test_gpt2_key_bias_slice_is_proved_dead_on_the_module():
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", ["hf_gpt2", "hf_gemma", "hf_gemma3"])
+@pytest.mark.parametrize("name", TIED_HEAD_CASES)
 def test_tied_head_resolves_through_every_setup_entry(name):
-    """A weight tied to the input embedding (the output head) is the traced parameter under its other name: setup of a
-    fresh model at another width neither refuses it as unread nor misses its rule."""
+    """Setup at another width resolves both names for the shared embedding and groups it once under its canonical name."""
     case = next(case for case in CASES if case.name == name)
     require_pinned(case.package)
     traced = traced_case(name)
-    derivation = derive_for(traced.graph, ADAM)
-    rules = parameterize(derivation, ADAM)
+    derivation, rules = _adam_rules(name)
     scale, model = {"width": 32}, case.build(32)
-    tied = [n for n, p in model.named_parameters(remove_duplicate=False) if traced.engine_name(n) not in rules]
+    aliases = dict(model.named_parameters(remove_duplicate=False))
+    tied = [n for n in aliases if traced.engine_name(n) not in rules]
     assert tied == []
+    parameters = dict(model.named_parameters())
+    embedding = model.model.get_input_embeddings().weight
+    embedding_name = next(n for n, p in parameters.items() if p is embedding)
+    head_name = "model.lm_head.weight"
+    assert aliases[head_name] is embedding
+    assert traced.engine_name(head_name) == traced.engine_name(embedding_name) == embedding_name
     traced.init_(model, rules, scale)
     groups = traced.param_groups(model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99))
-    assert len(groups) == len(list(model.parameters()))
-    assert codegen.generate(traced, model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99),
-                            premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales).groups
+    assert [group["name"] for group in groups] == list(parameters)
+    for group in groups:
+        (parameter,) = group["params"]
+        assert parameter is parameters[group["name"]]
+    generated = codegen.generate(traced, model, rules, scale, 1e-3, 1e-8, base_betas=(0.9, 0.99),
+                                 premises=coefficient_premises(derivation), numeric_scales=derivation.numeric_scales)
+    assert [group["name"] for group in generated.groups] == list(parameters)
     traced.apply_multipliers(model, rules, scale)
 
 
@@ -528,8 +545,8 @@ def test_gemma3_eps_dominated_norms_read_width_constant_moments():
     case = next(case for case in CASES if case.name == "hf_gemma3")
     require_pinned(case.package)
     traced = traced_case(case.name)
-    d = derive_for(traced.graph, ADAM)
-    module = validate.UserModule(case.build, case.example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
+    d, rules = _adam_rules(case.name)
+    module = validate.UserModule(case.build, case.example, traced, d, rules, inputs_are_data=True)
     found = validate.norm_eps_dominance(module, seeds=1)
     ops = {op.output.name: op for op in d.graph.ops}
     assert found.refuted and not found.unmeasured

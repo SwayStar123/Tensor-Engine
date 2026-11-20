@@ -67,11 +67,16 @@ def test_every_verdict_is_stated_for_its_parameters():
     assert not issues
 
 
-def test_a_crossed_init_held_on_budget_reports_its_gap_and_exports_it():
+@pytest.fixture(scope="module")
+def held_stack():
+    graph = two_stage_stack()
+    return graph, derive_for(graph, ADAM)
+
+
+def test_a_crossed_init_held_on_budget_reports_its_gap_and_exports_it(held_stack):
     """two_stage_stack's merge atlas exhausts its work: merge's init is held at its per-axis product, a `NotMaximal`
     issue naming that init, its joint bound and the gap between them, exported with the rules' diagnostics."""
-    graph = two_stage_stack()
-    d = derive_for(graph, ADAM)
+    graph, d = held_stack
     (issue,) = crossed(d).values()
     assert issue.params == ("merge",) and "budget exhausted" in issue
     uses = [solve.use_norm(op) for op in graph.ops if op.param is not None and op.param.name == "merge"]
@@ -85,11 +90,10 @@ def test_a_crossed_init_held_on_budget_reports_its_gap_and_exports_it():
     assert stated(d, "inits held on joint rays").statement.startswith("a.down, a.up, b.up, embed, head: ")
 
 
-def test_a_crossed_init_held_above_its_joint_bound_is_not_derived():
+def test_a_crossed_init_held_above_its_joint_bound_is_not_derived(held_stack):
     """The held init is the product of per-axis minima, below the joint bound by construction, so a held init above that
     bound is not reachable from a derivation (a held sigma would be): `_crossed_init_held` reports it `NotDerived`."""
-    graph = two_stage_stack()
-    d = derive_for(graph, ADAM)
+    graph, d = held_stack
     uses = [solve.use_norm(op) for op in graph.ops if op.param is not None and op.param.name == "merge"]
     bound = solve.mono_min((-n.fan_in / 2).min(n.fan_out / 2 - n.fan_in) for n in uses if n.kind == "spectral")
     assert isinstance(solve._crossed_init_held(graph, {}, "merge", d.params["merge"].sigma, "why", []), NotMaximal)
@@ -194,13 +198,12 @@ def test_a_joint_rule_left_at_its_product_is_stated():
     assert len(own) == 1 and own[0].statement.startswith("mid.down: mu[mid.down]: ") and "merge" not in own[0].statement
 
 
-def test_a_crossed_init_held_is_recorded_bounded_and_a_refused_one_failed(monkeypatch):
+def test_a_crossed_init_held_is_recorded_bounded_and_a_refused_one_failed(held_stack, monkeypatch):
     """two_stage_stack's held merge init is recorded `crossed-fan inits held` BOUNDED (its `NotMaximal`). The refusal
     (`NotDerived`), unreachable from a derivation (above), is recorded FAILED and counted unchecked, by substituting the
     refusal `_crossed_init_held` returns for a held init above the joint bound."""
     from tools import assumption_reach as reach
-    graph = two_stage_stack()
-    d = derive_for(graph, ADAM)
+    _, d = held_stack
     outcomes = {o.outcome.value for o in d.decided if o.name == "crossed-fan inits held"}
     assert outcomes == {"bounded"} and "merge" in crossed(d)
     real = solve._crossed_init_held

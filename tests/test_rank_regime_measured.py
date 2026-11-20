@@ -14,8 +14,10 @@ rejected on the side they misread. The location decision is the same test on the
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass, replace
 from functools import lru_cache
+from itertools import islice
 
 import numpy as np
 import pytest
@@ -130,30 +132,45 @@ def _derived(case_name: str, name: str):
 def updates(case_name: str, name: str, trained: tuple[str, ...], measured: str, width: int, seed: int, steps: int,
             base_lr: float = 1e-3):
     """d(measured) / lr at each of ``steps`` `EngineOptimizer` steps from the engine's init and groups, a fresh batch
-    per step; only the ``trained`` parameters' groups step (the groups step independently)."""
+    per step; only the ``trained`` parameters receive gradients and step."""
     case = BUILDS[case_name]
     derivation, rules = _derived(case_name, name)
     torch.manual_seed(seed)
     model = GraphModel(case.graph(), derivation, rules, Shape(case.base, {"width": width / BASE_WIDTH}, {})).double()
     groups = param_groups(model, base_lr, 1e-12, optimizer=PRESETS[name], base_betas=(0.9, 0.99))
-    optimizer = EngineOptimizer([g for g in groups if g["name"].rsplit("__", 1)[0] in trained])
+    stepped = [g for g in groups if g["name"].rsplit("__", 1)[0] in trained]
+    optimizer = EngineOptimizer(stepped)
+    params = [p for g in stepped for p in g["params"]]
     (group,) = (g for g in groups if g["name"] == f"{measured}__0")
     weight = model.params[f"{measured}__0"]
     gen = torch.Generator().manual_seed(1000 + seed)
     for _ in range(steps):
-        model.zero_grad(set_to_none=True)
+        optimizer.zero_grad(set_to_none=True)
         (logits,), _ = case.forward(model, gen)
-        loss_fn([logits], torch.randint(0, OUT, (case.batch, case.seq), generator=gen)).backward()
+        loss_fn([logits], torch.randint(0, OUT, (case.batch, case.seq), generator=gen)).backward(inputs=params)
         before = weight.detach().clone()
         optimizer.step()
         yield (before - weight.detach()) / group["lr"]
 
 
-@lru_cache(maxsize=None)
+_LOG_RMS_PREFIXES = {}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _clear_log_rms_prefixes():
+    yield
+    _LOG_RMS_PREFIXES.clear()
+
+
 def _log_rms(case_name: str, name: str, param: str, width: int, seed: int, steps: int) -> tuple[float, ...]:
-    """log RMS(d param) / lr at steps 1..steps, ``param`` alone trained; per seed, so a slow tier reuses a fast one's."""
-    return tuple(math.log(u.square().mean().sqrt().item())
-                 for u in updates(case_name, name, (param,), param, width, seed, steps))
+    """log RMS(d param) / lr at steps 1..steps, with only ``param`` trained at the default learning rate."""
+    key = case_name, name, param, width, seed
+    prefix = _LOG_RMS_PREFIXES.get(key, ())
+    if len(prefix) < steps:
+        run = updates(case_name, name, (param,), param, width, seed, steps)
+        prefix += tuple(math.log(u.square().mean().sqrt().item()) for u in islice(run, len(prefix), None))
+        _LOG_RMS_PREFIXES[key] = prefix
+    return prefix[:steps]
 
 
 def side_widths(low: float, high: float | None = None) -> dict[str, list[int]]:
@@ -411,13 +428,13 @@ def _check_lift(steps: int, seeds: dict) -> None:
             location_checked(lines, crossover, other, LOCATIONS)
 
 
-def test_past_step_one_the_lines_meet_at_the_lifted_crossover():
-    _check_lift(lift_steps(slow=False), LIFT_SEEDS)
-
-
 @pytest.mark.slow
 def test_past_the_horizon_the_lines_meet_at_the_lifted_crossover():
     _check_lift(lift_steps(slow=True), LIFT_SEEDS)
+
+
+def test_past_step_one_the_lines_meet_at_the_lifted_crossover():
+    _check_lift(lift_steps(slow=False), LIFT_SEEDS)
 
 
 # The lift's magnitude: few uses (R = 32) and wide dense inputs (512), so at width 4 L_3 R neither fan caps R lifted
@@ -499,7 +516,7 @@ CAP_FAMILY = 2
 def cap_lifts(base_lr: float, seeds: int, steps: int, width: int) -> np.ndarray:
     """Per seed, log ||O_t||_F^2 (W_in trained) / ||O_t||_F^2 (frozen) of Muon's W_h update O_t at t = steps."""
     def frobenius(trained, seed):
-        *_, last = updates("vocab", "muon", trained, "W_h", width, seed, steps, base_lr)
+        (last,) = deque(updates("vocab", "muon", trained, "W_h", width, seed, steps, base_lr), maxlen=1)
         return last.square().sum().item()
     return np.array([math.log(frobenius(TRAINED, s) / frobenius(FROZEN, s)) for s in range(seeds)])
 

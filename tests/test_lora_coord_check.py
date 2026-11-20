@@ -3,8 +3,11 @@ import subprocess
 import sys
 
 import pytest
+import torch
 
+from experiments import lora_coord_check as experiment
 from experiments.lora_coord_check import analyse_concentration, run, validate_configuration, validate_results
+from tests.conftest import torch_threads
 
 
 def test_concentration_reports_only_observed_max_rms_trend():
@@ -69,17 +72,32 @@ def test_base_dependent_arm_rejects_missing_checkpoint_before_setup(arm):
         run(arm, None, 32, 0, 1, None, None, 1)
 
 
+@pytest.fixture
+def rejected_cli(tmp_path, monkeypatch, capsys):
+    def reject(arguments, *, subprocess_case):
+        out = tmp_path / "results"
+        argv = ["--out", str(out), *arguments]
+        if subprocess_case:
+            command = [sys.executable, "-m", "experiments.lora_coord_check", *argv]
+            completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
+            assert completed.returncode == 2
+            stderr = completed.stderr
+        else:
+            monkeypatch.setattr(sys, "argv", ["lora_coord_check", *argv])
+            monkeypatch.setattr(experiment, "OUT", out)
+            with torch_threads(torch.get_num_threads()), pytest.raises(SystemExit) as error:
+                experiment.main()
+            assert error.value.code == 2
+            stderr = capsys.readouterr().err
+        assert not out.exists()
+        return stderr
+
+    return reject
+
+
 @pytest.mark.parametrize(("arms", "message"), [("typo", "unknown"), ("full,full", "distinct")])
-def test_cli_rejects_invalid_arms_before_writing(tmp_path, arms, message):
-    out = tmp_path / "results"
-    command = [sys.executable, "-m", "experiments.lora_coord_check", "--arms", arms,
-               "--out", str(out)]
-
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
-
-    assert completed.returncode == 2
-    assert message in completed.stderr
-    assert not out.exists()
+def test_cli_rejects_invalid_arms_before_writing(rejected_cli, arms, message):
+    assert message in rejected_cli(["--arms", arms], subprocess_case=arms == "typo")
 
 
 @pytest.mark.parametrize(
@@ -95,39 +113,22 @@ def test_cli_rejects_invalid_arms_before_writing(tmp_path, arms, message):
         (["--batch", "0"], "--batch must be positive"),
     ],
 )
-def test_cli_rejects_invalid_production_grid_before_writing(tmp_path, arguments, message):
-    out = tmp_path / "results"
-    command = [sys.executable, "-m", "experiments.lora_coord_check", "--out", str(out), *arguments]
-
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
-
-    assert completed.returncode == 2
-    assert message in completed.stderr
-    assert not out.exists()
+def test_cli_rejects_invalid_production_grid_before_writing(rejected_cli, arguments, message):
+    assert message in rejected_cli(arguments, subprocess_case=arguments == ["--widths", "16"])
 
 
 @pytest.mark.parametrize("arguments", [["--widths", "16"], ["--seeds", "0,1"], ["--batch", "0"]])
-def test_smoke_rejects_invalid_requested_grid_before_writing(tmp_path, arguments):
-    out = tmp_path / "results"
-    command = [sys.executable, "-m", "experiments.lora_coord_check", "--smoke", "--out", str(out), *arguments]
-
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
-
-    assert completed.returncode == 2
-    assert not out.exists()
+def test_smoke_rejects_invalid_requested_grid_before_writing(rejected_cli, arguments):
+    messages = {"--widths": "at least two distinct positive widths", "--seeds": "exactly three distinct seeds",
+                "--batch": "--batch must be positive"}
+    assert messages[arguments[0]] in rejected_cli(["--smoke", *arguments], subprocess_case=arguments[0] == "--widths")
 
 
 @pytest.mark.parametrize(("option", "value"), [("--widths", ""), ("--seeds", "one")])
-def test_cli_rejects_malformed_integer_lists_before_writing(tmp_path, option, value):
-    out = tmp_path / "results"
-    command = [sys.executable, "-m", "experiments.lora_coord_check", option, value, "--out", str(out)]
-
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
-
-    assert completed.returncode == 2
-    assert "comma-separated list" in completed.stderr or "at least one integer" in completed.stderr
-    assert "Traceback" not in completed.stderr
-    assert not out.exists()
+def test_cli_rejects_malformed_integer_lists_before_writing(rejected_cli, option, value):
+    stderr = rejected_cli([option, value], subprocess_case=option == "--widths")
+    assert "comma-separated list" in stderr or "at least one integer" in stderr
+    assert "Traceback" not in stderr
 
 
 @pytest.mark.parametrize(
@@ -135,16 +136,8 @@ def test_cli_rejects_malformed_integer_lists_before_writing(tmp_path, option, va
     [("1", "", "at least one"), ("1", "1,1", "distinct"), ("1", "0,1", "within 1..1"),
      ("2", "1,3", "within 1..2"), ("0", "1", "must be positive")],
 )
-def test_cli_rejects_invalid_report_schedule_before_writing(tmp_path, steps, report, message):
-    out = tmp_path / "results"
-    command = [sys.executable, "-m", "experiments.lora_coord_check", "--steps", steps,
-               "--report", report, "--out", str(out)]
-
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
-
-    assert completed.returncode == 2
-    assert message in completed.stderr
-    assert not out.exists()
+def test_cli_rejects_invalid_report_schedule_before_writing(rejected_cli, steps, report, message):
+    assert message in rejected_cli(["--steps", steps, "--report", report], subprocess_case=report == "")
 
 
 def test_fresh_only_production_run_does_not_resolve_pretrained_bases(tmp_path):

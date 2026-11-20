@@ -47,6 +47,13 @@ def probe_entry():
 @pytest.fixture
 def helper(probe_entry):
     "Reads the entry for its test."
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_terminal_summary(terminalreporter):
+    if os.environ.get("PROBE_WAIT") in {"built", "failed"}:
+        prebuild = terminalreporter.config.pluginmanager.get_plugin("prebuild")
+        prebuild.process.wait(timeout=30)
+    return (yield)
 """
 READER = """import os, time
 from pathlib import Path
@@ -56,11 +63,9 @@ def test_read(probe_entry):
     if os.environ['PROBE_WAIT'] == 'built':
         while not Path(os.environ['PROBE_OUT'], 'prebuild').exists():     # the background build made the entry
             time.sleep(0.1)
-        time.sleep(2)                       # and ends well before the run does: a success, not reported
-    if os.environ['PROBE_WAIT'] == 'failed':        # the background build ended before the run does
+    if os.environ['PROBE_WAIT'] == 'failed':        # the background build logged its failure
         while not any('boom' in log.read_text() for log in Path(os.environ['PROBE_BASE']).glob('prebuild-*.log')):
             time.sleep(0.1)
-        time.sleep(1)
     if os.environ['PROBE_WAIT'] == 'forever':
         time.sleep(600)
     Path(os.environ['PROBE_OUT'], os.environ.get('PYTEST_XDIST_WORKER', 'serial')).write_bytes(probe())

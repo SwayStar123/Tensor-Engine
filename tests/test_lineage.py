@@ -24,6 +24,7 @@ from tensor_engine.scalar_maps import GAUSSIAN_SOURCE
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.torch_model import GraphModel, Shape
+from tests.cached import cache
 
 
 VOCAB = 4096
@@ -1516,26 +1517,37 @@ def _gqa_heads(i, j, op, broadcast=False):
     return _trace(body)
 
 
+def _measured_gqa_rms(traced, op):
+    derivation = derive_for(traced.graph, ADAM)
+    squares = []
+    for seed in range(8):
+        torch.manual_seed(seed)
+        squares.append(_measured_rms(_model(traced, derivation).double())[op][0] ** 2)
+    return math.sqrt(sum(squares) / len(squares)), _model(traced, derivation)
+
+
+@cache
+def _distinct_gqa_rms(op):
+    apart = _gqa_heads(0, 2, op)
+    assert correlated_operands(apart.graph)[0] == []
+    rms, model = _measured_gqa_rms(apart, op)
+    model.predicted_rms(8)
+    return rms
+
+
 @pytest.mark.parametrize("broadcast", [False, True], ids=["repeat_interleave", "expand"])
 @pytest.mark.parametrize("op, factor", [("mul", math.sqrt(3)), ("add", math.sqrt(2))])
 def test_two_heads_of_one_repeated_group_read_one_entry(op, factor, broadcast):
     """Unbound heads 0 and 1 of a repeated group are one tensor: they meet (the init moment rejects naming the source,
     not read independent), executed rms sqrt(3) (k^2) or sqrt(2) (2 k) times that of heads of different groups,
     whose moment is read independent."""
-    def measured(traced):
-        derivation = derive_for(traced.graph, ADAM)
-        squares = []
-        for seed in range(8):
-            torch.manual_seed(seed)
-            squares.append(_measured_rms(_model(traced, derivation).double())[op][0] ** 2)
-        return math.sqrt(sum(squares) / len(squares)), _model(traced, derivation)
-    same, apart = _gqa_heads(0, 1, op, broadcast), _gqa_heads(0, 2, op)
+    same = _gqa_heads(0, 1, op, broadcast)
     (found,) = correlated_operands(same.graph)[0]
-    assert "'packed.weight'" in str(found) and correlated_operands(apart.graph)[0] == []
-    (same_rms, model), (apart_rms, apart_model) = measured(same), measured(apart)
+    assert "'packed.weight'" in str(found)
+    same_rms, model = _measured_gqa_rms(same, op)
+    apart_rms = _distinct_gqa_rms(op)
     with pytest.raises(DerivationError):
         model.predicted_rms(8)
-    apart_model.predicted_rms(8)
     assert abs(same_rms / apart_rms / factor - 1) < 0.1
 
 

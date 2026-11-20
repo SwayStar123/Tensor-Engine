@@ -73,6 +73,7 @@ def test_normalized_residual_init_rows_are_attained_for_the_structural_reason():
     assert len(rows["deep_normalized_logit"]) == 65
     for *_, witness in rows["deep_normalized_alpha_half"] + rows["deep_normalized_logit"]:
         assert witness.row.op_kind == "residual"
+        assert witness.row.op in {"res_attn", "res_mlp"}
         assert witness.row.holds == {"orthogonal inputs", "constant step", "renormalised inputs"}
         assert (witness.status, witness.basis) == ("attained", ["normalized_residual_forward_lower"])
 
@@ -135,20 +136,29 @@ def test_survey_does_not_hide_unexpected_errors(monkeypatch):
         survey.survey(include_frontier=False, selected={"mlp2_relu"})
 
 
-def test_pretrained_grown_init_rows_cite_their_update_action():
+def test_pretrained_grown_init_rows_cite_their_update_action(monkeypatch):
     """A pretrained weight's grown part acts on its input as an update of that size (`rules.forward`); the LP holds
     the grown scale at its pinned value, so W_o's and W_down's rows read as their input's own scale. They cite the
     update action's gain (upper_only: the accumulated updates are a training statement), not an uncited passthrough,
     and pick exactly one role of it."""
     expected = {"sgd": "aligned_update_action", "adam": "sign_update_coherence", "muon": "flat_update_action",
                 "hyperp": "flat_update_action", "ngpt": "sign_update_coherence"}
+    nondegeneracy = nd.nondegeneracy
+    adam_reports = []
+
+    def capture(run):
+        result = nondegeneracy(run)
+        if result[0].eps_sized is ADAM:
+            adam_reports.append(result[3])
+        return result
+
+    monkeypatch.setattr(survey.nd, "nondegeneracy", capture)
     blocked = survey.survey(include_frontier=False, selected={"pretrained_deep"})
     assert {key[:2] for key in blocked} == {("linear", ((claim, 0),)) for claim in expected.values()}
     assert all(all("what training added for a pretrained one" in reason for reason in key[2]) for key in blocked)
     assert {label.split("/")[1] for found in blocked.values() for label, *_ in found} == set(expected)
     table = nd.attains_table()
-    _, _, _, reports = nd.nondegeneracy(lambda: derive_for(GRAPHS["pretrained_deep"](), ADAM,
-                                                           init_independent_of=("depth",)))
+    (reports,) = adam_reports
     rows = [w.row for report in reports for ws in report.witness.values() for w in ws
             if w.row.cls == "init" and w.row.owner in ("W_o", "W_down") and w.status == "upper_only"]
     assert rows

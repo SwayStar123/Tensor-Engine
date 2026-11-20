@@ -74,23 +74,31 @@ def test_orthogonal_table_regenerates(orthogonaliser):
 
 def executed_decay_factor(transform, shape, betas, steps=1000, burn=200, lags=200):
     """1 + 2 sum_d a^d rho_d (a = `DECAY`) with rho_d the lag-d correlation of the shipped optimizer's unit steps on
-    i.i.d. Gaussian gradients, after ``burn`` steps."""
+    i.i.d. Gaussian gradients, after ``burn`` steps. Each FFT lag is checked against explicit products."""
     gen = torch.Generator().manual_seed(0)
     # a nonzero weight (the weight-relative wrappers' step is a multiple of its RMS); a small lr keeps it near the init
     w = torch.nn.Parameter(torch.randn(*shape, generator=gen, dtype=torch.float64))
     opt = EngineOptimizer([{"params": [w], "lr": 1e-3, "transform": transform, "sphere": False, "step": "raw",
                            "betas": betas, "eps": DEFAULT_EPS}], momentum=None)
-    steps_taken = []
+    steps_taken = torch.empty((steps - burn, w.numel()), dtype=w.dtype)
     for t in range(steps):
         before = w.detach().clone()
         w.grad = torch.randn(*shape, generator=gen, dtype=torch.float64)
         opt.step()
         if t >= burn:
             u = (before - w.detach()).flatten()
-            steps_taken.append(u / u.norm())
-    u = torch.stack(steps_taken).numpy()
+            steps_taken[t - burn] = u / u.norm()
+    u = steps_taken.numpy()
     d = np.arange(1, lags + 1)
-    rho = np.array([np.mean(np.sum(u[:-lag] * u[lag:], axis=1)) for lag in d])
+    # Zero padding excludes wraparound pairs. Sum the coordinate spectra in blocks to bound memory.
+    nfft = 1 << (2 * len(u) - 2).bit_length()
+    power = np.zeros(nfft // 2 + 1)
+    for start in range(0, u.shape[1], 256):
+        spectrum = np.fft.rfft(u[:, start:start + 256], n=nfft, axis=0)
+        power += (spectrum.real ** 2 + spectrum.imag ** 2).sum(axis=1)
+    rho = np.fft.irfft(power, n=nfft)[d] / (len(u) - d)
+    direct = np.array([np.einsum("ij,ij->i", u[:-lag], u[lag:]).mean() for lag in d])
+    np.testing.assert_allclose(rho, direct, rtol=0, atol=1e-12)
     return 1 + 2 * float(np.sum(DECAY ** d * rho))
 
 
@@ -109,7 +117,8 @@ def test_decay_correlation_factor_matches_the_executed_steps(direction, shape, b
     is what the executed steps' correlations give; b1 = 0 is the memoryless case (Muon's momentum is its own)."""
     transform = transform_named(direction)
     derived = step_correlation.decay_correlation_factor(transform, betas, DECAY, *shape)
-    assert executed_decay_factor(transform, shape, betas) == pytest.approx(derived, rel=0.025)
+    executed = executed_decay_factor(transform, shape, betas)
+    assert executed == pytest.approx(derived, rel=0.025)
 
 
 # Dual's vector kinds: length-4 columns and rows, whose stated linear map is off; and a spectral matrix

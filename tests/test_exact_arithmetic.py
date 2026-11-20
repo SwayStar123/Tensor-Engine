@@ -35,6 +35,7 @@ from tensor_engine.dual import Dual
 from tensor_engine.grades import Formed
 from tensor_engine.unit_ball import UnitBall
 from tools.desiderata_scan import MODEL_ZOO
+from tests.cached import cache
 from tests.test_liveness import FUSED, fused_attention_graph
 
 KINDS = tuple(t.name for t in executed_transforms())
@@ -306,17 +307,22 @@ def test_a_damped_step_before_its_onset_rests_on_zero_products_whatever_the_name
         assert {name for name, s in d.param_stated.items() if ZERO_PRODUCTS in s} == delayed
 
 
+def _readout_optimizer(coupled: bool, weight_decay: float | None):
+    from tensor_engine.calculus import Assignment, Chain
+
+    adam = Chain(Elementwise(), "adam")
+    l2 = Chain(Elementwise(), "adam", gradient_coupled_l2=coupled, coupled_decay=weight_decay if coupled else None)
+    return Assignment([(lambda p, g: p.zero_init, adam, None), (lambda p, g: True, l2, None)], "l2")
+
+
+@cache
 def _coupled_readout(coupled: bool, weight_decay: float | None = 0.1):
     """`_zero_readout`'s graph under Adam, with L2 coupled into the gradient (``coupled``, its lambda declared as
     ``weight_decay``) of every nonzero-init parameter; the zero-init one (no derived scale to couple to) steps
     plainly."""
     from tensor_engine import Mono
-    from tensor_engine.calculus import Assignment, Chain, Elementwise
     from tests.test_batch_duration import ranged
-    graph, adam = _zero_readout(""), Chain(Elementwise(), "adam")
-    optimizer = Assignment([(lambda p, g: p.zero_init, adam, None),
-                            (lambda p, g: True, Chain(Elementwise(), "adam", gradient_coupled_l2=coupled,
-                                                      coupled_decay=weight_decay if coupled else None), None)], "l2")
+    graph, optimizer = _zero_readout(""), _readout_optimizer(coupled, weight_decay)
     d = derive_for(graph, optimizer)
     return graph, optimizer, d, parameterize(d, optimizer, training=ranged(Mono.of(tokens="-1/2")))
 
@@ -339,6 +345,11 @@ def _first_step(coupled: bool, width: int, weight_decay: float, dtype=torch.floa
     return grad, before, group["lr"], group["weight_decay"], W.detach()
 
 
+@cache
+def _coupled_fp32_step(width):
+    return _first_step(True, width, 0.1)
+
+
 @pytest.mark.parametrize("width", [1, 4, 16])
 def test_coupled_l2_moves_a_zero_gradient_parameter_by_a_full_step(width):
     """Before the zero-init readout moves, ``first``'s gradient is exactly 0. With L2 coupled into Adam's gradient,
@@ -347,7 +358,7 @@ def test_coupled_l2_moves_a_zero_gradient_parameter_by_a_full_step(width):
     step mu. The gradient is still an exact zero product a normaliser reads, so `ZERO_PRODUCTS` stays stated (eps must
     not vanish there). An undeclared or zero lambda decides nothing. Control: decoupled decay leaves Adam's part
     0 / (0 + eps) = 0 (the step is the decay alone), and the claim is stated."""
-    grad, before, lr, _, after = _first_step(True, width, 0.1)
+    grad, before, lr, _, after = _coupled_fp32_step(width)
     assert not grad.any()
     assert (after - before).pow(2).mean().sqrt().item() == pytest.approx(lr, rel=1e-3)
     graph, optimizer, d, _ = _coupled_readout(True)
@@ -359,7 +370,7 @@ def test_coupled_l2_moves_a_zero_gradient_parameter_by_a_full_step(width):
     on = onset(graph, stepping=stepping)
     assert (on.update["first"], on.moved["first"]) == (2, 1)
     for weight_decay in (None, 0.0):
-        silent = _coupled_readout(True, weight_decay)[1]
+        silent = _readout_optimizer(True, weight_decay)
         assert not silent.steps_at_zero_gradient(graph.params["first"], geometry["first"])
     assert ZERO_PRODUCTS in _coupled_readout(False)[2].param_stated["first"]
     grad, before, lr, decay, after = _first_step(False, width, 0.1)
@@ -374,7 +385,7 @@ def test_a_coupled_l2_step_at_an_exact_zero_product_still_needs_a_nonvanishing_e
     the `ZERO_PRODUCTS` failure mode, yet the statement is not made. fp32: the same step is finite (RMS = lr)."""
     grad, _, _, decay, after = _first_step(True, width, 0.1, torch.float16)
     assert not grad.any() and decay > 0 and not torch.isfinite(after).all()
-    assert torch.isfinite(_first_step(True, width, 0.1)[-1]).all()
+    assert torch.isfinite(_coupled_fp32_step(width)[-1]).all()
     assert ZERO_PRODUCTS in _coupled_readout(True)[2].param_stated["first"]
 
 

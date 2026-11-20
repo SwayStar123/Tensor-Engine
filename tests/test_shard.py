@@ -73,7 +73,7 @@ def files_of(nodeids):
 SELECTIONS = [[], ["-m", "not slow"], ["-k", "limit"]]
 
 
-@pytest.mark.parametrize("selection", SELECTIONS)
+@pytest.mark.parametrize("selection", SELECTIONS[:2])
 def test_the_shard_option_collects_what_select_shard_selects(collect, selection):
     real = real_collection(*selection, "--shard", "2/3")
     assert [item.nodeid for item in real.items] == collect(*selection, shard=(2, 3))
@@ -687,6 +687,19 @@ def shard_run(tmp_path, files, index, *args):
 
 
 PLAIN = "def test_a():\n    pass\n"
+
+
+@pytest.mark.parametrize("selection", SELECTIONS[1:])
+def test_the_shard_option_assigns_readers_before_deselection(tmp_path, selection):
+    """Removing a reader before sharding would put the 75-second file on shard 1 instead of shard 2."""
+    slow_reader = "import pytest\n\n@pytest.mark.slow\ndef test_read(probe_entry):\n    pass\n"
+    fast_reader = "def test_limit(helper):\n    pass\n"
+    non_reader = "import pytest\n\ndef test_limit():\n    pass\n\n@pytest.mark.slow\ndef test_other():\n    pass\n"
+    files = {"test_r1.py": (50.0, slow_reader), "test_r2.py": (50.0, fast_reader),
+             "test_n.py": (75.0, non_reader)}
+    code, out = shard_run(tmp_path, files, 2, "--collect-only", *selection)
+    assert code == pytest.ExitCode.OK, out
+    assert [line for line in out.splitlines() if line.startswith("t/")] == ["t/test_n.py::test_limit"]
 
 
 def test_the_readers_in_any_files_share_the_shard_their_unit_lands_in(tmp_path):

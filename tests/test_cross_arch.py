@@ -22,6 +22,7 @@ from tensor_engine.tp.kappa import FirstStep, Unbounded, first_steps, ratio
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
+from tests.cached import cache
 
 
 def _kappa(model) -> dict:
@@ -505,15 +506,20 @@ def test_a_product_inserted_on_an_embedded_path_is_a_difference():
 
 # ----- kappa --------------------------------------------------------------------------------------------------------
 
+@cache
+def _readout_setup(optimizer):
+    graph = _readout()
+    derivation = derive_for(graph, optimizer)
+    return graph, derivation, parameterize(derivation, optimizer)
+
+
 @pytest.mark.parametrize("side", ["source", "target"])
 def test_an_optimizer_mismatch_is_refused_on_either_model(side):
-    graph = _readout()
-    derivation = derive_for(graph, ADAM)
-    rules = parameterize(derivation, ADAM)
-    other_derivation = derive_for(graph, SGD)
-    other_rules = parameterize(other_derivation, SGD)
+    graph, derivation, rules = _readout_setup(ADAM)
+    other_graph, other_derivation, other_rules = _readout_setup(SGD)
     shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
-    adam, sgd = GraphModel(graph, derivation, rules, shape), GraphModel(graph, other_derivation, other_rules, shape)
+    adam = GraphModel(graph, derivation, rules, shape)
+    sgd = GraphModel(other_graph, other_derivation, other_rules, shape)
     source, target = (sgd, adam) if side == "source" else (adam, sgd)
     with pytest.raises(ValueError, match="optimizer does not match the one recorded by parameterize"):
         architecture_part(source, target, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(source))
@@ -523,19 +529,16 @@ def test_an_optimizer_mismatch_is_refused_on_either_model(side):
                                                    (Sphere(ADAM), Sphere(Chain(ADAM.transform)))],
                          ids=["chain", "sphere"])
 def test_an_equivalent_optimizer_descriptor_is_accepted(optimizer, equivalent):
-    graph = _readout()
-    derivation = derive_for(graph, optimizer)
+    graph, derivation, rules = _readout_setup(optimizer)
     shape = Shape({"in": 8, "hidden": 32, "out": 8}, _ratios_of({"width": 1.0}), {})
-    model = GraphModel(graph, derivation, parameterize(derivation, optimizer), shape)
+    model = GraphModel(graph, derivation, rules, shape)
     part = architecture_part(model, model, equivalent, betas=DEFAULT_BETAS, batch=2, seq_len=1, **_kappa(model))
     assert all([match.name for match in group.matches] == [name] for name, group in part.groups.items())
 
 
 @pytest.mark.parametrize("side", ["source", "target"])
 def test_loaded_rules_compare_equal_but_are_refused_without_a_recorded_optimizer(side):
-    graph = _readout()
-    derivation = derive_for(graph, ADAM)
-    rules = parameterize(derivation, ADAM)
+    graph, derivation, rules = _readout_setup(ADAM)
     loaded = load_rules(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})).rules
     assert loaded == rules
     assert all(rule.update is None for rule in loaded.values())

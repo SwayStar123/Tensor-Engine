@@ -4,7 +4,6 @@ The number is the least n with M(n) <= delta n (q (1 - F^-2))², M from the clai
 states); the class matcher is the claim's hypotheses, so everything else is `Undetermined` with the op that breaks them.
 """
 import dataclasses
-import functools
 import math
 from fractions import Fraction
 
@@ -28,6 +27,7 @@ from tensor_engine.model_zoo.models import mlp, transformer
 from tensor_engine.netsor import program
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape
+from tests.cached import cache
 
 from .min_width_checks import ALPHA, TOKENS, not_rejected, residual_mlp, residual_model
 from .patching import patch_claim
@@ -112,6 +112,11 @@ def least_width(bound, q, factor, delta):
     return hi
 
 
+@cache
+def _width_model(act):
+    return model_of(mlp(depth=3, act=act))
+
+
 @pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
 @pytest.mark.parametrize("factor, delta", SETTINGS)
 def test_width_is_the_least_the_claim_certifies(act, factor, delta):
@@ -121,7 +126,7 @@ def test_width_is_the_least_the_claim_certifies(act, factor, delta):
     gave it, every larger width does too, and a width a hair below does not (the margin moves n by ~1e-8 of itself). A
     layer the residual-MLP claim covers (a matrix on one nonlinearity of an embedding) may be lower still: its own
     test."""
-    model = model_of(mlp(depth=3, act=act))
+    model = _width_model(act)
     rms = model.predicted_rms(1)
     result = min_width.min_widths(model, factor, delta)
     names = ("W_in", "W_h1", "W_h2")
@@ -899,25 +904,26 @@ def test_arguments_are_checked():
 # ----- executed networks (slow): the shipped GraphModel with the engine's init, float64 ------------------------------
 
 
-@functools.lru_cache(maxsize=None)
+@cache
 def zoo(depth, act):
     graph = mlp(depth=depth, act=act)
     d = derive_for(graph, SGD)
     return graph, d, parameterize(d, SGD)
 
 
-def executed(depth, act, width, seed, positions=1):
-    """One draw of the zoo mlp at `width` (the engine's init), its forward on `positions` one-hot tokens: the recorded
-    tensors."""
+@torch.no_grad()
+def executed_mean_squares(depth, act, width, seed, positions, names):
+    """The named outputs' mean squares on one seeded forward of the zoo MLP."""
     graph, d, rules = zoo(depth, act)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape({"in": 8, "hidden": width, "out": 4}, {"width": 1.0}, {})).double()
-    return model(TOKENS[positions], record=True)[1]
+    _, recorded = model(TOKENS[positions], record=True)
+    return [float(recorded[name][0].pow(2).mean()) for name in names]
 
 
 def mean_squares(name, act, width, seeds, depth=2, positions=1):
     """Over seeds, the mean square over positions and width of the output of parameter `name`."""
-    return np.array([float(executed(depth, act, width, seed, positions)[name][0].pow(2).mean())
+    return np.array([executed_mean_squares(depth, act, width, seed, positions, (name,))[0]
                      for seed in range(seeds)])
 
 
@@ -978,15 +984,19 @@ def test_failure_statistic_is_calibrated_and_can_fire(monkeypatch):
 def test_engine_path_mean_square_bound_smoke(act):
     """Smoke check, not validation: at widths 64-1024, where the reported width is out of CPU reach, the sample mean of
     (X - q)² (32 seeds, layers 2 and 3, three positions) is below M(n) / n of `_Chain.bound`, the engine path's bound.
-    The bound is 1e1-1e3 times looser than the sample, so this only catches a grossly wrong bound or limit."""
+    Both layers must offer the generic claim and, for ReLU, the homogeneous claim. The bound is 1e1-1e3 times looser
+    than the sample, so this only catches a grossly wrong bound or limit."""
+    names = ("W_h2", "W_h3")
+    claims = (MLP_INIT_RATE.name, MLP_INIT_RATE_HOMOGENEOUS.name) if act == "relu" else (MLP_INIT_RATE.name,)
     for n in (64, 256, 1024):
         model = model_of(mlp(depth=4, act=act), width=n)
-        runs = [executed(4, act, n, seed, positions=3) for seed in range(32)]
-        for name in ("W_h2", "W_h3"):
+        runs = [executed_mean_squares(4, act, n, seed, 3, names) for seed in range(32)]
+        for name, samples in zip(names, zip(*runs)):
             tensor = model.graph.tensors[name]
             chain = min_width._analyse(model, program(model, tensor), tensor, {}, min_width._predictor(model))
+            assert tuple(c.claim.name for c in chain.certificates) == claims
             q = float(chain.predicted())
-            mse = np.mean([(float(run[name][0].pow(2).mean()) - q) ** 2 for run in runs])
+            mse = np.mean([(sample - q) ** 2 for sample in samples])
             for certificate in chain.certificates:
                 bound = float(chain.bound(certificate, n))
                 assert mse <= bound / n, (act, name, n, certificate.claim.name, mse, bound / n)
