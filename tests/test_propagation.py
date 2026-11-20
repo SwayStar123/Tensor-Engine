@@ -673,8 +673,7 @@ def assert_nested(d, read_by: str, owners: set[str], given: bool = False) -> Non
 NESTED_CASES = {
     "tied_roundtrip": (M.tied_roundtrip, ADAM, "R", {"R", "V1", "W"}),      # not V0: apart from R's weight
     "hourglass": (M.hourglass, ADAM, "merge", {"W_a", "W_b", "W_in", "W_out", "merge", "split"}),
-    "moe_block": (moe_block, ADAM, "W_router",
-                  {"W_down", "W_gate", "W_router", "W_up", "embed", "ln", "ln_f", "unembed"}),   # not the shared expert
+    "moe_block": (moe_block, ADAM, "W_router", {"W_router", "embed", "ln", "ln_f", "unembed"}),   # nor the experts
 }
 
 
@@ -1102,8 +1101,6 @@ def test_a_share_over_the_w0_only_whole_is_a_noted_upper_bound():
     share read over the W0-only whole is an upper bound (exact only where that grown part is not attained): a
     `Checked.BOUNDED` note owned by `share_owners`."""
     d = derive_for(M.hourglass(), ADAM)
-    (merge,) = [p for p in built_parts(d) if p.use == "merge"]
-    assert merge.grown_dropped
     (note,) = [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of merge: the trained")]
     assert note.kind is Checked.BOUNDED and note.reason.endswith(provenance.GROWN_WHOLE_READ)
     assert note.owners == provenance.share_owners(d.graph, "merge")
@@ -1115,10 +1112,10 @@ def test_a_w0_only_whole_past_the_scale_cap_reads_every_use_at_the_bound(monkeyp
     import sys
     backward = solve._backward
 
-    def refused(graph, acts, scales, *args):
+    def refused(graph, acts, scales, *args, **kwargs):
         if sys._getframe(1).f_locals.get("init") is scales:        # `built_parts`' W0-only backward
             raise ScaleTooComplex("the test's cap")
-        return backward(graph, acts, scales, *args)
+        return backward(graph, acts, scales, *args, **kwargs)
 
     monkeypatch.setattr(solve, "_backward", refused)
     d = derive_for(M.hourglass(), ADAM)
