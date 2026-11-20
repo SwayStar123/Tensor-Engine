@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-20 — The Sinkhorn-balanced step is a position sum, not a flat spectrum
+
+P156 DIFF 1 (blind referee): V4.1's balanced `head.weight` (vocab 256, width 32 .. 512) moves its target logit by
+n^1.001 ± 0.005 per unit lr, so lr ∝ n^-1 (wd ∝ n), where the engine read n^-1/2. Cause: `Balanced` was read as Muon's
+flat spectrum at the rank the counts read (r ~ width under the vocab), but its step D_r G D_c keeps the gradient's
+spectrum, and an input's own term x^T D_c x sums coherently over the fan-in. It now reads as a normalised sum over
+positions (`Structure.SIGN`, `update_norms.BALANCED_POSITION_SUM`), as Adafactor's factored D_r G D_c already did.
+Measured through the shipped path (`tests/test_balanced_measured.py`): the head under a fixed vocab n^1.03 per unit lr,
+a hidden matrix below its uses n^0.95-0.99 (the flat reading: n^1/2 for both). Muon's own window is unchanged: its
+polar factor is flat by construction (a whitening head measures n^0.75 per class there, its RMS n^1/2).
+
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 
 With #340, V4.1's preset steps `hc.fn` by RMS-matched Muon (`UnitRMS` over `Orthogonal`), not Balanced, so #334's

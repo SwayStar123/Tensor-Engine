@@ -450,7 +450,7 @@ ASSUMPTION_DISPOSITIONS = {
     "balanced exposure": "conditional modelling assumption — token-to-expert traffic need not be balanced for an arbitrary router",
     "routed member selected every step": "conditional modelling assumption — balanced exposure gives the selection probability 1 - (1 - k / N)^P; the crossover reads that law's slope",
     "dense rank-one factor": "conditional modelling assumption — a sparse factor along the last-normalised side or a masked row of the other dilutes the balanced rank-one step by sqrt(n_b / n) or sqrt(kept / m)",
-    "balanced_flat_spectrum": "conditional modelling assumption — a preconditioned update's singular values depend on its observed gradient",
+    "balanced_position_sum": "conditional modelling assumption — the balanced step's action on a past input is read with the sign step's exponents (its self term exact, its incoherent part's size a model); measured on a readout and a hidden matrix",
     "built shares bounded": (
         "conditional modelling assumption — a built share read at an upper bound (a stream's pre-fixed point, a "
         "ratio past the scale cap, the change itself, the whole change built where its evaluation does not settle or "

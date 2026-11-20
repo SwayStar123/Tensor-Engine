@@ -164,10 +164,10 @@ def _resolved(transform):
 
 
 # each with whether its outermost step declares Muon's per-lag response (`Transform.lag_response`): Muon, Dual's
-# spectral step and UnitRMS by shape (over either) do; Shampoo's rests on the group's betas, SOAP, Sinkhorn, a graft
+# spectral step and UnitRMS by shape (over either) do; Shampoo's rests on the group's betas, SOAP, a graft
 # and a post-moment do not
 TRANSFORMS = [(Orthogonal(rank="auto"), True), (Dual(rank="auto"), True), (Kronecker(rank="auto"), False),
-              (Rotated(rank="auto"), False), (Balanced(rank="auto"), False),
+              (Rotated(rank="auto"), False),
               (Grafted(Elementwise(damped=False), Kronecker(rank="auto")), False),
               (Grafted(Orthogonal(rank="auto"), Orthogonal(rank="auto")), False),
               (UnitRMS(Orthogonal(rank="auto")), True), (UnitRMS(Orthogonal(rank="auto"), by="actual"), False),

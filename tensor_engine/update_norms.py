@@ -38,24 +38,25 @@ import numpy as np
 from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
-from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
+from .calculus import (MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
-                       _checked_rank, _entails_attainment, _inner, _linear_map, _rank_cap, read_rank, scaled_l2)
+                       _checked_rank, _entails_attainment, _inner, _linear_map, read_rank, scaled_l2)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .errors import DerivationError, FirstStepRefused, LimitRefusal
 from .exponents import ONE, Mono, mono_max, mono_min
 from .grades import Expression, Formed, Norm
 from .working_precision import working_dtype
 
-BALANCED_FLAT_SPECTRUM = Stated(
-    "balanced_flat_spectrum",
-    "A Sinkhorn-balanced update of a rank-R gradient (R: the hard outer-product terms per step, times the momentum's "
-    "horizon) has its Frobenius norm spread evenly over its r = min(R, fan_in, fan_out) singular values. The rank "
-    "bound is exact (claims.BALANCED_DIAGONAL: a diagonal rescaling keeps the rank) and R = 1 is exact (one singular "
-    "value; a sign outer product only after three normalisations or more, claims.BALANCED_RANK_ONE_SIGN, so with fewer "
-    "the first step is read on the gradient's draw, `step_constants.drawn_step`); comparable singular values for R > 1 "
-    "require comparable, nearly orthogonal terms, as for Muon's flat spectrum.",
-    special_cases=("balanced_rank_one_sign",), gradient_rank=True)
+BALANCED_POSITION_SUM = Stated(
+    "balanced_position_sum",
+    "The Sinkhorn-balanced step D_r G D_c (claims.BALANCED_DIAGONAL) of a gradient summed over P positions acts on a "
+    "past input as a sign step does (`rules.update_gains` 'sign': SIGN_UPDATE_COHERENCE's exponents, not its Stein "
+    "constant): the input's own term x^T D_c x is a coherent fan-in sum (D_c positive and O(1) over exchangeable "
+    "features), diluted through the row norms by the positions, over the other positions' incoherent overlaps. It "
+    "keeps the gradient's spectrum, which need not be flat: a flat rank-min(P, fans) reading (Muon's) undercounts it. "
+    "Measured through the shipped path (tests/test_balanced_measured.py): a readout under a fixed vocab moves its "
+    "target logit by n^1.03 per unit lr (P156's referee: n^1.001), a hidden matrix below its uses its output by "
+    "n^0.95-0.99, where the flat reading gives n^1/2.")
 
 DENSE_RANK_ONE_FACTOR = Stated(
     "dense rank-one factor",
@@ -300,19 +301,18 @@ class Balanced(Transform):
     ``side``: whose vectors the last normalisation makes unit RMS, in the (fan_out, fan_in) view: "in" (rows: one
     fan-in vector per output coordinate, e.g. a head's per-vocabulary rows) or "out" (columns: one fan-out vector per
     input coordinate, e.g. an embedding's per-token columns); `transposed` swaps it, so a table stored (vocab, d)
-    normalises its token rows either way. ``rank``: R, the rank of the gradient it balances, as for `Orthogonal`:
-    "full" (default: R >= every fan), "one", a Mono or "auto" (`calculus.read_rank`). ``momentum``: b (not published;
-    Muon's 0.95 by default).
+    normalises its token rows either way. ``rank``: whether the gradient it balances is rank one: "one", "full"
+    (default: more terms) or "auto" (read, `calculus.read_rank`, as `SignOrthogonal`'s). ``momentum``: b (not
+    published; Muon's 0.95 by default).
 
     Exponents (claims): entries O(1), exponent 0, whatever the gradient's scale (BALANCED_UNIT_ROWS: unit-RMS rows,
-    degree-0 homogeneous, no damping: ``tau`` is relative); structure "flat" with cap R (BALANCED_DIAGONAL: the step is
-    a diagonal rescaling of its input, rank <= R; BALANCED_RANK_ONE_SIGN: on a rank-one gradient a sign outer product,
-    aligned): on an input it acts with gain fan_in - min(R, fan_in, fan_out)/2, so the rank dilutes it only down
-    to the smaller fan, and not at all on a matrix with a fixed fan (embedding, head), unlike Adam's entrywise sign.
-    Vectors run Adam (as published). Its correlation map is the linear one, an approximation (on Gaussian noise the
+    degree-0 homogeneous, no damping: ``tau`` is relative). Structure: on a rank-one gradient a rank-one step
+    (BALANCED_DIAGONAL), the aligned sign outer product from three normalisations (BALANCED_RANK_ONE_SIGN); on more
+    terms "sign", a normalised sum over positions like Adafactor's factored step (`BALANCED_POSITION_SUM`), not
+    Muon's flat spectrum. Vectors run Adam (as published). Its correlation map is the linear one, an approximation (on Gaussian noise the
     balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); the executed map is measured at each shape
     (`stateless_step`)."""
-    rank: str | Mono = "full"
+    rank: str = "full"
     momentum: float = 0.95
     tau: float = 1e-3
     iterations: int = 11
@@ -328,6 +328,8 @@ class Balanced(Transform):
 
     def __post_init__(self):
         object.__setattr__(self, "rank", _checked_rank("Balanced", self.rank))
+        if self.rank not in ("one", "full", "auto"):
+            raise ValueError(f"Balanced rank {self.rank}: 'one', 'full' or 'auto' (its action reads no rank cap)")
         if self.iterations < 1 or self.iterations % 2 == 0:
             raise ValueError(f"Balanced iterations {self.iterations}: an odd number (rows first and last)")
         if self.side not in ("in", "out"):
@@ -360,31 +362,27 @@ class Balanced(Transform):
 
     @property
     def _sign_outer_product(self):
-        return _rank_cap(self.rank) == ONE and _rank_one_is_sign(self.iterations)
+        return self.rank == "one" and _rank_one_is_sign(self.iterations)
 
     @property
     def assumes(self):
         if self._sign_outer_product:
             return (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR)
-        if _rank_cap(self.rank) == ONE:
-            return (RANK_ONE_GRADIENT, BALANCED_FLAT_SPECTRUM)
-        return (FULL_RANK_GRADIENT, BALANCED_FLAT_SPECTRUM) if self.rank == "full" else (BALANCED_FLAT_SPECTRUM,)
+        return (RANK_ONE_GRADIENT,) if self.rank == "one" else (BALANCED_POSITION_SUM,)
 
     @property
     def cap(self):
-        """R, the step's rank bound (claims.BALANCED_DIAGONAL; rank "one" also by the sign outer product); None: no
-        cap ("full", or without the claims' facts)."""
-        if self._sign_outer_product:
-            return ONE
-        if "step_rank_at_most_gradient_rank" not in BALANCED_DIAGONAL.facts:
-            return None
-        return _rank_cap(self.rank)
+        """1 on a rank-one gradient (the sign outer product, or claims.BALANCED_DIAGONAL's rank bound); else None."""
+        kept = "step_rank_at_most_gradient_rank" in BALANCED_DIAGONAL.facts
+        return ONE if self._sign_outer_product or (self.rank == "one" and kept) else None
 
     @property
     def structure(self):
-        # rank one: an aligned sign outer product (claims.BALANCED_RANK_ONE_SIGN); else a rank-capped flat update
-        # (claims.BALANCED_DIAGONAL)
-        return Structure.ALIGNED if self._sign_outer_product else Structure.FLAT
+        # rank one: the aligned sign outer product (claims.BALANCED_RANK_ONE_SIGN) or a rank-one update
+        # (claims.BALANCED_DIAGONAL); else a normalised sum over positions (`BALANCED_POSITION_SUM`)
+        if self._sign_outer_product:
+            return Structure.ALIGNED
+        return Structure.FLAT if self.cap == ONE else Structure.SIGN
 
     def entry(self, g, fi, fo):
         (out,) = BALANCED_UNIT_ROWS.exponent(grad=g)
@@ -394,7 +392,13 @@ class Balanced(Transform):
         return Elementwise(memory_class=self.memory_class)
 
     def resolved(self, geometry):
-        return dataclasses.replace(self, rank=self._read_rank(geometry))
+        if not self.unresolved_rank:
+            return self
+        return dataclasses.replace(self, rank="one" if read_rank(geometry, self).rank == "one" else "full")
+
+    def lifted_by(self, geometry):
+        """Itself where "auto" reads rank one; None where it reads more terms, which its action does not read."""
+        return self if self.unresolved_rank and read_rank(geometry, self).rank == "one" else None
 
     def first_step(self, law, betas):
         """One use: the gradient is rank one and the balanced update is the sign outer product (claim
