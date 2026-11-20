@@ -1479,13 +1479,12 @@ def contractions(graph: Graph) -> list:
     """The linear uses whose weight has more fan-in than fan-out on some axis (readouts, tied heads, a shared K / V
     projection into fixed kv heads, LoRA's A, routers). Only they can act faster on a coherent (W^T-built) change than on
     an independent one: the coherent gain fan_in - fan_out/2 exceeds the CLT gain fan_in/2 exactly where fan_in >
-    fan_out."""
+    fan_out (`Linear.propagation_fans`: a broadcast stack's is the stacked matrix's)."""
     from .primitives import of
-    from .primitives.linear import read_fans
     out = []
     for op in graph.ops:
         if op.param is not None and op.param.is_matrix and of(op).applies_matrix:
-            fan_in, fan_out = read_fans(op)
+            fan_in, fan_out = of(op).propagation_fans(op)
             if not fan_in.le(fan_out):
                 out.append(op)
     return out
@@ -1498,7 +1497,6 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
     keep the gradient's signs (`Transform.keeps_sign`)."""
     from .param_geometry import param_geometry
     from .primitives import of
-    from .primitives.linear import read_fans
     from .rules import built_share
     graph, out = d.graph, {}
     geometry = param_geometry(graph)
@@ -1524,7 +1522,7 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
         x, share = use.inputs[0], built_share(d.assumptions, use)
         if share is None or d.scales[use.param.name].sigma is None or d.delta[x.name] is None:
             continue
-        fan_in, fan_out = read_fans(use)
+        fan_in, fan_out = of(use).propagation_fans(use)
         if ((fan_in - fan_out) * Fraction(1, 2) + share).le(ONE):
             continue
         reasons, reused, unsigned = set(), set(), set()

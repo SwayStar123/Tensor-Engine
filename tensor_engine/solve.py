@@ -4080,8 +4080,9 @@ def _crossed_init_held(graph: Graph, factors: dict[str, Mono], name: str, sigma:
     of the sums, so the product is below that joint bound. Its other rows are not read here: the derivation's exact
     evaluation at its returned rules checks them on every ray, and ``failing`` are the failed ones it enters
     (`_entered_violations`). Not derived where the held init exceeds its bound or ``failing`` is not empty."""
-    bounds = [(-norm.fan_in / 2).min(norm.fan_out / 2 - norm.fan_in) - _use_factor(op, factors) for op in graph.ops
-              if op.param is not None and op.param.name == name and (norm := use_norm(op)).kind == "spectral"]
+    bounds = [(-fan_in / 2).min(fan_out / 2 - fan_in) - _use_factor(op, factors) for op in graph.ops
+              if op.param is not None and op.param.name == name and use_norm(op).kind == "spectral"
+              for fan_in, fan_out in (_built_fans(op),)]
     assert bounds, f"{name} is a crossed fan with no spectral use"
     bound = mono_min(bounds)
     held = f"{name}'s init is held at {sigma}, the product of its per-axis rules ({why})"
@@ -5173,11 +5174,22 @@ def _crossed_fans(graph: Graph) -> dict[str, list[Mono]]:
     for op in graph.ops:
         if op.param is None or op.param.zero_init:
             continue
-        norm = use_norm(op)
-        gap = norm.fan_out - norm.fan_in
-        if norm.kind == "spectral" and any(p > 0 for _, p in gap.powers) and any(p < 0 for _, p in gap.powers):
+        fan_in, fan_out = _built_fans(op)
+        gap = fan_out - fan_in
+        if use_norm(op).kind == "spectral" and any(p > 0 for _, p in gap.powers) and any(p < 0 for _, p in gap.powers):
             gaps.setdefault(op.param.name, []).append(gap)
     return gaps
+
+
+def _built_fans(op: Op) -> tuple[Mono, Mono]:
+    """A use's fans in its norm, the fan-out widened to the rows its init's action on a built change reads (a broadcast
+    stack's: `Linear.propagation_fans`), where `_crossed_fans`' bound fan_out^1/2 / fan_in comes from."""
+    from .primitives import of
+    from .primitives.linear import read_fans
+    norm, primitive = use_norm(op), of(op)
+    if not primitive.applies_matrix:
+        return norm.fan_in, norm.fan_out
+    return norm.fan_in, norm.fan_out + primitive.propagation_fans(op)[1] - read_fans(op)[1]
 
 
 def _crosses(gaps: list[Mono], axes) -> bool:

@@ -228,6 +228,18 @@ Matrix-optimizer referee (`pro_answers/verify/matrixopt.md`), on the executed op
   flat at n ≤ 1024 and not at 4096 (0.98), ∝ √n at K = 2. `sign_full_rank` is deleted: "auto" is the gradient's
   reading (full only under `full_rank_gradient`), its crossover undetermined (`sign_term_count`).
   `entry_moments_spread` needs an incoherent sign pattern: an exact polar of Sign(M₂) is flat with sgn = Sign(M₂).
+## 2026-11-19 — A broadcast stack's change rule over-read its built term by G^1/2
+
+A broadcast `grouped` use read claims.PROPAGATION_SPLIT at a member's fan-out, while its built part was seeded through
+the stacked backward (G·out). Since W_h Σ_g W_g^T dy_g = W_h W_h^T dy_h + CLT cross terms, the split belongs to the
+stacked matrix: on the rows dy reaches, k·out for a route's k active members. Read that way:
+- stacked per-head q gets the fused matrix's init n^-1/2 (it was n^-3/4), and Kimi K3's per-head q / k / v stacks get
+  n^-1/2 (they were n^-1);
+- MoE expert gate / up inits lose their granularity factor: g^-1/4 in the grid (as with #325), g^-1/2 on the DeepSeek
+  and K3 replicas. This now agrees with Complete-μE's backbone-width rule (`docs/papers/complete_mue.md:35`).
+
+Head-wise V4.1 under `DEEPSEEK_V41` used to spend over 60 min in its first `derive_propagation`, in `built_parts`'
+`fixpoint._Cells._split` on the live `wq_b` share. It now derives in 368 s.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
