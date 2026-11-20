@@ -4,6 +4,8 @@ import pickle
 import random
 import threading
 import traceback
+from contextlib import contextmanager
+from copy import deepcopy
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -17,13 +19,13 @@ from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize, s
 from tensor_engine._parametric_affine import WorkBudgetExceeded
 from tensor_engine.assumptions import Assumptions, Checked, NotMaximal, Verdict, previous_solve_fixed_point
 from tensor_engine.calculus import SGD
-from tensor_engine.exponents import Affine, Envelope, Var
+from tensor_engine.exponents import Affine, Envelope, Var, _steps
 from tensor_engine.graph import Param
 from tensor_engine import lp as lp_module
 from tensor_engine.lp import (Polyhedron, adjusted, combination, dot, exact_dual, farkas_support, rational, satisfies,
                               violated)
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, hdit_graph, hourglass, mlp,
-                                           mlp_with_positions, readout_into_stack, transformer)
+                                           mlp_with_positions, prenorm_tanh_stack, readout_into_stack, transformer)
 from tensor_engine.parametric_explore import AtlasUncertified
 from tensor_engine.primitives.route import moe_block
 from tests.test_stream_fixed_point import CAPPED, capped_stream
@@ -150,6 +152,66 @@ def test_memo_does_not_leak_between_derive_calls_or_failures():
     with pytest.raises(solve.DerivationError):
         derive(Graph())                   # no loss
     assert solve._solve_memo.get() is None
+
+
+@pytest.mark.parametrize("make_graph, optimizer", [
+    pytest.param(mlp_with_positions, ADAM, id="positions-adam"),
+    pytest.param(lambda: prenorm_tanh_stack(F(1, 2)), SGD, id="prenorm-search"),
+])
+def test_solver_memory_optimizations_preserve_results_and_search_charges(monkeypatch, make_graph, optimizer):
+    """Share-step projection, per-round trimming, the evaluator child map and build row keys (all off in the
+    reference) preserve the derivation, certificates and charged search steps, and the shared row forms and duals
+    are never changed; the evaluator map's certificate pinning has no off state and is not compared."""
+    graph = make_graph()
+    fresh, built = solve._fresh_certificate, solve._built
+    templates = {}
+
+    def observe(template):
+        emitted = fresh(template)
+        assert all(a[0] is b[0] for a, b in zip(emitted.rows, template.rows))
+        assert all(a[1] is b[1] for a, b in zip(emitted.steps, template.steps))
+        if id(template) not in templates:
+            templates[id(template)] = (template, deepcopy(template.rows), deepcopy(template.steps))
+        return emitted
+
+    @contextmanager
+    def keep_round_solves():
+        yield solve._Since()
+
+    def build_without_row_keys(*args, **kwargs):
+        result = built(*args, **kwargs)
+        memo = solve._solve_memo.get()
+        if memo is not None:
+            memo.pop(solve._BUILD_ROW_KEYS, None)
+        return result
+
+    def derive_with_search_charge():
+        start = _steps()
+        derivation = derive_for(graph, optimizer)
+        return derivation, _steps() - start
+
+    with monkeypatch.context() as patch:
+        patch.setattr(solve, "_fresh_certificate", observe)
+        optimized, optimized_steps = derive_with_search_charge()
+    assert templates
+    for certificate, rows, steps in templates.values():
+        assert certificate.rows == rows and certificate.steps == steps
+    templates.clear()
+
+    monkeypatch.setattr(solve._ShareStep, "from_derivation", staticmethod(lambda d: d))
+    monkeypatch.setattr(solve, "_recording_solves", keep_round_solves)
+    monkeypatch.setattr(solve, "ChainMap", lambda local, parent: parent)
+    monkeypatch.setattr(solve, "_built", build_without_row_keys)
+    reference, reference_steps = derive_with_search_charge()
+
+    assert optimized == reference
+    assert optimized.certificates and optimized.certificates == reference.certificates
+    assert optimized_steps == reference_steps
+    if optimizer is ADAM:
+        assert "mu[W_h]" in optimized.coupled
+    else:
+        assert any(isinstance(c, lp_module.SearchCertificate) and c.point and c.samples
+                   for c in optimized.certificates)
 
 
 def test_memo_returns_copies():
