@@ -106,6 +106,26 @@ For Gaussian key and value maps of one Gaussian chain with normalized position G
 a = E[(tr Sigma)^2] / (E tr Sigma)^2 and b = E[tr(Sigma^2)] / (E tr Sigma)^2. The uniform query rule
 requires zero between-sequence cotangent covariance and gives same-row factor a + b m. At random scores the query
 rule drops the frozen-weight relative contribution (a - 1) + c b with row-dependent c >= 0.
+## 2026-11-19 — Stream gradients' least fixed point is solved exactly; V4.1's coupled router rules diverge; its mHC jump is real
+
+`solve._backward` stopped the streams' gradients at "the same growth twice in a row" (observed, not proved). Wrong both
+ways: max(x, min(x + w, 5w)) grows by w twice and settles at 5w; near a face a growth repeats k times for any k. The
+gradients are now solved as the changes are (free axes, `fixpoint`): settled, derived divergence or jump, or refused.
+On the V4.1 replica (Adam, width / depth / experts / granularity) every coefficient is unchanged; the routers' held
+inits now rest on a derived divergence: at the coupled rules dec.stream's gradient gains
+min(L^-1 (experts granularity)^(1/2), L^-1 (n / granularity)^(1/2)) per sweep with no cap, unbounded on rays such as
+experts = 2, width = 3 (no depth-uniform exponent there). The derivation takes 795 s against 647 s.
+
+The mHC jump max(lower, min(x + (n - L)/2, cap)) is cap where n > L and lower where n <= L, and no least scale lies
+above it (max(lower, cap - M (L - n)_+) is a pre-fixed scale for every M): two independent attempts (astra, sol)
+agree that the exact object is a value per relatively open cell of the ray cone, faces included, carried through every
+downstream rule and LP. The face value lower is sound under the stack's near-identity premise (per-block increments
+K/L give e^K), not for a Theta(1) per-block multiplier. An SP arm's derived divergence at fixed depth is the same
+statement (no depth-uniform exponent); a finite depth's exponent needs the causal unroll (F^(D+1)(0) bounds it only
+where the sweep dominates each block, and can be loose). `fixpoint` fixes found on the way: a divergence after a
+bounded substitution was reported as derived (x = min(x + y, w), y = x + y has least fixed point 0); a witness ray
+rounded onto a face. Still open: mutual waits refuse representable systems (min(x + y, w), min(y + x, w): 0).
+The one-equation rule and Bekić's principle are Lean claims (`fixpoint_least_candidate`, `fixpoint_bekic`).
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

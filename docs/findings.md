@@ -274,10 +274,11 @@ compositions are errors rather than a clock inferred from only one component.
 Envelope algebra and comparisons are exact over nonnegative scaling rays. A polynomial bound for a fixed number of
 axes is argued, not proved. Coupled rules use verified regional atlases for encoded fixed-support components when
 exploration completes; exact and sampled components compose per variable. Budget exhaustion, support changes, and
-unrepresentable maps retain distinct sampled diagnostics. A residual stream's least fixed point is solved exactly
-where `fixpoint`'s rule decides it; it can jump inside the cone (a block gain crossing 1 at n = L), which is refused
-for a derivation's own streams and read at a checked pre-fixed point for a built share (an upper bound, `built shares
-bounded`; the per-axis product shipped before under-read it).
+unrepresentable maps retain distinct sampled diagnostics. A residual stream's least fixed point, change and gradient
+alike, is solved exactly where `fixpoint`'s rule decides it; it can jump inside the cone (a block gain crossing 1 at
+n = L), which is refused for a derivation's own streams and read at a checked pre-fixed point for a built share (an
+upper bound, `built shares bounded`; the per-axis product shipped before under-read it). A jump has no least scale
+above it: its exact form is a value per cell of the ray cone, which no consumer carries yet.
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
@@ -656,6 +657,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Stream gradients' least fixed point is solved exactly; V4.1's coupled router rules diverge; its mHC jump is real](findings_log.md#2026-11-19--stream-gradients-least-fixed-point-is-solved-exactly-v41s-coupled-router-rules-diverge-its-mhc-jump-is-real)
 - [Top-k attention's selected-set boundary and auxiliary loss](findings_log.md#2026-11-19--top-k-attentions-selected-set-boundary-and-auxiliary-loss)
 - [Pool's shared input at random logits](findings_log.md#2026-11-19--pools-shared-input-at-random-logits)
 - [Attention's realised query Gram](findings_log.md#2026-11-19--attentions-realised-query-gram)

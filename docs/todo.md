@@ -225,7 +225,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (4) `design.certificate` separates K from d⊙K, the float screen reads the outer wedge K⁺ ⊇ d⊙K: certify against
     K⁺ (power only).
   - DeepSeek is not release-ready: 273 conformance clusters (task 38, P0.10.2); its coord run stops at SP
-    (`solve.Unsettled`, task 102); its decoder stream cannot be shown free of a slow decay; its gate, checks and
+    (`solve.Unsettled`, task 102: a derived divergence, no depth-uniform SP exponent; a fixed-depth exponent needs the
+    causal unroll, findings 2026-11-19); its decoder stream cannot be shown free of a slow decay; its gate, checks and
     selector pilot are refused while its SP arm's evaluation is (`design.refusal`; diagnostics run beside it); the experts' and hc's
     splits do not move with uses, so one reaching a gated row at or above width 128 refuses its design (1 × 32,
     vocabulary 64; its derived arms' certificate not re-checked since task 125's merge); its module_conformance needs
@@ -613,10 +614,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     projection's gap-0 slices miss the base rule by ~0.1 along depth; `validate` cannot measure an embedding under
     Balanced. SOAP (eigenbasis rotation) and HyperP (tangent projection) couple rows: no share. V4.1's own step on
     the projection is `UnitRMS`, which declares none: forward the inner's `row_blocks` for `scalar_multiple` wrappers.
-  - stream least fixed points (task 98): refused outside `fixpoint`'s threshold rule (a jump, e.g. DeepSeek-V4.1's mHC
-    gain (n/L)^(1/2) under a cap) or where the swept pass outgrows the scale cap, at one swept pass per run (V4.1
-    muon test 355 s vs 326 s on master); copy-deviation rounds (`solve._sweep`) are not solved; leastness rests on
-    `_constant_growth`'s premises; the rule is stated, not formalised in Lean.
+  - stream least fixed points (task 98; gradients too since 2026-11-19, `fixpoint` rule and Bekić in Lean): a jump
+    (DeepSeek-V4.1's mHC gain (n/L)^(1/2) under a cap) has no scale and no least scale bound; its exact form is a
+    value per relatively open cell of the ray cone, which every downstream rule and LP would have to carry (findings
+    2026-11-19); mutual waits refuse representable systems (min(x + y, w), min(y + x, w)): a joint per-cell
+    policy-basis solve would decide them; refused where the swept pass outgrows the scale cap; copy-deviation rounds
+    (`solve._sweep`) are not solved; leastness rests on `_constant_growth`'s premises; the cell arrangement, envelope
+    and `substituted` are not in Lean.
   - attained changes (fix-corpus-batched-mm): some tensors' attained change counts unattained updates (a weak
     parameter's grown part and a built share seeded by an unattained gradient: hyper_residual's W_res output at 1; a
     fused weight's rows reached only through an unattained gradient: mHC's getitem_4); no read sees them, as attained
