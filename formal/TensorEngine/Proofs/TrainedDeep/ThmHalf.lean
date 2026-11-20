@@ -275,7 +275,8 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
         _ ≤ A1 N + 8 * kk N * (κ * (GP N * ∑ l ∈ range j,
               ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω))
             + 8 * kk N * (L * GR N) * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω := by
-            simp only [A1]; nlinarith [hdb2]
+            simp only [A1]
+            nlinarith [hdb2]
         _ = _ := by simp only [cR]; ring
     have gw := gronwall_sum (a := fun j => ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω j)) ω)
       (ncR N) L hrec

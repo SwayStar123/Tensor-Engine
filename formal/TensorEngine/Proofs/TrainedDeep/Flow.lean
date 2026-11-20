@@ -7,7 +7,6 @@
    the scaled prop prefix sum k Σ_(l<j) db_l,P through both paths, so the dyadic sewing estimate (`Sewing.sewing`) bounds
    it pointwise on the event by C (1 + K)^6 (`prefix_pt`), and HDEPTH's slack is C E[(1 + K)^12] (`hdepth_of_flow`). -/
 import TensorEngine.Proofs.TrainedDeep.Sewing
-import TensorEngine.Proofs.TrainedDeep.Sym
 import TensorEngine.Proofs.TrainedDeep.ThmHalf
 
 set_option linter.unusedSectionVars false
@@ -51,8 +50,6 @@ noncomputable def rmsSN (n : ℕ) : AddGroupSeminorm (Fin n → ℝ) where
     intro v
     change Real.sqrt (ms n (fun i => -v i)) = Real.sqrt (ms n v)
     simp only [ms, Ops.meanSquare_eq, neg_sq]
-
-theorem rmsSN_apply (n : ℕ) (v : Fin n → ℝ) : rmsSN n v = Real.sqrt (ms n v) := rfl
 
 namespace PNNet
 
@@ -210,8 +207,7 @@ def InitHolder (Lb : ℝ → ℕ) (N : ℝ) (ω : Ω N) (K : ℝ) : Prop :=
 
 /-- **The scaled prop prefix sums, pointwise**: on the gains (all their products below at most c ≥ 1), a bounded
     input and (7) with constant K, ms(k Σ_(l<j) db_l,P) ≤ 9 sewC² (1 + 6c)^12 (1 + K)^12 for every j ≤ L. -/
-theorem prefix_pt [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
-    (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {L : ℕ} (hL : 0 < L) {gE sE tE gA sA tA gB sB tB Cx c : ℝ}
+theorem prefix_pt (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {L : ℕ} (hL : 0 < L) {gE sE tE gA sA tA gB sB tB Cx c : ℝ}
     (hge : Gains (M.We.kf N) (M.We.W0' N ω) (M.We.G N ω) (M.We.ΔW N ω) gE sE tE)
     (hg : ∀ l < L, M.BlockGains N ω l gA sA tA gB sB tB) (hx : ms (d0 N) (M.X0 N ω) ≤ Cx) (hCx : 0 ≤ Cx)
     (hc : 1 ≤ c) (hcE : gE * Cx ≤ c) (hcS : 9 * (sE * Cx) ≤ c) (hck : M.kres N ^ 2 * L ≤ c)
@@ -398,25 +394,28 @@ theorem prefix_pt [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (vol
     ms (n N) v = (p v) ^ 2 := (Real.sq_sqrt (ms_nonneg (n N) v)).symm
     _ ≤ (3 * B) ^ 2 := pow_le_pow_left₀ (apply_nonneg p v) hvB 2
     _ = _ := by
-      simp only [B, A, mul_pow, ← pow_mul, mul_assoc] <;> norm_num
+      simp only [B, A, mul_pow, ← pow_mul, mul_assoc]
+      norm_num
 
 end PNNet
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 variable {d0 n m d3 : ℝ → ℕ}
 
-/-- **HDEPTH from the init maps' Hölder bound** (the j-wise form of P137 (1), κ = 0): for ANY training history whose layers have the
-    alpha = 1/2 gains on the event (`Gs`, k² L = O(1), L (sA + tA + sB + tB) = O(1)), a bounded input and a constant K of
-    (7) on the event with E[(1 + K)^12] = O(1), the scaled prop prefix sums have k² E[1_E ms(Σ_(l<j) db_l,P)] ≤ R(N) =
-    O(1). K constrains the init maps only; the history may depend on every init matrix. -/
+/-- The open hypothesis: a constant K ≥ 0 of (7) for the init maps on the event, with E[(1 + K)^12] = O(1). -/
+def PNInitHolder (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) : Prop :=
+  ∃ K : ∀ N, Ω N → ℝ, (∀ N ω, 0 ≤ K N ω) ∧ (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, M.InitHolder Lb N ω (K N ω)) ∧
+    (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => (1 + K N ω) ^ 12)) ∧ UB (fun N => ∫ ω, (1 + K N ω) ^ 12) 0
+
+/-- **HDEPTH from the init maps' Hölder bound** (the j-wise form of P137 (1), κ = 0), for ANY history with the alpha = 1/2
+    gains on the event (`Gs`, k² L = O(1), L (sA + tA + sB + tB) = O(1)) and a bounded input. -/
 theorem hdepth_of_flow {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {uS : ℝ}
     {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ} (G : Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO)
     (heps : 0 < M.eps) (hX : ∃ Cx, ∀ N ω, ms (d0 N) (M.X0 N ω) ≤ Cx) (huS0 : uS ≤ 0)
     (hk : UB (fun N => M.kres N ^ 2 * (Lb N : ℝ)) 0)
     (hLU : UB (fun N => (Lb N : ℝ) * (sA N + tA N + sB N + tB N)) 0)
-    (K : ∀ N, Ω N → ℝ) (hK0 : ∀ N ω, 0 ≤ K N ω) (hKF : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, M.InitHolder Lb N ω (K N ω))
-    (hKi : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => (1 + K N ω) ^ 12))
-    (hKm : UB (fun N => ∫ ω, (1 + K N ω) ^ 12) 0) : PNHDepth M Lb E := by
+    (hKH : PNInitHolder M Lb E) : PNHDepth M Lb E := by
+  obtain ⟨K, hK0, hKF, hKi, hKm⟩ := hKH
   obtain ⟨Cx0, hX0⟩ := hX
   let Cx := max Cx0 0
   have hCx : 0 ≤ Cx := le_max_right _ _
@@ -538,11 +537,9 @@ theorem prenorm_trained_half_flow (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d
     (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2))) (hmeas : PNMeas M)
     (horth : ∀ N, ∀ l < Lb N, ∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0)
     (hEm : ∀ N, MeasurableSet (E N))
-    (K : ∀ N, Ω N → ℝ) (hK0 : ∀ N ω, 0 ≤ K N ω) (hKF : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, M.InitHolder Lb N ω (K N ω))
-    (hKi : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => (1 + K N ω) ^ 12))
-    (hKm : UB (fun N => ∫ ω, (1 + K N ω) ^ 12) 0) :
+    (hKH : PNInitHolder M Lb E) :
     ∀ i (hi : i < PreNorm.valsHalf.length), ChangeR A r (M.q E Lb i) PreNorm.valsHalf[i] :=
   prenorm_trained_half_of hr H fun _ _ _ _ _ _ _ _ _ _ _ _ _ G huS0 hk hLU =>
-    ⟨⟨hmeas, horth, hdepth_of_flow G H.heps H.hX huS0 hk hLU K hK0 hKF hKi hKm⟩, hEm⟩
+    ⟨⟨hmeas, horth, hdepth_of_flow G H.heps H.hX huS0 hk hLU hKH⟩, hEm⟩
 
 end TensorEngine.Rules.TrainedDeep

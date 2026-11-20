@@ -68,15 +68,19 @@ theorem err_split (p : AddGroupSeminorm X) (F : ℕ → X → X) (r : ℕ) {K Yb
   let D : X → X := fun z => flow F u d z - z
   let scale : ℝ := hl r s ^ (3 / 8 : ℝ)
   have hStart : k * 2 ^ (s + 1) = l := by
-    simp only [l, d, pow_succ] <;> ring
+    simp only [l, d, pow_succ]
+    ring
   have hLength : 2 ^ (s + 1) = d + d := by
-    simp only [d, pow_succ] <;> ring
+    simp only [d, pow_succ]
+    ring
   have hMid : l + d = u := by
     dsimp only [l, u]
     ring
   have hRight : (2 * k + 1 + 1) * d ≤ 2 ^ r := by
     calc
-      _ = (k + 1) * 2 ^ (s + 1) := by simp only [d, pow_succ] <;> ring
+      _ = (k + 1) * 2 ^ (s + 1) := by
+        simp only [d, pow_succ]
+        ring
       _ ≤ _ := hsk
   have hLeft : (2 * k + 1) * d ≤ 2 ^ r :=
     le_trans (Nat.mul_le_mul_right d (by omega : 2 * k + 1 ≤ 2 * k + 1 + 1)) hRight
@@ -435,11 +439,15 @@ private theorem sewing_constant_bounds :
   have hBe8 : ((2 : ℝ) ^ (-(3 / 8) : ℝ)) ^ (8 : ℕ) = 1 / 8 := by
     calc
       _ = (2 : ℝ) ^ (-(3 : ℝ)) := sewing_rpow_pow h2 8 (by norm_num)
-      _ = _ := by rw [Real.rpow_neg h2, Real.rpow_ofNat (2 : ℝ) 3] <;> norm_num
+      _ = _ := by
+        rw [Real.rpow_neg h2, Real.rpow_ofNat (2 : ℝ) 3]
+        norm_num
   have hGa8 : ((2 : ℝ) ^ (-(7 / 8) : ℝ)) ^ (8 : ℕ) = 1 / 128 := by
     calc
       _ = (2 : ℝ) ^ (-(7 : ℝ)) := sewing_rpow_pow h2 8 (by norm_num)
-      _ = _ := by rw [Real.rpow_neg h2, Real.rpow_ofNat (2 : ℝ) 7] <;> norm_num
+      _ = _ := by
+        rw [Real.rpow_neg h2, Real.rpow_ofNat (2 : ℝ) 7]
+        norm_num
   have hBeRoot : (2 : ℝ) ^ (-(3 / 8) : ℝ) ≤ 4 / 5 := by
     refine le_of_pow_le_pow_left₀ (n := 8) (by norm_num) (by norm_num) ?_
     rw [hBe8]
@@ -537,7 +545,8 @@ theorem final_poly {Y K H y0 : ℝ} (hY : 0 ≤ Y) (hK : 0 ≤ K) (hH : 0 ≤ H)
             mul_le_mul_of_nonneg_left
               (mul_le_mul_of_nonneg_right hTh (by positivity)) (by norm_num)
           _ = 46 * (K * t * s) := by
-            rw [← mul_assoc (2 : ℝ) 23 (K * t * s)] <;> norm_num
+            rw [← mul_assoc (2 : ℝ) 23 (K * t * s)]
+            norm_num
           _ ≤ 46 * (A * t * s) :=
             mul_le_mul_of_nonneg_left
               (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hKA ht0) hs0)
@@ -640,8 +649,8 @@ theorem sewing (p : AddGroupSeminorm X) (F : ℕ → X → X) (r : ℕ) {K H : �
       have h1 : 2 ^ s ≤ 2 ^ r := le_trans (Nat.le_mul_of_pos_left _ (Nat.succ_pos k)) hsk
       exact (Nat.pow_le_pow_iff_right (by norm_num : 1 < (2 : ℕ))).1 h1
     have hk : k < 2 ^ (r - s) := by
-      have e : 2 ^ r = 2 ^ (r - s) * 2 ^ s := by rw [← pow_add, Nat.sub_add_cancel hs]
-      rw [e] at hsk
+      have hsplit : 2 ^ r = 2 ^ (r - s) * 2 ^ s := by rw [← pow_add, Nat.sub_add_cancel hs]
+      rw [hsplit] at hsk
       have := Nat.le_of_mul_le_mul_right hsk (pow_pos (by norm_num) s)
       omega
     simp only [hIdef, Finset.mem_sigma, Finset.mem_range]
@@ -650,8 +659,8 @@ theorem sewing (p : AddGroupSeminorm X) (F : ℕ → X → X) (r : ℕ) {K H : �
     rintro ⟨s, k⟩ hq
     simp only [hIdef, Finset.mem_sigma, Finset.mem_range] at hq
     obtain ⟨hs, hk⟩ := hq
-    have e : 2 ^ r = 2 ^ (r - s) * 2 ^ s := by rw [← pow_add, Nat.sub_add_cancel (Nat.le_of_lt_succ hs)]
-    rw [e]
+    have hsplit : 2 ^ r = 2 ^ (r - s) * 2 ^ s := by rw [← pow_add, Nat.sub_add_cancel (Nat.le_of_lt_succ hs)]
+    rw [hsplit]
     exact Nat.mul_le_mul_right _ hk
   have hI : I.Nonempty := ⟨⟨0, 0⟩, hmemI 0 0 (by simpa using Nat.one_le_two_pow)⟩
   set g : (Σ _ : ℕ, ℕ) → ℝ := fun q => p (err F y (q.2 * 2 ^ q.1) (2 ^ q.1)) / hl r q.1 ^ (7 / 8 : ℝ) with hgdef
@@ -664,12 +673,13 @@ theorem sewing (p : AddGroupSeminorm X) (F : ℕ → X → X) (r : ℕ) {K H : �
   have hM0 : 0 ≤ M :=
     (div_nonneg (apply_nonneg p _) (hpos 0).le).trans (Finset.le_sup' g (hmemI 0 0 (by simpa using Nat.one_le_two_pow)))
   have hleaf : ∀ l < 2 ^ r, p (err F y l 1) ≤ H / 2 ^ r := by
-    intro l hl
-    have e : err F y l 1 = e l := by
+    intro l hlt
+    have hleaf1 : err F y l 1 = e l := by
       show y (l + 1) - F (l + 0) (y l) = e l
-      rw [hy l hl]
+      rw [hy l hlt]
       exact add_sub_cancel_left _ _
-    rw [e]; exact he l hl
+    rw [hleaf1]
+    exact he l hlt
   -- every dyadic error is at most (H + cTh Λ M^(3/4)) h^(7/8)
   set Λ : ℝ := K * (2 + K) ^ (1 / 16 : ℝ) * (1 + Y) ^ (1 / 16 : ℝ) with hΛdef
   have hΛ0 : 0 ≤ Λ := by positivity
