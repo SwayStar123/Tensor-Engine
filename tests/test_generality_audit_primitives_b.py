@@ -141,3 +141,16 @@ def test_batch_statistics_are_not_per_position_scale_invariant():
 def test_scale_invariance_passes_through_a_fixed_multiplier():
     """2 (sum_i w_i) v before a per-position LayerNorm is still a per-position rescaling, so W_w cancels (executed in Q-3)."""
     assert "W_w" in cancelled(_mixed(batch_statistics=False, doubled=True))
+
+
+def test_along_maps_the_scales_inside_a_layouts_count_expressions():
+    """`Graph.along` maps the scales a count expression holds (a concat along positions records the add of its parts'),
+    so the joined tensor's recorded count stays its rule's (`counts.position_counts` raises on a mismatch)."""
+    from fractions import Fraction
+    from tensor_engine.counts import position_counts
+    g = Graph(seq=Mono.of(seq=1))
+    v = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("h"), "W_v")
+    g.loss(g.concat([v, v], v.dims, "joined", along="positions"))
+    t = g.along({"seq": Fraction(1)})
+    assert t.tensors["joined"].layout[1] == ("add", t.seq, t.seq)
+    assert position_counts(t)["joined"].scale == t.seq == Mono.of(t=1)
