@@ -11,10 +11,11 @@ from torch import nn
 
 from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, TrainingScale, derive_for, parameterize
-from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS
+from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS, LOSS_INVARIANT_PARAMETER
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Reduction
+from tensor_engine.model_zoo import torch_models
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.step_constants import step_constants
@@ -53,6 +54,18 @@ class CNN(nn.Module):
 
     def forward(self, x):
         return self.fc(torch.relu(self.bn2(self.mid(torch.relu(self.bn(self.conv(x)))))).mean((2, 3)))
+
+
+class BiasedCNN(nn.Module):
+    """`torch_models.CNN` (convs with biases, each into a norm) with any norm."""
+    def __init__(self, width, norm):
+        super().__init__()
+        self.conv1, self.bn1 = nn.Conv2d(3, width, 3, padding=1), norm(width)
+        self.conv2, self.bn2 = nn.Conv2d(width, 2 * width, 3, padding=1), norm(2 * width)
+        self.fc = nn.Linear(2 * width, 10)
+
+    def forward(self, x):
+        return self.fc(F.relu(self.bn2(self.conv2(F.relu(self.bn1(self.conv1(x)))))).mean((2, 3)))
 
 
 def _rows(batch):
@@ -244,3 +257,31 @@ def test_a_wrong_lr_exponent_is_detected(case, base):
     wrong = predicted(d, shifted(d, "mid.weight", WRONG))["delta", "mid.weight"]
     mean = Mean.of(values)
     assert mean.rejects(engine, at=wrong) and abs(mean.value - wrong) < abs(mean.value - engine), (mean, wrong)
+
+
+# name -> (build, whether the norm's centring cancels the conv biases before it)
+CENTRED = {"batch_norm": (torch_models.CNN, True),
+           "group_norm": (lambda width: BiasedCNN(width, lambda c: nn.GroupNorm(2, c)), False)}
+
+
+@pytest.mark.parametrize("case", CENTRED)
+def test_a_bias_a_per_feature_centring_cancels_gets_no_coefficients(case):
+    """Blind test P157 (cnn): a conv bias into training-mode BatchNorm is a shift the same at every position, which
+    the norm's one mean per channel removes: its gradient is structurally zero, the executed fp64 one rounding
+    residue, and the engine gives it no lr, eps or decay, stating why. GroupNorm's mean spans a group of channels, so
+    a per-channel bias survives it: the control keeps its coefficients."""
+    build, cancelled = CENTRED[case]
+    traced = trace(build, lambda m: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"})
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    model = build(32).double()
+    images = torch.randn(4, 3, 8, 8, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    model(images).square().sum().backward()
+    for conv in ("conv1", "conv2"):
+        rule, module = rules[f"{conv}.bias"], getattr(model, conv)
+        residue = module.bias.grad.abs().max() / module.weight.grad.abs().max()
+        if cancelled:
+            assert (rule.lr, rule.eps, rule.weight_decay) == (None, None, None)
+            assert LOSS_INVARIANT_PARAMETER in rule.assumes
+            assert residue < 1e-12, (conv, residue)
+        else:
+            assert None not in (rule.lr, rule.eps, rule.weight_decay) and residue > 1e-3, (conv, rule, residue)
