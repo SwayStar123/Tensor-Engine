@@ -578,13 +578,13 @@ def test_gpt2_zero_checkpoint_loss():
 
 def test_gpt2_reference_uses_the_last_gpt2_token():
     vocab = 50257
-    weight = torch.zeros(vocab, 2)
+    weight = torch.zeros(vocab, 2, dtype=torch.float64)
     weight[-1] = torch.tensor([1.0, -1.0])
     state = {
         "wte.weight": weight,
-        "wpe.weight": torch.zeros(2, 2),
-        "ln_f.weight": torch.ones(2),
-        "ln_f.bias": torch.zeros(2),
+        "wpe.weight": torch.zeros(2, 2, dtype=torch.float64),
+        "ln_f.weight": torch.ones(2, dtype=torch.float64),
+        "ln_f.bias": torch.zeros(2, dtype=torch.float64),
     }
     inputs = torch.tensor([[vocab - 1, vocab - 1]])
     targets = torch.tensor([[vocab - 1, 0]])
@@ -1914,7 +1914,7 @@ def gpt2_parity_reference(tmp_path_factory):
 def test_gpt2_reference_feeds_parity_gate(tmp_path, delta, status, gpt2_parity_reference):
     root = tmp_path
     path, expected = gpt2_parity_reference
-    reference = json.loads(shutil.copy(path, root).read_text())
+    reference = json.loads(Path(shutil.copy(path, root)).read_text())
     # 6 windows exist, far fewer than final_eval_tokens asks for; the parity run (world 4) evaluates a multiple of 4
     assert reference == {"test_loss": pytest.approx(expected, rel=1e-5), "tokens": 4 * 1024}
     assert _gate_status("2", root, "2.2") == "MISSING"
