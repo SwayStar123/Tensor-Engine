@@ -528,7 +528,8 @@ def _entries(draws) -> dict:
             entry = next(c.entries[key] for c in draws if key in c.entries)
             law = entry.law
             cols = tuple(Column(c.count, 0.0, 0.0, 0.0) for c in law.columns)
-            zero = replace(law, delta=scaled(law.delta, 0.0), columns=cols, mean=0.0, mean_sd=0.0)
+            zero = GradientLaw(law.rows, cols, law.multiplier, Stat(0.0, along=INDEPENDENT), law.uses, law.matrix,
+                               stored_rms=law.stored_rms)
             entries[key] = [replace(entry, law=zero, jacobian=0.0)] * len(draws)
         else:
             entries[key] = [c.entries[key] for c in draws]

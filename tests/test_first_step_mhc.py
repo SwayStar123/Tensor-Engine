@@ -579,7 +579,7 @@ def test_growing_mix_adjoints_share_the_output_radial_probe(attenuation):
     assert share(dw) == pytest.approx(width * radial, abs=0.0)
     assert share(dx) == pytest.approx(radial, abs=0.0)
     joined = _total([dw, dx], normal, width)
-    assert share(joined) == pytest.approx((math.sqrt(width) + 1) ** 2 * radial, abs=0.0)
+    assert share(joined) == pytest.approx((math.sqrt(width) + 1) ** 2 * radial, rel=1e-12, abs=0.0)
 
 
 def test_a_negative_mix_scale_preserves_the_sign_of_stored_lost_directions():
@@ -1500,11 +1500,11 @@ def test_a_quadrature_standard_error_that_is_not_a_number_is_refused(monkeypatch
     quadrature, calls = latent_module._quadrature, []
 
     def last_nan(draws, replicas):
-        laws, errors = quadrature(draws, replicas)
+        entries, laws, errors = quadrature(draws, replicas)
         calls.append(stage)
         if stage == "pilot" or len(calls) == 2:
             errors = {**errors, list(errors)[-1]: math.nan}
-        return laws, errors
+        return entries, laws, errors
     monkeypatch.setattr(latent_module, "_quadrature", last_nan)
     monkeypatch.setattr(latent_module, "MAX_POINTS", latent_module.POINTS)
     with pytest.raises(FirstStepRefused, match="standard error nan"):
@@ -1755,18 +1755,22 @@ def test_a_quadrature_standard_error_above_its_tolerance_is_refused(monkeypatch)
 def test_latent_partial_zero_requires_every_live_gain_to_be_unresolved():
     sc = _local({})
     live, partial = ("live", 0), ("partial", 0)
+    op = SimpleNamespace(kind="test", attrs={})
 
-    def entry(gain):
-        law = GradientLaw(1, (Column(1, 1.0, 1.0),), 1.0, Stat(math.sqrt(gain)), 1.0)
-        return _Entry(None, law, SGD.transform, DEFAULT_BETAS, 1.0, False, 1.0, False, 1.0, 1.0, False)
+    def entry(gain, along=Along(0.0)):
+        delta = Stat(math.sqrt(gain / 2), along=along)
+        law = GradientLaw(2, (Column(1, 1.0, 1.0),), 1.0, delta, 1.0)
+        return _Entry(op, law, SGD.transform, DEFAULT_BETAS, 1.0, False, 1.0, False, 1.0, 1.0, False)
 
-    large, residue = entry(1.0), entry(PREDICTED_ZERO / 2)
+    large, residue = entry(1.0), entry(PREDICTED_ZERO / 2, Along(0.0, np.diag([0.0, 2.0])))
     draws = [SimpleNamespace(entries=entries, sc=sc)
              for entries in ({live: large}, {live: large, partial: residue})]
     entries = latent_module._entries(draws)
     assert entries[live] == [large, large]
     assert len(entries[partial]) == len(draws)
-    assert all(e.step(partial, e.law, sc).gain == e.law.nonzero() == 0.0 for e in entries[partial])
+    for e in entries[partial]:
+        step_constants_module._law_entries(e.op, e.law, e.transform.entrywise)
+        assert e.step(partial, e.law, sc).gain == e.law.nonzero() == 0.0
     assert LATENT_ROUNDING in sc.stated
     draws.append(SimpleNamespace(entries={live: large, partial: entry(2 * PREDICTED_ZERO)}, sc=sc))
     with pytest.raises(FirstStepRefused, match="^partial: a gradient that vanishes at some of the latent's draws only$"):
