@@ -1,6 +1,8 @@
-"""Shared derivation cases used by the behaviour dump and rule differential."""
+"""Shared derivation cases and the projections their golden, claims and mutation checks read."""
+import pickle
 from dataclasses import replace
 from fractions import Fraction
+from typing import NamedTuple
 
 from tensor_engine import Assumptions, Graph, Mono, MultiplierFree, Propagation, TrainingScale, UnitInit
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Kronecker, Orthogonal, Sphere
@@ -104,6 +106,87 @@ TRAINING_SCALES = (       # weak force (noise denominator), its centred fixed-me
     TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                   mean_noise_ratio=100))
 RULE_SETTINGS = tuple((gauge, ts) for gauge in (MultiplierFree(), UnitInit()) for ts in TRAINING_SCALES)
+
+
+def format_derivation_case(label, d, rules_by_setting) -> str:
+    """The golden text for one derivation and its rule tables."""
+    from tensor_engine import format_table
+    from tensor_engine.assumptions import NORM_EPS_DOMINANCE
+
+    out = [f"=== {label}"]
+    for n, r in d.params.items():
+        out.append(f"  param {n}: sigma={r.sigma} mu={r.mu} grad={r.grad} struct={r.structure}")
+    for name in ("forward", "delta", "own", "grad"):
+        for t, v in getattr(d, name).items():
+            out.append(f"  {name} {t}: {v}")
+    out.append(f"  issues={d.issues}")
+    out.append(f"  stated={[s.name for s in d.stated]}")
+    if d.assumed:
+        out.append(f"  assumed={d.assumed}")
+    out += [f"  own_fraction {t}: {f}" for t, f in d.own_fractions.items()]
+    out += [f"  crossover {c}" for tensor, _ in sorted(d.eps_crossovers()) for c in d.crossovers["forward", tensor]
+            if c.tensor == tensor and c.claim == NORM_EPS_DOMINANCE.name]
+    out.append(f"  factors={dict(d.factors)}")
+    out.append(f"  coupled={[v.text() for v in d.coupled.values()]}")
+    out.append(f"  joint_optimality_unchecked={[v.text() for v in d.joint_optimality_unchecked]}")
+    for (gauge, ts), rules in zip(RULE_SETTINGS, rules_by_setting, strict=True):
+        out.append(f"--- rules {gauge.name} {ts}\n{format_table(rules)}")
+    return "\n".join(out)
+
+
+class DefaultCase(NamedTuple):
+    text: str
+    rules: dict
+    computed: frozenset[str]
+    called_delta: bool
+    carried_terms_dominated: bool
+    has_exchange_certificates: bool
+    stated: tuple
+
+
+def build_default_case(name: str, optimizer: str) -> bytes:
+    """Run the live case, recording claim reads and calls the first-order patch would change."""
+    import pytest
+
+    from tensor_engine import derive_for, parameterize
+    from tensor_engine.claims.core import claims_computed
+    from tensor_engine.primitives.gain import Gain
+    from tensor_engine.primitives.lerp import Lerp
+
+    # Rule memos are local to each derive_for, so zero delta calls means the first-order patch leaves the rules unchanged.
+    called_delta = False
+
+    def record(delta):
+        def observed(*args, **kwargs):
+            nonlocal called_delta
+            called_delta = True
+            return delta(*args, **kwargs)
+        return observed
+
+    # Every reader takes the shared entry as its unpatched baseline.
+    assert all(cls.delta.__module__.startswith("tensor_engine.") for cls in (Gain, Lerp)), "built under a patched delta"
+    opt = OPTIMIZERS[optimizer]
+    with claims_computed() as computed:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(Gain, "delta", record(Gain.delta))
+            patch.setattr(Lerp, "delta", record(Lerp.delta))
+            graph = GRAPHS[name]()
+            d = derive_for(graph, opt, ASSUMPTIONS["default"])
+            rules = parameterize(d, opt, *RULE_SETTINGS[0])
+        other_rules = [parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS[1:]]
+    dominated = all(d.delta[t.name] is None or d.forward[t.name].max(d.delta[t.name]) == d.forward[t.name]
+                    for op in graph.ops if op.kind in ("gain", "lerp") for t in op.inputs)
+    label = f"{name} / {optimizer} / default"
+    text = format_derivation_case(label, d, (rules, *other_rules))
+    return pickle.dumps(DefaultCase(text, rules, frozenset(computed), called_delta, dominated,
+                                    bool(d.exchange_certificates), d.stated))
+
+
+def default_case(name: str, optimizer: str) -> DefaultCase:
+    """Read a case's projections, building it once across the workers that need it."""
+    from tests.disk_cache import payload
+    return pickle.loads(payload("derivation-grid-default", "tests.derivation_grid:build_default_case",
+                                (name, optimizer), in_process=True))
 
 
 def derivation_cases():

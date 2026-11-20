@@ -122,14 +122,14 @@ def test_a_scale_invariant_balanced_step_moves_the_logits_at_order_one_as_execut
     assert all(Fraction(0) in after for _, after in pairs)
     limit = torch.tensor([abs(sum(c * width ** float(e) for e, c in after.items())) for _, after in pairs])
 
-    executed = []
-    for seed in range(seeds):
+    def executed_seed(seed):
         torch.manual_seed(seed)
         model = GraphModel(g, derivation, rules, Shape(BASE, AxisRatios({"width": float(width)}), {})).double()
         # eps far below the gradient at this width (the limit's eps -> 0 regime)
         opt = EngineOptimizer(param_groups(model, base_lr, 1e-12, optimizer=optimizer, base_betas=(0.9, 0.99)))
-        executed.append(abs(_executed_step(model, opt, g)[1]))
-    executed = torch.tensor(executed)
+        return abs(_executed_step(model, opt, g)[1])
+
+    executed = torch.tensor([executed_seed(seed) for seed in range(seeds)])
     standard_error = float((limit.var() / len(limit) + executed.var() / len(executed)).sqrt())
     assert abs(float(limit.mean() - executed.mean())) < 4 * standard_error, (limit.mean(), executed.mean())
 

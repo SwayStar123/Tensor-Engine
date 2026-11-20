@@ -28,6 +28,7 @@ import pytest
 import torch
 
 from tensor_engine import init_law, torch_ops
+from tests.cached import cache
 
 SEEDS = 16
 Z_MAX = 5.0       # |z| bound: Student t with SEEDS - 1 dof, P(|t| > 5) = 1.6e-4 per statistic
@@ -77,6 +78,7 @@ def _program(laws: tuple[str, str], act, n: int, seed: int) -> list[float]:
     return [_ms(g0), _ms(g1), _ms(g2), _ms(g3), float((g1 * g3).mean())]
 
 
+@cache
 def _stats(laws, act, n, offset):
     return torch.tensor([_program(laws, act, n, offset + s) for s in range(SEEDS)])
 
@@ -126,12 +128,6 @@ def test_the_limit_is_not_the_trivial_one():
     assert ms.mean() > 2.5
 
 
-def _two_matrix_ms(law: str, act, n: int, seed: int, sigmas: tuple[float, float]) -> float:
-    """ms(g^1) of g^0 = sigma_0 W_0 1 / sqrt(n), g^1 = sigma_1 W_1 act(g^0) / sqrt(n) (`Programs.Univ.twoMat`)."""
-    g0 = sigmas[0] * _lin(torch.ones(n), _draw(law, n, 2 * seed), n)
-    return _ms(sigmas[1] * _lin(act(g0), _draw(law, n, 2 * seed + 1), n))
-
-
 def _gaussian_expectation(f) -> float:
     """E f(xi), xi ~ N(0, 1), by Gauss-Hermite quadrature (80 nodes; machine precision for smooth f)."""
     nodes, weights = numpy.polynomial.hermite_e.hermegauss(80)
@@ -145,6 +141,19 @@ TWO_MATRIX_LIMITS = {                                   # sigma_1^2 E act(sigma_
 }
 
 
+@cache
+def _two_matrix_samples(law, n):
+    """Per-seed ms(g^1) of `Programs.Univ.twoMat` for both activations on the same matrices."""
+    samples = {act: [] for act in ACTS}
+    for seed in range(500, 500 + 4 * SEEDS):
+        g0 = SIGMAS[0] * _lin(torch.ones(n), _draw(law, n, 2 * seed), n)
+        w1 = _draw(law, n, 2 * seed + 1)
+        for act, fn in ACTS.items():
+            samples[act].append(_ms(SIGMAS[1] * _lin(fn(g0), w1, n)))
+        del w1
+    return {act: torch.tensor(ms) for act, ms in samples.items()}
+
+
 @pytest.mark.parametrize("act", ACTS)
 @pytest.mark.parametrize("n", (256, 1024))
 def test_two_matrix_witnesses_have_their_nonzero_limit(act, n):
@@ -154,7 +163,7 @@ def test_two_matrix_witnesses_have_their_nonzero_limit(act, n):
     assert limit > 0.2
 
     def z(law):
-        ms = torch.tensor([_two_matrix_ms(law, ACTS[act], n, 500 + s, SIGMAS) for s in range(4 * SEEDS)])
+        ms = _two_matrix_samples(law, n)[act]
         return float((ms.mean() - limit) / (ms.std() / math.sqrt(4 * SEEDS)))
 
     assert abs(z("uniform")) < Z_MAX
@@ -214,6 +223,10 @@ def test_operator_norm_of_subgaussian_matrices(law):
         w = _draw(law, n, n)
         op = float(torch.linalg.matrix_norm(w / math.sqrt(n), ord=2))
         assert 1.8 < op < 2.2 and op < 8, (law, n, op)
+
+
+def test_operator_norm_of_rademacher_matrix():
+    """The same operator-norm limit for seed-3 Rademacher entries at width 512."""
     rad = (torch.randint(0, 2, (512, 512), generator=torch.Generator().manual_seed(3)).to(torch.float64) * 2 - 1)
     assert 1.8 < float(torch.linalg.matrix_norm(rad / math.sqrt(512), ord=2)) < 2.2
 
@@ -300,6 +313,7 @@ def test_layered_relu_forward_pass_has_the_gaussian_limit(law):
     assert z.abs().max() < Z_MAX, (law, z)
 
 
+@cache
 def _network_second_moment(law: str, n: int, offset: int) -> torch.Tensor:
     """E_v n f(x)^2 = (1/n) sum_i tanh(h2_i)^2 for f = (1/n) sum_i v_i tanh(h2_i), h2 = W tanh(h1) / sqrt(n), h1 = U x,
     x = (1, 0), v ~ N(0, I) integrated out; U Gaussian (vector-like parameters keep their law), W drawn from `law`."""

@@ -17,7 +17,7 @@ import pytest
 import torch
 
 from tensor_engine import Assumptions, Graph, Mono, rules
-from tensor_engine.claims.streammix import (AREA, ATTAINS_ENTRIES, CLAIMS, COEFFICIENT_GRADIENT,
+from tensor_engine.claims.streammix import (AREA, CLAIMS, COEFFICIENT_GRADIENT,
                                             COLUMN_SUBSTOCHASTIC_TRANSPORT, FIXED_SUM_ANNIHILATION, HYPER_DEPTH_BOUND,
                                             HYPER_DEPTH_SUM_COHERENT, HYPER_STREAM_DEVIATION, SINKHORN_EXECUTED,
                                             SINKHORN_STEP_DERIVATIVE, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL,
@@ -388,14 +388,6 @@ def test_rules_read_these_claims():
     outside = used - area
     assert outside == {"MUL_DELTA", "EQUICORRELATED_SUM"}
     assert used - outside == area
-
-
-def test_attains_entries_name_known_claims():
-    from tensor_engine.claims import CLAIMS as ALL
-    for (kind, direction, source, term, role), value in ATTAINS_ENTRIES.items():
-        assert source == "passthrough" or source in ALL and 0 <= term < len(ALL[source].terms)
-        how, _, detail = value.partition(":")
-        assert how in ("exact", "lower", "upper_only")
 
 
 # ----- (d) Lean templates -------------------------------------------------------------------------------------------

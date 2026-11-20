@@ -1,12 +1,19 @@
 """`damping`: the per-step damped regime from the derivation's gradient series (retained init-scale term, built term)."""
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from dataclasses import replace
 from fractions import Fraction
+from importlib import import_module
+from pkgutil import walk_packages
+from types import SimpleNamespace
 
 import pytest
 import torch
 
+import tensor_engine
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
-                           Grafted, Kronecker, Rotated, Sphere, derive_for, provenance, solve, step_damping)
+                           Grafted, Kronecker, Rotated, Sphere, derive_for, exponents, fixpoint, provenance, solve,
+                           step_damping)
 from tensor_engine.solve import evaluate_resolved
 from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION,
                                       NESTED_BUILT_SHARE, Propagation, nested_share)
@@ -28,6 +35,208 @@ HALF = Mono.of(width=Fraction(1, 2))
 
 def _report(graph, optimizer, steps=3):
     return damping(derive_for(graph, optimizer), optimizer, steps)
+
+
+def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypatch):
+    """A linear stream reaches the same fixed point in all three steps, with the exact solve forced after one sweep."""
+    graph = Graph()
+    x = graph.input("x", graph.dim("in", width=1), encoding="dense")
+    graph.loss(graph.stream(graph.linear(x, graph.dim("out", base_size=2), "W"), "stream", depth=ONE))
+    d = derive_for(graph, ADAM)
+    evaluate = step_damping.evaluate_with_shares
+
+    def solve_early(*args):
+        with monkeypatch.context() as patch:
+            patch.setattr(solve, "SOLVE_AFTER", 1)
+            return evaluate(*args)
+
+    monkeypatch.setattr(step_damping, "evaluate_with_shares", solve_early)
+
+    scope, observed = fixpoint.memoized, []
+
+    @contextmanager
+    def counted():
+        with scope() as memo:
+            yield
+        observed.append(memo.hits)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(fixpoint, "memoized", nullcontext)
+        plain = damping(replace(d, orders_memo={}), ADAM)
+    monkeypatch.setattr(fixpoint, "memoized", counted)
+    cached = damping(replace(d, orders_memo={}), ADAM)
+
+    assert cached == plain
+    assert vars(cached.derivation) == vars(plain.derivation)
+    assert cached.change[-1]["stream"] == Estimate(d.delta["stream"])
+    assert observed and observed[0] > 0
+
+
+def _exact_stream(writes):
+    """Solve one certified channel from the same iterate with the given write rule."""
+    def sweep(state, checking):
+        x = state["stream"]["prop"]
+        return SimpleNamespace(certified_map=True), None, None, {"stream": {"prop": x.max(writes(x))}}
+
+    return solve._least_fixed_point(sweep, {"stream": {"prop": ONE}}, {("stream", "prop")})["stream"]["prop"]
+
+
+def test_stream_memo_distinguishes_equations_at_the_same_floor(monkeypatch):
+    """Dropping equation coefficients aliases two different fixed points at the same path and floor."""
+    def solutions():
+        return tuple(_exact_stream(lambda _: target) for target in (Mono.of(width=1), Mono.of(width=2)))
+
+    with fixpoint.memoized():
+        assert solutions() == (Mono.of(width=1), Mono.of(width=2))
+    exact = fixpoint._memo_key
+    monkeypatch.setattr(fixpoint, "_memo_key", lambda system, floor: exact(dict.fromkeys(system, ONE), floor))
+    with fixpoint.memoized():
+        assert solutions() == (Mono.of(width=1), Mono.of(width=1))
+
+
+def test_stream_memo_replays_bound_notes_and_the_strict_jump():
+    """Replay a two-ray jump or its named bound according to the active mode."""
+    width, depth = Mono.of(width=1), Mono.of(depth=1)
+
+    def writes(x):
+        return (x + width - depth).min(width)
+
+    def bound():
+        with fixpoint.bounded() as raised, exponents.search_budget(10_000):
+            return _exact_stream(writes), tuple(raised)
+
+    def jump():
+        with exponents.search_budget(10_000), pytest.raises(fixpoint.Jumps) as found:
+            _exact_stream(writes)
+        error = found.value
+        return type(error), str(error), error.rays, error.values
+
+    plain_bound, plain_jump = bound(), jump()
+    value, notes = plain_bound
+    assert value == width and len(notes) == 1
+    assert notes[0].startswith("s[stream prop]: its group") and ":free" not in notes[0]
+    with fixpoint.memoized() as memo:
+        assert bound() == bound() == plain_bound
+        assert jump() == jump() == plain_jump
+        assert memo.hits == 2
+
+
+@pytest.mark.parametrize("kind,witnesses", [
+    (fixpoint.Diverges, {"ray": {"width": Fraction(1)}}),
+    (fixpoint.Unsolved, {}),
+    (exponents.NotUniform, {}),
+    (exponents.ScaleTooComplex, {}),
+])
+def test_stream_memo_replays_refusal_type_message_and_witnesses(kind, witnesses, monkeypatch):
+    """The stream memo reconstructs each refusal with its original message and any witness."""
+    def refuse(system):
+        raise kind("the system was refused", **witnesses)
+
+    def solve_refusal():
+        with pytest.raises(kind) as found:
+            fixpoint._stream_solve({"x": ONE}, {"x": ONE})
+        error = found.value
+        return type(error), str(error), vars(error)
+
+    monkeypatch.setattr(fixpoint, "least_fixed_point", refuse)
+    fresh = solve_refusal()
+    with fixpoint.memoized() as memo:
+        assert solve_refusal() == solve_refusal() == fresh
+    assert memo.hits == 1
+
+
+@exponents.unmetered()
+def test_stream_memo_replays_only_when_its_search_steps_fit(monkeypatch):
+    """At the exact allowance a hit charges the recorded steps. A repeat with no allowance solves fresh."""
+    system = {"x": Mono.of(width=1).max(Mono.of(depth=1))}
+    floor = {("stream", "prop"): ONE}
+    real, solved = fixpoint.least_fixed_point, []
+    with exponents.search_budget(10_000):
+        start = exponents._steps()
+        expected = real(system)
+        steps = exponents._steps() - start
+    assert expected == system and steps > 0
+
+    limit = 2 * steps
+    with exponents.search_budget(limit):
+        exponents._spend(limit)
+        with pytest.raises(exponents.SearchExhausted) as fresh:
+            real(system)
+
+    def tracked(system):
+        solved.append(system)
+        return real(system)
+
+    monkeypatch.setattr(fixpoint, "least_fixed_point", tracked)
+    with fixpoint.memoized() as memo, exponents.search_budget(limit):
+        start = exponents._steps()
+        first = fixpoint._stream_solve(system, floor)
+        assert exponents._steps() - start == steps
+        second = fixpoint._stream_solve(system, floor)
+        assert exponents._steps() - start == limit
+        assert solved == [system]
+        with pytest.raises(exponents.SearchExhausted) as exhausted:
+            fixpoint._stream_solve(system, floor)
+    assert first == second == expected
+    assert type(exhausted.value) is type(fresh.value) and str(exhausted.value) == str(fresh.value)
+    assert solved == [system, system]
+    assert (memo.calls, memo.hits) == (3, 1)
+
+
+def test_stream_memo_accounts_for_solver_context():
+    """Classify every module-level ContextVar in Tensor Engine for exact stream replay."""
+    # The fixed-point solver receives the formed equations and uses scale arithmetic and cell feasibility.
+    audited = {
+        "_parametric_affine._feasibility_cache": "`mutable_lp_state_active` bypasses an enclosing feasibility cache.",
+        "_parametric_affine._work_budget": "`mutable_lp_state_active` bypasses an active LP work budget.",
+        "claims.core._ATTRIBUTION": "`rule_memo._live` bypasses an active claim attribution recorder.",
+        "claims.core._COMPUTED": "The solver evaluates no claims. `Logs` forwards recorded claim computations.",
+        "claims.core._GRADIENT_OF": "The solver calls no backward rules or `read_under`.",
+        "claims.core._READS": "The solver reads no claims. `Logs.replayable` checks the claim-read scope.",
+        "claims.core._REGIMES": "`rule_memo._live` bypasses backward regimes. `Logs` handles change regimes.",
+        "claims.core._SHIFT": "`rule_memo._live` bypasses active claim shifts.",
+        "claims.core._USED": "The solver reads no claims. `Logs` forwards recorded claim uses.",
+        "exchange.exchange_orders": "Alias of `solve.exchange_orders`, used for exchange re-derivations.",
+        "exponents._BUDGET": "`scale_context_key` keys the monomial budget.",
+        "exponents._EXACT": "`scale_context_key` keys exact arithmetic mode.",
+        "exponents._FREE": "`scale_context_key` keys the free axes.",
+        "exponents._FREE_BUDGET": "`scale_context_key` keys the free-axis budget mode.",
+        "exponents._MAX_HOOK": "`rule_memo._live` bypasses an active max hook.",
+        "exponents._MESSAGE": "`scale_context_key` keys message mode.",
+        "exponents._STEPS": "`scale_context_key` keys the budget message. Replay checks and charges the allowance.",
+        "exponents._SWEPT": "`scale_context_key` keys the swept axes.",
+        "fixpoint._BOUNDED": "`_memo_key` keys bounded mode. `_stream_solve` replays the appended notes.",
+        "fixpoint._SOLVES": "`_stream_solve` selects the memo or bypasses it when the scope is absent.",
+        "parametric_explore._work_budget": "Alias of the LP work budget checked by `mutable_lp_state_active`.",
+        "primitives.base._VISIBLE": "The solver walks no producer graph to compute visible keys.",
+        "provenance._CEILINGS": "The solver reads no built shares or their ratio ceilings.",
+        "provenance._memo": "The solver reads no graph provenance or initialization zero set.",
+        "rule_memo._MEMO": "The solver calls no forward or delta rules.",
+        "rule_memo._ONCE": "`_stream_solve` calls its own `OnceMemo` directly. The solver never calls `once`.",
+        "rule_memo._POOL": "The solver does no interning of rule terms or logs through `_pooled`.",
+        "rule_memo._TOKENS": "The solver never calls `token` to intern derivation assumptions.",
+        "solve._PROBE": "The solver opens no crossover probe scopes for rule evaluation.",
+        "solve._branch_requests": "The solver never runs the axis desiderata search that records branch requests.",
+        "solve._formal_axes": "The solver calls no formal build guards or `_proof`.",
+        "solve._gradient_evaluators": "The solver neither evaluates graph gradients nor verifies their certificates.",
+        "solve._row_log": "The solver builds no graph-derived rows or rule logs.",
+        "solve._solve_certificates": "Cell feasibility uses `lp` directly, outside the derivation certificate machinery.",
+        "solve._solve_log": "The solver never calls the logged lexicographic axis solver.",
+        "solve._solve_memo": "The solver never calls the memoized derivation build or axis solver.",
+        "solve.exchange_orders": "The solver does no averaging or selection of exchange orders in `_order_choices`.",
+        "solve.probing": "The solver neither runs `_order_choices` probes nor logs their axis solves.",
+        "torch_ops._chooser": "The solver executes no Torch top-k routing or selection.",
+        "tp.series._WINDOW": "The solver uses scales and exact LPs without computing truncated series.",
+    }
+    prefix = f"{tensor_engine.__name__}."
+    modules = [tensor_engine.__name__, *(info.name for info in walk_packages(tensor_engine.__path__, prefix))]
+    observed = {
+        f"{module}.{name}".removeprefix(prefix)
+        for module in modules
+        for name, value in vars(import_module(module)).items()
+        if isinstance(value, ContextVar)
+    }
+    assert observed == set(audited)
 
 
 def test_retained_attention_gradient_damps_the_first_step_only():

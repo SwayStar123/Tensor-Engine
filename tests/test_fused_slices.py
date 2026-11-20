@@ -15,7 +15,7 @@ import torch.nn.functional as F
 
 import numpy as np
 
-from tests.cached import copied
+from tests.cached import cache, copied
 from tests.slope_null import Mean, lowered, slopes
 from tensor_engine import ADAM, DUAL, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint, parameterize, trace
 from tensor_engine import parts, solve
@@ -101,6 +101,11 @@ def separate_without_output(optimizer):
     return derived(lambda w: Attention(w, "separate", out_proj=False), optimizer)[1]
 
 
+@cache
+def _attention_with_output(slicing, optimizer):
+    return derived(lambda w: Attention(w, slicing), optimizer)[1]
+
+
 @pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON, LION, SHAMPOO, DUAL],
                          ids=["adam", "sgd", "muon", "lion", "shampoo", "dual"])
 @pytest.mark.parametrize("slicing", ["chunk", "unbind"])
@@ -116,7 +121,7 @@ def test_value_slice_without_exchange_is_reported_with_its_separate_rule(slicing
     assert found == {(value, "sigma", "width"): v.sigma.get("width"), (value, "mu", "width"): v.mu.get("width")}
     (issue,) = [issue for issue in fused.issues if "qkv.weight" in getattr(issue, "params", ())]
     assert isinstance(issue, NotMaximal) and value in issue
-    _, exchanged = derived(lambda w: Attention(w, slicing), optimizer)
+    exchanged = _attention_with_output(slicing, optimizer)
     assert not below_maximum(exchanged, sliced(exchanged.graph))
 
 
@@ -915,7 +920,7 @@ def test_a_fused_projection_sizes_its_eps_at_its_smallest_slice(slicing):
     (`solve.size_eps`), as each separate projection's sits at its own smallest reading: neither model states an
     eps-damped onset (the stated sets agree, embedding, head and norms included)."""
     separate = derived(lambda w: Attention(w, "separate", separate_bias=slicing == "unbind"))[1]
-    fused = derived(lambda w: Attention(w, slicing))[1]
+    fused = _attention_with_output(slicing, ADAM)
     assert not any(stated_sets(separate).values()) and not any(stated_sets(fused).values())
     read = [g for scale in GradientScale for g in parts.slice_gradients(fused, scale)[0]["qkv.weight"]]
     assert fused.params["qkv.weight"].eps_gradient == mono_min(read)
@@ -951,6 +956,11 @@ def bottlenecked_halves():
     return g
 
 
+@cache
+def _bottlenecked_derivation(optimizer):
+    return derive_for(bottlenecked_halves(), optimizer)
+
+
 # Clipped declares no row-block share (None): its per-entry eps is read per slice
 @pytest.mark.parametrize("optimizer, per_slice", [(ADAM, True), (Chain(Clipped(ADAM.transform)), True), (MUON, False)],
                          ids=["adam", "clipped-adam", "muon"])
@@ -958,7 +968,7 @@ def test_a_whole_matrix_eps_reads_the_whole_gradient_not_its_slices(optimizer, p
     """A slice's init-scale gradient below the matrix's sizes eps where it is per row block (Adam's): eps sits at or
     below it. Where eps reads the whole matrix (Muon's Frobenius damping) it is sized at the whole gradient's readings,
     which do not fall that far. Neither is stated."""
-    d = derive_for(bottlenecked_halves(), optimizer)
+    d = _bottlenecked_derivation(optimizer)
     low, high = sorted(parts.slice_gradients(d, GradientScale.INIT)[0]["W_ab"], key=lambda g: g.get("width"))
     assert low.strictly_below(high) and low.strictly_below(d.params["W_ab"].grad)
     assert d.params["W_ab"].eps_gradient.le(low) is per_slice
@@ -969,7 +979,7 @@ def test_a_per_entry_eps_reads_each_slices_steps(monkeypatch):
     """The whole parameter's recurrence reads the max over its slices: a per-entry eps also reads each slice's
     gradient at every step of the split graph's recurrence (`parts.slice_steps`). It sits at or below each, and a slice
     step planted below every other reading lowers it there (read, not merely bounded)."""
-    d = derive_for(bottlenecked_halves(), ADAM)
+    d = _bottlenecked_derivation(ADAM)
     steps = parts.slice_steps(d, ADAM)["W_ab"]
     assert steps and all(d.params["W_ab"].eps_gradient.le(g) for g in steps)
     low = d.params["W_ab"].eps_gradient - Mono.of(width=1)

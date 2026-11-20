@@ -23,6 +23,7 @@ from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT
 from tensor_engine.claims.core import DRAW_INDEPENDENT_HISTORY, GRADIENT_INDEPENDENCE, Bounds, History
 from tests.lean_runner import ALLOWED_AXIOMS, LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
+from tests.prebuild import default_derivation_case
 from tools import formalization_map as fm
 from tools.lean_import_closure import reachable_project_modules
 
@@ -569,21 +570,16 @@ _COMPUTED_FOR_MESSAGES = {      # reviewed: a runtime reading only formatted int
 }
 
 
-def test_every_claim_a_derivation_computes_from_is_read_statically():
+def test_every_claim_a_derivation_computes_from_is_read_statically(default_derivation_case):
     """Runtime ground truth for `claim_readers` (static): every claim whose reading (`exponent`, `coef`, `value`,
     `evaluate`: `claims_computed`) the grid's MLP, transformer, MoE, attention and depth graphs evaluate, derived under
     every optimizer and rendered under every gauge and training scale, is a static read, except the reviewed
     message-only readings."""
-    from tensor_engine import derive_for, parameterize
     from tensor_engine.claim_readers import readers
-    from tensor_engine.claims.core import claims_computed
-    from tests.derivation_grid import GRAPHS, OPTIMIZERS, RULE_SETTINGS
-    with claims_computed() as computed:
-        for graph in ("mlp2_relu", "transformer", "moe", "attn_plain", "deep"):
-            for optimizer in OPTIMIZERS.values():
-                d = derive_for(GRAPHS[graph](), optimizer)
-                for gauge, training in RULE_SETTINGS:
-                    parameterize(d, optimizer, gauge, training)
+    from tests.derivation_grid import OPTIMIZERS
+    computed = set().union(*(default_derivation_case(graph, optimizer).computed
+                             for graph in ("mlp2_relu", "transformer", "moe", "attn_plain", "deep")
+                             for optimizer in OPTIMIZERS))
     assert computed - set(readers()) == set(_COMPUTED_FOR_MESSAGES)
 
 

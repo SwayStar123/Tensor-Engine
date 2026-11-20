@@ -11,7 +11,6 @@ not what is measured.
 """
 from __future__ import annotations
 
-import functools
 from fractions import Fraction
 
 import numpy as np
@@ -47,7 +46,7 @@ from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UN
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import NORMALIZED_EPS
-from tests.cached import copied
+from tests.cached import cache, copied
 from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
@@ -176,29 +175,38 @@ def routed() -> Graph:
     return g
 
 
-GRAPH = prenorm_attention_block()
-D = derive(GRAPH)
-SETUPS = {"block": (GRAPH, D, BASE, {}), "stack": (stack(), None, {"in": 16, "d_model": 32, "out": 8}, {"stream": 4}),
-          "copies": (copies(), None, {"in": 16, "d": 16, "copies": 32, "out": 8}, {}),
-          "lookup": (lookup(), None, {"vocab": 4, "ctx": 256, "d": 128, "out": 64}, {}),
-          "reductions": (reductions(), None, {"in": 16, "width": 32, "one": 1, "out": 8}, {}),
-          "pooled": (pooled(), None, {"in": 16, "in_z": 16, "d": 16, "block": 8, "out": 8}, {}),
-          "grouped": (grouped(), None, {"in": 16, "d_model": 32, "heads": 4, "head_dim": 8, "merged": 32, "out": 8},
-                      {}),
-          "mixed": (mixed(), None, {"in": 16, "d": 32, "n": 32, "k": 2, "m": 4, "out": 8}, {}),
-          "sink": (sink_attention(), None, {"in": 16, "d": 32, "heads": 2, "head_dim": 8, "out": 8}, {}),
-          "depth reads": (depth_reads(), None, {"in": 16, "d": 32, "ff": 32, "out": 8}, {"stack": 16}),
-          "routed": (routed(), None, {"in": 16, "d": 32, "experts": 8, "top": 2, "e": 16, "out": 8}, {})}
-SETUPS = {key: (g, d if d is not None else derive(g), base, depth) for key, (g, d, base, depth) in SETUPS.items()}
+SETUPS = {"block": (prenorm_attention_block, BASE, {}),
+          "stack": (stack, {"in": 16, "d_model": 32, "out": 8}, {"stream": 4}),
+          "copies": (copies, {"in": 16, "d": 16, "copies": 32, "out": 8}, {}),
+          "lookup": (lookup, {"vocab": 4, "ctx": 256, "d": 128, "out": 64}, {}),
+          "reductions": (reductions, {"in": 16, "width": 32, "one": 1, "out": 8}, {}),
+          "pooled": (pooled, {"in": 16, "in_z": 16, "d": 16, "block": 8, "out": 8}, {}),
+          "grouped": (grouped, {"in": 16, "d_model": 32, "heads": 4, "head_dim": 8, "merged": 32, "out": 8}, {}),
+          "mixed": (mixed, {"in": 16, "d": 32, "n": 32, "k": 2, "m": 4, "out": 8}, {}),
+          "sink": (sink_attention, {"in": 16, "d": 32, "heads": 2, "head_dim": 8, "out": 8}, {}),
+          "depth reads": (depth_reads, {"in": 16, "d": 32, "ff": 32, "out": 8}, {"stack": 16}),
+          "routed": (routed, {"in": 16, "d": 32, "experts": 8, "top": 2, "e": 16, "out": 8}, {})}
+
+
+@cache
+def _setup(name):
+    build, base, base_depth = SETUPS[name]
+    graph = build()
+    return graph, derive(graph), base, base_depth
+
+
+@cache
+def _setup_rules(name):
+    return parameterize(_setup(name)[1], ADAM)
 
 
 def model_at(width: float, seed: int = 0, setup: str = "block", depth: float = 1.0, axes=None) -> GraphModel:
     """``axes``: the other axes' ratios (groups, compression, granularity)."""
-    graph, d, base, base_depth = SETUPS[setup]
+    graph, d, base, base_depth = _setup(setup)
     torch.manual_seed(seed)
     ratios = {"width": width, "seq": 1.0, "depth": depth, "groups": 1.0, "compression": 1.0, "granularity": 1.0,
               **(axes or {})}
-    return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, ratios, base_depth)).double()
+    return GraphModel(graph, d, _setup_rules(setup), Shape(base, ratios, base_depth)).double()
 
 
 def run(width: float, seq: int, batch: int, seed: int, setup: str, depth: float, axes, reads: tuple[str, ...]):
@@ -208,7 +216,7 @@ def run(width: float, seq: int, batch: int, seed: int, setup: str, depth: float,
     input reads tokens, each id equally often (`UNIFORM_IDS`, its count exact); else every dense input is drawn (``"x"``
     the main one)."""
     model = model_at(width, seed, setup, depth, axes)
-    graph, _, base, _ = SETUPS[setup]
+    graph, base = model.graph, model.shape.base
     inputs = {t.name: torch.randn(batch, seq, model.shape.size(graph, t.dims[0].name), dtype=torch.float64)
               for t in graph.tensors.values() if t.producer is None and t.encoding == "dense"}
     tokens = None if inputs else (torch.randperm(batch * seq) % base["vocab"]).reshape(batch, seq)
@@ -282,7 +290,7 @@ def _mean(model, rec):
 
 
 def _contraction(model, rec):
-    f = model.factor(GRAPH.tensors["scores"].producer)
+    f = model.factor(model.graph.tensors["scores"].producer)
     terms = rec["W_q"][:, :, None] * rec["W_k"][:, None]                   # (B, Tq, Tk, H, d)
     return terms, f * terms.sum(-1), rec["scores"]
 
@@ -612,7 +620,7 @@ SIZES = {"width": [(w, 8, 64, 1.0, {}) for w in WIDTHS], "seq": [(1.0, t, 64, 1.
 
 
 def declared(setup: str, name: str, what: str) -> Accumulation:
-    graph, d, *_ = SETUPS[setup]
+    graph, d, *_ = _setup(setup)
     op = graph.tensors[name].producer
     return next(s for s in of(op).accumulations(op, d) if s.what == what)
 
@@ -697,7 +705,7 @@ def test_every_primitive_states_its_sums():
     for case in TRAINED_GAINS:                       # an unmeasurable gain is one the rule states as a trained reading
         setup, name, *_ = CASES[case]
         assert TRAINED_GAIN_READING in declared(setup, name, case[1]).assumes, case
-    in_setups = {(op.kind, s.what) for graph, d, *_ in SETUPS.values() for op in graph.ops
+    in_setups = {(op.kind, s.what) for graph, d, *_ in map(_setup, SETUPS) for op in graph.ops
                  for s in of(op).accumulations(op, d)}
     cases = {case[:2] for case in CASES}
     assert cases <= in_setups <= cases | {(kind, row[0]) for kind, *_, rows in HAND.values() for row in rows}
@@ -1092,7 +1100,7 @@ def test_declared_lengths_and_gains():
     routed = (BALANCED_EXPOSURE, ROUTED_SELECTION, SPREAD_ROUTING)
 
     def sums(setup, name, graph=None):
-        graph, d = graph if graph is not None else SETUPS[setup][:2]
+        graph, d = graph if graph is not None else _setup(setup)[:2]
         op = graph.tensors[name].producer
         return {s.what: (s.length, s.gain, s.assumes) for s in of(op).accumulations(op, d)}
 
@@ -1164,6 +1172,7 @@ def standard_model(terms) -> float:
     return float((partial.pow(2).mean(0).sum() / partial[:, -1].pow(2).mean()).sqrt())
 
 
+@cache
 def sweep(case, k: int):
     """Seed set ``k`` of ``case`` (`CASES`) over its axis' sizes: (K, the sum's gain, {`KEYS`: relative error, MODEL:
     `standard_model`}) per size. Each run's terms sum to the shipped value (`_sample`), each error is within u sqrt(K),
@@ -1209,7 +1218,7 @@ def test_conformance_terms(case):
                                                                for r in ratios])
 
 
-@functools.cache
+@cache
 def _gated(case, first=0) -> dict:
     """{label: (Mean over SETS seed sets from ``first`` of `sweep`, exponent, competing exponents)} of ``case``'s gated
     slopes: each format's and rounding's error slope minus the standard rounding-error model's on the same terms
@@ -1320,7 +1329,7 @@ def test_trained_depth_gain_is_an_upper_bound():
     seed sets, the slope moves off L / 2 (the difference of the two means is beyond its band) but stays below L (the
     trained mean's band is below it): the reading is an upper bound, not attained at this horizon, so `breaks` is early
     here."""
-    graph, d, *_ = SETUPS["stack"]
+    graph, *_ = _setup("stack")
     assert TRAINED_GAIN_READING in declared("stack", "res", "depth").assumes
     stated = declared("stack", "res", "depth")
     declared_gain, init = float(stated.gain.get("depth")), float(stated.length.get("depth")) / 2
@@ -1357,9 +1366,10 @@ def test_trained_depth_gain_is_an_upper_bound():
 def _fp16_exponents():
     """(error, worst) exponents along the sum's length of fp16 accumulation, as the engine derives them for each
     rounding."""
+    _, d, *_ = _setup("block")
     out = {}
     for rounding in ("nearest", "stochastic"):
-        entry = next(e for e in accumulation_errors(D, FP16, rounding, {("ln", "mean square"): 32})
+        entry = next(e for e in accumulation_errors(d, FP16, rounding, {("ln", "mean square"): 32})
                      if (e.op, e.sum.what) == ("ln", "mean square"))
         out[rounding] = float(entry.error.exponent.get("width")), float(entry.worst.exponent.get("width"))
     return out
@@ -1388,9 +1398,10 @@ def test_adversarial_same_sign_terms(stochastic):
 
 
 def test_records_exponents_assumptions_and_crossings():
+    _, d, *_ = _setup("block")
     base = {("ln", "mean square"): 32, ("W_o", "forward"): 32, ("W_o", "weight gradient"): 512}
-    nearest = {(e.op, e.sum.what): e for e in accumulation_errors(D, BF16, "nearest", base)}
-    stochastic = {(e.op, e.sum.what): e for e in accumulation_errors(D, BF16, "stochastic", base)}
+    nearest = {(e.op, e.sum.what): e for e in accumulation_errors(d, BF16, "nearest", base)}
+    stochastic = {(e.op, e.sum.what): e for e in accumulation_errors(d, BF16, "stochastic", base)}
     square, forward = nearest[("ln", "mean square")], nearest[("W_o", "forward")]
     width = Mono.of(width=1)
     assert (square.error.exponent, square.worst.exponent, square.swamping.exponent) == (width / 2, width, width)
@@ -1415,7 +1426,8 @@ def test_records_exponents_assumptions_and_crossings():
 
 
 def test_unevaluated_swamping_says_why():
-    fixed = {e.sum.what: e for e in accumulation_errors(D, BF16, "nearest", {("unembed", "input gradient"): 64})
+    _, d, *_ = _setup("block")
+    fixed = {e.sum.what: e for e in accumulation_errors(d, BF16, "nearest", {("unembed", "input gradient"): 64})
              if e.op == "unembed"}["input gradient"]
     assert fixed.swamping.base is None and "fixed-size" in fixed.why
 
@@ -1469,8 +1481,9 @@ def test_nearest_error_stays_under_the_rms_bound_at_2048_terms():
 
 def test_cancellation_beyond_independent_is_rejected(monkeypatch):
     width = Mono.of(width=1)
-    op = GRAPH.tensors["ln"].producer
+    graph, d, *_ = _setup("block")
+    op = graph.tensors["ln"].producer
     monkeypatch.setattr(type(of(op)), "accumulations",
                         lambda self, op, d: (Accumulation("mean square", width, width / 4),))
     with pytest.raises(ValueError, match="outside"):
-        accumulation_errors(D, BF16, "nearest")
+        accumulation_errors(d, BF16, "nearest")

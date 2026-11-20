@@ -2,14 +2,16 @@
 quintic and optimizer, and the certificates the graph rules produce (docs/research/adam_clock_rule.md, sixth and
 seventh follow-ups)."""
 import dataclasses
+import json
 import math
+from copy import deepcopy
 
 import mpmath
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import Assumptions, Graph, derive_for, export_rules, parameterize
+from tensor_engine import Assumptions, Graph, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.assumptions import JOINT_CAPTURE_INDEPENDENCE
 from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, Chain, Elementwise, Grafted, Momentum, Orthogonal
 from tensor_engine.capture import (CENTERED_REMAINDER, COTANGENT_MEAN_SHARE, DEPTH_CONE_GEOMETRY,
@@ -964,25 +966,25 @@ def test_marginal_sign_symmetry_does_not_preserve_diffuse_capture():
         assert mean_share.item() == pytest.approx(1 / 160)
 
 
-def test_certificates_reach_the_rules_and_the_export():
-    """Muon capture certificates round-trip through rule export."""
-    import json
-    from tensor_engine import export_rules, load_rules, parameterize
+@pytest.fixture(scope="module")
+def rank_one_export():
     d = derive_for(_block("silu", True, rope=False), RANK_ONE)
     rules = parameterize(d, RANK_ONE)
+    data = json.loads(json.dumps(export_rules(d, rules, optimizer=RANK_ONE, base_sizes={"width": 32})))
+    return d, rules, data
+
+
+def test_certificates_reach_the_rules_and_the_export(rank_one_export):
+    """Muon capture certificates round-trip through rule export."""
+    d, rules, data = rank_one_export
     assert {name for name, rule in rules.items() if rule.capture is not None} == set(d.capture)
     assert rules["W_down"].capture.population.correction == Mono.of(width=1) / 2
-    loaded = load_rules(json.loads(json.dumps(export_rules(d, rules, optimizer=RANK_ONE, base_sizes={"width": 32}))))
+    loaded = load_rules(data)
     assert loaded.rules == rules
 
 
-def test_a_malformed_certificate_is_rejected():
-    from copy import deepcopy
-    import json
-    from tensor_engine import export_rules, load_rules, parameterize
-    d = derive_for(_block("silu", True, rope=False), RANK_ONE)
-    data = json.loads(json.dumps(export_rules(d, parameterize(d, RANK_ONE), optimizer=RANK_ONE,
-                                              base_sizes={"width": 32})))
+def test_a_malformed_certificate_is_rejected(rank_one_export):
+    _, _, data = rank_one_export
     capture = data["parameters"]["W_q"]["capture"]
 
     malformed = deepcopy(data)
@@ -1008,7 +1010,7 @@ def test_a_malformed_certificate_is_rejected():
 
     malformed = deepcopy(data)
     own = malformed["parameters"]["W_q"]["capture"]["own"]
-    own["correction"] = capture["population"]["correction"]
+    own["correction"] = deepcopy(capture["population"]["correction"])
     with pytest.raises(ValueError, match="conditional obligation forbids a correction"):
         load_rules(malformed)
 
