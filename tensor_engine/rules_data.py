@@ -421,15 +421,15 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     used |= {axis for scale, _ in derivation.numeric_scales.values() for axis in scale.axes}
     used |= {axis for factor in derivation.factors.values() for axis in factor.axes}
     sizes = _validate_base_sizes(base_sizes, used)
-    if gauge.unit and base_dims is None:
-        raise ValueError("a unit gauge's base gains need base_dims, the base build's dim sizes")
-    gains = base_gains(derivation.source, base_dims) if gauge.unit else {}
 
     rendered = parameterize(derivation, optimizer, gauge, training, decay_radius)
     if dict(rules) != rendered:
         different = sorted(set(rules) | set(rendered))
         different = [name for name in different if rules.get(name) != rendered.get(name)]
         raise ValueError(f"rules do not match the derivation and rendering options: {different}")
+    if gauge.unit and base_dims is None:
+        raise ValueError("a unit gauge's base gains need base_dims, the base build's dim sizes")
+    gains = base_gains(derivation.source, base_dims) if gauge.unit else {}
     provenance = {name: {coefficient: () for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
     if include_provenance:
