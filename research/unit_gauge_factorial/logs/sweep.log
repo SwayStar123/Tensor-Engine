@@ -50,3 +50,12 @@
 wall 430 s; 0.467 CPU-h spent
 edges MMMM [('MMMM', 'dense_out8', 'high', [-5.0, -4.5])]
 6 jobs on 4 workers; 0.467 CPU-h spent
+     41s 0.477h MMMM dense_out8 h=-5.0 seed=2 val=2.1038289666175842
+     42s 0.487h MMMM dense_out8 h=-5.0 seed=3 val=2.086969017982483
+     43s 0.497h MMMM dense_out8 h=-5.0 seed=1 val=2.107549488544464
+     43s 0.508h MMMM dense_out8 h=-4.5 seed=1 val=2.124979317188263
+     72s 0.516h MMMM dense_out8 h=-4.5 seed=2 val=2.1669514775276184
+     73s 0.524h MMMM dense_out8 h=-4.5 seed=3 val=2.16500985622406
+wall 73 s; 0.524 CPU-h spent
+edges MMMM []
+24 jobs on 4 workers; 0.524 CPU-h spent
