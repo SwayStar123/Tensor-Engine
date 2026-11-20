@@ -412,7 +412,115 @@ theorem hdepth_of_flow {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, S
     (K : ∀ N, Ω N → ℝ) (hK0 : ∀ N ω, 0 ≤ K N ω) (hKF : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, M.InitHolder Lb N ω (K N ω))
     (hKi : ∀ N : ℝ, 1 ≤ N → Integrable (fun ω => (1 + K N ω) ^ 12))
     (hKm : UB (fun N => ∫ ω, (1 + K N ω) ^ 12) 0) : PNHDepth M Lb E := by
-  sorry
+  obtain ⟨Cx0, hX0⟩ := hX
+  let Cx := max Cx0 0
+  have hCx : 0 ≤ Cx := le_max_right _ _
+  have hx (N : ℝ) (ω : Ω N) : ms (d0 N) (M.X0 N ω) ≤ Cx :=
+    (hX0 N ω).trans (le_max_left _ _)
+  obtain ⟨CE, hCE, hgE⟩ := UB.bound0 G.uE.1
+  obtain ⟨CsE, hCsE, hsE⟩ := UB.bound0 G.uE.2.1
+  obtain ⟨CA, hCA, hgA⟩ := UB.bound0 G.uA.1
+  obtain ⟨CtA, hCtA, htA⟩ := UB.bound0 (G.uA.2.2.mono huS0)
+  obtain ⟨CB, hCB, hgB⟩ := UB.bound0 G.uB.1
+  obtain ⟨CsB, hCsB, hsB⟩ := UB.bound0 (G.uB.2.1.mono huS0)
+  obtain ⟨CtB, hCtB, htB⟩ := UB.bound0 (G.uB.2.2.mono huS0)
+  obtain ⟨Ck, hCk, hk'⟩ := UB.bound0 hk
+  obtain ⟨CLU, hCLU, hLU'⟩ := UB.bound0 hLU
+  let D := CA + CtA + CB + CsB + CtB
+  have hD : 0 ≤ D := by
+    dsimp only [D]
+    linarith only [hCA, hCtA, hCB, hCsB, hCtB]
+  let Q := CLU * D
+  have hQ : 0 ≤ Q := mul_nonneg hCLU hD
+  have hE0 : 0 ≤ CE * Cx := mul_nonneg hCE hCx
+  have hS0 : 0 ≤ CsE * Cx := mul_nonneg hCsE hCx
+  let c := 1 + CE * Cx + 9 * (CsE * Cx) + Ck + 276 * Q
+  have hc : 1 ≤ c := by
+    dsimp only [c]
+    linarith only [hE0, hS0, hCk, hQ]
+  let C : ℝ := 9 * Sewing.sewC ^ 2 * (1 + 6 * c) ^ 12
+  have hC : 0 ≤ C := by
+    have hc0 : 0 ≤ c := by linarith only [hc]
+    dsimp only [C]
+    positivity
+  have hpow (N : ℝ) (ω : Ω N) : 0 ≤ (1 + K N ω) ^ 12 :=
+    pow_nonneg (add_nonneg (by norm_num) (hK0 N ω)) 12
+  let R : ℝ → ℝ := fun N => C * (∫ ω, (1 + K N ω) ^ 12)
+  have hR (N : ℝ) : 0 ≤ R N :=
+    mul_nonneg hC (integral_nonneg (hpow N))
+  refine ⟨0, le_rfl, R, hR, UB.const_mul C hC hKm, ?_⟩
+  intro N hN j hj
+  simp only [zero_mul, zero_add]
+  by_cases hj0 : j = 0
+  · subst j
+    have hz : (E N).indicator (fun _ : Ω N => (0 : ℝ)) = fun _ => 0 :=
+      Set.indicator_zero'
+    simpa only [Finset.sum_range_zero, ms_zero', hz, integral_zero, mul_zero] using hR N
+  have hLpos : 0 < Lb N := lt_of_lt_of_le (Nat.pos_of_ne_zero hj0) hj
+  let L : ℝ := (Lb N : ℝ)
+  have hL : 0 ≤ L := Nat.cast_nonneg _
+  have hLU_N : L * (sA N + tA N + sB N + tB N) ≤ CLU := hLU' N hN
+  obtain ⟨hgA0, hsA0, htA0⟩ := G.nA N
+  obtain ⟨hgB0, hsB0, htB0⟩ := G.nB N
+  have hAt : gA N + tA N ≤ D := by
+    dsimp only [D]
+    linarith only [hgA N hN, htA N hN, hCB, hCsB, hCtB]
+  have hA : gA N ≤ D := by linarith only [hAt, htA0]
+  have hB : gB N ≤ D := by
+    dsimp only [D]
+    linarith only [hgB N hN, hCA, hCtA, hCsB, hCtB]
+  have hBt : sB N + tB N ≤ D := by
+    dsimp only [D]
+    linarith only [hsB N hN, htB N hN, hCA, hCtA, hCB]
+  have hprod (x y : ℝ) (hx' : x ≤ sA N + tA N + sB N + tB N)
+      (hy : y ≤ D) (hy0 : 0 ≤ y) : L * x * y ≤ Q :=
+    mul_le_mul ((mul_le_mul_of_nonneg_left hx' hL).trans hLU_N) hy hy0 hCLU
+  have hsA_le : sA N ≤ sA N + tA N + sB N + tB N := by
+    linarith only [htA0, hsB0, htB0]
+  have h1 := hprod (sB N) (gA N)
+    (by linarith only [hsA0, htA0, htB0]) hA hgA0
+  have h2 := hprod (sA N) (sB N + tB N) hsA_le hBt (add_nonneg hsB0 htB0)
+  have h3 := hprod (sA N) (gB N) hsA_le hB hgB0
+  have h4 := hprod (tB N) (gA N + tA N)
+    (by linarith only [hsA0, htA0, hsB0]) hAt (add_nonneg hgA0 htA0)
+  have h5 := hprod (tA N) (gB N)
+    (by linarith only [hsA0, hsB0, htB0]) hB hgB0
+  have hcE : gE N * Cx ≤ c := by
+    dsimp only [c]
+    linarith only [mul_le_mul_of_nonneg_right (hgE N hN) hCx, hS0, hCk, hQ]
+  have hcS : 9 * (sE N * Cx) ≤ c := by
+    dsimp only [c]
+    linarith only [mul_le_mul_of_nonneg_right (hsE N hN) hCx, hE0, hCk, hQ]
+  have hck : M.kres N ^ 2 * L ≤ c := by
+    have hkN : M.kres N ^ 2 * L ≤ Ck := hk' N hN
+    dsimp only [c]
+    linarith only [hkN, hE0, hS0, hQ]
+  have hcU : L * PNNet.esU (gA N) (sA N) (tA N) (gB N) (sB N) (tB N) ≤ c := by
+    dsimp only [c, PNNet.esU, blkU0, blkU1]
+    nlinarith only [h1, h2, h3, h4, h5, hE0, hS0, hCk]
+  have hcG : L * (12 * gB N * tA N) ≤ c := by
+    dsimp only [c]
+    nlinarith only [h5, hQ, hE0, hS0, hCk]
+  let v : Ω N → Fin (n N) → ℝ := fun ω i => ∑ l ∈ range j, M.db N ω l 2 i
+  let f : Ω N → ℝ := (E N).indicator (fun ω => ms (n N) (v ω))
+  change M.kres N ^ 2 * (∫ ω, f ω) ≤ R N
+  have hf (ω : Ω N) : 0 ≤ f ω :=
+    Set.indicator_nonneg (s := E N) (fun u _ => ms_nonneg (n N) (v u)) ω
+  have hpt (ω : Ω N) : M.kres N ^ 2 * f ω ≤ C * (1 + K N ω) ^ 12 := by
+    change M.kres N ^ 2 * (E N).indicator (fun u => ms (n N) (v u)) ω ≤ _
+    by_cases hω : ω ∈ E N
+    · rw [Set.indicator_of_mem hω, ← ms_smul (n N) (M.kres N) (v ω)]
+      exact M.prefix_pt heps hLpos (G.ge N ω hω) (G.gb N ω hω) (hx N ω) hCx
+        hc hcE hcS hck hcU hcG (hK0 N ω) (hKF N hN ω hω) j hj
+    · rw [Set.indicator_of_notMem hω, mul_zero]
+      exact mul_nonneg hC (hpow N ω)
+  calc
+    M.kres N ^ 2 * (∫ ω, f ω) = (∫ ω, M.kres N ^ 2 * f ω) :=
+      (integral_const_mul (M.kres N ^ 2) f).symm
+    _ ≤ (∫ ω, C * (1 + K N ω) ^ 12) :=
+      integral_mono_of_nonneg (ae_of_all _ fun ω => mul_nonneg (sq_nonneg _) (hf ω))
+        ((hKi N hN).const_mul C) (ae_of_all _ hpt)
+    _ = R N := integral_const_mul C (fun ω => (1 + K N ω) ^ 12)
 
 variable {A : Finset String} {r : String → ℝ}
 
