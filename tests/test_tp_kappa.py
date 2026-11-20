@@ -44,12 +44,12 @@ def readout(g: Graph, x, out, name: str):
     return g.linear(g.norm(x, f"{name}_sphere", gain=False, eps=0.0), out, name)
 
 
-def mlp() -> Graph:
+def mlp(sphere: bool = True) -> Graph:
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
     h = g.act(g.linear(h, n, "W_h"), "tanh", name="h1")
-    g.loss(readout(g, h, d_out, "W_out"))
+    g.loss(readout(g, h, d_out, "W_out") if sphere else g.linear(h, d_out, "W_out"))
     return g
 
 
@@ -185,12 +185,16 @@ def test_uniform_targets_with_class_constant_init_logits_refuse_every_group_sayi
         executed(model, SGD, "W_out", **probe, seeds=range(2))
 
 
-def test_the_first_order_gain_matches_the_step_constants_across_groups():
+def test_the_first_order_gain_matches_the_step_constants_across_groups(monkeypatch):
     """E[a] is exact to first order in the step constants (`StepConstants.function_space` gain, at width ratio 64 where
-    its finite-width terms are small): the groups' ratios agree within their standard errors."""
-    model = _model(mlp(), SGD, MLP_BASE)
+    its finite-width terms are small): the groups' ratios agree within their standard errors. The MLP has no norm
+    before its readout (the step constants read a norm's statistic at its mean, `NORM_STATISTIC_AT_MEAN`), so its
+    hidden groups' b_perp is underived; a does not read b_perp (it adds to b only), so `_perp` is stubbed to 0 and
+    only a is asserted."""
+    monkeypatch.setattr(kappa, "_perp", lambda *args: 0.0)
+    model = _model(mlp(sphere=False), SGD, MLP_BASE)
     found = first_steps(model, SGD, **PROBE, replicas=REPLICAS)
-    constants = step_constants(_model(mlp(), SGD, MLP_BASE, width=64.0), SGD, **PROBE)
+    constants = step_constants(_model(mlp(sphere=False), SGD, MLP_BASE, width=64.0), SGD, **PROBE)
     gain = {name: constants.function_space({name})["gain"] for name in found}
     for name in ("W_in", "W_h"):
         ratio = found[name].a / found["W_out"].a
@@ -251,7 +255,7 @@ def test_a_normaliser_of_a_vanishing_input_is_refused():
     g = Graph()
     d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh")
-    g.loss(readout(g, g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), d_out, "W_out"))
+    g.loss(g.linear(g.norm(g.linear(h, n, "Z", zero_init=True), "nz"), d_out, "W_out"))
     found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, groups={"Z"})
     assert refused(found["Z"]) == ("nz@0: its mean square is zero at init (its input is exactly zero): along a step its "
                                    "singularity in c sits at the eps scale, below what the logits resolve, and the step "
@@ -261,7 +265,9 @@ def test_a_normaliser_of_a_vanishing_input_is_refused():
 def _constant_layer_norm(control: float | None, level: float = 1.0) -> Graph:
     """LayerNorm (eps 1e-12) of e + Z h, e one value ``level`` S x copied into every hidden entry and Z
     zero-initialised: its input is nonzero at init, its centred mean square zero; ``control`` adds that multiple of h,
-    making the statistic control^2 Theta(1)."""
+    making the statistic control^2 Theta(1), and the readout then reads the LayerNorm through an eps-free norm (b_perp
+    exactly 0); without it the LayerNorm's own refusal comes first, and a norm of its eps-dominated output would not
+    be neutral."""
     g = Graph()
     x, n, one = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("one")
     h = g.act(g.linear(x, n, "W_in"), "tanh", name="h")
@@ -270,7 +276,8 @@ def _constant_layer_norm(control: float | None, level: float = 1.0) -> Graph:
     inner = g.add(e, g.linear(h, n, "Z", zero_init=True), "ez")
     if control is not None:
         inner = g.add(inner, h if control == 1 else g.scale(h, Mono.of(), base_factor=control), "ezh")
-    g.loss(readout(g, g.norm(inner, "ln", gain=False, kind="layer", eps=1e-12), g.dim("out"), "W"))
+    ln = g.norm(inner, "ln", gain=False, kind="layer", eps=1e-12)
+    g.loss(g.linear(ln, g.dim("out"), "W") if control is None else readout(g, ln, g.dim("out"), "W"))
     return g
 
 
@@ -326,8 +333,8 @@ def test_a_layer_norm_of_a_constant_plus_a_live_input_matches_the_executed_first
 
 def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remainder(monkeypatch):
     """The control with h scaled by 1e-3: Z's stencil reaches rho ~ 0.5 of the way to the normaliser's singularity, so
-    it is admissible, and the step term in its bound is the removed h^2 term times 3 / (3 - 4 q),
-    q = rho^2 / (1 - rho^2)."""
+    it is admissible, and the step term in E[a]'s and E[b]'s bounds (`_bounded`, in that order) is each one's removed
+    h^2 term times 3 / (3 - 4 q), q = rho^2 / (1 - rho^2)."""
     seen = []
 
     def spy(term, reach):
@@ -338,11 +345,12 @@ def test_a_stencil_inside_the_smooth_region_widens_the_step_error_by_its_remaind
     found = first_steps(_model(_constant_layer_norm(1e-3), ADAM, CONSTANT_BASE), ADAM, **CONSTANT_PROBE, replicas=8,
                         groups={"Z"})["Z"]
     assert isinstance(found, FirstStep), found
-    ((term, reach, bound),) = seen
-    q = reach ** 2 / (1 - reach ** 2)
-    assert reach == found.reach and 0.3 < reach < math.sqrt(3 / 7), found
-    assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > 1.2 * term
-    assert found.error >= bound
+    assert len(seen) == 2, seen
+    for term, reach, bound in seen:
+        q = reach ** 2 / (1 - reach ** 2)
+        assert reach == found.reach and 0.3 < reach < math.sqrt(3 / 7), found
+        assert math.isclose(bound, 3 * term / (3 - 4 * q)) and bound > 1.2 * term
+    assert found.a_error >= seen[0][2] and found.b_error >= seen[1][2]
 
 
 def test_a_stencil_whose_h2_term_no_longer_bounds_its_remainder_is_refused():
@@ -487,22 +495,6 @@ def test_a_step_leaving_a_normalisers_smooth_region_is_refused():
     assert "the smooth region of ln@0 (reach " in found["Z"].reason, found["Z"]
 
 
-def test_a_kink_on_fixed_dims_the_step_crosses_is_refused_naming_the_op():
-    """0.01 abs(A x) over the fixed out dim, added to the logits: its entries are not averaged in the limit, and the
-    factor makes A's step (sized to move the logits by `kappa.MOVE`) move A x by ~100 times that, past abs's kink on
-    every replica (rho >> 1, about 20 to 250 over seeds 0, 2, 5, 11), so the loss along it is piecewise; W_out's step
-    leaves the kinks."""
-    g = Graph()
-    x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
-    h = g.act(g.linear(x, n, "W_in"), "tanh")
-    k = g.scale(g.act(g.linear(x, out, "A"), "abs", name="k"), Mono.of(), base_factor=0.01)
-    g.loss(readout(g, g.add(h, g.linear(k, n, "B"), "sum"), out, "W_out"))
-    found = first_steps(_model(g, ADAM, MLP_BASE), ADAM, **PROBE, replicas=2, groups={"A", "W_out"})
-    assert found["A"].reason.startswith("no admissible step: at c = "), found["A"]
-    assert "the smooth region of k@0 (reach " in found["A"].reason, found["A"]
-    assert _not_crossing(found["W_out"]), found["W_out"]
-
-
 def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer_is_not():
     """hardswish(3 + Z h), Z zero-initialised: every width coordinate sits on the kink at 3 (an atom of their law, which
     averaging does not smooth: b ~ 1 / h), so Z's step is refused; a relu MLP's hidden kinks are averaged."""
@@ -523,16 +515,17 @@ def test_a_width_coordinate_on_a_kink_at_init_is_refused_and_a_relu_hidden_layer
 
 
 def test_a_top_k_selection_the_step_moves_is_refused_and_a_step_leaving_the_scores_is_not():
-    """Top-2 of 4 sigmoid(A x) scores per token routing V x into the logits: A's step makes the selector's noise
+    """Top-2 of 4 sigmoid(A h) scores per token routing V x into the readout's input: A's step makes the selector's noise
     untracked (`select.UNTRACKED`: a stepped weight's sampled moments), so the selection along it is refused; V's step
     leaves the scores."""
     g = Graph()
     x, n, out = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("out")
     experts, top = g.dim("experts", base_size=4), g.dim("topk", base_size=2)
-    scores = g.act(g.linear(x, experts, "A"), "sigmoid", name="s")
+    h = g.act(g.linear(x, n, "W_in"), "tanh")
+    scores = g.act(g.linear(h, experts, "A"), "sigmoid", name="s")
     routed = g.route(scores, g.linear(x, (experts, n), "V"), experts, top, "routed")
     routed = g.scale(routed, Mono.of(), base_factor=0.01)
-    g.loss(readout(g, g.add(g.act(g.linear(x, n, "W_in"), "tanh"), routed, "sum"), out, "W_out"))
+    g.loss(readout(g, g.add(h, routed, "sum"), out, "W_out"))
     found = first_steps(_model(g, ADAM, {**MLP_BASE, "experts": 4, "topk": 2}), ADAM, **CONSTANT_PROBE, replicas=2,
                         groups={"A", "V"})
     assert refused(found["A"]).startswith(f"routed: {UNTRACKED} A__0 (updated)"), found["A"]

@@ -55,7 +55,7 @@ def probe(k: int) -> dict:
 
 def engine(m: GraphModel, group: str, k: int) -> list[tuple[float, float, int]]:
     """Per replica (E[b] Richardson-extrapolated in the step, its b_perp, the step's distinct targets D, the measured
-    d^2/dc^2 (||z||^2 / n) at h and h / 2)."""
+    d^2/dc^2 (||z||^2 / n) at h and h / 2, the step h)."""
     rules = {name: r if name == group else replace(r, lr=None) for name, r in m.rules.items()}
     data, out, step = probe(k)["data"], [], None
     for seed in range(REPLICAS):
@@ -66,7 +66,8 @@ def engine(m: GraphModel, group: str, k: int) -> list[tuple[float, float, int]]:
         classes = kappa._classes(torch.tensor(data.targets), batches[0][1], BATCH * SEQ, False, torch.Generator())
         perp = kappa._perp(m, group, m.graph.tensors[m.graph.loss_inputs[0].name].producer, classes)
         b = (4 * replica.row[3] - replica.row[1]) / 3
-        out.append((b, perp * (4 * replica.radial[1] - replica.radial[0]) / 3, len(classes.labels), replica.radial))
+        out.append((b, perp * (4 * replica.radial[1] - replica.radial[0]) / 3, len(classes.labels), replica.radial,
+                    replica.step))
     return out
 
 
@@ -84,7 +85,7 @@ def test_the_norm_gains_b_perp_is_its_closed_form_and_brackets_the_executed_b(k)
     op = m.graph.tensors[m.graph.loss_inputs[0].name].producer
     sigma2, eta = WIDTH ** 2 * m.weight_std(op) ** 2, m.rules["norm"].lr.value(m.shape.ratios)
     rows = engine(m, "norm", k)
-    for _, perp, d, radial in rows:
+    for _, perp, d, radial, _ in rows:
         # Adam's first step is g / (|g| + eps): sign to its eps share eps / |g| (~1e-9 here)
         assert radial == pytest.approx((2 * eta ** 2,) * 2, rel=1e-6)
         assert perp == pytest.approx((k - 1 - d) * sigma2 * eta ** 2 / (k * WIDTH), rel=1e-6)
@@ -102,14 +103,16 @@ def test_the_norm_gains_b_perp_is_its_closed_form_and_brackets_the_executed_b(k)
 @pytest.mark.parametrize("group", ["W", "out"])
 def test_a_group_behind_the_norm_or_the_readout_itself_has_no_b_perp(group, k):
     """W (z on the norm's sphere) and out (z fixed): b_perp is 0 on every replica, and the measured d^2 (||z||^2 / n)
-    along the line is rounding (below 1e-12 of the gain step's 2 eta^2). At K = 64 W's engine E[b]
+    along the line is float64 rounding: a second difference at step c of three evaluations of ||z||^2 / n = 1, each
+    within a few ulps, is at most 16 eps / c^2 (measured: 4 eps / c^2 at most). At K = 64 W's engine E[b]
     matches the executed one within Z standard errors (at K = 512 its E[b] is within noise of 0, where `executed`
     refuses some seed sets; out's executed b carries a finite-n excess that closes with width, findings 2026-11-19,
     so only their zero terms are asserted)."""
     m = model(k)
     rows = engine(m, group, k)
-    scale = 2 * m.rules["norm"].lr.value(m.shape.ratios) ** 2
-    assert all(perp == 0 and max(map(abs, radial)) < 1e-12 * scale for _, perp, _, radial in rows)
+    eps = torch.finfo(torch.float64).eps
+    for _, perp, _, radial, h in rows:
+        assert perp == 0 and all(abs(q) <= 16 * eps / c ** 2 for q, c in zip(radial, (h, h / 2))), (radial, h)
     if group == "W" and k == 64:
         found = kappa.executed(m, ADAM, group, **probe(k), seeds=range(SEEDS))
         b, b_se = mean_se([r[0] for r in rows])
