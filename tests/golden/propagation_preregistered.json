@@ -10832,8 +10832,7 @@
   "moe_granularity/muon": {
    "engine": {
     "issues": [
-     "coefficients not derived: route routed: the parameters upstream of its scores W_router (flat), embed (flat) have an update with no coherent / own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init reading on member-private values, else the aligned sum over the selected members) is neither derived nor a bound for it; under Muon the router-only change measures above it (findings 2026-10-31, 2026-11-10, 2026-11-11, todo P0.10.2)",
-     "W_router's init is held at n^-1, the product of its per-axis rules (W_router: every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"
+     "W_router's init is held at n^-1, the product of its per-axis rules (W_router: every sigma over (experts, granularity, width): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units)): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"
     ],
     "params": {
      "W_down": [
@@ -10846,7 +10845,7 @@
      ],
      "W_router": [
       "n^-1",
-      "min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))"
+      "min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1)"
      ],
      "W_shared_down": [
       "n^(-1/2)",
@@ -10895,7 +10894,7 @@
       "grad": "experts^(-1/2) granularity^-1",
       "input": "ln",
       "input_delta": "1",
-      "mu": "min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2))",
+      "mu": "min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1)",
       "output_delta": "1",
       "param": "W_router",
       "sigma": "n^-1"
