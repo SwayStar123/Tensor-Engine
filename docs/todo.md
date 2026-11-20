@@ -748,7 +748,11 @@ gate term on one event over depths, and an L⁻¹ check for depth_push (`grown r
 (findings 2026-11-19): SOAP's noisy full-rank regime (Adam in a fixed rotation) as a derived reading; the spectrum of
 sgn(zᵀDw) for geometric lags, which would place AdaMuon's flat-window crossover; Lean: the k = 2 kernel identity in
 Abel form, SOAP's step one at any rank, the stale-basis algebra, the kernel lower bound, its spectrum at ℓ = 1 and
-k = 2.
+k = 2. Break-it on #352 (2026-11-20): AdaMuon's fixed-count rows (k >= 2, or momentum; also a count capped by distinct
+inputs) carry rank-one exponents with `SIGN_TERM_COUNT`'s flat window stated but recorded as no step-one crossover;
+Shampoo at e_left + e_right = 1/2 has no roundoff control on a rank-deficient or float32 gradient; the roundoff floor's
+crossover reads eps / s_typ, not eps / ||G||_op (they differ off a flat spectrum); blocked SOAP's floor reads the whole
+fans (over-stated); AdaMuon "auto" refuses a count growing below the fans (was "full").
 
 Nonlinear lr transfer, HDiT merge / split and four-axis transfer, the CNN lr grid, Proposition 4, unbriefed moonshot
 follow-ups. → `research/open_questions.md`

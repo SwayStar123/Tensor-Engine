@@ -475,10 +475,10 @@ class SignOrthogonal(Orthogonal):
     damped quantity ||Sign(M)||_F = sqrt(fan_in fan_out) does not depend on the gradient (degree 0, never damped by
     it). Rank: Sign(M) of a rank-one M is the sign outer product (`SIGN_RANK_ONE_STEP`); of a fixed count of terms its
     stable rank stays Theta(1) (`SIGN_TERM_COUNT`), so "auto" resolves to the gradient's reading (`calculus.read_rank`)
-    alone: "full", "one" (one term, no momentum) or a fixed count (an `ExactRank` of exponent 0, at the rank-one cap),
-    whose crossings past step one are unknown but for one term without momentum; a growing rank cap R is refused (Sign
-    does not keep it). Its rows leave M's row space: its capture certificate has only the flat saturated
-    branch (`capture.py`). Not a variant on its own (`ADAMUON`)."""
+    alone: "full", "one" (one term, no momentum) or a read fixed count (an `ExactRank` of exponent 0, at the rank-one
+    cap), whose crossings past step one are unknown but for one term without momentum; a growing rank cap R is refused
+    (Sign does not keep it). Its rows leave M's row space: at rank "full" its capture certificate has only the flat
+    saturated branch (`capture.py`). Not a variant on its own (`ADAMUON`)."""
     spectral = False                # Sign(M) mixes M's singular directions
     keeps_row_space = False         # Newton-Schulz's input is Sign(M)
     step_form = None
@@ -488,9 +488,10 @@ class SignOrthogonal(Orthogonal):
 
     def __post_init__(self):
         super().__post_init__()
-        if self.rank not in ("one", "full", "auto", ExactRank(ONE)):
-            raise ValueError(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full', 'auto' "
-                             "or a fixed count (ExactRank(ONE))")
+        fixed = isinstance(self.rank, ExactRank) and self.rank.read and self.rank.r == ONE     # a read fixed count
+        if self.rank not in ("one", "full", "auto") and not fixed:
+            raise ValueError(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full' or "
+                             "'auto'")
 
     @classmethod
     def variants(cls):

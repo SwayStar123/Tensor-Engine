@@ -427,7 +427,7 @@ def test_a_measurement_past_step_one_is_bounded_by_the_lifted_crossing_only_ther
 
 
 def test_a_graft_carries_both_parts_crossings():
-    """Sign(M)'s direction reads no crossing; the graft keeps its Muon norm's."""
+    """The graft keeps its Muon norm's crossings."""
     geometry = param_geometry(_graph(MANY, ONE))["W"]
     graft = Grafted(Orthogonal(rank="auto"), SignOrthogonal(rank="auto"))
     assert graft.rank_reading(geometry).crossings == _read(geometry, graft).crossings != ()

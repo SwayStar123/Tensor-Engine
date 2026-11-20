@@ -570,8 +570,8 @@ def test_post_moment_shared_eps_exceeds_neither_damped_quantity(inner):
 def test_sign_muon_reads_its_rank_off_the_gradient_alone():
     """B (`SIGN_TERM_COUNT`): Sign(M) of a fixed count of terms keeps a Theta(1) stable rank, so "auto" is the
     gradient's reading, with or without momentum, one use or four; "full" rests on `FULL_RANK_GRADIENT`, which declared
-    counts read (`declared_rank`); a fixed count above one term (or with momentum) is an `ExactRank` of exponent 0 at
-    the rank-one cap, resting on `SIGN_TERM_COUNT` alone; past step one the reading's crossings are unknown but for one
+    counts read (`declared_rank`); a read fixed count above one term (or with momentum) is an `ExactRank` of exponent 0
+    at the rank-one cap, resting on `SIGN_TERM_COUNT` alone (a declared one is refused: no count checks it); past step one the reading's crossings are unknown but for one
     term without momentum; a growing count below the fans is refused."""
     one, several = (param_geometry(counted(mlp(), uses))["W_h1"] for uses in (1, 4))
     assert SignOrthogonal(rank="auto", momentum=0.0).resolved(one).rank == "one"
@@ -583,8 +583,7 @@ def test_sign_muon_reads_its_rank_off_the_gradient_alone():
         assert any(crossing.ratio is None and regime == "past step one" for crossing, _, regime in bounds)
     adamuon = ADAMUON.transform_for(counted(mlp(), 4).params["W_h1"], several).inner.inner
     assert (adamuon.rank, adamuon.cap, adamuon.structure) == (ExactRank(ONE), ONE, Structure.ALIGNED)
-    fixed = SignOrthogonal(rank=ExactRank(ONE)).assumes
-    assert SIGN_TERM_COUNT in fixed and not {RANK_ONE_GRADIENT, FULL_RANK_GRADIENT} & set(fixed)
+    assert SIGN_TERM_COUNT in adamuon.assumes and not {RANK_ONE_GRADIENT, FULL_RANK_GRADIENT} & set(adamuon.assumes)
     assert {FULL_RANK_GRADIENT, SIGN_TERM_COUNT, SIGN_SHARED_INPUT} <= set(SignOrthogonal().assumes)
     rank_one = SignOrthogonal(rank="one").assumes
     assert {SIGN_RANK_ONE_STEP, SIGN_TERM_COUNT, RANK_ONE_GRADIENT} <= set(rank_one)
@@ -592,8 +591,9 @@ def test_sign_muon_reads_its_rank_off_the_gradient_alone():
     growing = param_geometry(counted(mlp(uses=Mono.of(width=F(1, 2)))))["W_h1"]
     with pytest.raises(DerivationError, match="keeps no rank cap"):
         SignOrthogonal(rank="auto").resolved(growing)
-    with pytest.raises(ValueError, match=r"Sign\(M\) keeps no rank cap"):
-        SignOrthogonal(rank=ExactRank(Mono.of(width=F(1, 2))))
+    for declared in (ExactRank(ONE), ExactRank(Mono.of(width=F(1, 2)))):     # only a read fixed count is checked
+        with pytest.raises(ValueError, match=r"Sign\(M\) keeps no rank cap"):
+            SignOrthogonal(rank=declared)
 
 
 SIGN_MUON = ADAMUON.transform.inner.inner       # the executed AdaMuon's Newton-Schulz of Sign(M)
