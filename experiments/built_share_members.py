@@ -29,7 +29,7 @@ from tensor_engine.primitives import of
 from tensor_engine.rules import built_share, propagation_gain
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import BASE_EPS, _classes, _inputs, _mean_loss, _ratios, at_measurement
+from tensor_engine.validate import BASE_EPS, _classes, _inputs, _ratios, at_measurement, mean_loss
 
 BATCH, SEQ = 4, 16
 
@@ -124,7 +124,7 @@ def run(graph, base: dict, name: str, axis: str, optimizer, ratios, steps, seeds
                 for _ in range(T - done):
                     opt.zero_grad()
                     logits, _ = model(None, inputs=inputs)
-                    _mean_loss(graph, logits, targets, BATCH).backward()
+                    mean_loss(graph, logits, targets, BATCH).backward()
                     opt.step()
                 done = T
                 with torch.no_grad():
