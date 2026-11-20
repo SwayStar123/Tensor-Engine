@@ -161,3 +161,11 @@
 {"job": {"cell": "dense_code", "m": 0.5, "D": 0.006, "k": -2, "seed": 2}, "loss": 2.082606474558512}
 {"job": {"cell": "dense_code", "m": 16, "D": 0.006, "k": -2, "seed": 0}, "loss": 2.034095992644628}
 {"job": {"cell": "dense_code", "m": 2, "D": 0.006, "k": -2, "seed": 1}, "loss": 2.064846783876419}
+{"job": {"cell": "gdn_code", "lam": true, "D": 0.033941125497, "k": 3, "seed": 2}, "loss": 1.9172235528628032}
+{"job": {"cell": "gdn_prose", "lam": true, "D": 0.024, "k": 3, "seed": 0}, "loss": 2.333076258500417}
+{"job": {"cell": "gdn_prose", "m": 0.5, "D": 0.024, "k": 3, "seed": 1}, "loss": 2.4500813484191895}
+{"job": {"cell": "gdn_prose", "m": 16, "D": 0.024, "k": 3, "seed": 2}, "loss": 2.311532815297445}
+{"job": {"cell": "gdn_prose", "m": 32, "planted": 0.0625, "D": 0.024, "k": 3, "seed": 0}, "loss": 2.3926063179969788}
+{"job": {"cell": "gdn_prose", "m": 8, "D": 0.024, "k": 3, "seed": 1}, "loss": 2.339118937651316}
+{"job": {"cell": "gdn_prose", "m": 8, "planted": 0.0625, "D": 0.024, "k": 3, "seed": 2}, "loss": 2.345702290534973}
+{"job": {"cell": "gdn_prose", "lam": true, "D": 0.033941125497, "k": 4, "seed": 2}, "loss": 2.3378937443097434}
