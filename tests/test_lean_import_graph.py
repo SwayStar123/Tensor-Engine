@@ -14,10 +14,11 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # (`Proofs/TrainedDeep/Flow.lean`, a reader of the executed norm): 29473 / 29482 (Rules.Model), 32053 / 32062
 # (Rules.Forward), 32774 / 32783 (Rules.Delta), 2494 / 2494 (Rules.Backward), 44462 / 45045 (Ops.Norm); a generated
 # claim file's at most 22567 / 23150 (Generated.Norm). With PNInitHolder at Gaussian init (`TrainedDeep/Init*`,
-# `GaussShift`, `BallHolder`, `Witness7`): 47845 (Ops.Norm), 25734 (Generated.Norm); the others within budget.
+# `GaussShift`, `BallHolder`, `Witness7`): 47845 (Ops.Norm), 25734 (Generated.Norm); with HORTH at Gaussian init
+# (`HorthGauss`): 48166, 26055; the others within budget.
 BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 33000,
-           "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 48000}
-GENERATED_BUDGET = 26000
+           "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 49000}
+GENERATED_BUDGET = 27000
 
 
 def test_transitive_reverse_dependents(tmp_path: Path):
