@@ -1049,7 +1049,7 @@ class Traced:
                           seq_len: int | None = None, init_law: InitLaw | str = InitLaw.GAUSSIAN) -> list:
         """Apply gauge multipliers to every parameter use and derived ``free`` module factors (``scale``: the one the
         model is built at); a unit gauge's rules need the ``derivation``, the ``seq_len`` its op constants are
-        computed at and `init_`'s ``init_law`` (`parameter_multipliers`).
+        computed at and the ``init_law`` given to `init_` (not checked: another law's own-row constants differ).
 
         Parameterizations retain the unscaled parameter as the optimizer's leaf, so autograd includes the
         multiplier in both the forward pass and its gradient. Registering each named use also handles tied weights.

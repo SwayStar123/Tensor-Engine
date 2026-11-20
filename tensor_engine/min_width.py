@@ -95,8 +95,8 @@ def min_widths(model, factor: float, delta: float, inputs: Mapping[str, Sequence
 def min_widths_module(traced, scale: Mapping[str, float], factor: float, delta: float, rules, derivation=None,
                       inputs: Mapping[str, Sequence[float]] | None = None):
     """`min_widths` for a traced module (`frontend.trace`) at ``scale``: on the engine-init `GraphModel` of its graph
-    with ``rules`` (and ``derivation``, for derived factors) and the base init std the trace recorded (unit scaling's
-    for a unit gauge's rules: `Traced.engine_model`). A parameter the module keeps at its own init (`Traced.kept_init`)
+    with ``rules`` (and ``derivation``, for derived factors) and the base init std the trace recorded (a unit gauge's
+    rules are refused: `Traced.engine_model` needs their sequence length). A parameter the module keeps at its own init (`Traced.kept_init`)
     is not a Gaussian draw: its ops are outside."""
     return min_widths(traced.engine_model(scale, rules, derivation), factor, delta, inputs,
                       fixed_init=traced.kept_init())
