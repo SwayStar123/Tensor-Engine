@@ -1097,6 +1097,24 @@ def test_a_built_sweep_past_its_search_budget_is_read_at_the_bound(monkeypatch):
     assert all(provenance.capped_share(d.graph, use, why) in d.joint_optimality_unchecked for use in d.capped_shares)
 
 
+def test_a_w0_only_whole_past_the_scale_cap_reads_every_use_at_the_bound(monkeypatch):
+    """Where the shares' W0-only whole (`built_parts`' backward at grown-free scales) outgrows the scale cap, no use has
+    a whole to read its share over: each is recorded capped and read as the whole change built, never silently."""
+    import sys
+    backward = solve._backward
+
+    def refused(graph, acts, scales, *args):
+        if sys._getframe(1).f_code.co_name == "built_parts" and all(s.grown is None for s in scales.values()):
+            raise ScaleTooComplex("the test's cap")
+        return backward(graph, acts, scales, *args)
+
+    monkeypatch.setattr(solve, "_backward", refused)
+    d = derive_for(M.hourglass(), ADAM)
+    assert set(d.capped_shares) == {"merge", "split", "W_out"}
+    assert all(why.startswith("the share's W0-only whole") for why in d.capped_shares.values())
+    assert d.assumptions.propagation == Propagation()
+
+
 @pytest.mark.parametrize("model", ["hourglass", "two_stage_stack"])
 def test_a_search_budget_refuses_a_built_sweep_alike_cold_memo_warm_and_with_no_memo(monkeypatch, model):
     """A built sweep's step budget charges the computation's own steps (`Logs.steps` on a replay, nothing for a memo
