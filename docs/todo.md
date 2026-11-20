@@ -357,11 +357,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   row (−0.46; −0.32 at a 10× router lr) is explained, not recorded (findings 2026-11-15, O9). The product's
   correlation ρ is derived at P = 1, P > 1 open (O9); on unnormalised routes the coefficients reading it (W_down's
   lr) are conservative, not maximal, where ρ k << 1.
-- **Built shares in absolute sizes.** Carry each use's built size h in `Propagation` instead of its share: the use
-  map max(a + c, b + h) has the finite fixed point c* = max(c0, b + beta0) for a stream led by its coherent built
-  term, where shares have none, and `BuiltPart.share`'s subtraction goes (gpt-6-pro P65 section 4.2). With it, read a
-  built part's own built part at min(h, d), the least monotone majorant of the same-share reading (section 5.1): the
-  premise `provenance.NESTED_SHARE` is then not needed. Both change the rule language's `share` and its Lean.
+- **A share's whole where the grown part is attained.** `provenance.built_parts` reads a share over the whole's
+  W0-only backward, an upper bound where the trained gradient's grown part is attained (`GROWN_WHOLE_READ`): read the
+  trained whole there (certified attainment, `GROWN_MAP_ATTAINMENT`), keep the W0-only one elsewhere; the seed W0^T g
+  reads the trained g at its output alike.
+- **Built shares through saturating ops.** A built evaluation propagates a part's absolute size through every op, so
+  a saturating or square-root rule lifts it to the whole: `route`'s top-k flips (RMS ∝ √ score change; the flipped
+  values are independent of a later contraction's W) and a norm clipped at 1 (it keeps a part's ratio to the whole, not
+  its size). Derive a part's rule through such ops (findings 2026-11-19); with it, check the hybrid demo's and Kimi K3's
+  experts and the per-head KDA q.
+- **Formalise the built part of a part.** min(h, d) bounds the part of a sub-change built through W^T only where the
+  parts' built components do not cancel (`assumptions.built_part_of_a_part`, gpt-6-pro P65 section 5.1, whose text is
+  not in the repo). The Lean linear-rule theorems take `∀ d, shareOf … d` hypotheses, discharged only for unlisted
+  uses read whole, not the nested min(h, d) reading; quantify over the changes given instead.
 - **Bounded built shares, executed.** Check `built shares bounded` through the shipped ops (`validate.measure` on
   jumping_stream raises KeyError 'stream' for a hand-written stream graph) and find a real graph just outside the guard
   (a no-threshold or non-monotone built stream) for a negative control.

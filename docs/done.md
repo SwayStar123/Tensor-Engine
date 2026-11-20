@@ -1,4 +1,6 @@
 # Done
+- **Built shares over the W0-only whole (#325 without its seed, 2026-11-20).** A share's whole is at most its
+  W0-only backward (a noted upper bound); #325's member seed dropped (with #353 it under-read); private_members in the grid.
 - **Polar router rows (V4.1 router lead, 2026-11-19).** A flat update on a route's router use is read on the selected
   members at sqrt(N / k) times its all-row gain (`SELECTED_RMS`, Lean), so Muon / Dual / V4.1's own optimizer no longer
   refuse a router whose use carries the selection, nor flat parameters upstream of it; a flat use whose logits have
@@ -12,10 +14,6 @@
 - **Built shares in absolute sizes (2026-11-19).** `Propagation` carries each use's built size; a nested part is read
   at min(h, d), ascended from nothing built at fixed scales (P65 4.2, 5.1); the nested-share premise weakens to
   non-cancellation (`built part of a part`); no grid rule moves; the deep-stream whole share traced to saturating ops (findings 2026-11-19).
-- **Built shares per member (2026-11-18).** A stacked weight's built part is seeded by one member's own rows
-  (`RuleSet.member_backward`, Lean-checked); a share's whole is read at most its W0-only backward; stacked and fused
-  projections agree; moe experts lose granularity^-1/4; executed in `experiments/built_share_members.py` (findings
-  2026-11-18).
 - **Copy sums derived (#208, 2026-11-15).** `provenance.copy_sums`: copies nothing separates sum coherently at either
   scale (`init_coherent`); weight-separated ones a readout reads are a CLT sum under `uncorrelated copy gradients`;
   others read coherent as a stated upper bound, or (broadcast parameters) with their mean. The copy-sum statement is read off the rule's `Under` (`summed_stated` removed).
