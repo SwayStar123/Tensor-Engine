@@ -29,8 +29,9 @@ RUN_DEPTH_COHERENCE = Stated(
     "run depth coherence",
     "On the target run, at its tuning horizon T, the blocks' accumulated writes U_l (each depth unit's whole write, "
     "init writes included, in the stream metric before the final norm) have the Gram ratio rho_T: Q_T = "
-    "sum_l ||U_l||^2 (1 + (L - 1) rho_T), with sum_l ||U_l||^2 proportional to L (each unit's write norm per unit "
-    "factor depth-free, read at the tuned factor). rho_T is that ratio, not a mean pair cosine and not a per-step "
+    "sum_l ||U_l||^2 (1 + (L - 1) rho_T), with sum_l ||U_l||^2 proportional to L: each unit's write norm per unit "
+    "factor, over the trained embedding norm, depth-free, read at the tuned factor (the factor is exactly "
+    "c* = s* ||E_T|| / (d~ Q_T^1/2), d~ the raw per-unit-factor write RMS). rho_T is that ratio, not a mean pair cosine and not a per-step "
     "coherence; it depends on T and is never reused along the duration axis. Along depth rho_T(L) = rho_0 (L / L0)^-g, "
     "with (rho_0, g) asserted and assumed equal on the base run (L0 its depth); the sum's asymptotic exponent is "
     "max(1/2, 1 - g/2). It replaces `trained depth coherence` (the L >> L* limit) in the law's report. A property of "
@@ -41,7 +42,8 @@ DEPTH_FREE_MAKEUP = Stated(
     "At the tuned branch factor and the tuning horizon, the trained stream's makeup (norm of the branch part, init and "
     "accumulated writes, over the embedding part of the stream the final norm reads) is the same at every depth. Under "
     "normed reads and a scale-invariant step the factor is then Q_T^-1/2 exactly. It is not implied by rho_T or any "
-    "Gram of the writes, and fails in solvable single-read models. A property of the trained run: supplied, never "
+    "Gram of the writes, and fails in solvable models, pre-norm stacks with a normed read in every block under Adam "
+    "included: at one Gram the task sets the factor (L^-1/2 or L^0). A property of the trained run: supplied, never "
     "derived.")
 
 
