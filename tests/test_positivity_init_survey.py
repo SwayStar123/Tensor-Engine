@@ -11,7 +11,6 @@ from tools import positivity_init_survey as survey
 
 
 def test_survey_corpus_matches_derivation_and_frontier_suites():
-    from experiments.models.frontier import REPLICAS
     from experiments.frontier_rules import cases as frontier_cases
 
     derivation = {(model, optimizer) for model in GRAPHS for optimizer in OPTIMIZERS}
@@ -19,7 +18,8 @@ def test_survey_corpus_matches_derivation_and_frontier_suites():
     enumerated = {(model, optimizer) for model, optimizer, _, _, _ in survey.cases(True)}
 
     assert enumerated == derivation | frontier
-    assert survey.case_names() == set(GRAPHS) | {f"frontier:{model}" for model in REPLICAS}
+    # the frontier suite's replicas (`frontier_rules.cases`: the head-wise V4.1 traces only, its derivation unfinished)
+    assert survey.case_names() == set(GRAPHS) | {f"frontier:{model}" for model, _ in frontier_cases()}
 
 
 def test_survey_uses_the_init_rows_forward_direction():
