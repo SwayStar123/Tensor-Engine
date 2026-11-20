@@ -54,6 +54,10 @@ CONDITIONAL_ENERGY = Stated(
 MIXED_POPULATION = Stated(
     "latent population gradient",
     "Conditional on the common draw, population means average independently and their mixed law is read as Gaussian.")
+LATENT_ROUNDING = Stated(
+    "latent zero gain rounding",
+    "A use absent at some draws is read as zero if its gain on every other draw is at most sqrt(64 float64 eps) "
+    "times that draw's total absolute gain, the amplitude resolution of composed second moments.")
 REPLICAS, POINTS, MAX_POINTS = 8, 8, 64      # scramblings, and the groups of each, doubled up to the most
 GROUP = 8                   # per-use draws given one common draw
 # the largest relative standard error (one SE) of a gain over the latent: a policy, not derived. Its 95% interval
@@ -62,6 +66,7 @@ GROUP = 8                   # per-use draws given one common draw
 TOLERANCE = 0.03
 PILOT = 0.7                 # the pilot's target, of TOLERANCE: 8 scramblings estimate an SE to ~27%
 NEGLIGIBLE = 1e-6           # a gain below this share of the total is judged against the total
+PREDICTED_ZERO = math.sqrt(64 * np.finfo(float).eps)
 ROUNDING = 1e-9             # a composed use correlation's rounding (as `use_kernels._variance` reads a structural 0)
 RESOLVED = 1e-3             # the largest rounding of a fluctuation's use correlation that still reads it
 
@@ -479,10 +484,12 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
         return float(np.mean([f(c) for c in draws]))
 
     # each use's step at every draw, weighted by its gradient energy there, for the function-space readings
-    entries = {key: replace(held[0], law=laws[key], draws=tuple(zip(_weights([e.law for e in held]), held)),
-                            **{f: float(np.mean([getattr(e, f) for e in held]))
-                               for f in ("jacobian", "share", "logit_moment")})
-               for key, held in _entries(draws).items()}
+    entries = {}
+    for key, law in laws.items():
+        held = [c.entries[key] for c in draws]
+        entries[key] = replace(held[0], law=law, draws=tuple(zip(_weights([e.law for e in held]), held)),
+                               **{f: float(np.mean([getattr(e, f) for e in held]))
+                                  for f in ("jacobian", "share", "logit_moment")})
     forward = {name: [mixed_stat([c.forward[name][i] for c in draws]) for i in range(len(stats))]
                for name, stats in first.forward.items()}
     backward = {name: [mean(lambda c, n=name, i=i: c.backward[n][i]) for i in range(len(values))]
@@ -497,13 +504,23 @@ def _within(errors: dict, tolerance: float | None = None) -> bool:
 
 
 def _entries(draws) -> dict:
-    """Each parameter use's entries over the draws. A use the composition drops at some draws only (an exactly zero
-    backward signal there, `_compose`) is refused: its law at those draws is not derived."""
-    keys = {key for c in draws for key in c.entries}
-    partial = [key for key in keys if any(key not in c.entries for c in draws)]
+    """Keep uses present at every draw and resolve partial zeros at the composition's rounding scale."""
+    keys = dict.fromkeys(key for c in draws for key in c.entries)
+    partial = {key for key in keys if any(key not in c.entries for c in draws)}
     if partial:
-        raise FirstStepRefused(f"{partial[0][0]}: a gradient that vanishes at some of the latent's draws only")
-    return {key: [c.entries[key] for c in draws] for key in keys}
+        for c in draws:
+            present = partial & c.entries.keys()
+            if not present:
+                continue
+            gains = {key: abs(e.step(key, e.law, c.sc).gain) for key, e in c.entries.items()}
+            if not all(math.isfinite(g) for g in gains.values()):
+                raise FirstStepRefused(f"a gain over the latent's draws is not finite: {gains}")
+            resolution = sum(PREDICTED_ZERO * g for g in gains.values())
+            for key in present:
+                if gains[key] > resolution:
+                    raise FirstStepRefused(f"{key[0]}: a gradient that vanishes at some of the latent's draws only")
+        draws[0].sc.state(LATENT_ROUNDING)
+    return {key: [c.entries[key] for c in draws] for key in keys if key not in partial}
 
 
 def _weights(laws: Sequence[GradientLaw]) -> np.ndarray:

@@ -25,10 +25,11 @@ from tensor_engine.along import Along, of_second, summand_projections
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE
 from tensor_engine.init_law import InitLaw
-from tensor_engine import latent as latent_module, provenance
+from tensor_engine import latent as latent_module, measurable, provenance
 from tensor_engine.primitives import mix as mix_module
-from tensor_engine.latent import GROUP, LATENT_QUADRATURE, TOLERANCE, Latent, mixed_law, valued
-from tensor_engine.lost import Lost, Projection, directed, mapped, row_terms
+from tensor_engine.latent import (GROUP, LATENT_QUADRATURE, LATENT_ROUNDING, PREDICTED_ZERO, TOLERANCE, Latent,
+                                  mixed_law, valued)
+from tensor_engine.lost import Lost, Projection, directed, mapped
 from tensor_engine.model_zoo.models import multi_stream, parallel_block
 from tensor_engine.parameterization import Rule, Status
 from tensor_engine.primitives import PRIMITIVES
@@ -51,7 +52,6 @@ BATCH, SEQ, SEEDS, SEED_BLOCK = 2, 4, 48, 5
 # energy, twice the sign gain's relative error, so 25%), plus two measured standard errors
 BUDGET = {"adam": 0.15, "sgd": 0.25, "muon": 0.15}
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD, "muon": MUON}
-PREDICTED_ZERO = math.sqrt(64 * np.finfo(float).eps)
 step_constants_module = importlib.import_module("tensor_engine.step_constants")
 
 
@@ -170,13 +170,15 @@ def _nested_sum(shift):
     return g
 
 
-def _summed_sigmoids(shift):
-    """Three sigmoid maps of the embedding over the growing features, one shifted by ``shift``, summed in two adds and
-    normalised: each summand takes its share of the norm's orthogonality by its cosine with the sum, means included."""
+def _summed_sigmoids(shift, *, fresh=False):
+    """A sigmoid and two maps of a shared embedding, with or without private linear directions."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     e = g.linear(g.input("tokens", vocab), d, "embed")
-    a, first, second = (g.act(g.linear(e, d, f"W_{k}"), "sigmoid", name=f"s_{k}") for k in ("a", "s1", "s2"))
+    a = g.act(g.linear(e, d, "W_a"), "sigmoid", name="s_a")
+    first, second = (g.linear(e, d, f"W_{k}") for k in ("s1", "s2"))
+    if not fresh:
+        first, second = (g.act(t, "sigmoid", name=f"s_{k}") for k, t in (("s1", first), ("s2", second)))
     if shift:
         first = g.offset(first, "shift", value=shift)
     g.loss(g.linear(g.norm(g.add(g.add(a, first, "a1"), second, "a2"), "ln", gain=False), vocab, "head"))
@@ -365,6 +367,7 @@ CASES = {
     "gated_experts": (_gated_experts, BASE, {}),
     "summed_sigmoids": (lambda: _summed_sigmoids(0.0), BASE, {}),
     "summed_sigmoids_shifted": (lambda: _summed_sigmoids(-1.0), BASE, {}),
+    "summed_fresh": (lambda: _summed_sigmoids(0.0, fresh=True), BASE, {}),
     "multi_stream_3": (lambda: multi_stream(blocks=3), BASE, {}),
     "multi_stream_vocab2": (lambda: multi_stream(blocks=2), {**BASE, "vocab": 2}, {}),
     "mixed_biased_written_vocab2": (_mixed_biased_written, {**BASE, "vocab": 2}, {}),
@@ -549,6 +552,32 @@ def test_a_weighted_sum_multiplies_the_independent_scale_moments():
     _, delta = backward(g)
     assert delta.abs / delta.rms == pytest.approx((2 / math.pi) * 3 * math.sqrt(2 * math.pi) / 8, rel=1e-12)
     assert delta.kurt == pytest.approx(9 * 1.5, rel=1e-12)
+
+
+@pytest.mark.parametrize("attenuation", [0.5, 1.0])
+def test_growing_mix_adjoints_share_the_output_radial_probe(attenuation):
+    graph = Graph()
+    n, d = graph.dim("n", width=1), graph.dim("d", width=1)
+    w = graph.input("weights", n, encoding="dense")
+    x = graph.linear(graph.input("input", d, encoding="dense"), (n, d), "values")
+    y = graph.mix(w, x, n, "mix")
+    count, width = 4, 8
+    sc = _local({n: count, d: width}, graph=graph)
+    one = np.ones((1, 1))
+    moments = Projection(Lost(), one, one, one).normalised(attenuation, width, ("norm", 0))
+    incoming = Stat(math.sqrt(1 - moments.removed_ms), along=Along(0.0), lost=moments)
+    normal = Stat(1.0, along=Along(0.0))
+    dw, dx = _back(y, [normal, normal], incoming, sc)
+    radial = (1 - attenuation) ** 2
+    assert dw.rms ** 2 == pytest.approx(width * ((1 - 1 / count) * incoming.rms ** 2 + radial / count))
+
+    def share(g):
+        return Projection(g.lost, g.base_ms * one, one, one).shares().item()
+
+    assert share(dw) == pytest.approx(width * radial, abs=0.0)
+    assert share(dx) == pytest.approx(radial, abs=0.0)
+    joined = _total([dw, dx], normal, width)
+    assert share(joined) == pytest.approx((math.sqrt(width) + 1) ** 2 * radial, abs=0.0)
 
 
 def test_a_negative_mix_scale_preserves_the_sign_of_stored_lost_directions():
@@ -933,8 +962,7 @@ def test_silu_adjoint_uses_the_gaussian_own_row_variance():
     y = graph.act(x, "silu", name="silu")
     norm = graph.norm(y, "norm", gain=False, eps=0.0)
     width = 64
-    sc = _local({n: 2, d: width})
-    sc.provenance = provenance.init_provenance(graph)
+    sc = _local({n: 2, d: width}, graph=graph)
     r = 0.05
 
     def mean(f):
@@ -1224,8 +1252,15 @@ def _step(graph, optimizer, base=BASE):
 
 @pytest.mark.parametrize("case", ["summed_sigmoids", "summed_sigmoids_shifted"])
 @pytest.mark.parametrize("name", ["sgd", "adam"])
-def test_summands_of_nonzero_mean_carry_a_normalisation_orthogonality(case, name):
-    """An underived direction leaves the bulk step usable when the branches have no directed read."""
+def test_shared_nonlinear_summands_refuse_normalisation_orthogonality(case, name):
+    with pytest.raises(UnsupportedFirstStepError, match=r"op kind 'add'.*lost directions for shared summands "
+                       r"are not derived \(summand freshness is not established\)$"):
+        _predict(case, name)
+
+
+@pytest.mark.parametrize("name", ["sgd", "adam"])
+def test_fresh_summands_carry_normalisation_orthogonality_with_nonzero_mean(name):
+    case = "summed_fresh"
     assert _misses(case, name, _predict(case, name)) == []
 
 
@@ -1355,31 +1390,46 @@ def test_the_latent_reading_matches_sharpened_gates_where_the_at_mean_reading_mi
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_the_at_mean_reading_misses_the_sharpened_gate_step(monkeypatch, name):
-    """The ratio-of-means copy projector completes the old at-mean reading."""
-    _at_mean(monkeypatch)
-    expand = type(PRIMITIVES["expand"])
-    first_step = expand.first_step
+def test_the_at_mean_reading_misses_the_sharpened_gate_step(name):
+    """On a draw of small gates, substituting the population power misses even with the exact copy projector."""
+    from tensor_engine.constants import act_rms
 
-    def at_mean(self, op, xs, y, sc):
-        rule = first_step(self, op, xs, y, sc)
-        if op.output.name != "Cx":
-            return rule
-        rows = sc.ctx.numel(op.inputs[0].dims)
-        width = sc.ctx.numel(op.output.dims) / rows
-        gram = xs[0].along.second(rows)
+    graph = Graph()
+    n, d = graph.dim("n"), graph.dim("d", width=1)
+    gates = graph.act(graph.input("logits", n, encoding="dense"), "sigmoid", "gates")
+    copies = graph.expand(gates, (n, d), "copies", new=(1,))
+    norm = graph.norm(copies, "norm", gain=False, eps=0.0)
+    sharp = 4.0
+    logits = sharp * torch.tensor([-1.0, -0.5, -1.5, -2.0], dtype=torch.float64)
+    sc = _local({n: logits.numel(), d: 8})
+    normal = Stat(1.0, along=Along(0.0))
+    conditioned = valued(act(logits, "sigmoid").numpy(), normal, sc, (n,))
+    rows = dataclasses.replace(conditioned, row=frozenset(copies.dims))
+    gate_rule = _latent_rule(gates, [logits.numpy()], sc)
 
-        def backward(g):
-            cross, square = row_terms(g.lost, gram)
-            second = g.base_ms * g.along.second(rows) - cross - cross.T + square
-            ms = np.diag(second).mean()
-            return (dataclasses.replace(g, rms=math.sqrt(width * ms), abs_mean=None,
-                                        kurt=3.0, along=Along(0.0, second / ms), lost=Lost(), shared_scale=()),)
-        return dataclasses.replace(rule, backward=backward)
+    def covariance(rms):
+        (dy,) = _back(norm, [dataclasses.replace(rows, rms=rms)], normal, sc)
+        (dg,) = _back(copies, [conditioned], dy, sc)
+        (dl,) = gate_rule.backward(dg)
+        return dl.rms ** 2 * dl.stored_second(logits.numel())
 
-    monkeypatch.setattr(expand, "first_step", at_mean)
-    case = "written_sharp"
-    assert _misses(case, name, _predict(case, name, 8, 16), {"W_post"}, 8, 16)
+    def execute(z):
+        value = z.reshape(1, 1, -1)
+        for t in (gates, copies, norm):
+            op = t.producer
+            value = PRIMITIVES[op.kind].run(op, [value], None, sc.ctx)
+        return value.flatten()
+
+    j = torch.autograd.functional.jacobian(execute, logits).numpy()
+    actual = j.T @ j
+    np.testing.assert_allclose(covariance(rows.rms), actual, rtol=1e-12)
+    at_mean = covariance(act_rms("sigmoid", sharp))
+
+    def gain(cov):
+        variances = cov.diagonal()
+        return variances.sum() if name == "sgd" else np.sqrt((2 / math.pi) * variances).sum()
+
+    assert abs(gain(at_mean) / gain(actual) - 1) > BUDGET[name]
 
 
 def test_a_source_read_from_gaussian_rows_carries_their_chi2_scale(monkeypatch):
@@ -1697,6 +1747,23 @@ def test_a_quadrature_standard_error_above_its_tolerance_is_refused(monkeypatch)
         _predict("written_whole", "adam")
 
 
+def test_latent_partial_zero_requires_every_live_gain_to_be_unresolved():
+    sc = _local({})
+    live, partial = ("live", 0), ("partial", 0)
+
+    def entry(gain):
+        return SimpleNamespace(law=None, step=lambda key, law, sc: SimpleNamespace(gain=gain))
+
+    large, residue = entry(1.0), entry(PREDICTED_ZERO / 2)
+    draws = [SimpleNamespace(entries=entries, sc=sc)
+             for entries in ({live: large}, {live: large, partial: residue})]
+    assert latent_module._entries(draws) == {live: [large, large]}
+    assert LATENT_ROUNDING in sc.stated
+    draws.append(SimpleNamespace(entries={live: large, partial: entry(2 * PREDICTED_ZERO)}, sc=sc))
+    with pytest.raises(FirstStepRefused, match="^partial: a gradient that vanishes at some of the latent's draws only$"):
+        latent_module._entries(draws)
+
+
 @pytest.mark.parametrize("name", ["sgd", "adam"])
 def test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget(name):
     """The gates' inputs share the shift's direction, so their pre-activations share W_post (shift) at every use: read
@@ -1765,7 +1832,9 @@ def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
 @pytest.mark.parametrize("name", ["adam", "sgd"])
 def test_an_at_mean_norm_cannot_supply_conditioned_directions(case, batch, seq, name, monkeypatch):
     _at_mean(monkeypatch)
-    with pytest.raises(UnsupportedFirstStepError, match=LOST_DIRECTIONS):
+    reason = (r"op kind 'act'.*lost directions are not derived \(the activation's per-use factors are unconditioned\)$"
+              if case == "written_tanh_relu" else LOST_DIRECTIONS)
+    with pytest.raises(UnsupportedFirstStepError, match=reason):
         _predict(case, name, batch, seq)
 
 
@@ -1775,10 +1844,12 @@ def _fixed_model(graph, sizes, **kwargs):
     return GraphModel(graph, None, rules, Shape(sizes, _ratios_of({"width": 1}), {}), **kwargs)
 
 
-def _local(sizes, init=1.0, multiplier=1.0):
+def _local(sizes, init=1.0, multiplier=1.0, *, graph=None):
     size = sizes.__getitem__
     return StepContext(Context(size, size, lambda op: 1.0, lambda op: init, lambda op: multiplier,
-                               lambda op: 1, {}), 1, 1, frozenset())
+                               lambda op: 1, {}), 1, 1, frozenset(),
+                       facts=None if graph is None else measurable.analyse(graph),
+                       provenance=None if graph is None else provenance.init_provenance(graph))
 
 
 def _back(tensor, inputs, incoming, sc):

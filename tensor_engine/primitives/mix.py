@@ -60,7 +60,7 @@ ORTHOGONAL_VALUE_PROBES = Stated(
     "orthogonal weighted-sum probes",
     "For independent Gaussian value rows, conditioning on the weighted sum leaves a residual orthogonal to the "
     "unit weights. The weight VJP reads that residual independently of the cotangent and the directed component "
-    "at the sum's mean power.")
+    "at the sum's mean power. Both VJPs share the cotangent projected on the weighted sum.")
 
 
 def _streamed(op, xs) -> bool:
@@ -641,6 +641,7 @@ class Mix(Primitive):
                        and provenance.unread_by(op.inputs[0], value_op.param.name, sc.provenance))
         orthogonal = (mapped and centred and directed_weights and not fixed_dims(op.output.dims)
                       and independent)
+        probe_key = op.output.name, sc.layer
 
         def backward(g):
             moments = g.lost
@@ -663,18 +664,20 @@ class Mix(Primitive):
             if directed_weights and directed:
                 sc.state(ORTHOGONAL_VALUE_PROBES)
                 one = np.ones((1, 1))
-                cross, square = lost.row_terms(moments, one)
-                removed = (2 * cross - square).item() / n
-                base = (1 - 1 / n) * g.rms ** 2 + g.base_ms / n
-                variance = nonnegative(base - removed, base + (2 * abs(cross) + abs(square)).item() / n,
-                                       2 * len(moments.keys) + 4, "the weighted sum's weight-gradient mean square")
+                projection = lost.Projection(moments, g.base_ms * one, one, one)
+                transverse = g.rms ** 2
+                variance = (1 - 1 / n) * transverse + projection.shares().item() / n
                 gain = x.rms * math.sqrt(rest)
                 dw = scaled(dw, gain * math.sqrt(variance) / dw.rms if dw.rms else 0.0)
-                dw_lost = lost.scaled(moments, gain)
-                dx_lost = replace(lost.scaled(moments, w.rms), own_only=True)
-                dw_lost = replace(dw_lost, deficit=np.array([[gain ** 2 * removed]]))
-                dw = replace(dw, lost=dw_lost, lost_reason=None)
-                dx = replace(dx, lost=dx_lost, lost_reason=None)
+                # Keep the output's base projection shared when the two adjoints meet upstream.
+                shared = projection.keyed_probe((*probe_key, 0))
+                for_weights = replace(shared, deficit=np.array([[transverse - variance]]))
+                for_values = replace(shared, deficit=moments.deficit, own_only=True)
+                # Subtract each implicit isotropic base's variance along the shared probe.
+                dw_lost = lost.with_uncorrelated(for_weights, (*probe_key, 1), one, -transverse)
+                dx_lost = lost.with_uncorrelated(for_values, (*probe_key, 2), one, -g.base_ms)
+                dw = replace(dw, lost=lost.scaled(dw_lost, gain), lost_reason=None)
+                dx = replace(dx, lost=lost.scaled(dx_lost, w.rms), lost_reason=None)
             return scaled(dw, abs(s)), scaled(dx, abs(s))
 
         # claim COEFFICIENT_GRADIENT: dw_i = s Sum_r g_r x_ir over the values' other coordinates; claim WEIGHTED_SUM_VJP:

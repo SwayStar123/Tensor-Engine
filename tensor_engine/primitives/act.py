@@ -22,8 +22,8 @@ from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
 from .base import (ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITION_WISE, POSITIVE, ZERO, Dependence, Primitive, Sums,
-                   Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled, subgaussian,
-                   same_axes)
+                   Tail, UnsupportedFirstStepError, bounded, data_premises, entry_floor, entry_tail, own_first, passes,
+                   rescaled, same_axes, subgaussian)
 from .dependence import pointwise
 
 ACT_ADJOINT_ROW = Stated(
@@ -467,6 +467,9 @@ class Act(Primitive):
                 # The base's excess variance along the input's own row.
                 moments = with_uncorrelated(moments, act_key, np.ones((1, 1)), g.base_ms * (base - derivative_ms))
                 sc.state(ACT_ADJOINT_ROW)
+            if moments is None and xs[0].gated and g.lost is not None:
+                raise UnsupportedFirstStepError(self.kind, op, "lost directions are not derived "
+                                                "(the activation's per-use factors are unconditioned)")
             out = mapped_signal(sc, g, z, hd, derivative_rms, g.abs * act_derivative_abs(fn, r),
                                 g.kurt * act_derivative_kurtosis(fn, r))
             out = replace(out, shared_scale=g.shared_scale if activation.preserves_values else (),

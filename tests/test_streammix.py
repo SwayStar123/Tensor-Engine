@@ -405,9 +405,7 @@ def test_sinkhorn_defect_decay_must_be_positive_exponents(bad):
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
 @pytest.mark.parametrize("random_biases", [False, True])
 def test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_gradient(optimizer, random_biases):
-    """eps ~ L^-1 (composed depth) puts the copies' source-constant logit cotangent at eps times the cotangent
-    (SINKHORN_EXECUTED, fixed size and iters): the deviation part's order, so the mixing's gradient, lr and epsilon read
-    as at eps = 0, with or without a declared iteration growth."""
+    """The copy defect ties the deviation's depth order. At init its full-stream CLT path can set Adam's damping."""
     def scales(eps, decay=Mono()):
         d = conformance_derivation(optimizer, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases,
                                    eps=eps)
@@ -415,7 +413,16 @@ def test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_grad
         return {name: (d.params[name].grad, r[name].lr, r[name].eps) for name in ("W_res", "S_res")}
 
     exact = scales(0.0)
-    assert scales(1e-6) == exact
+    positive = scales(1e-6)
+    if optimizer == ADAM and not random_biases:
+        # The init feature sum is n^(1/2) on a cotangent of order n^-1 and a stream of order one.
+        # SINKHORN_EXECUTED multiplies that source-constant term by L^-1. Adam sizes damping at the init gradient.
+        defect = -L - W / 2
+        assert all(eps == defect - W / 2 for _, _, eps in exact.values())
+        assert positive == {key: (grad, lr, defect) for key, (grad, lr, _) in exact.items()}
+    else:
+        assert positive == exact
+    # Iteration growth suppresses the defect by another n^-1/2.
     assert scales(1e-6, Mono.of(width="1/2")) == exact
 
 

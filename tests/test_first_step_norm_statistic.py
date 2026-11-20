@@ -489,7 +489,7 @@ def test_model_sampled_targets_cancel_the_population_gradient(monkeypatch):
     noise = replace(law, mean=0.0, mean_sd=0.0,
                     delta=step_constants.scaled(law.delta, math.sqrt((1 - predicted.p_sq) / (1 - 1 / predicted.classes))))
     assert math.sqrt(noise.grad_f2() / conditional_f2.mean()) == pytest.approx(1.0, rel=0.01)
-    assert within_sampling(0, np.array([m.f2[FINAL_GAIN] for m in measured]) - conditional_f2)
+    assert within_sampling(0, np.array([m.grad_f2[FINAL_GAIN] for m in measured]) - conditional_f2)
     assert abs(math.sqrt(law.grad_f2() / conditional_f2.mean()) - 1) > 0.01
 
 
@@ -531,7 +531,7 @@ def test_population_mean_pulls_back_the_head_inputs_radial_share(monkeypatch):
 def test_a_tied_head_refuses_population_gradient():
     g = population_graph(tied=True)
     measured = measure_first_step(g, SGD, POP_BASE, POP_RATIOS, batch=2, seq=4)
-    assert measured.f2[FINAL_GAIN] > 0.0
+    assert measured.grad_f2[FINAL_GAIN] > 0.0
     with pytest.raises(FirstStepRefused, match="tied|untie"):
         predict(g, SGD, POP_BASE, POP_RATIOS, 2, 4)
     assert predict(population_graph(), SGD, POP_BASE, POP_RATIOS, 2, 4).params[FINAL_GAIN].law.mean > 0.0

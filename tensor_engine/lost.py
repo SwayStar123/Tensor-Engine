@@ -210,6 +210,16 @@ class Projection:
         moment = nonnegative(moment, magnitude, depth, "the gradient variance along a normalised group")
         return np.where(rounded(moment, magnitude, depth), 0.0, moment)
 
+    def keyed_probe(self, key: Key) -> Lost:
+        """Read a single probe as keyed coefficients, including its shared base projection."""
+        keys = (*self.lost.keys, key)
+        _check_keys(keys)
+        psi = np.append(self.p, -1.0).reshape(-1, 1, 1)
+        s = np.pad(self.lost.s, ((0, 1), (0, 1)))
+        s[-1, :-1] = s[:-1, -1] = self.h[0]
+        s[-1, -1] = self.base_shares().item()
+        return Lost(keys, psi, np.zeros_like(psi), s)
+
     def normalised(self, t, width: float, norm: tuple[str, int], *, variance: float = 0.0, centre: float = 0.0) -> Lost:
         lost, gram = self.lost, self.gram
         t = np.broadcast_to(t, (len(self.unit),))
