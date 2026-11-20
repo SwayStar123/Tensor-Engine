@@ -437,13 +437,14 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
 /-- The blocks' learning-rate scale at alpha = 1/2 (`PreNorm.opsHalf`): depth^-1/2 width^-1. -/
 def muHalf : Exp := [("depth", -1/2), ("width", -1)]
 
-/-- `prenorm_trained_half` with `PNHalf` produced from the layers' gains on the event and their alpha = 1/2 scales. -/
-theorem prenorm_trained_half_of (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
-    (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2)))
-    (Hh : ∀ (uS : ℝ) (gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ),
-      Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO → uS ≤ 0 → UB (fun N => M.kres N ^ 2 * (Lb N : ℝ)) 0 →
-      UB (fun N => (Lb N : ℝ) * (sA N + tA N + sB N + tB N)) 0 → PNHalf M Lb E) :
-    ∀ i (hi : i < PreNorm.valsHalf.length), ChangeR A r (M.q E Lb i) PreNorm.valsHalf[i] := by
+/-- The layers' gains on the event at the alpha = 1/2 scales (`gs_of_base`), with the stream exponent ≤ 0,
+    k² L = O(1) and L (sA + tA + sB + tB) = O(1). -/
+theorem half_gains (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
+    (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2))) :
+    ∃ gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ,
+      Gs M Lb E (2 * val A r (PreNorm.depth (-1/2))) gE sE tE gA sA tA gB sB tB gO sO tO ∧
+      2 * val A r (PreNorm.depth (-1/2)) ≤ 0 ∧ UB (fun N => M.kres N ^ 2 * (Lb N : ℝ)) 0 ∧
+      UB (fun N => (Lb N : ℝ) * (sA N + tA N + sB N + tB N)) 0 := by
   obtain ⟨gE, sE, tE, gA, sA, tA, gB, sB, tB, gO, sO, tO, G⟩ := gs_of_base hr H
   have hvm : val A r muHalf = -1/2 * val A r (PreNorm.depth 1) + -1 * val A r (PreNorm.width 1) := by
     unfold muHalf
@@ -467,6 +468,16 @@ theorem prenorm_trained_half_of (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3}
     have := UB.mul (ub_size H.hL) s1 (fun N _ => Nat.cast_nonneg _) (fun N _ => by
       obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity)
     exact this.mono (by rw [hvd]; linarith)
+  exact ⟨gE, sE, tE, gA, sA, tA, gB, sB, tB, gO, sO, tO, G, huS0, hk, hLU⟩
+
+/-- `prenorm_trained_half` with `PNHalf` produced from the layers' gains on the event and their alpha = 1/2 scales. -/
+theorem prenorm_trained_half_of (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
+    (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2)))
+    (Hh : ∀ (uS : ℝ) (gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ),
+      Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO → uS ≤ 0 → UB (fun N => M.kres N ^ 2 * (Lb N : ℝ)) 0 →
+      UB (fun N => (Lb N : ℝ) * (sA N + tA N + sB N + tB N)) 0 → PNHalf M Lb E) :
+    ∀ i (hi : i < PreNorm.valsHalf.length), ChangeR A r (M.q E Lb i) PreNorm.valsHalf[i] := by
+  obtain ⟨gE, sE, tE, gA, sA, tA, gB, sB, tB, gO, sO, tO, G, huS0, hk, hLU⟩ := half_gains hr H
   obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half hr H.toCore G huS0 (Hh _ _ _ _ _ _ _ _ _ _ _ _ _ G huS0 hk hLU) hk hLU
   rw [valsHalf_eq]
   exact core_bounds hr H G rfl huS0 hS hX hSc hXc _

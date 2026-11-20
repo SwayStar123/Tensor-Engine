@@ -1,9 +1,10 @@
 /- Non-vacuity witness, part 7 (alpha = 1/2): a training history that DEPENDS ON THE DRAW, with HDEPTH from the blocks'
    Gaussian law. Every layer of the alpha = 1/2 witness is trained by Adam for t >= 1 steps on the frozen gradient
-   gamma(omega), the first entry of block 0's second Gaussian matrix, with the learning rates of `Hist.adamHalf`.
-   Adam's direction gamma / (|gamma| + epsilon) is odd in gamma, so the sign flip of that matrix negates the history and
-   block 0 has no sign symmetry (`drawNet_not_bsym`): `prenorm_trained_half_sym` does not apply, while
-   `prenorm_trained_half_gauss_natural` does (`witness_half_gauss`). The base point reads only the init matrices, so the
+   gamma(omega), the sum over the blocks of the first entry of each block's second Gaussian matrix (every layer reads
+   every block's last matrix, as backpropagation does), with the learning rates of `Hist.adamHalf`. Adam's direction
+   gamma / (|gamma| + epsilon) is odd in gamma, so no block has the sign symmetry (`drawNet_not_bsym`): neither
+   `prenorm_trained_half_sym` nor its argument applies, while `prenorm_trained_half_gauss_natural` does
+   (`witness_half_gauss`). The base point reads only the init matrices, so the
    base-point facts (HORTH, the readout's independence) are those of the untrained witness. -/
 import TensorEngine.Proofs.TrainedDeep.InitHolderGauss
 import TensorEngine.Proofs.TrainedDeep.Witness6
@@ -30,8 +31,24 @@ theorem blocks_hasLaw (N : ℝ) : HasLaw (blocks Za Zb (Lb N) N) (gaussPi (BlkId
 
 theorem n_pos (N : ℝ) : 0 < n N := Nat.succ_pos _
 
-/-- The frozen gradient of draw ω: the first entry of block 0's second Gaussian matrix. -/
-noncomputable def gDraw (N : ℝ) (ω : Om N) : ℝ := Zb 0 N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ ω
+/-- The frozen gradient of draw ω: the sum over the blocks of the first entry of each block's second matrix. -/
+noncomputable def gDraw (N : ℝ) (ω : Om N) : ℝ := ∑ l ∈ Finset.range (Lb N), Zb l N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ ω
+
+theorem measurable_gDraw (N : ℝ) : Measurable (gDraw N) :=
+  show Measurable fun ω : Om N => ∑ l ∈ Finset.range (Lb N), Zb l N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ ω from
+    Finset.measurable_sum _ fun l _ => measurable_Zb l N _ _
+
+/-- The draw with a single 1, at the first entry of block l's second matrix. -/
+noncomputable def oneAt {N : ℝ} {l : ℕ} (hl : l < Lb N) : Idx N → ℝ := fun s =>
+  if s = Sum.inr (Sum.inr (Sum.inl (⟨l, hl⟩, ⟨0, n_pos N⟩, ⟨0, n_pos N⟩))) then 1 else 0
+
+theorem Zb_oneAt {N : ℝ} {l : ℕ} (hl : l < Lb N) (j : ℕ) :
+    Zb j N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ (oneAt hl) = if j = l then 1 else 0 := by
+  unfold Zb oneAt
+  split_ifs <;> simp_all <;> omega
+
+theorem gDraw_oneAt {N : ℝ} {l : ℕ} (hl : l < Lb N) : gDraw N (oneAt hl) = 1 := by
+  simp [gDraw, Zb_oneAt, hl]
 
 theorem measurable_adamDir (b1 b2 ε : ℝ) (s : ℕ) :
     Measurable fun γ : ℝ => Actions.adamDir b1 b2 ε (fun _ => γ) s := by
@@ -54,7 +71,7 @@ noncomputable def adamLay {m' nn : ℝ → ℕ} (L : LinLayer Om m' nn) (b1 b2 �
 theorem adamLay_measM {m' nn : ℝ → ℕ} {L : LinLayer Om m' nn} (hW : ∀ N, Measurable fun ω => L.W0' N ω)
     (b1 b2 ε : ℝ) (t : ℕ) (η : ℝ → ℝ) : LayMeasM (adamLay L b1 b2 ε t η) := fun N => by
   have hg : ∀ s, Measurable fun ω : Om N => Actions.adamDir b1 b2 ε (fun _ => gDraw N ω) s := fun s =>
-    (measurable_adamDir b1 b2 ε s).comp (measurable_Zb 0 N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩)
+    (measurable_adamDir b1 b2 ε s).comp (measurable_gDraw N)
   refine ⟨hW N, measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => ?_,
     measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => ?_⟩
   · show Measurable fun ω : Om N => -∑ s ∈ Finset.Ico 1 t, η N * Actions.adamDir b1 b2 ε (fun _ => gDraw N ω) s
@@ -145,33 +162,68 @@ theorem drawNet_base0 (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2
 
 /-! ### the history is draw-dependent -/
 
-/-- **No sign symmetry for block 0**: for c ≠ 0 no flip of block 0's second init matrix fixes the history, since it
-    negates the frozen gradient and Adam's direction is odd. -/
-theorem drawNet_not_bsym (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t)
-    (hc : c ≠ 0) {N : ℝ} (hN : 0 < N) (E : ∀ N, Set (Om N)) : ¬ BSym (drawNet b1 b2 ε t c) E N 0 := by
-  rintro ⟨τ, hτ⟩
-  have key : ∀ ω : Om N, gDraw N ω ≠ 0 → False := fun ω hω0 => by
-    have hW : N ^ (-(1 / 2 : ℝ)) * gDraw N (τ ω) = -(N ^ (-(1 / 2 : ℝ)) * gDraw N ω) :=
-      congrFun (congrFun (hτ.flip ω).1 ⟨0, n_pos N⟩) ⟨0, n_pos N⟩
-    have hg : gDraw N (τ ω) = -gDraw N ω :=
-      mul_left_cancel₀ (Real.rpow_pos_of_pos hN _).ne' (hW.trans (mul_neg _ _).symm)
-    have hst : -c * Actions.adamDir b1 b2 ε (fun _ => gDraw N (τ ω)) t
-        = -c * Actions.adamDir b1 b2 ε (fun _ => gDraw N ω) t :=
-      congrFun (congrFun ((hτ.fe ω).2.2) ⟨0, n_pos N⟩) ⟨0, Nat.one_pos⟩
-    rw [adamDir_frozen hb1 hb1' hb2 hb2' ht, adamDir_frozen hb1 hb1' hb2 hb2' ht, hg, abs_neg] at hst
-    have hd : -c * (-gDraw N ω / (|gDraw N ω| + ε)) - -c * (gDraw N ω / (|gDraw N ω| + ε))
-        = 2 * c * gDraw N ω / (|gDraw N ω| + ε) := by ring
-    rw [hst, sub_self] at hd
-    exact div_ne_zero (mul_ne_zero (mul_ne_zero two_ne_zero hc) hω0)
-      (add_pos_of_pos_of_nonneg (abs_pos.2 hω0) hε).ne' hd.symm
-  exact key (fun _ => (1 : ℝ) : Idx N → ℝ) (by simp [gDraw, Zb, Lb])
+/-- The steps are nonzero wherever the frozen gradient is. -/
+theorem adamLay_step_ne {m' nn : ℝ → ℕ} (L : LinLayer Om m' nn) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2)
+    (hb2' : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t) {η : ℝ → ℝ} {N : ℝ} (hη : η N ≠ 0) {ω : Om N} (hω : gDraw N ω ≠ 0)
+    (i j) : (adamLay L b1 b2 ε t η).ΔW N ω i j ≠ 0 := by
+  show -η N * Actions.adamDir b1 b2 ε (fun _ => gDraw N ω) t ≠ 0
+  rw [adamDir_frozen hb1 hb1' hb2 hb2' ht]
+  exact mul_ne_zero (neg_ne_zero.2 hη) (div_ne_zero hω (add_pos_of_pos_of_nonneg (abs_pos.2 hω) hε).ne')
 
-/-- **`prenorm_trained_half_gauss_natural` has an instance with a draw-dependent history** that the sign-symmetry route
-    does not cover (`drawNet_not_bsym`): the engine's alpha = 1/2 exponents bound every tensor and change, and the
-    event fails with probability at most the union bound. -/
+theorem drawNet_step_ne (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t)
+    (hc : c ≠ 0) {N : ℝ} (hN : 0 < N) {ω : Om N} (hω : gDraw N ω ≠ 0) :
+    (∀ i j, (drawNet b1 b2 ε t c).We.ΔW N ω i j ≠ 0) ∧ (∀ l i j, ((drawNet b1 b2 ε t c).Wa l).ΔW N ω i j ≠ 0) ∧
+      (∀ l i j, ((drawNet b1 b2 ε t c).Wb l).ΔW N ω i j ≠ 0) ∧ ∀ i j, (drawNet b1 b2 ε t c).Wo.ΔW N ω i j ≠ 0 :=
+  have h32 : c * N ^ (-(3 / 2) : ℝ) ≠ 0 := mul_ne_zero hc (Real.rpow_pos_of_pos hN _).ne'
+  ⟨adamLay_step_ne netH.We hb1 hb1' hb2 hb2' hε ht (η := fun _ => c) hc hω,
+    fun l => adamLay_step_ne (netH.Wa l) hb1 hb1' hb2 hb2' hε ht (η := fun N => c * N ^ (-(3 / 2) : ℝ)) h32 hω,
+    fun l => adamLay_step_ne (netH.Wb l) hb1 hb1' hb2 hb2' hε ht (η := fun N => c * N ^ (-(3 / 2) : ℝ)) h32 hω,
+    adamLay_step_ne netH.Wo hb1 hb1' hb2 hb2' hε ht (η := fun N => c * N ^ (-1 : ℝ))
+      (mul_ne_zero hc (Real.rpow_pos_of_pos hN _).ne') hω⟩
+
+/-- **No block has the sign symmetry**: for c ≠ 0 no flip of block l's second init matrix fixes the history, since it
+    moves the frozen gradient from 1 to -1 at the draw `oneAt` and Adam's direction is odd. -/
+theorem drawNet_not_bsym (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t)
+    (hc : c ≠ 0) {N : ℝ} (hN : 0 < N) (E : ∀ N, Set (Om N)) {l : ℕ} (hl : l < Lb N) :
+    ¬ BSym (drawNet b1 b2 ε t c) E N l := by
+  rintro ⟨τ, hτ⟩
+  have hsd : N ^ (-(1 / 2 : ℝ)) ≠ 0 := (Real.rpow_pos_of_pos hN _).ne'
+  have hsum : ∀ ω : Om N, gDraw N (τ ω) = gDraw N ω - 2 * Zb l N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ ω := fun ω => by
+    have hfix : ∀ j, j ≠ l → Zb j N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ (τ ω) = Zb j N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ ω :=
+      fun j hj => by
+        have h : N ^ (-(1 / 2 : ℝ)) * Zb j N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ (τ ω)
+            = N ^ (-(1 / 2 : ℝ)) * Zb j N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ ω :=
+          congrFun (congrFun (hτ.fb j hj ω).1 ⟨0, n_pos N⟩) ⟨0, n_pos N⟩
+        exact mul_left_cancel₀ hsd h
+    have hflip : Zb l N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ (τ ω) = -Zb l N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ ω := by
+      have h : N ^ (-(1 / 2 : ℝ)) * Zb l N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ (τ ω)
+          = -(N ^ (-(1 / 2 : ℝ)) * Zb l N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ ω) :=
+        congrFun (congrFun (hτ.flip ω).1 ⟨0, n_pos N⟩) ⟨0, n_pos N⟩
+      exact mul_left_cancel₀ hsd (h.trans (mul_neg _ _).symm)
+    have herase : ∑ j ∈ (Finset.range (Lb N)).erase l, Zb j N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ (τ ω)
+        = ∑ j ∈ (Finset.range (Lb N)).erase l, Zb j N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ ω :=
+      Finset.sum_congr rfl fun j hj => hfix j (Finset.ne_of_mem_erase hj)
+    unfold gDraw
+    rw [← Finset.add_sum_erase _ _ (Finset.mem_range.2 hl), ← Finset.add_sum_erase _ _ (Finset.mem_range.2 hl),
+      herase, hflip]
+    ring
+  have hst : -c * Actions.adamDir b1 b2 ε (fun _ => gDraw N (τ (oneAt hl))) t
+      = -c * Actions.adamDir b1 b2 ε (fun _ => gDraw N (oneAt hl)) t :=
+    congrFun (congrFun ((hτ.fe (oneAt hl)).2.2) ⟨0, n_pos N⟩) ⟨0, Nat.one_pos⟩
+  have e1 : (1 : ℝ) - 2 * 1 = -1 := by norm_num
+  rw [hsum, gDraw_oneAt hl, Zb_oneAt hl l, if_pos rfl, e1, adamDir_frozen hb1 hb1' hb2 hb2' ht,
+    adamDir_frozen hb1 hb1' hb2 hb2' ht, abs_neg, abs_one] at hst
+  have hd : -c * (-1 / (1 + ε)) - -c * (1 / (1 + ε)) = 2 * c / (1 + ε) := by ring
+  rw [hst, sub_self] at hd
+  exact div_ne_zero (mul_ne_zero two_ne_zero hc) (add_pos_of_pos_of_nonneg one_pos hε).ne' hd.symm
+
+/-- **`prenorm_trained_half_gauss_natural` has an instance with a draw-dependent history** in which no block has the
+    sign symmetry (`drawNet_not_bsym`): the engine's alpha = 1/2 exponents bound every tensor and change, HDEPTH holds,
+    and the event fails with probability at most the union bound. -/
 theorem witness_half_gauss (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t) :
     (∀ i (hi : i < PreNorm.valsHalf.length),
       ChangeR A r ((drawNet b1 b2 ε t c).q (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.valsHalf[i]) ∧
+    PNHDepth (drawNet b1 b2 ε t c) Lb (PNEvent Lb Ze Za Zb Zo) ∧
     (∀ N : ℝ, volume (PNEvent Lb Ze Za Zb Zo N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n N))
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=

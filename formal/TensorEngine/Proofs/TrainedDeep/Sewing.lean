@@ -1,7 +1,7 @@
-/- The deterministic dyadic sewing estimate (P137 (5), with the sup-form forcing |e_l| ≤ H / 2^r in place of P137's
+/- The deterministic dyadic sewing estimate (with the sup-form forcing |e_l| ≤ H / 2^r in place of an
    l^8 average): a path y_(l+1) = F_l(y_l) + e_l with small forcings e_l stays
    polynomially bounded, max_j |y_j| ≤ C (1 + K + H + |y_0|)^6, when the maps' displacements D_I = F_I - id over every
-   dyadic interval I of the grid of 2^r steps are Hölder with constant K (P137 (7), `DyadicHolder`): no spatial
+   dyadic interval I of the grid of 2^r steps are Hölder with constant K (`DyadicHolder`): no spatial
    derivative of any map is used. The proof sews the errors y_t - F_(s,t)(y_s) up the dyadic tree (`err_split`,
    `level_bound`: the corrections sum geometrically because 3/8 + (3/4)(7/8) > 1), absorbs the Hölder power of their
    maximum by Young's inequality (`young34`) and sums a prefix over at most one dyadic interval per length
@@ -29,8 +29,8 @@ theorem flow_add (F : ℕ → X → X) (s a b : ℕ) (x : X) :
 /-- The normalised length 2^s / 2^r of a level-s interval of the grid of 2^r steps. -/
 noncomputable def hl (r s : ℕ) : ℝ := (2 : ℝ) ^ s / 2 ^ r
 
-/-- P137 (7) with constant K: on every dyadic interval [k 2^s, (k + 1) 2^s) of the grid of 2^r steps, of normalised
-    length h, the displacement D = flow - id has |D x| ≤ K h^(3/8) (1 + |x|)^(1/16) and
+/-- The dyadic Hölder bound with constant K: on every dyadic interval [k 2^s, (k + 1) 2^s) of the grid of 2^r steps,
+    of normalised length h, the displacement D = flow - id has |D x| ≤ K h^(3/8) (1 + |x|)^(1/16) and
     |D x - D y| ≤ K h^(3/8) (1 + |x| + |y|)^(1/16) |x - y|^(3/4). -/
 def DyadicHolder (p : AddGroupSeminorm X) (F : ℕ → X → X) (r : ℕ) (K : ℝ) : Prop :=
   ∀ s k : ℕ, (k + 1) * 2 ^ s ≤ 2 ^ r → ∀ x y : X,
@@ -619,8 +619,8 @@ theorem final_poly {Y K H y0 : ℝ} (hY : 0 ≤ Y) (hK : 0 ≤ K) (hH : 0 ≤ H)
     _ ≤ sewC * A ^ 6 :=
       le_of_pow_le_pow_left₀ (n := 3) (by norm_num) (mul_nonneg sewC_pos.le (pow_nonneg hA0 6)) hCube
 
-/-- **P137 (5), the dyadic sewing estimate**: a path of the maps F with forcings |e_l| ≤ H / 2^r stays at most
-    sewC (1 + K + H + |y_0|)^6 on the whole grid when (7) holds with constant K. -/
+/-- **The dyadic sewing estimate**: a path of the maps F with forcings |e_l| ≤ H / 2^r stays at most
+    sewC (1 + K + H + |y_0|)^6 on the whole grid when `DyadicHolder` holds with constant K. -/
 theorem sewing (p : AddGroupSeminorm X) (F : ℕ → X → X) (r : ℕ) {K H : ℝ} (hK : 0 ≤ K) (hH : 0 ≤ H)
     (hF : DyadicHolder p F r K) (y e : ℕ → X) (hy : ∀ l < 2 ^ r, y (l + 1) = F l (y l) + e l)
     (he : ∀ l < 2 ^ r, p (e l) ≤ H / 2 ^ r) :

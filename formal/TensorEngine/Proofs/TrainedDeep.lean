@@ -88,7 +88,8 @@ theorem prenorm_trained_nonvacuous_history_half_gauss_identity_holds :
     have W := Rules.TrainedDeep.Witness.witness_half_gauss (c := c) hb1 hb1' hb2 hb2' hε ht
     ⟨Rules.TrainedDeep.Witness.drawNet_base0 hb1 hb1' hb2 hb2' hε ht, Rules.TrainedDeep.Witness.drawNet_isGauss,
       Rules.TrainedDeep.Witness.blocks_hasLaw,
-      fun hc _ hN E => Rules.TrainedDeep.Witness.drawNet_not_bsym hb1 hb1' hb2 hb2' hε ht hc hN E,
+      fun hc _ hN _ hω => Rules.TrainedDeep.Witness.drawNet_step_ne hb1 hb1' hb2 hb2' hε ht hc hN hω,
+      fun hc _ hN E _ hl => Rules.TrainedDeep.Witness.drawNet_not_bsym hb1 hb1' hb2 hb2' hε ht hc hN E hl,
       fun N l hl => Rules.TrainedDeep.Witness.drawNet_horth N l hl,
       ⟨Rules.PreNorm.evaluates_half, W.1⟩, W.2⟩
 

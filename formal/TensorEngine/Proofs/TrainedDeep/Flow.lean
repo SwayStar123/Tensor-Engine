@@ -1,9 +1,9 @@
-/- P137's additive HDEPTH (κ = 0) for the gain-free pre-norm relu MLP at alpha = 1/2, reduced to the init maps' dyadic
-   Hölder bound (P137 (7), `InitHolder`) with a constant K of bounded twelfth moment, a hypothesis on the init maps only
+/- Additive HDEPTH (κ = 0) for the gain-free pre-norm relu MLP at alpha = 1/2, reduced to the init maps' dyadic
+   Hölder bound (`InitHolder`) with a constant K of bounded twelfth moment, a hypothesis on the init maps only
    (proved for jointly iid Gaussian blocks: `pnInitHolder_of_blockLaw`). The trained stream y_l = x_l + s_l is a
    path of the init maps F_l(y) = y + k b_l(y) forced by e_l = k (db_S + db_L + db_PG + k_B W0_B dh_PG) (`es_eq`), and the
    base-point stream x_l an unforced path. On the gains every forcing is O(1/L) without the stream's change, because the
-   RMS norm's outputs have mean square at most 1 (`ms_es_le`). The channel identity P137 (8) (`kres_sum_db_two`) writes
+   RMS norm's outputs have mean square at most 1 (`ms_es_le`). The channel identity (`kres_sum_db_two`) writes
    the scaled prop prefix sum k Σ_(l<j) db_l,P through both paths, so the dyadic sewing estimate (`Sewing.sewing`) bounds
    it pointwise on the event by C (1 + K)^6 (`prefix_pt`), and HDEPTH's slack is C E[(1 + K)^12] (`hdepth_of_flow`). -/
 import TensorEngine.Proofs.TrainedDeep.Sewing
@@ -111,7 +111,8 @@ theorem bb_ys_sub (N : ℝ) (ω : Ω N) (l : ℕ) :
     _ = _ := by
       simp only [db, bdb, chgAt, linChg, dh, bhG, linAt, add_zero, add_sub_cancel_right]
 
-/-- **P137 (8)**: k Σ_(l<j) db_l,P = (y_j - y_0) - (x_j - x_0) - Σ_(l<j) e_l + k Σ_(l<j) k_B W0_B,l dh_l,PG. -/
+/-- **The channel identity**: k Σ_(l<j) db_l,P = (y_j - y_0) - (x_j - x_0) - Σ_(l<j) e_l
+    + k Σ_(l<j) k_B W0_B,l dh_l,PG. -/
 theorem kres_sum_db_two (N : ℝ) (ω : Ω N) (j : ℕ) :
     (fun i => M.kres N * ∑ l ∈ range j, M.db N ω l 2 i) = fun i =>
       (M.ys N ω j i - M.ys N ω 0 i) - (M.xs N ω j i - M.xs N ω 0 i) - ∑ l ∈ range j, M.es N ω l i
@@ -201,12 +202,13 @@ theorem ms_es_le (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {l : ℕ} {gA sA tA gB
   have hadd := ms_add4 (n N) (M.db N ω l 0) (M.db N ω l 1) (M.db N ω l 3) (M.bhG N ω l)
   exact hadd.trans (by nlinarith only [hdb0, hdb1, hdb3, hbhG])
 
-/-- P137 (7) for the network's init maps at one draw: the padded maps on the grid of 2^⌈log₂ L⌉ steps, constant K. -/
+/-- The dyadic Hölder bound (`Sewing.DyadicHolder`) of the network's init maps at one draw: the padded maps on the
+    grid of 2^⌈log₂ L⌉ steps, constant K. -/
 def InitHolder (Lb : ℝ → ℕ) (N : ℝ) (ω : Ω N) (K : ℝ) : Prop :=
   Sewing.DyadicHolder (rmsSN (n N)) (M.Fpad (Lb N) N ω) (Nat.clog 2 (Lb N)) K
 
 /-- **The scaled prop prefix sums, pointwise**: on the gains (all their products below at most c ≥ 1), a bounded
-    input and (7) with constant K, ms(k Σ_(l<j) db_l,P) ≤ 9 sewC² (1 + 6c)^12 (1 + K)^12 for every j ≤ L. -/
+    input and `InitHolder` with constant K, ms(k Σ_(l<j) db_l,P) ≤ 9 sewC² (1 + 6c)^12 (1 + K)^12 for every j ≤ L. -/
 theorem prefix_pt [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {L : ℕ} (hL : 0 < L) {gE sE tE gA sA tA gB sB tB Cx c : ℝ}
     (hge : Gains (M.We.kf N) (M.We.W0' N ω) (M.We.G N ω) (M.We.ΔW N ω) gE sE tE)
@@ -403,12 +405,12 @@ end PNNet
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 variable {d0 n m d3 : ℝ → ℕ}
 
-/-- A constant K ≥ 0 of (7) for the init maps on the event, with E[(1 + K)^12] = O(1) (init-only). -/
+/-- A constant K ≥ 0 of `InitHolder` for the init maps on the event, with E[(1 + K)^12] = O(1) (init-only). -/
 def PNInitHolder (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) : Prop :=
   ∃ K : ∀ N, Ω N → ℝ, (∀ N ω, 0 ≤ K N ω) ∧ (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, M.InitHolder Lb N ω (K N ω)) ∧
     (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => (1 + K N ω) ^ 12)) ∧ UB (fun N => ∫ ω, (1 + K N ω) ^ 12) 0
 
-/-- **HDEPTH from the init maps' Hölder bound** (the j-wise form of P137 (1), κ = 0), for ANY history with the alpha = 1/2
+/-- **HDEPTH from the init maps' Hölder bound** (additive form, κ = 0), for ANY history with the alpha = 1/2
     gains on the event (`Gs`, k² L = O(1), L (sA + tA + sB + tB) = O(1)) and a bounded input. -/
 theorem hdepth_of_flow {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {uS : ℝ}
     {gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ} (G : Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO)
@@ -529,9 +531,16 @@ theorem hdepth_of_flow {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, S
 
 variable {A : Finset String} {r : String → ℝ}
 
+/-- **HDEPTH from the init maps' Hölder bound under the alpha = 1/2 base hypotheses**: `hdepth_of_flow` on the
+    gains of `half_gains`, for ANY Adam history. -/
+theorem hdepth_of_initHolder (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
+    (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2))) (hKH : PNInitHolder M Lb E) : PNHDepth M Lb E := by
+  obtain ⟨gE, sE, tE, gA, sA, tA, gB, sB, tB, gO, sO, tO, G, huS0, hk, hLU⟩ := half_gains hr H
+  exact hdepth_of_flow G H.heps H.hX huS0 hk hLU hKH
+
 /-- **alpha = 1/2, the trained stack with HDEPTH reduced to the init maps**: `prenorm_trained_half` with HDEPTH replaced
-    by the init maps' Hölder bound (7) with a constant K of bounded twelfth moment (`hdepth_of_flow`), for ANY Adam
-    history. `pnInitHolder_of_blockLaw` proves the bound for jointly iid Gaussian blocks with a bounded aspect ratio
+    by the init maps' Hölder bound `InitHolder` with a constant K of bounded twelfth moment (`hdepth_of_flow`), for ANY
+    Adam history. `pnInitHolder_of_blockLaw` proves the bound for jointly iid Gaussian blocks with a bounded aspect ratio
     (`prenorm_trained_half_gauss`). -/
 theorem prenorm_trained_half_flow (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
     (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2))) (hmeas : PNMeas M)

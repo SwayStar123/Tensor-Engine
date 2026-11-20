@@ -512,8 +512,8 @@ omit [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] in
 /-- **`PNInitHolder` at Gaussian init**: block init matrices sd Z with Z iid standard Gaussian (`hg`, `hlaw`: the law of
     the blocks' Z alone), ε > 0, k² L = O(1) and the scale bounds m ≤ B n, n (kf sd)² ≤ B give it for every event
     family E. The witness K is a function of the block matrices, Hölder at every draw, and E(1 + K)^12 ≤
-    (1 + 300 C)^12 with C = exp(O(Bc B³ / ε)) free of width and depth (about e^(5.6·10^5) at Bc = B = 3, ε = 1): only
-    the exponents are certified, the constant has no quantitative content. -/
+    (1 + 300 C)^12 with C = exp(O(Bc B³ / ε)) free of width and depth: only the exponents are certified (the size of
+    the constant: `prenorm_adam_trained_alpha_half_gauss`). -/
 theorem pnInitHolder_of_blockLaw {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ}
     {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ} {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ}
     {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ} (hg : PNIsGauss M Lb Ze Za Zb Zo)
@@ -579,17 +579,13 @@ theorem ub_nscale {m' nn k : ℝ → ℕ} {Ly : LinLayer Ω m' nn} (hn : SizeThe
     (fun N _ => mul_nonneg (Nat.cast_nonneg _) (sq_nonneg _)) fun N _ => sq_nonneg _
   exact (h.mono (by linarith)).of_le fun N _ => le_of_eq (by ring)
 
-/-- **alpha = 1/2 at Gaussian init**: `prenorm_trained_half_flow` with `PNInitHolder` discharged from the blocks'
-    Gaussian law (`pnInitHolder_of_blockLaw`, its scale hypotheses from `PNBase`). HDEPTH is no longer a hypothesis;
-    `PNBase` (with its event E), `PNMeas`, HORTH and E's measurability still are. -/
-theorem prenorm_trained_half_gauss (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
+/-- `pnInitHolder_of_blockLaw` with its scale hypotheses from the alpha = 1/2 base hypotheses `PNBase0`. -/
+theorem pnInitHolder_of_gauss {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ}
     {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ} {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ}
     {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ} {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ}
-    (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2))) (hmeas : PNMeas M)
-    (horth : ∀ N, ∀ l < Lb N, ∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0)
-    (hEm : ∀ N, MeasurableSet (E N)) (hg : PNIsGauss M Lb Ze Za Zb Zo)
-    (hlaw : ∀ N : ℝ, 1 ≤ N → HasLaw (blocks Za Zb (Lb N) N) (gaussPi (BlkIdx (Lb N) (n N) (m N))) volume) :
-    ∀ i (hi : i < PreNorm.valsHalf.length), ChangeR A r (M.q E Lb i) PreNorm.valsHalf[i] := by
+    (H : PNBase0 M Lb A r muHalf (PreNorm.depth (-1/2))) (hg : PNIsGauss M Lb Ze Za Zb Zo)
+    (hlaw : ∀ N : ℝ, 1 ≤ N → HasLaw (blocks Za Zb (Lb N) N) (gaussPi (BlkIdx (Lb N) (n N) (m N))) volume)
+    (E : ∀ N, Set (Ω N)) : PNInitHolder M Lb E := by
   have hvd : val A r (PreNorm.depth (-1/2)) = -1/2 * val A r (PreNorm.depth 1) := by
     rw [val_depth]
     push_cast
@@ -610,12 +606,26 @@ theorem prenorm_trained_half_gauss (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m 
       nlinarith
     · rw [(H.blkA l).1, (H.blkA l).2, (H.blkB l).1, (H.blkB l).2]
       exact ⟨by linarith [hA N hN], by linarith [hB N hN]⟩
-  exact prenorm_trained_half_flow hr H hmeas horth hEm (pnInitHolder_of_blockLaw hg hlaw H.heps
-    (fun N _ => ⟨(H.pos N).2.1, (H.pos N).2.2.1, (H.pos N).2.2.2.2⟩) hk hsc E)
+  exact pnInitHolder_of_blockLaw hg hlaw H.heps (fun N _ => ⟨(H.pos N).2.1, (H.pos N).2.2.1, (H.pos N).2.2.2.2⟩) hk
+    hsc E
+
+/-- **alpha = 1/2 at Gaussian init**: `prenorm_trained_half_flow` with `PNInitHolder` discharged from the blocks'
+    Gaussian law (`pnInitHolder_of_gauss`). HDEPTH is no longer a hypothesis; `PNBase` (with its event E), `PNMeas`,
+    HORTH and E's measurability still are. -/
+theorem prenorm_trained_half_gauss (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
+    {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ} {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ}
+    {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ} {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ}
+    (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2))) (hmeas : PNMeas M)
+    (horth : ∀ N, ∀ l < Lb N, ∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0)
+    (hEm : ∀ N, MeasurableSet (E N)) (hg : PNIsGauss M Lb Ze Za Zb Zo)
+    (hlaw : ∀ N : ℝ, 1 ≤ N → HasLaw (blocks Za Zb (Lb N) N) (gaussPi (BlkIdx (Lb N) (n N) (m N))) volume) :
+    ∀ i (hi : i < PreNorm.valsHalf.length), ChangeR A r (M.q E Lb i) PreNorm.valsHalf[i] :=
+  prenorm_trained_half_flow hr H hmeas horth hEm (pnInitHolder_of_gauss H.toPNBase0 hg hlaw E)
 
 /-- **alpha = 1/2 at Gaussian init, natural form**: `prenorm_trained_half_gauss` on the operator-norm event `PNEvent`
-    of the Gaussian matrices, with the event's union bound. Besides `PNBase0`, the laws and measurability, HORTH on
-    `PNEvent` is the one remaining hypothesis (init-only: it reads the base-point stream and branch). -/
+    of the Gaussian matrices, with HDEPTH (κ = 0, `hdepth_of_initHolder`) and the event's union bound. Beyond `PNBase0`,
+    the init laws and measurability, HORTH on `PNEvent` (init-only: it reads the base-point stream and branch) is
+    assumed. -/
 theorem prenorm_trained_half_gauss_natural (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ}
     (H0 : PNBase0 M Lb A r muHalf (PreNorm.depth (-1/2)))
     {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ} {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ}
@@ -636,11 +646,12 @@ theorem prenorm_trained_half_gauss_natural (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω
     (hindo : ∀ N, iIndepFun (fun q : Fin (d3 N) × Fin (n N) => Zo N q.1 q.2))
     (hlawo : ∀ N i j, HasLaw (Zo N i j) (gaussianReal 0 1)) :
     (∀ i (hi : i < PreNorm.valsHalf.length),
-      ChangeR A r (M.q (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.valsHalf[i]) ∧
+      ChangeR A r (M.q (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.valsHalf[i]) ∧ PNHDepth M Lb (PNEvent Lb Ze Za Zb Zo) ∧
     (∀ N : ℝ, volume (PNEvent Lb Ze Za Zb Zo N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n N))
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
   ⟨prenorm_trained_half_gauss hr ⟨H0, pnHop_of_gauss hg⟩ hmeas horth (measurableSet_pnEvent hme hma hmb hmo) hg hlaw,
+    hdepth_of_initHolder hr ⟨H0, pnHop_of_gauss hg⟩ (pnInitHolder_of_gauss H0 hg hlaw _),
     measure_pnEvent_compl hinde hlawe hinda hlawa hindb hlawb hindo hlawo⟩
 
 end Assembly
