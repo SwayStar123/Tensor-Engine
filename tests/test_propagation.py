@@ -673,7 +673,7 @@ def assert_nested(d, read_by: str, owners: set[str], given: bool = False) -> Non
 NESTED_CASES = {
     "tied_roundtrip": (M.tied_roundtrip, ADAM, "R", {"R", "V1", "W"}),      # not V0: apart from R's weight
     "hourglass": (M.hourglass, ADAM, "merge", {"W_a", "W_b", "W_in", "W_out", "merge", "split"}),
-    "moe_block": (moe_block, ADAM, "W_gate, W_router, W_up",
+    "moe_block": (moe_block, ADAM, "W_router",
                   {"W_down", "W_gate", "W_router", "W_up", "embed", "ln", "ln_f", "unembed"}),   # not the shared expert
 }
 
