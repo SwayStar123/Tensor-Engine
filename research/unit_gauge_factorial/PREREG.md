@@ -169,3 +169,8 @@ Identities, asserted group by group before any run:
 **11. Stage 2** (separate registration after stage 1): tied (opposite-sign contrast −0.64) and res4 (+0.67), run on the
 cells that split the winning factor.
 
+
+## Amendment (mechanical, by the edge rule)
+
+- MMMM `dense_out8`: seed 2's best point was the window's high end (−5.5), so h ∈ {−5.0, −4.5} ran for seeds 1–3
+  (6 runs). After it, no (cell, variant) was at an edge. No other cell or the plant needed an extension.
