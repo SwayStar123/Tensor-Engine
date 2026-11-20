@@ -1,4 +1,12 @@
-/- P154 B4: Hölder bounds from ball averages. -/
+/- P154 B4: from displacement moments to the dyadic Hölder constant, without meshes. On a ball B_R (R ≥ 1) of a
+   finite-dimensional space with normalized Lebesgue measure λ, a continuous f with value energy V = (∫ ‖f‖^p dλ)^(1/p)
+   and increment energy A = (∫∫ (‖f u - f v‖ / ‖u - v‖^(7/8))^p dλ dλ)^(1/p) has ‖f x‖ and the 3/4-Hölder quotient
+   at most 13 (2R)^(2n/p) (V + A) for 33 n ≤ p (`ball_holder`: patch masses ≥ (t/2R)^n, averages over two patches
+   differ by D^(7/8) (masses)^(-1/p) A by Jensen, and patch averages telescope to the value by continuity).
+   `dyadicHolder_of_moments` transports each dyadic displacement to Euclidean space by the RMS isometry (`rmsIso`),
+   sums the energies of all intervals and radii 2^j into K^p, bounds E K^p by Tonelli and `DyMom` (only ratios of
+   volumes enter, so the constant is dimension-free), and reads the `DyadicHolder` weights off `ball_holder` at the
+   least radius 2^j ≥ 1 + |x| + |y|. -/
 import TensorEngine.Proofs.TrainedDeep.InitMoments
 import Mathlib.MeasureTheory.Measure.Lebesgue.EqHaar
 import Mathlib.Probability.ConditionalProbability
@@ -30,7 +38,8 @@ lemma rpow_78_le (hp : 33 * n ≤ p) (ht0 : 0 < t) (ht1 : t ≤ 1) :
   rw [← Real.rpow_add ht0, ← Real.rpow_add ht0]
   refine Real.rpow_le_rpow_of_exponent_ge ht0 ht1 ?_
   rcases Nat.eq_zero_or_pos p with h | h
-  · simp [h]; norm_num
+  · simp only [h, Nat.cast_zero, div_zero, add_zero]
+    norm_num
   have : (n : ℝ) / p ≤ 1 / 33 := by
     rw [div_le_div_iff₀ (by positivity) (by norm_num)]
     exact_mod_cast (by omega : n * 33 ≤ 1 * p)
@@ -39,7 +48,8 @@ lemma rpow_78_le (hp : 33 * n ≤ p) (ht0 : 0 < t) (ht1 : t ≤ 1) :
 /-- 2^(n/p) ≤ 4/3 for 33 n ≤ p. -/
 lemma two_rpow_le (hp : 33 * n ≤ p) : (2 : ℝ) ^ ((n : ℝ) / p) ≤ 4 / 3 := by
   rcases Nat.eq_zero_or_pos p with h | h
-  · simp [h]; norm_num
+  · simp only [h, Nat.cast_zero, div_zero, Real.rpow_zero]
+    norm_num
   calc (2 : ℝ) ^ ((n : ℝ) / p) ≤ 2 ^ ((33 : ℝ)⁻¹) := by
         refine Real.rpow_le_rpow_of_exponent_le (by norm_num) ?_
         rw [div_le_iff₀ (by positivity)]
@@ -104,11 +114,12 @@ end Constants
 section Ball
 
 variable {E W : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E] [FiniteDimensional ℝ E] [MeasurableSpace E] [BorelSpace E]
-  [NormedAddCommGroup W] [NormedSpace ℝ W] [CompleteSpace W]
+  [NormedAddCommGroup W] [NormedSpace ℝ W]
 
 /-- The pair quotient ‖f u - f v‖ / ‖u - v‖^(7/8) (0 on the diagonal). -/
 noncomputable def holdQ (f : E → W) (z : E × E) : ℝ≥0∞ := ‖f z.1 - f z.2‖ₑ / ‖z.1 - z.2‖ₑ ^ (7 / 8 : ℝ)
 
+omit [NormedSpace ℝ W] in
 /-- Jensen on a probability measure: ∫ ‖g‖ ≤ (∫ ‖g‖^p)^(1/p). -/
 lemma lintegral_enorm_le_rpow {α : Type*} [MeasurableSpace α] {ν : Measure α} [IsProbabilityMeasure ν] {g : α → W}
     (hg : AEStronglyMeasurable g ν) {p : ℕ} (hp : 1 ≤ p) :
@@ -118,10 +129,11 @@ lemma lintegral_enorm_le_rpow {α : Type*} [MeasurableSpace α] {ν : Measure α
     ENNReal.toReal_natCast] at h
   exacts [h, hg]
 
-/-- (c X)^(1/p) = c^(1/p) X^(1/p) with c = (λ S)⁻¹-type factors, and (D^p)^(1/p) = D. -/
+/-- (D^p)^(1/p) = D. -/
 lemma rpow_inv_pow {p : ℕ} (hp : 1 ≤ p) (D : ℝ≥0∞) : (D ^ (p : ℝ)) ^ (1 / p : ℝ) = D := by
   rw [← ENNReal.rpow_mul, mul_one_div_cancel (by positivity), ENNReal.rpow_one]
 
+omit [NormedSpace ℝ W] in
 /-- A continuous f is integrable for the conditioned measure on a part of a ball. -/
 lemma integrable_cond {lam : Measure E} [IsFiniteMeasure lam] {f : E → W} (hf : Continuous f) {U : Set E} {R : ℝ}
     (hU : MeasurableSet U) (hUB : U ⊆ closedBall 0 R) (hU0 : lam U ≠ 0) : Integrable f (lam[|U]) := by
@@ -169,7 +181,7 @@ lemma avg_sub_le {lam : Measure E} [IsFiniteMeasure lam] {f : E → W} (hf : Con
     have h0 : ‖z.1 - z.2‖ₑ ^ (7 / 8 : ℝ) ≠ 0 := by
       simp [ENNReal.rpow_eq_zero_iff, sub_eq_zero, h]
     calc ‖f z.1 - f z.2‖ₑ = holdQ f z * ‖z.1 - z.2‖ₑ ^ (7 / 8 : ℝ) :=
-          (ENNReal.div_mul_cancel h0 (by simp [ENNReal.rpow_eq_top_iff]; norm_num)).symm
+          (ENNReal.div_mul_cancel h0 (ENNReal.rpow_ne_top_of_nonneg (by norm_num) enorm_ne_top)).symm
       _ ≤ holdQ f z * ENNReal.ofReal D ^ (7 / 8 : ℝ) := by
           gcongr
           rw [← ofReal_norm]
@@ -199,7 +211,7 @@ lemma patch_mass (μ : Measure E) [μ.IsAddHaarMeasure] {R t : ℝ} {x : E} (hx 
     (htR : t ≤ 2 * R) :
     ENNReal.ofReal ((t / (2 * R)) ^ finrank ℝ E) ≤ μ[|closedBall 0 R] (closedBall x t ∩ closedBall 0 R) := by
   have hR : 0 < R := by linarith
-  have hc0 : 0 ≤ 1 - t / (2 * R) := by rw [sub_nonneg, div_le_one (by positivity)]; exact htR
+  have hc0 : 0 ≤ 1 - t / (2 * R) := sub_nonneg.2 ((div_le_one (by positivity)).2 htR)
   have hsub : closedBall ((1 - t / (2 * R)) • x) (t / 2) ⊆ closedBall 0 R ∩ (closedBall x t ∩ closedBall 0 R) := by
     intro u hu
     rw [mem_closedBall, dist_eq_norm] at hu
@@ -271,8 +283,11 @@ lemma patch_sub (hf : Continuous f) (hp : 1 ≤ p)
   have h := avg_sub_le (lam := μ[|closedBall 0 R]) hf (measurableSet_closedBall.inter measurableSet_closedBall)
     (measurableSet_closedBall.inter measurableSet_closedBall) Set.inter_subset_right Set.inter_subset_right
     ((ENNReal.ofReal_pos.2 ha).trans_le hma).ne' ((ENNReal.ofReal_pos.2 ha').trans_le hma').ne' hD hp
+  have hA : 0 ≤ incE μ R p f := by
+    unfold incE
+    positivity
   rw [← ofReal_norm] at h
-  refine (ENNReal.ofReal_le_ofReal_iff (by unfold incE; positivity)).1 (h.trans ?_)
+  refine (ENNReal.ofReal_le_ofReal_iff (mul_nonneg (by positivity) hA)).1 (h.trans ?_)
   rw [ENNReal.ofReal_mul (by positivity), ENNReal.ofReal_mul (by positivity), incE,
     ← ENNReal.ofReal_rpow_of_nonneg ENNReal.toReal_nonneg (by positivity), ENNReal.ofReal_toReal hinc,
     ← ENNReal.ofReal_rpow_of_nonneg hD0 (by norm_num)]
@@ -284,8 +299,11 @@ lemma patch_le (hf : Continuous f) (hp : 1 ≤ p) (hval : ∫⁻ u, ‖f u‖ₑ
     {x : E} {t a : ℝ} (ha : 0 < a) (hma : ENNReal.ofReal a ≤ μ[|closedBall 0 R] (closedBall x t ∩ closedBall 0 R)) :
     ‖patchAvg μ R f x t‖ ≤ a ^ (-(1 / p : ℝ)) * valE μ R p f := by
   have h := avg_le (lam := μ[|closedBall 0 R]) hf ((ENNReal.ofReal_pos.2 ha).trans_le hma).ne' hp
+  have hV : 0 ≤ valE μ R p f := by
+    unfold valE
+    positivity
   rw [← ofReal_norm] at h
-  refine (ENNReal.ofReal_le_ofReal_iff (by unfold valE; positivity)).1 (h.trans ?_)
+  refine (ENNReal.ofReal_le_ofReal_iff (mul_nonneg (by positivity) hV)).1 (h.trans ?_)
   rw [ENNReal.ofReal_mul (by positivity), valE,
     ← ENNReal.ofReal_rpow_of_nonneg ENNReal.toReal_nonneg (by positivity), ENNReal.ofReal_toReal hval]
   gcongr
@@ -301,7 +319,7 @@ lemma patch_pos (hR : 1 ≤ R) {x : E} (hx : ‖x‖ ≤ R) {t : ℝ} (ht0 : 0 <
   ((ENNReal.ofReal_pos.2 (by positivity)).trans_le (patch_mass μ hx ht0 (by linarith))).ne'
 
 /-- Patch averages at shrinking radii converge to the value (continuity). -/
-lemma patchAvg_tendsto (hf : Continuous f) (hR : 1 ≤ R) {x : E} (hx : ‖x‖ ≤ R) {t : ℝ} (ht0 : 0 < t)
+lemma patchAvg_tendsto [CompleteSpace W] (hf : Continuous f) (hR : 1 ≤ R) {x : E} (hx : ‖x‖ ≤ R) {t : ℝ} (ht0 : 0 < t)
     (ht1 : t ≤ 1) : Filter.Tendsto (fun j : ℕ => patchAvg μ R f x (t / 2 ^ j)) Filter.atTop (nhds (f x)) := by
   rw [Metric.tendsto_atTop]
   intro ε hε
@@ -332,12 +350,14 @@ lemma patchAvg_tendsto (hf : Continuous f) (hR : 1 ≤ R) {x : E} (hx : ‖x‖ 
     linarith
 
 /-- **Telescoping at one center**: ‖f x - m_t(x)‖ ≤ 5 (2R)^(2n/p) A t^(3/4). -/
-lemma tele (hf : Continuous f) (hp : 33 * finrank ℝ E ≤ p) (hp1 : 1 ≤ p)
+lemma tele [CompleteSpace W] (hf : Continuous f) (hp : 33 * finrank ℝ E ≤ p) (hp1 : 1 ≤ p)
     (hinc : ∫⁻ z, holdQ f z ^ (p : ℝ) ∂(μ[|closedBall 0 R]).prod (μ[|closedBall 0 R]) ≠ ⊤) (hR : 1 ≤ R) {x : E}
     (hx : ‖x‖ ≤ R) {t : ℝ} (ht0 : 0 < t) (ht1 : t ≤ 1) :
     ‖f x - patchAvg μ R f x t‖ ≤ 5 * (2 * R) ^ (2 * ((finrank ℝ E : ℝ) / p)) * incE μ R p f * t ^ (3 / 4 : ℝ) := by
   set c := 2 * (2 * R) ^ (2 * ((finrank ℝ E : ℝ) / p)) * incE μ R p f * t ^ (3 / 4 : ℝ)
-  have hA : 0 ≤ incE μ R p f := by unfold incE; positivity
+  have hA : 0 ≤ incE μ R p f := by
+    unfold incE
+    positivity
   have hstep : ∀ j : ℕ, dist (patchAvg μ R f x (t / 2 ^ j)) (patchAvg μ R f x (t / 2 ^ (j + 1)))
       ≤ c * ((1 / 2 : ℝ) ^ (3 / 4 : ℝ)) ^ j := by
     intro j
@@ -351,7 +371,7 @@ lemma tele (hf : Continuous f) (hp : 33 * finrank ℝ E ≤ p) (hp1 : 1 ≤ p)
       have h2 := mem_closedBall.1 hv.1
       rw [dist_eq_norm] at h1 h2
       calc ‖u - v‖ ≤ ‖u - x‖ + ‖x - v‖ := norm_sub_le_norm_sub_add_norm_sub u x v
-        _ ≤ 3 / 2 * (t / 2 ^ j) := by rw [norm_sub_rev x v]; linarith
+        _ ≤ 3 / 2 * (t / 2 ^ j) := by linarith [norm_sub_rev x v]
     · calc (3 / 2 * (t / 2 ^ j)) ^ (7 / 8 : ℝ) * ((t / 2 ^ j / (2 * R)) ^ finrank ℝ E
             * (t / 2 ^ j / 2 / (2 * R)) ^ finrank ℝ E) ^ (-(1 / p : ℝ)) * incE μ R p f
           ≤ 2 * (2 * R) ^ (2 * ((finrank ℝ E : ℝ) / p)) * (t / 2 ^ j) ^ (3 / 4 : ℝ) * incE μ R p f :=
@@ -377,7 +397,7 @@ lemma tele (hf : Continuous f) (hp : 33 * finrank ℝ E ≤ p) (hp1 : 1 ≤ p)
 
 /-- **Ball-average Hölder bound** (sol's θ = 7/8 lemma): for continuous f and 33 n ≤ p, on the ball B_R (R ≥ 1) both
     ‖f x‖ and ‖f x - f y‖ / ‖x - y‖^(3/4) are at most 13 (2R)^(2n/p) (V + A), V, A the value and increment energies. -/
-theorem ball_holder (hf : Continuous f) (hp : 33 * finrank ℝ E ≤ p) (hp1 : 1 ≤ p) (hR : 1 ≤ R)
+theorem ball_holder [CompleteSpace W] (hf : Continuous f) (hp : 33 * finrank ℝ E ≤ p) (hp1 : 1 ≤ p) (hR : 1 ≤ R)
     (hval : ∫⁻ u, ‖f u‖ₑ ^ (p : ℝ) ∂μ[|closedBall 0 R] ≠ ⊤)
     (hinc : ∫⁻ z, holdQ f z ^ (p : ℝ) ∂(μ[|closedBall 0 R]).prod (μ[|closedBall 0 R]) ≠ ⊤)
     {x y : E} (hx : ‖x‖ ≤ R) (hy : ‖y‖ ≤ R) :
@@ -386,8 +406,12 @@ theorem ball_holder (hf : Continuous f) (hp : 33 * finrank ℝ E ≤ p) (hp1 : 1
       * ‖x - y‖ ^ (3 / 4 : ℝ) := by
   set G := (2 * R) ^ (2 * ((finrank ℝ E : ℝ) / p))
   have hG : 0 ≤ G := by positivity
-  have hV : 0 ≤ valE μ R p f := by unfold valE; positivity
-  have hA : 0 ≤ incE μ R p f := by unfold incE; positivity
+  have hV : 0 ≤ valE μ R p f := by
+    unfold valE
+    positivity
+  have hA : 0 ≤ incE μ R p f := by
+    unfold incE
+    positivity
   have hvalue : ∀ z : E, ‖z‖ ≤ R → ‖f z‖ ≤ 5 * G * (valE μ R p f + incE μ R p f) := fun z hz => by
     have h1 := tele hf hp hp1 hinc hR hz one_pos le_rfl
     have h2 := patch_le hf hp1 hval (by positivity) (patch_mass μ hz one_pos (by linarith))
@@ -396,7 +420,8 @@ theorem ball_holder (hf : Continuous f) (hp : 33 * finrank ℝ E ≤ p) (hp1 : 1
     calc ‖f z‖ ≤ ‖patchAvg μ R f z 1‖ + ‖f z - patchAvg μ R f z 1‖ := norm_le_norm_add_norm_sub' _ _
       _ ≤ G * valE μ R p f + 5 * G * incE μ R p f := add_le_add (h2.trans (by gcongr)) h1
       _ ≤ _ := by nlinarith
-  refine ⟨(hvalue x hx).trans (by gcongr; norm_num), ?_⟩
+  refine ⟨(hvalue x hx).trans (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right (by norm_num) hG)
+    (add_nonneg hV hA)), ?_⟩
   rcases eq_or_lt_of_le (norm_nonneg (x - y)) with hd | hd
   · rw [sub_eq_zero.1 (norm_eq_zero.1 hd.symm), sub_self, norm_zero]
     positivity
@@ -408,8 +433,8 @@ theorem ball_holder (hf : Continuous f) (hp : 33 * finrank ℝ E ≤ p) (hp1 : 1
         have h2 := mem_closedBall.1 hv.1
         rw [dist_eq_norm] at h1 h2
         calc ‖u - v‖ ≤ ‖u - x‖ + ‖x - v‖ := norm_sub_le_norm_sub_add_norm_sub u x v
-          _ ≤ ‖u - x‖ + (‖x - y‖ + ‖y - v‖) := by gcongr; exact norm_sub_le_norm_sub_add_norm_sub x y v
-          _ ≤ 3 * ‖x - y‖ := by rw [norm_sub_rev y v]; linarith)
+          _ ≤ ‖u - x‖ + (‖x - y‖ + ‖y - v‖) := add_le_add le_rfl (norm_sub_le_norm_sub_add_norm_sub x y v)
+          _ ≤ 3 * ‖x - y‖ := by linarith [norm_sub_rev y v])
     have hc := mul_le_mul_of_nonneg_right (pair_const hp hd hd1 hR) hA
     have hx' := tele hf hp hp1 hinc hR hx hd hd1
     have hy' := tele hf hp hp1 hinc hR hy hd hd1
@@ -422,11 +447,13 @@ theorem ball_holder (hf : Continuous f) (hp : 33 * finrank ℝ E ≤ p) (hp1 : 1
           rw [norm_sub_rev (f y)]
           exact norm_sub_le_norm_sub_add_norm_sub _ _ _
       _ ≤ 13 * G * incE μ R p f * ‖x - y‖ ^ (3 / 4 : ℝ) := by nlinarith
-      _ ≤ _ := by gcongr; linarith
+      _ ≤ _ := by
+          gcongr
+          linarith
   · calc ‖f x - f y‖ ≤ ‖f x‖ + ‖f y‖ := norm_sub_le _ _
       _ ≤ 13 * G * (valE μ R p f + incE μ R p f) * 1 := by
           nlinarith [hvalue x hx, hvalue y hy, mul_nonneg hG (add_nonneg hV hA)]
-      _ ≤ _ := by gcongr; exact Real.one_le_rpow hd1.le (by norm_num)
+      _ ≤ _ := mul_le_mul_of_nonneg_left (Real.one_le_rpow hd1.le (by norm_num)) (by positivity)
 
 end Ball
 
@@ -443,7 +470,7 @@ lemma norm_rmsIso (hn : 0 < n) (x : Fin n → ℝ) : ‖rmsIso hn x‖ = rmsSN n
   change ‖(WithLp.toLp 2 ((Real.sqrt n)⁻¹ • x) : EuclideanSpace ℝ (Fin n))‖ = Real.sqrt (ms n x)
   rw [EuclideanSpace.norm_eq, ms, Ops.meanSquare_eq]
   congr 1
-  simp only [PiLp.toLp_apply, Pi.smul_apply, smul_eq_mul, Real.norm_eq_abs, sq_abs, mul_pow, inv_pow,
+  simp only [Pi.smul_apply, smul_eq_mul, Real.norm_eq_abs, sq_abs, mul_pow, inv_pow,
     Real.sq_sqrt n.cast_nonneg, ← Finset.mul_sum]
   ring
 
@@ -504,10 +531,19 @@ noncomputable def eInc (hn : 0 < n) (F : Ω → ℕ → (Fin n → ℝ) → Fin 
     ∂((volume : Measure (EuclideanSpace ℝ (Fin n)))[|closedBall 0 (2 ^ j)]).prod
       ((volume : Measure (EuclideanSpace ℝ (Fin n)))[|closedBall 0 (2 ^ j)])
 
+lemma hl_pos (r s : ℕ) : 0 < Sewing.hl r s := by
+  unfold Sewing.hl
+  positivity
+
 variable (n p) in
 /-- The chaining coefficient 16 h^(-3/8) R^(2n/p - 1/16) of level s and radius R = 2^j. -/
 noncomputable def chainC (r s j : ℕ) : ℝ :=
   16 * Sewing.hl r s ^ (-(3 / 8 : ℝ)) * ((2 : ℝ) ^ j) ^ (2 * ((n : ℝ) / p) - 1 / 16)
+
+lemma chainC_nonneg (r s j : ℕ) : 0 ≤ chainC n p r s j := by
+  unfold chainC
+  have := hl_pos r s
+  positivity
 
 variable (p) in
 /-- K^p: the energies summed over intervals and radii with weights 2^(p-1) chainC^p. -/
@@ -515,12 +551,13 @@ noncomputable def chainKp (hn : 0 < n) (F : Ω → ℕ → (Fin n → ℝ) → F
   ∑ I : DyIdx r, ∑' j, ENNReal.ofReal (2 ^ ((p : ℝ) - 1) * chainC n p r I.1 j ^ (p : ℝ))
     * (eVal p hn F I j ω + eInc p hn F I j ω)
 
+omit [MeasurableSpace Ω] in
 /-- One chaining term is at most K = (K^p)^(1/p). -/
 lemma chainC_mul_le (hn : 0 < n) (hp : 1 ≤ p) (F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ) {r : ℕ} (I : DyIdx r)
     (j : ℕ) (ω : Ω) (hV : eVal p hn F I j ω ≠ ⊤) (hA : eInc p hn F I j ω ≠ ⊤) (hK : chainKp p hn F r ω ≠ ⊤) :
     chainC n p r I.1 j * ((eVal p hn F I j ω).toReal ^ (1 / p : ℝ) + (eInc p hn F I j ω).toReal ^ (1 / p : ℝ))
       ≤ (chainKp p hn F r ω ^ (1 / p : ℝ)).toReal := by
-  have hc : 0 ≤ chainC n p r I.1 j := by unfold chainC Sewing.hl; positivity
+  have hc := chainC_nonneg (n := n) (p := p) r I.1 j
   have hp0 : (0 : ℝ) < p := by exact_mod_cast hp
   have hp1 : (1 : ℝ) ≤ p := by exact_mod_cast hp
   set X := ENNReal.ofReal (chainC n p r I.1 j) * (eVal p hn F I j ω ^ (1 / p : ℝ) + eInc p hn F I j ω ^ (1 / p : ℝ))
@@ -555,7 +592,7 @@ lemma chainC_mul_le (hn : 0 < n) (hp : 1 ≤ p) (F : Ω → ℕ → (Fin n → �
 lemma ball_to_dyadic (hp : 33 * n ≤ p) {r s j : ℕ} {m X K : ℝ} (hm : 1 ≤ m)
     (hR : (2 : ℝ) ^ j ≤ 2 * m) (hX : 0 ≤ X) (hK : chainC n p r s j * X ≤ K) :
     13 * (2 * (2 : ℝ) ^ j) ^ (2 * ((n : ℝ) / p)) * X ≤ K * Sewing.hl r s ^ (3 / 8 : ℝ) * m ^ (1 / 16 : ℝ) := by
-  have hh : 0 < Sewing.hl r s := by unfold Sewing.hl; positivity
+  have hh := hl_pos r s
   have hR0 : (0 : ℝ) < 2 ^ j := by positivity
   have hb : 2 * ((n : ℝ) / p) ≤ 1 / 16 := by
     rcases Nat.eq_zero_or_pos p with h | h
@@ -580,11 +617,13 @@ lemma ball_to_dyadic (hp : 33 * n ≤ p) {r s j : ℕ} {m X K : ℝ} (hm : 1 ≤
       rw [Real.rpow_neg hh.le, inv_mul_cancel₀ (by positivity)]
     have hRm0 : 0 < ((2 : ℝ) ^ j) ^ (1 / 16 : ℝ) := by positivity
     have hM0 : 0 < m ^ (1 / 16 : ℝ) := by positivity
-    rw [chainC, show 16 * Sewing.hl r s ^ (-(3 / 8 : ℝ)) * ((2 : ℝ) ^ j) ^ (2 * ((n : ℝ) / p) - 1 / 16)
+    have hsplit : 16 * Sewing.hl r s ^ (-(3 / 8 : ℝ)) * ((2 : ℝ) ^ j) ^ (2 * ((n : ℝ) / p) - 1 / 16)
         * Sewing.hl r s ^ (3 / 8 : ℝ) * m ^ (1 / 16 : ℝ)
         = 16 * (Sewing.hl r s ^ (-(3 / 8 : ℝ)) * Sewing.hl r s ^ (3 / 8 : ℝ)) * (A * m ^ (1 / 16 : ℝ)
-          / ((2 : ℝ) ^ j) ^ (1 / 16 : ℝ)) by rw [Real.rpow_sub hR0]; ring,
-      hcancel, Real.mul_rpow (by norm_num) hR0.le, mul_one]
+          / ((2 : ℝ) ^ j) ^ (1 / 16 : ℝ)) := by
+      rw [Real.rpow_sub hR0]
+      ring
+    rw [chainC, hsplit, hcancel, Real.mul_rpow (by norm_num) hR0.le, mul_one]
     have h1 : 13 * ((2 : ℝ) ^ (2 * ((n : ℝ) / p)) * A) * ((2 : ℝ) ^ j) ^ (1 / 16 : ℝ)
         ≤ 13 * (Q * A) * (Q * m ^ (1 / 16 : ℝ)) := by gcongr
     have h2 : 13 * ((2 : ℝ) ^ (2 * ((n : ℝ) / p)) * A) * ((2 : ℝ) ^ j) ^ (1 / 16 : ℝ)
@@ -643,10 +682,10 @@ lemma holdQ_le {E W : Type*} [NormedAddCommGroup E] [NormedAddCommGroup W] {g : 
       _ ≤ L * ‖z.1 - z.2‖ ^ (7 / 8 : ℝ) := by
           gcongr
           simpa using Real.rpow_le_rpow_of_exponent_ge hd hd1 (by norm_num : (7 / 8 : ℝ) ≤ 1)
-      _ ≤ _ := by gcongr; linarith
+      _ ≤ _ := mul_le_mul_of_nonneg_right (by linarith) (by positivity)
   · calc ‖g z.1 - g z.2‖ ≤ ‖g z.1‖ + ‖g z.2‖ := norm_sub_le _ _
       _ ≤ 2 * B * 1 := by linarith [hB z.1, hB z.2]
-      _ ≤ _ := by gcongr; linarith; exact Real.one_le_rpow hd1.le (by norm_num)
+      _ ≤ _ := mul_le_mul (by linarith) (Real.one_le_rpow hd1.le (by norm_num)) zero_le_one (by positivity)
 
 /-- Both energies are finite at every draw. -/
 lemma DrawRegular.energies_le {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} (hreg : DrawRegular F r)
@@ -666,16 +705,20 @@ lemma DrawRegular.energies_le {F : Ω → ℕ → (Fin n → ℝ) → Fin n → 
   · calc eInc p hn F I j ω ≤ ∫⁻ _, ENNReal.ofReal (L + 2 * B) ^ (p : ℝ)
           ∂((volume : Measure (EuclideanSpace ℝ (Fin n)))[|closedBall 0 (2 ^ j)]).prod
             ((volume : Measure (EuclideanSpace ℝ (Fin n)))[|closedBall 0 (2 ^ j)]) :=
-          lintegral_mono fun z => by gcongr; exact holdQ_le hB0 hL0 hB hL z
+          lintegral_mono fun z => ENNReal.rpow_le_rpow (holdQ_le hB0 hL0 hB hL z) (by positivity)
       _ = _ := by simp
 
 variable (n p) in
 /-- The radius ratio 2^((2n/p - 1/16) p) of the weights: chainC^p is geometric in j with this ratio. -/
 noncomputable def chainRho : ℝ := (2 : ℝ) ^ ((2 * ((n : ℝ) / p) - 1 / 16) * p)
 
+lemma chainRho_nonneg : 0 ≤ chainRho n p := by
+  unfold chainRho
+  positivity
+
 lemma chainC_rpow (r s j : ℕ) :
     chainC n p r s j ^ (p : ℝ) = (16 * Sewing.hl r s ^ (-(3 / 8 : ℝ))) ^ (p : ℝ) * chainRho n p ^ j := by
-  have hh : 0 ≤ Sewing.hl r s := by unfold Sewing.hl; positivity
+  have hh := (hl_pos r s).le
   rw [chainC, Real.mul_rpow (by positivity) (by positivity), chainRho, ← Real.rpow_natCast ((2 : ℝ) ^ _),
     ← Real.rpow_natCast (2 : ℝ) j, ← Real.rpow_mul (by norm_num), ← Real.rpow_mul (by norm_num),
     ← Real.rpow_mul (by norm_num)]
@@ -695,7 +738,7 @@ lemma chainRho_lt_one (hn : 0 < n) (hp : 33 * n ≤ p) : chainRho n p < 1 :=
 lemma summable_chainW (hn : 0 < n) (hp : 33 * n ≤ p) (r s : ℕ) :
     Summable fun j => 2 ^ ((p : ℝ) - 1) * chainC n p r s j ^ (p : ℝ) := by
   simp_rw [chainC_rpow]
-  exact ((summable_geometric_of_lt_one (by unfold chainRho; positivity) (chainRho_lt_one hn hp)).mul_left _).mul_left _
+  exact ((summable_geometric_of_lt_one chainRho_nonneg (chainRho_lt_one hn hp)).mul_left _).mul_left _
 
 /-- K^p is finite at every draw. -/
 lemma chainKp_ne_top {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} (hreg : DrawRegular F r) (hn : 0 < n)
@@ -703,7 +746,7 @@ lemma chainKp_ne_top {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r :
   refine ENNReal.sum_ne_top.2 fun I _ => ?_
   obtain ⟨M, hM, hle⟩ := hreg.energies_le (p := p) hn I ω
   refine ne_top_of_le_ne_top ?_ (ENNReal.tsum_le_tsum fun j => mul_le_mul_of_nonneg_left (hle j) zero_le)
-  rw [ENNReal.tsum_mul_right, ← ENNReal.ofReal_tsum_of_nonneg (fun j => by unfold chainC Sewing.hl; positivity)
+  rw [ENNReal.tsum_mul_right, ← ENNReal.ofReal_tsum_of_nonneg (fun j => mul_nonneg (by positivity) (Real.rpow_nonneg (chainC_nonneg r I.1 j) _))
     (summable_chainW hn hp r I.1)]
   exact ENNReal.mul_ne_top ENNReal.ofReal_ne_top hM
 
@@ -717,7 +760,7 @@ lemma chain_point {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : �
         * Sewing.hl r I.1 ^ (3 / 8 : ℝ) * m ^ (1 / 16 : ℝ) * rmsSN n (x - y) ^ (3 / 4 : ℝ) := by
   have hp1 : 1 ≤ p := by omega
   obtain ⟨k0, hk0l, hk0⟩ := exists_nat_pow_near hm (by norm_num : (1 : ℝ) < 2)
-  have hR2 : (2 : ℝ) ^ (k0 + 1) ≤ 2 * m := by rw [pow_succ']; linarith
+  have hR2 : (2 : ℝ) ^ (k0 + 1) ≤ 2 * m := by linarith [pow_succ' (2 : ℝ) k0]
   have hR1 : (1 : ℝ) ≤ 2 ^ (k0 + 1) := one_le_pow₀ (by norm_num)
   have hgx : ∀ z, dispE hn F I.1 I.2 ω (rmsIso hn z) = rmsIso hn (disp F I.1 I.2 ω z) := fun z => by
     simp [dispE]
@@ -727,8 +770,8 @@ lemma chain_point {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : �
   have hA : eInc p hn F I (k0 + 1) ω ≠ ⊤ := ne_top_of_le_ne_top hM (le_add_self.trans (hle _))
   have hfr : finrank ℝ (EuclideanSpace ℝ (Fin n)) = n := finrank_euclideanSpace_fin
   have hb := ball_holder (μ := volume) (R := 2 ^ (k0 + 1)) (f := dispE hn F I.1 I.2 ω)
-    (hreg.continuous hn I ω) (by rw [hfr]; exact hp) hp1 hR1 hV hA (x := rmsIso hn x) (y := rmsIso hn y)
-    (by rw [norm_rmsIso]; linarith) (by rw [norm_rmsIso]; linarith)
+    (hreg.continuous hn I ω) (by rwa [hfr]) hp1 hR1 hV hA (x := rmsIso hn x) (y := rmsIso hn y)
+    ((norm_rmsIso hn x).trans_le (by linarith)) ((norm_rmsIso hn y).trans_le (by linarith))
   rw [hfr, hgx, hgx, ← map_sub, ← map_sub, norm_rmsIso, norm_rmsIso, norm_rmsIso] at hb
   have hX : 0 ≤ (eVal p hn F I (k0 + 1) ω).toReal ^ (1 / p : ℝ) + (eInc p hn F I (k0 + 1) ω).toReal ^ (1 / p : ℝ) :=
     by positivity
@@ -774,9 +817,10 @@ lemma DrawRegular.measurable_eInc {F : Ω → ℕ → (Fin n → ℝ) → Fin n 
 
 lemma DrawRegular.measurable_chainKp {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} (hreg : DrawRegular F r)
     (hn : 0 < n) : Measurable (chainKp p hn F r) :=
-  Finset.measurable_sum _ fun I _ => Measurable.ennreal_tsum fun j =>
+  Finset.measurable_sum _ fun I _ => Measurable.tsum fun j =>
     measurable_const.mul ((hreg.measurable_eVal hn I j).add (hreg.measurable_eInc hn I j))
 
+omit [MeasurableSpace Ω] in
 lemma enorm_dispE (hn : 0 < n) (F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ) (s k : ℕ) (ω : Ω)
     (u : EuclideanSpace ℝ (Fin n)) : ‖dispE hn F s k ω u‖ₑ = ‖rmsSN n (disp F s k ω ((rmsIso hn).symm u))‖ₑ := by
   rw [dispE, ← ofReal_norm, norm_rmsIso, ← ofReal_norm, Real.norm_of_nonneg (apply_nonneg _ _)]
@@ -810,7 +854,7 @@ lemma lintegral_eInc_le {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {
   · simp [holdQ, huv, ENNReal.zero_rpow_of_pos hp0]
   have hd : 0 < ‖z.1 - z.2‖ := norm_pos_iff.2 (sub_ne_zero.2 huv)
   set c := ENNReal.ofReal (‖z.1 - z.2‖ ^ (7 / 8 : ℝ))
-  have hc0 : c ≠ 0 := by simp only [c, ne_eq, ENNReal.ofReal_eq_zero, not_le]; positivity
+  have hc0 : c ≠ 0 := (ENNReal.ofReal_pos.2 (by positivity)).ne'
   have hq : ∀ ω, holdQ (dispE hn F I.1 I.2 ω) z ^ (p : ℝ) = ‖rmsSN n (disp F I.1 I.2 ω ((rmsIso hn).symm z.1)
       - disp F I.1 I.2 ω ((rmsIso hn).symm z.2))‖ₑ ^ (p : ℝ) * c⁻¹ ^ (p : ℝ) := fun ω => by
     rw [holdQ, div_eq_mul_inv, ENNReal.mul_rpow_of_nonneg _ _ hp0.le, dispE, dispE, ← map_sub, ← ofReal_norm,
@@ -848,7 +892,7 @@ lemma chain_sum_le (hn : 0 < n) (hp : 33 * n ≤ p) {C : ℝ} (hC : 0 ≤ C) (r 
     have : (33 * n : ℝ) ≤ p := by exact_mod_cast hp
     have : (1 : ℝ) ≤ n := by exact_mod_cast hn
     linarith
-  have hρ0 : 0 ≤ chainRho n p := by unfold chainRho; positivity
+  have hρ0 : 0 ≤ chainRho n p := chainRho_nonneg
   have hρ1 := chainRho_lt_one hn hp
   have hρ : (1 - chainRho n p)⁻¹ ≤ 32 := by
     rw [inv_le_comm₀ (by linarith) (by norm_num)]
@@ -861,7 +905,7 @@ lemma chain_sum_le (hn : 0 < n) (hp : 33 * n ≤ p) {C : ℝ} (hC : 0 ≤ C) (r 
   have hs : ∀ s : ℕ, s ≤ r → ∑' j, 2 ^ ((p : ℝ) - 1) * chainC n p r s j ^ (p : ℝ)
       * (2 * (C * Real.sqrt (Sewing.hl r s)) ^ (p : ℝ)) ≤ 32 * (32 * C) ^ (p : ℝ) * Sewing.hl r s ^ 2 := by
     intro s hsr
-    have hh : 0 < Sewing.hl r s := by unfold Sewing.hl; positivity
+    have hh := hl_pos r s
     have hh1 : Sewing.hl r s ≤ 1 := by
       unfold Sewing.hl
       rw [div_le_one (by positivity)]
@@ -870,7 +914,7 @@ lemma chain_sum_le (hn : 0 < n) (hp : 33 * n ≤ p) {C : ℝ} (hC : 0 ≤ C) (r 
     rw [show (fun j => 2 ^ ((p : ℝ) - 1) * ((16 * Sewing.hl r s ^ (-(3 / 8 : ℝ))) ^ (p : ℝ) * chainRho n p ^ j)
         * (2 * (C * Real.sqrt (Sewing.hl r s)) ^ (p : ℝ))) = fun j => (2 ^ ((p : ℝ) - 1)
           * (16 * Sewing.hl r s ^ (-(3 / 8 : ℝ))) ^ (p : ℝ) * (2 * (C * Real.sqrt (Sewing.hl r s)) ^ (p : ℝ)))
-          * chainRho n p ^ j by funext j; ring, tsum_mul_left, tsum_geometric_of_lt_one hρ0 hρ1,
+          * chainRho n p ^ j from funext fun j => by ring, tsum_mul_left, tsum_geometric_of_lt_one hρ0 hρ1,
       chain_pow_eq hh hC]
     have hpow : Sewing.hl r s ^ ((p : ℝ) / 8) ≤ Sewing.hl r s ^ 2 := by
       rw [← Real.rpow_two]
@@ -883,8 +927,12 @@ lemma chain_sum_le (hn : 0 < n) (hp : 33 * n ≤ p) {C : ℝ} (hC : 0 ≤ C) (r 
       have hsr : (s : ℕ) ≤ r := Nat.lt_succ_iff.1 s.2
       have e : (2 : ℝ) ^ (r - (s : ℕ)) * 2 ^ (s : ℕ) = 2 ^ r := by rw [← pow_add, Nat.sub_add_cancel hsr]
       calc (2 : ℝ) ^ (r - (s : ℕ)) * Sewing.hl r s ^ 2
-          = (2 ^ (r - (s : ℕ)) * 2 ^ (s : ℕ)) * 2 ^ (s : ℕ) / (2 ^ r * 2 ^ r) := by rw [Sewing.hl]; ring
-        _ = _ := by rw [e]; field_simp
+          = (2 ^ (r - (s : ℕ)) * 2 ^ (s : ℕ)) * 2 ^ (s : ℕ) / (2 ^ r * 2 ^ r) := by
+            rw [Sewing.hl]
+            ring
+        _ = _ := by
+            rw [e]
+            field_simp
     simp_rw [h, ← Finset.sum_div]
     rw [Fin.sum_univ_eq_sum_range (fun s => (2 : ℝ) ^ s) (r + 1), geom_sum_eq (by norm_num),
       div_le_iff₀ (by positivity)]
@@ -933,7 +981,7 @@ theorem dyadicHolder_of_moments [IsProbabilityMeasure μ] {r : ℕ} {C : ℝ} (h
     unfold chainC Sewing.hl
     positivity
   unfold chainKp
-  rw [lintegral_finset_sum _ fun I _ => Measurable.ennreal_tsum fun j => (hmeas I j).const_mul _]
+  rw [lintegral_finsetSum _ fun I _ => Measurable.tsum fun j => (hmeas I j).const_mul _]
   calc ∑ I : DyIdx r, ∫⁻ ω, ∑' j, ENNReal.ofReal (2 ^ ((p : ℝ) - 1) * chainC n p r I.1 j ^ (p : ℝ))
         * (eVal p hn F I j ω + eInc p hn F I j ω) ∂μ
       ≤ ∑ I : DyIdx r, ∑' j, ENNReal.ofReal (2 ^ ((p : ℝ) - 1) * chainC n p r I.1 j ^ (p : ℝ))

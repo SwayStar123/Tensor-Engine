@@ -25,7 +25,8 @@ AREA = "TrainedDeep"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw", "TensorEngine.Proofs.TrainedDeep.Model",
                                  "TensorEngine.Proofs.TrainedDeep.Uniform",
                                  "TensorEngine.Proofs.TrainedDeep.Witness6")
-AXIOM_IMPORTS = ("TensorEngine.Proofs.TrainedDeep.Flow",)
+AXIOM_IMPORTS = ("TensorEngine.Proofs.TrainedDeep.Flow", "TensorEngine.Proofs.TrainedDeep.GaussShift",
+                 "TensorEngine.Proofs.TrainedDeep.BallHolder")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.PreNorm.evaluate_half_ne",
@@ -55,6 +56,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.PNHDepth.of_ratio", "Rules.TrainedDeep.Sewing.sewing", "Rules.TrainedDeep.PNNet.kres_sum_db_two",
     "Rules.TrainedDeep.PNNet.es_eq", "Rules.TrainedDeep.PNNet.ms_es_le", "Rules.TrainedDeep.PNNet.prefix_pt",
     "Rules.TrainedDeep.hdepth_of_flow", "Rules.TrainedDeep.prenorm_trained_half_flow",
+    # P154: PNInitHolder at Gaussian init, part B (shifted Gaussian moments, ball-average chaining)
+    "Rules.TrainedDeep.gauss_shift_even", "Rules.TrainedDeep.ball_holder", "Rules.TrainedDeep.dyadicHolder_of_moments",
 )
 
 _SEMANTICS = (

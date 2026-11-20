@@ -4,6 +4,8 @@
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.TrainedDeep
 import TensorEngine.Proofs.TrainedDeep.Flow
+import TensorEngine.Proofs.TrainedDeep.GaussShift
+import TensorEngine.Proofs.TrainedDeep.BallHolder
 
 namespace TensorEngine
 
@@ -75,5 +77,8 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.PNNet.prefix_pt
 #print axioms Rules.TrainedDeep.hdepth_of_flow
 #print axioms Rules.TrainedDeep.prenorm_trained_half_flow
+#print axioms Rules.TrainedDeep.gauss_shift_even
+#print axioms Rules.TrainedDeep.ball_holder
+#print axioms Rules.TrainedDeep.dyadicHolder_of_moments
 
 end TensorEngine
