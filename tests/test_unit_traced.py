@@ -11,7 +11,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, derive_for, parameterize, roles
 from tensor_engine.assumptions import UNIT_BASE_RATIOS
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.frontend import (_concrete_stack_members, _load_check_buffers, _load_check_parameters, _record,
                                     _run_check_graph, _symbolic_trace, trace)
 from tensor_engine.model_zoo.torch_models import GPT, MLP, Llama
@@ -22,6 +22,26 @@ from tensor_engine.torch_model import GraphModel, Shape
 
 BETAS, LR, EPS, DECAY = (0.9, 0.95), 1e-2, 1e-8, 0.1
 
+
+class _SwiGLU(nn.Module):
+    """A pre-norm SwiGLU block between a lookup and a head: a gated product carries the activation's constant on."""
+
+    def __init__(self, width, vocab=64):
+        super().__init__()
+        self.tok = nn.Embedding(vocab, width)
+        self.norm = nn.RMSNorm(width)
+        self.w1, self.w3 = nn.Linear(width, 3 * width, bias=False), nn.Linear(width, 3 * width, bias=False)
+        self.w2 = nn.Linear(3 * width, width, bias=False)
+        self.out_norm = nn.RMSNorm(width)
+        self.out = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        x = self.tok(idx)
+        h = self.norm(x)
+        x = x + self.w2(F.silu(self.w1(h)) * self.w3(h))
+        return self.out(self.out_norm(x))
+
+
 # name: (build at the scale's axes, example, layouts, trace axes, target scale, seq_len of the op constants)
 CASES = {
     "mlp": (lambda a: MLP(a["width"]), lambda m: (torch.randn(4, 32),), {"x": "BF"},
@@ -30,8 +50,8 @@ CASES = {
                  {"width": (32, 64)}, {"width": 64}, 16),
     "gpt_depth": (lambda a: GPT(a["width"], n_layer=a["depth"]), lambda m: (torch.randint(0, 64, (2, 16)),),
                   {"idx": "BT"}, {"width": (32, 64), "depth": (1, 2)}, {"width": 64, "depth": 3}, 16),
-    "llama": (lambda a: Llama(a["width"]), lambda m: (torch.randint(0, 64, (2, 32)),), {"idx": "BT"},
-              {"width": (32, 64)}, {"width": 64}, 32),
+    "swiglu": (lambda a: _SwiGLU(a["width"]), lambda m: (torch.randint(0, 64, (2, 16)),), {"idx": "BT"},
+               {"width": (32, 64)}, {"width": 64}, 16),
 }
 
 
@@ -113,13 +133,23 @@ def test_a_traced_module_under_the_unit_gauge_is_graph_model_s_unit_scaling(case
     assert UNIT_BASE_RATIOS in stated
 
 
-@pytest.mark.parametrize("case", ["gpt_tied", "llama"])
+@pytest.mark.parametrize("case", ["gpt_tied", "swiglu"])
 def test_the_traced_unit_path_without_unit_execution_is_not_unit_scaling(case):
     """Negative control: the same rules marked non-unit (the module's init std, the rules' multipliers only: the path
     before unit execution) differ from `GraphModel(unit=True)` at init, so the comparison above can fail."""
     gap, _, stated, stds = _compare(case, unit_execution=False)
     assert gap > 1e-3 and UNIT_BASE_RATIOS not in stated
     assert any(plan != engine for plan, engine in stds)
+
+
+def test_unit_execution_refuses_what_graph_model_cannot_predict():
+    """Llama's RoPE multiplies by fixed tables, whose init statistics `GraphModel` does not predict: its op constants,
+    and so unit execution, are refused, as `GraphModel(unit=True, seq_len=...)` refuses them."""
+    traced = trace(Llama, lambda m: (torch.randint(0, 64, (2, 32)),), (32, 64), {"idx": "BT"})
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM, UnitInit())
+    with pytest.raises(FirstStepRefused, match="fixed table statistics"):
+        traced.apply_multipliers(Llama(64), rules, {"width": 64}, d.factors, derivation=d, seq_len=32)
 
 
 def test_unit_execution_needs_the_derivation_and_sequence_length():

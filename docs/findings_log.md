@@ -5,15 +5,16 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-20 — The unit gauge ran muP on the traced path; it now executes unit scaling there
 
-P152 (`results/pro_answers/verify/P152.md` (d)): `Traced.init_plan` drew the module's own std and
+Chief Scientist's P152 referee (d): `Traced.init_plan` drew the module's own std and
 `parameter_multipliers` read only `rule.multiplier`. Base gains and op constants existed only in `GraphModel(unit=True)`,
 so README's `PRESETS["unit"]` trained the muP arm at base, with no error.
 - A unit gauge's rules (`Rule.unit`) now execute unit scaling on the user's module: unit stored entries; each torch name's
   multiplier carries its use's base gain and the op constants. The constants move exactly into parameter multipliers by
   the ops' rescaling rules (`rescaling.absorbed`); a constant with no exact move (into a residual add, a norm's eps, a
   returned tensor) is refused.
-- Equal to `GraphModel(unit=True)` to 1e-12 (logits and an AdamW step) on MLP, tied GPT, depth-stacked GPT and Llama
-  (`tests/test_unit_traced.py`); with the rules marked non-unit (the old path) the logits differ.
+- Equal to `GraphModel(unit=True)` to 1e-12 (logits and an AdamW step) on MLP, tied GPT, depth-stacked GPT and a
+  SwiGLU block (`tests/test_unit_traced.py`); with the rules marked non-unit (the old path) the logits differ. Llama is
+  refused, as by `GraphModel(unit=True, seq_len=...)`: no init statistics for RoPE's fixed tables.
 - The per-group base ratios this fixes (lr in effective-weight units ∝ a, eps ∝ 1/a) are a choice, stated
   (`UNIT_BASE_RATIOS`), not derived; `rules_data` exports the base gains.
 
