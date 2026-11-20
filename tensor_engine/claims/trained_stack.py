@@ -117,7 +117,8 @@ _SYM_EXTRA = """ Rules.TrainedDeep.PNMeas M →
 _HDEPTH_EXTRA = " Rules.TrainedDeep.PNHalf0 M Lb (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) →" + _MEAS_HYPS
 
 _HDEPTH_DEF = (
-    "HDEPTH (kappa >= 0 with E[1_E ms(sum_(l<j) dB_l,P)] <= kappa sum_(l<j) E[1_E ms dB_l,P], dB_l,P = k_B W0_B,l "
+    "HDEPTH (`PNHDepth`: kappa >= 0 and R >= 0 with R = O(1) and k^2 E[1_E ms(sum_(l<j) dB_l,P)] <= kappa k^2 "
+    "sum_(l<j) E[1_E ms dB_l,P] + R, k the branch multiplier, dB_l,P = k_B W0_B,l "
     "(dh_l,P + dh_l,PG) block l's prop change, through its INIT maps: the depth-uniform init-map prefix bound "
     "`assumptions.DEPTH_COHERENCE` states; the prop_grown changes, through the grown parts, are summed coherently, as "
     "the engine reads PROP_GROWN)")
@@ -512,7 +513,7 @@ PRENORM_HDEPTH_TRAINED_NONVACUOUS = Claim(
                "`prenorm_trained_nonvacuous_history_half` (Adam, `histNetH`), and the nonzero Adam gain histories of "
                "`prenorm_gain_trained_nonvacuous` (`gainHist`), any t >= 1 steps. Every history is deterministic, so "
                "every block's second matrix has the sign symmetry and `pnHalf_of_sym` / `PNHalfSG.toG0` give "
-               "`PNHalf0` and `PNHalfG0`: HORTH, and HDEPTH with kappa = 1 (asserted as <=; the init-map parts are "
+               "`PNHalf0` and `PNHalfG0`: HORTH, and HDEPTH with kappa = 1, R = 0 (asserted as <=; the init-map parts are "
                "in fact exactly orthogonal over depth, `E_ms_Sw`). For c ≠ 0 every step of both matrix histories and of the "
                "blocks' gain history is nonzero at every width N > 0. The stated "
                "hypotheses (base, Gaussian law, optimizer forms, HDEPTH, HORTH) hold and the conclusions follow; the "

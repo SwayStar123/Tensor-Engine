@@ -89,7 +89,7 @@ theorem pnHalf_of_sym {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Se
     (G : Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO) : PNHalf M Lb E where
   meas := Hs.meas
   horth := fun N l hl => horth_gen Hs N hl
-  hdepth := ⟨1, zero_le_one, fun N _ j hj => by
+  hdepth := PNHDepth.of_ratio ⟨1, zero_le_one, fun N _ j hj => by
     obtain ⟨B, hB0, hB⟩ := ss_pt hX heps G N
     have nc : 0 ≤ gB N * (2 * (3 * (gA N + tA N) * (4 / M.eps))) := by
       have := heps; obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity

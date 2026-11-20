@@ -1,10 +1,10 @@
 /- alpha = 1/2: the engine's exponents bound the trained pre-norm stack under ONE extra hypothesis on the trained network,
    the depth sums of the blocks' changes through their INIT maps (channel prop, which the engine reads independently
-   over depth) are at most κ times the sum of their mean squares (aggregate cross terms ≤ (κ - 1) × diagonal; κ = 1:
-   orthogonal; κ = 1 + ρL for equicorrelation ρ = O(1/L)), plus the base point's forward orthogonality of each block's
+   over depth), times k², are at most κ times the sum of their mean squares times k² plus an O(1) slack R (ratio form
+   R = 0: aggregate cross terms ≤ (κ - 1) × diagonal; additive form κ = 0), plus the base point's forward orthogonality of each block's
    branch to the stream it is added to (true at initialisation: the sign symmetry of the block's last init matrix). The
    changes through the GROWN maps (channel prop_grown, read coherently) are summed coherently. The expected change
-   recursion a_j ≤ A0 + 8 k² (κ G_P + L G_G) Σ_{l<j} a_l closes with k² = O(1/L) and L G_G = O(1). Without the depth-sum
+   recursion a_j ≤ A0 + 8 R + 8 k² (κ G_P + L G_G) Σ_{l<j} a_l closes with k² = O(1/L) and L G_G = O(1). Without the depth-sum
    hypothesis only the coherent bound holds, whose Gronwall factor exp(O(k² L² G_P)) = exp(O(L)) is not uniform in
    depth (`prenorm_prop_alpha`: the engine's coherent prop reading has no stable alpha = 1/2 parameterization). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
@@ -49,17 +49,33 @@ theorem aesm_ms {α : Type} [MeasureSpace α] {k : ℕ} {Y : α → Fin k → �
     AEStronglyMeasurable (fun ω => ms k (Y ω)) volume :=
   cont_ms.comp_aestronglyMeasurable h
 
+/-- HDEPTH, the depth-sum hypothesis on the trained network: the depth sums of the blocks' changes through their init
+    maps (the prop channel, which the engine reads independently over depth), scaled by the branch multiplier k², are at
+    most κ times the sum of their scaled mean squares plus an O(1) slack R (ratio form: R = 0, `PNHDepth.of_ratio`;
+    additive form: κ = 0). -/
+def PNHDepth (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) : Prop :=
+  ∃ κ : ℝ, 0 ≤ κ ∧ ∃ R : ℝ → ℝ, (∀ N, 0 ≤ R N) ∧ UB R 0 ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
+    M.kres N ^ 2 * ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω
+      ≤ κ * (M.kres N ^ 2 * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.db N ω l 2)) ω) + R N
+
+/-- The ratio form (aggregate cross terms at most (κ - 1) times the diagonal) gives HDEPTH with R = 0. -/
+theorem PNHDepth.of_ratio {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} (h : ∃ κ : ℝ, 0 ≤ κ ∧
+    ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
+      ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω
+        ≤ κ * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.db N ω l 2)) ω) : PNHDepth M Lb E := by
+  obtain ⟨κ, hκ, h⟩ := h
+  refine ⟨κ, hκ, fun _ => 0, fun _ => le_rfl, UB.const 0 le_rfl, fun N hN j hj => ?_⟩
+  have := mul_le_mul_of_nonneg_left (h N hN j hj) (sq_nonneg (M.kres N))
+  linarith
+
 /-- The alpha = 1/2 hypotheses on top of `PNBase`, without the measurability of the event: the measurability of the
     network's matrices and input, the base point's forward orthogonality, and the depth-sum hypothesis. -/
 structure PNHalf0 (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) : Prop where
   meas : PNMeas M
   /-- Base point (initialisation): each block's branch is orthogonal on E to the stream it is added to. -/
   horth : ∀ N, ∀ l < Lb N, ∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0
-  /-- Trained network: the depth sums of the blocks' changes through their init maps (the prop channel, which the
-      engine reads independently over depth), with aggregate cross terms at most (κ - 1) times the diagonal. -/
-  hdepth : ∃ κ : ℝ, 0 ≤ κ ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
-    ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω
-      ≤ κ * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.db N ω l 2)) ω
+  /-- Trained network: HDEPTH. -/
+  hdepth : PNHDepth M Lb E
 
 /-- The alpha = 1/2 hypotheses on top of `PNBase`. -/
 structure PNHalf (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) : Prop extends PNHalf0 M Lb E where
@@ -78,7 +94,7 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
   have hCx : ∀ N ω, ms (d0 N) (M.X0 N ω) ≤ Cx := fun N ω => (hCx0 N ω).trans (le_max_left _ _)
   have hCxn : 0 ≤ Cx := le_max_right _ _
   have heps := H.heps
-  obtain ⟨κ, hκ, hdep⟩ := Hh.hdepth
+  obtain ⟨κ, hκ, R, hR0, hRub, hdep⟩ := Hh.hdepth
   set U0 := fun N => blkU0 (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
   set U1 := fun N => blkU1 (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
   set GG := fun N => blkG M.eps (gA N) (sA N) (tA N) (gB N) (sB N) (tB N)
@@ -104,7 +120,10 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
   set cR := fun N => 8 * kk N * (κ * GP N + (Lb N : ℝ) * GR N)
   have ncR : ∀ N, 0 ≤ cR N := fun N => by
     have := nkk N; have := nGP N; have := nGR N; have : (0 : ℝ) ≤ Lb N := Nat.cast_nonneg _; simp only [cR]; positivity
-  set S := fun N => A0 N * Real.exp ((Lb N : ℝ) * cR N)
+  -- HDEPTH's slack enters the recursion's constant term
+  set A1 := fun N => A0 N + 8 * R N
+  have nA1 : ∀ N, 0 ≤ A1 N := fun N => add_nonneg (nA0 N) (mul_nonneg (by norm_num) (hR0 N))
+  set S := fun N => A1 N * Real.exp ((Lb N : ℝ) * cR N)
   -- the expected change recursion at one width
   have key : ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N, Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω j)) ∧
       ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω j)) ω ≤ S N := by
@@ -211,7 +230,7 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
           rw [abs_of_nonneg (ms_nonneg _ _)]; exact p2 ω hω j hj
     -- the recursion
     have hrec : ∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω j)) ω
-        ≤ A0 N + cR N * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω := by
+        ≤ A1 N + cR N * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω := by
       intro j hj
       have isS : Integrable (fun ω => ∑ l ∈ range j, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω) :=
         integrable_finset_sum _ fun l hl => iss l (by have := Finset.mem_range.1 hl; omega)
@@ -250,21 +269,21 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
         by_cases hω : ω ∈ E N
         · simp only [Set.indicator_of_mem hω]; exact (hdb ω hω l hl').1
         · simp only [Set.indicator_of_notMem hω, mul_zero]; exact le_rfl
-      have hk8 : 0 ≤ 8 * kk N := by have := nkk N; positivity
-      have hdb2 := (step2.trans (mul_le_mul_of_nonneg_left step3 hκ))
+      have hdb2 := step2.trans (add_le_add_right (mul_le_mul_of_nonneg_left
+        (mul_le_mul_of_nonneg_left step3 (nkk N)) hκ) (R N))
       calc _ ≤ _ := step1
-        _ ≤ A0 N + 8 * kk N * (κ * (GP N * ∑ l ∈ range j,
+        _ ≤ A1 N + 8 * kk N * (κ * (GP N * ∑ l ∈ range j,
               ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω))
             + 8 * kk N * (L * GR N) * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω := by
-            nlinarith [mul_le_mul_of_nonneg_left hdb2 hk8]
+            simp only [A1]; nlinarith [hdb2]
         _ = _ := by simp only [cR]; ring
     have gw := gronwall_sum (a := fun j => ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω j)) ω)
       (ncR N) L hrec
     intro j hj
     refine ⟨iss j hj, ?_⟩
-    calc _ ≤ A0 N * (1 + cR N) ^ j := gw j hj
-      _ ≤ A0 N * Real.exp ((L : ℝ) * cR N) := by
-          refine mul_le_mul_of_nonneg_left ?_ (nA0 N)
+    calc _ ≤ A1 N * (1 + cR N) ^ j := gw j hj
+      _ ≤ A1 N * Real.exp ((L : ℝ) * cR N) := by
+          refine mul_le_mul_of_nonneg_left ?_ (nA1 N)
           have h := one_add_pow_le_exp (mul_nonneg hLpos.le (ncR N)) hLpos (j := j) (by exact_mod_cast hj)
           rwa [mul_div_cancel_left₀ _ hLpos.ne'] at h
   set Xs := fun N => gE N * Cx + kk N * ((Lb N : ℝ) * (gB N * gA N))
@@ -320,7 +339,8 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
         (fun N _ => add_nonneg (mul_nonneg hκ (nGP N)) (mul_nonneg (Nat.cast_nonneg _) (nGR N))) (by norm_num)
       refine UB.exp_of ((UB.const_mul 8 (by norm_num) a).of_le fun N _ => ?_)
       simp only [cR, kk]; exact le_of_eq (by ring)
-    exact ub_prod (w := 0) hA0 hex nA0 (fun N _ => (Real.exp_pos _).le) (by norm_num)
+    exact ub_prod (w := 0) (hA0.add (UB.const_mul 8 (by norm_num) hRub)) hex nA1 (fun N _ => (Real.exp_pos _).le)
+      (by norm_num)
   · exact UB.add (ub_prod (w := 0) G.uE.1 (UB.const Cx le_rfl) (fun N => (G.nE N).1) (fun _ _ => hCxn) (by norm_num))
       ((ub_prod (w := 0) hk (ub_prod (w := 0) G.uB.1 G.uA.1 (fun N => (G.nB N).1) (fun N _ => (G.nA N).1)
         (by norm_num)) (fun N => by positivity) (fun N _ => mul_nonneg (G.nB N).1 (G.nA N).1) (by norm_num)).of_le
@@ -416,13 +436,12 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
 /-- The blocks' learning-rate scale at alpha = 1/2 (`PreNorm.opsHalf`): depth^-1/2 width^-1. -/
 def muHalf : Exp := [("depth", -1/2), ("width", -1)]
 
-/-- **alpha = 1/2: the engine's exponents bound the trained pre-norm stack under the depth-sum hypothesis.** For every
-    network of the shape whose base hypotheses `PNBase` hold with the engine's alpha = 1/2 scales (blocks' learning
-    rate depth^-1/2 width^-1, branch multiplier depth^-1/2) and whose blocks' propagated changes satisfy the
-    depth-sum hypothesis `PNHalf`, every tensor's and channel change's truncated expected mean square is at most a
-    constant times N^(2 e) for the exponent e the kernel computes (`PreNorm.valsHalf`). -/
-theorem prenorm_trained_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
-    (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2))) (Hh : PNHalf M Lb E) :
+/-- `prenorm_trained_half` with `PNHalf` produced from the layers' gains on the event and their alpha = 1/2 scales. -/
+theorem prenorm_trained_half_of (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
+    (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2)))
+    (Hh : ∀ (uS : ℝ) (gE sE tE gA sA tA gB sB tB gO sO tO : ℝ → ℝ),
+      Gs M Lb E uS gE sE tE gA sA tA gB sB tB gO sO tO → uS ≤ 0 → UB (fun N => M.kres N ^ 2 * (Lb N : ℝ)) 0 →
+      UB (fun N => (Lb N : ℝ) * (sA N + tA N + sB N + tB N)) 0 → PNHalf M Lb E) :
     ∀ i (hi : i < PreNorm.valsHalf.length), ChangeR A r (M.q E Lb i) PreNorm.valsHalf[i] := by
   obtain ⟨gE, sE, tE, gA, sA, tA, gB, sB, tB, gO, sO, tO, G⟩ := gs_of_base hr H
   have hvm : val A r muHalf = -1/2 * val A r (PreNorm.depth 1) + -1 * val A r (PreNorm.width 1) := by
@@ -447,8 +466,18 @@ theorem prenorm_trained_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {L
     have := UB.mul (ub_size H.hL) s1 (fun N _ => Nat.cast_nonneg _) (fun N _ => by
       obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity)
     exact this.mono (by rw [hvd]; linarith)
-  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half hr H.toCore G huS0 Hh hk hLU
+  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half hr H.toCore G huS0 (Hh _ _ _ _ _ _ _ _ _ _ _ _ _ G huS0 hk hLU) hk hLU
   rw [valsHalf_eq]
   exact core_bounds hr H G rfl huS0 hS hX hSc hXc _
+
+/-- **alpha = 1/2: the engine's exponents bound the trained pre-norm stack under the depth-sum hypothesis.** For every
+    network of the shape whose base hypotheses `PNBase` hold with the engine's alpha = 1/2 scales (blocks' learning
+    rate depth^-1/2 width^-1, branch multiplier depth^-1/2) and whose blocks' propagated changes satisfy the
+    depth-sum hypothesis `PNHalf`, every tensor's and channel change's truncated expected mean square is at most a
+    constant times N^(2 e) for the exponent e the kernel computes (`PreNorm.valsHalf`). -/
+theorem prenorm_trained_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
+    (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2))) (Hh : PNHalf M Lb E) :
+    ∀ i (hi : i < PreNorm.valsHalf.length), ChangeR A r (M.q E Lb i) PreNorm.valsHalf[i] :=
+  prenorm_trained_half_of hr H fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => Hh
 
 end TensorEngine.Rules.TrainedDeep
