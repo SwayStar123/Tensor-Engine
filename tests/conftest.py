@@ -824,7 +824,7 @@ def pytest_xdist_make_scheduler(config, log):
             if crashed:
                 workload[self._split_scope(crashed)][crashed] = True    # xdist would re-queue it for the next worker
                 for scope in [scope for scope, unit in workload.items() if all(unit.values())]:
-                    del workload[scope]
+                    del workload[scope]     # xdist re-queues every unit: a finished one goes out empty, and hangs
             super().remove_node(node)
             self._admit_waiting()
             return crashed

@@ -41,7 +41,7 @@ from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTI
                      PROPAGATION_SPLIT)
 from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
-from .graph import AVERAGED, Op, Tensor, total_size
+from .graph import AVERAGED, COUNT, Op, Tensor, total_size
 from .param_geometry import is_lookup_input
 
 
@@ -194,12 +194,12 @@ def coherence_dims(op: Op) -> tuple:
 def coherent_entry(op: Op, assumptions: Assumptions) -> tuple:
     """The dims ``Assumptions.init_coherent`` reads ``op`` coherent along at init (`coherent_dims`, which
     `solve._check_coherent_tensors` checks against `coherence_dims` and a sum over copies' output dims), as the Lean
-    rule model holds them. Reads only the names and the dims of the op's operands, parameter, output and counts, no
-    layout attribute."""
+    rule model holds them. Reads only the names and the dims of the op's operands, parameter and output, and its counts
+    where the entry names one (`graph.COUNT`: `count_dims` builds the op's dependence), no layout attribute."""
     sides = op.param.out_dims + op.param.in_dims if op.param else ()
-    counts = primitives.of(op).count_dims(op)
-    dims = {d.name: d for d in (*(d for t in op.inputs for d in t.dims), *sides, *op.output.dims, *counts)}
     names = coherent_dims(op, assumptions)
+    counts = primitives.of(op).count_dims(op) if any(name.startswith(COUNT) for name in names) else ()
+    dims = {d.name: d for d in (*(d for t in op.inputs for d in t.dims), *sides, *op.output.dims, *counts)}
     unknown = sorted(set(names) - dims.keys())
     if unknown:
         raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")

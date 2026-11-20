@@ -68,6 +68,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.model_zoo.models import attention_block
 from .cached import copied
 from .gaussian_blocks import randn_blocks
+from .lean_runner import requires_lean
 from .prenorm_scaffolding import loglog_slope, mean_square
 
 D64 = torch.float64
@@ -145,7 +146,7 @@ def _componentwise(scale) -> Mono:
     return Mono.from_dict({a: max(m.get(a) for m in terms) for t in terms for a in t.axes})
 
 
-@pytest.mark.lean
+@requires_lean
 @pytest.mark.parametrize("grow,name", [("heads", "attn_plain_adam"), ("head_dim", "attn_head_dim_adam")])
 def test_attention_read_is_the_lean_models(grow, name):
     """The hand-written Lean models `Attn.ops` / `AttnHd.ops` evaluate (`rulecheck`'s `sweep_builtin`) every tensor's
@@ -166,7 +167,7 @@ def test_attention_read_is_the_lean_models(grow, name):
     assert engine["attn"][0] == Mono()
 
 
-@pytest.mark.lean
+@requires_lean
 @pytest.mark.parametrize("grow,name", [("heads", "attn_plain_adam"), ("head_dim", "attn_head_dim_adam")])
 def test_attention_builtin_operation_matches_the_collision_capped_python_read(grow, name):
     """Compare the actual attend operands, structural floor, common count and raw read before taking envelopes."""
