@@ -583,10 +583,8 @@
     "issues": [
      "degenerate: act sqrt_softplus reads its input blocks.0.moe1.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
      "degenerate: act sqrt_softplus_1 reads its input blocks.0.moe2.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
-     "coefficients not derived: blocks.0.csa.hc.fn.weight's one muon step over slices of unequal gradients (getitem_2 L^-2, getitem_3 L^-1, getitem_4 L^-1): getitem_2 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
-     "coefficients not derived: blocks.0.moe1.hc.fn.weight's one muon step over slices of unequal gradients (getitem_27 L^-2, getitem_28 L^-1, getitem_29 L^-1): getitem_27 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
-     "coefficients not derived: blocks.0.hca.hc.fn.weight's one muon step over slices of unequal gradients (getitem_32 L^-2, getitem_33 L^-1, getitem_34 L^-1): getitem_32 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
-     "coefficients not derived: blocks.0.moe2.hc.fn.weight's one muon step over slices of unequal gradients (getitem_53 L^-2, getitem_54 L^-1, getitem_55 L^-1): getitem_53 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)"
+     "blocks.0.moe1.body.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.moe1.body.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'blocks.stream': max(1, min(L^-2 experts^-3 granularity^-2 n^3, L^-2 granularity), min(L^-2 experts^-2 granularity^-5 n^3, L^-2 experts granularity), min(L^-2 experts^-1 n, L^-2 experts^2 granularity^3 n^-2), min(L^-2 experts^3 granularity^5 n^-2, L^-2 granularity^-1 n)), ('blocks.stream', 'f4'): max(1, min(L^-2 experts^-3 granularity^-2 n^3, L^-2 granularity), min(L^-2 experts^-2 granularity^-5 n^3, L^-2 experts granularity), min(L^-2 experts^-1 n, L^-2 experts^2 granularity^3 n^-2), min(L^-2 experts^3 granularity^5 n^-2, L^-2 granularity^-1 n))} per sweep (twice in a row): stopped unconverged at {'blocks.stream': max(min(L^-6 experts^-3 n^2, L^-6 granularity^3 n^-1), min(L^-6 experts^3 granularity^3 n^-1, L^-6 granularity^-3 n^2), n^-1), ('blocks.stream', 'f4'): max(min(L^-6 experts^-3 n^2, L^-6 granularity^3 n^-1), min(L^-6 experts^3 granularity^3 n^-1, L^-6 granularity^-3 n^2), n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
+     "blocks.0.moe2.body.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.moe2.body.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'blocks.stream': max(1, min(L^-2 experts^-3 granularity^-2 n^3, L^-2 granularity), min(L^-2 experts^-2 granularity^-5 n^3, L^-2 experts granularity), min(L^-2 experts^-1 n, L^-2 experts^2 granularity^3 n^-2), min(L^-2 experts^3 granularity^5 n^-2, L^-2 granularity^-1 n)), ('blocks.stream', 'f4'): max(1, min(L^-2 experts^-3 granularity^-2 n^3, L^-2 granularity), min(L^-2 experts^-2 granularity^-5 n^3, L^-2 experts granularity), min(L^-2 experts^-1 n, L^-2 experts^2 granularity^3 n^-2), min(L^-2 experts^3 granularity^5 n^-2, L^-2 granularity^-1 n))} per sweep (twice in a row): stopped unconverged at {'blocks.stream': max(min(L^-6 experts^-3 n^2, L^-6 granularity^3 n^-1), min(L^-6 experts^3 granularity^3 n^-1, L^-6 granularity^-3 n^2), n^-1), ('blocks.stream', 'f4'): max(min(L^-6 experts^-3 n^2, L^-6 granularity^3 n^-1), min(L^-6 experts^3 granularity^3 n^-1, L^-6 granularity^-3 n^2), n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"
     ],
     "params": {
      "blocks.0.csa.body.ape": [
@@ -767,7 +765,7 @@
      ],
      "blocks.0.moe1.body.router.weight": [
       "n^-1",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "blocks.0.moe1.body.shared_down.weight": [
       "L^-1 n^(-1/2)",
@@ -827,7 +825,7 @@
      ],
      "blocks.0.moe2.body.router.weight": [
       "n^-1",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "blocks.0.moe2.body.shared_down.weight": [
       "L^-1 n^(-1/2)",
@@ -1049,7 +1047,7 @@
       "grad": "L^-1 experts^(-1/2) granularity^-1",
       "input": "blocks.0.moe1.norm.weight",
       "input_delta": "1",
-      "mu": "n^-1",
+      "mu": "experts^(-1/2) n^-1",
       "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.moe1.body.router.weight",
       "sigma": "n^-1"
@@ -1093,7 +1091,7 @@
       "grad": "L^-1 experts^(-1/2) granularity^-1",
       "input": "blocks.0.moe2.norm.weight",
       "input_delta": "1",
-      "mu": "n^-1",
+      "mu": "experts^(-1/2) n^-1",
       "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.moe2.body.router.weight",
       "sigma": "n^-1"
@@ -1751,10 +1749,8 @@
     "issues": [
      "degenerate: act sqrt_softplus reads its input enc.0.moe.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
      "degenerate: act sqrt_softplus_1 reads its input dec.0.moe.body.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
-     "coefficients not derived: enc.0.attn.hc.fn.weight's one muon step over slices of unequal gradients (getitem_2 L^-2, getitem_3 L^-1, getitem_4 L^-1): getitem_2 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
-     "coefficients not derived: enc.0.moe.hc.fn.weight's one muon step over slices of unequal gradients (getitem_27 L^-2, getitem_28 L^-1, getitem_29 L^-1): getitem_27 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
-     "coefficients not derived: dec.0.attn.hc.fn.weight's one muon step over slices of unequal gradients (getitem_34 L^-2, getitem_35 L^-1, getitem_36 L^-1): getitem_34 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)",
-     "coefficients not derived: dec.0.moe.hc.fn.weight's one muon step over slices of unequal gradients (getitem_57 L^-2, getitem_58 L^-1, getitem_59 L^-1): getitem_57 moves by its rule times L^-1 to 1: the rule where fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band (not derived)"
+     "dec.0.moe.body.router.weight's init is held at n^-1, the product of its per-axis rules (dec.0.moe.body.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'enc.stream': max(1, min(L^-1 experts^-2 granularity^(-3/2) n^2, L^-1 granularity^(1/2)), min(L^-1 experts^(-3/2) granularity^(-7/2) n^2, L^-1 experts^(1/2) granularity^(1/2)), min(L^-1 experts^(-1/2) n^(1/2), L^-1 experts^(3/2) granularity^2 n^(-3/2)), min(L^-1 experts^2 granularity^(7/2) n^(-3/2), L^-1 granularity^(-1/2) n^(1/2))), ('enc.stream', 'f4'): max(1, min(L^-1 experts^-2 granularity^(-3/2) n^2, L^-1 granularity^(1/2)), min(L^-1 experts^(-3/2) granularity^(-7/2) n^2, L^-1 experts^(1/2) granularity^(1/2)), min(L^-1 experts^(-1/2) n^(1/2), L^-1 experts^(3/2) granularity^2 n^(-3/2)), min(L^-1 experts^2 granularity^(7/2) n^(-3/2), L^-1 granularity^(-1/2) n^(1/2))), 'dec.stream': max(1, min(L^-1 experts^(-3/2) granularity^-1 n^(3/2), L^-1 granularity^(1/2)), min(L^-1 experts^-1 granularity^(-5/2) n^(3/2), L^-1 experts^(1/2) granularity^(1/2)), min(L^-1 experts^(-1/2) n^(1/2), L^-1 experts granularity^(3/2) n^-1), min(L^-1 experts^(3/2) granularity^(5/2) n^-1, L^-1 granularity^(-1/2) n^(1/2))), ('dec.stream', 'f4'): max(1, min(L^-1 experts^(-3/2) granularity^-1 n^(3/2), L^-1 granularity^(1/2)), min(L^-1 experts^-1 granularity^(-5/2) n^(3/2), L^-1 experts^(1/2) granularity^(1/2)), min(L^-1 experts^(-1/2) n^(1/2), L^-1 experts granularity^(3/2) n^-1), min(L^-1 experts^(3/2) granularity^(5/2) n^-1, L^-1 granularity^(-1/2) n^(1/2)))} per sweep (twice in a row): stopped unconverged at {'enc.stream': max(min(L^-4 experts^-2 n, L^-4 granularity^2 n^-1), min(L^-4 experts^2 granularity^2 n^-1, L^-4 granularity^-2 n), n^-1), ('enc.stream', 'f4'): max(min(L^-4 experts^-2 n, L^-4 granularity^2 n^-1), min(L^-4 experts^2 granularity^2 n^-1, L^-4 granularity^-2 n), n^-1), 'dec.stream': max(min(L^-3 experts^(-3/2) n^(1/2), L^-3 granularity^(3/2) n^-1), min(L^-3 experts^(3/2) granularity^(3/2) n^-1, L^-3 granularity^(-3/2) n^(1/2)), n^-1), ('dec.stream', 'f4'): max(min(L^-3 experts^(-3/2) n^(1/2), L^-3 granularity^(3/2) n^-1), min(L^-3 experts^(3/2) granularity^(3/2) n^-1, L^-3 granularity^(-3/2) n^(1/2)), n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
+     "enc.0.moe.body.router.weight's init is held at n^-1, the product of its per-axis rules (enc.0.moe.body.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'enc.stream': max(1, min(L^-1 experts^-2 granularity^(-3/2) n^2, L^-1 granularity^(1/2)), min(L^-1 experts^(-3/2) granularity^(-7/2) n^2, L^-1 experts^(1/2) granularity^(1/2)), min(L^-1 experts^(-1/2) n^(1/2), L^-1 experts^(3/2) granularity^2 n^(-3/2)), min(L^-1 experts^2 granularity^(7/2) n^(-3/2), L^-1 granularity^(-1/2) n^(1/2))), ('enc.stream', 'f4'): max(1, min(L^-1 experts^-2 granularity^(-3/2) n^2, L^-1 granularity^(1/2)), min(L^-1 experts^(-3/2) granularity^(-7/2) n^2, L^-1 experts^(1/2) granularity^(1/2)), min(L^-1 experts^(-1/2) n^(1/2), L^-1 experts^(3/2) granularity^2 n^(-3/2)), min(L^-1 experts^2 granularity^(7/2) n^(-3/2), L^-1 granularity^(-1/2) n^(1/2))), 'dec.stream': max(1, min(L^-1 experts^(-3/2) granularity^-1 n^(3/2), L^-1 granularity^(1/2)), min(L^-1 experts^-1 granularity^(-5/2) n^(3/2), L^-1 experts^(1/2) granularity^(1/2)), min(L^-1 experts^(-1/2) n^(1/2), L^-1 experts granularity^(3/2) n^-1), min(L^-1 experts^(3/2) granularity^(5/2) n^-1, L^-1 granularity^(-1/2) n^(1/2))), ('dec.stream', 'f4'): max(1, min(L^-1 experts^(-3/2) granularity^-1 n^(3/2), L^-1 granularity^(1/2)), min(L^-1 experts^-1 granularity^(-5/2) n^(3/2), L^-1 experts^(1/2) granularity^(1/2)), min(L^-1 experts^(-1/2) n^(1/2), L^-1 experts granularity^(3/2) n^-1), min(L^-1 experts^(3/2) granularity^(5/2) n^-1, L^-1 granularity^(-1/2) n^(1/2)))} per sweep (twice in a row): stopped unconverged at {'enc.stream': max(min(L^-4 experts^-2 n, L^-4 granularity^2 n^-1), min(L^-4 experts^2 granularity^2 n^-1, L^-4 granularity^-2 n), n^-1), ('enc.stream', 'f4'): max(min(L^-4 experts^-2 n, L^-4 granularity^2 n^-1), min(L^-4 experts^2 granularity^2 n^-1, L^-4 granularity^-2 n), n^-1), 'dec.stream': max(min(L^-3 experts^(-3/2) n^(1/2), L^-3 granularity^(3/2) n^-1), min(L^-3 experts^(3/2) granularity^(3/2) n^-1, L^-3 granularity^(-3/2) n^(1/2)), n^-1), ('dec.stream', 'f4'): max(min(L^-3 experts^(-3/2) n^(1/2), L^-3 granularity^(3/2) n^-1), min(L^-3 experts^(3/2) granularity^(3/2) n^-1, L^-3 granularity^(-3/2) n^(1/2)), n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"
     ],
     "params": {
      "collapse.alpha": [
@@ -1847,7 +1843,7 @@
      ],
      "dec.0.moe.body.router.weight": [
       "n^-1",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "dec.0.moe.body.shared_down.weight": [
       "L^-1 n^(-1/2)",
@@ -1999,7 +1995,7 @@
      ],
      "enc.0.moe.body.router.weight": [
       "n^-1",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "enc.0.moe.body.shared_down.weight": [
       "L^-1 n^(-1/2)",
@@ -2152,7 +2148,7 @@
       "grad": "L^-1 experts^(-1/2) granularity^-1",
       "input": "dec.0.moe.norm.weight",
       "input_delta": "1",
-      "mu": "n^-1",
+      "mu": "experts^(-1/2) n^-1",
       "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "dec.0.moe.body.router.weight",
       "sigma": "n^-1"
@@ -2262,7 +2258,7 @@
       "grad": "L^-1 experts^(-1/2) granularity^-1",
       "input": "enc.0.moe.norm.weight",
       "input_delta": "1",
-      "mu": "n^-1",
+      "mu": "experts^(-1/2) n^-1",
       "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "enc.0.moe.body.router.weight",
       "sigma": "n^-1"
@@ -3734,18 +3730,14 @@
   "kimi_k3/muon": {
    "engine": {
     "issues": [
-     "coefficients not derived: route route: the parameters upstream of its scores blocks.0.layers.0.moe.router.weight (flat), blocks.0.layers.0.mixer.o_proj.weight (flat), blocks.0.layers.0.mixer.f_up.weight (flat), blocks.0.layers.0.mixer.f_down.weight (flat), embed.weight (flat), blocks.0.layers.0.mixer.b_proj.weight (flat), blocks.0.layers.0.mixer.wv (flat), blocks.0.layers.0.mixer.wk (flat), blocks.0.layers.0.mixer.wq (flat), blocks.0.layers.0.mixer.g_proj.weight (flat) have an update with no coherent / own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init reading on member-private values, else the aligned sum over the selected members) is neither derived nor a bound for it; under Muon the router-only change measures above it (findings 2026-10-31, 2026-11-10, 2026-11-11, todo P0.10.2)",
-     "coefficients not derived: route route_1: the parameters upstream of its scores blocks.0.layers.1.moe.router.weight (flat), blocks.0.layers.1.mixer.o_proj.weight (flat), blocks.0.layers.1.mixer.f_up.weight (flat), blocks.0.layers.1.mixer.f_down.weight (flat), blocks.0.layers.0.moe.shared.1.w2.weight (flat), blocks.0.layers.0.moe.shared.1.w3.weight (flat), blocks.0.layers.0.mixer.o_proj.weight (flat), blocks.0.layers.0.mixer.f_up.weight (flat), blocks.0.layers.0.mixer.f_down.weight (flat), embed.weight (flat), blocks.0.layers.0.mixer.b_proj.weight (flat), blocks.0.layers.0.mixer.wv (flat), blocks.0.layers.0.mixer.wk (flat), blocks.0.layers.0.mixer.wq (flat), blocks.0.layers.0.mixer.g_proj.weight (flat), blocks.0.layers.0.moe.shared.1.w1.weight (flat), blocks.0.layers.0.moe.shared.0.w2.weight (flat), blocks.0.layers.0.moe.shared.0.w3.weight (flat), blocks.0.layers.0.moe.shared.0.w1.weight (flat), blocks.0.layers.0.moe.w_up.weight (flat), blocks.0.layers.0.moe.w_out (flat), blocks.0.layers.0.moe.w_in (flat), blocks.0.layers.0.moe.w_down.weight (flat), blocks.0.layers.0.moe.w_gate (flat), blocks.0.layers.0.moe.router.weight (flat), blocks.0.layers.1.mixer.b_proj.weight (flat), blocks.0.layers.1.mixer.wv (flat), blocks.0.layers.1.mixer.wk (flat), blocks.0.layers.1.mixer.wq (flat), blocks.0.layers.1.mixer.g_proj.weight (flat) have an update with no coherent / own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init reading on member-private values, else the aligned sum over the selected members) is neither derived nor a bound for it; under Muon the router-only change measures above it (findings 2026-10-31, 2026-11-10, 2026-11-11, todo P0.10.2)",
-     "coefficients not derived: route route_2: the parameters upstream of its scores blocks.0.layers.2.moe.router.weight (flat), blocks.0.layers.2.mixer.o_proj.weight (flat), blocks.0.layers.2.mixer.f_up.weight (flat), blocks.0.layers.2.mixer.f_down.weight (flat), blocks.0.layers.1.moe.shared.1.w2.weight (flat), blocks.0.layers.1.moe.shared.1.w3.weight (flat), blocks.0.layers.1.mixer.o_proj.weight (flat), blocks.0.layers.1.mixer.f_up.weight (flat), blocks.0.layers.1.mixer.f_down.weight (flat), blocks.0.layers.0.moe.shared.1.w2.weight (flat), blocks.0.layers.0.moe.shared.1.w3.weight (flat), blocks.0.layers.0.mixer.o_proj.weight (flat), blocks.0.layers.0.mixer.f_up.weight (flat), blocks.0.layers.0.mixer.f_down.weight (flat), embed.weight (flat), blocks.0.layers.0.mixer.b_proj.weight (flat), blocks.0.layers.0.mixer.wv (flat), blocks.0.layers.0.mixer.wk (flat), blocks.0.layers.0.mixer.wq (flat), blocks.0.layers.0.mixer.g_proj.weight (flat), blocks.0.layers.0.moe.shared.1.w1.weight (flat), blocks.0.layers.0.moe.shared.0.w2.weight (flat), blocks.0.layers.0.moe.shared.0.w3.weight (flat), blocks.0.layers.0.moe.shared.0.w1.weight (flat), blocks.0.layers.0.moe.w_up.weight (flat), blocks.0.layers.0.moe.w_out (flat), blocks.0.layers.0.moe.w_in (flat), blocks.0.layers.0.moe.w_down.weight (flat), blocks.0.layers.0.moe.w_gate (flat), blocks.0.layers.0.moe.router.weight (flat), blocks.0.layers.1.mixer.b_proj.weight (flat), blocks.0.layers.1.mixer.wv (flat), blocks.0.layers.1.mixer.wk (flat), blocks.0.layers.1.mixer.wq (flat), blocks.0.layers.1.mixer.g_proj.weight (flat), blocks.0.layers.1.moe.shared.1.w1.weight (flat), blocks.0.layers.1.moe.shared.0.w2.weight (flat), blocks.0.layers.1.moe.shared.0.w3.weight (flat), blocks.0.layers.1.moe.shared.0.w1.weight (flat), blocks.0.layers.1.moe.w_up.weight (flat), blocks.0.layers.1.moe.w_out (flat), blocks.0.layers.1.moe.w_in (flat), blocks.0.layers.1.moe.w_down.weight (flat), blocks.0.layers.1.moe.w_gate (flat), blocks.0.layers.1.moe.router.weight (flat), blocks.0.layers.2.mixer.b_proj.weight (flat), blocks.0.layers.2.mixer.wv (flat), blocks.0.layers.2.mixer.wk (flat), blocks.0.layers.2.mixer.wq (flat), blocks.0.layers.2.mixer.g_proj.weight (flat) have an update with no coherent / own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init reading on member-private values, else the aligned sum over the selected members) is neither derived nor a bound for it; under Muon the router-only change measures above it (findings 2026-10-31, 2026-11-10, 2026-11-11, todo P0.10.2)",
-     "coefficients not derived: route route_3: the parameters upstream of its scores blocks.0.layers.3.moe.router.weight (flat), blocks.0.layers.3.mixer.wo.weight (flat), blocks.0.layers.3.mixer.gate.weight (flat), blocks.0.layers.2.moe.shared.1.w2.weight (flat), blocks.0.layers.2.moe.shared.1.w3.weight (flat), blocks.0.layers.2.mixer.o_proj.weight (flat), blocks.0.layers.2.mixer.f_up.weight (flat), blocks.0.layers.2.mixer.f_down.weight (flat), blocks.0.layers.1.moe.shared.1.w2.weight (flat), blocks.0.layers.1.moe.shared.1.w3.weight (flat), blocks.0.layers.1.mixer.o_proj.weight (flat), blocks.0.layers.1.mixer.f_up.weight (flat), blocks.0.layers.1.mixer.f_down.weight (flat), blocks.0.layers.0.moe.shared.1.w2.weight (flat), blocks.0.layers.0.moe.shared.1.w3.weight (flat), blocks.0.layers.0.mixer.o_proj.weight (flat), blocks.0.layers.0.mixer.f_up.weight (flat), blocks.0.layers.0.mixer.f_down.weight (flat), embed.weight (flat), blocks.0.layers.0.mixer.b_proj.weight (flat), blocks.0.layers.0.mixer.wv (flat), blocks.0.layers.0.mixer.wk (flat), blocks.0.layers.0.mixer.wq (flat), blocks.0.layers.0.mixer.g_proj.weight (flat), blocks.0.layers.0.moe.shared.1.w1.weight (flat), blocks.0.layers.0.moe.shared.0.w2.weight (flat), blocks.0.layers.0.moe.shared.0.w3.weight (flat), blocks.0.layers.0.moe.shared.0.w1.weight (flat), blocks.0.layers.0.moe.w_up.weight (flat), blocks.0.layers.0.moe.w_out (flat), blocks.0.layers.0.moe.w_in (flat), blocks.0.layers.0.moe.w_down.weight (flat), blocks.0.layers.0.moe.w_gate (flat), blocks.0.layers.0.moe.router.weight (flat), blocks.0.layers.1.mixer.b_proj.weight (flat), blocks.0.layers.1.mixer.wv (flat), blocks.0.layers.1.mixer.wk (flat), blocks.0.layers.1.mixer.wq (flat), blocks.0.layers.1.mixer.g_proj.weight (flat), blocks.0.layers.1.moe.shared.1.w1.weight (flat), blocks.0.layers.1.moe.shared.0.w2.weight (flat), blocks.0.layers.1.moe.shared.0.w3.weight (flat), blocks.0.layers.1.moe.shared.0.w1.weight (flat), blocks.0.layers.1.moe.w_up.weight (flat), blocks.0.layers.1.moe.w_out (flat), blocks.0.layers.1.moe.w_in (flat), blocks.0.layers.1.moe.w_down.weight (flat), blocks.0.layers.1.moe.w_gate (flat), blocks.0.layers.1.moe.router.weight (flat), blocks.0.layers.2.mixer.b_proj.weight (flat), blocks.0.layers.2.mixer.wv (flat), blocks.0.layers.2.mixer.wk (flat), blocks.0.layers.2.mixer.wq (flat), blocks.0.layers.2.mixer.g_proj.weight (flat), blocks.0.layers.2.moe.shared.1.w1.weight (flat), blocks.0.layers.2.moe.shared.0.w2.weight (flat), blocks.0.layers.2.moe.shared.0.w3.weight (flat), blocks.0.layers.2.moe.shared.0.w1.weight (flat), blocks.0.layers.2.moe.w_up.weight (flat), blocks.0.layers.2.moe.w_out (flat), blocks.0.layers.2.moe.w_in (flat), blocks.0.layers.2.moe.w_down.weight (flat), blocks.0.layers.2.moe.w_gate (flat), blocks.0.layers.2.moe.router.weight (flat), blocks.0.layers.3.mixer.wv_b (flat), blocks.0.layers.3.mixer.wkv_a.weight (flat), blocks.0.layers.3.mixer.wk_b (flat), blocks.0.layers.3.mixer.wq_b (flat), blocks.0.layers.3.mixer.wq_a.weight (flat) have an update with no coherent / own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init reading on member-private values, else the aligned sum over the selected members) is neither derived nor a bound for it; under Muon the router-only change measures above it (findings 2026-10-31, 2026-11-10, 2026-11-11, todo P0.10.2)",
      "degenerate: act sigmoid_2 reads its input blocks.0.layers.0.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
      "degenerate: act sigmoid_8 reads its input blocks.0.layers.1.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
      "degenerate: act sigmoid_14 reads its input blocks.0.layers.2.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
      "degenerate: act sigmoid_19 reads its input blocks.0.layers.3.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
-     "blocks.0.layers.0.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.0.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'depth_stack': max(min(L^-3 experts^-4 granularity^-4 n^6, L^-3 experts^2 granularity^2), min(L^-3 experts^6 granularity^6 n^-4, L^-3 n^2), min(experts^-1 granularity^-1 n^(3/2), experts^(1/2) granularity^(1/2)), min(experts^(3/2) granularity^(3/2) n^-1, n^(1/2)))} per sweep (twice in a row): stopped unconverged at {'depth_stack': max(min(L^-10 experts^6 granularity^6 n^-1, L^-10 n^5), min(L^-1 experts^(3/2) granularity^(3/2) n^-1, L^-1 n^(1/2)))})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
-     "blocks.0.layers.1.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.1.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'depth_stack': max(min(L^-3 experts^-4 granularity^-4 n^6, L^-3 experts^2 granularity^2), min(L^-3 experts^6 granularity^6 n^-4, L^-3 n^2), min(experts^-1 granularity^-1 n^(3/2), experts^(1/2) granularity^(1/2)), min(experts^(3/2) granularity^(3/2) n^-1, n^(1/2)))} per sweep (twice in a row): stopped unconverged at {'depth_stack': max(min(L^-10 experts^6 granularity^6 n^-1, L^-10 n^5), min(L^-1 experts^(3/2) granularity^(3/2) n^-1, L^-1 n^(1/2)))})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
-     "blocks.0.layers.2.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.2.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'depth_stack': max(min(L^-3 experts^-4 granularity^-4 n^6, L^-3 experts^2 granularity^2), min(L^-3 experts^6 granularity^6 n^-4, L^-3 n^2), min(experts^-1 granularity^-1 n^(3/2), experts^(1/2) granularity^(1/2)), min(experts^(3/2) granularity^(3/2) n^-1, n^(1/2)))} per sweep (twice in a row): stopped unconverged at {'depth_stack': max(min(L^-10 experts^6 granularity^6 n^-1, L^-10 n^5), min(L^-1 experts^(3/2) granularity^(3/2) n^-1, L^-1 n^(1/2)))})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
-     "blocks.0.layers.3.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.3.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'depth_stack': max(min(L^-3 experts^-4 granularity^-4 n^6, L^-3 experts^2 granularity^2), min(L^-3 experts^6 granularity^6 n^-4, L^-3 n^2), min(experts^-1 granularity^-1 n^(3/2), experts^(1/2) granularity^(1/2)), min(experts^(3/2) granularity^(3/2) n^-1, n^(1/2)))} per sweep (twice in a row): stopped unconverged at {'depth_stack': max(min(L^-10 experts^6 granularity^6 n^-1, L^-10 n^5), min(L^-1 experts^(3/2) granularity^(3/2) n^-1, L^-1 n^(1/2)))})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"
+     "blocks.0.layers.0.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.0.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'depth_stack': max(1, min(L^-3 experts^-6 granularity^-4 n^6, L^-3 granularity^2), min(L^-3 experts^-4 granularity^-6 n^6, L^-3 experts^2), min(L^-3 experts^-2 n^2, L^-3 experts^4 granularity^6 n^-4), min(L^-3 experts^6 granularity^4 n^-4, L^-3 granularity^-2 n^2), min(experts^(-3/2) granularity^-1 n^(3/2), granularity^(1/2)), min(experts^-1 granularity^(-3/2) n^(3/2), experts^(1/2)), min(experts^(-1/2) n^(1/2), experts granularity^(3/2) n^-1), min(experts^(3/2) granularity n^-1, granularity^(-1/2) n^(1/2)))} per sweep (twice in a row): stopped unconverged at {'depth_stack': max(min(L^-10 experts^-6 n^5, L^-10 granularity^6 n^-1), min(L^-10 experts^6 n^-1, L^-10 granularity^-6 n^5), min(L^-1 experts^(-3/2) n^(1/2), L^-1 granularity^(3/2) n^-1), min(L^-1 experts^(3/2) n^-1, L^-1 granularity^(-3/2) n^(1/2)), L^-1 n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
+     "blocks.0.layers.1.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.1.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'depth_stack': max(1, min(L^-3 experts^-6 granularity^-4 n^6, L^-3 granularity^2), min(L^-3 experts^-4 granularity^-6 n^6, L^-3 experts^2), min(L^-3 experts^-2 n^2, L^-3 experts^4 granularity^6 n^-4), min(L^-3 experts^6 granularity^4 n^-4, L^-3 granularity^-2 n^2), min(experts^(-3/2) granularity^-1 n^(3/2), granularity^(1/2)), min(experts^-1 granularity^(-3/2) n^(3/2), experts^(1/2)), min(experts^(-1/2) n^(1/2), experts granularity^(3/2) n^-1), min(experts^(3/2) granularity n^-1, granularity^(-1/2) n^(1/2)))} per sweep (twice in a row): stopped unconverged at {'depth_stack': max(min(L^-10 experts^-6 n^5, L^-10 granularity^6 n^-1), min(L^-10 experts^6 n^-1, L^-10 granularity^-6 n^5), min(L^-1 experts^(-3/2) n^(1/2), L^-1 granularity^(3/2) n^-1), min(L^-1 experts^(3/2) n^-1, L^-1 granularity^(-3/2) n^(1/2)), L^-1 n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
+     "blocks.0.layers.2.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.2.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'depth_stack': max(1, min(L^-3 experts^-6 granularity^-4 n^6, L^-3 granularity^2), min(L^-3 experts^-4 granularity^-6 n^6, L^-3 experts^2), min(L^-3 experts^-2 n^2, L^-3 experts^4 granularity^6 n^-4), min(L^-3 experts^6 granularity^4 n^-4, L^-3 granularity^-2 n^2), min(experts^(-3/2) granularity^-1 n^(3/2), granularity^(1/2)), min(experts^-1 granularity^(-3/2) n^(3/2), experts^(1/2)), min(experts^(-1/2) n^(1/2), experts granularity^(3/2) n^-1), min(experts^(3/2) granularity n^-1, granularity^(-1/2) n^(1/2)))} per sweep (twice in a row): stopped unconverged at {'depth_stack': max(min(L^-10 experts^-6 n^5, L^-10 granularity^6 n^-1), min(L^-10 experts^6 n^-1, L^-10 granularity^-6 n^5), min(L^-1 experts^(-3/2) n^(1/2), L^-1 granularity^(3/2) n^-1), min(L^-1 experts^(3/2) n^-1, L^-1 granularity^(-3/2) n^(1/2)), L^-1 n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
+     "blocks.0.layers.3.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.3.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'depth_stack': max(1, min(L^-3 experts^-6 granularity^-4 n^6, L^-3 granularity^2), min(L^-3 experts^-4 granularity^-6 n^6, L^-3 experts^2), min(L^-3 experts^-2 n^2, L^-3 experts^4 granularity^6 n^-4), min(L^-3 experts^6 granularity^4 n^-4, L^-3 granularity^-2 n^2), min(experts^(-3/2) granularity^-1 n^(3/2), granularity^(1/2)), min(experts^-1 granularity^(-3/2) n^(3/2), experts^(1/2)), min(experts^(-1/2) n^(1/2), experts granularity^(3/2) n^-1), min(experts^(3/2) granularity n^-1, granularity^(-1/2) n^(1/2)))} per sweep (twice in a row): stopped unconverged at {'depth_stack': max(min(L^-10 experts^-6 n^5, L^-10 granularity^6 n^-1), min(L^-10 experts^6 n^-1, L^-10 granularity^-6 n^5), min(L^-1 experts^(-3/2) n^(1/2), L^-1 granularity^(3/2) n^-1), min(L^-1 experts^(3/2) n^-1, L^-1 granularity^(-3/2) n^(1/2)), L^-1 n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"
     ],
     "params": {
      "blocks.0.layers.0.mixer.A": [
@@ -3806,7 +3798,7 @@
      ],
      "blocks.0.layers.0.moe.router.weight": [
       "n^-1",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "blocks.0.layers.0.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -3926,7 +3918,7 @@
      ],
      "blocks.0.layers.1.moe.router.weight": [
       "n^-1",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "blocks.0.layers.1.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -4046,7 +4038,7 @@
      ],
      "blocks.0.layers.2.moe.router.weight": [
       "n^-1",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "blocks.0.layers.2.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -4150,7 +4142,7 @@
      ],
      "blocks.0.layers.3.moe.router.weight": [
       "n^-1",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "blocks.0.layers.3.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -4280,7 +4272,7 @@
       "grad": "experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.0.norm2.weight",
       "input_delta": "1",
-      "mu": "n^-1",
+      "mu": "experts^(-1/2) n^-1",
       "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.0.moe.router.weight",
       "sigma": "n^-1"
@@ -4357,7 +4349,7 @@
       "grad": "experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.1.norm2.weight",
       "input_delta": "1",
-      "mu": "n^-1",
+      "mu": "experts^(-1/2) n^-1",
       "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.1.moe.router.weight",
       "sigma": "n^-1"
@@ -4434,7 +4426,7 @@
       "grad": "experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.2.norm2.weight",
       "input_delta": "1",
-      "mu": "n^-1",
+      "mu": "experts^(-1/2) n^-1",
       "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.2.moe.router.weight",
       "sigma": "n^-1"
@@ -4489,7 +4481,7 @@
       "grad": "experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.3.norm2.weight",
       "input_delta": "1",
-      "mu": "n^-1",
+      "mu": "experts^(-1/2) n^-1",
       "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.3.moe.router.weight",
       "sigma": "n^-1"
@@ -5296,18 +5288,14 @@
   "kimi_k3_residual/muon": {
    "engine": {
     "issues": [
-     "coefficients not derived: route route: the parameters upstream of its scores blocks.0.layers.0.moe.router.weight (flat), blocks.0.layers.0.mixer.o_proj.weight (flat), blocks.0.layers.0.mixer.f_up.weight (flat), blocks.0.layers.0.mixer.f_down.weight (flat), embed.weight (flat), blocks.0.layers.0.mixer.b_proj.weight (flat), blocks.0.layers.0.mixer.wv (flat), blocks.0.layers.0.mixer.wk (flat), blocks.0.layers.0.mixer.wq (flat), blocks.0.layers.0.mixer.g_proj.weight (flat) have an update with no coherent / own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init reading on member-private values, else the aligned sum over the selected members) is neither derived nor a bound for it; under Muon the router-only change measures above it (findings 2026-10-31, 2026-11-10, 2026-11-11, todo P0.10.2)",
-     "coefficients not derived: route route_1: the parameters upstream of its scores blocks.0.layers.1.moe.router.weight (flat), blocks.0.layers.1.mixer.o_proj.weight (flat), blocks.0.layers.1.mixer.f_up.weight (flat), blocks.0.layers.1.mixer.f_down.weight (flat), blocks.0.layers.0.moe.shared.1.w2.weight (flat), blocks.0.layers.0.moe.shared.1.w3.weight (flat), blocks.0.layers.0.mixer.o_proj.weight (flat), blocks.0.layers.0.mixer.f_up.weight (flat), blocks.0.layers.0.mixer.f_down.weight (flat), embed.weight (flat), blocks.0.layers.0.mixer.b_proj.weight (flat), blocks.0.layers.0.mixer.wv (flat), blocks.0.layers.0.mixer.wk (flat), blocks.0.layers.0.mixer.wq (flat), blocks.0.layers.0.mixer.g_proj.weight (flat), blocks.0.layers.0.moe.shared.1.w1.weight (flat), blocks.0.layers.0.moe.shared.0.w2.weight (flat), blocks.0.layers.0.moe.shared.0.w3.weight (flat), blocks.0.layers.0.moe.shared.0.w1.weight (flat), blocks.0.layers.0.moe.w_up.weight (flat), blocks.0.layers.0.moe.w_out (flat), blocks.0.layers.0.moe.w_in (flat), blocks.0.layers.0.moe.w_down.weight (flat), blocks.0.layers.0.moe.w_gate (flat), blocks.0.layers.0.moe.router.weight (flat), blocks.0.layers.1.mixer.b_proj.weight (flat), blocks.0.layers.1.mixer.wv (flat), blocks.0.layers.1.mixer.wk (flat), blocks.0.layers.1.mixer.wq (flat), blocks.0.layers.1.mixer.g_proj.weight (flat) have an update with no coherent / own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init reading on member-private values, else the aligned sum over the selected members) is neither derived nor a bound for it; under Muon the router-only change measures above it (findings 2026-10-31, 2026-11-10, 2026-11-11, todo P0.10.2)",
-     "coefficients not derived: route route_2: the parameters upstream of its scores blocks.0.layers.2.moe.router.weight (flat), blocks.0.layers.2.mixer.o_proj.weight (flat), blocks.0.layers.2.mixer.f_up.weight (flat), blocks.0.layers.2.mixer.f_down.weight (flat), blocks.0.layers.1.moe.shared.1.w2.weight (flat), blocks.0.layers.1.moe.shared.1.w3.weight (flat), blocks.0.layers.1.mixer.o_proj.weight (flat), blocks.0.layers.1.mixer.f_up.weight (flat), blocks.0.layers.1.mixer.f_down.weight (flat), blocks.0.layers.0.moe.shared.1.w2.weight (flat), blocks.0.layers.0.moe.shared.1.w3.weight (flat), blocks.0.layers.0.mixer.o_proj.weight (flat), blocks.0.layers.0.mixer.f_up.weight (flat), blocks.0.layers.0.mixer.f_down.weight (flat), embed.weight (flat), blocks.0.layers.0.mixer.b_proj.weight (flat), blocks.0.layers.0.mixer.wv (flat), blocks.0.layers.0.mixer.wk (flat), blocks.0.layers.0.mixer.wq (flat), blocks.0.layers.0.mixer.g_proj.weight (flat), blocks.0.layers.0.moe.shared.1.w1.weight (flat), blocks.0.layers.0.moe.shared.0.w2.weight (flat), blocks.0.layers.0.moe.shared.0.w3.weight (flat), blocks.0.layers.0.moe.shared.0.w1.weight (flat), blocks.0.layers.0.moe.w_up.weight (flat), blocks.0.layers.0.moe.w_out (flat), blocks.0.layers.0.moe.w_in (flat), blocks.0.layers.0.moe.w_down.weight (flat), blocks.0.layers.0.moe.w_gate (flat), blocks.0.layers.0.moe.router.weight (flat), blocks.0.layers.1.mixer.b_proj.weight (flat), blocks.0.layers.1.mixer.wv (flat), blocks.0.layers.1.mixer.wk (flat), blocks.0.layers.1.mixer.wq (flat), blocks.0.layers.1.mixer.g_proj.weight (flat), blocks.0.layers.1.moe.shared.1.w1.weight (flat), blocks.0.layers.1.moe.shared.0.w2.weight (flat), blocks.0.layers.1.moe.shared.0.w3.weight (flat), blocks.0.layers.1.moe.shared.0.w1.weight (flat), blocks.0.layers.1.moe.w_up.weight (flat), blocks.0.layers.1.moe.w_out (flat), blocks.0.layers.1.moe.w_in (flat), blocks.0.layers.1.moe.w_down.weight (flat), blocks.0.layers.1.moe.w_gate (flat), blocks.0.layers.1.moe.router.weight (flat), blocks.0.layers.2.mixer.b_proj.weight (flat), blocks.0.layers.2.mixer.wv (flat), blocks.0.layers.2.mixer.wk (flat), blocks.0.layers.2.mixer.wq (flat), blocks.0.layers.2.mixer.g_proj.weight (flat) have an update with no coherent / own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init reading on member-private values, else the aligned sum over the selected members) is neither derived nor a bound for it; under Muon the router-only change measures above it (findings 2026-10-31, 2026-11-10, 2026-11-11, todo P0.10.2)",
-     "coefficients not derived: route route_3: the parameters upstream of its scores blocks.0.layers.3.moe.router.weight (flat), blocks.0.layers.3.mixer.wo.weight (flat), blocks.0.layers.3.mixer.gate.weight (flat), blocks.0.layers.2.moe.shared.1.w2.weight (flat), blocks.0.layers.2.moe.shared.1.w3.weight (flat), blocks.0.layers.2.mixer.o_proj.weight (flat), blocks.0.layers.2.mixer.f_up.weight (flat), blocks.0.layers.2.mixer.f_down.weight (flat), blocks.0.layers.1.moe.shared.1.w2.weight (flat), blocks.0.layers.1.moe.shared.1.w3.weight (flat), blocks.0.layers.1.mixer.o_proj.weight (flat), blocks.0.layers.1.mixer.f_up.weight (flat), blocks.0.layers.1.mixer.f_down.weight (flat), blocks.0.layers.0.moe.shared.1.w2.weight (flat), blocks.0.layers.0.moe.shared.1.w3.weight (flat), blocks.0.layers.0.mixer.o_proj.weight (flat), blocks.0.layers.0.mixer.f_up.weight (flat), blocks.0.layers.0.mixer.f_down.weight (flat), embed.weight (flat), blocks.0.layers.0.mixer.b_proj.weight (flat), blocks.0.layers.0.mixer.wv (flat), blocks.0.layers.0.mixer.wk (flat), blocks.0.layers.0.mixer.wq (flat), blocks.0.layers.0.mixer.g_proj.weight (flat), blocks.0.layers.0.moe.shared.1.w1.weight (flat), blocks.0.layers.0.moe.shared.0.w2.weight (flat), blocks.0.layers.0.moe.shared.0.w3.weight (flat), blocks.0.layers.0.moe.shared.0.w1.weight (flat), blocks.0.layers.0.moe.w_up.weight (flat), blocks.0.layers.0.moe.w_out (flat), blocks.0.layers.0.moe.w_in (flat), blocks.0.layers.0.moe.w_down.weight (flat), blocks.0.layers.0.moe.w_gate (flat), blocks.0.layers.0.moe.router.weight (flat), blocks.0.layers.1.mixer.b_proj.weight (flat), blocks.0.layers.1.mixer.wv (flat), blocks.0.layers.1.mixer.wk (flat), blocks.0.layers.1.mixer.wq (flat), blocks.0.layers.1.mixer.g_proj.weight (flat), blocks.0.layers.1.moe.shared.1.w1.weight (flat), blocks.0.layers.1.moe.shared.0.w2.weight (flat), blocks.0.layers.1.moe.shared.0.w3.weight (flat), blocks.0.layers.1.moe.shared.0.w1.weight (flat), blocks.0.layers.1.moe.w_up.weight (flat), blocks.0.layers.1.moe.w_out (flat), blocks.0.layers.1.moe.w_in (flat), blocks.0.layers.1.moe.w_down.weight (flat), blocks.0.layers.1.moe.w_gate (flat), blocks.0.layers.1.moe.router.weight (flat), blocks.0.layers.2.mixer.b_proj.weight (flat), blocks.0.layers.2.mixer.wv (flat), blocks.0.layers.2.mixer.wk (flat), blocks.0.layers.2.mixer.wq (flat), blocks.0.layers.2.mixer.g_proj.weight (flat), blocks.0.layers.2.moe.shared.1.w1.weight (flat), blocks.0.layers.2.moe.shared.0.w2.weight (flat), blocks.0.layers.2.moe.shared.0.w3.weight (flat), blocks.0.layers.2.moe.shared.0.w1.weight (flat), blocks.0.layers.2.moe.w_up.weight (flat), blocks.0.layers.2.moe.w_out (flat), blocks.0.layers.2.moe.w_in (flat), blocks.0.layers.2.moe.w_down.weight (flat), blocks.0.layers.2.moe.w_gate (flat), blocks.0.layers.2.moe.router.weight (flat), blocks.0.layers.3.mixer.wv_b (flat), blocks.0.layers.3.mixer.wkv_a.weight (flat), blocks.0.layers.3.mixer.wk_b (flat), blocks.0.layers.3.mixer.wq_b (flat), blocks.0.layers.3.mixer.wq_a.weight (flat) have an update with no coherent / own split, so the weights' change it reads (claims.ROUTE_WEIGHTS_SPLIT at the init reading on member-private values, else the aligned sum over the selected members) is neither derived nor a bound for it; under Muon the router-only change measures above it (findings 2026-10-31, 2026-11-10, 2026-11-11, todo P0.10.2)",
      "degenerate: act sigmoid_2 reads its input blocks.0.layers.0.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
      "degenerate: act sigmoid_8 reads its input blocks.0.layers.1.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
      "degenerate: act sigmoid_14 reads its input blocks.0.layers.2.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
      "degenerate: act sigmoid_19 reads its input blocks.0.layers.3.moe.router.weight below its own O(1) scale on the ray experts=1, width=1: the read (trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there",
-     "blocks.0.layers.0.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.0.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'blocks.stream': max(1, min(L^-4 experts^-4 granularity^-4 n^6, L^-4 experts^2 granularity^2), min(L^-4 experts^6 granularity^6 n^-4, L^-4 n^2))} per sweep (twice in a row): stopped unconverged at {'blocks.stream': max(min(L^-12 experts^6 granularity^6 n^-1, L^-12 n^5), n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
-     "blocks.0.layers.1.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.1.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'blocks.stream': max(1, min(L^-4 experts^-4 granularity^-4 n^6, L^-4 experts^2 granularity^2), min(L^-4 experts^6 granularity^6 n^-4, L^-4 n^2))} per sweep (twice in a row): stopped unconverged at {'blocks.stream': max(min(L^-12 experts^6 granularity^6 n^-1, L^-12 n^5), n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
-     "blocks.0.layers.2.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.2.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'blocks.stream': max(1, min(L^-4 experts^-4 granularity^-4 n^6, L^-4 experts^2 granularity^2), min(L^-4 experts^6 granularity^6 n^-4, L^-4 n^2))} per sweep (twice in a row): stopped unconverged at {'blocks.stream': max(min(L^-12 experts^6 granularity^6 n^-1, L^-12 n^5), n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
-     "blocks.0.layers.3.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.3.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'blocks.stream': max(1, min(L^-4 experts^-4 granularity^-4 n^6, L^-4 experts^2 granularity^2), min(L^-4 experts^6 granularity^6 n^-4, L^-4 n^2))} per sweep (twice in a row): stopped unconverged at {'blocks.stream': max(min(L^-12 experts^6 granularity^6 n^-1, L^-12 n^5), n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"
+     "blocks.0.layers.0.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.0.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'blocks.stream': max(1, min(L^-4 experts^-6 granularity^-4 n^6, L^-4 granularity^2), min(L^-4 experts^-4 granularity^-6 n^6, L^-4 experts^2), min(L^-4 experts^-2 n^2, L^-4 experts^4 granularity^6 n^-4), min(L^-4 experts^6 granularity^4 n^-4, L^-4 granularity^-2 n^2))} per sweep (twice in a row): stopped unconverged at {'blocks.stream': max(min(L^-12 experts^-6 n^5, L^-12 granularity^6 n^-1), min(L^-12 experts^6 n^-1, L^-12 granularity^-6 n^5), n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
+     "blocks.0.layers.1.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.1.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'blocks.stream': max(1, min(L^-4 experts^-6 granularity^-4 n^6, L^-4 granularity^2), min(L^-4 experts^-4 granularity^-6 n^6, L^-4 experts^2), min(L^-4 experts^-2 n^2, L^-4 experts^4 granularity^6 n^-4), min(L^-4 experts^6 granularity^4 n^-4, L^-4 granularity^-2 n^2))} per sweep (twice in a row): stopped unconverged at {'blocks.stream': max(min(L^-12 experts^-6 n^5, L^-12 granularity^6 n^-1), min(L^-12 experts^6 n^-1, L^-12 granularity^-6 n^5), n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
+     "blocks.0.layers.2.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.2.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'blocks.stream': max(1, min(L^-4 experts^-6 granularity^-4 n^6, L^-4 granularity^2), min(L^-4 experts^-4 granularity^-6 n^6, L^-4 experts^2), min(L^-4 experts^-2 n^2, L^-4 experts^4 granularity^6 n^-4), min(L^-4 experts^6 granularity^4 n^-4, L^-4 granularity^-2 n^2))} per sweep (twice in a row): stopped unconverged at {'blocks.stream': max(min(L^-12 experts^-6 n^5, L^-12 granularity^6 n^-1), min(L^-12 experts^6 n^-1, L^-12 granularity^-6 n^5), n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived",
+     "blocks.0.layers.3.moe.router.weight's init is held at n^-1, the product of its per-axis rules (blocks.0.layers.3.moe.router.weight: every crossed fan's init: held, as the coupled derivation fails its evaluation at the returned rules (residual stream gradients change by {'blocks.stream': max(1, min(L^-4 experts^-6 granularity^-4 n^6, L^-4 granularity^2), min(L^-4 experts^-4 granularity^-6 n^6, L^-4 experts^2), min(L^-4 experts^-2 n^2, L^-4 experts^4 granularity^6 n^-4), min(L^-4 experts^6 granularity^4 n^-4, L^-4 granularity^-2 n^2))} per sweep (twice in a row): stopped unconverged at {'blocks.stream': max(min(L^-12 experts^-6 n^5, L^-12 granularity^6 n^-1), min(L^-12 experts^6 n^-1, L^-12 granularity^-6 n^5), n^-1)})): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"
     ],
     "params": {
      "blocks.0.layers.0.mixer.A": [
@@ -5368,7 +5356,7 @@
      ],
      "blocks.0.layers.0.moe.router.weight": [
       "n^-1",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "blocks.0.layers.0.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -5480,7 +5468,7 @@
      ],
      "blocks.0.layers.1.moe.router.weight": [
       "n^-1",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "blocks.0.layers.1.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -5592,7 +5580,7 @@
      ],
      "blocks.0.layers.2.moe.router.weight": [
       "n^-1",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "blocks.0.layers.2.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -5688,7 +5676,7 @@
      ],
      "blocks.0.layers.3.moe.router.weight": [
       "n^-1",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "blocks.0.layers.3.moe.shared.0.w1.weight": [
       "n^(-1/2)",
@@ -5806,7 +5794,7 @@
       "grad": "L^-1 experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.0.norm2.weight",
       "input_delta": "1",
-      "mu": "n^-1",
+      "mu": "experts^(-1/2) n^-1",
       "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.0.moe.router.weight",
       "sigma": "n^-1"
@@ -5883,7 +5871,7 @@
       "grad": "L^-1 experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.1.norm2.weight",
       "input_delta": "1",
-      "mu": "n^-1",
+      "mu": "experts^(-1/2) n^-1",
       "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.1.moe.router.weight",
       "sigma": "n^-1"
@@ -5960,7 +5948,7 @@
       "grad": "L^-1 experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.2.norm2.weight",
       "input_delta": "1",
-      "mu": "n^-1",
+      "mu": "experts^(-1/2) n^-1",
       "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.2.moe.router.weight",
       "sigma": "n^-1"
@@ -6015,7 +6003,7 @@
       "grad": "L^-1 experts^(-1/2) granularity^-1",
       "input": "blocks.0.layers.3.norm2.weight",
       "input_delta": "1",
-      "mu": "n^-1",
+      "mu": "experts^(-1/2) n^-1",
       "output_delta": "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
       "param": "blocks.0.layers.3.moe.router.weight",
       "sigma": "n^-1"

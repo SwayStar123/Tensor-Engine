@@ -52,7 +52,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
 from tensor_engine.provenance import contractions
-from tensor_engine.solve import upstream_params
+from tensor_engine.solve import upstream_ops, upstream_params
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
@@ -259,13 +259,26 @@ def known_issues(graph, model, optimizer):
     return [("act", op, logits, _ROUTER_RAY, _ROUTER_SCALE) for _, op, logits in router_reads(graph)]
 
 
-def flat_routers(d):
-    """The router weights whose update structure is refused over a growing member count."""
-    from tensor_engine.primitives.route import router_use_splits
+def unsplit_score_params(d):
+    """Per route with any, in graph order: the trained parameters upstream of its scores whose executed step has no
+    split reading over a growing member count (`router_use_splits` on the structure the step keeps: a split one
+    rescaled by the whole step, `Assumptions.fraction_steps`, keeps none)."""
+    from tensor_engine.primitives.route import RESCALED, SPLIT_STRUCTURES, router_use_splits
     from tensor_engine.rules import param_structure
-    uses = [(route, d.graph.tensors[logits].producer) for route, _, logits in router_reads(d.graph)]
-    return [use.param.name for route, use in uses
-            if not router_use_splits(route, use, param_structure(use, d.assumptions))]
+    rescaled, out = set(d.assumptions.fraction_steps), []
+    for route in (op for op in d.graph.ops if op.kind == "route"):
+        names = set()
+        for use in upstream_ops([route.inputs[0]]):
+            if use.param is None or not use.param.trainable:
+                continue
+            how = param_structure(use, d.assumptions)
+            if use.param.name in rescaled and how in SPLIT_STRUCTURES:
+                how = f"{how.value}{RESCALED}"
+            if not router_use_splits(route, use, how):
+                names.add(use.param.name)
+        if names:
+            out.append(names)
+    return out
 
 
 def sinkhorn_reads(graph):
@@ -295,8 +308,8 @@ def define_tests(namespace):
                            if isinstance(ray, dict))
         assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
         refused = [i for i in d.unresolved if isinstance(i, NotDerived) and "upstream of its scores" in i]
-        routers = flat_routers(d)          # one refusal per route, naming its router (and those upstream of it)
-        assert len(refused) == len(routers) and all(name in i.params for i, name in zip(refused, routers))
+        # one refusal per route with an unsplit update upstream of its scores, naming exactly those parameters
+        assert [set(i.params) for i in refused] == unsplit_score_params(d)
         unresolved = [i for i in d.unresolved if i not in refused]
         projections = mhc_projections(t.graph)
         assert unresolved[:len(known)] == [_issue(*row) for row in known]
@@ -322,16 +335,19 @@ def define_tests(namespace):
         if (model, optimizer) in ROUTER_DEGENERATE:
             # a consistency check against the derivation's own propagation (which router's built share vanishes)
             routers = {name for name in d.params if ".router." in name}
-            # a router with a vanishing built share is solved in its axis group, which fails first on the degenerate
-            # read's ray; one whose whole change is built keeps its own coupled rule, whose evaluation fails
+            # a router with a vanishing built share is solved in its axis group, which finds no stable point on some
+            # ray (Kimi K3: the degenerate read's; since #336's sqrt(N / k) DeepSeek's group settles there and its mHC
+            # stream evaluation does not settle on granularity = width), its crossed init held; one whose whole change
+            # is built keeps its own coupled rule, whose evaluation fails
             shared = {op.param.name for op in t.graph.ops if op.param is not None and op.param.name in routers
                       and d.assumptions.propagation.share(op.output.name) != ONE}
             kept = [note for note in d.joint_optimality_unchecked if note.kind is Checked.KEPT]
             own = {note.reason.split(":")[0] for note in kept if "coupled-rule evaluation failed" in note.reason}
             group = [note for note in kept if note.reason.startswith("every sigma / mu / alpha over (")
-                     and f"no stable point along {_ROUTER_RAY} (" in note.reason]
+                     and "no stable point along " in note.reason]
+            held = {name for note in d.joint_optimality_unchecked if note.kind is Checked.HELD for name in note.owners}
             assert own == {f"mu[{name}]" for name in routers - shared}
-            assert bool(group) == bool(shared)
+            assert bool(group) == bool(shared) and shared <= held
         assert set(r) == module_names(model, replica_tier)
 
     @pytest.mark.full_replica
