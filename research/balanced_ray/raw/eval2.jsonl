@@ -1,0 +1,136 @@
+{"job": {"cell": "gdn_code", "lam": true, "D": 0.024, "k": 2, "seed": 12}, "loss": 1.925542692343394}
+{"job": {"cell": "gdn_code", "lam": true, "D": 0.024, "k": 2, "seed": 16}, "loss": 1.9535794059435527}
+{"job": {"cell": "gdn_code", "m": 0.25, "D": 0.012, "k": 0, "seed": 12}, "loss": 1.9436959624290466}
+{"job": {"cell": "gdn_code", "m": 0.25, "D": 0.012, "k": 0, "seed": 16}, "loss": 1.943964163462321}
+{"job": {"cell": "gdn_code", "m": 0.5, "D": 0.008485281374, "k": -1, "seed": 12}, "loss": 1.9715200066566467}
+{"job": {"cell": "gdn_code", "m": 0.5, "D": 0.008485281374, "k": -1, "seed": 16}, "loss": 1.9553744196891785}
+{"job": {"cell": "gdn_code", "m": 1, "D": 0.024, "k": 2, "seed": 11, "batch_seed": 5011}, "loss": 1.9358995258808136}
+{"job": {"cell": "gdn_code", "m": 1, "D": 0.024, "k": 2, "seed": 13, "batch_seed": 5013}, "loss": 1.941349188486735}
+{"job": {"cell": "gdn_code", "m": 1, "D": 0.024, "k": 2, "seed": 15, "batch_seed": 5015}, "loss": 2.0086613297462463}
+{"job": {"cell": "gdn_code", "m": 1, "D": 0.024, "k": 2, "seed": 17, "batch_seed": 5017}, "loss": 1.9425427218278248}
+{"job": {"cell": "gdn_code", "m": 16, "D": 0.012, "k": 0, "seed": 12}, "loss": 1.8800193965435028}
+{"job": {"cell": "gdn_code", "m": 16, "D": 0.012, "k": 0, "seed": 16}, "loss": 1.9924980700016022}
+{"job": {"cell": "gdn_code", "m": 2, "D": 0.012, "k": 0, "seed": 12}, "loss": 1.926177203655243}
+{"job": {"cell": "gdn_code", "m": 2, "D": 0.012, "k": 0, "seed": 16}, "loss": 1.967648317416509}
+{"job": {"cell": "gdn_code", "m": 32, "D": 0.012, "k": 0, "seed": 12}, "loss": 1.960101306438446}
+{"job": {"cell": "gdn_code", "m": 32, "D": 0.012, "k": 0, "seed": 16}, "loss": 1.9806736409664154}
+{"job": {"cell": "gdn_code", "m": 4, "D": 0.012, "k": 0, "seed": 12}, "loss": 1.9618470271428425}
+{"job": {"cell": "gdn_code", "m": 4, "D": 0.012, "k": 0, "seed": 16}, "loss": 1.9503157238165538}
+{"job": {"cell": "gdn_code", "m": 8, "D": 0.016970562748, "k": 1, "seed": 12}, "loss": 1.9469685951868694}
+{"job": {"cell": "gdn_code", "m": 8, "D": 0.016970562748, "k": 1, "seed": 16}, "loss": 1.9500403304894764}
+{"job": {"cell": "gdn_prose", "lam": true, "D": 0.024, "k": 3, "seed": 12}, "loss": 2.322381913661957}
+{"job": {"cell": "gdn_prose", "lam": true, "D": 0.024, "k": 3, "seed": 16}, "loss": 2.3172784050305686}
+{"job": {"cell": "gdn_prose", "m": 0.25, "D": 0.012, "k": 1, "seed": 12}, "loss": 2.3068875471750894}
+{"job": {"cell": "gdn_prose", "m": 0.25, "D": 0.012, "k": 1, "seed": 16}, "loss": 2.350468476613363}
+{"job": {"cell": "gdn_prose", "m": 0.5, "D": 0.016970562748, "k": 2, "seed": 12}, "loss": 2.3218149145444236}
+{"job": {"cell": "gdn_prose", "m": 0.5, "D": 0.016970562748, "k": 2, "seed": 16}, "loss": 2.3434993823369346}
+{"job": {"cell": "gdn_prose", "m": 1, "D": 0.012, "k": 1, "seed": 11, "batch_seed": 5011}, "loss": 2.3335784673690796}
+{"job": {"cell": "gdn_prose", "m": 1, "D": 0.012, "k": 1, "seed": 13, "batch_seed": 5013}, "loss": 2.3261516094207764}
+{"job": {"cell": "gdn_prose", "m": 1, "D": 0.012, "k": 1, "seed": 15, "batch_seed": 5015}, "loss": 2.3667168418566384}
+{"job": {"cell": "gdn_prose", "m": 1, "D": 0.012, "k": 1, "seed": 17, "batch_seed": 5017}, "loss": 2.311185340086619}
+{"job": {"cell": "gdn_prose", "m": 16, "D": 0.016970562748, "k": 2, "seed": 12}, "loss": 2.3844589392344155}
+{"job": {"cell": "gdn_prose", "m": 16, "D": 0.016970562748, "k": 2, "seed": 16}, "loss": 2.3344502449035645}
+{"job": {"cell": "gdn_prose", "m": 2, "D": 0.016970562748, "k": 2, "seed": 12}, "loss": 2.3474383552869162}
+{"job": {"cell": "gdn_prose", "m": 2, "D": 0.016970562748, "k": 2, "seed": 16}, "loss": 2.361842771371206}
+{"job": {"cell": "gdn_prose", "m": 2, "planted": 0.0625, "D": 0.012, "k": 1, "seed": 12}, "loss": 2.3266408840815225}
+{"job": {"cell": "gdn_prose", "m": 2, "planted": 0.0625, "D": 0.012, "k": 1, "seed": 16}, "loss": 2.321964760621389}
+{"job": {"cell": "gdn_prose", "m": 32, "D": 0.012, "k": 1, "seed": 12}, "loss": 2.335684378941854}
+{"job": {"cell": "gdn_prose", "m": 32, "D": 0.012, "k": 1, "seed": 16}, "loss": 2.3558735450108848}
+{"job": {"cell": "gdn_prose", "m": 32, "planted": 0.0625, "D": 0.016970562748, "k": 2, "seed": 12}, "loss": 2.346037288506826}
+{"job": {"cell": "gdn_prose", "m": 32, "planted": 0.0625, "D": 0.016970562748, "k": 2, "seed": 16}, "loss": 2.325158496697744}
+{"job": {"cell": "gdn_prose", "m": 4, "D": 0.012, "k": 1, "seed": 12}, "loss": 2.2931236624717712}
+{"job": {"cell": "gdn_prose", "m": 4, "D": 0.012, "k": 1, "seed": 16}, "loss": 2.3746301333109536}
+{"job": {"cell": "gdn_prose", "m": 8, "D": 0.016970562748, "k": 2, "seed": 12}, "loss": 2.325464983781179}
+{"job": {"cell": "gdn_prose", "m": 8, "D": 0.016970562748, "k": 2, "seed": 16}, "loss": 2.361837844053904}
+{"job": {"cell": "gdn_prose", "m": 8, "planted": 0.0625, "D": 0.016970562748, "k": 2, "seed": 12}, "loss": 2.3061655362447104}
+{"job": {"cell": "gdn_prose", "m": 8, "planted": 0.0625, "D": 0.016970562748, "k": 2, "seed": 16}, "loss": 2.4019800424575806}
+{"job": {"cell": "kda_code", "lam": true, "D": 0.016970562748, "k": 1, "seed": 12}, "loss": 1.9087416529655457}
+{"job": {"cell": "kda_code", "lam": true, "D": 0.016970562748, "k": 1, "seed": 16}, "loss": 1.9070204595724742}
+{"job": {"cell": "kda_code", "m": 0.25, "D": 0.012, "k": 0, "seed": 12}, "loss": 1.8751436869303386}
+{"job": {"cell": "kda_code", "m": 0.25, "D": 0.012, "k": 0, "seed": 16}, "loss": 1.864126016696294}
+{"job": {"cell": "kda_code", "m": 0.5, "D": 0.012, "k": 0, "seed": 12}, "loss": 1.8698402643203735}
+{"job": {"cell": "kda_code", "m": 0.5, "D": 0.012, "k": 0, "seed": 16}, "loss": 1.8650485277175903}
+{"job": {"cell": "kda_code", "m": 1, "D": 0.016970562748, "k": 1, "seed": 11, "batch_seed": 5011}, "loss": 1.8779077728589375}
+{"job": {"cell": "kda_code", "m": 1, "D": 0.016970562748, "k": 1, "seed": 13, "batch_seed": 5013}, "loss": 1.9045678079128265}
+{"job": {"cell": "kda_code", "m": 1, "D": 0.016970562748, "k": 1, "seed": 15, "batch_seed": 5015}, "loss": 1.9004279176394145}
+{"job": {"cell": "kda_code", "m": 1, "D": 0.016970562748, "k": 1, "seed": 17, "batch_seed": 5017}, "loss": 1.8592861592769623}
+{"job": {"cell": "kda_code", "m": 16, "D": 0.012, "k": 0, "seed": 12}, "loss": 1.8848124742507935}
+{"job": {"cell": "kda_code", "m": 16, "D": 0.012, "k": 0, "seed": 16}, "loss": 1.822671800851822}
+{"job": {"cell": "kda_code", "m": 2, "D": 0.008485281374, "k": -1, "seed": 12}, "loss": 1.8804471492767334}
+{"job": {"cell": "kda_code", "m": 2, "D": 0.008485281374, "k": -1, "seed": 16}, "loss": 1.874477465947469}
+{"job": {"cell": "kda_code", "m": 32, "D": 0.016970562748, "k": 1, "seed": 12}, "loss": 1.907166749238968}
+{"job": {"cell": "kda_code", "m": 32, "D": 0.016970562748, "k": 1, "seed": 16}, "loss": 1.8701041340827942}
+{"job": {"cell": "kda_code", "m": 4, "D": 0.012, "k": 0, "seed": 12}, "loss": 1.86550568540891}
+{"job": {"cell": "kda_code", "m": 4, "D": 0.012, "k": 0, "seed": 16}, "loss": 1.8426652749379475}
+{"job": {"cell": "kda_code", "m": 8, "D": 0.012, "k": 0, "seed": 12}, "loss": 1.8822674651940663}
+{"job": {"cell": "kda_code", "m": 8, "D": 0.012, "k": 0, "seed": 16}, "loss": 1.8675362070401509}
+{"job": {"cell": "kda_prose", "lam": true, "D": 0.024, "k": 1, "seed": 12}, "loss": 2.275522232055664}
+{"job": {"cell": "kda_prose", "lam": true, "D": 0.024, "k": 1, "seed": 16}, "loss": 2.298273980617523}
+{"job": {"cell": "kda_prose", "m": 0.25, "D": 0.016970562748, "k": 0, "seed": 12}, "loss": 2.2645188371340432}
+{"job": {"cell": "kda_prose", "m": 0.25, "D": 0.016970562748, "k": 0, "seed": 16}, "loss": 2.3049789865811667}
+{"job": {"cell": "kda_prose", "m": 0.5, "D": 0.016970562748, "k": 0, "seed": 12}, "loss": 2.281604746977488}
+{"job": {"cell": "kda_prose", "m": 0.5, "D": 0.016970562748, "k": 0, "seed": 16}, "loss": 2.2631269494692483}
+{"job": {"cell": "kda_prose", "m": 1, "D": 0.012, "k": -1, "seed": 11, "batch_seed": 5011}, "loss": 2.267210861047109}
+{"job": {"cell": "kda_prose", "m": 1, "D": 0.012, "k": -1, "seed": 13, "batch_seed": 5013}, "loss": 2.289149800936381}
+{"job": {"cell": "kda_prose", "m": 1, "D": 0.012, "k": -1, "seed": 15, "batch_seed": 5015}, "loss": 2.266692856947581}
+{"job": {"cell": "kda_prose", "m": 1, "D": 0.012, "k": -1, "seed": 17, "batch_seed": 5017}, "loss": 2.2564281821250916}
+{"job": {"cell": "kda_prose", "m": 16, "D": 0.012, "k": -1, "seed": 12}, "loss": 2.2667439381281533}
+{"job": {"cell": "kda_prose", "m": 16, "D": 0.012, "k": -1, "seed": 16}, "loss": 2.245382229487101}
+{"job": {"cell": "kda_prose", "m": 2, "D": 0.012, "k": -1, "seed": 12}, "loss": 2.2595120072364807}
+{"job": {"cell": "kda_prose", "m": 2, "D": 0.012, "k": -1, "seed": 16}, "loss": 2.2827514012654624}
+{"job": {"cell": "kda_prose", "m": 2, "planted": 0.0625, "D": 0.016970562748, "k": 0, "seed": 12}, "loss": 2.2763587832450867}
+{"job": {"cell": "kda_prose", "m": 2, "planted": 0.0625, "D": 0.016970562748, "k": 0, "seed": 16}, "loss": 2.288634697596232}
+{"job": {"cell": "kda_prose", "m": 32, "D": 0.012, "k": -1, "seed": 12}, "loss": 2.2621421217918396}
+{"job": {"cell": "kda_prose", "m": 32, "D": 0.012, "k": -1, "seed": 16}, "loss": 2.2536423405011496}
+{"job": {"cell": "kda_prose", "m": 32, "planted": 0.0625, "D": 0.012, "k": -1, "seed": 12}, "loss": 2.2687193950017295}
+{"job": {"cell": "kda_prose", "m": 32, "planted": 0.0625, "D": 0.012, "k": -1, "seed": 16}, "loss": 2.2524614532788596}
+{"job": {"cell": "kda_prose", "m": 4, "D": 0.016970562748, "k": 0, "seed": 12}, "loss": 2.260341763496399}
+{"job": {"cell": "kda_prose", "m": 4, "D": 0.016970562748, "k": 0, "seed": 16}, "loss": 2.2575990358988443}
+{"job": {"cell": "kda_prose", "m": 8, "D": 0.012, "k": -1, "seed": 12}, "loss": 2.258759876092275}
+{"job": {"cell": "kda_prose", "m": 8, "D": 0.012, "k": -1, "seed": 16}, "loss": 2.2452449003855386}
+{"job": {"cell": "kda_prose", "m": 8, "planted": 0.0625, "D": 0.016970562748, "k": 0, "seed": 12}, "loss": 2.2649265925089517}
+{"job": {"cell": "kda_prose", "m": 8, "planted": 0.0625, "D": 0.016970562748, "k": 0, "seed": 16}, "loss": 2.2586858669916787}
+{"job": {"cell": "dense_code", "lam": true, "D": 0.012, "k": 0, "seed": 12}, "loss": 2.043742080529531}
+{"job": {"cell": "dense_code", "lam": true, "D": 0.012, "k": 0, "seed": 16}, "loss": 2.0562868813673654}
+{"job": {"cell": "dense_code", "m": 0.25, "D": 0.008485281374, "k": -1, "seed": 12}, "loss": 2.060328225294749}
+{"job": {"cell": "dense_code", "m": 0.25, "D": 0.008485281374, "k": -1, "seed": 16}, "loss": 2.057025134563446}
+{"job": {"cell": "dense_code", "m": 0.5, "D": 0.008485281374, "k": -1, "seed": 12}, "loss": 2.060536722342173}
+{"job": {"cell": "dense_code", "m": 0.5, "D": 0.008485281374, "k": -1, "seed": 16}, "loss": 2.06350169579188}
+{"job": {"cell": "dense_code", "m": 1, "D": 0.008485281374, "k": -1, "seed": 11, "batch_seed": 5011}, "loss": 2.040386974811554}
+{"job": {"cell": "dense_code", "m": 1, "D": 0.008485281374, "k": -1, "seed": 13, "batch_seed": 5013}, "loss": 2.051593691110611}
+{"job": {"cell": "dense_code", "m": 1, "D": 0.008485281374, "k": -1, "seed": 15, "batch_seed": 5015}, "loss": 2.0735487043857574}
+{"job": {"cell": "dense_code", "m": 1, "D": 0.008485281374, "k": -1, "seed": 17, "batch_seed": 5017}, "loss": 1.9952604870001476}
+{"job": {"cell": "dense_code", "m": 16, "D": 0.008485281374, "k": -1, "seed": 12}, "loss": 2.026799649000168}
+{"job": {"cell": "dense_code", "m": 16, "D": 0.008485281374, "k": -1, "seed": 16}, "loss": 2.0414377649625144}
+{"job": {"cell": "dense_code", "m": 2, "D": 0.008485281374, "k": -1, "seed": 12}, "loss": 2.0380449891090393}
+{"job": {"cell": "dense_code", "m": 2, "D": 0.008485281374, "k": -1, "seed": 16}, "loss": 2.0564085443814597}
+{"job": {"cell": "dense_code", "m": 32, "D": 0.012, "k": 0, "seed": 12}, "loss": 2.0197312235832214}
+{"job": {"cell": "dense_code", "m": 32, "D": 0.012, "k": 0, "seed": 16}, "loss": 2.0273350874582925}
+{"job": {"cell": "dense_code", "m": 4, "D": 0.012, "k": 0, "seed": 12}, "loss": 2.06583896279335}
+{"job": {"cell": "dense_code", "m": 4, "D": 0.012, "k": 0, "seed": 16}, "loss": 2.059772382179896}
+{"job": {"cell": "dense_code", "m": 64, "D": 0.012, "k": 0, "seed": 12}, "loss": 2.0303470492362976}
+{"job": {"cell": "dense_code", "m": 64, "D": 0.012, "k": 0, "seed": 16}, "loss": 2.02949250737826}
+{"job": {"cell": "dense_code", "m": 8, "D": 0.012, "k": 0, "seed": 12}, "loss": 2.0406833489735923}
+{"job": {"cell": "dense_code", "m": 8, "D": 0.012, "k": 0, "seed": 16}, "loss": 2.0547135869661965}
+{"job": {"cell": "dense_prose", "lam": true, "D": 0.012, "k": 0, "seed": 12}, "loss": 2.4068177143732705}
+{"job": {"cell": "dense_prose", "lam": true, "D": 0.012, "k": 0, "seed": 16}, "loss": 2.385546942551931}
+{"job": {"cell": "dense_prose", "m": 0.25, "D": 0.012, "k": 0, "seed": 12}, "loss": 2.464419424533844}
+{"job": {"cell": "dense_prose", "m": 0.25, "D": 0.012, "k": 0, "seed": 16}, "loss": 2.438060681025187}
+{"job": {"cell": "dense_prose", "m": 0.5, "D": 0.012, "k": 0, "seed": 12}, "loss": 2.461089074611664}
+{"job": {"cell": "dense_prose", "m": 0.5, "D": 0.012, "k": 0, "seed": 16}, "loss": 2.4319312969843545}
+{"job": {"cell": "dense_prose", "m": 1, "D": 0.012, "k": 0, "seed": 11, "batch_seed": 5011}, "loss": 2.423533300558726}
+{"job": {"cell": "dense_prose", "m": 1, "D": 0.012, "k": 0, "seed": 13, "batch_seed": 5013}, "loss": 2.4226933320363364}
+{"job": {"cell": "dense_prose", "m": 1, "D": 0.012, "k": 0, "seed": 15, "batch_seed": 5015}, "loss": 2.4153616031010947}
+{"job": {"cell": "dense_prose", "m": 1, "D": 0.012, "k": 0, "seed": 17, "batch_seed": 5017}, "loss": 2.4077876607577005}
+{"job": {"cell": "dense_prose", "m": 16, "D": 0.012, "k": 0, "seed": 12}, "loss": 2.388847986857096}
+{"job": {"cell": "dense_prose", "m": 16, "D": 0.012, "k": 0, "seed": 16}, "loss": 2.3529571096102395}
+{"job": {"cell": "dense_prose", "m": 2, "D": 0.012, "k": 0, "seed": 12}, "loss": 2.466838260491689}
+{"job": {"cell": "dense_prose", "m": 2, "D": 0.012, "k": 0, "seed": 16}, "loss": 2.419125278790792}
+{"job": {"cell": "dense_prose", "m": 32, "D": 0.012, "k": 0, "seed": 12}, "loss": 2.376051048437754}
+{"job": {"cell": "dense_prose", "m": 32, "D": 0.012, "k": 0, "seed": 16}, "loss": 2.363846997419993}
+{"job": {"cell": "dense_prose", "m": 4, "D": 0.012, "k": 0, "seed": 12}, "loss": 2.4285473823547363}
+{"job": {"cell": "dense_prose", "m": 4, "D": 0.012, "k": 0, "seed": 16}, "loss": 2.4100769758224487}
+{"job": {"cell": "dense_prose", "m": 64, "D": 0.012, "k": 0, "seed": 12}, "loss": 2.389631728331248}
+{"job": {"cell": "dense_prose", "m": 64, "D": 0.012, "k": 0, "seed": 16}, "loss": 2.3630295991897583}
+{"job": {"cell": "dense_prose", "m": 8, "D": 0.012, "k": 0, "seed": 12}, "loss": 2.404657324155172}
+{"job": {"cell": "dense_prose", "m": 8, "D": 0.012, "k": 0, "seed": 16}, "loss": 2.380104581514994}
