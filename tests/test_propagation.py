@@ -1101,6 +1101,7 @@ def test_a_share_over_the_w0_only_whole_is_a_noted_upper_bound():
     share read over the W0-only whole is an upper bound (exact only where that grown part is not attained): a
     `Checked.BOUNDED` note owned by `share_owners`."""
     d = derive_for(M.hourglass(), ADAM)
+    assert d.assumptions.propagation.share("merge") not in (None, ONE)
     (note,) = [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of merge: the trained")]
     assert note.kind is Checked.BOUNDED and note.reason.endswith(provenance.GROWN_WHOLE_READ)
     assert note.owners == provenance.share_owners(d.graph, "merge")
