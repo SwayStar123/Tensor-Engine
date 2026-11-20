@@ -10,13 +10,13 @@ from tools.lean_import_graph import import_graph, rebuild_lines, reverse_depende
 
 FORMAL = Path(__file__).parents[1] / "formal"
 # Rebuild sizes in source lines (the module and its transitive importers: what Lake re-elaborates; splitting a file
-# adds modules, not lines), rounded up to the next thousand. Measured 2026-11-16 on master / with #208: 29415 / 29464
-# (Rules.Model), 31995 / 32044 (Rules.Forward; #208's identical-copies branches of RuleCheck.Param), 32716 / 32765
-# (Rules.Delta), 2481 / 2487 (Rules.Backward), 44312 / 44313 (Ops.Norm); a generated claim file's at most 22562 /
-# 22563 (Generated.Norm).
+# adds modules, not lines), rounded up to the next thousand. Measured 2026-11-20 on master / with the HDEPTH producer
+# (`Proofs/TrainedDeep/Flow.lean`, a reader of the executed norm): 29473 / 29482 (Rules.Model), 32053 / 32062
+# (Rules.Forward), 32774 / 32783 (Rules.Delta), 2494 / 2494 (Rules.Backward), 44462 / 45045 (Ops.Norm); a generated
+# claim file's at most 22567 / 23150 (Generated.Norm).
 BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 33000,
-           "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 45000}
-GENERATED_BUDGET = 23000
+           "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 46000}
+GENERATED_BUDGET = 24000
 
 
 def test_transitive_reverse_dependents(tmp_path: Path):
