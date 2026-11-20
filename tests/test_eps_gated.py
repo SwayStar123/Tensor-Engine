@@ -12,7 +12,7 @@ import torch
 
 from experiments.eps_onset_check import group_states
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, provenance, solve
-from tensor_engine.assumptions import BUILT_READ_COHERENCE
+from tensor_engine.assumptions import BUILT_READ_COHERENCE, RANDOM_READER_CLT
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _inputs, _ratios, at_measurement, mean_loss
@@ -25,7 +25,7 @@ BATCH, SEQ, STEPS, LR = 8, 4, 8, 1e-3
 # mix of the two readings from n ~ 100; the depth sum is clean from width 32)
 RUNS = {"depth": (32, (1, 2, 4, 8, 16), 32), "width": (128, (1, 2, 4, 8), 32)}
 # calibrated over three disjoint seed sets: zero gates' slopes within 0.06 of the derived eps; random gates' at
-# -0.29..-0.35 (W_c) and -0.39..-0.53 (fac), short of the CLT asymptote (-1/2) at these sizes for W_c
+# -0.29..-0.35 (W_c) and -0.39..-0.53 (fac), tied W_mod's -0.37..-0.39, zero exits behind a random W_mod -0.47..-0.48
 TOL = 0.15
 # the classes: a fixed linear teacher of x, so the loss gradient keeps its direction across steps
 TEACHER = torch.randn(BASE["in"], BASE["out"], generator=torch.Generator().manual_seed(0))
@@ -85,7 +85,7 @@ def test_zero_gated_eps_tracks_the_trained_gradient(case):
     for name in ("W_c", "c_norm", "fac"):
         r = d.params[name]
         assert r.eps_gradient == r.grad == at_init.params[name].grad, name
-    assert BUILT_READ_COHERENCE in d.stated
+    assert BUILT_READ_COHERENCE in d.stated and RANDOM_READER_CLT not in d.stated
     assert not dict(d.assumptions.broadcast_means)["skip"].training_only
 
 
@@ -101,6 +101,7 @@ def test_clt_gated_eps_keeps_the_init_reading(case):
     for name in names:
         r = d.params[name]
         assert r.eps_gradient == at_init.params[name].grad != r.grad and r.eps_gradient.le(r.grad), name
+    assert (RANDOM_READER_CLT in d.stated) == (case == "zero_exits")
 
 
 @pytest.mark.parametrize("gain, built", [("feature", True), ("scalar", False)])
@@ -159,9 +160,10 @@ def test_executed_gradient_exponents_match_the_derived_eps(name, axis):
 @pytest.mark.slow
 @pytest.mark.parametrize("case", ["tied", "zero_exits"])
 def test_executed_clt_controls_fall_with_depth(case):
-    """The executed conditioning gradient of the CLT controls falls with depth clearly below the zero gates' (flat)
+    """The executed conditioning gradient of the CLT controls falls with depth clearly below the zero gates' derived
     reading, within TOL of or above the CLT eps derived for them."""
     graph = conditioned(True, tied=("W_mod",)) if case == "tied" else conditioned(False, zero_exits=True)
+    flat = derived(conditioned(True)).params["W_c"].eps_gradient.get("depth")     # the zero gates' reading
     with torch_threads(1):
         eps, measured = slopes(graph, "W_c", "depth")
-    assert eps - TOL < measured < -TOL, (eps, measured)
+    assert eps - TOL < measured < flat - TOL, (eps, measured, flat)

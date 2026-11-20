@@ -82,9 +82,10 @@ from .assumptions import (BUILT_READ_COHERENCE, CROSSED_FAN_INITS, DECAYED_UPDAT
                           EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER,
                           GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, NORM_EPS_DOMINANCE,
-                          PEAK_STEP_ONSET, RETRACTED_UPDATE_OPERATOR, SGD_PEAK, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
-                          USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked, Coherence, Decided,
-                          Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation, Stated, Structure,
+                          PEAK_STEP_ONSET, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK, UNIT_LOSS_GRADIENT,
+                          UNREACHED_PARAMETER, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta, Checked,
+                          Coherence, Decided, Decision, ExactRank, GradientScale, NotDerived, NotMaximal, Propagation,
+                          Stated, Structure,
                           Verdict, attained_change_uncancelled, attained_divisors, beside, entry_name, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensors, nondegenerate_reads,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
@@ -7006,8 +7007,11 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     growing = _growing_updates(graph)
     if any(change[op.output][Channel.PROP] is not None for op in growing):
         stated.append(DEPTH_COHERENCE)
-    if _built_repeated_reads(graph):
+    built, behind = _gated_reads(graph)
+    if built:
         stated.append(BUILT_READ_COHERENCE)
+    if behind:
+        stated.append(RANDOM_READER_CLT)
     grown = [op for op in growing if change[op.output][Channel.PROP_GROWN] is not None]
     if grown:
         stated.append(GROWN_MAP_NEAR_IDENTITY)
@@ -8102,41 +8106,52 @@ def _block_reads(graph: Graph) -> list[tuple[Block, dict[tuple[int, int], bool]]
 
 def _built_repeated_reads(graph: Graph) -> frozenset[tuple[int, int]]:
     """The reads of `_block_reads`, in a block of growing depth, that reach a per-block gate through no random
-    parameter, no stream op and no other consumer: a trained parameter zero at init, not depth-tied, whose zero
-    leaves the read input's gradient identically zero (`Primitive.backward_zero`) and which varies along every
-    growing dim of that input (a matrix, a per-feature gain). Each block's term is the gate's grown part acting on its
-    gradient: a self-product of what its updates read (`assumptions.BUILT_READ_COHERENCE`; the zero set is the
-    enclosing scope's, `provenance.zero_at_init`)."""
+    parameter, no stream op and no other consumer (`_gated_reads`): each block's term is the gate's grown part acting
+    on its gradient, a self-product of what its updates read (`assumptions.BUILT_READ_COHERENCE`)."""
+    return _gated_reads(graph)[0]
+
+
+def _gated_reads(graph: Graph) -> tuple[frozenset[tuple[int, int]], frozenset[tuple[int, int]]]:
+    """(built, behind a random parameter): the reads of `_block_reads`, in a block of growing depth, by what their
+    forward paths reach. A gate is a trained parameter zero at init (the enclosing scope's zero set,
+    `provenance.zero_at_init`), not depth-tied, whose zero leaves the read input's gradient identically zero
+    (`Primitive.backward_zero`) and which varies along every growing dim of that input (a matrix, a per-feature gain;
+    a growing key dim counts too, the conservative reading). Built: every path reaches a gate through no random
+    parameter and no stream op. Behind: some path reaches one past a random parameter (`RANDOM_READER_CLT`)."""
     from .provenance import cached, zero_at_init     # cycle: provenance imports solve
 
-    def compute() -> frozenset[tuple[int, int]]:
+    def compute():
         consumers: dict[int, list[tuple[Op, int]]] = {}
         for op in graph.ops:
             for i, t in enumerate(op.inputs):
                 consumers.setdefault(id(t), []).append((op, i))
-        memo: dict[int, bool] = {}
+        memo: dict[int, str | None] = {}
 
-        def gated(op: Op, i: int) -> bool:
+        def reach(op: Op, i: int) -> str | None:
+            """"built", "behind" or None (no gate, or a zero parameter that does not gate this input: conservative)."""
             p = op.param
             if _in_stream(op):
-                return False
+                return None
             if p is not None and zero_at_init(p):
                 growing = {d.name for d in op.inputs[i].dims if d.size.powers}
-                return (p.trainable and p.name not in graph.depth_tied
+                gate = (p.trainable and p.name not in graph.depth_tied
                         and primitives.of(op).backward_zero(op, [False] * len(op.inputs), True)[0][i]
                         and (p.is_matrix or growing <= {d.name for d in p.shape}))
-            if p is not None and primitives.differs_at_init(op):
-                return False
+                return "built" if gate else None
             if id(op) not in memo:
-                users = consumers.get(id(op.output), ())
-                memo[id(op)] = bool(users) and all(gated(c, j) for c, j in users)
+                found = [reach(c, j) for c, j in consumers.get(id(op.output), ())]
+                random = p is not None and primitives.differs_at_init(op)
+                memo[id(op)] = ("behind" if any(found) else None) if random else (
+                    "built" if found and all(f == "built" for f in found) else "behind" if "behind" in found else None)
             return memo[id(op)]
 
-        out = set()
+        out = {"built": set(), "behind": set()}
         for block, reads in _block_reads(graph):
             start = block.stream.producer
             if rules.sum_grows(primitives.of(start).stream_depth(start)):
-                out |= {(id(op), i) for op in block.ops for i in range(len(op.inputs))
-                        if (id(op), i) in reads and gated(op, i)}
-        return frozenset(out)
-    return cached(("built reads",), graph, compute)
+                for op in block.ops:
+                    for i in range(len(op.inputs)):
+                        if (id(op), i) in reads and (found := reach(op, i)) is not None:
+                            out[found].add((id(op), i))
+        return frozenset(out["built"]), frozenset(out["behind"])
+    return cached(("gated reads",), graph, compute)
