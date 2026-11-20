@@ -38,7 +38,7 @@ from fractions import Fraction
 from . import exponents, rule_memo
 from ._parametric_affine import _memoised_feasibility, _strict_feasible, mutable_lp_state_active
 from .errors import DerivationError, ScaleTooComplex
-from .exponents import ONE, Envelope, Mono, NotUniform, Scale, _groups, exact_key, message, mono_max, mono_min, ray_label
+from .exponents import ONE, Mono, NotUniform, Scale, _groups, exact_key, message, mono_max, mono_min, ray_label
 from .lp import Polyhedron, rational_point
 
 
@@ -106,8 +106,11 @@ def memoized():
 
 def _memo_key(system, floor):
     """Key the scale context and `_BOUNDED` mode. `_SOLVES` only selects the memo."""
-    if any(type(x) not in (Mono, Envelope) for x in system.values()) or any(
-            type(x) is not Mono for x in floor.values()):
+    try:
+        if not all(exponents.is_mono(x) or exponents.is_envelope(x) for x in system.values()) or not all(
+                exponents.is_mono(x) for x in floor.values()):
+            return None
+    except NotUniform:      # a free axis: its slices' forms can differ
         return None
     settings = bounds() is not None, exponents.scale_context_key()
     key = settings, tuple((axis, exact_key(scale)) for axis, scale in system.items()), tuple(floor.items())
