@@ -278,7 +278,11 @@ superseding the selector reading of the entry below.
   - `depth-free stream makeup`: at the tuned factor and the tuning horizon the stream's branch : embedding makeup is
     the same at every depth. Under normed reads the factor is then Q_T^-½ exactly (an identity of the gauge). It is an
     unproved premise with a known counterexample class: no Gram statistic implies it, and it fails in solvable
-    single-read models. Without it the factor is undetermined.
+    models, pre-norm stacks with a normed read in every block under Adam included (P142: at one Gram the task sets the
+    factor, L^-½ or L^0). Without it the factor is undetermined.
+  - The exact relation is c* = s*‖E_T‖ / (d̃ Q_T^½), d̃ the raw per-unit-factor write RMS, so the run premise also
+    holds each unit's write norm per unit factor, over the trained embedding norm, depth-free (#351: ‖E_T‖ 185.8 /
+    191.8 / 192.1 / 183.4).
   - The premise without ρ_T, `trained depth coherence` (ρ_T bounded below, α + γ = 1), is the L ≫ L* limit.
 - **Zero-query Block AttnRes and pre-norm get the same factor at every ρ_T** (identical ends,
   `test_depth_law`): the read's re-weighting is its own change rule's, at the queries' actual logit change.

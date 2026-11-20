@@ -490,11 +490,11 @@ ASSUMPTION_DISPOSITIONS = {
                                "init, graph and optimizer do not determine it",
     "asserted depth coherence": "user assertion — the blocks' changes add over depth as the user's stated beta reads "
                                 "them, outside the coherent sum's proven bound",
-    "run depth coherence": "user assertion — the target run's horizon Gram ratio (rho_0, g) and depth-free write norms, "
-                           "supplied, never derived",
+    "run depth coherence": "user assertion — the target run's horizon Gram ratio (rho_0, g) and write norms per unit "
+                           "factor over the trained embedding norm depth-free, supplied, never derived",
     "depth-free stream makeup": "unproved premise with a known counterexample class — the stream's makeup at the tuned "
-                                "factor is depth-free; no Gram statistic implies it, and solvable single-read models "
-                                "break it",
+                                "factor is depth-free; no Gram statistic implies it, and solvable models (pre-norm "
+                                "stacks under Adam included) break it",
     "depth stack early reads": "not derived, stated where it applies — a read whose scale the loss sees passes its 1/l "
                                "on: every gradient is read at the earliest entries' (exact at a linear consumer), the "
                                "early blocks' forward is not derived",
