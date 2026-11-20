@@ -1,0 +1,11 @@
+{"kind": "U", "arch": "dense", "lr": 0.0009765625, "seed": 1, "val": 2.648327350616455, "diverged": false, "secs": 32.79073095321655}
+{"kind": "U", "arch": "dense", "lr": 0.00048828125, "seed": 1, "val": 2.897299289703369, "diverged": false, "secs": 33.60489773750305}
+{"kind": "U", "arch": "dense", "lr": 0.000244140625, "seed": 1, "val": 3.213065505027771, "diverged": false, "secs": 34.25458526611328}
+{"kind": "U", "arch": "dense", "lr": 0.001953125, "seed": 1, "val": 2.4458374977111816, "diverged": false, "secs": 35.29457902908325}
+{"kind": "U", "arch": "dense", "lr": 0.00390625, "seed": 1, "val": 2.2712109684944153, "diverged": false, "secs": 33.89866852760315}
+{"kind": "U", "arch": "dense", "lr": 0.0078125, "seed": 1, "val": 2.132125735282898, "diverged": false, "secs": 33.79364609718323}
+{"kind": "U", "arch": "dense", "lr": 0.015625, "seed": 1, "val": 2.020719736814499, "diverged": false, "secs": 32.59274911880493}
+{"kind": "U", "arch": "dense", "lr": 0.03125, "seed": 1, "val": 1.9766122698783875, "diverged": false, "secs": 34.07764410972595}
+{"kind": "U", "arch": "dense", "lr": 0.125, "seed": 1, "val": 2.0558677911758423, "diverged": false, "secs": 31.752124071121216}
+{"kind": "U", "arch": "dense", "lr": 0.25, "seed": 1, "val": 2.112669050693512, "diverged": false, "secs": 32.21192479133606}
+{"kind": "U", "arch": "dense", "lr": 0.0625, "seed": 1, "val": 2.0020079910755157, "diverged": false, "secs": 33.451923847198486}

@@ -170,3 +170,10 @@ Anything not listed here is labelled post hoc.
 **Files:**
 - `results/U.jsonl` and `results/mup_reference.json`: raw data, force-added;
 - `logs/`: sweep logs and the analysis output.
+
+## Amendment (mechanical, by §3's rule): the grid
+
+- **Pilot** (`results/pilot.jsonl`, `logs/sweep_pilot.log`, 111 s wall):
+  - best octave point 2⁻⁵ (val 1.9766), neighbours 2⁻⁶ (2.0207) and 2⁻⁴ (2.0020);
+  - vertex v_p = −4.87, which rounds to −5.0.
+- **Grid:** log₂ c ∈ {−6.5, −6, −5.5, −5, −4.5, −4, −3.5, −3}.
