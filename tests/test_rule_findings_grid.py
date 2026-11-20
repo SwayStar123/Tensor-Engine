@@ -12,12 +12,15 @@ from tests.prebuild import default_derivation_case
 from tests.test_rule_findings import _first_order
 
 
-def _rules(graph, optimizer):
-    """Default-gauge rules or the infeasibility the patched derivation raised."""
-    try:
-        return parameterize(derive_for(graph, optimizer), optimizer)
-    except Infeasible as error:
-        return error
+def _grid(make) -> dict:
+    """Per grid optimizer, the default-gauge rules derived on one graph, or the infeasibility the derivation raised."""
+    graph, out = make(), {}
+    for name, optimizer in OPTIMIZERS.items():
+        try:
+            out[name] = parameterize(derive_for(graph, optimizer), optimizer)
+        except Infeasible as error:
+            out[name] = error
+    return out
 
 
 HALF = Mono.of(width=Fraction(1, 2))
@@ -36,20 +39,19 @@ def test_grid_second_order_terms_change_only_the_logit_scale(monkeypatch, name, 
     grown part comes from pretraining that same graph, which without the term grows it to n^1/2 against "O(1) at
     init" (its own frozen derivation reads x = dx = 1, dominated). In every other grid graph each gain / lerp input
     changes by at most its init scale (dx <= x), so the term is covered by mu + x and never binds: hdit's lerp skip
-    mixes two O(1) streams (da <= a, db <= b); its per-head gains scale l2-normalised q / k. A clean case that never
-    calls either patched method, including during pretraining, has the same result under the patch."""
+    mixes two O(1) streams (da <= a, db <= b); its per-head gains scale l2-normalised q / k. The unpatched rules are
+    the run's clean shared build (`test_derivation_grid.py` checks it against one-graph derivations)."""
     engine = {opt: default_derivation_case(name, opt) for opt in OPTIMIZERS}
     _first_order(monkeypatch)
-    graph = GRAPHS[name]() if any(case.called_delta for case in engine.values()) else None
+    first_order = _grid(GRAPHS[name])
     expected = CHANGES.get(name, {})
-    for opt, optimizer in OPTIMIZERS.items():
-        case = engine[opt]
-        kept = case.rules
-        dropped = _rules(graph, optimizer) if case.called_delta else kept
+    for opt in OPTIMIZERS:
+        case, dropped = engine[opt], first_order[opt]
         assert case.carried_terms_dominated == (name not in CHANGES), opt
         if name in INFEASIBLE:
             assert isinstance(dropped, Infeasible), opt
             continue
+        kept = case.rules
         assert kept.keys() == dropped.keys()
         changed = {(p, f.name) for p in kept for f in dataclasses.fields(kept[p])
                    if getattr(kept[p], f.name) != getattr(dropped[p], f.name)}

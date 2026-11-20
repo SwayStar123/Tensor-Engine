@@ -54,12 +54,18 @@ def derivation_shards() -> dict:
     return {**shards, "calculus": _calculus_dump, "rank_auto": _rank_auto_dump}
 
 
-def _graph_dump(graph: str) -> str:
+def _graph_dump(graph: str, default_case=None) -> str:
+    """``default_case(graph, optimizer)``: the text of a default-assumption case built elsewhere (the test run's shared
+    clean build); without it every case is derived here."""
     from tensor_engine import derive_for, parameterize
     from tests.derivation_grid import RULE_SETTINGS, derivation_cases, format_derivation_case
     buf = []
     for label, make, opt, a, _ in derivation_cases():
-        if label.split(" / ", 1)[0] != graph:
+        name, optimizer, assumptions = label.split(" / ")
+        if name != graph:
+            continue
+        if default_case is not None and assumptions == "default":
+            buf.append(default_case(name, optimizer))
             continue
         d = derive_for(make(), opt, a)
         buf.append(format_derivation_case(label, d, (parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS)))
