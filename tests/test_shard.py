@@ -13,8 +13,9 @@ from xdist.remote import Producer
 from xdist.scheduler import LoadFileScheduling
 
 import tests.conftest
-from tests.conftest import (CLASSES, HEAVY_SCOPE, PEAK_RSS, ROOT, FileTimes, assign_shards, file_weights, merged_times,
-                            pytest_xdist_make_scheduler, reader_units, select_shard, shard_units, suite_files)
+from tests.conftest import (CLASSES, FILE_TIMES, HEAVY_SCOPE, PEAK_RSS, ROOT, FileTimes, assign_shards, file_weights,
+                            merged_times, pytest_xdist_make_scheduler, reader_units, select_shard, shard_units,
+                            suite_files)
 from tests.prebuild import READERS, readers
 from tests.test_prebuild import DECLARES
 
@@ -115,6 +116,21 @@ def test_balancing_is_longest_processing_time_with_path_tie_break():
     assert assign_shards({"x": 2, "y": 2, "z": 2}, 2) == {"x": 0, "y": 1, "z": 0}
 
 
+def test_unit_weights_and_shards_do_not_depend_on_the_order_of_the_files():
+    """Each process (machine, xdist worker) orders the suite's file set by its own hash seed."""
+    weights = {"r1": 0.1, "r2": 0.2, "r3": 0.3, "a": 0.6, "b": 0.6}
+    unit_of = dict.fromkeys(("r1", "r2", "r3"), "shared build x")
+    orders = [shard_units(dict(order), unit_of) for order in (weights.items(), reversed(weights.items()))]
+    assert orders[0] == orders[1] == {"shared build x": 0.6, "a": 0.6, "b": 0.6}
+    assert assign_shards(orders[0], 2) == assign_shards(orders[1], 2)
+
+
+def test_every_test_file_has_a_positive_recorded_weight():
+    """Else `--shard` and `--dist loadfile` balance it at a guess: record its times (`--write-file-times`)."""
+    times = json.loads(FILE_TIMES.read_text())
+    assert sorted(file for file in suite_files() if not sum(times.get(file, {}).values()) > 0) == []
+
+
 def test_a_missing_file_weighs_the_median_and_a_stale_entry_is_ignored():
     times = {"a": {"fast": 10}, "b": {"fast": 2}, "gone": {"fast": 1000}}
     assert file_weights(times, ["a", "b", "c"]) == {"a": 10, "b": 2, "c": 6}
@@ -141,6 +157,8 @@ def test_the_file_times_table_keeps_the_files_and_classes_that_did_not_run():
     assert merged_times(table, seconds, ran) == {
         "tests/test_a.py": {"fast": 1.3, "slow": 50.0}, "tests/test_b.py": {"fast": 2.0},
         "tests/test_c.py": {"fast": 3.0}}
+    assert merged_times({}, {"tests/test_d.py": {"fast": 0.04}}, {("tests/test_d.py", "fast")}) == {
+        "tests/test_d.py": {"fast": 0.1}}     # a class that ran never weighs 0
     dropped = {"tests/test_a.py": {"fast": 1.0, "slow": 0.0}}     # no lean class now; slow collected, all skipped
     assert merged_times(table | {"tests/test_a.py": {"fast": 10.0, "slow": 50.0, "lean": 7.0}}, dropped,
                         {("tests/test_a.py", "fast")}) == {"tests/test_a.py": {"fast": 1.0, "slow": 50.0},
