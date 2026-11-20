@@ -84,12 +84,12 @@ theorem prenorm_adam_trained_alpha_half_gauss_identity_holds : prenorm_adam_trai
 
 theorem prenorm_trained_nonvacuous_history_half_gauss_identity_holds :
     prenorm_trained_nonvacuous_history_half_gauss_identity :=
-  fun _ _ _ hb1 hb1' hb2 hb2' hε _ ht _ =>
+  fun _ _ _ hb1 hb1' hb2 hb2' hε _ ht c =>
+    have W := Rules.TrainedDeep.Witness.witness_half_gauss (c := c) hb1 hb1' hb2 hb2' hε ht
     ⟨Rules.TrainedDeep.Witness.drawNet_base0 hb1 hb1' hb2 hb2' hε ht, Rules.TrainedDeep.Witness.drawNet_isGauss,
       Rules.TrainedDeep.Witness.blocks_hasLaw,
       fun hc _ hN E => Rules.TrainedDeep.Witness.drawNet_not_bsym hb1 hb1' hb2 hb2' hε ht hc hN E,
       fun N l hl => Rules.TrainedDeep.Witness.drawNet_horth N l hl,
-      ⟨Rules.PreNorm.evaluates_half, (Rules.TrainedDeep.Witness.witness_half_gauss hb1 hb1' hb2 hb2' hε ht).1⟩,
-      (Rules.TrainedDeep.Witness.witness_half_gauss hb1 hb1' hb2 hb2' hε ht).2⟩
+      ⟨Rules.PreNorm.evaluates_half, W.1⟩, W.2⟩
 
 end TensorEngine
