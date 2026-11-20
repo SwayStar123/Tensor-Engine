@@ -2244,23 +2244,20 @@ def _partial_coherence_queries() -> dict:
 
 
 def _coherent_param_queries() -> dict:
-    """Per op kind (its first use in these graphs), a broadcast parameter use's gradient over its copies
-    (`provenance.broadcast_axes`) read coherent (`Assumptions.init_coherent`)."""
+    """Each broadcast parameter use's gradient read coherent (`Assumptions.init_coherent`) along its copies
+    (`provenance.broadcast_axes`), or along its whole output where the parameter indexes every output axis."""
     graphs = {**GRAPHS, **NEW_KIND_GRAPHS}
-    queries, kinds = {}, set()
-    for gname in ("frontier_mix_fixed_sums", "frontier_attnres", "frontier_sink_softmax", "deep_normalized_logit",
-                  "hdit"):
+    queries = {}
+    for gname, name in (("frontier_mix_fixed_sums", "S_pre"), ("frontier_attnres", "read_attn0"),
+                        ("frontier_attnres", "ln_attn0"), ("frontier_sink_softmax", "probs"),
+                        ("deep_normalized_logit", "res_attn"), ("deep_normalized_logit", "logit_scale"),
+                        ("hdit", "skip")):
         graph = graphs[gname]()
-        for op in graph.ops:
-            if op.param is None or not op.param.trainable or not op.has_copies or op.kind in kinds:
-                continue
-            copies = tuple(op.output.dims[k].name for k in provenance.broadcast_axes(op))
-            if not copies:
-                continue                # a bias slice: no output axis carries its copies
-            kinds.add(op.kind)
-            xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
-            queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=op.output.name,
-                                         assumptions=Assumptions(init_coherent=((op.output, copies),))))
+        op = graph.tensors[name].producer
+        copies = [op.output.dims[k] for k in provenance.broadcast_axes(op)] or op.output.dims
+        xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
+        queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name, assumptions=Assumptions(
+            init_coherent=((op.output, tuple(d.name for d in copies)),))))
     return queries
 
 
