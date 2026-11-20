@@ -277,9 +277,9 @@ def test_a_jumping_built_share_is_exact_in_absolute_sizes_where_the_per_axis_pro
 
 
 def test_without_the_bound_a_jumping_built_evaluation_still_settles(monkeypatch):
-    """Negative control of the nested-share premise's removal: with `fixpoint.bounded` a no-op, jumping_stream's built
-    evaluation of W_a settles in absolute sizes, at a share below the whole change; the same-share reading (cd678e801)
-    left it unsettled there and read it as the whole change built."""
+    """Negative control of the absolute-size reading (premise `BUILT_PART_OF_A_PART`): with `fixpoint.bounded` a no-op,
+    jumping_stream's built evaluation of W_a settles in absolute sizes, at a share below the whole change; the same-share
+    reading (cd678e801) left it unsettled there and read it as the whole change built."""
     _, d = jumping_stream()
 
     @contextmanager
