@@ -371,6 +371,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   values are independent of a later contraction's W) and a norm clipped at 1 (it keeps a part's ratio to the whole, not
   its size). Derive a part's rule through such ops (findings 2026-11-19); with it, check the hybrid demo's and Kimi K3's
   experts and the per-head KDA q.
+- **A given size without `derived_at` in the LP.** The LP's change is `Affine`, where `Propagation.share` reads the
+  whole change built: a size given without its change over-reads (break-it: an SGD lr capped at n^-1/2 where n^0 is
+  safe). Read it at the change the solve's row carries, or require `derived_at` for given sizes.
 - **Formalise the built part of a part.** min(h, d) bounds the part of a sub-change built through W^T only where the
   parts' built components do not cancel (`assumptions.built_part_of_a_part`, gpt-6-pro P65 section 5.1, whose text is
   not in the repo). The Lean linear-rule theorems take `∀ d, shareOf … d` hypotheses, discharged only for unlisted
