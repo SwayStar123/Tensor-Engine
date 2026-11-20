@@ -2,8 +2,8 @@
    scale N^0). Each executed `Ops` op is a convex read (`convexExec`): pool's and depth_read's own softmax weights over
    slots reading distinct entries (load: the inputs' size over the output's), attend's probabilities over its values
    (each read once per query: load K), row-stochastic by their certificate. Jensen per output entry
-   (`depthmix_convex_bound_identity_holds`) and the slots' load give E ms(out) ≤ Σ_a load_a E ms(x_a), at the rule's
-   exponent, which dominates every loaded input's. -/
+   (`attend_sq_le_sum_sq`) and the slots' load give E ms(out) ≤ Σ_a load_a E ms(x_a), at the rule's exponent, which
+   dominates every loaded input's. -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Data.List.GetD
 import TensorEngine.AbsInt.Kinds.Softmax
@@ -11,7 +11,6 @@ import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Pre.Mix
 import TensorEngine.AbsInt.Terms
 import TensorEngine.OpsReal.ConvexRead
-import TensorEngine.Proofs.DepthMix
 
 namespace TensorEngine.AbsInt
 
@@ -606,8 +605,8 @@ theorem attend_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "a
   linarith
 
 set_option linter.unusedSimpArgs false in
-/-- `depth_read`'s forward exponent dominates each input's (its stack and partial) when the stack depth is of scale
-    `N^0`, in every branch of its rule. -/
+/-- `depth_read`'s forward exponent (its stack and partial over n, claims.DEPTHMIX_UNIFORM_WEIGHTS, at a zero or a
+    random pseudo-query) dominates each input's when the stack depth is of scale `N^0`. -/
 theorem depthRead_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "depth_read") {p : Option ParamScales}
     (hng : pretrainedShape p = false) {inputs : List ℕ} {ctx : Ctx} {δ e : Exp} {xs : List Exp}
     (hδ : op.stackDepth = some δ) (hδ0 : val A r δ = 0) (hL : op.inputSizes.length = xs.length)
@@ -624,9 +623,9 @@ theorem depthRead_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind =
     · simp
     all_goals
       simp [forwardPrim, hk, Gen.forwardRules, RuleSet.runForward, eval, hδ, nth, need, Env.var, holds,
-        Gen.depthReadForward, Gen.depthReadWeight, Gen.depthReadSources, Gen.depthReadPartial, Gen.depthReadConvex,
+        Gen.depthReadForward, Gen.depthReadMean, Gen.depthReadWeight, Gen.depthReadSources, Gen.depthReadPartial,
         hL, Env.currentItem, Env.itemRead, claimTerms, combinations, Claim.present, Claim.exponent, Claim.termValue,
-        Claims.DEPTHMIX_MEAN, Claims.DEPTHMIX_CONVEX_BOUND, Claims.DEPTHMIX_UNIFORM_WEIGHTS, List.range'] at hrun
+        Claims.DEPTHMIX_UNIFORM_WEIGHTS, List.range'] at hrun
       cases p with
       | none => simp at hrun; cases hrun
       | some q =>
@@ -634,15 +633,13 @@ theorem depthRead_rule_val (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind =
         split_ifs at hrun
         · obtain ⟨rfl, -⟩ := Prod.mk.inj (Except.ok.inj hrun)
           norm_num [hδ0]
-        · obtain ⟨rfl, -⟩ := Prod.mk.inj (Except.ok.inj hrun)
-          norm_num [hδ0]
-        · -- a random pseudo-query: its logits' requirement, then one convex bound per input
+        · -- a random pseudo-query: its logits' requirement, then the same reading
           obtain ⟨_, _, -, hrun⟩ := run_bind_ok' _ _ _ _ _ hrun
           obtain ⟨_, _, -, hrun⟩ := run_bind_ok' _ _ _ _ _ hrun
           rw [StateT.run_map] at hrun
           obtain ⟨_, -, hv⟩ := except_map_ok hrun
           obtain ⟨rfl, -⟩ := Prod.mk.inj hv
-          norm_num
+          norm_num [hδ0]
   intro t ht
   obtain ⟨u, hu, hv⟩ := key t ht
   exact hv ▸ val_le_maxList A r hr hm u hu
@@ -653,19 +650,16 @@ end rules
 
 section convex
 
-/-- Jensen for sub-probability weights (`depthmix_convex_bound_identity_holds` on one feature): the executed
-    `Ops.attend`'s square is at most the sum of the values' squares. -/
+/-- Jensen for sub-probability weights: the executed `Ops.attend`'s square is at most the sum of the values' squares
+    (Cauchy–Schwarz, Σ_k w_k² ≤ Σ_k w_k ≤ 1). -/
 theorem attend_sq_le_sum_sq {K : ℕ} {w y : Fin K → ℝ} (hw : ∀ k, 0 ≤ w k) (hs : ∑ k, w k ≤ 1) :
     Ops.attend w y ^ 2 ≤ ∑ k, y k ^ 2 := by
-  have hx : ∀ s, ∑ _j : Fin 1, y s ^ 2 ≤ ∑ s, y s ^ 2 := fun s => by
-    simpa using Finset.single_le_sum (f := fun s => y s ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ s)
-  have h := (depthmix_convex_bound_identity_holds K 1 w (fun s _ => y s) (∑ s, y s ^ 2) hw hs hx
-    (Finset.sum_nonneg fun _ _ => sq_nonneg _)).1
-  simp only [Finset.univ_unique, Finset.sum_singleton] at h
+  have hw1 : ∀ k, w k ≤ 1 := fun k => (Finset.single_le_sum (fun j _ => hw j) (Finset.mem_univ k)).trans hs
+  have hw2 : ∑ k, w k ^ 2 ≤ 1 := (Finset.sum_le_sum fun k _ => by nlinarith [hw k, hw1 k]).trans hs
   rw [Ops.attend_eq]
-  refine h.trans (Finset.sum_le_sum fun k _ => ?_)
-  have hk : w k ≤ 1 := (Finset.single_le_sum (fun j _ => hw j) (Finset.mem_univ k)).trans hs
-  nlinarith [sq_nonneg (y k)]
+  calc (∑ k, w k * y k) ^ 2 ≤ (∑ k, w k ^ 2) * ∑ k, y k ^ 2 := Finset.sum_mul_sq_le_sq_mul_sq _ _ _
+    _ ≤ 1 * ∑ k, y k ^ 2 := mul_le_mul_of_nonneg_right hw2 (Finset.sum_nonneg fun _ _ => sq_nonneg _)
+    _ = ∑ k, y k ^ 2 := one_mul _
 
 omit [MeasurableSpace Ω] in
 /-- A convex read's output mean square is at most `Σ_a load_a ms(x_a)`, every draw. -/
@@ -849,9 +843,9 @@ theorem pool_kindSound (load : ℕ → ℝ) : KindSound "pool" (Pre.poolFixed (�
   exact pool_rule_val hr hk hng hb hb0 hrule
 
 /-- **`depth_read` over a stack of scale `N^0` is sound at init** (`Pre.depthReadFixed load`): the executed
-    `Ops.depthRead`, a convex read of its stack and partial sums by its softmax, at the rule's exponent (it dominates
-    every input's for a depth of value 0, in every branch: a coherent average, a uniform or a random pseudo-query),
-    upper constant `Σ_a load_a hi_a`. -/
+    `Ops.depthRead`, a convex read of its stack and partial sums by its softmax, at the rule's exponent (the stack and
+    the partial over n: each input's for a depth of value 0, at a zero or a random pseudo-query), upper constant
+    `Σ_a load_a hi_a`. -/
 theorem depthRead_kindSound (load : ℕ → ℝ) : KindSound "depth_read" (Pre.depthReadFixed (Ω := Ω) load) := by
   intro A r hr asm S n μ ins od hk ⟨hng, hload, hκ, hlaw, hlen, hsizes, hlen2, hd,
     ⟨eps, _, _, _, _, six, pix, oix, query, hq, he⟩, δ, hδ, hδ0⟩

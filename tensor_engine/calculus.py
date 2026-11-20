@@ -1565,9 +1565,16 @@ FLAT_SPECTRUM = Stated(
 FLAT_GRADIENT_SPECTRUM = Stated(
     "flat_gradient_spectrum",
     "A gradient block of rank R has its Frobenius norm spread evenly over its r = min(R, b_in, b_out) singular values "
-    "(claims.FLAT_SINGULAR_VALUE), which Shampoo and two-sided SOAP at a rank other than one map; a decaying "
-    "gradient spectrum breaks it like Muon's flat spectrum.",
+    "(claims.FLAT_SINGULAR_VALUE), which Shampoo maps (s -> s^p, p != 0); a decaying gradient spectrum breaks it like "
+    "Muon's flat spectrum.",
     consequence=("flat_singular_value",), gradient_rank=True)
+SPECTRUM_SIZED_EPS = Stated(
+    "spectrum_sized_eps",
+    "A step mapping every undamped singular value to one (two-sided SOAP, U diag(s / (s + eps)) V^T; Shampoo at "
+    "e_left + e_right = 1/2) reads no spectrum, but its eps is sized at the singular value of a gradient block whose "
+    "Frobenius norm spreads evenly over its r singular values (claims.FLAT_SINGULAR_VALUE): a decaying spectrum moves "
+    "which singular values it damps (tests/test_soap_premises.py).",
+    consequence=("flat_singular_value",))
 FULL_RANK_GRADIENT = Stated(
     "full_rank_gradient",
     "Each step's gradient has rank R >= every fan: uses per step at least both fans, inputs and backward signals "
@@ -2028,9 +2035,12 @@ POST_FILTER_NORMALISATION_MEMORY = Stated(
 
 DAMPING_ABOVE_ROUNDOFF = Stated(
     "damping_above_roundoff",
-    "Two-sided SOAP on a rank-deficient gradient needs eps / ||G||_F well above unit roundoff: Adam in the rotated "
-    "basis turns roundoff in the null coordinates into O(1) entries (float32: eps / ||G||_F >~ 1e-5, findings "
-    "2026-10-02).")
+    "A rotated step (SOAP) normalises each rotated coordinate, so the eigh roundoff left off the gradient's own "
+    "diagonal (u ||L|| over an eigenvalue gap) is made O(1) wherever it exceeds eps: it needs eps / ||G||_op >~ C u r, u "
+    "the eigenbasis's working dtype's unit roundoff, r the counted rank, C a numerical constant set by the spectrum's "
+    "gaps (tests/test_soap_premises.py). At a fixed eps base the floor grows with r, a width crossover the derivation "
+    "reports undetermined, past which the operator gains up to sqrt(r) (findings 2026-10-02, 2026-11-19).",
+    gradient_rank=True, rank_floor=True)
 
 class Momentum(Choice):
     """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
@@ -2423,20 +2433,26 @@ class Kronecker(Transform):
     @property
     def assumes(self):
         if self.rank == "one":
-            return (RANK_ONE_GRADIENT,)
-        return (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM) if self.cap is None else (FLAT_GRADIENT_SPECTRUM,)
+            return (RANK_ONE_GRADIENT, EIGENBASIS_DIAGONAL_GRADIENT)
+        # s -> s^(1 - 2 (e_left + e_right)): at power 0 (U V^T) only the eps reads the spectrum
+        spectrum = SPECTRUM_SIZED_EPS if self._powers == Fraction(1, 2) else FLAT_GRADIENT_SPECTRUM
+        flat = (spectrum, EIGENBASIS_DIAGONAL_GRADIENT)
+        return (FULL_RANK_GRADIENT, *flat) if self.cap is None else flat
 
     @property
     def executable(self):
         return self.block is None
 
     @property
+    def _powers(self) -> Fraction:
+        return Fraction(str(self.e_left)) + Fraction(str(self.e_right))
+
+    @property
     def row_blocks(self):
         # (L + eps)^-e_l G (R + eps)^-e_r = G (R + eps)^-(e_l + e_r): a bracket's upper end (a block's own step) only
         # for an operator-monotone x^(e_l + e_r), e_l + e_r <= 1/2. Blocked: a block of rows may straddle two slices,
         # and straddling blocks are negligible only for growing slices, which one declaration cannot see
-        powers = Fraction(str(self.e_left)) + Fraction(str(self.e_right))
-        return RowBlocks.SPANNED if self.block is None and powers <= Fraction(1, 2) else None
+        return RowBlocks.SPANNED if self.block is None and self._powers <= Fraction(1, 2) else None
 
     @property
     def one_use_direction(self):
@@ -2547,8 +2563,15 @@ DEGENERATE_EIGENBASIS = Stated(
     "degenerate eigenbasis",
     "eigh picks any orthonormal basis of a repeated eigenvalue's eigenspace (on rank-deficient statistics, as on every "
     "non-square first step, the null space) by roundoff, so a gradient reaching it is normalised per coordinate of an "
-    "arbitrary basis and the step is no exact function of L, R, the gradient and eps (tests/test_grades.py). Read as "
-    "changing no exponent: another basis re-mixes O(1) entries within the space.", gradient_rank=True)
+    "arbitrary basis and the step is no exact function of L, R, the gradient and eps (tests/test_grades.py). Another "
+    "basis re-mixes O(1) entries within the space, which changes no exponent only while the damping sits above the "
+    "roundoff the gradient leaves there (`DAMPING_ABOVE_ROUNDOFF`).", gradient_rank=True)
+EIGENBASIS_DIAGONAL_GRADIENT = Stated(
+    "eigenbasis_diagonal_gradient",
+    "The gradient is diagonal in the statistics' eigenbases to within eps: signal-dominated over the second moment's "
+    "1 / (1 - beta2) steps and the refresh window (`every`). Off-diagonal rotated noise above eps makes SOAP's step "
+    "dense, sqrt(r) above U V^T in the operator, and a cached inverse root (Shampoo) amplifies a fresh direction; that "
+    "noisy regime is not derived (tests/test_soap_premises.py).", gradient_rank=True)
 
 
 @dataclass(frozen=True)
@@ -2637,16 +2660,16 @@ class Rotated(Transform):
 
     @property
     def assumes(self):
+        # the gradient diagonal in its statistics' eigenbases: U V^T flat (any spectrum: only the eps reads it), one
+        # coordinate at rank one; a spread reading already reads its rotated mass off the diagonal
+        diagonal = (EIGENBASIS_DIAGONAL_GRADIENT, DAMPING_ABOVE_ROUNDOFF)
         if self._flat:
-            flat = (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM)
+            flat = (SPECTRUM_SIZED_EPS, FLAT_SPECTRUM, *diagonal)
             regime = (FULL_RANK_GRADIENT, *flat) if self.cap is None else flat
         else:
             derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
-            regime = (RANK_ONE_GRADIENT, *derived)
-        # zero rotated coordinates: a rank-one gradient in its own eigenbases, or a capped flat one
-        null = self._own_eigenbases if not self._flat else self.cap is not None
-        damping = (DAMPING_ABOVE_ROUNDOFF,) if self.left and self.right and null else ()
-        return (*regime, *damping, DEGENERATE_EIGENBASIS)
+            regime = (RANK_ONE_GRADIENT, *derived, *(diagonal if self._own_eigenbases else ()))
+        return (*regime, DEGENERATE_EIGENBASIS)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
         rank = self._read_rank(geometry)
@@ -2660,7 +2683,8 @@ class Rotated(Transform):
 
     @property
     def _flat(self) -> bool:
-        """Two-sided at a rank other than one: Adam on the flat singular values, U V^T."""
+        """Two-sided at a rank other than one: Adam on the singular values, U V^T while the gradient stays diagonal in
+        the statistics' eigenbases (`EIGENBASIS_DIAGONAL_GRADIENT`) above the roundoff (`DAMPING_ABOVE_ROUNDOFF`)."""
         return self.left and self.right and self.cap != ONE
 
     @property
@@ -2766,11 +2790,11 @@ class Rotated(Transform):
 
     def first_step(self, law, betas):
         """SOAP's first step, two-sided: the rotated gradient Q_L^T G Q_R of the first statistics is diagonal (the singular
-        values s_j, zero off the r = rank G diagonal entries), and Adam's first step is its sign, so the step is U V^T:
-        the gain is the nuclear norm Sum_j s_j and ||T(G)||_F = sqrt(r) (the rotations keep inner products and norms).
-        Taken at eps = 0, an upper bound: a damping only lowers it (`DAMPING_ABOVE_ROUNDOFF` keeps roundoff from
-        filling the zero entries). One-sided or blocked rotations are not executed: the rotated gradient is then S V^T
-        with a random direction, not computed here."""
+        values s_j, zero off the r = rank G diagonal entries; eigh's column signs cancel), and Adam's first step is its
+        sign, so the step is U V^T for any spectrum: the gain is the nuclear norm Sum_j s_j and ||T(G)||_F = sqrt(r)
+        (the rotations keep inner products and norms). Taken at eps = 0, an upper bound: a damping only lowers it
+        (`DAMPING_ABOVE_ROUNDOFF` keeps roundoff from filling the off-diagonal entries). One-sided or blocked rotations
+        are not executed: the rotated gradient is then S V^T with a random direction, not computed here."""
         if not (self.left and self.right) or self.block is not None:
             raise FirstStepRefused("first-step coefficients of one-sided or blocked SOAP (not executed)")
         from .step_constants import spectral_response

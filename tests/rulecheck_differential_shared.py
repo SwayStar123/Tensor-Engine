@@ -74,7 +74,8 @@ from tests import disk_cache
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
-from tests.derivation_grid import FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS, OPTIMIZERS as SHARED_OPTIMIZERS
+from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
+                                   OPTIMIZERS as SHARED_OPTIMIZERS)
 from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
 from tensor_engine.primitives.keymask import conformance_graph as keymask_graph
 from tensor_engine.primitives.pool import conformance_graph as pool_graph
@@ -634,7 +635,7 @@ def _assumption_fields(a: Assumptions) -> dict:
             "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
             "prd": _o((a.propagation or Propagation()).default),
             "aa": a.activation_alignment, "gs": a.gradient_scale,
-            "vi": a.value_independence,
+            "vi": a.value_independence, "dc": a.depth_coherence,
             # a name's rank is the last entry of the dict
             "ur": "|".join(f"{_name(n)}>{_rank(m)}" for n, m in dict(a.update_ranks).items()) or "-", "ic": ic,
             "ao": "|".join(f"{_name(n)}>{_m(m)}" for n, m in a.across_overlaps or ()) or "-",
@@ -1554,7 +1555,7 @@ def _units(graphs=None, builtin: bool = True) -> list:
     the named extras."""
     units: list = [(gname, aname, oname)
                    for gname in GRAPHS if graphs is None or gname in graphs
-                   for aname in ASSUME if aname == "default" or gname in FULL
+                   for aname in ASSUME if aname == "default" or gname in ASSUMPTION_GRAPHS.get(aname, FULL)
                    for oname in OPTS if oname in SLOW.get(gname, OPTS) and not (oname in RANK_OPTS and gname not in RANKED)]
     units += [name for name, (selected, _) in _FRONTIER_UNITS.items()
               if graphs is None or set(selected) & set(graphs)]
@@ -1942,12 +1943,12 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
                 if q.startswith(direction + " ") and " kind=depth_stack " in q}
     assert selected, direction
     if direction == "delta":
-        # Check weighted and absent input changes.
+        # Check present and absent input changes: the stack's state starts as its input (a stream's start).
         graph = depth_stack_graph()
         op = next(op for op in graph.ops if op.kind == "depth_stack")
         ctx = solve._EvalContext(graph, Assumptions(), {})
         assert rules.delta(op, [Mono.of(width=2)], [Mono.of(width=1, depth=3)], None,
-                           ctx) == [Mono.of(width=1, depth=2)]
+                           ctx) == [Mono.of(width=1, depth=3)]
         assert rules.delta(op, [Mono.of(width=2)], [None], None, ctx) == []
         assert any(" dxs=_" in q for q in selected), "the absent-change case was not recorded"
         assert any(" dxs=_" not in q for q in selected), "no nonempty depth-stack change was recorded"
@@ -1967,21 +1968,6 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
     changed = {q: answer for q, answer in changed.items() if q.startswith(direction + " ") and
                " kind=depth_stack " in q}
     assert _mismatches(changed)
-
-
-@pytest.mark.parametrize("coefficient", (Fraction(0), Fraction(1)))
-@requires_lean
-def test_comparison_sees_depth_stack_weight_dropped_or_reversed(coefficient, monkeypatch):
-    """The nonempty delta queries reject both omission and reversal of the uniform depth coefficient."""
-    original = claims.DEPTHMIX_UNIFORM_WEIGHTS
-    changed_claim = replace(original, terms=((('sources', coefficient),),))
-    patch_everywhere(monkeypatch, "DEPTHMIX_UNIFORM_WEIGHTS", original, changed_claim)
-    queries: dict = {}
-    _record(_final_evaluation(depth_stack_graph(), ADAM, Assumptions()), queries)
-    selected = {q: answer for q, answer in queries.items()
-                if q.startswith("delta ") and " kind=depth_stack " in q and " dxs=_" not in q}
-    assert selected
-    assert _mismatches(selected)
 
 
 NEW_KIND_GRAPHS = {
@@ -2410,8 +2396,8 @@ def test_comparison_sees_the_grown_map_channel(monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(rules, "acting_routes", lambda channel, decorrelates: (None, None))
         assert _mismatches(queries())
-    monkeypatch.setattr(rules, "depth_coherence", lambda channel, tied=False: depth_coherence(
-        rules.Channel.PROP if channel == rules.Channel.PROP_GROWN else channel, tied))
+    monkeypatch.setattr(rules, "depth_coherence", lambda channel, op, a: depth_coherence(
+        rules.Channel.PROP if channel == rules.Channel.PROP_GROWN else channel, op, a))
     assert _mismatches(queries())
 
 

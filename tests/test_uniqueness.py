@@ -566,14 +566,17 @@ def test_the_residual_multipliers_are_determined_on_depth():
 
 
 def test_uniqueness_readers_refuse_an_unsettled_evaluation(monkeypatch):
-    """`effects_at`, `exact_at` and `symmetry_problems` read rows off the shared guarded evaluation (`solve._evaluated`):
-    with one stream sweep allowed the deep transformer's evaluation does not settle, so each reports it unavailable
-    (None, or why) instead of reading the last iterate (`effects_at` once returned {} there)."""
+    """The uniqueness readers report a refused stream solve as unavailable."""
     d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     call = next(c for c in sc.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
                 if c.axis == "depth")
     assert uq.effects_at(d, call, {}) == {} and uq.exact_at(d, call, {}) is not None
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
+
+    def refuse(*args):
+        raise solve.Unsolved("test refusal")
+
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 1)
+    monkeypatch.setattr(solve, "_least_fixed_point", refuse)
     assert uq.effects_at(d, call, {}) is None and uq.exact_at(d, call, {}) is None
     (problem,) = uq.symmetry_problems(d, call, {})
     assert problem.startswith("does not evaluate: an evaluation did not settle; no reading is taken off it: residual "

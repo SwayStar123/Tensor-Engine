@@ -411,8 +411,9 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
     from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
-    from tensor_engine.calculus import (FACTORED_SECOND_MOMENT, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
-                                        FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, POST_FILTER_NORMALISATION_MEMORY,
+    from tensor_engine.calculus import (EIGENBASIS_DIAGONAL_GRADIENT, FACTORED_SECOND_MOMENT, SPECTRUM_SIZED_EPS,
+                                        FLAT_SPECTRUM, FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE,
+                                        POST_FILTER_NORMALISATION_MEMORY,
                                         RANK_ONE_GRADIENT, SHARED_DAMPING, UNCERTIFIED_INPUT_CAPTURE, Elementwise,
                                         Grafted)
     from tensor_engine.newton_schulz import orthogonal_saturated_branch
@@ -453,10 +454,10 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
                                   POST_FILTER_NORMALISATION_MEMORY)
-    assert transforms(Chain(Kronecker())) == (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, ATTAINED_STEP_MAGNITUDE,
-                                              CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
-    assert transforms(Chain(Kronecker(rank="one"))) == (RANK_ONE_GRADIENT, ATTAINED_STEP_MAGNITUDE,
-                                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+    assert transforms(Chain(Kronecker())) == (FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS, EIGENBASIS_DIAGONAL_GRADIENT,
+                                              ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+    assert transforms(Chain(Kronecker(rank="one"))) == (RANK_ONE_GRADIENT, EIGENBASIS_DIAGONAL_GRADIENT,
+                                                        ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
     assert FACTORED_SECOND_MOMENT in transforms(ADAFACTOR)
 
 
@@ -588,8 +589,9 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 def test_assumptions_follow_the_rank_regime():
     from tensor_engine.dual import Dual
-    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, FLAT_GRADIENT_SPECTRUM,
-                                        FLAT_SPECTRUM, FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT)
+    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, EIGENBASIS_DIAGONAL_GRADIENT,
+                                        FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS,
+                                        ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT)
     from tensor_engine.newton_schulz import ORTHOGONAL_LINEAR_BRANCH, orthogonal_saturated_branch
     common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal(rank="one").assumes == Orthogonal(rank=ONE).assumes == (RANK_ONE_GRADIENT, *common)
@@ -602,18 +604,23 @@ def test_assumptions_follow_the_rank_regime():
                                                    ORTHOGONAL_INPUT_CAPTURE)
     assert Dual(rank=ONE).rank == "one" and Dual(rank=ONE).assumes == Orthogonal(rank="one").assumes
     assert Dual().assumes == Orthogonal().assumes
-    full, grown = (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM), (FLAT_GRADIENT_SPECTRUM,)
-    assert Kronecker(rank="full").assumes == Kronecker().assumes == full
+    diagonal = EIGENBASIS_DIAGONAL_GRADIENT
+    # E: a U V^T step (SOAP; Shampoo at e_left + e_right = 1/2) reads the spectrum for its eps only
+    full, grown = (FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS), (SPECTRUM_SIZED_EPS,)
+    assert Kronecker(rank="full").assumes == Kronecker().assumes == (*full, diagonal)
+    assert Kronecker(0.5, 0.5).assumes == (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, diagonal)
+    assert not SPECTRUM_SIZED_EPS.gradient_rank and FLAT_GRADIENT_SPECTRUM.gradient_rank
     for unresolved in (Kronecker(rank="auto"), Rotated(rank="auto"), Orthogonal(rank="auto"), Dual(rank="auto")):
         for read in ("assumes", "cap", "structure"):     # an unresolved "auto" claims no regime
             with pytest.raises(ValueError, match="rank 'auto' is unresolved"):
                 getattr(unresolved, read)
-    assert Kronecker(rank=n(1)).assumes == grown
-    assert Kronecker(rank="one").assumes == (RANK_ONE_GRADIENT,)
-    assert Rotated(rank="full").assumes == Rotated().assumes == (*full, FLAT_SPECTRUM, DEGENERATE_EIGENBASIS)
+    assert Kronecker(rank=n(1)).assumes == (*grown, diagonal)
+    assert Kronecker(rank="one").assumes == (RANK_ONE_GRADIENT, diagonal)
+    rotated = (FLAT_SPECTRUM, diagonal, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
+    assert Rotated(rank="full").assumes == Rotated().assumes == (*full, *rotated)
     for rank in (n(1), ExactRank(ONE)):
-        assert Rotated(rank=rank).assumes == (*grown, FLAT_SPECTRUM, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
-    assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
+        assert Rotated(rank=rank).assumes == (*grown, *rotated)
+    assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, diagonal, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
     assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
     # One-sided rotation needs the one-coordinate model.
     assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)

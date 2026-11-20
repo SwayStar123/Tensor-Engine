@@ -200,6 +200,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_hf_transfer.py::test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm",
     "test_hf_transfer.py::test_toy_sweeps_run_resume_analyze_and_plot",
     "test_imposed_scale.py::test_imposed_scale_derives_balanced_sum_of_64_writers",
+    "test_kappa_radial.py::test_a_group_behind_the_norm_or_the_readout_itself_has_no_b_perp",
+    "test_kappa_radial.py::test_the_norm_gains_b_perp_is_its_closed_form_and_brackets_the_executed_b",
     "test_lineage.py::test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects",
     "test_lipschitz.py::test_every_variant_with_a_finite_rule_is_checked",
     "test_lipschitz.py::test_joint_ray_last_slopes_are_nearest_the_derived_exponents[branch_scale1-ray1-ratios1--3]",
