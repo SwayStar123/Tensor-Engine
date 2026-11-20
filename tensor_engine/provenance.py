@@ -1453,6 +1453,9 @@ class BuiltPart:
     capped: str | None = None   # why its own evaluation is past a tractability bound (`built` is then the change)
     bounded: tuple[str, ...] = ()   # the streams `built` was read off above their least fixed point
     truncated: tuple[str, ...] = ()     # the ratios (an update's built part, the share) read above their value
+    # the uses whose update's built part was read over the W0-only whole below the trained gradient (above its value
+    # where the dropped grown part is attained)
+    grown_dropped: tuple[str, ...] = ()
     # the built part relative to the change: 0 (all of it, the operator-norm bound), negative (a vanishing part), None
     # (no built part, or no change)
     share: Scale | None = field(init=False)
@@ -1603,7 +1606,12 @@ def built_parts(d) -> list[BuiltPart]:
     grad, _ = solve._backward(graph, acts, scales, ctx)
     # a share's whole: at most the trained gradient, at most its W0-only backward where that reaches the tensor
     init = {name: replace(s, grown=None) for name, s in scales.items()}
-    at_init, _ = solve._backward(graph, acts, init, ctx)
+    try:
+        at_init, _ = solve._backward(graph, acts, init, ctx)
+    except ScaleTooComplex as error:        # every use read at the bound (`capped`), as one past the cap alone is
+        return [BuiltPart(use.output.name, use.param.name, use.inputs[0].name, w, w, ctx.settled, None if w is None
+                          else f"the share's W0-only whole: {error}") for use in uses
+                for w in (_size(change[use.inputs[0]]),)]
     reached = {t: g if g is None or at_init.get(t) is None else mono_min((g, at_init[t])) for t, g in grad.items()}
     settled = ctx.settled
     # scaled scales -> the sweep's settledness, changes and logs, or its refusal (its other inputs are this call's)
@@ -1674,6 +1682,11 @@ def built_parts(d) -> list[BuiltPart]:
                 ceilings[use.output.name] = budget, refused
                 truncated.append(_coarsened_note(refused, budget))
             built = _size(built_change[x])
+            dropped = tuple(o.output.name for o in graph.ops
+                            if o.param is not None and scales[o.param.name].mu is not None
+                            and None not in (through[o.output], reached[o.output], grad[o.output])
+                            and _relative(through[o.output], reached[o.output], [])
+                            != _relative(through[o.output], grad[o.output], []))
             forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, use, ctx, fwd, change)
         except (ScaleTooComplex, SearchExhausted) as error:     # this use alone is read at the bound
             parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error)))
@@ -1681,7 +1694,7 @@ def built_parts(d) -> list[BuiltPart]:
         parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
                                mono_max(v for v in (built, forward) if v is not None),
                                settled and ctx.settled and built_settled and forward_settled,
-                               bounded=bounds + forward_bounds, truncated=tuple(truncated)))
+                               bounded=bounds + forward_bounds, truncated=tuple(truncated), grown_dropped=dropped))
     return parts
 
 
@@ -1781,16 +1794,18 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
 
 
 # how a built share read at an upper bound is noted (`Checked.BOUNDED`): its streams' pre-fixed point
-# (`fixpoint.bounded`), a ratio past the scale cap (`_relative`), a built part evaluated above the change (clipped at
-# it), the shares' last iterate above the ones it implies (`solve._derived_propagation`), or the whole change built
-# where its evaluation does not settle or outgrows the scale cap
+# (`fixpoint.bounded`), a ratio past the scale cap (`_relative`) or over the whole's W0-only backward, a built part
+# evaluated above the change (clipped at it), the shares' last iterate above the ones it implies
+# (`solve._derived_propagation`), or the whole change built where its evaluation does not settle or outgrows the scale
+# cap
 BOUND_READ = "read at a pre-fixed point of its streams above their least fixed point (an upper bound)"
 RATIO_READ = "read with the whole's parts lowered or dropped (an upper bound)"
+GROWN_WHOLE_READ = "read over the whole's W0-only backward (an upper bound where the dropped grown part is attained)"
 CLIP_READ = "read at the change (the built part is at most the change: the operator-norm bound)"
 # (`assumptions.NESTED_SHARE`: the premise of every share's certificate, a fixed point's too)
 PRE_FIXED_READ = f"read at shares at or above the ones they imply (an upper bound where {NESTED_SHARE})"
 WHOLE_CHANGE_READ = "read as the whole change built (the operator-norm bound)"
-UPPER_BOUND_READS = (BOUND_READ, RATIO_READ, CLIP_READ, PRE_FIXED_READ, WHOLE_CHANGE_READ)
+UPPER_BOUND_READS = (BOUND_READ, RATIO_READ, GROWN_WHOLE_READ, CLIP_READ, PRE_FIXED_READ, WHOLE_CHANGE_READ)
 
 
 def derive_propagation(d) -> Propagation:
@@ -1811,6 +1826,8 @@ def derive_propagation(d) -> Propagation:
                       * bool(p.bounded)
                       + [f"a ratio outgrows the scale cap ({'; '.join(p.truncated)}): {RATIO_READ}"]
                       * bool(p.truncated)
+                      + [f"the trained gradient's grown part leads at {', '.join(p.grown_dropped)}: {GROWN_WHOLE_READ}"]
+                      * bool(p.grown_dropped)
                       + [f"its built part {p.exceeds} exceeds the change {p.change} on some ray: {CLIP_READ}"]
                       * (p.exceeds is not None))
         else:
