@@ -36,7 +36,9 @@ noncomputable def rmsSN (n : ℕ) : AddGroupSeminorm (Fin n → ℝ) where
       rw [← Real.sqrt_mul (ms_nonneg n v) (ms n w)]
       exact Real.le_sqrt_of_sq_le hcross_sq
     have hsum : ms n (v + w) = ms n v + ms n w + 2 * crossN v w := by
-      simpa only [one_pow, one_mul] using ms_add_smul n 1 v w
+      have h := ms_add_smul n 1 v w
+      simp only [one_pow, one_mul, mul_one] at h
+      exact h
     have hsq : ms n (v + w) ≤ (Real.sqrt (ms n v) + Real.sqrt (ms n w)) ^ 2 := by
       rw [hsum]
       nlinarith only [hcross, Real.sq_sqrt (ms_nonneg n v), Real.sq_sqrt (ms_nonneg n w)]
@@ -89,7 +91,8 @@ theorem bb_ys_sub (N : ℝ) (ω : Ω N) (l : ℕ) :
     simp only [du, bdu, normChg, inGrown, if_neg h23, add_zero, sub_self]
   have hdu3 : M.du N ω l 3 = fun j => M.bu N y j - M.bu N x j := by
     funext j
-    simp only [du, bdu, normChg, inGrown, if_pos (rfl : (3 : Fin 4) = 3), bu, x, y, ys]
+    simp only [du, bdu, normChg, inGrown, bu, x, y]
+    rfl
   have hda (i : Fin (m N)) :
       M.da N ω l 2 i = M.ba l N ω y i - M.ba l N ω x i := by
     simp only [da, bda, chgAt, linChg, add_zero]
@@ -164,8 +167,8 @@ theorem ms_es_le (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {l : ℕ} {gA sA tA gB
     let uInit := Ops.rmsnorm M.eps (M.xs N ω l)
     have hdiff : M.du N ω l 3 = fun i => uTrain i + (-1 : ℝ) * uInit i := by
       funext i
-      simp only [du, bdu, normChg, inGrown, if_pos (rfl : (3 : Fin 4) = 3),
-        uTrain, uInit, ys, sub_eq_add_neg, neg_one_mul]
+      simp only [du, bdu, normChg, inGrown, uTrain, uInit, sub_eq_add_neg, neg_one_mul]
+      rfl
     have hTrain : ms (n N) uTrain ≤ 1 := ms_rmsnorm_le (n N) M.eps heps.le (M.ys N ω l)
     have hInit : ms (n N) uInit ≤ 1 := ms_rmsnorm_le (n N) M.eps heps.le (M.xs N ω l)
     have hadd := ms_add2 (n N) uTrain (fun i => (-1 : ℝ) * uInit i)
@@ -207,7 +210,8 @@ def InitHolder (Lb : ℝ → ℕ) (N : ℝ) (ω : Ω N) (K : ℝ) : Prop :=
 
 /-- **The scaled prop prefix sums, pointwise**: on the gains (all their products below at most c ≥ 1), a bounded
     input and (7) with constant K, ms(k Σ_(l<j) db_l,P) ≤ 9 sewC² (1 + 6c)^12 (1 + K)^12 for every j ≤ L. -/
-theorem prefix_pt (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {L : ℕ} (hL : 0 < L) {gE sE tE gA sA tA gB sB tB Cx c : ℝ}
+theorem prefix_pt [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {L : ℕ} (hL : 0 < L) {gE sE tE gA sA tA gB sB tB Cx c : ℝ}
     (hge : Gains (M.We.kf N) (M.We.W0' N ω) (M.We.G N ω) (M.We.ΔW N ω) gE sE tE)
     (hg : ∀ l < L, M.BlockGains N ω l gA sA tA gB sB tB) (hx : ms (d0 N) (M.X0 N ω) ≤ Cx) (hCx : 0 ≤ Cx)
     (hc : 1 ≤ c) (hcE : gE * Cx ≤ c) (hcS : 9 * (sE * Cx) ≤ c) (hck : M.kres N ^ 2 * L ≤ c)
@@ -455,7 +459,7 @@ theorem hdepth_of_flow {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, S
   by_cases hj0 : j = 0
   · subst j
     have hz : (E N).indicator (fun _ : Ω N => (0 : ℝ)) = fun _ => 0 :=
-      Set.indicator_zero'
+      Set.indicator_zero ℝ (E N)
     simpa only [Finset.sum_range_zero, ms_zero', hz, integral_zero, mul_zero] using hR N
   have hLpos : 0 < Lb N := lt_of_lt_of_le (Nat.pos_of_ne_zero hj0) hj
   let L : ℝ := (Lb N : ℝ)
