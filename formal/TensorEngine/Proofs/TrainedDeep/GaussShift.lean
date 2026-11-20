@@ -2,8 +2,8 @@
    S = |z + a g|², M_j = E S^j satisfies M_(j+1) ≤ (|z|² + 2a²(n + 2j)) M_j (`shiftMoment_succ_le`): write
    S^(j+1) = Σ_i z_i Y_i S^j + a Σ_i g_i Y_i S^j (Y = z + a g), bound the first sum by (|z|² S^j + S^(j+1))/2 and
    evaluate the second by Stein's identity on Y_i S^j. Hence M_k ≤ (|z|² + 2a²(n + 2k))^k (`gauss_shift_even`). -/
+import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.Programs.Stein
-import TensorEngine.Proofs.TrainedDeep.InitMoments
 
 open MeasureTheory Finset
 
