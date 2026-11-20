@@ -265,6 +265,11 @@ class Norm(Primitive):
         single = _centred_single(op)
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
+    def fixed_radius(self, op):
+        # eps-free (0, or the dtype's machine eps: below its statistic's rounding; a clamp at it is then inert) with a
+        # per-position statistic
+        return not couples_slots(op) and (op.attrs["eps"] == 0 or bool(op.attrs.get("default_eps")))
+
     def parameter_multiplied_inputs(self, op):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
 

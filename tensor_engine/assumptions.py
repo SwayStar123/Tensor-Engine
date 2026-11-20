@@ -666,7 +666,8 @@ KAPPA_AT_INIT = Stated(
     "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read as O(1/V)). "
     "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
     "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; the readout's GP "
-    "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width. A kappa ratio predicts the ratio of "
+    "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width, plus the readout's finite-vocabulary "
+    "term b_perp at the model's own width and vocabulary (`KAPPA_LIMIT_READOUT`). A kappa ratio predicts the ratio of "
     "optimal constants only under Theorem S's premise: (Q)'s additive block risk, the matched groups' risks differing "
     "by a rate rescale alone (same spectral shapes, alpha, noise, horizon), and that rescale persisting in training.",
 )
@@ -688,11 +689,36 @@ def buffer_law(law: str) -> Stated:
 
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
-    "`tp.kappa`'s particle bias: kappa (and a paired ratio of two models' kappas) at virtual width V is the limit's plus "
-    "c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): solved and bounded "
-    "from V/2, V, 2V. With a sampled readout the coefficients are affine in its classes K (a readout Gram read as a "
-    "particle average: E[G J G] = (1 + 1/N) J + tr(J) I / N, N its particles), so K / N < 1/2 at V/2 is required; a "
-    "sign-like step on particle averages, whose bias is not such a series, is refused. Not derived.")
+    "`tp.kappa`'s particle bias: E[a], E[b] and kappa (and a paired ratio of two models' kappas) at virtual width V are "
+    "the limit's plus c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): "
+    "solved and bounded from V/2, V, 2V. The bias is the hidden law's population statistics' (normalisers, attention, "
+    "conditioning); the readout is in its limit (`KAPPA_LIMIT_READOUT`), so the coefficients do not grow with the "
+    "classes K. No certificate exists at this scale (P112: local analyticity cannot certify the remainder, a global "
+    "bound only from V of order 10^7). A sign-like step on particle averages, whose bias is not such a series, is "
+    "refused. The series assumes a deterministic limit: a fixed-size map shared across particles (KDA's f_down, shared "
+    "across heads) after its own step has a random rank-d Gram the heads do not average, so kappa there is the "
+    "init-averaged E[b] / E[a] over replicas, whose spread does not shrink with V. Not derived.")
+
+KAPPA_LIMIT_READOUT = Stated(
+    "kappa limit readout",
+    "`tp.kappa` reads the readout in its width limit (P115 §1.1): an untied Gaussian readout from the growing width to "
+    "fixed logits whose init logits vanish, so the held-out residual is r0 = 1/K - e_y and the cross-entropy Hessian "
+    "H0 = I/K - 1 1^T/K^2 exactly, b is the Gauss-Newton term fdot^T H0 fdot, and the logits' own curvature r0^T fddot "
+    "vanishes in the limit (given, not derived); the tangent lies in the span of the step targets' residuals. The data "
+    "law draws targets i.i.d., independently of the inputs. At the model's own width n and vocabulary K the readout's "
+    "components outside that span add b_perp = (K - 1 - D) v / (2K) d^2/dc^2 ||z||^2 (z the readout's input, v its "
+    "entry variance, D the step's distinct targets: the executed Gauss-Newton and network-curvature K / n pieces, to "
+    "first order in the init logits; refereed kappaexact §2). The limit is accurate at K >> n only because these cancel "
+    "where z leaves a fixed-radius producer of uniform fixed gain (an eps-free norm; machine eps counts as free: "
+    "b_perp = 0); a z affine in the step (a norm's gain under sign: (K - 1 - D) v n eta^2 / K) reads it, any other "
+    "refuses. Dropped at finite n: the D in-span directions' own random energy (D / (K - 1 - D) of a gain's b_perp, "
+    "findings 2026-11-19), and the readout step's finite-n excess, which closes with width.")
+
+KAPPA_SAMPLING_NORMAL = Stated(
+    "kappa sampling normal",
+    "`tp.kappa`'s sampling error: the replica means of a and b are within a Student-t quantile (two-sided 0.27%) times "
+    "their standard error of their expectations, as if the replicas were normal. Not a finite-sample guarantee: the "
+    "replicas are skewed (P115 §10.2), and the certified empirical-Bernstein range is vacuous at R = 32 (§10.3).")
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",

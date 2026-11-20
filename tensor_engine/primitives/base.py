@@ -756,6 +756,11 @@ class Primitive:
         (`solve`); default: none."""
         return ()
 
+    def fixed_radius(self, op: Op) -> bool:
+        """Whether each position's output has a squared norm independent of the input while the op's parameter, a
+        per-slot gain, is uniform (`tp.kappa._radial`). Default: no."""
+        return False
+
     def parameter_multiplied_inputs(self, op: Op) -> tuple[int, ...]:
         """Inputs multiplied elementwise by this op's own trainable parameter (a gate of the groups feeding them,
         `roles`); separate from `parameter_scaled_inputs`, which is the solver's imposed-scale meaning."""
