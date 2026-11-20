@@ -1,8 +1,0 @@
-TensorEngine.Rules.Model 1 5 rule_model
-model-root TensorEngine.Proofs.A.t
-requested-root TensorEngine.Proofs.A.t
-theorem TensorEngine.Proofs.A.t TensorEngine.Proofs.A 7
-theorem TensorEngine.Proofs.A.l TensorEngine.Proofs.B 3 rule rule_model
-apply TensorEngine.Proofs.A.t TensorEngine.Proofs.A.l
-hypothesis TensorEngine.Proofs.A.t input ∀ (j : Fin n), 0 ≤ x j
-conclusion TensorEngine.Proofs.A.t Eq
