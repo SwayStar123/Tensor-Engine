@@ -490,17 +490,17 @@ theorem final_poly {Y K H y0 : ℝ} (hY : 0 ≤ Y) (hK : 0 ≤ K) (hH : 0 ≤ H)
       + cGa * (2 * H + (2 * (cTh * (K * (2 + K) ^ (1 / 16 : ℝ) * (1 + Y) ^ (1 / 16 : ℝ)))) ^ 4)) :
     Y ≤ sewC * (1 + K + H + y0) ^ 6 := by
   obtain ⟨hBe, hGa, hTh0, hTh⟩ := sewing_constant_bounds
-  let A : ℝ := 1 + K + H + y0
+  generalize hAdef : 1 + K + H + y0 = A
   let Z : ℝ := 1 + Y
   let t : ℝ := (2 + K) ^ (1 / 16 : ℝ)
   let s : ℝ := Z ^ (1 / 16 : ℝ)
   let P : ℝ := A ^ 4 * t ^ 4 * s ^ 4
   let E : ℝ := (2 * (cTh * (K * t * s))) ^ 4
-  have hA : 1 ≤ A := by dsimp only [A]; linarith only [hK, hH, hy0]
+  have hA : 1 ≤ A := by rw [← hAdef]; linarith only [hK, hH, hy0]
   have hA0 : 0 ≤ A := by linarith only [hA]
   have hZ : 1 ≤ Z := by dsimp only [Z]; linarith only [hY]
   have hZ0 : 0 ≤ Z := by linarith only [hZ]
-  have hKA : K ≤ A := by dsimp only [A]; linarith only [hH, hy0]
+  have hKA : K ≤ A := by rw [← hAdef]; linarith only [hH, hy0]
   have ht : 1 ≤ t :=
     Real.one_le_rpow (by linarith only [hK] : (1 : ℝ) ≤ 2 + K) (by norm_num)
   have hs : 1 ≤ s := Real.one_le_rpow hZ (by norm_num)
@@ -550,7 +550,7 @@ theorem final_poly {Y K H y0 : ℝ} (hY : 0 ≤ Y) (hK : 0 ≤ K) (hH : 0 ≤ H)
       _ ≤ _ := mul_le_mul_of_nonneg_left (add_le_add le_rfl hTree) (by norm_num)
   have hLinear : 1 + y0 + 6 * H ≤ 6 * P := by
     have hLinearA : 1 + y0 + 6 * H ≤ 6 * A := by
-      dsimp only [A]
+      rw [← hAdef]
       linarith only [hK, hy0]
     exact hLinearA.trans (mul_le_mul_of_nonneg_left hAP (by norm_num))
   have hP0 : 0 ≤ P := by dsimp only [P]; positivity
@@ -581,7 +581,7 @@ theorem final_poly {Y K H y0 : ℝ} (hY : 0 ≤ Y) (hK : 0 ≤ K) (hH : 0 ≤ H)
       _ = _ := by simp only [P, mul_assoc]
   have hWidth : 2 + K ≤ 2 * A ^ 2 := by
     have hWidthA : 2 + K ≤ 2 * A := by
-      dsimp only [A]
+      rw [← hAdef]
       linarith only [hK, hH, hy0]
     have hA2 : A ≤ A ^ 2 := le_self_pow₀ hA (by norm_num)
     linarith only [hWidthA, hA2]
