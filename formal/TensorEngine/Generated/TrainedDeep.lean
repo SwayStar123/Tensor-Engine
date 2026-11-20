@@ -4,7 +4,6 @@ import Mathlib.Probability.HasLaw
 import TensorEngine.Proofs.TrainedDeep.Model
 import TensorEngine.Proofs.TrainedDeep.Uniform
 import TensorEngine.Proofs.TrainedDeep.Witness6
-import TensorEngine.Proofs.TrainedDeep.Flow
 open MeasureTheory
 open ProbabilityTheory
 

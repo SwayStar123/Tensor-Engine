@@ -24,7 +24,8 @@ from .core import Bounds, Claim, DEPTH_SUM, DRAW_INDEPENDENT_HISTORY, History, c
 AREA = "TrainedDeep"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw", "TensorEngine.Proofs.TrainedDeep.Model",
                                  "TensorEngine.Proofs.TrainedDeep.Uniform",
-                                 "TensorEngine.Proofs.TrainedDeep.Witness6", "TensorEngine.Proofs.TrainedDeep.Flow")
+                                 "TensorEngine.Proofs.TrainedDeep.Witness6")
+AXIOM_IMPORTS = ("TensorEngine.Proofs.TrainedDeep.Flow",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.PreNorm.evaluate_half_ne",

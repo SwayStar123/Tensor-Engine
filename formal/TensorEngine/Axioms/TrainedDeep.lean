@@ -3,6 +3,7 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.TrainedDeep
+import TensorEngine.Proofs.TrainedDeep.Flow
 
 namespace TensorEngine
 

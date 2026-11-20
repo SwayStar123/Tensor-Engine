@@ -6,7 +6,6 @@
    `level_bound`: the corrections sum geometrically because 3/8 + (3/4)(7/8) > 1), absorbs the Hölder power of their
    maximum by Young's inequality (`young34`) and sums a prefix over at most one dyadic interval per length
    (`prefix_bound`). -/
-import Mathlib.Analysis.Normed.Group.Seminorm
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 
 namespace TensorEngine.Rules.TrainedDeep.Sewing
