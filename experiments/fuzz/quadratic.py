@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import Callable
 
@@ -13,7 +13,7 @@ import torch
 from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.calculus import Chain, MemoryClass
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import Innovations, Undetermined
+from tensor_engine.sde import Innovations, Undetermined, matched_horizon
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -175,11 +175,14 @@ def class_betas(chain: Chain, quad: Quadratic, steps: int) -> tuple[float, float
 def render(chain: Chain, quad: Quadratic, condition: Condition, base: Condition, training: TrainingScale,
            mutant: dict[str, Mono] | None = None, base_betas: tuple[float, float] | None = None,
            base_eps: float = BASE_EPS) -> Rendered:
-    """The engine's group for the quadratic's parameter at ``condition``; ``mutant``: a planted extra exponent per
-    rendered quantity ("lr", "eps" or one of `BETAS`)."""
+    """The engine's group for the quadratic's parameter at ``condition``, at its family's matched-horizon gamma_D
+    (`sde.matched_horizon`: the quadratic is built on the family); ``mutant``: a planted extra exponent per rendered
+    quantity ("lr", "eps" or one of `BETAS`)."""
     d = derive_for(GRAPH, chain)
     rules = parameterize(d, chain, training=training)
     name = "b_out" if quad.vector else "W_out"
+    if (gamma := matched_horizon(rules[name].lr)) is not None:    # the quadratic is on its family: matched by build
+        rules = parameterize(d, chain, training=replace(training, duration_exponent=gamma))
     reason = next((v.reason for v in (rules[name].lr, rules[name].eps) if isinstance(v, Undetermined)), None)
     if reason is not None:
         rules = parameterize(d, chain)

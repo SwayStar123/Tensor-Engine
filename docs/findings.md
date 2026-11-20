@@ -4,7 +4,21 @@ Results the engine and its validation produced beyond reproducing published rule
 index of the dated entries. **The full entries are in [`findings_log.md`](findings_log.md)**, newest first. When code,
 docs or todo items cite "findings <date> '<title>'", that title is listed in the index below.
 
-## Current beliefs (summary; updated 2026-11-16)
+## Current beliefs (summary; updated 2026-11-19)
+
+A model-level loss-rate κ does not predict optimal-lr shifts: a pre-registered replication passes 3/9 (one global lr 5/9, shuffle p = 0.92); the first test's 11/12 most likely reflected the headline-definition choice and a pair set of common-Jacobian rescalings, argued, not tested ([log](findings_log.md#2026-11-18--a-model-level-loss-rate-κ-does-not-predict-optimal-lr-shifts)).
+Adam's √B batch lr holds while B < B_simple at both ends (P135: η* = B^(1−a) g(D)). The duration power γ_D is not graph-determined: measured runs leave the matched horizon (γ_D = −½; optimum D^-0.37 → D^-0.11), so the engine takes γ_D as an assertion and leaves it undetermined without one; depth transfers. O19 ([premise](findings_log.md#2026-11-19--the-duration-lrs-token-power-is-an-asserted-exponent-γ_d-the-batch-power-needs-only-noise-dominance); [log](findings_log.md#2026-11-18--the-duration-lr-rests-on-a-run-premise-matched-d--b_simple-that-measured-runs-violate-b-holds-inside-its-regime); [first miss](findings_log.md#2026-11-18--adams-batch-and-duration-lr-optima-miss-the-engines-rule-at-the-tiny-model-operating-point-the-cause-is-open)).
+SOAP's and Shampoo's flat U Vᵀ reading holds only while the gradient stays diagonal in the statistics' eigenbases and
+(SOAP) the eps sits above eigh's roundoff, which grows with the rank (an undetermined width crossover); the noisy
+regime is not derived. Sign(M) of a fixed term count has Θ(1) stable rank, so AdaMuon reads the gradient's rank (a
+fixed count at the rank-one cap, unlike Muon's flat fixed rank), its flat window's width undetermined ([log](findings_log.md#2026-11-19--soaps-flat-reading-needs-a-diagonal-gradient-above-eighs-roundoff-signm-of-fixed-terms-is-rank-θ1)).
+A depth stack's zero-query read is its state over n: zero-query Block AttnRes and pre-norm share the L ≫ L* rule. The depth
+factor is the finite-depth law Q(L)^-1/2, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation (`depth_factors`), at a ρ_T
+asserted on the target run: the Gram ratio of the accumulated writes (init writes included) at the tuning horizon,
+drifting as ρ_0 (L/L_0)^-g (asymptotic exponent max(½, 1 − g/2)), each unit's write norm depth-free. It rests on the
+depth-free stream makeup, an unproved premise with a known counterexample class (solvable single-read models); without
+it the factor is undetermined. α = 1 is its L ≫ L* limit at g = 0; ρ_T = 0 gives L^-1/2. The push's per-step summed
+change has no executed check yet (todo O7b) ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
@@ -274,10 +288,11 @@ compositions are errors rather than a clock inferred from only one component.
 Envelope algebra and comparisons are exact over nonnegative scaling rays. A polynomial bound for a fixed number of
 axes is argued, not proved. Coupled rules use verified regional atlases for encoded fixed-support components when
 exploration completes; exact and sampled components compose per variable. Budget exhaustion, support changes, and
-unrepresentable maps retain distinct sampled diagnostics. A residual stream's least fixed point is solved exactly
-where `fixpoint`'s rule decides it; it can jump inside the cone (a block gain crossing 1 at n = L), which is refused
-for a derivation's own streams and read at a checked pre-fixed point for a built share (an upper bound, `built shares
-bounded`; the per-axis product shipped before under-read it).
+unrepresentable maps retain distinct sampled diagnostics. A residual stream's least fixed point, change and gradient
+alike, is solved exactly where `fixpoint`'s rule decides it; it can jump inside the cone (a block gain crossing 1 at
+n = L), which is refused for a derivation's own streams and read at a checked pre-fixed point for a built share (an
+upper bound, `built shares bounded`; the per-axis product shipped before under-read it). A jump has no least scale
+above it: its exact form is a value per cell of the ray cone, which no consumer carries yet.
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
@@ -414,12 +429,13 @@ before they are relied on.
     can attain one, and value-preserving primitive rules carry established bounds without changing them.
   - Conformance holds for the MLP (within 0.15 over 16x width; Adam / SGD / Muon), the modern transformer along width
     and depth, and attention's sequence-length gradients.
-  - Every frontier primitive has a conformance case. AttnRes depth changes are whitelisted; its later-step behavior is
-    uncalibrated and its detector has no measured power control, so the optimizer-dependent interpretation and earlier
-    raw counts are not current beliefs.
-  - A depth stack's gradients are read at its earliest entries' (embedding, block 1): L^0 at init, measured flat;
-    entries below the first and random queries are stated, not derived (findings log 2026-11-15 'A depth stack's
-    gradients'). Open: a push with no parameter upstream does not state entries below the first.
+  - Every frontier primitive has a conformance case. A depth stack is read as its state (start + entries, a residual
+    stream with factor 1; a zero-query read is that over n): Block AttnRes takes its pre-norm twin's coefficients, and
+    its depth case passes with only the executor's entries-for-state deviation; its push's summed change is unseen
+    there (the embedding's change hides it). A norm after each read cancels the read's 1/l, so every entry, the earliest
+    included, gets the representative's gradient (L^0 at init, measured flat); #287's earliest-entry reading applies
+    only to reads whose scale the loss sees (stated, `EARLY_READS`). Random queries are stated (`RANDOM_QUERY`).
+    Findings log 2026-11-19.
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
@@ -659,7 +675,14 @@ before they are relied on.
 - [A part of a change through routing flips: a route's selection held where its flips are dominated](findings_log.md#2026-11-20--a-part-of-a-change-through-routing-flips-a-routes-selection-held-where-its-flips-are-dominated)
 - [Built shares in absolute sizes; the deep-stream whole share is per-op saturation, not the nested reading](findings_log.md#2026-11-19--built-shares-in-absolute-sizes-the-deep-stream-whole-share-is-per-op-saturation-not-the-nested-reading)
 - [#325's member seed on #353's stacked change rule under-reads by the active members' root](findings_log.md#2026-11-20--325s-member-seed-on-353s-stacked-change-rule-under-reads-by-the-active-members-root)
+- [The depth factor is the finite-depth law Q(L)^-1/2 at a run-stated rho](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)
+- [The depth exponent is selected by the blocks' common share: a stated family, a finite-depth crossover](findings_log.md#2026-11-19--the-depth-exponent-is-selected-by-the-blocks-common-share-a-stated-family-a-finite-depth-crossover)
+- [A depth stack is a residual stream read over n: Block AttnRes takes its pre-norm twin's depth rule](findings_log.md#2026-11-19--a-depth-stack-is-a-residual-stream-read-over-n-block-attnres-takes-its-pre-norm-twins-depth-rule)
+- [The finite-K readout term b_⊥: zero behind the final norm, the gain's κ; the in-span share is missing](findings_log.md#2026-11-19--the-finite-k-readout-term-b_-zero-behind-the-final-norm-the-gains-κ-the-in-span-share-is-missing)
 - [A broadcast stack's change rule over-read its built term by G^1/2](findings_log.md#2026-11-19--a-broadcast-stacks-change-rule-over-read-its-built-term-by-g12)
+- [SOAP's flat reading needs a diagonal gradient above eigh's roundoff; Sign(M) of fixed terms is rank Θ(1)](findings_log.md#2026-11-19--soaps-flat-reading-needs-a-diagonal-gradient-above-eighs-roundoff-signm-of-fixed-terms-is-rank-θ1)
+- [The duration lr's token power is an asserted exponent γ_D; the batch power needs only noise dominance](findings_log.md#2026-11-19--the-duration-lrs-token-power-is-an-asserted-exponent-γ_d-the-batch-power-needs-only-noise-dominance)
+- [Stream gradients' least fixed point is solved exactly; V4.1's coupled router rules diverge; its mHC jump is real](findings_log.md#2026-11-19--stream-gradients-least-fixed-point-is-solved-exactly-v41s-coupled-router-rules-diverge-its-mhc-jump-is-real)
 - [Top-k attention's selected-set boundary and auxiliary loss](findings_log.md#2026-11-19--top-k-attentions-selected-set-boundary-and-auxiliary-loss)
 - [Pool's shared input at random logits](findings_log.md#2026-11-19--pools-shared-input-at-random-logits)
 - [Attention's realised query Gram](findings_log.md#2026-11-19--attentions-realised-query-gram)
@@ -670,6 +693,9 @@ before they are relied on.
 - [A polar router step concentrates on its selected rows](findings_log.md#2026-11-19--a-polar-router-step-concentrates-on-its-selected-rows-the-unsplit-router-refusal-was-a-missing-nk12)
 - [Sinkhorn's backward is two-sided off the gauge; its defects cross over per mode; row-coupled slice shares are derived](findings_log.md#2026-11-19--sinkhorns-backward-is-two-sided-off-the-gauge-its-defects-cross-over-per-mode-row-coupled-slice-shares-are-derived)
 - [P60b and P60c certify product scales by shape or within a query budget, which realistic runs exceed](findings_log.md#2026-11-19--p60b-and-p60c-certify-product-scales-by-shape-or-within-a-query-budget-which-realistic-runs-exceed)
+- [The duration lr rests on a run premise (matched D / B_simple) that measured runs violate; √B holds inside its regime](findings_log.md#2026-11-18--the-duration-lr-rests-on-a-run-premise-matched-d--b_simple-that-measured-runs-violate-b-holds-inside-its-regime)
+- [Adam's batch and duration lr optima miss the engine's rule at the tiny-model operating point; the cause is open](findings_log.md#2026-11-18--adams-batch-and-duration-lr-optima-miss-the-engines-rule-at-the-tiny-model-operating-point-the-cause-is-open)
+- [A model-level loss-rate κ does not predict optimal-lr shifts](findings_log.md#2026-11-18--a-model-level-loss-rate-κ-does-not-predict-optimal-lr-shifts)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)
 - [A product of two copied streams misses the executed Adam step](findings_log.md#2026-11-18--a-product-of-two-copied-streams-misses-the-executed-adam-step)
 - [Kimi K3's frozen rows hid three issue kinds; a case split's memory was its memo](findings_log.md#2026-11-17--kimi-k3s-frozen-rows-hid-three-issue-kinds-a-case-splits-memory-was-its-memo)

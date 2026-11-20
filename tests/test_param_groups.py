@@ -1,4 +1,6 @@
 """One param-group builder (`torch_bridge.param_groups`) for engine graphs and traced nn.Modules alike."""
+from fractions import Fraction
+
 import pytest
 import torch
 import torch.nn.functional as F
@@ -12,6 +14,8 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.model_zoo.torch_models import GPT, Llama, MLP
 from tests.cached import copied
+
+MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
 
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 ROW_SPHERE = Sphere(ADAM, per="row", step="raw")     # engine nGPT optimizer interpretation on a prenorm model
@@ -273,7 +277,7 @@ def test_base_eps_is_required_where_the_rule_scales_eps():
 def test_absolute_batch_and_duration_targets_apply_sde_factors():
     base = {"batch": 8, "tokens": 1_000}
     t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"}, scale_bases=base)
-    rules = parameterize(derive_for(t.graph, ADAM), ADAM, training=TrainingScale.weak_force())
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM, training=MATCHED_SCALE)
     model = MLP(64)
     scale = {"width": 64, "batch": 32, "tokens": 8_000}
     ratios = {"width": 2, "batch": 4, "tokens": 8}
@@ -289,7 +293,7 @@ def test_absolute_batch_and_duration_targets_apply_sde_factors():
 def test_target_scale_rejects_missing_and_unknown_axes():
     t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"},
               scale_bases={"batch": 8, "tokens": 1_000})
-    rules = parameterize(derive_for(t.graph, ADAM), ADAM, training=TrainingScale.weak_force())
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM, training=MATCHED_SCALE)
     model = MLP(64)
     with pytest.raises(ValueError, match="missing scaling axis 'tokens'"):
         t.param_groups(model, rules, {"width": 64, "batch": 32}, base_lr=0.2, base_eps=1e-6, base_betas=(0.9, 0.99))
