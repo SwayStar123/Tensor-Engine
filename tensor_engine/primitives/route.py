@@ -966,9 +966,7 @@ def moe_deviations(graph, kwargs: dict):
     return (Deviation("delta", "routed", "lower", ROUTED_POSITIONS, axis="experts", cap=ROUTED_POSITIONS_CAP),
             final_gain_mean(graph, ADAM, kwargs),
             *(Deviation("delta", name, "upper", MEMBER_CHANGE, axis="experts", rests_on=FLAT_SPECTRUM,
-                        cap=MEMBER_CHANGE_CAP) for name in ("W_down", "glu")),
-            Deviation("delta", "scores", "lower", ROUTER_RANK, axis="experts", rests_on=FLAT_SPECTRUM,
-                      cap=ROUTER_RANK_CAP))
+                        cap=MEMBER_CHANGE_CAP) for name in ("W_down", "glu")))
 
 
 def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,

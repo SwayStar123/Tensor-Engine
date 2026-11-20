@@ -134,15 +134,15 @@ makes them stale.
 
 | design | cubic | edge | quartic | mnar | diverge |
 |---|---|---|---|---|---|
-| fixed | 1.00 / 40.0 ; 0.95 / 40.0 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 40.0 ; 0.97 / 40.0 ; 0.002 [0.008] (0.002; 0) / 40.0 | 1.00 / 40.0 ; 0.89 / 40.0 ; 0.000 [0.006] (0.102; 0) / 40.0 | 1.00 / 40.0 ; 0.95 / 40.0 ; 0.000 [0.005] (0.000; 0) / 40.0 | 0.93 / 40.0 ; 0.87 / 40.0 ; 0.000 [0.005] (0.000; 0) / 40.0 |
-| registered | 1.00 / 16.4 ; 0.92 / 35.4 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 16.2 ; 0.93 / 35.1 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 17.6 ; 0.80 / 38.8 ; 0.000 [0.006] (0.085; 0) / 39.8 | 1.00 / 21.4 ; 0.92 / 35.8 ; 0.000 [0.005] (0.000; 0) / 40.0 | 0.89 / 28.9 ; 0.79 / 37.5 ; 0.000 [0.005] (0.000; 0) / 40.0 |
-| equal | 1.00 / 15.6 ; 0.87 / 36.1 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 15.2 ; 0.87 / 35.8 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 17.0 ; 0.71 / 39.0 ; 0.000 [0.006] (0.070; 0) / 39.8 | 1.00 / 20.8 ; 0.87 / 36.5 ; 0.000 [0.005] (0.000; 0) / 40.0 | 0.89 / 28.4 ; 0.74 / 37.9 ; 0.000 [0.005] (0.000; 0) / 40.0 |
+| fixed | 1.00 / 40.0 ; 0.96 / 40.0 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 40.0 ; 0.98 / 40.0 ; 0.002 [0.008] (0.002; 0) / 40.0 | 1.00 / 40.0 ; 0.89 / 40.0 ; 0.000 [0.006] (0.128; 0) / 40.0 | 1.00 / 40.0 ; 0.96 / 40.0 ; 0.000 [0.005] (0.000; 0) / 40.0 | 0.93 / 40.0 ; 0.89 / 40.0 ; 0.000 [0.005] (0.000; 0) / 40.0 |
+| registered | 1.00 / 16.3 ; 0.91 / 35.5 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 16.3 ; 0.96 / 35.4 ; 0.002 [0.008] (0.002; 0) / 40.0 | 1.00 / 18.0 ; 0.81 / 39.0 ; 0.000 [0.006] (0.112; 0) / 39.8 | 1.00 / 20.7 ; 0.91 / 35.6 ; 0.000 [0.005] (0.000; 0) / 40.0 | 0.89 / 28.9 ; 0.80 / 37.7 ; 0.000 [0.005] (0.000; 0) / 40.0 |
+| equal | 1.00 / 15.4 ; 0.86 / 36.1 ; 0.000 [0.005] (0.000; 0) / 40.0 | 1.00 / 15.3 ; 0.93 / 35.6 ; 0.002 [0.008] (0.002; 0) / 40.0 | 1.00 / 17.3 ; 0.69 / 39.0 ; 0.000 [0.006] (0.093; 0) / 39.8 | 1.00 / 20.1 ; 0.86 / 36.2 ; 0.000 [0.005] (0.000; 0) / 40.0 | 0.89 / 28.3 ; 0.74 / 37.9 ; 0.000 [0.005] (0.000; 0) / 40.0 |
 
 Ranges over the laws:
 
-- fixed: power 0.87–0.97 at f = 1, 0.93–1.00 at f = 0.5; seeds 40.0–40.0 / 40.0–40.0; size ≤ 0.002 [bound ≤ 0.008]
-- registered: power 0.79–0.93 at f = 1, 0.89–1.00 at f = 0.5; seeds 35.1–38.8 / 16.2–28.9; size ≤ 0.000 [bound ≤ 0.006]
-- equal: power 0.71–0.87 at f = 1, 0.89–1.00 at f = 0.5; seeds 35.8–39.0 / 15.2–28.4; size ≤ 0.000 [bound ≤ 0.006]
+- fixed: power 0.89–0.98 at f = 1, 0.93–1.00 at f = 0.5; seeds 40.0–40.0 / 40.0–40.0; size ≤ 0.002 [bound ≤ 0.008]
+- registered: power 0.80–0.96 at f = 1, 0.89–1.00 at f = 0.5; seeds 35.4–39.0 / 16.3–28.9; size ≤ 0.002 [bound ≤ 0.008]
+- equal: power 0.69–0.93 at f = 1, 0.89–1.00 at f = 0.5; seeds 35.6–39.0 / 15.3–28.3; size ≤ 0.002 [bound ≤ 0.008]
 
 <!-- /seed designs -->
 
@@ -329,13 +329,13 @@ would read "fail". The arm therefore tunes each group on both variants first, as
 
 | variant | stated | arm | axis | predicted optimum drift | slope interval | mismatched updates | engine factors (unread) |
 |---|---|---|---|---|---|---|---|
-| dense | 37 | Engine | width | none | [0, 0] |  |  |
+| dense | 38 | Engine | width | none | [0, 0] |  |  |
 | dense |  | SP | width | falls | [-1, 0] | `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
 | dense |  | μP | width | none | [0, 0] |  |  |
-| gdn | 40 | Engine | width | none | [0, 0] |  |  |
+| gdn | 41 | Engine | width | none | [0, 0] |  |  |
 | gdn |  | SP | width | falls | [-1, 0] | `blocks.0.mixer.a_proj.weight` 1, `blocks.0.mixer.b_proj.weight` 1, `blocks.0.mixer.g_proj.weight` 1, `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.a_proj.weight` 1, `blocks.1.mixer.b_proj.weight` 1, `blocks.1.mixer.g_proj.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.a_proj.weight` 1, `blocks.2.mixer.b_proj.weight` 1, `blocks.2.mixer.g_proj.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
 | gdn |  | μP | width | none | [0, 0] |  |  |
-| kda | 42 | Engine | width | none | [0, 0] |  |  |
+| kda | 43 | Engine | width | none | [0, 0] |  |  |
 | kda |  | SP | width | falls | [-1, 0] | `blocks.0.mixer.b_proj.weight` 1, `blocks.0.mixer.f_down.weight` 1, `blocks.0.mixer.g_proj.weight` 1, `blocks.0.mixer.wk.weight` 1, `blocks.0.mixer.wo.weight` 1, `blocks.0.mixer.wq.weight` 1, `blocks.0.mixer.wv.weight` 1, `blocks.0.mlp.w1.weight` 1, `blocks.0.mlp.w2.weight` 1, `blocks.0.mlp.w3.weight` 1, `blocks.1.mixer.b_proj.weight` 1, `blocks.1.mixer.f_down.weight` 1, `blocks.1.mixer.g_proj.weight` 1, `blocks.1.mixer.wk.weight` 1, `blocks.1.mixer.wo.weight` 1, `blocks.1.mixer.wq.weight` 1, `blocks.1.mixer.wv.weight` 1, `blocks.1.mlp.w1.weight` 1, `blocks.1.mlp.w2.weight` 1, `blocks.1.mlp.w3.weight` 1, `blocks.2.mixer.b_proj.weight` 1, `blocks.2.mixer.f_down.weight` 1, `blocks.2.mixer.g_proj.weight` 1, `blocks.2.mixer.wk.weight` 1, `blocks.2.mixer.wo.weight` 1, `blocks.2.mixer.wq.weight` 1, `blocks.2.mixer.wv.weight` 1, `blocks.2.mlp.w1.weight` 1, `blocks.2.mlp.w2.weight` 1, `blocks.2.mlp.w3.weight` 1, `blocks.3.mixer.wk.weight` 1, `blocks.3.mixer.wo.weight` 1, `blocks.3.mixer.wq.weight` 1, `blocks.3.mixer.wv.weight` 1, `blocks.3.mlp.w1.weight` 1, `blocks.3.mlp.w2.weight` 1, `blocks.3.mlp.w3.weight` 1, `out.weight` 1 |  |
 | kda |  | μP | width | none | [0, 0] |  |  |
 

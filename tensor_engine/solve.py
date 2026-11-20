@@ -3458,14 +3458,11 @@ def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reaso
 
 
 def _auxiliary_loss_premises(d: Derivation) -> None:
-    """Check the visible keys of non-returned pairwise loss inputs (key selectors, `loss_key_count`); one with no key
-    restriction and no contracted pairs (class logits) selects no keys, which `AUXILIARY_SELECTOR_OBJECTIVE` is about."""
+    """Check the visible keys of non-returned loss inputs."""
     for t in d.graph.loss_inputs:
         if t in d.graph.return_inputs:
             continue
-        if (found := loss_key_count(t)) is None:
-            continue
-        count, keys = found
+        count, keys = loss_key_count(t)
         if isinstance(count, Dim):
             count = count.extent
         if count == 1:

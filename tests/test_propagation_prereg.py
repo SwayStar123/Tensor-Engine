@@ -16,7 +16,7 @@ import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-from tests.propagation_prereg_shared import CASE_KEYS, DATA, DERIVED, MOE_ISSUES, OLD, ROUTE_UNSPLIT_ISSUE, Issue
+from tests.propagation_prereg_shared import CASE_KEYS, DATA, DERIVED, HELD_INIT_ISSUE, MOE_ISSUES, OLD, Issue
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
                  "the use and parameter sigma from n^-1 to n^-1/2")
@@ -53,13 +53,9 @@ ROUTER_VANISHES = ("under orthogonalised updates the router's joint rule is not 
                    "where width and the experts grow together, a degenerate read the derivation reports")
 ROUTER_ISSUE = ("degenerate: act {} reads its input {} below its own O(1) scale on the ray experts=1, width=1: the read "
                 "(trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there")
-ROW_BLOCKS = ("a fused mixer's one Muon step over its slices of unequal gradients has no derived share (task 68, "
-              "`parts`): stated, its coefficients unchanged")
-# the mixing slice's gradient is L^-1 (MIXING_LOGIT), as the write's: one smaller slice
-ROW_BLOCK_ISSUE = ("coefficients not derived: {}.fn.weight's one muon step over slices of unequal gradients (getitem_{} "
-                   "L^-2, getitem_{} L^-1, getitem_{} L^-1): getitem_{} moves by its rule times L^-1 to 1: the rule where "
-                   "fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band "
-                   "(not derived)")
+ROUTER_ROWS = ("#336 reads a router under a polar step on its selected rows (`polar router rows`, SELECTED_RMS): its "
+               "lr gains sqrt(k / N), experts^-1/2, and its axis group finds no stable point, so its crossed init is "
+               "held at the per-axis product (the fused mixers' slice refusals are gone since #334 / #340)")
 # why the routed experts' inputs are read as the whole change built under Adam, by the uses read so on each replica
 COARSENED = ("these uses' built sweeps outgrow the scale cap at the full ratio budget (33-39 monomials) and fit it "
              "only with every ratio read within 1 monomial (`provenance._coarsened`, an upper bound, `RATIO_READ`), "
@@ -84,9 +80,6 @@ GROWN_AND_HELD = ("the experts' grown maps uncertified and the routers' crossed 
 KIMI_GROWN_AND_HELD = ("DeepSeek's two kinds (`GROWN_AND_HELD`) on K3's routed experts and routers: #190 refutes the "
                        "w_in / w_gate sign updates' tested gain; from ed320f8b (Task 110) the coupled rules' evaluation "
                        "does not settle (the stream's gradients grow every sweep), so the routers' crossed inits are held")
-KIMI_UNSPLIT_AND_HELD = ("from ed320f8b (Task 110) each route refuses its scores' upstream parameters, whose Muon "
-                         "(polar, flat) update has no coherent / own split (`route._unsplit`), and the routers' crossed "
-                         "inits are held as under Adam")
 
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
 ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
@@ -120,6 +113,9 @@ def _router_changes(changes, ops, routers, optimizer, depth="L^-1 "):
             changes[("uses", router, "output_delta")] = ("1", "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
                                                          ROUTER_VANISHES)
     if optimizer == "muon":
+        for router in routers:
+            changes[("params", router)] = (["n^-1", "n^-1"], ["n^-1", "experts^(-1/2) n^-1"], ROUTER_ROWS)
+            changes[("uses", router, "mu")] = ("n^-1", "experts^(-1/2) n^-1", ROUTER_ROWS)
         changes[("issues",)] = ([], [ROUTER_ISSUE.format(op, router) for op, router in zip(ops, routers)], ROUTER_VANISHES)
 
 
@@ -196,13 +192,10 @@ def _deepseek_changes(version, optimizer):
     if capped:
         changes[("issues",)] = ([], [Issue(pattern, use) for pattern, use in MOE_ISSUES[f"{version}/adam"]],
                                 GROWN_AND_HELD)
-    if optimizer == "muon":     # the mixers in graph order, with their slices' first getitem
-        mixers = (zip(("csa", "moe1", "hca", "moe2"), (2, 27, 32, 53)) if version == "deepseek_v4"
-                  else zip(("enc.0.attn", "enc.0.moe", "dec.0.attn", "dec.0.moe"), (2, 27, 34, 57)))
-        prefix = "blocks.0." if version == "deepseek_v4" else ""
+    if optimizer == "muon":     # its routers held as under Adam, in that order
         old, new, reason = changes[("issues",)]
-        stated = [ROW_BLOCK_ISSUE.format(f"{prefix}{layer}.hc", i, i + 1, i + 2, i) for layer, i in mixers]
-        changes[("issues",)] = (old, new + stated, f"{reason}; {ROW_BLOCKS}")
+        held = [Issue(pattern, use) for pattern, use in MOE_ISSUES[f"{version}/adam"] if pattern is HELD_INIT_ISSUE]
+        changes[("issues",)] = (old, new + held, f"{reason}; {ROUTER_ROWS}")
     return changes
 
 
@@ -242,8 +235,7 @@ def _kimi_changes(optimizer, stacked):
         changes[("issues",)] = ([], held, KIMI_GROWN_AND_HELD)
     else:
         _, degenerate, reason = changes[("issues",)]
-        refused = [Issue(ROUTE_UNSPLIT_ISSUE, f"route{f'_{i}' if i else ''}") for i in range(4)]
-        changes[("issues",)] = ([], refused + degenerate + held, f"{reason}; {KIMI_UNSPLIT_AND_HELD}")
+        changes[("issues",)] = ([], degenerate + held, f"{reason}; {ROUTER_ROWS}")
     return changes
 
 

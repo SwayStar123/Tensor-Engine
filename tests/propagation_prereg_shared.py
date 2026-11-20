@@ -33,8 +33,6 @@ GROWN_MAP_ISSUE = re.compile(r"(\S+): its sign update's RMS operator norm outgro
 HELD_INIT_ISSUE = re.compile(r"(\S+)'s init is held at n\^-1, the product of its per-axis rules \(\1: every crossed "
                              r"fan's init: held, as the coupled derivation fails its evaluation at the returned rules "
                              r".+\): below the largest init its uses' fans keep stable, .+ which is not derived")
-ROUTE_UNSPLIT_ISSUE = re.compile(r"coefficients not derived: route (\S+): the parameters upstream of its scores .+ "
-                                 r"have an update with no coherent / own split, .+")
 # the full MoE replicas' grown-map and held-init issues, in issue order: (pattern, use) by key
 _KIMI_MOE = [f"blocks.0.layers.{i}.moe" for i in range(4)]
 MOE_ISSUES = {
