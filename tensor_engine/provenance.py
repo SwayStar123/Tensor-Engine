@@ -1589,15 +1589,16 @@ def built_parts(d) -> list[BuiltPart]:
     relative size. The part is read at its bound, the whole at most its W0-only backward (on the trained activations):
     the trained whole's grown part is only a bound, which would under-read the share. u's backward is W0^T g (a
     broadcast stack's stacked, `Linear.propagation_fans`). Every primitive propagates the part by its own delta rule (a
-    route's selection held where its flips are dominated, `built_reading`). Same-orientation uses of W all build; an
-    opposite-orientation use builds by its forward pass (`_built_through_opposite_uses`); a built gradient stops at a
-    fixed-size tensor (`solve._backward`). A built part through a pooling or inner product into a growing tensor keeps
-    its size, and a contraction V it passes reads its part built through V^T at most min(V's built size, the part's
-    size) (`Propagation.share` of a size with no ``derived_at``), at the least fixed point of those sizes at ``d``'s
-    scales (ascending from nothing built, `BUILT_PASSES`; not reached, read whole). Upper-bound reads: streams whose
-    least fixed point jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
-    `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading
-    below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it."""
+    route's selection held where its flips are dominated, `built_reading`, and its steps' updates are scaled alike).
+    Same-orientation uses of W all build; an opposite-orientation use builds by its forward pass
+    (`_built_through_opposite_uses`); a built gradient stops at a fixed-size tensor (`solve._backward`). A built part
+    through a pooling or inner product into a growing tensor keeps its size, and a contraction V it passes reads its
+    part built through V^T at most min(V's built size, the part's size) (`Propagation.share` of a size with no
+    ``derived_at``), at the least fixed point of those sizes at ``d``'s scales (ascending from nothing built,
+    `BUILT_PASSES`; not reached, read whole). Upper-bound reads: streams whose least fixed point jumps
+    (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`, `BuiltPart.truncated`; a
+    built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading below the whole change
+    fits the cap, or its gradient part or forward built part (which have none) outgrow it."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
@@ -1658,17 +1659,20 @@ def built_parts(d) -> list[BuiltPart]:
                 def scaled_updates(budget: int):
                     """(a key of the scales, (the scales, every trained update scaled by its built part of the
                     gradient, each ratio within ``budget`` monomials; the ratios' notes))."""
-                    scaled, truncated = dict(scales), []
+                    scaled, truncated, ratios = dict(scales), [], {}
                     for name, s in scales.items():
                         if s.mu is None:        # not trained: no update to scale
                             continue
                         built = mono_max(_relative(through[o.output], reached[o.output], truncated, budget)
                                          for o in graph.ops if o.param is graph.params[name]
                                          and through[o.output] is not None and reached[o.output] is not None)
-                        scaled[name] = replace(s, mu=None if built is None else s.mu + built)
-                    return tuple((name, rule_memo.param_key(s)) for name, s in scaled.items()), (scaled, truncated)
+                        scaled[name], ratios[name] = replace(s, mu=None if built is None else s.mu + built), built
+                    held = nested.held_selection and selection_steps_alike(graph, scales, ratios)
+                    return (tuple((name, rule_memo.param_key(s)) for name, s in scaled.items()),
+                            (scaled, truncated, replace(nested, held_selection=held)))
 
                 def built_sweep(key, scaled):
+                    key = key, scaled[2].held_selection
                     if isinstance(swept.get(key), (ScaleTooComplex, SearchExhausted)):  # failed for an earlier use
                         raise swept[key].with_traceback(None)
                     if key in swept and not regimes_active():   # (a replay would skip `regimes_read`'s regimes)
@@ -1677,7 +1681,7 @@ def built_parts(d) -> list[BuiltPart]:
                         try:
                             with fixpoint.bounded() as raised, exponents.search_budget(BUILT_SEARCH_STEPS):
                                 (built_ctx, _, built_change, _), logs = rule_memo.recorded(
-                                    lambda: solve._sweep(graph, scaled[0], nested, factors, like=ctx,
+                                    lambda: solve._sweep(graph, scaled[0], scaled[2], factors, like=ctx,
                                                          ceiling=streams))
                         except (ScaleTooComplex, SearchExhausted) as error:
                             swept[key] = error
@@ -1733,6 +1737,18 @@ def built_parts(d) -> list[BuiltPart]:
     else:
         why = f"no fixed point within {BUILT_PASSES} passes"
     return [replace(p, nested=why) for p in parts_at(replace(reading, propagation=Propagation()))]
+
+
+def selection_steps_alike(graph: Graph, scales: dict, ratios: dict) -> bool:
+    """Whether every re-selecting op's steps have one built share in a part (`built_reading`'s premise): the trained
+    updates upstream of its ranked input and ranking, across gradient cuts, scaled alike (``ratios``: parameter -> its
+    built ratio, None where none of it is built). A part with another ratio, such as a common shift cut from the use's
+    gradient, can decide the swaps while the whole step dominates them."""
+    from . import rules
+    sources = cached(("selection sources",), graph, lambda: [
+        {s for t in (rules.ranked(op), rules.operands(op)[len(op.inputs)]) for s in upstream_sources(graph, t)
+         if isinstance(s, str)} for op in graph.ops if rules.reselects(op)])
+    return all(len({ratios.get(name) for name in names if scales[name].mu is not None}) <= 1 for names in sources)
 
 
 def built_reading(graph: Graph, a, fwd: dict, change: dict, uses: list):

@@ -530,9 +530,9 @@ def built_part_of_a_part(names) -> Stated:
                   "min(h, d), h the whole change's built size (gpt-6-pro P65 section 5.1, not formalised): the parts' "
                   "built components do not cancel in the whole's. A route's selection is read held where its flips' "
                   "mean along a built direction is at most its held score term's (the swapped members' signed step "
-                  "contrast is of the order of the step, the scores' and the ranking's steps have one built share, and "
-                  "the step on the selected members is no common factor the normalisation cancels: not derived; "
-                  "`provenance.built_reading`).")
+                  "contrast is of the order of the step and the step on the selected members is no common factor the "
+                  "normalisation cancels: not derived; the scores' and the ranking's trained updates scaled alike in "
+                  "the part: checked; `provenance.built_reading`).")
 
 
 READOUT_COHERENCE = "readout coherence"

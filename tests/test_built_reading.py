@@ -8,11 +8,11 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import Assumptions, Mono
+from tensor_engine import ADAM, Assumptions, Mono, derive_for
 from tensor_engine import torch_ops
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives.route import moe_block
-from tensor_engine.provenance import built_reading, contractions
+from tensor_engine.provenance import built_reading, contractions, selection_steps_alike
 from tensor_engine.rules import operands
 from tensor_engine.solve import NO_CHANGE
 
@@ -128,3 +128,15 @@ def test_a_ranking_step_without_a_score_step_keeps_the_flips():
     graph = moe_block()
     fwd, change = _sweep_of(graph, (ONE, None), (ONE, N(-1 / 2)))
     assert not built_reading(graph, Assumptions(), fwd, change, contractions(graph)).held_selection
+
+
+def test_a_selection_is_held_only_where_its_steps_updates_are_scaled_alike():
+    """`provenance.selection_steps_alike`: the held reading's premise per part. moe_block's router scores (and ranking)
+    are reached by W_router, ln and embed: held only where the part scales those updates alike; a parameter reached
+    only through the experts does not enter, and one of them with no built part (a common shift cut from the use's
+    gradient decides no swap while it dominates the step) refuses the hold."""
+    d = derive_for(moe_block(), ADAM)
+    upstream = {"W_router": N(-1), "ln": N(-1), "embed": N(-1)}
+    assert selection_steps_alike(d.graph, d.scales, {**upstream, "W_gate": None, "W_up": N(0)})
+    assert not selection_steps_alike(d.graph, d.scales, {**upstream, "embed": None})
+    assert not selection_steps_alike(d.graph, d.scales, {**upstream, "ln": N(-1 / 2)})
