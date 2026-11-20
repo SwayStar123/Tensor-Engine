@@ -120,8 +120,9 @@ def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryvi
     module, function = builder.split(":")
     if ROOT is None:
         return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
+    sources = None if sources is None else list(sources)
     keyed = source_key() if sources is None else build_key(sources, None)
-    sources = default_sources() if sources is None else list(sources)
+    sources = default_sources() if sources is None else sources
     key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
     folder = ROOT / "disk_cache"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)

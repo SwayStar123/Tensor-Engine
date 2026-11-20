@@ -136,8 +136,7 @@ class DefaultCase(NamedTuple):
 
 
 def derived_case(graph: Graph, name: str, optimizer: str) -> DefaultCase:
-    """The projections of grid graph ``name``'s default-assumption derivation on ``graph`` that its readers check,
-    with the claims it read."""
+    """What the readers of grid case (``name``, ``optimizer``, default assumptions) check, derived on ``graph``."""
     from tensor_engine import derive_for, parameterize
     from tensor_engine.claims.core import claims_computed
 

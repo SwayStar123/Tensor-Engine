@@ -7,17 +7,18 @@ import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.solve import Infeasible
-from tests.derivation_grid import GRAPHS, OPTIMIZERS
+from tests.derivation_grid import ASSUMPTIONS, GRAPHS, OPTIMIZERS, RULE_SETTINGS
 from tests.prebuild import default_derivation_case
 from tests.test_rule_findings import _first_order
 
 
 def _grid(make) -> dict:
-    """Per grid optimizer, the default-gauge rules derived on one graph, or the infeasibility the derivation raised."""
+    """Per grid optimizer, the shared cases' rules derived on one graph, or the infeasibility the derivation raised."""
     graph, out = make(), {}
     for name, optimizer in OPTIMIZERS.items():
         try:
-            out[name] = parameterize(derive_for(graph, optimizer), optimizer)
+            out[name] = parameterize(derive_for(graph, optimizer, ASSUMPTIONS["default"]), optimizer,
+                                     *RULE_SETTINGS[0])
         except Infeasible as error:
             out[name] = error
     return out

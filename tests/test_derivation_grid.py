@@ -21,11 +21,12 @@ def _differing(case: DefaultCase, other: DefaultCase) -> list[str]:
 @pytest.mark.parametrize("name, optimizer", [(name, optimizer) for name in GRAPHS for optimizer in OPTIMIZERS])
 def test_a_shared_case_equals_a_fresh_derivation_in_another_process(name, optimizer, default_derivation_case,
                                                                     tmp_path):
-    seed = "1" if os.environ.get("PYTHONHASHSEED") == "0" else "0"     # the build inherits this process' seed
+    # the build runs at this process' seed (randomised when unset); this one at another
+    seed = "1" if os.environ.get("PYTHONHASHSEED") == "0" else "0"
     out = tmp_path / "case.pickle"
-    done = subprocess.run([sys.executable, "-c", "import sys; from pathlib import Path; "
-                           "from tests.derivation_grid import build_default_case; "
-                           "Path(sys.argv[3]).write_bytes(build_default_case(sys.argv[1], sys.argv[2]))",
+    done = subprocess.run([sys.executable, "-c", "import sys\nfrom pathlib import Path\n"
+                           "from tests.derivation_grid import build_default_case\n"
+                           "Path(sys.argv[3]).write_bytes(build_default_case(sys.argv[1], sys.argv[2]))\n",
                            name, optimizer, str(out)], cwd=REPO, capture_output=True, text=True,
                           env=child_env(PYTHONHASHSEED=seed))
     assert done.returncode == 0, done.stderr
@@ -41,11 +42,13 @@ def test_a_readers_copy_is_its_own(default_derivation_case):
 
 
 def test_a_readers_patch_does_not_reach_the_build(monkeypatch, tmp_path, default_derivation_case):
-    import tensor_engine
+    """The first-order patch changes this case's rules (`test_rule_findings_grid.CHANGES`), not its shared build's."""
+    from tests.test_rule_findings import _first_order
 
-    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)                  # the entry is built now
-    monkeypatch.setattr(tensor_engine, "derive_for", None)             # broken here, not in the build's interpreter
-    assert default_derivation_case("mlp2_relu", "sgd").rules
+    clean = default_derivation_case("deep_normalized_logit", "adam")
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)       # the entry is built now, under the patch
+    _first_order(monkeypatch)
+    assert not _differing(default_derivation_case("deep_normalized_logit", "adam"), clean)
 
 
 @pytest.mark.parametrize("name", list(GRAPHS))
