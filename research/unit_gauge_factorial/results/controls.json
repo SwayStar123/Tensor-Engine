@@ -1,0 +1,103 @@
+{
+ "identities": {
+  "MMMM dense -10.0": true,
+  "UUUU dense -10.0": true,
+  "MMMM dense -9.5": true,
+  "UUUU dense -9.5": true,
+  "MMMM dense -9.0": true,
+  "UUUU dense -9.0": true,
+  "MMMM dense -8.5": true,
+  "UUUU dense -8.5": true,
+  "MMMM dense -8.0": true,
+  "UUUU dense -8.0": true,
+  "MMMM dense -7.5": true,
+  "UUUU dense -7.5": true,
+  "MMMM dense -7.0": true,
+  "UUUU dense -7.0": true,
+  "MMMM dense -6.5": true,
+  "UUUU dense -6.5": true,
+  "MMMM dense_out8 -9.0": true,
+  "UUUU dense_out8 -9.0": true,
+  "MMMM dense_out8 -8.5": true,
+  "UUUU dense_out8 -8.5": true,
+  "MMMM dense_out8 -8.0": true,
+  "UUUU dense_out8 -8.0": true,
+  "MMMM dense_out8 -7.5": true,
+  "UUUU dense_out8 -7.5": true,
+  "MMMM dense_out8 -7.0": true,
+  "UUUU dense_out8 -7.0": true,
+  "MMMM dense_out8 -6.5": true,
+  "UUUU dense_out8 -6.5": true,
+  "MMMM dense_out8 -6.0": true,
+  "UUUU dense_out8 -6.0": true,
+  "MMMM dense_out8 -5.5": true,
+  "UUUU dense_out8 -5.5": true
+ },
+ "identities_pass": true,
+ "clone": {
+  "MMMM": {
+   "same_draw": true,
+   "max_diff": 0.0,
+   "rms": 1.892903447151184,
+   "bitwise": true,
+   "passed": true
+  },
+  "UUUU": {
+   "same_draw": true,
+   "max_diff": 0.0,
+   "rms": 1.7322336435317993,
+   "bitwise": true,
+   "passed": true
+  },
+  "UUMM": {
+   "same_draw": true,
+   "max_diff": 0.0,
+   "rms": 1.8170031309127808,
+   "bitwise": true,
+   "passed": true
+  },
+  "MMUU": {
+   "same_draw": true,
+   "max_diff": 0.0,
+   "rms": 1.7875372171401978,
+   "bitwise": true,
+   "passed": true
+  },
+  "UMUM": {
+   "same_draw": true,
+   "max_diff": 0.0,
+   "rms": 1.8908970355987549,
+   "bitwise": true,
+   "passed": true
+  },
+  "MUMU": {
+   "same_draw": true,
+   "max_diff": 0.0,
+   "rms": 1.9379205703735352,
+   "bitwise": true,
+   "passed": true
+  },
+  "UMMU": {
+   "same_draw": true,
+   "max_diff": 0.0,
+   "rms": 1.7841469049453735,
+   "bitwise": true,
+   "passed": true
+  },
+  "MUUM": {
+   "same_draw": true,
+   "max_diff": 0.0,
+   "rms": 2.0224769115448,
+   "bitwise": true,
+   "passed": true
+  }
+ },
+ "clone_pass": true,
+ "repro": {
+  "prior": 1.9766122698783875,
+  "now": 1.9766122698783875,
+  "diff": 0.0,
+  "passed": true
+ },
+ "cpu": 62.772920858999996
+}
