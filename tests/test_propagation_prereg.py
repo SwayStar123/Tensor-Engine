@@ -305,10 +305,9 @@ def test_the_old_noise_label_remains_only_in_rows_not_re_run():
 # unchanged engine (`old_posthoc`).
 
 POSTHOC_OLD, POSTHOC_DERIVED = DATA["old_posthoc"], DATA["derived_posthoc"]
-NARROW_EXPERTS = ("gate / up narrow along granularity (fan_in > fan_out there); the derived share of the stream's change "
-                  "built through their transposes is g^-1/2 (Adam) or g^-1/4 (SGD, Muon), not the whole change, so they "
-                  "take a larger init (the other readers of the stream's gradient, the shared expert's up-projection, "
-                  "carry more of it); the output matrix gains the matching granularity^1/2 factor")
+NARROW_EXPERTS = ("gate / up narrow along granularity, but their change is read on the stacked rows the gradient "
+                  "reaches (k x ff = n, `grouped.PROPAGATION_FAN_OUT`): no contraction, so they take the CLT init "
+                  "n^-1/2, not the old reading's granularity^-1/2 n^-1/2")
 
 
 @pytest.mark.slow
@@ -319,13 +318,11 @@ def test_posthoc_derived_predictions_are_frozen(key):
     assert P.snapshot(case.build(), P.OPTIMIZERS[key.split("/")[1]], Assumptions(), ()) == POSTHOC_DERIVED[key]["engine"]
 
 
-# Besides NARROW_EXPERTS, the sampled coupled rules: under Muon the router's change vanishes where width and the experts
-# (granularity) grow together, and the evaluation at the sampled lr min(n^-1/2, experts^1/2 granularity^1/2 n^-1) is
-# clean, so it is returned; under Adam the narrow experts' sampled down-projection lr makes their change grow where
-# width and granularity grow together unless the stream's own change shrinks there: embed and ln take
-# max(g^-1/2, n^-1/2) (exact evaluation; findings 2026-10-12).
+# Besides NARROW_EXPERTS, under Muon the router's change vanishes where width and the experts (granularity) grow
+# together, and the evaluation at the sampled lr min(n^-1/2, experts^1/2 granularity^1/2 n^-1) is clean, so it is
+# returned.
 POSTHOC_CHANGED = {
-    "moe_granularity/adam": {"W_gate", "W_up", "embed", "ln"},
+    "moe_granularity/adam": {"W_gate", "W_up"},
     "moe_granularity/sgd": {"W_gate", "W_up"},
     "moe_granularity/muon": {"W_gate", "W_up", "W_router"},
     # R reads a = W^T c, c fixed-size: R's gradient reaches c only through finitely many sums, so a's change carries no

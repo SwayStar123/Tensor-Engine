@@ -9789,7 +9789,7 @@
   "moe_granularity/adam": {
    "engine": {
     "issues": [
-     "W_router's init is held at n^-1, the product of its per-axis rules (W_router: every sigma over (experts, granularity, width): held, its coupling is returned from a certified atlas only (sampled-on-budget: budget exhausted after 512 work units)): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"
+     "W_router's init is held at n^-1, the product of its per-axis rules (W_router: every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"
     ],
     "params": {
      "W_down": [
@@ -9818,11 +9818,11 @@
      ],
      "embed": [
       "1",
-      "max(granularity^(-1/2), n^(-1/2))"
+      "1"
      ],
      "ln": [
       "1",
-      "max(granularity^(-1/2), n^(-1/2))"
+      "1"
      ],
      "ln_f": [
       "1",
@@ -9834,38 +9834,16 @@
      ]
     },
     "uses": {
-     "W_gate": {
-      "fan_in": "n",
-      "fan_out": "granularity^-1 n",
-      "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
-      "input": "ln",
-      "input_delta": "max(granularity^(-1/2), n^(-1/2))",
-      "mu": "n^-1",
-      "output_delta": "1",
-      "param": "W_gate",
-      "sigma": "n^(-1/2)"
-     },
      "W_router": {
       "fan_in": "n",
       "fan_out": "experts granularity",
       "grad": "experts^(-1/2) granularity^-1",
       "input": "ln",
-      "input_delta": "max(granularity^(-1/2), n^(-1/2))",
+      "input_delta": "1",
       "mu": "n^-1",
       "output_delta": "1",
       "param": "W_router",
       "sigma": "n^-1"
-     },
-     "W_up": {
-      "fan_in": "n",
-      "fan_out": "granularity^-1 n",
-      "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
-      "input": "ln",
-      "input_delta": "max(granularity^(-1/2), n^(-1/2))",
-      "mu": "n^-1",
-      "output_delta": "1",
-      "param": "W_up",
-      "sigma": "n^(-1/2)"
      },
      "unembed": {
       "fan_in": "n",
@@ -9893,7 +9871,7 @@
       "granularity^(1/2) n^(-1/2)"
      ],
      "W_gate": [
-      "granularity^(-1/4) n^(-1/2)",
+      "n^(-1/2)",
       "granularity^(-1/2) n^(-1/2)"
      ],
      "W_router": [
@@ -9909,7 +9887,7 @@
       "n^(-1/2)"
      ],
      "W_up": [
-      "granularity^(-1/4) n^(-1/2)",
+      "n^(-1/2)",
       "granularity^(-1/2) n^(-1/2)"
      ],
      "embed": [
@@ -9930,17 +9908,6 @@
      ]
     },
     "uses": {
-     "W_gate": {
-      "fan_in": "n",
-      "fan_out": "granularity^-1 n",
-      "grad": "experts^(-1/2) n^-1",
-      "input": "ln",
-      "input_delta": "1",
-      "mu": "granularity^(-1/2) n^(-1/2)",
-      "output_delta": "1",
-      "param": "W_gate",
-      "sigma": "granularity^(-1/4) n^(-1/2)"
-     },
      "W_router": {
       "fan_in": "n",
       "fan_out": "experts granularity",
@@ -9951,17 +9918,6 @@
       "output_delta": "1",
       "param": "W_router",
       "sigma": "n^-1"
-     },
-     "W_up": {
-      "fan_in": "n",
-      "fan_out": "granularity^-1 n",
-      "grad": "experts^(-1/2) n^-1",
-      "input": "ln",
-      "input_delta": "1",
-      "mu": "granularity^(-1/2) n^(-1/2)",
-      "output_delta": "1",
-      "param": "W_up",
-      "sigma": "granularity^(-1/4) n^(-1/2)"
      },
      "unembed": {
       "fan_in": "n",
@@ -9988,7 +9944,7 @@
       "granularity n^-1"
      ],
      "W_gate": [
-      "granularity^(-1/4) n^(-1/2)",
+      "n^(-1/2)",
       "n^-1"
      ],
      "W_router": [
@@ -10004,7 +9960,7 @@
       "n^-1"
      ],
      "W_up": [
-      "granularity^(-1/4) n^(-1/2)",
+      "n^(-1/2)",
       "n^-1"
      ],
      "embed": [
@@ -10025,17 +9981,6 @@
      ]
     },
     "uses": {
-     "W_gate": {
-      "fan_in": "n",
-      "fan_out": "granularity^-1 n",
-      "grad": "experts^(-1/2) n^-1",
-      "input": "ln",
-      "input_delta": "1",
-      "mu": "n^-1",
-      "output_delta": "1",
-      "param": "W_gate",
-      "sigma": "granularity^(-1/4) n^(-1/2)"
-     },
      "W_router": {
       "fan_in": "n",
       "fan_out": "experts granularity",
@@ -10046,17 +9991,6 @@
       "output_delta": "1",
       "param": "W_router",
       "sigma": "n^-1"
-     },
-     "W_up": {
-      "fan_in": "n",
-      "fan_out": "granularity^-1 n",
-      "grad": "experts^(-1/2) n^-1",
-      "input": "ln",
-      "input_delta": "1",
-      "mu": "n^-1",
-      "output_delta": "1",
-      "param": "W_up",
-      "sigma": "granularity^(-1/4) n^(-1/2)"
      },
      "unembed": {
       "fan_in": "n",
