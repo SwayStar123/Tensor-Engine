@@ -1,0 +1,383 @@
+**Proved.** Under joint iid Gaussian initialization, positive widths, bounded aspect ratio, fixed \(\epsilon>0\), bounded fan-in-normalized block scales, and \(\sup_{N\ge1}L(N)\,\mathrm{kres}(N)^2<\infty\), the Gaussian pre-norm stack satisfies `PNInitHolder M Lb E` for **every** event family `E`. The witness depends only on the initial block matrices. It satisfies the spatial inequalities at every draw, and its unconditional twelfth moment is bounded uniformly in width and depth.
+
+**Proved.** Two estimates give the result. First, the repository’s `Programs.stein_stdPi` gives B1 with the stated constant for every real \(p\ge2\). Second, a deterministic ball-average lemma converts B3 into B4. With normalized volume and a pair integral localized to distances at most three, the spatial cost is \(R^{n/p}\). If \(C_6\) is the common constant in (6) on the padded grid, the construction below gives
+\[
+                    \mathbb E(1+K)^{12}\le (1+64C_6)^{12}
+                    \qquad\text{at }p=33n .
+\]
+
+**Proved — status and notation.** These are paper proofs and proposed Lean statements. I read `origin/cl-hdepth-gauss` at `69b03f2`, checked declaration names against the pinned Mathlib source, and ran only the small NumPy quadrature reported below. The proposed declarations have not been elaborated. In the signatures, usual section variables and namespace opens are shared across snippets. `V n := Fin n → ℝ`, \(|x|_n:=\texttt{rmsSN n x}\), and \(S(x):=\sum_i x_i^2\). The default Lean norm on `V n` is the sup norm. Use `rmsSN` or the displayed sum wherever the mathematical argument uses the Euclidean or RMS norm.
+
+## 1. The branch contract
+
+**Proved — exact declaration.** With `[∀ N, MeasureSpace (Ω N)]` and `[∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]`, the branch says
+
+```lean
+def PNInitHolder (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ)
+    (E : ∀ N, Set (Ω N)) : Prop :=
+  ∃ K : ∀ N, Ω N → ℝ,
+    (∀ N ω, 0 ≤ K N ω) ∧
+    (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, M.InitHolder Lb N ω (K N ω)) ∧
+    (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => (1 + K N ω) ^ 12)) ∧
+    UB (fun N => ∫ ω, (1 + K N ω) ^ 12) 0
+```
+
+Here `M.InitHolder Lb N ω K` unfolds to
+
+```lean
+Sewing.DyadicHolder (rmsSN (n N)) (M.Fpad (Lb N) N ω)
+  (Nat.clog 2 (Lb N)) K
+```
+
+For level `s` and index `k`, the branch interval starts at `k * 2^s`, has `2^s` steps, and has normalized length `Sewing.hl r s = 2^s / 2^r`. Its displacement is `Sewing.flow F (k * 2^s) (2^s) x - x`. The quantifier `∀ ω ∈ E N` and the absence of an indicator in the moment are both material. [Branch declaration](https://github.com/SwayStar123/Tensor-Engine/blob/69b03f2bd1dd42cc4553ed0fa10a238f62db2860/formal/TensorEngine/Proofs/TrainedDeep/Flow.lean#L407) · [Exact two spatial inequalities](https://github.com/SwayStar123/Tensor-Engine/blob/69b03f2bd1dd42cc4553ed0fa10a238f62db2860/formal/TensorEngine/Proofs/TrainedDeep/Sewing.lean#L32)
+
+## 2. B1 — the isotropic Gaussian shift
+
+**Proved — all real exponents.** A convenient signature uses the sum of squares directly.
+
+```lean
+abbrev V (n : ℕ) := Fin n → ℝ
+
+def sqLen {n : ℕ} (x : V n) : ℝ := ∑ i, x i ^ 2
+
+theorem gaussian_shift_rpow {n : ℕ} (hn : 0 < n)
+    (z : V n) {σ p : ℝ} (hσ : 0 ≤ σ) (hp : 2 ≤ p) :
+    let f := fun g : V n => sqLen (z + σ • g) ^ (p / 2)
+    Integrable f (TensorEngine.Programs.stdPi n) ∧
+      (∫ g, f g ∂TensorEngine.Programs.stdPi n) ^ (2 / p)
+        ≤ sqLen z + σ ^ 2 * ((n : ℝ) + p - 2)
+```
+
+**Proved — proof steps.** Put \(q=p/2\). Fix \(e>0\), use a real scalar parameter \(a\), and write
+\[
+ Y_i=z_i+a g_i,\qquad T=e+\sum_iY_i^2,\qquad M(a)=\mathbb E T^q .
+\]
+
+1. **Differentiate in the scalar amplitude.** Finite-sum differentiation gives
+   \[
+   M'(a)=p\sum_i\mathbb E[g_iY_iT^{q-1}].
+   \]
+   On \(|a-a_0|\le1\), the integrand and its amplitude derivative are bounded by \(C(1+\|g\|_\infty)^{\lceil p\rceil+2}\), with \(C\) allowed to depend on \(a_0,e,z,n,p\). Use `Programs.integrable_one_add_norm_pow_stdPi`, `Programs.integrable_stdPi_of_growth`, `hasDerivAt_integral_of_dominated_loc_of_deriv_le`, and `integral_finsetSum`. Positivity of \(T\) permits differentiation of every real power here. [Mathlib parametric integral](https://leanprover-community.github.io/mathlib4_docs/Mathlib/Analysis/Calculus/ParametricIntegral.html)
+
+2. **Apply the existing coordinate Stein identity.** For each `i`, take \(f_i(g)=Y_iT^{q-1}\). Its derivative in direction `Pi.single i 1` is
+   \[
+   aT^{q-1}+a(p-2)Y_i^2T^{q-2}.
+   \]
+   The polynomial-growth obligations follow from \(Y_i^2\le T\), including when \(2<p<4\). Apply `Programs.stein_stdPi i`; sum over `i`. For \(a\ge0\), this gives
+   \[
+   M'(a)\le pa(n+p-2)\,\mathbb E T^{q-1}.
+   \]
+   The coefficient \(n\) comes from summing the first term. The entire second term costs \(p-2\) because \(\sum_iY_i^2\le T\). [Repository Stein identity and its hypotheses](https://github.com/SwayStar123/Tensor-Engine/blob/69b03f2bd1dd42cc4553ed0fa10a238f62db2860/formal/TensorEngine/Proofs/Programs/Stein.lean#L231)
+
+3. **Take the root before integrating the derivative.** Jensen for \(u\mapsto u^{(q-1)/q}\) gives \(\mathbb E T^{q-1}\le M(a)^{1-1/q}\). For \(q=1\) this is equality. Use `Real.concaveOn_rpow` and `ConcaveOn.le_map_integral`, or probability-space \(L^p\) monotonicity. Since \(M(a)\ge e^q>0\),
+   \[
+                   (M^{1/q})'(a)\le 2a(n+p-2).
+   \]
+   Apply `antitoneOn_of_deriv_nonpos` on \([0,\sigma]\) to \(M(a)^{1/q}-a^2(n+p-2)\). At zero the first term is \(e+S(z)\).
+
+4. **Remove \(e\) by order.** The unregularized integrand has polynomial growth and is pointwise bounded by \(T^q\). Hence its \(1/q\) power after integration is at most \(e+S(z)+\sigma^2(n+p-2)\) for every \(e>0\). Let \(e\downarrow0\) on this scalar inequality. This avoids a limiting argument for Gaussian integrals.
+
+**Proved — cheaper even-integer implementation.** If B1 is being written solely for this producer, the following polynomial recurrence removes both real-power differentiation and Jensen. Define `evenMom z k a := ∫ g, sqLen (z + a • g) ^ k ∂Programs.stdPi n`.
+
+```lean
+theorem hasDerivAt_evenMom_succ {n : ℕ} (z : V n) (k : ℕ) (a : ℝ) :
+    HasDerivAt (evenMom z (k + 1))
+      (2 * a * ((k : ℝ) + 1) * ((n : ℝ) + 2 * k) * evenMom z k a) a
+
+theorem evenMom_le {n : ℕ} (hn : 0 < n) (z : V n)
+    {k : ℕ} (hk : 1 ≤ k) {a : ℝ} (ha : 0 ≤ a) :
+    evenMom z k a ≤ (sqLen z + a ^ 2 * ((n : ℝ) + 2 * k - 2)) ^ k
+```
+
+For the first lemma, perform steps 1–2 with integral powers, \(e=0\), and \(p=2(k+1)\). The trace calculation is now an equality. Split `k = 0` before simplifying the derivative of the constant power. Alternatively, `sqLen (z + a • g)` is a quadratic polynomial in \(a\) with integrable polynomial coefficients in \(g\), so finite expansion commutes with differentiation. For the second lemma, induct on \(k\). At the successor step set \(A=n+2k\). The induction hypothesis gives \(M_k(a)\le(S(z)+a^2A)^k\) for \(a\ge0\), with \(M_0=1\) for the first step. The recurrence bounds \(M_{k+1}'\) by the derivative of \((S(z)+a^2A)^{k+1}\). The values agree at zero. Use `antitoneOn_of_deriv_nonpos` again.
+
+**Proved — parity downstream.** Take \(p_*=2\lceil33n/2\rceil\), or just \(34n\). For the rounded choice \(33n\le p_*\le34n\). Run B2–B3 at \(p_*\), then use `eLpNorm_le_eLpNorm_of_exponent_le` and `MemLp.mono_exponent` to export (6) at exactly \(33n\). This preserves the Gaussian constant at the exponent at which B1 was applied.
+
+**Numerical — check of B1.** I used 14-point Gauss–Hermite quadrature per coordinate, standard-normal weights, and \(z=(\|z\|,0,\dots,0)\). All integrands in the table are polynomials within the quadrature’s degree of exactness. Entries are rounded.
+
+| \(n\) | \(p\) | \(\|z\|\) | \(\sigma\) | \((\mathbb E\|z+\sigma g\|^p)^{2/p}\) | B1 right side |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 2 | 1.5 | 0.7 | 2.740000 | 2.740000 |
+| 2 | 4 | 2 | 0.5 | 4.949747 | 5.000000 |
+| 3 | 8 | 0 | 1 | 5.544443 | 9.000000 |
+| 3 | 12 | 5 | 0.8 | 32.576568 | 33.320000 |
+| 1 | 10 | 100 | 1 | 10008.996405 | 10009.000000 |
+
+## 3. B0 and B2 — integrate the fresh matrix first
+
+**Proved — joint law.** Generalize the index already used by `TrainedDeep.Witness.Idx`. The existing `Trained.Witness.gaussPi` is the desired product measure.
+
+```lean
+abbrev Entry (d n m o L : ℕ) :=
+  (Fin n × Fin d) ⊕
+  (Fin L × Fin m × Fin n) ⊕
+  (Fin L × Fin n × Fin m) ⊕
+  (Fin o × Fin n)
+
+def JointStd {I Ω : Type} [Fintype I] [MeasurableSpace Ω]
+    (μ : Measure Ω) (Z : Ω → I → ℝ) : Prop :=
+  Measurable Z ∧ HasLaw Z (TensorEngine.Rules.Trained.Witness.gaussPi I) μ
+```
+
+On the canonical space use `Z := id`; the proof is `measurable_id` and `HasLaw.id`. On the branch’s arbitrary `Ω N`, define `pack Ze Za Zb Zo N ω` by the four cases of `Entry`, with the `Fin (Lb N)` index coerced to `ℕ` for `Za` and `Zb`. Require `JointStd volume (pack Ze Za Zb Zo N)` on \(N\ge1\), together with the existing pointwise `PNIsGauss`. The latter identifies each actual `W0` with `sd * Z`. Equivalently, measurable entries, all the scalar `HasLaw` statements, and **one** `iIndepFun` on `Entry` imply `JointStd` by `iIndepFun_iff_map_fun_eq_pi_map`. The proof of `PNInitHolder` uses only the block marginal. The full definition also supplies the requested independence from embedding and readout. [Existing flat product construction](https://github.com/SwayStar123/Tensor-Engine/blob/69b03f2bd1dd42cc4553ed0fa10a238f62db2860/formal/TensorEngine/Proofs/TrainedDeep/Witness1.lean) · [Existing `PNIsGauss`](https://github.com/SwayStar123/Tensor-Engine/blob/69b03f2bd1dd42cc4553ed0fa10a238f62db2860/formal/TensorEngine/Proofs/TrainedDeep/Gauss.lean#L25)
+
+**Proved — necessity of a joint hypothesis.** Width one gives a counterexample to deriving this result from per-matrix Gaussian laws alone. Take \(L=2^r\), \(c=L^{-1/2}\), \(\epsilon=1\), and reuse the same two independent standard Gaussians \(A,B\) at every layer. On \(1\le A,B\le2\), starting at \(x=1\), every residual increment is at least \(c/\sqrt2\). The root interval therefore has \(D(1)\ge\sqrt{L/2}\). This event, intersected with the independent embedding and readout operator events, has fixed positive probability and lies in `PNEvent`. The value inequality forces \(\mathbb E(1+K)^{12}\gtrsim L^6\). Independent blocks, or the abstract moment hypothesis in §4 below, give the uniform replacement.
+
+**Proved — reusable B2 statement.** Write `GM n m := Fin n × Fin m → ℝ`, `γM n m := gaussPi (Fin n × Fin m)`, and
+\[
+ (\texttt{act}\ G\ b)_i=\frac{\sum_jG_{ij}b_j}{\sqrt m}.
+\]
+Use natural \(p\) in the following interfaces. As section variables take `[MeasurableSpace P]`, `(μ : Measure P)`, and `[IsProbabilityMeasure μ]`.
+
+```lean
+theorem add_fresh_rows {n m p : ℕ} (hn : 0 < n) (hm : 0 < m)
+    (hp : 2 ≤ p) (c : ℝ) (z : P → V n) (b : P → V m)
+    (hz : Measurable z) (hb : Measurable b)
+    (hzp : MemLp (fun u => rmsSN n (z u)) p μ)
+    (hbp : MemLp (fun u => rmsSN m (b u)) p μ) :
+    let ν := μ.prod (γM n m)
+    let Y := fun u : P × GM n m =>
+      rmsSN n (z u.1 + c • act u.2 (b u.1))
+    MemLp Y p ν ∧
+      lpNorm Y p ν ^ 2 ≤
+        lpNorm (fun u => rmsSN n (z u)) p μ ^ 2 +
+        c ^ 2 * (1 + ((p : ℝ) - 2) / n) *
+          lpNorm (fun u => rmsSN m (b u)) p μ ^ 2
+```
+
+**Proved — proof steps.**
+
+1. For fixed \(b\), `act G b` has the law of \(|b|_m g\) with \(g\sim\texttt{stdPi n}\). A short repository route is `Blocks.map_rows_eq`. Flatten \(G\), use the matrix whose \(i\)-th row has coefficients \(b_j/\sqrt m\) on coordinates \((i,j)\) and zero elsewhere, and compare it to \(|b|_m I_n\). Both row Gram matrices are \(|b|_m^2 I_n\). Prove this by `Matrix.ext`, `Matrix.mul_apply`, and the finite sum on the matching row. This includes \(b=0\). [Repository Gaussian row comparison](https://github.com/SwayStar123/Tensor-Engine/blob/69b03f2bd1dd42cc4553ed0fa10a238f62db2860/formal/TensorEngine/Proofs/Blocks/GaussRows.lean)
+2. Freeze \(u\). Apply B1 with \(\sigma=|c||b(u)|_m\), using Gaussian sign symmetry if \(c<0\), and divide the squared norm by \(n\). With \(a_n=1+(p-2)/n\), the inner \(p\)-th moment is at most
+   \[
+                \bigl(|z(u)|_n^2+c^2a_n|b(u)|_m^2\bigr)^{p/2}.
+   \]
+3. Integrate over \(u\). The right side is integrable since the two squared terms belong to \(L^{p/2}\). Use `lintegral_prod` on nonnegative powers to establish finiteness first, or `integrable_prod_iff` followed by `integral_prod`. This proves the output `MemLp`. Apply `lpNorm_add_le` at exponent \(p/2\) to the two squared terms. The identity \(\|v^2\|_{p/2}=\|v\|_p^2\) for real nonnegative \(v\) follows by `lpNorm_eq_integral_norm_rpow_toReal` and `Real.rpow_mul`. Returning `MemLp` matters because Mathlib’s real `lpNorm` alone does not assert finiteness. [Mathlib product integration](https://leanprover-community.github.io/mathlib4_docs/Mathlib/MeasureTheory/Integral/Prod.html)
+4. On a product initialization, take `P` to contain the past **and the current \(A_l\)** when integrating \(B_l\). In the bound for the hidden vector, integrate \(A_l\) against the past alone. `measurePreserving_piEquivPiSubtypeProd` splits a finite coordinate product by a predicate. `measurePreserving_piCongrLeft` reindexes the fresh entries. Unused future coordinates integrate to one. On an arbitrary space, `IndepFun.map_prod_eq_prod_map_map` for the joint past and fresh matrix, followed by `integral_map`, gives the identical calculation. The branch also has `Trained.Witness.indep_of_depends_on` for disjoint finite coordinate sets. Thus an explicit product removes the conditional-expectation and filtration work; the remaining dependency proof is the elementary recursion that the state before \(l\) reads only earlier blocks.
+
+**Proved — one-layer constants and differences.** Suppose the effective matrices equal \(a_lG^A/\sqrt n\) and \(b_lG^B/\sqrt m\), with \(|a_l|\le a,\ |b_l|\le b\). Put
+\[
+ Q=a^2 b^2\bigl(1+(p-2)/m\bigr)\bigl(1+(p-2)/n\bigr),
+ \qquad J=2/\sqrt\epsilon.
+\]
+Let \(U_l(x)=B_l\operatorname{ReLU}(A_lN(x))\). For any jointly past-measurable \(Z,X,Y\) with the relevant finite \(p\)-moments, B2 gives
+\[
+\begin{aligned}
+ \big\||Z+cU_l(X)|_n\big\|_p^2
+ &\le \big\||Z|_n\big\|_p^2+c^2Q,\\
+ \big\||Z+c(U_l(X)-U_l(Y))|_n\big\|_p^2
+ &\le \big\||Z|_n\big\|_p^2+c^2QJ^2\big\||X-Y|_n\big\|_p^2 .
+\end{aligned}
+\]
+Apply `add_fresh_rows` to \(B_l\) in both lines. In the first, use `ms_relu_le`, the zero-shift row estimate for \(A_l\), and `ms_rmsnorm_le`. In the second, use `ms_relu_change` with the **same \(A_l\)** on both inputs, the zero-shift row estimate on \(N(X)-N(Y)\), and `ms_rmsnorm_change`. The last branch lemma supplies exactly \(J^2=4/\epsilon\). Allowing arbitrary adapted \(Z\) is what lets B3 start an accumulated displacement at zero. [Executed activation bounds](https://github.com/SwayStar123/Tensor-Engine/blob/69b03f2bd1dd42cc4553ed0fa10a238f62db2860/formal/TensorEngine/Proofs/TrainedDeep/Basic.lean) · [RMS difference bound](https://github.com/SwayStar123/Tensor-Engine/blob/69b03f2bd1dd42cc4553ed0fa10a238f62db2860/formal/TensorEngine/Proofs/TrainedDeep/BasicClaims.lean#L17)
+
+## 4. B3 — the interface between the two leads
+
+**Proved — shared Lean interface.** Use a scalar moment bound and the existing flow recursion.
+
+```lean
+def PBound {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    (p : ℕ) (f : Ω → ℝ) (C : ℝ) : Prop :=
+  MemLp f p μ ∧ lpNorm f p μ ≤ C
+
+def disp {Ω : Type*} {n : ℕ} (F : Ω → ℕ → V n → V n)
+    (s k : ℕ) (ω : Ω) (x : V n) : V n :=
+  Sewing.flow (F ω) (k * 2^s) (2^s) x - x
+
+def DyMom {Ω : Type*} [MeasurableSpace Ω] {n : ℕ}
+    (μ : Measure Ω) (F : Ω → ℕ → V n → V n)
+    (r p : ℕ) (C : ℝ) : Prop :=
+  ∀ s k : ℕ, (k + 1) * 2^s ≤ 2^r → ∀ x y : V n,
+    PBound μ p (fun ω => rmsSN n (disp F s k ω x))
+      (C * Real.sqrt (Sewing.hl r s)) ∧
+    PBound μ p (fun ω => rmsSN n (disp F s k ω x - disp F s k ω y))
+      (C * Real.sqrt (Sewing.hl r s) * min 1 (rmsSN n (x - y)))
+```
+
+**Proved — producer statement.** In the next two signatures, `joint` abbreviates `∀ N : ℝ, 1 ≤ N → JointStd volume (pack Ze Za Zb Zo N)`. `ScaleBudget M Lb` means \(0<\texttt{M.eps}\) and there exists a single \(B\ge1\) such that, on \(N\ge1\), \(n,m,L>0\), \(n/m,m/n\le B\), \(L\,\mathrm{kres}^2\le B\), and for every used block
+\[
+ n\,(\mathrm{Wa.kf}\,\mathrm{Wa.sd})^2\le B,\qquad
+ m\,(\mathrm{Wb.kf}\,\mathrm{Wb.sd})^2\le B .
+\]
+These are the effective fan-in scales. Bounds on `kf * sd` alone, without the fan-in factors, would give different row variances.
+
+```lean
+theorem padded_gaussian_moments
+    (hg : PNIsGauss M Lb Ze Za Zb Zo) (hj : joint Ze Za Zb Zo)
+    (hs : ScaleBudget M Lb) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ N : ℝ, 1 ≤ N →
+      DyMom volume (fun ω => M.Fpad (Lb N) N ω)
+        (Nat.clog 2 (Lb N)) (33 * n N) C
+```
+
+**Proved — induction.** Fix \(N\), a deterministic starting time and deterministic \(x,y\). Use identical fresh matrices for the two trajectories. Write \(X_i,Y_i\) for their states after \(i\) steps, \(t_i=\||X_i-Y_i|_n\|_p\), \(c=\mathrm{kres}(N)\), and \(B_c=\sup_N Lc^2\).
+
+1. Apply the difference step with \(Z=X_i-Y_i\). It gives \(t_{i+1}^2\le(1+c^2QJ^2)t_i^2\). Induction and \(1+u\le e^u\) give \(t_i^2\le e^{B_cQJ^2}|x-y|_n^2\). Use `Real.add_one_le_exp` and `Real.exp_nat_mul`. `Sewing.flow` unfolds in exactly this forward order.
+2. For the value use \(Z=X_i-x\), initially zero. Each used step adds at most \(c^2Q\) to the squared \(L^p\) bound. For the difference of displacements use \(Z=(X_i-x)-(Y_i-y)\), also initially zero. Each used step adds at most \(c^2QJ^2e^{B_cQJ^2}|x-y|_n^2\). This separate induction supplies the factor \(\sqrt h\) in the **difference** estimate.
+3. For \(|x-y|_n\ge1\), apply `lpNorm_sub_le` to the two displacement values. This replaces the spatial factor by \(2\). Combining the two bounds gives the `min 1` in `DyMom`, after enlarging the common constant.
+4. Put \(T=2^{\lceil\log_2L\rceil}\). For \(L\ge1\), \(L\le T\le2L\), so an interval of \(d\) padded steps has \(c^2\#\{\text{used steps}\}\le2B_c\,d/T\). Identity steps preserve all induction bounds. The proof of `PNNet.prefix_pt` already uses `Nat.le_pow_clog` and `Nat.pow_pred_clog_lt_self` for these inequalities. One possible constant is
+   \[
+   C_6=\sqrt{2B_cQ}\,\max\{2,\ J e^{B_cQJ^2/2}\},
+   \]
+   taking a uniform upper bound for \(Q\). Such a bound exists since \(p/n=33\) and \(p/m\) is bounded. Under the even-only proof use the upper bound for \(p_*/n\le34\). If a generic producer permits \(L=0\), all padded displacements are zero in that case.
+
+## 5. B4 — a deterministic ball-average inequality
+
+**Proved — deterministic statement.** Use Euclidean coordinates \(J_n x=(1/\sqrt n)\,\texttt{WithLp.toLp 2 x}\). For \(n>0\) this is a linear bijection with \(\|J_n x\|=|x|_n\), by `EuclideanSpace.norm_eq` and `Ops.meanSquare_eq`. Thus the following single lemma applies to RMS balls with exactly the same constants.
+
+Let \(B_R=\overline B(0,R)\), \(R\ge1\), and let \(\nu_R\) be normalized Lebesgue measure on \(B_R\). For a map \(f\) continuous on this ball define
+\[
+ q_f(u,v)=\mathbf1_{\{\|u-v\|\le3\}}\frac{\|f(u)-f(v)\|}{\|u-v\|},
+ \qquad q_f(u,u)=0,
+\]
+\[
+ H_R(f)^p=
+ \int\|f(u)\|^p\,d\nu_R(u)
+ + (R/3)^n\iint q_f(u,v)^p\,d\nu_R(u)d\nu_R(v).
+\]
+Assume the second integral is finite. The first is finite by continuity and compactness. For \(p\ge33n,\ n\ge1\), every \(x,y\in B_R\) satisfies
+\[
+ \|f(x)\|\le32R^{n/p}H_R(f),\qquad
+ \|f(x)-f(y)\|\le32R^{n/p}H_R(f)\|x-y\|^{3/4}.
+\]
+
+```lean
+abbrev U (n : ℕ) := EuclideanSpace ℝ (Fin n)
+
+noncomputable def ballLaw (n : ℕ) (R : ℝ) : Measure (U n) :=
+  let B := Metric.closedBall (0 : U n) R
+  (volume B)⁻¹ • volume.restrict B
+
+noncomputable def localSlope {n : ℕ} (f : U n → U n) (w : U n × U n) : ℝ :=
+  if ‖w.1 - w.2‖ ≤ 3 then ‖f w.1 - f w.2‖ / ‖w.1 - w.2‖ else 0
+
+noncomputable def ballEnergy {n : ℕ} (p : ℕ) (R : ℝ) (f : U n → U n) : ℝ :=
+  let ν := ballLaw n R
+  ((∫ u, ‖f u‖ ^ p ∂ν) +
+    (R / 3) ^ n * ∫ w, localSlope f w ^ p ∂(ν.prod ν)) ^ (1 / (p : ℝ))
+
+theorem holder_on_ball {n p : ℕ} (hn : 0 < n) (hp : 33 * n ≤ p)
+    {R : ℝ} (hR : 1 ≤ R) (f : U n → U n)
+    (hf : ContinuousOn f (Metric.closedBall 0 R))
+    (hq : Integrable (fun w => localSlope f w ^ p)
+      ((ballLaw n R).prod (ballLaw n R))) :
+    ∀ x ∈ Metric.closedBall 0 R, ∀ y ∈ Metric.closedBall 0 R,
+      let A := 32 * R ^ ((n : ℝ) / p) * ballEnergy p R f
+      ‖f x‖ ≤ A ∧ ‖f x - f y‖ ≤ A * ‖x - y‖ ^ (3 / 4 : ℝ)
+```
+
+**Proved — formalization steps.**
+
+1. **Ball masses, including boundary centers.** Write \(P_x(t)=B_R\cap\overline B(x,t)\). For \(x\in B_R,\ 0<t\le1\),
+   \[
+             \nu_R(P_x(t))\ge(t/(2R))^n .
+   \]
+   The closed ball of radius \(t/2\) about \((1-t/(2R))x\) is contained in both balls. Prove the two containments by `norm_add_le`, `norm_smul`, and \(\|x\|\le R\). Conversely, for every \(u\), \(\nu_R(\overline B(u,3))\le(3/R)^n\), by dropping the intersection with \(B_R\). Use `Measure.restrict_apply`, `measure_mono`, and `Measure.addHaar_closedBall'` for both bounds. The unit-ball volume cancels exactly. [Mathlib Haar ball formulas](https://leanprover-community.github.io/mathlib4_docs/Mathlib/MeasureTheory/Measure/Lebesgue/EqHaar.html)
+
+2. **Compare two averages.** Let \(A_x(t)\) be the mean of \(f\) under the normalized restriction to \(P_x(t)\). If \(P,P'\) have masses \(m,m'>0\) and cross-distances at most \(b\le3\), then
+   \[
+   \|\operatorname{avg}_P f-\operatorname{avg}_{P'} f\|
+       \le b(mm')^{-1/p}\,\|q_f\|_{L^p(\nu_R\otimes\nu_R)} .
+   \]
+   Express the difference as the product average of \(f(u)-f(v)\). Use `integral_prod`, `norm_integral_le_integral_norm`, and \(L^1\le L^p\) under the normalized product probability. Expanding its density gives \((mm')^{-1/p}\). This proof uses the same finite integral for all centers.
+
+3. **Pass from averages to every point.** Put \(a=n/p,\ \theta=1-2a\). Successive patches at \(x\), of radii \(t,t/2\), have cross-distances at most \(2t\). The first two steps and the definition of \(H_R\) give
+   \[
+          \|A_x(t)-A_x(t/2)\|
+              \le 2\,24^a R^a t^\theta H_R(f).
+   \]
+   For radii \(t2^{-j}\), the averages converge to \(f(x)\): their difference from \(f(x)\) is bounded by the oscillation on \(P_x(t2^{-j})\), which tends to zero by `ContinuousOn` at \(x\). This applies at boundary points as well. Telescope finite sums, use `tsum_geometric_of_lt_one`, and pass to the limit to get
+   \[
+         \|f(x)-A_x(t)\|\le T_a R^a t^\theta H_R(f),\qquad
+         T_a=\frac{2\,24^a}{1-2^{-\theta}} .
+   \]
+   No exceptional set of spatial points enters this argument.
+
+4. **Obtain the value and the two-point estimate.** Hölder on \(P_x(1)\) gives \(\|A_x(1)\|\le(2R)^aH_R(f)\). For \(d=\|x-y\|\in(0,1]\), compare \(A_x(d)\) and \(A_y(d)\). Their cross-distances are at most \(3d\); step 2 costs at most \(3\,12^aR^a d^\theta H_R(f)\). Add the two endpoint costs. For \(d>1\), twice the value bound suffices; \(d=0\) is immediate. Since \(a\le1/33\), \(\theta\ge3/4\), and
+   \[
+            \max\{2(2^a+T_a),\,2T_a+3\,12^a\}<32 .
+   \]
+   These numerical inequalities can be weakened to \(24^a,12^a,2^a\le2\) and \(1-2^{-\theta}>1/3\) for the Lean proof.
+
+**Proved — role of the value term.** Increment energy alone cannot bound the first clause of `DyadicHolder`: an arbitrarily large constant map has zero increment energy. The displayed lemma uses exactly the value moment already supplied by B3. The localization to distance three is also useful: under \(\nu_R\otimes\nu_R\), such pairs have mass at most \((3/R)^n\). This pays for the prefactor in the energy and reduces the radius cost from the two unrestricted patch factors to \(R^{n/p}\).
+
+## 6. B4 — time, radii, measurability, and the twelfth moment
+
+**Proved — one-width producer.** In this signature `DrawRegular F r` means that for each valid `s,k`, `(ω,x) ↦ disp F s k ω x` is jointly measurable and that for every draw its spatial map is globally bounded and Lipschitz in the RMS norm. The two pathwise bounds can depend arbitrarily on the draw and interval.
+
+```lean
+theorem dyadicHolder_of_moments {Ω : Type*} [MeasurableSpace Ω]
+    (μ : Measure Ω) [IsProbabilityMeasure μ] {n r p : ℕ}
+    (hn : 0 < n) (hp : 33 * n ≤ p) (F : Ω → ℕ → V n → V n)
+    {C : ℝ} (hC : 0 ≤ C) (hreg : DrawRegular F r)
+    (hm : DyMom μ F r p C) :
+    ∃ K : Ω → ℝ, Measurable K ∧ (∀ ω, 0 ≤ K ω) ∧
+      (∀ ω, Sewing.DyadicHolder (rmsSN n) (F ω) r (K ω)) ∧
+      PBound μ p K (64 * C)
+```
+
+**Proved — construction and constants.** Set \(\delta=1/16,\ \beta=3/8,\ a=n/p\). For each valid interval \(I\) write \(h_I\) for its normalized length and \(D_I\) for its displacement in RMS-isometric coordinates. Set \(R_j=2^j\).
+
+1. **Moment of a single energy.** Tonelli and B3 give
+   \[
+                \mathbb E H_R(D_I)^p\le 2 C^p h_I^{p/2}.
+   \]
+   For values, integrate the fixed-\(u\) estimate against the probability \(\nu_R\). For increments, the fixed-\((u,v)\) estimate divided by \(\|u-v\|\) costs at most \(C\sqrt{h_I}\); on the diagonal the quotient is zero. Integrate only over distances at most three. Step 1 of the ball lemma bounds that mass by \((3/R)^n\), which cancels \((R/3)^n\).
+
+2. **Define one countable supremum.** Take
+   \[
+   W=\sup_{I,j} h_I^{-\beta}R_j^{-(\delta-a)}H_{R_j}(D_I),
+   \qquad K=32\,2^\delta W .
+   \]
+   For Lean, index time by `t : Fin (r+1)` and `k : Fin (2^t.val)` with branch level `s = r - t.val`. Thus the time maximum is finite and the radius supremum is countable. Joint measurability gives measurable energies, using `Measurable.lintegral_prod_right` on nonnegative integrands and `ENNReal.toReal` after finiteness. `Measurable.iSup` in `ℝ≥0∞` gives measurable \(W\).
+   
+   To obtain a real \(W\) **on every draw**, fix \(I,\omega\) and let \(b,\ell\) bound the displacement and its Lipschitz constant. The same pair-mass calculation gives \(H_R^p\le b^p+\ell^p\) for every \(R\ge1\). There are finitely many intervals and \(\delta>a\), so the supremum is finite on this draw. This addresses the branch’s pointwise event quantifier directly.
+
+3. **Pay for time and radii.** Bound the \(p\)-th power of the supremum by the sum of \(p\)-th powers. There are \(2^t\) intervals with \(h_I=2^{-t}\). By `lintegral_tsum` and the single-energy bound,
+   \[
+   \mathbb EW^p
+      \le 2C^p
+        \left(\sum_{t=0}^r 2^{-t(p/8-1)}\right)
+        \left(\sum_{j=0}^\infty 2^{-j(p/16-n)}\right).
+   \]
+   At \(p=33n\), the time exponent is \(33n/8-1\ge25/8\), and the radius exponent is \(17n/16\ge17/16\). Each sum is at most two. Consequently \(\|W\|_p\le8^{1/p}C\), and \(32\,2^{1/16}8^{1/p}\le64\). This proves the claimed dimension- and depth-uniform bound.
+
+4. **Recover exactly the branch weights.** For the value inequality choose the smallest dyadic \(R\ge\max(1,|x|_n)\). For the difference choose the smallest dyadic \(R\ge\max(1,|x|_n,|y|_n)\). The ball lemma costs \(32R^aH_R\le32W h_I^\beta R^\delta\). In the first choice \(R\le2(1+|x|_n)\); in the second \(R\le2(1+|x|_n+|y|_n)\). This explains the \(2^\delta\) in \(K\) and gives both clauses of `Sewing.DyadicHolder`, including all large separations.
+
+5. **Verify `DrawRegular` for the actual net.** For fixed matrices the map \(u_l(x)=cB_l\operatorname{ReLU}(A_lN(x))\) is bounded globally because \(|N(x)|_n\le1\), and is globally Lipschitz because \(J<\infty\). For a composition starting at \(x\), its displacement is the sum of these bounded \(u_l\) evaluated along the trajectory. Its Lipschitz constant is at most \(1+\prod_l(1+\operatorname{Lip}u_l)\). Both bounds are finite for every matrix draw. Neither enters the moment estimate. Joint measurability follows by induction on `Sewing.flow`, using `cont_linear`, `cont_rmsnorm`, `cont_reluV`, and measurable evaluation of the Gaussian coordinates. Identity padding preserves each property. [Branch continuity lemmas](https://github.com/SwayStar123/Tensor-Engine/blob/69b03f2bd1dd42cc4553ed0fa10a238f62db2860/formal/TensorEngine/Proofs/TrainedDeep/Meas.lean)
+
+6. **Package over widths.** On \(N\ge1\), take the explicit \(K\) above with \(p=33n(N)\); set \(K=0\) below the ray. There is no joint measurability requirement in \(N\). Probability-space moment monotonicity and Minkowski give
+   \[
+        \|1+K\|_{12}\le1+\|K\|_{12}\le1+\|K\|_p\le1+64C_6 .
+   \]
+   Use `MemLp.mono_exponent`, `eLpNorm_le_eLpNorm_of_exponent_le`, `lpNorm_add_le`, and `MemLp.integrable_norm_pow`. Nonnegativity turns the absolute twelfth power into the branch integrand. Unfold `UB` and use the witness \((1+64C_6)^{12}\), simplifying `Real.rpow_zero`. If working first on canonical coordinates, pull the explicit \(K\) back with `HasLaw.integrable_comp` and `HasLaw.integral_comp`. The pointwise equalities in `PNIsGauss` identify the canonical flow with `M.Fpad` for every draw.
+
+**Proved — final producer and consumer.** With the abbreviations of §4, the resulting declaration is
+
+```lean
+theorem pnInitHolder_of_joint_gauss
+    (hg : PNIsGauss M Lb Ze Za Zb Zo) (hj : joint Ze Za Zb Zo)
+    (hs : ScaleBudget M Lb) (E : ∀ N, Set (Ω N)) :
+    PNInitHolder M Lb E
+```
+
+For a `PNBase0` at the half-depth scales, extract `ScaleBudget` from `pos`, `hn`, `hm`, `hL`, `blkA`, `blkB`, `kA`, `kB`, `sA`, `sB`, `kres`, and `heps`. The upper and lower `SizeTheta` constants give the two aspect bounds; multiplying width by the squared block scale cancels its width exponent. `prenorm_trained_half_of` already contains the calculation for `UB (fun N => M.kres N ^ 2 * (Lb N : ℝ)) 0`. Feeding the producer to `hdepth_of_flow` gives the existing additive \(\kappa=0\) theorem. Feeding it to `prenorm_trained_half_flow` retains that theorem’s own `PNBase`, `PNMeas`, HORTH, and event-measurability hypotheses. This discharges the initialization hypothesis for the gain-free pre-norm ReLU prop channel at \(\alpha=1/2\). [Branch consumer](https://github.com/SwayStar123/Tensor-Engine/blob/69b03f2bd1dd42cc4553ed0fa10a238f62db2860/formal/TensorEngine/Proofs/TrainedDeep/Flow.lean#L537)
+
+## 7. Parallel formalization plan
+
+**Heuristic — Lean source estimates.** These are estimates for readable proof lines against the inspected branch, with either B1 implementation and without generated claim text. The two leads can start together once `PBound`, `disp`, `DyMom`, and `DrawRegular` have agreed signatures.
+
+| Owner | Declaration or unit, in dependency order | Main reuse | Estimated lines |
+|---|---|---|---:|
+| Shared interface | `PBound`, `disp`, `DyMom`, `DrawRegular` | `rmsSN`, `Sewing.flow`, `Sewing.hl` | 30–50 |
+| Lead A | `Entry`, `pack`, `JointStd`, coordinate splitting | `Trained.Witness.gaussPi`, `Witness.Idx`, `indep_of_depends_on` | 45–85 |
+| Lead A | B1 even recurrence and comparison | `Programs.stdPi`, `stein_stdPi`, Gaussian polynomial integrability | 80–150 |
+| Lead A | B1 all-real variant, if chosen in place of even B1 | same Stein lemma, parametric integral, Jensen | 130–220 |
+| Lead A | Fixed-vector row law and `add_fresh_rows` | `Blocks.map_rows_eq`, `integral_prod`, `lpNorm_add_le` | 90–160 |
+| Lead A | Two one-layer inequalities and `padded_gaussian_moments` | `ms_rmsnorm_change`, `ms_relu_change`, `PNNet.Fi`, `PNNet.Fpad` | 130–220 |
+| Lead B | Ball law, patch masses, comparison of averages | Haar ball formula, restricted measures, Hölder | 100–180 |
+| Lead B | `holder_on_ball` | patch comparison, continuity, geometric series | 100–170 |
+| Lead B | `dyadicHolder_of_moments` | `lintegral_prod`, `lintegral_tsum`, measurable supremum, `Sewing.DyadicHolder` | 110–190 |
+| Integration | RMS isometry, network `DrawRegular`, scale extraction, final producer | `EuclideanSpace.norm_eq`, `TrainedDeep.Meas`, `PNBase0`, `UB` | 75–135 |
+
+**Heuristic — implementation choice.** For the shortest route to the engine theorem, Lead A can implement even B1 and export B3 at \(33n\) by moment monotonicity. Lead B can prove the ball and dyadic lemmas for any jointly measurable family satisfying `DyMom` and `DrawRegular`, independently of Gaussian laws or network code. The integration point is `PNInitHolder`; the existing sewing proof and channel identity can be consumed as written.
