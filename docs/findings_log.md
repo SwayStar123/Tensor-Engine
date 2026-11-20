@@ -174,51 +174,11 @@ is below c.
   evaluation stays Θ(1) with every update scaled down on every axis and every other contraction read as building
   nothing: `route`'s top-k flips give an RMS change ∝ √(score change) (the margin law), and in the stream loop any
   injection's least fixed point is Θ(1); with selections held, the latent norm (gain ∝ granularity, clipped at 1)
-  clips part and whole alike, so their ratio reads 1. On a plain two-block latent stack the whole share instead comes
-  from the member seed's trained gradient (its grown bound) against the whole's W0-only backward on the joint ray n = g,
-  and the held-init pin (`solve.under_read`) then reads it whole on every ray.
-- **Executed** (`experiments/built_share_members.py`, shipped path, all parameters trained 1 / 4 / 16 steps, 3 seeds,
-  ratios 1–16; slope of r²): two-block latent stack W_gate along granularity predicted 1, measured -0.03–0.00 (Adam,
-  SGD; init g^-1/2 n^-1/2 over-read, Complete-μE: none, docs/papers/complete_mue.md L:480, L:1011-1017); stacked and
-  fused q predicted 0, measured 0.04 (Adam) / 0.01 (SGD), equal; member-private control predicted 1, measured
-  0.85–0.91; hourglass merge along outer predicted 1 (built term), measured r² - 1 0.26–0.72 (two widths), so the
-  #325 break-it's +0.68 is below the prediction this reading makes: no under-read.
-
-## 2026-11-18 — A stacked weight's built share was read over every member's rows: per member it is the own rows'
-
-`provenance.built_parts` seeded a grouped (stacked) weight's built part with the stacked backward Σ_j W_j^T g_j, while
-the coherent gain reads one member's fans; only W_j^T g_j is coherent with W_j. Now each member's own rows seed it
-(`RuleSet.member_backward`; grouped broadcast: CLT over the member's rows, its gradient's RMS over the active members,
-claims.SPARSE_RMS; checked against Lean by the rulecheck differential). The seed was already one weight's uses only.
-- **The share is a bound over a size reached.** The break-it review found the trained whole (its grown part ΔW^T g,
-  never dominant in executed runs) under-reading shares once the seed is a member's: an ff ∝ g^-2 variant derived
-  init n^-1/2 with its built term measured growing ~g^0.8. Reading part and whole both at init fixed that but
-  under-read a zero-init readout (no init gradient: "nothing built") and KDA's f_down (n^-1/4, against the TP limit).
-  Shipped: the part at its trained bound over the whole at most its W0-only backward (min with the trained one). A
-  contraction a built part passes acts on it at its own share: `NESTED_SHARE` now states that, not only for the use
-  itself. Readout shares in `mlp_with_positions`, `prenorm_attention_block` and `readout_stack` are whole now (their
-  nested premise goes; no init moves); the traced DeepSeek stack's expert shares read whole without a pin (init
-  unchanged).
-- **Executed** (`experiments/built_share_members.py`, shipped path, all parameters trained 1 / 4 / 16 steps, 3 seeds,
-  ratios 1–8). r² = |W0_j dx|² / (|W0_j|²_F |dx|² / fan_in) per member at its selected positions; null (independent
-  W) 0.99–1.03, slope 0.00 ± 0.08; r² flat in T (no build-up). Slopes (old prediction → new; measured): stacked
-  per-head q along width 0.5 → 0 (Adam 0.05, SGD 0.02; fused q 0 → 0, measures the same); positive control
-  (member-private input, the share whole) 1 → 1 (0.83–0.88; r² − 1: 1.02–1.12); latent experts' W_gate along
-  granularity, Adam 0 → 0 (0.00), SGD 0.5 → 1 (−0.01): over-read, its init g^-1/2 n^-1/2 conservative.
-- **Coefficients moved** (goldens). `projected_heads` stacked q: init n^-3/4 → n^-1/2, the fused one's (grid graphs
-  added). `moe` / `moe_unnormalized`: experts' W_gate / W_up init lose granularity^-1/4 (every optimizer); with
-  sign-like updates the embedding's and pre-norm's step is Θ(1), not max(g^-1/2, n^-1/2) (and W_down's lr on joint
-  rays in `moe_unnormalized`).
-- **Open: the hybrid demo is not fixed.** Its experts keep init g^-1/2 n^-1/2 and its KDA per-head q n^-1, though
-  measured gains are flat (`cl-hybrid-demo`). The member seed is diluted (ratio at w_down ~g^-1), but in w_gate's
-  built evaluation the stream's propagated channels stay Θ(1): every other contraction (wq, wk, …) acts on it with its
-  own whole share, and all shares stay whole. That needs the part built through both transposes (todo "Joint built
-  shares in a deep stream").
-- **Kimi K3 (cross-check, `cl-engine-vs-mup-diff`), unchanged.** Width + granularity, Adam: w_gate / w_in init
-  g^-1/2 n^-1/2, w_out g^1/2 n^-1/2, every share whole, on master and here; all four axes: unresolved at w_in /
-  w_gate (`NORMALIZED_UPDATE_OPERATOR`'s floor: the update's operator norm, not a share). w_gate / w_in's g^-1/2 is the
-  deep-stream reading above, so it stays against Complete-μE's g-free init. w_out is no contraction (its fan-in
-  shrinks with g): its g^1/2 is the CLT fan-in init, not a share.
+  clips part and whole alike, so their ratio reads 1.
+- **Ported on #353's stacked reading** (`cl-moe-338b`, #325 without its member seed): latent experts are no
+  contraction there (k ff rows ~ their fan-in), so their init is n^-1/2 (Complete-μE's) without any share; executed
+  (`experiments/built_share_members.py`, 3 seeds, ratios 1–8): latent experts' and the two-block stack's W_gate slopes
+  0.00 ± 0.04 against a prediction of 0 (Adam, SGD); hourglass merge (built term predicted 1) as #338 measured.
 
 ## 2026-11-16 — The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted
 
