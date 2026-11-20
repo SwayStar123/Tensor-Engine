@@ -258,6 +258,28 @@ theorem mq_cH_le (heps : 0 < M.eps) (hm : 0 < m N) (l : Fin L) {q : ℕ} (hq : 0
   refine (mul_le_mul' le_rfl (mq_mono fun ω => ms_rmsnorm_le _ _ heps.le (X ω))).trans ?_
   rw [mq_const hq, ENNReal.ofReal_one, mul_one]
 
+theorem linear_sub {p q' : ℕ} (k : ℝ) (W : Fin p → Fin q' → ℝ) (u v : Fin q' → ℝ) :
+    (fun i => Ops.linear k W u i - Ops.linear k W v i) = Ops.linear k W (fun j => u j - v j) :=
+  funext fun i => by simp only [Ops.linear_apply, mul_sub, Finset.sum_sub_distrib, sub_mul]
+
+/-- relu is 1-Lipschitz: the hidden change is at most the first matrix on the normalised inputs' change. -/
+theorem ms_cH_sub_le (l : Fin L) (ω : BlkIdx L (n N) (m N) → ℝ) (y y' : Fin (n N) → ℝ) :
+    ms (m N) (fun j => M.cH N ω l y j - M.cH N ω l y' j) ≤
+      ms (m N) (Ops.linear ((M.Wa l).kf N) (M.cA N ω l)
+        (fun j => Ops.rmsnorm M.eps y j - Ops.rmsnorm M.eps y' j)) := by
+  rw [← linear_sub]
+  have h := ms_relu_change (m N) (Ops.linear ((M.Wa l).kf N) (M.cA N ω l) (Ops.rmsnorm M.eps y'))
+    (fun i => Ops.linear ((M.Wa l).kf N) (M.cA N ω l) (Ops.rmsnorm M.eps y) i -
+      Ops.linear ((M.Wa l).kf N) (M.cA N ω l) (Ops.rmsnorm M.eps y') i)
+  simp only [add_sub_cancel] at h
+  exact h
+
+theorem ms_rmsnorm_sub_le {k : ℕ} {eps : ℝ} (heps : 0 < eps) (y y' : Fin k → ℝ) :
+    ms k (fun j => Ops.rmsnorm eps y j - Ops.rmsnorm eps y' j) ≤ 4 / eps * ms k (fun j => y j - y' j) := by
+  have h := ms_rmsnorm_change k eps heps y' (fun j => y j - y' j)
+  simp only [add_sub_cancel] at h
+  exact h
+
 /-- The block's hidden change costs at most (4/ε) times the inputs' difference, through the first matrix. -/
 theorem mq_cH_sub_le (heps : 0 < M.eps) (hm : 0 < m N) (l : Fin L) {q : ℕ} (hq : 0 < q)
     {X Y : (BlkIdx L (n N) (m N) → ℝ) → Fin (n N) → ℝ} (hX : Measurable X) (hY : Measurable Y)
@@ -265,29 +287,14 @@ theorem mq_cH_sub_le (heps : 0 < M.eps) (hm : 0 < m N) (l : Fin L) {q : ℕ} (hq
     mq (gaussPi _) q (fun ω => ms (m N) (fun j => M.cH N ω l (X ω) j - M.cH N ω l (Y ω) j)) ≤
       ENNReal.ofReal (2 * ((M.Wa l).kf N * (M.Wa l).sd N) ^ 2 * n N * (1 + 2 * q / m N)) *
         (ENNReal.ofReal (4 / M.eps) * mq (gaussPi _) q (fun ω => ms (n N) (fun i => X ω i - Y ω i))) := by
-  let A : (BlkIdx L (n N) (m N) → ℝ) → (Fin (n N) → ℝ) → Fin (m N) → ℝ :=
-    fun ω => Ops.linear ((M.Wa l).kf N) (M.cA N ω l)
-  let u : (BlkIdx L (n N) (m N) → ℝ) → Fin (n N) → ℝ :=
-    fun ω j => Ops.rmsnorm M.eps (X ω) j - Ops.rmsnorm M.eps (Y ω) j
-  have hlin : ∀ ω, (fun i => A ω (Ops.rmsnorm M.eps (X ω)) i - A ω (Ops.rmsnorm M.eps (Y ω)) i) = A ω (u ω) :=
-    fun ω => funext fun i => by
-      simp only [A, u, Ops.linear_apply, mul_sub, Finset.sum_sub_distrib, sub_mul]
-  have hrelu : ∀ ω, ms (m N) (fun j => M.cH N ω l (X ω) j - M.cH N ω l (Y ω) j) ≤ ms (m N) (A ω (u ω)) := fun ω => by
-    rw [← hlin ω]
-    have h := ms_relu_change (m N) (A ω (Ops.rmsnorm M.eps (Y ω)))
-      (fun i => A ω (Ops.rmsnorm M.eps (X ω)) i - A ω (Ops.rmsnorm M.eps (Y ω)) i)
-    simp only [add_sub_cancel] at h
-    exact h
-  have hu : Measurable u :=
+  have hu : Measurable fun ω j => Ops.rmsnorm M.eps (X ω) j - Ops.rmsnorm M.eps (Y ω) j :=
     ((cont_rmsnorm heps).measurable.comp hX).sub ((cont_rmsnorm heps).measurable.comp hY)
-  have hud : ReadsOnly (past L (n N) (m N) (2 * l)) u := fun ω ω' h => by
-    simp only [u, hXd ω ω' h, hYd ω ω' h]
-  have hnorm : ∀ ω, ms (n N) (u ω) ≤ 4 / M.eps * ms (n N) (fun i => X ω i - Y ω i) := fun ω => by
-    have h := ms_rmsnorm_change (n N) M.eps heps (Y ω) (fun i => X ω i - Y ω i)
-    simp only [add_sub_cancel] at h
-    exact h
-  refine (mq_mono hrelu).trans ((M.mq_hidden hm l hq hu hud).trans (mul_le_mul' le_rfl ?_))
-  exact (mq_mono hnorm).trans (le_of_eq (mq_const_mul (by positivity) hq _))
+  have hud : ReadsOnly (past L (n N) (m N) (2 * l)) fun ω j =>
+      Ops.rmsnorm M.eps (X ω) j - Ops.rmsnorm M.eps (Y ω) j := fun ω ω' h => by
+    simp only [hXd ω ω' h, hYd ω ω' h]
+  refine (mq_mono fun ω => M.ms_cH_sub_le l ω (X ω) (Y ω)).trans
+    ((M.mq_hidden hm l hq hu hud).trans (mul_le_mul' le_rfl ?_))
+  exact (mq_mono fun ω => ms_rmsnorm_sub_le heps (X ω) (Y ω)).trans (le_of_eq (mq_const_mul (by positivity) hq _))
 
 /-- **Block l's value step**: Z and X read from the earlier blocks; adding k B_l relu(A_l N(X)) costs `kap`. -/
 theorem block_step_val (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (l : Fin L) {q : ℕ} (hq : 0 < q)

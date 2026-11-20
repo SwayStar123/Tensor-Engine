@@ -7,6 +7,7 @@
    and Lipschitz (`drawRegular_Fcan`), so the chaining (`dyadicHolder_of_moments`) gives a Hölder constant K with an
    L^p bound at every draw; pulled back through the block law, it is `PNInitHolder` (`pnInitHolder_of_blockLaw`). -/
 import TensorEngine.Proofs.TrainedDeep.BallHolder
+import TensorEngine.Proofs.TrainedDeep.GainsRay
 import TensorEngine.Proofs.TrainedDeep.InitStep
 
 set_option linter.unusedSectionVars false
@@ -16,7 +17,7 @@ open scoped ENNReal
 
 namespace TensorEngine.Rules.TrainedDeep
 
-open TensorEngine.Rules Trained.Witness
+open TensorEngine.Rules Exp Trained.Witness
 
 theorem rmsSN_apply (n : ℕ) (v : Fin n → ℝ) : rmsSN n v = Real.sqrt (ms n v) := rfl
 
@@ -62,6 +63,31 @@ theorem le_ofReal_step {a b d : ℝ≥0∞} {u v c c' : ℝ} (hu : 0 ≤ u) (hv 
     a ≤ ENNReal.ofReal (u + c' * v) := by
   refine h.trans ((add_le_add hb (mul_le_mul' (ENNReal.ofReal_le_ofReal hcc) hd)).trans (le_of_eq ?_))
   rw [← ENNReal.ofReal_mul (hc.trans hcc), ← ENNReal.ofReal_add hu (mul_nonneg (hc.trans hcc) hv)]
+
+/-- A flow of maps with displacement at most β_l and Lipschitz constant λ_l has displacement at most Σ β and Lipschitz
+    constant Π λ. -/
+theorem flow_reg {n : ℕ} {F : ℕ → (Fin n → ℝ) → Fin n → ℝ} {β lam : ℕ → ℝ}
+    (hβ : ∀ l y, rmsSN n (F l y - y) ≤ β l) (hlam : ∀ l y y', rmsSN n (F l y - F l y') ≤ lam l * rmsSN n (y - y'))
+    (hlam0 : ∀ l, 0 ≤ lam l) (a : ℕ) : ∀ i,
+    (∀ x, rmsSN n (Sewing.flow F a i x - x) ≤ ∑ j ∈ range i, β (a + j)) ∧
+      ∀ x y, rmsSN n (Sewing.flow F a i x - Sewing.flow F a i y) ≤ (∏ j ∈ range i, lam (a + j)) * rmsSN n (x - y)
+  | 0 => ⟨fun x => by simp [Sewing.flow], fun x y => by simp [Sewing.flow]⟩
+  | i + 1 => by
+    obtain ⟨h1, h2⟩ := flow_reg hβ hlam hlam0 a i
+    refine ⟨fun x => ?_, fun x y => ?_⟩
+    · show rmsSN n (F (a + i) (Sewing.flow F a i x) - x) ≤ _
+      rw [Finset.sum_range_succ]
+      calc rmsSN n (F (a + i) (Sewing.flow F a i x) - x)
+          = rmsSN n ((F (a + i) (Sewing.flow F a i x) - Sewing.flow F a i x) + (Sewing.flow F a i x - x)) := by
+            rw [sub_add_sub_cancel]
+        _ ≤ β (a + i) + ∑ j ∈ range i, β (a + j) := (map_add_le_add _ _ _).trans (add_le_add (hβ _ _) (h1 x))
+        _ = _ := add_comm _ _
+    · show rmsSN n (F (a + i) (Sewing.flow F a i x) - F (a + i) (Sewing.flow F a i y)) ≤ _
+      rw [Finset.prod_range_succ]
+      calc _ ≤ lam (a + i) * rmsSN n (Sewing.flow F a i x - Sewing.flow F a i y) := hlam _ _ _
+        _ ≤ lam (a + i) * ((∏ j ∈ range i, lam (a + j)) * rmsSN n (x - y)) :=
+            mul_le_mul_of_nonneg_left (h2 x y) (hlam0 _)
+        _ = _ := by ring
 
 end PB
 
@@ -362,6 +388,278 @@ theorem dyMom_Fcan (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (hL : 0 < L)
     have := mul_le_mul_of_nonneg_right this (mul_nonneg (Real.sqrt_nonneg h) hr0')
     nlinarith
 
+/-- A coordinate is at most the coordinates' total size. -/
+theorem abs_le_sum (ω : BlkIdx L (n N) (m N) → ℝ) (c : BlkIdx L (n N) (m N)) : |ω c| ≤ ∑ c', |ω c'| :=
+  Finset.single_le_sum (f := fun c' => |ω c'|) (fun _ _ => abs_nonneg _) (Finset.mem_univ c)
+
+/-- **Each draw's maps are bounded displacements and Lipschitz**, with constants of the draw. -/
+theorem Fcan_reg (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (ω : BlkIdx L (n N) (m N) → ℝ) :
+    ∃ β lam : ℕ → ℝ, (∀ l y, rmsSN (n N) (M.Fcan N L ω l y - y) ≤ β l) ∧
+      (∀ l y y', rmsSN (n N) (M.Fcan N L ω l y - M.Fcan N L ω l y') ≤ lam l * rmsSN (n N) (y - y')) ∧
+      ∀ l, 0 ≤ lam l := by
+  let S := ∑ c, |ω c|
+  let G : ℕ → ℝ := fun l => M.kres N ^ 2 * ((M.Wb l).kf N ^ 2 * (|(M.Wb l).sd N| * S) ^ 2 * (m N : ℝ) ^ 2) *
+    ((M.Wa l).kf N ^ 2 * (|(M.Wa l).sd N| * S) ^ 2 * (n N : ℝ) ^ 2)
+  have hG : ∀ l, 0 ≤ G l := fun l => by positivity
+  have hent : ∀ (s : ℝ) (c : BlkIdx L (n N) (m N)), |s * ω c| ≤ |s| * S := fun s c => by
+    rw [abs_mul]
+    exact mul_le_mul_of_nonneg_left (abs_le_sum ω c) (abs_nonneg s)
+  -- the branch through both matrices, for any hidden input bound
+  have hU : ∀ (l : ℕ) (hl : l < L) (h : Fin (n N) → ℝ) (u : Fin (m N) → ℝ),
+      ms (m N) u ≤ (M.Wa l).kf N ^ 2 * (|(M.Wa l).sd N| * S) ^ 2 * (n N : ℝ) ^ 2 * ms (n N) h →
+      ms (n N) (fun i => M.kres N * Ops.linear ((M.Wb l).kf N) (M.cB N ω ⟨l, hl⟩) u i) ≤ G l * ms (n N) h := by
+    intro l hl h u hu
+    rw [ms_smul]
+    have hB := ms_linear_le_of_entries hn ((M.Wb l).kf N) (|(M.Wb l).sd N| * S) (M.cB N ω ⟨l, hl⟩)
+      (fun i j => hent _ _) u
+    have h0 : 0 ≤ (M.Wb l).kf N ^ 2 * (|(M.Wb l).sd N| * S) ^ 2 * (m N : ℝ) ^ 2 := by positivity
+    calc M.kres N ^ 2 * ms (n N) (Ops.linear ((M.Wb l).kf N) (M.cB N ω ⟨l, hl⟩) u)
+        ≤ M.kres N ^ 2 * ((M.Wb l).kf N ^ 2 * (|(M.Wb l).sd N| * S) ^ 2 * (m N : ℝ) ^ 2 *
+          ((M.Wa l).kf N ^ 2 * (|(M.Wa l).sd N| * S) ^ 2 * (n N : ℝ) ^ 2 * ms (n N) h)) :=
+          mul_le_mul_of_nonneg_left (hB.trans (mul_le_mul_of_nonneg_left hu h0)) (sq_nonneg _)
+      _ = G l * ms (n N) h := by ring
+  have hA : ∀ (l : ℕ) (hl : l < L) (v : Fin (n N) → ℝ),
+      ms (m N) (Ops.linear ((M.Wa l).kf N) (M.cA N ω ⟨l, hl⟩) v) ≤
+        (M.Wa l).kf N ^ 2 * (|(M.Wa l).sd N| * S) ^ 2 * (n N : ℝ) ^ 2 * ms (n N) v :=
+    fun l hl v => ms_linear_le_of_entries hm _ _ _ (fun i j => hent _ _) v
+  refine ⟨fun l => Real.sqrt (G l), fun l => 1 + Real.sqrt (G l * (4 / M.eps)), fun l y => ?_, fun l y y' => ?_,
+    fun l => by positivity⟩
+  · by_cases hl : l < L
+    · rw [M.Fcan_of_lt hl, rmsSN_apply]
+      refine Real.sqrt_le_sqrt ?_
+      have e : ((fun i => y i + M.kres N * M.cU N ω ⟨l, hl⟩ y i) - y) =
+          fun i => M.kres N * Ops.linear ((M.Wb l).kf N) (M.cB N ω ⟨l, hl⟩) (M.cH N ω ⟨l, hl⟩ y) i := by
+        funext i
+        simp only [Pi.sub_apply, cU, add_sub_cancel_left]
+      rw [e]
+      refine (hU l hl _ _ ((ms_relu_le _ _).trans (hA l hl _))).trans ?_
+      simpa using mul_le_mul_of_nonneg_left (ms_rmsnorm_le (n N) M.eps heps.le y) (hG l)
+    · rw [M.Fcan_of_ge hl, sub_self, map_zero]
+      positivity
+  · by_cases hl : l < L
+    · rw [M.Fcan_of_lt hl, M.Fcan_of_lt hl]
+      have e : ((fun i => y i + M.kres N * M.cU N ω ⟨l, hl⟩ y i) - fun i => y' i + M.kres N * M.cU N ω ⟨l, hl⟩ y' i) =
+          (y - y') + fun i => M.kres N * Ops.linear ((M.Wb l).kf N) (M.cB N ω ⟨l, hl⟩)
+            (fun j => M.cH N ω ⟨l, hl⟩ y j - M.cH N ω ⟨l, hl⟩ y' j) i := by
+        rw [← linear_sub]
+        funext i
+        simp only [Pi.sub_apply, Pi.add_apply, cU]
+        ring
+      rw [e]
+      refine (map_add_le_add _ _ _).trans ?_
+      have hb : rmsSN (n N) (fun i => M.kres N * Ops.linear ((M.Wb l).kf N) (M.cB N ω ⟨l, hl⟩)
+          (fun j => M.cH N ω ⟨l, hl⟩ y j - M.cH N ω ⟨l, hl⟩ y' j) i) ≤
+          Real.sqrt (G l * (4 / M.eps)) * rmsSN (n N) (y - y') := by
+        rw [rmsSN_apply, rmsSN_apply, ← Real.sqrt_mul (by positivity)]
+        refine Real.sqrt_le_sqrt ((hU l hl _ _ ((M.ms_cH_sub_le ⟨l, hl⟩ ω y y').trans (hA l hl _))).trans ?_)
+        calc G l * ms (n N) (fun j => Ops.rmsnorm M.eps y j - Ops.rmsnorm M.eps y' j)
+            ≤ G l * (4 / M.eps * ms (n N) (fun j => y j - y' j)) :=
+              mul_le_mul_of_nonneg_left (ms_rmsnorm_sub_le heps y y') (hG l)
+          _ = G l * (4 / M.eps) * ms (n N) (y - y') := by rw [← mul_assoc]; rfl
+      linarith
+    · rw [M.Fcan_of_ge hl, M.Fcan_of_ge hl]
+      have := Real.sqrt_nonneg (G l * (4 / M.eps))
+      have := apply_nonneg (rmsSN (n N)) (y - y')
+      nlinarith
+
+/-- **Each draw's dyadic displacements are jointly measurable, bounded and Lipschitz** (A7). -/
+theorem drawRegular_Fcan (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (r : ℕ) :
+    DrawRegular (M.Fcan N L) r := by
+  intro s k _
+  refine ⟨?_, fun ω => ?_⟩
+  · exact (M.cont_flow heps _ _).measurable.sub measurable_snd
+  obtain ⟨β, lam, hβ, hlam, hlam0⟩ := M.Fcan_reg heps hn hm ω
+  obtain ⟨h1, h2⟩ := flow_reg hβ hlam hlam0 (k * 2 ^ s) (2 ^ s)
+  refine ⟨⟨_, h1⟩, (∏ j ∈ range (2 ^ s), lam (k * 2 ^ s + j)) + 1, fun x y => ?_⟩
+  show rmsSN (n N) ((Sewing.flow (M.Fcan N L ω) (k * 2 ^ s) (2 ^ s) x - x) -
+    (Sewing.flow (M.Fcan N L ω) (k * 2 ^ s) (2 ^ s) y - y)) ≤ _
+  rw [sub_sub_sub_comm]
+  refine (map_sub_le_add _ _ _).trans ?_
+  have := h2 x y
+  rw [add_mul, one_mul]
+  exact add_le_add this le_rfl
+
 end PNNet
+
+/-! ### assembly -/
+
+/-- E(1 + K)^12 ≤ (1 + C)^12 from an L^p bound C on K ≥ 0, p ≥ 12, on a probability space. -/
+theorem twelfth_le {α : Type*} [MeasurableSpace α] {μ : Measure α} [IsProbabilityMeasure μ] {p : ℕ} (hp : 12 ≤ p)
+    {K : α → ℝ} (hK0 : ∀ x, 0 ≤ K x) {C : ℝ} (hK : PBound μ p K C) :
+    Integrable (fun x => (1 + K x) ^ 12) μ ∧ ∫ x, (1 + K x) ^ 12 ∂μ ≤ (1 + C) ^ 12 := by
+  have hC0 : 0 ≤ C := ENNReal.toReal_nonneg.trans hK.2
+  have hp' : (12 : ℝ≥0∞) ≤ (p : ℝ≥0∞) := by exact_mod_cast hp
+  have h12 : MemLp K 12 μ := hK.1.mono_exponent hp'
+  have hf : MemLp (fun x => 1 + K x) 12 μ := (memLp_const (1 : ℝ)).add h12
+  have hnorm : ∀ x, ‖1 + K x‖ ^ 12 = (1 + K x) ^ 12 := fun x => by
+    rw [Real.norm_of_nonneg (by linarith [hK0 x])]
+  have hint : Integrable (fun x => (1 + K x) ^ 12) μ := by
+    have h := hf.integrable_norm_pow (p := 12) (by norm_num)
+    simpa only [hnorm] using h
+  refine ⟨hint, ?_⟩
+  have hKp : eLpNorm K p μ ≤ ENNReal.ofReal C := by
+    rw [← ENNReal.ofReal_toReal hK.1.eLpNorm_ne_top]
+    exact ENNReal.ofReal_le_ofReal hK.2
+  have hE : eLpNorm (fun x => 1 + K x) 12 μ ≤ ENNReal.ofReal (1 + C) := by
+    calc eLpNorm (fun x => 1 + K x) 12 μ ≤ eLpNorm (fun _ => (1 : ℝ)) 12 μ + eLpNorm K 12 μ :=
+          eLpNorm_add_le (f := fun _ => (1 : ℝ)) (by norm_num)
+      _ ≤ 1 + ENNReal.ofReal C := by
+          refine add_le_add (le_of_eq ?_) ((eLpNorm_le_eLpNorm_of_exponent_le hp').trans hKp)
+          rw [eLpNorm_const _ (by norm_num) (IsProbabilityMeasure.ne_zero μ)]
+          simp
+      _ = ENNReal.ofReal (1 + C) := by rw [ENNReal.ofReal_add zero_le_one hC0, ENNReal.ofReal_one]
+  have hlin : ∫⁻ x, ENNReal.ofReal ((1 + K x) ^ 12) ∂μ = eLpNorm (fun x => 1 + K x) 12 μ ^ (12 : ℝ) := by
+    rw [eLpNorm_eq_eLpNorm' (by norm_num) (by norm_num) hf.aestronglyMeasurable, ENNReal.toReal_ofNat,
+      ← lintegral_rpow_enorm_eq_rpow_eLpNorm' (by norm_num)]
+    refine lintegral_congr fun x => ?_
+    rw [Real.enorm_eq_ofReal (by linarith [hK0 x]), ENNReal.ofReal_rpow_of_nonneg (by linarith [hK0 x])
+      (by norm_num)]
+    norm_cast
+  rw [integral_eq_lintegral_of_nonneg_ae (ae_of_all _ fun x => by positivity) hint.aestronglyMeasurable, hlin]
+  have h := ENNReal.rpow_le_rpow hE (by norm_num : (0 : ℝ) ≤ 12)
+  rw [ENNReal.ofReal_rpow_of_nonneg (by positivity) (by norm_num)] at h
+  refine (ENNReal.toReal_le_toReal (ne_top_of_le_ne_top ENNReal.ofReal_ne_top h) ENNReal.ofReal_ne_top).2 h
+    |>.trans (le_of_eq ?_)
+  rw [ENNReal.toReal_ofReal (by positivity)]
+  norm_cast
+
+section Assembly
+
+variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+variable {d0 n m d3 : ℝ → ℕ}
+
+/-- The per-block cost at p = 34n under the scale bounds m ≤ B n, n (kf sd)² ≤ B: at most k² 140 B (B² + 34 B). -/
+theorem kap_le (M : PNNet Ω d0 n m d3) {N : ℝ} {l : ℕ} (hn : 0 < n N) (hm : 0 < m N) {B : ℝ} (hB : 0 ≤ B)
+    (hmn : (m N : ℝ) ≤ B * n N) (hA : (n N : ℝ) * ((M.Wa l).kf N * (M.Wa l).sd N) ^ 2 ≤ B)
+    (hB' : (n N : ℝ) * ((M.Wb l).kf N * (M.Wb l).sd N) ^ 2 ≤ B) :
+    M.kap N (17 * n N) l ≤ M.kres N ^ 2 * (140 * B * (B ^ 2 + 34 * B)) := by
+  have hnR : (0 : ℝ) < n N := by exact_mod_cast hn
+  have hmR : (0 : ℝ) < m N := by exact_mod_cast hm
+  set a := ((M.Wa l).kf N * (M.Wa l).sd N) ^ 2
+  set b := ((M.Wb l).kf N * (M.Wb l).sd N) ^ 2
+  have ha : 0 ≤ a := sq_nonneg _
+  have hb : 0 ≤ b := sq_nonneg _
+  have e : M.kap N (17 * n N) l = M.kres N ^ 2 * (140 * (n N * a) * (b * m N + 34 * (n N * b))) := by
+    simp only [PNNet.kap, a, b]
+    push_cast
+    field_simp
+    ring
+  rw [e]
+  refine mul_le_mul_of_nonneg_left ?_ (sq_nonneg _)
+  have hbm : b * m N ≤ B ^ 2 := by
+    calc b * m N ≤ b * (B * n N) := mul_le_mul_of_nonneg_left hmn hb
+      _ = B * (n N * b) := by ring
+      _ ≤ B * B := mul_le_mul_of_nonneg_left hB' hB
+      _ = B ^ 2 := by ring
+  have h1 : 0 ≤ n N * a := mul_nonneg hnR.le ha
+  have h2 : 0 ≤ b * m N + 34 * (n N * b) := by positivity
+  calc 140 * (n N * a) * (b * m N + 34 * (n N * b)) ≤ 140 * B * (b * m N + 34 * (n N * b)) := by
+        nlinarith
+    _ ≤ 140 * B * (B ^ 2 + 34 * B) := by
+        refine mul_le_mul_of_nonneg_left ?_ (by positivity)
+        linarith
+
+/-- **`PNInitHolder` at Gaussian init**: block init matrices sd Z with Z iid standard Gaussian (`hg`, `hlaw`: the law of
+    the blocks' Z alone), ε > 0, k² L = O(1) and the scale bounds m ≤ B n, n (kf sd)² ≤ B give, for every event family
+    E, a Hölder constant K of the init maps that is a function of the block matrices, holds at every draw, and has
+    E(1 + K)^12 bounded by one width- and depth-free constant. -/
+theorem pnInitHolder_of_blockLaw {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ}
+    {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ} {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ}
+    {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ} (hg : PNIsGauss M Lb Ze Za Zb Zo)
+    (hlaw : ∀ N : ℝ, 1 ≤ N → HasLaw (blocks Za Zb (Lb N) N) (gaussPi (BlkIdx (Lb N) (n N) (m N))) volume)
+    (heps : 0 < M.eps) (hdim : ∀ N : ℝ, 1 ≤ N → 0 < n N ∧ 0 < m N ∧ 0 < Lb N)
+    (hk : UB (fun N => M.kres N ^ 2 * (Lb N : ℝ)) 0)
+    (hsc : ∃ B : ℝ, ∀ N : ℝ, 1 ≤ N → (m N : ℝ) ≤ B * n N ∧ ∀ l < Lb N,
+      (n N : ℝ) * ((M.Wa l).kf N * (M.Wa l).sd N) ^ 2 ≤ B ∧ (n N : ℝ) * ((M.Wb l).kf N * (M.Wb l).sd N) ^ 2 ≤ B)
+    (E : ∀ N, Set (Ω N)) : PNInitHolder M Lb E := by
+  obtain ⟨Bc, hBc0, hBc⟩ := UB.bound0 hk
+  obtain ⟨B0, hB0⟩ := hsc
+  set B := max B0 0
+  have hB : 0 ≤ B := le_max_right _ _
+  set κ0 := 140 * B * (B ^ 2 + 34 * B)
+  have hκ0 : 0 ≤ κ0 := by positivity
+  set C := Real.sqrt (2 * Bc * κ0) * max 2 (Real.sqrt (4 / M.eps) * Real.exp (4 * Bc * κ0 / M.eps))
+  have hC : 0 ≤ C := mul_nonneg (Real.sqrt_nonneg _) ((zero_le_two).trans (le_max_left _ _))
+  have hex : ∀ N : ℝ, 1 ≤ N → ∃ K : (BlkIdx (Lb N) (n N) (m N) → ℝ) → ℝ, Measurable K ∧ (∀ ω, 0 ≤ K ω) ∧
+      (∀ ω, Sewing.DyadicHolder (rmsSN (n N)) (M.Fcan N (Lb N) ω) (Nat.clog 2 (Lb N)) (K ω)) ∧
+      PBound (gaussPi _) (2 * (17 * n N)) K (300 * C) := fun N hN => by
+    obtain ⟨hn, hm, hL⟩ := hdim N hN
+    obtain ⟨hmn, hblk⟩ := hB0 N hN
+    have hkap : ∀ l < Lb N, M.kap N (17 * n N) l ≤ M.kres N ^ 2 * κ0 := fun l hl =>
+      kap_le M hn hm hB (hmn.trans (mul_le_mul_of_nonneg_right (le_max_left _ _) (Nat.cast_nonneg _)))
+        ((hblk l hl).1.trans (le_max_left _ _)) ((hblk l hl).2.trans (le_max_left _ _))
+    exact dyadicHolder_of_moments hn (by omega) _ hC (M.drawRegular_Fcan heps hn hm _)
+      (M.dyMom_Fcan heps hn hm hL (by omega) hκ0 (hBc N hN) hkap)
+  choose Kc hKm hK0 hKH hKp using hex
+  refine ⟨fun N ω => if h : 1 ≤ N then Kc N h (blocks Za Zb (Lb N) N ω) else 0, fun N ω => ?_, fun N hN ω _ => ?_,
+    fun N hN => ?_, ⟨(1 + 300 * C) ^ 12, by positivity, fun N hN => ?_⟩⟩
+  · show 0 ≤ if h : 1 ≤ N then Kc N h (blocks Za Zb (Lb N) N ω) else 0
+    split_ifs with h
+    exacts [hK0 N h _, le_rfl]
+  · simp only [dif_pos hN, PNNet.InitHolder, Fpad_eq_Fcan hg]
+    exact hKH N hN _
+  · have h := (twelfth_le (by have := (hdim N hN).1; omega) (hK0 N hN) (hKp N hN)).1
+    simp only [dif_pos hN]
+    exact (hlaw N hN).integrable_comp h
+  · have h := (twelfth_le (by have := (hdim N hN).1; omega) (hK0 N hN) (hKp N hN)).2
+    simp only [dif_pos hN, Real.rpow_zero, mul_one]
+    refine le_of_eq_of_le ?_ h
+    exact (hlaw N hN).integral_comp (f := fun K => (1 + Kc N hN K) ^ 12)
+      ((((hKm N hN).const_add 1).pow_const 12).aestronglyMeasurable)
+
+variable {A : Finset String} {r : String → ℝ}
+
+/-- A layer whose kf² is O(1) and sd² O(width^-1/2) has n (kf sd)² = O(1) at fan-in n of order width. -/
+theorem ub_nscale {m' nn k : ℝ → ℕ} {Ly : LinLayer Ω m' nn} (hn : SizeTheta A r k (PreNorm.width 1))
+    (hk : Upper A r (fun N => Ly.kf N ^ 2) one) (hs : Upper A r (fun N => Ly.sd N ^ 2) (PreNorm.width (-1/2))) :
+    UB (fun N => (k N : ℝ) * (Ly.kf N * Ly.sd N) ^ 2) 0 := by
+  have v1 : val A r (PreNorm.width (-1/2)) = -1/2 * val A r (PreNorm.width 1) := by
+    rw [val_width]
+    push_cast
+    ring
+  have hk' := ub_of_upper hk
+  rw [val_one] at hk'
+  have hs' := ub_of_upper hs
+  rw [v1] at hs'
+  have h := UB.mul (UB.mul (ub_size hn) hk' (size_nonneg _) fun N _ => sq_nonneg _) hs'
+    (fun N _ => mul_nonneg (Nat.cast_nonneg _) (sq_nonneg _)) fun N _ => sq_nonneg _
+  exact (h.mono (by linarith)).of_le fun N _ => le_of_eq (by ring)
+
+/-- **alpha = 1/2 at Gaussian init**: `prenorm_trained_half_flow` with `PNInitHolder` discharged from the blocks'
+    Gaussian law (`pnInitHolder_of_blockLaw`; its scale hypotheses follow from `PNBase`): for every Adam history, every
+    tensor's and channel change's truncated expected mean square is at most a constant times N^(2 e) for the exponent
+    e the kernel computes at alpha = 1/2 (`PreNorm.valsHalf`). -/
+theorem prenorm_trained_half_gauss (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
+    {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ} {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ}
+    {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ} {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ}
+    (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2))) (hmeas : PNMeas M)
+    (horth : ∀ N, ∀ l < Lb N, ∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0)
+    (hEm : ∀ N, MeasurableSet (E N)) (hg : PNIsGauss M Lb Ze Za Zb Zo)
+    (hlaw : ∀ N : ℝ, 1 ≤ N → HasLaw (blocks Za Zb (Lb N) N) (gaussPi (BlkIdx (Lb N) (n N) (m N))) volume) :
+    ∀ i (hi : i < PreNorm.valsHalf.length), ChangeR A r (M.q E Lb i) PreNorm.valsHalf[i] := by
+  have hvd : val A r (PreNorm.depth (-1/2)) = -1/2 * val A r (PreNorm.depth 1) := by
+    rw [val_depth]
+    push_cast
+    ring
+  have hk : UB (fun N => M.kres N ^ 2 * (Lb N : ℝ)) 0 :=
+    (UB.mul (ub_of_upper H.kres) (ub_size H.hL) (fun N _ => sq_nonneg _) (size_nonneg _)).mono
+      (by rw [hvd]; linarith)
+  obtain ⟨C1, hC1, h1⟩ := UB.bound0 ((UB.mul (ub_size H.hm) (ub_size_inv H.hn) (size_nonneg _)
+    (fun N _ => by positivity)).mono (by linarith) : UB (fun N => (m N : ℝ) * (1 / (n N : ℝ))) 0)
+  obtain ⟨CA, hCA, hA⟩ := UB.bound0 (ub_nscale H.hn H.kA H.sA)
+  obtain ⟨CB, hCB, hB⟩ := UB.bound0 (ub_nscale H.hn H.kB H.sB)
+  have hsc : ∃ B : ℝ, ∀ N : ℝ, 1 ≤ N → (m N : ℝ) ≤ B * n N ∧ ∀ l < Lb N,
+      (n N : ℝ) * ((M.Wa l).kf N * (M.Wa l).sd N) ^ 2 ≤ B ∧ (n N : ℝ) * ((M.Wb l).kf N * (M.Wb l).sd N) ^ 2 ≤ B := by
+    refine ⟨C1 + CA + CB, fun N hN => ⟨?_, fun l _ => ?_⟩⟩
+    · have hn : (0 : ℝ) < n N := by exact_mod_cast (H.pos N).2.1
+      have h := h1 N hN
+      rw [mul_one_div, div_le_iff₀ hn] at h
+      nlinarith
+    · rw [(H.blkA l).1, (H.blkA l).2, (H.blkB l).1, (H.blkB l).2]
+      exact ⟨by linarith [hA N hN], by linarith [hB N hN]⟩
+  exact prenorm_trained_half_flow hr H hmeas horth hEm (pnInitHolder_of_blockLaw hg hlaw H.heps
+    (fun N _ => ⟨(H.pos N).2.1, (H.pos N).2.2.1, (H.pos N).2.2.2.2⟩) hk hsc E)
+
+end Assembly
 
 end TensorEngine.Rules.TrainedDeep
