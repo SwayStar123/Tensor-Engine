@@ -856,8 +856,8 @@ DEPTH_COHERENCE = Stated(
     "block's branch orthogonal to its incoming stream at init (HORTH); a sign-flip symmetric init map given history "
     "gives both. For the gain-free pre-norm ReLU MLP, HDEPTH also follows for any history with the alpha = 1/2 "
     "gains and a bounded input from an init-only dyadic Hoelder bound of the blocks' init maps with a constant of "
-    "bounded twelfth moment (`hdepth_of_flow`), which holds at jointly Gaussian block init "
-    "(`pnInitHolder_of_blockLaw`).",
+    "bounded twelfth moment (`hdepth_of_flow`), which holds at jointly iid Gaussian block init with eps > 0, "
+    "k^2 L, m/n and n (kf sd)^2 = O(1) (`pnInitHolder_of_blockLaw`).",
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
 )
 

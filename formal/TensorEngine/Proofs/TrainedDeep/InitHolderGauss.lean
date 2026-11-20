@@ -1,16 +1,11 @@
-/- P154 B3 and the assembly: `PNInitHolder` at Gaussian init. On the block coordinates under the product Gaussian, the
-   flow of the canonical init maps over d steps from deterministic x, y is built one block at a time (`block_step`):
-   its difference grows by at most (1 + κ 4/ε) per step in mq, its displacement by κ, and the difference of
-   displacements by κ (4/ε) (1 + κ 4/ε)^d |x - y|² (`flow_moments`), with κ = k² κ0 the per-block cost. With
-   k² L ≤ Bc and the grid of 2^⌈log₂ L⌉ ≤ 2L steps this is every dyadic displacement's moment bound (6) at
-   p = 2q, with a constant that depends on Bc, κ0 and ε only (`dyMom_Fcan`). Each draw's displacements are bounded
-   and Lipschitz (`drawRegular_Fcan`), so the chaining (`dyadicHolder_of_moments`) gives a Hölder constant K with an
-   L^p bound at every draw; pulled back through the block law, it is `PNInitHolder` (`pnInitHolder_of_blockLaw`). -/
+/- `PNInitHolder` at Gaussian init: the canonical maps' flow moments (`flow_moments`) give every dyadic displacement's
+   moment bound (`dyMom_Fcan`), the chaining (`dyadicHolder_of_moments`) a Hölder constant on the block coordinates,
+   and the block law pulls it back to the network (`pnInitHolder_of_blockLaw`, `prenorm_trained_half_gauss`). -/
 import TensorEngine.Proofs.TrainedDeep.BallHolder
 import TensorEngine.Proofs.TrainedDeep.GainsRay
 import TensorEngine.Proofs.TrainedDeep.InitStep
-
-set_option linter.unusedSectionVars false
+import TensorEngine.Proofs.TrainedAttention.Det
+import TensorEngine.Proofs.TrainedDeep.Witness6
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal
@@ -91,28 +86,24 @@ theorem flow_reg {n : ℕ} {F : ℕ → (Fin n → ℝ) → Fin n → ℝ} {β l
 
 end PB
 
+/-- The padded grid has at most 2L steps. -/
+theorem two_pow_clog_le {L : ℕ} (hL : 0 < L) : (2 : ℕ) ^ Nat.clog 2 L ≤ 2 * L := by
+  by_cases h : 1 < L
+  · have hr : 0 < Nat.clog 2 L := Nat.clog_pos (by norm_num) h
+    have hprev : (2 : ℕ) ^ (Nat.clog 2 L).pred < L := Nat.pow_pred_clog_lt_self (by norm_num) h
+    calc (2 : ℕ) ^ Nat.clog 2 L = 2 ^ ((Nat.clog 2 L).pred + 1) :=
+          congrArg (fun t : ℕ => (2 : ℕ) ^ t) (Nat.succ_pred_eq_of_pos hr).symm
+      _ = 2 ^ (Nat.clog 2 L).pred * 2 := pow_succ _ _
+      _ ≤ 2 * L := by omega
+  · have h1 : L = 1 := by omega
+    subst h1
+    norm_num
+
 /-! ### the flow of the canonical maps -/
 
 namespace PNNet
 
 variable {Ω : ℝ → Type} {d0 n m d3 : ℝ → ℕ} (M : PNNet Ω d0 n m d3) {N : ℝ} {L : ℕ}
-
-theorem Fcan_of_lt {l : ℕ} (hl : l < L) (ω : BlkIdx L (n N) (m N) → ℝ) (y : Fin (n N) → ℝ) :
-    M.Fcan N L ω l y = fun i => y i + M.kres N * M.cU N ω ⟨l, hl⟩ y i := by
-  simp only [Fcan, hl, ↓reduceDIte]
-
-theorem Fcan_of_ge {l : ℕ} (hl : ¬l < L) (ω : BlkIdx L (n N) (m N) → ℝ) (y : Fin (n N) → ℝ) :
-    M.Fcan N L ω l y = y := by
-  simp only [Fcan, hl, ↓reduceDIte]
-
-theorem cont_Fcan (heps : 0 < M.eps) (l : ℕ) :
-    Continuous fun p : (BlkIdx L (n N) (m N) → ℝ) × (Fin (n N) → ℝ) => M.Fcan N L p.1 l p.2 := by
-  by_cases hl : l < L
-  · simp only [M.Fcan_of_lt hl]
-    exact continuous_pi fun i => ((continuous_apply i).comp continuous_snd).add
-      (continuous_const.mul ((continuous_apply i).comp (M.cont_cU heps ⟨l, hl⟩)))
-  · simp only [M.Fcan_of_ge hl]
-    exact continuous_snd
 
 theorem cont_flow (heps : 0 < M.eps) (a : ℕ) : ∀ i,
     Continuous fun p : (BlkIdx L (n N) (m N) → ℝ) × (Fin (n N) → ℝ) => Sewing.flow (M.Fcan N L p.1) a i p.2
@@ -122,20 +113,6 @@ theorem cont_flow (heps : 0 < M.eps) (a : ℕ) : ∀ i,
 theorem measurable_flow (heps : 0 < M.eps) (a i : ℕ) (x : Fin (n N) → ℝ) :
     Measurable fun ω : BlkIdx L (n N) (m N) → ℝ => Sewing.flow (M.Fcan N L ω) a i x :=
   (M.cont_flow heps a i).measurable.comp (measurable_id.prodMk measurable_const)
-
-/-- Block l's map reads only the coordinates of blocks ≤ l. -/
-theorem Fcan_congr (l : ℕ) {ω ω' : BlkIdx L (n N) (m N) → ℝ}
-    (h : ∀ c ∈ past L (n N) (m N) (2 * l + 2), ω c = ω' c) : M.Fcan N L ω l = M.Fcan N L ω' l := by
-  funext y
-  by_cases hl : l < L
-  · have hA : M.cA N ω ⟨l, hl⟩ = M.cA N ω' ⟨l, hl⟩ := funext fun i => funext fun j => by
-      simp only [cA]
-      rw [h _ (by simp [past])]
-    have hB : M.cB N ω ⟨l, hl⟩ = M.cB N ω' ⟨l, hl⟩ := funext fun i => funext fun j => by
-      simp only [cB]
-      rw [h _ (by simp [past])]
-    simp only [M.Fcan_of_lt hl, cU, cH, hA, hB]
-  · simp only [M.Fcan_of_ge hl]
 
 /-- The flow over steps a, …, a + i - 1 reads only the coordinates of blocks < a + i. -/
 theorem flow_reads (a : ℕ) (x : Fin (n N) → ℝ) : ∀ i,
@@ -147,12 +124,6 @@ theorem flow_reads (a : ℕ) (x : Fin (n N) → ℝ) : ∀ i,
       have e : Sewing.flow (M.Fcan N L ω) a i x = Sewing.flow (M.Fcan N L ω') a i x :=
         flow_reads a x i ω ω' fun c hc => h c (past_mono (by omega) hc)
       rw [e, M.Fcan_congr (a + i) fun c hc => h c (past_mono (by omega) hc)]
-
-theorem readsOnly_sub {t : ℕ} {X Y : (BlkIdx L (n N) (m N) → ℝ) → Fin (n N) → ℝ}
-    (hX : ReadsOnly (past L (n N) (m N) t) X) (hY : ReadsOnly (past L (n N) (m N) t) Y) :
-    ReadsOnly (past L (n N) (m N) t) fun ω j => X ω j - Y ω j := fun ω ω' h => by
-  show (fun j => X ω j - Y ω j) = fun j => X ω' j - Y ω' j
-  rw [hX ω ω' h, hY ω ω' h]
 
 /-- **The flow's moments** from deterministic x, y over i steps from a, with every block's cost at most κ:
     mq|X - Y|² ≤ ρ^i |x - y|², mq|X - x|² ≤ i κ, mq|(X - x) - (Y - y)|² ≤ i κ (4/ε) ρ^i |x - y|², ρ = 1 + κ 4/ε. -/
@@ -195,7 +166,7 @@ theorem flow_moments (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) {q : ℕ} 
       have hx : ReadsOnly (past L (n N) (m N) (2 * l)) fun _ : BlkIdx L (n N) (m N) → ℝ => x := fun _ _ _ => rfl
       have hy : ReadsOnly (past L (n N) (m N) (2 * l)) fun _ : BlkIdx L (n N) (m N) → ℝ => y := fun _ _ _ => rfl
       refine ⟨?_, ?_, ?_⟩
-      · have hs := M.block_step heps hn hm l hq (hX.sub hY) hX hY (readsOnly_sub hXd hYd) hXd hYd
+      · have hs := M.block_step heps hn hm l hq (hX.sub hY) hX hY (ReadsOnly.sub hXd hYd) hXd hYd
         have e : (fun ω => ms (n N) (fun j => Sewing.flow (M.Fcan N L ω) a (i + 1) x j -
             Sewing.flow (M.Fcan N L ω) a (i + 1) y j)) = fun ω => ms (n N) (fun j =>
               (X ω j - Y ω j) + M.kres N * (M.cU N ω l (X ω) j - M.cU N ω l (Y ω) j)) := by
@@ -209,7 +180,7 @@ theorem flow_moments (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) {q : ℕ} 
           (mul_le_mul_of_nonneg_right hk hε) hs hD hD).trans (ENNReal.ofReal_le_ofReal (le_of_eq ?_))
         ring
       · have hs := M.block_step_val heps hn hm l hq (hX.sub (measurable_const (a := x))) hX
-          (readsOnly_sub hXd hx) hXd
+          (ReadsOnly.sub hXd hx) hXd
         have e : (fun ω => ms (n N) (fun j => Sewing.flow (M.Fcan N L ω) a (i + 1) x j - x j)) =
             fun ω => ms (n N) (fun j => (X ω j - x j) + M.kres N * M.cU N ω l (X ω) j) := by
           funext ω
@@ -223,7 +194,7 @@ theorem flow_moments (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) {q : ℕ} 
         ring
       · have hs := M.block_step heps hn hm l hq
           ((hX.sub (measurable_const (a := x))).sub (hY.sub (measurable_const (a := y)))) hX hY
-          (readsOnly_sub (readsOnly_sub hXd hx) (readsOnly_sub hYd hy)) hXd hYd
+          (ReadsOnly.sub (ReadsOnly.sub hXd hx) (ReadsOnly.sub hYd hy)) hXd hYd
         have e : (fun ω => ms (n N) (fun j => (Sewing.flow (M.Fcan N L ω) a (i + 1) x j - x j) -
             (Sewing.flow (M.Fcan N L ω) a (i + 1) y j - y j))) = fun ω => ms (n N) (fun j =>
               ((X ω j - x j) - (Y ω j - y j)) + M.kres N * (M.cU N ω l (X ω) j - M.cU N ω l (Y ω) j)) := by
@@ -246,27 +217,8 @@ theorem flow_moments (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) {q : ℕ} 
       nlinarith [mul_le_mul_of_nonneg_left hρi (mul_nonneg hi0 this),
         mul_nonneg (mul_nonneg (mul_nonneg hi0 hκε) hρ0) hms]
 
-/-- The padded grid has at most 2L steps. -/
-theorem two_pow_clog_le (hL : 0 < L) : (2 : ℕ) ^ Nat.clog 2 L ≤ 2 * L := by
-  by_cases h : 1 < L
-  · have hr : 0 < Nat.clog 2 L := Nat.clog_pos (by norm_num) h
-    have hprev : (2 : ℕ) ^ (Nat.clog 2 L).pred < L := Nat.pow_pred_clog_lt_self (by norm_num) h
-    calc (2 : ℕ) ^ Nat.clog 2 L = 2 ^ ((Nat.clog 2 L).pred + 1) :=
-          congrArg (fun t : ℕ => (2 : ℕ) ^ t) (Nat.succ_pred_eq_of_pos hr).symm
-      _ = 2 ^ (Nat.clog 2 L).pred * 2 := pow_succ _ _
-      _ ≤ 2 * L := by omega
-  · have h1 : L = 1 := by omega
-    subst h1
-    norm_num
-
-theorem ms_sub_le (n : ℕ) (u v : Fin n → ℝ) : ms n (fun i => u i - v i) ≤ 2 * ms n u + 2 * ms n v := by
-  have h := ms_add2 n u (fun i => -1 * v i)
-  rw [ms_smul] at h
-  simpa [sub_eq_add_neg] using h
-
-/-- **P137 (6) for the canonical maps on the padded grid** at p = 2q: with k² L ≤ Bc and every block's cost at most
-    k² κ0, every dyadic displacement has L^p size C √h and increment C √h min(1, |x - y|), C depending on Bc, κ0
-    and ε only. -/
+/-- **Every dyadic displacement's moments** on the padded grid, at p = 2q: with k² L ≤ Bc and every block's cost at
+    most k² κ0, L^p size C √h and increment C √h min(1, |x - y|), C depending on Bc, κ0 and ε only. -/
 theorem dyMom_Fcan (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (hL : 0 < L) {q : ℕ} (hq : 0 < q)
     {Bc κ0 : ℝ} (hκ0 : 0 ≤ κ0) (hBc : M.kres N ^ 2 * L ≤ Bc) (hkap : ∀ l < L, M.kap N q l ≤ M.kres N ^ 2 * κ0) :
     DyMom (gaussPi (BlkIdx L (n N) (m N))) (M.Fcan N L) (Nat.clog 2 L) (2 * q)
@@ -365,7 +317,7 @@ theorem dyMom_Fcan (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (hL : 0 < L)
     have hsum : mq (gaussPi (BlkIdx L (n N) (m N))) q
         (fun ω => ms (n N) (disp (M.Fcan N L) s k ω x - disp (M.Fcan N L) s k ω y)) ≤
         ENNReal.ofReal (2 * (d * κ) + 2 * (d * κ)) := by
-      refine (mq_mono fun ω => ms_sub_le _ _ _).trans ?_
+      refine (mq_mono fun ω => (TrainedAttn.ms_sub _ _ _).trans (le_of_eq (mul_add _ _ _))).trans ?_
       refine (mq_add_le (hu.const_mul 2) hv (fun ω => mul_nonneg zero_le_two (ms_nonneg _ _))
         (fun ω => ms_nonneg _ _) zero_le_two hq).trans ?_
       rw [mq_const_mul zero_le_two hq]
@@ -386,10 +338,6 @@ theorem dyMom_Fcan (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (hL : 0 < L)
     have := mul_le_mul_of_nonneg_right this (mul_nonneg (Real.sqrt_nonneg h) hr0')
     nlinarith
 
-/-- A coordinate is at most the coordinates' total size. -/
-theorem abs_le_sum (ω : BlkIdx L (n N) (m N) → ℝ) (c : BlkIdx L (n N) (m N)) : |ω c| ≤ ∑ c', |ω c'| :=
-  Finset.single_le_sum (f := fun c' => |ω c'|) (fun _ _ => abs_nonneg _) (Finset.mem_univ c)
-
 /-- **Each draw's maps are bounded displacements and Lipschitz**, with constants of the draw. -/
 theorem Fcan_reg (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (ω : BlkIdx L (n N) (m N) → ℝ) :
     ∃ β lam : ℕ → ℝ, (∀ l y, rmsSN (n N) (M.Fcan N L ω l y - y) ≤ β l) ∧
@@ -401,7 +349,8 @@ theorem Fcan_reg (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (ω : BlkIdx L
   have hG : ∀ l, 0 ≤ G l := fun l => by positivity
   have hent : ∀ (s : ℝ) (c : BlkIdx L (n N) (m N)), |s * ω c| ≤ |s| * S := fun s c => by
     rw [abs_mul]
-    exact mul_le_mul_of_nonneg_left (abs_le_sum ω c) (abs_nonneg s)
+    exact mul_le_mul_of_nonneg_left
+      (Finset.single_le_sum (f := fun c' => |ω c'|) (fun _ _ => abs_nonneg _) (Finset.mem_univ c)) (abs_nonneg s)
   -- the branch through both matrices, for any hidden input bound
   have hU : ∀ (l : ℕ) (hl : l < L) (h : Fin (n N) → ℝ) (u : Fin (m N) → ℝ),
       ms (m N) u ≤ (M.Wa l).kf N ^ 2 * (|(M.Wa l).sd N| * S) ^ 2 * (n N : ℝ) ^ 2 * ms (n N) h →
@@ -439,7 +388,7 @@ theorem Fcan_reg (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (ω : BlkIdx L
       have e : ((fun i => y i + M.kres N * M.cU N ω ⟨l, hl⟩ y i) - fun i => y' i + M.kres N * M.cU N ω ⟨l, hl⟩ y' i) =
           (y - y') + fun i => M.kres N * Ops.linear ((M.Wb l).kf N) (M.cB N ω ⟨l, hl⟩)
             (fun j => M.cH N ω ⟨l, hl⟩ y j - M.cH N ω ⟨l, hl⟩ y' j) i := by
-        rw [← linear_sub]
+        rw [← Ops.linear_sub]
         funext i
         simp only [Pi.sub_apply, Pi.add_apply, cU]
         ring
@@ -452,7 +401,7 @@ theorem Fcan_reg (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (ω : BlkIdx L
         refine Real.sqrt_le_sqrt ((hU l hl _ _ ((M.ms_cH_sub_le ⟨l, hl⟩ ω y y').trans (hA l hl _))).trans ?_)
         calc G l * ms (n N) (fun j => Ops.rmsnorm M.eps y j - Ops.rmsnorm M.eps y' j)
             ≤ G l * (4 / M.eps * ms (n N) (fun j => y j - y' j)) :=
-              mul_le_mul_of_nonneg_left (ms_rmsnorm_sub_le heps y y') (hG l)
+              mul_le_mul_of_nonneg_left (ms_rmsnorm_diff_le heps y y') (hG l)
           _ = G l * (4 / M.eps) * ms (n N) (y - y') := by rw [← mul_assoc]; rfl
       linarith
     · rw [M.Fcan_of_ge hl, M.Fcan_of_ge hl]
@@ -460,7 +409,7 @@ theorem Fcan_reg (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (ω : BlkIdx L
       have := apply_nonneg (rmsSN (n N)) (y - y')
       nlinarith
 
-/-- **Each draw's dyadic displacements are jointly measurable, bounded and Lipschitz** (A7). -/
+/-- **Each draw's dyadic displacements are jointly measurable, bounded and Lipschitz.** -/
 theorem drawRegular_Fcan (heps : 0 < M.eps) (hn : 0 < n N) (hm : 0 < m N) (r : ℕ) :
     DrawRegular (M.Fcan N L) r := by
   intro s k _
@@ -526,7 +475,9 @@ section Assembly
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 variable {d0 n m d3 : ℝ → ℕ}
 
-/-- The per-block cost at p = 34n under the scale bounds m ≤ B n, n (kf sd)² ≤ B: at most k² 140 B (B² + 34 B). -/
+omit [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] in
+/-- The per-block cost at q = 17n (p = 34n, even and ≥ 33n, so 1 + 2q/n = 35) under the scale bounds m ≤ B n,
+    n (kf sd)² ≤ B: at most k² 140 B (B² + 34 B). -/
 theorem kap_le (M : PNNet Ω d0 n m d3) {N : ℝ} {l : ℕ} (hn : 0 < n N) (hm : 0 < m N) {B : ℝ} (hB : 0 ≤ B)
     (hmn : (m N : ℝ) ≤ B * n N) (hA : (n N : ℝ) * ((M.Wa l).kf N * (M.Wa l).sd N) ^ 2 ≤ B)
     (hB' : (n N : ℝ) * ((M.Wb l).kf N * (M.Wb l).sd N) ^ 2 ≤ B) :
@@ -557,10 +508,12 @@ theorem kap_le (M : PNNet Ω d0 n m d3) {N : ℝ} {l : ℕ} (hn : 0 < n N) (hm :
         refine mul_le_mul_of_nonneg_left ?_ (by positivity)
         linarith
 
+omit [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] in
 /-- **`PNInitHolder` at Gaussian init**: block init matrices sd Z with Z iid standard Gaussian (`hg`, `hlaw`: the law of
-    the blocks' Z alone), ε > 0, k² L = O(1) and the scale bounds m ≤ B n, n (kf sd)² ≤ B give, for every event family
-    E, a Hölder constant K of the init maps that is a function of the block matrices, holds at every draw, and has
-    E(1 + K)^12 bounded by one width- and depth-free constant. -/
+    the blocks' Z alone), ε > 0, k² L = O(1) and the scale bounds m ≤ B n, n (kf sd)² ≤ B give it for every event
+    family E. The witness K is a function of the block matrices, Hölder at every draw, and E(1 + K)^12 ≤
+    (1 + 300 C)^12 with C = exp(O(Bc B³ / ε)) free of width and depth: the exponents are certified, the constant is
+    astronomically large. -/
 theorem pnInitHolder_of_blockLaw {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ}
     {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ} {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ}
     {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ} (hg : PNIsGauss M Lb Ze Za Zb Zo)
@@ -589,6 +542,7 @@ theorem pnInitHolder_of_blockLaw {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {Ze
     exact dyadicHolder_of_moments hn (by omega) _ hC (M.drawRegular_Fcan heps hn hm _)
       (M.dyMom_Fcan heps hn hm hL (by omega) hκ0 (hBc N hN) hkap)
   choose Kc hKm hK0 hKH hKp using hex
+  -- below the ray (N < 1) `PNInitHolder` asks nothing; K = 0 there
   refine ⟨fun N ω => if h : 1 ≤ N then Kc N h (blocks Za Zb (Lb N) N ω) else 0, fun N ω => ?_, fun N hN ω _ => ?_,
     fun N hN => ?_, ⟨(1 + 300 * C) ^ 12, by positivity, fun N hN => ?_⟩⟩
   · show 0 ≤ if h : 1 ≤ N then Kc N h (blocks Za Zb (Lb N) N ω) else 0
@@ -607,6 +561,7 @@ theorem pnInitHolder_of_blockLaw {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {Ze
 
 variable {A : Finset String} {r : String → ℝ}
 
+omit [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] in
 /-- A layer whose kf² is O(1) and sd² O(width^-1/2) has n (kf sd)² = O(1) at fan-in n of order width. -/
 theorem ub_nscale {m' nn k : ℝ → ℕ} {Ly : LinLayer Ω m' nn} (hn : SizeTheta A r k (PreNorm.width 1))
     (hk : Upper A r (fun N => Ly.kf N ^ 2) one) (hs : Upper A r (fun N => Ly.sd N ^ 2) (PreNorm.width (-1/2))) :
@@ -624,9 +579,8 @@ theorem ub_nscale {m' nn k : ℝ → ℕ} {Ly : LinLayer Ω m' nn} (hn : SizeThe
   exact (h.mono (by linarith)).of_le fun N _ => le_of_eq (by ring)
 
 /-- **alpha = 1/2 at Gaussian init**: `prenorm_trained_half_flow` with `PNInitHolder` discharged from the blocks'
-    Gaussian law (`pnInitHolder_of_blockLaw`; its scale hypotheses follow from `PNBase`): for every Adam history, every
-    tensor's and channel change's truncated expected mean square is at most a constant times N^(2 e) for the exponent
-    e the kernel computes at alpha = 1/2 (`PreNorm.valsHalf`). -/
+    Gaussian law (`pnInitHolder_of_blockLaw`, its scale hypotheses from `PNBase`). HDEPTH is no longer a hypothesis;
+    `PNBase` (with its event E), `PNMeas`, HORTH and E's measurability still are. -/
 theorem prenorm_trained_half_gauss (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
     {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ} {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ}
     {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ} {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ}
@@ -659,5 +613,33 @@ theorem prenorm_trained_half_gauss (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m 
     (fun N _ => ⟨(H.pos N).2.1, (H.pos N).2.2.1, (H.pos N).2.2.2.2⟩) hk hsc E)
 
 end Assembly
+
+namespace Witness
+
+/-- The witness's block coordinates are entries of its draw, so their law is the product Gaussian. -/
+theorem blocks_hasLaw (N : ℝ) : HasLaw (blocks Za Zb (Lb N) N) (gaussPi (BlkIdx (Lb N) (n N) (m N))) volume := by
+  let e : BlkIdx (Lb N) (n N) (m N) → Idx N := Sum.elim (fun c => .inr (.inl c)) (fun c => .inr (.inr (.inl c)))
+  have he : Function.Injective e := by
+    rintro (c | c) (c' | c') h <;> simp_all [e]
+  have hb : blocks Za Zb (Lb N) N = fun ω c => ω (e c) := by
+    funext ω c
+    rcases c with ⟨l, i, j⟩ | ⟨l, i, j⟩
+    · simp [blocks, Za, e, l.isLt]
+    · simp [blocks, Zb, e, l.isLt]
+  rw [hb]
+  classical
+  exact ⟨(measurable_pi_iff.2 fun c => measurable_pi_apply (e c)).aemeasurable, gaussPi_map_restrict he⟩
+
+/-- **`prenorm_trained_half_gauss` has a nondegenerate instance**: the frozen-gradient Adam witness, with HDEPTH from
+    the blocks' Gaussian law rather than from the sign symmetry. -/
+theorem witness_half_gauss {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : 0 ≤ ε)
+    {t : ℕ} (ht : 1 ≤ t) (c : ℝ) : ∀ i (hi : i < PreNorm.valsHalf.length),
+      ChangeR A r ((histNetH b1 b2 ε t c).q (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.valsHalf[i] :=
+  prenorm_trained_half_gauss r_nonneg ⟨histNetH_base0 hb1 hb1' hb2 hb2' hε ht c, pnHop_of_gauss (wnet_isGauss _ _)⟩
+    (wnet_measM _ _).toAE (fun N l hl => wnet_horth _ _ N l hl)
+    (measurableSet_pnEvent measurable_Ze (fun N l _ => measurable_Za l N) (fun N l _ => measurable_Zb l N)
+      measurable_Zo) (wnet_isGauss _ _) fun N _ => blocks_hasLaw N
+
+end Witness
 
 end TensorEngine.Rules.TrainedDeep

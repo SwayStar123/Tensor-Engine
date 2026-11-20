@@ -77,5 +77,6 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.prenorm_trained_half_flow
 #print axioms Rules.TrainedDeep.pnInitHolder_of_blockLaw
 #print axioms Rules.TrainedDeep.prenorm_trained_half_gauss
+#print axioms Rules.TrainedDeep.Witness.witness_half_gauss
 
 end TensorEngine

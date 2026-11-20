@@ -1,15 +1,11 @@
-/- P154 B0 and the probabilistic half of B2, for `PNInitHolder` at Gaussian init. The L blocks' init matrices form one
-   coordinate vector (`blocks`), and the network's padded init maps are the canonical maps `Fcan` of those coordinates
-   (`Fpad_eq_Fcan`), so the init law enters only through the law of that vector, the product Gaussian `gaussPi`. Two
-   facts about it drive the one-layer step: a block of coordinates that a function of the others does not read is a
-   fresh standard Gaussian matrix independent of it, integrated last (`lintegral_fresh`), and a standard Gaussian
-   matrix applied to a fixed vector b is |b| times a standard Gaussian vector (`act_law`). -/
+/- The L blocks' init matrices as one coordinate vector (`blocks`), whose canonical maps `Fcan` are the network's padded
+   init maps (`Fpad_eq_Fcan`), and two facts about the product Gaussian on it: a block that a function of the other
+   coordinates does not read is integrated last (`lintegral_fresh`), and G b has the law |b| g (`act_law`). -/
 import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.TrainedDeep.Gauss
 import TensorEngine.Proofs.TrainedDeep.InitMoments
+import TensorEngine.Proofs.TrainedDeep.Meas
 import TensorEngine.Proofs.TrainedRules.WitnessSpace
-
-set_option linter.unusedSectionVars false
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal
@@ -36,6 +32,58 @@ def past (L n m t : ℕ) : Finset (BlkIdx L n m) := univ.filter fun c => rank c 
 /-- Φ reads only the coordinates in S. -/
 def ReadsOnly {ι α : Type} (S : Finset ι) (Φ : (ι → ℝ) → α) : Prop :=
   ∀ ω ω' : ι → ℝ, (∀ s ∈ S, ω s = ω' s) → Φ ω = Φ ω'
+
+section Coords
+
+variable {ι α β : Type} {S T : Finset ι}
+
+theorem ReadsOnly.mono {Φ : (ι → ℝ) → α} (h : S ⊆ T) (hΦ : ReadsOnly S Φ) : ReadsOnly T Φ :=
+  fun ω ω' hω => hΦ ω ω' fun s hs => hω s (h hs)
+
+theorem ReadsOnly.pair {Φ : (ι → ℝ) → α} {Ψ : (ι → ℝ) → β} (hΦ : ReadsOnly S Φ) (hΨ : ReadsOnly S Ψ) :
+    ReadsOnly S fun ω => (Φ ω, Ψ ω) := fun ω ω' h => Prod.ext (hΦ ω ω' h) (hΨ ω ω' h)
+
+theorem ReadsOnly.sub {k : ℕ} {X Y : (ι → ℝ) → Fin k → ℝ} (hX : ReadsOnly S X) (hY : ReadsOnly S Y) :
+    ReadsOnly S fun ω j => X ω j - Y ω j := fun ω ω' h => by
+  show (fun j => X ω j - Y ω j) = fun j => X ω' j - Y ω' j
+  rw [hX ω ω' h, hY ω ω' h]
+
+theorem ReadsOnly.const (x : α) : ReadsOnly S fun _ : ι → ℝ => x := fun _ _ _ => rfl
+
+end Coords
+
+section Blocks
+
+variable {L nn mm : ℕ}
+
+theorem past_mono {t t' : ℕ} (h : t ≤ t') : past L nn mm t ⊆ past L nn mm t' := fun c hc => by
+  simp only [past, Finset.mem_filter, Finset.mem_univ, true_and] at hc ⊢
+  omega
+
+/-- Block l's first matrix's coordinates. -/
+def eA (l : Fin L) : Fin mm × Fin nn → BlkIdx L nn mm := fun c => .inl (l, c.1, c.2)
+
+/-- Block l's second matrix's coordinates. -/
+def eB (l : Fin L) : Fin nn × Fin mm → BlkIdx L nn mm := fun c => .inr (l, c.1, c.2)
+
+theorem eA_inj (l : Fin L) : Function.Injective (eA (nn := nn) (mm := mm) l) := fun c c' h => by
+  simp only [eA, Sum.inl.injEq, Prod.mk.injEq] at h
+  exact Prod.ext h.2.1 h.2.2
+
+theorem eB_inj (l : Fin L) : Function.Injective (eB (nn := nn) (mm := mm) l) := fun c c' h => by
+  simp only [eB, Sum.inr.injEq, Prod.mk.injEq] at h
+  exact Prod.ext h.2.1 h.2.2
+
+theorem eA_notMem (l : Fin L) (c : Fin mm × Fin nn) : eA l c ∉ past L nn mm (2 * l) := by
+  simp [past, eA]
+
+theorem eB_notMem (l : Fin L) (c : Fin nn × Fin mm) : eB l c ∉ past L nn mm (2 * l + 1) := by
+  simp [past, eB]
+
+theorem eA_mem (l : Fin L) (c : Fin mm × Fin nn) : eA l c ∈ past L nn mm (2 * l + 1) := by
+  simp [past, eA]
+
+end Blocks
 
 namespace PNNet
 
@@ -64,6 +112,54 @@ noncomputable def cU (N : ℝ) {L : ℕ} (ω : BlkIdx L (n N) (m N) → ℝ) (l 
 noncomputable def Fcan (N : ℝ) (L : ℕ) (ω : BlkIdx L (n N) (m N) → ℝ) (l : ℕ) (y : Fin (n N) → ℝ) :
     Fin (n N) → ℝ :=
   if h : l < L then fun i => y i + M.kres N * M.cU N ω ⟨l, h⟩ y i else y
+
+variable {N : ℝ} {L : ℕ}
+
+theorem Fcan_of_lt {l : ℕ} (hl : l < L) (ω : BlkIdx L (n N) (m N) → ℝ) (y : Fin (n N) → ℝ) :
+    M.Fcan N L ω l y = fun i => y i + M.kres N * M.cU N ω ⟨l, hl⟩ y i := by
+  simp only [Fcan, hl, ↓reduceDIte]
+
+theorem Fcan_of_ge {l : ℕ} (hl : ¬l < L) (ω : BlkIdx L (n N) (m N) → ℝ) (y : Fin (n N) → ℝ) :
+    M.Fcan N L ω l y = y := by
+  simp only [Fcan, hl, ↓reduceDIte]
+
+theorem cont_cH (heps : 0 < M.eps) (l : Fin L) :
+    Continuous fun p : (BlkIdx L (n N) (m N) → ℝ) × (Fin (n N) → ℝ) => M.cH N p.1 l p.2 := by
+  refine cont_reluV.comp (cont_linear _ ?_ ((cont_rmsnorm heps).comp continuous_snd))
+  exact continuous_pi fun i => continuous_pi fun j => continuous_const.mul ((continuous_apply _).comp continuous_fst)
+
+theorem cont_Fcan (heps : 0 < M.eps) (l : ℕ) :
+    Continuous fun p : (BlkIdx L (n N) (m N) → ℝ) × (Fin (n N) → ℝ) => M.Fcan N L p.1 l p.2 := by
+  by_cases hl : l < L
+  · simp only [M.Fcan_of_lt hl]
+    have hU : Continuous fun p : (BlkIdx L (n N) (m N) → ℝ) × (Fin (n N) → ℝ) => M.cU N p.1 ⟨l, hl⟩ p.2 :=
+      cont_linear _ (continuous_pi fun i => continuous_pi fun j =>
+        continuous_const.mul ((continuous_apply _).comp continuous_fst)) (M.cont_cH heps ⟨l, hl⟩)
+    exact continuous_pi fun i => ((continuous_apply i).comp continuous_snd).add
+      (continuous_const.mul ((continuous_apply i).comp hU))
+  · simp only [M.Fcan_of_ge hl]
+    exact continuous_snd
+
+theorem cH_congr (l : Fin L) {ω ω' : BlkIdx L (n N) (m N) → ℝ} (h : ∀ c, ω (eA l c) = ω' (eA l c))
+    (y : Fin (n N) → ℝ) : M.cH N ω l y = M.cH N ω' l y := by
+  have e : M.cA N ω l = M.cA N ω' l := funext fun i => funext fun j => by
+    simp only [cA]
+    rw [show (Sum.inl (l, i, j) : BlkIdx L (n N) (m N)) = eA l (i, j) from rfl, h]
+  simp only [cH, e]
+
+/-- Block l's map reads only the coordinates of blocks ≤ l. -/
+theorem Fcan_congr (l : ℕ) {ω ω' : BlkIdx L (n N) (m N) → ℝ}
+    (h : ∀ c ∈ past L (n N) (m N) (2 * l + 2), ω c = ω' c) : M.Fcan N L ω l = M.Fcan N L ω' l := by
+  funext y
+  by_cases hl : l < L
+  · have hA : M.cA N ω ⟨l, hl⟩ = M.cA N ω' ⟨l, hl⟩ := funext fun i => funext fun j => by
+      simp only [cA]
+      rw [h _ (by simp [past])]
+    have hB : M.cB N ω ⟨l, hl⟩ = M.cB N ω' ⟨l, hl⟩ := funext fun i => funext fun j => by
+      simp only [cB]
+      rw [h _ (by simp [past])]
+    simp only [M.Fcan_of_lt hl, cU, cH, hA, hB]
+  · simp only [M.Fcan_of_ge hl]
 
 end PNNet
 
