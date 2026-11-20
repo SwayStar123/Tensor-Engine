@@ -1820,8 +1820,8 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReadi
     cap, b_in / b_out the read fans; ``lifted_by``: the transform whose `lag_response` lifts R past step one
     (`LAG_LIFT`). r is the terms' min on every ray: "full" if it is the fans' min there and a fan is r along every
     axis alone (`_limit`), "one" if r is fixed at one and the lag lift cannot raise it, else an `ExactRank` of it.
-    Along each axis it holds above the last meeting with a term of larger exponent smaller at the base
-    (`_crossings`)."""
+    Along each axis alone it holds above the last meeting with a term of larger exponent smaller at the base
+    (`_crossings`); a joint ray's meetings are its projection's (`Graph.along`)."""
     terms, premises = _rank_terms(geometry)
     axes = sorted({axis for count in terms for axis in count.size.axes})
     limits = tuple((axis, _limit(terms, axis)) for axis in axes)
@@ -1841,9 +1841,12 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReadi
 
 def _limit(terms, axis: str | None) -> BaseCount:
     """The term of min(``terms``) smallest along ``axis`` alone in the limit (None: at the base, nothing growing): of
-    smallest exponent, then base, R and the distinct-input cap first."""
-    return min(terms, key=lambda c: (0 if axis is None else c.size.get(axis), c.base,
-                                     c.input not in ("uses", "input_set")))
+    smallest exponent, then base; of terms tied there, one at most every other on every ray (an R that grows only
+    along another axis is never below the fixed fan it ties), else R and the distinct-input cap first."""
+    def order(c):
+        return (0 if axis is None else c.size.get(axis), c.base)
+    tied = [c for c in terms if order(c) == min(map(order, terms))]
+    return min(tied, key=lambda c: (not all(c.size.le(o.size) for o in tied), c.input not in ("uses", "input_set")))
 
 
 def _rank_terms(geometry: ParamGeometry) -> tuple[list[BaseCount], tuple[Stated, ...]]:

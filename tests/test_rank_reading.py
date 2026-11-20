@@ -386,10 +386,24 @@ def test_an_envelope_reading_derives_as_the_cap_it_is(transform):
     declared, undeclared = _graph(8, seq), _graph(None, seq)
     auto = Chain(transform)
     capped = Chain(replace(transform, rank=seq))
-    assert dict(derive_for(declared, auto).assumptions.update_ranks)["W"] == ExactRank(mono_min((seq,
-                                                                                               Mono.of(width=1))))
-    assert format_table(parameterize(derive_for(declared, auto), auto)) == format_table(
-        parameterize(derive_for(undeclared, capped), capped))
+    d = derive_for(declared, auto)
+    assert dict(d.assumptions.update_ranks)["W"] == ExactRank(mono_min((seq, Mono.of(width=1))))
+    assert format_table(parameterize(d, auto)) == format_table(parameterize(derive_for(undeclared, capped), capped))
+
+
+@pytest.mark.parametrize("transform,past", [(Orthogonal(rank="auto"), set()),
+                                            (Kronecker(rank="auto"), {("seq", "above", "past step one")})],
+                         ids=["muon", "shampoo"])
+def test_a_fixed_fan_tied_by_a_count_growing_elsewhere_is_full(transform, past):
+    """R = 8 seq against W_in's fixed fan-in 8 (and the head's fixed fan-out 8): tied along width, but R only grows
+    along seq, so the fixed fan is r on every ray: "full", with no crossover at step one and none along width at any
+    step. Past step one Muon's lift (at least one here) keeps R above the fan; Shampoo's undetermined lift may lower R
+    below it, so along seq its regime starts at an unknown ratio."""
+    geometry = param_geometry(_graph(8, Mono.of(seq=1)))
+    for name in ("W_in", "head"):
+        reading = transform.rank_reading(geometry[name])
+        assert (reading.rank, reading.crossings) == ("full", ()), name
+        assert {(c.axis, c.holds, regime) for c, _, regime in reading.bounds} == past, name
 
 
 @pytest.mark.parametrize("fan_in", [100, 10 ** 6])

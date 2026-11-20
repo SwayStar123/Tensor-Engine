@@ -20,6 +20,12 @@ spectral norm like n^0.24-0.41). Fixed:
   (trace / rank slope over the widths, derived / finite-size side):
   - T = 64 at 4-16x, past the 2x crossover: Shampoo -0.002 +- 0.007 (0 / -1), SOAP +0.089 +- 0.004 (0 / -1/2);
   - T = 512 at 1-4x, below the 16x crossover: Shampoo -0.97 +- 0.02, SOAP -0.51 +- 0.01, the finite-size side.
+- Open: at n / T <= 8 the flat-spectrum premise (`FLAT_GRADIENT_SPECTRUM`) is not met (the median above), and SOAP's
+  +0.089 +- 0.004 against the derived 0 is about 22 standard errors off: unexplained (pre-asymptotic or the
+  rotated statistic's own law), not counted as agreement.
+- The MoE case's router (`route`): its "scores" deviation under Muon (+0.26 to +0.28 against the reading N) is gone.
+  The limit reads the fixed 32 positions per step, and the fast tier conforms. feature_softmax's W_router deviation
+  is a different case and stays declared.
 - Consequence: where a trace has more tokens per step than its widths (the release models at 1024 or more), every
   rank-reading optimizer's hidden rows take the fixed-rank limit, the full-rank regime only below the reported
   crossover (about tokens / width). AdamW, Muon and Moonlight read no rank: their rules, the demos', are unchanged.

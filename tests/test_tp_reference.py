@@ -168,8 +168,10 @@ def test_muon_reads_the_limits_rank_regime_of_a_growing_by_fixed_grid_linear():
     rank, which the limit's fixed batch realises: no rank regime mismatch (the reading at the base sizes grew)."""
     from tensor_engine.primitives.scan import conformance_graph
 
-    d = derive_in_limit_regime(conformance_graph(), MUON, {"in": 4, "width": 4, "state": 3, "out": 3})
+    base = {"in": 4, "width": 4, "state": 3, "out": 3}
+    d = derive_in_limit_regime(conformance_graph(), MUON, base)
     assert "W_grid" in d.params and rank_regime_mismatches(d) == {}
+    assert any(row.name == "W_grid" for row in reference_rows(d, base, **CHEAP))
 
 
 @pytest.mark.slow

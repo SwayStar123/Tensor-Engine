@@ -281,8 +281,9 @@ def _slopes(name, optimizer, graph, d, rules, batch, seq, widths, param="W_up1")
 
 @pytest.mark.parametrize("name", ["shampoo", "soap"])
 @pytest.mark.parametrize("batch,seq,widths", [(8, 8, (128, 256, 512)), (8, 64, WIDTHS), (1, 1, WIDTHS)])
-def test_executed_statistics_follow_the_derived_eps_past_the_crossover(name, batch, seq, widths):
-    """The executed scale's width slope at a fixed batch x positions T against two eps exponents. T = 64, measured at
+def test_executed_statistics_scale_follows_the_derived_eps_past_the_crossover(name, batch, seq, widths):
+    """The executed trace / rank scale's width slope at a fixed batch x positions T against two eps exponents (the
+    flat spectrum the eps premises, `FLAT_GRADIENT_SPECTRUM`, is not tested: see `_executed_scale`). T = 64, measured at
     4-16x, past its crossover (2x): the derived (fixed-rank) exponent fits and the full-rank one the base sizes alone
     would read is rejected. T = 512, measured at 1-4x, below its crossover (16x): the crossover's full-rank side fits
     and the derived one is rejected. T = 1: the fixed rank fits at every width, full rank is rejected. The vocabulary
