@@ -68,7 +68,8 @@ from typing import TYPE_CHECKING
 import highspy
 import numpy as np
 
-from . import absorption, backward_scale, copies, crossover, fixpoint, measurable, parts, primitives, rule_memo, rules
+from . import (absorption, backward_scale, coordinates, copies, crossover, fixpoint, measurable, parts, primitives,
+               rule_memo, rules)
 from .crossover import Crossover, Rise
 from .primitives.base import loss_key_count, pairwise_contractions, unknown_value
 from .primitives.concat import contracts_joined_axis
@@ -2986,7 +2987,8 @@ def _column_blocks_unread(d: Derivation, other: Derivation, name: str) -> bool:
 def _joins_unequal_parts(d: Derivation, other: Derivation, t, axis: int) -> bool:
     """Whether ``t``'s ``axis`` is a feature concat's joined axis with parts of differing scales
     (`_column_blocks_unread`), followed back through each op that links it to one input's axis alone
-    (`Primitive.axis_links`: an elementwise map, a norm, a regroup), which keeps every coordinate in its part's block."""
+    (`Primitive.axis_links`: an elementwise map, a norm) or holds that axis's coordinates as it whole (`_held_whole`: a
+    regroup into another dim), which keeps every coordinate in its part's block."""
     while (op := t.producer) is not None:
         if _unequal_concat(d, other, op):
             joined = {dim.name for dim in op.output.dims} - set.intersection(
@@ -2997,11 +2999,25 @@ def _joins_unequal_parts(d: Derivation, other: Derivation, t, axis: int) -> bool
         except (NotImplementedError, DerivationError):  # links undeclared or underived: any upstream such concat counts
             return _unequal_concat_upstream(d, other, op)
         linked = [slot[1:] for group in links if ("out", axis) in group for slot in group if slot[0] == "in"]
+        linked = linked or _held_whole(op, axis)
         if len(linked) != 1:
             return False
         (index, axis), = linked
         t = op.inputs[index]
     return False
+
+
+def _held_whole(op, axis: int) -> list[tuple[int, int]]:
+    """[(input, axis)] whose coordinates ``op``'s output ``axis`` holds, whole and alone, by its exact coordinate map
+    (`Primitive.held_coordinates`); [] if none. An axis link joins one dim's slots only (`tp.spaces`), so a regroup
+    into another dim of the same extent is read here."""
+    primitive = primitives.of(op)
+    for index in primitive.value_preserving_inputs(op):
+        x = op.inputs[index]
+        held = primitive.held_coordinates(op, coordinates.source(x.name, x.dims))
+        if held is not None and len(held[axis]) == 1 and isinstance(held[axis][0], coordinates.Root):
+            return [(index, held[axis][0].axis)]
+    return []
 
 
 def _unequal_concat(d: Derivation, other: Derivation, op) -> bool:

@@ -678,7 +678,8 @@ def pytest_xdist_make_scheduler(config, log):
     class LongestScopeFirst(LoadFileScheduling):
         """Heavy files share a scope; scopes are handed out longest first (by the classes of the collected tests),
         the scopes reading a shared build last (the workers' `READERS`), whatever `--loadscope-reorder` says; a
-        crashed test is not re-run, so the rest of its scope continues."""
+        crashed test is not re-run, so the rest of its scope continues, and its worker's finished scopes do not go out
+        again."""
 
         def _split_scope(self, nodeid):
             return scope_of(nodeid)
@@ -709,6 +710,8 @@ def pytest_xdist_make_scheduler(config, log):
             crashed = next((nodeid for unit in workload.values() for nodeid, done in unit.items() if not done), None)
             if crashed:
                 workload[self._split_scope(crashed)][crashed] = True    # xdist would re-queue it for the next worker
+            for scope in [scope for scope, unit in workload.items() if all(unit.values())]:
+                del workload[scope]     # xdist re-queues every unit: a finished one goes out empty, and its worker hangs
             super().remove_node(node)
             return crashed
     return LongestScopeFirst(config, log)

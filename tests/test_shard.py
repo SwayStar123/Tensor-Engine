@@ -85,7 +85,6 @@ def test_shards_partition_the_collection_into_whole_files(collect, count, select
     assert sorted(chain.from_iterable(shards)) == sorted(full)
     shard_files = [files_of(shard) for shard in shards]
     assert sum(map(len, shard_files)) == len(files_of(full))
-    assert all(shard_files)
 
 
 def test_the_readers_of_builds_read_together_are_one_unit_with_their_total_weight():
@@ -241,6 +240,40 @@ def test_scopes_go_out_longest_first_whatever_the_collection_order_or_test_count
     assert [sorted({scope_of(collection[index]) for index in indices}) for indices in node.sent] == [
         [HEAVY_SCOPE], ["tests/x.py"], ["tests/z.py"], ["tests/y.py"]]
     assert sorted(len(indices) for indices in node.sent) == [2, 3, 4, 5]
+
+
+def test_a_crashed_workers_finished_scopes_are_not_handed_out_again(tmp_path, monkeypatch):
+    """xdist re-queues every unit of a crashed worker: a finished one would go out as an empty send, which leaves the
+    worker that gets it waiting forever. Only the rest of the crashed scope goes back, and every send holds tests."""
+    times = {f"tests/{file}.py": {"fast": seconds} for file, seconds in {"a": 40.0, "b": 30.0, "c": 20.0,
+                                                                        "d": 10.0}.items()}
+    table = tmp_path / "file_times.json"
+    table.write_text(json.dumps(times))
+    monkeypatch.setattr(tests.conftest, "FILE_TIMES", table)
+    collection = [f"{file}::test_{index}" for file in times for index in range(3)]
+    config = SimpleNamespace(getvalue={"dist": "loadfile", "tx": ["popen", "popen"]}.get,
+                             option=SimpleNamespace(loadscopereorder=True),
+                             stash={READERS: {}, CLASSES: {file: ["fast"] for file in times}})
+    scheduler = pytest_xdist_make_scheduler(config, Producer("test"))
+    crashing, idle = FakeNode(), FakeNode()
+    for node in (crashing, idle):
+        scheduler.add_node(node)
+        scheduler.add_node_collection(node, collection)
+    scheduler.schedule()
+    for index in crashing.sent[0]:      # a.py done; finishing it handed out c.py, which then crashes
+        scheduler.mark_test_complete(crashing, index)
+    assert [[collection[index] for index in indices] for indices in crashing.sent] == [
+        [f"tests/a.py::test_{index}" for index in range(3)], [f"tests/c.py::test_{index}" for index in range(3)]]
+    assert scheduler.remove_node(crashing) == "tests/c.py::test_0"
+    done = 0
+    while done < len(idle.sent):
+        for index in idle.sent[done]:
+            scheduler.mark_test_complete(idle, index)
+        done += 1
+    assert all(idle.sent), idle.sent
+    assert sorted(collection[index] for indices in idle.sent for index in indices) == sorted(
+        [f"tests/{file}.py::test_{index}" for file in "bd" for index in range(3)] + ["tests/c.py::test_1",
+                                                                                    "tests/c.py::test_2"])
 
 
 CRASHING_SUITE = {

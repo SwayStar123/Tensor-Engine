@@ -2235,19 +2235,20 @@ def _partial_coherence_queries() -> dict:
 
 
 def _coherent_param_queries() -> dict:
-    """Each broadcast parameter's gradient over identical copies (`Assumptions.init_coherent`: their coherent sum)."""
+    """Each broadcast parameter use's gradient over its copies (`provenance.copy_sums`), read coherent
+    (`Assumptions.init_coherent`: every dim it sums over)."""
     graphs = {**GRAPHS, **NEW_KIND_GRAPHS}
     queries = {}
-    for gname, name in (("frontier_mix_fixed_sums", "S_pre"), ("frontier_attnres", "read_attn0"),
-                        ("frontier_attnres", "ln_attn0"), ("frontier_sink_softmax", "probs"),
-                        ("deep_normalized_logit", "res_attn"), ("deep_normalized_logit", "logit_scale"),
-                        ("hdit", "skip")):
+    for gname in ("frontier_attnres", "deep_normalized_logit", "hdit"):
         graph = graphs[gname]()
-        op = graph.tensors[name].producer
-        xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
-        queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name,
-                                     assumptions=Assumptions(init_coherent=(
-                                         (op.output, provenance.coherent_at_init(graph, every=True)[name]),))))
+        summed = provenance.coherent_at_init(graph, every=True)
+        uses = [graph.tensors[c.site].producer for c in provenance.copy_sums(graph)]
+        uses = [op for op in uses if op.param is not None]      # not an expand's copies
+        assert uses, gname
+        for op in uses:
+            xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
+            queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=op.output.name,
+                                         assumptions=Assumptions(init_coherent=((op.output, summed[op.output.name]),))))
     return queries
 
 
