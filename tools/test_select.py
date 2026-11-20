@@ -255,18 +255,32 @@ def _string(node, strings: dict[str, str]) -> str | None:
     return _literal(node) if not isinstance(node, ast.Name) else strings.get(node.id)
 
 
+def _git(root: Path, *args: str) -> list[str]:
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.splitlines()
+
+
 def changed_since(ref: str, root: Path = ROOT) -> set[str]:
     """Files differing from ``ref`` in the working tree (both sides of a rename), untracked ones included."""
-    def git(*args):
-        return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.splitlines()
-    return {*git("diff", "--name-only", "--no-renames", ref), *git("ls-files", "--others", "--exclude-standard")}
+    return {*_git(root, "diff", "--name-only", "--no-renames", ref), *_git(root, "ls-files", "--others",
+                                                                           "--exclude-standard")}
+
+
+def train_preflight(graph: Graph, base: str, root: Path = ROOT) -> list[str]:
+    """The test files to run before committing an incoming squash onto a merge train (the working tree's changes since
+    HEAD): those the train since ``base`` or the incoming change touched that the incoming change can affect. On the
+    combined tree they catch an earlier PR's tests broken by the incoming change, and the reverse."""
+    incoming = changed_since("HEAD", root)
+    touched = incoming | set(_git(root, "diff", "--name-only", "--no-renames", base, "HEAD"))
+    return [test for test in graph.select(incoming) if test in touched]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("ref", help="git ref to diff against (e.g. master)")
+    parser.add_argument("ref", help="git ref to diff against (e.g. master); with --train, the train's base")
+    parser.add_argument("--train", action="store_true", help="select `train_preflight`'s files")
+    args = parser.parse_args()
     graph = Graph()
-    selected = graph.select(changed_since(parser.parse_args().ref))
+    selected = train_preflight(graph, args.ref) if args.train else graph.select(changed_since(args.ref))
     print("\n".join(selected))
     print(f"{len(selected)} of {len(graph.tests())} test files")
 

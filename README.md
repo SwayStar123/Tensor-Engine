@@ -575,7 +575,9 @@ configuration and skip under `reduced`. `--changed-since REF` (`tools/test_selec
 import closure holds a file changed since REF, every file for a non-Python change: a dev-loop convenience, never a
 substitute for the fast tier or suite (it cannot see state one test file leaves for another). It helps for edits to
 tests, tools and experiments; an engine edit selects nearly every file (imports inside functions tie the engine's
-modules together, and conftest reaches the corpus builder).
+modules together, and conftest reaches the corpus builder). `tools/test_select.py --train BASE` is a merge train's
+preflight before committing an incoming squash (the working tree's changes): the test files the train since BASE or
+the incoming change touched that the incoming change reaches.
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run
 when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts
