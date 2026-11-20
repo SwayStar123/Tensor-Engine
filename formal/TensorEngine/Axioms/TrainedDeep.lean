@@ -81,5 +81,8 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.dyadicHolder_of_moments
 #print axioms Rules.TrainedDeep.pnInitHolder_of_blockLaw
 #print axioms Rules.TrainedDeep.prenorm_trained_half_gauss
+#print axioms Rules.TrainedDeep.init_forward_factors
+#print axioms Rules.TrainedDeep.horth_of_flipLaw
+#print axioms Rules.TrainedDeep.horth_of_gauss
 
 end TensorEngine

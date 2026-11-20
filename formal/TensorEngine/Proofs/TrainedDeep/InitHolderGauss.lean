@@ -622,38 +622,6 @@ theorem prenorm_trained_half_gauss (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m 
     ∀ i (hi : i < PreNorm.valsHalf.length), ChangeR A r (M.q E Lb i) PreNorm.valsHalf[i] :=
   prenorm_trained_half_flow hr H hmeas horth hEm (pnInitHolder_of_gauss H.toPNBase0 hg hlaw E)
 
-/-- **alpha = 1/2 at Gaussian init, natural form**: `prenorm_trained_half_gauss` on the operator-norm event `PNEvent`
-    of the Gaussian matrices, with HDEPTH (κ = 0, `hdepth_of_initHolder`) and the event's union bound. Beyond `PNBase0`,
-    the init laws and measurability, HORTH on `PNEvent` (init-only: it reads the base-point stream and branch) is
-    assumed. -/
-theorem prenorm_trained_half_gauss_natural (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ}
-    (H0 : PNBase0 M Lb A r muHalf (PreNorm.depth (-1/2)))
-    {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ} {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ}
-    {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ} {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ}
-    (hg : PNIsGauss M Lb Ze Za Zb Zo)
-    (hlaw : ∀ N : ℝ, 1 ≤ N → HasLaw (blocks Za Zb (Lb N) N) (gaussPi (BlkIdx (Lb N) (n N) (m N))) volume)
-    (hmeas : PNMeas M)
-    (horth : ∀ N, ∀ l < Lb N,
-      ∫ ω, (PNEvent Lb Ze Za Zb Zo N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0)
-    (hme : ∀ N i j, Measurable (Ze N i j)) (hma : ∀ N, ∀ l < Lb N, ∀ i j, Measurable (Za l N i j))
-    (hmb : ∀ N, ∀ l < Lb N, ∀ i j, Measurable (Zb l N i j)) (hmo : ∀ N i j, Measurable (Zo N i j))
-    (hinde : ∀ N, iIndepFun (fun q : Fin (n N) × Fin (d0 N) => Ze N q.1 q.2))
-    (hlawe : ∀ N i j, HasLaw (Ze N i j) (gaussianReal 0 1))
-    (hinda : ∀ N, ∀ l < Lb N, iIndepFun (fun q : Fin (m N) × Fin (n N) => Za l N q.1 q.2))
-    (hlawa : ∀ N, ∀ l < Lb N, ∀ i j, HasLaw (Za l N i j) (gaussianReal 0 1))
-    (hindb : ∀ N, ∀ l < Lb N, iIndepFun (fun q : Fin (n N) × Fin (m N) => Zb l N q.1 q.2))
-    (hlawb : ∀ N, ∀ l < Lb N, ∀ i j, HasLaw (Zb l N i j) (gaussianReal 0 1))
-    (hindo : ∀ N, iIndepFun (fun q : Fin (d3 N) × Fin (n N) => Zo N q.1 q.2))
-    (hlawo : ∀ N i j, HasLaw (Zo N i j) (gaussianReal 0 1)) :
-    (∀ i (hi : i < PreNorm.valsHalf.length),
-      ChangeR A r (M.q (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.valsHalf[i]) ∧ PNHDepth M Lb (PNEvent Lb Ze Za Zb Zo) ∧
-    (∀ N : ℝ, volume (PNEvent Lb Ze Za Zb Zo N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n N))
-      + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
-      + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
-  ⟨prenorm_trained_half_gauss hr ⟨H0, pnHop_of_gauss hg⟩ hmeas horth (measurableSet_pnEvent hme hma hmb hmo) hg hlaw,
-    hdepth_of_initHolder hr ⟨H0, pnHop_of_gauss hg⟩ (pnInitHolder_of_gauss H0 hg hlaw _),
-    measure_pnEvent_compl hinde hlawe hinda hlawa hindb hlawb hindo hlawo⟩
-
 end Assembly
 
 end TensorEngine.Rules.TrainedDeep

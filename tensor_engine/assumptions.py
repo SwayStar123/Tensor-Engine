@@ -857,8 +857,9 @@ DEPTH_COHERENCE = Stated(
     "gives both. For the gain-free pre-norm ReLU MLP, HDEPTH also follows for any history with the alpha = 1/2 "
     "gains and a bounded input from an init-only dyadic Hoelder bound of the blocks' init maps with a constant of "
     "bounded twelfth moment (`hdepth_of_flow`); that init-only bound holds at jointly iid Gaussian block init with "
-    "eps > 0, k^2 L, m/n and n (kf sd)^2 = O(1) (`prenorm_adam_trained_alpha_half_gauss`); HORTH and the `PNBase0` "
-    "premises are still assumed there.",
+    "eps > 0, k^2 L, m/n and n (kf sd)^2 = O(1), and HORTH holds at jointly iid Gaussian init independent of the "
+    "input (`prenorm_adam_trained_alpha_half_gauss`, which derives both): there only the `PNBase0` premises, the "
+    "joint Gaussian init law and measurability remain.",
     special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix",
                    "prenorm_adam_trained_alpha_half_gauss"),
 )

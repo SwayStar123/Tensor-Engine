@@ -1,12 +1,10 @@
-/- Non-vacuity witness, part 7 (alpha = 1/2): a training history that DEPENDS ON THE DRAW, with HDEPTH from the blocks'
-   Gaussian law. Every layer of the alpha = 1/2 witness is trained by Adam for t >= 1 steps on the frozen gradient
+/- Non-vacuity witness, part 7 (alpha = 1/2): a draw-dependent history with HORTH and HDEPTH from the joint init law.
+   Every layer is trained by Adam for t >= 1 steps on the frozen gradient
    gamma(omega), the sum over the blocks of the first entry of each block's second Gaussian matrix (every layer reads
    every block's last matrix, as backpropagation does), with the learning rates of `Hist.adamHalf`. Adam's direction
-   gamma / (|gamma| + epsilon) is odd in gamma, so no block has the sign symmetry (`drawNet_not_bsym`): neither
-   `prenorm_trained_half_sym` nor its argument applies, while `prenorm_trained_half_gauss_natural` does
-   (`witness_half_gauss`). The base point reads only the init matrices, so the
-   base-point facts (HORTH, the readout's independence) are those of the untrained witness. -/
-import TensorEngine.Proofs.TrainedDeep.InitHolderGauss
+   gamma / (|gamma| + epsilon) is odd in gamma, so no block has the sign symmetry (`drawNet_not_bsym`).
+   The jointly iid init coordinates and constant input give `drawNet_jointLaw` and hence `witness_half_gauss`. -/
+import TensorEngine.Proofs.TrainedDeep.HorthGauss
 import TensorEngine.Proofs.TrainedDeep.Witness6
 
 open MeasureTheory ProbabilityTheory Finset
@@ -15,19 +13,14 @@ namespace TensorEngine.Rules.TrainedDeep.Witness
 
 open TensorEngine.Rules Exp Trained.Witness
 
-/-- The witness's block coordinates are entries of its draw, so their law is the product Gaussian. -/
-theorem blocks_hasLaw (N : ℝ) : HasLaw (blocks Za Zb (Lb N) N) (gaussPi (BlkIdx (Lb N) (n N) (m N))) volume := by
-  let e : BlkIdx (Lb N) (n N) (m N) → Idx N := Sum.elim (fun c => .inr (.inl c)) (fun c => .inr (.inr (.inl c)))
-  have he : Function.Injective e := by
-    rintro (c | c) (c' | c') h <;> simp_all [e]
-  have hb : blocks Za Zb (Lb N) N = fun ω c => ω (e c) := by
-    funext ω c
-    rcases c with ⟨l, i, j⟩ | ⟨l, i, j⟩
-    · simp [blocks, Za, e, l.isLt]
-    · simp [blocks, Zb, e, l.isLt]
-  rw [hb]
-  classical
-  exact ⟨(measurable_pi_iff.2 fun c => measurable_pi_apply (e c)).aemeasurable, gaussPi_map_restrict he⟩
+theorem measurable_initZ_w : ∀ N, Measurable (initZ Lb Ze Za Zb Zo N) := by
+  intro N
+  refine measurable_pi_iff.2 ?_
+  rintro (q | (q | (⟨l, i, j⟩ | ⟨l, i, j⟩)))
+  · exact measurable_Zo N q.1 q.2
+  · exact measurable_Ze N q.1 q.2
+  · exact measurable_Za l N i j
+  · exact measurable_Zb l N i j
 
 theorem n_pos (N : ℝ) : 0 < n N := Nat.succ_pos _
 
@@ -45,7 +38,7 @@ noncomputable def oneAt {N : ℝ} {l : ℕ} (hl : l < Lb N) : Om N := fun s =>
 theorem Zb_oneAt {N : ℝ} {l : ℕ} (hl : l < Lb N) (j : ℕ) :
     Zb j N ⟨0, n_pos N⟩ ⟨0, n_pos N⟩ (oneAt hl) = if j = l then 1 else 0 := by
   unfold Zb oneAt
-  split_ifs <;> simp_all <;> omega
+  split_ifs <;> simp_all
 
 theorem gDraw_oneAt {N : ℝ} {l : ℕ} (hl : l < Lb N) : gDraw N (oneAt hl) = 1 := by
   simp [gDraw, Zb_oneAt, hl]
@@ -90,6 +83,37 @@ noncomputable def drawNet (b1 b2 ε : ℝ) (t : ℕ) (c : ℝ) : PNNet Om d0 n m
 
 variable {b1 b2 ε : ℝ} {t : ℕ} {c : ℝ}
 
+/-- The witness has independent Gaussian init coordinates and constant input. -/
+theorem drawNet_jointLaw : PNJointInitLaw (drawNet b1 b2 ε t c) Lb Ze Za Zb Zo := by
+  intro N
+  let e : InitIdx (d0 N) (n N) (m N) (d3 N) (Lb N) → Idx N := fun
+    | .inl q => .inr (.inr (.inr q))
+    | .inr (.inl q) => .inl q
+    | .inr (.inr (.inl q)) => .inr (.inl q)
+    | .inr (.inr (.inr q)) => .inr (.inr (.inl q))
+  have he : Function.Injective e := by
+    rintro (q | (q | (q | q))) (q' | (q' | (q' | q'))) h
+    all_goals simp_all [e]
+  have heq : initZ Lb Ze Za Zb Zo N = fun ω c => ω (e c) := by
+    funext ω q
+    rcases q with q | (q | (⟨l, i, j⟩ | ⟨l, i, j⟩))
+    · rfl
+    · rfl
+    · simp [initZ, blocks, Za, e, l.isLt]
+    · simp [initZ, blocks, Zb, e, l.isLt]
+  have hZ : HasLaw (initZ Lb Ze Za Zb Zo N) (gaussPi (InitIdx (d0 N) (n N) (m N) (d3 N) (Lb N))) volume := by
+    refine ⟨(measurable_initZ_w N).aemeasurable, ?_⟩
+    rw [heq]
+    classical
+    exact gaussPi_map_restrict he
+  let x : Fin (d0 N) → ℝ := fun _ => 1
+  have hX : HasLaw ((drawNet b1 b2 ε t c).X0 N) (Measure.dirac x) volume := by
+    change HasLaw (fun _ : Om N => x) (Measure.dirac x) volume
+    exact ⟨measurable_const.aemeasurable, by rw [Measure.map_const, measure_univ, one_smul]⟩
+  change HasLaw (fun ω => (initZ Lb Ze Za Zb Zo N ω, (drawNet b1 b2 ε t c).X0 N ω)) _ _
+  rw [hX.map_eq]
+  exact (indepFun_iff_hasLaw_prodMk_prod hZ hX).1 (indepFun_const_right (initZ Lb Ze Za Zb Zo N) x)
+
 /-! ### the base point is `netH`'s -/
 
 theorem drawNet_xs (N : ℝ) (ω : Om N) : ∀ l, (drawNet b1 b2 ε t c).xs N ω l = netH.xs N ω l
@@ -103,19 +127,9 @@ theorem drawNet_xs (N : ℝ) (ω : Om N) : ∀ l, (drawNet b1 b2 ε t c).xs N ω
         rw [drawNet_xs N ω l, e]
       _ = netH.xs N ω (l + 1) := rfl
 
-theorem drawNet_b (N : ℝ) (ω : Om N) (l : ℕ) : (drawNet b1 b2 ε t c).b N ω l = netH.b N ω l :=
-  (congrArg ((drawNet b1 b2 ε t c).bb l N ω) (drawNet_xs N ω l)).trans rfl
-
 theorem drawNet_f : (drawNet b1 b2 ε t c).f = netH.f := by
   funext L N ω
   exact congrArg (Ops.rmsnorm netH.eps) (drawNet_xs N ω L)
-
-/-- HORTH, from the sign flip of `netH` (the base point does not read the history). -/
-theorem drawNet_horth (N : ℝ) (l : ℕ) (hl : l < Lb N) :
-    ∫ ω, (PNEvent Lb Ze Za Zb Zo N).indicator
-      (fun ω => crossN ((drawNet b1 b2 ε t c).xs N ω l) ((drawNet b1 b2 ε t c).b N ω l)) ω = 0 := by
-  simp only [drawNet_xs, drawNet_b]
-  exact wnet_horth (fun N => N ^ (-(1 / 2 : ℝ))) Hist.zero N l hl
 
 /-! ### the base hypotheses -/
 
@@ -211,7 +225,7 @@ theorem drawNet_not_bsym (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' :
       = -c * Actions.adamDir b1 b2 ε (fun _ => gDraw N (oneAt hl)) t :=
     congrFun (congrFun ((hτ.fe (oneAt hl)).2.2) ⟨0, n_pos N⟩) ⟨0, Nat.one_pos⟩
   have e1 : (1 : ℝ) - 2 * 1 = -1 := by norm_num
-  rw [hsum (oneAt hl), gDraw_oneAt hl, Zb_oneAt hl l, if_pos rfl, e1, adamDir_frozen hb1 hb1' hb2 hb2' ht,
+  rw [hsum (oneAt hl), gDraw_oneAt hl, Zb_oneAt hl l, ite_eq_left rfl, e1, adamDir_frozen hb1 hb1' hb2 hb2' ht,
     adamDir_frozen hb1 hb1' hb2 hb2' ht, abs_neg, abs_one] at hst
   have hd : -c * (-1 / (1 + ε)) - -c * (1 / (1 + ε)) = 2 * c / (1 + ε) := by ring
   rw [hst, sub_self] at hd
@@ -228,9 +242,6 @@ theorem witness_half_gauss (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2'
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
   prenorm_trained_half_gauss_natural r_nonneg (drawNet_base0 hb1 hb1' hb2 hb2' hε ht) drawNet_isGauss
-    (fun N _ => blocks_hasLaw N) drawNet_measM.toAE (fun N l hl => drawNet_horth N l hl) measurable_Ze
-    (fun N l _ => measurable_Za l N) (fun N l _ => measurable_Zb l N) measurable_Zo indep_Ze hasLaw_Ze
-    (fun _ _ hl => indep_Za hl) (fun _ _ hl => hasLaw_Za hl) (fun _ _ hl => indep_Zb hl) (fun _ _ hl => hasLaw_Zb hl)
-    indep_Zo hasLaw_Zo
+    drawNet_measM.toAE measurable_initZ_w drawNet_jointLaw
 
 end TensorEngine.Rules.TrainedDeep.Witness

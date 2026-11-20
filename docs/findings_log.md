@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-21 — HORTH holds at Gaussian init for the pre-norm ReLU MLP
+
+HORTH (E[1_E ⟨x_l, b_l⟩/n] = 0) follows from the joint init law alone: negating block l's last init matrix fixes the
+stream entering block l and the operator-norm event and negates the branch, so any law invariant under that flip
+gives it; the jointly iid Gaussian law independent of the input is one (`horth_of_gauss`). It needs no symmetry of the
+history. So `prenorm_adam_trained_alpha_half_gauss` assumes only `PNBase0`, that joint law and measurability, and
+concludes the α = ½ exponents and HDEPTH for any Adam history (upper bounds, exponents only). Per-matrix laws do not
+suffice: an embedding equal to a block's last matrix breaks HORTH (referee Monte Carlo, t ≈ 600).
+
 ## 2026-11-20 — HDEPTH holds for any Adam history at Gaussian init for the pre-norm ReLU MLP
 
 The init-only Hölder bound (entry below) is proved at jointly iid Gaussian block init (`pnInitHolder_of_blockLaw`:

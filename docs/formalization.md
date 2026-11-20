@@ -1738,10 +1738,11 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
     via `PNHDepth.of_ratio`. `hdepth_of_flow` (`Proofs/TrainedDeep/{Sewing,Flow}.lean`, P137 (5), (8)) gives it with κ = 0 for ANY history
     with the α = ½ gains (`Gs`), reduced to the init maps' dyadic Hölder bound (7) (`InitHolder`) with a constant K of bounded twelfth
     moment (`PNInitHolder`); `prenorm_trained_half_flow` is the α = ½ trained theorem under it;
-  - `prenorm_adam_trained_alpha_half_gauss` (`Proofs/TrainedDeep/{GaussShift,BallHolder,InitLaw,InitStep,InitHolderGauss}.lean`):
-    `PNInitHolder` from the blocks' joint iid Gaussian law (`pnInitHolder_of_blockLaw`, ε > 0, k² L, m/n, n (kf sd)² = O(1)),
-    so the α = ½ trained theorem and HDEPTH (`PNHDepth`, κ = 0) hold for ANY Adam history, assuming HORTH beyond
-    `PNBase0`, the init laws and measurability; exponents only (constant: see the claim).
+  - `prenorm_adam_trained_alpha_half_gauss` (`Proofs/TrainedDeep/{GaussShift,BallHolder,InitLaw,InitStep,InitHolderGauss,HorthGauss}.lean`):
+    `PNInitHolder` from the blocks' joint iid Gaussian law (`pnInitHolder_of_blockLaw`, ε > 0, k² L, m/n, n (kf sd)² = O(1))
+    and HORTH from the flip of each block's last init matrix on the joint init law (`horth_of_gauss`), so the α = ½
+    trained theorem and HDEPTH (`PNHDepth`, κ = 0) hold for ANY Adam history, assuming only `PNBase0`, the joint
+    Gaussian init law independent of the input (`PNJointInitLaw`) and measurability; exponents only (constant: see the claim).
     `prenorm_trained_nonvacuous_history_half_gauss` (`Witness7.lean`): a draw-dependent frozen-gradient history with no
     block's sign symmetry (`drawNet_not_bsym`);
 - [x] New area `TrainedStack` (22 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness,HalfStack,HalfSym,HalfTf,HalfWitness}.lean`):
@@ -2643,9 +2644,6 @@ Pivot*, Budget*, HorizonInverse, QuantitativeHorizon, RatePrefix, RateHorizon), 
 growth", not as a long-training result.
 
 **Open from T1:**
-- **HORTH at Gaussian init** (assumed by `prenorm_adam_trained_alpha_half_gauss`; no Lean name yet): derive it from the
-  joint Gaussian law of all init coordinates and an independent input by the sign flip of each block's last matrix, as
-  the witness does.
 - **HDEPTH for gradient histories beyond task 45's α = 1 T-step upper bounds and α = ½ linear one-step case**: extend the
   external width-first result to multiple steps, or construct a diverging witness. External, unverified
   (`docs/research/hdepth_one_step.md`): a depth-uniform, learning-rate-dependent bound for the width-limit analogue of the

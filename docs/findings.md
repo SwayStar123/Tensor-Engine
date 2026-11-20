@@ -634,7 +634,7 @@ before they are relied on.
 - **Primitive coverage:** every primitive has a TP limit (T12); Lean rule-model coverage for frontier primitives
   remains open (todo P0.8).
 - **Strengthen wave 1's weak results:** HDEPTH for gradient-based training (proved for the gain-free pre-norm ReLU MLP
-  at α = ½ with iid Gaussian blocks, HORTH assumed, 2026-11-20), the attention witnesses, the coefficient certificates
+  at α = ½ with jointly iid Gaussian init, HORTH derived too, 2026-11-21), the attention witnesses, the coefficient certificates
   (T13, T14).
 - **The LoRA radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups** (todo P2.17a-b).
 - **Muon's routed weights' factor:** a small base's routed change stays above the rule beyond both stated
@@ -657,6 +657,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)
 - [HDEPTH holds for any Adam history at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-20--hdepth-holds-for-any-adam-history-at-gaussian-init-for-the-pre-norm-relu-mlp)
 - [HDEPTH reduces to an init-only Hölder bound; HS1 is false for ReLU](findings_log.md#2026-11-20--hdepth-reduces-to-an-init-only-hölder-bound-hs1-is-false-for-relu)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)
