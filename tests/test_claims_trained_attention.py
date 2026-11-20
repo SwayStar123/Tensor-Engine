@@ -638,7 +638,8 @@ def _assert_conditional_value_moments(rows, expected, z_good):
 
 
 def test_gaussian_value_row_identity_is_headwise():
-    """The trunk is fixed by construction, and fresh value matrices obey the truncated identity for each draw and head."""
+    """With embeddings and attention fixed (checked unchanged after the draws), fresh value matrices obey the truncated
+    identity for each draw and head."""
     N, T, H = 16, 2, 4
     w = GaussWitness(float(N), 12, seed=902, T=T, H=H, through="values")
     coeff = torch.einsum("bht,btn->bhn", w.P, w.xh)
@@ -647,11 +648,16 @@ def test_gaussian_value_row_identity_is_headwise():
     z_good = embedding_op & w.score_event()
     assert 2 <= int(z_good.sum()) < len(z_good)
 
+    trunk = ("Ze", "Zq_head", "Zk_head", "P")
+    before = {name: getattr(w, name).clone() for name in trunk}
     samples = []
     for value_seed in range(903, 1159):
         _, _, Z = w._draw_values(torch.Generator().manual_seed(value_seed), keep=0)
         samples.append(Z.reshape(w.B, H, w.D))
+    for name in trunk:
+        assert torch.equal(getattr(w, name), before[name]), name
     rows = torch.stack(samples)
+    assert not torch.equal(rows[0], rows[1])                                 # the draws are fresh
     _assert_conditional_value_moments(rows, expected, z_good)
 
     heads = rows.clone()

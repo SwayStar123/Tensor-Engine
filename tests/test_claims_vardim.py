@@ -19,7 +19,7 @@ from tensor_engine.claims import vardim
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.program import GrownMatrix, LimitModel
 from tensor_engine.tp.series import Series
-from tests.cached import cache
+from tests.cached import cache, copied
 
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -69,7 +69,7 @@ def test_nonconstant_rectangular_rademacher_transpose_witness():
     assert sum(errors) / len(errors) == pytest.approx(0, abs=tolerance)
 
 
-@cache
+@copied
 def _graph(expansion=None, *, heads=None, head_dim=None):
     graph = Graph()
     width = graph.dim("width", width=1)

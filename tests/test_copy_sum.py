@@ -33,7 +33,7 @@ from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.model_zoo import models as M
-from tests.cached import cache
+from tests.cached import cache, copied
 from tests.slope_null import SETS, Mean, log_slope
 from tests.tp_checks import converged, limit_vs_finite, series_at, visible_rms
 
@@ -451,7 +451,7 @@ def test_the_coherent_sum_enters_the_gradient_exponent_only_where_it_is_derived(
 BASE = {"in": 8, "slot": 4, "heads": 2, "hidden": 16, "out": 8}
 
 
-@cache
+@copied
 def _series_setup(trainable, optimizer, grow_slot=False):
     graph = M.copy_sum(trainable, grow_slot)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))

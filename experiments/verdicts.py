@@ -535,6 +535,8 @@ def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS, optima=None):
     slope_level, gap_level = (float(levels[key] / len(used)) for key in ("slope", "gap"))
     if optima is None:
         optima = [point_optimum(grid, table) for grid, table in curves]
+    elif len(optima) != len(curves):
+        raise ValueError(f"{len(optima)} optima for {len(curves)} curves")
     thresholds = {-1: (tolerance,), 1: (tolerance, 0.0)}    # what `drift_verdicts` compares each side's bound with
     bounds = []
     for side in (-1, 1):
