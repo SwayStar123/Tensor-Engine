@@ -2080,11 +2080,12 @@ def _trained_after(graph: Graph, site) -> bool:
 
 def read_out(graph: Graph, t: Tensor, reach: set[str], separators: set[str]) -> bool:
     """Whether ``t`` reads the copies (the tensors ``reach``) only through readouts, and the copies' separating weights
-    (``separators``) only through the copies: it is of fixed size, and the output of a random weight matrix summing
-    over a growing input dim (its input coherent with it or not, a separator too: their Stein term through it carries
-    the weight's variance; a zero or constant init has none, a zero one being the updates built from the copies), or
-    of an op (a position-wise map, a norm over the fixed outputs) whose inputs the copies reach are all such and whose
-    other inputs read no separator."""
+    (``separators``) only through the copies: it is of fixed size, and the output of a weight matrix with an init part
+    summing over a growing input dim (its input coherent with it or not, a separator too: their Stein term through it
+    carries the weight's variance, a pretrained one's read as a random one's; a zero or constant init has none, a zero
+    one being the updates built from the copies; the zero set is the enclosing scope's, `zero_at_init`), or of an op
+    (a position-wise map, a norm over the fixed outputs) whose inputs the copies reach are all such and whose other
+    inputs read no separator."""
     from .primitives import differs_at_init
     producer, out = t.producer, init_provenance(graph)
     if producer is None or any(d.size.powers for d in t.dims):

@@ -860,11 +860,13 @@ DEPTH_COHERENCE = Stated(
 
 BUILT_READ_COHERENCE = Stated(
     "built read coherence",
-    "a tensor every block of a stream reads through a matrix zero at init gets from each block that matrix's grown "
-    "part acting on the block's output gradient: in the span of the inputs its updates read (the shared tensor), with "
-    "a coefficient <phi(g_t), g> positive under backward alignment (gradient persistence), so the sum over depth adds "
-    "coherently (L, not sqrt L) at the init gradient scale too; it fails if the blocks' output gradients turn against "
-    "those their matrices were built from",
+    "a tensor every block of a stream reads into a gate zero at init (AdaRMSNorm's linear, DiT's SiLU then linear) "
+    "through no random parameter gets from each block the gate's grown part acting on the block's gradient: in the "
+    "span of what its updates read, a function of the shared tensor alone, with a coefficient <phi(g_t), g> positive "
+    "under backward alignment, so the sum over depth adds coherently (L, not sqrt L) at the init gradient scale too. "
+    "Per-block gates only (a depth-tied one is built from every block's gradients at once); a random matrix between "
+    "the tensor and the gate keeps the CLT reading (its Stein term read as negligible, as everywhere at init); it fails "
+    "if the blocks' gradients turn against those their gates were built from",
 )
 
 GROWN_MAP_ATTAINMENT = Stated(

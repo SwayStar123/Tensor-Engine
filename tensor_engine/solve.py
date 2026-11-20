@@ -115,11 +115,12 @@ from .provenance import (COHERENT_AVERAGE, DILUTED_READS, PRE_FIXED_READ, WHOLE_
                          coherent_copies_stated, coherent_copy_sums, coherent_reads, contractions, copy_common,
                          copy_sum_readers, copy_sums, correlated_operands, damp_propagation, derive_propagation,
                          extrapolate_propagation, grows, init_coherence, nonlinear_gradients, reads_copies_coherent,
-                         score_readers, share_owners, stated_for, zero_at_init)
+                         score_readers, share_owners, stated_for)
 from .rules import Assumptions, Channel, ParamScales
 
 if TYPE_CHECKING:
     from .exchange import Certificate as ExchangeCertificate
+    from .roles import Block
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
 CHANNELS = rules.CHANGE_CHANNELS
@@ -6498,7 +6499,7 @@ def evaluate_resolved(graph: Graph, scales: dict[str, ParamScales], assumptions:
     """`evaluate` at assumptions already resolved, e.g. a derivation's own with another gradient scale: its shipped
     scales re-read with nothing re-derived and nothing reported. Refused where it did not settle (`_settled`) unless
     ``unsettled``."""
-    with _scoped({}):
+    with _scoped({p: "zero" for p, s in scales.items() if s.sigma is None}):    # the zero inits the scales hold
         return _resolved(graph, scales, assumptions, factors, unsettled)
 
 
@@ -7005,8 +7006,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     growing = _growing_updates(graph)
     if any(change[op.output][Channel.PROP] is not None for op in growing):
         stated.append(DEPTH_COHERENCE)
-    reads = _repeated_reads(graph, assumptions)
-    if any(built_read(op) and (id(op), i) in reads for op in graph.ops for i in range(len(op.inputs))):
+    if _built_repeated_reads(graph):
         stated.append(BUILT_READ_COHERENCE)
     grown = [op for op in growing if change[op.output][Channel.PROP_GROWN] is not None]
     if grown:
@@ -8057,12 +8057,6 @@ def _earliest(streams: dict, reads: dict) -> dict:
     return out
 
 
-def built_read(op: Op) -> bool:
-    """Whether ``op`` reads its inputs through a trained matrix zero at init: its backward is that matrix's grown part
-    alone, in the span of the inputs its updates read (`assumptions.BUILT_READ_COHERENCE`)."""
-    return op.param is not None and op.param.is_matrix and op.param.trainable and zero_at_init(op.param)
-
-
 def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple[list, Op | None]]:
     """(id(op), input index) -> the gain terms of the sum over blocks, for every input of an op in a stream's block
     (`roles.blocks`) that every copy of the block reads: a tensor computed outside the block that is not part of a
@@ -8071,25 +8065,70 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     None). The executor runs the block once per layer, every copy reading the same tensor (or entry), so its gradient
     sums the copies' contributions (the multivariate chain rule). The sum's coherence is that of the copies' backward
     signals: independent at init (``gradient_scale`` "init": each block's own random weights), else read coherently:
-    the grown parts carry the stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`).
-    A read through a matrix zero at init has no init part: coherent at init too (`built_read`). Any other stream tensor
-    is left out: a stream op's output stands for the stream at one typical layer, read once per layer."""
-    from .roles import blocks
-    init = a.gradient_scale == GradientScale.INIT
+    the grown parts carry the stream's gradient, the init parts do not (an upper bound, `assumptions.DEPTH_COHERENCE`);
+    a read into a gate zero at init (`_built_repeated_reads`) is coherent at init too. Any other stream
+    tensor is left out: a stream op's output stands for the stream at one typical layer, read once per layer."""
+    built = _built_repeated_reads(graph) if a.gradient_scale == GradientScale.INIT else None
     out: dict[tuple[int, int], tuple[list, Op | None]] = {}
-    for block in blocks(graph).values():
+    for block, reads in _block_reads(graph):
         start = block.stream.producer
         depth = primitives.of(start).stream_depth(start)
-        history = keeps_history(start)
+        gains = {how: rules.sum_gains(depth, how) for how in (Coherence.INDEPENDENT, Coherence.ALIGNED)}
+        for key, history in reads.items():
+            how = Coherence.INDEPENDENT if built is not None and key not in built else Coherence.ALIGNED
+            out[key] = (gains[how], start if history else None)
+    return out
+
+
+def _block_reads(graph: Graph) -> list[tuple[Block, dict[tuple[int, int], bool]]]:
+    """Per stream block, the reads `_repeated_reads` sums over blocks: (id(op), input index) -> whether it reads the
+    stream's history (a depth stack's entries)."""
+    from .roles import blocks
+    out = []
+    for block in blocks(graph).values():
+        history = keeps_history(block.stream.producer)
         inside = {op.output for op in block.ops}
+        reads: dict[tuple[int, int], bool] = {}
+        out.append((block, reads))
         for op in block.ops:
-            how = Coherence.INDEPENDENT if init and not built_read(op) else Coherence.ALIGNED
-            gains = rules.sum_gains(depth, how)
             for i, t in enumerate(op.inputs):
                 if t.producer is not None and _in_stream(t.producer):
-                    if not history or _in_stream(op) or graph.stream_of(t) is not block.stream:
-                        continue
-                    out[(id(op), i)] = (gains, start)
+                    if history and not _in_stream(op) and graph.stream_of(t) is block.stream:
+                        reads[(id(op), i)] = True
                 elif t not in inside:
-                    out[(id(op), i)] = (gains, None)
+                    reads[(id(op), i)] = False
     return out
+
+
+def _built_repeated_reads(graph: Graph) -> frozenset[tuple[int, int]]:
+    """The reads of `_block_reads`, in a block of growing depth with no depth-tied parameter, that reach a trained
+    parameter zero at init multiplying what it reads (a matrix, or `Primitive.parameter_multiplied_inputs`) through no
+    random parameter, no stream op and no other consumer: each block's term is that gate's grown part acting on its
+    gradient, built by its updates from its own input, a function of the shared tensor alone
+    (`assumptions.BUILT_READ_COHERENCE`; the zero set is the enclosing scope's, `provenance.zero_at_init`)."""
+    from .provenance import zero_at_init     # cycle: provenance imports solve
+    consumers: dict[int, list[tuple[Op, int]]] = {}
+    for op in graph.ops:
+        for i, t in enumerate(op.inputs):
+            consumers.setdefault(id(t), []).append((op, i))
+    memo: dict[int, bool] = {}
+
+    def gated(op: Op, i: int) -> bool:
+        p = op.param
+        if p is not None and p.trainable and zero_at_init(p):
+            return p.is_matrix or i in primitives.of(op).parameter_multiplied_inputs(op)
+        if _in_stream(op) or (p is not None and primitives.differs_at_init(op)):
+            return False
+        if id(op) not in memo:
+            users = consumers.get(id(op.output), ())
+            memo[id(op)] = bool(users) and all(gated(c, j) for c, j in users)
+        return memo[id(op)]
+
+    out = set()
+    for block, reads in _block_reads(graph):
+        start = block.stream.producer
+        if rules.sum_grows(primitives.of(start).stream_depth(start)) and not graph.depth_tied & {
+                op.param.name for op in block.ops if op.param is not None}:
+            out |= {(id(op), i) for op in block.ops for i in range(len(op.inputs))
+                    if (id(op), i) in reads and gated(op, i)}
+    return frozenset(out)

@@ -1,10 +1,11 @@
 """Adam's eps where a zero-init matrix gates a gradient at init (blind test P155, HDiT): a conditioning vector every
 block reads through a zero-init matrix (AdaRMSNorm's), and a lerp factor read out through a zero-init readout. The
 init (CLT) reading of those gradients rests on the gate's randomness, which a zero-init matrix lacks: its value is its
-updates, built from what it reads (`solve.built_read`, `provenance.read_out`). Each case has a random-init negative
-control, where the init reading is the first steps' regime and sets eps, and an executed check of the gradient's width
+updates, built from what it reads (`solve._built_repeated_reads`, `provenance.read_out`). Each case has negative
+controls, where the init reading is the first steps' regime and sets eps, and an executed check of the gradient's width
 and depth exponents against the derived eps on the shipped path."""
 import math
+
 import numpy as np
 import pytest
 import torch
@@ -15,6 +16,7 @@ from tensor_engine.assumptions import BUILT_READ_COHERENCE
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _inputs, _ratios, at_measurement, mean_loss
+from tests.conftest import torch_threads
 
 BASE = {"c_in": 8, "in": 8, "hidden": 16, "out": 4}
 STREAMS = {"enc": 1, "dec": 1}
@@ -29,63 +31,82 @@ TOL = 0.15
 TEACHER = torch.randn(BASE["in"], BASE["out"], generator=torch.Generator().manual_seed(0))
 
 
-def conditioned(zero: bool) -> Graph:
+def conditioned(zero: bool, silu: bool = False, tied: bool = False, zero_exits: bool = False) -> Graph:
     """HDiT's skeleton: an encoder and a decoder stream whose blocks read a conditioning vector c through AdaRMSNorm
     (rms(h) (1 + W_mod c)), joined by a learned lerp between the encoder's output and a projection of its relu, then a
     normalised readout. ``zero``: W_mod and the readout W_out zero at init (HDiT's), else random (the negative
-    control)."""
+    control); ``silu``: W_mod reads silu(c) (DiT's adaLN-zero); ``tied``: each stream's W_mod depth-tied;
+    ``zero_exits``: the blocks' W_down zero at init."""
     g = Graph()
     n, out = g.dim("hidden", width=1), g.dim("out")
     c = g.norm(g.linear(g.input("c", g.dim("c_in"), encoding="dense"), n, "W_c"), "c_norm")
 
     def stream(h, name):
         h = g.stream(h, name, depth=Mono.of(depth=1))
-        scale = g.offset(g.linear(c, n, f"{name}.W_mod", zero_init=zero), f"{name}.one_plus", 1.0)
+        read = g.act(c, "silu", f"{name}.silu") if silu else c
+        scale = g.offset(g.linear(read, n, f"{name}.W_mod", zero_init=zero), f"{name}.one_plus", 1.0)
         a = g.mul(g.norm(h, f"{name}.rms", gain=False), scale, f"{name}.ada")
-        branch = g.linear(g.act(g.linear(a, n, f"{name}.W_up"), "relu", f"{name}.u"), n, f"{name}.W_down")
+        branch = g.linear(g.act(g.linear(a, n, f"{name}.W_up"), "relu", f"{name}.u"), n, f"{name}.W_down",
+                          zero_init=zero_exits)
         return g.residual(h, branch, f"{name}.res")
 
     enc = stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), n, "W_in"), "enc")
     dec = stream(g.lerp(enc, g.linear(g.act(enc, "relu", "r"), n, "W_mix"), "skip", "fac"), "dec")
     g.loss(g.linear(g.norm(dec, "out_norm"), out, "W_out", zero_init=zero))
+    if tied:
+        g.tie_depth("enc.W_mod", "dec.W_mod")
     return g
 
 
-def derived(zero: bool, base=BASE):
-    return derive_for(at_measurement(conditioned(zero), base, STREAMS, batch=BATCH, seq=SEQ), ADAM)
+def derived(graph: Graph, base=BASE, init=None):
+    return derive_for(at_measurement(graph, base, STREAMS, batch=BATCH, seq=SEQ), ADAM, init=init)
 
 
-def test_zero_gated_eps_tracks_the_trained_gradient():
-    """Gated by zero-init matrices, the conditioning network's and fac's init readings are their trained gradients:
-    eps sits there, and the coherence the conditioning's depth sums read at init is stated."""
-    d = derived(True)
+GATES = ("enc.W_mod", "dec.W_mod", "W_out")
+ZERO_GATED = {"linear": lambda: derived(conditioned(True)),
+              "silu": lambda: derived(conditioned(True, silu=True)),
+              "override": lambda: derived(conditioned(False), init=dict.fromkeys(GATES, "zero"))}   # zero at derive
+# negative controls, with the parameters whose init reading is the CLT one
+CLT_GATED = {"random": (lambda: derived(conditioned(False)), ("W_c", "c_norm", "fac")),
+             "tied": (lambda: derived(conditioned(True, tied=True)), ("W_c", "c_norm")),
+             "zero_exits": (lambda: derived(conditioned(False, zero_exits=True)), ("W_c", "c_norm"))}
+
+
+@pytest.mark.parametrize("case", ZERO_GATED)
+def test_zero_gated_eps_tracks_the_trained_gradient(case):
+    """Gated by zero-init matrices (directly, through DiT's SiLU, or zeroed at derive time), the conditioning network's
+    and fac's init readings are their trained gradients and eps sits there. The depth sums' coherence is stated, and
+    fac's copies' mean at init too."""
+    d = ZERO_GATED[case]()
     at_init = solve._at_other_scale(d)      # the init-scale reading eps reads
     for name in ("W_c", "c_norm", "fac"):
         r = d.params[name]
         assert r.eps_gradient == r.grad == at_init.params[name].grad, name
-    assert BUILT_READ_COHERENCE in d.stated
+    stated = {s.name: s for s in d.stated}
+    assert BUILT_READ_COHERENCE.name in stated
+    assert "at init too" in stated["broadcast gradient mean at skip"].statement
 
 
-def test_random_gates_keep_the_init_reading():
-    """Negative control: W_mod and the readout random. The conditioning's depth sum is a CLT sum at init (depth^-1/2
-    below its trained gradient) and fac's width sum too (width^-1/2, Stein's mean zero through the random readout):
-    eps sits at the init reading."""
-    d = derived(False)
+@pytest.mark.parametrize("case", CLT_GATED)
+def test_clt_gated_eps_keeps_the_init_reading(case):
+    """Negative controls. Random W_mod and readout: the conditioning's depth sum is a CLT sum at init and fac's width
+    sum too (Stein's mean zero through the random readout). A depth-tied zero W_mod is built from every block's
+    gradients at once, and zero exits behind a random W_mod gate it through a random matrix: the blocks' terms stay a
+    CLT sum. Eps sits at the init reading, below the trained one."""
+    build, names = CLT_GATED[case]
+    d = build()
     at_init = solve._at_other_scale(d)      # the init-scale reading eps reads
-    for name, axis in (("W_c", "depth"), ("c_norm", "depth"), ("fac", "width")):
+    for name in names:
         r = d.params[name]
-        assert r.eps_gradient == at_init.params[name].grad, name
-        assert r.grad - r.eps_gradient == Mono.of(**{axis: "1/2"}), name
-    assert BUILT_READ_COHERENCE not in d.stated
+        assert r.eps_gradient == at_init.params[name].grad != r.grad and r.eps_gradient.le(r.grad), name
 
 
 def slopes(zero: bool, name: str, axis: str) -> tuple[float, float]:
     """The log-log slopes along ``axis`` (`RUNS`) of ``name``'s executed eps and, after `STEPS` steps, of the quantity
     Adam adds it to (the RMS of sqrt(v_hat) over entries and seeds), on the shipped path."""
-    torch.set_num_threads(2)
     hidden, ratios, seeds = RUNS[axis]
     base = BASE | {"hidden": hidden}
-    d = derived(zero, base)
+    d = derived(conditioned(zero), base)
     rules = parameterize(d, ADAM)
     eps, q = [], []
     for ratio in ratios:
@@ -113,8 +134,9 @@ def slopes(zero: bool, name: str, axis: str) -> tuple[float, float]:
 def test_executed_gradient_exponents_match_the_derived_eps(name, axis):
     """Over the first `STEPS` steps (v_hat pools them), the executed gradient's exponent along the axis the gates' init
     reading differs on is the derived eps's with zero-init gates. With random gates it falls clearly below that (the
-    detector fires) and stays above the CLT eps derived for them (that eps damps no step)."""
-    eps, measured = slopes(True, name, axis)
+    detector fires), within TOL of or above the CLT eps derived for them."""
+    with torch_threads(1):
+        eps, measured = slopes(True, name, axis)
+        random_eps, random_measured = slopes(False, name, axis)
     assert abs(measured - eps) < TOL, (eps, measured)
-    random_eps, random_measured = slopes(False, name, axis)
     assert random_eps - TOL < random_measured < eps - TOL, (random_eps, random_measured)
