@@ -1910,10 +1910,11 @@ def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
 
 @pytest.mark.parametrize("opt", [MUON, HYPERP], ids=lambda o: o.name)
 def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
-    """Under scale-invariant updates the router's per-axis product reads its scores degenerately where width and the
-    experts grow together. At the sampled rule its attained change reaches Theta(1), as a fresh evaluation there finds:
-    nondegenerate."""
-    d, _ = _moe_derived("sqrt_softplus", opt)
+    """Under scale-invariant updates, with the router's init held at its per-axis product n^-1 (given: its derived
+    crossed-fan init lifts its scores to Theta(1) on joint rays), the router's per-axis product reads its scores
+    degenerately where width and the experts grow together. At the sampled rule its attained change reaches Theta(1),
+    as a fresh evaluation there finds: nondegenerate."""
+    d = derive_for(moe_block("sqrt_softplus"), opt, init={"W_router": Mono.of(width=-1)})
     sampled = d.params["W_router"].mu
     assert "mu[W_router]" in d.coupled
     router_read = next(read for read in d.reads if read.tensor == "W_router")
