@@ -335,16 +335,19 @@ def define_tests(namespace):
         if (model, optimizer) in ROUTER_DEGENERATE:
             # a consistency check against the derivation's own propagation (which router's built share vanishes)
             routers = {name for name in d.params if ".router." in name}
-            # a router with a vanishing built share is solved in its axis group, which fails first on the degenerate
-            # read's ray; one whose whole change is built keeps its own coupled rule, whose evaluation fails
+            # a router with a vanishing built share is solved in its axis group, which finds no stable point on some
+            # ray (Kimi K3: the degenerate read's; since #336's sqrt(N / k) DeepSeek's group settles there and its mHC
+            # stream evaluation does not settle on granularity = width), its crossed init held; one whose whole change
+            # is built keeps its own coupled rule, whose evaluation fails
             shared = {op.param.name for op in t.graph.ops if op.param is not None and op.param.name in routers
                       and d.assumptions.propagation.share(op.output.name) != ONE}
             kept = [note for note in d.joint_optimality_unchecked if note.kind is Checked.KEPT]
             own = {note.reason.split(":")[0] for note in kept if "coupled-rule evaluation failed" in note.reason}
             group = [note for note in kept if note.reason.startswith("every sigma / mu / alpha over (")
-                     and f"no stable point along {_ROUTER_RAY} (" in note.reason]
+                     and "no stable point along " in note.reason]
+            held = {name for note in d.joint_optimality_unchecked if note.kind is Checked.HELD for name in note.owners}
             assert own == {f"mu[{name}]" for name in routers - shared}
-            assert bool(group) == bool(shared)
+            assert bool(group) == bool(shared) and shared <= held
         assert set(r) == module_names(model, replica_tier)
 
     @pytest.mark.full_replica
