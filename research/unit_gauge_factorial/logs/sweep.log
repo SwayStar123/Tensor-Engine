@@ -59,3 +59,30 @@ edges MMMM [('MMMM', 'dense_out8', 'high', [-5.0, -4.5])]
 wall 73 s; 0.524 CPU-h spent
 edges MMMM []
 24 jobs on 4 workers; 0.524 CPU-h spent
+     39s 0.533h MMMM dense_plant h=-9.5 seed=4 val=2.0042086839675903
+     40s 0.543h MMMM dense_plant h=-10.0 seed=5 val=2.055777072906494
+     41s 0.553h MMMM dense_plant h=-10.0 seed=6 val=2.0412867069244385
+     42s 0.563h MMMM dense_plant h=-10.0 seed=4 val=2.043384850025177
+     70s 0.571h MMMM dense_plant h=-9.5 seed=6 val=2.009377747774124
+     72s 0.580h MMMM dense_plant h=-9.5 seed=5 val=2.0267084538936615
+     74s 0.589h MMMM dense_plant h=-9.0 seed=4 val=1.9830782115459442
+     76s 0.598h MMMM dense_plant h=-9.0 seed=5 val=2.0014544427394867
+    102s 0.606h MMMM dense_plant h=-8.5 seed=4 val=1.987358033657074
+    102s 0.614h MMMM dense_plant h=-9.0 seed=6 val=1.995691567659378
+    107s 0.623h MMMM dense_plant h=-8.5 seed=5 val=2.011716991662979
+    109s 0.632h MMMM dense_plant h=-8.5 seed=6 val=2.0063906013965607
+    132s 0.640h MMMM dense_plant h=-8.0 seed=4 val=1.9994269609451294
+    134s 0.648h MMMM dense_plant h=-8.0 seed=5 val=2.0271596908569336
+    138s 0.657h MMMM dense_plant h=-8.0 seed=6 val=2.0248948335647583
+    143s 0.666h MMMM dense_plant h=-7.5 seed=4 val=2.0031310319900513
+    165s 0.675h MMMM dense_plant h=-7.5 seed=5 val=2.038788080215454
+    168s 0.683h MMMM dense_plant h=-7.5 seed=6 val=2.0431289672851562
+    172s 0.692h MMMM dense_plant h=-7.0 seed=4 val=2.0340224504470825
+    176s 0.701h MMMM dense_plant h=-7.0 seed=5 val=2.048857092857361
+    200s 0.711h MMMM dense_plant h=-7.0 seed=6 val=2.0360196828842163
+    201s 0.720h MMMM dense_plant h=-6.5 seed=4 val=2.0509347319602966
+    207s 0.729h MMMM dense_plant h=-6.5 seed=5 val=2.072521209716797
+    211s 0.738h MMMM dense_plant h=-6.5 seed=6 val=2.0535956025123596
+wall 211 s; 0.738 CPU-h spent
+edges MMMM []
+48 jobs on 4 workers; 0.738 CPU-h spent
