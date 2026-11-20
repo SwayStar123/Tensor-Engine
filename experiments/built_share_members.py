@@ -10,7 +10,7 @@ slope of r2 is 2 (propagation_gain(share) - propagation_gain(None)) on the axis 
 derivation the run uses. Null: the same r2 with W0_j replaced by an independent Gaussian of its scale (mean 1, slope 0).
 
     python -m experiments.built_share_members [--steps 1 4 16] [--ratios 1 2 4 8] [--seeds 0 1 2] [--lr 1e-3]
-    python -m experiments.built_share_members --cases "D sqrt heads" "D fused" --ratios 1 4 16
+    python -m experiments.built_share_members --cases "E sqrt heads" "E fused" --ratios 1 4 16
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def latent_experts() -> Graph:
 
 
 def sqrt_heads(fused: bool = False) -> Graph:
-    """D: `projected_heads` with heads ~ width^1/2 (a fixed head_dim): the query projection's rows n^1/2 narrow below
+    """E: `projected_heads` with heads ~ width^1/2 (a fixed head_dim): the query projection's rows n^1/2 narrow below
     its fan-in n, a contraction whose built term the stacked and the one-member readings tell apart (run at ratios
     1 4 16, which keep the head count whole)."""
     g = Graph()
@@ -83,9 +83,9 @@ CASES = {
                                                         "head_dim": 8}, "W_q", ("width",)),
     "C private members": (M.private_members, {"vocab": VOCAB, "d_model": WIDTH, "members": 4, "f": WIDTH, "c": 8,
                                             "merged": 32}, "W", ("width",)),
-    "D sqrt heads": (sqrt_heads, {"vocab": VOCAB, "d_model": WIDTH, "merged": 32, "heads": 4, "head_dim": 8}, "W_q",
+    "E sqrt heads": (sqrt_heads, {"vocab": VOCAB, "d_model": WIDTH, "merged": 32, "heads": 4, "head_dim": 8}, "W_q",
                      ("width",)),
-    "D fused": (lambda: sqrt_heads(fused=True), {"vocab": VOCAB, "d_model": WIDTH, "merged": 32, "heads": 4,
+    "E fused": (lambda: sqrt_heads(fused=True), {"vocab": VOCAB, "d_model": WIDTH, "merged": 32, "heads": 4,
                                                  "head_dim": 8}, "W_q", ("width",)),
 }
 
