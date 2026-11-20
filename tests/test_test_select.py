@@ -1,4 +1,4 @@
-"""`tools/test_select.py` (`--changed-since`): the static import graph and the selection rule."""
+"""`tools/test_select.py` (`--changed-since`, `--train`): the static import graph and the selection rules."""
 import subprocess
 import textwrap
 
@@ -211,13 +211,19 @@ def train(tmp_path):
     return tmp_path
 
 
-@pytest.mark.parametrize("incoming, selected", [
-    ({"tensor_engine/m.py": "X = 2\n"}, ["tests/test_m.py"]),
-    ({"tensor_engine/u.py": "Y = 2\n"}, []),
-    ({"tensor_engine/u.py": "Y = 2\n", "tests/test_new.py": "from tensor_engine import u\n"}, ["tests/test_new.py"]),
-], ids=["reaches-the-squash-test", "unrelated", "own-new-test"])
-def test_train_mode_selects_prefix_tests_the_incoming_change_reaches(train, incoming, selected):
+@pytest.mark.parametrize("incoming, staged, selected", [
+    ({"tensor_engine/m.py": "X = 2\n"}, False, ["tests/test_m.py"]),
+    ({"tensor_engine/m.py": "X = 2\n"}, True, ["tests/test_m.py"]),      # `git merge --squash` stages
+    ({"tensor_engine/u.py": "Y = 2\n"}, False, []),
+    ({"tensor_engine/u.py": "Y = 2\n", "tests/test_new.py": "from tensor_engine import u\n"}, False,
+     ["tests/test_new.py"]),
+    ({"docs/notes.md": "x\n"}, False, ["tests/test_m.py"]),     # outside the graph: every touched test
+], ids=["reaches-the-squash-test", "staged", "unrelated", "own-new-test", "doc"])
+def test_train_mode_selects_prefix_tests_the_incoming_change_reaches(train, incoming, staged, selected):
     """Untouched tests the incoming change reaches (test_also_m, test_u) are the full suite's, not the preflight's."""
     for rel, text in incoming.items():
+        (train / rel).parent.mkdir(exist_ok=True)
         (train / rel).write_text(text)
+    if staged:
+        git(train, "add", ".")
     assert train_preflight(Graph(train), "base", train) == selected
