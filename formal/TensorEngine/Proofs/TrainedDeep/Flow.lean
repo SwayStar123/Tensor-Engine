@@ -1,6 +1,6 @@
 /- P137's additive HDEPTH (κ = 0) for the gain-free pre-norm relu MLP at alpha = 1/2, reduced to the init maps' dyadic
    Hölder bound (P137 (7), `InitHolder`) with a constant K of bounded twelfth moment, a hypothesis on the init maps only
-   (its proof at Gaussian init, P137 (4), (6) and the chaining, is open). The trained stream y_l = x_l + s_l is a
+   (proved for jointly iid Gaussian blocks: `pnInitHolder_of_blockLaw`). The trained stream y_l = x_l + s_l is a
    path of the init maps F_l(y) = y + k b_l(y) forced by e_l = k (db_S + db_L + db_PG + k_B W0_B dh_PG) (`es_eq`), and the
    base-point stream x_l an unforced path. On the gains every forcing is O(1/L) without the stream's change, because the
    RMS norm's outputs have mean square at most 1 (`ms_es_le`). The channel identity P137 (8) (`kres_sum_db_two`) writes
@@ -403,7 +403,7 @@ end PNNet
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 variable {d0 n m d3 : ℝ → ℕ}
 
-/-- The open hypothesis: a constant K ≥ 0 of (7) for the init maps on the event, with E[(1 + K)^12] = O(1). -/
+/-- A constant K ≥ 0 of (7) for the init maps on the event, with E[(1 + K)^12] = O(1) (init-only). -/
 def PNInitHolder (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) : Prop :=
   ∃ K : ∀ N, Ω N → ℝ, (∀ N ω, 0 ≤ K N ω) ∧ (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, M.InitHolder Lb N ω (K N ω)) ∧
     (∀ N : ℝ, 1 ≤ N → Integrable (fun ω => (1 + K N ω) ^ 12)) ∧ UB (fun N => ∫ ω, (1 + K N ω) ^ 12) 0
@@ -531,9 +531,8 @@ variable {A : Finset String} {r : String → ℝ}
 
 /-- **alpha = 1/2, the trained stack with HDEPTH reduced to the init maps**: `prenorm_trained_half` with HDEPTH replaced
     by the init maps' Hölder bound (7) with a constant K of bounded twelfth moment (`hdepth_of_flow`), for ANY Adam
-    history. That E[(1 + K)^12] = O(1) at Gaussian init (P137 (4), (6) and the chaining of (7), which need jointly
-    independent blocks and a bounded aspect ratio) is NOT proved here, so this theorem has no nondegenerate instance
-    yet. -/
+    history. `pnInitHolder_of_blockLaw` proves the bound for jointly iid Gaussian blocks with a bounded aspect ratio
+    (`prenorm_trained_half_gauss`). -/
 theorem prenorm_trained_half_flow (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
     (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2))) (hmeas : PNMeas M)
     (horth : ∀ N, ∀ l < Lb N, ∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0)

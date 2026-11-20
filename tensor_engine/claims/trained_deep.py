@@ -19,13 +19,13 @@ derive either coherence law.
 """
 from __future__ import annotations
 
-from .core import Bounds, Claim, DEPTH_SUM, DRAW_INDEPENDENT_HISTORY, History, claim_exports  # noqa: F401
+from .core import (Bounds, BRANCH_ORTHOGONALITY, Claim, DEPTH_SUM, DRAW_INDEPENDENT_HISTORY, History,
+                   claim_exports)
 
 AREA = "TrainedDeep"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw", "TensorEngine.Proofs.TrainedDeep.Model",
                                  "TensorEngine.Proofs.TrainedDeep.Uniform",
-                                 "TensorEngine.Proofs.TrainedDeep.Witness6")
-AXIOM_IMPORTS = ("TensorEngine.Proofs.TrainedDeep.InitHolderGauss",)
+                                 "TensorEngine.Proofs.TrainedDeep.Witness7")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.PreNorm.evaluate_half_ne",
@@ -51,15 +51,13 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.Witness.wnet_bsym", "Rules.TrainedDeep.Witness.hist_adamHalf",
     "Rules.TrainedDeep.Witness.histHalf_nonzero", "Rules.TrainedDeep.Witness.witness_half_hist",
     "Rules.TrainedDeep.PNNet.db_two", "Rules.TrainedDeep.Witness.histNetH_half0",
-    # P137: additive HDEPTH from the init maps' dyadic Hölder bound (7)
+    # additive HDEPTH from the init maps' dyadic Hölder bound
     "Rules.TrainedDeep.PNHDepth.of_ratio", "Rules.TrainedDeep.Sewing.sewing", "Rules.TrainedDeep.PNNet.kres_sum_db_two",
     "Rules.TrainedDeep.PNNet.es_eq", "Rules.TrainedDeep.PNNet.ms_es_le", "Rules.TrainedDeep.PNNet.prefix_pt",
     "Rules.TrainedDeep.hdepth_of_flow", "Rules.TrainedDeep.prenorm_trained_half_flow",
-    # P154: PNInitHolder at Gaussian init, part B (shifted Gaussian moments, ball-average chaining)
+    # the init maps' Hölder bound at Gaussian init (shifted Gaussian moments, ball-average chaining)
     "Rules.TrainedDeep.gauss_shift_even", "Rules.TrainedDeep.ball_holder", "Rules.TrainedDeep.dyadicHolder_of_moments",
-    # the init maps' Hölder bound at Gaussian init
     "Rules.TrainedDeep.pnInitHolder_of_blockLaw", "Rules.TrainedDeep.prenorm_trained_half_gauss",
-    "Rules.TrainedDeep.Witness.witness_half_gauss",
 )
 
 _SEMANTICS = (
@@ -253,8 +251,9 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF = Claim(
                "(tests/test_claims_trained_deep.py): the aggregate cross terms of the prop changes are near 0 "
                "for independently initialised blocks and of order L for blocks that share their matrices, so HDEPTH "
                "holds with small kappa for the former and fails (kappa ~ L) for the latter. " + _SCOPE + _HYPS +
-               "Not covered: HDEPTH outside jointly iid Gaussian blocks (there `prenorm_trained_half_gauss` derives "
-               "it, constant exp(O(Bc B^3/eps)), HORTH still assumed), the same exclusions as "
+               "Not covered: HDEPTH outside jointly iid Gaussian blocks (inside them "
+               "`prenorm_adam_trained_alpha_half_gauss` derives it for any history, with a constant of no quantitative "
+               "content; HORTH and the other `PNBase0` premises are still assumed there), the same exclusions as "
                "`prenorm_adam_trained_alpha_one`."),
     terms=(),
     lean_identity=(_binders(" Rules.TrainedDeep.PNHalf0 M Lb (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) →" + _MEAS_HYPS,
@@ -528,10 +527,95 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF = Claim(
       Rules.PreNorm.valsHalf[i])""",
 )
 
+_GAUSS_HYPS = """
+  (∀ N : ℝ, 1 ≤ N → HasLaw (Rules.TrainedDeep.blocks Za Zb (Lb N) N)
+    (Rules.Trained.Witness.gaussPi (Rules.TrainedDeep.BlkIdx (Lb N) (n N) (m N))) volume) →
+  Rules.TrainedDeep.PNMeas M →
+  (∀ N, ∀ l < Lb N, ∫ ω, (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo N).indicator
+    (fun ω => Rules.TrainedDeep.crossN (M.xs N ω l) (M.b N ω l)) ω = 0) →""" + _MEAS_HYPS
+
+PRENORM_ADAM_TRAINED_ALPHA_HALF_GAUSS = Claim(
+    name="prenorm_adam_trained_alpha_half_gauss",
+    bounds=Bounds.UPPER,
+    conditional_on=(BRANCH_ORTHOGONALITY,),
+    witness=History.DRAW_DEPENDENT,
+    used_by=("solve.evaluate on the pre-norm residual stack with Adam at alpha = 1/2 (imposed Depth-muP: "
+             "`init_independent_of=('depth',)`): the residual rules' INCOHERENT propagated-change reading over depth for "
+             "untied blocks (`assumptions.DEPTH_COHERENCE`), on a trained stack with jointly iid Gaussian blocks, for ANY "
+             "Adam history: HDEPTH derived, HORTH assumed"),
+    statement=("alpha = 1/2, TRAINED by Adam, jointly iid Gaussian blocks. " + _SEMANTICS + _GAUSS +
+               "Statement: as `prenorm_adam_trained_alpha_half` with HDEPTH replaced by the joint law of the blocks' "
+               "init coordinates (the standard Gaussians of the 2L block matrices, read as one vector `blocks`, have the "
+               "product law `gaussPi`, for every N >= 1); HORTH on the event E and the matrices' measurability "
+               "(`PNMeas`) remain hypotheses. Conclusion: every tensor's and channel change's truncated expected mean "
+               "square is at most a constant times N^(2 e) for the exponent e of the evaluation of `PreNorm.opsHalf` (the "
+               "blocks' own changes depth^-1/2, the propagated change and the stream's change depth^0; upper bounds), "
+               "and E fails with probability at most the union bound. Proof: `pnInitHolder_of_blockLaw` proves the init "
+               "maps' dyadic Hoelder bound `PNInitHolder` from the block law (even moments of a shifted Gaussian per "
+               "fresh matrix, `gauss_shift_even`, and a ball-average chaining, `dyadicHolder_of_moments`), with eps > 0 "
+               "and k^2 L, m/n, n (kf sd)^2 = O(1) from `PNBase0`; `hdepth_of_flow` turns it into HDEPTH (kappa = 0) "
+               "for ANY history with the alpha = 1/2 gains, and the proof of `prenorm_adam_trained_alpha_half` applies. "
+               "The constant: E(1 + K)^12 <= (1 + 300 C)^12 with C = exp(O(Bc B^3 / eps)) (Bc = sup k^2 L, B the "
+               "aspect-ratio and n (kf sd)^2 bound), about e^(5.6 10^5) at the witness (B = Bc = 3, eps = 1), growing "
+               "like e^(O(1/eps)) through the RMS norm's worst-case Lipschitz constant: only the exponents are "
+               "certified, the constant has no quantitative content. No hypothesis reads the history beyond Adam's step "
+               "form, so a history may depend on the draw in any way (`prenorm_adam_trained_alpha_half_sym` needs it "
+               "invariant under each block's sign flip); HORTH reads only the base point (initialisation). " + _SCOPE +
+               _HYPS +
+               "Not covered: HORTH (assumed; proved on the witness by the sign flip of each block's last matrix), init "
+               "laws other than jointly iid Gaussian blocks, gauges that put the init scale in a multiplier (`PNBase0` "
+               "bounds kf^2 and sd^2 separately), the same exclusions as `prenorm_adam_trained_alpha_one`."),
+    terms=(),
+    lean_identity=_binders(_GAUSS_HYPS, "(Rules.PreNorm.depth (-1/2))", "Rules.TrainedDeep.muHalf") + _HALF_CONCL,
+)
+
+PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF_GAUSS = Claim(
+    name="prenorm_trained_nonvacuous_history_half_gauss",
+    bounds=Bounds.UPPER,
+    witness=History.DRAW_DEPENDENT,
+    used_by=("the satisfiability of `prenorm_adam_trained_alpha_half_gauss`'s hypotheses with a training history that "
+             "depends on the init draw, on a growing width-and-depth ray, where the sign-symmetry route does not apply"),
+    statement=("The witness of `prenorm_trained_nonvacuous` (alpha = 1/2: branch multiplier N^-1/2, widths and block count "
+               "Theta(N), independent standard Gaussian init at the engine's scales, input 1, norm eps 1) trained by the "
+               "shipped Adam for t >= 1 steps (any betas 0 <= b1 < 1, 0 < b2 < 1, any epsilon >= 0, any scale c) on a "
+               "frozen gradient that DEPENDS ON THE DRAW: gamma(omega), the first entry of block 0's second Gaussian "
+               "matrix, at every entry of every layer, with the alpha = 1/2 learning rates c, c N^(-3/2), c N^-1 "
+               "(`drawNet`). Adam's executed direction gamma / (|gamma| + epsilon) is odd in gamma, so for c != 0 no "
+               "sign symmetry of block 0's second init matrix fixes the history (`drawNet_not_bsym`: any such flip "
+               "negates gamma, at every width N > 0 and for every event): `prenorm_adam_trained_alpha_half_sym` does "
+               "not apply. The base hypotheses `PNBase0` and `PNIsGauss` hold, the blocks' coordinates have the product "
+               "Gaussian law, HORTH holds on the event (the base point reads only the init matrices, so the sign flip of "
+               "the untrained witness gives it), and the conclusions of `prenorm_adam_trained_alpha_half_gauss` hold: "
+               "the alpha = 1/2 exponents bound every tensor and change, and the event fails with probability at most "
+               "the union bound. The history is a function of the draw, not of a loss; it does not show that "
+               "backpropagated histories satisfy HORTH (an init-only hypothesis, which they do not change)."),
+    terms=(),
+    lean_identity=f"""∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
+  Rules.TrainedDeep.PNBase0 ({_W}.drawNet b1 b2 ε t c) {_W}.Lb {_W}.A {_W}.r Rules.TrainedDeep.muHalf
+      (Rules.PreNorm.depth (-1/2)) ∧
+  Rules.TrainedDeep.PNIsGauss ({_W}.drawNet b1 b2 ε t c) {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo ∧
+  (∀ N : ℝ, HasLaw (Rules.TrainedDeep.blocks {_W}.Za {_W}.Zb ({_W}.Lb N) N)
+    (Rules.Trained.Witness.gaussPi (Rules.TrainedDeep.BlkIdx ({_W}.Lb N) ({_W}.n N) ({_W}.m N))) volume) ∧
+  (c ≠ 0 → ∀ N : ℝ, 0 < N → ∀ E : ∀ N, Set ({_W}.Om N),
+    ¬ Rules.TrainedDeep.BSym ({_W}.drawNet b1 b2 ε t c) E N 0) ∧
+  (∀ N : ℝ, ∀ l < {_W}.Lb N, ∫ ω, (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo N).indicator
+    (fun ω => Rules.TrainedDeep.crossN (({_W}.drawNet b1 b2 ε t c).xs N ω l)
+      (({_W}.drawNet b1 b2 ε t c).b N ω l)) ω = 0) ∧
+  (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
+    Rules.ChangeR {_W}.A {_W}.r
+      (({_W}.drawNet b1 b2 ε t c).q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
+      Rules.PreNorm.valsHalf[i]) ∧
+  (∀ N : ℝ, volume (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo N)ᶜ ≤
+    ENNReal.ofReal ((9 * Real.exp (-8)) ^ ({_W}.d0 N + {_W}.n N))
+      + ({_W}.Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ ({_W}.n N + {_W}.m N)))
+      + ENNReal.ofReal ((9 * Real.exp (-8)) ^ ({_W}.n N + {_W}.d3 N)))""",
+)
+
 CLAIMS: tuple[Claim, ...] = (PRENORM_PROP_ALPHA, PRENORM_ADAM_TRAINED_ALPHA_ONE, PRENORM_ADAM_TRAINED_ALPHA_HALF,
                              PRENORM_STREAM_UNIFORM_ALPHA_ONE, PRENORM_STREAM_UNIFORM_ALPHA_HALF,
                              PRENORM_TRAINED_NONVACUOUS, PRENORM_TRAINED_NONVACUOUS_HISTORY,
                              PRENORM_HDEPTH_FROM_SYMMETRY, PRENORM_ADAM_TRAINED_ALPHA_HALF_SYM,
-                             PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF)
+                             PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF, PRENORM_ADAM_TRAINED_ALPHA_HALF_GAUSS,
+                             PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF_GAUSS)
 
 __all__ = claim_exports(globals())

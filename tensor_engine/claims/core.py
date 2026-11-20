@@ -277,6 +277,7 @@ class History(Enum):
     """The training history of a claim's non-vacuity witness (`Claim.witness`)."""
     ZERO = "zero"                           # no step: every change identically zero
     DRAW_INDEPENDENT = "draw-independent"   # nonzero, fixed in advance (a frozen or constant gradient)
+    DRAW_DEPENDENT = "draw-dependent"       # nonzero, a fixed function of the init draw (not backpropagated)
     GRADIENT = "gradient"                   # backpropagated: it depends on the init draw
 
 
@@ -284,6 +285,7 @@ class History(Enum):
 GRADIENT_INDEPENDENCE = "gradient independence: the init weights independent of the changes reaching them (GIA)"
 DRAW_INDEPENDENT_HISTORY = "a training history independent of the init draw (not a gradient-based one)"
 DEPTH_SUM = DEPTH_COHERENCE.name            # HDEPTH and HORTH
+BRANCH_ORTHOGONALITY = "HORTH: each block's branch orthogonal at init to the stream it is added to"  # HORTH alone
 
 # the Lake library of `lake build`'s default target, which builds every claim's proof unless the claim names another
 DEFAULT_LIBRARY = "TensorEngine"

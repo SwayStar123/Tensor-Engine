@@ -4,7 +4,6 @@
 import TensorEngine.Proofs.TrainedAttention.Det
 import TensorEngine.Proofs.TrainedDeep.BallHolder
 import TensorEngine.Proofs.TrainedDeep.InitStep
-import TensorEngine.Proofs.TrainedDeep.Witness6
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal
@@ -477,8 +476,8 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
 variable {d0 n m d3 : ℝ → ℕ}
 
 omit [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] in
-/-- The per-block cost at q = 17n (p = 34n; q = 17n gives 1 + 2q/n = 35) under the scale bounds m ≤ B n,
-    n (kf sd)² ≤ B: at most k² 140 B (B² + 34 B). -/
+/-- The per-block cost at q = 17n (1 + 2q/n = 35): kap = 140 k² (n a)(b m + 34 n b), a and b the two matrices'
+    (kf sd)², so the scale bounds m ≤ B n, n a ≤ B, n b ≤ B give at most k² 140 B (B² + 34 B). -/
 theorem kap_le (M : PNNet Ω d0 n m d3) {N : ℝ} {l : ℕ} (hn : 0 < n N) (hm : 0 < m N) {B : ℝ} (hB : 0 ≤ B)
     (hmn : (m N : ℝ) ≤ B * n N) (hA : (n N : ℝ) * ((M.Wa l).kf N * (M.Wa l).sd N) ^ 2 ≤ B)
     (hB' : (n N : ℝ) * ((M.Wb l).kf N * (M.Wb l).sd N) ^ 2 ≤ B) :
@@ -513,8 +512,8 @@ omit [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] in
 /-- **`PNInitHolder` at Gaussian init**: block init matrices sd Z with Z iid standard Gaussian (`hg`, `hlaw`: the law of
     the blocks' Z alone), ε > 0, k² L = O(1) and the scale bounds m ≤ B n, n (kf sd)² ≤ B give it for every event
     family E. The witness K is a function of the block matrices, Hölder at every draw, and E(1 + K)^12 ≤
-    (1 + 300 C)^12 with C = exp(O(Bc B³ / ε)) free of width and depth: the exponents are certified, the constant is
-    astronomically large. -/
+    (1 + 300 C)^12 with C = exp(O(Bc B³ / ε)) free of width and depth (about e^(5.6·10^5) at Bc = B = 3, ε = 1): only
+    the exponents are certified, the constant has no quantitative content. -/
 theorem pnInitHolder_of_blockLaw {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ}
     {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ} {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ}
     {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ} (hg : PNIsGauss M Lb Ze Za Zb Zo)
@@ -528,6 +527,7 @@ theorem pnInitHolder_of_blockLaw {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {Ze
   obtain ⟨B0, hB0⟩ := hsc
   set B := max B0 0
   have hB : 0 ≤ B := le_max_right _ _
+  -- q = 17n makes p = 2q = 34n ≥ 33n (`dyadicHolder_of_moments`); κ0 bounds kap there (`kap_le`)
   set κ0 := 140 * B * (B ^ 2 + 34 * B)
   have hκ0 : 0 ≤ κ0 := by positivity
   set C := Real.sqrt (2 * Bc * κ0) * max 2 (Real.sqrt (4 / M.eps) * Real.exp (4 * Bc * κ0 / M.eps))
@@ -613,34 +613,36 @@ theorem prenorm_trained_half_gauss (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m 
   exact prenorm_trained_half_flow hr H hmeas horth hEm (pnInitHolder_of_blockLaw hg hlaw H.heps
     (fun N _ => ⟨(H.pos N).2.1, (H.pos N).2.2.1, (H.pos N).2.2.2.2⟩) hk hsc E)
 
+/-- **alpha = 1/2 at Gaussian init, natural form**: `prenorm_trained_half_gauss` on the operator-norm event `PNEvent`
+    of the Gaussian matrices, with the event's union bound. Besides `PNBase0`, the laws and measurability, HORTH on
+    `PNEvent` is the one remaining hypothesis (init-only: it reads the base-point stream and branch). -/
+theorem prenorm_trained_half_gauss_natural (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ}
+    (H0 : PNBase0 M Lb A r muHalf (PreNorm.depth (-1/2)))
+    {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ} {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ}
+    {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ} {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ}
+    (hg : PNIsGauss M Lb Ze Za Zb Zo)
+    (hlaw : ∀ N : ℝ, 1 ≤ N → HasLaw (blocks Za Zb (Lb N) N) (gaussPi (BlkIdx (Lb N) (n N) (m N))) volume)
+    (hmeas : PNMeas M)
+    (horth : ∀ N, ∀ l < Lb N,
+      ∫ ω, (PNEvent Lb Ze Za Zb Zo N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0)
+    (hme : ∀ N i j, Measurable (Ze N i j)) (hma : ∀ N, ∀ l < Lb N, ∀ i j, Measurable (Za l N i j))
+    (hmb : ∀ N, ∀ l < Lb N, ∀ i j, Measurable (Zb l N i j)) (hmo : ∀ N i j, Measurable (Zo N i j))
+    (hinde : ∀ N, iIndepFun (fun q : Fin (n N) × Fin (d0 N) => Ze N q.1 q.2))
+    (hlawe : ∀ N i j, HasLaw (Ze N i j) (gaussianReal 0 1))
+    (hinda : ∀ N, ∀ l < Lb N, iIndepFun (fun q : Fin (m N) × Fin (n N) => Za l N q.1 q.2))
+    (hlawa : ∀ N, ∀ l < Lb N, ∀ i j, HasLaw (Za l N i j) (gaussianReal 0 1))
+    (hindb : ∀ N, ∀ l < Lb N, iIndepFun (fun q : Fin (n N) × Fin (m N) => Zb l N q.1 q.2))
+    (hlawb : ∀ N, ∀ l < Lb N, ∀ i j, HasLaw (Zb l N i j) (gaussianReal 0 1))
+    (hindo : ∀ N, iIndepFun (fun q : Fin (d3 N) × Fin (n N) => Zo N q.1 q.2))
+    (hlawo : ∀ N i j, HasLaw (Zo N i j) (gaussianReal 0 1)) :
+    (∀ i (hi : i < PreNorm.valsHalf.length),
+      ChangeR A r (M.q (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.valsHalf[i]) ∧
+    (∀ N : ℝ, volume (PNEvent Lb Ze Za Zb Zo N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n N))
+      + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
+      + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
+  ⟨prenorm_trained_half_gauss hr ⟨H0, pnHop_of_gauss hg⟩ hmeas horth (measurableSet_pnEvent hme hma hmb hmo) hg hlaw,
+    measure_pnEvent_compl hinde hlawe hinda hlawa hindb hlawb hindo hlawo⟩
+
 end Assembly
-
-namespace Witness
-
-/-- The witness's block coordinates are entries of its draw, so their law is the product Gaussian. -/
-theorem blocks_hasLaw (N : ℝ) : HasLaw (blocks Za Zb (Lb N) N) (gaussPi (BlkIdx (Lb N) (n N) (m N))) volume := by
-  let e : BlkIdx (Lb N) (n N) (m N) → Idx N := Sum.elim (fun c => .inr (.inl c)) (fun c => .inr (.inr (.inl c)))
-  have he : Function.Injective e := by
-    rintro (c | c) (c' | c') h <;> simp_all [e]
-  have hb : blocks Za Zb (Lb N) N = fun ω c => ω (e c) := by
-    funext ω c
-    rcases c with ⟨l, i, j⟩ | ⟨l, i, j⟩
-    · simp [blocks, Za, e, l.isLt]
-    · simp [blocks, Zb, e, l.isLt]
-  rw [hb]
-  classical
-  exact ⟨(measurable_pi_iff.2 fun c => measurable_pi_apply (e c)).aemeasurable, gaussPi_map_restrict he⟩
-
-/-- **`prenorm_trained_half_gauss` has a nondegenerate instance**: the frozen-gradient Adam witness, with HDEPTH from
-    the blocks' Gaussian law rather than from the sign symmetry. -/
-theorem witness_half_gauss {b1 b2 ε : ℝ} (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : 0 ≤ ε)
-    {t : ℕ} (ht : 1 ≤ t) (c : ℝ) : ∀ i (hi : i < PreNorm.valsHalf.length),
-      ChangeR A r ((histNetH b1 b2 ε t c).q (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.valsHalf[i] :=
-  prenorm_trained_half_gauss r_nonneg ⟨histNetH_base0 hb1 hb1' hb2 hb2' hε ht c, pnHop_of_gauss (wnet_isGauss _ _)⟩
-    (wnet_measM _ _).toAE (fun N l hl => wnet_horth _ _ N l hl)
-    (measurableSet_pnEvent measurable_Ze (fun N l _ => measurable_Za l N) (fun N l _ => measurable_Zb l N)
-      measurable_Zo) (wnet_isGauss _ _) fun N _ => blocks_hasLaw N
-
-end Witness
 
 end TensorEngine.Rules.TrainedDeep

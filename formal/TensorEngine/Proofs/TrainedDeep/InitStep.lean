@@ -52,14 +52,15 @@ end Mq
 
 /-! ### a fresh Gaussian matrix -/
 
-/-- ms v = Σ v_i² / n. -/
-theorem ms_eq_sqLen (n : ℕ) (v : Fin n → ℝ) : ms n v = sqLen v / n := Ops.meanSquare_eq n v
+theorem ms_eq_sumSq (n : ℕ) (v : Fin n → ℝ) : ms n v = Ops.sumSq n v / n := by
+  rw [Ops.sumSq_eq]
+  exact Ops.meanSquare_eq n v
 
-theorem sqLen_eq_ms (m : ℕ) (b : Fin m → ℝ) : sqLen b = m * ms m b := by
+theorem sumSq_eq_ms (m : ℕ) (b : Fin m → ℝ) : Ops.sumSq m b = m * ms m b := by
   rcases Nat.eq_zero_or_pos m with h | h
   · subst h
-    simp [sqLen]
-  · rw [ms_eq_sqLen, mul_div_cancel₀ _ (by exact_mod_cast h.ne')]
+    simp [Ops.sumSq_eq]
+  · rw [ms_eq_sumSq, mul_div_cancel₀ _ (by exact_mod_cast h.ne')]
 
 /-- **A fresh standard Gaussian matrix on a fixed vector**: E ms(z + a G b)^q ≤ (ms z + 2 a² m (1 + 2q/n) ms b)^q. -/
 theorem lintegral_act_le {n m : ℕ} (hn : 0 < n) (z : Fin n → ℝ) (b : Fin m → ℝ) (a : ℝ) (q : ℕ) :
@@ -71,29 +72,29 @@ theorem lintegral_act_le {n m : ℕ} (hn : 0 < n) (z : Fin n → ℝ) (b : Fin m
     ((ENNReal.continuous_ofReal.comp (cont_ms.comp (continuous_pi fun i => by fun_prop))).measurable).pow_const q
   have hact : Measurable fun G : Fin n × Fin m → ℝ => fun i => ∑ j, G (i, j) * b j :=
     (continuous_pi fun i => by fun_prop).measurable
-  have hsm : Measurable fun g : Fin n → ℝ => Real.sqrt (sqLen b) • g := (continuous_const_smul _).measurable
-  let a' := a * Real.sqrt (sqLen b)
-  let F : (Fin n → ℝ) → ℝ := fun g => sqLen (z + a' • g) ^ q / (n : ℝ) ^ q
+  have hsm : Measurable fun g : Fin n → ℝ => Real.sqrt (Ops.sumSq m b) • g := (continuous_const_smul _).measurable
+  let a' := a * Real.sqrt (Ops.sumSq m b)
+  let F : (Fin n → ℝ) → ℝ := fun g => Ops.sumSq n (z + a' • g) ^ q / (n : ℝ) ^ q
   have hshift := gauss_shift_even z a' q
-  have hF : ∀ g, φ (Real.sqrt (sqLen b) • g) = ENNReal.ofReal (F g) := fun g => by
-    have e : (fun i => z i + a * (Real.sqrt (sqLen b) • g) i) = z + a' • g := by
+  have hF : ∀ g, φ (Real.sqrt (Ops.sumSq m b) • g) = ENNReal.ofReal (F g) := fun g => by
+    have e : (fun i => z i + a * (Real.sqrt (Ops.sumSq m b) • g) i) = z + a' • g := by
       funext i
       simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul, a']
       ring
-    simp only [φ, F, e, ms_eq_sqLen, ← div_pow]
-    exact (ENNReal.ofReal_pow (div_nonneg (Finset.sum_nonneg fun i _ => sq_nonneg _) hnR.le) q).symm
-  have hs : 0 ≤ sqLen b := Finset.sum_nonneg fun j _ => sq_nonneg _
+    simp only [φ, F, e, ms_eq_sumSq, ← div_pow]
+    exact (ENNReal.ofReal_pow (div_nonneg (Ops.sumSq_nonneg _ _) hnR.le) q).symm
+  have hs : 0 ≤ Ops.sumSq m b := Ops.sumSq_nonneg m b
   calc ∫⁻ G, φ (fun i => ∑ j, G (i, j) * b j) ∂gaussPi (Fin n × Fin m)
-      = ∫⁻ v, φ v ∂(Programs.stdPi n).map (fun g => Real.sqrt (sqLen b) • g) := by
+      = ∫⁻ v, φ v ∂(Programs.stdPi n).map (fun g => Real.sqrt (Ops.sumSq m b) • g) := by
         rw [← act_law, lintegral_map hφ hact]
     _ = ∫⁻ g, ENNReal.ofReal (F g) ∂Programs.stdPi n := by
         rw [lintegral_map hφ hsm]
         exact lintegral_congr fun g => hF g
     _ = ENNReal.ofReal (∫ g, F g ∂Programs.stdPi n) :=
         (ofReal_integral_eq_lintegral_ofReal (hshift.1.div_const _)
-          (ae_of_all _ fun g => div_nonneg (pow_nonneg (Finset.sum_nonneg fun i _ => sq_nonneg _) q)
+          (ae_of_all _ fun g => div_nonneg (pow_nonneg (Ops.sumSq_nonneg _ _) q)
             (pow_nonneg hnR.le q))).symm
-    _ ≤ ENNReal.ofReal ((sqLen z + 2 * a' ^ 2 * ((n : ℝ) + 2 * q)) ^ q / (n : ℝ) ^ q) := by
+    _ ≤ ENNReal.ofReal ((Ops.sumSq n z + 2 * a' ^ 2 * ((n : ℝ) + 2 * q)) ^ q / (n : ℝ) ^ q) := by
         refine ENNReal.ofReal_le_ofReal ?_
         rw [integral_div]
         exact div_le_div_of_nonneg_right hshift.2 (pow_nonneg hnR.le q)
@@ -103,7 +104,7 @@ theorem lintegral_act_le {n m : ℕ} (hn : 0 < n) (z : Fin n → ℝ) (b : Fin m
         rw [← div_pow, ← ENNReal.ofReal_pow (by positivity)]
         congr 2
         simp only [a', mul_pow, Real.sq_sqrt hs]
-        rw [sqLen_eq_ms m b, ms_eq_sqLen n z]
+        rw [sumSq_eq_ms m b, ms_eq_sumSq n z]
         field_simp
 
 /-- **One fresh matrix**: if Z and h read only S and the block e avoids S, adding a G h costs

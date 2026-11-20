@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-20 — HDEPTH holds for any Adam history at Gaussian init for the pre-norm ReLU MLP
+
+The init-only Hölder bound (entry below) is proved at jointly iid Gaussian block init (`pnInitHolder_of_blockLaw`:
+shifted-Gaussian moments per fresh matrix and a ball-average chaining, ε > 0, k² L, m/n, n (kf sd)² = O(1)). So the
+gain-free pre-norm ReLU MLP at α = ½ has the engine's exponents as upper bounds (in the Lean model's channel
+decomposition) for ANY Adam history, gradient-based included, with HORTH (init-only) the one remaining hypothesis
+(`prenorm_adam_trained_alpha_half_gauss`); a witness whose
+history depends on the draw and breaks the sign symmetry satisfies it. The constant is about e^(5.6·10⁵) at the witness
+and grows like e^(O(1/ε)): exponents only.
+
 ## 2026-11-20 — HDEPTH reduces to an init-only Hölder bound; HS1 is false for ReLU
 
 P137 (refereed, `verify/P137.md`): the gain-free pre-norm ReLU MLP at α = ½ satisfies HDEPTH in additive form (κ = 0)

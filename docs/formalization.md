@@ -1737,8 +1737,12 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
   - HDEPTH is additive (`PNHDepth`, P137 §5): k² E[1_E ms Σ_(l<j) db_l,P] ≤ κ k² Σ E[1_E ms db_l,P] + R, R ≥ 0, R = O(1); ratio witnesses
     via `PNHDepth.of_ratio`. `hdepth_of_flow` (`Proofs/TrainedDeep/{Sewing,Flow}.lean`, P137 (5), (8)) gives it with κ = 0 for ANY history
     with the α = ½ gains (`Gs`), reduced to the init maps' dyadic Hölder bound (7) (`InitHolder`) with a constant K of bounded twelfth
-    moment (`PNInitHolder`, open: see "Open from T1"); `prenorm_trained_half_flow` is the α = ½ trained theorem under it, with no
-    nondegenerate instance yet;
+    moment (`PNInitHolder`); `prenorm_trained_half_flow` is the α = ½ trained theorem under it;
+  - `prenorm_adam_trained_alpha_half_gauss` (`Proofs/TrainedDeep/{GaussShift,BallHolder,InitLaw,InitStep,InitHolderGauss}.lean`):
+    `PNInitHolder` from the blocks' joint iid Gaussian law (`pnInitHolder_of_blockLaw`, ε > 0, k² L, m/n, n (kf sd)² = O(1)),
+    so the α = ½ trained theorem holds for ANY Adam history with HORTH the one remaining hypothesis; exponents only (the
+    constant is about e^(5.6·10⁵) at the witness). `prenorm_trained_nonvacuous_history_half_gauss` (`Witness7.lean`): a
+    draw-dependent frozen-gradient history that breaks block 0's sign symmetry (`drawNet_not_bsym`);
 - [x] New area `TrainedStack` (22 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness,HalfStack,HalfSym,HalfTf,HalfWitness}.lean`):
   - Muon: `muon_step_opbound`, `prenorm_muon_trained_alpha_one` (any matrices d), `prenorm_muon_trained_alpha_half_sym`,
     `prenorm_muon_trained_nonvacuous` (a nonzero frozen-gradient Muon history, `Witness.lean` `Hist.muon`); `gs_of_muon` supplies `Gs` from a Muon history;
@@ -2638,10 +2642,8 @@ Pivot*, Budget*, HorizonInverse, QuantitativeHorizon, RatePrefix, RateHorizon), 
 growth", not as a long-training result.
 
 **Open from T1:**
-- **P137 (7) at Gaussian init** (the last step to HDEPTH for every bounded-step history of the gain-free ReLU MLP at α = ½):
-  formalise P137 (4) (Gaussian L^p bound), (6) (deterministic-start flow moments) and the chaining over nets at moment order
-  ∝ width, discharging `PNInitHolder` (needs jointly independent blocks and a bounded aspect ratio). HS1 and Theorem D are
-  false for ReLU (P137 §2).
+- **HORTH at Gaussian init** (the last hypothesis of `prenorm_adam_trained_alpha_half_gauss`): derive it from the full
+  product Gaussian law by the sign flip of each block's last matrix (`horth_of_gauss`), as the witness does.
 - **HDEPTH for gradient histories beyond task 45's α = 1 T-step upper bounds and α = ½ linear one-step case**: extend the
   external width-first result to multiple steps, or construct a diverging witness. External, unverified
   (`docs/research/hdepth_one_step.md`): a depth-uniform, learning-rate-dependent bound for the width-limit analogue of the

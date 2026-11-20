@@ -223,10 +223,10 @@ theorem lintegral_fresh {α : Type} [MeasurableSpace α] (S : Finset ι) {e : κ
 /-- **A standard Gaussian n x m matrix applied to a fixed b ∈ ℝ^m is |b| g with g ~ N(0, I_n).** -/
 theorem act_law {n m : ℕ} (b : Fin m → ℝ) :
     (gaussPi (Fin n × Fin m)).map (fun G i => ∑ j, G (i, j) * b j) =
-      (Programs.stdPi n).map (fun g => Real.sqrt (sqLen b) • g) := by
+      (Programs.stdPi n).map (fun g => Real.sqrt (Ops.sumSq m b) • g) := by
   classical
   let A : Matrix (Fin n) (Fin n × Fin m) ℝ := Matrix.of fun i c => if c.1 = i then b c.2 else 0
-  let B : Matrix (Fin n) (Fin n) ℝ := Real.sqrt (sqLen b) • (1 : Matrix (Fin n) (Fin n) ℝ)
+  let B : Matrix (Fin n) (Fin n) ℝ := Real.sqrt (Ops.sumSq m b) • (1 : Matrix (Fin n) (Fin n) ℝ)
   have hAB : A * A.transpose = B * B.transpose := by
     ext i i'
     rw [Matrix.mul_apply, Matrix.mul_apply]
@@ -236,14 +236,14 @@ theorem act_law {n m : ℕ} (b : Fin m → ℝ) :
     rw [Finset.sum_comm]
     by_cases h : i = i'
     · subst h
-      simp [← sq, sqLen, Real.sq_sqrt (Finset.sum_nonneg fun j _ => sq_nonneg (b j))]
+      simp [← sq, Ops.sumSq_eq, Real.sq_sqrt (Finset.sum_nonneg fun j _ => sq_nonneg (b j))]
     · simp [h, Ne.symm h]
   have hA : (fun G : Fin n × Fin m → ℝ => Matrix.mulVec A G) = fun G i => ∑ j, G (i, j) * b j := by
     funext G i
     simp only [A, Matrix.mulVec, dotProduct, Matrix.of_apply, Fintype.sum_prod_type, ite_mul, zero_mul]
     rw [Finset.sum_comm]
     simp [mul_comm]
-  have hB : (fun g : Fin n → ℝ => Matrix.mulVec B g) = fun g => Real.sqrt (sqLen b) • g := by
+  have hB : (fun g : Fin n → ℝ => Matrix.mulVec B g) = fun g => Real.sqrt (Ops.sumSq m b) • g := by
     funext g
     simp only [B, Matrix.smul_mulVec, Matrix.one_mulVec]
   have h := Blocks.map_rows_eq A B hAB

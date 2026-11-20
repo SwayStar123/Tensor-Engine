@@ -3,7 +3,6 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.TrainedDeep
-import TensorEngine.Proofs.TrainedDeep.InitHolderGauss
 
 namespace TensorEngine
 
@@ -17,6 +16,8 @@ namespace TensorEngine
 #print axioms prenorm_hdepth_from_symmetry_identity_holds
 #print axioms prenorm_adam_trained_alpha_half_sym_identity_holds
 #print axioms prenorm_trained_nonvacuous_history_half_identity_holds
+#print axioms prenorm_adam_trained_alpha_half_gauss_identity_holds
+#print axioms prenorm_trained_nonvacuous_history_half_gauss_identity_holds
 #print axioms Rules.PreNorm.evaluate_half_ne
 #print axioms Rules.TrainedDeep.prenorm_trained_one
 #print axioms Rules.TrainedDeep.prenorm_trained_half
@@ -80,6 +81,5 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.dyadicHolder_of_moments
 #print axioms Rules.TrainedDeep.pnInitHolder_of_blockLaw
 #print axioms Rules.TrainedDeep.prenorm_trained_half_gauss
-#print axioms Rules.TrainedDeep.Witness.witness_half_gauss
 
 end TensorEngine

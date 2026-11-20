@@ -1,4 +1,4 @@
-/- P154 B4: from displacement moments to the dyadic Hölder constant, without meshes. On a ball B_R (R ≥ 1) of a
+/- From displacement moments to the dyadic Hölder constant, without meshes. On a ball B_R (R ≥ 1) of a
    finite-dimensional space with normalized Lebesgue measure λ, a continuous f with value energy V = (∫ ‖f‖^p dλ)^(1/p)
    and increment energy A = (∫∫ (‖f u - f v‖ / ‖u - v‖^(7/8))^p dλ dλ)^(1/p) has ‖f x‖ and the 3/4-Hölder quotient
    at most 13 (2R)^(2n/p) (V + A) for 33 n ≤ p (`ball_holder`: patch masses ≥ (t/2R)^n, averages over two patches
@@ -32,6 +32,8 @@ private lemma div_rpow_neg {x y : ℝ} (hx : 0 < x) (hy : 0 < y) (b : ℝ) : (x 
 
 variable {n p : ℕ} {R t : ℝ}
 
+/-- 33 n ≤ p: then 2n/p ≤ 1/16, so the radius weights decay (`chainRho_le`, which needs p ≥ 32 n + 1) and
+    3/4 + 2n/p ≤ 7/8 (`rpow_78_le`). -/
 private lemma div_le_33 (hp : 33 * n ≤ p) : (n : ℝ) / p ≤ 1 / 33 := by
   rcases Nat.eq_zero_or_pos p with h | h
   · simp [h]
@@ -385,8 +387,9 @@ private lemma tele [CompleteSpace W] [μ.IsAddHaarMeasure] (hf : Continuous f) (
   calc c * (1 - (1 / 2 : ℝ) ^ (3 / 4 : ℝ))⁻¹ ≤ c * (5 / 2) := by gcongr
     _ = _ := by ring
 
-/-- **Ball-average Hölder bound** (sol's θ = 7/8 lemma): for continuous f and 33 n ≤ p, on the ball B_R (R ≥ 1) both
-    ‖f x‖ and ‖f x - f y‖ / ‖x - y‖^(3/4) are at most 13 (2R)^(2n/p) (V + A), V, A the value and increment energies. -/
+/-- **Ball-average Hölder bound** (exponent θ = 7/8 in the increment energy): for continuous f and 33 n ≤ p, on the
+    ball B_R (R ≥ 1) both ‖f x‖ and ‖f x - f y‖ / ‖x - y‖^(3/4) are at most 13 (2R)^(2n/p) (V + A), V, A the value and
+    increment energies (13 = 5 + 3 + 5: a telescope to each point, `tele`, and the pair step, `pair_const`). -/
 theorem ball_holder [CompleteSpace W] [μ.IsAddHaarMeasure] (hf : Continuous f) (hp : 33 * finrank ℝ E ≤ p)
     (hp1 : 1 ≤ p) (hR : 1 ≤ R)
     (hval : ∫⁻ u, ‖f u‖ₑ ^ (p : ℝ) ∂μ[|closedBall 0 R] ≠ ⊤)
@@ -874,7 +877,8 @@ lemma chain_pow_eq {h C : ℝ} (hh : 0 < h) (hC : 0 ≤ C) :
     Real.rpow_sub_one (by norm_num : (2 : ℝ) ≠ 0)]
   linear_combination (2 : ℝ) ^ (p : ℝ) * 16 ^ (p : ℝ) * C ^ (p : ℝ) * e1
 
-/-- The weighted sum of the energy moments: Σ_I Σ_j 2^(p-1) chainC^p · 2 (C √h)^p ≤ (300 C)^p. -/
+/-- The weighted sum of the energy moments: Σ_I Σ_j 2^(p-1) chainC^p · 2 (C √h)^p ≤ (300 C)^p (each level's sum over
+    radii is at most 32 (32 C)^p h², the levels add to 2, and 64 ≤ (300/32)^p for p ≥ 2). -/
 lemma chain_sum_le (hn : 0 < n) (hp : 33 * n ≤ p) {C : ℝ} (hC : 0 ≤ C) (r : ℕ) :
     ∑ I : DyIdx r, ∑' j, 2 ^ ((p : ℝ) - 1) * chainC n p r I.1 j ^ (p : ℝ)
       * (2 * (C * Real.sqrt (Sewing.hl r I.1)) ^ (p : ℝ)) ≤ (300 * C) ^ (p : ℝ) := by
