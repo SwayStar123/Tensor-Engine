@@ -1097,14 +1097,14 @@ def test_a_built_sweep_past_its_search_budget_is_read_at_the_bound(monkeypatch):
 
 
 def test_a_share_over_the_w0_only_whole_is_a_noted_upper_bound():
-    """`hourglass` under Adam: the trained gradient's grown part leads the whole at merge's upstream updates, so merge's
-    share read over the W0-only whole is an upper bound (exact only where that grown part is not attained): a
-    `Checked.BOUNDED` note owned by `share_owners`."""
-    d = derive_for(M.hourglass(), ADAM)
-    assert d.assumptions.propagation.share("merge") not in (None, ONE)
-    (note,) = [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of merge: the trained")]
+    """`moe_block` under Adam: the trained gradient's grown part leads the whole at the router's upstream updates, so its
+    share, below the whole change, read over the W0-only whole is an upper bound (exact only where that grown part is
+    not attained): a `Checked.BOUNDED` note owned by `share_owners`."""
+    d = derive_for(moe_block(), ADAM)
+    assert d.assumptions.propagation.share("W_router") not in (None, ONE)
+    (note,) = [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of W_router: the trained")]
     assert note.kind is Checked.BOUNDED and note.reason.endswith(provenance.GROWN_WHOLE_READ)
-    assert note.owners == provenance.share_owners(d.graph, "merge")
+    assert note.owners == provenance.share_owners(d.graph, "W_router")
 
 
 def test_a_w0_only_whole_past_the_scale_cap_reads_every_use_at_the_bound(monkeypatch):

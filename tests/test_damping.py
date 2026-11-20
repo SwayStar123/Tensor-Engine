@@ -341,7 +341,8 @@ BOUNDED_READS = {
     "unsettled: whole change": (_parts(lambda p: replace(p, settled=False)), WHOLE_CHANGE_READ),
     "a jumping fixed point: bounded": (_parts(lambda p: replace(p, bounded=("s: a jump",))), BOUND_READ),
     "a ratio past the cap": (_parts(lambda p: replace(p, truncated=("a ratio within 1 monomials",))), RATIO_READ),
-    "a whole read W0-only": (_parts(lambda p: replace(p, grown_dropped=("x",))), GROWN_WHOLE_READ),
+    "a whole read W0-only": (_parts(lambda p: replace(p, built=p.change - HALF, grown_dropped=("x",))),
+                             GROWN_WHOLE_READ),
     "a built part above its change": (_parts(lambda p: replace(p, built=p.change + HALF)), CLIP_READ),
     "shares that never settle": (_never_settling, PRE_FIXED_READ),
 }
