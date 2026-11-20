@@ -1885,9 +1885,8 @@ def contracted_pairs(t) -> PairCounts | None:
     return PairCounts(mono_max([p.keys for p in own]), mono_max([p.queries for p in own])) if own else None
 
 
-def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]] | None:
-    """The finite key count or cap and the per-row growth of a pairwise loss input (empty growth: not derived); None
-    where ``t`` is not pairwise (no key restriction, no contraction's pairs)."""
+def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
+    """The finite key count or cap and the per-row growth of a pairwise loss input (none: not derived)."""
     from . import of
 
     op = t.producer
@@ -1897,7 +1896,7 @@ def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]] | None:
         return extent, () if restriction.keys is None else (restriction.keys,)
     if (pairs := contracted_pairs(t)) is not None:
         return extent, (pairs.keys,)
-    return None if restriction is None else (None, ())
+    return None, ()
 
 
 def read_by(op) -> None:

@@ -67,7 +67,7 @@ def route_change_split_identity : Prop :=
 
 /-- For probability vectors p and q on one finite index set and values F with all pairwise distances at most D, the norm of sum_i p_i F_i minus sum_i q_i F_i is at most D. For re-selection, p and q are supported on the old and new visible sets, respectively, with post-step values in both sums. A sink is an index of value zero.
     Used by: Keymask.post_solve_premises (bounds the output change due to re-selection by the value diameter).
-    Mentioned, not read, by (generated): primitives.keymask.Keymask.post_solve_premises, primitives.keymask.Keymask. -/
+    Mentioned, not read, by (generated): primitives.keymask.Keymask.post_solve_premises. -/
 def convex_combination_diameter_identity : Prop :=
   ∀ {E : ℕ} {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V]
       (p q : Fin E → ℝ) (F : Fin E → V) (D : ℝ),

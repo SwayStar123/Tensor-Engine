@@ -47,7 +47,7 @@ import torch
 
 from tensor_engine import derive_for
 from tensor_engine.assumptions import Checked, NotDerived
-from tensor_engine.exponents import Mono, ray_label
+from tensor_engine.exponents import ONE, Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
@@ -166,7 +166,7 @@ def shard(model, optimizer=None):
 # logits (`polar router rows`) are Θ(1) on each axis alone; the per-axis product of its lr envelope,
 # max(experts^-1/2 n^-1/2, granularity^1/2 n^-1), is n^-1 on experts = width, below the joint rule's n^-1/2.
 # HyperP's sphere step reads the router's rank off the trace's counts (`calculus.declared_rank`): exactly its N
-# outputs, below the width at the base, which keeps its selected scores Θ(1) at an lr free of N.
+# outputs, below the width at the base, which keeps its selected scores Θ(1) at an lr that does not grow with N.
 ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"),
                      ("kimi_k3_residual", "muon"), ("kimi_k3", "moonlight"), ("deepseek_v41_headwise", "deepseek_v41")}
 # DUAL orthogonalises the routers as Muon does (`dual.Dual`, spectral kind): Muon's degenerate reads
@@ -346,14 +346,21 @@ def define_tests(namespace):
             assert detached and {use for use, share in shares.shares if share is None} == detached
         assert_mhc_row_steps(d, optimizer, projections, row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
-            # each router keeps its own coupled rule, whose evaluation fails; its axis group (the experts' inputs no
-            # contraction: `grouped.PROPAGATION_FAN_OUT`) has a stable point on the degenerate read's ray
+            # a consistency check against the derivation's own propagation (which router's built share vanishes)
             routers = {name for name in d.params if ".router." in name}
+            # a router with a vanishing built share is solved in its axis group, which finds no stable point on some
+            # ray (Kimi K3: the degenerate read's; since #336's sqrt(N / k) DeepSeek's group settles there and its mHC
+            # stream evaluation does not settle on granularity = width), its crossed init held; one whose whole change
+            # is built keeps its own coupled rule, whose evaluation fails
+            shared = {op.param.name for op in t.graph.ops if op.param is not None and op.param.name in routers
+                      and d.assumptions.propagation.share(op.output.name) != ONE}
             kept = [note for note in d.joint_optimality_unchecked if note.kind is Checked.KEPT]
             own = {note.reason.split(":")[0] for note in kept if "coupled-rule evaluation failed" in note.reason}
             group = [note for note in kept if note.reason.startswith("every sigma / mu / alpha over (")
-                     and f"no stable point along {_ROUTER_RAY} (" in note.reason]
-            assert own == {f"mu[{name}]" for name in routers} and not group
+                     and "no stable point along " in note.reason]
+            held = {name for note in d.joint_optimality_unchecked if note.kind is Checked.HELD for name in note.owners}
+            assert own == {f"mu[{name}]" for name in routers - shared}
+            assert bool(group) == bool(shared) and shared <= held
         assert set(r) == module_names(model, replica_tier)
 
     @pytest.mark.full_replica
