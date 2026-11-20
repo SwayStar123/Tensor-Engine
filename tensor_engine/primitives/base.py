@@ -628,6 +628,12 @@ class Primitive:
         cuts the input's gradient."""
         return None
 
+    def flips_dominated(self, op: Op, assumptions, fwd: dict, change: dict) -> bool:
+        """Whether a re-selecting op's flips carry at most its held term's built part at forward scales ``fwd`` and
+        changes ``change``, so a built evaluation may read its selection held (`provenance.built_reading`). Default:
+        not shown."""
+        return False
+
     def logits(self, op: Op) -> Tensor | None:
         """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
         softmax's logits); None: not derived. Default: a value-preserving input's."""

@@ -1737,12 +1737,12 @@ def built_parts(d) -> list[BuiltPart]:
 
 def built_reading(graph: Graph, a, fwd: dict, change: dict, uses: list):
     """The assumptions a built evaluation reads at ``a``'s forward scales and changes: the selections held where every
-    re-selecting op is a route whose flips are dominated (`route.flips_dominated`), else ``a``. A flip has no linear
-    response in RMS, but its mean along a built direction is linear in the step's built part; its random part is
-    independent of the contractions ``uses`` where none reads its input coherently at init (`init_coherence`: else the
-    swapped values may lie in its row space, and nothing is held)."""
+    re-selecting op's flips are dominated (`Primitive.flips_dominated`), else ``a``. A flip has no linear response in
+    RMS, but its mean along a built direction is linear in the step's built part; its random part is independent of the
+    contractions ``uses`` where none reads its input coherently at init (`init_coherence`: else the swapped values may
+    lie in its row space, and nothing is held)."""
     from . import rules
-    from .primitives import route
+    from .primitives import of
     if a.held_selection:
         return a
     coherent = ({c.op for c in init_coherence(graph) if c.coherent} if a.init_coherent is None
@@ -1750,8 +1750,7 @@ def built_reading(graph: Graph, a, fwd: dict, change: dict, uses: list):
     if any(use.output.name in coherent for use in uses):
         return a
     try:
-        if all(op.kind == route.Route.kind and route.flips_dominated(op, a, fwd, change)
-               for op in graph.ops if rules.reselects(op)):
+        if all(of(op).flips_dominated(op, a, fwd, change) for op in graph.ops if rules.reselects(op)):
             return replace(a, held_selection=True)
     except (ScaleTooComplex, SearchExhausted):      # the comparison past a tractability bound: the flips kept
         pass

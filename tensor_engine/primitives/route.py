@@ -374,31 +374,6 @@ D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), claim(
 D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)
 
 
-def flips_dominated(op: Op, assumptions, fwd: dict, change: dict) -> bool:
-    """Whether ``op``'s flips carry at most its held score term's built part (`provenance.built_reading`), at forward
-    scales ``fwd`` and changes ``change`` (by tensor).
-
-    A flip's RMS is the root of the swapped fraction f = min(1, (r / sigma)^beta), r and sigma the step and margin at
-    the ranking tensor, but its mean along a built direction is linear in the step's built share rho: the swapped
-    members are biased toward it (Gaussian regression), (weight) k f rho, against the held score term's (weight change
-    per unit score) k r_s rho. Their ratio is (s - r_s) + beta min(0, r - sigma) in exponents, s and r_s the scores'
-    forward scale and step (gpt-6.2 astra and sol, findings 2026-11-20; executed: `tests/test_built_reading.py`): at
-    most 1 on every ray, with the held weights reading the score change, the flips are dominated. Nothing re-selects
-    without a ranking step; a ranking step without a score step has no held term to dominate it."""
-    if not _flips(op, assumptions):
-        return True
-    scores, ranking = op.inputs[0], rules.operands(op)[2]
-    step = mono_max(v for v in change[scores].values() if v is not None)
-    ranked = mono_max(v for v in change[ranking].values() if v is not None)
-    if ranked is None:
-        return True
-    if step is None:
-        return False
-    if _scores_unread(op, replace(assumptions, held_selection=True)):
-        return False
-    return (fwd[scores] - step + (ranked - fwd[ranking]).min(ONE) * Fraction(assumptions.route_margin_exponent)).le(ONE)
-
-
 def _flips(op, assumptions) -> bool:
     """Whether ``op``'s rules read a flip term (`FLIP`): it re-selects, and the selection is not held."""
     return not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
@@ -413,6 +388,30 @@ class Route(Primitive):
         "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
     assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
+
+    def flips_dominated(self, op: Op, assumptions, fwd: dict, change: dict) -> bool:
+        """Whether ``op``'s flips carry at most its held score term's built part (`provenance.built_reading`), at forward
+        scales ``fwd`` and changes ``change`` (by tensor).
+
+        A flip's RMS is the root of the swapped fraction f = min(1, (r / sigma)^beta), r and sigma the step and margin at
+        the ranking tensor, but its mean along a built direction is linear in the step's built share rho: the swapped
+        members are biased toward it (Gaussian regression), (weight) k f rho, against the held score term's (weight change
+        per unit score) k r_s rho. Their ratio is (s - r_s) + beta min(0, r - sigma) in exponents, s and r_s the scores'
+        forward scale and step (gpt-6.2 astra and sol, findings 2026-11-20; executed: `tests/test_built_reading.py`): at
+        most 1 on every ray, with the held weights reading the score change, the flips are dominated. Nothing re-selects
+        without a ranking step; a ranking step without a score step has no held term to dominate it."""
+        if not _flips(op, assumptions):
+            return True
+        scores, ranking = op.inputs[0], rules.operands(op)[2]
+        step = mono_max(v for v in change[scores].values() if v is not None)
+        ranked = mono_max(v for v in change[ranking].values() if v is not None)
+        if ranked is None:
+            return True
+        if step is None:
+            return False
+        if _scores_unread(op, replace(assumptions, held_selection=True)):
+            return False
+        return (fwd[scores] - step + (ranked - fwd[ranking]).min(ONE) * Fraction(assumptions.route_margin_exponent)).le(ONE)
 
     def axis_links(self, op):
         # scores (over,), values (over, *d), output (*d)
