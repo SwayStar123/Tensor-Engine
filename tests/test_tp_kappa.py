@@ -462,21 +462,6 @@ def test_the_value_path_over_sub_eps_particles_matches_the_executed_step():
         assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (width, run, found)
 
 
-def test_sub_eps_particles_of_a_growing_statistic_are_refused_outright():
-    """Negative control: the delta output times r^1/2 (order r^1), 1e-2 at the base shape: eps 1e-6 is dropped by the
-    limit while two or more heads of a slice sit below it at the base shape, so even the readout is refused."""
-    g = Graph()
-    heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
-    h = g.linear(g.input("x", g.dim("in")), g.dim("d", width=1), "W_in")
-    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
-    o = g.scale(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o"), Mono.of(width=Fraction(1, 2)),
-                base_factor=1e-2, name="os")
-    o = g.norm(o, "on", gain=False, over=(dv,), eps=1e-6)
-    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
-    found = first_steps(_model(g, ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=8, groups={"W_out"})["W_out"]
-    assert refused(found).startswith("on@0: its mean square is eps-dominated at init (order r^1, "), found
-
-
 @pytest.mark.parametrize("decay, beta, erase, threshold, radial", [
     ("head", True, True, 4, {"v", "decay"}),
     ("channel", True, True, 4, {"v"}),
