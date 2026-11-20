@@ -75,6 +75,9 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.PNNet.prefix_pt
 #print axioms Rules.TrainedDeep.hdepth_of_flow
 #print axioms Rules.TrainedDeep.prenorm_trained_half_flow
+#print axioms Rules.TrainedDeep.gauss_shift_even
+#print axioms Rules.TrainedDeep.ball_holder
+#print axioms Rules.TrainedDeep.dyadicHolder_of_moments
 #print axioms Rules.TrainedDeep.pnInitHolder_of_blockLaw
 #print axioms Rules.TrainedDeep.prenorm_trained_half_gauss
 #print axioms Rules.TrainedDeep.Witness.witness_half_gauss

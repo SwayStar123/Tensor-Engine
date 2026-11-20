@@ -35,7 +35,7 @@ lemma shift_growth (z g : Fin n → ℝ) (a : ℝ) :
   have hY : ∀ i, |z i + a * g i| ≤ (1 + ‖z‖ + |a|) * (1 + ‖g‖) := fun i => by
     have hz : |z i| ≤ ‖z‖ := by simpa using norm_le_pi_norm z i
     have hg : |g i| ≤ ‖g‖ := by simpa using norm_le_pi_norm g i
-    calc |z i + a * g i| ≤ |z i| + |a| * |g i| := by rw [← abs_mul]; exact abs_add_le _ _
+    calc |z i + a * g i| ≤ |z i| + |a| * |g i| := (abs_add_le _ _).trans_eq (by rw [abs_mul])
       _ ≤ _ := by nlinarith [norm_nonneg z, norm_nonneg g, abs_nonneg a, abs_nonneg (g i), abs_nonneg (z i)]
   have hY2 : ∀ i, (z i + a * g i) ^ 2 ≤ ((1 + ‖z‖ + |a|) * (1 + ‖g‖)) ^ 2 := fun i =>
     sq_le_sq' (abs_le.1 (hY i)).1 (abs_le.1 (hY i)).2
@@ -47,7 +47,10 @@ lemma shift_growth (z g : Fin n → ℝ) (a : ℝ) :
     calc ∑ i, (z i + a * g i) ^ 2 ≤ ∑ _i : Fin n, ((1 + ‖z‖ + |a|) * (1 + ‖g‖)) ^ 2 :=
           sum_le_sum fun i _ => hY2 i
       _ = n * ((1 + ‖z‖ + |a|) * (1 + ‖g‖)) ^ 2 := by simp
-      _ ≤ _ := by rw [mul_pow, ← mul_assoc]; gcongr; linarith
+      _ ≤ _ := by
+        rw [mul_pow, ← mul_assoc]
+        gcongr
+        linarith
 
 lemma continuous_shift (z : Fin n → ℝ) (a : ℝ) : Continuous fun g : Fin n → ℝ => sqLen (z + a • g) :=
   continuous_sqLen.comp (by fun_prop)
@@ -77,7 +80,9 @@ lemma integrable_of_shift_growth (z : Fin n → ℝ) (a : ℝ) {f : (Fin n → �
     (h : ∀ g, |f g| ≤ K * ((n + 1) * (1 + ‖z‖ + |a|) ^ 2 * (1 + ‖g‖) ^ 2) ^ m) :
     Integrable f (Programs.stdPi n) :=
   Programs.integrable_stdPi_of_growth hf.aestronglyMeasurable (C := K * ((n + 1) * (1 + ‖z‖ + |a|) ^ 2) ^ m)
-    (r := 2 * m) fun g => (h g).trans_eq (by rw [mul_pow, ← pow_mul]; ring)
+    (r := 2 * m) fun g => (h g).trans_eq (by
+      rw [mul_pow, ← pow_mul]
+      ring)
 
 /-- Stein's identity on f_i = Y_i S^j (Y = z + a g, S = |Y|²): E[g_i f_i] = E[∂_i f_i] = a E[2j Y_i² S^(j-1) + S^j]. -/
 lemma stein_shift (z : Fin n → ℝ) (a : ℝ) (j : ℕ) (i : Fin n) :
@@ -98,11 +103,15 @@ lemma stein_shift (z : Fin n → ℝ) (a : ℝ) (j : ℕ) (i : Fin n) :
       ∀ g, F g (Pi.single i 1) =
         a * (2 * j * ((z i + a * g i) ^ 2 * sqLen (z + a • g) ^ (j - 1)) + sqLen (z + a • g) ^ j) :=
     ⟨_, fun g => (hY i g).fun_mul ((hS g).pow j),
-      fun g => by simp [Pi.single_apply, -mul_eq_mul_left_iff, -mul_eq_mul_right_iff]; ring⟩
+      fun g => by
+        simp [Pi.single_apply, -mul_eq_mul_left_iff, -mul_eq_mul_right_iff]
+        ring⟩
   have hb : ∀ {f : (Fin n → ℝ) → ℝ}, (∀ g, |f g| ≤ (1 + |a|) * (1 + 2 * j)
       * ((n + 1) * (1 + ‖z‖ + |a|) ^ 2 * (1 + ‖g‖) ^ 2) ^ (j + 1)) →
       ∀ g, |f g| ≤ (1 + |a|) * (1 + 2 * j) * ((n + 1) * (1 + ‖z‖ + |a|) ^ 2) ^ (j + 1) * (1 + ‖g‖) ^ (2 * (j + 1)) :=
-    fun h g => (h g).trans_eq (by rw [mul_pow, ← pow_mul]; ring)
+    fun h g => (h g).trans_eq (by
+      rw [mul_pow, ← pow_mul]
+      ring)
   have hj : (0 : ℝ) ≤ j := j.cast_nonneg
   have hC : 1 ≤ (1 + |a|) * (1 + 2 * j) :=
     one_le_mul_of_one_le_of_one_le (by linarith [abs_nonneg a]) (by linarith)
@@ -123,7 +132,7 @@ lemma stein_shift (z : Fin n → ℝ) (a : ℝ) (j : ℕ) (i : Fin n) :
     nlinarith [mul_le_mul_of_nonneg_left hY2 (by positivity : (0 : ℝ) ≤ 2 * j)]
   have hSc := continuous_shift z a
   exact ⟨Programs.integrable_stdPi_of_growth (by fun_prop : Continuous _).aestronglyMeasurable (hb hdb),
-    (Programs.stein_stdPi i hF (hb hfb) (hb fun g => by rw [hev]; exact hdb g)).trans (by simp only [hev])⟩
+    (Programs.stein_stdPi i hF (hb hfb) (hb fun g => (congrArg (fun x => |x|) (hev g)).trans_le (hdb g))).trans (by simp only [hev])⟩
 
 /-- `shiftMoment_succ_le`'s pointwise step: S^(j+1) ≤ (|z|² S^j + S^(j+1))/2 + a Σ_i g_i Y_i S^j. -/
 lemma shiftPow_succ_le (z g : Fin n → ℝ) (a : ℝ) (j : ℕ) :
@@ -196,6 +205,6 @@ theorem gauss_shift_even (z : Fin n → ℝ) (a : ℝ) (k : ℕ) :
     calc ∫ g, sqLen (z + a • g) ^ (k + 1) ∂Programs.stdPi n
         ≤ (sqLen z + 2 * a ^ 2 * ((n : ℝ) + 2 * k)) * (sqLen z + 2 * a ^ 2 * ((n : ℝ) + 2 * k)) ^ k :=
           (shiftMoment_succ_le z a k).trans (mul_le_mul_of_nonneg_left ih hc)
-      _ ≤ _ := by rw [← pow_succ']; exact pow_le_pow_left₀ hc hmono _
+      _ ≤ _ := (pow_succ' _ _).symm.trans_le (pow_le_pow_left₀ hc hmono _)
 
 end TensorEngine.Rules.TrainedDeep
