@@ -1,6 +1,6 @@
 """Regenerate every committed generated file a test checks for staleness, in dependency order: a merge train runs this
-on its combined tree instead of merging generated files by hand (task PRs still commit theirs). Expensive (the
-certificates, the derivation golden, a 6.9 GB demos trace, the seed designs' 4-process simulation): a lead's run.
+on its combined tree instead of merging generated files by hand (task PRs still commit theirs). A lead's run: 2.2 h
+on a 3-core cloud VM (2026-11-20), 1.7-1.9 h of it the seed designs' simulation, 12 min the derivation golden.
 
     python tools/regen.py
 """
