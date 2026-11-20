@@ -370,8 +370,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (executed, `test_built_reading`), but reading ops at their trained scales made jumping_stream's built evaluation
   intractable; (2) `depth_read` reads a changed source's key change at the unit bound whatever its size (Kimi K3's
   AttnRes: every built part whole): read min(1, change / source); (3) the flip's RMS undercounts its coherent mean
-  where k f > D; (4) held selections assume the scores' and ranking's steps share one built share: a stop-gradient
-  common shift breaks it (break-it): split the steps by built share before `Route.flips_dominated`; (5) copy deviations
+  where k f > D; (4) copy deviations
   and a norm gain's grown scale in built sweeps, a share over disjoint slices of one parameter.
 - **Formalise the built part of a part.** min(h, d) bounds the part of a sub-change built through W^T only where the
   parts' built components do not cancel (`assumptions.built_part_of_a_part`, gpt-6-pro P65 section 5.1, whose text is

@@ -23,7 +23,9 @@ The built evaluation re-ran each op's change rule on a part, which is wrong wher
   flat (`experiments.built_share_members`, slopes 0.00 ± 0.04).
 - **Break-it** (Codex sol, read-only, on the stack): a stop-gradient common shift of the ranking makes the whole score
   and ranking steps dominate while a smaller built update decides the swaps (the premise "one built share" fails):
-  held there, the readout's built input reads n^-1 against a true n^-5/8 (open, todo).
+  held there, the readout's built input reads n^-1 against a true n^-5/8. Fixed: the premise is checked per part
+  (`provenance.selection_steps_alike`: the updates reaching the ranked input and ranking scaled alike), else the
+  flips are kept. No grid rule moves (goldens as on cl-moe-338b).
 
 ## 2026-11-20 — #325's member seed on #353's stacked change rule under-reads by the active members' root
 
