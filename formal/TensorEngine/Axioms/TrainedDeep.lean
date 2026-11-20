@@ -66,5 +66,13 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.Witness.witness_half_hist
 #print axioms Rules.TrainedDeep.PNNet.db_two
 #print axioms Rules.TrainedDeep.Witness.histNetH_half0
+#print axioms Rules.TrainedDeep.PNHDepth.of_ratio
+#print axioms Rules.TrainedDeep.Sewing.sewing
+#print axioms Rules.TrainedDeep.PNNet.kres_sum_db_two
+#print axioms Rules.TrainedDeep.PNNet.es_eq
+#print axioms Rules.TrainedDeep.PNNet.ms_es_le
+#print axioms Rules.TrainedDeep.PNNet.prefix_pt
+#print axioms Rules.TrainedDeep.hdepth_of_flow
+#print axioms Rules.TrainedDeep.prenorm_trained_half_flow
 
 end TensorEngine
