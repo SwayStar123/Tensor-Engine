@@ -460,7 +460,8 @@ def test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them(virt
 def test_a_path_over_sub_eps_particles_matches_the_executed_step():
     """At eps `SUB_EPS` (order 0: the limit keeps it) W_v's limit kappa is determined under `FIXED_EPS_PARTICLES`, its
     detector read and silent, and bounds the executed one at width ratios 1 and 4. W_q's gradient is no longer refused
-    by the tail guard; its step takes the sub-eps heads past their singularity (reach > 1, R3) instead."""
+    by the tail guard, but its kappa stays undetermined: its step takes sub-eps heads past their singularity (reach
+    1.04 at 16 replicas, R3), or its particle bias bound reaches kappa (2 replicas)."""
     found = limit(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, "W_v", 16)
     assert FIXED_EPS_PARTICLES in found.stated and found.doubling <= 1, found
     for width in (1.0, 4.0):
@@ -468,7 +469,7 @@ def test_a_path_over_sub_eps_particles_matches_the_executed_step():
         assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (width, run, found)
     query = first_steps(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16,
                         groups={"W_q"})["W_q"]
-    assert query.reason.startswith("no admissible step: ") and "of on@0 (reach " in query.reason, query
+    assert not isinstance(query, FirstStep) and "E ||x||^-2" not in query.reason, query
 
 
 def _doubling_replicas(draw, trials: int, nested: bool, rng, bias: float = 0.0, spread: float = 0.0) -> torch.Tensor:

@@ -12,8 +12,8 @@ so ||DF|| <= eps^-1/2 and the tail guard's own criterion (finite particle varian
   moved a delta output: removed at order 0.
 - The guard now refuses only where eps vanishes in the limit (in practice eps = 0: a growing RMS input saturates
   first); at order 0 a low-order input is read under `FIXED_EPS_PARTICLES` (finite, uncertified moments). In the
-  delta readout at eps 1e-2 W_q is then stopped by the reach instead (its step takes sub-eps heads past their
-  singularity, rho 1.04): R3, not the guard, is what binds there.
+  delta readout at eps 1e-2 W_q stays undetermined for other reasons: its step takes sub-eps heads past their
+  singularity on some replicas (rho 1.04, R3), and its particle bias bound is ~1e3 times kappa on others.
 - A screen: the paired replicas' mean log(d0^2 / d1^2) must sit in [log 2, log 4] within a Chernoff bound (each term
   log 2 + 2 log|Cauchy| under the nested Gaussian null). Calibrated on Gaussian, bias-dominated and heteroskedastic
   nulls (rate <= 0.05%); fires on ~30% of eps-free order-1 tails at R = 12. The variance-ratio (F) form misfired on
