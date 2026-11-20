@@ -21,7 +21,7 @@ from .provenance import across_overlaps, averages, coherent_at_init, memoized
 from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
-from .verification import Level, Verification, charged, follows
+from .verification import Level, Verification, charged, follows, verified
 
 SCHEMA_VERSION = 22
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
@@ -473,12 +473,12 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     rests_on = [_stated(item) for item in charged(derivation, rules)]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
-    factors = {}
-    if derivation.factors:      # a factor's coefficients rest on what every rule's do (`statuses`, `failed`)
-        shared = {rule.verification["multiplier"] for rule in rules.values()}
-        if len(shared) != 1:
-            raise ValueError(f"the rules carry {len(shared)} verifications, not one to give the factors")
-        factors = dict.fromkeys(derivation.factors, shared.pop())
+    # a factor rests on what every rule does (`statuses`, `failed`); without rules, on what the derivation read
+    shared = {rule.verification["multiplier"] for rule in (rules or rendered).values()} or {
+        verified(derivation, charged(derivation, {}))}
+    if len(shared) != 1:
+        raise ValueError(f"the rules carry {len(shared)} verifications, not one to give the factors")
+    factors = dict.fromkeys(derivation.factors, shared.pop())
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
