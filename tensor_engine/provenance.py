@@ -1625,8 +1625,8 @@ def built_parts(d) -> list[BuiltPart]:
                 if v.param is use.param and of(v).param_transposed(v) == of(use).param_transposed(use) \
                         and grad[v.output] is not None:
                     factor = ctx.factor(v) if v.has_factor else None
-                    (gx, *_) = rules.backward(v, [acts[t] for t in v.inputs], grad[v.output], init[v.param.name],
-                                              factor, a)
+                    gx = rules.member_backward(v, [acts[t] for t in v.inputs], grad[v.output], init[v.param.name],
+                                               factor, a)
                     if gx is not None:
                         seeds.setdefault(v.inputs[0], []).append(gx)
             ctx.unsettled = []

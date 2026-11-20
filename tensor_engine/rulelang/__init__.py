@@ -509,6 +509,9 @@ class RuleSet:
     ranks: int | None = None
     # reads its weights' logits after its inputs (`rules.operands`) and its input's Gram overlap (P36)
     reads_logits: bool = False
+    # input 0's gradient through one member's own init rows, W0_j^T g_j: the part a built change W_j acts on coherently
+    # (`provenance.built_parts`); None: ``backward``'s first rule (the matrix is one member)
+    member_backward: Expr | None = None
 
     def __post_init__(self):
         if isinstance(self.backward, Each) and self.backward.first:
@@ -517,7 +520,8 @@ class RuleSet:
     def roots(self) -> list[tuple[str, tuple]]:
         backward = (self.backward,) if isinstance(self.backward, Each) else self.backward
         return [("forward", (self.forward,)), ("delta", (self.delta,)), ("backward", backward),
-                ("param_activation", () if self.param_activation is None else (self.param_activation,))]
+                ("param_activation", () if self.param_activation is None else (self.param_activation,)),
+                ("member_backward", () if self.member_backward is None else (self.member_backward,))]
 
     def claims(self, direction: str | None = None, lean: bool = False) -> tuple[str, ...]:
         """The names of the claims its rules (or the one rule ``direction``) read; ``lean``: those Lean reads."""

@@ -24,7 +24,7 @@ import functools
 from .. import rulelang
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
-from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Var, claim
+from ..rulelang import NOTHING, ONE_, G, K, Absent, Cat, Do, Flag, If, Need, Sub, Sum, Var, claim
 from . import linear
 from .linear import Linear, spatial
 
@@ -41,6 +41,13 @@ BROADCAST_BACKWARD = Do(ACTIVE, Cat(
     If(Absent(linear.SIGMA), NOTHING,
        claim("LINEAR_BACKWARD_RANDOM", sigma=linear.SIGMA, fan_out=STACKED_FAN_OUT, g=G, factor=K)),
     If(linear.GROWN_ACTS, linear.routed_grown(ACTIVE, MEMBERS, Var("param_fan_out"), Var("param_fan_in")), NOTHING)))
+
+# one member's own rows on its own gradient (`provenance.built_parts`): the random part (a built part is W0's), CLT over
+# the member's rows; a broadcast member's gradient is the RMS over the active members' coordinates (claims.SPARSE_RMS),
+# a batched member's is its own output's
+MEMBER_BACKWARD = If(Absent(linear.SIGMA), NOTHING, claim(
+    "LINEAR_BACKWARD_RANDOM", sigma=linear.SIGMA, fan_out=Var("param_fan_out"),
+    g=If(Flag("batched"), G, Sub(G, claim("SPARSE_RMS", x=ONE_, active=ACTIVE, total=MEMBERS))), factor=K))
 
 
 class Grouped(Linear):
@@ -101,7 +108,8 @@ class Grouped(Linear):
     rule_set = rulelang.RuleSet(
         "grouped", forward=linear.FORWARD, delta=DELTA,
         # batched: dx[g] = W_g^T dy[g], no sum over the members (the linear map's rule)
-        backward=(If(Flag("batched"), linear.BACKWARD, BROADCAST_BACKWARD),), param_activation=linear.PARAM_ACTIVATION)
+        backward=(If(Flag("batched"), linear.BACKWARD, BROADCAST_BACKWARD),), param_activation=linear.PARAM_ACTIVATION,
+        member_backward=MEMBER_BACKWARD)
     claims = rule_set.claims()
 
     def carried(self, op):
