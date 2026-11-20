@@ -12,7 +12,7 @@ from tensor_engine import ADAM, Assumptions, Mono, derive_for
 from tensor_engine import torch_ops
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives.route import moe_block
-from tensor_engine.provenance import built_reading, contractions, selection_steps_alike
+from tensor_engine.provenance import built_reading, contractions, selection_steps_alike, upstream_sources
 from tensor_engine.rules import operands
 from tensor_engine.solve import NO_CHANGE
 
@@ -131,12 +131,37 @@ def test_a_ranking_step_without_a_score_step_keeps_the_flips():
 
 
 def test_a_selection_is_held_only_where_its_steps_updates_are_scaled_alike():
-    """`provenance.selection_steps_alike`: the held reading's premise per part. moe_block's router scores (and ranking)
-    are reached by W_router, ln and embed: held only where the part scales those updates alike; a parameter reached
-    only through the experts does not enter, and one of them with no built part (a common shift cut from the use's
+    """`provenance.selection_steps_alike`: the held reading's premise per part. moe_block's router scores and ranking
+    are reached by the trained parameters upstream of them: held only where the part scales those updates alike; a
+    parameter not upstream does not enter, and one of them with no built part (a common shift cut from the use's
     gradient decides no swap while it dominates the step) refuses the hold."""
     d = derive_for(moe_block(), ADAM)
-    upstream = {"W_router": N(-1), "ln": N(-1), "embed": N(-1)}
-    assert selection_steps_alike(d.graph, d.scales, {**upstream, "W_gate": None, "W_up": N(0)})
-    assert not selection_steps_alike(d.graph, d.scales, {**upstream, "embed": None})
-    assert not selection_steps_alike(d.graph, d.scales, {**upstream, "ln": N(-1 / 2)})
+    (route,) = [op for op in d.graph.ops if op.kind == "route"]
+    upstream = {s for s in upstream_sources(d.graph, route.inputs[0])
+                if isinstance(s, str) and d.scales[s].mu is not None}
+    others = {name for name, s in d.scales.items() if s.mu is not None} - upstream
+    assert upstream and others
+    alike = dict.fromkeys(upstream, N(-1))
+    assert selection_steps_alike(d.graph, d.scales, {**alike, **dict.fromkeys(others, None)})
+    for name in upstream:
+        assert not selection_steps_alike(d.graph, d.scales, {**alike, name: None})
+        assert not selection_steps_alike(d.graph, d.scales, {**alike, name: N(-1 / 2)})
+
+
+@pytest.mark.parametrize("alike", [True, False])
+def test_each_parts_sweep_reads_the_hold_only_where_its_steps_are_alike(alike, monkeypatch):
+    """The gate reaches the built sweeps: with the reading held (`built_reading` forced) every part's sweep reads the
+    selection held exactly where `selection_steps_alike` allows it."""
+    from tensor_engine import provenance, solve
+    d = derive_for(moe_block(), ADAM)
+    monkeypatch.setattr(provenance, "built_reading", lambda graph, a, *_: replace(a, held_selection=True))
+    monkeypatch.setattr(provenance, "selection_steps_alike", lambda *_: alike)
+    sweep, held = solve._sweep, []
+
+    def spy(graph, scales, a, *args, **kwargs):
+        held.append(a.held_selection)
+        return sweep(graph, scales, a, *args, **kwargs)
+
+    monkeypatch.setattr(solve, "_sweep", spy)
+    provenance.built_parts(d)
+    assert len(held) > 1 and set(held[1:]) == {alike}      # the first: the whole evaluation's own sweep

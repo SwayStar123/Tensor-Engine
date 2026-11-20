@@ -531,8 +531,8 @@ def built_part_of_a_part(names) -> Stated:
                   "built components do not cancel in the whole's. A route's selection is read held where its flips' "
                   "mean along a built direction is at most its held score term's (the swapped members' signed step "
                   "contrast is of the order of the step and the step on the selected members is no common factor the "
-                  "normalisation cancels: not derived; the scores' and the ranking's trained updates scaled alike in "
-                  "the part: checked; `provenance.built_reading`).")
+                  "normalisation cancels: not derived; the trained updates upstream of the scores and ranking have one "
+                  "built ratio in the part: checked; `provenance.built_reading`).")
 
 
 READOUT_COHERENCE = "readout coherence"

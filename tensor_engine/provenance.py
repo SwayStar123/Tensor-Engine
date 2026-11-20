@@ -1708,6 +1708,7 @@ def built_parts(d) -> list[BuiltPart]:
                                 and None not in (through[o.output], reached[o.output])
                                 and _relative(through[o.output], reached[o.output], [])
                                 != _relative(through[o.output], grad[o.output], []))
+                # (every update off there: the selections' steps have the injected part's one share)
                 forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, nested, use, ctx, fwd,
                                                                                         change)
             except (ScaleTooComplex, SearchExhausted) as error:     # this use alone is read at the bound
