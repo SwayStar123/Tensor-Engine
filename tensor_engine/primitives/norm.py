@@ -260,9 +260,14 @@ class Norm(Primitive):
         # centring over features alone removes a shift the same at every feature; over batch / position entries alone
         # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
         position_wise = not couples_slots(op)
-        per_feature = not any(isinstance(extent, Dim) for extent in op.attrs["over"].extents)
-        centred = (({FEATURES} if position_wise else {POSITION} if per_feature else set())
-                   if op.attrs.get("norm_kind", "rms") == "layer" else set())
+        if op.attrs.get("norm_kind", "rms") != "layer":
+            centred = set()
+        elif position_wise:
+            centred = {FEATURES}
+        elif not any(isinstance(extent, Dim) for extent in op.attrs["over"].extents):
+            centred = {POSITION}
+        else:
+            centred = set()
         scale = {SCALE} if position_wise else set()
         # centring one entry leaves 0 whatever it is
         single = _centred_single(op)

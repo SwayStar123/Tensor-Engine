@@ -958,7 +958,8 @@ CROSS_ENTROPY_SHIFT = Stated(
 LOSS_INVARIANT_PARAMETER = Stated(
     "loss-invariant parameter",
     "The gradient is identically zero wherever defined (`onset.invariant_params`: a key bias before a softmax, a "
-    "bias before a norm centring each feature over batch / positions (BatchNorm), a one-entry gain before a "
+    "shift the same at every position reaching a per-feature centring over batch / positions (BatchNorm), a "
+    "one-entry gain before a "
     "normaliser, a router before normalised top-1 weights: there only locally, a finite move "
     "re-selects), up to rounding, so the parameter is not stepped (no lr, eps, decay or beta "
     "clocks; one zero at init stays zero, its op dropped): decay would shrink it, and a scale-invariant step would "

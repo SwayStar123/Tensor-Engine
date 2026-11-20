@@ -9,9 +9,9 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine import ADAM, TrainingScale, derive_for, parameterize
-from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS, LOSS_INVARIANT_PARAMETER
+from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Reduction
@@ -56,16 +56,27 @@ class CNN(nn.Module):
         return self.fc(torch.relu(self.bn2(self.mid(torch.relu(self.bn(self.conv(x)))))).mean((2, 3)))
 
 
-class BiasedCNN(nn.Module):
-    """`torch_models.CNN` (convs with biases, each into a norm) with any norm."""
-    def __init__(self, width, norm):
+class Biased(nn.Module):
+    """A conv with a bias, then ``between`` (a module or None), a norm and a pooled readout."""
+    def __init__(self, width, norm=nn.BatchNorm2d, between=None):
         super().__init__()
-        self.conv1, self.bn1 = nn.Conv2d(3, width, 3, padding=1), norm(width)
-        self.conv2, self.bn2 = nn.Conv2d(width, 2 * width, 3, padding=1), norm(2 * width)
-        self.fc = nn.Linear(2 * width, 10)
+        self.conv1, self.between, self.bn = nn.Conv2d(3, width, 3, padding=1), between, norm(width)
+        self.fc = nn.Linear(width, 10)
 
     def forward(self, x):
-        return self.fc(F.relu(self.bn2(self.conv2(F.relu(self.bn1(self.conv1(x)))))).mean((2, 3)))
+        x = self.conv1(x)
+        return self.fc(F.relu(self.bn(x if self.between is None else self.between(x))).mean((2, 3)))
+
+
+class Unflattened(nn.Module):
+    """A linear with a bias whose outputs a view lays out over positions, then BatchNorm2d (a generator's head)."""
+    def __init__(self, width):
+        super().__init__()
+        self.lin, self.bn, self.fc = nn.Linear(16, width * 4), nn.BatchNorm2d(width), nn.Linear(width, 10)
+
+    def forward(self, x):
+        h = self.lin(x).view(x.shape[0], -1, 2, 2)
+        return self.fc(F.relu(self.bn(h)).mean((2, 3)))
 
 
 def _rows(batch):
@@ -259,29 +270,42 @@ def test_a_wrong_lr_exponent_is_detected(case, base):
     assert mean.rejects(engine, at=wrong) and abs(mean.value - wrong) < abs(mean.value - engine), (mean, wrong)
 
 
-# name -> (build, whether the norm's centring cancels the conv biases before it)
-CENTRED = {"batch_norm": (torch_models.CNN, True),
-           "group_norm": (lambda width: BiasedCNN(width, lambda c: nn.GroupNorm(2, c)), False)}
+# name -> (build, input shape, layout, the biases, whether the norm's centring cancels them)
+CENTRED = {
+    "batch_norm": (torch_models.CNN, (3, 8, 8), "BCHW", ("conv1", "conv2"), True),
+    "unpadded_conv_between": (lambda w: Biased(w, between=nn.Conv2d(w, w, 1, bias=False)), (3, 8, 8), "BCHW",
+                              ("conv1",), True),
+    "padded_conv_between": (lambda w: Biased(w, between=nn.Conv2d(w, w, 3, padding=1, bias=False)), (3, 8, 8),
+                            "BCHW", ("conv1",), False),
+    "group_norm": (lambda w: Biased(w, norm=lambda c: nn.GroupNorm(2, c)), (3, 8, 8), "BCHW", ("conv1",), False)}
 
 
 @pytest.mark.parametrize("case", CENTRED)
-def test_a_bias_a_per_feature_centring_cancels_gets_no_coefficients(case):
-    """Blind test P157 (cnn): a conv bias into training-mode BatchNorm is a shift the same at every position, which
-    the norm's one mean per channel removes: its gradient is structurally zero, the executed fp64 one rounding
-    residue, and the engine gives it no lr, eps or decay, stating why. GroupNorm's mean spans a group of channels, so
-    a per-channel bias survives it: the control keeps its coefficients."""
-    build, cancelled = CENTRED[case]
-    traced = trace(build, lambda m: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"})
+def test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients(case):
+    """Blind test P157 (cnn): a conv bias into training-mode BatchNorm, directly or through a map keeping a shift the
+    same at every position (an unpadded conv), is removed by the norm's one mean per channel: its gradient is
+    structurally zero, the executed fp64 one rounding residue, and the engine gives it no lr, eps or decay, stating
+    why (not the norm's eps premise: centring is exact). The controls keep their coefficients: a zero-padded conv
+    drops taps at the border, a GroupNorm mean spans several channels."""
+    build, shape, layout, biases, cancelled = CENTRED[case]
+    traced = trace(build, lambda m: (torch.randn(2, *shape),), (32, 64), {"x": layout})
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     model = build(32).double()
-    images = torch.randn(4, 3, 8, 8, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
-    model(images).square().sum().backward()
-    for conv in ("conv1", "conv2"):
-        rule, module = rules[f"{conv}.bias"], getattr(model, conv)
+    inputs = torch.randn(4, *shape, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    model(inputs).square().sum().backward()
+    for name in biases:
+        rule, module = rules[f"{name}.bias"], getattr(model, name)
         residue = module.bias.grad.abs().max() / module.weight.grad.abs().max()
         if cancelled:
             assert (rule.lr, rule.eps, rule.weight_decay) == (None, None, None)
-            assert LOSS_INVARIANT_PARAMETER in rule.assumes
-            assert residue < 1e-12, (conv, residue)
+            assert LOSS_INVARIANT_PARAMETER in rule.assumes and NORM_EPS_DOMINANCE not in rule.assumes
+            assert residue < 1e-12, (name, residue)
         else:
-            assert None not in (rule.lr, rule.eps, rule.weight_decay) and residue > 1e-3, (conv, rule, residue)
+            assert None not in (rule.lr, rule.eps, rule.weight_decay) and residue > 1e-3, (name, rule, residue)
+
+
+def test_a_bias_laid_out_over_positions_does_not_reach_batch_norm():
+    """The control `Reshape.invariance` guards (a view moving a linear's features, bias included, onto positions:
+    the bias then varies over them and survives BatchNorm) is refused by the frontend before any invariance reads it."""
+    with pytest.raises(FrontendError, match="channel axis is not its one feature axis"):
+        trace(Unflattened, lambda m: (torch.randn(2, 16),), (32, 64), {"x": "BF"})
