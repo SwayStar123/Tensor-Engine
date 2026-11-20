@@ -26,7 +26,7 @@ from tests.cached import copied
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 PRECISION_KINDS = ("stagnation", "range", "accumulation", "rounding", "precision unchecked")
-WEAK = TrainingScale.weak_force()
+WEAK = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
 AT_BASE = {"width": 1.0, "batch": 1.0, "tokens": 1.0}
 
 

@@ -127,6 +127,91 @@ bounded substitution was reported as derived (x = min(x + y, w), y = x + y has l
 rounded onto a face. Still open: mutual waits refuse representable systems (min(x + y, w), min(y + x, w): 0).
 The one-equation rule and Bekić's principle are Lean claims (`fixpoint_least_candidate`, `fixpoint_bekic`).
 
+## 2026-11-19 — The duration lr's token power is an asserted exponent γ_D; the batch power needs only noise dominance
+
+Refereed theory P135 (`pro_answers/verify/p135.md` on `pro-answers`): with the engine's clocks and noise dominance at
+both ends, Adam sees (η, B, K) only through T = η√B·K and τ = η/√B, so η* = B^(1−a) g(D) (a = ½ Adam, 0 SGD). γ_D =
+d ln g / d ln D is not graph-determined, and loss or noise-growth power laws do not identify it.
+- Engine: `TrainingScale.duration_exponent` (exact rational) replaces `MATCHED_HORIZON` and `iso_horizon`. A joint
+  drift-diffusion match keeps its batch power and takes D^γ_D (`asserted_duration_exponent`).
+- γ_D moves lr, step RMS, step diffusion, decay and coupled L2; ε ∝ B^-½, 1 − β ∝ B/D and per-step decay ∝ B/D do not.
+- Unasserted, the first group is undetermined, naming the derived batch power and D^[−1, 0] (constant or floored
+  schedule).
+- The matched horizon is each transform's own exponent: −½ for Adam (all memory classes) and SGD (heavy ball as lr ×
+  gain), so −½ reproduces the old coefficients; a sign step on a slow clock (B^1) matches at −1.
+- A mean-dominated drift-only rule and a declared response read their own D power: no premise, and an asserted γ_D is
+  refused (`UNREAD_DURATION_EXPONENT`). Open: O19.
+
+## 2026-11-18 — The duration lr rests on a run premise (matched D / B_simple) that measured runs violate; √B holds inside its regime
+
+Refines the entry below. Pre-registered regime test, `cl-batch-duration-regime`, `research/batch_duration_regime/REPORT.md`
+(same setup, 3 seeds, B_simple = tr Σ / |G|² from a global-norm probe, an indicator for Adam's per-coordinate premise).
+- **Duration:** the actual optimum moves as D^-0.37, D^-0.20, D^-0.11 over ×4 steps from 100 to 6400, against the engine's
+  D^-½; the miss (+0.25, +0.60, +0.78 ± 0.22 octave) does not close with K, nor with a constant lr. D / B_simple grows
+  ×1.3–4 per ×4 tokens on every pair, two probe seeds: no run is on the iso-horizon family.
+- **Batch at fixed tokens:** √B holds while B < B_simple at both ends (T1, T2 and its schedule variants), and fails
+  once the target is mean-dominated (T3: B / B_simple 2.5–3). The fixed-step batch miss (+0.85) is the duration miss
+  (+0.60) plus a passing √B step (+0.25).
+- **Cause:** no derivation step. `TrainingScale.weak_force` asserted A ∝ σ D^-½ for every run, which is the premise
+  D / B_simple matched; real runs violate it, and the engine arm (`ER`, `arms.engine_training`) applied it to every run,
+  so the engine's fixed-force refusal was never reached.
+
+Belief: the batch rule is right inside its regime; the duration rule is undetermined at CPU scale (no run on the family)
+and wrong as applied off it. The engine now says so (`cl-weak-force-premise`): the convention is `TrainingScale.iso_horizon`,
+an assertion; every determined schedule states `MATCHED_HORIZON` ("matched D / B_simple runs", `sde.py`), and two-moment
+dominance names B_simple and which end is only asserted. A scale off the family, the default included, is refused
+(`NO_ISO_HORIZON_FAMILY`), now before the missing A / σ hid it. Undetermined, not conditional, without the assertion:
+A's law along D is a property of the runs, which graph structure cannot fix. The 1 − β clocks still move off the
+family: they are the memory class's trajectory-matching choice (`BETA_CLOCK_KEPT`), not read from A. Open: a derived duration law off the family
+(O18).
+
+## 2026-11-18 — Adam's batch and duration lr optima miss the engine's rule at the tiny-model operating point; the cause is open
+
+Pre-registered replication, `cl-model-kappa-replication`, `research/model_kappa_replication/REPORT.md`. Adam (0.9, 0.95),
+Llama width 128, depth 4, char TinyShakespeare, 400 steps, batch 16, 3 seeds, CPU. The engine arm applies its rules at
+the target's sizes. The rule is `TrainingScale.weak_force` (`sde.py:311`): A ∝ σ D^-½ with noise dominant at the base
+point, "a convention asserted there, not derived". Under it lr ∝ √B · tokens^-½.
+- **Batch ×4 at fixed steps (tokens ×4):** the engine gives lr ×1; the optimum of the engine base moved +0.85 ± 0.10
+  octave (global lr +0.55 ± 0.05): both arms miss a √B-type term, cause open.
+- **Duration ×4 (400 → 1600 steps):** the engine gives lr ×½ (tokens^-½, with its β and wd clocks); the engine-arm actual lr
+  optimum moved −0.40 against the predicted −1, an error of +0.60 ± 0.07 (global lr: −0.32 ± 0.24).
+- **Depth (d8 vs d2):** the engine's rules transferred within +0.16 ± 0.16, against −0.68 ± 0.21 for one global lr.
+
+Not a verdict on the SDE rule: the operating point may sit outside the regime its assumptions describe. Candidates, none
+tested:
+1. **Too few steps.** `ISO_HORIZON` (`sde.py:114`) needs the normalised force, noise covariance and clocks to have
+   converged. The Lean frozen-parameter bounds (Gaussian innovations, Θ only) are explicit for K ≥ φ², at β_min = 0.999:
+   drift from K ≈ 2.4·10⁴ and diffusion from 1.4·10⁷ at φ = 1 (findings 2026-10-31). These runs have β2 = 0.95 and
+   K = 400 steps (2 % warmup, cosine to 10 %), so those thresholds do not apply directly.
+2. **Force convention.** A ∝ D^-½ with A/σ = ½ at the base is asserted. Optimum-transfer
+   (`OPTIMUM_TRANSFER`, `sde.py:129`) is stated for the matched lr, not shown at this scale.
+3. **Batch against the critical batch.** `weak_force` asserts A/σ = ½ at the base point (`mean_noise_ratio`,
+   `sde.py:317`; checked in `moments`, `sde.py:369`). If B = 16 is already above this model's critical batch, that
+   assertion fails.
+
+Operating point: tiny width, 400 steps, 3 seeds (open item O18).
+
+## 2026-11-18 — A model-level loss-rate κ does not predict optimal-lr shifts
+
+Two tests, same setup (Adam, width 128, depth 4, 400 steps, batch 16, 3 seeds). κ is the first-step loss rate at the
+source's operating lr; the predictor is lr_g(B) = r_g(B) · c*_A · κ_A / κ_B (engine rules × 1/κ_model).
+- **First test, `cl-rules-model-kappa`, `research/rules_model_kappa/REPORT.md`:** 11/12 pairs within ½ octave, rms 0.31;
+  κ alone also 11/12. Both κ definitions were written before any result; the headline was chosen after seeing both.
+- **Pre-registered replication, `cl-model-kappa-replication`, `research/model_kappa_replication/REPORT.md`:** 9 new pairs.
+  Engine rules × 1/κ passes 3/9 (rms 0.62); one global lr passes 5/9 (rms 0.46); the engine rules alone 5/9. The
+  shuffled-prediction null gives p = 0.92 for rules × κ (0.33 against 0.44). All five registered hypotheses fail as registered (H3: C2 passes, C1 fires at the wrong size).
+- **Where κ misreads:** tying (the optimum drops 0.6 octave while κ rises), logit multipliers
+  (out2 / out4 / out8: κ overshoots by 0.6–1.1 octave, the truth is about 35–60 % of log₂(1/m)), and an Adam
+  bias-correction change (the control moves κ 0.83–0.88 octave, the optimum not at all). The registered curvature
+  correction f has the wrong sign at init.
+- **Controls:** a ×4 lr-unit change moves κ only 0.54–0.62 octave, ×16 0.07 (global) and 0.41 (engine), and ×64 gives
+  κ ≤ 0 (undetermined). κ is not an exact lr-unit invariant at the registered step.
+
+Belief: a model-level loss-rate κ is not a predictor of optimal-lr shifts. The first test's 11/12 most likely mixed the
+post-hoc choice of definition with a pair set dominated by common-Jacobian rescalings (width, res4, the mixers), which κ
+absorbs by construction; this is argued, not tested. Rules × κ passes depth (+0.10), fails batch (+0.85), duration (+0.60), tying and the logit multipliers, and passes
+mostly the small-shift pairs. The engine has no whole-model κ path, and none should be added. Operating point: tiny width,
+short runs, 3 seeds.
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step

@@ -36,6 +36,8 @@ from tests.rank_counts import with_base_counts
 
 from tensor_engine.model_zoo.models import deep_transformer
 
+MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
+
 BETAS = (0.9, 0.99)    # a param group's (no first step these tests take reads them)
 
 F = Fraction
@@ -117,7 +119,7 @@ def test_unit_rms_rule_data_keeps_the_inners_second_moment(inner, normalised):
     data = transform_rule_data(UnitRMS(inner))
     assert data.second_moment_sized is normalised and data.memory_class == transform_rule_data(inner).memory_class
     if normalised:
-        assert schedule(UnitRMS(inner), TrainingScale.weak_force()).one_minus_beta2 == Mono.of(batch=1, tokens=-1)
+        assert schedule(UnitRMS(inner), MATCHED_SCALE).one_minus_beta2 == Mono.of(batch=1, tokens=-1)
 
 
 def test_unit_rms_by_actual_renormalises_so_the_inners_second_moment_does_not_size_the_step():
@@ -673,7 +675,7 @@ def test_a_clip_on_sgd_is_refused_where_the_step_rms_grows_and_stated_elsewhere(
     stated clip premise. A gradient-free inner (Adam) is bounded, so it keeps its rule under the premise."""
     from tensor_engine.sde import Undetermined
     from tensor_engine.update_norms import UPDATE_CLIPPING
-    scale = TrainingScale.weak_force()
+    scale = MATCHED_SCALE
     slow = schedule(Identity(), scale)
     rms = slow.update - slow.lr
     assert rms.get("tokens") > 0
@@ -700,7 +702,7 @@ def test_a_wrapper_over_a_clip_keeps_its_cap_unless_it_renormalises_the_step():
     from tensor_engine.relative import Relative
     from tensor_engine.sde import Undetermined
     from tensor_engine.update_norms import UPDATE_CLIPPING
-    scale = TrainingScale.weak_force()
+    scale = MATCHED_SCALE
     bare = schedule(Clipped(Identity()), scale)
     assert isinstance(bare.lr, Undetermined)
     d = derive_for(mlp(), SGD)

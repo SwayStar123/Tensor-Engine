@@ -19,6 +19,8 @@ from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _classes, _inputs, mean_loss, _ratios, at_measurement
 
+MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
+
 WIDTH = {"width": Fraction(1)}
 TRANSFORMER = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 16}
 PROJECTION = {"vocab": 32, "d_model": 16, "k": 8}
@@ -97,7 +99,7 @@ def test_compounding_flush_reading_an_alignment_resting_gradient_states_it():
     alone = alone_on_alignment(d, ADAM)
     assert alone == {"W_q0", "W_k0", "W_q1", "W_k1"}
     assert_alignment_not_built(d, sorted(alone))
-    exponents = compounding.exponents(d, ADAM, training=TrainingScale.weak_force())
+    exponents = compounding.exponents(d, ADAM, training=MATCHED_SCALE)
     for name in sorted(alone):
         e = exponents[name]
         assert e.flush.get("width") == d.params[name].grad.get("width")      # reads the aligned gradient's order
@@ -142,5 +144,5 @@ def test_a_gradient_coupled_l2_keeps_the_alignment_its_decay_reads():
     assert alone == {"W_q0", "W_k0", "W_q1", "W_k1"}
     assert_alignment_not_built(d, sorted(alone))
     assert {n for n, stated in d.param_stated.items() if TRAINED_ALIGNMENT in stated} == alone
-    rules = parameterize(d, coupled, training=TrainingScale.weak_force())
+    rules = parameterize(d, coupled, training=MATCHED_SCALE)
     assert {n for n, rule in rules.items() if TRAINED_ALIGNMENT in rule.assumes} == alone
