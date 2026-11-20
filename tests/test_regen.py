@@ -18,7 +18,7 @@ def identity(name):
 
 def regen_names():
     """(module or script, whether a module) of every command regen runs or names as generated elsewhere."""
-    commands = [arguments for _, arguments, *_ in regen.GENERATORS] + [command.split() for command in regen.ELSEWHERE]
+    commands = [arguments for _, arguments in regen.GENERATORS] + [command.split() for command in regen.ELSEWHERE]
     return [(arguments[1], True) if arguments[0] == "-m" else (arguments[0], False) for arguments in commands]
 
 
