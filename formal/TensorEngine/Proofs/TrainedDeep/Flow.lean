@@ -1,5 +1,6 @@
-/- P137's additive HDEPTH (κ = 0) for the gain-free pre-norm relu MLP at alpha = 1/2, from the init maps' dyadic
-   Hölder bound (P137 (7), `InitHolder`) with a constant K of bounded moments. The trained stream y_l = x_l + s_l is a
+/- P137's additive HDEPTH (κ = 0) for the gain-free pre-norm relu MLP at alpha = 1/2, reduced to the init maps' dyadic
+   Hölder bound (P137 (7), `InitHolder`) with a constant K of bounded twelfth moment, a hypothesis on the init maps only
+   (its proof at Gaussian init, P137 (4), (6) and the chaining, is open). The trained stream y_l = x_l + s_l is a
    path of the init maps F_l(y) = y + k b_l(y) forced by e_l = k (db_S + db_L + db_PG + k_B W0_B dh_PG) (`es_eq`), and the
    base-point stream x_l an unforced path. On the gains every forcing is O(1/L) without the stream's change, because the
    RMS norm's outputs have mean square at most 1 (`ms_es_le`). The channel identity P137 (8) (`kres_sum_db_two`) writes
@@ -400,7 +401,7 @@ end PNNet
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 variable {d0 n m d3 : ℝ → ℕ}
 
-/-- **HDEPTH from the init maps' Hölder bound** (P137 (1), κ = 0): for ANY training history whose layers have the
+/-- **HDEPTH from the init maps' Hölder bound** (the j-wise form of P137 (1), κ = 0): for ANY training history whose layers have the
     alpha = 1/2 gains on the event (`Gs`, k² L = O(1), L (sA + tA + sB + tB) = O(1)), a bounded input and a constant K of
     (7) on the event with E[(1 + K)^12] = O(1), the scaled prop prefix sums have k² E[1_E ms(Σ_(l<j) db_l,P)] ≤ R(N) =
     O(1). K constrains the init maps only; the history may depend on every init matrix. -/
@@ -524,8 +525,11 @@ theorem hdepth_of_flow {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, S
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- **alpha = 1/2, the trained stack with HDEPTH derived**: `prenorm_trained_half` with HDEPTH replaced by the init
-    maps' Hölder bound (7) with a constant K of bounded twelfth moment (`hdepth_of_flow`), for ANY Adam history. -/
+/-- **alpha = 1/2, the trained stack with HDEPTH reduced to the init maps**: `prenorm_trained_half` with HDEPTH replaced
+    by the init maps' Hölder bound (7) with a constant K of bounded twelfth moment (`hdepth_of_flow`), for ANY Adam
+    history. That E[(1 + K)^12] = O(1) at Gaussian init (P137 (4), (6) and the chaining of (7), which need jointly
+    independent blocks and a bounded aspect ratio) is NOT proved here, so this theorem has no nondegenerate instance
+    yet. -/
 theorem prenorm_trained_half_flow (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
     (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2))) (hmeas : PNMeas M)
     (horth : ∀ N, ∀ l < Lb N, ∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0)

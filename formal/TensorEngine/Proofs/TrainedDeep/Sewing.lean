@@ -1,4 +1,5 @@
-/- The deterministic dyadic sewing estimate (P137 (5)): a path y_(l+1) = F_l(y_l) + e_l with small forcings e_l stays
+/- The deterministic dyadic sewing estimate (P137 (5), with the sup-form forcing |e_l| ≤ H / 2^r in place of P137's
+   l^8 average): a path y_(l+1) = F_l(y_l) + e_l with small forcings e_l stays
    polynomially bounded, max_j |y_j| ≤ C (1 + K + H + |y_0|)^6, when the maps' displacements D_I = F_I - id over every
    dyadic interval I of the grid of 2^r steps are Hölder with constant K (P137 (7), `DyadicHolder`): no spatial
    derivative of any map is used. The proof sews the errors y_t - F_(s,t)(y_s) up the dyadic tree (`err_split`,
