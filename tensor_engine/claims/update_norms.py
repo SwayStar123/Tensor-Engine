@@ -133,10 +133,9 @@ BALANCED_DIAGONAL = Claim(
                "normalisations (rowN / colN: l2 normalisation of every row / column, a zero one staying zero) and "
                "D_keep the diagonal zero-row mask, is a diagonal rescaling D_r G D_c of the gradient G for some "
                "vectors d_r, d_c (exact, any G, any mask, any k), hence rank U^(K) <= rank G: a rank-one gradient's "
-               "step is rank one (`balanced_rank_one_sign`: the sign outer product). On more terms it keeps the "
-               "gradient's spectrum, not a flat one, and is read as Adafactor's factored D_r G D_c is, a normalised "
-               "sum over positions (`update_norms.BALANCED_POSITION_SUM`). About the mathematical normalisations "
-               "(Mathlib `Matrix.rank`)."),
+               "step is rank one (`balanced_rank_one_sign`: the sign outer product). On more terms the engine "
+               "reads it as Adafactor's factored D_r G D_c (`update_norms.BALANCED_POSITION_SUM`). About the "
+               "mathematical normalisations (Mathlib `Matrix.rank`)."),
     terms=(),
     facts={"step_rank_at_most_gradient_rank": "∀ (m n : ℕ)," + _NORMALISATIONS + """
   ∀ (G : Matrix (Fin m) (Fin n) ℝ) (keep : Fin m → ℝ) (k : ℕ),

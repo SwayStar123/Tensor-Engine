@@ -11,8 +11,10 @@ flat spectrum at the rank the counts read (r ~ width under the vocab), but its s
 spectrum, and an input's own term x^T D_c x sums coherently over the fan-in. It now reads as a normalised sum over
 positions (`Structure.SIGN`, `update_norms.BALANCED_POSITION_SUM`), as Adafactor's factored D_r G D_c already did.
 Measured through the shipped path (`tests/test_balanced_measured.py`): the head under a fixed vocab n^1.03 per unit lr,
-a hidden matrix below its uses n^0.95-0.99 (the flat reading: n^1/2 for both). Muon's own window is unchanged: its
-polar factor is flat by construction (a whitening head measures n^0.75 per class there, its RMS n^1/2).
+a hidden matrix below its uses on correlated inputs n^0.95-0.99 (the flat reading: n^1/2 for both), where Muon, whose
+polar factor is flat by construction, follows its own flat reading. Open: on inputs spanning the fan-in below the
+uses the balanced hidden step measures n^0.63 per unit lr and Adam's n^0.59 (both read P fixed, n), Muon n^0 at its
+flat reading; a whitening readout under the vocab measures n^0.75 per class against its flat reading's n^1/2.
 
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 

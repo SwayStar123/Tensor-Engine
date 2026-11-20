@@ -16,13 +16,15 @@ from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise, OneUseDirection,
                                     Identity, Orthogonal, executed_transforms, transform_named, transform_rule_data,
-                                    with_settings)
+                                    read_rank, with_settings)
 from tensor_engine.claims import update_norms as update_norm_claims
 from tensor_engine.claims.update_norms import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
+from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph
 from tensor_engine.linear_filter import Filter
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.rules import update_gains
 from tensor_engine.sde import schedule
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
 from tensor_engine.torch_optim import DEFAULT_EPS
@@ -279,8 +281,8 @@ def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
 def test_balanced_rules_are_a_position_sum_like_adams():
     """Entries O(1) (claims.BALANCED_UNIT_ROWS), no eps; on more than one term per step the action is a normalised sum
     over positions (`BALANCED_POSITION_SUM`): every matrix's lr is Adam's sign step's, at fixed positions and at
-    positions ~ width, with the uses below and above the fans, and with the fixed fan-out above the base
-    width (where a flat reading counted rank ~ width)."""
+    positions ~ width, with the uses below and above the fans, and with the fixed fan-out above the base width,
+    where the readout's lr is the sign gain's, not the flat gain's at the rank the counts read (~ width)."""
     assert (Balanced().cap, Balanced().structure, Balanced().assumes) == (None, Structure.SIGN,
                                                                         (BALANCED_POSITION_SUM,))
     assert Balanced(rank="one").assumes == (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR)
@@ -294,6 +296,24 @@ def test_balanced_rules_are_a_position_sum_like_adams():
             rules = parameterize(derive_for(graph, BALANCED), BALANCED)
             assert all(r.eps is None for r in rules.values())
             assert lrs(graph, BALANCED) == lrs(graph, ADAM), (sizes, uses, pos)
+    graph = with_base_counts(mlp(), {"in": 1024, "hidden": 64, "out": 512}, 4096)     # no input-set cap
+    head = param_geometry(graph)["W_out"]
+    fi, fo, read = head.read_fan_in, head.fan_out, read_rank(head, Balanced()).rank
+    assert read == ExactRank(n)
+    sign, flat = (-mono_max(update_gains(fi, fo, how, rank=r))
+                  for how, r in ((Structure.SIGN, None), (Structure.FLAT, read)))
+    assert lrs(graph, BALANCED)["W_out"] == sign != flat
+
+
+def test_balanced_auto_reads_rank_one_only_for_one_exact_term_without_momentum():
+    """"auto" reads "one" at one use per step without momentum (its lag response: G alone), else "full"; unknown base
+    counts refuse the reading."""
+    geometry = param_geometry(counted(mlp(), 1))["W_h1"]
+    assert Balanced(rank="auto", momentum=0).resolved(geometry).rank == "one"
+    assert Balanced(rank="auto").resolved(geometry).rank == "full"
+    assert Balanced(rank="auto", momentum=0).resolved(param_geometry(counted(mlp(), 4))["W_h1"]).rank == "full"
+    with pytest.raises(DerivationError, match="unknown base"):
+        Balanced(rank="auto").resolved(param_geometry(mlp())["W_h1"])
 
 
 def test_balanced_rules_read_their_proved_facts(monkeypatch):
@@ -344,7 +364,8 @@ def test_balanced_rank_one_coefficients_do_not_depend_on_reaching_the_sign_outer
 def test_balanced_settings_validation_and_sides():
     assert Balanced().transposed() == Balanced(side="out") and Balanced(side="out").transposed() == Balanced()
     assert Balanced().vectors() == Elementwise(memory_class="fixed")
-    for bad in (dict(iterations=4), dict(side="rows"), dict(rank="many"), dict(rank=Mono.of(width=-1))):
+    for bad in (dict(iterations=4), dict(side="rows"), dict(rank="many"), dict(rank=Mono.of(width=-1)),
+                dict(rank=n), dict(rank=ExactRank(n))):
         with pytest.raises(ValueError):
             Balanced(**bad)
 

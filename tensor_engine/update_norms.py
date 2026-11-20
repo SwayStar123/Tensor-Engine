@@ -51,12 +51,12 @@ BALANCED_POSITION_SUM = Stated(
     "balanced_position_sum",
     "The Sinkhorn-balanced step D_r G D_c (claims.BALANCED_DIAGONAL) of a gradient summed over P positions acts on a "
     "past input as a sign step does (`rules.update_gains` 'sign': SIGN_UPDATE_COHERENCE's exponents, not its Stein "
-    "constant): the input's own term x^T D_c x is a coherent fan-in sum (D_c positive and O(1) over exchangeable "
-    "features), diluted through the row norms by the positions, over the other positions' incoherent overlaps. It "
-    "keeps the gradient's spectrum, which need not be flat: a flat rank-min(P, fans) reading (Muon's) undercounts it. "
-    "Measured through the shipped path (tests/test_balanced_measured.py): a readout under a fixed vocab moves its "
-    "target logit by n^1.03 per unit lr (P156's referee: n^1.001), a hidden matrix below its uses its output by "
-    "n^0.95-0.99, where the flat reading gives n^1/2.")
+    "constant; the sign step's stated P_eff, non-cancellation and operator readings with D_r G D_c for its +-1 "
+    "entries): the input's own term x^T D_c x is a coherent fan-in sum (D_c positive and O(1) over exchangeable "
+    "features; an id-read table's own term is its column), diluted through the row norms by the positions, over the "
+    "other positions' incoherent overlaps. A diagonal rescaling, not an orthogonalisation: it moves each singular "
+    "value by at most the diagonals' condition numbers, so Muon's flat rank-min(P, fans) reading undercounts it "
+    "(measured: tests/test_balanced_measured.py). Read at step one from a zero state, as the sign step's.")
 
 DENSE_RANK_ONE_FACTOR = Stated(
     "dense rank-one factor",
@@ -309,9 +309,9 @@ class Balanced(Transform):
     degree-0 homogeneous, no damping: ``tau`` is relative). Structure: on a rank-one gradient a rank-one step
     (BALANCED_DIAGONAL), the aligned sign outer product from three normalisations (BALANCED_RANK_ONE_SIGN); on more
     terms "sign", a normalised sum over positions like Adafactor's factored step (`BALANCED_POSITION_SUM`), not
-    Muon's flat spectrum. Vectors run Adam (as published). Its correlation map is the linear one, an approximation (on Gaussian noise the
-    balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); the executed map is measured at each shape
-    (`stateless_step`)."""
+    Muon's flat spectrum. Vectors run Adam (as published). Its correlation map is the linear one, an approximation
+    (on Gaussian noise the balancing is a near-scalar normalisation, off by O(1/rows + 1/cols)); the executed map is
+    measured at each shape (`stateless_step`)."""
     rank: str = "full"
     momentum: float = 0.95
     tau: float = 1e-3
@@ -368,7 +368,8 @@ class Balanced(Transform):
     def assumes(self):
         if self._sign_outer_product:
             return (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR)
-        return (RANK_ONE_GRADIENT,) if self.rank == "one" else (BALANCED_POSITION_SUM,)
+        one = (RANK_ONE_GRADIENT,) if self.rank == "one" else ()
+        return one if self.structure == Structure.FLAT else (*one, BALANCED_POSITION_SUM)
 
     @property
     def cap(self):
@@ -399,6 +400,10 @@ class Balanced(Transform):
     def lifted_by(self, geometry):
         """Itself where "auto" reads rank one; None where it reads more terms, which its action does not read."""
         return self if self.unresolved_rank and read_rank(geometry, self).rank == "one" else None
+
+    def lag_response(self, t, uses):
+        """One term without momentum: lag 0 alone (b = 0: the Nesterov EMA is G); else None (not derived)."""
+        return np.eye(1, t)[0] if self.momentum == 0 and uses == 1 else None
 
     def first_step(self, law, betas):
         """One use: the gradient is rank one and the balanced update is the sign outer product (claim
