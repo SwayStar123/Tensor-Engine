@@ -260,8 +260,8 @@ def _trained_param_scales(d) -> dict[str, Mono]:
 
 
 def _rank(cap: Mono | ExactRank | None, g: ParamGeometry) -> tuple[Mono, Mono] | None:
-    """(rank, own-input frame) by exponents; None where they are not ordered along every ray, or a read rank exceeds a
-    fan's exponent along an axis (the frame of such a base regime is not derived)."""
+    """(rank, own-input frame) by exponents; None where they are not ordered along every ray, or an exact rank exceeds
+    a fan's exponent along an axis (a declared one: a reading is the limit's, at most both; its frame is not derived)."""
     fi, fo = g.read_fan_in, g.fan_out
     if isinstance(cap, ExactRank):          # below both fans: an outer-product term, its own frame
         return (cap.r, cap.r) if cap.r.le(fi) and cap.r.le(fo) else None

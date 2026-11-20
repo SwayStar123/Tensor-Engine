@@ -210,9 +210,9 @@ def _rank_graph(inputs: str, base_uses: int, uses):
 def rank_cases():
     """(label "rank auto <case> / optimizer", graph factory, optimizer): rank="auto" (`calculus.read_rank`) at declared
     base counts, for Muon (determined lag lift) and Shampoo (undetermined)."""
-    batch, seq = Mono.of(batch=1), Mono.of(seq=1)
-    cases = {"dense R=16 (batch)": ("dense", 16, batch), "dense R=256 (batch)": ("dense", 256, batch),
-             "dense R=8 (seq)": ("dense", 8, seq), "vocab16 R=1024 (batch)": ("vocab16", 1024, batch),
+    batch, fixed, square = Mono.of(batch=1), Mono(), Mono.of(width=2)
+    cases = {"dense R=16 (fixed)": ("dense", 16, fixed), "dense R=256 (fixed)": ("dense", 256, fixed),
+             "dense R=8 (width^2)": ("dense", 8, square), "vocab16 R=1024 (batch)": ("vocab16", 1024, batch),
              "vocab256 R=1024 (batch)": ("vocab256", 1024, batch)}
     for label, case in cases.items():
         for oname, opt in (("muon", Chain(Orthogonal(rank="auto"))), ("shampoo", Chain(Kronecker(rank="auto")))):

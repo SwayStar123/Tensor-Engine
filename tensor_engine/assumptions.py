@@ -82,12 +82,13 @@ class Propagation:
 class ExactRank:
     """The exponent of a flat update's counted rank r, after any minima with the fans. A zero exponent leaves its
     base value unspecified. ``read`` marks a graph reading (`calculus.read_rank`), which may shrink until its crossing
-    at one term per step. The flag is excluded from equality."""
-    r: Mono
+    at one term per step and is an envelope where different terms are the smallest along different axes. The flag is
+    excluded from equality."""
+    r: Mono | Envelope
     read: bool = field(default=False, init=False, compare=False)
 
     @classmethod
-    def reading(cls, r: Mono) -> "ExactRank":
+    def reading(cls, r: Mono | Envelope) -> "ExactRank":
         rank = cls(r)
         object.__setattr__(rank, "read", True)
         return rank

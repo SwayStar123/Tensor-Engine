@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-20 — A fixed count below a growing fan is the rank's limit, not the trace sizes' regime
+
+P157 blind (llama-precond): Llama's wk / wv (n / 4 rows) at 256 tokens per step read r = fan-out at the trace widths,
+where n / 4 < 256, so Shampoo's eps took n^-1 L^-2. As n grows r saturates at the token count: eps L^-2, as at wq.
+The referee's probes agreed (top eigenvalues flat in n; the base reading's eps grew the between-refresh update's
+spectral norm like n^0.24-0.41). Fixed:
+- `read_rank` reads r as the terms' min on every ray: one term's size where it is smallest along every axis, an
+  envelope where terms are smallest along different axes (a weight tied across depth: min(L T, n)).
+- Along each axis the finite-size side is an "above" crossover (wk / wv: 4x the base width).
+- `full_rank_reading` refuses a distinct-input cap that binds in the limit.
+- Measured past the crossover: MEASURED.
+
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 
 With #340, V4.1's preset steps `hc.fn` by RMS-matched Muon (`UnitRMS` over `Orthogonal`), not Balanced, so #334's

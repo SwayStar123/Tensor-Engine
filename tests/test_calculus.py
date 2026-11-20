@@ -625,9 +625,9 @@ def test_assumptions_follow_the_rank_regime():
     one_sided = Rotated(True, False, rank="auto")
     one = ParamGeometry(n(1), n(1), base_fan_in=64, base_fan_out=64, base_uses=1)
     few, many = (dataclasses.replace(one, base_uses=r) for r in (8, 1024))
-    growing = dataclasses.replace(few, uses=Mono.of(batch=1))
-    assert Rotated(rank="auto").resolved(many).rank == "full"
-    assert Rotated(rank="auto").resolved(few).rank == ExactRank(ONE)
+    growing, faster = (dataclasses.replace(few, uses=n(k)) for k in (1, 2))
+    assert Rotated(rank="auto").resolved(faster).rank == "full"
+    assert Rotated(rank="auto").resolved(few).rank == Rotated(rank="auto").resolved(many).rank == ExactRank(ONE)
     assert Rotated(rank="auto").resolved(growing).rank == ExactRank(growing.uses)
     for rank in ("full", n(1), ExactRank(ONE)):
         with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):

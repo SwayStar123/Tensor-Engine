@@ -1,7 +1,7 @@
 """Finite-width crossovers: where a claim's dropped term, dominated along an axis only because a count fixed along it
 (a base size: a use count, a fixed fan) exceeds 1, still outweighs the leading term at the base build (the derived
-exponent holds above the crossover); where a count read at the base stops being the smallest of a min (the gradient's
-rank, `calculus.read_rank`: the derived exponent holds below it); which rows a crossover reaches and in which direction
+exponent holds above the crossover); where the limit's smallest term of a min becomes the smallest (the gradient's
+rank, `calculus.read_rank`: the derived exponent holds above it); which rows a crossover reaches and in which direction
 (`Reach`, `probe`); and the finite-size factors (`Rise`) a rule reads at their asymptote."""
 from __future__ import annotations
 
@@ -51,12 +51,12 @@ class BaseCount:
 class Crossover:
     """At op ``tensor``'s ``quantity`` rule, the claim term of exponent ``dropped`` along ``axis`` falls below the one
     of exponent ``leading`` while the counts in ``base`` are fixed along it: ``leading`` holds above ``crossover``
-    (``holds`` "above"); "below": a min's exponent ``leading`` holds only below it (the rank reading's,
-    `calculus.RankReading.bounds`), a sum's whose leading term falls to the dropped one (a norm's eps,
-    `solve._eps_crossovers`), or a coverage's (``kind`` "coverage": 1 - (1 - q)^P, P draws each covering with
-    chance q, terms 1 and P q, ``base`` the counts (P q, P), `coverage_max_ratio`: its law is exact, so ``power`` is
-    not read and ``constant`` is 1). ``crossover``: the ratio to the base build where they are equal (None: unknown; inf:
-    saturated, past the largest float);
+    (``holds`` "above", as where a min's smallest term in the limit takes over, `calculus.RankReading.bounds`);
+    "below": ``leading`` holds only below it: a min's (a lifted or shrinking rank reading's), a sum's whose leading
+    term falls to the dropped one (a norm's eps, `solve._eps_crossovers`), or a coverage's (``kind`` "coverage":
+    1 - (1 - q)^P, P draws each covering with chance q, terms 1 and P q, ``base`` the counts (P q, P),
+    `coverage_max_ratio`: its law is exact, so ``power`` is not read and ``constant`` is 1). ``crossover``: the ratio
+    to the base build where they are equal (None: unknown; inf: saturated, past the largest float);
     ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's:
     the lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms
     differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an

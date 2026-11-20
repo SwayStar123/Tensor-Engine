@@ -2,10 +2,10 @@
 base counts) and checked against the executed Newton-Schulz direction (`newton_schulz.orthogonalise`), float64 on CPU,
 three seeds.
 
-* The rank cap R of a flat update is the parameter's hard per-step outer-product count (batch x positions): R below
-  the fans at the base reads R exactly up to the crossover where a fan meets it,
-  above them the full-rank flat one: the smallest term of min(R, fan_in, fan_out) at the base, through the exponent
-  algebra of `Orthogonal.entry`; no threshold is chosen.
+* The rank cap R of a flat update is the parameter's hard per-step outer-product count (batch x positions): the term
+  of min(R, fan_in, fan_out) of smallest exponent in the limit, through the exponent algebra of `Orthogonal.entry`; a
+  fixed R reads R exactly at every width, above the fans at the base too (holding past the crossover where they reach
+  it); R growing faster than the fans reads the full-rank flat one; no threshold is chosen.
 * The executed direction obeys the proved rank cap (`claims.muon_batch.MUON_RANK_CAP`): ||O||_F^2 <= (121/100)^2 rank(G),
   and >= (17/25)^2 x the number of normalised singular values >= 1/500 (after >= 5 steps).
 * The measured effective rank r_eff = ||O||_F^2 of G = A B^T (K independent uses, Gaussian) is within a factor 2 of
@@ -108,15 +108,20 @@ def test_shared_incomparable_use_counts_resolve_on_the_requested_ray():
 
     geometry = param_geometry(with_base_counts(graph.along({"batch": F(1), "seq": F(1)}), {"in": 64, "out": 64}, 4))
     assert geometry["weight"].uses == Mono.of(t=1) and geometry["weight"].base_uses == 8     # summed over both uses
-    assert Orthogonal(rank="auto").resolved(geometry["weight"]).rank == ExactRank(Mono.of(t=1))
+    # the ray fixes the fans (64): they bound R ~ t in the limit
+    assert Orthogonal(rank="auto").resolved(geometry["weight"]).rank == "full"
 
 
-def test_auto_resolves_to_the_uses_below_the_fans_and_full_above():
+def test_auto_resolves_to_the_uses_growing_slower_than_the_fans_and_full_faster():
+    """The limit's term: R ~ width^(1/2) or fixed (8, or 4096 above the fans at the base) reads R; R ~ width^2 reads
+    "full"."""
     geometry = param_geometry(_transformer_with_uses(Mono.of(width=F(1, 2)), Mono.of(width=2)))["W_o"]
     assert Orthogonal(rank="auto").resolved(geometry).rank == ExactRank(Mono.of(width=F(1, 2)))
     assert Orthogonal(rank="auto").resolved(param_geometry(_transformer_with_uses())["W_o"]).rank == ExactRank(ONE)
     many = param_geometry(_transformer_with_uses(base_uses=4096))["W_o"]
-    assert Orthogonal(rank="auto").resolved(many).rank == "full"
+    assert Orthogonal(rank="auto").resolved(many).rank == ExactRank(ONE)
+    faster = param_geometry(_transformer_with_uses(Mono.of(width=2), Mono.of(width=2)))["W_o"]
+    assert Orthogonal(rank="auto").resolved(faster).rank == "full"
     with pytest.raises(ValueError, match="rank 'auto' is unresolved"):     # unresolved: no regime claimed
         Orthogonal(rank="auto").cap
     with pytest.raises(DerivationError, match="unknown base"):
@@ -143,21 +148,22 @@ def test_muon_reads_the_base_count_of_fixed_uses(uses, momentum, rank, structure
 
 @pytest.mark.parametrize("base_uses,explicit", [
     (1, MUON.with_settings(rank=ExactRank(ONE))), (1, ONE_RANK.with_settings(momentum=0)),
-    (8, MUON.with_settings(rank=ExactRank(ONE))), (4096, MUON),
+    (8, MUON.with_settings(rank=ExactRank(ONE))), (4096, MUON.with_settings(rank=ExactRank(ONE))),
 ])
 def test_auto_equals_the_regime_it_reads(base_uses, explicit):
-    """One use without momentum reads aligned, and one or eight uses with momentum read flat. At 4096 uses the fans
-    set the rank until they reach the use count or vocabulary. The readings agree with the explicit regimes."""
+    """One use without momentum reads aligned, and one or eight uses with momentum read flat. At 4096 uses, above the
+    fans at the base, the fixed count is the limit's rank too, past where the fans reach it; the unembedding's fixed
+    vocabulary is below it ("full"). The readings agree with the explicit regimes."""
     auto = AUTO.with_settings(momentum=explicit.transform.momentum)
     graph = lambda: _transformer_with_uses(base_uses=base_uses)
     a, b = derive_for(graph(), auto), derive_for(_transformer_with_uses(base_uses=None), explicit)
     geometry = param_geometry(graph())
     readings = {name: read_rank(geometry[name], auto.transform) for name, p in graph().params.items() if p.is_matrix}
     lookups = {name for name, g in geometry.items() if g.lookup_only}
-    exact = {"unembed", "embed"} if base_uses == 4096 else set()
+    exact = {"unembed"} if base_uses == 4096 else set()
     assert lookups == {"embed"}
     assert {name: r.rank for name, r in readings.items()} == {
-        name: ExactRank(Mono.of(width=1)) if name in exact else explicit.transform.rank for name in readings}
+        name: "full" if name in exact else explicit.transform.rank for name in readings}
     if base_uses != 4096:
         assert {r.base for r in readings.values()} == {base_uses}
     assert ({n: r.mu for n, r in a.params.items() if n not in exact}
@@ -168,7 +174,7 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     assert (format_table({n: r for n, r in rules_a.items() if n not in exact})
             == format_table({n: r for n, r in rules_b.items() if n not in exact}))
     assert RANK_READING in a.stated
-    for name in readings.keys() - lookups:
+    for name in readings.keys() - lookups - exact:
         assert {RANK_READING, LAG_LIFT} <= set(a.param_stated[name])
         own = [x for x in a.param_stated[name] if x not in (RANK_READING, LAG_LIFT)]
         # a declared rank's premise (rank one, or a capped rank) is the reading's RANK_READING / LAG_LIFT here
@@ -185,18 +191,18 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
 
 
 @pytest.mark.parametrize("rho", [F(0), F(1, 4), F(1, 2), F(1), F(2)])
-def test_stored_update_size_follows_the_base_regime_of_uses_and_width(rho):
-    """mu of a hidden matrix = sqrt(r / (fan_in fan_out)), r = R = width^rho (8 at the base, below the fans' 64):
-    width^(rho/2 - 1), an explicit cap's min(R, width) where rho <= 1; past rho = 1 that only beyond the crossover at
-    (64 / 8)^(1 / (rho - 1)). The explicit cap is given on undeclared uses: declared, they read it or refuse one."""
+def test_stored_update_size_follows_the_limit_regime_of_uses_and_width(rho):
+    """mu of a hidden matrix = sqrt(r / (fan_in fan_out)), r = min(R, width) in the limit, R = width^rho (8 at the
+    base, below the fans' 64): width^(min(rho, 1)/2 - 1), an explicit cap's. Past rho = 1 the fans' regime holds above
+    the crossover at (64 / 8)^(1 / (rho - 1)), below which the base sizes read R. The explicit cap is given on
+    undeclared uses: declared, they read it or refuse one."""
     def graph(base_uses=8):
         return _transformer_with_uses(Mono.of(width=rho), positions=Mono.of(width=2), base_uses=base_uses)
     explicit = Chain(Orthogonal(rank=Mono.of(width=rho)), "muon")
     d, mu = _mu(graph(), AUTO)
-    assert mu == Mono.of(width=rho / 2 - 1)
-    assert (mu == _mu(graph(None), explicit)[1]) == (rho <= 1)
+    assert mu == Mono.of(width=min(rho, F(1)) / 2 - 1) == _mu(graph(None), explicit)[1]
     crossings = read_rank(param_geometry(graph())["W_o"], AUTO.transform).crossings
-    assert [(c.holds, c.ratio) for c in crossings] == ([("below", pytest.approx((64 / 8) ** (1 / float(rho - 1))))]
+    assert [(c.holds, c.ratio) for c in crossings] == ([("above", pytest.approx((64 / 8) ** (1 / float(rho - 1))))]
                                                        if rho > 1 else [])
     assert d.params["W_o"].structure is Structure.FLAT
 
