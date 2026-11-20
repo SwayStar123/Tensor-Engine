@@ -370,8 +370,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (executed, `test_built_reading`), but reading ops at their trained scales made jumping_stream's built evaluation
   intractable; (2) `depth_read` reads a changed source's key change at the unit bound whatever its size (Kimi K3's
   AttnRes: every built part whole): read min(1, change / source); (3) the flip's RMS undercounts its coherent mean
-  where k f > D; (4) copy deviations
-  and a norm gain's grown scale in built sweeps, a share over disjoint slices of one parameter.
+  where k f > D; (4) copy deviations and a norm gain's grown scale in built sweeps, a share over disjoint slices of
+  one parameter.
+- **A given size without `derived_at` in the LP.** The LP's change is `Affine`, where `Propagation.share` reads the
+  whole change built: a size given without its change over-reads (break-it: an SGD lr capped at n^-1/2 where n^0 is
+  safe). Read it at the change the solve's row carries, or require `derived_at` for given sizes.
 - **Formalise the built part of a part.** min(h, d) bounds the part of a sub-change built through W^T only where the
   parts' built components do not cancel (`assumptions.built_part_of_a_part`, gpt-6-pro P65 section 5.1, whose text is
   not in the repo). The Lean linear-rule theorems take `∀ d, shareOf … d` hypotheses, discharged only for unlisted
