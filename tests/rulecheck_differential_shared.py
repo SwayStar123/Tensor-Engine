@@ -2235,8 +2235,8 @@ def _partial_coherence_queries() -> dict:
 
 
 def _coherent_param_queries() -> dict:
-    """Per op kind, a broadcast parameter use's gradient over its copies (`provenance.broadcast_axes`) read coherent
-    (`Assumptions.init_coherent`)."""
+    """Per op kind (its first use in these graphs), a broadcast parameter use's gradient over its copies
+    (`provenance.broadcast_axes`) read coherent (`Assumptions.init_coherent`)."""
     graphs = {**GRAPHS, **NEW_KIND_GRAPHS}
     queries, kinds = {}, set()
     for gname in ("frontier_mix_fixed_sums", "frontier_attnres", "frontier_sink_softmax", "deep_normalized_logit",
@@ -2245,8 +2245,10 @@ def _coherent_param_queries() -> dict:
         for op in graph.ops:
             if op.param is None or not op.param.trainable or not op.has_copies or op.kind in kinds:
                 continue
-            kinds.add(op.kind)
             copies = tuple(op.output.dims[k].name for k in provenance.broadcast_axes(op))
+            if not copies:
+                continue                # a bias slice: no output axis carries its copies
+            kinds.add(op.kind)
             xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
             queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=op.output.name,
                                          assumptions=Assumptions(init_coherent=((op.output, copies),))))

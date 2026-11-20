@@ -2303,7 +2303,8 @@ class RowLog:
         self.builds[id(rows)] = (rows, sources, calls, dict(built.pieces))
 
     def extended(self, rows: list, base: list) -> None:
-        """``rows``: a kept build's ``base`` rows, then rows no rule emitted (`_solve_rows`' exchange midpoints)."""
+        """``rows``: a kept build's ``base`` rows, then rows no rule emitted (`_solve_rows`' exchange midpoints). An
+        unkept ``base`` (built before the log) keeps ``rows`` unkept too."""
         if id(base) in self.builds:
             _, sources, calls, pieces = self.builds[id(base)]
             self.builds[id(rows)] = (rows, sources + [(None, "", None)] * (len(rows) - len(base)), calls, pieces)

@@ -84,7 +84,7 @@ def test_shards_partition_the_collection_into_whole_files(collect, count, select
     shards = [collect(*selection, shard=(index, count)) for index in range(1, count + 1)]
     assert sorted(chain.from_iterable(shards)) == sorted(full)
     shard_files = [files_of(shard) for shard in shards]
-    assert sum(map(len, shard_files)) == len(files_of(full))
+    assert sum(map(len, shard_files)) == len(files_of(full))     # a -k selection may leave a shard empty
 
 
 def test_the_readers_of_builds_read_together_are_one_unit_with_their_total_weight():
