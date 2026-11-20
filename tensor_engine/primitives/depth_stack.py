@@ -40,8 +40,7 @@ EARLY_READS = Stated(
     "entry's gradient sums sum_{l>s} G / l: at init the earliest entries' is L^1/2 above the typical entry's, in "
     "training (coherent) within a log of it; every gradient is read at theirs, the representative per-copy gradient "
     "G / L times the stack's depth (a bound at any coherence up to that log). The early blocks' forward is not "
-    "derived: the reads, the maps after them and the "
-    "gradients through them may be under-stated")
+    "derived: the reads, the maps after them and the gradients through them may be under-stated")
 
 
 def stack_start(t: Tensor):
@@ -97,7 +96,7 @@ class DepthStack(Gather, Primitive):
 
     def earliest_gradient(self, op, g, reads):
         """`EARLY_READS`: the per-copy gradient times the stack's depth, at least ``g``."""
-        return mono_max([g] + [gx + op.attrs["depth"] for gx, _ in reads])
+        return mono_max([g] + [gx + op.attrs["depth"] for gx in reads])
 
     def carried(self, op):
         return op.inputs

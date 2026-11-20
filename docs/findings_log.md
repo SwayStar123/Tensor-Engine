@@ -95,8 +95,8 @@ Open:
 
 ## 2026-11-19 — A depth stack is a residual stream read over n: Block AttnRes takes its pre-norm twin's depth rule
 
-An AttnRes branch-output scan (harness `research/branch_depth_exponent` at tag `pr350-harnesses`) measured the branch-output (wo, w2)
-factor at L^-0.74 ± 0.06 against the engine's L^0 (13 SE). Cause, derived:
+An AttnRes branch-output scan (harness `research/branch_depth_exponent` at tag `pr350-harnesses`) measured the
+branch-output (wo, w2) factor at L^-0.74 ± 0.06 against the engine's L^0 (13 SE). Cause, derived:
 - A zero-query read is exactly its sources' sum over n (`depthmix_uniform_weights`). So the stack's state (start plus
   entries) is a residual stream with factor 1, and one-layer AttnRes is its pre-norm twin up to the reads' 1/n, which
   the norms remove.

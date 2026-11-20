@@ -7977,9 +7977,9 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep; the
     tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none; the edges ``drop`` (id(op), input
     index) pass none (`_attained_by_order`). Also returns, by history stream start, what each of its reads sends it
-    per copy with its sum's gains (`_earliest`)."""
+    per copy (`_earliest`)."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
-    reads: dict[Op, list] = {}                   # history stream start -> (gradient per copy, gains) of its reads
+    reads: dict[Op, list] = {}                   # history stream start -> its reads' gradients per copy
     parts: dict[tuple, list[Mono]] = {}           # (tensor, axis) -> centered contributions
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
     seeded = seeds is not None
@@ -8024,7 +8024,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             gains, start = repeated.get((id(op), i), (None, None))
             contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
             if start is not None:
-                reads.setdefault(start, []).append((gx, gains))
+                reads.setdefault(start, []).append(gx)
             for a, cx in cxs[i].items():
                 if cx is not None:
                     parts.setdefault((t, a), []).extend([cx] if gains is None else [cx + gain for gain in gains])

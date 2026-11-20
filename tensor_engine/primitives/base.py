@@ -844,8 +844,7 @@ class Primitive:
         block reads (a depth stack; an op of the block reading it reads every earlier entry, so the gradient it sends
         sums over the later blocks, `solve._repeated_reads`): the gradient of its earliest entries (the start's and the
         first blocks' writes), given the stream's typical gradient ``g`` and, per read of the block whose scale the loss
-        sees (`solve.profiled_reads`), the gradient it sends per copy with the gain terms of its sum over the blocks;
-        `solve._backward` reports every gradient at it.
+        sees (`solve.profiled_reads`), the gradient it sends per copy; `solve._backward` reports every gradient at it.
         None: a stream each block adds into (a residual stream, read once per layer)."""
         return None
 
