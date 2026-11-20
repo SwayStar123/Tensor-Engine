@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -18,7 +19,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine.parameterization import coefficient_premises
-from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, claims, parameterize, roles, rules
+from tensor_engine import (ADAM, SGD, Assumptions, BroadcastMean, GradientScale, Graph, Mono, claims, parameterize,
+                           roles, rules)
 from tensor_engine.calculus import MUON
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT
 from tensor_engine.codegen import generate
@@ -31,7 +33,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
-from tensor_engine.solve import _along_assumptions, derive, derive_for, resolve_assumptions
+from tensor_engine.solve import _along_assumptions, derive, derive_for, evaluate_resolved, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.cached import copied
 from tests.patching import patch_claim, without_facts
@@ -405,25 +407,45 @@ def test_sinkhorn_defect_decay_must_be_positive_exponents(bad):
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
 @pytest.mark.parametrize("random_biases", [False, True])
 def test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_gradient(optimizer, random_biases):
-    """The copy defect ties the deviation's depth order. At init its full-stream CLT path can set Adam's damping."""
-    def scales(eps, decay=Mono()):
-        d = conformance_derivation(optimizer, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases,
-                                   eps=eps)
-        r = parameterize(d, optimizer)
+    """The copy defect ties the deviation's depth order; positive eps can set Adam's damping via the init CLT sum."""
+    def derive_at(eps, decay=ONE):
+        return conformance_derivation(optimizer, Assumptions(sinkhorn_defect_decay=decay),
+                                      random_biases=random_biases, eps=eps)
+
+    def init_read(d):
+        a = replace(d.assumptions, gradient_scale=GradientScale.INIT)
+        return evaluate_resolved(d.graph, d.scales, a, d.evaluated_factors)
+
+    def scales(d, r):
         return {name: (d.params[name].grad, r[name].lr, r[name].eps) for name in ("W_res", "S_res")}
 
-    exact = scales(0.0)
-    positive = scales(1e-6)
+    exact_d, positive_d = derive_at(0.0), derive_at(1e-6)
+    exact_rules, positive_rules = parameterize(exact_d, optimizer), parameterize(positive_d, optimizer)
+    exact, positive = scales(exact_d, exact_rules), scales(positive_d, positive_rules)
     if optimizer == ADAM and not random_biases:
-        # The init feature sum is n^(1/2) on a cotangent of order n^-1 and a stream of order one.
-        # SINKHORN_EXECUTED multiplies that source-constant term by L^-1. Adam sizes damping at the init gradient.
-        defect = -L - W / 2
-        assert all(eps == defect - W / 2 for _, _, eps in exact.values())
-        assert positive == {key: (grad, lr, defect) for key, (grad, lr, _) in exact.items()}
+        exact_init, pos_init = init_read(exact_d), init_read(positive_d)
+        tensors, a = pos_init.graph.tensors, pos_init.assumptions
+        residual, sinkhorn_op = (tensors[name].producer for name in ("res", "B"))
+        def inputs(op):
+            return [pos_init.forward[t.name] for t in op.inputs]
+
+        full = rules.backward(residual, inputs(residual), pos_init.grad[residual.output.name], None,
+                              pos_init.factors[residual.output.name], a)[1]
+        defect = of(sinkhorn_op).mixing_bound(sinkhorn_op, residual.attrs["copy_axis"].name,
+                                             residual.attrs["depth"]).defect
+        (logit_grad,) = rules.backward(sinkhorn_op, inputs(sinkhorn_op), full + defect, None, ONE, a)
+        for name, (grad, lr, eps) in exact.items():
+            op = tensors[name].producer
+            expected = logit_grad + rules.param_activation(op, inputs(op), a)
+            exact_result = replace(exact_d.params[name], eps_gradient=exact_init.params[name].grad)
+            positive_result = replace(positive_d.params[name], eps_gradient=expected)
+            assert eps == optimizer.eps(exact_result, exact_rules[name].multiplier)
+            assert positive[name] == (grad, lr, optimizer.eps(positive_result, positive_rules[name].multiplier))
     else:
         assert positive == exact
     # Iteration growth suppresses the defect by another n^-1/2.
-    assert scales(1e-6, Mono.of(width="1/2")) == exact
+    with_decay = derive_at(1e-6, W / 2)
+    assert scales(with_decay, parameterize(with_decay, optimizer)) == exact
 
 
 @pytest.mark.parametrize("iters", [1, 2, 4])

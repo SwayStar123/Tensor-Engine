@@ -587,7 +587,7 @@ class Mix(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..along import INDEPENDENT, fixed_dims, structured
         from ..init_law import InitLaw
-        from ..step_constants import StepRule, _undeclared, product_stat, scaled, shared_factor_of, varies
+        from ..step_constants import StepRule, product_stat, scaled, shared_factor_of, undeclared_along, varies
         from ..use_kernels import Uses
         from . import of
         from .base import GatedStatistic
@@ -686,7 +686,7 @@ class Mix(Primitive):
                         abs_mean=abs(s) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
                         uses=out, gated=True if fixed_over and varies(w) and not uniform else None,
                         random_gram=x.random_gram, structured=True,
-                        along=INDEPENDENT if centred else _undeclared(xs))
+                        along=INDEPENDENT if centred else undeclared_along(xs))
 
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

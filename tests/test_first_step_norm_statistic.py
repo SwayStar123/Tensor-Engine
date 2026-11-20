@@ -24,7 +24,7 @@ from tensor_engine.lost import Projection
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import norm as norm_module
 from tensor_engine.primitives.norm import NORM_STATISTIC_AT_MEAN, Norm
-from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, chi2_mean
+from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, PopulationPath, Stat, StepRule, Unavailable, chi2_mean
 from tensor_engine.validate import measure_first_step
 from tests.step_constants_cases import check, hashed_seeds, predict, sampling_sds
 
@@ -537,18 +537,30 @@ def test_a_tied_head_refuses_population_gradient():
     assert predict(population_graph(), SGD, POP_BASE, POP_RATIOS, 2, 4).params[FINAL_GAIN].law.mean > 0.0
 
 
-def test_a_nonindependent_head_refuses_only_the_population_term(monkeypatch):
+def test_a_nonindependent_head_refuses_the_population_term(monkeypatch):
     from tensor_engine import provenance
 
     g = population_graph()
     private = provenance.private_draw
     head = g.tensors["head"].producer
     monkeypatch.setattr(provenance, "private_draw", lambda op, prov: op is not head and private(op, prov))
-    predicted = predict(g, SGD, POP_BASE, POP_RATIOS, 2, 4)
-    law = predicted.params[FINAL_GAIN].law
-    assert law.mean == law.mean_sd == 0.0 < law.grad_f2()
-    assert any(s.name == "first-step population gradient refused" and "input-independent" in s.statement
-               for s in predicted.stated)
+    with pytest.raises(UnsupportedFirstStepError, match=r"ln_f:.*no untied, input-independent i\.i\.d\. Gaussian head"):
+        predict(g, SGD, POP_BASE, POP_RATIOS, 2, 4)
+
+
+@pytest.mark.parametrize("underived", [None, 1, 2])
+def test_population_energy_adds_fanout_contributions_and_preserves_refusals(underived):
+    inputs = ((), (0,), (0,), (1, 2), (3,))
+    instances = [(SimpleNamespace(kind="map", output=SimpleNamespace(name=f"x{i}")), 0, ins)
+                 for i, ins in enumerate(inputs)]
+    rules = [StepRule(None, energy_scale=None if i == underived else scale)
+             for i, scale in enumerate((None, 2.0, 3.0))]
+    rules += [StepRule(None, input_energy_scales=(4.0, 5.0)), StepRule(None, head_variance=0.5)]
+    path = step_constants._population_paths(instances, rules, 4, 0.25, 8)[0]
+    if underived is None:
+        assert path == PopulationPath(0.25 * 0.5 * (4.0 * 2.0 + 5.0 * 3.0), 8)
+    else:
+        assert path == Unavailable(f"the head input's energy pullback through map at x{underived} is underived")
 
 
 def test_lerp_population_terms_follow_the_head_input_energy():

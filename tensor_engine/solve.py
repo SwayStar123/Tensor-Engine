@@ -641,7 +641,7 @@ def _delta_terms(op: Op, xs: list, change: dict, live, frozen, ctx) -> dict[str,
         return {c: [] for c in CHANNELS}
     primitive = primitives.of(op)
     operands = rules.operands(op)
-    direction = Channel.FORWARD
+    direction = Channel.INIT_DIRECTION
     direction_update = primitive.updates_forward_direction(op)
     keeps_direction = primitive.keeps_forward_direction(op)
     terms = {c: [] for c in CHANNELS}
@@ -6592,7 +6592,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    unattained_grads=(frozenset(ctx.weak_params), frozenset(t.name for t in ctx.unattained)),
                    own={t.name: combined(t, rules.OWN_CHANNELS) for t in graph.tensors.values()},
                    directional_changes={t.name: parts for t, parts in change.items()
-                                        if parts[Channel.FORWARD] is not None},
+                                        if parts[Channel.INIT_DIRECTION] is not None},
                    grad={t.name: v for t, v in grad.items()},
                    gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,
                    issues=ctx.issues, violations=tuple(ctx.violations),
@@ -7006,7 +7006,7 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
     if any(change[op.output][Channel.PROP] is not None for op in growing):
         stated.append(DEPTH_COHERENCE)
     if any(primitives.of(op).sums_forward_directions and not rules.init_write_coherent(op, assumptions)
-           and any(change[t][Channel.FORWARD] is not None for t in op.inputs) for op in growing):
+           and any(change[t][Channel.INIT_DIRECTION] is not None for t in op.inputs) for op in growing):
         stated.append(FORWARD_WRITE_ORTHOGONALITY)
     grown = [op for op in growing if change[op.output][Channel.PROP_GROWN] is not None]
     if grown:

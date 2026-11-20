@@ -798,7 +798,7 @@ class Primitive:
         self.forward(op, xs, p, reading)
         fixed = [derivation.directional_changes.get(t.name, {}) if dx is not None else {}
                  for t, dx in zip(op.inputs, dxs)]
-        direction = rules.Channel.FORWARD
+        direction = rules.Channel.INIT_DIRECTION
         if not self.sums_forward_directions or not any(fixed):
             return reading.required, self.delta(op, xs, dxs, p, reading)
         shared = [mono_max(v for c, v in parts.items() if c != direction and v is not None) if parts else dx
@@ -1199,9 +1199,9 @@ class Primitive:
         correlation (`step_constants.Stat.along`): a provenance record of correlated entries there does not refuse."""
         return frozenset()
 
-    def first_step_fixed_energy(self, op: Op, xs: list, sc) -> tuple[float | None, bool]:
-        """A conditioned op's scalar energy pullback and whether it is a normalisation's radial factor."""
-        return None, False
+    def first_step_fixed_energy(self, op: Op, xs: list, sc) -> tuple[float | None, bool | None]:
+        """A conditioned op's energy pullback and, for normalisation, whether its positive eps is negligible."""
+        return None, None
 
     # ----- Lipschitz certificates (`lipschitz.certify`) -----------------------------------------------------------
     def lipschitz(self, op: Op, xs: list, weight, ctx):
@@ -1381,8 +1381,8 @@ def stream_depth_sums(op: Op, d: Derivation, branch: str,
     parts = [(d.forward[branch], Coherence.ALIGNED if tied else Coherence.INDEPENDENT),
              (mean, Coherence.ALIGNED),
              (own, rules.depth_coherence(rules.Channel.SHARED, tied)),
-             ((directional or {}).get(rules.Channel.FORWARD), rules.change_depth_coherence(
-                 op, d.assumptions, rules.Channel.FORWARD)),
+             ((directional or {}).get(rules.Channel.INIT_DIRECTION), rules.change_depth_coherence(
+                 op, d.assumptions, rules.Channel.INIT_DIRECTION)),
              (d.delta.get(branch), rules.depth_coherence(rules.Channel.PROP, tied))]
     present = [(scale, how) for scale, how in parts if scale is not None]
     gain = (mono_max([scale + rules.aligned_gain(depth, how) for scale, how in present])

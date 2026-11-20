@@ -202,7 +202,8 @@ class Param:
     # a traced module's base init ("const", "normal" or "rescaled": `init_law.base_law`); None: its primitive's `init`
     init_law: str | None = None
     tied: bool = False              # read by more than one op, or at every layer of its block (`Graph.tie_depth`)
-    init_constant: float | None = None      # base entry value of a traced constant init
+    init_constant: float | None = None
+    """Base entry for constant init, defaulting to 1.0 for Graph API parameters."""
 
     @property
     def is_matrix(self) -> bool:

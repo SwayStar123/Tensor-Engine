@@ -28,11 +28,7 @@ from .dependence import pointwise
 
 ACT_ADJOINT_ROW = Stated(
     "activation own-row adjoint",
-    "For one wide row with unit input u and output v, D = diag(f') scales the base variance along u by ||Du||² "
-    "and the old directions and cross moments by uᵀDv. Degree-one homogeneity gives Du = (||f(x)|| / ||x||) v. "
-    "For x = rZ the two factors are E[Z² f'²] and E[Z f f'] / RMS(f(rZ)). Independent centred residual probes see "
-    "the isotropic derivative-factor variance, which also sets the trace approximation. On a centred Gaussian row, "
-    "activation parity makes the constant probe uncoupled from the own row and the old directions.")
+    "A centred Gaussian row reads its own adjoint moments through diag(f′), with isotropic residual probes.")
 
 FN = Str("fn")
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`

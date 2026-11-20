@@ -1330,7 +1330,7 @@ def test_auxiliary_stats_keep_the_source_position_extent():
     """Offset, lerp, and norm must derive their synthetic inputs on the source axis, not the query/loss axis."""
     from types import SimpleNamespace
 
-    from tensor_engine.step_constants import Stat, StepContext
+    from tensor_engine.step_constants import PopulationPath, Stat, StepContext
     from tensor_engine.use_kernels import Uses, equicorrelated
 
     graph = Graph()
@@ -1349,7 +1349,7 @@ def test_auxiliary_stats_keep_the_source_position_extent():
         base_std={},
         unit=True,
     )
-    sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset())
+    sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset(), population=PopulationPath(0.0, 2))
     within = equicorrelated(5, 0.25)
     across = np.full((5, 5), 0.1)
     source_uses = Uses(within, across)

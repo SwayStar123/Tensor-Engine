@@ -530,13 +530,18 @@ class Norm(Primitive):
 
     def first_step_fixed_energy(self, op, xs, sc):
         if _not_feature_statistics(op):
-            return None, True
+            return None, False
         ctx = sc.ctx
         eps = _eps(op, ctx)
         gain = op.attrs.get("constant_gain", 1.0) * (init_value(op, ctx) if op.param is not None else 1.0)
-        whole = reduction_count(op, ctx) == ctx.numel(op.output.dims)
-        return _population_energy_scale(gain, eps, xs[0].rms ** 2,
-                                        whole and op.attrs.get("norm_kind", "rms") == "rms"), True
+        n = reduction_count(op, ctx)
+        kind = op.attrs.get("norm_kind", "rms")
+        ms = xs[0].rms ** 2
+        whole = n == ctx.numel(op.output.dims)
+        if kind == "layer" and whole:
+            ms = float(xs[0].value.var())
+        radial = _population_energy_scale(gain, eps, ms, whole and kind == "rms")
+        return radial, whole and kind != "l2" and 0 < eps <= FIXED_EPS * ms
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -743,10 +748,11 @@ class Norm(Primitive):
 
         # At a constant gain the output energy is fixed at eps=0; for RMSNorm its radial derivative is g^2 eps/(m+eps)^2.
         energy_scale = _population_energy_scale(gain, eps, ms, kind == "rms" and row_scale is None and (whole or fixed))
+        negligible = settled and eps > 0 and (group_ms is None or eps <= FIXED_EPS * float(group_ms.min()))
         output_along = replace(along, mean=-along.mean) if gain < 0 and along is not None and along.mean else along
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
                         row=dims if settled else None, structured=True, fixed_directions=True,
-                        along=output_along, rms=rms, energy_scale=energy_scale, energy_norm=True)
+                        along=output_along, rms=rms, energy_scale=energy_scale, energy_norm_negligible=negligible)
 
     def _concentrates(self, op, x, dims, eps, ms, n, kind):
         """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an

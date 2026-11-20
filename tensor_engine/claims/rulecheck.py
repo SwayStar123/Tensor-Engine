@@ -86,7 +86,7 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "rope / stream, add, concat at init and training scale), with the chain rule (a gradient bounded by the sum of the contributions "
         "of the ops reading it) and every rule's success as hypotheses. The change channels: `deltaChannels` "
         "models the four shared, local, prop and prop_grown channels, with a channel's own terms followed by its "
-        "emits. The differential test also covers the init-direction split through `deltaWithForwardDirection`. "
+        "emits. The fifth channel, `init_direction`, is checked only differentially via `deltaWithForwardDirection`. "
         "`change_graph_sound` propagates the forward scale and "
         "the four channels' changes together (`changeNode`: one step of solve._propagate for a non-stream op), "
         "with node soundness from `changeNode_localSound` (forward per-op hypotheses plus the channels' soundness, "

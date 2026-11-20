@@ -78,10 +78,12 @@ def _measured(name, optimizer, batch, seq, count):
                                     derivation=derivation) for s in hashed_seeds(count, SEED_BLOCK))
 
 
-def _check(name, optimizer, batch, seq, count=100, keep=lambda key: True, gaps=()):
+def _check(name, optimizer, batch, seq, count=100, gaps=()):
     graph, base = GRAPHS[name]
     sc = predict(graph(), optimizer, base, {"width": 1.0}, batch, seq)
-    assert_gains_within(sc, _measured(name, optimizer, batch, seq, count), keep,
+    if name == "sink":
+        assert ("sink", 0) in sc.params
+    assert_gains_within(sc, _measured(name, optimizer, batch, seq, count), lambda _: True,
                        lambda key: TOLERANCES.get((name, optimizer, batch, seq), TOLERANCE), gaps)
     return sc
 
@@ -155,7 +157,7 @@ def test_a_grouped_feature_softmax_is_still_refused():
 @pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [ADAM, SGD])
 def test_sink_attention_has_the_measured_first_step(optimizer):
-    sc = _check("sink", optimizer, 4, 8, keep=lambda key: key[0] != "sink")
+    sc = _check("sink", optimizer, 4, 8)
     assert sink_softmax.SINK_ROWS in sc.rules_stated
 
 
@@ -166,7 +168,7 @@ OPEN_LARGE_BATCH = {("W_out", 0), ("W_v", 0)}
 @pytest.mark.slow
 @pytest.mark.parametrize("name", ["sink", "plain"])
 def test_the_attention_layers_open_sgd_gap_at_16_by_8_is_pinned(name):
-    _check(name, SGD, 16, 8, 150, keep=lambda key: key[0] != "sink", gaps=OPEN_LARGE_BATCH)
+    _check(name, SGD, 16, 8, 150, gaps=OPEN_LARGE_BATCH)
 
 
 @functools.cache
@@ -211,20 +213,14 @@ def test_score_rows_without_the_sink_slot_fail_the_energy_check(monkeypatch):
         _check_score_energy(True)
 
 
-def test_the_sink_population_term_requires_the_energy_pullback_through_attention(monkeypatch):
-    from tensor_engine import step_constants
-
-    graph = sink_attention()
-    predicted = predict(graph, SGD, SINK_BASE, {"width": 1.0}, 4, 8)
-    law = predicted.params["sink", 0].law
-    assert law.mean == 0.0 < law.grad_f2()
-    assert any(s.name == "first-step population gradient refused" and "attend at attended" in s.statement
-               for s in predicted.stated)
-    ms = predicted.backward["probs"][0]
-    monkeypatch.setattr(step_constants, "population_gradient", lambda sc, op, energy, multiplier:
-                        ms * sc.loss_rows * energy * multiplier / sc.loss_energy)
-    mutant = predict(graph, SGD, SINK_BASE, {"width": 1.0}, 4, 8)
-    assert mutant.params["sink", 0].law.mean < 0.0
+@pytest.mark.slow
+def test_a_sink_gradient_without_its_population_part_fails_against_execution(monkeypatch):
+    """Dropping the sink's coherent energy derivative misses its large-batch SGD gain."""
+    args = ("sink", SGD, 16, 8, 150)
+    assert _check(*args, gaps=OPEN_LARGE_BATCH).params["sink", 0].law.mean < 0.0
+    monkeypatch.setattr(sink_softmax, "sink_shrink", lambda law, values: np.zeros(len(law.visible)))
+    with pytest.raises(AssertionError, match="'sink'"):
+        _check(*args, gaps=OPEN_LARGE_BATCH)
 
 
 @pytest.mark.parametrize("keys, values, zero_init, reason", [

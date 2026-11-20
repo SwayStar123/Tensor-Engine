@@ -66,7 +66,7 @@ GROUP = 8                   # per-use draws given one common draw
 TOLERANCE = 0.03
 PILOT = 0.7                 # the pilot's target, of TOLERANCE: 8 scramblings estimate an SE to ~27%
 NEGLIGIBLE = 1e-6           # a gain below this share of the total is judged against the total
-PREDICTED_ZERO = math.sqrt(64 * np.finfo(float).eps)
+PREDICTED_ZERO = math.sqrt(64 * np.finfo(float).eps)  # amplitude resolution of composed second moments
 ROUNDING = 1e-9             # a composed use correlation's rounding (as `use_kernels._variance` reads a structural 0)
 RESOLVED = 1e-3             # the largest rounding of a fluctuation's use correlation that still reads it
 
@@ -178,13 +178,13 @@ class Latent:
         pairs = list(zip(jacobians(ctx), jacobians(free) if regularised else [None] * len(xs)))
         stat = valued(value, _fluctuating(op, xs), sc, op.output.dims)
         gradient = None
-        energy_scale, energy_norm = primitive.first_step_fixed_energy(op, xs, sc)
+        energy_scale, negligible = primitive.first_step_fixed_energy(op, xs, sc)
         if op.param is not None and not op.attrs.get("parameter_detached"):
             y = float(np.sqrt(np.mean(raw ** 2))), stat.rho
             rule = primitive.first_step(op, xs, y, sc)
             gradient = rule.gradient
-            if not energy_norm and energy_scale is None:
-                energy_scale, energy_norm = rule.energy_scale, rule.energy_norm
+            if negligible is None and energy_scale is None:
+                energy_scale, negligible = rule.energy_scale, rule.energy_norm_negligible
             if (gradient is not None and primitive.position_map(op) == POSITION_WISE and not op.param.is_matrix
                     and stored.numel() != len(value)):
                 def output(weight):
@@ -200,7 +200,7 @@ class Latent:
                                   and np.count_nonzero(j) == np.count_nonzero(j.diagonal()) else ())
                          for t, (j, j0) in zip(op.inputs, pairs))
         return StepRule(backward, gradient=None if gradient is None else lambda g: gradient(scaled(g, factor)),
-                        structured=True, fixed_directions=True, energy_norm=energy_norm,
+                        structured=True, fixed_directions=True, energy_norm_negligible=negligible,
                         energy_scale=None if energy_scale is None else factor ** 2 * energy_scale), stat
 
 
@@ -460,14 +460,15 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
         replicas, extend = _drawn(latent, range(REPLICAS), compose)
         points = POINTS
         while True:
-            laws, errors = _quadrature(extend(replicas, points), replicas)
+            draws = extend(replicas, points)
+            held, laws, errors = _quadrature(draws, replicas)
             if _within(errors, PILOT * TOLERANCE) or points >= MAX_POINTS:
                 break
             points *= 2
         if _within(errors):
             replicas, extend = _drawn(latent, range(REPLICAS, 2 * REPLICAS), compose)
             draws = extend(replicas, points)
-            laws, errors = _quadrature(draws, replicas)
+            held, laws, errors = _quadrature(draws, replicas)
     finally:
         torch.set_num_threads(threads)
     if not _within(errors):
@@ -478,6 +479,8 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
     for c in draws:
         for assumption in c.sc.stated:
             first.sc.state(assumption)
+        for reason, sites in c.sc.lost_drops.items():
+            first.sc.lost_drops.setdefault(reason, set()).update(sites)
     first.sc.state(LATENT_QUADRATURE)
 
     def mean(f) -> float:
@@ -485,10 +488,9 @@ def conditioned(model, instances, compose: Callable, refused: Exception):
 
     # each use's step at every draw, weighted by its gradient energy there, for the function-space readings
     entries = {}
-    for key, law in laws.items():
-        held = [c.entries[key] for c in draws]
-        entries[key] = replace(held[0], law=law, draws=tuple(zip(_weights([e.law for e in held]), held)),
-                               **{f: float(np.mean([getattr(e, f) for e in held]))
+    for key, samples in held.items():
+        entries[key] = replace(samples[0], law=laws[key], draws=tuple(zip(_weights([e.law for e in samples]), samples)),
+                               **{f: float(np.mean([getattr(e, f) for e in samples]))
                                   for f in ("jacobian", "share", "logit_moment")})
     forward = {name: [mixed_stat([c.forward[name][i] for c in draws]) for i in range(len(stats))]
                for name, stats in first.forward.items()}
@@ -520,7 +522,17 @@ def _entries(draws) -> dict:
                 if gains[key] > resolution:
                     raise FirstStepRefused(f"{key[0]}: a gradient that vanishes at some of the latent's draws only")
         draws[0].sc.state(LATENT_ROUNDING)
-    return {key: [c.entries[key] for c in draws] for key in keys if key not in partial}
+    entries = {}
+    for key in keys:
+        if key in partial:
+            entry = next(c.entries[key] for c in draws if key in c.entries)
+            law = entry.law
+            cols = tuple(Column(c.count, 0.0, 0.0, 0.0) for c in law.columns)
+            zero = replace(law, delta=scaled(law.delta, 0.0), columns=cols, mean=0.0, mean_sd=0.0)
+            entries[key] = [replace(entry, law=zero, jacobian=0.0)] * len(draws)
+        else:
+            entries[key] = [c.entries[key] for c in draws]
+    return entries
 
 
 def _weights(laws: Sequence[GradientLaw]) -> np.ndarray:
@@ -529,24 +541,26 @@ def _weights(laws: Sequence[GradientLaw]) -> np.ndarray:
     return energy / energy.sum() if energy.any() else np.full(len(laws), 1.0 / len(laws))
 
 
-def _quadrature(draws, replicas) -> tuple[dict, dict]:
+def _quadrature(draws, replicas) -> tuple[dict, dict, dict]:
     """Each parameter use's law mixed over every draw, and its gain's relative standard error over the scramblings
     (against the total gain for a gain below `NEGLIGIBLE` of it)."""
-    entries = {key: held[0] for key, held in _entries(draws).items()}
-    laws = {key: mixed_law([c.entries[key].law for c in draws], sc=draws[0].sc) for key in entries}
+    entries = _entries(draws)
+    laws = {key: mixed_law([e.law for e in held], sc=draws[0].sc) for key, held in entries.items()}
 
     def gain(key, mixed):
-        return entries[key].response(mixed, draws[0].sc)[0].gain
+        return entries[key][0].response(mixed, draws[0].sc)[0].gain
     pooled = {key: gain(key, mixed) for key, mixed in laws.items()}
     if not all(math.isfinite(g) for g in pooled.values()):
         raise FirstStepRefused(f"a gain over the latent's draws is not finite: {pooled}")
     total = sum(abs(g) for g in pooled.values())
     errors = {}
-    for key in laws:
-        gains = [gain(key, mixed_law([c.entries[key].law for c in replica])) for replica in replicas]
+    replica_size = len(replicas[0])
+    for key, held in entries.items():
+        gains = [gain(key, mixed_law([e.law for e in held[i:i + replica_size]]))
+                 for i in range(0, len(held), replica_size)]
         scale = max(abs(pooled[key]), NEGLIGIBLE * total)
         errors[key] = float(np.std(gains, ddof=1)) / math.sqrt(len(replicas)) / scale if scale > 0 else 0.0
-    return laws, errors
+    return entries, laws, errors
 
 
 def mixed_law(laws: Sequence[GradientLaw], *, sc: StepContext | None = None) -> GradientLaw:
@@ -599,7 +613,7 @@ def mixed_law(laws: Sequence[GradientLaw], *, sc: StepContext | None = None) -> 
             # uses that cancel exactly at every draw (`GradientLaw.nonzero`) cancel in the mix too
             effective = 0.0 if not uses.any() else k + float(np.mean(
                 [_excess(e, excess) * _amplitude_square(e) for e, _, excess in groups]))
-        delta = replace(first.delta, rms=rms, abs_mean=mean(lambda law: law.delta.abs * law.x.rms) / x.rms,
+        delta = replace(first.delta, rms=rms, abs_mean=mean(lambda law: law.delta.abs * law.x.rms) / x.rms if x.rms else 0.0,
                         kurt=3.0 * float(fourth.mean()) / x.kurt if e1 else 3.0, along=_common(deltas))
         roots = [math.sqrt(e1) * (root or 0.0) / rms if rms else 0.0] * len(first.columns)
     else:

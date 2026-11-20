@@ -590,7 +590,7 @@ class Reshape(Gather, Primitive):
                 rows = coarse if folding else fine
                 if moments.stored or moments.flat or moments.own_only or moments.psi.shape[1:] != (rows, rows):
                     return None
-                # Probes divide by the tensor RMS and by the square root of the growing row width.
+                # Probes divide by RMS and square-root row width.
                 if not folding:
                     psi, chi = lower(moments.psi), lower(moments.chi)
                     if psi is None or chi is None or base is None:
@@ -606,8 +606,9 @@ class Reshape(Gather, Primitive):
                 old = 0.0 if moments.deficit is None else moments.deficit
                 bound_cross, bound_square = lost.row_terms(out, gram, absolute=True)
                 bound = pool((bound_cross + bound_cross.T + bound_square) / width) + np.abs(old)
-                # Extra deficits, such as centring, have no keyed directions to unfold.
-                depth = (fine + 1) * (len(out.keys) + 1) + factor + 6
+                # Fixed roundings: lift scaling, two deficit additions, two divisions (width and pool), subtract.
+                fixed_roundings = 6
+                depth = (fine + 1) * (len(out.keys) + 1) + factor + fixed_roundings
                 if not np.all(rounded(np.abs(pool(deficit) - old), bound, depth)):
                     return None
                 return replace(out, deficit=deficit)

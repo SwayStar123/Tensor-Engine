@@ -53,7 +53,7 @@ class Channel(Choice):
     LOCAL = "local"     # update-driven, then rotated by a random init matrix: read coherently (`depth_coherence`)
     PROP = "prop"       # inherited stream change acted on by an independent init map
     PROP_GROWN = "prop_grown"  # inherited stream change acted on by a grown map
-    FORWARD = "init_direction"  # coefficient change multiplying an init write
+    INIT_DIRECTION = "init_direction"  # coefficient change multiplying an init write
     # Noise channels: not a change made by training but a random perturbation drawn fresh every step (a dropout
     # mask) at fixed parameters. Their rules are the change rules read under `noise_assumptions`; they never mix with
     # the change channels (`solve` sweeps them only for graphs with a noise source, `Primitive.noise_source`).
@@ -64,8 +64,8 @@ class Channel(Choice):
     DEVIATION = "deviation"
 
 
-CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP, Channel.PROP_GROWN, Channel.FORWARD)
-OWN_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.FORWARD)
+CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP, Channel.PROP_GROWN, Channel.INIT_DIRECTION)
+OWN_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.INIT_DIRECTION)
 NOISE_CHANNELS = (Channel.NOISE, Channel.EXAMPLE_NOISE)
 
 
@@ -260,7 +260,7 @@ def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
     coherently. A coefficient step on an init write follows the init direction: independent unless the
     writes are read as one vector. Copies' deviations add as updates do; noise drawn per block is independent."""
     if channel in (Channel.SHARED, Channel.LOCAL, Channel.PROP_GROWN, Channel.DEVIATION) or (
-            tied and channel in (Channel.PROP, Channel.FORWARD)):
+            tied and channel in (Channel.PROP, Channel.INIT_DIRECTION)):
         return Coherence.ALIGNED
     return Coherence.INDEPENDENT
 
@@ -282,7 +282,7 @@ def init_write_coherent(op, assumptions) -> bool:
 
 
 def change_depth_coherence(op, assumptions, channel):
-    tied = init_write_coherent(op, assumptions) if channel == Channel.FORWARD else stream_depth_tied(op, assumptions)
+    tied = init_write_coherent(op, assumptions) if channel == Channel.INIT_DIRECTION else stream_depth_tied(op, assumptions)
     return depth_coherence(channel, tied)
 
 

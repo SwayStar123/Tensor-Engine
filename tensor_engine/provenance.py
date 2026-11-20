@@ -564,7 +564,7 @@ def fresh_sum(summands: Iterable[tuple[Tensor | Op, ...]], prov: InitProvenance,
         if additive:
             return False
         odd = prim.odd_slots(op)
-        if prim.flip_sum or linear and linear != odd:
+        if prim.flip_sum or (linear and linear != odd):
             terms = op.inputs + ((op,) if p is not None else ())
             return (prim.forward_zero(op, [True] * len(op.inputs), True if p is not None else None)
                     and all(zero(t) or fresh(t, other) for t in terms))

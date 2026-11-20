@@ -10,9 +10,8 @@ import numpy as np
 from .. import provenance, rulelang, rules
 from ..along import INDEPENDENT, structured
 from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME,
-                           PRODUCT_CHANGE_MOMENTS,
-                           SCORE_REMAINDER, SPREAD_ATTENTION, TRAINED_GAIN_READING, HEAD_AVERAGED_SCORES,
-                           VALUES_GRADIENT_INDEPENDENCE)
+                           HEAD_AVERAGED_SCORES, PRODUCT_CHANGE_MOMENTS, SCORE_REMAINDER, SPREAD_ATTENTION,
+                           TRAINED_GAIN_READING, VALUES_GRADIENT_INDEPENDENCE, Stated)
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
@@ -28,6 +27,10 @@ from .base import (MAPS, RELEASED, ZERO, Accumulation, Averaging, Dependence, Pr
                    rescaled, same_axes, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
+
+ATTEND_POPULATION_ENERGY = Stated(
+    "first-step attention energy",
+    "The weights' energy pullback reads the values' equal, uncorrelated second moments conditional on the weights.")
 
 
 def _grows_apart(grows, fixed) -> bool:
@@ -246,7 +249,7 @@ class Attend(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, _undeclared, mixed_gaussian
+        from ..step_constants import StepRule, mixed_gaussian, undeclared_along
         from ..use_kernels import Uses
         score_rms, mask = sc.ctx.notes[op.inputs[0]]
         t = sc.extent(xs[0])                                            # the queries
@@ -269,6 +272,7 @@ class Attend(Primitive):
         correlation, power = attend_output_correlation(law, value_uses.within)
         out = Uses(correlation, attend_across(law, value_uses.across_matrix, power))
         value_across = float(np.diag(value_uses.across_matrix).mean())
+
         def backward(g):
             # dv_s = Sum_t p_ts g_t: its covariance is P^T G P on the source axis, and so is that of the loss kernel;
             # dprobs_ts = g_t . v_s has g's correlation over the query rows (times the values' between sequences) and the
@@ -295,11 +299,18 @@ class Attend(Primitive):
             if structured(g.along):
                 dprobs, dv = replace(dprobs, along=None), replace(dv, along=None)
             return dprobs, dv
+
         noisy = xs[1].random_gram or _shared_weight_noise(op, sc.ctx, score_rms, xs[0].random_gram)
+        weights_energy = None
+        if np.array_equal(value_uses.within, np.eye(keys)):
+            # E ||P V||² = d ms(V) ||P||² under the value second-moment closure.
+            weights_energy = d * ms_v
         return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()),
                         gated=True if noisy else None, structured=True, fixed_directions=True,
-                        along=INDEPENDENT if not structured(xs[1].along) and xs[1].along.mean == 0.0 else _undeclared(xs),
-                        random_gram=xs[1].random_gram)     # the weights' noise is the gate's, not a Gram's
+                        along=INDEPENDENT if not structured(xs[1].along) and xs[1].along.mean == 0.0
+                        else undeclared_along(xs), random_gram=xs[1].random_gram,
+                        input_energy_scales=(weights_energy, None),
+                        input_energy_stated=ATTEND_POPULATION_ENERGY)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)

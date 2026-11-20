@@ -220,7 +220,7 @@ class FeatureSoftmax(Primitive):
             return super().first_step(op, xs, y, sc)
         from .. import lost
         from ..along import INDEPENDENT, Along, structured
-        from ..step_constants import StepRule, _undeclared, mapped_signal, mapped_uses, sign_mean
+        from ..step_constants import StepRule, mapped_signal, mapped_uses, sign_mean, undeclared_along
         sc.state(LOGIT_LAW)
         n, rms = sc.ctx.size(op.attrs["over"]), xs[0].rms
         m = member_moments(n, rms)
@@ -249,7 +249,7 @@ class FeatureSoftmax(Primitive):
         # every weight is positive with mean 1/N (N exchangeable weights summing to 1, claims.BLOCK_SOFTMAX_WEIGHTS)
         return StepRule(backward, abs_mean=1.0 / n, kurt=n * m.sum_p4 / m.sum_p2 ** 2,
                         uses=mapped_uses(z, correlation_map(n, rms)), structured=True, fixed_directions=True,
-                        along=Along(1.0) if rms == 0.0 or n == 1 else _undeclared(xs))
+                        along=Along(1.0) if rms == 0.0 or n == 1 else undeclared_along(xs))
 
     def limit(self, op, model, xs, layer, name):
         x, fn = xs[0], model.fn(op)

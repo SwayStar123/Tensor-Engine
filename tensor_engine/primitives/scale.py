@@ -16,6 +16,8 @@ from .base import (CARRIES, KEPT, KEYS, MASKED, POSITION, Dependence, OwnGains, 
 from .dependence import pointwise
 from .offset import _constant, table_rows
 
+SCALAR_ATTRS = frozenset({"factor", "free_axes", "base_factor", "imposed_scale_inputs"})
+
 
 def _multiplier(primitive, op, step):
     """The fixed multiplier of every input entry (the factor times a recorded table's entry), broadcast to the output."""
@@ -52,14 +54,14 @@ class Scale(Primitive):
         return (0,)
 
     def keeps_forward_direction(self, op):
-        return set(op.attrs) <= {"factor", "free_axes", "base_factor", "imposed_scale_inputs"}
+        return op.attrs.keys() <= SCALAR_ATTRS
 
     builders = ("scale",)
 
     sums = Sums.NONE  # a multiplier
 
     def position_map(self, op):
-        return PositionMap(rows=1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
+        return PositionMap(rows=1 if self.keeps_forward_direction(op) else table_rows(op))
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
@@ -183,7 +185,7 @@ class Scale(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step_fixed_energy(self, op, xs, sc):
-        return (sc.ctx.factor(op) ** 2 if self.keeps_forward_direction(op) else None), False
+        return (sc.ctx.factor(op) ** 2 if self.keeps_forward_direction(op) else None), None
 
     def first_step(self, op, xs, y, sc):
         if "table_value" in op.attrs:

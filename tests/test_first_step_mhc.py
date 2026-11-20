@@ -3,8 +3,8 @@
 Predictions come from the rules (`step_constants`; a normalisation of per-use gates conditioned on their latent,
 `latent`); measurements from `validate.measure_first_step` (float64, the shipped `GraphModel` and `EngineOptimizer`) at
 hashed seeds. The budget per parameter is `BUDGET` (Adam / Muon 15%, SGD 25%) plus two measured standard errors.
-Gains below `PREDICTED_ZERO` of the total are unresolved when both readings are there: cancellation of composed
-second moments in float64 leaves a relative energy of order tens of machine epsilons, a gain of its square root.
+Structural zeros use `ZERO`. Other nonzero gains below the amplitude resolution `PREDICTED_ZERO` are unresolved
+when both readings are below it.
 """
 import dataclasses
 import functools
@@ -36,9 +36,9 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import SAMPLES, ExecutedLaw
-from tensor_engine.step_constants import (GAUSSIAN_ROWS, LOSS_HIT_UNIFORM, LOST_DIRECTIONS_DROPPED, SCALED_ROWS,
-                                           GradientLaw, PointMass, SharedScale, Stat,
-                                           StepContext, _total, dense_columns, step_constants)
+from tensor_engine.step_constants import (GAUSSIAN_ROWS, LOSS_HIT_UNIFORM, LOST_DIRECTIONS_DROPPED,
+                                          POPULATION_NEGLIGIBLE_RADIAL, SCALED_ROWS, Column, GradientLaw, PointMass,
+                                          SharedScale, Stat, StepContext, _Entry, _total, dense_columns, step_constants)
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tensor_engine.torch_ops import Context, act, sinkhorn
 from tensor_engine.use_kernels import Coherence, Uses
@@ -51,6 +51,7 @@ BATCH, SEQ, SEEDS, SEED_BLOCK = 2, 4, 48, 5
 # the model error of the stated first-step readings (`step_constants`: 15% for sign and spectral gains; SGD's gain is the
 # energy, twice the sign gain's relative error, so 25%), plus two measured standard errors
 BUDGET = {"adam": 0.15, "sgd": 0.25, "muon": 0.15}
+ZERO = 1e-9
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD, "muon": MUON}
 step_constants_module = importlib.import_module("tensor_engine.step_constants")
 
@@ -409,12 +410,13 @@ def _measured(case, name, batch=BATCH, seq=SEQ, seeds=SEEDS):
     return {key: np.array([run.gain[key] for run in runs]) for key in runs[0].gain}
 
 
-def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEEDS):
-    """Predictions outside the measured gain's budget, omitting pairs below the prediction's resolution."""
+def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEEDS, *, cancellations=()):
+    """Predictions outside the measured gain's budget, with a separate bound for structural zeros."""
     measured = _measured(case, name, batch, seq, seeds)
     if params is not None:
         assert set(params) <= {key[0] for key in measured}
-    resolution = PREDICTED_ZERO * sum(gains.mean() for gains in measured.values())
+    total = sum(gains.mean() for gains in measured.values())
+    resolution = PREDICTED_ZERO * total
     misses = []
     for key, gains in measured.items():
         if params is not None and key[0] not in params:
@@ -422,10 +424,12 @@ def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEED
         mean, se = gains.mean(), gains.std(ddof=1) / np.sqrt(len(gains))
         step = predicted.params.get(key)
         pred = 0.0 if step is None else step.gain
-        if pred <= resolution:
-            if abs(mean) > resolution:
+        if pred == 0.0 or key in cancellations:
+            if abs(pred) > resolution or abs(mean) > ZERO * total:
                 misses.append((key, pred, mean))
-        elif abs(pred / mean - 1.0) > BUDGET[name] + 2.0 * se / mean:
+        elif abs(pred) < resolution and abs(mean) < resolution:
+            continue
+        elif not mean or abs(pred / mean - 1.0) > BUDGET[name] + 2.0 * se / mean:
             misses.append((key, pred, mean))
     return misses
 
@@ -435,11 +439,9 @@ def test_a_sinkhorn_mixing_of_copies_matches_the_executed_step(name):
     """The Sinkhorn logits' cotangent is constant along the sources of copied streams: their gradient is zero in both
     (eps = 1e-6: up to its defect), the other gains within budget."""
     predicted = _predict("mixed_copies", name)
-    assert _misses("mixed_copies", name, predicted) == []
+    assert _misses("mixed_copies", name, predicted, cancellations=(("W_res", 0), ("S_res", 0))) == []
     assert {"sinkhorn first-step quadrature", "stream second moments"} <= {s.name for s in predicted.stated}
     assert all(step.quadrature_error is None for step in predicted.params.values())     # no latent
-    total = sum(gains.mean() for gains in _measured("mixed_copies", name).values())
-    assert all(predicted.params[key].gain <= PREDICTED_ZERO * total for key in (("W_res", 0), ("S_res", 0)))
 
 
 def test_the_comparison_catches_a_sinkhorn_reading_independent_cotangents(monkeypatch):
@@ -863,8 +865,9 @@ def test_an_affine_offset_does_not_supply_summand_freshness():
     da, db = _back(y, [Stat(rms, along=along) for along, rms in parts], g_out, sc)
     assert da.lost.empty and db.lost.empty
     assert da.rms == db.rms == g_out.rms
-    assert any(s.name == LOST_DIRECTIONS_DROPPED.name and "add at sum: summand freshness" in s.statement
-               for s in sc.stated)
+    assert LOST_DIRECTIONS_DROPPED in sc.stated
+    assert any(("add", "sum") in sites for reason, sites in sc.lost_drops.items()
+               if reason.startswith("summand freshness"))
 
 
 def test_flattened_rms_norm_carries_the_directed_moments_of_copies_plus_a_write():
@@ -946,9 +949,8 @@ def test_an_interleaving_regroup_states_that_its_unmapped_probe_is_dropped():
     g.loss(g.linear(g.norm(y, "norm", gain=False, eps=0.25), vocab, "head"))
     model = _fixed_model(g, {"ids": 8, "vocab": 8, "heads": 8, "channels": 2, "width": 16})
     result = step_constants(model, SGD, betas=DEFAULT_BETAS)
-    statements = [s.statement for s in result.stated if s.name == LOST_DIRECTIONS_DROPPED.name]
-    assert any(s.startswith(LOST_DIRECTIONS_DROPPED.statement)
-               and "reshape at regroup: the reshape does not map the fixed rows" in s for s in statements)
+    assert LOST_DIRECTIONS_DROPPED in result.stated
+    assert ("reshape", "regroup") in result.lost_drops["the reshape does not map the fixed rows of lost directions"]
     assert result.backward[x.name][0] == result.backward[y.name][0] > 0.0
 
 
@@ -1140,6 +1142,7 @@ def _gated_read(offset=0.5):
     z = g.bias(g.linear(g.norm(x, "xh", gain=False), (n,), "W_pre"), "S_pre")
     gate = g.gain(g.offset(g.act(z, "sigmoid", name="sig"), "shift", value=offset), "alpha", (n,))
     g.loss(g.linear(g.mix(gate, x, n, "read"), vocab, "head"))
+    g.freeze("alpha")  # this fixture measures the forward gain reading
     return g
 
 
@@ -1356,25 +1359,25 @@ def test_a_statistic_of_per_use_factors_outside_the_latent_is_refused(case):
             _predict(case, name)
 
 
-@pytest.mark.parametrize(("case", "site"), [("gelu_read", "act at post"), ("shifted_read", "offset at shift"),
-                                            ("shifted_read_negative", "offset at shift")])
+@pytest.mark.parametrize(("case", "site"), [("gelu_read", ("act", "post")), ("shifted_read", ("offset", "shift")),
+                                            ("shifted_read_negative", ("offset", "shift"))])
 def test_an_underived_transport_after_a_conditioned_read_is_stated(case, site):
     result = _predict(case, "adam")
     assert LATENT_QUADRATURE in result.stated
-    assert any(s.name == LOST_DIRECTIONS_DROPPED.name and site in s.statement for s in result.stated)
+    assert LOST_DIRECTIONS_DROPPED in result.stated
+    assert any(site in sites for sites in result.lost_drops.values())
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_a_constant_init_gate_gain_refuses_the_underived_population_term(name):
+def test_a_constant_init_gate_gain_behind_negligible_eps_matches_execution(name):
     predicted = _predict("written_gained", name)
     assert LATENT_QUADRATURE in predicted.stated
     assert predicted.forward["alpha"][0].rms == pytest.approx(0.25 * predicted.forward["W_post"][0].rms)
     law = predicted.params[("alpha", 0)].law
     assert law.mean == law.mean_sd == 0.0 < law.grad_f2()
-    assert any(s.name == "first-step population gradient refused" and "gain at alpha:" in s.statement
-               for s in predicted.stated)
+    assert POPULATION_NEGLIGIBLE_RADIAL in predicted.stated
     assert _measured("written_gained", name)[("alpha", 0)].mean() > 0.0
-    assert _misses("written_gained", name, predicted, {param for param, _ in predicted.params} - {"alpha"}) == []
+    assert _misses("written_gained", name, predicted) == []
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
@@ -1660,7 +1663,9 @@ def test_a_normalised_read_of_streams_matches_the_executed_gate_step(monkeypatch
         check.setattr(mix_module, "mixed_stream", checked_mix)
         predicted = _predict(case, name)
     assert seen == exact_reads
-    assert _misses(case, name, predicted) == []
+    cancellations = {"written_read": ("W_pre", "S_pre", "W_post", "S_post"),
+                     "scaled_copies": ("W_res", "S_res", "W_head_pre", "S_head_pre")}
+    assert _misses(case, name, predicted, cancellations=tuple((p, 0) for p in cancellations.get(case, ()))) == []
     if case == "scaled_copies":
         _drop_mix_moments(monkeypatch, "lost", lambda op: op.output.name == "mixed")
         kind = "mix"
@@ -1752,12 +1757,16 @@ def test_latent_partial_zero_requires_every_live_gain_to_be_unresolved():
     live, partial = ("live", 0), ("partial", 0)
 
     def entry(gain):
-        return SimpleNamespace(law=None, step=lambda key, law, sc: SimpleNamespace(gain=gain))
+        law = GradientLaw(1, (Column(1, 1.0, 1.0),), 1.0, Stat(math.sqrt(gain)), 1.0)
+        return _Entry(None, law, SGD.transform, DEFAULT_BETAS, 1.0, False, 1.0, False, 1.0, 1.0, False)
 
     large, residue = entry(1.0), entry(PREDICTED_ZERO / 2)
     draws = [SimpleNamespace(entries=entries, sc=sc)
              for entries in ({live: large}, {live: large, partial: residue})]
-    assert latent_module._entries(draws) == {live: [large, large]}
+    entries = latent_module._entries(draws)
+    assert entries[live] == [large, large]
+    assert len(entries[partial]) == len(draws)
+    assert all(e.step(partial, e.law, sc).gain == e.law.nonzero() == 0.0 for e in entries[partial])
     assert LATENT_ROUNDING in sc.stated
     draws.append(SimpleNamespace(entries={live: large, partial: entry(2 * PREDICTED_ZERO)}, sc=sc))
     with pytest.raises(FirstStepRefused, match="^partial: a gradient that vanishes at some of the latent's draws only$"):

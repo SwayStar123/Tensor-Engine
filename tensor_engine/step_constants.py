@@ -89,8 +89,8 @@ SCALED_ROWS = "scaled gaussian"
 
 LOST_DIRECTIONS_DROPPED = Stated(
     "lost directions dropped",
-    "Where transport is underived, later reads treat the gradient as uncorrelated with lost directions "
-    "(the engine's reading before 2026-11-19). This has no error bound (up to 400x on near copies on 2026-11-16).")
+    "Where a lost-direction transport is underived, later reads treat the gradient as uncorrelated with those "
+    "directions; no error bound.")
 
 
 def chi_mean(k: float) -> float:
@@ -803,17 +803,29 @@ class PopulationPath:
     coefficient: float
     classes: int
     radial: bool = False
+    negligible_radial: bool = False    # every live contribution passes through a negligible epsilon share
+    omitted_radial: bool = False
+    stated: frozenset[Stated] = frozenset()
+
+
+@dataclass(frozen=True)
+class Unavailable:
+    reason: str
 
 
 def population_gradient(sc: "StepContext", op: Op, energy_derivative: float, multiplier: float) -> float:
     """Stein gives sigma_W^2 E(1 - |p|^2 | x) x / R at the head input x; each rule supplies its half-energy derivative."""
     path = sc.population
-    if isinstance(path, str):
-        sc.state(Stated("first-step population gradient refused", f"{op.kind} at {op.output.name}: {path}"))
-        return 0.0
+    if isinstance(path, Unavailable):
+        from .primitives.base import UnsupportedFirstStepError
+        raise UnsupportedFirstStepError(op.kind, op, f"population gradient at {op.output.name}: {path.reason}")
+    if path.omitted_radial:
+        sc.state(POPULATION_NEGLIGIBLE_RADIAL)
     if not path.coefficient:
         return 0.0
     sc.state(POPULATION_GRADIENT)
+    for assumption in sorted(path.stated, key=lambda s: (s.name, s.statement)):
+        sc.state(assumption)
     if path.radial:
         sc.state(POPULATION_RADIAL)
     return path.coefficient * energy_derivative * multiplier
@@ -826,20 +838,19 @@ POPULATION_GRADIENT = Stated(
 
 POPULATION_RADIAL = Stated(
     "first-step population radial share",
-    "A positive-epsilon RMS normalisation pulls back the head energy by gain^2 eps/(m+eps)^2 at the predicted "
-    "statistic m, exact for a fixed statistic. The retained amplitude eps/(m+eps) multiplies the squared forward scale.")
+    "RMS normalisation pulls back energy by gain² eps/(m+eps)², exact for a fixed statistic m.")
+
+POPULATION_NEGLIGIBLE_RADIAL = Stated(
+    "negligible first-step population gradient",
+    "An underived population mean behind a normalisation is read as zero with relative factor eps/(m+eps) "
+    "≤ FIXED_EPS/(1+FIXED_EPS) on its Jacobian mean at the statistic m.")
 
 POPULATION_SPREAD = Stated(
     "first-step population spread",
-    "Gaussian rows use their squared pair correlations. Full normalised rows read as rotationally invariant, with pair "
-    "angles from the use moments and the finite-row correction exact for independent or coincident Gaussian rows. "
-    "The Gaussian head's linear softmax projection gives column-norm and cross-column fluctuations. Higher softmax terms "
-    "and their covariance with the projection are underived. Target noise uses the independent-signal closure and the "
-    "folded-normal step matches the resulting first two moments.")
+    "Population variance uses squared pair angles and the head's linear softmax projection, with independent "
+    "target noise and no higher softmax terms.")
 
-POPULATION_SPREAD_UNDERIVED = Stated(
-    "first-step population spread underived",
-    "The gate determines the population mean; the conditional target mean's remaining variance on this path is underived.")
+POPULATION_SPREAD_UNDERIVED = "first-step population spread underived"
 
 
 def broadcast_gain_probe(op, g: Stat) -> None:
@@ -856,11 +867,18 @@ def broadcast_gain_probe(op, g: Stat) -> None:
 def gain_population(sc: "StepContext", op: Op, g: Stat, x: Stat, energy: float, multiplier: float,
                     dof: float | None, *, gaussian: bool = False) -> tuple[float, float, Stat]:
     mean = population_gradient(sc, op, energy, multiplier)
-    path = sc.population
-    if not isinstance(path, PopulationPath):
+    if not mean:
         return mean, 0.0, g
-    if not mean or (dof is None and not gaussian) or path.radial or g.profile is not None:
-        sc.state(POPULATION_SPREAD_UNDERIVED)
+    path = sc.population
+    assert isinstance(path, PopulationPath)
+    reasons = [reason for applies, reason in (
+        (path.radial, "radial normalisation pullback"),
+        (dof is None and not gaussian, "no isotropic row law"),
+        (g.profile is not None, "coordinate-dependent gradient profile"),
+    ) if applies]
+    if reasons:
+        for reason in reasons:
+            sc.state(Stated(POPULATION_SPREAD_UNDERIVED, f"Population variance is omitted: {reason}."))
         return mean, 0.0, g
 
     uses = sc.uses_of(x)
@@ -1090,7 +1108,9 @@ class StepRule:
     fixed_samples: np.ndarray | None = field(default=None, compare=False, repr=False)
     head_variance: float | None = None     # effective entry variance of a private Gaussian map of a whole row
     energy_scale: float | None = None      # scalar pullback of the half-energy to its sole input
-    energy_norm: bool = False             # a normalisation's radial pullback, usable only on the head input side
+    input_energy_scales: tuple[float | None, ...] | None = None   # optional scalar pullback for each input
+    input_energy_stated: Stated | None = None
+    energy_norm_negligible: bool | None = None   # radial pullback of a normalisation, with negligible positive eps
 
 
 @dataclass
@@ -1107,8 +1127,9 @@ class StepContext:
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     target_skew: float = 0.0                            # ||pi - uniform||^2
-    population: PopulationPath | str = "the head input's energy path is unavailable"
+    population: PopulationPath | Unavailable = Unavailable("the head input's energy path is unavailable")
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
+    lost_drops: dict[str, set[tuple[str, str]]] = field(default_factory=dict)   # reason -> (op kind, output)
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
     facts: object = None                                # the graph's `measurable.Facts` (`Primitive.certificates`)
     provenance: object = None
@@ -1122,8 +1143,8 @@ class StepContext:
     def drop_lost(self, op: Op, g: Stat, reason: str, *, entries: int | None = None) -> Stat:
         if lost.only_if_empty(g.lost) is not None:
             return g
-        assumption = LOST_DIRECTIONS_DROPPED
-        self.state(replace(assumption, statement=f"{assumption.statement} {op.kind} at {op.output.name}: {reason}."))
+        self.state(LOST_DIRECTIONS_DROPPED)
+        self.lost_drops.setdefault(reason, set()).add((op.kind, op.output.name))
         along = g.along
         if entries is not None and g.lost is not None and g.lost.stored and along is not None:
             _, along = of_second(g.stored_second(entries), 0.0)
@@ -1628,13 +1649,13 @@ class ParamStep:
     def gain(self) -> float:
         """E <G, step> per unit base lr: the first-order loss decrease. On a normalised sphere the step is lr ||W||_F
         T(G) / ||T(G)||_F (its retraction only acts at second order)."""
-        scale = self.law.radius / self.response.fro if self.sphere else 1.0
+        scale = self.law.radius / self.response.fro if self.sphere and self.response.fro else 1.0
         return self.lr * self.response.gain * scale
 
     @property
     def step_fro(self) -> float:
         """||step||_F per unit base lr."""
-        return self.lr * (self.law.radius if self.sphere else self.response.fro)
+        return self.lr * (self.law.radius if self.sphere and self.response.fro else self.response.fro)
 
     @property
     def input_energy(self) -> float:
@@ -1673,6 +1694,7 @@ class StepConstants:
     loss_rows: int = field(kw_only=True)
     init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
+    lost_drops: Mapping[str, frozenset[tuple[str, str]]] = field(default_factory=dict)
 
     @property
     def quadrature_error(self) -> dict[tuple[str, int], float]:
@@ -1862,6 +1884,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     return StepConstants(out, composed.forward, composed.backward, composed.loss_ms, batch, seq_len, composed.classes,
                          data, reported_inputs, probe is not None, theory, overridden_inputs=frozenset(input_stats),
                          init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
+                         lost_drops={reason: frozenset(sites) for reason, sites in sc.lost_drops.items()},
                          betas=tuple(betas), loss_rows=sc.loss_rows)
 
 
@@ -1916,37 +1939,60 @@ def _p_sq(classes: int, loss_energy: float) -> float:
 
 
 def _population_paths(instances, rules, logits, coefficient, classes):
-    """Pull the head's input energy back through scalar maps or an exact energy cut in the executed graph."""
-    missing = "the loss has no untied, input-independent i.i.d. Gaussian head with a derived input energy"
-    paths = [missing] * len(instances)
+    """Pull the head's energy back over each input edge and add the contributions at shared producers."""
+    missing = Unavailable("the loss has no untied, input-independent i.i.d. Gaussian head with a derived input energy")
+    paths = [None] * len(instances)
     head, scale = logits, 1.0
     while rules[head].head_variance is None:
         rule = rules[head]
         ins = instances[head][2]
-        if rule.energy_scale is None or rule.energy_norm or len(ins) != 1 or ins[0] is None:
-            return paths
+        if rule.energy_scale is None or rule.energy_norm_negligible is not None or len(ins) != 1 or ins[0] is None:
+            return [missing] * len(instances)
         scale *= rule.energy_scale
         head = ins[0]
     (source,) = instances[head][2]
     if source is None:
-        return paths
+        return [missing] * len(instances)
     paths[source] = PopulationPath(coefficient * scale * rules[head].head_variance, classes)
     for iid in range(source, -1, -1):
         path = paths[iid]
-        if path == missing:
+        if path is None:
             continue
         op, _, ins = instances[iid]
         rule = rules[iid]
-        if isinstance(path, PopulationPath) and path.coefficient:
-            if rule.energy_scale is None:
-                path = f"the head input's energy pullback through {op.kind} at {op.output.name} is underived"
-            else:
-                path = replace(path, coefficient=path.coefficient * rule.energy_scale,
-                               radial=path.radial or rule.energy_norm)
-        for i in ins:
+        scales = rule.input_energy_scales if rule.input_energy_scales is not None else (rule.energy_scale,) * len(ins)
+        for i, edge_scale in zip(ins, scales):
             if i is not None:
-                paths[i] = path
-    return paths
+                pulled = path
+                if isinstance(path, PopulationPath) and path.coefficient:
+                    negligible = path.negligible_radial or bool(rule.energy_norm_negligible)
+                    if edge_scale is not None:
+                        stated = path.stated
+                        if rule.input_energy_stated is not None:
+                            stated |= {rule.input_energy_stated}
+                        pulled = replace(path, coefficient=path.coefficient * edge_scale, negligible_radial=negligible,
+                                         radial=path.radial or rule.energy_norm_negligible is not None, stated=stated)
+                    elif negligible:
+                        pulled = replace(path, coefficient=0.0, omitted_radial=True)
+                    else:
+                        pulled = Unavailable(f"the head input's energy pullback through {op.kind} at "
+                                             f"{op.output.name} is underived")
+                paths[i] = _merge_population(paths[i], pulled)
+    return [missing if path is None else path for path in paths]
+
+
+def _merge_population(previous, incoming):
+    if isinstance(previous, Unavailable):
+        return previous
+    if previous is None or isinstance(incoming, Unavailable):
+        return incoming
+    return replace(previous, coefficient=previous.coefficient + incoming.coefficient,
+                   radial=(bool(previous.coefficient) and previous.radial) or
+                          (bool(incoming.coefficient) and incoming.radial),
+                   negligible_radial=(not previous.coefficient or previous.negligible_radial) and
+                                     (not incoming.coefficient or incoming.negligible_radial),
+                   omitted_radial=previous.omitted_radial or incoming.omitted_radial,
+                   stated=previous.stated | incoming.stated)
 
 
 def _compose(model, instances, loss_inputs: frozenset[int], sc: StepContext, input_stats, data: DataLaw, probe, groups,
@@ -2123,12 +2169,14 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                        abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,
                        rms=None if rule.rms is None else abs(factor) * rule.rms,
                        head_variance=None if rule.head_variance is None else factor ** 2 * rule.head_variance,
-                       energy_scale=None if rule.energy_scale is None else factor ** 2 * rule.energy_scale)
+                       energy_scale=None if rule.energy_scale is None else factor ** 2 * rule.energy_scale,
+                       input_energy_scales=None if rule.input_energy_scales is None else
+                       tuple(None if s is None else factor ** 2 * s for s in rule.input_energy_scales))
         y = (abs(factor) * y[0], y[1])
     uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
     classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
     positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
-    along = rule.along if rule.structured else _undeclared(xs)
+    along = rule.along if rule.structured else undeclared_along(xs)
     if factor < 0 and along is not None and along.mean:
         along = replace(along, mean=-along.mean)
     inherited = inherited_atoms(xs)
@@ -2214,7 +2262,7 @@ def _loss_stat(classes: int, ms: float, rows: int, positions: int = 1, target_pr
                 kernel, positions=positions, loss_kernel=kernel)
 
 
-def _undeclared(xs: Sequence[Stat]) -> Along | None:
+def undeclared_along(xs: Sequence[Stat]) -> Along | None:
     """The along of a tensor computed by a rule that derives none from ``xs``: independent entries (their mean not
     derived) where every one of ``xs`` has independent entries, else not derived."""
     return None if any(structured(x.along) for x in xs) else Along()
