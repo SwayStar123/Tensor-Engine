@@ -1587,16 +1587,15 @@ def built_parts(d) -> list[BuiltPart]:
     part of the gradient at V's output that came through u's backward relative to the whole (the Z-dot term of W x,
     claims.NETSOR_YANG_ZDOT): Adam, sign, Muon and SGD alike respond to a part of a gradient in proportion to its
     relative size. The part is read at its bound, the whole at most its W0-only backward (on the trained activations):
-    the trained whole's grown part is only a bound, which would under-read the share. u's backward is W0^T g, a
-    broadcast stack's the stacked sum_j W0_j^T g_j, which its change rule reads on the stacked matrix
-    (`Linear.propagation_fans`). Every primitive propagates the part by its own delta rule (a route's selection held
-    where its flips are dominated, `built_reading`). Same-orientation uses of W all build; an opposite-orientation use
-    builds by its forward pass (`_built_through_opposite_uses`); a built gradient stops at a fixed-size tensor
-    (`solve._backward`). A built part through a pooling or inner product into a growing tensor keeps its size, and a
-    contraction V it passes reads its part built through V^T at most min(V's built size, the part's size)
-    (`Propagation.share` of a size with no ``derived_at``), at the least fixed point of those sizes at ``d``'s scales
-    (ascending from nothing built, `BUILT_PASSES`; not reached, read whole). Upper-bound reads: streams whose least
-    fixed point jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
+    the trained whole's grown part is only a bound, which would under-read the share. u's backward is W0^T g (a
+    broadcast stack's stacked, `Linear.propagation_fans`). Every primitive propagates the part by its own delta rule (a
+    route's selection held where its flips are dominated, `built_reading`). Same-orientation uses of W all build; an
+    opposite-orientation use builds by its forward pass (`_built_through_opposite_uses`); a built gradient stops at a
+    fixed-size tensor (`solve._backward`). A built part through a pooling or inner product into a growing tensor keeps
+    its size, and a contraction V it passes reads its part built through V^T at most min(V's built size, the part's
+    size) (`Propagation.share` of a size with no ``derived_at``), at the least fixed point of those sizes at ``d``'s
+    scales (ascending from nothing built, `BUILT_PASSES`; not reached, read whole). Upper-bound reads: streams whose
+    least fixed point jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
     `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading
     below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it."""
     from . import rules, solve
@@ -1613,7 +1612,7 @@ def built_parts(d) -> list[BuiltPart]:
     init = {name: replace(s, grown=None) for name, s in scales.items()}
     try:
         at_init, _ = solve._backward(graph, acts, init, ctx)
-    except ScaleTooComplex as error:        # every use read at the bound (`capped`), as one past the cap alone is
+    except ScaleTooComplex as error:        # no use has a whole to read its share over: each read at the bound
         return [BuiltPart(use.output.name, use.param.name, use.inputs[0].name, w, w, ctx.settled, None if w is None
                           else f"the share's W0-only whole: {error}") for use in uses
                 for w in (_size(change[use.inputs[0]]),)]
@@ -1701,7 +1700,8 @@ def built_parts(d) -> list[BuiltPart]:
                 built = _size(built_change[x])
                 dropped = tuple(o.output.name for o in graph.ops
                                 if o.param is not None and scales[o.param.name].mu is not None
-                                and None not in (through[o.output], reached[o.output], grad[o.output])
+                                and reached[o.output] != grad[o.output]
+                                and None not in (through[o.output], reached[o.output])
                                 and _relative(through[o.output], reached[o.output], [])
                                 != _relative(through[o.output], grad[o.output], []))
                 forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, nested, use, ctx, fwd,
