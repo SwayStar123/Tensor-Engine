@@ -15,7 +15,7 @@ from enum import Enum
 
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          UNREACHED_PARAMETER, Decided, Decision, Stated)
+                          UNIT_BASE_RATIOS, UNREACHED_PARAMETER, Decided, Decision, Stated)
 from .capture import Capture
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
@@ -34,6 +34,7 @@ from .symbolic_betas import Gaps, as_gaps
 
 class Gauge:
     name = "gauge"
+    unit = False        # executed as unit scaling: unit stored entries, base gains and op constants in the forward
 
     def multiplier(self, r: ParamResult) -> Mono:
         raise NotImplementedError
@@ -49,8 +50,10 @@ class MultiplierFree(Gauge):
 
 
 class UnitInit(Gauge):
-    """Every stored weight has unit-scale init; the multiplier carries sigma (u-muP style)."""
+    """Every stored weight has unit-scale init; the multiplier carries sigma (u-muP style) and, executed, each use's
+    base gain and unit scaling's op constants (`UNIT_BASE_RATIOS`)."""
     name = "unit"
+    unit = True
 
     def multiplier(self, r: ParamResult) -> Mono:
         return ONE if r.sigma is None else r.sigma
@@ -105,11 +108,25 @@ class Rule:
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
     status: Status = field(kw_only=True)
+    unit: bool = field(default=False, kw_only=True)     # rendered by a unit gauge (`Gauge.unit`)
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
 PRODUCT_COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay")
+
+
+def unit_rules(rules: Mapping[str, Rule]) -> bool:
+    """Whether ``rules`` are rendered by a unit gauge (`Gauge.unit`), so execution is unit scaling; mixed is refused."""
+    units = {r.unit for r in rules.values()}
+    if len(units) > 1:
+        raise ValueError("the rules mix a unit gauge's and another gauge's: render them with one gauge")
+    return units == {True}
+
+
+def unit_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
+    """`UNIT_BASE_RATIOS`, if ``rules`` are executed as unit scaling (`unit_rules`)."""
+    return (UNIT_BASE_RATIOS,) if unit_rules(rules) else ()
 
 
 def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
@@ -200,6 +217,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     rules = {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
+    unit_base = (UNIT_BASE_RATIOS,) if gauge.unit else ()     # where a stepped rule's base lr and eps act
     exposures = parameter_exposures(d.graph, d.trained_uses)
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
@@ -215,7 +233,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
                            assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),
                            qualified_by=premises[name],
-                           role=source_roles[name], plain_step=False, status=status)
+                           role=source_roles[name], plain_step=False, status=status, unit=gauge.unit)
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         init = None if r.sigma is None else r.sigma - alpha
@@ -223,7 +241,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
                                assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
-                               qualified_by=premises[name], role=roles[name], plain_step=False, status=status)
+                               qualified_by=premises[name], role=roles[name], plain_step=False, status=status,
+                               unit=gauge.unit)
             continue
         extra = schedules.get(name)
         coupled_l2 = name in coupled
@@ -270,7 +289,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                                     "weight"),)
             decay = (DECAY_STEP_STATIONARITY,) + (() if tangent and name in invariant else (DECAY_EQUILIBRIUM,))
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
-                           assumes=tuple(dict.fromkeys(scheduled + stated + decay)), decided=decided,
+                           assumes=tuple(dict.fromkeys(scheduled + stated + decay + unit_base)), decided=decided,
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,
                            biased_drift=None if extra is None else extra.biased_drift,
@@ -281,7 +300,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
                            qualified_by=premises[name],
                            role=roles[name], plain_step=plain and not coupled_l2, status=Status.STEPPED,
-                           update=descriptors[name])
+                           unit=gauge.unit, update=descriptors[name])
     return {name: rules[name] for name in d.source.params if name in rules}
 
 

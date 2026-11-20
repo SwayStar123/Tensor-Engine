@@ -3,6 +3,20 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-20 — The unit gauge ran muP on the traced path; it now executes unit scaling there
+
+P152 (`results/pro_answers/verify/P152.md` (d)): `Traced.init_plan` drew the module's own std and
+`parameter_multipliers` read only `rule.multiplier`. Base gains and op constants existed only in `GraphModel(unit=True)`,
+so README's `PRESETS["unit"]` trained the muP arm at base, with no error.
+- A unit gauge's rules (`Rule.unit`) now execute unit scaling on the user's module: unit stored entries; each torch name's
+  multiplier carries its use's base gain and the op constants. The constants move exactly into parameter multipliers by
+  the ops' rescaling rules (`rescaling.absorbed`); a constant with no exact move (into a residual add, a norm's eps, a
+  returned tensor) is refused.
+- Equal to `GraphModel(unit=True)` to 1e-12 (logits and an AdamW step) on MLP, tied GPT, depth-stacked GPT and Llama
+  (`tests/test_unit_traced.py`); with the rules marked non-unit (the old path) the logits differ.
+- The per-group base ratios this fixes (lr in effective-weight units ∝ a, eps ∝ 1/a) are a choice, stated
+  (`UNIT_BASE_RATIOS`), not derived; `rules_data` exports the base gains.
+
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 
 With #340, V4.1's preset steps `hc.fn` by RMS-matched Muon (`UnitRMS` over `Orthogonal`), not Balanced, so #334's
