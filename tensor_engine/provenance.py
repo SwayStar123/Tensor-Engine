@@ -1586,16 +1586,16 @@ def built_parts(d) -> list[BuiltPart]:
     relative size. The part is read at its bound, the whole at most its W0-only backward (on the trained activations):
     the trained whole's grown part is only a bound, which would under-read the share. u's backward is W0^T g, a
     broadcast stack's the stacked sum_j W0_j^T g_j, which its change rule reads on the stacked matrix
-    (`Linear.propagation_fans`). Every primitive propagates the part by its own delta rule. Same-orientation uses of W
-    all build; an opposite-orientation use builds by its forward pass (`_built_through_opposite_uses`); a built gradient
-    stops at a fixed-size tensor (`solve._backward`). A built part through a pooling or inner product into a growing
-    tensor keeps its size, and a contraction V it passes reads its part built through V^T at most min(V's built size,
-    the part's size) (`Propagation.share` of a size with no ``derived_at``), at the least fixed point of those sizes at
-    ``d``'s scales (ascending from nothing built, `BUILT_PASSES`; not reached, read whole). Upper-bound reads: streams
-    whose least fixed point jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap
-    (`_relative`, `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped`
-    where no reading below the whole change fits the cap, or its gradient part or forward built part (which have none)
-    outgrow it."""
+    (`Linear.propagation_fans`). Every primitive propagates the part by its own delta rule (a route's selection held
+    where its flips are dominated, `built_reading`). Same-orientation uses of W all build; an opposite-orientation use
+    builds by its forward pass (`_built_through_opposite_uses`); a built gradient stops at a fixed-size tensor
+    (`solve._backward`). A built part through a pooling or inner product into a growing tensor keeps its size, and a
+    contraction V it passes reads its part built through V^T at most min(V's built size, the part's size)
+    (`Propagation.share` of a size with no ``derived_at``), at the least fixed point of those sizes at ``d``'s scales
+    (ascending from nothing built, `BUILT_PASSES`; not reached, read whole). Upper-bound reads: streams whose least
+    fixed point jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
+    `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading
+    below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
@@ -1605,6 +1605,7 @@ def built_parts(d) -> list[BuiltPart]:
     ctx, fwd, change, streams = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
+    reading = built_reading(graph, a, fwd, change, uses)      # the selections held where the flips are dominated
     # a share's whole: at most the trained gradient, at most its W0-only backward where that reaches the tensor
     init = {name: replace(s, grown=None) for name, s in scales.items()}
     at_init, _ = solve._backward(graph, acts, init, ctx)
@@ -1613,11 +1614,13 @@ def built_parts(d) -> list[BuiltPart]:
     kept = _CEILINGS.get()
     # (the starts read at their change: only the solve's rows and statements read them, no sweep)
     unscaled = tuple((name, rule_memo.param_key(s)) for name, s in scales.items())
-    ceilings = {} if kept is None else kept.setdefault((graph, replace(a, propagation=None, grown_starts=None)), {})
+    ceilings = {} if kept is None else kept.setdefault((graph, replace(reading, propagation=None, grown_starts=None)),
+                                                       {})
     throughs = {}
 
     def through_of(use):
-        """The gradient of ``use``'s seeds (W0^T g at its same-orientation uses) passed back through the graph."""
+        """(the gradient of ``use``'s seeds (W0^T g at its same-orientation uses) passed back through the graph, whether
+        that backward sweep settled)."""
         if use.output.name not in throughs:
             seeds = {}
             for v in graph.ops:
@@ -1629,7 +1632,7 @@ def built_parts(d) -> list[BuiltPart]:
                     if gx is not None:
                         seeds.setdefault(v.inputs[0], []).append(gx)
             ctx.unsettled = []
-            throughs[use.output.name] = solve._backward(graph, acts, scales, ctx, seeds)[0]
+            throughs[use.output.name] = solve._backward(graph, acts, scales, ctx, seeds)[0], ctx.settled
         return throughs[use.output.name]
 
     def parts_at(nested) -> list[BuiltPart]:
@@ -1643,7 +1646,7 @@ def built_parts(d) -> list[BuiltPart]:
                 parts.append(BuiltPart(use.output.name, use.param.name, x.name, None, None))
                 continue
             try:
-                through = through_of(use)
+                through, backward_settled = through_of(use)
 
                 def scaled_updates(budget: int):
                     """(a key of the scales, (the scales, every trained update scaled by its built part of the
@@ -1695,7 +1698,7 @@ def built_parts(d) -> list[BuiltPart]:
                 continue
             parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
                                    mono_max(v for v in (built, forward) if v is not None),
-                                   settled and ctx.settled and built_settled and forward_settled,
+                                   settled and backward_settled and built_settled and forward_settled,
                                    bounded=bounds + forward_bounds, truncated=tuple(truncated)))
         return parts
 
@@ -1704,7 +1707,7 @@ def built_parts(d) -> list[BuiltPart]:
     # `derive_propagation` reads it); every other reader of a share keeps its whole change built
     sizes = Propagation(tuple((use.output.name, None) for use in uses if _size(change[use.inputs[0]]) is not None))
     for _ in range(BUILT_PASSES):
-        parts = parts_at(replace(a, propagation=sizes))
+        parts = parts_at(replace(reading, propagation=sizes))
         implied = Propagation(tuple((p.use, p.change if p.whole or not p.settled else p.built) for p in parts
                                     if p.change is not None))
         if implied == sizes:
@@ -1715,7 +1718,30 @@ def built_parts(d) -> list[BuiltPart]:
         sizes = implied
     else:
         why = f"no fixed point within {BUILT_PASSES} passes"
-    return [replace(p, nested=why) for p in parts_at(replace(a, propagation=Propagation()))]
+    return [replace(p, nested=why) for p in parts_at(replace(reading, propagation=Propagation()))]
+
+
+def built_reading(graph: Graph, a, fwd: dict, change: dict, uses: list):
+    """The assumptions a built evaluation reads at ``a``'s forward scales and changes: the selections held where every
+    re-selecting op is a route whose flips are dominated (`route.flips_dominated`), else ``a``. A flip has no linear
+    response in RMS, but its mean along a built direction is linear in the step's built part; its random part is
+    independent of the contractions ``uses`` where none reads its input coherently at init (`init_coherence`: else the
+    swapped values may lie in its row space, and nothing is held)."""
+    from . import rules
+    from .primitives import route
+    if a.held_selection:
+        return a
+    coherent = ({c.op for c in init_coherence(graph) if c.coherent} if a.init_coherent is None
+                else {getattr(t, "name", t) for t, dims in a.init_coherent if dims})     # the reading the sweep reads
+    if any(use.output.name in coherent for use in uses):
+        return a
+    try:
+        if all(op.kind == route.Route.kind and route.flips_dominated(op, a, fwd, change)
+               for op in graph.ops if rules.reselects(op)):
+            return replace(a, held_selection=True)
+    except (ScaleTooComplex, SearchExhausted):      # the comparison past a tractability bound: the flips kept
+        pass
+    return a
 
 
 def _ascends(before: Propagation, after: Propagation) -> bool:

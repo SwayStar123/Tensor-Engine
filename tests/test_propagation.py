@@ -1131,6 +1131,38 @@ def _above_per_axis(d) -> set[str]:
             if s is not None and not s.le(Mono.from_dict({a: s.get(a) for a in s.axes}))}
 
 
+def _latent_stack():
+    from experiments.built_share_members import latent_stack
+    return latent_stack()
+
+
+def test_a_share_above_its_per_axis_product_is_read_as_the_whole_change():
+    """A held init keeps its per-axis rules on joint rays, so the solve reads its use's share at the share's per-axis
+    product there. On a two-block latent stack the second block's W_gate1 share is above that product where width and
+    granularity grow together (P65's majorant lets the first block's experts act on its part), and a requirement
+    resting on its change fails there: it is pinned at the whole change (`solve.under_read`, a bound owned by
+    `share_owners`), and nothing fails."""
+    d = derive_for(_latent_stack(), ADAM)
+    assert d.violations == ()
+    assert set(d.under_read) == {"W_gate1"}
+    assert all(n.kind is Checked.BOUNDED and n.owners == provenance.share_owners(d.graph, use)
+               and n in d.joint_optimality_unchecked for use, n in d.under_read.items())
+    assert d.assumptions.propagation.share("W_gate1", d.built_changes["W_gate1"]) == ONE
+    assert d.params["W_gate1"].sigma == Mono.of(width=F(-1, 2), granularity=F(-1, 2))
+
+
+def test_without_the_pin_the_held_inits_fail_where_the_axes_grow_together(monkeypatch):
+    """Negative control: with no share pinned (`solve.under_read` keeping every one), the latent stack's derivation fails
+    requirements resting on W_gate1's change, on rays where width and granularity grow together only."""
+    monkeypatch.setattr(solve, "under_read", lambda d, shares: {})
+    d = derive_for(_latent_stack(), ADAM)
+    assert "W_gate1" in _above_per_axis(d)
+    assert d.violations
+    assert all(v.excess.get(axis) <= 0 for v in d.violations for axis in ("width", "granularity", "experts"))
+    rays = [witness(v.excess, ONE) for v in d.violations]
+    assert all(ray["width"] > 0 and ray["granularity"] > 0 for ray in rays)
+
+
 def test_a_share_above_its_per_axis_product_that_no_failed_requirement_rests_on_is_kept_and_noted():
     """`moe_block` (k fixed) under Adam: W_gate's and W_up's shares are above their per-axis products, and their held
     inits' rules meet every requirement at the shares themselves (the evaluation reads the envelope on every ray): kept,

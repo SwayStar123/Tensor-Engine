@@ -51,9 +51,10 @@ def latent_experts() -> Graph:
     return g
 
 
-def latent_stack(blocks: int = 2) -> Graph:
+def latent_stack(blocks: int = 2, latent_norm: bool = False) -> Graph:
     """`latent_experts` as ``blocks`` pre-norm blocks, each an MLP sublayer (W_a, W_o) then the latent experts, on one
-    residual stream: the experts' built evaluation passes the other blocks' contractions."""
+    residual stream: the experts' built evaluation passes the other blocks' contractions. ``latent_norm``: the routed
+    sum is normalised before W_up (Kimi K3's Stable LatentMoE; its change saturates along granularity)."""
     g = Graph()
     vocab, d, latent = g.dim("vocab"), g.dim("d_model", width=1), g.dim("latent", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
@@ -68,18 +69,25 @@ def latent_stack(blocks: int = 2) -> Graph:
         z = g.linear(x, latent, f"W_down{b}")
         gate = g.act(g.grouped(z, experts, ff, "W_gate" if b == 0 else f"W_gate{b}"), "silu", f"gate{b}")
         y = g.grouped(gate, experts, latent, f"W_out{b}")
-        h = g.add(h, g.linear(g.route(scores, y, experts, topk, f"routed{b}"), d, f"W_up{b}"), f"res{b}")
+        routed = g.route(scores, y, experts, topk, f"routed{b}")
+        if latent_norm:
+            routed = g.norm(routed, f"ln_latent{b}")
+        h = g.add(h, g.linear(routed, d, f"W_up{b}"), f"res{b}")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
     return g
 
 
 VOCAB, WIDTH = 64, 32
+LATENT_STACK = {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts0": 4, "topk0": 2, "experts1": 4,
+                "topk1": 2}
 # name: (builder, base sizes, measured weight, axes)
 CASES = {
     "A latent experts": (latent_experts, {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts": 4,
                                           "topk": 2}, "W_gate", ("granularity", "width")),
-    "A2 latent stack": (latent_stack, {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts0": 4,
-                                       "topk0": 2, "experts1": 4, "topk1": 2}, "W_gate", ("granularity", "width")),
+    "A2 latent stack": (latent_stack, LATENT_STACK, "W_gate", ("granularity", "width")),
+    "A2 latent stack 2nd": (latent_stack, LATENT_STACK, "W_gate1", ("granularity", "width")),
+    "A3 latent norm stack 2nd": (lambda: latent_stack(latent_norm=True), LATENT_STACK, "W_gate1",
+                                 ("granularity", "width")),
     "B stacked heads": (M.projected_heads, {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,
                                               "head_dim": 8}, "W_q", ("width",)),
     "B fused": (lambda: M.projected_heads(fused=True), {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,
