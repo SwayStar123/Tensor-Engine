@@ -201,9 +201,7 @@ theorem deltaHyp_lerp_sound {op : OpInfo} {σ mu gr : Option Exp} {ctx : Ctx} {q
         (.cons (t2 hG haG nG (nc 3).1) (.cons (t2 hG hbP nG (nc 2).2) (.cons (t2 hG haP nG (nc 2).1) .nil)))))))))
         K fun N hN => (hid 3 N hN).trans_eq (by acted_simp; ring)
 
-/-- The linear map's node: its channels from `deltaChannels_linear_sound`.
-    The `∀ d` share hypothesis covers unlisted and `derivedAt`-pinned uses, not a size read at its given
-    change (`shareOf`). -/
+/-- The linear map's node: its channels from `deltaChannels_linear_sound`. -/
 theorem deltaHyp_linear_sound {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ}
     {rest : List ChangeQ} {qz : ChangeQ} {st : String} {rk : Option RankSetting} {gs : List Exp} {pg k : Exp}
     {qmu qG s2 kk Gq P : ℝ → ℝ}

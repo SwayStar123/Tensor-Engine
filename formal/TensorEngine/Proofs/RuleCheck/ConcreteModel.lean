@@ -20,7 +20,8 @@ theorem shareOf_all {op : OpInfo} {a : Assumptions}
     shareOf op a d = some Exp.one := by
   simp [shareOf, hs, hw]
 
-/-- So one propagation gain serves every change there. -/
+/-- So one propagation gain serves every change there: the `∀ d` share premise of the node hypotheses, discharged only
+    for an unlisted use read whole (`hw`; a listed size is read at its own change, `shareOf`). -/
 theorem propagationGain_all {op : OpInfo} {a : Assumptions} {pg : Exp}
     (hs : a.propagation.sizes.find? (·.1 == op.outputName) = none) (hw : a.propagation.whole = true)
     (h : propagationGain (fans op).1 (fans op).2 (some Exp.one) = pure pg) (d : Exp) :
@@ -28,9 +29,7 @@ theorem propagationGain_all {op : OpInfo} {a : Assumptions} {pg : Exp}
   rw [shareOf_all hs hw]
   exact h
 
-/-- A linear layer's node hypotheses at its one propagation gain.
-    The `∀ d` share hypothesis covers unlisted and `derivedAt`-pinned uses, not a size read at its given
-    change (`shareOf`). -/
+/-- A linear layer's node hypotheses at its one propagation gain. -/
 theorem nodeHyp_linearInit {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : Ctx} {st : String}
     {rk : Option RankSetting} {gs : List Exp} {q : Nat → ChangeQ} {qy : ChangeQ}
     (hk : op.kind = "linear") (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
