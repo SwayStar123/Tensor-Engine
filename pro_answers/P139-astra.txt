@@ -1,0 +1,210 @@
+**Proved.** The forward kernel \(Y\) and the backward operator \(\mathcal T(X)\) both admit deterministic, arbitrarily narrow **absolute** intervals, including when the first canonical correlation is exactly one. Two constructions give different savings. Conditioning on the strongly correlated Gaussian directions gives a geometric remainder with a freely chosen ratio, for example \(1/2\). Perturbing around a product pair gives a signed interval whose error is quadratic in the distance to that pair after one explicit correction.
+
+**Proved.** At \(T=32,d=64\), this certifies the Gaussian one-head expectation for softmax, QK-norm, RoPE, and their combination. It also certifies the conditional *expected* one-layer Gram after a fresh output projection with four query heads, under the head and tangent laws specified below. A realised four-head Gram is random. The distinction matters even at the first causal position. The deterministic integrations can be very expensive, and I obtain no evaluated demo interval or end-to-end \(\kappa\) from the repository.
+
+## 1. One formulation for the forward and backward kernels
+
+**Proved, under the head law of Theorem D and the independent tangent law of Theorem B.** Write one output channel of a row as
+\[
+ F_r(z)=\sum_{s\in\mathcal K_r}p_s(q,k)v_s .
+\]
+Here \(z\) contains the physical query, keys, and one channel of the values. The three projection families are independent Gaussian fields with the prescribed token covariances. The two rows may have different masks, lengths, covariance ranks, and rotary offsets. For ideal QK-normalisation assume positive marginal variances for the vectors being normalised. Positive RMS epsilon also allows zero vectors.
+
+Whiten each row on its Gaussian support, take the SVD of the whitened cross covariance, and pad the shorter space with unused independent normals. In the resulting coordinates the two standard Gaussian vectors have cross covariance
+\[
+ S=\operatorname{diag}(s_1,\dots,s_p),\qquad 0\le s_i\le1.
+\]
+Write \(z=A_r u,\ z'=A_{r'}u'\), with the canonical rotations included in the \(A\)'s. Both requested quantities now have the form
+\[
+ K(S)=\mathbb E_S\langle f(u),g(u')\rangle .
+\]
+
+- **Proved, forward.** Take \(f=F_r\circ A_r,\ g=F_{r'}\circ A_{r'}\).
+- **Proved, backward.** Let \(\Xi\) be the **physical** cross covariance of the tangents, including the query, key and value blocks and their engine scale factors. Factor \(\Xi=L R^\top\) by an SVD and take
+  \[
+  f(u)=L^\top(\nabla_z F_r)(A_r u),\qquad
+  g(u')=R^\top(\nabla_{z'} F_{r'})(A_{r'}u').
+  \]
+  The chain rule and tangent independence give \(K(S)=\mathcal T(X)_{rr'}\). This works for a rectangular or signed cross block. Taking the physical derivative **before** restriction to the forward support also covers tangents that distinguish two identical forward tokens. Pseudoinverting the forward covariance against such a tangent could discard its contribution.
+
+**Proved.** With orthonormal probabilists’ Hermites \(H_\alpha\), write \(f_\alpha=\mathbb E[fH_\alpha]\), and likewise for \(g\). Mehler’s identity from the givens becomes
+\[
+ K(S)=\sum_\alpha s^\alpha\langle f_\alpha,g_\alpha\rangle ,
+ \qquad s^\alpha=\prod_i s_i^{\alpha_i}.
+ \tag{1}
+\]
+Cauchy–Schwarz gives absolute convergence up to and including the boundary. The unconditioned forward degrees are odd because the weights are even under \((q,k)\mapsto(-q,-k)\) and the output is linear in \(v\). The physical gradients have even degree. Exact low-order terms from D or C5 can therefore be retained wherever their hypotheses hold. Equation (1) itself needs no channel rotation invariance, so it includes exact RoPE.
+
+## 2. A geometric remainder at repeated tokens
+
+**Proved — conditional chaos theorem.** Fix any \(0<b<1\). Put all canonical directions with \(s_i>b\) in a set \(H\), and the others in \(W\). Write the row coordinates as \((x,w)\) and \((x',w')\). For weak-coordinate multi-indices define
+\[
+ f_\alpha(x)=\mathbb E_w[f(x,w)H_\alpha(w)],\qquad
+ g_\alpha(x')=\mathbb E_{w'}[g(x',w')H_\alpha(w')].
+\]
+Then
+\[
+ K_M^{W}
+ =\sum_{|\alpha|\le M}s_W^\alpha
+       \mathbb E_H\langle f_\alpha(x),g_\alpha(x')\rangle ,
+\qquad
+ \boxed{\ |K-K_M^{W}|
+ \le b^{M+1}\sqrt{E^W_{f,M}E^W_{g,M}}\ },
+ \tag{2}
+\]
+where
+\[
+ E^W_{f,M}=\mathbb E\|f\|^2-
+              \sum_{|\alpha|\le M}\mathbb E_x\|f_\alpha(x)\|^2.
+\]
+The total energy \(\mathbb E\|f\|^2\) is a valid cheaper upper bound. This truncates only the **weak degree** and sums every degree on the strong directions. Conditioning can remove parity, so the generally valid power in (2) is \(M+1\).
+
+**Proved.** The strong pair and the weak pair are independent by their block-diagonal joint Gaussian covariance. Apply (1) to the weak variables conditional on \(x,x'\). For each omitted term, \(s_W^\alpha\le b^{M+1}\). Cauchy–Schwarz over the omitted indices and the strong-pair law, followed by conditional Parseval, gives (2). A copied coordinate uses \(x'_i=x_i\) exactly. A near-copy uses \(x'_i=s_i x_i+\sqrt{1-s_i^2}\,e_i\). Neither case requires a ridge. If all residual correlations are zero, the conditional means alone are exact. If the entire pair is copied, the calculation reduces to the single integral \(\mathbb E\langle f(x),g(x)\rangle\), even when the masks or rotary maps make \(f\) and \(g\) different.
+
+**Proved — size of the bound.** For example, take unit query, key and value marginal variances, RMS-normalised scores of scale \(\tau=1\), orthogonal rotations, and \(\|\Xi\|_{\rm op}\le1\) in these physical units. Then \(\mathbb E F_r^2\le1\). For \(t\) visible keys and \(d>2\),
+\[
+ \mathbb E\|\nabla_z F_r\|^2
+ \le 1+4\,\frac d{d-2}(1+t).
+ \tag{3}
+\]
+Indeed the value gradient is \(p\), while the score contribution is \(\sum_i p_i(v_i-F_r)\nabla S_i\). Conditional on \(q,k\), \(\mathbb E_v(v_i-F_r)^2\le4\). Jensen bounds the squared gradient by the weighted sum of squared score derivatives. For normalised scores,
+\[
+ \|\nabla S_i\|^2\le d\big(\|q\|^{-2}+\|k_i\|^{-2}\big).
+\]
+Taking the maximum over visible keys, bounding that maximum by the sum of the key terms, and using \(\mathbb E\chi_d^{-2}=1/(d-2)\) proves (3). Positive RMS epsilon only improves this bound. With the balanced SVD factors of \(\Xi\), the backward error scales linearly in \(\|\Xi\|_{\rm op}\).
+
+**Proved.** Thus at \(t\le32,d=64,b=1/2\), weak degree \(9\) gives forward truncation error at most \(2^{-10}<10^{-3}\). Weak degree \(17\) gives backward truncation error below \(138\,2^{-18}<5.3\,10^{-4}\), under the units and tangent bound above. These are absolute truncation budgets, before quadrature. They hold even if every retained strong direction has correlation one. Their cost is the integration over those directions.
+
+**Proved — if the original total-degree truncation must be preserved.** Let \(m_0\) be its first possible omitted degree and \(1\le k\le m_0\). For \(f,g\) in Gaussian \(W^{k,2}\), define
+\[
+ A_k(f)=\mathbb E\|D^kf\|_{\rm HS}^2-
+          \sum_{n<m_0}(n)_k\|J_nf\|^2 ,
+\]
+where \((n)_k\) is the falling factorial. Uniformly in \(S\),
+\[
+ |K-K_{<m_0}|\le
+       \frac{\sqrt{A_k(f)A_k(g)}}{(m_0)_k}.
+ \tag{4}
+\]
+Differentiating the normalised Hermites gives
+\(A_k(f)=\sum_{n\ge m_0}(n)_k\|J_nf\|^2\). Apply Cauchy–Schwarz to (1). This gives an endpoint rate for the *original* series; (2) buys a geometric rate by changing which terms are retained.
+
+**Proved counterexample to a uniformly small fixed low-order tail.** Take a copied two-key row, plain softmax, \(d=1\), independent standard keys and values, and score scale \(\theta\). With independent standard normals \(q,h,v_+,v_-\), where \(h=(k_1-k_2)/\sqrt2\) and \(v_\pm=(v_1\pm v_2)/\sqrt2\),
+\[
+ F_\theta=\frac{v_++v_-\tanh(\theta qh/\sqrt2)}{\sqrt2}.
+\]
+As \(\theta\to\infty\), this converges in \(L^2\) to the same expression with \(\operatorname{sign}(q)\operatorname{sign}(h)\). The nonlinear part has energy \(1/2\). Its degree-three projection has energy \(2/\pi^2\), since \(\mathbb E|q|=\sqrt{2/\pi}\). The copied-row forward remainder after degree three therefore tends to \(1/2-2/\pi^2>0.29\). At every finite \(\theta\), Theorem G with the row’s own tangent covariance gives a backward remainder after degree two at least five times the forward remainder. A copy carries the whole high-degree signal. Equations (2) and (4) specify what can actually be made small.
+
+## 3. A signed two-sided interval around the equivalent product pair
+
+**Proved.** Keep the exact terms of (1) through total degree \(M\), evaluated at the **actual** \(S\). Write \(f^>=P_{>M}f,\ g^>=P_{>M}g\). Choose \(c\in[0,1]\). This can be the proposed equivalent correlation
+\[
+ c_{\rm eq}=
+ \left(\frac{|y_n|}{\|J_nf\|\|J_ng\|}\right)^{1/n}
+\]
+from a nonzero known positive degree \(n\), or the forward \(c_{\rm eq}\) can be reused for the backward operator. The theorem holds for any choice, including \(c=1\) for a near-copy. If the denominator vanishes, no ratio is needed.
+
+**Proved — product reference for unequal row laws.** Put \(h_\pm=f^>\pm g^>\) in the common canonical coordinates and define
+\[
+ B_h(c)=\sum_{n>M}c^n\|J_nh\|^2 .
+\]
+The signed reference tail is exactly
+\[
+ R_M(cI)=\frac{B_{h_+}(c)-B_{h_-}(c)}4.
+ \tag{5}
+\]
+Each \(B_h\) is a positive product-pair series. Its mass is \(\mathbb E\|h\|^2\) and its first moment is \(\mathbb E\|Dh\|^2_{\rm HS}\), when finite. Hence Theorem R gives certified ends \(\ell_h,u_h\) from certified endpoint moments. For example, with positive mass \(e_0\), first moment \(e_1\), and first possible degree \(m_0\), use \(\ell_h=e_0c^{e_1/e_0}\), \(u_h=e_0c^{m_0}\). Zero mass gives zero tail. Alternatively, integrate \(B_h(c)=\mathbb E_{cI}\langle h(u),h(u')\rangle\) directly. In either case the reference interval is
+\[
+ [L_c,U_c]=\tfrac14[\ell_{h_+}-u_{h_-},\ u_{h_+}-\ell_{h_-}].
+ \tag{6}
+\]
+This accounts for the alignment of the two different row functions, including the backward tangent. The geometric mean of their separate positive tails loses that information.
+
+**Proved — perturbation enclosure.** Put \(\delta_i=s_i-c\). One certificate using first derivatives is
+\[
+ R_M(S)\in[L_c-E_1,\ U_c+E_1],\qquad
+ E_1=\sum_i|\delta_i|
+ \sqrt{\mathbb E\|\partial_i f^>\|^2\,
+       \mathbb E\|\partial_i g^>\|^2}.
+ \tag{7}
+\]
+A stronger certificate near a product pair uses the **signed** first-order correction
+\[
+ C_1=\sum_i\delta_i\,
+       \mathbb E_{cI}\langle\partial_i f^>(u),
+                              \partial_i g^>(u')\rangle .
+\]
+If \(f,g\in W^{2,2}\), then
+\[
+ \boxed{\quad
+ R_M(S)\in[L_c+C_1-E_2,\ U_c+C_1+E_2],\qquad
+ E_2=\tfrac12\|S-cI\|_{\rm op}^2
+ \sqrt{\mathbb E\|D^2f^>\|_{\rm HS}^2\,
+       \mathbb E\|D^2g^>\|_{\rm HS}^2}.\quad}
+ \tag{8}
+\]
+Add the known \(K_{\le M}(S)\) to both ends. All occurrences of \(C_1\), the known terms and the energies can themselves be intervals, with outward arithmetic. At \(c=1\), both (5) and \(C_1\) require just one common Gaussian input. Equations (7)–(8) apply after conditioning as well, using the residual coordinates and integrating the resulting ends.
+
+**Proved.** On a Hermite coefficient of degree \(n\), the interpolation \(S_z=cI+z(S-cI)\) acts by multiplication by \(\prod_i(c+z\delta_i)^{\alpha_i}\). Telescoping gives (7), since the derivative weight of coordinate \(i\) is bounded by \(\alpha_i|\delta_i|\). The derivative at zero gives \(C_1\) by the Hermite differentiation rule. The absolute second derivative is at most \(n(n-1)\|S-cI\|_{\rm op}^2\) on the whole segment. Taylor’s integral remainder, Cauchy–Schwarz over degrees, and the Hessian identity in (4) give (8), including a singular endpoint. For ideal QK-norm the backward application of (8) uses up to three physical derivatives of \(F\). Positive marginal variances and \(d>6\) suffice: each differentiation of a normalised vector costs at most one inverse radius, and Hölder with Gaussian inverse moments controls their products. The demo has \(d=64\).
+
+**Proved — an alternative with no derivative cost.** Let \(a=\min_i s_i,\ b'=\max_i s_i\). In canonical coordinates \(a^n\le s^\alpha\le (b')^n\). Applying these bounds to the two positive series in the polarization gives
+\[
+ \tfrac14[\ell_{h_+}(a)-u_{h_-}(b'),\
+           u_{h_+}(b')-\ell_{h_-}(a)]
+ \ \ni\ R_M(S).
+ \tag{9}
+\]
+Intersect (2), (7), (8), (9), and R2 whenever available. Thus the result can inherit R2’s better endpoint on a particular pair while gaining a signed lower or upper endpoint from the product calculation. No universal relative width can be inferred for a cancelling \(X\). For example, the backward entry is a linear functional of its cross block and can vanish on a nonzero signed block.
+
+**Proved counterexample to identifying the tail from \(c_{\rm eq}\) alone.** Already in (1), take \(f=g=H_3(u_1)+H_5(u_2)\). The two cross operators \(\operatorname{diag}(c,s)\) and \(\operatorname{diag}(c,-s)\), before canonical sign alignment, have identical row spectra and identical degree-three term \(c^3\). Their tails are \(+s^5\) and \(-s^5\). This is a counterexample about the information in the matched coefficient. Equations (5)–(8) use the extra information that distinguishes the pairs.
+
+## 4. Deterministic evaluation and cost
+
+**Proved — a quadrature integrand for the actual layer.** Values can be integrated out before doing any numerical integration. Write \(V=\operatorname{Cov}(v,v')\), \(X_v\) for its tangent counterpart, \(\phi=(q,k)\), and \(J=\operatorname{diag}(p)-pp^\top\). Conditional on the queries and keys, the two integrands are
+\[
+ I_F=p^\top Vp',\qquad
+ I_B=p^\top X_vp'
+   +\sum_{ij}(JVJ'^\top)_{ij}
+          (\nabla_\phi S_i)^\top\Xi_\phi\,\nabla_{\phi'}S'_j .
+ \tag{10}
+\]
+This follows by differentiating \(F=p^\top v\) and taking the value covariance. Equation (10) supplies a direct fallback, including for an input where many directions must be conditioned on in (2). For the engine’s token-block covariances times the channel identity, its dense per-node contractions cost \(O(T^2d)\) for a row pair. All rotary matrices and RMS derivatives in it are the actual ones.
+
+**Proved — certified inputs.** Assume exact computable input factors and score constants, or outward enclosures with sufficient precision. For a Gaussian integral in \(D\) independent coordinates, truncate to \([-A,A]^D\), subdivide, enclose the integrand on each box, and multiply by its Gaussian box mass computed with interval error functions. The exterior probability is at most \(2D e^{-A^2/2}\). For an unbounded integrand \(I\), the exterior contribution is at most \(\|I\|_u P(\mathrm{exterior})^{1-1/u}\) for any certified \(u>1\). Plain softmax and positive-epsilon RMS give polynomial Gaussian majorants for the finite derivative orders above. For ideal RMS, also isolate small-radius regions. A vector with marginal channel variance \(\sigma^2>0\) satisfies
+\[
+ \Pr(\|z\|<\sigma h)=\Pr(\chi_d<h),\qquad
+ \mathbb E\chi_d^{-v}
+ =2^{-v/2}\frac{\Gamma((d-v)/2)}{\Gamma(d/2)},\quad v<d .
+\]
+Union bounds and Hölder work for correlated or repeated vectors. The strict moment inequalities above leave room to choose \(u>1\). On the remaining compact set the interval oscillations tend to zero under subdivision. This procedure applies to Hermite coefficients, endpoint energies, \(C_1\), and (10). If a canonical rank is ambiguous in interval arithmetic, direct quadrature from a certified joint covariance factor avoids an inverse or an unverified rank decision.
+
+**Proved — cost of the direct and conditional routes.** The direct integral (10) has Gaussian dimension at most \(d(2+t+t')\), or **4,224** at two full demo rows. An \(n\)-per-axis tensor grid costs \(n^D\) nodes. Exact copies reduce the joint rank. The conditional route has \(\binom{|W|+M}{M}\) weak Hermite indices before exploiting symmetry, besides its strong-variable integrals. These counts explain why the small errors after weak degrees 9 and 17 do not imply a cheap layer. In plain attention without RoPE the given query-Gram reduction is much cheaper for the forward integral, at most \(2T+1=65\) dimensions for equal-length rows.
+
+**Proved — a smaller deterministic integration dimension for QK-norm *with* RoPE.** There is also a route with at most **\(2+t+t'\le66\) positive integration variables per polynomial moment**, independent of \(d\). It trades integration dimension for polynomial count. The construction is as follows.
+
+1. **Proved.** All logits lie in \([-B,B]\), \(B=|\tau|\sqrt d\). In (10) approximate the scalar functions \(p^\top Vp'\), \(p^\top X_vp'\), and each \((JVJ'^\top)_{ij}\) by tensor Bernstein polynomials on this cube. With \(m=t+t'\), degree \(l\) per coordinate, and a Euclidean Lipschitz bound \(L\), the uniform error is at most \(BL\sqrt{m/l}\). This follows from the binomial variance representation of the polynomial. Its coefficients are deterministic function values. Bounds for \(L\) follow directly by differentiating \(p\) and \(J\) on the probability simplex. An error \(\eta_{ij}\) in a Jacobian coefficient contributes at most
+   \[
+   \eta_{ij}\|\Xi_\phi\|_{\rm op}
+   \sqrt{\mathbb E\|\nabla S_i\|^2\,\mathbb E\|\nabla S'_j\|^2}
+   \]
+   to the integrated error. The inverse-radius estimate used in (3) bounds both factors.
+
+2. **Proved.** With \(r_z^2=\|z\|^2+d\epsilon\), each logit has the form \(\tau\sqrt d\,q^\top O_i k_i/(r_qr_{k_i})\). Each score derivative in (10) also has a polynomial numerator and powers of these same radii in its denominator. Thus each required moment has the form \(\mathbb E[P(z)\prod_j r_j^{-v_j}]\). Introduce one Laplace variable for each distinct vector with \(v_j>0\), using
+   \[
+   r^{-v}=\Gamma(v/2)^{-1}\int_0^\infty
+               \lambda^{v/2-1}e^{-\lambda r^2}\,d\lambda .
+   \]
+   Conditional on the Laplace variables, the Gaussian integral of \(P\) is a Wick polynomial under a tilted Gaussian, multiplied by
+   \(\det(I+2\Sigma^{1/2}\Lambda\Sigma^{1/2})^{-1/2}\) and the RMS-epsilon exponential. Here \(\Lambda\) repeats each \(\lambda_j\) on the vector’s channels. This formula works for singular \(\Sigma\). The rotations occur in the polynomial numerator.
+
+3. **Proved.** These positive-axis integrals admit certified truncation even for ideal normalisation. Cutting a Laplace integral at \(U\) omits a fraction \(Q(v/2,Ur^2)\) of the inverse-power factor, with \(Q\) the upper regularised gamma function. Split at \(r=h\), use the small-ball and absolute-moment bound below \(h\), and \(Q(v/2,Uh^2)\) above it. Absolute integrability follows term by term: a normalised score monomial supplies one numerator coordinate per inverse radius power, and the two score gradients can cost at most two additional inverse radii in total. The remaining compact quadratures have explicit integrands.
+
+**Proved.** The Bernstein construction has \((l+1)^{t+t'}\) grid coefficients per scalar function before reuse, plus polynomial expansion, Wick contractions and up to 66-dimensional quadratures. It is a constructive upper bound on cost. For \(B_{\rm batch}=256,T=32\), a full symmetric layer has **33,558,528** row-pair entries before structural reuse. I have no runtime or evaluated tolerance demonstrating practical full-batch cost.
+
+## 5. What this verifies for Tensor Engine
+
+**Proved, for the repository head and tangent laws.** Equations (2) and (6)–(8) replace the \(\rho_*^{M+1}\) remainder and the heuristic equivalent-correlation tail in a prospective fixed-\(d\) attention kernel. Equation (10) identifies the forward and backward computations to enclose. The fixed-axis contraction and random-score softmax refusals on `origin/cl-kappa-exact-a-2` are the relevant consumers. The result supplies a mathematical specification for an interval implementation. It verifies no newly shipped coefficient or Lean declaration, and the sampled bracket widths in the backward report remain numerical. [Attention referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/attnkernel.md>) · [Backward referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/backward.md>)
+
+**Proved, for a fixed incoming covariance and fresh independent output projection.** The expectation of the head-averaged forward Gram equals the one-head expectation for four query heads sharing one KV head, by linearity and the output-weight covariance. The same argument gives the one-layer input-tangent Gram under Theorem B’s independence hypothesis. The engine’s branch scale multiplies the interval as well; at the refereed proxy initialisation the forward attention contribution is \(Y/9\). At the first causal position all four heads read the same value vector. In unit-variance coordinates their head-averaged preprojection diagonal is \(\|v\|^2/d\), with variance \(2/d\). This gives an explicit counterexample to identifying the deterministic expected kernel with a realised four-head layer. [Demo attention](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:31>) · [Initialisation and depth referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/lipschitz.md>)
+
+**Proved scope.** For the limiting dense forward recursion, the per-layer intervals can enter the given depth bound once the propagated input enclosure is PSD-admissible and the Lipschitz bound holds on that enclosure. Pair-dependent interval midpoints need not assemble into a PSD matrix. The backward result here is a per-layer enclosure at a specified incoming law. It does not discharge the stack’s finite-head hypothesis, the hybrid delta blocks, or the particle readout bias `KAPPA_PARTICLE_BIAS`. Consequently the mathematical per-layer certificate covers all three requested attention features, while a certified realised demo stack or a complete arm-(d) ratio remains open. [Particle computation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:403>)

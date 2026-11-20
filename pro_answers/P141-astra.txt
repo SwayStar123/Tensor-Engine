@@ -1,0 +1,192 @@
+**Proved.** At the engine’s output RMSNorm \(\epsilon=10^{-6}\), the backward contribution of each of positions \(1,2,3\) is a finite, deterministically computable head expectation. For a transverse query direction, the coincident-row **mean** Jacobian-Gram grows as \(\log(1/\epsilon)\) at position 1 and has a finite limit at positions 2 and 3. The **second moment of the sample Gram** grows as \(\epsilon^{-1},\epsilon^{-1/2},\log(1/\epsilon)\), respectively. This distinction explains why the engine’s order-4 guard catches a row whose mean is already regular.
+
+**Proved.** An erasing \(\beta\) is radial at all three positions, provided the write gates are positive and the prefix value matrix is injective. The current `DeltaRule.radial_inputs` misses this case. The query path into `tok.weight` is genuinely transverse. The formulas below give its contribution and an end-to-end expression for the embedding \(\kappa\) under the refereed width-limit hypotheses. The committed arm (d) export still refuses both pairs.
+
+### 1. The exact backward operator
+
+**Proved — hypotheses.** Condition on the input batch and the limit kernel \(\widehat C\) of the pre-normalized stream supplied to the mixer. Take width to infinity with \(d=d_k=64\), \(m=d_v=64\), depth, vocabulary and positions fixed, and the number of heads growing. Use the Engine arm’s fresh Gaussian projections, independent Gaussian depthwise taps of variance \(1/4\), and the refereed gradient-independence hypothesis for contraction into the stream. The calculation is for the real-valued limit of the engine operations. It retains both the L2 clamp \(\delta=10^{-12}\) and the output RMSNorm floor \(\epsilon=10^{-6}\). Under the registered scaling, GDN has random scalar decay. KDA has scalar decay \(\alpha_0=\operatorname{bounded\_decay}(-4)\) at leading order. Its width-to-64 `f_down` has entry scale \(n^{-1}\), so both its forward projection and its projection of an independent unit-coordinate tangent are \(O_{L^2}(n^{-1/2})\). This last simplification is specific to the Engine init and the stream Jacobian being computed. [Shipped mixer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:62>) · [Registered scaling](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/demos/PROTOCOL.md:322>)
+
+**Proved — the scan and its differential.** Write \(\ell=t+1\), so the three prefix lengths are \(2,3,4\). Put \(V=[v_0,\ldots,v_t]\in\mathbb R^{m\times\ell}\), \(B=\operatorname{diag}(\beta_s)\), and \(\Gamma_{sj}=D_s\cdots D_{j+1}\), with \(\Gamma_{ss}=I\). Form
+\[
+ L_{sj}=\mathbf1_{j<s}k_s^\top\Gamma_{sj}k_j,\qquad
+ R_j=q_t^\top\Gamma_{tj}k_j,\qquad
+ T=(I+BL)^{-1}B .
+\]
+Here \(R\) is a row vector. The read and any source derivative are
+\[
+ c=T^\top R^\top,\qquad y=Vc,\qquad h=\dot Vc+V\dot c,
+ \qquad \dot c=\dot T^\top R^\top+T^\top\dot R^\top ,
+\]
+\[
+ (I+BL)\dot T=\dot B-(\dot B L+B\dot L)T .                 \tag{1}
+\]
+These are triangular solves of sizes \(2,3,4\). They follow by writing the innovation at \(s\) as \(\beta_s(v_s-\sum_{j<s}L_{sj}\,\mathrm{innovation}_j)\) and differentiating. In particular (1) includes the changes of *earlier erasures*. It differentiates the refereed `DELTA_RULE_UNROLL` factorization and the `writes` and `system` computation of the chunked executor. [Reference scan](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:33>) · [Chunked scan](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:100>) · [Factorization referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/deltakernel.md>)
+
+**Proved — exact \(\epsilon\) dependence, including different rows.** For two outputs, use primes for the second row and set \([uv]=u^\top v/m\), \(s=\epsilon+[yy]\), \(s'=\epsilon+[y'y']\). Define
+\[
+\begin{aligned}
+ {\cal J}_\epsilon(y,h;y',h')={}&
+ \frac{[hh']}{\sqrt{s s'}}
+ -\frac{[yh][yh']}{s^{3/2}\sqrt{s'}}
+ -\frac{[h y'][y'h']}{\sqrt{s}\,{s'}^{3/2}}\\
+ &+\frac{[y y'][yh][y'h']}{s^{3/2}{s'}^{3/2}} .          \tag{2}
+\end{aligned}
+\]
+This is the normalized inner product of the two RMSNorm derivatives. It follows by differentiating \(y/\sqrt{s}\). In particular, replacing the random value Gram \(V^\top V/m\) by its mean changes the denominators and generally changes the answer.
+
+**Proved — the coordinate law.** For \(a=q,k,v\), draw independent coordinate fields \(G^a_{\cdot j}\sim N(0,\sigma_a^2\widehat C)\) and independent taps \(A^a_{ij}\sim N(0,1/4)\). Use the **same** taps and the same joint Gaussian field wherever the two prefixes read that channel. With zero padding at each sequence start, set
+\[
+ X^a_{sj}=\sum_{i=0}^3 A^a_{ij}G^a_{s-i,j},\qquad
+ U^a_{sj}=\operatorname{SiLU}(X^a_{sj}).
+\]
+Normalize the \(q,k\) rows by \(\max(\delta,\|U^a_s\|)\) and leave \(v_s=U^v_s\). A source derivative at input row \(b\), channel \(j\), gives \(\operatorname{SiLU}'(X^a_{sj}) A^a_{s-b,j}\) when \(b\) is in that window. Above the L2 clamp its next derivative is \((I-\hat u\hat u^\top)/\|u\|\), below it the derivative is \(I/\delta\). Draw the independent Gaussian \(\beta\)-logit field and, for GDN, the decay-logit field with their respective projection covariances. Use the sigmoid and the executed capped `bounded_decay`, including its derivative. This specifies all the inputs to (1)–(2), including when \(\widehat C\) is singular. There is no even-score or uniform-direction premise. [Short convolution](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/shortconv.py:275>) · [Row-law referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/row0.md>)
+
+**Proved — contraction into the stream.** For a projection family \(a\) other than the output gate, let \(p_a\) be its number of source coordinates per head, equal to \(d,m\), or 1 as appropriate. Compute \(h_{rb}^{a}\) by (1) for **one designated source channel**, at field row \(b\). Then its contribution to the linear map on a tangent kernel \(X\) is
+\[
+ {\cal T}_a(X)_{rr'}
+ =\sigma_o^2\, k_g(r,r')\,\sigma_a^2 p_a
+   \sum_{b,b'} X_{bb'}\,
+   \mathbb E\,{\cal J}_\epsilon
+       (y_r,h^a_{rb}; y_{r'},h^a_{r'b'}),                  \tag{3}
+\]
+where \(k_g(r,r')=\mathbb E[\operatorname{sigmoid}(G^g_r)
+\operatorname{sigmoid}(G^g_{r'})]\). The output gate’s own contribution is
+\[
+ \sigma_o^2\sigma_g^2 X_{rr'}\,
+ \mathbb E[\operatorname{sigmoid}'(G^g_r)\operatorname{sigmoid}'(G^g_{r'})]\,
+ \mathbb E\frac{[y_r y_{r'}]}{\sqrt{s_rs_{r'}}}.            \tag{4}
+\]
+Both gate factors are at most two-dimensional Gaussian integrals. The proof contracts the two Jacobians against independent centered tangent fields of covariance \(\sigma_a^2X\). Only equal source channels survive, and exchangeability gives \(p_a\). Independence of the output-gate projection gives (4) and the factor \(k_g\) in (3). The adjoint of their sum is the requested backward map. It requires train–train and held–train entries, including unequal positions. Three diagonal energies cannot substitute for it. [Refereed Jacobian-Gram operator](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/deltakernel-fable.txt:261>)
+
+**Proved — a correction to the radial guard.** For a change of \(\beta\) alone, \(R\) is fixed and \(T\) is invertible. Thus
+\[
+ \dot c=\dot T^\top T^{-\top}c,\qquad
+ \|\dot y\|\le \|V\|\,\|\dot T^\top T^{-\top}\|\,
+                     \|V^\dagger\|\,\|y\|.                 \tag{5}
+\]
+This holds with erasure and even with fixed channelwise decay. For scalar decay, varying the decay also changes each \(R_j\) by a multiple of \(R_j\), giving the same conclusion. A value change has \(\dot y=\dot V V^\dagger y\). More generally, all terms entering solely through \(\dot L\) are radial in this sense. The transverse terms at a zero come from \(\dot R\). A varying channelwise decay can change the direction used in \(q_t^\top\Gamma_{tj}k_j\) and hence can be transverse. Equation (5) strengthens the current primitive rule under its own injectivity and positive-gate hypotheses. Here “radial” means the engine’s \(O(\|y\|)\) bound, not collinearity with \(y\). [Current guard](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/delta_rule.py:446>)
+
+### 2. Why the orders are \(2,3,4\), and what they imply
+
+**Proved — exact diagonal identity.** Put \(r=\|y\|/\sqrt m\), \(H=h/\sqrt m\), and split \(H\) into its parts perpendicular and parallel to \(y\). For one squared derivative, (2) becomes
+\[
+ Z_\epsilon=
+ \frac{\|H_\perp\|^2}{\epsilon+r^2}
+ +\frac{\epsilon^2\|H_\parallel\|^2}{(\epsilon+r^2)^3}.     \tag{6}
+\]
+The order-1 row of P79 has only the second term for a score derivative. Starting at order 2, changes of direction **inside the value span** contribute the first term. Extending the scalar P79 contact kernel coordinate by coordinate would omit the leading logarithm.
+
+**Proved — small-ball theorem for the shipped head.** Fix one prefix with \(\ell=2,3,4\), positive first-row projection variance, independent projection families, and the Engine scales above. The input rows within this prefix may repeat. There is a finite positive constant \(c_\ell\) such that
+\[
+                 \Pr(r<u)\sim c_\ell u^\ell .
+\]
+The statement also has a derivative-weighted version. Its coefficient, given below, is an expectation under the actual coordinate law. No spherical approximation is needed.
+
+**Proved — construction of the coefficient.** Let \(u=U^q_t\), let \(W\) have columns \(U^k_s\), put \(z=W^\top u\), \(n_q=\max(\delta,\|u\|)\), and define \(n_{k_s}\) likewise. Write \(V/\sqrt m=E M^{1/2}\) with \(E^\top E=I\), \(M=V^\top V/m\). For the two shipped limit decays, \(\Gamma_{tj}=\gamma_j I\), so
+\[
+ y/\sqrt m=E x,\qquad
+ x=Pz/n_q,\qquad
+ P=M^{1/2}T^\top\operatorname{diag}(\gamma_j/n_{k_j}).
+\]
+Condition on all nonquery fields, denoted by \(\mathcal F\). For a mark \(F\), define
+\[
+ {\cal C}(F)=
+ \mathbb E\!\left[
+ \frac{f_{z\mid\mathcal F}(0)}{|\det P|}
+ \,\mathbb E[n_q^\ell F\mid z=0,\mathcal F]\right].         \tag{7}
+\]
+The density-weighted conditional expectation in (7) uses its continuous version at zero. Under spatial rescaling \(x\mapsto x/u_0\), the marked measure divided by \(u_0^\ell\) converges locally to Lebesgue measure in \(\mathbb R^\ell\) times this contact measure. In particular \(c_\ell=|B^\ell|{\cal C}(1)\). The factor \(n_q^\ell\) matters even though the query is normalized. The factor \(1/|\det P|\) accounts for poorly conditioned writes and values.
+
+**Proved — justification of regularity at zero.** The following bounds give a way to verify the density premise in (7) for these short prefixes.
+
+1. For one key or value channel, condition on its Gaussian projection path \(g\). The map from the first \(\ell\) taps to the pre-SiLU path is lower triangular with diagonal \(g_0\). The unconditional path density belongs to \(L^p\) whenever \(\ell(1-1/p)<1\). Indeed the conditional Gaussian density has \(L^p\) norm bounded by a constant times \(|g_0|^{-\ell(1-1/p)}\). This argument works for a rank-one projection path.
+2. For the resulting SiLU path \(w\in\mathbb R^\ell\), uniformly in unit \(e\) and real \(b\),
+   \[
+       \Pr(|e^\top w-b|<s)\le C_\nu s^\nu
+       \quad\text{for every }\nu<1/8 .
+   \]
+   To see this, restrict each preactivation to \([-L,L]\), \(L=\tfrac12\log(1/s)\). Slice in a coordinate with \(|e_i|\ge1/\sqrt\ell\). SiLU has one simple quadratic fold. The slice has length \(O(\sqrt s+e^Ls)\), by the quadratic bound at the fold and the derivative bound on the two remaining branches. Hölder with the density in step 1 absorbs the other \(\ell-1\) interval lengths. The discarded tail is smaller than \(s^{1/8}\). Each preactivation is a Gaussian bilinear form whose largest singular scale is at most \(\tfrac12\sqrt\ell\,\sigma_a\), with \(\sigma_a\le1/\sqrt3\) for the stated Engine input. This gives an exponential tail with rate greater than \(1/4\), also after a small inflation of the source variances.
+3. In particular the 64 independent value channels give
+   \(\mathbb E\,\sigma_{\min}(V)^{-(4+\eta)}<\infty\) for some \(\eta>0\). On \(\|V\|\le C\log(1/s)\), cover the unit sphere in \(\mathbb R^\ell\) by a net of mesh \(s/\|V\|_{\rm bound}\). Step 2 gives exponent \(64\nu-(\ell-1)\), up to logarithms, for the probability of \(\sigma_{\min}(V)<s\). This exponent can exceed 4 even at \(\ell=4\). The complement is bounded by the exponential tail with \(C\) chosen large enough.
+4. For the query, put \(h_0=\lfloor64/\ell\rfloor\ge16\), \(p=h_0/(h_0-1)\). A single terminal \(u_j\) has an \(L^p\) density. Before SiLU the variable is a centered Gaussian scale mixture with all finite local \(L^p\) norms by the conditional-density argument. Its density is monotone on the positive half-line and has an exponential tail. Under SiLU the quadratic fold is \(L^p\) for \(p<2\), and the negative-branch inverse Jacobian is integrable to the required power by that tail. Now divide the channels into \(h_0\) blocks of size \(\ell\). Given the keys, the density of a block’s contribution to \(z\) has \(L^p\) norm at most \(\|f_u\|_p^\ell|\det W_{\rm block}|^{-1/h_0}\). This bound is integrable over the keys. Successive distances of independent key vectors from the previous span have the uniform bound in step 2, and \(1/h_0<1/8\). Young’s convolution inequality now gives a bounded continuous density for \(z\) given the keys, with integrable supremum. Any leftover channels simply convolve this density once more.
+5. The same convolution argument works with bounded continuous marks. First use products of marks on disjoint blocks, whose densities have the same \(L^p\) majorants, then approximate continuous marks on compact sets by sums of products. Truncation of the scalar densities in \(L^p\) also shows that the query clamp boundary has zero contact mass. For smooth bounded densities this follows directly on the affine fiber \(W^\top u=0\), whose dimension is at least 60. Changing variables \(z=u_0 P^{-1}\xi\) now gives (7), with \(n_q^\ell\) from the final radial rescaling. To remove compact cutoffs, on a Gaussian source shell of radius \(j\), query norms and first derivatives grow polynomially, inverse sigmoid gates grow at most exponentially in \(j\), and \((\det M)^{-1/2}\) is integrable by step 3. Comparing the source density to a slightly inflated Gaussian supplies an additional \(e^{-c j^2}\). The bounds in steps 2–4 still hold for that Gaussian. This dominates the shell sum also for marks through fourth derivative-weight **moments**, i.e. \(\|H\|^4\). Positivity follows by taking full-rank keys and values and query coordinates in the interior of their support near a regular point of \(W^\top u=0\).
+
+**Proved — mean and sampling variance.** Define
+\[
+ B_*=\frac{|S^{\ell-1}|}{\ell}{\cal C}(\|H\|^2),\qquad
+ A_*=(\ell-1)B_* .
+\]
+At contact \(H\) lies in the value span, since \(c=0\) kills \(\dot Vc\). The angular averages of its radial and tangential energies are therefore \(B_*\) and \(A_*\). For \(B_*>0\) the consequences for (6) are
+
+| Position | Mean Gram \(\mathbb E Z_\epsilon\) | Second moment \(\mathbb E Z_\epsilon^2\) |
+|---|---|---|
+| 1 | \(\frac{A_*}{2}\log(1/\epsilon)+o(\log(1/\epsilon))\) | \(\Theta(\epsilon^{-1})\) |
+| 2 | \(\mathbb E Z_0+\bigl(-\frac{\pi}{2}A_*+\frac{\pi}{16}B_*\bigr)\sqrt\epsilon+o(\sqrt\epsilon)\) | \(\Theta(\epsilon^{-1/2})\) |
+| 3 | \(\mathbb E Z_0-\frac{A_*}{2}\epsilon\log(1/\epsilon)+o(\epsilon\log(1/\epsilon))\) | \(\Theta(\log(1/\epsilon))\) |
+
+**Proved.** These follow by integrating (6) against the contact measure in polar coordinates. For example, at order 3 the tangential difference integrates to \(-\sqrt\epsilon\int_0^\infty(1+s^2)^{-1}ds\) times \(A_*\). The radial term gives \(\sqrt\epsilon\int_0^\infty s^2(1+s^2)^{-3}ds\) times \(B_*\). Squaring (6) gives the last column. An active current-query channel has positive contact energy. On a regular contact fiber its change of the raw dot products is the designated key-channel vector times a nonzero tap and SiLU derivative on an open set. By contrast, (5) and the inverse moment in step 3 give a bounded fourth moment of the normalized derivative for a write-logit, value or scalar-decay source, uniformly in output \(\epsilon\). For these sources a positive universal logarithmic coefficient would be false.
+
+**Proved — scope of the table.** The table concerns a coincident row and a squared transverse derivative. Bilinear entries on that row follow by polarization. For distinct rows (2) is exact, including shared tokens and overlapping convolution windows. Under a locally bounded, derivative-weighted joint density of both contact coordinates and integrable tails, the two order-2 singular factors \(1/r\) and \(1/r'\) are jointly integrable. Perfectly coincident prefixes instead reproduce the first line of the table. These give counterexamples to assigning one \(\log(1/\epsilon)\) coefficient to every position-1 pair. Also, the table gives no error certificate for substituting an asymptotic at \(10^{-6}\). Equations (2)–(4) use that value directly. This proves the short-prefix part of `DELTA_RULE_ROWS` under the stated init and explains the separate mean and variance thresholds in `_tail_guard`. [Assumption](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1666>) · [TP guard](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/norm.py:835>)
+
+### 3. A sampling-free computation and a bounded estimator
+
+**Proved — direct certified quadrature.** For a requested entry let \(n\) be the number of rows in the union of the two prefixes, \(r_C=\operatorname{rank}\widehat C\) there, and \(L\) the number of active taps per channel. After factoring \(\widehat C\), an upper bound on the independent standard-normal dimension of (3) is
+\[
+ D=(2d+m)(r_C+L)+(1+\mathbf1_{\rm GDN})r_C .              \tag{8}
+\]
+The output gate has already been integrated separately. For full-rank single prefixes the GDN bounds are \(772,1158,1544\). For two disjoint length-4 prefixes the bound is \(2320\). These are construction costs, not lower bounds. A node costs
+\[
+ O\!\left((d+m)n(r_C+L)+(d+m)n^2+n^3\right)
+\]
+using dot products and the triangular solves.
+
+**Proved — certification.** For one marked source channel the integrand \(F\) in (3) satisfies a computable bound
+\[
+ |F(g)|\le C(1+\|g\|^2)^3 .
+\]
+Indeed the values grow at most quadratically in the Gaussian source radius, a tap grows at most linearly, the normalized key and query norms are at most one, and the two norm derivatives are bounded by \(\delta^{-1}\) and \(\epsilon^{-1/2}\). Sigmoid and capped-decay first derivatives are bounded. Triangle inequalities in (1), or in the contractive scan, give \(C\) from the stated scales. Truncate to a cube using the Gaussian integral of this polynomial outside the cube. On the cube, enclose the two branches of each clamp on any box that straddles it, evaluate (1)–(2) by interval arithmetic, and weight by certified Gaussian box masses. Refinement terminates to any positive absolute tolerance. The integrand is bounded on the cube and continuous off null clamp level sets. A singular input covariance is handled by (8) before subdivision. A uniform grid with \(M\) panels per coordinate costs \(O(M^D)\) node evaluations. This is a certificate of computability, with a prohibitive direct grid at the demo dimensions.
+
+**Proved — reduction independent of head dimension.** There is a smaller deterministic construction for the short rows.
+
+- For one prefix, the unnormalized key/query statistics required by (1) are the key Gram, the \(\ell\) terminal query–key dot products and the query squared norm. They occupy \(s_\ell=(\ell+1)(\ell+2)/2=6,10,15\) coordinates. For two prefixes, concatenate their statistics, using at most 30 coordinates. There is no need for cross-prefix key dots in the scan. Their **joint law** still uses the correlated prefixes.
+- Each such statistic is a sum of independent one-channel vectors. Its law is the convolution power of the one-channel pushforward law. For a \(q\)- or \(k\)-source derivative keep one tagged channel and use the \((d-1)\)-fold convolution for the rest. The tagged channel supplies the tap, the SiLU slope and the derivative of the raw Gram entries. Differentiating the row norms and (1) then gives both coefficient derivatives. The one-channel source integral has dimension at most \(2(r_C+L)\).
+- The values can also be integrated one channel at a time. For each term of (2) use
+  \[
+  s^{-a}=\Gamma(a)^{-1}\int_0^\infty \lambda^{a-1}
+       e^{-\lambda\epsilon}\prod_{j=1}^m e^{-\lambda y_j^2/m}\,d\lambda .
+  \]
+  Use a second Laplace variable for \(s'\). Conditional on the coefficient rows and their derivatives, expand the at most three bracket factors in the numerator by their channel indices. Equal-index patterns give products of one-value-channel tilted moments and a power of the unmarked transform. A value-source derivative designates one exceptional channel. This costs at most two Laplace dimensions and \(r_C+L\) Gaussian dimensions per value-channel moment, independent of \(m\). The positive factor \(e^{-\epsilon(\lambda+\lambda')}\) supplies the truncation tail with polynomial moment bounds.
+
+**Proved.** For example, on a bounded aggregate lattice with \(M\) bins per coordinate, direct discrete convolution costs at most \(O(d M^{2s})\) for \(s\le30\), plus the single-channel pushforwards, gates, tagged-channel and value integrals. Binning can be enclosed by carrying the possible sum intervals and evaluating the final function over them. The direct Gaussian-box construction gives a fallback certificate without Fourier inversion or a presumed rate of Fourier decay. Neither dimension count requires rotation invariance. A forward Gram evaluated once is insufficient: even with a perpendicular unit tangent, a squared radius of 1 and an equiprobable squared radius of \(1/2\) or \(3/2\) have the same mean and different \(\mathbb E(\epsilon+r^2)^{-1}\). The stipulated Gaussian *source* covariance does suffice, because it specifies the full input law to the nonlinear coordinate computation.
+
+**Proved — one-draw bounded alternative.** Given the exact incoming kernel, one actual head and one marked source channel give an unbiased estimator of an entry. The ordinary draw has unbounded support even at fixed \(\epsilon\). For example, scale one query channel’s taps by \(a\) and its Gaussian projection path by \(1/a\). Its forward values stay fixed while its derivative with respect to the projection grows by \(a\), with positive-probability neighborhoods of each regular configuration. To obtain a literally bounded estimator, draw the whitened source \(g\) with density proportional to \(P(g)\phi_D(g)\), where \(P=(1+\|g\|^2)^3\). Return
+\[
+                    \mathbb E_\phi P\;\frac{F(g)}{P(g)} .
+\]
+Its absolute bound is \(C\mathbb E_\phi P\). The draw costs one uniform direction and one radial draw. The squared radius is a four-component mixture of \(\chi^2_{D+2j}\), with weights proportional to \(\binom3j2^j(D/2)_j\), \(0\le j\le3\). This gives one head evaluation, no inner Monte Carlo and a finite-sample bounded-mean error inequality. The bound can be very loose. There is no distribution-free meaning to a *cheapest* estimator without a precision and cost criterion. In particular, this unbiasedness is for the local Gram given an exact incoming law. Plugging estimated kernels into later normalizers or taking a ratio of estimates does not preserve it. [Fixed-sample obstruction referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/kappaexact.md>)
+
+### 4. What this gives `tok.weight`
+
+**Proved — conditional end-to-end theorem.** Assume the refereed fixed-\(K\) Gaussian backward-field theorem, an untied centered readout, vanishing init logits in the width limit, the odd first-step map, and sufficient uniform integrability to transfer the tangent and second loss derivative to that limit. Compute the forward kernels and compose the full Jacobian-Gram operators, using (3)–(4) for delta heads. Conditional on the batch, let \(\mathcal B_{ac;b}\) denote the limiting coordinate of \(n\,\partial f_{a,c}/\partial x_b^0\), and let \(G_j\) be the limiting coordinate of \(n\,\partial L_T/\partial\mathrm{tok.weight}_j\) for token \(j\). Thus \(G_j\) sums the loss-weighted backward fields over **all** training occurrences of \(j\). Their covariances come from the composed operator and its adjoint. For the effective Adam damping \(\lambda\) in these gradient units, the held-logit tangent is
+\[
+ \dot f_{a,c}
+   =-\eta\sum_b \operatorname{Cov}(\mathcal B_{ac;b},G_{\mathrm{tok}_b})
+                   L_\lambda(\operatorname{Var}G_{\mathrm{tok}_b}),\qquad
+ L_\lambda(q)=
+ \mathbb E_{Z\sim N(0,q)}\frac{\lambda}{(|Z|+\lambda)^2}.    \tag{9}
+\]
+For sign, \(L_0(q)=\sqrt{2/(\pi q)}\) when \(q>0\). An identically zero, unstepped token contributes zero. Equation (9) follows by summing the embedding update over coordinates and applying Gaussian Stein to the **whole token gradient**. In particular, it preserves the correlation between a rare held derivative and the step that the training rows produced.
+
+**Proved.** With held-row weights \(v_a\), held-target law \(\pi_a\), \(p_0=\mathbf1/K\), and \(H_0=\operatorname{diag}p_0-p_0p_0^\top\), the resulting limit is
+\[
+ \kappa_{\rm tok}=
+ \frac{\mathbb E_{\rm batch}\sum_a v_a\,\dot f_a^\top H_0\dot f_a}
+      {\mathbb E_{\rm batch}\sum_a v_a\,(\pi_a-p_0)^\top\dot f_a},             \tag{10}
+\]
+when the denominator is positive. The numerator uses the refereed vanishing of expected network curvature under the stated readout and transfer hypotheses. There is no extra frozen-readout \(K/n\) tangent-energy term to add for the embedding behind the final norm. The final norm **gain** has a different finite-width radial term. Uniform held targets give an immediate counterexample to unconditional computability of a positive ratio: the denominator of (10) is zero. [Embedding Stein formula](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/kappaexact-fable.txt:173>) · [Executed-curvature correction](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/kappaexact.md>)
+
+**Proved — release verdict.**
+
+- **Local mathematical refusal.** Equations (1)–(8) replace the missing positions 1–3 computation for Adam/sign at the actual floor. They also work at position 0 and for mixed pairs involving it. Direct joint integration needs neither a spherical `Angle` law nor `ROW0_BACKGROUND`, `ROW0_REGULAR_JOINT`, or `ROW0_COEFF_ANTICONC` as substitutes for the integrated dependencies. An implementation using the P79/P85 reduced background rule would still owe its corrected hypotheses. For a linear-in-gradient step the engine uses threshold 8, so a change covering only positions 1–3 would leave additional early rows under that guard. [Row-0 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/row0.md>) · [Threshold selection](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/norm.py:848>)
+- **Whole-model computation.** Equations (9)–(10) give a sampling-free specification in principle for finite prefix lengths and a finite discrete batch law, if the joint forward and backward kernels of every block are supplied or integrated. This includes the QK-normalized random-score attention blocks, the remaining delta rows and all required cross-row entries. The readout/gradient-independence and uniform-integrability hypotheses remain. A sign limit additionally needs control of zero-gradient atoms when transferring the realized step. A usable numerical conversion needs a positive denominator separated from its error. An implementation retaining the TP particle stencil also retains its particle-bias and step-expansion assumptions. [TP estimator](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:1>) · [P79 transfer hypotheses](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p79.md>)
+- **Committed arm (d).** Both registered pairs still report the independent readout refusal \(K/N=6.14\). The short-row theorem does not change that export. An integrated fixed-\(K\) readout and a bounded whole-model calculation are still needed to report a hybrid `tok.weight` coefficient. Using its ratio to transfer a tuned learning rate further assumes the matched-group risk rescaling and its persistence during training. No proxy coefficient or conversion factor was numerically evaluated here. [Frozen arm verdicts](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/demos/PROTOCOL.md:284>) · [Conversion premises](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/research/cross_arch_conversion.md>)

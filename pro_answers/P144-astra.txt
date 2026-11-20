@@ -1,0 +1,210 @@
+**Proved.** At \(T=32\), \(d=64\), and QK-norm temperature \(1\), a uniform bound for the unscaled attention kernel is
+\[
+\boxed{\ \|D^2Y\|_{\max,\max\to\max}<2409.\ }
+\]
+It holds over the entire correlation elliptope, including limits at singular repeated-token kernels. It bounds two independently chosen perturbations. At demo initialization the attention branch has curvature below \(2409/9\) in correlation coordinates. The bound closes Theorem P at finite error radius. It is conservative enough that the global first-derivative bound should also be kept in the recursion.
+
+**Proved.** There are two end-to-end certificates. For the population recursion of Theorem P, shared Gaussian draws give a PSD estimate at every layer and an explicit propagated error. For the actual four-head, width-256 proxy, an exact random Gram recursion gives a separate certificate that includes the shared key/value head, finite value and output width, residual cross terms, and the implemented RMS regularization. For example, on one fixed batch of 256 sequences of length 32, **420,354 independent initialization draws suffice for simultaneous final normalized-kernel error \(0.01\) at 95% confidence**, at either depth 4 or depth 8. This is a sufficient integration budget for the *mean* finite-network kernel. A prediction bound for a single new initialization is given below.
+
+**Numerical.** The referee’s \(0.90\)–\(1.86\) values are measurements at \(T=5\) along selected first directions. The reproduced four-layer amplification of about \(2.9\) is a linearization on synthetic tokens. Neither number supplies a uniform finite-radius bound at \(T=32\). The numerical budgets below are evaluations of proved inequalities. I used \(0.01\) and 95% as example accuracy and confidence levels. [Referee report](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/lipschitz.md>)
+
+## 1. A mixed Hessian bound through singular kernels
+
+**Proved — hypotheses and norm.** Let \(C\succeq0\) have diagonal one. Each row has a fixed nonempty mask of at most \(T\) keys. Query and key fields are independent, with \(d\) independent coordinate copies of \(N(0,C)\) in each field. RoPE can be any prescribed orthogonal rotation for each score. For masks extended by zeros, write
+\[
+Y(C)_{rr'}=\mathbb E_C[p_r^\top C p_{r'}].
+\]
+The input norm is the entrywise maximum on symmetric zero-diagonal matrices. The Hessian norm takes the supremum over **both** \(\|U\|_{\max}\le1\) and \(\|V\|_{\max}\le1\), followed by the maximum over output entries. At a boundary point, derivatives mean the continuous extensions from positive-definite correlation matrices. Taylor inequalities there apply along feasible segments.
+
+**Proved — explicit constants.** Put \(n=2T+2\), \(t=|\tau|\), and \(X\sim\chi_d^2\). For QK-norm scores
+\[
+s_{ri}=\tau\sqrt d\,\frac{q_r^\top\Omega_{ri}k_i}{|q_r|\,|k_i|},
+\]
+take \(d>4\), and choose \(2\le p<d/2\). Set
+\[
+m_j=\big[n\,\mathbb E(d/X)^p\big]^{j/p},\qquad
+\mathbb E(d/X)^p=(d/2)^p\frac{\Gamma(d/2-p)}{\Gamma(d/2)}.
+\]
+Then
+\[
+\boxed{H_{\rm QK}
+=18t^2m_1+
+  \left(675t^4+\frac{364t^3}{\sqrt d}+24t^2\right)m_2.} \tag{1}
+\]
+The same bound holds if either length in the score is regularized as \(\sqrt{|x|^2+\eta}\) for fixed \(\eta\ge0\). For plain scores \(s_{ri}=\tau q_r^\top\Omega_{ri}k_i/\sqrt d\), take \(m_j=[n\,\mathbb E(X/d)^p]^{j/p}\), with any \(p\ge2\). In every dimension a bound is
+\[
+\boxed{H_{\rm plain}
+=18t^2m_1+675t^4m_2+\frac{364t^3}{\sqrt d}m_1+24t^2.} \tag{2}
+\]
+Both constants are independent of batch size and of the smallest eigenvalue of \(C\).
+
+**Proved — derivation.** Fix one output pair. Index categories by \(a=(i,j)\) in the product of its two masks. Put \(\ell_a=s_{ri}+s_{r'j}\). The softmax of these logits is exactly \(p_{ri}p_{r'j}\), including when \(r=r'\). For a table \(B\) on the product mask, define
+\[
+f_B(\ell)=\sum_a B_a\,\mathrm{softmax}(\ell)_a.
+\]
+For a covariance direction \(U\), let \(A_U\) act as \(U\otimes I_d\) separately on the query and key fields, and let \(L_U=\tfrac12 A_U:\nabla^2\). Restrict each field to the rows actually read. Twice differentiating the Gaussian expectation gives the exact identity
+\[
+D^2Y(C)[U,V]_{rr'}
+=\mathbb E\!\left[L_U f_V+L_V f_U+L_VL_U f_C\right]. \tag{3}
+\]
+The first two terms come from the explicit value slot. Omitting either changes the Hessian. The covariance differentiation used in the interior is Price’s identity. [Voigtlaender, *A general version of Price’s theorem*](https://arxiv.org/abs/1710.03576)
+
+**Proved — why only score gradients and Hessians are needed.** Write \(g_a=\nabla\ell_a\), \(J_a=\nabla^2\ell_a\), and \(G_U^{ab}=g_a^\top A_Ug_b\). A single score reads one query row and one key row. The query and key covariance blocks are separate, and \(U\) has zero diagonal. Consequently \(L_U\ell_a=0\) and \(L_Ug_a=0\). The product rule gives, with repeated category indices summed,
+\[
+\begin{aligned}
+L_U f &=\tfrac12 f_{ab}G_U^{ab},\\
+L_VL_U f
+&=\tfrac14 f_{abcd}G_U^{ab}G_V^{cd}
+ + f_{abc}(A_Vg_c)^\top J_a(A_Ug_b)
+ +\tfrac12 f_{ab}\operatorname{tr}(J_a A_UJ_b A_V).
+\end{aligned} \tag{4}
+\]
+In particular, differentiating the five-term formula does reintroduce curvature of QK-normalization, but all third and fourth **score** derivatives drop out.
+
+**Proved — constants in (4).** For \(|B_a|\le1\), the sums of absolute entries of the second, third and fourth logit derivatives of \(f_B\) are at most \(3,13,75\). To see this, represent each derivative as the joint cumulant of \(B\) and categorical indicators. Center \(B\). Partitions in which \(B\) is a singleton vanish. In each other partition the sum of absolute moment products over the indicator indices is at most \(\mathbb E|B-\mathbb EB|\le1\). Summing the partition weights \((|\pi|-1)!\) gives the three constants. For a particular value table, each bound can also be multiplied by \(\operatorname{osc}(B)/2\).
+
+**Proved — Gaussian contractions.** In the QK case put \(M=\max_x d/|x|^2\) over the at most \(n\) Gaussian rows involved, \(a=t\sqrt M\), and \(b=tM/\sqrt d\). Each single-score gradient block has norm at most \(a\). Its two pure Hessian blocks have operator norm at most \(2b\), its mixed blocks at most \(b\), and each block has Frobenius norm at most \(\sqrt d\,b\). For the pure-block estimate, the Hessian of \(v^\top x/|x|\), multiplied by \(|x|^2\), has radial/tangential blocks \(0,-v_\perp^\top,-v_\perp,-(v^\top\hat x)I\), with \(|v|\le1\). Regularization follows by taking \(x\mapsto(x,\sqrt\eta)\) and restricting the derivatives to the original coordinates.
+
+For unit input directions this gives
+\[
+|G_U^{ab}|\le6a^2,\qquad
+|(A_Vg_c)^\top J_a(A_Ug_b)|\le28a^2b,\qquad
+|\operatorname{tr}(J_aA_UJ_bA_V)|\le16d b^2.
+\]
+Indeed, at either participating query row \(A_Ug\) receives at most one other query contribution, of norm \(a\). At a key row it receives at most \(2a\). This gives \(2+4=6\) for the first bound. Summing the two scores’ pure and mixed Hessian contributions gives \(4+16+4+4=28\) for the second. For the trace, each of the four ordered field types has total Frobenius norm at most \(2\sqrt d\,b\), and only matching types can contract. Inserting these bounds into (3)–(4) gives
+\[
+18\,\mathbb E a^2+675\,\mathbb E a^4
+ +364\,\mathbb E(a^2b)+24d\,\mathbb E b^2.
+\]
+Finally \(\mathbb E M^j\le m_j\) by \(\max z_i^p\le\sum z_i^p\). This step works for arbitrarily correlated keys. For plain scores use \(M=\max_x |x|^2/d\), \(a=t\sqrt M\), and \(b=t/\sqrt d\), which proves (2).
+
+**Proved — boundary and pre-norm stream.** Apply (3) first to regularized scores and positive-definite covariances. Approximate a singular \(C\) by \((1-u)C+uI\). Gaussian square-root coupling gives convergence of all rows, whose individual lengths are nonzero almost surely. For QK-norm, \(d>4\) gives a moment of \(M\) strictly above order two, uniformly in this approximation. Thus (3) is uniformly integrable and extends continuously, as does Taylor’s integral formula along correlation segments. For the stream map \(S\mapsto S+Y(N(S))/9\), where \(N(S)_{ij}=S_{ij}/\sqrt{S_{ii}S_{jj}}\) and \(\min_i S_{ii}\ge s>0\), direct differentiation gives
+\[
+\|DN\|\le 2/s,\qquad \|D^2N\|\le4/s^2,\qquad
+\left\|D^2\big[S+Y(N(S))/9\big]\right\|
+ \le \frac{4(H+\Lambda)}{9s^2},
+\]
+where \(\Lambda\) bounds \(\|DY\|\). This distinguishes the stream-coordinate Hessian from the correlation-coordinate Hessian measured by the referee.
+
+**Numerical — evaluation of proved bounds.** For \(T=32,d=64,p=14,t=1\), \(m_1<1.787\), \(m_2<3.192\), and (1) evaluates to \(2408.02\) rounded upward. The refereed Corollary G, with the correlated-key maximum bounded by the same moment argument, gives
+\[
+\Lambda\le 1+3m_1+64/62<7.392.
+\]
+These constants justify a global fallback. They do not justify extrapolating a measured Hessian of order one to the full demo. [Theorem A and Corollary G](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/lipschitz-fable.txt>)
+
+## 2. The PSD recursion and its finite-radius certificate
+
+**Proved — Gram estimator.** Start from the token Gram \(S^0_{ij}=\mathbf1_{\mathrm{token}_i=\mathrm{token}_j}\). At the computed correlation \(\widehat C=N(\widehat S)\), draw \(V\) independent *joint* query/key fields across all rows and construct their masked attention matrices \(P_v\). Use
+\[
+\widehat Y=\frac1V\sum_{v=1}^V P_v\widehat C P_v^\top,\qquad
+\widehat S^+=\widehat S+\widehat Y/9. \tag{5}
+\]
+Every summand is a Gram matrix, also when \(\widehat C\) is singular. Its entries lie in \([-1,1]\). If \(P=N_{\rm rows}(N_{\rm rows}+1)/2\) and there are \(L\) attention layers, a simultaneous unscaled per-layer error, with failure probability at most \(\alpha\), is
+\[
+u_V=\sqrt{\frac{2}{V}\log\frac{2PL}{\alpha}}. \tag{6}
+\]
+Condition on the computed state before each layer and apply Hoeffding, then take a union bound. No independence of matrix entries is required. When the computed input is entrywise nonnegative the summand range is \([0,1]\), and \(u_V\) can be halved. [Hoeffding, *Probability inequalities for sums of bounded random variables*](https://doi.org/10.1080/01621459.1963.10500830)
+
+**Proved — a correction concerning Theorem D.** The exact, consistently assembled chaos truncation \(Y^{(1)}+Y^{(3)}\) **is PSD**. Realize every row output \(F_r\) in the Gaussian space of the same global head draw. If \(\Pi\) projects onto its first and third Wiener chaoses, the truncated entry is \(\langle\Pi F_r,\Pi F_{r'}\rangle_{L^2}\). Row-specific masks, RoPE and singular row marginals preserve this identity. The omitted kernel is itself PSD. Adding its diagonal \(\operatorname{diag}(\|(I-\Pi)F_r\|_2^2)\) gives a PSD approximation with exact diagonal and the original off-diagonal remainder bound. The referee’s PSD concern applies to inconsistent numerical entries. For a counterexample, start with the \(3\times3\) all-ones Gram and change just one symmetric off-diagonal pair to \(1-\epsilon\). Every entry remains in \([-1,1]\) for \(0<\epsilon<1\), but the determinant is \(-\epsilon^2\). [Theorem D](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/attnkernel-fable.txt>)
+
+**Proved — repair for an existing entrywise estimator.** If \(|B_{ij}-Y_{ij}|\le e_{ij}\) simultaneously, choose any symmetric PSD matrix \(Q\) in that interval box. The true \(Y\) witnesses feasibility on the coverage event. Then \(|Q_{ij}-Y_{ij}|\le e_{ij}+|Q_{ij}-B_{ij}|\le2e_{ij}\). This works with a Theorem D–RoPE remainder and its coefficient integration errors. Formula (5) avoids the feasibility solve and the repair penalty.
+
+**Proved — SwiGLU.** Write \(f(z)=\operatorname{silu}(z/\sqrt3)\), and let \(Z,Z'\) be standard normals of correlation \(\rho\). The demo branch is
+\[
+\kappa(\rho)=\frac{\rho}{9}\mathbb E[f(Z)f(Z')].
+\]
+Its Hermite expansion has nonnegative power coefficients, so \(\kappa[C]\) is PSD by the Schur product theorem, and \(\sup_{[-1,1]}|\kappa'|\le\kappa'(1)\). A convenient rigorous slope is
+\[
+K=\frac{31}{1296},\qquad
+\kappa'(1)=\frac{\mathbb E f^2+\mathbb E(f')^2}{9}\le K.
+\]
+Indeed, with \(x=Z/\sqrt3\), write \(\operatorname{silu}(x)=x/2+(x/2)\tanh(x/2)\). Parity and \(|\tanh u|\le |u|\) give \(\mathbb E f^2\le5/48\). The odd part of \(\operatorname{silu}'(x)\) is bounded by \(|x|/2\), giving \(\mathbb E(f')^2\le1/9\). For numerical evaluation one can retain nonnegative certified lower bounds on the coefficients through degree \(J\). The exact coefficient tail is at most \(K/(J+1)\), to which one adds the retained coefficients’ integration errors. Thus SwiGLU also admits a PSD numerical implementation. Its diagonal is the one-dimensional integral \(\kappa(1)\), approximately \(0.0111\).
+
+**Proved — Theorem P at finite radius.** Let \(e_{ij}\) bound the current stream errors, and \(b_{ij}\) bound the resulting correlation errors using Theorem P’s normalization formula. An alternative valid even for large radii, when both stream diagonals are bounded below by \(s_*>0\), is
+\[
+b_{ii}=0,\qquad
+b_{ij}=\min\!\left(2,\frac{e_{ij}+(e_{ii}+e_{jj})/2}{s_*}\right).
+\]
+This follows by integrating \(DN\) on the stream segment. Take the smaller valid bound entrywise. With (5), PSD branch additions and exact initial diagonal one give \(s_*=1\) throughout.
+
+For output pair \(r,r'\), let \(b_*\) be the largest \(b_{ij}\) among the rows this pair reads. Let \(\lambda_{rr'}\) be a certified row norm of \(DY\) **at the computed correlation only**. Then the attention update is
+\[
+\boxed{\quad
+e^+_{rr'}=e_{rr'}+\frac{1}{9}
+ \left[u_{rr'}+
+ \min\!\left\{\Lambda b_*,\
+      \lambda_{rr'}b_*+\tfrac12 H b_*^2\right\}\right].
+\quad} \tag{7}
+\]
+One can replace \(\lambda_{rr'}b_*\) by a certified entrywise Jacobian applied to \(b\). Here \(u_{rr'}\) is the unscaled integration or closure error at \(\widehat C\). For SwiGLU use \(e^+_{ij}=e_{ij}+K b_{ij}+u^{\rm mlp}_{ij}\), with zero branch propagation error on the diagonal. Normalize once more after the last block. Taylor’s integral remainder on the PSD correlation segment proves (7) by induction. The factor \(1/2\) is gained by integrating the derivative variation. This discharges the former whole-segment hypothesis **(loc)**.
+
+**Proved — certifying the local derivative statistic.** The optional local term in (7) can be used without assuming that a Monte Carlo Jacobian is exact. For QK-norm the nonnegative per-draw pair statistic \(S\) of Corollary B is bounded by \(1+4t^2M\), by its Cauchy–Schwarz form. Clip it at \(c=1+4t^2z\). For \(v\) draws, \(z>0\), and \(1<p<d/2\), a one-sided upper bound on \(\mathbb ES\) with failure probability \(\beta\) is
+\[
+\frac1v\sum_{i=1}^v\min(S_i,c)
++c\sqrt{\frac{\log(1/\beta)}{2v}}
++\frac{4t^2 n\,\mathbb E(d/X)^p}{(p-1)z^{p-1}}.
+\]
+The last term is the integral of the union–Markov tail of \(M\). Allocate \(\beta\) across pairs and layers. Taking just the \(\Lambda b_*\) term in (7) removes this integration cost entirely.
+
+**Proved — stream RMS epsilon.** The unit-diagonal population formulas above use \(N(S)\). If the intended population stream uses \(S_{ii}+\epsilon_s\), while head RMS epsilon is held fixed in the score map, there is also an explicit implementation-error allowance. Put \(a=\sqrt{s_*/(s_*+\epsilon_s)}\). Relative to unit stream normalization, each row is multiplied by a factor in \([a,1]\). In QK-norm this changes each normalized query or key length by a relative factor in \([a,1]\), hence each logit by at most \(2t\sqrt d(1-a)\). Softmax is \(1\)-Lipschitz from logit max norm to probability \(\ell^1\), since its directional derivative has norm \(\mathbb E_p|h-\mathbb E_ph|\le\|h\|_\infty\). Thus one may add \(1-a^2+4t\sqrt d(1-a)\) to the **unscaled** attention error in (7). For SwiGLU an allowance is \([1-a^2+4(1-a)]/27\), by coupling the same Gaussian inputs and using \(|\operatorname{silu}'|\le2\). Final normalization costs at most another \(1-a^2\). The finite-network construction below uses the specified epsilons directly.
+
+**Numerical — conservative population certificate and cost.** With exact SwiGLU, unit stream normalization, zero initial error and equal unscaled attention errors \(u\), set \(g=(1+2\Lambda/9)(1+2K)\). The scalar version of (7) gives final normalized error at most
+\[
+\frac{2(1+2K)}9\,\frac{g^L-1}{g-1}\,u .
+\]
+Using the moment bounds above gives **\(7.61u\) at four layers and \(455u\) at eight**, rounded upward. These are working finite-error bounds before using tokens, exact diagonals or local statistics. For (5), with \(N=BT\), a dense implementation costs \(O(N^3+V[N^2d+NTd+N^2T])\) per attention layer and \(O(N^2+Nd+NT)\) working memory. This includes a covariance factorization, joint Gaussian draws and the two masked matrix products. A full \(N^4\) Jacobian is unnecessary. The supplied first-order multipliers \(0.56\) and \(0.98\) for four-layer error injection remain useful numerical comparisons. Promoting either to a coverage guarantee requires certified local inputs to (7).
+
+## 3. Four physical heads at the proxy
+
+**Proved — counterexample to independent-head averaging.** The proxy has four queries sharing **one** key/value head. Consider two distinct tokens with \(C=I\), the second causal row, unit-vector QK-norm and \(t>0\). After integrating values, one query’s diagonal contribution is \(Z=p^2+(1-p)^2\). Conditional on the keys, its mean is strictly increasing in
+\(\|\Omega_1\hat k_1-\Omega_2\hat k_2\|\). Indeed \(p=\operatorname{sigmoid}(D)\), where \(D\) is this length times a nonzero constant times a spherical coordinate, and \(Z=(1+\tanh^2(D/2))/2\). The length is random. For \(h\) queries sharing the keys,
+\[
+\operatorname{Var}(\bar Z_h)
+=\operatorname{Var}(\mathbb E[Z\mid K])
+ +h^{-1}\mathbb E\operatorname{Var}(Z\mid K).
+\]
+The first term is strictly positive even as \(h\) grows. For independent KV groups the independent averaging unit is the **group**. A single head still has the correct marginal for the one-block expectation. Passing that expectation through the next nonlinear normalization discards information about the realized Gram. [Demo attention implementation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:31>)
+
+**Proved — exact finite-width Gram transition.** Assume the proxy’s fresh independent Gaussian linear weights with variance \(1/(3\,\mathrm{fan\_in})\), Gaussian token embeddings shared by equal token IDs, unit initial RMS gains, and the given masks and rotations. Take \(w=256\), head dimension \(64\), and SwiGLU width \(m=11w/4=704\). Work in real arithmetic with the model’s RMS epsilons. Given a stream factor \(X\) with \(G=XX^\top/w\), perform the following transition.
+
+1. RMS-normalize \(X\) as in the model. Draw four query projections and one shared key/value pair, with the key and value projections independent of each other. Apply head normalization, RoPE and causal softmax. Form \(U=\operatorname{concat}_{h=1}^4(P_hV_{\rm shared})\).
+2. Conditional on \(U\), draw the \(w\) output columns of \(E\) independently from \(N(0,UU^\top/(3w))\). Replace \(X\) by \(X+E\) and retain its Gram.
+3. RMS-normalize this new \(X\). Form the \(m\) hidden features \(F=\operatorname{silu}(ZW_1^\top)\odot ZW_3^\top\) using independent fresh projections. Draw the output columns independently from \(N(0,FF^\top/(3m))\) and again add them to \(X\).
+
+Each conditional draw can equivalently use its rectangular factor and fresh Gaussian weights. Conditional Gaussian projection proves equality in law with the dense initialization, layer by layer. Any two width-\(w\) factors of the same Gram differ by a right orthogonal transformation, under which the transition law of the next Gram is invariant. So this is a Markov recursion on PSD matrices of rank at most \(w\). In particular it retains \(XE^\top+EX^\top\) on each realization. Those terms have conditional mean zero but can affect every later normalized block. [Dense residual block](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:151>) · [Initialization plan](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/frontend.py:905>)
+
+**Proved — end-to-end mean certificate.** For independent complete transitions \(j=1,\ldots,R\), let \(Z_j^L\) be the final RMS-normalized stream and return
+\[
+\widehat C_{\rm fin}^L=\frac1R\sum_j Z_j^L(Z_j^L)^\top/w .
+\]
+It is PSD. Every entry of every summand belongs to \([-1,1]\). For a fixed input batch,
+\[
+\Pr\!\left[
+ \|\widehat C_{\rm fin}^L-\mathbb E C_{\rm fin}^L\|_{\max}>u
+ \right]\le 2P e^{-Ru^2/2}. \tag{8}
+\]
+For all normalized stages simultaneously, replace \(P\) by \((2L+1)P\). Depth affects the work per draw. It adds no product of Lipschitz constants to (8), because the integration variable is the whole finite-network initialization. To certify the discrepancy between the physical mean and the population recursion, take the observed distance between their two PSD centers and add their certified radii, with a split failure budget.
+
+**Proved — single-initialization certificate.** A mean error bar cannot be assigned to a particular seed. Even two different tokens in separate one-position sequences can have embedding directions arbitrarily close to parallel or antiparallel with positive probability. All residual weights can simultaneously lie near zero with positive probability. Thus the final correlation has support arbitrarily close to both endpoints, and no deterministic center gives a uniform radius below one for that entry. A stronger probabilistic replacement is available. Fix any independently constructed center, including the population center from (7). On \(m_0\) fresh finite-network draws compute the maximum entrywise distance to it, and report the largest of those distances. With confidence \(1-\gamma\), this radius covers at least \(1-\beta\) of new initializations whenever \((1-\beta)^{m_0}\le\gamma\). This follows from the probability that all draws miss the upper \(\beta\)-tail. **59 draws suffice for 95% coverage at 95% confidence.** The radius is data-dependent and can cover all layers by maximizing over layers in each draw.
+
+**Proved — unnormalized streams, if consumed.** An error bar for \(\mathbb E G^L\) is available too. Under the same initialization law every entry has variance at most
+\[
+M_L=(1+2/w)\,[1+L(27^{-1/4}+81^{-1/4})]^4 .
+\]
+For a normalized input, an attention mixed-value coordinate conditional on its weights \(P_h\) and the input has fourth moment at most \(1/3\). A SwiGLU hidden coordinate has fourth moment at most \(1/9\), using \(|\operatorname{silu}(x)|\le|x|\). The fresh output projections therefore bound the fourth moments of the respective branch row norms divided by \(\sqrt w\) by \((1+2/w)/27\) and \((1+2/w)/81\). Minkowski over residual additions, then Cauchy–Schwarz on a Gram entry, gives \(M_L\). For example, groups of \(\lceil4M_L/u^2\rceil\) independent paths have per-entry mean error exceeding \(u\) with probability at most \(1/4\). Taking entrywise medians over \(\lceil8\log(P/\alpha)\rceil\) groups gives simultaneous error \(u\) with confidence \(1-\alpha\). The PSD box repair above gives a Gram center of radius at most \(2u\). This also covers a consumer that specifically wants \(N(\mathbb E G^L)\), a different quantity from \(\mathbb E N(G^L)\).
+
+**Numerical — demo cost.** For final normalized error \(0.01\) and 95% simultaneous confidence, (8) gives the following sufficient whole-network draw counts. Each row is for one specified depth.
+
+| Sequences at \(T=32\) | Token rows | Independent draws |
+|---:|---:|---:|
+| 2, the referee’s comparison | 64 | 226,581 |
+| 256, one demo trace batch | 8,192 | 420,354 |
+| 512, if two batches are joined | 16,384 | 448,079 |
+
+**Proved — work and interpretation.** Using rectangular factors, the finite certificate costs
+\[
+O\!\left(RL[Nw^2+Nwm+NTw]+RN^2w\right)
+\]
+for one final full Gram. Streaming the draws takes \(O(N^2+N[m+w+4T]+wm+w^2)\) working memory. At \(N=8192\) one full double-precision Gram alone is 512 MiB. Thus (8) supplies a finite, input-independent accuracy budget, but a stringent uniform tolerance across an entire batch is expensive. The 59-draw prediction certificate answers the less costly question of how far one new seed may fall from a given center. The repository registers depth 4 and trace length 32. Depth 8 here is the requested extension of the same dense architecture. [Demo plan](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/demos/plan.py:38>) · [Trace length](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/demos/predictions.py:44>)
+
+**Proved — engine and Lean scope.** Equations (1), (5), and (7) respectively supply the missing **(loc)** modulus, the PSD invariant, and the finite-radius error for the proposed dense forward-kernel computation. Equation (8) replaces the infinite-head hypothesis **(H)** for the finite-proxy *forward initialization mean* by integration over its exact grouped-head law. The analytic population kernel and this finite target can now be compared with a certified error on each side. The existing Lean residual-product and stack-recurrence results provide the algebraic propagation targets. The Gaussian Hessian estimate and PSD estimator are mathematical results here, without a new Lean verification or a change to shipped output. The backward transport, hybrid delta blocks and the readout particle bias in `tp.kappa` remain separate inputs to an arm-(d) ratio. [Lean residual product](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Lipschitz.lean:416>) · [Lean stack recurrence](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Lipschitz.lean:497>) · [Shipped readout-bias check](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:413>)

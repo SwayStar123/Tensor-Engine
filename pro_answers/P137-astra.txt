@@ -1,0 +1,283 @@
+**Proved.** HS1 holds for the one-step linear Gaussian stack, with a constant uniform in both width and depth. For the shipped pre-norm ReLU stack, **HS1 is false**. It fails at width one, depth two, after one genuine gradient step, for both SGD and Adam with positive matched \(\epsilon\). The failure occurs inside the operator-norm event and for the exact hidden vector used by `PNHalf0.hdepth`.
+
+**Proved.** The additive conclusion survives. At \(\alpha=\tfrac12\), write \(P_l=\texttt{M.db N ω l 2}\), \(c=c_0/\sqrt L\), and \(|z|_d^2=\|z\|_2^2/d\). Under the independent Gaussian initialization and rate hypotheses below, the following bound holds with \(C\) independent of \(n,m,L\), including \(L\gg n\):
+\[
+\boxed{\quad
+ \mathbb E\!\left[1_E\max_{j\le L}
+       \left|c\sum_{l<j}P_l\right|_n^2\right]\le C .
+ \quad} \tag{1}
+\]
+For Adam this holds for **every fixed number of steps**, for arbitrary measurable gradient histories satisfying the shipped step bounds, and even with \(E=\Omega\). For SGD it holds untruncated at one step for a polynomially bounded loss slope. At two steps I prove (1) on the shipped event for the single-input, scalar Gaussian readout and the squared loss with nonzero target used in the numerical experiment. The two-step SGD proof has an additional argument because its second gradient has no deterministic size bound.
+
+**Proved.** Equation (1) supplies the additive Lean field with \(\kappa=0\) and \(R=C/c^2\). It bounds the maximum *inside* the expectation. It does not give a bound on the ratio with \(R=0\). The distinctions between these statements matter here.
+
+## 1. The linear stack closes at first order
+
+**Proved — hypotheses.** Take independent \(u,v\sim N(0,I_n)\), \(W_l\) with independent \(N(0,1/n)\) entries, \(F_l=I+cW_l\), \(x_0=u\), \(x_{l+1}=F_lx_l\), and \(f=v^\top x_L/n\). Let \(\chi=\ell'(f)\), where \(\ell'\) is locally absolutely continuous and \(\ell',\ell''\) are polynomially bounded, with the latter bound required almost everywhere. Use the matched SGD rates of `hdepthT-fable.txt`, \(\omega=a/(cL)\) for the block update in normalized outer-product units, and \(a_E\) for the embedding. Put
+\[
+ J_{s,t}=F_{t-1}\cdots F_s,\qquad g_l=J_{l,L}^{\top}v .
+\]
+For the first-order stream change specified in the question,
+\[
+ \begin{split}
+ \Theta_0&=a_E I,\\
+ \Theta_{l+1}&=F_l\Theta_lF_l^\top+(a/L)|x_l|_n^2 I,\\
+ ss_l&=-\chi\Theta_l g_l .                                      \tag{2}
+ \end{split}
+\]
+Indeed \(g_l=F_l^\top g_{l+1}\), and the new block's own write is
+\(-(a/L)\chi |x_l|_n^2g_{l+1}\). This proves (2) by induction. The Markov state for this recursion includes \(x_l\).
+
+**Proved — product estimate.** For each fixed \(b<\infty\),
+\[
+       \sup_{n,L,s\le t}\big\|\|J_{s,t}\|_{\rm op}\big\|_{L^b}<\infty .
+                                                                    \tag{3}
+\]
+The following Gaussian estimate gives the width uniformity. For \(p\ge2\), deterministic \(z\), and centered Gaussian \(G\) of covariance \(\Sigma\),
+\[
+ \big(\mathbb E\|z+G\|_2^p\big)^{2/p}
+ \le \|z\|_2^2+\operatorname{tr}\Sigma+(p-2)\|\Sigma\|_{\rm op}.
+                                                                    \tag{4}
+\]
+To see this, differentiate \(\mathbb E\|z+\sqrt tG\|^p\) in \(t\), insert the Hessian of \(\|\cdot\|^p\), and apply Hölder before integrating the derivative of the \(2/p\) power. For a fixed starting vector in (3), conditional application of (4) gives a factor \(1+c^2(1+(p-2)/n)\) in the squared \(L^p\) norm per layer. Choose \(p\ge\max(2,n,b)\) with \(p/n\) bounded in terms of \(b\). A \(1/2\)-net of the unit sphere costs at most \(2\cdot 5^{n/p}\) in \(L^p\). The product of the layer factors is bounded because \(Lc^2=c_0^2\). This proves (3), without an independence assumption on a vector to which the finished product will subsequently be applied.
+
+**Proved — HS1.** Mark a layer \(r\), perturb \(W_r\) by an independent matrix \(H\) with entries \(N(0,1/n)\), and denote the directional derivative by a dot. There is just one insertion in any interval product:
+\[
+ \dot J_{s,t}=\mathbf1_{s\le r<t}\,cJ_{r+1,t}H J_{s,r}.
+\]
+Thus its operator norm is \(O_{L^b}(c)\) at every fixed moment order, by (3) and Hölder. Here and below the constants in this notation are uniform in all indices, widths and depths. Expand the NTK as
+\[
+ \Theta_l=a_EJ_{0,l}J_{0,l}^{\top}
+       +\frac aL\sum_{s<l}|x_s|_n^2J_{s+1,l}J_{s+1,l}^{\top}.
+\]
+The summands have total deterministic weight at most \(a\). Consequently \(\Theta_l\) is \(O_{L^b}(1)\) in operator norm and \(\dot\Theta_l\) is \(O_{L^b}(c)\). The same argument gives \(|\dot g_l|_n,|\dot x_l|_n,|\dot f|=O_{L^b}(c)\). The loss hypothesis gives \(\dot\chi=O_{L^b}(c)\). Differentiating (2) now gives
+\[
+ \sup_{l,r}\mathbb E|\dot {ss}_l|_n^2\le Cc^2,\qquad
+ \mathbb E_H|\dot {ss}_l|_n^2=\frac1{n^2}\|\nabla_{W_r}ss_l\|_F^2 .
+\]
+In the one-matrix stack the input to the last init matrix is \(v_l=ss_l\). This is exactly the referee's HS1 normalization, even with \(c\) in place of \(c+\omega\). Only finitely many moment orders are used for a loss of given polynomial growth. No derivative of the marked process ever appears on the right.
+
+**Proved — two linear matrices.** The argument also covers \(F_l=I+cB_lA_l\) with square independent Gaussian matrices at variance \(1/n\). Condition first on \(A_l z\) in (4), then use Minkowski and the Gaussian moment of \(A_lz\). The squared \(L^p\) factor per layer is at most \(1+c^2(1+(p-2)/n)^2\). The two source terms in the NTK are
+\[
+ \frac{a_B}{L}|A_lx_l|_n^2 I
+       +\frac{a_A}{L}|x_l|_n^2 B_lB_l^\top .
+\]
+Marking \(B_r\) gives the insertion \(cH A_r\). Differentiating the own-layer source also gives a term of order \(1/L\). The preceding expansion therefore gives HS1 for \(v_l=A_lss_l\). This is the NTK, or first-order-in-step, statement. If the linear channel convention retains the term \(c\,\Delta B_l\Delta A_lx_l\), it must also be propagated. Its size per layer is \(O_{L^b}(c\omega^2)\). At an unmarked layer its derivative has an additional factor \(c\), and the directly marked layer costs \(O_{L^b}(c\omega^2)\) once. Summing the propagated terms using (3) preserves the same HS1 bound.
+
+**Proved — loss regularity matters already in the linear model.** A general \(C^1\) loss, as allowed in the *width-limit* statement, is insufficient for finite-width HS1. For example, take \(n=L=1\), \(a_E>0\), and \(\ell'(f)=1+|f-1|^{1/2}\). On a positive-measure family of slices in the init weight, \(f\) crosses 1 transversely and \(g_0\ne0\) at the crossing. The squared derivative of \(-a_E\ell'(f)g_0\) has a nonintegrable \(1/|f-1|\) singularity. The polynomial weak-derivative hypothesis above is one sufficient replacement and includes the squared loss.
+
+## 2. A two-block counterexample for the shipped ReLU observable
+
+**Proved.** Take \(n=m=1,\ L=2,\ \epsilon_N=1,\ c=1/\sqrt2\), input 1, a trained embedding \(u\), and write \(N(x)=x/\sqrt{1+x^2}\). Use the shipped final normalization, scalar readout \(w>0\), and loss \((f-1)^2/2\). Fix \(u,A_0,A_1,B_1\) in small neighborhoods of 1 and vary \(b=B_0\). Then
+\[
+ x_1=u+cbA_0N(u),\qquad b_*=-\frac{u}{cA_0N(u)} .
+\]
+At \(b_*\), \(x_1=x_2=f=0\). The first block's stream Jacobian there is
+\[
+  1+cb_*A_0N'(u)=1-\frac{uN'(u)}{N(u)}
+                 =\frac{u^2}{1+u^2}>0 .
+\]
+The second block's Jacobian has left and right limits \(1\) and \(1+cB_1A_1N'(0)\). The terminal loss derivative with respect to \(x_2\) has the same nonzero limit \(-wN'(0)\) from both sides. Hence the **embedding gradient has a nonzero jump as a function of \(B_0\)**.
+
+**Proved.** At the first step, \(G_A=0\) and \(ss_0\) is exactly the embedding step. Both SGD and positive-\(\epsilon\) first-step Adam preserve the jump. For Adam this follows from strict monotonicity of \(s\mapsto s/(|s|+\epsilon)\). Both limiting embedding steps point in the positive direction for the choices above. The exact Lean hidden vector at block zero is therefore
+\[
+ v_0=\operatorname{ReLU}\!\big(A_0N(u+ss_0)\big)
+               -\operatorname{ReLU}\!\big(A_0N(u)\big).
+\]
+It too has unequal one-sided limits. At the center of the example \(b_*=-2\), strictly inside `GaussEv`. All the other coordinates can range over open sets strictly inside their events. The choice of derivative assigned to ReLU at zero has no effect. [Channel definitions in Net.lean](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/Net.lean:34>)
+
+**Proved.** On a compact subinterval of this slice the Gaussian density is bounded above and below. A one-dimensional function with an \(L^2\) weak derivative has an absolutely continuous representative. The two traces exclude such a representative, on a positive-measure set of the other coordinates. Equivalently, a translation of size \(h\) has squared \(L^2\) difference at least \(C|h|\) locally. Thus \(v_0\notin\mathbb D^{1,2}_{B_0}\), even locally inside \(E\). Computing the classical derivative on each activation region loses the surface term. The referee's Skorokhod implication requires the weak derivative. [Malliavin–Sobolev characterization](https://arxiv.org/abs/1501.01777) · [Referee’s HS1 reduction](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/crossgram.md>)
+
+## 3. A direct prefix theorem for anticipating histories
+
+**Proved — hypotheses and notation.** Let \(n,m\ge1\) have aspect ratio bounded above and below. Use mutually independent \(A_l\in\mathbb R^{m\times n}\), \(B_l\in\mathbb R^{n\times m}\) with entry variances \(1/n,1/m\), respectively. Bounded deterministic multipliers can be absorbed into them. Use fixed norm gain, \(\epsilon_N\) bounded below by a positive constant, and globally Lipschitz \(\phi\), with fixed \(\phi(0)\). For operators between different widths use the norms induced by \(|\cdot|_d\). Define the initial maps
+\[
+ F_l(y)=y+cB_l\phi(A_lN(y)),\qquad
+ F_{s,t}=F_{t-1}\circ\cdots\circ F_s,\qquad D_{s,t}=F_{s,t}-\mathrm{id}.
+\]
+The following estimate is the reason anticipation is manageable. It concerns the random maps before inserting any training history.
+
+**Proved — random flow estimate.** Consider any path, possibly chosen using all the matrices, satisfying
+\[
+ y_{l+1}=F_l(y_l)+e_l,\qquad
+ H=\left(\frac1L\sum_{l<L}(L|e_l|_n)^8\right)^{1/8}.
+\]
+There is a random \(K\), depending only on the initial maps, with uniformly bounded moments of every fixed order, and a deterministic polynomial bound
+\[
+             \max_{j\le L}|y_j|_n
+                 \le C(1+K+H+|y_0|_n)^C .                         \tag{5}
+\]
+In particular the estimate can be used on an event without conditioning the Gaussian matrices on the event.
+
+**Proved — moment estimate for deterministic starting points.** Write \(h=(t-s)/L\). For \(p\ge2\) with \(p/n,p/m\) bounded,
+\[
+ \begin{split}
+ \||D_{s,t}(x)|_n\|_p&\le C\sqrt h,\\
+ \||D_{s,t}(x)-D_{s,t}(y)|_n\|_p
+                &\le C\sqrt h\,\min(1,|x-y|_n).                    \tag{6}
+ \end{split}
+\]
+In fact, if \(Z,b\) are known before sampling \(B_l\), (4) and Minkowski give
+\[
+ \||Z+cB_lb|_n\|_p^2
+ \le \||Z|_n\|_p^2+c^2(1+(p-2)/n)\||b|_m\|_p^2.
+\]
+The normalized hidden vector has bounded moments since \(|N(x)|_n\le1\). Its difference along two adapted trajectories has \(L^p\) norm at most \(C\) times their \(L^p\) distance, by conditioning first on the inputs to \(A_l\). Iteration gives an \(e^{CLc^2}\) bound for that distance relative to its starting value. Apply the displayed inequality again to the accumulated *difference of displacements*, which starts at zero. Summing \(c^2\) over the interval gives (6).
+
+**Proved — simultaneous spatial estimate.** Pad with identity steps to the next power of two and use its normalized time grid. This changes constants by at most fixed factors. Take
+\(\alpha=3/4,\ \beta=3/8,\ \delta=1/16\). Simultaneously on all dyadic intervals \(I\) of length \(h\), one has
+\[
+ \begin{split}
+ |D_I(x)|_n&\le K h^\beta(1+|x|_n)^\delta,\\
+ |D_I(x)-D_I(y)|_n
+   &\le K h^\beta(1+|x|_n+|y|_n)^\delta |x-y|_n^\alpha .          \tag{7}
+ \end{split}
+\]
+Here are the counting details needed for width uniformity. On a ball of radius \(R\ge1\) in the normalized norm, a mesh of spacing \(d\le1\) has at most \((CR/d)^n\) points. Bound neighboring pairs on successive meshes using even the square of that count. After division by the right side of (7), their \(L^p\) maximum is bounded by a constant times
+\[
+ h^{1/2-\beta-1/p}\,R^{2n/p-\delta}\,d^{1-\alpha-2n/p}.
+\]
+The time factor includes the count \(1/h\) of intervals. Choose \(p\) a sufficiently large fixed multiple of \(n\), also at least the desired moment order. All three dyadic sums converge uniformly. At mesh spacing one use the first bound of (6) for values. Chaining finer meshes, using continuity and the value bound for distances greater than one, proves (7). In particular the entropy cost is paid by Gaussian moments of order proportional to the width.
+
+**Proved — deterministic use of (7).** Set \(Y=\max |y_j|_n\), \(\gamma=7/8\), and let \(M\) be the maximum of \(|y_t-F_{s,t}(y_s)|_n/h^\gamma\) over dyadic intervals. For a split at \(u\), the error on the parent is the sum of the two child errors plus
+\[
+       D_{u,t}(y_u)-D_{u,t}(F_{s,u}(y_s)).
+\]
+By (7) its norm is at most
+\(C K(1+K)^\delta(1+Y)^\delta M^\alpha h^{\beta+\alpha\gamma}\).
+The exponent \(\beta+\alpha\gamma=33/32\) is strictly larger than one. Summing over descendants costs a convergent geometric series. The leaf forcings on an interval sum in norm to at most \(CH h^\gamma\) by Hölder. Thus
+\[
+ M\le CH+C K(1+K)^\delta(1+Y)^\delta M^\alpha .
+\]
+Each prefix partitions into dyadic intervals with at most one of each length. Summing their displacements gives
+\(Y\le |y_0|_n+C K(1+Y)^\delta+C M\).
+Young's inequality first absorbs \(M^\alpha\), then absorbs \((1+Y)^{\delta/(1-\alpha)}\), since \(\delta/(1-\alpha)=1/4\). This proves (5). This argument uses no spatial derivative of a trained gate.
+
+### Applying the estimate to the exact Lean channels
+
+**Proved.** Put \(x=x_l,\ y=x_l+ss_l,\ a=A_lN(x)\), \(h_x=\phi(a)\), and \(d=N(y)-N(x)\). Absorb layer multipliers in \(A,B,\Delta A,\Delta B,G_A,G_B\). The three nonzero hidden changes are
+\[
+ h_S=\phi(a+\Delta A\,N(x))-h_x,\quad
+ h_P=\phi(A\,N(y))-h_x,\quad
+ h_G=\phi(a+G_A d)-h_x .
+\]
+Expanding `linChg`, including its \(\Delta B\,h_S\) term, gives exactly
+\[
+ \begin{split}
+ P_l&=B_l(h_P+h_G),\\
+ y_{l+1}&=F_l(y_l)+e_l,\\
+ e_l&=c\{B_l(h_S+h_G)+\Delta B_l(h_x+h_S)
+                         +G_{B,l}(h_S+h_P+h_G)\},\\
+ c\sum_{l<j}P_l
+   &=(y_j-y_0)-(x_j-x_0)-\sum_{l<j}e_l+c\sum_{l<j}B_lh_G .       \tag{8}
+ \end{split}
+\]
+In particular the coherent \(B_lh_G\) contribution identified by the pre-norm referee is present. [Definition of the modeled stream](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/Net.lean:125>) · [Pre-norm referee report](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/prenormhdepth.md>)
+
+**Proved — optimizer-independent sufficient condition.** Suppose the initial and changed embedding have uniformly bounded moments of all fixed orders. Suppose also that the four block step and grown operator norms divided by \(\omega\) have such bounds, uniformly per layer. These bounds may instead hold with an indicator of the event on which the conclusion is desired. By \(|N(y)|_n\le1,\ |d|_n\le2\), Lipschitz continuity, Gaussian operator-norm moments, and \(c\omega=a/L\), both \(L|e_l|_n\) and \(Lc|B_lh_G|_n\) have uniformly bounded fixed moments there. Minkowski bounds \(H\) without taking a maximum of \(L\) operator norms. Apply (5) to \(y\), and to \(x\) with zero forcing, then use (8). This proves (1), also at every fixed moment order for which the argument has the requisite input moments.
+
+**Proved — Adam.** With the matched block rate \(O(1/(n\sqrt L))\), the shipped entrywise Adam direction bound makes every block step and, at fixed \(T\), every grown part \(O(\omega)\) in normalized operator norm. The embedding step has bounded normalized norm for bounded input dimension and bounded input. This verifies the preceding sufficient condition deterministically for the updates. Thus (1) holds untruncated, through the exact ReLU channels, for genuine SGD-derived gradients fed to Adam and for the more general measurable histories admitted by `PNAdam`. No bound on a derivative of the Adam direction is needed. Positive matched \(\epsilon\) in particular is covered.
+
+**Proved — first-step SGD.** For an initial trajectory the stream Jacobian factor is
+\[
+ I+cB_l\Gamma_l A_l DN(x_l),\qquad
+             \Gamma_l=\operatorname{diag}\phi'(A_lN(x_l)).
+\]
+This includes the executed ReLU derivative convention. For a fixed tangent direction, condition on the past and then on \(A_l\). The bound \(\|\Gamma_l\|_{\rm op}\le\operatorname{Lip}(\phi)\) and (4) prove the interval operator estimate (3) along this trajectory, using the same sphere net. The Gaussian readout, forward moments and polynomially bounded loss slope then bound all fixed moments of each normalized backpropagated gradient. Each block's SGD step is \(\omega\) times a normalized outer product of two such bounded-moment vectors. The embedding step satisfies the required moment estimate too. This proves (1) untruncated at \(T=1\), including for ReLU.
+
+## 4. Second-step SGD on the shipped event
+
+**Proved — hypotheses.** Use a single input, train the Gaussian embedding and scalar Gaussian readout as in the givens, take \(f=v^\top N(x_L)/n\), loss \((f-t)^2/2\) with fixed \(t\ne0\), and fixed matched learning-rate constants. There is no weight decay or learned norm gain. Take ReLU. The proof also works for globally Lipschitz \(\phi\) with bounded Lipschitz first derivative. The previous step is the grown part at \(T=2\). Under these hypotheses (1) holds uniformly in \(n,m,L\).
+
+**Proved — reduction to a high-probability gradient bound.** Irrespective of the size of the *current* step, (8) gives
+\[
+             |P_l|_n\le C\|B_l\|(\|A_l\|+\|G_{A,l}\|).
+\]
+The right side has uniformly bounded fourth moment by the one-step result for the previous gradient. Hence for every event \(U\)
+\[
+ \mathbb E\!\left[1_U\max_j\left|c\sum_{l<j}P_l\right|_n^2\right]
+                         \le C L\,\mathbb P(U)^{1/2}.                \tag{9}
+\]
+Also \(\mathbb P(E)\le\exp(-L e^{-C_0n})\). Indeed a single standardized entry exceeding the `GaussEv` threshold violates its block event with probability at least \(e^{-C_0n}\), and blocks are independent. Choose a fixed \(D>C_0+1\). For \(L\ge e^{Dn}\), (9) with \(U=E\) suffices. For \(L\le e^{Dn}\) it suffices to control the second step on \(E\) outside a set of probability \(O(e^{-kn})\), with \(k>2D\). The very-large-depth use of truncation is specific to this SGD proof.
+
+**Proved — transporting the first adjoint forward.** Write \(T_l=F_l'(x_l)\) for the initial Jacobian factor. On \(E\), for all sufficiently large \(L\), \(T_l\) is invertible and
+\[
+ T_l^{-T}=I-c(B_l\Gamma_l A_lDN(x_l))^\top+O_{\rm op}(c^2).
+\]
+For any prescribed \(k\), outside an event of probability \(O(e^{-kn})\) on \(E\), all initial interval Jacobians and their inverses have operator norm at most a constant \(C_k\). For forward products use (3) for the initial trajectory. For inverse transposes, kill the product at the first failed matrix cutoff. Conditional on admissible \(A_l\) and the past, the linear term acting on a fixed vector is centered Gaussian with covariance operator norm at most \(C\|z\|_2^2/n\). In bounding its moment one can drop the \(B_l\) cutoff. The displayed remainder costs \(Cc^2\) in \(L^p\) norm relative to the current vector on the surviving event. Thus (4) gives a factor \(1+Cc^2\) in \(L^p\) for \(p\) of order \(n\). The sphere net, Markov's inequality with a sufficiently large constant threshold, and a union bound over at most \(L^2\le e^{2Dn}\) intervals prove the assertion. The same moment estimate for \(x_l\), and Gaussian moments for the readout, bound all \(|x_l|_n\) and \(|v|_n\) by constants with the same failure budget. Boundedly many small depths can be handled directly by (9).
+
+**Proved.** Start an auxiliary calculation with a prescribed vector \(b_0\) independent of the initial matrices, and run
+\[
+                    b_{l+1}=T_l^{-T}b_l .
+\]
+Use \(b_l\) as the loss-weighted first adjoint in the first SGD updates. In particular the new embedding is \(u-a_E b_0\). The initial and once-trained forward trajectories can now be generated in increasing layer order. For the true choice \(b_0=\chi g_0\) this reproduces the real first update exactly. Stop the auxiliary calculation on failed cutoffs or when \(|b_l|_n\) exceeds a fixed bound. On the good initial event just constructed the true calculation survives, with a sufficiently large bound. On survival,
+\[
+ |b_{l+1}-b_l|_n\le Cc,\qquad
+             \|\Delta A_l^0\|+\|\Delta B_l^0\|\le C\omega .
+                                                                    \tag{10}
+\]
+
+**Proved — the trained ReLU gate estimate.** This is the part that would fail if one simply declared the once-trained gate independent of \(B_l\). For the auxiliary calculation let \(y\) be its once-trained input to the current block and \(z\) a past-measurable tangent with \(|z|_n=1\). Set \(s=N(y)\), \(d=DN(y)z\). For \(s\ne0\) put
+\[
+ S_i=(A_ls)_i/|s|_n,\quad V_i=(A_ld)_i,\quad
+ U_i=(B_l^\top z)_i,\quad H_i=(B_l^\top b_l)_i .
+\]
+Conditional on the past, the quadruples are independent over \(i\). They are centered Gaussian with bounded variances, \(S_i\) is standard, and the \(A\)-pair is independent of the \(B\)-pair. The normalized outer-product update of \(A_l\) shows that a gate flip from \(A_ls\) to \((A_l+\Delta A_l^0)s\) requires
+\[
+ |S_i|\le C\omega(1+|H_i|)
+ \quad\text{or}\quad |(B_l^\top(b_{l+1}-b_l))_i|>1.               \tag{11}
+\]
+The second set has size at most \(Cc^2m\) on survival, by (10). For \(s=0\) the two gates agree.
+
+**Proved.** The radial first-order increment in the squared tangent norm uses the average of \(U_iV_i\) times the trained gate, up to the bounded aspect-ratio factor. The part with the old gate \(\mathbf1_{S_i>0}\) has mean zero. On the first set in (11),
+\[
+ \mathbb E\big[|U_iV_i|\mathbf1_{\{|S_i|\le C\omega(1+|H_i|)\}}\mid
+                         \text{past}\big]\le C\omega .
+\]
+This follows by conditioning on the \(B\)-pair and regressing \(V_i\) on the standard normal \(S_i\). The conditional first absolute moment of \(V_i\) is bounded by \(C(1+|S_i|)\). For the second set in (11), the average absolute contribution is at most
+\[
+ Cc+\frac1m\sum_i |U_iV_i|\mathbf1_{\{|U_iV_i|>1/c\}} .
+\]
+The summands in the last average have mean \(O(c)\). All row variables used in these upper bounds have a uniform exponential moment near zero, since \(|U_iV_i|\le (U_i^2+V_i^2)/2\).
+
+**Proved.** On survival the trained Jacobian is \(I+c(B+\Delta B^0)\Gamma^1(A+\Delta A^0)DN(y)\). In its log norm on \(z\), removing the explicit \(\Delta A^0,\Delta B^0\) factors outside the gate costs \(O(c\omega)\), and the quadratic remainder costs \(O(c^2)\). The preceding bounds dominate the residual linear term by \(c\) times an average of independent row variables of mean \(O(c+\omega)\), plus \(O(c^2)\). For \(p\) of order \(n\), expand their log moment-generating functions at arguments \(O(pc/m)\). The linear terms sum to \(O(pc(c+\omega))\), and the quadratic terms to \(O(p^2c^2/m)\). Both are \(O(pc^2)\). Therefore the conditional \(p\)-moment gain of the killed trained tangent is at most \(\exp(Cpc^2)\). For bounded Lipschitz \(\phi'\) the regular rows in (11) instead contribute at most \(C|U_iV_i|\min(1,\omega(1+|H_i|))\), with the same bounds. Iteration, the sphere net, and the interval union bound show that the auxiliary probability of surviving with **any** once-trained interval Jacobian larger than a sufficiently large \(C_M\) is at most \(e^{-Mn}\), for any prescribed \(M\). The threshold is uniform over prescribed starting adjoints within the stopping bound.
+
+**Proved — transferring this estimate to the true adjoint.** Conditional on the initial embedding and blocks, the true initial adjoint has the form
+\[
+ b_0=T v(f-t),\qquad
+ T=J_{0,L}^{\top}DN(x_L)^\top,\qquad f=v^\top N(x_L)/n .
+\]
+On the good initial event the singular values of \(T\) lie in a fixed compact subset of \((0,\infty)\). This uses the positive radial eigenvalue of \(DN(x_L)\) and the bound on \(|x_L|_n\). The Jacobian determinant of \(v\mapsto T v(f-t)\) has absolute value
+\[
+                  |\det T|\,|f-t|^{n-1}|2f-t| .
+\]
+There are at most two preimages away from the critical values, since recovering \(f\) requires solving one quadratic. Discard \(|f-t|<e^{-kn}\) and \(|2f-t|<e^{-kn}\), at cost \(O(e^{-kn})\) after adjusting constants. Indeed \(f\) is conditionally centered Gaussian, and the density of a centered Gaussian, uniformly over its variance, is bounded near each fixed *nonzero* point \(t,t/2\).
+
+**Proved.** On a dyadic shell \(s_0\le |f-t|\le2s_0\) of the remaining good event, \(|b_0|_n\le C s_0\). The change-of-variables formula and the determinant bound dominate its restricted conditional measure by \(e^{C' n}\) times the law \(N(0,s_0^2 I)\). Explicitly, the density is at most \(e^{C'n}(2\pi s_0^2)^{-n/2}\), and the Gaussian exponential on that ball costs at most another \(e^{C'n}\). There are \(O(n+1)\) deterministic shells. Integrate the auxiliary estimate against each of these independent Gaussian starting laws and take \(M>C'+k+2\). This proves the required exponentially small failure probability for the *true* once-trained Jacobians. It avoids taking a supremum over an anticipating adjoint or differentiating its ReLU gates.
+
+**Proved — conclusion for SGD.** On the resulting good event the once-trained readout has bounded normalized norm, its normalized input is bounded, and all once-trained interval Jacobians are bounded. Thus the loss-weighted second adjoints are bounded and all second block steps have operator norm at most \(C\omega\). The embedding step is bounded as well. Equations (5) and (8) prove (1) on the good event. Equation (9) pays for its complement inside \(E\). This completes the two-step squared-loss result. The nonzero-target and scalar-head assumptions enter the transfer argument explicitly. The proof establishes no untruncated two-step SGD moment bound at arbitrarily large depth.
+
+## 5. Exact Lean statement and engine scope
+
+**Proved — field to use.** In the notation of the shipped file the replacement is
+```lean
+hdepth :
+  ∃ κ : ℝ, 0 ≤ κ ∧ ∃ R : ℝ → ℝ,
+    (∀ N, 0 ≤ R N) ∧
+    UB (fun N => M.kres N ^ 2 * R N) 0 ∧
+    ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
+      ∫ ω, (E N).indicator
+          (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω
+        ≤ κ * ∑ l ∈ range j, ∫ ω, (E N).indicator
+            (fun ω => ms (n N) (M.db N ω l 2)) ω
+          + R N
+```
+For (1) take \(\kappa=0\), \(R(N)=C/(\texttt{M.kres}\,N)^2\) on \(N\ge1\), and zero below 1. The matched multiplier is nonzero on the ray. This gives \(0\le R(N)\) for **all** real \(N\), as required for `nA0`. Existing ratio witnesses take \(R=0\). In `stream_half`, replace \(A_0\) by \(A_0+8k^2R\) where `step2` feeds `hdb2`. Its `UB` exponent remains zero and the discrete Gronwall rate is unchanged. The analogous gained-network field can use the same logical weakening. [PNHalf0 and stream_half](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/ThmHalf.lean:54>) · [Use of hdepth](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/ThmHalf.lean:241>) · [Gain field](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedStack/GainThm.lean:167>)
+
+**Proved — formalization route.** The short route to the shipped Adam consumer is to formalize (4), the deterministic-start flow estimate (6), its finite-net bound (7), the dyadic recursion (5), and the `PNNet` identity (8), in that order. Then instantiate the bounded forcing with the existing Adam direction bounds. State **joint independence across blocks and between \(A_l,B_l\)** explicitly in the probabilistic producer. The definition `PNIsGauss` itself identifies scaled init matrices with supplied Gaussian coordinates. The fresh-block argument needs their joint law. Base-point HORTH still follows from the last-matrix sign flip for independent input and initialization on the sign-invariant event. The SGD result supplies the additive field for its gradient model. Applying other Lean consumers to SGD still requires their optimizer-specific gain hypotheses. [Gaussian init and event definitions](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/Gauss.lean:25>)
+
+**Proved — engine interpretation.** Equation (1) verifies the exponent-level upper bound used by `rules.depth_coherence(Channel.PROP, tied=False)` for the gain-free, independent-block MLP at \(\alpha=\tfrac12\), on the modeled `dh₂ + dh₃` channel. For Adam it gives a producer for the weakened trained-network hypothesis even when the history depends on every last init matrix. The existing linear one-step Lean result has a stronger **relative**, zero-slack conclusion for its linear-loss derivative observable. The new linear proof gives HS1 and allows a nonlinear loss slope. Neither result alone verifies an attention branch, a learned-gain trajectory, or an \(\alpha=1\) depth-decay claim. [Engine depth rule](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:273>) · [Existing linear one-step claim](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/depth_ray.py:709>)
+
+**Numerical.** The referee's reported values around \(0.45\) and \(2.2\) are examples of **\(\kappa_{\rm Lean}-1\)** in the listed configurations. They concern a ratio of expectations. They neither test Gaussian Sobolev differentiability nor determine the additive constant in (1). [Referee’s numerical table](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/crossgram.md>)
+
+**Proved — remaining scope.** The ReLU counterexample resolves the requested universal nonlinear HS1 theorem negatively. It leaves a smooth-activation-only HS1 theorem under regular losses undecided. The nonlinear result proved here is the absolute prefix estimate that the additive consumer needs. These are paper proofs. No files were changed, and no tests, builds, Lean, training, or new numerical checks were run.

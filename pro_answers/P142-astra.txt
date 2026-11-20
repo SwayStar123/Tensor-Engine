@@ -1,0 +1,115 @@
+**Proved.** Depth-free makeup is false as a universal theorem for width-limit pre-norm stacks under Adam. Even with a genuine normalized read in every block, a fixed tuning horizon, and exactly the same horizon write Gram \(Q_T=L\), the unique loss-optimal factor can be \(L^{-1/2}\) or \(L^0\). The corresponding optimal branch-to-embedding norm ratios are constant and proportional to \(\sqrt L\). For the particular byte LM in PR #351, the depth law remains undetermined.
+
+## 1. The exact depth law
+
+**Proved.** Fix the training protocol, horizon \(T\), validation objective, and probe distribution. Let \(c>0\) be the total branch factor, including the engine’s depth factor. Write the terminal pre-final-norm stream as \(E+\sum_{\ell=1}^L W_\ell\), where \(E\) is the trained embedding contribution and \(W_\ell\) is the whole terminal write of depth unit \(\ell\), including initialization. Use the same RMS inner product throughout. In embedding units define
+\[
+U_\ell=\frac{W_\ell}{c\|E\|},\qquad
+Q=\Big\|\sum_\ell U_\ell\Big\|^2,\qquad
+d^2=\frac1L\sum_\ell\|U_\ell\|^2,\qquad
+s=\frac{\|\sum_\ell W_\ell\|}{\|E\|}.
+\]
+For \(L>1\) and positive embedding and write energies, set
+\[
+\rho=\frac{\sum_{\ell\ne j}\langle U_\ell,U_j\rangle}
+               {(L-1)\sum_\ell\|U_\ell\|^2},
+\qquad H=L[1+(L-1)\rho].
+\]
+Then \(Q=d^2H\) and \(s=c\sqrt Q\) exactly. Intermediate reads and Adam can make **all three** of \(s,d,\rho\) depend on \(c\).
+
+**Proved.** A star denotes evaluation on a selected loss-optimal run at each depth. For positive \(Q_*\), the exact transfer is
+\[
+\boxed{\quad
+\frac{c_*(L)}{c_*(L_0)}
+=\sqrt{\frac{H_*(L_0)}{H_*(L)}}\,
+  \frac{s_*(L)/d_*(L)}{s_*(L_0)/d_*(L_0)} .
+\quad}
+\]
+Thus, writing \(c_*\propto L^{-\alpha_*}\) and \(D=\Delta/\Delta\log L\) for a depth secant,
+\[
+\boxed{\quad
+\alpha_*=\tfrac12D\log Q_* -D\log s_*
+        =\tfrac12D\log H_* -D\log(s_*/d_*).
+\quad}
+\]
+These are total differences **along the optima**. They also hold as derivatives on a differentiable interpolation. If the optimum is set-valued, the identity holds for each selection and gives no preferred exponent. Embedding normalization matters here. With raw per-unit-factor writes, their RMS diagonal must be divided by the trained embedding RMS.
+
+**Proved.** The P134c gauge identifies scaling branch-output initialization and learning rates together with inversely scaling the embedding, under scale-invariant stream reads, scale-invariant Adam steps with zero or appropriately co-scaled \(\epsilon\), and no decay or clipping. The gauge identifies the knob. The validation objective selects its value. [P134c referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p134c.md>)
+
+## 2. An exact multi-read Adam counterexample
+
+**Proved.** Use independent Rademacher signs \(R_1,\ldots,R_L\) as width coordinates, with width mean \(\mathbb E\) and RMS \(r(h)=\sqrt{\mathbb Eh^2}\). This width limit is also realized exactly by enumerating the \(2^L\) sign patterns and repeating them. Take a fixed unit embedding, one independently trainable scalar \(a_j\) per block, and the linear pre-norm stack
+\[
+h_0=1,\qquad
+h_j=h_{j-1}+a_jR_j\,\frac{h_{j-1}}{r(h_{j-1})},\qquad
+z=\frac{h_L}{r(h_L)}.
+\]
+Each new write has conditional mean zero given the preceding signs and squared norm \(a_j^2\). It is orthogonal to the embedding and all earlier writes. Consequently
+\[
+r_j^2=1+\sum_{i\le j}a_i^2,\qquad
+m_0:=\mathbb Ez=\frac1{r_L},\qquad
+\frac{m_j}{m_0}:=\frac{\mathbb E[R_jz]}{\mathbb Ez}
+ =\frac{a_j}{r_{j-1}}.
+\]
+The last equality follows by averaging out the later signs. In particular the second block contributes \(a_2/\sqrt{1+a_1^2}\) to this read. Changing the first write changes what the second block writes.
+
+**Proved.** Here is an actual Adam trajectory at **any prescribed finite horizon**. Initialize all \(a_j=cA\). Use bias-corrected Adam with zero moments, \(\epsilon=0\), and learning rates \(c\eta_t\), where \(A>\sum_{t<T}\eta_t\). For training use the scalar loss \(\sqrt{m_0^{-2}-1}=\|\boldsymbol a\|_2\). Every coordinate gradient on the positive equal-coordinate ray is exactly \(1/\sqrt L\) at every step. Bias correction therefore gives Adam direction \(+1\), for any moment decays in \([0,1)\). At the horizon,
+\[
+a_j=x=cK,\qquad K=A-\sum_{t<T}\eta_t>0,\qquad
+s=x\sqrt L,\qquad d=K,\qquad \rho=0 .
+\]
+This includes nonzero initialization, nonzero updates, and the dependence of every normalized prefix on the earlier trained parameters.
+
+**Proved.** Keep that entire training run fixed. Two ordinary squared held-out errors of linear readouts of \(z\) give the following unique global minima, for \(L\ge2\).
+
+| Held-out objective | Equation for zero loss | Optimal \(c_*(L)\) | Optimal makeup \(s_*(L)\) |
+|---|---|---:|---:|
+| \((m_0-t)^2,\quad 0<t<1\) | \(1/\sqrt{1+Lx^2}=t\) | \(\sqrt{t^{-2}-1}/(K\sqrt L)\) | \(\sqrt{t^{-2}-1}\) |
+| \((m_2-\gamma m_0)^2,\quad 0<\gamma<1\) | \(x/\sqrt{1+x^2}=\gamma\) | \(\gamma/(K\sqrt{1-\gamma^2})\) | \(\gamma\sqrt L/\sqrt{1-\gamma^2}\) |
+
+**Proved.** Both tasks have the identical per-unit-factor Gram \(K^2 I_L\), even at their respective optima. The second task selects the contribution surviving the **second normalized read**. It gives \(\alpha_*=0\) although the engine’s Gram exponent is \(1/2\). More generally, the same final normalized stream exposes \(X=m_1/m_0=x\) and \(S=\sqrt{m_0^{-2}-1}=x\sqrt L\). For any fixed real \(p\), the depth-independent held-out loss \([X(S/X)^{2p}-1]^2\), smooth on these positive trajectories, selects
+\[
+c_*=K^{-1}L^{-p},\qquad s_*=L^{1/2-p}.
+\]
+Thus even a universal interval for the loss exponent requires restrictions on the task.
+
+**Proved.** The failure also occurs with **the same ordinary squared loss for training and evaluation**, with every prefix affecting the optimum. In the same stack start at \(a_j=0\), take one bias-corrected Adam step of size \(c\eta\), and use \(\tfrac12(m_0-\sum_{j=1}^L2^{-j}m_j)^2\). The initial gradient is \(-2^{-j}\) in coordinate \(j\), so every \(a_j\) becomes \(x=c\eta\). The unique optimum solves
+\[
+\sum_{j=1}^{L}\frac{2^{-j}x_L}{\sqrt{1+(j-1)x_L^2}}=1.
+\]
+The left side is strictly increasing from zero to infinity. Adding a block strictly lowers the root, and \(1\le x_L\le2\). Hence \(x_L\) converges to a positive constant. The exact law is \(c_*=x_L/\eta,\ s_*=\sqrt L\,x_L\), with asymptotic factor exponent zero. This example uses a fixed bounded linear head, the same target at every depth, and gradients generated by that loss. These constructions disprove a structural theorem. They do not identify the law of the PR’s learned dense LM.
+
+## 3. What a user can check without a tuning scan
+
+**Proved.** With the actual horizon \(\rho_*\), the **weakest necessary and sufficient scalar premise** for the engine’s *relative* factor is that \(s_*/d_*\) is constant across the compared depths. Under the engine’s separate depth-free diagonal premise in embedding units, this reduces exactly to depth-free \(s_*\). If both quantities drift, their drifts can cancel. A measurement on an arbitrary untuned run cannot establish a statement about the tuned optimum.
+
+**Proved.** There is a scan-free, loss-aware check for a **specified transfer**. Start with an independently known optimal base factor. Freeze the asserted coherence law and use it to compute the candidate \(\bar c_L\). Run once there and differentiate the terminal held-out loss through training. In detail, put \(k=\log c\), include parameters and Adam moments in \(y_t\), and fix the minibatches. The forward sensitivity is
+\[
+v_0=\partial_k y_0,\qquad
+v_{t+1}=D_y\Phi_t\,v_t+\partial_k\Phi_t,\qquad
+G_L=\left.\frac{d}{dk}\ell_{\rm val}(z_T(k))\right|_{\log\bar c_L}.
+\]
+This includes the changed initialization, learning rates, prefix reads and optimizer history. For a seed-mean objective use the mean score, assuming differentiation under the expectation. A nonzero score rules out an interior optimum. **If every stationary point is globally minimizing on the admissible interval**, for example if the objective is differentiable and convex in \(k\), \(G_L=0\) is necessary and sufficient. The same candidate run supplies \(s,d,\rho\) for checking the engine’s interpretation. A known attained global loss lower bound is another certificate.
+
+**Proved.** Without a global shape hypothesis or an independent optimality certificate, there is no general exact test from one trajectory’s local observations. A smooth held-out loss can agree on a neighborhood of the candidate and have a lower well elsewhere. This can be realized above by changing the held-out loss as a smooth function of the observable \(X=cK\). Even the entire local derivative sequence then agrees. A frozen-checkpoint rescale also omits \(v_T\). Where a smooth depth interpolation and an isolated optimum with \(F_{kk}>0\) do exist, the loss-aware local replacement is \(\alpha_*=F_{k,\log L}/F_{kk}\) for \(F(k,L)=\ell_{\rm val}(z_T(k,L))\).
+
+**Proved.** For the branch factor, this verifies the Gram arithmetic of `DepthFactor.at` and specifies the joint content of `RUN_DEPTH_COHERENCE` and `DEPTH_FREE_MAKEUP`. The latter remains a premise about the tuned run. The Lean `HDEPTH` prefix bound concerns propagated changes and supplies no validation-optimality certificate. No purity variable or fitted coefficient is needed in the engine. [Depth-law implementation](https://github.com/SwayStar123/Tensor-Engine/blob/e37d8a95090583ca21e1868aa344d506bd950afa/tensor_engine/depth_law.py) · [Makeup referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/makeup.md>)
+
+## 4. A cheap CPU experiment with frozen predictions
+
+**Numerical.** On PR #351’s 400-step pre-norm arm, the reference-factor horizon Grams predicted signed exponent \(-0.66\), versus \(-0.69\pm0.18\) measured. The separate check of log share at **rounded** optima gave slope \(-0.106\pm0.047\) and failed its preregistered flatness criterion. The resolved rejection of the per-step closed form was on the 100-step AttnRes arm. These numbers do not supply a corrected exponent for pre-norm. [PR #351 report](https://github.com/SwayStar123/Tensor-Engine/blob/cl-stream-share-depth/research/stream_share_depth/REPORT.md)
+
+**Heuristic — proposed preregistration, unrun.** Test the optimal makeup directly with four configurations, avoiding a fitted minimum on a flat loss surface. Use the PR’s pre-norm harness, width 64, 400 steps, original batch, schedule and base learning rate, depths 4 and 32, and 16 fresh paired seeds fixed in advance. Let \(k\) be the PR’s log-two multiplier over the engine factor. Use seed-mean terminal validation loss \(F_L(k)\) and pooled probe RMS makeup \(s_L(k)\). Set \(u=-0.95,\ v=+0.30,\ h=1/8\). Run only \((4,u),(4,u+h),(32,v-h),(32,v)\), pairing minibatches and initialization draws within seed. The coarse PR curves motivate the following **three signed predictions** for a falling optimal makeup:
+\[
+F_4(u+h)<F_4(u),\qquad
+F_{32}(v-h)<F_{32}(v),\qquad
+s_4(u)>s_{32}(v).
+\]
+
+**Proved.** Suppose each depth’s validation curve decreases up to its unique minimum and increases thereafter, and makeup is nondecreasing in \(k\) between each probe and its optimum. The first inequality puts \(k_4^*>u\). The second puts \(k_{32}^*<v\). The third then gives
+\[
+s_4(k_4^*)\ \ge\ s_4(u)\ >\ s_{32}(v)\ \ge\ s_{32}(k_{32}^*).
+\]
+Depth-free optimal makeup forbids that conjunction. No vertex estimate, unit-elasticity approximation, or rounding of an optimum enters the inference.
+
+**Heuristic — decision rule.** Require simultaneous one-sided 95% paired-seed intervals to resolve all three signs, resampling whole seed pairs. Record \(d,\rho\) and the observed change of makeup over each factor pair. Call all three resolved signs a rejection of flat makeup under the stated shape hypotheses. An unresolved sign or contrary shape evidence gives an inconclusive result. For a deterministic calibration, use the exact stack above at \(L=4,8\), \(K=1\), \(t=\gamma=1/\sqrt2\). The predicted pairs \((c_8^*/c_4^*,\,s_8^*/s_4^*)\) are \((1/\sqrt2,1)\) and \((1,\sqrt2)\), with \(\rho=0\) in both arms. This separates the observable the experiment must detect from the Gram that both arms share.

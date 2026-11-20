@@ -1,0 +1,148 @@
+**Proved — main result.** For the engine’s finite monotone max–min–affine systems, there is an exact, coordinate-by-coordinate test. Give each uncertain monomial an additive log-coefficient \(u_m\), keep those parameters through the entire Bekić solve, and compare the final answer at \(u=0\) with the limiting values on the admissible coefficient cells incident to \(u=0\). An output needs a premise on the constants exactly where an admissible limiting value differs. For independently variable positive \(\Theta(1)\) coefficients, **one extra scalar axis suffices**. Increase every uncertain monomial by the same \(t>0\) and compare the right-hand trace at \(t=0\) with the value on \(t=0\).
+
+**Proved — scope.** This classifies the asymptotic exponent of a **least fixed point**. A finite-depth stack has a different completion condition. Even for the scalar mHC recurrence, a multiplier \(1+K/L>1\) selects the cap at the finite-size least fixed point and preserves the lower exponent after \(L\) blocks. The distinction determines what the engine can certify and what it must put in `Derivation.stated`.
+
+## 1. Constant robustness through Bekić elimination
+
+**Proved — hypotheses and notation.** Work in the engine’s coordinates above a floor, so the state lattice is \([0,\infty]^W\). Let \(r\) be a nonnegative scaling ray. Write the finite-state equations as
+\[
+ F_i(r,u,x)=
+ \max\!\left(0,\ \max_g\min_{m\in g}
+ \big[c_m(r)+u_m+a_m\cdot x\big]\right),
+ \qquad a_m\geq0 .
+\]
+The lists are finite, the \(c_m\) are linear forms, and the state slopes are componentwise nonnegative. A known coefficient has \(u_m=0\). Repeated occurrences of the same physical coefficient can share a parameter, with its appropriate powers. The outer zero is an exact floor. At infinite state coordinates use the monotone sup-extension. Write \(M(r,u)=\operatorname{lfp}_x F(r,u,x)\) and \(\mu(r)=M(r,0)\). Signed coefficient parameters can be represented as differences of nonnegative parameter coordinates. Monotonicity is required in the **state** coordinates. The refereed Theorems B–D therefore apply to this enlarged system. [Fan results](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/fanir-fable.txt>) · [Referee’s corrections](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/fanir.md>)
+
+**Proved — exact cell criterion.** Fix \(r\) and an allowed log-coefficient direction \(b\). Define
+\[
+ T_i(r;b)=\lim_{t\downarrow0}M_i(r,tb).
+\]
+This limit exists. To calculate it, follow the final fan at \((r,tb)\) for positive infinitesimal \(t\). If the selected leaf is \(p(r)+q(u)\), its trace is \(p(r)\). A `TOP` leaf has trace `TOP`. Then
+\[
+ \boxed{\quad i\text{ is robust at }r
+ \quad\Longleftrightarrow\quad
+ T_i(r;b)=\mu_i(r)\ \text{for every admissible }b.\quad} \tag{1}
+\]
+Here robustness means equality of limiting exponents for the declared coefficient family. For a polyhedral family of directions this is a finite sign-cell test. It also covers bounded, size-dependent log-coefficients taking values in that family. At fixed \(r\), the finitely many guards nonzero at \((r,0)\) retain their signs uniformly for small \(\|u\|\). The remaining guards are homogeneous tests in \(u\). On every passing finite leaf the error is consequently \(O(\|u\|)\). For a `TOP` base value, lower semicontinuity and finiteness of the list of linear leaves imply that all sufficiently close admissible values are themselves `TOP`.
+
+**Proved — elimination proof.** The following invariant works in every elimination order. After eliminating \(j\) variables, each saved scalar solution and each remaining equation is a fan in **all** the external parameters \((r,u)\) and the still-free state variables. At each fixed value of those parameters it denotes the corresponding scalar least solution or reduced equation of the original system.
+
+1. Initially the assertion is the displayed definition of \(F\).
+2. To eliminate \(v\), hold \((r,u,y)\) fixed, with \(y\) the remaining state. Use the refereed candidate list
+   \[
+   \{0\}\ \cup\ \{c/(1-a):c+av\text{ is a finite scalar piece},\ a<1\}.
+   \]
+   Select the least nonnegative candidate pre-fixed in the **actual guarded map** at that candidate. Return `TOP` if none qualifies. This gives \(H(r,u,y)\). In particular, a formula obtained from one piece may be tested at a point belonging to another piece. The referee’s completeness lemma applies even after earlier eliminations have introduced jumps.
+3. Substitute \(v=H(r,u,y)\) into every remaining equation. On a finite leaf, substitution pulls back both values **and guards**. On a `TOP` leaf, use the sup-extension of the monotone expression. The refereed eventual-linearity lemma identifies the result with the value at infinity, including when other coordinates stay finite. Bekić now gives the invariant for \(j+1\).
+4. Back-substitute with the same rule. The result is the joint fan \(M\). Every guard along a fixed coefficient direction, after these substitutions, has sign
+   \[
+   \operatorname{sign}\big(h_0(r)+t h_1(b)\big).
+   \]
+   Take the sign of \(h_0\) first, then that of \(h_1\) on a tie, and take the equality child if both vanish. A finite tree therefore selects one leaf for all sufficiently small \(t>0\). This proves the trace formula and (1). Pointwise Bekić gives the same answer in every elimination order.
+
+This verifies the mathematical operation behind `_eliminated`, `_least_candidate` and `substituted`. It extends `fixpoint_least_candidate_identity_holds` to guarded scalar maps and uses the existing `fixpoint_bekic_identity_holds` on the extended nonnegative lattice. The new assertion to formalise is that taking this **final trace** computes the coefficient-perturbed limit. [Fixed-point solver](D:/wt/streams/tensor_engine/fixpoint.py:110) · [Existing Lean identities](D:/wt/streams/formal/TensorEngine/Proofs/Fixpoint.lean:251)
+
+**Proved — why the trace must wait until back-substitution.** At a ray with \(h>0\), take
+\[
+ x=\min(h,x+y),\qquad y=t .
+\]
+Eliminating \(x\) gives \(H(0)=0\) and \(H(y)=h\) for \(y>0\). The outer solution \(y=t\) has trace zero. Substituting that trace early gives \(H(0)=0\). Substituting the actual solution first gives \(H(t)=h\) for every \(t>0\). Thus even a remaining variable whose *own* exponent is robust can transmit sensitivity to an earlier variable. This is a two-variable counterexample to testing only the last scalar solve or discarding the first-order correction of a robust coordinate.
+
+### One extra axis for independent coefficients
+
+**Proved — worst-direction theorem.** Suppose the uncertain monomial coefficients can vary independently, and each may increase by a fixed factor greater than one. Let \(\mathbf1\) be one on those occurrences and zero on exact occurrences. Then
+\[
+ \boxed{\qquad i\text{ is robust at }r
+ \quad\Longleftrightarrow\quad
+ T_i(r;\mathbf1)=\mu_i(r).\qquad} \tag{2}
+\]
+Indeed, if \(\|b\|_\infty\le B\), monotonicity of max and min in the monomial intercepts and monotonicity of the least fixed point give
+\[
+ M(r,-Bt\mathbf1)\ \le\ M(r,tb)\ \le\ M(r,Bt\mathbf1).
+\]
+The left side is at most \(\mu(r)\) and tends to \(\mu(r)\) by Theorem D applied in the enlarged parameter space. The right side has trace \(T(r;\mathbf1)\), independently of \(B>0\). This proves sufficiency. The direction \(b=\mathbf1\) itself witnesses necessity. Equivalently, the order argument follows from the least-pre-fixed-point characterization. [Tarski’s fixed-point theorem](https://msp.org/pjm/1955/5-2/pjm-v5-n2-p11-s.pdf)
+
+**Proved — which cells get marked.** In the common refinement of the base fan and the positive trace fan, mark the relatively open cells where the two output values differ, including finite versus `TOP`. Equalities of finite output forms can require a further split. Under the independent-coefficient hypothesis these marks are exact. For tied coefficients, known signs, or exact normalisations, (1) with the actual admissible directions is exact. The all-positive test is still sufficient for robustness when it bounds the admissible perturbations, but its failure alone may over-report sensitivity.
+
+Three consequences locate the marks more precisely.
+
+- **Proved — a genuine ray jump is sensitive** if all intercept changes induced by moving into the adjacent ray cell are admissible. For a displacement \(d\) into that cell, set \(b_m=c_m(d)\). Then \(F(r,tb,\cdot)=F(r+td,0,\cdot)\). A different adjacent trace gives an explicit coefficient witness. This hypothesis matters if some of the relevant quantities are exact or tied.
+- **Proved — a vanishing comparison is insufficient.** For \(x=\max(a,b+x/2)\), the answer is \(\max(a,2b)\). At \(a=2b\) the winning candidate can change under arbitrarily small perturbations, yet both traces agree. Tests that mark every zero candidate-order or feasibility form give false positives.
+- **Proved — ordinary ray jumps are insufficient.** For \(x=\min(h,x)\), \(h(r)>0\), the nominal answer is zero throughout an open set of rays. Replacing the feedback term by \(x+t\) gives least solution \(h\) throughout that same set. Even a search for literal unit slopes misses examples: \(x=\max(0,\min(h,2x+t))\) has least solution zero at \(t=0\) and \(h\) at every \(t>0\). The marks belong to the coefficient-augmented solve.
+
+**Proved — an alternative certificate on all-finite cells.** Fix \(r,b\), and suppose the entire base vector \(z=\mu(r)\) is finite. In row \(i\), call a group tight if its minimum at \(z\) is \(z_i\). For each tight group \(g\), let \(I_{ig}\) be its monomials attaining that minimum. Then \(T(r;b)=z\) if and only if there is a finite vector \(d\) satisfying
+\[
+ \begin{split}
+ d_i&\ge0 &&\text{if }z_i=0,\\
+ \min_{m\in I_{ig}}\big(a_m\cdot d+b_m\big)&\le d_i
+       &&\text{for every tight group in row }i .
+ \end{split} \tag{3}
+\]
+The exact floor is covered by the first line. To prove sufficiency, use \(z+td\) as a pre-fixed point. Slack groups retain a strict margin. In each tight group the selected monomial satisfies the required inequality to first order, which is exact because the pieces are affine. Leastness gives the upper bound and lower semicontinuity gives the matching limit. Conversely, when the trace is \(z\), the final finite leaf on that direction is exactly \(z+td\) for small \(t>0\). Its pre-fixed inequalities imply (3). Choosing one attaining monomial per tight group turns (3) into finitely many linear feasibility problems. For a *single output* with other outputs jumping or infinite, (1) or (2) remains the exact test.
+
+**Proved — the premise can concern a cycle rather than an individual multiplier.** Write \([s]_0^h=\max(0,\min(h,s))\), with \(h>0\), and take \(x=[y+tb_1]_0^h,\ y=[x+tb_2]_0^h\). At the nominal solution \((0,0)\), (3) requires \(d_1\ge d_2+b_1,\ d_2\ge d_1+b_2,\ d_1,d_2\ge0\). This is feasible exactly when \(b_1+b_2\le0\). In multiplicative units the condition is \(C_1C_2\le1\). Requiring each factor to be at most one would reject valid constants. This is one reason to retain coefficient sharing and to attach the premise to the affected output.
+
+## 2. What this proves about finite size
+
+**Proved — exact fixed-point interpretation.** Let \(N>1\), let physical sizes be \(N^{r_a}\), and suppose the physical map uses positive monomial products, literal max and min, and the corresponding floor at one. Suppose the requested physical answer is its least fixed point. Taking \(\log_N\) is an order isomorphism and gives exactly \(F(r,u,\cdot)\) with \(u_m=\log C_m/\log N\). Equations (1)–(2) then classify equality of the limiting exponents. On a robust finite output, bounded \(|\log C_m|\) gives error \(O(1/\log N)\), hence physical scale \(\Theta(N^{\mu_i(r)})\). Positivity and a uniform lower bound on uncertain coefficients matter. A coefficient described only by an upper \(O(1)\) bound can itself be \(N^{-1}\).
+
+**Proved — a sufficient interpretation for an approximate sweep.** The same conclusion for least fixed points follows if the actual normalized monotone map is sandwiched, uniformly on the relevant states, between the maps with intercept errors \(-B/\log N\) and \(+B/\log N\), and the upper trace passes (2). This also yields *exponent* convergence for a trajectory from the floor run for \(k(N)\to\infty\) steps, under the same two-sided sandwich at every step. For any fixed \(j\), its lower bound after \(k(N)\ge j\) steps is at least the \(j\)-th lower-map iterate from the floor. That iterate tends to \(F(r,0,\cdot)^j(0)\). Take the supremum over \(j\) using Theorem D. The upper perturbed least fixed point bounds every iterate. A one-sided norm estimate alone provides only its corresponding bound.
+
+**Proved — sharp finite-depth counterexample.** On the mHC balance face let \(h>\ell\), start at \(X_0=N^\ell\), and consider the literal scalar recurrence
+\[
+ X_{j+1}=\max(N^\ell,\min(N^h,C_NX_j)).
+\]
+Direct iteration gives
+\[
+ \log_N X_L=\ell+
+ \min\!\left(h-\ell,\frac{L\log^+ C_N}{\log N}\right).
+\]
+Thus the lower **exponent** is correct exactly when \(L\log^+C_N=o(\log N)\). The stronger \(L\log^+C_N=O(1)\) preserves the lower scale up to a bounded factor. For \(C_N=1+K/L\) the factor is at most \(e^K\), although for every \(K>0\) the least fixed point at that same \(N,L\) is \(N^h\). For \(L\gg\log N\) and \(C_N=\exp(q\log N/L)\) with \(0<q<h-\ell\), the finite-depth exponent is exactly \(\ell+q\). The two tropical leaf values alone cannot recover it.
+
+**Proved — engine consequence.** For the nominal mHC equation \(x=\max(\ell,\min(x+(n-L)/2,h))\), with \(\ell<h\), the strict positive side selects \(h\), the strict negative side selects \(\ell\), and the equality face selects \(\ell\). For bounded log-coefficient perturbations of this equation, only the equality face is sensitive. For an actual residual stack, `GROWN_MAP_NEAR_IDENTITY` supplies a physical hypothesis about operators on a common event. Lean’s `forced_response_near_identity` assumes \(A_j=I+C_j/L\), \(\|C_j\|\le K\), and proves an upper forced-response bound. An attained exponent also needs the appropriate lower-bound or attainment hypothesis. The new theorem determines where the **abstract fixed-point selection** needs a constant premise. It neither discharges that operator hypothesis nor establishes a causal unroll from a certified exponent sweep. [Engine assumption](D:/wt/streams/tensor_engine/assumptions.py:866) · [Lean hypothesis and conclusion](D:/wt/streams/formal/TensorEngine/Proofs/HDepth/ForcedResponse.lean:218) · [Branch finding on finite depth](D:/wt/streams/docs/findings_log.md:16)
+
+## 3. Exactly what fails under ray restriction
+
+**Proved — criterion.** Let \(P_r f=f(r)\), with the corresponding one-axis monomial when the API expects a `Mono`. Fix what the rule promises to return, including any observable absence, refusal, stated premise, or feasibility decision. A rule on its admitted inputs commutes with restriction exactly when both of the following hold.
+
+1. Its restricted output is constant on every fibre of the restriction of its inputs **and metadata**. Two inputs indistinguishable to the ray evaluator must give indistinguishable restricted outputs.
+2. The one-ray implementation returns this common value, with the same applicable constraints and decisions.
+
+Necessity follows by applying the ray implementation to the two indistinguishable inputs. For sufficiency, the first condition defines the operation on restricted data and the second identifies the shipped evaluator with it. For a guarded PL rule there is a concrete exact test: intersect each feasible ambient execution branch with each feasible specialized branch, then compare their output forms and observable effects on the intersection. A differing guard only witnesses failure where its branches have different observable results. This distinction is essential for classifying shipped **rule kinds**. The same primitive can have a commuting arithmetic rule and a noncommuting guard.
+
+**Proved — application to `cl-v41-streams` at `1971e74d4`.** The following are the different kinds of operation involved in the failure of (E).
+
+| Shipped operation kind | Restriction behaviour and witness |
+|---|---|
+| Pointwise exponent arithmetic | Addition, fixed rational scaling on its defined domain, max, min, and a pointwise guard with its equality convention commute by evaluation. Structural choices such as a fixed channel also commute when their metadata is transported. A pointwise state least fixed point commutes because the two maps on the state lattice at \(r\) are identical. A lexicographic LP at \(r\) commutes under identical rows, pins, alternatives and objective order. |
+| Axis permissions and global parameter policies | A depth-only multiplier \(p=(0,-1)\) has value \(-1\) on the width–depth diagonal. `Graph.along` changes its `free_axes` to `()` on that diagonal, and the one-axis solve pins its exponent to zero. The original joint-ray solve can pin it to its depth contribution. This is an actual difference in feasible policies. Width-only score factors and depth-only residual factors are shipped uses. [Projection](D:/wt/streams/tensor_engine/graph.py:605) · [Pins](D:/wt/streams/tensor_engine/solve.py:4692) · [Existing test explaining the exception](D:/wt/streams/tests/test_held_init_certificates.py:46) |
+| Named axes carrying physical meaning | `per_example(B)` removes the batch factor and gives exponent zero. First map \(B\) to an axis named `t`, then call the shipped `per_example`, and it retains `t`. `Reduction.couples_examples` likewise tests for the literal `batch` axis. Count parsing constructs `batch`, and SDE clocks and displacement inspect `batch` and `tokens`. Even a pure coordinate ray renamed `t` can lose this information. [Per-example count](D:/wt/streams/tensor_engine/param_geometry.py:65) · [Reduction](D:/wt/streams/tensor_engine/graph.py:163) · [SDE clocks](D:/wt/streams/tensor_engine/sde.py:943) |
+| Coordinate signs, support and basis-assembled pins | `_crossed_fans` and `_crosses` detect both signs of a fan gap in the original coordinates. The gap \(n-L\) has both signs there and is identically zero on the diagonal. Recomputing the predicate can change which init floats. Stream, init and restricted-multiplier pins assembled from per-axis solves likewise depend on those basis solves. A *given* fixed monomial evaluated by `.at(r)` commutes. The failure comes from rebuilding or selecting the pin after projection. [Crossed fans](D:/wt/streams/tensor_engine/solve.py:5066) · [Pin assembly](D:/wt/streams/tensor_engine/solve.py:4687) |
+| Whole-cone order, dominance and existence guards | `n.le(L)` is false on the orthant and true on \(n=L\). `strictly_below` can be false for two independent sizes and true on a ray where one grows faster. `leading([n,L])` refuses globally and succeeds on each ray. These reads affect `reshape.backward`, the `hyper_residual.forward` defect guard, concat sizes, rank and capture-law selection, and optimizer `unit_rows`. For instance, defect exponent \(-n\) and depth exponent \(L\) make the hyper-residual guard fail globally and pass on \(L\le n\). [Rule-language `Le`](D:/wt/streams/tensor_engine/rulelang/semantics.py:152) · [mHC guard](D:/wt/streams/tensor_engine/primitives/hyper_residual.py:117) · [Leading size](D:/wt/streams/tensor_engine/exponents.py:584) · [Capture selection](D:/wt/streams/tensor_engine/capture.py:41) · [Optimizer guard](D:/wt/streams/tensor_engine/calculus.py:2305) |
+| Representation and certificate-domain reads | \(\min(n,L)\) is an `Envelope` globally and one `Mono` on a ray. `keymask._within` explicitly refuses the former and accepts the latter. Branches on `is_mono`, `.groups`, support, or an unknown-versus-known tag therefore require individual interpretation. An internal representation optimisation that returns the same semantic answer is harmless. An observable refusal, changed fallback, or certificate reconstructed as the wrong type is material. [Key-mask witness](D:/wt/streams/tensor_engine/primitives/keymask.py:55) · [Claim-key reconstruction](D:/wt/streams/tensor_engine/claims/core.py:532) · [Frozen-read certificate](D:/wt/streams/tensor_engine/frozen_reads.py:111) |
+
+**Proved — sound replacement for (E).** Use restriction **in the original parameter space**, with an explicit region and the ambient metadata. A numerical comparison intended per ray splits that region into negative, zero and positive children. A claim intended to hold for every ray of the ambient cone keeps its quantifier and certificate. Physical batch membership, allowed dependencies, held-init policy, and objective order travel as data. For a monomial permission subspace \(U\) and generator map \(G\), the allowed restricted coefficients are \(G^\mathsf{T}p\) for an ambient \(p\in U\), with the **same** \(p\) wherever the policy requires sharing. More generally a depth-only rule must factor through the depth projection. Independent choices on cells require an agreement check if they are to define one such global policy.
+
+**Proved — why transporting the mask alone falls short.** Suppose a shared policy is \(pL\), \(p\ge0\), subject to \(pL\le n\) on the whole orthant. The depth-axis ray forces \(p=0\). Solving the same inequality only on \(n=L\) allows \(p=1\). Thus even an exact description of the restricted coefficient subspace cannot reconstruct a discarded global constraint. A sound full fan type needs pointwise arithmetic, region-aware guards, and ambient constraints as distinct operations. Under those contracts, composition commutes by induction. Shipped `evaluate_at` establishes no whole-derivation version of (E): `_couplings` solves the original rows first and projects the evaluation afterwards. [Joint-ray solve and evaluation](D:/wt/streams/tensor_engine/solve.py:5210)
+
+## 4. Minimal engine change and tests
+
+**Proved — sufficient implementation for the stated model.** I would keep the referee’s two boundaries: a private fan in `fixpoint.py` and a fan of derivation outputs. The only extra fixed-point machinery required specifically for independent-constant robustness is the positive-axis trace in (2).
+
+1. **Return `_by_cells`’ values.** Keep the current continuous fast path and the shipped candidate list. Represent finite pieces and `TOP` on feasible relatively open cells, including equality and coordinate faces. Extend substitution to guarded pieces and the monotone read at infinity. Eliminate in a deterministic order, back-substitute, and collapse a finite continuous result to the existing checked `Mono` or `Envelope`. This replaces the `_Parametric` wait loop and the use of `Jumps` or `Diverges` as whole-system outcomes. Preserve genuine extraction, monotonicity and resource refusals. `None` continues to mean an absent change. [Cell solver](D:/wt/streams/tensor_engine/fixpoint.py:218)
+2. **Keep the sensitivity partition separately from value simplification.** For independent uncertainty, insert \(+t\) on uncertain terms, solve, and read the \(t=0\) and \(t=0^+\) branches. For a declared correlated family, retain its shared parameters and use (1). Carry a witness direction and the two output traces on each failing cell. A continuous nominal value, and even immediate nominal settlement at the starting iterate, can hide sensitivity. A robustness claim on those paths needs the perturbed map or a separate certificate. If only a bound on the physical sweep is available, report the corresponding bound. [Map extraction and floors](D:/wt/streams/tensor_engine/solve.py:6274) · [Early settlement](D:/wt/streams/tensor_engine/solve.py:6240)
+3. **Derive once per distinct finite stream-leaf vector in the original axes.** Pin that vector, preserve ambient constraints, and use the resulting coefficients only on its certified regions. Recheck the concrete sweep on those regions. Leastness comes from the extraction and elimination proof; the recheck establishes fixedness. Use the same path for backward stream gradients. Report `TOP` per coordinate and cell wherever it is read, and keep refusals or sampled coupling results labelled as such. Store physical premises per cell even when two cells share a coefficient derivation. A per-leaf result advertised as one globally axis-restricted policy must also satisfy the sharing condition above. [Forward solve](D:/wt/streams/tensor_engine/solve.py:6185) · [Sweep check](D:/wt/streams/tensor_engine/solve.py:6410) · [Backward solve](D:/wt/streams/tensor_engine/solve.py:7938)
+4. **Expose the fan at the output boundary.** Reports, export and concrete-size codegen select a leaf. For positive rational size ratios in the represented cone, compare split monomials by clearing denominators and comparing integer products, so exact equality reaches the face child. A fixed-point fan need never enter a primitive, an envelope-only certificate, or the sampled coupling fitter. An independently verified LP atlas with strict and equality guards can be added later. [Concrete-ray row evaluation](D:/wt/streams/tensor_engine/solve.py:2486) · [Current atlas bound guards](D:/wt/streams/tensor_engine/_parametric_affine.py:108)
+
+**Proved — regression specifications and their oracles.** These are proposed tests. The expected results below follow from the equations or from an independent feasibility test.
+
+| Test | Oracle and defect detected |
+|---|---|
+| mHC strict sides and equality | Use a region with \(h>\ell\). Assert `cap`, `lower`, `lower` on \(n>L,\ n=L,\ n<L\), respectively. Assert the constant-sensitivity mark only on \(n=L\). Compare at an exact face ratio and on both sides. Substituting the upper neighbour for the face must fail. |
+| Bekić carries the infinitesimal | Use \(x=\min(h,x+y),\ y=t\). Assert nominal \((0,0)\) and positive trace \((h,0)\) in both elimination orders. Taking a trace before back-substitution must fail. |
+| False positives and hidden sensitivity | The tie \(a=2b\) in \(x=\max(a,b+x/2)\) must pass. The nominally continuous \(x=\min(h,x)\) with uncertain feedback must be marked. For the two-variable capped cycle test both \(b_1+b_2=0\) with \(b_1>0\) and \(b_1+b_2>0\). |
+| Mutual waits, partial `TOP`, and discontinuous reduced equations | Include the two mutually capped waits with least solution \((0,0)\). At a ray with \(a>0\), use \(x=\max(a,x+y),\ y=\min(x,a)\), whose solution is \((\mathrm{TOP},a)\). Mutations that propagate `TOP` to the whole vector or omit the equality child must fail. |
+| Independent exact system oracle | For small rational systems enumerate pre-fixed regions directly in the original state variables, including possible `TOP` coordinate sets. On each feasible guarded region use rational linear feasibility. Verify fixedness and exclude **every** pre-fixed point with any coordinate below the reported answer. Compare all elimination orders, on faces as well as interiors. Include discontinuous monotone maps for B–C, and require lower semicontinuity only under D’s hypotheses. |
+| Ray restriction and output integration | Exercise the depth-only diagonal multiplier, `per_example(B)`, the crossed gap \(n-L\), a global `Le` that changes on the ray, and the key-mask `Envelope` refusal. Compare each finite derivation leaf against an original-axis solve with the same pins and premises. For the V4.1 fixture, check the mHC face, the router’s divergence witness on its own cell, preserved finite axis-ray coefficients, and concrete-size leaf selection. A fresh `derive(graph.along(ray))` is an oracle only for a rule already satisfying the restriction criterion. |
+
+**Proved — verification status.** I inspected PR #348’s local branch at `1971e74d41b485deb1ba96bccb2e4de7c8770c72` and used the supplied referee report as given. This is a proof and implementation specification. No files were changed and no tests, builds, Lean, training, or numerical checks were run.

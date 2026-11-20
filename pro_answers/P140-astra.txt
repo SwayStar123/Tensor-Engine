@@ -1,0 +1,286 @@
+**Proved, in real arithmetic.** Let \(K\ge1\), \(n\ge3\), \(0\le\varepsilon<1\), and let \(Z\) be any finite logit matrix. Put
+\[
+ A=\operatorname{softmax}_{\rm row}(Z)+\varepsilon,\qquad
+ B=\text{the doubly stochastic diagonal scaling of }A,\qquad
+ s=\sigma _2(B),\qquad a=1-\varepsilon .
+\]
+The executed matrix converges to \(aB\). The sharp rate per **full** iteration is
+\[
+ \boxed{\displaystyle
+ \rho=\left(\frac{as+\sqrt{a^2s^2+4\varepsilon}}{2}\right)^2.}
+ \tag{1}
+\]
+At \(\varepsilon=0\), the row rate is \(s^2\) and every column-sum sensitivity is exactly zero. At positive \(\varepsilon\), both channels have rate (1) when \(s>0\). The column bound carries an additional factor \(\varepsilon\).
+
+**Proved.** Write \(r_K,c_K\) for the two marginal vectors and
+\[
+ R_K=\max_i\|\nabla_Z r_{K,i}\|_1,\qquad
+ C_K=\max_j\|\nabla_Z c_{K,j}\|_1 .
+\]
+For \(s>0\), at **every** such \(Z\),
+\[
+ \lim_{K\to\infty}R_K^{1/K}=\rho,\qquad
+ \lim_{K\to\infty}C_K^{1/K}=\rho\quad(\varepsilon>0).
+ \tag{2}
+\]
+The sharp upper envelope is \((A_0+A_1(K-1))\rho^{K-1}\). Every dimension, including every odd dimension, admits fixed logits and a fixed T3 cotangent attaining this order. The factor \(K\) need not occur at every input. A specified row or direction can even have zero sensitivity. Explicit upper constants, lower constants, and the pointwise criterion for the \(K\) factor follow below.
+
+## 1. The fixed point and the spectrum
+
+**Proved.** The indexing matters here. The engine starts with \(A\), performs a column normalization, then performs \(K-1\) row–column pairs. In signed potentials \(z=(x,y)\), the represented entry is \(A_{ij}e^{-x_i+y_j}\). Denote the column half-step by \(\mathcal C\) and the row half-step by \(\mathcal R\). Use \(F=\mathcal R\mathcal C\) and \(z_k=F^k(0)\). Then \(\mathcal C z_{K-1}\) represents precisely the engine output. Writing \(\phi=F(z)-z\), **both** marginal readouts use the same \(k=K-1\):
+\[
+ r_{K,i}+\varepsilon=e^{\phi_i^x(z_k)},\qquad
+ c_{K,j}=1-\varepsilon e^{\phi_j^y(z_k)}.
+ \tag{3}
+\]
+The row identity uses the divisor of the next, virtual row step. The column identity uses the divisor of the actual last column step. This removes a full-iteration indexing loss in a column bound. [Executed Python operation](D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/torch_ops.py:61) · [Lean potential definitions](D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/Defs.lean)
+
+**Proved.** Choose \(z_*\) representing \(aB\). Each of its row and column divisors is \(a+\varepsilon=1\), so each half-step fixes \(z_*\). Its only ambiguity is a simultaneous constant shift of \(x,y\). Existence also follows by minimizing
+\[
+ \sum_{ij}\left[A_{ij}e^{-x_i+y_j}+\frac an(x_i-y_j)\right]
+\]
+on the quotient by that shift. Each summand is coercive in its pair difference, and the Hessian is \(\sum_{ij}M_{ij}(dx_i-dy_j)^2\), positive definite on the quotient. This also proves smooth dependence on \(Z\). The repository already has the balanced-scaling existence theorem. [Balanced.lean](D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/Balanced.lean:152)
+
+**Proved.** At \(z_*\), the two half-step differentials, in execution order for \(F\), are
+\[
+ y'=\varepsilon y+aB^\top x,\qquad x'=\varepsilon x+aBy'.
+\]
+For a unit singular pair \(Bv=\sigma u,\ B^\top u=\sigma v\), the full derivative on \((u,0),(0,v)\) is therefore
+\[
+ J_\sigma=
+ \begin{pmatrix}
+ \varepsilon+a^2\sigma^2 & a\varepsilon\sigma\\
+ a\sigma &\varepsilon
+ \end{pmatrix},\qquad
+ \lambda_\pm(\sigma)=
+ \left(\frac{\sqrt{a^2\sigma^2+4\varepsilon}\ \pm a\sigma}{2}\right)^2 .
+ \tag{4}
+\]
+The constant singular pair gives eigenvalues \(1,\varepsilon^2\), with \(1\) exactly the gauge. A zero singular value gives the scalar block \(\varepsilon I\). All remaining blocks are diagonalizable, including at \(\varepsilon=0\). Since \(B>0\), \(s<1\), so the largest quotient eigenvalue is \(\lambda_+(s)=\rho<1\). For ordinary Sinkhorn the same squared singular value occurs in the classical iteration analysis. Controlling its **logit derivative at the exact rate** requires the additional argument in §2. [Knight, *The Sinkhorn–Knopp Algorithm: Convergence and Applications*](https://doi.org/10.1137/060659624)
+
+**Proved.** If \(\kappa=\tanh(\Delta(A)/4)\), then \(s\le\kappa\). Apply the oscillation contraction to \(B\) and \(B^\top\) successively on a nonconstant eigenvector of \(B^\top B\). Consequently
+\[
+ \rho\le\lambda_+(\kappa)\le a^2\kappa^2+2\varepsilon .
+ \tag{5}
+\]
+For fixed \(s>0\), expansion of (1) gives
+\[
+ \rho=s^2+2(1-s^2)\varepsilon+O_s(\varepsilon^2).
+\]
+At fixed **logits**, \(s=\sigma_2(B_\varepsilon)\) itself changes because the engine adds \(\varepsilon\) after softmax. Formula (1) includes that change. In the regime \(as\ll\sqrt\varepsilon\), the expansion instead starts at \(\varepsilon+as\sqrt\varepsilon+O(a^2s^2)\). Thus neither a universal additive \(2\varepsilon\) correction nor the uncorrected \(s^2\) is the sharp positive-\(\varepsilon\) rate. Also, \(s<\kappa\) can fail for \(n>2\). Equal-sized groups in the example in §3 give \(s=\kappa\) in every even dimension.
+
+## 2. Explicit finite-\(K\) sensitivity bounds
+
+**Proved.** The following constants work for every positive \(A\) above, with no small-\(\varepsilon\) or \(\lambda<1\) premise beyond \(\varepsilon<1\). They are pointwise constants computable from the balanced scaling. The refereed R bound is much smaller for the numerical application in §5.
+
+Let \(D=\operatorname{osc}(z_*)\) over the combined \(2n\) coordinates, and set
+\[
+ d=\frac{a\min_{ij}B_{ij}\,e^{-D}}{a e^D+\varepsilon},\qquad
+ q=1-n\min(d,nd^2),\qquad U_0=\sqrt{2n}\,D .
+\]
+For \(\rho>0\) put
+\[
+\begin{aligned}
+ G&=\begin{cases}1+3/(\rho-\varepsilon),&s>0,\\1,&s=0,\end{cases}
+ & b&=2,\\
+ H&=2\sqrt{2n}, & M&=3b\sqrt{2n}, & U&=2b\sqrt{2n},\\
+ S&=\frac{GU}{1-\rho},&
+ P&=G\exp\!\left(\frac{GHU_0}{\rho(1-q)}\right),\\
+ L_0&=2PS+(2S+3b)PU_0,&
+ L_1&=2P^2U_0(HS+M).
+\end{aligned}
+\]
+With \(k=K-1\), define \(V_k=L_0\rho^k+L_1 k\rho^{k-1}\), taking the second term as zero at \(k=0\). Then
+\[
+ \boxed{\quad R_K\le e^{Dq^k}V_k,\qquad
+ C_K\le\varepsilon e^{Dq^k}V_k.\quad}
+ \tag{6}
+\]
+In particular the column prefactor remains genuinely \(O(\varepsilon)\) as \(\varepsilon\downarrow0\) at any fixed logits with \(s(0)>0\). For the exceptional case \(\rho=0\), both sensitivities vanish for \(K\ge2\).
+
+**Proved — global convergence and the constants.** Both half-step Jacobians in the state variables are stochastic in the combined coordinates. Relative to \(z_*\), each updated coordinate stays between the previous minimum and maximum. This also holds on the segment to \(z_*\). On this box every active cross-coordinate weight is at least \(d\), since the represented entries are between \(aB_{ij}e^{-D}\) and \(aB_{ij}e^D\). In a full \(F\) step every output row of the Jacobian has weight at least \(\min(d,nd^2)\) on each of the old \(x\) coordinates. Subtract that common mass. The resulting oscillation contraction is \(q<1\). Thus the oscillation distance to the fixed point is at most \(Dq^k\), proving convergence to \(aB\). In the orthogonally projected Euclidean gauge the state error \(e_k\) satisfies \(\|e_k\|_2\le U_0q^k\).
+
+**Proved — recovering the exact rate.** Let \(J\) be the projected fixed-point derivative. From (4), \(\|J^m\|_2\le G\rho^m\). Indeed, in a nontrivial block use
+\[
+ J_\sigma^m=\lambda_-^m I+
+ (J_\sigma-\lambda_-I)
+ \sum_{j=0}^{m-1}\lambda_+^{m-1-j}\lambda_-^j,
+\]
+where \(\lambda_-\le\varepsilon\) and \(\|J_\sigma\|_2\le2\). The quotient constant block is scalar. When \(s=0\) the whole quotient splits orthogonally into scalar blocks.
+
+For \(\|E\|_\infty\le1\), \(\|D_Z\log A[E]\|_\infty\le b\). Each half-step is a signed log-sum-exp. Its state differential has sup norm at most one and its second differential is a covariance. Cauchy–Schwarz bounds a coordinate covariance by the product of the two sup norms. Applying the chain rule twice gives the full-sweep bounds \(H,M,U\) above for its state Hessian, mixed state–logit derivative, and logit forcing, respectively. The bounds before conversion to Euclidean output norm are \(2,3b,2b\).
+
+A Jacobian along step \(j\), or its segment average to the fixed point, differs from \(J\) in norm by at most \(HU_0q^j\). Expanding any ordered product of \(m\) such factors around \(J\) bounds it by
+\[
+ G\rho^m\prod_j\left(1+\frac{GHU_0q^j}{\rho}\right)\le P\rho^m .
+\]
+Hence \(\|e_k\|\le PU_0\rho^k\). The fixed-point derivative has norm at most \(S\) by the Neumann series. Subtract its derivative equation from the iterate derivative equation. The forcing at step \(j\) is at most \((HS+M)\|e_j\|\), and the initial derivative error is at most \(S\). Therefore
+\[
+ \|D_Z e_k[E]\|
+ \le PS\rho^k+P^2U_0(HS+M)k\rho^{k-1}.
+ \tag{7}
+\]
+This sum is where the linear factor enters. Finally, a raw coordinate of \(\phi=F-I\) has state differential bounded by \(2\), state Hessian by \(2\), and mixed derivative by \(3b\). It is gauge invariant and zero at the fixed point for every \(Z\). Its total derivative is bounded by \(2\|D_Ze_k[E]\|+(2S+3b)\|e_k\|\). Equation (3) gives (6), since \(|\phi_i|\le Dq^k\). Taking the supremum over \(E\) gives the claimed entrywise-logit \(\ell^1\) gradient norms.
+
+**Proved — exact criterion for the \(K\) factor.** Work in the moving fixed-point chart, so the centered map is \(f_Z(w)=J_Zw+N_Z(w)\), \(N_Z(w)=O(\|w\|^2)\). Let \(P_\rho\) denote the spectral projection onto the entire top eigenspace, allowing repeated singular values. For \(\rho>0\) define
+\[
+ W=P_\rho e_0+\sum_{j\ge0}\rho^{-j-1}P_\rho N_Z(e_j).
+\]
+The series converges by (6)'s state estimate. For any \(\theta\) strictly between \(\max(\rho^2,\text{largest modulus of a lower eigenvalue})\) and \(\rho\), summation on the top space and its complement gives \(e_k=\rho^kW+O(\theta^k)\). For a scalar marginal readout \(g_Z\), whose fixed-point value is constant, one obtains
+\[
+ D_Zg_Z(e_k)[E]
+ = k\rho^{k-1}\,D_wg_Z(0)\,P_\rho(D_ZJ_Z[E])W+O_E(\rho^k).
+ \tag{8}
+\]
+To see this, differentiate the recurrence. The leading forcing is \(\rho^k(D_ZJ_Z[E])W\). The remainder is \(O_E(\theta^k+(1+k)\rho^{2k})\) by (7) and smoothness. Its convolution on the top space is \(O_E(\rho^k)\), as is the convolution of the leading forcing on the lower space. This proves (8) without differentiating a multiple singular value. A nonzero displayed coefficient is necessary and sufficient for that readout and direction to acquire the linear factor.
+
+## 3. A matching T3 lower bound in every dimension
+
+**Proved — explicit witness at \(\varepsilon=0\).** Split the indices into groups of sizes \(m,n-m\), with proportions \(\alpha,\beta\). Let \(\Pi\) average within groups and set
+\[
+ B_\sigma=(1-\sigma)\mathbf1\mathbf1^\top/n+\sigma\Pi,\qquad 0<\sigma<1 .
+\]
+Its nonconstant singular values are \(\sigma,0,\ldots,0\). Choose \(d_j=t>1\) on the first group and \(d_j=1\) on the second. Take \(Z_{ij}=\log B_{\sigma,ij}+\log d_j\). Its softmax has doubly stochastic scaling \(B_\sigma\). The group transition matrix of \(B_\sigma\) is
+\[
+ \begin{pmatrix}h&b_1\\ c_1&l\end{pmatrix}
+ =
+ \begin{pmatrix}\alpha+\beta\sigma&\beta(1-\sigma)\\
+                 \alpha(1-\sigma)&\beta+\alpha\sigma\end{pmatrix}.
+\]
+In coordinates relative to the balanced potentials, let \(X\) be the ratio of the exponentiated row potentials of the two groups, taken before a column step. Initially \(X_0=(ht+b_1)/(c_1t+l)>1\). A full step sends
+\[
+ Y=\frac{c_1+lX}{h+b_1X},\qquad X'=\frac{hY+b_1}{c_1Y+l}.
+\]
+This Möbius map fixes \(1,-h/l\), with derivative \(\rho=\sigma^2\) at 1. Thus for \(u=(X_0-1)/(X_0+h/l)>0\),
+\[
+ X_k=\frac{1+(h/l)u\rho^k}{1-u\rho^k}.
+\]
+Let \(r^{(1)},r^{(2)}\) denote the two per-row sums at \(K=k+1\). By (3), \(r^{(1)}/r^{(2)}=X_{k+1}/X_k\), and \(\alpha r^{(1)}+\beta r^{(2)}=1\). Differentiating this explicit expression gives the nonzero limit
+\[
+ \boxed{\displaystyle
+ \lim_{k\to\infty}
+ \frac{\partial_\sigma(r^{(1)}-r^{(2)})}{k\rho^{k-1}}
+ =2\sigma(1+h/l)(\rho-1)u .}
+ \tag{9}
+\]
+For a unit logit direction divide by \(\|\partial_\sigma\log B_\sigma\|_\infty\). Half the absolute resulting constant is an eventual lower bound in the normalization of (9). Multiplying by \(1/\rho\) converts it to the normalization \(K\rho^{K-1}\).
+
+**Proved — this realizes the actual T3 channel.** Take scalar source deviations \(1/m\) on group one and \(-1/(n-m)\) on group two. Take all target cotangents equal to one and the source mean equal to zero. In the refereed four-channel identity only T3 survives, and it is exactly \(\nabla_Z(r^{(1)}-r^{(2)})\). Thus (9) is a lower bound on a mixing cotangent, including for \(n=3\). It does not require a noncancellation assumption about other channels.
+
+**Proved — positive-\(\varepsilon\) attainment of both channels.** Use the same \(B_\sigma,d\) and take
+\[
+ R=1+n\varepsilon,\qquad
+ A=R\,\operatorname{diag}((B_\sigma d)^{-1})B_\sigma\operatorname{diag}(d),
+ \qquad Z_{ij}=\log(A_{ij}-\varepsilon).
+ \tag{10}
+\]
+For example, \(\sigma=1/(4R)\), \(t=1+1/(4R)\) give \(A_{ij}>\varepsilon\) strictly, also for nearby \(\sigma\). Each row of \(A-\varepsilon\) sums to one, so (10) is an executed input.
+
+In the relative chart the initial row and column log-potential contrasts are
+\[
+ w_0=\left(\log\frac{ht+b_1}{c_1t+l},\ \log t\right)>0.
+\]
+They remain positive. In fact, writing \(w_k\) for the two contrasts and \(D_k=Dq^k\),
+\[
+ w_{k+1}\ \ge\ e^{-2D_k}J_\sigma w_k
+ \quad\text{componentwise}.
+ \tag{11}
+\]
+For the column step, the difference of the two \(e^{-y'}\) coordinates is the sum of \(a\sigma\) times the corresponding difference of \(e^{-x}\) and \(\varepsilon\) times that of \(e^{-y}\), with the same ordering. For the row step the identical assertion uses \(e^{x'},e^{y'},e^x\). Converting each exponential difference to a log difference costs at most \(e^{D_k}\) by the mean-value theorem on the invariant interval. This proves (11).
+
+Let \(v_+,\ell_+>0\) be right and left Perron vectors of \(J_\sigma\), normalized by \(\ell_+^\top v_+=1\). The limiting top contrast in (8) is \(b_*v_+\), where
+\[
+ b_*\ge e^{-2D/(1-q)}\ell_+^\top w_0>0
+\]
+by iteration of (11). The top eigenvalue is simple and \(\partial_\sigma\rho>0\) by (1). In (8) the row-difference coefficient is therefore
+\[
+ (\rho-1)(v_+)_x b_*\,\partial_\sigma\rho,
+\]
+and the column-difference coefficient is
+\[
+ -\varepsilon(\rho-1)(v_+)_y b_*\,\partial_\sigma\rho .
+\]
+Both are nonzero. These expressions and (10) give explicit eventual lower constants by taking half the absolute lower estimate and dividing by \(\|\partial_\sigma Z\|_\infty\). In particular, replacing \(K\rho^{K-1}\) by a \(K\)-independent multiple of \(\rho^{K-1}\) fails also for the regularized executed map.
+
+## 4. Pointwise sharpness and exceptions
+
+**Proved — why (2) holds even when the \(K\) coefficient vanishes.** Every physical input with balancing \(B\) has the representation (10) for some positive vector \(d\), by its constant initial row sums. Small variations of \(d\) at fixed \(B\) are admissible logit variations. I give the excitation argument because computing a fixed-point eigenvalue alone would leave (2) unproved.
+
+For \(\varepsilon>0\), set \(p=e^x,\ h_0^{\,\mathrm{col}}=e^{-y}\) in relative coordinates, and write \(h=e^{-y}\) below. The full iteration can be lifted to
+\[
+ p=Bw,\qquad h'=\varepsilon h+aB^\top(1/p),\qquad
+ w'=\varepsilon w+a/h',
+ \quad w_0=(a/R)d,\quad h_0=1/d .
+ \tag{12}
+\]
+All reciprocals are entrywise. At time zero the tilt tangent satisfies \(-\delta h=S_0\delta w\) with \(S_0\) positive definite, and \(\delta w\) is arbitrary. This remains true at every finite time. Indeed, put
+\[
+ T=\varepsilon S+aB^\top\operatorname{diag}(p^{-2})B,\qquad
+ D'=\operatorname{diag}((h')^{-2}).
+\]
+Then \(-\delta h'=T\delta w\), \(\delta w'=(\varepsilon I+aD'T)\delta w\), and
+\[
+ S'=(\varepsilon T^{-1}+aD')^{-1}>0.
+\]
+The map to \(\delta w'\) is invertible. Also \(S'\preceq(aD')^{-1}\) is uniformly bounded along the orbit.
+
+Take a top centered singular pair \(Bv=su\). At an arbitrarily late time \(N\) prescribe \(\delta w_N=v\). The raw potentials converge to a common gauge, so \(p_N\to g\mathbf1\), \(h_N\to g^{-1}\mathbf1\) for some \(g>0\). The tangent in log coordinates is uniformly bounded and satisfies
+\[
+ \langle u,\delta x_N\rangle=s/g+o(1),\qquad
+ \langle v,\delta y_N\rangle\ge-o(1)
+\]
+by positive definiteness of \(S_N\). Thus its projection on this pair's Perron mode is bounded away from zero. To propagate it indefinitely, the product expansion in §2 bounds the difference between any normalized tail product and \(\rho^{-j}J^j\) by
+\[
+ G\left[\exp\!\left(\frac{GHU_0q^N}{\rho(1-q)}\right)-1\right]
+\]
+uniformly in the tail length \(j\). Choose \(N\) large once. Both limiting marginal readouts see the selected mode, with factors \(\rho-1\) and \(-\varepsilon(\rho-1)\) on its two coordinates. This gives a fixed logit direction with a positive multiple of \(\rho^k\) in the maximum row norm and in the maximum column norm for all sufficiently large \(k\). Normalizing the direction at this finite \(N\) only changes the constant.
+
+At \(\varepsilon=0\) the shorter argument uses \(p\) alone. Its map is \(p\mapsto B(1/(B^\top(1/p)))\). Its derivative has the form \(BD_1B^\top D_2\) with strictly positive diagonal \(D_1,D_2\). This derivative maps \(\operatorname{ran} B\) bijectively to itself. Indeed, a kernel vector \(z\in\operatorname{ran}B\) must satisfy \(B^\top D_2z=0\), hence \(z^\top D_2z=0\). Initial tilts span \(\operatorname{ran}B\). At a late time one can therefore prescribe a top left singular vector. At the limit the row-state derivative is \(BB^\top\), and the row log-divisor sees the selected mode with factor \(s^2-1\). The same summable-tail argument proves (2).
+
+**Proved — counterexamples to stronger pointwise readings.**
+
+- At \(\varepsilon=0\), take already balanced \(A=B\). The stationary orbit has \(W=0\), so there is no \(K\) factor. More explicitly, with \(\dot A\mathbf1=0\),
+  \[
+  \dot r_K=-(BB^\top)^{K-1}B\dot A^\top\mathbf1 .
+  \]
+  Taking \(B=\mathbf1\mathbf1^\top/n+\sigma uu^\top\), \(u=(1,-1,0,\ldots)/\sqrt2\), \(0<\sigma<2/n\), makes every row from the third onward have identically zero sensitivity, although \(s=\sigma>0\).
+- For \(s=0,\varepsilon=0\), \(A\) has identical rows and the first column step gives \(\mathbf1\mathbf1^\top/n\). Its tangent already has zero column sums. At this uniform matrix the next row step removes the row sums while preserving the zero column sums. Both marginal sensitivities are zero from \(K=2\).
+- For \(s=0,\varepsilon>0\), the envelope root is \(\varepsilon\). At uniform logits the row sensitivity is zero for every \(K\), since the zero-row-sum tangent subspace is preserved at each scalar-matrix iterate. The column sensitivity has exact root \(\varepsilon\). Thus the uniform-logit counterexample to \(s^2\) belongs to **T2**.
+- More precisely, for \(s=0,\varepsilon>0\) and identical **nonuniform** softmax rows, T3 itself has order \(k\varepsilon^{k-1}\), and the column sensitivity has order \(\varepsilon^k\) at fixed \(\varepsilon\). In (12), \(B=\mathbf1\mathbf1^\top/n\), \(p_k\) is constant across rows and the centered part of \(h_k\) is exactly \(\varepsilon^k\) times that of \(1/d\). Thus \(W_x=0\) on centered coordinates and \(W_y=-g\,\operatorname{center}(1/d)\ne0\). Vary \(B\) by a matrix \(H_1\) with both margins zero. The centered part of \((D J[H_1])W\) is \((a\varepsilon H_1 W_y,0)\). Choose \(H_1W_y\ne0\) and use (8) for the row lower bound. The same identity eliminates the resonant column term for every direction. For the column lower bound, vary \(1/d\) in a nonzero direction perpendicular to both \(\mathbf1\) and \(1/d\), available for \(n\ge3\). In \(c_K=1-\varepsilon h_k/h_{k+1}\), the centered first-order coefficient in that direction tends, after division by \(\varepsilon^k\), to \(-\varepsilon(1-\varepsilon)g\) times the direction. This last calculation applies to uniform \(d\) as well.
+
+**Proved — scope of the positive fixed point.** The primitive also accepts \(\varepsilon\ge1\). In that range entries decrease to zero: a positive limiting entry would force a limiting divisor strictly above one infinitely often. There is no positive balanced limit of the executed matrices. The sharp worst-case exponential root per full iteration there is \(\varepsilon^{-2}\), including root one at \(\varepsilon=1\). Indeed, all half-step divisors tend to \(\varepsilon\), and the gain on entrywise relative derivatives is at most \(1+\max(\text{active margin})/\varepsilon\to1\). This gives the upper root. Uniform logits attain the column root by a centered column perturbation. For a row witness take two unequal column groups and identical rows, and perturb the rows with opposite signs. Choose the initial relative perturbation larger on the smaller columns and of weighted row mean zero. Column steps preserve that relative contrast and increase its weighted mean by flattening the column weights. Each row step multiplies the current relative row-mean perturbation by \(\varepsilon/(\varepsilon+r)\). After the strictly positive first increase these factors tend to one, giving relative lower root one. The row mass itself has half-step root \(1/\varepsilon\).
+
+## 5. What \(K=20\) certifies for mHC
+
+**Proved, conditional finite-depth certificate.** Suppose \(n=4\), every relevant row-logit oscillation is at most \(0.05\), and \(0\le\varepsilon\le10^{-6}\). The refereed Theorem R gives the useful finite-count estimate
+\[
+ \boxed{R_{20}<800(0.0251)^{38}<1.3\,10^{-58}.}
+ \tag{13}
+\]
+For reproducibility, the fixed-point column potential has oscillation at most the row-logit oscillation \(\omega\), by the balanced column identities. The fixed row potentials lie between \(\min y_*+\log((1+n\varepsilon)/a)\) and \(\max y_*+\log((1+n\varepsilon)/a)\). The invariant interval in §2 therefore gives a pre-divisor **sum** floor \(a e^{-D}>0.90\), including on half-step segments. In the notation of R one may use \(h=0.81\), \(\eta<1.235\,10^{-6}\), \(\kappa<0.025\), \(\lambda<0.0251\), \(D_0<0.1033\), \(\Xi<2.1\), \(E_0/(1-\chi)<4.12\), and \(r_i+\varepsilon<1.11\). Substitution gives (13). The pointwise spectral theorem explains the smaller observed rate, but substituting an observed \(s^2\) for \(\lambda^2\) in R's finite-\(K\) prefactor would not prove a sharper number. [Refereed row bound](D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/results/pro_answers/sinkrows-fable.txt) · [Row referee report](D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/results/pro_answers/verify/sinkrows.md)
+
+**Proved, conditional crossover statement.** Suppose the bulk T4 reading is at least \(c_bL^{-2}\), and the source deviation, mean cotangent and parameter pullback give a T3 upper bound \(c_s R_{20}L^{-1}\), with \(c_b,c_s>0\) uniform over the depths under comparison. Then T3 cannot overtake that bulk reading before
+\[
+ L_* \ \ge\ \frac{c_b}{c_s R_{20}}
+ \ >\ 7.6\,10^{57}\frac{c_b}{c_s}
+\]
+under (13). This is a comparison of two channels. A lower bound on the whole parameter gradient additionally requires control of cancellation. A logit-range hypothesis alone supplies neither \(c_b\) nor a lower bound on the pullback to `hc.alpha_res`. On exact source copies T3 vanishes identically. On a fixed-\(K\) family with nonzero T3 alignment and fixed nondegenerate logits, the \(L^{-1}\) term can survive with a nonzero coefficient as \(\varepsilon\to0\), as (9) shows. Thus finite \(K=20\) alone does not certify a new asymptotic depth exponent.
+
+**Numerical, from the supplied referee.** On the V4.1-shaped initialization with \(n=4\), the reported logit standard deviation was \(0.0057\) and \(s^2\) was about \(1.7\,10^{-5}\). The measured bulk `base_res` slopes were \(-1.96,-1.99\) in the two stacks and the final decoder boundary slope was \(-1.05\). The \(K=1\) comparison recovered bulk slopes near \(-1\). The encoder collapse had a different reading because its incoming KV cotangent depended on coherence across decoder reads. [Stack referee report](D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/results/pro_answers/verify/sinkhorn.md)
+
+**Heuristic, for actual V4.1 initialization.** The \(10^{85}\)-scale crossover estimate uses typical logits and channel prefactors. Even the weaker numerical value in (13) becomes a model-level certificate only when the \(0.05\) oscillation cap is supplied. The referee's observed bulk regime supports an \(L^{-2}\) Adam-\(\epsilon\) reading for bulk `hc.base_res` and `hc.alpha_res` at practical depths, with an \(L^{-1}\) reading at an attained boundary. The fused `hc.fn` has other slices and the engine already sizes its Adam \(\epsilon\) from the smallest slice reading. No universal optimizer coefficient or floating-point lower bound follows from the real-arithmetic witness. [V4.1 architecture](D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/docs/papers/deepseek_v41_flash.md) · [Optimizer reading and referee qualifications](D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/results/pro_answers/verify/sinkhorn.md)
+
+## 6. Engine and Lean consequences
+
+**Proved, for the inspected checkout.** The existing consumer is `Sinkhorn.copy_backward` through `_source_constant` and `SINKHORN_COLUMN_SENSITIVITY`. Equation (6) supplies a sharper **pointwise** column fact. Its constants depend on the matrix and dimension, so the current \(n\)-free uniform claim should remain available to growing-size consumers. T3 requires a positional distinction between centering over sources and centering over targets. `HyperResidual.copy_backward` currently passes the mixing-gradient reading with the uncentered cotangent. A row theorem would supply the missing premise for a source-only term once that consumer exists. Under a declared `sinkhorn_defect_decay` exponent \(\gamma\), the quantity to bound uniformly is the **whole** \((L_0+L_1 k/\rho)\rho^k\), including dimension factors used by the consumer. With uniform constants and \(\rho\le\bar\rho<1\), \(k\log(1/\bar\rho)\ge\gamma\log N+\log(1+k)+O(1)\) suffices when the prefactor is uniformly bounded by a constant times \(1+k\). Fixed \(K\) supplies no such positive decay exponent on its own. [Sinkhorn copy rule](D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/primitives/sinkhorn.py) · [Hyper-residual copy rule](D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/primitives/hyper_residual.py:279)
+
+**Heuristic — formalization route, with the mathematical lemmas proved above or in the givens.**
+
+1. Reuse `sinkhorn_eq_scaled`, `pot_hasDerivAt` and `sweep_hasDerivAt`. Prove the paired readout (3) by reindexing `pot` before its column step. This makes the final statements about `Ops.sinkhorn K ε Z`.
+2. For the uniform finite-\(K\) theorem, prove `halfstep_two_var` from `crossRatio_tv`, `dobrushin_osc` and the half-step Jacobians. Use `executed_interval`, row interval invariance and `interval_convex` for the floor. Then prove the two-variable Perron inequality, segment contraction, forced derivative bound, log-sum-exp covariance with the \(\varepsilon\) atom, and the resonant finite sum. The two mass identities and weighted cancellation give the refereed M bound. This route supplies the practical constant used in (13).
+3. For the sharp spectral theorem, use `balanced_scaling`, quotient out simultaneous constants, and identify the derivative with (4) by the spectral theorem for \(B^\top B\). Prove the summably perturbed product bound and (7), then apply (3). `sweep_contract` can supply a coarse geometric estimate in its existing range. Its contraction factor is sufficient for summability. The sharp rate comes from (4). This bypasses the Taylor interpolation that loses a square root and shifts \(H\) to \(H+1\).
+4. Formalize (9) as the first lower-bound witness. It uses finite group sizes, a rational recurrence and a derivative, and directly instantiates the T3 cotangent. The positive-\(\varepsilon\) lower bound adds (11) and the top-mode projection. The general pointwise equality (2) additionally uses the reachable tangent spaces in (12).
+
+[Oscillation lemmas](D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/Oscillation.lean) · [Existing sweep contraction](D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/Contraction.lean:46) · [Sweep Hessian](D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/SweepHessian.lean) · [Current generated sensitivity claim](D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Generated/SinkhornSensitivity.lean)
+
+**Proved on paper** is the status of the new results above. I made no repository changes and ran no tests, builds, Lean, or training.

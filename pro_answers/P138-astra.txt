@@ -1,0 +1,292 @@
+**Proved.** For every fixed \(0\leq\beta _1<1\) and \(\beta _1^2<\beta _2<1\), the executed, three-group Adam network has an order-one, uniform-in-time theorem at
+\[
+0<\eta\leq c(\beta _1,\beta _2,Y)\,\epsilon
+\qquad\text{for every }\epsilon>0.
+\]
+This includes \(\beta _1^2<\beta _2\leq\beta _1\). It also holds at \((\beta _1,\beta _2)=(0,0)\). The proof below uses a nested family of Orlicz balls and a positive output margin. It gives contraction on an explicit initialization event whose Gaussian probability tends to one.
+
+**Proved.** Three requested strengthenings are false on the stated deterministic initialization event. No norm pair gives the proposed exact progress–speed duality. The initial mean feature magnitude cannot in general serve as the claimed anchor. A single positive-mass set of rows aligned from time zero need not exist. There are also genuine network counterexamples to making Theorem S’s **one-step contraction** uniform jointly in \(\epsilon\) and \(\beta _2\uparrow1\), and to extending it at the same learning-rate scale to \(\beta _2=0<\beta _1\).
+
+**Proved.** There is a separate affirmative uniformity result. At each fixed \(\epsilon>0\), at Lean’s existing \(\beta _2\)-independent learning rate, the Gaussian output convergence holds with a **supremum over both \(t\) and \(\beta _2\)**. This includes \(\beta _2=0\). The distinction between this result and joint small-\(\epsilon\) one-step contraction matters.
+
+## 1. The exact Orlicz duality and its obstruction
+
+**Proved.** Orient the run by \(y>f_0\), put \(\rho=y-f>0\), \(d=\epsilon/\rho\), and write \(E\) for the normalized coordinate mean. The memoryless readout direction is
+\[
+h_d(x)=\frac{x}{d+|x|}=\Phi_d'(x),\qquad
+\Phi_d(x)=|x|-d\log(1+|x|/d).
+\]
+Its exact conjugate is
+\[
+\Phi_d^*(s)=
+\begin{cases}
+d[-|s|-\log(1-|s|)],& |s|<1,\\
++\infty,&|s|\geq1.
+\end{cases}
+\]
+Thus \(xh_d(x)=\Phi_d(x)+\Phi_d^*(h_d(x))\). This follows by solving \(s=\Phi_d'(x)\). These are the gradients and denominators in the normalized coordinates \((a,u,nA)\) of the executed program. [Adam update and trajectory](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UniformInTime/Adam/Defs.lean:27>)
+
+**Proved — impossibility of the proposed norm pair.** Suppose \(N,N^*\) were dual norms and, for every \(z\), the readout speed could be charged to a clock \(\lambda\) satisfying
+\[
+N(h_d(z))\leq\lambda,\qquad E[z h_d(z)]\geq\lambda N^*(z).
+\]
+Dual Hölder forces equality throughout. The same necessity holds for the fully trained network by taking \(a=0\) at its first step. Both hidden updates then vanish exactly.
+
+At a differentiability point of \(N^*\), equality fixes the direction of the norming vector. That direction is constant along each positive ray. But for \(0<x_1<x_2\),
+\[
+\frac{h_d(sx_1)}{h_d(sx_2)}
+=\frac{x_1(d+sx_2)}{x_2(d+sx_1)}
+\]
+varies strictly with \(s\). It suffices to work in dimension two, where the convex function \(t\mapsto N^*(1,t)\) is differentiable except at countably many \(t\). Both feature vectors can be chosen strictly inside the tanh range. This rules out **every** fixed dual norm pair at every finite \(d>0\).
+
+**Proved — an actual decrease of \(f/N(a)\).** For the proposed Orlicz construction, take the modular ball whose boundary contains \(b=(1/4,1/2)\) at \(d=1\), and let \(N\) be its support norm. Set
+\[
+z_0=\tfrac32 b,\qquad a_0=s h_1(b),\qquad \eta=s,\qquad
+\epsilon=\rho_0=\tfrac12 .
+\]
+Realize \(z_0\) with \(x_0=(1/2,1/2)\) and diagonal \(A_{ii}=2\operatorname{artanh}(z_{0,i})\). These initializations satisfy the bounds of \(\mathcal E\) for small \(s>0\). Initially \(a_0\) attains equality in the support inequality at \(b\). After one step,
+\[
+a_1=s[h_1(b)+h_1(3b/2)],\qquad z_1=z_0+O(s^2).
+\]
+The normal to the modular ball at \(b\) is unique, and the two vectors in brackets are nonparallel. The limiting ratio at step one is therefore strictly smaller than the ratio at step zero. Allowing \(d\) to update makes an \(O(s)\) change and preserves the strict counterexample. The construction works at arbitrarily small \(\eta/\epsilon\).
+
+**Proved — the replacement.** For a prescribed level \(w>0\), define
+\[
+K_{d,w}=\{v:E\Phi_d(v)\leq\Phi_d(w)\},\qquad
+P_{d,w}(a)=\sup_{v\in K_{d,w}\cap[-1,1]^n}E[av].
+\]
+Without the cube restriction the endpoint support norms are \(w\|a\|_\infty\) as \(d\downarrow0\) and \(w\|a\|_{2,n}\) as \(d\uparrow\infty\). This follows from \(\Phi_d(x)\to|x|\) and \(2d\Phi_d(x)\to x^2\), in each fixed dimension. Clipping the ball to the actual feature range gives three useful inequalities:
+\[
+\begin{aligned}
+ e>d&\quad\Longrightarrow\quad K_{e,w}\subseteq K_{d,w},\\
+ E[z h_d(z)]-P_{d,w}(h_d(z))
+   &\quad\geq\quad E\Phi_d(z)-\Phi_d(w),\\
+ P_{d,w}(a)&\quad\leq\quad\sqrt w\,\|a\|_{2,n}.
+\end{aligned} \tag{1}
+\]
+For nesting, \(\Phi_e\circ\Phi_d^{-1}\) on the positive half-line is convex because its derivative at \(\Phi_d(x)\) is \((d+x)/(e+x)\), an increasing function. Apply Jensen. The second inequality is the supporting-plane inequality at \(z\). For the third, Jensen gives \(E|v|\leq w\) on the ball and clipping gives \(Ev^2\leq E|v|\). Another useful upper bound, valid for any \(L\geq0\), is \(Lw+E(|a|-L)_+\).
+
+Consequently, once \(f>P_{d,w}(a)\), the current feature vector lies outside \(K_{d,w}\). The support cost of the nominal readout step is then paid in full by its output progress. Also \(\|z\|_{2,n}>w\), since \(x\mapsto\Phi_d(\sqrt x)\) is concave. As the residual falls, the ball shrinks in exactly the direction needed for the next step. This is a **level-set invariant** with room to pay secant and momentum errors.
+
+**Proved — the initial-mass anchor fails even with \(f_0=0\).** Take any width divisible by three, \(A_0=I\), all \(x_{0,j}=x=1/2\), and repeat \(a_0=(2s,-s,-s)\), for example with \(s=1/2\). All features equal \(z=\tanh x\), and \(f_0/N(a_0)=0\) for every norm. Even the weaker claim \(E|z_t|\geq E|z_0|-O(n^{-1/2})\) fails on this event. Write \(D=1-z^2\). Differentiating the **first executed step** with respect to \(\eta\) at zero gives
+\[
+\left.\frac{d}{d\eta}E|z_1|\right|_{0}
+=D\left[(1-x^2)E h_d((1-x^2)D a_0)
+                 +xE h_d(xD a_0)\right]<0.
+\]
+Both means are strictly negative because \(h_d(2q)<2h_d(q)\) for \(q>0\). The computation is independent of width and of both memory parameters. Replication gives a fixed positive loss of feature mass for every sufficiently small fixed step. Under Gaussian initialization the separate obstacle to anchoring the *ratio* is already visible in the conditional law \(f_0\mid z_0\sim N(0,\|z_0\|_{2,n}^2/n)\).
+
+## 2. An all-\(\epsilon\) theorem for the executed network
+
+**Proved.** Fix \(Y\geq1\), bounds \(P_0,M_0\geq1\), and \(0<m<1\). Assume
+\[
+\|A_0\|_{\rm op}\leq P_0,\quad
+\|a_0\|_{4,n}\leq M_0,\quad E|z_0|\geq m,\quad |f_0|\leq\phi .
+\]
+For \(\beta_1^2<\beta_2<1\), or for both memories zero, there are explicit \(c,\phi,w>0\), independent of \(\epsilon\) and \(n\), such that for \(|y|\leq Y,\ 0<\eta\leq c\epsilon\),
+\[
+\begin{aligned}
+\|z_t\|_{2,n}&\geq w,\\
+r\,\rho_t\ \leq\ \rho_{t+1}
+ &\leq \rho_t\left(1-\frac{\eta w^2}{2(\epsilon+\rho_t)}\right),\\
+\sum_{t\geq0}\frac{\eta\rho_t}{\epsilon+\rho_t}
+ &\leq \frac{2(Y+1)}{w^2}.
+\end{aligned} \tag{2}
+\]
+Here \(\rho_t=|y-f_t|\) and \(r=(1+\max(\sqrt{\beta _1},\sqrt{\beta _2}))/2\). The residual keeps its sign. The readout fourth norm and the matrix operator norm are bounded for all time. A zero initial residual gives the stationary trajectory. For the Gaussian law one may use the refereed initialization bounds and any fixed sufficiently small \(\phi>0\). The smaller output threshold in this proof is an explicit change to the deterministic event.
+
+**Proved — the step estimate.** Put \(\delta=\eta/\epsilon\), \(R=Y+1\), and \(\ell_t=\eta\rho_t/(\epsilon+\rho_t)\). The sharp unrestricted scalar bound on the normalized direction, with \(\epsilon\) dropped from the denominator, is
+\[
+C=\frac{1-\beta_1}
+        {\sqrt{(1-\beta_2)(1-\beta_1^2/\beta_2)}}.
+\tag{3}
+\]
+Use \(C=1\) at \((0,0)\). Indeed the squared sharp bound at step \(t\) is \(\sum_s(\pi^1_{t,s})^2/\pi^2_{t,s}\) by weighted Cauchy–Schwarz. For \(k=t+1\) it equals
+\[
+C^2\,\frac{(1-\beta_2^k)(1-(\beta_1^2/\beta_2)^k)}
+                 {(1-\beta_1^k)^2}\leq C^2,
+\]
+with equality in the limit. This removes the unnecessary \(\beta_1<\beta_2\) condition for the present proof.
+
+Assume the preceding residual ratios lie in \([r,1]\). The given momentum comparison yields \(H_t=\sum\pi^1_{t,s}\rho_s\leq2\rho_t\). On an envelope \(\|a\|_{4,n}\leq M,\ \|A\|_{\rm op}\leq P\), the respective step bounds for \(a,A,u\), in readout sup norm, matrix Frobenius norm and normalized vector two-norm, are
+\[
+(C+2)\ell_t,\qquad(C+2M)\ell_t,\qquad(C+2PM)\ell_t. \tag{4}
+\]
+For example the matrix step is at most \(\eta\min(C,2M\rho_t/\epsilon)\). These bounds use the actual \(1/n\) in the matrix update.
+
+Write \(B^2=1+(1+P^2)M^2\), \(d=\epsilon/\rho_t\), and include the proposed step segment in the envelope. Provided the preceding ratios are also at least \(1-2B^2\delta\), one has, for a finite \(D=D(P,M,R,\beta_1,\beta_2)\),
+\[
+\begin{aligned}
+\|\Delta a-\eta h_d(z_t)\|_{1,n}&\leq D\delta\ell_t,\\
+\Delta f&\geq\eta E[z_t h_d(z_t)]-D\delta\ell_t,\\
+\Delta f&\leq2B^2\delta\rho_t .
+\end{aligned} \tag{5}
+\]
+
+Here are details of the error bounds, since their uniformity in \(\epsilon\) is essential. Set \(h=\min(\eta,\delta)\), \(V=\max(1,C,2RB)\). Each block moves by at most \(Vh\) in its two-norm. For lag \(j\), put \(R_j=\rho_{t-j}/\rho_t\). Then
+\[
+1\leq R_j\leq r^{-j},\qquad
+R_j-1\leq 2B^2\delta\, j r^{-j-1}.
+\]
+A common bound for the required window sums is
+\[
+J=1+\sum_{j\geq0}(j+1)^2(\beta_1/r)^j+
+       \left(\sum_{j\geq0}(j+1)^2(\beta_2/r^2)^j\right)^{1/2}.
+\]
+The readout numerator divided by \(\rho_t\) differs from \((E_{\pi^1}R_j)z_t\) in two-norm by at most \(J(P+1)Vh\). By reverse Minkowski the readout root denominator divided by \(\rho_t\), before adding \(d\), differs from \((E_{\pi^2}R_j^2)^{1/2}|z_t|\) by the same bound. Both scalar time factors differ from 1 by at most \(2JB^2\delta/r\). In comparing the two quotients the feature errors cost at most \(3J(P+1)Vh/d\), because \(|z|/(d+(E_{\pi^2}R_j^2)^{1/2}|z|)\leq1\). The important cancellation is
+\[
+h(1+1/d)\leq (1+R)\delta .
+\]
+Thus the quotient error is \(O(\delta/(1+d))\) uniformly down to \(\epsilon=0^+\).
+
+For the hidden-block secant, use the given negative-product bound on \(b=A^\top p\), where \(p=a(1-z^2)\). Between lag \(j\) and the mean-value point,
+\[
+\|\Delta b\|_{2,n}^2
+ \leq 2(M+P)^2 V^2(j+1)^2 h^2
+      +2P^2 M^2(P+1)V(j+1)h .
+\]
+This uses \(\|\Delta\tanh'\|_{4,n}^2\leq\|\Delta v\|_{2,n}\). For the matrix block the negative product is bounded in mean by \((\|\Delta a\|_{2,n}^2+M^2\|\Delta u\|_{2,n}^2)/4\), by splitting sign changes of \(a\) and \(x\). Division by \(d\), followed by the same window sum, gives (5). The readout secant adds at most \((P+1)Vh(C+2)\ell_t\). The upper estimate is Cauchy–Schwarz on the whole gradient. For example, throughout \(\delta\leq1\), a deliberately loose common choice is
+\[
+D=10J(1+R)(1+C+1/r)(1+P+M+B+V)^7 .
+\]
+
+**Proved — initialization and closure.** The following choices make the theorem quantitative. Define
+\[
+\begin{gathered}
+M'=M_0+C+2,\quad P'=P_0+C+2M',\\
+K=C+2M'+P'(C+2P'M'),\qquad
+s_0=\min(1/2,m/(4K)),\qquad b=m^2s_0/16 .
+\end{gathered}
+\]
+Take \(\phi=b\), and choose \(0<w\leq m/4\) with \(M'\sqrt w\leq b/4\). One can improve this choice using the truncated-readout bound following (1). Set
+\[
+S=1+2R/w^2,\quad M=M_0+(C+2)(S+1),\quad
+P=P_0+(C+2M)(S+1).
+\]
+With \(B,D\) evaluated on this envelope, take
+\[
+c=\min\left(1,\frac{s_0}{R},\frac{1-r}{2B^2},
+                    \frac{1}{D}\min\left(\frac{m^2}{8},
+                                  \frac{w^2}{2},\frac{b}{8S}\right)\right). \tag{6}
+\]
+
+Until the clock \(\sum\ell_t\) first reaches \(s_0\), including its crossing step, (4) bounds the feature displacement by \(2Ks_0\leq m/2\). Hence \(E|z|\geq m/2\). Since
+\[
+\eta E[z h_d(z)]\geq \ell_t E z^2 ,
+\]
+(5) gives progress at least \(m^2\ell_t/8\). If the crossing never occurs, this proves (2) directly. At a crossing \(T\) we have \(f_T\geq b\) in the oriented coordinates, whereas \(P_{d_T,w}(a_T)\leq b/4\).
+
+While that margin is positive, (1) and (5) give progress at least \(w^2\ell_t/2\). They also give
+\[
+ f_{t+1}-P_{d_{t+1},w}(a_{t+1})
+ \geq f_t-P_{d_t,w}(a_t)-2D\delta\ell_t .
+\]
+The first bound pays for the clock by the total available output increase \(R\). The second spends at most \(b/4\) of the margin over the entire run. The upper estimate in (5) preserves the lower residual ratio needed for the next window. For induction, (4) bounds the prospective segment using the previous clock and one additional \(\ell_t\leq\delta R\). This explains the envelope slack in (6) and closes the argument without assuming the conclusion on the new step.
+
+**Proved — a polynomial replacement throughout \(\beta_2\leq\beta_1^2\).** For every fixed \(\beta_1<1\) and every \(\bar\beta_2<1\), a version of (2) holds simultaneously for \(0\leq\beta_2\leq\bar\beta_2\), with step, feature, and initialization constants losing only powers of \(1+1/\epsilon\). This includes positive first momentum with zero second memory. Here is an explicit way to obtain the powers without a scalar ratio bound. Put \(E_0=2(1+R/\epsilon)\). In (4) use the three clock multipliers \(E_0,E_0M,E_0PM\), directly from the numerator bound and denominator \(\epsilon\). In the closure use
+\[
+M'=M_0+E_0,\quad P'=P_0+E_0M',\quad K=E_0M'(1+P'^2),
+\quad M=M_0+E_0(S+1),\quad P=P_0+E_0M(S+1).
+\]
+In (5) use \(V=\max(1,2RB/\epsilon,2RB)\), replace \(C+2\) in the readout secant by \(E_0\), and use \(\bar\beta_2\) in \(r,J\). The proof is otherwise the inequalities just displayed. All reciprocal lower bounds so obtained grow at most polynomially in \(1+1/\epsilon\), for example by taking \(w=\min(m/4,(b/(4M'))^2)\). This improves on using `mstar` of order \(1/\epsilon\) in an exponent. For an individual fixed \(0<\beta_2\leq\beta_1^2\), this argument does not settle whether the loss in \(\eta/\epsilon\) can be removed.
+
+**Numerical — constants.** At \(Y=1\) and \((.9,.999)\), the refereed small-\(\epsilon\) certificate gives about \(2^{-98.4}\) for \(\eta/\epsilon\) at \(\epsilon=10^{-8}\). It is preferable there to the conservative formula (6). I do not obtain \(2^{-20}\) for the order-one target. The counterexample to the proposed anchor invalidates its suggested derivation. It does not give an upper bound of \(2^{-20}\) on the admissible step for the Gaussian network. [Referee’s constant evaluation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/hypH.md>)
+
+## 3. What fails for the two memory parameters
+
+**Proved — scalar obstructions.** At \(0<\beta_2=\beta_1^2\), the history \(g_s=\beta_1^s\) gives a normalized direction of order \(\sqrt t\) before the \(\epsilon\) floor intervenes. At \(0<\beta_2<\beta_1^2\), one initial impulse gives growth of order \((\beta_1/\sqrt{\beta_2})^t\) over that range. At \(\beta_2=0<\beta_1\), even the two-term history \((1,0)\) has second direction \(\beta_1/((1+\beta_1)\epsilon)\). At the opposite endpoint, for \(\rho_s=\gamma^s\), \(\sqrt{\beta_1}<\gamma<1\), the ratio \((E_{\pi^2}\rho_s^2)^{1/2}/\rho_t\) is unbounded if \(\beta_2\geq\gamma^2\). Thus neither the pointwise clock nor the quasi-static second-moment lemma extends uniformly as proposed. Scalar histories alone would be insufficient to refute a network theorem.
+
+**Proved — network counterexamples.** The following construction distinguishes that issue. It uses ordinary finite-width initial states satisfying \(\mathcal E\), including \(f_0=0\), and the actual updates of **all three groups**. It concerns deterministic implications of the initialization event. Its probability under the Gaussian law need not be appreciable.
+
+Split the columns into equal groups with first-layer coordinates \(u_w,u_b\). Write \(X=\tanh u_w,\ S_b=\tanh u_b\), initially \(S_b=1/2\). Give row type \(i\) entries \(2K_i/n\) and \(2L_i/n\) on the two column groups. Then
+\[
+v_i=K_iX+L_iS_b,\qquad b_w=2E[K_i a_i\tanh'(v_i)].
+\tag{7}
+\]
+This symmetry is preserved. The \(K,L\) steps are half the normalized Adam steps for gradients \(\rho p_iX,\rho p_iS_b\). Fix \(k=1/8\). A pair of row types at scale \(e\) has total mass \(e^2\), divided equally, with
+\[
+K_\pm=\pm k/e,\qquad L_\pm=1,\qquad a_\pm=e^{-1/2}.
+\]
+Near \(u_w=0\) its contribution to \(f\) is a strict local maximum of height of order \(e^{3/2}\), with negative second derivative of order \(e^{-1/2}\). This follows by adding \(\tanh(1/2+kX/e)\) and \(\tanh(1/2-kX/e)\).
+
+Split the remaining ordinary rows equally, with \(K=0,\ L=1,3/2\). Set their first readout to 1 and choose the other to give \(f_0=0\). Its limit is \(-\tanh(1/2)/\tanh(3/4)\). The initial \(b_b\) is bounded away from zero because \(v\tanh'(v)/\tanh v=2v/\sinh(2v)\) is strictly decreasing for \(v>0\). With one or two exceptional pairs, \(\|A_0\|_{\rm op}^2\leq 2E(K^2+L^2)<2.2^2\), each pair costs exactly 1 in the readout fourth moment, and its contribution to the readout tail tends to zero. The ordinary rows give \(E|z_0|>.36\). All mass fractions below can be taken rational by choosing reciprocal integer powers and a sufficiently divisible width.
+
+**Proved — failure at \(\beta_2=0<\beta_1\) in two steps.** Take \(y=1\). Fix an arbitrarily small trial ratio \(c_*>0\), put \(\epsilon=\eta/c_*\), and use two pairs at scales \(\eta,\sqrt\eta\). Choose \(u_{w,0}\in[\eta/2,3\eta/2]\). Uniformly on this interval the small pair gives a negative \(w\)-gradient of magnitude \(\asymp\sqrt\eta\). The other pair contributes \(O(\eta^{3/4})\). Hence the first step sends \(u_w\) to \(u_{w,0}-\eta+o(\eta)\).
+
+At the two endpoints the step-one \(w\)-gradients have opposite signs. Indeed the small pair is then evaluated at \(X/\eta\to-1/2,+1/2\), respectively. Changes in its bias and readout are \(O(\eta)\), and the ordinary rows have acquired \(K=O(\eta)\). By continuity choose the initial value for which the step-one \(w\)-gradient is exactly zero. The second executed \(w\)-step is now
+\[
+\Delta u_w=c_*\,\frac{\beta_1}{1+\beta_1}\,g_{w,0},
+\qquad |\Delta u_w|\asymp_{c_*,\beta_1}\sqrt\eta ,
+\]
+where \(g_{w,0}\) is the oriented initial gradient. The pair at scale \(\sqrt\eta\) consequently loses at least a fixed positive multiple of \(\eta^{3/4}\) in output, by strict concavity near \(1/2\). The entire smaller pair contributes \(O(\eta^{3/2})\). The ordinary output changes by \(O(\eta)\) over the two steps. To check the last estimates, all readout and bias-column gradients on the first two states have comparable nonzero magnitudes within each type. For the \(K\) step the direct numerator bound is \(O(c_*(1+|a_{i,0}|)\eta)\), since both previous \(X\)'s are \(O(\eta)\).
+
+Thus \(f_2<f_0=0\) for sufficiently small \(\eta\). This refutes even the deterministic geometric bound measured from time zero. Continuity at each fixed finite width also gives positive sufficiently small \(\beta_2\) counterexamples to a constant uniform over the whole reversed-order range.
+
+**Proved — failure of joint one-step uniformity as \(\beta_2\uparrow1\).** Fix any \(\beta_1<1\) and \(c_*>0\). Use just one pair, with
+\[
+d_0=\eta^{3/5},\quad H=d_0^{-1/2},\quad
+T=\lceil\eta^{-9/10}\rceil,\quad
+\beta_2=1-(T+1)^{-2},\quad\epsilon=\eta/c_*.
+\]
+Here \(d_0\) is a row scale. The proof arranges for a small perturbation in \(u_w\) to grow at a late step, when bias correction gives a new squared gradient weight of order \(1/T\).
+
+Choose a fixed large \(L>1\), a fixed small \(\lambda>0\), and set
+\[
+U_j=\frac{\lambda d_0}{c_*H}L^{j-T},\qquad 0\leq j\leq T .
+\]
+On any prefix with \(|u_{w,j}|\leq U_j\), the oriented scalar \(w\)-gradient obeys, uniformly on the prefix,
+\[
+g_{w,j}=-\kappa H u_{w,j}+o(HU_j),\qquad
+\kappa=-2k^2\tanh''(1/2)>0. \tag{8}
+\]
+The error control in (8) is important because \(U_0\) can be arbitrarily small. Here are the details. The \(a,L,u_b\) steps are \(O(\eta)\) because their gradients stay comparable to their initial magnitudes, using \(U_T/d_0=o(1)\) and \(T\eta=o(1)\). This is a bootstrap from strict bounds on the initial gradients. The \(K_i\) drift through step \(j-1\) is at most \(O(c_*(1+|a_{i,0}|)U_j)\), by summing the geometric envelope in the numerator. If
+\[
+D_j=|L_{+,j}-L_{-,j}|+|a_{+,j}-a_{-,j}|/H ,
+\]
+then \(D_0=0\) and \(D_{j+1}\leq D_j+O(\eta)\max_{s\leq j}(D_s+U_s/d_0)\). Indeed the two regular Adam quotients are Lipschitz in their gradient histories after division by the common gradient scale, because their normalized RMS denominators are bounded below. Summing gives \(D_j=O(\eta U_j/d_0)\). Expanding (7) at the common bias \(1/2+O(T\eta)\) now gives (8). The ordinary rows’ \(K\)-drift contributes \(O(c_*U_j)=o(HU_j)\).
+
+At any boundary \(|u_{w,j}|=U_j\), the corrected first moment has sign opposite to \(u_{w,j}\) and magnitude between two positive multiples of \(HU_j\). The newest weight is at least \(1-\beta_1\), and the earlier magnitudes sum to \(O(HU_j/(L-1))\). Choose \(L\) accordingly. Every corrected second-moment weight is at most \(2/(j+1)\) for \(j\leq T\). Its root is therefore at most
+\[
+O(HU_j/\sqrt{j+1})\leq O(HU_T/\sqrt{T+1})=o(\epsilon).
+\]
+The next \(|u_w|\) exceeds \(LU_j\) for small \(\eta\).
+
+To realize a boundary at exactly \(T\), vary \(u_{w,0}\) continuously from 0 to \(U_0\), adjusting the ordinary readout for \(f_0=0\). At zero the symmetric trajectory has \(u_w=0\) throughout. At the other endpoint \(\max_{j\leq T}|u_{w,j}|/U_j\geq1\). Choose an initial value where this maximum is 1. The boundary estimate excludes every first contact before \(T\). At the next step \(|u_{w,T+1}|/d_0\) lies between two positive fixed multiples of \(\lambda\). Choose \(\lambda\) small enough to stay inside the interval of strict concavity. The exceptional pair loses \(\Omega(d_0^{3/2})\) in output. The ordinary output changes by \(O(\eta+c_*U_Td_0)\), using its \(K\)-drift bound. Since \(d_0^{3/2}=\eta^{9/10}\gg\eta\), this gives
+\[
+f_{T+1}<f_T<y .
+\]
+Thus a \(\beta_2\)-independent \(c_*\) cannot give Theorem S’s stepwise monotonicity on \(\mathcal E\) for every positive \(\epsilon\). This last example refutes a one-step conclusion. Whether a weaker joint small-\(\epsilon\) Gaussian theorem holds, allowing nonmonotone finite-width paths, remains unresolved here.
+
+## 4. Uniformity in \(\beta_2\) at fixed \(\epsilon\)
+
+**Proved.** For fixed \(\epsilon>0,\ 0\leq\beta_1<1,\ |y|\leq Y\), and \(0<\eta\leq\texttt{eta0}(\epsilon,\beta_1,Y)\), couple all runs by the same Gaussian initialization. There is a continuous fixed-time extension \(F_t(b)\) of `adamLimit` in \(b=\beta_2\) such that
+\[
+\sup_{0\leq b<1}\ \sup_{t\geq0}
+       |f^{(n)}_t(b)-F_t(b)|\ \xrightarrow{\mathbb P}\ 0 . \tag{9}
+\]
+One can include \(b=1\) if its corrected weights are defined by the Cesàro limit \(1/(t+1)\). The shipped bias-correction expression itself is undefined at \(b=1\).
+
+For the proof, fix a finite horizon \(T\). On an initial event with bounded \(\|A_0\|_{\rm op},\|a_0\|_{4,n}\), the denominator floor \(\epsilon\) bounds the residuals, \(\|A\|_{\rm op}\), and \(\|a\|_{4,n}\) through \(T\), uniformly in \(b,n\), by finite induction. Also \(|a_{s,i}|\leq |a_{0,i}|+C_T\). Thus the coordinate update histories in the readout, matrix and first-layer blocks are bounded respectively in normalized \(L^\infty,L^4,L^2\). For two nearby values of \(b\), the scalar update map on bounded gradient histories is uniformly continuous up to both endpoints, directly from `piW` and \(\epsilon>0\). Truncation therefore transfers convergence in coordinate measure to the updated directions. The displayed moment bounds upgrade it to \(L^2\) for \(a,nA\), and to \(L^1\) for \(u\). These are sufficient for the next step: bounded \(\tanh u\) converges in \(L^2\), \(v\) in \(L^2\), \(p=a(1-z^2)\) in \(L^2\) by the fourth-moment bound, and \(A^\top p\) in \(L^2\). This induction proves equicontinuity of the finite-prefix outputs uniformly in width. In particular it does not require an unrestricted Adam direction bound at \(b=0\).
+
+Apply `Adam.Law.fixed_time` on a finite parameter net inside \((0,1)\). Equicontinuity makes the deterministic limits uniformly continuous and gives convergence on the entire closed interval at each finite horizon. Finally `Adam.deterministic` supplies one initialization event and one geometric tail factor independent of \(b\). Apply the finite-prefix argument and then take \(T\to\infty\). The same reasoning gives the Gaussian all-time conclusion from (2), including its memoryless endpoint, and permits a supremum on compact memory ranges on which its constants are uniform. [Fixed-time law](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UniformInTime/Adam/Law.lean:43>) · [Deterministic tail](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UniformInTime/Adam/Closure.lean:517>) · [Existing all-time theorem](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UniformInTime/Adam/Final.lean:86>)
+
+## 5. The fixed-set hypothesis
+
+**Proved — refutation with the quantifiers in H.** Take \(A_0=I\), every \(x_{0,j}=1/2\), and every \(a_{0,i}=-10^{-3}\). Take \(y=1\). Then
+\[
+E|z_0|=\tanh(1/2)>.36,\qquad |f_0|<.003,\qquad
+a_{0,i}v_{0,i}<0\quad\text{for every }i .
+\]
+All the other bounds of \(\mathcal E\) hold strictly. There is no initially aligned row, at any margin or width. This is an open set of counterexamples at each finite width. For an arbitrarily smaller positive output threshold, decrease the magnitude of the negative readout. Thus the fixed-set hypothesis “on the init event” in N1 §8 is false. A different assertion that allows choosing a stronger Gaussian event of probability tending to one is not refuted by these examples. The reported survival fractions are numerical evidence for that different assertion. [Original fixed-set hypothesis](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/n1-fable.txt:251>) · [Refereed trajectory observations](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/hypH.md>)
+
+**Proved — a fixed set on the entire tail.** Suppose the oriented limiting target is positive, \(f_t\to y>0\), the readout two-norm is bounded by \(M\), and the trajectory satisfies (2) and its envelopes, or the corresponding bounds of Theorem S. There exist a width-independent \(T,\mu,M_v>0\), for fixed base parameters and bounds, and a set of mass at least \(\mu\) aligned with \(|v_{t,i}|\geq M_v\) for **every** \(t\geq T\).
+
+Indeed, eventually \(f_T\geq g=y/2\). Rows with positive product, \(|a_{T,i}|\geq g/4\), and \(|z_{T,i}|\geq g/(4M)\) carry at least \(g/2\) of the output and hence have mass at least \(g^2/(4M^2)\). The differentiated feature bound \(\|\Delta v\|_{2,n}\leq\|\Delta A\|_F+P\|\Delta u\|_{2,n}\), the residual geometric tail, and the denominator floor give
+\[
+\left\|\sup_{s\geq T}|v_s-v_T|\right\|_{2,n}
+ \leq\sum_{s\geq T}\|\Delta v_s\|_{2,n}\longrightarrow0,\qquad
+\sum_{s\geq T}\|\Delta a_s\|_\infty\longrightarrow0
+\]
+uniformly in width on the event. Increase \(T\) so that at least half the identified mass keeps both margins. This gives a single surviving set on the tail. Before the tail, the feature lower bound and the time-indexed aligned sets after a positive output anchor are the deterministic conclusions available without an additional initialization hypothesis.
+
+**Proved — engine scope.** These results concern the one-input, two-hidden-layer tanh instance, Gaussian initialization for the probabilistic statements, squared loss, both bias corrections, the shipped \(\mu\)P epsilons outside the root, and all three parameter groups trained. Equations (1)–(6) replace the `alpha`/`mstar` readout-growth argument on the stated event. Equation (9) removes the strict \(\beta_2>0\) restriction from the mathematical fixed-time-to-all-time conclusion at the existing step bound. The fixed-set counterexample explains why that hypothesis should not be added to the engine’s initialization assumptions. The result strengthens the all-step-count reading of `solve.derive` recorded by `_HORIZON_ADAM`. It changes zero coefficient exponents. These are paper proofs. I did not run tests, Lean, builds, or training. [Engine claim and `_HORIZON_ADAM`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/uniform_in_time.py:22>)
