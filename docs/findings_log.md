@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-20 — HDEPTH reduces to an init-only Hölder bound; HS1 is false for ReLU
+
+P137 (refereed, `verify/P137.md`): the gain-free pre-norm ReLU MLP at α = ½ satisfies HDEPTH in additive form (κ = 0)
+for every history whose steps have the α = ½ gains, through a random-flow (sewing) estimate whose constant K depends
+on the init blocks only. Lean (`hdepth_of_flow`) now proves this given the init maps' dyadic Hölder bound (7) with
+E(1 + K)^12 = O(1); that moment bound at Gaussian init is open. HS1 (a Malliavin bound uniform in depth) is false for
+ReLU at every width: ReLU gates make the trained hidden change jump in an init entry (P137 §2, checked at n = 8).
+The Skorokhod / Theorem D route is closed for ReLU.
+
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
 `norm._tail_guard` (#277) refuses the gradient through a normaliser of vanishing order ≤ 8 whenever any group's step

@@ -475,7 +475,14 @@ private theorem sewing_constant_bounds :
   · rw [cTh, hSplit]
     exact (div_le_iff₀ hThDen).2 (by linarith only [hRoot])
 
-set_option maxHeartbeats 1000000 in
+private theorem sewC_cube : (14000000 : ℝ) ^ 4 * 2 ≤ sewC ^ 3 := by
+  unfold sewC
+  norm_num
+
+private theorem sewC_pos : 0 < sewC := by
+  unfold sewC
+  norm_num
+
 /-- **The final absorption**: Y ≤ |y_0| + cBe K (1 + Y)^(1/16) + cGa (2 H + (2 cTh K (2 + K)^(1/16) (1 + Y)^(1/16))^4)
     gives Y ≤ sewC (1 + K + H + |y_0|)^6. -/
 theorem final_poly {Y K H y0 : ℝ} (hY : 0 ≤ Y) (hK : 0 ≤ K) (hH : 0 ≤ H) (hy0 : 0 ≤ y0)
@@ -596,14 +603,13 @@ theorem final_poly {Y K H y0 : ℝ} (hY : 0 ≤ Y) (hK : 0 ≤ K) (hH : 0 ≤ H)
             generalize (14000000 : ℝ) ^ 4 = c
             ring
       _ ≤ sewC ^ 3 * A ^ 18 :=
-        mul_le_mul_of_nonneg_right (show (14000000 : ℝ) ^ 4 * 2 ≤ sewC ^ 3 by unfold sewC; norm_num)
-          (pow_nonneg hA0 18)
+        mul_le_mul_of_nonneg_right sewC_cube (pow_nonneg hA0 18)
       _ = (sewC * A ^ 6) ^ 3 := by rw [mul_pow, ← pow_mul A 6 3]
   change Y ≤ sewC * A ^ 6
   calc
     Y ≤ Z := by dsimp only [Z]; linarith only [hY]
     _ ≤ sewC * A ^ 6 :=
-      le_of_pow_le_pow_left₀ (n := 3) (by norm_num) (by unfold sewC; positivity) hCube
+      le_of_pow_le_pow_left₀ (n := 3) (by norm_num) sewC_pos.le hCube
 
 /-- **P137 (5), the dyadic sewing estimate**: a path of the maps F with forcings |e_l| ≤ H / 2^r stays at most
     sewC (1 + K + H + |y_0|)^6 on the whole grid when (7) holds with constant K. -/
