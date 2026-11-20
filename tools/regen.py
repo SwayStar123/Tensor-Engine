@@ -1,5 +1,6 @@
 """Regenerate every committed generated file a test checks for staleness, in dependency order: a merge train runs this
-on its combined tree instead of merging generated files by hand (task PRs still commit theirs).
+on its combined tree instead of merging generated files by hand (task PRs still commit theirs). Expensive (the
+certificates, the derivation golden, a 6.9 GB demos trace, the seed designs' 4-process simulation): a lead's run.
 
     python tools/regen.py
 """
@@ -11,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # (name, arguments after the interpreter), in run order. The real edges: the rulecheck claims read Rules/Gen.lean
 # (tests/gen_rulecheck_claims.py) and the seed designs hash the demos predictions; the demos generators each splice a
-# block of experiments/demos/PROTOCOL.md, so they run one at a time.
+# block of experiments/demos/PROTOCOL.md, so they run one at a time. The others write disjoint files and read none.
 GENERATORS = (
     ("rulelang", ["-m", "tensor_engine.rulelang", "--write"]),
     ("rulecheck claims", ["-m", "tests.gen_rulecheck_claims"]),
@@ -21,16 +22,17 @@ GENERATORS = (
     ("coefficient certificates", ["-m", "tensor_engine.claims.coefficient_certificates", "--write"]),
     ("two-step programs", ["-m", "tools.order_one_cert.two_step_cert", "--programs"]),
     ("two-step certificates", ["-m", "tools.order_one_cert.two_step_cert", "--write"]),
+    ("window certificate", ["-m", "tools.order_one_cert.generate"]),
     ("derivation golden", ["tools/behaviour_dump.py", "derivation", "--update"]),
     ("demos predictions", ["-m", "experiments.demos.predictions", "--write"]),
     ("arm (d) inputs", ["-m", "experiments.demos.architecture_part", "--write"]),
     ("seed designs", ["-m", "experiments.demos.seed_design", "run"]),
 )
-# generated elsewhere, with the reason
+# generated elsewhere (arguments after the interpreter), with the reason
 ELSEWHERE = {
     "tools/behaviour_dump.py execution --update": "the execution golden: the Windows reference machine only",
     "tools/propagation_prereg.py": "frozen predictions: a prereg run, never a regeneration",
-    "tools/lean_imports.py --write": "needs the Lean build, after the generated Lean is built",
+    "tools/lean_imports.py --write": "needs the Lean build of the regenerated files",
     "-m tools.formalization_map --write": "a train's last step, on its verified head (needs Lean)",
 }
 
