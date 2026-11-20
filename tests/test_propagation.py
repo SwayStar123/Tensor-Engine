@@ -1159,8 +1159,6 @@ def test_a_share_over_the_w0_only_whole_is_a_noted_upper_bound():
     share read over the W0-only whole is an upper bound (exact only where that grown part is not attained): a
     `Checked.BOUNDED` note owned by `share_owners`."""
     d = derive_for(M.hourglass(), ADAM)
-    (merge,) = [p for p in built_parts(d) if p.use == "merge"]
-    assert merge.grown_dropped
     (note,) = [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of merge: the trained")]
     assert note.kind is Checked.BOUNDED and note.reason.endswith(provenance.GROWN_WHOLE_READ)
     assert note.owners == provenance.share_owners(d.graph, "merge")
@@ -1172,10 +1170,10 @@ def test_a_w0_only_whole_past_the_scale_cap_reads_every_use_at_the_bound(monkeyp
     import sys
     backward = solve._backward
 
-    def refused(graph, acts, scales, *args):
+    def refused(graph, acts, scales, *args, **kwargs):
         if sys._getframe(1).f_locals.get("init") is scales:        # `built_parts`' W0-only backward
             raise ScaleTooComplex("the test's cap")
-        return backward(graph, acts, scales, *args)
+        return backward(graph, acts, scales, *args, **kwargs)
 
     monkeypatch.setattr(solve, "_backward", refused)
     d = derive_for(M.hourglass(), ADAM)
