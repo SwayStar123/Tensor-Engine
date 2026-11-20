@@ -1090,11 +1090,16 @@ def test_normalised_routing_shrinks_the_routed_output_with_k():
     k_axis = moe_block().dims["topk"].size
     assert k_axis == Mono.of(granularity=1)
     # granularity: the members' outputs stay O(1) (the narrow experts' gate / up take the CLT init: their change rule
-    # reads the stacked rows the gradient reaches, k x ff = n, no fewer than their fan-in, so even the whole change
-    # built through their transposes acts at the CLT gain), the normalised sum of k = granularity of them by k^(-1/2)
-    for propagation in (None, Propagation()):
-        d, _ = _derive(moe_block(), propagation=propagation)
-        assert d.forward["W_down"].get("granularity") == 0 and d.forward["routed"].get("granularity") == F_(-1, 2)
+    # reads the stacked rows the gradient reaches, k x ff = n, not below their fan-in), the normalised sum of
+    # k = granularity of them by k^(-1/2)
+    d, _ = _moe_derived("sigmoid")
+    assert d.forward["W_down"].get("granularity") == 0 and d.forward["routed"].get("granularity") == F_(-1, 2)
+    # k fixed: the k x ff rows narrow below the fan-in, a contraction. The derived share of the stream's change built
+    # through their transposes is below the whole change, so the members' outputs shrink by granularity^-1/2, not
+    # the whole-change-built reading's granularity^-1
+    for propagation, member in ((None, F_(-1, 2)), (Propagation(), -1)):
+        d, _ = _derive(moe_block(fixed_top=True), propagation=propagation)
+        assert d.forward["W_down"].get("granularity") == d.forward["routed"].get("granularity") == member
 
 
 @pytest.mark.parametrize("normalize,alignment,scale", [
