@@ -144,9 +144,10 @@ class Norm(Primitive):
     assumes = (NORM_EPS_DOMINANCE, BOUNDED_RADIAL_SHARE)
 
     def vanishing_order(self, op, orders, n):
-        """Over its whole statistic the output's norm is near its root count except at the eps scale: infinite (eps
-        stated); over fewer entries, scaled by a bounded factor: the input's order there."""
-        return math.inf if n >= reduction_count(op, orders.ctx) else orders.of(op.inputs[0], n)
+        """Over its whole statistic at eps 0 the output's norm is its root count: infinite; with eps (|y| ~ |x| /
+        sqrt(eps) near 0) or over fewer entries, scaled by a bounded factor: the input's order there."""
+        whole = n >= reduction_count(op, orders.ctx) and _against(op, _eps(op, orders.ctx)) == 0
+        return math.inf if whole else orders.of(op.inputs[0], n)
 
     def axis_links(self, op):
         links = same_axes(op, [0])
@@ -863,8 +864,8 @@ def _tail_guard(op, model, name, out, layer: int, fixed: bool) -> None:
         model.rests_on(op.output.name, FIXED_EPS_PARTICLES)
         return
     why = "no vanishing order is derived for it" if order is None else f"it vanishes with order {order}"
-    producer = op.inputs[0].producer
-    radial = () if producer is None else of(producer).radial_inputs(producer, orders, threshold)
+    producer = op.inputs[0].producer      # centring can cancel a radial change's O(|x|) bound: none is radial
+    radial = () if producer is None or centred else of(producer).radial_inputs(producer, orders, threshold)
     if not radial:
         model.tape.refuse_gradient(out, f"{name}: its input {op.inputs[0].name}: {why}: the gradient through it "
                                    "reads E ||x||^-2 and its particle estimate E ||x||^-4, eps-dominated at order "

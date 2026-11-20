@@ -137,6 +137,8 @@ def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
     assert unshared.bounds[1] - unshared.bounds[0] > 5 * (paired.bounds[1] - paired.bounds[0]), unshared
     vanishing = _estimate(side(2.0, noise_a=1.0, mean_a=0.6))
     assert "not bounded away from 0" in kappa.ratio(source, vanishing).reason
+    tailed = replace(source.estimate, doubling=2.0)    # its detector fired (`FIXED_EPS_PARTICLES`)
+    assert "does not halve per doubling" in kappa.ratio(tailed, _estimate(side(2.0))).reason
 
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
@@ -466,16 +468,17 @@ def test_a_path_over_sub_eps_particles_matches_the_executed_step(group):
         assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (width, run, found)
 
 
-def _doubling_replicas(draw, trials: int, nested: bool, bias: float, rng) -> torch.Tensor:
+def _doubling_replicas(draw, trials: int, nested: bool, rng, bias: float = 0.0, spread: float = 0.0) -> torch.Tensor:
     """``trials`` sets of `kappa.REPLICAS` replicas laid out as `FirstStep.replicas` (a, b at h and h / 2 equal, per
-    V/2, V, 2V): per replica and quantity a data draw shared across the widths, plus the mean of ``draw``'s particles
-    (32, 64, 128 of them: nested, or drawn afresh per width) and a particle bias ``bias`` c / n, c standard normal per
-    replica (`KAPPA_PARTICLE_BIAS`'s series varying with the data)."""
+    V/2, V, 2V): per replica and quantity a data draw shared across the widths, plus its particle scale
+    exp(``spread`` N(0, 1)) times the mean of ``draw``'s particles (32, 64, 128 of them: nested, or drawn afresh per
+    width) and a particle bias ``bias`` c / n, c standard normal (`KAPPA_PARTICLE_BIAS`'s series varying with the
+    data)."""
     shape, sizes = (trials, kappa.REPLICAS, 2), (32, 64, 128)
-    data, c = rng.standard_normal(shape), rng.standard_normal(shape)
+    data, c, scale = rng.standard_normal(shape), rng.standard_normal(shape), np.exp(spread * rng.standard_normal(shape))
     z = draw(rng, (*shape, 128))
     means = [z[..., :n].mean(-1) if nested else draw(rng, (*shape, n)).mean(-1) for n in sizes]
-    widths = [data + m + bias * c / n for m, n in zip(means, sizes)]
+    widths = [data + scale * m + bias * c / n for m, n in zip(means, sizes)]
     return torch.from_numpy(np.stack([np.stack([w[..., j] for j in (0, 1, 0, 1)], -1) for w in widths], -2)
                             ).flatten(-2)
 
@@ -488,16 +491,17 @@ def _eps_free_order_1(rng, shape):
 
 @pytest.mark.parametrize("nested", [True, False], ids=["nested", "fresh"])
 def test_the_particle_doubling_detector_is_calibrated_and_fires_on_eps_free_tails(nested):
-    """`kappa._doubling` on 2000 null sets (Gaussian particles; with and without a dominant particle bias) fires at
-    most at its nominal rate (two-sided `TAIL` on a and b: 0.54%, plus 3 binomial sds); on 400 sets of an eps-free
-    order-1 tail it fires on at least 40% (observed ~58% nested, ~74% fresh)."""
+    """`kappa._doubling` on 2000 null sets each (Gaussian particles; alone, with a dominant particle bias, with
+    replica scales spread by a factor e) fires at most at its nominal rate (two-sided `TAIL` on a and b: 0.54%, plus
+    3 binomial sds); on 400 sets of an eps-free order-1 tail it fires on at least 40% (observed ~53% nested, ~58%
+    fresh)."""
     rng = np.random.default_rng(1)
     nominal = 4 * kappa.TAIL
-    for bias in (0.0, 30.0):
-        x = _doubling_replicas(lambda r, shape: r.standard_normal(shape), 2000, nested, bias, rng)
+    for null in ({}, {"bias": 30.0}, {"spread": 1.0}):
+        x = _doubling_replicas(lambda r, shape: r.standard_normal(shape), 2000, nested, rng, **null)
         rate = sum(kappa._doubling(r) > 1 for r in x) / len(x)
-        assert rate <= nominal + 3 * math.sqrt(nominal / len(x)), (bias, rate)
-    x = _doubling_replicas(_eps_free_order_1, 400, nested, 0.0, rng)
+        assert rate <= nominal + 3 * math.sqrt(nominal / len(x)), (null, rate)
+    x = _doubling_replicas(_eps_free_order_1, 400, nested, rng)
     assert sum(kappa._doubling(r) > 1 for r in x) / len(x) >= 0.4
 
 

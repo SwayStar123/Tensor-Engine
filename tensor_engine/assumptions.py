@@ -1693,8 +1693,8 @@ FIXED_EPS_PARTICLES = Stated(
     "are finite; where its input's vanishing order is at most 4 (8 under a step linear in the gradient) or underived "
     "they are bounded only by eps^-p E A^p / (E Z)^p, A the gradient's size without the normaliser and Z with it. Its "
     "particle error is read as the replicas' t-interval plus the `kappa particle bias` bound, uncertified at the run's "
-    "N; `tp.kappa` refuses where the paired replicas' particle variance does not halve per doubling of the particles "
-    "(`kappa._doubling`). Not derived.")
+    "N; `tp.kappa` refuses (and pairs no ratio) where the paired replicas' particle variance does not halve per "
+    "doubling of the particles (`kappa._doubling`). Not derived.")
 
 # `DeltaRule.radial_inputs`: which delta-rule positions may be degenerate, and why some inputs stay readable there
 DELTA_RULE_ROWS = Stated(

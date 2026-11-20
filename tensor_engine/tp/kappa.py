@@ -414,20 +414,21 @@ def _particle(y: torch.Tensor, at, z: float) -> tuple[float, float]:
 
 def _doubling(x: torch.Tensor) -> float:
     """`FIXED_EPS_PARTICLES`' detector on the replicas ``x`` (`FirstStep.replicas`): per Richardson-extrapolated a and
-    b, the variance over the paired replicas of the V/2-to-V change against the V-to-2V one. Under the premise it is
-    2 (a particle error ~ V^-1/2, its draws shared alike at each doubling: nested or independent) to 4 (the
-    `KAPPA_PARTICLE_BIAS` series' c1 / V varying with the replica's data); undersampled heavy tails break it. Returns
-    the larger distance outside [2, 4] in units of the F(R - 1, R - 1) quantile at `TAIL` (conservative for correlated
-    changes): above 1 it fires."""
-    q = float(stats.f.ppf(1 - TAIL, len(x) - 1, len(x) - 1))
+    b, the replicas' mean of log(d0^2 / d1^2), d0 and d1 a replica's V/2-to-V and V-to-2V changes. Under the premise
+    each term has mean log 2 (a particle error ~ V^-1/2, Gaussian given the replica's data, its draws shared alike at
+    each doubling) to log 4 (the `KAPPA_PARTICLE_BIAS` series' c1 / V), whatever the replica's own scale, and variance
+    at most pi^2 (two log chi^2_1); undersampled heavy tails break it. Returns the larger distance outside
+    [log 2, log 4] in units of the normal quantile at `TAIL` times pi / sqrt(R): above 1 it fires."""
+    half = float(stats.norm.ppf(1 - TAIL)) * math.pi / math.sqrt(len(x))
     worst = 0.0
     for j in (0, 1):
         at = [(4 * x[:, 4 * i + 2 + j] - x[:, 4 * i + j]) / 3 for i in range(3)]
-        early, late = (at[0] - at[1]).var().item(), (at[1] - at[2]).var().item()
-        if early or late:       # both 0: no particle error
-            ratio = early / late if late else math.inf
-            worst = max(worst, 2 / ratio if ratio else math.inf, ratio / 4)
-    return worst / q
+        early, late = (at[0] - at[1]).square(), (at[1] - at[2]).square()
+        moved = (early > 0) | (late > 0)        # both 0: no particle error on that replica
+        if moved.any():
+            t = (early[moved].log() - late[moved].log()).mean().item()
+            worst = max(worst, math.inf if math.isnan(t) else max(math.log(2) - t, t - math.log(4)) / half)
+    return worst
 
 
 def _readout_ratio(model, virtual: int) -> float:
@@ -512,7 +513,8 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
                       step_error, ratio_bias, error, stated, reach, seeds, virtual, x, c, doubling)
     if doubling is not None and doubling > 1:
         return Unbounded(f"its particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): the paired "
-                         f"replicas' variance ratio leaves [2, 4] by {doubling:.3g} times its F quantile", found)
+                         f"replicas' mean log variance ratio leaves [log 2, log 4] by {doubling:.3g} times its "
+                         "bound", found)
     if error < kappa:
         return found
     return Unbounded(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
@@ -549,6 +551,9 @@ def ratio(source: FirstStep | Unbounded, target: FirstStep | Unbounded) -> Ratio
     from a vanishing kappa_target,h nearer than the stencil's. Undetermined where a paired stencil mean is not
     positive, a side is not so bounded, or the bound reaches the ratio."""
     source, target = (s.estimate if isinstance(s, Unbounded) else s for s in (source, target))
+    if any(s.doubling is not None and s.doubling > 1 for s in (source, target)):
+        return Undetermined("a side's particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): "
+                            "the paired particle bias does not bound it")
     if (source.seeds, source.virtual) != (target.seeds, target.virtual):
         raise ValueError(f"a paired ratio needs the same replica seeds and virtual width on both sides "
                          f"({source.seeds}, {source.virtual} vs {target.seeds}, {target.virtual})")

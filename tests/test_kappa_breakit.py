@@ -131,6 +131,32 @@ def test_the_group_upstream_of_a_gated_product_normaliser_is_refused_for_it():
     assert "the gradient through it reads E ||x||^-2" in refused(found["W_v"]), found
 
 
+@pytest.mark.parametrize("eps, expected", [(0.0, float("inf")), (1e-12, 8)], ids=["eps-free", "eps"])
+def test_a_norm_over_its_whole_statistic_vanishes_like_its_input_unless_eps_free(eps, expected):
+    """|y| = |x| / sqrt(ms + eps): at eps 0 the root count (no zero), with eps ~ |x| / sqrt(eps) near 0, so an eps-free
+    norm after it reads the input's order (8: a Gaussian map of 16 dense entries into 8), not infinity."""
+    g = Graph()
+    x = g.linear(g.input("x", g.dim("in"), encoding="dense"), (g.dim("heads", width=1), g.dim("dv")), "xn")
+    inner = g.norm(x, "inner", gain=False, over=(x.dims[-1],), eps=eps)
+    o = g.norm(inner, "on", gain=False, over=(x.dims[-1],), eps=0.0)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"))
+    assert Orders(limit_of(g).ctx).of(inner, 8) == expected
+
+
+def test_a_layer_norm_reads_no_input_as_radial():
+    """Centring can cancel the O(|o|) bound of a radial change (a value column along the centred-out direction): behind
+    an eps-free LayerNorm the delta rule's v is refused too, which an RMS norm admits (`test_tp_kappa`)."""
+    g = Graph()
+    heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o")
+    o = g.norm(o, "on", gain=False, over=(dv,), kind="layer", eps=0.0)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"))
+    limit = limit_of(g)
+    assert any("(via W_v)" in why for node in limit.values.values() for why in node.grad_refused), limit.refusals
+
+
 def test_a_fixed_fan_in_map_vanishes_with_its_inputs_order_over_the_fan_in():
     """A Gaussian matrix over a fixed fan-in of 4 Gaussian entries into 8 outputs: P(|Wx| <= rho) ~ rho^4 (|x| over 4
     entries, not the 8 outputs'), measured on the executed model; derived 4, so the gradient through the norm is
