@@ -1,0 +1,251 @@
+Model: Fable 5.2 (`claude-fable-5-2`)
+
+# HARD4: the routing of a frozen init map applied to another parameter's grown change
+
+Check script and raw output: `scratchpad/math/h4r/routing_check.py` (n = 96, tanh, SGD, 3 seeds; numbers in §5).
+Nothing in the repo was edited or run.
+
+## 0. Result in brief
+
+- **Rule.** Inside one block copy, a change is a sum of words in init maps W0 and grown maps G acting on the inherited
+  stream change. A word is **independent over depth iff it contains no grown factor of a parameter of that block copy**.
+  A word with such a factor G_V is **coherent**: G_V's column space is V's update directions, which are backpropagated
+  through the transpose of every init map after V in the block, so the init maps after G_V act on it through
+  W0 D W0ᵀ, whose mean is a positive multiple of the stream gradient.
+- **Exponent.** The per-block size is unchanged (it is the size the engine already computes); the depth sum is aligned
+  (L¹), not independent (L^½). For the two-matrix pre-norm block at the engine's rates the term Σ_l c B⁰_l dh₃ is
+  L⁰ at **every** α ∈ [½, 1] and every T ≥ 2, and exactly 0 at T = 1. The engine reads it L^-½.
+- **The given understates the error.** The engine's `Sprop` is L^(½−α); the true init-map-routed change is L⁰. They
+  differ on all of α ∈ (½, 1], by L^(α−½), not only at α = 1. At α = ½ they agree.
+- **Replacement.** `acting_routes` must stop demoting in-block grown words. PROP_GROWN conflates two things: the
+  inherited coherent stream change (rightly demoted by an independent init map) and in-block grown words (never
+  demoted). They need separate labels (§4).
+
+## 1. Setting and notation
+
+Block l of a residual stream: write u_l = k W_l v_l, k the branch factor (L^-α), W_l ∈ R^(p×m) the frozen init map of the
+block's use (entries iid, mean 0, variance s², fourth moment μ₄, independent across blocks), v_l its input change.
+The two-matrix pre-norm block: x_{l+1} = x_l + c B_l φ(A_l ν_l), ν_l = norm(x_l), c = a L^-α, lr η with η c² = a/L
+(the goldens' rates: SGD lr L^(2α−1); Adam is the same per-block step size). Step index s < t; G_a = Σ_{s<t} ΔA^s.
+
+    ΔA_l^s = −η χ^s c (φ′(a_l^s) ⊙ B_lᵀ g_{l+1}^s) ν_l^sᵀ / n            (1)
+    dh₃ = φ(a⁰ + G_a Δν) − φ(a⁰)   (Lean `linChg` channel 3 of W_a, through `reluChg`)
+    engine / Lean route: c B⁰ dh₃ → channel 2 (PROP)   (`linChg` channel 2 = k W0 (dx 2 + dx 3))
+
+## 2. Theorems
+
+### Theorem 1 (transpose kernel with a diagonal). **Proved.**
+
+Hypotheses: W ∈ R^(p×m), entries independent, mean 0, variance s², fourth moment μ₄; D = diag(d) and y independent of W.
+Then, conditionally on (D, y):
+
+    E[W D Wᵀ y] = s² tr(D) y
+    E|W D Wᵀ y − s² tr(D) y|² = (μ₄ + (p − 2) s⁴) tr(D²) |y|²
+    E|W D Wᵀ y|² = s⁴ tr(D)² |y|² + (μ₄ + (p − 2) s⁴) tr(D²) |y|²
+
+Proof. z_i = Σ_k d_k W_ik Σ_j W_jk y_j. The columns k are independent. For one column,
+W_ik Σ_j W_jk y_j − s² y_i = (W_ik² − s²) y_i + W_ik Σ_{j≠i} W_jk y_j, two uncorrelated mean-zero terms of variances
+(μ₄ − s⁴) y_i² and s⁴ Σ_{j≠i} y_j². Sum over i, then over k with weights d_k². ∎
+
+- At D = I this is `transpose_reuse_action` (1) and (3) (`transpose_reuse_mean`, `transpose_reuse_mixed`). The Lean
+  proof generalises by carrying d_k through the column sum; nothing else changes.
+- **Numerical**: second moment / formula = 1.0007, 0.9995, 0.9959 at (p, m) = (8, 8), (5, 20), (20, 5), 40 000 draws.
+- Coherent fraction of the second moment: tr(D)² / (tr(D)² + (p + 1) tr(D²)) for Gaussian W. It is Θ(1) when
+  m ≳ p and ~ m/p when p ≫ m: exactly `propagation_gain`'s coherent term fan_in − fan_out/2 against the CLT's fan_in/2.
+
+### Theorem 2 (depth sum of built writes). **Proved** in the frozen-gradient model.
+
+Hypotheses: W_1..W_L independent as in Theorem 1. u_l = k (W_l D_l W_lᵀ y_l + W_l r_l), with (D_l, y_l, r_l)_l independent
+of (W_l)_l (any joint law among themselves). Then
+
+    E|Σ_l u_l|² = k² E|Σ_l s² tr(D_l) y_l|²                               (coherent: the drift)
+                + k² Σ_l (μ₄ + (p − 2) s⁴) E[tr(D_l²) |y_l|²]             (independent: the kernel's fluctuation)
+                + k² Σ_l s² p E|r_l|²                                      (independent: the CLT part)
+
+Proof. Condition on (D, y, r). Write u_l = k(m_l + f_l + W_l r_l), m_l the mean and f_l the fluctuation of Theorem 1.
+For l ≠ l′ every cross term has a factor that is mean zero given the other block's map. Within a block, ⟨f_l, W_l r_l⟩
+and ⟨m_l, W_l r_l⟩ are odd in W_l (symmetric entries; for non-symmetric entries add the third-moment term
+E W³ Σ_k d_k r_k y-terms, which is lower order in p). ∎
+
+- This is `residual_depth_sums` (1) with the cross terms computed: cross(u_l, u_l′) = k² s⁴ tr(D_l) tr(D_l′) ⟨y_l, y_l′⟩ / p,
+  nonzero. Part (3)'s hypothesis (orthogonal blocks) fails, so the PROP reading does not apply to this term.
+- With y_l = y and tr(D_l) = m κ_l, κ_l of one sign: the drift is k s² m (Σ_l κ_l) |y| = Θ(L) per-block sizes. The
+  independent parts are Θ(√L) per-block sizes. So the result is **mixed**, dominated by the coherent part for L → ∞.
+
+### Theorem 3 (the drift of the two-matrix block). **Proved** given (H1)–(H3); the hypotheses are the limit object's.
+
+(H1) B⁰_l independent of (D_l^{ts}, ν_l^s, Δν_l^t, g_{l+1}^s), D^{ts} = diag(φ′(a⁰) φ′(a^s)); (H2) first order in G_a Δν;
+(H3) B_l^s = B⁰_l in (1) (the G_b part of B_lᵀ g is along h^s, independent of B⁰, and goes to the independent part).
+Then by (1) and Theorem 1
+
+    E[c B⁰_l dh₃,l | rest] = −(η c²) Σ_{s<t} χ^s κ_l^{ts} (⟨ν_l^s, Δν_l^t⟩ / n) g_{l+1}^s,    κ_l^{ts} = tr(D_l^{ts}) / m     (2)
+
+- Per block this is a/L times O(1) along the stream gradient. η c² = a/L at every α, so (2) has **no α in it**.
+- It is the ν-derivative of the block's own NTK: with Θ_l^A(ν, ν′) = c² ⟨ν, ν′⟩ B D(ν) D(ν′) Bᵀ / n the A-part of the
+  kernel, the block's function change at a moved input is −η ∂_ν Θ_l^A(ν, ν^s)[Δν] g^s, and (2) is its ⟨Δν, ν^s⟩ term.
+- κ > 0: for a jointly Gaussian pair (a, a′) of equal variance and correlation ρ ≥ 0, E[φ′(a) φ′(a′)] = Σ_j ρ^j c_j² ≥ 0
+  (Hermite expansion), > 0 unless φ′ ≡ 0. **Proved** for the Gaussian pair; that a⁰, a^s are such a pair is Lemma S of
+  the given (SGD), **heuristic** for Adam.
+- (H1) is exact in the width-first limit (Lemma S / Q′(f) of the given: g depends on B⁰_l only through a relative c).
+  At finite width it is the same gradient-independence step as `transpose_reuse_action`'s `GRADIENT_INDEPENDENCE`.
+- **Numerical** (§5): the measured Σ_l c B⁰ dh₃ equals Σ_l (2) to cosine 1.00 and norm within 2 % at L = 256.
+
+### Theorem 4 (classification). **Proved** for words with one grown factor under (H1)-type independence; **heuristic** beyond.
+
+Let u = k W0_q ⋯ W0_1 G_V (⋯) Δx be a word of a block copy's change, V a trained parameter of that copy, W0_1..W0_q the
+init maps after V on the path to the block's write (diagonal Jacobians between them absorbed). Since
+G_V = Σ_s d_V^s (x_V^s)ᵀ and d_V^s = J_sᵀ k g^s with J_s = W0_q D_q ⋯ W0_1 D_1 the same chain at step s,
+
+    u = k² Σ_s coef_s · J_t J_sᵀ g^s,     coef_s = −η χ^s ⟨x_V^s, (⋯)Δx⟩
+
+and J_t J_sᵀ has mean Π_i (s_i² tr D_i^{ts}) I by Theorem 1 applied q times (innermost first).
+
+| Structure of W0 · (G_V dx) | Class | Depth sum |
+|---|---|---|
+| V in the same block copy, its gradient passes this use's backward (so G_V's columns carry W0ᵀ) | mixed: mean along g (Theorem 1), fluctuation independent | aligned, L¹ |
+| the same, but tr(D) = 0 (a sign-cancelling Jacobian product between V and W0) | independent | L^½ |
+| V in another block copy, or before the stream (embedding) | independent up to a built share k | max(L^½, k·L) = L^½ for α ≥ ½ |
+| W0's use is behind a stop-gradient as seen from V | independent | L^½ |
+| no init map after G_V (V writes to the stream) | coherent (the update direction itself) | aligned, L¹ |
+| blocks tied (`depth_tied`) | coherent | aligned (existing rule) |
+| W0 constant at init (a gain: `decorrelates` false) | transparent: keeps the input's class | as the input |
+
+Words with no grown factor (init maps only on the inherited change) are independent up to two built shares:
+k (the inherited change's dependence on this block's maps through g) and the base point's modulation
+φ′(a⁰ + G_V ν) (**heuristic**: its built part has the same exponent as the G_V dx word, k · gain(G_V) · |dx|, so the
+word rule's term already carries it). The k share gives L^(1−2α) ≤ L^(½−α): never binding for α ≥ ½, equal at α = ½,
+which is the existing HDEPTH cross-Gram question and is not reopened here.
+
+## 3. Exponents at every α and T
+
+Per-block size e_blk of the term: unchanged from the engine's (k + σ_W + gain + grown gain of V + |dx|), with the init
+map's gain read as `propagation_gain(fi, fo, share = 0)` = max(fi/2, fi − fo/2): the word is fully built.
+
+    exponent(Σ_l word) = e_blk + depth · 1        (in-block grown factor: aligned)
+    exponent(Σ_l word) = e_blk + depth · ½        (init-only word)
+
+Two-matrix pre-norm block, engine rates, L-exponents (width: Θ(1), m ≍ n):
+
+| Quantity | per block | sum over L | status |
+|---|---|---|---|
+| Q = c B⁰ φ′ ⊙ A⁰ Δν (init-only) | −α | ½ − α | proved in the limit object (given, Q′(d)); numerical |
+| c B⁰ dh₃, T = 1 | — | exactly 0 (G = 0) | proved |
+| c B⁰ dh₃, fixed T ≥ 2, any α ∈ [½, 1] | −1 | **0** | proved under (H1)–(H3); numerical |
+| the engine's reading of c B⁰ dh₃ | −1 | −½ | wrong for T ≥ 2 |
+| engine `Sprop` | | ½ − α | |
+| true size of everything the engine routes to PROP | | max(½ − α, 0) = 0 | |
+
+- T-dependence: G_a has t − 1 summands, so (2) is at most (t − 1) · a/L per block by the triangle inequality
+  (**proved** bound). Growth with T follows the engine's `grown` scale on the duration axis: e_blk is unchanged, so the
+  term inherits it (**heuristic**: attained only while the g^s stay aligned in s).
+- Coefficients: after rerouting, the term enters the stream's `S` row as k + depth + gain(G_a) ≤ 0, tight at the solution
+  (−α + 1 + (α − 1) = 0) at every α. No coefficient moves; the row for W_up's grown part becomes binding through the
+  stream, where today only SHARED binds it. Per-block operator size a/L is exactly `GROWN_MAP_NEAR_IDENTITY`'s K/L.
+
+## 4. Replacement for `acting_routes`
+
+### The classification, graph-structurally
+
+A change channel inside a block must distinguish three things, not two:
+
+1. init-only words on the inherited change (PROP): independent;
+2. the inherited coherent stream change no independent init map has acted on yet (today's PROP_GROWN as the stream
+   presents it, passed by constant maps such as the norm): demoted to 1 by a decorrelating init map;
+3. words with a grown factor of this block copy: coherent, **never demoted**.
+
+Today 2 and 3 share PROP_GROWN, and the demotion meant for 2 hits 3. A per-op flag cannot separate them: a trained
+constant-init map (a learned norm gain) before W_up puts both in W_up's input (γ⁰-passed inherited change, and G_γ Δν,
+whose columns carry A⁰ᵀ). Reading that whole input aligned would break α = ½ (c · L per block on an O(1) change).
+
+### Exact form: one more change channel
+
+```python
+class Channel(Choice):
+    ...
+    PROP_GROWN = "prop_grown"  # inherited coherent stream change, not yet acted on by an independent init map
+    PROP_BUILT = "prop_built"  # an inherited change acted on by a grown map of this block: in its update's column
+                               # space, so built through the transpose of every init map after it; never independent
+
+def acting_routes(channel: Channel, decorrelates: bool) -> tuple[Channel | None, Channel | None]:
+    if channel == Channel.PROP:
+        return None, Channel.PROP_BUILT
+    if channel == Channel.PROP_GROWN:
+        return (Channel.PROP if decorrelates else None), Channel.PROP_BUILT
+    return None, None          # shared, local, prop_built: kept
+```
+
+- `depth_coherence(PROP_BUILT)` = ALIGNED. Every other consumer treats PROP_BUILT as it treats PROP_GROWN today:
+  the stream's `S` row collects it (`solve.py:1627`), the residual's `GROWN_RESPONSE` reads it as the per-block grown
+  action, `nondegeneracy` attributes it to `GROWN_MAP_ATTAINMENT`. The stream still presents {PROP: Sprop,
+  PROP_GROWN: S} to the next block, so crossing a stream update is what resets "built" to "inherited".
+- So the change is the current engine with exactly one route altered. No role, name or architecture enters: the
+  criterion "V is in the same block copy and upstream of this use" is carried by the channel itself, because a
+  PROP_BUILT term can only have been created by an `Acting` grown component since the last stream read.
+- The init map's gain on a PROP_BUILT input is `propagation_gain(fi, fo, share = 0)` (fully built), not the use's
+  derived share of its whole change. It differs only where fan_in > fan_out.
+- Lean: `linChg` over `Fin 5`, or, for the shipped two-matrix net where no input is mixed, a flag:
+  channel 2 = k W0 dx₂ + (if built then 0 else k W0 dx₃), channel 3 = k G (dx₂ + dx₃) + (if built then k W0 dx₃ else 0),
+  `built` false for W_a and true for W_b. `M.db N ω l 2` then equals Q for every T, which is the object Q′(d) is about.
+- **Not executed.** I ran no derivation. `GROWN_RESPONSE_READ` keys on the literal channel "prop_grown" with both
+  changes present; it must key on the branch's prop_built change against the stream's prop_grown change.
+
+### Leaner variant, unverified
+
+Emit the grown component to SHARED instead of a new channel (a grown map's output is an update-direction vector; the
+existing SHARED → LOCAL rotation then keeps it aligned). It deletes a concept instead of adding one. It is equivalent
+only if (a) the `S` row S ≥ S + (k + depth + gain) reproduces `GROWN_RESPONSE`'s Require and response, and (b)
+`SPLIT_DELTA` does not read a routed use's grown word as coherent across members where it is member-private.
+**Heuristic**; needs a cloud run before it is preferred.
+
+## 5. A test that fails on the current routing
+
+**Numerical conformance, predictions read from the derivation** (no hand-written exponent). On `prenorm_mlp_stack`
+with the derived SGD rules at α ∈ {½, 1}, T = 2 steps, depths L ∈ {16, 64, 256}:
+
+1. decompose each block's write change with the shipped mirror `tests/prenorm_scaffolding.lin_chg` (channels of W_b);
+2. statistic: the log-L slope of rms(Σ_l channel-2 write);
+3. assert slope ≤ the depth exponent of `d.streams[stream][Channel.PROP]` (the engine's own `Sprop`) + tolerance.
+
+- **Fails today at α = 1**: `Sprop` = −½, measured slope 0 (channel 2 contains k W0 dh₃).
+- **Passes after the fix**: channel 2 is Q alone (slope −½ at α = 1, 0 at α = ½), and the moved term is checked against `S`.
+- Null and detector (experiment protocol): at T = 1 the dh₃ part is identically 0 and the test passes on both routings;
+  the independent reading (Σ_l |c B⁰ dh₃|²)^½ of the same vectors has slope −½, so the statistic separates L^0 from L^-½.
+
+Measured, n = 96, tanh, a = 1, 3 seeds (rms; "indep" = (Σ_l |d₃,l|² / n)^½; "pred" = Σ_l (2)):
+
+| α | T | \|Σ c B⁰ dh₃\| at L = 16 / 64 / 256 | \|pred\| at 256 | cos at 256 | indep 16 / 64 / 256 | \|ΣQ\| 16 / 64 / 256 |
+|---|---|---|---|---|---|---|
+| ½ | 1 | 0 / 0 / 0 | 0 | — | 0 | .483 / .433 / .430 |
+| ½ | 2 | .098 / .085 / .075 | .076 | 1.00 | .043 / .018 / .008 | .477 / .435 / .424 |
+| ¾ | 2 | .069 / .058 / .055 | .055 | 1.00 | .029 / .013 / .006 | .191 / .122 / .086 |
+| 1 | 2 | .059 / .051 / .052 | .053 | 1.00 | .025 / .011 / .006 | .087 / .041 / .021 |
+| 1 | 3 | .062 / .054 / .055 | .057 | 1.00 | .026 / .012 / .006 | .088 / .042 / .021 |
+
+Slopes 64 → 256 at α = 1, T = 2: drift +0.01, independent reading −0.49, Q −0.49. At α = 1, L = 256 the drift (.052)
+already exceeds Q (.021). One activation, one width, one optimizer: **numerical**, not a finding until the three-seed
+cloud run on the shipped path.
+
+**Structural companion** (cheap, no training; a sketch, the term API unconfirmed): for every op with an `Acting`
+rule in a stream block of the grid graphs, no term it emits to PROP may contain the `mu` variable of a trained
+parameter whose use reaches that op's input without crossing a stream update. Fails today on W_down (its PROP term
+from dh₃ contains W_up's mu).
+
+## 6. Lean plan and engine tie
+
+| Lemma | Statement | Reuses |
+|---|---|---|
+| `transpose_reuse_diag_mean` | E[W D Wᵀ y]_i = s² tr(D) y_i | `transpose_reuse_mean` (carry d_k) |
+| `transpose_reuse_diag_sq` | Theorem 1's second moment | `transpose_reuse_mixed` |
+| `depthSum_built_exact` | Theorem 2 | `Rules.Bundles.depthSum_coherent`, `residual_depth_sums` (1) |
+| `depthSum_built_lower` | E ms(Σ u_l) ≥ k² ms(Σ s² tr(D_l) y_l): the PROP reading is refuted whenever this exceeds L · max ms | Jensen on Theorem 2 |
+| `linChg_built` | with the flag, channel 2 of W_b is k W0 dx₂ and `PNNet.db · 2` = Q | `Proofs/TrainedDeep/Net.lean` `linChg`, `inGrown`, `propSum` |
+| `hermite_cross_nonneg` | E[f(a) f(a′)] ≥ 0 for ρ ≥ 0 | Mathlib Hermite / Mehler; the one missing piece |
+
+- **Verifies / replaces:** `rules.acting_routes` (the PROP_GROWN → PROP route), `rules.depth_coherence`'s premise for
+  PROP ("acted on by each block's independent init map": false for a grown word), `assumptions.DEPTH_COHERENCE`
+  (its PROP statement must exclude in-block grown words), and Lean `linChg` channel 2. It restores Q′(d) as the
+  reading of `M.db · 2` on α ∈ (½, 1].
+- **What blocks a hypothesis-free proof:** (H1) at finite width, i.e. the dependence of g_{l+1} on B⁰_l. It is O(c)
+  relative and is the same cross-Gram term as HDEPTH at α = ½. Most valuable next lemma: `depthSum_built_lower` on the
+  executed T = 2 SGD stack with g replaced by its B⁰_l-resampled copy, with the resampling error bounded by c.
+- **Open:** the base-point modulation share (§2, heuristic); Adam's κ sign; the SHARED variant's equivalence.

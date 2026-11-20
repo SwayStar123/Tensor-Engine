@@ -1,0 +1,462 @@
+Model: Claude Fable 5.2 (`claude-fable-5-2`)
+
+# HARD4 — piecewise exponents over a fan of the ray cone: the exact IR, its fixed points, its LP
+
+Read against `origin/cl-v41-streams` at 1971e74d4 (PR #348). File:line references are to that branch. Nothing was run
+but one tiny exact check (`scratchpad/math/h4/fan_check.py`, section 9). Labels: **proved**, **heuristic**, **numerical**.
+
+## 0. Result in one paragraph
+
+The exact object is a *fan function*: a map from rays to `linear form or +oo` that is linear on each relatively open
+cell of a finite polyhedral partition of the ray cone. The class is closed under every exponent operation the engine
+has and, the new theorem, under pointwise least fixed points of monotone systems (Theorems B, C): the least fixed
+point is, on each cell, the least pre-fixed one of finitely many explicit candidates, and for the engine's (continuous)
+sweeps it is lower semicontinuous (Theorem D), so a jump is always a face holding the lower value. `Diverges` and
+`Jumps` stop being outcomes and become two views of one value. The same theorem with the other variables read as axes
+decides the "mutual waits" PR #348 still refuses. The LP needs no disjunction for fan constants: a ray lies in one
+cell, so the per-ray LP reads `Fan.at(ray)` unchanged and the parametric atlas (already a three-way sign tree over
+relatively open regions) takes a fan's cell as guards. Rules are not rewritten: they are lifted cell by cell through
+the pullback `Graph.along` already implements for one ray. Two naive targets are false (section 3.5).
+
+## 1. The object
+
+Axes `A`; the ray cone `C = R^A_{>=0} \ {0}` (a `Mono` is a linear form on it, an `Envelope` a max of mins of them:
+`exponents.py:299`, `:462`). Engine semantics, unchanged: a product of quantities adds exponents, a sum takes their
+max, a saturation their min, a power scales them.
+
+**Definition 1 (fan function).** `f : C -> Lin(A) u {T}` (`T` = +oo, written TOP) pointwise, i.e. `f(r) in Q u {+oo}`,
+is a fan function if `C` is a finite disjoint union of relatively open rational polyhedral cones (cells) on each of
+which `f` is one linear form or TOP. `F(A)` is the class; `F+(A)` those with values in `[0, +oo]`. "No change" stays
+`None` as today (not a value). Envelopes are exactly the continuous finite members (Ovchinnikov; `fixpoint.py:259`).
+
+The cells are data of a representation, not of `f`; no fan structure (faces of cells being cells) is assumed.
+
+**Definition 2 (hulls, jump locus).** `f_*(r) = liminf_{r' -> r} f(r')`, `f^*(r) = limsup`; `J(f) = {f_* < f^*}`.
+Both hulls are fan functions; `J(f)` is a finite union of cells of dimension `< |A|` (**proved**: `f` is linear on
+each full-dimensional open cell).
+
+**Proposition 1 (algebra; proved).** `F(A)` is closed under
+1. `f + g` (TOP absorbing), `k f` for `k > 0`, `max`, `min` (TOP top);
+2. `-f` and `k f`, `k < 0`, on finite `f` (refused on a TOP cell: a divergent scale read negatively, as
+   `_LPContext.read_values` refuses a change read negatively, `solve.py:789`);
+3. pullback `f o G` by a nonnegative linear map `G : R^P_{>=0} -> R^A_{>=0}` (`Graph.along`, `without_axes`);
+4. substitution `r -> f(r, g(r))` for `f in F(A u {s})`, `g in F+(A)` finite; where `g = TOP` on a cell and `f` is
+   monotone in `s`, `f(r, +oo) := sup_s f(r, s)` is again a fan function (Lemma E below);
+5. `where(h <= 0, f, g)` for fan `h`.
+Order `f <= g` (every ray) and equality are decidable by exact LP feasibility per cell pair.
+
+*Proof.* On the common refinement of two partitions both operands are linear or TOP; `max`/`min` split a cell by the
+sign of one linear form into three relatively open cones. For 3, preimages of relatively open polyhedral cones under
+a linear map are such. For 4, on a cell `tau` of `g` the graph `{(r, g(r))}` is a linear image of `tau`; intersect
+with `f`'s cells and project back. 5 is the sign split of `h`'s pieces. QED
+
+**Proposition 2 (no least scale above a jump; proved).** The continuous majorants of `f in F(A)` have infimum `f^*`,
+and a least one exists iff `f^*` is continuous (then it is `f^*`, an envelope). So V4.1's
+`cap on n > L, lower on n <= L` has none (its `f^*` is `cap on n >= L`: usc, not continuous; the PR's
+`max(lower, cap - M (L - n)_+)` decrease to it), while a function that is low only on a face with equal values on both
+sides has one. *Proof.* A continuous `g >= f` is `>= f^*`; a usc function on a metric space is the infimum of the
+continuous functions above it; a least continuous majorant equals that infimum. QED
+
+## 2. Representation: the sign tree
+
+```
+Fan    = Leaf | Split                      # tensor_engine/fan.py (new), Scale = Mono | Envelope | Fan
+Leaf   : value: Mono | Envelope | TOP      # a scale on the leaf's region
+Split  : form: Mono (primitive: integer coprime powers, first nonzero positive)
+         negative, zero, positive: Fan | None      # None: that sign is infeasible on the path's region
+```
+
+The region of a node is the orthant cut by its path's sign conditions, a relatively open cone. It is the shape of
+`parametric.AtlasSplit` (`parametric.py:115`) and of `fixpoint._Cells._split` (`fixpoint.py:328`), which it replaces.
+
+Invariants (checked at construction; the tests of section 8 read them):
+- **I1** every node's region is nonempty (`_strict_feasible` on the path, `_parametric_affine.py:170`); a coordinate
+  form `r_a` has no negative child.
+- **I2** a `Split` is kept only if its children are not one function: where all present children are leaves whose
+  values agree on their regions, it is that leaf. Agreement on a region with zero-signed forms `Z` is exact linear
+  algebra, no LP: two monomials agree on the region iff their difference lies in the row span of `Z` (a nonempty
+  relatively open subset of `ker Z` spans it). **proved**
+- **I3** normal form across types, as `normal` returns a `Mono` where an envelope is one (`exponents.py:750`): a
+  continuous finite tree is returned as its `Envelope` (Ovchinnikov's max over leaves of the min of the pieces above
+  the leaf's on it, verified on every leaf exactly as `fixpoint.py:259-265`; equality with the tree is necessary and
+  sufficient for continuity, **proved**). So a graph without a jump computes byte-identical scales, and a `Fan`
+  object always has a jump or a TOP cell.
+
+No canonical tree exists (a value exceptional on a codimension-2 cell can be cut out by any two hyperplanes through
+it), as for `Envelope` ("not proven unique", `exponents.py:715`): equality is semantic (`apply2` + per-leaf check),
+the hash is the values on the coordinate rays (as `Envelope.__hash__`, `exponents.py:544`), `exact_key`
+(`exponents.py:564`) keys the tree.
+
+Operations (all exact; `d` axes carried, `m` distinct split forms):
+
+| op | algorithm | cost |
+|---|---|---|
+| `at(rates)` | walk the signs | O(depth) |
+| `apply2(op, f, g)` | recurse on `f`'s splits, then `g`'s under the path, pruning infeasible paths (I1); leaves combine with the existing `Scale` arithmetic | leaves(f) x leaves(g) feasibility LPs at worst |
+| `+`, `* k` | `apply2`; leaves `a + b` (`Envelope.__add__`) | |
+| `max`, `min` | `apply2`; leaves `mono_max` / `mono_min` (continuous on the cell, so no new split); TOP rules of Prop. 1 | |
+| `le`, `==` | `apply2`, each leaf pair decided on its region: no ray of the region with `f > g` | |
+| `linear()` | split each `Envelope` leaf by the signs of its monomials' differences until every leaf is a `Mono` | the leaf's linearity cells |
+| `where(h, f, g)` | `linear(h)`, three-way split on each leaf's form | |
+| `substituted(f, s, g)` | Prop. 1.4 on `linear(f)`: each form `l_A + l_s s` becomes `l_A + l_s g_leaf` under `g`'s path | leaves(f) x leaves(g) |
+| `at_infinity(f, s)` | node with `l_s > 0`: positive child; `< 0`: negative; `= 0`: keep; leaf slope in `s` `> 0`: TOP, `= 0`: itself | O(size) |
+| `hulls()`, `jumps()` | per leaf pair `(sigma, tau)` with `tau` meeting `cl sigma` (LP): the limit of `sigma`'s value on `tau` | leaves^2 LPs |
+
+Size bound (**proved**): leaves are disjoint unions of faces of the central arrangement of the tree's forms and the
+coordinate hyperplanes, so `leaves <= faces = O((m + d)^(d-1))` for fixed `d`, the bound `_Cells` already has
+(`fixpoint.py:21`), reached only where every form matters everywhere. A budget `MAX_CELLS` raises `ScaleTooComplex`
+as `MAX_MONOMIALS` does (`exponents.py:672`): a tractability limit, stated as one.
+
+`exponents.py` changes: `Scale` (`:561`) gains `Fan`; `mono_max` (`:572`), `mono_min` (`:593`), `Mono.__add__`
+(`:337`), `Envelope.__add__` (`:497`), `le` (`:372`, `:536`), `witness` (`:612`) dispatch to `fan.apply2` when an
+operand is a `Fan`; `_groups` (`:657`) raises on a `Fan` (its callers read a representation: each is listed in
+section 5); `_carried` (`:273`) returns the axes of the leaves and the split forms; `is_fan` joins `is_mono` /
+`is_envelope` (`:210-221`) under the same `free` refusal.
+
+## 3. Least fixed points
+
+### 3.1 Setting
+
+Variables `W`; a *monotone fan system* is `F_v in F+(A u W)` for `v in W`, nondecreasing in each `W` coordinate. For a
+ray `r`, `Phi_r : [0, +oo]^W -> [0, +oo]^W` is `w -> F(r, w)` on finite `w` and its sup-extension elsewhere.
+`[0, +oo]^W` is a complete lattice, so `mu(r) := lfp Phi_r = min {w : Phi_r(w) <= w}` exists (Knaster–Tarski). The
+engine's systems (`solve._least_fixed_point`, `solve.py:6274`, max-min-affine with powers `>= 0` and a floor,
+`fixpoint.check_monotone`, `fixpoint.py:140`) are the continuous case.
+
+### 3.2 One variable
+
+For `G in F+(A' u {v})` monotone in `v` (`A'` may hold other variables: a parameter is an axis), take `linear(G)` and
+
+`K(G) = {0} u {c / (1 - a) : a leaf piece c + a v, a != 1} u {-l_{A'} / l_v : a split form l with l_v != 0}`,
+
+each a linear form on `A'`.
+
+**Theorem B (candidates; proved).** For every `r`, `mu(r)` is the least `k(r)`, `k in K(G)`, with `k(r) >= 0` and
+`G(r, k(r)) <= k(r)`, and `+oo` if there is none.
+
+*Proof.* Fix `r`; `g = G(r, .)`. By Tarski `mu` is the least pre-fixed point of `g`, so it suffices that a finite `mu`
+is a candidate value. `(r, mu)` lies in one cell `sigma` of `linear(G)`, with a finite piece `c + a v` (as
+`g(mu) = mu`). The fibre `I = {v : (r, v) in sigma}` is the intersection of a relatively open convex set with a line
+through one of its points, hence relatively open in the line (Rockafellar 6.5): a point or an open interval.
+*Point:* `e_v` is not in the span of `sigma`, so a zero-signed form `l` of `sigma`'s path has `l_v != 0` and
+`mu = -l_{A'}(r) / l_v`. *Interval, `a != 1`:* `mu = c(r) / (1 - a)`. *Interval, `a = 1`:* `c(r) = 0` and every point
+of `I` is fixed, some below `mu`: contradiction. `mu = 0` is a candidate. If no candidate is pre-fixed, no finite
+point is. QED
+
+No continuity is used: the rule covers the discontinuous `G` that elimination produces (3.3). For a continuous
+max-min-affine `G` and slopes `>= 0` it specialises to the shipped rule (`fixpoint._least_candidate`,
+`fixpoint.py:283`; Lean `fixpoint_least_candidate_identity`): no breakpoints, and every pre-fixed point has a pre-fixed candidate of the shipped
+`a < 1` list (or 0) below it (Lean `candidate_below`, `Proofs/Fixpoint.lean:204`), so that list is enough there; the
+general list is needed once `G` jumps.
+
+**Corollary B' (closure, algorithm; proved).** `mu = min_{k in K} where(k >= 0 and substituted(G, v, k) - k <= 0, k, TOP)`
+is a fan function on `A'`: three `Fan` operations per candidate and a fold of `min`. This is the whole of
+`fixpoint._by_cells` (`fixpoint.py:218-266`), `_holds`, `_least_candidate` and `_Cells`.
+
+### 3.3 Systems
+
+**Lemma E (eventual linearity; proved).** Let `x in F+(A u P)` be monotone in the `P` coordinates, `r` fixed and
+`S subset P`. Then `s = sup {x(r, w) : w finite}` over the `S` coordinates growing (the others fixed) is `+oo` or is
+attained at every `w_0 + t 1_S`, `t` large. Hence for a monotone fan `G(v, w)`, the least fixed point of the
+sup-extension `G(., +oo_S)` is the sup of the least fixed points at finite `w`.
+*Proof.* `t -> x(r, w_0 + t 1_S)` has finitely many linear pieces, so it is eventually `c + a t` with `a >= 0`;
+`a > 0` gives `+oo`, `a = 0` gives `c`, and every finite `w` lies below some `w_0 + t 1_S`. For the fixed points:
+`s := sup_w x(w) <= lfp G(., oo)` by monotonicity; if `s` is finite it is attained at `w_t = w_0 + t 1_S`, so
+`G(s, w_t) = G(x(w_t), w_t) = s` for large `t`, and `G(s, w) <= G(s, w_t)` for every finite `w`: `s` is fixed. QED
+
+**Theorem C (systems; proved).** For a monotone fan system every coordinate `mu_v` is in `F+(A)`, computed by
+eliminating one variable at a time: `x = ` Corollary B' applied to `F_v` with `A' = A u W \ {v}`; substitute
+(`substituted`, with `at_infinity` where `x = TOP`) into the other equations; recurse; back-substitute.
+*Proof.* Induction on `|W|`. At each `r`, Bekić's lemma on the complete lattices `[0, +oo]` and `[0, +oo]^(W \ v)`
+(Lean `fixpoint_bekic_identity`, already general) gives `mu(r) = (x(w*), w*)` with `x(w)` the least fixed point of
+the `v` equation and `w*` that of `w -> Phi_2(x(w), w)`. Theorem B gives `x` on finite `w` as a fan function,
+monotone in `w` (a least fixed point is monotone in a parameter); Lemma E says its sup-extension is Bekić's `x` at
+infinite `w`, and that the substituted system is again the sup-extension of a monotone fan system (its finite part is
+Prop. 1.4), with one variable fewer. QED
+
+Elimination order is free (Bekić holds in any), so no equation *waits*: `_Parametric` (`fixpoint.py:68`) and the
+`Unsolved` "every remaining equation waits" go. Check, by hand and in section 9: `x = min(x + y, w)`,
+`y = min(y + x, w)`. Eliminating `x` with `y` an axis: `x(y) = 0` on `y = 0`, `w` on `y > 0` (a jump on the face
+`y = 0`). Then `G(y) = min(y + x(y), w)` has candidates `0` (the breakpoint) and `w`; `G(0) = 0`, so `y = 0`, `x = 0`:
+the least fixed point 0 the PR names as refused. Same for `x = min(x + y, w), y = x + y`.
+
+### 3.4 Semicontinuity
+
+**Theorem D (proved).** If every `F_v` is lower semicontinuous on finite points (true of the engine's sweeps, which
+are continuous), then `mu` is lower semicontinuous on `C`, equals `sup_k Phi^k(0)` pointwise, and every stage of the
+elimination is lsc.
+*Proof.* Monotone and lsc give left-continuity in `w` (`w_k` rising to `w`: `F(w) <= liminf F(w_k) = sup F(w_k) <=
+F(w)`), so Kleene's iteration reaches `mu(r)` at `omega`. If `g` is lsc and `F` lsc and monotone in `w`, then
+`r -> F(r, g(r))` is lsc (with `h_j = inf_{i >= j} g(r_i)`: `liminf F(r_i, g(r_i)) >= sup_j F(r, h_j) =
+F(r, sup_j h_j) >= F(r, g(r))`). So every iterate is lsc, and a sup of lsc functions is. QED
+
+Consequences. (i) On a jump face the engine's value is the *lower* one: `mu = mu_*`, and `Jumps.values[1] <=
+values[0]` on the face always. (ii) The sweeps reach the solution only in the limit, and not at all in the open
+cell's cap direction near a face (the PR's "a growth repeats k times for any k"). (iii) Sublevel sets `{mu <= b}` are
+closed: section 4.3.
+
+### 3.5 False targets and their replacements
+
+- *"`F+` is a complete lattice, so Knaster–Tarski applies in it."* False: the sup of the tangent forms of a circular
+  arc is not piecewise linear. Replacement: Tarski pointwise in `[0, +oo]^W` plus the closure Theorems B, C; the
+  result is also the least pre-fixed point *within* `F+` (immediate from pointwise leastness).
+- *"Kleene iteration decides it."* False twice: `x = x/2 + c` needs `omega` steps; and for a non-lsc monotone `G`
+  (`v/2 + c/2` below `c`, `2c` from `c` on) the `omega`-limit `c` is not fixed (the least fixed point is `2c`).
+  Theorem B covers both. Engine systems are lsc at every stage (Theorem D), so there the limit is right but never
+  reached.
+- *"A boundary value is the limit of a neighbouring cell"* (either hull). False: `x(y)` above is 0 on `y = 0` and `w`
+  beside it; the face value is its own solve.
+
+## 4. The LP
+
+### 4.1 A ray
+
+`_row_forms` (`solve.py:2486`) reads a row's constant by `expr.const.at(weights)` (`:2491`). A ray lies in exactly one
+cell, so `Fan.at` makes every per-ray solve (`_solve_axis_unlogged`, `solve.py:2380`; the per-axis solves, the
+diagonals and samples of `_couplings`, `solve.py:5211`) exact with no disjunction and no new LP: **proved**, cost
+O(tree depth) per row. A TOP constant on the ray's cell makes the row unsatisfiable: `Infeasible` naming the cell
+("diverges on rays such as ..."), raised in `_row_forms` (TOP has no finite bound). `_memo_key` (`:2469`) hashes the
+`Fan` as any constant.
+
+A disjunctive LP over cells would be wrong-headed: cells partition *parameter* space, so at a parameter point one
+branch is active and a disjunction buys nothing.
+
+### 4.2 The cone (parametric atlas)
+
+**Theorem L (proved).** For rows `a_i . x <= b_i(r)`, `b_i in F(A)` finite, pins and disjunctions of such rows, each
+coordinate of the lexicographic maximum is a function of `r` that is linear on finitely many relatively open cones
+(or unbounded / infeasible there).
+*Proof.* On a cell of the common refinement of the `b_i` the right-hand side is linear in `r`; the lexicographic LP
+has finitely many bases, each optimal on a polyhedral cone of right-hand sides and linear there; pull back. A
+disjunction is a max over finitely many such maps (Prop. 1). QED
+
+The atlas already has every part: `ParameterRegion` is relatively open (`positive`, `equal`: `parametric.py:49`),
+`_split_tree` splits three ways (`parametric_explore.py:227`), `_explore_symbolic` linearises bounds at a point and
+narrows the region by the active piece's guards (`:493-501`), `verify_atlas` checks the guards hold through the
+region (`parametric_verify.py:400-409`). Changes:
+- `parametric.Bound` (`parametric.py:10`) admits `Fan`.
+- `_linear_bound` (`_parametric_affine.py:97`): for a `Fan`, the leaf at `point`, then itself on the leaf's value.
+- `_bound_cell` (`:108`) returns a `ParameterRegion` of guards, not a tuple of nonnegative forms: an `Envelope` gives
+  `nonnegative` as today; a `Fan` gives its path (`positive` for a strict sign, `equal` for zero) plus the leaf's.
+  `_linear_cell` (`:125`) unions them; `_explore_symbolic` (`:499`) narrows all three fields;
+  `verify_atlas` (`:406`) checks each kind (`region_implies_nonnegative` and its strict / equal analogues).
+- `atlas_envelope` (`parametric_verify.py:36`) becomes `atlas_scale`: the atlas tree with each `AtlasLeaf` replaced
+  by its certificate's primal form *is* a `Fan`; I3 returns the `Envelope` where it is continuous (today's result,
+  same checks), so "jumps across a regional hyperplane" (`:62`) and `_couplings`' "sampled after unrepresentable
+  regional map" (`solve.py:5298`) are no longer fallbacks but certified `Fan` rules.
+
+Cost: regions = sum over the cells of the rows' common refinement of that cell's critical regions; cells
+`O((M + d)^(d-1))` for `M` split forms in a component of `d` axes, under the existing `PARAMETRIC_REGION_BUDGET`
+(`solve.py:5063`). The lower-dimensional cells are explored as cells (a continuous bound let a face inherit its
+neighbour's certificate; a fan bound does not), which `_split_tree`'s `equal` branch already does.
+
+### 4.3 Piecewise terms in the variables
+
+A term that is piecewise in LP *variables* is not a fan constant; the engine already encodes it as an auxiliary
+variable and a stability disjunction (`_LPContext.minimum`, `solve.py:840`; `Desideratum`). That stays.
+**Proposition 3 (proved).** If the term is lsc in the variables (Theorem D: every least fixed point of a continuous
+system is), `{term <= bound}` is a finite union of closed polyhedra (the closures of `cell n {piece <= bound}`), so
+the disjunction's branches are closed and the lexicographic maximum is attained. For a non-lsc term (a negated least
+fixed point) the supremum can sit on a face where the constraint fails: the exact report is then a derived
+`NotAttained` (the closure's optimum and the face), never the closure's point passed off as feasible.
+
+The stream variables `S`, `Sprop` need no fan in the LP: any feasible value is a pre-fixed point and the objective
+prefers the least, so each per-ray LP already solves its ray's least fixed point (**proved** from Tarski; this is
+why single-ray evaluations never jump: a one-dimensional cone has one cell).
+
+## 5. Carrying it through the rules: lifting, not rewriting
+
+**Hypothesis (E), ray-exactness.** Each rule's symbolic result read at a ray is the rule applied to its inputs read
+at that ray; equivalently the rule commutes with `Graph.along` for any nonnegative generator matrix. This is the
+engine's standing premise (it is what `evaluate_at(solution, rates)` against the symbolic evaluation checks,
+`solve.py:4720`), now made a tested property (section 8, T7).
+
+**Theorem F (localisation; proved under (E)).** For a simplicial cell `sigma` with generators `G_sigma` (a bijection
+of an open orthant onto `sigma`), `lift(rho)(f) := ` the tree whose leaf on `sigma` is
+`rho(f|sigma o G_sigma) o G_sigma^{-1}` equals the pointwise rule on every ray. *Proof.* (E) on the generator
+orthant, and `G_sigma` bijective so each monomial descends uniquely modulo the cell's span (I2). QED
+
+So no primitive sees a `Fan`, and inside a cell the axes *are* the generators: reads such as `get(axis)`, `axes`,
+`strictly_below` (`exponents.py:323-387`) are unambiguous there (on the face `n = L`, `n/L` is 1). Every existing
+claim and Lean theorem about orthant rays applies verbatim in generator coordinates.
+
+Spec:
+- `Graph.along` (`graph.py:582`) and `along_scale` (`:323`) take `generators: dict[new axis, dict[axis, Fraction]]`
+  (one generator is today's call): `m -> Mono({g: m.at(generators[g])})`; `free_axes` keeps `g` where its support is
+  free (`:603`). `_along_assumptions` (`solve.py:4620`) follows. Generator axes are named `"~i"`, a third
+  `RESERVED_AXIS_PREFIXES` entry (`exponents.py:674`).
+- `fan.simplicial(tree)`: refine each leaf's closure into simplicial cones without new rays (a pulling
+  triangulation, expressed as further splits); generators by exact double description (`d <= ~6`).
+- `fan.lift(rule, *inputs)`: the common refinement of the inputs' trees, simplicial; per leaf pull back, call, push
+  forward; graft; I2, I3. Inputs without a `Fan`: the rule is called as today (no cost).
+- Stage A (driver only, smallest change): `_evaluated` (`solve.py:5797`) is the lifted function. A solve returning a
+  `Fan` raises a private `_Split(tree)`; the driver re-evaluates `along_graph(graph, G_sigma)` (`solve.py:4615`) on
+  each leaf and grafts the per-cell `Derivation`s. In a cell only the open orthant is read: `fan.interior()` drops the
+  generator-coordinate faces (they are other cells' business). Termination (**proved** under (E)): by Theorem F a
+  solve that is single-valued on a cell stays so on sub-cells, so the recursion depth is at most the number of
+  least-fixed-point solves of one pass.
+- Stage B (cost): `lift` applied per op in `_Channels.rule` (`solve.py:611`) so only ops downstream of a `Fan` run per
+  cell; `rule_memo` keys on the pulled-back inputs.
+
+`fixpoint.py`:
+- `least_fixed_point` (`:92`) returns `dict[str, Scale]` that may hold `Fan`s; `_eliminated` (`:110`) loses the
+  wait loop (`:116-127`); `_least` (`:162`) keeps the fast path (`:192`, `threshold_lower_bound`) and otherwise calls
+  Corollary B'; `substituted` (`:383`) is `fan.substituted` with `at_infinity`.
+- `Diverges` (`:73`), `Jumps` (`:82`), `_Parametric` are deleted; `fan.diverges(f)` (TOP leaves with a witness ray,
+  `_Cells.ray`'s exact LP, `:357`) and `fan.jumps(f)` give the same facts as values.
+- `bounded()` (`:51`) keeps only its role for refusals (`ScaleTooComplex`, an unextractable map): a jump no longer
+  needs a pre-fixed bound.
+
+`solve.py`:
+- `_sweep_changes.solved` (`:6185-6215`): `Diverges` / `Jumps` leave the `except` (`:6207`); the result is a state
+  with `Fan` leaves, re-swept (`:6206`) and checked equal (`_check_solved_streams`, `:6410`). `_outcome` (`:6261`)
+  loses its two derived cases; `_backward`'s handler (`:7945-7950`) likewise.
+- `_least_fixed_point` (`:6274`) is unchanged: it runs inside a cell on plain scales (`_floor`, `:6331`, included).
+- `ctx.unsettle` is called for refusals only. A TOP cell is not "unsettled": `Derivation` gains
+  `diverges: tuple[(region, tensor, witness ray)]` and `jumps: tuple[(face, lower, upper, witness rays)]`;
+  `settled` (`:462`) is unchanged in meaning (no refusal). `Unsettled` (`:5779`) is raised by a reader only for a ray
+  in a TOP cell of what it reads.
+- `_couplings` (`:5194`): `certified()` (`:5282`) returns `atlas_scale` rules; `component_maps`' type (`:5275`)
+  becomes `Scale`.
+- Raw `_groups` readers to move to `fan.linear()` / `lift`: `fixpoint._monomials` (`:152`), `solve._floor`
+  (`:6331`), `_parametric_affine._bound_cell` (`:112`), `exponents.vanishes_where_grows`, `without_axes`,
+  `axes_carried`, `carries_axis` (`:620-654`); a test asserts no other module calls `_groups` on a value that can be
+  a `Fan` (as the existing test that `is_mono` is the only type test).
+
+## 6. What the engine reports at a cell boundary
+
+1. **The face's own value**, exact for the tropical system (Theorems B, C): a face is a cell, solved as one. Faces
+   are not negligible: scaling width and depth by one factor is the ray `n = L` exactly. (**proved**)
+2. **The jump**, where the face is in `J(f)`: `(face, f(face), f^*(face), a ray in the face, a ray in each
+   neighbour)`, in `Derivation.jumps` and in the rule's text (`{n > L: cap; n <= L: lower}`; a zero branch is printed
+   with the side it agrees with).
+3. **The premise of the face value**, stated (`Derivation.stated`, a new `Stated` beside `GROWN_MAP_NEAR_IDENTITY`,
+   `assumptions.py:866`): on a jump face the deciding form vanishes, so the Theta(1) constants the exponents drop
+   decide the true order. The face value assumes the balanced pieces are non-expansive (per-block increments `K/L`:
+   `e^K`); with a Theta(1) multiplier above 1 the true exponent is the neighbour's.
+   - **proved** (one variable; constants as an infinitesimal axis `iota`, each monomial given an arbitrary power of
+     it): at a ray where every deciding form of Corollary B' is nonzero, the limit `iota -> 0+` of the perturbed
+     least fixed point is `mu(r)` for every choice of constants (the signs, hence the selected candidate, are those
+     at `iota = 0`). So values on cells where no deciding form vanishes are constant-robust.
+   - **heuristic**: the same through elimination stages (the deciding forms of each stage pulled back to `A`), and
+     the identification of the `iota`-limit with the finite-size quantity.
+   - *False* as a sandwich: the true exponent on a face need not lie in `[f_*, f^*]` of the *ray* hulls: a slope-1
+     piece with constant identically 0 is balanced on every ray (no jump, `f` continuous) and still rests on the
+     same premise. That case is today's `GROWN_MAP_NEAR_IDENTITY`; the jump face is where the premise becomes
+     ray-dependent, which is why it must be stated per face.
+4. **At concrete sizes**, `Fan.value(ratios)` picks the cell by the exact sign of each split form on the log-ratios
+   (`prod ratio_a^(h_a)` against 1 in integers for rational ratios; no tolerance). Near a jump face the asymptotic
+   value is reached only once the per-sweep gain compounds past the gap; the engine's crossover report
+   (`Derivation.crossovers_along`, `solve.py:495`) is where a jump face belongs, as a crossover of unbounded
+   sharpness with `f^*` the sound reading on the approach (**heuristic**; not derived here).
+5. **A TOP cell**: "no depth-uniform exponent on rays such as ..." with the witness, for that cell only; the other
+   cells' coefficients stand. V4.1's coupled router rules (unbounded on `experts = 2, width = 3`) become a cell
+   report in place of a held init for the whole cone, to the extent the atlas certifies the other cells.
+
+## 7. Complexity summary
+
+| consumer | cost over today |
+|---|---|
+| per-ray LP, per-axis rules | O(tree depth) per constant read; no LP |
+| `Fan` arithmetic | feasibility LPs: leaves(f) x leaves(g) at worst, each `d + 1` variables; leaves `O((m + d)^(d-1))` |
+| one-variable solve | `|K| <= 1 + pieces + splits` substitutions, each leaves(G) LPs (today: the full arrangement of `O(|K|^2 + |K| pieces)` forms, `fixpoint.py:224-227`) |
+| system of `k` variables | `k` eliminations, the tree carried over `d + k - 1` axes at the first; the exponent in the bound is `d + k - 2` (the real cost driver; order variables by fewest carried axes) |
+| parametric atlas | regions per cell of the rows' refinement; within `PARAMETRIC_REGION_BUDGET` |
+| lifted evaluation | stage A: one evaluation per final cell; stage B: only ops downstream of a `Fan` |
+
+## 8. Tests that would show it
+
+New `tests/test_fan.py`, `tests/test_fan_fixpoint.py`; expectations are computed by the pointwise definition (exact
+`Fraction` evaluation at rays), never written by hand.
+
+- **T1 algebra is pointwise.** Random trees (random forms, random leaves, TOP): `apply2(op, f, g).at(r) ==
+  op(f.at(r), g.at(r))` at one exact ray per leaf of the result (`_Cells.ray`'s LP point) and on every face ray.
+- **T2 invariants.** I1 (every path feasible), I2 (no mergeable split), I3 (a continuous tree is an `Envelope` equal
+  to today's `mono_max` / `mono_min` of the same inputs: byte-identical scales on the whole behaviour golden).
+- **T3 the mHC jump.** `x = max(lower, min(x + (n - L)/2, cap))`: `cap` on `n > L`, `lower` on `n = L` and `n < L`;
+  `jumps()` returns the face `n = L` with `(lower, cap)`; `le` to every continuous majorant
+  `max(lower, cap - M (L - n)_+)` and to none below (Prop. 2). Replaces
+  `test_a_slope_one_piece_whose_constant_changes_sign_under_a_cap_jumps` (`tests/test_fixpoint.py:136`).
+- **T4 mutual waits** (`min(x + y, w), min(y + x, w)` and `x = min(x + y, w), y = x + y`): solved, 0; replaces
+  `test_a_divergence_after_a_bounded_wait_is_unsolved` (`:276`).
+- **T5 Theorem C against a pointwise oracle.** Random monotone systems (slopes 0, 1/2, 1, 2; 1-3 variables; 2-3 axes):
+  at one ray per leaf, the solved value equals an exact per-ray Bekić oracle (section 9's script, numbers only) and a
+  long exact Kleene iteration where it converges; TOP exactly where the iteration is proved to march
+  (`_constant_growth`'s argument at a ray). Extends `test_random_steep_systems_...` (`:229`), whose three outcomes
+  become one.
+- **T6 semicontinuity.** Every solved value of a continuous system equals its lower hull; every `jumps()` entry has
+  face value `<=` neighbour limit (Theorem D). Negative control: a hand-built non-lsc monotone `G` whose Kleene limit
+  is not its least fixed point is still solved by Corollary B'.
+- **T7 localisation (E).** For the zoo's graphs and random simplicial generator matrices: evaluating
+  `graph.along(G)` equals the symbolic evaluation pulled back by `G`. One generator is the existing along-ray
+  consistency; this is the hypothesis of Theorem F and fails loudly for a rule that reads an axis name.
+- **T8 LP.** (a) a row with a `Fan` constant: `_solve_axis` on one ray per cell equals the solve with that cell's
+  monomial; (b) `explore` on a family with a `Fan` bound: `verify_atlas` passes, `atlas_scale` reproduces (a) on
+  every cell and face, and is the `Envelope` of `atlas_envelope` on every family in `tests/test_parametric_lp.py`
+  today; (c) a TOP cell: `Infeasible` naming the cell on its rays, solved elsewhere.
+- **T9 mutation / negative controls.** Dropping breakpoints from `K` breaks T4; dropping the `zero` branch (reading a
+  face from a neighbour) breaks T3 at `n = L`; a non-strict guard in `_bound_cell` makes `verify_atlas` reject (b).
+- **T10 V4.1 replica** (cloud, the train): the mHC streams settle as `Fan`s; coefficients unchanged on every axis ray;
+  the coupled evaluation reports the jump face and its stated premise; the router divergence is reported for its cell
+  only; the single-ray evaluations along one ray per cell agree with the `Fan` (the detector that can fire).
+
+## 9. The check that was run (numerical)
+
+`scratchpad/math/h4/fan_check.py`: 1500 random two-variable max-min-affine systems at a fixed ray (slopes in
+{0, 1/2, 1, 2}, constants in halves), Theorem C's elimination with the stage-1 closed form discontinuous in the other
+variable and breakpoints as stage-2 candidates, in exact rationals, against float Kleene iteration (60000 steps).
+774 finite, 726 with a divergent coordinate; one flagged case, a linear march of 1/6 per step that had reached
+9999.7 against the script's 1e4 divergence threshold (the rule's `+oo` is right). A divergent `y` with finite `x`
+is common (the sup-extension matters: an earlier draft of the script that returned `(+oo, +oo)` failed there).
+Named cases: mutual wait `(0, 0)` with `x(y) = 0, 3` at `y = 0, 1` (`w = 3`); `x = min(x + y, w), y = x + y`:
+`(0, 0)`; mHC at `(n, L) = (2, 1), (1, 1), (1, 2)`: `cap, lower, lower`.
+
+## 10. Lean plan
+
+Reused as is: `fixpoint_bekic_identity_holds` (`Proofs/Fixpoint.lean:291`; instantiate `alpha = ℝ≥0∞`,
+`beta = W' -> ℝ≥0∞`), `fixpoint_least_candidate_identity_holds` (`:251`) as the continuous special case,
+`Fixpoint.Pre`, `step`, `candidates` (`Proofs/Fixpoint/Defs.lean`), and `Solver.EnvelopeRule` / `envValue` /
+`envelopeOk` (`Proofs/Solver/Check.lean:328-343`) as the model for a checked `FanRule`.
+
+New (area `Fan`, claims in `tensor_engine/claims/fan_rules.py`, read by `fan.py` and `fixpoint.py`):
+1. `Fan.Tree` (inductive, ternary), `Fan.eval : Tree -> (ι -> ℚ) -> WithTop ℚ`; `eval_apply₂` (T1's statement).
+   Pure structural induction; no geometry.
+2. `lfp_mem_candidates` (Theorem B): for `g : ℝ≥0∞ -> ℝ≥0∞` monotone given by a finite list of cells (points and
+   open intervals with affine pieces), a finite least fixed point is 0, an endpoint, or `c / (1 - a)`. Needs only
+   order facts on `ℝ`; the "fibre is a point or an open interval" step is stated one-dimensionally (the tree
+   restricted to a line), so no relative-interior lemma from Mathlib is needed.
+3. `lfp_eq_least_pre_candidate` (Corollary B'): from 2 and `OrderHom.lfp` (`OrderHom.isLeast_lfp_le`).
+4. `eventually_affine` and `lfp_sup_ext` (Lemma E): finitely many pieces along `t -> w_0 + t 1_S`.
+5. `fan_system_lfp` (Theorem C): induction on `Fintype.card W` with `fixpoint_bekic_identity_holds`.
+6. `lfp_lowerSemicontinuous` (Theorem D): `LowerSemicontinuous`, `lowerSemicontinuous_iSup`, and
+   `OrderHom.lfp` as the `ω`-sup for `ωScottContinuous` maps (Mathlib's `fixedPoints.lfp_eq_sSup_iterate`; name to
+   confirm against the pinned Mathlib).
+7. `no_least_continuous_majorant` (Prop. 2) for the mHC shape: an explicit family, elementary.
+The statement-quality risk is item 2's hypothesis (the cell list must be a *partition* of `[0, oo)`, not a cover with
+overlaps) and item 5's treatment of `+oo` (state it for the sup-extension, not for a map defined ad hoc at infinity).
+
+## 11. What it verifies or replaces in the shipped engine
+
+- Replaces `fixpoint._by_cells`' three outcomes (`fixpoint.py:230-266`) and the wait policy (`:116-127`) by one exact
+  value; verifies the shipped candidate rule as its continuous case and `substituted` as Prop. 1.4.
+- Replaces `Unsettled` for derived jumps and divergences in `_sweep_changes` (`solve.py:6248-6258`) and `_backward`,
+  and the `bounded()` pre-fixed read of a jumping built share (findings 2026-11-12) by the exact share per cell.
+- Replaces `atlas_envelope`'s refusal of a jumping regional map by a certified rule.
+- Verifies the per-ray LP as already exact on every ray, faces included (4.1, 4.3): the per-axis product the engine
+  ships is exact on the axis rays, and wrong only as an interpolation into a cell with another value, which the
+  `Fan` rule now states.
+- States, per face, the premise the face value rests on (6.3) in place of an unstated one.
+
+## 12. What blocks the rest, and the next lemma
+
+- Proved here: the object, its algebra, Theorems B, C, D, L, F (the last under (E)), Props. 1-3, Lemma E.
+- Not proved: (E) for every shipped rule (T7 tests it; a rule that fails it is a bug in that rule, not in the IR);
+  the constant-robustness statement through elimination stages (6.3); the finite-size reading near a jump face (6.4).
+- Open design cost: simplicial refinement can multiply cells; an alternative is cone-relative reads
+  (`_positive_ray`, `exponents.py:820`, on rows pulled back to generators, which needs no bijection) with the rule's
+  result kept in ray coordinates. It is cheaper but leaves axis-name reads ambiguous on faces, so it is the fallback,
+  not the spec.
+- Most valuable next lemma: **constant-robustness for systems**: for a monotone max-min-affine system with every
+  monomial given a free power of an infinitesimal axis, the least fixed point is continuous at `(r, 0)` whenever no
+  deciding form of any elimination stage vanishes at `r`. It turns 6.3 into a theorem and tells the engine exactly
+  which cells need the near-identity premise, which is the part of the boundary report a user acts on.

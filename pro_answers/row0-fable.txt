@@ -1,0 +1,303 @@
+Model: Claude Fable 5.2 (`claude-fable-5-2`)
+
+# HARD4: the position-0 score law of the shipped delta head, the ε^-½ coefficient, the gate gain, and the engine rule
+
+Read: `results/pro_answers/verify/deltakernel.md` §3, `origin/cl-kappa-row0` (`tp/row0.py`, `assumptions.py`
+`ROW0_REGULAR_JOINT`, `primitives/norm.py` `_row_verdict`, `primitives/delta_rule.py` `degenerate_rows`,
+`tp/taylor.py`), P79 / P85 prompts and answers, `experiments/models/llama.py`, `primitives/shortconv.py`.
+Scripts and logs (numpy / scipy only, nothing from the repo executed):
+`C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/math/h4/`
+(`mc.py`, `fourier.py`, `table.py`, `kacrice.py`, `gate.py`, `quenched.py`, `*.log`).
+
+## 0. Verdicts
+
+| Item | Verdict |
+|---|---|
+| `Angle` (q, k uniform on the sphere) for the shipped head | **False.** Two separate causes: the quenched conv tap (already +4.1% on f(0) with no activation) and silu's even part (a positive mean, E c = d (E q̂_1)(E k̂_1) > 0, **proved**). |
+| Exact law of c | **Proved** (Theorem 1): c = N/√(AB) with (N, A, B) a sum of d_k i.i.d. vectors (u w, u², w²); E sign(c) and p′(0) are 1-D Fourier integrals, p(0) a 3-D Fourier-Laplace integral. No closed form. |
+| ε^-½ coefficient | **Proved** form (Theorem 2): P85 (8.11) / (10.2) with c_d → p_c(0), nothing else. **Numerical** values at d_k = 64: p_c(0) = 3.4429 / 3.6363 / 3.7790 at θ = 0.2887 / 0.5 / 1 (sphere 3.1540): +9.2% / +15.3% / +19.8%. Only the even part of the law enters every `tp.row0` integral. |
+| "Gate gain exactly 0 off coincidence" | **False** for the shipped head. Replacement (Theorem 3, **proved**): gain = ε u^-3/2 [m′(0)(ln(4u/ε) − 2) + Λ(m)] + O(ε² ln(1/ε)), m(s) = p(s) E[C(1−β)ψ(G) \| s]. It is Θ(ε ln(1/ε)), exactly 0 iff m is even. Confirmed numerically to 4 digits. |
+| A second defect of `ROW0_REGULAR_JOINT`, in the linear head too | The parity it states ("q's sign independent of … the gradient factors") needs a symmetry that flips s_0 alone. Flipping W_q flips the head's output at every position, so G flips too and the integrand is even. The symmetry that works is the Householder reflection of W_q along z_0, valid only if z_0 ⟂ every other input the head's gradient reads (§5.3). |
+| Rows of one head are not independent given orthogonal inputs | **Numerical.** The taps are shared: the per-head density at 0 varies by 10% (sd) over tap draws, so a two-row product is about 1% above the product of marginals (§6). |
+| Engine rule | §7: integrate one Gaussian source coordinate through the graph's own ops per particle (no law is assumed, no parity is assumed); parity, when it holds, is a derived certificate. Theorem 1's functionals are the conformance targets. |
+
+## 1. What the graph gives at position 0
+
+`DeltaMixer.forward`: q = normalize(silu(short_conv(W_q z))), same for k with W_k; `short_conv` is depthwise and causal
+with zero padding, y_t[c] = Σ_{j<4} w[c, j] x_{t−j}[c], so **at t = 0 exactly one tap acts**: y_0[c] = w[c, 0] x_0[c].
+With o_0 = β_0 (q_0·k_0) v_0 (`DeltaRule.degenerate_rows`), the score is s = β c,
+
+  c = ⟨u, w⟩ / (|u| |w|),  u_j = ς(a^q_j g^q_j),  w_j = ς(a^k_j g^k_j),  j = 1..d_k,  ς = silu.
+
+Hypotheses (each exact at init unless marked):
+- **H1 (sources).** Given the row's input z_0, g^q = W_q z_0 and g^k = W_k z_0 restricted to one head are independent
+  N(0, σ_q² I), N(0, σ_k² I), σ² = σ_W² |z_0|². Exact for Gaussian init at any width; for `nn.Linear`'s uniform init it
+  is the width limit (CLT, fourth cumulant O(1/width)). **heuristic** at finite width for uniform init.
+- **H2 (taps).** a^q_j, a^k_j i.i.d. N(0, τ²), τ² = 1/KERNEL = ¼, independent of the W's. They are shared by all rows
+  of the head (quenched).
+- **H3 (clamp).** `F.normalize`'s clamp 1e-12 does not bind. Its probability is P(|u| < 1e-12) ≤ P(|u_1| < 1e-12)^64, below
+  (1e-9)^64 for θ ≥ 0.25; the theorems are for the unclamped map.
+- So x_j = a_j g_j = θ n n′ with n, n′ standard normal and **θ = τσ**: the law depends on (τ, σ) only through θ, and
+  x has density K_0(|x|/θ)/(πθ). Write μ_θ for the law of ς(θ n n′). The SP arm (`nn.Linear` uniform, unit-RMS z) has
+  σ = 0.577, θ = 0.2887; an init of unit pre-activation variance has θ = 0.5. The engine arm's θ is whatever its
+  derivation's init gives; the rule in §7 reads it from the graph, not from a table.
+
+v_0 = ς(a^v ∘ W_v z_0) and β_0 = sigmoid(b_proj z_0) use other weights: independent of c given z_0.
+
+## 2. Theorem 1: the exact law of c
+
+Let μ_q, μ_k be laws on ℝ without an atom at 0, u_1..u_d i.i.d. μ_q, w_1..w_d i.i.d. μ_k, all independent,
+N = Σ u_j w_j, A = Σ u_j², B = Σ w_j², c = N/√(AB). Put
+
+  Ψ(t, λ, μ) = E exp(i t u w − λ u² − μ w²)  (one coordinate, λ, μ ≥ 0),  χ(t) = Ψ(t, 0, 0),
+  χ_A = E[u² e^{ituw}],  χ_B = E[w² e^{ituw}],  χ_AB = E[u² w² e^{ituw}].
+
+**(a) (proved)** (N, A, B) = Σ_j ξ_j with ξ_j = (u_j w_j, u_j², w_j²) i.i.d., so E exp(itN − λA − μB) = Ψ(t, λ, μ)^d.
+The law of c is the image of the d-fold convolution of the law of ξ under (n, a, b) ↦ n/√(ab). For every Borel F,
+E F(c) = E F(N/√(AB)).
+
+**(b) (proved, given ∫_1^∞ |χ|^d dt/t < ∞ and E|uw|^δ < ∞ for some δ > 0)**
+E sign(c) = E sign(N) = (2/π) ∫_0^∞ Im[χ(t)^d] dt / t.
+Proof: sign(c) = sign(N) since √(AB) > 0; N has no atom (u_1 w_1 has a density given the rest); Gil-Pelaez.
+
+**(c) (proved, given ∫ (1 + t)|Ψ(t, λ, μ)|^{d−2} dt bounded uniformly in λ, μ, and E u⁴, E w⁴ < ∞)** c has a C¹
+density near 0 with
+
+  p_c(0) = (1/π²) ∫_0^∞ dt Re ∫_0^∞∫_0^∞ (λμ)^{-1/2} ∂_λ∂_μ [Ψ(t, λ, μ)^d] dλ dμ,
+  p_c′(0) = (1/π) ∫_0^∞ t Im[ d(d−1) χ^{d−2} χ_A χ_B + d χ^{d−1} χ_AB ] dt,
+  ∂_λ∂_μ Ψ^d = d(d−1) Ψ^{d−2} Ψ_λ Ψ_μ + d Ψ^{d−1} Ψ_λμ.
+
+Proof. P(c ≤ s) = P(N ≤ s√(AB)), so p_c(s) = E[√(AB) f(s√(AB) | A, B)], f the conditional density of N. Hence
+p_c(0) = g_1(0) and p_c′(0) = g_2′(0), where g_r(n) dn = E[(AB)^{r/2}; N ∈ dn]. Their Fourier transforms are
+ĝ_r(t) = E[(AB)^{r/2} e^{itN}]. For r = 2 this is ∂_λ∂_μ Ψ^d at λ = μ = 0. For r = 1 use
+√A = π^{-1/2} ∫_0^∞ A e^{−λA} λ^{-1/2} dλ (from ∫_0^∞ e^{−λA} λ^{-1/2} dλ = √(π/A)), the same for B, and Fubini
+(all integrands are dominated by AB e^{−λA−μB}(λμ)^{-1/2}). Invert: g(0) = (1/π)∫_0^∞ Re ĝ, g′(0) = (1/π)∫_0^∞ t Im ĝ. ∎
+In general p_c^{(n)}(0) = g_{n+1}^{(n)}(0): odd derivatives are 1-D integrals (integer powers of AB), even
+ones 3-D.
+
+**(d) Sphere recovered (proved).** μ_q = μ_k = N(0, 1): u/|u| is uniform, p_c = `Angle`'s density. `fourier.py` on
+Gauss-Hermite nodes gives p(0) = 3.15392 against Γ(32)/(√π Γ(31.5)) = 3.153966 (quadrature error 1.5e-5).
+
+**(e) Parity (proved).** If μ_k (or μ_q) is symmetric, c is even: w ↦ −w preserves the law and flips c. Conversely,
+E c = Σ_j E[û_j] E[ŵ_j] = d (E û_1)(E ŵ_1). For μ_θ: û_1 = h_S(u_1), h_S(y) = y/√(y² + S) odd and increasing, S
+independent of u_1; pairing x with −x, ς(|x|) > −ς(−|x|) ≥ 0 (their sum is |x| tanh(|x|/2) > 0), so
+h_S(ς(|x|)) + h_S(ς(−|x|)) > 0 and E û_1 > 0. **Hence E c > 0 for every θ > 0 and every d: the shipped law is never
+even.** (An odd activation, or none, keeps it even; the uniform law still fails, by the taps.)
+
+**(f) Conv only, no activation (proved even, numerical value).** x = a ∘ g given a is N(0, σ² diag(a²)): the direction
+is angular-central-Gaussian, not uniform. p_c(0) = 3.2839 (d = 64), +4.1%, for every θ (scale-free).
+
+### Numbers (d_k = 64; Fourier = `table.log`, MC = `mc.log` 4e6 draws, Kac-Rice = `kacrice.py` 2e6 draws, §7)
+
+| head | θ | E sign(c): Fourier / MC | p(0): Fourier / MC window / Kac-Rice | p′(0): Fourier / MC | E c, sd c (MC) |
+|---|---|---|---|---|---|
+| normalize(linear) | – | 0 / −0.0007 ± 0.001 | 3.1539 / 3.147 ± 0.009 / – | 0 / −0.2 ± 0.9 | 0.000, 0.1249 |
+| + conv | any | 0 / −0.0009 ± 0.0005 | 3.2839 / 3.275 ± 0.006 / – | 0 / −0.3 ± 0.5 | 0.000, 0.1250 |
+| + conv + silu | 0.2887 | 0.05497 / 0.0552 ± 0.0005 | 3.4429 / 3.433 ± 0.007 / 3.442 ± 0.003 | −0.371 / 0.3 ± 0.5 | 0.0140, 0.1247 |
+| + conv + silu | 0.5 | 0.15969 / 0.1597 ± 0.0005 | 3.6363 / 3.633 ± 0.007 / 3.645 ± 0.006 | 0.976 / 1.4 ± 0.5 | 0.0341, 0.1236 |
+| + conv + silu | 1.0 | 0.46178 / 0.4614 ± 0.0005 | 3.7790 / 3.786 ± 0.007 / 3.778 ± 0.009 | 13.97 / 14.6 ± 0.5 | 0.0784, 0.1192 |
+
+These reproduce the referee's `t5_row0law.py` (0.06 / 0.16 / 0.46 and 3.44–3.77). Fourier truncation: |χ(T)|^d =
+3e-10, 2e-8, 4e-6 for the three θ; the grid was checked on the conv-only case (3.28391 at three (n_t, n_z, T)
+settings). Note p′(0) < 0 at θ = 0.2887 although E c > 0: the law is skewed, not a shifted sphere law, so no
+two-moment fit of it is safe.
+
+## 3. Theorem 2: the ε^-½ coefficient
+
+**Lemma K² (proved; P85 (8.7) with the `Angle` density replaced by any density).** Let p be a probability density
+on ℝ whose even part p_e(s) = (p(s) + p(−s))/2 satisfies |p_e(s) − p(0) − ½p_e″(0)s²| ≤ D s⁴ for all s (D finite if
+p_e ∈ C⁴ near 0 and bounded). Then for K = K_{ε,u},
+
+  ∫ p K² ds = (3π/8) p(0) (uε)^{-1/2} + (π/16) p_e″(0) √ε u^{-3/2} + R,  |R| ≤ D ∫ s⁴K² = (3π/8) D ε^{3/2} u^{-5/2}.
+
+Proof: K is even, so only p_e enters; the three moments ∫K² = 3π/(8√(uε)), ∫s²K² = π√ε/(8u^{3/2}),
+∫s⁴K² = 3πε^{3/2}/(8u^{5/2}) are P85's (quoted there as proved). ∎
+
+**Corollary (proved under H1–H3 and W ⟂ (q_0, k_0) given the head's other variables).** With s = βc,
+p_s(0) = p_c(0)/β, so P85 (8.11) and (10.2) hold with c_d replaced by p_c(0):
+
+  Q^sign_ε = (3π/8) p_c(0) ε^{-1/2} E[W β^{-1} U^{-1/2}] + (π/16) p_{c,e}″(0) √ε E[W β^{-3} U^{-3/2}] + R,
+
+and likewise A of (8.11). **The corrected coefficient is the sphere's times p_c(0)/c_d = 1.0916 / 1.1529 / 1.1982**
+(θ = 0.2887 / 0.5 / 1), 1.0412 for conv without silu. If W depends on s (it does weakly, §5.3), p_c(0) E[W…]
+becomes p_c(0) E[W… | s = 0].
+
+**Every `tp.row0` integral depends on the law of s only through p_e** (`independent`, `curvature`, `pair`: K, ψ(b + aK)
+and the pair's threshold are even in s). So for those the non-evenness is invisible and only the shape of p_e matters:
+`_row`'s `2 ∫_0^β` stays valid with `density` = 2-sided even part. What is not even is in §4.
+
+**U.** `value_moment` (U Gamma-distributed) is right for v = linear and wrong in value for the shipped
+v = ς(a^v ∘ g^v). The engine only uses it as a finiteness guard (`_row_verdict`), and the guard's threshold is
+unchanged: P(U < r) ≍ (√r ln(1/r))^{d_v} as r → 0 (x = θnn′ has a log-singular bounded-mass density at 0, ς(x) ~ x/2),
+so E U^{-p} < ∞ iff p < d_v/2, as for the Gamma law. **Proof sketch** (the small-ball estimate: the product of d_v
+one-dimensional bounds above, the cube below); not written out. Values of E U^{-p}
+must come from the particles' own U, which the program already samples.
+
+## 4. Theorem 3: the gate gain
+
+The gate's held derivative is K(s_H) s_H (1−β_H) (P85 §9). Let
+m(s) = p_s(s) · E[C (1−β) ψ(G) | s_H = s] (a vector-valued signed density; U fixed, or carried inside the
+expectation with u below replaced accordingly), m_o its odd part.
+
+**Theorem 3 (proved).** Suppose m_o(s) = m′(0)s + r(s) with |r(s)| ≤ ρ₃|s|³ for |s| ≤ 1 and ∫|m| ≤ M. Then for
+0 < ε < u,
+
+  ∫ m(s) s K_{ε,u}(s) ds = (ε/u^{3/2}) [ m′(0) (ln(4u/ε) − 2) + Λ(m) ] + R,
+  Λ(m) = 2 ∫_0^∞ (m_o(s) − m′(0) s 1_{s<1}) s^{-2} ds,
+  |R| ≤ (ε²/u^{5/2}) [ (3/2)|m′(0)| + ρ₃ (1 + (3/2) ln(u/ε)) + (3/2) M ].
+
+Proof. sK is odd, so the integral is 2ε ∫_0^∞ m_o(s) s (ε + us²)^{-3/2} ds. The part m′(0)s1_{s<1} gives
+2ε m′(0) u^{-3/2} [asinh(√(u/ε)) − (1 + ε/u)^{-1/2}], and 0 < asinh x − ln 2x < 1/(4x²), 0 < 1 − x/√(1+x²) < 1/(2x²).
+For the rest, |s(ε+us²)^{-3/2} − u^{-3/2}s^{-2}| ≤ u^{-3/2}s^{-2} min(1, 3ε/(2us²)); split at s = √(ε/u) and s = 1. ∎
+
+For s = βc: m_s′(0) = m_c′(0)/β² and Λ(m_s) = (Λ(m_c) − 2 m_c′(0) ln(1/β))/β², i.e. the bracket becomes
+β^{-2}[m_c′(0)(ln(4uβ²/ε) − 2) + Λ(m_c)].
+
+**Consequences.**
+- **Counterexample to "exactly 0" (proved + numerical).** Take the P85 framework itself (C, β, G independent of s_H):
+  m = p_s · const, and the gain is const · J, J = ∫ p_s s K. For the shipped law p is not even (Theorem 1(e)) and
+  J ≠ 0. **Numerical** (`gate.py`, u = β = 1, 4e6 draws), θ = 1, p′(0) = 13.967, Λ = −54.1 ± 0.2:
+
+  | ε | MC J | Theorem 3 |
+  |---|---|---|
+  | 1e-4 | 6.581e-3 ± 6e-5 | 6.580e-3 |
+  | 1e-5 | 9.71e-4 ± 3.4e-5 | 9.80e-4 |
+  | 1e-6 | 1.308e-4 ± 1.9e-5 | 1.301e-4 |
+
+  θ = 0.5 (p′(0) = 0.976, Λ ≈ 1.5 ± 0.3): 9.58e-4 ± 5.9e-5 against 9.7–10.1e-4 at ε = 1e-4.
+- **Strongest true replacement.** Off coincidence the gate gain is Θ(ε ln(1/ε)), with the explicit coefficient above;
+  it is exactly 0 iff m is even, and O(ε² ln(1/ε)) iff m′(0) = 0 = Λ(m). On coincidence P85 (9.2)–(9.3) stand with
+  p_{β,0} → p_s(0) and ω_β → ω(p_e) = ∫|p_e(s) − p(0)| s^{-2} ds (their proof uses only the density at 0 and ω).
+- **Size at the shipped ε = 1e-6** (β = ½, u = 1, θ = 1): J_s = 4e-6 [13.97·(13.8 − 2) − 54.1] = 4.4e-4 per unit of
+  E[C(1−β)ψ]. The coincident term is ≤ √ε (1−β) p_s(0) ∫|g| / u = 7.6e-3 but is weighted by the coincidence
+  probability: where that is below about 6%, the off-coincidence term is the larger part of the gate's position-0
+  gain. Both are below 1e-2 of an O(1) coefficient: the verdict "not refused" survives, the text "exactly 0" does not.
+
+## 5. What `ROW0_REGULAR_JOINT` should say
+
+### 5.1 The part that is right
+A bounded Lipschitz joint density of (s_held, s_train) and no diagonal mass off coincidence: true for the shipped
+head for distinct tokens (both scores are smooth submersions of independent Gaussians wherever u, w ≠ 0). **Proof sketch**; the set where
+a coordinate sits at silu's fold is null but makes the density unbounded-derivative there, so "Lipschitz" needs care.
+
+### 5.2 The part that is false
+"each score's law is even given the head's other variables": false for any head whose op chain from the Gaussian
+source to the normaliser is not odd (Theorem 1(e)). The statement it supports must become Theorem 3's bound.
+
+### 5.3 The part that is not about the activation (remark, **proved** as algebra, not assessed numerically)
+P85 (9.1) needs a measure-preserving involution that flips s_H and fixes C, β and G. In the network:
+- o_t = S_t q_t is linear in q_t and S_t does not read q; rms-norm is odd. So W_q ↦ −W_q (one head) flips the head's
+  normalised output at **every** position and row, hence flips G; ψ is odd, so C K(s)s(1−β)ψ(G) is **invariant**, and
+  nothing cancels. The same holds for W_k (S_t is odd in k).
+- The involution that works is W_q ↦ W_q(I − 2ẑ_0ẑ_0ᵀ): it flips g^q(z_0) and moves g^q(z) by −2(ẑ_0·z)W_qẑ_0. It
+  fixes the other rows and positions iff z_0 ⟂ z for every other input the head's gradient reads.
+- So even for normalize(linear), exact 0 holds only when the position-0 input is orthogonal to the head's other
+  inputs (true in the one-position test graph `test_tp_kappa_row0.gdn`, where distinct tokens are orthogonal in the
+  limit; false for a sequence, whose later inputs correlate with z_0, and in the shipped head the conv window at
+  t = 1 reads g_0 itself). Otherwise E[Cγψ(G) | s] has an odd part that is smooth in s, m′(0) ≠ 0, and Theorem 3
+  applies unchanged. Theorem 3 is therefore the general statement; the exact zero is a certificate for special graphs.
+
+## 6. Quenched taps: rows of one head are dependent at ρ_z = 0 (numerical)
+
+`quenched.py`: 4000 tap draws, two independent groups of 250 rows per draw (independent g: orthogonal inputs), the
+covariance of the group means over tap draws = Var_a E[F(c) | a].
+
+| head | σ | sd_a of the density at 0 (smoothed, ε = 1e-3) / its mean | sd_a of E[sign c \| a] |
+|---|---|---|---|
+| conv | 1 | 0.301 ± 0.005 / 3.10 | 0.006 (0 within error) |
+| conv + silu | 0.577 | 0.328 / 3.22 | 0.005 (0 within error) |
+| conv + silu | 1 | 0.328 / 3.37 | 0.025 |
+| conv + silu | 2 | 0.335 / 3.43 | 0.046 |
+
+So a product of two rows' kernel terms in one head (e.g. E[K(s_H) · ψ(b + aK(s_r))]) exceeds the product of the
+annealed marginals by Var_a/mean² ≈ 1%. The marginal law (Theorem 1) is exact for one row; two rows need the law
+given the taps, which is Theorem 1 with non-identical coordinates (Π_j Ψ_j(·; a_j) in place of Ψ^d). The rule in §7
+conditions on the taps and so has this for free.
+
+## 7. The engine rule
+
+**What to remove.** `Angle` as the law of s, and the evenness clause of `ROW0_REGULAR_JOINT`. Neither is derivable from
+the graph in general, and no closed-form law exists for the shipped head (Theorem 1 is a convolution).
+
+**Rule (derived from ops, no head-specific case): integrate one Gaussian source coordinate per particle.**
+1. *Source.* From each transverse slot (q, k) of the delta rule walk the producers back to the nearest tensor that is
+   Gaussian given the row's input: the output of a `linear` with an init-random weight (H1; `lineage` / `Dependence`
+   already carry this). Every op in between is evaluated, not assumed: at position 0 of `shortconv` it is a
+   multiplication by the particle's own tap (`first_row_inputs`-style: the window holds one position), then `act`,
+   then the l2 `norm`.
+2. *Coordinate.* Per head particle, with everything else sampled as the program already samples it, pick one source
+   entry g_j by a rule that does not read g_j (e.g. j = argmax_j |q̂_j a_j|, which bounds the integrand's variance).
+   Then s(g) = β · c(g) is an explicit composition of the graph's ops on a `taylor.Jet`:
+   c(g) = (q̂_j ς(a_j g) + R)/√(ς(a_j g)² + S), R = Σ_{i≠j} q̂_i w_i, S = Σ_{i≠j} w_i² for the shipped chain; for
+   another chain, whatever its ops compute (a chain that is not coordinatewise moves several entries: still one
+   variable).
+3. *Integral.* Replace `∫ p(s) F(s) ds` in `_row` / `pair` by `∫ φ_σ(g) F(s(g)) dg` over ℝ, certified by
+   `taylor.integrate` with breakpoints at the enclosed zeros of s(g) (for silu at most two: ς(a_j g) = −R/q̂_j has
+   0, 1 or 2 roots, the fold at x = −1.27846), at the kernel scales √(ε/u)·DECADE^i/|s′(g*)| around each, and at the
+   switch radius as now. The gate integrand s K(s) ψ goes through the same routine: no parity is used.
+   `law.mass(x)` for `pair` is the Gaussian measure of {g : |s(g)| < x}.
+4. *Why exact (proved).* E F(s, rest) = E_rest ∫ φ_σ(g) F(s(g; rest), rest) dg whenever g_j is N(0, σ²) and independent
+   of the conditioned variables (tower property + Fubini). That independence is the rule's only premise, and it is the
+   graph statement of step 1.
+5. *Parity as a certificate, not a premise.* If every op from the source to s is odd in the source (no activation, an
+   odd activation, the l2 norm, an elementwise product with an independent tensor) **and** the row's input is
+   orthogonal to the other inputs the head reads (§5.3), state "gate gain exactly 0" as derived; `Parity.integral_odd`
+   is the Lean lemma. Otherwise the gate's value is the integral of step 3, with Theorem 3 as its expansion and bound.
+6. *What it still states.* That b, a, C, U do not depend on the integrated coordinate. In the shipped head this fails
+   smoothly (the conv window at t = 1 reads g_0, §5.3): the stated remainder is "the other positions' dependence on
+   g_j is frozen at its sampled value", a regular (ε-free, O(1/d_k)-per-coordinate) perturbation that the engine should
+   name as an assumption rather than hide in "regular joint law". Removing it means carrying the Jet through
+   position 1's window; not derived here.
+
+At ε → 0 step 3 gives the Kac-Rice form p_c(0 | rest) = Σ_{g*} φ_σ(g*) √(ς*² + S) / (|q̂_j a_j| |ς′(a_j g*)|), whose
+particle average is p_c(0): `kacrice.py` gives 3.442 ± 0.003 / 3.645 ± 0.006 / 3.778 ± 0.009 against Theorem 1's
+3.4429 / 3.6363 / 3.7790. This is the rule's own conformance evidence.
+
+**Alternative kept as the check, not as the rule.** A law object `Cosine(μ_q, μ_k, d)` computed by Theorem 1 is exact
+for one row and costs one 3-D quadrature per (θ_q, θ_k, d, activation) instead of one 1-D integral per particle, but
+it is annealed (wrong by ≈1% for two rows of a head, §6) and its density has no certified enclosure without new
+Fourier error bounds. Use its three functionals as test targets.
+
+### Numerical conformance check (spec for `tests/test_conformance.py` / `test_tp_row0.py`; not run here as pytest)
+Execute the real ops on one position (`linear` → `short_conv` → `silu` → `F.normalize`, Gaussian init, heads as
+samples), form c, and compare with the rule's values (no hand-written constants: the targets are computed by the
+rule and by Theorem 1's integrals at the test's θ):
+- E sign(c) against Theorem 1(b) (1-D): 0.05497 / 0.15969 / 0.46178 at θ = 0.2887 / 0.5 / 1; MC error 5e-4 at 4e6.
+- √ε (8/3π) E K_ε(c)² at ε = 1e-4 against p_c(0) (bias p″ε/6 < 1e-3): MC 3.430 ± 0.007 / 3.639 ± 0.007 / 3.779 ± 0.007.
+- E[c K_ε(c)] at ε = 1e-4 against Theorem 3 (the gate; needs p′(0), Λ).
+- **Null calibration:** the same statistics on normalize(linear) must give `Angle`'s values (0, 3.1540, 0): measured
+  −0.0007 ± 0.001, 3.163 ± 0.013, −9e-5 ± 1.1e-4.
+- **The detector fires:** against `Angle`, the shipped head's p(0) is off by 9–20% (40–90 standard errors at 4e6
+  draws) and E sign by 100–900 standard errors; conv-only is off by 4.1% (19 standard errors), with E sign = 0. Two
+  different statistics fire on two different defects (taps: p(0) only; silu: both).
+- Break-it controls: an odd activation (tanh) must restore E sign = 0 and E[cK] = 0 but not p(0) = c_d; a head with
+  q = k (shared tensor) is already excluded by `degenerate_rows`.
+
+## 8. Lean plan (statements; nothing built)
+
+- `row0_sum_repr` (Theorem 1(a)): for i.i.d. coordinates, the characteristic/Laplace functional of (N, A, B) is Ψ^d.
+  Mathlib: `ProbabilityTheory.IndepFun`, `iIndepFun.integral_prod`-type product lemmas; finite algebra otherwise.
+- `cosine_mean_pos` (Theorem 1(e)): E c = d (E û_1)(E ŵ_1) and E û_1 > 0 for silu of a symmetric law. Needs
+  `silu_add_neg : ς(x) + ς(−x) = x tanh(x/2)` and monotonicity of y ↦ y/√(y² + S). Reuses `Parity.integral_odd` for
+  the converse direction (symmetric coordinate ⇒ even law) on the branch.
+- `sq_kernel_expansion` (Lemma K²): three explicit moments of K² (P85 quotes them; `∫ ε²/(ε+us²)³` by the Beta
+  integral, Mathlib `integral_rpow_mul_one_add_sq`-style or the substitution to arctan) plus a pointwise bound.
+- `gate_kernel_expansion` (Theorem 3): `Real.arsinh` bounds, one min-inequality, three interval integrals. All
+  constants above are explicit.
+- `gaussian_coordinate_tower` (§7 step 4): Fubini for a product measure with one Gaussian factor
+  (`MeasureTheory.integral_prod`). This is the lemma that ties the proof to the shipped rule.
+- Fourier inversions (Theorem 1(b), (c)) are the costly part (Gil-Pelaez and L¹ inversion for a weighted measure,
+  plus the decay hypothesis on χ). They are needed only for the conformance targets, not for the rule: formalise last.
+
+## 9. What is open, and the next lemma
+
+- **Decay hypothesis of Theorem 1(b), (c)** for μ_θ: |χ(t)| = O(t^{-1} ln t)-type decay is expected (u w has a density
+  with integrable log singularities) and the truncation tails are 3e-10 to 4e-6 numerically, but it is **not proved**.
+  Lemma: |E e^{itς(X)ς(Y)}| ≤ C (1 + ln⁺t)²/t for X, Y product-normal, by van der Corput on the two monotone branches
+  of ς.
+- **Dependence of the background on the integrated coordinate** (§7 step 6): the most valuable next lemma is a bound
+  |∂_g b| ≤ L (from `Proofs/Lipschitz.lean`'s product recursion through one conv window and one delta step), giving
+  the frozen-background error as L·(kernel width) for the K-localised integrals and an explicit O(L σ) term for
+  `independent`.
+- **Positions 1–3** (windows with 2–4 taps, non-empty state) stay without a row theory; nothing here extends to them.
+- Not checked: θ_q ≠ θ_k (the formulas cover it, the table does not), d_k ≠ 64, the engine arm's actual θ.

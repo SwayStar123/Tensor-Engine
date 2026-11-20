@@ -1,0 +1,270 @@
+Model: Claude Fable 5.2 (`claude-fable-5-2`). Problem HARD4: a second angle on the gated delta rule's output kernel at fixed d_k (heads → ∞, width → ∞). 2026-11-20.
+
+# The delta-rule kernel at fixed d_k: a random-metric form, the exact d_k → ∞ law, and a two-term 1/d_k expansion
+
+Labels: **proved**, **heuristic**, **numerical**. Nothing was run on the engine. One numpy check (about two minutes):
+`C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/math/hard4_metric.py`.
+Givens: `results/pro_answers/deltakernel-fable.txt` (Th. 1: C = R(I+BL)⁻¹B) and its referee. Engine line numbers are
+those of `origin/cl-kappa-exact-a-2:tensor_engine/primitives/delta_rule.py` (`_KernelRead`, line 1034).
+
+## 0. Verdict
+
+| Deliverable | Result |
+|---|---|
+| Exact finite-dimensional representation | **Yes, but not bounded in T (proved, Th. M).** For rotation-invariant Gaussian q, k the whole key law is one white Wishart matrix N ~ W_m(d_k, I)/d_k acting as a *metric* on a deterministic delta rule in ℝ^m, m = rank of the key kernel on the positions read. d_k enters only as N's degrees of freedom; q and v are integrated out. Dimension m(m+1)/2 + 3 (the given count was (n+1)(n+2)/2 for the Grams alone). |
+| Exact d_k → ∞ law | **New, proved (Th. Z).** At fixed d_v and T the limit is not the deterministic scan: C is a Gaussian P × P matrix with an explicit covariance, and the kernel is E h_{d_v}(ρ) over three quadratic forms of a Gaussian vector (dimension ≤ 3 for every T; a 2-D integral of a determinant when d_v also grows). This is the term `_KernelRead` calls "a Gaussian scale mixture, not a term". |
+| 1/d_k expansion | **First coefficient in closed form (Th. E, proved as an asymptotic statement; numerical check to 4 digits):** Y_d = a_0 + a_1/d_k + O(d_k⁻²), a_1 = Σ_{a,b ≤ m} D²G(I)[Ê_ab, Ê_ab] (half the GOE Laplacian of the metric form at N = I). No bias term and no Pearson–Filon tensor: the metric is white. |
+| Explicit remainder | **Proved, and proved useless at the demo's size.** The bound (Th. E) is explicit in the derivative norms M_3, M_4 of G, but any norm-based remainder needs d_k ≫ m², because E‖N − I‖_F² = m(m+1)/d_k exactly (> 1 at d_k = 64 for m ≥ 8). Numerically two terms leave 4.5e-4 (pre-norm) and < 1.5e-4 (normalised kernel) at d_k = 64, m = 10. What a non-vacuous certificate needs is stated (§4.3). |
+| Lower bound | **Proved (Prop. I):** for independent keys the pre-norm kernel is a rational function of 1/d_k with a pole at 1/d_k = −(1−α²)/(α²β(2−β)). So the 1/d_k series converges iff d_k > α²β(2−β)/(1−α²) (3.8 at the demo's init gates), the true expansion parameter is horizon·β(2−β)/d_k, and with α = 1 no remainder is uniform in T. This replaces the given Th. 3 (zero radius), which concerned only the cosine prefactor that the metric form never expands. |
+| Transfer operator | **Proved (Prop. T):** exact closure for keys with finite backward memory. Gaussian AR(p) keys with white values give a Markov chain of dimension (p+2)(p+3)/2 + 3 for a same-sequence pair, through the output norm (10 for independent keys). General Ĉ: the state grows with the positions still to read. |
+| Free probability, Weingarten | N is asymptotically free of the deterministic rank-one maps, so the m ∼ d_k regime has a deterministic (Dyson) limit; Prop. I is its solved case. Not derived for correlated keys (§5). Weingarten integration is exactly the q-integration of Th. M; on the keys it is vacuous (chain moments are rotation invariants). |
+| No T-bounded exact recursion | Still open in general; not proved impossible. |
+
+## 1. Setting and hypotheses
+
+S_t = α_t(I − β_t k_t k_tᵀ)S_{t−1} + β_t k_t v_tᵀ, o_t = S_tᵀ q_t, ô = rms_norm(o), Y_{rr'}/κ_σ = E cos_ε(o_r, o_{r'}) (D1, given).
+- **(H)** heads → ∞: a head average is an expectation over one head's law.
+- **(R)** rotation-invariant head: q_t = γ_t/|γ_t|, k_s = g_s/|g_s| with (γ, g) centred Gaussian in ℝ^{d_k}, i.i.d. over the
+  d_k channels, γ independent of g, Cov(g_s, g_{s'}) = Ĉ^k_{ss'} I, Cov(γ_r, γ_{r'}) = Ĉ^q_{rr'} I. This is class (G) of the
+  givens **without** silu and conv. The shipped mixer is not in (R): §6.3.
+- **(V)** values Gaussian, i.i.d. over d_v channels, Cov(v_s, v_{s'}) = Ĉ^v_{ss'}, independent of q, k.
+- **(S)** scalar gates, independent of q, k, v. Everything is stated conditionally on the gates; a random gate path
+  (GDN's decay, β) is an outer expectation. KDA at init in the limit is the constant α₀ (given), so it is in (S).
+- ε = 0 unless said (ε > 0 matters only at positions 0, 1: given Th. 4, already handled by `tp/row0.py`).
+
+Fix the rows r = (sequence, t), r' = (sequence', t') and the n positions they read. Let Ĉ^k = ΛΛᵀ on those positions,
+Λ ∈ ℝ^{n×m}, m = rank (Cholesky when m = n), with rows ℓ_s.
+
+## 2. Theorem M (random-metric form; **proved**; **numerical** 3e-16)
+
+Let Z ∈ ℝ^{m×d} have i.i.d. N(0,1) entries, g = ΛZ, Z̃ = Z/√d, **N := Z̃Z̃ᵀ ~ W_m(d, I)/d**. Define in ℝ^m, for each
+sequence, ℓ̂_t := ℓ_t/√(ℓ_tᵀNℓ_t) and
+
+  Ξ_t = α_t(Ξ_{t−1} − β_t ℓ̂_t (ℓ̂_tᵀ N Ξ_{t−1})) + β_t ℓ̂_t e_tᵀ,  Ξ_{−1} = 0  (Ξ_t ∈ ℝ^{m×n}).
+
+Then:
+1. S_t = Z̃ᵀ Ξ_t Vᵀ (V the d_v × n value matrix), so o_t = V w_t with **w_t = Ξ_tᵀ η_t**, η_t := Z̃ γ_t/|γ_t|.
+2. Given N, (η_r|γ_r|, η_{r'}|γ_{r'}|) is centred Gaussian with covariance [[Ĉ^q_{rr}, Ĉ^q_{rr'}],[·, Ĉ^q_{r'r'}]] ⊗ N.
+3. Given (w_r, w_{r'}), with a = w_rᵀĈ^v w_r, a' = w_{r'}ᵀĈ^v w_{r'}, b = w_rᵀĈ^v w_{r'} (Ĉ^v the blocks the rows read),
+   E[cos(o_r, o_{r'}) | w] = h_{d_v}(b/√(aa')), h_d(ρ) = c_d ρ ₂F₁(½, ½; d/2 + 1; ρ²), c_d = (2/d)(Γ((d+1)/2)/Γ(d/2))².
+4. Hence **Y_{rr'}/κ_σ = E_N[G(N)]**, G(N) := E_ξ h_{d_v}(ρ(w(N, ξ))), ξ standard Gaussian in ℝ^{2m}, η = N^{1/2}ξ-coupled as
+   in 2. d_k appears only as the degrees of freedom of N. |G| ≤ 1.
+
+Proof. k_t = Z̃ᵀℓ_t/√(ℓ_tᵀNℓ_t) = Z̃ᵀℓ̂_t. Induction on t with S_{t−1} = Z̃ᵀΞ_{t−1}Vᵀ: k_tᵀS_{t−1} = ℓ̂_tᵀNΞ_{t−1}Vᵀ, which gives the
+recursion. (2): Z̃γ is Gaussian given Z with covariance Z̃Z̃ᵀ; the per-row norm |γ_r| drops at ε = 0. (3): given w the
+pair (Vw_r, Vw_{r'}) is d_v i.i.d. copies of a bivariate Gaussian with covariance [[a, b],[b, a']]; h_d is the mean
+cosine of the givens (§4 there). ∎
+
+Remarks.
+- This is Th. 1 in innovation coordinates: Ξ_tᵀNΞ_{t'} = U_tᵀU_{t'} is the Gram of the given u_s^{(t)}.
+- **Dimension.** N has m(m+1)/2 coordinates; the Bartlett factor N = TTᵀ/d (T lower triangular, T_jj ~ χ_{d−j+1},
+  T_ji ~ N(0,1), independent) makes them independent with d only in the diagonal's degrees of freedom. The inner ξ
+  enters through (a, a', b) only: + 3. At T = 32: 528 + 3 against the given 561 for the Grams alone; repeated tokens
+  (m < n) lower it further. The refusal text's "≥ 2 d_k P" is not a lower bound (referee), and this is the count.
+- **Markov structure.** Row t of N below the diagonal is fresh at step t: (N_tj)_{j<t} | past ~ N(0, N_{<t}/d). So
+  the scan is a Markov chain driven by one Gaussian vector and one χ² per position; its state is (Ξ_t, N_{≤t}).
+- ε > 0: |γ_r|² = η̃ᵀN⁺η̃ + χ²_{d−m}-part enters a, a' through one more scalar per row (**heuristic**: sketch only;
+  not used below).
+- Sphere (Weingarten) integration is step 2: q is integrated exactly. For the keys it gives nothing: every
+  chain moment is a function of the Gram, so the Haar average is the identity.
+
+## 3. Theorem Z (the d_k → ∞ law at fixed d_v, T; **proved**)
+
+As d → ∞ with n, d_v fixed, N → I a.s. and Y → **a_0 := G(I)**. In position coordinates: with T := (I + BL̄)⁻¹B,
+L̄ := strictly-lower(Γ∘Ĉ^k) (the engine's `_scan` at K = Ĉ^k), √d·(c_r, c_{r'}) converges in law to a centred Gaussian
+with
+
+  **Cov(c_r, c_{r'}) = Ĉ^q_{rr'} · T_rᵀ diag(Γ_{t·}) Ĉ^k_{(r, r')} diag(Γ_{t'·}) T_{r'}**  (T_r: T on the positions s ≤ t of r's sequence),
+
+and a_0 = E h_{d_v}(ρ(c_r, c_{r'})), ρ = cĈ^vc'ᵀ/√(cĈ^vcᵀ · c'Ĉ^vc'ᵀ).
+Proof. Th. M at N = I: w_t = Ξ_tᵀη, Ξ_t the deterministic scan in the coordinates Λ; Cov(√d R_{ts}, √d R_{t's'}) =
+Ĉ^q_{rr'}Γ_{ts}Γ_{t's'}Ĉ^k_{ss'} and c = RT. Continuity of G at I for the convergence (G is continuous where a, a' > 0 a.s.,
+i.e. Ĉ^v-rank of the read ≥ 1). ∎
+
+Consequences.
+- **The limit is not the deterministic scan.** Q has no law-of-large-numbers part under (R), so the direction of
+  the row c_t stays random at any d_k: a_0 is an expectation over a 2n-dimensional Gaussian, with fluctuations of
+  relative size ≈ (effective rank of Cov(c_t))^{−1/2}, not d_k^{−1/2}. So a_0 is not the ratio of expected Grams
+  (the three quadratic forms do not concentrate).
+- **Finite dimension, any T.** a_0 depends on the Gaussian vector x = (c_r, c_{r'}) through three quadratic forms,
+  whose joint Laplace transform is Φ(λ, λ', μ) = E e^{−λa−λ'a'+μb} = det(I + 2Σ_c(λM_a + λ'M_{a'} − μM_b))^{−1/2}. So a_0 is a
+  ≤ 3-dimensional integral for every T (**proved** as a statement about the law; I did not write the inversion).
+  When d_v grows too, h → ρ and it is an explicit 2-D integral:
+
+    **E ρ = (1/π) ∫₀^∞∫₀^∞ (λλ')^{−1/2} det(I + 2Σ_cM_λ)^{−1/2} tr(Ĉ^v [(Σ_c⁻¹ + 2M_λ)⁻¹]_{12}) dλ dλ'**,  M_λ = diag(λĈ^v, λ'Ĉ^v)
+
+  (**proved**: (aa')^{−1/2} = π⁻¹∫∫(λλ')^{−1/2}e^{−λa−λ'a'}, and E[xᵀM_bx e^{−xᵀM_λx}] = det(I + 2Σ_cM_λ)^{−1/2} tr(M_b(Σ_c⁻¹ + 2M_λ)⁻¹)). Not
+  evaluated numerically here. At fixed d_v use h's power series, term j being the same integral with weights
+  (λλ')^{j−1/2} and ∂_μ^{2j+1}Φ.
+- This is the kernel of `_KernelRead`'s placeholder branch (`self.why`: "a random P x P matrix per head ... a
+  Gaussian scale mixture, not a term"): its law is the Gaussian above.
+
+## 4. Theorem E (expansion in 1/d_k)
+
+Let X := N − I and Ê_ab := (e_ae_bᵀ + e_be_aᵀ)/2. Classical Wishart facts (**proved**, Isserlis): E X = 0,
+E[X_ijX_kl] = (δ_ikδ_jl + δ_ilδ_jk)/d **exactly**, E[X_ijX_klX_pq] = (8/d²) tr(Ê_ijÊ_klÊ_pq), E‖X‖_F² = m(m+1)/d, and by
+hypercontractivity of the second Gaussian chaos E‖X‖_F^{2j} ≤ ((2j−1)² m(m+1)/d)^j.
+
+### 4.1 Statement (**proved**)
+
+Let G: Sym_m⁺ → [−1, 1] be C⁴ on B_δ := {‖N − I‖_F ≤ δ}, with |D^jG(N)[H,…,H]| ≤ M_j‖H‖_F^j there (j = 1..4). Then
+
+  E G(N) = G(I) + a_1/d + R,  **a_1 = Σ_{a,b=1}^m D²G(I)[Ê_ab, Ê_ab]**  (= ½ E D²G(I)[H, H], H GOE with Var H_ab = 1 + δ_ab),
+
+  |R| ≤ (4/3)M_3 m³/d² + (27/8)M_4 m²(m+1)²/d² + p_δ^{1/2}(2 + Σ_{j=1}^3 (M_j/j!)((2j−1)² m(m+1)/d)^{j/2}),
+  p_δ := P(B_δᶜ) ≤ ((2k−1)² m(m+1)/(dδ²))^k for every integer k ≥ 1.
+
+So for fixed m and G, R = O(d⁻²) (take k = 4), and the expansion continues to every order with coefficients
+polynomial in Wishart cumulants and derivatives of G at I.
+Proof. P_3 := cubic Taylor polynomial at I. E G = E[G; B_δᶜ] + E P_3(X) − E[P_3(X); B_δᶜ] + E[G − P_3; B_δ]. E P_3(X) = G(I) +
+½E D²G(I)[X, X] + (1/6)E D³G(I)[X, X, X]; the second term is a_1/d by the exact covariance; the third is
+(8/6d²)Σ_{abc}D³G(I)[Ê_ab, Ê_bc, Ê_ca], at most (4/3)M_3m³/d². On B_δ, |G − P_3| ≤ M_4‖X‖_F⁴/24 and E‖X‖_F⁴ ≤ 81m²(m+1)²/d². The
+two B_δᶜ terms by Cauchy–Schwarz; p_δ by Markov on ‖X‖_F^{2k}. ∎
+
+For the kernel, G is Th. M's: C^∞ wherever a, a' > 0 a.s. with integrable inverse powers, which holds when the read
+has Ĉ^v-rank ≥ 5 (**heuristic** for the rank threshold: inverse moments of a quadratic form of that rank; positions
+0, 1 are excluded, as in the givens). Why this is cleaner than expanding the Grams: the sample-correlation matrix K
+has an O(1/d) bias and the Pearson–Filon covariance; N has neither, and all normalisations live inside G.
+
+### 4.2 Numerical check (`hard4_metric.py`)
+
+n = m = 10, Ĉ = 0.3 + 0.7·0.5^{|s−s'|} for keys, queries and values, α = 0.914, β = 0.5, d_v = 64, rows t = 9 and t' = 7 of
+one sequence. Three statistics: pre-norm variance tr(A_rr Ĉ), pre-norm covariance, and the normalised kernel G.
+a_0, a_1 by central differences over the 55 metric directions (2·10⁵ common ξ); E G(N) − G(I) by 2·10⁵ Wishart
+draws with the same ξ on both sides.
+
+| | a_0 | a_1 (formula) | d(E G − a_0) at d = 16 / 64 / 256 | residual after a_1/d at d = 64 |
+|---|---|---|---|---|
+| pre-norm variance | 1.24214 | −0.9984 | −1.080(3) / −1.028(8) / −0.998(17) | −4.5e-4 ± 1.2e-4 |
+| pre-norm covariance | 0.48984 | −0.5040 | −0.544(1) / −0.516(3) / −0.509(7) | −1.9e-4 ± 0.5e-4 |
+| normalised kernel | 0.35738 | −0.1546 | −0.163(4) / −0.158(8) / −0.158(16) | −5e-5 ± 1.3e-4 |
+
+- The residuals scale as d⁻² (pre-norm variance: −5.1e-3, −1.0e-3, −4.5e-4 at d = 16, 32, 64, i.e. a_2 ≈ −1.2).
+- At d = 64 the whole fixed-d_k correction to the normalised kernel is −2.4e-3 on 0.357 here (0.7%); the given
+  "0.1–0.2 effect" is the **query's** fluctuation, which a_0 keeps exactly, not the key Gram's.
+- Independent keys (Ĉ = I): a_0 = 1.2673628967576 and a_1 = −2.93832433 against Prop. I's closed forms
+  1.2673628967576 and −2.93832432875 (finite-difference error 3e-12 relative).
+- The paired difference G(N) − G(I) has sd 0.058 per draw against ≈ 0.2–0.4 for G(N) alone (4 inner ξ): as a control
+  variate a_0 cuts a sampled kernel's variance by about an order of magnitude (**numerical**, one instance, rough).
+
+### 4.3 The remainder bound is vacuous at the demo's size (**proved**)
+
+E‖N − I‖_F² = m(m+1)/d: 1.7 at m = 10, d = 64, and 16.5 at m = 32. So N is not close to I in any unitarily invariant
+norm unless d ≫ m², p_δ's bound exceeds 1, and Th. E certifies nothing at d = 64, although the truncation is
+accurate to 1e-4. The expansion works because G's derivatives are *trace-small*: a_1 is a Laplacian (a sum of
+m(m+1)/2 second derivatives of size ≈ a_1/m² each), not M_2·E‖X‖². A certificate must therefore bound trace-type
+quantities. The natural tool (**heuristic**, not carried out) is the Wishart integration by parts (E[Z_{ia}F] = E[∂F/∂Z_{ia}]), which gives
+
+  E G(N) − G(I) = (1/d) ∫₀¹ E[(𝓛G)(N_s)] ds-type identities with 𝓛G(N) = Σ_{a,b,c} N_{ab} ∂_{ac}∂_{bc}G (symmetrised),
+
+so that R ≤ sup|𝓛²G|/(2d²) along the interpolation. **Most valuable next lemma:** a bound on 𝓛G and 𝓛²G for the
+delta scan in terms of the gates only (the natural guess, from Prop. I, is (h x)^j with h = α²/(1−α²), x = β(2−β);
+**heuristic**). I did not prove it; without it the two-term value is a stated estimate, not a certificate.
+
+## 5. Prop. I (independent keys: the resummed series; **proved**; **numerical**)
+
+Under (R), (S) with constant gates, Ĉ^k = I, Ĉ^v = I on the read: E|u_s^{(t)}|² = β²(α²λ)^{t−s}, λ = 1 − β(2−β)/d, hence
+
+  E|o_t|²/d_v ∝ β² Σ_{j=0}^{t} α^{2j}(1 − x/d)^j → β² / (1 − α² + α²x/d)  (t → ∞),  x := β(2−β).
+
+Proof. Independent uniform keys: E[(I − βP)²] = I − x P, E P = I/d, applied along the chain (given D4). ∎
+- A polynomial in 1/d for finite t; in the limit a rational function with one pole at 1/d = −(1−α²)/(α²x). The
+  series in 1/d **converges iff d > α²x/(1−α²)**: 3.8 at α = 0.914, β = ½. Coefficient j is (−h x)^j/(1−α²), h := α²/(1−α²).
+- **Lower bound.** With α = 1 the coefficients are a_j = β²(−x)^j Σ_{i≤t} C(i, j) = β²(−x)^j C(t+1, j+1): no remainder
+  constant is uniform in T, and with α < 1 none is better than (h x)^j. The expansion parameter is h x/d
+  (0.059 at the demo's init gates and d = 64), not 1/d.
+- This is the free-probability statement in its solved case: in the regime h ∼ d the erasures act as a
+  deterministic contraction 1 − x/d per step. For correlated keys the analogue is a Dyson equation for E[Ξ_tᵀNΞ_{t'}]
+  over the diagonal (time-ordered) algebra, since N is asymptotically free of the deterministic ℓ̂ℓ̂ᵀ but the scan
+  truncates triangularly. **Not derived.** The check's a_2/a_1 ≈ 1.2 says two terms suffice at d = 64 without it.
+- The given Th. 3 (zero radius) is about expanding c_d = (2/d)(Γ((d+1)/2)/Γ(d/2))² in 1/d. The metric form never
+  does: normalisations stay inside G, and h_{d_v} is kept exact. In the one solvable case the series has positive
+  radius. Whether G's series has positive radius for correlated keys is open.
+
+## 6. Prop. T (transfer operator over positions; **proved**)
+
+Backward walker: o_t = Σ_s c_{ts}v_s with **c_{ts} = β_s (k_s·p_s), p_t = q_t, p_{s−1} = α_s(p_s − β_s(k_s·p_s)k_s)** (transpose of the
+scan; the A_s = α_s(I − β_sk_sk_sᵀ) are symmetric).
+(a) Let the keys of a sequence be a Gaussian process whose time reversal is AR(p): g_s = Σ_{i=1}^p φ_i g_{s+i} + σ z_s, z_s
+independent of (g_{s'})_{s'>s}. Then for two walkers (rows t' < t of one sequence) the Gram
+𝔊_s := Gram(p_s, p'_s, g_{s+1}, …, g_{s+p}) ∈ Sym_{p+2} is a Markov chain, and (c_{ts}, c_{t's}) is a function of 𝔊_s and of the
+fresh innovation's p + 3 invariants.
+(b) If also Ĉ^v = I, then (𝔊_s, a_s, a'_s, b_s) with a = Σc_{ts}², a' = Σc_{t's}², b = Σc_{ts}c_{t's} is Markov, of dimension
+**(p+2)(p+3)/2 + 3**, and Y/κ_σ = E h_{d_v}(b/√(aa')) at the end. p = 0 (independent keys): 6, plus the scalar p·q_{t'}
+before the second walker starts.
+Proof. p_s, p'_s are functions of the queries and of (g_{s'})_{s'>s}, so z_s is independent of span(p_s, p'_s, g_{s+1..s+p});
+its coordinates in an orthonormal basis of that span are i.i.d. N(0,1) and the rest is an independent χ². The new
+Gram is a function of the old one and of these. ∎
+- General Ĉ: the conditional mean of g_s given later keys is a combination of all of them, so the Gram that must be
+  carried is that of the walkers with the conditional means still to come; its size grows with the positions left.
+  An AR(p) fit of Ĉ^k is an approximation with its own error (**not bounded here**).
+- For p ≥ 1 the transfer operator lives on ≥ 13 dimensions with rational kernels: exact, but only samplable.
+  Moments do not close (the step divides by |g_s|²).
+- This contains the givens' §2.4(3) (sphere-Markov keys) as the case where the norm is not part of the state.
+
+## 7. Engine spec (`tensor_engine/tp/`, `primitives/delta_rule.py::_KernelRead`)
+
+1. **Growing d_k (the placeholder branch, `self.c is None`, `e_f`).** Replace "not a term" by Th. Z's law: the read
+   is o = C v with √d·C Gaussian, Cov as in §3, built from objects `_KernelRead` already has (`_scan`'s T at
+   K = `k_gram`, Γ, the q and k row covariances). Its kernel through an RMS norm is E h_{d_v}(ρ): the 2-D integral
+   when d_v grows with d_k, h's series at fixed d_v; `Num(v, e)` with the quadrature error. Exact under (R); no
+   sampling. Where q or k has a law-of-large-numbers part (`self.c` not None) the same Gaussian is the next order,
+   as now.
+2. **Fixed d_k (refusal at line 1048).** Keep the refusal of an *exact* value; correct its text to
+   "an integral over the key metric, m(m+1)/2 + 3 dimensions at rank m" (Th. M). Offer, under a new statement
+   `DELTA_KERNEL_LARGE_DK` ("two terms of the 1/d_k expansion of the metric form; remainder O((h x/d_k)²), not
+   certified"), the value a_0 + a_1/d_k with a_1 = Σ_{ab}D²G(I)[Ê_ab, Ê_ab], computed by second-order forward
+   differentiation of the scan in the m(m+1)/2 metric directions (m² scans of cost P³; no particles). The error
+   field carries the a_2 estimate as an estimate, and the result is `Stated`, never exact.
+3. **Random gates (GDN's decay, β: refusal in `_gate`).** Th. M and Th. Z hold given the gate paths, so the value is
+   an outer expectation over two Gaussian paths per sequence. That is sampling over the gate law only (each draw a
+   deterministic scan), with a [−1, 1] integrand: a `Stated` estimate with a Bernstein bound. KDA at init needs none.
+4. **Particle program (`tp.kappa`).** Where heads are sampled at fixed d_k (the referee's recommended route), use
+   G(I) on the same (ξ, gates) as a control variate; unbiased, about 10× fewer draws in the check.
+5. **What stays refused.** An exact sampling-free fixed-d_k kernel; any certified remainder (§4.3); positions 0, 1
+   through the norm (given; `tp/row0.py`); channel decay after it becomes random (KDA after `f_down` steps);
+   through-depth certification (given Th. L).
+
+### 7.1 The shipped head is outside (R) (**heuristic**)
+
+`DeltaMixer` uses normalize(silu(conv(·))): channels are still i.i.d., but not Gaussian and not centred. Then
+- the statistic is the empirical second-moment matrix M̂ = d⁻¹Σ_c χ^cχ^{cᵀ} of the channel vector χ = (φ^q_r, φ^q_{r'}, φ^k_·);
+  Th. M's algebra holds with N replaced by the raw key Gram (mean M̄^k, the dual kernel of silu∘conv including its
+  mean), and the second-order term is ½⟨D²G(M̄), Cov(χχᵀ)⟩/d, an expectation over **one channel's** law;
+- q is not integrated exactly: Q has a law-of-large-numbers part (the givens' mean cosine 0.12) of the size of its
+  fluctuation at d = 64, so c ~ N(c̄, Σ_c/d) must keep d in the zeroth term, and its non-Gaussian correction is of order
+  d^{−1/2} (the skewness of φ^qφ^k), not d⁻¹. Two terms then leave ≈ 1/d ≈ 1.5%, an order worse than under (R).
+So items 1–3 are exact statements for a head without silu/conv and stated approximations for the shipped one; the
+engine must say which (a per-primitive law check on q, k: centred Gaussian or not), not assume (R).
+
+## 8. Lean plan
+
+| Result | Lemmas | Repo / Mathlib |
+|---|---|---|
+| Th. M (1) | induction on t; k_t = Z̃ᵀℓ̂_t | finite algebra on `claims.DELTA_RULE_UNROLL`'s generated statement; `Matrix` only. First to formalise: it is the bridge from the shipped scan to everything else. |
+| Th. M (2–3) | Gaussian pushforward under a linear map; mean cosine h_d | Mathlib multivariate Gaussian (pushforward exists; not checked for this form); h_d is the givens' (not in the repo to my knowledge) |
+| Th. Z | Th. M at N = I; continuity | as above |
+| Prop. I | E[(I − βP)²] = I − xP, E P = I/d; geometric sum | sphere second moment; `Finset.geom_sum`; small |
+| Th. E | Isserlis for degree ≤ 6; Taylor with remainder; Markov | Wishart moments are not in Mathlib (not checked); hypercontractivity is not: replace by exact 4th/8th moments |
+| Prop. T | independence of z_s from the walker's σ-algebra; orthonormal-basis decomposition | conditional independence API; medium |
+| a_1's formula | covariance of N | from Isserlis |
+
+Repo declarations reused: only `DELTA_RULE_UNROLL` (names in `Proofs/` not inspected for this note).
+
+## 9. Tie to the shipped engine
+
+- Verifies: `_scan` as the N = I skeleton of the fixed-d_k kernel; Th. 1's compact form as its position-coordinate
+  version.
+- Replaces: the placeholder "Gaussian scale mixture, not a term" by an explicit law (Th. Z); the refusal's dimension
+  claim; the given Th. 3 as an obstruction (Prop. I has positive radius); the given "0.1–0.2 key effect" (it is the
+  query's, kept exactly in a_0; the key metric's a_1/d is 1.3–3.6% pre-norm and 0.7% on the normalised kernel in
+  the check).
+- Stated assumption it would add: `DELTA_KERNEL_LARGE_DK`, and the head-law check of §7.1.
+
+## 10. Open, in order of value
+
+1. The trace-type bound on 𝓛G, 𝓛²G (§4.3): the only route to a certified remainder at d = 64.
+2. The Dyson equation for E[Ξ_tᵀNΞ_{t'}] at h ∼ d_k with correlated keys (§5): would resum all orders in h x/d.
+3. Numerical evaluation of Th. Z's 2-D integral against sampling, and the 3-D inversion at fixed d_v.
+4. The shipped head: the d^{−1/2} skewness term of §7.1, and a check of a_0, a_1 on `DeltaMixer`'s actual law.
+5. A proof that no T-bounded exact state exists for general Ĉ (the predictive-state dimension of Prop. T's chain).
