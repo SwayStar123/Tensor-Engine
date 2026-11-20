@@ -451,7 +451,7 @@ def test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them(virt
     W_v's radial step is not refused for moving them."""
     found = first_steps(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=virtual,
                         groups={"W_v"})["W_v"]
-    assert isinstance(found, FirstStep) or "and the step moves it" not in found.reason, found
+    assert _not_crossing(found), found
 
 
 def test_the_value_path_over_sub_eps_particles_matches_the_executed_step():
