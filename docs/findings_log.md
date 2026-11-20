@@ -16,7 +16,7 @@ so ||DF|| <= eps^-1/2 and the tail guard's own criterion (finite particle varian
   singularity on some replicas (rho 1.04, R3), and its particle bias bound is ~1e3 times kappa on others.
 - A screen: the paired replicas' mean log(d0^2 / d1^2) must sit in [log 2, log 4] within a Chernoff bound (each term
   log 2 + 2 log|Cauchy| under the nested Gaussian null). Calibrated on Gaussian, bias-dominated and heteroskedastic
-  nulls (rate <= 0.05%); fires on ~30% of eps-free order-1 tails at R = 12. The variance-ratio (F) form misfired on
+  nulls (observed <= 0.05%, asserted <= 1%); fires on ~30% of eps-free order-1 tails at R = 12. The variance-ratio (F) form misfired on
   8-10% under replica scales spread by e, a normal-approximation threshold at R = 2: both dropped.
 - Erasing beta is radial (P141 §3). A norm with eps no longer claims an infinite vanishing order (|y| ~ |x| / sqrt(eps)
   near 0), and a centred normaliser reads no input as radial (centring can cancel the O(|x|) bound).

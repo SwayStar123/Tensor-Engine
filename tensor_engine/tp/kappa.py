@@ -430,8 +430,9 @@ def _doubling(x: torch.Tensor) -> float:
     (a particle error ~ V^-1/2, Gaussian given the replica's data, its draws shared alike at each doubling) each term
     is log 2 + 2 log|C| for nested draws (C standard Cauchy, whatever the replica's scale), less dispersed for
     correlated ones, its mean moved toward log 4 by the `KAPPA_PARTICLE_BIAS` series' c1 / V. Returns the larger
-    distance outside [log 2, log 4] in units of `_sech_tail` (each side at most `TAIL`): above 1 it fires. A screen, not
-    a certificate: it fires on about a third of the replica sets of an eps-free order-1 tail at R = 12."""
+    distance outside [log 2, log 4] in units of `_sech_tail` at its term count (each side at most `TAIL`): above 1 it
+    fires. A screen, not a certificate: it fires on about a third of the replica sets of an eps-free order-1 tail at
+    R = 12."""
     worst = 0.0
     for j in (0, 1):
         at = [(4 * x[:, 4 * i + 2 + j] - x[:, 4 * i + j]) / 3 for i in range(3)]
@@ -439,8 +440,9 @@ def _doubling(x: torch.Tensor) -> float:
         moved = (early > 0) | (late > 0)        # both 0: no particle error on that replica
         if moved.any():
             t = (early[moved].log() - late[moved].log()).mean().item()     # nan: +inf and -inf, a change 0
-            worst = max(worst, math.inf if math.isnan(t) else max(math.log(2) - t, t - math.log(4)))
-    return worst / _sech_tail(len(x))
+            off = math.inf if math.isnan(t) else max(math.log(2) - t, t - math.log(4))
+            worst = max(worst, off / _sech_tail(int(moved.sum())))     # its mean's own term count
+    return worst
 
 
 def _readout_ratio(model, virtual: int) -> float:
