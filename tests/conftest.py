@@ -448,10 +448,10 @@ class FileTimes:
             return f"exit status {exitstatus!s}"
         unexpected = sorted(nodeid if when == "call" else f"{nodeid} ({when})" for nodeid, when in self.failed
                             if not (when == "call" and nodeid in self.expected))
-        files = {file_of(nodeid) for nodeid in self.collected}
-        elsewhere = {nodeid for nodeid in self.expected
-                     if self.sharded and file_of(nodeid) not in files and file_of(nodeid) in suite_files()}
-        passed = sorted(self.expected - elsewhere - {nodeid for nodeid, when in self.failed if when == "call"})
+        # other shards' files, as far as this run sees (a file this shard skipped wholesale looks the same)
+        others = set(suite_files()) - {file_of(nodeid) for nodeid in self.collected} if self.sharded else set()
+        passed = sorted(nodeid for nodeid in self.expected - {nodeid for nodeid, when in self.failed if when == "call"}
+                        if file_of(nodeid) not in others)
         unreported, uncollected = sorted(self.collected - self.reported), sorted(self.reported - self.collected)
         parts = []
         if unexpected:
