@@ -185,9 +185,7 @@ class Indexer(nn.Module):
         scores = (q @ k[:, None].transpose(-1, -2) * di.index_dim ** -0.5).relu()        # (B, H_I, T, T_c)
         w = self.weights(x.detach())                                                   # (B, T, H_I)
         index = mix(w[:, :, None, :], scores.permute(0, 2, 3, 1))                      # (B, T, T_c)
-        if self.ratio > 1:
-            index = keymask(index, "blocks", block=self.ratio)
-        return objective(index)
+        return objective(keymask(index, "blocks", block=self.ratio))          # ratio 1: the earlier positions
 
 
 class CompressedAttention(nn.Module):
