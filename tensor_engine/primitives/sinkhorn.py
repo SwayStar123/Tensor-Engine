@@ -283,13 +283,6 @@ class Sinkhorn(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 
-    def demand(self, op, step, out):
-        # every entry of the matrix (the last two dims) moves every entry through the normalisations, unless a row
-        # has one entry: its softmax is the constant 1, and so is all that follows
-        read = out.any((-2, -1), keepdim=True) & (step.shapes[0][-1] > 1)
-        return [read.expand(step.shapes[0]).clone()], None
-
-
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         """The executed map's moments over the logits' Gaussian law (`SINKHORN_QUADRATURE`): the output's mean, mean

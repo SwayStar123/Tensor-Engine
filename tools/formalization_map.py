@@ -156,6 +156,8 @@ BRIDGE_TEXT = {
 
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
+    "depth_stack": ("a depth stack's start: its rules are the identity on its input (the state's start); what the stack "
+                    "is read as and written into is `depth_read`'s and `depth_push`'s, which read the claims"),
     "score_bias": "runs bias's rule set and claims (`rule_set` is Bias's); its own module adds only the index table",
     "scan": ("a prefix sum or product over a fixed count (a fixed linear map, singular values in [1/2, K]; factors "
              "bounded by O(1)): every exponent passes; growing counts are refused"),
@@ -266,6 +268,7 @@ ASSUMPTION_DISPOSITIONS = {
     "update clipping changes no exponent": "conditional modelling assumption — the clip rescales by an O(1) factor; batch/duration responses are exact only where it does not bind",
     "use-sum noncancellation": "checked at init on declared data and loss at the base build (`validate.use_sum_noncancellation`) — a parameter's gradient contributions within an example need not be positively aligned beyond independent sign-symmetric ones",
     "use-sum noncancellation beyond the sample": "conditional modelling assumption — a parameter's gradients can cancel across its uses as their count grows and in training",
+    "use positions": "conditional modelling assumption — a parameter's uses and the loss may sit at different position counts the lineage does not derive",
     "tangent step: undamped, unit norm, the transform's step size": "conditional modelling assumption — the tangent step is undamped by choice; its unit-norm entry scale needs the gradient's tangent part above the projection's rounding floor (modelled, not derived: a worst case on a sphere, eigh's unproven backward error on a Stiefel matrix) and its own dtype rounding",
     "input feature map": "conditional modelling assumption — a feature map of integer, per-sample scalar inputs and "
                          "fixed tables is read as O(1) entries when one draw's RMS ratio across builds reads as "
@@ -380,7 +383,7 @@ ASSUMPTION_DISPOSITIONS = {
         "absence of odd sign parity establishes it (EQUICORRELATED_SUM proves only the consequence given the "
         "covariance reading)"),
     "position-reduction initialization independence and trained-change coherence":
-        "conditional modelling assumption, not proved: initial positions use a square-root count and aligned trained changes use the full count",
+        "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
     "first-moment forgetting condition": "conditional regime-change assumption — enough post-transition relaxation is required to erase the old first moment",
     "rare threshold straddles": (
@@ -477,6 +480,21 @@ ASSUMPTION_DISPOSITIONS = {
                                "`claims.PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION` bounds the stream by it only with "
                                "bounded own-channel sums and an O(1/L) remainder, which fails under the engine's "
                                "alpha = 1/2 weight decay"),
+    "trained depth coherence": "property of the trained run — the horizon writes' Gram ratio bounded below in L; "
+                               "init, graph and optimizer do not determine it",
+    "asserted depth coherence": "user assertion — the blocks' changes add over depth as the user's stated beta reads "
+                                "them, outside the coherent sum's proven bound",
+    "run depth coherence": "user assertion — the target run's horizon Gram ratio (rho_0, g) and depth-free write norms, "
+                           "supplied, never derived",
+    "depth-free stream makeup": "unproved premise with a known counterexample class — the stream's makeup at the tuned "
+                                "factor is depth-free; no Gram statistic implies it, and solvable single-read models "
+                                "break it",
+    "depth stack early reads": "not derived, stated where it applies — a read whose scale the loss sees passes its 1/l "
+                               "on: every gradient is read at the earliest entries' (exact at a linear consumer), the "
+                               "early blocks' forward is not derived",
+    "random depth query": "not derived, stated where it applies — a random depth query's read is taken at the state over "
+                          "n by the operator-norm bound, which needs near-orthogonal entries, n of the order of the "
+                          "width at most",
     "effective memory": "conditional modelling assumption — the scan's memory length depends on its gates and input sequence",
     "independent contraction rows": "conditional modelling assumption — a contraction's gradient rows without softmax row moments are treated as independent across positions; not derived",
     "independent data coordinates": "data assumption — distinct graph inputs, and distinct coordinates of one, are read as independent operands, and dense data as sign-symmetric (an odd map of it keeps mean zero); a property of the data law",

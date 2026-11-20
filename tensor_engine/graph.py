@@ -50,6 +50,11 @@ class Dim:
             )
 
 
+COUNT = "#"                         # a count's dim name starts with it (`Primitive.count_dims`); no feature dim's does
+AVERAGED = COUNT + "averaged"       # the count an op averages over (`Dependence.averaged`)
+SUMMED = COUNT + "summed"           # a count an op sums over, one of its summed coordinates
+
+
 def total_size(dims: tuple[Dim, ...]) -> Mono:
     result = ONE
     for d in dims:
@@ -367,6 +372,8 @@ class Graph:
         """A feature dimension; ``dim("hidden", width=1)`` grows with width, ``dim("vocab")`` is fixed."""
         if name in self.dims:
             raise ValueError(f"duplicate dim {name!r}")
+        if name.startswith(COUNT):
+            raise ValueError(f"dim {name!r}: names starting with {COUNT!r} are counts' (`Primitive.count_dims`)")
         if base_size is not None and (isinstance(base_size, bool) or not isinstance(base_size, int) or base_size <= 0):
             raise ValueError(f"dimension {name!r}: base_size must be a positive integer")
         d = Dim(name, Mono.from_dict(axes), base_size)

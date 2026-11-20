@@ -15,7 +15,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Graph, Mono, lint
+from tensor_engine import ADAM, SGD, Graph, Mono, lint, linting
 from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE
 from tensor_engine.exponents import ONE
 from tensor_engine.calculus import Sphere
@@ -24,13 +24,14 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.base import PARAM, Primitive, slots
-from tensor_engine.rescaling import gauges as directions, kernel
+from tensor_engine.rescaling import STREAM, gauges as directions, kernel
 from tests.test_liveness import GRAPHS, generic_model
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 NEGLIGIBLE_EPS = 1e-30          # far below every normalised moment of the liveness graphs
 EPS = f" (resting on: {NORM_EPS_DOMINANCE.name}, {NORM_EPS_DOMINANCE_BEYOND_SAMPLE.name})"
+MOVES = linting.SCOPES[STREAM]       # the stream direction's note
 
 
 def gauges(graph, optimizer=ADAM, **kwargs):
@@ -126,7 +127,7 @@ def test_prenorm_stream_gauge():
     """Every read of a pre-norm stream is through a norm: the embedding and the branch's output map scale together."""
     (gauge,) = gauges(prenorm())
     assert gauge.params == ("W_down", "W_emb")
-    assert gauge.reason == "the loss is invariant to rescaling W_down by c, W_emb by c [moves the stream: the stream's start and its writes have one base constant between them]" + EPS
+    assert gauge.reason == "the loss is invariant to rescaling W_down by c, W_emb by c" + MOVES + EPS
 
 
 def test_stream_gauge_needs_every_read_scale_free():
@@ -135,8 +136,7 @@ def test_stream_gauge_needs_every_read_scale_free():
     assert gauges(prenorm(read="gelu")) == []
     assert gauges(prenorm(normalized=True)) == []
     (gauge,) = gauges(prenorm(read="identity"))
-    assert gauge.reason == ("the loss is invariant to rescaling W_down by c, W_emb by c, W_head by c^-1 [moves the "
-                            "stream: the stream's start and its writes have one base constant between them]" + EPS)
+    assert gauge.reason == "the loss is invariant to rescaling W_down by c, W_emb by c, W_head by c^-1" + MOVES + EPS
 
 
 def test_directions_are_elementary_and_scoped():
@@ -144,7 +144,7 @@ def test_directions_are_elementary_and_scoped():
     writers); each is an elementary direction (two parameters), listed one per entry, those moving no stream first."""
     (gauge,) = gauges(prenorm(act="relu"))
     assert gauge.reason == ("the loss is invariant to 2 independent rescalings: (1) W_down by c^-1, W_up by c [in each "
-                            "layer]; (2) W_down by c, W_emb by c [moves the stream: the stream's start and its writes have one base constant between them]" + EPS)
+                            "layer]; (2) W_down by c, W_emb by c" + MOVES + EPS)
 
 
 def test_names_do_not_break_ties():

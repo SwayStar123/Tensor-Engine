@@ -224,6 +224,8 @@ _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_b
     ("delta_rule_decay_weights", "effective memory"): "'not derived' is the erasure horizon's key rank, outside this "
                                                       "any-keys bound; its theta in [0, 2] is in its statement",
     ("rank_window", "statement"): "'not derived' names its scope: a sequence, not a matrix",
+    ("depthmix_spread_weights", "random depth query"): "'not derived' is the entries' near-orthogonality and count, "
+                                                       "outside this any-logits weight bound",
     ("rank_fraction_spread", "statement"): "'not derived' names its scope: a sequence, not a matrix",
     ("activated_covariance_counterexamples", "statement"): "the constants are given to Lean and checked by quadrature",
     **{(name, "coherent averages"): "the cross moment is not derived; the engine refuses the constants that would read "

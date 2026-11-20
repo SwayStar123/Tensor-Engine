@@ -669,7 +669,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `position_reduce` -/
 @[simp] def position_reduce : RuleSet where
-  forward := (.sum (.sum (.input 0) (.sumGains positionReduceSize (.lit "independent"))) (.var .factor))
+  forward := (.ite (.flag .initCoherent) (.sum (.sum (.input 0) (.sum (.sumGains (.var .coherentSize) (.lit "aligned")) (.sumGains (.sub positionReduceSize (.var .coherentSize)) (.lit "independent")))) (.var .factor)) (.sum (.sum (.input 0) (.sumGains positionReduceSize (.lit "independent"))) (.var .factor)))
   delta := (.ite (.absent (.change 0)) .none (.sum (.sum (.change 0) (.sumGains positionReduceSize (.lit "aligned"))) (.var .factor)))
   backward := .inputs [(.sum (.var .grad) (.var .factor))]
   paramActivation := none

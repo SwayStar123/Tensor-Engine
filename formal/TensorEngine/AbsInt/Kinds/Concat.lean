@@ -184,9 +184,9 @@ theorem depthPush_rule (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {inputs : List ℕ}
 
 /-- **`depth_push` is sound at init** (`Pre.depthPushAppend`): the executed concatenation's mean square is the
     size-weighted mean of the stack's and the entry's (`mul_avg_catExec`), the entry's exponent within the stack's (the
-    rule's requirement, for a depth of value `≥ 0`) and the stack at least `L` times the entry's size: the output holds the stack's exponent (the
-    engine's) with hi = max(hi_stack, hi_entry), lo = L/(L+1) lo_stack, beyond the inputs' thresholds and `N0`. No law;
-    the inputs' sources. -/
+    rule's requirement, for a depth of value `≥ 0`) and the stack at least `L` times the entry's size: the output
+    holds the stack's exponent (the engine's) with hi = max(hi_stack, hi_entry), lo = L/(L+1) lo_stack, beyond the
+    inputs' thresholds and `N0`. No law; the inputs' sources. -/
 theorem depthPush_kindSound (L N0 : ℝ) : KindSound "depth_push" (Pre.depthPushAppend L N0 (Ω := Ω)) := by
   intro A r hr asm S n μ ins od hk
       ⟨ds, de, vs, ve, σ, hdims, hvals, hσ, hex, hκ, hlaw, hng, hL, hsz, δ, hδ, hδ0⟩ cs c hcs _ hc

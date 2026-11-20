@@ -123,12 +123,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise the most-read ones, each tied to the shipped rule. R3 (TP master theorems)
     resumes after.
-  - **O7 Stale wrong-exponent xfails.** GA2-Q-1 pre-pool gradient compression^-1 low (`pool.py:259`); the position mean of relu(data) T^-½ against Θ(1)
-    (`test_position_reduce.py:287`; read #242's data parity).
-  - **O7b Depth law.** `depth_factors` ships S(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
+  - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
-    check in `residual` / `hyper_residual` (mHC-gated lead); an AttnRes conformance case that sees the push's summed
-    change; AbsInt `depth_read_state`.
+    check in `residual` / `hyper_residual` (mHC-gated lead); an executed check of the push's summed per-step change
+    (the AttnRes conformance case cannot see it); AbsInt `depth_read_state`; why the derived gauge degenerates the
+    AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); the early blocks'
+    forward under a read whose scale the loss sees (`EARLY_READS`).
   - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
     one; unattributed failed requirements.
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
@@ -146,14 +146,27 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     response where the quintic is monotone (a premise checked on the user's momentum) or by quadrature over the
     spectral law.
   - **O11 Fused-parameter gradient support.** `dense_gradient_support` refutes a fused qkv bias's key slice (GPT-2,
-    ViT; findings 2026-11-16): derive gradient support per slice of a fused parameter. Data-gated checks (uniform ids,
+    ViT; findings 2026-11-16), now on a liveness proof. Open: the derivation still states the premise there; a
+    liveness proof inside every derivation (tried: cost 2.5x on derivation-heavy tests, ran the model during
+    derivation) is not the way; derive gradient support per slice (O13 phase 3: the query and value slices are
+    dense); proofs of cancellations no declared invariance covers (a normalised row's mean: zero at every seed,
+    partial). Data-gated checks (uniform ids,
     spread attention, use-sum noncancellation) stay unmeasured until the user declares data (`inputs_are_data`).
   - **O12 Pool waste.** Push after every commit; ccpool: resume a stalled task from its branch (28 % of tasks stalled
     or stopped). The repository part is done (the map is train-only, the derivation golden per model).
   - **O13 Derive primitive facts from executable definitions.** `primitives/base.py` grew 51 → 137 hooks in a month;
     non-lazy tensors (165), dense gradient support (165) and nondegenerate reads (140) stay stated because absorption,
     zero support and copy carrying are declared by hand. One abstract interpreter over each primitive's executable
-    definition (the `Ops` / `torch_ops` it is differentially checked against) derives them.
+    definition (the `Ops` / `torch_ops` it is differentially checked against) derives them. Done: phase 2
+    (`structural`: index-level gradient zero support; all 37 `demand` rules and the hook deleted; a dense-support
+    refutation needs a liveness proof). Given up with the hand rules: a constant-zero member of a positive router is
+    never selected (positivity is not derived: its score entry reads live, no parameter changes), and a single
+    normalised score's router is live (s / s = 1 leaves a residue a scale-invariant step makes full-size). Until
+    phase 3 the derivation states dense support where the check refutes it with proof (a fused qkv bias's key slice),
+    and a softmax row with one unmasked key reads as a structural zero (the hand `constants` rule fixes it at 1; a
+    user's fused SDPA backward leaves a ~u residue).
+    Open: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`,
+    `forward_zero`, `constants`, `changes`).
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
     DeepSeek; `test_damping_regime.py` is 63 % of the slow tier. Parametric policy iteration for monotone
     max-min-plus systems on the certified atlas terminates exactly.
@@ -174,6 +187,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     cell. (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
     Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`.
+  - **O18 Coherent position_reduce in Lean.** Its aligned branch (`initCoherent`) has no kind-soundness theorem.
   - Folded into running items: the MoE atlas budget (`PARAMETRIC_REGION_BUDGET`) into O2; the init→trained onset
     ("attainment step undetermined", 125 lists, 33 on a rule's own reading; next, the built fraction and a derived
     attainment step for SGD, P59) and the delta-rule rank hypothesis into O5; an exact moment recursion
@@ -258,8 +272,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `ACCEPT_SEEDS` gates the target phase, and the budget decision is the user's then.
   `experiments/hf_pergroup.py` keeps its own range / noise-limited rules, outside task 84's release / HDiT scope. →
   PROTOCOL "Paired verdicts"
+- **Init-noise deviation along a shrinking loss count** (findings 2026-11-17). Init-measured parameter gradients are
+  their mean's noise, P_eff^-1/2 above the engine's coherent reading (exact in training: flat under a mean-building
+  loss); along compression P_eff = B T / r shrinks. The pool case documents it by path (`pool._through_logits`);
+  break-it shows more carriers (a bias after the pool +0.51, W_in / W_v / W_out with random logits up to +0.4, the
+  values' maps −0.47 at B T = 4096). Derive the offset from the derivation (the per-loss-position gradient's common
+  part and P_eff) and gate every case by it.
 - **Theory-fuzzer follow-ups.** → `research/theory_fuzzer.md` "Open after task 77"; then validator V2 (V3, V5 fixed
-  and V4 open in task 81).
+  and V4 open in task 81) and fuzzer calibration (band 0.23 not reproduced: `calibrate` selects 0.32 on the O7 base,
+  0.16 with the pool fix, where the held-out rate fails its ceiling, 2 of 23 runs, upper 0.28; findings 2026-11-17).
   - the fuzzer skips exp's sub-Gaussian branch (a tanh precedes every on-range activation) until the gate reads its
     crossover.
   - candidate: seed 30 after task 80's registry change (sin and gelu blocks, a probe on the detached trunk), delta

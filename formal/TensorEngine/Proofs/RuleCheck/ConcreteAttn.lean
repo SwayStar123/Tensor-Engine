@@ -68,7 +68,7 @@ theorem nodeHyp_attend (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i j k : Nat} {p : 
     `nodeHyp_attend`. -/
 theorem nodeHyp_attendOverlap (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i j k : Nat} {p : Option ParamScales} {ctx : Ctx}
     {keys eff e ag : Exp} {gs : List Exp} {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "attend")
-    (hkeys : op.keys = some keys) (hcoh : op.outputName ∈ ctx.assumptions.coherentAverages)
+    (hkeys : op.keys = some keys) (hcoh : averagedCoherent op ctx.assumptions = true)
     (heff : acrossEffectiveCount op ctx.assumptions keys = pure eff)
     (hao : acrossOverlapOf op ctx.assumptions = some e)
     (hag : alignedGain keys ctx.assumptions.activationAlignment = pure ag)

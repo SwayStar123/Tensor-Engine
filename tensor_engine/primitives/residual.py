@@ -385,16 +385,6 @@ class Residual(Primitive):
         x, branch = step.constants
         return None if _normalized(op) else x.where((x == 0) & (branch == 0), float("nan"))
 
-    def demand(self, op, step, out):
-        from .dependence import pointwise, reduce_to
-        if not _normalized(op):
-            return pointwise(step, out), None
-        # the renormalisation over the stream's features makes each output read the whole position
-        features = tuple(range(-len(op.output.dims), 0))
-        position = out.any(features, keepdim=True).expand(out.shape)
-        moved = (step.constants[1] - step.constants[0] != 0) & (not step.same(0, 1))   # the step multiplies branch - x
-        return pointwise(step, position), reduce_to(position & moved, step.w_shape)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):
         return not _normalized(op)     # entrywise; the normalised variant normalises the trailing axes

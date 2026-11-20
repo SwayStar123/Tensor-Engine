@@ -11,7 +11,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Chain, Elementwise, Graph, Mono, TrainingScale, derive_for, lint, linting, trace
-from tensor_engine.assumptions import NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence
+from tensor_engine.assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, NORM_EPS_DOMINANCE_BEYOND_SAMPLE, Coherence
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, MUL_DELTA, RESIDUAL_DEPTH_BOUND
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.findings import KINDS
@@ -63,10 +63,11 @@ BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUM
 ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, or "
               "depth-tied blocks' near-identical ones, stated)")
 EPS = f" (resting on: {NORM_EPS_DOMINANCE.name}, {NORM_EPS_DOMINANCE_BEYOND_SAMPLE.name})"
+MOVES = linting.SCOPES[STREAM]       # the stream direction's note
 DEEP_TRANSFORMER_GAUGES = [         # (parameters, reason); `test_deep_transformer_directions_hold_on_the_executed_model`
     (("W_down", "W_o", "W_v", "embed", "ln_attn"),
      "the loss is invariant to 3 independent rescalings: (1) W_o by c^-1, W_v by c [in each layer]; (2) W_v by c^-1, "
-     "ln_attn by c [in each layer]; (3) W_down by c, W_o by c, embed by c [moves the stream: the stream's start and its writes have one base constant between them]" + EPS),
+     "ln_attn by c [in each layer]; (3) W_down by c, W_o by c, embed by c" + MOVES + EPS),
     (("W_k",), "the loss is invariant to rescaling W_k by c [in each layer]" + EPS),
     (("W_q",), "the loss is invariant to rescaling W_q by c [in each layer]" + EPS),
     (("W_up", "ln_mlp"), "the loss is invariant to rescaling W_up by c^-1, ln_mlp by c [in each layer]"),
@@ -483,7 +484,7 @@ def test_detached_parameter_is_dead():
 
     traced = trace(Detached, lambda model: (torch.randn(2, 8),), widths=(4, 8), layouts={"x": "BF"})
     (dead,) = lint(traced)
-    assert dead.params == ("b.weight",) and dead.reason.endswith("uses it detached")
+    assert dead.params == ("b.weight",) and dead.reason.endswith("uses it detached") and not dead.assumes
     assert dead.fix == "remove the detach at linear 'b.weight'@0, or freeze the parameter"
 
 
@@ -516,6 +517,7 @@ def test_fused_key_bias_slice_is_dead(bias, key_readout):
     dead = ([("dead", ("b_qkv",), reason.format("fused [4-7]", "softmax 'probs'@0"), *rest)]
             if bias and not key_readout else [])
     assert [(f.kind, f.params, f.reason, f.scaling, f.fix) for f in found[:len(dead)]] == dead
+    assert [f.assumes for f in found[:len(dead)]] == [(EXACT_CANCELLATION,)] * len(dead)   # an exact softmax shift
     assert [(f.kind, f.params) for f in found[len(dead):]] == [("gauge", ("W_in", "W_qkv"))]
 
 
@@ -532,7 +534,8 @@ def test_dead_by_structure_and_by_invariance():
     fix = "make {} read the entries it drops, or remove the part that only feeds them"
     assert bias.fix == "; ".join([*(fix.format(d.split(" reads")[0]) for d in drops), UNFUSE,
                                   fix.format("softmax 'probs'@0")])
-    assert [f.params for f in found if f.kind == "dead"] == [("W_qkv",), ("b_qkv",)]
+    assert [(f.params, f.assumes) for f in found if f.kind == "dead"] == [(("W_qkv",), ()),
+                                                                          (("b_qkv",), (EXACT_CANCELLATION,))]
 
 
 class FusedAttention(nn.Module):

@@ -133,7 +133,8 @@ theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.
     linarith
   · have hts : ts = dx.toList ++ branchTerms k ods dy := by
       subst how
-      cases dx <;> cases dy <;> (try simp at hg) <;> by_cases hcp : ctx.channel = "prop_grown" <;> (try simp only [hcp, true_implies] at hsg hg) <;>
+      cases dx <;> cases dy <;> (try simp at hg) <;> by_cases hcp : ctx.channel = "prop_grown" <;>
+      (try simp only [hcp, true_implies] at hsg hg) <;>
       simp [delta, hk, hn, hf, hd, hsg, hg, hcp, nth, need, ctxFactor, residualFactor, keep, sumOpt,
         Gen.residualBranchFactor] at h <;>
       obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;>

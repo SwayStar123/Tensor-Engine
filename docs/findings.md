@@ -7,10 +7,12 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 ## Current beliefs (summary; updated 2026-11-19)
 
 A depth stack's zero-query read is its state over n: zero-query Block AttnRes and pre-norm share the L ≫ L* rule. The depth
-factor is the finite-depth law S(L)^-1/2, S(L) = L(1 + (L − 1)ρ), split by the derivation (`depth_factors`), at a ρ
-stated on the target run: the horizon write coherence (the accumulated writes' Gram ratio at the tuning horizon),
-drifting as ρ_0 (L/L_0)^-g, both asserted (asymptotic exponent 1 − g/2), on a depth-free stream makeup. α = 1 is its
-L ≫ L* limit at g = 0; ρ = 0 gives L^-1/2. ρ is a property of the run, never a base constant ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-sl-12-at-a-run-stated-rho-rho-rises-with-width)).
+factor is the finite-depth law Q(L)^-1/2, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation (`depth_factors`), at a ρ_T
+asserted on the target run: the Gram ratio of the accumulated writes (init writes included) at the tuning horizon,
+drifting as ρ_0 (L/L_0)^-g (asymptotic exponent max(½, 1 − g/2)), each unit's write norm depth-free. It rests on the
+depth-free stream makeup, an unproved premise with a known counterexample class (solvable single-read models); without
+it the factor is undetermined. α = 1 is its L ≫ L* limit at g = 0; ρ_T = 0 gives L^-1/2. The push's per-step summed
+change has no executed check yet (todo O7b) ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
@@ -399,7 +401,10 @@ before they are relied on.
   feedback-pass parts, equal on a common ray (the z = 1 point of an expansion in a pass marker z, not identified
   with the paths' claim factor) (2026-11-06).
 - Growing position sums and means without trainable parameters use their stated CLT initialisation scales; graphs with reachable
-  trainable parameters on either side reject pending parameter-gradient count lineage.
+  trainable parameters on either side still reject: the position lineage (`counts.position_counts`) does not derive a
+  growing reduction's count (a pairwise input's keys or its positions) nor a downstream weight's P_eff.
+- Open: a pool's logit weights at init read 0 along compression, measure +0.24 / +0.29 (centred per block: init noise,
+  +1/2 asymptotically, as its biases); pooled-KV attention's W_z reads -1, measures -0.21 (pre-existing on master).
 - Growing position indexing rejects pending sparse backward rules; one coordinate of a growing feature axis (unbind,
   `x[..., k]`) is refused: its parameter row is a readout the per-tensor rules cannot single out (2026-11-06).
 - Base-build graph equality does not validate width-dependent selectors; tuple slicing checks arguments across builds.
@@ -422,13 +427,16 @@ before they are relied on.
     and depth, and attention's sequence-length gradients.
   - Every frontier primitive has a conformance case. A depth stack is read as its state (start + entries, a residual
     stream with factor 1; a zero-query read is that over n): Block AttnRes takes its pre-norm twin's coefficients, and
-    its depth case passes with no transient, profile or first-entry deviation, only the executor's entries-for-state
-    one; its push's summed change is unseen there (the embedding's change hides it). Findings log 2026-11-19.
+    its depth case passes with only the executor's entries-for-state deviation; its push's summed change is unseen
+    there (the embedding's change hides it). A norm after each read cancels the read's 1/l, so every entry, the earliest
+    included, gets the representative's gradient (L^0 at init, measured flat); #287's earliest-entry reading applies
+    only to reads whose scale the loss sees (stated, `EARLY_READS`). Random queries are stated (`RANDOM_QUERY`).
+    Findings log 2026-11-19.
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
     step past the first is gated untrimmed). A copy deviation not converging in 200 sweeps unsettles the derivation. The
-    fuzzer's calibration band is 0.23: the AttnRes case's narrowed deviations entered its null, not a measurement
+    fuzzer's calibration band is 0.23: the AttnRes case's narrowed deviations entered its null, not a measurement; re-selection is unstable (0.32 / 0.16, findings 2026-11-17)
     (findings log 2026-11-04 'Most named conformance opt-outs were seed noise'; 2026-11-05 'Three standard errors...'; 2026-11-06 the three entries on held selections, copy deviations and the fuzzer band).
 - **Formal verification** (`docs/formalization.md`). About 15,700 Lean theorems and lemmas, using only propext /
   Classical.choice / Quot.sound; the scan enforces it.
@@ -657,11 +665,13 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-- [2026-11-19 — The depth factor is the finite-depth law S(L)^-1/2 at a run-stated rho; rho rises with width](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-sl-12-at-a-run-stated-rho-rho-rises-with-width)
+- [The depth factor is the finite-depth law Q(L)^-1/2 at a run-stated rho](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)
 - [The depth exponent is selected by the blocks' common share: a stated family, a finite-depth crossover](findings_log.md#2026-11-19--the-depth-exponent-is-selected-by-the-blocks-common-share-a-stated-family-a-finite-depth-crossover)
 - [A depth stack is a residual stream read over n: Block AttnRes takes its pre-norm twin's depth rule](findings_log.md#2026-11-19--a-depth-stack-is-a-residual-stream-read-over-n-block-attnres-takes-its-pre-norm-twins-depth-rule)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)
 - [A product of two copied streams misses the executed Adam step](findings_log.md#2026-11-18--a-product-of-two-copied-streams-misses-the-executed-adam-step)
+- [Kimi K3's frozen rows hid three issue kinds; a case split's memory was its memo](findings_log.md#2026-11-17--kimi-k3s-frozen-rows-hid-three-issue-kinds-a-case-splits-memory-was-its-memo)
+- [A pool's logit maps carry its bias's init-noise deviation: not a finite-size bend](findings_log.md#2026-11-17--a-pools-logit-maps-carry-its-biass-init-noise-deviation-not-a-finite-size-bend)
 - [The routed product's ρ is derived in three regimes (P = 1); the fitted 1/16 is retracted](findings_log.md#2026-11-16--the-routed-products-ρ-is-derived-in-three-regimes-p--1-the-fitted-116-is-retracted)
 - [Copies' gradients and updates are read as independent, and softmax without keys: five live under-statements](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)
 - [ε's init reading is the shipped network's; Shampoo's spike and Muon's momentum coherence are not ε](findings_log.md#2026-11-16--εs-init-reading-is-the-shipped-networks-shampoos-spike-and-muons-momentum-coherence-are-not-ε)
@@ -673,8 +683,10 @@ before they are relied on.
 - [Fixed-rank keys' erasure horizon is r/h; it explains neither delta-rule shortfall](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)
 - [ε sized at its run's smallest gradient: KDA's decay path agrees with the TP limit](findings_log.md#2026-11-15--ε-sized-at-its-runs-smallest-gradient-kdas-decay-path-agrees-with-the-tp-limit)
 - [A gate's channel law moves the delta rule's init energy, also for a per-head decay](findings_log.md#2026-11-15--a-gates-channel-law-moves-the-delta-rules-init-energy-also-for-a-per-head-decay)
+- [A mean over positions reads the data's parity](findings_log.md#2026-11-16--a-mean-over-positions-reads-the-datas-parity)
 - [A fused qkv bias's key slice has no gradient: dense gradient support is refuted there](findings_log.md#2026-11-16--a-fused-qkv-biass-key-slice-has-no-gradient-dense-gradient-support-is-refuted-there)
 - [Any sum into no growing dim dilutes its reads, not only a contract](findings_log.md#2026-11-16--any-sum-into-no-growing-dim-dilutes-its-reads-not-only-a-contract)
+- [A hand demand rule placed OLMoE's dead padding row on the wrong entries](findings_log.md#2026-11-15--a-hand-demand-rule-placed-olmoes-dead-padding-row-on-the-wrong-entries)
 - [A read through a fixed number of width sums does not make a product coherent](findings_log.md#2026-11-15--a-read-through-a-fixed-number-of-width-sums-does-not-make-a-product-coherent)
 - [A product's per-dim CLT needs a source no two terms differing along the dim share](findings_log.md#2026-11-15--a-products-per-dim-clt-needs-a-source-no-two-terms-differing-along-the-dim-share)
 - [Rope reads each entry and its pair, not its whole input](findings_log.md#2026-11-15--rope-reads-each-entry-and-its-pair-not-its-whole-input)
@@ -684,6 +696,8 @@ before they are relied on.
 - [The training-reading routed change along MoE granularity: a base-constant mix and unattained alignment](findings_log.md#2026-11-15--the-training-reading-routed-change-along-moe-granularity-a-base-constant-mix-and-unattained-alignment)
 - [A per-copy weight the loss reads through does not separate copies; a readout does](findings_log.md#2026-11-15--a-per-copy-weight-the-loss-reads-through-does-not-separate-copies-a-readout-does)
 - [A cancellation onto pruned orders read as a decided zero](findings_log.md#2026-11-15--a-cancellation-onto-pruned-orders-read-as-a-decided-zero)
+- [A depth stack's gradients: every entry was read at the typical entry's](findings_log.md#2026-11-15--a-depth-stacks-gradients-every-entry-was-read-at-the-typical-entrys)
+- [A parameter's gradient is its uses' mean times their positions over the loss's](findings_log.md#2026-11-15--a-parameters-gradient-is-its-uses-mean-times-their-positions-over-the-losss)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
 - [A normalised read of several streams loses a direction no share carries](findings_log.md#2026-11-16--a-normalised-read-of-several-streams-loses-a-direction-no-share-carries)
 - [mHC's gated norms derive conditioned on the gates' latent](findings_log.md#2026-11-15--mhcs-gated-norms-derive-conditioned-on-the-gates-latent)

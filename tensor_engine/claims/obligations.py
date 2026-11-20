@@ -241,8 +241,8 @@ INIT: tuple[Obligation, ...] = (
           "Given the kind's stated assumptions (`Node.stated`: the primitive's), the K reduced positions of each "
           "output entry pairwise orthogonal in L² at init beyond N0 (E x_(p,i) x_(p',i) = 0, p ≠ p'); "
           "executed as kf Σ_(p < K) x_(p,i) (Ops.sumFin, Ops.scaleBy) over a bijection of (position, output entry) "
-          "onto the input's entries; no pretrained part; beyond N0, K ∈ [c_K, C_K] N^size, kf² ∈ [k_lo, k_hi] "
-          "N^(2κ).",
+          "onto the input's entries; no pretrained part; not read coherent at init (`initCoherent` unset); beyond "
+          "N0, K ∈ [c_K, C_K] N^size, kf² ∈ [k_lo, k_hi] N^(2κ).",
           "Exponent ξ + size/2 + κ, exact: E ms(y) = kf² K E ms(x), (ξ + size/2 + κ; k_lo c_K lo_x, k_hi C_K hi_x, "
           "max(N0_x, N0)), conditional on the stated assumption. No law; deps the input's.",
           "sum_of_mean_plus_noise_identity_holds", pre="Pre.positionReduceOrthogonal",
@@ -375,9 +375,9 @@ INIT: tuple[Obligation, ...] = (
           "Any law; the stack (input 0) and the pushed entry (input 1) concatenated (Ops.concat2) by a bijection of "
           "the entries, beyond N0 the stack at least L > 0 times the entry's size and the output nonempty; the op's "
           "depth of value ≥ 0 along the ray (the rule requires the entry plus it ≤ the stack componentwise).",
-          "Exponent the stack's (the rule's: RESIDUAL_FORWARD's stream term). Exact: E ms = (d_s E ms(stack) + d_e E ms(entry)) / (d_s + d_e); hi "
-          "= max(hi_stack, hi_entry), lo = L/(L+1) lo_stack, N0 = max(N0_stack, N0_entry, N0). No law; deps the "
-          "union.",
+          "Exponent the stack's (the rule's: RESIDUAL_FORWARD's stream term). Exact: E ms = (d_s E ms(stack) + "
+          "d_e E ms(entry)) / (d_s + d_e); hi = max(hi_stack, hi_entry), lo = L/(L+1) lo_stack, N0 = max(N0_stack, "
+          "N0_entry, N0). No law; deps the union.",
           "concat_forward_identity_holds", pre="Pre.depthPushAppend", params=("(L N0 : ℝ)",),
           proved_by="AbsInt.depthPush_kindSound",
           witness="AbsInt.depthPush_witness"),

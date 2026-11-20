@@ -168,13 +168,13 @@ def _second_axis_copies(w):
 # ----- a data mean of a non-odd map read as a CLT sum (#242) ------------------------------------------------------
 
 def _data_means_odd(t, out):
-    """Pre-#242 `provenance.mean_sources`: a graph input's entries never share a mean."""
+    """Pre-#242 `provenance.feature_mean`: a graph input's entries never share a mean."""
     read = sorted(out.lineage[t.name].keys() - out.inputs)
-    return read if read and not provenance.zero_mean(t.name, out) else []
+    return (provenance.UNDECIDED, read) if read and not provenance.zero_mean(t.name, out) else (provenance.ZERO, [])
 
 
 def _no_data_means():
-    return _replaced(provenance, "mean_sources", _data_means_odd)
+    return _replaced(provenance, "feature_mean", _data_means_odd)
 
 
 def _relu_data_mean(w):

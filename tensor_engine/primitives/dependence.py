@@ -1,4 +1,4 @@
-"""Shared helpers of the index-dependence rules (`Primitive.demand`, `Primitive.constants`; `liveness`).
+"""Shared helpers of the structural-constants rules (`Primitive.constants`; `liveness`).
 
 A rule sees one executed op (`Step`): its executed shapes and attributes and its inputs' structural constants (a float
 tensor of each input's executed shape: the constant value of an entry that is one, 0 for an exact zero or -inf for a
@@ -34,11 +34,6 @@ class Step:
         """Input ``slot``'s entries that are not an exact structural zero."""
         return self.constants[slot] != 0
 
-    def none(self, slot: int) -> torch.Tensor:
-        """No entry of input ``slot`` demanded."""
-        import torch
-        return torch.zeros(self.shapes[slot], dtype=torch.bool)
-
 
 def varying(shape) -> torch.Tensor:
     """Structural constants of a tensor none of whose entries is one."""
@@ -50,18 +45,6 @@ def einsum(spec: str, *masks) -> torch.Tensor:
     """The boolean einsum: an output entry is set iff some term of the sum has every factor set (exact counts)."""
     import torch
     return torch.einsum(spec, *(m.to(torch.float64) for m in masks)) > 0
-
-
-def reduce_to(mask: torch.Tensor, shape) -> torch.Tensor:
-    """``mask`` folded onto an operand that broadcasts to it (numpy alignment): an operand entry is set iff some entry
-    it is broadcast to is."""
-    shape = tuple(shape)
-    lead = mask.dim() - len(shape)
-    if lead < 0 or any(n not in (1, m) for n, m in zip(shape, mask.shape[lead:])):
-        raise ValueError(f"liveness: shape {shape} does not broadcast to {tuple(mask.shape)}")
-    folded = mask.any(dim=tuple(range(lead))) if lead else mask
-    axes = tuple(a for a, (n, m) in enumerate(zip(shape, folded.shape)) if n != m)
-    return folded.any(dim=axes, keepdim=True) if axes else folded
 
 
 def copies(fn: Callable, shapes: list) -> tuple[list, torch.Tensor]:
@@ -109,17 +92,6 @@ def _decode(out: torch.Tensor, sizes: list, order: torch.Tensor | None = None) -
     return index, torch.where(is_label, float("nan"), out)
 
 
-def gather_demand(index: list, out: torch.Tensor, shapes: list) -> list:
-    """Each input's entries some demanded output entry copies (`copies`)."""
-    import torch
-    ins = []
-    for idx, shape in zip(index, shapes):
-        mask = torch.zeros(int(torch.Size(shape).numel()), dtype=torch.bool)
-        mask[idx[out & (idx >= 0)]] = True
-        ins.append(mask.reshape(shape))
-    return ins
-
-
 def gather_constants(index: list, inserted: torch.Tensor, constants: list) -> torch.Tensor:
     """The output's structural constants: a copied entry's source's, an inserted entry's own value."""
     out = inserted.clone()
@@ -138,11 +110,6 @@ class Gather:
         index, inserted = copies(lambda xs: step.run(xs, None), step.shapes)
         return gather_constants(index, inserted, step.constants)
 
-    def demand(self, op, step, out):
-        index, _ = copies(lambda xs: step.run(xs, None), step.shapes)
-        return gather_demand(index, out, step.shapes), None
-
-
 def windows(n_in: int, n_out: int, kernel: int = 1, stride: int = 1, padding: int = 0, dilation: int = 1,
             adaptive: bool = False) -> torch.Tensor:
     """Along one spatial axis: which input index each output index's window reads at each tap, (n_out, taps, n_in)
@@ -156,52 +123,6 @@ def windows(n_in: int, n_out: int, kernel: int = 1, stride: int = 1, padding: in
     else:
         position = o * stride - padding + torch.arange(kernel)[None] * dilation
     return position[..., None] == torch.arange(n_in)
-
-
-def pointwise(step: Step, out: torch.Tensor, product: tuple[int, ...] = ()) -> list:
-    """Each output entry reads the same (broadcast) entry of every input; the inputs in ``product`` are factors of one
-    product, so one is read only where the other factors are not exact zeros."""
-    import torch
-    ins = []
-    for slot, shape in enumerate(step.shapes):
-        m = out
-        for other in product:
-            if slot in product and other != slot:
-                m = m & torch.broadcast_to(step.nonzero(other), out.shape)
-        ins.append(reduce_to(m, shape))
-    return ins
-
-
-def param_copies(step: Step, out: torch.Tensor, inputs: list, guard: torch.Tensor | None = None) -> torch.Tensor:
-    """The parameter entries some demanded output entry reads (where ``guard`` holds), for an op that copies a
-    parameter entry into each output entry when its inputs are ``inputs`` (a broadcast bias at zero input, a gain at
-    unit input)."""
-    (index,), _ = copies(lambda ws: step.run(inputs, ws[0]), [step.w_shape])
-    return gather_demand([index], out if guard is None else out & guard, [step.w_shape])[0]
-
-
-def summed_product(out: torch.Tensor, a: torch.Tensor, b: torch.Tensor, axes) -> tuple:
-    """For ``(a * b).sum(axes)`` with a, b broadcast-compatible nonzero masks: which entries of each factor some
-    demanded output entry reads (a term counts where the other factor is not an exact zero)."""
-    import torch
-    full = torch.broadcast_shapes(a.shape, b.shape)
-    wide = out
-    for axis in sorted(ax % len(full) for ax in axes):
-        wide = wide.unsqueeze(axis)
-    wide = torch.broadcast_to(wide, full)
-    return (reduce_to(wide & torch.broadcast_to(b, full), a.shape),
-            reduce_to(wide & torch.broadcast_to(a, full), b.shape))
-
-
-def softmax_rows(out: torch.Tensor, finite: torch.Tensor, axis: int, read: torch.Tensor | None = None,
-                 sink: bool = False) -> torch.Tensor:
-    """The logits a softmax along ``axis`` reads for its demanded outputs (``out``; ``read``: where the weights
-    multiply something not an exact zero, for a weighted sum): every finite logit of a row with a demanded finite
-    entry, unless the row has a single finite logit and no ``sink`` (its weight is the constant 1)."""
-    hit = out & finite if read is None else out & finite & read
-    rows = hit.any(axis, keepdim=True)
-    several = finite.sum(axis, keepdim=True) > (0 if sink else 1)
-    return finite & rows & several
 
 
 def softmax_constants(finite: torch.Tensor, axis: int, sink: bool = False) -> torch.Tensor:
@@ -240,23 +161,6 @@ def _window_letters(rank: int) -> tuple[str, str, str, str]:
     return positions, taps, inputs, ",".join(f"{p}{t}{i}" for p, t, i in zip(positions, taps, inputs))
 
 
-def convolution(step: Step, out: torch.Tensor, **spatial) -> tuple[torch.Tensor, torch.Tensor]:
-    """`torch_ops.convolution`'s demand: each output pixel reads, at each tap, the input pixel its window places there
-    (`windows`), over the input channels of its group. Returns the input's and the (out, in / groups, taps) kernel's."""
-    import math
-    import torch
-    nonzero, axes, index, (per_out, per_in) = _windows(step, out.shape, **spatial)
-    positions, taps, inputs, windows_spec = _window_letters(len(axes))
-    x = torch.zeros(nonzero.shape, dtype=torch.bool)
-    w = torch.zeros((out.shape[1], per_in, math.prod(a.shape[1] for a in axes)), dtype=torch.bool)
-    for g in range(out.shape[1] // per_out):
-        o, c = out[:, g * per_out:(g + 1) * per_out], slice(g * per_in, (g + 1) * per_in)
-        x[:, c] = einsum(f"b{positions},{windows_spec}->b{inputs}", o.any(1), *axes)[:, None]
-        reach = einsum(f"{windows_spec},bc{inputs}->bc{positions}{taps}", *axes, nonzero[:, c])
-        w[g * per_out:(g + 1) * per_out] = einsum(f"bo{positions},bc{positions}{taps}->oc{taps}", o, reach).flatten(2)
-    return (x if index is None else gather_demand([index], x, step.shapes[:1])[0]), w
-
-
 def convolution_constants(step: Step, **spatial) -> torch.Tensor:
     """A convolution's output is an exact zero where every input entry its window reads in its group is."""
     import torch
@@ -273,16 +177,6 @@ def reduced_constants(step: Step, axes, keepdim: bool) -> torch.Tensor:
     n = len(step.shapes[0])
     axes = tuple(a % n for a in ((axes,) if isinstance(axes, int) else axes))
     return zero_unless((step.constants[0] != 0).any(axes, keepdim=keepdim), step.out_shape)
-
-
-def reduction(step: Step, out: torch.Tensor, axes, keepdim: bool) -> list:
-    """A reduction (sum, mean) over ``axes``: every reduced entry is read by its output entry."""
-    n = len(step.shapes[0])
-    axes = sorted(a % n for a in ((axes,) if isinstance(axes, int) else axes))
-    if not keepdim:
-        for a in axes:
-            out = out.unsqueeze(a)
-    return [out.expand(step.shapes[0]).clone()]
 
 
 def zero_unless(reached: torch.Tensor, shape) -> torch.Tensor:

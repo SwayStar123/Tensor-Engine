@@ -260,6 +260,10 @@ class Mix(Primitive):
         # with `keys`, the values at the key positions are read, not just this position's
         return POSITION_WISE if op.attrs.get("keys") is None else PositionMap()
 
+    def position_count(self, op, counts):
+        # over keys: at the weights' queries (a pairwise input's count is its queries')
+        return super().position_count(op, counts) if op.attrs.get("keys") is None else counts[0]
+
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
         coherent); backward, the weights' sum_r g_r x_r over the values' other coordinates (and the keys) and the
@@ -437,19 +441,6 @@ class Mix(Primitive):
         from .dependence import zero_unless
         w, x, axes = _laid_out(op, step)
         return zero_unless((w & x).any(axes), step.out_shape)
-
-    def demand(self, op, step, out):
-        # out = sum over the mixed dims of w x, laid out as `mix_values`: each factor is read where the other is not an
-        # exact zero
-        import torch
-        from .dependence import summed_product
-        laid_w, laid_x, axes = _laid_out(op, step)
-        dw, dx = summed_product(out, laid_w, laid_x, axes)
-        order = op.attrs.get("values_order")
-        dw = dw.reshape(step.shapes[0][:2] + (1,) * (op.attrs.get("keys") is not None) + step.shapes[0][2:])
-        if order is not None:
-            dx = dx.reshape([step.shapes[1][i] for i in order]).permute(torch.tensor(order).argsort().tolist())
-        return [dw.reshape(step.shapes[0]), dx.reshape(step.shapes[1])], None
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

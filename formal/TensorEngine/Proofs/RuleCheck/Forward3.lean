@@ -159,7 +159,7 @@ theorem forward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind
   have heq : (forwardPrim op (w :: v :: rest) p ctx).run s
       = (prune <$> ATTEND_MEAN_PLUS_NOISE.exponent [("size", kx), ("weight", w), ("noise", v),
           ("mean", v.add (eff.smul (-1 / 2)))]).run s := by
-    by_cases hc : op.outputName ∈ ctx.assumptions.coherentAverages <;>
+    by_cases hc : averagedCoherent op ctx.assumptions = true <;>
       simp [averageCoherence, hc] at heff <;>
       simp [forwardPrim, hk, hkeys, averageCoherence, hc, heff, hao, nth, need, Gen.softmaxVisible,
         Gen.attendValuesCommon, Claim.coef, EQUICORRELATED_SUM]
@@ -192,7 +192,7 @@ theorem attendMeanPlusNoise_run (kx w v m : Exp) (s : Effects) :
     the executed ops from the exact output's upper bound σ_v² (m + λP) under that lemma's premises; SCORE_REMAINDER
     otherwise). -/
 theorem forward_attend_overlap_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "attend") (kx eff e : Exp)
-    (hkeys : op.keys = some kx) (ctx : Ctx) (hcoh : op.outputName ∈ ctx.assumptions.coherentAverages)
+    (hkeys : op.keys = some kx) (ctx : Ctx) (hcoh : averagedCoherent op ctx.assumptions = true)
     (heff : acrossEffectiveCount op ctx.assumptions kx = pure eff)
     (hao : acrossOverlapOf op ctx.assumptions = some e) (w v l : Exp) (rest : List Exp)
     (p : Option ParamScales) (s : Effects) (ts : List Exp) (s' : Effects)

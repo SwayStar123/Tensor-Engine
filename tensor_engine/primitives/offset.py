@@ -14,7 +14,6 @@ from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
 from .base import (CARRIES, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS, Dependence, PositionMap, Primitive, Sums,
                    every_entry, loaded_table_stated, loaded_table_tail, own_first, passes, same_axes)
-from .dependence import pointwise
 
 
 class Offset(Primitive):
@@ -33,7 +32,7 @@ class Offset(Primitive):
     sums = Sums.NONE  # adds a fixed table elementwise
 
     def position_map(self, op):
-        return PositionMap(rows=1 if "value" in op.attrs else table_rows(op))
+        return PositionMap(rows=1 if "value" in op.attrs else table_rows(op), keeps=True)
 
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None,
@@ -136,9 +135,6 @@ class Offset(Primitive):
     def constants(self, op, step):
         c = step.constants[0]
         return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
-
-    def demand(self, op, step, out):
-        return pointwise(step, out), None
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):

@@ -561,24 +561,6 @@ class Linear(Primitive):
         silent = silent.reshape(*silent.shape, *[1] * (len(step.out_shape) - silent.dim()))
         return torch.where(silent, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
-    def demand(self, op, step, out):
-        from .dependence import convolution, einsum
-        if op.attrs.get("kernel") is not None:
-            x, w = convolution(step, out, **spatial(op, step.ctx))
-            return [x], w.reshape(step.w_shape)
-        # y = W x within each position (``transpose``: W^T x): every output reads every input feature, and W's
-        # entry (o, i) is read where a demanded output o meets an input feature i that is not an exact zero
-        n_out, n_in = len(op.param.out_dims), len(op.param.in_dims)
-        transpose = bool(op.attrs.get("transpose"))
-        rows, cols = (n_in, n_out) if transpose else (n_out, n_in)      # the output's and the input's feature dims
-        y, x = out.flatten(-rows), step.nonzero(0).flatten(-cols)
-        read = y.any(-1, keepdim=True).expand(x.shape).reshape(step.shapes[0])
-        w = einsum("...i,...o->oi", x, y) if transpose else einsum("...o,...i->oi", y, x)
-        padding = op.attrs.get("embedding", {}).get("padding_idx")
-        if padding is not None:             # the padding entry's gradient is zeroed (`torch_ops.embedding`)
-            w[:, padding] = False
-        return [read], (w.T if transpose else w).reshape(step.w_shape)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops

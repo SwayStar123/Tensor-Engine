@@ -7,7 +7,6 @@ from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
 from .base import CARRIES, POSITION_WISE, Dependence, Primitive, Sums, own_first, rescaled, same_axes
-from .dependence import pointwise
 
 
 class Stream(Primitive):
@@ -92,9 +91,6 @@ class Stream(Primitive):
 
     def constants(self, op, step):
         return step.constants[0]
-
-    def demand(self, op, step, out):
-        return pointwise(step, out), None
 
     def run(self, op, xs, w, ctx):
         return xs[0]

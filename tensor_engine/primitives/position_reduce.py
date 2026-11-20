@@ -4,11 +4,12 @@ fixed adjacency), the reduction a one-row table is."""
 import math
 from typing import Literal, get_args
 
+from .. import provenance
 from ..assumptions import Stated
 from ..capture import averaged
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
-from ..graph import count_value
+from ..graph import SUMMED, Dim, count_value
 from ..lipschitz import OpBound, const, no_rule
 from .base import (POSITION, RELEASED, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, passes, rescaled,
                    same_axes)
@@ -23,9 +24,11 @@ Operation = Literal["mean", "sum", "table"]     # "table": rows of a fixed table
 
 INDEPENDENT_POSITIONS = Stated(
     "position-reduction initialization independence and trained-change coherence",
-    "positions entering a reduction are pairwise orthogonal in uncentered second moment at initialization "
-    "(in particular, zero-mean pairwise-uncorrelated fluctuations suffice); the relevant trained changes are "
-    "coherently aligned across every growing reduced position axis and therefore add with the full reduced count",
+    "At init, positions entering a reduction over a growing count are pairwise orthogonal in uncentered second moment "
+    "where their entries are odd under a sign-symmetric data input read position-wise (`provenance.position_mean`): "
+    "zero-mean, and no upstream op mixes positions. Other entries are read coherent: exact for a mean of such data, an "
+    "upper bound otherwise. Trained changes are aligned across every growing reduced position axis, adding with the "
+    "full count",
     consequence=("equicorrelated_sum", "obl_position_reduce_orthogonal"))
 
 
@@ -54,6 +57,10 @@ class PositionReduce(Primitive):
 
     def position_map(self, op):
         return PositionMap(changes=True)
+
+    def position_count(self, op, counts):
+        # a fixed size keeps the count's scale; a growing size gives None (pairwise keys or positions: not derived)
+        return None if op.attrs["size"].powers else counts[0]
 
     def local_along(self, op, dim, index):
         return False      # every position gets the reduced output's gradient
@@ -121,7 +128,8 @@ class PositionReduce(Primitive):
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, semantics.quantity(SIZE, op), self.assumes),)
 
-    rule_set = linear_reduction("position_reduce", SIZE)      # over the reduced positions
+    # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
+    rule_set = linear_reduction("position_reduce", SIZE, coherent=True)
 
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # a sum or a mean
@@ -130,7 +138,10 @@ class PositionReduce(Primitive):
         return op.inputs
 
     def dependence(self, op):
-        return Dependence()     # positions read as orthogonal: covered by INDEPENDENT_POSITIONS
+        return Dependence()     # zero-mean positions read as orthogonal (INDEPENDENT_POSITIONS), the rest coherent
+
+    def count_dims(self, op):
+        return (Dim(SUMMED, op.attrs["size"]),)     # the reduced positions, its summed coordinates
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other tokens' rows")
@@ -151,6 +162,11 @@ class PositionReduce(Primitive):
         return any(d)
 
     def init_parity(self, op, xs, sweep):
+        # over a growing count: coherent unless the entries' mean is derived zero (`provenance.position_mean`; an
+        # undecided one too: no knob states it)
+        if provenance.count_grows(op.attrs["size"]):
+            mean = provenance.position_mean((op.inputs[0],), sweep.out)
+            provenance.record_sum(op, sweep.out, self.count_dims(op), (mean[0] != provenance.ZERO,), ((),), mean)
         return xs[0]
 
     def odd_slots(self, op):
@@ -179,12 +195,6 @@ class PositionReduce(Primitive):
         if op.attrs["operation"] == "table":     # an exact zero where no nonzero entry of its row reaches it
             return zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape)
         return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
-
-    def demand(self, op, step, out):
-        from .dependence import reduction
-        if op.attrs["operation"] == "table":     # an input position is read by the rows with a nonzero entry for it
-            return [_tabled(op, out, transpose=True) > 0], None
-        return reduction(step, out, op.attrs["reduce_axes"], op.attrs["keepdim"]), None
 
     def run(self, op, xs, w, ctx):
         if op.attrs["operation"] == "table":

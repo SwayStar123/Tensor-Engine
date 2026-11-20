@@ -30,8 +30,7 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
-from .base import CARRIES, KEPT, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
-from .dependence import pointwise
+from .base import CARRIES, KEPT, ZERO, Dependence, PositionMap, Primitive, Sums, own_first, rescaled, same_axes, weights_logits
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
 Per = Literal["coordinate", "example"]
@@ -63,6 +62,9 @@ class Dropout(Primitive):
     first_step_profile = CARRIES  # `Stat.profile`: a per-coordinate mask
     elementwise = True
     layout_preserving = True
+
+    def position_map(self, op):
+        return PositionMap(keeps=True)        # a fresh mask per entry
 
     def axis_links(self, op):
         return same_axes(op, [0])
@@ -147,9 +149,6 @@ class Dropout(Primitive):
 
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))     # a random mask keeps zeros only
-
-    def demand(self, op, step, out):
-        return pointwise(step, out), None     # a kept entry's mask is not structural: any entry may be kept
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):

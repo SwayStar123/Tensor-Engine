@@ -104,7 +104,8 @@ theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual"
   have hts : ts = keep (dx :: (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy]) ++
       ownTerms k mu ods x y)) := by
     subst how
-    cases dx <;> cases dy <;> (try simp at hg) <;> by_cases hcp : ctx.channel = "prop_grown" <;> (try simp only [hcp, true_implies] at hsg hg) <;>
+    cases dx <;> cases dy <;> (try simp at hg) <;> by_cases hcp : ctx.channel = "prop_grown" <;>
+    (try simp only [hcp, true_implies] at hsg hg) <;>
     simp [delta, hk, hn, hf, hd, hsg, hg, hcp, nth, need, ctxFactor, residualFactor, Gen.residualBranchFactor] at h <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;>
     cases mu <;>

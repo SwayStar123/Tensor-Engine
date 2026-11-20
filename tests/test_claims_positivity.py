@@ -564,7 +564,7 @@ REFUSED = {
     "zero.zero[as built]": "identically zero at every step",          # a norm of an exact zero: an exact saddle
 }
 # a push of the stack onto itself doubles the stack's state every block: no init keeps it within its start
-INFEASIBLE = {"depth_push.depth_push[entry is stack]": "summed coherently over depth stay within the stack's start"}
+INFEASIBLE = {"depth_push.depth_push[entry is stack]": "summed over depth stay within the stream's scale at init"}
 
 
 def test_every_builder_is_called_by_some_graph():
@@ -696,7 +696,7 @@ def op_signature(op) -> tuple:
 
 def distinct_ops(ops) -> list:
     """The first (op, graph) pair of each op signature and what the graph's resolved assumptions hold for the op's
-    tensors and parameter (`Assumptions.held_for`: e.g. a depth-tied read's `coherent_averages` changes its rule's
+    tensors and parameter (`Assumptions.held_for`: e.g. a depth-tied read's `init_coherent` changes its rule's
     terms), in order."""
     first, resolved = {}, {}
     for op, graph in ops:

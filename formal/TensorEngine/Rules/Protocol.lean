@@ -86,9 +86,9 @@
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
-     vi (value_independence), dc (depth_coherence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent: `name>mono|...`, the
-     size of the summed dims each is coherent along, `-` empty, `_` None), ca (coherent_averages: the output names of the averages read coherent, `name|name`, `-` empty), bm
-     (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty), hs
+     vi (value_independence), dc (depth_coherence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent:
+     `name>dim~mono;...|...`, the dims each is coherent along, percent-encoded, with their sizes, `-` empty, `_` None),
+     bm (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty), hs
      (held_selection: `1` held, else `0`), rme (route_margin_exponent, a rational).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
@@ -186,7 +186,7 @@ def parseBroadcastMean (item : String) : Except String (String × Option Exp × 
   | [n, m, t] => do pure (n, ← parseOpt m, t == "1")
   | _ => throw s!"bad broadcast mean '{item}'"
 
-/-- `name>mono` (`Assumptions.across_overlaps`' overlap, `init_coherent`'s coherent size). -/
+/-- `name>mono` (`Assumptions.across_overlaps`' overlap). -/
 def parseNamed (what item : String) : Except String (String × Exp) := do
   match item.splitOn ">" with
   | [n, m] => match ← parseOpt m with
@@ -200,6 +200,32 @@ def parseShare (item : String) : Except String (String × Option Exp) :=
   | [n, m] => do pure (n, ← parseOpt m)
   | _ => throw s!"bad propagation share '{item}'"
 
+def hexDigit (c : Char) : Option Nat :=
+  if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat)
+  else if 'a' ≤ c && c ≤ 'f' then some (c.toNat - 'a'.toNat + 10)
+  else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
+  else none
+
+/-- Undo Python's `urllib.parse.quote` (UTF-8 bytes as `%XX`). -/
+def pctDecode (s : String) : Except String String := do
+  let rec go : List Char → List UInt8 → Except String (List UInt8)
+    | [], acc => pure acc.reverse
+    | '%' :: a :: b :: rest, acc => match hexDigit a, hexDigit b with
+      | some x, some y => go rest ((16 * x + y).toUInt8 :: acc)
+      | _, _ => throw s!"bad escape in '{s}'"
+    | c :: rest, acc => go rest ((String.singleton c).toUTF8.toList.reverse ++ acc)
+  let bytes ← go s.toList []
+  match String.fromUTF8? (ByteArray.mk bytes.toArray) with
+  | some t => pure t
+  | none => throw s!"bad UTF-8 in '{s}'"
+
+/-- `name>dim~mono;dim~mono` (`init_coherent`: an op's coherent dims, each percent-encoded, with its size). -/
+def parseCoherent (item : String) : Except String (String × List (String × Exp)) := do
+  let [n, ds] := item.splitOn ">" | throw s!"bad init coherent '{item}'"
+  pure (n, ← (ds.splitOn ";").mapM fun d => do
+    let [name, m] := d.splitOn "~" | throw s!"bad init coherent dim '{d}'"
+    pure (← pctDecode name, ← parseMono m))
+
 def assumptions (f : Fields) : Except String Assumptions := do
   let st := str f "st" "-"
   let structures ← if st == "-" then pure [] else (st.splitOn "|").mapM parseStructure
@@ -207,9 +233,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let updateRanks ← if ur == "-" then pure [] else (ur.splitOn "|").mapM parseRank
   let ic := str f "ic" "_"
   let initCoherent ← if ic == "_" then pure none else if ic == "-" then pure (some [])
-    else some <$> (ic.splitOn "|").mapM (parseNamed "init coherent")
-  let ca := str f "ca" "-"
-  let coherentAverages := if ca == "-" then [] else ca.splitOn "|"
+    else some <$> (ic.splitOn "|").mapM parseCoherent
   let ao := str f "ao" "-"
   let acrossOverlaps ← if ao == "-" then pure [] else (ao.splitOn "|").mapM (parseNamed "across overlap")
   let dt := str f "dt" "-"
@@ -225,8 +249,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
     | none => pure (some Exp.one)
   return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
-           valueIndependence := str f "vi" "1", depthCoherence := str f "dc" "aligned", updateRanks, initCoherent, coherentAverages, acrossOverlaps, depthTied,
-           copyCommon,
+           valueIndependence := str f "vi" "1", depthCoherence := str f "dc" "aligned", updateRanks, initCoherent,
+           acrossOverlaps, depthTied, copyCommon,
            broadcastMeans, heldSelection := str f "hs" "0" == "1", routeMarginExponent := str f "rme" "1" }
 
 def opInfo (f : Fields) : Except String OpInfo := do
@@ -303,26 +327,6 @@ def runRule (m : RuleM (List (Option Exp))) : String :=
   | .error e => s!"error {e}"
 
 def some' (m : RuleM (List Exp)) : RuleM (List (Option Exp)) := (·.map some) <$> m
-
-
-def hexDigit (c : Char) : Option Nat :=
-  if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat)
-  else if 'a' ≤ c && c ≤ 'f' then some (c.toNat - 'a'.toNat + 10)
-  else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
-  else none
-
-/-- Undo Python's `urllib.parse.quote` (UTF-8 bytes as `%XX`). -/
-def pctDecode (s : String) : Except String String := do
-  let rec go : List Char → List UInt8 → Except String (List UInt8)
-    | [], acc => pure acc.reverse
-    | '%' :: a :: b :: rest, acc => match hexDigit a, hexDigit b with
-      | some x, some y => go rest ((16 * x + y).toUInt8 :: acc)
-      | _, _ => throw s!"bad escape in '{s}'"
-    | c :: rest, acc => go rest ((String.singleton c).toUTF8.toList.reverse ++ acc)
-  let bytes ← go s.toList []
-  match String.fromUTF8? (ByteArray.mk bytes.toArray) with
-  | some t => pure t
-  | none => throw s!"bad UTF-8 in '{s}'"
 
 def parseFields (toks : List String) : Fields :=
   toks.map fun t => match t.splitOn "=" with

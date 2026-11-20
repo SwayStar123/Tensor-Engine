@@ -55,18 +55,30 @@ def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option RankSetting) := do
   if op.selects then return none
   return (a.updateRanks.reverse.find? (·.1 == name)).map (·.2)
 
+/-- `rules.coherent_entry`: the dims (name, size) the op is read coherent along at init (none: `[]`). -/
+def coherentEntry (op : OpInfo) (a : Assumptions) : List (String × Exp) :=
+  (((a.initCoherent.getD []).find? (·.1 == op.outputName)).map (·.2)).getD []
+
+/-- The summed dims of `coherentEntry` (its averaged count aside). -/
+def coherentSummed (op : OpInfo) (a : Assumptions) : List (String × Exp) :=
+  (coherentEntry op a).filter (·.1 != averagedCount)
+
 /-- `rules.init_coherent`: the op's sum is read coherent at init along some summed dim. -/
 def initCoherent (op : OpInfo) (a : Assumptions) : Bool :=
-  ((a.initCoherent.getD []).find? (·.1 == op.outputName)).isSome
+  !(coherentSummed op a).isEmpty
 
 /-- `rules.coherent_size`: the size of the summed dims the op's sum is read coherent along at init (none: `one`). -/
 def coherentSizeOf (op : OpInfo) (a : Assumptions) : Exp :=
-  (((a.initCoherent.getD []).find? (·.1 == op.outputName)).map (·.2)).getD Exp.one
+  (coherentSummed op a).foldl (fun s d => s + d.2) Exp.one
 
-/-- `rules.average_coherence`: aligned where the op's average is read coherent (`Assumptions.coherent_averages`), else
+/-- The op's average is read coherent at init: its entry names its averaged count. -/
+def averagedCoherent (op : OpInfo) (a : Assumptions) : Bool :=
+  (coherentEntry op a).any (·.1 == averagedCount)
+
+/-- `rules.average_coherence`: aligned where the op's average is read coherent (`averagedCoherent`), else
     `otherwise`. -/
 def averageCoherence (op : OpInfo) (a : Assumptions) (otherwise : String) : String :=
-  if a.coherentAverages.contains op.outputName then "aligned" else otherwise
+  if averagedCoherent op a then "aligned" else otherwise
 
 /-- `vocabulary.VARS["across_overlap"]`: the op's `Assumptions.across_overlaps` entry (none: absent). -/
 def acrossOverlapOf (op : OpInfo) (a : Assumptions) : Option Exp :=

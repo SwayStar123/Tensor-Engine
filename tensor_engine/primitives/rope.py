@@ -11,7 +11,8 @@ from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled, same_axes
+from .base import (MAPS, Dependence, PositionMap, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled,
+                   same_axes)
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -29,6 +30,9 @@ class Rope(Primitive):
     first_step_profile = MAPS  # `Stat.profile`: carried where each rotated pair has one scale
 
     builders = ("rope",)
+
+    def position_map(self, op):
+        return PositionMap(keeps=True)        # a rotation by each position's angle
 
     def vanishing_order(self, op, orders, n):
         return orders.of(op.inputs[0], n)     # rotates pairs: |y_S| over whole pairs is |x_S|, a split pair is stated
@@ -176,16 +180,6 @@ class Rope(Primitive):
         pair = first | second
         return zero_unless(torch.cat([pair, pair], -1), step.out_shape)
 
-    def demand(self, op, step, out):
-        # each pair (i, i + d/2) is rotated: a coordinate reads its partner where the angle's sine is not zero
-        import torch
-        shape = step.shapes[0]
-        lead = len(shape) - 3
-        angles = _angles(op, shape[1], shape[-1], step.ctx)
-        cos, sin = (f.reshape(1, shape[1], *[1] * lead, -1) != 0 for f in (angles.cos(), angles.sin()))
-        first, second = out.chunk(2, -1)
-        return [torch.cat([first & cos | second & sin, first & sin | second & cos], -1)], None
-
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         position_axis = op.attrs.get("position_axis", 1)
@@ -237,9 +231,3 @@ def _frequencies(op, ctx):
         return torch.tensor(op.attrs["frequencies"], dtype=torch.float64)
     return ctx.buffer(op.attrs["buffer"]) if "buffer" in op.attrs else None
 
-
-def _angles(op, positions: int, width: int, ctx):
-    """The op's (positions, width / 2) rotation angles (`torch_ops.rope_angles`)."""
-    from ..torch_ops import rope_angles
-    return rope_angles(positions, width, op.attrs.get("base", ROPE_BASE), op.attrs.get("position_scale", 1),
-                       frequencies=_frequencies(op, ctx))

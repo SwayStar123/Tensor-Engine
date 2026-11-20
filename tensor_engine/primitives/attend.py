@@ -49,6 +49,9 @@ class Attend(Primitive):
     assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS)    # keys averaged at init; the change (claims.MUL_DELTA)
     unit_constant = True
 
+    def position_count(self, op, counts):
+        return counts[0]      # at the queries (a pairwise input's count is its queries')
+
     def axis_links(self, op):
         links = same_axes(op, [1])                       # the output has v's dims; probs prefix them
         for k in range(len(op.inputs[0].dims)):
@@ -196,7 +199,7 @@ class Attend(Primitive):
         # of no derived logits are read at their own scale
         keys = op.attrs["keys"]
         return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
-                          logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True)
+                          logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True, means=(1,))
 
     # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
     def forward_zero(self, op, z, pz):
@@ -229,13 +232,6 @@ class Attend(Primitive):
         import torch
         p, v = _factors(step)
         return torch.where((p & v).any(2), float("nan"), 0.0).to(torch.float64)
-
-    def demand(self, op, step, out):
-        # out = sum over keys of p v: a weight is read where its value is not an exact zero and v.v. (a masked key's
-        # weight is exactly zero)
-        from .dependence import summed_product
-        dp, dv = summed_product(out, *_factors(step), (2,))
-        return [dp.reshape(step.shapes[0]), dv.squeeze(1)], None
 
     def run(self, op, xs, w, ctx):
         return attend(*xs)

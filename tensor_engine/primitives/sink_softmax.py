@@ -36,7 +36,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from ..rulelang import semantics
 from . import softmax
-from .base import (MASKED, NONNEGATIVE, ZERO, Dependence, KeyRestriction, PairCounts, Primitive, Sums,
+from .base import (MASKED, NONNEGATIVE, ZERO, Dependence, KeyRestriction, PairCounts, PositionMap, Primitive, Sums,
                    UnsupportedFirstStepError, gradient_formed, per_entry_support, same_axes, visible_counts,
                    weight_gradient)
 from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_pairs, softmax_sums
@@ -50,6 +50,9 @@ class SinkSoftmax(Primitive):
     kind = "sink_softmax"
     carries_copies = True                   # normalises over key positions, alike for every slice
     layout_preserving = True
+
+    def position_map(self, op):
+        return PositionMap(keeps=True)        # over the keys of each query
 
     def axis_links(self, op):
         rank = len(op.inputs[0].dims)                   # one sink per entry of x's feature dims
@@ -168,13 +171,6 @@ class SinkSoftmax(Primitive):
     def constants(self, op, step):
         from .dependence import softmax_constants
         return softmax_constants(readable(op.attrs["mask"], step.constants[0]), 2, sink=True)
-
-    def demand(self, op, step, out):
-        # the sink logit (one per lead index) in the denominator keeps a lone readable key from being a constant 1
-        from .dependence import reduce_to, softmax_rows
-        finite = readable(op.attrs["mask"], step.constants[0])
-        rows = (out & finite).any(2)
-        return [softmax_rows(out, finite, 2, sink=True)], reduce_to(rows, step.w_shape)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

@@ -12,9 +12,10 @@ From that the module derives what the engine otherwise configures:
 * `init_coherence`: for every contraction over a growing dim (a linear map summing over its growing
   side, or `contract` over a growing dim), whether it is coherent at init: E[w x] (or E[a b]) can be
   nonzero, a law-of-large-numbers sum (size n), or exactly zero, leaving a CLT fluctuation (size
-  sqrt(n)). The engine reads this analysis (`rules.Assumptions.init_coherent` defaults to it, filled in
-  by `solve.resolve_assumptions` as output tensors): the CLT case unless weight reuse makes a contraction coherent, as
-  when a tied head acts on a stream that contains its own columns, or shared query/key projections
+  sqrt(n)). The engine reads this analysis (`rules.Assumptions.init_coherent` defaults to it with the coherent
+  averages' counts, `coherent_reads`, filled in by `solve.resolve_assumptions` as output tensors): the CLT case
+  unless weight reuse makes a contraction coherent, as when a tied head acts on a stream that contains its own
+  columns, or shared query/key projections
   give E[q k] = E[a a'] != 0 (``contract(a, a)`` is read as coherent whatever this says). Operands that read one
   source only at distinct coordinates (the rows of a packed projection, `lineage`) are odd under flipping the
   entries one of them reads (`apart`).
@@ -47,6 +48,7 @@ from dataclasses import dataclass, field, replace
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from fractions import Fraction
+from functools import reduce
 from itertools import product
 
 from . import exponents, fixpoint, lineage, rule_memo
@@ -55,7 +57,7 @@ from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
 from .bitmask import Registry
-from .graph import DENSE, Dim, Graph, Param, Tensor, along_scale, total_size
+from .graph import AVERAGED, DENSE, Dim, Graph, Param, Tensor, along_scale, total_size
 from .overlap import overlap
 from .param_geometry import is_lookup_input
 
@@ -179,30 +181,76 @@ def coherent_reason(subject: str, p: Mapping, q: Mapping, pretrained: frozenset)
 def zero_mean(name: str, out) -> bool:
     """Whether tensor ``name``'s entries have mean zero at init: odd under a random source's flip, a Gaussian of a
     random matrix (`Primitive.law`), or a sum over growing dims read CLT along one (a `Contraction` of the output: terms
-    sharing a nonzero mean would make every dim coherent). The data's flips are not read (`mean_sources`)."""
+    sharing a nonzero mean would make every dim coherent). The data's flips are not read (`feature_mean`)."""
     records = [c.clt for c in out.contractions if c.op == name and c.of_output]
     return (out.law.get(name) == "gaussian" or bool(records) and all(records)
             or odd_product(without_sources(out.parity[name], out.pretrained), {}))
 
 
-def mean_sources(t: Tensor, out) -> list[str]:
-    """The sources (random ones and graph inputs) ``t``'s entries may share a nonzero mean through: none if `zero_mean`,
-    its graph inputs too unless a flip of the data makes it odd (`INDEPENDENT_DATA`, `InitProvenance.data_parity`)."""
-    if zero_mean(t.name, out):
-        return []
-    read = out.lineage[t.name].keys()
-    odd = odd_product(without_sources(out.data_parity[t.name], out.pretrained), {})
-    return sorted(read if not odd else read - out.inputs)
+ZERO, SHARED, UNDECIDED = "zero", "shared", "undecided"
+
+
+def _data(ts: tuple[Tensor, ...], out) -> dict:
+    """The data parity of the product of ``ts``' entries at one coordinate (pretrained sources dropped)."""
+    return without_sources(reduce(par_mul, (out.data_parity[t.name] for t in ts), Parity()), out.pretrained)
+
+
+def feature_mean(t: Tensor, out) -> tuple[str, list[str]]:
+    """ZERO (and the flips that make it so) where a flip makes ``t``'s entries odd along a feature sum: a random
+    source's (`zero_mean`) or, reading only data, a data input's (`INDEPENDENT_DATA`); else UNDECIDED (coherent)."""
+    read, data = out.lineage[t.name].keys(), _data((t,), out)
+    if zero_mean(t.name, out) or odd_product(data, {}) and read <= out.inputs:
+        return ZERO, [k for k in Parity.of(data).odd_keys() if not k.endswith(OWN)]
+    return UNDECIDED, sorted(read)
+
+
+def position_mean(ts: tuple[Tensor, ...], out) -> tuple[str, list[str]]:
+    """How the product of ``ts``' entries at one position is shared across positions. A parameter is one draw every
+    position shares, so only data flips decide. ZERO: odd under a sign-symmetric data input (`INDEPENDENT_DATA`) that
+    every factor reading it reads position-wise (`InitProvenance.mixed`), so distinct positions are orthogonal. SHARED:
+    every input read is such data (a draw's mean, or a mix's common part: an upper bound where independent draws leave
+    a fraction, tanh(W x) tanh(V x)). UNDECIDED: an undeclared input (ids, position indices, fixed maps) or none."""
+    data = _data(ts, out)
+    odd = [k for k in Parity.of(data).odd_keys() if k in out.inputs]
+    unmixed = [k for k in odd if not any(k in out.mixed[t.name] for t in ts)]
+    if unmixed:
+        return ZERO, unmixed
+    # through a norm the lineage drops its input; the data parity keeps a symmetric one's key
+    read = set().union(*(out.lineage[t.name].keys() for t in ts))
+    inputs = sorted((read | {k.removesuffix(OWN) for k in data}) & out.inputs)
+    declared = bool(inputs) and all(out.data_parity[k] for k in inputs)
+    return SHARED if declared else UNDECIDED, inputs
+
+
+def record_sum(op, out, over: tuple[Dim, ...], along: tuple[bool, ...], repeated: tuple, mean: tuple[str, list[str]]
+               ) -> None:
+    """Records ``op``'s sum of its first input's entries over growing dims ``over`` (a count's too,
+    `Primitive.count_dims`; a dim may repeat) as a `Contraction`, coherent (an LLN sum) along the entries of ``over``
+    ``along`` marks: ``repeated`` lists per entry the sources read at several coordinates along it, ``mean``
+    (`feature_mean`, `position_mean`) how its entries share a mean."""
+    reading, sources = mean
+    coherent = tuple(d for d, on in zip(over, along) if on)
+    read = sorted(set().union(*(shared for shared, on in zip(repeated, along) if on)))
+    names = "" if coherent == over else " along " + ", ".join(dict.fromkeys(d.name for d in coherent))
+    named = ", ".join(sources)
+    reason = (f"its entries read {', '.join(read)} at several coordinates{names}" if read else
+              f"its positions share a mean or mix of the sign-symmetric data {named}" if coherent and reading == SHARED
+              else f"no flip of {named} makes its entries odd" if coherent and named else
+              "it reads no source: its entries are not derived to differ across the sum" if coherent else
+              "odd under the own values of a source it reads at distinct coordinates" if reading != ZERO else
+              f"odd under {named}" if named else "a sum or Gaussian of mean zero at init")
+    out.contractions.append(Contraction(op.output.name, op.kind, over, coherent, coherent, reason, lineage=True,
+                                        operands=(0,)))
 
 
 def correlated(t: Tensor, parity: Mapping, shared, out) -> bool:
     """Whether ``t``'s terms differing along a summed axis it reads the sources ``shared`` at several coordinates along
-    (`repeated_axes`) may correlate (E[t_i t_j] != 0), so a sum over it is coherent: they share a source or may share a
-    mean (`mean_sources`), unless ``parity`` (``t``'s, as `summed_parity` reads it) is odd under the own values of a
-    source ``t`` reads at distinct coordinates along it, which flips t_i and not t_j."""
+    (`repeated_axes`) may correlate (E[t_i t_j] != 0), so a sum over it is coherent: they share a source or their mean
+    is not derived zero (`feature_mean`), unless ``parity`` (``t``'s, as `summed_parity` reads it) is odd under the own
+    values of a source ``t`` reads at distinct coordinates along it, which flips t_i and not t_j."""
     read = out.lineage[t.name]
     own = {k.removesuffix(OWN) for k in Parity.of(parity).odd_keys() if k.endswith(OWN)}
-    return bool(shared or mean_sources(t, out)) and not any(k in read and k not in shared for k in own)
+    return (bool(shared) or feature_mean(t, out)[0] != ZERO) and not any(k in read and k not in shared for k in own)
 
 
 def repeated_axes(read: dict, t: Tensor, axes) -> tuple[list[str], ...]:
@@ -346,6 +394,7 @@ class InitProvenance:
     law: dict[str, str] = field(default_factory=dict)                # tensor -> its law at init, if known (`Primitive.law`)
     zero: frozenset = frozenset()                                    # parameters exactly zero at init (`zero_params`)
     fixed: frozenset = frozenset()                                   # parameters of no growing dim (fixed-size draws)
+    mixed: dict[str, frozenset] = field(default_factory=dict)        # tensor -> inputs it reads across positions
     deterministic: frozenset = frozenset()  # tensors fixed at init: zero, or of such by an op adding no lineage
                                             # source and reading no random parameter (dropout masks are not read)
     reads: dict[str, frozenset] = field(default_factory=dict)        # tensor -> the graph inputs it reads (by edges)
@@ -367,6 +416,7 @@ class Sweep:
     out: InitProvenance
     fed: dict[tuple, list[Tensor]] = field(default_factory=dict)
     hist: set = field(default_factory=set)
+    data: bool = False      # the data-parity shadow: the data's flips alone, every parameter one fixed draw
 
 
 def zero_params(graph: Graph, init: dict) -> frozenset:
@@ -456,8 +506,9 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
     streams = blocks(graph)
     local = {name: local_sources(graph, block) for name, block in streams.items()}
     written: dict[str, tuple[dict, dict, dict]] = {}
+    mixed = _position_mixed(graph, streams)
     for sweeps in range(SWEEP_BUDGET + 1):  # monotone over pieces the graph's own fractions form: finite, but a roll
-        out = _sweep(graph, written, zero, zeros)   # of the stream moves one feature per sweep
+        out = _sweep(graph, written, zero, zeros, mixed)    # of the stream moves one feature per sweep
         settled = {name: _layers(block, out, local[name]) for name, block in streams.items()}
         if settled == written or sweeps == SWEEP_BUDGET:
             changed = {} if settled == written else {
@@ -526,18 +577,38 @@ def _layers(block, out: InitProvenance, local: set[str]) -> tuple[dict, dict, di
     return tuple(_local_free(d[name], local) for d in (out.parity, out.lineage, out.data_parity))
 
 
+def _position_mixed(graph: Graph, streams: dict) -> dict[str, frozenset]:
+    """The graph inputs each tensor reads across positions: through an op not position-wise (`PositionMap.rows` None:
+    it reads another position, or declares no map), a stream's start carrying its layers' (a fixed point)."""
+    from .primitives import of
+    carried: dict[str, tuple[frozenset, frozenset]] = {}
+    while True:
+        reads = {t.name: frozenset((t.name,)) for t in graph.tensors.values() if t.producer is None}
+        mixed = dict.fromkeys(reads, frozenset())
+        for op in graph.ops:
+            read, mix = carried.get(op.output.name, (frozenset(), frozenset()))
+            reads[op.output.name] = read.union(*(reads[t.name] for t in op.inputs))
+            mixed[op.output.name] = (reads[op.output.name] if of(op).position_map(op).rows is None
+                                     else mix.union(*(mixed[t.name] for t in op.inputs)))
+        settled = {name: (reads[block.output.name], mixed[block.output.name]) for name, block in streams.items()}
+        if settled == carried:
+            return mixed
+        carried = settled
+
+
 def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: frozenset,
-           zeros: frozenset) -> InitProvenance:
+           zeros: frozenset, mixed: dict[str, frozenset]) -> InitProvenance:
     """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name). The data parity
     runs the same `init_parity` rules on a shadow sweep sharing the rest of the state (its verdicts are dropped)."""
     from .primitives import differs_at_init, of
     out = InitProvenance(pretrained=frozenset(name for name, p in graph.params.items() if p.pretrained), zero=zero,
                          reread=reread_params(graph),
                          inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
-                         fixed=frozenset(name for name, p in graph.params.items() if not grows(p.shape)))
+                         fixed=frozenset(name for name, p in graph.params.items() if not grows(p.shape)),
+                         mixed=mixed)
     deterministic = set(zeros)
     par, data, trans, lin = out.parity, out.data_parity, out.transposes, out.lineage
-    sweep, shadow = Sweep(out), Sweep(replace(out, parity=data, contractions=[], zdot=[]))
+    sweep, shadow = Sweep(out), Sweep(replace(out, parity=data, contractions=[], zdot=[]), data=True)
     for t in graph.tensors.values():
         if t.producer is None:
             par[t.name], trans[t.name], lin[t.name] = Parity(), set(), lineage.source(t.name, t.dims)
@@ -728,7 +799,8 @@ NONCANCELLING = Stated(
 
 COHERENT_AVERAGE = Stated(
     "coherent averages",
-    "averages over a growing count whose operands meet at init (`Assumptions.coherent_averages`): their cross moment "
+    "averages over a growing count whose operands meet at init (`Assumptions.init_coherent`: their averaged count): "
+    "their cross moment "
     "at one position (E[p_s v_s], a delta rule's E[(q . k_s) v_s]; across positions for `Dependence.across` pairs) "
     "does not vanish with the count, so the sum is read as coherent (LLN), its Cauchy-Schwarz bound "
     "(claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1)): a "
@@ -938,6 +1010,11 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
                        across=True, overlap=overlap(op), **across)
             gram.append(op.output.name)
+        means = tuple(op.inputs[i] for i in dependence.means)
+        read_coherent = any(c.op == op.output.name and c.growing for c in found)   # one coherent record per average
+        if growing and means and not read_coherent and (mean := position_mean(means, prov))[0] == SHARED:
+            record(f"reads its averaged terms ({', '.join(t.name for t in means)}) as uncorrelated across positions at "
+                   f"init, but they share a mean or mix of the sign-symmetric data {_names(mean[1])}", mean[1])
         for i, axis in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             t = op.inputs[i]
             dim = t.dims[axis]
@@ -948,9 +1025,9 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             if repeated:
                 record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but they read "
                        f"{_names(repeated)} at more than one coordinate along it", repeated, along=(i, dim.name))
-            elif random := mean_sources(t, prov):
+            elif (mean := feature_mean(t, prov))[0] != ZERO:
                 record(f"reads the entries of {t.name} along {dim.name} as uncorrelated at init, but no flip of "
-                       f"{_names(random)} makes them odd: they may share a nonzero mean", random, along=(i, dim.name))
+                       f"{_names(mean[1]) or 'a source'} makes them odd: they may share a nonzero mean", mean[1], along=(i, dim.name))
             elif inputs & lineages[t.name].keys():
                 stated.append(INDEPENDENT_DATA)
         for i, axis in dependence.uncorrelated:
@@ -1003,6 +1080,15 @@ def averages(graph: Graph) -> tuple[str, ...]:
 def coherent_averages(graph: Graph) -> tuple[str, ...]:
     """The output names of the averages over a growing count whose operands meet at init (`COHERENT_AVERAGE`)."""
     return tuple(dict.fromkeys(c.op for c in correlated_operands(graph)[0] if c.growing))
+
+
+def coherent_reads(graph: Graph) -> tuple[tuple[Tensor, tuple[str, ...]], ...]:
+    """`Assumptions.init_coherent` derived from structure: per op, the dims its sums are read coherent along at init
+    (`coherent_at_init`) and its averaged count where its average is coherent (`coherent_averages`, `graph.AVERAGED`)."""
+    named = coherent_at_init(graph)
+    for name in coherent_averages(graph):
+        named[name] = named.get(name, ()) + (AVERAGED,)
+    return tuple((graph.tensors[name], dims) for name, dims in named.items())
 
 
 def stated_for(stated: Stated, labels) -> Stated:
@@ -1896,8 +1982,8 @@ def identical_copies(graph: Graph) -> list[str]:
 
 def coherent_at_init(graph: Graph, every: bool = False) -> dict[str, tuple[str, ...]]:
     """The sums read coherent at init by default and the names of the dims they are coherent along
-    (`Assumptions.init_coherent` None; a given tuple replaces it, but must keep the bounded ones,
-    `solve._check_copy_sums`): the growing contractions coherent at init (`init_coherence`), the sums over identical
+    (`Assumptions.init_coherent` None, with `coherent_reads`' averaged counts; a given tuple replaces it, but must keep
+    the bounded ones, `solve._check_copy_sums`): the growing contractions coherent at init (`init_coherence`), the sums over identical
     copies and those bounded so (`CopySum.bound`). ``every``: each such sum along every dim it sums over, coherent or
     not (the members `rules_data` ablates)."""
     out = {c.op: tuple(d.name for d in (c.over if every else c.coherent)) for c in init_coherence(graph)

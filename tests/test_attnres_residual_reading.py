@@ -5,10 +5,10 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, trace
-from tensor_engine.exponents import Mono
+from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import depth_read
-from tensor_engine.primitives.depth_stack import depth_stack
+from tensor_engine.primitives.depth_stack import depth_stack, stack_depth
 
 VOCAB, SEQ = 64, 8
 
@@ -75,8 +75,10 @@ def test_the_reads_fade_along_depth_and_their_norms_report_it():
     degenerate along depth (`regimes`: a norm's eps is its only O(1) scale), with its eps crossover stated; the
     pre-norm twin's stream does not fade."""
     stack, stream = _derived(True), _derived(False)
-    reads = {op.output.name for op in stack.graph.ops if op.kind == "depth_read"}
-    assert {stack.forward[r] for r in reads} == {Mono.of(depth=-1)}
+    reads = {op.output.name: op for op in stack.graph.ops if op.kind == "depth_read"}
+    for name, op in reads.items():      # the state over n
+        (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=stack_depth(op.inputs[0]))
+        assert stack.forward[name] == stack.forward[op.inputs[0].name] + weight, name
     norms = {op.output.name for op in stack.graph.ops if op.kind == "norm" and op.inputs[0].name in reads}
     faded = {r.op for r, ray in stack.regimes().items() if ray == {"depth": 1}}
     assert faded == norms and norms <= {op for op, axis in stack.eps_crossovers() if axis == "depth"}

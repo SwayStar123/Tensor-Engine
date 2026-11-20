@@ -17,6 +17,9 @@ inductive RankSetting
   | cap (R : Exp)
   | exact (r : Exp)
 
+/-- `graph.AVERAGED`: the name of an op's averaged count in its `initCoherent` entry. -/
+def averagedCount : String := "#averaged"
+
 /-- `rules.Assumptions` (the same fields and defaults). -/
 structure Assumptions where
   updateAlignment : String := "aligned"
@@ -27,9 +30,8 @@ structure Assumptions where
   valueIndependence : String := "1"
   depthCoherence : String := "aligned"   -- how the blocks' update-built changes add over depth (a coherence or a beta)
   updateRanks : List (String × RankSetting) := []   -- per-parameter rank of a "flat" update (cap or exact)
-  initCoherent : Option (List (String × Exp)) := none   -- per op coherent at init along some summed dims: its output
-                                                         -- name and those dims' size
-  coherentAverages : List String := []   -- output names of the averages over a growing count whose operands meet
+  initCoherent : Option (List (String × List (String × Exp))) := none   -- per op read coherent at init along some
+    -- dims: its output name and each dim's name and size (a summed dim or count; `averagedCount`: its averaged count)
   acrossOverlaps : List (String × Exp) := []   -- per average reading its score-value covariance: P^1/2's exponent
   depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
   copyCommon : Option (List String) := none   -- sums over copies (expand) whose gradients have a common part (none: all)

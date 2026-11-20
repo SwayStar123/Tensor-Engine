@@ -1,6 +1,6 @@
 """The depth exponent's selector (`assumptions.DEPTH_COHERENCE`, `Assumptions.depth_coherence`): the blocks' update-built
-changes keep a common share rho^2 = L^-beta, so L of them add as `rules.sum_gains(L, beta)` and the per-block change
-that keeps the stream within its start is the inverse of that sum: alpha = max(1 - beta/2, 1/2)."""
+changes keep a common share (a Gram ratio) rho = L^-beta, so L of them add as `rules.sum_gains(L, beta)` and the
+per-block change that keeps the stream within its start is the inverse of that sum: alpha = max(1 - beta/2, 1/2)."""
 import pytest
 import torch
 

@@ -13,7 +13,6 @@ from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
 from .base import (CARRIES, KEPT, KEYS, MASKED, POSITION, Dependence, OwnGains, PositionMap, Primitive, Sums,
                    every_entry, loaded_table_stated, loaded_table_tail, passes, rescaled, same_axes)
-from .dependence import pointwise
 from .offset import _constant, table_rows
 
 
@@ -53,7 +52,8 @@ class Scale(Primitive):
     sums = Sums.NONE  # a multiplier
 
     def position_map(self, op):
-        return PositionMap(rows=1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
+        rows = 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op)
+        return PositionMap(rows=rows, keeps=True)
 
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
@@ -158,10 +158,6 @@ class Scale(Primitive):
         c = step.constants[0]
         out = self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
         return out.where(_multiplier(self, op, step) != 0, 0.0)
-
-    def demand(self, op, step, out):
-        # an entry is read where its fixed multiplier (a recorded table: e.g. a 0/1 mask) is not zero
-        return pointwise(step, out & (_multiplier(self, op, step) != 0)), None
 
     def scalar_function(self, op):
         return None if "buffer" in op.attrs or "table_value" in op.attrs else ()

@@ -3,40 +3,52 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-19 — The depth factor is the finite-depth law S(L)^-1/2 at a run-stated rho; rho rises with width
+## 2026-11-19 — The depth factor is the finite-depth law Q(L)^-1/2 at a run-stated rho
 
-Refereed (P134 / P134b on `pro-answers`) and an owner decision, superseding the selector reading of the entry below.
-- **The trained cross-block coherence ρ is a property of the run.** At constant ρ the blocks' transported one-step
-  updates have the Gram sum S(L) = L(1 + (L − 1)ρ). The maximal update puts the per-block change at S(L)^-½.
+Refereed (P134 / P134b / P134c on `pro-answers`, the makeup note `pro_answers/verify/makeup.md`) and an owner decision,
+superseding the selector reading of the entry below.
+- **ρ_T is the horizon write coherence, a property of the run.** It is the Gram ratio of the blocks' accumulated writes
+  U_l (each depth unit's whole write, init writes included) at the tuning horizon, in the stream metric before the
+  final norm: Q_T = Σ‖U_l‖²(1 + (L − 1)ρ_T), with Σ‖U_l‖² ∝ L (each unit's write norm depth-free). It is not a mean
+  pair cosine and not a per-step coherence, and it is never reused along the duration axis. The maximal update puts
+  the per-block change at Q_T^-½.
 - **The engine ships that as a closed-form factor on top of the exponent solution** (`depth_law.depth_factors`, as
   `sde` sits on top for batch and duration).
-  - Each coefficient's factor is L^e_ind (1 + (L − 1)ρ)^(e_coh − e_ind). The ends e_ind and e_coh are the derivations
-    summing the blocks' changes independently and coherently. Affinity in the sum's exponent is checked at the β = ½
-    derivation, so the split between init, lr and eps is the derivation's.
-  - ρ is asserted on the target run and assumed equal on the base run (`run depth coherence`). With no assertion the
-    ratio is undetermined between its ρ = 0 and ρ = 1 limits. There is no default.
-  - The premise without ρ, `trained depth coherence` (ρ bounded below, α + γ = 1), is the L ≫ L* limit.
-- **Zero-query Block AttnRes and pre-norm share the L ≫ L* exponent** (identical coherent ends). Below L*, AttnRes keeps
-  its branch init at L^-1. Its queries re-weight their sources with one parameter's LLN-coherent sum, whatever the
-  cross-block ρ, and pre-norm has no such channel. That differs from the owner's "same factor at every ρ"; it is left
-  for the owner to decide, not tuned away.
+  - Each coefficient's factor is L^e_ind (1 + (L − 1)ρ_T)^(e_coh − e_ind). The ends e_ind and e_coh are the
+    derivations summing the blocks' changes independently and coherently. Affinity in the sum's exponent is checked at
+    β = ¼, ½ and ¾, so the split between multiplier, init, lr, eps and decay is the derivation's. A coefficient absent
+    at every end has no factor; one absent at some ends is refused. The re-derived ends' premises and issues are
+    carried.
+  - ρ_T is asserted on the target run and assumed equal on the base run (`run depth coherence`), drifting as
+    ρ_0 (L/L_0)^-g with g ≥ 0 (asymptotic sum exponent max(½, 1 − g/2)). There is no default.
+  - With no assertion the report is the ρ = 0 and ρ = 1 ratios (α ∈ [½, 1]), resting like the factor on the makeup
+    premise below; the bracket [κ², ½ + κ²] is not reported (its union over unknown ρ is (0, 3/2)).
+  - `depth-free stream makeup`: at the tuned factor and the tuning horizon the stream's branch : embedding makeup is
+    the same at every depth. Under normed reads the factor is then Q_T^-½ exactly (an identity of the gauge). It is an
+    unproved premise with a known counterexample class: no Gram statistic implies it, and it fails in solvable
+    single-read models. Without it the factor is undetermined.
+  - The premise without ρ_T, `trained depth coherence` (ρ_T bounded below, α + γ = 1), is the L ≫ L* limit.
+- **Zero-query Block AttnRes and pre-norm get the same factor at every ρ_T** (identical ends,
+  `test_depth_law`): the read's re-weighting is its own change rule's, at the queries' actual logit change.
 - **The referee's "refuse a saturated normaliser input" was tried and not shipped.**
   - A requirement against the input's init scale de-maximalises ordinary μP readout → norm networks: emb lr n^-½
     instead of 1.
   - The AttnRes overshoot it targeted is gone at its source: the read now counts its change and its forward at one
     scale.
-- **The law's ρ is the horizon write coherence (refereed P134c).** It is the Gram ratio of the blocks' accumulated writes
-  at the tuning horizon, in the stream metric before the final norm: Q_T = Σ‖U_l‖²(1 + (L − 1)ρ_T).
-  - It is not a mean cosine and not a per-step coherence. It depends on the horizon and is never reused along the
-    duration axis.
-  - It drifts as ρ_T(L) = ρ_0 (L/L_0)^-g, with (ρ_0, g) asserted, so the asymptotic exponent is 1 − g/2.
-  - The factor also rests on a heuristic premise: the trained stream's embedding : branch makeup is depth-free.
-- **Per-step ρ is a different quantity.** PR #349 measures it at 0.28–0.43 on pre-norm Adam. It belongs only to a
-  per-step movement / base-lr bound, valid while the embedding dominates the stream. That bound is not built (open).
-- **This study's ρ** comes from cumulative, untransported block-output changes. It is 0.045 / 0.08 / 0.12 at n = 32 /
-  64 / 128, with D = −0.032 ± 0.006.
-- **One degree of freedom.** A branch-output scale λ equals an embedding scale 1/λ under normed reads. The lint's
-  stream gauge now says the stream's start and its writes have one base constant between them.
+- **Per-step ρ is a different quantity.** PR #349 measures it at 0.28–0.43 on pre-norm Adam, but only after
+  transporting to the logits; in the stream metric per-step ρ ≈ ρ_T (PR #351). It belongs only to a per-step movement
+  / base-lr bound, valid while the embedding dominates the stream. That bound is not built (open).
+- **Executed, pre-registered (PR #351, `cl-stream-share-depth`).** The E0 gauge swap is exact (1.6e-13). The per-step
+  closed form is rejected (AttnRes at 100 steps, 4.9 SE off). On pre-norm the measured ρ_T falls from 0.072 (L = 4) to
+  0.043 (L = 32), fit ρ_0 = 0.068, g = 0.22: the law gives −0.66 (−0.73 at g = 0) against −0.69 ± 0.18 measured there
+  and −0.66 ± 0.12 in the earlier scan. ρ_T depends on the horizon (AttnRes: ≈ 0.3 at 100 steps, ≈ 0.1 at 400). E1 on
+  pre-norm was underpowered, so the makeup premise stays unchecked.
+- **This study's ρ** is a mean pair cosine of cumulative block-output changes, not the Gram ratio: 0.045 / 0.08 / 0.12
+  at n = 32 / 64 / 128, with D = −0.032 ± 0.006.
+- **User-side check, not in the engine:** Π = λ°·s (the held-out-optimal rescale of the branch outputs times their
+  share) flat in L supports the makeup premise; measuring it is a λ scan, a tuning helper the engine does not ship.
+- **One degree of freedom.** Under normed reads the (init, lr) base constants of the stream's start and of its writes
+  are one: L^-α on the writes is L^+α on the start. The lint's stream gauge says so.
 - **Open:**
   - A fixed per-block channel (scalar gate × init branch) is incoherent by structure. The `hyper_residual` /
     `residual` fix belongs to the mHC-gated lead. Until then, a learned scalar branch gate makes the factor soft.
@@ -46,16 +58,16 @@ Refereed (P134 / P134b on `pro-answers`) and an owner decision, superseding the 
 
 ## 2026-11-19 — The depth exponent is selected by the blocks' common share: a stated family, a finite-depth crossover
 
-AttnRes (−0.74, −0.67), pre-norm (−0.66 to −0.83 val) and mHC (`mhc_transfer`: drift-free ≈ L^-0.4) all want branch
-factors shallower than the engine's L^-1. Derived (`assumptions.DEPTH_COHERENCE`):
-- Each block's per-step change keeps a common share ρ (ρ² the norm-weighted mean pairwise cosine). L of them sum as
-  c (ρ² L² + (1 − ρ²) L)^1/2, so the per-block change is c ∝ (ρ² L² + (1 − ρ²) L)^-1/2.
-- **The selector is ρ²'s depth exponent β.** With ρ² ∝ L^-β the branch outputs' init and lr are L^-(1 − β/2), a
-  family over [½, 1]. β = 0 (a Θ(1) common share, the depth-continuum reading) is α = 1.
+AttnRes (−0.74, −0.67), pre-norm (−0.66 to −0.83 val) and mHC (drift-free ≈ L^-0.4) all want branch factors
+shallower than the engine's L^-1. Derived (`assumptions.DEPTH_COHERENCE`):
+- Each block's per-step change keeps a common share: ρ, the norm-weighted mean pairwise cosine. L of them sum as
+  c (ρ L² + (1 − ρ) L)^1/2, so the per-block change is c ∝ (ρ L² + (1 − ρ) L)^-1/2.
+- **The selector is ρ's depth exponent β.** With ρ ∝ L^-β the branch outputs' init and lr are L^-(1 − β/2), a family
+  over [½, 1]. β = 0 (a Θ(1) common share, the depth-continuum reading) is α = 1.
 - Depth-μP's α = ½ is not the β = 1 end. It also assumes correlated Θ(1/L) per-block updates (β = 0) and splits the
   branch's init and inner lr differently (`docs/papers/tp6.md` [main:98]). The pre-registration's wording said
-  otherwise and is corrected in the report.
-- **At a fixed ρ the sum crosses over at L* = (1 − ρ²) / ρ².** Below it the local exponent nears ½. A departure with ρ
+  otherwise.
+- **At a fixed ρ the sum crosses over at L* = (1 − ρ) / ρ.** Below it the local exponent nears ½. A departure with ρ
   flat in L is a base-constant effect, not an exponent.
 
 **Engine.**
@@ -65,13 +77,13 @@ factors shallower than the engine's L^-1. Derived (`assumptions.DEPTH_COHERENCE`
 - The grown-response check sums with the stated coherence. The forced-response claim is used only when aligned.
 - Default coefficients are unchanged. The golden gains a `depth_half` set on deep and attnres.
 
-**Executed, pre-registered** (`research/depth_coherence`, 66 runs, 3 seeds):
-- ρ² ≈ 0.05–0.17 on all three models, so L* ≈ 6–18, inside every study's L = 4…32.
+**Executed, pre-registered** (harness `research/depth_coherence` at tag `pr350-harnesses`, 66 runs, 3 seeds):
+- ρ ≈ 0.05–0.17 on all three models, so L* ≈ 6–18, inside every study's L = 4…32.
 - β̂ at the end of training:
   - pre-norm +0.24 ± 0.02 (fails; α_∞ ≈ 0.88; a single step is flat);
   - AttnRes +0.05 ± 0.05 (holds);
   - mHC −0.40 ± 0.14 (the share grows).
-- Post hoc, the crossover from measured ρ² predicts −0.68 (pre-norm) and −0.79 (AttnRes) over L = 4…32, against the
+- Post hoc, the crossover from measured ρ predicts −0.68 (pre-norm) and −0.79 (AttnRes) over L = 4…32, against the
   measured −0.66 to −0.83 and −0.67 to −0.74. It predicts −0.99 for mHC, whose departure is not this mechanism (write
   gate, mixing).
 - Pre-norm's optimum shift 32 → 64 agrees with the crossover's +0.23, but at an SE of 0.97 it has no power.
@@ -83,8 +95,8 @@ Open:
 
 ## 2026-11-19 — A depth stack is a residual stream read over n: Block AttnRes takes its pre-norm twin's depth rule
 
-`research/branch_depth_exponent` measured the AttnRes branch-output (wo, w2) factor at L^-0.74 ± 0.06 against the engine's
-L^0 (13 SE). Cause, derived:
+An AttnRes branch-output scan (harness `research/branch_depth_exponent` at tag `pr350-harnesses`) measured the branch-output (wo, w2)
+factor at L^-0.74 ± 0.06 against the engine's L^0 (13 SE). Cause, derived:
 - A zero-query read is exactly its sources' sum over n (`depthmix_uniform_weights`). So the stack's state (start plus
   entries) is a residual stream with factor 1, and one-layer AttnRes is its pre-norm twin up to the reads' 1/n, which
   the norms remove.
@@ -92,16 +104,25 @@ L^0 (13 SE). Cause, derived:
   embedding) faded as 1/L in training, and nothing checked that.
 
 The stack is now read as its state (`depth_stack`, `depth_push`: the residual's depth bound, coherent change sum and
-grown-response check; `depth_read`: the state over n, random queries too). Further changes:
-- An extra bound keeps the entries' coherent init sum within the start: the reads' re-weighting sums them coherently.
+grown-response check; `depth_read`: the state over n). Further changes:
+- The entries' init sum is a CLT sum within the start (coherent where depth-tied). A read's re-weighting of them is its
+  own change rule's, at the queries' actual logit change.
+- A random query's read is the state over n by the operator-norm bound over near-orthogonal entries, n ≲ width
+  (`random depth query`, stated).
 - AttnRes derives its twin's init and lr exactly (`test_attnres_residual_reading`).
 - Its reads are L^-1 at a fixed embedding, so each norm reading one is reported degenerate along depth.
 - `depthmix_mean` and `depthmix_convex_bound` are read by no rule and were removed.
 - `depth_read`'s AbsInt soundness is re-proved at depth value 0 only; the general case is the open `depth_read_state`.
+- #287's earliest-entry gradient (2026-11-15 'A depth stack's gradients'): a norm after each read cancels the read's
+  1/l at block l, so every later read sends an entry the same per-copy gradient and the earliest entries' sum is
+  within the representative's. AttnRes's entries get L^0 at init, #287's measured value, with the correction idle.
+  It stays for a read whose scale the loss sees (no norm after it, `solve.profiled_reads`, `depth stack early
+  reads`), whose early blocks' forward is stated, not derived. `depth entries below the first` is gone: the state
+  reading reads max(x / n, e n^-½) exactly where the push's requirement holds.
 - This explains 2026-11-06 'A wrong rule of a primitive's own' (the first entry's gradient) and the AttnRes
   conformance case's whitelisted depth transients: both are gone.
 
-Executed check, pre-registered (`research/attnres_depth_rule`, fresh seeds, 3 each):
+Executed check, pre-registered (harness `research/attnres_depth_rule` at tag `pr350-harnesses`, fresh seeds, 3 each):
 - AttnRes measures −0.67 ± 0.15 against the engine's −1 (2.2 SE), pre-norm −0.83 ± 0.18 (pass); the planted control
   recovers the pre-norm arm's exponent.
 - The two models share one exponent (+0.16 ± 0.24). Each matches α = 1 − s, the family member its blocks' measured
@@ -112,7 +133,9 @@ Open:
 - The engine's α = 1 is the coherent, stable end of [½, 1]. At L ≤ 32 the changes add less than coherently, and
   deriving that coherence is open.
 - The AttnRes conformance case cannot see the push's summed change, because the embedding's O(1) change hides it
-  (`UNSEEN_MUTATIONS`).
+  (`UNSEEN_MUTATIONS`). No executed check covers it yet (todo O7b).
+- The derived gauge puts the branch's L^-1 into the branch init, so each read is L^-1 and its norm degenerates; the
+  stream gauge could move that factor onto the start. Why the derived gauge is the degenerating one is open.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
@@ -307,6 +330,62 @@ decay of fixed fan-in. Stated now: `pooled gate energy` where no law is derived 
 chain: every repo KDA / GDN graph, so their constants are unchanged), and with erasure also for an undrived write
 strength; `isotropic gate source` where one is; `erasure channel coupling` (the head's cross-channel term read at the
 law's mean) for an erasing per-channel decay.
+## 2026-11-17 — A pool's logit maps carry its bias's init-noise deviation: not a finite-size bend
+
+- `pool/compression` W_z2's init gradient grew past the engine's 0 (fuzz excess 0.31). Measured out to ratio 128
+  (r = 256, T = 1024): ms ∝ r at width 32 and 128, so it is not a transient. Feeding the values an independent
+  draw of the input makes it flat: the block sum ∑_j h_j p_j (v_j − v̄) g is coherent through Cov(h, v).
+- That coherent part is the engine's reading (`rules.param_activation`). At init its mean over the B·T/r blocks is
+  noise, P_eff^-½ above it: the case's documented bias deviation, which it gave only the pool's own parameter. The
+  logits' maps are asymptotically +½ too, approached from below (an incoherent within-block term competes up to
+  n ≈ rank(h), 16 feats here). Master's case folded it into a hand-set offset of 1 (W_z +1.29): it exists there.
+- The case now derives the deviation for every parameter reaching the loss only through a pool's logits, measured
+  over a span of 16 (the default span sees the maps at +0.24). Gate excess 0.15 / 0.13 (adam / muon), so
+  `calibrate` selects 0.16 (0.32 with the pool's 0.31; 0.23 is stored). At 0.16 the held-out rate fails its
+  ceiling (2 of 23 runs, upper 0.28) and a planted finite-size bias stays unresolved, so the band stays 0.23 and
+  `test_the_band_is_the_one_calibration_selects` stays red as on the base: one run sets the 25th of 26 excesses.
+- Break-it: W_z ms × B·T is constant over B·T 256–4096 (noise); local slopes +0.45 to +0.50 to r = 128; under a
+  mean-building loss after 20 Adam steps every weight is flat (the engine's 0). The path selection is not the whole
+  set: a bias after the pool reads +0.51, and with random logits W_in / W_v / W_out grow (todo).
+
+## 2026-11-16 — A mean over positions reads the data's parity
+
+- Positions sharing a nonzero mean are coherent (E[y_t y_s] ≥ E[y]²). A weight is one draw every position shares, so
+  only data flips can zero that mean; distinct positions are orthogonal only if no upstream op mixes them.
+- Executed (engine was −½): position mean of relu(x) 0; attend / pool over relu(W x) +0.01 / +0.11; delta rule over
+  relu(W_k y), relu(W_v x) −0.15. Attend of an attend of tanh(x) is T^-½ (−0.47), not the CLT T^-1. Now read so.
+- Undeclared inputs (ids, position indices, fixed maps) stay with the stated readings: position_reduce coherent (tanh
+  of position indices: 0 against −½, an over-statement; master read −½), attend / pool `value_independence`, delta
+  rule `UNCORRELATED_SCORES`. A feature sum of a constant of no source read CLT; now coherent.
+- Over-statements left: zero means through a sum of mixed parity (x + tanh(z), relu(x) − relu(−x)); ops declaring no
+  position map (rope, shortconv's fixed window, grouped, dropout) read as mixing; a user β < 1 on zero-mean values;
+  independent draws (tanh(W x) tanh(V x)); an odd factor times a mix of the same data, tanh(x) attend(tanh(x)) (even:
+  attended at −½, executed −0.94).
+- Spatial pools and scans sum fixed counts; short convolutions sum independent random taps (CLT whatever the input's
+  mean).
+- Feature sums need no mixing condition: lineage tracks feature coordinates (`repeated_along`).
+- Attention at unscaled scores (sd √8) is pre-asymptotic over 64..1024 positions (tanh −0.17; −0.47 spread).
+- The coherent position_reduce branch has no Lean soundness obligation (no engine credit). Golden unchanged: its models
+  average over positions only from token ids.
+- A count reads coherence as a dim (`Primitive.count_dims`): position_reduce's summed `#summed` enters the coherent
+  size, an average's `#averaged` its coherent read; one `init_coherent` entry per op holds both (a delta rule's keys
+  and memory stay independent verdicts).
+- Break-it: a random bias shares one draw across positions, so tanh(x + b) / W x + b under attend, pool or the delta
+  rule keep its mean (executed ~0, read −½). The data parity holds parameters fixed (`Sweep.data`): a bias draw
+  shifts there. Traced attention with a random value bias (nn.Linear's default) is then a coherent average: its
+  first-step constants refuse.
+## 2026-11-17 — Kimi K3's frozen rows hid three issue kinds; a case split's memory was its memo
+
+The K3 prereg rows, last regenerated 2026-10-16 and checked only by a slow-tier run that was OOM-killed, froze
+`issues: []` (Adam) and the routers' degenerate reads (Muon). The reduced replica, bisected over master's engine
+commits: ed320f8b (Task 110) holds the routers' crossed inits (the coupled rules' evaluation does not settle: the
+stream's gradients grow every sweep) and, under Muon, refuses each route's flat upstream update (`route._unsplit`);
+#190 refutes the experts' w_in / w_gate sign-update gain (`solve._grown_operator_issues`). #251 changes none of them.
+The memory: one desiderata case split (4659 LPs of ~5400 rows on a coupled ray of `kimi_k3_residual/adam`) kept every
+node's memo key and certificate with private copies of rows, names and pins (~1 MB, plus 2 MB per certificate copy),
+and every completed leaf's certificate, which its caller then discards. Shared, read-only row data bounds it: peak
+over 12 GB (killed at 11.7 GB after 30 min) -> 4.5 GB in 60 min, no rule changed.
+
 ## 2026-11-16 — A fused qkv bias's key slice has no gradient: dense gradient support is refuted there
 
 `validate.dense_gradient_support` (todo O11) refutes `DENSE_GRADIENT_SUPPORT` on GPT-2's `c_attn.bias` and timm ViT's
@@ -325,6 +404,13 @@ missed a common factor: `z · (z sum(z))` = sum(z)|z|² is odd under z's source 
 read CLT (n vs the true n^3/2, `test_claims_attention`). `product_coherence` now reads the oddness with the diluted
 factors held fixed: even in a source an operand reads only diluted, mixed in one it also reads otherwise. Derivation
 golden unchanged.
+
+## 2026-11-15 — A hand demand rule placed OLMoE's dead padding row on the wrong entries
+
+`linear.demand` zeroed the padding entry of a column lookup through its stored layout; on OLMoE's traced embedding
+(`execution_transpose`, a parameter view) it called 8 live entries of column 1 dead and the padding row live: an
+unsound zero in `lint`'s dead finding. The demand derived from the executed definition (`structural`, O13 phase 2)
+finds the padding row exactly, as autograd does at generic points (`tests/test_lint_demo.py`, `OLMOE_PADDING`).
 
 ## 2026-11-15 — A read through a fixed number of width sums does not make a product coherent
 
@@ -446,6 +532,27 @@ Merged with the TP-gaps stack: the per-coordinate prune records its cut as a flo
 (`Floor.support`; a deeper coordinate stays decided alone), and unrepresented CLTs are floors where nonzero, replacing
 `Series.reaches` (2026-11-10 below): the SGD LoRA stack's trained tokens / stream gradients are decided again (their
 r^-3/2 coordinate lies above the r^-2 floor). A clamp branch or pool winner decided only at or below a floor is refused.
+
+## 2026-11-15 — A depth stack's gradients: every entry was read at the typical entry's
+
+`solve._repeated_reads` gave every entry the typical one's gradient, but the read at block l weighs an entry 1/l, so
+the early entries' grow as (L/s)^(K/2). Now every gradient is read at the earliest entries' (`EARLY_READS`): AttnRes's
+embedding and block 1's parameters L^0 at init, measured flat; training an upper bound. Stated, not derived: entries
+below the first (`SMALLER_ENTRIES`), random queries (`RANDOM_QUERY`). Pre-existing: at the training reading the
+typical entry measures -0.43 at step 3 against the engine's -1.
+## 2026-11-15 — A parameter's gradient is its uses' mean times their positions over the loss's
+
+Each loss input is its own mean over its positions, so a use's gradient is the mean over its own positions times
+their count over the loss's: before an r-fold pool, compression^0 (executed), not compression^-1; joined along the
+positions with T more, 1 / (r + 1) (executed exactly). `counts.position_counts` derives the counts (a pairwise tensor's
+is its queries'); `solve.mean_shares` applies them and states `USE_POSITIONS` for a pairwise use, losses at different
+counts, or a count not derived. Gradients through a pool's logits are centred per block: at init their mean over the
+T / r blocks is noise, P_eff^-1/2 above the coherent reading (biases +0.5 to +0.7, logit weights +0.3).
+Open: the logit weights' +1/2 is approached from below at the case's sizes (undeclared); pooled-KV attention's W_z
+reads -1, measures -0.21 (as on master).
+Traced inputs' layouts name each position axis by its recorded extent, one entry per extent
+(`frontend.extent_entry`: dense, embedded and arange ids, BTF as TBF); a BTF input had read the graph's default
+seq = 1 against its downstream layouts' seq. A use at a count some op broadcasts over another is not derived.
 
 ## 2026-11-15 — Totality is derived from the Lean statement: most undeclared read claims are not total
 
@@ -1855,7 +1962,7 @@ o ~ max(T^-½, sd(z)·r^-½) v; for Gaussian inputs o → Cov(z, v) at any score
 - pool: the logits are an input of Θ(1) scale, so Cov(z, v) is Θ(1): `across` declared, read coherent (executed
   −0.04 ± 0.01 along the block, was read −½; own values −0.51).
 - position_reduce: a growing count admits no trainable map up or downstream, so no C∘C meeting can be built; but
-  relu(x) of the data has mean Θ(1) (executed −0.01) where INDEPENDENT_POSITIONS reads T^-½ (strict xfail).
+  relu(x) of the data has mean Θ(1) (executed −0.01) where INDEPENDENT_POSITIONS reads T^-½ (strict xfail; derived 2026-11-15).
 
 ## 2026-11-07 — A delta rule's keys and values of one input meet across positions; a self-query's own score is aligned
 
@@ -2251,7 +2358,7 @@ baseline too). Seven directions stay silent unexplained (strict expected misses,
   times (L/s)^1/2: G L^1/2 for the first entry, G for s ~ L. Not a one-line change: the stack's backward has no
   per-position profile. The training (coherent) reading is not derived. The executor records the stack as its first
   entry, so the stack's deviation stays after the fix. Strict xfail:
-  `test_the_first_entrys_gradient_is_set_by_the_early_reads`.
+  `test_the_first_entrys_gradient_is_set_by_the_early_reads`. Fixed: 2026-11-15 'A depth stack's gradients'.
 - feature_reduce backward down (W_in's gradient) and sink_softmax parameter gradient down: the shifted exponent stays
   within the allowance plus the margin, so those cases are underpowered at n^1/2 (about 400 and 55 seeds needed).
 - score_bias delta down and depth_read delta down: the derivation changes (depth_read: its own-change exponents) but no

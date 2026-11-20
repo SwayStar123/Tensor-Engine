@@ -43,8 +43,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, SumGains, Term, Under,
                         activation_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_cuts, backward_sum,
-                   gradient_formed, rescaled)
+from .base import (Accumulation, Dependence, PositionMap, Primitive, Sums, backward_coherence, backward_cuts,
+                   backward_sum, gradient_formed, rescaled)
 from ..errors import DerivationError, FirstStepRefused
 
 UNCORRELATED_SCORES = Stated(
@@ -60,7 +60,9 @@ UNCORRELATED_SCORES = Stated(
     "Over a growing memory of a fixed-rank input (f >= 1/r) or of a fixed vocabulary's embedded ids (i.i.d. "
     "spherical rows, i.i.d. ids, the table independent of the ids: f = pi + (1 - pi) / d, pi the ids' collision "
     "chance) it is coherent, read so "
-    "from the graph (`Dependence.across`). A typical input's reading also needs zeta = min(f^1/2, N^-1/2) -> 0. "
+    "from the graph (`Dependence.across`), as is a k v^T product sharing a mean through sign-symmetric data "
+    "(`Dependence.means`, `provenance.position_mean`); over other inputs (ids, fixed maps) its mean is this "
+    "statement's. A typical input's reading also needs zeta = min(f^1/2, N^-1/2) -> 0. "
     "Once trained they are read aligned (`TRAINED_MEMORY`). With "
     "q and k one tensor the key sum is read aligned at every position: exact at its own (claims.DELTA_RULE_SELF_READ), "
     "at the others while the keys' Gram across positions is Theta(1), an upper bound for keys reading only inputs "
@@ -437,6 +439,9 @@ class DeltaRule(Primitive):
         "second moments of the gradient")
     assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ)
 
+    def position_map(self, op):
+        return PositionMap(keeps=True)        # a causal scan, one output per position
+
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
 
@@ -635,7 +640,7 @@ class DeltaRule(Primitive):
         memory = op.attrs["memory"]
         return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
                           averaged=memory, given_input=not provenance.count_grows(memory),
-                          across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()))
+                          across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()), means=(1, 2))
 
     # ----- structural zeros: o = sum_s beta_s (q . Phi k_s) v_s (a product in q, k, v, beta; the decay never zeroes it)
     def forward_zero(self, op, z, pz):
@@ -717,22 +722,6 @@ class DeltaRule(Primitive):
         from .dependence import zero_unless
         nonzero, held, _ = _state(op, step)
         return zero_unless(held & nonzero["q"].any(-1, keepdim=True), step.out_shape)
-
-    def demand(self, op, step, out):
-        # o_t[v] = q_t . S_t[:, v] per head: the state's column v holds the writes beta_s k_s v_s[v] (s <= t), decayed
-        # and (with erasure) moved along every key channel by beta_s k_s (k_s . S_{s-1}); each factor is read where
-        # what it multiplies is not an exact zero
-        import torch
-        nonzero, held, before = _state(op, step)
-        q, k, v = (nonzero[c].any(-1, keepdim=True) if c != "v" else nonzero[c] for c in "qkv")
-        beta = nonzero["beta"][..., None] if "beta" in nonzero else torch.ones_like(k)
-        later = (out & q).flip(1).cummax(1).values.flip(1)       # read by a demanded output at t >= s
-        writes = (later & v).any(-1, keepdim=True)
-        erases = (later & before).any(-1, keepdim=True) & op.attrs["erase"]
-        reads = {"q": (out & held).any(-1, keepdim=True), "v": later & k & beta, "k": beta & (writes | erases),
-                 "beta": k & (writes | erases), "decay": (later & before).any(-1, keepdim=True)}
-        return [reads[slot].expand(shape).clone() if len(shape) == len(step.out_shape) else reads[slot][..., 0].clone()
-                for slot, shape in zip(op.attrs["slots"], step.shapes)], None
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

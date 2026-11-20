@@ -860,18 +860,18 @@ DEPTH_COHERENCE = Stated(
 
 TRAINED_DEPTH_COHERENCE = Stated(
     "trained depth coherence",
-    "For each residual stream, for t < T, the blocks' one-step parameter updates in the shared channel, transported to "
-    "the logits on the probe, keep a mean pairwise correlation rho_{L,t} bounded below uniformly in L (equivalently "
-    "||L^-1 sum_l u_l||^2 with unit u_l; sufficient: their mean alignment with the loss gradient bounded below). Then "
-    "L of them add as L and alpha + gamma = 1 (alpha = 1 at gamma = 0), the gradients their transposed grown maps "
-    "carry back alike; the coherent sum is also a proven upper bound whatever rho (claims.RESIDUAL_DEPTH_SUMS (2)). "
-    "This is the L >> L* asymptote, L* = (1 - rho) / rho, which init, graph and optimizer do not determine; at a "
-    "run's stated rho the exact factor is `depth_law`'s.")
+    "For each residual stream, at the tuning horizon T, the blocks' accumulated writes U_l (each depth unit's whole "
+    "write, init writes included, in the stream metric before the final norm) have a Gram ratio rho_T (Q_T = "
+    "sum_l ||U_l||^2 (1 + (L - 1) rho_T)) bounded below uniformly in L. Then L of them add as L and alpha + gamma = 1 "
+    "(alpha = 1 at gamma = 0), the gradients their transposed grown maps carry back alike; the coherent sum is also a "
+    "proven upper bound whatever rho_T (claims.RESIDUAL_DEPTH_SUMS (2)). This is the L >> L* asymptote, "
+    "L* = (1 - rho_T) / rho_T, which init, graph and optimizer do not determine; at a run-asserted rho_T the "
+    "finite-depth factor is `depth_law`'s. A per-step coherence of the updates is a different quantity.")
 
 ASSERTED_DEPTH_COHERENCE = Stated(
     "asserted depth coherence",
     "The user asserts the blocks' update-built changes add over depth as `Assumptions.depth_coherence` reads them "
-    "(independent, or a correlation ~ L^-beta: L of them add as L^(1 - beta/2)) in place of `trained depth "
+    "(independent, or a Gram ratio ~ L^-beta: L of them add as L^(1 - beta/2)) in place of `trained depth "
     "coherence`; the coherent sum's proven upper bound no longer covers the reading.")
 
 GROWN_MAP_ATTAINMENT = Stated(
@@ -1334,8 +1334,9 @@ USE_SUM_NONCANCELLATION_BEYOND_SAMPLE = Stated(
     "scaling axes and in training: `rules.param_activation` reads the mean's coherent part as one use's, so the uses' "
     "sum grows as the count. A premise on the mean, not on a nonzero sum (a sum of norm 2 over T uses is a mean of "
     "2/T of one's). It keeps the coherent part c of `TESTED_USE_NONCANCELLATION`'s split from cancelling across uses. "
-    "A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound. The Z-dot parts of "
-    "summed random backward products: `summed backward noncancellation`.")
+    "A joint-law assumption: a degenerate data law cancels it, so the derived step is a bound. The mean loss's share "
+    "of the uses' positions (`solve.mean_shares`) scales that coherent part, so it rests on this too. The Z-dot parts "
+    "of summed random backward products: `summed backward noncancellation`.")
 USE_SUM_NONCANCELLATION = Stated(
     "use-sum noncancellation",
     "at init at the base build, on the declared data and loss, a parameter's gradient contributions from its uses "
@@ -1344,6 +1345,13 @@ USE_SUM_NONCANCELLATION = Stated(
     "correlated or weakly shared contributions pass it; a fixed coherent fraction is the remainder's.",
     check="use_sum_noncancellation",
     remainder=USE_SUM_NONCANCELLATION_BEYOND_SAMPLE)
+
+USE_POSITIONS = Stated(
+    "use positions",
+    "A parameter's uses sit at as many positions per example as each loss input averages over (each its own mean): "
+    "its share of the loss's positions is not derived (`solve.mean_shares`: a count not derived, losses at different "
+    "counts, a pairwise use, a broadcast position-free tensor), so its gradient is read as the mean over its uses "
+    "(`rules.param_activation`), off by their ratio where they differ.")
 
 
 BALANCED_EXPOSURE = Stated(
@@ -1954,9 +1962,10 @@ class Assumptions:
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
         then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
         docs/findings.md for measured values.
-    depth_coherence: how the blocks' update-built per-step changes add over the L blocks of a stream
-        (`DEPTH_COHERENCE`): ALIGNED (default: a mean pairwise correlation bounded below, L terms add as L), or a
-        user-stated beta in [0, 1] (correlation ~ L^-beta: the sum is L^(1 - beta/2); 1 is INDEPENDENT).
+    depth_coherence: how the blocks' update-built per-step changes add over the L blocks of a stream, the derivation's
+        per-step sum standing for the horizon writes' Gram sum (`DEPTH_COHERENCE`): ALIGNED (default: a Gram ratio
+        bounded below, `TRAINED_DEPTH_COHERENCE`, L terms add as L), or a user-stated beta in [0, 1] (a Gram ratio
+        ~ L^-beta: the sum is L^(1 - beta/2); 1 is INDEPENDENT).
     capture_joint_law: whether data-dependent weighted selections and products satisfy
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono, or the rank itself
@@ -2000,21 +2009,21 @@ class Assumptions:
         (what `docs/findings.md` 2026-10-03 analysed).
         ``Derivation.unmet()["coupled"]`` reports sampled coupled rays where joint enforcement failed, even if
         the individual axes meet the requirements; stability checks remain in ``Derivation.issues``.
-    init_coherent: per growing sum coherent at init along some summed dim, its output tensor and the names of those
-        dims. A contraction (a linear use summing over a growing side, a ``contract``, a feature reduction, a mix):
-        terms differing along one may correlate (one source entry read along it, a copy) or E[w x] (E[a b]) can be
-        nonzero because an operand carries the other's random source (weight reuse: a tied head reading its own
-        embedding, shared query / key projections), which makes every dim coherent. A sum over copies (an expand's
-        backward, a broadcast parameter's gradient; its copy dims, read as one): identical copies, or neither identical
-        nor mean-zero (read coherent as a stated upper bound, `provenance.CopySum.bound`). Its terms sum like a law of
-        large numbers over those dims and like the CLT over the rest. None (default): derived from the graph's
-        structure by `derive` (`provenance.coherent_at_init`); a tuple overrides it, naming dims the op sums over
-        (`rules.summed_dims`, `provenance.CopySum.over`) and, for a linear use or a delta rule (one verdict), every
-        growing one; one leaving a bounded copy sum out refuses.
-    coherent_averages: output names of the averages over a growing count (`Dependence.averaged`: attention's keys, a
-        pool's block, a delta rule's memory) read as a coherent (LLN) sum, their Cauchy-Schwarz bound
-        (`provenance.COHERENT_AVERAGE`). None (default): those whose operands meet at init, derived by `derive`
-        (`provenance.correlated_operands`); a tuple overrides it (a meeting average it leaves out refuses).
+    init_coherent: per op read coherent at init along some dim, its output tensor and those dims' names. A summed dim
+        (of a linear use summing over a growing side, a ``contract``, a feature reduction, a mix, a delta rule's keys;
+        or a summed count, `Primitive.count_dims`: a position reduction's positions): terms differing along it may
+        correlate (one source entry read along it, a copy, a shared mean) or E[w x] (E[a b]) can be nonzero because an
+        operand carries the other's random source (weight reuse: a tied head reading its own embedding, shared query /
+        key projections), which makes every dim coherent; its terms sum like a law of large numbers over those dims
+        and like the CLT over the rest. A sum over copies (an expand's backward, a broadcast parameter's gradient; its
+        copy dims, read as one): identical copies, or neither identical nor mean-zero (read coherent as a stated upper
+        bound, `provenance.CopySum.bound`). An averaged count (`graph.AVERAGED`: attention's keys, a pool's block, a
+        delta rule's memory, a route's top k, a depth read's stack): the average over a growing count is read as a
+        coherent (LLN) sum, its Cauchy-Schwarz bound (`provenance.COHERENT_AVERAGE`). None (default): derived from the
+        graph's structure by `derive` (`provenance.coherent_reads`); a tuple overrides it, naming dims of
+        `rules.coherence_dims` (`provenance.CopySum.over` for a sum over copies) and, for a linear use or a delta rule's
+        keys (one verdict), every growing summed one; one leaving out a bounded copy sum or the averaged count of a
+        meeting average refuses.
     across_overlaps: per coherent average reading its score-value covariance (`RuleSet.reads_logits`), the exponent of
         P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
         (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
@@ -2042,7 +2051,6 @@ class Assumptions:
     update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = field(default=(), metadata={"names": "param"})
     fraction_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
     init_coherent: tuple[tuple[Tensor, tuple[str, ...]], ...] | None = field(default=None, metadata={"names": "random"})
-    coherent_averages: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     across_overlaps: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})

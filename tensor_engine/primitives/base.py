@@ -72,12 +72,12 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
-from ..graph import DENSE
+from ..graph import AVERAGED, DENSE, Dim
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 
 if TYPE_CHECKING:
-    from ..graph import Dim, Graph, Op, Tensor
+    from ..graph import Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -117,13 +117,15 @@ class PositionMap:
     position (one use) a deterministic function of the inputs at that same position, the parameter and that position's
     row of a fixed table, the table's distinct rows (1: no table); None: it reads another position, an uncounted table
     or fresh randomness. ``gathers``: the output at each position is a fixed map of one input's value at some
-    position. ``changes``: the output may have another number of positions than the input."""
+    position. ``changes``: the output may have another number of positions than the input. ``keeps``: it has its
+    inputs' position count (`Primitive.position_count`), also where it reads other positions."""
     rows: int | None = None
     gathers: bool = False
     changes: bool = False
+    keeps: bool = False
 
 
-POSITION_WISE = PositionMap(rows=1)
+POSITION_WISE = PositionMap(rows=1, keeps=True)
 
 
 @dataclass(frozen=True)
@@ -213,7 +215,9 @@ class Dependence:
     ``logits``: the tensor whose scale sets the averaged weights' departure from uniform (`Primitive.logits`): an
     ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks as the count grows;
     ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position
-    correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule."""
+    correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule;
+    ``means``: the inputs whose product at one position is the averaged term: a mean of it shared across positions
+    makes the average coherent (`provenance.position_mean`)."""
     pairs: tuple[tuple[int, int], ...] = ()
     along: tuple[tuple[int, int], ...] = ()
     layers: tuple[int, ...] = ()
@@ -225,6 +229,7 @@ class Dependence:
     across: tuple[tuple[int, int], ...] = ()
     logits: Tensor | None = None
     across_moment: bool = False
+    means: tuple[int, ...] = ()
 
 
 CARRIES, MAPS = "carries", "maps"           # `Primitive.first_step_profile`
@@ -435,6 +440,12 @@ class Primitive:
         """How the output's positions come from the inputs' (`input_set` reads its rows and gathers, the executed
         count of a tensor with no recorded layout its changes: `validate._lead_entries`). Default: none known."""
         return PositionMap()
+
+    def position_count(self, op: Op, counts: list):
+        """The output's position count per example from the inputs' (`counts.position_counts`). Default: theirs
+        (`counts.broadcast`) where the op keeps them (`PositionMap.keeps`), else not derived (None)."""
+        from ..counts import broadcast
+        return broadcast(counts) if self.position_map(op).keeps else None
 
     def local_along(self, op: Op, dim: Dim, index: int) -> bool | str | None:
         """Whether input ``index``'s entry at a coordinate of ``dim`` reaches only output entries at the same coordinate
@@ -828,12 +839,15 @@ class Primitive:
         `provenance.copy_common` derives whether the common part exists)."""
         return ()
 
-    def keeps_history(self, op: Op) -> bool:
-        """For a stream-starting op: whether its stream keeps what every block writes as a separate entry that every
-        later block reads (a depth stack), rather than one tensor each block adds into (a residual stream, read once
-        per layer). An op of the block reading such a stream reads every earlier block's entry, so the gradient it
-        sends to the stream sums over the later blocks (`solve._repeated_reads`)."""
-        return False
+    def earliest_gradient(self, op: Op, g, reads: list) -> object:
+        """For a stream-starting op whose stream keeps what every block writes as a separate entry that every later
+        block reads (a depth stack; an op of the block reading it reads every earlier entry, so the gradient it sends
+        sums over the later blocks, `solve._repeated_reads`): the gradient of its earliest entries (the start's and the
+        first blocks' writes), given the stream's typical gradient ``g`` and, per read of the block whose scale the loss
+        sees (`solve.profiled_reads`), the gradient it sends per copy with the gain terms of its sum over the blocks;
+        `solve._backward` reports every gradient at it.
+        None: a stream each block adds into (a residual stream, read once per layer)."""
+        return None
 
     def added_table(self, op: Op) -> str | None:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
@@ -860,6 +874,13 @@ class Primitive:
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
         those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
         raise NotImplementedError(f"{self.kind}: dependence")
+
+    def count_dims(self, op: Op) -> tuple[Dim, ...]:
+        """The counts ``op`` sums or averages over, as dims of `graph.COUNT` names (size: the count), read through
+        `Assumptions.init_coherent` beside its summed dims: by default its averaged count (`Dependence.averaged`,
+        `graph.AVERAGED`); a `graph.SUMMED` count is one of its summed coordinates (`rules.summed_dims`)."""
+        averaged = self.dependence(op).averaged
+        return () if averaged is None else (Dim(AVERAGED, averaged),)
 
     def law(self, op: Op, ins: list[str | None], sweep) -> str | None:
         """The output's law at init in the width limit given its inputs' (``sweep``: as for `lineage`): "gaussian" (a
@@ -948,13 +969,6 @@ class Primitive:
         """The output's structural constants (a float64 tensor of its executed shape: an entry's constant value, NaN
         where it varies) given the inputs' (`dependence.Step`); None: every entry varies (conservative)."""
         return None
-
-    def demand(self, op: Op, step, out) -> tuple[list, Any]:
-        """Which entries of each input (bool tensors of their executed shapes) and of the parameter (of its stored
-        shape; None without one) some demanded entry of the output (``out``, a bool tensor of its executed shape)
-        depends on at a generic point (`dependence.Step`: shapes, attributes and the inputs' structural constants,
-        never values)."""
-        raise NotImplementedError(f"liveness: no demand rule for op kind {self.kind!r}")
 
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
     # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
@@ -1973,7 +1987,6 @@ def feature_axis(layout, dims: tuple, physical: int) -> int:
     """The feature axis (of ``dims``) at physical axis ``physical`` of ``layout``: its dim's, where that dim is unique
     in ``dims``; else by position, where the layout's feature entries are ``dims`` in order; refused otherwise (which
     feature axis it is is not recorded)."""
-    from ..graph import Dim
     physical %= len(layout)
     features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
     if physical in features and list(dims).count(layout[physical]) == 1:

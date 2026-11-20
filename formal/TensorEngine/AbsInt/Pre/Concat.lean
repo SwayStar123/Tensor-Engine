@@ -80,7 +80,8 @@ def Pre.depthPushAppend (L N0 : ℝ) : Precond Ω := fun A r _ _ n _ ins od =>
       ins.vals = [vs, ve] ∧
     (∀ N, Function.Bijective (σ N)) ∧ n.exec = catExec [ds, de] od σ ∧ n.κ = pushκ L N0 ∧
         n.law = (fun _ => {}) ∧
-    pretrainedShape n.op.p = false ∧ 0 < L ∧ (∀ N : ℝ, 1 ≤ N → N0 ≤ N → 0 < od N ∧ L * de N ≤ ds N) ∧
+    pretrainedShape n.op.p = false ∧ 0 < L ∧
+    (∀ N : ℝ, 1 ≤ N → N0 ≤ N → 0 < od N ∧ L * de N ≤ ds N) ∧
     ∃ δ, n.op.op.depth = some δ ∧ 0 ≤ Exp.val A r δ
 
 end TensorEngine.AbsInt

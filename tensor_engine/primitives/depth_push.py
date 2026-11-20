@@ -35,8 +35,9 @@ UNCORRELATED = Stated(
     "at init the entries pushed to a depth stack are pairwise uncorrelated and uncorrelated with its start: each "
     "block's sum ends in its own block's independently initialised zero-mean random map and the start (an embedding) "
     "is independent of them, so the stack's state (their sum) is a CLT sum (claims.RESIDUAL_FORWARD) and a read at a "
-    "zero query, that state over n, is its start's scale over n. Entries written by no independent random map (a "
-    "zero-initialised last map, a shared component) are read as the depth-tied writes of a residual")
+    "zero query, that state over n, is its start's scale over n (a random query's read: `depth_read.RANDOM_QUERY`). "
+    "Entries written by no independent random map (a zero-initialised last map, a shared component) are read as the "
+    "depth-tied writes of a residual")
 
 
 class DepthPush(Gather, Primitive):
@@ -113,7 +114,9 @@ class DepthPush(Gather, Primitive):
         return op.inputs
 
     def dependence(self, op):
-        return Dependence(((0, 1),), sum=True)      # the state: the stack plus the entry, claims.RESIDUAL_FORWARD
+        # the state the engine reads, the stack plus the entry (claims.RESIDUAL_FORWARD): provenance checks their cross
+        # moment; the executed concatenation's RMS (`predict`) needs none, so `GraphModel` skipping it is exact
+        return Dependence(((0, 1),), sum=True)
 
     def own_gains(self, op):
         return own_sum(MOVES_COORDINATES)

@@ -20,7 +20,6 @@ from .base import (ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, POSITION_W
                    scaled_tail, sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
-from .dependence import param_copies, pointwise
 
 
 def _random_bias_along(op, x, std: float, ctx):
@@ -185,7 +184,10 @@ class Bias(Primitive):
 
     def init_parity(self, op, xs, sweep):
         # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read
-        # is a source of its own (`lineage` keeps its entries); any other b breaks x's oddness, and x's law
+        # is a source of its own (`lineage` keeps its entries); any other b breaks x's oddness, and x's law. Under the
+        # data's flips alone (`Sweep.data`) a draw is one value every position shares: a shift
+        if sweep.data and _draw(op, sweep):
+            return provenance.par_generic(xs[0])
         if _reread_draw(op, sweep):
             return provenance.par_merge(xs[0], provenance.source(op.param.name))
         if _shifts(op, sweep):
@@ -251,10 +253,6 @@ class Bias(Primitive):
             lo, hi = self._slice_bounds(op, len(w), ctx.size(op.attrs["bias_dims"][0]))
             w = w[lo:hi]
         return super().weight_norm(op, w, ctx)
-
-    def demand(self, op, step, out):
-        import torch
-        return pointwise(step, out), param_copies(step, out, [torch.zeros(step.shapes[0], dtype=torch.float64)])
 
     def run(self, op, xs, w, ctx):
         from .. import torch_ops

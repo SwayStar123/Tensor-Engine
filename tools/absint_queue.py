@@ -110,9 +110,11 @@ INIT: tuple[Open, ...] = (
           "Stack sources v_s plus at most one partial p, m sources in all; a zero pseudo-query (weights exactly 1/m) "
           "or a random one with logits |a_s| ≤ M a.s. (weights within e^(±2M)/m); the stack's certificate bounding "
           "the stack's state (its start plus its entries, Σ_s v_s), not the executed entries.",
-          "Zero query, exact: out = (Σ_s v_s + p)/m, so q ≤ 2 (E ms(Σ_s v_s) + E ms(p))/m². Random query, upper "
-          "only: |Σ_s α_s v_s| ≤ (e^(2M)/m) Σ_s |v_s|, the entries' magnitudes summed coherently (which the push's "
-          "depth requirement keeps within the start).", "DEPTHMIX_UNIFORM_WEIGHTS",
+          "Zero query: out = (Σ_s v_s + p)/m exactly, so q ≤ 2 (E ms(Σ_s v_s) + E ms(p))/m². Random query, upper "
+          "only, pathwise whatever the weights' dependence on the sources: |Σ_s α_s v_s| ≤ ‖U‖_op (Σ_s α_s² |v_s|²)^½ "
+          "≤ (e^(2M)/m) ‖U‖_op (Σ_s |v_s|²)^½, U the sources' unit directions; with ‖U‖_op = O(1) (near-orthogonal "
+          "sources, m ≲ width: `depth_read.RANDOM_QUERY`) that is the CLT state over m, which the push's depth "
+          "requirement keeps within the start.", "DEPTHMIX_UNIFORM_WEIGHTS",
           "depthmix_uniform_weights_identity_holds depthmix_spread_weights_identity_holds", needs="stack_state"),
     _init("dropout_independent_mask", "dropout",
           "Mask the node's own draw (iid Bernoulli(q) entries), fresh (absent from x's deps), keep probability q, "

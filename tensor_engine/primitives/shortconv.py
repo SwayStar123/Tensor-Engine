@@ -28,8 +28,8 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from . import linear
-from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
-                   weight_gradient, weight_std, same_axes)
+from .base import (PARAM, Dependence, OwnGains, PositionMap, Primitive, Sums, backward_sum, gradient_formed,
+                   product_sum, rescaled, weight_gradient, weight_std, same_axes)
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -81,6 +81,9 @@ BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(S
 class ShortConv(Primitive):
     kind = "shortconv"
     affine = True
+
+    def position_map(self, op):
+        return PositionMap(keeps=True)        # a causal window per position
 
     def vanishing_order(self, op, orders, n):
         """Per channel a tap-weighted sum over positions: at the first position its first tap times the input."""
@@ -176,18 +179,6 @@ class ShortConv(Primitive):
         for j in range(1, step.w_shape[-1]):
             reached[:, j:] |= nonzero[:, :-j]
         return zero_unless(reached, step.out_shape)
-
-    def demand(self, op, step, out):
-        # y_t = sum_j w_j x_{t-j} per channel: position s feeds the outputs s .. s + K - 1, tap j is read where a
-        # demanded output meets a not-exactly-zero input j positions back
-        import torch
-        reach, nonzero = out.clone(), step.nonzero(0)
-        taps = []
-        for j in range(step.w_shape[-1]):
-            if j:
-                reach[:, :-j] |= out[:, j:]
-            taps.append((out[:, j:] & nonzero[:, :nonzero.shape[1] - j]).flatten(0, 1).any(0))
-        return [reach], torch.stack(taps, -1)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import fields, replace
 
 from . import solve
-from .assumptions import Assumptions, NotDerived, NotMaximal
+from .assumptions import EXACT_CANCELLATION, Assumptions, NotDerived, NotMaximal
 from .calculus import ADAM
 from .errors import DerivationError
 from .exponents import ONE, mono_max, ray_label, witness
@@ -111,6 +111,7 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
                                  "follows fails to execute")], set()
     layers: dict[str, dict[int, str]] = {}          # parameter -> layer -> what of its copy is dead
     reasons: dict[str, set] = {}
+    relies: dict[str, tuple] = {}                   # parameter -> what its invariance zeros rest on
     copies: dict[str, int] = {}
     alive: dict[str, bool] = {}                     # parameter -> whether some copy has a live entry
     for key, mask in live.params.items():
@@ -123,6 +124,7 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
         layers.setdefault(name, {})[int(layer)] = ("all of it" if not mask.any() else
                                                    slices or f"{int((~mask).sum())} of {mask.numel()} entries")
         reasons.setdefault(name, set()).update(live.reasons[key])
+        relies[name] = (*relies.get(name, ()), *live.relies.get(key, ()))
     found, geometry = unused, param_geometry(graph)
     for name, per_layer in layers.items():
         where = (next(iter(per_layer.values())) if copies[name] == 1 else
@@ -135,8 +137,9 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
             f"zero in exact arithmetic only (a cancellation): executed, a rounding residue ~u times its terms, "
             f"which the update turns into {_residue(name, graph, optimizer, rules, geometry)}" if cut.cancels else
             "an exact zero gradient by structure at the executed sizes" for cut in cuts))
+        cancels = (EXACT_CANCELLATION,) if any(cut.cancels for cut in cuts) else ()
         found.append(Finding("dead", (name,), f"{' or '.join(effects)} ({where}): {'; '.join(map(str, cuts))}",
-                             scaling, fix))
+                             scaling, fix, tuple(dict.fromkeys((*cancels, *relies[name])))))
     return found, {name for name, live_entry in alive.items() if not live_entry}
 
 
@@ -277,7 +280,8 @@ def _placements(derivation, optimizer, dead: set[str]) -> list[Finding]:
 
 # `rescaling.Gauge.scopes`; a stream direction under normed reads: a branch-output scale lambda is a start scale 1 / lambda
 SCOPES = {LAYER: " [in each layer]",
-          STREAM: " [moves the stream: the stream's start and its writes have one base constant between them]", None: ""}
+          STREAM: " [moves the stream: the (init, lr) base constants of its start and of its writes are one degree of "
+                  "freedom; under normed reads L^-alpha on the writes is L^+alpha on the start]", None: ""}
 
 
 def _invariance(gauge) -> str:

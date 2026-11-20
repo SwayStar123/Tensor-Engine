@@ -66,6 +66,10 @@
   KernPL only, any orientations and reuse, no rank hypothesis), `nexort_witness` (order-1 and order-2 kernels through
   Wᵀ, frozen registers in (0, 1]). `Limits.PLn` is pseudo-Lipschitz on any seminormed group; the ℝ^k lemmas derive
   from it.
+- **Position data means; counts as dims (2026-11-16).** Position reductions and attend / pool / delta-rule averages
+  read the data's parity (`position_mean`): a mean shared by sign-symmetric data is coherent; the relu position-mean
+  xfail passes. A summed or averaged count is a dim (`Primitive.count_dims`: `#summed`, `#averaged`) in
+  `Assumptions.init_coherent`, which replaces `coherent_averages` (Lean: one per-op per-dim entry).
 - **Stated assumptions checked on the user's module (O11, 2026-11-16).** `validate` checks, credited per use by
   `assumption_reach`, each calibrated against its null with a negative control: `dense_gradient_support` (graph part,
   law-free, float32/64 witness, binomial chance tail), `bounded_radial_share` (not radial above the rounding floor),
@@ -157,7 +161,7 @@
   law (chi² for Gaussian rows): QK-norm's κ sign flip fixed. PROTOCOL: the unit-gauge arm was identical to μP's
   (Proposition 4) and is dropped; arm (d-init) registered (cannot run as registered). Lean: sink softmax backward, weighted fourth moment.
 - **Data means (2026-11-15).** A sum over a non-odd map of dense data (relu, a square, a shift) is coherent: a data
-  parity read by `mean_sources`, propagated by the primitives' `init_parity` rules.
+  parity read by `feature_mean`, propagated by the primitives' `init_parity` rules.
 - **Copy-axis under-states (2026-11-13).** A random bias broadcast along a prefix axis, an rms norm over a fixed head
   of copies and a `contract` over copies read their sums CLT where they are coherent; each now derives its executed
   size (`test_a_sum_over_a_copy_axis_is_read_at_its_executed_size`). Expand keeps copy and repeat axes; an unbind
@@ -583,7 +587,7 @@
   `claims.LINEAR_INIT_COHERENT`'s mean square in `predicted_rms` and a base-shape unit constant; one `own_gains` rule per
   primitive serves exponents and coefficients, refusing without an exact rule (findings 2026-11-03).
 - **Averages of meeting operands over a growing count are coherent (2026-11-03).** Attention (MLA's fixed kv latent
-  included), pool, delta rule and a zero-query depth read derive the coherent exponent (`Assumptions.coherent_averages`,
+  included), pool, delta rule and a zero-query depth read derive the coherent exponent (now an averaged count of `Assumptions.init_coherent`,
   `COHERENT_AVERAGE` stated); their constants refuse (findings 2026-11-03).
 - **Depth-tied `hyper_residual` (2026-11-02).** Writes read as one vector (`Assumptions.depth_tied`) take the
   coherent depth bound (claims.HYPER_DEPTH_SUM_COHERENT, proved on the executed `Ops.hyperUpdate` recursion):
