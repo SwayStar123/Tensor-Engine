@@ -576,6 +576,23 @@ def test_gpt2_zero_checkpoint_loss():
     )
 
 
+def test_gpt2_reference_uses_the_last_gpt2_token():
+    vocab = 50257
+    weight = torch.zeros(vocab, 2, dtype=torch.float64)
+    weight[-1] = torch.tensor([1.0, -1.0])
+    state = {
+        "wte.weight": weight,
+        "wpe.weight": torch.zeros(2, 2, dtype=torch.float64),
+        "ln_f.weight": torch.ones(2, dtype=torch.float64),
+        "ln_f.bias": torch.zeros(2, dtype=torch.float64),
+    }
+    inputs = torch.tensor([[vocab - 1, vocab - 1]])
+    targets = torch.tensor([[vocab - 1, 0]])
+    last_logit = 2 / math.sqrt(1 + 1e-5)
+    expected = math.log(vocab - 1 + math.exp(last_logit)) - last_logit / 2
+    assert gpt2_reference.loss(state, inputs, targets) == pytest.approx(expected)
+
+
 def _write_run(root, row, events=()):
     config = {
         "stage": row.get("stage", "smoke"),
@@ -1842,23 +1859,25 @@ def test_tuning_gpu_hours_follow_the_protocol_per_arm(tmp_path):
     })
 
 
-def _tiny_gpt2(path, dim=24, vocab=50257, seq=1024):
+def _tiny_gpt2(path, vocab, dim=24, seq=1024):
     from safetensors.torch import save_file
 
-    torch.manual_seed(0)
+    generator = torch.Generator().manual_seed(0)
     state = {
-        "wte.weight": torch.randn(vocab, dim),
-        "wpe.weight": torch.randn(seq, dim) * 0.1,
+        "wte.weight": torch.randn(vocab, dim, generator=generator),
+        "wpe.weight": torch.randn(seq, dim, generator=generator) * 0.1,
         "ln_f.weight": torch.ones(dim),
         "ln_f.bias": torch.zeros(dim),
     }
     path.mkdir()
     save_file(state, str(path / "model.safetensors"))
+    return state
 
 
-def _gpt2_data(path, tokenizer="gpt2"):
+def _gpt2_data(path, vocab, tokenizer="gpt2"):
     path.mkdir()
-    tokens = torch.randint(0, 50257, (6 * 1024 + 500,), generator=torch.Generator().manual_seed(1))
+    tokens = torch.randint(0, vocab, (6 * 1024 + 500,), generator=torch.Generator().manual_seed(1))
+    tokens[:2] = vocab - 1   # the highest ID is read as both input and target
     tokens.numpy().astype("<u2").tofile(path / "test.bin")
     entry = [{"file": "test.bin", "tokens": len(tokens), "sha256": ""}]
     (path / "manifest.json").write_text(
@@ -1867,19 +1886,35 @@ def _gpt2_data(path, tokenizer="gpt2"):
     return tokens
 
 
-@pytest.mark.parametrize("delta, status", [(-0.1, "PASS"), (0.1, "FAIL")])
-def test_gpt2_reference_feeds_parity_gate(tmp_path, delta, status):
-    source, data, root = tmp_path / "source", tmp_path / "data", tmp_path / "root"
-    root.mkdir()
-    _tiny_gpt2(source)
-    tokens = _gpt2_data(data).long()
+@pytest.fixture(scope="module")
+def gpt2_parity_reference(tmp_path_factory):
+    root = tmp_path_factory.mktemp("gpt2-parity")
+    source, data = root / "source", root / "data"
+    vocab = 257
+    state = _tiny_gpt2(source, vocab)
+    tokens = _gpt2_data(data, vocab)
     gpt2_reference.main(["--root", str(root), "--variant", "small", "--source", str(source), "--data", str(data)])
-    reference = json.loads((root / "gpt2_reference.json").read_text())
-    state = gpt2_reference.load_checkpoint(source)
-    expected = sum(
-        gpt2_reference.loss(state, tokens[None, i * 1024 : (i + 1) * 1024], tokens[None, i * 1024 + 1 : (i + 1) * 1024 + 1])
-        for i in range(4)
-    ) / 4
+    assert not list(root.glob("gpt2_reference.json.*"))    # written atomically: no temporary left behind
+    weight, positions = state["wte.weight"].double(), state["wpe.weight"].double()
+    losses = []
+    for start in range(0, 4 * 1024, 1024):
+        inputs = tokens[start : start + 1024]
+        targets = tokens[start + 1 : start + 1025]
+        hidden = weight[inputs] + positions
+        centered = hidden - hidden.mean(dim=-1, keepdim=True)
+        # This checkpoint's final norm has unit gain and zero bias.
+        normalized = centered / (centered.square().mean(dim=-1, keepdim=True) + 1e-5).sqrt()
+        logits = normalized @ weight.T
+        target_logits = (normalized * weight[targets]).sum(dim=-1)
+        losses.append((logits.logsumexp(dim=-1) - target_logits).mean().item())
+    return root / "gpt2_reference.json", statistics.mean(losses)
+
+
+@pytest.mark.parametrize("delta, status", [(-0.1, "PASS"), (0.1, "FAIL")])
+def test_gpt2_reference_feeds_parity_gate(tmp_path, delta, status, gpt2_parity_reference):
+    root = tmp_path
+    path, expected = gpt2_parity_reference
+    reference = json.loads(Path(shutil.copy(path, root)).read_text())
     # 6 windows exist, far fewer than final_eval_tokens asks for; the parity run (world 4) evaluates a multiple of 4
     assert reference == {"test_loss": pytest.approx(expected, rel=1e-5), "tokens": 4 * 1024}
     assert _gate_status("2", root, "2.2") == "MISSING"
@@ -1893,7 +1928,6 @@ def test_gpt2_reference_feeds_parity_gate(tmp_path, delta, status):
         [{"kind": "eval", "step": 100, "split": "test", "loss": 1.0, "tokens": reference["tokens"]}],
     )
     assert _gate_status("2", root, "2.2") == status
-    assert not list(root.glob("gpt2_reference.json.*"))    # written atomically: no temporary left behind
 
 
 @pytest.mark.parametrize("events, reason", [
@@ -1915,11 +1949,13 @@ def test_parity_gate_fails_when_the_test_tokens_differ_from_the_reference(tmp_pa
 
 def test_gpt2_reference_rejects_bad_inputs(tmp_path):
     source, data = tmp_path / "source", tmp_path / "data"
-    _tiny_gpt2(source)
-    _gpt2_data(data, tokenizer="bytes")
+    source.mkdir()
+    checkpoint = source / "model.safetensors"
+    checkpoint.touch()
+    _gpt2_data(data, vocab=257, tokenizer="bytes")
     with pytest.raises(ValueError, match="needs 'gpt2'"):
         gpt2_reference.evaluate(source, data, "small", torch.device("cpu"))
-    (source / "model.safetensors").unlink()
+    checkpoint.unlink()
     with pytest.raises(FileNotFoundError, match="model.safetensors"):
         gpt2_reference.evaluate(source, data, "small", torch.device("cpu"))
     with pytest.raises(SystemExit):
