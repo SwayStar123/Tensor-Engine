@@ -98,12 +98,12 @@ the models whose derivation reads the claim. Credit them in this order, each tie
 | 29 | `broadcast_backward_sum` | undeclared | 1.00 | 0.17 |
 | 30 | `expand_forward` | undeclared | 1.00 | 0.00 |
 
-Release models, coefficients per level (Adam):
+Release models, coefficients per level (Adam; conformance-failed from the listed misses only):
 
-- **llama dense**: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined (conformance-failed: the listed misses only)
-- **llama gdn**: 0 proved, 0 derived, 420 stated, 0 conformance-failed, 0 undetermined (conformance-failed: the listed misses only)
-- **llama kda**: 0 proved, 0 derived, 441 stated, 0 conformance-failed, 0 undetermined (conformance-failed: the listed misses only)
-- **deepseek_v41**: 0 proved, 0 derived, 565 stated, 0 conformance-failed, 0 undetermined (conformance-failed: the listed misses only)
+- **llama dense**: 0 proved, 0 derived, 273 stated, 0 conformance-failed, 0 undetermined
+- **llama gdn**: 0 proved, 0 derived, 420 stated, 0 conformance-failed, 0 undetermined
+- **llama kda**: 0 proved, 0 derived, 441 stated, 0 conformance-failed, 0 undetermined
+- **deepseek_v41**: 0 proved, 0 derived, 565 stated, 0 conformance-failed, 0 undetermined
 
 <!-- END CREDIT ORDER -->
 

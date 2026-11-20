@@ -37,15 +37,15 @@ from .verification import Level, failed
 
 def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), training=None, sizes=None,
          seq: int | None = None, derivation=None, precision: Precision | None = None,
-         conformance=None) -> list[Finding]:
+         conformance=()) -> list[Finding]:
     """Ranked findings for ``model`` (a `Graph`, or a `Traced` from `trace`) under ``optimizer`` (``derivation``: its
     `derive_for` result under that optimizer if already at hand, which ``assumptions`` then do not change; else
     derived here with them). Liveness runs the graph once at
     small executed sizes (`liveness.executed`: a trace's base sizes, else exact extents, concat sums,
     else 4; ``sizes`` per-dim overrides, which a hand-built graph with reshapes needs; ``seq`` positions; two
     blocks per stream); its dead findings hold at those sizes. ``precision``: the run's number formats, checked
-    against the exponents (`precision.lint`). ``conformance``: an executed conformance run's misses by (quantity,
-    checked name) (`validate.misses`), charged to the coefficients (`verification.failed`)."""
+    against the exponents (`precision.lint`). ``conformance``: an executed conformance run's misses
+    (`validate.misses`), charged to the coefficients (`verification.failed`)."""
     from .parameterization import parameterize
     from .solve import derive_for
     graph = model if isinstance(model, Graph) else model.graph
@@ -53,7 +53,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         derivation = derive_for(graph, optimizer, assumptions)
     elif derivation.source is not graph:
         raise ValueError("lint: the derivation is of another graph")
-    rules = failed(parameterize(derivation, optimizer, training=training), conformance or {})
+    rules = failed(parameterize(derivation, optimizer, training=training), conformance)
     found, whole = dead(model, optimizer, rules, sizes, seq)
     found += [*_conflicts(derivation), *_vanishing(graph, derivation), *_fading(graph, derivation),
               *_lazy(graph, derivation), *_seeded(derivation, optimizer, rules), *_starved(graph, rules, training),
@@ -414,12 +414,12 @@ def _undetermined(rules) -> list[Finding]:
 
 
 def _conformance(rules) -> list[Finding]:
-    """The parameters whose coefficients an executed conformance check fails (`verification.failed`)."""
-    failed = {name: rule.verification["multiplier"].misses for name, rule in rules.items()
-              if any(v.level is Level.CONFORMANCE_FAILED for v in rule.verification.values())}
-    return [Finding("conformance", (name,), "; ".join(found), "the executed coefficients miss their derived scaling",
-                    "diagnose the miss, then fix the rule or list it (tests/known_misses.py)")
-            for name, found in sorted(failed.items())]
+    """The parameters whose coefficients executed conformance checks fail (`verification.failed`)."""
+    failed = sorted(name for name, rule in rules.items()
+                    if any(v.level is Level.CONFORMANCE_FAILED for v in rule.verification.values()))
+    misses = tuple(dict.fromkeys(m for rule in rules.values() for v in rule.verification.values() for m in v.misses))
+    return [Finding("conformance", tuple(failed), "; ".join(misses), "the executed coefficients miss their derived "
+                    "scaling", "diagnose the miss, then fix the rule or list it (tests/known_misses.py)")] if failed         else []
 
 
 def _not_maximal(derivation) -> list[Finding]:

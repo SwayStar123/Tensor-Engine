@@ -1989,7 +1989,7 @@ def release_rules() -> dict[str, dict]:
     from tensor_engine import ADAM, derive_for, parameterize, trace
     from tensor_engine.geometry import PRESETS
     from tensor_engine.verification import failed
-    from tests.known_misses import RELEASE_MODELS, failed_params
+    from tests.known_misses import RELEASE_MODELS, model_misses
     out = {}
     for variant in VARIANTS:
         out[f"llama {variant}"] = arms.derived(proxy_config(variant, seq=TRACE_SEQ))[2]
@@ -2001,9 +2001,7 @@ def release_rules() -> dict[str, dict]:
     out["deepseek_v41"] = parameterize(derive_for(traced.graph, ADAM), ADAM, PRESETS["mup"].gauge)
     if set(out) != set(RELEASE_MODELS):
         raise SystemExit(f"release models {sorted(out)} are not the known-miss list's {RELEASE_MODELS}")
-    if unknown := {(model, name) for model in out for _, name in failed_params(model) if name not in out[model]}:
-        raise SystemExit(f"known misses name parameters the release models lack: {sorted(unknown)}")
-    return {model: failed(rules, failed_params(model)) for model, rules in out.items()}
+    return {model: failed(rules, model_misses(model)) for model, rules in out.items()}
 
 
 def credit_order(grid: dict[str, dict[str, float]], release: dict[str, dict]) -> tuple[list[str], list[str]]:
@@ -2022,8 +2020,7 @@ def credit_order(grid: dict[str, dict[str, float]], release: dict[str, dict]) ->
              *(f"| {i} | `{c}` | {credit.BRIDGES.get(c, 'reads no claim' if c.endswith(' rules') else 'no record')} | "
                f"{mean(release_shares, c):.2f} | "
                f"{mean(grid, c):.2f} |" for i, c in enumerate(ranked, 1))]
-    return table, [f"**{model}**: {counts(rules)} (conformance-failed: the listed misses only)"
-                   for model, rules in release.items()]
+    return table, [f"**{model}**: {counts(rules)}" for model, rules in release.items()]
 
 
 def published() -> str:
@@ -2060,7 +2057,8 @@ def main():
         return
     if args.credit_order:
         table, summaries = credit_order(grid_shares(), release_rules())
-        block = "\n".join(["", *table, "", "Release models, coefficients per level (Adam):", "",
+        block = "\n".join(["", *table, "", "Release models, coefficients per level (Adam; conformance-failed "
+                           "from the listed misses only):", "",
                            *(f"- {line}" for line in summaries), ""])
         if args.update:
             head, rest = CHECKLIST.read_text(encoding="utf-8").split(ORDER_BEGIN, 1)

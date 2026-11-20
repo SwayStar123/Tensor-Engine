@@ -25,6 +25,7 @@ def test_every_coefficient_carries_every_claim_and_assumption_of_its_derivation(
     stated = {s.name for s in (*d.stated, *(s for f in d.param_stated.values() for s in f),
                                *(s for r in rules.values() for s in r.assumes))}
     assert uncredited and stated
+    assert any(stated - {s.name for s in rule.assumes} for rule in rules.values())     # the union reaches beyond each
     for rule in rules.values():
         assert set(rule.verification) == {c for c in COEFFICIENTS if getattr(rule, c) is not None}
         for v in rule.verification.values():
@@ -40,7 +41,7 @@ def test_claims_read_while_rendering_are_charged(monkeypatch):
                         statuses(d, rules, read))
     with claims_computed() as read:
         rules = parameterize(d, ADAM)
-    assert seen == [read] and read
+    assert seen == [read] and read - set(d.claims_read)
     assert all(read - set(d.claims_read) <= set(v.uncredited) | {c for c in read if verification.credited(c)}
                for rule in rules.values() for v in rule.verification.values())
 
@@ -100,43 +101,50 @@ def test_an_undetermined_coefficient_is_undetermined_whatever_it_reads(mlp):
     assert found["lr"].level is Level.UNDETERMINED and found["init_std"].level is Level.STATED
 
 
-def test_a_miss_fails_its_parameter_and_a_tensor_miss_every_parameter(mlp):
+def test_a_miss_fails_every_determined_coefficient(mlp):
+    """Every row reads the scales upstream and the LP couples them: a miss implicates every coefficient."""
     _, rules = mlp
-    own = verification.failed(rules, {("param", "W_h1"): ("param W_h1 off",)})
-    assert {v.level for v in own["W_h1"].verification.values()} == {Level.CONFORMANCE_FAILED}
-    assert own["W_out"] is rules["W_out"]
-    for tensor in ("h1", "W_out"):      # a use's output may carry its weight's name: still a tensor's row
-        shared = verification.failed(rules, {("delta", tensor): ("delta off",)})
-        assert all(v.level is Level.CONFORMANCE_FAILED and v.misses == ("delta off",)
-                   for rule in shared.values() for v in rule.verification.values())
+    undetermined = {**rules, "W_h1": replace(rules["W_h1"], verification={
+        **rules["W_h1"].verification, "lr": replace(rules["W_h1"].verification["lr"], level=Level.UNDETERMINED)})}
+    out = verification.failed(undetermined, ["param W_out: off"])
+    assert {(n, c): v.level for n, r in out.items() for c, v in r.verification.items() if v.level is not
+            Level.CONFORMANCE_FAILED} == {("W_h1", "lr"): Level.UNDETERMINED}
+    assert all(v.misses == ("param W_out: off",) for r in out.values() for v in r.verification.values())
+    assert verification.failed(rules, []) == rules
 
 
-def test_executed_misses_are_grouped_by_checked_name():
-    off, on = (validate.Check("delta", name, 0.0, measured, 0.01, 8) for name, measured in (("W_out", 1.0), ("h", 0.0)))
-    assert set(validate.misses([off, on], 0.25)) == {("delta", "W_out")}
+def test_executed_misses_are_the_failing_checks_of_a_run():
+    checks = [validate.Check(q, name, 0.0, measured, 0.01, 8)
+              for q, name, measured in (("delta", "W_out", 1.0), ("param", "W_out", 1.0), ("delta", "h", 0.0))]
+    found = validate.misses(checks, 0.25)
+    assert len(found) == 2 and {line.split()[0] for line in found} == {"delta", "param"}
 
 
 def test_lint_reports_the_coefficients_a_conformance_run_fails(mlp):
-    d, _ = mlp
-    found = lint(d.source, SGD, derivation=d, conformance={("param", "W_out"): ("param W_out off",)})
-    assert [(f.params, f.reason) for f in found if f.kind == "conformance"] == [(("W_out",), "param W_out off")]
+    d, rules = mlp
+    found = lint(d.source, SGD, derivation=d, conformance=["param W_out: off"])
+    assert [(set(f.params), f.reason) for f in found if f.kind == "conformance"] == [(set(rules), "param W_out: off")]
 
 
 def test_a_listed_release_miss_fails_its_coefficients(mlp, monkeypatch):
     _, rules = mlp
     model = known_misses.RELEASE_MODELS[0]
-    monkeypatch.setattr(known_misses, "MISSES", (known_misses.Miss("g", "k", "1.3x", "undiagnosed", "todo", model=model,
-                                                                   params=("W_out",)),))
-    out = verification.failed(rules, known_misses.failed_params(model))
-    assert {v.level for v in out["W_out"].verification.values()} == {Level.CONFORMANCE_FAILED}
-    assert all(out[name] is rule for name, rule in rules.items() if name != "W_out")
+    monkeypatch.setattr(known_misses, "MISSES", (known_misses.Miss("g", "k", "1.3x", "undiagnosed", "todo",
+                                                                   model=model),))
+    out = verification.failed(rules, known_misses.model_misses(model))
+    assert {v.level for r in out.values() for v in r.verification.values()} == {Level.CONFORMANCE_FAILED}
+    assert verification.failed(rules, known_misses.model_misses(known_misses.RELEASE_MODELS[1])) == rules
 
 
 def test_the_status_survives_the_json_export_and_is_never_upgraded_there(mlp):
     d, rules = mlp
-    failed = verification.failed(rules, {("param", "W_out"): ("param W_out off",)})
+    failed = verification.failed(rules, ["delta h1: off"])
     loaded = load_rules(export_rules(d, failed, optimizer=SGD, base_sizes={"width": 32}))
     assert {n: r.verification for n, r in loaded.rules.items()} == {n: r.verification for n, r in failed.items()}
+    attention = derive_for(M.attention_block(), ADAM)       # derives a score factor
+    data = export_rules(attention, verification.failed(parameterize(attention, ADAM), ["delta scores: off"]),
+                        optimizer=ADAM, base_sizes={"width": 16, "seq": 8, "heads": 2})
+    assert data["factors"] and {f["level"] for f in data["factors"].values()} == {"conformance-failed"}
     upgraded = {**rules, "W_out": replace(rules["W_out"], verification={
         c: replace(v, level=Level.PROVED) for c, v in rules["W_out"].verification.items()})}
     with pytest.raises(ValueError, match="not the rendered one"):

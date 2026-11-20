@@ -431,18 +431,20 @@ def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEED
     return misses
 
 
-LISTED = listed("mhc first-step misses")        # (case, optimizer, batch, seq, seeds, parameter) -> its pinned ratio
+LISTED = listed("first-step misses")    # (case, optimizer, batch, seq, seeds, parameter) -> its pinned ratio
+PIN = 1e-3      # the pins' recorded precision: the hashed seeds make a measurement move only with the code
 
 
 def _assert_listed_misses(case, name, predicted, batch=BATCH, seq=SEQ, seeds=SEEDS):
     """Every parameter compared: the parameters missing their budget are exactly the listed ones, both ways, each at
-    its pinned predicted / measured ratio within twice its standard error (both are estimates: sqrt(2))."""
-    misses = {key[0]: (pred / mean, se / abs(mean)) for key, pred, mean, se in
-              _misses(case, name, predicted, None, batch, seq, seeds)}
+    its pinned predicted / measured ratio."""
+    found = _misses(case, name, predicted, None, batch, seq, seeds)
+    misses = {key[0]: pred / mean for key, pred, mean, _ in found}
+    assert len(misses) == len(found), ("a parameter misses at several layers: pin them apart", found)
     pinned = {key[-1]: ratio for key, ratio in LISTED.items() if key[:-1] == (case, name, batch, seq, seeds)}
     assert misses.keys() <= pinned.keys(), ("unlisted", misses)
     assert pinned.keys() <= misses.keys(), ("closed: remove it from tests/known_misses.py", pinned.keys() - misses)
-    moved = {p: misses[p] for p, ratio in pinned.items() if abs(misses[p][0] - ratio) > 2 * math.sqrt(2) * misses[p][1]}
+    moved = {p: misses[p] for p, ratio in pinned.items() if abs(misses[p] - ratio) > PIN}
     assert not moved, ("moved off its pin", moved, pinned)
 
 
@@ -1178,8 +1180,9 @@ def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
 @pytest.mark.parametrize("case", ["norm_stack", "norm_stack_vocab4"])
 @pytest.mark.parametrize("batch, seq", [(8, 16), (2, 32)])
 @pytest.mark.parametrize("name", ["adam", "sgd"])
-def test_a_plain_norm_stack_matches_the_executed_step_but_the_listed_misses(case, name, batch, seq):
-    """No streams: every gain within budget of the executed step but the listed misses (`tests/known_misses.py`)."""
+def test_a_plain_norm_stack_pins_its_listed_misses(case, name, batch, seq):
+    """No streams: every gain within budget of the executed step but the listed misses (`tests/known_misses.py`),
+    which pin all of vocab 4's under SGD."""
     _assert_listed_misses(case, name, _predict(case, name, batch, seq), batch, seq)
 
 

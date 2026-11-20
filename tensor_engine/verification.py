@@ -71,21 +71,16 @@ def statuses(d, rules: Mapping, rendered: Iterable[str]) -> dict[str, dict[str, 
                    for c in COEFFICIENTS if (v := getattr(rule, c)) is not None} for name, rule in rules.items()}
 
 
-def failed(rules: Mapping, misses: Mapping[tuple[str, str], Iterable[str]]) -> dict:
-    """``rules`` with executed conformance misses on their coefficients, the determined ones `CONFORMANCE_FAILED`.
-    ``misses``: by (quantity, checked name) (`validate.misses`), its misses: a parameter's gradient ("param") fails its
-    own rule, any other check every rule (every rule rests on every row)."""
-    own_of = {name: tuple(texts) for (quantity, name), texts in misses.items() if quantity == "param" and name in rules}
-    shared = tuple(t for (quantity, name), texts in misses.items() if quantity != "param" or name not in rules
-                   for t in texts)
-    out = dict(rules)
-    for name, rule in rules.items():
-        if own := (*own_of.get(name, ()), *shared):
-            out[name] = replace(rule, verification={
-                c: replace(v, misses=(*v.misses, *own),
-                           level=v.level if v.level is Level.UNDETERMINED else Level.CONFORMANCE_FAILED)
-                for c, v in rule.verification.items()})
-    return out
+def failed(rules: Mapping, misses: Iterable[str]) -> dict:
+    """``rules`` with executed conformance misses (`validate.misses`' texts) on every coefficient, the determined ones
+    `CONFORMANCE_FAILED`: every row reads the scales upstream and the LP couples them, so a miss implicates them all."""
+    misses = tuple(misses)
+    if not misses:
+        return dict(rules)
+    return {name: replace(rule, verification={
+        c: replace(v, misses=(*v.misses, *misses),
+                   level=v.level if v.level is Level.UNDETERMINED else Level.CONFORMANCE_FAILED)
+        for c, v in rule.verification.items()}) for name, rule in rules.items()}
 
 
 def follows(given: Mapping[str, Verification] | None, rendered: Mapping[str, Verification]) -> bool:

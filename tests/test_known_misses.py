@@ -18,7 +18,7 @@ def test_every_group_is_read_by_a_test():
 def test_every_entry_says_what_it_measured_why_and_who_owns_it():
     for m in MISSES:
         assert m.measured and m.cause and m.todo, m
-        assert (m.model in RELEASE_MODELS) == bool(m.params) and m.model in ("", *RELEASE_MODELS), m
+        assert m.model in ("", *RELEASE_MODELS), m
 
 
 def test_keys_are_unique_within_a_group():
