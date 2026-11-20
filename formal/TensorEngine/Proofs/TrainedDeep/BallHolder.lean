@@ -552,7 +552,7 @@ lemma chainC_mul_le (hn : 0 < n) (hp : 1 ≤ p) (F : Ω → ℕ → (Fin n → �
 
 /-- The chaining coefficient converts the ball bound 13 (2R)^(2n/p) X into the weights of `DyadicHolder`
     (R ≤ 2m, 33 n ≤ p). -/
-lemma ball_to_dyadic (hp : 33 * n ≤ p) {r s j : ℕ} (hs : s ≤ r) {m X K : ℝ} (hm : 1 ≤ m)
+lemma ball_to_dyadic (hp : 33 * n ≤ p) {r s j : ℕ} {m X K : ℝ} (hm : 1 ≤ m)
     (hR : (2 : ℝ) ^ j ≤ 2 * m) (hX : 0 ≤ X) (hK : chainC n p r s j * X ≤ K) :
     13 * (2 * (2 : ℝ) ^ j) ^ (2 * ((n : ℝ) / p)) * X ≤ K * Sewing.hl r s ^ (3 / 8 : ℝ) * m ^ (1 / 16 : ℝ) := by
   have hh : 0 < Sewing.hl r s := by unfold Sewing.hl; positivity
@@ -596,6 +596,364 @@ lemma ball_to_dyadic (hp : 33 * n ≤ p) {r s j : ℕ} (hs : s ≤ r) {m X K : �
     _ = chainC n p r s j * X * (Sewing.hl r s ^ (3 / 8 : ℝ) * m ^ (1 / 16 : ℝ)) := by ring
     _ ≤ K * (Sewing.hl r s ^ (3 / 8 : ℝ) * m ^ (1 / 16 : ℝ)) := by gcongr
     _ = _ := by ring
+
+lemma DyIdx.valid {r : ℕ} (I : DyIdx r) : ((I.2 : ℕ) + 1) * 2 ^ (I.1 : ℕ) ≤ 2 ^ r :=
+  dyadic_iff.2 ⟨Nat.lt_succ_iff.1 I.1.2, I.2.2⟩
+
+lemma rmsIso_sub_symm (hn : 0 < n) (u v : EuclideanSpace ℝ (Fin n)) :
+    rmsSN n ((rmsIso hn).symm u - (rmsIso hn).symm v) = ‖u - v‖ := by
+  rw [← norm_rmsIso hn, map_sub, ContinuousLinearEquiv.apply_symm_apply, ContinuousLinearEquiv.apply_symm_apply]
+
+/-- At each draw the Euclidean displacement is bounded by B and B-Lipschitz-type with constant L (B, L ≥ 0). -/
+lemma DrawRegular.bounds {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} (hreg : DrawRegular F r) (hn : 0 < n)
+    (I : DyIdx r) (ω : Ω) : ∃ B L : ℝ, 0 ≤ B ∧ 0 ≤ L ∧ (∀ u, ‖dispE hn F I.1 I.2 ω u‖ ≤ B) ∧
+      ∀ u v, ‖dispE hn F I.1 I.2 ω u - dispE hn F I.1 I.2 ω v‖ ≤ L * ‖u - v‖ := by
+  obtain ⟨⟨b, hb⟩, l, hl⟩ := (hreg _ _ I.valid).2 ω
+  refine ⟨max b 0, max l 0, le_max_right _ _, le_max_right _ _, fun u => ?_, fun u v => ?_⟩
+  · rw [dispE, norm_rmsIso]
+    exact (hb _).trans (le_max_left _ _)
+  · rw [dispE, dispE, ← map_sub, norm_rmsIso, ← rmsIso_sub_symm hn]
+    exact (hl _ _).trans (mul_le_mul_of_nonneg_right (le_max_left _ _) (apply_nonneg _ _))
+
+lemma DrawRegular.continuous {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} (hreg : DrawRegular F r)
+    (hn : 0 < n) (I : DyIdx r) (ω : Ω) : Continuous (dispE hn F I.1 I.2 ω) := by
+  obtain ⟨B, L, -, hL, -, hlip⟩ := hreg.bounds hn I ω
+  refine (LipschitzWith.of_dist_le_mul (K := L.toNNReal) fun u v => ?_).continuous
+  rw [dist_eq_norm, dist_eq_norm, Real.coe_toNNReal _ hL]
+  exact hlip u v
+
+lemma ball_prob (j : ℕ) : IsProbabilityMeasure ((volume : Measure (EuclideanSpace ℝ (Fin n)))[|closedBall 0 (2 ^ j)]) :=
+  cond_isProbabilityMeasure_of_finite (measure_closedBall_pos _ _ (by positivity)).ne'
+    measure_closedBall_lt_top.ne
+
+/-- The pair quotient of a bounded, L-Lipschitz map is at most L + 2B. -/
+lemma holdQ_le {E W : Type*} [NormedAddCommGroup E] [NormedAddCommGroup W] {g : E → W} {B L : ℝ}
+    (hB0 : 0 ≤ B) (hL0 : 0 ≤ L) (hB : ∀ u, ‖g u‖ ≤ B) (hL : ∀ u v, ‖g u - g v‖ ≤ L * ‖u - v‖) (z : E × E) :
+    holdQ g z ≤ ENNReal.ofReal (L + 2 * B) := by
+  unfold holdQ
+  rcases eq_or_lt_of_le (norm_nonneg (z.1 - z.2)) with hd | hd
+  · rw [← ofReal_norm, ← ofReal_norm, ← hd]
+    have : ‖g z.1 - g z.2‖ = 0 := le_antisymm ((hL _ _).trans_eq (by rw [← hd, mul_zero])) (norm_nonneg _)
+    simp [this]
+  rw [← ofReal_norm, ← ofReal_norm, ENNReal.ofReal_rpow_of_nonneg hd.le (by norm_num),
+    ← ENNReal.ofReal_div_of_pos (by positivity)]
+  refine ENNReal.ofReal_le_ofReal ((div_le_iff₀ (by positivity)).2 ?_)
+  rcases le_or_gt ‖z.1 - z.2‖ 1 with hd1 | hd1
+  · calc ‖g z.1 - g z.2‖ ≤ L * ‖z.1 - z.2‖ := hL _ _
+      _ ≤ L * ‖z.1 - z.2‖ ^ (7 / 8 : ℝ) := by
+          gcongr
+          simpa using Real.rpow_le_rpow_of_exponent_ge hd hd1 (by norm_num : (7 / 8 : ℝ) ≤ 1)
+      _ ≤ _ := by gcongr; linarith
+  · calc ‖g z.1 - g z.2‖ ≤ ‖g z.1‖ + ‖g z.2‖ := norm_sub_le _ _
+      _ ≤ 2 * B * 1 := by linarith [hB z.1, hB z.2]
+      _ ≤ _ := by gcongr; linarith; exact Real.one_le_rpow hd1.le (by norm_num)
+
+/-- Both energies are finite at every draw. -/
+lemma DrawRegular.energies_le {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} (hreg : DrawRegular F r)
+    (hn : 0 < n) (I : DyIdx r) (ω : Ω) :
+    ∃ M : ℝ≥0∞, M ≠ ⊤ ∧ ∀ j, eVal p hn F I j ω + eInc p hn F I j ω ≤ M := by
+  obtain ⟨B, L, hB0, hL0, hB, hL⟩ := hreg.bounds hn I ω
+  refine ⟨ENNReal.ofReal B ^ (p : ℝ) + ENNReal.ofReal (L + 2 * B) ^ (p : ℝ), by simp, fun j => ?_⟩
+  have := ball_prob (n := n) j
+  gcongr
+  · calc eVal p hn F I j ω ≤ ∫⁻ _, ENNReal.ofReal B ^ (p : ℝ)
+          ∂(volume : Measure (EuclideanSpace ℝ (Fin n)))[|closedBall 0 (2 ^ j)] := by
+          refine lintegral_mono fun u => ?_
+          gcongr
+          rw [← ofReal_norm]
+          exact ENNReal.ofReal_le_ofReal (hB u)
+      _ = _ := by simp
+  · calc eInc p hn F I j ω ≤ ∫⁻ _, ENNReal.ofReal (L + 2 * B) ^ (p : ℝ)
+          ∂((volume : Measure (EuclideanSpace ℝ (Fin n)))[|closedBall 0 (2 ^ j)]).prod
+            ((volume : Measure (EuclideanSpace ℝ (Fin n)))[|closedBall 0 (2 ^ j)]) :=
+          lintegral_mono fun z => by gcongr; exact holdQ_le hB0 hL0 hB hL z
+      _ = _ := by simp
+
+variable (n p) in
+/-- The radius ratio 2^((2n/p - 1/16) p) of the weights: chainC^p is geometric in j with this ratio. -/
+noncomputable def chainRho : ℝ := (2 : ℝ) ^ ((2 * ((n : ℝ) / p) - 1 / 16) * p)
+
+lemma chainC_rpow (r s j : ℕ) :
+    chainC n p r s j ^ (p : ℝ) = (16 * Sewing.hl r s ^ (-(3 / 8 : ℝ))) ^ (p : ℝ) * chainRho n p ^ j := by
+  have hh : 0 ≤ Sewing.hl r s := by unfold Sewing.hl; positivity
+  rw [chainC, Real.mul_rpow (by positivity) (by positivity), chainRho, ← Real.rpow_natCast ((2 : ℝ) ^ _),
+    ← Real.rpow_natCast (2 : ℝ) j, ← Real.rpow_mul (by norm_num), ← Real.rpow_mul (by norm_num),
+    ← Real.rpow_mul (by norm_num)]
+  ring_nf
+
+lemma chainRho_le (hn : 0 < n) (hp : 33 * n ≤ p) : chainRho n p ≤ (2 : ℝ) ^ (-(1 / 16 : ℝ)) := by
+  refine Real.rpow_le_rpow_of_exponent_le (by norm_num) ?_
+  have hp0 : (0 : ℝ) < p := by exact_mod_cast (show 0 < p by omega)
+  have : (33 * n : ℝ) ≤ p := by exact_mod_cast hp
+  have hn1 : (1 : ℝ) ≤ n := by exact_mod_cast hn
+  rw [sub_mul, mul_assoc, div_mul_cancel₀ _ hp0.ne']
+  linarith
+
+lemma chainRho_lt_one (hn : 0 < n) (hp : 33 * n ≤ p) : chainRho n p < 1 :=
+  (chainRho_le hn hp).trans_lt (Real.rpow_lt_one_of_one_lt_of_neg (by norm_num) (by norm_num))
+
+lemma summable_chainW (hn : 0 < n) (hp : 33 * n ≤ p) (r s : ℕ) :
+    Summable fun j => 2 ^ ((p : ℝ) - 1) * chainC n p r s j ^ (p : ℝ) := by
+  simp_rw [chainC_rpow]
+  exact ((summable_geometric_of_lt_one (by unfold chainRho; positivity) (chainRho_lt_one hn hp)).mul_left _).mul_left _
+
+/-- K^p is finite at every draw. -/
+lemma chainKp_ne_top {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} (hreg : DrawRegular F r) (hn : 0 < n)
+    (hp : 33 * n ≤ p) (ω : Ω) : chainKp p hn F r ω ≠ ⊤ := by
+  refine ENNReal.sum_ne_top.2 fun I _ => ?_
+  obtain ⟨M, hM, hle⟩ := hreg.energies_le (p := p) hn I ω
+  refine ne_top_of_le_ne_top ?_ (ENNReal.tsum_le_tsum fun j => mul_le_mul_of_nonneg_left (hle j) zero_le)
+  rw [ENNReal.tsum_mul_right, ← ENNReal.ofReal_tsum_of_nonneg (fun j => by unfold chainC Sewing.hl; positivity)
+    (summable_chainW hn hp r I.1)]
+  exact ENNReal.mul_ne_top ENNReal.ofReal_ne_top hM
+
+/-- The pointwise chaining bound at one point pair, with weight m ≥ 1 + |x|, 1 + |y|. -/
+lemma chain_point {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} (hreg : DrawRegular F r) (hn : 0 < n)
+    (hp : 33 * n ≤ p) (I : DyIdx r) (ω : Ω) {x y : Fin n → ℝ} {m : ℝ} (hm : 1 ≤ m) (hx : rmsSN n x ≤ m)
+    (hy : rmsSN n y ≤ m) :
+    rmsSN n (disp F I.1 I.2 ω x) ≤ (chainKp p hn F r ω ^ (1 / p : ℝ)).toReal * Sewing.hl r I.1 ^ (3 / 8 : ℝ)
+        * m ^ (1 / 16 : ℝ) ∧
+      rmsSN n (disp F I.1 I.2 ω x - disp F I.1 I.2 ω y) ≤ (chainKp p hn F r ω ^ (1 / p : ℝ)).toReal
+        * Sewing.hl r I.1 ^ (3 / 8 : ℝ) * m ^ (1 / 16 : ℝ) * rmsSN n (x - y) ^ (3 / 4 : ℝ) := by
+  have hp1 : 1 ≤ p := by omega
+  obtain ⟨k0, hk0l, hk0⟩ := exists_nat_pow_near hm (by norm_num : (1 : ℝ) < 2)
+  have hR2 : (2 : ℝ) ^ (k0 + 1) ≤ 2 * m := by rw [pow_succ']; linarith
+  have hR1 : (1 : ℝ) ≤ 2 ^ (k0 + 1) := one_le_pow₀ (by norm_num)
+  have hgx : ∀ z, dispE hn F I.1 I.2 ω (rmsIso hn z) = rmsIso hn (disp F I.1 I.2 ω z) := fun z => by
+    simp [dispE]
+  have hfin := chainKp_ne_top hreg hn hp ω
+  obtain ⟨M, hM, hle⟩ := hreg.energies_le (p := p) hn I ω
+  have hV : eVal p hn F I (k0 + 1) ω ≠ ⊤ := ne_top_of_le_ne_top hM (le_self_add.trans (hle _))
+  have hA : eInc p hn F I (k0 + 1) ω ≠ ⊤ := ne_top_of_le_ne_top hM (le_add_self.trans (hle _))
+  have hfr : finrank ℝ (EuclideanSpace ℝ (Fin n)) = n := finrank_euclideanSpace_fin
+  have hb := ball_holder (μ := volume) (R := 2 ^ (k0 + 1)) (f := dispE hn F I.1 I.2 ω)
+    (hreg.continuous hn I ω) (by rw [hfr]; exact hp) hp1 hR1 hV hA (x := rmsIso hn x) (y := rmsIso hn y)
+    (by rw [norm_rmsIso]; linarith) (by rw [norm_rmsIso]; linarith)
+  rw [hfr, hgx, hgx, ← map_sub, ← map_sub, norm_rmsIso, norm_rmsIso, norm_rmsIso] at hb
+  have hX : 0 ≤ (eVal p hn F I (k0 + 1) ω).toReal ^ (1 / p : ℝ) + (eInc p hn F I (k0 + 1) ω).toReal ^ (1 / p : ℝ) :=
+    by positivity
+  have hd := ball_to_dyadic hp hm hR2 hX (chainC_mul_le hn hp1 F I (k0 + 1) ω hV hA hfin)
+  exact ⟨hb.1.trans hd, hb.2.trans (mul_le_mul_of_nonneg_right hd (by positivity))⟩
+
+/-- The chaining constant K = (K^p)^(1/p) is a `DyadicHolder` constant at every draw. -/
+lemma chain_dyadicHolder {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} (hreg : DrawRegular F r) (hn : 0 < n)
+    (hp : 33 * n ≤ p) (ω : Ω) :
+    Sewing.DyadicHolder (rmsSN n) (F ω) r (chainKp p hn F r ω ^ (1 / p : ℝ)).toReal := by
+  intro s k hsk x y
+  obtain ⟨hs, hk⟩ := dyadic_iff.1 hsk
+  have h0 := apply_nonneg (rmsSN n) x
+  have h1 := apply_nonneg (rmsSN n) y
+  exact ⟨(chain_point hreg hn hp ⟨⟨s, Nat.lt_succ_of_le hs⟩, ⟨k, hk⟩⟩ ω (y := x) (le_add_of_nonneg_right h0)
+      (by linarith) (by linarith)).1,
+    (chain_point hreg hn hp ⟨⟨s, Nat.lt_succ_of_le hs⟩, ⟨k, hk⟩⟩ ω (m := 1 + rmsSN n x + rmsSN n y)
+      (by linarith) (by linarith) (by linarith)).2⟩
+
+lemma DrawRegular.measurable_dispE {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} (hreg : DrawRegular F r)
+    (hn : 0 < n) (I : DyIdx r) : Measurable fun q : Ω × EuclideanSpace ℝ (Fin n) => dispE hn F I.1 I.2 q.1 q.2 :=
+  (rmsIso hn).continuous.measurable.comp ((hreg _ _ I.valid).1.comp
+    (measurable_fst.prodMk ((rmsIso hn).symm.continuous.measurable.comp measurable_snd)))
+
+lemma DrawRegular.measurable_eVal {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} (hreg : DrawRegular F r)
+    (hn : 0 < n) (I : DyIdx r) (j : ℕ) : Measurable (eVal p hn F I j) :=
+  ((hreg.measurable_dispE hn I).enorm.pow_const _).lintegral_prod_right'
+
+lemma DrawRegular.measurable_holdQ {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} (hreg : DrawRegular F r)
+    (hn : 0 < n) (I : DyIdx r) : Measurable fun q : Ω × (EuclideanSpace ℝ (Fin n) × EuclideanSpace ℝ (Fin n)) =>
+      holdQ (dispE hn F I.1 I.2 q.1) q.2 ^ (p : ℝ) := by
+  have hG := hreg.measurable_dispE hn I
+  have h1 : Measurable fun q : Ω × (EuclideanSpace ℝ (Fin n) × EuclideanSpace ℝ (Fin n)) =>
+      dispE hn F I.1 I.2 q.1 q.2.1 := hG.comp (measurable_fst.prodMk measurable_snd.fst)
+  have h2 : Measurable fun q : Ω × (EuclideanSpace ℝ (Fin n) × EuclideanSpace ℝ (Fin n)) =>
+      dispE hn F I.1 I.2 q.1 q.2.2 := hG.comp (measurable_fst.prodMk measurable_snd.snd)
+  unfold holdQ
+  fun_prop
+
+lemma DrawRegular.measurable_eInc {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} (hreg : DrawRegular F r)
+    (hn : 0 < n) (I : DyIdx r) (j : ℕ) : Measurable (eInc p hn F I j) :=
+  (hreg.measurable_holdQ hn I).lintegral_prod_right'
+
+lemma DrawRegular.measurable_chainKp {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} (hreg : DrawRegular F r)
+    (hn : 0 < n) : Measurable (chainKp p hn F r) :=
+  Finset.measurable_sum _ fun I _ => Measurable.ennreal_tsum fun j =>
+    measurable_const.mul ((hreg.measurable_eVal hn I j).add (hreg.measurable_eInc hn I j))
+
+lemma enorm_dispE (hn : 0 < n) (F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ) (s k : ℕ) (ω : Ω)
+    (u : EuclideanSpace ℝ (Fin n)) : ‖dispE hn F s k ω u‖ₑ = ‖rmsSN n (disp F s k ω ((rmsIso hn).symm u))‖ₑ := by
+  rw [dispE, ← ofReal_norm, norm_rmsIso, ← ofReal_norm, Real.norm_of_nonneg (apply_nonneg _ _)]
+
+/-- E[value energy] ≤ (C √h)^p (Tonelli and the value moments). -/
+lemma lintegral_eVal_le {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} {C : ℝ} (hreg : DrawRegular F r)
+    (hm : DyMom μ F r p C) [SFinite μ] (hn : 0 < n) (hp1 : 1 ≤ p) (I : DyIdx r) (j : ℕ) :
+    ∫⁻ ω, eVal p hn F I j ω ∂μ ≤ ENNReal.ofReal (C * Real.sqrt (Sewing.hl r I.1)) ^ (p : ℝ) := by
+  have := ball_prob (n := n) j
+  unfold eVal
+  rw [lintegral_lintegral_swap ((hreg.measurable_dispE hn I).enorm.pow_const _).aemeasurable]
+  calc _ ≤ ∫⁻ _, ENNReal.ofReal (C * Real.sqrt (Sewing.hl r I.1)) ^ (p : ℝ)
+        ∂(volume : Measure (EuclideanSpace ℝ (Fin n)))[|closedBall 0 (2 ^ j)] := lintegral_mono fun u => by
+        simp_rw [enorm_dispE]
+        exact (hm _ _ I.valid _ ((rmsIso hn).symm u)).1.lintegral_le hp1
+    _ = _ := by simp
+
+/-- E[increment energy] ≤ (C √h)^p: min(1, d) ≤ d^(7/8). -/
+lemma lintegral_eInc_le {F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ} {r : ℕ} {C : ℝ} (hreg : DrawRegular F r)
+    (hm : DyMom μ F r p C) [SFinite μ] (hC : 0 ≤ C) (hn : 0 < n) (hp1 : 1 ≤ p) (I : DyIdx r) (j : ℕ) :
+    ∫⁻ ω, eInc p hn F I j ω ∂μ ≤ ENNReal.ofReal (C * Real.sqrt (Sewing.hl r I.1)) ^ (p : ℝ) := by
+  have := ball_prob (n := n) j
+  have hp0 : (0 : ℝ) < p := by exact_mod_cast hp1
+  unfold eInc
+  rw [lintegral_lintegral_swap (hreg.measurable_holdQ hn I).aemeasurable]
+  calc _ ≤ ∫⁻ _, ENNReal.ofReal (C * Real.sqrt (Sewing.hl r I.1)) ^ (p : ℝ)
+        ∂((volume : Measure (EuclideanSpace ℝ (Fin n)))[|closedBall 0 (2 ^ j)]).prod
+          ((volume : Measure (EuclideanSpace ℝ (Fin n)))[|closedBall 0 (2 ^ j)]) := lintegral_mono fun z => ?_
+    _ = _ := by simp
+  by_cases huv : z.1 = z.2
+  · simp [holdQ, huv, ENNReal.zero_rpow_of_pos hp0]
+  have hd : 0 < ‖z.1 - z.2‖ := norm_pos_iff.2 (sub_ne_zero.2 huv)
+  set c := ENNReal.ofReal (‖z.1 - z.2‖ ^ (7 / 8 : ℝ))
+  have hc0 : c ≠ 0 := by simp only [c, ne_eq, ENNReal.ofReal_eq_zero, not_le]; positivity
+  have hq : ∀ ω, holdQ (dispE hn F I.1 I.2 ω) z ^ (p : ℝ) = ‖rmsSN n (disp F I.1 I.2 ω ((rmsIso hn).symm z.1)
+      - disp F I.1 I.2 ω ((rmsIso hn).symm z.2))‖ₑ ^ (p : ℝ) * c⁻¹ ^ (p : ℝ) := fun ω => by
+    rw [holdQ, div_eq_mul_inv, ENNReal.mul_rpow_of_nonneg _ _ hp0.le, dispE, dispE, ← map_sub, ← ofReal_norm,
+      norm_rmsIso, Real.enorm_of_nonneg (apply_nonneg _ _), ← ofReal_norm (z.1 - z.2),
+      ENNReal.ofReal_rpow_of_nonneg hd.le (by norm_num)]
+  simp_rw [hq]
+  rw [lintegral_mul_const' _ _ (ENNReal.rpow_ne_top_of_nonneg hp0.le (ENNReal.inv_ne_top.2 hc0))]
+  refine (mul_le_mul_of_nonneg_right ((hm _ _ I.valid _ _).2.lintegral_le hp1) zero_le).trans ?_
+  rw [rmsIso_sub_symm, ← ENNReal.mul_rpow_of_nonneg _ _ hp0.le]
+  gcongr
+  rw [← div_eq_mul_inv, ENNReal.div_le_iff hc0 ENNReal.ofReal_ne_top, ← ENNReal.ofReal_mul (by positivity)]
+  refine ENNReal.ofReal_le_ofReal (mul_le_mul_of_nonneg_left ?_ (by positivity))
+  rcases le_total ‖z.1 - z.2‖ 1 with hd1 | hd1
+  · rw [min_eq_right hd1]
+    simpa using Real.rpow_le_rpow_of_exponent_ge hd hd1 (by norm_num : (7 / 8 : ℝ) ≤ 1)
+  · rw [min_eq_left hd1]
+    exact Real.one_le_rpow hd1 (by norm_num)
+
+lemma chain_pow_eq {h C : ℝ} (hh : 0 < h) (hC : 0 ≤ C) :
+    2 ^ ((p : ℝ) - 1) * (16 * h ^ (-(3 / 8 : ℝ))) ^ (p : ℝ) * (2 * (C * Real.sqrt h) ^ (p : ℝ))
+      = (32 * C) ^ (p : ℝ) * h ^ ((p : ℝ) / 8) := by
+  have e1 : (h ^ (-(3 / 8 : ℝ))) ^ (p : ℝ) * (h ^ (1 / 2 : ℝ)) ^ (p : ℝ) = h ^ ((p : ℝ) / 8) := by
+    rw [← Real.rpow_mul hh.le, ← Real.rpow_mul hh.le, ← Real.rpow_add hh]
+    ring_nf
+  rw [Real.sqrt_eq_rpow, Real.mul_rpow (by norm_num) (by positivity), Real.mul_rpow hC (by positivity),
+    show (32 : ℝ) * C = 2 * 16 * C by norm_num, Real.mul_rpow (by norm_num) hC, Real.mul_rpow (by norm_num) (by norm_num),
+    Real.rpow_sub_one (by norm_num : (2 : ℝ) ≠ 0)]
+  linear_combination (2 : ℝ) ^ (p : ℝ) * 16 ^ (p : ℝ) * C ^ (p : ℝ) * e1
+
+/-- The weighted sum of the energy moments: Σ_I Σ_j 2^(p-1) chainC^p · 2 (C √h)^p ≤ (300 C)^p. -/
+lemma chain_sum_le (hn : 0 < n) (hp : 33 * n ≤ p) {C : ℝ} (hC : 0 ≤ C) (r : ℕ) :
+    ∑ I : DyIdx r, ∑' j, 2 ^ ((p : ℝ) - 1) * chainC n p r I.1 j ^ (p : ℝ)
+      * (2 * (C * Real.sqrt (Sewing.hl r I.1)) ^ (p : ℝ)) ≤ (300 * C) ^ (p : ℝ) := by
+  have hp16 : (16 : ℝ) ≤ p := by
+    have : (33 * n : ℝ) ≤ p := by exact_mod_cast hp
+    have : (1 : ℝ) ≤ n := by exact_mod_cast hn
+    linarith
+  have hρ0 : 0 ≤ chainRho n p := by unfold chainRho; positivity
+  have hρ1 := chainRho_lt_one hn hp
+  have hρ : (1 - chainRho n p)⁻¹ ≤ 32 := by
+    rw [inv_le_comm₀ (by linarith) (by norm_num)]
+    have h1 := chainRho_le hn hp
+    have h2 : (2 : ℝ) ^ (-(1 / 16 : ℝ)) ≤ 31 / 32 := by
+      rw [Real.rpow_neg (by norm_num), inv_le_comm₀ (by positivity) (by norm_num),
+        show (1 / 16 : ℝ) = 16⁻¹ by norm_num, Real.le_rpow_inv_iff_of_pos (by norm_num) (by norm_num) (by norm_num)]
+      norm_num
+    linarith
+  have hs : ∀ s : ℕ, s ≤ r → ∑' j, 2 ^ ((p : ℝ) - 1) * chainC n p r s j ^ (p : ℝ)
+      * (2 * (C * Real.sqrt (Sewing.hl r s)) ^ (p : ℝ)) ≤ 32 * (32 * C) ^ (p : ℝ) * Sewing.hl r s ^ 2 := by
+    intro s hsr
+    have hh : 0 < Sewing.hl r s := by unfold Sewing.hl; positivity
+    have hh1 : Sewing.hl r s ≤ 1 := by
+      unfold Sewing.hl
+      rw [div_le_one (by positivity)]
+      exact pow_le_pow_right₀ (by norm_num) hsr
+    simp_rw [chainC_rpow]
+    rw [show (fun j => 2 ^ ((p : ℝ) - 1) * ((16 * Sewing.hl r s ^ (-(3 / 8 : ℝ))) ^ (p : ℝ) * chainRho n p ^ j)
+        * (2 * (C * Real.sqrt (Sewing.hl r s)) ^ (p : ℝ))) = fun j => (2 ^ ((p : ℝ) - 1)
+          * (16 * Sewing.hl r s ^ (-(3 / 8 : ℝ))) ^ (p : ℝ) * (2 * (C * Real.sqrt (Sewing.hl r s)) ^ (p : ℝ)))
+          * chainRho n p ^ j by funext j; ring, tsum_mul_left, tsum_geometric_of_lt_one hρ0 hρ1,
+      chain_pow_eq hh hC]
+    have hpow : Sewing.hl r s ^ ((p : ℝ) / 8) ≤ Sewing.hl r s ^ 2 := by
+      rw [← Real.rpow_two]
+      exact Real.rpow_le_rpow_of_exponent_ge hh hh1 (by linarith)
+    calc (32 * C) ^ (p : ℝ) * Sewing.hl r s ^ ((p : ℝ) / 8) * (1 - chainRho n p)⁻¹
+        ≤ (32 * C) ^ (p : ℝ) * Sewing.hl r s ^ 2 * 32 := by gcongr
+      _ = _ := by ring
+  have hsum : ∑ s : Fin (r + 1), (2 : ℝ) ^ (r - (s : ℕ)) * Sewing.hl r s ^ 2 ≤ 2 := by
+    have h : ∀ s : Fin (r + 1), (2 : ℝ) ^ (r - (s : ℕ)) * Sewing.hl r s ^ 2 = 2 ^ (s : ℕ) / 2 ^ r := fun s => by
+      have hsr : (s : ℕ) ≤ r := Nat.lt_succ_iff.1 s.2
+      have e : (2 : ℝ) ^ (r - (s : ℕ)) * 2 ^ (s : ℕ) = 2 ^ r := by rw [← pow_add, Nat.sub_add_cancel hsr]
+      calc (2 : ℝ) ^ (r - (s : ℕ)) * Sewing.hl r s ^ 2
+          = (2 ^ (r - (s : ℕ)) * 2 ^ (s : ℕ)) * 2 ^ (s : ℕ) / (2 ^ r * 2 ^ r) := by rw [Sewing.hl]; ring
+        _ = _ := by rw [e]; field_simp
+    simp_rw [h, ← Finset.sum_div]
+    rw [Fin.sum_univ_eq_sum_range (fun s => (2 : ℝ) ^ s) (r + 1), geom_sum_eq (by norm_num),
+      div_le_iff₀ (by positivity)]
+    norm_num
+    rw [pow_succ]
+    linarith [pow_pos (by norm_num : (0 : ℝ) < 2) r]
+  calc ∑ I : DyIdx r, ∑' j, 2 ^ ((p : ℝ) - 1) * chainC n p r I.1 j ^ (p : ℝ)
+        * (2 * (C * Real.sqrt (Sewing.hl r I.1)) ^ (p : ℝ))
+      ≤ ∑ I : DyIdx r, 32 * (32 * C) ^ (p : ℝ) * Sewing.hl r I.1 ^ 2 :=
+        Finset.sum_le_sum fun I _ => hs I.1 (Nat.lt_succ_iff.1 I.1.2)
+    _ = 32 * (32 * C) ^ (p : ℝ) * ∑ s : Fin (r + 1), (2 : ℝ) ^ (r - (s : ℕ)) * Sewing.hl r s ^ 2 := by
+        rw [← Finset.mul_sum, Fintype.sum_sigma]
+        simp
+    _ ≤ 32 * (32 * C) ^ (p : ℝ) * 2 := by gcongr
+    _ ≤ (300 * C) ^ (p : ℝ) := by
+        have e : (300 * C) ^ (p : ℝ) = (75 / 8) ^ (p : ℝ) * (32 * C) ^ (p : ℝ) := by
+          rw [← Real.mul_rpow (by norm_num) (by positivity)]
+          ring_nf
+        rw [e]
+        have : (64 : ℝ) ≤ (75 / 8) ^ (p : ℝ) := by
+          calc (64 : ℝ) ≤ (75 / 8) ^ (2 : ℝ) := by norm_num
+            _ ≤ _ := Real.rpow_le_rpow_of_exponent_le (by norm_num) (by linarith)
+        nlinarith [show 0 ≤ (32 * C) ^ (p : ℝ) by positivity]
+
+/-- **B6' (exported)**: displacement moments `DyMom` at p ≥ 33 n and per-draw regularity give a measurable K ≥ 0 that
+    is a `DyadicHolder` constant at every draw, with ‖K‖_p ≤ 300 C. K^p sums the ball energies over all dyadic
+    intervals and radii 2^j with weights 2^(p-1) (16 h^(-3/8) 2^(j(2n/p - 1/16)))^p. -/
+theorem dyadicHolder_of_moments [IsProbabilityMeasure μ] {r : ℕ} {C : ℝ} (hn : 0 < n) (hp : 33 * n ≤ p)
+    (F : Ω → ℕ → (Fin n → ℝ) → Fin n → ℝ) (hC : 0 ≤ C) (hreg : DrawRegular F r) (hm : DyMom μ F r p C) :
+    ∃ K : Ω → ℝ, Measurable K ∧ (∀ ω, 0 ≤ K ω) ∧ (∀ ω, Sewing.DyadicHolder (rmsSN n) (F ω) r (K ω)) ∧
+      PBound μ p K (300 * C) := by
+  have hp1 : 1 ≤ p := by omega
+  have hp0 : (0 : ℝ) < p := by exact_mod_cast hp1
+  have hKm := hreg.measurable_chainKp (p := p) hn
+  refine ⟨fun ω => (chainKp p hn F r ω ^ (1 / p : ℝ)).toReal, (hKm.pow_const _).ennreal_toReal,
+    fun ω => ENNReal.toReal_nonneg, chain_dyadicHolder hreg hn hp, ?_⟩
+  refine PBound.of_lintegral (hKm.pow_const _).ennreal_toReal.aestronglyMeasurable (by positivity) hp1 ?_
+  have hK : ∀ ω, ‖(chainKp p hn F r ω ^ (1 / p : ℝ)).toReal‖ₑ ^ (p : ℝ) = chainKp p hn F r ω := fun ω => by
+    rw [Real.enorm_of_nonneg ENNReal.toReal_nonneg, ENNReal.ofReal_toReal (ENNReal.rpow_ne_top_of_nonneg
+      (by positivity) (chainKp_ne_top hreg hn hp ω)), ← ENNReal.rpow_mul, one_div_mul_cancel hp0.ne',
+      ENNReal.rpow_one]
+  simp_rw [hK]
+  have hmeas : ∀ (I : DyIdx r) j, Measurable fun ω => eVal p hn F I j ω + eInc p hn F I j ω := fun I j =>
+    (hreg.measurable_eVal hn I j).add (hreg.measurable_eInc hn I j)
+  have hW : ∀ (I : DyIdx r) j, 0 ≤ 2 ^ ((p : ℝ) - 1) * chainC n p r I.1 j ^ (p : ℝ) := fun I j => by
+    unfold chainC Sewing.hl
+    positivity
+  unfold chainKp
+  rw [lintegral_finset_sum _ fun I _ => Measurable.ennreal_tsum fun j => (hmeas I j).const_mul _]
+  calc ∑ I : DyIdx r, ∫⁻ ω, ∑' j, ENNReal.ofReal (2 ^ ((p : ℝ) - 1) * chainC n p r I.1 j ^ (p : ℝ))
+        * (eVal p hn F I j ω + eInc p hn F I j ω) ∂μ
+      ≤ ∑ I : DyIdx r, ∑' j, ENNReal.ofReal (2 ^ ((p : ℝ) - 1) * chainC n p r I.1 j ^ (p : ℝ))
+        * (2 * ENNReal.ofReal (C * Real.sqrt (Sewing.hl r I.1)) ^ (p : ℝ)) := Finset.sum_le_sum fun I _ => by
+        rw [lintegral_tsum fun j => ((hmeas I j).const_mul _).aemeasurable]
+        refine ENNReal.tsum_le_tsum fun j => ?_
+        rw [lintegral_const_mul _ (hmeas I j), lintegral_add_left (hreg.measurable_eVal hn I j), two_mul]
+        gcongr
+        exacts [lintegral_eVal_le hreg hm hn hp1 I j, lintegral_eInc_le hreg hm hC hn hp1 I j]
+    _ = ENNReal.ofReal (∑ I : DyIdx r, ∑' j, 2 ^ ((p : ℝ) - 1) * chainC n p r I.1 j ^ (p : ℝ)
+        * (2 * (C * Real.sqrt (Sewing.hl r I.1)) ^ (p : ℝ))) := by
+        rw [ENNReal.ofReal_sum_of_nonneg fun I _ => tsum_nonneg fun j => mul_nonneg (hW I j) (by positivity)]
+        refine Finset.sum_congr rfl fun I _ => ?_
+        rw [ENNReal.ofReal_tsum_of_nonneg (fun j => mul_nonneg (hW I j) (by positivity))
+          ((summable_chainW hn hp r I.1).mul_right _)]
+        refine tsum_congr fun j => ?_
+        rw [ENNReal.ofReal_mul (hW I j), ENNReal.ofReal_mul (p := 2) (by norm_num), ENNReal.ofReal_ofNat,
+          ENNReal.ofReal_rpow_of_nonneg (by positivity) hp0.le]
+    _ ≤ ENNReal.ofReal ((300 * C) ^ (p : ℝ)) := ENNReal.ofReal_le_ofReal (chain_sum_le hn hp hC r)
+    _ = _ := (ENNReal.ofReal_rpow_of_nonneg (by positivity) hp0.le).symm
 
 end Chain
 
