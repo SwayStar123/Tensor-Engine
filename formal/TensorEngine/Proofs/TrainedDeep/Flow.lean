@@ -207,7 +207,8 @@ def InitHolder (Lb : ℝ → ℕ) (N : ℝ) (ω : Ω N) (K : ℝ) : Prop :=
 
 /-- **The scaled prop prefix sums, pointwise**: on the gains (all their products below at most c ≥ 1), a bounded
     input and (7) with constant K, ms(k Σ_(l<j) db_l,P) ≤ 9 sewC² (1 + 6c)^12 (1 + K)^12 for every j ≤ L. -/
-theorem prefix_pt (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {L : ℕ} (hL : 0 < L) {gE sE tE gA sA tA gB sB tB Cx c : ℝ}
+theorem prefix_pt [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (heps : 0 < M.eps) {N : ℝ} {ω : Ω N} {L : ℕ} (hL : 0 < L) {gE sE tE gA sA tA gB sB tB Cx c : ℝ}
     (hge : Gains (M.We.kf N) (M.We.W0' N ω) (M.We.G N ω) (M.We.ΔW N ω) gE sE tE)
     (hg : ∀ l < L, M.BlockGains N ω l gA sA tA gB sB tB) (hx : ms (d0 N) (M.X0 N ω) ≤ Cx) (hCx : 0 ≤ Cx)
     (hc : 1 ≤ c) (hcE : gE * Cx ≤ c) (hcS : 9 * (sE * Cx) ≤ c) (hck : M.kres N ^ 2 * L ≤ c)

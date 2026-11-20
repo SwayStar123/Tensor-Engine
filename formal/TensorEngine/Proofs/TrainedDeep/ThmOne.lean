@@ -30,7 +30,6 @@ namespace PNNet
 
 variable (M : PNNet Ω d0 n m d3)
 
-omit [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] in
 /-- The stream's change at its start: ms s_0 ≤ 9 sE Cx (the embedding's step on the input). -/
 theorem ss0_bound {N : ℝ} {ω : Ω N} {gE sE tE Cx : ℝ}
     (g : Gains (M.We.kf N) (M.We.W0' N ω) (M.We.G N ω) (M.We.ΔW N ω) gE sE tE) (hx : ms (d0 N) (M.X0 N ω) ≤ Cx) :
