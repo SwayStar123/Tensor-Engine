@@ -417,6 +417,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **DeepSeek router group does not settle on granularity = width.** Since #336's sqrt(N / k) router lr the V4 /
+  V4.1 Muon / Dual router groups settle on the degenerate experts = width ray; the coupled solve then fails on
+  granularity = width because the mHC stream gradients grow t per sweep (unconverged), so the routers' inits stay
+  held at the per-axis product. Derive the stream's fixed point there or refuse it precisely
+  (test_replica_issues_are_exactly_the_known_degenerate_reads).
 - **TP limit: width-varying `Mono` route top** (refused in `Route.limit`). With members growing as the top (k/N = f)
   the selection is the score law's (1-f)-quantile threshold over N -> inf members. The limit has no such quantile
   (it holds a fixed member count; `tp.select.topk_mask` ranks finite virtual particles, error ~1/sqrt(virtual)), nor its
