@@ -25,7 +25,7 @@ AREA = "TrainedDeep"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw", "TensorEngine.Proofs.TrainedDeep.Model",
                                  "TensorEngine.Proofs.TrainedDeep.Uniform",
                                  "TensorEngine.Proofs.TrainedDeep.Witness6")
-AXIOM_IMPORTS = ("TensorEngine.Proofs.TrainedDeep.Flow",)
+AXIOM_IMPORTS = ("TensorEngine.Proofs.TrainedDeep.InitHolderGauss",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.PreNorm.evaluate_half_ne",
@@ -55,6 +55,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.PNHDepth.of_ratio", "Rules.TrainedDeep.Sewing.sewing", "Rules.TrainedDeep.PNNet.kres_sum_db_two",
     "Rules.TrainedDeep.PNNet.es_eq", "Rules.TrainedDeep.PNNet.ms_es_le", "Rules.TrainedDeep.PNNet.prefix_pt",
     "Rules.TrainedDeep.hdepth_of_flow", "Rules.TrainedDeep.prenorm_trained_half_flow",
+    # P154: the init maps' Hölder bound at Gaussian init
+    "Rules.TrainedDeep.pnInitHolder_of_blockLaw", "Rules.TrainedDeep.prenorm_trained_half_gauss",
 )
 
 _SEMANTICS = (
@@ -233,8 +235,10 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF = Claim(
                "depth of the prop channel, `prenorm_prop_alpha`; the prop_grown channel, through the grown parts, is "
                "read coherently and summed coherently in the proof, costing L tB = O(1)) and is not implied by the "
                "other stated hypotheses (`hdepth_of_flow` reduces it, kappa = 0, to an init-only dyadic Hoelder "
-               "bound of the blocks' init maps with a constant of bounded twelfth moment, `PNInitHolder`, itself not "
-               "proved at Gaussian init): without it only the coherent bound holds, whose Gronwall factor "
+               "bound of the blocks' init maps with a constant of bounded twelfth moment, `PNInitHolder`, which holds "
+               "when the blocks' standardised init matrices are jointly iid standard Gaussian, eps > 0, m/n = O(1) "
+               "and n (kf sd)^2 = O(1): `pnInitHolder_of_blockLaw`, `prenorm_trained_half_gauss`): without it only "
+               "the coherent bound holds, whose Gronwall factor "
                "exp(O(k^2 L^2 G_P)) = exp(O(L)) is not uniform in depth. With it the expected change recursion "
                "a_j <= A0 + 8 R + 8 k^2 (kappa G_P + L G_G) sum_{l<j} a_l (G_P, G_G the per-block gains of the prop and "
                "prop_grown changes) closes with k^2 L = O(1) and L G_G = O(1) (derived from the alpha = 1/2 rate scale: the "

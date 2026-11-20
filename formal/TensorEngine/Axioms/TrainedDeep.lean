@@ -3,7 +3,7 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.TrainedDeep
-import TensorEngine.Proofs.TrainedDeep.Flow
+import TensorEngine.Proofs.TrainedDeep.InitHolderGauss
 
 namespace TensorEngine
 
@@ -75,5 +75,7 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.PNNet.prefix_pt
 #print axioms Rules.TrainedDeep.hdepth_of_flow
 #print axioms Rules.TrainedDeep.prenorm_trained_half_flow
+#print axioms Rules.TrainedDeep.pnInitHolder_of_blockLaw
+#print axioms Rules.TrainedDeep.prenorm_trained_half_gauss
 
 end TensorEngine
