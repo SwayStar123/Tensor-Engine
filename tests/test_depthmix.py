@@ -27,6 +27,7 @@ from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph, dep
 from tensor_engine.primitives.depth_stack import EARLY_READS, DepthStack, depth_stack
 
 from .cached import copied
+from .known_misses import listed
 from .patching import patch_depth_coherence
 from .slope_null import Mean
 
@@ -207,9 +208,7 @@ def zero_query_reads(seeds) -> tuple[dict, dict]:
     return measured, engine
 
 
-# recorded offsets (regression tripwires, not tests of the exponent), measured on held-out seeds SETS .. 2 SETS - 1
-ZERO_QUERY_OFFSETS = {("tied", "read_attn0"): Mean(0.179, 0.023, 7), ("tied", "read_out"): Mean(0.150, 0.023, 7),
-                      ("untied", "read_attn0"): Mean(0.100, 0.0066, 7), ("untied", "read_out"): Mean(0.137, 0.0075, 7)}
+ZERO_QUERY_OFFSETS = listed("depthmix zero query offsets")      # held-out tripwires: `tests/known_misses.py`
 
 
 @pytest.mark.slow

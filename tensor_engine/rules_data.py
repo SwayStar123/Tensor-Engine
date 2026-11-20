@@ -21,8 +21,9 @@ from .provenance import across_overlaps, averages, coherent_at_init, memoized
 from .crossover import BaseCount, Crossover
 from .param_geometry import param_geometry
 from .solve import QUALIFYING_KINDS, Derivation, Violation, derive, gradient_coefficients, resolve_assumptions
+from .verification import Level, Verification, verified
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -45,6 +46,7 @@ class LoadedRules:
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]]
     factors: dict[str, Mono | Envelope]     # `Derivation.factors`
     premises: dict[str, tuple[Stated, ...]]     # by parameter and factor (`coefficient_premises`)
+    factor_verification: dict[str, Verification]    # `verification.verified`, by factor
 
 
 def _mono_data(value: Mono) -> dict:
@@ -437,6 +439,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             else:
                 entries[coefficient] = {"status": "exponent", "expression": _expression(value),
                                         "depends_on": list(provenance[name][coefficient])}
+            if value is not None:
+                entries[coefficient]["level"] = rule.verification[coefficient].level.value
         # Shape is display-only; plain_step permits a stock Torch optimizer (`Transform.plain_step`).
         parameters[name] = {
             "shape": rule.shape,
@@ -460,6 +464,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                 "response_source": rule.response_source,
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
+            "verification": _links(rule.verification),
             "entries": entries,
         }
     stated = tuple(dict.fromkeys((*derivation.stated,
@@ -467,6 +472,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     rests_on = [_stated(item) for item in stated]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
+    factors = {name: verified(derivation, derivation.param_stated.get(name, ())) for name in derivation.factors}
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
@@ -477,8 +483,31 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "crossovers": _crossovers(derivation),
             "numeric_scales": numeric_scales, "parameters": parameters,
             "factors": {name: {"expression": _expression(factor),
-                               "premises": [_stated(item) for item in qualified_by[name]]}
+                               "premises": [_stated(item) for item in qualified_by[name]],
+                               "level": factors[name].level.value, "verification": _links({name: factors[name]})}
                         for name, factor in sorted(derivation.factors.items())}}
+
+
+LINKS = ("uncredited", "stated", "issues", "misses")     # an owner's `Verification`s share these, not their levels
+
+
+def _links(found: Mapping[str, Verification]) -> dict:
+    """The links ``found``'s coefficients share (`verification.statuses` charges every one alike)."""
+    links = {tuple(getattr(v, k) for k in LINKS) for v in found.values()}
+    if len(links) != 1:
+        raise ValueError(f"coefficients {sorted(found)} do not share their verification links")
+    return dict(zip(LINKS, map(list, links.pop())))
+
+
+def _load_verification(level, links, where: str) -> Verification:
+    if not isinstance(links, Mapping) or set(links) != set(LINKS) or not all(
+            isinstance(found, list) and all(isinstance(item, str) for item in found) for found in links.values()):
+        raise ValueError(f"{where}.verification: expected lists of strings {', '.join(LINKS)}")
+    try:
+        level = Level(level)
+    except ValueError:
+        raise ValueError(f"{where}.verification: unknown level {level!r}") from None
+    return Verification(level, **{k: tuple(links[k]) for k in LINKS})
 
 
 def _capture(c: Capture) -> dict:
@@ -553,7 +582,7 @@ def load_rules(data: Mapping) -> LoadedRules:
             rule_status = Status(parameter["status"])
         except ValueError:
             raise ValueError(f"{name}.status: unknown value {parameter['status']!r}") from None
-        values = {}
+        values, verification = {}, {}
         provenance[name] = {}
         for coefficient in COEFFICIENTS:
             entry = entries[coefficient]
@@ -579,6 +608,11 @@ def load_rules(data: Mapping) -> LoadedRules:
                 values[coefficient] = Undetermined(reason)
             else:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
+            if (values[coefficient] is None) != ("level" not in entry):
+                raise ValueError(f"{name}.{coefficient}: a verification level goes with a value, and only with one")
+            if values[coefficient] is not None:
+                verification[coefficient] = _load_verification(entry["level"], parameter.get("verification"),
+                                                                f"{name}.{coefficient}")
             provenance[name][coefficient] = tuple(entry["depends_on"])
         exposure_data = parameter["exposure"]
         constant_data = exposure_data["constant"]
@@ -635,7 +669,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                             role=role,
                             plain_step=parameter["plain_step"],
                             qualified_by=kept,
-                            status=rule_status)
+                            status=rule_status,
+                            verification=verification)
     numeric_scales = {}
     for i, entry in enumerate(data["numeric_scales"]):
         field = f"numeric_scales[{i}]"
@@ -672,9 +707,11 @@ def load_rules(data: Mapping) -> LoadedRules:
                         if premises[name] != result[name].qualified_by):
         raise ValueError(f"factors {differ} are named as parameters with other premises (`coefficient_premises`)")
     premises |= {name: rule.qualified_by for name, rule in result.items()}
+    factor_verification = {name: _load_verification(entry.get("level"), entry.get("verification"), f"factors.{name}")
+                           for name, entry in data["factors"].items()}
     return LoadedRules(result, sizes, assumptions, decided, notes["derivation_assumed"], notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
-                       metadata["computed"], requires, numeric_scales, factors, premises)
+                       metadata["computed"], requires, numeric_scales, factors, premises, factor_verification)
 
 
 def _load_premises(data: Mapping, where: str) -> tuple[Stated, ...]:

@@ -12,6 +12,8 @@ from experiments.fuzz import gate, mutants, run
 from experiments.fuzz.graphs import Recipe, RecipeError, build, check, random_recipe, refusal_family
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.tp.compare import OPEN_KINDS
+from tests.known_misses import listed
+from tests.slope_null import expected_miss
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -234,21 +236,14 @@ def test_a_planted_mutant_is_flagged_at_the_mutated_op_and_the_unmutated_run_is_
 PROBE_MISS_RECIPE = Recipe.from_json((Path(__file__).parent / "fuzz_recipe_probe_miss.json").read_text())
 
 
-class ProbeMiss(Exception):
-    pass
-
-
-@pytest.mark.xfail(strict=True, raises=ProbeMiss, reason="fuzz seed 30 after task 80's registry change: W_probe_out's "
-                   "delta -0.33 vs 0 under Adam / width (findings 2026-11-07, todo; open)")
 def test_the_probe_recipe_is_clean():
-    """Every check of the recipe but the known `W_probe_out` delta miss passes; that one stays visible as this strict
-    xfail."""
+    """Every check of the recipe passes but its known misses (tests/known_misses.py), which xfail while all fire."""
     fired = {(v.quantity, v.name) for v in gate.CALIBRATED.judge(run.stats(PROBE_MISS_RECIPE, ADAM, "width"))
              if v.verdict in gate.FIRES}
-    known = ("delta", "W_probe_out17")
-    assert fired <= {known}, fired
-    if known in fired:
-        raise ProbeMiss(fired)
+    known = set(listed("fuzz probe recipe"))
+    assert fired <= known, f"unlisted: {fired - known}"
+    assert not fired or fired == known, f"closed: remove {known - fired} from tests/known_misses.py"
+    expected_miss(sorted(fired), "the probe recipe's known misses (tests/known_misses.py)")
 
 
 @pytest.mark.slow

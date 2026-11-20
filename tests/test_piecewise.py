@@ -23,6 +23,7 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import _LPContext, evaluate
 from tensor_engine.assumptions import Assumptions, NotMaximal, Propagation
+from tests.known_misses import listed
 from tests.test_held_rules import crossed_fans
 
 N, L = Mono.of(width=1), Mono.of(depth=1)
@@ -854,13 +855,14 @@ def _gate(graph, optimizer, axis, base, base_depth=None, deviations=()):
     return checks
 
 
-# how far the stacks' open crossovers may move a change: master's bands, measured, not derived
-CROSSED_CAP, RISE_CAP = 0.6, 0.55
+# how far the stacks' open crossovers may move the changes they move (names -> cap): master's bands, measured, not
+# derived (tests/known_misses.py)
+CROSSOVER_CAPS = listed("piecewise crossover caps")
 
 
 def _rise(names, why):
-    """The per-step changes of ``names`` rise above the engine's, by at most RISE_CAP (a lower-side deviation)."""
-    return tuple(validate.Deviation("delta", name, LOWER, why, cap=RISE_CAP) for name in names)
+    """The per-step changes of ``names`` rise above the engine's, by at most their cap (a lower-side deviation)."""
+    return tuple(validate.Deviation("delta", name, LOWER, why, cap=CROSSOVER_CAPS[names]) for name in names)
 
 
 TRANSFORMER = {"vocab": 16, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 32}
@@ -877,9 +879,10 @@ def test_a_transformer_whose_ffn_grows_on_its_own_axis_solves_its_mlp_inits_join
     assert d.params["W_down0"].sigma == Mono.min(Mono.of(width="1/2", ffn=-1), Mono.of(ffn="-1/2"))
     assert {"sigma[W_up0]", "sigma[W_down0]"} <= set(d.coupled) and d.unresolved == []
     graph = transformer(n_layers=1, ff_axis=True)
+    names = ("W_up0", "act0", "W_down0")
     crossed = tuple(validate.Deviation("delta", name, UPPER, "the crossed projections' changes fall below the "
-                                       "engine's (an open crossover, docs/todo.md)", cap=CROSSED_CAP)
-                    for name in ("W_up0", "act0", "W_down0"))
+                                       "engine's (an open crossover, docs/todo.md)", cap=CROSSOVER_CAPS[names])
+                    for name in names)
     _gate(graph, ADAM, "ffn", TRANSFORMER)
     assert validate.stale([_gate(graph, ADAM, "width", TRANSFORMER, deviations=crossed)], crossed, STACK_SIZES) == []
 

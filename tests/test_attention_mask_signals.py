@@ -15,9 +15,9 @@ groups (`_jackknife`). A check is z = (statistic - its limit) / sd against `Z`:
             entries at the per-check rate; entries of zero sd (keys no query sees) must be exactly zero.
   rms       r = engine / executed per-entry gradient mean square: |r - 1| - UNVERIFIED_RMS_BUDGET <= Z sd.
   coherence the coherence formula on the executed covariances: |shared - c| - UNVERIFIED_SIGNAL_BUDGET c <= Z sd.
-  pins      open cells on the calibration block (`OPEN_KERNELS`, `OPEN_RMS`; todo P0.10.3): a d or r over its budget
-            (`_over`), a zero part not consistent with zero (`_open_level`); each rule equalises its two misclassification
-            rates. The pin is an independent estimate of the same mean: a d or r is checked |stat - pin| <= Z sqrt(2) sd
+  pins      open cells on the calibration block (`OPEN_KERNELS`, `OPEN_RMS`; `tests/known_misses.py`): a d or r
+            over its budget (`_over`), a zero part not consistent with zero (`_open_level`); each rule equalises its
+            two misclassification rates. The pin is an independent estimate of the same mean: a d or r is checked |stat - pin| <= Z sqrt(2) sd
             and must not be inside its budget by Z sd, so a fix fails; a zero part is pinned by its entries (linear
             statistics: its jackknifed norm is not normal-tailed near zero), max |t_i - c_i| / (sqrt(2) sd_i) <= the
             Bonferroni limit of its m entries. Every pin must key a check.
@@ -28,8 +28,8 @@ groups (`_jackknife`). A check is z = (statistic - its limit) / sd against `Z`:
             `LINE` = norm.ppf(POWER) sqrt(2) (predictive power POWER on an independent block), else contradicted
             (`CONTRADICTED`, pinned), unresolved (`UNRESOLVED`) or equal to the shipped prediction (`EQUAL`); an
             unresolved, contradicted or equal null's rule must state so where it fires. None is skipped.
-`python -m tests.test_attention_mask_signals` prints every pin and null class from `CALIBRATION_SEEDS`; the sets
-and dicts below are equivalent to its output.
+`python -m tests.test_attention_mask_signals` prints every pin and null class from `CALIBRATION_SEEDS`; the listed pins
+and the sets below are equivalent to its output.
 
 False failures on a fresh block (normal tails; findings 2026-11-03), with the 40 zero parts kept checked exact zeros
 (1.0e-7 each, 4.0e-6 together). Per pin, unconditionally (any mean; pin and statistic two independent estimates): 2.0e-7
@@ -59,10 +59,11 @@ from tensor_engine import ADAM, derive_for
 from tensor_engine.primitives import contract, softmax
 from tensor_engine.validate import measure_signals_batched
 from tests import step_constants_cases
+from tests.known_misses import listed
 from tests.step_constants_cases import (ATTENTION_BASE, SIGNAL_CASES, SKEWED_TARGETS, UNVERIFIED_RMS_BUDGET,
                                         UNVERIFIED_SIGNAL_BUDGET, _attention_graph, _executed_covariances,
-                                        _fresh_predictions, _pooled_leave_groups_out, _predict_case, _predict_fresh,
-                                        _query_parts, hashed_seeds)
+                                        _fresh_predictions, _kernel_parts, _pooled_leave_groups_out, _predict_case,
+                                        _predict_fresh, hashed_seeds)
 
 SEEDS = 10_000
 TEST_SEEDS = hashed_seeds(SEEDS, 0)
@@ -98,65 +99,12 @@ NAMES = ["W_q", "W_k", "W_v"]
 PARTS = ("within", "across")
 RMS_TARGETS = [*((c, n) for c in CASES for n in NAMES), *((c, x) for c in SLOT_CASES for x in "kv")]
 
-# Pins: the open cells of the calibration block (todo P0.10.3; findings 2026-11-02, 2026-11-03), `__main__`'s output.
-# (case, target) -> the engine-over-executed per-entry mean square of a projection's (W_*) or a slot's ("k") gradient
-OPEN_RMS = {("causal_4q_6k", "W_q"): 0.7973,
-            ("causal_6q_4k", "W_q"): 0.7979,
-            ("cross_4q_6k", "W_q"): 0.7815,
-            ("window3_4q_6k", "W_q"): 0.7999,
-            ("zero_slot_T4", "W_q"): 0.7873,
-            ("zero_slot_cross_4q_6k", "W_q"): 0.7853,
-            ("T16", "W_q"): 0.7593,
-            ("T16", "W_v"): 0.7776}
+# Pins: the open cells of the calibration block, `__main__`'s output. (case, target) -> the engine-over-executed
+# per-entry mean square of a projection's (W_*) or a slot's ("k") gradient
+OPEN_RMS = listed("mask signal rms pins")
 # (case, name, law, part, kind) -> a kernel part's d ("d"), or for a part predicted exactly zero ("zero") its measured
 # entries (`_kernel_checks`)
-OPEN_KERNELS = {
-    ("causal_6q_4k", "W_v", "uses-skewed", "across", "d"): 0.1173,
-    ("causal_6q_4k", "W_v", "loss_kernel-skewed", "across", "d"): 0.1173,
-    ("window3_T8", "W_k", "uses-skewed", "across", "zero"): (
-        0.009584, -0.00162, 0.002037, -0.002009, 0.0007526, -0.002195, -0.003838, -0.002711, 0.003271, -0.002646,
-        0.004377, -0.001522, -0.001549, 0.002601, -0.002912, -0.002325, 0.0008534, -0.000701, 0.003906, -0.001017,
-        -0.0001073, -0.006441, 0.002916, 0.000235, 0.0003257, -0.0002579, 4.557e-05, -4.393e-05, -0.001918,
-        0.0004701, 0.001557, -0.0003217, -0.001588, 0.002011, 0.002157, 0.004949
-    ),
-    ("window3_T8", "W_k", "loss_kernel-skewed", "across", "zero"): (
-        0.009584, -0.00162, 0.002037, -0.002009, 0.0007526, -0.002195, -0.003838, -0.002711, 0.003271, -0.002646,
-        0.004377, -0.001522, -0.001549, 0.002601, -0.002912, -0.002325, 0.0008534, -0.000701, 0.003906, -0.001017,
-        -0.0001073, -0.006441, 0.002916, 0.000235, 0.0003257, -0.0002579, 4.557e-05, -4.393e-05, -0.001918,
-        0.0004701, 0.001557, -0.0003217, -0.001588, 0.002011, 0.002157, 0.004949
-    ),
-    ("window3_T8", "W_v", "uses-iid", "across", "zero"): (
-        0.00652, 0.003322, 0.007486, 0.001259, 0.007284, -0.0005672, 0.002467, 0.006887, 0.004794, 0.002482,
-        0.002351, 0.0005897, 0.001497, 0.0001732, 0.003047, 0.00203, 0.003152, 0.003132, 0.003866, 0.002145,
-        -0.0007706, 0.007562, 0.007283, 0.002999, 0.003977, 0.00139, 0.002472, 0.003806, 0.001963, 0.002637,
-        0.002548, 0.001664, 0.002166, -0.000784, 0.001203, 0.0007621
-    ),
-    ("window3_4q_6k", "W_v", "uses-iid", "across", "zero"): (
-        0.03416, 0.01003, 0.003679, 0.002299, 3.768e-05, 0.0009036, 0.001474, 0.001811, -0.0006932, -0.0009462
-    ),
-    ("T16", "W_q", "uses-skewed", "within", "d"): 0.2001,
-    ("T16", "W_q", "loss_kernel-skewed", "within", "d"): 0.2001,
-    ("T16", "W_v", "uses-iid", "across", "zero"): (
-        0.03701, 0.03275, 0.02834, 0.01184, 0.01713, 0.01402, 0.01334, 0.0106, -0.0009182, 0.001315, 0.001706,
-        0.004881, 0.005222, 0.0008892, -0.001445, -0.0001656, 0.02403, 0.01692, 0.007465, 0.009949, 0.01394,
-        0.006719, 0.006577, 0.00646, 0.005406, -0.002415, 0.002358, 0.001768, 0.00252, 0.0009266, 0.0004823,
-        0.01388, 0.003384, 0.002562, 0.007626, 0.005286, 0.002687, 0.002323, 0.004349, 0.001992, 0.004271, 0.003569,
-        -0.0004214, -0.0003853, -0.0002543, -0.0004557, 0.002245, 0.004904, 0.002223, -0.000435, 0.003748, 0.002525,
-        0.001565, 0.0005903, 0.0007328, -0.000981, 0.000896, 0.0001229, 0.00664, 0.005226, 0.008372, 0.005364,
-        0.0005045, 0.003785, 0.003735, 0.001593, 0.001216, 0.001043, 0.0009271, -5.737e-05, 0.00159, 0.001389,
-        0.003047, 0.0009802, 0.0007759, 0.003004, 0.001512, -7.221e-05, -0.0004342, 0.0003706, 0.0004616, 0.0007285,
-        0.0009051, 0.002589, 0.001707, 0.001613, 0.0004288, 0.000217, 0.001454, 0.00141, -7.242e-05, 0.003508,
-        0.0004711, 9.406e-05, 7.379e-05, 6.442e-05, 0.0003748, 0.0005316, 0.001084, -0.0001547, 0.0006063,
-        0.0001683, 0.001054, -0.0003149, 0.0008882, 0.0004387, 0.001014, -0.000141, 0.002331, 0.001211, 0.001175,
-        0.0009318, 0.000865, 0.0001655, 0.000124, 8.355e-05, 0.00111, 0.0005197, -4.156e-05, 7.654e-05, 0.0002829,
-        0.0002994, 0.0002206, 0.0003153, 0.000642, 0.0002949, -0.0003145, 0.0006461, -0.0002646, -1.024e-05,
-        0.0005414, -0.0001544, -0.000135, -0.0001961, 6.508e-05, 0.0002176
-    ),
-    ("T16", "W_v", "uses-skewed", "within", "d"): 0.1509,
-    ("T16", "W_v", "uses-skewed", "across", "d"): 0.2189,
-    ("T16", "W_v", "loss_kernel-skewed", "within", "d"): 0.1509,
-    ("T16", "W_v", "loss_kernel-skewed", "across", "d"): 0.2189,
-}
+OPEN_KERNELS = listed("mask signal kernel pins")
 
 
 @functools.lru_cache(maxsize=1)
@@ -226,11 +174,6 @@ def _delta(case, data, name):
     return _law(case, data, name).delta
 
 
-def _parts(name, data):
-    # W_q's between-sequence part at the skewed law is the open finite-width term of the square cases (`_query_parts`)
-    return _query_parts(data) if name == "W_q" else PARTS
-
-
 def _bonferroni(m):
     """The two-sided limit of the largest of ``m`` normal z's at the per-check rate."""
     return norm.isf(FALSE_FAILURE / (2 * m))
@@ -256,7 +199,7 @@ def _kernel_checks(engine, case, name, field, data, seeds):
     `_open_level`."""
     jackknife = _kernels(name, (data,), case, seeds)
     out = {}
-    for part in _parts(name, data):
+    for part in _kernel_parts(name, data):
         index = PARTS.index(part)
         predicted = (engine.within, engine.across_matrix)[index]
         if predicted.any():
@@ -486,7 +429,7 @@ def test_every_pin_keys_a_shipped_check():
         for name in NAMES:
             for field, data in LAWS:
                 kernel = getattr(_delta(case, data, name), field)
-                for part in _parts(name, data):
+                for part in _kernel_parts(name, data):
                     predicted = (kernel.within, kernel.across_matrix)[PARTS.index(part)]
                     kernel_keys.add((case, name, _law_id(field, data), part, "d" if predicted.any() else "zero"))
     assert set(OPEN_KERNELS) <= kernel_keys and set(OPEN_RMS) <= set(RMS_TARGETS)
@@ -595,7 +538,7 @@ def _kernels_null(shipped, mutant, case, name, field, data, seeds):
     """(z - limit of the mutant kernels' check (`_kernel_excess`), the `Comparison` of each part they change)."""
     jackknife = _kernels(name, (data,), case, seeds)
     comparisons = []
-    for part in _parts(name, data):
+    for part in _kernel_parts(name, data):
         index = PARTS.index(part)
         s, m = ((k.within, k.across_matrix)[index] for k in (shipped, mutant))
         comparisons.append(_compare(jackknife, s, m, lambda *kernels, i=index: kernels[i]))

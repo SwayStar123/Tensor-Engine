@@ -85,6 +85,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs rendered betas "
                                   f">= 1/2, got {betas}")
         group["betas"] = betas
+        if rule.verification is not None:       # how the group's step coefficients are verified (`Rule.verification`)
+            group["verification"] = {c: v.level.value for c, v in rule.verification.items()
+                                     if c not in ("multiplier", "init_std")}
         if rule.eps is not None:
             group["eps"] = base_eps * rule.eps.value(ratios)
         no_decay = base_weight_decay is None or rule.weight_decay is None

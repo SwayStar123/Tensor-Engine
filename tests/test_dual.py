@@ -18,6 +18,7 @@ from tensor_engine.unit_ball import UnitBall
 from tensor_engine.bounds import UPPER
 from tensor_engine.validate import Deviation, conformance, expect, off, stale
 from tests import references as ref
+from tests.known_misses import listed
 
 n = Mono.of(width=1)
 ONE = Mono()
@@ -282,10 +283,9 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
 CROSSOVER = ("a crossover of the case's own sizes: at 4-16 heads the output change is still below its width-independent "
              "exponent, and settles to it by 64-256 heads (`test_grouped_heads_crossover_settles_to_the_engines_"
              "exponent`, findings 2026-10-23)")
-# how far below its exponent the crossover leaves W_o's change: master's band, measured, not derived
-CROSSOVER_CAP = 0.4
-# the deviations DUAL adds to a case's own (`Primitive.conformance_case`, measured under Adam and Muon)
-DUAL_DEVIATIONS = {"grouped": (Deviation("delta", "W_o", UPPER, CROSSOVER, axis="groups", cap=CROSSOVER_CAP),)}
+# the deviations DUAL adds to a case's own (`Primitive.conformance_case`, measured under Adam and Muon): (kind, axis,
+# quantity, name) -> its cap, measured, not derived (tests/known_misses.py)
+CROSSOVER_CAPS = listed("dual crossover caps")
 # the finite-size allowance of a slope far past its crossover: W_o's output change over 64-256 heads keeps a residual
 # subleading term
 SETTLED_SIZES = 0.1
@@ -296,10 +296,12 @@ SETTLED_SIZES = 0.1
 def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
     every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's allowance and
-    deviations, open on their side) and DUAL's own deviations (`DUAL_DEVIATIONS`, within their caps), which must be
+    deviations, open on their side) and DUAL's own deviations (`CROSSOVER_CAPS`, within their caps), which must be
     seen in its runs."""
     case = conformance_cases()[kind]
-    own, runs = DUAL_DEVIATIONS.get(kind, ()), []
+    own = tuple(Deviation(quantity, name, UPPER, CROSSOVER, axis=axis, cap=cap)
+                for (listed_kind, axis, quantity, name), cap in CROSSOVER_CAPS.items() if listed_kind == kind)
+    runs = []
     for axis in case.axes:
         runs.append(expect(conformance(case.graph(), DUAL, axis, **dict(case.kwargs)), case.deviations() + own, axis))
         assert off(runs[-1], case.allowance) == []

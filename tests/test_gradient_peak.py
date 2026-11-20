@@ -28,6 +28,7 @@ from tensor_engine.provenance import gradient_premises, nonlinear_gradients
 from tensor_engine.solve import above_somewhere, evaluate_resolved
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.validate import SMALL_SIZES, conformance, fired
+from tests.known_misses import listed
 from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, Mean, expected_miss, predicted, shifted
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
@@ -312,8 +313,7 @@ def test_the_first_sgd_step_is_flat_in_width_under_the_peak_rule(quantity):
     assert means[False].value - means[False].band <= training, (means[False], training)
 
 
-# W_r's first step without the peak rule: 0.47 against the derived 1.0, a worst-case bound not attained (`FINDING`)
-UNATTAINED = {"W_r"}
+UNATTAINED = listed("gradient peak unattained")     # the worst-case bound not attained (`tests/known_misses.py`)
 
 
 @pytest.mark.slow

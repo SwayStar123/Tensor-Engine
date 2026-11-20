@@ -25,8 +25,6 @@ _PLACEHOLDER = re.compile(r"\{((?:c\d+|k|n)_[A-Za-z0-9_]+|t\d+)\}")
 _USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
 _COMPUTED: ContextVar[set | None] = ContextVar("claims_computed", default=None)
 _READS: ContextVar[list | None] = ContextVar("claim_reads", default=None)
-_BY_OP: ContextVar[dict | None] = ContextVar("claims_by_op", default=None)
-_OP: ContextVar[str | None] = ContextVar("claim_op", default=None)
 # (log, inputs, sink): ``sink`` is where an effect's readings go past the holds (`held_regimes`, `effect_regimes`)
 _REGIMES: ContextVar[tuple[list, int | None, list] | None] = ContextVar("regimes_read", default=None)
 _SHIFT: ContextVar[Callable | None] = ContextVar("claim_shift", default=None)
@@ -87,49 +85,26 @@ def claims_used():
 
 @contextmanager
 def claims_computed():
-    """The claims any computing reading (`exponent`, `coef`, `value`, `evaluate`) of is evaluated inside the block,
-    nested `unlogged` analyses included: the runtime record `claim_readers` must cover (`tests/test_claims.py`)."""
+    """The names of the claims any computing reading (`exponent`, `coef`, `value`, `evaluate`) of is evaluated inside
+    the block, nested `unlogged` analyses included, also logged in an enclosing block: the runtime record
+    `claim_readers` must cover (`tests/test_claims.py`), and what a derivation's coefficients read (`verification`)."""
     log: set = set()
     token = _COMPUTED.set(log)
     try:
         yield log
     finally:
         _COMPUTED.reset(token)
+        log_computed(log)
 
 
 def _computed(claim) -> None:
+    log_computed((claim.name,))
+
+
+def log_computed(names) -> None:
+    """Log computing reads made elsewhere (a recorded computation's, `rule_memo`) in the enclosing `claims_computed`."""
     if (log := _COMPUTED.get()) is not None:
-        log.add(claim.name)
-    if (by_op := _BY_OP.get()) is not None:
-        by_op.setdefault(_OP.get(), set()).add(claim.name)
-
-
-@contextmanager
-def claims_by_op():
-    """By name (an op's output, or a parameter's; None: outside every `reading_for`), the claims any computing reading
-    of is evaluated inside the block, also logged in an enclosing block: what `verification` charges coefficients with."""
-    log: dict = {}
-    outer, token = _BY_OP.get(), _BY_OP.set(log)
-    try:
-        yield log
-    finally:
-        _BY_OP.reset(token)
-        for name, found in log.items() if outer is not None else ():
-            outer.setdefault(name, set()).update(found)
-
-
-def frozen_reads(log: dict) -> dict:
-    return {name: frozenset(found) for name, found in log.items()}
-
-
-@contextmanager
-def reading_for(name: str | None):
-    """Inside the block, computing reads are charged to ``name`` (`claims_by_op`; None: to none)."""
-    token = _OP.set(name)
-    try:
-        yield
-    finally:
-        _OP.reset(token)
+        log.update(names)
 
 
 @contextmanager

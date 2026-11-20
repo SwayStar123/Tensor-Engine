@@ -25,7 +25,8 @@ from experiments import route_flips
 from experiments.route_flips import ROUTER, step_over_margin
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.onset import invariant_params
-from tests.slope_null import POWER, Mean
+from tests.known_misses import listed
+from tests.slope_null import POWER, Mean, expected_miss
 
 pytestmark = pytest.mark.slow
 
@@ -35,6 +36,8 @@ FPR = 0.01      # the most the band may reject of the held-out null (its nominal
 # fixed a priori: the reading p ~ r / G counts the positions whose margin is within the step (Lemma 3: 2 r); it is
 # linear while 2 r is a small part of the margin's scale, 2 r / G <= 1/4
 RATIO_BOUND = 1 / 8
+# the top-2 router's misses along width at CPU widths (tests/known_misses.py)
+WIDTH_MISSES = listed("route flips width")
 
 
 @functools.cache
@@ -157,17 +160,19 @@ def test_width_rules_set_the_gap():
     _check(route_flips.WIDTHS, table["gap"], held_out["gap"], gap, [fixed])
 
 
-@pytest.mark.parametrize("field", [
-    pytest.param("score_step", marks=pytest.mark.xfail(strict=True, raises=OffBand, reason=(
-        "not checkable at CPU widths 32-256: the step is preasymptotic (local slopes -0.34, -0.19, -0.10 toward the "
-        "derived 0; slope -0.21, band 0.08)"))),
-    pytest.param("delta", marks=pytest.mark.xfail(strict=True, raises=OffBand, reason=(
-        "not checkable at CPU widths 32-256: the routed change rises as the flips grow toward saturation (slope +0.08, "
-        "band 0.06, derived 0)")))])
+@pytest.mark.parametrize("field", ["score_step", "delta"])
 def test_width_rules_set_the_step_and_the_routed_change(field):
+    """A listed miss (tests/known_misses.py) xfails while it misses and fails once it passes."""
     derivation, table, held_out = width(2)
     expected = _along((derivation.delta[ROUTER] if field == "score_step" else derivation.delta["route"]), "width")
-    _check(route_flips.WIDTHS, table[field], held_out[field], expected)
+    try:
+        _check(route_flips.WIDTHS, table[field], held_out[field], expected)
+        missed = []
+    except OffBand as miss:
+        missed = [str(miss)]
+    if field in WIDTH_MISSES:
+        expected_miss(missed, f"{field} along width (tests/known_misses.py)")
+    assert missed == []
 
 
 @pytest.mark.parametrize("case", ["duration", "width"])

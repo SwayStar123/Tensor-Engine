@@ -132,6 +132,13 @@ such as the base learning rate: theory does not determine them. Record the optim
 (`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`,
 exported under `capture`). The derivation's issues and unmet desiderata are exported under `diagnostics`.
 
+Every coefficient says how it is verified (`Rule.verification`; exported as each entry's `level` beside its parameter's
+`verification` links), its weakest link: `proved` (every claim it reads is Lean-credited, nothing stated), `derived`
+(some claim it reads has no Lean credit), `stated` (it rests on named assumptions), `conformance-failed` (an executed
+check misses: `validate.misses` of a conformance run, applied by `verification.failed` or `lint(...,
+conformance=...)`) or `undetermined`. `verification.summary(rules)` prints the counts per level and the parameters at
+each.
+
 For a hand-built IR, the same path starts with a `Graph`:
 
 <!-- package-check: no-torch hand-built-ir -->

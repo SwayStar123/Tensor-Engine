@@ -35,6 +35,7 @@ from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.validate import SMALL_SIZES, conformance, fired, off
 from tests import references as ref
 from tests.cached import copied
+from tests.known_misses import listed
 from tests.slope_null import LEVEL, SETS, Mean, alone, fresh, log_slope, misses, predicted
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -242,10 +243,9 @@ def _regime(optimizer, gap: float, monkeypatch, seeds: int, first: int = 0) -> n
 _TS = [32, 64, 128, 256, 512, 1024]
 
 
-# recorded offsets (regression tripwires, not tests of the exponent): spread slopes off the engine's beyond their band
-# at T = 32..1024, measured on held-out seeds 12 .. 23 (`_regime(ADAM, 0.0, monkeypatch, 12, 12)`;
-# `slope_null.FINDING`)
-SCORE_OFFSETS = {"W_q": Mean(-0.109, 0.024, 11), "W_k": Mean(-0.095, 0.022, 11)}
+# spread slopes off the engine's beyond their band, measured on held-out seeds (`_regime(ADAM, 0.0, monkeypatch, 12,
+# 12)`): `tests/known_misses.py`
+SCORE_OFFSETS = listed("rule findings score offsets")
 
 
 @pytest.mark.parametrize("optimizer, offsets", [(ADAM, SCORE_OFFSETS), (SGD, {})], ids=["adam", "sgd"])

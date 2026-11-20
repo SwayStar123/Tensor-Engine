@@ -11,8 +11,9 @@ from contextvars import ContextVar
 from dataclasses import dataclass, fields, is_dataclass
 from fractions import Fraction
 
-from .claims.core import (attribution, captured_regimes, change_regimes_active, claim_reads, claims_used,
-                          log_claim_reads, log_regimes, reading_for, reads_active, regimes_active, shifting)
+from .claims.core import (attribution, captured_regimes, change_regimes_active, claim_reads, claims_computed,
+                          claims_used, log_claim_reads, log_computed, log_regimes, reads_active, regimes_active,
+                          shifting)
 from .exponents import _spend, _steps, exact_key, is_envelope, is_mono, maxes_hooked, unmetered
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS, operands
@@ -134,7 +135,7 @@ def _pooled_logs(logs: "Logs") -> "Logs":
     key = (tuple(map(id, logs.claims)),
            None if logs.reads is None else tuple((id(claim), tuple((name, exact_key(v)) for name, v in inputs))
                                                   for claim, inputs in logs.reads),
-           logs.branches, logs.regimes, logs.steps)
+           logs.branches, logs.regimes, logs.steps, logs.computed)
     return _pooled(key, logs)
 
 
@@ -209,6 +210,7 @@ class Logs:
     branches: frozenset
     regimes: tuple | None = None    # the regimes read, kept only inside a change `regimes_read`
     steps: int = 0      # the normal-form search steps the computation took, charged again on a replay
+    computed: frozenset = frozenset()   # the claims it computed from (`claims_computed`): coef / value reads too
 
     def replayable(self) -> bool:
         """Whether a replay here logs all a recomputation would (inside `claim_reads`, it needs the readings; inside a
@@ -221,6 +223,7 @@ class Logs:
             raise RuntimeError("replaying a computation recorded outside `claim_reads` or a change `regimes_read` "
                                "inside one would drop its readings")
         log_claim_reads(self.claims, self.reads)
+        log_computed(self.computed)
         log_regimes(self.regimes)
         semantics.record_taken(self.branches)
         _spend(self.steps)      # a replay charges a `search_budget` as the run did
@@ -229,10 +232,11 @@ class Logs:
 def recorded(compute):
     """``compute()`` and its `Logs`; its claim reads also reach the enclosing logs (its branches reach every
     recording)."""
-    claims, reads, regimes, start = [], None, None, _steps()
+    claims, reads, regimes, computed, start = [], None, None, set(), _steps()
     try:
         with ExitStack() as stack:
             claims = stack.enter_context(claims_used())
+            computed = stack.enter_context(claims_computed())
             reads = stack.enter_context(claim_reads()) if reads_active() else None
             regimes = stack.enter_context(captured_regimes()) if change_regimes_active() else None
             branches = stack.enter_context(semantics.record_branches())
@@ -241,7 +245,8 @@ def recorded(compute):
         log_claim_reads(claims, reads)
         log_regimes(regimes)
     return result, Logs(tuple(claims), None if reads is None else tuple(reads),
-                        frozenset(branches), None if regimes is None else tuple(regimes), _steps() - start)
+                        frozenset(branches), None if regimes is None else tuple(regimes), _steps() - start,
+                        frozenset(computed))
 
 
 def _restart_at(bound: int, memo: dict, *pools: dict) -> None:
@@ -330,11 +335,6 @@ def _call(key: tuple, held, ctx, compute, freeze, emitting: bool):
 def delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     """``compute(op, xs, change, live, frozen, ctx)`` (`solve._delta_terms` on an evaluation context), replayed with
     its effects (issues, claim reads, rule branches taken, the context's channel and emitted terms) where recorded."""
-    with reading_for(op.output.name):
-        return _delta_terms(compute, op, xs, change, live, frozen, ctx)
-
-
-def _delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict:
     memo = _MEMO.get()
     if memo is None or _live():
         return compute(op, xs, change, live, frozen, ctx)
@@ -350,11 +350,6 @@ def _delta_terms(compute, op, xs: list, change: dict, live, frozen, ctx) -> dict
 def forward_terms(compute, op, xs: list, p, ctx) -> list:
     """``compute(op, xs, p, ctx)`` (`rules.forward` on an evaluation context), replayed with its effects where recorded
     (it reads the context's channel and leaves it as it found it)."""
-    with reading_for(op.output.name):
-        return _forward_terms(compute, op, xs, p, ctx)
-
-
-def _forward_terms(compute, op, xs: list, p, ctx) -> list:
     memo = _MEMO.get()
     if memo is None or _live():
         return compute(op, xs, p, ctx)

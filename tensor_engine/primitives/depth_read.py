@@ -491,7 +491,7 @@ def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f"):
     bend = final_gain_bend(graph, optimizer, gain, kwargs["base"], kwargs.get("base_depth", {}),
                            kwargs["batch"], kwargs["seq"], kwargs.get("ratios", (1, 2, 4)),
                            kwargs.get("init_independent_of", ("depth",)))
-    return Deviation("param", gain, "upper", FINAL_GAIN_MEAN, axis="width", offset=bend)
+    return Deviation("param", gain, "upper", FINAL_GAIN_MEAN, axis="width", offset=bend, derived=True)
 
 
 def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:

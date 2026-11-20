@@ -55,7 +55,7 @@ def derivation_shards() -> dict:
 
 
 def _graph_dump(graph: str) -> str:
-    from tensor_engine import derive_for, format_table, parameterize
+    from tensor_engine import derive_for, format_table, parameterize, verification
     from tensor_engine.assumptions import NORM_EPS_DOMINANCE
     from tests.derivation_grid import RULE_SETTINGS, derivation_cases
 
@@ -84,9 +84,12 @@ def _graph_dump(graph: str) -> str:
             continue
         d = derive_for(make(), opt, a)
         buf.append(f"=== {label}\n" + show(d))
-        for gauge, ts in RULE_SETTINGS:
-            t = format_table(parameterize(d, opt, gauge, ts))
-            buf.append(f"--- rules {gauge.name} {ts}\n{t}")
+        for i, (gauge, ts) in enumerate(RULE_SETTINGS):
+            rules = parameterize(d, opt, gauge, ts)
+            read = "" if i else "\nuncredited: " + ", ".join(
+                f"{claim} {n}" for claim, n in verification.uncredited_counts(rules).most_common())
+            buf.append(f"--- rules {gauge.name} {ts}\n{format_table(rules)}\nverified: {verification.counts(rules)}"
+                       + read)
     return "\n".join(buf) + "\n"
 
 

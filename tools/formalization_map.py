@@ -1432,7 +1432,7 @@ def credit_text(total: dict[str, str]) -> str:
 
 # ------------------------------------------------------------------------------------------------ report
 
-def report(deps_file: Path | None = None) -> str:
+def report(deps_file: Path | None = None) -> tuple[str, frozenset[str]]:
     if deps_file is None:
         deps_file = Path(tempfile.gettempdir()) / "te_lean_decl_deps.txt"
         run_lean(roots(frozenset()), deps_file, None)
@@ -1944,6 +1944,85 @@ def flags(bridge) -> list[str]:
     return out
 
 
+# ------------------------------------------------------------------------------------------------ credit order
+
+CHECKLIST = ROOT / "docs" / "formalization.md"
+ORDER_BEGIN = "<!-- BEGIN CREDIT ORDER (python -m tools.formalization_map --credit-order --update) -->"
+ORDER_END = "<!-- END CREDIT ORDER -->"
+RELEASE_WEIGHT = 3      # the release models' mean share counts three times the derivation grid's
+ORDER_LENGTH = 30
+
+
+def grid_shares() -> dict[str, dict[str, float]]:
+    """By derivation-grid graph, each uncredited claim's share of the coefficients that read it, averaged over the
+    graph's cases (the golden's ``verified`` and ``uncredited`` lines, `tools/behaviour_dump.py`)."""
+    from tools.behaviour_dump import DERIVATION
+    from tests.derivation_grid import GRAPHS
+    out = {}
+    for graph in GRAPHS:
+        cases, total = [], None
+        for line in (DERIVATION / f"{graph}.txt").read_text(encoding="utf-8").splitlines():
+            if line.startswith("=== "):
+                total = None
+            elif line.startswith("verified: ") and total is None:      # the case's first rules, the counted ones
+                total = sum(int(part.split()[0]) for part in line.removeprefix("verified: ").split(", "))
+            elif line.startswith("uncredited: "):
+                found = (part.rsplit(" ", 1) for part in line.removeprefix("uncredited: ").split(", ") if part)
+                cases.append({claim: int(n) / total for claim, n in found})
+        if not cases:
+            raise SystemExit(f"{graph}'s golden has no uncredited lines: python tools/behaviour_dump.py derivation "
+                             "--update")
+        out[graph] = {claim: sum(case.get(claim, 0) for case in cases) / len(cases)
+                      for claim in set().union(*cases)}
+    return out
+
+
+def release_rules() -> dict[str, dict]:
+    """The release models' rules under Adam (`tests.known_misses.RELEASE_MODELS`), their listed misses applied
+    (`verification.failed`): the demos' dense Llama and its GDN / KDA hybrids at the proxy (as their predictions trace
+    them), and the DeepSeek-V4.1 replica along its trace axes. Expensive (minutes, gigabytes)."""
+    import torch
+    from experiments.demos.predictions import TRACE_SEQ, proxy_config
+    from experiments.demos.plan import VARIANTS
+    from experiments.models.frontier import REPLICAS
+    from experiments.release import arms
+    from tensor_engine import ADAM, derive_for, parameterize, trace
+    from tensor_engine.geometry import PRESETS
+    from tensor_engine.verification import failed
+    from tests.known_misses import RELEASE_MODELS, failed_params
+    out = {}
+    for variant in VARIANTS:
+        out[f"llama {variant}"] = arms.derived(proxy_config(variant, seq=TRACE_SEQ))[2]
+        arms._cached_engine.cache_clear()        # a proxy trace holds gigabytes: one at a time
+    rep = REPLICAS["deepseek_v41"]
+    torch.manual_seed(0)
+    traced = trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
+                   axes=rep.trace_axes)
+    out["deepseek_v41"] = parameterize(derive_for(traced.graph, ADAM), ADAM, PRESETS["mup"].gauge)
+    if set(out) != set(RELEASE_MODELS):
+        raise SystemExit(f"release models {sorted(out)} are not the known-miss list's {RELEASE_MODELS}")
+    return {model: failed(rules, failed_params(model)) for model, rules in out.items()}
+
+
+def credit_order(grid: dict[str, dict[str, float]], release: dict[str, dict]) -> tuple[list[str], list[str]]:
+    """(the ranked table of the uncredited claims, the release models' verification summaries): a claim's score is
+    its mean share of the coefficients that read it, the release models' weighted `RELEASE_WEIGHT` to the grid's 1."""
+    from tensor_engine.verification import counts, uncredited_counts
+    release_shares = {}
+    for model, rules in release.items():
+        coefficients = sum(len(rule.verification) for rule in rules.values())
+        release_shares[model] = {claim: n / coefficients for claim, n in uncredited_counts(rules).items()}
+    mean = lambda shares, claim: sum(s.get(claim, 0) for s in shares.values()) / len(shares)  # noqa: E731
+    claims = set().union(*grid.values(), *release_shares.values())
+    score = {c: (RELEASE_WEIGHT * mean(release_shares, c) + mean(grid, c)) / (RELEASE_WEIGHT + 1) for c in claims}
+    ranked = sorted(claims, key=lambda c: (-score[c], c))[:ORDER_LENGTH]
+    table = ["| # | claim | bridge | release share | grid share |", "|---:|---|---|---:|---:|",
+             *(f"| {i} | `{c}` | {credit.BRIDGES.get(c, 'reads no claim' if c.endswith(' rules') else 'no record')} | "
+               f"{mean(release_shares, c):.2f} | "
+               f"{mean(grid, c):.2f} |" for i, c in enumerate(ranked, 1))]
+    return table, [f"**{model}**: {counts(rules)}" for model, rules in release.items()]
+
+
 def published() -> str:
     """The published generated block, without its stamp (a block with none was not written by ``--write``)."""
     block = DOC.read_text(encoding="utf-8").split(BEGIN, 1)[1].split(END, 1)[0]
@@ -1966,11 +2045,25 @@ def main():
     mode.add_argument("--check", action="store_true", help=f"fail if {DOC.name}'s generated block is stale")
     mode.add_argument("--credit", action="store_true",
                       help=f"rewrite {CREDIT.name} from the claims and its recorded totality verdicts (no Lean)")
+    mode.add_argument("--credit-order", action="store_true",
+                      help="rank the uncredited claims by the coefficients reading them (derives the release models: "
+                           "minutes, gigabytes)")
     parser.add_argument("--deps", type=Path, help="reuse a tools/lean_decl_deps.lean dump instead of running Lean")
+    parser.add_argument("--update", action="store_true", help=f"with --credit-order: write it into {CHECKLIST.name}")
     args = parser.parse_args()
     if args.credit:
         CREDIT.write_text(credit_text(credit.TOTAL), encoding="utf-8", newline="\n")
         print(f"wrote {CREDIT}")
+        return
+    if args.credit_order:
+        table, summaries = credit_order(grid_shares(), release_rules())
+        block = "\n".join(["", *table, "", "Release models, coefficients per level (Adam):", "",
+                           *(f"- {line}" for line in summaries), ""])
+        if args.update:
+            head, rest = CHECKLIST.read_text(encoding="utf-8").split(ORDER_BEGIN, 1)
+            CHECKLIST.write_text(f"{head}{ORDER_BEGIN}\n{block}\n{ORDER_END}{rest.split(ORDER_END, 1)[1]}",
+                                 encoding="utf-8", newline="\n")
+        print(block)
         return
     if args.write:
         require_clean()

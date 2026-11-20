@@ -55,6 +55,16 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   training (gradients reuse W^T); that is where the engine's alignment assumptions live.
 - **L4:** the Tensor Programs Master Theorem (limits). Partial (round 3): see the L4 sections.
 
+## Credit order (O6)
+
+The uncredited claims the emitted coefficients read most (`Rule.verification`; `python -m
+tools.formalization_map --credit-order --update`): a claim's share of a model's coefficients that read it, averaged
+over the derivation-grid graphs (their goldens) and over the release models, the release models weighted 3:1. Credit
+them in this order, each tied to the shipped rule.
+
+<!-- BEGIN CREDIT ORDER (python -m tools.formalization_map --credit-order --update) -->
+<!-- END CREDIT ORDER -->
+
 ## Infrastructure
 - [x] Single-source claims, generated statements, freshness / sorry test (`test_claims.py`)
 - [x] Negative control: changing a coefficient breaks the proof

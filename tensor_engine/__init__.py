@@ -43,7 +43,7 @@ _EXPORTS = {
     "precision.lint": ("Precision",),
     "tp.reference": ("derive_in_limit_regime", "limit_reference"),
 }
-_MODULES = ("codegen", "validate", "lipschitz", "lipschitz_growth", "min_width")  # public as whole modules
+_MODULES = ("codegen", "validate", "verification", "lipschitz", "lipschitz_growth", "min_width")  # public whole modules
 # public name -> (module, attribute); attribute None means the module itself
 _LAZY = {name: (module, name) for module, names in _EXPORTS.items() for name in names} | {
     module: (module, None) for module in _MODULES}

@@ -40,6 +40,7 @@ from tensor_engine.torch_ops import act, sinkhorn
 from tensor_engine.use_kernels import Coherence, Uses
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
+from tests.known_misses import listed
 from tests.step_constants_cases import hashed_seeds
 
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64, "half": 16, "joined": 64}
@@ -416,6 +417,18 @@ def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEED
     return misses
 
 
+LISTED = listed("mhc first-step misses")        # (case, optimizer, parameter)
+
+
+def _assert_listed_misses(case, name, predicted, batch=BATCH, seq=SEQ, seeds=SEEDS):
+    """Every parameter compared: the parameters missing their budget are exactly the listed ones, both ways."""
+    misses = _misses(case, name, predicted, None, batch, seq, seeds)
+    missed = {key[0] for key, _, _ in misses}
+    expected = {param for c, n, param in LISTED if (c, n) == (case, name)}
+    assert missed <= expected, misses
+    assert expected <= missed, ("closed: remove it from tests/known_misses.py", expected - missed)
+
+
 @pytest.mark.parametrize("name", ["adam", "sgd"])
 def test_a_sinkhorn_mixing_of_copies_matches_the_executed_step(name):
     """The Sinkhorn logits' cotangent is constant along the sources of copied streams: their gradient is zero in both
@@ -472,10 +485,9 @@ def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(case, refu
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
 def test_a_gated_mix_of_streams_derives_its_mix_weights(name):
-    """The refusals' control, the gate alone: derived, the mix's weights within budget of the executed step. Its other
-    gains are not compared: Adam misses E_gate, embed and head by up to 23% (findings 2026-11-18 'A product of two
-    copied streams misses the executed Adam step')."""
-    assert _misses("gated_mix", name, _predict("gated_mix", name), ("W_res", "S_res")) == []
+    """The refusals' control, the gate alone: derived, every gain within budget of the executed step but the listed
+    misses."""
+    _assert_listed_misses("gated_mix", name, _predict("gated_mix", name))
 
 
 def _over_one(monkeypatch, mutant=False):
@@ -1081,11 +1093,11 @@ def test_a_quadrature_standard_error_above_its_tolerance_is_refused(monkeypatch)
 def test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget(name):
     """The gates' inputs share the shift's direction, so their pre-activations share W_post (shift) at every use: read
     as independent draws per use Adam's W_post was 1.32x of measured; drawn in groups of `latent.GROUP` per-use draws
-    sharing the common part, it derives within budget (1.004x at 1024 seeds: the slow test below). The head misses
-    at-mean as well (a normalised input of nonzero mean), so only the gates are compared."""
+    sharing the common part, it derives within budget (1.004x at 1024 seeds: the slow test below). Every other gain
+    against the listed misses."""
     predicted = _predict("written_shared", name, 8, 16)
     assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
-    assert _misses("written_shared", name, predicted, {"W_post", "S_post"}, 8, 16) == []
+    _assert_listed_misses("written_shared", name, predicted, 8, 16)
 
 
 @pytest.mark.slow
@@ -1093,9 +1105,9 @@ def test_a_shared_gate_source_matches_the_executed_step_at_many_seeds():
     """`written_shared` under Adam at 1024 seeds (relative SE 1.1%): the latent reading over 8 -> 64 groups of 8
     per-use draws sharing a common draw (the root jackknifed per group, each draw's coherent excess at the amplitude
     product) puts W_post at 1.004x and S_post at 1.005x of measured, within 15% + 2 SE (round 2's two-level Gamma match
-    was 1.18x)."""
+    was 1.18x); every other gain against the listed misses."""
     predicted = _predict("written_shared", "adam", 8, 16)
-    assert _misses("written_shared", "adam", predicted, {"W_post", "S_post"}, 8, 16, 1024) == []
+    _assert_listed_misses("written_shared", "adam", predicted, 8, 16, 1024)
 
 
 def test_mixed_law_reads_a_shared_sigmoid_gate_scale():

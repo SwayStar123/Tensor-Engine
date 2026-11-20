@@ -48,6 +48,7 @@ from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_gra
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_ops import NORMALIZED_EPS
 from tests.cached import copied
+from tests.known_misses import listed
 from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
@@ -622,46 +623,9 @@ def readings(length, axis: str) -> list[float]:
     return [max(float(term.get(axis)) for term in sum_gains(length, how)) for how in Coherence]
 
 
-# Slopes off their exponent beyond the seed-set band: label -> the offset measured on held-out seed sets (seed sets
-# SETS .. 2 SETS - 1: `_gated(case, SETS)`), a finding (`FINDING`). (case, MODEL): the standard model's slope off K / 2
-# (the terms' partial sums at these sizes); (case, format, rounding): an error slope off the model's (stochastic
-# rounding of positive sums, the route normaliser's every format).
-OFFSETS = {
-    (('attend', 'probability gradient'), 'model'): Mean(-0.035, 0.00679, 7),
-    (('attend', 'values'), 'model'): Mean(-0.0502, 0.00244, 7),
-    (('contract', 'query gradient'), 'model'): Mean(-0.0569, 0.00352, 7),
-    (('depth_read', 'denominator'), 'model'): Mean(-0.0232, 0.00389, 7),
-    (('depth_read', 'denominator'), 'gain'): Mean(-0.0358, 0.00647, 7),
-    (('grouped', 'input gradient'), 'model'): Mean(-0.0303, 0.00647, 7),
-    (('lerp', 'weight gradient'), 'model'): Mean(-0.0129, 0.00245, 7),
-    (('lerp', 'weight gradient'), 'fp32', 'nearest'): Mean(-0.0181, 0.00237, 7),
-    (('linear', 'forward'), 'model'): Mean(-0.0243, 0.00383, 7),
-    (('linear', 'row gradient', 'batch'), 'model'): Mean(-0.0371, 0.00323, 7),
-    (('norm', 'mean square'), 'model'): Mean(-0.0429, 0.000975, 7),
-    (('norm', 'mean square'), 'gain'): Mean(-0.0366, 0.000931, 7),
-    (('norm', 'weight gradient'), 'model'): Mean(-0.0207, 0.00343, 7),
-    (('pool', 'denominator'), 'model'): Mean(-0.0336, 0.000885, 7),
-    (('pool', 'denominator'), 'fp16', 'stochastic'): Mean(0.0167, 0.00223, 7),
-    (('pool', 'denominator'), 'gain'): Mean(-0.0528, 0.00171, 7),
-    (('position_reduce', 'reduction'), 'model'): Mean(-0.0132, 0.002, 7),
-    (('residual', 'depth gradient'), 'model'): Mean(0.019, 0.00288, 7),
-    (('residual', 'depth'), 'model'): Mean(-0.0393, 0.00329, 7),
-    (('route', 'normaliser'), 'model'): Mean(-0.0939, 8.92e-05, 7),
-    (('route', 'normaliser'), 'fp16', 'nearest'): Mean(0.0393, 0.00583, 7),
-    (('route', 'normaliser'), 'fp16', 'stochastic'): Mean(0.0323, 0.00326, 7),
-    (('route', 'normaliser'), 'fp32', 'nearest'): Mean(0.0278, 0.00382, 7),
-    (('route', 'normaliser'), 'gain'): Mean(-0.00028, 4.73e-05, 7),
-    (('sink_softmax', 'denominator'), 'model'): Mean(-0.0177, 0.000377, 7),
-    (('sink_softmax', 'weight gradient'), 'model'): Mean(-0.029, 0.00299, 7),
-    (('sink_softmax', 'weighted gradient'), 'model'): Mean(-0.0465, 0.00488, 7),
-    (('softmax', 'denominator'), 'model'): Mean(-0.0183, 0.000717, 7),
-    (('softmax', 'denominator'), 'fp16', 'stochastic'): Mean(0.0177, 0.00291, 7),
-    (('softmax', 'denominator'), 'gain'): Mean(-0.0318, 0.000938, 7),
-    (('softmax', 'weighted gradient'), 'model'): Mean(-0.0602, 0.00464, 7),
-    ('stream', Fraction(1), 'forward'): Mean(0.0242, 0.00185, 7),
-    ('stream', Fraction(1), 'backward'): Mean(0.025, 0.00143, 7),
-    ('squares', 'stochastic'): Mean(-0.0714, 0.00474, 7),
-}
+# label -> the offset of a slope off its exponent beyond the seed-set band, measured on held-out seed sets SETS ..
+# 2 SETS - 1 (`_gated(case, SETS)`): `tests/known_misses.py`
+OFFSETS = listed("precision offsets")
 
 
 def assert_slope(sizes, curves, expected: float, competing=(), label=None) -> Mean:
@@ -1244,16 +1208,8 @@ def _offset(label, mean, expected) -> list[str]:
     return misses({label: mean}, {label: expected}, recorded(label))
 
 
-# Labels whose offset sits at the band's edge: the held-out seed sets (`OFFSETS`) and the gated ones disagree on whether
-# it is beyond the band, so a recorded offset goes stale or an unrecorded one is seen (`FINDING`): gated in
-# `test_band_edge_offset` only
-BAND_EDGE = {(("attend", "probability gradient"), MODEL), (("depth_read", "denominator"), MODEL),
-             (("expand", "copies gradient"), MODEL), (("grouped", "input gradient"), MODEL),
-             (("lerp", "weight gradient"), MODEL), (("linear", "forward"), MODEL), (("pool", "pooled values"), MODEL),
-             (("position_reduce", "reduction"), MODEL), (("residual", "depth gradient"), MODEL),
-             (("depth_read", "denominator"), "fp16", "stochastic"), (("lerp", "weight gradient"), "fp32", "nearest"),
-             (("norm", "mean square"), "fp16", "nearest"), (("norm", "mean square"), "fp16", "stochastic"),
-             (("pool", "denominator"), "fp16", "stochastic"), (("sink_softmax", "denominator"), "fp16", "stochastic")}
+# labels at the band's edge, gated in `test_band_edge_offset` only: `tests/known_misses.py`
+BAND_EDGE = listed("precision band edge")
 
 
 @pytest.mark.slow
@@ -1456,11 +1412,16 @@ def test_nearest_departs_early_for_terms_near_zero():
     assert_slope(lengths, errors[True], error_e, [worst_e], ("squares", "stochastic"))
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"0.0288 > u sqrt(K) = 0.0221 at K = 2048 ({FINDING})")
-def test_nearest_error_stays_under_the_rms_bound_at_2048_terms():
-    k = 2048
+@pytest.mark.parametrize("k", [2048])
+def test_nearest_error_within_the_rms_bound(k):
+    """Round to nearest's fp16 error of ``k`` Gaussian squares within u sqrt(k); a listed K (`tests/known_misses.py`)
+    is a strict expected miss (`expected_miss`)."""
     terms = torch.randn(ROWS, k, dtype=torch.float64, generator=torch.Generator().manual_seed(k)) ** 2
-    assert relative_rms_error(terms, torch.float16, False) <= float(FP16.unit_roundoff) * k ** 0.5
+    error, bound = relative_rms_error(terms, torch.float16, False), float(FP16.unit_roundoff) * k ** 0.5
+    missed = [f"{error:.3g} > u sqrt(K) = {bound:.3g}"] if error > bound else []
+    if k in listed("precision nearest squares rms bound"):
+        expected_miss(missed, f"K = {k}")
+    assert not missed
 
 
 def test_cancellation_beyond_independent_is_rejected(monkeypatch):

@@ -17,7 +17,7 @@ from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_ST
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
                           UNREACHED_PARAMETER, Decided, Decision, Stated)
 from .capture import Capture
-from .claims.core import claims_by_op
+from .claims.core import claims_computed
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
 from .exponents import ONE, Envelope, Mono
@@ -109,7 +109,7 @@ class Rule:
     status: Status = field(kw_only=True)
     update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
     # by coefficient with a value, how it is verified (`verification.statuses`); None: not rendered by `parameterize`
-    verification: Mapping[str, Verification] | None = field(default=None, kw_only=True)
+    verification: Mapping[str, Verification] | None = field(default=None, kw_only=True, compare=False)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -200,7 +200,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     (`solve.eps_sized_for`, as ``derive(optimizer=...)`` sizes them). Each rule carries how its coefficients are
     verified (`Rule.verification`).
     """
-    with claims_by_op() as read:
+    with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found

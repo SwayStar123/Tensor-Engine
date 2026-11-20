@@ -41,6 +41,8 @@ from tensor_engine.assumptions import Coherence
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, engine_slope, conformance, expect,
                                     expected_quantities, fired, measure, measured, off, powered_seeds, stale)
 
+from tests.known_misses import listed
+
 from .slope_checks import ratio_check, slope_check
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -575,7 +577,7 @@ def _sequence_checks(memory, erase, decay=True, own_inputs=False):
 # init) is one use's / sqrt(T); the engine's exponent is the aligned reading, one use's (`rules.param_activation`).
 USE_MEAN = ("the mean over the T uses of a parameter's incoherent init gradients is one use's / sqrt(T), below the "
             "engine's one-use exponent (`rules.param_activation`)")
-USE_MEAN_OFFSET = -0.5      # the 1 / sqrt(T)
+USE_MEAN_OFFSET = listed("recurrence use mean offset")["param"]      # the 1 / sqrt(T) (tests/known_misses.py)
 
 
 def test_fixed_memory_is_length_independent():
@@ -656,9 +658,9 @@ WIDTH_MEMORY_CASES = {"fixed": (False, True), "plain": (False, False), "erasing"
 TIED_SEQUENCE_CHANGES = ("changes along a sequence tied to width (open finding): with the memory fixed by a decay, one "
                          "step's changes fall below the engine's (by ~0.4 at seq ~ n); neither the CLT reading of the "
                          "changes nor the graph's positions removes it")
-# the control's misses, a tripwire (`Deviation.cap`), not derived: held-out seeds 12-23 at seq ~ n (the larger ray)
-# measured up to 0.472 (h_x_beta), o and merge 0.644, W_out 1.113; rounded up
-TIED_SEQUENCE_CAPS, TIED_SEQUENCE_CAP = {"o": 0.7, "merge": 0.7, "W_out": 1.2}, 0.5
+# the control's misses, tripwires (`Deviation.cap`), not derived: change -> cap, "*" every other change
+# (tests/known_misses.py)
+TIED_SEQUENCE_CAPS = listed("recurrence tied sequence caps")
 
 
 def _width_memory(seq, erase, decay):
@@ -723,7 +725,7 @@ def test_a_growing_memory_along_width():
             deviations = [Deviation("param", key[1], UPPER, USE_MEAN, offset=use_mean)
                           for key in checks if key[0] == "param"]
             changes = [Deviation("delta", key[1], UPPER, TIED_SEQUENCE_CHANGES,
-                                 cap=TIED_SEQUENCE_CAPS.get(key[1], TIED_SEQUENCE_CAP))
+                                 cap=TIED_SEQUENCE_CAPS.get(key[1], TIED_SEQUENCE_CAPS["*"]))
                        for key in checks if key[0] == "delta" and name == "fixed"]
             gated += expect([c for key, c in checks.items() if key[0] != "delta" or changes], deviations + changes,
                             "width")

@@ -24,9 +24,13 @@ from tensor_engine.scalar_maps import GAUSSIAN_SOURCE
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.torch_model import GraphModel, Shape
+from tests.known_misses import listed
+from tests.slope_null import expected_miss
 
 
 VOCAB = 4096
+# the executed growths a lineage reading misses, by graph (tests/known_misses.py)
+GROWTH_MISSES = listed("lineage growth")
 
 
 def _trace(body, setup=None, **options):
@@ -1959,13 +1963,11 @@ def test_a_bias_copied_along_c_on_one_operand_leaves_a_clt_contract(t_bias, s_bi
     assert abs(growth / 8 ** float(exponent) - 1) < 0.15
 
 
-@pytest.mark.xfail(strict=True, reason="pre-existing under-statement: `Linear.lineage` lays one weight's entries as "
-                                       "distinct along an axis its input carries (todo O16 axes review)")
 def test_two_maps_applied_along_c_over_a_fixed_side_contract_coherent_along_c():
     """y = W x_c, s = U x_c (W, U over the fixed h, applied at every c of x[o, c, h]), contracted over (c, b):
     sum_{h, h'} W_bh U_bh' sum_c x_ch x_ch' ~ C sum_h W_bh U_bh, coherent along c (E[T_c T_c'] = E[(x_c . x_c')^2]
     sigma^4 > 0, though each map's entries along c are uncorrelated). The derived growth of rms(summed) / rms(y) must
-    bound the executed one (derived 0, executed 0.45)."""
+    bound the executed one; a listed miss (tests/known_misses.py) xfails while it misses."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, h, o = g.dim("vocab"), g.dim("d"), g.dim("h"), g.dim("o")
@@ -1976,7 +1978,10 @@ def test_two_maps_applied_along_c_over_a_fixed_side_contract_coherent_along_c():
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward["y"]).get("width")
     growth = _growth(g, derivation, "summed", "y", {"c": 16, "b": 16, "h": 2, "o": 2}, draws=8)
-    assert growth / 8 ** float(exponent) < 1.15
+    missed = [] if growth / 8 ** float(exponent) < 1.15 else [(growth, exponent)]
+    if "two maps along c" in GROWTH_MISSES:
+        expected_miss(missed, "two maps along c (tests/known_misses.py)")
+    assert missed == []
 
 
 def _shifted_slices(g, vocab, x):
@@ -1997,13 +2002,11 @@ def _even_scaled(g, vocab, x):
     return g.contract(t, s, over=(c, b), name="summed")
 
 
-@pytest.mark.xfail(strict=True, reason="over-statement of `provenance.product_coherence`: no two terms may share a "
-                                       "source entry, and its read-once guard takes an even factor for a joint flip")
 @pytest.mark.parametrize("build", [_shifted_slices, _even_scaled])
 def test_a_product_odd_under_a_flip_one_of_two_terms_reads_is_clt(build):
     """Shifted overlapping slices of one map (terms i and i + n/4 share row i + n/4, but row i flips the first alone)
     and operands scaled by an even copy (a flip of W_t alone flips t) are CLT sums, as executed: the derived growth of
-    rms(summed) / rms(t) is the executed one (derived 1/2, executed 0 and -0.35)."""
+    rms(summed) / rms(t) is the executed one; a listed miss (tests/known_misses.py) xfails while it misses."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d")
@@ -2012,7 +2015,10 @@ def test_a_product_odd_under_a_flip_one_of_two_terms_reads_is_clt(build):
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward["t"]).get("width")
     growth = _growth(g, derivation, "summed", "t", {"n": 16, "m": 12, "c": 16, "b": 16, "h": 2}, draws=8)
-    assert abs(growth / 8 ** float(exponent) - 1) < 0.15
+    missed = [] if abs(growth / 8 ** float(exponent) - 1) < 0.15 else [(growth, exponent)]
+    if build.__name__ in GROWTH_MISSES:
+        expected_miss(missed, f"{build.__name__} (tests/known_misses.py)")
+    assert missed == []
 
 
 def _data_map(case: str):
