@@ -86,7 +86,7 @@ OPTIMIZERS = {
 
 ASSUMPTIONS = {
     "default": Assumptions(),
-    "init_grads": Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
+    "init_grads": Assumptions(gradient_scale="init", propagation=Propagation(whole=False)),
     "indep_act_beta_half": Assumptions(activation_alignment="independent", value_independence="1/2"),
 }
 

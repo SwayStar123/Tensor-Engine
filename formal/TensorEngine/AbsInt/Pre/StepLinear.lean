@@ -36,7 +36,7 @@ def linearStepUpdate (C CΔ : LinearConsts) (two : Bool) : StepPrecond Ω := fun
     n.order = 2 ∧ n.needs = 2 ∧ structureOf n.op.op n.op.ctx.assumptions = pure st ∧
     rankOf n.op.op n.op.ctx.assumptions = pure rk ∧
     linearUpdateGains n.op.op st rk = pure [gu] ∧
-    propagationGain (fans n.op.op).1 (fans n.op.op).2 (shareOf n.op.op n.op.ctx.assumptions) = pure pg ∧
+    (∀ d, propagationGain (fans n.op.op).1 (fans n.op.op).2 (shareOf n.op.op n.op.ctx.assumptions d) = pure pg) ∧
     n.op.op.supportOver = none ∧ n.exec = linearExec od t.dim kf W ∧
     n.execT U = linearExec od t.dim kf (fun N ω i l => W N ω i l + updateRows U p t.dim N ω i l) ∧
     n.κΔ = linearStepκΔ CΔ two ∧ 0 < CΔ.a ∧ 0 < CΔ.sLo ∧ 0 < CΔ.kLo ∧

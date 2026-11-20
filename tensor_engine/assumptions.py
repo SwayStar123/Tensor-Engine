@@ -16,7 +16,7 @@ from fractions import Fraction
 from statistics import NormalDist
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
-from .exponents import ONE, Envelope, Mono, Var, is_mono
+from .exponents import ONE, Affine, Envelope, Mono, Var, is_mono
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -50,32 +50,60 @@ UNNAMED = {"names": None}      # field metadata: names nothing (`name_fields`)
 @dataclass(frozen=True)
 class Propagation:
     """How each linear use's fixed init weight W acts on a *change* of its input, derived from the graph
-    (`provenance.derive_propagation`): the size of the part of the input's change that was built through W^T, relative
-    to the change.
+    (`provenance.derive_propagation`): the size of the part of the input's change that was built through W^T.
 
     A change dx decomposes into a part built through W^T (by backpropagation: the gradient of an upstream update passed
     through this use's own transpose, so it depends on W) and an independent rest. W acts on the rest with the CLT gain
     and on the built part with the coherent gain: the exponent of W dx is max(CLT gain + |dx|, coherent gain + |built|)
-    (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). ``shares`` maps a use (its output tensor's name) to the built
-    part's exponent relative to |dx|: 0 (the whole change is built: the operator-norm bound), a negative exponent (a
-    vanishing share, e.g. a use that is one of many consumers of the gradient; an `Envelope` where it depends on how the
-    axes grow together), or None (nothing is built: the change is independent of W, as a dropout mask's noise is).
-    ``default`` is read for the uses not listed (0: fully built, the worst case). Only uses with fan_in > fan_out on
-    some axis are sensitive to it (otherwise the coherent gain does not exceed the CLT one)."""
-    shares: tuple[tuple[str, Mono | Envelope | None], ...] = field(
-        default=(), metadata={"names": "tensor", "fallback": "default"})
-    default: Mono | None = field(default=Mono(), metadata=UNNAMED)
+    (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). ``sizes`` maps a use (its output tensor's name) to the
+    exponent h of its built part, absolute (an `Envelope` where it depends on how the axes grow together), or None
+    (nothing is built: the change is independent of W, as a dropout mask's noise is). ``derived_at``: the change c each
+    size was derived at (`provenance.derive_propagation`): the parameterization's own evaluations read the share there,
+    h / c (at other scales too: its returned rules, the linear program). A size without one is read on the change d an
+    evaluation gives, at min(1, h / d) (`share`): a part d of the change, which another use's built evaluation reads
+    (`provenance.built_parts`), has a built part of at most min(h, d), the least monotone majorant of a share fixed per
+    use (gpt-6-pro P65 section 5.1); a d the linear program solves for (`exponents.Affine`) reads the whole change.
+    ``whole``: an unlisted use reads its whole change built (the operator-norm bound, the worst case), else nothing.
+    Only uses with fan_in > fan_out on some axis are sensitive to it (otherwise the coherent gain does not exceed the
+    CLT one)."""
+    sizes: tuple[tuple[str, Mono | Envelope | None], ...] = field(
+        default=(), metadata={"names": "tensor", "fallback": "whole"})
+    whole: bool = field(default=True, metadata=UNNAMED)
+    derived_at: tuple[tuple[str, Mono | Envelope], ...] = field(default=(), metadata=UNNAMED)
 
     def __post_init__(self):
         # one entry per use (the last given wins), in name order: equal assumptions compare equal
-        object.__setattr__(self, "shares", tuple(sorted(dict(self.shares).items(), key=lambda item: item[0])))
+        for name in ("sizes", "derived_at"):
+            object.__setattr__(self, name, tuple(sorted(dict(getattr(self, name)).items(), key=lambda item: item[0])))
+        at = dict(self.derived_at)
+        if self.whole:      # a size at least the change it was derived at reads the whole change: unlisted
+            whole = {use for use, h in self.sizes if h is not None and use in at and at[use].le(h)}
+            object.__setattr__(self, "sizes", tuple(e for e in self.sizes if e[0] not in whole))
+        listed = dict(self.sizes)
+        object.__setattr__(self, "derived_at", tuple(e for e in self.derived_at if listed.get(e[0]) is not None))
 
-    def share(self, use: str) -> Mono | Envelope | None:
-        return dict(self.shares).get(use, self.default)
+    def builds(self, use: str) -> bool:
+        """Whether some part of ``use``'s input change is built through its weight's transpose."""
+        sizes = dict(self.sizes)
+        return sizes[use] is not None if use in sizes else self.whole
+
+    def share(self, use: str, change) -> Mono | Envelope | None:
+        """The exponent of the built part of a change of ``use``'s input of exponent ``change``, relative to it: 0 (the
+        whole change built), min(0, h - c) for a listed size h derived at c (else c = ``change``), None (nothing
+        built)."""
+        sizes = dict(self.sizes)
+        if use not in sizes:
+            return Mono() if self.whole else None
+        h, change = sizes[use], dict(self.derived_at).get(use, change)
+        if h is None or change is None:
+            return None
+        if isinstance(change, Affine):      # an unknown of the linear program: min(h, d) is not linear in it
+            return Mono()
+        return (h - change).min(Mono())
 
     def __str__(self) -> str:
-        parts = [f"{use}: {'-' if share is None else share}" for use, share in self.shares]
-        return f"Propagation({', '.join(parts)}; default {'-' if self.default is None else self.default})"
+        parts = [f"{use}: {'-' if size is None else size}" for use, size in self.sizes]
+        return f"Propagation({', '.join(parts)}; {'whole' if self.whole else 'none'} built elsewhere)"
 
 
 @dataclass(frozen=True)
@@ -488,22 +516,16 @@ def joint_rule(kind: Checked, reasons: str) -> Stated:
     return replace(caveat, statement=reasons + caveat.statement)
 
 
-# a contraction a built part passes (its own use again, or another's) acts on it at that contraction's own share
-NESTED_SHARE = "a built part passing a contraction has at most that contraction's share"
+BUILT_PART_OF_A_PART = "built part of a part"
 
 
-NESTED_BUILT_SHARE = "nested built share"
-
-
-def nested_share(names, given: bool) -> Stated:
-    """The premise of the built shares below 1 (`solve._derived_propagation`) read by the uses of ``names``; ``given``:
-    shares the assumptions give, not derived."""
-    what = ("given (`Assumptions.propagation`, not checked against the shares they imply)" if given
-            else "fixed points, or bounds, of the shares they imply")
-    return Stated(NESTED_BUILT_SHARE,
-                  f"The built shares of the changes read by {', '.join(names)} are below 1: {what}. Those bound the "
-                  f"sizes reached from no change only where {NESTED_SHARE} (the built sweep reads it at that share, "
-                  "which is not monotone in the change: not derived).")
+def built_part_of_a_part(names) -> Stated:
+    """The premise of the built sizes below the whole change read by the uses of ``names`` (`Propagation.share`)."""
+    return Stated(BUILT_PART_OF_A_PART,
+                  f"The built sizes of the changes read by {', '.join(names)} are below the whole change. A built "
+                  "evaluation reads the part of a part d of such a change built through the weight's transpose at "
+                  "min(h, d), h the whole change's built size (gpt-6-pro P65 section 5.1, not formalised): the parts' "
+                  "built components do not cancel in the whole's.")
 
 
 READOUT_COHERENCE = "readout coherence"

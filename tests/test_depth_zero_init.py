@@ -501,7 +501,7 @@ def test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not():
 @pytest.mark.parametrize("dx", [Mono(), Mono.of(width="1/2"), Mono.of(width="-1/2")])
 @pytest.mark.parametrize(
     ("propagation", "init_gain"),
-    [(Propagation(default=None), Mono.of(width="1/2")), (Propagation(default=Mono()), Mono.of(width=1))],
+    [(Propagation(whole=False), Mono.of(width="1/2")), (Propagation(), Mono.of(width=1))],
 )
 def test_depth_read_init_query_reads_a_changed_unit_key_through_the_propagation_split(propagation, init_gain, dx):
     graph = Graph()
@@ -527,7 +527,7 @@ def test_depth_read_key_change_is_relative_to_a_small_source():
     op = graph.depth_read(stack, "map", zero_init=False, partial=x).producer
     scales = rules.ParamScales(Mono(), None, None)
     ctx = _DeltaContext(rules.Channel.PROP)
-    ctx.assumptions = Assumptions(propagation=Propagation(default=Mono()))
+    ctx.assumptions = Assumptions(propagation=Propagation())
     small = Mono.of(width="-1/2")
 
     # sources of scale n^-1/2 changing by n^-1/2: their keys change by O(1), not by n^-1/2
@@ -535,7 +535,7 @@ def test_depth_read_key_change_is_relative_to_a_small_source():
     assert [expr for expr, _, _ in ctx.requirements] == [Mono.of(width=1)]       # the init query's logit change
     assert terms[2:] == [Mono.of(width=1) + small, Mono.of(width=1) + small]
     ctx = _DeltaContext(rules.Channel.PROP)
-    ctx.assumptions = Assumptions(propagation=Propagation(default=Mono()))
+    ctx.assumptions = Assumptions(propagation=Propagation())
     assert rules.delta(op, [small, small], [None, None], scales, ctx) == [] and ctx.requirements == []
 
 
@@ -552,7 +552,7 @@ def test_depth_read_routes_its_output_change_and_checks_every_logit_change(chann
     scales = rules.ParamScales(Mono.of(width=-1), None, Mono.of(width="-3/2"))
     dx = Mono.of(depth=-1)
     ctx = _DeltaContext(channel)
-    ctx.assumptions = Assumptions(propagation=Propagation(default=Mono()))
+    ctx.assumptions = Assumptions(propagation=Propagation())
     size = op.output.size
     gains = rules.update_gains(size, Mono(), rules.param_structure(op, ctx.assumptions))
     logits = {"update": [], "init": [scales.sigma + rules.propagation_gain(size, Mono(), Mono())],

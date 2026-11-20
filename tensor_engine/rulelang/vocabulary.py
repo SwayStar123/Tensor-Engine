@@ -171,7 +171,6 @@ VARS: dict[str, Callable] = {
     "group": lambda env: env.op.param.group,
     "active_members": _active_members,
     "rank": lambda env: rules.update_rank(env.op, env.a),
-    "share": lambda env: rules.built_share(env.a, env.op),
     "broadcast_mean": lambda env: rules.broadcast_mean(env.a, env.op),
     # a lookup use's `read_share` (read under `selects` only)
     "read_share": _read_share,

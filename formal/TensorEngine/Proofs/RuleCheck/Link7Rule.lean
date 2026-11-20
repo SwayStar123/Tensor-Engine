@@ -23,12 +23,14 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
     constant Ka times its model value (N ≥ 1): the step on the input (`hUA`: Gq kk qmu ms x) and on the shared change
     (`hUA2`: the step no larger than the grown part, Gq kk qG ms dx_S), the grown part on each channel's change
     (`hGA`: Gq kk qG ms dx_c), the init part on each channel's change (`hPA`: kk s2 P ms dx_c); the actions' mean
-    squares integrable; the model's side conditions (structure, update gains gs, propagation gain pg) as computed. -/
+    squares integrable; the model's side conditions (structure, update gains gs, propagation gain pg) as computed.
+    The `∀ d` share hypothesis covers unlisted and `derivedAt`-pinned uses, not a size read at its given
+    change (`shareOf`). -/
 theorem deltaHyp_linear_of_actions {op : OpInfo} (hk : op.kind = "linear") {σ : Exp} {mu gr : Option Exp}
     {ctx : Ctx} {rest : List ChangeQ} {st : String} {rk : Option RankSetting} {gs : List Exp} {pg k : Exp}
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : linearUpdateGains op st rk = pure gs) (hf : ctx.factor = some k)
-    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
+    (hpg : ∀ d, propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions d) = pure pg)
     (m nn : ℝ → ℕ) (kf : ℝ → ℝ) (W0 G ΔW : ∀ N, Ω N → Fin (m N) → Fin (nn N) → ℝ)
     (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
     (qmu qG s2 P Gq : ℝ → ℝ) (hmu : OptScale A r qmu mu) (hG : OptScale A r qG gr) (hs2 : Upper A r s2 σ)

@@ -29,7 +29,7 @@ from tensor_engine.primitives import of
 from tensor_engine.rules import built_share, propagation_gain
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import BASE_EPS, _classes, _inputs, _mean_loss, _ratios, at_measurement
+from tensor_engine.validate import BASE_EPS, _classes, _inputs, _ratios, at_measurement, mean_loss
 
 BATCH, SEQ = 4, 16
 
@@ -51,17 +51,43 @@ def latent_experts() -> Graph:
     return g
 
 
+def latent_stack(blocks: int = 2) -> Graph:
+    """`latent_experts` as ``blocks`` pre-norm blocks, each an MLP sublayer (W_a, W_o) then the latent experts, on one
+    residual stream: the experts' built evaluation passes the other blocks' contractions."""
+    g = Graph()
+    vocab, d, latent = g.dim("vocab"), g.dim("d_model", width=1), g.dim("latent", width=1)
+    ff = g.dim("ff", width=1, granularity=-1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    for b in range(blocks):
+        experts = g.dim(f"experts{b}", base_size=4, experts=1, granularity=1)
+        topk = g.dim(f"topk{b}", base_size=2, granularity=1)
+        u = g.linear(g.act(g.linear(g.norm(h, f"ln_a{b}"), d, f"W_a{b}"), "relu", f"r{b}"), d, f"W_o{b}")
+        h = g.add(h, u, f"resa{b}")
+        x = g.norm(h, f"ln{b}")
+        scores = g.act(g.linear(x, experts, f"W_router{b}"), "sigmoid", f"scores{b}")
+        z = g.linear(x, latent, f"W_down{b}")
+        gate = g.act(g.grouped(z, experts, ff, "W_gate" if b == 0 else f"W_gate{b}"), "silu", f"gate{b}")
+        y = g.grouped(gate, experts, latent, f"W_out{b}")
+        h = g.add(h, g.linear(g.route(scores, y, experts, topk, f"routed{b}"), d, f"W_up{b}"), f"res{b}")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
 VOCAB, WIDTH = 64, 32
 # name: (builder, base sizes, measured weight, axes)
 CASES = {
     "A latent experts": (latent_experts, {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts": 4,
                                           "topk": 2}, "W_gate", ("granularity", "width")),
+    "A2 latent stack": (latent_stack, {"vocab": VOCAB, "d_model": WIDTH, "latent": WIDTH, "ff": 64, "experts0": 4,
+                                       "topk0": 2, "experts1": 4, "topk1": 2}, "W_gate", ("granularity", "width")),
     "B stacked heads": (M.projected_heads, {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,
                                               "head_dim": 8}, "W_q", ("width",)),
     "B fused": (lambda: M.projected_heads(fused=True), {"vocab": VOCAB, "d_model": WIDTH, "merged": WIDTH, "heads": 4,
                                                         "head_dim": 8}, "W_q", ("width",)),
     "C private members": (M.private_members, {"vocab": VOCAB, "d_model": WIDTH, "members": 4, "f": WIDTH, "c": 8,
                                             "merged": 32}, "W", ("width",)),
+    "D hourglass merge": (M.hourglass, {"a": 32, "b": 32, "in": 16, "out": 16}, "merge", ("outer",)),
+    "D hourglass wide": (M.hourglass, {"a": 128, "b": 32, "in": 16, "out": 16}, "merge", ("outer",)),
 }
 
 
@@ -69,7 +95,7 @@ def predicted_slope(d, name: str, axis: str):
     """On ``axis``, for the use of weight ``name``: the predicted slope of r2 (2 (gain at the derived share - CLT
     gain)), of its built term alone ("pred b", the slope of r2 - 1; None: nothing built), and the share read."""
     (op,) = [op for op in d.graph.ops if op.param is not None and op.param.name == name]
-    share = built_share(d.assumptions, op)
+    share = built_share(d.assumptions, op, d.delta[op.inputs[0].name])
     fi, fo = of(op).propagation_fans(op)
     clt = propagation_gain(fi, fo, None).get(axis)
     built = None if share is None else 2 * float(propagation_gain(fi, fo, share, "built").get(axis) - clt)
@@ -124,7 +150,7 @@ def run(graph, base: dict, name: str, axis: str, optimizer, ratios, steps, seeds
                 for _ in range(T - done):
                     opt.zero_grad()
                     logits, _ = model(None, inputs=inputs)
-                    _mean_loss(graph, logits, targets, BATCH).backward()
+                    mean_loss(graph, logits, targets, BATCH).backward()
                     opt.step()
                 done = T
                 with torch.no_grad():

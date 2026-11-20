@@ -82,9 +82,9 @@
      deviation_axis (`ctx.deviation_axis`, the axis a `deviation`-channel call propagates along, `-` none: read only by
      `DeviatingAlong`) and deviations (devList, sent for an op with a copy axis, `-` otherwise: per input i,
      `ctx.deviation(inputs[i], attrs["copy_axis"])` in any channel: read by `Deviation` and `OnCopies`).
-   Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
-     `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
-     absent: the whole change built, `1`),
+   Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation sizes:
+     `use>size|use>size`, a size a mono or `_` (no built part), `-` empty), pra (the changes they were derived at:
+     `use>mono|...`, `-` empty), prw (`0`: an unlisted use builds nothing; absent: its whole change built),
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
      vi (value_independence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent: `name>dim~mono;...|...`,
      the dims each is coherent along, percent-encoded, with their sizes, `-` empty, `_` None), bm
@@ -194,11 +194,11 @@ def parseNamed (what item : String) : Except String (String × Exp) := do
     | none => throw s!"bad {what} '{item}'"
   | _ => throw s!"bad {what} '{item}'"
 
-/-- `name>share` (a share is a mono or `_`: no part built; names are percent-encoded by the caller if needed). -/
+/-- `name>size` (a size is a mono or `_`: no part built; names are percent-encoded by the caller if needed). -/
 def parseShare (item : String) : Except String (String × Option Exp) :=
   match item.splitOn ">" with
   | [n, m] => do pure (n, ← parseOpt m)
-  | _ => throw s!"bad propagation share '{item}'"
+  | _ => throw s!"bad propagation size '{item}'"
 
 def hexDigit (c : Char) : Option Nat :=
   if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat)
@@ -243,11 +243,11 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let bm := str f "bm" "-"
   let broadcastMeans ← if bm == "-" then pure [] else (bm.splitOn "|").mapM parseBroadcastMean
   let pr := str f "pr" "-"
-  let shares ← if pr == "-" then pure [] else (pr.splitOn "|").mapM parseShare
-  let default ← match lookupField f "prd" with
-    | some d => parseOpt d
-    | none => pure (some Exp.one)
-  return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
+  let sizes ← if pr == "-" then pure [] else (pr.splitOn "|").mapM parseShare
+  let whole := lookupField f "prw" != some "0"
+  let pra := str f "pra" "-"
+  let derivedAt ← if pra == "-" then pure [] else (pra.splitOn "|").mapM (parseNamed "propagation change")
+  return { updateAlignment := str f "ua" "aligned", structures, propagation := { sizes, whole, derivedAt },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
            valueIndependence := str f "vi" "1", updateRanks, initCoherent, acrossOverlaps, depthTied, copyCommon,
            broadcastMeans, heldSelection := str f "hs" "0" == "1", routeMarginExponent := str f "rme" "1" }

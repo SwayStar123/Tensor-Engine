@@ -439,8 +439,11 @@ def test_own_rows_a_per_block_copy_writes_are_not_derived(in_block):
 
 def test_a_readout_in_the_block_of_its_rows_reads_its_own_blocks_write():
     """Rows looked up and read by a tied use in the same block: every block holds its own copy, so the use reads its
-    block's one write (`OwnExponents.fresh`), not the stream's depth of them."""
+    block's one write (`OwnExponents.fresh`), not the stream's depth of them. T's built part re-enters T around the
+    stream, wholly built through T^T: its sizes have no fixed point and are read at a checked pre-fixed point
+    (`provenance.PRE_FIXED_READ`, findings 2026-11-19)."""
     from tensor_engine import ADAM, derive_for
+    from tensor_engine.provenance import PRE_FIXED_READ
     g = Graph()
     vocab, d, feat = g.dim("vocab"), g.dim("d", width=1), g.dim("feat")
     s = g.stream(g.linear(g.input("x", feat), d, "U"), "st", depth=Mono.of(depth=1))
@@ -451,6 +454,7 @@ def test_a_readout_in_the_block_of_its_rows_reads_its_own_blocks_write():
     d = derive_for(g, ADAM)
     assert d.own_fractions["T"].fraction == d.forward["E"] - d.forward["r0"]
     assert not d.issues
+    assert [n for n in d.joint_optimality_unchecked if n.reason.endswith(PRE_FIXED_READ)]
 
 
 @pytest.mark.parametrize("in_block", [False, True], ids=["same_rows", "copy_per_block"])
@@ -875,7 +879,7 @@ def test_change_channels_split_coherent_and_own_parts():
     assert "support_over" in op.attrs and op.attrs["private_input"]       # glu: silu(W_gate x) * W_up x per member
     (fi, fo), P = read_fans(op), semantics.quantity(POSITIONS, op)
     mu, dx, share = Mono.of(width=-1), Mono.of(depth=-1), Mono.of(width=F(-1, 4))
-    a = Assumptions(update_alignment="sign", propagation=Propagation(shares=((op.output.name, share),)))
+    a = Assumptions(update_alignment="sign", propagation=Propagation(((op.output.name, share + dx),)))   # at dx
     update = [mu + fi - P / 2 + K + X, mu + fi / 2 + K + X]
     built, clt = SIGMA + fi - fo / 2 + share + dx + K, SIGMA + fi / 2 + dx + K
     grown = [GROWN + fi - P / 2 + K + dx, GROWN + fi / 2 + K + dx]
@@ -902,7 +906,7 @@ def test_change_channels_split_coherent_and_own_parts():
     plain = next(o for o in moe_block().ops if o.output.name == "W_shared_down")
     assert "support_over" not in plain.attrs
     (fi, fo), P = read_fans(plain), semantics.quantity(POSITIONS, plain)
-    a = Assumptions(update_alignment="sign", propagation=Propagation(shares=((plain.output.name, share),)))
+    a = Assumptions(update_alignment="sign", propagation=Propagation(((plain.output.name, share + dx),)))
     gains = rules.update_gains(fi, fo, "sign", P)
     shared = _ChannelCtx(a, "shared")
     kept = rules.delta(plain, [X], [dx], rules.ParamScales(SIGMA, mu, GROWN), shared)

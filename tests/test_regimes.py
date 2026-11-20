@@ -219,10 +219,12 @@ def test_an_attained_theta_1_change_makes_a_vanishing_forward_nondegenerate():
 
 
 def test_an_unattained_theta_1_change_makes_a_vanishing_forward_unknown(monkeypatch):
-    """An O(1) change upper bound prevents proving vanishing but cannot establish a nonvanishing trained read."""
+    """An O(1) change upper bound prevents proving vanishing but cannot establish a nonvanishing trained read. W_in's
+    change is its update, sized by the gradient back through W_out (claims.LINEAR_BACKWARD_RANDOM): read unattained."""
     from tensor_engine import claims
     from tests.patching import patch_claim
-    patch_claim(monkeypatch, claims, "PROPAGATION_SPLIT", replace(claims.PROPAGATION_SPLIT, unattained="test"))
+    patch_claim(monkeypatch, claims, "LINEAR_BACKWARD_RANDOM",
+                replace(claims.LINEAR_BACKWARD_RANDOM, unattained="test"))
     late, read = _late_norm_read()
     assert (read.forward_attained, read.change_attained) == (True, False)
     assert late.regimes()[read] == "unknown" and _degenerate(late) == [] and late.degenerate() == {}

@@ -113,17 +113,25 @@ def test_stated_assumptions_are_named_and_empty_by_default():
     assert {f.name: f.default for f in fields(Derivation)}["stated"] == ()
 
 
-def test_propagation_shares_default_to_the_whole_change_built():
-    """`Assumptions.propagation` is derived (None) unless given; a `Propagation` lists the built share of each use (an
-    exponent <= 0 relative to the change, None: nothing is built) and reads the whole change built for the others."""
+def test_propagation_sizes_default_to_the_whole_change_built():
+    """`Assumptions.propagation` is derived (None) unless given; a `Propagation` lists the built size of each use (an
+    absolute exponent, None: nothing is built), reads a change d at the share min(0, h - d) (h - c at a change c it
+    lists in ``derived_at``) and the whole change built for the others (``whole``)."""
     assert Assumptions().propagation is None
-    p = Propagation((("head", Mono.of(width="-1/2")), ("indexer", None)))
-    assert p.share("head") == Mono.of(width="-1/2") and p.share("indexer") is None
-    assert p.share("other") == Mono() and Propagation(default=None).share("other") is None
+    half = Mono.of(width="-1/2")
+    p = Propagation((("head", half), ("indexer", None)))
+    assert [p.share("head", d) for d in (Mono.of(width=-1), half, Mono(), Mono.of(width=1))] == [
+        Mono(), Mono(), half, Mono.of(width="-3/2")]
+    assert p.share("indexer", Mono()) is None and p.share("head", None) is None
+    assert p.builds("head") and not p.builds("indexer") and p.builds("other")
+    assert p.share("other", Mono()) == Mono() and Propagation(whole=False).share("other", Mono()) is None
+    assert not Propagation(whole=False).builds("other")
+    at = Propagation((("head", half),), derived_at=(("head", Mono.of(width=1)),))
+    assert {at.share("head", d) for d in (Mono(), Mono.of(width=1), Mono.of(width=-1))} == {Mono.of(width="-3/2")}
     assert Assumptions(propagation=p).propagation is p
-    assert hash(p) == hash(Propagation((("head", Mono.of(width="-1/2")), ("indexer", None))))
+    assert hash(p) == hash(Propagation((("head", half), ("indexer", None))))
     assert Propagation((("b", Mono()), ("a", None))) == Propagation((("a", None), ("b", Mono())))
-    assert Propagation((("a", Mono()), ("a", None))).share("a") is None            # the last entry of a use wins
+    assert Propagation((("a", Mono()), ("a", None))).share("a", Mono()) is None      # the last entry of a use wins
     with pytest.raises(ValueError):
         Assumptions(propagation="independent")
 

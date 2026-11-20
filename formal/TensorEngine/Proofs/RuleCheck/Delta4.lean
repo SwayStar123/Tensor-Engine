@@ -27,8 +27,9 @@ variable {A : Finset String} {r : String → ℝ}
 theorem delta_linear_shared_aligned_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx)
     (hst : structureOf op ctx.assumptions = pure "aligned") (rk : Option RankSetting)
     (hrank : rankOf op ctx.assumptions = pure rk) (hch : ctx.channel = "shared") (pg k : Exp)
-    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
-    (x σ μ gr d : Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp) (s' : Effects)
+    (hf : ctx.factor = some k) (x σ μ gr d : Exp)
+    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions d) = pure pg)
+    (xr : List Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op (x :: xr) (some d :: dr) (some ⟨some σ, some μ, some gr⟩) ctx).run s = .ok (ts, s'))
     (qsh qloc qx qdx qmu qG s2 kk n P : ℝ → ℝ) (hx : Upper A r qx x) (hdx : Upper A r qdx d)
     (hmu : Upper A r qmu μ) (hG : Upper A r qG gr) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k)
@@ -39,8 +40,9 @@ theorem delta_linear_shared_aligned_sound (op : OpInfo) (hk : op.kind = "linear"
     (hplain : Plain op) :
     UpperSum A r qsh ts ∧ ∃ e, s'.emits = s.emits ++ [("local", e)] ∧ Upper A r qloc e := by
   have hp : op.supportOver = none := hplain
-  simp [delta, hk, hst, hrank, hch, hf, hpg, hp, nth, need, ctxFactor, linearUpdateGains, selectedLinearGains,
-    updateGains, ALIGNED_UPDATE_ACTION, Claim.coef, sumOpt, keep, emit] at h
+  have hd : optTerm [d] = pure (some d) := rfl
+  simp [delta, hk, hst, hrank, hch, hf, hpg, hd, hp, nth, need, ctxFactor, linearUpdateGains, selectedLinearGains,
+    updateGains, Gen.linearShare, eval, ALIGNED_UPDATE_ACTION, Claim.coef, sumOpt, keep, emit] at h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
   obtain ⟨nx, ndx, nmu, nG, ns2, nkk, nP⟩ := h0
   have nn2 : Nonneg (fun N => n N ^ 2) := fun N _ => sq_nonneg _

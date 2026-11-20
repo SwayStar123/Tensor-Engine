@@ -99,7 +99,7 @@ def test_the_kda_bottleneck_takes_the_readouts_and_the_input_layers_rules(opt):
         assert above_somewhere(r.grad, run.at("grad", n, 1)) and opt.step_gradient(r) == r.grad, n
     assert d.issues == [] and stated(d) == set()
     assert d.assumptions.propagation == Propagation()
-    assert {p.use: p.share for p in built_parts(d)}["f_down"] == ONE
+    assert {p.use: p.whole for p in built_parts(d)}["f_down"]
     rules = {n: replace(r, eps=None) for n, r in parameterize(d, opt).items()}
     assert coefficients(rules["f_down"]) == coefficients(rules["W_out"])
     assert coefficients(rules["f_up"]) == coefficients(rules["W_in"])

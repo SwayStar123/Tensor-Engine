@@ -201,14 +201,17 @@ theorem deltaHyp_lerp_sound {op : OpInfo} {σ mu gr : Option Exp} {ctx : Ctx} {q
         (.cons (t2 hG haG nG (nc 3).1) (.cons (t2 hG hbP nG (nc 2).2) (.cons (t2 hG haP nG (nc 2).1) .nil)))))))))
         K fun N hN => (hid 3 N hN).trans_eq (by acted_simp; ring)
 
-/-- The linear map's node: its channels from `deltaChannels_linear_sound`. -/
+/-- The linear map's node: its channels from `deltaChannels_linear_sound`.
+    The `∀ d` share hypothesis covers unlisted and `derivedAt`-pinned uses, not a size read at its given
+    change (`shareOf`). -/
 theorem deltaHyp_linear_sound {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ}
     {rest : List ChangeQ} {qz : ChangeQ} {st : String} {rk : Option RankSetting} {gs : List Exp} {pg k : Exp}
     {qmu qG s2 kk Gq P : ℝ → ℝ}
     (hk : op.kind = "linear") (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : linearUpdateGains op st rk = pure gs) (hf : ctx.factor = some k)
-    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) (hmu : OptScale A r qmu mu)
+    (hpg : ∀ d, propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions d) = pure pg)
+    (hmu : OptScale A r qmu mu)
     (hG : OptScale A r qG gr) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k) (hP : Upper A r P pg)
     (hGq : UpperSum A r Gq gs)
     (hn : Nonneg q1.1 ∧ (∀ c, Nonneg (chq q1 c)) ∧ Nonneg qmu ∧ Nonneg qG ∧ Nonneg s2 ∧ Nonneg kk ∧ Nonneg Gq ∧
@@ -227,8 +230,9 @@ theorem deltaHyp_linear_sound {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx
     obtain ⟨hx, hdS, hdL, hdP, hdG⟩ := h1
     simp only [List.map_cons] at h
     obtain ⟨n1, nc, nmu, nG, ns2, nkk, nGq, nPP⟩ := hn
-    exact deltaChannels_linear_sound op hk ctx _ hst _ hrank _ hug _ _ hf hpg x σ mu gr dS dL dP dG _ _ _ _ _ {} tS tL
-      tP tG de h _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hx hdS hdL hdP hdG hmu hG hs2 hkk hP hGq
+    exact deltaChannels_linear_sound op hk ctx _ hst _ hrank _ hug _ _ hf x σ mu gr dS dL dP dG
+      (fun d _ => hpg d) _ _ _ _ _ {} tS tL tP tG de h _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      hx hdS hdL hdP hdG hmu hG hs2 hkk hP hGq
       ⟨n1, nc 0, nc 1, nc 2, nc 3, nmu, nG, ns2, nkk, nGq, nPP⟩ K hidS hidL hidP hidG hplain
 
 theorem delta_concat_eval (op : OpInfo) (hk : op.kind = "concat") (xs : List Exp) (dxs : List (Option Exp))

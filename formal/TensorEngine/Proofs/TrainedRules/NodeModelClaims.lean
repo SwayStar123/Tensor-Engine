@@ -31,14 +31,16 @@ end Defs
     channel's change is bounded by the operator norm (no independence of the change from W0), so the propagation
     gain is the spectral 64 (n + n^2/m), which the model's `propagationGain` dominates when it is the spectral
     reading (`propagationGain_ge_one`: pg >= fan_in/2 and pg >= fan_in - fan_out/2 when the share of the change built
-    through W^T is 0, the whole change). -/
+    through W^T is 0, the whole change).
+    The `∀ d` share hypothesis covers unlisted and `derivedAt`-pinned uses, not a size read at its given
+    change (`shareOf`). -/
 theorem nodeHyp_linear_trained {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : Ctx} {st : String}
     {rk : Option RankSetting} {gs : List Exp} {m nn : ℝ → ℕ} {E : ∀ N, Set (Ω N)} (hk : op.kind = "linear")
     (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : linearUpdateGains op st rk = pure gs)
-    (hpgc : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
-    (hsh : shareOf op ctx.assumptions = some Exp.one) (hr : ∀ a, 0 ≤ r a)
+    (hpgc : ∀ d, propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions d) = pure pg)
+    (hsh : ∀ d, shareOf op ctx.assumptions d = some Exp.one) (hr : ∀ a, 0 ≤ r a)
     (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
     (hop : ∀ N, ∀ ω ∈ E N, OpBound (m N) (nn N) (64 * L.sd N ^ 2) (fun i j => L.W0 N i j ω))
     (hDz : ∀ c N ω, ω ∉ E N → DX c N ω = 0)
@@ -48,8 +50,8 @@ theorem nodeHyp_linear_trained {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ct
       (CQ Ω m (L.out X) (L.chg X DX)) := by
   obtain ⟨qmu, qG, Gq, Ka, hmu, hG, hGq, hKa, ⟨nmu, nG, nGq⟩, iUA, iUA2, iGA, iPA, hUA, hUA2, hGA⟩ := hL.actions
   have hP : Upper A r (fun N => 64 * ((nn N : ℝ) + (nn N : ℝ) ^ 2 / m N)) pg :=
-    upper_spectral_gain hr hL.hn hL.hmN (propagationGain_ge_one (by rw [hsh] at hpgc; exact hpgc)).1
-      (propagationGain_ge_one (by rw [hsh] at hpgc; exact hpgc)).2
+    upper_spectral_gain hr hL.hn hL.hmN (propagationGain_ge_one (by simpa [hsh] using hpgc Exp.one)).1
+      (propagationGain_ge_one (by simpa [hsh] using hpgc Exp.one)).2
   have hP0 : Nonneg (fun N => 64 * ((nn N : ℝ) + (nn N : ℝ) ^ 2 / m N)) := fun N _ => by positivity
   refine ⟨FwdHyp.prim (fwdHyp_linearInit_theta hk hf hcoh m nn hL.hm L.kf L.sd L.W0 X hL.hW2 hL.hX2 hL.horth hL.hsd
     hL.hind hL.hn hL.hs hL.hk2) rfl, ?_, CQ_nonneg m _ _ 0, CQ_nonneg m _ _ 1, CQ_nonneg m _ _ 2, CQ_nonneg m _ _ 3⟩

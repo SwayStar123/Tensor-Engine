@@ -298,7 +298,7 @@ def define_tests(namespace):
             carrying = {id(op) for op in d.graph.ops if op.kind != "stop_gradient"}
             detached = {use.output.name for use in contractions(d.graph)
                         if upstream_params(use.inputs) and not upstream_params(use.inputs, carrying)}
-            assert detached and {use for use, share in shares.shares if share is None} == detached
+            assert detached and {use for use, size in shares.sizes if size is None} == detached
         assert_mhc_row_steps(d, optimizer, projections, row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
             # each router keeps its own coupled rule, whose evaluation fails; its axis group (the experts' inputs no

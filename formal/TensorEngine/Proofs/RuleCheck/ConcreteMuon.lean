@@ -111,7 +111,8 @@ theorem mlpMuon_net_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (rk : O
       (by
         rewrite [linearUpdateGains_of_unrouted]
         · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) hg0
-        · rfl) hp0
+        · rfl)
+      (propagationGain_all (by rfl) (by rfl) hp0)
       (linearInitClaims_of_flat hr hg0 hW_in) rfl
   | 1, _ =>
     exact nodeHyp_biasZero (op := ((MlpMuon.net rk muH)[1]'(by rw [MlpMuon.len]; omega)).op)
@@ -126,7 +127,8 @@ theorem mlpMuon_net_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (rk : O
       (by
         rewrite [linearUpdateGains_of_unrouted]
         · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) hgH
-        · rfl) hpH (linearInitClaims_of_flat hr hgH hW_h1) rfl
+        · rfl)
+      (propagationGain_all (by rfl) (by rfl) hpH) (linearInitClaims_of_flat hr hgH hW_h1) rfl
   | 4, _ =>
     exact nodeHyp_biasZero (op := ((MlpMuon.net rk muH)[4]'(by rw [MlpMuon.len]; omega)).op)
       (ctx := ((MlpMuon.net rk muH)[4]'(by rw [MlpMuon.len]; omega)).ctx) rfl hb_h1
@@ -140,7 +142,8 @@ theorem mlpMuon_net_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (rk : O
       (by
         rewrite [linearUpdateGains_of_unrouted]
         · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) hg6
-        · rfl) hp6 (linearInitClaims_of_flat hr hg6 hW_out) rfl
+        · rfl)
+      (propagationGain_all (by rfl) (by rfl) hp6) (linearInitClaims_of_flat hr hg6 hW_out) rfl
   | 7, _ =>
     exact nodeHyp_biasZero (op := ((MlpMuon.net rk muH)[7]'(by rw [MlpMuon.len]; omega)).op)
       (ctx := ((MlpMuon.net rk muH)[7]'(by rw [MlpMuon.len]; omega)).ctx) rfl hb_out

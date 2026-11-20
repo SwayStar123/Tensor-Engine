@@ -363,16 +363,17 @@ def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name):
 @pytest.mark.parametrize("opt", ["sgd", "adam"])
 @pytest.mark.parametrize("name", [c.name for c in (*P.CASES, *P.POSTHOC)])
 def test_the_share_iteration_ends_at_one_fixed_point_from_every_start(name, opt):
-    """Whole change built, nothing built, and a weak share (n^-1/4 everywhere) reach the same shares and the same
-    parameterization, with no 'did not settle' issue, for every case of the study (the frontier replicas: run offline,
-    three starts, Adam and Muon: the same; the draft)."""
+    """Whole change built, nothing built, and a weak size (n^-1/4 at every contraction) reach the same shares and the
+    same parameterization, with no 'did not settle' issue, for every case of the study (the frontier replicas: run
+    offline, three starts, Adam and Muon: the same; the draft)."""
     from fractions import Fraction
 
     from tensor_engine import Mono, Propagation
+    from tensor_engine.provenance import contractions
     case = {c.name: c for c in (*P.CASES, *P.POSTHOC)}[name]
     iio = ("depth",) if name not in {c.name for c in P.POSTHOC} else ()
-    starts = {"whole": Propagation(), "nothing": Propagation(default=None),
-              "weak": Propagation(default=Mono.of(width=Fraction(-1, 4)))}
+    weak = tuple((op.output.name, Mono.of(width=Fraction(-1, 4))) for op in contractions(case.build()))
+    starts = {"whole": Propagation(), "nothing": Propagation(whole=False), "weak": Propagation(weak)}
     ends = {}
     for label, start in starts.items():
         d = P.derived_from(case.build(), P.OPTIMIZERS[opt], start, Assumptions(**case.assumptions), iio)

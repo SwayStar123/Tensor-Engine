@@ -29,14 +29,16 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
     bound applied only to the built part `B` and the independence of the rest `Ee` from W0 used for the rest. The change
     of each channel is the truncation to E of B + Ee (`hdec`); the built part is at most a share qs (scale s <= 0) of the
     change (`hshare`) and the rest at most a constant times it (`hrest`). The model's gain is the engine's
-    `propagationGain` at the share s. With s = 0, B = dx and Ee = 0 this is `nodeHyp_linear_trained`. -/
+    `propagationGain` at the share s. With s = 0, B = dx and Ee = 0 this is `nodeHyp_linear_trained`.
+    The `∀ d` share hypothesis covers unlisted and `derivedAt`-pinned uses, not a size read at its given
+    change (`shareOf`). -/
 theorem nodeHyp_linear_split {op : OpInfo} {i : Nat} {σ μ gr k pg s : Exp} {ctx : Ctx} {st : String}
     {rk : Option RankSetting} {gs : List Exp} {m nn : ℝ → ℕ} {E : ∀ N, Set (Ω N)} (hk : op.kind = "linear")
     (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : linearUpdateGains op st rk = pure gs)
-    (hpgc : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
-    (hsh : shareOf op ctx.assumptions = some s) (hs0 : ∀ x, get s x ≤ 0) (hr : ∀ a, 0 ≤ r a)
+    (hpgc : ∀ d, propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions d) = pure pg)
+    (hsh : ∀ d, shareOf op ctx.assumptions d = some s) (hs0 : ∀ x, get s x ≤ 0) (hr : ∀ a, 0 ≤ r a)
     (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
     (B Ee : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)
     (hop : ∀ N, ∀ ω ∈ E N, OpBound (m N) (nn N) (64 * L.sd N ^ 2) (fun i j => L.W0 N i j ω))
@@ -52,7 +54,7 @@ theorem nodeHyp_linear_split {op : OpInfo} {i : Nat} {σ μ gr k pg s : Exp} {ct
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [CQ Ω nn X DX]
       (CQ Ω m (L.out X) (L.chg X DX)) := by
   obtain ⟨qmu, qG, Gq, Ka, hmu, hG, hGq, hKa, ⟨nmu, nG, nGq⟩, iUA, iUA2, iGA, iPA, hUA, hUA2, hGA⟩ := hL.actions
-  have hpgs := hpgc
+  have hpgs := hpgc Exp.one
   rw [hsh] at hpgs
   obtain ⟨hg1, hg2, -⟩ := propagationGain_ge hpgs
   have hg2' := hg2 s rfl

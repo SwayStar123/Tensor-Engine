@@ -303,11 +303,15 @@ def op : OpInfo :=
 
 def asm : Assumptions :=
   { updateAlignment := "sign", structures := [("W_side", "sign")],
-    propagation := { shares := [("W_side", some (wd (-1 / 2)))] }, initCoherent := some [] }
+    propagation := { sizes := [("W_side", some (wd (-1 / 2)))], derivedAt := [("W_side", Exp.one)] },
+    initCoherent := some [] }
 
 def ctx : Ctx := { assumptions := asm, factor := some (wd (-1 / 2)), exact := some Exp.one }
 
-theorem share_lt_zero : shareOf op ctx.assumptions = some (wd (-1 / 2)) := by decide +kernel
+theorem share_lt_zero (c : Exp) : shareOf op ctx.assumptions c = some (wd (-1 / 2)) := by
+  rw [show shareOf op ctx.assumptions c = shareOf op ctx.assumptions Exp.one by
+    simp [shareOf, ctx, asm, show op.outputName = "W_side" from rfl]]
+  decide +kernel
 
 theorem share_nonpos : ∀ x, get (wd (-1 / 2)) x ≤ 0 := by
   intro x
@@ -363,7 +367,10 @@ theorem node_split_has_instances :
     (by
       rewrite [linearUpdateGains_of_ne_flat (by decide : "sign" ≠ "flat")]
       exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
-    (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) share_lt_zero share_nonpos r_nonneg lay Xc DX
+    (fun d => by
+      rw [share_lt_zero d]
+      exact eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))
+    share_lt_zero share_nonpos r_nonneg lay Xc DX
     Bz Ee hop_lay measurableSet_Ev (fun c N ω j => rfl) (fun c N j => (MemLp.zero : MemLp (fun _ : Om N => (0 : ℝ)) 2 (volume : Measure (Om N)))) (fun c N j => memLp_Ec N j)
     (fun c N i => indep_row_E N i) hshare_lay hrest_lay tclaims_lay rfl
 

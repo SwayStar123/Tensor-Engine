@@ -217,9 +217,10 @@ theorem absint_step_witness (asm : String → Prop) :
   have hug : updateGains (fans linearStepNode.op.op).1 (fans linearStepNode.op.op).2 "independent"
       (positionsOf linearStepNode.op.op) none = pure [Mlp2.width (1 / 2)] :=
     eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
-  have hpg : propagationGain (fans linearStepNode.op.op).1 (fans linearStepNode.op.op).2
-      (shareOf linearStepNode.op.op linearStepNode.op.ctx.assumptions) = pure (Mlp2.width (1 / 2)) :=
-    eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)
+  have hpg : ∀ d, propagationGain (fans linearStepNode.op.op).1 (fans linearStepNode.op.op).2
+      (shareOf linearStepNode.op.op linearStepNode.op.ctx.assumptions d) = pure (Mlp2.width (1 / 2)) := fun d => by
+    rw [show shareOf linearStepNode.op.op linearStepNode.op.ctx.assumptions d = some Exp.one from rfl]
+    exact eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)
   have hf : (fans linearStepNode.op.op).1 = Mlp2.width 1 := rfl
   have hgu : 2 * val wA (fun _ => 1) (Mlp2.width (1 / 2)) = val wA (fun _ => 1) (fans linearStepNode.op.op).1 := by
     simp only [hf, val_wwidth]
@@ -311,9 +312,10 @@ theorem alignedNode_updateGains : updateGains (fans alignedNode.op.op).1 (fans a
     (positionsOf alignedNode.op.op) none = pure [Mlp2.width 1] :=
   eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
 
-theorem alignedNode_propagationGain : propagationGain (fans alignedNode.op.op).1 (fans alignedNode.op.op).2
-    (shareOf alignedNode.op.op alignedNode.op.ctx.assumptions) = pure (Mlp2.width (1 / 2)) :=
-  eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)
+theorem alignedNode_propagationGain (d : Exp) : propagationGain (fans alignedNode.op.op).1 (fans alignedNode.op.op).2
+    (shareOf alignedNode.op.op alignedNode.op.ctx.assumptions d) = pure (Mlp2.width (1 / 2)) := by
+  rw [show shareOf alignedNode.op.op alignedNode.op.ctx.assumptions d = some Exp.one from rfl]
+  exact eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)
 
 theorem alignedNode_fan : val wA (fun _ => 1) (fans alignedNode.op.op).1 = 1 := (val_wwidth 1).trans Rat.cast_one
 

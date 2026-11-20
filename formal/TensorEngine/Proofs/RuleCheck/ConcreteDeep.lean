@@ -181,7 +181,8 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hembed rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hembed rfl
     | 1, _ =>
       exact nodeHyp_stream (op := (Deep.ops[1]'(by decide)).op) (ctx := (Deep.ops[1]'(by decide)).ctx)
         (p := none) rfl hstream
@@ -195,7 +196,8 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_q rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_q rfl
     | 4, _ =>
       exact nodeHyp_linearInit (op := (Deep.ops[4]'(by decide)).op) (ctx := (Deep.ops[4]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
@@ -203,7 +205,8 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_k rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_k rfl
     | 5, _ =>
       exact nodeHyp_linearInit (op := (Deep.ops[5]'(by decide)).op) (ctx := (Deep.ops[5]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
@@ -211,7 +214,8 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_v rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_v rfl
     | 6, _ =>
       exact nodeHyp_norm (op := (Deep.ops[6]'(by decide)).op) (ctx := (Deep.ops[6]'(by decide)).ctx)
         (gr := one) rfl rfl (by decide) rfl (hL 4 (by decide) rfl) hq_norm
@@ -240,7 +244,8 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_o rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_o rfl
     | 13, _ =>
       exact nodeHyp_residual (op := (Deep.ops[13]'(by decide)).op) (ctx := (Deep.ops[13]'(by decide)).ctx)
         rfl rfl (by decide) rfl rfl Deep.hsg13 hres_attn
@@ -254,7 +259,8 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_up rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_up rfl
     | 16, _ =>
       exact nodeHyp_actBounded (op := (Deep.ops[16]'(by decide)).op) (ctx := (Deep.ops[16]'(by decide)).ctx)
         (p := none) rfl (Or.inr (Or.inr (Or.inl rfl))) hact
@@ -265,7 +271,8 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_down rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_down rfl
     | 18, _ =>
       exact nodeHyp_residual (op := (Deep.ops[18]'(by decide)).op) (ctx := (Deep.ops[18]'(by decide)).ctx)
         rfl rfl (by decide) rfl rfl Deep.hsg18 hres_mlp
@@ -279,7 +286,8 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hunembed rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hunembed rfl
     | n + 21, h => exact absurd h (by omega)
 
 end TensorEngine.Rules

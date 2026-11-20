@@ -277,7 +277,8 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hembed rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hembed rfl
     | 1, _ =>
       exact nodeHyp_normNoGain (op := (Ngpt.ops[1]'(by decide)).op) (ctx := (Ngpt.ops[1]'(by decide)).ctx)
         rfl rfl (by decide) (eq_pure_of_run (pureLike_normOutput _ _) (by decide +kernel)) rfl (hL 1 (by decide) rfl) hembed_norm
@@ -291,7 +292,8 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_q rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_q rfl
     | 4, _ =>
       exact nodeHyp_linearInit (op := (Ngpt.ops[4]'(by decide)).op) (ctx := (Ngpt.ops[4]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
@@ -299,7 +301,8 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_k rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_k rfl
     | 5, _ =>
       exact nodeHyp_linearInit (op := (Ngpt.ops[5]'(by decide)).op) (ctx := (Ngpt.ops[5]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
@@ -307,7 +310,8 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_v rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_v rfl
     | 6, _ =>
       exact nodeHyp_norm (op := (Ngpt.ops[6]'(by decide)).op) (ctx := (Ngpt.ops[6]'(by decide)).ctx)
         (gr := one) rfl rfl (by decide) rfl (hL 4 (by decide) rfl) hq_norm
@@ -336,7 +340,8 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_o rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_o rfl
     | 13, _ =>
       exact nodeHyp_normNoGain (op := (Ngpt.ops[13]'(by decide)).op) (ctx := (Ngpt.ops[13]'(by decide)).ctx)
         rfl rfl (by decide) (eq_pure_of_run (pureLike_normOutput _ _) (by decide +kernel)) rfl
@@ -351,7 +356,8 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_up rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_up rfl
     | 16, _ =>
       exact nodeHyp_actBounded (op := (Ngpt.ops[16]'(by decide)).op) (ctx := (Ngpt.ops[16]'(by decide)).ctx)
         (p := none) rfl (Or.inr (Or.inr (Or.inl rfl))) hact
@@ -362,7 +368,8 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_down rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hW_down rfl
     | 18, _ =>
       exact nodeHyp_normNoGain (op := (Ngpt.ops[18]'(by decide)).op) (ctx := (Ngpt.ops[18]'(by decide)).ctx)
         rfl rfl (by decide) (eq_pure_of_run (pureLike_normOutput _ _) (by decide +kernel)) rfl
@@ -377,7 +384,8 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rewrite [linearUpdateGains_of_unrouted]
           · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
           · rfl)
-        (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hunembed rfl
+        (propagationGain_all (by decide +kernel) (by decide +kernel)
+          (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel))) hunembed rfl
     | 21, _ =>
       exact nodeHyp_gain (op := (Ngpt.ops[21]'(by decide)).op) (ctx := (Ngpt.ops[21]'(by decide)).ctx)
         rfl hlogit

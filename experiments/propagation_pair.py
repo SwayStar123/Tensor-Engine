@@ -27,7 +27,7 @@ BASE = {"in": 32, "hidden": 32, "out": 32}
 RATIOS = (1, 2, 4, 8, 16)
 READINGS = {"derived": None,
             "whole change built (operator-norm bound)": Assumptions(propagation=Propagation()),
-            "side head: nothing built": Assumptions(propagation=Propagation((("W_main", Mono()),), default=None))}
+            "side head: nothing built": Assumptions(propagation=Propagation((("W_main", Mono()),), whole=False))}
 
 
 def slopes(graph, optimizer, assumptions, seeds: int):

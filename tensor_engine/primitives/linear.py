@@ -10,7 +10,7 @@ import numpy as np
 from .. import lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
                            POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, TRAINED_GAIN_READING, UNDRAWN_INIT_READING,
-                           VANISHING_Z_DOT)
+                           VANISHING_Z_DOT, Propagation)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -20,9 +20,9 @@ from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..netsor import MatMul, Outside
 from ..overlap import Carry, Role
 from ..rulelang import semantics
-from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do, Else, Emit, Expr,
-                        Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn, Sub, Sum,
-                        Under, UpdateGains, Var, claim, present_, str_eq)
+from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, BuiltShare, Cat, Do, Else,
+                        Emit, Expr, Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn,
+                        Sub, Sum, Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive,
                    Sums, Tail, UnsupportedFirstStepError, bounded, derived_factor, gradient_formed, param_along, passes,
                    per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value, weight_gradient,
@@ -99,7 +99,7 @@ FORWARD = If(Absent(SIGMA),
              If(Flag("init_coherent"), claim("LINEAR_INIT_COHERENT", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K),
                 claim("LINEAR_INIT_FORWARD", sigma=SIGMA, fan_in=FAN_IN, x=X, factor=K)))
 
-SHARE = Var("share")
+SHARE = BuiltShare(DX)
 # the change channels' parts (`rules.Channel`): an update's coherent action and its own fluctuation (a sign update's,
 # claims.SIGN_UPDATE_COHERENCE), W's random part on the part of dx built through W^T and its CLT action on the rest
 # (claims.PROPAGATION_SPLIT)
@@ -493,7 +493,7 @@ class Linear(Primitive):
         x = op.inputs[0].name
         derived = "built" if trained[x] else "independent"
         reason = ("input changes by updates whose gradient passed through W^T" if trained[x] else "input not trained")
-        configured = "independent" if rules.built_share(assumptions, op) is None else "built"
+        configured = "built" if (assumptions.propagation or Propagation()).builds(op.output.name) else "independent"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
     def gradient_positions(self, op, graph):

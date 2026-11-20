@@ -165,7 +165,7 @@ def Expr.emitFree : Expr → Bool
     a.emitFree && b.emitFree
   | .require e bound => e.emitFree && bound.emitFree
   | .scale _ _ _ e | .times e _ | .deviation _ _ e | .maxOf e | .prune e | .effectiveCount e _ | .each _ e | .term e _ _
-  | .need e _ | .sumGains e _ =>
+  | .need e _ | .sumGains e _ | .builtShare e =>
     e.emitFree
   | .claim _ args _ => args.emitFree
   | .ite c a b => c.emitFree && a.emitFree && b.emitFree
@@ -379,6 +379,10 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     have := ke_envStr env how
     have := ke_sumGains
     simp only [eval]; ke_tac
+  | .builtShare change, h => by
+    have := ke_eval env change h
+    simp only [eval]; ke_tac
+    all_goals exact ke_optTerm _
   | .propagationGain fi fo share part, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h
     have := ke_eval env fi h.1.1

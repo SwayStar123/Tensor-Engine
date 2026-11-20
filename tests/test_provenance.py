@@ -234,8 +234,8 @@ def test_assumptions_naming_what_no_loss_reaches_are_reported_as_dropped():
 def test_propagation_share_naming_a_dead_use_is_dropped_with_an_issue():
     graph = mlp(depth=2, biases=False)
     unused = graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
-    derivation = derive(graph, Assumptions(propagation=Propagation(shares=((unused.name, Mono()),))))
-    assert (f"assumption propagation.shares names {unused.name}, which no loss reaches; dropped"
+    derivation = derive(graph, Assumptions(propagation=Propagation(((unused.name, Mono()),))))
+    assert (f"assumption propagation.sizes names {unused.name}, which no loss reaches; dropped"
             in derivation.issues)
 
 
@@ -283,7 +283,7 @@ def test_every_name_carrying_field_is_handled_on_a_dead_name(monkeypatch):
             value = ((unused, ("hidden",)),)
         else:
             name = "W_unused" if named.kind == "param" else unused.name
-            pair = named.path[-1] in {"structures", "update_ranks", "broadcast_means", "shares", "across_overlaps"}
+            pair = named.path[-1] in {"structures", "update_ranks", "broadcast_means", "sizes", "across_overlaps"}
             payload = {"structures": "flat", "broadcast_means": BroadcastMean(Mono())}.get(named.path[-1], Mono())
             value = ((name, payload),) if pair else (name,)
         _, issues = _without_pruned(graph, unstepped_graph(graph, None)[0], _supplying(named.path, value))

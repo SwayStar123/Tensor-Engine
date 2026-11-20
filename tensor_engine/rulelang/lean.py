@@ -5,10 +5,10 @@ import sys
 import textwrap
 from pathlib import Path
 
-from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, DeviatingAlong, Deviation, Do, Each,
-               EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
-               OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
-               StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var, walk)
+from . import (DIRECTIONS, Absent, Acting, And, Attr, BuiltShare, Case, Cat, Change, Claim, DeviatingAlong, Deviation,
+               Do, Each, EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need,
+               Not, OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale,
+               Str, StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var, walk)
 
 LEAVES = (Input, Change, Var, Item, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"
@@ -146,6 +146,8 @@ def expr(n, names: dict | None = None) -> str:
                 f"{expr(n.positions, names)} {expr(n.rank, names)} {_string(n.part)})")
     if isinstance(n, SumGains):
         return f"(.sumGains {expr(n.size, names)} {str_(n.how)})"
+    if isinstance(n, BuiltShare):
+        return f"(.builtShare {expr(n.change, names)})"
     if isinstance(n, PropagationGain):
         return (f"(.propagationGain {expr(n.fan_in, names)} {expr(n.fan_out, names)} {expr(n.share, names)} "
                 f"{_string(n.part)})")

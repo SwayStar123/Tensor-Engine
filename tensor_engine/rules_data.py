@@ -251,20 +251,21 @@ def _ablations(derivation: Derivation):
                         assumptions, update_ranks=_set_entry(value, parameter, Mono()))
             continue
         elif name == "propagation":
-            selected = dict(value.shares)
+            selected = dict(value.sizes)
             for use in parameter_uses:
-                current = selected.get(use, value.default)
                 if use in selected:
                     yield f"assumption:propagation:{use}:remove", replace(assumptions, propagation=Propagation(
-                        tuple(entry for entry in value.shares if entry[0] != use), value.default))
-                for share in (None, Mono()):
-                    if share != current:
-                        yield f"assumption:propagation:{use}:{share}", replace(
-                            assumptions, propagation=Propagation(_set_entry(value.shares, use, share), value.default))
-            for default in (None, Mono()):
-                if default != value.default:
-                    yield f"assumption:propagation:default:{default}", replace(
-                        assumptions, propagation=Propagation(value.shares, default))
+                        tuple(entry for entry in value.sizes if entry[0] != use), value.whole, value.derived_at))
+                if value.builds(use):
+                    yield f"assumption:propagation:{use}:None", replace(
+                        assumptions,
+                        propagation=Propagation(_set_entry(value.sizes, use, None), value.whole, value.derived_at))
+                # the whole change built (with ``whole``, `remove` reads it): a size at its change
+                if not value.whole:
+                    yield f"assumption:propagation:{use}:whole", replace(assumptions, propagation=Propagation(
+                        _set_entry(value.sizes, use, Mono()), value.whole, _set_entry(value.derived_at, use, Mono())))
+            yield f"assumption:propagation:whole:{not value.whole}", replace(
+                assumptions, propagation=Propagation(value.sizes, not value.whole, value.derived_at))
             continue
         elif name == "init_coherent":
             # toggle one part of an op's entry (its summed dims, or its averaged count), keeping the other

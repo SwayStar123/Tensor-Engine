@@ -550,7 +550,7 @@ OPTS = {**SHARED_OPTIMIZERS,
         "muon_rms": Chain(UnitRMS())}
 ASSUME = {
     **SHARED_ASSUMPTIONS,
-    # a vanishing built share on every contraction the graphs have (a readout / head): the coherent term lowered by it
+    # a built size n^-1/2 L^-1/4 on every contraction the graphs have (a readout / head), read at each change
     "weak_shares": Assumptions(propagation=Propagation(tuple((name, Mono.of(width="-1/2", depth="-1/4"))
                                                             for name in ("W_out", "unembed", "Wout", "W_side")))),
 
@@ -631,8 +631,9 @@ def _assumption_fields(a: Assumptions) -> dict:
         f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
         for t, _ in a.init_coherent) or "-"
     return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
-            "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
-            "prd": _o((a.propagation or Propagation()).default),
+            "pr": "|".join(f"{_name(u)}>{_o(size)}" for u, size in (a.propagation or Propagation()).sizes) or "-",
+            "pra": "|".join(f"{_name(u)}>{_m(c)}" for u, c in (a.propagation or Propagation()).derived_at) or "-",
+            "prw": "1" if (a.propagation or Propagation()).whole else "0",
             "aa": a.activation_alignment, "gs": a.gradient_scale,
             "vi": a.value_independence,
             # a name's rank is the last entry of the dict
@@ -1478,7 +1479,7 @@ def _frontier_shortconv_growing_unit(queries: dict) -> None:
         graph, "shortconv", "delta", [Mono.of(width=Fraction(-1, 5))],
         dxs=[Mono.of(batch=Fraction(2, 9))],
         p=rules.ParamScales(Mono.of(depth=Fraction(-1, 3)), None, None),
-        assumptions=Assumptions(propagation=Propagation(default=None))))
+        assumptions=Assumptions(propagation=Propagation(whole=False))))
     # a trained tap map (update and grown part) on a change of the window, the activations contracting independently
     queries.update(_direct_query(
         graph, "shortconv", "delta", [Mono.of(width=Fraction(-1, 5))],
@@ -2589,7 +2590,7 @@ def test_shortconv_growing_kernel_isolates_each_delta_contribution(contribution,
         "update": rules.ParamScales(None, Mono.of(width=Fraction(-1, 4)), None),
         "grown": rules.ParamScales(None, None, Mono.of(positions=Fraction(-2, 9))),
     }[contribution]
-    assumptions = Assumptions(activation_alignment="independent", propagation=Propagation(default=None))
+    assumptions = Assumptions(activation_alignment="independent", propagation=Propagation(whole=False))
     queries = _direct_query(graph, "shortconv", "delta", xs, dxs=dxs, p=scales, assumptions=assumptions)
     assert not _mismatches(queries)
 
@@ -2702,7 +2703,7 @@ class _AttributeReads(dict):
 
 
 def _attribute_rule_args(impl, op):
-    assumptions = (*ASSUME.values(), Assumptions(propagation=Propagation(default=None)))
+    assumptions = (*ASSUME.values(), Assumptions(propagation=Propagation(whole=False)))
     ranks = ((op.param.name, Mono.of(positions=1)),) if op.param else ()
     variants = [replace(a, update_alignment=alignment, update_ranks=ranks)         # `replace` is the generator's cost
                 for a in assumptions for alignment in ("aligned", "sign", "flat")]

@@ -68,8 +68,9 @@ theorem upperSum_keep_map (gs : List Exp) (k : Exp) (o y : Option Exp) (Gq kk qo
 theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option RankSetting) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : linearUpdateGains op st rk = pure gs) (pg k : Exp)
-    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
-    (x σ : Exp) (mu gr dx : Option Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp)
+    (hf : ctx.factor = some k) (x σ : Exp) (mu gr dx : Option Exp)
+    (hpg : ∀ d ∈ dx, propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions d) = pure pg)
+    (xr : List Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (delta op (x :: xr) (dx :: dr) (some ⟨some σ, mu, gr⟩) ctx).run s = .ok (ts, s'))
     (q qloc qx qdx qmu qG s2 kk Gq P : ℝ → ℝ) (hx : Upper A r qx x) (hdx : OptScale A r qdx dx)
     (hmu : OptScale A r qmu mu) (hG : OptScale A r qG gr) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k)
@@ -101,7 +102,7 @@ theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (
     mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nG N hN)) (ndx N hN))
   have uAC := upperSum_append uA uC (q := fun N => Gq N * (kk N * qmu N * qx N) +
     Gq N * (kk N * qG N * qdx N)) (fun N _ => le_refl _)
-  rw [delta_linear_run op hk ctx st hst rk hrank gs hug pg k hf hpg x σ mu gr dx xr dr s hun] at h
+  rw [delta_linear_run op hk ctx st hst rk hrank gs hug pg k hf x σ mu gr dx hpg xr dr s hun] at h
   by_cases hsh : ctx.channel = "shared"
   · cases dx with
     | none =>
