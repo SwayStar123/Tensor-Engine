@@ -11,7 +11,7 @@ import pytest
 import torch
 
 from experiments.eps_onset_check import group_states
-from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, solve
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize, provenance, solve
 from tensor_engine.assumptions import BUILT_READ_COHERENCE
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
@@ -31,12 +31,13 @@ TOL = 0.15
 TEACHER = torch.randn(BASE["in"], BASE["out"], generator=torch.Generator().manual_seed(0))
 
 
-def conditioned(zero: bool, silu: bool = False, tied: bool = False, zero_exits: bool = False) -> Graph:
+def conditioned(zero: bool, silu: bool = False, tied: tuple[str, ...] = (), zero_exits: bool = False,
+                gain: str | None = None) -> Graph:
     """HDiT's skeleton: an encoder and a decoder stream whose blocks read a conditioning vector c through AdaRMSNorm
     (rms(h) (1 + W_mod c)), joined by a learned lerp between the encoder's output and a projection of its relu, then a
     normalised readout. ``zero``: W_mod and the readout W_out zero at init (HDiT's), else random (the negative
-    control); ``silu``: W_mod reads silu(c) (DiT's adaLN-zero); ``tied``: each stream's W_mod depth-tied;
-    ``zero_exits``: the blocks' W_down zero at init."""
+    control); ``silu``: W_mod reads silu(c) (DiT's adaLN-zero); ``tied``: these block parameters depth-tied;
+    ``zero_exits``: the blocks' W_down zero at init; ``gain``: W_mod reads c through a gain alpha, "scalar" or per "feature"."""
     g = Graph()
     n, out = g.dim("hidden", width=1), g.dim("out")
     c = g.norm(g.linear(g.input("c", g.dim("c_in"), encoding="dense"), n, "W_c"), "c_norm")
@@ -44,6 +45,8 @@ def conditioned(zero: bool, silu: bool = False, tied: bool = False, zero_exits: 
     def stream(h, name):
         h = g.stream(h, name, depth=Mono.of(depth=1))
         read = g.act(c, "silu", f"{name}.silu") if silu else c
+        if gain is not None:
+            read = g.gain(read, f"{name}.alpha", () if gain == "scalar" else (n,))
         scale = g.offset(g.linear(read, n, f"{name}.W_mod", zero_init=zero), f"{name}.one_plus", 1.0)
         a = g.mul(g.norm(h, f"{name}.rms", gain=False), scale, f"{name}.ada")
         branch = g.linear(g.act(g.linear(a, n, f"{name}.W_up"), "relu", f"{name}.u"), n, f"{name}.W_down",
@@ -53,8 +56,7 @@ def conditioned(zero: bool, silu: bool = False, tied: bool = False, zero_exits: 
     enc = stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), n, "W_in"), "enc")
     dec = stream(g.lerp(enc, g.linear(g.act(enc, "relu", "r"), n, "W_mix"), "skip", "fac"), "dec")
     g.loss(g.linear(g.norm(dec, "out_norm"), out, "W_out", zero_init=zero))
-    if tied:
-        g.tie_depth("enc.W_mod", "dec.W_mod")
+    g.tie_depth(*(f"{stream}.{name}" for stream in ("enc", "dec") for name in tied))
     return g
 
 
@@ -65,26 +67,26 @@ def derived(graph: Graph, base=BASE, init=None):
 GATES = ("enc.W_mod", "dec.W_mod", "W_out")
 ZERO_GATED = {"linear": lambda: derived(conditioned(True)),
               "silu": lambda: derived(conditioned(True, silu=True)),
-              "override": lambda: derived(conditioned(False), init=dict.fromkeys(GATES, "zero"))}   # zero at derive
+              "override": lambda: derived(conditioned(False), init=dict.fromkeys(GATES, "zero")),   # zero at derive
+              "tied_up": lambda: derived(conditioned(True, tied=("W_up",)))}
 # negative controls, with the parameters whose init reading is the CLT one
 CLT_GATED = {"random": (lambda: derived(conditioned(False)), ("W_c", "c_norm", "fac")),
-             "tied": (lambda: derived(conditioned(True, tied=True)), ("W_c", "c_norm")),
+             "tied": (lambda: derived(conditioned(True, tied=("W_mod",))), ("W_c", "c_norm")),
              "zero_exits": (lambda: derived(conditioned(False, zero_exits=True)), ("W_c", "c_norm"))}
 
 
 @pytest.mark.parametrize("case", ZERO_GATED)
 def test_zero_gated_eps_tracks_the_trained_gradient(case):
-    """Gated by zero-init matrices (directly, through DiT's SiLU, or zeroed at derive time), the conditioning network's
-    and fac's init readings are their trained gradients and eps sits there. The depth sums' coherence is stated, and
-    fac's copies' mean at init too."""
+    """Gated by zero-init matrices (directly, through DiT's SiLU, zeroed at derive time, or beside a depth-tied W_up),
+    the conditioning network's and fac's init readings are their trained gradients and eps sits there. The depth
+    sums' coherence is stated, and fac's copies' mean is read at init too (not training-built)."""
     d = ZERO_GATED[case]()
     at_init = solve._at_other_scale(d)      # the init-scale reading eps reads
     for name in ("W_c", "c_norm", "fac"):
         r = d.params[name]
         assert r.eps_gradient == r.grad == at_init.params[name].grad, name
-    stated = {s.name: s for s in d.stated}
-    assert BUILT_READ_COHERENCE.name in stated
-    assert "at init too" in stated["broadcast gradient mean at skip"].statement
+    assert BUILT_READ_COHERENCE in d.stated
+    assert not dict(d.assumptions.broadcast_means)["skip"].training_only
 
 
 @pytest.mark.parametrize("case", CLT_GATED)
@@ -101,12 +103,24 @@ def test_clt_gated_eps_keeps_the_init_reading(case):
         assert r.eps_gradient == at_init.params[name].grad != r.grad and r.eps_gradient.le(r.grad), name
 
 
-def slopes(zero: bool, name: str, axis: str) -> tuple[float, float]:
+@pytest.mark.parametrize("gain, built", [("feature", True), ("scalar", False)])
+def test_a_gate_is_built_only_along_every_growing_dim(gain, built):
+    """A zero gain gating c (zeroed at derive time: gains have no zero init) builds each block's term entrywise,
+    coherent over depth, when it varies along c's features; a scalar one moves each block's random backward by one
+    sign, a CLT sum."""
+    graph = conditioned(False, gain=gain)
+    reads = {(id(op), 0) for op in graph.ops if op.kind == "gain"}
+    with provenance.memoized({"enc.alpha": "zero", "dec.alpha": "zero"}):
+        found = solve._built_repeated_reads(graph)
+    assert len(reads) == 2 and (reads <= found if built else not reads & found), (reads, found)
+
+
+def slopes(graph: Graph, name: str, axis: str) -> tuple[float, float]:
     """The log-log slopes along ``axis`` (`RUNS`) of ``name``'s executed eps and, after `STEPS` steps, of the quantity
     Adam adds it to (the RMS of sqrt(v_hat) over entries and seeds), on the shipped path."""
     hidden, ratios, seeds = RUNS[axis]
     base = BASE | {"hidden": hidden}
-    d = derived(conditioned(zero), base)
+    d = derived(graph, base)
     rules = parameterize(d, ADAM)
     eps, q = [], []
     for ratio in ratios:
@@ -136,7 +150,18 @@ def test_executed_gradient_exponents_match_the_derived_eps(name, axis):
     reading differs on is the derived eps's with zero-init gates. With random gates it falls clearly below that (the
     detector fires), within TOL of or above the CLT eps derived for them."""
     with torch_threads(1):
-        eps, measured = slopes(True, name, axis)
-        random_eps, random_measured = slopes(False, name, axis)
+        eps, measured = slopes(conditioned(True), name, axis)
+        random_eps, random_measured = slopes(conditioned(False), name, axis)
     assert abs(measured - eps) < TOL, (eps, measured)
     assert random_eps - TOL < random_measured < eps - TOL, (random_eps, random_measured)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("case", ["tied", "zero_exits"])
+def test_executed_clt_controls_fall_with_depth(case):
+    """The executed conditioning gradient of the CLT controls falls with depth clearly below the zero gates' (flat)
+    reading, within TOL of or above the CLT eps derived for them."""
+    graph = conditioned(True, tied=("W_mod",)) if case == "tied" else conditioned(False, zero_exits=True)
+    with torch_threads(1):
+        eps, measured = slopes(graph, "W_c", "depth")
+    assert eps - TOL < measured < -TOL, (eps, measured)

@@ -8101,34 +8101,42 @@ def _block_reads(graph: Graph) -> list[tuple[Block, dict[tuple[int, int], bool]]
 
 
 def _built_repeated_reads(graph: Graph) -> frozenset[tuple[int, int]]:
-    """The reads of `_block_reads`, in a block of growing depth with no depth-tied parameter, that reach a trained
-    parameter zero at init multiplying what it reads (a matrix, or `Primitive.parameter_multiplied_inputs`) through no
-    random parameter, no stream op and no other consumer: each block's term is that gate's grown part acting on its
-    gradient, built by its updates from its own input, a function of the shared tensor alone
-    (`assumptions.BUILT_READ_COHERENCE`; the zero set is the enclosing scope's, `provenance.zero_at_init`)."""
-    from .provenance import zero_at_init     # cycle: provenance imports solve
-    consumers: dict[int, list[tuple[Op, int]]] = {}
-    for op in graph.ops:
-        for i, t in enumerate(op.inputs):
-            consumers.setdefault(id(t), []).append((op, i))
-    memo: dict[int, bool] = {}
+    """The reads of `_block_reads`, in a block of growing depth, that reach a per-block gate through no random
+    parameter, no stream op and no other consumer: a trained parameter zero at init, not depth-tied, whose zero
+    leaves the read input's gradient identically zero (`Primitive.backward_zero`) and which varies along every
+    growing dim of that input (a matrix, a per-feature gain). Each block's term is the gate's grown part acting on its
+    gradient: a self-product of what its updates read (`assumptions.BUILT_READ_COHERENCE`; the zero set is the
+    enclosing scope's, `provenance.zero_at_init`)."""
+    from .provenance import cached, zero_at_init     # cycle: provenance imports solve
 
-    def gated(op: Op, i: int) -> bool:
-        p = op.param
-        if p is not None and p.trainable and zero_at_init(p):
-            return p.is_matrix or i in primitives.of(op).parameter_multiplied_inputs(op)
-        if _in_stream(op) or (p is not None and primitives.differs_at_init(op)):
-            return False
-        if id(op) not in memo:
-            users = consumers.get(id(op.output), ())
-            memo[id(op)] = bool(users) and all(gated(c, j) for c, j in users)
-        return memo[id(op)]
+    def compute() -> frozenset[tuple[int, int]]:
+        consumers: dict[int, list[tuple[Op, int]]] = {}
+        for op in graph.ops:
+            for i, t in enumerate(op.inputs):
+                consumers.setdefault(id(t), []).append((op, i))
+        memo: dict[int, bool] = {}
 
-    out = set()
-    for block, reads in _block_reads(graph):
-        start = block.stream.producer
-        if rules.sum_grows(primitives.of(start).stream_depth(start)) and not graph.depth_tied & {
-                op.param.name for op in block.ops if op.param is not None}:
-            out |= {(id(op), i) for op in block.ops for i in range(len(op.inputs))
-                    if (id(op), i) in reads and gated(op, i)}
-    return frozenset(out)
+        def gated(op: Op, i: int) -> bool:
+            p = op.param
+            if _in_stream(op):
+                return False
+            if p is not None and zero_at_init(p):
+                growing = {d.name for d in op.inputs[i].dims if d.size.powers}
+                return (p.trainable and p.name not in graph.depth_tied
+                        and primitives.of(op).backward_zero(op, [False] * len(op.inputs), True)[0][i]
+                        and (p.is_matrix or growing <= {d.name for d in p.shape}))
+            if p is not None and primitives.differs_at_init(op):
+                return False
+            if id(op) not in memo:
+                users = consumers.get(id(op.output), ())
+                memo[id(op)] = bool(users) and all(gated(c, j) for c, j in users)
+            return memo[id(op)]
+
+        out = set()
+        for block, reads in _block_reads(graph):
+            start = block.stream.producer
+            if rules.sum_grows(primitives.of(start).stream_depth(start)):
+                out |= {(id(op), i) for op in block.ops for i in range(len(op.inputs))
+                        if (id(op), i) in reads and gated(op, i)}
+        return frozenset(out)
+    return cached(("built reads",), graph, compute)

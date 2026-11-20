@@ -5,22 +5,16 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-11-20 — Adam eps read gates zero at init as random (blind test P155)
 
-HDiT's zero-init AdaRMSNorm linears and readout gate the mapping network's and `split.fac`'s gradients at init. Their
-init readings treated the gates as random. The conditioning's sum over blocks was read as a CLT sum
-(`solve._repeated_reads`). fac's mean over width was read as zero by Stein's lemma through the readout
-(`provenance.read_out`). A zero-init matrix has no random part: its value is its updates, built from what it reads.
-So eps was `max(D_o, D_m)^-1/2 n^-1` for the mapping network (correct: n^-1) and n^-1/2 for fac (correct: 1). The
-referee's probe measured depth and width exponents ≈ 0.
+HDiT's init-scale readings treated zero-init gates as random. Every block's zero AdaRMSNorm linear reads the
+conditioning, and its depth sum was read as CLT (`solve._repeated_reads`). The zero readout was read as a Stein
+readout, which zeroes fac's mean over width (`provenance.read_out`). A zero matrix is its updates, built from what it
+reads. So eps was `max(D_o, D_m)^-1/2 n^-1` for the mapping network (correct: n^-1) and n^-1/2 for fac (correct: 1,
+which rests on the stated broadcast mean).
 
-Fixed. A repeated read into a per-block gate zero at init through no random parameter (AdaRMSNorm's linear, DiT's
-SiLU then zero linear) is coherent at init too, stated as `BUILT_READ_COHERENCE`; a depth-tied gate is excluded, and a
-random matrix before the gate keeps the CLT reading (the referee's random-W_c control, zero exits kept, fell as
-D^-0.38). A zero or constant matrix is no readout. `evaluate_resolved` now reads the zero inits its scales hold,
-so derive-time zeros count too.
-
-fac's 1 rests on the stated loss/data mean ("broadcast gradient mean at skip", read at its upper bound). Random gates
-keep the CLT reading. `tests/test_eps_gated.py` executes both. Only traced HDiT changes, including the Muon NS eps of
-its mapping matrices.
+Fixed: a read into a per-block zero gate through no random parameter is coherent at init too
+(`BUILT_READ_COHERENCE`), and a zero or constant matrix is no readout. Still open: a random matrix before the gate
+keeps the CLT reading, which is not derived; the referee's control fell as D^-0.38 while its later ratios fit a ~0.24
+coherent share.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
