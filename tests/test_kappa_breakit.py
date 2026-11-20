@@ -154,7 +154,8 @@ def test_a_layer_norm_reads_no_input_as_radial():
     o = g.norm(o, "on", gain=False, over=(dv,), kind="layer", eps=0.0)
     g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"))
     limit = limit_of(g)
-    assert any("(via W_v)" in why for node in limit.values.values() for why in node.grad_refused), limit.refusals
+    refused = [why for node in limit.values.values() for why in node.grad_refused if why.startswith("on@0: ")]
+    assert refused and not any("(via " in why for why in refused), refused     # refused through the norm, v included
 
 
 def test_a_fixed_fan_in_map_vanishes_with_its_inputs_order_over_the_fan_in():

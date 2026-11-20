@@ -31,13 +31,14 @@ own particle bias too.
 """
 from __future__ import annotations
 
+import functools
 import gc
 import math
 from itertools import product
 from dataclasses import dataclass, field, replace
 
 import torch
-from scipy import stats
+from scipy import optimize, stats
 
 from ..assumptions import FIXED_EPS_PARTICLES, KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw, Stated
 from ..errors import LimitRefusal, UnsupportedMeasurementError
@@ -413,15 +414,24 @@ def _particle(y: torch.Tensor, at, z: float) -> tuple[float, float]:
     return bias, abs(bias) + z * _se(psi_bias) + abs(curve) + z * _se(psi_curve)
 
 
+@functools.lru_cache
+def _sech_tail(replicas: int) -> float:
+    """The a with exp(-R sup_theta (theta a + log cos(pi theta))) = `TAIL`: the Chernoff bound on the mean of R terms
+    2 log|C|, C standard Cauchy (E e^(theta X) = sec(pi theta), |theta| < 1/2), exceeding its mean by a."""
+    def rate(a):
+        return -optimize.minimize_scalar(lambda t: -(t * a + math.log(math.cos(math.pi * t))), bounds=(0, 0.5 - 1e-12),
+                                         method="bounded").fun
+    return optimize.brentq(lambda a: replicas * rate(a) - math.log(1 / TAIL), 1e-9, 1e3)
+
+
 def _doubling(x: torch.Tensor) -> float:
     """`FIXED_EPS_PARTICLES`' detector on the replicas ``x`` (`FirstStep.replicas`): per Richardson-extrapolated a and
     b, the replicas' mean of log(d0^2 / d1^2), d0 and d1 a replica's V/2-to-V and V-to-2V changes. Under the premise
-    each term has mean log 2 (a particle error ~ V^-1/2, Gaussian given the replica's data, its draws shared alike at
-    each doubling) to log 4 (the `KAPPA_PARTICLE_BIAS` series' c1 / V), whatever the replica's own scale, and variance
-    at most pi^2 (two log chi^2_1); undersampled heavy tails break it. Returns the larger distance outside
-    [log 2, log 4] in units of the normal quantile at `TAIL` times pi / sqrt(R): above 1 it fires. A screen, not a
-    certificate: it fires on about half the replica sets of an eps-free order-1 tail at R = 12."""
-    half = float(stats.norm.ppf(1 - TAIL)) * math.pi / math.sqrt(len(x))
+    (a particle error ~ V^-1/2, Gaussian given the replica's data, its draws shared alike at each doubling) each term
+    is log 2 + 2 log|C| for nested draws (C standard Cauchy, whatever the replica's scale), less dispersed for
+    correlated ones, its mean moved toward log 4 by the `KAPPA_PARTICLE_BIAS` series' c1 / V. Returns the larger
+    distance outside [log 2, log 4] in units of `_sech_tail` (each side at most `TAIL`): above 1 it fires. A screen, not
+    a certificate: it fires on about a third of the replica sets of an eps-free order-1 tail at R = 12."""
     worst = 0.0
     for j in (0, 1):
         at = [(4 * x[:, 4 * i + 2 + j] - x[:, 4 * i + j]) / 3 for i in range(3)]
@@ -429,8 +439,8 @@ def _doubling(x: torch.Tensor) -> float:
         moved = (early > 0) | (late > 0)        # both 0: no particle error on that replica
         if moved.any():
             t = (early[moved].log() - late[moved].log()).mean().item()     # nan: +inf and -inf, a change 0
-            worst = max(worst, math.inf if math.isnan(t) else max(math.log(2) - t, t - math.log(4)) / half)
-    return worst
+            worst = max(worst, math.inf if math.isnan(t) else max(math.log(2) - t, t - math.log(4)))
+    return worst / _sech_tail(len(x))
 
 
 def _readout_ratio(model, virtual: int) -> float:
@@ -516,7 +526,7 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
     if doubling is not None and doubling > 1:
         return Unbounded(f"its particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): the paired "
                          f"replicas' mean log variance ratio leaves [log 2, log 4] by {doubling:.3g} times its "
-                         "bound", found)
+                         "Chernoff bound", found)
     if error < kappa:
         return found
     return Unbounded(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "
