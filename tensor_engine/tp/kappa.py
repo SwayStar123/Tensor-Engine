@@ -24,8 +24,9 @@ at init (`LimitModel.degenerate_at_init`) beyond float64 rounding (`tp.MOVED_TOL
 and the h^2 term the extrapolation removed (`FirstStep.step_error`) with its paired standard error, widened by its
 remainder (`_step_bound`, under `KAPPA_STEP_EXPANSION`: the expansion of kappa_h in h^2 has coefficients decaying at
 ratio rho^2 per order, rho the stencil's largest, no singularity nearer than the recorded ones). A bound reaching
-kappa refuses. Two models' kappas run on the same seeds draw every source they share alike (`LimitModel.stream`), so
-`ratio` bounds kappa_g / kappa_h on the paired replicas, pairing a side `Unbounded` by its own particle bias too.
+kappa refuses, as does a value resting on `FIXED_EPS_PARTICLES` whose paired replicas' particle variance does not
+halve per doubling of V (`_doubling`). Two models' kappas run on the same seeds draw every source they share alike
+(`LimitModel.stream`), so `ratio` bounds kappa_g / kappa_h on the paired replicas, pairing a side `Unbounded` by its own particle bias too.
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ from dataclasses import dataclass, field, replace
 import torch
 from scipy import stats
 
-from ..assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw, Stated
+from ..assumptions import FIXED_EPS_PARTICLES, KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw, Stated
 from ..errors import LimitRefusal, UnsupportedMeasurementError
 from ..init_law import InitLaw
 from ..parameterization import Status
@@ -86,7 +87,7 @@ class FirstStep:
     docstring); ``stated`` what the limit's value rests on; ``reach`` the stencil's largest rho (`_step_bound`);
     ``seeds`` the replica seeds and ``virtual`` V, ``replicas`` per replica
     (rows, in seed order) a and b at h and h / 2 at V/2, V and 2V, ``controls`` its control variates (`_controls`): what
-    `ratio` pairs across models."""
+    `ratio` pairs across models; ``doubling`` `_doubling`'s reading where the value rests on `FIXED_EPS_PARTICLES`."""
     kappa: float
     se: float
     a: float
@@ -102,6 +103,7 @@ class FirstStep:
     virtual: int
     replicas: torch.Tensor = field(compare=False)     # their summaries above compare
     controls: torch.Tensor = field(compare=False)
+    doubling: float | None = None
 
 
 def _sizes(graph, base: dict) -> tuple[int, int]:
@@ -410,6 +412,24 @@ def _particle(y: torch.Tensor, at, z: float) -> tuple[float, float]:
     return bias, abs(bias) + z * _se(psi_bias) + abs(curve) + z * _se(psi_curve)
 
 
+def _doubling(x: torch.Tensor) -> float:
+    """`FIXED_EPS_PARTICLES`' detector on the replicas ``x`` (`FirstStep.replicas`): per Richardson-extrapolated a and
+    b, the variance over the paired replicas of the V/2-to-V change against the V-to-2V one. Under the premise it is
+    2 (a particle error ~ V^-1/2, its draws shared alike at each doubling: nested or independent) to 4 (the
+    `KAPPA_PARTICLE_BIAS` series' c1 / V varying with the replica's data); undersampled heavy tails break it. Returns
+    the larger distance outside [2, 4] in units of the F(R - 1, R - 1) quantile at `TAIL` (conservative for correlated
+    changes): above 1 it fires."""
+    q = float(stats.f.ppf(1 - TAIL, len(x) - 1, len(x) - 1))
+    worst = 0.0
+    for j in (0, 1):
+        at = [(4 * x[:, 4 * i + 2 + j] - x[:, 4 * i + j]) / 3 for i in range(3)]
+        early, late = (at[0] - at[1]).var().item(), (at[1] - at[2]).var().item()
+        if early or late:       # both 0: no particle error
+            ratio = early / late if late else math.inf
+            worst = max(worst, 2 / ratio if ratio else math.inf, ratio / 4)
+    return worst / q
+
+
 def _readout_ratio(model, virtual: int) -> float:
     """The largest K / N over the loss inputs: K its classes, N the particles (`tape.Layout.grows`, ``virtual`` per unit
     of base size) of the fan-in of the matrix reading it out, found back through single-input ops (a scale, a cap, a
@@ -487,8 +507,12 @@ def _group(model, h: str, optimizer, betas, batch, seq_len, data, replicas, virt
     error = z * se + particle + abs(ratio_bias) + _step_bound(abs(step_error) + z * step_se, reach)
     a = (4 * y[:, 10] - y[:, 8]) / 3
     stated = tuple(dict.fromkeys((*stated, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS)))
+    doubling = _doubling(x) if FIXED_EPS_PARTICLES in stated else None
     found = FirstStep(kappa, se, a.mean().item(), _se(a), ((4 * y[:, 11] - y[:, 9]) / 3).mean().item(), bias,
-                      step_error, ratio_bias, error, stated, reach, seeds, virtual, x, c)
+                      step_error, ratio_bias, error, stated, reach, seeds, virtual, x, c, doubling)
+    if doubling is not None and doubling > 1:
+        return Unbounded(f"its particle error does not halve per doubling of V (`FIXED_EPS_PARTICLES`): the paired "
+                         f"replicas' variance ratio leaves [2, 4] by {doubling:.3g} times its F quantile", found)
     if error < kappa:
         return found
     return Unbounded(f"kappa {kappa:.6g} is within its error bound {error:.3g} of 0 (se {se:.2g}, particle bias "

@@ -8,7 +8,8 @@ from fractions import Fraction
 from typing import Literal, get_args
 
 from .. import lineage, provenance, rulelang, rules
-from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_NORM_GROUP_ENTRIES,
+from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
+                           FIXED_NORM_GROUP_ENTRIES,
                            LAYER_NORM_UNCORRELATED, NORM_EPS_DOMINANCE, NORMALISER_TAIL, SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
@@ -699,8 +700,8 @@ class Norm(Primitive):
         else:
             out = model.smooth(normalise, op, xs[0], axes, name,
                                radial=(_share(op, eps), dims, reduction.split(len(axes))), all_orders=True)
-        if sampled:     # eps negligible
-            _tail_guard(op, model, name, out, layer)
+        if sampled:
+            _tail_guard(op, model, name, out, layer, _floor(op, xs[0].value, power, eps) > 0)
         if op.param is not None:
             from .. import torch_ops
             def gain(a, w):
@@ -834,17 +835,20 @@ def _reach(op, x, init, shape, coef, power, eps):
     return torch.where(ds > 0, ds.sqrt() / room, torch.zeros_like(ds))
 
 
-def _tail_guard(op, model, name, out, layer: int) -> None:
-    """A normaliser over a fixed statistic of d free entries (d - 1 centred), its rows particles of a law: its k-th
-    derivative is of size ||x||^-k, and the limit reads the leading gradient J(x)^T g by its RMS, E ||x||^-2, whose
-    particle estimate has variance E ||x||^-4: finite iff the input's vanishing order exceeds 4 (else eps-dominated,
-    the tail cut at ||x|| ~ sqrt(eps), and not sampled); 8 under a step linear in the gradient (SGD), whose b reads
-    the gradient twice (`NORMALISER_TAIL`). The order is derived along the producers (`Orders`), at most d; at most the
-    threshold or underived, the gradient pulled back through ``out`` is refused (`Tape.refuse_gradient`; its forward
-    value stands) except along the producer's inputs radial on the degenerate positions (`Primitive.radial_inputs`:
-    their change is O(|x|), so J(x) times it is bounded; the others' gradients are refused), else the density near 0
-    is stated. The orders are over feature entries (`Primitive.vanishing_order`): a statistic over batch or position
-    entries has none derived."""
+def _tail_guard(op, model, name, out, layer: int, fixed: bool) -> None:
+    """A normaliser over a fixed statistic of d free entries (d - 1 centred), its rows particles of a law. Where eps
+    vanishes in the limit (not ``fixed``) its k-th derivative is of size ||x||^-k, and the limit reads the leading
+    gradient J(x)^T g by its RMS, E ||x||^-2, whose particle estimate has variance E ||x||^-4: finite iff the input's
+    vanishing order exceeds 4 (else eps-dominated, the tail cut at ||x|| ~ sqrt(eps), and not sampled); 8 under a step
+    linear in the gradient (SGD), whose b reads the gradient twice (`NORMALISER_TAIL`). The order is derived along the
+    producers (`Orders`), at most d; at most the threshold or underived, the gradient pulled back through ``out`` is
+    refused (`Tape.refuse_gradient`; its forward value stands) except along the producer's inputs radial on the
+    degenerate positions (`Primitive.radial_inputs`: their change is O(|x|), so J(x) times it is bounded; the others'
+    gradients are refused), else the density near 0 is stated. Where the limit keeps eps (``fixed``: the statistic of
+    order 0, `_floor`) eps bounds every derivative (||DF|| <= eps^-1/2, a clamp's 1 / eps), so every moment is finite:
+    such an order is read under `FIXED_EPS_PARTICLES`. The
+    orders are over feature entries (`Primitive.vanishing_order`): a statistic over batch or position entries has
+    none derived."""
     from . import of
     centred = op.attrs.get("norm_kind", "rms") == "layer"
     orders = Orders(model.ctx)
@@ -852,7 +856,11 @@ def _tail_guard(op, model, name, out, layer: int) -> None:
     linear = any(h.transform is not None and h.transform.linear for h in model.hyper.values())
     threshold = 8 if linear else 4
     if order is not None and order > threshold:
-        model.rests_on(op.output.name, NORMALISER_TAIL)
+        if not fixed:
+            model.rests_on(op.output.name, NORMALISER_TAIL)
+        return
+    if fixed:
+        model.rests_on(op.output.name, FIXED_EPS_PARTICLES)
         return
     why = "no vanishing order is derived for it" if order is None else f"it vanishes with order {order}"
     producer = op.inputs[0].producer

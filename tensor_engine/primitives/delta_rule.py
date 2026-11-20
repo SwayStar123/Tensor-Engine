@@ -142,13 +142,15 @@ CHANNEL_COUPLING = Stated(
 INTEGRABLE_READ = Stated(
     "integrable normalised read",
     "a normalisation after the read (Kimi's head-wise RMSNorm of the delta rule's output) divides the gradient by the "
-    "output's norm and the exponents are those of the bulk of the heads (the median), which takes E[1 / |o|^2] finite. The "
-    "read at the first position is o_0 = beta (k_0 . q_0) v_0, a scalar k . q (a density at zero) times a vector: "
-    "E[1 / |o_0|^2] is infinite, the smallest |o| among n heads falls like 1 / n and carries the gradient's mean square, "
-    "which then grows like n^(1/2) (finite widths: the top 1% of heads hold 50-63% of the squared gradient, the first "
-    "position's gradient is 7-9 times the others'; tests/test_tp_primitives.py::"
-    "test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient). A rule that is linear in the gradient "
-    "(SGD) sized from the bulk then over-steps those heads")
+    "output's norm and the exponents are those of the bulk of the heads (the median). Where the output's mean square "
+    "grows with width (eps vanishing) that takes E[1 / |o|^2] finite, and the read at the first position, "
+    "o_0 = beta (k_0 . q_0) v_0, a scalar k . q (a density at zero) times a vector, has it infinite: the smallest |o| "
+    "among n heads falls like 1 / n and carries the gradient's mean square, which then grows like n^(1/2) (eps-free "
+    "finite widths: the top 1% of heads hold 50-63% of the squared gradient, the first position's gradient is 7-9 times "
+    "the others'; tests/test_tp_primitives.py::"
+    "test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient), and a rule that is linear in the "
+    "gradient (SGD) sized from the bulk over-steps those heads. At a width-free mean square the norm keeps its eps: "
+    "each head's gradient is at most eps^-1/2 times its cotangent, so their mean square over the heads converges")
 
 
 def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
@@ -449,18 +451,17 @@ class DeltaRule(Primitive):
         """o_t = V_t w, w_s = beta_s q_t . P(t, s) k_s (P the decay-and-erase products from s to t): at position t of
         order min(t + 1, dk, dv) (`DELTA_RULE_ROWS`), so the positions t < threshold may be degenerate when threshold
         < min(dk, dv) (else every one). There V_t (t + 1 <= dv values) is injective, |w| <= |o| / sigma_min(V_t): a
-        change of v moves o by dV w and of a per-head decay by V diag(c) w, both O(|o|); beta too without erasure.
-        An erasing beta and a per-channel decay also enter P, and q, k move w itself: not radial."""
+        change of v moves o by dV w and of a per-head decay by V diag(c) w, both O(|o|); beta's at s too, erasing or
+        not: it scales the solve's row s by d beta_s / beta_s through a unit lower-triangular map of entries at most 1
+        (P141). A per-channel decay enters P, and q, k move w itself: not radial."""
         slots = op.attrs["slots"]
         dk, dv = (orders.numel(op.inputs[slots.index(s)].dims[-1:]) for s in ("q", "v"))
         if threshold >= min(dk, dv):
             return ()
         lead = len(op.inputs[slots.index("q")].dims) - 1
-        radial = {"v"}
+        radial = {"v", "beta"}
         if "decay" in slots and len(op.inputs[slots.index("decay")].dims) == lead:
             radial.add("decay")
-        if not op.attrs["erase"]:
-            radial.add("beta")
         return tuple(i for i, s in enumerate(slots) if s in radial)
 
     def axis_links(self, op):

@@ -1679,19 +1679,31 @@ NORM_EPS_DOMINANCE = Stated(
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
 NORMALISER_TAIL = Stated(
     "normaliser input tail",
-    "in the width limit a normaliser over a fixed statistic of d free entries (eps negligible) reads its input law near "
+    "in the width limit a normaliser over a fixed statistic of d free entries whose eps vanishes in the limit (its "
+    "statistic grows with width) reads its input law near "
     "0: a bounded density there is assumed, not checked from the particles, so its leading gradient's mean square "
     "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4 (d > 8 "
     "under a step linear in the gradient, whose b reads that gradient twice); a lower order's order-k derivative term "
     "needs d > 2k for its mean square and d > 4k for its estimate, unchecked.")
+# `norm._tail_guard` where the limit keeps eps (a statistic of width order 0) and the input's order is at most the threshold
+FIXED_EPS_PARTICLES = Stated(
+    "fixed-eps particles",
+    "a normaliser over a fixed statistic whose rows are particles, at width order 0, keeps its executed eps in the "
+    "limit: eps bounds its derivatives (||DF|| <= eps^-1/2, a clamp's 1 / eps), so the pulled-back gradient's moments "
+    "are finite; where its input's vanishing order is at most 4 (8 under a step linear in the gradient) or underived "
+    "they are bounded only by eps^-p E A^p / (E Z)^p, A the gradient's size without the normaliser and Z with it. Its "
+    "particle error is read as the replicas' t-interval plus the `kappa particle bias` bound, uncertified at the run's "
+    "N; `tp.kappa` refuses where the paired replicas' particle variance does not halve per doubling of the particles "
+    "(`kappa._doubling`). Not derived.")
 
 # `DeltaRule.radial_inputs`: which delta-rule positions may be degenerate, and why some inputs stay readable there
 DELTA_RULE_ROWS = Stated(
     "delta-rule output rows",
     "the delta rule's output at position t, o_t = V_t w with w_s = beta_s q_t . P(t, s) k_s, vanishes with order at "
     "least min(t + 1, dk, dv) (bounded densities of the query, key and value rows near the zero set), the value matrix "
-    "V_t of t + 1 <= dv rows is injective almost surely and the decay is bounded away from 0: so on the positions of "
-    "order at most the normaliser's threshold a change of v or of a per-head decay moves o_t by O(|o_t|).")
+    "V_t of t + 1 <= dv rows is injective almost surely with finite conditioning moments (E sigma_min(V_t)^-p), the "
+    "decay is bounded away from 0 and beta has finite inverse moments: so on the positions of order at most the "
+    "normaliser's threshold a change of v, of a per-head decay or of beta (with erasure too) moves o_t by O(|o_t|).")
 
 FIXED_NORM_GROUP_ENTRIES = Stated(
     "fixed norm group entries",

@@ -6,11 +6,12 @@ from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
-from tensor_engine.assumptions import KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw
+from tensor_engine.assumptions import FIXED_EPS_PARTICLES, KAPPA_PARTICLE_BIAS, KAPPA_STEP_EXPANSION, DataLaw
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.param_geometry import param_geometry
@@ -387,12 +388,12 @@ DELTA_BASE = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8
 
 
 def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial_inputs_is_refused():
-    """The delta rule's output vanishes with order t + 1 at position t: its per-head RMS norm's backward reads
-    E ||o||^-2 there, eps-dominated, which the particles do not sample. Along v a change moves o by O(|o|)
+    """The delta rule's output vanishes with order t + 1 at position t: its per-head RMS norm at eps 0 (eps-free) has a
+    backward reading E ||o||^-2 there, which the particles do not sample. Along v a change moves o by O(|o|)
     (`DeltaRule.radial_inputs`), so W_v's gradient is not refused; q, k and what feeds them are, naming the input; the
     readout is not. 16 particles per unit: at 8 the particle bound's smallest count (half of it) saturates W_q's, W_k's
     and W_v's Gaussian bases (`program.SATURATED`), refusals that would precede W_in's asserted one."""
-    found = first_steps(_model(_delta_readout(), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16)
+    found = first_steps(_model(_delta_readout(0.0), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16)
     for name, via in (("W_in", "q"), ("W_q", "q"), ("W_k", "k")):
         why = refused(found[name])
         assert why.startswith("on@0: its input o: it vanishes with order 1: the gradient through it (via ") \
@@ -417,9 +418,9 @@ def test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_p
 
 
 def test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too():
-    """SGD's b reads the gradient through the norm twice: the threshold doubles to 8 = min(dk, dv), past which the
-    delta rule's positions have no derived order, so W_v's gradient is refused as well."""
-    found = first_steps(_model(_delta_readout(), SGD, DELTA_BASE), SGD, **PROBE, replicas=2, virtual=8,
+    """SGD's b reads the gradient through the eps-free norm twice: the threshold doubles to 8 = min(dk, dv), past which
+    the delta rule's positions have no derived order, so W_v's gradient is refused as well."""
+    found = first_steps(_model(_delta_readout(0.0), SGD, DELTA_BASE), SGD, **PROBE, replicas=2, virtual=8,
                         groups={"W_v"})
     why = refused(found["W_v"])
     assert why.startswith("on@0: its input o: it vanishes with order 1: the gradient through it reads"), why
@@ -454,24 +455,62 @@ def test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them(virt
     assert isinstance(found, FirstStep) or "and the step moves it" not in found.reason, found
 
 
-def test_the_value_path_over_sub_eps_particles_matches_the_executed_step():
-    """At eps `SUB_EPS` W_v's limit kappa is determined and bounds the executed one at width ratios 1 and 4."""
-    found = limit(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, "W_v", 16)
+@pytest.mark.parametrize("group", ["W_v", "W_q"])
+def test_a_path_over_sub_eps_particles_matches_the_executed_step(group):
+    """At eps `SUB_EPS` (order 0: the limit keeps it) W_v's radial and W_q's non-radial limit kappas are determined
+    under `FIXED_EPS_PARTICLES`, its detector read and silent, and bound the executed ones at width ratios 1 and 4."""
+    found = limit(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, group, 16)
+    assert FIXED_EPS_PARTICLES in found.stated and found.doubling <= 1, found
     for width in (1.0, 4.0):
-        run = executed(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, width), ADAM, "W_v", **PROBE, seeds=range(64))
+        run = executed(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, width), ADAM, group, **PROBE, seeds=range(64))
         assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (width, run, found)
 
 
+def _doubling_replicas(draw, trials: int, nested: bool, bias: float, rng) -> torch.Tensor:
+    """``trials`` sets of `kappa.REPLICAS` replicas laid out as `FirstStep.replicas` (a, b at h and h / 2 equal, per
+    V/2, V, 2V): per replica and quantity a data draw shared across the widths, plus the mean of ``draw``'s particles
+    (32, 64, 128 of them: nested, or drawn afresh per width) and a particle bias ``bias`` c / n, c standard normal per
+    replica (`KAPPA_PARTICLE_BIAS`'s series varying with the data)."""
+    shape, sizes = (trials, kappa.REPLICAS, 2), (32, 64, 128)
+    data, c = rng.standard_normal(shape), rng.standard_normal(shape)
+    z = draw(rng, (*shape, 128))
+    means = [z[..., :n].mean(-1) if nested else draw(rng, (*shape, n)).mean(-1) for n in sizes]
+    widths = [data + m + bias * c / n for m, n in zip(means, sizes)]
+    return torch.from_numpy(np.stack([np.stack([w[..., j] for j in (0, 1, 0, 1)], -1) for w in widths], -2)
+                            ).flatten(-2)
+
+
+def _eps_free_order_1(rng, shape):
+    """1 / u^2, u = q . k of independent unit vectors in R^8 (2 Beta(7/2, 7/2) - 1, a density at 0): an eps-free
+    order-1 normaliser's E ||x||^-2, infinite."""
+    return (rng.beta(3.5, 3.5, shape) * 2 - 1) ** -2
+
+
+@pytest.mark.parametrize("nested", [True, False], ids=["nested", "fresh"])
+def test_the_particle_doubling_detector_is_calibrated_and_fires_on_eps_free_tails(nested):
+    """`kappa._doubling` on 2000 null sets (Gaussian particles; with and without a dominant particle bias) fires at
+    most at its nominal rate (two-sided `TAIL` on a and b: 0.54%, plus 3 binomial sds); on 400 sets of an eps-free
+    order-1 tail it fires on at least 40% (observed ~58% nested, ~74% fresh)."""
+    rng = np.random.default_rng(1)
+    nominal = 4 * kappa.TAIL
+    for bias in (0.0, 30.0):
+        x = _doubling_replicas(lambda r, shape: r.standard_normal(shape), 2000, nested, bias, rng)
+        rate = sum(kappa._doubling(r) > 1 for r in x) / len(x)
+        assert rate <= nominal + 3 * math.sqrt(nominal / len(x)), (bias, rate)
+    x = _doubling_replicas(_eps_free_order_1, 400, nested, 0.0, rng)
+    assert sum(kappa._doubling(r) > 1 for r in x) / len(x) >= 0.4
+
+
 @pytest.mark.parametrize("decay, beta, erase, threshold, radial", [
-    ("head", True, True, 4, {"v", "decay"}),
-    ("channel", True, True, 4, {"v"}),
+    ("head", True, True, 4, {"v", "decay", "beta"}),
+    ("channel", True, True, 4, {"v", "beta"}),
     ("head", True, False, 4, {"v", "decay", "beta"}),
     ("head", True, True, 8, set()),
 ], ids=["head-decay", "channel-decay", "no-erase", "threshold-at-dv"])
 def test_the_delta_rules_radial_inputs(decay, beta, erase, threshold, radial):
-    """v and a per-head decay scale o_t's coefficients on the degenerate positions t < threshold, beta too without
-    erasure; an erasing beta and a per-channel decay do not; nothing once the threshold reaches min(dk, dv) = 8, where
-    those positions' orders are not derived."""
+    """v, a per-head decay and beta (erasing or not) scale o_t's coefficients on the degenerate positions
+    t < threshold; a per-channel decay does not; nothing once the threshold reaches min(dk, dv) = 8, where those
+    positions' orders are not derived."""
     g = Graph()
     heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
     h = g.linear(g.input("x", g.dim("in")), g.dim("d", width=1), "W_in")
@@ -493,7 +532,8 @@ def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too()
     heads, dk, dv, d = g.dim("heads", width=1), g.dim("dk"), g.dim("dv"), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
     q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
-    o = g.norm(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o"), "on", gain=False, over=(dv,))
+    o = g.norm(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o"), "on", gain=False, over=(dv,),
+               eps=0.0)
     h = g.residual(h, g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), d, "W_m"), "res",
                    scale=Mono.of(depth=-1))
     g.loss(g.linear(h, g.dim("out"), "W_out"))

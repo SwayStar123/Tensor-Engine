@@ -37,12 +37,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     per vocabulary row (≥ 160 GB at V = 8) and one logits coefficient of the joint probe is 6.6 GB; no streaming of
     replicas, tapes or particles fixes that. Needs a slice-indexed parity (one source per row along a fixed axis, no
     copies) and logits chunked by row, or a smaller stated proxy vocabulary.
-  - GDN / KDA: a delta layer's v and per-head decay are radial (`DeltaRule.radial_inputs`), so only q / k / β / a
-    per-channel decay and what feeds them stay refused (the stream gradient through W_qᵀ reads E‖Jᵀg‖² ~ ε^-½ at order
-    1). In the demos the radial groups' first step does not move the logits (a → 0, as dense's q / k / v), so no new
-    κ there. Position 0 (P79, P85): 1-D quadrature over s at the actual ε (breakpoints √(ε/U), R_ε), un-refusing
-    W_q / W_k and upstream under Adam / sign at d_v ≥ 2 and SGD without coincidence, `ROW0_REGULAR_JOINT`,
-    `ROW0_BACKGROUND`, `ROW0_COEFF_ANTICONC`; rows 1–3 (orders 2–4) are not covered by P79's rule and stay refused.
+  - GDN / KDA: at a positive ε the delta output norm keeps ε in the limit (order 0), so q / k / β / a per-channel
+    decay and what feeds them are read under `FIXED_EPS_PARTICLES` (finite, uncertified particle moments; refused
+    where the paired replica variance does not halve per doubling of V, P151). The radial reading (v, β, a per-head
+    decay: `DeltaRule.radial_inputs`) remains only at ε = 0. A certified per-row gate fails at the demo N (≥ 1.8e4 heads,
+    P151 §3); certified moments at the actual ε (P153) only if the owner wants it.
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.
