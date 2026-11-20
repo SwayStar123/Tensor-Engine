@@ -55,7 +55,7 @@ from . import exponents, fixpoint, lineage, rule_memo
 from .assumptions import NESTED_SHARE, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
-from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
+from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max, mono_min
 from .bitmask import Registry
 from .graph import AVERAGED, DENSE, Dim, Graph, Param, Tensor, along_scale, total_size
 from .overlap import overlap
@@ -1579,16 +1579,19 @@ def built_parts(d) -> list[BuiltPart]:
     """The built part of every contraction's input change, for the parameterization of a `solve.Derivation` ``d``.
 
     The change of the input x of a use u of weight W is re-evaluated with every upstream update V scaled by s_V, the
-    part of the gradient at V's output that came through u's backward (W0^T times the gradient of u's output) relative
-    to the whole (the Z-dot term of W x, claims.NETSOR_YANG_ZDOT): Adam, sign, Muon and SGD alike respond to a part of
-    a gradient in proportion to its relative size. Every primitive propagates it by its own delta rule. Same-orientation
-    uses of W all build; an opposite-orientation use builds by its forward pass (`_built_through_opposite_uses`); a
-    built gradient stops at a fixed-size tensor (`solve._backward`). Two approximations lean to the operator-norm
-    reading: a built part through a pooling or inner product into a growing tensor keeps its size, and a change built
-    through another weight's transpose counts for this one too. Upper-bound reads: streams whose least fixed point
-    jumps (`BuiltPart.bounded`, inside `fixpoint.bounded`), ratios past the scale cap (`_relative`,
-    `BuiltPart.truncated`; a built sweep past it reads them coarser, `_coarsened`). A use is `capped` where no reading
-    below the whole change fits the cap, or its gradient part or forward built part (which have none) outgrow it."""
+    part of the gradient at V's output that came through u's backward relative to the whole (the Z-dot term of W x,
+    claims.NETSOR_YANG_ZDOT): Adam, sign, Muon and SGD alike respond to a part of a gradient in proportion to its
+    relative size. The part is read at its bound, the whole at most its W0-only backward (on the trained activations):
+    the trained whole's grown part is only a bound, which would under-read the share. u's backward is W0^T g, a
+    broadcast stack's the stacked sum_j W0_j^T g_j, which its change rule reads on the stacked matrix
+    (`Linear.propagation_fans`). Every primitive propagates the part by its own delta rule. Same-orientation uses of W
+    all build; an opposite-orientation use builds by its forward pass (`_built_through_opposite_uses`); a built gradient
+    stops at a fixed-size tensor (`solve._backward`). A built part through a pooling or inner product into a growing
+    tensor keeps its size, and a contraction it passes acts on it at its own share (`assumptions.NESTED_SHARE`, stated
+    where a share is below 1). Upper-bound reads: streams whose least fixed point jumps (`BuiltPart.bounded`, inside
+    `fixpoint.bounded`), ratios past the scale cap (`_relative`, `BuiltPart.truncated`; a built sweep past it reads them
+    coarser, `_coarsened`). A use is `capped` where no reading below the whole change fits the cap, or its gradient
+    part or forward built part (which have none) outgrow it."""
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
@@ -1598,6 +1601,10 @@ def built_parts(d) -> list[BuiltPart]:
     ctx, fwd, change, streams = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
+    # a share's whole: at most the trained gradient, at most its W0-only backward where that reaches the tensor
+    init = {name: replace(s, grown=None) for name, s in scales.items()}
+    at_init, _ = solve._backward(graph, acts, init, ctx)
+    reached = {t: g if g is None or at_init.get(t) is None else mono_min((g, at_init[t])) for t, g in grad.items()}
     settled = ctx.settled
     # scaled scales -> the sweep's settledness, changes and logs, or its refusal (its other inputs are this call's)
     swept = {}
@@ -1618,8 +1625,8 @@ def built_parts(d) -> list[BuiltPart]:
                 if v.param is use.param and of(v).param_transposed(v) == of(use).param_transposed(use) \
                         and grad[v.output] is not None:
                     factor = ctx.factor(v) if v.has_factor else None
-                    init_part = replace(scales[v.param.name], grown=None)   # W0^T g: the grown part does not involve W0
-                    (gx, *_) = rules.backward(v, [acts[t] for t in v.inputs], grad[v.output], init_part, factor, a)
+                    (gx, *_) = rules.backward(v, [acts[t] for t in v.inputs], grad[v.output], init[v.param.name],
+                                              factor, a)
                     if gx is not None:
                         seeds.setdefault(v.inputs[0], []).append(gx)
             ctx.unsettled = []
@@ -1632,9 +1639,9 @@ def built_parts(d) -> list[BuiltPart]:
                 for name, s in scales.items():
                     if s.mu is None:        # not trained: no update to scale
                         continue
-                    built = mono_max(_relative(through[o.output], grad[o.output], truncated, budget)
+                    built = mono_max(_relative(through[o.output], reached[o.output], truncated, budget)
                                      for o in graph.ops if o.param is graph.params[name]
-                                     and through[o.output] is not None and grad[o.output] is not None)
+                                     and through[o.output] is not None and reached[o.output] is not None)
                     scaled[name] = replace(s, mu=None if built is None else s.mu + built)
                 return tuple((name, rule_memo.param_key(s)) for name, s in scaled.items()), (scaled, truncated)
 

@@ -488,7 +488,8 @@ def joint_rule(kind: Checked, reasons: str) -> Stated:
     return replace(caveat, statement=reasons + caveat.statement)
 
 
-NESTED_SHARE = "a built part passing its use again has at most that use's share"
+# a contraction a built part passes (its own use again, or another's) acts on it at that contraction's own share
+NESTED_SHARE = "a built part passing a contraction has at most that contraction's share"
 
 
 NESTED_BUILT_SHARE = "nested built share"

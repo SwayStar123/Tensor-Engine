@@ -37,6 +37,7 @@ GRAPHS = {
     "moe_unnormalized": lambda: moe_block("sqrt_softplus", shared_act="softplus", normalize=False),
     "hourglass": M.hourglass,
     "readout_stack": lambda: M.readout_into_stack(),
+    "private_members": M.private_members,
     "readout_stack_final_norm": lambda: M.readout_into_stack(final_norm=True),
 }
 
@@ -72,6 +73,7 @@ BASE_BUILDS = {
     "hourglass": (LEVELS_BASE, {}),
     "readout_stack": (LEVELS_BASE, {"mid": 2}),
     "readout_stack_final_norm": (LEVELS_BASE, {"mid": 2}),
+    "private_members": ({"vocab": 32, "d_model": 16, "members": 4, "f": 16, "c": 8, "merged": 32}, {}),
 }
 
 OPTIMIZERS = {

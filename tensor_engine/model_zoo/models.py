@@ -565,6 +565,39 @@ def hourglass() -> Graph:
     return g
 
 
+def projected_heads(fused: bool = False) -> Graph:
+    """A pre-norm block whose query projection reads a trained projection's output: stored as a stack of per-head
+    matrices (`grouped` over ``heads``, fixed ``head_dim``) or ``fused`` into one matrix. Under an elementwise optimizer
+    both are one function at one init law, so their rules agree. Axis: width (d_model, heads)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim, merged = g.dim("heads", width=1), g.dim("head_dim"), g.dim("merged", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    z = g.linear(g.norm(h, "ln"), d, "W_v")
+    if fused:
+        q = g.act(g.linear(z, merged, "W_q"), "silu", "q")
+    else:
+        q = g.reshape(g.act(g.grouped(z, heads, head_dim, "W_q"), "silu", "q"), (merged,), "merge")
+    h = g.add(h, g.linear(q, d, "W_o"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def private_members(zero_init: bool = False) -> Graph:
+    """A pre-norm block of fixed ``members``, each reading its own input: a broadcast group V (fan-out f, width) then a
+    batched group W into a fixed c per member (a contraction along width whose input change only its own rows built;
+    ``zero_init``: W starts at zero)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    members, f, c = g.dim("members", base_size=4), g.dim("f", width=1), g.dim("c", base_size=8)
+    merged = g.dim("merged", base_size=32)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    u = g.act(g.grouped(g.norm(h, "ln"), members, f, "V"), "silu", "u")
+    o = g.reshape(g.grouped(u, members, c, "W", zero_init=zero_init), (merged,), "merge")
+    g.loss(g.linear(g.norm(g.add(h, g.linear(o, d, "W_o"), "res"), "ln_f"), vocab, "unembed"))
+    return g
+
+
 def readout_into_stack(final_norm: bool = False, zero_writes: bool = True, frozen: bool = False,
                        norm: bool = True) -> Graph:
     """A residual stack (axis ``depth``, width ``inner``) whose stream starts at a readout of the ``outer`` level: the

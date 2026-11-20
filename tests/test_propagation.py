@@ -26,6 +26,7 @@ from tensor_engine.provenance import (built_parts, contractions, damp_propagatio
 from tensor_engine.rules import ParamScales
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.model_zoo import models as M
+from tensor_engine.primitives.route import moe_block
 from tests.propagation_cases import derived_from
 
 F = Fraction
@@ -86,19 +87,20 @@ def _query(stacked: bool, latent: dict, heads: dict) -> Graph:
     return g
 
 
+@pytest.mark.parametrize("opt", [ADAM, SGD])
 @pytest.mark.parametrize("latent, heads", [({"width": 1}, {"width": 1}),                    # a contraction per head
                                            ({"width": 1, "rank": 1}, {"width": 1, "groups": 1})])  # crossed fans
-def test_a_broadcast_stack_derives_as_the_matrix_it_stacks(latent, heads, monkeypatch):
-    """Under Adam (entrywise) a broadcast stack of per-head matrices and the one matrix split into heads are the same
-    function and the same step: its init acts on a change built through its transpose as the stacked matrix does, so
-    both encodings derive the same scales, the same built shares, through the same number of derivations."""
+def test_a_broadcast_stack_derives_as_the_matrix_it_stacks(latent, heads, opt, monkeypatch):
+    """Under an entrywise optimizer a broadcast stack of per-head matrices and the one matrix split into heads are the
+    same function and the same step: its init acts on a change built through its transpose as the stacked matrix does,
+    so both encodings derive the same scales, the same built shares, through the same number of derivations."""
     calls = []
     derive_with = solve._derive_with
     monkeypatch.setattr(solve, "_derive_with", lambda *a, **k: calls.append(1) or derive_with(*a, **k))
     derived = {}
     for stacked in (False, True):
         calls.clear()
-        derived[stacked] = derive_for(_query(stacked, latent, heads), ADAM), len(calls)
+        derived[stacked] = derive_for(_query(stacked, latent, heads), opt), len(calls)
     (dense, n_dense), (stack, n_stack) = derived[False], derived[True]
     assert dense.settled and stack.settled
     assert {n: r.sigma for n, r in dense.params.items()} == {n: r.sigma for n, r in stack.params.items()}
@@ -113,7 +115,6 @@ def test_a_routed_stack_reads_its_change_on_the_active_members_rows():
     block-diagonal, each member's change its own (its member fans)."""
     from tensor_engine.primitives import of
     from tensor_engine.primitives.linear import read_fans
-    from tensor_engine.primitives.route import moe_block
     stacks = [op for op in moe_block().ops if op.kind == "grouped"]
     assert {op.attrs["batched"] for op in stacks} == {False, True}
     for op in stacks:
@@ -156,6 +157,14 @@ def test_a_consumer_much_weaker_than_the_other_builds_a_vanishing_part_of_the_ch
     # the coherent gain on the built part is then fi - fo/2 + share = 1/2, not the operator-norm bound's 1
     assert rules.propagation_gain(W, ONE, W * F(-1, 2)) == W * F(1, 2)
     assert rules.propagation_gain(W, ONE, ONE) == W
+
+
+def test_a_member_private_input_keeps_the_whole_change_built():
+    """Positive control: a batched member reads its own input, whose change only its own rows built: each member is a
+    contraction along width at the whole change's share."""
+    d = derive_for(M.private_members(), ADAM)
+    assert "W" in {u.output.name for u in contractions(d.graph)}
+    assert parts(d)["W"].share == ONE
 
 
 def test_a_share_whose_evaluation_does_not_settle_is_the_whole_change_built(monkeypatch):
@@ -662,11 +671,9 @@ def assert_nested(d, read_by: str, owners: set[str], given: bool = False) -> Non
 # (graph, optimizer) -> the parameters whose uses read a derived share below 1, and the owners of those shares
 NESTED_CASES = {
     "tied_roundtrip": (M.tied_roundtrip, ADAM, "R", {"R", "V1", "W"}),      # not V0: apart from R's weight
-    "mlp_with_positions": (M.mlp_with_positions, ADAM, "W_out", {"W_in", "W_h", "W_out"}),
-    "hourglass": (M.hourglass, ADAM, "merge, split", {"W_a", "W_b", "W_in", "W_out", "merge", "split"}),
-    "prenorm_attention_block": (M.prenorm_attention_block, ADAM, "unembed",
-                                {"W_k", "W_o", "W_q", "W_v", "b_o", "gate", "ln", "ln_f", "mix_w", "scores",
-                                 "unembed"}),
+    "hourglass": (M.hourglass, ADAM, "merge", {"W_a", "W_b", "W_in", "W_out", "merge", "split"}),
+    "moe_block": (moe_block, ADAM, "W_gate, W_router, W_up",
+                  {"W_down", "W_gate", "W_router", "W_up", "embed", "ln", "ln_f", "unembed"}),   # not the shared expert
 }
 
 
@@ -1070,7 +1077,6 @@ def test_a_share_above_its_per_axis_product_that_no_failed_requirement_rests_on_
     """`moe_block` (k fixed) under Adam: W_gate's and W_up's shares are above their per-axis products, and their held
     inits' rules meet every requirement at the shares themselves (the evaluation reads the envelope on every ray): kept,
     each with a `Checked.KEPT` note owned by `share_owners`."""
-    from tensor_engine.primitives.route import moe_block
     d = derive_for(moe_block(fixed_top=True), ADAM)
     assert d.violations == ()
     assert set(d.under_read) == _above_per_axis(d) == {"W_gate", "W_up"}
