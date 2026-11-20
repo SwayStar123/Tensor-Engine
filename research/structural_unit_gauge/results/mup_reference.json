@@ -45,5 +45,13 @@
   "vertex": -8.430116065506304,
   "se": 0.05937873968382509,
   "nseeds": 3
+ },
+ "provenance": {
+  "ER_ANALYZE": "/home/user/wt/repl/research/absolute_lr_adam/analyze.py",
+  "ER_DIRS": [
+   "/home/user/wt/repl/research/absolute_lr_adam/results",
+   "/home/user/wt/repl/research/model_kappa_replication/results"
+  ],
+  "commit": "979dbb3669544cc7e587d67f4b82a01ae7248655"
  }
 }

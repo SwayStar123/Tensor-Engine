@@ -10,6 +10,7 @@ import itertools
 import json
 import math
 import os
+import subprocess
 import sys
 
 import numpy as np
@@ -128,6 +129,9 @@ def mup_reference():
     out = {v: {"shift": s[v]["vertex"] - ref["vertex"], "se": math.hypot(s[v]["se"], ref["se"]),
                "vertex": s[v]["vertex"], "nseeds": s[v]["nseeds"]} for v in VARIANTS}
     out[REFERENCE] = {"vertex": ref["vertex"], "se": ref["se"], "nseeds": ref["nseeds"]}
+    out["provenance"] = {"ER_ANALYZE": os.environ["ER_ANALYZE"], "ER_DIRS": dirs,
+                         "commit": subprocess.run(["git", "-C", os.path.dirname(os.environ["ER_ANALYZE"]), "rev-parse",
+                                                   "HEAD"], capture_output=True, text=True).stdout.strip()}
     with open(MUP, "w") as f:
         json.dump(out, f, indent=1)
     return out
