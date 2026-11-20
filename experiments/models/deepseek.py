@@ -154,7 +154,8 @@ class GroupedOutput(nn.Module):
 class Indexer(nn.Module):
     """The lightning indexer: I_ts = sum_h w_th ReLU(q_th . k_s), its keys the compressed entries of its own pooled
     projection (V4) or a projection of the main compressed KV (V4.1); input detached, scores restricted to complete
-    earlier blocks and fed to an objective of their own."""
+    earlier blocks (floor(t / r) > i at every ratio: at ratio 1 the earlier positions, the current one the near
+    window's) and fed to an objective of their own."""
 
     def __init__(self, latent: int, d: int, own_keys: bool, ratio: int, dims: Dims, headwise_muon: bool):
         super().__init__()
@@ -185,7 +186,7 @@ class Indexer(nn.Module):
         scores = (q @ k[:, None].transpose(-1, -2) * di.index_dim ** -0.5).relu()        # (B, H_I, T, T_c)
         w = self.weights(x.detach())                                                   # (B, T, H_I)
         index = mix(w[:, :, None, :], scores.permute(0, 2, 3, 1))                      # (B, T, T_c)
-        return objective(keymask(index, "blocks", block=self.ratio))          # ratio 1: the earlier positions
+        return objective(keymask(index, "blocks", block=self.ratio))
 
 
 class CompressedAttention(nn.Module):

@@ -134,12 +134,13 @@ def test_every_replica_is_causal(model, replica_tier):
     rep = registry(replica_tier)[model]
     torch.manual_seed(0)
     net = rep.build(**rep.defaults).double().eval()
-    idx = torch.randint(0, 256, (2, rep.seq))
+    vocab = net.head.out_features
+    idx = torch.randint(0, vocab, (2, rep.seq))
     with torch.no_grad():
         logits = net(idx)
         for t in (1, rep.seq // 3, rep.seq // 2, rep.seq - 1):
             changed = idx.clone()
-            changed[:, t] = (idx[:, t] + 1) % 256
+            changed[:, t] = (idx[:, t] + 1) % vocab
             torch.testing.assert_close(net(changed)[:, :t], logits[:, :t], rtol=0, atol=1e-12, msg=f"{model} t={t}")
 
 

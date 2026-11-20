@@ -22,7 +22,7 @@ from torch.nn.utils import parametrize
 from torch.utils._python_dispatch import TorchDispatchMode
 
 from experiments.models.deepseek import DeepSeekV41, Dims
-from experiments.models.llama import Llama
+from experiments.models.llama import MIXERS, Llama
 from experiments.release import arms, train
 from experiments.release.arms import (
     target_scale,
@@ -744,6 +744,21 @@ def _classification_config(arch):
         {"batch_seqs": 2, "tokens": 32}, 0, 16, 16, "", False, False,
         "ddp", 30, True, False, 1,
     )
+
+
+@pytest.mark.parametrize("arch,mixers", [("llama", (mixer,)) for mixer in MIXERS] + [("deepseek", ("attention",))])
+def test_the_trained_executors_are_causal(tmp_path, arch, mixers):
+    """The executors a release run trains (`construct`: DeepSeek's sparse MoE with its indexer loss, Llama's chunked
+    scans), float64: a token changed at position t leaves every logit before t unchanged."""
+    cfg, _ = _tiny_config(tmp_path, f"causal-{arch}-{'-'.join(mixers)}", arch, mixers=mixers)
+    net = construct(cfg, indexer_loss=arch == "deepseek").double().eval()
+    idx = torch.randint(0, cfg.vocab, (2, cfg.seq), generator=torch.Generator().manual_seed(0))
+    with torch.no_grad():
+        logits = net(idx)
+        for t in (1, cfg.seq // 3, cfg.seq // 2, cfg.seq - 1):
+            changed = idx.clone()
+            changed[:, t] = (idx[:, t] + 1) % cfg.vocab
+            torch.testing.assert_close(net(changed)[:, :t], logits[:, :t], rtol=0, atol=1e-12, msg=f"t={t}")
 
 
 @pytest.mark.parametrize("arch", ["llama", "deepseek"])
