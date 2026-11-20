@@ -2302,6 +2302,12 @@ class RowLog:
                  if (kept := [record for record in records if record.ctx.rows is rows])}
         self.builds[id(rows)] = (rows, sources, calls, dict(built.pieces))
 
+    def extended(self, rows: list, base: list) -> None:
+        """``rows``: a kept build's ``base`` rows, then rows no rule emitted (`_solve_rows`' exchange midpoints)."""
+        if id(base) in self.builds:
+            _, sources, calls, pieces = self.builds[id(base)]
+            self.builds[id(rows)] = (rows, sources + [(None, "", None)] * (len(rows) - len(base)), calls, pieces)
+
 
 class AxisSolve(NamedTuple):
     """One `_solve_axis` call: its inputs and solution (`solve_log`)."""
@@ -4985,7 +4991,10 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         """Solved again with ``extra`` rows: the solves before are superseded."""
         nonlocal rows, values
         since.keep((lambda c: False, lambda r: False))
-        rows = [*rows, *extra]
+        extended = [*rows, *extra]
+        if (log := _row_log.get()) is not None:
+            log.extended(extended, rows)
+        rows = extended
         order[:] = ordered
         values = {v: {} for v in order}
         attained.clear()
