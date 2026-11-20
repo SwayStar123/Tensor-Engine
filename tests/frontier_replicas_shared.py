@@ -236,6 +236,16 @@ def router_reads(graph):
     return reads
 
 
+_DEPTH_RAY, _DEPTH_SCALE = "depth=1", "L^-1"
+
+
+def depth_read_norms(graph):
+    """(norm, the depth-stack read it normalises) in graph order: AttnRes's norms after its reads read the read's L^-1,
+    degenerate along depth (todo O7b)."""
+    return [(op.output.name, op.inputs[0].name) for op in graph.ops
+            if op.kind == "norm" and op.inputs[0].producer is not None and op.inputs[0].producer.kind == "depth_read"]
+
+
 def known_issues(graph, model, optimizer):
     """`KNOWN_ISSUES` of a case, generated from the replica's graph."""
     if (model, optimizer) not in ROUTER_DEGENERATE:
@@ -272,6 +282,9 @@ def define_tests(namespace):
         known = known_issues(t.graph, model, optimizer)
         if (model, optimizer) in ROUTER_DEGENERATE:
             assert len(known) == sum(op.kind == "route" for op in t.graph.ops) > 0
+        order = {op.output.name: i for i, op in enumerate(t.graph.ops)}
+        known = sorted(known + [("norm", op, read, _DEPTH_RAY, _DEPTH_SCALE) for op, read in depth_read_norms(t.graph)],
+                       key=lambda row: order[row[1]])
         vanishing = sorted((read.op, read.tensor, ray_label(ray)) for read, ray in d.regimes().items()
                            if isinstance(ray, dict))
         assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
@@ -280,16 +293,16 @@ def define_tests(namespace):
         assert len(refused) == len(routers) and all(name in i.params for i, name in zip(refused, routers))
         unresolved = [i for i in d.unresolved if i not in refused]
         projections = mhc_projections(t.graph)
-        assert unresolved[:len(known)] == [_issue(*row) for row in known]
-        # the MoE replicas: their experts' grown maps uncertified (unresolved), their routers' crossed inits held
-        # (`NotMaximal`), on the replica's own uses, after the route refusals and degenerate reads
+        # the MoE replicas: their experts' grown maps uncertified (unresolved) before the degenerate reads, their
+        # routers' crossed inits held (`NotMaximal`) after them, on the replica's own uses
         expected = [Issue(pattern, use) for pattern, use in MOE_ISSUES.get(f"{model}/{optimizer}", ())
                     if use in d.graph.params]
         grown = [issue for issue in expected if issue.pattern is GROWN_MAP_ISSUE]
-        assert unresolved[len(known):len(known) + len(grown)] == grown
+        degenerate = [_issue(*row) for row in known]
+        assert unresolved[:len(grown) + len(degenerate)] == [*grown, *degenerate]
         if expected:
-            assert d.issues == [*refused, *(_issue(*row) for row in known), *expected]
-        row_coupled = unresolved[len(known) + len(grown):]
+            assert d.issues == [*refused, *grown, *degenerate, *expected[len(grown):]]
+        row_coupled = unresolved[len(grown) + len(degenerate):]
         if (model, optimizer) in COARSENED_SHARES:
             assert d.capped_shares == {} and d.under_read == {}
             shares = d.assumptions.propagation
