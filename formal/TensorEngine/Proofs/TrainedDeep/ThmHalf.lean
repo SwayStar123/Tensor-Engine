@@ -269,8 +269,8 @@ theorem stream_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ �
         by_cases hω : ω ∈ E N
         · simp only [Set.indicator_of_mem hω]; exact (hdb ω hω l hl').1
         · simp only [Set.indicator_of_notMem hω, mul_zero]; exact le_rfl
-      have hdb2 := step2.trans (add_le_add_right (mul_le_mul_of_nonneg_left
-        (mul_le_mul_of_nonneg_left step3 (nkk N)) hκ) (R N))
+      have hdb2 := step2.trans (add_le_add (mul_le_mul_of_nonneg_left
+        (mul_le_mul_of_nonneg_left step3 (nkk N)) hκ) (le_refl (R N)))
       calc _ ≤ _ := step1
         _ ≤ A1 N + 8 * kk N * (κ * (GP N * ∑ l ∈ range j,
               ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω l)) ω))

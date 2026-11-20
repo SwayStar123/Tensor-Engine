@@ -342,10 +342,10 @@ theorem prefix_bound (p : AddGroupSeminorm X) (F : ℕ → X → X) (r : ℕ) {K
     let z : X := flow F a (2 ^ s) x
     have hend : a + 2 ^ s ≤ 2 ^ r := by
       simpa only [a, add_mul, one_mul] using hsk
-    have hx : p x ≤ Yb := hY a (by omega)
+    have hx : p x ≤ Yb := hY a (le_trans (Nat.le_add_right _ _) hend)
     have hpx : 0 ≤ p x := apply_nonneg p x
     have hsize : (1 + p x) ^ (1 / 16 : ℝ) ≤ A :=
-      Real.rpow_le_rpow (by positivity) (add_le_add_left hx 1) (by norm_num)
+      Real.rpow_le_rpow (by positivity) (by linarith) (by norm_num)
     have hs := hl_pos r s
     have hdisp : p (z - x) ≤ K * hl r s ^ (3 / 8 : ℝ) * A :=
       (hF s k hsk x x).1.trans (mul_le_mul_of_nonneg_left hsize (by positivity))
@@ -367,7 +367,7 @@ theorem prefix_bound (p : AddGroupSeminorm X) (F : ℕ → X → X) (r : ℕ) {K
     rcases hcases with rfl | rfl
     · simpa only [zero_mul, sub_self, map_zero] using hw r
     · simpa only [one_mul, zero_mul, zero_add] using
-        hpiece r 0 (by simp only [zero_add, one_mul])
+        hpiece r 0 (le_of_eq (one_mul _))
   have hstep (s : ℕ) (hs : s < r) (ih : Q (s + 1)) : Q s := by
     intro k hk
     let m : ℕ := k / 2
@@ -475,6 +475,7 @@ private theorem sewing_constant_bounds :
   · rw [cTh, hSplit]
     exact (div_le_iff₀ hThDen).2 (by linarith only [hRoot])
 
+set_option maxHeartbeats 1000000 in
 /-- **The final absorption**: Y ≤ |y_0| + cBe K (1 + Y)^(1/16) + cGa (2 H + (2 cTh K (2 + K)^(1/16) (1 + Y)^(1/16))^4)
     gives Y ≤ sewC (1 + K + H + |y_0|)^6. -/
 theorem final_poly {Y K H y0 : ℝ} (hY : 0 ≤ Y) (hK : 0 ≤ K) (hH : 0 ≤ H) (hy0 : 0 ≤ y0)
@@ -591,9 +592,12 @@ theorem final_poly {Y K H y0 : ℝ} (hY : 0 ≤ Y) (hK : 0 ≤ K) (hH : 0 ≤ H)
         calc
           _ ≤ (14000000 : ℝ) ^ 4 * A ^ 16 * (2 * A ^ 2) :=
             mul_le_mul_of_nonneg_left hWidth (by positivity)
-          _ = _ := by ring
+          _ = _ := by
+            generalize (14000000 : ℝ) ^ 4 = c
+            ring
       _ ≤ sewC ^ 3 * A ^ 18 :=
-        mul_le_mul_of_nonneg_right (by norm_num [sewC]) (pow_nonneg hA0 18)
+        mul_le_mul_of_nonneg_right (show (14000000 : ℝ) ^ 4 * 2 ≤ sewC ^ 3 by unfold sewC; norm_num)
+          (pow_nonneg hA0 18)
       _ = (sewC * A ^ 6) ^ 3 := by rw [mul_pow, ← pow_mul A 6 3]
   change Y ≤ sewC * A ^ 6
   calc
@@ -643,7 +647,7 @@ theorem sewing (p : AddGroupSeminorm X) (F : ℕ → X → X) (r : ℕ) {K H : �
     have e : 2 ^ r = 2 ^ (r - s) * 2 ^ s := by rw [← pow_add, Nat.sub_add_cancel (Nat.le_of_lt_succ hs)]
     rw [e]
     exact Nat.mul_le_mul_right _ hk
-  have hI : I.Nonempty := ⟨⟨0, 0⟩, hmemI 0 0 (by simp)⟩
+  have hI : I.Nonempty := ⟨⟨0, 0⟩, hmemI 0 0 (by simpa using Nat.one_le_two_pow)⟩
   set g : (Σ _ : ℕ, ℕ) → ℝ := fun q => p (err F y (q.2 * 2 ^ q.1) (2 ^ q.1)) / hl r q.1 ^ (7 / 8 : ℝ) with hgdef
   set M : ℝ := I.sup' hI g with hMdef
   have hpos : ∀ s, 0 < hl r s ^ (7 / 8 : ℝ) := fun s => Real.rpow_pos_of_pos (hl_pos r s) _
@@ -652,12 +656,13 @@ theorem sewing (p : AddGroupSeminorm X) (F : ℕ → X → X) (r : ℕ) {K H : �
     have h := Finset.le_sup' g (hmemI s k hsk)
     rwa [hgdef, div_le_iff₀ (hpos s)] at h
   have hM0 : 0 ≤ M :=
-    (div_nonneg (apply_nonneg p _) (hpos 0).le).trans (Finset.le_sup' g (hmemI 0 0 (by simp)))
+    (div_nonneg (apply_nonneg p _) (hpos 0).le).trans (Finset.le_sup' g (hmemI 0 0 (by simpa using Nat.one_le_two_pow)))
   have hleaf : ∀ l < 2 ^ r, p (err F y l 1) ≤ H / 2 ^ r := by
     intro l hl
     have e : err F y l 1 = e l := by
       show y (l + 1) - F (l + 0) (y l) = e l
-      rw [Nat.add_zero, hy l hl, add_sub_cancel_left]
+      rw [hy l hl]
+      exact add_sub_cancel_left _ _
     rw [e]; exact he l hl
   -- every dyadic error is at most (H + cTh Λ M^(3/4)) h^(7/8)
   set Λ : ℝ := K * (2 + K) ^ (1 / 16 : ℝ) * (1 + Y) ^ (1 / 16 : ℝ) with hΛdef
