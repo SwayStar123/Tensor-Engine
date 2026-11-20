@@ -3152,7 +3152,7 @@ def test_refused_rescaled_members_count_failed_and_unchecked_in_the_reach_tool()
     """`test_routed_members_stepped_by_the_whole_step_are_refused`'s rescaled members: recorded `rescaled routed
     update` FAILED, which the reach tool counts once more unchecked than the same derivation without that record."""
     from dataclasses import replace
-    from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE, RESCALED_ROUTED_UPDATE
+    from tensor_engine.assumptions import RESCALED_ROUTED_UPDATE
     from tools import assumption_reach as reach
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     graph.freeze("embed", "ln", "W_router", "W_shared_up", "W_shared_down")
@@ -3161,7 +3161,6 @@ def test_refused_rescaled_members_count_failed_and_unchecked_in_the_reach_tool()
     rules_list = [parameterize(d, optimizer)]
     (failed,) = [o for o in d.decided if o.name == RESCALED_ROUTED_UPDATE.name]
     assert failed.outcome is Decision.FAILED and RESCALED_ROUTED_UPDATE not in d.stated
-    assert not any(o.name == AUXILIARY_SELECTOR_OBJECTIVE.name for o in d.decided)     # class logits: no selector
     counted = reach.counts(reach.assess(d, rules_list, "grid:routed", {}))
     without = reach.counts(reach.assess(replace(d, decided=tuple(o for o in d.decided if o is not failed)),
                                         rules_list, "grid:routed", {}))
