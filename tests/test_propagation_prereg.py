@@ -246,6 +246,17 @@ def test_every_change_from_the_preregistered_default_is_explained(key):
         assert (_at(old, path), _at(new, path)) == (expected_old, expected_new), (key, path, reason)
 
 
+@pytest.mark.parametrize("optimizer", ["adam", "muon"])
+def test_attnres_takes_its_pre_norm_twins_rules(optimizer):
+    """A depth stack is a residual stream read over n (findings 2026-11-19): every parameter Kimi K3's AttnRes replica
+    shares with its plain residual twin has the twin's frozen init and lr, its block writers' L^-1 included."""
+    stacked, residual = (DERIVED[f"{model}/{optimizer}"]["engine"]["params"]
+                         for model in ("kimi_k3", "kimi_k3_residual"))
+    names = stacked.keys() & residual.keys()
+    assert residual["blocks.0.layers.0.mixer.o_proj.weight"][1].startswith("L^-1 ")
+    assert names and {name: stacked[name] for name in names} == {name: residual[name] for name in names}
+
+
 @pytest.mark.parametrize("key", [k for k in sorted(DERIVED) if k.split("/")[0] in (
     "mlp_readout", "mlp_tanh_readout", "transformer_unembed", "transformer_head_dim_unembed")])
 def test_readouts_keep_the_spectral_reading(key):
