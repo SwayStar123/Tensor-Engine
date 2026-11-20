@@ -14,8 +14,8 @@ from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, two_heads
 from tensor_engine.onset import _step_order, orders, untrained
-from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RATIO_READ, UPPER_BOUND_READS,
-                                      WHOLE_CHANGE_READ, capped_share)
+from tensor_engine.provenance import (BOUND_READ, CLIP_READ, GROWN_WHOLE_READ, PRE_FIXED_READ, RATIO_READ,
+                                      UPPER_BOUND_READS, WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_graph
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
@@ -341,6 +341,7 @@ BOUNDED_READS = {
     "unsettled: whole change": (_parts(lambda p: replace(p, settled=False)), WHOLE_CHANGE_READ),
     "a jumping fixed point: bounded": (_parts(lambda p: replace(p, bounded=("s: a jump",))), BOUND_READ),
     "a ratio past the cap": (_parts(lambda p: replace(p, truncated=("a ratio within 1 monomials",))), RATIO_READ),
+    "a whole read W0-only": (_parts(lambda p: replace(p, grown_dropped=("x",))), GROWN_WHOLE_READ),
     "a built part above its change": (_parts(lambda p: replace(p, built=p.change + HALF)), CLIP_READ),
     "shares that never settle": (_never_settling, PRE_FIXED_READ),
 }
