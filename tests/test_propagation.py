@@ -1154,6 +1154,18 @@ def test_a_built_sweep_past_its_search_budget_is_read_at_the_bound(monkeypatch):
     assert all(provenance.capped_share(d.graph, use, why) in d.joint_optimality_unchecked for use in d.capped_shares)
 
 
+def test_a_share_over_the_w0_only_whole_is_a_noted_upper_bound():
+    """`hourglass` under Adam: the trained gradient's grown part leads the whole at merge's upstream updates, so merge's
+    share read over the W0-only whole is an upper bound (exact only where that grown part is not attained): a
+    `Checked.BOUNDED` note owned by `share_owners`."""
+    d = derive_for(M.hourglass(), ADAM)
+    (merge,) = [p for p in built_parts(d) if p.use == "merge"]
+    assert merge.grown_dropped
+    (note,) = [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of merge: the trained")]
+    assert note.kind is Checked.BOUNDED and note.reason.endswith(provenance.GROWN_WHOLE_READ)
+    assert note.owners == provenance.share_owners(d.graph, "merge")
+
+
 def test_a_w0_only_whole_past_the_scale_cap_reads_every_use_at_the_bound(monkeypatch):
     """Where the shares' W0-only whole (`built_parts`' backward at grown-free scales) outgrows the scale cap, no use has
     a whole to read its share over: each is recorded capped and read as the whole change built, never silently."""
@@ -1161,7 +1173,7 @@ def test_a_w0_only_whole_past_the_scale_cap_reads_every_use_at_the_bound(monkeyp
     backward = solve._backward
 
     def refused(graph, acts, scales, *args):
-        if sys._getframe(1).f_code.co_name == "built_parts" and all(s.grown is None for s in scales.values()):
+        if sys._getframe(1).f_locals.get("init") is scales:        # `built_parts`' W0-only backward
             raise ScaleTooComplex("the test's cap")
         return backward(graph, acts, scales, *args)
 
