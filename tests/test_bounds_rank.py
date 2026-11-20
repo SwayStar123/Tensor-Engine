@@ -8,7 +8,7 @@ from tensor_engine import ADAM, derive_for
 from tensor_engine.assumptions import ExactRank
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.bounds import LOWER, UPPER, bounds, rank_one_lifts
-from tensor_engine.calculus import FULL_RANK_GRADIENT, SHAMPOO2, MUON, Chain, Grafted, Identity, Orthogonal, Sphere
+from tensor_engine.calculus import SHAMPOO2, MUON, Chain, Grafted, Identity, Orthogonal, Sphere
 from tensor_engine.exponents import ONE, Mono, mono_min
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp
@@ -151,39 +151,12 @@ def test_polar_entry_scale_cancels_the_rank_action_gain(optimizer):
     assert rank_one_lifts(resolved, "width", optimizer) == {}
 
 
-@pytest.fixture(scope="module")
-def full_rank_post_moment():
-    """Declared at the measurement (512 fixed uses) the rank is fixed in the limit, which an entrywise post-moment
-    refuses; undeclared, its full rank is stated (and executed below the 512 / 64 = 8x crossover)."""
-    optimizer = Chain(PostSecondMoment(Orthogonal(), block="entry"))
-    graph = dense_tanh_mlp()
-    base = {"in": 64, "hidden": 64, "out": 64}
-    batch = 512
+def test_an_entrywise_post_moment_is_refused_at_a_fixed_measured_count():
+    """Declared at the measurement (512 fixed uses above the fans' 64), the rank is the fixed count in the limit, below
+    the full rank an entrywise post-moment needs: refused, not measured below its 8x crossover."""
+    measured = at_measurement(dense_tanh_mlp(), {"in": 64, "hidden": 64, "out": 64}, {}, batch=512, seq=1)
     with pytest.raises(DerivationError, match="entrywise division of a flat update below full rank"):
-        derive_for(at_measurement(graph, base, {}, batch=batch, seq=1), optimizer, init_independent_of=("depth",))
-    d = derive_for(graph, optimizer, init_independent_of=("depth",))
-    return graph, optimizer, base, batch, d
-
-
-@pytest.mark.parametrize("path", ["measure", "conformance"])
-def test_full_rank_post_moment_needs_no_rank_one_control(path, full_rank_post_moment):
-    from tensor_engine.validate import conformance, expected_quantities, measure, measured
-
-    graph, optimizer, base, batch, d = full_rank_post_moment
-    assert FULL_RANK_GRADIENT in d.stated
-    assert rank_one_lifts(d, "width", optimizer) == {}
-    assert bounds(d, d, "width", optimizer) == bounds(d, d, "width", None)
-    options = dict(batch=batch, seq=1, seeds=2, derivation=d)
-    if path == "measure":
-        _, _, data, executed = measure(graph, optimizer, "width", (1, 2, 4), base, {}, **options)
-        assert executed.first_step is optimizer
-        for values in data.values():
-            assert set(values) == expected_quantities(graph)
-            assert all(np.isfinite(samples).all() for samples in values.values())
-    else:
-        checks = conformance(graph, optimizer, "width", (1, 2, 4), base, {}, **options)
-        assert measured(checks) == expected_quantities(graph)
-        assert all(np.isfinite(c.measured) for c in checks)
+        derive_for(measured, Chain(PostSecondMoment(Orthogonal(), block="entry")), init_independent_of=("depth",))
 
 
 @pytest.mark.parametrize("nested", [False, True])
@@ -709,8 +682,9 @@ def test_a_tied_parameter_counts_every_layer_it_runs_in():
     """A looped transformer (24 tied layers, 512 tokens per step, width 1024): the shared W's gradient sums L T outer
     products, so its rank is min(L T, n) on every ray, 1024 (the fan) at the base. Along width the fixed L T is the
     limit's, past where the fan meets it at 24 x 512 / 1024 = 12x; below that the full-rank regime the executed step
-    shows. Counting one layer (T = 512, below the fan) reads no crossover: the full-rank regime at these widths goes
-    unreported, and along depth the rank would not grow with the layers (Muon's and Shampoo's entries)."""
+    shows. Counting one layer (T = 512, below the fan) reads no crossover, so the full-rank regime at these widths goes
+    unreported, and on the joint ray its rank would not grow. Muon's and Shampoo's entries are those of a declared cap
+    L (counted rank min(L, n)) on undeclared counts."""
     from dataclasses import replace
     from tensor_engine.calculus import read_rank
 
@@ -726,22 +700,22 @@ def test_a_tied_parameter_counts_every_layer_it_runs_in():
     assert read_rank(one_layer, AUTO_MUON.transform).crossings == ()
     w = g.params["W"]
     for optimizer in (AUTO_MUON, SHAMPOO2):
-        def read(at):
-            return optimizer.transform_for(w, at).entry(ONE, at.read_fan_in, at.fan_out)
+        def read(at, opt=optimizer):
+            return opt.transform_for(w, at).entry(ONE, at.read_fan_in, at.fan_out)
         counted, single = read(geometry), read(one_layer)
+        assert counted == read(replace(geometry, base_uses=None), optimizer.with_settings(rank=layers))
         assert counted.get("width") == single.get("width") and counted.get("depth") == single.get("depth")
         assert counted.at({"width": Fraction(1), "depth": Fraction(1)}) != single.at({"width": Fraction(1),
                                                                                      "depth": Fraction(1)})
 
 
-@pytest.mark.parametrize("layers, tokens, width", [(4, 128, 512), (2, 4, 64)],
+@pytest.mark.parametrize("layers, tokens, width", [(2, 32, 64), (2, 4, 64)],
                          ids=["layers-meet-the-base-width", "layers-below-widths"])
 def test_a_tied_parameters_measured_change_matches_its_limit_rank(layers, tokens, width):
-    """Executed through `measure` (W trained alone, 1-4x the base width). L T = 512 meets the base width 512, L T = 8
-    is below 64: both read the fixed rank the layers' count makes in the limit (entry n^-1 along width), measured at or
-    past its crossover, and the measured change of W's output matches the engine's exponent. Negative control: where
-    L T reaches the base width, W stepped with the full-rank lr the trace widths alone read (entry n^-1/2: the lr
-    n^1/2 smaller) moves that change's slope by -1/2, and the check fails."""
+    """Executed through `measure` (W trained alone, 1-4x the base width 64). L T = 64 meets it, L T = 8 is below it:
+    both read the fixed rank the layers' count makes in the limit (entry n^-1 along width), measured at or past its
+    crossover, and the measured change of W's output matches the engine's exponent. Negative control: W stepped with
+    the full-rank lr (entry n^-1/2: the lr n^1/2 smaller) moves that change's slope by -1/2, and the check fails."""
     from dataclasses import replace
     from tensor_engine.validate import compare, measure
 
@@ -766,8 +740,6 @@ def test_a_tied_parameters_measured_change_matches_its_limit_rank(layers, tokens
         return check.error
 
     assert abs(delta_error()) < 0.15
-    if layers * tokens < width:
-        return                                      # L T below the widths: the trace widths read the fixed rank too
     shift = (entry_at(r.geometry) - full).get("width")       # the full-rank reading's lr over the derived one
 
     def full_rank_lr(rules):

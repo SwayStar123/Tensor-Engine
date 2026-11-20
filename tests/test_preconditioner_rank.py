@@ -23,8 +23,7 @@ from tensor_engine import Graph, Mono, derive_for, format_table, parameterize, t
 from tensor_engine.errors import DerivationError
 from tensor_engine.assumptions import ExactRank, Structure
 from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FULL_RANK_GRADIENT, LAG_LIFT,
-                                    RANK_ONE_GRADIENT, RANK_READING, SHAMPOO, SHAMPOO2, SOAP, Chain, counted_rank,
-                                    read_rank)
+                                    RANK_ONE_GRADIENT, RANK_READING, SHAMPOO, SHAMPOO2, SOAP, Chain, read_rank)
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
@@ -76,22 +75,6 @@ def _crossovers_follow_the_reading(d, graph, transform):
             (c.axis, c.holds) for c in expected if c.regime == "past step one"}, w
 
 
-def _same_where_expressible(graph, rules, explicit, transform):
-    """The rules equal ``explicit``'s for every matrix whose reading a cap expresses ("full", "one", or a read rank no
-    fan's exponent is below); each other's transform counts the read rank itself."""
-    geometry = param_geometry(graph)
-    readings = {w: read_rank(geometry[w], transform) for w, p in graph.params.items() if p.is_matrix}
-    exact = {w for w, r in readings.items()
-             if isinstance(r.rank, ExactRank) and counted_rank(r.rank.r, geometry[w].read_fan_in, geometry[w].fan_out)
-             != r.rank.r}
-    assert format_table({w: r for w, r in rules.items() if w not in exact}) == format_table(
-        {w: r for w, r in explicit.items() if w not in exact})
-    for w in exact:
-        resolved = transform.resolved(geometry[w])
-        assert counted_rank(resolved.cap, geometry[w].read_fan_in, geometry[w].fan_out) == readings[w].rank.r, w
-    return exact
-
-
 # ----- the derivation -------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("name", PRESETS)
@@ -114,17 +97,15 @@ def test_fixed_uses_above_the_fans_hold_their_fixed_rank_past_the_crossover(name
 
 @pytest.mark.parametrize("name", PRESETS)
 def test_uses_below_the_fans_read_the_use_count(name):
-    """R = 4 width^(1/2), below the fans at the base and in the limit: R exactly (the fixed vocabulary V = 1024 where a
-    matrix reads its tokens position-wise, W_q0, below R in the limit), equal to an explicit ``rank=R``, nothing
-    stated about a full or rank-one gradient at the hidden matrices, and the reading's crossovers."""
+    """R = 4 width^(1/2), below the fans at the base and in the limit: R exactly, a hidden matrix's rules those of an
+    explicit ``rank=R`` on undeclared counts (the fixed vocabulary V = 1024's where a matrix reads its tokens
+    position-wise, W_q0: V is below R in the limit), nothing stated about a full or rank-one gradient at the hidden
+    matrices, and the reading's crossovers."""
     rho = Mono.of(width=F(1, 2))
     preset, graph = PRESETS[name], lambda: _counted(4, rho)
     d, rules = _derived(graph(), _ranked(preset, "auto"))
-    _, explicit = _derived(graph(), _ranked(preset, rho))
-    _, full = _derived(_counted(None, rho), _ranked(preset, WIDE))
-    _, one = _derived(_counted(None, rho), _ranked(preset, "one"))      # declared, the counts refuse "one"
-    _, fixed = _derived(_counted(None, rho), _ranked(preset, ExactRank(ONE)))
-    assert not _same_where_expressible(graph(), rules, explicit, _ranked(preset, "auto").transform)
+    explicit, full, one, fixed = (_derived(_counted(None, rho), _ranked(preset, rank))[1]
+                                  for rank in (rho, WIDE, "one", ExactRank(ONE)))
     assert not {FULL_RANK_GRADIENT, RANK_ONE_GRADIENT} & {s for w in HIDDEN for s in d.param_stated[w]}
     assert RANK_READING in d.stated
     geometry = param_geometry(graph())
@@ -133,9 +114,8 @@ def test_uses_below_the_fans_read_the_use_count(name):
         capped = geometry[w].input_set is not None
         assert read_rank(geometry[w], SHAMPOO.transform).rank == (ExactRank(ONE) if capped else ExactRank(rho))
         assert d.params[w].structure is Structure.FLAT
-        if capped:
-            assert rules[w].eps == fixed[w].eps
-        else:
+        assert format_table({w: rules[w]}) == format_table({w: (fixed if capped else explicit)[w]}), w
+        if not capped:
             assert rules[w].eps != full[w].eps and rules[w].eps != one[w].eps
 
 
@@ -281,11 +261,14 @@ SCALES = {"shampoo": lambda state: torch.linalg.eigvalsh(state["L"] / (1 - BETAS
 
 
 def _executed_scale(name, transform, G):
-    """The typical nonzero such value: the median over the gradient's numerical rank."""
+    """The nonzero such values' scale eps is sized from: their mean over the gradient's numerical rank (Shampoo's
+    trace / rank). A median also tests the flat-spectrum premise, which at T = 64 is pre-asymptotic over these widths:
+    Shampoo's median rises with local slopes 0.53, 0.21, 0.16, 0.06 over widths 128-2048 while the mean and the top
+    value stay within 0.04 and 0.19 of flat (12 seeds)."""
     state = {}
     transform.execute(G, state, 1, BETAS, 1e-30)
     rank = int(torch.linalg.matrix_rank(G))
-    return SCALES[name](state).sort(descending=True).values[:rank].median().item()
+    return SCALES[name](state).sort(descending=True).values[:rank].mean().item()
 
 
 def _slopes(name, optimizer, graph, d, rules, batch, seq, widths, param="W_up1"):

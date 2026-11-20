@@ -6360,8 +6360,8 @@ def test_frozen_zero_functional_linear_bias_does_not_detach_weight():
     trace(Linear, lambda _m: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"})
 
 
-# 2 x 3 + 2 x 3 uses at the base growing along the ray, the fan-in along width: the fixed vocab is the limit's rank
-# ("full"), at a vocab 7 below the base uses and a vocab 32 above them
+# 2 x 3 + 2 x 3 uses at the base growing along the ray, which fixes the fans (the vocab, the base width): the smaller
+# fixed fan is the limit's rank ("full"), at a vocab 7 below the base uses and a vocab 32 above them
 @pytest.mark.parametrize(("vocab", "widths"), [(7, (4, 8)), (32, (16, 32))])
 @pytest.mark.parametrize("embedding_first", [False, True])
 def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embedding_first, vocab, widths):

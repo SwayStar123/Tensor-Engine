@@ -51,7 +51,7 @@ from .claims import (ADAM_DAMPING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
-from .exponents import ONE, Mono, Scale, is_mono, mono_min
+from .exponents import ONE, Mono, Scale, is_mono, mono_min, ray_label, witness
 from .grades import Expression, Formed, Grade, Homogeneity, Norm, State
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .linear_filter import Filter
@@ -101,7 +101,7 @@ class Optimizer:
 
     def with_settings(self, moving: bool = False, **settings) -> Optimizer:
         """This optimizer with ``settings`` reaching every transform it runs (`calculus.with_settings`): e.g. a preset
-        with ``rank="auto"``, its rank read at the declared base counts (a conformance measurement's) instead of its
+        with ``rank="auto"``, its rank read off the declared counts (a conformance measurement's) instead of its
         default "full". A transform without such a field (no ``rank``: Adam) is left as it is."""
         raise NotImplementedError
 
@@ -1619,11 +1619,11 @@ RANK_READING = Stated(
     "the rank only if the terms' inputs and backward signals span r directions. r is the min of the terms' scales on "
     "every ray (`ExactRank`, an envelope where different terms are the smallest along different axes); along each "
     "axis alone its exponent is that of the term smallest in the limit (equal exponents: the smaller at the base, R "
-    "first). A fixed count below a growing one is the fixed count at every trace size. Below a crossover "
-    "(`Derivation.crossovers`) a term of larger exponent is still the smaller: the derived exponents hold above it, "
-    "and finite sizes below it follow that term's regime; a shrinking R (a routed share) holds until it falls below "
-    "one term per step (`ROUTED_SELECTION`). Read at step one (one lag); past it the momentum history lifts R "
-    "(`LAG_LIFT`).", gradient_rank=True)
+    "first): a fixed count is r in the limit even where a growing fan is below it at the trace sizes. Below a "
+    "crossover (`Derivation.crossovers`) a term of larger exponent is still the smaller: the derived exponents hold "
+    "above it, and finite sizes below it follow that term's regime; a shrinking R (a routed share) holds until it "
+    "falls below one term per step (`ROUTED_SELECTION`). Read at step one (one lag); past it the momentum history "
+    "lifts R (`LAG_LIFT`).", gradient_rank=True)
 
 LAG_LIFT = Stated(
     "lag lift",
@@ -1818,15 +1818,17 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
 def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReading:
     """The gradient's rank r = min(R, b_in, b_out) in the limit (`RANK_READING`): R the use count and the distinct-input
     cap, b_in / b_out the read fans; ``lifted_by``: the transform whose `lag_response` lifts R past step one
-    (`LAG_LIFT`). r is the terms' min on every ray: "full" if a fan is r along every axis alone (`_limit`), "one" if
-    r is fixed at one and the lag lift cannot raise it, else an `ExactRank` of it. Along each axis it holds above the
-    last meeting with a term of larger exponent smaller at the base (`_crossings`)."""
+    (`LAG_LIFT`). r is the terms' min on every ray: "full" if it is the fans' min there and a fan is r along every
+    axis alone (`_limit`), "one" if r is fixed at one and the lag lift cannot raise it, else an `ExactRank` of it.
+    Along each axis it holds above the last meeting with a term of larger exponent smaller at the base
+    (`_crossings`)."""
     terms, premises = _rank_terms(geometry)
     axes = sorted({axis for count in terms for axis in count.size.axes})
     limits = tuple((axis, _limit(terms, axis)) for axis in axes)
     ends = [term for _, term in limits] or [_limit(terms, None)]
     size = mono_min(count.size for count in terms)
-    fan = all(term.input in ("fan_in", "fan_out") for term in ends)
+    fan = size == geometry.read_fan_in.min(geometry.fan_out) and all(term.input in ("fan_in", "fan_out")
+                                                                       for term in ends)
     rank: str | ExactRank = "full" if fan else ExactRank.reading(size)
     if not fan and size == ONE and all(term.base == 1 for term in ends):
         if lifted_by is None or ((bounds := lag_bounds(lifted_by, 1)) is not None and math.isclose(bounds[1], 1)):
@@ -1862,9 +1864,9 @@ def _rank_terms(geometry: ParamGeometry) -> tuple[list[BaseCount], tuple[Stated,
 def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
     """`FULL_RANK_GRADIENT` checked against the distinct-input cap V, a fact of the model, where the uses per step are
     not declared (where they are the rank is read, `counts_declared`): refused where V is below both fans in the limit
-    along an axis (or at the base, with no axis); else r = min(fans) holds along each axis above where V last meets the
-    fan that is smaller there (`_crossings`; past step one a drifting V only rises). None without V or a base: the
-    premise is then only stated."""
+    along an axis or a ray (or at the base, with no axis); else r = min(fans) holds along each axis above where V last
+    meets the fan that is smaller there (`_crossings`; past step one a drifting V only rises). None without V or a
+    base: the premise is then only stated."""
     fans = (BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in),
             BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out))
     if geometry.input_set is None or None in (geometry.input_set[1], *(fan.base for fan in fans)):
@@ -1883,13 +1885,17 @@ def full_rank_reading(geometry: ParamGeometry) -> RankReading | None:
                                   f"exponents {cap.size}) cap the gradient's rank below both fans {along}; give "
                                   "rank='auto' (read off the graph) or the rank")
     r = geometry.read_fan_in.min(geometry.fan_out)
+    if (ray := witness(r, cap.size)) is not None:
+        raise DerivationError(f"rank 'full' ({FULL_RANK_GRADIENT.name}): the {cap.what} (exponents {cap.size}) cap "
+                              f"the gradient's rank below both fans in the limit on the ray {ray_label(ray)}; give "
+                              "rank='auto' (read off the graph) or the rank")
     limits = tuple((axis, _limit(fans, axis)) for axis in axes)
     crossings = tuple(c for axis, fan in limits for c in _crossings(axis, fan, terms))
     return RankReading("full", r, min(count.base for count in terms), limits, crossings, (FULL_RANK_GRADIENT,), None,
                        terms, tuple((axis, r.get(axis)) for axis in axes), geometry.input_drifts)
 
 
-def _cap_size(cap: Mono | ExactRank) -> Mono:
+def _cap_size(cap: Mono | ExactRank) -> Scale:
     return cap.r if isinstance(cap, ExactRank) else cap
 
 
@@ -1919,8 +1925,8 @@ def check_rank_one(transform: Transform, geometry: ParamGeometry, first_step: bo
     checked against this graph's counts."""
     if RANK_ONE_GRADIENT not in transform.assumes or not counts_declared(geometry):
         return
-    base = min(count.base for count in _rank_terms(geometry)[0])
     reading = None if first_step else read_rank(geometry, transform)
+    base = min(count.base for count in _rank_terms(geometry)[0]) if reading is None else reading.base
     ends = () if reading is None else {term for _, term in reading.limits}
     if base > 1 or not (reading is None or (reading.size.le(ONE) and all(term.base == 1 for term in ends))):
         where = "" if reading is None else " and, in the limit, " + ", ".join(
@@ -1999,13 +2005,14 @@ def _crossings(axis: str, last: BaseCount, terms) -> list[RankCrossing]:
     derived = last.size.get(axis)
     meets = [(_meeting(c, last, axis), c) for c in terms if c.size.get(axis) > derived and c.base < last.base]
     out = []
-    if meets:
-        ratio, before = max(meets, key=lambda m: (m[0], -m[1].size.get(axis)))
+    if meets:       # of terms meeting it together, the one of larger exponent is the smaller just before
+        ratio, before = max(meets, key=lambda m: (m[0], m[1].size.get(axis)))
         out.append(RankCrossing(axis, "above", derived, before.size.get(axis), ratio, (before, last)))
     if derived < 0:
         end = _meeting(last, _ONE_TERM, axis)
         if out and end <= out[0].ratio:
-            return [RankCrossing(axis, "below", derived, out[0].other, 1.0, out[0].counts)]
+            first = min(terms, key=lambda c: (c.base, c.size.get(axis)))       # r's term at the base
+            return [RankCrossing(axis, "below", derived, first.size.get(axis), 1.0, (first, last))]
         out.append(RankCrossing(axis, "below", derived, Fraction(0), end, (last, _ONE_TERM)))
     return out
 
@@ -2018,7 +2025,7 @@ def _rank_cap(rank) -> Mono | ExactRank | None:
     return None if rank == "full" else ONE if rank == "one" else rank
 
 
-def counted_rank(cap: Mono | ExactRank | None, b_in: Mono, b_out: Mono) -> Mono:
+def counted_rank(cap: Mono | ExactRank | None, b_in: Mono, b_out: Mono) -> Scale:
     """r = min(R, b_in, b_out) as an exponent (``cap``: R; None: R >= every fan); an `ExactRank` is r itself."""
     if isinstance(cap, ExactRank):
         return cap.r
@@ -2321,7 +2328,7 @@ class Orthogonal(Transform):
         d) leave it to sizes the engine does not read: False. The linear branch's singular values are a^K r^-1/2: False."""
         resolved, fo = self.resolved(geometry), geometry.fan_out
         cap = resolved.cap
-        if isinstance(cap, ExactRank):          # a read rank is R or the distinct inputs, never literally fan_out
+        if isinstance(cap, ExactRank):          # exponents do not decide an exact rank is literally fan_out
             return False
         return (resolved.branch == "polar" and fo.strictly_below(geometry.read_fan_in)
                 and (cap is None or fo.strictly_below(cap)))

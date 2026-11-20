@@ -173,6 +173,10 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     rules_a, rules_b = parameterize(a, auto, MultiplierFree()), parameterize(b, explicit, MultiplierFree())
     assert (format_table({n: r for n, r in rules_a.items() if n not in exact})
             == format_table({n: r for n, r in rules_b.items() if n not in exact}))
+    full_rank = MUON.with_settings(momentum=explicit.transform.momentum)
+    undeclared = derive_for(_transformer_with_uses(base_uses=None), full_rank)
+    rules_full = parameterize(undeclared, full_rank, MultiplierFree())
+    assert format_table({n: rules_a[n] for n in exact}) == format_table({n: rules_full[n] for n in exact})
     assert RANK_READING in a.stated
     for name in readings.keys() - lookups - exact:
         assert {RANK_READING, LAG_LIFT} <= set(a.param_stated[name])

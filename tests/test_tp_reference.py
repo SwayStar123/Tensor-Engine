@@ -163,13 +163,13 @@ def test_fixed_scan_rows_are_compares(optimizer):
         assert {r.quantity for r in result.rows if r.name == name} >= {"forward", "grad", "delta"}
 
 
-def test_muon_refuses_the_rank_regime_of_a_growing_by_fixed_grid_linear():
+def test_muon_reads_the_limits_rank_regime_of_a_growing_by_fixed_grid_linear():
+    """At the limit's counts the grid linear W_grid (fan-in growing, fan-out a fixed state) reads the limit's fixed
+    rank, which the limit's fixed batch realises: no rank regime mismatch (the reading at the base sizes grew)."""
     from tensor_engine.primitives.scan import conformance_graph
 
-    base = {"in": 4, "width": 4, "state": 3, "out": 3}
-    d = derive_in_limit_regime(conformance_graph(), MUON, base)
-    with pytest.raises(LimitRefusal, match="rank regime mismatch: W_grid"):
-        reference_rows(d, base, **CHEAP)
+    d = derive_in_limit_regime(conformance_graph(), MUON, {"in": 4, "width": 4, "state": 3, "out": 3})
+    assert "W_grid" in d.params and rank_regime_mismatches(d) == {}
 
 
 @pytest.mark.slow

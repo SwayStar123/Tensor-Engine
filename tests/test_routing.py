@@ -2281,12 +2281,13 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
         assert ROUTED_SELECTION in d.param_stated[name] and end == pytest.approx(selected)
         share = _outer_products(geometry[name])[0]
         assert dict(d.assumptions.update_ranks)[name] == ExactRank(share.size) and share.size.get("experts") < 0
-    # the router's rank read exactly (N, below the width) gives the lr that declaring that rank gives
+    # the router's rank in the limit, the fixed positions per step (its N experts, below them at the trace sizes, are
+    # the crossover's side), gives the lr that declaring that rank gives
     counted = dict(d.assumptions.update_ranks)["router.weight"]
     declared = Assignment([(is_vector, _FIXED_ADAM, None), (fixed_fan_in, ADAM, None),
                            (both_fans_grow, Chain(Orthogonal(rank=counted)), SPHERE), (is_matrix, ADAM, SPHERE)],
                           "hyperp, router rank declared")
-    assert counted == ExactRank(Mono.of(experts=1))
+    assert counted == ExactRank(ONE)
     assert parameterize(d, HYPERP)["router.weight"].lr == parameterize(derive_for(t.graph, declared), declared)[
         "router.weight"].lr
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)

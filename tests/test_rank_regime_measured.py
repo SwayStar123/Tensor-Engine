@@ -397,7 +397,7 @@ def lifted_location(case_name: str, name: str, param: str, lift: float) -> float
     assert uses.size.get("width") == 0 == derived, "the partial lift is read at the base R, the limit's fixed term"
     fixed = min(term.base * (lift if term is uses else 1.0) for term in reading.terms if term.size.get("width") == 0)
     return BASE_WIDTH * max((fixed / term.base) ** (1 / float(term.size.get("width")))
-                            for term in reading.terms if term.size.get("width") > 0)
+                            for term in reading.terms if term.size.get("width") > 0 and term.base < fixed)
 
 
 def lift_steps(slow: bool) -> int:

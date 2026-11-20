@@ -277,12 +277,12 @@ def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
 # ----- Balanced: rules -----------------------------------------------------------------------------------------------
 
 def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
-    """Entries O(1) (claims.BALANCED_UNIT_ROWS), no eps, action 'flat' with cap R = hard uses per step read at the base
-    (`calculus.read_rank`, claims.BALANCED_DIAGONAL): with fixed uses below the fans its gain exponent is fan_in; with
-    uses ~ width the hidden matrix is diluted to fan_in - min(fans)/2 (as Adam's sign), but a matrix with a fixed fan
-    is not diluted at all (the readout keeps n^-1 where Adam's sign drops to n^-1/2): R = 16 at the base, above the
-    fixed fan-out (8), which is the readout's reading (below it, R ~ width would be its rank up to their meeting), and
-    below the input set (32, the one-hot input's vocab)."""
+    """Entries O(1) (claims.BALANCED_UNIT_ROWS), no eps, action 'flat' with cap R = hard uses per step read in the
+    limit (`calculus.read_rank`, claims.BALANCED_DIAGONAL): with fixed uses below the fans its gain exponent is
+    fan_in, as Adam's sign at O(1) positions; with uses ~ width the hidden matrix still reads a fixed rank, the one-hot
+    input's 32 distinct values (past 32 / 16 = 2x), where Adam's sign is diluted to n^-1/2; a matrix with a fixed fan
+    is not diluted at all (the readout keeps n^-1): R = 16 at the base, above the fixed fan-out (8), which is the
+    readout's reading."""
     def counted_above_out(graph):
         return with_base_counts(graph, {"in": 32, "hidden": 64, "out": 8}, 16)
     assert Balanced().cap is None and Balanced().rank == "full" and BALANCED_FLAT_SPECTRUM in Balanced().assumes
@@ -291,16 +291,17 @@ def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
     one_pass = Balanced(rank="one", iterations=1)      # the sign fact is proved for three normalisations or more
     assert one_pass.structure == Structure.FLAT and one_pass.assumes == (RANK_ONE_GRADIENT, BALANCED_FLAT_SPECTRUM)
     assert Balanced(tau=0, iterations=1).one_use_direction is None
+    fixed_rank = lrs(counted_above_out(mlp(ONE)), BALANCED)
     for pos in (ONE, n):
         graph = counted_above_out(mlp(pos))
         rules = parameterize(derive_for(graph, BALANCED), BALANCED)
         assert all(r.eps is None for r in rules.values())
         b, adam = lrs(graph, BALANCED), lrs(graph, ADAM)
         assert b["W_in"] == ONE and b["W_out"] == -n
-        assert b["W_h1"] == adam["W_h1"]
+        assert b["W_h1"] == fixed_rank["W_h1"] and (b["W_h1"] == adam["W_h1"]) == (pos == ONE)
     assert lrs(mlp(n), ADAM)["W_out"] == n * F(-1, 2)
-    # The hard use count is the same cap as an explicit rank, while a different P_eff does not affect it.
-    assert lrs(counted_above_out(mlp(n)), BALANCED) == lrs(mlp(n), Chain(Balanced(rank=n)))
+    # The hard use count's reading is an explicit fixed rank's, while a different P_eff does not affect it.
+    assert lrs(counted_above_out(mlp(n)), BALANCED) == lrs(mlp(n), Chain(Balanced(rank=ExactRank(ONE))))
     assert (lrs(counted_above_out(mlp(positions=n * 2, uses=n)), BALANCED)
             == lrs(counted_above_out(mlp(n)), BALANCED))
     for uses in (1, 4):

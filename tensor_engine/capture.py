@@ -260,8 +260,8 @@ def _trained_param_scales(d) -> dict[str, Mono]:
 
 
 def _rank(cap: Mono | ExactRank | None, g: ParamGeometry) -> tuple[Mono, Mono] | None:
-    """(rank, own-input frame) by exponents; None where they are not ordered along every ray, or an exact rank exceeds
-    a fan's exponent along an axis (a declared one: a reading is the limit's, at most both; its frame is not derived)."""
+    """(rank, own-input frame) by exponents; None where they are not ordered along every ray, or a declared exact
+    rank exceeds a fan along a ray (its frame is not derived; a reading is at most both fans)."""
     fi, fo = g.read_fan_in, g.fan_out
     if isinstance(cap, ExactRank):          # below both fans: an outer-product term, its own frame
         return (cap.r, cap.r) if cap.r.le(fi) and cap.r.le(fo) else None
@@ -430,7 +430,7 @@ def certificates(d, optimizer, contract: Stated, updates: dict[str, int | None],
             own = _capture(frame, r, law, null, flat, kept, OWN_FRAME_GAP, single_plain_linear_use)
             population = _capture(g.read_fan_in, r, law, null, flat, kept, DICTIONARY_GAP, single_plain_linear_use)
             # the own inputs span literally only at R >= fan_in: "full" by definition, else a strict exponent order
-            # (a read rank here is an outer-product term at most fan_in: it does not span)
+            # (an exact rank here is at most fan_in by exponents: equal sizes do not decide that it spans)
             spans = transform.cap is None or (not isinstance(transform.cap, ExactRank)
                                               and g.read_fan_in.strictly_below(transform.cap))
             persistence = _persistence(law, drift, spans, transform.momentum_filter(BETAS),

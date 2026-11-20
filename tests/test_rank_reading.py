@@ -11,7 +11,7 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
-from tensor_engine import Mono, derive_for, parameterize, primitives, rules
+from tensor_engine import Mono, derive_for, format_table, parameterize, primitives, rules
 from tensor_engine.errors import DerivationError
 from tensor_engine.claims import FLAT_UPDATE_ACTION
 from tensor_engine.assumptions import BALANCED_EXPOSURE, ROUTED_SELECTION, ExactRank, Structure
@@ -106,9 +106,8 @@ def _expected(geometry, ends=None):
     """(rank, {(axis, holds, regime): (ratio, constant)}) of W's r = min(R, fan) (its two fans equal): the term smaller
     in the limit, R's size (exactly) or "full", with that term's exponent per axis. Step one reads R (constant 1); past
     it R is L R for L at either end of ``ends(R)``, and the most conservative bound holds per side; one "any" where
-    they coincide. ``ends`` None (undetermined): past step one R moves by an unknown factor: a "below" where a term
-    of smaller exponent may meet the smaller term, an "above" where one of larger exponent may undercut it, unknown
-    (None); the smaller term's own step-one bound otherwise."""
+    they coincide. ``ends`` None (undetermined): past step one R moves by an unknown factor: an "above" where the
+    other term, of larger exponent, may undercut the limit's, unknown (None); the step-one bound otherwise."""
     r, fan = geometry.base_uses, geometry.base_fan_out
     assert geometry.base_read_fan_in == fan and geometry.read_fan_in == geometry.fan_out
     uses_limit = _limit_is_uses(r, geometry.uses, fan, geometry.fan_out)
@@ -122,16 +121,15 @@ def _expected(geometry, ends=None):
                               _two_terms(r, e_r, fan, e_fan, derived, lambda u, end=end: ends(u)[end])]
         else:           # the other term's exponent, against the limit's (R moved, or the fan with R moved)
             other = e_fan if uses_limit else e_r
-            later = [(h, None, None) for h, test in (("below", other < derived), ("above", other > derived)) if test]
-            later = later or at_one
+            later = [("above", None, None)] if other > derived else at_one
         for holds, pick, unknown in (("above", max, math.inf), ("below", min, -math.inf)):
             ones = [(x, constant) for h, x, constant in at_one if h == holds]
             pasts = [(x, constant) for h, x, constant in later if h == holds]
             one = pick(ones, key=lambda pair: pair[0]) if ones else None
             past = pick(pasts, key=lambda pair: unknown if pair[0] is None else pair[0]) if pasts else None
-            if one is not None and past is not None and None not in past and math.isclose(
-                    one[0], past[0], rel_tol=2 ** (1 / 64) - 1) and math.isclose(one[1], past[1], rel_tol=1e-2):
-                past = one          # the scan's resolution: a lift of one at the meeting moves nothing
+            if (one is not None and past is not None and None not in past and past[1] <= 1.0
+                    and one[0] <= past[0] <= one[0] * 2 ** (1 / 64)):
+                past = one          # a lift of at most one at the meeting moves nothing; the scan rounds it up
             if one is not None and one == past:
                 crossings[axis, holds, "any"] = one
                 continue
@@ -194,7 +192,7 @@ def test_every_rank_reading_transform_reads_the_shared_rank_and_its_crossover(tr
     geometry = param_geometry(graph)["W"]
     rank, crossings = _expected(geometry, _muon_ends if lifts else None)
     step_one = {key[:2] for key in _expected(geometry)[1] if key[2] != "past step one"}
-    assert (step_one == {("width", "above")}) == (base_uses == MANY)       # a fixed R above the fan holds past it
+    assert step_one == ({("width", "above")} if base_uses == MANY else set())    # a fixed R above the fan: past it
     optimizer = Chain(transform)
     reading = optimizer.rank_reading(graph.params["W"], geometry)
     assert reading.rank == rank == _resolved(transform.resolved(geometry)).rank
@@ -362,6 +360,36 @@ def test_a_joint_ray_reads_the_limit_of_its_projected_counts(rates, base_uses):
     assert [(c.holds, c.ratio) for c in reading.crossings] == ([("above", 8.0)] if (rates, base_uses) == ((2, 1), 8)
                                                                else [])
     _matches(_rank_crossovers(derive_for(projected, Chain(Orthogonal(rank="auto")))), crossings)
+
+
+def test_a_fixed_count_bounds_fans_growing_along_different_axes_on_every_ray():
+    """R = 256 fixed above fan_in ~ width and fan_out ~ heads (128 each at the base): along each axis alone the other
+    fan is fixed below R, so each axis's limit is a fan, but on the joint ray both fans grow past R. r is R's fixed
+    count on every ray, not "full"; the full-rank check refuses the same fixed count as a distinct-input cap there."""
+    from tensor_engine.calculus import full_rank_reading
+    width, heads = Mono.of(width=1), Mono.of(heads=1)
+    geometry = _geometry(width, heads, ONE, (128, 128, 256))
+    reading = _read(geometry)
+    assert {axis: term.input for axis, term in reading.limits} == {"heads": "fan_in", "width": "fan_out"}
+    assert reading.rank == ExactRank(ONE)
+    capped = replace(geometry, uses=width, base_uses=None, input_sets=((ONE, 256),))
+    assert capped.input_set == (ONE, 256)
+    with pytest.raises(DerivationError, match="rank 'full' .* below both fans in the limit on the ray"):
+        full_rank_reading(capped)
+
+
+@pytest.mark.parametrize("transform", [Orthogonal(rank="auto"), Kronecker(rank="auto")], ids=lambda t: t.name)
+def test_an_envelope_reading_derives_as_the_cap_it_is(transform):
+    """R ~ seq against fans ~ width reads min(seq, n): derived and parameterised on the declared counts, the rules are
+    those of the declared cap seq on undeclared counts, whose counted rank is the same envelope."""
+    seq = Mono.of(seq=1)
+    declared, undeclared = _graph(8, seq), _graph(None, seq)
+    auto = Chain(transform)
+    capped = Chain(replace(transform, rank=seq))
+    assert dict(derive_for(declared, auto).assumptions.update_ranks)["W"] == ExactRank(mono_min((seq,
+                                                                                               Mono.of(width=1))))
+    assert format_table(parameterize(derive_for(declared, auto), auto)) == format_table(
+        parameterize(derive_for(undeclared, capped), capped))
 
 
 @pytest.mark.parametrize("fan_in", [100, 10 ** 6])

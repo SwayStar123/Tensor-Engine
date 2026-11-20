@@ -3,7 +3,7 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-11-20 — A fixed count below a growing fan is the rank's limit, not the trace sizes' regime
+## 2026-11-20 — A fixed count is the rank's limit even where a growing fan is below it at the trace sizes
 
 P157 blind (llama-precond): Llama's wk / wv (n / 4 rows) at 256 tokens per step read r = fan-out at the trace widths,
 where n / 4 < 256, so Shampoo's eps took n^-1 L^-2. As n grows r saturates at the token count: eps L^-2, as at wq.
@@ -13,7 +13,16 @@ spectral norm like n^0.24-0.41). Fixed:
   envelope where terms are smallest along different axes (a weight tied across depth: min(L T, n)).
 - Along each axis the finite-size side is an "above" crossover (wk / wv: 4x the base width).
 - `full_rank_reading` refuses a distinct-input cap that binds in the limit.
-- Measured past the crossover: MEASURED.
+- Measured past the crossover (Shampoo's first-step L on the zoo transformer's W_up1, T = 64 tokens per step, widths
+  128-2048, 12 seeds): trace / rank slope +0.001 and top eigenvalue -0.08, against the derived 0 and the full-rank
+  -1. The median rises toward flat only slowly (local slopes 0.53, 0.21, 0.16, 0.06): the flat-spectrum premise is
+  pre-asymptotic at n / T = 2-8. The test's 24 seeds
+  (trace / rank slope over the widths, derived / finite-size side):
+  - T = 64 at 4-16x, past the 2x crossover: Shampoo -0.002 +- 0.007 (0 / -1), SOAP +0.089 +- 0.004 (0 / -1/2);
+  - T = 512 at 1-4x, below the 16x crossover: Shampoo -0.97 +- 0.02, SOAP -0.51 +- 0.01, the finite-size side.
+- Consequence: where a trace has more tokens per step than its widths (the release models at 1024 or more), every
+  rank-reading optimizer's hidden rows take the fixed-rank limit, the full-rank regime only below the reported
+  crossover (about tokens / width). AdamW, Muon and Moonlight read no rank: their rules, the demos', are unchanged.
 
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 
