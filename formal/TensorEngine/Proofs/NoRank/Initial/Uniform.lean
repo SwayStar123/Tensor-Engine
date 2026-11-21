@@ -88,9 +88,9 @@ theorem average_square_bound (R : ℝ) (hR : 0 ≤ R) :
             (execute_eq mat tr σ (atS φ c) (atS ψ' c) n W K) K
       _ = (∑ i, h (coefS ψ' c G) (G i)) / n := by rw [ProgramsAS.momF_atS_self, hlast]
       _ = T n c (toIdx S n W) := by
-        change (∑ i, h (Fin.append c (ProgramsAS.momV (atS ψ' c) G)) (G i)) / n =
-          (∑ i, h (coefS ψ c G₀) (G₀ i)) / n
-        rw [hmV, show G = G₀ from hg]
+        -- The readout depends on the earlier moments and the rows through the same finite sum.
+        exact congrArg₂ (fun (m : Fin K → ℝ) (g : Fin n → Fin K → ℝ) =>
+          (∑ i, h (Fin.append c m) (g i)) / (n : ℝ)) hmV (show G = G₀ from hg)
   have hcont := continuous_outMoment_of (S := S) («T» := K + 1) (wd n)
     (fun _ hk => hP.continuous_input hk) (fun _ hk => hP.continuous_moment hk) (Nat.lt_succ_self K)
   have hi : Integrable (fun W => outMoment S (wd n) W K) (law S (wd n)) :=
@@ -104,8 +104,12 @@ theorem average_square_bound (R : ℝ) (hR : 0 ≤ R) :
     simpa only [hread] using hi
   · change Integrable (fun W => (T n c (toIdx S n W)) ^ 2) (law S (wd n))
     simpa only [sq_abs, hread] using (hq 2).1
-  · rw [← hmp.integral_comp he (fun W => (T n c W) ^ 2)]
-    simpa only [sq_abs, hread] using (hq 2).2
+  · -- The square spec has exactly M matrices, so its transported integral has the required law.
+    calc
+      (∫ W, (T n c W) ^ 2 ∂(matsLaw M n)) =
+          ∫ W, (T n c (toIdx S n W)) ^ 2 ∂(law S (wd n)) :=
+        (hmp.integral_comp he (fun W => (T n c W) ^ 2)).symm
+      _ ≤ Ms K 2 := by simpa only [sq_abs, hread] using (hq 2).2
 
 private lemma measurable_sampleAverage (n : ℕ) (c : Fin r → ℝ) : Measurable (T n c) := by
   let G := gS mat tr σ φ ψ c n K
@@ -181,11 +185,16 @@ theorem average_compact_center :
       ∀ᶠ n in atTop, ∀ c : Fin r → ℝ, ‖c‖ ≤ R →
         (∫ W, |T n c W - t c| ∂(matsLaw M n)) < ε := by
   classical
-  have tri {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {f g v : Ω → ℝ}
+  -- Integrate the pointwise triangle inequality in the universe of the matrix draw spaces.
+  have tri {Ω : Type} [MeasurableSpace Ω] {μ : Measure Ω} {f g v : Ω → ℝ}
       (hf : Integrable f μ) (hg : Integrable g μ) (hv : Integrable v μ) :
       (∫ w, |f w - v w| ∂μ) ≤ (∫ w, |f w - g w| ∂μ) + ∫ w, |g w - v w| ∂μ := by
-    rw [← integral_add (hf.sub hg).abs (hg.sub hv).abs]
-    exact integral_mono (hf.sub hv).abs ((hf.sub hg).abs.add (hg.sub hv).abs) fun w => abs_sub_le _ _ _
+    have hfg : Integrable (fun w => |f w - g w|) μ := (hf.sub hg).abs
+    have hgv : Integrable (fun w => |g w - v w|) μ := (hg.sub hv).abs
+    calc
+      _ ≤ ∫ w, |f w - g w| + |g w - v w| ∂μ :=
+        integral_mono (hf.sub hv).abs (hfg.add hgv) fun w => abs_sub_le (f w) (g w) (v w)
+      _ = _ := integral_add hfg hgv
   have ht : Continuous t := by
     refine continuous_iff_seqContinuous.2 fun {x c} hx => Metric.tendsto_nhds.2 fun ε hε => ?_
     -- Choose increasing widths where each fixed parameter already approximates its own center.
@@ -194,8 +203,8 @@ theorem average_compact_center :
     obtain ⟨k, hk, hfix⟩ := extraction_forall_of_eventually hfixed
     filter_upwards [average_subseq_center mat tr σ φ ψ K h hφ hψ hh hk hx (ε / 2) (half_pos hε)] with j hj
     obtain ⟨hi, he⟩ := hfix j
-    have hd := tri (f := fun _ => t (x j)) (g := T (k j) (x j)) (v := fun _ => t c)
-      (integrable_const _) hi (integrable_const _)
+    have hd := tri (μ := matsLaw M (k j)) (f := fun _ => t (x j)) (g := T (k j) (x j))
+      (v := fun _ => t c) (integrable_const _) hi (integrable_const _)
     have he' : (∫ W, |t (x j) - T (k j) (x j) W| ∂(matsLaw M (k j))) < ε / 2 := by
       simpa only [abs_sub_comm (t (x j))] using he
     simp only [integral_const, probReal_univ, one_smul] at hd
@@ -220,7 +229,8 @@ theorem average_compact_center :
   obtain ⟨j, ⟨hi, hsmall⟩, hdist⟩ := ((average_subseq_center mat tr σ φ ψ K h hφ hψ hh
     (hk.comp hu) hxc (ε / 2) (half_pos hε)).and
     (hc.eventually (Metric.ball_mem_nhds (t c) (half_pos hε)))).exists
-  have hd := tri (g := fun _ => t c) (v := fun _ => t (x (u j))) hi (integrable_const _) (integrable_const _)
+  have hd := tri (μ := matsLaw M (k (u j))) (f := T (k (u j)) (x (u j))) (g := fun _ => t c)
+    (v := fun _ => t (x (u j))) hi (integrable_const _) (integrable_const _)
   simp only [Function.comp_apply, integral_const, probReal_univ, one_smul] at hd hsmall
   have hclose : |t c - t (x (u j))| < ε / 2 := by
     rw [abs_sub_comm, ← Real.dist_eq]
