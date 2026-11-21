@@ -2867,12 +2867,12 @@ def _held_weights(call, selecting):
 
 
 @pytest.mark.parametrize("optimizer, name, axis, base_positions, position_power, ratios", [
-    pytest.param(SGD, "W_router", "experts", 1, 0, (1, 4, 16, 64), id="sgd-router-one-position"),
+    # base builds give a whole routed count k / N x positions (the engine refuses a fractional one)
     pytest.param(SGD, "W_router", "experts", 16, 0, (16, 32, 64), id="sgd-router-sparse"),
     pytest.param(SGD, "W_router", "experts", 8, 1, (1, 2, 4), id="sgd-router-dense"),
     pytest.param(ADAM, "W_router", "experts", 16, 0, (16, 32, 64), id="adam-router-control"),
-    pytest.param(SGD, "W_router", "width", 1, 0, (1, 2, 4), id="sgd-width-control"),
-    pytest.param(SGD, "W_down", "experts", 1, 0, (1, 4, 16, 64), id="sgd-member"),
+    pytest.param(SGD, "W_router", "width", 2, 0, (1, 2, 4), id="sgd-width-control"),
+    pytest.param(SGD, "W_down", "experts", 16, 0, (16, 32, 64), id="sgd-member"),
 ])
 def test_held_routed_change_of_one_matrix_follows_its_derived_slope(
         optimizer, name, axis, base_positions, position_power, ratios, monkeypatch):

@@ -401,19 +401,15 @@ def member_share(op) -> Share | None:
     return op_share(op) if op.attrs.get("support_over") in op.param.group_dims else None
 
 
-def use_terms(uses: Mono, base: int | None, routed: Share | None, *, whole: bool = False):
-    """Per-step terms as (scale, base value), with an expected routed share unless a whole count is required."""
+def use_terms(uses: Mono, base: int | None, routed: Share | None):
+    """A use's per-step outer-product terms as (scale, base value): all ``uses`` for a use that is not a routed member,
+    its share ``routed`` of them for one. None: a member whose share is `UNRECORDED`."""
     if routed is None:
         return uses, base
     if routed == UNRECORDED:
         return None
-    size = uses + routed.scale
-    if base is None:
-        return size, None
-    if whole:
-        return size, routed_share(base, routed.constant, "a routed member's terms per step")
-    expected = base * routed.constant
-    return size, int(expected) if expected.denominator == 1 else expected
+    return (uses + routed.scale,
+            None if base is None else routed_share(base, routed.constant, "a routed member's terms per step"))
 
 
 def summed(what: str, counts) -> tuple[Mono, int | None]:
