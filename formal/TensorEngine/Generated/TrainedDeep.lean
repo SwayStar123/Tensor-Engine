@@ -4,6 +4,7 @@ import Mathlib.Probability.HasLaw
 import TensorEngine.Proofs.TrainedDeep.Model
 import TensorEngine.Proofs.TrainedDeep.Uniform
 import TensorEngine.Proofs.TrainedDeep.Witness6
+import TensorEngine.Proofs.TrainedDeep.HalfUnstable
 open MeasureTheory
 open ProbabilityTheory
 
@@ -223,5 +224,64 @@ def prenorm_trained_nonvacuous_history_half_identity : Prop :=
       Rules.ChangeR Rules.TrainedDeep.Witness.A Rules.TrainedDeep.Witness.r
         ((Rules.TrainedDeep.Witness.histNetH b1 b2 ε t c).q (Rules.TrainedDeep.PNEvent Rules.TrainedDeep.Witness.Lb Rules.TrainedDeep.Witness.Ze Rules.TrainedDeep.Witness.Za Rules.TrainedDeep.Witness.Zb Rules.TrainedDeep.Witness.Zo) Rules.TrainedDeep.Witness.Lb i)
         Rules.PreNorm.valsHalf[i])
+
+/-- Converse of `prenorm_adam_trained_alpha_half` for the stream, on the same Lean model (`PNNet`: base point = init, each block's change split into the channels shared, local, prop, prop_grown; the model's stream change s_L - s_0 = k sum_(l<L) (prop_l + own_l), own = shared + local + prop_grown; this is the engine's channel decomposition, NOT the executed trained network). Quantities pooled over an event E: Q = E[1_E ms(sum_l v_l)], D = sum_l E[1_E ms v_l], X = sum_(l != l') E[1_E cross(v_l, v_l')] (`poolQ`, `poolD`, `poolX`; Q = D + X is claims.EQUICORRELATED_SUM applied per coordinate, `pool_gram`). (1) One size: if the prop channel satisfies HDEPTH's inequality Q_prop <= kappa D_prop and the own changes have X_own >= F, then k^2 (F / 2 - kappa D_prop) <= E[1_E ms(s_L - s_0)] <= 2 E[1_E ms s_L] + 2 E[1_E ms s_0] (`stream_change_ge`). (2) Along the sizes: under HDEPTH with k^2 kappa D_prop <= P, if k^2 X_own is unbounded then no constant bounds E[1_E ms s_L] and E[1_E ms s_0] at every size (`half_unstable`); k^2 X_own >= rho0 k0^2 d (L - 1) when k^2 L >= k0^2 (the alpha = 1/2 multiplier), D_own >= d L (an own change per block that does not shrink with depth) and X_own >= rho0 (L - 1) D_own (a correlation floor rho0) (`scaled_own_ge`). So at k ~ L^(-1/2) a bounded stream change needs D_own = O(1/L) per block or rho_own = O(1/L): `prenorm_adam_trained_alpha_half` has the first (its own changes carry depth^(-1/2), `valsHalf`), and a depth-independent own step with any correlation floor breaks it. (3) An exact instance at finite width with no limit and no probability (`zero_last_stream_ge`, `zl_unstable`): every block's second init matrix zero, no grown part (the first step), step -eta sigma tau_l^T (a sign step on one example: with a zero last map the stream Jacobian is the identity, so every block sees the same sign pattern sigma). Then prop_l = 0 and own_l = c_l (-sigma) with c_l = eta k_B sum_j tau_l,j relu(a_l + da_l,S)_j (`own_of_zero_last`), exactly parallel: X_own >= (kmin / kmax)^2 (L - 1) D_own and k^2 kmin^2 E[1_E ms sigma] L (L - 1) / 2 <= 2 E[1_E ms s_L] + 2 E[1_E ms s_0]; `zlNet` is such a network (width 1, deterministic) on any depth ray, with unbounded stream change at k^2 L >= k0^2 > 0. Scope: the floor X_own >= F is a hypothesis of (1) and (2), proved only in the instance (3); for a Gaussian init and real training it is the open width-limit question. The instance is deterministic, so its event is the whole space. Regularity: the truncated entries in L^2 (`PoolReg`, e.g. measurable and bounded in mean square on E, `poolReg_of_bound`) and E[1_E ms s_L], E[1_E ms s_0] finite.
+    Used by: `rules.depth_coherence`'s two readings at alpha = 1/2 (prop independent, shared / local / prop_grown aligned) and `prenorm_adam_trained_alpha_half`, whose bounded stream change it shows needs own changes that shrink with depth: formal statement only (tests/test_claims_trained_deep_unstable.py). -/
+def prenorm_half_unstable_coherent_own_identity : Prop :=
+  (∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+      (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (E : ∀ N, Set (Ω N)) (N : ℝ) (L : ℕ),
+    Rules.TrainedDeep.PoolReg (E N) L (M.propFam N) → Rules.TrainedDeep.PoolReg (E N) L (M.ownFam N) →
+    Integrable ((E N).indicator fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω L)) →
+    Integrable ((E N).indicator fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω 0)) → ∀ (κ F : ℝ),
+    ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (fun i => ∑ l ∈ Finset.range L, M.db N ω l 2 i)) ω
+      ≤ κ * ∑ l ∈ Finset.range L, ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (M.db N ω l 2)) ω →
+    F ≤ Rules.TrainedDeep.poolX (E N) L (M.ownFam N) (M.ownFam N) →
+    M.kres N ^ 2 * (F / 2 - κ * Rules.TrainedDeep.poolD (E N) L (M.propFam N))
+        ≤ ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (fun i => M.ss N ω L i - M.ss N ω 0 i)) ω ∧
+      ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (fun i => M.ss N ω L i - M.ss N ω 0 i)) ω
+        ≤ 2 * (∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω L)) ω)
+          + 2 * ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω 0)) ω) ∧
+  (∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+      (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (E : ∀ N, Set (Ω N)) (Lb : ℝ → ℕ),
+    (∀ N : ℝ, 1 ≤ N → Rules.TrainedDeep.PoolReg (E N) (Lb N) (M.propFam N)) →
+    (∀ N : ℝ, 1 ≤ N → Rules.TrainedDeep.PoolReg (E N) (Lb N) (M.ownFam N)) →
+    (∀ N : ℝ, 1 ≤ N → Integrable ((E N).indicator fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω (Lb N)))) →
+    (∀ N : ℝ, 1 ≤ N → Integrable ((E N).indicator fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω 0))) → ∀ (κ P : ℝ),
+    (∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
+      ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (fun i => ∑ l ∈ Finset.range j, M.db N ω l 2 i)) ω
+        ≤ κ * ∑ l ∈ Finset.range j, ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (M.db N ω l 2)) ω) →
+    (∀ N : ℝ, 1 ≤ N → M.kres N ^ 2 * (κ * Rules.TrainedDeep.poolD (E N) (Lb N) (M.propFam N)) ≤ P) →
+    (∀ B : ℝ, ∃ N : ℝ, 1 ≤ N ∧ B ≤ M.kres N ^ 2 * Rules.TrainedDeep.poolX (E N) (Lb N) (M.ownFam N) (M.ownFam N)) →
+    ¬ ∃ C : ℝ, ∀ N : ℝ, 1 ≤ N → Rules.TrainedDeep.EQT E (fun N ω => M.ss N ω (Lb N)) N ≤ C ∧
+      Rules.TrainedDeep.EQT E (fun N ω => M.ss N ω 0) N ≤ C) ∧
+  (∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+      (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (E : ∀ N, Set (Ω N)) (N : ℝ) (L : ℕ), 1 ≤ L → ∀ (k0 d ρ0 : ℝ), 0 ≤ ρ0 → 0 ≤ d →
+    k0 ^ 2 ≤ M.kres N ^ 2 * L → d * L ≤ Rules.TrainedDeep.poolD (E N) L (M.ownFam N) →
+    ρ0 * ((L : ℝ) - 1) * Rules.TrainedDeep.poolD (E N) L (M.ownFam N) ≤ Rules.TrainedDeep.poolX (E N) L (M.ownFam N) (M.ownFam N) →
+    ρ0 * k0 ^ 2 * d * ((L : ℝ) - 1) ≤ M.kres N ^ 2 * Rules.TrainedDeep.poolX (E N) L (M.ownFam N) (M.ownFam N)) ∧
+  (∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+      (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (E : ∀ N, Set (Ω N)) (N : ℝ) (L : ℕ),
+    Rules.TrainedDeep.PoolReg (E N) L (M.ownFam N) →
+    Integrable ((E N).indicator fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω L)) →
+    Integrable ((E N).indicator fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω 0)) →
+    ∀ (η κmin κmax : ℝ) (σ : Ω N → Fin (n N) → ℝ) (τ : ℕ → Ω N → Fin (m N) → ℝ),
+    Integrable ((E N).indicator fun ω => Rules.TrainedDeep.ms (n N) (σ ω)) →
+    (∀ ω ∈ E N, ∀ l < L, ∀ i j, (M.Wb l).W0 N i j ω = 0) →
+    (∀ ω ∈ E N, ∀ l < L, ∀ i j, (M.Wb l).G N ω i j = 0) →
+    (∀ ω ∈ E N, ∀ l < L, ∀ i j, (M.Wb l).ΔW N ω i j = -η * σ ω i * τ l ω j) → 0 < κmin →
+    (∀ ω ∈ E N, ∀ l < L,
+      κmin ≤ η * (M.Wb l).kf N * ∑ j, τ l ω j * Ops.relu (M.a N ω l j + M.da N ω l 0 j) ∧
+        η * (M.Wb l).kf N * ∑ j, τ l ω j * Ops.relu (M.a N ω l j + M.da N ω l 0 j) ≤ κmax) →
+    (κmin / κmax) ^ 2 * ((L : ℝ) - 1) * Rules.TrainedDeep.poolD (E N) L (M.ownFam N)
+        ≤ Rules.TrainedDeep.poolX (E N) L (M.ownFam N) (M.ownFam N) ∧
+      M.kres N ^ 2 * (κmin ^ 2 * (∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (σ ω)) ω) * L * ((L : ℝ) - 1) / 2)
+        ≤ 2 * (∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω L)) ω)
+          + 2 * ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω 0)) ω) ∧
+  (∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+      (k : ℝ → ℝ) (k0 : ℝ) (Lb : ℝ → ℕ), 0 < k0 → (∀ N : ℝ, 1 ≤ N → k0 ^ 2 ≤ k N ^ 2 * Lb N) →
+    (∀ B : ℝ, ∃ N : ℝ, 1 ≤ N ∧ B ≤ Lb N) →
+    ¬ ∃ C : ℝ, ∀ N : ℝ, 1 ≤ N →
+      Rules.TrainedDeep.EQT (fun _ => Set.univ) (fun N ω => (Rules.TrainedDeep.zlNet Ω k).ss N ω (Lb N)) N ≤ C ∧
+      Rules.TrainedDeep.EQT (fun _ => Set.univ) (fun N ω => (Rules.TrainedDeep.zlNet Ω k).ss N ω 0) N ≤ C)
 
 end TensorEngine

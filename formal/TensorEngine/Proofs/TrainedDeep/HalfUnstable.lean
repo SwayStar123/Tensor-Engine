@@ -5,11 +5,12 @@
    * `stream_change_ge`: under HDEPTH, k² (X_own / 2 - κ D_prop) ≤ E[1_E ms(s_L - s_0)] ≤ 2 E[1_E ms s_L] + 2 E[1_E ms s_0],
      X_own the pooled off-diagonal cross sum of the blocks' own changes (shared + local + prop_grown);
    * `half_unstable`: if k² X_own is unbounded along the sizes, no constant bounds the stream change;
-     `scaled_own_unbounded` gets that from k² L ≥ k0² > 0, a depth-free own energy per block (D_own ≥ d L) and a
+     `scaled_own_ge` gets that from k² L ≥ k0² > 0, a depth-free own energy per block (D_own ≥ d L) and a
      correlation floor X_own ≥ ρ0 (L - 1) D_own: then k² X_own ≥ ρ0 k0² d (L - 1);
    * `own_of_zero_last`, `pool_parallel`, `zero_last_stream_ge`: an exact finite-width instance with no limit: last init
      map zero, first step (no grown part) a rank-one sign step -η σ τ_lᵀ. Then prop = 0 and every block's own change
-     is a positive multiple of -σ, so the floor holds with ρ0 = (κmin / κmax)².
+     is a positive multiple of -σ, so the floor holds with ρ0 = (κmin / κmax)²; `zl_unstable` is such a network on a
+     growing depth ray (width 1, deterministic), whose stream change is unbounded at k² L ≥ k0².
    The pooled Gram identity Q = D + X is claims.EQUICORRELATED_SUM (`rules._effective_count`'s source) applied per
    coordinate (`equicorrelated_ms`, `pool_gram`). Scope: `db`, `ss` are the engine's channel decomposition of the
    change, not the executed trained network. The floor is a hypothesis except in the zero-last-map instance. -/
@@ -31,17 +32,6 @@ namespace TensorEngine.Rules.TrainedDeep
 theorem crossN_self {n : ℕ} (u : Fin n → ℝ) : crossN u u = ms n u := by
   simp only [crossN, ms, Ops.meanSquare_eq, sq]
 
-theorem crossN_comm {n : ℕ} (u w : Fin n → ℝ) : crossN u w = crossN w u := by
-  simp only [crossN, mul_comm]
-
-theorem crossN_add_left {n : ℕ} (u u' w : Fin n → ℝ) :
-    crossN (fun i => u i + u' i) w = crossN u w + crossN u' w := by
-  simp only [crossN, add_mul, Finset.sum_add_distrib, add_div]
-
-theorem crossN_add_right {n : ℕ} (u w w' : Fin n → ℝ) :
-    crossN u (fun i => w i + w' i) = crossN u w + crossN u w' := by
-  simp only [crossN, mul_add, Finset.sum_add_distrib, add_div]
-
 /-- The off-diagonal part of a double sum over `range j`. -/
 theorem sum_offdiag_range (j : ℕ) (f : ℕ → ℕ → ℝ) :
     ∑ l ∈ range j, ∑ l' ∈ range j, (if l = l' then 0 else f l l')
@@ -53,6 +43,10 @@ theorem sum_offdiag_range (j : ℕ) (f : ℕ → ℕ → ℝ) :
     · subst h; ring
     · ring
   simp only [hpt, Finset.sum_sub_distrib, Finset.sum_ite_eq, hl, ite_true]
+
+theorem cast_sub_one_pos {K : ℕ} (hK : 2 ≤ K) : (0 : ℝ) < (K : ℝ) - 1 := by
+  have : (2 : ℝ) ≤ K := by exact_mod_cast hK
+  linarith
 
 /-! ### claims.EQUICORRELATED_SUM at the level of mean squares -/
 
@@ -166,9 +160,6 @@ def PoolReg (E : Set α) {n : ℕ} (j : ℕ) (v : ℕ → α → Fin n → ℝ) 
 
 variable {E : Set α} {n j : ℕ} {u v w : ℕ → α → Fin n → ℝ}
 
-theorem PoolReg.mono (h : PoolReg E j v) {j' : ℕ} (hj : j' ≤ j) : PoolReg E j' v :=
-  fun l hl i => h l (by omega) i
-
 theorem PoolReg.add (hu : PoolReg E j u) (hw : PoolReg E j w) :
     PoolReg E j (fun l ω i => u l ω i + w l ω i) := fun l hl i => by
   have e : (E.indicator fun ω => u l ω i + w l ω i)
@@ -227,9 +218,6 @@ theorem integrable_ind_crossN {f g : α → Fin n → ℝ} (hf : ∀ i, MemLp (E
 
 theorem poolD_nonneg (E : Set α) (j : ℕ) (v : ℕ → α → Fin n → ℝ) : 0 ≤ poolD E j v :=
   Finset.sum_nonneg fun _ _ => integral_nonneg fun _ => Set.indicator_nonneg (fun _ _ => ms_nonneg _ _) _
-
-theorem poolQ_nonneg (E : Set α) (j : ℕ) (v : ℕ → α → Fin n → ℝ) : 0 ≤ poolQ E j v :=
-  integral_nonneg fun _ => Set.indicator_nonneg (fun _ _ => ms_nonneg _ _) _
 
 /-- **The pooled Gram identity, from claims.EQUICORRELATED_SUM**: Q = D + X, and X ≤ (j - 1) D. -/
 theorem pool_gram [IsProbabilityMeasure (volume : Measure α)] (hv : PoolReg E j v) :
@@ -309,7 +297,9 @@ theorem poolQ_le_two {a b : ℕ → α → Fin n → ℝ} (ha : PoolReg E j a) (
     (integrable_ind_ms_sum (ha.add hb)).const_mul 2
   have i2 : Integrable fun ω => 2 * E.indicator (fun ω => ms n (fun i => ∑ l ∈ range j, a l ω i)) ω :=
     (integrable_ind_ms_sum ha).const_mul 2
-  have h := integral_mono (integrable_ind_ms_sum hb) (i1.add i2) hpt
+  have i12 : Integrable fun ω => 2 * E.indicator (fun ω => ms n (fun i => ∑ l ∈ range j, (a l ω i + b l ω i))) ω
+      + 2 * E.indicator (fun ω => ms n (fun i => ∑ l ∈ range j, a l ω i)) ω := i1.add i2
+  have h := integral_mono (integrable_ind_ms_sum hb) i12 hpt
   rw [integral_add i1 i2, integral_const_mul, integral_const_mul] at h
   exact h
 
@@ -397,20 +387,23 @@ theorem pool_parallel {L : ℕ} (hv : PoolReg E L v) {σ : α → Fin n → ℝ}
   have hL1 : (0 : ℝ) ≤ (L : ℝ) - 1 := by
     have : (1 : ℝ) ≤ L := by exact_mod_cast hL
     linarith
-  have hmax : 0 < κmax := by
-    by_contra hneg
-    rw [not_lt] at hneg
-    have hcc : ∀ ω ∈ E, False := fun ω h => by
-      have := hc ω h 0 hL
-      linarith
-    have : s = 0 := by
+  by_cases hmax : 0 < κmax
+  swap
+  · rw [not_lt] at hmax
+    have hs' : s = 0 := by
       rw [hs]
       refine integral_eq_zero_of_ae (ae_of_all _ fun ω => ?_)
       by_cases h : ω ∈ E
-      · exact (hcc ω h).elim
+      · have := hc ω h 0 hL
+        linarith
       · simp [Set.indicator_of_notMem h]
-    have hLr : (0 : ℝ) < L := by exact_mod_cast hL
-    nlinarith
+    have hD0 : poolD E L v = 0 := by
+      rw [hs'] at hD2
+      have := poolD_nonneg E L v
+      linarith
+    rw [hs'] at hX
+    rw [hD0]
+    linarith
   calc (κmin / κmax) ^ 2 * ((L : ℝ) - 1) * poolD E L v
       ≤ (κmin / κmax) ^ 2 * ((L : ℝ) - 1) * (κmax ^ 2 * s * L) :=
         mul_le_mul_of_nonneg_left hD2 (mul_nonneg (sq_nonneg _) hL1)
@@ -462,9 +455,8 @@ theorem own_of_zero_last {N : ℝ} {ω : Ω N} {l : ℕ} {η : ℝ} {σ : Fin (n
       simp only [bdh, reluChg, bh, reluV, a, da]
       ring
     simp only [ownFam, db, bdb, chgAt, linChg, Ops.linear_apply, LinLayer.W0', hW, hG, hΔ, e, zero_mul,
-      Finset.sum_const_zero, add_zero, Finset.sum_add_distrib, Finset.mul_sum, Finset.sum_mul]
-    rw [← Finset.sum_add_distrib]
-    exact Finset.sum_congr rfl fun j _ => by ring
+      Finset.sum_const_zero, add_zero, Finset.sum_add_distrib, Finset.mul_sum, Finset.sum_mul, mul_add, add_mul]
+    congr 1 <;> exact Finset.sum_congr rfl fun j _ => by ring
 
 end PNNet
 
@@ -504,7 +496,9 @@ theorem stream_change_ge {N : ℝ} {L : ℕ} (hp : PoolReg (E N) L (M.propFam N)
       exact hsum.const_mul _
     have i1 : Integrable fun ω => 2 * (E N).indicator (fun ω => ms (n N) (M.ss N ω L)) ω := hIL.const_mul 2
     have i2 : Integrable fun ω => 2 * (E N).indicator (fun ω => ms (n N) (M.ss N ω 0)) ω := hI0.const_mul 2
-    have h := integral_mono hint (i1.add i2) fun ω => by
+    have i12 : Integrable fun ω => 2 * (E N).indicator (fun ω => ms (n N) (M.ss N ω L)) ω
+        + 2 * (E N).indicator (fun ω => ms (n N) (M.ss N ω 0)) ω := i1.add i2
+    have h := integral_mono hint i12 fun ω => by
       by_cases h : ω ∈ E N
       · simp only [Set.indicator_of_mem h]
         exact ms_sub_le _ _ _
@@ -625,5 +619,127 @@ theorem zero_last_stream_ge {N : ℝ} {L : ℕ} (ho : PoolReg (E N) L (M.ownFam 
   linarith
 
 end Unstable
+
+/-! ### a zero-last-map network on a depth ray -/
+
+section ZeroLast
+
+variable (Ω)
+
+/-- Width 1, input 1, every init entry 1 except the blocks' second layers (0), no grown parts, the only step the
+    blocks' second layers' -1 (the sign step -η σ τᵀ at η = σ = τ = 1), ε = 1, any branch multiplier k. -/
+noncomputable def zlNet (k : ℝ → ℝ) : PNNet Ω (fun _ => 1) (fun _ => 1) (fun _ => 1) (fun _ => 1) where
+  X0 := fun _ _ _ => 1
+  We := ⟨fun _ => 1, fun _ => 1, fun _ _ _ _ => 1, fun _ _ _ _ => 0, fun _ _ _ _ => 0⟩
+  Wa := fun _ => ⟨fun _ => 1, fun _ => 1, fun _ _ _ _ => 1, fun _ _ _ _ => 0, fun _ _ _ _ => 0⟩
+  Wb := fun _ => ⟨fun _ => 1, fun _ => 1, fun _ _ _ _ => 0, fun _ _ _ _ => 0, fun _ _ _ _ => -1⟩
+  Wo := ⟨fun _ => 1, fun _ => 1, fun _ _ _ _ => 1, fun _ _ _ _ => 0, fun _ _ _ _ => 0⟩
+  kres := k
+  eps := 1
+
+/-- The blocks' common coefficient: relu of the normalised stream entry. -/
+noncomputable def zlC : ℝ := Ops.relu (Ops.rmsnorm 1 (fun _ : Fin 1 => (1 : ℝ)) 0)
+
+theorem zlC_pos : 0 < zlC := by
+  have h : (0 : ℝ) < Ops.rmsnorm 1 (fun _ : Fin 1 => (1 : ℝ)) 0 := by
+    rw [Ops.rmsnorm_apply]
+    have : (0 : ℝ) < Ops.meanSquare 1 (fun _ : Fin 1 => (1 : ℝ)) + 1 := by
+      have := Ops.meanSquare_nonneg 1 (fun _ : Fin 1 => (1 : ℝ))
+      linarith
+    positivity
+  unfold zlC Ops.relu
+  rw [max_eq_left h.le]
+  exact h
+
+variable {Ω} (k : ℝ → ℝ) (N : ℝ) (ω : Ω N)
+
+theorem zl_xs (l : ℕ) : (zlNet Ω k).xs N ω l = fun _ => 1 := by
+  rw [PNNet.xs_eq]
+  funext i
+  simp [PNNet.xs, PNNet.state, PNNet.emb, PNNet.b, PNNet.bb, PNNet.linAt, Ops.linear_apply, LinLayer.W0', zlNet]
+
+theorem zl_ss0 : (zlNet Ω k).ss N ω 0 = fun _ => 0 := by
+  funext i
+  simp [PNNet.ss, PNNet.state, PNNet.demb, PNNet.chgAt, linChg, propSum, Ops.linear_apply, LinLayer.W0', zlNet]
+
+theorem zl_coef (l : ℕ) :
+    (1 : ℝ) * ((zlNet Ω k).Wb l).kf N * ∑ j, (1 : ℝ) * Ops.relu ((zlNet Ω k).a N ω l j + (zlNet Ω k).da N ω l 0 j)
+      = zlC := by
+  have hda : ∀ j, (zlNet Ω k).da N ω l 0 j = 0 := fun j => by
+    simp [PNNet.da, PNNet.bda, PNNet.chgAt, linChg, Ops.linear_apply, zlNet]
+  have ha : ∀ j, (zlNet Ω k).a N ω l j = Ops.rmsnorm 1 (fun _ : Fin 1 => (1 : ℝ)) 0 := fun j => by
+    have hx := zl_xs k N ω l
+    simp only [PNNet.a, PNNet.ba, PNNet.bu, PNNet.linAt, hx, Ops.linear_apply, LinLayer.W0']
+    simp [zlNet]
+  simp only [hda, ha, add_zero]
+  simp [zlNet, zlC]
+
+theorem zl_fam (l : ℕ) : (zlNet Ω k).propFam N l ω = (fun _ => 0) ∧
+    (zlNet Ω k).ownFam N l ω = fun _ => zlC * (-1) := by
+  obtain ⟨h1, h2⟩ := (zlNet Ω k).own_of_zero_last (N := N) (ω := ω) (l := l) (η := 1) (σ := fun _ => 1)
+    (τ := fun _ => 1) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => by simp [zlNet])
+  refine ⟨h1, ?_⟩
+  rw [h2, zl_coef]
+
+theorem zl_ss (L : ℕ) : (zlNet Ω k).ss N ω L = fun _ => k N * ∑ _l ∈ range L, (0 + zlC * (-1)) := by
+  have h := (zlNet Ω k).ss_sub N ω L
+  simp only [zl_ss0, sub_zero, (zl_fam k N ω _).1, (zl_fam k N ω _).2] at h
+  exact h
+
+/-- **The instance on a depth ray**: for the zero-last-map network at any multiplier with k² L ≥ k0² > 0 and
+    unbounded depth, on the whole space, no constant bounds E ms s_L: the stream change grows like k0² zlC² (L - 1). -/
+theorem zl_unstable {k0 : ℝ} (hk0 : 0 < k0) {Lb : ℝ → ℕ} (hk : ∀ N : ℝ, 1 ≤ N → k0 ^ 2 ≤ k N ^ 2 * Lb N)
+    (hLb : ∀ B : ℝ, ∃ N : ℝ, 1 ≤ N ∧ B ≤ Lb N) :
+    ¬ ∃ C : ℝ, ∀ N : ℝ, 1 ≤ N → EQT (fun _ => Set.univ) (fun N ω => (zlNet Ω k).ss N ω (Lb N)) N ≤ C ∧
+      EQT (fun _ => Set.univ) (fun N ω => (zlNet Ω k).ss N ω 0) N ≤ C := by
+  rintro ⟨C, hC⟩
+  obtain ⟨N, hN, hB⟩ := hLb (8 * |C| / (k0 ^ 2 * zlC ^ 2) + 2)
+  obtain ⟨hC1, hC2⟩ := hC N hN
+  set L := Lb N with hL
+  have ho : PoolReg (Set.univ : Set (Ω N)) L ((zlNet Ω k).ownFam N) := fun l _ i => by
+    simp only [Set.indicator_univ, (zl_fam k N _ l).2]
+    exact memLp_const _
+  have hIL : Integrable ((Set.univ : Set (Ω N)).indicator fun ω => ms 1 ((zlNet Ω k).ss N ω L)) := by
+    simp only [Set.indicator_univ, zl_ss]
+    exact integrable_const _
+  have hI0 : Integrable ((Set.univ : Set (Ω N)).indicator fun ω => ms 1 ((zlNet Ω k).ss N ω 0)) := by
+    simp only [Set.indicator_univ, zl_ss0]
+    exact integrable_const _
+  have hσ : Integrable ((Set.univ : Set (Ω N)).indicator fun _ : Ω N => ms 1 (fun _ : Fin 1 => (1 : ℝ))) := by
+    simp only [Set.indicator_univ]
+    exact integrable_const _
+  have h := (zero_last_stream_ge (M := zlNet Ω k) (E := fun _ => Set.univ) (N := N) (L := L) ho hIL hI0
+    (η := 1) (κmin := zlC) (κmax := zlC) (σ := fun _ _ => 1) (τ := fun _ _ _ => 1) hσ
+    (fun _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ => by simp [zlNet]) zlC_pos
+    (fun ω _ l _ => by rw [zl_coef]; exact ⟨le_rfl, le_rfl⟩)).2
+  have hs : ∫ ω, (Set.univ : Set (Ω N)).indicator (fun _ : Ω N => ms 1 (fun _ : Fin 1 => (1 : ℝ))) ω = 1 := by
+    simp [ms, Ops.meanSquare_eq]
+  rw [hs] at h
+  simp only [EQT] at hC1 hC2
+  have hc := zlC_pos
+  have hkL := hk N hN
+  have hpos : 0 < k0 ^ 2 * zlC ^ 2 := by positivity
+  have hB' : 8 * |C| + 2 * (k0 ^ 2 * zlC ^ 2) ≤ (L : ℝ) * (k0 ^ 2 * zlC ^ 2) := by
+    have := mul_le_mul_of_nonneg_right hB hpos.le
+    have e : (8 * |C| / (k0 ^ 2 * zlC ^ 2) + 2) * (k0 ^ 2 * zlC ^ 2) = 8 * |C| + 2 * (k0 ^ 2 * zlC ^ 2) := by
+      field_simp
+    linarith
+  have hCa := le_abs_self C
+  have hL2 : (2 : ℝ) ≤ L := by
+    by_contra hlt
+    rw [not_le] at hlt
+    have := abs_nonneg C
+    nlinarith
+  have h1 : k0 ^ 2 * zlC ^ 2 * ((L : ℝ) - 1) ≤ k N ^ 2 * (zlC ^ 2 * 1 * L * ((L : ℝ) - 1)) := by
+    have : k0 ^ 2 * (zlC ^ 2 * ((L : ℝ) - 1)) ≤ k N ^ 2 * L * (zlC ^ 2 * ((L : ℝ) - 1)) :=
+      mul_le_mul_of_nonneg_right hkL (by nlinarith [sq_nonneg zlC])
+    linarith
+  have h2 : k N ^ 2 * (zlC ^ 2 * 1 * L * ((L : ℝ) - 1) / 2) ≤ 4 * |C| := by
+    have e : (zlNet Ω k).kres N = k N := rfl
+    rw [e] at h
+    linarith
+  nlinarith
+
+end ZeroLast
 
 end TensorEngine.Rules.TrainedDeep
