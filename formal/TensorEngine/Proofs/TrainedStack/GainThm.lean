@@ -164,9 +164,7 @@ structure PNHalfG0 (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (
   gbm : ∀ l, GainMeas (gb l)
   gfm : GainMeas gf
   horth : ∀ N, ∀ l < Lb N, ∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0
-  hdepth : ∃ κ : ℝ, 0 ≤ κ ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
-    ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, (M.absorb gb gf).db N ω l 2 i)) ω
-      ≤ κ * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) ((M.absorb gb gf).db N ω l 2)) ω
+  hdepth : PNHDepth (M.absorb gb gf) Lb E
 
 theorem PNHalfG0.toHalf {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {gb : ℕ → GainVec Ω n}
     {gf : GainVec Ω n} (H : PNHalfG0 M Lb E gb gf) (hEm : ∀ N, MeasurableSet (E N)) : PNHalf (M.absorb gb gf) Lb E :=

@@ -1740,6 +1740,17 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
   - `prenorm_adam_trained_alpha_half_sym`: the α = ½ trained theorem with HDEPTH / HORTH replaced by `PNMeas` and `BSym`;
   - `prenorm_trained_nonvacuous_history_half`: a nonzero deterministic Adam history (frozen gradient 1); the only nonzero witness of the `*_half_sym`
     theorems;
+  - HDEPTH is additive (`PNHDepth`, P137 §5): k² E[1_E ms Σ_(l<j) db_l,P] ≤ κ k² Σ E[1_E ms db_l,P] + R, R ≥ 0, R = O(1); ratio witnesses
+    via `PNHDepth.of_ratio`. `hdepth_of_flow` (`Proofs/TrainedDeep/{Sewing,Flow}.lean`, P137 (5), (8)) gives it with κ = 0 for ANY history
+    with the α = ½ gains (`Gs`), reduced to the init maps' dyadic Hölder bound (7) (`InitHolder`) with a constant K of bounded twelfth
+    moment (`PNInitHolder`); `prenorm_trained_half_flow` is the α = ½ trained theorem under it;
+  - `prenorm_adam_trained_alpha_half_gauss` (`Proofs/TrainedDeep/{GaussShift,BallHolder,InitLaw,InitStep,InitHolderGauss,HorthGauss}.lean`):
+    `PNInitHolder` from the blocks' joint iid Gaussian law (`pnInitHolder_of_blockLaw`, ε > 0, k² L, m/n, n (kf sd)² = O(1))
+    and HORTH from the flip of each block's last init matrix on the joint init law (`horth_of_gauss`), so the α = ½
+    trained theorem and HDEPTH (`PNHDepth`, κ = 0) hold for ANY Adam history, assuming only `PNBase0`, the joint
+    Gaussian init law independent of the input (`PNJointInitLaw`) and measurability; exponents only (constant: see the claim).
+    `prenorm_trained_nonvacuous_history_half_gauss` (`Witness7.lean`): a draw-dependent frozen-gradient history with no
+    block's sign symmetry (`drawNet_not_bsym`);
 - [x] New area `TrainedStack` (22 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness,HalfStack,HalfSym,HalfTf,HalfWitness}.lean`):
   - Muon: `muon_step_opbound`, `prenorm_muon_trained_alpha_one` (any matrices d), `prenorm_muon_trained_alpha_half_sym`,
     `prenorm_muon_trained_nonvacuous` (a nonzero frozen-gradient Muon history, `Witness.lean` `Hist.muon`); `gs_of_muon` supplies `Gs` from a Muon history;

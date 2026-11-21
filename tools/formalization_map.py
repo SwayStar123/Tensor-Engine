@@ -481,8 +481,11 @@ ASSUMPTION_DISPOSITIONS = {
         "certificates only, not on the whole cone"),
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices; its width crossover is reported undetermined",
     "eigenbasis_diagonal_gradient": "conditional modelling assumption — whether gradient noise exceeds eps in the statistics' eigenbases depends on data and batch; the stale-basis step-two algebra is exact (tested)",
-    "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound is proved only in "
-                               "expectation under a last-matrix sign symmetry that gradient histories break; "
+    "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound (HDEPTH) is proved "
+                               "for any Adam history only for the gain-free pre-norm ReLU MLP at alpha = 1/2 with "
+                               "jointly iid Gaussian init independent of the input, HORTH derived too "
+                               "(`claims.PRENORM_ADAM_TRAINED_ALPHA_HALF_GAUSS`, constant not quantitative), and "
+                               "otherwise only under a last-matrix sign symmetry that gradient histories break; "
                                "`claims.PRENORM_TRANSFORMER_ALPHA_HALF_REDUCTION` bounds the stream by it only with "
                                "bounded own-channel sums and an O(1/L) remainder, which fails under the engine's "
                                "alpha = 1/2 weight decay"),

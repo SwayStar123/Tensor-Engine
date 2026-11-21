@@ -429,6 +429,33 @@ loss-invariant parameter.
 The review found two maps that wrongly passed such a shift upstream: a zero-padded conv (border taps) and a reshape
 laying features out over positions. Both now stop it. Reshapes merging positions stop it too; that is conservative,
 and those biases keep their coefficients.
+## 2026-11-21 — HORTH holds at Gaussian init for the pre-norm ReLU MLP
+
+HORTH (E[1_E ⟨x_l, b_l⟩/n] = 0) follows from the joint init law alone: negating block l's last init matrix fixes the
+stream entering block l and the operator-norm event and negates the branch, so any law invariant under that flip
+gives it; the jointly iid Gaussian law independent of the input is one (`horth_of_gauss`). It needs no symmetry of the
+history. So `prenorm_adam_trained_alpha_half_gauss` assumes only `PNBase0`, that joint law and measurability, and
+concludes the α = ½ exponents and HDEPTH for any Adam history (upper bounds, exponents only). Per-matrix laws do not
+suffice: an embedding equal to a block's last matrix breaks HORTH (referee Monte Carlo, t ≈ 600).
+
+## 2026-11-20 — HDEPTH holds for any Adam history at Gaussian init for the pre-norm ReLU MLP
+
+The init-only Hölder bound (entry below) is proved at jointly iid Gaussian block init (`pnInitHolder_of_blockLaw`:
+shifted-Gaussian moments per fresh matrix and a ball-average chaining, ε > 0, k² L, m/n, n (kf sd)² = O(1)). So the
+gain-free pre-norm ReLU MLP at α = ½ has the engine's exponents as upper bounds (in the Lean model's channel
+decomposition) for ANY Adam history, gradient-based included, with HORTH (init-only) the one remaining hypothesis
+(`prenorm_adam_trained_alpha_half_gauss`); a witness whose
+history depends on the draw and breaks the sign symmetry satisfies it. The constant is about e^(5.6·10⁵) at the witness
+and grows like e^(O(1/ε)): exponents only.
+
+## 2026-11-20 — HDEPTH reduces to an init-only Hölder bound; HS1 is false for ReLU
+
+P137 (refereed, `verify/P137.md`): the gain-free pre-norm ReLU MLP at α = ½ satisfies HDEPTH in additive form (κ = 0)
+for every history whose steps have the α = ½ gains, through a random-flow (sewing) estimate whose constant K depends
+on the init blocks only. Lean (`hdepth_of_flow`) now proves this given the init maps' dyadic Hölder bound (7) with
+E(1 + K)^12 = O(1); that moment bound at Gaussian init is open. HS1 (a Malliavin bound uniform in depth) is false for
+ReLU at every width: ReLU gates make the trained hidden change jump in an init entry (P137 §2, checked at n = 8).
+The Skorokhod / Theorem D route is closed for ReLU.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 
