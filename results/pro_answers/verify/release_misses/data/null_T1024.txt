@@ -1,0 +1,7 @@
+n=   32 | law: +0.0018 sd 0.0044 | plug-in (no 1/n): -0.2243 sd 0.0051 | P = T (no collisions): +0.0323 sd 0.0066 | limit (coherent from the base): -0.0079 sd 0.0114
+n=   64 | law: +0.0025 sd 0.0054 | plug-in (no 1/n): -0.2105 sd 0.0061 | P = T (no collisions): +0.0684 sd 0.0084 | limit (coherent from the base): -0.3066 sd 0.0117
+n=  128 | law: +0.0022 sd 0.0036 | plug-in (no 1/n): -0.1864 sd 0.0043 | P = T (no collisions): +0.1270 sd 0.0067 | limit (coherent from the base): -0.5760 sd 0.0089
+n=  256 | law: +0.0015 sd 0.0014 | plug-in (no 1/n): -0.1512 sd 0.0020 | P = T (no collisions): +0.2174 sd 0.0050 | limit (coherent from the base): -0.7982 sd 0.0063
+n=  512 | law: +0.0017 sd 0.0009 | plug-in (no 1/n): -0.1090 sd 0.0015 | P = T (no collisions): +0.3371 sd 0.0045 | limit (coherent from the base): -0.9612 sd 0.0064
+n= 1024 | law: +0.0010 sd 0.0008 | plug-in (no 1/n): -0.0703 sd 0.0009 | P = T (no collisions): +0.4690 sd 0.0077 | limit (coherent from the base): -1.0669 sd 0.0089
+n= 2048 | law: +0.0001 sd 0.0004 | plug-in (no 1/n): -0.0418 sd 0.0010 | P = T (no collisions): +0.5846 sd 0.0087 | limit (coherent from the base): -1.1332 sd 0.0090

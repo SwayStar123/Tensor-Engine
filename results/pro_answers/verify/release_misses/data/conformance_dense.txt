@@ -1,0 +1,10 @@
+['llama dense', '4,16,64', '3', '1e-3', '1e-4', 'init', 'out.weight,f_down,f_up,decay']
+  forward out.weight: measured -0.500 se 0.001 against -0.50
+  grad out.weight: measured +0.000 se 0.000 against +0.00
+  param out.weight: measured -0.010 se 0.010 against +0.00
+  delta out.weight: measured -0.153 se 0.004 against +0.00
+['llama dense', '1,4,16,64', '3', '1e-3', '1e-4', 'init', 'out.weight,f_down,f_up,decay']
+  forward out.weight: measured -0.503 se 0.002 against -0.50
+  grad out.weight: measured +0.000 se 0.000 against +0.00
+  param out.weight: measured +0.000 se 0.014 against +0.00
+  delta out.weight: measured -0.269 se 0.004 against +0.00

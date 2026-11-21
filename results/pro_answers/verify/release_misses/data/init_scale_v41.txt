@@ -1,0 +1,18 @@
+deepseek_v41 {'grad: explained by the init reading': 119, 'grad: not explained by the init reading': 2, 'param: not explained by the init reading': 11, 'param: explained by the init reading': 33, "delta rows (a step's change: not a gradient reading)": 35}
+   ('depth', 'grad', 'sinkhorn_2') slope -0.45 se 0.023 against +0.00 init +0.00
+   ('depth', 'grad', 'sinkhorn_3') slope -0.43 se 0.023 against +0.00 init +0.00
+   ('depth', 'param', 'enc.0.attn.hc.alpha_pre') slope -1.05 se 0.109 against -2.00 init -2.00
+   ('depth', 'param', 'enc.0.attn.hc.alpha_res') slope -1.16 se 0.113 against -1.00 (upper bound): underpowered, needs ~175 seeds init -1.00
+   ('depth', 'param', 'enc.0.moe.hc.alpha_res') slope -1.21 se 0.067 against -1.00 (upper bound): underpowered, needs ~67 seeds init -1.00
+   ('depth', 'param', 'dec.0.attn.hc.alpha_res') slope -1.52 se 0.082 against -1.00 (upper bound): underpowered, needs ~98 seeds init -1.00
+   ('depth', 'param', 'dec.0.moe.hc.alpha_res') slope -1.32 se 0.110 against -1.00 (upper bound): underpowered, needs ~168 seeds init -1.00
+   ('experts', 'param', 'enc.0.attn.hc.alpha_res') slope -0.16 se 0.152 against +0.00 (upper bound): underpowered, needs ~310 seeds init +0.00
+   ('experts', 'param', 'enc.0.moe.hc.alpha_res') slope +0.03 se 0.085 against +0.00 (upper bound): underpowered, needs ~104 seeds init +0.00
+   ('experts', 'param', 'dec.0.attn.hc.alpha_res') slope -0.18 se 0.113 against +0.00 (upper bound): underpowered, needs ~175 seeds init +0.00
+   ('experts', 'param', 'dec.0.moe.hc.alpha_res') slope -0.38 se 0.144 against +0.00 (upper bound): underpowered, needs ~279 seeds init +0.00
+   ('experts', 'param', 'dec.0.moe.hc.base_res') slope -0.05 se 0.065 against +0.00 (upper bound): underpowered, needs ~65 seeds init +0.00
+   ('width', 'param', 'enc.0.attn.hc.alpha_res') slope -2.04 se 0.093 against +0.00 (upper bound): underpowered, needs ~122 seeds init -1.00
+
+real	2m12.554s
+user	2m26.738s
+sys	0m0.887s
