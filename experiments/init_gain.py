@@ -46,8 +46,8 @@ CASES = {
 }
 
 
-def gains(case: str, optimizer, base_width: int, ratios, seeds: int, widen: dict | None = None) -> dict:
-    """Per weight, the mean over seeds of |W0 dx|_rms / (sigma sqrt(fan_in) |dx|_rms) at each ratio (dx: the change of the
+def gains(case: str, optimizer, base_width: int, ratios, seeds, widen: dict | None = None) -> dict:
+    """Per weight, the mean over ``seeds`` of |W0 dx|_rms / (sigma sqrt(fan_in) |dx|_rms) at each ratio (dx: the change of the
     weight's input tensor over one step). ``widen``: powers of n^1/2 added to a weight's derived init."""
     spec = CASES[case]
     graph = spec["graph"]()
@@ -63,7 +63,7 @@ def gains(case: str, optimizer, base_width: int, ratios, seeds: int, widen: dict
     out = {name: [] for name in spec["weights"]}
     for ratio in ratios:
         acc = {name: [] for name in spec["weights"]}
-        for seed in range(seeds):
+        for seed in seeds:
             torch.manual_seed(seed)
             shape = Shape(spec["base"](base_width), _ratios("width", ratio), spec["depth"])
             model = GraphModel(graph, d, rules, shape)
@@ -109,7 +109,7 @@ def main() -> None:
     args = ap.parse_args()
     for opt in (ADAM, SGD):
         widen = {"W_k": args.widen, "W_v": args.widen} if args.case == "gqa" else None
-        result = gains(args.case, opt, args.base, args.ratios, args.seeds, widen)
+        result = gains(args.case, opt, args.base, args.ratios, range(args.seeds), widen)
         for name, values in result.items():
             a, b = fit(args.ratios, args.base, values)
             print(f"{opt.name:5s} {name:5s} gain/CLT {[round(v, 2) for v in values]}  ratio^2 = {a:.2f} + {b:.2g} n")

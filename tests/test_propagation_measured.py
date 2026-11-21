@@ -42,7 +42,7 @@ def test_detached_head_takes_the_larger_stable_init(optimizer):
 def _fit(case, optimizer, base, ratios, seeds):
     from experiments.init_gain import fit, gains
     widen = {"W_k": 1, "W_v": 1} if case == "gqa" else None
-    result = gains(case, optimizer, base, ratios, seeds, widen)
+    result = gains(case, optimizer, base, ratios, range(seeds), widen)
     return result, {name: fit(ratios, base, values)[1] for name, values in result.items()}
 
 
@@ -74,11 +74,18 @@ def test_a_tied_head_is_met_coherently_like_an_untied_one(optimizer):
 def test_w_on_a_detached_wt_c_is_met_coherently_unless_the_transpose_is_another_weight(optimizer):
     """W acts on a stop-gradient copy of W^T c: its gain on that change grows with the width when the transposed use is W's
     own (the forward pass through the opposite orientation builds the input), and does not when it is another weight (the
-    control): the share the derivation gives each (`test_propagation.py`: 0 and None)."""
-    tied, b_tied = _fit("roundtrip", optimizer, 32, (1, 2, 4, 8, 16, 32), 3)
-    untied, b_untied = _fit("roundtrip_untied", optimizer, 32, (1, 2, 4, 8, 16, 32), 3)
-    assert tied["W"][-1] > 2.5 and untied["W"][-1] < 1.6
-    assert b_tied["W"] > 10 * abs(b_untied["W"])
+    control): the share the derivation gives each (`test_propagation.py`: 0 and None). b is read over independent seed
+    sets, its null band their spread (`slope_null.Mean`); the control's band is powered against the tied b."""
+    from experiments.init_gain import fit, gains
+    ratios = (1, 2, 4, 8, 16, 32)
+
+    def b(case):
+        return Mean.of([fit(ratios, 32, gains(case, optimizer, 32, ratios,
+                                              range(SEEDS_PER_SET * k, SEEDS_PER_SET * (k + 1)))["W"])[1]
+                        for k in range(SETS)])
+    tied, untied = b("roundtrip"), b("roundtrip_untied")
+    assert tied.value > 0 and not tied.within(0), tied
+    assert not untied.rejects(0, at=tied.value), (untied, tied)
 
 
 # untied at L^-1 the decaying sum is still being added to the change at L = 16 .. 32, measured on held-out seed sets
