@@ -5,11 +5,7 @@ import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
 import TensorEngine.Proofs.VardimRate.BalancedTracking
-import TensorEngine.Proofs.VardimRate.Forward
-import TensorEngine.Proofs.VardimRate.Initial
-import TensorEngine.Proofs.VardimRate.SlowMin
 import TensorEngine.Proofs.VardimRate.Summability
-import TensorEngine.Proofs.VardimRate.Unbalanced
 
 namespace TensorEngine
 

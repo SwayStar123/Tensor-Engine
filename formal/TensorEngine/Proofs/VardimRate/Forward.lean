@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.StableDegree.Moments.GVar
 import TensorEngine.Proofs.VardimPL.Master
 import TensorEngine.Proofs.VardimRate.Support
 import TensorEngine.Proofs.VardimRate.Witnesses

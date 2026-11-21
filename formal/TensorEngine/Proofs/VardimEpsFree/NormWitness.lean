@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.TransposeBounds.Limit
 import TensorEngine.Proofs.VardimEpsFree.Master
 import TensorEngine.Proofs.VardimEpsFree.Normalization
-import TensorEngine.Proofs.VardimReal.Identified
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

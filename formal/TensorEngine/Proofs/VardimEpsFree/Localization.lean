@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.Blocks.RectZdot.RayTransfer
 import TensorEngine.Proofs.VardimEpsFree.Projection
-import TensorEngine.Proofs.VardimPL.PlusMaster
+import TensorEngine.Proofs.VardimPL.FrozenGap
 
 open MeasureTheory Filter Topology
 

@@ -1,10 +1,8 @@
 import TensorEngine.Proofs.Programs.ClipMom.Seed
-import TensorEngine.Proofs.StableDegree.Moments.GVar
 import TensorEngine.Proofs.Programs.General.Special
-import TensorEngine.Proofs.Programs.General.X.LawG
 import TensorEngine.Proofs.Programs.Measurable.RegressionForm
+import TensorEngine.Proofs.StableDegree.Moments.GVar
 import TensorEngine.Proofs.TransposeBounds.Chronology
-import TensorEngine.Proofs.VardimPL.Defs
 import TensorEngine.Proofs.VardimRate.Defs
 import TensorEngine.Proofs.VardimReal.RealRowLip
 
