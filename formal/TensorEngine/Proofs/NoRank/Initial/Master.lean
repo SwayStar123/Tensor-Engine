@@ -96,6 +96,8 @@ theorem master_initial_complete {X : ℕ → Type*} [∀ n, MeasurableSpace (X n
     (hθ : ∀ ε > 0, Rate.SummableRate fun n => ν n {x | ε ≤ ‖θ n x - c₀‖})
     (o : Readout r d K) (ho : o.Regular) :
     ∀ ε > 0, Rate.SummableRate fun n => ν n {x | ε ≤ |P.eval o (θ n x) (Q n x) - P.limit μ S o c₀|} := by
+  -- The product-coupling equivalence uses the explicit sum of deviation probabilities on both passes.
+  unfold Rate.SummableRate at hθ ⊢
   have he : ∀ n, Measurable (fun x : X n => ‖θ n x - c₀‖) := fun n => ((hm n).sub_const c₀).norm
   have hnorm := (ProgramsAS.ae_tendsto_product_iff (μ := ν) he (c := 0)).2 (by
     intro ε hε
