@@ -739,7 +739,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
             gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None, step: int = 1,
             seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN,
-            undetermined_eps: float | None = None):
+            exposure_base_eps: float | None = None):
     """Per ratio along ``axis``: every quantity at each seed (an RMS; a parameter gradient's mean square, `_POWER`).
     Returns (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`).
 
@@ -753,12 +753,12 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     one's (`mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
     selected update. ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps`` follows the module
-    convention. ``undetermined_eps`` is a base value for groups with undetermined rules, also divided by ``seq``.
+    convention. ``exposure_base_eps`` is the base eps away from base exposure, also divided by ``seq``.
     ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the
     graph at the measurement's counts (`at_measurement`). The declared use count of every parameter whose rules rest
     on it (a first-step lift, a rank read off the counts: `counted_uses`) is checked against the recorded matrix
     inputs at every size and seed; mismatched or uncountable executed uses raise."""
-    explicit_eps = None if undetermined_eps is None else undetermined_eps / seq
+    explicit_eps = None if exposure_base_eps is None else exposure_base_eps / seq
     if isinstance(step, bool) or not isinstance(step, int) or step < 1:
         raise ValueError("measurement requires a positive integer selected step")
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
@@ -789,7 +789,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
             opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
-                                               base_betas=base_betas, undetermined_eps=explicit_eps))
+                                               base_betas=base_betas, exposure_base_eps=explicit_eps))
 
             def batch_and_targets():
                 inputs = _inputs(graph, shape, batch, T)
@@ -1292,7 +1292,7 @@ def _initialised(model, example: Callable, traced, d: Derivation, rules, scale: 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
                     ratios, *, base_lr: float, base_eps: float, base_betas: tuple[float, float], seeds: int,
                     steps: int, device, stack_sizes: Mapping[str, int], first_seed: int = 0,
-                    init_law: InitLaw | str = InitLaw.GAUSSIAN, undetermined_eps: float | None = None):
+                    init_law: InitLaw | str = InitLaw.GAUSSIAN, exposure_base_eps: float | None = None):
     """Measure one scaling axis on fresh instances of the user's module, the other stack axes at ``stack_sizes``:
     `measure`'s data and `Executed`."""
     base = {name: traced.bases[name] for name in traced.build_axes}
@@ -1342,9 +1342,9 @@ def _module_measure(build: Callable, example: Callable, traced, d: Derivation, r
                         if ("grad", name) not in traced.unobservable and all(x.grad is not None for x in xs):
                             acc.setdefault(("grad", name), []).append(batch * T * _rms([x.grad for x in xs], xs))
                     before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
-                    explicit_eps = None if undetermined_eps is None else undetermined_eps / base_seq
+                    explicit_eps = None if exposure_base_eps is None else exposure_base_eps / base_seq
                     groups = traced.param_groups(model, rules, scale, base_lr, base_eps / base_seq, optimizer=optimizer,
-                                                 base_betas=base_betas, undetermined_eps=explicit_eps)
+                                                 base_betas=base_betas, exposure_base_eps=explicit_eps)
                     opt = EngineOptimizer(groups)
                     held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
                                   if traced.engine_name(name) in d.unstepped}
@@ -1406,7 +1406,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                        gradient_scale: GradientScale | str = GradientScale.TRAINING,
                        allow_unobservable: bool = False,
                        init_law: InitLaw | str = InitLaw.GAUSSIAN,
-                       undetermined_eps: float | None = None) -> ModuleConformance:
+                       exposure_base_eps: float | None = None) -> ModuleConformance:
     """Measure forward, gradient, and update slopes across traced axes.
 
     ``ratios``: ratios of the trace's base size for every axis, or a mapping of the axes that differ (the rest use
@@ -1422,7 +1422,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     nor a reference observes (``Traced.unobservable``: SDPA with dropout, nn.MultiheadAttention's scores) fail
     explicitly, or with ``allow_unobservable`` are listed in the result's ``unobservable``; any other missing quantity
     always fails. ``init_law``: how `Traced.init_` draws the random parameters. ``base_betas``: the executed steps'
-    (`Traced.param_groups`). ``undetermined_eps`` supplies a base value, divided by the base sequence length like
+    (`Traced.param_groups`). ``exposure_base_eps`` supplies the base eps away from base exposure, divided like
     ``base_eps``. Seeds run from ``first_seed``.
     """
     if steps < 1:
@@ -1462,7 +1462,7 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         data, executed = _module_measure(build, example, traced, derivation, rules, optimizer, axis, executed_ratios,
                                          base_lr=base_lr, base_eps=base_eps, base_betas=base_betas, seeds=seeds,
                                          first_seed=first_seed, steps=steps, device=device, stack_sizes=stack_sizes,
-                                         init_law=init_law, undetermined_eps=undetermined_eps)
+                                         init_law=init_law, exposure_base_eps=exposure_base_eps)
         result[axis] = _checks(derivation.graph, derivation, rules, axis, executed_ratios, data, gradient_scale,
                                executed, step=steps)
         got, expected = measured(result[axis]), expected_quantities(derivation.graph)

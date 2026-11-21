@@ -19,6 +19,7 @@ import dataclasses
 import io
 import itertools
 import math
+import re
 from dataclasses import replace
 from fractions import Fraction
 
@@ -406,6 +407,12 @@ def test_routed_aligned_step_requires_the_derivations_gradient_linearity():
         parameterize(derive(graph), ADAM)
     d = derive_for(graph, ADAM)
     assert any(isinstance(rule.eps, ExposureUndetermined) for rule in parameterize(d, ADAM).values())
+    linear = derive_for(graph, SGD)
+    routed = {op.param.name for op in linear.graph.ops if op.param is not None and "support_over" in op.attrs}
+    name = next(name for name in d.assumptions.nonlinear_aligned_steps if name in routed & linear.stepped)
+    mismatched = replace(linear, assumptions=replace(linear.assumptions, nonlinear_aligned_steps=(name,)))
+    with pytest.raises(ValueError, match=rf"{re.escape(name)}:.*gradient-linearity.*derive_for\(graph, optimizer\)"):
+        parameterize(mismatched, SGD)
 
 
 def test_mono_top_requires_and_uses_an_exact_reference_size():
@@ -2394,20 +2401,11 @@ def test_traced_param_groups_step_each_member():
     t = _trace("sigmoid")
     d = derive_for(t.graph, MUON)
     rendered = parameterize(d, MUON)
-    scale, betas = {"width": 64, "experts": 4}, (0.9, 0.99)
-    at_base = t.param_groups(MoE(64, 4), rendered, scale, 1e-2, 1e-8, optimizer=MUON, base_betas=betas)
-    eps_rule = rendered["w_gate"].eps
-    assert isinstance(eps_rule, ExposureUndetermined)
-    assert next(g["eps"] for g in at_base if g["name"] == "w_gate") == 1e-8 * eps_rule.known.value(t.ratios(scale))
-    moved = {"width": 32, "experts": 8}
-    with pytest.raises(DerivationError, match="eps is undetermined"):
-        t.param_groups(MoE(32, 8), rendered, moved, 1e-2, 1e-8, optimizer=MUON, base_betas=betas)
-    eps = 1e-7
     model = MoE(32, 8)
-    groups = t.param_groups(model, rendered, moved, 1e-2, 1e-8, optimizer=MUON, base_betas=betas, undetermined_eps=eps)
+    groups = t.param_groups(model, rendered, {"width": 32, "experts": 8}, 1e-2, 1e-8, optimizer=MUON,
+                            base_betas=(0.9, 0.99), exposure_base_eps=1e-7)
     by_name = {g["name"]: g for g in groups}
     assert by_name["w_gate"]["group_ndim"] == 1 and by_name["w_gate"]["out_ndim"] == 1
-    assert by_name["w_gate"]["eps"] == eps
     assert by_name["router.weight"]["group_ndim"] == 0
     opt = EngineOptimizer(groups)
     loss = F.cross_entropy(model(torch.randint(0, 64, (2, 8))).flatten(0, 1), torch.randint(0, 64, (16,)))
@@ -2415,6 +2413,43 @@ def test_traced_param_groups_step_each_member():
     before = model.w_gate.detach().clone()
     opt.step()
     assert not torch.allclose(before, model.w_gate.detach())
+
+
+def test_traced_eps_renders_the_known_axes_and_refuses_an_undetermined_schedule():
+    from tensor_engine.codegen import generate
+    from tensor_engine.parameterization import _eps_with_exposure, coefficient_premises
+
+    t = _trace("sigmoid")
+    d = derive_for(t.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    base, moved = {"width": 64, "experts": 4}, {"width": 64, "experts": 8}
+    ratios = t.ratios(moved)
+    name, rule = next((name, rule) for name, rule in rules.items()
+                      if isinstance(rule.eps, ExposureUndetermined) and rule.eps.known.value(ratios) != 1)
+    base_eps, exposure_base_eps, betas = 1e-8, 1e-7, (0.9, 0.99)
+    options = {"base_betas": betas, "exposure_base_eps": exposure_base_eps}
+    groups = t.param_groups(MoE(64, 4), rules, base, 1e-2, base_eps, **options)
+    assert next(g["eps"] for g in groups if g["name"] == name) == base_eps * rule.eps.known.value(t.ratios(base))
+    model = MoE(64, 8)
+    with pytest.raises(DerivationError, match="eps is undetermined"):
+        t.param_groups(model, rules, moved, 1e-2, base_eps, base_betas=betas)
+    groups = t.param_groups(model, rules, moved, 1e-2, base_eps, **options)
+    assert next(g["eps"] for g in groups if g["name"] == name) == exposure_base_eps * rule.eps.known.value(ratios)
+    missing = re.escape(str(sorted(rule.eps.axes)))
+    with pytest.raises(ValueError, match=rf"missing ratios for exposure axes {missing}"):
+        rule.eps.at_base({axis: ratio for axis, ratio in ratios.items() if axis not in rule.eps.axes})
+
+    factor = parameter_schedules(d, ADAM, TrainingScale(epsilon_response="undetermined"))[name].eps
+    assert isinstance(factor, Undetermined)
+    eps = _eps_with_exposure(ADAM.eps(d.params[name], rule.multiplier), rule.exposure, factor)
+    assert eps == Undetermined(factor.reason)
+    rules[name] = replace(rule, eps=eps)
+    message = re.escape(f"{name}: eps is undetermined: {factor.reason}")
+    with pytest.raises(DerivationError, match=message):
+        t.param_groups(model, rules, moved, 1e-2, base_eps, **options)
+    with pytest.raises(DerivationError, match=message):
+        generate(t, model, rules, moved, 1e-2, base_eps, premises=coefficient_premises(d),
+                 numeric_scales=d.numeric_scales, **options)
 
 
 # ----- routes held fixed through measured passes -------------------------------------------------------------------
@@ -2481,11 +2516,11 @@ LEVEL = float(SPENT_LEVEL.value("fail") + SPENT_LEVEL.value("pass")) / _checks_b
 
 
 def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, batch: int, seq: int,
-              assumptions=INIT, undetermined_eps=None):
+              assumptions=INIT, exposure_base_eps=None):
     """The derivation (by default at the init reading), its checks along ``axis`` and the per-seed RMS ({ratio: {key:
     [seeds]}})."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
-                                       assumptions=assumptions, undetermined_eps=undetermined_eps)
+                                       assumptions=assumptions, exposure_base_eps=exposure_base_eps)
     checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_step=executed.first_step)
     return d, data, {(c.quantity, c.name): c for c in checks}
 
@@ -2700,7 +2735,7 @@ def test_held_routed_change_of_one_matrix_follows_its_derived_slope(
             inputs = draw_inputs(model, 1, positions)
             targets = draw_targets(None, 1, positions, base["vocab"])
             groups = param_groups(model, 1e-3, 1e-12, optimizer=optimizer, base_betas=DEFAULT_BETAS,
-                                  undetermined_eps=1e-12 if optimizer is ADAM else None)
+                                  exposure_base_eps=1e-12 if optimizer is ADAM else None)
             step = EngineOptimizer([group for group in groups if group["name"] == f"{name}__0"])
             with HeldSelection() as held:
                 logits, _ = model(None, inputs=inputs)
@@ -3216,7 +3251,7 @@ def _fixed_k_growing_experts(optimizer, assumptions=INIT, identity_values: bool 
     graph = _growing_experts_router(identity_values)
     base, seeds, ratios = {**MOE_BASE, "experts": 16}, 32, (1, 2, 4)
     d, _, checks = _measured(graph, optimizer, "t", ratios, base, seeds=seeds, batch=1, seq=16,
-                             assumptions=assumptions, undetermined_eps=BASE_EPS)
+                             assumptions=assumptions, exposure_base_eps=BASE_EPS)
     routed = checks["delta", "routed"]
     engine = float(held_reading(d).delta["routed"].get("t"))
     return d, routed, engine, TOL + _band(routed, seeds, ratios), _rise(d, "t", base, 16)

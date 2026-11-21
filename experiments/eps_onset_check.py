@@ -28,11 +28,11 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import (ADAM, MUON, SHAMPOO, DerivationError, ExposureUndetermined, MultiplierFree, Undetermined,
-                           derive_for, parameterize)
+from tensor_engine import ADAM, MUON, SHAMPOO, DerivationError, MultiplierFree, derive_for, parameterize
 from tensor_engine.calculus import Elementwise, Kronecker, Orthogonal
 from tensor_engine.model_zoo import models as M
 from tensor_engine.onset import orders
+from tensor_engine.sde import resolve_eps
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _classes, _inputs, mean_loss, _ratios, at_measurement
@@ -94,11 +94,11 @@ def predictions(d, optimizer, rules, steps: int, ratio: float) -> dict[str, list
     grads = orders(d, optimizer, damping=False).grad
     out = {}
     for name, rule in rules.items():
-        eps = rule.eps
-        if isinstance(eps, ExposureUndetermined) and eps.axes.isdisjoint(RAY):
-            eps = eps.known
-        if isinstance(eps, Undetermined):
-            raise DerivationError(f"{name}: eps is undetermined: {eps.reason}")
+        ray = {**dict.fromkeys(rule.exposure.scale.axes, 1.0), **dict.fromkeys(RAY, math.inf)}
+        try:
+            eps = resolve_eps(rule.eps, ray, 1.0, render=lambda known, _: known.at(RAY))
+        except DerivationError as error:
+            raise DerivationError(f"{name}: {error}") from error
         if eps is None or name not in d.params or crosses(optimizer, d.params[name], ratio):
             continue
         r, row = d.params[name], []
@@ -107,7 +107,7 @@ def predictions(d, optimizer, rules, steps: int, ratio: float) -> dict[str, list
             g = grads[min(k, len(grads) - 1)].get(name)    # the recurrence stops at its fixed point
             quantities.append(None if g is None else optimizer.eps(dataclasses.replace(r, eps_gradient=g), alpha(r)))
             known = [q.at(RAY) for q in quantities if q is not None]
-            row.append(None if not known else float(eps.at(RAY) - max(known)))
+            row.append(None if not known else float(eps - max(known)))
         out[name] = row
     return out
 

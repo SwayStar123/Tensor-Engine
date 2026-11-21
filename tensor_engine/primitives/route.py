@@ -704,7 +704,7 @@ class Route(Primitive):
     def conformance_case(self):
         from ..validate import BASE_EPS, SMALL_SIZES, ConformanceCase, powered_seeds
         kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(16)),
-                  ("gradient_scale", "init"), ("undetermined_eps", BASE_EPS))
+                  ("gradient_scale", "init"), ("exposure_base_eps", BASE_EPS))
 
         def graph():
             return moe_block("sqrt_softplus", shared_act="softplus")

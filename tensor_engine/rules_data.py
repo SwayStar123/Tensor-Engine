@@ -582,17 +582,26 @@ def load_rules(data: Mapping) -> LoadedRules:
                                                  or coefficient == "init_std" and rule_status is Status.UNREACHED):
                 values[coefficient] = None
             elif status == "undetermined" and coefficient in ("lr", "eps", "weight_decay"):
+                field = f"{name}.{coefficient}"
+                required = {"status", "reason", "depends_on"}
+                has_exposure = "known" in entry or "axes" in entry
+                if has_exposure:
+                    required.update(("known", "axes"))
+                if missing := required - entry.keys():
+                    raise ValueError(f"{field}: missing keys {sorted(missing)}")
+                if unknown := entry.keys() - required:
+                    raise ValueError(f"{field}: unknown keys {sorted(unknown)}")
                 reason = entry["reason"]
                 if not isinstance(reason, str) or not reason:
-                    raise ValueError(f"{name}.{coefficient}: undetermined reason must be a nonempty string")
-                if "known" in entry or "axes" in entry:
-                    axes = entry.get("axes")
+                    raise ValueError(f"{field}: undetermined reason must be a nonempty string")
+                if has_exposure:
+                    axes = entry["axes"]
                     if coefficient != "eps" or not isinstance(axes, list) or not axes or not all(
                             isinstance(axis, str) and axis for axis in axes) or len(set(axes)) != len(axes):
-                        raise ValueError(f"{name}.{coefficient}: expected distinct exposure axes for eps")
-                    known = _decode_expression(entry.get("known"), f"{name}.{coefficient}.known")
+                        raise ValueError(f"{field}: expected distinct exposure axes for eps")
+                    known = _decode_expression(entry["known"], f"{field}.known")
                     if known.axes.intersection(axes):
-                        raise ValueError(f"{name}.{coefficient}.known: reads an exposure axis")
+                        raise ValueError(f"{field}.known: reads an exposure axis")
                     values[coefficient] = ExposureUndetermined(reason, known, frozenset(axes))
                 else:
                     values[coefficient] = Undetermined(reason)
@@ -610,6 +619,10 @@ def load_rules(data: Mapping) -> LoadedRules:
         if constant <= 0:
             raise ValueError(f"{name}.exposure.constant: expected a positive rational")
         exposure = Exposure(_decode_monomial_expression(exposure_data["scale"], f"{name}.exposure.scale"), constant)
+        eps = values["eps"]
+        if isinstance(eps, ExposureUndetermined) and eps.axes != exposure.scale.axes:
+            raise ValueError(f"{name}.eps.axes: {sorted(eps.axes)} do not match exposure.scale axes "
+                             f"{sorted(exposure.scale.axes)}")
         role_data = parameter["role"]
         if (not isinstance(role_data, Mapping) or not isinstance(role_data.get("key"), list)
                 or not role_data["key"] or not all(isinstance(item, str) for item in role_data["key"])):

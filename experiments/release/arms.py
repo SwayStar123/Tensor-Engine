@@ -17,7 +17,7 @@ from tensor_engine import (
     ADAM,
     Assumptions,
     Chain,
-    ExposureUndetermined,
+    DerivationError,
     Mono,
     MultiplierFree,
     TrainingScale,
@@ -32,7 +32,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.parameterization import Status
 from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
-from tensor_engine.sde import parameter_exposures
+from tensor_engine.sde import parameter_exposures, resolve_eps
 from tensor_engine.solve import _for, evaluate    # _for: the optimizer's update structure, as derive_for reads it
 from tensor_engine.validate import module_conformance
 
@@ -262,10 +262,14 @@ def engine(cfg):
     for name, rule in rules.items():
         for coefficient in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"):
             value = getattr(rule, coefficient)
-            if isinstance(value, ExposureUndetermined) and value.at_base(ratios):
+            if not isinstance(value, Undetermined):
                 continue
-            if isinstance(value, Undetermined):
+            if coefficient != "eps":
                 raise EngineRefusal(f"{name}: {coefficient} is undetermined")
+            try:
+                resolve_eps(value, ratios, cfg.eps, render=lambda _, base: base)
+            except DerivationError as error:
+                raise EngineRefusal(f"{name}: {error}") from error
     return traced, derivation, rules
 
 

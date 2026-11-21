@@ -25,9 +25,10 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # this checkout, not the editable install
 
 from experiments.release import arms
-from tensor_engine import (ADAM, Derivation, ExposureUndetermined, MultiplierFree, Rule, Undetermined, derive_for,
-                           parameterize)
+from tensor_engine import (ADAM, Derivation, DerivationError, ExposureUndetermined, MultiplierFree, Rule,
+                           Undetermined, derive_for, parameterize)
 from tensor_engine.graph import Graph
+from tensor_engine.sde import resolve_eps
 
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
 WIDTH = "width"    # the one axis the muP arm scales along (`arms.ordinary_scales`' "width")
@@ -106,8 +107,14 @@ def diff(derivation: Derivation, rules: dict[str, Rule], axes: tuple[str, ...], 
             if value is None:
                 continue
             for axis in axes:
-                sliced = value.known if isinstance(value, ExposureUndetermined) and axis not in value.axes else value
-                exponent = sliced if isinstance(sliced, Undetermined) else sliced.get(axis)
+                if coefficient == "eps":
+                    ray = {**dict.fromkeys(rule.exposure.scale.axes, 1.0), axis: float("inf")}
+                    try:
+                        exponent = resolve_eps(value, ray, 1.0, render=lambda known, _: known.get(axis))
+                    except DerivationError:
+                        exponent = value
+                else:
+                    exponent = value if isinstance(value, Undetermined) else value.get(axis)
                 ratios = None if isinstance(exponent, Undetermined) else tuple(
                     (v / values[0]) ** float(exponent) for v in values)
                 mup = mups[axis][name].get(coefficient, Fraction(0))

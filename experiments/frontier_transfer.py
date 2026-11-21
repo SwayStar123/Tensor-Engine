@@ -56,7 +56,7 @@ def build(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules
         traced.init_(net, rules, scale)
     net = net.to(DEVICE)
     groups = traced.param_groups(net, rules, scale, lr, EPS, optimizer=MOONLIGHT, base_betas=(0.9, 0.99),
-                                 undetermined_eps=EPS)
+                                 exposure_base_eps=EPS)
     if arm == "published":
         for g in groups:
             g["lr"], g["eps"] = lr, EPS

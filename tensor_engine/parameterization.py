@@ -164,7 +164,8 @@ def refusal(d: Derivation, optimizer: Optimizer,
                           "them at their init")
     if (why := row_steps_mismatch(d, optimizer) or eps_mismatch(d, optimizer)) is not None:
         return ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
-    stepped, nonlinear = d.stepped, set(d.assumptions.nonlinear_aligned_steps)
+    stepped = d.stepped
+    nonlinear = set(d.assumptions.nonlinear_aligned_steps)
     for op in d.graph.ops:
         if (op.param is None or op.param.name not in stepped or "support_over" not in op.attrs
                 or param_structure(op, d.assumptions) != Structure.ALIGNED):
@@ -172,8 +173,7 @@ def refusal(d: Derivation, optimizer: Optimizer,
         name = op.param.name
         r = d.params[name]
         if optimizer.gradient_linear(r.param, r.geometry) != (name not in nonlinear):
-            return ValueError(f"{name}: the routed aligned step has a different gradient-linearity classification. "
-                              "Please derive it with derive_for(graph, optimizer)")
+            return ValueError(f"{name}: routed aligned step gradient-linearity differs. Use derive_for(graph, optimizer)")
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
                                + "; ".join(d.unsettled) + ")")

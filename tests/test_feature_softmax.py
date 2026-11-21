@@ -113,7 +113,7 @@ def raw_router():
     name): its `Check`}, the measured logit RMS, and the router's parameter gradient over its logit gradient per seed."""
     graph = moe_block("softmax", shared_act="softplus", normalize=False)
     d, rules_, data, executed = measure(graph, ADAM, "experts", RATIOS, MOE_BASE, {}, seq=64, batch=4, seeds=RAW_SEEDS,
-                                       undetermined_eps=BASE_EPS)
+                                       exposure_base_eps=BASE_EPS)
     checks = {(c.quantity, c.name): c for c in _checks(d.graph, d, rules_, "experts", RATIOS, data,
                                                        GradientScale.TRAINING, executed, step=1)}
     sigma = seed_mean("forward", data[1][("forward", "W_router")])

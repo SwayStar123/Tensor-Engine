@@ -20,7 +20,7 @@ from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, parameter_roles
 from tensor_engine.parameterization import Status
-from tensor_engine.sde import ISO_HORIZON, TrainingScale
+from tensor_engine.sde import ISO_HORIZON, ExposureUndetermined, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
 
@@ -941,6 +941,30 @@ def test_exposure_constant_must_be_integer_rational(bad):
     data["parameters"]["out"]["exposure"]["constant"]["numerator"] = bad
     with pytest.raises(ValueError, match=r"out\.exposure\.constant: malformed rational"):
         load_rules(data)
+
+
+def test_routed_eps_entries_require_the_derived_exposure_axes_and_known_rule():
+    from tensor_engine.primitives.route import MOE_BASE, moe_block
+
+    d = derive_for(moe_block(shared_act=None), ADAM)
+    rules = parameterize(d, ADAM)
+    bases = {"width": MOE_BASE["d_model"], "experts": MOE_BASE["experts"], "granularity": 1}
+    data = export_rules(d, rules, optimizer=ADAM, base_sizes=bases)
+    name, eps = next((name, rule.eps) for name, rule in rules.items() if isinstance(rule.eps, ExposureUndetermined))
+    assert load_rules(data).rules[name].eps == eps
+    for change, message in [({"known": None}, r"missing keys \['known'\]"),
+                            ({"axes": None}, r"missing keys \['axes'\]"),
+                            ({"axes": [*sorted(eps.axes), "other"]}, "do not match exposure.scale axes"),
+                            ({"extra": True}, r"unknown keys \['extra'\]")]:
+        invalid = deepcopy(data)
+        entry = invalid["parameters"][name]["entries"]["eps"]
+        for key, value in change.items():
+            if value is None:
+                del entry[key]
+            else:
+                entry[key] = value
+        with pytest.raises(ValueError, match=message):
+            load_rules(invalid)
 
 
 def test_export_never_serializes_a_rule_without_a_derived_role():

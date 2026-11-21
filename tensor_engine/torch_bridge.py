@@ -13,10 +13,10 @@ import torch
 from .graph import Graph, Param
 from .parameterization import Rule, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
-from .sde import H, ExposureUndetermined, Undetermined, clock_bound_record, horizon_bound_record
+from .sde import H, Undetermined, clock_bound_record, horizon_bound_record, resolve_eps
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
-from .errors import DerivationError
+from .errors import DerivationError, reraise_prefixed
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
@@ -24,7 +24,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  graph: Graph | None = None, engine_name: Callable[[str], str] | None = None,
                  transposed: Collection[str] = (), base_weight_decay: float | None = None,
                  member_shapes: Mapping[str, tuple[int, int]] | None = None,
-                 undetermined_eps: float | None = None) -> list[dict]:
+                 exposure_base_eps: float | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). With an engine ``optimizer`` descriptor, also how the
@@ -42,7 +42,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
     ``1 - beta``, by its rule.
-    ``undetermined_eps`` supplies the actual epsilon where the rule is undetermined at these ratios.
+    ``exposure_base_eps`` supplies the base eps away from base exposure, before scaling along the other axes.
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
@@ -59,21 +59,23 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         rule = rule_for(rules, name, True)
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr
-        eps = rule.eps
-        if isinstance(eps, ExposureUndetermined) and eps.at_base(ratios):
-            eps = eps.known
-        for coefficient, value in (("lr", rule.lr), ("eps", eps), ("weight_decay", rule.weight_decay)):
-            if isinstance(value, Undetermined) and (coefficient != "eps" or undetermined_eps is None):
-                hint = " Pass undetermined_eps for this run." if coefficient == "eps" else ""
-                raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}{hint}")
-        if base_eps is None and eps is not None and not isinstance(eps, Undetermined):
-            raise ValueError(f"{name}: its rule scales eps ({eps}); pass base_eps")
-        clock_eps = undetermined_eps if isinstance(eps, Undetermined) else base_eps
+        if isinstance(rule.lr, Undetermined):
+            raise DerivationError(f"{name}: lr is undetermined: {rule.lr.reason}")
+        try:
+            eps = resolve_eps(rule.eps, ratios, base_eps, exposure_base_eps)
+        except (DerivationError, ValueError) as error:
+            reraise_prefixed(error, f"{name}: ")
+        if isinstance(rule.weight_decay, Undetermined):
+            raise DerivationError(f"{name}: weight_decay is undetermined: {rule.weight_decay.reason}")
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
-        on_run_clock = clock == [horizon_bound_record(tuple(base_betas), clock_eps)]
-        if clock and not on_run_clock and clock != [clock_bound_record(tuple(base_betas), clock_eps)]:
-            raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
-                             f"({clock[0].reason}) than the groups' base_betas {base_betas} and eps {clock_eps}")
+        on_run_clock = False
+        if clock:
+            clock_eps = base_eps if rule.eps is None else resolve_eps(
+                rule.eps, ratios, base_eps, exposure_base_eps, render=lambda _, base: base)
+            on_run_clock = clock == [horizon_bound_record(tuple(base_betas), clock_eps)]
+            if not on_run_clock and clock != [clock_bound_record(tuple(base_betas), clock_eps)]:
+                raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "
+                                 f"({clock[0].reason}) than the groups' base_betas {base_betas} and eps {clock_eps}")
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
         beta_factors = (rule.one_minus_beta1, rule.one_minus_beta2)
         if any(factor is None for factor in beta_factors):
@@ -91,10 +93,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             raise DerivationError(f"{name}: its rule's moving-beta step bound ({clock[0].reason}) needs rendered betas "
                                   f">= 1/2, got {betas}")
         group["betas"] = betas
-        if isinstance(eps, Undetermined):
-            group["eps"] = undetermined_eps
-        elif eps is not None:
-            group["eps"] = base_eps * eps.value(ratios)
+        if eps is not None:
+            group["eps"] = eps
         no_decay = base_weight_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else base_weight_decay * rule.weight_decay.value(ratios)
         if base_weight_decay is not None:

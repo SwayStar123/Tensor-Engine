@@ -38,12 +38,12 @@ from typing import Mapping
 import torch.nn as nn
 
 from .assumptions import MAXIMALITY_UNCHECKED, Stated
-from .errors import DerivationError, UnsupportedMeasurementError
+from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Envelope, Mono
 from .frontend import original_parameter_name
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import Rule, rule_for, unreached_stated
-from .sde import Undetermined
+from .sde import Undetermined, resolve_eps
 
 _HEADER = '''"""{title}.
 
@@ -211,27 +211,32 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
              factors: Mapping[str, Mono | Envelope] | None = None, base_weight_decay: float | None = None,
              *, base_betas: tuple[float, float], numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]],
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
-             premises: Mapping[str, tuple[Stated, ...]], undetermined_eps: float | None = None) -> Generated:
+             premises: Mapping[str, tuple[Stated, ...]], exposure_base_eps: float | None = None) -> Generated:
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
-    ``base_betas`` and ``undetermined_eps``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s.
+    ``base_betas`` and ``exposure_base_eps``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s.
     ``premises`` is the derivation's `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`),
     read for every coefficient rendered.
     """
-    undetermined = [(name, coefficient, value.reason) for name, rule in rules.items()
-                    for coefficient in ("lr", "weight_decay")
-                    if isinstance((value := getattr(rule, coefficient)), Undetermined)]
-    if undetermined:
-        name, coefficient, reason = undetermined[0]
-        raise DerivationError(f"{name}: {coefficient} is undetermined: {reason}")
+    ratios = traced.ratios(scale, traced._axes(rules, ("init_std", "lr", "eps", "weight_decay",
+                                                       "one_minus_beta1", "one_minus_beta2", "multiplier")))
+    for name, rule in rules.items():
+        for coefficient in ("lr", "eps", "weight_decay"):
+            value = getattr(rule, coefficient)
+            if not isinstance(value, Undetermined):
+                continue
+            if coefficient != "eps":
+                raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
+            try:
+                resolve_eps(value, ratios, base_eps, exposure_base_eps, render=lambda _, base: base)
+            except (DerivationError, ValueError) as error:
+                reraise_prefixed(error, f"{name}: ")
     unsupported = [name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step]
     if unsupported:
         raise UnsupportedMeasurementError("codegen supports only plain per-group lr/eps/weight_decay optimizers, but "
                                           f"{unsupported} are updated by an engine transform or sphere: use "
                                           "EngineOptimizer")
-    ratios = traced.ratios(scale, traced._axes(rules, ("init_std", "lr", "eps", "weight_decay",
-                                                       "one_minus_beta1", "one_minus_beta2", "multiplier")))
     init = traced.init_plan(model, rules, scale, init_law)
 
     factors = dict(factors or {})
@@ -258,7 +263,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
     groups = [{k: v for k, v in group.items() if k != "params"}
               for group in traced.param_groups(model, rules, scale, base_lr, base_eps,
                                                base_weight_decay=base_weight_decay, base_betas=base_betas,
-                                               undetermined_eps=undetermined_eps)]
+                                               exposure_base_eps=exposure_base_eps)]
 
     note = f"scale {dict(scale)}"
     owners, trainable = {}, {}      # coefficient owner by torch parameter, marker or free module name

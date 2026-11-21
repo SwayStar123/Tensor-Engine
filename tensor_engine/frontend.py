@@ -835,12 +835,12 @@ class Traced:
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, optimizer=None, base_weight_decay: float | None = None,
-                     *, base_betas: tuple[float, float], undetermined_eps: float | None = None) -> list[dict]:
+                     *, base_betas: tuple[float, float], exposure_base_eps: float | None = None) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and
         weight decay (0 unless ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also
         how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at.
-        ``undetermined_eps`` supplies the actual epsilon where the rule is undetermined at that scale."""
+        ``exposure_base_eps`` supplies the base eps away from base exposure, before scaling along the other axes."""
         built, ratios = self._check_built_at(
             model, scale, frozenset(self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1",
                                                        "one_minus_beta2"))))
@@ -851,7 +851,7 @@ class Traced:
                               optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
                               transposed=self.transposed, base_weight_decay=base_weight_decay,
                               base_betas=base_betas,
-                              member_shapes=member_shapes, undetermined_eps=undetermined_eps)
+                              member_shapes=member_shapes, exposure_base_eps=exposure_base_eps)
         for group in groups:
             group["name"] = original_parameter_name(group["name"])
         return groups

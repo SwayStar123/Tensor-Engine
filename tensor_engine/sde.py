@@ -457,10 +457,30 @@ class ExposureUndetermined(Undetermined):
     axes: frozenset[str]
 
     def at_base(self, ratios: Mapping[str, float]) -> bool:
-        return all(ratios.get(axis, 1) == 1 for axis in self.axes)
+        if missing := self.axes - ratios.keys():
+            raise ValueError(f"missing ratios for exposure axes {sorted(missing)}")
+        return all(ratios[axis] == 1 for axis in self.axes)
 
     def __str__(self):
         return f"undetermined along {', '.join(sorted(self.axes))} ({self.known} off those axes)"
+
+
+def resolve_eps(eps: Mono | Envelope | Undetermined | None, ratios: Mapping[str, float], base_eps: float | None,
+                exposure_base_eps: float | None = None, *, render=None):
+    """Render eps numerically, or pass the known rule and selected base value to ``render``."""
+    if eps is None:
+        return None
+    if isinstance(eps, ExposureUndetermined):
+        if not eps.at_base(ratios):
+            if exposure_base_eps is None:
+                raise DerivationError(f"eps is undetermined: {eps.reason} Pass exposure_base_eps for this run.")
+            base_eps = exposure_base_eps
+        eps = eps.known
+    elif isinstance(eps, Undetermined):
+        raise DerivationError(f"eps is undetermined: {eps.reason}")
+    if base_eps is None:
+        raise ValueError(f"its rule scales eps ({eps}); pass base_eps")
+    return base_eps * eps.value(ratios) if render is None else render(eps, base_eps)
 
 
 def sparse_batch_law(name: str, geometry) -> Undetermined | None:

@@ -20,11 +20,12 @@ from itertools import count
 
 from .assumptions import FACTORISED_RATE_SPLIT, KAPPA_AT_INIT, DataLaw, Stated
 from .calculus import update_descriptor
+from .errors import DerivationError
 from .exponents import Envelope, Mono, is_envelope, normal
 from .param_geometry import param_geometry
 from .parameterization import Status
 from .roles import Write, chain_side, factor_chains, product_labels, role_writes, shares, split_path
-from .sde import Exposure, ExposureUndetermined, Undetermined
+from .sde import Exposure, ExposureUndetermined, Undetermined, resolve_eps
 from .tp.kappa import REPLICAS, VIRTUAL, FirstStep, Unbounded, first_steps, ratio
 
 MATCHED_FIELDS = ("position", "side", "fan_in", "fan_out", "vector")
@@ -103,8 +104,12 @@ class _Unit:
 
 def _on_axes(x, axes: set[str], ratios):
     """``x`` along ``axes`` only, the others held fixed; an undetermined coefficient as such."""
-    if isinstance(x, ExposureUndetermined) and x.axes.isdisjoint(axes) and x.at_base(ratios):
-        x = x.known
+    if isinstance(x, ExposureUndetermined):
+        ray = {**dict.fromkeys(x.axes, 1.0), **ratios, **dict.fromkeys(axes, float("inf"))}
+        try:
+            x = resolve_eps(x, ray, 1.0, render=lambda known, _: known)
+        except DerivationError:
+            return "undetermined"
     if isinstance(x, (Mono, Envelope)):
         groups = x.groups if is_envelope(x) else ((x,),)
         return normal(tuple(tuple(Mono.from_dict({a: p for a, p in m.powers if a in axes}) for m in g)

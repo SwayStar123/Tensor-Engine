@@ -269,20 +269,25 @@ private theorem eval_selectedLinearGains (env : Env) (gain : Expr) :
         (.sum gain Gen.linearAlignedRoutedShift) gain)) = (do
         let how ← structureOf env.op env.ctx.assumptions
         selectedLinearGains env.op how (eval env gain)) := by
-  simp only [eval, holds, Env.str, Env.var, Env.attr, Env.flag, evalArgs, eval_linearRoutedRows, eval_linearAlignedRoutedShift,
-    pure_bind, bind_assoc]
+  simp only [eval, holds, Env.str, Env.var, Env.attr, Env.flag, evalArgs, eval_linearRoutedRows,
+    eval_linearAlignedRoutedShift, pure_bind, bind_assoc]
   cases hp : env.op.paramName with
   | none => simp [structureOf, hp, need]
-  | some n =>
-    simp only [structureOf, hp, need, pure_bind]
-    generalize (match env.ctx.assumptions.structures.reverse.find? (·.1 == n) with
-      | some (_, s) => s | none => env.ctx.assumptions.updateAlignment) = how
+  | some _ =>
+    -- Both generated tests and the specification read the same structure.
+    obtain ⟨how, hhow⟩ : ∃ how, structureOf env.op env.ctx.assumptions = pure how := by
+      simp only [structureOf, hp, need, pure_bind]
+      exact ⟨_, rfl⟩
+    simp only [hhow, pure_bind]
     by_cases hflat : how = "flat"
     · subst how
       cases hr : env.op.routedOutput <;> simp [selectedLinearGains, hr]
     · by_cases ha : how = "aligned"
-      · cases hl : env.op.linearAlignedStep <;> cases ho : env.op.supportOver <;> cases hs : env.op.support <;>
-          cases hr : routedLinearRows env.op <;> simp [selectedLinearGains, hflat, ha, hl, ho, hs, hr]
+      · subst how
+        cases hl : env.op.linearAlignedStep <;> simp [selectedLinearGains, *] <;>
+          cases ho : env.op.supportOver <;> simp [*] <;>
+          cases hs : env.op.support <;> simp [*] <;>
+          cases hr : routedLinearRows env.op <;> simp [*]
       · simp [selectedLinearGains, hflat, ha]
 
 /-- Whole update gains, with the routed adjustments of `selectedLinearGains`. -/
