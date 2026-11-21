@@ -86,7 +86,8 @@ transfer, reached by keeping the engine general and principled.
    `python tools/test_select.py --train <train base>` lists on the combined tree.
    Its last step, on the verified head with a clean tree, is
    `python -m tools.formalization_map --write` (after `lake build TwoStepCert`), committed alone: the map is a
-   whole-repo aggregate no task PR touches.
+   whole-repo aggregate no task PR touches. Generated files are never hand-merged: `python tools/regen.py` rewrites
+   them on the combined tree.
 3. **On the Windows machine,** run `tools/behaviour_dump.py execution --update`. Regenerate only if every diff line
    matches the PR's prediction. Commit it to the PR branch, then squash-merge.
 4. **Keep `docs/cloud_leads/state.md` current** after every merge or launch.
