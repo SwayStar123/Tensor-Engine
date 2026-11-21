@@ -49,7 +49,14 @@ theorem FeedbackPLProgram.momentPL_le (P : FeedbackPLProgram S T L p) (hT : S.Mo
 /-- Reading an older input under the final hat law preserves both its CDC and its frozen parameters. -/
 theorem feedbackInput_eq_stage (k : Fin T) (h : EuclideanSpace ℝ (Fin T)) :
     X k h = ((F).stage ρ T).input F T k (padHats h) := by
-  sorry
+  let row := S.feedbackRow ρ T (S.inputClass k) h
+  let input (u : Fin k → ℝ) := S.σ k * S.φ k (fun b => S.alpha ρ b) u
+  change input (fun j => row (Fin.castLE k.isLt.le j)) =
+    input (fun j => if hj : j.val < T then row ⟨j.val, hj⟩ else 0)
+  apply congrArg input
+  -- Every coordinate read before k is in the final row, with the same input-class mask.
+  funext j
+  rw [dif_pos (lt_trans j.isLt k.isLt)]
 
 /-- The frozen limit of a prefix reads scalar parameters strictly before the end of that prefix. -/
 theorem freeze_realLimit_congr {a b : ℕ → ℝ} {k : ℕ} (hab : ∀ i < k, a i = b i)
@@ -62,7 +69,44 @@ theorem alpha_eq_feedback_expect (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0
     (hT : S.MomentPL T) (b : ℕ) (hb : b ≤ T) :
     S.alpha ρ b = ∫ h, S.ψ b (fun j => S.alpha ρ j)
       (fun i => S.feedbackRow ρ T (S.momentClass b) h (Fin.castLE hb i)) ∂ν := by
-  sorry
+  let μ : Fin b → ℝ := fun j => S.alpha ρ j
+  let β (j : ℕ) := if j < b then S.alpha ρ j else 0
+  let mask (z : Fin b → ℝ) (i : Fin b) := if (F).outputClass i = S.momentClass b then z i else 0
+  let read (h : ℕ → ℝ) := S.ψ b μ (mask ((F).row ((F).stage ρ b).coef h b))
+  have hF := P.freeze_pl (S.alpha ρ)
+  -- At b = T the terminal moment hypothesis supplies continuity of the joint test.
+  obtain ⟨Lψ, pψ, hp⟩ := FeedbackPLProgram.momentPL_le S P hT hb
+  have hψ : Continuous fun x : (Fin b → ℝ) × (Fin b → ℝ) => S.ψ b x.1 x.2 :=
+    (hp.continuous.comp (Fin.continuous_append b b)).congr fun x => by
+      simp only [Function.comp, Fin.append_left, Fin.append_right]
+  have hrow : Continuous fun h : EuclideanSpace ℝ (Fin b) =>
+      mask ((F).row ((F).stage ρ b).coef (padHats h) b) :=
+    continuous_pi fun i => continuous_if_const _ (fun _ => by
+      obtain ⟨K, e, hi⟩ := (F).exists_prefixPL_row hF ((F).stage ρ b).coef hb i
+      exact hi.continuous b) fun _ => continuous_const
+  have hread : Continuous fun h : EuclideanSpace ℝ (Fin b) => read (padHats h) :=
+    hψ.comp ((continuous_const (y := μ)).prodMk hrow)
+  -- Equal hats below b give equal rows there, so the Gaussian prefix marginal applies.
+  have hmarg := (F).expect_stage_of_le ρ hF hρ hb read (fun h h' hh =>
+    congrArg (fun z => S.ψ b μ (mask z))
+      ((F).row_congr (a := ((F).stage ρ b).coef) (fun _ _ _ => rfl) hh)) hread.aestronglyMeasurable
+  calc
+    S.alpha ρ b = (S.freeze β).realLimit ρ (S.momentClass b) (S.ψ b μ) := Spec.alpha.eq_1 S ρ b
+    -- The truncated and full scalar assignments agree on every register used by this prefix.
+    _ = (F).realLimit ρ (S.momentClass b) (S.ψ b μ) :=
+      freeze_realLimit_congr S ρ (a := β) (b := S.alpha ρ) (k := b)
+        (fun j hj => if_pos hj) (S.momentClass b) (S.ψ b μ)
+    _ = ((F).stage ρ T).expect T read := hmarg.symm
+    _ = _ := by
+      change (∫ h, read (padHats h) ∂ν) = _
+      refine integral_congr_ae (.of_forall fun h => ?_)
+      -- Later stages retain the coefficients and row coordinates of the first b uses.
+      have hcoef : (F).row ((F).stage ρ T).coef (padHats h) b =
+          (F).row ((F).stage ρ b).coef (padHats h) b :=
+        (F).row_congr (fun j hj l => (F).stage_coef_of_le ρ hb hj l) (fun _ _ => rfl)
+      apply congrArg (S.ψ b μ)
+      funext i
+      simp only [mask, Spec.feedbackRow, Spec.realRow, (F).row_castLE _ _ hb i, hcoef]
 
 /-- ZHat [A:333] uses the original fan-in in both orientations. -/
 theorem feedback_hat_cov (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c) (i j : Fin T) :
