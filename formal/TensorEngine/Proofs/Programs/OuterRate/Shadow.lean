@@ -1,6 +1,8 @@
+import Mathlib.Analysis.Calculus.FDeriv.Mul
 import TensorEngine.Proofs.Programs.OuterRate.Sampling
 import TensorEngine.Proofs.Programs.Degenerate.Rank
 import TensorEngine.Proofs.Programs.Rate.Master
+import TensorEngine.Proofs.RatesGeneral.Tail
 
 open MeasureTheory
 
@@ -17,6 +19,55 @@ theorem locPL_mean_rootRate {T : Type*} [SeminormedAddCommGroup T] {k : ℕ}
       (∑ i, F (θ n E) (E i)) / n - ∫ ξ, F t ξ ∂(stdPi k) := by
   sorry
 
+/-- The first-order bound at the limiting tuple transfers the coordinate tail estimates. -/
+private theorem rootRate_differentiableAt {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    {μ : ∀ n, Measure (Ω n)} {ι : Type*} [Fintype ι] {X : ∀ n, Ω n → ι → ℝ}
+    {x : ι → ℝ} {f : (ι → ℝ) → ℝ} (hf : DifferentiableAt ℝ f x)
+    (hX : ∀ i, RootRate μ fun n ω => X n ω i - x i) :
+    RootRate μ fun n ω => f (X n ω) - f x := by
+  classical
+  obtain ⟨C, hC, hnear⟩ := Asymptotics.isBigO_iff'.mp hf.isBigO_sub
+  obtain ⟨r, hr, hball⟩ := Metric.eventually_nhds_iff.mp hnear
+  intro ε hε δ hδ
+  -- The smaller threshold keeps every good tuple inside the differentiability neighborhood.
+  let η := min ε (1 / 2 : ℝ)
+  let d := min r (δ / C)
+  have hη : 0 < η := lt_min hε (by norm_num)
+  have hd : 0 < d := lt_min hr (div_pos hδ hC)
+  let w (n : ℕ) (s : ℝ) := ((n + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + s)
+  let E (n : ℕ) (i : ι) : Set (Ω (n + 1)) := {ω | d * w n η ≤ |X (n + 1) ω i - x i|}
+  have hE := Rate.rateIdeal_summableRate.finset_sum
+    (a := fun i n => μ (n + 1) (E n i)) Finset.univ (fun i _ => hX i η hη d hd)
+  refine Rate.rateIdeal_summableRate.mono (fun n => ?_) hE
+  refine (measure_mono (t := ⋃ i, E n i) ?_).trans (measure_iUnion_fintype_le _ _)
+  intro ω hω
+  by_contra hout
+  have hn : (1 : ℝ) ≤ ((n + 1 : ℕ) : ℝ) := by exact_mod_cast Nat.succ_le_succ (Nat.zero_le n)
+  have hw : 0 < w n η := Real.rpow_pos_of_pos (zero_lt_one.trans_le hn) _
+  have hw1 : w n η ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos hn
+    (by linarith [show η ≤ 1 / 2 from min_le_right _ _])
+  have hwε : w n η ≤ w n ε := Real.rpow_le_rpow_of_exponent_le hn
+    (add_le_add_left (min_le_left ε (1 / 2 : ℝ)) _)
+  -- Outside the union the sup norm satisfies the same strict bound as each coordinate.
+  have hnorm : ‖X (n + 1) ω - x‖ < d * w n η := by
+    apply (pi_norm_lt_iff (mul_pos hd hw)).2
+    intro i
+    rw [Pi.sub_apply, Real.norm_eq_abs]
+    exact lt_of_not_ge fun hi => hout (Set.mem_iUnion.mpr ⟨i, hi⟩)
+  have hdist : dist (X (n + 1) ω) x < r := by
+    rw [dist_eq_norm]
+    exact hnorm.trans_le ((mul_le_of_le_one_right hd.le hw1).trans (min_le_left _ _))
+  have hfbound : |f (X (n + 1) ω) - f x| ≤ C * ‖X (n + 1) ω - x‖ := by
+    simpa only [Real.norm_eq_abs] using hball hdist
+  have hCd : C * d ≤ δ := by
+    rw [mul_comm, ← le_div_iff₀ hC]
+    exact min_le_right _ _
+  have hsmall : C * ‖X (n + 1) ω - x‖ < δ * w n ε := calc
+    _ < C * (d * w n η) := mul_lt_mul_of_pos_left hnorm hC
+    _ = (C * d) * w n η := (mul_assoc _ _ _).symm
+    _ ≤ δ * w n ε := mul_le_mul hCd hwε hw.le hδ.le
+  exact (not_lt_of_ge hω) (hfbound.trans_lt hsmall)
+
 /-- P74 (7)–(8) in Gram–Schmidt coordinates, including the diagonal of the last use. -/
 theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     (μ : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (μ n)] {m : ℕ} (c : ℕ → Fin m)
@@ -25,7 +76,100 @@ theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
     (hz : ∀ u ≤ k, c u = c k → cholRec c S u u = 0 →
       Rate.SummableRate fun n => μ n {ω | cholRec c (G n ω) u u ≠ 0}) :
     ∀ t, RootRate μ fun n ω => cholRec c (G n ω) k t - cholRec c S k t := by
-  sorry
+  classical
+  let R (F : (ℕ → ℕ → ℝ) → ℝ) := RootRate μ fun n ω => F (G n ω) - F S
+  -- Arithmetic on two entries is a differentiable map of their pair at the limiting Gram.
+  have pair (A B : (ℕ → ℕ → ℝ) → ℝ) (hA : R A) (hB : R B) (f : ℝ → ℝ → ℝ)
+      (hf : DifferentiableAt ℝ (fun z : Bool → ℝ => f (z false) (z true))
+        (fun i => cond i (B S) (A S))) : R (fun H => f (A H) (B H)) := by
+    let P (H : ℕ → ℕ → ℝ) (i : Bool) := cond i (B H) (A H)
+    refine rootRate_differentiableAt (μ := μ) (X := fun n ω => P (G n ω)) (x := P S)
+      (f := fun z => f (z false) (z true)) hf ?_
+    intro i
+    cases i with
+    | false => exact hA
+    | true => exact hB
+  -- Both recursions subtract an inner product over the earlier same-class columns.
+  have residual (a b : ℕ) (ha : a ≤ k) (hb : b ≤ k)
+      (hbrow : ∀ t : Fin b, R fun H => cholRec c H b t)
+      (harow : ∀ t : Fin b, R fun H => cholRec c H a t) :
+      R (fun H => H a b - ∑ t : Fin b, if c t = c a then
+        cholRec c H b t * cholRec c H a t else 0) := by
+    let term (H : ℕ → ℕ → ℝ) (t : Fin b) :=
+      if c t = c a then cholRec c H b t * cholRec c H a t else 0
+    have hterm (t : Fin b) : R (fun H => term H t) := by
+      by_cases ht : c t = c a
+      · simp only [term, if_pos ht]
+        exact pair _ _ (hbrow t) (harow t) (fun x y => x * y)
+          ((differentiableAt_apply false _).mul (differentiableAt_apply true _))
+      · simpa only [R, term, if_neg ht, sub_self] using rootRate_zero μ
+    have hsum : R (fun H => ∑ t, term H t) :=
+      rootRate_differentiableAt (X := fun n ω => term (G n ω)) (x := term S)
+        (f := fun z => ∑ t, z t)
+        (DifferentiableAt.fun_sum fun t _ => differentiableAt_apply t _) hterm
+    exact pair (fun H => H a b) (fun H => ∑ t, term H t) (hg a ha b hb) hsum (fun x y => x - y)
+      ((differentiableAt_apply false _).sub (differentiableAt_apply true _))
+  -- At a zero pivot a positive-width tail is contained in the shifted exceptional event.
+  have zeroPivot (b : ℕ) (hb : b ≤ k) (hc : c b = c k) (h0 : cholRec c S b b = 0)
+      (F : (ℕ → ℕ → ℝ) → ℝ) (hF : ∀ H, cholRec c H b b = 0 → F H = 0) : R F := by
+    intro ε hε δ hδ
+    have hbad := hz b hb hc h0
+    refine Rate.rateIdeal_summableRate.mono
+      (b := fun n => μ (n + 1) {ω | cholRec c (G (n + 1) ω) b b ≠ 0})
+      (fun n => measure_mono ?_) (ne_top_of_le_ne_top hbad
+        (ENNReal.tsum_comp_le_tsum_of_injective Nat.succ_injective
+          (fun n => μ n {ω | cholRec c (G n ω) b b ≠ 0})))
+    intro ω hω he
+    change δ * ((n + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |F (G (n + 1) ω) - F S| at hω
+    rw [hF _ he, hF S h0, sub_self, abs_zero] at hω
+    have hp : 0 < δ * ((n + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) := by positivity
+    exact (not_le_of_gt hp) hω
+  have rows : ∀ a, a ≤ k → c a = c k → ∀ b, R (fun H => cholRec c H a b) := by
+    intro a
+    induction a using Nat.strong_induction_on with
+    | _ a iha =>
+      intro ha hca b
+      induction b using Nat.strong_induction_on with
+      | _ b ihb =>
+        rcases lt_trichotomy b a with hba | rfl | hab
+        · by_cases hc : c b = c a
+          · have hb := hba.le.trans ha
+            have hcb := hc.trans hca
+            have entry (H : ℕ → ℕ → ℝ) := cholRec_lt_same c H hba hc
+            by_cases h0 : cholRec c S b b = 0
+            · exact zeroPivot b hb hcb h0 (fun H => cholRec c H a b)
+                (fun H he => by rw [entry, he, div_zero])
+            -- The quotient is differentiable at the nonzero limiting denominator.
+            have hr := residual a b ha hb (fun t => iha b hba hb hcb t) (fun t => ihb t t.isLt)
+            simp only [entry]
+            refine pair _ (fun H => cholRec c H b b) hr (iha b hba hb hcb b) (fun x y => x / y) ?_
+            simp only [div_eq_mul_inv]
+            exact (differentiableAt_apply false _).mul ((differentiableAt_apply true _).inv h0)
+          · have entry (H : ℕ → ℕ → ℝ) := cholRec_lt_ne c H hba hc
+            simpa only [R, entry, sub_self] using rootRate_zero μ
+        · by_cases h0 : cholRec c S b b = 0
+          · exact zeroPivot b ha hca h0 (fun H => cholRec c H b b) (fun _ he => he)
+          let v (H : ℕ → ℕ → ℝ) := H b b - ∑ t : Fin b, if c t = c b then
+            cholRec c H b t * cholRec c H b t else 0
+          have diag (H : ℕ → ℕ → ℝ) : cholRec c H b b = Real.sqrt (v H) := by
+            simpa only [v, pow_two] using cholRec_diag c H b
+          have hv : R v := residual b b ha ha (fun t => ihb t t.isLt) (fun t => ihb t t.isLt)
+          have hp : 0 < Real.sqrt (v S) :=
+            lt_of_le_of_ne (Real.sqrt_nonneg _) (fun he => h0 ((diag S).trans he.symm))
+          -- Multiply the tail threshold by the fixed limiting pivot before bounding the radicand.
+          intro ε hε δ hδ
+          refine Rate.rateIdeal_summableRate.mono (fun n => measure_mono ?_)
+            (hv ε hε (δ * Real.sqrt (v S)) (mul_pos hδ hp))
+          intro ω hω
+          change δ * _ ≤ |cholRec c (G (n + 1) ω) b b - cholRec c S b b| at hω
+          simp only [diag] at hω
+          change (δ * Real.sqrt (v S)) * _ ≤ |v (G (n + 1) ω) - v S|
+          rw [mul_right_comm δ (Real.sqrt (v S))]
+          exact (mul_le_mul_of_nonneg_right hω hp.le).trans
+            (RatesGen.abs_sqrt_sub_mul_le (Real.sqrt_pos.mp hp))
+        · have entry (H : ℕ → ℕ → ℝ) := cholRec_gt c H hab
+          simpa only [R, entry, sub_self] using rootRate_zero μ
+  exact rows k le_rfl rfl
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
     (φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
