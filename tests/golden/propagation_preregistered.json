@@ -9859,9 +9859,7 @@
   },
   "moe_granularity/muon": {
    "engine": {
-    "issues": [
-     "W_router's init is held at n^-1, the product of its per-axis rules (W_router: every crossed fan's init: held, as the coupled derivation leaves the built shares oscillating between envelopes): below the largest init its uses' fans keep stable, min(experts^(1/2) granularity^(1/2) n^-1, n^(-1/2)) (`solve._crossed_fans`), by at most min(experts^(1/2) granularity^(1/2), n^(1/2)) on the rays where its fans grow on different axes together; another binding row can hold its joint maximal init lower, which is not derived"
-    ],
+    "issues": [],
     "params": {
      "W_down": [
       "granularity^(1/2) n^(-1/2)",
@@ -9872,7 +9870,7 @@
       "granularity^(-1/2) n^(-1/2)"
      ],
      "W_router": [
-      "n^-1",
+      "min(granularity^(1/2) n^-1, n^(-1/2))",
       "min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1)"
      ],
      "W_shared_down": [
@@ -9914,7 +9912,7 @@
       "mu": "min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1)",
       "output_delta": "1",
       "param": "W_router",
-      "sigma": "n^-1"
+      "sigma": "min(granularity^(1/2) n^-1, n^(-1/2))"
      },
      "unembed": {
       "fan_in": "n",
@@ -9938,15 +9936,15 @@
     "params": {
      "W_down": [
       "granularity^(1/2) n^(-1/2)",
-      "granularity n^-1"
+      "experts^(-1/2) granularity n^-1"
      ],
      "W_gate": [
       "n^(-1/2)",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "W_router": [
       "n^-1",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "W_shared_down": [
       "n^(-1/2)",
@@ -9958,7 +9956,7 @@
      ],
      "W_up": [
       "n^(-1/2)",
-      "n^-1"
+      "experts^(-1/2) n^-1"
      ],
      "embed": [
       "1",
@@ -9984,7 +9982,7 @@
       "grad": "experts^(-1/2) granularity^-1",
       "input": "ln",
       "input_delta": "1",
-      "mu": "n^-1",
+      "mu": "experts^(-1/2) n^-1",
       "output_delta": "1",
       "param": "W_router",
       "sigma": "n^-1"

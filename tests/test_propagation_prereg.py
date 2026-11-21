@@ -326,10 +326,11 @@ def test_posthoc_derived_predictions_are_frozen(key):
 
 
 # Besides NARROW_EXPERTS, under Muon the router's mu is min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1) (a polar
-# step reads its selected rows, `ROUTER_SELECTED`) and its crossed init is held at n^-1 (the evaluation does not settle).
+# step reads its selected rows, `ROUTER_SELECTED`) and its init reads its built change there too (selected built rows);
+# under SGD a routed step reads its selected rows times M/P (`routed position alignment`): router and down mu x experts^-1/2
 POSTHOC_CHANGED = {
     "moe_granularity/adam": {"W_gate", "W_up"},
-    "moe_granularity/sgd": {"W_gate", "W_up"},
+    "moe_granularity/sgd": {"W_gate", "W_up", "W_router", "W_down"},
     "moe_granularity/muon": {"W_gate", "W_up", "W_router"},
     # R reads a = W^T c, c fixed-size: R's gradient reaches c only through finitely many sums, so a's change carries no
     # coordinate of R^T g (`solve._backward_sweep`'s cut) and R takes the CLT init 1 (a is n^-1/2), the TP limit's order
