@@ -41,7 +41,7 @@ theorem applyOp_sub (W W' : WIdx S N → ℝ) (k : ℕ) (x y : ℕ → ℝ) :
 
 omit [DecidableEq C] in
 /-- Frobenius bound for the executed forward primitive. -/
-private theorem linearE_frobenius {a b : ℕ} {α : ℝ} (hα : 0 ≤ α) (M : Fin a → Fin b → ℝ) (v : Vec b) :
+theorem linearE_frobenius {a b : ℕ} {α : ℝ} (hα : 0 ≤ α) (M : Fin a → Fin b → ℝ) (v : Vec b) :
     ‖linearE α M v‖ ≤ α * Real.sqrt (∑ i, ∑ j, M i j ^ 2) * ‖v‖ := by
   have hM : 0 ≤ ∑ i, ∑ j, M i j ^ 2 := sum_nonneg fun i _ => sum_nonneg fun j _ => sq_nonneg _
   apply (sq_le_sq₀ (norm_nonneg _) (by positivity)).1
@@ -55,7 +55,7 @@ private theorem linearE_frobenius {a b : ℕ} {α : ℝ} (hα : 0 ≤ α) (M : F
 
 omit [DecidableEq C] in
 /-- One matrix's squared Frobenius norm is part of the whole seed's squared norm. -/
-private theorem matrix_sq_le (D : WIdx S N → ℝ) (w : Fin S.M) :
+theorem matrix_sq_le (D : WIdx S N → ℝ) (w : Fin S.M) :
     ∑ i, ∑ j, matrix S D w i j ^ 2 ≤ ∑ x, D x ^ 2 := by
   rw [Fintype.sum_sigma]
   refine le_trans (le_of_eq ?_) (single_le_sum (fun v _ => sum_nonneg fun _ _ => sq_nonneg _) (mem_univ w))
@@ -64,7 +64,7 @@ private theorem matrix_sq_le (D : WIdx S N → ℝ) (w : Fin S.M) :
 
 omit [DecidableEq C] in
 /-- The fused factor turns `√(Rν)` into `√R`. -/
-private theorem factor_mul_sqrt_le {R ν : ℝ} (hB : Balanced N R ν) (w : Fin S.M) :
+theorem factor_mul_sqrt_le {R ν : ℝ} (hB : Balanced N R ν) (w : Fin S.M) :
     factor S N w * Real.sqrt (R * ν) ≤ Real.sqrt R := by
   have hν : 0 < Real.sqrt ν := Real.sqrt_pos.2 (by linarith [hB.one_le])
   have hs : Real.sqrt ν ≤ Real.sqrt (N (S.source w)) := Real.sqrt_le_sqrt (hB.lower _)

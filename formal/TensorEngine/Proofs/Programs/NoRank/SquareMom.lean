@@ -1,12 +1,8 @@
-/- NETSOR⊤+ bounded moments from the VarDim moment bound. The square program is the one-class spec `sqSpec`
-   (`VardimReal/Square.lean`); jointly pseudo-Lipschitz nonlinearities and moments make it a feedback PL program
-   (`feedbackPL_sq`); width-uniform bounds on its executed moments bound E (1/n) Σ_i ‖row_i‖^q at every width
-   (`integral_rowMom_le`), hence `MomBdd` by Markov (`netsor_moment_mom_bdd_jointPL`, with P71 Prop 9's
-   `uniform_moments_feedback`), the hypothesis of the master theorem `master_of_momBdd`. -/
+/- Expectation bounds for one-class feedback families, including the fixed-scalar slices of a random-scalar program. -/
 import TensorEngine.Proofs.Limits.PLMono
+import TensorEngine.Proofs.Programs.ClipMom.Netsor
 import TensorEngine.Proofs.Programs.NoRank.Defs
 import TensorEngine.Proofs.Programs.Univ.Markov
-import TensorEngine.Proofs.VardimPL.Moments
 import TensorEngine.Proofs.VardimReal.Square
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
@@ -102,15 +98,6 @@ theorem integral_rowMom_le (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) {K : 
     integral_finsetSum _ fun k _ => (hk k).1]
   simp only [integral_const, probReal_univ, smul_eq_mul, one_mul]
   exact add_le_add le_rfl (sum_le_sum fun k _ => (hk k).2)
-
-/-- **NETSOR⊤+ bounded moments, no rank hypothesis** (jointly pseudo-Lipschitz nonlinearities and moments; P71
-    Prop 9 on the one-class spec). -/
-theorem netsor_moment_mom_bdd_jointPL (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) (K : ℕ) :
-    MomBdd (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws) := fun q => by
-  obtain ⟨L, p, hP⟩ := feedbackPL_sq mat tr σ φ ψ hφ hψ K
-  obtain ⟨Mb, hMb⟩ := VardimReal.uniform_moments_feedback (R := 1) _ hP
-  exact tight_of_integral_le (fun n Ws => by positivity)
-    ((eventually_ge_atTop 1).mono fun n hn => integral_rowMom_le mat tr σ φ ψ hφ hψ Mb hMb q hn)
 
 #print axioms feedbackPL_sq
 #print axioms integral_rowMom_le

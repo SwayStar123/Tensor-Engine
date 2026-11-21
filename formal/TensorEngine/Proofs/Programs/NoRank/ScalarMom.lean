@@ -5,6 +5,7 @@
 import TensorEngine.Proofs.Programs.NoRank.JointStab
 import TensorEngine.Proofs.Programs.NoRank.SquareMom
 import TensorEngine.Proofs.ProgramsAS.ScalarDefs
+import TensorEngine.Proofs.VardimPL.Moments
 
 open MeasureTheory Finset
 

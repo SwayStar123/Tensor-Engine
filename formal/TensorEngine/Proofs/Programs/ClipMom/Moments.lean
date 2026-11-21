@@ -2,9 +2,9 @@
    width-uniform moment tables of every order for every G-var (`moment_tables`: strong induction over the G-vars,
    the clipped program's moments and the clipping gap closed by the layer cake at K = t^(1/2a)), hence bounded
    moments in probability (`momBdd_of_clippable`), the hypothesis of the master theorems. No rank hypothesis. -/
-import TensorEngine.Proofs.Programs.ClipMom.Gap
+import TensorEngine.Proofs.Programs.ClipMom.OneClass
+import TensorEngine.Proofs.Programs.ClipMom.ProfileMoments
 import TensorEngine.Proofs.Programs.NoRank.Zdot
-import TensorEngine.Proofs.VardimPL.LayerCake
 
 open MeasureTheory ProbabilityTheory Filter Finset
 open scoped ENNReal
@@ -102,16 +102,15 @@ lemma moment_step (h : Clippable X Xc T Λ P) {k : ℕ} (hk : k < T) {Mo : ℕ �
     rw [max_eq_left hK]
     simpa only [Fintype.card_fin] using hg
 
-/-- **P71 Proposition 9, abstract input map**: every G-var of a clippable program has width-uniform empirical
-    moments of every order. -/
+/-- P71 Proposition 9's expectation bound for TP3 [A:215-227] extends to any clippable square input map. -/
 theorem moment_tables (h : Clippable X Xc T Λ P) : ∀ k < T, ∀ q, ∃ B : ℝ, ∀ n, 1 ≤ n →
     ∫⁻ W, ENNReal.ofReal ((∑ i, |col mat tr X n W k i| ^ q) / n) ∂sLaw mat tr n ≤ ENNReal.ofReal B := by
-  intro k
-  induction k using Nat.strong_induction_on with
-  | _ k ih =>
-    intro hk
-    choose! Mo hMo using fun b (hb : b < k) => ih b hb (by omega)
-    exact moment_step h hk fun n hn b hb m => hMo b hb m n hn
+  obtain ⟨D, m, hc⟩ := squareRun_clipping mat tr h
+  intro k hk q
+  obtain ⟨B, hB⟩ := profile_moment_tables
+    (S := fun _ : {n : ℕ // 1 ≤ n} => S0 mat tr) (N := fun t => wd t.val)
+    (fun t => Balanced.const t.property) (fun _ => Nat.le_refl M) (fun t => hc t.val t.property) k hk q
+  exact ⟨B, fun n hn => hB ⟨n, hn⟩⟩
 
 /-- **Bounded moments of a clippable program** (no rank hypothesis): the G-vars before T have bounded empirical
     moments of every order in probability. -/

@@ -2,10 +2,9 @@
    arrays (the first input reads no vectors): if every input `σ_k φ_k` and moment map `ψ_b` is jointly
    pseudo-Lipschitz in (moments, history row), every executed vector has width-uniform empirical class-averaged
    moments of every natural order, and every scalar moment uniform absolute moments, over every balanced profile;
-   no rank hypothesis. Strong induction over instructions, all orders at once: a scalar's moments follow from the
-   earlier ones by Jensen (P71 (4.23)); the `K`-clipped program is jointly Lipschitz (moments `O(K^{p k})` per root),
-   its gap is bounded by earlier moments, and the layer cake closes. The moment-free theorem is the corollary for the
-   program without its moment maps. -/
+   no rank hypothesis. ClipMom supplies the vector table for the whole family. Jensen's bound (4.23) gives
+   the scalar table, and dropping the unread moment maps gives the moment-free theorem. -/
+import TensorEngine.Proofs.Programs.ClipMom.Feedback
 import TensorEngine.Proofs.VardimPL.LipMoments
 import TensorEngine.Proofs.VardimPL.ClipError
 import TensorEngine.Proofs.VardimPL.LayerCake
@@ -49,57 +48,6 @@ theorem integrable_integral_le {Ω : Type*} [MeasurableSpace Ω] {μ : Measure �
   exact ENNReal.toReal_le_of_le_ofReal hc h
 
 variable {C : Type} [DecidableEq C] {S : Spec C} {T : ℕ} {L B R : ℝ} {p : ℕ}
-
-/-- P71 (4.23), pathwise: `|μ_b|^q ≤ (B + L)^q · defectBudget`, by Jensen and pseudo-Lipschitz growth. -/
-private theorem abs_outMoment_pow_le (P : FeedbackPLProgram S T L p) (hbB : |S.ψ b 0 0| ≤ B) (hb : b < T)
-    {N : C → ℕ} (hn : 0 < N (S.momentClass b)) (W : WIdx S N → ℝ) (q : ℕ) :
-    |outMoment S N W b| ^ q ≤ (B + L) ^ q * defectBudget S N W b (S.momentClass b) ((p + 1) * q) := by
-  have hL := P.L_nonneg
-  have hB0 : 0 ≤ B := (abs_nonneg _).trans hbB
-  rcases Nat.eq_zero_or_pos q with rfl | hq
-  · simp only [pow_zero, mul_zero, one_mul, defectBudget, zero_tsub]
-    have : 0 ≤ ∑ l : Fin b, if S.outputClass l = S.momentClass b then empMoment S N W l 0 else 0 :=
-      sum_nonneg fun l _ => by split_ifs <;> simp [empMoment_nonneg]
-    have : (0 : ℝ) ≤ ∑ a : Fin b, (1 : ℝ) := by positivity
-    linarith
-  set c := S.momentClass b
-  set n := N c
-  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-  set μ := fun a : Fin b => outMoment S N W a
-  set u := fun i : Fin n => history S c (execute S N W b) i
-  set w := fun i : Fin n => 1 + (∑ a, |μ a| + ∑ l, |u i l|)
-  have hw : ∀ i, 0 ≤ w i := fun i => by positivity
-  have hx : ∀ i, |S.ψ b μ (u i)| ≤ (B + L) * w i ^ (p + 1) := by
-    intro i
-    have h := (P.moment_pl b hb).growth (Fin.append μ (u i))
-    simp only [Fin.append_left, Fin.append_right] at h
-    have hv : ‖(Fin.append μ (u i) : Fin (b + b) → ℝ)‖ ≤ ∑ a, |μ a| + ∑ l, |u i l| :=
-      (Limits.pi_norm_le_sum_abs _).trans_eq (sum_abs_append μ (u i))
-    refine h.trans ?_
-    rw [abs_of_nonneg hL]
-    gcongr
-    · exact hbB
-    · simp only [w]
-      linarith
-  have hpow : ∀ i, |S.ψ b μ (u i)| ^ q ≤ (B + L) ^ q * w i ^ ((p + 1) * q) := fun i => by
-    rw [pow_mul, ← mul_pow]
-    exact pow_le_pow_left₀ (abs_nonneg _) (hx i) q
-  have hjensen : (∑ i, |S.ψ b μ (u i)| / n) ^ q ≤ (∑ i, |S.ψ b μ (u i)| ^ q) / n := by
-    obtain ⟨r, rfl⟩ : ∃ r, q = r + 1 := ⟨q - 1, by omega⟩
-    have h := pow_sum_div_card_le_sum_pow (s := univ) (f := fun i : Fin n => |S.ψ b μ (u i)|)
-      (fun i _ => abs_nonneg _) r
-    simp only [card_univ, Fintype.card_fin] at h
-    rw [← sum_div, div_pow, pow_succ (n : ℝ), ← div_div, div_le_div_iff_of_pos_right hn']
-    exact h
-  have he : outMoment S N W b = (∑ i, S.ψ b μ (u i)) / n := outMoment_eq S N W b
-  calc |outMoment S N W b| ^ q ≤ (∑ i, |S.ψ b μ (u i)| / n) ^ q := by
-        rw [he, abs_div, abs_of_pos hn', ← sum_div]
-        exact pow_le_pow_left₀ (by positivity) (div_le_div_of_nonneg_right (abs_sum_le_sum_abs _ _) hn'.le) q
-    _ ≤ (∑ i, |S.ψ b μ (u i)| ^ q) / n := hjensen
-    _ ≤ (∑ i, (B + L) ^ q * w i ^ ((p + 1) * q)) / n :=
-        div_le_div_of_nonneg_right (sum_le_sum fun i _ => hpow i) hn'.le
-    _ = (B + L) ^ q * ((∑ i, w i ^ ((p + 1) * q)) / n) := by rw [← mul_sum, mul_div_assoc]
-    _ ≤ _ := mul_le_mul_of_nonneg_left (avg_one_add_pow_le N W hn (by nlinarith)) (by positivity)
 
 /-- P71 (4.23): a scalar's absolute moments of every order from the earlier tables. -/
 private theorem lintegral_outMoment_step (P : FeedbackPLProgram S T L p)
@@ -226,9 +174,7 @@ private theorem exists_moment_tables (J : ℕ) :
       lintegral_outMoment_step P hb hk hB (fun j hj r => (hM j hj S' rfl P hb N ν hB r).1.2)
         (fun j hj r => (hM j hj S' rfl P hb N ν hB r).2.2) q⟩
 
-/-- P71 Proposition 9 uniformly over a family: tables bounding every instruction's empirical moments and every
-    scalar's absolute moments, over every balanced profile, for every program with matrix count J, joint
-    pseudo-Lipschitz constants (L, p) and biases at most B. -/
+/-- P71 Proposition 9 (1.1)–(1.2) for TP3 [A:366-379], uniformly over programs with common PL and bias bounds. -/
 theorem uniform_moments_family (J : ℕ) :
     ∃ Mv Ms : ℕ → ℕ → ℝ, ∀ S' : Spec C, S'.M = J → FeedbackPLProgram S' T L p →
       (∀ k < T, |S'.σ k * S'.φ k 0 0| ≤ B ∧ |S'.ψ k 0 0| ≤ B) → ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν →
@@ -236,26 +182,27 @@ theorem uniform_moments_family (J : ℕ) :
         (Integrable (fun W => empMoment S' N W k q) (law S' N) ∧ ∫ W, empMoment S' N W k q ∂law S' N ≤ Mv k q) ∧
         Integrable (fun W => |outMoment S' N W k| ^ q) (law S' N) ∧
           ∫ W, |outMoment S' N W k| ^ q ∂law S' N ≤ Ms k q := by
-  choose! Mv Ms hM using exists_moment_tables (T := T) (L := L) (B := B) (R := R) (p := p) (C := C) J
-  refine ⟨Mv, Ms, fun S' hJ P hb N ν hB k hk q => ?_⟩
-  obtain ⟨⟨h0, h⟩, h0', h'⟩ := hM k hk S' hJ P hb N ν hB q
+  obtain ⟨Mv, Ms, hM⟩ := Programs.ClipMom.FeedbackCase.moment_tables
+    (C := C) (T := T) (J := J) (p := p) (L := L) (B := B) (R := R)
+  refine ⟨fun k q => max (Mv k q) 0, fun k q => max (Ms k q) 0, fun S' hJ P hb N ν hB k hk q => ?_⟩
+  obtain ⟨hv, hs⟩ := hM ⟨S', N, ν, hB, hJ.le, P, hb⟩ k hk q
   exact ⟨integrable_integral_le (measurable_empMoment_of N (fun _ hj => P.continuous_input hj)
-      (fun _ hb => P.continuous_moment hb) hk q) (fun W => empMoment_nonneg N W k q) h0 h,
+      (fun _ hb => P.continuous_moment hb) hk q) (fun W => empMoment_nonneg N W k q) (le_max_right _ _)
+      (hv.trans (ENNReal.ofReal_le_ofReal (le_max_left _ _))),
     integrable_integral_le ((continuous_outMoment_of N (fun _ hj => P.continuous_input hj)
-      (fun _ hb => P.continuous_moment hb) hk).abs.pow q).measurable (fun W => by positivity) h0' h'⟩
+      (fun _ hb => P.continuous_moment hb) hk).abs.pow q).measurable (fun W => by positivity) (le_max_right _ _)
+      (hs.trans (ENNReal.ofReal_le_ofReal (le_max_left _ _)))⟩
 
 omit [DecidableEq C] in
 /-- The biases `|σ_k φ_k(0, 0)|`, `|ψ_k(0, 0)|`, `k < T`, are at most their sum. -/
-private theorem bias_le (S : Spec C) (T : ℕ) : ∀ k < T,
+theorem bias_le (S : Spec C) (T : ℕ) : ∀ k < T,
     |S.σ k * S.φ k 0 0| ≤ ∑ j ∈ range T, (|S.σ j * S.φ j 0 0| + |S.ψ j 0 0|) ∧
       |S.ψ k 0 0| ≤ ∑ j ∈ range T, (|S.σ j * S.φ j 0 0| + |S.ψ j 0 0|) := fun k hk => by
   have h := single_le_sum (f := fun j => |S.σ j * S.φ j 0 0| + |S.ψ j 0 0|)
     (fun j _ => add_nonneg (abs_nonneg _) (abs_nonneg _)) (mem_range.2 hk)
   exact ⟨le_trans (le_add_of_nonneg_right (abs_nonneg _)) h, le_trans (le_add_of_nonneg_left (abs_nonneg _)) h⟩
 
-/-- P71 Proposition 9 (1.1): for a program whose inputs and moment maps are jointly pseudo-Lipschitz in (moments,
-    history row), every instruction's empirical class-averaged moments of every natural order are integrable and
-    bounded uniformly over all balanced profiles; no rank hypothesis. -/
+/-- P71 Proposition 9 (1.1) gives the balanced-profile vector moment estimate for TP3 [A:366-379]. -/
 theorem uniform_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L R : ℝ} {p : ℕ}
     (P : FeedbackPLProgram S T L p) :
     ∃ M : ℕ → ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ k < T, ∀ q : ℕ,
@@ -263,8 +210,7 @@ theorem uniform_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) {T : �
   obtain ⟨Mv, _, hM⟩ := uniform_moments_family (C := C) (T := T) (L := L) (B := _) (R := R) (p := p) S.M
   exact ⟨Mv, fun N ν hB k hk q => (hM S rfl P (bias_le S T) N ν hB k hk q).1⟩
 
-/-- P71 Proposition 9 (1.2): the scalar moments' absolute moments of every natural order are integrable and bounded
-    uniformly over all balanced profiles. -/
+/-- P71 Proposition 9 (1.2) gives the balanced-profile scalar moment estimate for TP3 [A:366-379]. -/
 theorem uniform_scalar_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L R : ℝ} {p : ℕ}
     (P : FeedbackPLProgram S T L p) :
     ∃ M : ℕ → ℕ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ b < T, ∀ q : ℕ,
