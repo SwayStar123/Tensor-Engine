@@ -115,6 +115,15 @@ theorem project_executedRows (k n : ℕ) (x : Input (M + v + 1) d n) :
   let G := fun a => Outer.exG P.encoded.mat P.encoded.tr P.encoded.σ P.encodedOrder
     (P.encodedKernel x.2) n a x.1
   let H := fun a => Outer.reg P.encodedOrder (P.encodedKernel x.2) (G a)
+  -- Evaluate column a at horizon b on its known input vector.
+  have evalCol {a b : ℕ} (hab : a < b) (i : Fin n) (y : Fin n → ℝ)
+      (hy : GenX.xin (Outer.xO P.encodedOrder (P.encodedKernel x.2) P.encoded.σ) (G a) a = y) :
+      G b i ⟨a, hab⟩ = (if P.encoded.tr a then
+        Ops.linearT (1 / Real.sqrt n) (blk x.1 (P.encoded.mat a)) y
+      else Ops.linear (1 / Real.sqrt n) (blk x.1 (P.encoded.mat a)) y) i := by
+    subst y
+    exact GenX.gvarsT_col P.encoded.mat P.encoded.tr
+      (Outer.xO P.encodedOrder (P.encodedKernel x.2) P.encoded.σ) x.1 hab i
   have restrictG {a b : ℕ} (hab : a ≤ b) :
       (fun i (c : Fin a) => G b i (Fin.castLE hab c)) = G a :=
     GenX.gvarsT_restrict P.encoded.mat P.encoded.tr _ x.1 hab
@@ -131,23 +140,31 @@ theorem project_executedRows (k n : ℕ) (x : Input (M + v + 1) d n) :
     funext i
     rw [rowEq, Fin.append_right_nil _ _ rfl]
     funext j
-    -- Each fresh register is the order-zero constant, so its matrix generates the decoded column.
+    have hj : (j : ℕ) < v := j.isLt
+    -- At order zero the sum has exactly one index, the empty tuple.
     have hone (l : Fin n) : H j j l = 1 := by
+      have horder : P.encodedOrder j = 0 := if_pos hj
       change Outer.reg _ _ (G j) j l = 1
       rw [Outer.reg_of_le _ _ _ le_rfl]
-      simp [encodedKernel, encodedOrder, j.isLt, Fintype.card_fun]
+      calc
+        _ = (∑ _ : Fin (P.encodedOrder j) → Fin n, (1 : ℝ)) / (n : ℝ) ^ P.encodedOrder j := by
+          simp only [encodedKernel, dif_pos hj]
+        _ = 1 := by rw [horder, Fintype.sum_unique, pow_zero, div_one]
     have hx : GenX.xin (Outer.xO P.encodedOrder (P.encodedKernel x.2) P.encoded.σ) (G j) j =
         fun _ => 1 := by
       rw [Outer.xin_xO _ _ le_rfl]
       funext l
       change P.encoded.σ j * H j j l = 1
-      rw [hone]
-      simp [encoded, IV.encSig, j.isLt]
-    change GenX.gvarsT P.encoded.mat P.encoded.tr
-      (Outer.xO P.encodedOrder (P.encodedKernel x.2) P.encoded.σ) n v x.1 i ⟨j, j.isLt⟩ =
-      IV.xiOf (M := M) (d := v) (IV.restr x.1) i j
-    rw [GenX.gvarsT_col P.encoded.mat P.encoded.tr _ x.1 j.isLt i, hx]
-    simp only [encoded, IV.encTr, dif_pos j.isLt, if_pos j.isLt, Bool.false_eq_true, if_false, IV.xiOf]
+      have hσ : P.encoded.σ j = 1 := if_pos hj
+      rw [hone l, hσ, mul_one]
+    -- The forward product on ones uses the same fresh block as the decoder.
+    change G v i j = IV.xiOf (M := M) (d := v) (IV.restr x.1) i j
+    have ht : P.encoded.tr j = false := if_pos hj
+    have hm : P.encoded.mat j = (Fin.natAdd M j).castSucc := dif_pos hj
+    calc
+      G v i j = Ops.linear (1 / Real.sqrt n) (blk x.1 (Fin.natAdd M j).castSucc) (fun _ => 1) i := by
+        simpa only [ht, hm, Bool.false_eq_true, if_false] using (evalCol (b := v) hj i (fun _ => 1) hx)
+      _ = IV.xiOf (M := M) (d := v) (IV.restr x.1) i j := rfl
   | succ k ih =>
     let R := P.executedRows (decodeVectorInput 1 x) k
     let h := fun i => Outer.vstat (P.kernel x.2 k (R i)) R
@@ -174,19 +191,19 @@ theorem project_executedRows (k n : ℕ) (x : Input (M + v + 1) d n) :
           rw [Outer.xin_xO _ _ le_rfl]
           funext l
           exact congrArg (P.encoded.σ (v + k) * ·) (hnew l)
-        change GenX.gvarsT P.encoded.mat P.encoded.tr
-          (Outer.xO P.encodedOrder (P.encodedKernel x.2) P.encoded.σ) n ((v + k) + 1) x.1 i
-            (Fin.last (v + k)) = _
-        rw [GenX.gvarsT_col P.encoded.mat P.encoded.tr _ x.1 (Nat.lt_succ_self (v + k)) i, hx]
+        -- The last coordinate at the successor horizon is column v + k on the scaled register.
+        change G ((v + k) + 1) i (Fin.last (v + k)) = _
+        refine (evalCol (b := (v + k) + 1) (Nat.lt_succ_self (v + k)) i _ hx).trans ?_
         have hlt : ¬ v + k < v := by omega
+        -- Beyond the prefix, the orientation, matrix label and scale all read native line k.
+        simp only [encoded, IV.encTr, IV.encSig, dif_neg hlt, if_neg hlt, Nat.add_sub_cancel_left, scale]
         cases hm : P.mat k with
         | none =>
-          cases ht : P.tr k <;>
-            simp [encoded, IV.encTr, IV.encSig, scale, hlt, Nat.add_sub_cancel_left,
-              hm, ht, Ops.linear_apply, Ops.linearT_apply]
+          -- A register-only line applies the padding matrix to the zero vector.
+          cases ht : P.tr k <;> simp [Ops.linear_apply, Ops.linearT_apply]
         | some m =>
-          cases ht : P.tr k <;>
-            simp [encoded, IV.encTr, IV.encSig, scale, hlt, hm, ht, R, h, decodeVectorInput, IV.restr, blk]
+          -- Decoding restricts to the very same block and preserves the register input.
+          rfl
       · conv_rhs => rw [Fin.snoc_castSucc]
         have hc := congrFun (congrFun (restrictG (Nat.le_succ (v + k))) i) c
         exact hc.trans (by simpa only [Fin.append_left] using congrFun (prev i) (Fin.castAdd k c))
