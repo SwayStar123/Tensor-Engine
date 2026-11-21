@@ -107,12 +107,94 @@ theorem readout_as_test (o : Readout r d K) (ho : o.Regular) (hψ : Joint (P.ψ 
     exact ⟨h, hh, fun n c q => (he n c (P.momentAt K c q K) q).symm,
       fun c => (hl c (P.starMoment μ S K c K)).symm⟩
 
+private theorem continuous_uncurry_of_joint {a b : ℕ} {f : (Fin a → ℝ) → (Fin b → ℝ) → ℝ}
+    (hf : Joint f) : Continuous fun p : (Fin a → ℝ) × (Fin b → ℝ) => f p.1 p.2 := by
+  obtain ⟨L, t, h⟩ := hf
+  -- Appending the two arguments reconstructs the vector on which the PL bound holds.
+  simpa only [Function.comp_def, stacked, Fin.append_left, Fin.append_right] using
+    h.continuous.comp (Fin.continuous_append a b)
+
 /-- Regularity on the finite program gives joint continuity in the actual data and external parameters. -/
 theorem continuous_eval (hφ : ∀ k < K, Joint (P.input k))
     (hψ : ∀ b ≤ K, Joint (P.ψ b) ∨ ParameterOnly (P.ψ b))
     (o : Readout r d K) (ho : o.Regular) (n : ℕ) :
     Continuous fun x : (Fin r → ℝ) × Draw M d n => P.eval o x.1 x.2 := by
-  sorry
+  let X := (Fin r → ℝ) × Draw M d n
+  have hV (i : Fin n) : Continuous fun x : X => x.2.1 i :=
+    (continuous_apply i).comp (continuous_fst.comp continuous_snd)
+  -- Each extended matrix entry selects from the supplied entries followed by a constant zero.
+  have hW (u : Idx (M + 1) n) : Continuous fun x : X => zeroExtend x.2.2 u := by
+    have hw : Continuous fun x : X => fun w : Fin M => x.2.2 (w, u.2) :=
+      continuous_pi fun w => (continuous_apply (w, u.2)).comp (continuous_snd.comp continuous_snd)
+    exact (continuous_apply u.1).comp
+      (Continuous.finSnoc (A := fun _ => ℝ) (g := fun _ : X => 0) hw continuous_const)
+  have hψc (b : ℕ) (hb : b ≤ K) :
+      Continuous fun p : (Fin (r + b) → ℝ) × (Fin (d + b) → ℝ) => P.ψ b p.1 p.2 := by
+    rcases hψ b hb with hj | ⟨F, hF, heq⟩
+    · exact continuous_uncurry_of_joint hj
+    -- A parameter-only Moment factors through its scalar arguments.
+    · simp only [heq]
+      exact hF.comp continuous_fst
+  -- At a fixed row prefix, strong induction supplies the earlier Moments read by each kernel.
+  have moments (k : ℕ) (hk : k ≤ K)
+      (hG : ∀ i : Fin n, Continuous fun x : X => P.rows k x.1 x.2 i) :
+      ∀ b ≤ k, Continuous fun x : X => P.momentAt k x.1 x.2 b := by
+    intro b
+    induction b using Nat.strong_induction_on with
+    | _ b ih =>
+      intro hb
+      have hm : Continuous fun x : X => fun c : Fin b => P.momentAt k x.1 x.2 c :=
+        continuous_pi fun c => ih c c.isLt (c.isLt.le.trans hb)
+      have step : (fun x : X => P.momentAt k x.1 x.2 b) = fun x =>
+          (∑ j, P.ψ b (Fin.append x.1 fun c : Fin b => P.momentAt k x.1 x.2 c)
+            (Fin.append (x.2.1 j) fun c : Fin b => P.rows k x.1 x.2 j (Fin.castLE hb c))) / n :=
+        funext fun x =>
+          (IV.momV_eq (ψ := fixed P.ψ x.1) x.2.1 (P.rows k x.1 x.2) b).trans (dif_pos hb)
+      rw [step]
+      refine (continuous_finsetSum _ fun j _ => ?_).div_const _
+      have hg : Continuous fun x : X => fun c : Fin b => P.rows k x.1 x.2 j (Fin.castLE hb c) :=
+        continuous_pi fun c => (continuous_apply (Fin.castLE hb c)).comp (hG j)
+      exact (hψc b (hb.trans hk)).comp₂ ((Fin.continuous_append r b).comp₂ continuous_fst hm)
+        ((Fin.continuous_append d b).comp₂ (hV j) hg)
+  -- Extend each row by the next matrix product, using the Moments of its current prefix.
+  have rows : ∀ k ≤ K, ∀ i : Fin n, Continuous fun x : X => P.rows k x.1 x.2 i := by
+    intro k
+    induction k with
+    | zero => exact fun _ _ => continuous_const
+    | succ k ih =>
+      intro hsucc i
+      have hk : k < K := Nat.lt_of_succ_le hsucc
+      have hG := ih hk.le
+      have hm : Continuous fun x : X => fun b : Fin k => P.momentAt k x.1 x.2 b :=
+        continuous_pi fun b => moments k hk.le hG b b.isLt.le
+      have hx (j : Fin n) : Continuous fun x : X =>
+          IV.inpV P.σ (fixed P.input x.1) (fixed P.ψ x.1) x.2.1 (P.rows k x.1 x.2) j :=
+        continuous_const.mul ((continuous_uncurry_of_joint (hφ k hk)).comp₂
+          ((Fin.continuous_append r k).comp₂ continuous_fst hm)
+          ((Fin.continuous_append d k).comp₂ (hV j) (hG j)))
+      simp only [Program.rows, IV.gvarsV]
+      refine Continuous.finSnoc (A := fun _ => ℝ) (hG i) ?_
+      -- The orientation fixes the row or column used in this finite sum.
+      by_cases ht : P.tr k = true
+      · simp only [if_pos ht, Ops.linearT_apply, blk]
+        exact (continuous_finsetSum Finset.univ fun j _ =>
+          (hx j).mul (hW (P.matIndex k, j, i))).mul_const _
+      · simp only [if_neg ht, Ops.linear_apply, blk]
+        exact (continuous_finsetSum Finset.univ fun j _ =>
+          (hW (P.matIndex k, i, j)).mul (hx j)).mul_const _
+  have hG := rows K le_rfl
+  -- The terminal test reads every Moment through K, including the one on the full row.
+  have hm (b : Fin (K + 1)) : Continuous fun x : X => P.momentAt K x.1 x.2 b :=
+    moments K le_rfl hG b (Nat.le_of_lt_succ b.isLt)
+  cases o with
+  | moment b => exact hm b
+  | test h =>
+    change Joint h at ho
+    unfold Program.eval
+    refine (continuous_finsetSum _ fun i _ => ?_).div_const _
+    exact (continuous_uncurry_of_joint ho).comp₂
+      ((Fin.continuous_append r (K + 1)).comp₂ continuous_fst (continuous_pi hm))
+      ((Fin.continuous_append d K).comp₂ (hV i) (hG i))
 
 /-- The compact-cube estimate concerns only the Gaussian draw, so it passes through the IV law. -/
 theorem iv_readout_uniform (hφ : ∀ k < K, Joint (P.input k)) (hψ : ∀ b ≤ K, Joint (P.ψ b))
