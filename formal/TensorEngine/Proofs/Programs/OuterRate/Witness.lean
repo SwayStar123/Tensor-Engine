@@ -55,7 +55,13 @@ theorem gaussianMean_scaled_law {n : ℕ} (hn : 0 < n) :
     (gaussianMeanLaw n).map (fun x => Real.sqrt n * gaussianMean n x) = gaussianReal 0 1 := by
   let c := fun k : Idx 2 n => if k.1 = 0 then (1 : ℝ) / n else 0
   let F := fun W : Idx 2 n → ℝ => ∑ k, W k * c k
-  have hm : Measurable F := Finset.measurable_sum _ fun k _ => (measurable_pi_apply k).mul_const (c k)
+  have hm : Measurable F := by
+    refine Finset.measurable_sum (f := fun k (W : Idx 2 n → ℝ) => W k * c k) Finset.univ ?_
+    intro k _
+    -- The coordinate projection is real-valued before weighting by c k.
+    have hcoord : Measurable (fun W : Idx 2 n → ℝ => W k) :=
+      measurable_pi_apply (X := fun _ : Idx 2 n => ℝ) k
+    exact hcoord.mul_const (c k)
   have hF : (fun x : Input 2 0 n => Real.sqrt n * gaussianMean n x) = F ∘ Prod.fst :=
     funext (gaussianMean_scaled_sum hn)
   -- Each of the n² entries in the first block has coefficient 1/n.
