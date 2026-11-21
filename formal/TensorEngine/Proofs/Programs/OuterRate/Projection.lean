@@ -31,7 +31,35 @@ def encodedKernel (t : Fin d → ℝ) : Outer.Kern P.encodedOrder := fun a u w =
 theorem encodedKernel_pl (a : ℕ) : ∃ (L : ℝ) (p : ℕ), Limits.PLn
     (fun q : (Fin d → ℝ) × ((Fin (a + a) → ℝ) × Rows (P.encodedOrder a) (a + a)) =>
       P.encodedKernel q.1 a q.2.1 q.2.2) L p := by
-  sorry
+  by_cases h : a < v
+  · refine ⟨0, 0, ?_⟩
+    intro x y
+    simp [encodedKernel, h]
+  · obtain ⟨L, p, hk⟩ := P.kernel_pl (a - v)
+    -- The anchor and every summed row read the same original columns.
+    let col (c : Fin (v + (a - v) + (a - v))) : Fin (a + a) :=
+      Fin.cast (by omega) (column v (a - v) c)
+    let slot (l : Fin (P.order (a - v))) : Fin (P.encodedOrder a) :=
+      Fin.cast (by simp [encodedOrder, h]) l
+    let A : ((Fin d → ℝ) × ((Fin (a + a) → ℝ) × Rows (P.encodedOrder a) (a + a))) →+
+        ((Fin d → ℝ) × ((Fin (v + (a - v) + (a - v)) → ℝ) ×
+          Rows (P.order (a - v)) (v + (a - v) + (a - v)))) :=
+      { toFun := fun x => (x.1, (fun c => x.2.1 (col c)), fun l c => x.2.2 (slot l) (col c))
+        map_zero' := rfl
+        map_add' := fun _ _ => rfl }
+    refine ⟨|L|, p, ?_⟩
+    simp only [encodedKernel, dif_neg h]
+    apply hk.comp_hom A
+    intro x
+    -- Coordinate restriction contracts each factor of the product sup norm.
+    change max ‖x.1‖ (max ‖fun c => x.2.1 (col c)‖ ‖fun l c => x.2.2 (slot l) (col c)‖) ≤ ‖x‖
+    refine max_le (norm_fst_le x) (max_le ?_ ?_)
+    · refine (pi_norm_le_iff_of_nonneg (norm_nonneg x)).2 fun c => ?_
+      exact (norm_le_pi_norm x.2.1 (col c)).trans ((norm_fst_le x.2).trans (norm_snd_le x))
+    · refine (pi_norm_le_iff_of_nonneg (norm_nonneg x)).2 fun l => ?_
+      refine (pi_norm_le_iff_of_nonneg (norm_nonneg x)).2 fun c => ?_
+      exact (norm_le_pi_norm (x.2.2 (slot l)) (col c)).trans
+        ((norm_le_pi_norm x.2.2 (slot l)).trans ((norm_snd_le x.2).trans (norm_snd_le x)))
 
 /-- The matrix blocks are the original matrices, the v fresh matrices, and one padding matrix. -/
 def encoded : ScalarProgram (M + v + 1) d where
