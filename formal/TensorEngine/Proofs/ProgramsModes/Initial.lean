@@ -71,12 +71,21 @@ theorem initialRows_integrable : (initialRowModel mat tr σ φ ψ μ S K).Integr
     change (matsLaw (M + d) n).map (fun W => (IV.vOf μ A W, IV.restr W)) = IV.ivLaw M n μ S
     rw [IV.map_encSplit, IV.ivLaw, IV.ivRow_eq]
   obtain ⟨L', p', hg⟩ := decodeInitialRow_pl μ S K hf
-  have hi := feedbackRows_integrable (IV.encMat mat d) (IV.encTr tr d) (IV.encSig σ d) (d + K)
-    (IV.jointPL_encPhi μ A hφ) (IV.jointPL_encPsi μ A hψ) _ L' p' hg n i
+  let E := feedbackRowModel (IV.encMat mat d) (IV.encTr tr d) (IV.encSig σ d)
+    (IV.encPhi μ A φ) (IV.encPsi μ A ψ) (d + K)
+  -- The encoded row law is the Gaussian law of all M + d matrices.
+  have hi : Integrable (fun W => f (decodeInitialRow μ S K (E.row n W i))) (matsLaw (M + d) n) :=
+    feedbackRows_integrable (IV.encMat mat d) (IV.encTr tr d) (IV.encSig σ d) (d + K)
+      (IV.jointPL_encPhi μ A hφ) (IV.jointPL_encPsi μ A hψ) (f ∘ decodeInitialRow μ S K) L' p' hg n i
   have hF := hf.continuous.measurable.comp ((measurable_pi_apply i).comp
     ((initialRows_symmetric mat tr σ μ S K hφ hψ).measurable_row n))
+  -- Pull the integrability goal back along the Gaussian seed split.
   apply (hsplit.integrable_comp hF.aestronglyMeasurable).mp
-  simpa only [Function.comp_def, (initialRows_decode mat tr σ φ ψ μ S K).1] using hi
+  -- The decoder identifies the two scalar tests at each seed.
+  refine hi.congr (ae_of_all (matsLaw (M + d) n) fun W => ?_)
+  have hrow : decodeInitialRow μ S K (E.row n W i) = D.row n (split W) i :=
+    (initialRows_decode mat tr σ φ ψ μ S K).1 n W i
+  exact congrArg f hrow
 
 /-- Transfer every mean power through the finite-width encoding before taking a width coupling. -/
 theorem initialAverage_powerMeans : (initialRowModel mat tr σ φ ψ μ S K).PowerMeans := by
