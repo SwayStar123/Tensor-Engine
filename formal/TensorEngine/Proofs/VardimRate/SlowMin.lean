@@ -1,3 +1,4 @@
+import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.Programs.Measurable.Controlled
 import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.VardimReal.Coupled
@@ -48,14 +49,38 @@ theorem onesMatmulAverage_law (tr : Bool) (n : Bool → ℕ) (hn : ∀ c, 0 < n 
 /-- The first output has only its centred Gaussian hat in the VarDim recursion. -/
 theorem first_output_realLimit_coord {C : Type} [DecidableEq C] (S : Spec C) (ρ : C → ℝ) :
     S.realLimit (T := 1) ρ (S.outputClass 0) (fun u => u 0) = 0 := by
-  sorry
+  let A : Matrix (Fin 1) (Fin 1) ℝ := (S.stage ρ 1).hatCov 1
+  let p : EuclideanSpace ℝ (Fin 1) →L[ℝ] ℝ := EuclideanSpace.proj (0 : Fin 1)
+  -- The first instruction has no history, so its correction is an empty sum.
+  have hrow (h : EuclideanSpace ℝ (Fin 1)) : S.realRow ρ 1 (S.outputClass 0) h 0 = p h := by
+    change (if S.outputClass 0 = S.outputClass 0 then
+      S.row (S.stage ρ 1).coef (padHats h) 1 (Fin.last 0) else 0) = h (0 : Fin 1)
+    rw [if_pos rfl, Spec.row, Fin.snoc_last, Fin.sum_univ_zero, add_zero, padHats,
+      dif_pos Nat.zero_lt_one]
+  have hint : Integrable (fun h : EuclideanSpace ℝ (Fin 1) => h) (multivariateGaussian 0 A) :=
+    IsGaussian.integrable_id
+  change (∫ h, S.realRow ρ 1 (S.outputClass 0) h 0 ∂multivariateGaussian 0 A) = 0
+  calc
+    (∫ h, S.realRow ρ 1 (S.outputClass 0) h 0 ∂multivariateGaussian 0 A) =
+        ∫ h, p h ∂multivariateGaussian 0 A := integral_congr_ae (Eventually.of_forall hrow)
+    -- Project the mean of the whole Gaussian vector.
+    _ = p (∫ h, h ∂multivariateGaussian 0 A) := p.integral_comp_comm hint
+    _ = 0 := by rw [integral_id_multivariateGaussian, map_zero]
 
 /-- Experiment k uses P72's m = k + 3, with m columns and ⌊log m⌋ rows. -/
 def slowMinProfile (k : ℕ) (c : Bool) : ℕ :=
   if c then ⌊Real.log (↑(k + 3) : ℝ)⌋₊ else k + 3
 
 theorem slowMinProfile_pos (k : ℕ) (c : Bool) : 0 < slowMinProfile k c := by
-  sorry
+  cases c
+  · change 0 < k + 3
+    omega
+  · change 0 < ⌊Real.log (↑(k + 3) : ℝ)⌋₊
+    have hm : (3 : ℝ) ≤ (↑(k + 3) : ℝ) := by
+      exact_mod_cast (Nat.le_add_left 3 k)
+    have hm_pos : 0 < (↑(k + 3) : ℝ) := lt_of_lt_of_le (by norm_num : (0 : ℝ) < 3) hm
+    -- Since exp 1 < 3, the logarithm is at least one before flooring.
+    exact Nat.floor_pos.2 ((Real.le_log_iff_exp_le hm_pos).2 (Real.exp_one_lt_three.le.trans hm))
 
 theorem slowMinProfile_injective : Function.Injective slowMinProfile := by
   intro i j h
@@ -63,7 +88,14 @@ theorem slowMinProfile_injective : Function.Injective slowMinProfile := by
 
 theorem slowMin_min_tendsto :
     Tendsto (fun k => min (slowMinProfile k false) (slowMinProfile k true)) atTop atTop := by
-  sorry
+  have hcols : Tendsto (fun k : ℕ => k + 3) atTop atTop := tendsto_add_atTop_nat 3
+  have hcast : Tendsto (fun n : ℕ => (n : ℝ)) atTop atTop := tendsto_natCast_atTop_atTop
+  -- The cast, logarithm and floor each preserve divergence to atTop.
+  have hlog : Tendsto (fun k : ℕ => Real.log (↑(k + 3) : ℝ)) atTop atTop :=
+    Real.tendsto_log_atTop.comp (hcast.comp hcols)
+  have hrows : Tendsto (fun k : ℕ => ⌊Real.log (↑(k + 3) : ℝ)⌋₊) atTop atTop :=
+    (tendsto_nat_floor_atTop (α := ℝ)).comp hlog
+  exact tendsto_inf_atTop atTop hcols hrows
 
 /-- The independent product is over full Gaussian matrix experiments. -/
 abbrev slowMinProduct : Measure (∀ k, WIdx witnessSpec (slowMinProfile k) → ℝ) :=
