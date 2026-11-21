@@ -1,0 +1,46 @@
+++ b/VERIFY_LOG.txt
+@@ -0,0 +1,44 @@
+=== git log --oneline -1
+a6d1bd6 Lean: Gaussian route exports HDEPTH; witness gradient reads every block (no block keeps the sign symmetry)
+=== grep -rnw sorry (TrainedDeep proofs, generated, axioms) | wc -l
+0
+=== python tools/lean_cache.py build
+exit 1
+19895:error: TensorEngine/Proofs/TrainedDeep/Witness7.lean:214:6: Tactic `rewrite` failed: Did not find an occurrence of the pattern
+19927:Full error:
+25543:error: build failed
+error: build failed
+lean cache: uploaded 43 objects, 972273 bytes (209s)
+lean cache: lake build failed (exit 1); 2787 modules fetched, 43 objects uploaded
+=== python tools/lean_cache.py build TwoStepCert
+exit 0
+lean cache: uploaded 0 objects, 0 bytes (81s)
+lean cache: 2814 modules fetched, 0 objects uploaded
+=== cd formal && lake env lean TensorEngine/Axioms/TrainedDeep.lean
+exit 1
+printed 0; non-standard 0; sorryAx in output: False
+=== python tools/lean_imports.py
+uncaught exception: object file '/workspace/Tensor-Engine/formal/.lake/build/lib/lean/TensorEngine/Axioms/TrainedDeep.olean' of module TensorEngine.Axioms.TrainedDeep does not exist
+Traceback (most recent call last):
+  File "/workspace/Tensor-Engine/tools/lean_imports.py", line 391, in <module>
+    main()
+  File "/workspace/Tensor-Engine/tools/lean_imports.py", line 370, in main
+    run_lean(out)
+  File "/workspace/Tensor-Engine/tools/lean_imports.py", line 43, in run_lean
+    subprocess.run(["lake", "env", "lean", "--run", str(ROOT / "tools" / "lean_decl_uses.lean"), str(out), *checked],
+  File "/root/.pyenv/versions/3.12.13/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['lake', 'env', 'lean', '--run', '/workspace/Tensor-Engine/tools/lean_decl_uses.lean', '/tmp/te_lean_decl_uses.txt', 'TensorEngine.AbsInt.Cert', 'TensorEngine.AbsInt.Compose', 'TensorEngine.AbsInt.Deterministic', 'TensorEngine.AbsInt.Draws', 'TensorEngine.AbsI
+exit 1
+=== pytest
+ERROR tests/test_formalization_map.py::test_lean_dump_credits_a_demoted_model_root_to_the_conditional_group
+ERROR tests/test_formalization_map.py::test_lean_dump_finds_one_sided_conclusions
+ERROR tests/test_formalization_map.py::test_lean_dump_reads_hypotheses_and_conclusions_from_the_statement
+ERROR tests/test_formalization_map.py::test_lean_dump_classifies_statements_and_credits_theorems_from_their_users
+ERROR tests/test_formalization_map.py::test_lean_dump_credits_a_claim_only_when_the_lemmas_its_definitions_apply_are_used
+3 failed, 583 passed, 5 errors in 1507.82s (0:25:07)
+=== generators
+wrote /workspace/Tensor-Engine/formal/TensorEngine/Rules/Gen.lean
+=== git status --short (after generators)
+?? VERIFY_LOG.txt
+=== done

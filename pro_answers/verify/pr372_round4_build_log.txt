@@ -1,0 +1,64 @@
+++ b/VERIFY_LOG.txt
+@@ -0,0 +1,62 @@
+=== git log --oneline -1
+87c4312 Gaussian route exports HDEPTH's additive form; one odd-integral lemma; prose fixes
+=== python tools/lean_cache.py build
+exit 0
+25752:Build completed successfully (6350 jobs).
+Build completed successfully (6350 jobs).
+lean cache: uploaded 44 objects, 656176 bytes (225s)
+lean cache: 2788 modules fetched, 44 objects uploaded
+=== python tools/lean_cache.py build TwoStepCert
+exit 0
+Build completed successfully (3500 jobs).
+lean cache: uploaded 0 objects, 0 bytes (84s)
+lean cache: 2820 modules fetched, 0 objects uploaded
+=== grep -rnw sorry (TrainedDeep proofs, generated, axioms) | wc -l
+0
+=== cd formal && lake env lean TensorEngine/Axioms/TrainedDeep.lean
+exit 0
+lines: 95; standard-only prints: 71; sorryAx lines: 0
+prints (joined): 79; non-standard: 0
+ 'TensorEngine.prenorm_adam_trained_alpha_half_gauss_identity_holds' depends on axioms: [propext,  Classical.choice,  Quot.sound]
+ 'TensorEngine.prenorm_trained_nonvacuous_history_half_gauss_identity_holds' depends on axioms: [propext,  Classical.choice,  Quot.sound]
+ 'TensorEngine.Rules.TrainedDeep.horth_of_sym' depends on axioms: [propext, Classical.choice, Quot.sound]
+ 'TensorEngine.Rules.TrainedDeep.prenorm_trained_half_gauss' depends on axioms: [propext, Classical.choice, Quot.sound]
+ 'TensorEngine.Rules.TrainedDeep.init_forward_factors' depends on axioms: [propext, Classical.choice, Quot.sound]
+ 'TensorEngine.Rules.TrainedDeep.horth_of_flipLaw' depends on axioms: [propext, Classical.choice, Quot.sound]
+ 'TensorEngine.Rules.TrainedDeep.horth_of_gauss' depends on axioms: [propext, Classical.choice, Quot.sound]
+ 'TensorEngine.Rules.TrainedDeep.PNHDepthAdd.toHDepth' depends on axioms: [propext, Classical.choice, Quot.sound]
+=== python tools/lean_imports.py
+exit 0
+=== pytest
+exit 0
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [ 12%]
+........................................................................ [ 24%]
+........................................................................ [ 36%]
+........................................................................ [ 48%]
+........................................................................ [ 60%]
+........................................................................ [ 73%]
+........................................................................ [ 85%]
+........................................................................ [ 97%]
+...............                                                          [100%]
+lean skips: 0
+591 passed in 1132.60s (0:18:52)
+=== generators
+--- python -m tensor_engine.claims --write
+exit 0
+--- python -m tensor_engine.claims.solver_certificates --write
+exit 0
+--- python -m tensor_engine.claims.coefficient_certificates --write
+<frozen runpy>:128: RuntimeWarning: 'tensor_engine.claims.coefficient_certificates' found in sys.modules after import of package 'tensor_engine.claims', but prior to execution of 'tensor_engine.claims.coefficient_certifi
+exit 0
+--- python -m tests.gen_rulecheck_claims
+exit 0
+--- python -m tensor_engine.rulelang --write
+wrote /workspace/Tensor-Engine/formal/TensorEngine/Rules/Gen.lean
+exit 0
+=== git status --short (after generators)
+?? VERIFY_LOG.txt
+?? VERIFY_LOG.txt
+=== done
