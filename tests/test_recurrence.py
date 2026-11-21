@@ -854,16 +854,17 @@ def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_ever
     assert all(abs(ratio - 17 / 12) <= allowance for ratio in ratios), (ratios, allowance)
     for seq in (ONE, Mono.of(seq=1)):
         graph = _sequence_graph(seq, False, decay=False, seq=seq)
+        small = _executed_uses(graph, 8)
+        large = _executed_uses(graph, 16) if seq != ONE else small
+        grows = {name for name in small if large[name] > small[name]}
+        unrecorded = {op.param.name for op in graph.ops if op.param is not None and op.param.trainable
+                      and any(layout_of(t) is None for t in (*op.inputs, op.output))}
         for optimizer in (SGD, ADAM, MUON):
             derivation = derive_for(graph, optimizer)
             carriers = {name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
-            small, large = _executed_uses(graph, 8), _executed_uses(graph, 16 if seq != ONE else 8)
-            grows = {name for name in small if large[name] > small[name]}
             assert grows <= carriers      # never an under-statement
-            unrecorded = {op.param.name for op in graph.ops if op.param is not None and op.param.trainable
-                          and any(layout_of(t) is None for t in (*op.inputs, op.output))}
             assert carriers - grows <= unrecorded    # an over-statement only where a position count is unrecorded
-            assert grows or seq == ONE        # the executed oracle fires where positions grow
+        assert grows or seq == ONE        # the executed oracle fires where positions grow
 
 
 @pytest.mark.xfail(strict=True, reason="a degenerate law cancels the mean's coherent part: inputs x_t = eps_t x with "
@@ -2127,10 +2128,12 @@ def test_init_moments_refuse_a_law_outside_their_premise():
 
 def _read_mean_squares(erase, T, n, runs, N, gen):
     """Per run of N sequences, the output's mean square over every position: random unit keys, Gaussian q and v, beta
-    = 1, no decay (one batched scan)."""
-    k = F.normalize(torch.randn(runs * N, T, n, generator=gen, dtype=DT), dim=-1)
+    = 1, no decay. Draw all groups together and execute a batched scan per group."""
+    k = torch.randn(runs * N, T, n, generator=gen, dtype=DT)
+    k.div_(k.norm(dim=-1, keepdim=True).clamp_min_(1e-12))
     q, v = torch.randn(runs * N, T, n, generator=gen, dtype=DT), torch.randn(runs * N, T, 4, generator=gen, dtype=DT)
-    return (delta_rule(q, k, v, erase=erase) ** 2).reshape(runs, -1).mean(1).tolist()
+    return [delta_rule(qi, ki, vi, erase=erase).square_().mean().item()
+            for qi, ki, vi in zip(q.split(N), k.split(N), v.split(N))]
 
 
 def _exact_mean_square(op, ctx, T, n):
@@ -2253,11 +2256,17 @@ def test_the_state_covariance_is_capped_whatever_the_keys():
         transport = (torch.eye(n, dtype=DT) - theta * torch.outer(u, u)) @ transport
     cap = (beta * r * nu) ** 2 / h * (q @ q)
     exact = cap - (beta * r * nu) ** 2 / h * (transport.T @ q).pow(2).sum()
-    k = (r * torch.stack(keys)).expand(runs, T, n).unsqueeze(2)
-    queries = torch.zeros(runs, T, 1, n, dtype=DT)
-    queries[:, -1, 0] = q
+    k = (r * torch.stack(keys)).unsqueeze(1)
     values = nu * torch.randn(runs, T, 1, 1, generator=gen, dtype=DT)
-    out = delta_rule(queries, k, values, beta=torch.full((runs, T, 1), beta, dtype=DT))[:, -1, 0, 0]
+
+    def last_read(v):
+        count = len(v)
+        queries = torch.zeros(count, T, 1, n, dtype=DT)
+        queries[:, -1, 0] = q
+        out = delta_rule(queries, k.expand(count, -1, -1, -1), v, beta=torch.full((count, T, 1), beta, dtype=DT))
+        return out[:, -1, 0, 0].clone()
+
+    out = torch.cat([last_read(v) for v in values.split(5000)])
     statistic = (runs - 1) * out.var().item() / exact.item()
     lower, upper = stats.chi2.ppf([LEVEL / 2, 1 - LEVEL / 2], df=runs - 1)
     assert lower < statistic < upper, (statistic, lower, upper)

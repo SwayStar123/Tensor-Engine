@@ -1,7 +1,8 @@
 """Helpers of the frontier-replica test files (`tests/test_frontier_replicas*.py`).
 
 One file would take over an hour, and `--dist loadfile` runs a file on one worker, so the frontier derivations (minutes
-each) are split over files; the traces and derivations are cached per process and handed out as copies. A
+each) are split over files; the traces are cached per process and handed out as copies, and a file's derivations are
+held one at a time (`tests.cached.single`; the tests reading one carry its ``shares`` mark, so they run together). A
 (model, optimizer) is derived in the file its cases are sharded to, and its frozen prereg prediction
 (`tests/golden/propagation_preregistered.json`) is read from that derivation. `shard` assigns a case, or a model, to
 the file that runs it (`SHARDS`; anything unlisted runs in the main file `test_frontier_replicas.py`), and
@@ -46,16 +47,16 @@ import torch
 
 from tensor_engine import derive_for
 from tensor_engine.assumptions import Checked, NotDerived
-from tensor_engine.exponents import Mono, ray_label
+from tensor_engine.exponents import ONE, Mono, ray_label
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
 from tensor_engine.provenance import contractions
-from tensor_engine.solve import upstream_params
+from tensor_engine.solve import upstream_ops, upstream_params
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
-from tests.cached import copied
+from tests.cached import cache, copied, single
 from tests.propagation_cases import read_snapshot
 from tests.propagation_prereg_shared import DERIVED, FRONTIER_KEYS, GROWN_MAP_ISSUE, MOE_ISSUES, Issue
 from tests.test_mhc_depth import (assert_mhc_row_steps, behind_sinkhorns, mhc_projections,
@@ -74,8 +75,10 @@ def traced(model, tier):
                  axes=rep.trace_axes)
 
 
-@copied
+@single
 def rules(model, optimizer, tier):
+    """The derivation and its rules, shared by their readers (none mutates them; a full replica's certificates are too
+    large to copy per test or keep several of)."""
     opt = OPTIMIZERS[optimizer]
     d = derive_for(traced(model, tier).graph, opt)
     gauge = PRESETS["hyperp"].gauge if optimizer == "hyperp" else PRESETS["mup"].gauge
@@ -83,6 +86,19 @@ def rules(model, optimizer, tier):
 
 
 _LAYER = re.compile(r"(.*\blayers\.)(\d+)(\..*)")
+
+
+def reading(model, optimizer):
+    """The ``shares`` mark of a test reading the derivation of (model, optimizer) (no tier: a run derives one, the
+    tier-"full" readers being ``full_replica``)."""
+    return pytest.mark.shares(model, optimizer)
+
+
+@cache
+def module_names(model, tier):
+    """The engine names of the replica module's parameters."""
+    rep, t = registry(tier)[model], traced(model, tier)
+    return frozenset(t.engine_name(n) for n, _ in rep.build(**rep.defaults).named_parameters())
 
 
 def _layer_kinds(params):
@@ -150,7 +166,7 @@ def shard(model, optimizer=None):
 # logits (`polar router rows`) are Θ(1) on each axis alone; the per-axis product of its lr envelope,
 # max(experts^-1/2 n^-1/2, granularity^1/2 n^-1), is n^-1 on experts = width, below the joint rule's n^-1/2.
 # HyperP's sphere step reads the router's rank off the trace's counts (`calculus.declared_rank`): exactly its N
-# outputs, below the width at the base, which keeps its selected scores Θ(1) at an lr free of N.
+# outputs, below the width at the base, which keeps its selected scores Θ(1) at an lr that does not grow with N.
 ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"),
                      ("kimi_k3_residual", "muon"), ("kimi_k3", "moonlight"), ("deepseek_v41_headwise", "deepseek_v41")}
 # DUAL orthogonalises the routers as Muon does (`dual.Dual`, spectral kind): Muon's degenerate reads
@@ -236,6 +252,16 @@ def router_reads(graph):
     return reads
 
 
+_DEPTH_RAY, _DEPTH_SCALE = "depth=1", "L^-1"
+
+
+def depth_read_norms(graph):
+    """(norm, the depth-stack read it normalises) in graph order: AttnRes's norms after its reads read the read's L^-1,
+    degenerate along depth (todo O7b)."""
+    return [(op.output.name, op.inputs[0].name) for op in graph.ops
+            if op.kind == "norm" and op.inputs[0].producer is not None and op.inputs[0].producer.kind == "depth_read"]
+
+
 def known_issues(graph, model, optimizer):
     """`KNOWN_ISSUES` of a case, generated from the replica's graph."""
     if (model, optimizer) not in ROUTER_DEGENERATE:
@@ -243,13 +269,26 @@ def known_issues(graph, model, optimizer):
     return [("act", op, logits, _ROUTER_RAY, _ROUTER_SCALE) for _, op, logits in router_reads(graph)]
 
 
-def flat_routers(d):
-    """The router weights whose update structure is refused over a growing member count."""
-    from tensor_engine.primitives.route import router_use_splits
+def unsplit_score_params(d):
+    """Per route with any, in graph order: the trained parameters upstream of its scores whose executed step has no
+    split reading over a growing member count (`router_use_splits` on the structure the step keeps: a split one
+    rescaled by the whole step, `Assumptions.fraction_steps`, keeps none)."""
+    from tensor_engine.primitives.route import RESCALED, SPLIT_STRUCTURES, router_use_splits
     from tensor_engine.rules import param_structure
-    uses = [(route, d.graph.tensors[logits].producer) for route, _, logits in router_reads(d.graph)]
-    return [use.param.name for route, use in uses
-            if not router_use_splits(route, use, param_structure(use, d.assumptions))]
+    rescaled, out = set(d.assumptions.fraction_steps), []
+    for route in (op for op in d.graph.ops if op.kind == "route"):
+        names = set()
+        for use in upstream_ops([route.inputs[0]]):
+            if use.param is None or not use.param.trainable:
+                continue
+            how = param_structure(use, d.assumptions)
+            if use.param.name in rescaled and how in SPLIT_STRUCTURES:
+                how = f"{how.value}{RESCALED}"
+            if not router_use_splits(route, use, how):
+                names.add(use.param.name)
+        if names:
+            out.append(names)
+    return out
 
 
 def sinkhorn_reads(graph):
@@ -261,8 +300,11 @@ def define_tests(namespace):
     """Define in ``namespace`` the tests of the cases `shard` assigns to its file ("main" or the file's suffix)."""
     name = namespace["__name__"].rpartition("test_frontier_replicas")[2].removeprefix("_") or "main"
 
-    def add(test, argnames, values, key):
-        chosen = [value for value in values if shard(*key(value)) == name]
+    def add(test, argnames, values, key, derivation=None):
+        """``derivation``: the (model, optimizer) a value's test reads, for its ``shares`` mark."""
+        chosen = [pytest.param(*(value if isinstance(value, tuple) else (value,)),
+                               marks=() if derivation is None else reading(*derivation(value)))
+                  for value in values if shard(*key(value)) == name]
         if chosen:
             namespace[test.__name__] = pytest.mark.parametrize(argnames, chosen)(test)
 
@@ -272,24 +314,27 @@ def define_tests(namespace):
         known = known_issues(t.graph, model, optimizer)
         if (model, optimizer) in ROUTER_DEGENERATE:
             assert len(known) == sum(op.kind == "route" for op in t.graph.ops) > 0
+        order = {op.output.name: i for i, op in enumerate(t.graph.ops)}
+        known = sorted(known + [("norm", op, read, _DEPTH_RAY, _DEPTH_SCALE) for op, read in depth_read_norms(t.graph)],
+                       key=lambda row: order[row[1]])
         vanishing = sorted((read.op, read.tensor, ray_label(ray)) for read, ray in d.regimes().items()
                            if isinstance(ray, dict))
         assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
         refused = [i for i in d.unresolved if isinstance(i, NotDerived) and "upstream of its scores" in i]
-        routers = flat_routers(d)          # one refusal per route, naming its router (and those upstream of it)
-        assert len(refused) == len(routers) and all(name in i.params for i, name in zip(refused, routers))
+        # one refusal per route with an unsplit update upstream of its scores, naming exactly those parameters
+        assert [set(i.params) for i in refused] == unsplit_score_params(d)
         unresolved = [i for i in d.unresolved if i not in refused]
         projections = mhc_projections(t.graph)
-        assert unresolved[:len(known)] == [_issue(*row) for row in known]
-        # the MoE replicas: their experts' grown maps uncertified (unresolved), their routers' crossed inits held
-        # (`NotMaximal`), on the replica's own uses, after the route refusals and degenerate reads
+        # the MoE replicas: their experts' grown maps uncertified (unresolved) before the degenerate reads, their
+        # routers' crossed inits held (`NotMaximal`) after them, on the replica's own uses
         expected = [Issue(pattern, use) for pattern, use in MOE_ISSUES.get(f"{model}/{optimizer}", ())
                     if use in d.graph.params]
         grown = [issue for issue in expected if issue.pattern is GROWN_MAP_ISSUE]
-        assert unresolved[len(known):len(known) + len(grown)] == grown
+        degenerate = [_issue(*row) for row in known]
+        assert unresolved[:len(grown) + len(degenerate)] == [*grown, *degenerate]
         if expected:
-            assert d.issues == [*refused, *(_issue(*row) for row in known), *expected]
-        row_coupled = unresolved[len(known) + len(grown):]
+            assert d.issues == [*refused, *grown, *degenerate, *expected[len(grown):]]
+        row_coupled = unresolved[len(grown) + len(degenerate):]
         if (model, optimizer) in COARSENED_SHARES:
             assert d.capped_shares == {} and d.under_read == {}
             shares = d.assumptions.propagation
@@ -301,17 +346,20 @@ def define_tests(namespace):
             assert detached and {use for use, size in shares.sizes if size is None} == detached
         assert_mhc_row_steps(d, optimizer, projections, row_coupled)
         if (model, optimizer) in ROUTER_DEGENERATE:
-            # each router keeps its own coupled rule, whose evaluation fails; its axis group (the experts' inputs no
-            # contraction: `grouped.PROPAGATION_FAN_OUT`) has a stable point on the degenerate read's ray
+            # a consistency check against the derivation's own propagation (which router's built share vanishes)
             routers = {name for name in d.params if ".router." in name}
+            # every router keeps its own coupled rule, whose evaluation fails, and its axis group (the experts' inputs
+            # no contraction, `grouped.PROPAGATION_FAN_OUT`) settles; one with a vanishing built share has its crossed
+            # init held
+            shared = {op.param.name for op in t.graph.ops if op.param is not None and op.param.name in routers
+                      and d.assumptions.propagation.share(op.output.name) != ONE}
             kept = [note for note in d.joint_optimality_unchecked if note.kind is Checked.KEPT]
             own = {note.reason.split(":")[0] for note in kept if "coupled-rule evaluation failed" in note.reason}
             group = [note for note in kept if note.reason.startswith("every sigma / mu / alpha over (")
-                     and f"no stable point along {_ROUTER_RAY} (" in note.reason]
-            assert own == {f"mu[{name}]" for name in routers} and not group
-        rep = registry(replica_tier)[model]
-        names = {t.engine_name(n) for n, _ in rep.build(**rep.defaults).named_parameters()}
-        assert set(r) == names
+                     and "no stable point along " in note.reason]
+            held = {name for note in d.joint_optimality_unchecked if note.kind is Checked.HELD for name in note.owners}
+            assert own == {f"mu[{name}]" for name in routers} and not group and shared <= held
+        assert set(r) == module_names(model, replica_tier)
 
     @pytest.mark.full_replica
     def test_known_reads_name_the_full_replicas_ops(model):
@@ -422,13 +470,14 @@ def define_tests(namespace):
 
     for test in (test_replica_issues_are_exactly_the_known_degenerate_reads,
                  test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate):
-        add(test, "model,optimizer", CASES, lambda case: case)
+        add(test, "model,optimizer", CASES, lambda case: case, lambda case: case)
     add(test_mhc_mixing_only_gradients_are_upper_bounds, "model,optimizer",
-        [case for case in CASES if case[0] in SINKHORN_READS], lambda case: case)
+        [case for case in CASES if case[0] in SINKHORN_READS], lambda case: case, lambda case: case)
     add(test_known_reads_name_the_full_replicas_ops, "model", sorted({model for model, _ in CASES}),
         lambda model: (model,))
     for test in (test_derived_predictions_are_frozen, test_shared_parameters_have_the_frozen_full_predictions):
-        add(pytest.mark.slow(test), "key", FRONTIER_KEYS, lambda key: tuple(key.rsplit("/", 1)))
+        add(pytest.mark.slow(test), "key", FRONTIER_KEYS, lambda key: tuple(key.rsplit("/", 1)),
+            lambda key: tuple(key.rsplit("/", 1)))
     add(test_moe_replica_runs_and_traces_along_each_axis, "model", sorted(set(REPLICAS) - {"kimi_kda"}),
         lambda model: (model,))
     add(test_liveness_matches_the_replica_modules_gradients, "model", sorted(REPLICAS), lambda model: (model,))

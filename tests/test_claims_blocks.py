@@ -172,8 +172,9 @@ def test_tp_gaussian_matrix_ratio(rho):
     # finite execution of the same program: x = 1, y = W 1 (W n_out x n_in, N(0, 1/n_in)), z = W^T y
     fm, fs = [], []
     for s in range(seeds):
-        w = torch.randn(n_out, n_in, generator=gen(100 + s), dtype=D) / math.sqrt(n_in)
+        w = torch.randn(n_out, n_in, generator=gen(100 + s), dtype=D).div_(math.sqrt(n_in))
         z = w.T @ (w @ torch.ones(n_in, dtype=D))
+        del w
         fm.append(z.mean().item())
         fs.append((z ** 2).mean().item())
     assert np.mean(hidden) == pytest.approx(1.0, rel=0.05)
@@ -1061,11 +1062,16 @@ def test_unit_scaling_attention_constant_at_fixed_head_dim(dh, tol):
     for keys in (2, 4):
         N = 150000
         q = rng.standard_normal((N, dh))
-        k = rng.standard_normal((N, keys, dh))
-        s = np.einsum("nd,nkd->nk", q, k) / math.sqrt(dh)
-        p = np.exp(s - s.max(1, keepdims=True))
-        p /= p.sum(1, keepdims=True)
-        true = (p ** 2).sum(1).mean()
+        energy = np.empty(N)
+        for start in range(0, N, 8192):
+            stop = min(start + 8192, N)
+            k = rng.standard_normal((stop - start, keys, dh))
+            s = np.einsum("nd,nkd->nk", q[start:stop], k) / math.sqrt(dh)
+            del k
+            p = np.exp(s - s.max(1, keepdims=True))
+            p /= p.sum(1, keepdims=True)
+            energy[start:stop] = (p ** 2).sum(1)
+        true = energy.mean()
         eng = mean_sum_p2(keys, 1.0, samples=150000)
         assert abs(true / eng - 1) < tol, (dh, keys, true, eng)
 
@@ -1113,8 +1119,7 @@ def test_moe_group_softmax_gate_average():
     n = m * ds
     g = gen(95)
     x = torch.randn(n, m, generator=g, dtype=D).sum(-1) / math.sqrt(m)
-    router = torch.randn(m * N, n, generator=g, dtype=D)
-    r = (router @ x / math.sqrt(n)).reshape(m, N)
+    r = (torch.cat([w @ x for w in randn_blocks(m * N, (n,), 1024, g, D)]) / math.sqrt(n)).reshape(m, N)
     stat = (torch.softmax(r, dim=-1) ** 2).sum(-1)
     z = torch.randn(300000, N, generator=gen(96), dtype=D)
     lim = (torch.softmax(z, dim=-1) ** 2).sum(-1)
@@ -1127,10 +1132,10 @@ def test_moe_group_softmax_gate_average():
 # growing-expert witness
 
 
-def _topk_groups(ds, df, N, k, m, gen_):
+def _topk_groups(ds, df, N, k, m, gen_, *, project_down=True):
     """Executed `Blocks.moeTopSpec` groups: stream x (iid N(0, 1)), router logits r (m, N), hidden u (m, N, df); the gated
     hidden of the selected experts through the shipped `torch_ops.route` (softmax scores normalised over the selected
-    set = softmax over the selected logits) and the output y = W_down ĝ (m, ds)."""
+    set = softmax over the selected logits) and, when requested, the output y = W_down ĝ (m, ds)."""
     n = m * ds
     x = torch.randn(n, m, generator=gen_, dtype=D).sum(-1) / math.sqrt(m)
     r = (torch.cat([w @ x for w in randn_blocks(m * N, (n,), 1024, gen_, D)]) / math.sqrt(n)).reshape(m, N)
@@ -1140,10 +1145,12 @@ def _topk_groups(ds, df, N, k, m, gen_):
     ghat = gate[:, :, None] * torch.tanh(u)
     routed = torch_ops.route(torch.softmax(r, -1), torch.tanh(u), k)       # sum over the selected experts, (m, df)
     assert torch.allclose(routed, ghat.sum(1), atol=1e-12)
+    if not project_down:
+        return sel, ghat, None
     h = ghat.reshape(-1)
     y = torch.cat([w @ h for w in randn_blocks(n, (m * N * df,), 1024, gen_, D)]) / math.sqrt(m * N * df)
     y = y.reshape(m, ds)
-    return r, sel, ghat, y
+    return sel, ghat, y
 
 
 def test_moe_topk_selection_frequency():
@@ -1152,11 +1159,11 @@ def test_moe_topk_selection_frequency():
     gives 1, and per-group statistics of the routed layer (the routed output energy, the output energy y_0²) match the
     one-group Gaussian expectation with iid N(0, 1) logits and pre-activations (the limit row of `bell_router`)."""
     ds, df, N, k, m = 2, 2, 4, 2, 3000
-    r, sel, ghat, y = _topk_groups(ds, df, N, k, m, gen(201))
+    sel, ghat, _ = _topk_groups(ds, df, N, k, m, gen(201))
     freq = sel[:, 0].mean().item()
     assert abs(freq - k / N) < 5 * math.sqrt(k / N * (1 - k / N) / m)
     assert 0 < freq < 1
-    _, sel_dense, _, _ = _topk_groups(ds, df, N, N, 200, gen(202))
+    sel_dense, _, _ = _topk_groups(ds, df, N, N, 200, gen(202), project_down=False)
     assert sel_dense[:, 0].mean().item() == 1.0
     # Gaussian one-group limit
     z = torch.randn(400000, N, generator=gen(203), dtype=D)
@@ -1169,7 +1176,7 @@ def test_moe_topk_selection_frequency():
     assert abs(stat.mean().item() - lim_routed.mean().item()) < 5 * se
     # output energy: E y_0^2 -> E[sum_e gate_e^2] E[tanh(u)^2] / N
     lim_y = (zgate ** 2).sum(-1).mean().item() * (torch.tanh(w) ** 2).mean().item() / N
-    ys = [(_topk_groups(ds, df, N, k, 1500, gen(210 + s))[3][:, 0] ** 2).mean().item() for s in range(4)]
+    ys = [(_topk_groups(ds, df, N, k, 1500, gen(210 + s))[2][:, 0] ** 2).mean().item() for s in range(4)]
     assert np.mean(ys) == pytest.approx(lim_y, rel=0.1)
 
 

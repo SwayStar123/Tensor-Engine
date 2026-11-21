@@ -7,6 +7,7 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 from fractions import Fraction
 from functools import cache
+from itertools import groupby
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -129,9 +130,9 @@ def _derive_case(case):
     return label, _outcome(derive_for(build(), optimizer))
 
 
-def _derive_label(label):
-    # traced graphs hold closures, so a worker rebuilds its case instead of receiving a pickled graph
-    return _derive_case(next(case for case in cases(label.startswith("frontend/")) if case[0] == label))
+def _derive_labels(labels):
+    # Graphs hold closures, so each worker builds the graph once for its batch of optimizers.
+    return [_derive_case(case) for case in cases(labels[0].startswith("frontend/")) if case[0] in labels]
 
 
 def scan(include_frontend: bool = True, jobs: int = 1) -> dict[str, dict]:
@@ -139,8 +140,10 @@ def scan(include_frontend: bool = True, jobs: int = 1) -> dict[str, dict]:
     selected = list(cases(include_frontend))
     if jobs == 1:
         return dict(map(_derive_case, selected))
+    labels = (label for label, _, _ in selected)
+    batches = [tuple(batch) for _, batch in groupby(labels, lambda label: label.split("/")[:2])]
     with ProcessPoolExecutor(max_workers=jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
-        return dict(pool.map(_derive_label, [label for label, _, _ in selected]))
+        return dict(result for batch in pool.map(_derive_labels, batches) for result in batch)
 
 
 def main():

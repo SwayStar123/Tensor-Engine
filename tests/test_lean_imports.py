@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.cached import cache
 from tools.lean_import_closure import LeanImport, import_commands, imports
 
 
@@ -49,18 +50,23 @@ def test_narrow_imports_and_comments(source):
     assert not _imports_mathlib(source)
 
 
+@cache
+def _module_imports(root):
+    return {path.relative_to(root).as_posix(): imports(path.read_text(encoding="utf-8"))
+            for path in root.rglob("*.lean")}
+
+
 def test_lean_files_use_narrow_mathlib_imports():
-    broad = [path.relative_to(ROOT).as_posix() for path in ROOT.rglob("*.lean")
-             if _imports_mathlib(path.read_text(encoding="utf-8"))]
+    broad = [path for path, modules in _module_imports(ROOT).items() if not BROAD_MATHLIB_IMPORTS.isdisjoint(modules)]
     assert not broad, f"forbidden Mathlib umbrella imports: {broad}"
 
 
 def test_lean_files_limit_direct_mathlib_imports():
     excessive = {
-        path.relative_to(ROOT).as_posix(): mathlib_imports
-        for path in ROOT.rglob("*.lean")
-        if len(mathlib_imports := [module for module in imports(path.read_text(encoding="utf-8"))
-                                   if module.startswith("Mathlib.")]) > MAX_DIRECT_MATHLIB_IMPORTS
+        path: mathlib_imports
+        for path, modules in _module_imports(ROOT).items()
+        if len(mathlib_imports := [module for module in modules if module.startswith("Mathlib.")])
+        > MAX_DIRECT_MATHLIB_IMPORTS
     }
     assert not excessive, f"too many direct Mathlib imports (limit {MAX_DIRECT_MATHLIB_IMPORTS}): {excessive}"
 

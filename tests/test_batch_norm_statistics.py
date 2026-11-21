@@ -21,6 +21,7 @@ from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import norm
 from tensor_engine.torch_optim import DEFAULT_BETAS
+from tests.cached import cache
 from tests.slope_null import Mean, lowered, predicted, shifted, slopes
 
 
@@ -79,13 +80,18 @@ def _derived(build, example, layout, widths=(16, 32)):
     return traced, derive_for(traced.graph, ADAM)
 
 
+@cache
+def _case_derivation(case):
+    return _derived(*CASES[case][:3])
+
+
 @pytest.mark.parametrize("case", CASES)
 def test_coupling_is_stated_exactly_for_statistics_over_the_batch(case):
     """The statement is in `Derivation.stated`, on a batch-statistics norm's gains and on every batch rule exactly when
     a norm's statistic sums over the batch: BatchNorm in training, an l2 norm over the batch; not eval BatchNorm (a
     loaded affine map), LayerNorm or GroupNorm (statistics within one example)."""
-    build, example, layout, coupled = CASES[case]
-    traced, d = _derived(build, example, layout)
+    coupled = CASES[case][3]
+    traced, d = _case_derivation(case)
     assert (BATCH_COUPLED_STATISTICS in d.stated) is coupled
     gains = [op.param.name for op in traced.graph.ops if op.kind == "norm" and op.param is not None]
     assert all((BATCH_COUPLED_STATISTICS in d.param_stated[name]) is coupled for name in gains)
@@ -99,7 +105,7 @@ def test_coupling_is_stated_exactly_for_statistics_over_the_batch(case):
 def test_coupling_is_stated_by_the_base_primitive_from_any_batch_reduction(case):
     """The base `Primitive.stated`, which every primitive inherits, states the coupling for an op exactly when one of
     its attributes is a `Reduction` over the batch, whatever the op's kind."""
-    traced, _ = _derived(*CASES[case][:3])
+    traced, _ = _case_derivation(case)
     for op in traced.graph.ops:
         coupled = any(isinstance(v, Reduction) and v.couples_examples for v in op.attrs.values())
         assert (BATCH_COUPLED_STATISTICS in Primitive.stated(of(op), op)) is coupled, op.output.name
@@ -110,7 +116,7 @@ def test_coupling_is_stated_by_the_base_primitive_from_any_batch_reduction(case)
 def test_constants_reading_a_batch_statistic_refuse():
     """The init moment prediction and the first-step constants read a norm's statistic as one over its trailing
     features: over the batch they refuse."""
-    traced, d = _derived(*CASES["batch_norm_1d"][:3])
+    traced, d = _case_derivation("batch_norm_1d")
     rules = parameterize(d, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     model = GraphModel(traced.graph, d, rules, Shape(base, traced.ratios({"width": 32}), {}), {}).double()
@@ -132,8 +138,8 @@ def test_single_group_norm_executes_as_group_norm():
 @pytest.mark.parametrize("case", ["batch_norm_1d", "batch_norm_eval"])
 def test_measurement_holds_the_traced_mode(case):
     """A module whose mode selects its traced function keeps that mode whatever mode the measurement sets."""
-    build, example, layout, coupled = CASES[case]
-    traced, _ = _derived(build, example, layout)
+    build, _, _, coupled = CASES[case]
+    traced, _ = _case_derivation(case)
     for mode in (True, False):
         model = build(16).train(mode)
         traced.hold_modes(model)

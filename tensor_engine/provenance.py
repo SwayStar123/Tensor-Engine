@@ -2053,7 +2053,6 @@ def copy_sums(graph: Graph) -> list[CopySum]:
     builds a common part (`_trained_after`, `solve._copy_stated`)."""
     from .onset import gradient_tracked
     from .primitives import of
-    from .primitives.base import linked_slots
 
     def compute() -> list[CopySum]:
         tracked, out = gradient_tracked(graph), []
@@ -2066,9 +2065,7 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             else:
                 if op.param is None or not op.param.trainable or not op.has_copies:
                     continue
-                linked = linked_slots(op, of(op).axis_links(op))
-                axes = tuple(k for k in range(len(op.output.dims))
-                             if not any(s[0] == "param" for s in linked.get(("out", k), ())))
+                axes = broadcast_axes(op)
                 count = total_size(tuple(op.output.dims[k] for k in axes))
                 if not axes or count != _summed_count(op):
                     continue            # its gradient sums over a count no output axis carries (keys, sources)
@@ -2099,6 +2096,14 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             out.append(CopySum(op.output.name, count, over, False, common, bound=bound))
         return out
     return cached(("copy sums",), graph, compute)      # its verdicts read the zero set (`init_provenance`)
+
+
+def broadcast_axes(op) -> tuple[int, ...]:
+    """The output axes of a parameter use that no parameter axis indexes (`Primitive.axis_links`): its copies."""
+    from .primitives import of
+    from .primitives.base import linked_slots
+    linked = linked_slots(op, of(op).axis_links(op))
+    return tuple(k for k in range(len(op.output.dims)) if not any(s[0] == "param" for s in linked.get(("out", k), ())))
 
 
 def copy_common(graph: Graph) -> list[str]:

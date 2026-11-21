@@ -126,6 +126,10 @@ def _script(path, text):
 
 @pytest.fixture
 def cluster(tmp_path):
+    return _cluster(tmp_path)
+
+
+def _cluster(tmp_path):
     """A stub Slurm: scontrol and sbatch log their calls, srun runs $SRUN_STUB, setsid is a pass-through."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -456,6 +460,10 @@ def test_env_gives_srun_the_cpus_of_the_job(cluster, tmp_path, module_stub):
 
 @pytest.fixture
 def cluster_with_venv(cluster, tmp_path):
+    return _with_venv(cluster, tmp_path)
+
+
+def _with_venv(cluster, tmp_path):
     """The stub cluster plus a venv whose python is this interpreter, and a module stub that does nothing."""
     venv = tmp_path / "venv"
     (venv / "bin").mkdir(parents=True)
@@ -941,11 +949,20 @@ def test_advance_follow_up_writes_stopped_with_the_failing_command(cluster_with_
     assert "follow-up 900 exited with status 3" in stopped and "sbatch" in stopped
 
 
-def test_stage1a_queues_one_coord_chain_per_model_and_no_bare_coord_run(cluster_with_venv):
-    result, _ = _login(cluster_with_venv, ["stage1a.sh", "--dry-run"])
+@pytest.fixture(scope="module")
+def stage1a_dry_run(tmp_path_factory):
+    path = tmp_path_factory.mktemp("stage1a")
+    cluster = _with_venv(_cluster(path), path)
+    result, _ = _login(cluster, ["stage1a.sh", "--dry-run"])
     assert result.returncode == 0, result.stderr[-2000:]
-    env = cluster_with_venv["env"]
-    tasks = (Path(env["RELEASE_ROOT"]) / "configs" / "small" / "stage1a.tasks").read_text().splitlines()
+    env = cluster["env"]
+    tasks = Path(env["RELEASE_ROOT"]) / "configs" / "small" / "stage1a.tasks"
+    return result.stdout, tasks, env
+
+
+def test_stage1a_queues_one_coord_chain_per_model_and_no_bare_coord_run(stage1a_dry_run):
+    _, task_file, env = stage1a_dry_run
+    tasks = task_file.read_text().splitlines()
     python = shlex.quote(f"{env['RELEASE_VENV']}/bin/python")
     assert [task for task in tasks if "experiments.release.train" not in task] == [
         f"bash experiments/release/slurm/coord_chain.sh {arch} {env['RELEASE_ROOT']}/coord {python}"
@@ -1020,12 +1037,10 @@ def test_coord_chain_exits_three_when_its_process_group_gets_usr1(tmp_path):
     assert len(log.read_text().splitlines()) == 1
 
 
-def test_stage1a_tasks_are_each_packed_into_exactly_one_array_element(cluster_with_venv):
-    result, _ = _login(cluster_with_venv, ["stage1a.sh", "--dry-run"])
-    assert result.returncode == 0, result.stderr[-2000:]
-    tasks = Path(cluster_with_venv["env"]["RELEASE_ROOT"]) / "configs" / "small" / "stage1a.tasks"
+def test_stage1a_tasks_are_each_packed_into_exactly_one_array_element(stage1a_dry_run):
+    stdout, tasks, _ = stage1a_dry_run
     lines = [line for line in tasks.read_text().splitlines() if line.strip() and not line.startswith("#")]
-    count, elements = (int(word) for word in re.search(r"(\d+) tasks in (\d+) array elements", result.stdout).groups())
+    count, elements = (int(word) for word in re.search(r"(\d+) tasks in (\d+) array elements", stdout).groups())
     assert count == len(lines) and elements == -(-count // 4)
     packed = [command for index in range(elements) for _, command in commands(tasks, index, 4)]
     assert packed == lines

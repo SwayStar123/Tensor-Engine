@@ -61,15 +61,14 @@ def test_every_calculus_transform_and_combinator_derives_post_filter_normalisati
     }
     assert calculus_classes == {type(transform) for transform in transforms if type(transform) in calculus_classes}
     assert {type(transform) for transform in calculus.executed_transforms()} <= {type(t) for t in transforms}
-    for transform in transforms:
-        assert transform.normalises_after_filter is _probe_normalises(transform), transform
-
     graph = mlp(biases=False)
     param = graph.params["W_h1"]
     geometry = param_geometry(graph)[param.name]
     for transform in transforms:
+        measured = _probe_normalises(transform)
+        assert transform.normalises_after_filter is measured, transform
         chain = Chain(transform)
-        assert chain.normalises_after_filter(param, geometry) is _probe_normalises(transform), transform
+        assert chain.normalises_after_filter(param, geometry) is measured, transform
 
     def assigned(transform, manifold):
         return Assignment([(lambda _param, _geometry: True, Chain(transform), manifold)], "probe")

@@ -98,42 +98,59 @@ def rms(x) -> float:
     return x.double().pow(2).mean().sqrt().item()
 
 
+class _DampingModel(GraphModel):
+    def __init__(self, case, d, rules, shape):
+        super().__init__(case.graph, d, rules, shape)
+        self.followed_tensors = frozenset(case.tensors)
+
+    def _run(self, op, values, layer, recorded):
+        if recorded is not None and op.output.name not in self.followed_tensors:
+            recorded = None
+        super()._run(op, values, layer, recorded)
+
+
 def run(case, d, rules, opt, r, seed, steps, lr, eps):
     """Per step k = 1 .. steps: per followed parameter (summed over layers by RMS) its stored gradient g_k, g_k - g_1,
     sqrt(v_hat) / eps (Adam state) and update; per followed tensor its change since init after k updates."""
     params, tensors = case.params, case.tensors
     torch.manual_seed(seed)
     shape = Shape(case.base, AxisRatios({**case.ratios, "width": float(r)}), case.depth)
-    model = GraphModel(case.graph, d, rules, shape)
+    model = _DampingModel(case, d, rules, shape)
     opt_t = EngineOptimizer(param_groups(model, lr, eps, optimizer=opt, base_betas=(0.9, 0.99)), momentum=0.95)
     keys = {p: [k for k in model.params if k.rsplit("__", 1)[0] == p] for p in params}
     group = {id(q): g for g in opt_t.param_groups for q in g["params"]}
     tokens, targets = data(*case.data)
     out = {f"{q}:{p}": [] for p in params for q in ("g", "dg", "ratio", "u")}
     out.update({f"change:{t}": [] for t in tensors})
-    first, init = {}, None
+    first, init = {}, {}
     for k in range(1, steps + 1):
-        logits, rec = model(tokens, record=True)
-        if init is None:
-            init = {t: [x.detach().clone() for x in rec[t]] for t in tensors}
+        logits, rec = model(tokens, record=k == 1 and bool(tensors))
+        if k == 1:
+            init = {t: [x.clone() for x in rec[t]] for t in tensors}
+        del rec
         opt_t.zero_grad()
         mean_loss(case.graph, logits, targets, targets.shape[0]).backward()
-        before = {key: q.detach().clone() for key, q in model.params.items()}
+        del logits
+        before = {key: model.params[key].detach().clone() for ks in keys.values() for key in ks}
         opt_t.step()
-        for p, ks in keys.items():
-            g = torch.cat([model.params[key].grad.flatten() for key in ks])
-            first.setdefault(p, g)
-            state = [opt_t.state[model.params[key]] for key in ks]
-            ratio = (torch.cat([(s["v"] / (1 - 0.99 ** k)).sqrt().flatten() / group[id(model.params[key])]["eps"]
-                                for s, key in zip(state, ks)]) if all("v" in s for s in state) else None)
-            out[f"g:{p}"].append(rms(g))
-            out[f"dg:{p}"].append(rms(g - first[p]))
-            out[f"ratio:{p}"].append(float("nan") if ratio is None else rms(ratio))
-            out[f"u:{p}"].append(rms(torch.cat([(model.params[key] - before[key]).flatten() for key in ks])))
-        if tensors:
-            _, rec = model(tokens, record=True)
-            for t in tensors:
-                out[f"change:{t}"].append(rms(torch.cat([(x - x0).flatten() for x, x0 in zip(rec[t], init[t])])))
+        with torch.no_grad():
+            for p, ks in keys.items():
+                g = torch.cat([model.params[key].grad.flatten() for key in ks])
+                first.setdefault(p, g)
+                state = [opt_t.state[model.params[key]] for key in ks]
+                ratio = (torch.cat([(s["v"] / (1 - 0.99 ** k)).sqrt().flatten() / group[id(model.params[key])]["eps"]
+                                    for s, key in zip(state, ks)]) if all("v" in s for s in state) else None)
+                out[f"g:{p}"].append(rms(g))
+                out[f"dg:{p}"].append(rms(g - first[p]))
+                out[f"ratio:{p}"].append(float("nan") if ratio is None else rms(ratio))
+                out[f"u:{p}"].append(rms(torch.cat([(model.params[key] - before[key]).flatten() for key in ks])))
+            del before
+            if tensors:
+                logits, rec = model(tokens, record=True)
+                del logits
+                for t in tensors:
+                    out[f"change:{t}"].append(rms(torch.cat([(x - x0).flatten() for x, x0 in zip(rec[t], init[t])])))
+                del rec
     return out
 
 
@@ -326,11 +343,15 @@ def main(argv=None):
     engine = engine_columns(d, rules, report, case.params)
     rs = np.array(args.ratios)
     configurations = {}
+    derived = {args.opt: (d, rules)}
     for opt_name, lr, eps in sorted(_comparison_configurations(args.case)):
-        comparison_d = d if opt_name == args.opt else derive_for(case.graph, OPTS[opt_name])
-        comparison_rules = (rules if opt_name == args.opt else
-                            parameterize(comparison_d, OPTS[opt_name]) if case.gauge is None else
-                            parameterize(comparison_d, OPTS[opt_name], case.gauge))
+        if opt_name not in derived:
+            comparison_opt = OPTS[opt_name]
+            comparison_d = derive_for(case.graph, comparison_opt)
+            comparison_rules = (parameterize(comparison_d, comparison_opt) if case.gauge is None else
+                                parameterize(comparison_d, comparison_opt, case.gauge))
+            derived[opt_name] = comparison_d, comparison_rules
+        comparison_d, comparison_rules = derived[opt_name]
         configurations[(opt_name, lr, eps)] = _configuration_runs(
             case, comparison_d, comparison_rules, rs, args.seeds, args.seed0, args.steps, opt_name, lr, eps)
     runs = configurations[("adam", 0.02, 1.0)]

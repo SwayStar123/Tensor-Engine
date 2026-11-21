@@ -3,6 +3,7 @@ of the execution grid (`tools.behaviour_dump`): its weights and values meet acro
 attend's init moment carries through the values' position correlation (`Dependence.across_moment`,
 `provenance.GRAM_ACROSS_POSITIONS`); the unit constant set from it is unit in execution, and dropping that term is not."""
 import math
+from itertools import product
 
 import pytest
 import torch
@@ -18,22 +19,36 @@ from tools.behaviour_dump import UNIT_GAUGE_OPTIMIZERS, _optimizers
 
 BLOCKS = {"plain": lambda: M.attention_block(), "scaled": lambda: M.attention_block("scaled"),
           "norm_unit": lambda: M.attention_block("norm", unit=True)}
-GRID = [(o, gauge) for o in _optimizers() for gauge in (("mup", "unit") if o in UNIT_GAUGE_OPTIMIZERS else ("mup",))]
+GRID = [pytest.param(case, gauge, id=f"{case[1]}-{gauge}-{case[0]}")
+        for case in product(BLOCKS, _optimizers())
+        for gauge in (("mup", "unit") if case[1] in UNIT_GAUGE_OPTIMIZERS else ("mup",))]
 SHAPE = Shape(BASE, {"width": 2.0, "depth": 1.5}, {})
 
 
-def _model(block, optimizer, gauge, shape=SHAPE):
+def _derived(block, optimizer):
     graph = BLOCKS[block]()
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
-    rules = parameterize(d, optimizer, UnitInit()) if gauge == "unit" else parameterize(d, optimizer)
+    return graph, d
+
+
+def _model(graph, d, rules, gauge, shape=SHAPE):
     unit = gauge == "unit"
-    return graph, GraphModel(graph, d, rules, shape, unit=unit, seq_len=8 if unit else None)
+    return GraphModel(graph, d, rules, shape, unit=unit, seq_len=8 if unit else None)
 
 
-@pytest.mark.parametrize("block", BLOCKS)
-@pytest.mark.parametrize("name, gauge", GRID)
-def test_an_attention_block_derives_in_every_gauge_and_optimizer(block, name, gauge):
-    graph, model = _model(block, _optimizers()[name], gauge)
+@pytest.fixture(scope="module")
+def block_derivation(request):
+    block, name = request.param
+    optimizer = _optimizers()[name]
+    graph, d = _derived(block, optimizer)
+    return graph, d, optimizer
+
+
+@pytest.mark.parametrize("block_derivation, gauge", GRID, indirect=["block_derivation"], scope="module")
+def test_an_attention_block_derives_in_every_gauge_and_optimizer(block_derivation, gauge):
+    graph, d, optimizer = block_derivation
+    rules = parameterize(d, optimizer, UnitInit()) if gauge == "unit" else parameterize(d, optimizer)
+    model = _model(graph, d, rules, gauge)
     attn = next(op.output.name for op in graph.ops if op.kind == "attend")
     rms, rho = model.predicted_rms(8, with_rho=True)[attn][0]
     assert math.isfinite(rms) and rms > 0 and 0 <= rho <= 1
@@ -84,13 +99,15 @@ def test_the_unit_constant_carries_the_ids_gram_across_positions():
     """attend's unit constant at width x4 (vocab 32, T = 8): executed RMS 1 within 3 standard errors over 300 seeds; the
     same constants predicted without the across term (input rho 0) sit more than 5 standard errors away."""
     shape = Shape(BASE, {"width": 4.0, "depth": 1.5}, {})
-    graph, model = _model("norm_unit", ADAM, "unit", shape)
+    graph, d = _derived("norm_unit", ADAM)
+    rules = parameterize(d, ADAM, UnitInit())
+    model = _model(graph, d, rules, "unit", shape)
     attn = next(op.output.name for op in graph.ops if op.kind == "attend")
     vocab = shape.size(graph, "vocab")
     ms = []
     for seed in range(300):
         torch.manual_seed(seed)
-        _, executed = _model("norm_unit", ADAM, "unit", shape)
+        executed = _model(graph, d, rules, "unit", shape)
         tokens = torch.randint(0, vocab, (8, 8), generator=torch.Generator().manual_seed(10_000 + seed))
         _, rec = executed(tokens, record=True)
         ms.append(float(rec[attn][0].pow(2).mean()))

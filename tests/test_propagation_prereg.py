@@ -246,6 +246,17 @@ def test_every_change_from_the_preregistered_default_is_explained(key):
         assert (_at(old, path), _at(new, path)) == (expected_old, expected_new), (key, path, reason)
 
 
+@pytest.mark.parametrize("optimizer", ["adam", "muon"])
+def test_attnres_takes_its_pre_norm_twins_rules(optimizer):
+    """A depth stack is a residual stream read over n (findings 2026-11-19): every parameter Kimi K3's AttnRes replica
+    shares with its plain residual twin has the twin's frozen init and lr, its block writers' L^-1 included."""
+    stacked, residual = (DERIVED[f"{model}/{optimizer}"]["engine"]["params"]
+                         for model in ("kimi_k3", "kimi_k3_residual"))
+    names = stacked.keys() & residual.keys()
+    assert residual["blocks.0.layers.0.mixer.o_proj.weight"][1].startswith("L^-1 ")
+    assert names and {name: stacked[name] for name in names} == {name: residual[name] for name in names}
+
+
 @pytest.mark.parametrize("key", [k for k in sorted(DERIVED) if k.split("/")[0] in (
     "mlp_readout", "mlp_tanh_readout", "transformer_unembed", "transformer_head_dim_unembed")])
 def test_readouts_keep_the_spectral_reading(key):
@@ -335,21 +346,45 @@ def test_posthoc_changes_are_explained(key):
 
 # ----- the Tensor Programs limit on the rows where the derived reading differs or is new ---------------------------------
 
-@pytest.mark.parametrize("name", ["gqa_fixed_kv", "two_heads_detached"])
-def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name):
+GQA_NAMES = ("ln_attn", "W_k", "W_v", "ln_f", "unembed")
+# per case, the selected rows the limit refuses (quantity, name, step) and the read it cannot determine there
+REFUSED = {
+    "gqa_fixed_kv": ({("delta", n, s) for n in GQA_NAMES for s in (1, 2, 3)}
+                     | {("grad", n, s) for n in GQA_NAMES for s in (1, 2)}
+                     | {("grad", n, 0) for n in GQA_NAMES[:3]} | {("update", n, 1) for n in GQA_NAMES[:3]}
+                     | {("update", n, s) for n in GQA_NAMES for s in (2, 3)},
+                     "its input W_q: it vanishes with order 8: the gradient through it reads E ||x||^-2 and its particle "
+                     "estimate E ||x||^-4, eps-dominated at order 8 or below and not sampled by the particles"),
+    "two_heads_detached": ({("delta", "W_side", 3)}, "W_side@0 (change 3): no decided order"),
+}
+
+
+@pytest.mark.parametrize("name, weights", [("gqa_fixed_kv", ("W_k", "W_v")), ("two_heads_detached", ("W_side",))],
+                         ids=["gqa_fixed_kv", "two_heads_detached"])
+def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name, weights):
     """GQA's shared K / V over fixed kv heads (`expand`) and the stop-gradient head: the rows where the derived reading
-    differs from the old one or is new. The Tensor Programs limit runs the graph (no op kind is refused) and the derived
-    reading's exponents agree with the limit's order at every row under SGD (a verdict other than 'agree' / the known
-    zero-from-step-2 notes fails; without the particle-noise test, whose seed pairs would multiply the run's cost, no
-    row is excused as noise)."""
+    differs from the old one or is new. The Tensor Programs limit runs the graph (no op kind is refused), the named
+    weights' first updates are among the selected rows, the rows it refuses are exactly `REFUSED`'s, each reporting
+    refused for its stated read (GQA: q_norm's eps-dominated read, which the particles do not sample), and every other
+    selected row agrees with the limit's order under SGD (without the particle-noise test no row is excused as noise)."""
+    from tensor_engine.tp.compare import OPEN
     case = {c.name: c for c in P.CASES}[name]
-    from tensor_engine import Assumptions
-    rows = P.tp_rows(case, "sgd", Assumptions(**case.assumptions), robust=0, **({"virtual": 64, "sample": 256}
-                                                                             if "stream" in case.base_depth else {}))
+    sizes = {"virtual": 64, "sample": 256} if "stream" in case.base_depth else {}
+    reports = []
+    rows = P.tp_rows(case, "sgd", Assumptions(**case.assumptions), robust=0,
+                    inspect_rows=lambda selected, full: reports.append((selected, full)), **sizes)
     verdicts = [str(row[5]) for row in rows]
     assert not any(v.startswith("limit of op kind") for v in verdicts), verdicts[:1]
-    bad = [v for v in verdicts if not (v == "agree" or "agree" in v or "exactly zero" in v)]
+    ((selected, full),) = reports
+    assert {("update", weight, 1) for weight in weights} <= {(r.quantity, r.name, r.step) for r in selected}
+    expected, why = REFUSED[name]
+    refused = [r for r in selected if r.kind == "refused"]
+    assert {(r.quantity, r.name, r.step) for r in refused} == expected
+    assert all(r.verdict.startswith(OPEN) and why in r.note for r in refused), [str(r) for r in refused]
+    bad = [str(r) for r in selected if r.kind != "refused" and (r.kind, r.verdict) != ("agree", "agree")]
     assert bad == [], bad
+    agreed = sum(r.verdict == "agree" for r in full)
+    assert rows[-1] == ["summary", "all", 0, None, None, f"{agreed}/{len(full)} agree"]
 
 
 # ----- the fixed point of the share iteration is the same from every start ---------------------------------------------

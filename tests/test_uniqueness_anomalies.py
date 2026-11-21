@@ -26,6 +26,7 @@ from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.assumptions import Propagation
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo.models import deep_transformer
+from tests.cached import cache
 
 F = Fraction
 OFF = Assumptions(desiderata=())
@@ -37,10 +38,15 @@ def _choices(graph, assumptions=OFF, **kw) -> dict[str, set]:
             for s in d.uniqueness().solves}
 
 
-def _space(graph, axis, assumptions=OFF):
-    d = derive_for(graph, ADAM, assumptions, init_independent_of=("depth",))
+def _axis_call(d, axis):
     calls = sc.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
     (call,) = [c for c in calls if uq.axis_name(c.axis) == axis]
+    return call
+
+
+def _space(graph, axis, assumptions=OFF):
+    d = derive_for(graph, ADAM, assumptions, init_independent_of=("depth",))
+    call = _axis_call(d, axis)
     cert = sc.certify(call, "x")
     return d, call, cert, uq.Space(cert)
 
@@ -151,11 +157,27 @@ def _ngpt():
     return deep_transformer(stream="normalized")
 
 
+@cache
+def _ngpt_derivation():
+    return derive_for(_ngpt(), ADAM, OFF, init_independent_of=("depth",))
+
+
+@cache
+def _ngpt_width_certificate():
+    return sc.certify(_axis_call(_ngpt_derivation(), "width"), "x")
+
+
+def _ngpt_width_choices():
+    return [t for s in _ngpt_derivation().uniqueness().solves if s.call.axis == "width" for t in s.tradeoffs]
+
+
 def test_ngpts_readout_is_a_bounded_choice_without_the_desiderata():
     # (and the gelu's input scale: nothing without the desiderata keeps W_up's output from the activation's knee)
-    assert _choices(_ngpt())["width"] == {("mu[embed]", "sigma[unembed]"), ("sigma[W_up]", "sigma[W_down]")}
-    d = derive_for(_ngpt(), ADAM, OFF, init_independent_of=("depth",))
-    (t,) = [t for s in d.uniqueness().solves for t in s.tradeoffs if s.call.axis == "width" and str(t.objective) == "mu[embed]"]
+    choices = _ngpt_width_choices()
+    assert {(str(t.objective), str(t.partner)) for t in choices} == {
+        ("mu[embed]", "sigma[unembed]"), ("sigma[W_up]", "sigma[W_down]")}
+    d = _ngpt_derivation()
+    (t,) = [t for t in choices if str(t.objective) == "mu[embed]"]
     assert (t.engine, t.gain) == (F(0), F(-1, 2)) and d.params["unembed"].sigma == Mono.of(width=-1)
     assert t.competitors == {v: F(-1, 2) for v in t.competitors} and {str(v) for v in t.competitors} == {
         "mu[embed]", "sigma[step_attn]", "mu[step_attn]", "sigma[step_mlp]", "mu[step_mlp]"}
@@ -164,7 +186,8 @@ def test_ngpts_readout_is_a_bounded_choice_without_the_desiderata():
 def test_ngpts_binding_rows():
     """Alone, sigma[unembed] is capped at -1/2 by the logits at init (the unit stream times the readout's CLT sum). The
     order's -1 is the coherent propagated change: a unit stream whose change S is at least the step's update."""
-    _, _, cert, space = _space(_ngpt(), "width")
+    cert = _ngpt_width_certificate()
+    space = uq.Space(cert)
     assert _alone(space, "sigma[unembed]") == F(-1, 2)
     assert _binding(space, "sigma[unembed]") == ["term of F[res_mlp]", "term of F[unembed]", "unembed is O(1) at init"]
     (step,) = [dual for t, dual in cert.steps if cert.names[t] == "sigma[unembed]"]
@@ -189,14 +212,14 @@ def test_the_alternative_keeps_everything_o1_logits_start_larger_and_the_stream_
     gradients of the embedding and the steps are n^1/2 larger (Adam's eps). No stable point has sigma[unembed] above
     -1/2, so a readout of width-independent init (sigma = 0: logits n^1/2 at init, as in the ArchScale code) is stable
     for no choice of the other scales."""
-    d = derive_for(_ngpt(), ADAM, OFF, init_independent_of=("depth",))
-    (t,) = [t for s in d.uniqueness().solves for t in s.tradeoffs if s.call.axis == "width" and str(t.objective) == "mu[embed]"]
+    (t,) = [t for t in _ngpt_width_choices() if str(t.objective) == "mu[embed]"]
     assert t.effects["forward[unembed]"] == F(1, 2)
     assert {k: v for k, v in t.effects.items() if k.startswith("delta[")} == {
         f"delta[{n}]": F(-1, 2) for n in ("embed", "embed_norm", "res_attn", "res_mlp", "stream")}
     assert {k: v for k, v in t.effects.items() if k.startswith("grad[")} == {
         "grad[embed]": F(1, 2), "grad[step_attn]": F(1, 2), "grad[step_mlp]": F(1, 2)}
-    _, _, cert, space = _space(_ngpt(), "width")
+    cert = _ngpt_width_certificate()
+    space = uq.Space(cert)
     assert _alone(space, "sigma[unembed]") == F(-1, 2) < 0
     assert F(space.poly.maximize({cert.names.index("F[unembed]"): 1.0}, space.pins).value).limit_denominator(100) <= 0
 

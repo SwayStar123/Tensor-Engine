@@ -58,12 +58,17 @@ class Convolutions(nn.Module):
         return self.head(h.mean((2, 3)))
 
 
+@pytest.fixture(scope="module")
+def convolutions():
+    traced = trace(Convolutions, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
+    return traced, parameterize(derive(traced.graph), ADAM)
+
+
 @pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16])
-def test_traced_init_draws_each_stored_layout_orthogonal(dtype):
+def test_traced_init_draws_each_stored_layout_orthogonal(dtype, convolutions):
     """Conv weights (out x in x kh x kw: one out x (in kh kw) matrix), a grouped conv (one matrix per group), a linear
     head and the biases (one column each), at any storage precision."""
-    traced = trace(Convolutions, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
-    rules = parameterize(derive(traced.graph), ADAM)
+    traced, rules = convolutions
     model = Convolutions(32, dtype)
     traced.init_(model, rules, {"width": 32}, init_law="orthogonal")
     plan = {name: value for name, kind, value in traced.init_plan(model, rules, {"width": 32}, "orthogonal")}
@@ -73,10 +78,9 @@ def test_traced_init_draws_each_stored_layout_orthogonal(dtype):
         _assert_orthogonal(p, members, rows, std, 1e-5 if dtype == torch.float32 else 5e-3)
 
 
-def test_traced_init_refuses_a_model_built_at_another_scale():
+def test_traced_init_refuses_a_model_built_at_another_scale(convolutions):
     """Stds and the matrix view are read at ``scale``; a model of another width is refused under either law."""
-    traced = trace(Convolutions, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
-    rules = parameterize(derive(traced.graph), ADAM)
+    traced, rules = convolutions
     for law in ("gaussian", "orthogonal"):
         with pytest.raises(ValueError, match="is not its shape at scale"):
             traced.init_(Convolutions(32), rules, {"width": 64}, init_law=law)
@@ -180,12 +184,13 @@ def test_orthogonal_init_changes_the_executed_readout_anisotropy_as_predicted():
         for seed in range(20):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape, init_law=law).double()
-            _, rec = model(None, record=True, inputs={"x": torch.randn(1, 1, 32, dtype=torch.float64)})
-            pre = rec["b_h1"][0].reshape(-1).requires_grad_()
+            pre = model(None, record=True, inputs={"x": torch.randn(1, 1, 32, dtype=torch.float64)})[1]["b_h1"][0]
+            pre = pre.reshape(-1).requires_grad_()
             (slope,) = torch.autograd.grad(torch.nn.functional.gelu(pre).sum(), pre)
             jacobian = model.params["W_out__0"].detach() * slope
-            gram = jacobian @ jacobian.T
-            num, den = num + 512 * torch.trace(gram @ gram).item(), den + torch.trace(gram).item() ** 2
+            gram = jacobian.T @ jacobian                  # J.T @ J and J @ J.T have the same nonzero spectrum
+            num += 512 * gram.square().sum().item()
+            den += gram.trace().item() ** 2
         realised[law] = num / den
     assert predicted["gaussian"] - predicted["orthogonal"] == pytest.approx(1.0156, abs=1e-3)
     assert realised["gaussian"] - realised["orthogonal"] == pytest.approx(
@@ -258,11 +263,10 @@ def test_uniform_draw_is_bounded_with_the_moments_of_the_uniform_law():
     assert abs(kurtosis - 3) > 100 * var_kurtosis ** 0.5            # and it separates the law from a Gaussian draw
 
 
-def test_traced_init_draws_uniform_on_every_random_parameter():
+def test_traced_init_draws_uniform_on_every_random_parameter(convolutions):
     """Plan kind "uniform" with the rule's std; every entry within sqrt(3) std (a Gaussian would exceed it), the sample
     RMS near std; the plan differs from the Gaussian one only in the kind."""
-    traced = trace(Convolutions, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
-    rules = parameterize(derive(traced.graph), ADAM)
+    traced, rules = convolutions
     model = Convolutions(32)
     scale = {"width": 32}
     torch.manual_seed(0)
@@ -282,9 +286,8 @@ def test_traced_init_draws_uniform_on_every_random_parameter():
 
 
 @pytest.mark.parametrize("law", [law.value for law in InitLaw])
-def test_traced_init_returns_the_stated_assumptions(law):
-    traced = trace(Convolutions, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
-    rules = parameterize(derive(traced.graph), ADAM)
+def test_traced_init_returns_the_stated_assumptions(law, convolutions):
+    traced, rules = convolutions
     model = Convolutions(32)
     plan = traced.init_plan(model, rules, {"width": 32}, law)
     got = traced.init_(model, rules, {"width": 32}, init_law=law)

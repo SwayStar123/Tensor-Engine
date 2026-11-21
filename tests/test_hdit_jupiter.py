@@ -75,8 +75,8 @@ def test_the_engine_traces_widths_at_the_proxy_and_depths_at_one():
 @pytest.mark.parametrize("arm", ["sp", "mup", "engine"])
 def test_make_arm_builds_the_groups_from_the_parameters_on_the_device(arm, toy, toy_engine):
     p = dataclasses.replace(TOY, device="meta")
-    setup = ht.Setup(ht.trace_engine(TOY), toy.factors, toy.rules)
-    net, optimizer = ht.make_arm(p, arm, (64, 128, 1, 1), -18.0, 1, setup if arm == "engine" else None)
+    setup = ht.Setup(ht.trace_engine(TOY), toy.factors, toy.rules) if arm == "engine" else None
+    net, optimizer = ht.make_arm(p, arm, (64, 128, 1, 1), -18.0, 1, setup)
     parameters = list(net.parameters())
     assert {q.device.type for q in parameters} == {"meta"}
     assert len(optimizer.param_groups) == len(parameters)
@@ -95,15 +95,26 @@ def test_evaluation_chunks_live_on_the_device_and_training_batches_are_moved_eac
 
 
 @pytest.mark.slow
-def test_the_real_jupiter_protocol_derives_and_its_engine_proxy_carries_the_depth_ratio():
-    derived = ht.derive_engine(JUPITER)
+def test_the_real_jupiter_protocol_derives_and_its_engine_proxy_carries_the_depth_ratio(monkeypatch):
+    hdit_engine = ht.hdit_engine
+    traced = None
+
+    def capture_trace(bases):
+        nonlocal traced
+        traced, derivation, rules = hdit_engine(bases)
+        return traced, derivation, rules
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ht, "hdit_engine", capture_trace)
+        derived = ht.derive_engine(JUPITER)
     assert "width_outer 256, width_mid 512, depth_outer 1, depth_mid 1" in derived.report.splitlines()[1]
     cpu = dataclasses.replace(JUPITER, device="cpu", matmul="highest")
-    setup = ht.Setup(ht.trace_engine(cpu), derived.factors, derived.rules)
-    _, at_proxy = ht.make_arm(cpu, "engine", JUPITER.proxy, -10.0, 1, setup)
+    setup = ht.Setup(traced, derived.factors, derived.rules)
+    net, at_proxy = ht.make_arm(cpu, "engine", JUPITER.proxy, -10.0, 1, setup)
+    assert min(g["lr"] for g in at_proxy.param_groups) < 2.0 ** -10             # depth ratio 4 is not the identity
+    del net, at_proxy
     _, at_base = ht.make_arm(cpu, "engine", (256, 512, 1, 1), -10.0, 1, setup)
     assert {g["lr"] for g in at_base.param_groups} == {2.0 ** -10}                # depth ratio 1: the base values
-    assert min(g["lr"] for g in at_proxy.param_groups) < 2.0 ** -10             # depth ratio 4 is not the identity
 
 
 # ---------------------------------------------------------------- the single-run entry point

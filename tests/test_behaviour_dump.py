@@ -11,6 +11,8 @@ import re
 
 import pytest
 
+from tests.derivation_grid import GRAPHS, RULE_SETTINGS, derivation_cases, format_derivation_case
+from tests.prebuild import default_derivation_case
 from tools import behaviour_dump
 
 
@@ -31,8 +33,26 @@ DERIVATION = behaviour_dump.golden_files("derivation")
 
 
 @pytest.mark.parametrize("path", DERIVATION, ids=lambda path: path.stem)
-def test_derivation_behaviour_matches_golden(path):
-    assert_matches_golden(path, DERIVATION[path])
+def test_derivation_behaviour_matches_golden(path, default_derivation_case):
+    from tensor_engine import derive_for, parameterize
+
+    def dump():
+        if path.stem not in GRAPHS:
+            return DERIVATION[path]()
+        cases = []
+        for label, make, opt, a, _ in derivation_cases():
+            graph, optimizer, assumptions = label.split(" / ")
+            if graph != path.stem:
+                continue
+            if assumptions == "default":
+                cases.append(default_derivation_case(graph, optimizer).text)
+            else:
+                d = derive_for(make(), opt, a)
+                rules = (parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS)
+                cases.append(format_derivation_case(label, d, rules))
+        return "\n".join(cases) + "\n"
+
+    assert_matches_golden(path, dump)
 
 
 def test_every_derivation_golden_file_is_a_shard():
@@ -66,20 +86,18 @@ def test_freeze_failure_propagates(monkeypatch, tmp_path):
         behaviour_dump.freeze_rules()
 
 
-def test_certified_exchange_golden_keeps_the_execution_arithmetic_premise():
+def test_certified_exchange_golden_keeps_the_execution_arithmetic_premise(default_derivation_case):
     """The published certified example must disclose its unchecked finite-precision premise."""
     import ast
-    from tensor_engine import derive_for
     from tensor_engine.assumptions import EXCHANGE_EXECUTION_ARITHMETIC
-    from tests.derivation_grid import derivation_cases
 
-    label = "deep_normalized_alpha_half / sgd / default"
-    _, make, optimizer, assumptions, _ = next(case for case in derivation_cases() if case[0] == label)
-    derived = derive_for(make(), optimizer, assumptions)
-    assert derived.exchange_certificates
+    graph = "deep_normalized_alpha_half"
+    label = f"{graph} / sgd / default"
+    derived = default_derivation_case(graph, "sgd")
+    assert derived.has_exchange_certificates
     assert derived.stated.count(EXCHANGE_EXECUTION_ARITHMETIC) == 1
 
-    golden = (behaviour_dump.DERIVATION / f"{label.split(' / ')[0]}.txt").read_text(encoding="utf-8")
+    golden = (behaviour_dump.DERIVATION / f"{graph}.txt").read_text(encoding="utf-8")
     example = golden.split(f"=== {label}\n", 1)[1].split("\n=== ", 1)[0]
     stated = ast.literal_eval(next(line.removeprefix("  stated=") for line in example.splitlines()
                                   if line.startswith("  stated=")))

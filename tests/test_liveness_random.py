@@ -11,7 +11,7 @@ import pytest
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph, Tensor
 from tensor_engine.primitives import KINDS
-from tests.test_liveness import BATCH, check, kinds
+from tests.test_liveness import BATCH, check, checked_kinds, kinds
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -443,14 +443,19 @@ def random_graph(seed: int):
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_random_graph_demand_matches_autograd(seed):
+def test_random_graph_demand_matches_autograd(seed, checked_kinds):
     graph, sizes, selecting = random_graph(seed)
-    check(graph, seed, not selecting, sizes=sizes, seq=SEQ)
+    seen = set()
+    check(graph, seed, not selecting, seen=seen, sizes=sizes, seq=SEQ)
+    checked_kinds[seed] = seen
 
 
-def test_every_kind_generated():
+def test_every_kind_generated(checked_kinds):
     seen = set()
     for seed in SEEDS:
-        graph, sizes, _ = random_graph(seed)
-        seen |= kinds(graph, sizes=sizes, seq=SEQ)
+        if seed in checked_kinds:
+            seen.update(checked_kinds[seed])
+        else:
+            graph, sizes, _ = random_graph(seed)
+            seen.update(kinds(graph, sizes=sizes, seq=SEQ))
     assert seen == KINDS, sorted(KINDS - seen)

@@ -21,6 +21,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rulelang import semantics
 from tensor_engine.rules import CHANGE_CHANNELS, Assumptions
+from tests.cached import copied
 
 L = Mono.of(depth=1)
 # One optimizer per distinct set of rule branches on the two graphs below (measured over every exported optimizer: the
@@ -73,14 +74,15 @@ def tied_depth_stack_case():
     stack = graph.depth_push(stack, block, "push")
     graph.loss(graph.linear(graph.norm(graph.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed", shared="embed",
                             scale=None, free_axes=("width",)))
+    return graph, functools.partial(_tied_depth_stack_evaluations, graph)
 
-    def evaluations(derived):
-        def shifted(name, shift):
-            scales = dict(derived.scales)
-            scales[name] = replace(scales[name], sigma=scales[name].sigma + shift)
-            return lambda: solve.evaluate(graph, scales, derived.assumptions, derived.factors)
-        return [shifted("W_down", L), shifted("embed", ONE), shifted("embed", L * -1)]
-    return graph, evaluations
+
+def _tied_depth_stack_evaluations(graph, derived):
+    def shifted(name, shift):
+        scales = dict(derived.scales)
+        scales[name] = replace(scales[name], sigma=scales[name].sigma + shift)
+        return lambda: solve.evaluate(graph, scales, derived.assumptions, derived.factors)
+    return [shifted("W_down", L), shifted("embed", ONE), shifted("embed", L * -1)]
 
 
 def branch_sets(optimizer):
@@ -146,13 +148,19 @@ def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeyp
     assert with_memo == [observed(lambda: derive_for(graph, optimizer))[1]] + [observed(run)[1] for run in evaluations]
 
 
+@copied
+def _unbounded_tied_adam():
+    graph, evaluations_of = tied_depth_stack_case()
+    derived, derivation = observed(lambda: derive_for(graph, ADAM))
+    inputs = SimpleNamespace(scales=derived.scales, assumptions=derived.assumptions, factors=derived.factors)
+    return graph, inputs, [derivation] + [observed(run)[1] for run in evaluations_of(inputs)]
+
+
 def _bounded_run_equals_unbounded(monkeypatch, bound_name):
     """The restarts (bound, sizes before, sizes after) of a run with ``bound_name`` at 8, whose results equal the
     unbounded run's."""
-    graph, evaluations_of = tied_depth_stack_case()
-    derived, derivation = observed(lambda: derive_for(graph, ADAM))
-    evaluations = evaluations_of(derived)
-    unbounded = [derivation] + [observed(run)[1] for run in evaluations]
+    graph, inputs, unbounded = _unbounded_tied_adam()
+    evaluations = _tied_depth_stack_evaluations(graph, inputs)
     restarts = []
     restart = rule_memo._restart_at
 
