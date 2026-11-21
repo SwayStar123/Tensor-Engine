@@ -23,13 +23,17 @@ theorem balanced_at_profileMinimum {n : C → ℕ} {R : ℝ} (hR : 1 ≤ R)
   · rw [hb]
     exact hbox c b
 
-/-- Summable inverse powers pay for all bad events, including visits below a non-explicit onset. -/
-theorem tsum_ne_top_of_width_rate {N : ℕ → ℕ} (hN : ∀ m, 0 < N m) {s : ℕ}
-    (hs : Summable fun m => (N m : ℝ) ^ (-(s : ℤ))) {b : ℕ → ENNReal} (hb : ∀ m, b m ≤ 1)
-    {K : ℝ} (hK : 0 ≤ K) {N₀ : ℕ}
-    (hrate : ∀ m, N₀ ≤ N m → b m ≤ ENNReal.ofReal (K * (N m : ℝ) ^ (-(s : ℤ)))) :
+/-- Summable inverse powers dominate the bad-event series. -/
+theorem tsum_ne_top_of_width_rate {N : ℕ → ℕ} {s : ℕ}
+    (hs : Summable fun m => (N m : ℝ) ^ (-(s : ℤ))) {b : ℕ → ENNReal}
+    {K : ℝ} (hK : 0 ≤ K)
+    (hrate : ∀ m, b m ≤ ENNReal.ofReal (K * (N m : ℝ) ^ (-(s : ℤ)))) :
     ∑' m, b m ≠ ⊤ := by
-  sorry
+  refine ne_top_of_le_ne_top ?_ (ENNReal.tsum_le_tsum hrate)
+  have hnonneg (m : ℕ) : 0 ≤ K * (N m : ℝ) ^ (-(s : ℤ)) :=
+    mul_nonneg hK (zpow_nonneg (Nat.cast_nonneg _) _)
+  rw [← ENNReal.ofReal_tsum_of_nonneg hnonneg (hs.mul_left K)]
+  exact ENNReal.ofReal_ne_top
 
 end TensorEngine.VardimRate
 
@@ -40,38 +44,58 @@ open VardimRate
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : Spec C)
     {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
 
-/-- P72 Theorem 1(1) with R1 tracks the TP3 [A:356-364] real-ratio law uniformly on each balanced box. -/
+/-- P72 Theorem 1(1) uniformly tracks the moving expectation of a fixed same-class pseudo-Lipschitz test. -/
 theorem vardim_balanced_rate (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (hR : 1 ≤ R) (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
-    ∃ K : ℝ, 0 ≤ K ∧ ∃ N₀ : ℕ, 1 ≤ N₀ ∧ ∀ n : C → ℕ,
-      (∀ a b, (n a : ℝ) ≤ R * n b) → N₀ ≤ profileMinimum n →
+    ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ,
+      (∀ a b, (n a : ℝ) ≤ R * n b) → 1 ≤ profileMinimum n →
       law S n {W | ε ≤ |executedAverage S n c ψ W - S.realLimit (minimumRatios n) c ψ|} ≤
         ENNReal.ofReal (K * (profileMinimum n : ℝ) ^ (-(s : ℤ))) := by
   obtain ⟨K, hK, htail⟩ := balanced_centered_rate S P hψ hR c (half_pos hε) s
-  obtain ⟨N₁, hbias⟩ := balanced_mean_bias S P hψ hR c (half_pos hε)
-  refine ⟨K, hK, max 1 N₁, le_max_left _ _, fun n hpair hn => ?_⟩
-  have hbox := balanced_at_profileMinimum hR ((le_max_left _ _).trans hn) hpair
-  have hb := hbias n hbox ((le_max_right _ _).trans hn)
-  refine (measure_mono ?_).trans (htail n (profileMinimum n) hbox)
-  intro W hW
-  let m := ∫ W', executedAverage S n c ψ W' ∂law S n
-  change ε ≤ |executedAverage S n c ψ W - S.realLimit (minimumRatios n) c ψ| at hW
-  change ε / 2 ≤ |executedAverage S n c ψ W - m|
-  change |m - S.realLimit (minimumRatios n) c ψ| < ε / 2 at hb
-  linarith [abs_sub_le (executedAverage S n c ψ W) m (S.realLimit (minimumRatios n) c ψ)]
+  obtain ⟨N₀, hbias⟩ := balanced_mean_bias S P hψ hR c (half_pos hε)
+  let D : ℝ := (max 1 N₀ : ℕ)
+  have hD : 0 ≤ D := Nat.cast_nonneg _
+  refine ⟨K + D ^ s, add_nonneg hK (pow_nonneg hD s), fun n hpair hn => ?_⟩
+  let a := (profileMinimum n : ℝ) ^ (-(s : ℤ))
+  have ha : 0 ≤ a := zpow_nonneg (Nat.cast_nonneg _) _
+  by_cases hlarge : N₀ ≤ profileMinimum n
+  · have hbox := balanced_at_profileMinimum hR hn hpair
+    have hb := hbias n hbox hlarge
+    refine (measure_mono ?_).trans ((htail n (profileMinimum n) hbox).trans ?_)
+    · intro W hW
+      let m := ∫ W', executedAverage S n c ψ W' ∂law S n
+      change ε ≤ |executedAverage S n c ψ W - S.realLimit (minimumRatios n) c ψ| at hW
+      change ε / 2 ≤ |executedAverage S n c ψ W - m|
+      change |m - S.realLimit (minimumRatios n) c ψ| < ε / 2 at hb
+      linarith [abs_sub_le (executedAverage S n c ψ W) m (S.realLimit (minimumRatios n) c ψ)]
+    · apply ENNReal.ofReal_le_ofReal
+      exact mul_le_mul_of_nonneg_right (le_add_of_nonneg_right (pow_nonneg hD s)) ha
+  · have hND : (profileMinimum n : ℝ) ≤ D := by
+      change (profileMinimum n : ℝ) ≤ ((max 1 N₀ : ℕ) : ℝ)
+      exact_mod_cast (le_trans (lt_of_not_ge hlarge).le (le_max_right 1 N₀))
+    have hNpos : (0 : ℝ) < profileMinimum n := by
+      exact_mod_cast (show 0 < profileMinimum n from lt_of_lt_of_le Nat.zero_lt_one hn)
+    have hinv : a = ((profileMinimum n : ℝ) ^ s)⁻¹ := by
+      dsimp only [a]
+      rw [zpow_neg, zpow_natCast]
+    refine prob_le_one.trans (ENNReal.one_le_ofReal.mpr ?_)
+    calc
+      1 = (profileMinimum n : ℝ) ^ s * a := by
+        rw [hinv, mul_inv_cancel₀ (pow_pos hNpos s).ne']
+      _ ≤ D ^ s * a := mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hNpos.le hND s) ha
+      _ ≤ (K + D ^ s) * a := mul_le_mul_of_nonneg_right (le_add_of_nonneg_left hK) ha
 
-/-- P72 Theorem 1(3) gives complete convergence to the moving TP3 [A:356-364] law on summable schedules. -/
+/-- P72 Theorem 1(3) gives complete convergence to the moving expectation of a fixed same-class pseudo-Lipschitz test. -/
 theorem vardim_balanced_complete (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hN : ∀ m, 0 < profileMinimum (n m))
     (hbox : ∀ m a b, (n m a : ℝ) ≤ R * n m b) {s : ℕ}
     (hs : Summable fun m => (profileMinimum (n m) : ℝ) ^ (-(s : ℤ))) {ε : ℝ} (hε : 0 < ε) :
     (∑' m, law S (n m)
       {W | ε ≤ |executedAverage S (n m) c ψ W - S.realLimit (minimumRatios (n m)) c ψ|}) ≠ ⊤ := by
-  obtain ⟨K, hK, N₀, _, htail⟩ := vardim_balanced_rate S P hψ hR c hε s
-  exact tsum_ne_top_of_width_rate hN hs (fun _ => prob_le_one) hK
-    (fun m hm => htail (n m) (hbox m) hm)
+  obtain ⟨K, hK, htail⟩ := vardim_balanced_rate S P hψ hR c hε s
+  exact tsum_ne_top_of_width_rate hs hK (fun m => htail (n m) (hbox m) (Nat.succ_le_of_lt (hN m)))
 
-/-- P72 Theorem 1(3) and Proposition 17 give a.s. tracking of TP3 [A:356-364] under every coupling. -/
+/-- P72 Theorem 1(3) gives a.s. tracking of the moving expectation of a fixed same-class pseudo-Lipschitz test. -/
 theorem vardim_balanced_as_of_summable (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hN : ∀ m, 0 < profileMinimum (n m))
     (hbox : ∀ m a b, (n m a : ℝ) ≤ R * n m b) {s : ℕ}
