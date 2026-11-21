@@ -179,7 +179,24 @@ theorem execute_eq_on_momentBox (S : Spec C) (T : ℕ) (α : ℕ → ℝ) (r : �
 theorem momentBox_exit_tendsto {n : ℕ → C → ℕ} (hr : 0 < r)
     (h : ∀ b < T, CvP (fun m => law S (n m)) (fun m W => outMoment S (n m) W b) (α b)) :
     Tendsto (fun m => law S (n m) (staysInMomentBox S T α r (n m))ᶜ) atTop (𝓝 0) := by
-  sorry
+  let deviation (m : ℕ) (b : Fin T) : Set (WIdx S (n m) → ℝ) :=
+    {W | r ≤ |outMoment S (n m) W b - α b|}
+  -- An exit from the open box witnesses a deviation of at least r in some coordinate.
+  have hsub (m : ℕ) : (staysInMomentBox S T α r (n m))ᶜ ⊆ ⋃ b : Fin T, deviation m b := by
+    intro W hW
+    change ¬ (∀ b < T, |outMoment S (n m) W b - α b| < r) at hW
+    push Not at hW
+    obtain ⟨b, hb, hbad⟩ := hW
+    exact Set.mem_iUnion_of_mem (⟨b, hb⟩ : Fin T) hbad
+  -- Coordinatewise convergence makes the finite sum of deviation probabilities vanish.
+  have hdev (b : Fin T) : Tendsto (fun m => law S (n m) (deviation m b)) atTop (𝓝 0) :=
+    h b b.isLt r hr
+  have hsum : Tendsto (fun m => ∑ b : Fin T, law S (n m) (deviation m b)) atTop (𝓝 0) := by
+    simpa only [Finset.sum_const_zero] using
+      tendsto_finsetSum (Finset.univ : Finset (Fin T)) (fun b _ => hdev b)
+  -- The union bound squeezes the exit probability between zero and this sum.
+  exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hsum (fun _ => zero_le)
+    fun m => (measure_mono (hsub m)).trans (measure_iUnion_fintype_le (law S (n m)) (deviation m))
 
 variable [Fintype C] {ρ : C → ℝ} {ν : ℕ → ℕ} {n : ℕ → C → ℕ}
 
