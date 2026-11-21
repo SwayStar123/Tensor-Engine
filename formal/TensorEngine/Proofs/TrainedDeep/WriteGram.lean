@@ -1,20 +1,18 @@
-/- The Gram of the blocks' writes, in the repo's metric (`ms`, `crossN`), tied to what `rules.depth_coherence` computes.
-   A depth sum of K vectors has Q = ms(Σ v_l), D = Σ ms(v_l) and Q - D = the off-diagonal cross sum, at one draw and
-   pooled over an event (`poolQ`, `poolD`, `poolX`). Verified here:
-   * claims.EQUICORRELATED_SUM (`rules._effective_count`'s source) at the level of mean squares (`equicorrelated_ms`,
-     proved by applying the generated statement per coordinate), so the pooled Gram is the claim's K v + K (K - 1) c
-     with v = D / K and c = ρ v, ρ = `gramRho` the only such value; ρ = K^-β is K_eff = K^β (β = 0 aligned,
-     ρ = 0 the exact orthogonal sum);
-   * `assumptions.DEPTH_COHERENCE`'s HDEPTH (`PNHalf0.hdepth`) is the off-diagonal sum of the prop channel being at most
-     (κ - 1) times its diagonal at every prefix, i.e. (j - 1) ρ ≤ κ - 1 (`hdepth_iff_off`, `hdepth_iff_rho`); at one
-     width it always holds with κ = L (`pool_gram`), so its content is that κ does not depend on the size;
-   * HORTH (`PNHalf0.horth`) is the base stream's Pythagoras identity over depth (`horth_iff_pythagoras`), not the
-     orthogonality of the branches to each other (`horth_off`);
-   * a split v = a + b whose a-parts have zero pooled off-diagonal sums against themselves and against b has the
-     excess Q - D of b alone (`pool_split`), the diagonal cross free; an off-diagonal floor bounds the ratio below and
-     the multiplier above (`pool_floor`).
-   Everything about `db`, `ss` is the engine's channel decomposition of the change, not the executed trained network;
-   `xs`, `b` are the executed network at its init weights. -/
+/- The instability of the alpha = 1/2 branch multiplier under a coherent own change, as the converse of `stream_half`.
+   `prenorm_trained_half` bounds the model's stream change E[1_E ms s_L] at k² L = O(1) from HDEPTH (the prop channel's
+   depth sum at most κ times its diagonal, read independent by `rules.depth_coherence`) and own changes of mean square
+   O(1/L) (the depth^(-1/2) entries of `valsHalf`, read aligned). Here, for the same model (`PNNet`, `db`, `ss`):
+   * `stream_change_ge`: under HDEPTH, k² (X_own / 2 - κ D_prop) ≤ E[1_E ms(s_L - s_0)] ≤ 2 E[1_E ms s_L] + 2 E[1_E ms s_0],
+     X_own the pooled off-diagonal cross sum of the blocks' own changes (shared + local + prop_grown);
+   * `half_unstable`: if k² X_own is unbounded along the sizes, no constant bounds the stream change;
+     `scaled_own_unbounded` gets that from k² L ≥ k0² > 0, a depth-free own energy per block (D_own ≥ d L) and a
+     correlation floor X_own ≥ ρ0 (L - 1) D_own: then k² X_own ≥ ρ0 k0² d (L - 1);
+   * `own_of_zero_last`, `pool_parallel`, `zero_last_stream_ge`: an exact finite-width instance with no limit: last init
+     map zero, first step (no grown part) a rank-one sign step -η σ τ_lᵀ. Then prop = 0 and every block's own change
+     is a positive multiple of -σ, so the floor holds with ρ0 = (κmin / κmax)².
+   The pooled Gram identity Q = D + X is claims.EQUICORRELATED_SUM (`rules._effective_count`'s source) applied per
+   coordinate (`equicorrelated_ms`, `pool_gram`). Scope: `db`, `ss` are the engine's channel decomposition of the
+   change, not the executed trained network. The floor is a hypothesis except in the zero-last-map instance. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
@@ -55,178 +53,6 @@ theorem sum_offdiag_range (j : ℕ) (f : ℕ → ℕ → ℝ) :
     · subst h; ring
     · ring
   simp only [hpt, Finset.sum_sub_distrib, Finset.sum_ite_eq, hl, ite_true]
-
-/-- Q = Σ_l Σ_l' cross. -/
-theorem ms_sum_range_cross (n j : ℕ) (v : ℕ → Fin n → ℝ) :
-    ms n (fun i => ∑ l ∈ range j, v l i) = ∑ l ∈ range j, ∑ l' ∈ range j, crossN (v l) (v l') := by
-  have e : ∀ i, (∑ l ∈ range j, v l i) ^ 2 = ∑ l ∈ range j, ∑ l' ∈ range j, v l i * v l' i := fun i => by
-    rw [sq, Finset.sum_mul_sum]
-  have hc : ∀ l l', crossN (v l) (v l') = (∑ i, v l i * v l' i) / n := fun _ _ => rfl
-  simp only [ms, Ops.meanSquare_eq, hc, e, ← Finset.sum_div]
-  congr 1
-  rw [Finset.sum_comm]
-  exact Finset.sum_congr rfl fun l _ => Finset.sum_comm
-
-/-- **The Gram identity at one draw**: Q = D + the off-diagonal cross sum. -/
-theorem ms_sum_range_eq (n j : ℕ) (v : ℕ → Fin n → ℝ) :
-    ms n (fun i => ∑ l ∈ range j, v l i) = ∑ l ∈ range j, ms n (v l)
-      + ∑ l ∈ range j, ∑ l' ∈ range j, (if l = l' then 0 else crossN (v l) (v l')) := by
-  rw [sum_offdiag_range, ms_sum_range_cross]
-  simp only [crossN_self]
-  ring
-
-/-! ### the equicorrelation value -/
-
-/-- The equicorrelation value of a sum of K terms with Q = the mean square of the sum and D = the sum of the mean
-    squares: (Q / D - 1) / (K - 1). Junk at D = 0 and at K = 1; the theorems carry 0 < D and 2 ≤ K. -/
-noncomputable def gramRho (K : ℕ) (Q D : ℝ) : ℝ := (Q / D - 1) / ((K : ℝ) - 1)
-
-section Rho
-
-variable {K : ℕ} {Q D : ℝ}
-
-theorem cast_sub_one_pos (hK : 2 ≤ K) : (0 : ℝ) < (K : ℝ) - 1 := by
-  have : (2 : ℝ) ≤ K := by exact_mod_cast hK
-  linarith
-
-theorem gramRho_mul (hK : 2 ≤ K) (hD : 0 < D) : ((K : ℝ) - 1) * gramRho K Q D * D = Q - D := by
-  have h1 := (cast_sub_one_pos hK).ne'
-  unfold gramRho
-  field_simp
-
-/-- J = Q / D = 1 + (K - 1) ρ. -/
-theorem gramRho_ratio (hK : 2 ≤ K) (hD : 0 < D) : Q / D = 1 + ((K : ℝ) - 1) * gramRho K Q D := by
-  have h := gramRho_mul (Q := Q) hK hD
-  rw [div_eq_iff hD.ne']
-  linarith
-
-/-- claims.EQUICORRELATED_SUM's formula K v + K (K - 1) c holds at v = D / K, c = ρ v. -/
-theorem gramRho_spec (hK : 2 ≤ K) (hD : 0 < D) :
-    Q = (K : ℝ) * (D / K) + (K : ℝ) * ((K : ℝ) - 1) * (gramRho K Q D * (D / K)) := by
-  have h1 := cast_sub_one_pos hK
-  have hK0 : (K : ℝ) ≠ 0 := by linarith
-  have h := gramRho_mul (Q := Q) hK hD
-  field_simp
-  linarith
-
-/-- ρ is the only relative correlation that reproduces the sum. -/
-theorem gramRho_unique (hK : 2 ≤ K) (hD : 0 < D) {c : ℝ}
-    (h : Q = (K : ℝ) * (D / K) + (K : ℝ) * ((K : ℝ) - 1) * (c * (D / K))) : c = gramRho K Q D := by
-  have h1 := cast_sub_one_pos hK
-  have hK0 : (K : ℝ) ≠ 0 := by linarith
-  have h2 := gramRho_spec (Q := Q) hK hD
-  have h3 : (K : ℝ) * ((K : ℝ) - 1) * (D / K) * (c - gramRho K Q D) = 0 := by linarith
-  have h4 : (K : ℝ) * ((K : ℝ) - 1) * (D / K) ≠ 0 := by positivity
-  exact sub_eq_zero.1 ((mul_eq_zero.1 h3).resolve_left h4)
-
-theorem gramRho_bounds (hK : 2 ≤ K) (hD : 0 < D) (h0 : 0 ≤ Q) (h1 : Q ≤ K * D) :
-    -(1 / ((K : ℝ) - 1)) ≤ gramRho K Q D ∧ gramRho K Q D ≤ 1 := by
-  have hK1 := cast_sub_one_pos hK
-  have h := gramRho_mul (Q := Q) hK hD
-  have hpos : 0 < ((K : ℝ) - 1) * D := mul_pos hK1 hD
-  constructor
-  · rw [← neg_div, div_le_iff₀ hK1]
-    by_contra hc
-    rw [not_le] at hc
-    nlinarith
-  · by_contra hc
-    rw [not_le] at hc
-    nlinarith
-
-/-- `Coherence.ALIGNED` (K_eff = 1): ρ = 1 iff the sum is the coherent one, Q = K D. -/
-theorem gramRho_eq_one_iff (hK : 2 ≤ K) (hD : 0 < D) : gramRho K Q D = 1 ↔ Q = K * D := by
-  have hK1 := cast_sub_one_pos hK
-  have h := gramRho_mul (Q := Q) hK hD
-  have hpos : ((K : ℝ) - 1) * D ≠ 0 := (mul_pos hK1 hD).ne'
-  constructor
-  · intro e
-    rw [e] at h
-    linarith
-  · intro e
-    have : ((K : ℝ) - 1) * D * (gramRho K Q D - 1) = 0 := by linarith
-    exact sub_eq_zero.1 ((mul_eq_zero.1 this).resolve_left hpos)
-
-/-- The exact orthogonal sum: ρ = 0 iff Q = D. -/
-theorem gramRho_eq_zero_iff (hK : 2 ≤ K) (hD : 0 < D) : gramRho K Q D = 0 ↔ Q = D := by
-  have hK1 := cast_sub_one_pos hK
-  have h := gramRho_mul (Q := Q) hK hD
-  have hpos : ((K : ℝ) - 1) * D ≠ 0 := (mul_pos hK1 hD).ne'
-  constructor
-  · intro e
-    rw [e] at h
-    linarith
-  · intro e
-    have : ((K : ℝ) - 1) * D * gramRho K Q D = 0 := by linarith
-    exact (mul_eq_zero.1 this).resolve_left hpos
-
-/-- `rules._effective_count` at a fraction β (K_eff = K^β, relative correlation K^-β): ρ = K^-β iff
-    Q = D (1 + (K - 1) K^-β). β = 0 is the aligned sum K D; β = 1, the engine's reading of an independent sum, is
-    D (2 - 1/K), within a factor 2 of the exact orthogonal D. -/
-theorem gramRho_eq_rpow_iff (hK : 2 ≤ K) (hD : 0 < D) (β : ℝ) :
-    gramRho K Q D = (K : ℝ) ^ (-β) ↔ Q = D * (1 + ((K : ℝ) - 1) * (K : ℝ) ^ (-β)) := by
-  have hK1 := cast_sub_one_pos hK
-  have h := gramRho_mul (Q := Q) hK hD
-  have hpos : ((K : ℝ) - 1) * D ≠ 0 := (mul_pos hK1 hD).ne'
-  constructor
-  · intro e
-    rw [e] at h
-    linarith
-  · intro e
-    have : ((K : ℝ) - 1) * D * (gramRho K Q D - (K : ℝ) ^ (-β)) = 0 := by linarith
-    exact sub_eq_zero.1 ((mul_eq_zero.1 this).resolve_left hpos)
-
-/-- The engine's reading K v + K² c of claims.EQUICORRELATED_SUM (v = D / K, c = ρ v ≥ 0) is within a factor 2. -/
-theorem gramRho_reading (hK : 2 ≤ K) (hD : 0 < D) (hρ : 0 ≤ gramRho K Q D) :
-    (D + K * D * gramRho K Q D) / 2 ≤ Q ∧ Q ≤ D + K * D * gramRho K Q D := by
-  have hK1 := cast_sub_one_pos hK
-  have h := gramRho_mul (Q := Q) hK hD
-  have h2 : 0 ≤ D * gramRho K Q D := mul_nonneg hD.le hρ
-  have hK2 : (0 : ℝ) ≤ (K : ℝ) - 2 := by
-    have : (2 : ℝ) ≤ K := by exact_mod_cast hK
-    linarith
-  have h3 := mul_nonneg hK2 h2
-  constructor <;> nlinarith
-
-/-- HDEPTH's inequality in ρ: Q ≤ κ D iff (K - 1) ρ ≤ κ - 1. -/
-theorem le_kappa_iff_rho (hK : 2 ≤ K) (hD : 0 < D) (κ : ℝ) :
-    Q ≤ κ * D ↔ ((K : ℝ) - 1) * gramRho K Q D ≤ κ - 1 := by
-  have h := gramRho_mul (Q := Q) hK hD
-  constructor
-  · intro hq
-    by_contra hc
-    rw [not_le] at hc
-    nlinarith
-  · intro hq
-    nlinarith
-
-end Rho
-
-/-- Nondegenerate at every K ≥ 2: the scalars 2, 1, ..., 1 have D = K + 3, Q = (K + 1)², ρ = (K + 2) / (K + 3),
-    strictly inside (0, 1). -/
-theorem gramRho_witness (K : ℕ) (hK : 2 ≤ K) :
-    ∃ v : ℕ → Fin 1 → ℝ, ∑ l ∈ range K, ms 1 (v l) = (K : ℝ) + 3 ∧
-      ms 1 (fun i => ∑ l ∈ range K, v l i) = ((K : ℝ) + 1) ^ 2 ∧
-      gramRho K (((K : ℝ) + 1) ^ 2) ((K : ℝ) + 3) = ((K : ℝ) + 2) / ((K : ℝ) + 3) := by
-  refine ⟨fun l _ => if l = 0 then 2 else 1, ?_⟩
-  set v : ℕ → Fin 1 → ℝ := fun l _ => if l = 0 then 2 else 1 with hv
-  obtain ⟨k, rfl⟩ : ∃ k, K = k + 1 := ⟨K - 1, by omega⟩
-  have hs : ∀ i : Fin 1, ∑ l ∈ range (k + 1), v l i = (k : ℝ) + 2 := fun i => by
-    rw [Finset.sum_range_succ']
-    simp [v]
-  have hd : ∑ l ∈ range (k + 1), ms 1 (v l) = (k : ℝ) + 4 := by
-    rw [Finset.sum_range_succ']
-    simp [v, ms, Ops.meanSquare_eq]
-    ring
-  refine ⟨by rw [hd]; push_cast; ring, ?_, ?_⟩
-  · simp only [hs, ms, Ops.meanSquare_eq]
-    simp
-    ring
-  · have h1 := cast_sub_one_pos hK
-    unfold gramRho
-    push_cast at h1 ⊢
-    have h3 : (0 : ℝ) < (k : ℝ) + 1 + 3 := by positivity
-    field_simp
-    ring
 
 /-! ### claims.EQUICORRELATED_SUM at the level of mean squares -/
 
@@ -434,126 +260,163 @@ theorem pool_gram [IsProbabilityMeasure (volume : Measure α)] (hv : PoolReg E j
   rw [eD, eX, eQ] at h
   exact h
 
-/-- Cauchy–Schwarz, pooled: 0 ≤ Q ≤ j D, i.e. ρ ∈ [-1/(j - 1), 1]. -/
-theorem poolQ_le [IsProbabilityMeasure (volume : Measure α)] (hv : PoolReg E j v) :
-    poolQ E j v ≤ j * poolD E j v := by
-  obtain ⟨h1, h2⟩ := pool_gram hv
+theorem integrable_ind_ms (hv : PoolReg E j v) {l : ℕ} (hl : l < j) :
+    Integrable (E.indicator fun ω => ms n (v l ω)) := by
+  have e : (E.indicator fun ω => ms n (v l ω)) = E.indicator fun ω => crossN (v l ω) (v l ω) := by
+    simp only [crossN_self]
+  rw [e]
+  exact integrable_ind_crossN (hv l hl) (hv l hl)
+
+theorem integrable_ind_ms_sum (hv : PoolReg E j v) :
+    Integrable (E.indicator fun ω => ms n (fun i => ∑ l ∈ range j, v l ω i)) := by
+  have e : (E.indicator fun ω => ms n (fun i => ∑ l ∈ range j, v l ω i))
+      = fun ω => (∑ i, (∑ l ∈ range j, E.indicator (fun ω => v l ω i) ω) ^ 2) / n := by
+    funext ω
+    by_cases h : ω ∈ E
+    · simp only [Set.indicator_of_mem h, ms, Ops.meanSquare_eq]
+    · simp [Set.indicator_of_notMem h]
+  rw [e]
+  exact (integrable_finsetSum _ fun i _ =>
+    (memLp_finsetSum (range j) fun l hl => hv l (Finset.mem_range.1 hl) i).integrable_sq).div_const _
+
+theorem ms_sub_le (n : ℕ) (x y : Fin n → ℝ) : ms n (fun i => x i - y i) ≤ 2 * ms n x + 2 * ms n y := by
+  have h := ms_add2 n x (fun i => -1 * y i)
+  rw [ms_smul] at h
+  have e : (fun i => x i + -1 * y i) = fun i => x i - y i := by
+    funext i
+    ring
+  rw [e] at h
   linarith
 
-theorem poolX_one (E : Set α) (u w : ℕ → α → Fin n → ℝ) : poolX E 1 u w = 0 := by
-  simp [poolX]
+/-- Q_b ≤ 2 Q_(a+b) + 2 Q_a. -/
+theorem poolQ_le_two {a b : ℕ → α → Fin n → ℝ} (ha : PoolReg E j a) (hb : PoolReg E j b) :
+    poolQ E j b ≤ 2 * poolQ E j (fun l ω i => a l ω i + b l ω i) + 2 * poolQ E j a := by
+  have hpt : ∀ ω, E.indicator (fun ω => ms n (fun i => ∑ l ∈ range j, b l ω i)) ω
+      ≤ 2 * E.indicator (fun ω => ms n (fun i => ∑ l ∈ range j, (a l ω i + b l ω i))) ω
+        + 2 * E.indicator (fun ω => ms n (fun i => ∑ l ∈ range j, a l ω i)) ω := fun ω => by
+    by_cases h : ω ∈ E
+    · simp only [Set.indicator_of_mem h]
+      have h1 := ms_sub_le n (fun i => ∑ l ∈ range j, (a l ω i + b l ω i)) (fun i => ∑ l ∈ range j, a l ω i)
+      have e : (fun i => ∑ l ∈ range j, (a l ω i + b l ω i) - ∑ l ∈ range j, a l ω i)
+          = fun i => ∑ l ∈ range j, b l ω i := by
+        funext i
+        rw [Finset.sum_add_distrib]
+        ring
+      rw [e] at h1
+      exact h1
+    · simp only [Set.indicator_of_notMem h, mul_zero, add_zero, le_refl]
+  have i1 : Integrable fun ω => 2 * E.indicator (fun ω => ms n (fun i => ∑ l ∈ range j, (a l ω i + b l ω i))) ω :=
+    (integrable_ind_ms_sum (ha.add hb)).const_mul 2
+  have i2 : Integrable fun ω => 2 * E.indicator (fun ω => ms n (fun i => ∑ l ∈ range j, a l ω i)) ω :=
+    (integrable_ind_ms_sum ha).const_mul 2
+  have h := integral_mono (integrable_ind_ms_sum hb) (i1.add i2) hpt
+  rw [integral_add i1 i2, integral_const_mul, integral_const_mul] at h
+  exact h
 
-/-- The pooled HDEPTH inequality at one prefix is a bound on the off-diagonal sum. -/
-theorem pool_le_kappa_iff_off [IsProbabilityMeasure (volume : Measure α)] (hv : PoolReg E j v) (κ : ℝ) :
-    poolQ E j v ≤ κ * poolD E j v ↔ poolX E j v v ≤ (κ - 1) * poolD E j v := by
-  rw [(pool_gram hv).1]
-  constructor <;> intro h <;> linarith
+/-- **A coherent part forces the sum**: if a's depth sum is at most κ times its diagonal (HDEPTH's inequality) and
+    b's pooled off-diagonal cross sum is at least F, then Q_(a+b) ≥ F / 2 - κ D_a. -/
+theorem pool_sum_ge [IsProbabilityMeasure (volume : Measure α)] {a b : ℕ → α → Fin n → ℝ} (ha : PoolReg E j a)
+    (hb : PoolReg E j b) {κ F : ℝ} (hH : poolQ E j a ≤ κ * poolD E j a) (hF : F ≤ poolX E j b b) :
+    F / 2 - κ * poolD E j a ≤ poolQ E j (fun l ω i => a l ω i + b l ω i) := by
+  have h1 := (pool_gram hb).1
+  have h2 := poolQ_le_two ha hb
+  have h3 := poolD_nonneg E j b
+  linarith
 
-/-- The same in ρ. A prefix with no energy (D = 0, then Q = 0) satisfies it for every κ. -/
-theorem pool_le_kappa_iff_rho [IsProbabilityMeasure (volume : Measure α)] (hv : PoolReg E j v) (κ : ℝ) :
-    poolQ E j v ≤ κ * poolD E j v
-      ↔ poolD E j v = 0 ∨ ((j : ℝ) - 1) * gramRho j (poolQ E j v) (poolD E j v) ≤ κ - 1 := by
-  obtain ⟨h1, h2⟩ := pool_gram hv
-  have hD := poolD_nonneg E j v
-  have hQ := poolQ_nonneg E j v
-  rcases hD.eq_or_lt with h0 | hpos
-  · have hQ0 : poolQ E j v = 0 := by
-      rw [← h0] at h2
-      nlinarith
-    simp [← h0, hQ0]
-  · have hne : poolD E j v ≠ 0 := hpos.ne'
-    rcases Nat.lt_or_ge j 2 with hj | hj
-    · obtain rfl | rfl : j = 0 ∨ j = 1 := by omega
-      · simp [poolD] at hpos
-      · rw [poolX_one] at h1
-        simp only [hne, false_or, Nat.cast_one, sub_self, zero_mul]
-        rw [h1, add_zero]
-        constructor <;> intro h <;> nlinarith
-    · simp only [hne, false_or]
-      exact le_kappa_iff_rho hj hpos κ
-
-/-- κ < 1 is impossible once the first vector has energy. -/
-theorem one_le_kappa [IsProbabilityMeasure (volume : Measure α)] (hv : PoolReg E 1 v) (hD : 0 < poolD E 1 v)
-    {κ : ℝ} (h : poolQ E 1 v ≤ κ * poolD E 1 v) : 1 ≤ κ := by
-  rw [(pool_gram hv).1, poolX_one, add_zero] at h
-  by_contra hc
-  rw [not_le] at hc
-  nlinarith
-
-theorem poolX_comm (E : Set α) (j : ℕ) (u w : ℕ → α → Fin n → ℝ) : poolX E j u w = poolX E j w u := by
-  unfold poolX
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun l _ => Finset.sum_congr rfl fun l' _ => ?_
-  have e : ∀ a b, (fun ω => crossN (u a ω) (w b ω)) = fun ω => crossN (w b ω) (u a ω) := fun a b =>
-    funext fun ω => crossN_comm _ _
-  rw [e l' l]
-  simp only [eq_comm (a := l')]
-
-theorem poolX_add_left (hu : PoolReg E j u) (hv : PoolReg E j v) (hw : PoolReg E j w) :
-    poolX E j (fun l ω i => u l ω i + v l ω i) w = poolX E j u w + poolX E j v w := by
-  unfold poolX
-  rw [← Finset.sum_add_distrib]
-  refine Finset.sum_congr rfl fun l hl => ?_
-  rw [← Finset.sum_add_distrib]
-  refine Finset.sum_congr rfl fun l' hl' => ?_
-  have hl := Finset.mem_range.1 hl
-  have hl' := Finset.mem_range.1 hl'
-  split_ifs
-  · simp
-  · have e : (E.indicator fun ω => crossN (fun i => u l ω i + v l ω i) (w l' ω))
-        = fun ω => E.indicator (fun ω => crossN (u l ω) (w l' ω)) ω
-          + E.indicator (fun ω => crossN (v l ω) (w l' ω)) ω := by
-      funext ω
+/-- **Parallel vectors are coherent**: if on E every v_l is c_l σ with κmin ≤ c_l ≤ κmax, 0 < κmin, and
+    s = E[1_E ms σ], then X ≥ κmin² s L (L - 1), κmin² s L ≤ D ≤ κmax² s L, so X ≥ (κmin / κmax)² (L - 1) D. -/
+theorem pool_parallel {L : ℕ} (hv : PoolReg E L v) {σ : α → Fin n → ℝ} {c : ℕ → α → ℝ} {κmin κmax : ℝ}
+    (hσ : Integrable (E.indicator fun ω => ms n (σ ω))) (hpar : ∀ ω ∈ E, ∀ l < L, v l ω = fun i => c l ω * σ ω i)
+    (hmin : 0 < κmin) (hc : ∀ ω ∈ E, ∀ l < L, κmin ≤ c l ω ∧ c l ω ≤ κmax) :
+    κmin ^ 2 * (∫ ω, E.indicator (fun ω => ms n (σ ω)) ω) * L * ((L : ℝ) - 1) ≤ poolX E L v v ∧
+      κmin ^ 2 * (∫ ω, E.indicator (fun ω => ms n (σ ω)) ω) * L ≤ poolD E L v ∧
+      poolD E L v ≤ κmax ^ 2 * (∫ ω, E.indicator (fun ω => ms n (σ ω)) ω) * L ∧
+      (κmin / κmax) ^ 2 * ((L : ℝ) - 1) * poolD E L v ≤ poolX E L v v := by
+  set s := ∫ ω, E.indicator (fun ω => ms n (σ ω)) ω with hs
+  have hs0 : 0 ≤ s := integral_nonneg fun _ => Set.indicator_nonneg (fun _ _ => ms_nonneg _ _) _
+  have hcr : ∀ l < L, ∀ l' < L, κmin ^ 2 * s ≤ ∫ ω, E.indicator (fun ω => crossN (v l ω) (v l' ω)) ω := by
+    intro l hl l' hl'
+    rw [hs, ← integral_const_mul]
+    refine integral_mono (hσ.const_mul _) (integrable_ind_crossN (hv l hl) (hv l' hl')) fun ω => ?_
+    by_cases h : ω ∈ E
+    · simp only [Set.indicator_of_mem h, hpar ω h l hl, hpar ω h l' hl']
+      have e : crossN (fun i => c l ω * σ ω i) (fun i => c l' ω * σ ω i) = c l ω * c l' ω * ms n (σ ω) := by
+        simp only [crossN, ms, Ops.meanSquare_eq, Finset.mul_sum, ← Finset.sum_div, mul_div_assoc']
+        congr 1
+        exact Finset.sum_congr rfl fun i _ => by ring
+      rw [e]
+      have h1 := (hc ω h l hl).1
+      have h2 := (hc ω h l' hl').1
+      have h3 : κmin ^ 2 ≤ c l ω * c l' ω := by nlinarith
+      exact mul_le_mul_of_nonneg_right h3 (ms_nonneg _ _)
+    · simp only [Set.indicator_of_notMem h, mul_zero, le_refl]
+  have hdi : ∀ l < L, κmin ^ 2 * s ≤ ∫ ω, E.indicator (fun ω => ms n (v l ω)) ω ∧
+      ∫ ω, E.indicator (fun ω => ms n (v l ω)) ω ≤ κmax ^ 2 * s := by
+    intro l hl
+    have hpt : ∀ ω ∈ E, κmin ^ 2 * ms n (σ ω) ≤ ms n (v l ω) ∧ ms n (v l ω) ≤ κmax ^ 2 * ms n (σ ω) := fun ω h => by
+      rw [hpar ω h l hl, ms_smul]
+      obtain ⟨h1, h2⟩ := hc ω h l hl
+      have hm := ms_nonneg n (σ ω)
+      constructor <;> refine mul_le_mul_of_nonneg_right ?_ hm <;> nlinarith
+    constructor
+    · rw [hs, ← integral_const_mul]
+      refine integral_mono (hσ.const_mul _) (integrable_ind_ms hv hl) fun ω => ?_
       by_cases h : ω ∈ E
-      · simp only [Set.indicator_of_mem h, crossN_add_left]
-      · simp only [Set.indicator_of_notMem h, add_zero]
-    rw [e]
-    exact integral_add (integrable_ind_crossN (hu l hl) (hw l' hl')) (integrable_ind_crossN (hv l hl) (hw l' hl'))
-
-/-- **The split**: v = a + b with the a-parts' pooled off-diagonal sums zero against themselves and against b has
-    the excess Q - D of b alone. The diagonal cross Σ_l E cross(a_l, b_l) is free: it moves Q and D equally. -/
-theorem pool_split [IsProbabilityMeasure (volume : Measure α)] {a b : ℕ → α → Fin n → ℝ} (ha : PoolReg E j a)
-    (hb : PoolReg E j b) (haa : poolX E j a a = 0) (hab : poolX E j a b = 0) :
-    poolQ E j (fun l ω i => a l ω i + b l ω i) - poolD E j (fun l ω i => a l ω i + b l ω i)
-      = poolQ E j b - poolD E j b := by
-  have hs := ha.add hb
-  rw [(pool_gram hs).1, (pool_gram hb).1, poolX_add_left ha hb hs, poolX_comm E j a, poolX_comm E j b,
-    poolX_add_left ha hb ha, poolX_add_left ha hb hb, haa, poolX_comm E j b a, hab]
-  ring
-
-/-- **An off-diagonal floor**: if the pooled off-diagonal sum of L ≥ 2 vectors is at least k L (L - 1), k > 0, then
-    (i) with D ≤ L B the ratio has Q / D - 1 ≥ k (L - 1) / B, and (ii) a multiplier c whose scaled sum stays bounded,
-    c² Q ≤ s², is at most s / √(k L (L - 1)). The floor is a hypothesis: nothing here proves it for a trained network. -/
-theorem pool_floor [IsProbabilityMeasure (volume : Measure α)] {L : ℕ} (hv : PoolReg E L v) (hL : 2 ≤ L) {k : ℝ}
-    (hk : 0 < k) (hpos : k * L * ((L : ℝ) - 1) ≤ poolX E L v v) :
-    (∀ B : ℝ, 0 < poolD E L v → poolD E L v ≤ L * B → k * ((L : ℝ) - 1) / B ≤ poolQ E L v / poolD E L v - 1) ∧
-      ∀ c s : ℝ, 0 ≤ s → c ^ 2 * poolQ E L v ≤ s ^ 2 → |c| ≤ s / Real.sqrt (k * L * ((L : ℝ) - 1)) := by
-  have hL1 := cast_sub_one_pos hL
-  have hL0 : (0 : ℝ) < L := by linarith
-  have hg := (pool_gram hv).1
-  have hD := poolD_nonneg E L v
-  refine ⟨fun B hD0 hB => ?_, fun c s hs hmk => ?_⟩
-  · have hBpos : 0 < B := by
-      by_contra hc
-      rw [not_lt] at hc
-      nlinarith
-    have e : poolQ E L v / poolD E L v - 1 = poolX E L v v / poolD E L v := by
-      rw [hg]
-      field_simp
-      ring
-    rw [e, div_le_div_iff₀ hBpos hD0]
-    have h1 : k * ((L : ℝ) - 1) * poolD E L v ≤ k * ((L : ℝ) - 1) * (L * B) :=
-      mul_le_mul_of_nonneg_left hB (by positivity)
-    nlinarith
-  · have hr : 0 < k * L * ((L : ℝ) - 1) := by positivity
-    have hsq := Real.sqrt_pos.2 hr
-    have h1 : (|c| * Real.sqrt (k * L * ((L : ℝ) - 1))) ^ 2 ≤ s ^ 2 := by
-      rw [mul_pow, sq_abs, Real.sq_sqrt hr.le]
-      have : c ^ 2 * (k * L * ((L : ℝ) - 1)) ≤ c ^ 2 * poolQ E L v :=
-        mul_le_mul_of_nonneg_left (by linarith) (sq_nonneg c)
+      · simp only [Set.indicator_of_mem h]
+        exact (hpt ω h).1
+      · simp only [Set.indicator_of_notMem h, mul_zero, le_refl]
+    · rw [hs, ← integral_const_mul]
+      refine integral_mono (integrable_ind_ms hv hl) (hσ.const_mul _) fun ω => ?_
+      by_cases h : ω ∈ E
+      · simp only [Set.indicator_of_mem h]
+        exact (hpt ω h).2
+      · simp only [Set.indicator_of_notMem h, mul_zero, le_refl]
+  have hX : κmin ^ 2 * s * L * ((L : ℝ) - 1) ≤ poolX E L v v := by
+    have hle : ∑ l ∈ range L, ∑ l' ∈ range L, (if l = l' then 0 else κmin ^ 2 * s) ≤ poolX E L v v := by
+      refine Finset.sum_le_sum fun l hl => Finset.sum_le_sum fun l' hl' => ?_
+      split_ifs
+      · exact le_rfl
+      · exact hcr l (Finset.mem_range.1 hl) l' (Finset.mem_range.1 hl')
+    rw [sum_offdiag_range] at hle
+    simp only [Finset.sum_const, Finset.card_range, nsmul_eq_mul] at hle
+    linarith
+  have hD1 : κmin ^ 2 * s * L ≤ poolD E L v := by
+    have := Finset.sum_le_sum fun l (hl : l ∈ range L) => (hdi l (Finset.mem_range.1 hl)).1
+    simp only [Finset.sum_const, Finset.card_range, nsmul_eq_mul] at this
+    unfold poolD
+    linarith
+  have hD2 : poolD E L v ≤ κmax ^ 2 * s * L := by
+    have := Finset.sum_le_sum fun l (hl : l ∈ range L) => (hdi l (Finset.mem_range.1 hl)).2
+    simp only [Finset.sum_const, Finset.card_range, nsmul_eq_mul] at this
+    unfold poolD
+    linarith
+  refine ⟨hX, hD1, hD2, ?_⟩
+  rcases Nat.eq_zero_or_pos L with h0 | hL
+  · subst h0
+    simp [poolX, poolD]
+  have hL1 : (0 : ℝ) ≤ (L : ℝ) - 1 := by
+    have : (1 : ℝ) ≤ L := by exact_mod_cast hL
+    linarith
+  have hmax : 0 < κmax := by
+    by_contra hneg
+    rw [not_lt] at hneg
+    have hcc : ∀ ω ∈ E, False := fun ω h => by
+      have := hc ω h 0 hL
       linarith
-    rw [le_div_iff₀ hsq]
-    exact (abs_le_of_sq_le_sq' h1 hs).2
+    have : s = 0 := by
+      rw [hs]
+      refine integral_eq_zero_of_ae (ae_of_all _ fun ω => ?_)
+      by_cases h : ω ∈ E
+      · exact (hcc ω h).elim
+      · simp [Set.indicator_of_notMem h]
+    have hLr : (0 : ℝ) < L := by exact_mod_cast hL
+    nlinarith
+  calc (κmin / κmax) ^ 2 * ((L : ℝ) - 1) * poolD E L v
+      ≤ (κmin / κmax) ^ 2 * ((L : ℝ) - 1) * (κmax ^ 2 * s * L) :=
+        mul_le_mul_of_nonneg_left hD2 (mul_nonneg (sq_nonneg _) hL1)
+    _ = κmin ^ 2 * s * L * ((L : ℝ) - 1) := by
+        field_simp
+    _ ≤ _ := hX
 
 end Pooled
 
@@ -566,24 +429,13 @@ namespace PNNet
 
 variable (M : PNNet Ω d0 n m d3)
 
-/-- The base point's branches b_l (the executed network at its init weights). -/
-noncomputable def branchFam (N : ℝ) : ℕ → Ω N → Fin (n N) → ℝ := fun l ω => M.b N ω l
-
 /-- The blocks' changes through their init maps (channel prop): the family HDEPTH is about. -/
 noncomputable def propFam (N : ℝ) : ℕ → Ω N → Fin (n N) → ℝ := fun l ω => M.db N ω l 2
 
-/-- The blocks' other changes: their own updates and the grown maps' parts (shared + local + prop_grown), which
+/-- The blocks' own changes: their updates and the grown maps' parts (shared + local + prop_grown), which
     `rules.depth_coherence` reads aligned. -/
-noncomputable def ownFam (N : ℝ) : ℕ → Ω N → Fin (n N) → ℝ := fun l ω i => M.db N ω l 0 i + M.db N ω l 1 i + M.db N ω l 3 i
-
-/-- **The base stream's Gram at one draw**: ms(x_j - x_0) = k² (Σ ms b_l + the off-diagonal cross sum). -/
-theorem ms_xs_sub (N : ℝ) (ω : Ω N) (j : ℕ) :
-    ms (n N) (fun i => M.xs N ω j i - M.xs N ω 0 i) = M.kres N ^ 2 * (∑ l ∈ range j, ms (n N) (M.b N ω l)
-      + ∑ l ∈ range j, ∑ l' ∈ range j, (if l = l' then 0 else crossN (M.b N ω l) (M.b N ω l'))) := by
-  rw [← ms_sum_range_eq, ← ms_smul, M.xs_eq N ω j]
-  congr 1
-  funext i
-  ring
+noncomputable def ownFam (N : ℝ) : ℕ → Ω N → Fin (n N) → ℝ :=
+  fun l ω i => M.db N ω l 0 i + M.db N ω l 1 i + M.db N ω l 3 i
 
 /-- The model's stream change at one draw: s_j - s_0 = k Σ_(l<j) (prop + own)_l. -/
 theorem ss_sub (N : ℝ) (ω : Ω N) (j : ℕ) :
@@ -594,246 +446,184 @@ theorem ss_sub (N : ℝ) (ω : Ω N) (j : ℕ) :
   simp only [propFam, ownFam, propSum, Finset.sum_add_distrib]
   ring
 
-/-- Pythagoras with its cross terms: ms x_j = ms x_0 + k² Σ ms b_l + 2 k Σ cross(x_l, b_l). -/
-theorem ms_xs_eq (N : ℝ) (ω : Ω N) (j : ℕ) :
-    ms (n N) (M.xs N ω j) = ms (n N) (M.xs N ω 0) + M.kres N ^ 2 * ∑ l ∈ range j, ms (n N) (M.b N ω l)
-      + 2 * M.kres N * ∑ l ∈ range j, crossN (M.xs N ω l) (M.b N ω l) := by
-  induction j with
-  | zero => simp
-  | succ j ih =>
-    rw [M.xs_succ N ω j, ms_add_smul, ih, Finset.sum_range_succ, Finset.sum_range_succ]
-    ring
-
-/-- The cross term HORTH kills, in the Gram's terms: cross(x_l, b_l) = cross(x_0, b_l) + k Σ_(l'<l) cross(b_l', b_l). -/
-theorem crossN_xs_b (N : ℝ) (ω : Ω N) (l : ℕ) :
-    crossN (M.xs N ω l) (M.b N ω l)
-      = crossN (M.xs N ω 0) (M.b N ω l) + M.kres N * ∑ l' ∈ range l, crossN (M.b N ω l') (M.b N ω l) := by
-  rw [M.xs_eq N ω l, crossN_add_left]
-  congr 1
-  simp only [crossN]
-  rw [← Finset.sum_div, ← mul_div_assoc]
-  congr 1
-  rw [Finset.sum_comm, Finset.mul_sum]
-  refine Finset.sum_congr rfl fun i _ => ?_
-  rw [← Finset.sum_mul]
-  ring
+/-- **A zero last init map with a rank-one sign step**: if block l's second layer has W0 = 0, no grown part (the first
+    step) and step -η σ τᵀ, its prop change vanishes and its own change is η k_B Σ_j τ_j relu(a + da_S)_j times -σ. -/
+theorem own_of_zero_last {N : ℝ} {ω : Ω N} {l : ℕ} {η : ℝ} {σ : Fin (n N) → ℝ} {τ : Fin (m N) → ℝ}
+    (hW : ∀ i j, (M.Wb l).W0 N i j ω = 0) (hG : ∀ i j, (M.Wb l).G N ω i j = 0)
+    (hΔ : ∀ i j, (M.Wb l).ΔW N ω i j = -η * σ i * τ j) :
+    M.propFam N l ω = (fun _ => 0) ∧ M.ownFam N l ω = fun i =>
+      (η * (M.Wb l).kf N * ∑ j, τ j * Ops.relu (M.a N ω l j + M.da N ω l 0 j)) * (-σ i) := by
+  constructor
+  · funext i
+    simp [propFam, db, bdb, chgAt, linChg, Ops.linear_apply, LinLayer.W0', hW]
+  · funext i
+    have e : ∀ j, τ j * Ops.relu (M.a N ω l j + M.da N ω l 0 j)
+        = τ j * M.bh l N ω (M.xs N ω l) j + τ j * M.bdh l N ω (M.xs N ω l) (M.ss N ω l) 0 j := fun j => by
+      simp only [bdh, reluChg, bh, reluV, a, da]
+      ring
+    simp only [ownFam, db, bdb, chgAt, linChg, Ops.linear_apply, LinLayer.W0', hW, hG, hΔ, e, zero_mul,
+      Finset.sum_const_zero, add_zero, Finset.sum_add_distrib, Finset.mul_sum, Finset.sum_mul]
+    rw [← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun j _ => by ring
 
 end PNNet
 
-section Bridge
+section Unstable
 
 variable {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
 
-/-- The prop family is regular on an event where its mean squares are bounded (as on the theorems' operator-norm
-    event, `dbW_le`). -/
-theorem propFam_reg (H : PNMeas M) (heps : 0 < M.eps) {N : ℝ} (hE : MeasurableSet (E N)) {j : ℕ} {B : ℝ}
-    (hB : ∀ ω ∈ E N, ∀ l < j, ms (n N) (M.db N ω l 2) ≤ B) : PoolReg (E N) j (M.propFam N) :=
-  poolReg_of_bound hE (fun l _ => (continuous_apply 2).comp_aestronglyMeasurable (M.aesm_db H heps N l)) hB
-
-theorem branchFam_reg (H : PNMeas M) (heps : 0 < M.eps) {N : ℝ} (hE : MeasurableSet (E N)) {j : ℕ} {B : ℝ}
-    (hB : ∀ ω ∈ E N, ∀ l < j, ms (n N) (M.b N ω l) ≤ B) : PoolReg (E N) j (M.branchFam N) :=
-  poolReg_of_bound hE (fun l _ => M.aesm_b H heps N l) hB
-
-/-- **HDEPTH is a bound on the prop channel's off-diagonal Gram sum**: the hypothesis `PNHalf0.hdepth` holds iff the
-    pooled cross terms of the blocks' prop changes are at most (κ - 1) times the diagonal at every prefix. -/
-theorem hdepth_iff_off (hreg : ∀ N : ℝ, 1 ≤ N → PoolReg (E N) (Lb N) (M.propFam N)) :
-    (∃ κ : ℝ, 0 ≤ κ ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
-      ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω
-        ≤ κ * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.db N ω l 2)) ω)
-      ↔ ∃ κ : ℝ, 0 ≤ κ ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
-        poolX (E N) j (M.propFam N) (M.propFam N) ≤ (κ - 1) * poolD (E N) j (M.propFam N) := by
-  refine exists_congr fun κ => and_congr_right fun _ => forall_congr' fun N => forall_congr' fun hN =>
-    forall_congr' fun j => forall_congr' fun hj => ?_
-  exact pool_le_kappa_iff_off ((hreg N hN).mono hj) κ
-
-/-- **HDEPTH in ρ**: at every prefix with energy, (j - 1) ρ_prop ≤ κ - 1 (J_prop ≤ κ). -/
-theorem hdepth_iff_rho (hreg : ∀ N : ℝ, 1 ≤ N → PoolReg (E N) (Lb N) (M.propFam N)) :
-    (∃ κ : ℝ, 0 ≤ κ ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
-      ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω
-        ≤ κ * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.db N ω l 2)) ω)
-      ↔ ∃ κ : ℝ, 0 ≤ κ ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N, poolD (E N) j (M.propFam N) = 0 ∨
-        ((j : ℝ) - 1) * gramRho j (poolQ (E N) j (M.propFam N)) (poolD (E N) j (M.propFam N)) ≤ κ - 1 := by
-  refine exists_congr fun κ => and_congr_right fun _ => forall_congr' fun N => forall_congr' fun hN =>
-    forall_congr' fun j => forall_congr' fun hj => ?_
-  exact pool_le_kappa_iff_rho ((hreg N hN).mono hj) κ
-
-/-- At one width HDEPTH's inequality holds with κ = the depth, for any network and any training: the hypothesis says
-    that κ does not grow with the size. -/
-theorem hdepth_at_width {N : ℝ} {j : ℕ} (hreg : PoolReg (E N) j (M.propFam N)) :
-    ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω
-      ≤ j * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.db N ω l 2)) ω :=
-  poolQ_le hreg
-
-/-- **The base stream's pooled Gram**: E[1_E ms(x_j - x_0)] = k² (D + X) of the branches. -/
-theorem pool_xs_sub {N : ℝ} {j : ℕ} (hreg : PoolReg (E N) j (M.branchFam N)) :
-    ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => M.xs N ω j i - M.xs N ω 0 i)) ω
-      = M.kres N ^ 2 * (poolD (E N) j (M.branchFam N) + poolX (E N) j (M.branchFam N) (M.branchFam N)) := by
-  rw [← (pool_gram hreg).1, poolQ, ← integral_const_mul]
-  congr 1
+theorem ind_ss_sub (N : ℝ) (L : ℕ) :
+    ((E N).indicator fun ω => ms (n N) (fun i => M.ss N ω L i - M.ss N ω 0 i))
+      = fun ω => M.kres N ^ 2 * (E N).indicator (fun ω => ms (n N)
+        (fun i => ∑ l ∈ range L, (M.propFam N l ω i + M.ownFam N l ω i))) ω := by
   funext ω
   by_cases h : ω ∈ E N
-  · simp only [Set.indicator_of_mem h, ← ms_smul, M.xs_eq N ω j, PNNet.branchFam]
-    congr 1
-    funext i
-    ring
+  · simp only [Set.indicator_of_mem h, ← ms_smul, M.ss_sub N ω L]
   · simp only [Set.indicator_of_notMem h, mul_zero]
 
-/-- The base stream's mean square over depth: E[1_E ms x_j] = E[1_E ms x_0] + k² Σ_(l<j) E[1_E ms b_l] at every prefix
-    iff every k E[1_E cross(x_l, b_l)] vanishes. -/
-theorem pythagoras_iff {N : ℝ} {L : ℕ}
-    (hIx : ∀ l ≤ L, Integrable ((E N).indicator fun ω => ms (n N) (M.xs N ω l)))
-    (hIb : ∀ l < L, Integrable ((E N).indicator fun ω => ms (n N) (M.b N ω l)))
-    (hIc : ∀ l < L, Integrable ((E N).indicator fun ω => crossN (M.xs N ω l) (M.b N ω l))) :
-    (∀ l < L, M.kres N * ∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0)
-      ↔ ∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω j)) ω
-        = (∫ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω 0)) ω)
-          + M.kres N ^ 2 * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.b N ω l)) ω := by
-  have step : ∀ l < L, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω (l + 1))) ω
-      = (∫ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω l)) ω)
-        + M.kres N ^ 2 * (∫ ω, (E N).indicator (fun ω => ms (n N) (M.b N ω l)) ω)
-        + 2 * (M.kres N * ∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω) := by
-    intro l hl
-    have e : ∀ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω (l + 1))) ω
-        = (E N).indicator (fun ω => ms (n N) (M.xs N ω l)) ω
-          + M.kres N ^ 2 * (E N).indicator (fun ω => ms (n N) (M.b N ω l)) ω
-          + 2 * M.kres N * (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω := fun ω => by
-      by_cases h : ω ∈ E N
-      · simp only [Set.indicator_of_mem h, M.xs_succ N ω l, ms_add_smul]
-      · simp only [Set.indicator_of_notMem h, mul_zero, add_zero]
-    have i1 : Integrable fun ω => M.kres N ^ 2 * (E N).indicator (fun ω => ms (n N) (M.b N ω l)) ω :=
-      (hIb l hl).const_mul _
-    have i2 : Integrable fun ω => (E N).indicator (fun ω => ms (n N) (M.xs N ω l)) ω
-        + M.kres N ^ 2 * (E N).indicator (fun ω => ms (n N) (M.b N ω l)) ω := (hIx l hl.le).add i1
-    have i3 : Integrable fun ω => 2 * M.kres N * (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω :=
-      (hIc l hl).const_mul _
-    rw [integral_congr_ae (ae_of_all _ e), integral_add i2 i3, integral_add (hIx l hl.le) i1, integral_const_mul,
-      integral_const_mul]
-    ring
+/-- **The stream change under a coherent own channel, at one size**: with HDEPTH's inequality for the prop channel
+    (constant κ) and the own changes' pooled off-diagonal cross sum at least F,
+    k² (F / 2 - κ D_prop) ≤ E[1_E ms(s_L - s_0)] ≤ 2 E[1_E ms s_L] + 2 E[1_E ms s_0]. -/
+theorem stream_change_ge {N : ℝ} {L : ℕ} (hp : PoolReg (E N) L (M.propFam N)) (ho : PoolReg (E N) L (M.ownFam N))
+    (hIL : Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω L)))
+    (hI0 : Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω 0))) {κ F : ℝ}
+    (hH : ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range L, M.db N ω l 2 i)) ω
+      ≤ κ * ∑ l ∈ range L, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.db N ω l 2)) ω)
+    (hF : F ≤ poolX (E N) L (M.ownFam N) (M.ownFam N)) :
+    M.kres N ^ 2 * (F / 2 - κ * poolD (E N) L (M.propFam N))
+        ≤ ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => M.ss N ω L i - M.ss N ω 0 i)) ω ∧
+      ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => M.ss N ω L i - M.ss N ω 0 i)) ω
+        ≤ 2 * (∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω L)) ω)
+          + 2 * ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω 0)) ω := by
+  have hsum := integrable_ind_ms_sum (hp.add ho)
   constructor
-  · intro h j
-    induction j with
-    | zero => intro _; simp
-    | succ j ih =>
-      intro hj
-      rw [step j (by omega), ih (by omega), h j (by omega), Finset.sum_range_succ]
-      ring
-  · intro h l hl
-    have h1 := h (l + 1) (by omega)
-    have h0 := h l (by omega)
-    rw [step l hl, h0, Finset.sum_range_succ] at h1
+  · rw [ind_ss_sub, integral_const_mul]
+    exact mul_le_mul_of_nonneg_left (pool_sum_ge hp ho hH hF) (sq_nonneg _)
+  · have hint : Integrable ((E N).indicator fun ω => ms (n N) (fun i => M.ss N ω L i - M.ss N ω 0 i)) := by
+      rw [ind_ss_sub]
+      exact hsum.const_mul _
+    have i1 : Integrable fun ω => 2 * (E N).indicator (fun ω => ms (n N) (M.ss N ω L)) ω := hIL.const_mul 2
+    have i2 : Integrable fun ω => 2 * (E N).indicator (fun ω => ms (n N) (M.ss N ω 0)) ω := hI0.const_mul 2
+    have h := integral_mono hint (i1.add i2) fun ω => by
+      by_cases h : ω ∈ E N
+      · simp only [Set.indicator_of_mem h]
+        exact ms_sub_le _ _ _
+      · simp only [Set.indicator_of_notMem h, mul_zero, add_zero, le_refl]
+    rw [integral_add i1 i2, integral_const_mul, integral_const_mul] at h
+    exact h
+
+/-- A depth-free own change with a correlation floor at the alpha = 1/2 multiplier: k² L ≥ k0², D_own ≥ d L and
+    X_own ≥ ρ0 (L - 1) D_own give k² X_own ≥ ρ0 k0² d (L - 1). -/
+theorem scaled_own_ge {N : ℝ} {L : ℕ} (hL : 1 ≤ L) {k0 d ρ0 : ℝ} (hρ : 0 ≤ ρ0)
+    (hk : k0 ^ 2 ≤ M.kres N ^ 2 * L) (hd : d * L ≤ poolD (E N) L (M.ownFam N))
+    (hfl : ρ0 * ((L : ℝ) - 1) * poolD (E N) L (M.ownFam N) ≤ poolX (E N) L (M.ownFam N) (M.ownFam N)) (hd0 : 0 ≤ d) :
+    ρ0 * k0 ^ 2 * d * ((L : ℝ) - 1) ≤ M.kres N ^ 2 * poolX (E N) L (M.ownFam N) (M.ownFam N) := by
+  have hL1 : (0 : ℝ) ≤ (L : ℝ) - 1 := by
+    have : (1 : ℝ) ≤ L := by exact_mod_cast hL
     linarith
+  have h1 : ρ0 * ((L : ℝ) - 1) * (d * L) ≤ poolX (E N) L (M.ownFam N) (M.ownFam N) :=
+    (mul_le_mul_of_nonneg_left hd (mul_nonneg hρ hL1)).trans hfl
+  have h2 := mul_le_mul_of_nonneg_left h1 (sq_nonneg (M.kres N))
+  have h3 : ρ0 * d * ((L : ℝ) - 1) * k0 ^ 2 ≤ ρ0 * d * ((L : ℝ) - 1) * (M.kres N ^ 2 * L) :=
+    mul_le_mul_of_nonneg_left hk (mul_nonneg (mul_nonneg hρ hd0) hL1)
+  nlinarith
 
-/-- **HORTH is the base stream's Pythagoras identity over depth**: with k ≠ 0, the branches are orthogonal on E to
-    the stream they are added to iff E[1_E ms x_j] = E[1_E ms x_0] + k² Σ_(l<j) E[1_E ms b_l] at every prefix. -/
-theorem horth_iff_pythagoras {N : ℝ} {L : ℕ} (hk : M.kres N ≠ 0)
-    (hIx : ∀ l ≤ L, Integrable ((E N).indicator fun ω => ms (n N) (M.xs N ω l)))
-    (hIb : ∀ l < L, Integrable ((E N).indicator fun ω => ms (n N) (M.b N ω l)))
-    (hIc : ∀ l < L, Integrable ((E N).indicator fun ω => crossN (M.xs N ω l) (M.b N ω l))) :
-    (∀ l < L, ∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω l) (M.b N ω l)) ω = 0)
-      ↔ ∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω j)) ω
-        = (∫ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω 0)) ω)
-          + M.kres N ^ 2 * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.b N ω l)) ω := by
-  rw [← pythagoras_iff hIx hIb hIc]
-  exact forall_congr' fun l => forall_congr' fun _ => ⟨fun h => by rw [h, mul_zero],
-    fun h => (mul_eq_zero.1 h).resolve_left hk⟩
+/-- **The alpha = 1/2 multiplier is unstable under a coherent own channel**: under HDEPTH (`PNHalf0.hdepth`, constant
+    κ) with the prop channel's scaled diagonal k² κ D_prop bounded by P, if the own changes' scaled off-diagonal cross
+    sum k² X_own is unbounded along the sizes, no constant bounds E[1_E ms s_L] and E[1_E ms s_0] at every size: the
+    conclusion of `prenorm_trained_half` for the stream fails. -/
+theorem half_unstable (hp : ∀ N : ℝ, 1 ≤ N → PoolReg (E N) (Lb N) (M.propFam N))
+    (ho : ∀ N : ℝ, 1 ≤ N → PoolReg (E N) (Lb N) (M.ownFam N))
+    (hIL : ∀ N : ℝ, 1 ≤ N → Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω (Lb N))))
+    (hI0 : ∀ N : ℝ, 1 ≤ N → Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω 0))) {κ P : ℝ}
+    (hdepth : ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
+      ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω
+        ≤ κ * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.db N ω l 2)) ω)
+    (hP : ∀ N : ℝ, 1 ≤ N → M.kres N ^ 2 * (κ * poolD (E N) (Lb N) (M.propFam N)) ≤ P)
+    (hgrow : ∀ B : ℝ, ∃ N : ℝ, 1 ≤ N ∧
+      B ≤ M.kres N ^ 2 * poolX (E N) (Lb N) (M.ownFam N) (M.ownFam N)) :
+    ¬ ∃ C : ℝ, ∀ N : ℝ, 1 ≤ N → EQT E (fun N ω => M.ss N ω (Lb N)) N ≤ C ∧ EQT E (fun N ω => M.ss N ω 0) N ≤ C := by
+  rintro ⟨C, hC⟩
+  obtain ⟨N, hN, hB⟩ := hgrow (2 * (4 * C + P) + 1)
+  obtain ⟨h1, h2⟩ := stream_change_ge (hp N hN) (ho N hN) (hIL N hN) (hI0 N hN) (hdepth N hN (Lb N) le_rfl) le_rfl
+  obtain ⟨hC1, hC2⟩ := hC N hN
+  have hP' := hP N hN
+  simp only [EQT] at hC1 hC2
+  nlinarith
 
-/-- **What HORTH leaves of the branches' Gram**: under the Pythagoras identity at a prefix, the branches' pooled
-    off-diagonal sum is not zero but cancels the embedding's cross term, k² X + 2 E[1_E cross(x_0, x_j - x_0)] = 0. -/
-theorem horth_off {N : ℝ} {j : ℕ} (hreg : PoolReg (E N) j (M.branchFam N))
-    (hI0 : Integrable ((E N).indicator fun ω => ms (n N) (M.xs N ω 0)))
-    (hId : Integrable ((E N).indicator fun ω => ms (n N) (fun i => M.xs N ω j i - M.xs N ω 0 i)))
-    (hIc : Integrable ((E N).indicator fun ω => crossN (M.xs N ω 0) (fun i => M.xs N ω j i - M.xs N ω 0 i)))
-    (hP : ∫ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω j)) ω
-      = (∫ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω 0)) ω) + M.kres N ^ 2 * poolD (E N) j (M.branchFam N)) :
-    M.kres N ^ 2 * poolX (E N) j (M.branchFam N) (M.branchFam N)
-      + 2 * ∫ ω, (E N).indicator (fun ω => crossN (M.xs N ω 0) (fun i => M.xs N ω j i - M.xs N ω 0 i)) ω = 0 := by
-  have e : ∀ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω j)) ω
-      = (E N).indicator (fun ω => ms (n N) (M.xs N ω 0)) ω
-        + (E N).indicator (fun ω => ms (n N) (fun i => M.xs N ω j i - M.xs N ω 0 i)) ω
-        + 2 * (E N).indicator (fun ω => crossN (M.xs N ω 0) (fun i => M.xs N ω j i - M.xs N ω 0 i)) ω := fun ω => by
-    by_cases h : ω ∈ E N
-    · simp only [Set.indicator_of_mem h]
-      have h1 := ms_add_smul (n N) 1 (M.xs N ω 0) (fun i => M.xs N ω j i - M.xs N ω 0 i)
-      have h2 : (fun i => M.xs N ω 0 i + 1 * (M.xs N ω j i - M.xs N ω 0 i)) = M.xs N ω j := by
-        funext i
-        ring
-      rw [h2] at h1
-      rw [h1]
+/-- **An exact finite-width instance**: every block's second layer has W0 = 0, no grown part and step -η σ τ_lᵀ on E,
+    with κmin ≤ c_l = η k_B Σ_j τ_l,j relu(a_l + da_l,S)_j ≤ κmax, 0 < κmin, and s = E[1_E ms σ]. Then the prop channel
+    vanishes, the own changes are exactly parallel, and k² κmin² s L (L - 1) / 2 ≤ 2 E[1_E ms s_L] + 2 E[1_E ms s_0]:
+    a bounded stream change needs k = O(1/L), not L^(-1/2). -/
+theorem zero_last_stream_ge {N : ℝ} {L : ℕ} (ho : PoolReg (E N) L (M.ownFam N))
+    (hIL : Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω L)))
+    (hI0 : Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω 0))) {η κmin κmax : ℝ}
+    {σ : Ω N → Fin (n N) → ℝ} {τ : ℕ → Ω N → Fin (m N) → ℝ}
+    (hσ : Integrable ((E N).indicator fun ω => ms (n N) (σ ω)))
+    (hW : ∀ ω ∈ E N, ∀ l < L, ∀ i j, (M.Wb l).W0 N i j ω = 0)
+    (hG : ∀ ω ∈ E N, ∀ l < L, ∀ i j, (M.Wb l).G N ω i j = 0)
+    (hΔ : ∀ ω ∈ E N, ∀ l < L, ∀ i j, (M.Wb l).ΔW N ω i j = -η * σ ω i * τ l ω j) (hmin : 0 < κmin)
+    (hc : ∀ ω ∈ E N, ∀ l < L,
+      κmin ≤ η * (M.Wb l).kf N * ∑ j, τ l ω j * Ops.relu (M.a N ω l j + M.da N ω l 0 j) ∧
+        η * (M.Wb l).kf N * ∑ j, τ l ω j * Ops.relu (M.a N ω l j + M.da N ω l 0 j) ≤ κmax) :
+    (κmin / κmax) ^ 2 * ((L : ℝ) - 1) * poolD (E N) L (M.ownFam N)
+        ≤ poolX (E N) L (M.ownFam N) (M.ownFam N) ∧
+      M.kres N ^ 2 * (κmin ^ 2 * (∫ ω, (E N).indicator (fun ω => ms (n N) (σ ω)) ω) * L * ((L : ℝ) - 1) / 2)
+        ≤ 2 * (∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω L)) ω)
+          + 2 * ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω 0)) ω := by
+  have hσ' : Integrable ((E N).indicator fun ω => ms (n N) (fun i => -σ ω i)) := by
+    have e : (fun ω => ms (n N) (fun i => -σ ω i)) = fun ω => ms (n N) (σ ω) := by
+      funext ω
+      have := ms_smul (n N) (-1) (σ ω)
+      simp only [neg_one_mul] at this
+      rw [this]
       ring
-    · simp only [Set.indicator_of_notMem h, mul_zero, add_zero]
-  have i3 : Integrable fun ω =>
-      2 * (E N).indicator (fun ω => crossN (M.xs N ω 0) (fun i => M.xs N ω j i - M.xs N ω 0 i)) ω := hIc.const_mul _
-  have i2 : Integrable fun ω => (E N).indicator (fun ω => ms (n N) (M.xs N ω 0)) ω
-      + (E N).indicator (fun ω => ms (n N) (fun i => M.xs N ω j i - M.xs N ω 0 i)) ω := hI0.add hId
-  rw [integral_congr_ae (ae_of_all _ e), integral_add i2 i3, integral_add hI0 hId, integral_const_mul,
-    pool_xs_sub hreg] at hP
+    rw [e]
+    exact hσ
+  have es : (∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => -σ ω i)) ω)
+      = ∫ ω, (E N).indicator (fun ω => ms (n N) (σ ω)) ω := by
+    have e : (fun ω => ms (n N) (fun i => -σ ω i)) = fun ω => ms (n N) (σ ω) := by
+      funext ω
+      have := ms_smul (n N) (-1) (σ ω)
+      simp only [neg_one_mul] at this
+      rw [this]
+      ring
+    rw [e]
+  have hpz : ∀ ω ∈ E N, ∀ l < L, M.propFam N l ω = fun _ => 0 := fun ω h l hl =>
+    (M.own_of_zero_last (hW ω h l hl) (hG ω h l hl) (hΔ ω h l hl)).1
+  obtain ⟨hX, -, -, hρ⟩ := pool_parallel (σ := fun ω i => -σ ω i)
+    (c := fun l ω => η * (M.Wb l).kf N * ∑ j, τ l ω j * Ops.relu (M.a N ω l j + M.da N ω l 0 j)) ho hσ'
+    (fun ω h l hl => (M.own_of_zero_last (hW ω h l hl) (hG ω h l hl) (hΔ ω h l hl)).2) hmin hc
+  rw [es] at hX
+  refine ⟨hρ, ?_⟩
+  have hp : PoolReg (E N) L (M.propFam N) := fun l hl i => by
+    have e : ((E N).indicator fun ω => M.propFam N l ω i) = fun _ => 0 := by
+      funext ω
+      by_cases h : ω ∈ E N
+      · simp [Set.indicator_of_mem h, hpz ω h l hl]
+      · simp [Set.indicator_of_notMem h]
+    rw [e]
+    exact MemLp.zero
+  have hD0 : poolD (E N) L (M.propFam N) = 0 := by
+    refine Finset.sum_eq_zero fun l hl => integral_eq_zero_of_ae (ae_of_all _ fun ω => ?_)
+    by_cases h : ω ∈ E N
+    · simp [Set.indicator_of_mem h, hpz ω h l (Finset.mem_range.1 hl), ms_zero']
+    · simp [Set.indicator_of_notMem h]
+  have hQ0 : ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range L, M.db N ω l 2 i)) ω = 0 := by
+    refine integral_eq_zero_of_ae (ae_of_all _ fun ω => ?_)
+    by_cases h : ω ∈ E N
+    · have e : (fun i => ∑ l ∈ range L, M.db N ω l 2 i) = fun _ => 0 := by
+        funext i
+        exact Finset.sum_eq_zero fun l hl => congrFun (hpz ω h l (Finset.mem_range.1 hl)) i
+      simp [Set.indicator_of_mem h, e, ms_zero']
+    · simp [Set.indicator_of_notMem h]
+  have hH : ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range L, M.db N ω l 2 i)) ω
+      ≤ 0 * ∑ l ∈ range L, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.db N ω l 2)) ω := by
+    rw [hQ0, zero_mul]
+  obtain ⟨h1, h2⟩ := stream_change_ge hp ho hIL hI0 hH hX
+  rw [zero_mul, sub_zero] at h1
   linarith
 
-/-- **The model's stream change under the split**: if the prop changes' pooled off-diagonal sums vanish against
-    themselves (HDEPTH with equality at κ = 1, `E_ms_Sw`) and against the own changes, the excess of
-    E[1_E ms(s_j - s_0)] over its diagonal is the own changes' off-diagonal sum alone. -/
-theorem pool_ss_sub_split {N : ℝ} {j : ℕ} (hp : PoolReg (E N) j (M.propFam N)) (ho : PoolReg (E N) j (M.ownFam N))
-    (hpp : poolX (E N) j (M.propFam N) (M.propFam N) = 0) (hpo : poolX (E N) j (M.propFam N) (M.ownFam N) = 0) :
-    ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => M.ss N ω j i - M.ss N ω 0 i)) ω
-      = M.kres N ^ 2 * (poolD (E N) j (fun l ω i => M.propFam N l ω i + M.ownFam N l ω i)
-        + poolX (E N) j (M.ownFam N) (M.ownFam N)) := by
-  have hs := pool_split hp ho hpp hpo
-  have hg := (pool_gram ho).1
-  have e : ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => M.ss N ω j i - M.ss N ω 0 i)) ω
-      = M.kres N ^ 2 * poolQ (E N) j (fun l ω i => M.propFam N l ω i + M.ownFam N l ω i) := by
-    rw [poolQ, ← integral_const_mul]
-    congr 1
-    funext ω
-    by_cases h : ω ∈ E N
-    · simp only [Set.indicator_of_mem h, ← ms_smul, M.ss_sub N ω j]
-    · simp only [Set.indicator_of_notMem h, mul_zero]
-  rw [e]
-  congr 1
-  linarith
-
-/-- **The multiplier under an off-diagonal floor**, for the model's stream change: if the pooled off-diagonal sum of
-    the L ≥ 2 blocks' total changes per unit multiplier is at least κ₀ L (L - 1) and E[1_E ms(s_L - s_0)] ≤ s², then
-    |k| ≤ s / √(κ₀ L (L - 1)). -/
-theorem kres_le_of_floor {N : ℝ} {L : ℕ} (hp : PoolReg (E N) L (M.propFam N)) (ho : PoolReg (E N) L (M.ownFam N))
-    (hL : 2 ≤ L) {k s : ℝ} (hk : 0 < k) (hs : 0 ≤ s)
-    (hpos : k * L * ((L : ℝ) - 1) ≤ poolX (E N) L (fun l ω i => M.propFam N l ω i + M.ownFam N l ω i)
-      (fun l ω i => M.propFam N l ω i + M.ownFam N l ω i))
-    (hmk : ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => M.ss N ω L i - M.ss N ω 0 i)) ω ≤ s ^ 2) :
-    |M.kres N| ≤ s / Real.sqrt (k * L * ((L : ℝ) - 1)) := by
-  refine (pool_floor (hp.add ho) hL hk hpos).2 (M.kres N) s hs ?_
-  have e : ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => M.ss N ω L i - M.ss N ω 0 i)) ω
-      = M.kres N ^ 2 * poolQ (E N) L (fun l ω i => M.propFam N l ω i + M.ownFam N l ω i) := by
-    rw [poolQ, ← integral_const_mul]
-    congr 1
-    funext ω
-    by_cases h : ω ∈ E N
-    · simp only [Set.indicator_of_mem h, ← ms_smul, M.ss_sub N ω L]
-    · simp only [Set.indicator_of_notMem h, mul_zero]
-  rw [← e]
-  exact hmk
-
-/-- `PNHalf0`'s HDEPTH as the off-diagonal bound. -/
-theorem PNHalf0.off_le (Hh : PNHalf0 M Lb E) (hreg : ∀ N : ℝ, 1 ≤ N → PoolReg (E N) (Lb N) (M.propFam N)) :
-    ∃ κ : ℝ, 0 ≤ κ ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
-      poolX (E N) j (M.propFam N) (M.propFam N) ≤ (κ - 1) * poolD (E N) j (M.propFam N) :=
-  (hdepth_iff_off hreg).1 Hh.hdepth
-
-/-- `PNHalf0`'s HDEPTH in ρ. -/
-theorem PNHalf0.rho_le (Hh : PNHalf0 M Lb E) (hreg : ∀ N : ℝ, 1 ≤ N → PoolReg (E N) (Lb N) (M.propFam N)) :
-    ∃ κ : ℝ, 0 ≤ κ ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N, poolD (E N) j (M.propFam N) = 0 ∨
-      ((j : ℝ) - 1) * gramRho j (poolQ (E N) j (M.propFam N)) (poolD (E N) j (M.propFam N)) ≤ κ - 1 :=
-  (hdepth_iff_rho hreg).1 Hh.hdepth
-
-/-- `PNHalf0`'s HORTH as the base stream's Pythagoras identity. -/
-theorem PNHalf0.pythagoras (Hh : PNHalf0 M Lb E) {N : ℝ}
-    (hIx : ∀ l ≤ Lb N, Integrable ((E N).indicator fun ω => ms (n N) (M.xs N ω l)))
-    (hIb : ∀ l < Lb N, Integrable ((E N).indicator fun ω => ms (n N) (M.b N ω l)))
-    (hIc : ∀ l < Lb N, Integrable ((E N).indicator fun ω => crossN (M.xs N ω l) (M.b N ω l))) :
-    ∀ j ≤ Lb N, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω j)) ω
-      = (∫ ω, (E N).indicator (fun ω => ms (n N) (M.xs N ω 0)) ω)
-        + M.kres N ^ 2 * ∑ l ∈ range j, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.b N ω l)) ω :=
-  (pythagoras_iff hIx hIb hIc).1 fun l hl => by rw [Hh.horth N l hl, mul_zero]
-
-end Bridge
+end Unstable
 
 end TensorEngine.Rules.TrainedDeep
