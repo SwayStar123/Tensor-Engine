@@ -389,7 +389,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
   4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
-  `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run.
+  `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run; after it, a
+  test that every suite file has a positive weight for the classes the scheduler runs (89 files had none, 2026-11-21).
   → `research/engine_speed.md`
 - **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
   normed shared input to the average declares an exact carry (`Primitive.overlap_carry`, `overlap.overlap`; task 105).

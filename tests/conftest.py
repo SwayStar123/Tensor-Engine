@@ -493,12 +493,13 @@ def time_class(keywords):
 
 
 def merged_times(table, seconds, ran):
-    """``table`` with each file of ``seconds`` (file -> class -> s) rebuilt: measured where the class ran, the old value
-    where it was collected but all skipped, and no entry for a class the file no longer has; in path order."""
+    """``table`` with each file of ``seconds`` (file -> class -> s) rebuilt: measured where the class ran (at least
+    0.1 s), the old value where it was collected but all skipped, and no entry for a class the file no longer has; in
+    path order."""
     merged = {file: dict(classes) for file, classes in table.items()}
     for file, classes in seconds.items():
         old = table.get(file, {})
-        merged[file] = {kind: round(value, 1) if (file, kind) in ran else old[kind]
+        merged[file] = {kind: max(round(value, 1), 0.1) if (file, kind) in ran else old[kind]
                         for kind, value in classes.items() if (file, kind) in ran or kind in old}
     return dict(sorted(merged.items()))
 
@@ -644,7 +645,7 @@ def file_weights(times, files, classes=None):
     file are ignored."""
     kept = {file: [seconds for kind, seconds in times[file].items() if classes is None or kind in classes.get(file, ())]
             for file in files if file in times}
-    known = {file: sum(seconds) for file, seconds in kept.items() if seconds}
+    known = {file: math.fsum(seconds) for file, seconds in kept.items() if seconds}     # exact: same on every Python
     default = statistics.median(known.values()) if known else 1.0
     return {file: known.get(file, default) for file in files}
 
@@ -673,12 +674,12 @@ def reader_units(readers):
 
 
 def shard_units(weights, unit_of):
-    """The weights summed per unit: a file's own, unless ``unit_of`` names another."""
-    units: dict = {}
+    """The weights summed per unit: a file's own, unless ``unit_of`` names another. Summed exactly (`math.fsum`), so the
+    machines and xdist workers, whose hash seeds order the files differently, assign the same shards."""
+    members: dict = {}
     for file, weight in weights.items():
-        unit = unit_of.get(file, file)
-        units[unit] = units.get(unit, 0.0) + weight
-    return units
+        members.setdefault(unit_of.get(file, file), []).append(weight)
+    return {unit: math.fsum(unit_weights) for unit, unit_weights in members.items()}
 
 
 def suite_files():
