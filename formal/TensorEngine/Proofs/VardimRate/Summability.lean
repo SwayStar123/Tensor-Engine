@@ -161,7 +161,10 @@ theorem vardim_as_balanced_profiles (P : PLProgram S T L p) (hf : S.Forward T) (
   obtain ⟨N, hN⟩ := ((hω k).image height).bddAbove
   refine ⟨N + 1, fun n hn => ?_⟩
   by_contra! hbad
-  have hmem : n ∈ {b : B | 1 / ((k : ℝ) + 1) ≤ error b (W b ω)} := hk.le.trans hbad
+  -- A deviation at ε also belongs to the finite set for the smaller threshold.
+  have hmem : n ∈ {b : B | 1 / ((k : ℝ) + 1) ≤ error b (W b ω)} := by
+    change 1 / ((k : ℝ) + 1) ≤ error n (W n ω)
+    exact hk.le.trans hbad
   exact (Nat.not_succ_le_self N) (hn.trans (hN ⟨n, hmem, rfl⟩))
 
 #print axioms vardim_complete_of_summable

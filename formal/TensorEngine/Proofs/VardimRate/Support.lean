@@ -204,8 +204,14 @@ theorem forward_zero_pivot_identity (P : PLProgram S T L p) (hf : S.Forward T) {
   -- The same normalized matrix row acts on every input with a retained coefficient.
   have hnext (a : ℕ) (ha : a ≤ k) (hm : S.mat a = S.mat k) :
       next S n W (execute S n W a) i = dotProduct row (x a) * factor S n (S.mat k) := by
-    simp only [next, hf a (ha.trans_lt hk), Bool.false_eq_true, ite_false, hm]
-    exact (eg_of_lt _ r).trans (Ops.linear_apply _ _ _ r)
+    -- Keep both finite index types attached to the matrix label while rewriting it.
+    let eval (w : Fin S.M) : ℝ := eg (Ops.linear (factor S n w) (matrix S W w)
+      (fun j => input S n (execute S n W a) j)) i
+    simp only [next, hf a (ha.trans_lt hk), Bool.false_eq_true, ite_false]
+    calc
+      eval (S.mat a) = eval (S.mat k) := congrArg eval hm
+      _ = Ops.linear (factor S n (S.mat k)) (matrix S W (S.mat k)) (x a) r := eg_of_lt _ r
+      _ = dotProduct row (x a) * factor S n (S.mat k) := Ops.linear_apply _ _ _ r
   rw [hnext k le_rfl rfl, hx, dotProduct_sum, Finset.sum_mul]
   refine Finset.sum_congr rfl fun t _ => ?_
   rw [dotProduct_smul, smul_eq_mul, mul_assoc]

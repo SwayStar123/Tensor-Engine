@@ -112,6 +112,8 @@ theorem factor_tracks_succ (P : PLProgram S T L p) {k : ℕ} (hk : k < T)
   have hsub : {E : Seeds n T | ε ≤ ‖sampleFactor S n T (k + 1) E - refFactor S T (k + 1)‖}
       ⊆ old ∪ ⋃ t, rowBad t := by
     intro E hE
+    -- Read membership in the deviation event as the norm inequality used below.
+    change ε ≤ ‖sampleFactor S n T (k + 1) E - refFactor S T (k + 1)‖ at hE
     by_contra hgood
     simp only [old, rowBad, Set.mem_union, Set.mem_iUnion, Set.mem_setOf_eq,
       not_or, not_exists, not_le] at hgood
@@ -124,9 +126,11 @@ theorem factor_tracks_succ (P : PLProgram S T L p) {k : ℕ} (hk : k < T)
         simpa only [refFactor, limStage, Fin.lastCases_last, Fin.val_last] using hgood.2 t
       · by_cases ht : (t : ℕ) < k
         · -- Restrict the old block's norm bound to this entry.
-          have hi := (pi_norm_lt_iff hε).1 hgood.1 i
-          have hij := (pi_norm_lt_iff hε).1 hi (⟨t, ht⟩ : Fin k)
-          simpa only [Pi.sub_apply, sampleFactor, refFactor, limStage, Fin.lastCases_castSucc,
+          let D := sampleFactor S n T k E - refFactor S T k
+          have hi : ‖D i‖ ≤ ‖D‖ := norm_le_pi_norm D i
+          have hij : ‖D i ⟨t, ht⟩‖ < ε :=
+            (norm_le_pi_norm (D i) ⟨t, ht⟩).trans_lt (hi.trans_lt hgood.1)
+          simpa only [D, Pi.sub_apply, sampleFactor, refFactor, limStage, Fin.lastCases_castSucc,
             Fin.coe_castSucc, dif_pos ht] using hij
         · -- The extra column of every earlier row is zero in both factors.
           have hit : (i : ℕ) < (t : ℕ) := i.isLt.trans_le (le_of_not_gt ht)

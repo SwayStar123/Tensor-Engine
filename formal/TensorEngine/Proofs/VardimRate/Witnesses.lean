@@ -190,9 +190,10 @@ theorem iid_average_tail_even {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω
   let S (x : Fin n → Ω) := ∑ i, (f (x i) - m)
   let P := Measure.pi fun _ : Fin n => μ
   have hnR : 0 < (n : ℝ) := by exact_mod_cast hn
-  -- Pull each centered summand back along its measure-preserving coordinate projection.
+  -- Expand pointwise subtraction and cast the natural exponent into ℝ≥0∞.
   have hcenter : MemLp (fun y => f y - m) ((2 * s : ℕ) : ℝ≥0∞) μ := by
-    simpa only [Nat.cast_mul, Nat.cast_ofNat] using hL.sub (memLp_const m)
+    simpa only [Pi.sub_def, Nat.cast_mul, Nat.cast_ofNat] using hL.sub (memLp_const m)
+  -- Pull each centered summand back along its measure-preserving coordinate projection.
   have hS : MemLp S ((2 * s : ℕ) : ℝ≥0∞) P :=
     memLp_finsetSum (f := fun i (x : Fin n → Ω) => f (x i) - m) univ fun i _ =>
       hcenter.comp_measurePreserving (measurePreserving_eval (fun _ : Fin n => μ) i)
@@ -208,8 +209,12 @@ theorem iid_average_tail_even {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω
       field_simp [hnR.ne'] <;> ring
     change t ≤ |(∑ i, f (x i)) / n - m| at hx
     rw [havg, abs_div, abs_of_pos hnR] at hx
-    simpa only [(even_two_mul s).pow_abs] using
-      pow_le_pow_left₀ (mul_nonneg ht.le hnR.le) ((le_div_iff₀ hnR).1 hx) (2 * s)
+    -- In the target event the even power removes the absolute value of the centered sum.
+    change (t * (n : ℝ)) ^ (2 * s) ≤ S x ^ (2 * s)
+    calc
+      (t * (n : ℝ)) ^ (2 * s) ≤ |S x| ^ (2 * s) :=
+        pow_le_pow_left₀ (mul_nonneg ht.le hnR.le) ((le_div_iff₀ hnR).mp hx) (2 * s)
+      _ = S x ^ (2 * s) := (even_two_mul s).pow_abs (S x)
   have hnonneg (x : Fin n → Ω) : 0 ≤ S x ^ (2 * s) := (even_two_mul s).pow_nonneg _
   -- Markov costs (tn)^(2s), while the centered moment contributes only n^s.
   refine (measure_mono (μ := P) hsub).trans
@@ -313,7 +318,8 @@ private lemma linear_test_envelope {k : ℕ} (A₀ : Fin k → Fin k → ℝ)
       (F := fun (b : Fin k) (D : Fin k → Fin k → ℝ) (u : Fin k → ℝ) => D a b * u b) fun b _ => ?_
     refine LocPL.mul (F := fun (D : Fin k → Fin k → ℝ) (_ : Fin k → ℝ) => D a b)
       (G := fun _ u => u b) ?_ (LocPL.of_pl (pseudoLipschitz_coord b))
-    refine LocPL.param (f := fun D => D a b) ?_
+    -- Bound the change in one matrix entry by the row norm and then the matrix norm.
+    refine LocPL.param (f := fun (D : Fin k → Fin k → ℝ) => D a b) ?_
     intro D D'
     simpa only [Pi.sub_apply, Real.norm_eq_abs] using
       (norm_le_pi_norm ((D - D') a) b).trans (norm_le_pi_norm (D - D') a)

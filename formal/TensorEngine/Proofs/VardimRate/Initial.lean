@@ -161,8 +161,12 @@ theorem seedSplit_law (n : C → ℕ) (hn : ∀ c, 0 < n c) :
         simp only [input, A, encoded, IV.encSig, if_pos j.isLt, if_neg (Nat.not_le_of_lt j.isLt), mul_one]
       rw [execute_at A n W j]
       simp only [next, ht, Bool.false_eq_true, if_false, hx]
-      rw [hm]
-      exact seedBlock_cast (hrow j) (hcol j) (matrix A W (Fin.natAdd S.M j)) i
+      -- Select the fresh block before transporting its row and column widths.
+      let read (w : Fin A.M) : ℝ :=
+        eg (Ops.linear (factor A n w) (matrix A W w) (fun _ => 1)) i
+      calc
+        read (A.mat j) = read (Fin.natAdd S.M j) := congrArg read hm
+        _ = _ := seedBlock_cast (hrow j) (hcol j) (matrix A W (Fin.natAdd S.M j)) i
     · rfl
   rw [heq]
   exact ((hprod.comp hsplit).comp hselect).map_eq
@@ -394,7 +398,16 @@ theorem decode_execution {T : ℕ} (hf : S.Forward T) (n : C → ℕ) (W : WIdx 
         rw [input, hσ, hgate, hc, Spec.inputClass, ht, Bool.false_eq_true, if_false,
           decode_history_of_suffix I S φ n W (G k) hs _ r]
       simp only [next, ht', Bool.false_eq_true, if_false]
-      rw [hm, linear_original_block I S φ n W (S.mat k) (input A n (execute A n W (I.d + k))), hx]
+      -- Transport the whole rectangular operation before replacing its input vector.
+      let u := input A n (execute A n W (I.d + k))
+      let run (w : Fin A.M) : ℕ → ℝ :=
+        eg (Ops.linear (factor A n w) (matrix A W w) (fun j => u j))
+      calc
+        run (A.mat (I.d + k)) = run (Fin.castAdd I.d (S.mat k)) := congrArg run hm
+        _ = eg (Ops.linear (factor S n (S.mat k)) (matrix S q.2 (S.mat k)) (fun j => u j)) :=
+          linear_original_block I S φ n W (S.mat k) u
+        _ = _ := congrArg (fun v : Fin (n (S.source (S.mat k))) → ℝ =>
+          eg (Ops.linear (factor S n (S.mat k)) (matrix S q.2 (S.mat k)) v)) hx
     · change execute A n W (I.d + k + 1) (Fin.natAdd I.d b).castSucc = G (k + 1) b.castSucc
       simpa only [G, execute, executeWithInputs, Fin.snoc_castSucc] using hs b
 
