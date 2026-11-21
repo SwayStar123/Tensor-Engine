@@ -6,30 +6,32 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-11-21 — The depth law's ρ = 0 end fails on the shipped path under Adam from the first step
 
 `tests/test_depth_write_gram.py`: traced pre-norm ReLU-MLP stack, `GraphModel` + `EngineOptimizer` with the
-`Coherence.INDEPENDENT` Adam coefficients (`depth_factors`' ρ = 0 ratios), batch 1, probe = train, frozen embedding and
-readout, width 512, 10 seeds. The end predicts a depth-free makeup ‖h_L − h_0‖ / ‖h_0‖; measured from L0 = 4 (the test
-asserts growth at L = 16, 64; the L = 8 column is a side run of the test's own functions with `DEPTHS` widened):
+`Coherence.INDEPENDENT` Adam coefficients (the run consumes `depth_factors`' ρ = 0 ratios, checked per coefficient),
+batch 1, probe = train, frozen embedding and readout, width 512, 10 seeds. The end predicts a depth-free makeup
+‖h_L − h_0‖ / ‖h_0‖. Measured (means; makeup ratio and z of the per-seed log contrast against L0 = 4, z against an
+independent random-sign null; values measured, the test pins the detectors):
 
-| T | ρ_T at L = 4 / 16 / 64 | makeup ratio L = 8 / 16 / 64 | z (L = 8) |
-|---|---|---|---|
-| 0 | 0.00 / 0.00 / 0.00 | 1.03 / 1.02 / 1.02 | 1.4 |
-| 1 | 0.11 / 0.10 / 0.065 | 1.11 / 1.29 / 1.82 | 7.9 |
-| 5 | 0.32 / 0.25 / 0.18 | 1.10 / 1.27 / 1.88 | 7.2 |
-| 20 | 0.41 / 0.42 / 0.39 | 1.16 / 1.42 / 2.32 | 9.5 |
+| T | ρ_T at L = 4 / 16 / 64 | D / ‖h_0‖² at L = 4 / 16 / 64 | makeup ratio L = 16 / 64 | z |
+|---|---|---|---|---|
+| 0 | 0.00 / 0.00 / 0.00 | 1.57 / 1.56 / 1.60 | 1.02 / 1.02 | 1.6 / 2.1 |
+| 1 | 0.11 / 0.10 / 0.065 | 2.17 / 1.98 / 1.87 | 1.29 / 1.81 | 12 / 32 |
+| 5 | 0.32 / 0.25 / 0.18 | 5.27 / 3.56 / 2.95 | 1.27 / 1.88 | 13 / 38 |
+| 20 | 0.41 / 0.42 / 0.39 | 15.4 / 9.5 / 7.3 | 1.42 / 2.32 | 16 / 46 |
 
-- ρ_1 matches the refereed width-limit recursion (`tests/relu_sign_recursion.py`, Theorem A's object) at width 1024,
-  every L (measured within 1.8 seed standard errors; the test's band is 5); the shipped Adam takes the sign step (eps /
-  |g| negligible at the base eps). The ρ = 0 end under Adam is TP VI's "scaling only the blocks" (½, 0), unstable by
-  its Claim 7.2 (`docs/papers/tp6.md:102, 147`).
-- The ρ = 0 end holds only for L ≲ L* = (1 − ρ) / ρ: about 8 at T = 1, 2 at T = 5, 1.5 at T = 20. Transfer from L0 = 4 fails
-  at the first doubling at every horizon.
-- Controls: random-sign steps (the null) keep ρ at init and the makeup flat; the coherent end (branch L^-1) does not
-  grow the makeup (it falls toward its limit at finite L, not flat); a zero-init last map writes exactly parallel; a
-  linear unit is rejected by the ReLU recursion and also grows the makeup (measured, unasserted: ρ_1 0.20 / 0.15 /
-  0.08 at width 512, 3 seeds), no floor claimed.
-- No coefficient changes; the asserted ρ = 0 (`RunCoherence(0, ·)`, `DepthFactor.bounds[0]`) is not a transfer rule
-  for this class past L*. One stack, one task, sign-type Adam; the table's values are measured, the test pins
-  only the detectors.
+- The diagonal D / ‖h_0‖² falls with depth; the growth is the off-diagonal factor 1 + (L − 1)ρ_T (makeup² = D (1 +
+  (L − 1)ρ) / ‖h_0‖²). A side run of the same functions at L = 8 already grows it (×1.11 / 1.10 / 1.16 at T = 1 / 5 /
+  20, z 7-10).
+- ρ_1 is a finite-width match of the refereed width-limit recursion (`tests/relu_sign_recursion.py`, Theorem A's
+  object; the sign step's exchange with the limit is open): no mean gap at width 1024 (40 seeds), and the rms gap
+  falls 0.49 / 0.54 / 0.55-fold from width 256 to 1024 (n^-1/2 fluctuations: 0.5). The shipped Adam takes the sign
+  step at the base eps. The ρ = 0 end under Adam is TP VI's "scaling only the blocks" (½, 0), unstable by its Claim
+  7.2 (`docs/papers/tp6.md:102, 147`).
+- Controls: two independent random-sign null samples agree (|z| ≤ 2.5); the coherent end (branch L^-1) has its
+  makeup fall toward a limit (×0.59 / 0.86 / 0.88 at L = 64, T = 1 / 5 / 20); a zero-init last map writes the
+  damped sign step, parallel to within 1e-6; a linear unit is rejected by the ReLU recursion (no floor claimed).
+- No coefficient changes. The asserted ρ = 0 (`RunCoherence(0, ·)`; `DepthFactor.ratio` at ρ = 0, which is not
+  `bounds[0]`: the bounds are sorted) is not a transfer rule for this stack at any tested depth past L0 once trained.
+  One stack, one task, sign-type Adam.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

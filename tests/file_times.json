@@ -438,14 +438,14 @@
   "fast": 10.6
  },
  "tests/test_depth_law.py": {
-  "fast": 208.5
+  "fast": 204.9
  },
  "tests/test_depth_tied.py": {
   "fast": 15.9,
   "slow": 18.2
  },
  "tests/test_depth_write_gram.py": {
-  "slow": 537.8
+  "slow": 584.5
  },
  "tests/test_depth_zero_init.py": {
   "fast": 4.6,
