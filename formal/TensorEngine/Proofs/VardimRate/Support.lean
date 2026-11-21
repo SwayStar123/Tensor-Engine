@@ -31,7 +31,7 @@ theorem lift_execution (P : PLProgram S T L p) (hf : S.Forward T) {k : ℕ} (hk 
 theorem executed_row_mem_range (P : PLProgram S T L p) (hf : S.Forward T) {k : ℕ} (hk : k ≤ T)
     (n : C → ℕ) (hn : ∀ c, 0 < n c) (W : WIdx S n → ℝ) (c : C) (i : Fin (n c)) :
     ∃ ξ : Fin k → ℝ, history S c (execute S n W k) i =
-      fun t => if S.outputClass t = c then mv (refFactor S T k) ξ t else 0 := by
+      fun t : Fin k => if S.outputClass t = c then mv (refFactor S T k) ξ t else 0 := by
   sorry
 
 /-- P72 Lemma 7, (23)–(24), with the same deterministic coefficients at every width. -/
