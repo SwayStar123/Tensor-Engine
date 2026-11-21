@@ -42,10 +42,10 @@ theorem empiricalAbsPower_le_stackedAverage (S : Spec C) (N : C → ℕ) (W : WI
   constructor
   · unfold empiricalAbsPower stackedAverage empiricalAverage
     refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg _)
-    -- The first half of the stack contains this executed output.
+    -- In the output's own class the history mask selects the executed coordinate.
     have hout : row (S.outputClass k) i (Fin.castAdd T k) = outVec S N W k i := by
-      simpa only [row, stackedRow, Fin.append_left, history, if_pos rfl] using
-        (outVec_apply S W k.isLt i).symm
+      simp only [row, stackedRow, Fin.append_left, history, ite_true]
+      exact (outVec_apply S W k.isLt i).symm
     rw [← hout]
     exact hpow (row (S.outputClass k) i) (Fin.castAdd T k)
   · unfold empiricalInputAbsPower stackedAverage empiricalAverage
