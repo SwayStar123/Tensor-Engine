@@ -262,8 +262,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             beta1, beta2 = extra.one_minus_beta1, extra.one_minus_beta2
             wd = _schedule_factor(wd, extra.weight_decay)
             if coupled_l2:
-                coupled = extra.weight_decay_gradient_coupled
-                wd = coupled if isinstance(coupled, Undetermined) else alpha + r.grad + coupled
+                l2 = extra.weight_decay_gradient_coupled
+                wd = l2 if isinstance(l2, Undetermined) else alpha + r.grad + l2
         decayed = wd is not None and not isinstance(wd, Undetermined) and not coupled_l2
         capture = d.capture.get(name)
         transform = optimizer.transform_for(r.param, r.geometry)

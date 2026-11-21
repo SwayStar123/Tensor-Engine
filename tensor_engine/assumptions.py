@@ -1567,8 +1567,8 @@ RESONANT_BASE_CONSTANTS = Stated(
 POLAR_ROUTER_ROWS = Stated(
     "polar router rows",
     "the flat update's selected-row RMS bound is attained at init for at most about min(fan_in, active rows) "
-    "positions per step (active rows = active members times rows per member), and in training where inputs align "
-    "with the directions the update maps onto their selected rows")
+    "positions per step (active rows = active members times rows per member) whose own descent directions dominate "
+    "their selected rows, and in training where inputs align with the directions the update maps onto those rows")
 
 SELECTED_BUILT_ROWS = Stated(
     "selected built rows",

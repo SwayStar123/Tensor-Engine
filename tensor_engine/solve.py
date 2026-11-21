@@ -4119,8 +4119,8 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
                 lambda name: joint_rule(kind, reasons({name: notes[kind][name]})), notes[kind])
 
     crossed = _crossed_fans(graph, d.assumptions)
-    issues = [_crossed_init_held(graph, d.assumptions, d.evaluated_factors, name, d.params[name].sigma, reasons({name: why}),
-                                 _entered_violations(graph, d, name))
+    issues = [_crossed_init_held(graph, d.assumptions, d.evaluated_factors, name, d.params[name].sigma,
+                                 reasons({name: why}), _entered_violations(graph, d, name))
               for name, why in sorted(notes[Checked.HELD].items()) if name in crossed]
     for name, why in notes[Checked.HELD].items():       # a held init is a per-axis product too
         notes[Checked.KEPT].setdefault(name, []).extend(why)

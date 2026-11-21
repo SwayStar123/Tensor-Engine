@@ -154,6 +154,10 @@ def optTerm (terms : List Exp) : RuleM (Option Exp) :=
   | [] => pure Option.none
   | ts => some <$> oneTerm ts
 
+def OpInfo.readSupportOver (op : OpInfo) : RuleM (List Exp) :=
+  if op.supportOver.isSome && op.support.isNone then throw "attrs[support]"
+  else pure op.supportOver.toList
+
 def Env.var (env : Env) : Var → RuleM (List Exp)
   | .sigma => do return (← need env.p "op.param").sigma.toList
   | .mu => do return (← need env.p "op.param").mu.toList
@@ -169,7 +173,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .kernelSize => do return [← need env.op.kernel "attrs[kernel]"]
   | .routedOutput => pure env.op.routedOutputSize.toList
   | .routedGroupSize => pure (if env.op.routedGroup = 1 then env.op.supportOver.toList else [])
-  | .supportOverSize => pure env.op.supportOver.toList
+  | .supportOverSize => env.op.readSupportOver
   | .group => pure env.op.group.toList
   | .activeMembers => match env.op.routedGroup with
     | 0 => pure env.op.group.toList

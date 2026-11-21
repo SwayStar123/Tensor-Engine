@@ -129,7 +129,7 @@ theorem forward_norm_l2_nogain_sound (op : OpInfo) (hk : op.kind = "norm") (hl :
     ms ≤ K kk qG Gq qx. -/
 theorem forward_linear_zero_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx)
     (st : String) (hst : structureOf op ctx.assumptions = pure st) (rk : Option RankSetting)
-    (hrank : rankOf op ctx.assumptions = pure rk) (gs : List Exp) (hgs : gs ≠ [])
+    (hrank : rankOf op ctx.assumptions = pure rk) (hv : ValidRouteSupport op) (gs : List Exp) (hgs : gs ≠ [])
     (hug : linearUpdateGains op st rk = pure gs) (x k gr : Exp) (rest : List Exp)
     (μ : Option Exp) (hf : ctx.factor = some k) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s = .ok (ts, s'))
@@ -138,7 +138,7 @@ theorem forward_linear_zero_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk
     (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (Gq N * (kk N * qG N * qx N))) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
   obtain ⟨nG, nx, nkk, nGq⟩ := h0
-  simp [forwardPrim, hk, hst, hrank, hug, hf, nth, need, ctxFactor, ← List.map_eq_flatMap, List.map_map,
+  simp [forwardPrim, hk, hst, hrank, hv, hug, hf, nth, need, ctxFactor, ← List.map_eq_flatMap, List.map_map,
     Function.comp_def] at h
   rw [foldlM_exponent_run LINEAR_ZERO_INIT_GROWN gs (fun g => [("grown", gr), ("gain", g), ("x", x), ("factor", k)])
     (fun g => [(((one.add gr).add g).add x).add k]) (fun g _ => by

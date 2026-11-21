@@ -1488,6 +1488,20 @@ def _routed_linear_unit(queries: dict) -> None:
     del fields["gradient_linear"]
     queries[_query("backward", fields)] = ERROR
 
+    op.attrs["support_over"] = graph.dim("unrelated", experts=1)
+    queries.update(_direct_query(graph, "linear", "delta", [Mono()], dxs=[None],
+                                 p=rules.ParamScales(scales.sigma, Mono()), expected_error=True))
+
+    # Crossed axes in the hard count: P = seq, N = width and k = 1.
+    graph = routed_linear_graph()
+    op = next(op for op in graph.ops if op.kind == "linear")
+    positions = Mono.of(seq=1)
+    op.attrs.update(positions=positions, uses=positions)
+    for rates in _rays(sorted(positions.axes | op.attrs["support_over"].size.axes)):
+        queries.update(_direct_query(graph.along(rates), "linear", "delta", [Mono()], dxs=[None],
+                                     p=rules.ParamScales(None, Mono()),
+                                     assumptions=Assumptions(update_alignment="aligned")))
+
 
 def _frontier_shortconv_growing_unit(queries: dict) -> None:
     graph = growing_shortconv_graph()

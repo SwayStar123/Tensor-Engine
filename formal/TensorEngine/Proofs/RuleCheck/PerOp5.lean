@@ -64,7 +64,7 @@ theorem upperSum_keep_map (gs : List Exp) (k : Exp) (o y : Option Exp) (Gq kk qo
     (grown + gain + factor + dx), and the init part's k W0 dx (sigma + propagation gain + dx + factor), which the
     shared channel emits to the local one (`hloc`); prop_grown routes the init part to prop and prop the grown part
     to prop_grown (`actingRoutes`); the terms the channel keeps are bounded by `hid`. A use not under a route, or any
-    use in prop or prop_grown (`Unsplit`), with the dense init action. -/
+    valid routed use in prop or prop_grown (`Unsplit`), with the dense init action. -/
 theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option RankSetting) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : linearUpdateGains op st rk = pure gs) (pg k : Exp)

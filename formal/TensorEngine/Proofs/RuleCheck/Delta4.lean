@@ -41,8 +41,9 @@ theorem delta_linear_shared_aligned_sound (op : OpInfo) (hk : op.kind = "linear"
     UpperSum A r qsh ts ∧ ∃ e, s'.emits = s.emits ++ [("local", e)] ∧ Upper A r qloc e := by
   have hp : op.supportOver = none := hplain
   have hd : optTerm [d] = pure (some d) := rfl
+  have hv : ValidRouteSupport op := .inl hp
   simp [delta, hk, hst, hrank, hch, hf, hpg, hd, hp, nth, need, ctxFactor, linearUpdateGains, selectedLinearGains,
-    updateGains, Gen.linearShare, eval, ALIGNED_UPDATE_ACTION, Claim.coef, sumOpt, keep, emit] at h
+    updateGains, Gen.linearShare, eval, ALIGNED_UPDATE_ACTION, Claim.coef, sumOpt, keep, emit, hv] at h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
   obtain ⟨nx, ndx, nmu, nG, ns2, nkk, nP⟩ := h0
   have nn2 : Nonneg (fun N => n N ^ 2) := fun N _ => sq_nonneg _

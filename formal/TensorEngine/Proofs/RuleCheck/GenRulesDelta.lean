@@ -137,9 +137,10 @@ theorem delta_linear_eq (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st 
         pure (keep (linearUpdates gs k x mu
           ++ [if ctx.channel = "shared" ∨ ctx.channel = "prop_grown" then none else linearInit σ pg k dx]
           ++ (if ctx.channel = "prop" then [] else linearGrown gs k gr dx)))) := by
+  have hv : ValidRouteSupport op := Or.elim hun Or.inl (fun h => h.2.2)
   have hb : (if ctx.channel = "shared" ∨ ctx.channel = "local" then (pure !op.supportOver.toList.isEmpty : RuleM Bool)
       else pure false) = pure false := by
-    rcases hun with hpl | ⟨h1, h2⟩
+    rcases hun with hpl | ⟨h1, h2, _⟩
     · simp [show op.supportOver = none from hpl]
     · simp [h1, h2]
   have hguard (env : Env) (hop : env.op = op) (hctx : env.ctx = ctx) (hdxs : env.dxs = dx :: dr) :=
@@ -148,7 +149,7 @@ theorem delta_linear_eq (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st 
   obtain ⟨pg0, hn⟩ : ∃ pg0, propagationGain (fans op).1 (fans op).2 none = pure pg0 := ⟨_, rfl⟩
   funext s
   simp [delta, hk, hst, hrank, hug, hf, hb, nth, need, ctxFactor, emitAll_eq, linearUpdates, linearInit,
-    linearGrown, Gen.linearShare, hguard, eval]
+    linearGrown, Gen.linearShare, hguard, eval, hv]
   by_cases hsh : ctx.channel = "shared"
   · cases mu <;> cases gr <;> cases dx <;>
       simp [hpg, hn, hsh, emitAll_eq, keep, sumOpt, List.filterMap_map, ← List.map_eq_flatMap, List.map_map,
@@ -192,6 +193,7 @@ theorem delta_linear_run (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st
     a member-private input (`private_input`) and kept in the shared channel otherwise (`primitives.linear.SPLIT_DELTA`).
     The init and grown parts need an input change and are absent. -/
 theorem delta_linear_split_shared_run (op : OpInfo) (hk : op.kind = "linear") (e : Exp) (hr : op.supportOver = some e)
+    (hv : ValidRouteSupport op)
     (ctx : Ctx) (hsh : ctx.channel = "shared") (st : String) (hst : structureOf op ctx.assumptions = pure st)
     (rk : Option RankSetting) (hrank : rankOf op ctx.assumptions = pure rk) (cgs ogs : List Exp)
     (hcg : selectedLinearGains op st
@@ -205,7 +207,7 @@ theorem delta_linear_split_shared_run (op : OpInfo) (hk : op.kind = "linear") (e
               then ogs.map (fun o => ("local", ((g.add o).add k).add x)) else []) }) := by
   simp [delta, hk, hst, hrank, hf, hr, hsh, nth, need, hcg, hog, emitAll_run, ← List.map_eq_flatMap,
     Gen.linearSplitDelta, Gen.linearOwnGains, Gen.linearBuilt, Gen.linearClt, Gen.linearShare, propagationGainPart,
-    optTerm]
+    optTerm, hv]
   cases op.privateInput <;> simp [Function.comp_def]
 
 end TensorEngine.Rules

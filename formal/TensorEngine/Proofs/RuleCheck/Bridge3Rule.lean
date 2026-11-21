@@ -33,7 +33,7 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
   | linearNonaligned {op : OpInfo} {a : Assumptions} {st : String} {rk : Option RankSetting} {gs xs : List Exp}
       {σ gr k : Exp} {μ : Option Exp} {qg qgx s2 qG kk Gq n : ℝ → ℝ} (hk : op.kind = "linear")
       (htr : a.gradientScale = "training") (hst : structureOf op a = pure st) (hna : st ≠ "aligned")
-      (hroute : op.routedOutput = none) (hrank : rankOf op a = pure rk)
+      (hroute : op.routedOutput = none) (hrank : rankOf op a = pure rk) (hv : ValidRouteSupport op)
       (hug : updateGains (fans op).2 (fans op).1 st (backwardPositionsOf op) rk = pure gs)
       (hs2 : Upper A r s2 σ) (hG : Upper A r qG gr) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).2)

@@ -590,11 +590,11 @@ def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, *,
             r = derivation.params[name]
             if optimizer.below_damping_degree(r.param, r.geometry) is None:
                 continue
-            # Read the optimizer's damping statistic before projection onto the limit's width ray.
-            expected = optimizer.eps(r, rule.multiplier)
-            if rule.eps.known != expected:
+            # Onset sizes damping from the optimizer's unscheduled statistic in the stored weight's gauge.
+            expected = scalar_exp(optimizer.eps(r, rule.multiplier), model.ratios)
+            if hyper.eps.exp != expected:
                 raise LimitRefusal("onset and nondegeneracy orders cannot represent the exposure eps scaling for "
-                                   f"{name} (limit uses {rule.eps.known}, derivation uses {expected})")
+                                   f"{name} (limit width exponent {hyper.eps.exp}, derived {expected})")
     trace = model.train(tokens, targets, steps, inputs)
     rows = tp_orders(trace, len(trace.values) - 1)
     noise_refused = {}

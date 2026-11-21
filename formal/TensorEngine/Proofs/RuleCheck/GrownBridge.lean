@@ -84,7 +84,8 @@ theorem upperSum_of_prune {q : ℝ → ℝ} {ts : List Exp} (h : UpperSum A r q 
     the grown part's action on the input, at most `K Gq kk qmu qx` (`hid`: n entries of size `qmu` summed with the
     update structure's action `Gq`, as for a live step). Instances (`WitnessGrown`): an aligned update, plain
     (`headFwdHyp`) and routed (`routedGrownDelta`); a sign update's (own terms emitted) has none. -/
-theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "linear") {st : String}
+theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "linear")
+    (hv : ValidRouteSupport op) {st : String}
     {rk : Option RankSetting} {gs : List Exp} {k : Exp} (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : linearUpdateGains op st rk = pure gs) (hf : ctx.factor = some k)
@@ -117,8 +118,8 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
       exact upperSum_of_le (upperSum_append uA uC (fun N _ => by simp)) K hid nGk
     | some e =>
       obtain ⟨cgs, ogs, hcg, hog, hsplit⟩ := linearUpdateGains_split hug
-      rw [delta_linear_split_shared_run op hk e hso { ctx with channel := "shared" } rfl st hst rk hrank cgs ogs hcg hog
-        k hf x σ g xr _ s] at hd
+      rw [delta_linear_split_shared_run op hk e hso hv { ctx with channel := "shared" } rfl st hst rk hrank cgs ogs hcg
+        hog k hf x σ g xr _ s] at hd
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj hd)
       have hGq' : UpperSum A r Gq (cgs ++ ogs) := by
         rcases hsplit with ⟨rfl, rfl⟩ | ⟨t0, t1, rfl, rfl, rfl⟩

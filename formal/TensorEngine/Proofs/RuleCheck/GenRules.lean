@@ -23,9 +23,18 @@ def fans (op : OpInfo) : Exp × Exp :=
     and local channels (`primitives.linear.SPLIT_DELTA`); only those two channels' routed soundness is open. -/
 def Plain (op : OpInfo) : Prop := op.supportOver = none
 
-/-- `Gen.linearDelta` takes its unsplit branch: a use not under a route, or a channel other than shared and local (prop
-    and prop_grown read a routed use's change unsplit). -/
-def Unsplit (op : OpInfo) (ctx : Ctx) : Prop := Plain op ∨ (ctx.channel ≠ "shared" ∧ ctx.channel ≠ "local")
+/-- A routed use carries its active support (`Graph.route` sets both fields). -/
+def ValidRouteSupport (op : OpInfo) : Prop := op.supportOver = none ∨ op.support.isSome = true
+
+@[simp] theorem validRouteSupport_of_plain (op : OpInfo) (h : op.supportOver = none) : ValidRouteSupport op := .inl h
+
+@[simp] theorem readSupportOver_of_valid (op : OpInfo) (h : ValidRouteSupport op) :
+    op.readSupportOver = pure op.supportOver.toList := by
+  cases ho : op.supportOver <;> cases hs : op.support <;> simp_all [ValidRouteSupport, OpInfo.readSupportOver]
+
+/-- `Gen.linearDelta` reads a plain use or a valid routed use in prop / prop_grown unsplit. -/
+def Unsplit (op : OpInfo) (ctx : Ctx) : Prop :=
+  Plain op ∨ (ctx.channel ≠ "shared" ∧ ctx.channel ≠ "local" ∧ ValidRouteSupport op)
 
 /-- `primitives.norm.L2_SHIFT`: a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1). -/
 def l2Shift (op : OpInfo) : RuleM Exp := do
@@ -130,20 +139,20 @@ theorem eval_linearUsedFanIn (env : Env) :
 
 private theorem neg_one_ne_one : ¬ ((-1 : Rat) = 1) := by decide
 
-@[simp] theorem eval_linearPositions (env : Env) :
+@[simp] theorem eval_linearPositions (env : Env) (hv : ValidRouteSupport env.op) :
     eval env Gen.linearPositions = pure [positionsOf env.op] := by
   cases ha : env.op.actionPositions with
   | some p => simp [Gen.linearPositions, eval, Env.attr, ha, positionsOf]
   | none =>
     cases hs : env.op.support <;> cases ho : env.op.supportOver <;> cases hp : env.op.positions <;>
       simp_all [Gen.linearPositions, Gen.linearRoutedPositions, Gen.linearDensePositions, eval, Env.attr, Env.var,
-        positionsOf, combinations,
+        positionsOf, combinations, ValidRouteSupport, OpInfo.readSupportOver,
         ROUTED_EFFECTIVE_POSITIONS, Claim.exponent, Claim.termValue, Exp.maxList, neg_one_ne_one]
 
-@[simp] theorem eval_linearBackwardPositions (env : Env) :
+@[simp] theorem eval_linearBackwardPositions (env : Env) (hv : ValidRouteSupport env.op) :
     eval env Gen.linearBackwardPositions = pure [backwardPositionsOf env.op] := by
   cases ha : env.op.backwardActionPositions <;>
-    simp [Gen.linearBackwardPositions, eval, Env.attr, ha, backwardPositionsOf, eval_linearPositions]
+    simp [Gen.linearBackwardPositions, eval, Env.attr, ha, backwardPositionsOf, eval_linearPositions env hv]
 
 @[simp] theorem updateGainsPart_whole (fi fo : Exp) (how : String) (positions : Exp) (rank : Option RankSetting) :
     updateGainsPart fi fo how positions rank "whole" = updateGains fi fo how positions rank := by
@@ -214,11 +223,12 @@ private theorem eval_linearRoutedRows (env : Env) :
   cases hr : env.op.routedOutputSize <;> by_cases hg : env.op.routedGroup = 1 <;>
     simp [Gen.linearRoutedRows, eval, Env.var, routedLinearRows, Option.orElse, hr, hg]
 
-private theorem eval_linearAlignedRoutedShift (env : Env) :
+private theorem eval_linearAlignedRoutedShift (env : Env) (hv : ValidRouteSupport env.op) :
     eval env Gen.linearAlignedRoutedShift = alignedRoutedShift env.op := by
   cases hr : routedLinearRows env.op <;> cases hp : env.op.uses <;>
     simp [Gen.linearAlignedRoutedShift, Gen.linearHardHits, Gen.linearHardPositions, eval, evalArgs,
-      Env.attr, Env.var, eval_linearRoutedRows, alignedRoutedShift, need, hr, hp, bind_assoc]
+      Env.attr, Env.var, eval_linearRoutedRows, alignedRoutedShift, need, hr, hp, readSupportOver_of_valid _ hv,
+      bind_assoc]
 
 /-- Flat routed maps read the selected rows. Aligned routed maps also read the fraction of positions hitting a row. -/
 def selectedLinearGains (op : OpInfo) (how : String) (gains : RuleM (List Exp)) : RuleM (List Exp) :=
@@ -258,7 +268,7 @@ private theorem selectedLinearGains_bind {α : Type} (op : OpInfo) (how : String
         (routedLinearRows op).isSome <;>
       simp [selectedLinearGains, hflat, ha, bind_assoc]
 
-private theorem eval_selectedLinearGains (env : Env) (gain : Expr) :
+private theorem eval_selectedLinearGains (env : Env) (gain : Expr) (hv : ValidRouteSupport env.op) :
     eval env (.ite (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput))))
       (.claim SELECTED_RMS
         (.cons "x" gain (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false)
@@ -270,7 +280,7 @@ private theorem eval_selectedLinearGains (env : Env) (gain : Expr) :
         let how ← structureOf env.op env.ctx.assumptions
         selectedLinearGains env.op how (eval env gain)) := by
   simp only [eval, holds, Env.str, Env.var, Env.attr, Env.flag, evalArgs, eval_linearRoutedRows,
-    eval_linearAlignedRoutedShift, pure_bind, bind_assoc]
+    eval_linearAlignedRoutedShift env hv, readSupportOver_of_valid _ hv, pure_bind, bind_assoc]
   cases hp : env.op.paramName with
   | none => simp [structureOf, hp, need]
   | some _ =>
@@ -291,24 +301,24 @@ private theorem eval_selectedLinearGains (env : Env) (gain : Expr) :
       · simp [selectedLinearGains, hflat, ha]
 
 /-- Whole update gains, with the routed adjustments of `selectedLinearGains`. -/
-@[simp] theorem eval_linearGains (env : Env) :
+@[simp] theorem eval_linearGains (env : Env) (hv : ValidRouteSupport env.op) :
     eval env Gen.linearGains = (do
       let how ← structureOf env.op env.ctx.assumptions
       let rank ← rankOf env.op env.ctx.assumptions
       linearUpdateGains env.op how rank) := by
-  rw [Gen.linearGains, eval_selectedLinearGains]
+  rw [Gen.linearGains, eval_selectedLinearGains _ _ hv]
   cases hp : env.op.paramName <;>
-    simp [linearUpdateGains, selectedLinearGains_bind, structureOf, hp, need]
+    simp [linearUpdateGains, selectedLinearGains_bind, structureOf, hp, need, eval_linearPositions env hv]
 
-@[simp] theorem eval_linearCoherentGains (env : Env) :
+@[simp] theorem eval_linearCoherentGains (env : Env) (hv : ValidRouteSupport env.op) :
     eval env Gen.linearCoherentGains = (do
       let how ← structureOf env.op env.ctx.assumptions
       let rank ← rankOf env.op env.ctx.assumptions
       selectedLinearGains env.op how
         (updateGainsPart (fans env.op).1 (fans env.op).2 how (positionsOf env.op) rank "coherent")) := by
-  rw [Gen.linearCoherentGains, eval_selectedLinearGains]
+  rw [Gen.linearCoherentGains, eval_selectedLinearGains _ _ hv]
   cases hp : env.op.paramName <;>
-    simp [selectedLinearGains_bind, structureOf, hp, need]
+    simp [selectedLinearGains_bind, structureOf, hp, need, eval_linearPositions env hv]
 
 /-- A sign gain still splits into its two unpruned terms. Other structures put the whole gain in the coherent part. -/
 theorem linearUpdateGains_split {op : OpInfo} {how : String} {rank : Option RankSetting} {gs : List Exp}

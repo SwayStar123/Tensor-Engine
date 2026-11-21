@@ -175,13 +175,13 @@ theorem qg_le (N : ℝ) (hN : 1 ≤ N) : qg N ≤ 1 * ((wn2 N : ℝ) ^ 2 * ((1 :
   nlinarith [sq_nonneg ((wn2 N : ℝ) * gc N)]
 
 /-- `grownDelta_linear` for a head-shaped op (aligned update with gain `width`). -/
-theorem alignedGrownDelta {op : OpInfo} (hk : op.kind = "linear")
+theorem alignedGrownDelta {op : OpInfo} (hk : op.kind = "linear") (hv : ValidRouteSupport op)
     (hst : structureOf op headCtx.assumptions = pure "aligned") (hrank : rankOf op headCtx.assumptions = pure none)
     (hrows : routedLinearRows op = none)
     (hug : updateGains (fans op).1 (fans op).2 "aligned" (positionsOf op) none = pure [Mlp2.width 1]) :
     GrownDelta wA wr op (Mlp2.width (-1)) (Mlp2.width (-1)) headCtx [EQ WΩ wn2 X] qg :=
   grownDelta_linear (k := Exp.one) (qmu := fun N => gc N ^ 2) (kk := fun _ => (1 : ℝ) ^ 2)
-    (Gq := fun N => (wn2 N : ℝ) ^ 2) hk hst hrank (by simpa [linearUpdateGains_of_unrouted hrows] using hug)
+    (Gq := fun N => (wn2 N : ℝ) ^ 2) hk hv hst hrank (by simpa [linearUpdateGains_of_unrouted hrows] using hug)
     rfl upper_gc upper_one_sq (upperSum_single n_upper_sq)
     ⟨EQ_nonneg _ _, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _⟩ 1 qg_le
 
@@ -194,7 +194,7 @@ theorem headFwdHyp : FwdHyp wA wr headOp headP headCtx [EQ WΩ wn2 X] qy := by
       wn3 wn2 wn3_pos (fun _ => 1) sd3 L.W0 X head_claims.hW2 head_claims.hX2 head_claims.horth head_claims.hsd
       head_claims.hind sizeTheta_wn1 upper_sd3 upper_one_sq
     exact this
-  have hd := alignedGrownDelta (op := headOp) rfl rfl rfl rfl
+  have hd := alignedGrownDelta (op := headOp) rfl (.inl rfl) rfl rfl rfl
     (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
   refine FwdHyp.grown (by decide) hb hd ⟨EQ_nonneg _ _, EQ_nonneg _ _⟩ 2 (fun N hN => ?_)
   have hle := EQ_le_two (Ω := WΩ) (m := wn3) (n := wn3)
@@ -218,8 +218,9 @@ theorem head_logits_upper : Upper wA wr qy Exp.one := by
 
 /-! ### The head under a route -/
 
-/-- The head's op marked routed (`support_over` set, either `private_input`); no route is executed. -/
-def routedOp (pv : Bool) : OpInfo := { headOp with supportOver := some (Mlp2.width 1), privateInput := pv }
+/-- The head's op marked routed (one selected member, either `private_input`). -/
+def routedOp (pv : Bool) : OpInfo :=
+  { headOp with supportOver := some (Mlp2.width 1), support := some Exp.one, routedGroup := 2, privateInput := pv }
 
 theorem routed_ug (pv : Bool) : updateGains (fans (routedOp pv)).1 (fans (routedOp pv)).2 "aligned"
     (positionsOf (routedOp pv)) none = pure [Mlp2.width 1] :=
@@ -228,7 +229,7 @@ theorem routed_ug (pv : Bool) : updateGains (fans (routedOp pv)).1 (fans (routed
 /-- `grownDelta_linear`'s routed branch for the routed head (aligned: its gains are all coherent, no own part). -/
 theorem routedGrownDelta (pv : Bool) :
     GrownDelta wA wr (routedOp pv) (Mlp2.width (-1)) (Mlp2.width (-1)) headCtx [EQ WΩ wn2 X] qg :=
-  alignedGrownDelta rfl rfl rfl rfl (routed_ug pv)
+  alignedGrownDelta rfl (.inr rfl) rfl rfl rfl (routed_ug pv)
 
 /-- The routed delta call `GrownDelta` quantifies over succeeds (by `delta_linear_split_shared_run`): one coherent
     term g + gain + factor + x = N^0 in the shared channel and nothing emitted, on either `private_input`. -/
@@ -236,9 +237,9 @@ theorem routed_run (pv : Bool) :
     (withEmits (delta (routedOp pv) [Exp.one] [none] (some ⟨some (Mlp2.width (-1)), some (Mlp2.width (-1)), none⟩)
       { headCtx with channel := "shared" })).run {} = .ok ([Exp.one], {}) := by
   have hrows : routedLinearRows (routedOp pv) = none := rfl
-  have h := delta_linear_split_shared_run (routedOp pv) rfl _ rfl { headCtx with channel := "shared" } rfl "aligned" rfl
-    none rfl [Mlp2.width 1] [] (by simpa [selectedLinearGains, hrows, updateGainsPart] using routed_ug pv)
-    (by simp [updateGainsPart])
+  have h := delta_linear_split_shared_run (routedOp pv) rfl _ rfl (.inr rfl) { headCtx with channel := "shared" }
+    rfl "aligned" rfl none rfl [Mlp2.width 1] []
+    (by simpa [selectedLinearGains, hrows, updateGainsPart] using routed_ug pv) (by simp [updateGainsPart])
     Exp.one rfl Exp.one (Mlp2.width (-1)) (Mlp2.width (-1)) [] [] {}
   have he : (((Mlp2.width (-1)).add (Mlp2.width 1)).add Exp.one).add Exp.one = Exp.one := by decide +kernel
   cases pv <;> simp [withEmits, StateT.run_bind, h, he]

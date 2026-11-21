@@ -31,9 +31,9 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
   | linearInit hk hst hno hs2 hkk hn h0 K hid =>
     exact slots1 (backward_linear_init_sound hr op hk a _ hst _ g _ _ _ _ hno {} out s' h _ qg _ _ _ hg hs2 hkk hn h0 K
       hid)
-  | linearNonaligned hk htr hst hna hroute hrank hug hs2 hG hkk hGq hn h0 K hid =>
-    exact slots1 (backward_linear_nonaligned_sound hr op hk a htr _ hst hna hroute _ hrank _ hug _ g _ _ _ _ {} out s' h _ qg
-      _ _ _ _ _ hg hs2 hG hkk hGq hn h0 K hid)
+  | linearNonaligned hk htr hst hna hroute hrank hv hug hs2 hG hkk hGq hn h0 K hid =>
+    exact slots1 (backward_linear_nonaligned_sound hr op hk a htr _ hst hna hroute _ hrank hv _ hug _ g _ _ _ _ {} out
+      s' h _ qg _ _ _ _ _ hg hs2 hG hkk hGq hn h0 K hid)
   | normRms hk hl hll hw hx h0 K hid =>
     exact slots1 (backward_norm_rms_sound hr op hk hl hll _ _ g _ _ _ _ a {} out s' h _ qg _ _ hg hw hx h0 K hid)
   | normLayer hk hl hw hx h0 K hid =>

@@ -46,10 +46,10 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     obtain ⟨m, hm, hU⟩ := forward_linear_coherent_sound hr op hk _ _ _ _ _ _ ctx hf hcoh {} ts eff hrun _ _ _ _ _ hs2 hx
       hkk hn h0 K hid
     exact fin m hm hU
-  | linearZeroAligned hk hst hrank hrows hf hG hkk hn h0 K hid =>
+  | linearZeroAligned hk hst hrank hv hrows hf hG hkk hn h0 K hid =>
     cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_linear_zero_init_aligned_sound hr op hk ctx hst _ hrank hrows _ _ _ _ _ hf {} ts eff
-      hrun _ _ _ _ _ hG hx hkk hn h0 K hid
+    obtain ⟨m, hm, hU⟩ := forward_linear_zero_init_aligned_sound hr op hk ctx hst _ hrank hv hrows _ _ _ _ _ hf {} ts
+      eff hrun _ _ _ _ _ hG hx hkk hn h0 K hid
     exact fin m hm hU
   | bias hk hb h0 K hid =>
     cases hes with | cons hx _ =>
@@ -183,10 +183,10 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_norm_l2_nogain_sound op hk hl _ ho _ _ ctx {} ts eff hrun _ _ hn K hid
     exact fin m hm hU
-  | linearZero hk hst hrank hgs hug hf hG hkk hGq h0 K hid =>
+  | linearZero hk hst hrank hv hgs hug hf hG hkk hGq h0 K hid =>
     cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_linear_zero_init_sound hr op hk ctx _ hst _ hrank _ hgs hug _ _ _ _ _ hf {} ts eff
-      hrun _ _ _ _ _ hG hx hkk hGq ⟨h0.1, h0.2.1, h0.2.2.1, h0.2.2.2⟩ K hid
+    obtain ⟨m, hm, hU⟩ := forward_linear_zero_init_sound hr op hk ctx _ hst _ hrank hv _ hgs hug _ _ _ _ _ hf {} ts
+      eff hrun _ _ _ _ _ hG hx hkk hGq ⟨h0.1, h0.2.1, h0.2.2.1, h0.2.2.2⟩ K hid
     exact fin m hm hU
   | concat hk htot ns hns h0 K hid =>
     have hrun' := forwardPrim_concat_run hk htot hrun

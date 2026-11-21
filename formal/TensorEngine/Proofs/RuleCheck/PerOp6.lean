@@ -62,7 +62,8 @@ theorem backward_linear_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : o
 theorem backward_linear_nonaligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear")
     (a : Assumptions) (htr : a.gradientScale = "training") (st : String) (hst : structureOf op a = pure st)
     (hna : st ≠ "aligned") (hroute : op.routedOutput = none) (rk : Option RankSetting) (hrank : rankOf op a = pure rk)
-    (gs : List Exp) (hug : updateGains (fans op).2 (fans op).1 st (backwardPositionsOf op) rk = pure gs)
+    (hv : ValidRouteSupport op) (gs : List Exp)
+    (hug : updateGains (fans op).2 (fans op).1 st (backwardPositionsOf op) rk = pure gs)
     (xs : List Exp) (g σ gr k : Exp)
     (μ : Option Exp) (s : Effects) (out : List (Option Exp)) (s' : Effects)
     (h : (backward op xs g (some ⟨some σ, μ, some gr⟩) (some k) a).run s = .ok (out, s'))
@@ -72,7 +73,7 @@ theorem backward_linear_nonaligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (kk N * s2 N * n N * qg N + Gq N * (qg N * kk N * qG N))) :
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
   obtain ⟨ng, ns2, nG, nkk, nGq⟩ := h0
-  simp [backward, hk, htr, hst, hna, hroute, hrank, hug, need] at h
+  simp [backward, hk, htr, hst, hna, hroute, hrank, hv, hug, need] at h
   obtain ⟨ts, h1, rfl⟩ := run_map_ok' (fun ts => [maxList (ts ++ List.map (fun gain => ((g.add k).add gr).add gain) gs)])
     _ _ _ _ h
   let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then s2 else if nm = "fan_out" then (fun N => n N ^ 2)

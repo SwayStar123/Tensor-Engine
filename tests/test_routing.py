@@ -36,9 +36,9 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposu
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
                                        FIXED_COUNT_ROUTER_UPDATE, LOSS_INVARIANT_PARAMETER, POLAR_ROUTER_ROWS,
-                                       ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SELECTED_BUILT_ROWS, SUMMED_ROUTER_UPDATE,
-                                       TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
-                                       Decision, ExactRank, GradientScale, NotDerived)
+                                       ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SELECTED_BUILT_ROWS,
+                                       SUMMED_ROUTER_UPDATE, TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE,
+                                       UNSPLIT_ROUTER_UPDATE, Decision, ExactRank, GradientScale, NotDerived)
 from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise, Orthogonal, Rotated, _outer_products
 from tensor_engine.capture import ROW_SPACE_SHARE
@@ -500,10 +500,10 @@ def test_tp_comparison_refuses_changed_exposure_eps_exponent_with_both_bases(mon
     for name, rule in rendered.items():
         if isinstance(rule.eps, ExposureUndetermined) and "width" in rule.eps.axes:
             actual = model.hyper[name].eps
-            expected = ADAM.eps(d.params[name], rule.multiplier)
+            expected = to_scalar(ADAM.eps(d.params[name], rule.multiplier), model.ratios).exp
             assert actual == Scalar(options["exposure_base_eps"]) * to_scalar(rule.eps.known, model.ratios)
-            if actual.exp != to_scalar(expected, model.ratios).exp:
-                changed[name] = rule.eps.known, expected
+            if actual.exp != expected:
+                changed[name] = actual.exp, expected
     assert changed
 
     def unexpected_train(*args, **kwargs):
@@ -512,8 +512,36 @@ def test_tp_comparison_refuses_changed_exposure_eps_exponent_with_both_bases(mon
     monkeypatch.setattr(LimitModel, "train", unexpected_train)
     with pytest.raises(LimitRefusal, match="cannot represent the exposure eps scaling") as refused:
         compare(d.graph, d, rendered, ADAM, base, None, None, **options)
-    assert any(f"{name} (limit uses {actual}, derivation uses {expected})" in str(refused.value)
+    assert any(f"{name} (limit width exponent {actual}, derived {expected})" in str(refused.value)
                for name, (actual, expected) in changed.items())
+
+
+def test_tp_comparison_accepts_matching_ray_eps_exponents_with_both_bases(monkeypatch):
+    from tensor_engine.tp.compare import limit_rows
+    from tensor_engine.tp.program import LimitModel, Trace, to_scalar
+    from tensor_engine.tp.series import Scalar
+
+    d, rendered = _derive(moe_block(shared_act=None), ADAM)
+    ratios = {"experts": 2}
+    exposure_eps = 1e-7
+    trace = Trace()
+    monkeypatch.setattr(LimitModel, "train", lambda *_: trace)
+    model, result, _, _ = limit_rows(d.graph, d, rendered, ADAM, MOE_BASE, None, ratios,
+                                    tokens=None, targets=None, steps=1, inputs=None, noise=False,
+                                    base_eps=1e-8, exposure_base_eps=exposure_eps, virtual=4, sample=4)
+    assert result is trace
+
+    changed = set()
+    for name, rule in rendered.items():
+        if not isinstance(rule.eps, ExposureUndetermined) or rule.eps.at_base(model.eps_ratios):
+            continue
+        derived = ADAM.eps(d.params[name], rule.multiplier)
+        actual = model.hyper[name].eps
+        assert actual == Scalar(exposure_eps) * to_scalar(rule.eps.known, model.ratios)
+        assert actual.exp == to_scalar(derived, model.ratios).exp
+        if rule.eps.known != derived:
+            changed.add(name)
+    assert changed
 
 
 def test_mono_top_requires_and_uses_an_exact_reference_size():

@@ -2728,6 +2728,7 @@ derivations.
   union and a Lean control, but the repository-wide scan remains incomplete as above.
 - **Routed linear soundness.** The executable rule reads the flat built action on selected rows and applies the aligned
   M/P shift. The hand-written delta equivalence in `GenRulesDelta.lean` excludes a live flat selected-row init action.
+  Lean takes count maxima componentwise. The differential harness compares piecewise results on projected rays.
   Soundness of the flat built action and the aligned M/P shift is open.
 - **Per-term claim attainment.** Needs, per claim term, a configuration-specific attainment argument (not a random
   witness: Sinkhorn's bounded-logit regime and null cotangents show a witness is not sufficient), terms ineligible for
