@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BlockDepthTwo.EventMean
 import TensorEngine.Proofs.VardimPL.Master
 import TensorEngine.Proofs.VardimRate.BalancedLocalization
 
@@ -30,6 +31,26 @@ theorem balanced_average_second_moment (P : PLProgram S T L p) (hψ : Limits.Pse
         (∫ W, (executedAverage S n c ψ W) ^ 2 ∂law S n) ≤ V := by
   sorry
 
+private theorem abs_mean_sub_le_of_eqOn {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
+    [IsProbabilityMeasure μ] {A F : Ω → ℝ} {G : Set Ω} {K : ℝ}
+    (hG : MeasurableSet G) (heq : Set.EqOn F A G) (hA : MemLp A 2 μ)
+    (hF : AEStronglyMeasurable F μ) (hK : ∀ x, |F x| ≤ K) :
+    |(∫ x, A x ∂μ) - ∫ x, F x ∂μ| ≤
+      Real.sqrt (∫ x, A x ^ 2 ∂μ) * Real.sqrt (μ.real Gᶜ) + K * μ.real Gᶜ := by
+  have hKn : ∀ x, ‖F x‖ ≤ K := fun x => by simpa only [Real.norm_eq_abs] using hK x
+  have hiA : Integrable A μ := hA.integrable (by norm_num)
+  have hiF : Integrable F μ := Integrable.of_bound hF K (ae_of_all μ hKn)
+  -- Cancel the common integral on the good event.
+  rw [← integral_add_compl hG hiA, ← integral_add_compl hG hiF,
+    setIntegral_congr_fun (μ := μ) hG heq, add_sub_add_left_eq_sub, ← Real.norm_eq_abs]
+  refine (norm_sub_le _ _).trans (add_le_add ?_ ?_)
+  · -- Cauchy–Schwarz bounds the exceptional integral using the full second moment.
+    have hcs := BlockDepthTwo.integral_abs_indicator_le hA hG.compl
+    rw [integral_indicator hG.compl] at hcs
+    rw [Real.norm_eq_abs]
+    exact abs_integral_le_integral_abs.trans hcs
+  · exact norm_setIntegral_le_of_norm_le_const (measure_lt_top μ Gᶜ) (fun x _ => hKn x)
+
 /-- P72 (36) compares the two finite-width means by integrating on the exceptional set. -/
 theorem localization_mean_error (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (hR : 1 ≤ R) (c : C) (s : ℕ) :
@@ -37,7 +58,90 @@ theorem localization_mean_error (P : PLProgram S T L p) (hψ : Limits.PseudoLips
       |(∫ W, executedAverage S n c ψ W ∂law S n) -
         ∫ W, localizedAverage S n R (clippingHeight (p * T + pψ) N) c ψ W ∂law S n| ≤
         E * (N : ℝ) ^ (-(s : ℤ)) := by
-  sorry
+  let d := p * T + pψ
+  obtain ⟨V, hV, hmoment⟩ := balanced_average_second_moment S P hψ hR c
+  obtain ⟨K, hK, hbound⟩ := localizedAverage_abs_le S hψ
+  obtain ⟨D, hD, hfail⟩ := localization_failure_rate S P hR d (2 * (s + 1))
+  refine ⟨Real.sqrt V * Real.sqrt D + K * D, by positivity, fun n N hn => ?_⟩
+  let x : ℝ := N
+  let B := clippingHeight d N
+  let G := localizationEvent S n R B T
+  let A := executedAverage S n c ψ
+  let F := localizedAverage S n R B c ψ
+  let μ := law S n
+  have hx : 1 ≤ x := hn.one_le
+  have hx0 : 0 < x := zero_lt_one.trans_le hx
+  have hB : 1 ≤ B := Real.one_le_rpow hx (by positivity : 0 ≤ 1 / (4 * ((d : ℝ) + 1)))
+  have hB0 : 0 ≤ B := zero_le_one.trans hB
+  -- The coordinate constraints are finite intersections of measurable comparisons.
+  have hG : MeasurableSet G := by
+    unfold G localizationEvent
+    refine (measurableSet_operatorEvent S n _).inter ?_
+    simp only [Set.setOf_forall]
+    exact MeasurableSet.iInter fun k => MeasurableSet.iInter fun i =>
+      measurableSet_le (P.continuous_outVec n k.isLt i).abs.measurable measurable_const
+  obtain ⟨hiA, hVn⟩ := hmoment n N hn
+  have hA : MemLp A 2 μ :=
+    (memLp_two_iff_integrable_sq
+      (continuous_empiricalAverage S (N := n) P hψ.continuous c).aestronglyMeasurable).2 hiA
+  -- The clipped execution is continuous in the projected seed.
+  have htest : Continuous (clipTest B ψ) := hψ.continuous.comp
+    (continuous_pi fun j => continuous_const.max (continuous_const.min (continuous_apply j)))
+  have hproj : Continuous (projectedWeights S n R) :=
+    (PiLp.continuous_ofLp 2 _).comp
+      ((spectralProjection_retraction S n R).1.continuous.comp (PiLp.continuous_toLp 2 _))
+  have hF : Continuous F :=
+    (continuous_empiricalAverage (S.clipped B) (N := n) (P.clipped hB0).toPL htest c).comp hproj
+  -- Write the exceptional probability with a real exponent for the two rate comparisons.
+  let t := -(2 * ((s : ℝ) + 1))
+  have hmass : μ.real Gᶜ ≤ D * x ^ t := by
+    have h : μ.real Gᶜ ≤ D * x ^ (-((2 * (s + 1) : ℕ) : ℤ)) :=
+      ENNReal.toReal_le_of_le_ofReal (mul_nonneg hD (zpow_nonneg hx0.le _)) (hfail n N hn)
+    rw [← Real.rpow_neg_natCast] at h
+    simpa only [t, Nat.cast_mul, Nat.cast_add, Nat.cast_one, Nat.cast_ofNat] using h
+  have hsqrt : Real.sqrt (μ.real Gᶜ) ≤ Real.sqrt D * x ^ (-(s : ℝ)) := by
+    calc
+      _ ≤ Real.sqrt (D * x ^ t) := Real.sqrt_le_sqrt hmass
+      _ = Real.sqrt D * x ^ (t * (1 / 2)) := by
+        rw [Real.sqrt_mul hD, Real.sqrt_eq_rpow (x ^ t), Real.rpow_mul hx0.le t (1 / 2)]
+      _ ≤ _ := by
+        apply mul_le_mul_of_nonneg_left _ (Real.sqrt_nonneg D)
+        apply Real.rpow_le_rpow_of_exponent_le hx
+        dsimp only [t]
+        linarith only []
+  -- The test degree costs at most a quarter power of the width in (35).
+  have hheight : B ^ (pψ + 1) ≤ x ^ (1 / 4 : ℝ) := by
+    have hp : (pψ : ℝ) ≤ (d : ℝ) := by exact_mod_cast (Nat.le_add_left pψ (p * T))
+    change (x ^ (1 / (4 * ((d : ℝ) + 1)))) ^ (pψ + 1) ≤ _
+    rw [← Real.rpow_mul_natCast hx0.le]
+    apply Real.rpow_le_rpow_of_exponent_le hx
+    rw [div_mul_eq_mul_div, one_mul, div_le_iff₀ (by positivity), Nat.cast_add, Nat.cast_one]
+    linarith only [hp]
+  have hclip : B ^ (pψ + 1) * μ.real Gᶜ ≤ D * x ^ (-(s : ℝ)) := by
+    calc
+      _ ≤ x ^ (1 / 4 : ℝ) * (D * x ^ t) :=
+        mul_le_mul hheight hmass measureReal_nonneg (Real.rpow_nonneg hx0.le _)
+      _ = D * x ^ (1 / 4 + t) := by
+        rw [Real.rpow_add hx0 (1 / 4) t]
+        ring
+      _ ≤ _ := by
+        apply mul_le_mul_of_nonneg_left _ hD
+        apply Real.rpow_le_rpow_of_exponent_le hx
+        dsimp only [t]
+        linarith only [Nat.cast_nonneg (α := ℝ) s]
+  -- Factor the common inverse power out of the two exceptional-set bounds.
+  calc
+    _ ≤ Real.sqrt (∫ W, A W ^ 2 ∂μ) * Real.sqrt (μ.real Gᶜ) +
+          K * B ^ (pψ + 1) * μ.real Gᶜ :=
+      abs_mean_sub_le_of_eqOn hG (localizedAverage_eq_on S P n c R hB0) hA
+        hF.aestronglyMeasurable (hbound n c R B hB)
+    _ ≤ Real.sqrt V * (Real.sqrt D * x ^ (-(s : ℝ))) + K * (D * x ^ (-(s : ℝ))) := by
+      rw [mul_assoc K]
+      exact add_le_add (mul_le_mul (Real.sqrt_le_sqrt hVn) hsqrt
+        (Real.sqrt_nonneg _) (Real.sqrt_nonneg V)) (mul_le_mul_of_nonneg_left hclip hK)
+    _ = (Real.sqrt V * Real.sqrt D + K * D) * x ^ (-(s : ℤ)) := by
+      rw [Real.rpow_neg_natCast x s]
+      ring
 
 /-- Markov's inequality applied to P72 Lemma 10 on the Euclidean raw weight space. -/
 theorem gaussian_seed_lipschitz_tail (n : C → ℕ) {F : (WIdx S n → ℝ) → ℝ} {D u : ℝ}
