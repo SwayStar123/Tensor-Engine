@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.Programs.OuterRate.Program
 import TensorEngine.Proofs.Programs.Rate.Fourth
+import TensorEngine.Proofs.StableDegree.Moments.Det
 
 open MeasureTheory
 
@@ -70,6 +71,53 @@ theorem iid_anchored_vstat_rate (hΦ : Outer.CoordPL Φ)
     RootRate (fun n => Limits.weightLaw n j) fun _ E => Real.sqrt (Stab.ms fun i =>
       Outer.vstat (fun w => q (Φ (E i), w)) (fun a => Φ (E a)) -
         Outer.vlim Φ r (fun w => q (Φ (E i), w))) := by
-  sorry
+  classical
+  -- Read the single pinned row as the anchor of the original kernel.
+  let anchor : Rows 1 k × Rows r k →+ (Fin k → ℝ) × Rows r k :=
+    { toFun := fun x => (x.1 0, x.2)
+      map_zero' := rfl
+      map_add' := fun _ _ => rfl }
+  have hanchor (x : Rows 1 k × Rows r k) : ‖anchor x‖ ≤ ‖x‖ := by
+    change max ‖x.1 0‖ ‖x.2‖ ≤ ‖x‖
+    exact max_le ((norm_le_pi_norm x.1 0).trans (norm_fst_le x)) (norm_snd_le x)
+  have hpin (d : ℕ) (hd : 0 < d) : PinnedMoment Φ (fun x => q (anchor x)) d :=
+    pinned_vstat_moment hΦ hd r 1 _ |L| b (hq.comp_hom anchor hanchor)
+  let R {n : ℕ} (E : Rows n j) (i : Fin n) : ℝ :=
+    pinnedResidual Φ (fun x => q (anchor x)) (fun _ : Fin 1 => i) E
+  change RootRate (fun n => Limits.weightLaw n j) fun _ E => Real.sqrt (Stab.ms (R E))
+  apply rootRate_of_even_moments
+  intro p hp
+  obtain ⟨C, hC⟩ := hpin p hp
+  refine ⟨C, fun n hn => ?_⟩
+  let μ := Limits.weightLaw n j
+  -- Finite averages of the pinned moments are integrable at every positive order.
+  have havg (d : ℕ) (hd : 0 < d) : Integrable (fun E => StableDeg.mom (2 * d) (R E)) μ := by
+    obtain ⟨_, h⟩ := hpin d hd
+    exact (integrable_finsetSum Finset.univ (f := fun i E => |R E i| ^ (2 * d))
+      fun i _ => (h n hn (fun _ => i)).1).div_const (n : ℝ)
+  have hms : Integrable (fun E => Stab.ms (R E)) μ := by
+    simpa only [StableDeg.mom, Stab.ms, Nat.mul_one, sq_abs] using havg 1 zero_lt_one
+  -- Jensen bounds the power of the mean square on each shared array.
+  have hJ (E : Rows n j) : Stab.ms (R E) ^ p ≤ StableDeg.mom (2 * p) (R E) := by
+    simpa only [Stab.ms, ip, pow_two] using StableDeg.ip_pow_le_mom (R E) hp
+  have hI : Integrable (fun E => Stab.ms (R E) ^ p) μ := by
+    refine (havg p hp).mono' (hms.aestronglyMeasurable.pow p) (ae_of_all μ fun E => ?_)
+    rw [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (Stab.ms_nonneg _) _)]
+    exact hJ E
+  have hsqrt (E : Rows n j) : |Real.sqrt (Stab.ms (R E))| ^ (2 * p) = Stab.ms (R E) ^ p := by
+    rw [abs_of_nonneg (Real.sqrt_nonneg _), pow_mul, Real.sq_sqrt (Stab.ms_nonneg _)]
+  simp only [hsqrt]
+  refine ⟨hI, (integral_mono hI (havg p hp) hJ).trans ?_⟩
+  -- Each anchor has the same upper bound, so averaging preserves the constant.
+  unfold StableDeg.mom
+  rw [integral_div, integral_finsetSum Finset.univ (f := fun i E => |R E i| ^ (2 * p))
+    (fun i _ => (hC n hn (fun _ => i)).1)]
+  calc
+    (∑ i : Fin n, ∫ E, |R E i| ^ (2 * p) ∂μ) / n ≤ (∑ _i : Fin n, C / (n : ℝ) ^ p) / n :=
+      div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => (hC n hn (fun _ => i)).2)
+        (Nat.cast_nonneg n)
+    _ = C / (n : ℝ) ^ p := by
+      rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+        mul_div_cancel_left₀ _ (Nat.cast_pos.mpr hn : (0 : ℝ) < n).ne']
 
 end TensorEngine.Programs.OuterRate
