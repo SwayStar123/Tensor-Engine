@@ -90,7 +90,106 @@ theorem BoundedLip.col_gap_sq {Y : ProfileRun S N} (hy : Y.BoundedLip T ℓ β) 
       R * (k + 1) * (1 + ℓ) ^ (2 * k) * (1 + opNormMax S N W) ^ (2 * (k + 1)) *
         ∑ l ∈ range (k + 1), rowSize N (S.inputClass l)
           (F.input l (F.paddedHistory W l) - Y.input l (F.paddedHistory W l)) ^ 2 := by
-  sorry
+  let V := opNormMax S N W
+  let I := range (k + 1)
+  let δ (j : ℕ) := F.input j (F.paddedHistory W j) - Y.input j (F.paddedHistory W j)
+  let d (j : ℕ) := rowNorm N (S.inputClass j) (δ j)
+  let rms (j : ℕ) := rowSize N (S.inputClass j) (δ j)
+  let e (j : ℕ) := vn (F.col W j - Y.col W j)
+  have hV : 0 ≤ V := opNormMax_nonneg S N W
+  have hℓ := hy.nonneg
+  have hd (j : ℕ) : 0 ≤ d j := norm_nonneg _
+  -- Propagate the unnormalised gaps so intermediate width ratios never enter the recursion.
+  have hrec : e k ≤ (V * ∑ l ∈ I, d l) * (1 + V * ℓ) ^ k := by
+    refine rec_bound (e := e) (mul_nonneg hV hℓ) fun j hj => ?_
+    have hjT : j < T := lt_of_le_of_lt hj hk
+    let x := F.input j (F.paddedHistory W j)
+    let z := Y.input j (F.paddedHistory W j)
+    let y := Y.input j (Y.paddedHistory W j)
+    -- With the same seed, the difference of the two matrix actions is the action on x - y.
+    have hzero : applyOp S N (W - W) j y = 0 := by
+      funext i
+      unfold applyOp eg
+      split_ifs <;> simp [matrix, Ops.linear_apply, Ops.linearT_apply]
+    have hsub := applyOp_sub S W W j x y
+    rw [hzero, add_zero] at hsub
+    have hcol : F.col W j - Y.col W j =
+        fun i : Fin (N (S.outputClass j)) => applyOp S N W j (x - y) i := by
+      funext i
+      change F.col W j i - Y.col W j i = _
+      rw [hx.step W j hjT i, hy.step W j hjT i]
+      exact congrFun hsub (i : ℕ)
+    have hop : e j ≤ V * rowNorm N (S.inputClass j) (x - y) := by
+      change vn (F.col W j - Y.col W j) ≤ _
+      rw [hcol]
+      exact oriented_operator_bound S W j (x - y) hV
+        (((mem_operatorEvent_iff S N hV).2 le_rfl) (S.mat j))
+    -- Restricting a padded history to its own class recovers that column exactly.
+    have hhist (b : Fin j) : rowNorm N (S.outputClass b)
+        (F.paddedHistory W j b - Y.paddedHistory W j b) = e b := by
+      change vn (fun i : Fin (N (S.outputClass b)) => eg (F.col W b) i - eg (Y.col W b) i) =
+        vn (F.col W b - Y.col W b)
+      apply congrArg vn
+      funext i
+      simp only [eg, dif_pos i.isLt, Pi.sub_apply]
+    have hlip : rowNorm N (S.inputClass j) (z - y) ≤ ℓ * ∑ l ∈ range j, e l := by
+      rw [← Fin.sum_univ_eq_sum_range e]
+      simpa only [hhist] using hy.lip j hjT (F.paddedHistory W j) (Y.paddedHistory W j)
+    -- Split at the clipped input on the original prefix, as in (4.18).
+    have hsplit : rowNorm N (S.inputClass j) (x - y) ≤ d j + rowNorm N (S.inputClass j) (z - y) :=
+      vn_sub_le (fun i : Fin (N (S.inputClass j)) => x i) (fun i => z i) (fun i => y i)
+    have hjd : d j ≤ ∑ l ∈ I, d l :=
+      single_le_sum (fun l _ => hd l) (mem_range.2 (Nat.lt_succ_of_le hj))
+    calc e j ≤ V * rowNorm N (S.inputClass j) (x - y) := hop
+      _ ≤ V * ((∑ l ∈ I, d l) + ℓ * ∑ l ∈ range j, e l) :=
+        mul_le_mul_of_nonneg_left (hsplit.trans (add_le_add hjd hlip)) hV
+      _ = _ := by ring
+  -- Separate the Lipschitz and operator factors before squaring the recurrence.
+  have hbase : 1 + V * ℓ ≤ (1 + ℓ) * (1 + V) := by nlinarith only [hV, hℓ]
+  have hfac : V * (1 + V * ℓ) ^ k ≤ (1 + ℓ) ^ k * (1 + V) ^ (k + 1) := calc
+    V * (1 + V * ℓ) ^ k ≤ (1 + V) * ((1 + ℓ) * (1 + V)) ^ k :=
+      mul_le_mul (by linarith) (pow_le_pow_left₀ (by positivity) hbase k)
+        (by positivity) (by positivity)
+    _ = _ := by
+      rw [mul_pow, pow_succ (1 + V)]
+      ring
+  let Q := (1 + ℓ) ^ k * (1 + V) ^ (k + 1)
+  have he : e k ≤ Q * ∑ l ∈ I, d l := calc
+    _ ≤ (V * ∑ l ∈ I, d l) * (1 + V * ℓ) ^ k := hrec
+    _ = (V * (1 + V * ℓ) ^ k) * ∑ l ∈ I, d l := by ring
+    _ ≤ _ := mul_le_mul_of_nonneg_right hfac (sum_nonneg fun l _ => hd l)
+  let n : ℝ := N (S.outputClass k)
+  have hn : 0 < n := Nat.cast_pos.mpr (hB.pos _)
+  have hR : 0 ≤ R := zero_le_one.trans hB.R_one_le
+  -- Each squared Euclidean defect costs its input width, at most R times the final output width.
+  have hwidth (l : ℕ) : d l ^ 2 ≤ R * n * rms l ^ 2 := by
+    have hi : (0 : ℝ) < N (S.inputClass l) := Nat.cast_pos.mpr (hB.pos _)
+    have hratio : (N (S.inputClass l) : ℝ) ≤ R * n :=
+      (hB.upper _).trans (mul_le_mul_of_nonneg_left (hB.lower (S.outputClass k)) hR)
+    calc d l ^ 2 = (N (S.inputClass l) : ℝ) * rms l ^ 2 := by
+            change d l ^ 2 = (N (S.inputClass l) : ℝ) * (d l / Real.sqrt (N (S.inputClass l))) ^ 2
+            rw [div_pow, Real.sq_sqrt hi.le, mul_comm (N (S.inputClass l) : ℝ), div_mul_cancel₀ _ hi.ne']
+      _ ≤ _ := mul_le_mul_of_nonneg_right hratio (sq_nonneg _)
+  -- Cauchy–Schwarz charges one term for each of the k + 1 local defects.
+  have hsum : (∑ l ∈ I, d l) ^ 2 ≤ (k + 1) * (R * n * ∑ l ∈ I, rms l ^ 2) := by
+    have hcs : (∑ l ∈ I, d l) ^ 2 ≤ (k + 1) * ∑ l ∈ I, d l ^ 2 := by
+      simpa [I] using sum_mul_sq_le_sq_mul_sq (range (k + 1)) (fun _ => (1 : ℝ)) d
+    refine hcs.trans (mul_le_mul_of_nonneg_left ?_ (by positivity))
+    rw [mul_sum]
+    exact sum_le_sum fun l _ => hwidth l
+  -- Divide the squared column gap by its positive output width to obtain the empirical moment.
+  have hm : StableDeg.mom 2 (F.col W k - Y.col W k) = e k ^ 2 / n := by
+    simp only [StableDeg.mom, sq_abs, e, vn_sq, n]
+  rw [hm, div_le_iff₀ hn]
+  change e k ^ 2 ≤ R * (k + 1) * (1 + ℓ) ^ (2 * k) * (1 + V) ^ (2 * (k + 1)) *
+    (∑ l ∈ I, rms l ^ 2) * n
+  calc e k ^ 2 ≤ (Q * ∑ l ∈ I, d l) ^ 2 := pow_le_pow_left₀ (vn_nonneg _) he 2
+    _ = Q ^ 2 * (∑ l ∈ I, d l) ^ 2 := mul_pow _ _ _
+    _ ≤ Q ^ 2 * ((k + 1) * (R * n * ∑ l ∈ I, rms l ^ 2)) :=
+      mul_le_mul_of_nonneg_left hsum (sq_nonneg Q)
+    _ = _ := by
+      simp only [Q, mul_pow, ← pow_mul, Nat.cast_add, Nat.cast_one]
+      ring
 
 theorem col_energy (h : F.BoundedLip T A) (hB : Balanced N R ν) {k : ℕ} (hk : k < T) (W : WIdx S N → ℝ) :
     vn (F.col W k) ≤ opNormMax S N W * (A * Real.sqrt (R * ν)) :=
