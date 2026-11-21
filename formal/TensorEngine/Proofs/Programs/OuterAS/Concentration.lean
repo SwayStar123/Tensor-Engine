@@ -26,11 +26,93 @@ theorem opBad_invSq (M : ℕ) : InvSqRate fun n => matsLaw M n (NoRank.opBad M n
   rateIdeal_invSqRate.mono (fun n => measure_iUnion_fintype_le _ _)
     (rateIdeal_invSqRate.finset_sum Finset.univ fun w _ => opNorm_I rateIdeal_invSqRate (M := M) w)
 
+/-- A reference moment of order 8D bounds the change of the order-q moment on a Gaussian ball. -/
+private theorem rowMoment_near_reference (K q : ℕ) {B : ℝ} (hB : 0 ≤ B) :
+    ∃ D : ℕ, 1 ≤ D ∧ ∀ᶠ n : ℕ in atTop, ∀ (c c' : Fin d → ℝ) (W V : Idx M n → ℝ),
+      W ∉ NoRank.opBad M n → ‖c‖ ≤ B → Outer.momA (8 * D) (P.rows K c n W) ≤ n →
+      √(∑ e, (V e - W e) ^ 2) ≤ (n : ℝ) ^ (1 / (4 * D : ℝ)) → √n * ‖c' - c‖ ≤ 1 →
+      |Outer.momA q (P.rows K c' n V) - Outer.momA q (P.rows K c n W)| < 1 := by
+  have htest : ∃ (L : ℝ) (p : ℕ),
+      PseudoLipschitz (fun u : Fin (K + K) → ℝ => (1 + ‖u‖) ^ q) L p := by
+    cases q with
+    | zero => exact ⟨0, 0, fun u v => by simp⟩
+    | succ j => exact ⟨_, _, Limits.pseudoLipschitz_one_add_norm_pow j⟩
+  obtain ⟨L, p, hf⟩ := htest
+  obtain ⟨C, D, hC, hD, hnear⟩ := avg_near_reference P K hf
+  refine ⟨D, hD, ?_⟩
+  have hlim : Tendsto (fun n : ℕ => (n : ℝ) ^ (1 / (4 * D : ℝ))) atTop atTop :=
+    (tendsto_rpow_atTop (by positivity)).comp tendsto_natCast_atTop_atTop
+  filter_upwards [eventually_ge_atTop 1, hlim.eventually_gt_atTop (C + B)] with n hn hlarge
+  intro c c' W V hop hc hm hd hcc
+  let R := (n : ℝ) ^ (1 / (4 * D : ℝ))
+  have hCR : C < R := (le_add_of_nonneg_right hB).trans_lt hlarge
+  have hR : 1 ≤ R := hC.trans hCR.le
+  obtain ⟨hbound, hsmall⟩ := NoRank.stab_small hD hCR hC
+  have hRn : R ≤ √n := calc
+    R ≤ R ^ D := le_self_pow₀ hR (by omega)
+    _ ≤ C * R ^ D := le_mul_of_one_le_left (pow_nonneg (zero_le_one.trans hR) D) hC
+    _ ≤ √n := hbound
+  -- Dropping the one in the moment weight gives the row bound required by stability.
+  have hraw : (∑ i, ‖P.rows K c n W i‖ ^ (8 * D)) / n ≤ n := by
+    refine le_trans (b := Outer.momA (8 * D) (P.rows K c n W)) ?_ hm
+    unfold Outer.momA
+    refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg n)
+    exact pow_le_pow_left₀ (norm_nonneg _) (by linarith) _
+  have hcR : ‖c‖ ≤ R := hc.trans ((le_add_of_nonneg_left (zero_le_one.trans hC)).trans hlarge.le)
+  exact (hnear n R c c' W V hR hRn hop hcR (ProgramsAS.rows_le_of_rowMom hD hn hraw)
+    hd (hcc.trans hR)).trans_lt hsmall
+
 /-- P73 (21) in the tail form needed at a single grid point. -/
 theorem rowMoment_tail_on_cube (K q k : ℕ) {B : ℝ} (hB : 0 ≤ B) :
     ∃ t C : ℝ, 0 ≤ C ∧ ∀ᶠ n in atTop, ∀ c : Fin d → ℝ, ‖c‖ ≤ B →
       matsLaw M n {W | t ≤ Outer.momA q (P.rows K c n W)} ≤ ENNReal.ofReal (C / (n : ℝ) ^ k) := by
-  sorry
+  obtain ⟨D, hD, hnear⟩ := rowMoment_near_reference P K q hB
+  have hη : 0 < ENNReal.ofReal (1 / 8) := ENNReal.ofReal_pos.2 (by norm_num)
+  obtain ⟨t, ht⟩ := rowMoment_tight_uniform P K q hB _ hη
+  obtain ⟨s, hs⟩ := rowMoment_tight_uniform P K (8 * D) hB _ hη
+  let j := 2 * D * k
+  refine ⟨t + 1, ((j : ℝ) + √2) ^ (2 * j), by positivity, ?_⟩
+  have hop := (NoRank.opBad_tendsto M).eventually (gt_mem_nhds hη)
+  filter_upwards [hnear, ht, hs, hop, eventually_ge_atTop ⌈s⌉₊, eventually_ge_atTop 1]
+    with n hnear_n ht_n hs_n hop_n hns hn c hc
+  let T (a : ℕ) (W : Idx M n → ℝ) := Outer.momA a (P.rows K c n W)
+  let bad := (NoRank.opBad M n ∪ {W | s < T (8 * D) W}) ∪ {W | t < T q W}
+  -- The three exceptional probabilities sum to at most 3/8, uniformly in c.
+  have hbad : matsLaw M n bad ≤ ENNReal.ofReal (1 / 2) := by
+    refine (measure_union_le _ _).trans ((add_le_add ((measure_union_le _ _).trans
+      (add_le_add hop_n.le (hs_n c hc))) (ht_n c hc)).trans ?_)
+    rw [← ENNReal.ofReal_add (by norm_num) (by norm_num), ← ENNReal.ofReal_add (by norm_num) (by norm_num)]
+    exact ENNReal.ofReal_le_ofReal (by norm_num)
+  have hA : 1 / 2 ≤ (matsLaw M n).real badᶜ := by
+    have hb := ENNReal.toReal_mono ENNReal.ofReal_ne_top hbad
+    rw [ENNReal.toReal_ofReal (by norm_num)] at hb
+    change (matsLaw M n).real bad ≤ 1 / 2 at hb
+    have hu := measureReal_union_le (μ := matsLaw M n) bad badᶜ
+    rw [Set.union_compl_self, probReal_univ] at hu
+    linarith
+  let R := (n : ℝ) ^ (1 / (4 * D : ℝ))
+  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+  have hRpos : 0 < R := Real.rpow_pos_of_pos hn' _
+  have hsn : s ≤ (n : ℝ) := (Nat.le_ceil s).trans (by exact_mod_cast hns)
+  have habs (W : Idx M n → ℝ) : |T q W - 0| = T q W := by
+    rw [sub_zero, abs_of_nonneg (Outer.momA_nonneg q (P.rows K c n W))]
+  -- Every matrix within radius R of a typical reference has its moment below t + 1.
+  have hdev := ProgramsAS.deviation_le_of_typical j (T := T q) (t := 0) (ε := t + 1) (r := R)
+    hRpos hA fun W hW V hd => by
+      simp only [bad, Set.mem_compl_iff, Set.mem_union, Set.mem_setOf_eq, not_or, not_lt] at hW
+      obtain ⟨⟨hopW, h8⟩, hq⟩ := hW
+      have hdiff := hnear_n c c W V hopW hc (h8.trans hsn) hd.le (by simp)
+      change |T q V - T q W| < 1 at hdiff
+      rw [habs]
+      linarith [(abs_lt.mp hdiff).2]
+  -- The distance moment of order 2j supplies precisely the requested power of n.
+  have hj : 2 * j = 4 * D * k := by
+    dsimp only [j]
+    ring
+  have hpow : R ^ (2 * j) = (n : ℝ) ^ k := by
+    rw [hj, pow_mul, ProgramsAS.rpow_pow_eq hD]
+  rw [← ofReal_measureReal]
+  exact ENNReal.ofReal_le_ofReal (by simpa only [habs, hpow] using hdev)
 
 /-- One higher moment controls interpolation from the mesh of spacing 1/n, as in P73 (22)–(26). -/
 theorem rowMoment_grid_bound (K q : ℕ) {B : ℝ} (hB : 0 ≤ B) :
@@ -41,7 +123,70 @@ theorem rowMoment_grid_bound (K q : ℕ) {B : ℝ} (hB : 0 ≤ B) :
       ∃ D : ℝ, 0 ≤ D ∧ ∀ n, 1 ≤ n → matsLaw M n
         {W | ∃ c : Fin d → ℝ, ‖c‖ ≤ B ∧ t + 1 < Outer.momA q (P.rows K c n W)} ≤
           matsLaw M n (NoRank.opBad M n) + ENNReal.ofReal (D / (n : ℝ) ^ k) := by
-  sorry
+  obtain ⟨e, _, hnear⟩ := rowMoment_near_reference P K q (B := B + 2) (by linarith)
+  refine ⟨max q (8 * e), ?_⟩
+  intro k t C hC hgrid
+  let A := (2 * B + 3) ^ d * C
+  obtain ⟨N, hN⟩ := eventually_atTop.1 (hnear.and (hgrid.and (eventually_ge_atTop ⌈t⌉₊)))
+  refine ⟨max A ((N : ℝ) ^ k), (pow_nonneg (Nat.cast_nonneg N) k).trans (le_max_right _ _), ?_⟩
+  intro n hn
+  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+  by_cases hNn : N ≤ n
+  · obtain ⟨hloc, hprob, hnt⟩ := hN n hNn
+    have htn : t ≤ (n : ℝ) := (Nat.le_ceil t).trans (by exact_mod_cast hnt)
+    let E (z : Fin d → Fin (2 * ⌈(n : ℝ) * B⌉₊ + 1)) : Set (Idx M n → ℝ) :=
+      {W | t ≤ Outer.momA (max q (8 * e)) (P.rows K (NoRank.gridPt n B z) n W)}
+    -- At a good grid point the same higher moment bounds both the reference rows and the readout.
+    have hsub : {W | ∃ c : Fin d → ℝ, ‖c‖ ≤ B ∧ t + 1 < Outer.momA q (P.rows K c n W)} ⊆
+        NoRank.opBad M n ∪ ⋃ z, E z := by
+      rintro W ⟨c, hc, hct⟩
+      by_cases hop : W ∈ NoRank.opBad M n
+      · exact Or.inl hop
+      right
+      obtain ⟨z, hcz⟩ := NoRank.exists_gridPt hn hc
+      refine Set.mem_iUnion.2 ⟨z, ?_⟩
+      by_contra hnot
+      let g := NoRank.gridPt n B z
+      have hz : Outer.momA (max q (8 * e)) (P.rows K g n W) < t := lt_of_not_ge hnot
+      have h8 := (Outer.momA_mono (le_max_right q (8 * e)) (P.rows K g n W)).trans (hz.le.trans htn)
+      have hq := (Outer.momA_mono (le_max_left q (8 * e)) (P.rows K g n W)).trans_lt hz
+      -- Mesh spacing 1/n costs at most one in the scaled scalar distance.
+      have hcc : √n * ‖c - g‖ ≤ 1 := calc
+        _ ≤ √n * (1 / n) := mul_le_mul_of_nonneg_left hcz (Real.sqrt_nonneg _)
+        _ ≤ 1 := by
+          rw [mul_one_div, div_le_one hn']
+          exact Real.sqrt_le_self_iff.2 (Or.inr (by exact_mod_cast hn))
+      have hdist : √(∑ i, (W i - W i) ^ 2) ≤ (n : ℝ) ^ (1 / (4 * e : ℝ)) := by
+        simpa using (Real.rpow_nonneg hn'.le (1 / (4 * e : ℝ)))
+      have hdiff := hloc g c W W hop (NoRank.norm_gridPt_le hn hB z) h8 hdist hcc
+      linarith only [hct, hq, (abs_lt.mp hdiff).2]
+    -- Count the operator event once, then sum the assumed tails over the grid.
+    refine (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add le_rfl ?_))
+    refine (measure_iUnion_fintype_le _ _).trans ((Finset.sum_le_sum fun z _ => hprob z).trans ?_)
+    rw [Finset.sum_const, Finset.card_univ, Fintype.card_fun]
+    simp only [Fintype.card_fin]
+    rw [nsmul_eq_mul, ← ENNReal.ofReal_natCast, ← ENNReal.ofReal_mul (by positivity)]
+    apply ENNReal.ofReal_le_ofReal
+    -- Rescale the numerator in the existing grid count to keep exactly k powers of n.
+    have hcard := NoRank.grid_card_le (r := d) hn hB
+      (y := C * n / (n : ℝ) ^ k) (by positivity)
+    have hweight : C * n / (n : ℝ) ^ k / (n : ℝ) ^ (d + 1) = C / (n : ℝ) ^ (k + d) := by
+      rw [pow_succ, pow_add]
+      field_simp [hn'.ne'] <;> ring
+    have hcoef : (2 * B + 3) ^ d * (C * n / (n : ℝ) ^ k) / n = A / (n : ℝ) ^ k := by
+      dsimp [A]
+      field_simp [hn'.ne'] <;> ring
+    rw [hweight, hcoef] at hcard
+    push_cast at hcard ⊢
+    exact hcard.trans (div_le_div_of_nonneg_right (le_max_left _ _) (pow_nonneg hn'.le k))
+  · -- For the finitely many smaller widths, the enlarged constant pays for probability one.
+    have hp : (n : ℝ) ^ k ≤ (N : ℝ) ^ k :=
+      pow_le_pow_left₀ hn'.le (by exact_mod_cast (lt_of_not_ge hNn).le) k
+    have hone : 1 ≤ max A ((N : ℝ) ^ k) / (n : ℝ) ^ k := by
+      rw [le_div_iff₀ (pow_pos hn' k), one_mul]
+      exact hp.trans (le_max_right _ _)
+    refine prob_le_one.trans (le_add_left ?_)
+    simpa only [ENNReal.ofReal_one] using ENNReal.ofReal_le_ofReal hone
 
 /-- P73 (26): grid tails of order k+d leave order k and a single exponential operator tail. -/
 theorem rowMoment_cube (K q k : ℕ) {B : ℝ} (hB : 0 ≤ B) :
