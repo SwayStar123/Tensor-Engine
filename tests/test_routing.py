@@ -453,6 +453,8 @@ def test_routed_linear_mean_reads_hard_hits_and_positions():
     pytest.param(True, None, id="plain"),
     pytest.param(False, 0.0, id="zero-exposure-base"),
     pytest.param(False, -1e-7, id="negative-exposure-base"),
+    pytest.param(False, float("nan"), id="nan-exposure-base"),
+    pytest.param(False, float("inf"), id="infinite-exposure-base"),
 ])
 def test_limit_refuses_missing_or_invalid_eps_even_without_base_damping(plain, exposure_eps):
     from tensor_engine.errors import LimitRefusal
@@ -467,7 +469,7 @@ def test_limit_refuses_missing_or_invalid_eps_even_without_base_damping(plain, e
         rendered[name] = replace(rendered[name], eps=Undetermined("no eps schedule"))
         message = rf"{re.escape(name)}: eps is undetermined: no eps schedule"
     elif exposure_eps is not None:
-        message = "exposure_base_eps must be positive"
+        message = "exposure_base_eps must be finite and positive"
     with pytest.raises(LimitRefusal, match=message):
         LimitModel(d.graph, d, rendered, ADAM, MOE_BASE, ratios=ratios, base_eps=None, exposure_base_eps=exposure_eps,
                    virtual=4, sample=4)
@@ -498,7 +500,7 @@ def test_finite_routed_adam_width_sweep_executes_the_explicit_exposure_eps(monke
         assert run["exposure_base_eps"] == exposure_eps
         assert selected_eps[-1] == exposure_eps * eps.known.value(ratios)
         before, after = run["params"]
-        assert not torch.equal(before[key], after[key])
+        assert torch.isfinite(after[key]).all() and not torch.equal(before[key], after[key])
 
 
 def test_tp_comparison_refuses_exposure_only_damping(monkeypatch):

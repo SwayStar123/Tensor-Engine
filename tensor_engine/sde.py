@@ -467,9 +467,9 @@ class ExposureUndetermined(Undetermined):
 
 def eps_base(eps: Mono | Envelope | Undetermined | None, ratios: Mapping[str, float], base_eps: float | None,
              exposure_base_eps: float | None = None, *, allow_undamped: bool = False) -> float | None:
-    """Select the base eps, requiring a positive exposure base away from base exposure."""
-    if exposure_base_eps is not None and exposure_base_eps <= 0:
-        raise DerivationError(f"exposure_base_eps must be positive, got {exposure_base_eps}")
+    """Select the base eps, requiring a finite positive exposure base away from base exposure."""
+    if exposure_base_eps is not None and not (math.isfinite(exposure_base_eps) and exposure_base_eps > 0):
+        raise DerivationError(f"exposure_base_eps must be finite and positive, got {exposure_base_eps}")
     if isinstance(eps, ExposureUndetermined):
         if not eps.at_base(ratios):
             if exposure_base_eps is None:
