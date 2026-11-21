@@ -7,8 +7,6 @@ import TensorEngine.AbsInt.Moments
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Concat
 import TensorEngine.Proofs.RuleCheck.Concat
-import TensorEngine.Proofs.RuleCheck.GenRulesDelta
-import TensorEngine.Proofs.RuleCheck.RequiresMono
 
 namespace TensorEngine.AbsInt
 

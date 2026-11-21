@@ -10,12 +10,14 @@ from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import deep_transformer
+from tests.cached import cache
 
 from . import references as ref
 
 HIDDEN = ["W_q", "W_k", "W_v", "W_o", "W_up", "W_down"]
 
 
+@cache
 def derived(preset: str):
     geometry = PRESETS[preset]
     graph = deep_transformer(stream=geometry.stream)

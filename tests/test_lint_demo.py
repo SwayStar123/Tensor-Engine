@@ -9,9 +9,10 @@ import pytest
 import torch
 
 from experiments.lint_demo import CASES, WIDTHS, causal_lm, traced
-from tensor_engine import ADAM, lint
+from tensor_engine import ADAM, derive_for, lint
 from tensor_engine.frontend import FrontendError
 from tensor_engine.rescaling import STREAM, gauges
+from tests.cached import cache
 from tests.test_community_model_corpus import require_pinned
 from tests.test_lint import dead_whole, rounding_bounds
 
@@ -122,6 +123,12 @@ EXPECTED = {
 PACKAGES = {"hf": "transformers", "timm": "timm", "sd3": "diffusers"}
 
 
+@cache
+def _llama_case():
+    model = traced("hf_llama")
+    return model, derive_for(model.graph, ADAM)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("name", EXPECTED)
 def test_lint_demo(name):
@@ -132,7 +139,11 @@ def test_lint_demo(name):
             traced(name)
         assert str(error.value) == expected
         return
-    found = lint(traced(name))
+    if name == "hf_llama":
+        model, derivation = _llama_case()
+        found = lint(model, derivation=derivation)
+    else:
+        found = lint(traced(name))
     assert [(f.kind, f.params) for f in found] == [e[:2] for e in expected]
     for f, e in zip(found, expected):       # a dead finding's whole reason; another's pinned part of reason and scaling
         assert (f.reason == e[2]) if f.kind == "dead" else (len(e) == 2 or e[2] in f"{f.reason}; {f.scaling}"), (f, e)
@@ -145,8 +156,8 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
     exactly unchanged (a power of two rescales exactly, HF's float32 RMSNorm included); a stream-moving one on layer 0
     alone, or any one parameter of a direction alone, does not."""
     require_pinned("transformers")
-    model = traced("hf_llama")
-    whole = dead_whole(model)
+    model, derivation = _llama_case()
+    whole = dead_whole(model, derivation)
     directions = [(vector, scope) for g in gauges(model.graph, ADAM, ignored=whole)
                   for vector, scope in zip(g.basis, g.scopes)]
     assert len(directions) == 7 and {scope for _, scope in directions} == {None, "layer", STREAM}

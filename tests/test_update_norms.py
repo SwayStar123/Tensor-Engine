@@ -435,11 +435,11 @@ def test_balanced_on_a_stored_transposed_table_normalises_its_rows():
 
 def test_frontier_assignments_derive_and_run():
     """Moonlight and DeepSeek-V4.1-Flash derive by geometry on the test transformer and train a few steps."""
-    from tests.test_calculus import _tiny_model, _train
+    from tests.test_calculus import _tiny_model, _tiny_setup, _train
     from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     for assignment in (MOONLIGHT, DEEPSEEK_V41):
-        _, model = _tiny_model(assignment)
+        model = _tiny_model(*_tiny_setup(assignment))
         groups = param_groups(model, 1e-2, 1e-8, optimizer=assignment, base_betas=(0.9, 0.99))
         transforms = {group["name"].rsplit("__", 1)[0]: group["transform"] for group in groups}
         deepseek = assignment is DEEPSEEK_V41
@@ -1438,9 +1438,9 @@ def test_unit_rms_actual_hits_its_rms_and_stays_degree_zero_at_any_magnitude(dty
 
 
 def test_unit_rms_actual_preserves_mixed_fp16_energy_before_squaring():
-    """The small entries carry one fifth of the energy even though their individual fp16 squares vanish."""
+    """The small entries shift the rounded leading output from 512 to 511 even though their fp16 squares vanish."""
     transform = UnitRMS(Identity(memory_class="fixed"), by="actual", gamma=1)
-    g = torch.full((4096, 4096), 2 ** -13, dtype=torch.float16)
+    g = torch.full((512, 512), 2 ** -13, dtype=torch.float16)
     g[0, 0] = 1
     assert g[0, 1].square() == 0
     step = transform.execute(g, {}, 1, (0, 0), 0)

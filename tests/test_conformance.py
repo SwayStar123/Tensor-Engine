@@ -812,17 +812,24 @@ def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
         assert off(checks[axis], CONVOLUTION_SIZES) == []
 
 
-def _node_map_checks(aggregate, edit=lambda rules: rules, seeds=GRAPH_SEEDS, **options):
-    """``options``: the module's (`MessagePassing`); a bias fuses the readout's weight with it (unobservable)."""
+@cache
+def _node_map_setup(aggregate, options):
     from tests.test_frontend_gather import EXAMPLES, MessagePassing
+    options = dict(options)
 
     def build(width):
         return MessagePassing(width, aggregate, **options)
 
-    traced = trace(build, EXAMPLES["TF"], (32, 64), {"x": "TF"})
+    example = EXAMPLES["TF"]
+    traced = trace(build, example, (32, 64), {"x": "TF"})
     derivation = derive(traced.graph)
-    checks = validate.module_conformance(build, EXAMPLES["TF"], traced, derivation,
-                                         edit(parameterize(derivation, ADAM)), ADAM, ratios=(1, 2, 4),
+    return build, example, traced, derivation, parameterize(derivation, ADAM)
+
+
+def _node_map_checks(aggregate, edit=lambda rules: rules, seeds=GRAPH_SEEDS, **options):
+    """``options``: the module's (`MessagePassing`); a bias fuses the readout's weight with it (unobservable)."""
+    build, example, traced, derivation, rules = _node_map_setup(aggregate, tuple(sorted(options.items())))
+    checks = validate.module_conformance(build, example, traced, derivation, edit(rules.copy()), ADAM, ratios=(1, 2, 4),
                                          seeds=seeds, device="cpu", allow_unobservable=options.get("bias", False))
     return traced, checks["width"]
 
@@ -889,12 +896,10 @@ def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_cr
     assert abs(check.measured - check.engine) > margin, (check, margin)
 
 
-def _measured_module(build, example, layout, sizes, seeds, ratios, edit=lambda rules: rules):
+def _measured_module(build, example, traced, derivation, rules, seeds, ratios):
     """The traced module's width checks at init scale (gradients measured at init read as CLT sums) and every quantity
     the derivation predicts but no FX node observes."""
-    traced = trace(build, example, sizes, layout)
-    derivation = derive(traced.graph)
-    checks = validate.module_conformance(build, example, traced, derivation, edit(parameterize(derivation, ADAM)),
+    checks = validate.module_conformance(build, example, traced, derivation, rules,
                                          ADAM, ratios=ratios, seeds=seeds, device="cpu", gradient_scale="init",
                                          allow_unobservable=True)
     assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
@@ -914,8 +919,13 @@ class _TokenGate(nn.Module):
 
 
 def _token_gate_checks(edit=lambda rules: rules):
-    return _measured_module(_TokenGate, lambda m: (torch.randn(4, 6, 16),), {"x": "BTF"}, (32, 64), GATE_SEEDS,
-                            (1, 4, 16), edit)
+    def example(model):
+        return (torch.randn(4, 6, 16),)
+
+    traced = trace(_TokenGate, example, (32, 64), {"x": "BTF"})
+    derivation = derive(traced.graph)
+    return _measured_module(_TokenGate, example, traced, derivation, edit(parameterize(derivation, ADAM)), GATE_SEEDS,
+                            (1, 4, 16))
 
 
 def test_frontend_token_gate_mul_conformance():
@@ -934,37 +944,50 @@ def test_frontend_token_gate_mul_conformance_fires_on_a_mutated_rule():
     assert any(f.startswith("forward gate.weight ") for f in validate.fired(_token_gate_checks(mutate), MLP_SIZES))
 
 
-def _attention_checks(edit=lambda rules: rules):
+@cache
+def _attention_trace():
     from tests.test_frontend_gather import EXAMPLES, Attending
-    return _measured_module(Attending, EXAMPLES["TF"], {"x": "TF"}, (32, 64), GRAPH_ATTENTION_SEEDS, (1, 2, 4), edit)
+    return trace(Attending, EXAMPLES["TF"], (32, 64), {"x": "TF"})
+
+
+@cache
+def _attention_setup():
+    traced = _attention_trace()
+    derivation = derive(traced.graph)
+    return traced, derivation, parameterize(derivation, ADAM)
+
+
+def _attention_checks(traced, derivation, rules):
+    from tests.test_frontend_gather import EXAMPLES, Attending
+    return _measured_module(Attending, EXAMPLES["TF"], traced, derivation, rules, GRAPH_ATTENTION_SEEDS, (1, 2, 4))
 
 
 @pytest.mark.slow           # ~50 s: 613 seeds
 def test_frontend_grouped_softmax_node_map_conformance():
     """Graph attention over a fixed graph: scores contracted with a learned vector, a softmax over each node's incoming
     edges (`feature_softmax` over fixed groups), the weighted messages summed, measured as derived."""
-    assert off(_attention_checks(), GRAPH_SIZES) == []
+    assert off(_attention_checks(*_attention_setup()), GRAPH_SIZES) == []
 
 
 @pytest.mark.slow           # ~50 s: 613 seeds
 def test_frontend_grouped_softmax_node_map_conformance_fires_on_a_mutated_rule():
     """The same measurement flags the score vector with its init raised by n^1/2."""
-    def mutate(rules):
-        rules["att"] = replace(rules["att"], init_std=rules["att"].init_std + Mono.of(width=Fraction(1, 2)))
-        return rules
-
-    assert any(f.startswith("forward sum_1 ") for f in validate.fired(_attention_checks(mutate), GRAPH_SIZES))
+    traced, derivation, rules = _attention_setup()
+    att = rules["att"]
+    shifted = {**rules, "att": replace(att, init_std=att.init_std + Mono.of(width=Fraction(1, 2)))}
+    checks = _attention_checks(traced, derivation, shifted)
+    assert any(f.startswith("forward sum_1 ") for f in validate.fired(checks, GRAPH_SIZES))
 
 
 @pytest.mark.slow           # ~50 s: 613 seeds
 def test_frontend_grouped_softmax_conformance_fires_on_a_mutated_softmax_rule():
     """The same measurement flags the grouped softmax's own forward rule lowered by n^1/2, at its weights."""
     from experiments.fuzz.mutants import Mutant, planted
-    from tests.test_frontend_gather import EXAMPLES, Attending
-    traced = trace(Attending, EXAMPLES["TF"], (32, 64), {"x": "TF"})
+    traced = _attention_trace()
     (weights,) = [op.output.name for op in traced.graph.ops if op.kind == "feature_softmax"]
     with planted(Mutant("feature_softmax", "forward", Fraction(-1, 2))):
-        checks = _attention_checks()
+        derivation = derive(traced.graph)
+        checks = _attention_checks(traced, derivation, parameterize(derivation, ADAM))
     assert any(f.startswith(f"forward {weights} ") for f in validate.fired(checks, GRAPH_SIZES))
 
 
@@ -1754,8 +1777,8 @@ def test_routed_experts_run_in_the_fast_tier():
     """Route's full runs and its `stale` are slow: its experts / Muon run at ROUTED_FAST_SEEDS conforms, and the case's
     deviations resting on an assumption this run states (`Deviation.rests_on`: Muon's) are seen in it."""
     case = _cases()["route"]
-    case = replace(case, kwargs=tuple((k, ROUTED_FAST_SEEDS if k == "seeds" else v) for k, v in case.kwargs))
-    checks = case.measure("experts", MUON)
+    assert dict(case.kwargs)["seeds"] == ROUTED_FAST_SEEDS
+    checks = _case_checks("route", "experts", "muon")
     own = [d for d in case.deviations() if d.rests_on in checks[0].stated and d.axis in (None, "experts")]
     assert own and gate(checks, case.allowance) == ([], [])
     assert stale([checks], own, case.allowance) == []
@@ -1961,33 +1984,34 @@ def _unexplained(label, baseline, base_d, checks, d, allowance) -> str | None:
     return None
 
 
-def _unseen_reasons(kind, rule, sign, runs) -> list:
-    """Why the primitive ``kind``'s ``rule`` shifted by n^``sign``/2 along a run's axis goes unseen in ``runs`` (each
-    (axis, allowance, baseline, measure), ``baseline()`` the unmutated run's checks and derivation), [] when some run
-    refuses it (`DerivationError`) or fails the gate, or every run's silence is explained (`_unexplained`). A
-    certified forward rule (`forward_homogeneity_certificates`) is refused statically
-    (`test_a_certified_forward_rule_refuses_a_shifted_term`), so its guard is bypassed here to run the detector."""
-    label, silent = f"{kind} {rule} {sign:+d}/2", []
-    for axis, allowance, baseline, measure in runs:
-        base_checks, base_d = baseline()
-        with pytest.MonkeyPatch.context() as patch:
-            _shifted_rule(patch, PRIMITIVES[kind], rule, Mono.of(**{axis: Fraction(sign, 2)}))
-            if rule == "forward" and kind in CERTIFIED_FORWARD:
-                patch.setattr(primitives, "check_forward_homogeneity", lambda *args: None)
-            try:
-                checks, d = _recorded(measure)
-            except DerivationError:
-                return []
-        assert measured(checks) == measured(base_checks)
-        if validate.fired(checks, allowance):
-            return []
-        silent.append(_unexplained(label, base_checks, base_d, checks, d, allowance))
-    return list(filter(None, silent))
+def _mutation_verdict(kind, rule, sign, axis, allowance, baseline, measure):
+    """Whether this run detects the shifted rule, and any unexplained silence. Bypass the separately tested
+    homogeneity guard on certified forward rules so the numerical detector runs."""
+    base_checks, base_d = baseline
+    with pytest.MonkeyPatch.context() as patch:
+        _shifted_rule(patch, PRIMITIVES[kind], rule, Mono.of(**{axis: Fraction(sign, 2)}))
+        if rule == "forward" and kind in CERTIFIED_FORWARD:
+            patch.setattr(primitives, "check_forward_homogeneity", lambda *args: None)
+        try:
+            checks, d = _recorded(measure)
+        except DerivationError:
+            return True, None
+    assert measured(checks) == measured(base_checks)
+    if validate.fired(checks, allowance):
+        return True, None
+    label = f"{kind} {rule} {sign:+d}/2"
+    return False, _unexplained(label, base_checks, base_d, checks, d, allowance)
 
 
-def _assert_mutation_seen(kind, rule, sign, runs):
-    """`_unseen_reasons` is empty, or, for a key of `UNSEEN_MUTATIONS`, a strict expected miss."""
-    reasons = _unseen_reasons(kind, rule, sign, runs)
+def _assert_mutation_seen(kind, rule, sign, verdicts):
+    """Some run detects the mutation or every silent run is explained, subject to strict expected misses."""
+    reasons = []
+    for detected, reason in verdicts:
+        if detected:
+            reasons.clear()
+            break
+        if reason:
+            reasons.append(reason)
     unseen = UNSEEN_MUTATIONS.get((kind, rule, sign))
     if unseen:
         expected_miss(reasons, unseen)
@@ -1997,9 +2021,6 @@ def _assert_mutation_seen(kind, rule, sign, runs):
 # Mutations left silent and unexplained, each a finding (docs/findings.md): strict, so a case that gains the power
 # fails here until its entry is removed.
 UNSEEN_MUTATIONS = {
-    ("depth_push", "delta", -1): "the stack's change is its start's (the embedding's, O(1)) as much as the blocks' "
-                                 "summed changes: lowering the latter leaves the state's change, and every checked "
-                                 "exponent, where it was",
     ("feature_reduce", "backward", -1): "the shifted gradient exponent stays within the allowance and margin: the "
                                         "case needs of the order of 400 seeds (10 now) to tell n^1/2 on it",
     ("score_bias", "delta", -1): "the derivation changes but no checked exponent moves",
@@ -2022,19 +2043,31 @@ def _mutation_ids():
             for rule in _rules_of(kind, case.graph()) for sign in (1, -1)]
 
 
-def _case_runs(kind, runs):
-    """The runs of `_unseen_reasons`: the baseline shares derivations, the mutated measure uses the unwrapped case
-    (never `_cases()`' cached `_plain_derivation`, which a rule patch would not reach)."""
-    from tensor_engine.primitives import conformance_cases
-    case = conformance_cases()[kind]
-    return [(axis, case.allowance, partial(_case_run, kind, axis, opt), partial(case.measure, axis, _optimizer(opt)))
-            for axis, opt in runs]
+def _measure_case_mutation(case, kind, rule, sign, axis, opt):
+    return _mutation_verdict(kind, rule, sign, axis, case.allowance, _case_run(kind, axis, opt),
+                             partial(case.measure, axis, _optimizer(opt)))
+
+
+@cache
+def _case_mutation(kind, rule, sign, axis, opt):
+    """One mutant run's verdict, computed with a fresh case so the patch reaches all its derivations."""
+    return _measure_case_mutation(PRIMITIVES[kind].conformance_case(), kind, rule, sign, axis, opt)
+
+
+def _case_mutations(kind, rule, sign):
+    case = PRIMITIVES[kind].conformance_case()
+    for axis, opt in _runs(case):
+        # A multi-axis walk can carry deviations derived under an earlier axis's patch.
+        if case.deviations is tuple or len(case.axes) == 1:
+            yield _case_mutation(kind, rule, sign, axis, opt)
+        else:
+            yield _measure_case_mutation(case, kind, rule, sign, axis, opt)
 
 
 @pytest.mark.parametrize("kind,rule,sign", _mutation_ids())
 def test_primitive_case_fires_on_a_mutated_own_rule(kind, rule, sign):
     """Negative control of `test_primitive_case`: see `_assert_mutation_seen`."""
-    _assert_mutation_seen(kind, rule, sign, _case_runs(kind, _runs(_cases()[kind])))
+    _assert_mutation_seen(kind, rule, sign, _case_mutations(kind, rule, sign))
 
 
 def _observable(kind, rule, graph) -> bool:
@@ -2077,7 +2110,8 @@ def _fast_ids():
 @pytest.mark.parametrize("kind,rule", _fast_ids())
 def test_primitive_case_fires_on_a_mutated_own_rule_in_its_cheapest_run(kind, rule):
     """The structural subset of the negative control: see `_assert_mutation_seen`, judged in the cheapest run only."""
-    _assert_mutation_seen(kind, rule, 1, _case_runs(kind, [_cheapest_run(kind)]))
+    verdict = _case_mutation(kind, rule, 1, *_cheapest_run(kind))
+    _assert_mutation_seen(kind, rule, 1, (verdict,))
 
 
 @pytest.mark.parametrize("kind", sorted(CERTIFIED_FORWARD))
@@ -2107,8 +2141,9 @@ def _mlp_run():
 def test_a_primitive_without_its_own_case_fires_on_a_mutated_rule_in_the_mlp(kind, rule, sign):
     """The same negative control for the primitives without a case that the MLP's width run (`test_mlp_width`)
     covers."""
-    runs = [("width", MLP_SIZES, _mlp_run, lambda: conformance(mlp(), ADAM, "width", **MLP_KWARGS))]
-    _assert_mutation_seen(kind, rule, sign, runs)
+    verdict = _mutation_verdict(kind, rule, sign, "width", MLP_SIZES, _mlp_run(),
+                                lambda: conformance(mlp(), ADAM, "width", **MLP_KWARGS))
+    _assert_mutation_seen(kind, rule, sign, (verdict,))
 
 
 @pytest.mark.parametrize("detached", [False, True], ids=["frozen", "stop-gradient"])

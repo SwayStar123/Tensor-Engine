@@ -310,8 +310,7 @@ def _arm21(runs, arch, arm):
     slope = "undetermined" if walk.found["slope"] is None else f"{walk.found['slope']:+.3g}"
     note = f"{arch} {arm}: {looks}, slope {slope} in [{low:+.3g}, {high:+.3g}]"
     note += f", τ {analyze.drift_tolerance(arch):.3g}" if arm == "engine" else ""
-    curves = analyze.w_curves(runs, arch, arm, verdicts.drift_seeds(walk.look))
-    diverged = not all(math.isfinite(loss) for _, table in curves for row in table for loss in row)
+    diverged = not all(math.isfinite(loss) for _, table in walk.curves for row in table for loss in row)
     note += " (a compared run diverged: the tests reading its loss use certified signs)" if diverged else ""
     note += f"; {walk.reason}" if walk.reason else ""
     note += f"; level resting on {GAUSSIAN_DRIFT_SEEDS.name} (`assumptions.GAUSSIAN_DRIFT_SEEDS`)"

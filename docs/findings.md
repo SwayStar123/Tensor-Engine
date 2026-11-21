@@ -15,8 +15,9 @@ fixed count at the rank-one cap, unlike Muon's flat fixed rank), its flat window
 A depth stack's zero-query read is its state over n: zero-query Block AttnRes and pre-norm share the L ≫ L* rule. The depth
 factor is the finite-depth law Q(L)^-1/2, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation (`depth_factors`), at a ρ_T
 asserted on the target run: the Gram ratio of the accumulated writes (init writes included) at the tuning horizon,
-drifting as ρ_0 (L/L_0)^-g (asymptotic exponent max(½, 1 − g/2)), each unit's write norm depth-free. It rests on the
-depth-free stream makeup, an unproved premise with a known counterexample class (solvable single-read models); without
+drifting as ρ_0 (L/L_0)^-g (asymptotic exponent max(½, 1 − g/2)), each unit's write norm over the trained embedding
+norm depth-free. It rests on the depth-free stream makeup, an unproved premise with a known counterexample class
+(solvable models, pre-norm stacks under Adam included); without
 it the factor is undetermined. α = 1 is its L ≫ L* limit at g = 0; ρ_T = 0 gives L^-1/2. The push's per-step summed
 change has no executed check yet (todo O7b) ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)).
 

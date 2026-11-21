@@ -59,6 +59,7 @@ from tensor_engine import ADAM, derive_for
 from tensor_engine.primitives import contract, softmax
 from tensor_engine.validate import measure_signals_batched
 from tests import step_constants_cases
+from tests.cached import cache
 from tests.step_constants_cases import (ATTENTION_BASE, SIGNAL_CASES, SKEWED_TARGETS, UNVERIFIED_RMS_BUDGET,
                                         UNVERIFIED_SIGNAL_BUDGET, _attention_graph, _executed_covariances,
                                         _fresh_predictions, _pooled_leave_groups_out, _predict_case, _predict_fresh,
@@ -82,6 +83,7 @@ MASK_CASES = {
     "window3_6q_4k": {"window": None},
 }
 SLOT_CASES = ["zero_slot_T4", "zero_slot_cross_4q_6k"]      # one zero key and value appended (4 + 1, 6 + 1 keys)
+INVISIBLE_KEY_CASES = ("causal_4q_6k", "window3_4q_6k")
 CASES = [*MASK_CASES, *SLOT_CASES, "T16"]
 RECTANGLES = [case for case in CASES if "keys" in SIGNAL_CASES[case][0]]      # keys from a memory of another length
 LAWS = [("uses", None), ("uses", SKEWED_TARGETS), ("loss_kernel", SKEWED_TARGETS)]
@@ -171,12 +173,12 @@ def _passes(case, data, seeds):
     return {name: values[0] for name, values in signals.items() if values}
 
 
-@functools.cache
+@cache
 def _moments(case, data, seeds):
-    """Per group of consecutive seeds, the group's mean of each projection's executed within- and between-sequence position
-    covariance per entry (name -> (within, across)) and of each appended slot's gradient mean square at the slot ("k",
-    "v"): arrays with a leading `GROUPS` axis."""
+    """Grouped projection covariances and slot mean squares, plus the exact visibility and slot checks on the raw signals."""
     passes = _passes(case, data, seeds)
+    _passes.cache_clear()
+    passes = {name: x for name, x in passes.items() if name in NAMES or name in ("k_appended", "v_appended")}
     out = {}
     for name in NAMES:
         x = passes[name]                            # (seed, batch, positions, features)
@@ -186,9 +188,17 @@ def _moments(case, data, seeds):
         within = same / (batch * features)
         across = (np.einsum("sth,suh->stu", total, total) - same) / (batch * (batch - 1) * features)
         out[name] = (_grouped(within), _grouped(across))
-    for label in "kv":
+        if case in INVISIBLE_KEY_CASES and name in ("W_k", "W_v"):
+            hidden_zero = np.all(x[:, :, 4:] == 0.0)
+            visible_nonzero = np.all(np.abs(x[:, :, :4]).sum(axis=(0, 1, 3)) > 0)
+            out[f"{name}_visibility"] = x.shape[2], hidden_zero and visible_nonzero
+    for name, label in (("W_k", "k"), ("W_v", "v")):
         if f"{label}_appended" in passes:
-            out[label] = _grouped((passes[f"{label}_appended"][:, :, -1] ** 2).mean(axis=(1, 2)))
+            signals, appended = passes[name], passes[f"{label}_appended"]
+            out[label] = _grouped((appended[:, :, -1] ** 2).mean(axis=(1, 2)))
+            n = signals.shape[2]
+            aligned = appended.shape[2] == n + 1 and np.array_equal(appended[:, :, :n], signals)
+            out[f"{label}_positions"] = n, aligned, aligned and np.abs(appended[:, :, n]).sum() > 0
     return out
 
 
@@ -307,9 +317,12 @@ def _kernel_excess(engine, case, name, field, data, seeds=TEST_SEEDS):
 def _engine_rms(case, target, keywords=None):
     """The engine's per-entry gradient mean square at a projection's output (``target`` W_*) or an appended slot ("k",
     "v"); ``keywords``: the prediction's graph keywords overriding the case's."""
-    if target in NAMES:
-        return _predict_case(case, keywords=keywords).backward[target][-1]
-    return _predict_case(case).backward[f"{target}_slot"][-1]
+    return _prediction_rms(_predict_case(case, keywords=keywords if target in NAMES else None), target)
+
+
+def _prediction_rms(prediction, target):
+    name = target if target in NAMES else f"{target}_slot"
+    return prediction.backward[name][-1]
 
 
 def _executed_rms(case, target, seeds):
@@ -394,8 +407,9 @@ def test_the_executed_statistics_caches_equal_a_fresh_computation_and_key_every_
 
 
 @pytest.mark.parametrize("cached", [_passes, _moments])
-def test_the_batched_caches_equal_a_fresh_computation_and_key_every_input(cached):
-    """A hit returns the fresh computation's arrays; the case, law and seeds each change the result."""
+def test_the_batched_caches_equal_a_fresh_computation_and_key_every_input(cached, request):
+    """A hit returns the fresh computation's results; the case, law and seeds each change the result."""
+    request.addfinalizer(_passes.cache_clear)
     args = ("zero_slot_T4", SKEWED_TARGETS, range(GROUPS))
     first = cached(*args)
     assert cached(*args) is first and _same(_values(first), _values(cached.__wrapped__(*args)))
@@ -513,16 +527,16 @@ def test_step_coherence_matches_the_executed_signals(case, name, data):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("case", ["causal_4q_6k", "window3_4q_6k"])
+@pytest.mark.parametrize("case", INVISIBLE_KEY_CASES)
 @pytest.mark.parametrize("data", [None, SKEWED_TARGETS], ids=["iid", "skewed"])
 @pytest.mark.parametrize("name", ["W_k", "W_v"])
 def test_keys_no_query_sees_have_exactly_zero_signal(case, name, data):
     """Keys 4 and 5 are visible to none of the four queries (top-left tril; a window of 3 ending at the query): the
     executed gradient at those positions is exactly zero for every seed (and the others' is not), and so are the engine's
     kernels' rows and columns there, in every field."""
-    signals = _passes(case, data, TEST_SEEDS)[name]
-    assert signals.shape[2] == 6
-    assert np.all(signals[:, :, 4:] == 0.0) and np.all(np.abs(signals[:, :, :4]).sum(axis=(0, 1, 3)) > 0)
+    positions, visibility = _moments(case, data, TEST_SEEDS)[f"{name}_visibility"]
+    assert positions == 6
+    assert visibility
     delta = _delta(case, data, name)
     for kernel in (delta.uses, delta.loss_kernel):
         for matrix in (kernel.within, kernel.across_matrix):
@@ -535,12 +549,11 @@ def test_keys_no_query_sees_have_exactly_zero_signal(case, name, data):
 def test_the_projections_step_on_their_own_positions(case):
     """W_k's and W_v's executed gradients are the appended tensors' on the projected positions, exactly, the slot's gradient
     is not zero, and the engine's kernels are on the projected positions (the source extent, not the keys)."""
-    passes = _passes(case, None, TEST_SEEDS)
+    moments = _moments(case, None, TEST_SEEDS)
     for name, label in (("W_k", "k"), ("W_v", "v")):
-        signals, appended = passes[name], passes[f"{label}_appended"]
-        n = signals.shape[2]
-        assert appended.shape[2] == n + 1 and np.array_equal(appended[:, :, :n], signals)
-        assert np.abs(appended[:, :, n]).sum() > 0
+        n, aligned, nonzero = moments[f"{label}_positions"]
+        assert aligned
+        assert nonzero
         delta = _delta(case, None, name)
         assert delta.positions == n and delta.uses.within.shape == delta.loss_kernel.within.shape == (n, n)
 
@@ -615,15 +628,17 @@ def _joined(nulls):
     return max(budgets), [c for cs in comparisons for c in cs]
 
 
-def _patched(patch, compute):
-    """``compute()`` with the engine ``patch`` (module, attribute, value) applied and predictions uncached."""
+@cache
+def _patched_prediction(case, data, patch):
+    """Share the read-only prediction for an explicit mutant, computed outside the shipped prediction cache."""
     with pytest.MonkeyPatch.context() as monkeypatch:
         monkeypatch.setattr(*patch)
         _fresh_predictions(monkeypatch)
-        return compute()
+        return _predict_case(case, data)
 
 
 SLOT_PATCH = (contract, "_score_classes", lambda *args: None)     # the zero slot read as a Gaussian key
+CENTRING_PATCH = (softmax, "_SANDWICH", softmax._SANDWICH[:1])    # omit the score rows' key centring
 
 
 def _kernel_null(case, name, law, mutant, seeds):
@@ -652,7 +667,7 @@ def _coherence_null(case, law, mutant, seeds):
         identity = (np.eye(n), 0.0)
         predicted = _coherence_formula(n)(*identity, *(identity if _mixed(name) else ()))
     elif mutant == "gaussian_slot":
-        predicted = _patched(SLOT_PATCH, lambda: _law(case, data, name).coherence.shared)
+        predicted = _patched_prediction(case, data, SLOT_PATCH).params[(name, 0)].law.coherence.shared
     else:
         predicted = _law(case, data, name, MASK_CASES[case]).coherence.shared
     return (_coherence_excess(predicted, case, name, data, seeds),
@@ -660,14 +675,14 @@ def _coherence_null(case, law, mutant, seeds):
 
 
 def _slot_null(case, target, seeds):
-    mutant = _patched(SLOT_PATCH, lambda: _engine_rms(case, target))
+    mutant = _prediction_rms(_patched_prediction(case, None, SLOT_PATCH), target)
     return _rms_null_of(case, target, _engine_rms(case, target), mutant, seeds)
 
 
 def _centring_null(case, name, seeds):
-    def predicted():
-        return [getattr(_delta(case, data, name), field) for field, data in LAWS], _engine_rms(case, name)
-    kernels, rms = _patched((softmax, "_SANDWICH", softmax._SANDWICH[:1]), predicted)
+    kernels = [getattr(_patched_prediction(case, data, CENTRING_PATCH).params[(name, 0)].law.delta, field)
+               for field, data in LAWS]
+    rms = _prediction_rms(_patched_prediction(case, None, CENTRING_PATCH), name)
     return _joined([*(_kernels_null(getattr(_delta(case, data, name), field), mutant, case, name, field, data, seeds)
                       for (field, data), mutant in zip(LAWS, kernels, strict=True)),
                     _rms_null_of(case, name, _engine_rms(case, name), rms, seeds)])

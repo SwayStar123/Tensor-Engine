@@ -1011,6 +1011,24 @@ def test_router_effective_positions_matches_measured_sign_coherence(experts, top
 COHERENCE_CASES = tuple((branch, uniform) for branch in ("value", "score") for uniform in (False, True))
 
 
+def _coherence_terms(logits, pre, cotangent, top, branches, uniform):
+    """Selected summands and their squares for both gates through one routed pass."""
+    gates = {branch: torch.ones_like(pre, requires_grad=True) for branch in branches}
+    bias = None
+    if uniform:     # equal weights, with selection imposed through the bias
+        bias = torch.zeros_like(logits).scatter_(-1, logits.topk(top, dim=-1).indices, 1.0)
+        logits = torch.ones_like(logits)
+    scores = torch.sigmoid(gates["score"] * logits if "score" in gates else logits)
+    values = torch.nn.functional.silu(gates["value"] * pre if "value" in gates else pre).unsqueeze(-1)
+    gradients = torch.autograd.grad(route(scores, values, top, normalize=True, bias=bias),
+                                    tuple(gates.values()), cotangent)
+    terms = {}
+    for branch, o in zip(gates, gradients):
+        selected = o != 0
+        terms[branch] = (o * o.sum(1, keepdim=True).sign())[selected], o[selected].square()
+    return terms
+
+
 @cache
 def _inverse_coherences(experts, top, positions, seed, cases=COHERENCE_CASES, trials=1600, chunk=100, d=64):
     """{(branch, uniform): (1 / kappa^2, its standard error over chunk replicates)} for one member's sign update in the
@@ -1018,8 +1036,10 @@ def _inverse_coherences(experts, top, positions, seed, cases=COHERENCE_CASES, tr
     members, values silu(x U). ``branch`` "value": a scalar per (position, member) gating the value's pre-activation;
     "score": one gating the router logit. kappa = E[o sign(sum_p o_p)] / rms(o) over the selected (position, member)
     summands o; ``uniform`` keeps the selection but replaces the weights by 1/k (the exact-law case). Every case reads
-    the same draws, which a seed fixes."""
+    the same draws, which a seed fixes. The gates share a routed pass per weighting and execution batch, then all
+    selected terms of the original chunk are pooled into its estimate."""
     estimates = {case: [] for case in cases}
+    batch = max(1, 2**21 // (positions * experts))    # cap the size of the dense gates used by autograd
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(seed)
         for _ in range(trials // chunk):
@@ -1028,19 +1048,16 @@ def _inverse_coherences(experts, top, positions, seed, cases=COHERENCE_CASES, tr
             up = torch.randn(chunk, d, experts, dtype=torch.float64) / math.sqrt(d)
             cotangent = torch.randn(chunk, positions, 1, dtype=torch.float64)    # centred given the position's input
             drawn_logits, pre = x @ router, x @ up
-            for branch, uniform in cases:
-                theta = torch.ones(chunk, positions, experts, dtype=torch.float64, requires_grad=True)
-                logits, bias = drawn_logits, None
-                if uniform:     # equal scores (weights 1/k), the same selection imposed through the bias
-                    bias = torch.zeros_like(logits).scatter_(-1, logits.topk(top, dim=-1).indices, 1.0)
-                    logits = torch.ones_like(logits)
-                scores = torch.sigmoid(theta * logits if branch == "score" else logits)
-                values = torch.nn.functional.silu(theta * pre if branch == "value" else pre).unsqueeze(-1)
-                route(scores, values, top, normalize=True, bias=bias).backward(cotangent)
-                o = theta.grad
-                selected = o != 0
-                coherence = (o * o.sum(1, keepdim=True).sign())[selected].mean() / o[selected].square().mean().sqrt()
-                estimates[branch, uniform].append(1 / coherence.item() ** 2)
+            del x, router, up
+            for uniform in dict.fromkeys(uniform for _, uniform in cases):
+                branches = [branch for branch, u in cases if u == uniform]
+                terms = [_coherence_terms(logits, v, g, top, branches, uniform)
+                         for logits, v, g in zip(drawn_logits.split(batch), pre.split(batch), cotangent.split(batch))]
+                for branch in branches:
+                    signed, squares = zip(*(part[branch] for part in terms))
+                    coherence = torch.cat(signed).mean() / torch.cat(squares).mean().sqrt()
+                    estimates[branch, uniform].append(1 / coherence.item() ** 2)
+            del drawn_logits, pre
     return {case: (torch.tensor(values).mean().item(), torch.tensor(values).std().item() / math.sqrt(len(values)))
             for case, values in estimates.items()}
 
@@ -2562,18 +2579,21 @@ def test_granularity_conformance_scores_frozen():
                       ratios, data)
 
 
-def _route_calls(patch) -> list:
-    """Patch `torch_ops.route` to record each call's (scores, values, k, normalize, scale, output): the inputs in
-    float64, the output as executed."""
-    calls, executed = [], torch_ops.route
+def _watch_routes(patch, observe):
+    """Pass each executed unbiased route call and its output to ``observe``."""
+    executed = torch_ops.route
 
     def recorded(scores, values, k, normalize=True, scale=1.0, **kwargs):
         assert kwargs.get("bias") is None and kwargs.get("index") is None      # the unbiased top-k draw
         out = executed(scores, values, k, normalize, scale, **kwargs)
-        calls.append((scores.detach().double(), values.detach().double(), k, normalize, scale, out.detach()))
+        observe((scores, values, k, normalize, scale, out))
         return out
     patch.setattr(torch_ops, "route", recorded)
-    return calls
+
+
+def _route_snapshot(call):
+    scores, values, k, normalize, scale, out = call
+    return scores.detach().double(), values.detach().double(), k, normalize, scale, out.detach()
 
 
 def _held_weights(call, selecting):
@@ -2591,8 +2611,9 @@ def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monke
     the selected members, read off the scores and values the shipped route op receives around `measure`'s first step.
     The second slopes are the statistic's null at the same operating point: each term's sign drawn at random (per
     position and member), which makes the terms uncorrelated with mean zero and keeps their sizes."""
+    calls = []
     with monkeypatch.context() as patch:
-        calls = _route_calls(patch)
+        _watch_routes(patch, lambda call: calls.append(_route_snapshot(call)))
         d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
                              assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
     assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
@@ -2706,16 +2727,21 @@ def _routed_terms(monkeypatch, router_lr: float, ratios, seeds: int, step: int):
     def scaled(*args, **kwargs):
         return [{**g, "lr": g["lr"] * router_lr} if g["name"].startswith("W_router") else g
                 for g in grouped(*args, **kwargs)]
-    with monkeypatch.context() as patch:
-        patch.setattr(validate, "param_groups", scaled)
-        calls = _route_calls(patch)
-        d, _, _, _ = measure(moe_block("sqrt_softplus", shared_act=None), ADAM, "granularity", ratios, MOE_BASE, {},
-                             seeds=seeds, step=step, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"],
-                             assumptions=Assumptions(gradient_scale="training"))
-    assert len(calls) == (step + 1) * len(ratios) * seeds      # per seed: the preceding steps, then before and after
+
     rms = {name: np.empty((len(ratios), seeds)) for name in ("routed", "weights", "members")}
-    for i in range(len(ratios) * seeds):
-        before, after = calls[(step + 1) * i + step - 1], calls[(step + 1) * i + step]
+    calls, before = 0, None
+
+    def observe(call):
+        nonlocal calls, before
+        i, position = divmod(calls, step + 1)
+        calls += 1
+        if i >= len(ratios) * seeds:
+            return
+        if position == step - 1:
+            before = _route_snapshot(call)
+        if position != step:
+            return
+        after = _route_snapshot(call)
         (w0, v0), (w1, v1) = _held_weights(before, before), _held_weights(after, before)
         out0, out1 = ((w.unsqueeze(-1) * v).sum(-2) for w, v in ((w0, v0), (w1, v1)))
         for out, executed in ((out0, before[-1]), (out1, after[-1])):
@@ -2724,6 +2750,15 @@ def _routed_terms(monkeypatch, router_lr: float, ratios, seeds: int, step: int):
                  "members": (w0.unsqueeze(-1) * (v1 - v0)).sum(-2)}
         for name, term in terms.items():
             rms[name].flat[i] = term.pow(2).mean().sqrt().item()
+        before = None
+
+    with monkeypatch.context() as patch:
+        patch.setattr(validate, "param_groups", scaled)
+        _watch_routes(patch, observe)
+        d, _, _, _ = measure(moe_block("sqrt_softplus", shared_act=None), ADAM, "granularity", ratios, MOE_BASE, {},
+                             seeds=seeds, step=step, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"],
+                             assumptions=Assumptions(gradient_scale="training"))
+    assert calls == (step + 1) * len(ratios) * seeds      # per seed: the preceding steps, then before and after
     return d, rms
 
 
@@ -2891,7 +2926,7 @@ def test_routed_weights_change_along_width_and_granularity(normalize):
     ratios = (1, 2, 4)
     d, data, checks = _router_only_measured(ADAM, normalize, seeds=12)
     routed = checks["delta", "routed"]
-    training = derive_for(_router_only(normalize), ADAM)
+    training = _router_only_training(ADAM, normalize)
     aligned = _row(_router_only(normalize), training, "t", ratios, data, ("delta", "routed"))
     assert _holds(routed, d, "t", ratios, data), routed
     assert (aligned.engine != routed.engine) == normalize, aligned
@@ -2906,9 +2941,16 @@ def _router_only(normalize: bool) -> Graph:
     return graph.along({"width": Fraction(1), "granularity": Fraction(1)}, axis="t")
 
 
-def _router_only_measured(optimizer, normalize: bool, seeds: int, base=MOE_BASE, batch=2, seq=16):
+@cache
+def _router_only_measured(optimizer, normalize: bool, seeds: int, base_sizes=tuple(MOE_BASE.items()), batch=2, seq=16):
     """`_router_only` measured at the init reading."""
-    return _measured(_router_only(normalize), optimizer, "t", (1, 2, 4), base, seeds=seeds, batch=batch, seq=seq)
+    return _measured(_router_only(normalize), optimizer, "t", (1, 2, 4), dict(base_sizes),
+                     seeds=seeds, batch=batch, seq=seq)
+
+
+@cache
+def _router_only_training(optimizer, normalize: bool):
+    return derive_for(_router_only(normalize), optimizer)
 
 
 def _rise(derivation, axis: str, base: dict, uses: int, ratios=(1, 2, 4), without=()) -> float:
@@ -2959,12 +3001,12 @@ def test_routed_change_conforms_past_its_finite_size_factors(optimizer, seeds):
     finite-size rise above (`_rising`) under all three, and the training reading's aligned routed change fails.
     ``seeds``: the fewest whose standard error separates the errors from TOL (SGD's step is the noisiest). The
     derivation reads the centering for normalised weights only. Muon at more positions per step: the next test."""
-    d, data, checks = _router_only_measured(optimizer, True, seeds=seeds, base=PAST_FACTORS_BASE, batch=1, seq=4)
+    d, data, checks = _router_only_measured(optimizer, True, seeds=seeds, base_sizes=tuple(PAST_FACTORS_BASE.items()),
+                                           batch=1, seq=4)
     rise = _rise(d, "t", PAST_FACTORS_BASE, 4)
     for key in (("delta", "routed"), ("delta", "scores")):
         assert _rising(checks[key], rise, seeds), (checks[key], rise)
-    aligned = _row(_router_only(True), derive_for(_router_only(True), optimizer), "t", (1, 2, 4), data,
-                   ("delta", "routed"))
+    aligned = _row(_router_only(True), _router_only_training(optimizer, True), "t", (1, 2, 4), data, ("delta", "routed"))
     assert not _rising(aligned, rise, seeds), aligned
     stated = {normalize: {r.stated for r in derive_for(_router_only(normalize), optimizer, INIT).rises}
               for normalize in (True, False)}
@@ -2977,8 +3019,8 @@ def test_muon_router_change_exceeds_its_rises(normalize):
     """Open (P0.10.2): Muon still exceeds its rises with or without normalisation. N/k is constant along this ray."""
     seeds, ratios = 32, (1, 2, 4)
     for optimizer, fires in ((MUON, True), (ADAM, False)):
-        d, _, checks = _router_only_measured(optimizer, normalize, seeds=seeds, base=PAST_FACTORS_BASE, batch=1,
-                                             seq=16)
+        d, _, checks = _router_only_measured(optimizer, normalize, seeds=seeds,
+                                             base_sizes=tuple(PAST_FACTORS_BASE.items()), batch=1, seq=16)
         routed = checks["delta", "routed"]
         excess = routed.error > _rise(d, "t", PAST_FACTORS_BASE, 16) + _band(routed, seeds, ratios)
         assert excess == fires, (optimizer, routed)
@@ -3118,15 +3160,15 @@ def test_refused_rescaled_members_count_failed_and_unchecked_in_the_reach_tool()
     """`test_routed_members_stepped_by_the_whole_step_are_refused`'s rescaled members: recorded `rescaled routed
     update` FAILED, which the reach tool counts once more unchecked than the same derivation without that record."""
     from dataclasses import replace
-    from tensor_engine.assumptions import RESCALED_ROUTED_UPDATE, Decision
+    from tensor_engine.assumptions import RESCALED_ROUTED_UPDATE
     from tools import assumption_reach as reach
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     graph.freeze("embed", "ln", "W_router", "W_shared_up", "W_shared_down")
     optimizer = _rescaled_sign()
     d = derive_for(graph.along({"experts": Fraction(1)}, axis="t"), optimizer, INIT)
     rules_list = [parameterize(d, optimizer)]
-    (failed,) = [o for o in d.decided if o.outcome is Decision.FAILED]
-    assert failed.name == RESCALED_ROUTED_UPDATE.name and RESCALED_ROUTED_UPDATE not in d.stated
+    (failed,) = [o for o in d.decided if o.name == RESCALED_ROUTED_UPDATE.name]
+    assert failed.outcome is Decision.FAILED and RESCALED_ROUTED_UPDATE not in d.stated
     counted = reach.counts(reach.assess(d, rules_list, "grid:routed", {}))
     without = reach.counts(reach.assess(replace(d, decided=tuple(o for o in d.decided if o is not failed)),
                                         rules_list, "grid:routed", {}))
@@ -3210,19 +3252,19 @@ def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
         _fixed_k_growing_experts(RANK_ONE_STEPS[step])
 
 
-def test_auto_muon_refuses_the_unsplit_router_at_16_fixed_positions():
+def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions():
     """A growing expert count with 16 fixed positions per step: the router reads a fixed rank above one, a flat Muon
-    update, and its unsplit update has no derived coefficients (master read it "one", aligned, and derived them)."""
+    update (master read it "one", aligned) whose use carries the selection, so its update is read on the selected
+    rows (`POLAR_ROUTER_ROWS`, #336), not refused as unsplit."""
     from tensor_engine.assumptions import UNSPLIT_ROUTER_UPDATE
     from tensor_engine.validate import at_measurement
 
     graph = at_measurement(_growing_experts_router(), {**MOE_BASE, "experts": 16}, {}, batch=1, seq=16)
     optimizer = MUON.with_settings(rank="auto")
     d = derive_for(graph, optimizer, INIT)
-    assert [o.outcome for o in d.decided if o.name == UNSPLIT_ROUTER_UPDATE.name] == [Decision.FAILED]
-    assert UNSPLIT_ROUTER_UPDATE not in d.stated
-    assert [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
-        ("W_router",)]
+    assert POLAR_ROUTER_ROWS in d.stated
+    assert not any(o.name == UNSPLIT_ROUTER_UPDATE.name for o in d.decided)
+    assert not any(isinstance(i, NotDerived) and "upstream of its scores" in i for i in d.issues)
     r = d.params["W_router"]
     reading = optimizer.rank_reading(r.param, r.geometry)
     assert (reading.rank, reading.base) == (ExactRank(ONE), 16)

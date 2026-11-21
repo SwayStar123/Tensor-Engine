@@ -1055,6 +1055,13 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('backward', 'in0: factor+g+gain+grown'), ('delta', 'dx0+factor+gain+grown'),
         ('delta', 'dx0+factor+gain+sigma'), ('delta', 'emit local: dx0+factor+gain+sigma'),
         ('delta', 'emit prop: dx0+factor+gain+sigma'), ('delta', 'emit prop_grown: dx0+factor+gain+grown'))},
+    # a flat update on a routed output read on its selected members (`linear._forward_gains`)
+    **{('linear', direction, 'selected_rms', 0, role):
+       ("upper_only: selected_rms bounds the selected rows' RMS by sqrt(N / k) times the whole update's, equal only if "
+        "the update vanishes off those rows, which polar router rows states and nothing derives")
+       for direction, role in (('forward', 'factor+gain+grown+x0'), ('delta', 'dx0+factor+gain+grown'),
+                               ('delta', 'factor+gain+mu+x0'), ('delta', 'emit prop_grown: dx0+factor+gain+grown'),
+                               ('delta', 'emit shared: dx0+factor+gain+grown'))},
     ('linear', 'forward', 'linear_zero_init_grown', 0, 'factor+gain+grown+x0'):
         'upper_only: ' + _LINEAR_GROWN + _GROWN,
     ('linear', 'forward', 'sign_update_coherence', 0, 'factor+gain+grown+x0'):
@@ -1356,8 +1363,10 @@ LINEAR_EMITTED = {
     "emit prop: dx0+factor+gain+sigma": (("linear_init_forward", 0), ("propagation_split", 0),
                                          ("propagation_split", 1)),
 }
+# a broadcast stack's shared emission (its stacked rows, `grouped.PROPAGATION_FAN_OUT`) returns both PROPAGATION_SPLIT terms
 GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sign_update_coherence", 1),),
-                   "emit local: factor+gain+mu+x0": (("sign_update_coherence", 1),)}
+                   "emit local: factor+gain+mu+x0": (("sign_update_coherence", 1),),
+                   "emit shared: dx0+factor+gain+sigma": (("propagation_split", 0), ("propagation_split", 1))}
 ATTAINS.update({("linear", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
                 for role, terms in LINEAR_EMITTED.items() for c, i in terms})
 

@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from experiments.frontier_transfer import write_report
+from experiments.frontier_transfer import main, write_report
 
 
 @pytest.mark.parametrize(
@@ -12,8 +12,8 @@ from experiments.frontier_transfer import write_report
     [
         (["--steps", "0"], "--steps must be positive"),
         (["--batch", "0"], "--batch must be positive"),
-        (["--seeds", "0"], "--seeds must be 3"),
-        (["--seeds", "2"], "--seeds must be 3"),
+        (["--seeds", "0"], "--seeds must be 3 seeds, 0,1,2, for the preregistered three-seed report"),
+        (["--seeds", "2"], "--seeds must be 3 seeds, 0,1,2, for the preregistered three-seed report"),
         (["--width", "0"], "--width must be positive"),
         (["--depth", "-1"], "--depth must be positive"),
         (["--experts", "0"], "--experts must be positive"),
@@ -23,18 +23,27 @@ from experiments.frontier_transfer import write_report
         (["--lrs=-8,nan"], "--lrs must contain only finite exponents"),
         (["--lrs=-8,inf"], "--lrs must contain only finite exponents"),
         (["--lrs=-8,-8"], "--lrs must not contain duplicate exponents"),
-        (["--model", "unknown"], "invalid choice: 'unknown'"),
+        (["--model", "unknown"], "argument --model: invalid choice: 'unknown'"),
     ],
 )
-def test_cli_rejects_invalid_sweep_before_writing(tmp_path, arguments, message):
+def test_cli_rejects_invalid_sweep_before_writing(tmp_path, arguments, message, monkeypatch, capsys):
     out = tmp_path / "frontier.jsonl"
-    command = [sys.executable, "-m", "experiments.frontier_transfer", "--arm", "engine",
-               "--out", str(out), *arguments]
-
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
-
-    assert completed.returncode == 2
-    assert message in completed.stderr
+    options = ["--arm", "engine", "--out", str(out), *arguments]
+    if arguments == ["--steps", "0"]:
+        command = [sys.executable, "-m", "experiments.frontier_transfer", *options]
+        completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
+        assert completed.returncode == 2
+        stderr = completed.stderr
+    else:
+        monkeypatch.setattr(sys, "argv", ["frontier_transfer.py", *options])
+        with pytest.raises(SystemExit) as exited:
+            main()
+        assert exited.value.code == 2
+        stderr = capsys.readouterr().err
+    diagnostic = stderr.splitlines()[-1].partition(": error: ")[2]
+    if arguments[0] == "--model":
+        diagnostic = diagnostic.partition(" (choose from ")[0]
+    assert diagnostic == message
     assert not out.exists()
 
 

@@ -36,8 +36,10 @@ def swept(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def swept_full(tmp_path_factory):
+def swept_full(tmp_path_factory, swept):
     out = tmp_path_factory.mktemp("arch_full")
+    _, records, _ = swept
+    run.append_lines(out / run.SEEDS_FILE, records)
     return out, *sweep(out, FULL_SEEDS, (ADAM,), ("width",))
 
 

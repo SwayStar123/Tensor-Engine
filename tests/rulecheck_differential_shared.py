@@ -70,7 +70,7 @@ from tensor_engine.update_norms import Balanced, UnitRMS
 from tensor_engine.graph import AVERAGED, SUMMED, Dim, Op, Param, Reduction, Tensor, _TensorSource, along_scale, total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tensor_engine.model_zoo import models as M
-from tests import disk_cache
+from tests import cached, disk_cache
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
 from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
@@ -1423,6 +1423,9 @@ def _exact_rank_unit(queries: dict) -> None:
         for channel in ("shared", "local"):
             queries.update(_direct_query(graph, "linear", "delta", [Mono.of(width=Fraction(-1, 4))], dxs=[None],
                                          p=scales, assumptions=a, channel=channel))
+    # its zero-init forward at a grown part, flat: the selected rows' gains (`linear._forward_gains`, #336)
+    queries.update(_direct_query(graph, "linear", "forward", [Mono.of(width=Fraction(-1, 4))],
+                                 p=rules.ParamScales(None, None, Mono()), assumptions=Assumptions(update_alignment="flat")))
 
 
 def _frontier_mix_unit(queries: dict) -> None:
@@ -2002,6 +2005,15 @@ class _EmitShifted:
         return getattr(self._ctx, name)
 
 
+@cached.cache
+def _kind_mutation_baseline(factory):
+    args = _final_evaluation(factory(), ADAM, Assumptions())
+    queries: dict = {}
+    _record(args, queries)
+    fields = tuple(f" kind={kind} " for kind, build in NEW_KIND_GRAPHS.items() if build is factory)
+    return args, tuple(q for q in queries if any(field in q for field in fields))
+
+
 @pytest.mark.parametrize(("kind", "direction"), [
     (kind, direction)
     for kind in NEW_KIND_GRAPHS
@@ -2012,11 +2024,8 @@ class _EmitShifted:
 @requires_lean
 def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkeypatch):
     """Every new rule direction is queried, and changing its result is detected by the Lean comparison."""
-    args = _final_evaluation(NEW_KIND_GRAPHS[kind](), ADAM, Assumptions())
-    queries: dict = {}
-    _record(args, queries)
-    selected = {q: answer for q, answer in queries.items()
-                if q.startswith(direction + " ") and f" kind={kind} " in q}
+    baseline, queries = _kind_mutation_baseline(NEW_KIND_GRAPHS[kind])
+    selected = [q for q in queries if q.startswith(direction + " ") and f" kind={kind} " in q]
     assert selected, (kind, direction)
     if direction == "delta":
         changes = [q.split(" dxs=", 1)[1].split(" ", 1)[0].split(";") for q in selected]
@@ -2042,7 +2051,7 @@ def test_comparison_sees_each_new_kind_direction_mutated(kind, direction, monkey
 
     monkeypatch.setattr(rules, direction, wrong)
     changed: dict = {}
-    _record(args, changed, only=(direction, kind))      # the queries compared (a mutated stream sweeps to its cap)
+    _record(cached.deepcopy(baseline), changed, only=(direction, kind))
     assert changed and all(q.startswith(direction + " ") and f" kind={kind} " in q for q in changed)
     assert _mismatches(changed)
 
@@ -2221,7 +2230,8 @@ def _partial_coherence_queries() -> dict:
 
 
 def _coherent_param_queries() -> dict:
-    """Each broadcast parameter's gradient over identical copies (`Assumptions.init_coherent`: their coherent sum)."""
+    """Each broadcast parameter use's gradient read coherent (`Assumptions.init_coherent`) along its copies
+    (`provenance.broadcast_axes`), or along its whole output where the parameter indexes every output axis."""
     graphs = {**GRAPHS, **NEW_KIND_GRAPHS}
     queries = {}
     for gname, name in (("frontier_mix_fixed_sums", "S_pre"), ("frontier_attnres", "read_attn0"),
@@ -2230,10 +2240,10 @@ def _coherent_param_queries() -> dict:
                         ("hdit", "skip")):
         graph = graphs[gname]()
         op = graph.tensors[name].producer
+        copies = [op.output.dims[k] for k in provenance.broadcast_axes(op)] or op.output.dims
         xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
-        queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name,
-                                     assumptions=Assumptions(init_coherent=(
-                                         (op.output, provenance.coherent_at_init(graph, every=True)[name]),))))
+        queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name, assumptions=Assumptions(
+            init_coherent=((op.output, tuple(d.name for d in copies)),))))
     return queries
 
 
@@ -3047,17 +3057,26 @@ def _attribute_calls():
     return _calls_of(_attribute_corpus_payloads()[1])
 
 
-@pytest.mark.slow
-@READS
-def test_attribute_discovery_query_paths_cover_corpus_assumptions():
-    queries = _attribute_summary()[0]
+@cached.cache
+def _attribute_corpus_evidence():
     scales, capped, channels = set(), False, set()
-    for args, _ in _attribute_calls():                      # `_call`'s positional assumptions and channel
-        assumptions = args[9]
+    states = {}
+    for args, _ in _attribute_calls():
+        op, assumptions = args[2], args[9]
         scales.add(assumptions.gradient_scale)
         capped |= bool(assumptions.update_ranks)
         if args[1] == "delta":
             channels.add(args[10])
+        if op.kind == "linear":
+            states.setdefault(id(op.output.source), set()).add("support_over" in op.attrs)
+    return scales, capped, channels, {False, True} in states.values()
+
+
+@pytest.mark.slow
+@READS
+def test_attribute_discovery_query_paths_cover_corpus_assumptions():
+    queries = _attribute_summary()[0]
+    scales, capped, channels, _ = _attribute_corpus_evidence()
     assert _attribute_corpus_payloads() is _attribute_corpus_payloads()
     again = _attribute_summary()[0]
     assert again == queries and again is not queries
@@ -3069,12 +3088,8 @@ def test_attribute_discovery_query_paths_cover_corpus_assumptions():
 @pytest.mark.slow
 @READS
 def test_attribute_corpus_preserves_mutated_query_owners():
-    states = {}
-    for args, _ in _attribute_calls():
-        op = args[2]
-        if op.kind == "linear":
-            states.setdefault(id(op.output.source), set()).add("support_over" in op.attrs)
-    assert {False, True} in states.values()
+    _, _, _, preserves_versions = _attribute_corpus_evidence()
+    assert preserves_versions
 
 
 def test_a_call_answers_what_expected_answer_does():
@@ -3205,9 +3220,11 @@ def _encoding_witness(key, args, owner, values, fields):
         owner.attrs.update(saved)
 
 
-def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
-    """A witness per (kind, attribute) the rules read. The calls stream through once: the first context of a key with
-    a witness is kept, the others are dropped, so no more than a chunk of calls is in memory."""
+def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None):
+    """A witness per (kind, attribute) the rules read, restricted to ``only`` in focused mutation tests.
+
+    Keep just the first witness per key as the calls stream through one chunk at a time.
+    """
     from tests.test_rulecheck import MODELLED_KINDS
 
     reads = {kind: set() for kind in MODELLED_KINDS}
@@ -3230,6 +3247,8 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False):
     with _attribute_accesses(active_reads):
         for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
             key = (args[2].kind, attr)
+            if only is not None and key != only:
+                continue
             reads[key[0]].add(attr)
             if key not in witnesses and (witness := _encoding_witness(key, args, owner, values, fields)):
                 witnesses[key] = witness
@@ -3342,13 +3361,21 @@ def test_every_attribute_read_is_owed_a_witness(monkeypatch, dependency):
     _assert_attribute_encoding(witnesses)
 
 
-@pytest.fixture
-def isolated_attribute_corpora(monkeypatch, rulecheck_corpus):
-    """The supplemental calls of the test, pinned: a private build that its patched rules cannot reach through the
-    cache. The corpus' calls stream from their payload, a fresh copy to every reader."""
+def _use_attribute_call(monkeypatch, args, *, reads=None, supplemental=((), ())):
+    """Feed the witness search the test's private calls."""
     module = importlib.import_module(__name__)
-    supplemental = _attribute_supplemental_calls()
+    record = (args, {} if reads is None else reads)
+    monkeypatch.setattr(module, "_attribute_calls", lambda: iter((record,)))
     monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: supplemental)
+
+
+def _focused_linear_args(scales, assumptions=Assumptions()):
+    """A dense linear forward call with unequal, growing fans."""
+    # The corpus path remains covered by test_every_attribute_read_is_owed_a_witness.
+    graph = Graph()
+    inp, out = graph.dim("in", width=4), graph.dim("out", width=2)
+    op = graph.linear(graph.input("x", inp, encoding="dense"), out, "W", zero_init=scales.sigma is None).producer
+    return ({"forward": rules.forward}, "forward", op, [Mono()], (), Mono(), scales, Mono(), None, assumptions, "shared")
 
 
 @pytest.mark.slow
@@ -3358,11 +3385,15 @@ def test_a_mutated_corpus_stream_leaves_later_streams_untouched():
     args, reads = next(stream)
     reads.setdefault(args[2], set()).add("cache_probe")
     del stream, args, reads                                 # one chunk alive at a time
-    assert all("cache_probe" not in attrs for _, owner_reads in _attribute_calls() for attrs in owner_reads.values())
+    reopened = itertools.islice(_attribute_calls(), 2 * CALLS_PER_CHUNK)
+    assert all("cache_probe" not in attrs for _, owner_reads in reopened for attrs in owner_reads.values())
 
 
 @pytest.mark.slow
-def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch, isolated_attribute_corpora):
+def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch):
+    op = next(op for op in random_query_depth_read_graph().ops if op.kind == "depth_read")
+    args = next(_attribute_rule_args({"forward": rules.forward}, op))
+    _use_attribute_call(monkeypatch, args)
     real = vocabulary.VARS["output_size"]
 
     def output_size(env):       # a vocabulary reader of another owner's attribute that the exporter does not encode
@@ -3371,8 +3402,8 @@ def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
         return real(env) + stack_start(env.op.inputs[0]).attrs.get("helper_stack_depth", Mono())
 
     monkeypatch.setitem(vocabulary.VARS, "output_size", output_size)
-    witnesses = _build_attribute_encoding_witnesses()
     key = ("depth_read", "helper_stack_depth")
+    witnesses = _build_attribute_encoding_witnesses(only=key)
     assert key in witnesses
     args, owner, *_ = witnesses[key]
     assert owner is stack_start(args[2].inputs[0])
@@ -3569,19 +3600,30 @@ def test_serialization_caches_equal_fresh_formatting():
 
 
 @pytest.mark.slow
-@READS
 def test_attribute_witness_search_restores_owner_attributes(monkeypatch):
-    supplemental = _attribute_supplemental_calls()      # a fresh build per call: pin the one the search uses
-    monkeypatch.setattr(importlib.import_module(__name__), "_attribute_supplemental_calls", lambda: supplemental)
-    candidates, _ = supplemental
-    owners = {op: op.attrs.copy() for _, op in candidates}
-    _build_attribute_encoding_witnesses(trust_recorded_reads=True)
+    corpus_args = _focused_linear_args(rules.ParamScales(Mono(), None, None))
+    linear = corpus_args[2]
+    graph = random_query_depth_read_graph()
+    read = next(op for op in graph.ops if op.kind == "depth_read")
+    stack = stack_start(read.inputs[0])
+    supplemental_args = next(_attribute_rule_args({"backward": rules.backward}, read))
+    supplemental = (((graph, read), (graph, stack)), (supplemental_args,))
+    owners = {op: op.attrs.copy() for op in (linear, read, stack)}
+    reads = {}
+    _instrument_attribute_call(corpus_args, reads)
+    _use_attribute_call(monkeypatch, corpus_args, reads=reads, supplemental=supplemental)
+    witnesses = _build_attribute_encoding_witnesses(trust_recorded_reads=True)
+    for key, owner in ((("linear", "transpose"), linear), (("depth_read", "depth"), stack)):
+        assert witnesses[key][1] is owner and witnesses[key][2] != owners[owner]
     for owner, attrs in owners.items():
         assert owner.attrs == attrs
 
 
 @pytest.mark.slow
-def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, isolated_attribute_corpora):
+def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch):
+    assumptions = Assumptions(update_alignment="flat", update_ranks=(("W", Mono()),))
+    args = _focused_linear_args(rules.ParamScales(None, None, Mono()), assumptions)
+    _use_attribute_call(monkeypatch, args)
     real = rules.update_rank
 
     def rank(op, assumptions):
@@ -3591,8 +3633,8 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
         return cap
 
     monkeypatch.setattr(rules, "update_rank", rank)
-    witnesses = _build_attribute_encoding_witnesses()
     key = ("linear", "helper_finite_rank")
+    witnesses = _build_attribute_encoding_witnesses(only=key)
     assert key in witnesses
     args = witnesses[key][0]
     assert args[2].param.name in dict(args[9].update_ranks)
@@ -3601,7 +3643,9 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch, 
 
 
 @pytest.mark.slow
-def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, isolated_attribute_corpora):
+def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch):
+    args = _focused_linear_args(rules.ParamScales(None, None, Mono()), Assumptions(gradient_scale="init"))
+    _use_attribute_call(monkeypatch, args)
     real = rules.param_structure
 
     def structure(op, assumptions):
@@ -3611,8 +3655,8 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch, is
         return real(op, assumptions)
 
     monkeypatch.setattr(rules, "param_structure", structure)
-    witnesses = _build_attribute_encoding_witnesses()
     key = ("linear", "helper_init_structure")
+    witnesses = _build_attribute_encoding_witnesses(only=key)
     assert key in witnesses
     assert witnesses[key][0][9].gradient_scale == "init"
     with pytest.raises(AssertionError, match="helper_init_structure"):
@@ -3624,7 +3668,9 @@ def helper_only_attribute_read_test(*accesses):
     `--dist loadfile` runs them apart."""
     @pytest.mark.slow
     @pytest.mark.parametrize("access", accesses)
-    def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access, isolated_attribute_corpora):
+    def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access):
+        args = _focused_linear_args(rules.ParamScales(Mono(), None, None))
+        _use_attribute_call(monkeypatch, args)
         real = vocabulary.VARS["param_fan_in"]
 
         def fan_in(env):
@@ -3641,12 +3687,13 @@ def helper_only_attribute_read_test(*accesses):
             return real(env) + extra
 
         monkeypatch.setitem(vocabulary.VARS, "param_fan_in", fan_in)
+        key = ("linear", "helper_only")
         if access == "contains":
-            with pytest.raises(AssertionError, match="helper_only"):
-                _build_attribute_encoding_witnesses()
+            with pytest.raises(AssertionError, match="No differing Python answers for attributes: .*helper_only"):
+                _build_attribute_encoding_witnesses(only=key)
         else:
-            witnesses = _build_attribute_encoding_witnesses()
-            assert ("linear", "helper_only") in witnesses
+            witnesses = _build_attribute_encoding_witnesses(only=key)
+            assert key in witnesses
             with pytest.raises(AssertionError, match="helper_only"):
                 _assert_attribute_encoding(witnesses)
 
@@ -3676,11 +3723,14 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
     _assert_attribute_encoding(witnesses)
     real = _op_fields
     module = importlib.import_module(__name__)
+    # Emptying _op_fields for every op suppresses every witness field, so one key detects it.
+    key = next(iter(witnesses))
     monkeypatch.setattr(module, "_op_fields", lambda op: {})
     with pytest.raises((AssertionError, KeyError)):
-        _assert_attribute_encoding(witnesses)
+        _assert_attribute_encoding({key: witnesses[key]})
     monkeypatch.setattr(module, "_op_fields", real)
-    for key, (*_, field, _) in witnesses.items():
+    for key, witness in witnesses.items():
+        *_, field, _ = witness
         def discard(op):
             result = real(op)
             if op.kind == key[0]:
@@ -3689,7 +3739,7 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
 
         monkeypatch.setattr(module, "_op_fields", discard)
         with pytest.raises((AssertionError, KeyError)):
-            _assert_attribute_encoding(witnesses)
+            _assert_attribute_encoding({key: witness})
         monkeypatch.setattr(module, "_op_fields", real)
 
 

@@ -1,7 +1,6 @@
 import Mathlib.Order.FixedPoints
 import Mathlib.Tactic.Linarith
 import TensorEngine.Generated.Fixpoint
-import TensorEngine.Proofs.Fixpoint.Defs
 
 namespace TensorEngine
 

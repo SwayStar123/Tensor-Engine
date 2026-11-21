@@ -33,10 +33,12 @@ def _key(*, side, fan_in, fan_out, tail, paths=("",)):
             "group:const", *(f"{STREAM}{tail}:{path}" for path in paths))
 
 
+@shared.reading("deepseek_v41", "adam")
 def test_deepseek_v41_rules_export_the_exposure_the_clocks_use(replica_tier):
     derivation = rules("deepseek_v41", "adam", replica_tier)[0]
     training = TrainingScale(Mono.of(tokens="-1/2"),      # each parameter's family at its own tokens D E
-                             axis_ranges=(("batch", 1, 1), ("tokens", 1, 1), ("experts", 1, 4)), mean_noise_ratio=0.5)
+                             axis_ranges=(("batch", 1, 1), ("tokens", 1, 1), ("experts", 1, 4)), mean_noise_ratio=0.5,
+                             duration_exponent=Fraction(-1, 2))      # the matched horizon (asserted, `sde`)
     plain = parameterize(derivation, ADAM)
     rendered = parameterize(derivation, ADAM, training=training)
     routed = Exposure(Mono.of(experts=-1), Fraction(1, 2))
@@ -51,6 +53,7 @@ def test_deepseek_v41_rules_export_the_exposure_the_clocks_use(replica_tier):
         assert rule.lr - plain[name].lr == unit.lr, name  # Adam lr ~ sqrt(B/D) is degree 0 under B,D -> B+e, D+e
 
 
+@shared.reading("deepseek_v41", "adam")
 def test_deepseek_v41_topk_changes_the_exported_exposure_constant(replica_tier):
     """At reference k = 1 (k = granularity) the renormalised top-1 gate is identically 1 wherever granularity stays at
     its reference: the routers' gradient vanishes on those rays only, no single power law, refused

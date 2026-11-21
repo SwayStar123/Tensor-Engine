@@ -2,8 +2,8 @@
 `DeltaRule.predict`).
 
 The erasing response R_T = sum_s P_{T:s+1} u_s (unit keys u, theta = beta ||k||^2, h = theta (2 - theta)) is read from
-the scan as S_T = theta R_T, with unit values and one query per basis vector. Monte-Carlo means are compared with the
-exact formula at |mean - exact| <= Z standard errors of the sample's own mean (fixed seeds); deterministic cases at
+the scan as S_T = theta R_T, with unit values and one query per basis vector, using read-only steps after the final write.
+Monte-Carlo means are compared with the exact formula at |mean - exact| <= Z standard errors (fixed seeds); deterministic cases at
 the float64 roundoff of the scan.
 """
 import math
@@ -29,21 +29,36 @@ def sphere(gen, *shape):
     return x / x.norm(dim=-1, keepdim=True)
 
 
-def response_sq(keys, theta, decay=None, values=None, scale=1.0):
-    """||R_T||^2 per draw of keys (B, T, n) (rows of norm ``scale``), values (B, T), decay None / (B, T) / (B, T, n)."""
+def _basis_reads(keys, basis, theta, decay=None, values=None, scale=1.0):
+    """Read the terminal scan state in every basis direction, with zero writes and unit decay after T."""
     B, T, n = keys.shape
-    k = keys.repeat_interleave(n, 0).unsqueeze(2) * scale
-    q = torch.zeros(B * n, T, 1, n, dtype=torch.float64)
-    q[:, -1, 0] = torch.eye(n, dtype=torch.float64).repeat(B, 1)
-    v = torch.ones(B * n, T, 1, 1, dtype=torch.float64) if values is None else values.repeat_interleave(n, 0)[
-        ..., None, None]
-    beta = torch.full((B * n, T, 1), theta / scale ** 2, dtype=torch.float64)
+    length = T + basis.shape[-2] - 1
+    q = keys.new_zeros((B, length, 1, n))
+    q[:, T - 1:, 0] = basis
+    k = torch.zeros_like(q)
+    k[:, :T, 0] = keys * scale
+    v = keys.new_ones((B, length, 1, 1))
+    if values is not None:
+        v[:, :T, 0, 0] = values
+    beta = keys.new_zeros((B, length, 1))
+    beta[:, :T, 0] = theta / scale ** 2
     a = None
     if decay is not None:
-        a = decay.repeat_interleave(n, 0)
-        a = a.unsqueeze(2)
-    out = delta_rule(q, k, v, a, beta, erase=True)[:, -1, 0, 0].reshape(B, n)
-    return ((out * scale / theta) ** 2).sum(-1)
+        a = decay.new_ones((B, length, 1, *decay.shape[2:]))
+        a[:, :T, 0] = decay
+    return delta_rule(q, k, v, a, beta, erase=True)[:, T - 1:, 0, 0]
+
+
+def response_sq(keys, theta, decay=None, values=None, scale=1.0):
+    """||R_T||^2 for unit keys (B, T, n) run at norm ``scale``, values (B, T), and scalar or per-channel decay."""
+    basis = torch.eye(keys.shape[-1], dtype=keys.dtype)
+    energies = []
+    for start in range(0, len(keys), 1000):
+        batch = slice(start, start + 1000)
+        out = _basis_reads(keys[batch], basis, theta, None if decay is None else decay[batch],
+                           None if values is None else values[batch], scale)
+        energies.append(((out * scale / theta) ** 2).sum(-1))
+    return torch.cat(energies)
 
 
 def within(sample, exact):
@@ -237,14 +252,11 @@ def span_energy(maps, theta, gen):
     """||R_T||^2 per draw for keys u_t = M z_t / |M z_t| (z_t ~ N(0, I_r) i.i.d., M (B, dk, r) fixed per draw), read
     by an orthonormal basis of M's columns, which holds R_T; and the lower bound sigma_min^2 / (r sigma_max^2) on the
     keys' second moment's smallest eigenvalue on that span."""
-    B, dk, r = maps.shape
+    B, _, r = maps.shape
     u = torch.einsum("bkr,btr->btk", maps, torch.randn(B, T_RANK, r, generator=gen, dtype=torch.float64))
-    u = (u / u.norm(dim=-1, keepdim=True)).repeat_interleave(r, 0).unsqueeze(2)
-    q = torch.zeros(B * r, T_RANK, 1, dk, dtype=torch.float64)
-    q[:, -1, 0] = torch.linalg.qr(maps)[0].transpose(1, 2).reshape(B * r, dk)
-    v = torch.ones(B * r, T_RANK, 1, 1, dtype=torch.float64)
-    beta = torch.full((B * r, T_RANK, 1), theta, dtype=torch.float64)
-    out = delta_rule(q, u, v, None, beta, erase=True)[:, -1, 0, 0].reshape(B, r)
+    u = u / u.norm(dim=-1, keepdim=True)
+    basis = torch.linalg.qr(maps)[0].transpose(1, 2)
+    out = _basis_reads(u, basis, theta)
     s = torch.linalg.svdvals(maps)
     return (out / theta).square().sum(-1), s[:, -1] ** 2 / (r * s[:, 0] ** 2)
 
