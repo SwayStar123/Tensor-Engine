@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.VardimEpsFree.Master
 import TensorEngine.Proofs.VardimEpsFree.Normalization
+import TensorEngine.Proofs.VardimReal.Identified
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -48,17 +49,35 @@ theorem normalizationSpec_local {α : ℕ → ℝ} (hv : 0 < α 2) (hs : 0 < α 
     ∃ L : ℝ, LocalFeedbackPLProgram normalizationSpec 5 α (min (α 2) (α 3) / 2) L 1 := by
   sorry
 
-/-- P71 Cor 14, TP III [A:366-379], tests both ε-free normalisations on a rectangular Gaussian program at any positive real ratios. -/
+private theorem normalizationSpec_frozen_meanSq (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c)
+    (k : Fin 5) (hk : (k : ℕ) = 3 ∨ (k : ℕ) = 4) :
+    (normalizationSpec.freeze (normalizationSpec.alpha ρ)).realLimit ρ (normalizationSpec.outputClass k)
+      (fun u : Fin 5 → ℝ => u k * u k) = 1 := by
+  sorry
+
+/-- P71 Cor 14 yields unit output mean squares after both ε-free normalisations in this rectangular program. -/
 theorem rmsNorm_layerNorm_real_ratios (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c)
     {n : ℕ → Bool → ℕ} {ν : ℕ → ℕ} (hν : Tendsto ν atTop atTop)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) :
     normalizationSpec.alpha ρ 2 = ρ true / ρ false ∧ normalizationSpec.alpha ρ 3 = ρ true / ρ false ∧
+      Programs.CvP (fun m => law normalizationSpec (n m))
+        (fun m W => empMoment normalizationSpec (n m) W 3 2) 1 ∧
+      Programs.CvP (fun m => law normalizationSpec (n m))
+        (fun m W => empMoment normalizationSpec (n m) W 4 2) 1 ∧
       FixedRatioFeedbackLimit normalizationSpec 5 ρ n := by
   obtain ⟨_, hv, hs⟩ := normalizationSpec_centres ρ hρ
   have hpos := div_pos (hρ true) (hρ false)
   obtain ⟨L, hL⟩ := normalizationSpec_local (α := normalizationSpec.alpha ρ)
     (by simpa only [hv] using hpos) (by simpa only [hs] using hpos)
-  exact ⟨hv, hs, local_feedback_master_real_ratios hL hρ hν hn⟩
+  have hmaster := local_feedback_master_real_ratios hL hρ hν hn
+  have hsq (k : Fin 5) (hk : (k : ℕ) = 3 ∨ (k : ℕ) = 4) :
+      Programs.CvP (fun m => law normalizationSpec (n m))
+        (fun m W => empMoment normalizationSpec (n m) W k 2) 1 := by
+    let j := Fin.castAdd 5 k
+    have havg := hmaster.average (normalizationSpec.outputClass k) _ (pseudoLipschitz_mul_coord j j)
+    refine (havg.congr (fun m W => stackedAverage_output_meanSq normalizationSpec (n m) W k)).congr_lim ?_
+    simpa only [j, stackedRow, Fin.append_left] using normalizationSpec_frozen_meanSq ρ hρ k hk
+  exact ⟨hv, hs, hsq 3 (Or.inl rfl), hsq 4 (Or.inr rfl), hmaster⟩
 
 #print axioms rmsNorm_layerNorm_real_ratios
 

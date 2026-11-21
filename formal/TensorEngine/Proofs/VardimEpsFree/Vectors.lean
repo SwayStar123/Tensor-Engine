@@ -1,0 +1,91 @@
+import TensorEngine.Proofs.VardimEpsFree.Projection
+import TensorEngine.Proofs.VardimPL.FrozenGap
+
+open MeasureTheory Filter Topology
+
+noncomputable section
+
+namespace TensorEngine.VardimReal
+
+open Programs
+
+variable {C : Type} [DecidableEq C] {T : ℕ}
+
+/-- Append the nonlinear inputs in this class to its masked matrix-output row. -/
+def stackedRow (S : Spec C) (c : C) (μ : ℕ → ℝ) (u : Fin T → ℝ) : Fin (T + T) → ℝ :=
+  Fin.append u fun k : Fin T => if S.inputClass k = c then (S.freeze μ).rowInput u k else 0
+
+/-- Each executed input uses the empirical scalar prefix shared by all rows. -/
+def stackedAverage (S : Spec C) (N : C → ℕ) (W : WIdx S N → ℝ) (c : C)
+    (ψ : (Fin (T + T) → ℝ) → ℝ) : ℝ :=
+  empiricalAverage S N (execute S N W T) c (fun u => ψ (stackedRow S c (outMoment S N W) u))
+
+theorem stackedAverage_output_meanSq (S : Spec C) (N : C → ℕ) (W : WIdx S N → ℝ) (k : Fin T) :
+    stackedAverage S N W (S.outputClass k) (fun u => u (Fin.castAdd T k) * u (Fin.castAdd T k)) =
+      empMoment S N W k 2 := by
+  unfold stackedAverage empiricalAverage empMoment
+  refine congrArg (fun a : ℝ => a / N (S.outputClass k)) (Finset.sum_congr rfl fun i _ => ?_)
+  simp only [stackedRow, Fin.append_left, history, if_pos rfl]
+  rw [sq_abs, pow_two, outVec_apply S W k.isLt i]
+
+theorem stackedRow_projectMoments (S : Spec C) (a β γ : ℕ → ℝ) (r : ℝ)
+    (h : ∀ b < T, projectMoment (a b) r (β b) = γ b) (c : C) (u : Fin T → ℝ) :
+    stackedRow (S.projectMoments a r) c β u = stackedRow S c γ u := by
+  have hprefix (k : Fin T) :
+      (fun b : Fin (k : ℕ) => projectMoment (a b) r (β b)) = fun b => γ b :=
+    funext fun b => h b (b.isLt.trans k.isLt)
+  unfold stackedRow
+  refine congrArg (Fin.append u) (funext fun k => ?_)
+  simp only [Spec.rowInput, Spec.freeze, Spec.projectMoments, Spec.inputClass, Spec.outputClass, hprefix k]
+
+variable [Fintype C] {S : Spec C} {L : ℝ} {p : ℕ}
+
+/-- Joint PL regularity is preserved when a PL test reads the input coordinates as well. -/
+private theorem stackedRow_test_pl (P : FeedbackPLProgram S T L p) (c : C)
+    {ψ : (Fin (T + T) → ℝ) → ℝ} {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ) :
+    ∃ (A : ℝ) (d : ℕ), 0 ≤ A ∧ Limits.PseudoLipschitz (fun v : Fin (T + T) → ℝ =>
+      ψ (stackedRow S c
+        (fun b => if hb : b < T then v (Fin.castAdd T ⟨b, hb⟩) else 0)
+        (fun j => v (Fin.natAdd T j)))) A d := by
+  sorry
+
+/-- P71 (1.3) for the joint PL extension used in the localization argument. -/
+theorem stackedAverage_cvp (P : FeedbackPLProgram S T L p) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
+    (c : C) {ψ : (Fin (T + T) → ℝ) → ℝ} {Lψ : ℝ} {pψ : ℕ} (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
+    (n : ℕ → C → ℕ) (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c))) :
+    CvP (fun m => law S (n m)) (fun m W => stackedAverage S (n m) W c ψ)
+      ((S.freeze (S.alpha ρ)).realLimit ρ c (fun u => ψ (stackedRow S c (S.alpha ρ) u))) := by
+  let α := S.alpha ρ
+  let f (μ u : Fin T → ℝ) := ψ (stackedRow S c (fun b => if hb : b < T then μ ⟨b, hb⟩ else 0) u)
+  obtain ⟨A, d, hA, hf⟩ := stackedRow_test_pl P c hψ
+  have hpl : Limits.PseudoLipschitz (fun v : Fin (T + T) → ℝ =>
+      f (fun b => v (Fin.castAdd T b)) (fun j => v (Fin.natAdd T j))) A d := hf
+  have hread (μ : ℕ → ℝ) (u : Fin T → ℝ) : f (fun b => μ b) u = ψ (stackedRow S c μ u) := by
+    have hprefix (k : Fin T) :
+        (fun b : Fin (k : ℕ) => if (b : ℕ) < T then μ b else 0) = fun b => μ b := by
+      funext b
+      rw [if_pos (b.isLt.trans k.isLt)]
+    unfold f
+    apply congrArg ψ
+    unfold stackedRow
+    refine congrArg (Fin.append u) (funext fun k => ?_)
+    simp only [Spec.rowInput, Spec.freeze, Fin.val_mk, dite_eq_ite, hprefix k]
+  let Y (N : C → ℕ) (W : WIdx S N → ℝ) :=
+    empiricalAverage S N (execute (S.freeze α) N W T) c (f (fun b => α b))
+  obtain ⟨hgap, hmom⟩ := executed_frozen_gap_tendsto P ρ hρ hn
+  have hd : CvP (fun m => law S (n m)) (fun m W => stackedAverage S (n m) W c ψ - Y (n m) W) 0 := by
+    have hz := rowGap_cvp P ρ hρ hn (j := T) le_rfl hgap hmom hpl c (q := 1) le_rfl
+    refine cvp_zero_of_le_on (G := fun _ => Set.univ) hz (by simp)
+      (Eventually.of_forall fun m W _ => ?_)
+    unfold stackedAverage Y empiricalAverage
+    simp only [rowGap, pow_one, hread]
+    exact abs_avg_sub_avg_le _ _
+  have hF : CvP (fun m => law S (n m)) (fun m W => Y (n m) W)
+      ((S.freeze α).realLimit ρ c (f (fun b => α b))) :=
+    (netsor_master_vardim_real_pl (S.freeze α) (P.freeze_pl α) c _
+      (pseudoLipschitz_freeze hpl hA (fun b => α b)) ρ hρ n hn).1
+  refine ((hd.add hF).congr fun m W => sub_add_cancel _ _).congr_lim ?_
+  rw [zero_add]
+  exact congrArg (fun g => (S.freeze α).realLimit ρ c g) (funext (hread α))
+
+end TensorEngine.VardimReal
