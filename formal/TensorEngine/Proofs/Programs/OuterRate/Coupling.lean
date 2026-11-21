@@ -2,6 +2,7 @@ import TensorEngine.Proofs.Programs.OuterRate.InputLaw
 import TensorEngine.Proofs.Programs.OuterRate.Shadow
 import TensorEngine.Proofs.Programs.OuterRate.Transfer
 import TensorEngine.Proofs.StableDegree.Moments.GVar
+import TensorEngine.Proofs.Programs.Rate.Stab
 
 open MeasureTheory
 
@@ -185,6 +186,139 @@ theorem executed_register_rate (hc : DriverCoupling μ γ) {k : ℕ} (hk : k ≤
   simpa only [Outer.reg_of_le P.order _ _ (le_refl k), ScalarProgram.executedRows,
     Outer.exRows, Outer.vstat] using hr
 
+private lemma traceDistance_sq_sum {n a : ℕ} (A B : Rows n a) :
+    traceDistance A B ^ 2 = ∑ j, Stab.ms (fun i => A i j - B i j) :=
+  Real.sq_sqrt (Finset.sum_nonneg fun _ _ => Stab.ms_nonneg _)
+
+/-- TP4b Lemma 4.8.2 and Proposition 4.3.14 bound the two new columns on the operator-norm event. -/
+private lemma executed_trace_step_lt {n k : ℕ} (hk : k < K) (v : CoupledInput M d K n) {t : ℝ}
+    (hW : Stab.OpNormLe (fun i j => blk v.1.1 (P.mat k) i j / Real.sqrt n) 8)
+    (hp : traceDistance (P.executedRows k n v.1) (P.ketPrefix hk.le v.2) < t)
+    (hs : traceDistance (P.shadowRows K (k + 1) n v.1) (P.ketPrefix hk v.2) < t)
+    (hr : Real.sqrt (Stab.ms fun i =>
+      Outer.reg P.order (P.kernel v.1.2)
+        (Outer.exG P.mat P.tr P.σ P.order (P.kernel v.1.2) n k v.1.1) k i -
+      Outer.vlim (P.ketRow K k) (P.order k)
+        (fun w => P.kernel 0 k (P.ketPrefix hk.le v.2 i) w)) < t) :
+    traceDistance (P.executedRows (k + 1) n v.1) (P.ketPrefix hk v.2) <
+      Real.sqrt (4 + 512 * P.σ k ^ 2) * t := by
+  classical
+  let ψ := P.kernel v.1.2
+  let F := Outer.frz P.mat P.tr P.σ P.order (P.kernel 0) K
+  let xe := Outer.xO P.order ψ P.σ
+  let φ := Outer.phiFz P.mat P.tr P.σ P.order (P.kernel 0) K
+  let xf := GenX.xM P.σ φ Outer.psi0
+  let X (a : ℕ) := Outer.exG P.mat P.tr P.σ P.order ψ n a v.1.1
+  let Y (a : ℕ) := Outer.frG P.mat P.tr P.σ P.order (P.kernel 0) K n a v.1.1
+  let Z (i : Fin n) := Outer.zRow P.mat P.tr P.σ K K F (v.2 i)
+  let pre (a : ℕ) (ha : a ≤ K) (i : Fin n) := fun j : Fin a => Z i (Fin.castLE ha j)
+  let R (a : ℕ) := Outer.reg P.order ψ (X a) a
+  let T (j : Fin K) (i : Fin n) := F j (pre j j.isLt.le i)
+  let l : Fin K := ⟨k, hk⟩
+  let g (j : Fin K) := Stab.ms fun i => X K i j - Z i j
+  let r (j : Fin K) := Stab.ms (R j - T j)
+  -- Every ket prefix restricts the same horizon-K Gaussian row.
+  have ket {a : ℕ} (ha : a ≤ K) (i : Fin n) :
+      P.ketPrefix ha v.2 i = Outer.rowF F a (pre a ha i) := by
+    exact congrArg (Outer.rowF F a) (funext fun j =>
+      (GenX.zG_stage P.mat P.tr P.σ (Outer.phiH F) Outer.psi0 (K := K) ha (v.2 i) j).symm)
+  -- Restriction identifies the old registers even though the two halves of the trace move apart.
+  have energy {a : ℕ} (ha : a ≤ K) :
+      traceDistance (P.executedRows a n v.1) (P.ketPrefix ha v.2) ^ 2 =
+        (∑ j : Fin a, g (Fin.castLE ha j)) + ∑ j : Fin a, r (Fin.castLE ha j) := by
+    rw [traceDistance_sq_sum, Fin.sum_univ_add]
+    refine congrArg₂ (fun x y : ℝ => x + y) ?_ ?_
+    · refine Finset.sum_congr rfl fun j _ => congrArg Stab.ms (funext fun i => ?_)
+      simp only [ScalarProgram.executedRows, Outer.exRows, Outer.row, ket, Outer.rowF, Fin.append_left]
+      exact congrArg (fun x => x - Z i (Fin.castLE ha j))
+        (congrFun (congrFun (Stab.gvars_restrict P.mat P.tr xe v.1.1 ha) i) j).symm
+    · refine Finset.sum_congr rfl fun j _ => congrArg Stab.ms (funext fun i => ?_)
+      simp only [ScalarProgram.executedRows, Outer.exRows, Outer.row, ket, Outer.rowF, Fin.append_right]
+      have hreg : Outer.reg P.order ψ (X a) j = R j :=
+        (Outer.reg_restrict (r := P.order) (ψ := ψ) (X a) j.isLt.le j le_rfl).symm.trans
+          (congrArg (fun G : Rows n j => Outer.reg P.order ψ G j)
+            (Stab.gvars_restrict P.mat P.tr xe v.1.1 j.isLt.le))
+      exact congrArg (fun x => x - T (Fin.castLE ha j) i) (congrFun hreg i)
+  have split : traceDistance (P.executedRows (k + 1) n v.1) (P.ketPrefix hk v.2) ^ 2 =
+      traceDistance (P.executedRows k n v.1) (P.ketPrefix hk.le v.2) ^ 2 + g l + r l := by
+    rw [energy hk, energy hk.le]
+    simp only [Fin.sum_univ_castSucc]
+    ring
+  -- The integrated target in the register hypothesis is exactly the new ket register.
+  have target (i : Fin n) : T l i = Outer.vlim (P.ketRow K k) (P.order k)
+      (fun w => P.kernel 0 k (P.ketPrefix hk.le v.2 i) w) := by
+    rw [ket hk.le i]
+    exact Outer.frz_eq P.order (P.kernel 0) K k (pre k hk.le i)
+  have rsmall : r l < t ^ 2 := by
+    have h : Real.sqrt (r l) < t := by
+      change Real.sqrt (Stab.ms fun i => R k i - T l i) < t
+      simpa only [target] using hr
+    calc
+      r l = Real.sqrt (r l) ^ 2 := (Real.sq_sqrt (Stab.ms_nonneg _)).symm
+      _ < t ^ 2 := (sq_lt_sq₀ (Real.sqrt_nonneg _) ((Real.sqrt_nonneg _).trans h.le)).2 h
+  let S (i : Fin n) := F k (Y k i)
+  let y (i : Fin n) := Y (k + 1) i (Fin.last k)
+  let z (i : Fin n) := Z i l
+  -- Each new shadow column costs at most the full squared shadow distance.
+  have shadowCol (j : Fin ((k + 1) + (k + 1))) :
+      Stab.ms (fun i => P.shadowRows K (k + 1) n v.1 i j - P.ketPrefix hk v.2 i j) < t ^ 2 := by
+    have h : traceDistance (P.shadowRows K (k + 1) n v.1) (P.ketPrefix hk v.2) ^ 2 < t ^ 2 :=
+      (sq_lt_sq₀ (Real.sqrt_nonneg _) ((Real.sqrt_nonneg _).trans hs.le)).2 hs
+    rw [traceDistance_sq_sum] at h
+    exact lt_of_le_of_lt (Finset.single_le_sum (fun c _ => Stab.ms_nonneg
+      (fun i => P.shadowRows K (k + 1) n v.1 i c - P.ketPrefix hk v.2 i c)) (Finset.mem_univ j)) h
+  have sy : Stab.ms (y - z) < t ^ 2 := by
+    simpa only [ScalarProgram.shadowRows, Outer.frRows, ket, Outer.rowF, Fin.append_left]
+      using shadowCol (Fin.castAdd (k + 1) (Fin.last k))
+  have restrictY (i : Fin n) : (fun j : Fin k => Y (k + 1) i (Fin.castLE (Nat.le_succ k) j)) = Y k i :=
+    congrFun (Stab.gvars_restrict P.mat P.tr xf v.1.1 (Nat.le_succ k)) i
+  have sr : Stab.ms (S - T l) < t ^ 2 := by
+    have h := shadowCol (Fin.natAdd (k + 1) (Fin.last k))
+    simp only [ScalarProgram.shadowRows, Outer.frRows, ket, Outer.rowF, Fin.append_right] at h
+    change Stab.ms (fun i => F k (fun j : Fin k => Y (k + 1) i (Fin.castLE (Nat.le_succ k) j)) - T l i) < _ at h
+    simpa only [restrictY] using h
+  have bridge (a b c : Fin n → ℝ) :
+      Stab.ms (a - c) ≤ 2 * Stab.ms (a - b) + 2 * Stab.ms (b - c) := by
+    simpa only [sub_add_sub_cancel] using Stab.ms_add_le (a - b) (b - c)
+  have regGap : Stab.ms (R k - S) ≤ 4 * t ^ 2 := by
+    have h := bridge (R k) (T l) S
+    rw [Stab.ms_sub_comm (T l) S] at h
+    change Stab.ms (R k - T l) < t ^ 2 at rsmall
+    linarith only [h, rsmall, sr]
+  -- Both programs multiply the scaled registers by the very same oriented block.
+  have frozenInput : GenX.xin xf (Y k) k = fun i => P.σ k * S i := by
+    funext i
+    simpa only [φ, Outer.phiFz, Outer.phiH, Outer.trunc, if_pos hk] using
+      GenX.xin_xM P.σ φ Outer.psi0 (Y k) le_rfl i
+  have act : Stab.ms ((fun i => X K i l) - y) ≤ 8 ^ 2 * (P.σ k ^ 2 * Stab.ms (R k - S)) := by
+    have h := Stab.ms_op_sub_le (P.tr k) (blk v.1.1 (P.mat k))
+      (GenX.xin xe (X k) k) (GenX.xin xf (Y k) k) hW
+    change Stab.ms (fun i => GenX.gvarsT P.mat P.tr xe n K v.1.1 i ⟨k, hk⟩ -
+      GenX.gvarsT P.mat P.tr xf n (k + 1) v.1.1 i ⟨k, Nat.lt_succ_self k⟩) ≤ _
+    simp only [Stab.gvars_col P.mat P.tr xe v.1.1 hk,
+      Stab.gvars_col P.mat P.tr xf v.1.1 (Nat.lt_succ_self k)]
+    refine h.trans_eq (congrArg (fun u : ℝ => 8 ^ 2 * u) ?_)
+    rw [Outer.xin_xO P.σ (X k) le_rfl, frozenInput]
+    exact Outer.ms_smul_sub (P.σ k) (R k) S
+  have actBound : Stab.ms ((fun i => X K i l) - y) ≤ 8 ^ 2 * (P.σ k ^ 2 * (4 * t ^ 2)) :=
+    act.trans (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left regGap (sq_nonneg _)) (by norm_num))
+  have gbound : g l ≤ 2 * Stab.ms ((fun i => X K i l) - y) + 2 * Stab.ms (y - z) :=
+    bridge _ y z
+  -- Add the prefix, register and matrix-output energies before taking the square root.
+  have psmall : traceDistance (P.executedRows k n v.1) (P.ketPrefix hk.le v.2) ^ 2 < t ^ 2 :=
+    (sq_lt_sq₀ (Real.sqrt_nonneg _) ((Real.sqrt_nonneg _).trans hp.le)).2 hp
+  have ht : 0 ≤ t := (Real.sqrt_nonneg _).trans hp.le
+  have out : traceDistance (P.executedRows (k + 1) n v.1) (P.ketPrefix hk v.2) ^ 2 <
+      (Real.sqrt (4 + 512 * P.σ k ^ 2) * t) ^ 2 := by
+    rw [split, mul_pow, Real.sq_sqrt (by positivity : 0 ≤ 4 + 512 * P.σ k ^ 2)]
+    calc
+      _ < t ^ 2 + (2 * Stab.ms ((fun i => X K i l) - y) + 2 * t ^ 2) + t ^ 2 := by
+        linarith only [psmall, gbound, sy, rsmall]
+      _ ≤ t ^ 2 + (2 * (8 ^ 2 * (P.σ k ^ 2 * (4 * t ^ 2))) + 2 * t ^ 2) + t ^ 2 := by
+        gcongr <;> exact actBound
+      _ = _ := by ring
+  exact (sq_lt_sq₀ (Real.sqrt_nonneg _) (mul_nonneg (Real.sqrt_nonneg _) ht)).1 out
+
 /-- P74 §5 (10)–(13), a shared MatMul transfers the new register error in either orientation. -/
 theorem executed_trace_succ (hμ : GaussianInputs μ) (hc : DriverCoupling μ γ) {k : ℕ} (hk : k < K)
     (hs : ShadowApprox P γ hk) (ih : ExecutedApprox P γ hk.le)
@@ -194,7 +328,69 @@ theorem executed_trace_succ (hμ : GaussianInputs μ) (hc : DriverCoupling μ γ
       Outer.vlim (P.ketRow K k) (P.order k)
         (fun w => P.kernel 0 k (P.ketPrefix hk.le v.2 i) w))) :
     ExecutedApprox P γ hk := by
-  sorry
+  classical
+  let bad (n : ℕ) : Set (Idx M n → ℝ) :=
+    {W | ¬ Stab.OpNormLe (fun i j => blk W (P.mat k) i j / Real.sqrt n) 8}
+  let exc (n : ℕ) : Set (CoupledInput M d K n) := {v | v.1.1 ∈ bad n}
+  -- Pull the Gaussian matrix tail back through the two first marginals.
+  have hbad : Rate.SummableRate (fun n => γ n (exc n)) := by
+    refine Rate.rateIdeal_summableRate.mono (fun n => ?_)
+      (Rate.opNorm_I Rate.rateIdeal_summableRate (P.mat k))
+    have law : (γ n).map (fun v => v.1.1) = matsLaw M n := by
+      calc
+        _ = ((γ n).map Prod.fst).map Prod.fst := (Measure.map_map measurable_fst measurable_fst).symm
+        _ = matsLaw M n := by rw [hc.input n, hμ n]
+    change γ n (exc n) ≤ matsLaw M n (bad n)
+    rw [← law]
+    exact Measure.le_map_apply (measurable_fst.comp measurable_fst).aemeasurable (bad n)
+  have hbadPos : Rate.SummableRate (fun m => γ (m + 1) (exc (m + 1))) :=
+    ne_top_of_le_ne_top hbad (ENNReal.tsum_comp_le_tsum_of_injective Nat.succ_injective
+      (fun n => γ n (exc n)))
+  let prev (n : ℕ) (v : CoupledInput M d K n) :=
+    traceDistance (P.executedRows k n v.1) (P.ketPrefix hk.le v.2)
+  let shadow (n : ℕ) (v : CoupledInput M d K n) :=
+    traceDistance (P.shadowRows K (k + 1) n v.1) (P.ketPrefix hk v.2)
+  let reg (n : ℕ) (v : CoupledInput M d K n) := Real.sqrt (Stab.ms fun i =>
+    Outer.reg P.order (P.kernel v.1.2)
+      (Outer.exG P.mat P.tr P.σ P.order (P.kernel v.1.2) n k v.1.1) k i -
+    Outer.vlim (P.ketRow K k) (P.order k) (fun w => P.kernel 0 k (P.ketPrefix hk.le v.2 i) w))
+  intro ε hε δ hδ
+  let C := Real.sqrt (4 + 512 * P.σ k ^ 2)
+  have hC : 0 < C := Real.sqrt_pos.2 (by positivity)
+  let cutoff (n : ℕ) := δ / C * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε)
+  let tail (f : ∀ n, CoupledInput M d K n → ℝ) (n : ℕ) := {v | cutoff n ≤ |f n v|}
+  have summableTail (f : ∀ n, CoupledInput M d K n → ℝ) (hf : RootRate γ f) :
+      Rate.SummableRate (fun m => γ (m + 1) (tail f (m + 1))) :=
+    hf ε hε (δ / C) (div_pos hδ hC)
+  -- A successor deviation requires the matrix event or one of the three smaller deviations.
+  refine Rate.rateIdeal_summableRate.mono (fun m => ?_)
+    (Rate.rateIdeal_summableRate.add (Rate.rateIdeal_summableRate.add hbadPos (summableTail prev ih))
+      (Rate.rateIdeal_summableRate.add (summableTail shadow hs) (summableTail reg hr)))
+  let n := m + 1
+  calc
+    _ ≤ γ n ((exc n ∪ tail prev n) ∪ (tail shadow n ∪ tail reg n)) := by
+      apply measure_mono
+      intro v hv
+      by_contra outside
+      simp only [Set.mem_union, not_or] at outside
+      have hw : Stab.OpNormLe (fun i j => blk v.1.1 (P.mat k) i j / Real.sqrt n) 8 :=
+        not_not.mp outside.1.1
+      have small {f : ∀ a, CoupledInput M d K a → ℝ} (h : v ∉ tail f n) : f n v < cutoff n :=
+        (le_abs_self _).trans_lt (lt_of_not_ge h)
+      have h := executed_trace_step_lt P hk v hw
+        (small (f := prev) outside.1.2) (small (f := shadow) outside.2.1) (small (f := reg) outside.2.2)
+      change _ < C * cutoff n at h
+      have scale : C * cutoff n = δ * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε) := by
+        calc
+          _ = (δ / C * C) * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε) := by
+            dsimp only [cutoff]
+            ring
+          _ = _ := by rw [div_mul_cancel₀ _ hC.ne']
+      rw [scale] at h
+      change δ * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤
+        |traceDistance (P.executedRows (k + 1) n v.1) (P.ketPrefix hk v.2)| at hv
+      exact h.not_ge (hv.trans_eq (abs_of_nonneg (Real.sqrt_nonneg _)))
+    _ ≤ _ := (measure_union_le _ _).trans (add_le_add (measure_union_le _ _) (measure_union_le _ _))
 
 /-- P74 (13)–(14), the finite induction on one coupling from initialization through the final trace. -/
 theorem executed_driver_rate (hμ : GaussianInputs μ) (hi : RootRate μ fun _ x => ‖x.2‖) (K : ℕ) :
