@@ -40,8 +40,21 @@ theorem factor_tracks (P : PLProgram S T L p) (hf : S.Forward T) :
   | zero =>
     intro _ ε hε s
     refine ⟨0, fun n _ => ?_⟩
-    have eq0 (E : Seeds n T) : sampleFactor S n T 0 E = refFactor S T 0 := Subsingleton.elim _ _
-    simp [eq0, not_le.mpr hε]
+    -- The factor difference has no entries at stage zero.
+    have hnorm (E : Seeds n T) : ‖sampleFactor S n T 0 E - refFactor S T 0‖ = 0 := by
+      have hdiff : sampleFactor S n T 0 E - refFactor S T 0 = (0 : Fin 0 → Fin 0 → ℝ) :=
+        Subsingleton.elim _ _
+      rw [hdiff, norm_zero]
+    -- A positive threshold makes the deviation event empty.
+    have hempty : {E : Seeds n T | ε ≤ ‖sampleFactor S n T 0 E - refFactor S T 0‖} = ∅ := by
+      refine Set.eq_empty_iff_forall_notMem.mpr fun E hE => ?_
+      change ε ≤ ‖sampleFactor S n T 0 E - refFactor S T 0‖ at hE
+      rw [hnorm E] at hE
+      exact (not_le.mpr hε) hE
+    calc
+      Limits.weightLaw (outerWidth n) T {E | ε ≤ ‖sampleFactor S n T 0 E - refFactor S T 0‖} = 0 := by
+        rw [hempty, measure_empty]
+      _ ≤ (↑(0 : ℝ≥0) : ℝ≥0∞) * ((minDim n : ℝ≥0∞)⁻¹) ^ s := zero_le
   | succ k ih =>
     intro hk
     have hlt : k < T := Nat.lt_of_succ_le hk
@@ -87,8 +100,13 @@ theorem executed_reference_rate (P : PLProgram S T L p) (hf : S.Forward T) (c : 
     (fun n E => sampleFactor S n T T E) (refFactor S T T) (factor_tracks S P hf T le_rfl)
     (classTest S c ψ) (classTest_pl S c ψ hψ) ε hε s
   refine ⟨K, fun n hn => ?_⟩
-  rw [executed_deviation_eq S P hf c ψ hψ.continuous n hn]
-  exact hK n hn
+  -- Apply the resampling identity at the fixed profile before using its rate.
+  calc
+    law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ - referenceMean S c ψ|} =
+        Limits.weightLaw (outerWidth n) T {E |
+          ε ≤ ‖linearAverage n c (classTest S c ψ) (sampleFactor S n T T E) E - referenceMean S c ψ‖} :=
+      executed_deviation_eq S P hf c ψ hψ.continuous n hn ε (referenceMean S c ψ)
+    _ ≤ (K : ℝ≥0∞) * ((minDim n : ℝ≥0∞)⁻¹) ^ s := hK n hn
 
 /-- Identify the unit-ratio limit on the diagonal sequence of widths. -/
 theorem unit_realLimit_eq_of_profile_rate (P : PLProgram S T L p) (c : C)
@@ -134,7 +152,9 @@ theorem forward_realLimit_eq (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     S.realLimit ρ c ψ = Forward.referenceMean S c ψ := by
   calc
     _ = S.realLimit (fun _ => 1) c ψ := by
-      simp only [Spec.realLimit, Spec.realRow, Forward.stage_eq_one S hf ρ hρ]
+      -- Expose the stage in both the integrand and the Gaussian covariance.
+      unfold Spec.realLimit Spec.realRow
+      rw [Forward.stage_eq_one S hf ρ hρ]
     _ = _ := Forward.unit_realLimit_eq_of_profile_rate S P c ψ hψ _ (fun ε hε =>
       Forward.executed_reference_rate S P hf c ψ hψ ε hε 1)
 
