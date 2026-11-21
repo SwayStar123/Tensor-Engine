@@ -1,5 +1,8 @@
 import TensorEngine.Proofs.Programs.OuterRate.Program
 import TensorEngine.Proofs.Programs.Rate.Fourth
+import TensorEngine.Proofs.Programs.Univ.Apriori.Count
+import Mathlib.Analysis.MeanInequalities
+import Mathlib.MeasureTheory.Integral.Pi
 
 open MeasureTheory
 
@@ -13,6 +16,164 @@ theorem card_repeated_words_le (n p : ℕ) (hp : 0 < p) :
       ∀ i, ∃ j, i ≠ j ∧ a i = a j)).card ≤ (2 * p) ^ (2 * p) * n ^ p := by
   sorry
 
+private lemma word_moment {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
+    {d : ℕ} (hd : 0 < d) {Z : Fin d → Ω → ℝ} {M : ℝ}
+    (hm : ∀ t, AEStronglyMeasurable (Z t) μ)
+    (hi : ∀ t, Integrable (fun x => |Z t x| ^ d) μ)
+    (hb : ∀ t, (∫ x, |Z t x| ^ d ∂μ) ≤ M) :
+    Integrable (fun x => ∏ t, Z t x) μ ∧ (∫ x, ∏ t, Z t x ∂μ) ≤ M := by
+  classical
+  have hd' : (d : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hd.ne'
+  -- Equal-weight AM–GM bounds a monomial even when some of its factors coincide.
+  have hdom (x : Ω) : |∏ t, Z t x| ≤ (d : ℝ)⁻¹ * ∑ t, |Z t x| ^ d := by
+    have h := Real.geom_mean_le_arith_mean_weighted Finset.univ
+      (fun _ : Fin d => (d : ℝ)⁻¹) (fun t => |Z t x| ^ d)
+      (fun _ _ => by positivity) (by simp [nsmul_eq_mul, hd']) (fun _ _ => by positivity)
+    have hroot (t : Fin d) : (|Z t x| ^ d) ^ (d : ℝ)⁻¹ = |Z t x| := by
+      rw [← Real.rpow_natCast_mul (abs_nonneg _), mul_inv_cancel₀ hd', Real.rpow_one]
+    simpa only [Finset.abs_prod, hroot, Finset.mul_sum] using h
+  have hI := (integrable_finsetSum Finset.univ (fun t _ => hi t)).const_mul (d : ℝ)⁻¹
+  have hZ : Integrable (fun x => ∏ t, Z t x) μ :=
+    hI.mono' (Finset.univ.aestronglyMeasurable_fun_prod fun t _ => hm t) (ae_of_all _ fun x => by
+      simpa only [Real.norm_eq_abs] using hdom x)
+  refine ⟨hZ, (integral_mono hZ hI fun x => (le_abs_self _).trans (hdom x)).trans ?_⟩
+  rw [integral_const_mul, integral_finsetSum _ fun t _ => hi t]
+  calc
+    _ ≤ (d : ℝ)⁻¹ * ∑ _ : Fin d, M :=
+      mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun t _ => hb t) (by positivity)
+    _ = M := by simp [nsmul_eq_mul, ← mul_assoc, hd']
+
+private lemma mean_moment_of_words {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
+    {n p K : ℕ} (hn : 0 < n) (hp : 0 < p) (X : Fin n → Ω → ℝ) {M : ℝ} (hM : 0 ≤ M)
+    (hm : ∀ i, AEStronglyMeasurable (X i) μ)
+    (hi : ∀ i, Integrable (fun x => |X i x| ^ (2 * p)) μ)
+    (hb : ∀ i, (∫ x, |X i x| ^ (2 * p) ∂μ) ≤ M)
+    (S : Finset (Fin (2 * p) → Fin n)) (hcard : S.card ≤ K * n ^ p)
+    (hzero : ∀ w ∉ S, Integrable (fun x => ∏ t, X (w t) x) μ →
+      (∫ x, ∏ t, X (w t) x ∂μ) = 0) :
+    Integrable (fun x => |(∑ i, X i x) / n| ^ (2 * p)) μ ∧
+      (∫ x, |(∑ i, X i x) / n| ^ (2 * p) ∂μ) ≤ K * M / (n : ℝ) ^ p := by
+  classical
+  have hw (w : Fin (2 * p) → Fin n) := word_moment (μ := μ) (Z := fun t => X (w t))
+    (show 0 < 2 * p by omega) (fun t => hm (w t)) (fun t => hi (w t)) (fun t => hb (w t))
+  -- Expand the even power before integrating, so that signed singleton terms cancel.
+  have hex (x : Ω) : |(∑ i, X i x) / n| ^ (2 * p) =
+      (∑ w : Fin (2 * p) → Fin n, ∏ t, X (w t) x) / (n : ℝ) ^ (2 * p) := by
+    rw [(even_two_mul p).pow_abs, div_pow, Univ.sum_pow_eq_sum_prod]
+  simp_rw [hex]
+  refine ⟨(integrable_finsetSum _ fun w _ => (hw w).1).div_const _, ?_⟩
+  rw [integral_div, integral_finsetSum _ fun w _ => (hw w).1]
+  have hrestrict := Finset.sum_subset (s₁ := S) (s₂ := Finset.univ)
+    (f := fun w => ∫ x, ∏ t, X (w t) x ∂μ) (Finset.subset_univ _)
+    (fun w _ h => hzero w h (hw w).1)
+  rw [← hrestrict]
+  have hc : (S.card : ℝ) ≤ (K : ℝ) * (n : ℝ) ^ p := by exact_mod_cast hcard
+  have hsum : (∑ w ∈ S, ∫ x, ∏ t, X (w t) x ∂μ) ≤ (K : ℝ) * (n : ℝ) ^ p * M := by
+    calc
+      _ ≤ ∑ _ ∈ S, M := Finset.sum_le_sum fun w _ => (hw w).2
+      _ = (S.card : ℝ) * M := by simp [nsmul_eq_mul]
+      _ ≤ _ := mul_le_mul_of_nonneg_right hc hM
+  refine (div_le_div_of_nonneg_right hsum (by positivity : 0 ≤ (n : ℝ) ^ (2 * p))).trans_eq ?_
+  rw [two_mul p, pow_add]
+  field_simp [show (n : ℝ) ≠ 0 by exact_mod_cast hn.ne'] <;> ring
+
+private lemma card_words_with_pins {n s p : ℕ} (hn : 0 < n) (a : Fin s → Fin n) :
+    (Finset.univ.filter (fun w : Fin (2 * p) → Fin n =>
+      ∀ t, (∃ l, a l = w t) ∨ ∃ u, t ≠ u ∧ w t = w u)).card ≤
+        (s + p) ^ (2 * p) * n ^ p := by
+  classical
+  let decode (z : (Fin (2 * p) → Fin s ⊕ Fin p) × (Fin p → Fin n)) (t : Fin (2 * p)) :=
+    Sum.elim a z.2 (z.1 t)
+  refine (Finset.card_le_card (t := Finset.univ.image decode) ?_).trans
+    (Finset.card_image_le.trans_eq (by simp [Fintype.card_fun]))
+  intro w hw
+  have hrep := (Finset.mem_filter.mp hw).2
+  let I := Finset.univ.image w
+  let F := I.filter (fun i => ¬ ∃ l, a l = i)
+  -- Every unpinned label uses at least two of the available positions.
+  have htwo (i : Fin n) (hi : i ∈ F) : 2 ≤ (Finset.univ.filter (w · = i)).card := by
+    obtain ⟨hiI, hpin⟩ := Finset.mem_filter.mp hi
+    obtain ⟨t, -, rfl⟩ := Finset.mem_image.mp hiI
+    obtain ⟨u, htu, he⟩ := (hrep t).resolve_left hpin
+    exact Finset.one_lt_card.mpr ⟨t, by simp, u, by simp [he], htu⟩
+  have hF : F.card ≤ p := by
+    have h : F.card * 2 ≤ 2 * p := calc
+      _ = ∑ _ ∈ F, 2 := by simp [nsmul_eq_mul]
+      _ ≤ ∑ i ∈ F, (Finset.univ.filter (w · = i)).card := Finset.sum_le_sum htwo
+      _ ≤ ∑ i ∈ I, (Finset.univ.filter (w · = i)).card :=
+        Finset.sum_le_sum_of_subset (Finset.filter_subset _ _)
+      _ = 2 * p := by simpa [I] using (Finset.card_eq_sum_card_image w Finset.univ).symm
+    omega
+  -- Encode each position by a pin or by an index in the free-label table.
+  let tag : ↥F ↪ Fin p := (Fintype.equivFin ↥F).toEmbedding.trans (Fin.castLEEmb (by simpa using hF))
+  let labels := Function.extend tag (fun i : F => i.val) (fun _ => (⟨0, hn⟩ : Fin n))
+  have htag (i : F) : labels (tag i) = i.val := tag.injective.extend_apply _ _ i
+  have hpos (t : Fin (2 * p)) : ∃ v : Fin s ⊕ Fin p, Sum.elim a labels v = w t := by
+    by_cases h : ∃ l, a l = w t
+    · obtain ⟨l, hl⟩ := h
+      exact ⟨Sum.inl l, hl⟩
+    · have hi : w t ∈ F := Finset.mem_filter.mpr ⟨Finset.mem_image_of_mem _ (Finset.mem_univ t), h⟩
+      exact ⟨Sum.inr (tag ⟨w t, hi⟩), htag ⟨w t, hi⟩⟩
+  choose code hc using hpos
+  exact Finset.mem_image.mpr ⟨(code, labels), Finset.mem_univ _, funext hc⟩
+
+private lemma singleton_integral {A : Type*} [MeasurableSpace A] (ν : Measure A) [IsProbabilityMeasure ν]
+    {n s d : ℕ} (a : Fin s → Fin n) (g : (Fin s → A) → A → ℝ) (w : Fin d → Fin n) (t : Fin d)
+    (ha : ∀ l, a l ≠ w t) (hw : ∀ u, u ≠ t → w u ≠ w t) (hg : ∀ u, (∫ z, g u z ∂ν) = 0)
+    (hi : Integrable (fun x => ∏ u, g (fun l => x (a l)) (x (w u))) (Measure.pi fun _ => ν)) :
+    (∫ x, ∏ u, g (fun l => x (a l)) (x (w u)) ∂(Measure.pi fun _ => ν)) = 0 := by
+  classical
+  have hn := (w t).isLt
+  obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+  obtain ⟨z₀⟩ := nonempty_of_isProbabilityMeasure ν
+  let i := w t
+  let e := (MeasurableEquiv.piFinSuccAbove (fun _ : Fin (m + 1) => A) i).symm
+  let Y (x : Fin (m + 1) → A) := ∏ u, g (fun l => x (a l)) (x (w u))
+  have he := (measurePreserving_piFinSuccAbove (fun _ : Fin (m + 1) => ν) i).symm
+  have hI : Integrable (fun z => Y (e z)) (ν.prod (Measure.pi fun _ : Fin m => ν)) :=
+    (he.integrable_comp_emb e.measurableEmbedding).mpr hi
+  -- Integrate the unique free occurrence first, holding all other rows fixed.
+  change (∫ x, Y x ∂(Measure.pi fun _ => ν)) = 0
+  rw [← he.integral_comp' Y, integral_prod_symm _ hI]
+  have hslice (y : Fin m → A) : (∫ z, Y (e (z, y)) ∂ν) = 0 := by
+    let base := e (z₀, y)
+    have hoff (j : Fin (m + 1)) (hj : j ≠ i) (z : A) : e (z, y) j = base j := by
+      obtain ⟨v, rfl⟩ := Fin.exists_succAbove_eq hj
+      simp [base, e, MeasurableEquiv.piFinSuccAbove_symm_apply, Fin.insertNthEquiv]
+    let u₀ := fun l => base (a l)
+    have hprod (z : A) : Y (e (z, y)) = g u₀ z * ∏ u ∈ Finset.univ.erase t, g u₀ (base (w u)) := by
+      have hu : (fun l => e (z, y) (a l)) = u₀ := funext fun l => hoff _ (ha l) z
+      have ht : e (z, y) (w t) = z := by
+        change e (z, y) i = z
+        simp [e, MeasurableEquiv.piFinSuccAbove_symm_apply, Fin.insertNthEquiv]
+      unfold Y
+      rw [hu, ← Finset.mul_prod_erase _ _ (Finset.mem_univ t), ht]
+      exact congrArg (g u₀ z * ·) (Finset.prod_congr rfl fun u h =>
+        congrArg (g u₀) (hoff _ (hw u (Finset.mem_erase.mp h).1) z))
+    simp_rw [hprod]
+    rw [integral_mul_const, hg, zero_mul]
+  simp only [hslice, integral_zero]
+
+private lemma mean_moment_of_sections {A : Type*} [MeasurableSpace A] (ν : Measure A) [IsProbabilityMeasure ν]
+    {n p s : ℕ} (hn : 0 < n) (hp : 0 < p) (a : Fin s → Fin n) (g : (Fin s → A) → A → ℝ)
+    (hg : ∀ u, (∫ z, g u z ∂ν) = 0) {M : ℝ} (hM : 0 ≤ M) :
+    let X := fun (i : Fin n) (x : Fin n → A) => g (fun l => x (a l)) (x i)
+    let μ := Measure.pi fun _ : Fin n => ν
+    (∀ i, AEStronglyMeasurable (X i) μ) → (∀ i, Integrable (fun x => |X i x| ^ (2 * p)) μ) →
+    (∀ i, (∫ x, |X i x| ^ (2 * p) ∂μ) ≤ M) →
+    Integrable (fun x => |(∑ i, X i x) / n| ^ (2 * p)) μ ∧
+      (∫ x, |(∑ i, X i x) / n| ^ (2 * p) ∂μ) ≤ ((s + p) ^ (2 * p) : ℕ) * M / (n : ℝ) ^ p := by
+  classical
+  dsimp only
+  intro hm hi hb
+  apply mean_moment_of_words hn hp _ hM hm hi hb _ (card_words_with_pins hn a)
+  intro w hw hI
+  have hbad : ¬ ∀ t, (∃ l, a l = w t) ∨ ∃ u, t ≠ u ∧ w t = w u :=
+    fun h => hw (Finset.mem_filter.mpr ⟨Finset.mem_univ _, h⟩)
+  obtain ⟨t, ht⟩ := not_forall.mp hbad
+  exact singleton_integral ν a g w t (fun l h => ht (.inl ⟨l, h⟩))
+    (fun u h e => ht (.inr ⟨u, h.symm, e.symm⟩)) hg hI
+
 /-- P74 (1), in a form uniform in the test when conditioning on a finite set of rows. -/
 theorem iid_mean_even_moment {A : Type*} [MeasurableSpace A] (ν : Measure A) [IsProbabilityMeasure ν]
     {f : A → ℝ} {p n : ℕ} (hp : 0 < p) (hn : 0 < n) (hf : MemLp f (2 * p : ℕ) ν) :
@@ -21,7 +182,37 @@ theorem iid_mean_even_moment {A : Type*} [MeasurableSpace A] (ν : Measure A) [I
     (∫ x : Fin n → A, |(∑ i, f (x i)) / n - ∫ a, f a ∂ν| ^ (2 * p)
       ∂(Measure.pi fun _ : Fin n => ν)) ≤
       (2 * p : ℝ) ^ (2 * p) * (∫ a, |f a - ∫ b, f b ∂ν| ^ (2 * p) ∂ν) / (n : ℝ) ^ p := by
-  sorry
+  classical
+  let m := ∫ z, f z ∂ν
+  let φ := fun z => f z - m
+  have hφ : MemLp φ (2 * p : ℕ) ν := hf.sub (memLp_const m)
+  have hI : Integrable (fun z => |φ z| ^ (2 * p)) ν := by
+    simpa only [Real.norm_eq_abs] using hφ.integrable_norm_pow'
+  have hc : (∫ z, φ z ∂ν) = 0 := by
+    have h1 : (1 : ENNReal) ≤ (↑(2 * p : ℕ) : ENNReal) := by
+      exact_mod_cast (show 1 ≤ 2 * p by omega)
+    change (∫ z, f z - m ∂ν) = 0
+    rw [integral_sub (hf.integrable h1) (integrable_const m)]
+    simp [m]
+  let M := ∫ z, |φ z| ^ (2 * p) ∂ν
+  have hM : 0 ≤ M := integral_nonneg fun _ => pow_nonneg (abs_nonneg _) _
+  -- With no pins, each isolated row integrates to the centered first moment.
+  obtain ⟨hi, hb⟩ := mean_moment_of_sections ν hn hp (Fin.elim0 : Fin 0 → Fin n)
+    (fun _ z => φ z) (fun _ => hc) hM
+    (fun i => (hφ.comp_measurePreserving (measurePreserving_eval (fun _ : Fin n => ν) i)).aestronglyMeasurable)
+    (fun i => integrable_comp_eval (μ := fun _ : Fin n => ν) (i := i) hI)
+    (fun i => (integral_comp_eval (μ := fun _ : Fin n => ν) (i := i) hI.aestronglyMeasurable).le)
+  have hav (x : Fin n → A) : (∑ i, f (x i)) / n - m = (∑ i, φ (x i)) / n := by
+    simp only [φ, Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    field_simp [show (n : ℝ) ≠ 0 by exact_mod_cast hn.ne'] <;> ring
+  change Integrable (fun x : Fin n → A => |(∑ i, f (x i)) / n - m| ^ (2 * p)) _ ∧
+    (∫ x : Fin n → A, |(∑ i, f (x i)) / n - m| ^ (2 * p) ∂(Measure.pi fun _ => ν)) ≤
+      (2 * p : ℝ) ^ (2 * p) * M / (n : ℝ) ^ p
+  simp_rw [hav]
+  have hcoef : (((0 + p) ^ (2 * p) : ℕ) : ℝ) ≤ (2 * p : ℝ) ^ (2 * p) := by
+    simp only [zero_add, Nat.cast_pow]
+    exact pow_le_pow_left₀ (by positivity) (by linarith [show 0 ≤ (p : ℝ) by positivity]) _
+  exact ⟨hi, hb.trans (div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right hcoef hM) (by positivity))⟩
 
 variable {s r j k : ℕ} {Φ : (Fin j → ℝ) → Fin k → ℝ}
 
@@ -37,10 +228,116 @@ def PinnedMoment (Φ : (Fin j → ℝ) → Fin k → ℝ) (q : Rows s k × Rows 
     Integrable (fun E => |pinnedResidual Φ q a E| ^ (2 * p)) (Limits.weightLaw n j) ∧
     (∫ E, |pinnedResidual Φ q a E| ^ (2 * p) ∂(Limits.weightLaw n j)) ≤ C / (n : ℝ) ^ p
 
+private lemma selected_row_moment (hΦ : Outer.CoordPL Φ) {g : Rows s k × Rows 1 k → ℝ}
+    (hg : Continuous g) {B : ℝ} (hB : 0 ≤ B) {b : ℕ} (hb : ∀ v, |g v| ≤ B * (1 + ‖v‖) ^ b)
+    (d : ℕ) : ∃ M : ℝ, 0 ≤ M ∧ ∀ {n : ℕ} (a : Fin s → Fin n) (i : Fin n),
+      let Z := fun E : Rows n j => g (fun t => Φ (E (a t)), fun _ => Φ (E i))
+      Integrable (fun E => |Z E| ^ d) (Limits.weightLaw n j) ∧
+        (∫ E, |Z E| ^ d ∂(Limits.weightLaw n j)) ≤ M := by
+  classical
+  let H (z : Fin j → ℝ) := (1 + ‖Φ z‖) ^ (b * d)
+  have hH : Integrable H (stdPi j) := hΦ.integrable_pow _
+  refine ⟨B ^ d * ((s + 1 : ℕ) * ∫ z, H z ∂(stdPi j)), ?_, ?_⟩
+  · have : 0 ≤ ∫ z, H z ∂(stdPi j) := integral_nonneg fun z => by
+      dsimp [H]
+      positivity
+    positivity
+  intro n a i
+  let Z (E : Rows n j) := g (fun t => Φ (E (a t)), fun _ => Φ (E i))
+  let idx : Fin (s + 1) → Fin n := Fin.cons i a
+  have hrow (t : Fin (s + 1)) : Integrable (fun E : Rows n j => H (E (idx t))) (Limits.weightLaw n j) :=
+    integrable_comp_eval (μ := fun _ : Fin n => stdPi j) (i := idx t) hH
+  have hmajor : Integrable (fun E : Rows n j => B ^ d * ∑ t, H (E (idx t))) (Limits.weightLaw n j) :=
+    (integrable_finsetSum _ fun t _ => hrow t).const_mul _
+  -- Charge the polynomial weight to the largest selected row, including repeated labels.
+  have hle (E : Rows n j) : |Z E| ^ d ≤ B ^ d * ∑ t, H (E (idx t)) := by
+    obtain ⟨m, -, hm⟩ := Finset.exists_max_image Finset.univ
+      (fun t : Fin (s + 1) => ‖Φ (E (idx t))‖) Finset.univ_nonempty
+    set R := ‖Φ (E (idx m))‖
+    have hR : 0 ≤ R := norm_nonneg _
+    have hparams : ‖(fun t => Φ (E (a t)), fun _ : Fin 1 => Φ (E i))‖ ≤ R := by
+      rw [Prod.norm_def]
+      apply max_le
+      · exact (pi_norm_le_iff_of_nonneg hR).mpr fun t => by simpa [idx] using hm t.succ (Finset.mem_univ _)
+      · exact (pi_norm_le_iff_of_nonneg hR).mpr fun _ => by simpa [idx] using hm 0 (Finset.mem_univ _)
+    calc
+      |Z E| ^ d ≤ (B * (1 + R) ^ b) ^ d := by
+        apply pow_le_pow_left₀ (abs_nonneg _)
+        exact (hb _).trans (mul_le_mul_of_nonneg_left
+          (pow_le_pow_left₀ (by positivity) (by linarith only [hparams]) b) hB)
+      _ = B ^ d * H (E (idx m)) := by simp only [mul_pow, H, R, pow_mul]
+      _ ≤ _ := mul_le_mul_of_nonneg_left
+        (Finset.single_le_sum (f := fun t => H (E (idx t))) (fun t _ => by
+          dsimp [H]
+          positivity)
+          (Finset.mem_univ m)) (pow_nonneg hB _)
+  have hcont : Continuous Z :=
+    hg.comp ((continuous_pi fun t => hΦ.continuous.comp (continuous_apply (a t))).prodMk
+      (continuous_pi fun _ => hΦ.continuous.comp (continuous_apply i)))
+  have hI : Integrable (fun E => |Z E| ^ d) (Limits.weightLaw n j) :=
+    hmajor.mono' (hcont.abs.pow d).aestronglyMeasurable (ae_of_all _ fun E => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (pow_nonneg (abs_nonneg (Z E)) d)]
+      exact hle E)
+  refine ⟨hI, (integral_mono hI hmajor hle).trans_eq ?_⟩
+  rw [integral_const_mul, integral_finsetSum _ fun t _ => hrow t]
+  have he (t : Fin (s + 1)) : (∫ E : Rows n j, H (E (idx t)) ∂(Limits.weightLaw n j)) =
+      ∫ z, H z ∂(stdPi j) := integral_comp_eval (μ := fun _ : Fin n => stdPi j) (i := idx t) hH.aestronglyMeasurable
+  simp only [he, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+
 /-- P74 (1)–(3), conditioning on the distinct pinned labels leaves an iid one-slot mean. -/
 theorem pinned_mean_moment (hΦ : Outer.CoordPL Φ) {q : Rows s k × Rows 1 k → ℝ}
     {L : ℝ} {b p : ℕ} (hq : Limits.PLn q L b) (hp : 0 < p) : PinnedMoment Φ q p := by
-  sorry
+  classical
+  let F (u : Rows s k) := Outer.vlim Φ 1 (fun w => q (u, w))
+  obtain ⟨L', hF⟩ := Outer.vlim_pl hΦ 1 hq
+  change Limits.PLn F L' b at hF
+  let g (v : Rows s k × Rows 1 k) := q v - F v.1
+  have hg : Continuous g := hq.continuous.sub (hF.continuous.comp continuous_fst)
+  let B := (|q 0| + |L|) + (|F 0| + |L'|)
+  have hB : 0 ≤ B := by
+    dsimp [B]
+    positivity
+  -- The integrated kernel has the same growth degree as the original one.
+  have hbound (v : Rows s k × Rows 1 k) : |g v| ≤ B * (1 + ‖v‖) ^ (b + 1) := by
+    have hf : ‖v.1‖ ≤ ‖v‖ := by
+      rw [Prod.norm_def]
+      exact le_max_left _ _
+    calc
+      |g v| ≤ |q v| + |F v.1| := abs_sub _ _
+      _ ≤ (|q 0| + |L|) * (1 + ‖v‖) ^ (b + 1) +
+          (|F 0| + |L'|) * (1 + ‖v.1‖) ^ (b + 1) := add_le_add (hq.growth _) (hF.growth _)
+      _ ≤ (|q 0| + |L|) * (1 + ‖v‖) ^ (b + 1) +
+          (|F 0| + |L'|) * (1 + ‖v‖) ^ (b + 1) := add_le_add le_rfl
+        (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (by linarith only [hf]) _) (by positivity))
+      _ = B * (1 + ‖v‖) ^ (b + 1) := (add_mul _ _ _).symm
+  obtain ⟨M, hM, hmoment⟩ := selected_row_moment hΦ hg hB hbound (2 * p)
+  let W := fun (z : Fin j → ℝ) (_ : Fin 1) => Φ z
+  have hW : Continuous W := continuous_pi fun _ => hΦ.continuous
+  have hwI : Integrable (fun z => (1 + ‖W z‖) ^ (b + 1)) (stdPi j) := by
+    simpa only [W, pi_norm_const] using hΦ.integrable_pow (b + 1)
+  have hone (v : Fin k → ℝ) : Fin.cons v (Fin.elim0 : Rows 0 k) = fun _ : Fin 1 => v := by
+    funext t
+    exact Fin.cases rfl (fun l => l.elim0) t
+  let G (u : Rows s j) (z : Fin j → ℝ) := g (fun t => Φ (u t), W z)
+  have hcenter (u : Rows s j) : (∫ z, G u z ∂(stdPi j)) = 0 := by
+    let v := fun t => Φ (u t)
+    change (∫ z, q (v, W z) - F v ∂(stdPi j)) = 0
+    rw [integral_sub (hq.integrable_kernel hW.aestronglyMeasurable hwI v) (integrable_const _)]
+    simp [F, Outer.vlim, hone, W]
+  refine ⟨((s + p) ^ (2 * p) : ℕ) * M, ?_⟩
+  intro n hn a
+  let X (i : Fin n) (E : Rows n j) := G (fun t => E (a t)) (E i)
+  have hX (i : Fin n) : Continuous (X i) :=
+    hg.comp ((continuous_pi fun t => hΦ.continuous.comp (continuous_apply (a t))).prodMk
+      (hW.comp (continuous_apply i)))
+  have hr := mean_moment_of_sections (stdPi j) hn hp a G hcenter hM
+    (fun i => (hX i).aestronglyMeasurable) (fun i => (hmoment a i).1) (fun i => (hmoment a i).2)
+  -- At order one, peeling the V-statistic exposes exactly the centered sum.
+  have he (E : Rows n j) : pinnedResidual Φ q a E = (∑ i, X i E) / n := by
+    simp only [pinnedResidual, Outer.vstat_succ, Outer.vstat_zero, hone, X, G, g, F, W,
+      Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    field_simp [show (n : ℝ) ≠ 0 by exact_mod_cast hn.ne'] <;> ring
+  simpa only [he] using hr
 
 /-- Peeling a summed row trades it for one additional pinned argument in the inner residual. -/
 theorem pinned_vstat_moment_succ (hΦ : Outer.CoordPL Φ) {p : ℕ} (hp : 0 < p)
