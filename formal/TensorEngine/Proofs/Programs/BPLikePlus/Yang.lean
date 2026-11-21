@@ -1,4 +1,5 @@
 import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
+import TensorEngine.Proofs.TransposeBounds.Limit
 import TensorEngine.Proofs.VardimPL.PlusMaster
 import TensorEngine.Proofs.VardimPL.LawStability
 
@@ -98,7 +99,45 @@ theorem feedback_dot_normal (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ
     (k : Fin T) (i : Fin k) (hi : S.reverse k i) :
     (∫ h, X (Fin.castLE k.isLt.le i) h * D k h ∂ν) =
       (S.aspect ρ k)⁻¹ * ∫ h, h (Fin.castLE k.isLt.le i) * X k h ∂ν := by
-  sorry
+  let e : Fin k → Fin T := Fin.castLE k.isLt.le
+  let a := ((F).stage ρ k).coefVec F ρ k
+  let w (j : Fin k) : ℝ := if S.reverse k j then a j else 0
+  have hX (t : Fin T) : X t = fun h =>
+      (F).rowInput ((F).row ((F).stage ρ T).coef (padHats h) T) t :=
+    funext (feedbackInput_eq_stage S ρ t)
+  have hm (t : Fin T) : MemLp (X t) 2 ν := by
+    rw [hX t]
+    exact TransposeBounds.memLp_input F ρ (P.freeze_pl _) t.isLt
+  -- Read both sides of the stage normal equation under the final hat law.
+  have hi' : (F).reverse k i := hi
+  have hG (j : Fin k) : ((F).stage ρ k).gram F k i j = if S.reverse k j then
+      ∫ h, X (e i) h * X (e j) h ∂ν else 0 := by
+    simpa only [hi', true_and, hX] using
+      TransposeBounds.gram_eq F ρ (P.freeze_pl _) hρ k.isLt i j
+  have hpad (h : EuclideanSpace ℝ (Fin T)) : padHats h i = h (e i) :=
+    dif_pos (i.isLt.trans k.isLt)
+  have hb : ((F).stage ρ k).cross F k i = ∫ h, h (e i) * X k h ∂ν := by
+    simpa only [if_pos hi', hpad, hX] using
+      TransposeBounds.cross_eq F ρ (P.freeze_pl _) hρ k.isLt i
+  calc
+    -- Pair the pointwise fit with the input at i and distribute over the history.
+    _ = ∫ h, ∑ j : Fin k, w j * (X (e i) h * X (e j) h) ∂ν := by
+      refine integral_congr_ae (ae_of_all _ fun h => ?_)
+      rw [feedback_dot_fit S ρ P hρ k h, mul_sum]
+      refine sum_congr rfl fun j _ => ?_
+      rw [mul_left_comm (w j) (X (e i) h) (X (e j) h)]
+      simp only [w, ite_mul, zero_mul, a]
+    _ = ∑ j : Fin k, ((F).stage ρ k).gram F k i j * a j := by
+      rw [integral_finsetSum univ fun j _ => ((hm (e i)).integrable_mul (hm (e j))).const_mul (w j)]
+      refine sum_congr rfl fun j _ => ?_
+      rw [integral_const_mul, hG]
+      by_cases hj : S.reverse k j
+      · simpa only [w, if_pos hj] using mul_comm (a j) (∫ h, X (e i) h * X (e j) h ∂ν)
+      · simp only [w, if_neg hj, zero_mul]
+    -- The pseudoinverse solves the normal equation even for a singular Gram matrix.
+    _ = (S.aspect ρ k)⁻¹ * ((F).stage ρ k).cross F k i :=
+      congrFun ((F).coefVec_normal ρ (P.freeze_pl _) hρ k.isLt).1 i
+    _ = _ := by rw [hb]
 
 /-- Equal reverse normal equations give equal fitted random variables even for a singular Gram. -/
 theorem feedback_dot_unique (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
