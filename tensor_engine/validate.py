@@ -2738,22 +2738,24 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
 
 def _record_pass(graph, model, inputs, *, batch: int, seq: int, data):
     """One recorded forward and backward pass on random targets (``data``'s laws; the mean loss over every loss input,
-    `mean_loss`): (logits, recording, loss input) of the one class output (a top-k selector's pairwise scores train
-    through their own objective, `_objective`), the recording holding every activation with its gradient."""
+    `mean_loss`): (logits, recording, loss input) of the read output (`_read_output`), the recording holding every
+    activation with its gradient."""
     outputs, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-    t_out = _class_output(graph, outputs)
+    t_out = _read_output(graph, outputs)
     logits = outputs[graph.loss_inputs.index(t_out)]
     mean_loss(graph, outputs, draw_targets(data, batch, seq, logits.shape[-1]), batch).backward()
     return logits, rec, t_out
 
 
-def _class_output(graph, outputs):
-    """The one loss input whose executed value (of ``outputs``) is not pairwise: the classes a target law draws."""
+def _read_output(graph, outputs):
+    """The loss input the logits read: the one whose executed value (of ``outputs``) is not pairwise, whose classes the
+    target law draws (a top-k selector's pairwise scores train through their own objective, `_objective`), else the
+    only one."""
     found = [t for t, y in zip(graph.loss_inputs, outputs) if y.dim() != 3 + len(t.dims)]
-    if len(found) != 1:
-        raise UnsupportedMeasurementError(f"{len(found)} class loss inputs {[t.name for t in found]}: one draws the "
-                                          "targets and the logits read")
-    return found[0]
+    if len(found) == 1 or not found and len(outputs) == 1:
+        return (found or graph.loss_inputs)[0]
+    raise UnsupportedMeasurementError(f"{len(found)} class loss inputs {[t.name for t in found]} of {len(outputs)}: "
+                                      "one draws the targets and the logits read")
 
 
 def backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,

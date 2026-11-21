@@ -11,7 +11,7 @@ from typing import Any, Callable
 from .. import claims as claims_package
 from .. import rules
 from ..claims.core import effect_regimes, gradient_of, held_regimes, log_regimes, read_under
-from ..errors import DerivationError
+from ..errors import DerivationError, MissingScale
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
@@ -324,7 +324,7 @@ def _eval_Case(node, env) -> list:
 def _eval_Need(node, env) -> list:
     terms = evaluate(node.e, env)
     if not terms:
-        raise KeyError(node.what)
+        raise MissingScale(node.what)
     return terms
 
 

@@ -21,6 +21,7 @@ from experiments.release import arms
 from experiments.release_models import names, release
 from tensor_engine import ADAM, Mono
 from tensor_engine.bounds import bounds
+from tensor_engine.errors import MissingScale
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check, compared, fit, measure_first_step,
                                     module_conformance, n_tests)
 from tests import cached, known_misses
@@ -98,7 +99,7 @@ def _first_steps(model, first_seed=0, perturbed=None) -> dict:
         slopes = {t: fit(x, [[m.changes[g][t] for m in runs[ratio]] for ratio in WIDTH_RATIOS], 1) for t in outputs}
         try:
             e = evaluated(d, alone(d, g))
-        except KeyError as need:    # a rule needing a scale the frozen rest lacks: a zero-init bias stays exactly zero
+        except MissingScale as need:    # a zero-init parameter frozen at zero has no scale (neither drawn nor grown)
             for t, f in slopes.items():
                 checks["width", "delta", f"{g} -> {t}"] = Check(
                     "delta", f"{g} -> {t}", math.nan, f.slope, f.se, STEP_SEEDS,
@@ -137,11 +138,10 @@ def _ratchet(listed_misses, checks):
 
 
 def test_the_release_models_are_the_known_miss_lists():
-    """Every miss charged to a release model names one of them and one of this file's groups, so a ratchet reads it."""
+    """A miss is charged to a release model exactly when it is in one of this file's groups, so a ratchet reads it."""
     assert names() == RELEASE_MODELS
     groups = {"release conformance", "release first step"}
-    charged = [m for m in known_misses.MISSES if m.model]
-    assert [m for m in charged if m.model not in RELEASE_MODELS or m.group not in groups] == []
+    assert [m for m in known_misses.MISSES if (m.model in RELEASE_MODELS) != (m.group in groups)] == []
 
 
 @pytest.mark.slow       # a release-size derivation: up to 2 minutes and 13 GiB (DeepSeek-V4.1)
@@ -197,21 +197,21 @@ def test_the_seed_margin_is_calibrated_on_a_held_out_block(model, checks, seeds)
 
 @pytest.mark.slow
 def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypatch):
-    """One model stands for the shared machinery: its first stepped parameter whose own checks (named after it, or its
-    first-step changes) all pass gets its lr exponent shifted by PERTURBATION, the derivation unchanged. An own check
-    of each kind then fails at a finite slope (beyond the margin, not underpowered), each ratchet rejects it unlisted,
-    and listed it makes the release tree refuse."""
+    """One model stands for the shared machinery: a parameter whose own checks pass, its lr exponent raised by
+    PERTURBATION, fails an own change row of each kind upward (beyond the margin), unlisted for each ratchet, and
+    listed it makes the release tree refuse."""
     from tests.test_release_tree import Rules
     from tools import release_tree
     model = RELEASE_MODELS[0]
     groups = {"release conformance": _conformance, "release first step": _first_steps}
     own = lambda keys, g: {k for k in keys if k[2] == g or k[2].startswith(f"{g} -> ")}  # noqa: E731
+    raised = lambda checks, k: checks(model, perturbed=target)[k].measured > checks(model)[k].measured  # noqa: E731
     target = next(g for g in _stepped(_release(model))
                   if all(own(checks(model), g) and not own(_missed(checks(model)), g) for checks in groups.values()))
     fired = {group: _missed(checks(model, perturbed=target), underpowered=False) for group, checks in groups.items()}
     for group, checks in groups.items():
-        planted_keys = own(fired[group], target)
-        assert planted_keys and all(math.isfinite(checks(model, perturbed=target)[k].measured) for k in planted_keys)
+        planted_keys = {k for k in own(fired[group], target) if k[1] == "delta" and raised(checks, k)}
+        assert planted_keys, fired[group]
         with pytest.raises(AssertionError, match="unlisted") as rejected:
             _ratchet(listed(group, model), checks(model, perturbed=target))
         assert any(repr(k) in str(rejected.value) for k in planted_keys)

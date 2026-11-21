@@ -41,6 +41,11 @@ class FrontendError(RuntimeError):
     """A model the frontend cannot turn into an engine graph."""
 
 
+class MissingScale(KeyError):
+    """A rule needs a scale the evaluation leaves unset (`rulelang` `Need`): a zero-init parameter neither drawn nor
+    grown."""
+
+
 class UnsupportedMeasurementError(RuntimeError):
     """An executor cannot run the graph or an optimizer, or observe a quantity the traced graph requires."""
 
