@@ -15,12 +15,12 @@ variable {C : Type} [Fintype C] [Nonempty C]
 
 /-- Fill unused width indices so the real-ratio theorem can be applied with its own index as denominator. -/
 theorem extend_profiles_at_minima {n : ℕ → C → ℕ} {ρ : C → ℝ}
-    (hN : StrictMono fun j => profileMinimum (n j)) (hρ : ∀ c, 0 < ρ c)
+    (hN : StrictMono fun j => minDim (n j)) (hρ : ∀ c, 0 < ρ c)
     (hr : Tendsto (fun j => minimumRatios (n j)) atTop (𝓝 ρ)) :
-    ∃ a : ℕ → C → ℕ, (∀ j, a (profileMinimum (n j)) = n j) ∧
+    ∃ a : ℕ → C → ℕ, (∀ j, a (minDim (n j)) = n j) ∧
       ∀ c, Tendsto (fun m => (a m c : ℝ) / m) atTop (𝓝 (ρ c)) := by
   classical
-  let w (j : ℕ) := profileMinimum (n j)
+  let w (j : ℕ) := minDim (n j)
   -- Use the prescribed profile at each attained minimum and round the target ratios elsewhere.
   let a (m : ℕ) : C → ℕ :=
     if hm : ∃ j, w j = m then n hm.choose else fun c => ⌊ρ c * m⌋₊
@@ -44,16 +44,16 @@ theorem extend_profiles_at_minima {n : ℕ → C → ℕ} {ρ : C → ℝ}
 
 /-- Compactness tests uniformity on subsequences with increasing minima and a positive ratio limit (P72 R1). -/
 theorem uniform_of_balanced_subsequences {R : ℝ} (hR : 1 ≤ R) (g : (C → ℕ) → ℝ)
-    (h : ∀ (n : ℕ → C → ℕ) (ρ : C → ℝ), (∀ j, Balanced (n j) R (profileMinimum (n j))) →
-      StrictMono (fun j => profileMinimum (n j)) → (∀ c, 0 < ρ c) →
+    (h : ∀ (n : ℕ → C → ℕ) (ρ : C → ℝ), (∀ j, Balanced (n j) R (minDim (n j))) →
+      StrictMono (fun j => minDim (n j)) → (∀ c, 0 < ρ c) →
       Tendsto (fun j => minimumRatios (n j)) atTop (𝓝 ρ) →
       Tendsto (fun j => g (n j)) atTop (𝓝 0)) {ε : ℝ} (hε : 0 < ε) :
-    ∃ N₀ : ℕ, ∀ n : C → ℕ, Balanced n R (profileMinimum n) → N₀ ≤ profileMinimum n → |g n| < ε := by
+    ∃ N₀ : ℕ, ∀ n : C → ℕ, Balanced n R (minDim n) → N₀ ≤ minDim n → |g n| < ε := by
   classical
   -- A failure at every threshold supplies violating profiles with minima tending to infinity.
   by_contra! hbad
   choose n hbal hmin hfail using hbad
-  have htop : Tendsto (fun j => profileMinimum (n j)) atTop atTop :=
+  have htop : Tendsto (fun j => minDim (n j)) atTop atTop :=
     tendsto_atTop_mono hmin tendsto_id
   obtain ⟨s, _, hs⟩ := Blocks.exists_strictMono_comp htop
   -- Balance puts the ratios in a compact interval for the pointwise order on profiles.
@@ -62,7 +62,7 @@ theorem uniform_of_balanced_subsequences {R : ℝ} (hR : 1 ≤ R) (g : (C → �
   have hmem : ∀ j, minimumRatios (n (s j)) ∈ box := by
     intro j
     have hb := hbal (s j)
-    have hpos : 0 < (profileMinimum (n (s j)) : ℝ) := lt_of_lt_of_le zero_lt_one hb.one_le
+    have hpos : 0 < (minDim (n (s j)) : ℝ) := lt_of_lt_of_le zero_lt_one hb.one_le
     exact ⟨fun c => (one_le_div₀ hpos).2 (hb.lower c),
       fun c => (div_le_iff₀ hpos).2 (hb.upper c)⟩
   obtain ⟨ρ, hρ, t, ht, hr⟩ := hcompact.tendsto_subseq hmem
@@ -76,7 +76,7 @@ variable [DecidableEq C] (S : Spec C) {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin
 
 /-- The L¹ clause of the real-ratio theorem controls the signed finite-width means along the extracted profiles. -/
 theorem mean_tendsto_at_minima (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-    (c : C) {n : ℕ → C → ℕ} {ρ : C → ℝ} (hN : StrictMono fun j => profileMinimum (n j))
+    (c : C) {n : ℕ → C → ℕ} {ρ : C → ℝ} (hN : StrictMono fun j => minDim (n j))
     (hρ : ∀ c, 0 < ρ c) (hr : Tendsto (fun j => minimumRatios (n j)) atTop (𝓝 ρ)) :
     Tendsto (fun j => ∫ W, executedAverage S (n j) c ψ W ∂law S (n j)) atTop
       (𝓝 (S.realLimit ρ c ψ)) := by
@@ -107,7 +107,7 @@ theorem mean_tendsto_at_minima (P : PLProgram S T L p) (hψ : Limits.PseudoLipsc
 /-- P72 R1 gives a qualitative onset for (45), uniform even at ratios where a regression rank changes. -/
 theorem balanced_mean_bias (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (hR : 1 ≤ R) (c : C) {ε : ℝ} (hε : 0 < ε) :
-    ∃ N₀ : ℕ, ∀ n : C → ℕ, Balanced n R (profileMinimum n) → N₀ ≤ profileMinimum n →
+    ∃ N₀ : ℕ, ∀ n : C → ℕ, Balanced n R (minDim n) → N₀ ≤ minDim n →
       |(∫ W, executedAverage S n c ψ W ∂law S n) - S.realLimit (minimumRatios n) c ψ| < ε := by
   refine uniform_of_balanced_subsequences hR
     (fun n => (∫ W, executedAverage S n c ψ W ∂law S n) - S.realLimit (minimumRatios n) c ψ) ?_ hε

@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.VardimRate.Forward
+import TensorEngine.Proofs.VardimRate.RateSummability
 
 open MeasureTheory Filter
 open scoped ENNReal Topology
@@ -10,16 +11,6 @@ namespace TensorEngine.VardimReal
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : Spec C)
 variable {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
-
-/-- Sum a uniform profile bound along a schedule, counting each repetition separately. -/
-theorem ProfileBound.tsum_ne_top {s : ℕ} {bad : (C → ℕ) → ℝ≥0∞} (hb : ProfileBound s bad)
-    (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b)
-    (hs : (∑' m, ((minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) :
-    (∑' m, bad (n m)) ≠ ∞ := by
-  obtain ⟨K, hK⟩ := hb
-  refine ne_top_of_le_ne_top ?_ (ENNReal.tsum_le_tsum fun m => hK (n m) (hn m))
-  rw [ENNReal.tsum_mul_left]
-  exact ENNReal.mul_ne_top (by simp) hs
 
 /-- P72 Theorem 1(3), complete convergence along the schedule correcting TP1 [L:3811]. -/
 theorem vardim_complete_of_summable (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
@@ -151,10 +142,8 @@ theorem vardim_as_balanced_profiles (P : PLProgram S T L p) (hf : S.Forward T) (
         _ ≤ (μ.map (W n)) {w | ε ≤ error n w} := Measure.le_map_apply (hW n).aemeasurable _
         _ = _ := congrArg (fun ν : Measure (WIdx S n.val → ℝ) => ν {w | ε ≤ error n w}) (hlaw n)
         _ ≤ _ := hK n.val n.property.pos
-    refine ne_top_of_le_ne_top ?_ (ENNReal.tsum_le_tsum hle)
-    rw [ENNReal.tsum_mul_left]
-    exact ENNReal.mul_ne_top (by simp)
-      (balanced_profile_sum (C := C) R hR s (Nat.lt_succ_self (Fintype.card C)))
+    exact tsum_ne_top_of_mul_bound ENNReal.coe_ne_top
+      (balanced_profile_sum (C := C) R hR s (Nat.lt_succ_self (Fintype.card C))) hle
   filter_upwards [ae_all_iff.2 hfin] with ω hω
   intro ε hε
   obtain ⟨k, hk⟩ := exists_nat_one_div_lt hε

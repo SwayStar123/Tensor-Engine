@@ -17,43 +17,6 @@ namespace TensorEngine.VardimReal.Forward
 
 open Programs
 
-private lemma card_image_le_of_no_singletons {n s : ℕ} (a : Fin (2 * s) → Fin n)
-    (ha : ∀ t, ∃ u, u ≠ t ∧ a u = a t) : (univ.image a).card ≤ s := by
-  -- Each used label accounts for at least two of the 2s positions.
-  have h : 2 * (univ.image a).card ≤ (univ : Finset (Fin (2 * s))).card := by
-    apply Finset.mul_card_image_le_card (f := a) univ 2
-    intro b hb
-    obtain ⟨t, _, rfl⟩ := Finset.mem_image.mp hb
-    obtain ⟨u, hut, hu⟩ := ha t
-    exact Finset.one_lt_card.mpr ⟨u, mem_filter.mpr ⟨mem_univ _, hu⟩,
-      t, mem_filter.mpr ⟨mem_univ _, rfl⟩, hut⟩
-  rw [Finset.card_univ, Fintype.card_fin] at h
-  omega
-
-/-- P72 Lemma 2 counts words in which every used sample index occurs at least twice. -/
-theorem card_words_without_singletons (n s : ℕ) (hs : 0 < s) :
-    (univ.filter (fun a : Fin (2 * s) → Fin n =>
-      ∀ t, ∃ u, u ≠ t ∧ a u = a t)).card ≤ (2 * s) ^ (2 * s) * n ^ s := by
-  classical
-  let Code := (Fin (2 * s) → Fin s) × (Fin s → Fin n)
-  calc
-    _ ≤ (univ : Finset Code).card := by
-      -- Decode a position pattern and its label table by composition.
-      apply Finset.card_le_card_of_surjOn (fun p : Code => p.2 ∘ p.1)
-      intro a ha
-      let labels := univ.image a
-      have hlabels : labels.card ≤ s := card_image_le_of_no_singletons a (mem_filter.mp ha).2
-      let slot : labels ↪ Fin s := labels.equivFin.toEmbedding.trans (Fin.castLEEmb hlabels)
-      let used (t : Fin (2 * s)) : labels := ⟨a t, mem_image_of_mem a (mem_univ t)⟩
-      -- Pad unused slots with the first label, which exists for every word since s > 0.
-      let pad : Fin s → Fin n := fun _ => a ⟨0, by omega⟩
-      refine ⟨(slot ∘ used, Function.extend slot Subtype.val pad), mem_univ _, ?_⟩
-      funext t
-      exact slot.injective.extend_apply Subtype.val pad (used t)
-    _ = s ^ (2 * s) * n ^ s := by
-      simp only [Code, Finset.card_univ, Fintype.card_prod, Fintype.card_fun, Fintype.card_fin]
-    _ ≤ _ := Nat.mul_le_mul_right _ (Nat.pow_le_pow_left (by omega : s ≤ 2 * s) _)
-
 private lemma lpNorm_pow_eq_abs_moment {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
     {f : Ω → ℝ} {k : ℕ} (hk : k ≠ 0) (hf : AEStronglyMeasurable f μ) :
     lpNorm f k μ ^ k = ∫ x, |f x| ^ k ∂μ := by

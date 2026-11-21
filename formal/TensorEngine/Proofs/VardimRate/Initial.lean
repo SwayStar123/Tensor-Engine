@@ -3,7 +3,9 @@ import TensorEngine.Proofs.Blocks.Iid
 import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Programs.Initial.Law
 import TensorEngine.Proofs.Programs.Initial.PL
-import TensorEngine.Proofs.VardimRate.Summability
+import TensorEngine.Proofs.ProgramsAS.Coupling
+import TensorEngine.Proofs.VardimRate.Forward
+import TensorEngine.Proofs.VardimRate.RateSummability
 import TensorEngine.Proofs.VardimReal.Propagate
 
 open MeasureTheory Filter
