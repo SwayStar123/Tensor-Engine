@@ -1,4 +1,6 @@
 import Mathlib.Probability.HasLaw
+import TensorEngine.Proofs.Blocks.GaussRows
+import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.ProgramsAS.Initial
 import TensorEngine.Proofs.Programs.General.X.MZdotId
 import TensorEngine.Proofs.Programs.BPLikePlus.Parity
@@ -100,12 +102,58 @@ structure ExtendedCovariance (a : ℕ → ℝ) (cov : Matrix (Fin (d + K)) (Fin 
   matmuls : ∀ i j : Fin K, cov (Fin.natAdd d i) (Fin.natAdd d j) = if mat i = mat j ∧ tr i = tr j then
     ∫ u, populationInput σ φ K a i u * populationInput σ φ K a j u ∂(ivRow (Fin.append μ 0) cov) else 0
 
+private lemma output_hats_affine
+    (hh : ∀ (k : Fin K) ξ, Z ξ (Fin.natAdd d k) = H k ξ) :
+    ∃ B : Matrix (Fin (d + K)) (Fin (d + K)) ℝ,
+      (∀ ξ, Z ξ = Fin.append μ 0 + B *ᵥ ξ) ∧
+      (∀ i : Fin d, B (Fin.castAdd K i) = Fin.append ((CFC.sqrt S) i) (0 : Fin K → ℝ)) ∧
+      ∀ (t : Fin K) (l : Fin d), B (Fin.natAdd d t) (Fin.castAdd K l) = 0 := by
+  classical
+  let c := cls (encMat mat d) (encTr tr d)
+  let L := GenX.cholK (encMat mat d) (encTr tr d) (encSig σ d) (encPhi μ (CFC.sqrt S) φ)
+    (encPsi μ (CFC.sqrt S) ψ) (d + K) (d + K)
+  let P (t : Fin K) (s : Fin (d + K)) := if c s = c (d + t.val) then L (d + t.val) s else 0
+  -- Stack the padded input square root above the class-restricted hat coefficients.
+  let B : Matrix (Fin (d + K)) (Fin (d + K)) ℝ :=
+    Fin.append (fun i : Fin d => Fin.append ((CFC.sqrt S) i) (0 : Fin K → ℝ)) P
+  have hin (i : Fin d) : B (Fin.castAdd K i) = Fin.append ((CFC.sqrt S) i) (0 : Fin K → ℝ) :=
+    Fin.append_left _ _ i
+  have hout (t : Fin K) : B (Fin.natAdd d t) = P t := Fin.append_right _ _ t
+  refine ⟨B, ?_, hin, ?_⟩
+  · intro ξ
+    funext a
+    refine Fin.addCases (fun i => ?_) (fun t => ?_) a
+    · simp only [zV_init, Pi.add_apply, Fin.append_left, Matrix.mulVec, dotProduct, hin,
+        Fin.sum_univ_add, Fin.append_right, Pi.zero_apply, zero_mul, Finset.sum_const_zero, add_zero]
+    · simpa only [hh, Pi.add_apply, Fin.append_right, Pi.zero_apply, zero_add, Matrix.mulVec,
+        dotProduct, hout] using (show H t ξ = ∑ s, P t s * ξ s from rfl)
+  · intro t l
+    rw [hout]
+    -- A seed label never occurs in the oriented class of a program output.
+    exact if_neg (cls_fresh_ne mat tr l.isLt (Nat.le_add_right d t.val))
+
 /-- An affine row of initial inputs and Gaussian hats has TP2's possibly singular Gaussian law. -/
 theorem gaussian_law_of_output_hats
     (hh : ∀ (k : Fin K) ξ, Z ξ (Fin.natAdd d k) = H k ξ) :
     ∃ cov : Matrix (Fin (d + K)) (Fin (d + K)) ℝ, cov.PosSemidef ∧
       HasLaw Z (ivRow (Fin.append μ 0) cov) (stdPi (d + K)) := by
-  sorry
+  obtain ⟨B, hB, _, _⟩ := output_hats_affine mat tr σ φ ψ μ S K hh
+  let C := B * B.transpose
+  have hC : C.PosSemidef := Blocks.posSemidef_mul_transpose B
+  -- The factor B and the PSD square root of its Gram matrix induce the same centered law.
+  have hlin : (stdPi (d + K)).map (fun ξ => B *ᵥ ξ) =
+      (stdPi (d + K)).map (fun ξ => CFC.sqrt C *ᵥ ξ) :=
+    Blocks.map_rows_eq B (CFC.sqrt C) (CLT.sqrt_mul_transpose hC).symm
+  refine ⟨C, hC, ?_⟩
+  rw [funext hB]
+  refine ⟨(measurable_mulVec_add _ B).aemeasurable, ?_⟩
+  rw [ivRow_eq]
+  -- Translate both pushforwards by the prescribed mean, including the zero output means.
+  let m := Fin.append μ (0 : Fin K → ℝ)
+  have hshift := congrArg (fun ν : Measure (Fin (d + K) → ℝ) => ν.map (fun u => m + u)) hlin
+  rw [Measure.map_map (measurable_const_add m) (Blocks.measurable_mulVec B),
+    Measure.map_map (measurable_const_add m) (Blocks.measurable_mulVec (CFC.sqrt C))] at hshift
+  exact hshift
 
 /-- The encoded hat covariance gives exactly the input, mixed and same-orientation covariance blocks. -/
 theorem extendedCovariance_of_output_hats (hS : S.PosSemidef) (hφ : JointPLV φ)
@@ -113,6 +161,71 @@ theorem extendedCovariance_of_output_hats (hS : S.PosSemidef) (hφ : JointPLV φ
     {cov : Matrix (Fin (d + K)) (Fin (d + K)) ℝ} (hcov : cov.PosSemidef)
     (hlaw : HasLaw Z (ivRow (Fin.append μ 0) cov) (stdPi (d + K))) :
     ExtendedCovariance mat tr σ φ μ S K α cov := by
-  sorry
+  classical
+  let m := Fin.append μ (0 : Fin K → ℝ)
+  -- Read the supplied covariance by testing the same centered product under both Gaussian laws.
+  have hentry (a b : Fin (d + K)) :
+      (∫ ξ, (Z ξ a - m a) * (Z ξ b - m b) ∂(stdPi (d + K))) = cov a b := by
+    let f (u : Fin (d + K) → ℝ) := (u a - m a) * (u b - m b)
+    have hf : Measurable f :=
+      ((measurable_pi_apply a).sub_const (m a)).mul ((measurable_pi_apply b).sub_const (m b))
+    calc
+      _ = ∫ u, f u ∂(ivRow m cov) := hlaw.integral_comp hf.aestronglyMeasurable
+      _ = ∫ ξ, (CFC.sqrt cov *ᵥ ξ) a * (CFC.sqrt cov *ᵥ ξ) b ∂(stdPi (d + K)) := by
+        rw [ivRow_eq, integral_map (measurable_mulVec_add m _).aemeasurable hf.aestronglyMeasurable]
+        simp only [f, Pi.add_apply, add_sub_cancel_left]
+      _ = (CFC.sqrt cov * (CFC.sqrt cov).transpose) a b := integral_mv_mul (CFC.sqrt cov) a b
+      _ = cov a b := congrArg (fun A : Matrix (Fin (d + K)) (Fin (d + K)) ℝ => A a b)
+        (CLT.sqrt_mul_transpose hcov)
+  obtain ⟨B, hB, hin, hzero⟩ := output_hats_affine mat tr σ φ ψ μ S K hh
+  have hgram (a b : Fin (d + K)) : cov a b = ∑ s, B a s * B b s := by
+    calc
+      _ = ∫ ξ, (B *ᵥ ξ) a * (B *ᵥ ξ) b ∂(stdPi (d + K)) := by
+        simpa only [m, hB, Pi.add_apply, add_sub_cancel_left] using (hentry a b).symm
+      _ = _ := integral_mv_mul B a b
+  refine ⟨hcov, ?_, ?_, ?_⟩
+  · intro i j
+    -- Only the first d columns contribute to the input Gram block.
+    rw [hgram, Fin.sum_univ_add]
+    simpa only [hin, Fin.append_left, Fin.append_right, Pi.zero_apply, mul_zero,
+      Finset.sum_const_zero, add_zero, Matrix.mul_apply, Matrix.transpose_apply] using
+      congrArg (fun A : Matrix (Fin d) (Fin d) ℝ => A i j) (CLT.sqrt_mul_transpose hS)
+  · intro i t
+    rw [hgram, Fin.sum_univ_add]
+    simp only [hin, Fin.append_left, Fin.append_right, hzero, Pi.zero_apply, mul_zero,
+      zero_mul, Finset.sum_const_zero, add_zero]
+  · intro i j
+    -- Removing the seed offset preserves equality of oriented matrix labels.
+    have hclass : cls (encMat mat d) (encTr tr d) (d + i.val) =
+        cls (encMat mat d) (encTr tr d) (d + j.val) ↔ mat i = mat j ∧ tr i = tr j := by
+      rw [cls_eq_iff]
+      simp only [encMat_ge mat (Nat.le_add_right d _), encTr_ge tr (Nat.le_add_right d _),
+        Nat.add_sub_cancel_left, Fin.castAdd_inj]
+    have hhat := GenX.zHat_cov (encMat mat d) (encTr tr d) (encSig σ d) (encPsi μ (CFC.sqrt S) ψ)
+      (jointPL_encPhi μ (CFC.sqrt S) hφ) (Nat.add_lt_add_left i.isLt d)
+      (Nat.add_lt_add_left j.isLt d)
+    calc
+      _ = ∫ ξ, H i ξ * H j ξ ∂(stdPi (d + K)) := by
+        simpa only [m, Fin.append_right, Pi.zero_apply, sub_zero, hh] using
+          (hentry (Fin.natAdd d i) (Fin.natAdd d j)).symm
+      _ = _ := by
+        apply hhat.trans
+        by_cases h : mat i = mat j ∧ tr i = tr j
+        · rw [if_pos (hclass.2 h), if_pos h]
+          -- Decode the two frozen inputs before changing variables to the user row law.
+          have hX (t : Fin K) : Measurable (X t) := by
+            have hr : Measurable (rowPrefix (d := d) t.isLt.le) :=
+              measurable_pi_iff.2 fun l =>
+                measurable_pi_apply (Fin.castLE (Nat.add_le_add_left t.isLt.le d) l)
+            have hm : Measurable (fun _ : Fin (d + K) → ℝ => fun b : Fin t.val => α b) := measurable_const
+            exact ((measurable_of_jointPLV hφ t).comp (hm.prodMk hr)).const_mul (σ t)
+          calc
+            _ = ∫ ξ, X i (Z ξ) * X j (Z ξ) ∂(stdPi (d + K)) := by
+              unfold GenX.gramG
+              apply integral_congr_ae
+              exact Filter.Eventually.of_forall fun ξ => congrArg₂ (· * ·)
+                (encoded_xStar_eq mat tr σ φ ψ μ S K i ξ) (encoded_xStar_eq mat tr σ φ ψ μ S K j ξ)
+            _ = _ := hlaw.integral_comp ((hX i).mul (hX j)).aestronglyMeasurable
+        · rw [if_neg (mt hclass.1 h), if_neg h]
 
 end TensorEngine.Programs.IV
