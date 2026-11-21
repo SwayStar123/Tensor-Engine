@@ -154,7 +154,8 @@ class GroupedOutput(nn.Module):
 class Indexer(nn.Module):
     """The lightning indexer: I_ts = sum_h w_th ReLU(q_th . k_s), its keys the compressed entries of its own pooled
     projection (V4) or a projection of the main compressed KV (V4.1); input detached, scores restricted to complete
-    earlier blocks and fed to an objective of their own."""
+    earlier blocks (floor(t / r) > i at every ratio: at ratio 1 the earlier positions, the current one the near
+    window's) and fed to an objective of their own."""
 
     def __init__(self, latent: int, d: int, own_keys: bool, ratio: int, dims: Dims, headwise_muon: bool):
         super().__init__()
@@ -185,9 +186,7 @@ class Indexer(nn.Module):
         scores = (q @ k[:, None].transpose(-1, -2) * di.index_dim ** -0.5).relu()        # (B, H_I, T, T_c)
         w = self.weights(x.detach())                                                   # (B, T, H_I)
         index = mix(w[:, :, None, :], scores.permute(0, 2, 3, 1))                      # (B, T, T_c)
-        if self.ratio > 1:
-            index = keymask(index, "blocks", block=self.ratio)
-        return objective(index)
+        return objective(keymask(index, "blocks", block=self.ratio))
 
 
 class CompressedAttention(nn.Module):
@@ -259,7 +258,7 @@ class CompressedAttention(nn.Module):
                 p * (p.clamp_min(tiny).log() - q.clamp_min(tiny).log()),
                 torch.zeros_like(p),
             ).sum(-1)
-            self.indexer_kl = terms[valid].mean() if valid.any() else index.sum() * 0
+            self.indexer_kl = terms[valid].sum() / valid.sum().clamp_min(1)     # no valid row: 0, not NaN
         values = torch.cat([kv, kv_c], dim=1)[:, None]
         y = (probs @ values).transpose(1, 2)
         y_nope, y_rope = y.split([d.head_dim - d.rotary_dim, d.rotary_dim], dim=-1)
