@@ -22,8 +22,9 @@ import torch
 from tensor_engine import Graph, Mono, derive_for, format_table, parameterize, trace
 from tensor_engine.errors import DerivationError
 from tensor_engine.assumptions import ExactRank, Structure
-from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FULL_RANK_GRADIENT, LAG_LIFT,
-                                    RANK_ONE_GRADIENT, RANK_READING, SHAMPOO, SHAMPOO2, SOAP, Chain, read_rank)
+from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, EIGENBASIS_DIAGONAL_GRADIENT, FLAT_GRADIENT_SPECTRUM,
+                                    FULL_RANK_GRADIENT, LAG_LIFT, RANK_ONE_GRADIENT, RANK_READING, SHAMPOO, SHAMPOO2,
+                                    SOAP, SPECTRUM_SIZED_EPS, Assignment, Chain, counted_rank, read_rank)
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
@@ -33,7 +34,10 @@ from .rank_counts import with_base_counts
 
 PRESETS = {"shampoo": SHAMPOO, "shampoo2": SHAMPOO2, "soap": SOAP}
 HIDDEN = ("W_q0", "W_o0", "W_up1", "W_down1")
+# a U V^T step (SOAP; Shampoo at e_left + e_right = 1/2) reads the spectrum for its eps only
+SPECTRUM = {"shampoo": SPECTRUM_SIZED_EPS, "shampoo2": FLAT_GRADIENT_SPECTRUM, "soap": SPECTRUM_SIZED_EPS}
 BASE = {"vocab": 1024, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 32}   # vocab above every width: see below
+VOCAB_CAPPED = {"W_q0", "W_k0", "W_v0"}   # growing fans on position-wise reads of the fixed vocabulary
 
 
 WIDE = Mono.of(width=1)    # a declared cap growing like the fans: the full-rank exponents, past any vocabulary cap
@@ -41,6 +45,11 @@ WIDE = Mono.of(width=1)    # a declared cap growing like the fans: the full-rank
 
 def _ranked(preset, rank):
     return Chain(replace(preset.transform, rank=rank), preset.name)
+
+
+def _ranked_with_vocab_cap(preset, rank):
+    return Assignment([(lambda p, g: p.name in VOCAB_CAPPED, _ranked(preset, ExactRank(ONE)), None),
+                       (lambda p, g: True, _ranked(preset, rank), None)], preset.name)
 
 
 def _derived(graph, optimizer):
@@ -83,14 +92,33 @@ def test_fixed_uses_above_the_fans_hold_their_fixed_rank_past_the_crossover(name
     (`test_fixed_uses_read_the_counted_rank`), holding above where the fans reach R, 512 / 32 = 16x the base width.
     Below it is the crossover's full-rank side, whose eps (a cap ~ width, `WIDE`) differs at every hidden matrix."""
     preset, graph = PRESETS[name], _counted(512)
-    d, rules = _derived(graph, _ranked(preset, "auto"))
+    auto = _ranked(preset, "auto")
+    d, rules = _derived(graph, auto)
+    # Declaring "full" with the same counts also resolves through the shared reading.
+    assert format_table(rules) == format_table(_derived(graph, _ranked(preset, "full"))[1])
     _, full = _derived(_counted(None), _ranked(preset, WIDE))
     assert all(rules[w].eps != full[w].eps for w in HIDDEN)
     assert RANK_READING in d.stated and not {FULL_RANK_GRADIENT, RANK_ONE_GRADIENT} & set(d.stated)
-    _crossovers_follow_the_reading(d, graph, _ranked(preset, "auto").transform)
+    _crossovers_follow_the_reading(d, graph, auto.transform)
+    geometry = param_geometry(graph)
+    one = _ranked(preset, "one").transform
+    for w, param in graph.params.items():
+        if param.is_matrix:
+            g = geometry[w]
+            read = auto.transform_for(param, g)
+            assert read.cap == ExactRank(ONE)
+            assert counted_rank(read.cap, g.read_fan_in, g.fan_out) == ONE
     for w in HIDDEN:
-        g = param_geometry(graph)[w]
-        (crossing,) = read_rank(g, SHAMPOO.transform).crossings
+        g = geometry[w]
+        read = auto.transform_for(graph.params[w], g)
+        # Fixed rank and rank one give the same damping exponent at a common gradient scale.
+        fans = (g.read_fan_in, g.fan_out)
+        assert read.eps(ONE, *fans) == one.eps(ONE, *fans)
+        stated = set(d.param_stated[w])
+        assert {RANK_READING, EIGENBASIS_DIAGONAL_GRADIENT, SPECTRUM[name]} <= stated
+        assert not {FULL_RANK_GRADIENT, RANK_ONE_GRADIENT} & stated
+        assert (DAMPING_ABOVE_ROUNDOFF in stated) == (name == "soap")
+        (crossing,) = read_rank(g, auto.transform).crossings
         base_fan = min(g.base_read_fan_in, g.base_fan_out)
         assert (crossing.holds, crossing.ratio, crossing.other) == ("above", 512 / base_fan, 1)
 
@@ -102,19 +130,21 @@ def test_uses_below_the_fans_read_the_use_count(name):
     position-wise, W_q0: V is below R in the limit), nothing stated about a full or rank-one gradient at the hidden
     matrices, and the reading's crossovers."""
     rho = Mono.of(width=F(1, 2))
-    preset, graph = PRESETS[name], lambda: _counted(4, rho)
-    d, rules = _derived(graph(), _ranked(preset, "auto"))
-    explicit, full, one, fixed = (_derived(_counted(None, rho), _ranked(preset, rank))[1]
-                                  for rank in (rho, WIDE, "one", ExactRank(ONE)))
+    preset, graph = PRESETS[name], _counted(4, rho)
+    d, rules = _derived(graph, _ranked(preset, "auto"))
+    undeclared = _counted(None, rho)
+    _, explicit = _derived(undeclared, _ranked_with_vocab_cap(preset, rho))
+    full, one = (_derived(undeclared, _ranked(preset, rank))[1] for rank in (WIDE, "one"))
+    assert format_table(rules) == format_table(explicit)
     assert not {FULL_RANK_GRADIENT, RANK_ONE_GRADIENT} & {s for w in HIDDEN for s in d.param_stated[w]}
     assert RANK_READING in d.stated
-    geometry = param_geometry(graph())
-    _crossovers_follow_the_reading(d, graph(), _ranked(preset, "auto").transform)
+    geometry = param_geometry(graph)
+    _crossovers_follow_the_reading(d, graph, _ranked(preset, "auto").transform)
     for w in HIDDEN:
-        capped = geometry[w].input_set is not None
+        capped = w in VOCAB_CAPPED
+        assert (geometry[w].input_set is not None) == capped
         assert read_rank(geometry[w], SHAMPOO.transform).rank == (ExactRank(ONE) if capped else ExactRank(rho))
         assert d.params[w].structure is Structure.FLAT
-        assert format_table({w: rules[w]}) == format_table({w: (fixed if capped else explicit)[w]}), w
         if not capped:
             assert rules[w].eps != full[w].eps and rules[w].eps != one[w].eps
 
@@ -127,20 +157,33 @@ def test_uses_growing_faster_than_the_fans_read_full_past_their_crossover(name):
     rho = Mono.of(width=2)
     preset, graph = PRESETS[name], _counted(4, rho)
     d, rules = _derived(graph, _ranked(preset, "auto"))
-    _, full = _derived(_counted(None, rho), _ranked(preset, WIDE))
+    undeclared = _counted(None, rho)
+    _, explicit = _derived(undeclared, _ranked_with_vocab_cap(preset, WIDE))
+    _, one = _derived(undeclared, _ranked(preset, "one"))
+    assert format_table(rules) == format_table(explicit)
+    assert RANK_READING in d.stated
     _crossovers_follow_the_reading(d, graph, _ranked(preset, "auto").transform)
-    capped = {w for w in HIDDEN if param_geometry(graph)[w].input_set is not None}
+    geometry = param_geometry(graph)
+    capped = {w for w in HIDDEN if geometry[w].input_set is not None}
     assert capped == {"W_q0"}
     for w in HIDDEN:
-        g = param_geometry(graph)[w]
+        g = geometry[w]
         reading = read_rank(g, SHAMPOO.transform)
         base_fan = min(g.base_read_fan_in, g.base_fan_out)
+        stated = set(d.param_stated[w])
+        assert {RANK_READING, EIGENBASIS_DIAGONAL_GRADIENT, SPECTRUM[name]} <= stated
+        assert d.params[w].structure is Structure.FLAT and RANK_ONE_GRADIENT not in stated
+        assert (FULL_RANK_GRADIENT in stated) == (w not in capped)
+        assert (DAMPING_ABOVE_ROUNDOFF in stated) == (name == "soap")
+        floors = [(c.axis, c.holds, c.crossover) for c in d.crossovers.get(("delta", w), ())
+                  if c.tensor == w and c.claim == DAMPING_ABOVE_ROUNDOFF.name]
+        assert floors == ([("width", "below", None)] if name == "soap" and w not in capped else [])
         if w in capped:
             assert reading.rank == ExactRank(ONE) and [(c.holds, c.ratio, c.other) for c in reading.crossings] == [
                 ("above", g.input_set[1] / base_fan, 1)]
             continue
         (crossing,) = reading.crossings
-        assert reading.rank == "full" and rules[w].eps == full[w].eps
+        assert reading.rank == "full" and rules[w].eps != one[w].eps
         assert (crossing.holds, crossing.ratio, crossing.other) == ("above", base_fan / 4, 2)
 
 
@@ -157,8 +200,10 @@ def test_fixed_uses_read_the_counted_rank(name, uses):
     assert format_table(rules) == format_table(explicit)
     for w in HIDDEN:
         reading = read_rank(d.params[w].geometry, auto.transform)
-        assert (reading.rank, reading.base, d.params[w].structure) == (rank, min(uses, 32), Structure.FLAT)
-        assert {RANK_READING, LAG_LIFT, FLAT_GRADIENT_SPECTRUM} <= set(d.param_stated[w])
+        g = d.params[w].geometry
+        assert (reading.rank, reading.base, d.params[w].structure) == (
+            rank, min(uses, g.base_read_fan_in, g.base_fan_out), Structure.FLAT)
+        assert {RANK_READING, LAG_LIFT, EIGENBASIS_DIAGONAL_GRADIENT, SPECTRUM[name]} <= set(d.param_stated[w])
         assert not {RANK_ONE_GRADIENT, FULL_RANK_GRADIENT} & set(d.param_stated[w])
         assert (DAMPING_ABOVE_ROUNDOFF in d.param_stated[w]) == (name == "soap")
 
@@ -283,7 +328,7 @@ def _slopes(name, optimizer, graph, d, rules, batch, seq, widths, param="W_up1")
 @pytest.mark.parametrize("batch,seq,widths", [(8, 8, (128, 256, 512)), (8, 64, WIDTHS), (1, 1, WIDTHS)])
 def test_executed_statistics_scale_follows_the_derived_eps_past_the_crossover(name, batch, seq, widths):
     """The executed trace / rank scale's width slope at a fixed batch x positions T against two eps exponents (the
-    flat spectrum the eps premises, `FLAT_GRADIENT_SPECTRUM`, is not tested: see `_executed_scale`). T = 64, measured
+    spectrum premise for eps, `SPECTRUM_SIZED_EPS`, is not tested: see `_executed_scale`). T = 64, measured
     at 4-16x, past its crossover (2x): the derived (fixed-rank) exponent fits and the full-rank one the base sizes alone
     would read is rejected. T = 512, measured at 1-4x, below its crossover (16x): the crossover's full-rank side fits
     and the derived one is rejected. T = 1: the fixed rank fits at every width, full rank is rejected. The vocabulary

@@ -184,14 +184,17 @@ def _vocabulary(name: str) -> tuple:
 
 
 def _alternatives(assumptions: Assumptions, name: str):
-    """`assumptions` with ``name`` set to each other value of its vocabulary that `Assumptions` accepts."""
+    """`assumptions` with ``name`` set to each other value of its vocabulary that `Assumptions` accepts, each distinct
+    result once (a value it normalises to another, e.g. a coherence beta of 0 or 1, is that one)."""
+    seen = {assumptions}
     for value in _vocabulary(name):
-        if value == getattr(assumptions, name):
-            continue
         try:
-            yield value, replace(assumptions, **{name: value})
+            changed = replace(assumptions, **{name: value})
         except ValueError:
             continue
+        if changed not in seen:
+            seen.add(changed)
+            yield value, changed
 
 
 def _set_entry(entries, key, value):

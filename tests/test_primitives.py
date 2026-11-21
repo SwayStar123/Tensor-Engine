@@ -1296,11 +1296,13 @@ def test_scheduling_runs_with_torch_unavailable():
 
     code = ("import sys; sys.modules['torch'] = None; "
             "from tensor_engine.calculus import Elementwise, Identity; "
+            "from fractions import Fraction; "
             "from tensor_engine.sde import TrainingScale, schedule; "
+            "scale = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)); "
             "from tensor_engine.assumptions import REPRESENTABLE_SECOND_MOMENT; "
-            "schedule(Identity(), TrainingScale.weak_force()); "
-            "schedule(Elementwise(), TrainingScale.weak_force()); "
-            "s = schedule(Elementwise(), TrainingScale.weak_force(), betas=(0.5, 0.75), eps=2**-60); "
+            "schedule(Identity(), scale); "
+            "schedule(Elementwise(), scale); "
+            "s = schedule(Elementwise(), scale, betas=(0.5, 0.75), eps=2**-60); "
             "assert REPRESENTABLE_SECOND_MOMENT in s.assumes; "
             "assert sys.modules['torch'] is None; print('ok')")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,

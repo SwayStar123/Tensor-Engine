@@ -8,10 +8,11 @@ the golden with the change (and a docs/findings.md entry if it changes behaviour
 """
 import difflib
 import re
+from functools import partial
 
 import pytest
 
-from tests.derivation_grid import GRAPHS, RULE_SETTINGS, derivation_cases, format_derivation_case
+from tests.derivation_grid import GRAPHS
 from tests.prebuild import default_derivation_case
 from tools import behaviour_dump
 
@@ -34,24 +35,9 @@ DERIVATION = behaviour_dump.golden_files("derivation")
 
 @pytest.mark.parametrize("path", DERIVATION, ids=lambda path: path.stem)
 def test_derivation_behaviour_matches_golden(path, default_derivation_case):
-    from tensor_engine import derive_for, parameterize
-
-    def dump():
-        if path.stem not in GRAPHS:
-            return DERIVATION[path]()
-        cases = []
-        for label, make, opt, a, _ in derivation_cases():
-            graph, optimizer, assumptions = label.split(" / ")
-            if graph != path.stem:
-                continue
-            if assumptions == "default":
-                cases.append(default_derivation_case(graph, optimizer).text)
-            else:
-                d = derive_for(make(), opt, a)
-                rules = (parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS)
-                cases.append(format_derivation_case(label, d, rules))
-        return "\n".join(cases) + "\n"
-
+    dump = DERIVATION[path]
+    if path.stem in GRAPHS:     # the CLI's dump, its default-assumption cases from the run's clean shared build
+        dump = partial(dump, default_case=lambda graph, optimizer: default_derivation_case(graph, optimizer).text)
     assert_matches_golden(path, dump)
 
 
@@ -59,7 +45,9 @@ def test_every_derivation_golden_file_is_a_shard():
     assert set(behaviour_dump.DERIVATION.glob("*.txt")) == set(DERIVATION)
 
 
-def test_derivation_failure_propagates(monkeypatch):
+@pytest.mark.parametrize("graph, provided", [("mlp2_relu", False), ("deep", True)])
+def test_derivation_failure_propagates(monkeypatch, graph, provided):
+    """On the CLI's path and on the golden test's (default cases provided, the others derived)."""
     import tensor_engine
 
     real, calls = tensor_engine.derive_for, []
@@ -71,8 +59,9 @@ def test_derivation_failure_propagates(monkeypatch):
         return real(*args, **kw)
 
     monkeypatch.setattr(tensor_engine, "derive_for", fail_first)
+    provider = {"default_case": lambda graph, optimizer: ""} if provided else {}
     with pytest.raises(RuntimeError, match="unexpected"):
-        behaviour_dump.derivation_shards()["mlp2_relu"]()
+        behaviour_dump.derivation_shards()[graph](**provider)
 
 
 def test_freeze_failure_propagates(monkeypatch, tmp_path):

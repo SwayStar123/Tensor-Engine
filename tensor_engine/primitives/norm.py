@@ -265,6 +265,11 @@ class Norm(Primitive):
         single = _centred_single(op)
         return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
 
+    def fixed_radius(self, op):
+        # eps-free (0, or the dtype's machine eps: below its statistic's rounding; a clamp at it is then inert) with a
+        # per-position statistic
+        return not couples_slots(op) and (op.attrs["eps"] == 0 or bool(op.attrs.get("default_eps")))
+
     def parameter_multiplied_inputs(self, op):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
 
@@ -758,11 +763,12 @@ def _degenerate(op, x, shape, coef, power, eps, held, particles=()) -> tuple[str
     shape (r = 1, its smallest value for an order at least 0) at most eps (`_against`; a clamp's clamped rows). Both
     kinds are marked. Eps-dominated of order above r^0 the limit drops eps that the base shape's value is set by: refused
     outright (`Norm.limit`); the rest only where a step moves them. A clamp is linear (x / eps) below its threshold, so
-    its zero rows are clamped, not singular. An undetermined input is refused already (`Tape.record`). A normaliser's
-    rows that are ``particles`` (axes) of a law (`_tail_guard`'s, its density near 0 stated: mass p = O(eps^(k/2))
-    below eps at the input's order k) are tail draws where at most one of the N particles of their slice is below eps
-    (two or more have probability at most (N p)^2 / 2 under the law, so they read a sub-population at eps, refused;
-    over many slices a tail can trip this, which only over-refuses)."""
+    its zero rows are clamped, not singular. An undetermined input is refused already (`Tape.record`). Rows that are
+    ``particles`` (axes) of a law are draws of it, averaged by the limit: at order 0 none is marked (eps is in the
+    limit, a sub-eps draw's radius sqrt((s0 + eps) / s(u)) is positive and `_reach` reads it), unlike a fixed row,
+    which eps dominates at every width; above order 0 (mass p = O(eps^(k/2)) below eps at the input's order k,
+    `_tail_guard`) a slice of N is a tail draw where at most one is below eps (two or more: probability at most
+    (N p)^2 / 2, a sub-population at eps, refused)."""
     import torch
     clamp = op.attrs.get("clamp")
     what = "norm" if clamp else STATISTICS[op.attrs.get("norm_kind", "rms")]
@@ -778,7 +784,7 @@ def _degenerate(op, x, shape, coef, power, eps, held, particles=()) -> tuple[str
         statistic <= CANCELLED * _per_statistic(op, a.pow(2), lambda t, ds: t.mean(ds, keepdim=True))
     order, at_eps = _order(op, x, power), (statistic <= _against(op, eps)) & ~cancelled
     if particles and not clamp:
-        at_eps = at_eps & (at_eps.sum(particles, keepdim=True) > 1)
+        at_eps = at_eps & (at_eps.sum(particles, keepdim=True) > 1) if order > 0 else torch.zeros_like(at_eps)
     dominates = held is None and (order < 0 or bool(at_eps.any()))
     found = [f"its {what} is zero at init (a cancellation, at most {CANCELLED:g} of its input's mean square): "
              f"{SINGULAR}"] if cancelled.any() else []

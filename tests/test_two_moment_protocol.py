@@ -113,7 +113,7 @@ def _synthetic_observation(batch, duration, seed, violation=0.0):
 
 
 def test_rule_normalization_recovers_known_exponents(monkeypatch):
-    # Default weak_force law: force factor D^-1 and forcing factor B^-1, which the synthetic raw
+    # Default matched-horizon law (gamma_D = -1/2): force factor D^-1 and forcing factor B^-1, which the synthetic raw
     # force (duration^-1) and forcing (batch^-1) follow up to the injected violation.
     def synthetic(batch, duration, seed, repetitions, training, reference):
         return _synthetic_observation(batch, duration, seed, violation=0.4)

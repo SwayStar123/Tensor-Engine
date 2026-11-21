@@ -6,6 +6,22 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-20)
 
+A model-level loss-rate κ does not predict optimal-lr shifts: a pre-registered replication passes 3/9 (one global lr 5/9, shuffle p = 0.92); the first test's 11/12 most likely reflected the headline-definition choice and a pair set of common-Jacobian rescalings, argued, not tested ([log](findings_log.md#2026-11-18--a-model-level-loss-rate-κ-does-not-predict-optimal-lr-shifts)).
+Adam's √B batch lr holds while B < B_simple at both ends (P135: η* = B^(1−a) g(D)). The duration power γ_D is not graph-determined: measured runs leave the matched horizon (γ_D = −½; optimum D^-0.37 → D^-0.11), so the engine takes γ_D as an assertion and leaves it undetermined without one; depth transfers. O19 ([premise](findings_log.md#2026-11-19--the-duration-lrs-token-power-is-an-asserted-exponent-γ_d-the-batch-power-needs-only-noise-dominance); [log](findings_log.md#2026-11-18--the-duration-lr-rests-on-a-run-premise-matched-d--b_simple-that-measured-runs-violate-b-holds-inside-its-regime); [first miss](findings_log.md#2026-11-18--adams-batch-and-duration-lr-optima-miss-the-engines-rule-at-the-tiny-model-operating-point-the-cause-is-open)).
+SOAP and Shampoo with powers summing to ½ read U Vᵀ while the gradient stays diagonal in the statistics' eigenbases.
+Only their eps needs a spectrum premise. SOAP also needs eps above eigh's rank-dependent roundoff floor, at an
+undetermined width crossover when the rank grows. The noisy regime is open. Sign(M) of a fixed term count has Θ(1)
+stable rank, so AdaMuon reads the fixed gradient rank at the rank-one cap, with an undetermined flat window
+([log](findings_log.md#2026-11-19--soaps-flat-reading-needs-a-diagonal-gradient-above-eighs-roundoff-signm-of-fixed-terms-is-rank-θ1)).
+A depth stack's zero-query read is its state over n: zero-query Block AttnRes and pre-norm share the L ≫ L* rule. The depth
+factor is the finite-depth law Q(L)^-1/2, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation (`depth_factors`), at a ρ_T
+asserted on the target run: the Gram ratio of the accumulated writes (init writes included) at the tuning horizon,
+drifting as ρ_0 (L/L_0)^-g (asymptotic exponent max(½, 1 − g/2)), each unit's write norm over the trained embedding
+norm depth-free. It rests on the depth-free stream makeup, an unproved premise with a known counterexample class
+(solvable models, pre-norm stacks under Adam included); without
+it the factor is undetermined. α = 1 is its L ≫ L* limit at g = 0; ρ_T = 0 gives L^-1/2. The push's per-step summed
+change has no executed check yet (todo O7b) ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)).
+
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
 without a key axis is read and executed differently. Five live under-statements, found by the fuzzer ([log](findings_log.md#2026-11-16--copies-gradients-and-updates-are-read-as-independent-and-softmax-without-keys-five-live-under-statements)).
@@ -274,10 +290,11 @@ compositions are errors rather than a clock inferred from only one component.
 Envelope algebra and comparisons are exact over nonnegative scaling rays. A polynomial bound for a fixed number of
 axes is argued, not proved. Coupled rules use verified regional atlases for encoded fixed-support components when
 exploration completes; exact and sampled components compose per variable. Budget exhaustion, support changes, and
-unrepresentable maps retain distinct sampled diagnostics. A residual stream's least fixed point is solved exactly
-where `fixpoint`'s rule decides it; it can jump inside the cone (a block gain crossing 1 at n = L), which is refused
-for a derivation's own streams and read at a checked pre-fixed point for a built share (an upper bound, `built shares
-bounded`; the per-axis product shipped before under-read it).
+unrepresentable maps retain distinct sampled diagnostics. A residual stream's least fixed point, change and gradient
+alike, is solved exactly where `fixpoint`'s rule decides it; it can jump inside the cone (a block gain crossing 1 at
+n = L), which is refused for a derivation's own streams and read at a checked pre-fixed point for a built share (an
+upper bound, `built shares bounded`; the per-axis product shipped before under-read it). A jump has no least scale
+above it: its exact form is a value per cell of the ray cone, which no consumer carries yet.
 
 Stacked optimizer transforms use each independent matrix block's geometry. Score clipping is per score coordinate
 when those coordinates retain independent parameter slices through reshapes, but not when an expand copies one slice.
@@ -414,12 +431,13 @@ before they are relied on.
     can attain one, and value-preserving primitive rules carry established bounds without changing them.
   - Conformance holds for the MLP (within 0.15 over 16x width; Adam / SGD / Muon), the modern transformer along width
     and depth, and attention's sequence-length gradients.
-  - Every frontier primitive has a conformance case. AttnRes depth changes are whitelisted; its later-step behavior is
-    uncalibrated and its detector has no measured power control, so the optimizer-dependent interpretation and earlier
-    raw counts are not current beliefs.
-  - A depth stack's gradients are read at its earliest entries' (embedding, block 1): L^0 at init, measured flat;
-    entries below the first and random queries are stated, not derived (findings log 2026-11-15 'A depth stack's
-    gradients'). Open: a push with no parameter upstream does not state entries below the first.
+  - Every frontier primitive has a conformance case. A depth stack is read as its state (start + entries, a residual
+    stream with factor 1; a zero-query read is that over n): Block AttnRes takes its pre-norm twin's coefficients, and
+    its depth case passes with only the executor's entries-for-state deviation; its push's summed change is unseen
+    there (the embedding's change hides it). A norm after each read cancels the read's 1/l, so every entry, the earliest
+    included, gets the representative's gradient (L^0 at init, measured flat); #287's earliest-entry reading applies
+    only to reads whose scale the loss sees (stated, `EARLY_READS`). Random queries are stated (`RANDOM_QUERY`).
+    Findings log 2026-11-19.
   - Conformance gates each slope at a named allowance plus k standard errors (Student-t at 99.7%, every detector
     asserting power ≥ 0.99; three SEs from four seed sets was a 94% band), and most named opt-outs were seed noise. Under held
     selections the MoE cases' re-selection switching is absent, so far-seed trimming and the full-mean tier are removed (a
@@ -503,7 +521,7 @@ before they are relied on.
   - Batch and duration exponents follow from each transform.
   - Every `rank="auto"` reads r = min(R, b_in, b_out) in the limit: the terms' min on every ray, a fixed count even
     where a growing fan is below it at the trace sizes (rank one only for one term per step that no momentum lag
-    lifts; a fixed r > 1 is a flat step of fixed rank,
+    lifts; a fixed r > 1 gives a flat fixed-rank step for the spectral reading,
     [log](findings_log.md#2026-11-19--a-fixed-rank-above-one-is-flat-not-rank-one)), R the summed hard use count (the product
     of the input extents a parameter is broadcast over, not Adam's P_eff) capped by a fixed vocab feeding it
     position-wise; where different terms are the smallest along different axes r is their envelope. Below the
@@ -658,7 +676,16 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Adam eps read gates zero at init as random (blind test P155)](findings_log.md#2026-11-20--adam-eps-read-gates-zero-at-init-as-random-blind-test-p155)
 - [A fixed count is the rank's limit even where a growing fan is below it at the trace sizes](findings_log.md#2026-11-20--a-fixed-count-is-the-ranks-limit-even-where-a-growing-fan-is-below-it-at-the-trace-sizes)
+- [The depth factor is the finite-depth law Q(L)^-1/2 at a run-stated rho](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)
+- [The depth exponent is selected by the blocks' common share: a stated family, a finite-depth crossover](findings_log.md#2026-11-19--the-depth-exponent-is-selected-by-the-blocks-common-share-a-stated-family-a-finite-depth-crossover)
+- [A depth stack is a residual stream read over n: Block AttnRes takes its pre-norm twin's depth rule](findings_log.md#2026-11-19--a-depth-stack-is-a-residual-stream-read-over-n-block-attnres-takes-its-pre-norm-twins-depth-rule)
+- [The finite-K readout term b_⊥: zero behind the final norm, the gain's κ; the in-span share is missing](findings_log.md#2026-11-19--the-finite-k-readout-term-b_-zero-behind-the-final-norm-the-gains-κ-the-in-span-share-is-missing)
+- [A broadcast stack's change rule over-read its built term by G^1/2](findings_log.md#2026-11-19--a-broadcast-stacks-change-rule-over-read-its-built-term-by-g12)
+- [SOAP's flat reading needs a diagonal gradient above eigh's roundoff; Sign(M) of fixed terms is rank Θ(1)](findings_log.md#2026-11-19--soaps-flat-reading-needs-a-diagonal-gradient-above-eighs-roundoff-signm-of-fixed-terms-is-rank-θ1)
+- [The duration lr's token power is an asserted exponent γ_D; the batch power needs only noise dominance](findings_log.md#2026-11-19--the-duration-lrs-token-power-is-an-asserted-exponent-γ_d-the-batch-power-needs-only-noise-dominance)
+- [Stream gradients' least fixed point is solved exactly; V4.1's coupled router rules diverge; its mHC jump is real](findings_log.md#2026-11-19--stream-gradients-least-fixed-point-is-solved-exactly-v41s-coupled-router-rules-diverge-its-mhc-jump-is-real)
 - [Top-k attention's selected-set boundary and auxiliary loss](findings_log.md#2026-11-19--top-k-attentions-selected-set-boundary-and-auxiliary-loss)
 - [Pool's shared input at random logits](findings_log.md#2026-11-19--pools-shared-input-at-random-logits)
 - [Attention's realised query Gram](findings_log.md#2026-11-19--attentions-realised-query-gram)
@@ -669,6 +696,9 @@ before they are relied on.
 - [A polar router step concentrates on its selected rows](findings_log.md#2026-11-19--a-polar-router-step-concentrates-on-its-selected-rows-the-unsplit-router-refusal-was-a-missing-nk12)
 - [Sinkhorn's backward is two-sided off the gauge; its defects cross over per mode; row-coupled slice shares are derived](findings_log.md#2026-11-19--sinkhorns-backward-is-two-sided-off-the-gauge-its-defects-cross-over-per-mode-row-coupled-slice-shares-are-derived)
 - [P60b and P60c certify product scales by shape or within a query budget, which realistic runs exceed](findings_log.md#2026-11-19--p60b-and-p60c-certify-product-scales-by-shape-or-within-a-query-budget-which-realistic-runs-exceed)
+- [The duration lr rests on a run premise (matched D / B_simple) that measured runs violate; √B holds inside its regime](findings_log.md#2026-11-18--the-duration-lr-rests-on-a-run-premise-matched-d--b_simple-that-measured-runs-violate-b-holds-inside-its-regime)
+- [Adam's batch and duration lr optima miss the engine's rule at the tiny-model operating point; the cause is open](findings_log.md#2026-11-18--adams-batch-and-duration-lr-optima-miss-the-engines-rule-at-the-tiny-model-operating-point-the-cause-is-open)
+- [A model-level loss-rate κ does not predict optimal-lr shifts](findings_log.md#2026-11-18--a-model-level-loss-rate-κ-does-not-predict-optimal-lr-shifts)
 - [SGD's normaliser-tail threshold refuses gradients read only once](findings_log.md#2026-11-18--sgds-normaliser-tail-threshold-refuses-gradients-read-only-once)
 - [A product of two copied streams misses the executed Adam step](findings_log.md#2026-11-18--a-product-of-two-copied-streams-misses-the-executed-adam-step)
 - [Kimi K3's frozen rows hid three issue kinds; a case split's memory was its memo](findings_log.md#2026-11-17--kimi-k3s-frozen-rows-hid-three-issue-kinds-a-case-splits-memory-was-its-memo)
@@ -680,19 +710,21 @@ before they are relied on.
 - [A gradient order resting on the training-built alignment is read beyond the rules](findings_log.md#2026-11-16--a-gradient-order-resting-on-the-training-built-alignment-is-read-beyond-the-rules)
 - [SGD's lr sized at the onset recurrence's peak: the "at init" gaps are onsets, measured short](findings_log.md#2026-11-16--sgds-lr-sized-at-the-onset-recurrences-peak-the-at-init-gaps-are-onsets-measured-short)
 - [Channel-law review: a stream start passed its input's law, and few nodes missed many fan-ins](findings_log.md#2026-11-16--channel-law-review-a-stream-start-passed-its-inputs-law-and-few-nodes-missed-many-fan-ins)
+- [A mean over positions reads the data's parity](findings_log.md#2026-11-16--a-mean-over-positions-reads-the-datas-parity)
+- [A fused qkv bias's key slice has no gradient: dense gradient support is refuted there](findings_log.md#2026-11-16--a-fused-qkv-biass-key-slice-has-no-gradient-dense-gradient-support-is-refuted-there)
+- [Any sum into no growing dim dilutes its reads, not only a contract](findings_log.md#2026-11-16--any-sum-into-no-growing-dim-dilutes-its-reads-not-only-a-contract)
+- [Coarsened built sweeps need a work bound](findings_log.md#2026-11-16--coarsened-built-sweeps-need-a-work-bound)
+- [A normalised read of several streams loses a direction no share carries](findings_log.md#2026-11-16--a-normalised-read-of-several-streams-loses-a-direction-no-share-carries)
+- [κ's particle bias is a series in K/N; paired ratios across architectures](findings_log.md#2026-11-16--κs-particle-bias-is-a-series-in-kn-paired-ratios-across-architectures)
 - [A norm on a gate's chain passes its channel law as a sphere projection](findings_log.md#2026-11-15--a-norm-on-a-gates-chain-passes-its-channel-law-as-a-sphere-projection)
 - [Fixed-rank keys' erasure horizon is r/h; it explains neither delta-rule shortfall](findings_log.md#2026-11-15--fixed-rank-keys-erasure-horizon-is-rh-it-explains-neither-delta-rule-shortfall)
 - [ε sized at its run's smallest gradient: KDA's decay path agrees with the TP limit](findings_log.md#2026-11-15--ε-sized-at-its-runs-smallest-gradient-kdas-decay-path-agrees-with-the-tp-limit)
 - [A gate's channel law moves the delta rule's init energy, also for a per-head decay](findings_log.md#2026-11-15--a-gates-channel-law-moves-the-delta-rules-init-energy-also-for-a-per-head-decay)
-- [A mean over positions reads the data's parity](findings_log.md#2026-11-16--a-mean-over-positions-reads-the-datas-parity)
-- [A fused qkv bias's key slice has no gradient: dense gradient support is refuted there](findings_log.md#2026-11-16--a-fused-qkv-biass-key-slice-has-no-gradient-dense-gradient-support-is-refuted-there)
-- [Any sum into no growing dim dilutes its reads, not only a contract](findings_log.md#2026-11-16--any-sum-into-no-growing-dim-dilutes-its-reads-not-only-a-contract)
 - [A hand demand rule placed OLMoE's dead padding row on the wrong entries](findings_log.md#2026-11-15--a-hand-demand-rule-placed-olmoes-dead-padding-row-on-the-wrong-entries)
 - [A read through a fixed number of width sums does not make a product coherent](findings_log.md#2026-11-15--a-read-through-a-fixed-number-of-width-sums-does-not-make-a-product-coherent)
 - [A product's per-dim CLT needs a source no two terms differing along the dim share](findings_log.md#2026-11-15--a-products-per-dim-clt-needs-a-source-no-two-terms-differing-along-the-dim-share)
 - [Rope reads each entry and its pair, not its whole input](findings_log.md#2026-11-15--rope-reads-each-entry-and-its-pair-not-its-whole-input)
 - [A sum's init coherence is per summed dim: C√B sums derive, a copied weight's contract no longer under-states](findings_log.md#2026-11-15--a-sums-init-coherence-is-per-summed-dim-cb-sums-derive-a-copied-weights-contract-no-longer-under-states)
-- [Coarsened built sweeps need a work bound](findings_log.md#2026-11-16--coarsened-built-sweeps-need-a-work-bound)
 - [Held inits under-read joint built shares](findings_log.md#2026-11-15--held-inits-under-read-joint-built-shares)
 - [The training-reading routed change along MoE granularity: a base-constant mix and unattained alignment](findings_log.md#2026-11-15--the-training-reading-routed-change-along-moe-granularity-a-base-constant-mix-and-unattained-alignment)
 - [A per-copy weight the loss reads through does not separate copies; a readout does](findings_log.md#2026-11-15--a-per-copy-weight-the-loss-reads-through-does-not-separate-copies-a-readout-does)
@@ -700,27 +732,26 @@ before they are relied on.
 - [A depth stack's gradients: every entry was read at the typical entry's](findings_log.md#2026-11-15--a-depth-stacks-gradients-every-entry-was-read-at-the-typical-entrys)
 - [A parameter's gradient is its uses' mean times their positions over the loss's](findings_log.md#2026-11-15--a-parameters-gradient-is-its-uses-mean-times-their-positions-over-the-losss)
 - [Totality is derived from the Lean statement: most undeclared read claims are not total](findings_log.md#2026-11-15--totality-is-derived-from-the-lean-statement-most-undeclared-read-claims-are-not-total)
-- [A normalised read of several streams loses a direction no share carries](findings_log.md#2026-11-16--a-normalised-read-of-several-streams-loses-a-direction-no-share-carries)
 - [mHC's gated norms derive conditioned on the gates' latent](findings_log.md#2026-11-15--mhcs-gated-norms-derive-conditioned-on-the-gates-latent)
 - [mHC's gated norms need a joint law, not the gate law](findings_log.md#2026-11-15--mhcs-gated-norms-need-a-joint-law-not-the-gate-law)
 - [attend gates where its weights' noise or the values' Gram stays random](findings_log.md#2026-11-15--attend-gates-where-its-weights-noise-or-the-values-gram-stays-random)
-- [κ's particle bias is a series in K/N; paired ratios across architectures](findings_log.md#2026-11-16--κs-particle-bias-is-a-series-in-kn-paired-ratios-across-architectures)
 - [κ's bound covers the limit, not a finite width whose logits are saturated; refusals per dependency](findings_log.md#2026-11-15--κs-bound-covers-the-limit-not-a-finite-width-whose-logits-are-saturated-refusals-per-dependency)
 - [κ's stencil must stay analytic; the particle bias is 1/V from V = 4](findings_log.md#2026-11-15--κs-stencil-must-stay-analytic-the-particle-bias-is-1v-from-v--4)
+- [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)
 - [κ from the TP limit: held-out, bounded; the delta rule's output norm refuses the gradient through it](findings_log.md#2026-11-14--κ-from-the-tp-limit-held-out-bounded-the-delta-rules-output-norm-refuses-the-gradient-through-it)
 - [κ is b / a of the loss's quadratic model; ratios only under a Jacobian-only rescale](findings_log.md#2026-11-14--κ-is-b--a-of-the-losss-quadratic-model-ratios-only-under-a-jacobian-only-rescale)
 - [One rule for a norm's statistic: per-use factors and atoms at 0 are refused](findings_log.md#2026-11-14--one-rule-for-a-norms-statistic-per-use-factors-and-atoms-at-0-are-refused)
 - [A norm statistic scaled by gates reaching 0 is refused, not read at its mean](findings_log.md#2026-11-14--a-norm-statistic-scaled-by-gates-reaching-0-is-refused-not-read-at-its-mean)
 - [Pool's shared input derived: the logit map's energy is a + b · paired / energy](findings_log.md#2026-11-14--pools-shared-input-derived-the-logit-maps-energy-is-a--b--paired--energy)
+- [A refused limit decided rows; refusals are now scoped to the rows reading them](findings_log.md#2026-11-14--a-refused-limit-decided-rows-refusals-are-now-scoped-to-the-rows-reading-them)
+- [The share certificate rests on a nested-share premise; the descent can return the largest fixed point](findings_log.md#2026-11-13--the-share-certificate-rests-on-a-nested-share-premise-the-descent-can-return-the-largest-fixed-point)
+- [Copy-axis under-states removed: a broadcast bias, a fixed-head norm of copies, a contract of copies](findings_log.md#2026-11-13--copy-axis-under-states-removed-a-broadcast-bias-a-fixed-head-norm-of-copies-a-contract-of-copies)
 - [The demo qk pair's κ ratios match the measured first step; the final norm gain's κ is 0.41 of it](findings_log.md#2026-11-12--the-demo-qk-pairs-κ-ratios-match-the-measured-first-step-the-final-norm-gains-κ-is-041-of-it)
 - [mHC first steps: copied streams as second moments along fixed axes; Sinkhorn by quadrature](findings_log.md#2026-11-12--mhc-first-steps-copied-streams-as-second-moments-along-fixed-axes-sinkhorn-by-quadrature)
 - [QK-norm's κ sign flip: a norm's backward read 1/E m for E 1/m](findings_log.md#2026-11-12--qk-norms-κ-sign-flip-a-norms-backward-read-1e-m-for-e-1m)
 - [A sink's first-step gradient is mostly its population part; feature and sink softmaxes get κ](findings_log.md#2026-11-12--a-sinks-first-step-gradient-is-mostly-its-population-part-feature-and-sink-softmaxes-get-κ)
 - [Pool's first step: block rows hold; one input's values and logits break gradient independence by (r − 1)/D_eff](findings_log.md#2026-11-12--pools-first-step-block-rows-hold-one-inputs-values-and-logits-break-gradient-independence-by-r--1d_eff)
 - [A feature slice's zero padding is a per-row law: the diluted mean square alone doubles Adam's gain](findings_log.md#2026-11-12--a-feature-slices-zero-padding-is-a-per-row-law-the-diluted-mean-square-alone-doubles-adams-gain)
-- [A sum over a non-odd map of dense data is coherent](findings_log.md#2026-11-15--a-sum-over-a-non-odd-map-of-dense-data-is-coherent)
-- [A refused limit decided rows; refusals are now scoped to the rows reading them](findings_log.md#2026-11-14--a-refused-limit-decided-rows-refusals-are-now-scoped-to-the-rows-reading-them)
-- [The share certificate rests on a nested-share premise; the descent can return the largest fixed point](findings_log.md#2026-11-13--the-share-certificate-rests-on-a-nested-share-premise-the-descent-can-return-the-largest-fixed-point)
 - [A built share is certified by T(s) <= s, not by the side the iteration starts from](findings_log.md#2026-11-12--a-built-share-is-certified-by-ts--s-not-by-the-side-the-iteration-starts-from)
 - [A jumping built share has no envelope; the per-axis product under-read it, a pre-fixed point bounds it](findings_log.md#2026-11-12--a-jumping-built-share-has-no-envelope-the-per-axis-product-under-read-it-a-pre-fixed-point-bounds-it)
 - [Engine credit counts only claims shown to cover the engine's reads; undeclared bounds no longer count](findings_log.md#2026-11-12--engine-credit-counts-only-claims-shown-to-cover-the-engines-reads-undeclared-bounds-no-longer-count)
@@ -728,9 +759,6 @@ before they are relied on.
 - [TP update cancellation and uncertainty states](findings_log.md#2026-11-12--tp-update-cancellation-and-uncertainty-states)
 - [TP selector uncertainty needs more than first-order errors](findings_log.md#2026-11-12--tp-selector-uncertainty-needs-more-than-first-order-errors)
 - [Particle-noise flags have no established calibration boundary](findings_log.md#2026-11-12--particle-noise-flags-have-no-established-calibration-boundary)
-- [The norm backward is conditional at init: parity certificates are unsound through contractions](findings_log.md#2026-11-11--the-norm-backward-is-conditional-at-init-parity-certificates-are-unsound-through-contractions)
-- [The particle-noise test is anti-conservative at 64 per unit: its O(1/N^2) term](findings_log.md#2026-11-11--the-particle-noise-test-is-anti-conservative-at-64-per-unit-its-o1n2-term)
-- [Copy-axis under-states removed: a broadcast bias, a fixed-head norm of copies, a contract of copies](findings_log.md#2026-11-13--copy-axis-under-states-removed-a-broadcast-bias-a-fixed-head-norm-of-copies-a-contract-of-copies)
 - [Stored gradient sums keep RBI everywhere: Theorem 1A discharges nothing](findings_log.md#2026-11-12--stored-gradient-sums-keep-rbi-everywhere-theorem-1a-discharges-nothing)
 - [One weight along a prefix axis is a copy where its input correlates; the binary coherence verdict leaves open cases](findings_log.md#2026-11-12--one-weight-along-a-prefix-axis-is-a-copy-where-its-input-correlates-the-binary-coherence-verdict-leaves-open-cases)
 - [KDA's decay bottleneck takes μP's rules; Adam's ε leaves it lazy in the limit (open)](findings_log.md#2026-11-12--kdas-decay-bottleneck-takes-μps-rules-adams-ε-leaves-it-lazy-in-the-limit-open)
@@ -740,18 +768,19 @@ before they are relied on.
 - [Cached Gram roots refute entry-based rank discharge](findings_log.md#2026-11-12--cached-gram-roots-refute-entry-based-rank-discharge)
 - [Rank probes must reduce the counted rank](findings_log.md#2026-11-12--rank-probes-must-reduce-the-counted-rank)
 - [The desiderata are never derived: four break-it rounds refuted the absorbed-change reading](findings_log.md#2026-11-12--the-desiderata-are-never-derived-four-break-it-rounds-refuted-the-absorbed-change-reading)
+- [The norm backward is conditional at init: parity certificates are unsound through contractions](findings_log.md#2026-11-11--the-norm-backward-is-conditional-at-init-parity-certificates-are-unsound-through-contractions)
+- [The particle-noise test is anti-conservative at 64 per unit: its O(1/N^2) term](findings_log.md#2026-11-11--the-particle-noise-test-is-anti-conservative-at-64-per-unit-its-o1n2-term)
 - [Three readings were unstated: copy sums, fixed-fan-out readouts, Gaussian gradient laws](findings_log.md#2026-11-11--three-readings-were-unstated-copy-sums-fixed-fan-out-readouts-gaussian-gradient-laws)
 - [Theorem 1A bounds per-vector norms, not sums](findings_log.md#2026-11-11--theorem-1a-bounds-per-vector-norms-not-sums)
 - [The P36 overlap: per contracted Gram, at corresponding positions; one joint read unresolved](findings_log.md#2026-11-11--the-p36-overlap-per-contracted-gram-at-corresponding-positions-one-joint-read-unresolved)
+- [A Muon router is refused at every reading; a mean-zero write through a per-layer buffer is stated](findings_log.md#2026-11-11--a-muon-router-is-refused-at-every-reading-a-mean-zero-write-through-a-per-layer-buffer-is-stated)
+- [A refused desideratum reading a held divisor is met from a lower start](findings_log.md#2026-11-11--a-refused-desideratum-reading-a-held-divisor-is-met-from-a-lower-start)
+- [p29–p35 triage: two silent tp bugs, the rest stated-assumption fixes](findings_log.md#2026-11-11--p29p35-triage-two-silent-tp-bugs-the-rest-stated-assumption-fixes)
 - [A nonzero Z-dot coefficient does not make the limit non-Gaussian](findings_log.md#2026-11-10--a-nonzero-z-dot-coefficient-does-not-make-the-limit-non-gaussian)
 - [A norm's output gradient at init can have a Theta(1) radial share, not 1 over n](findings_log.md#2026-11-10--a-norms-output-gradient-at-init-can-have-a-theta1-radial-share-not-1-over-n)
 - [The Lean ordered sandwich reaches no engine graph](findings_log.md#2026-11-10--the-lean-ordered-sandwich-reaches-no-engine-graph)
 - [A transposed use's Z-dot term can exceed its CLT term and, out of order, cancel it](findings_log.md#2026-11-10--a-transposed-uses-z-dot-term-can-exceed-its-clt-term-and-out-of-order-cancel-it)
 - [Two unsound discharges: a fixed member count under a biased selection, and slices without spread energy](findings_log.md#2026-11-10--two-unsound-discharges-a-fixed-member-count-under-a-biased-selection-and-slices-without-spread-energy)
-- [A dependence analysis discharges 0.56 assumptions per model, not the estimated 1.1–1.25](findings_log.md#2026-11-09--a-dependence-analysis-discharges-056-assumptions-per-model-not-the-estimated-11125)
-- [A Muon router is refused at every reading; a mean-zero write through a per-layer buffer is stated](findings_log.md#2026-11-11--a-muon-router-is-refused-at-every-reading-a-mean-zero-write-through-a-per-layer-buffer-is-stated)
-- [A refused desideratum reading a held divisor is met from a lower start](findings_log.md#2026-11-11--a-refused-desideratum-reading-a-held-divisor-is-met-from-a-lower-start)
-- [p29–p35 triage: two silent tp bugs, the rest stated-assumption fixes](findings_log.md#2026-11-11--p29p35-triage-two-silent-tp-bugs-the-rest-stated-assumption-fixes)
 - [Attention reads its score-value covariance, m + lambda P, exponents only](findings_log.md#2026-11-10--attention-reads-its-score-value-covariance-m--lambda-p-exponents-only)
 - [The held reads' fixed point is exact only on the axes after coupled rules](findings_log.md#2026-11-10--the-held-reads-fixed-point-is-exact-only-on-the-axes-after-coupled-rules)
 - [Independent gradients hold the decay radius only when centred](findings_log.md#2026-11-10--independent-gradients-hold-the-decay-radius-only-when-centred)
@@ -775,9 +804,10 @@ before they are relied on.
 - [Step-one attainment is tr(A B_x) > 0, not a nonzero gradient; the rank window is non-strict](findings_log.md#2026-11-10--step-one-attainment-is-tra-b_x--0-not-a-nonzero-gradient-the-rank-window-is-non-strict)
 - [Structure alone certifies no refutation of boundary avoidance](findings_log.md#2026-11-10--structure-alone-certifies-no-refutation-of-boundary-avoidance)
 - [Gate 2.1's cost: a joint t across widths and a local estimand cut the seeds for 0.95 power 2–4×, at the double well's expense](findings_log.md#2026-11-10--gate-21s-cost-a-joint-t-across-widths-and-a-local-estimand-cut-the-seeds-for-095-power-24-at-the-double-wells-expense)
-- [Executed optimizer state survives step normalisation; rank bounds read gain rules](findings_log.md#2026-11-09--executed-optimizer-state-survives-step-normalisation-rank-bounds-read-gain-rules)
 - [The grown-map near-identity is not given by tested update gains](findings_log.md#2026-11-10--the-grown-map-near-identity-is-not-given-by-tested-update-gains)
 - [The sign update's coherence is its actual response; tested-use noncancellation held on no draw-by-draw reading](findings_log.md#2026-11-10--the-sign-updates-coherence-is-its-actual-response-tested-use-noncancellation-held-on-no-draw-by-draw-reading)
+- [A dependence analysis discharges 0.56 assumptions per model, not the estimated 1.1–1.25](findings_log.md#2026-11-09--a-dependence-analysis-discharges-056-assumptions-per-model-not-the-estimated-11125)
+- [Executed optimizer state survives step normalisation; rank bounds read gain rules](findings_log.md#2026-11-09--executed-optimizer-state-survives-step-normalisation-rank-bounds-read-gain-rules)
 - [A router under an unsplit (Muon) update is not derived, no longer stated](findings_log.md#2026-11-09--a-router-under-an-unsplit-muon-update-is-not-derived-no-longer-stated)
 - [A parameter zero only by a cancellation in one use and cut in another was stepped](findings_log.md#2026-11-09--a-parameter-zero-only-by-a-cancellation-in-one-use-and-cut-in-another-was-stepped)
 - [The multi-stream residual now checks its grown response near identity; a depth stack's push states it](findings_log.md#2026-11-09--the-multi-stream-residual-now-checks-its-grown-response-near-identity-a-depth-stacks-push-states-it)

@@ -149,6 +149,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_depth_zero_init.py::test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not",
     "test_depthmix.py::test_frontend_traces_block_attnres_along_width_and_depth",
     "test_depthmix.py::test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block",
+    "test_derivation_grid.py::test_a_shared_case_equals_a_fresh_derivation_in_another_process",
+    "test_derivation_grid.py::test_deriving_the_optimizers_in_turn_on_one_graph_equals_fresh_graphs",
     "test_desiderata.py::test_no_desideratum_is_imposed_through_an_unattained_gradient",
     "test_desiderata_scan.py::test_shipped_derivation_desiderata_outcomes_are_stable",
     "test_dropout.py::test_mlp_width_noise_conformance",
@@ -190,11 +192,9 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_fused_slices.py::test_a_depth_stacked_fused_projection_is_checked_along_both_axes",  # 48 s: ray conflicts
     "test_frontier_replicas_kimi_k3_dual.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_kimi_k3_dual.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_kimi_k3_muon.py::test_attnres_rules_carry_no_depth_factor_in_lr",
     "test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_kimi_k3_muon.py::test_rms_matched_muon_does_not_transfer_across_width_on_its_own",
     "test_frontier_replicas_kimi_k3_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_kimi_k3_muon.py::test_the_plain_residual_rules_carry_the_depth_factor_in_lr",
     "test_gpu_experiment_smoke.py::test_gpu_harness_cpu_smoke[experiments.frontier_transfer-arguments2-smoke wrote]",
     "test_gpu_experiment_smoke.py::"
     "test_gpu_harness_cpu_smoke[experiments.lora_coord_check-arguments0-coord-median h.3.c_out]",
@@ -208,6 +208,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_hf_transfer.py::test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm",
     "test_hf_transfer.py::test_toy_sweeps_run_resume_analyze_and_plot",
     "test_imposed_scale.py::test_imposed_scale_derives_balanced_sum_of_64_writers",
+    "test_kappa_radial.py::test_a_group_behind_the_norm_or_the_readout_itself_has_no_b_perp",
+    "test_kappa_radial.py::test_the_norm_gains_b_perp_is_its_closed_form_and_brackets_the_executed_b",
     "test_lineage.py::test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects",
     "test_lipschitz.py::test_every_variant_with_a_finite_rule_is_checked",
     "test_lipschitz.py::test_joint_ray_last_slopes_are_nearest_the_derived_exponents[branch_scale1-ray1-ratios1--3]",
@@ -767,9 +769,10 @@ def pytest_xdist_make_scheduler(config, log):
         def _light_scope(self, node):
             assigned = self.assigned_work[node]
             if len(self.workqueue) == 1 and HEAVY_SCOPE in self.workqueue:
-                if assigned and self._pending_of(assigned) <= 1:
+                live = [other for other in self.assigned_work if other is not node and not other.shutting_down]
+                if assigned and self._pending_of(assigned) <= 1 and live:
                     node.shutdown()  # xdist needs a next item or shutdown to run a worker's last queued item.
-                return None
+                return None     # the last live worker waits to take the heavy scope (`_admit_waiting`)
             if not assigned and self.heavy:
                 heavy = next((work[HEAVY_SCOPE] for work in self.assigned_work.values() if HEAVY_SCOPE in work), {})
                 if not self._heavy_fits(heavy):
@@ -811,7 +814,7 @@ def pytest_xdist_make_scheduler(config, log):
         def _admit_waiting(self):
             if self.heavy and self.workqueue:
                 for node, work in self.assigned_work.items():
-                    if not work:
+                    if not node.shutting_down and self._pending_of(work) <= 1:
                         self._reschedule(node)
 
         def mark_test_complete(self, node, item_index, duration=0):

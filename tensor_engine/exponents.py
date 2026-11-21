@@ -686,6 +686,8 @@ def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
 # pass, 4 and 7 in each state; not derived).
 # Until O14 lands the cap is also the only stop for a built-share iteration that does not terminate.
 MAX_MONOMIALS = 32
+# prefixes of the axes the engine mints itself (`free` slices ":free ...", unattained marks "?..."): no user axis
+RESERVED_AXIS_PREFIXES = (":", "?")
 
 
 def normal(groups) -> Scale:

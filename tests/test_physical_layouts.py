@@ -3,6 +3,7 @@ spelling traces (with the graph-equals-model check) and derives the rules of an 
 already reads."""
 import math
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
@@ -181,7 +182,7 @@ def test_in_batch_scores_state_the_coupling_and_refuse_batch_rules():
     d = derive_for(traced.graph, ADAM)
     assert IN_BATCH_SCORES in d.stated
     assert list(traced.loss_roles.values()) == [("batch", "key")]
-    for training in (TrainingScale(), TrainingScale.weak_force()):
+    for training in (TrainingScale(), TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))):
         with pytest.raises(DerivationError, match="batch and duration rules are not derived, even at the identity"):
             parameterize(d, ADAM, training=training)
 

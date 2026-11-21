@@ -25,7 +25,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.param_geometry import (UNRECORDED, ParamGeometry, Share, is_matrix, is_vector, param_geometry,
                                           routed_share)
 from tensor_engine.rules_data import export_rules, load_rules
-from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal, UnitRMS
+from tensor_engine.update_norms import SIGN_TERM_COUNT, Balanced, PostSecondMoment, SignOrthogonal, UnitRMS
 from tests.cached import cache
 
 FAN = 64            # the hidden matrix W's base fans
@@ -499,7 +499,7 @@ def test_a_measurement_past_step_one_is_bounded_by_the_lifted_crossing_only_ther
 
 
 def test_a_graft_carries_both_parts_crossings():
-    """Sign(M)'s direction reads no crossing; the graft keeps its Muon norm's."""
+    """The graft keeps its Muon norm's crossings."""
     geometry = param_geometry(_graph(MANY, ONE))["W"]
     graft = Grafted(Orthogonal(rank="auto"), SignOrthogonal(rank="auto"))
     assert graft.rank_reading(geometry).crossings == _read(geometry, graft).crossings != ()
@@ -518,34 +518,42 @@ def test_one_sided_rotation_requires_a_declared_rank_one():
             one_sided.resolved(geometry)
 
 
-def test_sign_orthogonal_is_rank_one_only_for_one_exact_term_without_momentum():
-    """Its own mapping of the shared reading: Sign(M) is spread unless M is one term (R = 1 at the base, fixed) and
-    there is no momentum."""
+def test_sign_orthogonal_reads_the_shared_reading_alone():
+    """B (`update_norms.SIGN_TERM_COUNT`): Sign(M) of a fixed term count keeps a Theta(1) stable rank, so "auto" is the
+    reading's rank even when the count exceeds the fans at the base."""
     exact, few, many = (param_geometry(_graph(r, ONE))["W"] for r in (1, FEW, MANY))
     assert (_read(exact).rank, _read(few).rank, _read(many).rank) == (ExactRank(ONE),) * 3
-    assert SignOrthogonal(rank="auto", momentum=0.0).resolved(exact).rank == "one"
-    for geometry in (few, many):
-        assert SignOrthogonal(rank="auto", momentum=0.0).resolved(geometry).rank == "full"
-    assert SignOrthogonal(rank="auto").resolved(exact).rank == "full"
+    for momentum in (0.0, 0.95):
+        for geometry in (exact, few, many):
+            sign = SignOrthogonal(rank="auto", momentum=momentum)
+            resolved = sign.resolved(geometry)
+            expected = "one" if geometry is exact and momentum == 0 else ExactRank(ONE)
+            assert resolved.rank == read_rank(geometry, sign).rank == expected
+            assert resolved.cap == ONE and SIGN_TERM_COUNT in resolved.assumes
     with pytest.raises(DerivationError, match="unknown base"):
         SignOrthogonal(rank="auto").resolved(param_geometry(_graph(None, ONE))["W"])
 
 
 @pytest.mark.parametrize("base_uses,momentum", [(4, 0.95), (FEW, 0.0), (MANY, 0.95), (1, 0.95), (1, 0.0)])
-def test_sign_orthogonal_carries_the_crossovers_of_the_regime_it_resolves_to(base_uses, momentum):
-    """Sign(M) uses the rank reading only in the single-term regime, where its lag response is known."""
+def test_sign_orthogonal_carries_the_crossovers_of_its_reading(base_uses, momentum):
+    """Its exponents carry the shared reading's crossovers, with an unknown lag-lift boundary past step one except
+    for one term without momentum."""
     graph = _graph(base_uses, ONE)
     sign = SignOrthogonal(rank="auto", momentum=momentum)
     d = derive_for(graph, Chain(sign))
     geometry = param_geometry(graph)
     for name in ("W_in", "W", "head"):
         reading = read_rank(geometry[name], sign)
-        expected = ({(c.axis, c.holds, c.regime): (c.crossover, c.constant) for c in reading.crossovers_at(name)}
-                    if sign.resolved(geometry[name]).rank == "one" else {})
+        expected = {(c.axis, c.holds, c.regime): (c.crossover, c.constant) for c in reading.crossovers_at(name)}
         assert _rank_crossovers(d, name) == expected, name
     one_term = (base_uses, momentum) == (1, 0.0)
-    assert (RANK_READING in d.param_stated["W"]) == one_term
-    assert bool(read_rank(geometry["W"], sign).bounds) == (not one_term)
+    assert {RANK_READING, SIGN_TERM_COUNT} <= set(d.param_stated["W"])
+    if base_uses == MANY:
+        (crossing,) = read_rank(geometry["W"], sign).crossings
+        assert (crossing.axis, crossing.holds, crossing.ratio) == ("width", "above", MANY / FAN)
+    found = _rank_crossovers(d).items()
+    unknown = any(regime == "past step one" and ratio is None for (_, _, regime), (ratio, _) in found)
+    assert unknown == (not one_term)
 
 
 def _vocab_graph(vocab_size: int):

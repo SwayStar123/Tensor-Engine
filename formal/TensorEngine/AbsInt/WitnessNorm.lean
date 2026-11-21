@@ -23,9 +23,10 @@ open Rules Exp MeasureTheory ProbabilityTheory Pre
 theorem twoCeil (N : ℝ) : 2 * ⌈N⌉₊ = ([fun N : ℝ => ⌈N⌉₊, fun N : ℝ => ⌈N⌉₊].map (· N)).sum :=
     by simp [two_mul]
 
-/-- The witness node: `depth_push` of tensor 1 onto tensor 0, both of `⌈N⌉` entries (`L = 1`). -/
+/-- The witness node: `depth_push` of tensor 1 onto tensor 0, both of `⌈N⌉` entries (`L = 1`), a depth of scale
+    `N^0`. -/
 noncomputable def pushWitness : Node WΩ :=
-  { op := ⟨{ kind := "depth_push" }, [0, 1], none, {}⟩
+  { op := ⟨{ kind := "depth_push", depth := some Exp.one }, [0, 1], none, {}⟩
     exec := catExec [fun N => ⌈N⌉₊, fun N => ⌈N⌉₊] (fun N => 2 * ⌈N⌉₊) fun N => Fin.cast (twoCeil N)
     κ := pushκ 1 1
     law := fun _ => {} }
@@ -42,7 +43,7 @@ theorem depthPush_witness (asm : String → Prop) :
   intro ins cs
   have hw : ∀ N : ℝ, 1 ≤ N → N ^ 2 = N ^ (2 * val wA (fun _ => 1) (Mlp2.width 1)) := fun N _ => width_sq N
   refine ⟨⟨wdim, wdim, _, _, _, rfl, rfl, fun N => (finCongr (twoCeil N)).bijective, rfl, rfl, rfl, rfl, one_pos,
-    fun N hN _ => ⟨Nat.mul_pos two_pos (wdim_pos hN), by simp⟩⟩,
+    fun N hN _ => ⟨Nat.mul_pos two_pos (wdim_pos hN), by simp⟩, Exp.one, rfl, by simp⟩,
     .cons (gaussRow_conc asm 0 hw fun _ hN => wdim_pos hN) (.cons (gaussRow_conc asm 1 hw fun _ hN => wdim_pos hN)
       .nil), ?_⟩
   have hrule : pushWitness.rule.rule [Mlp2.width 1, Mlp2.width 1] = some (Mlp2.width 1) := by decide +kernel

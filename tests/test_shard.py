@@ -301,6 +301,31 @@ def test_waiting_workers_start_as_heavy_files_finish(memory_table):
     assert second.sent == [[10], [11]]
 
 
+def test_the_last_live_worker_waits_for_a_heavy_scope_that_does_not_fit_yet(memory_table):
+    """Only the heavy scope is left, too large beside a light worker: a worker down to its last light test shuts down,
+    but the last live one waits (shut down too, no worker would be left for the heavy scope and xdist stops with no
+    active workers) and takes the heavy scope once the other's last test is done."""
+    memory_table({"h": 9.0})
+    files = ["h", "a", "a", "b", "b"]
+    collection = [f"tests/{name}.py::test_{index}" for index, name in enumerate(files)]
+    scheduler = scheduler_for({READERS: {}, CLASSES: {f"tests/{name}.py": ["fast"] for name in files}},
+                              workers=2, budget=12)     # a light share of 6: 9 + 6 > 12
+    first, second = FakeNode(), FakeNode()
+    for node in (first, second):
+        scheduler.add_node(node)
+        scheduler.add_node_collection(node, collection)
+    scheduler.collection = collection
+    scheduler.assigned_work[first]["tests/a.py"] = dict.fromkeys(collection[1:3], False)
+    scheduler.assigned_work[second]["tests/b.py"] = dict.fromkeys(collection[3:5], False)
+    scheduler.workqueue[HEAVY_SCOPE] = {collection[0]: False}
+    scheduler.mark_test_complete(first, 1)
+    assert first.shutting_down
+    scheduler.mark_test_complete(second, 3)
+    assert not second.shutting_down and second.sent == []
+    scheduler.mark_test_complete(first, 2)
+    assert second.sent == [[0]]
+
+
 @pytest.mark.parametrize("peak", [8.0, 9.0], ids=["fits", "waits"])
 def test_a_crashed_heavy_scope_is_reassigned_only_when_it_fits(memory_table, peak):
     memory_table({"h": peak})
