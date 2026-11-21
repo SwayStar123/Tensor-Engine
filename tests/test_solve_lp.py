@@ -435,7 +435,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
         return {variable: Fraction(0)}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
-    solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "depth"],
+    solve._couplings(graph, {}, [], (), lambda w: (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w, hold=False: {}, lambda values, w: object(),
                      lambda: (object(),), lambda d, w: ("non_lazy",), unmet=unmet,
                      conflicts=conflicts, describe=lambda error, w: solve._conflict(error, ""))
@@ -462,7 +462,7 @@ def test_couplings_combine_independent_axis_groups(monkeypatch):
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     envelopes, _, _, _ = solve._couplings(
-        SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], axes,
+        SimpleNamespace(params={}), {}, [], (), lambda weights: (), [variable], [variable], axes,
         {variable: {axis: F(0) for axis in axes}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
     )
@@ -500,7 +500,7 @@ def test_couplings_compose_exact_and_sampled_axis_groups(monkeypatch):
 
     monkeypatch.setattr(solve, "explore", explore)
     envelopes, labels, unchecked, _ = solve._couplings(
-        SimpleNamespace(params={}), rows, (), lambda weights: (), [variable, left, right], [variable, left, right],
+        SimpleNamespace(params={}), {}, rows, (), lambda weights: (), [variable, left, right], [variable, left, right],
         axes,
         {item: {axis: solve._solve_axis(rows, [variable, left, right], [variable, left, right], axis, {})[item]
                 for axis in axes} for item in (variable, left, right)}, lambda weights, hold=False: {},
@@ -623,7 +623,7 @@ def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     envelopes, _, _, _ = solve._couplings(
-        SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
+        SimpleNamespace(params={}), {}, [], (), lambda weights: (), [variable], [variable], ["a", "b"],
         {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
     )
@@ -642,7 +642,7 @@ def test_couplings_adopt_symbolically_distinct_narrow_cone_map():
             for index, bound in enumerate(bounds)]
     values = {variable: {"u": F(-1), "v": F(-1499, 1000)}}
     envelopes, labels, unchecked, _ = solve._couplings(
-        SimpleNamespace(params={}), rows, (), lambda weights: (), [variable], [variable], ["u", "v"],
+        SimpleNamespace(params={}), {}, rows, (), lambda weights: (), [variable], [variable], ["u", "v"],
         values,
         lambda weights, hold=False: {}, lambda values, weights: SimpleNamespace(params={}),
     )
@@ -668,7 +668,7 @@ def test_failed_interior_ray_discards_all_partially_fitted_pieces(monkeypatch):
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     envelopes, sampled, unchecked, _ = solve._couplings(
-        SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
+        SimpleNamespace(params={}), {}, [], (), lambda weights: (), [variable], [variable], ["a", "b"],
         {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}),
     )
@@ -693,7 +693,7 @@ def test_a_joint_ray_whose_evaluation_outgrows_the_scale_cap_is_recorded_failed(
     monkeypatch.setattr(solve, "_solve_axis", lambda rows, variables, order, weights, pinned, desiderata=(): {
         variable: min(weights.get("a", F(0)), weights.get("b", F(0)))})
     envelopes, sampled, unchecked, _ = solve._couplings(
-        SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
+        SimpleNamespace(params={}), {}, [], (), lambda weights: (), [variable], [variable], ["a", "b"],
         {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {}, evaluate_at)
     assert envelopes == {} and sampled == {}
     (note,) = unchecked
@@ -720,7 +720,7 @@ def test_an_enforced_joint_ray_whose_evaluation_outgrows_the_scale_cap_keeps_the
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     unmet = {}
-    solve._couplings(SimpleNamespace(params={}), [], (), lambda weights: (), [variable], [variable], ["a", "b"],
+    solve._couplings(SimpleNamespace(params={}), {}, [], (), lambda weights: (), [variable], [variable], ["a", "b"],
                      {variable: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {}, evaluate_at,
                      desiderata=lambda: ("probe",), violated=lambda d, weights: ("probe",), unmet=unmet)
     assert enforced and unmet
@@ -1349,7 +1349,7 @@ def test_a_component_whose_floated_atlas_fails_is_regrouped_with_the_inits_held(
     certificates, requests = solve._solve_certificates.set([]), solve._branch_requests.set([])
     try:
         envelopes, _, unchecked, _ = solve._couplings(
-            SimpleNamespace(params={}, ops=[]), [], (), lambda weights: (), [sigma, mu], [sigma, mu], ["a", "b", "c"],
+            SimpleNamespace(params={}), {}, [], (), lambda weights: (), [sigma, mu], [sigma, mu], ["a", "b", "c"],
             {sigma: {"a": F(-1), "b": F(0), "c": F(0)}, mu: {"a": F(0), "b": F(-1), "c": F(-1)}},
             lambda weights, hold=False: {sigma: -weights.get("a", F(0))} if hold else {},
             lambda values, weights: SimpleNamespace(params={}))
@@ -1376,7 +1376,7 @@ def test_a_sampled_group_with_an_unidentified_piece_is_kept_at_the_product(monke
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
     monkeypatch.setattr(solve, "explore", over_budget)
     envelopes, _, unchecked, _ = solve._couplings(
-        SimpleNamespace(params={}), [], (), lambda weights: (), [fits, curved], [fits, curved], ["a", "b"],
+        SimpleNamespace(params={}), {}, [], (), lambda weights: (), [fits, curved], [fits, curved], ["a", "b"],
         {fits: {"a": F(-1), "b": F(-1)}, curved: {"a": F(0), "b": F(0)}}, lambda weights, hold=False: {},
         lambda values, weights: SimpleNamespace(params={}))
     assert envelopes == {}
@@ -1410,7 +1410,7 @@ def test_an_uncertified_atlas_discards_the_floated_diagonal_searches(monkeypatch
     monkeypatch.setattr(solve, "explore", uncertified)
     certificates, requests = solve._solve_certificates.set([]), solve._branch_requests.set([])
     try:
-        solve._couplings(SimpleNamespace(params={}, ops=[]), [], (), lambda weights: (), [variable], [variable],
+        solve._couplings(SimpleNamespace(params={}), {}, [], (), lambda weights: (), [variable], [variable],
                          ["a", "b"],
                          {variable: {"a": F(-1), "b": F(0)}},
                          lambda weights, hold=False: {variable: -weights.get("a", F(0))} if hold else {},

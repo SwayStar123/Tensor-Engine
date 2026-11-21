@@ -203,10 +203,10 @@ def routedLinearRows (op : OpInfo) : Option Exp :=
 private def alignedRoutedShift (op : OpInfo) : RuleM (List Exp) := do
   let active ← oneTerm op.support.toList
   let rms := (routedLinearRows op).toList.map fun n => (n.sub active).smul (SPARSE_RMS.coef 0 "active")
-  let positions := [(op.uses.orElse fun _ => op.positions).getD Exp.one]
+  let positions ← need op.uses "hard position count (uses)"
   let counts ← claimTerms ROUTED_EFFECTIVE_POSITIONS
-    [("positions", positions), ("top", op.support.toList), ("members", op.supportOver.toList)] false
-  let mean ← claimTerms ROUTED_POSITION_MEAN [("hits", (Exp.maxList counts).toList), ("positions", positions)] false
+    [("positions", [positions]), ("top", op.support.toList), ("members", op.supportOver.toList)] false
+  let mean ← claimTerms ROUTED_POSITION_MEAN [("hits", (Exp.maxList counts).toList), ("positions", [positions])] false
   return rms.flatMap fun x => mean.map x.add
 
 private theorem eval_linearRoutedRows (env : Env) :
@@ -216,9 +216,9 @@ private theorem eval_linearRoutedRows (env : Env) :
 
 private theorem eval_linearAlignedRoutedShift (env : Env) :
     eval env Gen.linearAlignedRoutedShift = alignedRoutedShift env.op := by
-  cases hr : routedLinearRows env.op <;> cases hp : env.op.uses <;> cases hq : env.op.positions <;>
-    simp [Gen.linearAlignedRoutedShift, Gen.linearHardHits, Gen.linearHardPositions, Gen.linearDensePositions, eval,
-      evalArgs, Env.attr, Env.var, eval_linearRoutedRows, alignedRoutedShift, Option.orElse, hr, hp, hq, bind_assoc]
+  cases hr : routedLinearRows env.op <;> cases hp : env.op.uses <;>
+    simp [Gen.linearAlignedRoutedShift, Gen.linearHardHits, Gen.linearHardPositions, eval, evalArgs,
+      Env.attr, Env.var, eval_linearRoutedRows, alignedRoutedShift, need, hr, hp, bind_assoc]
 
 /-- Flat routed maps read the selected rows. Aligned routed maps also read the fraction of positions hitting a row. -/
 def selectedLinearGains (op : OpInfo) (how : String) (gains : RuleM (List Exp)) : RuleM (List Exp) :=

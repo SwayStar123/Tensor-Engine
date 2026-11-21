@@ -36,7 +36,7 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposu
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, sqrt_softplus
 from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
                                        FIXED_COUNT_ROUTER_UPDATE, LOSS_INVARIANT_PARAMETER, POLAR_ROUTER_ROWS,
-                                       ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
+                                       ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SELECTED_BUILT_ROWS, SUMMED_ROUTER_UPDATE,
                                        TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
                                        Decision, ExactRank, GradientScale, NotDerived)
 from tensor_engine.bounds import LOWER, UPPER, Bound
@@ -437,19 +437,53 @@ def test_routed_linear_mean_reads_hard_hits_and_positions():
     fan_in, _ = read_fans(router)
     aligned, = claims.ALIGNED_UPDATE_ACTION.exponent(update=ONE, fan_in=fan_in, x=ONE)
     ctx = _Context(a, factor=ONE)
-    assert rules.delta(router, [ONE], [None], rules.ParamScales(None, ONE), ctx) == [aligned - sparse + mean]
+    scales = rules.ParamScales(None, ONE)
+    assert rules.delta(router, [ONE], [None], scales, ctx) == [aligned - sparse + mean]
+    del router.attrs["uses"]
+    with pytest.raises(KeyError, match=r"hard position count \(uses\)"):
+        rules.delta(router, [ONE], [None], scales, ctx)
 
 
-def test_limit_refuses_undetermined_routed_eps_even_without_damping():
+@pytest.mark.parametrize("plain", [False, True], ids=["routed", "plain"])
+def test_limit_refuses_undetermined_routed_eps_even_without_damping(plain):
     from tensor_engine.errors import LimitRefusal
     from tensor_engine.tp.program import LimitModel
 
-    graph = topk_moe(True, top=2)
-    d, rendered = _derive(graph, ADAM)
-    assert isinstance(rendered["gate"].eps, ExposureUndetermined)
-    base = {"vocab": 8, "d_model": 8, "experts": 2, "ff": 8, "topk": 2}
-    with pytest.raises(LimitRefusal, match=r"gate: eps is undetermined.*exposure_base_eps"):
-        LimitModel(d.graph, d, rendered, ADAM, base, base_eps=None, virtual=4, sample=4)
+    d, rendered = _derive(moe_block(shared_act=None), ADAM)
+    name = next(name for name in d.graph.params if isinstance(rendered[name].eps, ExposureUndetermined))
+    eps = rendered[name].eps
+    ratios = {axis: 2 for axis in eps.axes}
+    message = rf"{re.escape(name)}: eps is undetermined.*exposure_base_eps"
+    if plain:
+        rendered[name] = replace(rendered[name], eps=Undetermined("no eps schedule"))
+        message = rf"{re.escape(name)}: eps is undetermined: no eps schedule"
+    with pytest.raises(LimitRefusal, match=message):
+        LimitModel(d.graph, d, rendered, ADAM, MOE_BASE, ratios=ratios, base_eps=None, exposure_base_eps=None,
+                   virtual=4, sample=4)
+
+
+def test_tp_comparison_refuses_exposure_only_damping(monkeypatch):
+    from tensor_engine.errors import LimitRefusal
+    from tensor_engine.tp.compare import compare
+    from tensor_engine.tp.program import LimitModel, to_scalar
+    from tensor_engine.tp.series import Scalar
+
+    d, rendered = _derive(moe_block(shared_act=None), ADAM)
+    name = next(name for name in d.graph.params if isinstance(rendered[name].eps, ExposureUndetermined))
+    eps = rendered[name].eps
+    ratios = {axis: 2 for axis in eps.axes}
+    exposure_eps = 1e-7
+    options = dict(ratios=ratios, base_eps=None, exposure_base_eps=exposure_eps, virtual=4, sample=4)
+    model = LimitModel(d.graph, d, rendered, ADAM, MOE_BASE, **options)
+    assert model.hyper[name].eps == Scalar(exposure_eps) * to_scalar(eps.known, model.ratios)
+    assert any(hyper.lr is not None and hyper.eps is None for hyper in model.hyper.values())
+
+    def unexpected_train(*args, **kwargs):
+        pytest.fail("comparison trained a limit whose damping it cannot analyse")
+
+    monkeypatch.setattr(LimitModel, "train", unexpected_train)
+    with pytest.raises(LimitRefusal, match=rf"cannot represent exposure-only damping for .*{re.escape(name)}"):
+        compare(d.graph, d, rendered, ADAM, MOE_BASE, None, None, **options)
 
 
 def test_mono_top_requires_and_uses_an_exact_reference_size():
@@ -3447,8 +3481,35 @@ def test_flat_router_is_a_built_contraction_with_equal_dense_fans():
     router = _op_of(graph, "gate")
     fan_in, fan_out = read_fans(router)
     assert fan_in == fan_out and router.attrs["support"] != fan_out
-    assert router in provenance.contractions(graph, Assumptions(update_alignment="flat"))
-    assert router not in provenance.contractions(graph, Assumptions(update_alignment="aligned"))
+    flat, aligned = (solve.resolve_assumptions(graph, Assumptions(update_alignment=how)) for how in ("flat", "aligned"))
+    assert router in provenance.contractions(graph, flat)
+    assert router not in provenance.contractions(graph, aligned)
+
+
+def test_only_flat_route_crosses_init_gains_on_selected_rows():
+    graph = Graph()
+    inp = graph.dim("in", width=1)
+    over = graph.dim("over", width=1)
+    rows = graph.dim("rows", outer=1)
+    x = graph.input("x", inp, encoding="dense")
+    y = graph.linear(x, (over, rows), "W")
+    y.producer.attrs.update(support_over=over, support=ONE)
+    graph.loss(y)
+    flat, aligned = (solve.resolve_assumptions(graph, Assumptions(update_alignment=how)) for how in ("flat", "aligned"))
+    fan_in, fan_out = read_fans(y.producer)
+    active_rows = fan_out - over.size + y.producer.attrs["support"]
+    built, clt = claims.PROPAGATION_SPLIT.exponent(
+        sigma=ONE, fan_in=fan_in, fan_out=active_rows, dx=ONE, factor=ONE, share=ONE)
+    assert solve._crossed_fans(graph, flat) == {"W": [clt - built]}
+    assert solve._crossed_fans(graph, aligned) == {}
+    assert y.producer in provenance.contractions(graph, flat)
+    assert y.producer not in provenance.contractions(graph, aligned)
+    dense_built, _ = claims.PROPAGATION_SPLIT.exponent(
+        sigma=ONE, fan_in=fan_in, fan_out=fan_out, dx=ONE, factor=ONE, share=ONE)
+    dense_bound, selected_bound = (-clt).min(-dense_built), (-clt).min(-built)
+    assert not dense_bound.le(selected_bound)
+    issue = solve._crossed_init_held(graph, flat, {}, "W", dense_bound, "joint init held", [])
+    assert isinstance(issue, NotDerived) and f"exceeds the largest stable init of its uses {selected_bound}" in issue
 
 
 @pytest.mark.parametrize("axis", ["experts", "granularity"], ids=["fixed-k", "growing-k"])
@@ -3460,7 +3521,7 @@ def test_flat_router_init_reads_the_active_fan_out(axis):
     fan_in, fan_out = read_fans(router)
     active = router.attrs["support"]
     param = d.params["W_router"]
-    assert param.structure == "flat" and POLAR_ROUTER_ROWS in d.stated
+    assert param.structure == "flat" and POLAR_ROUTER_ROWS in d.stated and SELECTED_BUILT_ROWS in d.stated
 
     built_gain, clt_gain = claims.PROPAGATION_SPLIT.exponent(
         sigma=ONE, fan_in=fan_in, fan_out=active, dx=ONE, factor=ONE, share=ONE)

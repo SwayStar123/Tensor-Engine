@@ -203,7 +203,7 @@ SPARSE_RMS = Claim(
 
 SELECTED_RMS = Claim(
     name="selected_rms",
-    used_by="the linear primitive's flat update gain on the selected members of a routed output",
+    used_by="linear and grouped flat maps' update and built gains on selected output rows",
     statement=("Any vector y in R^n and a set T of k > 0 coordinates: (1/k) sum_{i in T} y_i^2 <= "
                "(n/k) (1/n) sum_i y_i^2, with equality iff y vanishes off T. Deterministic. Exponent reading "
                "with RMS over all coordinates of N^x, k = N^active, n = N^total: x + total / 2 - active / 2 "
@@ -537,6 +537,7 @@ def _grouped_entries() -> dict:
         keys += [("delta", c, i, role) for c, i in updates]
     # a zero-init member's forward is its grown part alone
     keys += [("forward", c, i, "factor+gain+grown+x0") for c, i in updates + (("linear_zero_init_grown", 0),)]
+    keys += [key[1:] for key in ATTAINS if key[0] == "linear" and key[2] == "selected_rms"]
     for role in ("dx0+factor+gain+sigma", "emit local: dx0+factor+gain+sigma"):
         keys += [("delta", c, i, role) for c, i in (("linear_init_forward", 0), ("propagation_split", 0),
                                                      ("propagation_split", 1))]
@@ -547,7 +548,7 @@ def _grouped_entries() -> dict:
 
 ATTAINS_ENTRIES.update(_grouped_entries())
 _BUILT = "upper_only: selected rows need not overlap the gradient that built the input change"
-ATTAINS_ENTRIES.update({("linear", "delta", "selected_rms", 0, role): _BUILT
+ATTAINS_ENTRIES.update({(kind, "delta", "selected_rms", 0, role): _BUILT for kind in ("linear", "grouped")
                         for role in ("dx0+factor+gain+sigma", "emit shared: dx0+factor+gain+sigma",
                                      "emit prop: dx0+factor+gain+sigma")})
 # The selected-step factors appear in the same forward and delta roles as the routed position count.
@@ -558,7 +559,8 @@ _SELECTED_STEP_ENTRIES = {
     for source, attainment in (("sparse_rms", "exact"),
                                ("routed_position_mean", "exact: given routed position alignment"))
 }
-assert _SELECTED_STEP_ENTRIES.keys().isdisjoint(ATTAINS_ENTRIES)
+if _overlap := _SELECTED_STEP_ENTRIES.keys() & ATTAINS_ENTRIES.keys():
+    raise RuntimeError(f"routing: duplicate attainment entries {sorted(_overlap)}")
 ATTAINS_ENTRIES.update(_SELECTED_STEP_ENTRIES)
 
 # the claims, exported by name from `tensor_engine.claims`

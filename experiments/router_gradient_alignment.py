@@ -19,6 +19,8 @@ from tensor_engine import ADAM, MUON, Assumptions, EngineOptimizer, derive_for, 
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import Route, route
 
+BASE_EPS = 1e-8
+
 
 class RoutedBlock(nn.Module):
     """A dense-execution top-k MoE block whose diagnostic tensors do not affect its traced forward."""
@@ -164,9 +166,8 @@ def measure(width: int, seed: int, optimizer, backward_steps: int = 8, batch: in
     model = RoutedBlock(width, width)
     shape = {"width": width, "experts": width}
     traced.init_(model, rules, shape)
-    # The arm keeps eps unscaled across exposure because its rule is undetermined there.
-    groups = traced.param_groups(model, rules, shape, 2e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99),
-                                 exposure_base_eps=1e-8)
+    groups = traced.param_groups(model, rules, shape, 2e-2, BASE_EPS, optimizer=optimizer, base_betas=(0.9, 0.99),
+                                 exposure_base_eps=BASE_EPS)
     engine = EngineOptimizer(groups, momentum=0.0)
     router_before = model.router.weight.detach().clone()
     generator = torch.Generator().manual_seed(10_000 + seed)

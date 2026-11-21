@@ -15,7 +15,7 @@ from enum import Enum
 
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          ROUTED_EPS_REASON, UNREACHED_PARAMETER, Decided, Decision, Stated, Structure)
+                          UNREACHED_PARAMETER, Decided, Decision, Stated, Structure)
 from .capture import Capture
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
@@ -77,7 +77,8 @@ def _eps_with_exposure(eps: Mono | Envelope | None, exposure: Exposure,
         return Undetermined(factor.reason)
     axes = exposure.scale.axes
     known = without_axes(eps, axes) + without_axes(ONE if factor is None else factor, axes)
-    return ExposureUndetermined(ROUTED_EPS_REASON, known, frozenset(axes))
+    return ExposureUndetermined("Eps crosses from a dense window set by undeclared routed-position coherence to a sparse "
+                                "hit-conditioned window, with no derived crossover.", known, frozenset(axes))
 
 
 # ----- rendering -------------------------------------------------------------------------------
@@ -165,6 +166,7 @@ def refusal(d: Derivation, optimizer: Optimizer,
         r = d.params[name]
         if optimizer.gradient_linear(r.param, r.geometry) == (name not in d.assumptions.nonlinear_steps):
             continue
+        # An ablation can move a flat step to the aligned branch.
         relevant = (Structure.ALIGNED, Structure.FLAT)
         if r.structure in relevant or optimizer.structure_for(r.param, r.geometry) in relevant:
             return ValueError(f"{name}: routed step gradient-linearity differs. Use derive_for(graph, optimizer)")

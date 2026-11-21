@@ -24,7 +24,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))  # this checkout, not the editable install
 
-from tensor_engine import Assumptions  # noqa: E402
+from tensor_engine import Assumptions, solve  # noqa: E402
 from tests import propagation_cases as P  # noqa: E402
 from tensor_engine.provenance import contractions  # noqa: E402
 
@@ -41,10 +41,12 @@ def measured(case: P.Case, optimizer_name: str) -> list:
     """Finite-width slopes at the contractions along width (`validate.conformance`): (quantity, name, measured, engine)."""
     from tensor_engine.validate import conformance
     base, depth, batch, seq = MEASURED[case.name]
+    graph, optimizer = case.build(), P.OPTIMIZERS[optimizer_name]
+    a = solve.resolve_assumptions(graph, solve._for(graph, optimizer, Assumptions(gradient_scale="init")))
     names = set()
-    for op in contractions(case.build()):
+    for op in contractions(graph, a):
         names |= {op.inputs[0].name, op.output.name, op.param.name}
-    checks = conformance(case.build(), P.OPTIMIZERS[optimizer_name], "width", ratios=(1, 2, 4, 8), base=base,
+    checks = conformance(graph, optimizer, "width", ratios=(1, 2, 4, 8), base=base,
                          base_depth=depth, batch=batch, seq=seq, seeds=3, gradient_scale="init")
     return [[c.quantity, c.name, round(c.measured, 3), round(c.engine, 3)] for c in checks if c.name in names]
 

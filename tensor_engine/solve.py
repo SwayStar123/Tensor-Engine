@@ -4051,7 +4051,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
             return held(False)
         except _UnverifiedInits as error:
             derivation = held(True)
-            crossed = _crossed_fans(graph)
+            crossed = _crossed_fans(graph, derivation.assumptions)
             axes = {a for gaps in crossed.values() for gap in gaps for a in gap.axes}
             derivation.joint_optimality_unchecked.append(Verdict(
                 Checked.HELD, tuple(name for name, gaps in crossed.items() if _crosses(gaps, axes)),
@@ -4118,8 +4118,8 @@ def _held_stated(graph: Graph, d: Derivation) -> tuple[tuple[Stated, ...], dict[
             add(joint_rule(kind, reasons(notes[kind])),
                 lambda name: joint_rule(kind, reasons({name: notes[kind][name]})), notes[kind])
 
-    crossed = _crossed_fans(graph)
-    issues = [_crossed_init_held(graph, d.evaluated_factors, name, d.params[name].sigma, reasons({name: why}),
+    crossed = _crossed_fans(graph, d.assumptions)
+    issues = [_crossed_init_held(graph, d.assumptions, d.evaluated_factors, name, d.params[name].sigma, reasons({name: why}),
                                  _entered_violations(graph, d, name))
               for name, why in sorted(notes[Checked.HELD].items()) if name in crossed]
     for name, why in notes[Checked.HELD].items():       # a held init is a per-axis product too
@@ -4145,17 +4145,12 @@ def _held_inits(names) -> Stated:
                   "multipliers are solved at those inits)")
 
 
-def _crossed_init_held(graph: Graph, factors: dict[str, Mono], name: str, sigma: Mono | Envelope, why: str,
-                       failing: list[Violation]) -> NotMaximal | NotDerived:
-    """A crossed fan's init held at the product of its per-axis rules: each axis's exponent is at most the per-axis
-    minimum of its uses' stable bounds on the stored init, min(fan_in^-1/2, fan_out^1/2 / fan_in) over the use's
-    multiplier (its fixed ``factor`` or derived one in ``factors``), and a sum of per-axis minima is at most the minimum
-    of the sums, so the product is below that joint bound. Its other rows are not read here: the derivation's exact
-    evaluation at its returned rules checks them on every ray, and ``failing`` are the failed ones it enters
-    (`_entered_violations`). Not derived where the held init exceeds its bound or ``failing`` is not empty."""
-    bounds = [(-fan_in / 2).min(fan_out / 2 - fan_in) - _use_factor(op, factors) for op in graph.ops
+def _crossed_init_held(graph: Graph, assumptions: Assumptions, factors: dict[str, Mono], name: str,
+                       sigma: Mono | Envelope, why: str, failing: list[Violation]) -> NotMaximal | NotDerived:
+    """Compare a held init to its uses' full-built and CLT bounds, including their multipliers and failed rows."""
+    bounds = [(-built).min(-clt) - _use_factor(op, factors) for op in graph.ops
               if op.param is not None and op.param.name == name and use_norm(op).kind == "spectral"
-              for fan_in, fan_out in (_built_fans(op),)]
+              for built, clt in (primitives.of(op).propagation_gains(op, assumptions, ONE),)]
     assert bounds, f"{name} is a crossed fan with no spectral use"
     bound = mono_min(bounds)
     held = f"{name}'s init is held at {sigma}, the product of its per-axis rules ({why})"
@@ -4879,7 +4874,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     alpha_axes = {Var("alpha", op.output.name): op.free_axes for op in graph.free_scales}
     attained: dict[Var, dict[str, Fraction]] = {}     # stream changes lowered to what the stream's updates attain
 
-    crossed = _crossed_fans(graph)
+    crossed = _crossed_fans(graph, assumptions)
 
     def pins(axis: str | dict[str, Fraction], hold: bool = False) -> dict[Var, Fraction]:
         if not isinstance(axis, str):
@@ -5165,7 +5160,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         evaluated = evaluate_at({variable: {"t": value} for variable, value in solution.items()}, weights)
         request.append(_gradient_sampler(graph, variables, evaluate_at, weights, solution, evaluated))
     envelopes, sampled, unchecked, floated = _couplings(
-        graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
+        graph, crossed, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
         enforced if assumptions.desiderata else None, violated, unmet=derivation.coupled_unmet,
         conflicts=derivation.desiderata_conflicts, describe=conflict, held=hold_inits, bound=derivation.ray_binding)
     derivation.floated_inits = tuple(floated)
@@ -5258,33 +5253,21 @@ PIECE_STEP = Fraction(1, 8)
 PARAMETRIC_REGION_BUDGET = 256
 
 
-def _crossed_fans(graph: Graph) -> dict[str, list[Mono]]:
-    """fan_out / fan_in of each use that is a readout along one axis and an input layer along another, by parameter: its
-    largest stable init min(fan_in^-1/2, fan_out^1/2 / fan_in) is no product of per-axis rules."""
+def _crossed_fans(graph: Graph, assumptions: Assumptions) -> dict[str, list[Mono]]:
+    """CLT over full-built gain for each spectral use where the gains cross, by parameter."""
     gaps: dict[str, list[Mono]] = {}
     for op in graph.ops:
-        if op.param is None or op.param.zero_init:
+        if op.param is None or op.param.zero_init or use_norm(op).kind != "spectral":
             continue
-        fan_in, fan_out = _built_fans(op)
-        gap = fan_out - fan_in
-        if use_norm(op).kind == "spectral" and any(p > 0 for _, p in gap.powers) and any(p < 0 for _, p in gap.powers):
+        built, clt = primitives.of(op).propagation_gains(op, assumptions, ONE)
+        gap = clt - built
+        if any(p > 0 for _, p in gap.powers) and any(p < 0 for _, p in gap.powers):
             gaps.setdefault(op.param.name, []).append(gap)
     return gaps
 
 
-def _built_fans(op: Op) -> tuple[Mono, Mono]:
-    """A use's fans in its norm, the fan-out widened to the rows its init's action on a built change reads (a broadcast
-    stack's: `Linear.propagation_fans`), where `_crossed_fans`' bound fan_out^1/2 / fan_in comes from."""
-    from .primitives import of
-    from .primitives.linear import read_fans
-    norm, primitive = use_norm(op), of(op)
-    if not primitive.applies_matrix:
-        return norm.fan_in, norm.fan_out
-    return norm.fan_in, norm.fan_out + primitive.propagation_fans(op)[1] - read_fans(op)[1]
-
-
 def _crosses(gaps: list[Mono], axes) -> bool:
-    """Whether a use's fan_out / fan_in (`_crossed_fans`) grows along one of ``axes`` and shrinks along another."""
+    """Whether the built and CLT gains cross on these axes."""
     return any(any(gap.get(a) > 0 for a in axes) and any(gap.get(a) < 0 for a in axes) for gap in gaps)
 
 
@@ -5397,7 +5380,7 @@ def _frozen_note(error: Infeasible, requested: tuple[Desideratum, ...], frozen: 
     return FROZEN_CONFLICT if any(item in frozen for item in conflict.desiderata) else ""
 
 
-def _couplings(graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
+def _couplings(graph, crossed, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
                desiderata=None, violated=None, unmet=None, conflicts=None, describe=None, held=False, bound=None):
     """Return coupled envelopes, their certification notes, product rules left unchecked and the crossed fans whose
     init a joint-ray solve floated (none if ``held``: every init is held at its per-axis product).
@@ -5515,7 +5498,7 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 del failed[key]
             held_axes.update(comp)
             discarded.append((frozenset(comp), hold))
-            crossing = tuple(name for name, gaps in _crossed_fans(graph).items() if _crosses(gaps, comp))
+            crossing = tuple(name for name, gaps in crossed.items() if _crosses(gaps, comp))
             unchecked.append(Verdict(Checked.HELD, crossing, f"every sigma over ({', '.join(comp)}): held, its "
                                                              f"coupling is returned from a certified atlas only "
                                                              f"({fallback_reason})"))

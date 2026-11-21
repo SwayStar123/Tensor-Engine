@@ -241,7 +241,10 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
-    positivity.ATTAINS.update(getattr(_m, "ATTAINS_ENTRIES", {}))
+    _entries = getattr(_m, "ATTAINS_ENTRIES", {})
+    if _overlap := positivity.ATTAINS.keys() & _entries.keys():
+        raise RuntimeError(f"{_m.AREA}: duplicate attainment entries {sorted(_overlap)}")
+    positivity.ATTAINS.update(_entries)
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")
 

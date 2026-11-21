@@ -400,13 +400,17 @@ def test_the_share_iteration_ends_at_one_fixed_point_from_every_start(name, opt)
 
     from tensor_engine import Mono, Propagation
     from tensor_engine.provenance import contractions
+    from tensor_engine.solve import _for, resolve_assumptions
     case = {c.name: c for c in (*P.CASES, *P.POSTHOC)}[name]
     iio = ("depth",) if name not in {c.name for c in P.POSTHOC} else ()
-    weak = tuple((op.output.name, Mono.of(width=Fraction(-1, 4))) for op in contractions(case.build()))
+    graph, optimizer = case.build(), P.OPTIMIZERS[opt]
+    a = Assumptions(**case.assumptions)
+    resolved = resolve_assumptions(graph, _for(graph, optimizer, a))
+    weak = tuple((op.output.name, Mono.of(width=Fraction(-1, 4))) for op in contractions(graph, resolved))
     starts = {"whole": Propagation(), "nothing": Propagation(whole=False), "weak": Propagation(weak)}
     ends = {}
     for label, start in starts.items():
-        d = P.derived_from(case.build(), P.OPTIMIZERS[opt], start, Assumptions(**case.assumptions), iio)
+        d = P.derived_from(case.build(), optimizer, start, a, iio)
         ends[label] = (str(d.assumptions.propagation), {n: (str(r.sigma), str(r.mu)) for n, r in d.params.items()},
                        tuple(d.issues))
     assert ends["whole"] == ends["nothing"] == ends["weak"], ends

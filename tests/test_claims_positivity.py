@@ -33,7 +33,8 @@ from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, C
                                   RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT,
                                   positivity)
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE
+from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, POLAR_ROUTER_ROWS,
+                                       ROUTED_POSITION_ALIGNMENT, SELECTED_BUILT_ROWS)
 from tensor_engine.claims import attainment
 from tensor_engine.nondegeneracy import witnesses
 from tensor_engine.onset import DegenerateInit, zero_at_init
@@ -265,10 +266,9 @@ def _default_assumptions(graph, defaults):
 
 
 def rule_keys(ops, defaults=None) -> dict:
-    """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
-    the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted key
-    (upper_only: `attainment.Table`) needs only that factor's keys: its other factors decide nothing
-    (`attainment.settled`)."""
+    """Each returned attainment key and the premises shared by all live occurrences of that key.
+
+    A term through an unattained claim's unlisted key needs only that factor's keys (`attainment.settled`)."""
     defaults = {} if defaults is None else defaults
     keys, resolved, symbolic, table = {}, {}, attainment.Symbolic(), attainment.attains_table()
     for op, graph in ops:
@@ -301,8 +301,12 @@ def rule_keys(ops, defaults=None) -> dict:
                             factors = [tuple(attainment.Key(op.kind, direction, source, index, f.role)
                                              for source, index in factor) for factor in f.factors]
                             factors = [factor for factor in factors if all(map(table.defaulted, factor))] or factors
+                            local = frozenset(s.name for s in f.premises)
                             for key in (key for factor in factors for key in factor):
-                                keys.setdefault(tuple(key), op.output.name)
+                                premises = local
+                                if direction == "backward" and table.get(key, (None,))[0] == "conditional":
+                                    premises = premises.union(s.name for s in primitives.of(op).stated(op, a_call))
+                                keys[key] = keys.get(key, premises) & premises
     return keys
 
 
@@ -359,6 +363,21 @@ GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised 
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
 GRAPHS.append(lambda: pretrained(score_bias_graph(), {"embed"}))          # a pretrained score bias
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
+
+
+def _grouped_output_route() -> Graph:
+    g = Graph()
+    groups, fan_in = g.dim("groups", base_size=2), g.dim("in", width=1)
+    rows = g.dim("rows", experts=1, base_size=4)
+    x = g.input("x", (groups, fan_in), encoding="dense")
+    h = g.grouped(x, groups, rows, "W")
+    values = g.reshape(h, (rows, groups), "values", order=(1, 0))
+    scores = g.input("scores", rows, encoding="dense")
+    g.loss(g.route(scores, values, rows, Mono(), "selected", top_base_size=2))
+    return g
+
+
+GRAPHS.append(_grouped_output_route)
 
 
 def _grouped_softmax() -> Graph:
@@ -750,16 +769,37 @@ def test_an_unattained_claim_defaults_only_where_its_term_is_classified_upper_on
 
 
 def test_routed_position_mean_inherits_the_weaker_hit_count_attainment():
+    graph = moe_block()
+    op = graph.tensors["W_router"].producer
+    a = resolve_assumptions(graph, Assumptions())
+    found = attainment.Symbolic().run(op, "delta", "shared", a, rules.ParamScales(None, _sym("mu")), (False,))
     role = "factor+gain+mu+x0"
     mean = attainment.Key("linear", "delta", "routed_position_mean", 0, role)
-    hits = tuple(attainment.Key("linear", "delta", "routed_effective_positions", i, role) for i in (0, 1))
     table = attainment.attains_table()
     assert table[mean] == ("exact", "given routed position alignment")
-    assert {table[key][0] for key in hits} == {"upper_only"}
-    alone = attainment.Reading(((mean,),), frozenset())
-    combined = attainment.Reading(((mean,), hits), frozenset())
-    assert attainment.attained(((alone,),), table)
-    assert not attainment.attained(((combined,),), table)
+    readings = [f for f in found if f.role == role and ((mean.source, mean.index),) in f.factors]
+    assert readings
+    for f in readings:
+        assert ROUTED_POSITION_ALIGNMENT in f.premises
+        factors = tuple(tuple(attainment.Key(op.kind, "delta", source, i, f.role) for source, i in factor)
+                        for factor in f.factors if factor[0][0] in (mean.source, "routed_effective_positions"))
+        assert any(all(key.source == "routed_effective_positions" for key in factor) and attainment.settled(factor, table)
+                   for factor in factors)
+        mean_only = attainment.Reading(tuple(factor for factor in factors if mean in factor), f.instances)
+        assert attainment.attained(((mean_only,),), table)
+        assert not attainment.attained(((attainment.Reading(factors, f.instances),),), table)
+
+
+def test_frozen_grouped_output_route_states_the_selected_built_bound():
+    g = _grouped_output_route()
+    g.freeze("W")
+    op = g.tensors["W"].producer
+    assert op.attrs["batched"] and op.attrs["support_over"] in op.param.out_dims
+    a = resolve_assumptions(g, Assumptions(update_alignment="flat"))
+    found = attainment.Symbolic().run(op, "delta", "shared", a, rules.ParamScales(_sym("sigma"), None), (True,))
+    (built,) = [f for f in found if (("selected_rms", 0),) in f.factors]
+    assert SELECTED_BUILT_ROWS in built.premises and POLAR_ROUTER_ROWS not in built.premises
+    assert attainment.attains_table()[attainment.Key(op.kind, "delta", "selected_rms", 0, built.role)][0] == "upper_only"
 
 
 def test_attains_has_no_stale_entries(returned):
@@ -807,24 +847,8 @@ def test_attains_has_every_op_kind(direction, returned):
     assert kinds <= classified, f"{direction}: op kinds without an ATTAINS entry: {sorted(kinds - classified)}"
 
 
-@pytest.fixture(scope="module")
-def stated_by_kind():
-    """Per op kind, the names of what its primitive states for its ops on the instrumented graphs."""
-    from tensor_engine.rulelang import Under, walk
-
-    found: dict[str, set[str]] = {}
-    for graph in (make() for make in GRAPHS):
-        for op in graph.ops:
-            primitive = primitives.of(op)
-            if op.kind not in found and primitive.rule_set is not None:
-                found[op.kind] = {s.name for _, roots in primitive.rule_set.roots() for root in roots
-                                  for node in walk(root) if isinstance(node, Under) for s in node.stated}
-            found.setdefault(op.kind, set()).update(s.name for s in primitive.stated(op))
-    return found
-
-
 @pytest.mark.parametrize("key", sorted(ATTAINS.keys() | STREAMMIX_ATTAINS.keys()), ids=lambda k: "/".join(map(str, k)))
-def test_attains_entry_is_well_formed(key, stated_by_kind):
+def test_attains_entry_is_well_formed(key, returned):
     kind, direction, source, term, role = key
     assert direction in DIRECTIONS and role
     if key in STREAMMIX_ATTAINS:
@@ -844,11 +868,12 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     assert how in ATTAIN_KINDS
     if how == "exact":       # exact, or exact given an assumption the entry's primitive states
         given = set(detail[len("given "):].split("; ")) if detail.startswith("given ") else None
-        assert detail == "" or (given is not None and given <= stated_by_kind.get(kind, set())), detail
+        assert detail == "" or (given is not None and given <= returned[key]), (key, detail)
     elif how in ("lower", "conditional"):   # conditional: "<claim> given <premises the entry's primitive states>"
         detail, _, given = detail.partition(" given ")
         assert (how == "conditional") == bool(given), detail
-        assert set(filter(None, given.split("; "))) <= stated_by_kind.get(kind, set()), given
+        if given:
+            assert set(given.split("; ")) <= returned[key], (key, given)
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]
         # the lower-bound claim reads exactly this term: either it is a positivity claim sharing the term, or the

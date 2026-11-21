@@ -39,8 +39,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 VOCAB = 256          # bytes
-ADAM_EPS = 1e-8
-ENGINE_EPS = 1e-12
+BASE_EPS = {"adam": 1e-8, "muon": 1e-12, "hyperp": 1e-12}
 LR = {"adam": 2.0 ** -8, "muon": 2.0 ** -6, "hyperp": 2.0 ** -6}
 
 
@@ -92,16 +91,15 @@ def make(model: str, arm: str, sizes: dict, seed: int, lr: float):
     depths = {a: sizes[a] for a in rep.trace_axes if a not in traced.bases}
     traced.init_(net, rules, {**widths, **depths})
     net = net.to(DEVICE)
-    # The arms keep eps unscaled across exposure because its rule is undetermined there.
+    eps = BASE_EPS[arm]
+    optimizer = None if arm == "adam" else _optimizer(arm)
+    groups = traced.param_groups(net, rules, {**widths, **depths}, lr, eps, optimizer=optimizer,
+                                 base_betas=(0.9, 0.99), exposure_base_eps=eps)
+    trained = [g for g in groups if g["params"][0].requires_grad]
     if arm == "adam":
-        groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ADAM_EPS, base_betas=(0.9, 0.99),
-                                     exposure_base_eps=ADAM_EPS)
-        opt = torch.optim.AdamW([g for g in groups if g["params"][0].requires_grad], betas=(0.9, 0.99),
-                                weight_decay=0.0)
+        opt = torch.optim.AdamW(trained, betas=(0.9, 0.99), weight_decay=0.0)
     else:
-        groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ENGINE_EPS, optimizer=_optimizer(arm),
-                                     base_betas=(0.9, 0.99), exposure_base_eps=ENGINE_EPS)
-        opt = EngineOptimizer([g for g in groups if g["params"][0].requires_grad])
+        opt = EngineOptimizer(trained)
     return net, opt
 
 
@@ -206,6 +204,7 @@ def run(model: str, axis: str, values: list[int], arm: str, steps: int, seeds: i
     if out:
         with open(out, "a", encoding="utf-8") as f:
             f.write(json.dumps({"model": model, "arm": arm, "axis": axis, "values": values, "steps": steps,
+                                "exposure_eps_policy": "fixed across exposure", "exposure_base_eps": BASE_EPS[arm],
                                 "seeds": seeds, "slopes": {n: s for n, s in rows}}) + "\n")
     return rows
 

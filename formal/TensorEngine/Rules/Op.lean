@@ -58,7 +58,7 @@ structure OpInfo where
   paramFanOut : Exp := Exp.one       -- op.param.fan_out (size of its out_dims)
   transpose : Bool := false          -- attrs.get("transpose")
   positions : Option Exp := none     -- attrs.get("positions", ONE)
-  uses : Option Exp := none          -- attrs.get("uses", ONE), the hard position count
+  uses : Option Exp := none          -- attrs.get("uses"), required for the aligned routed gain
   actionPositions : Option Exp := none -- attrs.get("action_positions", positions)
   backwardActionPositions : Option Exp := none -- attrs.get("backward_action_positions", action positions)
   normKind : String := ""            -- attrs.get("norm_kind")
@@ -80,7 +80,7 @@ structure OpInfo where
   batched : Bool := false            -- attrs.get("batched")
   routedGroup : Nat := 0             -- a parameter's route: 0 absent, 1 over its group, 2 over another dim
   routedOutput : Option Exp := none  -- the routed dim's size where the route is over the map's output
-  gradientLinear : Bool := true      -- this parameter's step is linear in the gradient
+  gradientLinear : Bool := true      -- no parameter or its step is linear in the gradient
   normalized : Bool := false         -- attrs.get("normalized")
   normalize : Bool := false          -- attrs.get("normalize")
   memberValues : Bool := false       -- route: values are a member-private matrix use (`route.member_values`)

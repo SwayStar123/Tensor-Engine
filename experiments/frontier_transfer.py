@@ -20,6 +20,7 @@ from tensor_engine import derive_for
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import MOONLIGHT, PRESETS
 from tensor_engine.parameterization import parameterize
+from tensor_engine.sde import resolve_eps
 from tensor_engine.torch_optim import EngineOptimizer
 
 EPS = 1e-8
@@ -55,7 +56,6 @@ def build(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules
     if arm == "engine":
         traced.init_(net, rules, scale)
     net = net.to(DEVICE)
-    # The arm keeps eps unscaled across exposure because its rule is undetermined there.
     groups = traced.param_groups(net, rules, scale, lr, EPS, optimizer=MOONLIGHT, base_betas=(0.9, 0.99),
                                  exposure_base_eps=EPS)
     if arm == "published":
@@ -303,8 +303,8 @@ def describe(traced, rules, sizes: dict, axis: str, top: int = 6) -> None:
     ratios = traced.ratios(scale_of(sizes, traced))
     print("  rules at ratios [" + ", ".join(f"{k}={v:.4g}" for k, v in ratios.items()) + "]", flush=True)
     for what in ("lr", "init_std", "eps"):
-        values = [(name, getattr(rule, what).value(ratios)) for name, rule in rules.items()
-                  if getattr(rule, what) is not None]
+        values = [(name, resolve_eps(value, ratios, 1.0, 1.0) if what == "eps" else value.value(ratios))
+                  for name, rule in rules.items() if (value := getattr(rule, what)) is not None]
         changed = [(name, m) for name, m in values if abs(m - 1.0) > 1e-9]
         sample = "; ".join(f"{name} x{m:.4g}" for name, m in changed[:top]) + (" ..." if len(changed) > top else "")
         print(f"    {what}: {len(changed)}/{len(values)} parameters differ from base" + (f": {sample}" if changed else ""),
@@ -392,8 +392,9 @@ def main():
     if args.peff_width and args.axis != "width":
         ap.error("--peff-width requires --axis width")
     values, lrs, seeds = validate_sweep(ap, args)
+    eps_settings = {"exposure_eps_policy": "fixed across exposure", "exposure_base_eps": EPS}
     if args.smoke:
-        result = {"smoke": smoke(args.model, args.arm), "model": args.model, "arm": args.arm}
+        result = {"smoke": smoke(args.model, args.arm), "model": args.model, "arm": args.arm, **eps_settings}
         from pathlib import Path
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         with open(args.out, "w", encoding="utf-8") as f:
@@ -418,7 +419,7 @@ def main():
             for seed in seeds:
                 rec = {"model": args.model, "arm": args.arm, "axis": args.axis, "value": value, **sizes,
                        "log2_lr": e, "seed": seed, "steps": args.steps, "batch": cell_batch,
-                       "peff_width": args.peff_width}
+                       "peff_width": args.peff_width, **eps_settings}
                 if cell_key(rec) in done:
                     print(f"skip {args.model} {args.arm} {args.axis}={value} lr 2^{e:g} seed {seed}: already in "
                           f"{args.out}", flush=True)

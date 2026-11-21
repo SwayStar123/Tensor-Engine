@@ -616,10 +616,11 @@ def test_two_process_cpu_stop_and_resume_is_bit_exact(distributed_full, parallel
     assert finals[1]["test_loss"] == finals[0]["test_loss"]
 
 
-def assert_only_crossed_inits_held(graph, issues):
+def assert_only_crossed_inits_held(derivation):
     """A crossed fan's init held at its per-axis product is a `NotMaximal` issue (stable, short of its joint bound:
     `solve._crossed_init_held`); the derivation reports nothing else."""
-    crossed = solve._crossed_fans(graph)
+    crossed = solve._crossed_fans(derivation.graph, derivation.assumptions)
+    issues = derivation.issues
     assert all(isinstance(issue, NotMaximal) and issue.params[0] in crossed and "init is held" in issue
                for issue in issues), "\n".join(map(str, issues))
 
@@ -638,7 +639,7 @@ def test_release_dims_trace_derives_and_sparse_execution_matches():
         axes={"width": [256, 512], "depth": [1, 2], "experts": [4, 8]},
     )
     derivation = derive_for(traced.graph, ADAM)
-    assert_only_crossed_inits_held(traced.graph, derivation.issues)
+    assert_only_crossed_inits_held(derivation)
     model = DeepSeekV41(256, 1, 4, vocab=512, dims=dims, sparse_moe=True)
     assert_fast_matches_reference(model)
 
@@ -1283,7 +1284,7 @@ def test_engine_arm_executes_every_lint_fix(tmp_path, arch):
             assert all(min(decays[name]) > 0 for name in finding.params), finding
         else:
             assert all(rules[name].exposure.scale != Mono() for name in finding.params), finding
-    assert_only_crossed_inits_held(traced.graph, derivation.issues)
+    assert_only_crossed_inits_held(derivation)
 
 
 def _effective(model):

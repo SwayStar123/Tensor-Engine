@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
+from ..assumptions import Stated
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
@@ -304,13 +306,14 @@ class Attributed:
     """One returned term (a piece of one, if the rule returned a max or an envelope: ``returned``): ``slot`` names
     where it goes ("" / "in<i>: " / "emit <channel>: "), ``term`` is symbolic (helper gains tagged), ``factors`` its
     sources ((claim, term index) alternatives per factor), ``instances`` the claim readings and helper calls they
-    come from (a passthrough term: its own, per slot and role)."""
+    come from (a passthrough term: its own, per slot and role), and ``premises`` their rule-local statements."""
     slot: str
     role: str
     term: Mono
     returned: Mono | Envelope
     factors: tuple[tuple[tuple[str, int], ...], ...]
     instances: frozenset[str]
+    premises: frozenset[Stated]
 
 
 class _Log:
@@ -322,6 +325,7 @@ class _Log:
         self.maxes = []            # (a, b, result) of the rule's own componentwise maxes over symbolic terms
         self.consumed = set()      # maxes the rule passed into a claim (inputs, not returned terms)
         self.deviations = []       # (input index, axis) of the deviations the rule asked for (`_SymbolicContext`)
+        self.tag_premises = {}     # tag axis -> rule-local statements of that factor
         self.depth = 0
 
 
@@ -361,6 +365,16 @@ class Symbolic:
 
     def __init__(self):
         self.log, self.counter, self.running = _Log(), 0, False
+        self.premises: frozenset[Stated] = frozenset()
+
+    @contextmanager
+    def under(self, stated):
+        previous = self.premises
+        self.premises = previous.union(stated)
+        try:
+            yield
+        finally:
+            self.premises = previous
 
     def exponent(self, claim, inputs: dict, read: tuple) -> list:
         """A claim reading's outputs, each tagged with a fresh axis naming its claim term (none inside a helper)."""
@@ -375,6 +389,8 @@ class Symbolic:
         for i, v in read:
             axis = self._axis("claim")
             rec.claims[axis] = ((((claim.name, i),),), reading)
+            if self.premises:
+                rec.tag_premises[axis] = self.premises
             out.append(v + Mono.of(**{axis: 1}))
         return out
 
@@ -434,6 +450,8 @@ class Symbolic:
             return v
         axis = self._axis("gain" if gain else "claim")
         (rec.gains if gain else rec.claims)[axis] = (factors, call)
+        if self.premises:
+            rec.tag_premises[axis] = self.premises
         return v + Mono.of(**{axis: 1})
 
     def run(self, op: Op, direction: str, channel: str | None, a, params, present: tuple, sign: int = 1,
@@ -473,7 +491,9 @@ class Symbolic:
             for factors, instances, term in self._attribute(t):
                 role = prefix + slot + self._role(term, signs)
                 # a passthrough term is its own reading: one instance per slot and role, shared with no other term
-                found.append(Attributed(slot, role, term, t, factors, instances or frozenset({f"passthrough {role}"})))
+                premises = frozenset(s for axis, _ in term.powers for s in self.log.tag_premises.get(axis, ()))
+                found.append(Attributed(slot, role, term, t, factors, instances or frozenset({f"passthrough {role}"}),
+                                        premises))
         return found
 
     def _role(self, t: Mono, signs: dict) -> str:

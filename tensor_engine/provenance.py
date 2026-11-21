@@ -34,7 +34,7 @@ From that the module derives what the engine otherwise configures:
   which the TP limit is not in.
 * `first_steps`: exact-zero dataflow over steps: from which step each tensor changes and each
   parameter updates (e.g. a zero-init readout leaves the hidden layers' first update exactly zero).
-* `built_parts` / `derive_propagation`: for every contraction (a linear use with fan_in > fan_out), the SIZE of the part
+* `built_parts` / `derive_propagation`: for every linear use whose built gain can exceed its CLT gain, the SIZE of the part
   of its input's change that was built through its own weight's transpose (the Z-dot term of a product W x), which
   gets the coherent gain while the rest gets the CLT gain (`rules.propagation_gain`, claims.PROPAGATION_SPLIT).
 
@@ -52,7 +52,7 @@ from functools import reduce
 from itertools import product
 
 from . import exponents, fixpoint, lineage, rule_memo
-from .assumptions import BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
+from .assumptions import Assumptions, BroadcastMean, Checked, GradientScale, Propagation, Stated, Structure, Verdict
 from .claims.core import regimes_active
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max, mono_min
@@ -1477,15 +1477,13 @@ class BuiltPart:
         return f"{self.use:14s} {self.param:12s} input {self.input:12s} change {self.change}  built {built}"
 
 
-def contractions(graph: Graph, assumptions=None) -> list:
+def contractions(graph: Graph, assumptions: Assumptions) -> list:
     """Linear uses whose delta rule can act faster on a fully built change than on an independent one."""
-    from .assumptions import Assumptions
     from .primitives import of
-    a = assumptions or Assumptions()
     out = []
     for op in graph.ops:
         if op.param is not None and op.param.is_matrix and of(op).applies_matrix:
-            built, clt = of(op).propagation_gains(op, a, ONE)
+            built, clt = of(op).propagation_gains(op, assumptions, ONE)
             if not built.le(clt):
                 out.append(op)
     return out
@@ -1587,8 +1585,8 @@ def built_parts(d) -> list[BuiltPart]:
     claims.NETSOR_YANG_ZDOT): Adam, sign, Muon and SGD alike respond to a part of a gradient in proportion to its
     relative size. The part is read at its bound, the whole at most its W0-only backward (on the trained activations):
     the trained whole's grown part is only a bound, which would under-read the share. u's backward is W0^T g (a
-    broadcast stack's stacked, `Linear.propagation_fans`). Every primitive propagates the part by its own delta rule (a
-    route's selection held where its flips are dominated, `built_reading`, and its steps' updates are scaled alike).
+    broadcast stack's stacked). Each primitive propagates the part by its delta rule, with selections held where the
+    flips are dominated (`built_reading`) and the steps' updates are scaled alike.
     Same-orientation uses of W all build; an opposite-orientation use builds by its forward pass
     (`_built_through_opposite_uses`); a built gradient stops at a fixed-size tensor (`solve._backward`). A built part
     through a pooling or inner product into a growing tensor keeps its size, and a contraction V it passes reads its

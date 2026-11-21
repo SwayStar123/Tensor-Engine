@@ -59,7 +59,7 @@
      pname (the parameter's name, `_` none), pin / pout (its fan_in / fan_out, `1` without one), selects (bool:
      input 0 is a one-hot graph input, so a linear map of it is a column lookup), read_share (opt:
      `linear.read_share`, a lookup row's share of the uses), mean_collision (opt: the certified shared lookup's
-     mean-square floor), transpose (bool);
+     mean-square floor), transpose (bool), gradient_linear (required bool: no parameter or its step is gradient-linear);
      positions, uses, action_positions, backward_action_positions, keys, queries, depth, size, top, memory, defect
      (opt: the attribute's mono); over (opt: total_size(attrs["over"])), rows (opt: attrs["rows"]'s size), block,
      kernel (opt: attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and copy_axis_size (opt:
@@ -82,8 +82,7 @@
      deviation_axis (`ctx.deviation_axis`, the axis a `deviation`-channel call propagates along, `-` none: read only by
      `DeviatingAlong`) and deviations (devList, sent for an op with a copy axis, `-` otherwise: per input i,
      `ctx.deviation(inputs[i], attrs["copy_axis"])` in any channel: read by `Deviation` and `OnCopies`).
-   Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), nonlinear_steps
-     (parameters with gradient-nonlinear steps, joined by `|`), pr (propagation sizes:
+   Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation sizes:
      `use>size|use>size`, a size a mono or `_` (no built part), `-` empty), pra (the changes they were derived at:
      `use>mono|...`, `-` empty), prw (`0`: an unlisted use builds nothing; absent: its whole change built),
      aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
@@ -258,6 +257,10 @@ def opInfo (f : Fields) : Except String OpInfo := do
   let pname := str f "pname" "_"
   let routedGroup ← nat f "routed_group"
   if 2 < routedGroup then throw s!"bad grouped routing '{routedGroup}'"
+  let gradientLinear ← match lookupField f "gradient_linear" with
+    | some "1" => pure true
+    | some "0" => pure false
+    | _ => throw "gradient_linear must be 0 or 1"
   return { kind := str f "kind", fn := str f "fn", paramName := if pname == "_" then none else some pname,
            paramFanIn := ← mono f "pin", paramFanOut := ← mono f "pout", transpose := bool f "transpose",
            positions := ← opt f "positions", uses := ← opt f "uses", actionPositions := ← opt f "action_positions",
@@ -269,7 +272,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
            supportOver := ← opt f "support_over",
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
-           gradientLinear := !(((str f "nonlinear_steps" "").splitOn "|").contains pname),
+           gradientLinear,
            normalized := bool f "normalized", normalize := bool f "normalize",
            memberValues := bool f "member_values", privateInput := bool f "private_input",
            selectsAll := bool f "selects_all",

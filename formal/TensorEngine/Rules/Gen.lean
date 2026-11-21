@@ -280,7 +280,7 @@ def linearRoutedRows : Expr :=
 
 /-- `primitives.linear.HARD_POSITIONS` -/
 def linearHardPositions : Expr :=
-  (.orElse (.attr .uses) linearDensePositions)
+  (.need (.attr .uses) "hard position count (uses)")
 
 /-- `primitives.linear.HARD_HITS` -/
 def linearHardHits : Expr :=

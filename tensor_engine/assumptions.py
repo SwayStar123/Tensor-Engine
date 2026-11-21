@@ -894,9 +894,6 @@ ONSET_EPS_SCHEDULE = Stated(
     "an eps sized at an onset reading below the trained gradient takes the training noise's batch / duration factor "
     "(`sde`); the first gradients it sits at may be dominated by their mean, whose batch law differs: not derived")
 
-ROUTED_EPS_REASON = ("Eps crosses from a dense window set by undeclared routed-position coherence to a sparse "
-                     "hit-conditioned window, with no derived crossover.")
-
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
     "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`); cross-entropy over a scaled class dim is "
@@ -1569,13 +1566,13 @@ RESONANT_BASE_CONSTANTS = Stated(
 
 POLAR_ROUTER_ROWS = Stated(
     "polar router rows",
-    "a flat update on a routed output is read on the selected members at its flat gain times sqrt(N / k) "
-    "(claims.SELECTED_RMS: all its energy on them), an upper bound at every reading. Attained at init where its R "
-    "positions per step are at most about min(fan_in, N) (each position's own descent times a common factor) and in "
-    "training where routed inputs align with its row space; with more positions at isotropic init it is "
-    "max(fan_in - m / 2, fan_in / 2), m = R k / N, so the router's lr there is below its maximal one. The built part "
-    "is bounded on the same rows, attained for W^T of a gradient on those rows when fan_in >> k. The grown part's "
-    "backward still reads spread rows (`per-block grown action`), which a later gradient on the same rows can exceed")
+    "the flat update's selected-row RMS bound is attained at init for at most about min(fan_in, active rows) "
+    "positions per step (active rows = active members times rows per member), and in training by row-space alignment")
+
+SELECTED_BUILT_ROWS = Stated(
+    "selected built rows",
+    "the built change on the selected rows has an upper bound attained by W^T of a gradient on those rows "
+    "when fan_in dominates the active fan-out (active members times rows per member)")
 
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",

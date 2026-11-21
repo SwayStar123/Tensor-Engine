@@ -39,7 +39,7 @@ def attributing(recorder):
     """Inside the block every exponent reading returns ``recorder.exponent(claim, inputs, ((term index, output),
     ...))`` (the outputs, possibly tagged), every coefficient read is reported as ``recorder.coef(claim name, term
     index)``, every constant read as ``recorder.value(claim, name)``, and the rules' helper gains run through
-    ``recorder.helper`` (`rules.gain_helper`): the attribution of `attainment.Symbolic`."""
+    ``recorder.helper`` (`rules.gain_helper`); ``recorder.under`` scopes the rule-local premises."""
     token = _ATTRIBUTION.set(recorder)
     try:
         yield

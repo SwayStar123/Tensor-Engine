@@ -349,7 +349,9 @@ WEIGHTS = If(And(MEMBER_VALUES, Not(TRAINING)),
              present("ROUTE_WEIGHTS_SPLIT", term=DA_B, top=TOP, size=Var("output_size")), Sum(DA_B, GAIN))
 # a member-private use's own changes (its local channel, `linear.SPLIT_DELTA`) are uncorrelated across the members
 OWN = And(MEMBER_VALUES, And(str_eq(Str("channel"), "local"), present_(DVALUES)))
-MEMBERS_CHANGE = If(OWN, claim("ROUTE_FORWARD", scale=ONE_, weight=WEIGHT, top=TOP, value=DVALUES), Sum(A_DB, GAIN))
+MEMBERS_CHANGE = If(OWN, Under((UNCORRELATED_OWN_CHANGES,),
+                               claim("ROUTE_FORWARD", scale=ONE_, weight=WEIGHT, top=TOP, value=DVALUES)),
+                    Sum(A_DB, GAIN))
 # the routed sum at init: the selected members' outputs uncorrelated (claims.ROUTE_FORWARD), or aligned where the
 # average is coherent (the Cauchy-Schwarz bound over the top k, `rules.average_coherence`)
 FORWARD = If(COHERENT_AVERAGE, claim("WEIGHTED_SUM_COHERENT", size=TOP, weight=WEIGHT, x=VALUES, factor=K),
@@ -703,7 +705,6 @@ class Route(Primitive):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import BASE_EPS, SMALL_SIZES, ConformanceCase, powered_seeds
-        # The arm keeps eps unscaled across exposure because its rule is undetermined there.
         kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(16)),
                   ("gradient_scale", "init"), ("exposure_base_eps", BASE_EPS))
 

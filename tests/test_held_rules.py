@@ -96,8 +96,9 @@ def test_a_crossed_init_held_above_its_joint_bound_is_not_derived(held_stack):
     graph, d = held_stack
     uses = [solve.use_norm(op) for op in graph.ops if op.param is not None and op.param.name == "merge"]
     bound = solve.mono_min((-n.fan_in / 2).min(n.fan_out / 2 - n.fan_in) for n in uses if n.kind == "spectral")
-    assert isinstance(solve._crossed_init_held(graph, {}, "merge", d.params["merge"].sigma, "why", []), NotMaximal)
-    above = solve._crossed_init_held(graph, {}, "merge", bound + Mono.of(width=1, outer=1), "why", [])
+    assert isinstance(solve._crossed_init_held(graph, d.assumptions, {}, "merge", d.params["merge"].sigma, "why", []),
+                      NotMaximal)
+    above = solve._crossed_init_held(graph, d.assumptions, {}, "merge", bound + Mono.of(width=1, outer=1), "why", [])
     assert isinstance(above, NotDerived) and above.params == ("merge",) and "exceeds the largest stable init" in above
 
 
@@ -208,8 +209,8 @@ def test_a_crossed_init_held_is_recorded_bounded_and_a_refused_one_failed(held_s
     assert outcomes == {"bounded"} and "merge" in crossed(d)
     real = solve._crossed_init_held
 
-    def refused(graph, factors, name, sigma, why, failing):
-        return real(graph, factors, name, sigma + Mono.of(width=1, outer=1, inner=1), why, failing)
+    def refused(graph, assumptions, factors, name, sigma, why, failing):
+        return real(graph, assumptions, factors, name, sigma + Mono.of(width=1, outer=1, inner=1), why, failing)
 
     monkeypatch.setattr(solve, "_crossed_init_held", refused)
     failed = derive_for(two_stage_stack(), ADAM)

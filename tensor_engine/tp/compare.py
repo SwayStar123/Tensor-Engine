@@ -575,6 +575,11 @@ def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, *,
     refusals are the noise rows'; a saturated one gives no noise rows, a refusal of the run's that says so."""
     model = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios,
                        **{**limit_kwargs, "training": False})
+    if limit_kwargs.get("base_eps", BASE_EPS) is None:
+        damped = [name for name, hyper in model.hyper.items() if hyper.eps is not None]
+        if damped:
+            raise LimitRefusal("onset and nondegeneracy orders cannot represent exposure-only damping for "
+                               + ", ".join(damped))
     trace = model.train(tokens, targets, steps, inputs)
     rows = tp_orders(trace, len(trace.values) - 1)
     noise_refused = {}
@@ -643,7 +648,8 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
     model, trace, rows, reads = limit_rows(*limit, **data, **limit_kwargs)
     at_init = [row for row in rows if init_derivation is not None and row[0] == "grad" and row[2] == 0]
     later = [row for row in rows if row not in at_init]
-    ahead = orders(derivation, optimizer, damping=limit_kwargs.get("base_eps", BASE_EPS) is not None)
+    damping = limit_kwargs.get("base_eps", BASE_EPS) is not None
+    ahead = orders(derivation, optimizer, damping=damping)
     engine = engine_orders(derivation, ratios)
     try:        # step-0 forward rows against the init-time forward (`onset.init_forward`), not the trained bound
         engine.update({("forward", name): scalar_exp(v, ratios) for name, v in init_forward(derivation).items()})
@@ -690,8 +696,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         floors = trace.resolution.floors
         for r in out:       # the floor of the sums that built a tensor's gradient at that step
             r.floor = _floor(floors, r.step, tensors=(r.name,)) if r.quantity == "grad" else None
-        out = _nondegeneracy(out, derivation, optimizer, limit_kwargs.get("base_eps", BASE_EPS) is not None, floors,
-                             trace.resolution.told, ratios)
+        out = _nondegeneracy(out, derivation, optimizer, damping, floors, trace.resolution.told, ratios)
     if robust:
         out.append(flagged.summary())
     if trace.crossover is not None:

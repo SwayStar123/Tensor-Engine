@@ -5,8 +5,8 @@ with dx = x_T - x_0 on that batch and W0_j the init member matrix, per position 
 whose init route selects j):
     r2 = |W0_j dx_p|^2 / (|W0_j|_F^2 |dx_p|^2 / fan_in)
 averaged over (p, j): 1 for dx independent of W0_j, ~ fan_in / fan_out for dx built through W0^T, fan_out the rows
-dx's build reaches (a broadcast stack's active members', `Linear.propagation_fans`). The engine's predicted log-log
-slope of r2 is 2 (propagation_gain(share) - propagation_gain(None)) on the axis at those fans, read from the
+dx's build reaches (a broadcast stack's active members). The engine's predicted log-log
+slope of r2 is twice the gap between the combined and CLT gains (`Linear.propagation_gains`), read from the
 derivation the run uses. Null: the same r2 with W0_j replaced by an independent Gaussian of its scale (mean 1, slope 0).
 
     python -m experiments.built_share_members [--steps 1 4 16] [--ratios 1 2 4 8] [--seeds 0 1 2] [--lr 1e-3]
@@ -26,9 +26,10 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
+from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
-from tensor_engine.rules import built_share, propagation_gain
+from tensor_engine.rules import built_share
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _classes, _inputs, _ratios, at_measurement, mean_loss
@@ -147,10 +148,11 @@ def predicted_slope(d, name: str, axis: str):
     gain)), of its built term alone ("pred b", the slope of r2 - 1; None: nothing built), and the share read."""
     (op,) = [op for op in d.graph.ops if op.param is not None and op.param.name == name]
     share = built_share(d.assumptions, op, d.delta[op.inputs[0].name])
-    fi, fo = of(op).propagation_fans(op)
-    clt = propagation_gain(fi, fo, None).get(axis)
-    built = None if share is None else 2 * float(propagation_gain(fi, fo, share, "built").get(axis) - clt)
-    return 2 * float(propagation_gain(fi, fo, share).get(axis) - clt), built, share
+    built, clt = of(op).propagation_gains(op, d.assumptions, share)
+    if built is None:
+        return 0., None, share
+    gap = built - clt
+    return 2 * float(gap.max(ONE).get(axis)), 2 * float(gap.get(axis)), share
 
 
 def members(op, w0: torch.Tensor, x: torch.Tensor):

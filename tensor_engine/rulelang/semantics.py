@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from .. import claims as claims_package
 from .. import rules
-from ..claims.core import effect_regimes, gradient_of, held_regimes, log_regimes, read_under
+from ..claims.core import attribution, effect_regimes, gradient_of, growing, held_regimes, log_regimes, read_under
 from ..errors import DerivationError
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, BuiltShare, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation,
@@ -429,6 +429,9 @@ def _eval_Under(node, env) -> list:
         with unrecorded():
             count = _one(evaluate(node.over, env), "summed count")
     read_under(*node.stated, over=count)
+    if (recorder := attribution()) is not None and growing(count):
+        with recorder.under(node.stated):
+            return evaluate(node.e, env)
     return evaluate(node.e, env)
 
 

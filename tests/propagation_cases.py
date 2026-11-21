@@ -1,6 +1,5 @@
-"""The cases that probe how a fixed init weight acts on a change of its input (todo P0.7.1): every graph in which some
-linear use has fan_in > fan_out (a contraction: readouts, tied heads, GQA's shared K/V, LoRA's A, routers, MLA down
-projections), where a Gaussian W's action on a change is Theta(1) coherent only if the change was built through W^T.
+"""Probe how a fixed init weight acts on a change of its input in graphs with linear uses whose gain on a change
+built through W^T can exceed their CLT gain (todo P0.7.1).
 
 `snapshot` records the engine's exponents at the contractions (the input's and the output's change, the weight's init and
 update scales, its gradient), per graph and optimizer (or the derivation's error, if none is stable). `tests/golden/propagation_preregistered.json` freezes what the
@@ -132,7 +131,7 @@ def read_snapshot(d) -> dict:
     """The engine's exponents at every contraction of the derivation's graph: for each use, its fans, the change of its
     input and of its output, and its weight's init scale, update scale and gradient scale; and the issues reported."""
     uses = {}
-    for op in contractions(d.graph):
+    for op in contractions(d.graph, d.assumptions):
         from tensor_engine.primitives.linear import read_fans
         fi, fo = read_fans(op)
         p = d.params[op.param.name]
@@ -176,7 +175,7 @@ def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None, *,
     except RuntimeError as e:        # the limit refuses a parameterization whose logits grow with width
         return [["error", "limit", 0, None, None, str(e)]]
     names = set()
-    for op in contractions(graph):
+    for op in contractions(d.graph, d.assumptions):
         names |= {op.inputs[0].name, op.output.name, op.param.name}
     keep = [r for r in rows if r.name in names and r.quantity in ("delta", "update", "forward", "forward*", "grad")]
     if inspect_rows is not None:

@@ -10,7 +10,7 @@ import numpy as np
 from .. import lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
                            POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, ROUTED_POSITION_ALIGNMENT,
-                           TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT, Propagation)
+                           SELECTED_BUILT_ROWS, TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT, Propagation)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -21,7 +21,7 @@ from ..netsor import MatMul, Outside
 from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, BuiltShare, Cat, Do, Else,
-                        Emit, Expr, Flag, If, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn,
+                        Emit, Expr, Flag, If, Let, MaxOf, Need, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn,
                         Sub, Sum, Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive,
                    Sums, Tail, UnsupportedFirstStepError, bounded, derived_factor, gradient_formed, param_along, passes,
@@ -53,8 +53,8 @@ READS_M = And(Absent(Attr("action_positions")), ROUTED_MEMBER)
 BACKWARD_READS_M = And(Absent(Attr("backward_action_positions")), READS_M)
 ROUTED_ROWS = Else(ROUTED, Var("routed_group_size"))
 ROUTED_STEP = And(ROUTED_MEMBER, present_(ROUTED_ROWS))
-# The executed mean counts every use, including uses that share gradient directions (undeclared: the positions)
-HARD_POSITIONS = Else(Attr("uses"), DENSE_POSITIONS)
+# The executed mean counts every use, including uses that share gradient directions.
+HARD_POSITIONS = Need(Attr("uses"), "hard position count (uses)")
 HARD_HITS = MaxOf(claim("ROUTED_EFFECTIVE_POSITIONS", positions=HARD_POSITIONS, top=Attr("support"),
                        members=Var("support_over_size")))
 # Invert SPARSE_RMS, the equality case of SELECTED_RMS, on the per-position gradient.
@@ -64,13 +64,13 @@ ALIGNED_ROUTED_SHIFT = Sum(
 FLAT_ROUTED = And(str_eq(STRUCTURE, "flat"), present_(ROUTED))
 
 
-def _selected(e: Expr) -> Expr:
-    return Under((POLAR_ROUTER_ROWS,), claim("SELECTED_RMS", x=e, total=ROUTED, active=Attr("support")))
+def _selected(e: Expr, stated) -> Expr:
+    return Under((stated,), claim("SELECTED_RMS", x=e, total=ROUTED, active=Attr("support")))
 
 
 def _forward_gains(part: str) -> Expr:
     gains = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, part)
-    return If(FLAT_ROUTED, _selected(gains),
+    return If(FLAT_ROUTED, _selected(gains, POLAR_ROUTER_ROWS),
               If(And(str_eq(STRUCTURE, "aligned"),
                      And(Flag("gradient_linear"), ROUTED_STEP)),
                  Under((ROUTED_POSITION_ALIGNMENT,), Sum(gains, ALIGNED_ROUTED_SHIFT)), gains))
@@ -130,14 +130,15 @@ def _into(channel: str, e: Expr) -> Expr:
 
 def _propagation_gains(fan_out: Expr, share: Expr) -> tuple[Expr, Expr, Expr]:
     built = PropagationGain(FAN_IN, fan_out, share, "built")
-    return built, _selected(built), PropagationGain(FAN_IN, fan_out, share, "clt")
+    selected = _selected(built, SELECTED_BUILT_ROWS)
+    return If(FLAT_ROUTED, selected, built), selected, PropagationGain(FAN_IN, fan_out, share, "clt")
 
 
 def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
     """(BUILT, CLT, SPLIT_DELTA, DELTA) with W's init action on dx read on a matrix of ``fan_out`` rows
     (claims.PROPAGATION_SPLIT): the use's own fan-out, or a broadcast stack's (`grouped.PROPAGATION_FAN_OUT`)."""
     built_gain, selected_built, clt_gain = _propagation_gains(fan_out, SHARE)
-    built = If(present_(SHARE), Sum(SIGMA, If(FLAT_ROUTED, selected_built, built_gain), DX, K), NOTHING)
+    built = If(present_(SHARE), Sum(SIGMA, built_gain, DX, K), NOTHING)
     clt = Sum(SIGMA, clt_gain, DX, K)
     random_gain = If(And(FLAT_ROUTED, present_(SHARE)), MaxOf(Cat(selected_built, clt_gain)),
                      PropagationGain(FAN_IN, fan_out, SHARE))
@@ -347,15 +348,12 @@ class Linear(Primitive):
 
     propagation_fan_out = FAN_OUT       # the rows of the matrix whose init action on a change `DELTA` reads
 
-    def propagation_fans(self, op) -> tuple:
-        """(fan_in, fan-out) of the matrix whose init action on an input change the change rule reads."""
-        return semantics.quantity(FAN_IN, op), semantics.quantity(self.propagation_fan_out, op)
-
     def propagation_gains(self, op, assumptions, share) -> tuple:
-        """The delta rule's built and CLT gains at a live built share."""
-        built, selected, clt = _propagation_gains(self.propagation_fan_out, X)
-        return (semantics.quantity(If(FLAT_ROUTED, selected, built), op, (share,), assumptions=assumptions),
-                semantics.quantity(clt, op, (share,), assumptions=assumptions))
+        """The delta rule's built and CLT gains at the given built share."""
+        built, _, clt = _propagation_gains(self.propagation_fan_out, X)
+        args = (op, (share,))
+        return (None if share is None else semantics.quantity(built, *args, assumptions=assumptions),
+                semantics.quantity(clt, *args, assumptions=assumptions))
 
     rule_set = rulelang.RuleSet("linear", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
                                 param_activation=PARAM_ACTIVATION)

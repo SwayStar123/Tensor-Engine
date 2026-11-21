@@ -69,11 +69,14 @@ def test_the_derived_reading_is_the_operator_norm_bound_where_every_consumer_is_
     assert d.delta == d0.delta and d.forward == d0.forward
 
 
-def test_contractions_are_the_uses_with_more_fan_in_than_fan_out():
-    names = {op.output.name for op in contractions(M.deep_transformer(kv_groups=True))}
-    assert names == {"W_k", "W_v", "unembed"}                 # fixed kv heads: fan_out does not grow
-    assert {op.output.name for op in contractions(M.deep_transformer())} == {"unembed"}
-    assert {op.output.name for op in contractions(M.mlp(3))} == {"W_out"}
+def _contraction_names(graph):
+    return {op.output.name for op in contractions(graph, solve.resolve_assumptions(graph, Assumptions()))}
+
+
+def test_dense_contractions_are_the_uses_with_more_fan_in_than_fan_out():
+    assert _contraction_names(M.deep_transformer(kv_groups=True)) == {"W_k", "W_v", "unembed"}
+    assert _contraction_names(M.deep_transformer()) == {"unembed"}
+    assert _contraction_names(M.mlp(3)) == {"W_out"}
 
 
 def _query(stacked: bool, latent: dict, heads: dict) -> Graph:
@@ -119,17 +122,21 @@ def test_a_routed_stack_reads_its_change_on_the_active_members_rows():
     """A route's k active members are the rows a built change reaches (k x a member's fan-out); a batched stack is
     block-diagonal, each member's change its own (its member fans)."""
     from tensor_engine.primitives import of
+    from tensor_engine.claims import PROPAGATION_SPLIT
     from tensor_engine.primitives.linear import read_fans
-    stacks = [op for op in moe_block().ops if op.kind == "grouped"]
+    graph = moe_block()
+    a = solve.resolve_assumptions(graph, Assumptions())
+    stacks = [op for op in graph.ops if op.kind == "grouped"]
     assert {op.attrs["batched"] for op in stacks} == {False, True}
     for op in stacks:
         fan_in, fan_out = read_fans(op)
         rows = fan_out if op.attrs["batched"] else op.attrs["support"] + fan_out
-        assert of(op).propagation_fans(op) == (fan_in, rows)
+        expected = PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fan_in, fan_out=rows, dx=ONE, factor=ONE, share=ONE)
+        assert of(op).propagation_gains(op, a, ONE) == tuple(expected)
         assert op.attrs["batched"] or rows != op.param.group + fan_out      # k, not every member
     # k = granularity active rows of n / granularity: no contraction, the CLT init; with k fixed they narrow below n
-    assert {"W_gate", "W_up"} <= {op.output.name for op in contractions(moe_block(fixed_top=True))}
-    assert not {"W_gate", "W_up"} & {op.output.name for op in contractions(moe_block())}
+    assert {"W_gate", "W_up"} <= _contraction_names(moe_block(fixed_top=True))
+    assert not {"W_gate", "W_up"} & _contraction_names(graph)
     d = derive_for(moe_block(), ADAM)
     assert d.params["W_gate"].sigma == d.params["W_up"].sigma == W * F(-1, 2)
 
@@ -168,7 +175,7 @@ def test_a_member_private_input_keeps_the_whole_change_built():
     """Positive control: a batched member reads its own input, whose change only its own rows built: each member is a
     contraction along width at the whole change's share."""
     d = derive_for(M.private_members(), ADAM)
-    assert "W" in {u.output.name for u in contractions(d.graph)}
+    assert "W" in {u.output.name for u in contractions(d.graph, d.assumptions)}
     assert parts(d)["W"].whole
 
 
@@ -880,13 +887,13 @@ def test_a_tied_head_has_no_opposite_source_because_the_embedding_lookup_has_no_
 
 # ----- the fixed point does not depend on where the iteration starts ----------------------------------------------
 
-def weak(graph: Graph) -> Propagation:
+def weak(graph: Graph, assumptions: Assumptions) -> Propagation:
     """Every contraction's built part of size n^-1/4."""
-    return Propagation(tuple((op.output.name, W * F(-1, 4)) for op in contractions(graph)))
+    return Propagation(tuple((op.output.name, W * F(-1, 4)) for op in contractions(graph, assumptions)))
 
 
-STARTS = {"whole": lambda g: Propagation(), "nothing": lambda g: Propagation(whole=False), "weak": weak,
-          "mixed": lambda g: Propagation((("W_side", W * F(-1, 2)),), whole=False)}
+STARTS = {"whole": lambda g, a: Propagation(), "nothing": lambda g, a: Propagation(whole=False), "weak": weak,
+          "mixed": lambda g, a: Propagation((("W_side", W * F(-1, 2)),), whole=False)}
 
 
 @pytest.mark.parametrize("build", [M.two_heads, lambda: M.two_heads(detach=True), M.tied_roundtrip,
@@ -898,8 +905,10 @@ def test_every_start_reaches_the_same_fixed_point(build, opt):
     parameterization, with no 'did not settle' issue (a few graphs here; every pre-registered model, five starts: the
     draft)."""
     results = []
+    graph = build()
+    a = solve.resolve_assumptions(graph, solve._for(graph, opt, Assumptions()))
     for start in STARTS.values():
-        d = derived_from(build(), opt, start(build()))
+        d = derived_from(build(), opt, start(graph, a))
         results.append((str(d.assumptions.propagation), {n: (r.sigma, r.mu) for n, r in d.params.items()}, d.issues))
     assert all(r == results[0] for r in results), results
     assert results[0][2] == []
