@@ -35,12 +35,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     attention and the delta rule. Open: the D in-span directions' finite-n energy (the gain's executed b reads
     (K−1)/K, not (K−1−D)/K: findings 2026-11-19); the step constants' W_in gain ~5% below the limit's (same entry,
     `tests/known_misses.py` "kappa first-order gain").
-  - GDN / KDA: a delta layer's v and per-head decay are radial (`DeltaRule.radial_inputs`), so only q / k / β / a
-    per-channel decay and what feeds them stay refused (the stream gradient through W_qᵀ reads E‖Jᵀg‖² ~ ε^-½ at order
-    1). In the demos the radial groups' first step does not move the logits (a → 0, as dense's q / k / v), so no new
-    κ there. Position 0 (P79, P85): 1-D quadrature over s at the actual ε (breakpoints √(ε/U), R_ε), un-refusing
-    W_q / W_k and upstream under Adam / sign at d_v ≥ 2 and SGD without coincidence, `ROW0_REGULAR_JOINT`,
-    `ROW0_BACKGROUND`, `ROW0_COEFF_ANTICONC`; rows 1–3 (orders 2–4) are not covered by P79's rule and stay refused.
+    Exact a / b̊ controls, the P77b Gram-floor check (‖Ĝ−G‖ ≤ λ/2) and Rao–Blackwellisation need the kernel statistics.
+  - GDN / KDA: the order-0 delta output norm keeps positive ε. Its low-order rows are read under
+    `FIXED_EPS_PARTICLES` (finite, uncertified moments, screened by the paired variance per doubling of V, P151).
+    At ε = 0, v, β (including erasure) and per-head decay are radial where `DeltaRule.radial_inputs` applies.
+    In the demos the radial groups' first step has a → 0, as for the dense q / k / v groups.
+    The certified per-row gate fails at the demo N (≥ 1.8e4 heads, P151 §3). Certified moments at the actual ε
+    (P153) depend on owner priority. P79 / P85 give position-0 quadrature over s (breakpoints √(ε/U), R_ε)
+    under `ROW0_REGULAR_JOINT`, `ROW0_BACKGROUND`, `ROW0_COEFF_ANTICONC` for q / k and upstream
+    (Adam / sign at d_v ≥ 2; SGD without coincidence). Rows 1–3 need their own bounds.
   - d-init as registered does not run on Llama → DeepSeek; deep models lose per-layer matching; PROTOCOL arm (d) /
     d-init edit confirmed for now (re-registers once exact κ lands).
   - The demo arm (d) needs a per-group lr field in the runner.
@@ -388,7 +391,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
   4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
-  `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run.
+  `tests/file_times.json`'s slow / lean classes are estimates until a complete `--write-file-times` run; after it, a
+  test that every suite file has a positive weight for the classes the scheduler runs (89 files had none, 2026-11-21).
   → `research/engine_speed.md`
 - **(C) Attention's score-scale floor, open part.** attend reads max(m^½, sd(z)·P^½) only where every op from one
   normed shared input to the average declares an exact carry (`Primitive.overlap_carry`, `overlap.overlap`; task 105).

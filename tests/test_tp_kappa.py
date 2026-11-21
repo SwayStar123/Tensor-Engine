@@ -6,13 +6,14 @@ from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Graph, Mono, architecture_part, derive_for, parameterize
-from tensor_engine.assumptions import (KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
+from tensor_engine.assumptions import (FIXED_EPS_PARTICLES, KAPPA_LIMIT_READOUT, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL,
                                       KAPPA_STEP_EXPANSION, DataLaw)
-from tensor_engine.errors import UnsupportedMeasurementError
+from tensor_engine.errors import LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import norm as norm_module
@@ -146,6 +147,9 @@ def test_a_ratio_pairs_kappas_unbounded_by_their_own_bounds():
     assert unshared.bounds[1] - unshared.bounds[0] > 5 * (paired.bounds[1] - paired.bounds[0]), unshared
     vanishing = _estimate(side(2.0, noise_a=1.0, mean_a=0.6))
     assert "not bounded away from 0" in kappa.ratio(source, vanishing).reason
+    tailed = replace(source.estimate, doubling=2.0)    # its detector fired (`FIXED_EPS_PARTICLES`)
+    assert "does not halve per doubling" in kappa.ratio(tailed, _estimate(side(2.0))).reason
+    assert "does not halve per doubling" in kappa.ratio(source, kappa.Unbounded("detector", tailed)).reason
 
 
 def test_a_keyed_stream_draws_a_shared_parameter_alike_whatever_precedes_it():
@@ -184,6 +188,27 @@ def test_uniform_targets_with_class_constant_init_logits_refuse_every_group_sayi
         assert "skewed target law" in group.reason
     with pytest.raises(UnsupportedMeasurementError, match="init logits are class-constant"):
         executed(model, SGD, "W_out", **probe, seeds=range(2))
+
+
+def test_uniform_targets_with_an_input_dependent_init_prediction_reach_the_executed_probe(monkeypatch):
+    """A frozen linear path gives input-dependent init logits. The executed probe passes the uniform-target guard;
+    the reduced limit refuses the sum because its class contractions require a plain readout."""
+    g = Graph()
+    x, out = g.input("x", g.dim("in")), g.dim("out")
+    h = g.act(g.linear(x, g.dim("hidden", width=1), "W_in"), "tanh")
+    g.loss(g.add(g.linear(h, out, "Z", zero_init=True), g.linear(x, out, "F"), "sum"))
+    g.freeze("F")
+    model = _model(g, SGD, MLP_BASE)
+    found = first_steps(model, SGD, **PROBE, replicas=2)
+    assert set(found) == {"W_in", "Z"}
+    assert all("not a plain linear readout's output" in group.reason for group in found.values()), found
+
+    def stop_at_pilot(change):
+        raise LimitRefusal("reached the pilot")
+
+    monkeypatch.setattr(kappa, "_pilot", stop_at_pilot)
+    with pytest.raises(UnsupportedMeasurementError, match="reached the pilot"):
+        executed(model, SGD, "Z", **{**PROBE, "data": DataLaw()}, seeds=range(2))
 
 
 def test_the_first_order_gain_matches_the_step_constants_across_groups(monkeypatch):
@@ -396,12 +421,12 @@ DELTA_BASE = {"in": 8, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8
 
 
 def test_a_group_whose_gradient_crosses_a_delta_rules_output_norm_off_its_radial_inputs_is_refused():
-    """The delta rule's output vanishes with order t + 1 at position t: its per-head RMS norm's backward reads
-    E ||o||^-2 there, eps-dominated, which the particles do not sample. Along v a change moves o by O(|o|)
+    """The delta rule's output vanishes with order t + 1 at position t: its per-head RMS norm at eps 0 (eps-free) has a
+    backward reading E ||o||^-2 there, which the particles do not sample. Along v a change moves o by O(|o|)
     (`DeltaRule.radial_inputs`), so W_v's gradient is not refused; q, k and what feeds them are, naming the input; the
     readout is not. 16 particles per unit: at 8 the particle bound's smallest count (half of it) saturates W_q's, W_k's
     and W_v's Gaussian bases (`program.SATURATED`), refusals that would precede W_in's asserted one."""
-    found = first_steps(_model(_delta_readout(), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16)
+    found = first_steps(_model(_delta_readout(0.0), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16)
     for name, via in (("W_in", "q"), ("W_q", "q"), ("W_k", "k")):
         why = refused(found[name])
         assert why.startswith("on@0: its input o: it vanishes with order 1: the gradient through it (via ") \
@@ -426,9 +451,9 @@ def test_the_radial_value_path_matches_the_executed_step_and_the_refused_query_p
 
 
 def test_under_a_step_linear_in_the_gradient_the_value_path_is_refused_too():
-    """SGD's b reads the gradient through the norm twice: the threshold doubles to 8 = min(dk, dv), past which the
-    delta rule's positions have no derived order, so W_v's gradient is refused as well."""
-    found = first_steps(_model(_delta_readout(), SGD, DELTA_BASE), SGD, **PROBE, replicas=2, virtual=8,
+    """SGD's b reads the gradient through the eps-free norm twice: the threshold doubles to 8 = min(dk, dv), past which
+    the delta rule's positions have no derived order, so W_v's gradient is refused as well."""
+    found = first_steps(_model(_delta_readout(0.0), SGD, DELTA_BASE), SGD, **PROBE, replicas=2, virtual=8,
                         groups={"W_v"})
     why = refused(found["W_v"])
     assert why.startswith("on@0: its input o: it vanishes with order 1: the gradient through it reads"), why
@@ -464,23 +489,67 @@ def test_a_step_moving_sub_eps_particles_at_order_0_is_not_refused_for_them(virt
 
 
 def test_the_value_path_over_sub_eps_particles_matches_the_executed_step():
-    """At eps `SUB_EPS` W_v's limit kappa is determined and bounds the executed one at width ratios 1 and 4."""
+    """At eps `SUB_EPS` (order 0: the limit keeps it) W_v's limit kappa is determined under `FIXED_EPS_PARTICLES`, passes
+    the doubling screen and bounds the executed one at width ratios 1 and 4. W_q is no longer refused by the tail guard,
+    but its kappa stays undetermined: its step takes sub-eps heads past their singularity (reach 1.04 at 16 replicas),
+    or its particle bias bound reaches kappa (2 replicas)."""
     found = limit(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, "W_v", 16)
+    assert FIXED_EPS_PARTICLES in found.stated and found.doubling <= 1, found
     for width in (1.0, 4.0):
         run = executed(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE, width), ADAM, "W_v", **PROBE, seeds=range(64))
         assert abs(run.kappa - found.kappa) - Z * run.se <= found.error, (width, run, found)
+    query = first_steps(_model(_delta_readout(SUB_EPS), ADAM, DELTA_BASE), ADAM, **PROBE, replicas=2, virtual=16,
+                        groups={"W_q"})["W_q"]
+    assert not isinstance(query, FirstStep) and "E ||x||^-2" not in query.reason, query
+
+
+def _doubling_replicas(draw, trials: int, nested: bool, rng, bias: float = 0.0, spread: float = 0.0) -> torch.Tensor:
+    """``trials`` sets of `kappa.REPLICAS` replicas laid out as `FirstStep.replicas` (a, b at h and h / 2 equal, per
+    V/2, V, 2V): per replica and quantity a data draw shared across the widths, plus its particle scale
+    exp(``spread`` N(0, 1)) times the mean of ``draw``'s particles (32, 64, 128 of them: nested, or drawn afresh per
+    width) and a particle bias ``bias`` c / n, c standard normal (`KAPPA_PARTICLE_BIAS`'s series varying with the
+    data)."""
+    shape, sizes = (trials, kappa.REPLICAS, 2), (32, 64, 128)
+    data, c, scale = rng.standard_normal(shape), rng.standard_normal(shape), np.exp(spread * rng.standard_normal(shape))
+    z = draw(rng, (*shape, 128))
+    means = [z[..., :n].mean(-1) if nested else draw(rng, (*shape, n)).mean(-1) for n in sizes]
+    widths = [data + scale * m + bias * c / n for m, n in zip(means, sizes)]
+    return torch.from_numpy(np.stack([np.stack([w[..., j] for j in (0, 1, 0, 1)], -1) for w in widths], -2)
+                            ).flatten(-2)
+
+
+def _eps_free_order_1(rng, shape):
+    """1 / u^2, u = q . k of independent unit vectors in R^8 (2 Beta(7/2, 7/2) - 1, a density at 0): an eps-free
+    order-1 normaliser's E ||x||^-2, infinite."""
+    return (rng.beta(3.5, 3.5, shape) * 2 - 1) ** -2
+
+
+@pytest.mark.parametrize("nested", [True, False], ids=["nested", "fresh"])
+def test_the_particle_doubling_detector_is_calibrated_and_fires_on_eps_free_tails(nested):
+    """`kappa._doubling` on 2000 null sets each (Gaussian particles; alone, with a dominant particle bias, with
+    replica scales spread by a factor e) fires at most at its nominal rate (two-sided `TAIL` on a and b: 0.54%, plus
+    3 binomial sds); on 400 sets of an eps-free order-1 tail it fires on at least 20% (observed ~29% nested, ~33%
+    fresh)."""
+    rng = np.random.default_rng(1)
+    nominal = 4 * kappa.TAIL
+    for null in ({}, {"bias": 30.0}, {"spread": 1.0}):
+        x = _doubling_replicas(lambda r, shape: r.standard_normal(shape), 2000, nested, rng, **null)
+        rate = sum(kappa._doubling(r) > 1 for r in x) / len(x)
+        assert rate <= nominal + 3 * math.sqrt(nominal / len(x)), (null, rate)
+    x = _doubling_replicas(_eps_free_order_1, 400, nested, rng)
+    assert sum(kappa._doubling(r) > 1 for r in x) / len(x) >= 0.2
 
 
 @pytest.mark.parametrize("decay, beta, erase, threshold, radial", [
-    ("head", True, True, 4, {"v", "decay"}),
-    ("channel", True, True, 4, {"v"}),
+    ("head", True, True, 4, {"v", "decay", "beta"}),
+    ("channel", True, True, 4, {"v", "beta"}),
     ("head", True, False, 4, {"v", "decay", "beta"}),
     ("head", True, True, 8, set()),
 ], ids=["head-decay", "channel-decay", "no-erase", "threshold-at-dv"])
 def test_the_delta_rules_radial_inputs(decay, beta, erase, threshold, radial):
-    """v and a per-head decay scale o_t's coefficients on the degenerate positions t < threshold, beta too without
-    erasure; an erasing beta and a per-channel decay do not; nothing once the threshold reaches min(dk, dv) = 8, where
-    those positions' orders are not derived."""
+    """v, a per-head decay and beta (erasing or not) scale o_t's coefficients on the degenerate positions
+    t < threshold; a per-channel decay does not; nothing once the threshold reaches min(dk, dv) = 8, where those
+    positions' orders are not derived."""
     g = Graph()
     heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
     h = g.linear(g.input("x", g.dim("in")), g.dim("d", width=1), "W_in")
@@ -502,7 +571,8 @@ def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too()
     heads, dk, dv, d = g.dim("heads", width=1), g.dim("dk"), g.dim("dv"), g.dim("d", width=1)
     h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "stream", depth=Mono.of(depth=1))
     q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
-    o = g.norm(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o"), "on", gain=False, over=(dv,))
+    o = g.norm(g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, None, "o"), "on", gain=False, over=(dv,),
+               eps=0.0)
     h = g.residual(h, g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), d, "W_m"), "res",
                    scale=Mono.of(depth=-1))
     g.loss(readout(g, h, g.dim("out"), "W_out"))
@@ -511,7 +581,7 @@ def test_in_a_repeated_block_a_parameter_after_the_refused_norm_is_refused_too()
     model = GraphModel(g, derivation, parameterize(derivation, ADAM), Shape(base, _ratios_of({"width": 1.0}),
                                                                              {"stream": 2}))
     found = first_steps(model, ADAM, **PROBE, replicas=2, virtual=16, groups={"W_m", "W_out"})
-    assert "the gradient through it reads E ||x||^-2" in refused(found["W_m"]), found["W_m"]
+    assert "the gradient through it " in refused(found["W_m"]) and "E ||x||^-2" in refused(found["W_m"]), found["W_m"]
     assert _not_crossing(found["W_out"]), found["W_out"]
 
 
@@ -662,6 +732,35 @@ def _growing(*names: str) -> SimpleNamespace:
     return model
 
 
+def test_a_kink_on_fixed_dims_the_step_crosses_is_refused_naming_the_op():
+    """The stencil gate reads the activation's reach on a fixed-size row. A step across abs's kink is refused and a
+    step leaving the row fixed (as a readout step does) is admissible."""
+    g = Graph()
+    d = g.dim("d")
+    op = g.act(g.input("x", d, encoding="dense"), "abs", name="k").producer
+    init = Series.of(torch.tensor([1.0, -2.0], dtype=torch.float64))
+    model = _growing()
+    model.at_init = False
+    model.init_input = lambda *_: init
+    model.smooth_reach = {}
+    model._degenerate = {}
+    model.record_reach = lambda name, reach: LimitModel.record_reach(model, name, reach)
+    model.fn = lambda _: torch.abs
+    model.act_axes = lambda _: (d,)
+    model.smooth = lambda fn, op, x, axes, name: fn(x.value.coef(0))
+
+    def forward(c):
+        value = Series.of((1 - c) * init.coef(0))
+        x = SimpleNamespace(axes=(d,), shape=(2,), value=value)
+        return of(op).limit(op, model, [x], 0, "k@0")
+
+    with pytest.raises(LimitRefusal, match=r"^no admissible step: at c = .*smooth region of k@0 \(reach "):
+        kappa._admissible(SimpleNamespace(limit=model, forward=forward), 2.0)
+    unchanged = SimpleNamespace(limit=model, forward=lambda _: forward(0))
+    logits, reach = kappa._admissible(unchanged, 2.0)
+    assert torch.equal(logits, init.coef(0).abs()) and reach == 0.0
+
+
 def test_a_crossing_entry_is_averaged_only_where_its_deciding_order_varies_along_a_growing_dim():
     """Rows over a fixed axis, columns a growing dim: row 0's leading gap is constant along it, row 1's varies; a
     subleading term varies on both. Row 0 keeps its finite rho, row 1 is averaged to 0."""
@@ -757,29 +856,72 @@ def test_the_held_out_loss_integrates_its_target_exactly():
     assert torch.allclose(expected_loss(scores, [y], law, 2), exact)
 
 
-def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width(monkeypatch):
+@pytest.mark.parametrize("doubling_score", [None, 0.5, 2.0], ids=["no-premise", "passes-screen", "fires"])
+def test_a_group_bounds_kappa_by_its_extrapolated_means_from_the_same_seeds_at_every_width(monkeypatch, doubling_score):
     """`kappa._run` replaced by replicas of known a_h = a + 3 h^2, b_h = b + 5 h^2 (a, b by seed and width): the seeds
     run at V/2, V and 2V are the same; E[a] and E[b] are the 2V replicas' means Richardson-extrapolated in h (exact
     here), kappa their ratio, its error P115 (92)'s (e_b + kappa e_a) / (E[a] - e_a) of their error bounds; the limit
-    readout, step-expansion, particle-bias and sampling assumptions are stated."""
-    seen = []
+    readout, step-expansion, particle-bias and sampling assumptions are stated. The fixed-eps screen reads the raw
+    replicas only under its premise and vetoes the estimate when it fires."""
+    seen, screened = [], []
+    stated = () if doubling_score is None else (FIXED_EPS_PARTICLES,)
 
     def run(model, group, rules, optimizer, betas, virtual, seed, data, batches, step):
         seen.append((virtual, seed))
         u, w = torch.rand(2, generator=torch.Generator().manual_seed(seed + virtual), dtype=torch.float64).tolist()
         a, b, h = 1 + 0.3 * u, 2 + 0.5 * w, 0.3
-        return kappa._Replica([a + 3 * h * h, b + 5 * h * h, a + 0.75 * h * h, b + 1.25 * h * h], (), h, 0.0, (0.0, 0.0))
+        return kappa._Replica([a + 3 * h * h, b + 5 * h * h, a + 0.75 * h * h, b + 1.25 * h * h], stated, h, 0.0,
+                              (0.0, 0.0))
+
+    def screen(x):
+        screened.append(x)
+        return doubling_score
+
     monkeypatch.setattr(kappa, "_run", run)
     monkeypatch.setattr(kappa, "_controls", lambda *args: torch.zeros(3, dtype=torch.float64))
+    monkeypatch.setattr(kappa, "_doubling", screen)
     found = kappa._group(_model(mlp(), SGD, MLP_BASE), "W_h", SGD, DEFAULT_BETAS, BATCH, SEQ, PROBE["data"], 6, 8, 3)
     assert seen == [(v, s) for v in (4, 8, 16) for s in range(3, 9)]
+    if doubling_score == 2.0:
+        assert isinstance(found, kappa.Unbounded) and "does not halve per doubling" in found.reason, found
     found = found.estimate if isinstance(found, kappa.Unbounded) else found
+    assert found.doubling == doubling_score
+    if doubling_score is None:
+        assert not screened
+    else:
+        (raw,) = screened
+        assert raw is found.replicas and FIXED_EPS_PARTICLES in found.stated
     ab = [torch.rand(2, generator=torch.Generator().manual_seed(s + 16), dtype=torch.float64) for s in range(3, 9)]
     a = math.fsum(1 + 0.3 * x[0].item() for x in ab) / 6
     b = math.fsum(2 + 0.5 * x[1].item() for x in ab) / 6
     assert (found.a, found.b) == (pytest.approx(a), pytest.approx(b)) and found.kappa == pytest.approx(b / a)
     assert found.error == pytest.approx((found.b_error + found.kappa * found.a_error) / (found.a - found.a_error))
     assert {KAPPA_LIMIT_READOUT, KAPPA_STEP_EXPANSION, KAPPA_PARTICLE_BIAS, KAPPA_SAMPLING_NORMAL} <= set(found.stated)
+
+
+def test_the_limit_readout_reduces_classes_across_the_old_particle_cutoff():
+    """At V/2 = 2 the old K/N was 1/4 at K = 8 and 1/2 at K = 16. Both plain readouts reduce to two rows under
+    SGD. A scaled output or a fixed fan-in falls outside the reduced readout's structural premise."""
+    def graph(scaled=False, width=1):
+        g = Graph()
+        h = g.act(g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=width), "W_in"), "tanh")
+        logits = readout(g, h, g.dim("out"), "W_out")
+        g.loss(g.scale(logits, Mono.of(), base_factor=2.0) if scaled else logits)
+        return g
+
+    for classes in (8, 16):
+        model = _model(graph(), SGD, {**MLP_BASE, "out": classes})
+        data = DataLaw.zipf(classes)
+        gen = torch.Generator().manual_seed(0)
+        batches = [kappa.probe(model.graph, model.shape.base, 2, 2, data, gen) for _ in range(2)]
+        rules = {n: r if n == "W_out" else replace(r, lr=None) for n, r in model.rules.items()}
+        line = kappa._stepped(model, "W_out", rules, SGD, DEFAULT_BETAS, 2, 0, data, *batches)
+        assert line.readout.classes.classes == classes
+        assert line.forward(0.0).shape == (2, 4, 2)
+    with pytest.raises(LimitRefusal, match="not a plain linear readout's output"):
+        kappa._readout(graph(scaled=True))
+    with pytest.raises(LimitRefusal, match="not an untied map from growing to fixed dims"):
+        kappa._readout(graph(width=0))
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])

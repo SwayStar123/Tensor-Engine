@@ -174,8 +174,8 @@ class Grouped(Linear):
         from .depth_read import HEAD_CHANGE, final_gain_mean
         kwargs = (("ratios", (1, 2, 4)), ("base", GROUPED_BASE), ("batch", 2), ("seq", 64), ("seeds", 10),
                   ("gradient_scale", "init"))
-        # HyperP's normalised sphere step rests on a full-rank gradient, which the vocabulary caps past 2x along width
-        # here (`calculus.full_rank_reading`): tests/test_rank_reading.py runs it along groups and past the cap
+        # HyperP's normalised sphere step reads the rank the vocabulary caps in the limit, from 2-4x along width here
+        # (`calculus.read_rank`): tests/test_rank_reading.py runs it along groups and past the crossovers
         return ConformanceCase(
             graph=grouped_block, allowance=SMALL_SIZES, axes=("width", "groups"), optimizers=("adam", "muon"),
             kwargs=kwargs,

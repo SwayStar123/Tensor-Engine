@@ -240,8 +240,6 @@ _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_b
     ("mlp_readout_test_bound", "used_by"): "its used_by names the approximation it validates",
     ("adam_net_small_lr_positivity", "statement"): "its eta = 0 hypotheses are `adam_net_step_alignment`'s conclusion",
     ("absint_reduce_witness", "statement"): "a witness: its iid Gaussian positions meet the stated assumption",
-    ("balanced_diagonal", "statement"): "the engine reads only its rank-cap fact; the flat spectrum is the rule's own "
-                                        "Stated",
     ("spectral_entry_scale", "statement"): "the approximation is of the singular values passed in (the saturated "
                                            "Newton-Schulz branch's Stated), not of this identity",
     ("transformer_adam_limit_program", "used_by"): "eps > 0 is a hypothesis: the claim holds for every eps > 0 a "

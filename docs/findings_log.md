@@ -10,6 +10,18 @@ predicted / measured gain is 0.41 (8x16) / 0.56 (2x32) under Adam and 0.18 / 0.3
 budget: the final norm's statistic read at the mean (`NORM_STATISTIC_AT_MEAN`) is engine-wide, not mHC's. At vocab 4
 every gain misses (Adam 0.60-0.73, SGD 0.27-0.46: token collisions); at vocab 2 the mHC stack's W_up / W_down read
 1.40 / 1.55. All pinned in `tests/known_misses.py`. Not diagnosed.
+## 2026-11-20 — The Sinkhorn-balanced step is a position sum, not a flat spectrum
+
+P156 DIFF 1 (blind referee): V4.1's balanced `head.weight` (vocab 256, width 32 .. 512) moves its target logit by
+n^1.001 ± 0.005 per unit lr, so lr ∝ n^-1 (wd ∝ n), where the engine read n^-1/2. Cause: `Balanced` was read as Muon's
+flat spectrum at the rank the counts read (r ~ width under the vocab), but its step D_r G D_c keeps the gradient's
+spectrum, and an input's own term x^T D_c x sums coherently over the fan-in. It now reads as a normalised sum over
+positions (`Structure.SIGN`, `update_norms.BALANCED_POSITION_SUM`), as Adafactor's factored D_r G D_c already did.
+Measured through the shipped path (`tests/test_balanced_measured.py`): the head under a fixed vocab n^1.03 per unit lr,
+a hidden matrix below its uses on correlated inputs n^0.95-0.99 (the flat reading: n^1/2 for both), where Muon, whose
+polar factor is flat by construction, follows its own flat reading. Open: on inputs spanning the fan-in below the
+uses the balanced hidden step measures n^0.63 per unit lr and Adam's n^0.59 (both read P fixed, n), Muon n^0 at its
+flat reading; a whitening readout under the vocab measures n^0.75 per class against its flat reading's n^1/2.
 ## 2026-11-20 — The unit gauge ran muP on the traced path; it now executes unit scaling there
 
 Chief Scientist's P152 referee (d): `Traced.init_plan` drew the module's own std and
@@ -24,6 +36,49 @@ so README's `PRESETS["unit"]` trained the muP arm at base, with no error.
   refused, as by `GraphModel(unit=True, seq_len=...)`: no init statistics for RoPE's fixed tables.
 - The per-group base ratios this fixes (lr in effective-weight units ∝ a, eps ∝ 1/a) are a choice, stated
   (`UNIT_BASE_RATIOS`), not derived; `rules_data` exports the base gains.
+## 2026-11-20 — At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law
+
+P151 (refereed, `results/pro_answers/verify/P151.md`): at a width-free statistic the TP limit keeps the executed eps,
+so ||DF|| <= eps^-1/2 and the tail guard's own criterion (finite particle variance) holds at every vanishing order.
+- `_degenerate`'s multiplicity veto fired with probability -> 1 in N at the delta rule's first positions (~13% of
+  position-0 heads below eps 1e-2 in the delta readout; 0.106 at the shipped head) and refused every group whose step
+  moved a delta output: removed at order 0.
+- The guard now refuses only where eps vanishes in the limit (in practice eps = 0: a growing RMS input saturates
+  first); at order 0 a low-order input is read under `FIXED_EPS_PARTICLES` (finite, uncertified moments). In the
+  delta readout at eps 1e-2 W_q stays undetermined for other reasons: its step takes sub-eps heads past their
+  singularity on some replicas (rho 1.04, R3), and its particle bias bound is ~1e3 times kappa on others.
+- A screen: the paired replicas' mean log(d0^2 / d1^2) must sit in [log 2, log 4] within a Chernoff bound (each term
+  log 2 + 2 log|Cauchy| under the nested Gaussian null). Calibrated on Gaussian, bias-dominated and heteroskedastic
+  nulls (observed <= 0.05%, asserted <= 1%); fires on ~30% of eps-free order-1 tails at R = 12. The variance-ratio (F) form misfired on
+  8-10% under replica scales spread by e, a normal-approximation threshold at R = 2: both dropped.
+- Erasing beta is radial (P141 §3). A norm with eps no longer claims an infinite vanishing order (|y| ~ |x| / sqrt(eps)
+  near 0), and a centred normaliser reads no input as radial (centring can cancel the O(|x|) bound).
+## 2026-11-20 — A fixed count is the rank's limit even where a growing fan is below it at the trace sizes
+
+P157 blind (llama-precond): Llama's wk / wv (n / 4 rows) at 256 tokens per step read r = fan-out at the trace widths,
+where n / 4 < 256, so Shampoo's eps took n^-1 L^-2. As n grows r saturates at the token count: eps L^-2, as at wq.
+The referee's probes agreed (top eigenvalues flat in n; the base reading's eps grew the between-refresh update's
+spectral norm like n^0.24-0.41). Fixed:
+- `read_rank` reads r as the terms' min on every ray: one term's size where it is smallest along every axis, an
+  envelope where terms are smallest along different axes (a weight tied across depth: min(L T, n)).
+- Along each axis the finite-size side is an "above" crossover (wk / wv: 4x the base width).
+- `full_rank_reading` refuses a distinct-input cap that binds in the limit.
+- Measured past the crossover (Shampoo's first-step L on the zoo transformer's W_up1, T = 64 tokens per step, widths
+  128-2048, 12 seeds): trace / rank slope +0.001 and top eigenvalue -0.08, against the derived 0 and the full-rank
+  -1. The median rises toward flat only slowly (local slopes 0.53, 0.21, 0.16, 0.06): the flat-spectrum premise is
+  pre-asymptotic at n / T = 2-8. The test's 24 seeds
+  (trace / rank slope over the widths, derived / finite-size side):
+  - T = 64 at 4-16x, past the 2x crossover: Shampoo -0.002 +- 0.007 (0 / -1), SOAP +0.089 +- 0.004 (0 / -1/2);
+  - T = 512 at 1-4x, below the 16x crossover: Shampoo -0.97 +- 0.02, SOAP -0.51 +- 0.01, the finite-size side.
+- Open: at n / T <= 8 the flat-spectrum premise (`FLAT_GRADIENT_SPECTRUM`) is not met (the median above), and SOAP's
+  +0.089 +- 0.004 against the derived 0 is about 22 standard errors off: unexplained (pre-asymptotic or the
+  rotated statistic's own law), not counted as agreement.
+- The MoE case's router (`route`): its "scores" deviation under Muon (+0.26 to +0.28 against the reading N) is gone.
+  The limit reads the fixed 32 positions per step, and the fast tier conforms. feature_softmax's W_router deviation
+  is a different case and stays declared.
+- Consequence: where a trace has more tokens per step than its widths (the release models at 1024 or more), every
+  rank-reading optimizer's hidden rows take the fixed-rank limit, the full-rank regime only below the reported
+  crossover (about tokens / width). AdamW, Muon and Moonlight read no rank: their rules, the demos', are unchanged.
 
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 

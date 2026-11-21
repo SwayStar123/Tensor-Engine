@@ -7161,7 +7161,7 @@ def _flat_rank_reading(graph: Graph, op: Op, rank) -> tuple[Stated, ...]:
     if isinstance(rank, ExactRank) and rank.read:
         try:
             reading = read_rank(param_geometry(graph)[op.param.name], None)
-        except DerivationError:     # no reading here (unknown base sizes, a tie): the rank is only declared
+        except DerivationError:     # no reading here (unknown base sizes): the rank is only declared
             reading = None
         # unlifted here, a single term reads "one"; the transform's lag lift reads it ExactRank(ONE)
         if reading is not None and rank in (reading.rank, ExactRank(ONE) if reading.rank == "one" else None):

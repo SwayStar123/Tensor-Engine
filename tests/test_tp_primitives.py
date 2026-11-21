@@ -1467,6 +1467,52 @@ def test_delta_rule_limit():
     assert_matches(cmp, 32, names={"o", "merge", "beta", "decay", "q", "k"}, at_least=4, slack=0.12)
 
 
+def _gdn_head(eps: float) -> Graph:
+    """A GDN head: l2-normalised q, k, a sigmoid write strength and per-head decay, the delta rule's output RMS-normed
+    over dv at ``eps``, then read out."""
+    g = Graph()
+    heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{n}"), n, gain=False, over=(dk,), kind="l2") for n in "qk")
+    beta, decay = (g.act(g.linear(h, (heads,), f"W_{n}"), "sigmoid", name=n) for n in ("beta", "decay"))
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "v"), decay, beta, "o")
+    g.loss(g.linear(g.reshape(g.norm(o, "on", gain=False, over=(dv,), eps=eps), (g.dim("hv", width=1),), "merge"),
+                    g.dim("out"), "W_out"))
+    return g
+
+
+def _gdn_backward(eps: float):
+    from tensor_engine.tp.program import LimitModel
+    g = _gdn_head(eps)
+    d = derive_for(g, ADAM)
+    base = {"in": 16, "d": 16, "heads": 4, "dk": 8, "dv": 8, "hv": 32, "out": 8}
+    limit = LimitModel(g, d, parameterize(d, ADAM), ADAM, base, virtual=8, sample=32, seed=0)
+    tokens, targets, inputs = data(positions=1, dense=8)
+    limit.forward(tokens, inputs=inputs)
+    limit.backward(targets)
+    return limit
+
+
+def test_the_first_positions_query_cotangent_through_a_fixed_eps_norm_is_exact():
+    """o_0 = beta (q . k) v from the zero state, y = o / sqrt(s + eps) (s its mean square over dv): dL/dq =
+    beta eps (g . v) k / (s + eps)^(3/2) per head, g = dL/dy. At eps 1e-2 (order 0, eps kept by the limit) the tape's q
+    cotangent is that, to float64 rounding, under `FIXED_EPS_PARTICLES`; at eps 0 (eps-free, order 1) it is refused."""
+    from tensor_engine.assumptions import FIXED_EPS_PARTICLES
+    eps = 1e-2
+    limit = _gdn_backward(eps)
+    values = {name: limit.values[name, 0] for name in ("q", "k", "v", "beta", "o", "on")}
+    assert not values["on"].grad_refused and ("on", FIXED_EPS_PARTICLES) in limit.stated
+    q, k, v, beta, o = (values[n].value.coef(0) for n in ("q", "k", "v", "beta", "o"))
+    s = o.pow(2).mean(-1, keepdim=True)
+    g = values["on"].grad
+    assert set(values["q"].grad.terms) == set(g.terms) and g.terms
+    for e in g.terms:
+        expected = beta.unsqueeze(-1) * eps * (g.coef(e) * v).sum(-1, keepdim=True) * k / (s + eps) ** 1.5
+        torch.testing.assert_close(values["q"].grad.coef(e), expected, rtol=1e-10, atol=0.0)
+    free = _gdn_backward(0.0)
+    assert any("vanishes with order 1" in why for why in free.values["q", 0].grad_refused)
+
+
 def test_compressed_attention_limit():
     """Window and top-k key masks, block softmax pooling, a joint softmax over two key sets and an indexer trained by an
     objective of its own (stop_gradient, concat, keymask, pool, softmax, attend together). The top-k selection reads

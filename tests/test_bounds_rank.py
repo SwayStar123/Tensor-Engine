@@ -6,12 +6,12 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, derive_for
-from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.assumptions import Stated
+from tensor_engine.assumptions import ExactRank, Stated
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.bounds import LOWER, UPPER, bounds, rank_one_lifts
-from tensor_engine.calculus import (FULL_RANK_GRADIENT, SHAMPOO2, MUON, Chain, Grafted, Identity, Momentum, Orthogonal,
+from tensor_engine.calculus import (FULL_RANK_GRADIENT, MUON, SHAMPOO2, Chain, Grafted, Identity, Momentum, Orthogonal,
                                     SecondMoment, Sphere)
-from tensor_engine.exponents import ONE, Mono
+from tensor_engine.exponents import ONE, Mono, mono_min
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import param_geometry
@@ -153,13 +153,26 @@ def test_polar_entry_scale_cancels_the_rank_action_gain(optimizer):
     assert rank_one_lifts(resolved, "width", optimizer) == {}
 
 
+def test_an_entrywise_post_moment_is_refused_at_a_fixed_measured_count():
+    """Declared at the measurement (512 fixed uses above the fans' 64), the rank is the fixed count in the limit, below
+    the full rank an entrywise post-moment needs: refused, not measured below its 8x crossover."""
+    measured = at_measurement(dense_tanh_mlp(), {"in": 64, "hidden": 64, "out": 64}, {}, batch=512, seq=1)
+    with pytest.raises(DerivationError, match="entrywise division of a flat update below full rank"):
+        derive_for(measured, Chain(PostSecondMoment(Orthogonal(), block="entry")), init_independent_of=("depth",))
+
+
 @pytest.fixture(scope="module")
 def full_rank_post_moment():
     optimizer = Chain(PostSecondMoment(Orthogonal(), block="entry"))
-    graph = dense_tanh_mlp()
+    # With one fixed fan per matrix, 512 fixed uses suffice for full rank at every width.
+    graph = Graph()
+    d_in, n, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
+    h = graph.act(graph.linear(graph.input("x", d_in, encoding="dense"), n, "W_in"), "tanh", name="h")
+    graph.loss(graph.linear(h, d_out, "W_out"))
     base = {"in": 64, "hidden": 64, "out": 64}
     batch = 512
-    d = derive_for(at_measurement(graph, base, {}, batch=batch, seq=1), optimizer, init_independent_of=("depth",))
+    measured = at_measurement(graph, base, {}, batch=batch, seq=1)
+    d = derive_for(measured, optimizer, init_independent_of=("depth",))
     return graph, optimizer, base, batch, d
 
 
@@ -169,6 +182,7 @@ def test_full_rank_post_moment_needs_no_rank_one_control(path, full_rank_post_mo
 
     graph, optimizer, base, batch, d = full_rank_post_moment
     assert all(r.geometry.base_uses == batch for r in d.params.values())
+    assert all(optimizer.transform_for(r.param, r.geometry).inner.rank == "full" for r in d.params.values())
     assert rank_one_lifts(d, "width", optimizer) == {}
     assert bounds(d, d, "width", optimizer) == bounds(d, d, "width", None)
     options = dict(batch=batch, seq=1, seeds=2, derivation=d)
@@ -719,45 +733,57 @@ AUTO_MUON = MUON.with_settings(rank="auto")     # Muon reading its rank off the 
 
 def test_a_tied_parameter_counts_every_layer_it_runs_in():
     """A looped transformer (24 tied layers, 512 tokens per step, width 1024): the shared W's gradient sums L T outer
-    products, so its rank is read at min(L T, fans) = 1024, the fan. Counting one layer (T = 512) read rank 512: Muon's
-    entry n^-1 against the executed full-rank n^-1/2, and Shampoo's entry below its executed one."""
+    products, so its rank is min(L T, n) on every ray, 1024 (the fan) at the base. Along width the fixed L T is the
+    limit's, past where the fan meets it at 24 x 512 / 1024 = 12x; below that the full-rank regime the executed step
+    shows. Counting one layer (T = 512, below the fan) reads no crossover, so the full-rank regime at these widths goes
+    unreported, and on the joint ray its rank would not grow. Muon's and Shampoo's entries are those of a declared cap
+    L (counted rank min(L, n)) on undeclared counts."""
     from dataclasses import replace
     from tensor_engine.calculus import read_rank
 
     g = _looped(24, 512, 1024)
     geometry = param_geometry(g)["W"]
     assert (geometry.uses, geometry.base_uses) == (Mono.of(depth=1), 24 * 512)
+    n, layers = Mono.of(width=1), Mono.of(depth=1)
     reading = read_rank(geometry, AUTO_MUON.transform)
-    assert (reading.rank, reading.base, reading.chosen.input) == ("full", min(24 * 512, 1024), "fan_in")
+    assert (reading.rank, reading.base) == (ExactRank(mono_min((layers, n))), 1024)
+    assert [(c.axis, c.holds, c.ratio, [t.input for t in c.counts]) for c in reading.crossings] == [
+        ("width", "above", 24 * 512 / 1024, ["fan_in", "uses"])]
     one_layer = replace(geometry, uses=ONE, base_uses=512)
+    assert read_rank(one_layer, AUTO_MUON.transform).crossings == ()
     w = g.params["W"]
-    for optimizer, entry, under in ((AUTO_MUON, Mono.of(width=Fraction(-1, 2)), Mono.of(width=-1)),
-                                    (SHAMPOO2, Mono.of(width=-1), Mono.of(width=-2))):
-        def read(at):
-            return optimizer.transform_for(w, at).entry(ONE, at.read_fan_in, at.fan_out)
-        assert (read(geometry), read(one_layer)) == (entry, under)
+    for optimizer in (AUTO_MUON, SHAMPOO2):
+        def read(at, opt=optimizer):
+            return opt.transform_for(w, at).entry(ONE, at.read_fan_in, at.fan_out)
+        counted, single = read(geometry), read(one_layer)
+        assert counted == read(replace(geometry, base_uses=None), optimizer.with_settings(rank=layers))
+        assert counted.get("width") == single.get("width") and counted.get("depth") == single.get("depth")
+        assert counted.at({"width": Fraction(1), "depth": Fraction(1)}) != single.at({"width": Fraction(1),
+                                                                                     "depth": Fraction(1)})
 
 
-@pytest.mark.parametrize("layers, tokens, entry", [(4, 128, Fraction(-1, 2)), (2, 4, Fraction(-1))],
-                         ids=["layers-above-widths", "layers-below-widths"])
-def test_a_tied_parameters_measured_change_matches_its_layer_counted_rank(layers, tokens, entry):
-    """Executed through `measure` (W trained alone, widths 64-256). L T = 512 above every width: the rank is read full,
-    entry n^-1/2; L T = 8 below them: a fixed rank, entry n^-1. In both, the measured change of W's output matches the
-    engine's exponent. Negative control: W stepped with the lr its one-layer count reads (rank T, so entry n^-1: the
-    lr n^1/2 larger where L T is above the widths) moves that change's slope by +1/2, and the check fails."""
+@pytest.mark.parametrize("layers, tokens, width", [(2, 32, 64), (2, 4, 64)],
+                         ids=["layers-meet-the-base-width", "layers-below-widths"])
+def test_a_tied_parameters_measured_change_matches_its_limit_rank(layers, tokens, width):
+    """Executed through `measure` (W trained alone, 1-4x the base width 64). L T = 64 meets it, L T = 8 is below it:
+    both read the fixed rank the layers' count makes in the limit (entry n^-1 along width), measured at or past its
+    crossover, and the measured change of W's output matches the engine's exponent. Negative control: W stepped with
+    the full-rank lr (entry n^-1/2: the lr n^1/2 smaller) moves that change's slope by -1/2, and the check fails."""
     from dataclasses import replace
     from tensor_engine.validate import compare, measure
 
-    g = _looped(layers, tokens, 64)
+    g = _looped(layers, tokens, width)
     g.freeze("B", "head")
     d = derive_for(g, AUTO_MUON)
     r = d.params["W"]
 
     def entry_at(geometry):
         return AUTO_MUON.transform_for(r.param, geometry).entry(ONE, geometry.read_fan_in, geometry.fan_out)
-    assert entry_at(r.geometry).get("width") == entry
-    one_layer = entry_at(replace(r.geometry, uses=ONE, base_uses=tokens))
+    assert entry_at(r.geometry).get("width") == -1
+    full = MUON.transform.entry(ONE, r.geometry.read_fan_in, r.geometry.fan_out)
     ratios, base = (1, 2, 4), {name: dim.base_size for name, dim in d.graph.dims.items()}
+    assert all(c.crossover <= min(ratios) for c in d.crossovers_along("width", step=1).get(("delta", "W"), ())
+               if c.claim == "rank reading" and c.tensor == "W")
 
     def delta_error(edit=None) -> float:
         _, rules, data, executed = measure(d.graph, AUTO_MUON, "width", ratios, base, {"stream": layers}, batch=1,
@@ -767,15 +793,13 @@ def test_a_tied_parameters_measured_change_matches_its_layer_counted_rank(layers
         return check.error
 
     assert abs(delta_error()) < 0.15
-    shift = (entry_at(r.geometry) - one_layer).get("width")    # the one-layer reading's lr over the derived one
-    if shift == 0:
-        return                                      # L T below the widths: both counts read a fixed rank along width
+    shift = (entry_at(r.geometry) - full).get("width")       # the full-rank reading's lr over the derived one
 
-    def one_layer_lr(rules):
+    def full_rank_lr(rules):
         rules["W"] = replace(rules["W"], lr=rules["W"].lr + Mono.of(width=shift))
         return rules
-    assert shift == Fraction(1, 2)
-    assert delta_error(one_layer_lr) > 0.35
+    assert shift == Fraction(-1, 2)
+    assert abs(delta_error(full_rank_lr)) > 0.35
 
 
 def _conditioned(layers: int, tokens: int) -> Graph:
@@ -1003,8 +1027,9 @@ def test_a_parameters_coincident_and_varying_uses_explain_its_shortfall_together
 
 def test_a_tied_use_reads_every_layers_distinct_inputs():
     """A looped position-wise block on one-hot ids (V = 64, width 256, 8 layers, 512 positions): each layer's stream
-    takes at most V values, but the tied W meets L V = 512 > n distinct inputs over the layers, so its rank is the
-    fan (Muon's entry n^-1/2), not V (n^-1)."""
+    takes at most V values, but the tied W meets L V = 512 > n distinct inputs over the layers, so its rank is the fan
+    at the base, and L V the limit's along width past 512 / 256 = 2x (one layer's V would be below the fan, with no
+    crossover)."""
     from tensor_engine.calculus import read_rank
 
     g = Graph()
@@ -1017,7 +1042,9 @@ def test_a_tied_use_reads_every_layers_distinct_inputs():
                                              {"stream": 8}, batch=1, seq=512))["W"]
     assert geometry.input_set == (Mono.of(depth=1), 8 * 64)
     reading = read_rank(geometry, AUTO_MUON.transform)
-    assert (reading.rank, reading.base) == ("full", 256)
+    assert (reading.rank, reading.base) == (ExactRank(mono_min((Mono.of(depth=1), Mono.of(width=1)))), 256)
+    assert [(c.axis, c.holds, c.ratio, c.counts[1].input) for c in reading.crossings] == [
+        ("width", "above", 8 * 64 / 256, "input_set")]
 
 
 def test_a_routed_members_count_is_not_verified_from_one_step():
