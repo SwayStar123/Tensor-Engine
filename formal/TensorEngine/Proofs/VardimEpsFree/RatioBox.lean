@@ -18,7 +18,29 @@ theorem balanced_ratio_subsequence {R : ℝ} (hR : 1 ≤ R) (N : ℕ → C → �
     (hN : ∀ j, Balanced (N j) R (minClassWidth (N j))) :
     ∃ (ρ : C → ℝ) (s : ℕ → ℕ), StrictMono s ∧ (∀ c, 1 ≤ ρ c ∧ ρ c ≤ R) ∧ (∃ c, ρ c = 1) ∧
       ∀ c, Tendsto (fun j => (N (s j) c : ℝ) / minClassWidth (N (s j))) atTop (𝓝 (ρ c)) := by
-  sorry
+  classical
+  let x (j : ℕ) (c : C) : ℝ := (N j c : ℝ) / minClassWidth (N j)
+  let box := Set.Icc (fun _ : C => (1 : ℝ)) (fun _ : C => R)
+  let faces : Set (C → ℝ) := ⋃ c : C, {v | v c = 1}
+  -- The minimising class may vary, but the union of its possible faces is closed.
+  have hfaces : IsClosed faces := isClosed_iUnion_of_finite fun c =>
+    isClosed_eq (continuous_apply c) continuous_const
+  have hbox : IsCompact box := isCompact_Icc
+  have hmem (j : ℕ) : x j ∈ box ∩ faces := by
+    have hd : (0 : ℝ) < minClassWidth (N j) := zero_lt_one.trans_le (hN j).one_le
+    refine ⟨⟨fun c => ?_, fun c => ?_⟩, ?_⟩
+    · apply (le_div_iff₀ hd).2
+      simpa only [one_mul] using (hN j).lower c
+    · exact (div_le_iff₀ hd).2 ((hN j).upper c)
+    · obtain ⟨c, _, hc⟩ := Finset.exists_mem_eq_inf' (s := (univ : Finset C)) univ_nonempty (N j)
+      have hmin : minClassWidth (N j) = N j c := hc
+      refine Set.mem_iUnion.2 ⟨c, ?_⟩
+      change (N j c : ℝ) / minClassWidth (N j) = 1
+      rw [← hmin, div_self hd.ne']
+  -- Extract one subsequence in the product before taking coordinate limits.
+  obtain ⟨ρ, hρ, s, hs, hlim⟩ := (hbox.inter_right hfaces).tendsto_subseq hmem
+  exact ⟨ρ, s, hs, fun c => ⟨hρ.1.1 c, hρ.1.2 c⟩, Set.mem_iUnion.1 hρ.2,
+    tendsto_pi_nhds.1 hlim⟩
 
 private theorem uniform_tail_below_minClassWidth (S : Spec C)
     (Y : ∀ N : C → ℕ, (WIdx S N → ℝ) → ℝ) (hY : ∀ N, Measurable (Y N))
@@ -27,11 +49,58 @@ private theorem uniform_tail_below_minClassWidth (S : Spec C)
       law S N {W | B < Y N W} ≤ δ := by
   sorry
 
+private theorem measurable_next_of_input [DecidableEq C] {S : Spec C} (N : C → ℕ) {k : ℕ}
+    (hin : ∀ i : ℕ, Measurable (fun W => input S N (execute S N W k) i)) (i : ℕ) :
+    Measurable (fun W => next S N W (execute S N W k) i) := by
+  -- In either orientation the padded coordinate reads a finite weighted sum.
+  unfold next
+  split_ifs
+  · refine (continuous_eg (k := N (S.source (S.mat k))) i).measurable.comp (measurable_pi_iff.2 fun a => ?_)
+    simp only [Ops.linearT_apply, matrix]
+    exact (Finset.measurable_sum univ fun (j : Fin (N (S.target (S.mat k)))) _ =>
+      (hin j).mul (measurable_pi_apply (⟨S.mat k, j, a⟩ : WIdx S N))).mul_const _
+  · refine (continuous_eg (k := N (S.target (S.mat k))) i).measurable.comp (measurable_pi_iff.2 fun a => ?_)
+    simp only [Ops.linear_apply, matrix]
+    exact (Finset.measurable_sum univ fun (j : Fin (N (S.source (S.mat k)))) _ =>
+      (measurable_pi_apply (⟨S.mat k, a, j⟩ : WIdx S N)).mul (hin j)).mul_const _
+
 private theorem measurable_empiricalAbsPower_add_input [DecidableEq C] {S : Spec C} {T : ℕ}
     {α : ℕ → ℝ} {r L : ℝ} {p : ℕ} (P : LocalFeedbackPLProgram S T α r L p)
     (N : C → ℕ) {k : ℕ} (hk : k < T) (q : ℝ) :
     Measurable (fun W => empiricalAbsPower S N W k q + empiricalInputAbsPower S N W k q) := by
-  sorry
+  -- Both reads at a stage depend only on moments and matrix outputs from earlier stages.
+  have hreads : ∀ a < T, (∀ i : ℕ, Measurable (fun W => input S N (execute S N W a) i)) ∧
+      Measurable (fun W => outMoment S N W a) := by
+    intro a
+    induction a using Nat.strong_induction_on with
+    | _ a ih =>
+      intro ha
+      have hμ : Measurable (fun W : WIdx S N → ℝ => fun t : Fin a => outMoment S N W t) :=
+        measurable_pi_iff.2 fun t => (ih t t.isLt (t.isLt.trans ha)).2
+      -- Each row reads the earlier output in its own class and zero in other classes.
+      have hrow (c : C) (i : ℕ) :
+          Measurable (fun W => history S c (execute S N W a) i) := by
+        refine measurable_pi_iff.2 fun t => ?_
+        unfold history
+        split_ifs
+        · simp only [execute_at]
+          exact measurable_next_of_input N (ih t t.isLt (t.isLt.trans ha)).1 i
+        · exact measurable_const
+      constructor
+      · intro i
+        simp only [input_execute]
+        exact (P.input a ha).measurable.comp (hμ.prodMk (hrow (S.inputClass a) i))
+      · rw [funext (fun W => outMoment_eq S N W a)]
+        exact (Finset.measurable_sum univ fun (i : Fin (N (S.momentClass a))) _ =>
+          (P.moment a ha).measurable.comp (hμ.prodMk (hrow (S.momentClass a) i))).div_const _
+  have hin := (hreads k hk).1
+  have hout (i : Fin (N (S.outputClass k))) : Measurable (fun W => outVec S N W k i) :=
+    measurable_next_of_input N hin i
+  -- The real power is Borel for every q, including at a zero coordinate.
+  unfold empiricalAbsPower empiricalInputAbsPower
+  exact ((Finset.measurable_sum univ fun i _ => (hout i).abs.pow_const q).div_const _).add
+    ((Finset.measurable_sum univ fun (i : Fin (N (S.inputClass k))) _ =>
+      (hin i).abs.pow_const q).div_const _)
 
 /-- P71 Prop 17 extends to every balanced profile by measurability at the finitely many small widths. -/
 theorem uniform_tight_empiricalAbsPower [DecidableEq C] (S : Spec C) {T : ℕ} {R : ℝ} (hR : 1 ≤ R)
