@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.VardimEpsFree.Master
+import TensorEngine.Proofs.VardimRate.Defs
 
 open MeasureTheory Filter Topology Finset
 
@@ -10,16 +11,13 @@ open Programs
 
 variable {C : Type} [Fintype C] [Nonempty C]
 
-/-- P71 Prop 17 normalises each profile by the smallest class actually present. -/
-def minClassWidth (N : C → ℕ) : ℕ := univ.inf' univ_nonempty N
-
 /-- The compact ratio box has an attained unit coordinate after passing to the limit. -/
 theorem balanced_ratio_subsequence {R : ℝ} (hR : 1 ≤ R) (N : ℕ → C → ℕ)
-    (hN : ∀ j, Balanced (N j) R (minClassWidth (N j))) :
+    (hN : ∀ j, Balanced (N j) R (minDim (N j))) :
     ∃ (ρ : C → ℝ) (s : ℕ → ℕ), StrictMono s ∧ (∀ c, 1 ≤ ρ c ∧ ρ c ≤ R) ∧ (∃ c, ρ c = 1) ∧
-      ∀ c, Tendsto (fun j => (N (s j) c : ℝ) / minClassWidth (N (s j))) atTop (𝓝 (ρ c)) := by
+      ∀ c, Tendsto (fun j => (N (s j) c : ℝ) / minDim (N (s j))) atTop (𝓝 (ρ c)) := by
   classical
-  let x (j : ℕ) (c : C) : ℝ := (N j c : ℝ) / minClassWidth (N j)
+  let x (j : ℕ) (c : C) : ℝ := (N j c : ℝ) / minDim (N j)
   let box := Set.Icc (fun _ : C => (1 : ℝ)) (fun _ : C => R)
   let faces : Set (C → ℝ) := ⋃ c : C, {v | v c = 1}
   -- The minimising class may vary, but the union of its possible faces is closed.
@@ -27,15 +25,15 @@ theorem balanced_ratio_subsequence {R : ℝ} (hR : 1 ≤ R) (N : ℕ → C → �
     isClosed_eq (continuous_apply c) continuous_const
   have hbox : IsCompact box := isCompact_Icc
   have hmem (j : ℕ) : x j ∈ box ∩ faces := by
-    have hd : (0 : ℝ) < minClassWidth (N j) := zero_lt_one.trans_le (hN j).one_le
+    have hd : (0 : ℝ) < minDim (N j) := zero_lt_one.trans_le (hN j).one_le
     refine ⟨⟨fun c => ?_, fun c => ?_⟩, ?_⟩
     · apply (le_div_iff₀ hd).2
       simpa only [one_mul] using (hN j).lower c
     · exact (div_le_iff₀ hd).2 ((hN j).upper c)
     · obtain ⟨c, _, hc⟩ := Finset.exists_mem_eq_inf' (s := (univ : Finset C)) univ_nonempty (N j)
-      have hmin : minClassWidth (N j) = N j c := hc
+      have hmin : minDim (N j) = N j c := hc
       refine Set.mem_iUnion.2 ⟨c, ?_⟩
-      change (N j c : ℝ) / minClassWidth (N j) = 1
+      change (N j c : ℝ) / minDim (N j) = 1
       rw [← hmin, div_self hd.ne']
   -- Extract one subsequence in the product before taking coordinate limits.
   obtain ⟨ρ, hρ, s, hs, hlim⟩ := (hbox.inter_right hfaces).tendsto_subseq hmem
@@ -45,10 +43,10 @@ theorem balanced_ratio_subsequence {R : ℝ} (hR : 1 ≤ R) (N : ℕ → C → �
   exact ⟨ρ, s, hs, fun c => ⟨hρ.1.1 c, hρ.1.2 c⟩, hunit,
     tendsto_pi_nhds.1 hlim⟩
 
-private theorem uniform_tail_below_minClassWidth (S : Spec C)
+private theorem uniform_tail_below_minDim (S : Spec C)
     (Y : ∀ N : C → ℕ, (WIdx S N → ℝ) → ℝ) (hY : ∀ N, Measurable (Y N))
     (R : ℝ) (N₀ : ℕ) {δ : ENNReal} (hδ : 0 < δ) :
-    ∃ B : ℝ, ∀ N : C → ℕ, minClassWidth N < N₀ → Balanced N R (minClassWidth N) →
+    ∃ B : ℝ, ∀ N : C → ℕ, minDim N < N₀ → Balanced N R (minDim N) →
       law S N {W | B < Y N W} ≤ δ := by
   -- At a fixed profile the strict tails decrease to the empty set.
   have htail (N : C → ℕ) : ∀ᶠ B : ℝ in atTop, law S N {W | B < Y N W} < δ := by
@@ -73,10 +71,10 @@ private theorem uniform_tail_below_minClassWidth (S : Spec C)
   refine ⟨B, fun N hmin hbal => (hB N ?_).le⟩
   -- Balance puts every width of this profile below the common ceiling.
   intro c
-  have hcut : (minClassWidth N : ℝ) ≤ N₀ := Nat.cast_le.2 hmin.le
+  have hcut : (minDim N : ℝ) ≤ N₀ := Nat.cast_le.2 hmin.le
   have hR : 0 ≤ R := zero_le_one.trans hbal.R_one_le
   have hwidth : (N c : ℝ) ≤ (M : ℝ) := calc
-    (N c : ℝ) ≤ R * minClassWidth N := hbal.upper c
+    (N c : ℝ) ≤ R * minDim N := hbal.upper c
     _ ≤ R * N₀ := mul_le_mul_of_nonneg_left hcut hR
     _ ≤ (M : ℝ) := Nat.le_ceil _
   exact Nat.cast_le.1 hwidth
@@ -139,19 +137,19 @@ theorem uniform_tight_empiricalAbsPower [DecidableEq C] (S : Spec C) {T : ℕ} {
     (hlocal : ∀ ρ : C → ℝ, (∀ c, 1 ≤ ρ c ∧ ρ c ≤ R) → (∃ c, ρ c = 1) →
       ∃ (r L : ℝ) (p : ℕ), LocalFeedbackPLProgram S T (S.alpha ρ) r L p)
     {k : ℕ} (hk : k < T) {q : ℝ} (hq : 0 < q) {δ : ENNReal} (hδ : 0 < δ) :
-    ∃ B : ℝ, ∀ N : C → ℕ, Balanced N R (minClassWidth N) →
+    ∃ B : ℝ, ∀ N : C → ℕ, Balanced N R (minDim N) →
       law S N {W | B < empiricalAbsPower S N W k q} ≤ δ ∧
       law S N {W | B < empiricalInputAbsPower S N W k q} ≤ δ := by
   classical
   let Y (N : C → ℕ) (W : WIdx S N → ℝ) :=
     empiricalAbsPower S N W k q + empiricalInputAbsPower S N W k q
-  have hlarge : ∃ (B : ℝ) (N₀ : ℕ), ∀ N : C → ℕ, N₀ ≤ minClassWidth N →
-      Balanced N R (minClassWidth N) → law S N {W | B < Y N W} ≤ δ := by
+  have hlarge : ∃ (B : ℝ) (N₀ : ℕ), ∀ N : C → ℕ, N₀ ≤ minDim N →
+      Balanced N R (minDim N) → law S N {W | B < Y N W} ≤ δ := by
     by_contra! h
     choose N hmin hbal hbad using fun j : ℕ => h (j : ℝ) j
     obtain ⟨ρ, s, hs, hbox, hunit, hn⟩ := balanced_ratio_subsequence hR N hbal
     obtain ⟨r, L, p, P⟩ := hlocal ρ hbox hunit
-    have hν : Tendsto (fun j => minClassWidth (N (s j))) atTop atTop :=
+    have hν : Tendsto (fun j => minDim (N (s j))) atTop atTop :=
       tendsto_atTop_mono (fun j => hmin (s j)) hs.tendsto_atTop
     have hlim := local_feedback_master_real_ratios P (fun c => lt_of_lt_of_le zero_lt_one (hbox c).1) hν hn
     obtain ⟨hout, hin⟩ := hlim.tight k hk q hq
@@ -163,11 +161,11 @@ theorem uniform_tight_empiricalAbsPower [DecidableEq C] (S : Spec C) {T : ℕ} {
   obtain ⟨B, N₀, hB⟩ := hlarge
   obtain ⟨r, L, p, P⟩ := hlocal (fun _ => 1) (fun _ => ⟨le_rfl, hR⟩)
     ⟨Classical.choice (inferInstance : Nonempty C), rfl⟩
-  obtain ⟨B₀, hB₀⟩ := uniform_tail_below_minClassWidth S Y
+  obtain ⟨B₀, hB₀⟩ := uniform_tail_below_minDim S Y
     (fun N => measurable_empiricalAbsPower_add_input P N hk q) R N₀ hδ
   refine ⟨max B B₀, fun N hN => ?_⟩
   have hsum : law S N {W | max B B₀ < Y N W} ≤ δ := by
-    by_cases hwidth : N₀ ≤ minClassWidth N
+    by_cases hwidth : N₀ ≤ minDim N
     · exact (measure_mono (fun W (hW : max B B₀ < Y N W) => (le_max_left B B₀).trans_lt hW)).trans
         (hB N hwidth hN)
     · exact (measure_mono (fun W (hW : max B B₀ < Y N W) => (le_max_right B B₀).trans_lt hW)).trans

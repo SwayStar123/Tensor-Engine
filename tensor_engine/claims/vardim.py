@@ -17,11 +17,9 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimPL.PlusWitness",
     "TensorEngine.Proofs.Blocks.CDCFrozen",
     "TensorEngine.Proofs.Blocks.CDCMomentWitness",
-    "TensorEngine.Proofs.VardimRate.BalancedProfile",
-    "TensorEngine.Proofs.VardimRate.Initial",
+    "TensorEngine.Proofs.VardimRate.SlowMinTwoLayer",
     "TensorEngine.Proofs.VardimRate.Unbalanced",
     "TensorEngine.Proofs.VardimEpsFree.NormWitness",
-    "TensorEngine.Proofs.VardimEpsFree.RatioBox",
 )
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCMasterSquare",
@@ -584,12 +582,9 @@ VARDIM_FORWARD_RATE = Claim(
     name="vardim_forward_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "P72 Theorem 1(2), the pseudo-Lipschitz case of TP1 [L:3771] on the rectangular evaluator. For a fixed "
-        "moment-free program with constant initial vectors, forward matrix uses (reuse allowed), and "
-        "pseudo-Lipschitz scaled input maps and a same-class test of arbitrary finite degree, deviations of the executed "
-        "class average from the ratio-independent limit have probability at most K times the inverse minimum "
-        "width to order s, uniformly over all positive profiles for each tolerance and natural s. The full "
-        "controlled class and transposed uses are outside this claim."
+        "For moment-free forward programs with constant initial vectors, P72 Thm 1 gives the pseudo-Lipschitz "
+        "case of TP1 [L:3771] in probability. For each tolerance and order s, the deviation probability is "
+        "O((min n)⁻ˢ) uniformly over positive profiles."
     ),
     terms=(),
     lean_identity="""
@@ -606,11 +601,9 @@ VARDIM_COMPLETE_OF_SUMMABLE = Claim(
     name="vardim_complete_of_summable",
     used_by="No rule consumes this claim",
     statement=(
-        "P72 Theorem 1(3) for moment-free forward programs with constant initial vectors and pseudo-Lipschitz "
-        "inputs and same-class tests of any finite degree. Along any positive width schedule with a summable "
-        "inverse power of the minimum width, the marginal deviation probabilities from the ratio-independent "
-        "limit are summable for every positive tolerance. Schedules with minimum width merely tending to infinity "
-        "need more than this theorem provides."
+        "For the forward programs of vardim_forward_rate, suppose one inverse power of the minimum width is "
+        "summable. The deviation probabilities from the ratio-independent limit are summable at every "
+        "positive tolerance (P72 Thm 1)."
     ),
     terms=(),
     lean_identity="""
@@ -629,12 +622,9 @@ VARDIM_AS_OF_SUMMABLE = Claim(
     name="vardim_as_of_summable",
     used_by="No rule consumes this claim",
     statement=(
-        "P72 Theorem 1(3), correcting the almost-sure claim in TP1 [L:3771, L:3811] for the pseudo-Lipschitz "
-        "class. The executed same-class average of a moment-free forward program with constant initial vectors "
-        "converges almost surely to its ratio-independent limit under every coupling of the Gaussian matrix "
-        "marginals if the positive width schedule has a summable inverse power of its minimum width. Both input "
-        "maps and the test can have any finite pseudo-Lipschitz degree. The shared-innovation result on the full "
-        "profile lattice is outside this claim."
+        "Under the summability hypothesis of vardim_complete_of_summable, each executed class average "
+        "converges almost surely to its ratio-independent limit. This holds under every coupling of the "
+        "Gaussian matrix draws (P72 Thm 1)."
     ),
     terms=(),
     lean_identity="""
@@ -654,10 +644,9 @@ VARDIM_AS_BALANCED_PROFILES = Claim(
     name="vardim_as_balanced_profiles",
     used_by="No rule consumes this claim",
     statement=(
-        "The forward case of P72 Proposition 19. With one Gaussian matrix draw per profile in a fixed balanced "
-        "box and any coupling of those draws, the executed class average converges almost surely and uniformly "
-        "as the minimum width grows to its ratio-independent limit. The moment-free program has constant initial "
-        "vectors and pseudo-Lipschitz inputs and same-class test of any finite degree. This covers forward uses only."
+        "Draw once per profile in a fixed balanced box, with any coupling across profiles. For moment-free "
+        "pseudo-Lipschitz forward programs, class averages converge almost surely, uniformly as the minimum "
+        "width grows (P72 Prop 19)."
     ),
     terms=(),
     lean_identity="""
@@ -678,12 +667,10 @@ VARDIM_GAUSSIAN_FORWARD_RATE = Claim(
     name="vardim_gaussian_forward_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "P72 Theorem 1(2) with Gaussian initial rows, by the exact encoding in repair R2. The native joint law "
-        "has independent rows and classes with fixed within-class Gaussian means and covariances, independent of "
-        "the program matrices. For a moment-free forward program with pseudo-Lipschitz scaled input maps and a "
-        "same-class test of any finite degree, including tests of the initial vectors, deviations from the encoded "
-        "ratio-independent limit have a rate of every polynomial order in the minimum width, uniform over all "
-        "positive profiles. The input law is specific to Gaussian rows."
+        "P72 Thm 1 and repair R2 extend the forward rate to independent Gaussian input rows with arbitrary "
+        "within-class mean and covariance. Pseudo-Lipschitz tests may read those inputs. Their deviation "
+        "probabilities decay at every polynomial order in the minimum width, uniformly over positive "
+        "profiles."
     ),
     terms=(),
     lean_identity="""
@@ -701,11 +688,9 @@ VARDIM_GAUSSIAN_AS_OF_SUMMABLE = Claim(
     name="vardim_gaussian_as_of_summable",
     used_by="No rule consumes this claim",
     statement=(
-        "P72 Theorem 1(3) with Gaussian initial rows, by repair R2. For a moment-free forward program with "
-        "pseudo-Lipschitz input maps and same-class test of any finite degree, the executed average, which may "
-        "test the initial vectors, converges almost surely to the ratio-independent encoded limit under every "
-        "coupling of the native Gaussian inputs and weights along positive profiles with a summable inverse "
-        "power of the minimum width. Independence between initial rows and matrices is required within each profile."
+        "For the Gaussian-input forward programs of vardim_gaussian_forward_rate, assume a summable inverse "
+        "power of the minimum width. Native class averages converge almost surely to the encoded limit under "
+        "every coupling of the joint input and matrix laws (P72 Thm 1, R2)."
     ),
     terms=(),
     lean_identity="""
@@ -726,13 +711,9 @@ VARDIM_BALANCED_RATE = Claim(
     name="vardim_balanced_rate",
     used_by="No rule consumes this claim",
     statement=(
-        "P72 Theorem 1(1) with repair R1, for the moment-free pseudo-Lipschitz specialization of TP3 [A:356-364] "
-        "with constant initial vectors. Matrix reuse and transposes are allowed, with each matrix scaled by its "
-        "original fan-in. For any fixed balanced box, tolerance, and polynomial order s, deviations of the "
-        "executed same-class average from the expectation at the current normalized widths have probability "
-        "at most K times the inverse minimum width to order s. The bound is uniform over the box and K is "
-        "existential. The claim requires pseudo-Lipschitz inputs and tests of finite degree and covers no "
-        "unbalanced transpose schedule or moment feedback."
+        "P72 Thm 1 gives a rate for the moment-free pseudo-Lipschitz specialization of TP3 [A:356-364], "
+        "allowing transposes and matrix reuse. At each tolerance, deviations from the current profile’s "
+        "prediction have probability O((min n)⁻ˢ) at every order s, uniformly on each balanced box."
     ),
     terms=(),
     lean_identity="""
@@ -741,7 +722,7 @@ VARDIM_BALANCED_RATE = Claim(
   (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
   (hR : 1 ≤ R) (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ),
   ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ,
-    (∀ a b, (n a : ℝ) ≤ R * n b) → 1 ≤ VardimReal.minDim n →
+    VardimReal.Balanced n R (VardimReal.minDim n) →
     VardimReal.law S n {W | ε ≤
       |VardimRate.executedAverage S n c ψ W - S.realLimit (VardimRate.minimumRatios n) c ψ|} ≤
       ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
@@ -752,21 +733,17 @@ VARDIM_BALANCED_COMPLETE = Claim(
     name="vardim_balanced_complete",
     used_by="No rule consumes this claim",
     statement=(
-        "P72 Theorem 1(3) on a fixed balanced box for moment-free programs with constant initial vectors, "
-        "arbitrary matrix reuse and transposes, and pseudo-Lipschitz inputs and same-class test of any finite "
-        "degree. If an inverse power of the positive minimum widths is summable, then at every positive "
-        "tolerance the marginal probabilities of deviations from the moving real-ratio expectation are "
-        "summable. The conclusion tracks the current profile, allowing ratios that do not converge within "
-        "the box."
+        "On a balanced schedule, assume one inverse power of the minimum width is summable. The deviation "
+        "probabilities in vardim_balanced_rate are then summable at every positive tolerance, even when the "
+        "ratios oscillate (P72 Thm 1)."
     ),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
   (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-  (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hN : ∀ m, 0 < VardimReal.minDim (n m))
-  (hbox : ∀ m a b, (n m a : ℝ) ≤ R * n m b) {s : ℕ}
-  (hs : Summable fun m => (VardimReal.minDim (n m) : ℝ) ^ (-(s : ℤ))) {ε : ℝ} (hε : 0 < ε),
+  (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
+  (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) {ε : ℝ} (hε : 0 < ε),
   (∑' m, VardimReal.law S (n m) {W | ε ≤ |VardimRate.executedAverage S (n m) c ψ W -
     S.realLimit (VardimRate.minimumRatios (n m)) c ψ|}) ≠ ⊤
 """,
@@ -776,21 +753,17 @@ VARDIM_BALANCED_AS_OF_SUMMABLE = Claim(
     name="vardim_balanced_as_of_summable",
     used_by="No rule consumes this claim",
     statement=(
-        "P72 Theorem 1(3) gives almost-sure tracking under every coupling for moment-free programs with constant "
-        "initial vectors, matrix reuse and transposes, and pseudo-Lipschitz inputs and same-class test of any "
-        "finite degree. The positive profiles must stay in a fixed balanced box and have a summable inverse "
-        "power of the minimum width. The executed average minus the expectation at the current normalized "
-        "profile tends to zero, with no ratio limit required. The statement concerns a fixed test and does "
-        "not allow arbitrarily unbalanced profiles."
+        "On the summable schedules of vardim_balanced_complete, the executed average tracks the moving "
+        "real-ratio expectation almost surely. This holds under every coupling of the matrix draws (P72 Thm "
+        "1)."
     ),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
   (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-  (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hN : ∀ m, 0 < VardimReal.minDim (n m))
-  (hbox : ∀ m a b, (n m a : ℝ) ≤ R * n m b) {s : ℕ}
-  (hs : Summable fun m => (VardimReal.minDim (n m) : ℝ) ^ (-(s : ℤ)))
+  (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
+  (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
   {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
   (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
   ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.executedAverage S (n m) c ψ (W m ω) -
@@ -802,19 +775,30 @@ VARDIM_SLOW_MIN_NOT_AS = Claim(
     name="vardim_slow_min_not_as",
     used_by="No rule consumes this claim",
     statement=(
-        "P72 Counterexample 18 refutes the minimum-width-only almost-sure assertion in TP1 [L:3811]. A single "
-        "forward Gaussian multiplication of the all-ones input has zero limiting mean at every positive ratio. "
-        "With m columns and floor(log m) rows for integer m starting at 3, the profiles are distinct and the "
-        "minimum width tends to infinity, yet the empirical mean almost surely fails to converge to zero under "
-        "the product coupling. The witness concerns almost-sure convergence under this specific coupling."
+        "TP1’s minimum-width assertion [L:3811] is false as an almost-sure statement on its own product "
+        "space [L:4104]. CE18 uses one Gaussian input, and its two-layer ReLU variant tests each width m "
+        "exactly once. For forward pseudo-Lipschitz programs the conclusion holds in probability and almost "
+        "surely under shared innovations (P72 Prop 20)."
     ),
     terms=(),
     lean_identity="""
-Function.Injective VardimRate.slowMinProfile ∧
+StrictMono (fun k => VardimRate.slowMinProfile k false) ∧
   Tendsto (fun k => min (VardimRate.slowMinProfile k false) (VardimRate.slowMinProfile k true)) atTop atTop ∧
-  (∀ ρ : Bool → ℝ, (∀ c, 0 < ρ c) → VardimReal.witnessSpec.realLimit (T := 1) ρ true (fun u => u 0) = 0) ∧
-  (∀ᵐ ω ∂VardimRate.slowMinProduct,
-    ¬ Tendsto (fun k => VardimRate.onesMatmulAverage false (VardimRate.slowMinProfile k) (ω k)) atTop (𝓝 0))
+  ((∀ k, VardimReal.witnessSpec.tr k = false) ∧ Programs.Measurable.Controlled (fun _ : Fin 1 → ℝ => (1 : ℝ)) ∧
+    Programs.Measurable.Controlled (fun u : Fin 2 → ℝ => u 1)) ∧
+  (VardimRate.slowMinTwoSpec.Forward 2 ∧ (∀ k < 2, Programs.Measurable.Controlled (VardimRate.slowMinTwoGate k)) ∧
+    Programs.Measurable.Controlled (fun u : Fin 3 → ℝ => u 2 ^ 2)) ∧
+  (∀ ρ : Bool → ℝ, (∀ c, 0 < ρ c) →
+    (VardimRate.slowMinInputs.encoded VardimReal.witnessSpec (fun _ _ => 1)).realLimit ρ true
+      (VardimRate.slowMinInputs.encodedTest (T := 1) true (fun u => u 1)) = 0 ∧
+    (VardimRate.slowMinInputs.encoded VardimRate.slowMinTwoSpec VardimRate.slowMinTwoGate).realLimit ρ false
+      (VardimRate.slowMinInputs.encodedTest (T := 2) false (fun u => u 2 ^ 2)) = 1 / 2) ∧
+  (∀ᵐ ω ∂VardimRate.slowMinProduct VardimReal.witnessSpec, ¬ Tendsto (fun k =>
+    VardimRate.slowMinInputs.inputAverage VardimReal.witnessSpec (fun _ _ => 1) (VardimRate.slowMinProfile k)
+      (T := 1) true (fun u => u 1) (ω k)) atTop (𝓝 0)) ∧
+  (∀ᵐ ω ∂VardimRate.slowMinProduct VardimRate.slowMinTwoSpec, ¬ Tendsto (fun k =>
+    VardimRate.slowMinInputs.inputAverage VardimRate.slowMinTwoSpec VardimRate.slowMinTwoGate
+      (VardimRate.slowMinProfile k) (T := 2) false (fun u => u 2 ^ 2) (ω k)) atTop (𝓝 (1 / 2)))
 """,
 )
 
@@ -822,11 +806,9 @@ VARDIM_UNBALANCED_TRANSPOSE_NOT_PROB = Claim(
     name="vardim_unbalanced_transpose_not_prob",
     used_by="No rule consumes this claim",
     statement=(
-        "P72 Counterexample 21 shows why TP3 [A:311, A:356-364] needs ratio control for transposes. For a single "
-        "transpose of an N²-by-N Gaussian matrix applied to the all-ones vector, with the original fan-in "
-        "normalization, the executed output mean has the standard Gaussian law at every positive N. The predicted "
-        "mean at the current profile is zero, so even convergence in probability to that prediction fails. The "
-        "witness uses an aspect ratio that grows without bound."
+        "For an N²-by-N Gaussian matrix, the mean of its fan-in-normalized transpose on ones is standard "
+        "normal at every positive N. It fails to track the zero prediction in probability, showing why TP3 "
+        "[A:311, A:356-364] needs ratio control (P72 CE21)."
     ),
     terms=(),
     lean_identity="""
@@ -843,12 +825,9 @@ LOCALIZE_MOMENT_FEEDBACK = Claim(
     name="localize_moment_feedback",
     used_by="Ingredient of local_feedback_master_real_ratios. No rule consumes it",
     statement=(
-        "P71 Proposition 13 for Gaussian CDC programs with measurable input and moment maps jointly "
-        "pseudo-Lipschitz on a box around the limiting scalar prefix, uniformly over history rows. Projecting "
-        "scalar reads onto that box gives globally jointly pseudo-Lipschitz feedback of the same degree. The "
-        "executions and scalar moments through the specified horizon agree exactly on the same weights when "
-        "the projected moments stay in the interior of the box. The exit probability tends to zero when the "
-        "widths divided by a diverging reference width converge to the fixed positive ratios. The result gives no rate."
+        "Projecting scalar reads onto a box of local joint pseudo-Lipschitz regularity gives global "
+        "regularity of the same degree (P71 Prop 13). The original and projected executions agree until exit. "
+        "At fixed positive limiting ratios the exit probability tends to zero."
     ),
     terms=(),
     lean_identity="""
@@ -871,14 +850,10 @@ LOCAL_FEEDBACK_MASTER_REAL_RATIOS = Claim(
     name="local_feedback_master_real_ratios",
     used_by="Fixed-ratio limit for locally pseudo-Lipschitz moment feedback. No rule consumes it",
     statement=(
-        "P71 Theorem 2 for Gaussian CDC programs at a fixed positive real ratio vector (TP3 "
-        "thm:PLNetsorT+MasterTheoremVarDim [A:366-379], setup:netsortVarDim [A:311]). If the measurable inputs "
-        "and moment maps are jointly pseudo-Lipschitz near the limiting scalar prefix, uniformly in the history "
-        "rows, then all scalar moments and all class averages of pseudo-Lipschitz tests of the stacked output and "
-        "scaled nonlinear input rows converge in probability to the frozen-program limits. Every positive real "
-        "empirical absolute power of either kind of row coordinate is tight along the sequence. There is no rank "
-        "hypothesis. Almost-sure and L^r convergence are outside the claim, and identification of the frozen "
-        "limit with TP3's defn:ZVarDim [A:321] for moment feedback remains open."
+        "At fixed positive ratios, assume measurable feedback locally jointly pseudo-Lipschitz near the "
+        "limiting scalars (P71 Thm 2, TP3 [A:311, A:366-379]). Without a rank hypothesis, scalar moments and "
+        "pseudo-Lipschitz tests of stacked rows converge in probability to their frozen limits. All positive "
+        "empirical absolute powers of scaled inputs and outputs are tight."
     ),
     terms=(),
     lean_identity="""
@@ -895,12 +870,10 @@ RMS_NORM_LAYER_NORM_REAL_RATIOS = Claim(
     name="rms_norm_layer_norm_real_ratios",
     used_by="Nondegenerate witness for local_feedback_master_real_ratios. No rule consumes it",
     statement=(
-        "P71 Corollary 14 witnessed by a two-class Gaussian program with h = Aᵀ1 and a second matrix applied to "
-        "h, its centered version, its ε-free LayerNorm and its ε-free RMSNorm. At every positive real ratio "
-        "vector the limiting centered variance and mean square of h both equal rho_true / rho_false > 0. In this "
-        "program the two outputs obtained after normalizing h have empirical mean squares converging in "
-        "probability to 1, and the whole program satisfies the fixed-ratio feedback limit. Zero limiting "
-        "denominators and L^r convergence are outside the claim."
+        "Apply a shared matrix to ε-free LayerNorm and RMSNorm of h = Aᵀ1 (P71 Cor 14). At positive limiting "
+        "ratios, the centered variance and mean square of h have the same positive limit ρ_true/ρ_false. The "
+        "fixed-ratio feedback theorem gives both matrix outputs empirical mean square tending to one in "
+        "probability."
     ),
     terms=(),
     lean_identity="""
@@ -920,12 +893,9 @@ UNIFORM_TIGHT_EMPIRICAL_ABS_POWER = Claim(
     name="uniform_tight_empirical_abs_power",
     used_by="Ratio-box tail bounds for locally pseudo-Lipschitz feedback. No rule consumes it",
     statement=(
-        "P71 Proposition 17 for Gaussian CDC programs with a nonempty finite class set. If local joint "
-        "pseudo-Lipschitz regularity holds at the limiting scalar prefix for every ratio vector in [1, R] with "
-        "minimum coordinate 1, then each positive real empirical absolute power of an output or scaled nonlinear "
-        "input has a tail threshold uniform over all positive balanced width profiles, including small widths. "
-        "The local radii, constants and degrees may vary with the ratio. The conclusion is qualitative tightness, "
-        "with expectation bounds outside its scope."
+        "Assume local joint pseudo-Lipschitz regularity at every normalized ratio in a balanced box (P71 Prop "
+        "17). Each positive empirical absolute power of an output or scaled input is uniformly tight over the "
+        "box. The local radius, constant and degree may depend on the ratio."
     ),
     terms=(),
     lean_identity="""
@@ -934,7 +904,7 @@ UNIFORM_TIGHT_EMPIRICAL_ABS_POWER = Claim(
   (∀ ρ : C → ℝ, (∀ c, 1 ≤ ρ c ∧ ρ c ≤ R) → (∃ c, ρ c = 1) →
     ∃ (r L : ℝ) (p : ℕ), VardimReal.LocalFeedbackPLProgram S T (S.alpha ρ) r L p) →
   ∀ {k : ℕ}, k < T → ∀ {q : ℝ}, 0 < q → ∀ {δ : ENNReal}, 0 < δ →
-    ∃ B : ℝ, ∀ N : C → ℕ, VardimReal.Balanced N R (VardimReal.minClassWidth N) →
+    ∃ B : ℝ, ∀ N : C → ℕ, VardimReal.Balanced N R (VardimReal.minDim N) →
       VardimReal.law S N {W | B < VardimReal.empiricalAbsPower S N W k q} ≤ δ ∧
       VardimReal.law S N {W | B < VardimReal.empiricalInputAbsPower S N W k q} ≤ δ
 """,

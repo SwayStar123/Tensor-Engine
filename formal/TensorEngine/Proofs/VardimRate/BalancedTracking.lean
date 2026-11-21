@@ -4,27 +4,9 @@ import TensorEngine.Proofs.VardimRate.BalancedConcentration
 import TensorEngine.Proofs.VardimRate.RateSummability
 
 open Filter MeasureTheory Topology
+open scoped ENNReal
 
 noncomputable section
-
-namespace TensorEngine.VardimRate
-
-open VardimReal
-
-variable {C : Type} [Fintype C] [Nonempty C]
-
-/-- Taking a minimizing class converts the pairwise balance condition into the evaluator's box. -/
-theorem balanced_at_minDim {n : C → ℕ} {R : ℝ} (hR : 1 ≤ R)
-    (hN : 1 ≤ minDim n) (hbox : ∀ c c', (n c : ℝ) ≤ R * n c') :
-    Balanced n R (minDim n) := by
-  obtain ⟨b, _, hb⟩ := Finset.exists_mem_eq_inf' Finset.univ_nonempty n
-  change minDim n = n b at hb
-  refine ⟨by exact_mod_cast hN, hR, fun c => ?_, fun c => ?_⟩
-  · exact_mod_cast (Finset.inf'_le n (Finset.mem_univ c) : minDim n ≤ n c)
-  · rw [hb]
-    exact hbox c b
-
-end TensorEngine.VardimRate
 
 namespace TensorEngine.VardimReal
 
@@ -37,19 +19,18 @@ variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : Spec C)
 theorem vardim_balanced_rate (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (hR : 1 ≤ R) (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
     ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ,
-      (∀ a b, (n a : ℝ) ≤ R * n b) → 1 ≤ minDim n →
+      Balanced n R (minDim n) →
       law S n {W | ε ≤ |executedAverage S n c ψ W - S.realLimit (minimumRatios n) c ψ|} ≤
         ENNReal.ofReal (K * (minDim n : ℝ) ^ (-(s : ℤ))) := by
   obtain ⟨K, hK, htail⟩ := balanced_centered_rate S P hψ hR c (half_pos hε) s
   obtain ⟨N₀, hbias⟩ := balanced_mean_bias S P hψ hR c (half_pos hε)
   let D : ℝ := (max 1 N₀ : ℕ)
   have hD : 0 ≤ D := Nat.cast_nonneg _
-  refine ⟨K + D ^ s, add_nonneg hK (pow_nonneg hD s), fun n hpair hn => ?_⟩
+  refine ⟨K + D ^ s, add_nonneg hK (pow_nonneg hD s), fun n hbox => ?_⟩
   let a := (minDim n : ℝ) ^ (-(s : ℤ))
   have ha : 0 ≤ a := zpow_nonneg (Nat.cast_nonneg _) _
   by_cases hlarge : N₀ ≤ minDim n
-  · have hbox := balanced_at_minDim hR hn hpair
-    have hb := hbias n hbox hlarge
+  · have hb := hbias n hbox hlarge
     refine (measure_mono ?_).trans ((htail n (minDim n) hbox).trans ?_)
     · intro W hW
       let m := ∫ W', executedAverage S n c ψ W' ∂law S n
@@ -62,8 +43,7 @@ theorem vardim_balanced_rate (P : PLProgram S T L p) (hψ : Limits.PseudoLipschi
   · have hND : (minDim n : ℝ) ≤ D := by
       change (minDim n : ℝ) ≤ ((max 1 N₀ : ℕ) : ℝ)
       exact_mod_cast (le_trans (lt_of_not_ge hlarge).le (le_max_right 1 N₀))
-    have hNpos : (0 : ℝ) < minDim n := by
-      exact_mod_cast (show 0 < minDim n from lt_of_lt_of_le Nat.zero_lt_one hn)
+    have hNpos : (0 : ℝ) < minDim n := zero_lt_one.trans_le hbox.one_le
     have hinv : a = ((minDim n : ℝ) ^ s)⁻¹ := by
       dsimp only [a]
       rw [zpow_neg, zpow_natCast]
@@ -76,26 +56,21 @@ theorem vardim_balanced_rate (P : PLProgram S T L p) (hψ : Limits.PseudoLipschi
 
 /-- P72 Theorem 1(3) gives complete convergence to the moving expectation of a fixed same-class pseudo-Lipschitz test. -/
 theorem vardim_balanced_complete (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-    (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hN : ∀ m, 0 < minDim (n m))
-    (hbox : ∀ m a b, (n m a : ℝ) ≤ R * n m b) {s : ℕ}
-    (hs : Summable fun m => (minDim (n m) : ℝ) ^ (-(s : ℤ))) {ε : ℝ} (hε : 0 < ε) :
+    (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, Balanced (n m) R (minDim (n m))) {s : ℕ}
+    (hs : (∑' m, ((minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) {ε : ℝ} (hε : 0 < ε) :
     (∑' m, law S (n m)
       {W | ε ≤ |executedAverage S (n m) c ψ W - S.realLimit (minimumRatios (n m)) c ψ|}) ≠ ⊤ := by
   obtain ⟨K, hK, htail⟩ := vardim_balanced_rate S P hψ hR c hε s
-  let weight (m : ℕ) : ℝ := (minDim (n m) : ℝ) ^ (-(s : ℤ))
-  have hnonneg (m : ℕ) : 0 ≤ weight m := zpow_nonneg (Nat.cast_nonneg _) _
-  have hweight : (∑' m, ENNReal.ofReal (weight m)) ≠ ⊤ := by
-    rw [← ENNReal.ofReal_tsum_of_nonneg hnonneg hs]
-    exact ENNReal.ofReal_ne_top
-  refine tsum_ne_top_of_mul_bound (K := ENNReal.ofReal K) ENNReal.ofReal_ne_top hweight (fun m => ?_)
-  rw [← ENNReal.ofReal_mul hK]
-  exact htail (n m) (hbox m) (Nat.succ_le_of_lt (hN m))
+  refine tsum_ne_top_of_mul_bound (K := ENNReal.ofReal K) ENNReal.ofReal_ne_top hs (fun m => ?_)
+  have hpos : (0 : ℝ) < minDim (n m) := zero_lt_one.trans_le (hbox m).one_le
+  simpa only [ENNReal.ofReal_mul hK, zpow_neg, zpow_natCast, ← inv_pow,
+    ENNReal.ofReal_pow (inv_nonneg.mpr hpos.le), ENNReal.ofReal_inv_of_pos hpos,
+    ENNReal.ofReal_natCast] using htail (n m) (hbox m)
 
 /-- P72 Theorem 1(3) gives a.s. tracking of the moving expectation of a fixed same-class pseudo-Lipschitz test. -/
 theorem vardim_balanced_as_of_summable (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-    (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hN : ∀ m, 0 < minDim (n m))
-    (hbox : ∀ m a b, (n m a : ℝ) ≤ R * n m b) {s : ℕ}
-    (hs : Summable fun m => (minDim (n m) : ℝ) ^ (-(s : ℤ)))
+    (hR : 1 ≤ R) (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, Balanced (n m) R (minDim (n m))) {s : ℕ}
+    (hs : (∑' m, ((minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → WIdx S (n m) → ℝ)
     (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = law S (n m)) :
     ∀ᵐ ω ∂μ, Tendsto (fun m => executedAverage S (n m) c ψ (W m ω) -
@@ -104,7 +79,7 @@ theorem vardim_balanced_as_of_summable (P : PLProgram S T L p) (hψ : Limits.Pse
     (X := fun m w => executedAverage S (n m) c ψ w - S.realLimit (minimumRatios (n m)) c ψ)
     (c := 0) ?_ μ W hW hlaw
   intro ε hε
-  simpa only [sub_zero] using vardim_balanced_complete S P hψ hR c n hN hbox hs hε
+  simpa only [sub_zero] using vardim_balanced_complete S P hψ hR c n hbox hs hε
 
 #print axioms vardim_balanced_rate
 #print axioms vardim_balanced_complete

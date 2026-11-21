@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.TransposeBounds.Limit
-import TensorEngine.Proofs.VardimEpsFree.Master
 import TensorEngine.Proofs.VardimEpsFree.Normalization
+import TensorEngine.Proofs.VardimEpsFree.RatioBox
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -8,7 +8,7 @@ noncomputable section
 
 namespace TensorEngine.VardimReal
 
-/-- From h = Aᵀ1, B acts on h, its centered version, LayerNorm(h) and RMSNorm(h), in that order. -/
+/-- B acts on h = Aᵀ1, centered h, LayerNorm(h) and RMSNorm(h). At class-false width one LayerNorm uses 0/0 = 0. -/
 def normalizationSpec : Spec Bool where
   M := 2
   source := fun _ => false
@@ -309,5 +309,22 @@ theorem rmsNorm_layerNorm_real_ratios (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c
   exact ⟨hv, hs, hsq 3 (Or.inl rfl), hsq 4 (Or.inr rfl), hmaster⟩
 
 #print axioms rmsNorm_layerNorm_real_ratios
+
+/-- Both normalized inputs and their outputs have uniformly tight empirical powers on each balanced box. -/
+theorem normalizationSpec_uniform_tight {R : ℝ} (hR : 1 ≤ R) {k : ℕ} (hk : k < 5)
+    {q : ℝ} (hq : 0 < q) {δ : ENNReal} (hδ : 0 < δ) :
+    ∃ B : ℝ, ∀ N : Bool → ℕ, Balanced N R (minDim N) →
+      law normalizationSpec N {W | B < empiricalAbsPower normalizationSpec N W k q} ≤ δ ∧
+      law normalizationSpec N {W | B < empiricalInputAbsPower normalizationSpec N W k q} ≤ δ := by
+  refine uniform_tight_empiricalAbsPower normalizationSpec hR ?_ hk hq hδ
+  intro ρ hbox _
+  have hρ (c : Bool) : 0 < ρ c := zero_lt_one.trans_le (hbox c).1
+  obtain ⟨_, hv, hs⟩ := normalizationSpec_centres ρ hρ
+  have hpos := div_pos (hρ true) (hρ false)
+  obtain ⟨L, hL⟩ := normalizationSpec_local (α := normalizationSpec.alpha ρ)
+    (hv.symm ▸ hpos) (hs.symm ▸ hpos)
+  exact ⟨_, L, 1, hL⟩
+
+#print axioms normalizationSpec_uniform_tight
 
 end TensorEngine.VardimReal

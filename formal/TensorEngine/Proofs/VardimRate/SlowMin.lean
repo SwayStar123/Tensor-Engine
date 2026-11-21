@@ -1,8 +1,6 @@
 import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.Programs.Measurable.Controlled
-import TensorEngine.Proofs.ProgramsAS.Coupling
-import TensorEngine.Proofs.VardimReal.Coupled
-import TensorEngine.Proofs.VardimReal.RealRecursion
+import TensorEngine.Proofs.VardimRate.Initial
 
 /-! P72 CE 18 uses fresh matrices at distinct profiles with logarithmic output width. -/
 
@@ -24,15 +22,25 @@ def onesMatmulAverage (tr : Bool) (n : Bool → ℕ) (W : WIdx (onesMatmulSpec t
   empiricalAverage (onesMatmulSpec tr) n (execute (onesMatmulSpec tr) n W 1)
     ((onesMatmulSpec tr).outputClass 0) (fun u => u 0)
 
-/-- The forward witness and its test meet TP1's controlled-growth assumptions. -/
-theorem slowMin_forward_controlled :
-    (∀ k, witnessSpec.tr k = false) ∧
-    Programs.Measurable.Controlled (witnessSpec.φ 0 0) ∧
-    Programs.Measurable.Controlled (fun u : Fin 1 → ℝ => u 0) := by
-  refine ⟨fun _ => rfl, Programs.Measurable.controlled_const 1, ?_⟩
+theorem controlled_coordinate {d : ℕ} (i : Fin d) :
+    Programs.Measurable.Controlled (fun u : Fin d → ℝ => u i) := by
   apply Programs.Measurable.controlled_norm.of_abs_le
   intro u
-  simpa only [abs_norm, Real.norm_eq_abs] using norm_le_pi_norm u (0 : Fin 1)
+  simpa only [abs_norm, Real.norm_eq_abs] using norm_le_pi_norm u i
+
+/-- The ones vector is the constant nonlinearity of a genuine standard Gaussian input G-var. -/
+def slowMinInputs : GaussianInputs Bool where
+  d := 1
+  cls := fun _ => false
+  mean := 0
+  loading := 1
+
+/-- The forward witness and its native test meet TP1's controlled-growth assumptions. -/
+theorem slowMin_forward_controlled :
+    (∀ k, witnessSpec.tr k = false) ∧
+    Programs.Measurable.Controlled (fun _ : Fin 1 → ℝ => (1 : ℝ)) ∧
+    Programs.Measurable.Controlled (fun u : Fin 2 → ℝ => u 1) :=
+  ⟨fun _ => rfl, Programs.Measurable.controlled_const 1, controlled_coordinate 1⟩
 
 private lemma sum_onesMatmul_entries (tr : Bool) (n : Bool → ℕ) (f : WIdx (onesMatmulSpec tr) n → ℝ) :
     (∑ a, f a) =
@@ -138,9 +146,8 @@ theorem slowMinProfile_pos (k : ℕ) (c : Bool) : 0 < slowMinProfile k c := by
     -- Since exp 1 < 3, the logarithm is at least one before flooring.
     exact Nat.floor_pos.2 ((Real.le_log_iff_exp_le hm_pos).2 (Real.exp_one_lt_three.le.trans hm))
 
-theorem slowMinProfile_injective : Function.Injective slowMinProfile := by
-  intro i j h
-  exact Nat.add_right_cancel (show i + 3 = j + 3 from congrFun h false)
+theorem slowMin_tested_width_strictMono : StrictMono (fun k => slowMinProfile k false) :=
+  fun _ _ h => Nat.add_lt_add_right h 3
 
 theorem slowMin_min_tendsto :
     Tendsto (fun k => min (slowMinProfile k false) (slowMinProfile k true)) atTop atTop := by
@@ -153,9 +160,9 @@ theorem slowMin_min_tendsto :
     (tendsto_nat_floor_atTop (α := ℝ)).comp hlog
   exact tendsto_inf_atTop atTop hcols hrows
 
-/-- The independent product is over full Gaussian matrix experiments. -/
-abbrev slowMinProduct : Measure (∀ k, WIdx witnessSpec (slowMinProfile k) → ℝ) :=
-  Measure.infinitePi fun k => law witnessSpec (slowMinProfile k)
+/-- TP1 [L:4104] draws the initial rows and all matrices afresh at every width. -/
+abbrev slowMinProduct (S : Spec Bool) :=
+  Measure.infinitePi fun k => slowMinInputs.inputLaw S (slowMinProfile k)
 
 /-- P72 (51) gives the exact marginal before coupling across widths. -/
 theorem slowMin_average_law (k : ℕ) :
@@ -303,60 +310,79 @@ theorem slowMin_deviation_ge_harmonic :
       rw [div_div, Real.sqrt_mul (by positivity : 0 ≤ 2 * Real.pi)]
     _ ≤ _ := slowMin_deviation_lower_bound k
 
-theorem slowMin_deviation_tsum :
-    (∑' k, law witnessSpec (slowMinProfile k)
-      {W | 1 ≤ |onesMatmulAverage false (slowMinProfile k) W|}) = ∞ := by
-  obtain ⟨b, hb, hlower⟩ := slowMin_deviation_ge_harmonic
+/-- A positive multiple of the shifted harmonic series forces divergence of the event masses. -/
+theorem tsum_eq_top_of_slowMin_harmonic {a : ℕ → ℝ≥0∞} {b : ℝ} (hb : 0 < b)
+    (hlower : ∀ k : ℕ, ENNReal.ofReal (b / (k + 3 : ℕ)) ≤ a k) : ∑' k, a k = ∞ := by
   by_contra hfinite
-  -- A finite total mass would make the real harmonic lower bound summable.
   have hscaled : Summable (fun k : ℕ => b / (k + 3 : ℕ)) := by
     refine Summable.of_nonneg_of_le (fun k => div_nonneg hb.le (Nat.cast_nonneg (k + 3))) ?_
       (ENNReal.summable_toReal hfinite)
     intro k
     exact (ENNReal.ofReal_le_iff_le_toReal (ENNReal.ne_top_of_tsum_ne_top hfinite k)).1 (hlower k)
-  -- Remove the three-term shift and the nonzero constant to recover the harmonic series.
   apply Real.not_summable_one_div_natCast
   apply (summable_nat_add_iff (f := fun n : ℕ => 1 / (n : ℝ)) 3).1
   exact (summable_const_div_iff (f := fun k : ℕ => ((k + 3 : ℕ) : ℝ)) hb.ne').1 hscaled
 
-/-- The second Borel–Cantelli lemma gives unit deviations infinitely often on the product space. -/
-theorem slowMin_frequently_deviates :
-    ∀ᵐ ω ∂slowMinProduct, ∃ᶠ k in atTop, 1 ≤ |onesMatmulAverage false (slowMinProfile k) (ω k)| := by
-  let μ (k : ℕ) := law witnessSpec (slowMinProfile k)
-  let A (k : ℕ) : Set (WIdx witnessSpec (slowMinProfile k) → ℝ) :=
-    {W | 1 ≤ |onesMatmulAverage false (slowMinProfile k) W|}
-  let B (k : ℕ) := {ω : ∀ j, WIdx witnessSpec (slowMinProfile j) → ℝ | ω k ∈ A k}
-  have hA : ∀ k, MeasurableSet (A k) := fun k =>
-    measurableSet_le measurable_const (slowMin_average_law k).measurable.abs
-  have hB : ∀ k, MeasurableSet (B k) := fun k => (measurable_pi_apply k) (hA k)
-  -- Each cylinder has the same mass as the deviation event at its own width.
-  have hsum : (∑' k, slowMinProduct (B k)) = ∞ := by
-    rw [← slowMin_deviation_tsum]
+/-- Borel–Cantelli on the independent width coordinates of [L:4104]. -/
+theorem frequently_mem_product {Ω : ℕ → Type*} [∀ k, MeasurableSpace (Ω k)]
+    {μ : ∀ k, Measure (Ω k)} [∀ k, IsProbabilityMeasure (μ k)]
+    {A : ∀ k, Set (Ω k)} (hA : ∀ k, MeasurableSet (A k)) (hs : ∑' k, μ k (A k) = ∞) :
+    ∀ᵐ ω ∂Measure.infinitePi μ, ∃ᶠ k in atTop, ω k ∈ A k := by
+  let B (k : ℕ) := {ω : ∀ j, Ω j | ω k ∈ A k}
+  have hB (k : ℕ) : MeasurableSet (B k) := (measurable_pi_apply k) (hA k)
+  have hsum : (∑' k, Measure.infinitePi μ (B k)) = ∞ := by
+    rw [← hs]
     exact tsum_congr fun k => (measurePreserving_eval_infinitePi μ k).measure_preimage
       (hA k).nullMeasurableSet
-  -- Borel–Cantelli gives full measure to the limsup of these independent cylinders.
-  have hlim : slowMinProduct (limsup B atTop) = 1 :=
-    measure_limsup_eq_one hB (ProgramsAS.iIndepSet_coord (μ := μ) hA) hsum
-  have hae : ∀ᵐ ω ∂slowMinProduct, ω ∈ limsup B atTop :=
-    (mem_ae_iff_prob_eq_one (μ := slowMinProduct) (MeasurableSet.measurableSet_limsup hB)).2 hlim
+  have hlim := measure_limsup_eq_one hB (ProgramsAS.iIndepSet_coord (μ := μ) hA) hsum
+  have hae := (mem_ae_iff_prob_eq_one (μ := Measure.infinitePi μ)
+    (MeasurableSet.measurableSet_limsup hB)).2 hlim
   filter_upwards [hae] with ω hω
   exact (mem_limsup_iff_frequently_mem (s := B)).1 hω
 
-/-- P72 CE 18 refutes the sufficiency of minimum-width growth for a.s. convergence in TP1 [L:3811]. -/
-theorem vardim_slow_min_not_as :
-    Function.Injective slowMinProfile ∧
-    Tendsto (fun k => min (slowMinProfile k false) (slowMinProfile k true)) atTop atTop ∧
-    (∀ ρ : Bool → ℝ, (∀ c, 0 < ρ c) → witnessSpec.realLimit (T := 1) ρ true (fun u => u 0) = 0) ∧
-    (∀ᵐ ω ∂slowMinProduct,
-      ¬ Tendsto (fun k => onesMatmulAverage false (slowMinProfile k) (ω k)) atTop (𝓝 0)) := by
-  refine ⟨slowMinProfile_injective, slowMin_min_tendsto, fun ρ _ => first_output_realLimit_coord witnessSpec ρ, ?_⟩
-  filter_upwards [slowMin_frequently_deviates] with ω hbad
+/-- Forgetting the initial G-var recovers the CE18 Gaussian mean exactly in law. -/
+theorem slowMin_inputAverage_law (k : ℕ) :
+    MeasurePreserving (slowMinInputs.inputAverage witnessSpec (fun _ _ => 1) (slowMinProfile k)
+      (T := 1) true (fun u => u 1)) (slowMinInputs.inputLaw witnessSpec (slowMinProfile k))
+      (gaussianReal 0 ((slowMinProfile k true : ℝ)⁻¹).toNNReal) := by
+  have heq : slowMinInputs.inputAverage witnessSpec (fun _ _ => 1) (slowMinProfile k)
+      (T := 1) true (fun u => u 1) = onesMatmulAverage false (slowMinProfile k) ∘ Prod.snd := rfl
+  rw [heq]
+  exact (slowMin_average_law k).comp (slowMinInputs.weights_preserving witnessSpec _)
+
+theorem slowMin_input_realLimit (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c) :
+    (slowMinInputs.encoded witnessSpec (fun _ _ => 1)).realLimit ρ true
+      (slowMinInputs.encodedTest (T := 1) true (fun u => u 1)) = 0 := by
+  have P : PLProgram witnessSpec 1 0 0 := ⟨le_rfl, fun _ _ _ _ _ => rfl, fun _ _ => Blocks.pl_const (1 * 1)⟩
+  exact (slowMinInputs.realLimit_of_inputAverage_eq witnessSpec (fun _ _ => 1) (T := 1)
+    (fun _ _ => rfl) (fun _ _ => ⟨0, 0, Blocks.pl_const (1 * 1)⟩) true (fun u => u 1)
+    (Programs.pseudoLipschitz_coord 1) P (fun u => u 0) (Programs.pseudoLipschitz_coord 0)
+    (fun _ _ => rfl) ρ hρ).trans (first_output_realLimit_coord witnessSpec ρ)
+
+/-- CE18 with a Gaussian input G-var and the constant-one nonlinearity of TP1 [L:267]. -/
+theorem slowMin_input_not_as :
+    ∀ᵐ ω ∂slowMinProduct witnessSpec, ¬ Tendsto (fun k => slowMinInputs.inputAverage witnessSpec
+      (fun _ _ => 1) (slowMinProfile k) (T := 1) true (fun u => u 1) (ω k)) atTop (𝓝 0) := by
+  let X (k : ℕ) := slowMinInputs.inputAverage witnessSpec (fun _ _ => 1) (slowMinProfile k)
+    (T := 1) true (fun u => u 1)
+  let B := {z : ℝ | 1 ≤ |z|}
+  have hB : MeasurableSet B := measurableSet_le measurable_const measurable_id.abs
+  obtain ⟨b, hb, htail⟩ := slowMin_deviation_ge_harmonic
+  have hfreq := frequently_mem_product
+    (μ := fun k => slowMinInputs.inputLaw witnessSpec (slowMinProfile k))
+    (A := fun k => X k ⁻¹' B) (fun k => (slowMin_inputAverage_law k).measurable hB)
+    (tsum_eq_top_of_slowMin_harmonic hb (fun k => by
+      rw [(slowMin_inputAverage_law k).measure_preimage hB.nullMeasurableSet,
+        ← (slowMin_average_law k).measure_preimage hB.nullMeasurableSet]
+      exact htail k))
+  filter_upwards [hfreq] with ω hbad
   intro hlim
   obtain ⟨K, hK⟩ := Metric.tendsto_atTop.1 hlim 1 zero_lt_one
   apply hbad
   filter_upwards [eventually_ge_atTop K] with k hk
+  change ¬ 1 ≤ |X k (ω k)|
   simpa only [not_le, Real.dist_eq, sub_zero] using hK k hk
 
-#print axioms vardim_slow_min_not_as
+#print axioms slowMin_input_not_as
 
 end TensorEngine.VardimRate

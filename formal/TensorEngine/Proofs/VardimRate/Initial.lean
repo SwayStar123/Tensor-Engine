@@ -69,26 +69,34 @@ def inputLaw (n : C → ℕ) : Measure (I.Rows n × (WIdx S n → ℝ)) :=
   (Measure.pi fun c : C => Measure.pi fun _ : Fin (n c) =>
     (stdPi I.d).map (fun ξ => I.classMean c + I.classLoading c *ᵥ ξ)).prod (law S n)
 
-private theorem seedBlock_law (m : ℕ) (hm : 0 < m) :
-    MeasurePreserving (fun z : Fin m × Fin m → ℝ =>
-      Ops.linear (1 / Real.sqrt m) (fun i l => z (i, l)) (fun _ => 1))
-      (stdG (Fin m × Fin m)) (stdPi m) := by
-  have hrows : MeasurePreserving (fun (z : Fin m × Fin m → ℝ) i l => z (i, l))
-      (stdG (Fin m × Fin m)) (Limits.weightLaw m m) :=
-    ⟨by fun_prop, Blocks.stdG_nested m m⟩
-  -- Each of the m independent summands has coefficient 1 / √m.
-  have hm' : (0 : ℝ) < m := by exact_mod_cast hm
-  have hv : (1 / Real.sqrt m) ^ 2 * (m : ℝ) = 1 := by
-    rw [div_pow, one_pow, Real.sq_sqrt hm'.le, one_div, inv_mul_cancel₀ hm'.ne']
-  have hlin : MeasurePreserving (fun W : Fin m → Fin m → ℝ =>
-      Ops.linear (1 / Real.sqrt m) W (fun _ => 1)) (Limits.weightLaw m m) (stdPi m) := by
+instance inputLaw_isProbabilityMeasure (n : C → ℕ) : IsProbabilityMeasure (I.inputLaw S n) := by
+  unfold inputLaw
+  infer_instance
+
+theorem weights_preserving (n : C → ℕ) : MeasurePreserving Prod.snd (I.inputLaw S n) (law S n) := by
+  unfold inputLaw
+  exact measurePreserving_snd
+
+/-- A fan-in normalized rectangular block on ones produces independent standard Gaussian rows. -/
+theorem onesBlock_law (m d : ℕ) (hd : 0 < d) :
+    MeasurePreserving (fun z : Fin m × Fin d → ℝ =>
+      Ops.linear (1 / Real.sqrt d) (fun i l => z (i, l)) (fun _ => 1))
+      (stdG (Fin m × Fin d)) (stdPi m) := by
+  have hrows : MeasurePreserving (fun (z : Fin m × Fin d → ℝ) i l => z (i, l))
+      (stdG (Fin m × Fin d)) (Limits.weightLaw m d) :=
+    ⟨by fun_prop, Blocks.stdG_nested m d⟩
+  have hd' : (0 : ℝ) < d := by exact_mod_cast hd
+  have hv : (1 / Real.sqrt d) ^ 2 * (d : ℝ) = 1 := by
+    rw [div_pow, one_pow, Real.sq_sqrt hd'.le, one_div, inv_mul_cancel₀ hd'.ne']
+  have hlin : MeasurePreserving (fun W : Fin m → Fin d → ℝ =>
+      Ops.linear (1 / Real.sqrt d) W (fun _ => 1)) (Limits.weightLaw m d) (stdPi m) := by
     refine ⟨measurable_pi_iff.2 fun i => ?_, ?_⟩
     · simp only [Ops.linear_apply, mul_one]
-      exact (Finset.measurable_sum (f := fun l (W : Fin m → Fin m → ℝ) => W i l) _ fun l _ =>
+      exact (Finset.measurable_sum (f := fun l (W : Fin m → Fin d → ℝ) => W i l) _ fun l _ =>
         (measurable_pi_apply l).comp (measurable_pi_apply i)).mul_const _
     · simpa only [one_pow, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
         nsmul_eq_mul, mul_one, hv, Real.toNNReal_one, stdPi] using
-        Limits.map_linear_gaussian (m := m) (1 / Real.sqrt m) (fun _ : Fin m => (1 : ℝ))
+        Limits.map_linear_gaussian (m := m) (1 / Real.sqrt d) (fun _ : Fin d => (1 : ℝ))
   exact hlin.comp hrows
 
 private theorem seedBlock_cast {m r s : ℕ} (hr : m = r) (hs : m = s)
@@ -149,7 +157,7 @@ theorem seedSplit_law (n : C → ℕ) (hn : ∀ c, 0 < n c) :
       z ⟨j, p⟩) (stdG Entry) (Measure.pi fun j : Fin I.d => stdG (Fin (d j) × Fin (d j))) :=
     iid_piCurry (fun j : Fin I.d => Fin (d j) × Fin (d j)) (ProbabilityTheory.gaussianReal 0 1)
   have hblocks := measurePreserving_pi (fun j : Fin I.d => stdG (Fin (d j) × Fin (d j)))
-    (fun j => stdPi (d j)) (fun j => seedBlock_law (d j) (hn (I.cls j)))
+    (fun j => stdPi (d j)) (fun j => onesBlock_law (d j) (d j) (hn (I.cls j)))
   have hprod := (hblocks.comp hgroup).prod (MeasurePreserving.id (law S n))
   -- In the prefix the gate and scale are both one, so execution reads precisely these row sums.
   have heq : I.seedSplit S φ n = fun W =>
@@ -272,7 +280,7 @@ theorem split_law (n : C → ℕ) (hn : ∀ c, 0 < n c) :
   rw [hsplit]
   exact (((I.seedRows_preserving n).prod (MeasurePreserving.id (law S n))).comp hs).map_eq
 
-/-- Forward MatMul with explicit initial rows, using the same matrix at every reuse. -/
+/-- Forward MatMul on initial rows agrees with `execute` on `encoded` by `decode_execution`. -/
 def executeWithInputs (n : C → ℕ) (V : I.Rows n) (W : WIdx S n → ℝ) : (k : ℕ) → Fin k → ℕ → ℝ
   | 0 => Fin.elim0
   | k + 1 =>
@@ -573,6 +581,30 @@ theorem as_of_summable (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b) {s : �
 
 #print axioms forward_rate
 #print axioms as_of_summable
+
+include hf hφ hψ in
+/-- An initial G-var ignored by the executed observable also drops out of its Gaussian limit. -/
+theorem realLimit_of_inputAverage_eq {L : ℝ} {p : ℕ} (P : PLProgram S T L p)
+    (g : (Fin T → ℝ) → ℝ) {Lg : ℝ} {pg : ℕ} (hg : Limits.PseudoLipschitz g Lg pg)
+    (heq : ∀ n q, I.inputAverage S φ n c ψ q = empiricalAverage S n (execute S n q.2 T) c g)
+    (ρ : C → ℝ) (hρ : ∀ b, 0 < ρ b) :
+    (I.encoded S φ).realLimit ρ c (I.encodedTest c ψ) = S.realLimit ρ c g := by
+  obtain ⟨hf', _, _⟩ := I.encoded_regular S φ hf hφ c ψ hψ
+  let a := (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)
+  have hunit : S.realLimit (fun _ => 1) c g = a := by
+    apply Forward.unit_realLimit_eq_of_profile_rate S P c g hg a
+    intro ε hε
+    obtain ⟨K, hK⟩ := I.forward_rate S φ hf hφ c ψ hψ ε hε 1
+    refine ⟨K, fun n hn => ?_⟩
+    let B := {W | ε ≤ |empiricalAverage S n (execute S n W T) c g - a|}
+    have hm : MeasurableSet B := measurableSet_le measurable_const
+      (((continuous_empiricalAverage S (N := n) P hg.continuous c).measurable.sub_const a).abs)
+    calc
+      law S n B = I.inputLaw S n (Prod.snd ⁻¹' B) :=
+        ((I.weights_preserving S n).measure_preimage hm.nullMeasurableSet).symm
+      _ ≤ _ := by simpa only [heq] using hK n hn
+  simpa only [a, Spec.realLimit, Spec.realRow, Forward.stage_eq_one _ hf' ρ hρ,
+    Forward.stage_eq_one S hf ρ hρ] using hunit.symm
 
 end GaussianInputs
 end TensorEngine.VardimReal

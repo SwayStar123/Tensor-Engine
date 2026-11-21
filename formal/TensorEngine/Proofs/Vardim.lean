@@ -112,6 +112,7 @@ theorem vardim_balanced_complete_identity_holds : vardim_balanced_complete_ident
 theorem vardim_balanced_as_of_summable_identity_holds : vardim_balanced_as_of_summable_identity :=
   @VardimReal.vardim_balanced_as_of_summable
 
+/-- The one- and two-layer native input experiments both use TP1's width product. -/
 theorem vardim_slow_min_not_as_identity_holds : vardim_slow_min_not_as_identity :=
   VardimRate.vardim_slow_min_not_as
 
