@@ -10,6 +10,7 @@ from math import pi, sqrt
 import numpy as np
 from scipy.special import ndtr
 
+ROUNDOFF = 1e-12                                    # the only slack a correlation gets past its range
 XG, WG = np.polynomial.legendre.leggauss(64)
 XMAX = 9.0
 _u, _wu = np.polynomial.legendre.leggauss(48)
@@ -28,10 +29,18 @@ def relu_moments(u):
     return phi(u) + u * ndtr(u), (1 + u * u) * ndtr(u) + u * phi(u)
 
 
+def in_unit_interval(value, what):
+    """``value`` clipped to [0, 1] after roundoff; ValueError if it is not finite or further outside."""
+    if not (np.all(np.isfinite(value)) and np.all(value >= -ROUNDOFF) and np.all(value <= 1 + ROUNDOFF)):
+        raise ValueError(f"{what} = {value} is outside [0, 1]")
+    return np.clip(value, 0.0, 1.0)
+
+
 def halfplane(t, om):
-    """E[1{x>0} (y+t)_+], E[1{x>0} (y+t)_+^2], E[x_+ (y+t)_+] at each t, (x, y) standard normal with correlation om."""
+    """E[1{x>0} (y+t)_+], E[1{x>0} (y+t)_+^2], E[x_+ (y+t)_+] at each t, (x, y) standard normal with correlation om in
+    [0, 1]. Within 1e-7 of om = 1 the conditional law of y is taken as a point mass (an approximation of that order)."""
     t = np.atleast_1d(np.asarray(t, float))
-    om = min(max(om, 0.0), 1.0)
+    om = float(in_unit_interval(om, "the cosine om"))
     sd = sqrt(max(1 - om * om, 0.0))
     kink = np.clip(-t / max(om, 1e-300), 0.0, XMAX)     # the x integral split at the ReLU kink
     out = np.zeros((3, t.size))
@@ -72,13 +81,16 @@ def rho_1(L, c, s1, s2, e1, e2, q0):
         om = (q0 + c * c * sum_cov) / (s * sqrt(q[l]))
         mu_s = -(c * c * s1 * s1 * s2 / (s * sqrt(q[l]))) * msum / sqrt(q[l + 1])
         nb[l], kp[l], hat[l], cov = block(om, mu_s, e1 * sqrt(2 / pi) * om, s1, s2)
-        r = np.sqrt(q[1:l + 2] / q[l + 1])
+        r = in_unit_interval(np.sqrt(q[1:l + 2] / q[l + 1]), "the stream-gradient correlation r")
         row = (r * nb[:l + 1] * nb[l] + e2 * sqrt(2 / pi) * r * (nb[:l + 1] * kp[l] + nb[l] * kp[:l + 1])
-               + e2 * e2 * kp[:l + 1] * kp[l] * (2 / pi) * np.arcsin(np.minimum(r, 1.0)))
+               + e2 * e2 * kp[:l + 1] * kp[l] * (2 / pi) * np.arcsin(r))
         ed[l, :l + 1] = row
         ed[:l + 1, l] = row
         sum_hat += hat[l]
         sum_cov += cov
         sum_dd += 2 * row[:l].sum() + row[l]
         msum += (nb[l] + e2 * sqrt(2 / pi) * kp[l]) * sqrt(q[l + 1])
-    return (ed.sum() - np.trace(ed)) / ((L - 1) * (hat.sum() + np.trace(ed)))
+    rho = (ed.sum() - np.trace(ed)) / ((L - 1) * (hat.sum() + np.trace(ed)))
+    if not np.isfinite(rho):
+        raise ValueError(f"rho_1 = {rho} is not finite")
+    return rho

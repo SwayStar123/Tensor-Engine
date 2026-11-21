@@ -14,6 +14,7 @@ multiplies it.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
@@ -33,8 +34,9 @@ RUN_DEPTH_COHERENCE = Stated(
     "factor, over the trained embedding norm, depth-free, read at the tuned factor (the factor is exactly "
     "c* = s* ||E_T|| / (d~ Q_T^1/2), d~ the raw per-unit-factor write RMS). rho_T is that ratio, not a mean pair cosine and not a per-step "
     "coherence; it depends on T and is never reused along the duration axis. Along depth rho_T(L) = rho_0 (L / L0)^-g, "
-    "with (rho_0, g) asserted and assumed equal on the base run (L0 its depth); for g >= 0 the sum's asymptotic "
-    "exponent is max(1/2, 1 - g/2), and a g < 0 (rho rising with depth) holds only while rho_T <= 1. It replaces "
+    "with (rho_0, g) asserted and assumed equal on the base run (L0 its depth); for rho_0 > 0 and g >= 0 the sum's "
+    "asymptotic exponent is max(1/2, 1 - g/2) (1/2 at rho_0 = 0), and a g < 0 (rho rising with depth) holds only "
+    "while rho_T <= 1. It replaces "
     "`trained depth coherence` (the L >> L* limit) in the law's report. A property of the run and of the base "
     "constants (retuning them re-asserts rho_0), not of the graph: supplied, never derived.")
 
@@ -66,19 +68,22 @@ class RunCoherence:
 
     def at(self, depth: float, base_depth: int) -> float:
         """rho_T at ``depth``; ValueError past 1 (a positive drift below the base depth, a negative one above it)."""
-        rho = float(self.rho) * (depth / base_depth) ** -float(self.drift)
-        if rho > 1:
-            raise ValueError(f"rho_T({depth}) = {rho} > 1 under rho_0 = {self.rho}, g = {self.drift}")
-        return rho
+        if self.rho == 0:
+            return 0.0
+        log_rho = (math.log(self.rho.numerator) - math.log(self.rho.denominator)
+                   - float(self.drift) * math.log(depth / base_depth))     # in logs: no intermediate over- or underflow
+        if log_rho > 0:
+            raise ValueError(f"rho_T({depth}) = exp({log_rho}) > 1 under rho_0 = {self.rho}, g = {self.drift}")
+        return math.exp(log_rho)
 
 
 @dataclass(frozen=True)
 class DepthFactor:
     """One coefficient's depth factor, target over base: L^e_ind (1 + (L - 1) rho)^(e_coh - e_ind). ``ratio``: its
-    value at the asserted rho; None when rho is not asserted. ``bounds``: the rho = 0 and rho = 1 ratios
-    (L / L0)^e_ind and (L / L0)^e_coh, the range of a depth-constant rho on both runs. Both rest on
-    `DEPTH_FREE_MAKEUP`; without it the factor is undetermined. A drift g > 1 or g < 0 can leave the bounds (the two runs'
-    coherences then differ by more than the ends span)."""
+    value at the asserted rho; None when rho is not asserted. ``bounds``: the smaller and the larger of the rho = 0
+    and rho = 1 ratios (L / L0)^e_ind and (L / L0)^e_coh (sorted, not by end), the range of a depth-constant rho on
+    both runs. Both rest on `DEPTH_FREE_MAKEUP`; without it the factor is undetermined. A drift g > 1 or g < 0 can
+    leave the bounds (the two runs' coherences then differ by more than the ends span)."""
     independent: Fraction       # e_ind, the depth exponent at rho = 0
     coherent: Fraction          # e_coh, the exponent rho > 0 recovers as L -> infinity
     ratio: float | None
@@ -141,6 +146,7 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
     if min(base_depth, target_depth) < 1:
         raise ValueError(f"depths must be at least 1, not {base_depth}, {target_depth}")
     _depth_units(derivation.graph)
+    target_rho = None if coherence is None else coherence.at(target_depth, base_depth)
     ends = {how: _solution(derivation, optimizer, gauge, how)
             for how in (Coherence.ALIGNED, Coherence.INDEPENDENT) + INTERIOR}
     exponents = {how: found for how, (_, found) in ends.items()}
@@ -161,8 +167,7 @@ def depth_factors(derivation, optimizer, base_depth: int, target_depth: int, coh
         limits = tuple(float(Fraction(target_depth, base_depth)) ** float(e) for e in (e_ind, e_coh))
         factor = DepthFactor(e_ind, e_coh, None, (min(limits), max(limits)))
         if coherence is not None:
-            factor = replace(factor, ratio=factor.at(target_depth, coherence.at(target_depth, base_depth))
-                             / factor.at(base_depth, coherence.rho))
+            factor = replace(factor, ratio=factor.at(target_depth, target_rho) / factor.at(base_depth, coherence.rho))
         out[key] = factor
     own = set(map(str, derivation.issues))
     extra = tuple(dict.fromkeys(s for d, _ in ends.values() for s in d.stated

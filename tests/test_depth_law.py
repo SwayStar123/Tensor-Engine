@@ -179,6 +179,14 @@ def test_rho_is_an_exact_rational_in_the_unit_interval(rho):
         RunCoherence(rho, 0)
 
 
+def test_extreme_drifts_neither_overflow_nor_underflow():
+    """rho_T is evaluated in logs: rho_0 = 0 stays 0 at any drift, and a tiny rho_0 raised by a steep drift is exact."""
+    assert RunCoherence(Fraction(0), Fraction(-2048)).at(8, 4) == 0
+    assert RunCoherence(Fraction(1, 2 ** 2000), Fraction(-1000)).at(8, 4) == pytest.approx(2.0 ** -1000, rel=1e-12)
+    with pytest.raises(ValueError, match="> 1"):
+        RunCoherence(Fraction(1, 2), Fraction(-2048)).at(8, 4)
+
+
 def test_the_drift_is_an_exact_rational_of_either_sign():
     assert RunCoherence(Fraction(1, 2), Fraction(-1, 4)).drift == Fraction(-1, 4)
     with pytest.raises(ValueError):
