@@ -45,7 +45,10 @@ What the engine assumes (modelling choices are `Assumptions` fields; the stated 
    Backpropagation builds such changes along the weight's rows, so a weight is sized for that coherent action, not
    only for its variance at init (`Assumptions.propagation`).
 4. **Every update moves its output by Θ(1), and each of L residual blocks by Θ(1/L).** The blocks' own updates add
-   coherently over depth (`depth coherence policy`).
+   coherently over depth (`trained depth coherence`): the L ≫ L* limit. At a run's asserted horizon write coherence
+   ρ_T (the accumulated writes' Gram ratio) the factor is Q(L)^-½, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation
+   (`depth_factors`; it replaces the depth part of a transfer). It rests on a depth-free stream makeup, an unproved
+   premise; without it the factor is undetermined.
 5. **How a step's size follows the gradient belongs to the optimizer** (`calculus.py`): linear for SGD, scale-free
    for Adam, Lion and Muon.
 
@@ -208,6 +211,10 @@ Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact 
 the same std. The derived rules are the same for every law (`tests/test_init_law.py`). `init_` returns the
 assumptions the law's limits rest on (`init_law.stated`). Pass the same `init_law` to `validate.module_conformance` and
 `codegen.generate`.
+Under a unit gauge's rules (`PRESETS["unit"].gauge`) these execute unit scaling, as `GraphModel(unit=True)` does:
+unit stored entries, and multipliers carrying each use's base gain and the op constants, which need
+`apply_multipliers(..., derivation=derivation, seq_len=T)` (refused where a constant cannot move exactly into a
+multiplier). The per-group base ratios this fixes are stated (`UNIT_BASE_RATIOS`), not derived.
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
 once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` becomes
 `fc.parametrizations.weight.original`), so save and load checkpoints in the same parametrization state. A pretrained
@@ -438,7 +445,7 @@ stays the user's. Not landed yet.
 
 | | |
 |---|---|
-| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
+| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance; the batch power is derived, the lr's token power is an asserted exponent γ_D, `TrainingScale.noise_dominated(duration_exponent=...)`, undetermined without it), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
 | **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax (over attention keys or a feature dim such as a router's experts), learned score biases, attention (including SDPA grouped-query key/value broadcasting), residual and normalised streams, gains, lerp, concat / reshape, dropout, and the frontier primitives below. |
 | **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor (factored second moment, update clipping), Adam-mini (block second moments from the parameter's structure), Muon, NorMuon, AdaMuon, Shampoo, SOAP, AdEMAMix, MARS (approximate form), LAMB and LARS (weight-relative steps), plus blocking and grafting, update-RMS matching and QK-Clip. Momentum filters are taps plus geometric tails (`linear_filter.py`). `DUAL` (`dual.py`) takes steepest-descent steps in each parameter's norm read off the graph (spectral, unit-RMS columns, rows, sign): Muon for any architecture, the steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`) without per-layer choices. A tied or packed parameter takes its governing use's step rescaled into every use's ball (`max_norm`). `Sphere(...)` puts any of them on a hypersphere (`step="tangent"`: steepest descent on its tangent space, with a certified gap, for a transform whose direction is a norm ball's LMO; for a tied parameter within max(1, C) / (1 - gap) of it); `Stiefel` and `SpectralBall` hold a matrix's singular values equal to, or under, its init's. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
 | **Precision** (`formats.py`, `precision/`) | Number formats as spec constants (fp32, bf16, fp16, fp8 E4M3 / E5M2, MX block scaling) against each tensor's exponents: update stagnation, stochastic rounding against batch noise, overflow / underflow, per-group fp16 loss-scale windows, fixed-scale drift per gauge (any format; fp8 the main case), accumulation error from each primitive's declared sums. Crossing sizes are evaluated only at base values the caller supplies. |
@@ -447,7 +454,8 @@ stays the user's. Not landed yet.
 | **Input capture** (`capture.py`) | Muon's lr assumes its update captures a Θ(1) share of the input energy. `Derivation.capture` gives each Muon parameter its own-input, population, persistence and depth obligations, each derived, conditional on stated premises or undetermined, from per-primitive input-law rules and the loss's position invariances. Conditional alternatives do not change coefficients. |
 
 Defaults preserve slow-memory Adam and fixed-memory post-filter normalisers. Adam may instead be declared hybrid
-(fixed beta1, slow beta2); in weak force its lr and decay scale as `sqrt(B/D)` and epsilon as `B^-1/2`.
+(fixed beta1, slow beta2); under `TrainingScale.noise_dominated(duration_exponent=γ_D)` its lr scales as `B^1/2 D^γ_D`,
+decay as its per-step `B/D` over lr and epsilon as `B^-1/2`; γ_D = −½ is the matched horizon (D / B_simple fixed).
 
 Adding a primitive or an optimizer means writing one small rule. Nothing in the engine is specific to an
 architecture, a layer role or an optimizer. Roles such as "embedding" or "readout" are derived from the
@@ -544,7 +552,8 @@ python -m experiments.coord_check --axis depth
 
 ### Running the tests
 
-`tools/bootstrap.sh [--lean]` sets up a fresh Linux VM and ends with `BOOTSTRAP OK`; `tools/golden_diff.py` classifies a derivation-golden change.
+`tools/bootstrap.sh [--lean]` sets up a fresh Linux VM and ends with `BOOTSTRAP OK`.
+`tools/golden_diff.py` classifies a derivation-golden change.
 
 ```bash
 python -m pytest -n 4 --dist loadfile --basetemp=<dir> -m "not slow and not lean"   # fast tier: after every change
@@ -554,18 +563,36 @@ python -m pytest                                                                
 python -m pytest -m "not lean"                                                      # without the Lean toolchain
 python -m pytest -n 4 --dist loadfile --shard 2/3                                   # machine 2 of 3 (whole files)
 python -m pytest -n 4 --dist loadfile --changed-since master                        # dev loop: test / tool edits
-# refresh tests/file_times.json from a complete Linux run (the execution golden is made on Windows)
+# refresh tests/file_times.json and tests/file_memory.json from a complete Linux run
 python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
 ```
 
+An integration train runs the full suite once, on its frozen merged head, as three machines (I = 1, 2, 3), each after
+`python tools/lean_cache.py build` (warm cache):
+
+```bash
+TE_REQUIRE_LEAN=1 python -m pytest --shard I/3 -n 4 --dist loadfile --basetemp=<dir> --write-file-times \
+    --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
+python -m pytest --collect-only -q --shard I/3 > shard_I.txt
+```
+
+A shard expects only the failures in its own files. Each machine reports its raw summary line, its elapsed time and
+its `file_times.json` / `file_memory.json` rows; the train commits the merged rows and checks that the three
+`shard_I.txt` lists together are `--collect-only -q`'s, each test once. The first train's per-shard times replace the
+plan's estimate (unmeasured; the floor is the longest file or shared-build unit).
+
 The suite is CPU-bound; the rulecheck attribute corpus is built once per run in a process pool (half the cores while
 other files run, all of them otherwise) and shared by the workers through `tests/disk_cache.py`. A test that reads such
 a shared build requests its fixture (`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from
-the start, hands its readers' files out last, and `--shard` keeps them in one shard. `--dist loadfile` runs each file on
-one worker, so module fixtures are computed once per file; the files above 2 GB (`HEAVY`) share one worker and never
-overlap, and work units go out longest first by `tests/file_times.json` (seconds per file and class fast / slow / lean: a
-scope weighs the classes its selection collects). It needs pytest-xdist (in the `dev` extra).
+the start, hands its light readers' files out last, and `--shard` keeps all its readers in one shard. `--dist loadfile`
+keeps each file on one worker and schedules light files by duration for the selected test classes (fast, slow and lean).
+`--write-file-times` records these durations in `tests/file_times.json` and Linux per-file peak RSS (GiB) in
+`tests/file_memory.json`. Files above one worker's share of `--memory-budget GiB` run first on one worker, largest
+first, and other workers start as their shares fit alongside the largest remaining file. The budget counts only test
+workers, with the Linux default reserving 1.5 GiB of MemTotal for the prebuild pool and controller; elsewhere
+`--dist loadfile` requires `--memory-budget`.
+With a budget, the summary reports how many collected files have no recorded peak and are counted as light.
 Each worker's intra-op threads default to its share of the cores (`OMP_NUM_THREADS`, `tests/conftest.py`). `--basetemp`
 avoids a stale per-user temp directory. The markers only select tests; an unmarked run executes everything
 (`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more than about 10 s, `corpus` needs
@@ -577,13 +604,16 @@ configuration and skip under `reduced`. `--changed-since REF` (`tools/test_selec
 import closure holds a file changed since REF, every file for a non-Python change: a dev-loop convenience, never a
 substitute for the fast tier or suite (it cannot see state one test file leaves for another). It helps for edits to
 tests, tools and experiments; an engine edit selects nearly every file (imports inside functions tie the engine's
-modules together, and conftest reaches the corpus builder).
+modules together, and conftest reaches the corpus builder). `tools/test_select.py --train BASE` is a merge train's
+preflight before committing an incoming squash (the working tree's changes): of the test files the incoming change
+reaches, those it or the train since BASE touched (a doc or golden edit reaches every test, so then every touched one).
 
-The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
-tests run when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts instead. A clean project build takes hours; the module cache on a
-private S3 bucket (Cloudflare R2; set `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) shares
-builds module by module, and Lake itself checks each entry's input hash, so a stale entry costs a rebuild, never a
-wrong result, as long as an artifact holds what its entry says (the upload checks that, below; the cached proofs
+The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run
+when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts
+instead. A clean project build takes hours. The module cache on a private S3 bucket (Cloudflare R2; set
+`R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) shares builds module by module, and Lake
+itself checks each entry's input hash, so a stale entry costs a rebuild, never a wrong result, as long as an
+artifact holds what its entry says (the upload checks that, below; the cached proofs
 themselves are not kernel-rechecked):
 
 ```bash
@@ -591,17 +621,19 @@ python tools/lean_cache.py build [targets...]   # Mathlib cache + module fetch, 
 python tools/lean_cache.py build --no-cache     # release verification: the targets' closure elaborated locally
 python tools/lean_cache.py fetch                # only the download
 python tools/lean_cache.py gc                   # delete objects not written for 30 days
-python tools/lean_cache.py evict --input-hash H # drop entries (or `--module M`'s current object) and the artifacts no object names
+# Drop entries and artifacts that no object names.
+python tools/lean_cache.py evict --input-hash H # or use --module M for the current object
 ```
 
 `lake build -o` records, under each module's input hash, the `.ltar` already lying in `formal/.lake/build`, or packs one
 from the files there, and a consumer unpacks it unchecked. Build directories shared between checkouts (a hardlinked copy
 from `cp -al`, or `formal/.lake/build` or `formal/.lake` a symlink or junction) share their traces, which Lake rewrites
-in place: one tree's rebuild gives the other's older olean the new input hash, and the archive made from it reaches every
-machine. So the tool unlinks a linked build directory (refusing a linked `formal/.lake`; `formal/.lake/packages` may be
-linked), clears one whose traces another path links to, shares nothing from one linked during the build, and checks each
-pair new to a module object before it is published: the archive must hash to its name, hold what its trace records and
-be the files of this build directory (a pair whose stored artifact has no regular local file to check is refused).
+in place: one tree's rebuild gives the other's older olean the new input hash, and the archive made from it reaches
+every machine. So the tool unlinks a linked build directory (refusing a linked `formal/.lake`; `formal/.lake/packages`
+may be linked), clears one whose traces another path links to, shares nothing from one linked during the build, and
+checks each pair new to a module object before it is published: the archive must hash to its name, hold what its trace
+records and be the files of this build directory (a pair whose stored artifact has no regular local file to check is
+refused).
 
 `evict` drops entries and deletes artifacts; always pass `--ban` for hashes known to be bad. Without it only a pair that
 fails the check above gets a tombstone, so a self-consistent archive of an old olean, which passes it, can be published
@@ -613,9 +645,9 @@ another path evict the others' modules.
 Trust: a cached output proves no more than its uploader is trusted, i.e. anyone holding the bucket's write key. Lake
 verifies each download against its content hash (64-bit, not cryptographic: it catches corruption and truncation, not
 a forger); a stronger digest would not help, since a writer can also write the mapping that names it. Release
-verification therefore runs `build --no-cache`, which re-elaborates and kernel-checks the selected targets' closure locally
-(~70 min on 4 cores). A `leanchecker` kernel replay of the cached oleans costs more than that (~4.5 s per module), so
-it is not used.
+verification therefore runs `build --no-cache`, which re-elaborates and kernel-checks the selected targets' closure
+locally (~70 min on 4 cores). A `leanchecker` kernel replay of the cached oleans costs more than that
+(~4.5 s per module), so it is not used.
 
 Trust boundary of `lean_cache.py`: the bucket's writers (our agents) are trusted, so a forged artifact with a matching
 mapping is out of scope; machines are single-user; toolchains are elan's and immutable (any other is refused before

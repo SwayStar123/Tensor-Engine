@@ -284,6 +284,7 @@ class History(Enum):
     """The training history of a claim's non-vacuity witness (`Claim.witness`)."""
     ZERO = "zero"                           # no step: every change identically zero
     DRAW_INDEPENDENT = "draw-independent"   # nonzero, fixed in advance (a frozen or constant gradient)
+    DRAW_DEPENDENT = "draw-dependent"       # nonzero, a fixed function of the init draw (not backpropagated)
     GRADIENT = "gradient"                   # backpropagated: it depends on the init draw
 
 

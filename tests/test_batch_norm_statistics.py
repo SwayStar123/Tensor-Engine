@@ -11,16 +11,18 @@ from torch import nn
 
 from tensor_engine.errors import DerivationError
 from tensor_engine import ADAM, TrainingScale, derive_for, parameterize
-from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS
+from tensor_engine.assumptions import BATCH_COUPLED_STATISTICS, LOSS_INVARIANT_PARAMETER, NORM_EPS_DOMINANCE
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
-from tensor_engine.graph import Reduction
+from tensor_engine.graph import Graph, Reduction
+from tensor_engine.model_zoo import torch_models
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import Primitive
+from tensor_engine.primitives.base import POSITION, Primitive
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import norm
 from tensor_engine.torch_optim import DEFAULT_BETAS
+from tests.cached import cache
 from tests.slope_null import Mean, lowered, predicted, shifted, slopes
 
 
@@ -55,6 +57,18 @@ class CNN(nn.Module):
         return self.fc(torch.relu(self.bn2(self.mid(torch.relu(self.bn(self.conv(x)))))).mean((2, 3)))
 
 
+class Biased(nn.Module):
+    """A conv with a bias, then ``between`` (a module or None), a norm and a pooled readout."""
+    def __init__(self, width, norm=nn.BatchNorm2d, between=None):
+        super().__init__()
+        self.conv1, self.between, self.bn = nn.Conv2d(3, width, 3, padding=1), between, norm(width)
+        self.fc = nn.Linear(width, 10)
+
+    def forward(self, x):
+        x = self.conv1(x)
+        return self.fc(F.relu(self.bn(x if self.between is None else self.between(x))).mean((2, 3)))
+
+
 def _rows(batch):
     return lambda model: (torch.randn(batch, 16, generator=torch.Generator().manual_seed(0)),)
 
@@ -79,17 +93,22 @@ def _derived(build, example, layout, widths=(16, 32)):
     return traced, derive_for(traced.graph, ADAM)
 
 
+@cache
+def _case_derivation(case):
+    return _derived(*CASES[case][:3])
+
+
 @pytest.mark.parametrize("case", CASES)
 def test_coupling_is_stated_exactly_for_statistics_over_the_batch(case):
     """The statement is in `Derivation.stated`, on a batch-statistics norm's gains and on every batch rule exactly when
     a norm's statistic sums over the batch: BatchNorm in training, an l2 norm over the batch; not eval BatchNorm (a
     loaded affine map), LayerNorm or GroupNorm (statistics within one example)."""
-    build, example, layout, coupled = CASES[case]
-    traced, d = _derived(build, example, layout)
+    coupled = CASES[case][3]
+    traced, d = _case_derivation(case)
     assert (BATCH_COUPLED_STATISTICS in d.stated) is coupled
     gains = [op.param.name for op in traced.graph.ops if op.kind == "norm" and op.param is not None]
     assert all((BATCH_COUPLED_STATISTICS in d.param_stated[name]) is coupled for name in gains)
-    rules = parameterize(d, ADAM, training=TrainingScale.weak_force())
+    rules = parameterize(d, ADAM, training=TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)))
     assert rules and all((BATCH_COUPLED_STATISTICS in rule.assumes) is coupled for rule in rules.values())
     without = {name for name, rule in parameterize(d, ADAM).items() if BATCH_COUPLED_STATISTICS in rule.assumes}
     assert without == (set(gains) if coupled else set())       # without batch rules: the gains its rules read
@@ -99,7 +118,7 @@ def test_coupling_is_stated_exactly_for_statistics_over_the_batch(case):
 def test_coupling_is_stated_by_the_base_primitive_from_any_batch_reduction(case):
     """The base `Primitive.stated`, which every primitive inherits, states the coupling for an op exactly when one of
     its attributes is a `Reduction` over the batch, whatever the op's kind."""
-    traced, _ = _derived(*CASES[case][:3])
+    traced, _ = _case_derivation(case)
     for op in traced.graph.ops:
         coupled = any(isinstance(v, Reduction) and v.couples_examples for v in op.attrs.values())
         assert (BATCH_COUPLED_STATISTICS in Primitive.stated(of(op), op)) is coupled, op.output.name
@@ -110,7 +129,7 @@ def test_coupling_is_stated_by_the_base_primitive_from_any_batch_reduction(case)
 def test_constants_reading_a_batch_statistic_refuse():
     """The init moment prediction and the first-step constants read a norm's statistic as one over its trailing
     features: over the batch they refuse."""
-    traced, d = _derived(*CASES["batch_norm_1d"][:3])
+    traced, d = _case_derivation("batch_norm_1d")
     rules = parameterize(d, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     model = GraphModel(traced.graph, d, rules, Shape(base, traced.ratios({"width": 32}), {}), {}).double()
@@ -132,8 +151,8 @@ def test_single_group_norm_executes_as_group_norm():
 @pytest.mark.parametrize("case", ["batch_norm_1d", "batch_norm_eval"])
 def test_measurement_holds_the_traced_mode(case):
     """A module whose mode selects its traced function keeps that mode whatever mode the measurement sets."""
-    build, example, layout, coupled = CASES[case]
-    traced, _ = _derived(build, example, layout)
+    build, _, _, coupled = CASES[case]
+    traced, _ = _case_derivation(case)
     for mode in (True, False):
         model = build(16).train(mode)
         traced.hold_modes(model)
@@ -244,3 +263,55 @@ def test_a_wrong_lr_exponent_is_detected(case, base):
     wrong = predicted(d, shifted(d, "mid.weight", WRONG))["delta", "mid.weight"]
     mean = Mean.of(values)
     assert mean.rejects(engine, at=wrong) and abs(mean.value - wrong) < abs(mean.value - engine), (mean, wrong)
+
+
+# name -> (build, input shape, layout, the biases, whether the norm's centring cancels them)
+CENTRED = {
+    "batch_norm": (torch_models.CNN, (3, 8, 8), "BCHW", ("conv1", "conv2"), True),
+    "unpadded_conv_between": (lambda w: Biased(w, between=nn.Conv2d(w, w, 1, bias=False)), (3, 8, 8), "BCHW",
+                              ("conv1",), True),
+    "reflect_padded_conv_between": (
+        lambda w: Biased(w, between=nn.Conv2d(w, w, 3, padding=1, padding_mode="reflect", bias=False)), (3, 8, 8),
+        "BCHW", ("conv1",), True),
+    "padded_conv_between": (lambda w: Biased(w, between=nn.Conv2d(w, w, 3, padding=1, bias=False)), (3, 8, 8),
+                            "BCHW", ("conv1",), False),
+    "group_norm": (lambda w: Biased(w, norm=lambda c: nn.GroupNorm(2, c)), (3, 8, 8), "BCHW", ("conv1",), False)}
+
+
+@pytest.mark.parametrize("case", CENTRED)
+def test_a_shift_a_per_feature_centring_cancels_gets_no_coefficients(case):
+    """Blind test P157 (cnn): a conv bias into training-mode BatchNorm, directly or through a map keeping a shift the
+    same at every position (an unpadded or reflect-padded conv), is removed by the norm's one mean per channel: its
+    gradient is structurally zero, its executed fp64 gradient is rounding residue, and the engine gives it no lr, eps or decay, stating
+    why (not the norm's eps premise: centring is exact). The controls keep their coefficients: a zero-padded conv
+    drops taps at the border, a GroupNorm mean spans several channels."""
+    build, shape, layout, biases, cancelled = CENTRED[case]
+    traced = trace(build, lambda m: (torch.randn(2, *shape),), (32, 64), {"x": layout})
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    model = build(32).double()
+    inputs = torch.randn(4, *shape, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    model(inputs).square().sum().backward()
+    for name in biases:
+        rule, module = rules[f"{name}.bias"], getattr(model, name)
+        residue = module.bias.grad.abs().max() / module.weight.grad.abs().max()
+        if cancelled:
+            assert (rule.lr, rule.eps, rule.weight_decay) == (None, None, None)
+            assert LOSS_INVARIANT_PARAMETER in rule.assumes and NORM_EPS_DOMINANCE not in rule.assumes
+            assert residue < 1e-12, (name, residue)
+        else:
+            assert None not in (rule.lr, rule.eps, rule.weight_decay) and residue > 1e-3, (name, rule, residue)
+
+
+
+def test_a_regroup_onto_positions_stops_a_position_shift():
+    """`Reshape.invariance` passes a shift the same at every position through a feature regroup, not through one
+    laying features out over positions (the shift then varies over them, and a BatchNorm after it keeps it)."""
+    g = Graph()
+    width = g.dim("width", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W")
+    h.layout = ("batch", width)
+    plain, spatial = g.reshape(h, h.dims, "plain"), g.reshape(h, h.dims, "spatial")
+    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
+    shift = frozenset({POSITION})
+    assert POSITION in of(plain.producer).invariance(plain.producer, shift, [frozenset()])[0]
+    assert POSITION not in of(spatial.producer).invariance(spatial.producer, shift, [frozenset()])[0]

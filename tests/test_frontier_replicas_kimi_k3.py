@@ -18,32 +18,26 @@ def _grown(d):
 
 
 @pytest.mark.full_replica
+@shared.reading("kimi_k3_residual", "adam")
 def test_k3_norms_on_vanishing_inputs_carry_the_eps_crossover():
-    """K3's vanishing norm inputs carry an eps crossover along every dominant-epsilon axis."""
+    """K3's vanishing norm inputs carry an eps crossover along every dominant-epsilon axis. The KDA layers' head-wise
+    norms read per-head stacks of n^-1/2 init (`grouped.PROPAGATION_FAN_OUT`): O(1), no crossover."""
     d, _ = rules("kimi_k3_residual", "adam", "full")
     notes = sorted(d.eps_crossovers())
-    expected = sorted([
-        ("blocks.0.layers.3.mixer.kv_norm.weight", "width"), ("rms_norm", "width"), ("rms_norm_1", "width"),
-        ("rms_norm_2", "width"), *((f"normalize{s}", "width") for s in ("", "_1", "_2", "_3", "_4", "_5")),
-        *((f"blocks.0.layers.{k}.moe.norm.weight", "granularity") for k in range(4))])
+    expected = sorted([("blocks.0.layers.3.mixer.kv_norm.weight", "width"),
+                       *((f"blocks.0.layers.{k}.moe.norm.weight", "granularity") for k in range(4))])
     assert d.unresolved == _grown(d) and notes == expected
 
 
 @pytest.mark.slow
+@shared.reading("kimi_k3_residual", "adam")
 def test_k3_norms_on_vanishing_inputs_carry_the_eps_crossover_per_layer(replica_tier):
-    """The same crossovers generated from the replica's layers: each KDA layer's head-wise RMSNorm and L2-normalised q / k
-    and the MLA layer's KV norm along width, each LatentMoE's norm along granularity (functional ops numbered in
-    order)."""
+    """The same crossovers generated from the replica's layers: the MLA layer's KV norm along width, each LatentMoE's
+    norm along granularity."""
     d, _ = rules("kimi_k3_residual", "adam", replica_tier)
     rep = registry(replica_tier)["kimi_k3_residual"]
     layers = len(rep.build(**rep.defaults).blocks[0].layers)
-    kda = layers - 1
-
-    def numbered(op, count):
-        return [op + (f"_{i}" if i else "") for i in range(count)]
-
     notes = sorted(d.eps_crossovers())
-    expected = sorted([(f"blocks.0.layers.{kda}.mixer.kv_norm.weight", "width"),
-                       *((op, "width") for op in numbered("rms_norm", kda) + numbered("normalize", 2 * kda)),
+    expected = sorted([(f"blocks.0.layers.{layers - 1}.mixer.kv_norm.weight", "width"),
                        *((f"blocks.0.layers.{k}.moe.norm.weight", "granularity") for k in range(layers))])
     assert d.unresolved == _grown(d) and notes == expected

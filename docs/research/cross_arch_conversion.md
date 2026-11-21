@@ -143,9 +143,9 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   at two-sided $0.27\%$ per term (the ratio's coverage approximate, by the delta method), the $2V$ value's particle
   bias from $V/2,V,2V$ on the same replicas: with $d_0,d_1$ the two changes, $c_1/V+c_2/V^2$ solved gives
   $d_1-(d_0-2d_1)/3$, plus $|d_0-2d_1|/6$ for the next order (at most the $c_2$ term at $2V$, stated:
-  `KAPPA_PARTICLE_BIAS`), each with its paired $t$-quantile SE. A readout Gram read as a particle average carries
-  $1+K/N$ (P77b's Wishart law $\mathbb E[GJG]=(1+1/N)J+\mathrm{tr}(J)I/N$; two widths alone are not a bound,
-  P79), so $K/N<\tfrac12$ at $V/2$ is required; the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
+  `KAPPA_PARTICLE_BIAS`), each with its paired $t$-quantile SE. The readout is integrated in its width limit (P115:
+  reduced class space, $b$ from two particle halves), so no readout Gram is a particle average and no $K/N$ bias
+  arises; the ratio's $O(1/R)$ delta-method bias $|(4\beta_{h/2}-\beta_h)/3|$,
   $\beta_h=(\kappa_h\widehat{\mathrm{Var}}\,a-\widehat{\mathrm{Cov}}(a,b))/(\bar a^2R)$ estimated from the replicas
   (its own noise uncovered), and
   $\tfrac13|\kappa_{h/2}-\kappa_h|$ (the $h^2$ term $T$ removed) bounded by its paired $t$-quantile SE, times
@@ -154,6 +154,10 @@ $a=\langle-\nabla_fL,\Delta f\rangle$ and $b=\Delta f^\top H_f\Delta f+\langle\n
   $|T|\ge|k_1h^2|(\tfrac14-\tfrac q3)$
   and Richardson leaves at most $|k_1h^2|\,q/3$; refused at $\rho^2\ge3/7$. No Chebyshev step: coverage is per term,
   not joint. Not bounded: what no replica sampled. The limit's $r^{-1/2}$ gap to finite width is not an MC error.
+  The readout's rows outside the step residuals' span add $b_\perp=\frac{K-1-D}{2K}v\,\partial_c^2\|z\|^2$ ($z$ the
+  readout's input, $v$ its entry variance, $D$ the step's distinct targets) at the model's own $n$, $K$: exactly 0
+  behind an ε-free norm of uniform fixed gain, $(K-1-D)vn\eta^2/K$ for that norm's gain under sign, where it
+  dominates κ at $K\gtrsim n$ (`KAPPA_LIMIT_READOUT`, `_perp`).
 - *Theorem S's premise.* $\kappa_g/\kappa_h$ at init gives $c^*_{B,h}/c^*_{A,g}$ (with $e_h,\rho_h$) only under (Q)'s
   additive block risk (Proposition 1), a matched pair whose risks differ by a rate rescale alone (same $\mu,\nu$
   shapes, $\alpha$, $b$, $T$), and that rescale persisting: each group keeps its init alignment and preconditioner

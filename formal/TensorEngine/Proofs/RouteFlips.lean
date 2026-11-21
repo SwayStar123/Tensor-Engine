@@ -7,11 +7,30 @@ import TensorEngine.Proofs.RouteFlips.FlipRms
 
 namespace TensorEngine
 
+open scoped BigOperators
+
 theorem route_change_split_identity_holds : route_change_split_identity :=
   ⟨RouteFlips.change_eq_smooth_add_flip, RouteFlips.smooth_part_le, RouteFlips.flip_part_le,
     RouteFlips.flip_part_le_diam, RouteFlips.boundary_jump, RouteFlips.boundary_weight_bounds,
     RouteFlips.single_swap, RouteFlips.single_swap_top1, RouteFlips.route_exp_eq_routed,
     RouteFlips.routeSel_exp_topK, RouteFlips.route_exp_change_split⟩
+
+theorem convex_combination_diameter_identity_holds : convex_combination_diameter_identity := by
+  intro E V _ _ p q F D hp hq hp1 hq1 hD
+  cases E with
+  | zero => simp at hp1
+  | succ E =>
+    have hD₀ : 0 ≤ D := (norm_nonneg _).trans (hD 0 0)
+    have hl1 : (∑ i, |p i - q i|) ≤ 2 := calc
+      _ ≤ ∑ i, (p i + q i) := Finset.sum_le_sum fun i _ =>
+        abs_le.mpr ⟨by linarith [hp i], by linarith [hq i]⟩
+      _ = 2 := by norm_num [Finset.sum_add_distrib, hp1, hq1]
+    rw [← Finset.sum_sub_distrib]
+    simp_rw [← sub_smul]
+    calc
+      _ ≤ D / 2 * ∑ i, |p i - q i| := RouteFlips.norm_sum_sub_le p q hp1 hq1 F D hD
+      _ ≤ D / 2 * 2 := mul_le_mul_of_nonneg_left hl1 (div_nonneg hD₀ (by norm_num))
+      _ = D := by ring
 
 theorem route_flip_rms_identity_holds : route_flip_rms_identity :=
   ⟨RouteFlips.flip_rms_bounds, RouteFlips.flip_moment_le, RouteFlips.flip_part_sq_bounds,

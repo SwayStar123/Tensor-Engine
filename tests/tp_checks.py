@@ -11,9 +11,10 @@ or from the seeds' own scatter where entries share draws and fluctuate together 
 """
 from __future__ import annotations
 
+import gc
 import math
 import statistics
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 import torch
@@ -179,54 +180,60 @@ class Comparison:
 def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *, ratios=(8, 32), inputs=None,
                     base_depth=None, other=None, lr: float = 0.02, virtual: int = 32, sample: int = 256,
                     limit_seeds: int = 2, finite_seeds: int = 3, eps: float | None = None, derivation=None,
-                    gradients: bool = False, **limit_kwargs) -> Comparison:
+                    gradients: bool = False, gradient_row: tuple[int, tuple[str, int]] | None = None,
+                    **limit_kwargs) -> Comparison:
     """Train ``graph`` under the engine's rules for ``optimizer`` in the limit (``limit_seeds`` samples of
     ``virtual`` particles per base unit) and at the widths ``ratios`` (``finite_seeds`` each); ``other``: ratios of the
     other axes (depth, ...) in both. ``eps``: Adam's base damping in both (default none: with the engine's eps an
     exponent where eps dominates the gradient makes the limit asymptotic only beyond any width a finite run reaches).
     ``gradients``: also compare each tensor's loss gradient (rows named ``"grad <tensor>"``). A value or gradient some
-    limit seed refuses (`Trace.refused`) is not compared; every seed's statements and refusals are kept."""
+    limit seed refuses (`Trace.refused`) is not compared; every seed's statements and refusals are kept. Finite traces
+    are reduced to per-row mean squares one seed at a time. ``gradient_row=(step, (tensor, layer))`` takes precedence
+    over ``gradients`` and compares only the specified gradient, omitting all value rows. Limit traces in this mode
+    discard other recorded rows before the next seed."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=("depth",))
     rules = parameterize(d, optimizer)
-    traces = [LimitModel(graph, d, rules, optimizer, base, base_depth, other, base_lr=lr, virtual=virtual,
-                         sample=sample, seed=s, base_eps=eps, **limit_kwargs).train(tokens, targets, steps, inputs)
-              for s in range(limit_seeds)]
+    traces = []
+    for seed in range(limit_seeds):
+        trace = LimitModel(graph, d, rules, optimizer, base, base_depth, other, base_lr=lr, virtual=virtual,
+                           sample=sample, seed=seed, base_eps=eps, **limit_kwargs).train(tokens, targets, steps, inputs)
+        if gradient_row is not None:
+            step, key = gradient_row
+            grads = [{key: row[key]} if t == step and key in row else {} for t, row in enumerate(trace.grads)]
+            trace = replace(trace, grads=grads, values=[], masks=[], updates=[], fluctuations={},
+                            zdot_raw_moment_standard_errors={})
+            gc.collect()  # release cyclic model and tape objects before the next run
+        traces.append(trace)
     out = Comparison(stated=list(dict.fromkeys(s for tr in traces for s in tr.stated)),
                      refusals=list(dict.fromkeys(i for tr in traces for i in tr.refusals)), ratios=tuple(ratios),
                      seeds=(limit_seeds, finite_seeds))
     refused = {(what, t, key) for tr in traces for what, t, key in tr.refused}      # undetermined: not compared
     for r in ratios:
-        fins = [finite.finite_trace(graph, d, rules, optimizer, base, {"width": float(r), **(other or {})}, tokens,
-                                    targets, steps, base_depth=base_depth, base_lr=lr, base_eps=eps, seed=s,
-                                    inputs=inputs)
-                for s in range(finite_seeds)]
-        for t in range(steps + 1):
-            for key in fins[0]["values"][t]:
-                if key not in traces[0].values[t] or ("value", t, key) in refused:
-                    continue
-                series = [tr.values[t][key] for tr in traces]
-                masks = [tr.masks[t].get(key) for tr in traces]
-                lims = [visible_rms(series_at(s, r), m) if not s.is_zero else (0.0, 0) for s, m in zip(series, masks)]
-                row = out.rows.setdefault((t, key), {"lim": {}, "fin": {}, "ok": {}})
-                squares = ([rms ** 2 for rms, _ in lims], [visible_rms(f["values"][t][key])[0] ** 2 for f in fins])
-                row.setdefault("squares", {})[r] = squares
-                row["lim"][r], row["fin"][r] = (math.sqrt(statistics.fmean(v)) for v in squares)
-                row["n"] = lims[0][1]
-                row["ok"][r] = all(converged(s, r) for s in series if not s.is_zero) and any(
-                    not s.is_zero for s in series)
-        for t in range(steps if gradients else 0):
-            for key in fins[0]["grads"][t]:
-                if key not in traces[0].grads[t] or ("grad", t, key) in refused:
-                    continue
-                series = [tr.grads[t][key] for tr in traces]
-                lims = [visible_rms(series_at(s, r)) if not s.is_zero else (0.0, 0) for s in series]
-                row = out.rows.setdefault((t, (f"grad {key[0]}", key[1])), {"lim": {}, "fin": {}, "ok": {}})
-                squares = ([rms ** 2 for rms, _ in lims], [visible_rms(f["grads"][t][key])[0] ** 2 for f in fins])
-                row.setdefault("squares", {})[r] = squares
-                row["lim"][r], row["fin"][r] = (math.sqrt(statistics.fmean(v)) for v in squares)
-                row["n"] = lims[0][1]
-                row["ok"][r] = all(converged(s, r) for s in series if not s.is_zero) and any(
-                    not s.is_zero for s in series)
+        finite_squares = {}
+        for seed in range(finite_seeds):
+            fin = finite.finite_trace(graph, d, rules, optimizer, base, {"width": float(r), **(other or {})}, tokens,
+                                      targets, steps, base_depth=base_depth, base_lr=lr, base_eps=eps, seed=seed,
+                                      inputs=inputs)
+            if seed == 0:
+                row_sources = (("value", steps + 1 if gradient_row is None else 0, traces[0].values),
+                               ("grad", steps if gradients or gradient_row is not None else 0, traces[0].grads))
+                finite_squares = {(what, t, key): [] for what, count, limit_rows in row_sources for t in range(count)
+                                  for key in fin[what + "s"][t]
+                                  if key in limit_rows[t] and (what, t, key) not in refused}
+            for (what, t, key), squares in finite_squares.items():
+                squares.append(visible_rms(fin[what + "s"][t][key])[0] ** 2)
+            del fin
+        for (what, t, key), measured in finite_squares.items():
+            series = [getattr(tr, what + "s")[t][key] for tr in traces]
+            masks = [tr.masks[t].get(key) for tr in traces] if what == "value" else [None] * limit_seeds
+            lims = [visible_rms(series_at(s, r), m) if not s.is_zero else (0.0, 0) for s, m in zip(series, masks)]
+            row_key = key if what == "value" else (f"grad {key[0]}", key[1])
+            row = out.rows.setdefault((t, row_key), {"lim": {}, "fin": {}, "ok": {}})
+            squares = ([rms ** 2 for rms, _ in lims], measured)
+            row.setdefault("squares", {})[r] = squares
+            row["lim"][r], row["fin"][r] = (math.sqrt(statistics.fmean(v)) for v in squares)
+            row["n"] = lims[0][1]
+            row["ok"][r] = all(converged(s, r) for s in series if not s.is_zero) and any(not s.is_zero for s in series)
     return out
 
 

@@ -16,7 +16,9 @@ import pytest
 
 from tensor_engine import Assumptions
 from tests import propagation_cases as P
-from tests.propagation_prereg_shared import CASE_KEYS, DATA, DERIVED, MOE_ISSUES, OLD, ROUTE_UNSPLIT_ISSUE, Issue
+from tests.propagation_prereg_shared import (CASE_KEYS, DATA, DERIVED, GROWN_MAP_ISSUE, HELD_INIT_ISSUE, MOE_ISSUES, OLD,
+                                             Issue)
+
 # Every leaf changed by the derived reading, grouped by the rule that explains it.
 STOP_GRADIENT = ("a stop-gradient input prevents transpose feedback, so the independent fan-in contraction changes "
                  "the use and parameter sigma from n^-1 to n^-1/2")
@@ -32,45 +34,19 @@ COLLAPSE = ("the collapse gate reads the source-centered stream deviation, which
 EXPERT_PARAM = ("routed_linear changes the expert intermediate width from n to n/granularity: LINEAR_INIT_FORWARD "
                 "adds granularity^-1/2 to gate/up sigma and granularity^1/2 to down sigma; the optimizer transform "
                 "then derives mu")
-EXPERT_USE_REASONS = {
-    "fan_in": "routed_linear records the unchanged input width n for the new expert use",
-    "fan_out": "routed_linear resolves the expert output width as n/granularity",
-    "input": "routed_linear records the tensor supplying the new expert use",
-    "input_delta": "the propagation fixed point gives the expert input change exponent 1",
-    "output_delta": "the routed-linear delta rule gives the expert output change exponent 1",
-    "param": "routed_linear associates the new use with its expert parameter",
-    "sigma": "LINEAR_INIT_FORWARD uses fan_out=n/granularity, adding granularity^-1/2 to sigma",
-    "grad": ("the routed-linear backward rule combines expert exposure experts^-1/2 with fan_out=n/granularity; "
-             "the derived transpose share contributes granularity^-1/2 only to the independent term"),
-    "mu": ("the optimizer transform applies to the routed-linear maximal-update bound: Adam keeps n^-1, while "
-           "Muon follows sigma and gains granularity^-1/2"),
-}
-NARROW_INPUT = ("the expert narrows along granularity but the built share of its input's change along granularity is "
-                "read per axis (g^-1/2 under Adam, g^-1/4 under Muon; findings 2026-10-14), so the input matrix's init "
-                "factor is 1 under Adam (the old default's init) and granularity^-1/4 under Muon, not granularity^-1/2")
+EXPERT_STEP = ("an expert's change is read on the stacked rows its gradient reaches (k x n/granularity = n, "
+               "`grouped.PROPAGATION_FAN_OUT`): no contraction, so its init is n^-1/2; Muon's step reads the member's "
+               "n x n/granularity fans, granularity^-1/2 n^-1/2")
+HEAD_STACK = ("a per-head stack's change is read on its stacked rows (heads x head_dim = n, "
+              "`grouped.PROPAGATION_FAN_OUT`): no contraction, so LINEAR_INIT_FORWARD's n^-1/2 and no use row")
 ROUTER_VANISHES = ("under orthogonalised updates the router's joint rule is not returned (the residual streams do not "
                    "settle; findings 2026-10-12): it keeps its per-axis product, at which its output change vanishes "
                    "where width and the experts grow together, a degenerate read the derivation reports")
 ROUTER_ISSUE = ("degenerate: act {} reads its input {} below its own O(1) scale on the ray experts=1, width=1: the read "
                 "(trained: init scale or change) max(experts^(-1/2) granularity^(-1/2), n^(-1/2)) vanishes there")
-ROW_BLOCKS = ("a fused mixer's one Muon step over its slices of unequal gradients has no derived share (task 68, "
-              "`parts`): stated, its coefficients unchanged")
-# the mixing slice's gradient is L^-1 (MIXING_LOGIT), as the write's: one smaller slice
-ROW_BLOCK_ISSUE = ("coefficients not derived: {}.fn.weight's one muon step over slices of unequal gradients (getitem_{} "
-                   "L^-2, getitem_{} L^-1, getitem_{} L^-1): getitem_{} moves by its rule times L^-1 to 1: the rule where "
-                   "fixed-K Newton-Schulz saturates every slice (unit rows), the ratio once a slice falls below its band "
-                   "(not derived)")
-# why the routed experts' inputs are read as the whole change built under Adam, by the uses read so on each replica
-COARSENED = ("these uses' built sweeps outgrow the scale cap at the full ratio budget (33-39 monomials) and fit it "
-             "only with every ratio read within 1 monomial (`provenance._coarsened`, an upper bound, `RATIO_READ`), "
-             "nothing pinned; the expert inputs' init gains granularity^-1/2 (LINEAR_INIT_FORWARD), as master's capped "
-             "reading gave; the indexers keep their None share")
-SHARES_COARSENED = {
-    "deepseek_v41": f"{COARSENED} (the routers, expert inputs, enc_collapse and both KV projections)",
-    "deepseek_v4": f"{COARSENED} (the routers and expert inputs)",
-}
-
-
+ROUTER_SELECTED = ("a polar router step reads its selected rows (claims.SELECTED_RMS, `POLAR_ROUTER_ROWS`, #336): its mu "
+                   "gains experts^-1/2")
+MUON_HELD = "the routers' crossed inits are held as under Adam (the coupled evaluation fails, #348)"
 # the experts' sign updates outgrow their tested gain (`solve._grown_operator_issues`, task 114a), and the coupled
 # derivation fails its evaluation, so the routers' crossed inits are held (`Checked.HELD`); master's capped-share issues
 # are gone (the uses are read coarsened, and stated)
@@ -84,15 +60,15 @@ GROWN_AND_HELD = ("the experts' grown maps uncertified and the routers' crossed 
 KIMI_GROWN_AND_HELD = ("DeepSeek's two kinds (`GROWN_AND_HELD`) on K3's routed experts and routers: #190 refutes the "
                        "w_in / w_gate sign updates' tested gain; from ed320f8b (Task 110) the coupled rules' evaluation "
                        "does not settle (the stream's gradients grow every sweep), so the routers' crossed inits are held")
-KIMI_UNSPLIT_AND_HELD = ("from ed320f8b (Task 110) each route refuses its scores' upstream parameters, whose Muon "
-                         "(polar, flat) update has no coherent / own split (`route._unsplit`), and the routers' crossed "
-                         "inits are held as under Adam")
 
 ROUTER_FAN_OUT = "routed_linear expands the router fan_out from experts to experts*granularity"
 ROUTER_GRAD = ("the router backward contraction averages the granularity routes, adding granularity^-1 to its "
                "L^-1 experts^-1/2 gradient")
-EARLIEST_ENTRIES = ("a depth stack's writers are read at its earliest entries' gradient (DepthStack.earliest_gradient), "
-                    "so a block parameter's training gradient loses the typical entry's L^-1")
+DEPTH_STACK = ("a depth stack is a residual stream read over n (Block AttnRes takes its pre-norm twin's depth rule, #350): "
+               "its block writers take the stream's L^-1, and the norms after its reads read L^-1, degenerate on depth=1 "
+               "(todo O7b)")
+DEPTH_NORM_ISSUE = ("degenerate: norm {} reads its input {} below its own O(1) scale on the ray depth=1: the read "
+                    "(trained: init scale or change) L^-1 vanishes there")
 
 
 def _leaf_paths(old, new, path=()):
@@ -110,37 +86,26 @@ def _record(changes, prefix, names, old, new, reason):
         changes[prefix + (name,)] = (old, new, reason)
 
 
-def _router_changes(changes, ops, routers, optimizer, depth="L^-1 "):
-    """``ops``: the activations reading the routers, in issue order; ``depth``: the block gradients' depth factor."""
-    reason = ROUTER_GRAD if depth else f"{ROUTER_GRAD}; {EARLIEST_ENTRIES}"
+def _router_changes(changes, ops, routers, optimizer):
+    """``ops``: the activations reading the routers, in issue order."""
     for router in routers:
         changes[("uses", router, "fan_out")] = ("experts", "experts granularity", ROUTER_FAN_OUT)
-        changes[("uses", router, "grad")] = ("L^-1 experts^(-1/2)", f"{depth}experts^(-1/2) granularity^-1", reason)
+        changes[("uses", router, "grad")] = ("L^-1 experts^(-1/2)", "L^-1 experts^(-1/2) granularity^-1", ROUTER_GRAD)
         if optimizer == "muon":
+            changes[("params", router)] = (["n^-1", "n^-1"], ["n^-1", "experts^(-1/2) n^-1"], ROUTER_SELECTED)
+            changes[("uses", router, "mu")] = ("n^-1", "experts^(-1/2) n^-1", ROUTER_SELECTED)
             changes[("uses", router, "output_delta")] = ("1", "max(experts^(-1/2) granularity^(-1/2), n^(-1/2))",
                                                          ROUTER_VANISHES)
     if optimizer == "muon":
         changes[("issues",)] = ([], [ROUTER_ISSUE.format(op, router) for op, router in zip(ops, routers)], ROUTER_VANISHES)
 
 
-def _expert_use_leaves(changes, names, optimizer, depth="L^-1 "):
-    values = {
-        "fan_in": (None, "n"),
-        "fan_out": (None, "granularity^-1 n"),
-        "input_delta": (None, "1"),
-        "output_delta": (None, "1"),
-        "sigma": (None, "granularity^(-1/2) n^(-1/2)"),
-        "grad": (None, (f"min({depth}experts^(-1/2) granularity^(-1/2) n^(-1/2), "
-                         f"{depth}experts^(-1/2) n^-1)" if optimizer == "adam"
-                        else f"{depth}experts^(-1/2) n^-1")),
-        "mu": (None, "n^-1" if optimizer == "adam" else "granularity^(-1/2) n^(-1/2)"),
-    }
+def _no_longer_contractions(changes, key, names, reason):
+    """Every pre-registered leaf of the uses ``names``, gone: they are no contractions."""
+    old = OLD[key]["readings"]["spectral"]["engine"]["uses"]
     for name in names:
-        local = {**values, "input": (None, None), "param": (None, name)}
-        for field, (old, new) in local.items():
-            reason = EXPERT_USE_REASONS[field]
-            changes[("uses", name, field)] = (old, new, reason if depth or field != "grad"
-                                              else f"{reason}; {EARLIEST_ENTRIES}")
+        for field, value in old[name].items():
+            changes[("uses", name, field)] = (value, None, reason)
 
 
 def _deepseek_changes(version, optimizer):
@@ -156,7 +121,6 @@ def _deepseek_changes(version, optimizer):
         hcs = [f"{stage}.0.{layer}.hc" for stage in ("dec", "enc") for layer in ("attn", "moe")]
         experts = [f"{stage}.0.moe.body" for stage in ("enc", "dec")]       # graph order: the issues' order
         collapses = ["collapse.fn.weight", "enc_collapse.fn.weight"]
-    capped = SHARES_COARSENED[version] if optimizer == "adam" else None
     _record(changes, ("params",), indexers, ["n^-1", "n^-1"], ["n^(-1/2)", "n^-1"], INDEXER)
     for name in indexers:
         changes[("uses", name, "sigma")] = ("n^-1", "n^(-1/2)", INDEXER)
@@ -169,81 +133,70 @@ def _deepseek_changes(version, optimizer):
     for body in experts:
         params = [f"{body}.w_{part}" for part in ("gate", "up", "down")]
         prefix = "L^-1 "
-        narrow_old = ["n^(-1/2)", "n^-1" if optimizer == "adam" else "n^(-1/2)"]
         if optimizer == "muon":
-            for name in params[:2]:
-                changes[("params", name)] = (narrow_old, ["granularity^(-1/4) n^(-1/2)", "granularity^(-1/2) n^(-1/2)"],
-                                             NARROW_INPUT)
-        if capped:
-            _record(changes, ("params",), params[:2], narrow_old, ["granularity^(-1/2) n^(-1/2)", "n^-1"], capped)
+            _record(changes, ("params",), params[:2], ["n^(-1/2)", "n^(-1/2)"],
+                    ["n^(-1/2)", "granularity^(-1/2) n^(-1/2)"], EXPERT_STEP)
         down_old = [prefix + "n^(-1/2)", prefix + ("n^-1" if optimizer == "adam" else "n^(-1/2)")]
         down_new = [prefix + "granularity^(1/2) n^(-1/2)",
                     ("min(L^-1 granularity^(1/2) n^(-1/2), L^-1 granularity n^-1)" if optimizer == "adam"
                      else prefix + "granularity^(1/2) n^(-1/2)")]
         changes[("params", params[2])] = (down_old, down_new, EXPERT_PARAM)
-        names = [f"{body}.w_gate", f"{body}.w_up"]
-        _expert_use_leaves(changes, names, optimizer)
-        for name in names:
-            changes[("uses", name, "sigma")] = ((None, "granularity^(-1/2) n^(-1/2)", capped) if capped else
-                                                (None, "n^(-1/2)" if optimizer == "adam" else
-                                                 "granularity^(-1/4) n^(-1/2)", NARROW_INPUT))
-            changes[("uses", name, "input")] = (None, f"{body.rsplit('.', 1)[0]}.norm.weight",
-                                                   EXPERT_USE_REASONS["input"])
     _router_changes(changes, ("sqrt_softplus", "sqrt_softplus_1"), [f"{body}.router.weight" for body in experts],
                     optimizer)
     for name in collapses:
         changes[("uses", name, "grad")] = ("1", "L^-1", COLLAPSE)
-    if capped:
+    if optimizer == "adam":
         changes[("issues",)] = ([], [Issue(pattern, use) for pattern, use in MOE_ISSUES[f"{version}/adam"]],
                                 GROWN_AND_HELD)
-    if optimizer == "muon":     # the mixers in graph order, with their slices' first getitem
-        mixers = (zip(("csa", "moe1", "hca", "moe2"), (2, 27, 32, 53)) if version == "deepseek_v4"
-                  else zip(("enc.0.attn", "enc.0.moe", "dec.0.attn", "dec.0.moe"), (2, 27, 34, 57)))
-        prefix = "blocks.0." if version == "deepseek_v4" else ""
+    if optimizer == "muon":
         old, new, reason = changes[("issues",)]
-        stated = [ROW_BLOCK_ISSUE.format(f"{prefix}{layer}.hc", i, i + 1, i + 2, i) for layer, i in mixers]
-        changes[("issues",)] = (old, new + stated, f"{reason}; {ROW_BLOCKS}")
+        held = [Issue(pattern, use) for pattern, use in MOE_ISSUES[f"{version}/adam"] if pattern is HELD_INIT_ISSUE]
+        changes[("issues",)] = (old, new + held, f"{reason}; {MUON_HELD}")
     return changes
 
 
-# each mixer use's grad without its L^-1: layers 0-2, then layer 3 (MLA)
-KIMI_MIXERS = {"f_down.weight": "1", "wk": "n^-1", "wq": "n^-1", "wv": "n^-1"}
-KIMI_MLA = {"wkv_a.weight": "1", "wq_b": "n^-1"}
+# the per-head stacks: layers 0-2, then layer 3 (MLA)
+KIMI_STACKS, KIMI_MLA_STACKS = ("wk", "wq", "wv"), ("wq_b",)
 
 
 def _kimi_changes(optimizer, stacked):
-    """``stacked``: the depth-stack replica (kimi_k3), whose block gradients are read at the earliest entries'."""
+    """``stacked``: the depth-stack replica (kimi_k3), whose block writers and norms follow `DEPTH_STACK`."""
     changes = {}
-    depth = "" if stacked else "L^-1 "
-    if stacked:
-        for i, mixers in ((0, KIMI_MIXERS), (1, KIMI_MIXERS), (2, KIMI_MIXERS), (3, KIMI_MLA)):
-            for name, grad in mixers.items():
-                old = "L^-1" if grad == "1" else f"L^-1 {grad}"
-                changes[("uses", f"blocks.0.layers.{i}.mixer.{name}", "grad")] = (old, grad, EARLIEST_ENTRIES)
+    key = f"{'kimi_k3' if stacked else 'kimi_k3_residual'}/{optimizer}"
+    for i, stacks in ((0, KIMI_STACKS), (1, KIMI_STACKS), (2, KIMI_STACKS), (3, KIMI_MLA_STACKS)):
+        names = [f"blocks.0.layers.{i}.mixer.{name}" for name in stacks]
+        _record(changes, ("params",), names, ["n^-1", "n^-1"], ["n^(-1/2)", "n^-1"], HEAD_STACK)
+        _no_longer_contractions(changes, key, names, HEAD_STACK)
     for i in range(4):
         body = f"blocks.0.layers.{i}.moe"
         narrow_old = ["n^(-1/2)", "n^-1" if optimizer == "adam" else "n^(-1/2)"]
-        narrow_new = ["granularity^(-1/2) n^(-1/2)",
-                      "n^-1" if optimizer == "adam" else "granularity^(-1/2) n^(-1/2)"]
-        for part in ("gate", "in"):
-            changes[("params", f"{body}.w_{part}")] = (narrow_old, narrow_new, EXPERT_PARAM)
+        if optimizer == "muon":
+            _record(changes, ("params",), [f"{body}.w_gate", f"{body}.w_in"], narrow_old,
+                    ["n^(-1/2)", "granularity^(-1/2) n^(-1/2)"], EXPERT_STEP)
         wide_new = ["granularity^(1/2) n^(-1/2)",
                     "min(granularity^(1/2) n^(-1/2), granularity n^-1)" if optimizer == "adam"
                     else "granularity^(1/2) n^(-1/2)"]
         changes[("params", f"{body}.w_out")] = (narrow_old, wide_new, EXPERT_PARAM)
-        names = [f"{body}.w_gate", f"{body}.w_in"]
-        _expert_use_leaves(changes, names, optimizer, depth)
-        for name in names:
-            changes[("uses", name, "input")] = (None, f"{body}.w_down.weight", EXPERT_USE_REASONS["input"])
+        if stacked:
+            writers = [f"blocks.0.layers.{i}.mixer.{'wo' if i == 3 else 'o_proj'}.weight", f"{body}.shared.0.w2.weight",
+                       f"{body}.shared.1.w2.weight", f"{body}.w_up.weight"]
+            _record(changes, ("params",), writers, narrow_old, [f"L^-1 {value}" for value in narrow_old], DEPTH_STACK)
     _router_changes(changes, ("sigmoid_2", "sigmoid_8", "sigmoid_14", "sigmoid_19"),
-                    [f"blocks.0.layers.{i}.moe.router.weight" for i in range(4)], optimizer, depth)
-    held = [Issue(pattern, use) for pattern, use in MOE_ISSUES[f"kimi_k3/{optimizer}"]]
+                    [f"blocks.0.layers.{i}.moe.router.weight" for i in range(4)], optimizer)
+    moe = [Issue(pattern, use) for pattern, use in MOE_ISSUES[key]]
+    held = [issue for issue in moe if issue.pattern is HELD_INIT_ISSUE]
+    grown = [issue for issue in moe if issue.pattern is GROWN_MAP_ISSUE]
+    reads = [f"blocks.0.layers.{i}.norm{j}.weight" for i in range(4) for j in (1, 2)] + ["norm.weight"]
+    norms = ([DEPTH_NORM_ISSUE.format(name, f"depth_read{f'_{k}' if k else ''}") for k, name in enumerate(reads)]
+             if stacked else [])
     if optimizer == "adam":
-        changes[("issues",)] = ([], held, KIMI_GROWN_AND_HELD)
+        changes[("issues",)] = ([], grown + norms + held,
+                                f"{KIMI_GROWN_AND_HELD}{f'; {DEPTH_STACK}' if stacked else ''}")
     else:
-        _, degenerate, reason = changes[("issues",)]
-        refused = [Issue(ROUTE_UNSPLIT_ISSUE, f"route{f'_{i}' if i else ''}") for i in range(4)]
-        changes[("issues",)] = ([], refused + degenerate + held, f"{reason}; {KIMI_UNSPLIT_AND_HELD}")
+        _, routers, reason = changes[("issues",)]
+        degenerate = [issue for i, router in enumerate(routers) for issue in (*norms[2 * i:2 * i + 2], router)]
+        changes[("issues",)] = ([], degenerate + norms[8:] + held,
+                                f"{reason}; {MUON_HELD}{f'; {DEPTH_STACK}' if stacked else ''}")
     return changes
 
 
@@ -291,6 +244,17 @@ def test_every_change_from_the_preregistered_default_is_explained(key):
     for path, (expected_old, expected_new, reason) in ledger.items():
         assert reason
         assert (_at(old, path), _at(new, path)) == (expected_old, expected_new), (key, path, reason)
+
+
+@pytest.mark.parametrize("optimizer", ["adam", "muon"])
+def test_attnres_takes_its_pre_norm_twins_rules(optimizer):
+    """A depth stack is a residual stream read over n (findings 2026-11-19): every parameter Kimi K3's AttnRes replica
+    shares with its plain residual twin has the twin's frozen init and lr, its block writers' L^-1 included."""
+    stacked, residual = (DERIVED[f"{model}/{optimizer}"]["engine"]["params"]
+                         for model in ("kimi_k3", "kimi_k3_residual"))
+    names = stacked.keys() & residual.keys()
+    assert residual["blocks.0.layers.0.mixer.o_proj.weight"][1].startswith("L^-1 ")
+    assert names and {name: stacked[name] for name in names} == {name: residual[name] for name in names}
 
 
 @pytest.mark.parametrize("key", [k for k in sorted(DERIVED) if k.split("/")[0] in (
@@ -348,10 +312,9 @@ def test_the_old_noise_label_remains_only_in_rows_not_re_run():
 # unchanged engine (`old_posthoc`).
 
 POSTHOC_OLD, POSTHOC_DERIVED = DATA["old_posthoc"], DATA["derived_posthoc"]
-NARROW_EXPERTS = ("gate / up narrow along granularity (fan_in > fan_out there); the derived share of the stream's change "
-                  "built through their transposes is g^-1/2 (Adam) or g^-1/4 (SGD, Muon), not the whole change, so they "
-                  "take a larger init (the other readers of the stream's gradient, the shared expert's up-projection, "
-                  "carry more of it); the output matrix gains the matching granularity^1/2 factor")
+NARROW_EXPERTS = ("gate / up narrow along granularity, but their change is read on the stacked rows the gradient "
+                  "reaches (k x ff = n, `grouped.PROPAGATION_FAN_OUT`): no contraction, so they take the CLT init "
+                  "n^-1/2, not the old reading's granularity^-1/2 n^-1/2")
 
 
 @pytest.mark.slow
@@ -362,13 +325,10 @@ def test_posthoc_derived_predictions_are_frozen(key):
     assert P.snapshot(case.build(), P.OPTIMIZERS[key.split("/")[1]], Assumptions(), ()) == POSTHOC_DERIVED[key]["engine"]
 
 
-# Besides NARROW_EXPERTS, the sampled coupled rules: under Muon the router's change vanishes where width and the experts
-# (granularity) grow together, and the evaluation at the sampled lr min(n^-1/2, experts^1/2 granularity^1/2 n^-1) is
-# clean, so it is returned; under Adam the narrow experts' sampled down-projection lr makes their change grow where
-# width and granularity grow together unless the stream's own change shrinks there: embed and ln take
-# max(g^-1/2, n^-1/2) (exact evaluation; findings 2026-10-12).
+# Besides NARROW_EXPERTS, under Muon the router's mu is min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1) (a polar
+# step reads its selected rows, `ROUTER_SELECTED`) and its crossed init is held at n^-1 (the evaluation does not settle).
 POSTHOC_CHANGED = {
-    "moe_granularity/adam": {"W_gate", "W_up", "embed", "ln"},
+    "moe_granularity/adam": {"W_gate", "W_up"},
     "moe_granularity/sgd": {"W_gate", "W_up"},
     "moe_granularity/muon": {"W_gate", "W_up", "W_router"},
     # R reads a = W^T c, c fixed-size: R's gradient reaches c only through finitely many sums, so a's change carries no
@@ -386,21 +346,45 @@ def test_posthoc_changes_are_explained(key):
 
 # ----- the Tensor Programs limit on the rows where the derived reading differs or is new ---------------------------------
 
-@pytest.mark.parametrize("name", ["gqa_fixed_kv", "two_heads_detached"])
-def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name):
+GQA_NAMES = ("ln_attn", "W_k", "W_v", "ln_f", "unembed")
+# per case, the selected rows the limit refuses (quantity, name, step) and the read it cannot determine there
+REFUSED = {
+    "gqa_fixed_kv": ({("delta", n, s) for n in GQA_NAMES for s in (1, 2, 3)}
+                     | {("grad", n, s) for n in GQA_NAMES for s in (1, 2)}
+                     | {("grad", n, 0) for n in GQA_NAMES[:3]} | {("update", n, 1) for n in GQA_NAMES[:3]}
+                     | {("update", n, s) for n in GQA_NAMES for s in (2, 3)},
+                     "its input W_q: it vanishes with order 8: the gradient through it reads E ||x||^-2 and its particle "
+                     "estimate E ||x||^-4, eps-dominated at order 8 or below and not sampled by the particles"),
+    "two_heads_detached": ({("delta", "W_side", 3)}, "W_side@0 (change 3): no decided order"),
+}
+
+
+@pytest.mark.parametrize("name, weights", [("gqa_fixed_kv", ("W_k", "W_v")), ("two_heads_detached", ("W_side",))],
+                         ids=["gqa_fixed_kv", "two_heads_detached"])
+def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name, weights):
     """GQA's shared K / V over fixed kv heads (`expand`) and the stop-gradient head: the rows where the derived reading
-    differs from the old one or is new. The Tensor Programs limit runs the graph (no op kind is refused) and the derived
-    reading's exponents agree with the limit's order at every row under SGD (a verdict other than 'agree' / the known
-    zero-from-step-2 notes fails; without the particle-noise test, whose seed pairs would multiply the run's cost, no
-    row is excused as noise)."""
+    differs from the old one or is new. The Tensor Programs limit runs the graph (no op kind is refused), the named
+    weights' first updates are among the selected rows, the rows it refuses are exactly `REFUSED`'s, each reporting
+    refused for its stated read (GQA: q_norm's eps-dominated read, which the particles do not sample), and every other
+    selected row agrees with the limit's order under SGD (without the particle-noise test no row is excused as noise)."""
+    from tensor_engine.tp.compare import OPEN
     case = {c.name: c for c in P.CASES}[name]
-    from tensor_engine import Assumptions
-    rows = P.tp_rows(case, "sgd", Assumptions(**case.assumptions), robust=0, **({"virtual": 64, "sample": 256}
-                                                                             if "stream" in case.base_depth else {}))
+    sizes = {"virtual": 64, "sample": 256} if "stream" in case.base_depth else {}
+    reports = []
+    rows = P.tp_rows(case, "sgd", Assumptions(**case.assumptions), robust=0,
+                    inspect_rows=lambda selected, full: reports.append((selected, full)), **sizes)
     verdicts = [str(row[5]) for row in rows]
     assert not any(v.startswith("limit of op kind") for v in verdicts), verdicts[:1]
-    bad = [v for v in verdicts if not (v == "agree" or "agree" in v or "exactly zero" in v)]
+    ((selected, full),) = reports
+    assert {("update", weight, 1) for weight in weights} <= {(r.quantity, r.name, r.step) for r in selected}
+    expected, why = REFUSED[name]
+    refused = [r for r in selected if r.kind == "refused"]
+    assert {(r.quantity, r.name, r.step) for r in refused} == expected
+    assert all(r.verdict.startswith(OPEN) and why in r.note for r in refused), [str(r) for r in refused]
+    bad = [str(r) for r in selected if r.kind != "refused" and (r.kind, r.verdict) != ("agree", "agree")]
     assert bad == [], bad
+    agreed = sum(r.verdict == "agree" for r in full)
+    assert rows[-1] == ["summary", "all", 0, None, None, f"{agreed}/{len(full)} agree"]
 
 
 # ----- the fixed point of the share iteration is the same from every start ---------------------------------------------

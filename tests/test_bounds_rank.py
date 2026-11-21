@@ -1,4 +1,5 @@
 """Rank-one bounds come from update gain declarations, independently of named assumptions."""
+from dataclasses import dataclass
 from fractions import Fraction
 
 import numpy as np
@@ -6,15 +7,17 @@ import pytest
 
 from tensor_engine import ADAM, derive_for
 from tensor_engine.errors import UnsupportedMeasurementError
+from tensor_engine.assumptions import Stated
 from tensor_engine.bounds import LOWER, UPPER, bounds, rank_one_lifts
-from tensor_engine.calculus import SHAMPOO2, MUON, Chain, Grafted, Identity, Orthogonal, Sphere
+from tensor_engine.calculus import (FULL_RANK_GRADIENT, SHAMPOO2, MUON, Chain, Grafted, Identity, Momentum, Orthogonal,
+                                    SecondMoment, Sphere)
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.rules import update_gains
-from tensor_engine.update_norms import ADAMUON, PostSecondMoment
+from tensor_engine.update_norms import ADAMUON, PostSecondMoment, SignOrthogonal, UnitRMS
 from tensor_engine.validate import at_measurement
 from tests.tp_models import dense_tanh_mlp
 
@@ -150,18 +153,25 @@ def test_polar_entry_scale_cancels_the_rank_action_gain(optimizer):
     assert rank_one_lifts(resolved, "width", optimizer) == {}
 
 
-@pytest.mark.parametrize("path", ["measure", "conformance"])
-def test_full_rank_post_moment_needs_no_rank_one_control(path):
-    from tensor_engine.validate import conformance, expected_quantities, measure, measured
-
+@pytest.fixture(scope="module")
+def full_rank_post_moment():
     optimizer = Chain(PostSecondMoment(Orthogonal(), block="entry"))
     graph = dense_tanh_mlp()
     base = {"in": 64, "hidden": 64, "out": 64}
-    d = derive_for(at_measurement(graph, base, {}, batch=1024, seq=1), optimizer)
-    assert all(r.geometry.base_uses == 1024 for r in d.params.values())
+    batch = 512
+    d = derive_for(at_measurement(graph, base, {}, batch=batch, seq=1), optimizer, init_independent_of=("depth",))
+    return graph, optimizer, base, batch, d
+
+
+@pytest.mark.parametrize("path", ["measure", "conformance"])
+def test_full_rank_post_moment_needs_no_rank_one_control(path, full_rank_post_moment):
+    from tensor_engine.validate import conformance, expected_quantities, measure, measured
+
+    graph, optimizer, base, batch, d = full_rank_post_moment
+    assert all(r.geometry.base_uses == batch for r in d.params.values())
     assert rank_one_lifts(d, "width", optimizer) == {}
     assert bounds(d, d, "width", optimizer) == bounds(d, d, "width", None)
-    options = dict(batch=1024, seq=1, seeds=2)
+    options = dict(batch=batch, seq=1, seeds=2, derivation=d)
     if path == "measure":
         _, _, data, executed = measure(graph, optimizer, "width", (1, 2, 4), base, {}, **options)
         assert executed.first_step is optimizer
@@ -396,9 +406,23 @@ def test_a_renormalised_step_keeps_its_lift_past_its_inner_damping():
     assert rank_one_lifts(d, "width", ADAMUON)["W_h1"] != 0
 
 
-# a transform whose first-step lift survives every declared count: a polar step's rank "full" is read at declared
-# counts (`calculus.declared_rank`: a one-use step already rank one, nothing to lift), AdaMuon's per-entry moment is not
-LIFTED = ADAMUON
+@dataclass(frozen=True)
+class _StatedFullSign(SignOrthogonal):
+    """Fixture: Sign-Muon with "full" stated, never read off declared counts (`calculus.declared_rank` reads every
+    shipped flat rule's, AdaMuon's included, so none keeps a one-use lift there): the lift machinery's subject."""
+
+    @property
+    def assumes(self):
+        return tuple(STATED_FULL if s is FULL_RANK_GRADIENT else s for s in super().assumes)
+
+
+STATED_FULL = Stated("stated full rank", "Fixture: a full rank stated, never read off counts.", gradient_rank=True,
+                     counted_rank=True)
+
+
+# a transform whose first-step lift survives every declared count: AdaMuon's composite over that fixture
+LIFTED = Chain(UnitRMS(PostSecondMoment(_StatedFullSign(form=Momentum.HEAVY_BALL), SecondMoment.ENTRY, beta=None),
+                       0.2, by="actual"), "adamuon_stated_full")
 
 
 @pytest.mark.parametrize("width", [16, 64])
@@ -571,13 +595,13 @@ def test_only_gradient_contributing_applications_count_towards_rank(detached):
     from tensor_engine.validate import _verify_use_counts, measure
 
     g = _shared_dense_inputs(detached, separate_activations=not detached)
-    d = derive_for(g, ADAMUON)
+    d = derive_for(g, LIFTED)
     g = d.graph
-    lifted = rank_one_lifts(d, "width", ADAMUON)
+    lifted = rank_one_lifts(d, "width", LIFTED)
     geometry = d.params["W"].geometry
     assert (geometry.uses, geometry.base_uses) == (ONE, 1 if detached else 2)
     torch.manual_seed(0)
-    model = GraphModel(g, d, parameterize(d, ADAMUON), Shape({"n": 32, "out": 8}, {"width": 1}, {})).double()
+    model = GraphModel(g, d, parameterize(d, LIFTED), Shape({"n": 32, "out": 8}, {"width": 1}, {})).double()
     inputs = {name: torch.randn(1, 1, 32, dtype=torch.float64) for name in ("x", "z")}
     (out,), rec = model(None, inputs=inputs, record=True)
     out.square().sum().backward()
@@ -586,17 +610,17 @@ def test_only_gradient_contributing_applications_count_towards_rank(detached):
         assert lifted == {"W": Fraction(1, 2)}
         single = _copied(None)
         single.freeze("head")
-        assert lifted == rank_one_lifts(derive_for(single, ADAMUON), "width", ADAMUON)
-        assert bounds(d, d, "width", ADAMUON)["delta", "h"].side == LOWER
+        assert lifted == rank_one_lifts(derive_for(single, LIFTED), "width", LIFTED)
+        assert bounds(d, d, "width", LIFTED)["delta", "h"].side == LOWER
         _verify_use_counts(g, {"W": 1}, lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
                            lambda dim: dim.base_size, first=True)
         base = {name: dim.base_size for name, dim in g.dims.items()}
-        _, _, _, executed = measure(g, ADAMUON, "width", (1, 2), base, {}, batch=1, seq=1,
+        _, _, _, executed = measure(g, LIFTED, "width", (1, 2), base, {}, batch=1, seq=1,
                                      seeds=1, derivation=d)
-        assert executed.first_step is ADAMUON
+        assert executed.first_step is LIFTED
     else:
         assert lifted == {}
-        assert ("delta", "h") not in bounds(d, d, "width", ADAMUON)
+        assert ("delta", "h") not in bounds(d, d, "width", LIFTED)
         with pytest.raises(ValueError, match="use-count: executed 2 outer-product terms"):
             _verify_use_counts(g, {"W": 1}, lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
                                lambda dim: dim.base_size, first=True)

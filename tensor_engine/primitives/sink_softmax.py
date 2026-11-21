@@ -36,9 +36,9 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from ..rulelang import semantics
 from . import softmax
-from .base import (MASKED, NONNEGATIVE, ZERO, Dependence, KeyRestriction, PairCounts, PositionMap, Primitive, Sums,
-                   UnsupportedFirstStepError, gradient_formed, per_entry_support, same_axes, visible_counts,
-                   weight_gradient)
+from .base import (MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, PositionMap,
+                   Primitive, Sums, UnsupportedFirstStepError, gradient_formed, per_entry_support, same_axes,
+                   visible_counts, visible_keys, weight_gradient)
 from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
 
@@ -130,6 +130,13 @@ class SinkSoftmax(Primitive):
 
     def visible_keys(self, op):
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"]), ZERO)
+
+    def convex_read(self, op, t, weights):
+        if weights:
+            return None
+        shown = visible_keys(t)
+        keys = shown.keys if shown is not None and shown.hidden == MASKED else None
+        return ConvexRead(weights=True, key_counts=(keys, op.attrs["keys"]))
 
     def param_roles(self, op):
         return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax

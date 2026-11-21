@@ -71,7 +71,7 @@ INIT: tuple[Open, ...] = (
           "The coherent branch, any K keys: weights p_k ≥ 0, Σ_k p_k = 1, any joint law of weights and values; "
           "every value entry v_k,i² ≤ B N^(2ξ) a.s.",
           "Upper only: hi = B ((Σ_k p_k v_k,i)² ≤ Σ_k p_k v_k,i² ≤ B N^(2ξ) pathwise).", "ATTEND_MEAN_PLUS_NOISE",
-          "attend_coherent_bound_identity_holds depthmix_convex_bound_identity_holds", needs="as_bound"),
+          "attend_coherent_bound_identity_holds attend_sq_le_sum_sq", needs="as_bound"),
     _init("attend_independent", "attend",
           "Weights and values with disjoint deps (the independent branch), weights a probability vector, values "
           "mean-plus-noise (a common part plus noise uncorrelated across positions).",
@@ -106,16 +106,16 @@ INIT: tuple[Open, ...] = (
           "in L² across positions s, values independent of them.",
           "With memory_sum = memory/2, exact: E o² = Σ_s E a_s² E v_s².", "DELTA_RULE_UNROLL",
           "delta_rule_unroll_identity_holds delta_rule_readout_moment_identity_holds", needs="cross_entry"),
-    _init("depth_read_uniform", "depth_read",
-          "σ absent (zero pseudo-query: weights exactly 1/m), sources (the stack's entries) pairwise uncorrelated, "
-          "n stack sources plus one partial, m = n + 1.",
-          "Exact: q = (n E ms(stack) + E ms(p))/m².", "DEPTHMIX_MEAN",
-          "depthmix_uniform_weights_identity_holds depthmix_mean_identity_holds", needs="cross_entry"),
-    _init("depth_read_convex_bounded", "depth_read",
-          "A coherent average or a random pseudo-query, any number of sources: weights α_s ≥ 0, Σ_s α_s ≤ 1, any "
-          "joint law; every source entry's square ≤ B N^(2x) a.s.",
-          "Upper only: hi = B (DEPTHMIX_CONVEX_BOUND pathwise).", "DEPTHMIX_CONVEX_BOUND",
-          "depthmix_convex_bound_identity_holds", needs="as_bound"),
+    _init("depth_read_state", "depth_read",
+          "Stack sources v_s plus at most one partial p, m sources in all; a zero pseudo-query (weights exactly 1/m) "
+          "or a random one with logits |a_s| ≤ M a.s. (weights within e^(±2M)/m); the stack's certificate bounding "
+          "the stack's state (its start plus its entries, Σ_s v_s), not the executed entries.",
+          "Zero query: out = (Σ_s v_s + p)/m exactly, so q ≤ 2 (E ms(Σ_s v_s) + E ms(p))/m². Random query, upper "
+          "only, pathwise whatever the weights' dependence on the sources: |Σ_s α_s v_s| ≤ ‖U‖_op (Σ_s α_s² |v_s|²)^½ "
+          "≤ (e^(2M)/m) ‖U‖_op (Σ_s |v_s|²)^½, U the sources' unit directions; with ‖U‖_op = O(1) (near-orthogonal "
+          "sources, m ≲ width: `depth_read.RANDOM_QUERY`) that is the CLT state over m, which the push's depth "
+          "requirement keeps within the start.", "DEPTHMIX_UNIFORM_WEIGHTS",
+          "depthmix_uniform_weights_identity_holds depthmix_spread_weights_identity_holds", needs="stack_state"),
     _init("dropout_independent_mask", "dropout",
           "Mask the node's own draw (iid Bernoulli(q) entries), fresh (absent from x's deps), keep probability q, "
           "r² = (1−q)/q ∈ [ρ_lo, ρ_hi] N^(2ρ).",
@@ -303,26 +303,21 @@ STEP: tuple[Open, ...] = (
           "Each output entry is an input entry's change or a padding 0, so E dmom_k(Δout) ∈ [(1 − pad), 1] "
           "E dmom_k(Δ): (hi_Δ, (1 − pad) lo_Δ, N0_Δ).", needs="per_entry"),
     _step("depth_stack_step", "depth_stack",
-          f"{STEP_INPUT}; executed as x.unsqueeze(2), the first entry of a depth stack read through uniform "
-          "mixtures over its n ∈ [c_n, C_n] N^depth entries.",
-          "The rule adds DEPTHMIX_UNIFORM_WEIGHTS (sources = depth) to the input's change: the change of the "
-          "entry's share x/n in the uniform mixture a later depth_read reads, exactly E dmom_k(Δx/n) = n^(−k) "
-          "E dmom_k(Δ): (hi_Δ/c_n^k, lo_Δ/C_n^k, N0_Δ). Mismatch: the executed tensor's change is Δx itself, so "
-          "for depth > 0 the certificate is false as a bound on the executed tensor and sound only for consumers "
-          "that read the share.", "DEPTHMIX_UNIFORM_WEIGHTS", needs="read_share"),
+          f"{STEP_INPUT}; executed as x.unsqueeze(2), the start of a depth stack.",
+          "The rule gives the input's change, the executed tensor's exactly: (hi_Δ, lo_Δ, N0_Δ). Open as a stream "
+          "start: later ops see the stack's state's change, which each push extends."),
     _step("depth_push_step", "depth_push",
-          "A depth stack with n ∈ [c_n, C_n] N^depth entries; the stack's change certificate (its share of the "
-          "uniform mixture: (1/n) times the first entry's change) and the pushed entry's order-k change certificate "
-          "(e_c; hi_e, lo_e), the n pushed entries' changes Δv_s each within it; executed as concatenation along "
-          "the entries. Depth coherence aligned: no further hypothesis; independent: declared |E⟨Δv_s, Δv_s'⟩| / "
-          "dim ≤ ε_ss' N^(2e) with Σ_(s≠s') ε_ss' ≤ C n hi_e.",
-          "The rule gives the stack's change with the entry's change summed over the depth (aligned or "
-          "independent) times DEPTHMIX_UNIFORM_WEIGHTS: the change of the uniform mixture (1/n) Σ_s v_s, not of "
-          "the executed concatenation. Upper: aligned, Jensen over s gives E dmom_k((1/n) Σ_s Δv_s) ≤ hi_e; "
-          "independent, at k = 2, E ms((1/n) Σ_s Δv_s) ≤ (1 + C) hi_e / c_n; plus the stack's share by Minkowski "
-          "(hi = 2^(k−1)(hi_stack + the entries' bound)). Order k > 2 with independent coherence is open. "
-          "Mismatch: the executed concatenation's change has E dmom_k = the entries' mean, so the certificate is "
-          "sound only for consumers that read the uniform mixture.", "DEPTHMIX_UNIFORM_WEIGHTS", needs="read_share"),
+          "A depth stack whose certificates bound the stack's state (its start plus its n ∈ [c_n, C_n] N^depth "
+          "entries) and its change; the pushed entry's order-k change certificate (e_c; hi_e, lo_e), the n pushed "
+          "entries' changes Δv_s each within it; executed as concatenation along the entries. Depth coherence "
+          "aligned: no further hypothesis; independent: declared |E⟨Δv_s, Δv_s'⟩| / dim ≤ ε_ss' N^(2e) with "
+          "Σ_(s≠s') ε_ss' ≤ C n hi_e.",
+          "The rule gives the stack's change with the entry's change summed over the depth (aligned or independent; "
+          "a stack change acted on by the blocks' grown maps compounds through them): the change of the state "
+          "Σ_s v_s. Upper: aligned, Minkowski over s gives E dmom_k(Σ_s Δv_s) ≤ n^k hi_e; independent, at k = 2, "
+          "E ms(Σ_s Δv_s) ≤ (1 + C) n hi_e; plus the stack's by Minkowski (hi = 2^(k−1)(hi_stack + the entries' "
+          "bound)). Order k > 2 with independent coherence is open. The executed concatenation's change (the "
+          "entries' mean) is within it.", needs="stack_state"),
     _step("dropout_step", "dropout",
           f"{STEP_INPUT}; inverted dropout y = m ⊙ x / q with the same mask m (the node's own draw, fresh against "
           "x^0) at init and at step t, m independent of the change x^t − x^0 (training through the mask correlates "

@@ -281,7 +281,10 @@ def _placements(derivation, optimizer, dead: set[str]) -> list[Finding]:
         for placement in found.placements]
 
 
-SCOPES = {LAYER: " [in each layer]", STREAM: " [moves the stream]", None: ""}     # `rescaling.Gauge.scopes`
+# `rescaling.Gauge.scopes`; a stream direction under normed reads: a branch-output scale lambda is a start scale 1 / lambda
+SCOPES = {LAYER: " [in each layer]",
+          STREAM: " [moves the stream: the (init, lr) base constants of its start and of its writes are one degree of "
+                  "freedom; under normed reads L^-alpha on the writes is L^+alpha on the start]", None: ""}
 
 
 def _invariance(gauge) -> str:

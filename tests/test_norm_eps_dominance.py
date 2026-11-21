@@ -39,6 +39,7 @@ def test_every_primitive_with_an_eps_moment_executes_its_statistic():
 
 
 def _shipped(graph, base, depth=None, **kwargs):
+    """``graph`` derived with inits independent of depth (a depth factor sits in a derived multiplier), executed."""
     return ShippedModel(derive_for(graph, ADAM, init_independent_of=("depth",)), ADAM, base, depth, **kwargs)
 
 
@@ -49,7 +50,7 @@ def _stating(d, kind):
 @pytest.mark.parametrize("graph, base, depth", [
     (lambda: deep_transformer(modern=True), TRANSFORMER, {"stream": 2}),           # norms
     (lambda: deep_transformer(stream="normalized"), TRANSFORMER, {"stream": 2}),   # and renormalised residuals
-    (attnres_graph, dict(ATTNRES_BASE), {"stack": 2}),                                # and a depth read's keys
+    (lambda: attnres_graph(branch_scale=None), dict(ATTNRES_BASE), {"stack": 2}),   # and a depth read's keys
 ], ids=["prenorm", "normalized", "attnres"])
 def test_default_epsilons_are_dominated_on_every_op_resting_on_it(graph, base, depth):
     """On drawn inputs declared the data every op is read and confirms; undeclared, the ops after a position mix of
@@ -122,7 +123,7 @@ def test_a_width_constant_moment_keeps_its_eps_regime_at_every_width(base_factor
 @pytest.mark.parametrize("graph, base, depth, kind, module, constant", [
     (lambda: deep_transformer(stream="normalized"), TRANSFORMER, {"stream": 2}, "residual", torch_ops,
      "NORMALIZED_EPS"),
-    (attnres_graph, dict(ATTNRES_BASE), {"stack": 2}, "depth_read", depth_read, "KEY_EPS"),
+    (lambda: attnres_graph(branch_scale=None), dict(ATTNRES_BASE), {"stack": 2}, "depth_read", depth_read, "KEY_EPS"),
 ], ids=["normalized_residual", "depth_read_keys"])
 def test_the_check_fires_on_a_fixed_epsilon_the_model_executes(graph, base, depth, kind, module, constant,
                                                                 monkeypatch):
@@ -473,11 +474,13 @@ class _ScaledDefaultEps(nn.Module):
         return self.down(self.norm(self.up(x) * 1e-4))
 
 
-def _default_eps_case():
+@pytest.fixture(scope="module")
+def default_eps_case():
     def example(model):
         return (torch.randn(8, 16),)
     traced = trace(_ScaledDefaultEps, example, (16, 32), {"x": "BF"})
-    return example, traced, derive(traced.graph)
+    d = derive(traced.graph)
+    return example, traced, d, _module_attenuation(traced, d, example)
 
 
 def _module_attenuation(traced, d, example) -> float:
@@ -492,17 +495,17 @@ def _module_attenuation(traced, d, example) -> float:
     return (out.pow(2).mean(-1) / exact.pow(2).mean(-1)).min().item()
 
 
-def test_the_shipped_check_reads_a_default_eps_at_the_dtype_the_module_runs():
-    example, traced, d = _default_eps_case()
-    assert _module_attenuation(traced, d, example) < 0.5
+def test_the_shipped_check_reads_a_default_eps_at_the_dtype_the_module_runs(default_eps_case):
+    _, _, d, attenuation = default_eps_case
+    assert attenuation < 0.5
     assert not norm_eps_dominance(ShippedModel(d, ADAM, batch=8, seq=1), seeds=SEEDS).confirmed
     declared = norm_eps_dominance(ShippedModel(d, ADAM, batch=8, seq=1, inputs_are_data=True), seeds=SEEDS)
     assert declared.refuted and not declared.unmeasured       # the float64 executor reads the module's float32 eps
 
 
-def test_negative_control_the_module_check_refutes_a_default_eps_the_module_attenuates_at():
-    example, traced, d = _default_eps_case()
-    assert _module_attenuation(traced, d, example) < 0.5
+def test_negative_control_the_module_check_refutes_a_default_eps_the_module_attenuates_at(default_eps_case):
+    example, traced, d, attenuation = default_eps_case
+    assert attenuation < 0.5
     found = norm_eps_dominance(_declared(_ScaledDefaultEps, example, traced, d), seeds=SEEDS)
     assert found.refuted and not found.confirmed
 

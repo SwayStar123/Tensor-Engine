@@ -1,4 +1,5 @@
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -16,9 +17,8 @@ from tensor_engine.sde import TrainingScale, schedule
 
 DTYPES = {BF16: torch.bfloat16, FP16: torch.float16}
 FIXED_ADAM = Chain(Elementwise(memory_class="fixed"), "adam_fixed")
-WEAK = TrainingScale.weak_force()
-CENTRED = TrainingScale(WEAK.mean_gradient, axis_ranges=WEAK.axis_ranges, mean_noise_ratio=WEAK.mean_noise_ratio,
-                        stationary_response="centred")
+WEAK = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
+CENTRED = replace(WEAK, stationary_response="centred")
 
 
 def _grid_points(fmt):

@@ -16,7 +16,7 @@ from fractions import Fraction
 from statistics import NormalDist
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
-from .exponents import Envelope, Mono, Var, is_mono
+from .exponents import ONE, Envelope, Mono, Var, is_mono
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -80,9 +80,9 @@ class Propagation:
 
 @dataclass(frozen=True)
 class ExactRank:
-    """A flat update's rank r itself, read at the base build (`calculus.read_rank`): not a cap R the rules take the min
-    of with the fans. ``read``: `read_rank`'s, whose shrinking r holds until its crossing at one term per step (a
-    declared rank cannot shrink); not compared, and set only by `reading`."""
+    """The exponent of a flat update's counted rank r, after any minima with the fans. A zero exponent leaves its
+    base value unspecified. ``read`` marks a graph reading (`calculus.read_rank`), which may shrink until its crossing
+    at one term per step. The flag is excluded from equality."""
     r: Mono
     read: bool = field(default=False, init=False, compare=False)
 
@@ -93,7 +93,7 @@ class ExactRank:
         return rank
 
     def __str__(self) -> str:
-        return f"exactly {self.r}"
+        return "fixed" if self.r == ONE else f"exactly {self.r}"
 
 
 class GradientScale(Choice):
@@ -225,6 +225,8 @@ class Stated:
     rank itself, so a flat step reading that rank adds no counted-rank premise (`calculus.with_rank_premise`); not
     part of its identity. ``remainder``: what it leaves to another statement (a check's base-build part leaves other
     sizes, rows and training), stated beside it wherever it is stated (`beside`); not part of its identity.
+    ``rank_floor``: it bounds eps / ||G|| below by a floor growing with a flat step's counted rank, so it holds only below
+    an undetermined width (`solve._rank_floor_crossovers`); not part of its identity.
 
     Evidence (`rung` validates it; at most one kind): ``references``: claims listing it in `Claim.discharges`.
     ``check``: a `validate` function listing it in ``checks``. ``irreducible``: set by `supplied` where the input
@@ -245,6 +247,7 @@ class Stated:
     gradient_rank: bool = field(default=False, compare=False, repr=False)
     counted_rank: bool = field(default=False, compare=False, repr=False)
     remainder: Stated | None = field(default=None, compare=False, repr=False)
+    rank_floor: bool = field(default=False, compare=False, repr=False)
     references: tuple[str, ...] = ()
     check: str = ""
     irreducible: Irreducible | None = None
@@ -622,14 +625,27 @@ SUMMED_BACKWARD_NONCANCELLATION = Stated(
     "Theorem 1B). That the sum's coherent part keeps one use's is `use-sum noncancellation`.",
 )
 
+PRODUCT_SCALE_COEFFICIENT = Stated(
+    "product scale coefficient",
+    "The backward product W0^T g at a use `backward_scale` certifies is read at its CLT size s^2 fan_out ms(g) with "
+    "coefficient 1, every coordinate and slice alike. Only the whole vector's scale is certified (P60b, P60c: refereed "
+    "on paper, not in Lean): the coefficient and that delocalisation are assumed. Certified for a Gaussian source "
+    "tall on the whole family (any g, any training), else read only through causal products with Q queries per "
+    "orientation fixed along the axes the traced uses carry and d* >= 4Q - 2 at the base build, within "
+    "`backward_scale.band`. In training that Q counts the stated run length (`Assumptions.steps`): the premise is that "
+    "the run length is fixed, the certificate does not hold across a duration or batch transfer, which the engine does "
+    "not check. "
+    "The skip-branch cross moment is not covered (`attained change not cancelled`).",
+    summed=SUMMED_BACKWARD_NONCANCELLATION,
+)
+
 TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "trained random backward independence",
     "At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over "
-    "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient: training correlates g with W0 (each step's "
-    "update is built from W0's own backward products), and neither its cancellation nor a growth past a constant is "
-    "excluded. Refuted in general (P48 6.4, P51 7.1): a frozen square source reused by a trained vector reaches 2/5 of "
-    "the CLT size at zero matrix drift, and SGD on -|T e|^2 / 2n lifts it to 1 + rho (1 + eta)^2t after t steps. No "
-    "per-use certificate.",
+    "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient, which training correlates with W0. Stated "
+    "where `backward_scale` does not certify the use (`Derivation.decided` gives the reason). Past the query budget at "
+    "fan_out / fan_in >= 1 it is refuted in general (P60c: constructed losses drive the gain to d^-2 or into W0^T's "
+    "kernel); natural training kept it within [0.58, 3.6] (P60c 5d), unproved.",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 
@@ -650,7 +666,8 @@ KAPPA_AT_INIT = Stated(
     "vocabulary (`tp.kappa`), by Monte Carlo with a bound (`FirstStep.error`, the particle bias read as O(1/V)). "
     "The limit holds for Adam's |g| / eps, sign's null {G = 0}, kinks (ReLU, clamps, bounded_decay) null under a "
     "nondegenerate law and the polar factor's full-rank Gram by uniform integrability, not proved; the readout's GP "
-    "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width. A kappa ratio predicts the ratio of "
+    "fluctuation moves E a, E b by O(1/r); the limit stands for the finite width, plus the readout's finite-vocabulary "
+    "term b_perp at the model's own width and vocabulary (`KAPPA_LIMIT_READOUT`). A kappa ratio predicts the ratio of "
     "optimal constants only under Theorem S's premise: (Q)'s additive block risk, the matched groups' risks differing "
     "by a rate rescale alone (same spectral shapes, alpha, noise, horizon), and that rescale persisting in training.",
 )
@@ -672,11 +689,36 @@ def buffer_law(law: str) -> Stated:
 
 KAPPA_PARTICLE_BIAS = Stated(
     "kappa particle bias",
-    "`tp.kappa`'s particle bias: kappa (and a paired ratio of two models' kappas) at virtual width V is the limit's plus "
-    "c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): solved and bounded "
-    "from V/2, V, 2V. With a sampled readout the coefficients are affine in its classes K (a readout Gram read as a "
-    "particle average: E[G J G] = (1 + 1/N) J + tr(J) I / N, N its particles), so K / N < 1/2 at V/2 is required; a "
-    "sign-like step on particle averages, whose bias is not such a series, is refused. Not derived.")
+    "`tp.kappa`'s particle bias: E[a], E[b] and kappa (and a paired ratio of two models' kappas) at virtual width V are "
+    "the limit's plus c1 / V + c2 / V^2 + r(V), the remainder at 2V at most the c2 term, |r(2V)| <= |c2| / (4 V^2): "
+    "solved and bounded from V/2, V, 2V. The bias is the hidden law's population statistics' (normalisers, attention, "
+    "conditioning); the readout is in its limit (`KAPPA_LIMIT_READOUT`), so the coefficients do not grow with the "
+    "classes K. No certificate exists at this scale (P112: local analyticity cannot certify the remainder, a global "
+    "bound only from V of order 10^7). A sign-like step on particle averages, whose bias is not such a series, is "
+    "refused. The series assumes a deterministic limit: a fixed-size map shared across particles (KDA's f_down, shared "
+    "across heads) after its own step has a random rank-d Gram the heads do not average, so kappa there is the "
+    "init-averaged E[b] / E[a] over replicas, whose spread does not shrink with V. Not derived.")
+
+KAPPA_LIMIT_READOUT = Stated(
+    "kappa limit readout",
+    "`tp.kappa` reads the readout in its width limit (P115 §1.1): an untied Gaussian readout from the growing width to "
+    "fixed logits whose init logits vanish, so the held-out residual is r0 = 1/K - e_y and the cross-entropy Hessian "
+    "H0 = I/K - 1 1^T/K^2 exactly, b is the Gauss-Newton term fdot^T H0 fdot, and the logits' own curvature r0^T fddot "
+    "vanishes in the limit (given, not derived); the tangent lies in the span of the step targets' residuals. The data "
+    "law draws targets i.i.d., independently of the inputs. At the model's own width n and vocabulary K the readout's "
+    "components outside that span add b_perp = (K - 1 - D) v / (2K) d^2/dc^2 ||z||^2 (z the readout's input, v its "
+    "entry variance, D the step's distinct targets: the executed Gauss-Newton and network-curvature K / n pieces, to "
+    "first order in the init logits; refereed kappaexact §2). The limit is accurate at K >> n only because these cancel "
+    "where z leaves a fixed-radius producer of uniform fixed gain (an eps-free norm; machine eps counts as free: "
+    "b_perp = 0); a z affine in the step (a norm's gain under sign: (K - 1 - D) v n eta^2 / K) reads it, any other "
+    "refuses. Dropped at finite n: the D in-span directions' own random energy (D / (K - 1 - D) of a gain's b_perp, "
+    "findings 2026-11-19), and the readout step's finite-n excess, which closes with width.")
+
+KAPPA_SAMPLING_NORMAL = Stated(
+    "kappa sampling normal",
+    "`tp.kappa`'s sampling error: the replica means of a and b are within a Student-t quantile (two-sided 0.27%) times "
+    "their standard error of their expectations, as if the replicas were normal. Not a finite-sample guarantee: the "
+    "replicas are skewed (P115 §10.2), and the certified empirical-Bernstein range is vacuous at R = 32 (§10.3).")
 
 RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
@@ -690,8 +732,9 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "batch x seq at least), so at least 64 ln 9 (1 + rho) cap / eps^2, unsatisfiable at realistic widths; reading the "
     "engine's pass as such a program is not formalised. A fan ratio growing with width has only the operator-norm "
     "upper bound (claims.PROPAGATION_SPLIT). Out of order a square W0 can cancel it or exceed 1 + rho (P51 6.1; "
-    "measured: tests/test_transpose_bounds.py, tests/test_backward_chronology.py). At training gradient scale: "
-    "`trained random backward independence`.",
+    "measured: tests/test_transpose_bounds.py, tests/test_backward_chronology.py). Stated where `backward_scale` does "
+    "not certify its source at one snapshot (Q = its per-step uses), in any order; where it does, only the coefficient "
+    "(`product scale coefficient`). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich_limit", "transpose_event_program"),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
@@ -829,6 +872,14 @@ UNIT_LOSS_GRADIENT = Stated(
     "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`); cross-entropy over a scaled class dim is "
     "RMS classes^-1/2 (l1 at most 2)")
 
+AUXILIARY_SELECTOR_OBJECTIVE = Stated(
+    "auxiliary selector objective",
+    "Every loss input gets a unit seed per entry before averaging. A selector gets its gradient from its own "
+    "objective. Cross-entropy with a visibility-conditioned, parameter-independent target reads at that scale "
+    "for fixed visible counts with nonzero gradient. FAILED flags a singleton, growing or unknown visible count. "
+    "KL to detached attention weights has the same order at fixed counts for nondegenerate error, with different "
+    "first-step constants.")
+
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
     "the values' gradient sum_k w_k g_k over a growing number of output gradients (a mix's targets, attention's "
@@ -848,14 +899,55 @@ PER_BLOCK_ACTION = Stated(
     "a grown part's backward on a gradient supported on k of its N row blocks is read block by block: each active "
     "block's grown rows act on its own gradient as an update with the fans swapped (`linear.routed_grown`). For a flat "
     "(Muon) update this is (N / k)^1/2 below the whole matrix's spectral bound: its top singular directions are taken "
-    "to spread over every block, so a gradient on k of them overlaps them by (k / N)^1/2")
+    "to spread over every block, so a gradient on k of them overlaps them by (k / N)^1/2. A later step's gradient on "
+    "the same rows can exceed this spread reading, an open under-read (`polar router rows`).")
 
 DEPTH_COHERENCE = Stated(
     "depth coherence policy",
     "Untied PROP is read independently over depth: assumes a depth-uniform init-map prefix bound (HDEPTH) and each "
     "block's branch orthogonal to its incoming stream at init (HORTH); a sign-flip symmetric init map given history "
-    "gives both.",
-    special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix"),
+    "gives both. For the gain-free pre-norm ReLU MLP, HDEPTH also follows for any history with the alpha = 1/2 "
+    "gains and a bounded input from an init-only dyadic Hoelder bound of the blocks' init maps with a constant of "
+    "bounded twelfth moment (`hdepth_of_flow`); that init-only bound holds at jointly iid Gaussian block init with "
+    "eps > 0, k^2 L, m/n and n (kf sd)^2 = O(1), and HORTH holds at jointly iid Gaussian init independent of the "
+    "input (`prenorm_adam_trained_alpha_half_gauss`, which derives both): there only the `PNBase0` premises (an input "
+    "bounded at every draw, a fixed number of Adam steps), the joint Gaussian init law and measurability remain; the "
+    "event holds with probability -> 1 only where L (9 e^-8)^(n + m) -> 0; upper bounds, exponents only (constant "
+    "e^(O(1/eps)), growing with the step count). The changes the blocks' updates build are summed as `trained "
+    "depth coherence` states.",
+    special_cases=("prenorm_hdepth_from_symmetry", "prenorm_transformer_alpha_half_sym_prefix",
+                   "prenorm_adam_trained_alpha_half_gauss"),
+)
+
+TRAINED_DEPTH_COHERENCE = Stated(
+    "trained depth coherence",
+    "For each residual stream, at the tuning horizon T, the blocks' accumulated writes U_l (each depth unit's whole "
+    "write, init writes included, in the stream metric before the final norm) have a Gram ratio rho_T (Q_T = "
+    "sum_l ||U_l||^2 (1 + (L - 1) rho_T)) bounded below uniformly in L. Then L of them add as L and alpha + gamma = 1 "
+    "(alpha = 1 at gamma = 0), the gradients their transposed grown maps carry back alike; the coherent sum is also a "
+    "proven upper bound whatever rho_T (claims.RESIDUAL_DEPTH_SUMS (2)). This is the L >> L* asymptote, "
+    "L* = (1 - rho_T) / rho_T, which init, graph and optimizer do not determine; at a run-asserted rho_T the "
+    "finite-depth factor is `depth_law`'s. A per-step coherence of the updates is a different quantity.")
+
+ASSERTED_DEPTH_COHERENCE = Stated(
+    "asserted depth coherence",
+    "The user asserts the blocks' update-built changes add over depth as `Assumptions.depth_coherence` reads them "
+    "(independent, or a Gram ratio ~ L^-beta: L of them add as L^(1 - beta/2)) in place of `trained depth "
+    "coherence`; the coherent sum's proven upper bound no longer covers the reading.")
+
+BUILT_READ_COHERENCE = Stated(
+    "built read coherence",
+    "a tensor every block reads into a per-block gate zero at init (through no random parameter) gets from each block "
+    "the gate's grown part acting on its gradient, a self-product of what the gate's updates read with coefficient "
+    "<phi(g_t), g> > 0 (backward alignment): it adds over depth as the trained reads do (L under aligned depth "
+    "coherence, not sqrt L), at the init scale too",
+)
+
+RANDOM_READER_CLT = Stated(
+    "random reader before a zero gate",
+    "a tensor every block reads into a zero gate past a random parameter keeps the CLT depth reading at init (sqrt L), "
+    "not derived: the self-product's common part (e.g. W^T W c ~ c) may make it coherent as L grows, and eps sized at "
+    "it then reads up to L^-1/2 low (it damps no step, but does not transfer)",
 )
 
 GROWN_MAP_ATTAINMENT = Stated(
@@ -871,8 +963,9 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "Gronwall is not formalised), and does not supply it (an exact consensus mix still compounds (1 + a)^L). The engine "
     "checks only a block's tested change against L^-1, which does not bound the sandwiched gate term W2^0 (D - D0) "
     "W1^0, the init factors or each update's operator (`grown update operator`); claims.GROWN_STEP_CERTIFICATE's "
-    "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. An update without the applied check states "
-    "`grown response unchecked`.",
+    "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. Under a user-asserted fractional depth "
+    "coherence the per-block deviation is L^-(1 - beta/2), outside the claim, and the check is not applied. An update "
+    "without the applied check states `grown response unchecked`.",
     consequence=("forced_response_near_identity",),
     special_cases=("grown_depth_certificate", "grown_step_certificate", "grown_block_jacobian"),
 )
@@ -958,10 +1051,11 @@ CROSS_ENTROPY_SHIFT = Stated(
 LOSS_INVARIANT_PARAMETER = Stated(
     "loss-invariant parameter",
     "The gradient is identically zero wherever defined (`onset.invariant_params`: a key bias before a softmax, a "
-    "one-entry gain before a normaliser, a router before normalised top-1 weights: there only locally, a finite move "
-    "re-selects), up to rounding, so the parameter is not stepped (no lr, eps, decay or beta "
-    "clocks; one zero at init stays zero, its op dropped): decay would shrink it, and a scale-invariant step would "
-    "make the rounding residue full-size (`exact cancellation`).")
+    "shift the same at every position reaching a per-feature centring over batch / positions (BatchNorm), a one-entry "
+    "gain before a normaliser, a router before normalised top-1 weights: there only locally, a finite move "
+    "re-selects), up to rounding, so the parameter is not stepped (no lr, eps, decay or beta clocks; one zero at init "
+    "stays zero, its op dropped): decay would shrink it, and a scale-invariant step would make the rounding residue "
+    "full-size (`exact cancellation`).")
 
 GAUSSIAN_GATE_SEEDS = Stated(
     "Gaussian gate seeds",
@@ -993,6 +1087,14 @@ UNREACHED_PARAMETER = Stated(
     "unreached parameter",
     "No loss or returned tensor is computed from this parameter: no gradient, no rule. It is left out of the "
     "optimizer, gets no multiplier and keeps the module's own init.")
+
+UNIT_BASE_RATIOS = Stated(
+    "unit base ratios",
+    "Executed as unit scaling (`UnitInit`): stored entries start at unit scale (the module's own init std is not "
+    "read), each use's forward multiplier carries its base gain a (`Primitive.base_gain`) and unit scaling's op "
+    "constants (computed at one sequence length and init law, and fixed there), and one base lr, eps and weight "
+    "decay serve every group. Against the muP rendering this fixes the k - 1 per-group base ratios (a group's lr in "
+    "effective-weight units proportional to a, its eps to 1 / a): a choice of O(1) constants, not derived.")
 
 EXACT_COPIES = Stated(
     "bitwise copies",
@@ -1408,8 +1510,8 @@ ROUTE_MARGIN = Stated(
     "a route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, "
     "and the step there at its RMS (Lemma 3 needs its oscillation over the members), re-selecting a fraction "
     "min(1, (r / sigma)^beta) of the k selected: the cutoff gap's power modulus (p22 eq. 17, Theorem 16), beta "
-    "`Assumptions.route_margin_exponent` (default 1: Gaussian scores at fixed N and k, p22 Lemmas 8-9, a reading at "
-    "init only: after training beta needs a quantitative non-collapse certificate, and an analytic non-vanishing "
+    "`Assumptions.route_margin_exponent` (default 1: Gaussian scores at init, any N and k for a step of oscillation O(r), "
+    "findings 2026-11-19; an RMS budget alone allows 2/3; after training beta needs a quantitative non-collapse certificate, and an analytic non-vanishing "
     "contrast can have no power modulus at all, p25, an unverified gpt-pro answer); a part common to the members "
     "makes sigma over-read",
     consequence=("route_flip",))
@@ -1461,33 +1563,33 @@ RESONANT_BASE_CONSTANTS = Stated(
     "contrast is identically zero (p25's G4A), and a base lr at which another trained component sends the stream the "
     "scores read to 0 (every score then vanishes at every router lr)")
 
+POLAR_ROUTER_ROWS = Stated(
+    "polar router rows",
+    "a flat update on a routed output is read on the selected members at its flat gain times sqrt(N / k) "
+    "(claims.SELECTED_RMS: all its energy on them), an upper bound at every reading. Attained at init where its R "
+    "positions per step are at most about min(fan_in, N) (each position's own descent times a common factor) and in "
+    "training where routed inputs align with its row space; with more positions at isotropic init it is "
+    "max(fan_in - m / 2, fan_in / 2), m = R k / N, so the router's lr there is below its maximal one. The grown part's "
+    "backward still reads spread rows (`per-block grown action`), which a later gradient on the same rows can exceed")
+
 SUMMED_ROUTER_UPDATE = Stated(
     "summed router update",
-    "a router (a trained parameter the route's scores are computed from) with a sign or aligned update: the init "
-    "reading of the weights' change keeps the exponents `router's own descent` attains, the part along the output "
-    "gradient as an upper bound (not derived) and the rest as an uncorrelated sum (`uncorrelated members' own "
-    "changes`). An aligned update (SGD) is that descent at one position per step (the bound is then attained) and sums "
-    "it over several; a sign update's sign map breaks the descent's proportionality at any count. A toy layer "
-    "measures the along part 40x below the members' term at k = 128, D = 32 (findings 2026-10-31), far below the unit "
-    "constants")
+    "a sign, aligned or flat router update keeps the init exponents `router's own descent` attains. The part along "
+    "the output gradient is read as an upper bound and the rest as an uncorrelated sum. An aligned update sums the "
+    "position-wise descents, a sign update changes their direction, and a polar update recovers the descent at low "
+    "rank (`polar router rows`)")
 
 UNSPLIT_ROUTER_UPDATE = Stated(
     "unsplit router update",
-    "a router whose update has no derived coherent / own split (flat, independent or a fraction, e.g. Muon's polar "
-    "update) on a route whose selection is not fixed (k or N grows): not the router's own descent, so no reading of "
-    "the weights' change (claims.ROUTE_WEIGHTS_SPLIT at the init reading, the aligned sum otherwise) is derived or a "
-    "bound for it, at any gradient scale (Muon's router-only change measures above it, findings 2026-10-31, "
-    "2026-11-10, 2026-11-11). Never stated: its coefficients are refused (`NotDerived`) and the obligation recorded "
-    "failed (`Derivation.decided`)")
+    "a router with an independent, fractional or whole-step rescaled sign or aligned update over growing k or N, "
+    "or a flat update producing the member dim without the carried selection. The weights' change lacks a derived "
+    "bound. Its coefficients are refused (`NotDerived`) and the obligation recorded failed (`Derivation.decided`).")
 
 FIXED_COUNT_ROUTER_UPDATE = Stated(
     "fixed-count router update",
-    "a router whose update has no derived coherent / own split (flat, independent or a fraction, e.g. Muon's polar "
-    "update) on a route selecting a fixed k of a fixed N members: the weights' change (the init reading, claims."
-    "ROUTE_WEIGHTS_SPLIT at top = 0, or the aligned sum) is the members' term, the coherent sum over the k members up to "
-    "the constant k, "
-    "an upper bound; attained only if the k members' terms do not cancel (along a growing N, at a fixed k, Muon's "
-    "routed change measures above it, so there the coefficients are not derived)")
+    "a router with an independent, fractional or whole-step rescaled sign or aligned update selecting a fixed k of "
+    "a fixed N members. The weights' change is read at the coherent sum over k, the members' term up to a constant. "
+    "The bound is attained only without cancellation")
 
 JOINT_CAPTURE_INDEPENDENCE = Stated(
     "joint capture independence",
@@ -1945,6 +2047,10 @@ class Assumptions:
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
         then ~ T^(-beta/2) of the value scale; their change is read the same way (`VALUE_CHANGE_COHERENCE`). See
         docs/findings.md for measured values.
+    depth_coherence: how the blocks' update-built per-step changes add over the L blocks of a stream, the derivation's
+        per-step sum standing for the horizon writes' Gram sum (`DEPTH_COHERENCE`): ALIGNED (default: a Gram ratio
+        bounded below, `TRAINED_DEPTH_COHERENCE`, L terms add as L), or a user-stated beta in [0, 1] (a Gram ratio
+        ~ L^-beta: the sum is L^(1 - beta/2); 1 is INDEPENDENT).
     capture_joint_law: whether data-dependent weighted selections and products satisfy
         `JOINT_CAPTURE_INDEPENDENCE`. UNKNOWN leaves their capture law unknown.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`), a Mono, or the rank itself
@@ -2013,6 +2119,12 @@ class Assumptions:
     route_margin_exponent: beta > 0 of the routes' margin law (`ROUTE_MARGIN`): a step r at the ranking tensor
         re-selects a fraction min(1, (r / sigma)^beta). Default 1, the Gaussian scores' (p22 Lemma 8); a stated
         modelling choice, not derived.
+    steps: the run's optimizer steps T, a fact of the user's run (the traced example is its step's batch and positions,
+        `trace`): a Gaussian source's vector queries through T + 1 snapshots, which the trained backward scale's
+        certificate counts (`backward_scale`). None: not stated, so no source is certified by its query count.
+    weight_reads: (parameter, why its executed step reads the weight other than through products) for the trained
+        parameters whose optimizer does (a retraction, a trust ratio, L2 coupled into a nonlinear step), set by
+        `solve.derive_for` from the optimizer (`backward_scale.weight_read`). None (a bare `derive`): not known for any.
 
     Strings are accepted for every choice ("aligned", "1/2", ...) and coerced; unknown values raise
     ValueError. A `Beta` must lie in [0, 1]; route_margin_exponent need only be positive (it may exceed 1).
@@ -2025,6 +2137,7 @@ class Assumptions:
     activation_alignment: Coherence = field(default=Coherence.ALIGNED, metadata=UNNAMED)
     gradient_scale: GradientScale = field(default=GradientScale.TRAINING, metadata=UNNAMED)
     value_independence: Beta = field(default=Beta("1"), metadata=UNNAMED)
+    depth_coherence: Coherence | Beta = field(default=Coherence.ALIGNED, metadata=UNNAMED)
     capture_joint_law: JointLaw = field(default=JointLaw.UNKNOWN, metadata=UNNAMED)
     update_ranks: tuple[tuple[str, Mono | ExactRank], ...] = field(default=(), metadata={"names": "param"})
     fraction_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
@@ -2038,6 +2151,8 @@ class Assumptions:
     desiderata: tuple[str, ...] = field(default=DESIDERATA, metadata=UNNAMED)
     held_selection: bool = field(default=False, metadata=UNNAMED)
     route_margin_exponent: Fraction = field(default=Fraction(1), metadata=UNNAMED)
+    steps: int | None = field(default=None, metadata=UNNAMED)
+    weight_reads: tuple[tuple[str, str], ...] | None = field(default=None, metadata={"names": "param"})
 
     def __post_init__(self):
         def put(name: str, value) -> None:
@@ -2056,6 +2171,8 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
+        how = _unit(coherence(self.depth_coherence), "depth_coherence")       # beta 0 / 1 are aligned / independent
+        put("depth_coherence", {Beta("0"): Coherence.ALIGNED, Beta("1"): Coherence.INDEPENDENT}.get(how, how))
         for named in name_fields():
             if len(named.path) == 1 and getattr(self, named.path[0]) is not None:
                 put(named.path[0], tuple(getattr(self, named.path[0])))
@@ -2086,6 +2203,8 @@ class Assumptions:
         if beta <= 0:
             raise ValueError(f"route_margin_exponent = {beta} must be positive")
         put("route_margin_exponent", beta)
+        if self.steps is not None and (isinstance(self.steps, bool) or not isinstance(self.steps, int) or self.steps < 0):
+            raise ValueError(f"steps must be a nonnegative integer or None, not {self.steps!r}")
 
     def held_for(self, name: str) -> tuple:
         """What the assumptions hold for the parameter or tensor ``name``, each field's default filled in (a restated

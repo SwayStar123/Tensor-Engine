@@ -80,13 +80,24 @@ def _inputs(g, k, n):
             lambda: tanh(g[2] + g[0])][k]()
 
 
+def _run_with_reuse(n, gen, mat, sig, inputs, tr=None):
+    """Execute a program whose matrix indices are in first-use order, keeping each matrix through its last use."""
+    last_use = {m: k for k, m in enumerate(mat)}
+    w = {}
+    g = []
+    for k, m in enumerate(mat):
+        if m not in w:
+            w[m] = torch.randn(n, n, generator=gen, dtype=D)
+        g.append(torch_ops.linear(inputs(g, k, n), w[m], 1, 1, factor=sig[k] / math.sqrt(n),
+                                  transpose=tr[k] if tr is not None else False))
+        if last_use[m] == k:
+            del w[m]
+    return g
+
+
 def _run(n, gen):
     """The executed program (`Programs.gvarsR`): g^k = linear(x^k, W_(mat k), factor sigma_k / sqrt n)."""
-    w = [torch.randn(n, n, generator=gen, dtype=D) for _ in range(4)]
-    g = []
-    for k in range(len(MAT)):
-        g.append(torch_ops.linear(_inputs(g, k, n), w[MAT[k]], 1, 1, factor=SIG[k] / math.sqrt(n)))
-    return g
+    return _run_with_reuse(n, gen, MAT, SIG, _inputs)
 
 
 def _chol_rec(gram, k, s, memo):
@@ -381,12 +392,7 @@ def _prog_t(kind):
 def _run_t(kind, n, gen):
     """The executed program (`Programs.gvarsT`): torch_ops.linear, with transpose=True for a transposed use."""
     mat, tr, sig, inputs = _prog_t(kind)
-    w = [torch.randn(n, n, generator=gen, dtype=D) for _ in range(max(mat) + 1)]
-    g = []
-    for k in range(len(mat)):
-        g.append(torch_ops.linear(inputs(g, k, n, torch), w[mat[k]], 1, 1, factor=sig[k] / math.sqrt(n),
-                                  transpose=tr[k]))
-    return g
+    return _run_with_reuse(n, gen, mat, sig, lambda g, k, n: inputs(g, k, n, torch), tr)
 
 
 def _run_t_resampled(kind, n, gen, gia=False):

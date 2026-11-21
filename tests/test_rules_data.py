@@ -1,6 +1,7 @@
 """The versioned rules interchange is lossless and contains no Python-only values."""
 import json
 import math
+from copy import deepcopy
 from dataclasses import replace
 
 import pytest
@@ -13,17 +14,19 @@ from tensor_engine.solve import eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
                                        GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
-                                       GradientScale, NORM_EPS_DOMINANCE, Verdict)
+                                       GradientScale, NORM_EPS_DOMINANCE, UNIT_BASE_RATIOS, Verdict)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
-from tensor_engine.roles import ParamRole, parameter_roles
+from tensor_engine.roles import ParamRole, blocks, parameter_roles
 from tensor_engine.parameterization import Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_model import GraphModel, Shape
 
 from tensor_engine.model_zoo.models import hdit_graph, mlp
+from .cached import cache
 from .patching import patch_depth_coherence
 from tensor_engine.model_zoo.torch_models import GPT, MLP
 
@@ -119,11 +122,22 @@ def test_unsound_quantities_reach_the_export_and_load_back():
     assert load_rules(data).unsound == derivation.unsound
 
 
-def test_crossovers_reach_the_export_and_load_back():
+@cache
+def _head_crossover_case():
     from tests.test_crossovers import head
     derivation = derive_for(head(), ADAM)
-    rules = parameterize(derivation, ADAM)
-    data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    return derivation, parameterize(derivation, ADAM)
+
+
+@cache
+def _head_crossover_export():
+    derivation, rules = _head_crossover_case()
+    return json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
+
+
+def test_crossovers_reach_the_export_and_load_back():
+    derivation, _ = _head_crossover_case()
+    data = _head_crossover_export()
     head_delta = next(e for e in data["crossovers"] if (e["quantity"], e["name"]) == ("delta", "head"))
     split = next(c for c in head_delta["crossovers"] if c["claim"] == "propagation_split")
     assert (split["leading"], split["dropped"], split["unit"]) == ("1", "1/2", ["share"])
@@ -451,6 +465,45 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     assert loaded.base_sizes == traced.bases
     _check_rests_on(loaded, derivation, rules)
     assert any(item.consequence or item.special_cases for item in loaded.derivation_rests_on)    # links kept
+
+
+def test_a_unit_gauge_s_json_round_trips_its_rules_and_base_gains():
+    """A unit gauge's stepped rules rest on `UNIT_BASE_RATIOS`, and its JSON keeps each use's base gain, as `GraphModel`
+    with ``unit`` executes it (a tied lookup's 1, its head's 1/sqrt(d)); a muP rendering's keeps none."""
+    traced = trace(lambda width: GPT(width, n_layer=1, tied=True), lambda m: (torch.randint(0, 64, (2, 8)),),
+                   (16, 32), {"idx": "BT"})
+    derivation = derive(traced.graph)
+    rules = parameterize(derivation, ADAM, UnitInit())
+    assert all((UNIT_BASE_RATIOS in rule.assumes) == (rule.lr is not None) for rule in rules.values())
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases, gauge=UnitInit(),
+                        base_dims=traced.base_sizes)
+    loaded = load_rules(json.loads(json.dumps(data)))
+    assert loaded.rules == rules
+    assert {name: rule.verification for name, rule in loaded.rules.items()} == {
+        name: rule.verification for name, rule in rules.items()}
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    engine = GraphModel(traced.graph, derivation, rules,
+                        Shape(base, {"width": 1.0}, {stream: 1 for stream in blocks(traced.graph)}), unit=True)
+    assert loaded.base_gains == {op.output.name: gain for op, gain in engine.base_multiplier.items()}
+    assert {loaded.base_gains["wte.weight"], loaded.base_gains["lm_head"]} == {1.0, 16 ** -0.5}
+    mup = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes=traced.bases)
+    assert mup["base_gains"] == {} and load_rules(json.loads(json.dumps(mup))).base_gains == {}
+    with pytest.raises(ValueError, match="base_dims"):
+        export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases, gauge=UnitInit())
+    name = next(iter(data["parameters"]))
+    parameter = data["parameters"][name]
+    bad_unit = {**data, "parameters": {**data["parameters"], name: {**parameter, "unit": 1}}}
+    with pytest.raises(ValueError, match=r"\.unit: expected a bool"):
+        load_rules(bad_unit)
+    multiplier = parameter["entries"]["multiplier"]
+    assert multiplier["level"] == "stated"
+    multiplier["level"] = "proved"
+    with pytest.raises(ValueError, match=r"\.verification: expected level"):
+        load_rules(data)
+    multiplier["level"] = "stated"
+    data["base_gains"] = {}
+    with pytest.raises(ValueError, match="base_gains"):
+        load_rules(data)
 
 
 def test_statuses_required_sizes_and_version():
@@ -940,10 +993,9 @@ def test_export_never_serializes_a_rule_without_a_derived_role():
 
 
 def test_an_infinite_crossover_survives_strict_json():
-    """A crossover past the float range (`crossover._ratio`) exports as "inf"; strict JSON (no Infinity) loads it back."""
-    from tests.test_crossovers import head
-    derivation = derive_for(head(), ADAM)
-    rules = parameterize(derivation, ADAM)
+    """An infinite crossover exports as "inf" and survives a strict JSON round trip."""
+    clean, rules = _head_crossover_case()
+    derivation = replace(clean, crossovers=clean.crossovers.copy())
     key = ("delta", "head")
     derivation.crossovers[key] = tuple(replace(c, crossover=math.inf) for c in derivation.crossovers[key])
     data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}),
@@ -954,10 +1006,7 @@ def test_an_infinite_crossover_survives_strict_json():
 
 
 def test_a_malformed_crossover_ratio_is_rejected():
-    from tests.test_crossovers import head
-    derivation = derive_for(head(), ADAM)
-    data = json.loads(json.dumps(export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
-                                              base_sizes={"width": 32})))
+    data = deepcopy(_head_crossover_export())
     data["crossovers"][0]["crossovers"][0]["crossover"] = "foo"
     with pytest.raises(ValueError, match="malformed ratio"):
         load_rules(data)

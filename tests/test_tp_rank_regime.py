@@ -33,7 +33,7 @@ def _assert_refused(graph, d, optimizer):
     assert expected and set(C.rank_regime_mismatches(d)) == set(expected)
     with pytest.raises(LimitRefusal, match="rank regime mismatch") as refused:
         _compare(graph, d, optimizer)
-    assert all(f"{name}: counted rank r^{e}," in str(refused.value) for name, e in expected.items()), refused.value
+    assert all(f"{name}: counted rank r^{e};" in str(refused.value) for name, e in expected.items()), refused.value
     return expected
 
 

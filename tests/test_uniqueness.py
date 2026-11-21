@@ -431,25 +431,30 @@ def _pure_order_transformer(stream="prenorm"):
     return derive_for(deep_transformer(stream=stream), ADAM, Assumptions(desiderata=()), init_independent_of=("depth",))
 
 
-def test_every_witness_is_exact():
-    """A choice's witness is a point of S; it is also an exact solution (`solve.evaluate`: stable, and no desideratum
-    violated that the engine's point meets): on the pure order's choices of the models the anomalies study, and on the choice
-    that remains with the desiderata (a dropout MLP with a pinned SP init: mu[W_h1] against sigma[W_in])."""
+@cache
+def _pinned_dropout_tradeoffs():
     from tensor_engine.model_zoo.models import dropout_mlp
-    reports = [_pure_order_transformer(), _pure_order_transformer("normalized"),
-               derive_for(dropout_mlp(p=0.2), ADAM,
-                          init={"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))})]
-    found = [t for d in reports for t in d.uniqueness().undetermined()]
+
+    d = derive_for(dropout_mlp(p=0.2), ADAM,
+                   init={"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))})
+    return tuple(d.undetermined())
+
+
+def test_every_witness_is_exact():
+    """The pure-order transformers' choices and the pinned SP dropout MLP's choice have exact witnesses."""
+    found = []
+    for stream, expected in (("prenorm", ("mu[ln_attn]", "alpha[res_attn]")),
+                             ("normalized", ("mu[embed]", "sigma[unembed]"))):
+        choices = _pure_order_transformer(stream).uniqueness().undetermined()
+        assert expected in {(str(t.objective), str(t.partner)) for t in choices}
+        found.extend(choices)
+    found.extend(_pinned_dropout_tradeoffs())
     assert len(found) >= 8 and all(t.exact for t in found), [str(t) for t in found if not t.exact]
 
 
 def test_pinned_sp_dropout_mlp_choice_has_an_exact_nongauge_witness():
     """The LP's unbounded choice has an exact one-unit witness which changes dropout noise and a loss read."""
-    from tensor_engine.model_zoo.models import dropout_mlp
-
-    d = derive_for(dropout_mlp(p=0.2), ADAM,
-                   init={"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))})
-    (tradeoff,) = d.undetermined()
+    (tradeoff,) = _pinned_dropout_tradeoffs()
 
     assert (str(tradeoff.objective), str(tradeoff.partner), tradeoff.gain) == (
         "sigma[W_in]", "mu[W_h1]", None)
@@ -566,14 +571,17 @@ def test_the_residual_multipliers_are_determined_on_depth():
 
 
 def test_uniqueness_readers_refuse_an_unsettled_evaluation(monkeypatch):
-    """`effects_at`, `exact_at` and `symmetry_problems` read rows off the shared guarded evaluation (`solve._evaluated`):
-    with one stream sweep allowed the deep transformer's evaluation does not settle, so each reports it unavailable
-    (None, or why) instead of reading the last iterate (`effects_at` once returned {} there)."""
+    """The uniqueness readers report a refused stream solve as unavailable."""
     d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
     call = next(c for c in sc.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
                 if c.axis == "depth")
     assert uq.effects_at(d, call, {}) == {} and uq.exact_at(d, call, {}) is not None
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
+
+    def refuse(*args):
+        raise solve.Unsolved("test refusal")
+
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 1)
+    monkeypatch.setattr(solve, "_least_fixed_point", refuse)
     assert uq.effects_at(d, call, {}) is None and uq.exact_at(d, call, {}) is None
     (problem,) = uq.symmetry_problems(d, call, {})
     assert problem.startswith("does not evaluate: an evaluation did not settle; no reading is taken off it: residual "

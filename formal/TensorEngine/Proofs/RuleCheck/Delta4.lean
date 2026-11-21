@@ -39,8 +39,8 @@ theorem delta_linear_shared_aligned_sound (op : OpInfo) (hk : op.kind = "linear"
     (hplain : Plain op) :
     UpperSum A r qsh ts ∧ ∃ e, s'.emits = s.emits ++ [("local", e)] ∧ Upper A r qloc e := by
   have hp : op.supportOver = none := hplain
-  simp [delta, hk, hst, hrank, hch, hf, hpg, hp, nth, need, ctxFactor, updateGains, ALIGNED_UPDATE_ACTION, Claim.coef, sumOpt,
-    keep, emit] at h
+  simp [delta, hk, hst, hrank, hch, hf, hpg, hp, nth, need, ctxFactor, linearUpdateGains, selectedLinearGains,
+    updateGains, ALIGNED_UPDATE_ACTION, Claim.coef, sumOpt, keep, emit] at h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
   obtain ⟨nx, ndx, nmu, nG, ns2, nkk, nP⟩ := h0
   have nn2 : Nonneg (fun N => n N ^ 2) := fun N _ => sq_nonneg _
@@ -109,17 +109,16 @@ theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.
     have a := mul_nonneg (mul_nonneg (nkk N hN) (nD N hN)) (nb N hN)
     have b := ns N hN
     nlinarith [le_max_left K 0, le_max_right K 0]
-  by_cases hg : ctx.channel = "prop_grown" ∧ dx.isSome ∧ dy.isSome
+  by_cases hg : ctx.channel = "prop_grown" ∧ dx.isSome ∧ dy.isSome ∧ how = "aligned"
   · -- the grown-map response: the incoming change twice (itself and its forced response), then the branches
-    obtain ⟨hc, hsx, hsy⟩ := hg
+    obtain ⟨hc, hsx, hsy, hal⟩ := hg
     obtain ⟨e, rfl⟩ := Option.isSome_iff_exists.mp hsx
     obtain ⟨b, rfl⟩ := Option.isSome_iff_exists.mp hsy
-    have hal : how = "aligned" := by rw [hhow, opDepthCoherencePolicy, hc]; exact propGrownPolicyEvaluatesAligned _
     subst hal
+    rw [hc] at hhow
     have hts : ts = [e, e.add Exp.one] ++ ods.map fun g => (k.add b).add g := by
       simp [delta, hk, hn, hf, hd, hsg, hc, nth, need, ctxFactor, Gen.residualGrownResponse, Gen.residualBranchFactor,
-        Claim.exponent, Claim.termValue, FORCED_RESPONSE_NEAR_IDENTITY, requireAll_run, depthCoherencePolicy,
-        opDepthCoherencePolicy] at h
+        Claim.exponent, Claim.termValue, FORCED_RESPONSE_NEAR_IDENTITY, requireAll_run, ← hhow] at h
       obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
       simp
     subst hts
@@ -134,8 +133,9 @@ theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.
     linarith
   · have hts : ts = dx.toList ++ branchTerms k ods dy := by
       subst how
-      cases dx <;> cases dy <;> (try simp at hg) <;>
-      simp [delta, hk, hn, hf, hd, hsg, hg, nth, need, ctxFactor, residualFactor, keep, sumOpt,
+      cases dx <;> cases dy <;> (try simp at hg) <;> by_cases hcp : ctx.channel = "prop_grown" <;>
+      (try simp only [hcp, true_implies] at hsg hg) <;>
+      simp [delta, hk, hn, hf, hd, hsg, hg, hcp, nth, need, ctxFactor, residualFactor, keep, sumOpt,
         Gen.residualBranchFactor] at h <;>
       obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;>
       simp [branchTerms, List.filterMap_map, Function.comp_def, ← List.map_eq_flatMap]

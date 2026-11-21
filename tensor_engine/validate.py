@@ -56,7 +56,7 @@ from .primitives.softmax import plain_rows
 from .rules import reselects
 from .primitives.keymask import objective
 from .provenance import backward_regimes_at, scoped, zero_set
-from .solve import Derivation, derive_for, evaluate_resolved, keeps_history
+from .solve import Derivation, derive_for, evaluate_resolved, profiled_reads
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -855,13 +855,14 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 
 
 def earliest_layer(graph) -> frozenset[str]:
-    """The tensors and parameters of a block whose stream keeps every block's writes (a depth stack): the engine reads
-    their gradients at the earliest entries' (`Primitive.earliest_gradient`), measured at the earliest layer where
-    they are not identically zero (`_first_nonzero`)."""
+    """The tensors and parameters of a block whose stream keeps every block's writes (a depth stack) and is read with
+    its scale seen by the loss (`solve.profiled_reads`): the engine reads their gradients at the earliest entries'
+    (`Primitive.earliest_gradient`), measured at the earliest layer where they are not identically zero
+    (`_first_nonzero`). A block reading its stack only through normalisers has one gradient at every layer."""
+    profiled = profiled_reads(graph)
     out: set[str] = set()
     for block in roles.blocks(graph).values():
-        start = block.stream.producer
-        if keeps_history(start):
+        if any(op.output.name in profiled for op in block.ops):
             out |= {op.output.name for op in block.ops} | {op.param.name for op in block.ops if op.param is not None}
     return frozenset(out)
 
@@ -1792,7 +1793,7 @@ class UserModule:
     def predicted_rms(self, seq: int, batch: int) -> dict:
         """`GraphModel.predicted_rms` of the traced graph at the trace's base build (`Traced.engine_model`); for a
         tensor computed from a parameter the module keeps at its own init (`Traced.kept_init`), why it predicts none."""
-        model = self.traced.engine_model(dict(self.traced.bases), self.rules, self.derivation, self.init_law)
+        model = self.traced.engine_model(dict(self.traced.bases), self.rules, self.derivation, self.init_law, seq)
         found = model.predicted_rms(seq, batch=batch)
         kept, graph = self.traced.kept_init(), self.traced.graph
         for name in found if kept else ():

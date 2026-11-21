@@ -19,6 +19,7 @@ from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.claims.routing import (ACT_SOFTPLUS_BACKWARD, ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, AREA,
                                           CLAIMS, ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER,
                                           ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT, SPARSE_ALIGNED_SUM, SPARSE_RMS)
+from tensor_engine.newton_schulz import polar
 from tests.patching import patch_claim
 
 F = Fraction
@@ -34,7 +35,7 @@ def _with_terms(claim, terms):
 def test_area_and_claim_names():
     assert AREA == "Routing"
     assert [c.name for c in CLAIMS] == ["route_normalizer", "route_forward", "route_backward_values",
-                                        "route_weight_change", "route_weights_split", "sparse_rms",
+                                        "route_weight_change", "route_weights_split", "sparse_rms", "selected_rms",
                                         "sparse_aligned_sum", "routed_effective_positions", "act_softplus_forward",
                                         "act_softplus_lipschitz", "act_softplus_backward"]
 
@@ -272,6 +273,31 @@ def test_sparse_identities():
     assert u.sum().item() ** 2 <= len(T) * u.pow(2).sum().item() + 1e-12
     u[T] = 0.7                                                # aligned: equality
     assert math.isclose(u.sum().item() ** 2, len(T) * u.pow(2).sum().item(), rel_tol=1e-12)
+
+
+@pytest.mark.parametrize("disjoint", [True, False], ids=["attained", "reused-members"])
+def test_selected_rms_bounds_the_executed_polar_router_step(disjoint):
+    """SELECTED_RMS on the executed polar router step: the selected rows' RMS is at most sqrt(N / k) the RMS over all
+    N rows at every position, with equality (all energy selected) for orthogonal inputs on disjoint selections, where
+    the step is each position's own descent direction; reused members leave energy on other rows."""
+    members, width, positions, top = (256, 64, 16, 2) if disjoint else (64, 64, 512, 4)
+    rng = torch.Generator().manual_seed(0)
+    inputs = torch.randn(positions, width, generator=rng, dtype=torch.float64)
+    if disjoint:
+        inputs = torch.linalg.qr(inputs.T).Q.T * width ** 0.5      # orthogonal rows: X X^T = D I
+        selected = torch.randperm(members, generator=rng)[:positions * top].reshape(positions, top)
+    else:
+        selected = torch.rand(positions, members, generator=rng).topk(top, dim=1).indices
+    cotangents = torch.randn(positions, top, generator=rng, dtype=inputs.dtype)
+    sparse = inputs.new_zeros(positions, members).scatter_(1, selected, cotangents)
+    changes = inputs @ polar(sparse.T @ inputs).T
+    selected_ms = changes.square().gather(1, selected).mean(1)
+    bound = (members / top) * changes.square().mean(1)      # the claim's (n / k) ms over all, squared RMS
+    assert torch.all(selected_ms <= bound * (1 + 1e-12))
+    if disjoint:
+        assert torch.allclose(selected_ms, bound, rtol=1e-9)
+    else:
+        assert torch.all(selected_ms < bound * (1 - 1e-6))
 
 
 def test_forward_identity_monte_carlo():

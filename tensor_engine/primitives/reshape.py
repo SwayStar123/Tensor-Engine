@@ -37,11 +37,10 @@ def _positions_kept(before, after) -> bool:
 _CHANGED = object()     # an extent `_row_major_kept` matches with nothing (a selected axis)
 
 
-def _row_major_kept(before: tuple, after: tuple, middle: bool = False) -> list[tuple[int, int]]:
+def _row_major_kept(before: tuple, after: tuple) -> list[tuple[int, int]]:
     """(input, output) executed axes a row-major regroup of ``before`` into ``after`` keeps: the leading and trailing
     axes of identical extent (the same entry; never "infer", whose extent each side infers), up to the first that
-    differs from either end; with ``middle``, also the one axis left between them on each side (the entry count over
-    the others' extents on both sides: one extent)."""
+    differs from either end."""
     def same(a, b) -> bool:
         return a is not _CHANGED and a != "infer" and a == b
     pairs, left = [], 0
@@ -52,8 +51,6 @@ def _row_major_kept(before: tuple, after: tuple, middle: bool = False) -> list[t
     while right <= min(len(before), len(after)) - left and same(before[-right], after[-right]):
         pairs.append((len(before) - right, len(after) - right))
         right += 1
-    if middle and len(before) - len(pairs) == len(after) - len(pairs) == 1 and before[left] is not _CHANGED:
-        pairs.append((left, left))
     return pairs
 
 
@@ -138,7 +135,7 @@ class Reshape(Gather, Primitive):
                 raise DerivationError(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
             selected = set(op.attrs.get("select") or ())
             features = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
-            return [[("out", q), ("in", 0, p)] for p, q in _row_major_kept(features, y.dims, middle=True)]
+            return [[("out", q), ("in", 0, p)] for p, q in _row_major_kept(features, y.dims)]
         if x.physical_layout is not None:
             return self._executed_links(op, tuple(x.physical_layout))
         why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
@@ -409,10 +406,12 @@ class Reshape(Gather, Primitive):
     def invariance(self, op, out, copies):
         # a shift the same at every position stays one under a selection of features alone: an unbound feature axis
         # (`physical_index`), or `select` ranges regrouped into as many feature axes (the executor's batch and position
-        # axes kept); another slice's selection is not recorded: no claim
+        # axes kept); another slice's selection is not recorded: no claim. A regroup passes it where each output
+        # position reads its own input position (`_keeps_positions`): one moving features onto positions does not
         features_only = "physical_index" in op.attrs or (
             "select" in op.attrs and "position_index" not in op.attrs and len(op.output.dims) == len(op.inputs[0].dims))
-        return [passes(out, {POSITION} if features_only or not op.attrs.get("slice") else ())]
+        kept = features_only or (not op.attrs.get("slice") and _keeps_positions(op))
+        return [passes(out, {POSITION} if kept else ())]
 
     def forward_zero(self, op, z, pz):
         return z[0]

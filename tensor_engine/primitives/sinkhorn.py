@@ -34,12 +34,6 @@ POSITIVE_EPS_TRANSFER = Stated(
     "retention exp(-Theta(eps L)) stays Theta(1); without a growing composed depth epsilon is width-constant")
 
 
-UNIFORM_INIT_MIXING = Stated(
-    "uniform init mixing",
-    "at vanishing logits (zero bias and a vanishing projection) the executed mixing is s_{eps,K} J, so the streams "
-    "reach consensus after one block (gpt-6-pro p21 Lemma 4, unverified, task 85)")
-
-
 def _copy_defect(op, decay) -> tuple[Stated, ...]:
     """The copy rule's assumptions on the column sums of identical input copies at ``op``. The defect's logit
     gradient is eps C rho^(K-1) in l1 (SINKHORN_COLUMN_SENSITIVITY: C n-free, H of BOUNDED_LOGITS, rate at H + 1), so
@@ -206,11 +200,11 @@ class Sinkhorn(Primitive):
         rows = op.attrs["rows"]
         if scale is None:
             return MixingBound((Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
-                                       "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),
-                                UNIFORM_INIT_MIXING), None)
+                                       "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),),
+                               None)
         stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}")
         defect = mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE])
-        return MixingBound((stated, self._leakage(rows, iters, eps, scale), UNIFORM_INIT_MIXING), defect)
+        return MixingBound((stated, self._leakage(rows, iters, eps, scale)), defect)
 
     @staticmethod
     def _leakage(rows, iters, eps, scale) -> Stated:

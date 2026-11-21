@@ -25,14 +25,24 @@ def pilot():
     return design.trace_arms(ARGS, "llama", WIDTHS, design.START)
 
 
+@pytest.fixture(scope="module")
+def registered_certificate(registered):
+    return design.certificate(registered, WIDTHS, coord.STEPS)
+
+
+@pytest.fixture(scope="module")
+def pilot_certificate(pilot):
+    return design.certificate(pilot, WIDTHS, coord.STEPS)
+
+
 def _failures(records):
     return [r for r in records if r["reasons"]]
 
 
-def test_the_registered_llama_design_certifies_and_is_what_the_search_returns(registered):
+def test_the_registered_llama_design_certifies_and_is_what_the_search_returns(registered, registered_certificate):
     """The search steps from START past its window crossovers to 1 x 64, whose stream row's open decay bound has no
     power on K (`design._bounded`), then halves that row's crossovers' count to the registered 1 x 32."""
-    records = design.certificate(registered, WIDTHS, coord.STEPS)
+    records = registered_certificate
     assert records and not _failures(records) and design.refusal(registered, WIDTHS, coord.STEPS) is None
     found, _, tried = design.search(ARGS, "llama", WIDTHS, coord.STEPS, design.START, report=lambda line: None)
     assert found == design.DESIGN["llama"] and tried[-1] == (found, None)
@@ -40,8 +50,8 @@ def test_the_registered_llama_design_certifies_and_is_what_the_search_returns(re
     assert "the open decay bound has no power on K" in tried[1][1]
 
 
-def test_the_pilot_design_is_refused_with_its_crossovers_and_proposes_one_past_its_window(pilot):
-    records = design.certificate(pilot, WIDTHS, coord.STEPS)
+def test_the_pilot_design_is_refused_with_its_crossovers_and_proposes_one_past_its_window(pilot, pilot_certificate):
+    records = pilot_certificate
     assert len(_failures(records)) == len(records) > 0
     assert all("crossovers at or above the smallest width" in r["reasons"][0] for r in records)
     reason = design.refusal(pilot, WIDTHS, coord.STEPS)
@@ -60,8 +70,8 @@ def test_the_certificate_reads_the_crossovers_the_runs_trace_reaches(registered,
         assert counts == {("sign_update_coherence", layout.uses), ("propagation_split", layout.vocab)}
 
 
-def test_a_mixed_rows_separation_is_certified_by_both_polar_bounds(registered):
-    mixed = [r for r in design.certificate(registered, WIDTHS, coord.STEPS) if r["law"] == "mixed"]
+def test_a_mixed_rows_separation_is_certified_by_both_polar_bounds(registered_certificate):
+    mixed = [r for r in registered_certificate if r["law"] == "mixed"]
     assert mixed
     for r in mixed:
         assert r["largest"] < 1 and r["gaps"] == 1
@@ -71,10 +81,10 @@ def test_a_mixed_rows_separation_is_certified_by_both_polar_bounds(registered):
         assert k_bound <= 0 and decayed_bound < 0    # K ⊂ {c·y ≤ 0}, d ⊙ K \ {0} ⊂ {c·y > 0}
 
 
-def test_a_mixed_row_whose_sections_overlap_does_not_certify(pilot):
+def test_a_mixed_row_whose_sections_overlap_does_not_certify(pilot_certificate):
     """The pilot's crossovers sit at 12.57 x the base width, so the family also reaches end ratios far past the decay
     bounds' constants: their refusals (`design._bounded`, both sides) follow the overlap's."""
-    (record,) = [r for r in design.certificate(pilot, WIDTHS, coord.STEPS)
+    (record,) = [r for r in pilot_certificate
                  if (r["arm"], r["tensor"], r["quantity"]) == ("engine", "blocks.stream", "delta")]
     overlap, *unpowered = record["reasons"][-3:]
     assert record["bounds"] is None and "the sections overlap" in overlap
@@ -85,10 +95,10 @@ def test_a_mixed_row_whose_sections_overlap_does_not_certify(pilot):
 
 
 def test_a_mixed_row_with_disjoint_sections_but_a_crossover_in_the_window_fails_on_the_crossover_not_the_separation(
-        pilot):
+        pilot_certificate):
     """Its sections are disjoint, so d ⊙ K is separated; the crossover at 12.57 x the base width fails it, and with it
     both decay bounds' power (a law at that crossover weight ends within each bound's constant)."""
-    (record,) = [r for r in design.certificate(pilot, WIDTHS, coord.STEPS)
+    (record,) = [r for r in pilot_certificate
                  if (r["arm"], r["tensor"], r["quantity"]) == ("engine", "out.weight", "delta")]
     assert record["bounds"][0] <= 0 and record["bounds"][1] < 0
     window, *unpowered = record["reasons"]

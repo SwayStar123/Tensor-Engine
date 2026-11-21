@@ -181,7 +181,8 @@ theorem alignedGrownDelta {op : OpInfo} (hk : op.kind = "linear")
     (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op headCtx.assumptions) = pure (Mlp2.width 1)) :
     GrownDelta wA wr op (Mlp2.width (-1)) (Mlp2.width (-1)) headCtx [EQ WΩ wn2 X] qg :=
   grownDelta_linear (k := Exp.one) (qmu := fun N => gc N ^ 2) (kk := fun _ => (1 : ℝ) ^ 2)
-    (Gq := fun N => (wn2 N : ℝ) ^ 2) hk hst hrank hug rfl hpg upper_gc upper_one_sq (upperSum_single n_upper_sq)
+    (Gq := fun N => (wn2 N : ℝ) ^ 2) hk hst hrank (by simpa [linearUpdateGains, selectedLinearGains] using hug)
+    rfl hpg upper_gc upper_one_sq (upperSum_single n_upper_sq)
     ⟨EQ_nonneg _ _, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _⟩ 1 qg_le
 
 theorem X_upper : Upper wA wr (EQ WΩ wn2 X) Exp.one := ⟨1, fun N hN => by rw [X_ms N hN]; simp [val_one']⟩
@@ -240,7 +241,8 @@ theorem routed_run (pv : Bool) :
     (withEmits (delta (routedOp pv) [Exp.one] [none] (some ⟨some (Mlp2.width (-1)), some (Mlp2.width (-1)), none⟩)
       { headCtx with channel := "shared" })).run {} = .ok ([Exp.one], {}) := by
   have h := delta_linear_split_shared_run (routedOp pv) rfl _ rfl { headCtx with channel := "shared" } rfl "aligned" rfl
-    none rfl [Mlp2.width 1] [] (by simpa [updateGainsPart] using routed_ug pv) (by simp [updateGainsPart])
+    none rfl [Mlp2.width 1] [] (by simpa [selectedLinearGains, updateGainsPart] using routed_ug pv)
+    (by simp [updateGainsPart])
     (Mlp2.width 1) (routed_pg pv) Exp.one rfl Exp.one (Mlp2.width (-1)) (Mlp2.width (-1)) [] [] {}
   have he : (((Mlp2.width (-1)).add (Mlp2.width 1)).add Exp.one).add Exp.one = Exp.one := by decide +kernel
   cases pv <;> simp [withEmits, StateT.run_bind, h, he]

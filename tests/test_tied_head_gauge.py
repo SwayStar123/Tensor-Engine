@@ -22,6 +22,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine import rescaling
 from tensor_engine.rescaling import MAX_HELD_COMBINATIONS, NoPlacement, placements
 from tensor_engine.sde import Undetermined
+from tests.cached import copied
 from tests.slope_null import Mean, lowered, predicted, slopes
 from tests.test_lint_gauge import attention
 
@@ -101,6 +102,11 @@ class TwoReads(nn.Module):
 OPTIMIZERS = {"adam": ADAM, "muon": MUON, "sgd": SGD, "lion": LION, "shampoo": SHAMPOO, "soap": SOAP, "lamb": LAMB}
 
 
+@copied
+def _placement_traces(aux):
+    return traced(aux=aux), traced(HEAD, aux=aux).graph
+
+
 @pytest.mark.parametrize("optimizer", OPTIMIZERS.values(), ids=OPTIMIZERS)
 @pytest.mark.parametrize("aux", [None, "sum", "hidden"])
 def test_the_absorbed_head_multiplier_is_a_placement(optimizer, aux):
@@ -110,8 +116,8 @@ def test_the_absorbed_head_multiplier_is_a_placement(optimizer, aux):
     (`noise_powers`): lr by f^(1+e-r), eps by f^-p, weight decay by f^-(1+e-r), r = 1 for a weight-relative step
     (LAMB; a coefficient the theory leaves undetermined stays so). lint names the site and the moved
     parameters; with `free=` there is nothing to report. A second output returned beside the logits is rescaled."""
-    model = traced(aux=aux)
-    default, free = derive_for(model.graph, optimizer), derive_for(traced(HEAD, aux=aux).graph, optimizer)
+    model, freed = _placement_traces(aux)
+    default, free = derive_for(model.graph, optimizer), derive_for(freed, optimizer)
     f = free.factors["lm"]
     assert f != ONE
     (placement,) = placements(default, optimizer).placements

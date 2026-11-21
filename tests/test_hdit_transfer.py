@@ -23,8 +23,9 @@ from experiments import hf_transfer as hf
 from experiments import verdicts
 from tensor_engine import Mono, Undetermined
 from tensor_engine.assumptions import Checked, Verdict
+from tests.cached import deepcopy
 from tests.experiment_helpers import (PROXY, SYNTHETIC, TOY, InlinePool, P, anchor_noise, bowl,  # noqa: F401
-                                      landscape_train, synthetic_cifar, toy, toy_engine)
+                                      landscape_train, synthetic_cifar, toy, toy_bases, toy_engine)
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -582,11 +583,22 @@ def test_validation_and_test_batches_are_fixed_and_cover_every_image_once(tmp_pa
 
 # ---------------------------------------------------------------- refusals
 
+@pytest.fixture(scope="module")
+def toy_trace():
+    return hd.trace_hdit(toy_bases(TOY))
+
+
 @pytest.fixture
-def real_derivation(toy, monkeypatch):
-    """`hdit_engine` with its derivation replaced by an issue-free stand-in (tests pass the rules to use)."""
+def real_derivation(toy, toy_trace, monkeypatch):
+    """`hdit_engine` with a private toy trace and an issue-free stand-in for the derivation."""
     derivation = types.SimpleNamespace(issues=[], unresolved=[], factors=toy.factors, stated=["s"], coupled={},
                                        joint_optimality_unchecked=[])
+
+    def traced_at(bases):
+        assert bases == toy_bases(TOY)
+        return deepcopy(toy_trace)
+
+    monkeypatch.setattr(hd, "trace_hdit", traced_at)
     monkeypatch.setattr(hd, "derive_for", lambda graph, optimizer: derivation)
     return derivation
 
@@ -632,7 +644,6 @@ def test_engine_accepts_a_frozen_parameter_that_has_no_step(toy, real_derivation
 def test_the_report_pins_the_init_draw_the_factors_and_the_unchecked_notes(toy, real_derivation, monkeypatch, tmp_path):
     patched(monkeypatch, toy.rules)
     pinned = ht.derive_engine(TOY)
-    runs = []
     monkeypatch.setattr(ht, "train", landscape_train())
     ht.execute(InlinePool(), TOY, tmp_path, "unused", pinned)
     variants = {}

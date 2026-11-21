@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from ..assumptions import ROUTE_MARGIN
-from .core import F, Claim, claim_exports
+from .core import F, Bounds, Claim, claim_exports
 
 AREA = "RouteFlips"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Set",
@@ -88,6 +88,24 @@ ROUTE_CHANGE_SPLIT = Claim(
       scale • (RouteFlips.routed A s' F' - RouteFlips.routed A s F) +
         scale • (RouteFlips.routed B s' F' - RouteFlips.routed A s' F') ∧
       ‖scale • (RouteFlips.routed B s' F' - RouteFlips.routed A s' F')‖ ≤ |scale| * (if A = B then 0 else diam))
+""",
+)
+
+CONVEX_COMBINATION_DIAMETER = Claim(
+    name="convex_combination_diameter",
+    bounds=Bounds.UPPER,
+    used_by="Keymask.post_solve_premises (bounds the output change due to re-selection by the value diameter)",
+    statement=("For probability vectors p and q on one finite index set and values F with all pairwise distances "
+               "at most D, the norm of sum_i p_i F_i minus sum_i q_i F_i is at most D. For re-selection, p and q "
+               "are supported on the old and new visible sets, respectively, with post-step values in both sums. "
+               "A sink is an index of value zero."),
+    terms=(),
+    lean_identity="""
+∀ {E : ℕ} {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V]
+    (p q : Fin E → ℝ) (F : Fin E → V) (D : ℝ),
+    (∀ i, 0 ≤ p i) → (∀ i, 0 ≤ q i) → (∑ i, p i) = 1 → (∑ i, q i) = 1 →
+    (∀ i j, ‖F i - F j‖ ≤ D) →
+    ‖(∑ i, p i • F i) - (∑ i, q i • F i)‖ ≤ D
 """,
 )
 
@@ -339,7 +357,8 @@ ROUTE_TWO_SCALE = Claim(
 """,
 )
 
-CLAIMS = (ROUTE_CHANGE_SPLIT, ROUTE_FLIP_RMS, ROUTE_FLIP_PROBABILITY, ROUTE_FLIP, ROUTE_TWO_SCALE)
+CLAIMS = (ROUTE_CHANGE_SPLIT, CONVEX_COMBINATION_DIAMETER, ROUTE_FLIP_RMS, ROUTE_FLIP_PROBABILITY, ROUTE_FLIP,
+          ROUTE_TWO_SCALE)
 
 __all__ = claim_exports(globals())
 

@@ -44,10 +44,6 @@ _SELECTED = ("`SPREAD_MEMBERS`: the selected weights carry the order-statistic f
              "Gaussian logit law, below any power of N: not derived")
 _SELECTED_TODO = ("findings 2026-10-30 'A raw top-k of softmax router weights carries an order-statistic factor' "
                   "(open items: todo 'P0.10.3 Frontend reach')")
-_LAYER = ("read_attn", "ln_attn", "W_q", "W_k", "W_v", "q_norm", "k_norm", "scores", "probs", "attn", "merge", "W_o",
-          "read_mlp", "ln_mlp", "W_up", "act", "W_down", "sum_mlp")
-_CHANGING = (*(f"{name}{i}" for i in (0, 1) for name in _LAYER), "sum_attn1", "push", "read_out", "ln_f", "unembed")
-_READS = ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1")
 _TIED = ("findings 2026-11-06 'One-step changes along a sequence tied to width fall below the engine, even at fixed "
          "memory (open)'")
 _TIED_CAUSE = ("undiagnosed: not Adam's eps, the CLT reading or the graph's positions; the input layers' miss tracks "
@@ -198,12 +194,6 @@ MISSES: tuple[Miss, ...] = (
          SLOPES, Mean(0.0063, 0.00092, 7)),
     Miss("depth tied forward offsets", ("-1/2", True), "+0.046 ± 0.0063 (held-out seed sets 8..15)", SUBLEADING,
          SLOPES, Mean(0.046, 0.0063, 7)),
-    # test_depthmix: zero-query reads' slopes along depth (L <= 32)
-    *(Miss("depthmix zero query offsets", key, f"{m.value:+.3g} ± {m.se:.2g} (held-out seeds 8..15)",
-           "finite depth: tied reads reach the entries' scale only by L = 256", SLOPES, m)
-      for key, m in ((("tied", "read_attn0"), Mean(0.179, 0.023, 7)), (("tied", "read_out"), Mean(0.150, 0.023, 7)),
-                     (("untied", "read_attn0"), Mean(0.100, 0.0066, 7)),
-                     (("untied", "read_out"), Mean(0.137, 0.0075, 7)))),
     # test_muon_rank: the executed direction's last entry slope (widths 256..512) along K = width^rho
     Miss("muon rank ray offsets", 1.0, "+0.019 ± 0.0011 (held-out seeds 8..15)", "the rank's finite-K terms", SLOPES,
          Mean(0.019, 0.0011, 7)),
@@ -231,9 +221,6 @@ MISSES: tuple[Miss, ...] = (
            "Muon -0.25 to -0.31 (Adam -0.18, within the allowance); cap 0.4 at held-out seeds 1000+, a tripwire",
            _MEMBER, _FRONTIER, 0.4)
       for kind in ("route", "feature_softmax") for name in ("W_down", "glu")),
-    Miss("primitive deviations", ("route", "experts", "delta", "scores"),
-         "Muon +0.26 to +0.28 above the engine; cap 0.3 at held-out seeds 1000+, a tripwire", _ROUTER_RANK,
-         _FRONTIER, 0.3),
     Miss("primitive deviations", ("feature_softmax", "experts", "delta", "W_router"),
          "Muon +0.29 at 32 positions, +0.26 at 256 (gradient rank N - 1); cap 0.3 at held-out seeds 1000+, a tripwire",
          _ROUTER_RANK, f"{_FRONTIER}; findings 2026-10-30 'A raw top-k of softmax router weights carries an "
@@ -257,18 +244,6 @@ MISSES: tuple[Miss, ...] = (
                              *((q, n) for q in ("grad", "param") for n in ("W_gate", "W_up", "W_down")))),
     *(Miss("primitive deviations", (kind, "width", "delta", "unembed"), "not recorded", _HEAD, _HEAD_TODO)
       for kind in ("depth_read", "grouped")),
-    *(Miss("primitive deviations", (kind, "depth", "delta", name),
-           "+0.5 to +1.27 over the changing tensors; one coarse cap 1.3 at the largest held-out size, a tripwire",
-           "zero queries without a depth multiplier: the blocks' own updates add coherently into every read while a "
-           "read starts at n^-1/2 of its sources, so its pre-norm turns by ~n^1/2 of a block's relative change; the "
-           "engine reads the norm's saturated change, O(1)",
-           f"todo 'Theory Q2' (the zero-init depth read); {_FRONTIER}", 1.3)
-      for kind in ("depth_push", "depth_stack") for name in _CHANGING),
-    *(Miss("primitive deviations", (kind, "depth", "grad", name), "not recorded",
-           "block 1's read mixes one source, so its norm divides by that source's scale, not the representative "
-           "read's n^-1/2 of it: the representative forward over-states a read's own gradient by up to n^1/2 "
-           "(`depth_stack.EARLY_READS`)", _FRONTIER)
-      for kind in ("depth_push", "depth_stack") for name in _READS),
     Miss("primitive deviations", ("delta_rule", None, "delta", "W_out"),
          "-0.6 to -0.7 against the engine's 0",
          "the read's change from its scores lies in the span of the memory's few values, overlapping W_out's rows only "
@@ -335,6 +310,30 @@ MISSES: tuple[Miss, ...] = (
     Miss("score row law sink attend", 1.0, "correlation 0.665 against the covariance ratio 0.652 (beyond 4 SE)",
          "attend_out's correlation is the live rows' mean cosine, so their unequal powers are read at their mean",
          "docs/todo.md (cited by the xfail; no item names it)"),
+    Miss("kappa first-order gain", "W_in",
+         "limit gain relative to W_out: 0.0783 ± 0.0007 against step constants' 0.0743 (about 6 SE; band 3 SE)",
+         "undiagnosed: the step constants' tanh statistics or independence reading",
+         "todo R2 'Cross-architecture transfer'; findings 2026-11-19 'The finite-K readout term'"),
+    Miss("recurrence use-sum counterexamples", "cancelling scan",
+         "ratios zero to float64 rounding against 17/12 (the noncancelling control)",
+         "the position signs cancel the mean's coherent part", "todo 'Moonshots 4 opens', p29"),
+    *(Miss("recurrence use-sum counterexamples", length, f"{2 / length:g} against the lower bound 1/4",
+           "the signed uses sum to 2, so the mean has norm 2/T while each use has norm 1",
+           "todo 'Moonshots 4 opens', p29")
+      for length in (16, 64, 256)),
+    *(Miss("primitive mutation misses", key, measured, cause,
+           "findings 2026-11-06 'A wrong rule of a primitive’s own fails its case except in seven directions'")
+      for key, measured, cause in (
+          (("feature_reduce", "backward", -1), "no detection at 10 seeds; about 400 needed",
+           "W_in's shifted gradient stays within the allowance and margin"),
+          (("score_bias", "delta", -1), "zero checked exponent shifts under -1/2",
+           "the derivation changes only exponents the case does not check"),
+          (("depth_read", "delta", -1), "zero checked exponent shifts under -1/2",
+           "the derivation changes its own-change exponents, which the case does not check"),
+          (("sink_softmax", "param_activation", -1), "no detection at 44 seeds; about 55 needed",
+           "the shifted parameter-gradient exponent stays within the allowance and margin"),
+          (("sinkhorn", "delta", 1), "no detection under +1/2; W_logits forward still matches",
+           "the raised change rule re-derives a self-consistent init"))),
     Miss("sequence beta half read", "attn / W_v out", "-0.21 vs the engine's flat 0 (slack 0.1)",
          "tokens over seq^1/2 ids (beta = 1/2) at d = 64 are below the crossover, seq^-beta > var(scores) / width, so "
          "the read keeps seq^-1/4 where the engine reads its asymptote over the fixed vocabulary: flat (P36)",

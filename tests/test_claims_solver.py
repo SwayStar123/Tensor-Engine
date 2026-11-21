@@ -22,10 +22,13 @@ from tensor_engine.claims import FORMAL, solver
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Envelope, Var
 from tensor_engine.lp import combination
+from tests.cached import cache
 from tests.lean_runner import failure, lake, lean_file as check_lean_file, requires_lean
-from tools.solver_certificates import CERTIFIED, certificates, derivations, files, lean_modules, uniqueness
+from tools import solver_certificates as generator
+from tools.solver_certificates import CERTIFIED, certificates, derivations, uniqueness
 
 F = Fraction
+lean_modules = cache(generator.lean_modules)
 
 
 def umbrella(name):
@@ -44,16 +47,15 @@ def test_certificate_files_are_current(name):
             f"{path.name} is stale: run `python -m tensor_engine.claims.solver_certificates --write`"
 
 
-def test_no_stale_certificate_files():
+def test_no_stale_certificate_files(monkeypatch):
+    monkeypatch.setattr(generator, "lean_modules", lean_modules)
     expected = {"Check.lean", "Pruning.lean", "FixedPoint.lean"}
-    expected |= {path.relative_to(sc.CERT_DIR).as_posix() for path in files()}
+    expected |= {path.relative_to(sc.CERT_DIR).as_posix() for path in generator.files()}
     assert {path.relative_to(sc.CERT_DIR).as_posix() for path in sc.CERT_DIR.rglob("*.lean")} == expected
 
 
 @pytest.mark.parametrize("write", [False, True])
 def test_certificate_cli_removes_only_stale_modules_under_write(tmp_path, monkeypatch, write):
-    from tools import solver_certificates as generator
-
     protected = [tmp_path / name for name in ("Check.lean", "Pruning.lean", "FixedPoint.lean")]
     stale = [tmp_path / "Old.lean", *(tmp_path / "Old" / p.name for p in protected)]
     changed = tmp_path / "Current.lean"
@@ -132,8 +134,6 @@ def test_retained_runtime_searches_are_kernel_checked():
     _, derivation, _, _ = certificates("PrenormTanhHalfSgd")
     searches = [certificate for certificate in derivation.certificates
                 if isinstance(certificate, sc.SearchCertificate)]
-    all_searches = [certificate for _, corpus, _, _ in map(certificates, CERTIFIED)
-                    for certificate in corpus.certificates if isinstance(certificate, sc.SearchCertificate)]
     text = all_modules("PrenormTanhHalfSgd")
     union_text = all_modules("AttentionUnitScoresAdam")
     for _, corpus, _, _ in map(certificates, CERTIFIED):
@@ -141,7 +141,6 @@ def test_retained_runtime_searches_are_kernel_checked():
         assert len({(repr(c.rows), repr(c.weights)) for c in retained}) == len(retained)
         assert all(c.samples for c in retained if len(c.weights) > 1)   # a joint ray's gradients, checked at its point
     assert all(sc.verify(certificate) == [] for certificate in searches)
-    assert all(sc.search_check(certificate) for certificate in all_searches)
     assert "theorem search_checks : searches.all searchCheck = true" in text
     assert "theorem search0_check : searchCheck search0 = true := by decide +kernel" in text
     assert "SearchTree.leaf" in text

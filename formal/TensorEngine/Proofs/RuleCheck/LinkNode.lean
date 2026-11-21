@@ -41,7 +41,7 @@ theorem nodeHyp_linear_real {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx :
     {rk : Option RankSetting} {gs : List Exp} {m nn : ℝ → ℕ} (hk : op.kind = "linear") (hf : ctx.factor = some k)
     (hcoh : initCoherent op ctx.assumptions = false) (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
-    (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs)
+    (hug : linearUpdateGains op st rk = pure gs)
     (hpgc : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (hpg : ((fans op).1.smul (1 / 2)).le pg = true) (hr : ∀ a, 0 ≤ r a)
     (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)

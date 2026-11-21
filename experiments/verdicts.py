@@ -518,11 +518,12 @@ DRIFT_LEVELS = {share: DRIFT_LEVEL.value(share) for share in ("slope", "gap", "j
 too), the joint t over widths, the per-width sign tests (over the W widths)."""
 
 
-def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS):
+def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS, optima=None):
     """Gate 2.1 on ``curves``, per width (its grid, its seeds × grid losses, a non-finite loss missing): {"slope": the OLS
     slope against ``axis`` of the `point_optimum`s (None where one is), "bounds": one-sided bounds on θ = Σ a_k m*_k
     (`joint_reach` over the box from each width's opposite grid end to its `argmin_reach`, at ``levels``' shares, the
     per-width ones over W), "fixed" / "falls": `drift_verdicts` of the bounds, "assumes": the law the level rests on}.
+    ``optima``, if supplied, are the `point_optimum` results of these same curves in width order.
     Level ≤ LEVEL under any divergence (`claims.DRIFT_LEVEL`) given `assumptions.GAUSSIAN_DRIFT_SEEDS`; method: PROTOCOL
     "Gate 2.1, size and power". `NoOptimum` where a width's grid has fewer than 3 points (seed 1 diverged around its
     best): no interpolant to locate an argmin on."""
@@ -532,7 +533,10 @@ def optimum_drift(curves, axis, tolerance, levels=DRIFT_LEVELS):
     a = z / (z @ z)
     used = np.flatnonzero(a)
     slope_level, gap_level = (float(levels[key] / len(used)) for key in ("slope", "gap"))
-    optima = [point_optimum(grid, table) for grid, table in curves]
+    if optima is None:
+        optima = [point_optimum(grid, table) for grid, table in curves]
+    elif len(optima) != len(curves):
+        raise ValueError(f"{len(optima)} optima for {len(curves)} curves")
     thresholds = {-1: (tolerance,), 1: (tolerance, 0.0)}    # what `drift_verdicts` compares each side's bound with
     bounds = []
     for side in (-1, 1):
@@ -559,13 +563,13 @@ def drift_seeds(look):
     return range(2, DRIFT_LOOKS[look] + 2)
 
 
-def drift_look(curves, axis, tolerance, look):
+def drift_look(curves, axis, tolerance, look, optima=None):
     """`optimum_drift` at registered look ``look``'s levels (`drift_levels`); ValueError unless every width holds exactly
-    that look's DRIFT_LOOKS seeds (a reading at an unregistered look)."""
+    that look's DRIFT_LOOKS seeds. ``optima`` may supply the `point_optimum` results of these same curves in width order."""
     if look not in range(len(DRIFT_LOOKS)) or {len(table) for _, table in curves} != {DRIFT_LOOKS[look]}:
         raise ValueError(f"look {look} with {sorted({len(table) for _, table in curves})} seeds: gate 2.1 reads only its "
                          f"registered looks {DRIFT_LOOKS}")
-    return optimum_drift(curves, axis, tolerance, drift_levels(look))
+    return optimum_drift(curves, axis, tolerance, drift_levels(look), optima=optima)
 
 
 def differences(losses, reference):

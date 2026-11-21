@@ -18,6 +18,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.activations import ACTIVATIONS, resolve
 
 from tensor_engine.model_zoo.models import deep_transformer
+from tests.cached import cache
 
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -114,6 +115,7 @@ def _legacy_act_rms(fn, input_rms):
     return math.sqrt(float(np.dot(weights, ACTIVATIONS[fn](input_rms * nodes) ** 2)))
 
 
+@cache
 def _mpmath_act_moment(fn, p, r, tail=12):
     """E fn(r Z)^p at 30 digits (mpmath tanh-sinh quadrature, breakpoints every min(1, 1/r) in z, 0 among them)."""
     f = {"relu": lambda x: max(x, 0), "tanh": mp.tanh, "sigmoid": lambda x: 1 / (1 + mp.exp(-x)),

@@ -213,16 +213,20 @@ def test_grafting_mixed_component_dampings_shares_the_smaller():
     assert SHARED_DAMPING not in Grafted(Elementwise(), Elementwise()).assumes
 
 
-def _tiny_model(optimizer):
+def _tiny_setup(optimizer):
+    graph = deep_transformer(modern=True)
+    d = derive_for(graph, optimizer, init_independent_of=("depth",))
+    return graph, d, parameterize(d, optimizer)
+
+
+def _tiny_model(graph, d, rules):
     import torch
 
     from tensor_engine.torch_model import GraphModel, Shape
 
-    graph = deep_transformer(modern=True)
-    d = derive_for(graph, optimizer, init_independent_of=("depth",))
     base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     torch.manual_seed(0)
-    return graph, GraphModel(graph, d, parameterize(d, optimizer), Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
+    return GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
 
 
 def _train(model, opt, steps=5):
@@ -251,8 +255,9 @@ def test_engine_optimizer_runs_every_chain_as_its_transform_on_free_groups(chain
     from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import EngineOptimizer
 
-    graph, a = _tiny_model(chain)
-    _, b = _tiny_model(chain)
+    graph, d, rules = _tiny_setup(chain)
+    a = _tiny_model(graph, d, rules)
+    b = _tiny_model(graph, d, rules)
     ga = param_groups(a, 1e-3, 1e-8, optimizer=chain, base_betas=(0.9, 0.99))
     gb = param_groups(b, 1e-3, 1e-8, base_betas=(0.9, 0.99))
     transform = transform_named(chain.transform.name)
@@ -328,7 +333,7 @@ def test_soap_on_the_sphere_keeps_the_radius():
     from tensor_engine.torch_optim import EngineOptimizer
 
     opt = Sphere(SOAP, edge=ADAM)
-    _, model = _tiny_model(opt)
+    model = _tiny_model(*_tiny_setup(opt))
     groups = param_groups(model, 1e-2, 1e-8, optimizer=opt, base_betas=(0.9, 0.99))
     radius = {g["name"]: g["params"][0].norm().item() for g in groups if g["sphere"]}
     _train(model, EngineOptimizer(groups))
@@ -411,8 +416,9 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     transforms its trained parameters run, once each."""
     from tensor_engine import Sphere
     from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
-    from tensor_engine.calculus import (FACTORED_SECOND_MOMENT, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
-                                        FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, POST_FILTER_NORMALISATION_MEMORY,
+    from tensor_engine.calculus import (EIGENBASIS_DIAGONAL_GRADIENT, FACTORED_SECOND_MOMENT, SPECTRUM_SIZED_EPS,
+                                        FLAT_SPECTRUM, FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE,
+                                        POST_FILTER_NORMALISATION_MEMORY,
                                         RANK_ONE_GRADIENT, SHARED_DAMPING, UNCERTIFIED_INPUT_CAPTURE, Elementwise,
                                         Grafted)
     from tensor_engine.newton_schulz import orthogonal_saturated_branch
@@ -453,10 +459,10 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     assert transforms(ADAM) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE)
     assert transforms(LION) == (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ATTAINED_STEP_MAGNITUDE,
                                   POST_FILTER_NORMALISATION_MEMORY)
-    assert transforms(Chain(Kronecker())) == (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, ATTAINED_STEP_MAGNITUDE,
-                                              CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
-    assert transforms(Chain(Kronecker(rank="one"))) == (RANK_ONE_GRADIENT, ATTAINED_STEP_MAGNITUDE,
-                                                        CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+    assert transforms(Chain(Kronecker())) == (FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS, EIGENBASIS_DIAGONAL_GRADIENT,
+                                              ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
+    assert transforms(Chain(Kronecker(rank="one"))) == (RANK_ONE_GRADIENT, EIGENBASIS_DIAGONAL_GRADIENT,
+                                                        ATTAINED_STEP_MAGNITUDE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE)
     assert FACTORED_SECOND_MOMENT in transforms(ADAFACTOR)
 
 
@@ -488,12 +494,12 @@ def test_optimizer_state_dicts_load_with_weights_only():
     from tensor_engine.calculus import transform_named
     from tensor_engine.torch_optim import EngineOptimizer
 
-    _, a = _tiny_model(HYPERP)
+    a = _tiny_model(*_tiny_setup(HYPERP))
     opt_a = EngineOptimizer(param_groups(a, 1e-2, 1e-8, optimizer=HYPERP, base_betas=(0.9, 0.99)))
     _train(a, opt_a, 2)
     saved = torch.load(io.BytesIO(_saved({"model": {k: p.detach().clone() for k, p in a.params.items()},
                                           "opt": opt_a.state_dict()})), weights_only=True)
-    _, b = _tiny_model(HYPERP)
+    b = _tiny_model(*_tiny_setup(HYPERP))
     with torch.no_grad():
         for k, p in b.params.items():
             p.copy_(saved["model"][k])
@@ -588,43 +594,52 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 def test_assumptions_follow_the_rank_regime():
     from tensor_engine.dual import Dual
-    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, FLAT_GRADIENT_SPECTRUM,
-                                        FLAT_SPECTRUM, FULL_RANK_GRADIENT, ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT)
+    from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS, EIGENBASIS_DIAGONAL_GRADIENT,
+                                        FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS,
+                                        ORTHOGONAL_INPUT_CAPTURE, RANK_ONE_GRADIENT)
     from tensor_engine.newton_schulz import ORTHOGONAL_LINEAR_BRANCH, orthogonal_saturated_branch
     common = (orthogonal_saturated_branch(), ORTHOGONAL_INPUT_CAPTURE)
     assert Orthogonal(rank="one").assumes == Orthogonal(rank=ONE).assumes == (RANK_ONE_GRADIENT, *common)
     assert Orthogonal(rank=ONE).structure == Structure.ALIGNED
     assert Orthogonal().assumes == (FLAT_SPECTRUM, *common)
+    fixed = Orthogonal(rank=ExactRank(ONE))
+    assert (fixed.cap, fixed.structure, fixed.assumes) == (ExactRank(ONE), Structure.FLAT, Orthogonal().assumes)
     # polar's lr is rank-free; the linear branch's entries do not grow with r, so its lr reads the full rank
     assert Orthogonal(branch="linear").assumes == (FULL_RANK_GRADIENT, FLAT_SPECTRUM, ORTHOGONAL_LINEAR_BRANCH,
                                                    ORTHOGONAL_INPUT_CAPTURE)
     assert Dual(rank=ONE).rank == "one" and Dual(rank=ONE).assumes == Orthogonal(rank="one").assumes
     assert Dual().assumes == Orthogonal().assumes
-    full, grown = (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM), (FLAT_GRADIENT_SPECTRUM,)
-    assert Kronecker(rank="full").assumes == Kronecker().assumes == full
+    diagonal = EIGENBASIS_DIAGONAL_GRADIENT
+    # E: a U V^T step (SOAP; Shampoo at e_left + e_right = 1/2) reads the spectrum for its eps only
+    full, grown = (FULL_RANK_GRADIENT, SPECTRUM_SIZED_EPS), (SPECTRUM_SIZED_EPS,)
+    assert Kronecker(rank="full").assumes == Kronecker().assumes == (*full, diagonal)
+    assert Kronecker(0.5, 0.5).assumes == (FULL_RANK_GRADIENT, FLAT_GRADIENT_SPECTRUM, diagonal)
+    assert not SPECTRUM_SIZED_EPS.gradient_rank and FLAT_GRADIENT_SPECTRUM.gradient_rank
     for unresolved in (Kronecker(rank="auto"), Rotated(rank="auto"), Orthogonal(rank="auto"), Dual(rank="auto")):
         for read in ("assumes", "cap", "structure"):     # an unresolved "auto" claims no regime
             with pytest.raises(ValueError, match="rank 'auto' is unresolved"):
                 getattr(unresolved, read)
-    assert Kronecker(rank=n(1)).assumes == grown
-    assert Kronecker(rank="one").assumes == (RANK_ONE_GRADIENT,)
-    assert Rotated(rank="full").assumes == Rotated().assumes == (*full, FLAT_SPECTRUM, DEGENERATE_EIGENBASIS)
-    assert Rotated(rank=n(1)).assumes == (*grown, FLAT_SPECTRUM, DEGENERATE_EIGENBASIS)
-    assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
+    assert Kronecker(rank=n(1)).assumes == (*grown, diagonal)
+    assert Kronecker(rank="one").assumes == (RANK_ONE_GRADIENT, diagonal)
+    rotated = (FLAT_SPECTRUM, diagonal, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
+    assert Rotated(rank="full").assumes == Rotated().assumes == (*full, *rotated)
+    for rank in (n(1), ExactRank(ONE)):
+        assert Rotated(rank=rank).assumes == (*grown, *rotated)
+    assert Rotated(rank="one").assumes == (RANK_ONE_GRADIENT, diagonal, DAMPING_ABOVE_ROUNDOFF, DEGENERATE_EIGENBASIS)
     assert Rotated(rank="one", spread=Fraction(1, 2)).assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
-    # one-sided rotation has only the rank-one model: "auto" reads it where R is the smallest fixed term at the base,
-    # any other reading (the fans "full", or a growing R below them: its Mono) is refused; there is no default
+    # One-sided rotation needs the one-coordinate model.
     assert Rotated(True, False, rank="one").assumes == (RANK_ONE_GRADIENT, DEGENERATE_EIGENBASIS)
     one_sided = Rotated(True, False, rank="auto")
-    few = ParamGeometry(n(1), n(1), base_fan_in=64, base_fan_out=64, base_uses=8)
-    many = dataclasses.replace(few, base_uses=1024)
+    one = ParamGeometry(n(1), n(1), base_fan_in=64, base_fan_out=64, base_uses=1)
+    few, many = (dataclasses.replace(one, base_uses=r) for r in (8, 1024))
     growing = dataclasses.replace(few, uses=Mono.of(batch=1))
-    assert one_sided.resolved(few).rank == "one" and Rotated(rank="auto").resolved(many).rank == "full"
+    assert Rotated(rank="auto").resolved(many).rank == "full"
+    assert Rotated(rank="auto").resolved(few).rank == ExactRank(ONE)
     assert Rotated(rank="auto").resolved(growing).rank == ExactRank(growing.uses)
-    for rank in ("full", n(1)):
+    for rank in ("full", n(1), ExactRank(ONE)):
         with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
             Rotated(False, True, rank=rank)
-    for refused in (many, growing):
+    for refused in (one, few, many, growing):
         with pytest.raises(DerivationError, match="one-sided SOAP has only the rank-one model"):
             one_sided.resolved(refused)
     with pytest.raises(DerivationError, match="only at rank 'one'"):

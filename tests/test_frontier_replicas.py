@@ -128,6 +128,22 @@ def test_every_advertised_replica_axis_changes_the_model(model, replica_tier):
         assert changed != baseline, f"{model} axis {axis} does not change its parameter structure"
 
 
+@pytest.mark.parametrize("model", sorted(REPLICAS))
+def test_every_replica_is_causal(model, replica_tier):
+    """A token changed at position t leaves every logit before t unchanged (float64, several t)."""
+    rep = registry(replica_tier)[model]
+    torch.manual_seed(0)
+    net = rep.build(**rep.defaults).double().eval()
+    vocab = net.head.out_features
+    idx = torch.randint(0, vocab, (2, rep.seq))
+    with torch.no_grad():
+        logits = net(idx)
+        for t in (1, rep.seq // 3, rep.seq // 2, rep.seq - 1):
+            changed = idx.clone()
+            changed[:, t] = (idx[:, t] + 1) % vocab
+            torch.testing.assert_close(net(changed)[:, :t], logits[:, :t], rtol=0, atol=1e-12, msg=f"{model} t={t}")
+
+
 @pytest.mark.parametrize("moe", [deepseek.MoE, kimi.LatentMoE], ids=["DeepSeek-MoE", "Kimi-LatentMoE"])
 @pytest.mark.parametrize("granularity", [0, True, 1.5, 3, 64])
 def test_replica_moe_rejects_invalid_granularity(moe, granularity):
@@ -417,5 +433,5 @@ def test_shards_and_shard_files_are_the_same_set():
         for test in ran:
             for mark in getattr(getattr(module, test, None), "pytestmark", []):
                 if mark.name == "parametrize":
-                    ran[test].update(mark.args[1])
+                    ran[test].update(p.values if len(p.values) > 1 else p.values[0] for p in mark.args[1])
     assert ran == {test: Counter(values) for test, values in expected.items()}

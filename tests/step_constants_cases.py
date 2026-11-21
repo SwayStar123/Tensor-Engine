@@ -8,7 +8,6 @@ locally.
 """
 import collections
 import dataclasses
-import functools
 import inspect
 import itertools
 import math
@@ -234,6 +233,8 @@ def assert_gains_within(sc, ms, keep, tol, gaps=()):
     ``gaps`` (a listed miss, `tests/known_misses.py`) must instead lie beyond it: it fails when the gap closes. All
     failures are reported."""
     gains = {key: v for key, v in ratios_of_gain(sc, ms).items() if keep(key)}
+    gaps = set(gaps)
+    assert gaps <= gains.keys(), ("listed gaps not measured", gaps - gains.keys())
     k = sampling_sds(len(ms), len(gains))
     failures = []
     for key, (ratio, se) in gains.items():
@@ -661,12 +662,9 @@ def test_score_rows_match_the_softmax_backward_under_their_law(name):
 
 ATTENTION_BASE = {"width": 8, "head": 8, "classes": 4}
 SKEWED_TARGETS = DataLaw(targets=(0.7, 0.1, 0.1, 0.1))     # a shared loss gradient: the loss kernel is not the identity
-# UNVERIFIED: a budget for the error of the signal-covariance model (`softmax.SCORE_ROWS`, which states its error is
-# unbounded; the self-attended score q_t . k_t is not exchangeable with the others), relative to each measured matrix.
-# There is no derived bound (todo "Bound SCORE_ROWS's error"): the error is a term beyond the row law, not identified;
-# the measured deficit grows with T. Set after measuring (1800 seeds: findings 2026-10-24), not derived. With three
-# jackknife standard errors added (W_q and W_k's within-sequence SE is 3-9% of the matrix's norm) the effective within
-# budget is 20-35% for them, 13-17% for W_v.
+# UNVERIFIED: the signal-covariance model's error relative to each measured matrix (`softmax.SCORE_ROWS`). The measured
+# deficit grows with T (1800 seeds, findings 2026-10-24). With three jackknife standard errors added (3-9% of the
+# within-sequence matrix's norm for W_q and W_k), the effective within budget is 20-35% for them, 13-17% for W_v.
 UNVERIFIED_SIGNAL_BUDGET = 0.10
 SIGNAL_SEEDS = 1800
 SIGNAL_SEED_POOL = hashed_seeds(SIGNAL_SEEDS, SIGNAL_SEED_BLOCK)
@@ -680,14 +678,16 @@ def _with_zero_slot(g, projected, label, suffix, count):
                     along="positions", source_extent=count)
 
 
-def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=None, zero_slot=False, key_bias=False):
+def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=None, zero_slot=False, key_bias=False,
+                     zero_query=False, readout_scale=1.0):
     """Square attention on a dense input (or a lookup of a 4-token vocabulary), ``layers`` attention layers (the last one's
     projections are W_q, W_k, W_v; earlier ones are suffixed with their index and mixed back to the width by W_o).
     ``keys``: the keys and values come from a second dense input ``memory`` of that many positions (one layer);
     ``window``: a sliding window of that many keys, on top of an unmasked softmax;
     ``zero_slot``: one zero key and value position appended to each layer's keys and values, as the frontend traces
     nn.MultiheadAttention(add_zero_attn=True) (a slice of the projection's first position, zeroed, concatenated);
-    ``key_bias``: a randomly initialised bias on the keys (a part shared by every key position)."""
+    ``key_bias``: a randomly initialised bias shared across keys. ``zero_query`` starts every query map at zero;
+    ``readout_scale`` scales the final logits."""
     g = Graph()
     width, head, classes = g.dim("width"), g.dim("head"), g.dim("classes")
     x = g.linear(g.input("x", g.dim("vocab"), encoding="one_hot"), width, "emb") if lookup else g.input(
@@ -702,7 +702,7 @@ def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=No
         count = ("add", count, 1)           # the keys' count: the sequence length (None) or the memory's, plus the slot
     for layer in range(layers):
         suffix = "" if layer == layers - 1 else str(layer)
-        q = g.linear(x, head, "W_q" + suffix)
+        q = g.linear(x, head, "W_q" + suffix, zero_init=zero_query)
         k, v = (g.linear(x if memory is None else memory, head, name + suffix) for name in ("W_k", "W_v"))
         if key_bias:
             k = g.bias(k, "b_k" + suffix, zero_init=False)
@@ -715,7 +715,10 @@ def _attention_graph(mask="causal", lookup=False, layers=1, keys=None, window=No
         x = g.attend(probs, v, "attended" + suffix, key_count=count)
         if layer < layers - 1:
             x = g.linear(x, width, "W_o" + suffix)
-    g.loss(g.linear(x, classes, "W_out"))
+    logits = g.linear(x, classes, "W_out")
+    if readout_scale != 1.0:
+        logits = g.scale(logits, Mono(), "logits", base_factor=readout_scale)
+    g.loss(logits)
     return g
 
 
@@ -769,31 +772,43 @@ def _predict_case(case, data=None, batch=4, keywords=None):
     return compute(case, data, batch, tuple(sorted((keywords or {}).items())))
 
 
-@functools.cache
-def _executed_passes(data, case, seeds):
-    """Per seed in ``seeds`` of the shipped model, every backward signal (`validate.measure_signals_batched`) at
-    ``data`` (None: the i.i.d. target law), as arrays (seed, batch, positions, feature)."""
+SIGNAL_BATCH = 4
+SEEDS_PER_PASS = 128
+
+
+def _position_covariance_sums(signal, same):
+    gram = np.einsum("sbth,scuh->sbctu", signal, signal) / signal.shape[-1]
+    return np.stack([gram[:, same].sum(axis=1), gram[:, ~same].sum(axis=1)])
+
+
+@cached.cache
+def _executed_covariance_sums(data, case, seeds):
+    """Per-seed position covariance sums within and across sequences at the three attention projections."""
     from tensor_engine.validate import measure_signals_batched
 
     keywords, base, seq = SIGNAL_CASES[case]
     graph = _attention_graph(**keywords)
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
-    signals = measure_signals_batched(graph, ADAM, base, {}, batch=4, seq=seq, seeds=seeds, data=data,
-                                      derivation=derivation)
-    return {name: values[0] for name, values in signals.items() if values}
+    parts = {name: [] for name in ("W_q", "W_k", "W_v")}
+    same = np.eye(SIGNAL_BATCH, dtype=bool)
+    for start in range(0, len(seeds), SEEDS_PER_PASS):
+        signals = measure_signals_batched(graph, ADAM, base, {}, batch=SIGNAL_BATCH, seq=seq,
+                                          seeds=seeds[start:start + SEEDS_PER_PASS], data=data, derivation=derivation)
+        for name, chunks in parts.items():
+            chunks.append(_position_covariance_sums(signals[name][0], same))
+        del signals
+    return {name: np.concatenate(chunks, axis=1) for name, chunks in parts.items()}
 
 
-@functools.cache
+@cached.cache
 def _executed_covariances(name, data, case, seeds):
     """The executed backward signal's within- and between-sequence position covariances per entry at ``name``'s output,
     per seed: arrays (seed, seq, seq)."""
-    signals = _executed_passes(data, case, seeds)[name]
-    gram = np.einsum("sbth,scuh->sbctu", signals, signals) / signals.shape[-1]
-    same = np.eye(signals.shape[1], dtype=bool)
-    return gram[:, same].mean(axis=1), gram[:, ~same].mean(axis=1)
+    within, across = _executed_covariance_sums(data, case, seeds)[name]
+    return within / SIGNAL_BATCH, across / (SIGNAL_BATCH * (SIGNAL_BATCH - 1))
 
 
-@functools.cache
+@cached.cache
 def _pooled_leave_groups_out(name, laws, case, seeds):
     """The executed covariances at ``name``'s output pooled (unit mean variance, a pair per law in ``laws``) over all
     seeds and with each of 50 consecutive seed groups left out: ``(all, [leave-out ...])``."""
@@ -971,7 +986,8 @@ def _assert_shared_matches_executed(shared, name, data, iid_mixing, case="T4"):
     ``iid_mixing`` (W_v, W_q: their Jacobians read the attention output's), else the loss kernel (W_k)."""
     from tensor_engine.use_kernels import Uses, coherence
 
-    positions = _executed_passes(data, case, SIGNAL_SEED_POOL)[name].shape[2]
+    within, _ = _executed_covariances(name, data, case, SIGNAL_SEED_POOL)
+    positions = within.shape[-1]
 
     def formula(within, across, *iid):
         kernel = Uses(within, across)

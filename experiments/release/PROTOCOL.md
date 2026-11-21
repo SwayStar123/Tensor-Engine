@@ -46,7 +46,7 @@ tuned at the target size, on (1) a Llama-style transformer and (2) the DeepSeek-
 |---|---|---|---|
 | **SP** | every ≥2-D weight N(0, 0.02) (Llama) / N(0, 0.006) (DeepSeek, V3 report); other parameters as constructed | one lr; AdamW β (0.9, 0.95), ε 1e-8, wd 0.1 on ≥2-D weights; grad clip 1.0 | lr at every size |
 | **μP** | TP5 Table 3 (Adam), base-width form (`docs/papers/tp5.md`); width-scaled dims found by comparing parameter shapes of two builds (as the `mup` package does); width only | as SP; hidden and output lr ÷ ñ; against SP's constant std, hidden init var ÷ ñ and output ÷ ñ² (ñ = width / base width) | lr on the proxy only |
-| **Engine** | `trace` → `derive_for(…, ADAM)` → `parameterize(…, ADAM, MultiplierFree(), training=TrainingScale.weak_force())`; `Traced.init_` and `Traced.param_groups` (ratios: width, experts, depth, batch, tokens) into `torch.optim.AdamW` | engine per group; base β (0.9, 0.95), ε 1e-8, wd 0.1 at the reference (proxy) point; no clipping (the theory is silent on it) | base lr on the proxy only |
+| **Engine** | `trace` → `derive_for(…, ADAM)` → `parameterize(…, ADAM, MultiplierFree(), training=TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)))`; `Traced.init_` and `Traced.param_groups` (ratios: width, experts, depth, batch, tokens) into `torch.optim.AdamW` | engine per group; base β (0.9, 0.95), ε 1e-8, wd 0.1 at the reference (proxy) point; no clipping (the theory is silent on it) | base lr on the proxy only |
 
 - Every arm uses the same schedule: linear warmup over 2% of steps, then cosine to 10% of peak.
 - lr grids are half-octave (×√2).
@@ -1469,3 +1469,10 @@ graph's structure, not its sizes; the 1b environment job reruns it at release si
   shift now comes from K⁺'s certified slopes (`coord.family_slopes`: c·f / f_W = a w₀ + w₁ g is affine in the slope g,
   so one data-free search serves every draw) instead of a per-draw `polar_support` search. Same level argument; a
   certificate missing its threshold is undetermined where the slope search it uses ran out.
+- 2026-11-20, before any release stage ran: `DeepSeekV41`'s decoder (CSA2 ratio 1) gave its indexer's scores no
+  causal mask, so its top-k over the global KV could select future positions, whose encoder state holds the next
+  tokens. Fixed (masked at every ratio; `test_every_replica_is_causal`, `test_the_trained_executors_are_causal`).
+  Every DeepSeek number registered above from CPU pilots (2026-11-04 to 11-10: seed counts, μP keymask_1 / mix_5
+  t-values, pilot sizes, "binding Engine mix_5") was measured on the non-causal decoder, and the trace now holds one
+  more keymask op in each decoder block, so the rows named by trace order after it are renamed: the DeepSeek planner
+  and selector pilot must be re-run, and their rows re-read, before gate 1a.1. Llama is unaffected.

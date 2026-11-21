@@ -803,13 +803,13 @@ COHERENT_AVERAGE = Stated(
     "their cross moment "
     "at one position (E[p_s v_s], a delta rule's E[(q . k_s) v_s]; across positions for `Dependence.across` pairs) "
     "does not vanish with the count, so the sum is read as coherent (LLN), its Cauchy-Schwarz bound "
-    "(claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1), DEPTHMIX_CONVEX_BOUND): a "
+    "(claims.ATTEND_COHERENT_BOUND, WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1)): a "
     "normalised average keeps the values' scale, an unnormalised sum gains the count. The bound holds on every draw; "
     "it bounds the expected square at the product of the operands' scales where the logits are within O(1) on every "
-    "draw, so the weights O(1/T) (attention, pool, route, a depth read with a non-zero (pseudo-)query; a causal row "
+    "draw, so the weights O(1/T) (attention, pool, route; a causal row "
     "also needs T <= c (q + 1), which leaves out the first ~T/c rows; weights <= 1 alone give only T^2 ms(P) <= T), "
-    "for the delta rule's unbounded scores under a fourth-moment reading E[(a_s v_s)^2] <~ E[a_s^2] E[v_s^2], and "
-    "unconditionally for a zero-query (uniform) depth read; so the derived multipliers and lrs are on the stable side."
+    "and for the delta rule's unbounded scores under a fourth-moment reading E[(a_s v_s)^2] <~ E[a_s^2] E[v_s^2]; so "
+    "the derived multipliers and lrs are on the stable side."
     " It is attained while that cross moment is Theta(1) and the effective count is the declared one (a decayed memory"
     " averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws,"
     " not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
@@ -1123,17 +1123,17 @@ class UpdateStructure:
     derived: str             # structure in the TP limit (fixed batch x positions)
     configured: str          # optimizer.structure_for(param, geometry)
     uses: list[str]          # its uses (output tensors) and how each is coherent
+    rank: Mono | None        # counted rank exponent of a flat update
     note: str = ""
 
     @property
     def agrees(self) -> bool:
-        """Same structure, or one with the same gains: sign = aligned at fixed P_eff; flat = aligned when a
-        side is fixed (the rank is capped by it)."""
+        """Whether the structures give the same gain exponent in the fixed-batch limit."""
         if self.configured == self.derived:
             return True
         if self.configured == Structure.SIGN and self.derived == Structure.ALIGNED:
             return True
-        return self.configured == Structure.FLAT and self.derived == Structure.ALIGNED and self.kind != "nn"
+        return self.configured == Structure.FLAT and self.derived == Structure.ALIGNED and self.rank == ONE
 
     def __str__(self) -> str:
         mark = "" if self.agrees else "   <-- differs"
@@ -1148,6 +1148,7 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
     coherently on it from the first step at which that use's gradient is nonzero, whatever the
     optimizer's entrywise or orthogonalising map: aligned. Uses whose inputs are independent of each
     other (odd product at init) only get coherence from their own factors."""
+    from .calculus import counted_rank
     from .param_geometry import param_geometry
     from .primitives import of
     prov = init_provenance(graph)
@@ -1169,10 +1170,14 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
                 note += f"; independent of {', '.join(cross)}'s inputs"
             notes.append(note)
         configured = optimizer.structure_for(p, geometry[name])
+        cap = optimizer.rank_for(p, geometry[name])
+        g = geometry[name]
+        rank = counted_rank(cap, g.read_fan_in, g.fan_out) if configured == Structure.FLAT else None
         msg = "; ".join(notes)
-        if configured == Structure.FLAT and optimizer.rank_for(p, geometry[name]) is None and kind_of(p) == "nn":
+        if rank is not None and rank != ONE and cap is None:
             msg = "rank B*P, not min(n_in, n_out); " + msg
-        out.append(UpdateStructure(name, kind_of(p), Structure.ALIGNED, configured, [o.output.name for o in uses], msg))
+        out.append(UpdateStructure(name, kind_of(p), Structure.ALIGNED, configured, [o.output.name for o in uses],
+                                   rank, msg))
     return out
 
 
@@ -1208,7 +1213,7 @@ class ChangeCoherence:
         return f"{self.op:14s} {self.assumption:22s} TP: {self.derived:11s} configured: {self.configured:11s}{mark}  {self.reason}"
 
 
-def _trainable_upstream(graph: Graph) -> dict[str, bool]:
+def trainable_upstream(graph: Graph) -> dict[str, bool]:
     """Whether each tensor depends on a trained parameter (so its change carries backpropagated signals)."""
     dep = {t.name: False for t in graph.tensors.values() if t.producer is None}
     for op in graph.ops:
@@ -1227,7 +1232,7 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
     from .primitives import of
     from .rules import Assumptions
     a = assumptions or Assumptions()
-    trained = _trainable_upstream(graph)
+    trained = trainable_upstream(graph)
     zero = zero_params(graph, {})
     out = []
     for op in graph.ops:
@@ -1246,17 +1251,21 @@ _PROBE = Mono.of(width=1)
 def _gradient_flow(graph: Graph, assumptions, scales: dict):
     """The loss gradient's flow: (per op, (input, the backward regimes its gradient rests on, at training gradient
     scale their trained readings, `Stated.trained`, each with its `Stated.summed`: the gradients upstream sum its
-    vectors) for each input the gradient reaches; per trained parameter op, the regimes its own gradient reading
-    (`rules.param_activation`) rests on; per op, the inputs whose forward scale its backward and its own gradient
-    reading read; the tensors the loss's gradient reaches; per tensor, the trained parameters upstream of it along the
-    flow). stop_gradient and frozen parameters cut it; a repeated block is upstream of its own stream."""
-    from . import rules
+    vectors; at a use `backward_scale` certifies, its coefficient alone) for each input the gradient reaches; per
+    trained parameter op, the regimes its own gradient reading (`rules.param_activation`) rests on; per op, the inputs
+    whose forward scale its backward and its own gradient reading read; the tensors the loss's gradient reaches; per
+    tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen parameters cut it; a
+    repeated block is upstream of its own stream."""
+    from . import backward_scale, rules
     from .claims.core import claims_used, regimes_read
+    from .primitives import of
     from .roles import blocks
     training = assumptions.gradient_scale == GradientScale.TRAINING
+    certified = backward_scale.budgets(graph, assumptions)
 
-    def readings(regimes):
-        read = [(r.trained or r) if training else r for r in regimes]
+    def readings(regimes, use=None):
+        """At training gradient scale their trained readings; a certified ``use``'s backward its coefficient alone."""
+        read = [backward_scale.reading((r.trained or r) if training else r, use, certified) for r in regimes]
         return tuple(dict.fromkeys(read + [r.summed for r in read if r.summed is not None]))
 
     flows, own, reads = {}, {}, {}      # flows: op -> (input, the regimes its gradient rests on) per input reached
@@ -1266,7 +1275,8 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
         unit = [ONE] * len(op.inputs)
         with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, unit, ONE, p, factor, assumptions)
-        flows[op] = [(t.name, readings(r for index, r in regimes if index == i))
+        use = op.output.name if op.param is not None and of(op).applies_matrix else None     # W0^T g reaches input 0
+        flows[op] = [(t.name, readings((r for index, r in regimes if index == i), use if i == 0 else None))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         trained = op.param is not None and op.param.trainable
         if trained:
@@ -1469,13 +1479,12 @@ def contractions(graph: Graph) -> list:
     """The linear uses whose weight has more fan-in than fan-out on some axis (readouts, tied heads, a shared K / V
     projection into fixed kv heads, LoRA's A, routers). Only they can act faster on a coherent (W^T-built) change than on
     an independent one: the coherent gain fan_in - fan_out/2 exceeds the CLT gain fan_in/2 exactly where fan_in >
-    fan_out."""
+    fan_out (`Linear.propagation_fans`: a broadcast stack's is the stacked matrix's)."""
     from .primitives import of
-    from .primitives.linear import read_fans
     out = []
     for op in graph.ops:
         if op.param is not None and op.param.is_matrix and of(op).applies_matrix:
-            fan_in, fan_out = read_fans(op)
+            fan_in, fan_out = of(op).propagation_fans(op)
             if not fan_in.le(fan_out):
                 out.append(op)
     return out
@@ -1488,7 +1497,6 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
     keep the gradient's signs (`Transform.keeps_sign`)."""
     from .param_geometry import param_geometry
     from .primitives import of
-    from .primitives.linear import read_fans
     from .rules import built_share
     graph, out = d.graph, {}
     geometry = param_geometry(graph)
@@ -1514,7 +1522,7 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
         x, share = use.inputs[0], built_share(d.assumptions, use)
         if share is None or d.scales[use.param.name].sigma is None or d.delta[x.name] is None:
             continue
-        fan_in, fan_out = read_fans(use)
+        fan_in, fan_out = of(use).propagation_fans(use)
         if ((fan_in - fan_out) * Fraction(1, 2) + share).le(ONE):
             continue
         reasons, reused, unsigned = set(), set(), set()
@@ -1922,7 +1930,6 @@ def copy_sums(graph: Graph) -> list[CopySum]:
     builds a common part (`_trained_after`, `solve._copy_stated`)."""
     from .onset import gradient_tracked
     from .primitives import of
-    from .primitives.base import linked_slots
 
     def compute() -> list[CopySum]:
         tracked, out = gradient_tracked(graph), []
@@ -1935,9 +1942,7 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             else:
                 if op.param is None or not op.param.trainable or not op.has_copies:
                     continue
-                linked = linked_slots(op, of(op).axis_links(op))
-                axes = tuple(k for k in range(len(op.output.dims))
-                             if not any(s[0] == "param" for s in linked.get(("out", k), ())))
+                axes = broadcast_axes(op)
                 count = total_size(tuple(op.output.dims[k] for k in axes))
                 if not axes or count != _summed_count(op):
                     continue            # its gradient sums over a count no output axis carries (keys, sources)
@@ -1968,6 +1973,14 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             out.append(CopySum(op.output.name, count, over, False, common, bound=bound))
         return out
     return cached(("copy sums",), graph, compute)      # its verdicts read the zero set (`init_provenance`)
+
+
+def broadcast_axes(op) -> tuple[int, ...]:
+    """The output axes of a parameter use that no parameter axis indexes (`Primitive.axis_links`): its copies."""
+    from .primitives import of
+    from .primitives.base import linked_slots
+    linked = linked_slots(op, of(op).axis_links(op))
+    return tuple(k for k in range(len(op.output.dims)) if not any(s[0] == "param" for s in linked.get(("out", k), ())))
 
 
 def copy_common(graph: Graph) -> list[str]:
@@ -2057,6 +2070,26 @@ def _reach(graph: Graph, t: Tensor) -> set[str]:
             return reach
 
 
+def upstream_sources(graph: Graph, t: Tensor) -> set[Tensor | str]:
+    """The input sources, producer outputs and parameter names upstream of a tensor, across gradient cuts."""
+    from .roles import blocks
+
+    writes = cached(("stream writes",), graph, lambda: {b.stream: b.output for b in blocks(graph).values()})
+    pending, sources = [t], set()
+    while pending:
+        x = pending.pop()
+        if x in sources:
+            continue
+        sources.add(x)
+        if x in writes:
+            pending.append(writes[x])
+        if (op := x.producer) is not None:
+            pending.extend(op.inputs)
+            if op.param is not None:
+                sources.add(op.param.name)
+    return sources
+
+
 def _ancestors(graph: Graph, names) -> set[str]:
     """The tensors ``names`` are computed from, themselves included."""
     seen, todo = set(), list(names)
@@ -2080,15 +2113,19 @@ def _trained_after(graph: Graph, site) -> bool:
 
 def read_out(graph: Graph, t: Tensor, reach: set[str], separators: set[str]) -> bool:
     """Whether ``t`` reads the copies (the tensors ``reach``) only through readouts, and the copies' separating weights
-    (``separators``) only through the copies: it is of fixed size, and the output of a weight matrix summing over a
-    growing input dim (any weight, its input coherent with it or not, a separator too: their Stein term through it
-    carries the weight's variance), or of an op (a position-wise map, a norm over the
-    fixed outputs) whose inputs the copies reach are all such and whose other inputs read no separator."""
+    (``separators``) only through the copies: it is of fixed size, and the output of a weight matrix with an init part
+    summing over a growing input dim (its input coherent with it or not, a separator too: their Stein term through it
+    carries the weight's variance, a pretrained one's read as a random one's; a zero or constant init has none, a zero
+    one being the updates built from the copies; the zero set is the enclosing scope's, `zero_at_init`), or of an op
+    (a position-wise map, a norm over the fixed outputs) whose inputs the copies reach are all such and whose other
+    inputs read no separator."""
+    from .primitives import differs_at_init
     producer, out = t.producer, init_provenance(graph)
     if producer is None or any(d.size.powers for d in t.dims):
         return False                    # a growing dim (features, or batch / sequence) is no fixed output
     if producer.param is not None and producer.param.is_matrix:
-        return any(d.size.powers for d in producer.inputs[0].dims if d not in t.dims)
+        return (differs_at_init(producer) and not zero_at_init(producer.param)
+                and any(d.size.powers for d in producer.inputs[0].dims if d not in t.dims))
     ins = [x for x in producer.inputs if x.name in reach]
     return bool(ins) and all(read_out(graph, x, reach, separators) for x in ins) and not any(
         separators & {k.removesuffix(OWN) for k in (*out.parity[x.name], *out.lineage[x.name])}

@@ -52,7 +52,7 @@ Muon / HyperP hidden 0.39-0.61 (rising with width).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import InitVar, dataclass, field, replace
 from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
 import numpy as np
@@ -66,7 +66,7 @@ from .newton_schulz import NEWTON_SCHULZ_EPS, NEWTON_SCHULZ_STEPS
 from .param_geometry import is_lookup_input
 from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
                           mean_offdiagonal, project)
-from .graph import DENSE, POSITION_INDEX
+from .graph import DENSE, POSITION_INDEX, Tensor
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
@@ -96,9 +96,10 @@ def chi_mean(k: float) -> float:
 @dataclass(frozen=True)
 class Coupling:
     """A backward signal correlated with ``input``, the input of the linear map producing its tensor: that map's gradient
-    energy is ``energy`` times the independent reading's (`pool`'s logits of the values' input)."""
+    energy is ``energy`` times the independent reading's, with Monte Carlo standard error ``energy_se``."""
     input: object
     energy: float
+    energy_se: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -114,6 +115,11 @@ def raised(x: "Stat", floor: float) -> dict:
     """``x``'s atoms with ``floor`` added (an independent summand or shift of that mean square)."""
     return {k: None if a is None else replace(a, floor=a.floor + floor, zero=False)
             for k, a in (("atom", x.atom), ("row_atom", x.row_atom))}
+
+
+class _KeyUses(np.ndarray):
+    """Key covariance with its originating value operand and cross-sequence cotangent flag."""
+    source: tuple[Tensor, bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -155,6 +161,8 @@ class Stat:
     # a pairwise (query, key) tensor's gradient: its covariance on the source (key) axis, unit mean diagonal, merged like
     # ``uses`` (None: no key-axis covariance carried)
     key_uses: np.ndarray | None = field(default=None, compare=False, repr=False)
+    # Attach provenance to the covariance at construction, so dropping or replacing the covariance drops it too.
+    key_source: InitVar[tuple[Tensor, bool] | None] = None
     # scores and the softmax weights read from them: their operands' position classes (`softmax.ScoreClasses`; None: one
     # law, independent keys, or dropped by an op that is not position-wise)
     score_classes: ScoreClasses | None = field(default=None, compare=False, repr=False)
@@ -191,6 +199,12 @@ class Stat:
     # forward tensors only: deterministic given the per-use latent the step is conditioned on (`latent`): its entries
     # over its fixed axes (flattened), the same at every use; None: not conditioned
     value: np.ndarray | None = field(default=None, compare=False, repr=False)
+
+    def __post_init__(self, key_source):
+        if key_source is not None and self.key_uses is not None:
+            uses = np.asarray(self.key_uses).view(_KeyUses)
+            uses.source = key_source
+            object.__setattr__(self, "key_uses", uses)
 
     @property
     def abs(self) -> float:
@@ -816,6 +830,7 @@ class StepContext:
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
+    overridden_inputs: frozenset[str] = frozenset()      # graph inputs supplied through input_stats
     facts: object = None                                # the graph's `measurable.Facts` (`Primitive.certificates`)
 
     def state(self, assumption: Stated) -> None:
@@ -1504,6 +1519,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         state[op.output] = len(instances) - 1
     model._walk(record, state)
     input_stats = input_stats or {}
+    overridden_inputs = frozenset(input_stats)
     input_names = {t.name for t in graph.tensors.values() if t.producer is None}
     unknown = input_stats.keys() - input_names
     if unknown:
@@ -1527,7 +1543,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
 
     def compose(latent=None) -> _Composition:
         sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.init_coherent, bounded=bounded,
-                         token_probs=data.tokens, facts=facts)
+                         token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs)
         return _compose(model, instances, state[t], sc, input_stats, data, probe, groups, base_lr, latent)
     try:
         composed = compose()
@@ -1544,7 +1560,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     theory = None if probe is None else step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len,
                                                        data=data, base_lr=base_lr, input_stats=input_stats)
     return StepConstants(out, composed.forward, composed.backward, composed.loss_ms, batch, seq_len, composed.classes,
-                         data, reported_inputs, probe is not None, theory, overridden_inputs=frozenset(input_stats),
+                         data, reported_inputs, probe is not None, theory, overridden_inputs=overridden_inputs,
                          init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
                          betas=tuple(betas), loss_rows=sc.loss_rows)
 
@@ -1884,7 +1900,7 @@ def _total(parts: list[Stat]) -> Stat:
         return combine([getattr(p, field) for p in active_parts]) if all(carried) else None
     loss_kernel = merged("loss_kernel", lambda ks: Uses(sum(wi * k.within for wi, k in zip(w, ks)),
                                                         sum(wi * k.across_matrix for wi, k in zip(w, ks))))
-    key_uses = merged("key_uses", lambda vs: sum(wi * v for wi, v in zip(w, vs)))
+    key_uses = merged("key_uses", lambda vs: sum(wi * np.asarray(v) for wi, v in zip(w, vs)))
     out = Stat(math.sqrt(total), sum(wi * p.rho for wi, p in zip(w, active_parts)), None, 3.0,
                sum(wi * (p.rho if p.rho_across is None else p.rho_across)
                    for wi, p in zip(w, active_parts)), uses,

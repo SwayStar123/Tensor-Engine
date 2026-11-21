@@ -23,6 +23,7 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import _LPContext, evaluate
 from tensor_engine.assumptions import Assumptions, NotMaximal, Propagation
+from tests.cached import cache
 from tests.known_misses import listed
 from tests.test_held_rules import crossed_fans
 
@@ -317,6 +318,11 @@ def test_an_init_whose_fans_grow_on_different_axes_is_the_joint_rule(optimizer):
                 assert getattr(r, kind).at(rates) == getattr(along.params[name], kind).get("t"), (ray, name, kind)
 
 
+@cache
+def _readout_stack_derivation(optimizer, final_norm):
+    return derive_for(readout_into_stack(final_norm), optimizer)
+
+
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 @pytest.mark.parametrize("final_norm", [False, True], ids=["readout", "final_norm"])
 def test_zero_writes_into_a_grown_stream_are_bounded_at_its_trained_scale(optimizer, final_norm):
@@ -324,7 +330,7 @@ def test_zero_writes_into_a_grown_stream_are_bounded_at_its_trained_scale(optimi
     Its zero-init writer, read at the size it grows to, is bounded over depth against that trained size, so its step
     has no outer factor (against the init scale: L^1/2 outer^-1/2 times the inner rule); the stream's init scale, and
     so every gradient through it, stay at init."""
-    d = derive_for(readout_into_stack(final_norm), optimizer)
+    d = _readout_stack_derivation(optimizer, final_norm)
     inexact = [s for s in d.stated if s.name == "previous-solve fixed point" and "not exact for" in s.statement]
     assert bool(inexact) == final_norm and not d.issues     # (tests/test_frozen_reads.py)
     assert d.unresolved == [] and d.assumptions.grown_starts == ("mid",)
@@ -814,7 +820,7 @@ def test_a_stack_after_a_readout_is_the_derivation_along_each_ray(optimizer, fin
     """The two-width (and depth) rules restricted to each ray are the derivation along it: inits and steps on the width
     rays, and on depth rays the writer's step times its derived multiplier (the gauge between them is free)."""
     g = readout_into_stack(final_norm)
-    d = derive_for(g, optimizer)
+    d = _readout_stack_derivation(optimizer, final_norm)
     for ray in ({"outer": 1, "inner": 1}, {"outer": 2, "inner": 1}, {"outer": 1, "inner": 2}):
         rates = {axis: Fraction(rate) for axis, rate in ray.items()}
         along = derive_for(g.along(rates), optimizer)
@@ -844,15 +850,20 @@ def test_a_stack_without_a_norm_after_a_readout_derives(optimizer, step):
     assert writer.sigma is None and writer.mu == Mono.of(inner=step) and d.factors["mid.res"] == Mono.of(depth=-1)
 
 
-def _gate(graph, optimizer, axis, base, base_depth=None, deviations=()):
-    """The forward and change checks of an executed conformance run (widths base x 1..8) conform at STACK_SIZES, but
-    for ``deviations`` (open on their side); returns them, for the caller to check each deviation is seen in some run
-    (`validate.stale`)."""
-    checks = validate.conformance(graph, optimizer, axis, ratios=(1, 2, 4, 8), base=base, base_depth=base_depth,
-                                  seeds=STACK_SEEDS)
-    checks = validate.expect([c for c in checks if c.quantity in ("delta", "forward")], deviations, axis)
-    assert validate.off(checks, STACK_SIZES) == []
-    return checks
+def _stack_gate(graph, optimizer, base, base_depth=None):
+    """Check each axis's forward and change at STACK_SIZES using one derivation at the measurement counts."""
+    base_depth = base_depth or {}
+    counted = validate.at_measurement(graph, base, base_depth, batch=validate.BATCH, seq=validate.SEQ)
+    d = derive_for(counted, optimizer, init_independent_of=("depth",))
+
+    def gate(axis, deviations=()):
+        checks = validate.conformance(graph, optimizer, axis, ratios=(1, 2, 4, 8), base=base, base_depth=base_depth,
+                                      seeds=STACK_SEEDS, derivation=d)
+        checks = validate.expect([c for c in checks if c.quantity in ("delta", "forward")], deviations, axis)
+        assert validate.off(checks, STACK_SIZES) == []
+        return checks
+
+    return gate
 
 
 # how far the stacks' open crossovers may move the changes they move (names -> cap): master's bands, measured, not
@@ -878,13 +889,13 @@ def test_a_transformer_whose_ffn_grows_on_its_own_axis_solves_its_mlp_inits_join
     assert d.params["W_up0"].sigma == Mono.min(Mono.of(width=-1, ffn="1/2"), Mono.of(width="-1/2"))
     assert d.params["W_down0"].sigma == Mono.min(Mono.of(width="1/2", ffn=-1), Mono.of(ffn="-1/2"))
     assert {"sigma[W_up0]", "sigma[W_down0]"} <= set(d.coupled) and d.unresolved == []
-    graph = transformer(n_layers=1, ff_axis=True)
+    gate = _stack_gate(transformer(n_layers=1, ff_axis=True), ADAM, TRANSFORMER)
     names = ("W_up0", "act0", "W_down0")
     crossed = tuple(validate.Deviation("delta", name, UPPER, "the crossed projections' changes fall below the "
                                        "engine's (an open crossover, docs/todo.md)", cap=CROSSOVER_CAPS[names])
                     for name in names)
-    _gate(graph, ADAM, "ffn", TRANSFORMER)
-    assert validate.stale([_gate(graph, ADAM, "width", TRANSFORMER, deviations=crossed)], crossed, STACK_SIZES) == []
+    gate("ffn")
+    assert validate.stale([gate("width", deviations=crossed)], crossed, STACK_SIZES) == []
 
 
 TWO_STAGE = {"a": 32, "b": 32, "fa": 64, "fb": 64, "in": 8, "out": 8}
@@ -899,9 +910,10 @@ def test_a_two_stage_stack_reads_its_second_stream_at_its_starts_change():
     d = derive_for(two_stage_stack(), ADAM)
     assert d.assumptions.grown_starts == ("b",) and d.unresolved == []
     assert d.params["b.down"].mu == Mono.of(inner=-1) and d.factors["b.res"] == Mono.of(depth_b=-1)
-    _gate(two_stage_stack(), ADAM, "inner", TWO_STAGE, {"a": 2, "b": 2})
+    gate = _stack_gate(two_stage_stack(), ADAM, TWO_STAGE, {"a": 2, "b": 2})
+    gate("inner")
     rise = _rise(("b.norm", "b.up", "gelu(b.up)", "b.final", "head"), "the start's init still weighs at these widths")
-    outer = _gate(two_stage_stack(), ADAM, "outer", TWO_STAGE, {"a": 2, "b": 2}, deviations=rise)
+    outer = gate("outer", deviations=rise)
     assert validate.stale([outer], rise, STACK_SIZES) == []
 
 
@@ -917,8 +929,9 @@ def test_the_trained_stream_reading_conforms():
     stack)."""
     graph = readout_into_stack(final_norm=True)
     for optimizer in (ADAM, MUON):
-        _gate(graph, optimizer, "inner", READOUT_STACK, {"mid": 2})
-        outer = _gate(graph, optimizer, "outer", READOUT_STACK, {"mid": 2}, deviations=READOUT_RISE)
+        gate = _stack_gate(graph, optimizer, READOUT_STACK, {"mid": 2})
+        gate("inner")
+        outer = gate("outer", deviations=READOUT_RISE)
         assert validate.stale([outer], READOUT_RISE, STACK_SIZES) == [], optimizer.name
 
 
@@ -926,8 +939,9 @@ def test_the_trained_stream_reading_conforms():
 @pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_the_crossed_init_conforms(optimizer):
     """hourglass's merge and split inits, solved jointly: every forward and change conforms along both widths."""
+    gate = _stack_gate(hourglass(), optimizer, {"a": 32, "b": 32, "in": 8, "out": 8})
     for axis in ("outer", "inner"):
-        _gate(hourglass(), optimizer, axis, {"a": 32, "b": 32, "in": 8, "out": 8})
+        gate(axis)
 
 
 def _crossing_pair(x: str, y: str, z: str):

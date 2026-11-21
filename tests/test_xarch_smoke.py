@@ -17,12 +17,21 @@ SIZES = {"vit": (64, 2), "resnet": (16, 2), "lora": (64, 2)}
 
 
 @pytest.fixture(scope="module")
-def data():
+def images():
     if not (X.ROOT / "data" / "cifar-10-batches-py").is_dir():
         pytest.skip("data/cifar-10-batches-py is absent")
+    return X.Images(limit=64)
+
+
+@pytest.fixture(scope="module")
+def text():
     rng = np.random.default_rng(0)
-    text = X.Text({k: rng.integers(0, 256, 4000, dtype=np.uint8) for k in ("train", "val", "test")}, eval_windows=16)
-    return {"vit": X.Images(limit=64), "resnet": X.Images(limit=64), "lora": text}
+    return X.Text({k: rng.integers(0, 256, 4000, dtype=np.uint8) for k in ("train", "val", "test")}, eval_windows=16)
+
+
+@pytest.fixture
+def data(request, task):
+    return request.getfixturevalue("text" if task == "lora" else "images")
 
 
 @pytest.mark.parametrize("task", sorted(SIZES))
@@ -44,14 +53,14 @@ def test_traces_and_groups_cover_trainable_parameters(task, preset):
 @pytest.mark.parametrize("task", sorted(SIZES))
 def test_every_arm_trains(task, method, data):
     width, depth = SIZES[task]
-    r = X.run(task, method, width, depth, seed=0, steps=3, lr=1e-3, batch_size=4, data=data[task],
+    r = X.run(task, method, width, depth, seed=0, steps=3, lr=1e-3, batch_size=4, data=data,
               allow_random_base=True)
     assert r["diverged"] is None
     assert math.isfinite(r["val_loss"]) and math.isfinite(r["test_loss"])
 
 
-def test_lora_keeps_the_base_frozen_and_puts_only_adapters_in_the_groups(data):
-    traced, rules, geometry = X.engine("lora", "hyperp")
+def test_lora_keeps_the_base_frozen_and_puts_only_adapters_in_the_groups(text):
+    X.engine("lora", "hyperp")    # Warm the trace before make_arm seeds model initialization.
     arm = X.make_arm(X.TASKS["lora"], "hyperp", 64, 2, seed=0, lr=1e-3, allow_random_base=True)
     names = {n for n, p in arm.model.named_parameters() if p.requires_grad}
     assert names and all(".A." in n or ".B." in n for n in names)
@@ -63,7 +72,6 @@ def test_lora_keeps_the_base_frozen_and_puts_only_adapters_in_the_groups(data):
     assert all(spheres[n] for n in spheres if ".A." in n)
     assert not any(spheres[n] for n in spheres if ".B." in n)
     before = {n: p.detach().clone() for n, p in arm.model.named_parameters() if not p.requires_grad}
-    text = data["lora"]
     gen = torch.Generator().manual_seed(0)
     for _ in range(3):
         (idx,), target = text.batch(gen, 4)

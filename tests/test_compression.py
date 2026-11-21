@@ -6,7 +6,8 @@ DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
 """
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.attend import attend_moments
-from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE
+from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE, KEY_COUNT_SCORE_RATE, Decision
+from tensor_engine.claims import CONVEX_COMBINATION_DIAMETER
 
 import math
 import re
@@ -22,7 +23,8 @@ from torch import nn
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules, validate
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import KEPT, MASKED, ZERO, KeyRestriction
-from tensor_engine.primitives.keymask import SELECTION_FIXED, Visibility, keymask, objective, visible
+from tensor_engine.primitives.keymask import (RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE, SELECTION_FIXED,
+                                              Visibility, keymask, objective, visible)
 from tensor_engine.primitives.pool import SPREAD_POOLING, pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import noted_visibility
@@ -647,8 +649,6 @@ def test_a_concat_of_unrestricted_scores_has_no_pair_counts():
 
 def test_only_a_top_k_mask_states_its_selection_assumptions():
     from tensor_engine.assumptions import BALANCED_EXPOSURE
-    from tensor_engine.primitives import of
-    from tensor_engine.primitives.keymask import SELECTION_FIXED
     for mode in ("window", "blocks", "topk"):
         _, ops = _keymask_graph(mode)
         stated = of(ops["masked"]).stated(ops["masked"])
@@ -1013,10 +1013,245 @@ def test_a_topk_selector_without_an_objective_leaves_its_parameters_untrained():
     assert onset(g).unused == []
 
 
-def test_derivation_states_the_fixed_selection():
-    from tensor_engine.primitives.keymask import conformance_graph
-    d = derive_for(conformance_graph(), MUON)
+def _reselection_decision(d):
     assert SELECTION_FIXED in d.stated
+    assert all(item.name != SELECTION_FIXED.name for item in d.decided)
+    decision, = (item for item in d.decided if item.name == RESELECTION_UPPER_BOUND.name)
+    return decision
+
+
+def _assert_selection_upper_bound(d, attend):
+    decision = _reselection_decision(d)
+    assert decision.outcome is Decision.DERIVED
+    assert attend in decision.reason and CONVEX_COMBINATION_DIAMETER.name in decision.reason
+    assert "convex combinations over fixed key counts" in decision.reason
+    assert "held change reaching the values' scale" in decision.reason
+    return decision
+
+
+def test_conformance_refuses_the_selection_bound_without_a_sink_even_with_a_joined_window():
+    from tensor_engine.primitives.keymask import conformance_graph
+    d = derive_for(conformance_graph(), ADAM)
+    assert AUXILIARY_SELECTOR_OBJECTIVE in d.stated
+    decision = _reselection_decision(d)
+    assert decision.outcome is Decision.FAILED
+    assert "probs (softmax)" in decision.reason and "guaranteed finite slot" in decision.reason
+
+
+def _selector_boundary_graph(seq=Mono(), window=None, auxiliary=True, *, score_window=False, sink=True,
+                             growing_window=False, growing_topk=False, topk_keys=None, objective_top1=False,
+                             sink_zero=True, independent_selector=False):
+    g = Graph(seq=seq)
+    f, h, i = g.dim("features", width=1), g.dim("head"), g.dim("selector")
+    x = g.input("x", f, encoding="dense")
+    q, v = g.linear(x, h, "W_q"), g.linear(x, h, "W_v")
+    if independent_selector:
+        index_q = index_k = g.input("selector_input", f, encoding="dense")
+    else:
+        index_q, index_k = g.stop_gradient(q, "q_detached"), g.stop_gradient(v, "v_detached")
+    iq = g.linear(index_q, i, "W_iq")
+    ik = g.linear(index_k, i, "W_ik")
+    index = g.contract(iq, ik, over=i, name="index")
+    if window is not None:
+        index = g.keymask(index, "index_window", "window", count=window)
+    if auxiliary:
+        objective_scores = g.keymask(index, "index_top1", "topk", count=1, selector=index) if objective_top1 else index
+        g.loss(objective_scores)
+    scores = g.contract(q, v, over=h, name="scores")
+    masked = g.keymask(scores, "score_window", "window", count=1) if score_window else scores
+    count = g.dim("topk", seq=1) if growing_topk else (1 if score_window else 2)
+    selected = g.keymask(masked, "selected", "topk", count=count, keys=topk_keys, selector=index)
+    logits = selected
+    if growing_window:
+        near = g.keymask(scores, "near", "window", count=g.dim("near_width", seq=1))
+        logits = g.concat([near, selected], selected.dims, "joint_scores", along="positions")
+        v = g.concat([v, v], v.dims, "joint_values", along="positions")
+    probs = g.sink_softmax(logits, "probs", sink="sink", zero_init=sink_zero) if sink else g.softmax(logits, "probs", mask="none")
+    output = g.attend(probs, v, "attended")
+    g.loss(output)
+    g.return_inputs.append(output)
+    return g, selected
+
+
+@pytest.mark.parametrize("independent", [False, True], ids=["detached_values", "independent_selector"])
+def test_only_a_selector_sharing_sources_with_values_states_the_value_scale(independent):
+    g, _ = _selector_boundary_graph(independent_selector=independent)
+    d = derive_for(g, ADAM)
+    assert AUXILIARY_SELECTOR_OBJECTIVE in d.stated
+    decision = _assert_selection_upper_bound(d, "attended")
+    assert (RESELECTION_VALUE_SCALE in d.stated) is not independent
+    assert (RESELECTION_VALUE_SCALE.name in decision.reason) is not independent
+    assert ("disjoint upstream sources" in decision.reason) is independent
+
+
+@pytest.mark.parametrize("sink", [False, True])
+def test_reselection_can_empty_a_one_key_window_without_a_sink(sink):
+    g, _ = _selector_boundary_graph(score_window=True, sink=sink)
+    d = derive_for(g, ADAM)
+    if sink:
+        _assert_selection_upper_bound(d, "attended")
+    else:
+        decision = _reselection_decision(d)
+        assert decision.outcome is Decision.FAILED
+        assert "probs (softmax)" in decision.reason and "guaranteed finite slot" in decision.reason
+
+
+def test_reselection_upper_bound_requires_a_fixed_attended_count():
+    g, _ = _selector_boundary_graph(seq=T, growing_window=True)
+    decision = _reselection_decision(derive_for(g, ADAM))
+    assert decision.outcome is Decision.FAILED and "attended key count seq is not fixed" in decision.reason
+
+
+def test_reselection_upper_bound_refuses_growing_topk_even_with_a_fixed_attended_count():
+    g, selected = _selector_boundary_graph(growing_topk=True)
+    assert selected.producer.attrs["keys"] == g.tensors["attended"].producer.attrs["keys"] == Mono()
+    decision = _reselection_decision(derive_for(g, ADAM))
+    assert decision.outcome is Decision.FAILED and "top-k count seq is not fixed" in decision.reason
+
+
+def test_reselection_upper_bound_refuses_a_growing_declared_keymask_count():
+    g, _ = _selector_boundary_graph(seq=T, topk_keys=T)
+    decision = _reselection_decision(derive_for(g, ADAM))
+    assert decision.outcome is Decision.FAILED and "top-k declared key count seq is not fixed" in decision.reason
+
+
+def test_selection_stays_stated_when_only_the_selector_moves():
+    g, _ = _selector_boundary_graph(sink_zero=False)       # a frozen sink must not be identically zero
+    g.freeze("W_q", "W_v", "sink")
+    d = derive_for(g, ADAM)
+    assert {"W_iq", "W_ik"} <= d.stepped
+    assert d.delta["attended"] is None
+    decision = _reselection_decision(d)
+    assert decision.outcome is Decision.FAILED and "attended: no held change" in decision.reason
+
+
+def test_selection_stays_stated_with_another_first_consumer():
+    g, selected = _selector_boundary_graph(auxiliary=False)
+    g.return_inputs.append(g.stop_gradient(selected, "exposed"))
+    d = derive_for(g, ADAM)
+    assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
+    decision = _reselection_decision(d)
+    assert decision.outcome is Decision.FAILED and "exposed (stop_gradient)" in decision.reason
+
+
+@pytest.mark.parametrize("window", [None, 2])
+def test_the_selector_loss_seed_uses_the_visible_count(window):
+    g, _ = _selector_boundary_graph(seq=T, window=window)
+    d = derive_for(g, ADAM)
+    failures = [item for item in d.decided if item.name == AUXILIARY_SELECTOR_OBJECTIVE.name]
+    if window is None:
+        assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
+        failure, = failures
+        assert failure.outcome is Decision.FAILED
+        assert "under the cross-entropy reading" in failure.reason and "seq" in failure.reason and "1/keys" in failure.reason
+    else:
+        assert AUXILIARY_SELECTOR_OBJECTIVE in d.stated and not failures
+
+
+@pytest.mark.parametrize("window,top1,name", [(1, False, "index_window"), (None, True, "index_top1")])
+def test_single_visible_key_refuses_the_unit_selector_loss_seed(window, top1, name):
+    g, _ = _selector_boundary_graph(seq=T, window=window, objective_top1=top1)
+    d = derive_for(g, ADAM)
+    assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
+    failure, = (item for item in d.decided if item.name == AUXILIARY_SELECTOR_OBJECTIVE.name)
+    assert failure.outcome is Decision.FAILED
+    assert f"{name}: a visible key count capped at one" in failure.reason
+    assert "zero gradient on nonempty rows under the cross-entropy reading" in failure.reason
+
+
+@pytest.mark.parametrize("masked", [False, True], ids=["contraction", "mask"])
+def test_the_loss_seed_detects_a_singleton_dim(masked):
+    from tensor_engine.solve import _auxiliary_loss_premises
+
+    g = Graph()
+    one = g.dim("one_key", base_size=1)
+    features = g.dim("features")
+    x = g.input("x", features, encoding="dense")
+    count = {} if masked else {"key_count": one}
+    scores = g.contract(x, x, over=features, name="scores", **count)
+    loss = g.keymask(scores, "window", "window", count=one) if masked else scores
+    g.loss(loss)
+    d = SimpleNamespace(graph=g, stated=(), decided=())
+    _auxiliary_loss_premises(d)
+    assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
+    failure, = d.decided
+    assert failure.name == AUXILIARY_SELECTOR_OBJECTIVE.name and failure.outcome is Decision.FAILED
+    assert f"{loss.name}: a visible key count capped at one" in failure.reason
+
+
+@pytest.mark.parametrize("pairwise", [True, False], ids=["inferred_count", "unknown_layout"])
+def test_the_selector_loss_reports_an_underived_visible_count(pairwise):
+    from tensor_engine.solve import _auxiliary_loss_premises
+
+    g = Graph()
+    scores = g.input("selector", (), encoding="dense")
+    if pairwise:
+        scores.layout = ("batch", g.seq, "infer")
+    g.loss(scores)
+    d = SimpleNamespace(graph=g, stated=(), decided=())
+    _auxiliary_loss_premises(d)
+    assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
+    failure, = d.decided
+    assert failure.name == AUXILIARY_SELECTOR_OBJECTIVE.name
+    assert failure.outcome is Decision.FAILED and "selector: visible key count not derived" in failure.reason
+
+
+@pytest.mark.parametrize("shared_ranking", [True, False])
+def test_executed_topk_attention_flip_bound(shared_ranking):
+    from tensor_engine.validate import HeldSelection
+
+    rng = torch.Generator().manual_seed(23)
+    batch, heads, queries, near_keys, far_keys, width = 128, 2, 4, 4, 7, 5
+
+    def normal(*shape):
+        return torch.randn(*shape, dtype=DT, generator=rng)
+
+    def draw():
+        selector = normal(batch, queries, far_keys)
+        near = normal(batch, heads, queries, near_keys)
+        far = normal(batch, heads, queries, far_keys)
+        values = normal(batch, 1, near_keys + far_keys, width)
+        return selector, near, far, values, normal(heads)
+
+    def attend(selector, near, far, values, sink):
+        if shared_ranking:
+            far = selector[:, None].expand_as(far)
+        near = keymask(near, "window", count=3)
+        far = keymask(far, "topk", count=2, selector=selector)
+        weights = sink_softmax(torch.cat([near, far], dim=-1), sink)
+        return weights @ values, weights, far.isfinite()
+
+    before = draw()
+    after = tuple(x + 0.75 * step for x, step in zip(before, draw()))
+    with HeldSelection() as held:
+        y0, _, old = attend(*before)
+        held.rewind()
+        yh, ph, held_mask = attend(*after)
+    y1, p1, new = attend(*after)
+    assert torch.equal(old, held_mask)
+    changed = (old != new).any(dim=-1)
+    assert changed.any() and (~changed).any()
+
+    values = after[3]
+    flip = (p1 - ph) @ values
+    torch.testing.assert_close(y1 - y0, (yh - y0) + flip, atol=1e-14, rtol=1e-14)
+    flip_norm = torch.linalg.vector_norm(y1 - yh, dim=-1)
+    with_sink = torch.cat([values, torch.zeros_like(values[..., :1, :])], dim=-2)
+    pairs = with_sink.unsqueeze(-2) - with_sink.unsqueeze(-3)
+    visible = (ph > 0) | (p1 > 0)
+    support = torch.cat([visible, torch.ones_like(visible[..., :1])], dim=-1)
+    supported_pairs = support.unsqueeze(-1) & support.unsqueeze(-2)
+    distances = torch.linalg.vector_norm(pairs, dim=-1).unsqueeze(-3)
+    diameter = distances.masked_fill(~supported_pairs, 0).amax(dim=(-2, -1))
+    assert (flip_norm <= diameter).all()
+    entering = (p1[..., near_keys:] * (new & ~old)).sum(dim=-1)
+    leaving = (ph[..., near_keys:] * (old & ~new)).sum(dim=-1)
+    assert (flip_norm <= diameter * torch.maximum(entering, leaving)).all()
+    assert (flip_norm[changed] > 0).all()  # a zero gate mass fails the bound on every changed row
+    if shared_ranking:
+        assert (flip_norm <= diameter * entering).all()
+    else:
+        assert (flip_norm > diameter * entering).any()
 
 
 # ----- concat along keys, executed -----------------------------------------------------------------------------------
@@ -1358,7 +1593,10 @@ def test_the_compressed_block_derives_without_issues(traced, optimizer):
     d = derive_for(traced.graph, optimizer)          # plain x + f(x): the branch inits carry the depth scaling
     assert d.issues == []
     assert d.eps_crossovers() == {("blocks.0.attn.kv_norm.weight", "width"), ("blocks.0.attn.c_norm.weight", "width")}
-    assert {SPREAD_POOLING, SELECTION_FIXED} <= set(d.stated)
+    assert {SPREAD_POOLING, AUXILIARY_SELECTOR_OBJECTIVE} <= set(d.stated)
+    attend, = (op.output.name for op in d.graph.ops if op.kind == "attend")
+    _assert_selection_upper_bound(d, attend)
+    assert RESELECTION_VALUE_SCALE in d.stated
     r = parameterize(d, optimizer)
     assert set(r) == {traced.engine_name(n) for n, _ in CompressedLM(32).named_parameters()}
     # the sink, the positional bias and the norms' gains are vector parameters: a width-independent lr under Adam

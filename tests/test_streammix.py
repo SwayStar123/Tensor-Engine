@@ -195,8 +195,7 @@ def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
     )
     for derivation, coherence, expected in cases:
         op = next(op for op in derivation.graph.ops if op.kind == "hyper_residual")
-        is_tied = rules.stream_depth_tied(op, derivation.assumptions)
-        assert rules.depth_coherence(rules.Channel.PROP, is_tied) == coherence
+        assert rules.depth_coherence(rules.Channel.PROP, op, derivation.assumptions) == coherence
         ctx = _Ctx(derivation.assumptions)
         ctx.channel = rules.Channel.PROP
         assert of(op).delta(
@@ -333,6 +332,51 @@ def test_permutation_symmetric_logits_keep_a_contracting_copy_defect_only_with_p
     defect = [response(k, 1e-2) for k in (1, 2, 3, 4, 5)]
     assert all(value > 0 for value in defect)
     assert all(later < 0.1 * earlier for earlier, later in zip(defect, defect[1:]))
+
+
+def _logit_gradient(z, iters, eps, cotangent):
+    z = z.clone().requires_grad_()
+    (grad,) = torch.autograd.grad((sinkhorn(z, iters, eps) * cotangent).sum(), z)
+    return grad
+
+
+@pytest.mark.parametrize("iters", [1, 2, 5, 20])
+@pytest.mark.parametrize("scale", [0.1, 2.0])
+def test_exact_sinkhorn_backward_is_the_identity_on_the_weighted_gauge_complement(iters, scale):
+    """At eps = 0 every normalisation adds a gauge term to d log S, so J^T M = S * M for every M whose S-weighted rows
+    and columns sum to zero, at every iteration count (`SINKHORN_STEP_DERIVATIVE.unattained`: two-sided there)."""
+    gen = torch.Generator().manual_seed(int(10 * scale) + iters)
+    z = scale * torch.randn(4, 4, dtype=torch.float64, generator=gen)
+    u = torch.randn(4, 4, dtype=torch.float64, generator=gen)
+    u = u - u.mean(0, keepdim=True) - u.mean(1, keepdim=True) + u.mean()
+    assert torch.allclose(_logit_gradient(z, iters, 0.0, u / sinkhorn(z, iters, 0.0)), u, atol=1e-12, rtol=0)
+
+
+def test_sinkhorn_column_defect_passes_each_balanced_mode_at_eps_times_its_rate():
+    """At a doubly stochastic input P = J/3 + s u v^T the column sums' logit gradient along a right singular mode is
+    eps (s^2 + eps)^(K-1) up to K-fixed constants, for eps across the crossover eps ~ s^2 = 9e-4; along the zero mode
+    it is eps^K (gpt-6.2-astra's mode law; `SINKHORN_STEP_DERIVATIVE.unattained`). The bound 4 on the ratio's spread
+    over eps: the executed op gives 2.03, 2.50, 3.24 at K = 2, 3, 4 (deterministic), while the eps-only and eps^K
+    readings spread by at least 54 and 180, which the test also requires."""
+    n, s = 3, 0.03
+    u = torch.tensor([1.0, -1.0, 0.0], dtype=torch.float64) / 2 ** 0.5
+    v = torch.tensor([1.0, 1.0, -2.0], dtype=torch.float64) / 6 ** 0.5
+    w = torch.tensor([1.0, -1.0, 0.0], dtype=torch.float64) / 2 ** 0.5         # orthogonal to v and to 1
+    z = torch.log(torch.full((n, n), 1 / n, dtype=torch.float64) + s * torch.outer(u, v))
+
+    def spread(values):
+        return max(values) / min(values)
+
+    for iters in (2, 3, 4):
+        def norm(mode, eps):
+            return _logit_gradient(z, iters, eps, mode.expand(n, n)).norm().item()
+        epsilons = (1e-1, 1e-2, 1e-3, 1e-4, 1e-5)
+        sizes = [norm(v, eps) for eps in epsilons]
+        assert spread([g / (eps * (s * s + eps) ** (iters - 1)) for g, eps in zip(sizes, epsilons)]) < 4
+        assert min(spread([g / eps for g, eps in zip(sizes, epsilons)]),
+                   spread([g / eps ** iters for g, eps in zip(sizes, epsilons)])) > 50
+        slope = math.log(norm(w, 1e-3) / norm(w, 1e-4)) / math.log(10)
+        assert slope == pytest.approx(iters, abs=0.05)
 
 
 def test_sinkhorn_states_the_copy_defect_by_the_iteration_declaration(monkeypatch):
@@ -846,9 +890,9 @@ def test_codegen_rejects_incomplete_sinkhorn_constants():
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
 def test_mhc_derives_and_leaves_its_mixing_reads_unknown(opt):
     d = mhc_derivation(opt)
-    # Muon: the coefficient projection's read / write / mixing slices have gradients L^-2, L^-1, 1, and fixed-K
-    # Newton-Schulz leaves the smaller below its band: their share is bracketed, not derived (`parts`)
-    _assert_sinkhorn_reads_unknown(d, ("h.0.hc_attn.fn.weight", "h.0.hc_mlp.fn.weight") if opt is MUON else ())
+    # Muon: the coefficient projection's slices (gradients L^-2, L^-1, L^-1) move at the rule in Newton-Schulz's band
+    # (`ROW_BLOCK_SATURATION`, `parts`)
+    _assert_sinkhorn_reads_unknown(d)
     r = parameterize(d, opt)
     n = lambda p: Mono.of(width=p)      # noqa: E731
     # the code's residual adds carry no multiplier (DeepSeek: none): the branches' out-projections take the depth

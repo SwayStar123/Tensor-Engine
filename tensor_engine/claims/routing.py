@@ -201,6 +201,27 @@ SPARSE_RMS = Claim(
 """,
 )
 
+SELECTED_RMS = Claim(
+    name="selected_rms",
+    used_by="the linear primitive's flat update gain on the selected members of a routed output",
+    statement=("Any vector y in R^n and a set T of k > 0 coordinates: (1/k) sum_{i in T} y_i^2 <= "
+               "(n/k) (1/n) sum_i y_i^2, with equality iff y vanishes off T. Deterministic. Exponent reading "
+               "with RMS over all coordinates of N^x, k = N^active, n = N^total: x + total / 2 - active / 2 "
+               "(an upper bound)."),
+    bounds=Bounds.UPPER,
+    terms=((("x", F(1)), ("total", F(1, 2)), ("active", F(-1, 2))),),
+    lean_identity="""
+∀ (n : ℕ) (T : Finset (Fin n)) (y : Fin n → ℝ), 0 < T.card →
+  (∑ i ∈ T, y i ^ 2) / T.card ≤ ((n : ℝ) / T.card) * ((∑ i, y i ^ 2) / n) ∧
+  ((∑ i ∈ T, y i ^ 2) / T.card = ((n : ℝ) / T.card) * ((∑ i, y i ^ 2) / n) ↔
+    ∀ i, i ∉ T → y i = 0)
+""",
+    lean_scaling="""
+∀ (N ξ κ ν : ℝ), 0 < N →
+  (N ^ ξ) ^ 2 * (N ^ ν / N ^ κ) = (N ^ ({c0_x} * ξ + {c0_total} * ν + {c0_active} * κ)) ^ 2
+""",
+)
+
 SPARSE_ALIGNED_SUM = Claim(
     name="sparse_aligned_sum",
     used_by=("the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the "
@@ -382,7 +403,7 @@ ACT_SOFTPLUS_BACKWARD = Claim(
 )
 
 CLAIMS = (ROUTE_NORMALIZER, ROUTE_FORWARD, ROUTE_BACKWARD_VALUES, ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT,
-          SPARSE_RMS, SPARSE_ALIGNED_SUM, ROUTED_EFFECTIVE_POSITIONS,
+          SPARSE_RMS, SELECTED_RMS, SPARSE_ALIGNED_SUM, ROUTED_EFFECTIVE_POSITIONS,
           ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, ACT_SOFTPLUS_BACKWARD)
 
 EXTRA_THEOREMS: tuple[str, ...] = ()

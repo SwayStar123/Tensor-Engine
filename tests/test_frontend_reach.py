@@ -21,6 +21,7 @@ from tensor_engine.graph import Count, Dim
 from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.rope import rotary
+from tests.cached import cache
 
 TOKENS = lambda m: (torch.randn(2, 4, m.width),)  # noqa: E731
 
@@ -828,12 +829,17 @@ class _GroupedStack(nn.Module):
 GROUP_NORM_SIZES, GROUP_NORM_SEEDS = 0.15, 72
 
 
-def _group_norm_checks(affine, seeds, edit=lambda rules: rules):
-    from tensor_engine import ADAM, derive, parameterize, validate
+@cache
+def _group_norm_setup(affine):
     build = lambda width: _GroupedStack(width, affine)  # noqa: E731
     example = lambda m: (torch.randn(4, 3, 4, 4),)  # noqa: E731
     traced = trace(build, example, (8, 16), {"image": "BCHW"})
-    derivation = derive(traced.graph)
+    return build, example, traced, derive(traced.graph)
+
+
+def _group_norm_checks(affine, seeds, edit=lambda rules: rules):
+    from tensor_engine import ADAM, parameterize, validate
+    build, example, traced, derivation = _group_norm_setup(affine)
     return validate.module_conformance(build, example, traced, derivation, edit(parameterize(derivation, ADAM)), ADAM,
                                        ratios=(4, 8, 16), seeds=seeds, device="cpu")
 
@@ -930,6 +936,12 @@ def _rope(use_export=False, **options):
     return traced, next(op for op in traced.graph.ops if op.kind == "rope")
 
 
+@cache
+def _rotary_leaf_coefficients(rotate):
+    leaf = trace(lambda width: _Rotary(width, rotate=rotate, leaf=True), TOKENS, (8, 16), {"x": "BTF"})
+    return _coefficients(leaf)
+
+
 @pytest.mark.parametrize("use_export", [False, True])
 @pytest.mark.parametrize("rotate", [_rotate_half, _inverse_rotate_half])
 def test_rotary_tables_over_a_growing_head_dim_are_rope(use_export, rotate):
@@ -939,8 +951,7 @@ def test_rotary_tables_over_a_growing_head_dim_are_rope(use_export, rotate):
     assert rope.attrs["over"].size == Mono.of(width=1) and rope.attrs["buffer"] == "inv_freq"
     assert rope.attrs.get("inverse", False) == (rotate is _inverse_rotate_half)
     assert not any("table_value" in op.attrs for op in traced.graph.ops)
-    leaf = trace(lambda width: _Rotary(width, rotate=rotate, leaf=True), TOKENS, (8, 16), {"x": "BTF"})
-    assert _coefficients(traced) == _coefficients(leaf)
+    assert _coefficients(traced) == _rotary_leaf_coefficients(rotate)
     for width in (24, 32):          # the buffer is loaded at widths between and beyond the two traced
         model = _Rotary(width, rotate=rotate)
         _check_at(model, TOKENS(model), traced, traced.ratios({"width": width}))

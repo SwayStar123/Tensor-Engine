@@ -1,5 +1,4 @@
 """A norm gain's first Adam step in a square-linear/readout graph."""
-import functools
 from fractions import Fraction
 
 import numpy as np
@@ -12,6 +11,7 @@ from tensor_engine.assumptions import Propagation
 from tensor_engine.graph import total_size
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
+from tests.cached import cache
 from tests.known_misses import listed
 from tests.slope_null import FINDING, Mean, alone, expected_miss, fresh, log_slope, misses, predicted, shifted
 
@@ -19,21 +19,22 @@ WIDTHS = (64, 128, 256, 512)
 EXPLOSION = Fraction(1, 2)      # width exponent of the growing readout component `_draw` adds orthogonally
 
 
-def _graph():
+@cache
+def _setup():
     graph = Graph()
     hidden, out = graph.dim("hidden", width=1), graph.dim("out")
     x = graph.input("x", hidden)
     z = graph.linear(graph.norm(x, "gain"), hidden, "square")
     graph.loss(graph.linear(z, out, "readout"))
-    return graph, z.name
+    derivation = derive_for(graph, ADAM)
+    return graph, derivation, parameterize(derivation, ADAM), z.name
 
 
 def _exponents(lr=Mono()) -> dict[str, float]:
     """{measured quantity: its width exponent the engine derives for one step of the gain alone, its lr exponent moved
     by ``lr``}; a ``null_`` quantity's for a step whose signs are independent of the gradient: no part of the change
     built through the readout's transpose (`Propagation` with nothing built)."""
-    graph, z = _graph()
-    d = derive_for(graph, ADAM)
+    graph, d, _, z = _setup()
     gain, logits = (next(op.output.name for op in graph.ops if op.param is not None and op.param.name == name)
                     for name in ("gain", "readout"))
     scales = {**alone(d, "gain"), **shifted(d, "gain", lr)}
@@ -53,9 +54,7 @@ def _exponents(lr=Mono()) -> dict[str, float]:
 
 
 def _draw(seed, widths=WIDTHS, orthogonal_scale=1.0):
-    graph, z_name = _graph()
-    derivation = derive_for(graph, ADAM)
-    rules = parameterize(derivation, ADAM)
+    graph, derivation, rules, z_name = _setup()
     readout_op = next(op for op in graph.ops if op.param is not None and op.param.name == "readout")
     names = (
         "rms", "aligned", "orthogonal", "linearization", "logit_norm",
@@ -202,9 +201,7 @@ def _first_gain_step(model, gain, gradient, base_lr, base_eps):
 
 def _cross_entropy_draw(seed, *, train_steps=0, gain_lr=0.1, gain_lr_power=0.0,
                         widths=(64, 128, 256, 512)):
-    graph, z_name = _graph()
-    derivation = derive_for(graph, ADAM)
-    rules = parameterize(derivation, ADAM)
+    graph, derivation, rules, z_name = _setup()
     generator = torch.Generator().manual_seed(seed)
     names = (
         "logits", "aligned", "orthogonal", "linearization", "loss",
@@ -327,9 +324,7 @@ def _cross_entropy_draw(seed, *, train_steps=0, gain_lr=0.1, gain_lr_power=0.0,
 
 
 def test_engine_coefficients_for_gain_square_linear_fixed_readout():
-    graph, _ = _graph()
-    derivation = derive_for(graph, ADAM)
-    rules = parameterize(derivation, ADAM)
+    _, derivation, rules, _ = _setup()
     assert str(derivation.params["gain"].grad) == "n^-1"
     assert str(rules["gain"].lr) == "1"
     assert str(rules["gain"].eps) == "n^-1"
@@ -399,7 +394,7 @@ def test_cross_entropy_gain_step_survives_initialized_logit_dependence():
     _assert_attenuation_detected(0)
 
 
-@functools.cache
+@cache
 def _trained_slopes(first=0):
     """{quantity: slopes of TRAINED_DRAWS draws from ``first``} after three shipped-path steps."""
     results = [_cross_entropy_draw(seed, train_steps=3) for seed in range(first, first + TRAINED_DRAWS)]

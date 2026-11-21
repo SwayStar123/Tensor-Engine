@@ -120,8 +120,10 @@ def test_depth_coherence_recorded_reference_table_consistency():
     from tensor_engine import Assumptions, rules
     from .references import DEPTH_COHERENCE_CLAIMS, KNOWN_DISAGREEMENTS
 
-    engine = {"own": rules.depth_coherence(rules.Channel.SHARED), "prop": rules.depth_coherence(rules.Channel.PROP)}
     d = derive(deep_transformer(), init_independent_of=("depth",))
+    res = next(op for op in d.graph.ops if op.kind == "residual")
+    engine = {"own": rules.depth_coherence(rules.Channel.SHARED, res, d.assumptions),
+              "prop": rules.depth_coherence(rules.Channel.PROP, res, d.assumptions)}
     engine["multiplier"] = d.factors["res_attn"]
     assert engine["multiplier"] == d.factors["res_mlp"] == Mono.of(depth=-1)
     for (paper, quantity), claim in DEPTH_COHERENCE_CLAIMS.items():

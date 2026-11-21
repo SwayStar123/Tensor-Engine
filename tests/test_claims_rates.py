@@ -69,15 +69,22 @@ def _constants(sigma, act, lip, q, n):
 
 
 def _simulate(sigma, act, x, depth, width, gen):
-    """Pre-activations h^1..h^depth of the MLP of Limits.pre (executed torch ops). Several inputs (the rows of x)
-    go through the SAME weights, as in mlp_pair_rate."""
-    out, a = [], x
+    return _simulate_cases({act: sigma}, x, depth, width, gen)[act]
+
+
+def _simulate_cases(cases, x, depth, width, gen):
+    """Pre-activations of Limits.pre, sharing each weight draw across activations and input rows."""
+    out = {act: [] for act in cases}
+    states = dict.fromkeys(cases, x)
+    fan_in = x.shape[-1]
     for _ in range(depth):
-        fan_in = a.shape[-1]
         w = torch.randn(width, fan_in, generator=gen, dtype=torch.float64)
-        h = torch_ops.linear(a, w, 1, 1, factor=sigma / math.sqrt(fan_in))
-        out.append(h)
-        a = torch_ops.act(h, act)
+        for act, sigma in cases.items():
+            h = torch_ops.linear(states[act], w, 1, 1, factor=sigma / math.sqrt(fan_in))
+            out[act].append(h)
+            states[act] = torch_ops.act(h, act)
+        del w
+        fan_in = width
     return out
 
 
@@ -133,13 +140,16 @@ def test_mean_square_rate_numeric():
     depth, seeds, widths = 3, 16, (64, 256, 1024)
     x = torch.randn(10, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
     q0 = x.pow(2).mean().item()
+    cases = {act: sigma for act, _, sigma in _ACTS}
+    draws = {}
+    for width in widths:
+        gen = torch.Generator().manual_seed(100 + width)
+        draws[width] = [_simulate_cases(cases, x, depth, width, gen) for _ in range(seeds)]
     for act, lip, sigma in _ACTS:
         q = np.array(_kernel(sigma, act, q0, depth))
         mse, mae, bound = [], [], []
         for width in widths:
-            gen = torch.Generator().manual_seed(100 + width)
-            sims = np.array([[h.pow(2).mean().item() for h in _simulate(sigma, act, x, depth, width, gen)]
-                             for _ in range(seeds)])                       # (seeds, layers)
+            sims = np.array([[h.pow(2).mean().item() for h in draw[act]] for draw in draws[width]])
             mse.append(np.mean((sims - q) ** 2, axis=0))
             bound.append(np.array(_constants(sigma, act, lip, list(q), width)[0]) / width)
             mae.append(np.mean(np.abs(sims - q), axis=0))
@@ -176,15 +186,17 @@ def test_lipschitz_test_functions_numeric():
     x = torch.randn(10, generator=torch.Generator().manual_seed(2), dtype=torch.float64)
     q0 = x.pow(2).mean().item()
     tests = ((torch.sin, lambda q: 0.0, 1.0), (torch.abs, lambda q: math.sqrt(2 * q / math.pi), 1.0))
-    for act, lip, sigma in _ACTS:
-        q = _kernel(sigma, act, q0, depth)
-        for width in widths:
-            gen = torch.Generator().manual_seed(7 + width)
-            sims = [_simulate(sigma, act, x, depth, width, gen) for _ in range(seeds)]   # one draw for both psi
+    cases = {act: sigma for act, _, sigma in _ACTS}
+    kernels = {act: _kernel(sigma, act, q0, depth) for act, _, sigma in _ACTS}
+    for width in widths:
+        gen = torch.Generator().manual_seed(7 + width)
+        draws = [_simulate_cases(cases, x, depth, width, gen) for _ in range(seeds)]
+        for act, lip, sigma in _ACTS:
+            q = kernels[act]
             for psi, limit, lpsi in tests:
                 consts = _constants(sigma, act, lip, q, width)[1](lpsi)
-                errs = np.array([[(psi(h).mean().item() - limit(ql)) ** 2 for h, ql in zip(hs, q)]
-                                 for hs in sims]).mean(axis=0)
+                errs = np.array([[(psi(h).mean().item() - limit(ql)) ** 2 for h, ql in zip(draw[act], q)]
+                                 for draw in draws]).mean(axis=0)
                 assert np.all(errs <= np.array(consts) / width), (act, width, errs * width / np.array(consts))
 
 
@@ -263,6 +275,11 @@ def test_pair_rate_numeric():
     x, xp = xs[0].numpy(), xs[1].numpy()
     tests = ((lambda u, v: torch.sin(u + v), lambda u, v: np.sin(u + v)),
              (lambda u, v: torch.abs(u - v), lambda u, v: np.abs(u - v)))
+    cases = {act: sigma for act, _, _, sigma in _PAIR_ACTS}
+    draws = {}
+    for width in widths:
+        gen = torch.Generator().manual_seed(500 + width)
+        draws[width] = [_simulate_cases(cases, xs, depth, width, gen) for _ in range(seeds)]
     for act, lip, bound, sigma in _PAIR_ACTS:
         ks = _kernel2(sigma, act, x, xp, depth)
         for a, c, b in ks:
@@ -271,11 +288,9 @@ def test_pair_rate_numeric():
         mae = []
         for width in widths:
             cross, test_const = _pair_constants(sigma, lip, bound, ks, width)
-            gen = torch.Generator().manual_seed(500 + width)
             err2, err1, terr = np.zeros(depth), np.zeros(depth), np.zeros((len(tests), depth))
-            for _ in range(seeds):
-                hs = _simulate(sigma, act, xs, depth, width, gen)
-                for layer, h in enumerate(hs):
+            for draw in draws[width]:
+                for layer, h in enumerate(draw[act]):
                     d = (h[0] * h[1]).mean().item() - ks[layer][1]
                     err2[layer] += d * d / seeds
                     err1[layer] += abs(d) / seeds
@@ -337,15 +352,44 @@ def test_homogeneous_rate_numeric_and_sharper_than_the_generic_constant():
         assert np.all(mse >= hom / 30), (width, mse / hom)
 
 
-def _gvars_program(sigma, act, forms, width, gen):
+_UO_DEPTH = 4
+_UO_ACTS = (("tanh", 1.0, 1.0), ("relu", 1.0, math.sqrt(2.0)))
+_UO_SHAPES = ("chain", "residual")
+
+
+def _uo_forms(shape):
+    return [{}] + [{k - 1: Fraction(1)} if shape == "chain"
+                   else {0: Fraction(1), **{j: Fraction(1, 2) for j in range(1, k)}} for k in range(1, _UO_DEPTH)]
+
+
+def _gvars_program(cases, width, gen):
     """One draw of a used-once program on executed ops: g^0 = s0 z (the embedding), g^k = (σ_k/√n) W^k x^k with fresh
-    W^k, x^k = act of the linear form forms[k] of the earlier G-vars (`Limits.gvars`)."""
-    g = [sigma[0] * torch.randn(width, generator=gen, dtype=torch.float64)]
-    for k in range(1, len(sigma)):
-        x = torch_ops.act(sum(w * g[j] for j, w in forms[k].items()), act)
+    W^k, x^k = act of the linear form forms[k] of the earlier G-vars (`Limits.gvars`). All cases share the draws."""
+    z = torch.randn(width, generator=gen, dtype=torch.float64)
+    g = {case: [sigma * z] for case, (sigma, _) in cases.items()}
+    for k in range(1, _UO_DEPTH):
         w = torch.randn(width, width, generator=gen, dtype=torch.float64)
-        g.append(torch_ops.linear(x, w, 1, 1, factor=sigma[k] / math.sqrt(width)))
+        for (shape, act), (sigma, forms) in cases.items():
+            rows = g[shape, act]
+            x = torch_ops.act(sum(coeff * rows[j] for j, coeff in forms[k].items()), act)
+            rows.append(torch_ops.linear(x, w, 1, 1, factor=sigma / math.sqrt(width)))
+        del w
     return g
+
+
+@pytest.fixture(scope="module")
+def used_once_rms():
+    forms = {shape: [{j: float(w) for j, w in f.items()} for f in _uo_forms(shape)] for shape in _UO_SHAPES}
+    cases = {(shape, act): (sigma, forms[shape]) for shape in _UO_SHAPES for act, _, sigma in _UO_ACTS}
+    summaries = {}
+    for width in (64, 256, 1024):
+        gen = torch.Generator().manual_seed(700 + width)
+        draws = {case: [] for case in cases}
+        for _ in range(200):
+            for case, rows in _gvars_program(cases, width, gen).items():
+                draws[case].append([g.pow(2).mean().sqrt().item() for g in rows])
+        summaries[width] = draws
+    return summaries
 
 
 def _uo_inputs(sigma, act, lip, forms, nodes=301):
@@ -356,32 +400,28 @@ def _uo_inputs(sigma, act, lip, forms, nodes=301):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("act, lip, sigma", [("tanh", 1.0, 1.0), ("relu", 1.0, math.sqrt(2.0))])
-@pytest.mark.parametrize("shape", ["chain", "residual"])
-def test_used_once_rate_numeric(act, lip, sigma, shape):
+@pytest.mark.parametrize("act, lip, sigma", _UO_ACTS)
+@pytest.mark.parametrize("shape", _UO_SHAPES)
+def test_used_once_rate_numeric(act, lip, sigma, shape, used_once_rms):
     """used_once_init_rate (2) on executed ops, a plain chain (w = e_(k-1)) and the residual stream
     (w = (1, c, ..., c)): every G-var's RMS has E (rms g^k - sqrt v_k)² <= uoRead_k² / n at widths 64..1024 (the
     sample mean minus three standard errors below the bound, and above it for a bound 8x too small) and the error
     decays like n^-1/2; the claim's own evaluator, the limits v_k are those of the Gaussian recursion."""
-    depth, seeds, widths, c = 4, 200, (64, 256, 1024), 0.5
-    forms = [{}] + [{k - 1: Fraction(1)} if shape == "chain"
-                    else {0: Fraction(1), **{j: Fraction(c) for j in range(1, k)}} for k in range(1, depth)]
-    sig = [sigma] * depth
+    forms = _uo_forms(shape)
+    sig = [sigma] * _UO_DEPTH
     out = USED_ONCE_INIT_RATE.evaluate(**_uo_inputs([Fraction(s) for s in sig], act, lip, forms),
-                                       readouts=[{k: Fraction(1)} for k in range(depth)])
+                                       readouts=[{k: Fraction(1)} for k in range(_UO_DEPTH)])
     limits = [float(lo) ** 0.5 for lo, _ in out.mean_square]
     errors = []
-    for width in widths:
-        gen = torch.Generator().manual_seed(700 + width)
-        draws = [_gvars_program(sig, act, [{j: float(w) for j, w in f.items()} for f in forms], width, gen)
-                 for _ in range(seeds)]
-        errs = np.array([[(g[k].pow(2).mean().sqrt().item() - limits[k]) ** 2 for k in range(depth)] for g in draws])
-        err, se = errs.mean(axis=0), errs.std(axis=0) / math.sqrt(seeds)
+    for width, draws in used_once_rms.items():
+        rms = draws[shape, act]
+        errs = np.array([[(value - limit) ** 2 for value, limit in zip(row, limits)] for row in rms])
+        err, se = errs.mean(axis=0), errs.std(axis=0) / math.sqrt(len(rms))
         bound = np.array([float(hi) ** 2 for _, hi in out.read]) / width
         assert not np.any(err - 3 * se > bound), (width, err / bound)             # one-sided 3-sigma test of the bound
         assert np.any(err - 3 * se > bound / 8), (width, err / bound)             # a constant 8x too small is rejected
         errors.append(np.sqrt(err))
-    slope = np.polyfit(np.log(widths), np.log(np.array(errors)[:, 1:].mean(axis=1)), 1)[0]
+    slope = np.polyfit(np.log(list(used_once_rms)), np.log(np.array(errors)[:, 1:].mean(axis=1)), 1)[0]
     assert -0.7 < slope < -0.3, slope
 
 

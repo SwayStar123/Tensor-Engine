@@ -397,7 +397,16 @@
   "fast": 7.2
  },
  "tests/test_coupled_analysis.py": {
-  "fast": 548.6
+  "fast": 2467.2
+ },
+ "tests/test_coupled_gate.py": {
+  "fast": 821.9
+ },
+ "tests/test_coupled_gate_level_cubics.py": {
+  "slow": 3872.3
+ },
+ "tests/test_coupled_gate_level_parabolas.py": {
+  "slow": 4901.2
  },
  "tests/test_coupling_stats.py": {
   "fast": 2.4

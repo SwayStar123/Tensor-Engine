@@ -9,6 +9,7 @@ from tensor_engine import ADAM, Mono, derive, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models
 from tests import references as ref
+from tests.cached import copied
 
 
 COMPLETEP_TABLE_KEYS = {
@@ -86,6 +87,7 @@ class ConcreteCompleteP(nn.Module):
         return self.unembed(self.ln_f(h))
 
 
+@copied
 def concrete_completep_trace(alpha):
     example = lambda _: (torch.randint(0, 32, (2, 4)),)  # noqa: E731
     build = lambda width, depth: ConcreteCompleteP(width, depth, alpha)  # noqa: E731

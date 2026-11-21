@@ -1,4 +1,12 @@
 # Done
+- **Polar router rows (V4.1 router lead, 2026-11-19).** A flat update on a route's router use is read on the selected
+  members at sqrt(N / k) times its all-row gain (`SELECTED_RMS`, Lean), so Muon / Dual / V4.1's own optimizer no longer
+  refuse a router whose use carries the selection, nor flat parameters upstream of it; a flat use whose logits have
+  other readers stays refused. Gaussian top-k swaps at init: beta = 1 uniformly in N and k (stated).
+- **Broadcast stacks propagate as the stacked matrix (2026-11-19).** A broadcast `grouped` use reads
+  PROPAGATION_SPLIT, its contraction test and the crossed-fan bound on the stacked rows dy reaches (k·out routed, else
+  G·out), not on one member's: a G^1/2 over-read removed. Stacked q derives as fused q, and head-wise V4.1 now derives
+  in 368 s (before: > 110 min).
 - **Train 1123 blockers (2026-11-18).** Limit-vs-finite tolerance reads the seeds' own scatter (`tp_checks`); a mix
   over one stream keeps g's radial share; the unit-gauge test bounds dead parameters by `onset.invariant_layers`.
 - **Copy sums derived (#208, 2026-11-15).** `provenance.copy_sums`: copies nothing separates sum coherently at either
@@ -2054,3 +2062,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.4 partial (2026-10-22):** Norm-Adam finite-state unrolling, five-event construction, and conditional backward/U-row identities; run identity and limit remain open.
 - **TP gaps G3/G9 (2026-11-10).** The TP limit runs `unfold`, affine spatial maps, spatial pooling and packed channel/tap storage on verified physical layouts, and lexicographic tied max pooling; unrecorded layouts are refused.
 - **Verification status and the known-miss list (2026-11-20).** Every emitted coefficient carries its weakest link (`Rule.verification`: proved / derived / stated / conformance-failed / undetermined, with its uncredited claims and stated assumptions), from runtime credit data (`claims/credit.py`, `python -m tools.formalization_map --credit`); `--credit-order` ranks the uncredited claims by the coefficients reading them (`formalization.md`); every tolerated conformance or first-step miss is one entry of `tests/known_misses.py`, which only shrinks and blocks the release for the release models.
+- **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.

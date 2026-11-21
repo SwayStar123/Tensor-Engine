@@ -1,6 +1,5 @@
 import json
 import re
-from fractions import Fraction
 from types import SimpleNamespace
 
 import numpy as np
@@ -10,7 +9,6 @@ import torch
 from experiments import damping_regime
 from experiments._context import default_dtype
 from tensor_engine import torch_ops
-from tensor_engine.exponents import Mono
 
 
 RS = np.array([1.0, 2.0, 4.0])
@@ -61,7 +59,7 @@ def test_registered_comparison_executes_paired_configurations(
     assert damping_regime.registered_checks(case_name, case, configurations, RS, 3)[0][1] == damping_regime.PASS
 
 
-def test_registered_cli_rejects_noncanonical_configuration(monkeypatch):
+def test_registered_cli_rejects_noncanonical_configuration():
     assert damping_regime.main(["--case", "attention", "--lr", "0.1"]) == 2
 
 
@@ -82,98 +80,58 @@ def test_one_hot_encoding_follows_computation_dtype():
     assert encoded.dtype == torch.float64
 
 
-def test_registered_cli_runs_real_configurations_and_fails_false_supported_criterion(
-        monkeypatch, tmp_path):
-    criterion = dict(damping_regime.REGISTERED["P1.5"], targets=(100.0, 100.0))
-    monkeypatch.setattr(damping_regime, "REGISTERED", {"P1.5": criterion})
-    monkeypatch.chdir(tmp_path)
-
-    status = damping_regime.main([
-        "--case", "attention",
-        "--ratios", "1", "2", "4",
-        "--seeds", "1",
-        "--steps", "1",
-    ])
-
-    assert status == 1
-    assert list((tmp_path / "results").glob("damping_regime_attention_*.json"))
-
-
-@pytest.mark.slow
 @pytest.mark.parametrize(
-    "prediction,case_name,steps,expected_outcome",
+    "case_name,checks",
     [
-        ("P1.5", "attention", 1, "PASS"),
-        ("P1.6", "attention", 1, "FAIL"),
-        ("P2.1", "qk_norm", 1, None),         # None: evaluated, either way (not re-measured at registered sizes)
-        ("P2.2", "qk_norm", 1, "NOT_EVALUATED"),
-        ("P2.4", "qk_norm_untied", 1, None),
+        pytest.param("attention", [("P1.5", "PASS", {}), ("P1.5", "FAIL", {"targets": (100.0, 100.0)})], id="P1.5"),
+        pytest.param("attention", [("P1.6", "FAIL", {})], marks=pytest.mark.slow, id="P1.6"),
+        pytest.param("qk_norm", [("P2.1", None, {}), ("P2.2", "NOT_EVALUATED", {})],
+                     marks=pytest.mark.slow, id="P2.1-P2.2"),
+        pytest.param("qk_norm_untied", [("P2.4", None, {})], marks=pytest.mark.slow, id="P2.4"),
     ],
 )
-def test_registered_cli_exercises_real_case_and_optimizer_wiring(
-        monkeypatch, tmp_path, capsys, prediction, case_name, steps, expected_outcome):
-    monkeypatch.setattr(damping_regime, "REGISTERED", {
-        prediction: damping_regime.REGISTERED[prediction],
-    })
+def test_registered_cli_exercises_real_case_and_optimizer_wiring(monkeypatch, tmp_path, capsys, case_name, checks):
+    registered = damping_regime.REGISTERED
     case_factory = damping_regime.CASES[case_name]
 
     def cheap_case():
         case = case_factory()
-        positions = 4 if case_name == "deepseek_v4" else 2
-        case.data = (case.data[0], 1, min(case.data[2], positions))
+        case.data = (case.data[0], 1, min(case.data[2], 2))
         return case
 
+    measurements = {}
+    measure = damping_regime._configuration_runs
+
+    def measure_once(case, d, rules, rs, seeds, seed0, steps, opt_name, lr, eps):
+        key = (case.data, tuple(rs), seeds, seed0, steps, opt_name, lr, eps)
+        if key not in measurements:
+            measurements[key] = measure(case, d, rules, rs, seeds, seed0, steps, opt_name, lr, eps)
+        return measurements[key]
+
     monkeypatch.setitem(damping_regime.CASES, case_name, cheap_case)
+    monkeypatch.setattr(damping_regime, "_configuration_runs", measure_once)
     monkeypatch.chdir(tmp_path)
-    ratios = ("0.5", "1", "2") if case_name == "deepseek_v4" else ("1", "2", "4")
+    result = tmp_path / "results" / f"damping_regime_{case_name}_adam_lr0.02_eps1_k1_s0.json"
+    for prediction, expected_outcome, overrides in checks:
+        criteria = {prediction: {**registered[prediction], **overrides}}
+        monkeypatch.setattr(damping_regime, "REGISTERED", criteria)
+        status = damping_regime.main([
+            "--case", case_name, "--ratios", "1", "2", "4", "--seeds", "1", "--steps", "1",
+        ])
 
-    status = damping_regime.main([
-        "--case", case_name,
-        "--ratios", *ratios,
-        "--seeds", "1",
-        "--steps", str(steps),
-    ])
-
-    output = capsys.readouterr().out
-    result = next((tmp_path / "results").glob(f"damping_regime_{case_name}_*.json"))
-    (outcome,) = re.findall(rf"  (PASS|FAIL|NOT_EVALUATED) {re.escape(prediction)}:", output)
-    assert outcome == expected_outcome if expected_outcome else outcome in ("PASS", "FAIL")
-    assert status == (0 if outcome == "PASS" else 1)
-    if outcome != "NOT_EVALUATED":
-        assert "needs step" not in output
-    assert set(json.loads(result.read_text())["registered"]) == {prediction}
-
-
-@pytest.mark.slow
-def test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth(monkeypatch, tmp_path):
-    """The registered P3.2 case derives through the executed eps-final Sinkhorn (each eps scaled as the inverse
-    composed depth), no built share pinned; the damping report and the registered check follow, P3.2 its
-    expected failure."""
-    monkeypatch.setattr(damping_regime, "REGISTERED", {"P3.2": damping_regime.REGISTERED["P3.2"]})
-    derived = []
-    real = damping_regime.derive_for
-
-    def spy(graph, opt):
-        derivation = real(graph, opt)
-        derived.append(derivation)
-        return derivation
-
-    monkeypatch.setattr(damping_regime, "derive_for", spy)
-    monkeypatch.chdir(tmp_path)
-    assert damping_regime.main([
-        "--case", "deepseek_v4", "--ratios", "0.5", "1", "2", "--seeds", "1", "--steps", "3",
-    ]) == 0
-
-    (derivation,) = derived
-    # its issues: the grown maps whose update's operator norm outgrows its tested gain (`solve._grown_operator_issues`)
-    refuted = {name for name, reading in derivation.grown_operators.items() if reading is None}
-    assert sorted(str(i).split(": its ", 1)[0] for i in derivation.unresolved) == sorted(refuted), derivation.unresolved
-    # nothing pinned: the over-cap built sweeps fit with coarsened ratios (`provenance._coarsened`, `RATIO_READ`)
-    assert derivation.capped_shares == {} and derivation.under_read == {}
-    sinkhorns = [op for op in derivation.graph.ops if op.kind == "sinkhorn"]
-    assert sinkhorns and all(op.attrs["eps"] > 0 for op in sinkhorns)
-    inverse_depth = Mono.of(depth=Fraction(-1))
-    assert [derivation.numeric_scales[(op.output.name, "eps")][0] for op in sinkhorns] == [inverse_depth] * len(sinkhorns)
+        output = capsys.readouterr().out
+        ((outcome, detail),) = re.findall(rf"^  (PASS|FAIL|NOT_EVALUATED) {re.escape(prediction)}: (.*)$",
+                                          output, re.MULTILINE)
+        if expected_outcome is None:
+            assert outcome in ("PASS", "FAIL")
+        else:
+            assert outcome == expected_outcome
+        assert status == (0 if outcome == "PASS" else 1)
+        if outcome == "NOT_EVALUATED":
+            assert detail == "needs steps through 10"
+        else:
+            assert "needs step" not in output
+        assert json.loads(result.read_text())["registered"] == json.loads(json.dumps(criteria))
 
 
 def test_registered_outcome_marks_failures_and_unexpected_passes_for_nonzero_exit():

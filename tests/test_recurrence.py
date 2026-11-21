@@ -42,6 +42,7 @@ from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, e
                                     expected_quantities, fired, measure, measured, off, powered_seeds, stale)
 
 from tests.known_misses import listed
+from tests.slope_null import expected_miss
 
 from .slope_checks import ratio_check, slope_check
 
@@ -856,41 +857,42 @@ def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_ever
     assert all(abs(ratio - 17 / 12) <= allowance for ratio in ratios), (ratios, allowance)
     for seq in (ONE, Mono.of(seq=1)):
         graph = _sequence_graph(seq, False, decay=False, seq=seq)
+        small = _executed_uses(graph, 8)
+        large = _executed_uses(graph, 16) if seq != ONE else small
+        grows = {name for name in small if large[name] > small[name]}
+        unrecorded = {op.param.name for op in graph.ops if op.param is not None and op.param.trainable
+                      and any(layout_of(t) is None for t in (*op.inputs, op.output))}
         for optimizer in (SGD, ADAM, MUON):
             derivation = derive_for(graph, optimizer)
             carriers = {name for name, stated in derivation.param_stated.items() if USE_SUM_NONCANCELLATION in stated}
-            small, large = _executed_uses(graph, 8), _executed_uses(graph, 16 if seq != ONE else 8)
-            grows = {name for name in small if large[name] > small[name]}
             assert grows <= carriers      # never an under-statement
-            unrecorded = {op.param.name for op in graph.ops if op.param is not None and op.param.trainable
-                          and any(layout_of(t) is None for t in (*op.inputs, op.output))}
             assert carriers - grows <= unrecorded    # an over-statement only where a position count is unrecorded
-            assert grows or seq == ONE        # the executed oracle fires where positions grow
+        assert grows or seq == ONE        # the executed oracle fires where positions grow
 
 
-@pytest.mark.xfail(strict=True, reason="a degenerate law cancels the mean's coherent part: inputs x_t = eps_t x with "
-                   "signs (+,-,-,+) give a position-averaged gradient of 0 (measured: ratios 0 to float64 rounding) "
-                   "against one position's, where the premise reads a fixed fraction (17/12 for all +)")
 def test_a_sign_cancelling_law_keeps_the_scan_mean_at_a_fixed_fraction_of_one_use():
     ratios, allowance = _scan_gradient_ratios((1, -1, -1, 1))
-    assert all(abs(ratio - 17 / 12) <= allowance for ratio in ratios), (ratios, allowance)
+    missed = [ratio for ratio in ratios if not abs(ratio - 17 / 12) <= allowance]
+    if "cancelling scan" in listed("recurrence use-sum counterexamples"):
+        expected_miss(missed, "cancelling scan (tests/known_misses.py)")
+    assert not missed, (ratios, allowance)
 
 
-@pytest.mark.xfail(strict=True, reason="y_t = w . x_t over T/2 + 1 inputs +x and T/2 - 1 inputs -x: every use's "
-                   "gradient has norm one and the sum norm 2, so the mean the step reads is 2/T of one use's "
-                   "(measured at T = 16, 64, 256), not a fixed fraction")
-def test_use_sum_noncancellation_needs_the_mean_not_a_nonzero_sum():
+@pytest.mark.parametrize("T", (16, 64, 256))
+def test_use_sum_noncancellation_needs_the_mean_not_a_nonzero_sum(T):
     """The sum of the uses' gradients never cancels here, yet the mean (`rules.param_activation`) does not keep a fixed
     fraction of one use's: the premise is on the mean's coherent part."""
     x = torch.zeros(8, dtype=torch.float64)
     x[0] = 1
-    for T in (16, 64, 256):
-        xs = torch.tensor([1] * (T // 2 + 1) + [-1] * (T // 2 - 1), dtype=torch.float64)[:, None] * x
-        w = torch.randn(8, dtype=torch.float64, requires_grad=True)
-        y = xs @ w
-        one = torch.autograd.grad(y[0], w, retain_graph=True)[0].norm().item()
-        mean = torch.autograd.grad(y.mean(), w)[0].norm().item()
-        assert mean >= one / 4, (T, mean, one)
+    xs = torch.tensor([1] * (T // 2 + 1) + [-1] * (T // 2 - 1), dtype=torch.float64)[:, None] * x
+    w = torch.randn(8, dtype=torch.float64, requires_grad=True)
+    y = xs @ w
+    one = torch.autograd.grad(y[0], w, retain_graph=True)[0].norm().item()
+    mean = torch.autograd.grad(y.mean(), w)[0].norm().item()
+    missed = [] if mean >= one / 4 else [(T, mean, one)]
+    if T in listed("recurrence use-sum counterexamples"):
+        expected_miss(missed, f"T={T} (tests/known_misses.py)")
+    assert not missed, (T, mean, one)
 
 
 def test_independent_trained_maps_of_zero_gram_inputs_read_coherently():
@@ -2129,10 +2131,12 @@ def test_init_moments_refuse_a_law_outside_their_premise():
 
 def _read_mean_squares(erase, T, n, runs, N, gen):
     """Per run of N sequences, the output's mean square over every position: random unit keys, Gaussian q and v, beta
-    = 1, no decay (one batched scan)."""
-    k = F.normalize(torch.randn(runs * N, T, n, generator=gen, dtype=DT), dim=-1)
+    = 1, no decay. Draw all groups together and execute a batched scan per group."""
+    k = torch.randn(runs * N, T, n, generator=gen, dtype=DT)
+    k.div_(k.norm(dim=-1, keepdim=True).clamp_min_(1e-12))
     q, v = torch.randn(runs * N, T, n, generator=gen, dtype=DT), torch.randn(runs * N, T, 4, generator=gen, dtype=DT)
-    return (delta_rule(q, k, v, erase=erase) ** 2).reshape(runs, -1).mean(1).tolist()
+    return [delta_rule(qi, ki, vi, erase=erase).square_().mean().item()
+            for qi, ki, vi in zip(q.split(N), k.split(N), v.split(N))]
 
 
 def _exact_mean_square(op, ctx, T, n):
@@ -2255,11 +2259,17 @@ def test_the_state_covariance_is_capped_whatever_the_keys():
         transport = (torch.eye(n, dtype=DT) - theta * torch.outer(u, u)) @ transport
     cap = (beta * r * nu) ** 2 / h * (q @ q)
     exact = cap - (beta * r * nu) ** 2 / h * (transport.T @ q).pow(2).sum()
-    k = (r * torch.stack(keys)).expand(runs, T, n).unsqueeze(2)
-    queries = torch.zeros(runs, T, 1, n, dtype=DT)
-    queries[:, -1, 0] = q
+    k = (r * torch.stack(keys)).unsqueeze(1)
     values = nu * torch.randn(runs, T, 1, 1, generator=gen, dtype=DT)
-    out = delta_rule(queries, k, values, beta=torch.full((runs, T, 1), beta, dtype=DT))[:, -1, 0, 0]
+
+    def last_read(v):
+        count = len(v)
+        queries = torch.zeros(count, T, 1, n, dtype=DT)
+        queries[:, -1, 0] = q
+        out = delta_rule(queries, k.expand(count, -1, -1, -1), v, beta=torch.full((count, T, 1), beta, dtype=DT))
+        return out[:, -1, 0, 0].clone()
+
+    out = torch.cat([last_read(v) for v in values.split(5000)])
     statistic = (runs - 1) * out.var().item() / exact.item()
     lower, upper = stats.chi2.ppf([LEVEL / 2, 1 - LEVEL / 2], df=runs - 1)
     assert lower < statistic < upper, (statistic, lower, upper)

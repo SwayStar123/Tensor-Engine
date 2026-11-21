@@ -6,17 +6,19 @@ import pytest
 from tests.lean_runner import requires_lean
 from tools import lean_imports
 from tools.lean_import_closure import strip_comments
-from tools.lean_import_graph import import_graph, rebuild_lines, reverse_dependents
+from tools.lean_import_graph import import_graph, rebuild_line_counter, reverse_dependents, reverse_imports
 
 FORMAL = Path(__file__).parents[1] / "formal"
 # Rebuild sizes in source lines (the module and its transitive importers: what Lake re-elaborates; splitting a file
-# adds modules, not lines), rounded up to the next thousand. Measured 2026-11-16 on master / with #208: 29415 / 29464
-# (Rules.Model), 31995 / 32044 (Rules.Forward; #208's identical-copies branches of RuleCheck.Param), 32716 / 32765
-# (Rules.Delta), 2481 / 2487 (Rules.Backward), 44312 / 44313 (Ops.Norm); a generated claim file's at most 22562 /
-# 22563 (Generated.Norm).
+# adds modules, not lines), rounded up to the next thousand. Measured 2026-11-20 on master / with the HDEPTH producer
+# (`Proofs/TrainedDeep/Flow.lean`, a reader of the executed norm): 29473 / 29482 (Rules.Model), 32053 / 32062
+# (Rules.Forward), 32774 / 32783 (Rules.Delta), 2494 / 2494 (Rules.Backward), 44462 / 45045 (Ops.Norm); a generated
+# claim file's at most 22567 / 23150 (Generated.Norm). With PNInitHolder at Gaussian init (`TrainedDeep/Init*`,
+# `GaussShift`, `BallHolder`, `Witness7`): 47845 (Ops.Norm), 25734 (Generated.Norm); with HORTH at Gaussian init
+# (`HorthGauss`): 48166, 26055; the others within budget.
 BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 33000,
-           "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 45000}
-GENERATED_BUDGET = 23000
+           "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 49000}
+GENERATED_BUDGET = 27000
 
 
 def test_transitive_reverse_dependents(tmp_path: Path):
@@ -28,10 +30,12 @@ def test_transitive_reverse_dependents(tmp_path: Path):
     (tmp_path / "TensorEngine.lean").write_text("import TensorEngine.Middle\nimport TensorEngine.Other\n",
                                                 encoding="utf-8")
     paths, graph = import_graph(tmp_path)
+    reverse = reverse_imports(graph)
     assert paths["TensorEngine.Leaf"] == package / "Leaf.lean"
-    assert reverse_dependents(graph, "TensorEngine.Leaf") == {"TensorEngine.Middle", "TensorEngine"}
-    assert reverse_dependents(graph, "TensorEngine.Other") == {"TensorEngine"}
-    assert rebuild_lines(paths, graph, "TensorEngine.Leaf") == 3      # Leaf 0, Middle 1, TensorEngine 2
+    assert reverse_dependents(reverse, "TensorEngine.Leaf") == {"TensorEngine.Middle", "TensorEngine"}
+    assert reverse_dependents(reverse, "TensorEngine.Other") == {"TensorEngine"}
+    count_lines = rebuild_line_counter(paths, reverse)
+    assert count_lines("TensorEngine.Leaf") == 3      # Leaf 0, Middle 1, TensorEngine 2
 
 
 def test_import_graph_accepts_lean_import_forms(tmp_path: Path):
@@ -280,22 +284,23 @@ def test_write_rewrites_open_forms_validly(tmp_path: Path, monkeypatch, opens, r
 
 
 @pytest.fixture(scope="module")
-def graph():
-    return import_graph(FORMAL)
+def rebuild_budget():
+    paths, imports = import_graph(FORMAL)
+    return paths, rebuild_line_counter(paths, reverse_imports(imports))
 
 
 @pytest.mark.parametrize("module", sorted(BUDGETS))
-def test_edit_rebuilds_only_its_users(graph, module):
-    paths, imports = graph
+def test_edit_rebuilds_only_its_users(rebuild_budget, module):
+    paths, count = rebuild_budget
     assert module in paths
-    size = rebuild_lines(paths, imports, module)
+    size = count(module)
     assert size <= BUDGETS[module], f"editing {module} re-elaborates {size} lines (budget {BUDGETS[module]})"
 
 
-def test_generated_claim_edit_rebuilds_only_its_users(graph):
-    paths, imports = graph
+def test_generated_claim_edit_rebuilds_only_its_users(rebuild_budget):
+    paths, count = rebuild_budget
     generated = [m for m in paths if m.startswith("TensorEngine.Generated.")]
-    sizes = {m: rebuild_lines(paths, imports, m) for m in generated}
+    sizes = {m: count(m) for m in generated}
     over = {m: n for m, n in sizes.items() if n > GENERATED_BUDGET}
     assert len(generated) > 40 and not over, f"generated claim files over budget {GENERATED_BUDGET}: {over}"
 

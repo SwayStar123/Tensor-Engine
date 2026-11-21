@@ -1,6 +1,7 @@
 """Test-suite configuration: markers and shared fixtures.
 
-Markers only select tests, except ``torch_threads(n)`` (run with n torch threads); an unmarked run executes everything.
+Markers only select tests, except ``torch_threads(n)`` (run with n torch threads) and ``shares(key)`` (a module's tests
+with one key run consecutively, for a `tests.cached.single` value); an unmarked run executes everything.
   * ``lean``: the test runs Lean (`lake`). Derived from `tests.lean_runner.requires_lean`, which every Lean test
     carries, so `-m "not lean"` drops them all.
   * ``slow``: the test takes more than ~10 s (measured; the list is `SLOW` below).
@@ -20,19 +21,20 @@ Useful runs (the dev extra installs pytest-xdist; `--basetemp` avoids a stale pe
     python -m pytest                                         # everything, serial
     python -m pytest -m "not lean"                           # no Lean toolchain needed
     python -m pytest --shard 2/3 ...                         # machine 2 of 3: whole files balanced by file_times.json
-    python -m pytest -n 4 --dist loadfile --write-file-times   # complete run: update tests/file_times.json
+    python -m pytest -n 4 --dist loadfile --write-file-times   # refresh both tables from a complete run or shard
     ... --write-file-times --expect-failure NODEID             # same, the run failing exactly NODEID (repeatable)
-Under `--dist loadfile` the files of `HEAVY` (peak RSS above 2 GB) share one work scope: one worker, one after another;
-work units go out longest first (by file_times.json: per file the seconds of the test classes fast / slow / lean the
-selection collects of it; `--shard` weighs a file by all its classes), so the heavy scope starts first,
-except the files with a test that reads a shared build (it requests the build's fixture, `tests.prebuild`): they go
-last, while the build runs in the background.
+`--write-file-times` records durations by test class in `file_times.json` and Linux per-file peak RSS in
+`file_memory.json`. With `--dist loadfile`, files above one worker's share of `--memory-budget GiB` (Linux default:
+MemTotal minus 1.5 GiB; required elsewhere) run first on one worker, largest first, and other workers start as
+the budget allows.
+Other scopes go out longest first by the collected classes, with shared-build readers last (`tests.prebuild`).
 Lean tests need `lake` on PATH, otherwise they skip.
 """
 import ctypes
 import gc
 import importlib.metadata
 import json
+import math
 import os
 import platform
 import statistics
@@ -63,6 +65,11 @@ CHANGED_SELECTION = pytest.StashKey[list]()     # --changed-since: the test file
 # whether this run freezes survivors (`module_boundary`): only if nothing was frozen when it configured
 FREEZING = pytest.StashKey[bool]()
 FILE_TIMES = Path(__file__).with_name("file_times.json")
+FILE_MEMORY = Path(__file__).with_name("file_memory.json")
+MEMORY_PLAN = pytest.StashKey[tuple[float | None, dict[str, float], set[str]]]()
+RSS_RESET = pytest.StashKey[bool]()
+CLEAR_REFS = Path("/proc/self/clear_refs")
+PEAK_RSS = "file_peak_rss_gb"
 CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 
 # tests that take more than ~10 s, measured under `-n 4 --dist loadfile` on 4 cores in the full run and in the run
@@ -133,7 +140,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[fixed_slot-adam]",
     "test_copy_sum.py::test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims[growing_slot-adam]",
     "test_cross_arch_toys.py::test_gate_search_converges[0.1]",
-    "test_damping_regime.py::test_registered_deepseek_case_derives_sinkhorn_eps_at_inverse_composed_depth",
     "test_delta_mixers_gate.py::test_the_cuts_reading_of_the_bottleneck_input_saturates_the_limit",
     "test_delta_mixers_gate.py::test_eps_at_the_training_gradient_leaves_the_kda_decay_short",
     "test_depth_tied.py::test_a_tied_stream_is_read_per_stream_not_by_one_global_flag",
@@ -142,6 +148,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_depth_zero_init.py::test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not",
     "test_depthmix.py::test_frontend_traces_block_attnres_along_width_and_depth",
     "test_depthmix.py::test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block",
+    "test_derivation_grid.py::test_a_shared_case_equals_a_fresh_derivation_in_another_process",
+    "test_derivation_grid.py::test_deriving_the_optimizers_in_turn_on_one_graph_equals_fresh_graphs",
     "test_desiderata.py::test_no_desideratum_is_imposed_through_an_unattained_gradient",
     "test_desiderata_scan.py::test_shipped_derivation_desiderata_outcomes_are_stable",
     "test_dropout.py::test_mlp_width_noise_conformance",
@@ -183,7 +191,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_fused_slices.py::test_a_depth_stacked_fused_projection_is_checked_along_both_axes",  # 48 s: ray conflicts
     "test_frontier_replicas_kimi_k3_dual.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_kimi_k3_dual.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
-    "test_frontier_replicas_kimi_k3_muon.py::test_attnres_rules_carry_no_depth_factor_in_lr",
     "test_frontier_replicas_kimi_k3_muon.py::test_replica_issues_are_exactly_the_known_degenerate_reads",
     "test_frontier_replicas_kimi_k3_muon.py::test_rms_matched_muon_does_not_transfer_across_width_on_its_own",
     "test_frontier_replicas_kimi_k3_muon.py::test_sinkhorn_reads_are_unknown_not_vanishing_or_nondegenerate",
@@ -200,6 +207,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_hf_transfer.py::test_toy_followup_runs_unclipped_with_three_seeds_for_every_arm",
     "test_hf_transfer.py::test_toy_sweeps_run_resume_analyze_and_plot",
     "test_imposed_scale.py::test_imposed_scale_derives_balanced_sum_of_64_writers",
+    "test_kappa_radial.py::test_a_group_behind_the_norm_or_the_readout_itself_has_no_b_perp",
+    "test_kappa_radial.py::test_the_norm_gains_b_perp_is_its_closed_form_and_brackets_the_executed_b",
     "test_lineage.py::test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects",
     "test_lipschitz.py::test_every_variant_with_a_finite_rule_is_checked",
     "test_lipschitz.py::test_joint_ray_last_slopes_are_nearest_the_derived_exponents[branch_scale1-ray1-ratios1--3]",
@@ -352,14 +361,6 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_xarch_smoke.py::test_traces_and_groups_cover_trainable_parameters[mup-vit]",
 ))
 
-# files whose own-process peak RSS exceeds 2 GB: overlapping ones were OOM-killed, so under `--dist loadfile` they
-# share one scope
-HEAVY = frozenset(f"tests/{name}" for name in (  # test-select: names only
-    "test_claims_blocks.py",
-    "test_copy_sum.py",
-    "test_release_train.py",
-    "test_tp_limit.py",
-))
 HEAVY_SCOPE = "heavy files"
 
 
@@ -372,7 +373,10 @@ def rulecheck_corpus():  # test-select: tests.rulecheck_differential_shared (the
 def pytest_addoption(parser):
     parser.addoption("--shard", metavar="I/N", help="run the I-th of N file shards (1-based, by file_times.json)")
     parser.addoption("--write-file-times", action="store_true",
-                     help="merge this run's durations per file and class into tests/file_times.json (a complete run)")
+                     help="merge per-file durations and peak RSS into file_times.json and file_memory.json")
+    parser.addoption("--memory-budget", type=float, metavar="GiB",
+                     help="loadfile test-worker memory budget in GiB "
+                          "(Linux default: MemTotal minus 1.5 GiB; required elsewhere)")
     parser.addoption("--expect-failure", action="append", default=[], metavar="NODEID",
                      help="with --write-file-times: a test that is known to fail here; the run must fail exactly these")
     parser.addoption("--replicas", choices=("full", "reduced"), default="full",
@@ -386,25 +390,28 @@ def pytest_report_header(config):
 
 
 # (flag, option destination) of what makes a run partial; the cache options exist only with the cacheprovider plugin
-PARTIAL_RUN_OPTIONS = (("--shard", "shard"), ("-m", "markexpr"), ("-k", "keyword"), ("-x/--maxfail", "maxfail"),
+# (`--shard` runs whole files: its table holds them measured and keeps the others; the machines' tables merge by file)
+PARTIAL_RUN_OPTIONS = (("-m", "markexpr"), ("-k", "keyword"), ("-x/--maxfail", "maxfail"),
                        ("--lf", "lf"), ("--ff", "failedfirst"), ("--nf", "newfirst"), ("--sw", "stepwise"),
                        ("--sw-skip", "stepwise_skip"), ("--deselect", "deselect"),
                        ("--changed-since", "changed_since"))
 
 
 class FileTimes:
-    """Sums the durations of every test report per file and test class and merges them into the table at session
-    end, provided the run completed, every collected test reported, and the tests that failed (in their call phase)
-    are exactly ``expected``. A class none of whose tests ran (lean tests without `lake` skip in no time) is not a
-    measurement: its recorded value stays."""
+    """Update durations and peak RSS (GiB) after a complete run with exactly the expected call failures (a `--shard`
+    run: those in its files, so every machine takes the same list). A worker's peak conservatively includes memory
+    retained from its earlier files."""
 
-    def __init__(self, expected):
+    def __init__(self, expected, sharded=False):
         self.expected = set(expected)
+        self.sharded = sharded
         self.failed = set()     # (node id, phase)
         self.collected = set()
         self.reported = set()
         self.seconds = {}       # file -> class -> seconds
         self.ran = set()        # (file, class) with a test whose call ran
+        self.peaks = {}
+        self.rss_reset_failed = False
 
     def pytest_collection_finish(self, session):
         self.collected.update(item.nodeid for item in session.items)
@@ -414,12 +421,20 @@ class FileTimes:
         self.collected.update(ids)      # the xdist controller collects nothing itself
 
     def pytest_runtest_logreport(self, report):
-        classes = self.seconds.setdefault(file_of(report.nodeid), {})
+        file = file_of(report.nodeid)
+        classes = self.seconds.setdefault(file, {})
         kind = time_class(report.keywords)
         classes[kind] = classes.get(kind, 0.0) + report.duration
         # a call ran unless skipped (an xfail ran: "skipped" with wasxfail); a skipped test's teardown still passes
         if report.when == "call" and (report.outcome != "skipped" or hasattr(report, "wasxfail")):
-            self.ran.add((file_of(report.nodeid), kind))
+            self.ran.add((file, kind))
+        if report.when == "teardown":
+            for name, peak in report.user_properties:
+                if name == PEAK_RSS:
+                    if peak is None:
+                        self.rss_reset_failed = True
+                    else:
+                        self.peaks[file] = max(self.peaks.get(file, 0.0), peak)
         self.reported.add(report.nodeid)
         if report.failed:
             self.failed.add((report.nodeid, report.when))
@@ -429,12 +444,15 @@ class FileTimes:
             self.failed.add((report.nodeid, "collect"))
 
     def refusal(self, exitstatus):
-        """Why the table must not be written; empty when it may be."""
+        """Why the tables must not be written, if anything."""
         if exitstatus in (pytest.ExitCode.INTERRUPTED, pytest.ExitCode.USAGE_ERROR, pytest.ExitCode.INTERNAL_ERROR):
             return f"exit status {exitstatus!s}"
         unexpected = sorted(nodeid if when == "call" else f"{nodeid} ({when})" for nodeid, when in self.failed
                             if not (when == "call" and nodeid in self.expected))
-        passed = sorted(self.expected - {nodeid for nodeid, when in self.failed if when == "call"})
+        # other shards' files, as far as this run sees (a file this shard skipped wholesale looks the same)
+        others = set(suite_files()) - {file_of(nodeid) for nodeid in self.collected} if self.sharded else set()
+        passed = sorted(nodeid for nodeid in self.expected - {nodeid for nodeid, when in self.failed if when == "call"}
+                        if file_of(nodeid) not in others)
         unreported, uncollected = sorted(self.collected - self.reported), sorted(self.reported - self.collected)
         parts = []
         if unexpected:
@@ -451,12 +469,22 @@ class FileTimes:
         writer = session.config.get_terminal_writer()
         refusal = self.refusal(exitstatus)
         if refusal:
-            writer.line(f"--write-file-times: {refusal}, tests/file_times.json not written", yellow=True)
+            writer.line(f"--write-file-times: {refusal}, timing and memory tables not written", yellow=True)
             return
-        FILE_TIMES.write_text(json.dumps(merged_times(json.loads(FILE_TIMES.read_text()), self.seconds, self.ran),
-                                         indent=1) + "\n")
+        times = merged_times(json.loads(FILE_TIMES.read_text()), self.seconds, self.ran)
+        ran_files = {file for file, _ in self.ran}
+        peaks = json.loads(FILE_MEMORY.read_text())
+        peaks.update({file: round(peak, 1) for file, peak in self.peaks.items() if file in ran_files})
+        peaks = {file: peaks[file] for file in suite_files() if file in peaks}
+        FILE_TIMES.write_text(json.dumps(times, indent=1) + "\n")
+        FILE_MEMORY.write_text(json.dumps(peaks, indent=1, sort_keys=True) + "\n")
         if self.expected:
             writer.line(f"--write-file-times: written, expected failures: {sorted(self.expected)}", yellow=True)
+
+    def pytest_terminal_summary(self, terminalreporter):
+        if self.rss_reset_failed:
+            terminalreporter.write_line(f"WARNING: --write-file-times could not write {CLEAR_REFS} "
+                                        "(no peaks recorded for affected files)", yellow=True)
 
 
 def time_class(keywords):
@@ -476,13 +504,19 @@ def merged_times(table, seconds, ran):
 
 
 def pytest_configure(config):
+    budget = config.getoption("memory_budget")
+    if budget is not None and (not math.isfinite(budget) or budget <= 0):
+        raise pytest.UsageError("--memory-budget needs a positive, finite number of GiB")
+    if budget is None and sys.platform != "linux" and config.getoption("dist", None) == "loadfile":
+        raise pytest.UsageError("--dist loadfile off Linux needs --memory-budget GiB (no MemTotal default)")
     config.stash[FREEZING] = gc.get_freeze_count() == 0     # a caller's own freeze (an outer run's) is left alone
     for line in ("lean: runs Lean (`lake`); deselect with -m 'not lean'",
                  "slow: takes more than ~10 s; deselect with -m 'not slow'",
                  "corpus: needs tests/requirements-corpus.txt (aborts when missing)",
                  "full_replica: asserts the full frontier replicas' exact configuration; skipped under --replicas "
                  "reduced",
-                 "torch_threads(count): run the test (or module) with this many torch intra-op threads"):
+                 "torch_threads(count): run the test (or module) with this many torch intra-op threads",
+                 "shares(key): the tests of a module with the same key run consecutively (`tests.cached.single`)"):
         config.addinivalue_line("markers", line)
     shard = config.getoption("shard")
     if shard is not None:
@@ -503,7 +537,8 @@ def pytest_configure(config):
         if partial:
             raise pytest.UsageError(f"--write-file-times needs a complete run, not {', '.join(partial)}")
         if not hasattr(config, "workerinput"):      # under xdist only the controller sees every report and writes
-            config.pluginmanager.register(FileTimes(config.getoption("expect_failure")))
+            config.pluginmanager.register(FileTimes(config.getoption("expect_failure"),
+                                                    config.getoption("shard") is not None))
     ref = config.getoption("changed_since")
     if ref is not None:     # computed once, by the controller; the xdist workers get it in their workerinput
         config.stash[CHANGED_SELECTION] = (config.workerinput["changed_selection"] if hasattr(config, "workerinput")
@@ -523,11 +558,38 @@ def changed_selection(ref):
 def pytest_runtest_protocol(item, nextitem):
     """After a module's last item, once its fixtures are released: `module_boundary` (freezing the survivors spares
     later collections walking them: ~9 % of a derivation-heavy file's time)."""
+    config = item.config
+    last = nextitem is None or nextitem.module is not item.module
+    if config.getoption("write_file_times") and sys.platform == "linux":
+        if RSS_RESET not in config.stash:
+            try:
+                CLEAR_REFS.write_text("5")
+            except OSError:
+                config.stash[RSS_RESET] = False
+            else:
+                config.stash[RSS_RESET] = True
+        if last:
+            item.stash[RSS_RESET] = config.stash[RSS_RESET]
+            del config.stash[RSS_RESET]
     with prebuild.running(item):
         result = yield
-    if nextitem is None or nextitem.module is not item.module:
-        module_boundary(item.config)
+    if last:
+        module_boundary(config)
     return result
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item):
+    result = yield
+    if RSS_RESET in item.stash:
+        peak = proc_gib("/proc/self/status", "VmHWM:") if item.stash[RSS_RESET] else None
+        item.user_properties.append((PEAK_RSS, peak))
+    return result
+
+
+def proc_gib(path, field):
+    with open(path) as lines:
+        return next(int(line.split()[1]) / 2**20 for line in lines if line.startswith(field))
 
 
 def pytest_unconfigure(config):
@@ -552,6 +614,8 @@ def module_boundary(config):
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_configure_node(node):
+    if node.config.getvalue("dist") == "loadfile":
+        _, node.workerinput["heavy_peaks"], _ = memory_plan(node.config, node.workerinput["workercount"])
     if CHANGED_SELECTION in node.config.stash:
         node.workerinput["changed_selection"] = node.config.stash[CHANGED_SELECTION]
 
@@ -656,10 +720,19 @@ def select_shard(config, items):
     items[:] = kept
 
 
-def scope_of(nodeid):
-    """The xdist work scope of a node id: the file, but one shared scope for the heavy files."""
-    file = file_of(nodeid)
-    return HEAVY_SCOPE if file in HEAVY else file
+def memory_plan(config, workers):
+    """The budget and heavy-file peaks in GiB, plus all files with recorded peaks."""
+    if MEMORY_PLAN not in config.stash:
+        budget = config.getvalue("memory_budget")
+        if budget is None and sys.platform == "linux":
+            budget = proc_gib("/proc/meminfo", "MemTotal:") - 1.5
+        peaks = {}
+        heavy = {}
+        if budget is not None:
+            peaks = json.loads(FILE_MEMORY.read_text())
+            heavy = {file: peak for file, peak in peaks.items() if peak > budget / workers}
+        config.stash[MEMORY_PLAN] = budget, heavy, set(peaks)
+    return config.stash[MEMORY_PLAN]
 
 
 @pytest.hookimpl(optionalhook=True)
@@ -676,40 +749,92 @@ def pytest_xdist_make_scheduler(config, log):
     from xdist.scheduler import LoadFileScheduling
 
     class LongestScopeFirst(LoadFileScheduling):
-        """Heavy files share a scope; scopes are handed out longest first (by the classes of the collected tests),
-        the scopes reading a shared build last (the workers' `READERS`), whatever `--loadscope-reorder` says; a
-        crashed test is not re-run, so the rest of its scope continues."""
+        """Start the heavy scope first, then admit workers as memory allows and hand out light scopes by duration."""
+
+        def __init__(self, config, log):
+            super().__init__(config, log)
+            self.budget, self.heavy, _ = memory_plan(config, self.numnodes)
+            self.light_share = self.budget / self.numnodes if self.budget is not None else 0.0
+            self.weights = None
+            self.last = None
 
         def _split_scope(self, nodeid):
-            return scope_of(nodeid)
-
-        weights = None      # per file of the collection, read once at the first assignment
-        last = None         # the scopes reading a shared build, read then too
+            file = file_of(nodeid)
+            return HEAVY_SCOPE if file in self.heavy else file
 
         def _assign_work_unit(self, node):
+            scope = HEAVY_SCOPE
+            if scope not in self.workqueue or not self._heavy_fits(self.workqueue[scope], node):
+                scope = self._light_scope(node)
+                if scope is None:
+                    return
+            self.workqueue.move_to_end(scope, last=False)
+            super()._assign_work_unit(node)
+
+        def _light_scope(self, node):
+            assigned = self.assigned_work[node]
+            if len(self.workqueue) == 1 and HEAVY_SCOPE in self.workqueue:
+                live = [other for other in self.assigned_work if other is not node and not other.shutting_down]
+                if assigned and self._pending_of(assigned) <= 1 and live:
+                    node.shutdown()  # xdist needs a next item or shutdown to run a worker's last queued item.
+                return None     # the last live worker waits to take the heavy scope (`_admit_waiting`)
+            if not assigned and self.heavy:
+                heavy = next((work[HEAVY_SCOPE] for work in self.assigned_work.values() if HEAVY_SCOPE in work), {})
+                if not self._heavy_fits(heavy):
+                    return None
             if self.weights is None:
                 files = {*suite_files(), *(file_of(nodeid) for nodeid in self.collection)}
                 self.weights = file_weights(json.loads(FILE_TIMES.read_text()), sorted(files),
                                             self.config.stash[CLASSES])
-                self.last = {scope_of(nodeid) for nodeids in self.config.stash[READERS].values()
+                self.last = {self._split_scope(nodeid) for nodeids in self.config.stash[READERS].values()
                              for nodeid in nodeids}
 
             def seconds(scope):
                 return sum(self.weights[file] for file in {file_of(nodeid)
                                                            for nodeid, done in self.workqueue[scope].items()
                                                            if not done})
-            # the readers go last, so the background build (`Prebuild`) overlaps every other scope (a heavy reader
-            # file takes the whole heavy scope with it)
-            self.workqueue.move_to_end(min(self.workqueue, key=lambda scope: (scope in self.last, -seconds(scope),
-                                                                              scope)), last=False)
-            super()._assign_work_unit(node)
+            # Light readers go last to give the background build more time.
+            return min((scope for scope in self.workqueue if scope != HEAVY_SCOPE),
+                       key=lambda scope: (scope in self.last, -seconds(scope), scope))
+
+        def _heavy_fits(self, unit, recipient=None):
+            """Whether this heavy unit fits on its recipient, or alongside one more light worker."""
+            peak = max((self.heavy[file_of(nodeid)] for nodeid, done in unit.items() if not done), default=0.0)
+            if not peak:
+                return True
+            light_workers = sum(node is not recipient and HEAVY_SCOPE not in work and self._pending_of(work) > 0
+                                for node, work in self.assigned_work.items())
+            light_workers += recipient is None
+            return not light_workers or peak + light_workers * self.light_share <= self.budget
+
+        def _reschedule(self, node):
+            if node not in self.registered_collections:  # A replacement may still be collecting.
+                return
+            work = self.assigned_work[node]
+            waiting = not work
+            super()._reschedule(node)
+            if waiting and self._pending_of(work) == 1:
+                super()._reschedule(node)  # A worker needs a next item or shutdown to run its first item.
+
+        def _admit_waiting(self):
+            if self.heavy and self.workqueue:
+                for node, work in self.assigned_work.items():
+                    if not node.shutting_down and self._pending_of(work) <= 1:
+                        self._reschedule(node)
+
+        def mark_test_complete(self, node, item_index, duration=0):
+            super().mark_test_complete(node, item_index, duration)
+            self._admit_waiting()
 
         def remove_node(self, node):
             workload = self.assigned_work[node]
             crashed = next((nodeid for unit in workload.values() for nodeid, done in unit.items() if not done), None)
             if crashed:
                 workload[self._split_scope(crashed)][crashed] = True    # xdist would re-queue it for the next worker
+                for scope in [scope for scope, unit in workload.items() if all(unit.values())]:
+                    del workload[scope]     # xdist re-queues every unit: a finished one goes out empty, and hangs
             super().remove_node(node)
+            self._admit_waiting()
             return crashed
     return LongestScopeFirst(config, log)
 
@@ -763,8 +888,15 @@ def pytest_terminal_summary(terminalreporter):
     lean_skip = f"Skipped: {LEAN_SKIP_REASON}"
     skipped = sum(report.longrepr[2] == lean_skip for report in terminalreporter.stats.get("skipped", ()))
     terminalreporter.write_line(f"lean skips: {skipped}")
+    stash = terminalreporter.config.stash
+    budget, _, measured = stash.get(MEMORY_PLAN, (None, {}, set()))
+    if budget is not None:
+        missing = stash.get(CLASSES, {}).keys() - measured
+        terminalreporter.write_line(f"--memory-budget: collected files without a recorded peak (counted light) "
+                                    f"= {len(missing)}")
 
 
+@pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_collection_modifyitems(config, items):
     if config.getoption("shard") is not None:
         select_shard(config, items)
@@ -775,9 +907,33 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(pytest.mark.slow)
         if config.getoption("replicas") == "reduced" and item.get_closest_marker("full_replica"):
             item.add_marker(pytest.mark.skip(reason="full_replica: needs --replicas full"))
+    items[:] = grouped_by_share(items)
     # the files with slow tests first (`--dist loadfile` orders its scopes by file_times.json itself)
     slow_files = {file_of(item.nodeid) for item in items if item.get_closest_marker("slow")}
     items.sort(key=lambda item: file_of(item.nodeid) not in slow_files)
+    result = yield
+    heavy = getattr(config, "workerinput", {}).get("heavy_peaks", {})
+    if heavy:
+        def order(item):
+            file = file_of(item.nodeid)
+            return (-heavy[file], file) if file in heavy else (0, "")
+        items.sort(key=order)
+    return result
+
+
+def grouped_by_share(items):
+    """``items`` with each module's ``shares`` items moved together, each key's at its first one's place (the others
+    keep their order)."""
+    first = {}
+    for index, item in enumerate(items):
+        mark = item.get_closest_marker("shares")
+        first.setdefault((file_of(item.nodeid), mark.args) if mark else index, index)
+
+    def place(pair):
+        index, item = pair
+        mark = item.get_closest_marker("shares")
+        return (first[file_of(item.nodeid), mark.args] if mark else index), index
+    return [item for _, item in sorted(enumerate(items), key=place)]
 
 
 @contextmanager

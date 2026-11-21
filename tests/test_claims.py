@@ -23,6 +23,7 @@ from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT
 from tensor_engine.claims.core import DRAW_INDEPENDENT_HISTORY, GRADIENT_INDEPENDENCE, Bounds, History
 from tests.lean_runner import ALLOWED_AXIOMS, LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
+from tests.prebuild import default_derivation_case
 from tools import formalization_map as fm
 from tools.lean_import_closure import reachable_project_modules
 
@@ -224,11 +225,13 @@ _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_b
     ("delta_rule_decay_weights", "effective memory"): "'not derived' is the erasure horizon's key rank, outside this "
                                                       "any-keys bound; its theta in [0, 2] is in its statement",
     ("rank_window", "statement"): "'not derived' names its scope: a sequence, not a matrix",
+    ("depthmix_spread_weights", "random depth query"): "'not derived' is the entries' near-orthogonality and count, "
+                                                       "outside this any-logits weight bound",
     ("rank_fraction_spread", "statement"): "'not derived' names its scope: a sequence, not a matrix",
     ("activated_covariance_counterexamples", "statement"): "the constants are given to Lean and checked by quadrature",
     **{(name, "coherent averages"): "the cross moment is not derived; the engine refuses the constants that would read "
                                      "it (`provenance.COHERENT_AVERAGE`)"
-       for name in ("attend_coherent_bound", "delta_rule_readout_moment", "depthmix_convex_bound")},
+       for name in ("attend_coherent_bound", "delta_rule_readout_moment")},
     **{(name, "statement"): "negated in a list: 'no measurability, pseudo-Lipschitz or rowwise structure is assumed'"
        for name in ("program_stability", "program_stability_quantitative")},
     ("attention_value_backward_energy", "statement"): "negated: 'has no independence approximation'",
@@ -567,21 +570,16 @@ _COMPUTED_FOR_MESSAGES = {      # reviewed: a runtime reading only formatted int
 }
 
 
-def test_every_claim_a_derivation_computes_from_is_read_statically():
+def test_every_claim_a_derivation_computes_from_is_read_statically(default_derivation_case):
     """Runtime ground truth for `claim_readers` (static): every claim whose reading (`exponent`, `coef`, `value`,
     `evaluate`: `claims_computed`) the grid's MLP, transformer, MoE, attention and depth graphs evaluate, derived under
     every optimizer and rendered under every gauge and training scale, is a static read, except the reviewed
     message-only readings."""
-    from tensor_engine import derive_for, parameterize
     from tensor_engine.claim_readers import readers
-    from tensor_engine.claims.core import claims_computed
-    from tests.derivation_grid import GRAPHS, OPTIMIZERS, RULE_SETTINGS
-    with claims_computed() as computed:
-        for graph in ("mlp2_relu", "transformer", "moe", "attn_plain", "deep"):
-            for optimizer in OPTIMIZERS.values():
-                d = derive_for(GRAPHS[graph](), optimizer)
-                for gauge, training in RULE_SETTINGS:
-                    parameterize(d, optimizer, gauge, training)
+    from tests.derivation_grid import OPTIMIZERS
+    computed = set().union(*(default_derivation_case(graph, optimizer).computed
+                             for graph in ("mlp2_relu", "transformer", "moe", "attn_plain", "deep")
+                             for optimizer in OPTIMIZERS))
     assert computed - set(readers()) == set(_COMPUTED_FOR_MESSAGES)
 
 
@@ -598,7 +596,8 @@ def test_sde_computes_from_exactly_the_claims_it_reads_statically():
     horizon = Mono.of(batch=1, tokens=-1)
     iso = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                         mean_noise_ratio=1)
-    scales = (TrainingScale.weak_force(), replace(TrainingScale.weak_force(), stationary_response="centred"), iso,
+    matched = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
+    scales = (matched, replace(matched, stationary_response="centred"), iso,
               replace(iso, stationary_mean_response=Mono(), integrated_covariance=-horizon),
               replace(iso, displacement=Mono.of(tokens="-1/4")), replace(iso, regime_change=True))
     transforms = (Identity(), Elementwise(), Grafted(Identity(), Elementwise()), Orthogonal(),
@@ -805,7 +804,7 @@ def test_the_used_by_resolver_tells_live_code_dead_code_prose_and_lean_names_apa
     assert used_by_references(text) == ["rules.forward", "Ops.sigmoid", "sde.regime", "Norm.gone"]
     assert resolves("rules.forward") and resolves("tensor_engine.step_constants")
     assert resolves("route.refresh_routed_support") and resolves("primitives.route")      # a module by its basename
-    assert resolves("Norm.predict") and resolves("TrainingScale.weak_force")              # a class found in any module
+    assert resolves("Norm.predict") and resolves("TrainingScale.noise_dominated")          # a class found in any module
     assert resolves("GrownMatrix.gauss") and not resolves("GrownMatrix.gone")             # instance attributes count
     # a class nested in a function body is no module attribute: its source members only, never an AttributeError
     assert resolves("ModuleTracer.is_leaf_module") and not resolves("ModuleTracer.gone")

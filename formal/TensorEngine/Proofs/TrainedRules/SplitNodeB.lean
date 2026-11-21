@@ -272,7 +272,9 @@ theorem node_split_has_instances_built :
   nodeHyp_linear_split (A := A) (r := r) (op := op) (i := 0) (σ := Exp.one) (μ := wd (-1)) (gr := wd (-1))
     (k := wd (-1 / 2)) (pg := wd (1 / 2)) (s := wd (-1 / 2)) (ctx := ctx) (st := "sign") (rk := none)
     (gs := [wd 1]) (E := Ev) rfl rfl rfl rfl rfl
-    (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+    (by
+      rewrite [linearUpdateGains_of_ne_flat (by decide : "sign" ≠ "flat")]
+      exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
     (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) share_lt_zero share_nonpos r_nonneg lay Xc DXb
     Bb Ee hop_lay measurableSet_Ev (fun c N ω j => rfl) memLp_Bb (fun c N j => memLp_Ec N j)
     (fun c N i => indep_row_E N i) hshare_layb hrest_layb tclaims_layb rfl

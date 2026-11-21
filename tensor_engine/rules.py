@@ -33,7 +33,7 @@ from typing import Any, Protocol
 
 from .assumptions import (FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR, ROUTED_SIGN_COHERENCE,
                           SIGN_UPDATE_OPERATOR, TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT,
-                          VALUE_CHANGE_COHERENCE, Assumptions, Choice, Coherence, ExactRank, GradientScale,
+                          VALUE_CHANGE_COHERENCE, Assumptions, Beta, Choice, Coherence, ExactRank, GradientScale,
                           Propagation, Stated, Structure, coherence, declared_positions)
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
@@ -41,7 +41,7 @@ from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTI
                      PROPAGATION_SPLIT)
 from .exponents import ONE, Affine, Envelope, Mono, Scale, frac, mono_max
 from .errors import DerivationError
-from .graph import AVERAGED, Op, Tensor, total_size
+from .graph import AVERAGED, COUNT, Op, Tensor, total_size
 from .param_geometry import is_lookup_input
 
 
@@ -194,12 +194,12 @@ def coherence_dims(op: Op) -> tuple:
 def coherent_entry(op: Op, assumptions: Assumptions) -> tuple:
     """The dims ``Assumptions.init_coherent`` reads ``op`` coherent along at init (`coherent_dims`, which
     `solve._check_coherent_tensors` checks against `coherence_dims` and a sum over copies' output dims), as the Lean
-    rule model holds them. Reads only the names and the dims of the op's operands, parameter, output and counts, no
-    layout attribute."""
+    rule model holds them. Reads only the names and the dims of the op's operands, parameter and output, and its counts
+    where the entry names one (`graph.COUNT`: `count_dims` builds the op's dependence), no layout attribute."""
     sides = op.param.out_dims + op.param.in_dims if op.param else ()
-    counts = primitives.of(op).count_dims(op)
-    dims = {d.name: d for d in (*(d for t in op.inputs for d in t.dims), *sides, *op.output.dims, *counts)}
     names = coherent_dims(op, assumptions)
+    counts = primitives.of(op).count_dims(op) if any(name.startswith(COUNT) for name in names) else ()
+    dims = {d.name: d for d in (*(d for t in op.inputs for d in t.dims), *sides, *op.output.dims, *counts)}
     unknown = sorted(set(names) - dims.keys())
     if unknown:
         raise DerivationError(f"init_coherent {op.output.name}: {unknown} name no dim of its operands or output")
@@ -215,7 +215,7 @@ def coherent_size(op: Op, assumptions: Assumptions) -> Mono:
 def average_coherence(op: Op, assumptions: Assumptions, otherwise: Coherence | str) -> Coherence | str:
     """How ``op``'s average over its count adds at init: aligned where ``Assumptions.init_coherent`` reads it coherent
     along its averaged count (`graph.AVERAGED`; `provenance.COHERENT_AVERAGE`: claims.ATTEND_COHERENT_BOUND,
-    WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1), DEPTHMIX_CONVEX_BOUND), else ``otherwise``."""
+    WEIGHTED_SUM_COHERENT, DELTA_RULE_READOUT_MOMENT (1)), else ``otherwise``."""
     return Coherence.ALIGNED if AVERAGED in coherent_dims(op, assumptions) else otherwise
 
 
@@ -270,18 +270,17 @@ def _effective_count(size: Mono, how: Coherence | str) -> Mono:
     return effective
 
 
-def depth_coherence(channel: Channel, tied: bool = False) -> Coherence:
-    """How a channel's per-block changes add over the L blocks of a stream (`assumptions.DEPTH_COHERENCE`): the
-    blocks' own updates ("shared") share the stream gradient's direction (aligned); a rotated own change ("local") is
-    coherent in its part built through the matrix's transpose and is read aligned whole (the Cauchy--Schwarz upper
-    bound of claims.RESIDUAL_DEPTH_SUMS part (2)); a stream change acted on by each block's independent mean-zero init
-    map ("prop") adds independently unless the blocks share their weights (``tied``), by a grown map ("prop_grown")
-    coherently; the copies' deviations the updates cause ("deviation") add as the updates do; a noise drawn per block
-    is independent."""
-    if channel in (Channel.SHARED, Channel.LOCAL, Channel.PROP_GROWN, Channel.DEVIATION) or (
-            tied and channel == Channel.PROP):
-        return Coherence.ALIGNED
-    return Coherence.INDEPENDENT
+def depth_coherence(channel: Channel, op: Op, a: Assumptions) -> Coherence | Beta:
+    """How a channel's per-block changes add over the L blocks of ``op``'s stream (`assumptions.DEPTH_COHERENCE`). The
+    changes the blocks' own updates build add with the stated `Assumptions.depth_coherence`: their own changes
+    ("shared"), rotated ones ("local", the Cauchy--Schwarz bound of claims.RESIDUAL_DEPTH_SUMS part (2)), a stream change
+    acted on by their grown maps ("prop_grown") and the copies' deviations they cause ("deviation"). A stream change
+    acted on by each block's independent mean-zero init map ("prop") adds independently; every change of blocks sharing
+    their weights (`stream_depth_tied`) coherently; a noise drawn per block independently."""
+    tied = stream_depth_tied(op, a)
+    if channel in (Channel.SHARED, Channel.LOCAL, Channel.PROP_GROWN, Channel.DEVIATION):
+        return Coherence.ALIGNED if tied else a.depth_coherence
+    return Coherence.ALIGNED if tied and channel == Channel.PROP else Coherence.INDEPENDENT
 
 
 def copy_common(op: Op, assumptions: Assumptions) -> bool:
@@ -359,8 +358,8 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
 
     "flat" (flat spectrum over r = min(rank, fi, fo) directions; Muon, whose rank is that of the gradient it
         orthogonalises, ``rank`` = R, e.g. ~ the positions per step; None: R >= every fan): ||dW||_op =
-        sqrt(fi fo / r), gain = fi - r/2 = max(fi - min(fi, fo)/2, fi - R/2). R = 1 is the aligned gain fi. An
-        `ExactRank` is r itself: fi - r/2.
+        sqrt(fi fo / r), gain = fi - r/2 = max(fi - min(fi, fo)/2, fi - R/2). An `ExactRank` gives r's exponent
+        directly. At any fixed r the gain exponent is fi, the same exponent as for an aligned update.
     Otherwise dW @ x is a sum over fan-in (`sum_gains`):
     "aligned" (rank one, built from past inputs): gain fi (LLN), the muP assumption.
     "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): by Stein's lemma each

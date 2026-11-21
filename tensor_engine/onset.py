@@ -32,8 +32,8 @@ from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_labe
 from .graph import Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, backward_cuts, gets_gradient, pairwise_contractions,
-                              passes)
+from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
+                              pairwise_contractions, passes)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, DerivationError,
                     InvalidState, Unsettled, evaluate_with_shares, forward_scales, state)
@@ -288,9 +288,10 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
              for o in (out, frozenset())])
         stated = of(op).rescaling(op).stated
         slots = [*range(len(op.inputs)), *([PARAM] if op.param is not None else [])]
-        # a slot inherits the output's reliance where the output's invariance changed what the op derived for it
+        # a slot inherits the output's reliance where the output's invariance changed what the op derived for it, and
+        # the rescaling's premises where it derived a rescaling kind (a norm's centring is exact at any eps)
         reads = [{**(relies[op.output.name] if kinds != base else {}),
-                  **dict.fromkeys(stated.get(slot, ()) if kinds - passes(out) else ())}
+                  **dict.fromkeys(stated.get(slot, ()) if (kinds - passes(out)) & {SCALE, ANY} else ())}
                  for slot, kinds, base in zip(slots, operands, own)]
         for t, kinds, read in zip(op.inputs, operands, reads):
             uses[t.name].append(kinds)
@@ -318,6 +319,13 @@ def loss_ignored(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     zero = tuple(sorted(zero))
     return rule_memo.once(("loss ignored", graph, zero), graph, lambda: frozenset(
         t for t, kinds in invariances(graph, dominated=eps_dominated(graph, zero)).kinds.items() if ANY in kinds))
+
+
+def loss_scale_invariant(graph: Graph) -> frozenset[str]:
+    """Tensors the loss is invariant to a positive rescaling of per position (`invariances`: `SCALE`, e.g. a norm's
+    input, or `ANY`)."""
+    return rule_memo.once(("loss scale invariant", graph), graph, lambda: frozenset(
+        t for t, kinds in invariances(graph, dominated=eps_dominated(graph)).kinds.items() if kinds & {SCALE, ANY}))
 
 
 def loss_upstream(graph: Graph) -> frozenset[str]:

@@ -8,7 +8,7 @@ from __future__ import annotations
 import contextlib
 from contextlib import ExitStack
 from contextvars import ContextVar
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass
 from fractions import Fraction
 
 from .claims.core import (attribution, captured_regimes, change_regimes_active, claim_reads, claims_computed,
@@ -20,7 +20,7 @@ from .rules import CHANGE_CHANNELS, operands
 
 _MEMO: ContextVar[dict | None] = ContextVar("rule_memo", default=None)
 _POOL: ContextVar[dict | None] = ContextVar("rule_memo_pool", default=None)
-_ONCE: ContextVar[dict | None] = ContextVar("rule_memo_once", default=None)
+_ONCE: ContextVar[OnceMemo | None] = ContextVar("rule_memo_once", default=None)
 # Keys before `_call` empties the memo (real derivations stay below 12k; an unsettled sweep adds ~30 a pass)
 MAX_KEYS = 1 << 16
 # Entries before `once` empties its memo (performance only; `docs/research/engine_speed.md` P0.12 has the measured sizes)
@@ -35,7 +35,8 @@ def scope(fresh: bool = False):
     if _MEMO.get() is not None and not fresh:
         yield
         return
-    tokens = [(var, var.set(value)) for var, value in ((_MEMO, {}), (_POOL, {}), (_ONCE, {}), (_TOKENS, ({}, {})))]
+    tokens = [(var, var.set(value)) for var, value in (
+        (_MEMO, {}), (_POOL, {}), (_ONCE, OnceMemo()), (_TOKENS, ({}, {})))]
     try:
         yield
     finally:
@@ -264,20 +265,36 @@ def _live() -> bool:
     return regimes_active() or shifting() or attribution() is not None or maxes_hooked()
 
 
+@dataclass
+class OnceMemo:
+    """A bounded memo of computations and their replayable logs."""
+
+    entries: dict = field(default_factory=dict)
+    hits: int = 0
+    calls: int = 0
+
+    def call(self, key: tuple, kept, compute, *, remaining_steps: int | None = None):
+        self.calls += 1
+        if _live():
+            return compute()
+        _restart_at(MAX_ONCE, self.entries)
+        entry = self.entries.get(key)
+        if entry is not None:
+            value, logs, _ = entry
+            if logs.replayable() and (remaining_steps is None or logs.steps <= remaining_steps):
+                logs.replay()
+                self.hits += 1
+                return value
+        value, logs = recorded(compute)
+        self.entries[key] = value, logs, kept
+        return value
+
+
 def once(key: tuple, kept, compute):
     """``compute()`` once per ``key`` within the scope (outside one: every time), its `Logs` replayed where it is
     skipped; ``kept``: the objects whose ids ``key`` holds, kept alive with the entry. May read the graph and claims."""
     memo = _ONCE.get()
-    if memo is None or _live():
-        return compute()
-    _restart_at(MAX_ONCE, memo)
-    if key in memo and memo[key][1].replayable():
-        value, logs, _ = memo[key]
-        logs.replay()
-        return value
-    value, logs = recorded(compute)
-    memo[key] = value, logs, kept
-    return value
+    return compute() if memo is None else memo.call(key, kept, compute)
 
 
 @dataclass(frozen=True)

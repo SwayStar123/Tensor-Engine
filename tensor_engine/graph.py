@@ -25,7 +25,7 @@ from typing import Any, Union
 
 from .assumptions import Stated
 from .errors import DerivationError
-from .exponents import ONE, Mono, Number, is_mono
+from .exponents import ONE, RESERVED_AXIS_PREFIXES, Mono, Number, is_mono
 from .norm_ball import NormBall, is_column_lookup
 
 
@@ -331,6 +331,12 @@ def along_scale(m: Mono, rates: dict[str, Fraction], axis: str = "t") -> Mono:
     return Mono.of(**{axis: m.at(rates)})
 
 
+def _unreserved(what: str, axes) -> None:
+    """Refuse user axes named with a prefix the engine mints its own axes with (they would alias them)."""
+    if reserved := [a for a in axes if a.startswith(RESERVED_AXIS_PREFIXES)]:
+        raise ValueError(f"{what}: axes {reserved} use a prefix the engine reserves for its own axes")
+
+
 _CANONICAL = weakref.WeakKeyDictionary()      # graph -> (its content key, its `Graph.canonical_classes`)
 
 
@@ -376,6 +382,7 @@ class Graph:
             raise ValueError(f"dim {name!r}: names starting with {COUNT!r} are counts' (`Primitive.count_dims`)")
         if base_size is not None and (isinstance(base_size, bool) or not isinstance(base_size, int) or base_size <= 0):
             raise ValueError(f"dimension {name!r}: base_size must be a positive integer")
+        _unreserved(f"dimension {name!r}", axes)
         d = Dim(name, Mono.from_dict(axes), base_size)
         self.dims[name] = d
         return d
@@ -582,8 +589,16 @@ class Graph:
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
         """A copy in which the given axes grow together at these rates (log-sizes proportional to
         them) as a single axis: every scale m becomes axis^(sum of rate * m's exponents)."""
+        _unreserved("along", (axis,))
+
         def mapped(m: Mono) -> Mono:
             return along_scale(m, rates, axis)
+
+        def mapped_entry(entry):
+            # a layout entry: a scale, or a count expression over entries (`counts.raw_scale`), e.g. a concat's add
+            if is_mono(entry):
+                return mapped(entry)
+            return tuple(map(mapped_entry, entry)) if isinstance(entry, tuple) else entry
 
         g = copy.deepcopy(self)
         g.seq, g.positions, g.uses = mapped(g.seq), mapped(g.positions), mapped(g.uses)
@@ -593,7 +608,7 @@ class Graph:
             object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
         for tensor in g.tensors.values():
             if tensor.layout is not None:
-                tensor.layout = tuple(mapped(dim) if is_mono(dim) else dim for dim in tensor.layout)
+                tensor.layout = mapped_entry(tensor.layout)
         for op in g.ops:
             for key, value in op.attrs.items():
                 if is_mono(value):

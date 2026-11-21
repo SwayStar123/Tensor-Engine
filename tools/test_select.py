@@ -1,6 +1,7 @@
 """The test files a change can affect: those whose static import closure holds a changed file.
 
-A dev-loop convenience, never a replacement for the fast tier or the full suite (cross-file state is not an edge).
+A dev-loop convenience and a merge train's preflight (`--train`, `train_preflight`), never a replacement for the fast
+tier or the full suite (cross-file state is not an edge).
 Conservative: a changed file that is not a module of the graph (Lean, JSON, goldens, pyproject, a deleted module)
 selects every test file, and a test reaching an opaque file is selected by any change: a non-literal import, a module
 loader, exec / eval, a nested pytest run, a python subprocess whose `-m` module (in the repository), `-c` code or script
@@ -255,18 +256,33 @@ def _string(node, strings: dict[str, str]) -> str | None:
     return _literal(node) if not isinstance(node, ast.Name) else strings.get(node.id)
 
 
+def _git(root: Path, *args: str) -> list[str]:
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.splitlines()
+
+
 def changed_since(ref: str, root: Path = ROOT) -> set[str]:
     """Files differing from ``ref`` in the working tree (both sides of a rename), untracked ones included."""
-    def git(*args):
-        return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.splitlines()
-    return {*git("diff", "--name-only", "--no-renames", ref), *git("ls-files", "--others", "--exclude-standard")}
+    diff = _git(root, "diff", "--name-only", "--no-renames", ref)
+    return {*diff, *_git(root, "ls-files", "--others", "--exclude-standard")}
+
+
+def train_preflight(graph: Graph, base: str, root: Path = ROOT) -> list[str]:
+    """The test files to run before committing an incoming squash onto a merge train (the working tree's changes since
+    HEAD, staged or not): among those the incoming change can affect, the ones it or the train's net diff since
+    ``base`` touched. On the combined tree they catch an earlier PR's tests broken by the incoming change, and the
+    reverse. An incoming file outside the graph (a doc, a golden) reaches every test, so then every touched one runs."""
+    incoming = changed_since("HEAD", root)
+    touched = incoming | set(_git(root, "diff", "--name-only", "--no-renames", base, "HEAD"))
+    return [test for test in graph.select(incoming) if test in touched]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("ref", help="git ref to diff against (e.g. master)")
+    parser.add_argument("ref", help="git ref to diff against (e.g. master); with --train, the train's base")
+    parser.add_argument("--train", action="store_true", help="select `train_preflight`'s files")
+    args = parser.parse_args()
     graph = Graph()
-    selected = graph.select(changed_since(parser.parse_args().ref))
+    selected = train_preflight(graph, args.ref) if args.train else graph.select(changed_since(args.ref))
     print("\n".join(selected))
     print(f"{len(selected)} of {len(graph.tests())} test files")
 

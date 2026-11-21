@@ -12,6 +12,7 @@ from tensor_engine.primitives.attend import (ATTEND_DEGREE, attend_between_seque
 from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import ScoreClasses, build_score_rows, classified, row_law, softmax
+from tests.cached import cache
 from tests.known_misses import listed
 from tests.slope_null import expected_miss
 from tests.step_constants_cases import _attention_graph, _correlated_rows
@@ -294,9 +295,37 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
 
 # value_rho -> its known miss (tests/known_misses.py): xfails while it misses, fails once it passes
 SINK_ATTEND_MISSES = listed("score row law sink attend")
+_VALUE_RHOS = (0.0, 0.09, 0.5, 1.0)
 
 
-@pytest.mark.parametrize("value_rho", [0.0, 0.09, 0.5, 1.0])
+@cache
+def _measured_sink_outputs(mask):
+    """Measure RMS and correlation for each value law on the same scores and Gaussian draws."""
+    from tensor_engine.primitives import softmax as softmax_module
+    visible = mask.mask(8, 4)
+    gen = torch.Generator().manual_seed(4)
+    with torch.no_grad():
+        p = _weights(visible, np.zeros(4, dtype=bool), np.ones(8), gen, sink=mask.sink)[1]
+    common = torch.randn(SAMPLES, 1, generator=gen, dtype=torch.float64)
+    independent = torch.randn(SAMPLES, 4, generator=gen, dtype=torch.float64)
+    batches = SAMPLES // softmax_module.SAMPLES
+
+    def statistics(o):
+        cov = o.T @ o / len(o)
+        power = np.diag(cov)
+        return np.array([np.sqrt(power.mean()), (cov.sum() - power.sum()) / ((len(power) - 1) * power.sum())])
+
+    measurements = {}
+    for rho in _VALUE_RHOS:
+        values = rho ** 0.5 * common + (1 - rho) ** 0.5 * independent
+        out = torch.einsum("ntk,nk->nt", p, values).numpy()
+        measured = statistics(out)
+        spread = np.std([statistics(o) for o in np.split(out, batches)], axis=0, ddof=1)
+        measurements[rho] = measured, spread
+    return batches, measurements
+
+
+@pytest.mark.parametrize("value_rho", _VALUE_RHOS)
 def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     """With a sink a row's key weights sum to m_t < 1 (0 on a keyless row), so values with a common part of share rho
     give power (1 - rho) E Sum p^2 + rho E m_t^2 and cross terms rho E[m_t m_u] (`weight_moments`' row masses):
@@ -304,28 +333,14 @@ def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     off-diagonal covariance rho rms^2): Sum_{t != u} cov_tu / ((T - 1) Sum_t power_t), keyless rows included. Tolerance:
     4 SE of the difference, from the spread of 10 batches of `softmax.SAMPLES` draws (the engine's tables are one such
     batch)."""
-    from tensor_engine.primitives import softmax as softmax_module
     from tensor_engine.primitives.attend import attend_out
     mask = Visibility("blocks", block=2, sink=0.0)
-    visible = mask.mask(8, 4)
-    gen = torch.Generator().manual_seed(4)
-    with torch.no_grad():
-        p = _weights(visible, np.zeros(4, dtype=bool), np.ones(8), gen, sink=0.0)[1]
-    common = torch.randn(SAMPLES, 1, generator=gen, dtype=torch.float64)
-    values = value_rho ** 0.5 * common + (1 - value_rho) ** 0.5 * torch.randn(SAMPLES, 4, generator=gen,
-                                                                             dtype=torch.float64)
-    out = torch.einsum("ntk,nk->nt", p, values).numpy()
-    batches = SAMPLES // softmax_module.SAMPLES
-
-    def statistics(o):
-        cov = o.T @ o / len(o)
-        power = np.diag(cov)
-        return np.array([np.sqrt(power.mean()), (cov.sum() - power.sum()) / ((len(power) - 1) * power.sum())])
-    measured = statistics(out)
-    spread = np.std([statistics(o) for o in np.split(out, batches)], axis=0, ddof=1)
+    batches, measurements = _measured_sink_outputs(mask)
+    measured, spread = measurements[value_rho]
     predicted = np.array(attend_out(8, 4, 1.0, 1.0, value_rho, mask))
-    within = (np.abs(predicted - measured) < 4 * spread * np.sqrt(1 + 1 / batches)).all()
-    missed = [] if within else [(predicted, measured, spread)]
+    rms_within, correlation_within = np.abs(predicted - measured) < 4 * spread * np.sqrt(1 + 1 / batches)
+    assert rms_within, (predicted, measured, spread)
+    missed = [] if correlation_within else [(predicted[1], measured[1], spread[1])]
     if value_rho in SINK_ATTEND_MISSES:
         expected_miss(missed, f"value_rho {value_rho} (tests/known_misses.py)")
     assert missed == []
