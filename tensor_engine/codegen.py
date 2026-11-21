@@ -43,7 +43,7 @@ from .exponents import Envelope, Mono
 from .frontend import original_parameter_name
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import Rule, rule_for, unreached_stated
-from .sde import Undetermined, resolve_eps
+from .sde import Undetermined, eps_base
 
 _HEADER = '''"""{title}.
 
@@ -229,7 +229,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
             if coefficient != "eps":
                 raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
             try:
-                resolve_eps(value, ratios, base_eps, exposure_base_eps, render=lambda _, base: base)
+                eps_base(value, ratios, base_eps, exposure_base_eps)
             except (DerivationError, ValueError) as error:
                 reraise_prefixed(error, f"{name}: ")
     unsupported = [name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step]

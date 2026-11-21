@@ -45,7 +45,8 @@ from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.claims import SELECTED_RMS, SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, parameterize
-from tensor_engine.sde import ExposureUndetermined, TrainingScale, Undetermined, parameter_exposures, parameter_schedules
+from tensor_engine.sde import (ExposureUndetermined, TrainingScale, Undetermined, parameter_exposures,
+                               parameter_schedules)
 from tensor_engine.assumptions import attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment
@@ -56,7 +57,7 @@ from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.desiderata import _vanishing_ray
-from tensor_engine.exponents import ONE, Envelope, ray_label, without_axes
+from tensor_engine.exponents import ONE, Envelope, mono_max, ray_label, without_axes
 from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset
@@ -73,8 +74,8 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
-from tensor_engine.validate import (BASE_EPS, SMALL_SIZES, Check, compare, expected_quantities, gate, held_reading, measure,
-                                     powered_seeds)
+from tensor_engine.validate import (BASE_EPS, SMALL_SIZES, Check, compare, expected_quantities, gate, held_reading,
+                                    measure, powered_seeds)
 from tests import references as ref
 from tests import slope_null
 from tests.patching import patch_claim
@@ -187,6 +188,7 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     assert fixed_topk_adam["gate"].init_std == minus_half
     assert fixed_topk_adam["gate"].multiplier == one
     assert fixed_topk_adam["gate"].lr == minus_one and isinstance(fixed_topk_adam["gate"].eps, Undetermined)
+    # The M/P shift cancels the exposure term.
     assert fixed_topk_sgd["gate"].lr == fixed_sgd["gate"].lr
 
     # The paper agrees on effective init and epsilon-negligible Adam updates.
@@ -399,20 +401,55 @@ def test_routed_adam_eps_keeps_its_reading_off_the_exposure_axes():
             assert isinstance(rule.eps, Mono) and rule.eps == reading, name
 
 
-def test_routed_aligned_step_requires_the_derivations_gradient_linearity():
-    from tensor_engine import derive
+@pytest.mark.parametrize("nonlinear", [MUON, ADAM], ids=["muon", "adam"])
+def test_routed_steps_require_the_derivations_gradient_linearity(nonlinear):
+    from tensor_engine.rules_data import _ablations
 
-    graph = moe_block(shared_act=None)
-    with pytest.raises(ValueError, match=r"gradient-linearity.*derive_for\(graph, optimizer\)"):
-        parameterize(derive(graph), ADAM)
-    d = derive_for(graph, ADAM)
-    assert any(isinstance(rule.eps, ExposureUndetermined) for rule in parameterize(d, ADAM).values())
-    linear = derive_for(graph, SGD)
-    routed = {op.param.name for op in linear.graph.ops if op.param is not None and "support_over" in op.attrs}
-    name = next(name for name in d.assumptions.nonlinear_aligned_steps if name in routed & linear.stepped)
-    mismatched = replace(linear, assumptions=replace(linear.assumptions, nonlinear_aligned_steps=(name,)))
-    with pytest.raises(ValueError, match=rf"{re.escape(name)}:.*gradient-linearity.*derive_for\(graph, optimizer\)"):
-        parameterize(mismatched, SGD)
+    graph = topk_moe(True, top=2)
+    graph.freeze("expert_up", "expert_down")
+    linear, normalized = (derive_for(graph, opt, INIT) for opt in (SGD, nonlinear))
+    router = _op_of(normalized.graph, "gate")
+    assert "support_over" in router.attrs and "gate" in linear.stepped & normalized.stepped
+    for d, executed, mismatched in ((linear, SGD, nonlinear), (normalized, nonlinear, SGD)):
+        assert parameterize(d, executed)["gate"].lr is not None
+        with pytest.raises(ValueError, match=r"gate: routed step gradient-linearity.*derive_for\(graph, optimizer\)"):
+            parameterize(d, mismatched)
+
+    ablated = next(a for label, a in _ablations(normalized) if label == "assumption:structures:gate:aligned")
+    fan_in, _ = read_fans(router)
+    expected, = claims.ALIGNED_UPDATE_ACTION.exponent(update=ONE, fan_in=fan_in, x=ONE)
+    ctx = _Context(ablated, factor=ONE)
+    assert rules.delta(router, [ONE], [None], rules.ParamScales(None, ONE), ctx) == [expected]
+
+
+def test_routed_linear_mean_reads_hard_hits_and_positions():
+    graph = topk_moe(True, top=2)
+    a = solve.resolve_assumptions(graph, INIT)
+    router = _op_of(graph, "gate")
+    members = router.attrs["support_over"].size
+    positions = members * 2
+    router = replace(router, attrs={**router.attrs, "uses": positions})
+    assert router.attrs["positions"] == ONE
+    top = router.attrs["support"]
+    hits = mono_max(claims.ROUTED_EFFECTIVE_POSITIONS.exponent(positions=positions, top=top, members=members))
+    mean, = claims.ROUTED_POSITION_MEAN.exponent(hits=hits, positions=positions)
+    sparse, = claims.SPARSE_RMS.exponent(x=ONE, active=top, total=members)
+    fan_in, _ = read_fans(router)
+    aligned, = claims.ALIGNED_UPDATE_ACTION.exponent(update=ONE, fan_in=fan_in, x=ONE)
+    ctx = _Context(a, factor=ONE)
+    assert rules.delta(router, [ONE], [None], rules.ParamScales(None, ONE), ctx) == [aligned - sparse + mean]
+
+
+def test_limit_refuses_undetermined_routed_eps_even_without_damping():
+    from tensor_engine.errors import LimitRefusal
+    from tensor_engine.tp.program import LimitModel
+
+    graph = topk_moe(True, top=2)
+    d, rendered = _derive(graph, ADAM)
+    assert isinstance(rendered["gate"].eps, ExposureUndetermined)
+    base = {"vocab": 8, "d_model": 8, "experts": 2, "ff": 8, "topk": 2}
+    with pytest.raises(LimitRefusal, match=r"gate: eps is undetermined.*exposure_base_eps"):
+        LimitModel(d.graph, d, rendered, ADAM, base, base_eps=None, virtual=4, sample=4)
 
 
 def test_mono_top_requires_and_uses_an_exact_reference_size():
@@ -3405,6 +3442,15 @@ def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
         _fixed_k_growing_experts(RANK_ONE_STEPS[step])
 
 
+def test_flat_router_is_a_built_contraction_with_equal_dense_fans():
+    graph = topk_moe(True, top=2)
+    router = _op_of(graph, "gate")
+    fan_in, fan_out = read_fans(router)
+    assert fan_in == fan_out and router.attrs["support"] != fan_out
+    assert router in provenance.contractions(graph, Assumptions(update_alignment="flat"))
+    assert router not in provenance.contractions(graph, Assumptions(update_alignment="aligned"))
+
+
 @pytest.mark.parametrize("axis", ["experts", "granularity"], ids=["fixed-k", "growing-k"])
 def test_flat_router_init_reads_the_active_fan_out(axis):
     # Grow the fan-in faster than the total rows so the CLT init cap does not hide the built bound.
@@ -3420,17 +3466,22 @@ def test_flat_router_init_reads_the_active_fan_out(axis):
         sigma=ONE, fan_in=fan_in, fan_out=active, dx=ONE, factor=ONE, share=ONE)
     assert param.sigma == -built_gain
 
-    dense = replace(router, attrs={key: value for key, value in router.attrs.items()
-                                   if key not in ("support", "support_over")})
-    assert read_fans(dense) == (fan_in, fan_out)
     x, dx = d.forward[router.inputs[0].name], d.delta[router.inputs[0].name]
-    # Put the selected built term at the CLT scale so the mixed reading still exercises both gains.
-    built_size = dx + clt_gain - built_gain
-    assumptions = replace(d.assumptions, propagation=Propagation(((router.output.name, built_size),)))
     p = rules.ParamScales(param.sigma, None)
-    for op, channel in ((dense, "prop"), (router, "prop"), (router, "local"), (router, "shared")):
-        ctx = _Context(assumptions, channel=channel, factor=ONE)
-        assert rules.delta(op, [x], [dx], p, ctx) == [param.sigma + clt_gain + dx]
+    dense_gain, _ = claims.PROPAGATION_SPLIT.exponent(
+        sigma=ONE, fan_in=fan_in, fan_out=fan_out, dx=ONE, factor=ONE, share=ONE)
+    assert not built_gain.le(dense_gain) and not built_gain.le(clt_gain)
+    clt = param.sigma + clt_gain + dx
+    for share, dominant in ((ONE, built_gain), ((clt_gain - built_gain) * 2, clt_gain)):
+        built = param.sigma + built_gain + dx + share
+        whole = param.sigma + dominant + dx
+        assumptions = replace(d.assumptions, propagation=Propagation(((router.output.name, dx + share),)))
+        for channel, terms, emits in (("prop", [whole], []), ("prop_grown", [], [(rules.Channel.PROP, whole)]),
+                                      ("local", [clt], [(rules.Channel.SHARED, built)]),
+                                      ("shared", [built], [(rules.Channel.LOCAL, clt)])):
+            ctx = _Context(assumptions, channel=channel, factor=ONE)
+            assert rules.delta(router, [x], [dx], p, ctx) == terms
+            assert ctx.emits == emits
 
 
 def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions():

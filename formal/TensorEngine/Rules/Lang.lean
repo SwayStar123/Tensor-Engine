@@ -24,7 +24,7 @@ inductive Var
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
-  | positions | actionPositions | backwardActionPositions | depth | support | keys | queries | size | top | memory
+  | positions | uses | actionPositions | backwardActionPositions | depth | support | keys | queries | size | top | memory
   | defect
 
 /-- `rulelang.STRS`: string quantities. -/
@@ -36,7 +36,7 @@ inductive StrVar
 inductive Flag
   | hasParam | zeroGain | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize
   | erase | batched | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput
-  | memberValues | heldSelection | selectsAll | subgaussianInput | linearAlignedStep
+  | memberValues | heldSelection | selectsAll | subgaussianInput | gradientLinear
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
@@ -226,6 +226,7 @@ def Env.itemRead (env : Env) (i : Nat) : ItemRead → RuleM (List Exp)
 
 def Env.attr (env : Env) : Attr → List Exp
   | .positions => env.op.positions.toList
+  | .uses => env.op.uses.toList
   | .actionPositions => env.op.actionPositions.toList
   | .backwardActionPositions => env.op.backwardActionPositions.toList
   | .depth => env.op.depth.toList
@@ -274,7 +275,7 @@ def Env.flag (env : Env) : Flag → Bool
   | .heldSelection => env.ctx.assumptions.heldSelection
   | .selectsAll => env.op.selectsAll
   | .subgaussianInput => env.op.subgaussianInput
-  | .linearAlignedStep => env.op.linearAlignedStep
+  | .gradientLinear => env.op.gradientLinear
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))

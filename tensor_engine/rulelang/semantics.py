@@ -523,14 +523,13 @@ def evaluate(node: Expr, env) -> list:
 
 # ----- the four rules (`Primitive.forward` / `delta` / `backward` / `param_activation`) ----------------------------
 
-def _op_env(op, xs=()):
-    return _Env(None, "", op, list(xs), [], None, None, None, lambda: None, lambda: None)
+def _op_env(op, xs=(), assumptions=None):
+    return _Env(None, "", op, list(xs), [], None, None, None, lambda: assumptions, lambda: None)
 
 
-def quantity(e: Expr, op, xs=()):
-    """The one term of an expression of the op alone (its sizes and attributes, and its inputs' scales ``xs`` where
-    given), outside any rule."""
-    return _one(evaluate(e, _op_env(op, xs)), "quantity")
+def quantity(e: Expr, op, xs=(), *, assumptions=None):
+    """Evaluate a single-term expression outside a rule call."""
+    return _one(evaluate(e, _op_env(op, xs, assumptions)), "quantity")
 
 
 def condition(c: Cond, op) -> bool:

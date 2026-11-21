@@ -749,6 +749,19 @@ def test_an_unattained_claim_defaults_only_where_its_term_is_classified_upper_on
     assert ("mix", "backward", "coefficient_gradient", 1, "in0: new") not in table
 
 
+def test_routed_position_mean_inherits_the_weaker_hit_count_attainment():
+    role = "factor+gain+mu+x0"
+    mean = attainment.Key("linear", "delta", "routed_position_mean", 0, role)
+    hits = tuple(attainment.Key("linear", "delta", "routed_effective_positions", i, role) for i in (0, 1))
+    table = attainment.attains_table()
+    assert table[mean] == ("exact", "given routed position alignment")
+    assert {table[key][0] for key in hits} == {"upper_only"}
+    alone = attainment.Reading(((mean,),), frozenset())
+    combined = attainment.Reading(((mean,), hits), frozenset())
+    assert attainment.attained(((alone,),), table)
+    assert not attainment.attained(((combined,),), table)
+
+
 def test_attains_has_no_stale_entries(returned):
     stale = sorted(k for k in ATTAINS if k not in returned)
     assert not stale, f"ATTAINS entries no rule returns: {stale}"
@@ -797,10 +810,16 @@ def test_attains_has_every_op_kind(direction, returned):
 @pytest.fixture(scope="module")
 def stated_by_kind():
     """Per op kind, the names of what its primitive states for its ops on the instrumented graphs."""
+    from tensor_engine.rulelang import Under, walk
+
     found: dict[str, set[str]] = {}
     for graph in (make() for make in GRAPHS):
         for op in graph.ops:
-            found.setdefault(op.kind, set()).update(s.name for s in primitives.of(op).stated(op))
+            primitive = primitives.of(op)
+            if op.kind not in found and primitive.rule_set is not None:
+                found[op.kind] = {s.name for _, roots in primitive.rule_set.roots() for root in roots
+                                  for node in walk(root) if isinstance(node, Under) for s in node.stated}
+            found.setdefault(op.kind, set()).update(s.name for s in primitive.stated(op))
     return found
 
 

@@ -632,7 +632,7 @@ def _assumption_fields(a: Assumptions) -> dict:
         f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
         for t, _ in a.init_coherent) or "-"
     return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
-            "nas": "|".join(_name(n) for n in a.nonlinear_aligned_steps) or "-",
+            "nonlinear_steps": "|".join(_name(n) for n in a.nonlinear_steps) or "-",
             "pr": "|".join(f"{_name(u)}>{_o(size)}" for u, size in (a.propagation or Propagation()).sizes) or "-",
             "pra": "|".join(f"{_name(u)}>{_m(c)}" for u, c in (a.propagation or Propagation()).derived_at) or "-",
             "prw": "1" if (a.propagation or Propagation()).whole else "0",
@@ -673,7 +673,7 @@ def _op_fields(op) -> dict:
          "oname": _name(op.output.name), "per": at.get("per", "-"),
          # input 0 is a one-hot graph input (a linear map of it is a column lookup, claims.LINEAR_LOOKUP)
          "selects": "1" if op.inputs and is_lookup_input(op.inputs[0]) else "0"}
-    for key in ("positions", "action_positions", "backward_action_positions", "keys", "queries", "depth",
+    for key in ("positions", "uses", "action_positions", "backward_action_positions", "keys", "queries", "depth",
                 "size"):
         f[key] = _o(at[key]) if key in at else "_"
     f["top"] = _o(at.get("top"))
@@ -1469,11 +1469,11 @@ def _routed_linear_unit(queries: dict) -> None:
     graph = routed_linear_graph()
     op = next(op for op in graph.ops if op.kind == "linear")
     scales = rules.ParamScales(Mono.of(width=-2), None, Mono())
-    for positions, nonlinear in ((Mono(), ()), (Mono.of(width=2), ()), (Mono.of(width=2), (op.param.name,))):
-        op.attrs["positions"] = positions
+    for uses, nonlinear in ((Mono(), ()), (Mono.of(width=2), ()), (Mono.of(width=2), (op.param.name,))):
+        op.attrs["uses"] = uses
         queries.update(_direct_query(graph, "linear", "delta", [Mono()], dxs=[None],
                                      p=rules.ParamScales(scales.sigma, Mono(), scales.grown),
-                                     assumptions=Assumptions(nonlinear_aligned_steps=nonlinear)))
+                                     assumptions=Assumptions(nonlinear_steps=nonlinear)))
     for routed in (True, False):
         if not routed:
             del op.attrs["support_over"]
@@ -3198,6 +3198,8 @@ def _encoding_witness(key, args, owner, values, fields):
             return None                       # no witness here: this context's mutated answer is piecewise
         # another owner's attribute has only the fields of `UPSTREAM_FIELDS` (None: none, which fails the check)
         field = fields.get(attr, attr) if owner is op else UPSTREAM_FIELDS.get(attr)
+        if owner is op and attr == "uses" and is_lookup_input(op.inputs[0]):
+            field = "read_share"
         encoded = []
         for value in pair:
             if field in ("fixed_sums", "read_share"):         # fields the encoder computes from the attribute
@@ -3248,7 +3250,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
     # the direct queries (`_hyper_residual_queries`) and the sweep carry (`test_copy_axis_name_is_encoded`)
     fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant",
-              "constant_gain": "zero_gain", "copy_axis": "copy_axis_size", "uses": "read_share"}
+              "constant_gain": "zero_gain", "copy_axis": "copy_axis_size"}
     witnesses = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):

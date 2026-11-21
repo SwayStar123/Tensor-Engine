@@ -51,7 +51,8 @@ def test_deepseek_v41_rules_export_the_exposure_the_clocks_use(replica_tier):
         unit = schedule(ADAM.rule_data_for(derivation.params[name].param, derivation.params[name].geometry),
                         training, exposure=Exposure())
         if name in routed_names:
-            assert isinstance(plain[name].eps, ExposureUndetermined) and isinstance(rule.eps, ExposureUndetermined), name
+            assert isinstance(plain[name].eps, ExposureUndetermined), name
+            assert isinstance(rule.eps, ExposureUndetermined), name
             assert rule.eps.axes == plain[name].eps.axes == routed.scale.axes, name
             assert rule.eps.known == plain[name].eps.known + unit.eps, name
         else:

@@ -15,7 +15,7 @@ from enum import Enum
 
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          UNREACHED_PARAMETER, Decided, Decision, Stated, Structure)
+                          ROUTED_EPS_REASON, UNREACHED_PARAMETER, Decided, Decision, Stated, Structure)
 from .capture import Capture
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
@@ -24,7 +24,9 @@ from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, ExposureUndetermined,
                   TrainingScale, Undetermined, parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
-from .rules import param_structure
+from .primitives import of
+from .primitives.linear import ROUTED_STEP, Linear
+from .rulelang.semantics import condition
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
                     steps_grow_with_gradient)
 from .roles import ParamRole, parameter_roles
@@ -68,15 +70,14 @@ def _schedule_factor(base, factor):
 
 def _eps_with_exposure(eps: Mono | Envelope | None, exposure: Exposure,
                        factor: Mono | Undetermined | None) -> Mono | Envelope | Undetermined | None:
+    """Keep the derived eps reading on the base-exposure slice."""
     if eps is None or exposure.scale == ONE:
         return eps if factor is None else _schedule_factor(eps, factor)
     if isinstance(factor, Undetermined):
         return Undetermined(factor.reason)
-    reason = ("Eps crosses from a dense window set by undeclared routed-position coherence to a sparse "
-              "hit-conditioned window, with no derived crossover.")
     axes = exposure.scale.axes
     known = without_axes(eps, axes) + without_axes(ONE if factor is None else factor, axes)
-    return ExposureUndetermined(reason, known, frozenset(axes))
+    return ExposureUndetermined(ROUTED_EPS_REASON, known, frozenset(axes))
 
 
 # ----- rendering -------------------------------------------------------------------------------
@@ -119,7 +120,7 @@ class Rule:
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)
     status: Status = field(kw_only=True)
-    update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer (`calculus.update_descriptor`)
+    update: tuple | None = field(default=None, kw_only=True, compare=False)  # rendered optimizer descriptor
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -157,6 +158,16 @@ def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
 def refusal(d: Derivation, optimizer: Optimizer,
             training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
     """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""
+    stepped = d.stepped
+    routed = {op.param.name for op in d.graph.ops if op.param is not None and op.param.name in stepped
+              and isinstance(of(op), Linear) and condition(ROUTED_STEP, op)}
+    for name in sorted(routed):
+        r = d.params[name]
+        if optimizer.gradient_linear(r.param, r.geometry) == (name not in d.assumptions.nonlinear_steps):
+            continue
+        relevant = (Structure.ALIGNED, Structure.FLAT)
+        if r.structure in relevant or optimizer.structure_for(r.param, r.geometry) in relevant:
+            return ValueError(f"{name}: routed step gradient-linearity differs. Use derive_for(graph, optimizer)")
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
         streams = ", ".join(d.assumptions.grown_starts)
         return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
@@ -164,16 +175,6 @@ def refusal(d: Derivation, optimizer: Optimizer,
                           "them at their init")
     if (why := row_steps_mismatch(d, optimizer) or eps_mismatch(d, optimizer)) is not None:
         return ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
-    stepped = d.stepped
-    nonlinear = set(d.assumptions.nonlinear_aligned_steps)
-    for op in d.graph.ops:
-        if (op.param is None or op.param.name not in stepped or "support_over" not in op.attrs
-                or param_structure(op, d.assumptions) != Structure.ALIGNED):
-            continue
-        name = op.param.name
-        r = d.params[name]
-        if optimizer.gradient_linear(r.param, r.geometry) != (name not in nonlinear):
-            return ValueError(f"{name}: routed aligned step gradient-linearity differs. Use derive_for(graph, optimizer)")
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
                                + "; ".join(d.unsettled) + ")")
@@ -260,8 +261,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             beta1, beta2 = extra.one_minus_beta1, extra.one_minus_beta2
             wd = _schedule_factor(wd, extra.weight_decay)
             if coupled_l2:
-                wd = (extra.weight_decay_gradient_coupled if isinstance(extra.weight_decay_gradient_coupled, Undetermined)
-                      else alpha + r.grad + extra.weight_decay_gradient_coupled)
+                coupled = extra.weight_decay_gradient_coupled
+                wd = coupled if isinstance(coupled, Undetermined) else alpha + r.grad + coupled
         decayed = wd is not None and not isinstance(wd, Undetermined) and not coupled_l2
         capture = d.capture.get(name)
         transform = optimizer.transform_for(r.param, r.geometry)

@@ -31,6 +31,7 @@ def _routed_output(env):
 
 
 def _routed_group_size(env):
+    """The routed dimension's size when it indexes the parameter's groups."""
     over = env.op.attrs.get("support_over")
     return over.size if over in env.op.param.group_dims else None
 
@@ -186,8 +187,8 @@ VARS: dict[str, Callable] = {
     # the size of the summed dims `Assumptions.init_coherent` reads the op's sum coherent along
     "coherent_size": lambda env: rules.coherent_size(env.op, env.a),
 }
-ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
-         "memory", "defect")
+ATTRS = ("positions", "uses", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries",
+         "size", "top", "memory", "defect")
 STRS: dict[str, Callable] = {
     "structure": lambda env: rules.param_structure(env.op, env.a),
     "depth_how": lambda env: rules.depth_coherence(env.ctx.channel, env.op, env.a),
@@ -225,7 +226,7 @@ FLAGS: dict[str, Callable] = {
     # route: the selected scores are renormalised over the selection
     "normalize": lambda env: bool(env.op.attrs["normalize"]),
     "batched": lambda env: bool(env.op.attrs.get("batched")),
-    "linear_aligned_step": lambda env: env.op.param.name not in env.a.nonlinear_aligned_steps,
+    "gradient_linear": lambda env: env.op.param.name not in env.a.nonlinear_steps,
     "copy_common": lambda env: rules.copy_common(env.op, env.a),
     "inserts_constant": _inserts_constant,
     # a routed linear / grouped use whose input is member-private (`route.member_private`)

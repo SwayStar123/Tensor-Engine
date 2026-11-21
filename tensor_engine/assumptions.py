@@ -894,6 +894,9 @@ ONSET_EPS_SCHEDULE = Stated(
     "an eps sized at an onset reading below the trained gradient takes the training noise's batch / duration factor "
     "(`sde`); the first gradients it sits at may be dominated by their mean, whose batch law differs: not derived")
 
+ROUTED_EPS_REASON = ("Eps crosses from a dense window set by undeclared routed-position coherence to a sparse "
+                     "hit-conditioned window, with no derived crossover.")
+
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per coordinate",
     "the loss's input gradient is Theta(1) per coordinate (`Graph.loss`); cross-entropy over a scaled class dim is "
@@ -1464,9 +1467,9 @@ ROUTED_SIGN_COHERENCE = Stated(
 
 ROUTED_POSITION_ALIGNMENT = Stated(
     "routed position alignment",
-    "The coherent gradient-linear action on a selected member reads the M hit positions as comparable, aligned "
+    "The coherent gradient-linear action reads the M hits among P executed positions as comparable, aligned "
     "contributions, giving M/P times a single hit (claims.ROUTED_POSITION_MEAN, exact for equal contributions). "
-    "The count M is read under balanced exposure, up to constants.",
+    "The hard hit count M is read under balanced exposure.",
     consequence=("routed_position_mean",))
 
 UNSPLIT_ROUTED_UPDATE = Stated(
@@ -1571,7 +1574,7 @@ POLAR_ROUTER_ROWS = Stated(
     "positions per step are at most about min(fan_in, N) (each position's own descent times a common factor) and in "
     "training where routed inputs align with its row space; with more positions at isotropic init it is "
     "max(fan_in - m / 2, fan_in / 2), m = R k / N, so the router's lr there is below its maximal one. The built part "
-    "is read on the same rows, attaining the bound when fan_in >> k. The grown part's "
+    "is bounded on the same rows, attained for W^T of a gradient on those rows when fan_in >> k. The grown part's "
     "backward still reads spread rows (`per-block grown action`), which a later gradient on the same rows can exceed")
 
 SUMMED_ROUTER_UPDATE = Stated(
@@ -2032,7 +2035,7 @@ class Assumptions:
         its optimizer (`Optimizer.structure_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon,
         MuonH), whose same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a
         random matrix. update_alignment: the structure of a parameter with no entry (a bare `derive`).
-    nonlinear_aligned_steps: aligned structures whose optimizer step is nonlinear in the gradient.
+    nonlinear_steps: parameters whose optimizer step is nonlinear in the gradient.
     propagation: how a fixed initial W acts on a *change* of its input (`Propagation`): the share of the change that
         was built through W^T, per use. None (default): derived from the graph and the parameterization by
         `derive` / `evaluate` (`provenance.derive_propagation`); rule-level calls read it as fully built
@@ -2136,7 +2139,7 @@ class Assumptions:
     update_alignment: Structure | Beta = field(default=Structure.ALIGNED, metadata=UNNAMED)
     structures: tuple[tuple[str, Structure | Beta], ...] = field(
         default=(), metadata={"names": "param", "fallback": "update_alignment"})
-    nonlinear_aligned_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
+    nonlinear_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
     propagation: Propagation | None = field(default=None, metadata={"nested": Propagation})
     activation_alignment: Coherence = field(default=Coherence.ALIGNED, metadata=UNNAMED)
     gradient_scale: GradientScale = field(default=GradientScale.TRAINING, metadata=UNNAMED)

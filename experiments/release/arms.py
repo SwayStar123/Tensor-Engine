@@ -32,7 +32,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.parameterization import Status
 from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
-from tensor_engine.sde import parameter_exposures, resolve_eps
+from tensor_engine.sde import eps_base, parameter_exposures
 from tensor_engine.solve import _for, evaluate    # _for: the optimizer's update structure, as derive_for reads it
 from tensor_engine.validate import module_conformance
 
@@ -267,7 +267,7 @@ def engine(cfg):
             if coefficient != "eps":
                 raise EngineRefusal(f"{name}: {coefficient} is undetermined")
             try:
-                resolve_eps(value, ratios, cfg.eps, render=lambda _, base: base)
+                eps_base(value, ratios, cfg.eps)
             except DerivationError as error:
                 raise EngineRefusal(f"{name}: {error}") from error
     return traced, derivation, rules

@@ -92,6 +92,7 @@ def make(model: str, arm: str, sizes: dict, seed: int, lr: float):
     depths = {a: sizes[a] for a in rep.trace_axes if a not in traced.bases}
     traced.init_(net, rules, {**widths, **depths})
     net = net.to(DEVICE)
+    # The arms keep eps unscaled across exposure because its rule is undetermined there.
     if arm == "adam":
         groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ADAM_EPS, base_betas=(0.9, 0.99),
                                      exposure_base_eps=ADAM_EPS)

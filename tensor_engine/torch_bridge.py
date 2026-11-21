@@ -62,16 +62,16 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if isinstance(rule.lr, Undetermined):
             raise DerivationError(f"{name}: lr is undetermined: {rule.lr.reason}")
         try:
-            eps = resolve_eps(rule.eps, ratios, base_eps, exposure_base_eps)
+            resolved = resolve_eps(rule.eps, ratios, base_eps, exposure_base_eps,
+                                   render=lambda scale, base: (base * scale.value(ratios), base))
         except (DerivationError, ValueError) as error:
             reraise_prefixed(error, f"{name}: ")
         if isinstance(rule.weight_decay, Undetermined):
             raise DerivationError(f"{name}: weight_decay is undetermined: {rule.weight_decay.reason}")
         clock = [o for o in rule.decided if o.name == MOVING_BETA_STEP_BOUND.name]
+        eps, clock_eps = (None, base_eps) if resolved is None else resolved
         on_run_clock = False
         if clock:
-            clock_eps = base_eps if rule.eps is None else resolve_eps(
-                rule.eps, ratios, base_eps, exposure_base_eps, render=lambda _, base: base)
             on_run_clock = clock == [horizon_bound_record(tuple(base_betas), clock_eps)]
             if not on_run_clock and clock != [clock_bound_record(tuple(base_betas), clock_eps)]:
                 raise ValueError(f"{name}: its rule's moving-beta step bound was decided at other betas or eps "

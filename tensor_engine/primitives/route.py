@@ -703,6 +703,7 @@ class Route(Primitive):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import BASE_EPS, SMALL_SIZES, ConformanceCase, powered_seeds
+        # The arm keeps eps unscaled across exposure because its rule is undetermined there.
         kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(16)),
                   ("gradient_scale", "init"), ("exposure_base_eps", BASE_EPS))
 

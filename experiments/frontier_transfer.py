@@ -55,6 +55,7 @@ def build(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules
     if arm == "engine":
         traced.init_(net, rules, scale)
     net = net.to(DEVICE)
+    # The arm keeps eps unscaled across exposure because its rule is undetermined there.
     groups = traced.param_groups(net, rules, scale, lr, EPS, optimizer=MOONLIGHT, base_betas=(0.9, 0.99),
                                  exposure_base_eps=EPS)
     if arm == "published":

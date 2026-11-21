@@ -1477,17 +1477,16 @@ class BuiltPart:
         return f"{self.use:14s} {self.param:12s} input {self.input:12s} change {self.change}  built {built}"
 
 
-def contractions(graph: Graph) -> list:
-    """The linear uses whose weight has more fan-in than fan-out on some axis (readouts, tied heads, a shared K / V
-    projection into fixed kv heads, LoRA's A, routers). Only they can act faster on a coherent (W^T-built) change than on
-    an independent one: the coherent gain fan_in - fan_out/2 exceeds the CLT gain fan_in/2 exactly where fan_in >
-    fan_out (`Linear.propagation_fans`: a broadcast stack's is the stacked matrix's)."""
+def contractions(graph: Graph, assumptions=None) -> list:
+    """Linear uses whose delta rule can act faster on a fully built change than on an independent one."""
+    from .assumptions import Assumptions
     from .primitives import of
+    a = assumptions or Assumptions()
     out = []
     for op in graph.ops:
         if op.param is not None and op.param.is_matrix and of(op).applies_matrix:
-            fan_in, fan_out = of(op).propagation_fans(op)
-            if not fan_in.le(fan_out):
+            built, clt = of(op).propagation_gains(op, a, ONE)
+            if not built.le(clt):
                 out.append(op)
     return out
 
@@ -1520,13 +1519,13 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
                 and optimizer.manifold_for(p, geometry[name]) is None)
     matrices = [c for c in graph.ops if c.param is not None and c.param.trainable and c.param.is_matrix
                 and of(c).applies_matrix]
-    for use in contractions(graph):
+    for use in contractions(graph, d.assumptions):
         x = use.inputs[0]
         share = None if d.delta[x.name] is None else built_share(d.assumptions, use, d.delta[x.name])
         if share is None or d.scales[use.param.name].sigma is None:
             continue
-        fan_in, fan_out = of(use).propagation_fans(use)
-        if ((fan_in - fan_out) * Fraction(1, 2) + share).le(ONE):
+        built, clt = of(use).propagation_gains(use, d.assumptions, share)
+        if built.le(clt):
             continue
         reasons, reused, unsigned = set(), set(), set()
         for op in Graph.upstream_ops((x,)):
@@ -1602,7 +1601,7 @@ def built_parts(d) -> list[BuiltPart]:
     from . import rules, solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
-    uses = contractions(graph)
+    uses = contractions(graph, a)
     if not uses:
         return []
     ctx, fwd, change, streams = solve._sweep(graph, scales, a, factors)

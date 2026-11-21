@@ -10537,5 +10537,5 @@ max(1, Pk/N). This removes the excess expert-count factor on the sparse ray.
 ## 2026-11-21 — Flat routed updates and built changes read the same rows
 
 P310 DIFF 1 traced the router's excess expert-count factor to mismatched RMS readings. The flat update and the
-built change now read the same selected rows, with the built bound attained where fan-in dominates k. The
-built-limited router init scales as sqrt(k)/fan-in, removing the expert-count factor at fixed k.
+built change now read the same selected rows, with the built upper bound attained for W^T of a gradient on those rows
+when fan-in dominates k. The built-limited router init scales as sqrt(k)/fan-in, removing the expert-count factor at fixed k.

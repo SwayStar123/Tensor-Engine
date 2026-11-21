@@ -546,14 +546,20 @@ def _grouped_entries() -> dict:
 
 
 ATTAINS_ENTRIES.update(_grouped_entries())
+_BUILT = "upper_only: selected rows need not overlap the gradient that built the input change"
+ATTAINS_ENTRIES.update({("linear", "delta", "selected_rms", 0, role): _BUILT
+                        for role in ("dx0+factor+gain+sigma", "emit shared: dx0+factor+gain+sigma",
+                                     "emit prop: dx0+factor+gain+sigma")})
 # The selected-step factors appear in the same forward and delta roles as the routed position count.
-ATTAINS_ENTRIES.update({
+_SELECTED_STEP_ENTRIES = {
     (kind, direction, source, 0, role): attainment
     for kind, direction, count, i, role in ATTAINS_ENTRIES
     if count == "routed_effective_positions" and i == 0 and direction in ("forward", "delta")
     for source, attainment in (("sparse_rms", "exact"),
                                ("routed_position_mean", "exact: given routed position alignment"))
-})
+}
+assert _SELECTED_STEP_ENTRIES.keys().isdisjoint(ATTAINS_ENTRIES)
+ATTAINS_ENTRIES.update(_SELECTED_STEP_ENTRIES)
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

@@ -465,21 +465,30 @@ class ExposureUndetermined(Undetermined):
         return f"undetermined along {', '.join(sorted(self.axes))} ({self.known} off those axes)"
 
 
-def resolve_eps(eps: Mono | Envelope | Undetermined | None, ratios: Mapping[str, float], base_eps: float | None,
-                exposure_base_eps: float | None = None, *, render=None):
-    """Render eps numerically, or pass the known rule and selected base value to ``render``."""
-    if eps is None:
-        return None
+def eps_base(eps: Mono | Envelope | Undetermined | None, ratios: Mapping[str, float], base_eps: float | None,
+             exposure_base_eps: float | None = None, *, allow_undamped: bool = False) -> float | None:
+    """Select the base eps and refuse undetermined exposure without an explicit base."""
     if isinstance(eps, ExposureUndetermined):
         if not eps.at_base(ratios):
             if exposure_base_eps is None:
                 raise DerivationError(f"eps is undetermined: {eps.reason} Pass exposure_base_eps for this run.")
-            base_eps = exposure_base_eps
-        eps = eps.known
+            return exposure_base_eps
     elif isinstance(eps, Undetermined):
         raise DerivationError(f"eps is undetermined: {eps.reason}")
-    if base_eps is None:
-        raise ValueError(f"its rule scales eps ({eps}); pass base_eps")
+    if eps is not None and base_eps is None and not allow_undamped:
+        known = eps.known if isinstance(eps, ExposureUndetermined) else eps
+        raise ValueError(f"its rule scales eps ({known}); pass base_eps")
+    return base_eps
+
+
+def resolve_eps(eps: Mono | Envelope | Undetermined | None, ratios: Mapping[str, float], base_eps: float | None,
+                exposure_base_eps: float | None = None, *, render=None, allow_undamped: bool = False):
+    """Render the eps rule at its selected base, optionally allowing undamped execution."""
+    base_eps = eps_base(eps, ratios, base_eps, exposure_base_eps, allow_undamped=allow_undamped)
+    if eps is None or base_eps is None:
+        return None
+    if isinstance(eps, ExposureUndetermined):
+        eps = eps.known
     return base_eps * eps.value(ratios) if render is None else render(eps, base_eps)
 
 

@@ -154,10 +154,8 @@ def two_branch_moe():
 
 
 def test_a_sampled_rule_read_through_a_redundant_path_is_stated():
-    """mu[embed], mu[W_down1] and mu[W_down2] are sampled. With mu[embed] at its per-axis product, the optimizer's eps
-    reading for W_router2 moves when both mu[W_down1] and mu[W_down2] take their per-axis products (each
-    branch's update is redundant with the other's on the stream): W_router2's eps reads mu[W_down1], so its rule
-    states it."""
+    """At mu[embed]'s per-axis product, the optimizer's eps reading for W_router2 moves only when both down updates
+    take their per-axis products, so the eps rule states its dependence on the redundant mu[W_down1] path."""
     d = derive_for(two_branch_moe(), ADAM)
     assert all(d.coupled[f"mu[{name}]"].kind is Checked.SAMPLED for name in ("embed", "W_down1", "W_down2"))
 

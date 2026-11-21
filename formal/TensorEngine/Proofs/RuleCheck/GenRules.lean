@@ -203,7 +203,7 @@ def routedLinearRows (op : OpInfo) : Option Exp :=
 private def alignedRoutedShift (op : OpInfo) : RuleM (List Exp) := do
   let active ← oneTerm op.support.toList
   let rms := (routedLinearRows op).toList.map fun n => (n.sub active).smul (SPARSE_RMS.coef 0 "active")
-  let positions := [op.positions.getD Exp.one]
+  let positions := [(op.uses.orElse fun _ => op.positions).getD Exp.one]
   let counts ← claimTerms ROUTED_EFFECTIVE_POSITIONS
     [("positions", positions), ("top", op.support.toList), ("members", op.supportOver.toList)] false
   let mean ← claimTerms ROUTED_POSITION_MEAN [("hits", (Exp.maxList counts).toList), ("positions", positions)] false
@@ -216,9 +216,9 @@ private theorem eval_linearRoutedRows (env : Env) :
 
 private theorem eval_linearAlignedRoutedShift (env : Env) :
     eval env Gen.linearAlignedRoutedShift = alignedRoutedShift env.op := by
-  cases hr : routedLinearRows env.op <;> cases hp : env.op.positions <;>
-    simp [Gen.linearAlignedRoutedShift, Gen.linearRoutedPositions, Gen.linearDensePositions, eval, evalArgs, Env.attr,
-      Env.var, eval_linearRoutedRows, alignedRoutedShift, hr, hp, bind_assoc]
+  cases hr : routedLinearRows env.op <;> cases hp : env.op.uses <;> cases hq : env.op.positions <;>
+    simp [Gen.linearAlignedRoutedShift, Gen.linearHardHits, Gen.linearHardPositions, Gen.linearDensePositions, eval,
+      evalArgs, Env.attr, Env.var, eval_linearRoutedRows, alignedRoutedShift, Option.orElse, hr, hp, hq, bind_assoc]
 
 /-- Flat routed maps read the selected rows. Aligned routed maps also read the fraction of positions hitting a row. -/
 def selectedLinearGains (op : OpInfo) (how : String) (gains : RuleM (List Exp)) : RuleM (List Exp) :=
@@ -228,7 +228,7 @@ def selectedLinearGains (op : OpInfo) (how : String) (gains : RuleM (List Exp)) 
       let gs ← gains
       claimTerms SELECTED_RMS [("x", gs), ("total", [total]), ("active", op.support.toList)] false
     | none => gains
-  else if how = "aligned" ∧ op.linearAlignedStep ∧ op.supportOver.isSome ∧ op.support.isSome ∧
+  else if how = "aligned" ∧ op.gradientLinear ∧ op.supportOver.isSome ∧ op.support.isSome ∧
       (routedLinearRows op).isSome then do
     let gs ← gains
     let shift ← alignedRoutedShift op
@@ -254,7 +254,7 @@ private theorem selectedLinearGains_bind {α : Type} (op : OpInfo) (how : String
     selectedLinearGains op how (m >>= gains) = (m >>= fun a => selectedLinearGains op how (gains a)) := by
   by_cases hflat : how = "flat"
   · cases hr : op.routedOutputSize <;> simp [selectedLinearGains, hflat, hr, bind_assoc]
-  · by_cases ha : how = "aligned" ∧ op.linearAlignedStep ∧ op.supportOver.isSome ∧ op.support.isSome ∧
+  · by_cases ha : how = "aligned" ∧ op.gradientLinear ∧ op.supportOver.isSome ∧ op.support.isSome ∧
         (routedLinearRows op).isSome <;>
       simp [selectedLinearGains, hflat, ha, bind_assoc]
 
@@ -263,7 +263,7 @@ private theorem eval_selectedLinearGains (env : Env) (gain : Expr) :
       (.claim SELECTED_RMS
         (.cons "x" gain (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false)
       (.ite (.and (.strIn (.var .structure) ["aligned"])
-        (.and (.flag .linearAlignedStep)
+        (.and (.flag .gradientLinear)
           (.and (.and (.not (.absent (.var .supportOverSize))) (.not (.absent (.attr .support))))
             (.not (.absent Gen.linearRoutedRows)))))
         (.sum gain Gen.linearAlignedRoutedShift) gain)) = (do
@@ -284,7 +284,7 @@ private theorem eval_selectedLinearGains (env : Env) (gain : Expr) :
       cases hr : env.op.routedOutputSize <;> simp [selectedLinearGains, hr]
     · by_cases ha : how = "aligned"
       · subst how
-        cases hl : env.op.linearAlignedStep <;> simp [selectedLinearGains, *] <;>
+        cases hl : env.op.gradientLinear <;> simp [selectedLinearGains, *] <;>
           cases ho : env.op.supportOver <;> simp [*] <;>
           cases hs : env.op.support <;> simp [*] <;>
           cases hr : routedLinearRows env.op <;> simp [*]

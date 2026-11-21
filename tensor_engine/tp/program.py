@@ -359,12 +359,14 @@ class LimitModel:
     wider one to decide its later steps. ``self.graph`` is ``graph`` with one dim per index space
     (`spaces.split`): its ops, not the caller's, key the model's maps (tensor and parameter names are the caller's).
     ``buffers`` maps graph buffer names to fixed arrays or declared `BufferFamily` laws;
-    fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates."""
+    fixed arrays may only vary along fixed axes. Families share the features' ordered virtual coordinates.
+    ``exposure_base_eps`` supplies the base eps away from base exposure, as in finite optimizer groups."""
 
     VIRTUAL, SAMPLE = 64, 1024      # the defaults of ``virtual`` and ``sample``
 
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = BASE_EPS,
+                 exposure_base_eps: float | None = None,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = VIRTUAL, sample: int = SAMPLE,
                  seed: int = 0, dtype=torch.float64, fluctuations: bool = True, training: bool = True,
                  test_updates: bool = False, buffers: dict | None = None, window: Fraction = WINDOW):
@@ -404,13 +406,11 @@ class LimitModel:
                 self.hyper[name] = Hyper(None, None, None, to_scalar(r.multiplier, self.ratios), betas)
             else:
                 lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
-                eps = None
-                if base_eps is not None:
-                    try:
-                        eps = resolve_eps(r.eps, eps_ratios, base_eps,
-                                          render=lambda known, base: Scalar(base) * to_scalar(known, self.ratios))
-                    except DerivationError as error:
-                        raise LimitRefusal(f"{name}: {error}") from error
+                try:
+                    eps = resolve_eps(r.eps, eps_ratios, base_eps, exposure_base_eps, allow_undamped=True,
+                                      render=lambda known, base: Scalar(base) * to_scalar(known, self.ratios))
+                except DerivationError as error:
+                    raise LimitRefusal(f"{name}: {error}") from error
                 self.hyper[name] = Hyper(transform_of(optimizer, p, geometry[name], momentum), lr, eps,
                                          to_scalar(r.multiplier, self.ratios), betas)
             self.init[name] = None if r.init_std is None else to_scalar(r.init_std, self.ratios) * self.hyper[name].mult
