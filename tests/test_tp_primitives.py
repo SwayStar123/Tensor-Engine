@@ -1230,9 +1230,9 @@ def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_head
     cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(64,), virtual=8,
                           base_depth={"stream": 2}, limit_seeds=3, finite_seeds=4, gradients=True, lr=0.05)
     errors = cmp.errors(64, {"grad W_k", "grad W_v"})
-    assert {(0, ("grad W_k", 0)), (0, ("grad W_k", 1)), (0, ("grad W_v", 1))} <= {key for key, _, _ in errors}
+    assert {key for key, _, _ in errors} == {(0, ("grad W_k", 0)), (0, ("grad W_k", 1)), (0, ("grad W_v", 1))}
     assert all(abs(err) <= tol + 0.15 for _, err, tol in errors), errors
-    assert {(0, (f"grad W_{kv}", block)) for kv in "kv" for block in (0, 1)} <= set(cmp.rows)
+    assert not cmp.rows[(0, ("grad W_v", 0))]["ok"][64]      # compared, but the limit's seeds disagree
     assert not any(r.startswith("q_norm@") for r in cmp.refusals), cmp.refusals
 
 

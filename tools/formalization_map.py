@@ -502,8 +502,10 @@ ASSUMPTION_DISPOSITIONS = {
     "depth-free stream makeup": "unproved premise with a known counterexample class — the stream's makeup at the tuned "
                                 "factor is depth-free; no Gram statistic implies it, and solvable models (pre-norm "
                                 "stacks under Adam included) break it",
-    "built read coherence": "conditional modelling assumption — a zero-gated read's built part (the gate's grown part acting on its gradient) adds over depth as the trained reads do, at init too; backward alignment, not proved",
-    "random reader before a zero gate": "not derived, stated where it applies — a read past a random parameter into a zero gate keeps the CLT sqrt L at init; its common part may make it coherent, eps sized there then reading up to L^-1/2 low",
+    "built read coherence": "conditional modelling assumption — a zero-gated read's built part adds over depth as "
+                            "the trained reads do, at init too (backward alignment, not proved)",
+    "random reader before a zero gate": "not derived, stated where it applies — a read past a random parameter "
+                                        "keeps the CLT sqrt L at init; eps sized there may read up to L^-1/2 low",
     "depth stack early reads": "not derived, stated where it applies — a read whose scale the loss sees passes its 1/l "
                                "on: every gradient is read at the earliest entries' (exact at a linear consumer), the "
                                "early blocks' forward is not derived",
