@@ -115,7 +115,8 @@ theorem localization_mean_error (P : PLProgram S T L p) (hψ : Limits.PseudoLips
     change (x ^ (1 / (4 * ((d : ℝ) + 1)))) ^ (pψ + 1) ≤ _
     rw [← Real.rpow_mul_natCast hx0.le]
     apply Real.rpow_le_rpow_of_exponent_le hx
-    rw [div_mul_eq_mul_div, one_mul, div_le_iff₀ (by positivity), Nat.cast_add, Nat.cast_one]
+    rw [div_mul_eq_mul_div, one_mul, div_le_iff₀ (by positivity : (0 : ℝ) < 4 * ((d : ℝ) + 1)),
+      Nat.cast_add, Nat.cast_one]
     linarith only [hp]
   have hclip : B ^ (pψ + 1) * μ.real Gᶜ ≤ D * x ^ (-(s : ℝ)) := by
     calc
@@ -156,14 +157,14 @@ theorem gaussian_seed_lipschitz_tail (n : C → ℕ) {F : (WIdx S n → ℝ) →
   have hμ : (law S n).map e = μ := map_law_toLp S
   -- In Euclidean coordinates the raw seed distance gives a global Lipschitz bound.
   have hG : LipschitzWith ⟨D, hD⟩ G := by
-    simpa only [Set.preimage_univ, lipschitzOnWith_univ] using
+    simpa only [G, e, Set.preimage_univ, lipschitzOnWith_univ] using
       (lipschitzOnWith_ofLp S (A := Set.univ) (f := F) hD (fun W _ W' _ => hF W W'))
   let m := ∫ x, G x ∂μ
   have hm : m = ∫ W, F W ∂law S n := by
     simp only [m, ← hμ, integral_map_equiv, G, Function.comp_apply, e.symm_apply_apply]
   -- The even power removes the absolute value in the Gaussian moment estimate.
   have hmoment : (∫ x, |G x - m| ^ (2 * k) ∂μ) ≤ ((k : ℝ) * D) ^ (2 * k) := by
-    simpa only [(even_two_mul k).pow_abs] using
+    simpa only [m, μ, (even_two_mul k).pow_abs, NNReal.coe_mk] using
       Poincare.integral_centered_pow_le_of_lipschitzWith hG k hk
   calc
     law S n {W | u ≤ |F W - ∫ W', F W' ∂law S n|} = μ {x | u ≤ |G x - m|} := by
@@ -214,6 +215,8 @@ theorem localized_centered_rate (P : PLProgram S T L p) (hψ : Limits.PseudoLips
       H * B ^ d / Real.sqrt N ≤ H * (N : ℝ) ^ (1 / 4 : ℝ) / Real.sqrt N :=
         div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hBpow hH) (Real.sqrt_nonneg _)
       _ = H * a := by
+        -- Combine the two width powers by subtracting their real exponents.
+        dsimp only [a]
         rw [Real.sqrt_eq_rpow, mul_div_assoc, ← Real.rpow_sub hN,
           show (1 / 4 : ℝ) - 1 / 2 = -(1 / 4) by norm_num]
   -- Averaging leaves a factor N^(-1/4) in the Lipschitz constant.
@@ -274,8 +277,11 @@ theorem balanced_centered_rate (P : PLProgram S T L p) (hψ : Limits.PseudoLipsc
     exact mul_le_mul_of_nonneg_right (le_add_of_nonneg_right (by positivity)) ha
   · have he : ε / 2 ≤ E * a := (le_of_not_gt h).trans (hmean n N hn)
     have hone : 1 ≤ (2 * E / ε) * a := by
-      rw [div_mul_eq_mul_div, le_div_iff₀ hε]
-      linarith
+      -- Clear the positive threshold and double the bound for half the threshold.
+      rw [div_mul_eq_mul_div, le_div_iff₀ hε, one_mul, mul_assoc]
+      calc
+        ε = 2 * (ε / 2) := by ring
+        _ ≤ 2 * (E * a) := mul_le_mul_of_nonneg_left he (by norm_num)
     refine (prob_le_one).trans (ENNReal.one_le_ofReal.mpr (hone.trans ?_))
     exact mul_le_mul_of_nonneg_right (le_add_of_nonneg_left (add_nonneg hD hK)) ha
 

@@ -151,10 +151,14 @@ theorem projected_clipped_vector_lipschitz (P : PLProgram S T L p) (hR : 1 ≤ R
     (spectralProjection_minimizes S n R (WithLp.toLp 2 Z)).1
   have hdist : Real.sqrt (∑ i, (w W i - w W' i) ^ 2) ≤ Real.sqrt (∑ i, (W i - W' i) ^ 2) := by
     have h := (spectralProjection_retraction S n R).1.dist_le_mul (WithLp.toLp 2 W) (WithLp.toLp 2 W')
-    simpa only [EuclideanSpace.dist_eq, Real.dist_eq, sq_abs, PiLp.toLp_apply, NNReal.coe_one, one_mul] using h
+    -- Express the projected and original distances in raw weight coordinates.
+    simpa only [w, projectedWeights, EuclideanSpace.dist_eq, Real.dist_eq, sq_abs,
+      PiLp.toLp_apply, NNReal.coe_one, one_mul] using h
   let ℓ := L * (1 + 2 * B) ^ p
   calc
-    _ = ‖outVec S' n (w W) k - outVec S' n (w W') k‖ := by rw [heq (w W), heq (w W')]
+    _ = ‖outVec S' n (w W) k - outVec S' n (w W') k‖ := by
+      -- Drop moments at the same projected seeds in both executions.
+      simp only [heq, w]
     _ ≤ lipD R D (max ℓ (Real.sqrt R * ℓ)) K k * Real.sqrt (∑ i, (w W i - w W' i) ^ 2) :=
       outVec_sub_norm_le S' (P.dropMoments.clipped hB0) hb hn hK (hmem W) (hmem W') k.isLt
     _ ≤ _ := mul_le_mul (clipped_lipD_le (p := p) hD hK hL hR hB k.isLt.le) hdist
@@ -185,7 +189,9 @@ theorem localizedAverage_lipschitz (P : PLProgram S T L p) (hψ : Limits.PseudoL
       A * ∑ j, ‖col j‖ / Real.sqrt (n c) := by
     have h := abs_rowMap_avg_sub_le (f := fun (_ : Fin T → ℝ) u => clipTest B ψ u)
       (hn.pos c) hA hf 0 0 (rows W) (rows W')
-    simpa only [Pi.zero_apply, sub_self, abs_zero, Finset.sum_const_zero, zero_add] using h
+    -- Expand the two empirical averages and identify each column with its row differences.
+    simpa only [localizedAverage, executedAverage, empiricalAverage, col, rows, Pi.zero_apply,
+      sub_self, abs_zero, Finset.sum_const_zero, zero_add] using h
   -- Each column reads a single output class, and balance gives √N ≤ √(n c).
   have hN : 0 < Real.sqrt (N : ℝ) := Real.sqrt_pos.2 (zero_lt_one.trans_le hn.one_le)
   have hd : 0 ≤ d := Real.sqrt_nonneg _
