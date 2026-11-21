@@ -161,9 +161,14 @@ theorem project_executedRows (k n : ℕ) (x : Input (M + v + 1) d n) :
     change G v i j = IV.xiOf (M := M) (d := v) (IV.restr x.1) i j
     have ht : P.encoded.tr j = false := if_pos hj
     have hm : P.encoded.mat j = (Fin.natAdd M j).castSucc := dif_pos hj
+    -- The index constructed by evalCol has the same value as j.
+    have hindex : j = (⟨(j : ℕ), hj⟩ : Fin v) := Fin.ext rfl
     calc
-      G v i j = Ops.linear (1 / Real.sqrt n) (blk x.1 (Fin.natAdd M j).castSucc) (fun _ => 1) i := by
-        simpa only [ht, hm, Bool.false_eq_true, if_false] using (evalCol (b := v) hj i (fun _ => 1) hx)
+      G v i j = G v i ⟨(j : ℕ), hj⟩ := congrArg (G v i) hindex
+      -- The prefix orientation selects the forward product on this block.
+      _ = Ops.linear (1 / Real.sqrt n) (blk x.1 (Fin.natAdd M j).castSucc) (fun _ => 1) i := by
+        simpa only [ht, hm, Bool.false_eq_true, if_false] using
+          (evalCol (a := (j : ℕ)) (b := v) hj i (fun _ => 1) hx)
       _ = IV.xiOf (M := M) (d := v) (IV.restr x.1) i j := rfl
   | succ k ih =>
     let R := P.executedRows (decodeVectorInput 1 x) k
