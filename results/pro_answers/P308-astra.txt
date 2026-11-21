@@ -1,0 +1,312 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** The replacement for `FLAT_GRADIENT_SPECTRUM` should be a certificate for the **statistic the consumer uses**, at a specified block, shape, and step. Three consequences matter immediately.
+
+- **Proved.** At attained positive rank \(r\), the reference Gram scale \(\tau=\|G\|_F^2/r\) is exact. A Shampoo damping rule \(\varepsilon=c\tau\) therefore preserves a specified ratio to the positive-spectrum mean. Its ratio to the median, the top, or every positive mode is a different claim.
+- **Proved.** At the first step, ordinary undamped Shampoo has entry RMS \(\sqrt{r/(b_{\rm in}b_{\rm out})}\) for **every** positive spectrum. Shampoo2 at the same step reads an inverse spectral moment. Under the real independent-Gaussian benchmark, its expected squared undamped RMS can be infinite at the rank boundary. These two consumers should not inherit the same premise.
+- **Proved.** Both fan/token ratios enter the white benchmark. For the zoo, a fully specified initialization, graph, loss, and data generator identify an exact first-step integral. Counts, entry exponents, and the two unigram laws alone do not identify its value. In particular, there is no architecture-independent \(n/T\) at which trace agreement certifies the median or uniform damping.
+
+## 1. Finite law on the attained spectrum
+
+**Proved — deterministic theorem.** Write \(p=b_{\rm in}\), \(q=b_{\rm out}\), \(X\in\mathbb R^{T\times p}\), \(D\in\mathbb R^{T\times q}\), and \(G=aD^\top X\), with \(a\ne0\). Include the loss reduction and stored-weight multiplier exactly once, in \(a\) or in the factors. Define
+\[
+ A=XX^\top/p,\qquad B=DD^\top/q,\qquad
+ C=A^{1/2}BA^{1/2},\qquad H=a^2pq .
+\]
+The ordered positive eigenvalues of either Gram of \(G\) are \(H\lambda_i^+(C)\), with multiplicity. Their number and sum are
+\[
+ r=\operatorname{rank}X-\dim(\operatorname{im}X\cap\ker D^\top),
+ \qquad \sum_{i=1}^r\lambda_i(GG^\top)=H\,\operatorname{tr}(AB).
+\]
+Here \(\operatorname{im}X\) is in token space. This uses the given token-core reduction. The rank formula is rank-nullity on that image. Thus \(\min(T,p,q)\) is a cap until attainment has a proof or a stated hypothesis. A zero gradient has a trace and no positive-spectrum mean or median.
+
+**Proved — sufficient and minimal law.** Given conditioning information \(z\), let \(P_z(dA,dB)\) be the joint law of the two normalized token Grams. For any Borel statistic \(f\), including rank-dependent selection, its conditional law is
+\[
+ \Pr(f\in E\mid z)=
+ \int {\bf1}\!\left\{f\!\left(H\,\lambda^+(A^{1/2}BA^{1/2})\right)\in E\right\}
+ \,P_z(dA,dB).                                                    \tag{1}
+\]
+The common token-coordinate frame can be quotiented out. In separate eigenframes the inputs are the two eigenvalue lists and their **relative** orthogonal frame, modulo the stabilizers of repeated eigenvalues. Haar relative orientation is an additional hypothesis. The minimal input for every spectral question is the pushforward to the ordered positive list, including its length. For one consumer only its own pushforward is necessary.
+
+**Proved — conditional Gaussian extension.** Suppose, conditional on \(z\), the columns on the two sides are independent centered Gaussians with respective token covariances \(K_X,K_D\), i.i.d. within each side. Let \(h_1,\ldots,h_k>0\) be the positive singular values of \(K_D^{1/2}K_X^{1/2}\), and let \(J=\operatorname{diag}(h_i)\). Then
+\[
+ G\ \overset d=\ a Z_q^\top JZ_p,\qquad
+ Z_q\in\mathbb R^{k\times q},\ Z_p\in\mathbb R^{k\times p}
+\]
+with independent standard real Gaussian entries. This follows by taking the SVD of the covariance product and rotating the two Gaussian matrices separately. Almost surely \(r=\min(k,p,q)\): a minor of that size is a nonzero polynomial, as witnessed by coordinate matrices on the positive diagonal. Integrating the two standard Gaussian densities gives an exact finite-dimensional law for arbitrary aspect, singular kernels, and random \(z\).
+
+**Proved — quantitative effect of anisotropy.** In this extension put \(s_2=\sum h_i^2\), \(s_4=\sum h_i^4\), and \(S=\|G\|_F^2\). For \(s_2>0\),
+\[
+ {\mathbb E}S=a^2pq\,s_2,\qquad
+ \frac{\operatorname{Var}S}{({\mathbb E}S)^2}
+ =\frac{2}{pq}\left(1+(p+q+1)\frac{s_4}{s_2^2}\right).          \tag{2}
+\]
+Indeed, condition on \(M=JZ_pZ_p^\top J\). The conditional mean of \(S/a^2\) is \(q\operatorname{tr}M\) and its conditional variance is \(2q\operatorname{tr}M^2\). Gaussian contraction gives \(\operatorname{Var}(\operatorname{tr}M)=2p s_4\) and \({\mathbb E}\operatorname{tr}M^2=p(p+1)s_4+p s_2^2\). This also proves a two-sided trace/rank interval by Chebyshev, with the exact relative variance in (2). The concentration depends on the participation of the **kernel product**.
+
+**Proved — centring and shared directions.** If the actual contraction inserts a token projector \(P\), use \(D^\top P X=(PD)^\top(PX)\). A common projection of rank \(t\) replaces \(T\) by \(t\) in the white law. Subtracting one global token mean gives \(t=T-1\). Subtracting separate sequence means gives a different projector. Centering over features in a normalization layer and drawing centered weights do not insert either projector. For kernels \(I+\theta uu^\top\) and \(I+\phi vv^\top\), with unit \(u,v\) and nonnegative spike strengths, the trace of their product is \(T+\theta+\phi+\theta\phi|\langle u,v\rangle|^2\). Shared directions can survive arbitrarily large fans. Nonzero conditional means give noncentral terms, and sharing randomness between \(X,D\) changes their coupling. Equation (1) covers both.
+
+### The white benchmark, including the rank boundary
+
+**Proved — exact finite real law.** Take standard independent \(X,D\), absorbing scalar variances in \(a\). Sort the three integers \(T,p,q\) as \(r\le u\le v\). Put \(\tau_0=a^2uv=a^2Tpq/r\). If \(W_d(m)=ZZ^\top/m\) for a standard real \(d\times m\) Gaussian \(Z\), then
+\[
+ \frac{\lambda^+(GG^\top)}{\tau_0}
+ \ \overset d=\ \lambda\!\left(W_r(u)^{1/2}W_r(v)W_r(u)^{1/2}\right),                 \tag{3}
+\]
+with independent Wisharts. When \(T\) is smallest this is the token product. When \(p\) is smallest, take the thin QR of \(X\). Conditional on its orthogonal factor \(Q\), \(D^\top Q\) is a standard \(q\times p\) Gaussian, independent of \(X\). The squared triangular factor has the singular spectrum of an independent \(p\)-dimensional Wishart with \(T\) degrees of freedom. Orthogonal invariance gives (3). Transposition handles smallest \(q\). In particular (3) has no artificial zero atom to discard when a fan passes through \(T\).
+
+**Proved — finite two-sided bounds.** Write \(Y_i=\lambda_i/\tau_0\) in descending order and \(\bar Y=r^{-1}\sum Y_i\). Then
+\[
+ {\mathbb E}\bar Y=1,\qquad
+ V=\operatorname{Var}\bar Y=\frac{2(r+u+v+1)}{ruv},\qquad
+ \Pr(|\bar Y-1|>\sqrt{V/\delta})\le\delta .                      \tag{4}
+\]
+For \(t>0\) set
+\[
+ L_j(t)=\prod_{m\in\{u,v\}}\left(1-\frac{\sqrt j+t}{\sqrt m}\right)_+^2,\qquad
+ U_j(t)=\prod_{m\in\{u,v\}}\left(1+\frac{\sqrt j+t}{\sqrt m}\right)^2 ,
+\]
+where the products include both factors even when \(u=v\). For each \(1\le j\le r\),
+\[
+ \Pr\{L_j(t)\le Y_j\le U_{r-j+1}(t)\}\ \ge\ 1-4e^{-t^2/2}.       \tag{5}
+\]
+Also \(Y_1\ge\bar Y\), and \(Y_j\le r\bar Y/j\). For an even-rank interpolated median use the two central indices, or bound it below by the lower central value and above by the upper one.
+
+**Proved — proof of (5).** A fixed \(d\)-dimensional principal compression of the matrix in (3) has the same law as the \(d\)-dimensional product with the original \(u,v\). Conditional on the first Wishart, the compressed second sample has population covariance equal to the compression of the first Wishart, itself \(W_d(u)\). Interlacing bounds \(Y_j\) below by the least eigenvalue of a \(j\)-compression and above by the greatest eigenvalue of an \((r-j+1)\)-compression. Bound each by the product of the corresponding extreme eigenvalues of its two factors. The two real Gaussian extreme-singular-value inequalities and a union bound give (5). All constants in (4)–(5) are dimension independent. In particular the median lower bound can stay positive at a square boundary where the all-mode lower bound is zero. For small dimensions or demanding probabilities, the strictly positive finite lower quantile of (3) gives the sharper answer. [Davidson and Szarek, Theorem II.13](https://www.math.uwaterloo.ca/~krdavids/Preprints/DavSzHB.pdf)
+
+**Proved — fixed \(T\).** If both fans tend to infinity with fixed \(T\), independent white normalized token Grams tend to the identity. Every positive eigenvalue divided by \(a^2pq\) tends to one. Equation (5) gives simultaneous extreme bounds with relative errors of order \((\sqrt T+\sqrt{\log(1/\delta)})(p^{-1/2}+q^{-1/2})\) when both errors are small. For fixed anisotropic kernels the limits are instead the \(h_i^2\). More generally, operator-norm convergence of the normalized token Grams gives convergence of the ordered eigenvalues of their symmetric product by continuity of the PSD square root and Weyl's inequality. A positive limiting lower bound, or a stable support, is needed for a relative statement in the tail. Finite-width positive eigenvalues can converge to zero. No flatness follows from taking \(T\) fixed alone.
+
+**Proved — proportional limit.** If \(r,u,v\to\infty\), \(r/u\to y\), \(r/v\to z\), with \(0<y,z\le1\), the empirical law in (3) tends to the product Marchenko–Pastur law. Write \(m(\zeta)=\int(\zeta-x)^{-1}dF(x)\) and \(w=\zeta m-1\). Then
+\[
+ \zeta=\frac{(1+w)(1+yw)(1+zw)}{w},\qquad w\longrightarrow0
+ \quad(\zeta\longrightarrow\infty).                              \tag{6}
+\]
+The two sample covariance factors have \(S\)-transforms \(1/(1+yw)\) and \(1/(1+zw)\). Multiplication and inversion give (6). The upper edge is the minimum of its right-hand side over \(w>0\). The top tends to that edge in the white model: condition on the first Wishart, use its edge convergence and the sample covariance no-outlier theorem for the second factor. The positive empirical median tends to the unique median of \(F\). For \(y=z=1\) the lower edge is zero and the top edge is \(27/4\), although (4) still gives mean one. These are asymptotic results, without a finite-size error rate from (6). [Product singular-value law](https://arxiv.org/abs/1103.3964) · [Bai and Silverstein, no eigenvalues outside the limiting support](https://jack.math.ncsu.edu/supportc.pdf)
+
+## 2. Predictions for the width windows
+
+**Numerical — no-fit white benchmark.** For the square `W_up1` fan schedule \(p=q=n\), on the \(n\ge T\) side put \(y=z=T/n\) in (6). The table uses units of \(\tau_0\). The slope columns assume \(a^2n^2\) is constant across the window, the white analogue of holding the Frobenius scale fixed at fixed \(T\). A different declared normalization adds its log slope.
+
+| \(n/T\) | Lower edge | Positive median | Upper edge | Median slope to next doubling | Top slope to next doubling |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0 | 0.3189 | 6.7500 | | |
+| 2 | 0.0284 | 0.6208 | 4.4091 | +0.368 | −0.509 |
+| 4 | 0.1362 | 0.8010 | 3.0982 | +0.165 | −0.409 |
+| 8 | 0.2870 | 0.8982 | 2.3341 | +0.079 | −0.319 |
+| 16 | 0.4404 | 0.9485 | 1.8712 | +0.038 | −0.243 |
+| 32 | 0.5751 | 0.9741 | 1.5809 | | |
+
+**Numerical — calculation and comparison.** The edge roots for equal aspect \(c\) are \(w_\pm=(-1\pm\sqrt{1+8/c})/4\). For a point inside the support, take the cubic root with negative imaginary part. The upper-tail probability is
+\[
+ \pi^{-1}\Im\{2w+(2-2/c)\log(1+cw)-\log w\},
+\]
+using branches continued from the upper edge. This follows by integrating \(m\,d\zeta=(1+w)d\log\zeta\). Bisection at tail probability \(1/2\) gives the table. The five-width top OLS slope is **−0.369**, the mean-scale slope is **0**, and the median rises. The refereed zoo values are **−0.08**, **+0.001**, and local median slopes **+0.53, +0.21, +0.16, +0.06**. The independent benchmark predicts the direction of the median drift and predicts substantially more motion in the top. Applying its proportional limit at \(T=64\) is **heuristic**. Those numbers are neither finite-\(64\) confidence endpoints nor derived zoo constants. The measured controls and the separate 24-seed windows are in `origin/cl-rank-crossover:docs/findings_log.md:16–26`.
+
+**Proved — finite predictions for the actual estimands under a declared law.** For a scale \(F>0\) with integrable log, the expected per-seed OLS slope is exactly
+\[
+ \sum_i b_i\left[\log\tau_{0,i}+
+     \int\log F(Y)\,dP_{r_i,u_i,v_i}(Y)\right],\qquad
+ b_i=\frac{\log n_i-\overline{\log n}}{\sum_j(\log n_j-\overline{\log n})^2},        \tag{7}
+\]
+when \(F\) is degree one in the eigenvalues and \(P\) is (3). Use \(F=\bar Y\), the specified central-order convention, or \(Y_1\). For an adjacent doubling this is the difference of two expected logs divided by \(\log2\). Equation (7) is an exact Gaussian integral at the requested integer widths, including near the crossing. For a finite prediction interval use the quantiles of \(F\) from (3), splitting a declared failure budget across widths. If the simultaneous intervals in physical units are \([\ell_i,h_i]\), the slope interval has lower endpoint \(\sum_{b_i>0}b_i\log\ell_i+\sum_{b_i<0}b_i\log h_i\); exchange endpoints for the upper bound. This construction allows any cross-width coupling. The exact quantile of the paired slope uses the declared coupling itself.
+
+**Proved — tight finite control on the expected trace slope.** There is a simple analytic check on (7). Put \(d(k)=-\log(1-2/k)\) for \(k>2\). Then
+\[
+ -\min\{d(ru)+d(v),\,d(rv)+d(u)\}\le {\mathbb E}\log\bar Y\le0.                     \tag{8}
+\]
+Condition on the first Wishart. The trace divided by its conditional mean is a convex combination of independent \(\chi^2_v/v\) variables. Concavity of log gives a lower bound by \({\mathbb E}\log(\chi^2_v/v)\); the first trace contributes \({\mathbb E}\log(\chi^2_{ru}/(ru))\). For \(U=\chi^2_k/k\), \({\mathbb E}\log U\ge-\log{\mathbb E}U^{-1}=-d(k)\). Interchange \(u,v\) for the other bound. Under the normalization in the table, outward-rounded intervals for the **expected per-seed log slope** are:
+
+| Fixed \(T\) | Widths | Finite white trace-slope interval |
+|---:|---|---:|
+| 64 | 128, 256, 512, 1024, 2048 | \([-0.00058,\ 0.00577]\) |
+| 64 | 128, 256, 512 | \([-0.00288,\ 0.01154]\) |
+| 512 | 32, 64, 128 | \([-1.00292,\ -0.99576]\) |
+
+**Proved.** Below the crossing the extra \(-1\) is from \(\tau_0=a^2Tn\) with \(a^2n^2\) constant. The slope of the log of the *expected* trace/rank is exactly \(0\) or \(-1\) in the respective windows. Equation (8) bounds the Jensen correction for the probe's order of operations. It does not put a 12- or 24-seed sample mean inside those narrow intervals.
+
+**Proved — example of a genuinely finite probability bound.** For one white realization at each of the five \(T=64\) widths, with arbitrary coupling across widths, a simultaneous 95% enclosure for the top OLS slope is \([-1.175,0.607]\). Allocate \(0.005\) per width to (4), and \(0.005\) per width to the Gaussian bounds with \(t=\sqrt{2\log(4/0.005)}\). Use \(\bar Y\le Y_1\le U_{64}(t)\). The same allocation covers a lower bound \(L_{33}(t)\) for the even-rank median and an upper bound \(2\bar Y\): there are two upper singular-value tails for the full factors and two lower tails for the compression. This simple bound is conservative. It illustrates why the much sharper-looking limiting edge slope is unsuitable as a finite rejection threshold. Equation (3) supplies the sharper finite test without fitting a correction.
+
+### What the zoo declarations identify
+
+**Proved — exact zoo integral.** For the fully specified first-step `GraphModel`, condition on initial weights \(\theta\), all input IDs \(x\), and any other randomness in the forward pass. Write \(z_s\) for the logits at loss position \(s\), \(p_s=\operatorname{softmax}(z_s)\), and \(J_s\) for the Jacobian of \(z_s\) with respect to the **stored block**, vectorized. The mean cross-entropy in `tensor_engine/torch_model.py:614–618` gives
+\[
+ g(y)=\operatorname{vec}G(y)=\frac1T\sum_s J_s^\top(p_s-e_{y_s}).
+\]
+Under i.i.d. input IDs with law \(\pi_X\) and independent i.i.d. targets with law \(\pi_Y\), the exact replacement for \(P\) in (7), or for an event in (1), is
+\[
+ \int dP_{\rm init}(\theta)
+ \sum_x\prod_s\pi_X(x_s)
+ \sum_y\prod_s\pi_Y(y_s)\,
+ {\bf1}\{f(\lambda^+(G(y)G(y)^\top))\in E\}.                    \tag{9}
+\]
+Use the log statistic in place of the indicator for its expectation. Tied uses sum into the same Jacobian. This is a discrete sum and quadrature over the declared initialization law. It retains the attention context, repeated IDs, activation gates, and dependence of adjoints on activations. `W_up1` is downstream of a normalized residual stream and immediately upstream of GELU in `tensor_engine/model_zoo/models.py:53–72`. Random targets do not make its two token Grams independent Wisharts.
+
+**Proved — a cheaper exact trace computation.** Given \((\theta,x)\), let \(\bar g=T^{-1}\sum_sJ_s^\top(p_s-\pi_Y)\) and \(V_Y=\operatorname{diag}\pi_Y-\pi_Y\pi_Y^\top\). Then
+\[
+ {\mathbb E}_y\|G\|_F^2=\|\bar g\|^2+
+             T^{-2}\sum_s\operatorname{tr}(J_s^\top V_YJ_s).
+\]
+Independent centered target innovations kill the cross terms. The first term can be coherent even for uniform independent targets and nonuniform conditional logits. Divide by a deterministic attained rank when justified. With random rank, take the expectation of the ratio with its declared zero-rank convention. This identity can certify a mean-energy row even when evaluating the median law is impractical.
+
+**Proved — identifiability boundary.** Equation (9) identifies the law in principle when the initialization distribution and base gains, graph semantics, loss, position grouping, shape, and data law are all fixed. `GraphModel` has an explicit default Gaussian initializer and accepts other initialization laws and base scales (`tensor_engine/torch_model.py:115–129,145`). The branch probe specifies its shape, seeds, random ID generation, and backward pass at `tests/test_preconditioner_rank.py:245–254`. In contrast, `DataLaw` at `tensor_engine/assumptions.py:1848–1862` declares the input and target probability vectors. It supplies neither \(P_z(dA,dB)\) nor a theorem reducing (9) to a white or separable Gaussian law. The weakest extension for an individual spectral row is the law or a proved bound on its functional of the joint core. Equation (9) is one way to derive that extension with no extra independence premise. I did not evaluate the high-dimensional zoo integral. The numerical benchmark above is for the explicitly different white law.
+
+**Proved — matching-declaration counterexample.** Even *both marginal Gram laws*, attained rank, and exact trace can agree. In token dimension three use \(A=\operatorname{diag}(1,2,3)\). Take \(B\) to be the same diagonal with coordinates \(1,2\) interchanged in model I, or \(2,3\) interchanged in model II. Conjugate both matrices by the same Haar orthogonal matrix in each model. Both marginal laws agree across models, both mean kernels are \(2I\), both ranks are three, and both product traces are 13. The positive lists are \((9,2,2)\) and \((6,6,1)\). Their medians and tops differ. These are realizable Grams, can be padded to arbitrary larger fans, and can accompany the same declared IID token and target marginals. This counterexample concerns declarations that omit the joint feature/adjoint law. A fixed complete generative program already fixes that coupling.
+
+**Proved — comparing samples.** In `origin/cl-rank-crossover:tests/test_preconditioner_rank.py:257–279`, Shampoo sorts the eigenvalues of \(L/(1-\beta_2)\), takes the first `matrix_rank(G)`, and averages. Its OLS is on logs **within seed**, followed by aggregation across seeds. For a median comparison, specify lower central, upper central, or their average before prediction. Select the spectrum within each realization before aggregating. The Llama referee used \(\lambda>\lambda_1\,10^{-12}\) and descending index `len(lam)//2` in `C:/blind/p157-referee-llama-precond/probe_init.py:60–70`. A singular-value cutoff \(s>s_{\rm cut}\) corresponds to a Gram cutoff \(\lambda>s_{\rm cut}^2\). These conventions can select different ranks. For a certified numerical comparison report the cutoff, the two central indices, excluded trace, and an error bound or gap around the cutoff; unresolved modes give a rank interval. Random eigenvalues within a seed are dependent. Binomial order-statistic confidence intervals apply to independent **seed statistics**, not the individual modes of one Gram.
+
+## 3. The certificates and their crossovers
+
+**Proved — exact decision rule.** Specify the positive reference scale \(s(n)\), consumer functional \(F\), allowed interval \([l,u]\), regime, and failure probability \(\delta\). The sharp distributional certificate at a shape is
+\[
+ \Pr\{r\text{ meets its contract},\quad l\,s(n)\le F\le u\,s(n)\}\ge1-\delta.         \tag{10}
+\]
+Use the joint event for a simultaneous claim. A deterministic bound is \(\delta=0\). Choices of \(F\) include the mean, a stated positive quantile, the top, the minimum positive eigenvalue, and the actual mapped moment below. For “all modes at the mean scale,” the exact deterministic test is
+\[
+             \lambda_r\ge l\tau,\qquad \lambda_1\le u\tau .                          \tag{11}
+\]
+For a bulk statement, count modes in the band or test the requested order statistic. A median in the band proves a median claim only. For exponent transfer of a known nonflat reference profile, compare the specified ordered modes or positive quantiles **to their own reference values** after scale transfer. A width-independent anisotropic profile can pass that test and fail (11). Uniform fixed-factor bounds prove a scale exponent; a prescribed tolerance on a *local slope* requires the two-width or multi-width log interval in (7).
+
+**Proved — deterministic certificate from declared kernel bounds.** If
+\[
+ l_XK_X\preceq A\preceq u_XK_X,\qquad l_DK_D\preceq B\preceq u_DK_D
+\]
+with positive lower factors, every ordered token-product eigenvalue is bounded by \(l_Xl_D\) and \(u_Xu_D\) times its population counterpart. For fixed \(A\), congruence and min–max give monotonicity in \(B\). Exchange the factors using equality of the spectra of \(MM^\top,M^\top M\) to get monotonicity in \(A\). This proves the claim even without commutation. In the centered Gaussian extension there is a sharper implementation when \(p,q\ge k\): apply the singular-value bounds to the two Gaussian matrices on the \(k\) active directions of \(J\). With \(t=\sqrt{2\log(4/\delta)}\), all \(k\) eigenvalues divided by \(a^2pq\,h_i^2\) lie between
+\[
+ \prod_{m\in\{p,q\}}\left(1-\frac{\sqrt k+t}{\sqrt m}\right)_+^2
+ \quad\text{and}\quad
+ \prod_{m\in\{p,q\}}\left(1+\frac{\sqrt k+t}{\sqrt m}\right)^2                    \tag{12}
+\]
+with probability at least \(1-\delta\). Multiply the singular-value bounds on either side of \(J\), or use min–max twice. Thus large fans certify closeness to the *anisotropic* target as well.
+
+**Proved — defining an “above” crossing.** On a declared size ray, the first shape where (10) is certified is a pointwise crossing. To report “holds above \(n_*\),” require the probability bound at **every** subsequent size on the ray, or prove a monotone sufficient inequality such as (12). This is a pointwise-in-size guarantee. A single random draw coupled across an entire schedule needs a joint event or an allocated failure budget. The trace identity has no shape-flatness crossing. Its rank-reading denominator has the #379 count crossing. A trace *concentration* row can use (2) or (4). Median and top use separate crossings from (1), (3), or (5). All-mode bounds use both extremes. For equal white fans above \(T\), a sufficient finite \(1-\delta\) test for every eigenvalue in \([(1-\eta)\tau_0,(1+\eta)\tau_0]\) is
+\[
+ \frac{\sqrt T+\sqrt{2\log(4/\delta)}}{\sqrt n}
+ \le \min\{1-(1-\eta)^{1/4},(1+\eta)^{1/4}-1\}.
+\]
+This is a conservative finite result. The target here is the deterministic \(\tau_0\); for a realized \(\tau\) apply (11), or also enclose \(\tau/\tau_0\).
+
+**Numerical — size of the distinction.** For the equal-fan proportional-limit law and a stated **10% value tolerance** around its mean, the median reaches \(0.9\) at \(n/T\simeq8.15\). The lower edge reaches \(0.9\) at about \(749.6\); the top reaches \(1.1\) at about \(849.6\). These are roots of (6), not finite-\(T\) 95% guarantees. The rank crossing for these same fans is \(1\). With \(q=n/4,p=n\), the white inputs above the rank crossing are \(4T/n,T/n\). Substituting \(T/n\) twice would certify the wrong block.
+
+**Proved and numerical — Llama falsification test.** For \({\cal P}=(\sum\lambda)^2/\sum\lambda^2\),
+\[
+ \lambda_1/\tau\ \ge\ r/{\cal P},\qquad
+ r^{-1}\sum_i(\lambda_i/\tau-1)^2=r/{\cal P}-1 .
+\]
+The first inequality follows by bounding \(\sum\lambda_i^2\) by \(\lambda_1\sum\lambda_i\). At \(r=64\), \({\cal P}=23\) already forces the top to be at least \(2.78\) means; \({\cal P}=1.2\) forces at least \(53.3\). The refereed range and rank context are at `results/blind/P157_llama-precond_verdicts.md:30–44`. These are deterministic rejection tests applied to measured spectra. The example with padded anisotropic kernels proves that no universal increase in \(n/T\) repairs such a premise. Participation alone does not locate the median.
+
+### What each calculus consumer can claim
+
+**Proved — first-step functional.** Assume unblocked Shampoo, fresh bias-corrected Grams and momentum from the same \(G\), real arithmetic, nonnegative powers, and common additive damping \(\varepsilon\). Write \(e=e_L+e_R\). In a thin SVD the update singular values and entry RMS are
+\[
+ d_i=\frac{\sqrt{\lambda_i}}{(\lambda_i+\varepsilon)^e},\qquad
+ {\rm RMS}(Q)^2=\frac1{pq}\sum_{i=1}^r
+                       \frac{\lambda_i}{(\lambda_i+\varepsilon)^{2e}}.              \tag{13}
+\]
+For \(\varepsilon=0\) take inverses on the positive support. Orthogonality proves (13). For a claim on a particular entry or action on a particular feature, RMS alone does not supply the singular vectors or their alignment.
+
+| Consumer on master | **Proved** reading under the stated first-step hypotheses |
+|---|---|
+| `_singular`, `_spectral_entry`, `calculus.py:2342–2352` | \(\|G\|_F/\sqrt r\) is the RMS positive singular value. `_spectral_entry` converts a common mapped value to entry RMS. For an arbitrary profile use the RMS of the **mapped** singular values. |
+| `Kronecker._lam`, `2461–2470` | With block entry RMS \(g\), the scalar is exactly \(\tau=pqg^2/r\) in value units. The code computes its exponent. It represents a particular eigenvalue only with the corresponding mode certificate. Rank one gives equality. |
+| `Kronecker.eps`, `2407–2417,2484–2486` | The dimensional grade is Gram eigenvalue. A mean-reference \(\varepsilon=c\tau\) needs energy and attained rank. A bulk-reference or top-reference rule needs that functional. Controlling the damping of **every** positive mode needs the relevant extrema. |
+| `Kronecker.entry`, `2472–2482`, ordinary `SHAMPOO` at `3229` | At \(e=1/2,\varepsilon=0\), \(d_i=1\) exactly. Keep \(\sqrt{r/(pq)}\) using rank alone. With damping use \(\sum\lambda_i/(\lambda_i+\varepsilon)\). |
+| General powers, including `SHAMPOO2` at `3230` | With zero damping the dimensionless correction to the squared flat prediction is \(r^{-1}\sum(\lambda_i/\tau)^{1-2e}\). Certify that moment directly. For \(e=0\) trace suffices; for \(e=1\) the moment is inverse. |
+| Two-sided `Rotated`, `2616–2649,2661–2664,2714–2725` | In a **matched singular basis** the active raw denominators are \(\sqrt{\lambda_i}\). The reference \(\sqrt\tau\) is their RMS. An individual or median denominator needs the corresponding square-root certificate. Ideal undamped signs give entry RMS \(\sqrt{r/(pq)}\); ideal damped signs give squared norm \(\sum_i(\sqrt{\lambda_i}/(\sqrt{\lambda_i}+\varepsilon))^2\). |
+| Actual state and history, `2497–2523,2749–2765` | The first Shampoo state gives (13). Later left/right EMAs, cached inverse roots and momentum require their own joint information. For SOAP, separately chosen bases in a repeated singular subspace need not be matched. Keep `DEGENERATE_EIGENBASIS`, applicable roundoff conditions, and independent update premises. A certificate for raw singular values does not discharge the executed rotated-coordinate reading. |
+
+**Proved — sharp scalar damping feasibility.** To require \(d_-\le\varepsilon/\lambda_i\le d_+\) on a specified set of positive modes, the exact feasible interval is
+\[
+ [\,d_-\max_i\lambda_i,\ d_+\min_i\lambda_i\,].
+\]
+It exists iff the condition number on that set is at most \(d_+/d_-\), for \(d_->0\). For the raw matched SOAP denominators replace \(\lambda_i\) by \(\sqrt{\lambda_i}\). This is a useful refusal even with a completely identified spectrum: a single scalar can be incapable of meeting the requested tolerance. The best scalar representative in worst-case absolute log error is the geometric midpoint of the extremes.
+
+**Proved — surviving damped update guarantee.** For ordinary fresh Shampoo, put \(S=\sum\lambda_i>0\), \(\varepsilon=c\tau>0\). Then
+\[
+ \frac{S}{S/{\cal P}+\varepsilon}
+ \ \le\ \|Q\|_F^2=\sum_i\frac{\lambda_i}{\lambda_i+\varepsilon}
+ \ \le\ \frac{r}{1+c},\qquad \|Q\|_{\rm op}\le1.                 \tag{14}
+\]
+The lower bound is Cauchy–Schwarz with denominator \(\sum\lambda_i(\lambda_i+\varepsilon)\); the upper bound is Jensen. With only rank and trace the sharp infimum is \(S/(S+\varepsilon)\), approached as one mode takes all the mass. It follows also by replacing each denominator by \(S+\varepsilon\). Consequently bounded \(r\) and trace-sized damping preserve the aggregate width exponent of the fresh ordinary Shampoo RMS even for a collapsing median. Growing \(r\) needs more information for a matching lower bound of order \(r\). For a cached step a separate deterministic upper bound is \(\|P_L\widehat M P_R\|_{\rm op}\le\varepsilon^{-e}\|\widehat M\|_{\rm op}\). A positive lower bound for that step does not follow from the fresh spectrum.
+
+**Proved — two consumer-specific crossovers beyond flatness.** In the white proportional limit, with \(\varepsilon=c\tau_0>0\), the ordinary Shampoo squared norm divided by \(r\) tends to \(b=-w(-c)\), the unique \(0<b<1\) satisfying
+\[
+                  c b=(1-b)(1-yb)(1-zb).
+\]
+This is (6) evaluated on the negative real axis using the exact functional in (13). An RMS tolerance can be checked against \(b\) without an edge-flatness test. For real white **undamped Shampoo2**, even at finite size,
+\[
+ \mathbb E\!\left[\frac1r\sum_i\frac{\tau_0}{\lambda_i}\right]
+ =\frac{uv}{(u-r-1)(v-r-1)}\quad\text{if }u,v>r+1,              \tag{15}
+\]
+and the expectation diverges otherwise. For \(W_r(m)\) an inverse diagonal entry is \(m/\chi^2_{m-r+1}\), by projecting one Gaussian row off the span of the others in the Schur complement. Orthogonal invariance gives the inverse mean matrix, and independence and trace cyclicity multiply the factors. Conditioning on the other positive-definite factor proves divergence when one inverse mean diverges. A finite-realization quantile or a positive damping has its own finite law. This is a concrete reason to distinguish an expectation certificate from a high-probability one.
+
+## 4. Engine rule, golden rows, and release assignments
+
+**Proved — proposed rule specification.** Read the actual stored block and transform assignment, both fan sizes and their axis laws, uses and distinct-input/routing caps, the attained-rank contract, the gradient-energy law at the scale where \(\varepsilon\) is sized, loss reduction, and step or refresh regime. Read either a declared generative law, a joint token-core law, or proved deterministic enclosures. A cutoff is an input only to a *numerical-rank* report. A measured `SpectralProbe` is explicitly validation-only at `tensor_engine/assumptions.py:1901–1909`. It cannot supply a production coefficient, and its two marginal spectra would in general omit relative orientation anyway.
+
+**Proved — exact proposed `Stated` replacement.** I would remove the unconditional `flat_gradient_spectrum` entry at `tensor_engine/calculus.py:1565–1570` from the two `assumes` branches at `2424–2427,2639–2649`. Use one parameterized statement template attached to the dependent **row**:
+
+> **`gradient_gram_statistic`** — For stored block `{block}`, in `{step_regime}` at `{sizes_or_ray}`, the gradient has `{attained_rank_contract}` and its ordered positive Gram spectrum satisfies `{functional_and_selection} ∈ [lower, upper] × {reference_scale}` with joint probability at least `{1 − delta}` under `{declared_law_or_deterministic_bound}`.
+
+**Proved — routing of that statement.** Set `gradient_rank=True` for this spectral dependency, with the consumer-specific consequence. Reserve `counted_rank=True` for an actual rank premise. Discharge the statement when (10) is proved; report its law, interval, tolerance, probability, and finite/asymptotic status. An explicitly assumed bound can produce a row labeled **conditional**. Missing or failed bounds produce **undetermined** for the dependent claim. The trace identity, rank-one identity, and undamped \(e=1/2\) RMS need no new flatness `Stated`. Keep #379 rank and lag premises wherever applicable. Two-sided SOAP's separate `orthogonal_flat_spectrum` or basis/update hypotheses require their own proof or statement. Propagate dependencies through `solve.py:3110` for run-scale damping and `solve.py:3419–3427` for grown operators. A first-step certificate cannot silently become a training-wide premise.
+
+**Proved — what gets reported.** Return the statistic's units, rank/cap status, physical reference \(s(n)\), normalized interval or quantile, coefficient/exponent or envelope, and each certified crossing. A finite correction generally has no monomial representation; report it as a dimensionless function and give its window slopes. A trace-reference \(\varepsilon\) can be reported separately when a legacy row promising modewise damping is undetermined. If the caller requires the legacy guarantee, refuse that \(\varepsilon\) and its dependent attained-update claims. Keep independently supported init, multiplier, clock, and update rows. An unidentified rank, zero active spectrum, unsupported block execution, unresolved numerical rank, or uncovered EMA regime is a specific reason for refusal. None licenses using a fitted constant.
+
+**Proved — predicted branch golden, with the other #379 premises retained.** In `origin/cl-rank-crossover:tests/golden/derivation/rank_auto.txt:35–46,84–98`, the numbers below are the reference-scale columns. The LR and WD entries retain their original action and decay premises. Both clock columns and all multipliers are 1.
+
+| Case | Parameter | Init std | LR | Shampoo \(\varepsilon_{\rm trace}\) | WD |
+|---|---|---:|---:|---:|---:|
+| fixed \(R=256\) | `W_in` | 1 | \(n^{1/2}\) | \(n^{-1}\) | \(n^{-1/2}\) |
+| | `W` | \(n^{-1/2}\) | 1 | 1 | 1 |
+| | `head` | \(n^{-1}\) | \(n^{-1/2}\) | \(n\) | \(n^{1/2}\) |
+| \(R=8\) at base, growing with `seq` | `W_in` | 1 | \(n^{1/2}\) | \(n^{-1}\) | \(n^{-1/2}\) |
+| | `W` | \(n^{-1/2}\) | 1 | \(\max(\mathrm{seq}^{-1},n^{-1})\) | 1 |
+| | `head` | \(n^{-1}\) | \(n^{-1/2}\) | \(n\) | \(n^{1/2}\) |
+
+**Proved.** The first `W` still reads fixed limit rank, base 64, width limit `uses`, \(\mu=n^{-1}\), and the \(4\times\) step-one count crossing. The second reads \(\min(\mathrm{seq},n)\), base 8, limits `fan_in` along sequence and `uses` along width, with \(\mu=\min(\mathrm{seq}^{1/2}n^{-1},n^{-1/2})\) and the \(8\times\) sequence count crossing. `W_in` and `head` keep the displayed full readings. The printed `['rank reading', 'lag lift']` lists belong to the rank report. Neither those lists nor the golden supplies a finite spectral law. The additional row status is “trace identity conditional on energy and attainment,” “undamped fresh RMS from rank,” and “bulk/all-mode or later-state guarantee undetermined” unless separately certified. Unknown lag crossings stay unknown. For an otherwise identical ideal matched two-sided SOAP assignment, the raw RMS-singular reference has half the Shampoo trace-reference exponents; for the envelope that gives \(\max(\mathrm{seq}^{-1/2},n^{-1/2})\).
+
+**Proved — release predictions conditional on the recorded assignments.** The following are changes attributable specifically to P308. Rank-reading changes already attributed to #379 remain separate.
+
+| Inventory | Recorded assignment and P308 result |
+|---|---|
+| `P157-llama-engine.txt:5–19,22–36` | AdamW and the Moonlight arm. The latter lists 7 UnitRMS and 5 Adam assignments. No P308 coefficient or premise row. |
+| `P157-llama-precond-engine.txt:5–22` | Shampoo matrices are actual consumers. The Adafactor table and Adam gain rows keep their readings. In the stored gauge the Shampoo trace-reference epsilons are `tok` \(n^{-1}\), `wq,wk,wv,w1,w3` \(L^{-2}\), `wo,w2` \(1\), `out` \(n\). Block gains have Adam \(\varepsilon=L^{-1}n^{-1}\), final gain \(n^{-1}\). Matrix LRs are respectively \(n^{1/2}\) for `tok`, \(1\) for the five interior matrices, \(L^{-1}\) for `wo,w2`, and \(n^{-1/2}\) for `out`. The stored exit gauge matters when comparing Table 1 answers with the dump. |
+| `P157-gdn-engine.txt:5–70,70–132` | AdamW and Moonlight, with 37 UnitRMS and 23 Adam in the assignment list. No P308 rows. A conditional Shampoo reassignment must use the narrow `a_proj,b_proj` fans, the actual matrix view of each projected block, and the separate attention-block shapes. |
+| `P157-kda-engine.txt:5–73,73–138` | AdamW and Moonlight, with 34 UnitRMS and 29 Adam. No P308 rows. A conditional reassignment distinguishes `b_proj` with base 4 rows from `f_down,f_up` with a fixed dimension 64. A fixed dimension can remain the bottleneck along the entire width ray. |
+| `P156-engine-9ca8e43e5.txt:4–89,177–178` | DeepSeek-V4.1 lists 19 Balanced, 22 UnitRMS and 42 Adam assignments, plus the AdamW comparison. Balanced has its own rank reading. There is no Shampoo/SOAP spectrum-premise change. For a reassignment, `wkv` has a fixed 16-dimensional side at line 103, while routed expert matrices require their per-member uses and fans. |
+| `P157-kimi_k3-engine.txt:5–10,26–27,127–149` | The block UnitRMS arm lists 72 UnitRMS and 48 Adam assignments. No P308 rows. A reassignment must use the descriptor's stored matrix/member view for `wq` and for the expert stack `w_gate`, with per-expert exposure and the experts/granularity axes. A tensor's total number of entries is insufficient to obtain either aspect. |
+
+**Proved under the given #379 release counts.** For P157 Llama `wk,wv`, retain the corrected **limit** reference \(L^{-2}\), with 256 uses, \(q=n/4\), and count crossing \(n=1024\). The old finite-side \(n^{-1}L^{-2}\) describes a trace/count reference under the corresponding energy and attainment premises. It has no certificate for the energetic modes below the crossing. The referee's between-refresh evidence favors the corrected transfer and does not certify a uniform fresh or stale spectrum. For the separate release dense/GDN/KDA traces at \(1\times1024\), PR #379 reports hidden two-growing-fan Shampoo reference \(\varepsilon: n^{-1}\to1\), `tok` \(({\rm LR},\varepsilon,{\rm WD})=(n^{1/2},n^{-1},n^{-1/2})\), and `out` \(\varepsilon=n\). Its reported count crossings include \(4\times\), \(16\times\) for narrow GQA, and \(256\times\) for the GDN narrow projections. These are conditional Shampoo assignments, separate from the demo arms. No `full_rank_gradient` is added where the count reading has replaced it.
+
+**Proved — exhaustive conditional rule for other assignments.** For **each eligible block** of any of these graphs, including Kimi and DeepSeek, let \(g\) be the entry RMS at the gradient scale derived for the new optimizer and let \(r\) be its attained rank. The conditional Shampoo trace row is \(g^2pq/r\), the matched raw SOAP RMS row is \(g\sqrt{pq/r}\), and the ordinary fresh undamped entry RMS is \(\sqrt{r/(pq)}\). Apply the graph's own envelope arithmetic and independent action premises to downstream coefficients. For a finite median or top multiply the trace row by its certified normalized statistic, taking the square root for raw SOAP. Without a spectral law those factors and crossings are undetermined. Without a reassignment and its gradient reading there is no unique counterfactual complete coefficient table to extract from the original optimizer's epsilons.
+
+### Executed conformance design
+
+**Proved — proposed regression and its acceptance criteria.**
+
+1. Use the counted zoo graph and width schedules in `origin/cl-rank-crossover:tests/test_preconditioner_rank.py:34–59,239–311`. Call `derive_for` and `parameterize` first. Capture the proposed per-block predicted statistic, rank rule, scale, interval, budget, and crossing. Use `GraphModel` with the declared initializer, shape, random tokens, independent targets, and the original loss. Build `torch_model.param_groups(..., optimizer=..., base_betas=...)`, then `EngineOptimizer`. Its normal state path is `tensor_engine/torch_model.py:604–611` and `tensor_engine/torch_optim.py:226–252,293`.
+2. Preserve the stored gradient before the optimizer step. At step one read raw `state["L"]/(1-beta2)` and `state["R"]/(1-beta2)` for the correct member. Compare their positive lists with squared singular values of the stored gradient and with the independently assembled token core. Test energy, attained/numerical rank, lower central, upper central, top, and the functional actually claimed by the rule. Compute window statistics in the probe's order. Test an unsupported per-mode request for the **refusal** when the only prediction is trace. A test asserting the same energy identity twice cannot test the spectral model.
+3. For probability conformance, predeclare \(\delta\), widths, tolerances, and the seed statistic. For independent seeds compare the number of joint-event failures against the upper binomial tail under the certified failure probability, allocating the test's own type-I budget. For a slope prediction use the paired-width law or simultaneous width intervals. Finite precision gets a separate numerical error allowance established by residuals and a rank gap. No observed slope enters `derive_for`.
+4. Include a deterministic positive and negative control through a linear `GraphModel` head and the same optimizer state path. Take \(T=r+1\) classes and positions, zero logits at the test point, one example of each target class, and \(E\in\mathbb R^{T\times r}\) with \(E^\top E=I,\ E^\top{\bf1}=0\). Feed the feature matrix \(X=T E\operatorname{diag}(\sqrt{\lambda_i})\) at unit stored multiplier. Mean cross-entropy gives \(D=-(I-{\bf1}{\bf1}^\top/T)/T\), hence \(G=-E\operatorname{diag}(\sqrt{\lambda_i})\). With \(r=64\), use all \(\lambda_i=1\) in the positive control. In the negative control set \(\lambda_{2:r}=1/64,\ \lambda_1=64-63/64\). Same count, attained rank, trace, shape, and trace-sized \(\varepsilon\). A 10% all-mode certificate passes the first and must fail the second; the second must still pass the mean row and undamped ordinary Shampoo RMS row. This also tests a production error in the opposite direction, refusing a valid trace rule merely because the tail is small.
+
+## 5. Lean statement and proof boundary
+
+**Proved — deterministic predicate to formalize.** A convenient witness is a thin SVD \(G=U\operatorname{diag}(\sigma)V^\top\) with \(U^\top U=V^\top V=1\), positive antitone `σ : Fin r → ℝ`, and `0 < r`. Equivalently use the first `finrank range` positive singular values. Set `λ i = (σ i)^2` and `τ = (∑ i, λ i) / r`. Define `GramBand λ s lo hi I` by `0 < s ∧ ∀ i ∈ I, lo*s ≤ λ i ∧ λ i ≤ hi*s`. Define a functional certificate analogously for a real-valued `F λ`. The full-band theorem is equivalence to the two endpoint inequalities for an antitone positive list. For quantiles use the specified central indices. Define the zero-rank outcome separately.
+
+**Proved — proof dependencies and new lemmas.**
+
+| Step | Lean route |
+|---|---|
+| Token-core positive spectrum | Use `Matrix.charpoly_mul_comm'` for rectangular products, twice if necessary, and `Matrix.charpoly_mul_comm` for square factors. Cancel the extra powers of `X` at positive roots, preserving multiplicities. Obtain the PSD square root by `exists_orth_diag` in `formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean:20`, PSD nonnegativity of the diagonal eigenvalues, and `Real.sq_sqrt`. A new `tokenCore_posSpectrum` packages the sorted positive lists. |
+| Attainment and ordering | Use rank-nullity on the restriction to `LinearMap.range X`, or `LinearMap.card_support_singularValues` and `LinearMap.support_singularValues`. Mathlib's `eigenvalues_antitone`, `roots_charpoly_eq_eigenvalues`, and `sort_roots_charpoly_eq_eigenvalues` connect multiplicity with the ordered list. A new `positiveOrderStat_eq_of_posSpectrum_eq` follows by sorting and indexing equal lists. |
+| Trace and reference value | Use `frob_eq_trace` in `Proofs/Pairing/Lemmas.lean:128`, `Matrix.trace_mul_comm`, and `frob_sq_semi` in `Proofs/Calculus/Semi.lean:15`. This gives \(\sum\sigma_i^2=\|G\|_F^2\) and the mean identity. `gram_eigenvalue_identity_holds` at `Proofs/Calculus.lean:269` supplies the two Gram actions on the thin frames. `flat_singular_value_identity_holds` at line 252 gives the exact constant-profile specialization. Its constant-\(\sigma\) hypothesis cannot be instantiated from rank and trace. |
+| Order and kernel bounds | Prove `orderedEig_mono_of_loewner` by finite-dimensional min–max on subspaces, then `orderedEig_tokenProduct_sandwich` by congruence, spectral exchange, and a second monotonicity application. Prove the compression interlacing inequalities by the dimension bound on intersections with the compression subspace. Endpoint-to-band and band-to-quantile are finite-order lemmas. |
+| Shampoo mapping | Reuse `kronecker_singular_map_identity_holds` at `Proofs/Calculus.lean:319` for positive undamped modes. For additive damping, prove the CFC action on each Gram eigenframe, multiply diagonal matrices using `Updates.svd_mul`, and apply `frob_sq_semi`. This yields (13). `spectral_entry_scale_identity_holds` at `Proofs/Calculus.lean:43` supplies the RMS algebra. Specialize \(e=1/2\) for the rank-only identity; prove (14) with finite-sum Cauchy–Schwarz and concavity. |
+| Raw SOAP mapping | Supply a matched thin-SVD-basis hypothesis or simple positive singular values with signed/permuted matching. Use `frob_rot`, `sgn_sq`, and `rotated_count` in `Proofs/AttnCalc/Rotated.lean:28,43,67`. Their coordinate count needs a connection to the active singular coordinates. A positive Gram band alone does not supply it. |
+
+**Proved — separate probability theorem to formalize.** For a specified probability space and measurable block generator, the conclusion should literally be
+\[
+ \mu\{\omega:\operatorname{RankContract}(G_\omega)\ \land\
+             l\,s\le F(\lambda^+(G_\omega))\le u\,s\}\ \ge 1-\delta .
+\]
+Instantiate the deterministic theorem pointwise on that event. The new probability work includes measurability of the ordered eigenvalues and cutoff, Gaussian rotation and conditional projection, Wishart compression, Gaussian fourth moments for (2), the extreme-singular-value tails for (5)/(12), and measurable pushforward or certified quadrature for (1)/(9). Proportional-limit and no-outlier theorems are extra dependencies only if the engine reports (6) as an asymptotic prediction. A finite exact integral or finite deterministic certificate does not require that formalization.
+
+**Proved — deliverable scope.** This is a proposed engine rule and regression, not an implemented or Lean-checked change. I read master at `3e44c256d` and the requested branch through `git show`, made no file edits, and ran no tests, builds, Lean, engine derivations, or training. The numerical work was limited to checking the displayed scalar formulas.

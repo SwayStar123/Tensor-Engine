@@ -1,0 +1,225 @@
+GPT-6 (Codex) · Exact deployment model ID unavailable in this session
+
+## 1. Common finite-width action theorem
+
+**Proved — observable and transfer.** Let \(n,m\ge 1\) be the actual input and output fans of one matrix or one executed matrix block. Fix the optimizer step, physical token count \(T\), loss reduction, all uses of the stored parameter, filter taps, and a test law for \(x_*\). Let \(U\) be the executed direction per unit **group** learning rate, including the transform’s normalization. Let \(b\) be the forward multiplier on the tested use. For the local change at fixed input, put
+\[
+ A^2=\frac1m\mathbb E\|bUx_*\|^2,\qquad
+ M_*=\mathbb E[x_*x_*^\top\mid U,b].
+\]
+Assume the action is square-integrable. Then
+\[
+ A^2=\frac1m\mathbb E\!\left[b^2\operatorname{tr}(U^\top U M_*)\right].
+ \tag{1}
+\]
+The expectation pools **energy** across draws, test tokens, and output coordinates. For in-batch tests, one may use the realized current-token second moment inside the expectation. For a fresh input independent of the update and multiplier with second moment \(S I_n\), (1) gives \(A^2=S\,\mathbb E[b^2\|U\|_F^2]/m\). A fresh input drawn with shared latent variables uses its conditional second moment. A deterministic entry-RMS normalization rescales \(A\) by the same deterministic factor. A normalization by the realized update RMS belongs **inside** (1). For tied uses, aggregate the gradient before applying the transform, then evaluate each distinct test use.
+
+**Proved — common two-sided statement.** Suppose a declared law gives \(A_-(z)^2\le A(z)^2\le A_+(z)^2<\infty\) at each legal build \(z\). At fixed target output RMS \(\tau>0\), the group rate lies in \([\tau/A_+,\,\tau/A_-]\) when \(A_->0\). If the base \(z_0\) was calibrated to the same target, then
+\[
+ \frac{\eta(z)}{\eta(z_0)}
+ \in \left[\frac{A_-(z_0)}{A_+(z)},\,
+            \frac{A_+(z_0)}{A_-(z)}\right].
+ \tag{2}
+\]
+An exact zero at the destination makes a positive target unattainable by this local update. A lower bound of zero leaves the finite upper rate uncertified. These statements concern \(b\Delta W x_*\). The simultaneous change of \(x_*\), downstream Jacobians, loss gain, and worst-direction stability each require their own reading.
+
+### Linear SGD
+
+**Proved — exact kernel and conditional moments.** Stack every contributing use, including lags, into \(X=[x_u]\), and put the weighted cotangents in \(C\), so \(D=CX^\top\). Include the loss reduction and filter taps in \(C\). For linear SGD, \(U=D\) up to an immaterial overall sign. The exact answer is \(\mathbb E[b^2 k_*^\top C^\top C k_*]/m\), where \(k_*=X^\top x_*\). Thus the joint test cross-Gram and weighted cotangent Gram suffice, including dependence, duplicate tokens, and cancellations.
+
+For the conditional centered Gaussian specialization, let \(G\) denote a single entry of \(D\), \(w=\mathbb E[G^2\mid H]\), \(S_*=\mathbb E[x_{*j}^2\mid H]\), and \(\gamma_*=\mathbb E[x_{*j}G\mid H]\). Assume the coordinate pairs in each row are iid given \(H\), with row and test averaging included in \(\mathbb E\). Absorb a deterministic \(b^2\) at the end. The refereed Gaussian identity gives
+\[
+ A^2=n B+n(n+1)J,\quad B=\mathbb E[S_*w],\quad J=\mathbb E[\gamma_*^2].
+ \tag{3}
+\]
+In the token-kernel model, for a weighted row \(g\) and training-coordinate covariance \(S_X\), \(w=g^\top S_X g\) and \(\gamma_*=g^\top k\), where \(k\) is the **population** cross-covariance of a training coordinate with the test coordinate. Formula (3) reads a ratio of expected energies when normalized by \(nB\). It also gives the filtered P159 law: under the independent centered families of P159, \(B=\sigma^2 S_2\), \(J=b_0\) in its units. Zero test covariance leaves the fluctuation term \(nB\).
+
+**Proved — shared direction and limits of the summary.** Under P159 V3’s equicorrelated Gaussian inputs \(x_u=\sqrt\rho\,c+\sqrt{1-\rho}\,z_u\), equal weights, and independent centered equal-variance cotangents, the exact normalized squared actions are
+\[
+ R_{\rm in}=1+(n+1)\frac{1+(T-1)\rho^2}{T},\qquad
+ R_{\rm fresh}=1+(n+1)\rho^2.
+ \tag{4}
+\]
+Here fresh uses a new private component and the same common component. An independently redrawn common component gives \(R_{\rm fresh}=1\). With one tested training use the ratio is \(n+2\), so a dense one-use early return of \(1\) cannot implement this law. At \((n,T,\rho)=(64,4,1/2)\) the exact value is \(29.4375\) and the current fallback gives \(33.25\). A single average correlation does not suffice for non-equicorrelated uses: \(I_3\) and the unit-diagonal matrix with off-diagonals \(a,-a,0\), \(0<a<1/\sqrt2\), have the same mean off-diagonal and different squared cross-overlaps. Even at one use, Gaussian and unit Rademacher coordinates give ratios \(n+2\) and \(n\). The joint Gram formula is exact in both counterexamples.
+
+### Polar and NS5 Muon
+
+**Proved — exact weights and sharp polar bounds.** Let \(D=L\operatorname{diag}(\sigma_i)V^\top\) on its positive modes. For mathematical polar, \(f_i=1\). For the SVD implementation, use the actual retained modes. For NS5 in real arithmetic,
+\[
+ f_i=q_5\!\left(\frac{\sigma_i}{\|D\|_F+\epsilon}\right),\qquad
+ q_5=p^{\circ5},\quad p(t)=3.4445t-4.7750t^3+2.0315t^5.
+\]
+Write \(U=lL\operatorname{diag}(f_i)V^\top\). Raw polar or NS5 uses \(l=1\). Shape-normalized Moonlight uses \(l=\gamma_{\rm opt}\sqrt{\max(m,n)}\). Fixing the realized entry RMS at \(u\) instead uses \(l=u\sqrt{mn}/\sqrt{\sum_i f_i^2}\) on nonzero steps. With \(h_i=v_i^\top M_*v_i\), conditioning on the filtered update and its normalization as needed,
+\[
+ A^2=\frac1m\mathbb E\!\left[b^2l^2\sum_i f_i^2 h_i\right].
+ \tag{5}
+\]
+The energy is invariant under a rotation within a tied singular space with a common multiplier. Take zero directions to contribute zero. NS normalization at \(D=0,\epsilon=0\) requires an explicit zero guard.
+
+For polar on any \(r\)-plane in a specified span, the sum of the bottom \(r\) and the sum of the top \(r\) eigenvalues of the compressed test second moment are sharp lower and upper captured energies. In an eigenbasis the diagonal of the plane projector lies in \([0,1]\) and sums to \(r\). Moving that weight to the bottom or top proves both bounds, attained by the respective eigenplanes. Rank, aspect, and \(\rho\) alone give no positive lower bound. For \(X=I_2\), test \(e_1\) and compare \(D=(1,0)\) with \(D=(0,1)\). Norm, rank and input kernel agree, and the actions are full and zero. With \(m=T=n=2\), identical cotangent columns give rank one and capture only half of either token despite \(m=T\). Full input capture follows if the update row space contains the tested input span. Polar whitens rows jointly, so it equals rowwise normalization only when the nonzero original rows are mutually orthogonal and have full row rank on those rows.
+
+**Proved — leverage, including correlated and fresh inputs.** Use P160’s conditional Gaussian feature law \(X=ZS_X^{1/2}\), with iid standard Gaussian rows of \(Z\) conditional on \(C,S_X\). Let \(E=\operatorname{ran}(S_X^{1/2}C^\top)\), \(d=\dim E\), and \(r=\min(n,d)\). Represent the test coordinate by \(Zb_*\) plus independent Gaussian residual, with total variance \(S_*>0\). Then P160’s leverage identity reads
+\[
+ q_*=h_*+\frac r n(1-h_*),\qquad
+ h_*=\frac{\|P_E b_*\|^2}{S_*}.
+ \tag{6}
+\]
+Use the test-energy-weighted average when \(S_*\) varies. The given pooled iid, equal-energy, full-rank law has \(q=d/T+(r/n)(1-d/T)\). Independently fresh has \(h_*=0\). When \(r\) is fixed, the polar squared gain relative to the independent isotropic test of equal RMS is \(q/(r/n)\). The tight-frame \(r/\min(n,T)\) capture and the Gaussian (6) are distinct laws.
+
+An explicit \(\rho\)-dependent extension is available for \(S_X=(1-\rho)I+\rho{\bf1}{\bf1}^\top\), \(0\le\rho<1\), and independent iid Gaussian cotangents. Put \(\lambda_+=1+(T-1)\rho,\ \lambda_-=1-\rho\) and \(v={\bf1}/\sqrt T\). If \(0<d<T\), the unweighted cotangent plane is Haar and \(u=\|P_{\operatorname{row} C}v\|^2\) has the \(\operatorname{Beta}(d/2,(T-d)/2)\) law. Stretching that plane by \(S_X^{1/2}\) gives
+\[
+ \ell=\|P_Ev\|^2=\frac{\lambda_+u}{\lambda_-(1-u)+\lambda_+u}.
+\]
+Indeed, the plane decomposes into its directions perpendicular to \(v\) and the unit vector along \(P_{\operatorname{row}C}v\). The latter’s squared components are \(u,1-u\), and the stretch multiplies them by \(\lambda_+,\lambda_-\). The pooled in-batch leverage is \(\mathbb E[\lambda_-d+(\lambda_+-\lambda_-)\ell]/T\). For a fresh test sharing the common direction it is \(T\rho^2\mathbb E\ell/\lambda_+\), by Gaussian regression. Use \(u=1\) at \(d=T\), zero capture at zero update, and evaluate the rank-one kernel directly at \(\rho=1\). This is a one-dimensional quadrature for the polar coefficient. The NS5 coefficient generally needs more than that quadrature.
+
+**Proved — NS5 bounds and a finite-law computation.** In the same Gaussian model, split the test into \(x_\parallel\), formed from \(Z|_E\), and an independent residual with coordinate variance \(S_*(1-h_*)\). Conditional on \(C,S_X,Z|_E\), the exact energy before dividing by \(m\) is
+\[
+ b^2\left(\|Ux_\parallel\|^2+S_*(1-h_*)\|U\|_F^2\right).
+ \tag{7}
+\]
+This gives a quadrature over the finite Gaussian law, including the dependence of singular weights on captured energies. Alternatively, set \(B_D=CX^\top XC^\top\) and let \(J_f(B_D)\) act by \(f_i/\sigma_i\) on positive eigenmodes and zero on the kernel. Then \(U x_*=lJ_f(B_D)Ck_*\). The joint weighted cotangent Gram data and test cross-Gram suffice without constructing a wide update.
+
+If \(l,b\) are the same in the polar reference, and all positive-test-energy modes have normalized singular values in \([1/500,1]\) almost surely, then \(0.682 A_{\rm polar}\le A_{\rm NS5}\le1.202 A_{\rm polar}\). With partial coverage, split the **action energy** by the scalar band. Use the certified band constants on its part and the exact weights or linear bounds on the rest. In particular put \(a=3.4445\), \(c_0=a-4.7750^2/(4\cdot2.0315)>0\). Completing the square in \(p(t)/t\) gives
+\[
+ c_0^5 t\le q_5(t)\le a^5t\qquad(0\le t\le1).
+ \tag{8}
+\]
+For the upper inequality, the iterate bound \(p^{\circ j}(t)\le1.21\) ensures \(p(s)/s\le a\) at each input. Thus (8) brackets the NS action by explicit constants times the action of \(lD/(\|D\|_F+\epsilon)\) with the **same** \(l\). A realized normalization that changes between the polar and NS directions must use (5) separately. There is no uniform polar lower constant without spectral or energy control: \(D=\operatorname{diag}(1,t)\), \(x_*=e_2\), and \(\epsilon=0\) give positive unit polar action for \(t>0\) and NS action tending to zero. Rank can even stay two throughout. MP gain is an approximation to (5); an unweighted MP average is not a certificate for the coupled weights \(h_i\).
+
+### Sign and first-step Adam
+
+**Proved — exact conditional response with a residual bound.** For a row define \(Y_j=x_{*j}f(G_j)\). With conditional common coordinate moments given \(H\), write
+\[
+ D_2=\mathbb E[\mathbb E(Y_j^2\mid H)],\qquad
+ C_f=\mathbb E[(\mathbb E[Y_j\mid H])^2],\qquad V_f=D_2-C_f.
+\]
+These averages also pool rows and test uses. If \(\bar e\) bounds the absolute averaged ordered off-diagonal conditional covariance, then
+\[
+ \left|A^2-\big[nD_2+n(n-1)C_f\big]\right|
+ \le n(n-1)\bar e
+ \tag{9}
+\]
+in units \(b=1\). Clip the lower energy bound at zero. The center is \(nV_f+n^2C_f\). For nonexchangeable coordinates the exact replacement is the sum of conditional variances, the square of the **sum** of conditional means, and the ordered off-diagonal conditional covariances, averaged over rows and latents. This follows by finite square expansion before integration. Conditional symmetry can make the unconditional mean zero while \(C_f>0\). Unknown covariance can cancel the entire action, as for \(Y_1=-Y_2\) with nonzero diagonal moments.
+
+**Proved — sign, ties, and finite damping.** For sign, use \(f(0)=0\) and \(D_2=\mathbb E[x_{*j}^2{\bf1}_{G_j\ne0}]\). For bias-corrected entrywise Adam with empty state, both bias corrections cancel the first tap, and \(f_\epsilon(G)=G/(|G|+\epsilon)\) for the shipped outside-root epsilon. At \(\epsilon=0\), a positive-probability tie needs the sign convention or an explicit guard for executed \(0/0\).
+
+In the conditional centered Gaussian pair model of (3), for \(w>0\) write \(\zeta=\gamma_*/\sqrt{S_*w}\), \(t=\epsilon/\sqrt w\), \(Z_0\sim N(0,1)\), \(d_t=|Z_0|/(|Z_0|+t)\). The required conditional moments are
+\[
+ \begin{split}
+ a_f&=\frac{\gamma_*}{\sqrt w}\,\mathbb E[|Z_0|d_t],\\
+ d_f&=S_*\left[(1-\zeta^2)\mathbb E d_t^2+
+                     \zeta^2\mathbb E(Z_0^2d_t^2)\right].
+ \end{split}
+ \tag{10}
+\]
+Indeed \(x_{*j}=(\gamma_*/\sqrt w)Z_0+\xi\), with an independent centered residual of variance \(S_*(1-\zeta^2)\). Square and integrate against the entrywise transform. Average \(a_f^2,d_f\) as in (9). This includes the \(\gamma_*=0\) case and width-dependent damping. In this centered Gaussian model the two moments decrease with \(t\). For arbitrary laws damping can even increase action: \(x_*=(1,1)\), \(G=(1,-2)\) gives zero sign action and nonzero damped action. The general response integral in (9) is the replacement. Even at fixed covariance, with independent unit Rademachers \(X,R\) and \(G=cX+R\), \(0<c<1\), the sign response is zero. Independent Gaussians with the same covariance give a positive response. This is also why an RMS gradient-to-epsilon margin alone cannot certify the entrywise sign limit.
+
+**Proved — which Gaussian average to compute.** For sign with conditionally Gaussian coordinates and no zero-gradient atoms, \(D_2=\mathbb E S_*\), \(C_f=(2/\pi)\mathbb E[\gamma_*^2/w]\). The P161 two-use counterexample gives \(0.566987\ldots\) for \(\mathbb E[\gamma_*^2/w]/\mathbb E S_*\) against \(0.625\) for the trace ratio. For a Gaussian cotangent vector \(g=\Gamma^{1/2}z\), and unit-variance tests pooled uniformly, use the refereed integral
+\[
+ \frac1T\int_0^\infty
+ \frac{\operatorname{tr}(J_0(I+2tL_0)^{-1})}
+      {\sqrt{\det(I+2tL_0)}}\,dt,
+ \quad L_0=\Gamma^{1/2}S_X\Gamma^{1/2},\quad
+ J_0=\Gamma^{1/2}S_X^2\Gamma^{1/2}.
+ \tag{11}
+\]
+Change \(S_X^2/T\) to the test cross-kernel average \(\mathbb E_{\rm test}[kk^\top]\) for another test law.
+
+For \(\Gamma=I\), the trace ratio is indeed an upper bound. In the eigenbasis of \(S_X\), \(r_i=\mathbb E[z_i^2/(\sum_j\lambda_j z_j^2)]\) decreases with \(\lambda_i>0\), by the Laplace integral with factor \((1+2t\lambda_i)^{-1}\). Under weights proportional to \(\lambda_i\), the covariance of \(\lambda_i\) and \(r_i\) is nonpositive by pairwise expansion, and \(\sum_i\lambda_i r_i=1\). This yields the bound. It fails even for commuting \(\Gamma,S_X\) in general: take \(S_X\) with unit diagonal and eigenvalues \(3/2,1/2\), and choose \(\Gamma\) in that basis so \(L_0\) has the reversed eigenvalues \(1/2,3/2\). The trace ratio is \(0.375\) while the expected ratio is \(\tfrac14+\tfrac{1}{2(1+\sqrt3)}\approx0.433\).
+
+## 2. Counts, thresholds, and transfer
+
+**Proved — one response interpretation, several distinct counts.** For positive diagonal energy and conditional coordinate uncorrelation, \(\mathcal R_f=C_f/D_2\) gives the normalized response \(A^2/(nD_2)=1+(n-1)\mathcal R_f\). The separate counts follow from what the transform integrates.
+
+| Reading | Definition and scope |
+|---|---|
+| Linear SGD dilution | \(\Lambda_{\rm lin}=J/B\) in (3), so \(\mathcal R_{\rm lin}=\Lambda_{\rm lin}/(1+2\Lambda_{\rm lin})\). For iid uses and a current-use test, \(1/\Lambda_{\rm lin}=\sum_u a_u^2/a_*^2\), where \(a_u\) are the **per-use** weights. This is P159’s \(K_{\rm eff}\). |
+| Conditional Gaussian sign dilution | \(1/P_{\rm eff}=\mathbb E[\gamma_*^2/w]/\mathbb E S_*\), so \(\mathcal R_{\rm sign}=(2/\pi)/P_{\rm eff}\). Conditional weighting differs from SGD even under the same kernel. A zero response gives an infinite dilution count. For finite-\(\epsilon\) Adam use (10), or use \(D_2/C_f\) as the actual response count. |
+| Physical tokens and rank | \(T\) counts physical tokens in the forward batch. The number of contributing outer products also counts copies and lags. Span rank and actual update rank are separate integer readings. A rank cap \(T_{\rm eff}\) is usable only with its declared meaning and rank hypotheses. |
+| Filter participation and spectrum | For taps \(a_\ell\) per lag write \(S_j=\sum_\ell a_\ell^j\) for \(j=2,4\). On the P159 orthogonal equal-energy lag model spectral participation is \(T S_2^2/S_4\). In general use the spectral law. Executed lag lift sums transformed spectral weights and differs from both participation and hard rank. |
+| Muon current-token leverage | Use \(h_*\) in (6), or the weighted spectral trace in (5). On the independent-history small-row approximation the count is \(T S_2/a_0^2\) for per-lag taps and \(T\) equal-weight tokens per lag. For Nesterov \(0.95\) its factors are \(1.882\) at step 5 and \(3.197\) at stationarity. These factors do not establish the small-row approximation or the independence of training histories. |
+
+**Proved — inversion on a legal ray.** Parameterize a continuous law by scale ratio \(s\) with declared fan, token, filter and other axis rates. Evaluate only legal integer builds for a discrete family. On a segment with
+\[
+ A(s)^p=\sum_i c_i s^{p e_i},\qquad c_i>0,
+\]
+let \(H\) be the retained term or sum of tied terms at exponent \(e\). Set \(z_i=c_i s^{p e_i}/H^p\) for discarded terms. With \(A/H\le1+\delta\) as the amplitude convention, the exact test is
+\[
+ \sum_i z_i\le (1+\delta)^p-1 .
+ \tag{12}
+\]
+For the reciprocal convention \(\eta/\eta_H\ge1-\delta\), replace the right side by \((1-\delta)^{-p}-1\). The slope difference is \(\sum_i(e_i-e)z_i/(1+\sum_i z_i)\). For either extreme exponent it has one sign, and the exact slope budget is \(\sum_i(|e_i-e|-\delta)z_i\le\delta\). The log slope of \(A\) is the probability-weighted mean of \(e_i\), with derivative \(p\operatorname{Var}(e_i)\) in \(\log s\). Thus both extreme-regime tests have one-sided intervals, clipped to the segment and legal builds. Along a single two-term gap \(g>0\) with meeting \(s_c\), the high-side amplitude boundary is \(s_c[(1+\delta)^p-1]^{-1/(pg)}\). The low-side boundary is \(s_c[(1+\delta)^p-1]^{1/(pg)}\). The slope boundaries use \(\delta/(g-\delta)\) in place of \((1+\delta)^p-1\) when \(0<\delta<g\). A hard min/max switches branch at its kink. At an exact slope kink use one-sided slopes or a secant. Equal powers give a constant mixture on that segment. Joint terms must be budgeted together: two equal discarded terms double the amplitude error budget consumption and move a common high-side boundary by \(2^{1/(pg)}\).
+
+**Proved — explicit width and token rules.** For \(A^2=nV+n^2C\) with \(V,C>0\) width-flat, use \(p=2,\ g=1/2,\ s_c=k=V/C\) in physical fan-in units. The upper slope boundary is \(k(1/(2\delta)-1)\), and the lower one is \(k\delta/(1/2-\delta)\). A zero coefficient leaves one pure regime. For SGD in (4), \(k=1+T/[1+(T-1)\rho^2]\) in batch, and \(k=1+1/\rho^2\) for a shared fresh draw with \(\rho>0\). For sign, \(k=\pi P_{\rm eff}/2-1\). If \(P_{\rm eff}\) or the SGD dilution varies with \(T\) or width, substitute the declared function before solving. For example the conditional Gaussian sign meeting at fixed \(n\) is \(P_{\rm eff}(T)=(2/\pi)(n+1)\). Under exact tracking of \(\epsilon/\sqrt w\) in the conditional law, (10) has no separate damping knee. Otherwise use the actual damping curve, including variation in the **distribution** of that ratio.
+
+For shape-normalized polar with \(m=\alpha n\), \(0<\alpha\le1\), iid Gaussian equal-energy uses, and \(m\le T\), (6) yields
+\[
+ q=\alpha+(1-\alpha)\alpha n/T,\qquad
+ A^2=b^2\gamma_{\rm opt}^2 S\,\big[n+(1-\alpha)n^2/T\big].
+ \tag{13}
+\]
+The meeting is \(n=T/(1-\alpha)\) when it lies within the segment. At \(m\ge T\) the in-batch curve saturates to \(q=1\), and the action returns to the \(n^{1/2}\) law at fixed \(\alpha\). The pre-saturation amplitude band relative to the saturated rate is exactly \(q\ge(1+\delta)^{-2}\) for \(\eta/\eta_{\rm sat}\le1+\delta\). Inverting this affine inequality gives \(n\ge T[(1+\delta)^{-2}-\alpha]/[\alpha(1-\alpha)]\), clipped to the segment. The same equations apply along token or aspect rays after substituting the legal fans and \(T\). NS5 multiplies the polar action by its **action-weighted** gain curve. A single crossing or a scan up to a finite width cannot certify all larger widths.
+
+**Proved — secants, base calibration, and a tail certificate.** For any positive action \(A(s)=H(s)F(s)\) and a target fixed in output RMS, the rate secant on \([s_0,s_1]\) is the reciprocal reference secant minus \(\log[F(s_1)/F(s_0)]/\log(s_1/s_0)\). The multiplier of a reference rate transfer from base \(s_b\) is \(F(s_b)/F(s_1)\). For \(A\propto n\sqrt{1+k/n}\), this is \(\sqrt{(1+k/n_b)/(1+k/n_1)}\). A fixed decoupled decay product \(\eta\lambda\) gives the reciprocal correction to \(\lambda\). For a general positive curve, certify amplitude on a tail by enclosing its ratio to the reference over the whole tail, including its base factor for transfer. Local slope requires a derivative enclosure, or use certified secants on an explicitly declared grid. An amplitude enclosure alone gives a secant error bound of \(\log(F_+/F_-)/\log(s_1/s_0)\).
+
+There is a concrete NS5 tail certificate for fixed \(T\) and independent Gaussian \(X,C\) with scalar covariances. Assume \(n,m\ge T\), divide the two token Grams by their expected diagonal, and require both to be within operator distance \(d\in(0,1)\) of identity. By the Gaussian fourth moment and Markov on squared Frobenius deviations the exceptional probability is at most \(T(T+1)(1/n+1/m)/d^2\). On the good event the singular values divided by \(\sqrt{nm}\) times the entry scale product lie in \([1-d,1+d]\). If \(b_\epsilon=\epsilon/(\sqrt{nm}\,\sigma_X\sigma_C)\) has a declared tail interval \([b_-,b_+]\), all scalar NS inputs there lie in
+\[
+ \left[\frac{1-d}{\sqrt T(1+d)+b_+},\,
+       \frac{1+d}{\sqrt T(1-d)+b_-}\right].
+\]
+Enclose \(q_5^2\) on this interval by polynomial extrema. With deterministic shape scaling and a uniform current test, the bad event consumes at most \(\sqrt{(1+2/(nT))\Pr(\mathrm{bad})}\) of the pooled polar energy, by Cauchy–Schwarz on \(\|X\|_F^2\). Use the global scalar upper bound on that energy. These bounds apply simultaneously as deterministic bounds on the expectation at **each** larger build by inserting the lower endpoint fans in the error. They converge to the flat \(T\)-mode answer when the scaled epsilon converges, by taking \(d\) small and then both fans large. This establishes an all-larger-width amplitude test without a monotonicity assumption on NS5. It also shows why controlling only the probability of a spectral exception is insufficient in a general test law.
+
+## 3. What the engine would read and print
+
+**Proved — coefficient and report changes on the applicable laws.**
+
+| Engine site | Law-driven computation |
+|---|---|
+| `step_constants.py:605,1352–1359,1483,1584–1597` | Use the executed matrix block, weighted uses, forward multiplier, test law, actual rendered epsilon, and bound or error on the law. Return \(A^2\) and its normalization denominator together. For the existing isotropic-reference interface use their ratio when the denominator is positive. This can change the first-step tested-action diagnostic and any `ParamStep.incoherent` term using it. A change to that term alone leaves `StepConstants.group_constants`, which equalizes **loss gain**, unchanged. A downstream logit RMS still needs the Jacobian and cross-use hypotheses at `step_constants.py:1430–1475`. |
+| `calculus.py:1047–1056` and `use_kernels.py:164–189` | Use (3) or the exact SGD Gram, including the finite dense one-use case. Give the linear ratio its own statistic. `coherence.sign_action` cannot supply both after switching the sign computation to (11). Even before that switch, a logit-mixing Gram \(M\) and a uniformly tested local use need not specify the same weighting. |
+| `calculus.py:1527–1544` and `claims/updates.py:96–100` | Keep \(2/\pi\) as the Gaussian sign constant. Use the expected conditional ratio for sign, and (10) or the declared joint entry law for Adam step one. Retain the diagonal and the exact \(n-1\), including ties. Retain the trace ratio only as an identified approximation or under an applicable equality or bound. |
+| `calculus.py:2293–2300`, `capture.py:159–175,285–290`, and `newton_schulz.py:75–109,320–334` | Replace the shared-direction-in-row-space shortcut by (5) or (6) on its hypotheses. For `ROW_SPACE_SHARE`, expose the Gaussian formula, tight-frame formula, or a declared leverage bound with its own premise. Put signed, potentially greater-than-one NS gain in the action coefficient. `orthogonal_linear_fraction` computes a first-chaos fraction, so its quadrature grid is reusable but its scalar output is a different functional. |
+| `crossover.py:21–26,51–73,104–141,475–522` and `solve.py:496–510,7310–7324` | A true two-term identity \(A^2=Vn+Cn^2\) can supply `power=2` and squared-term constants in the order of the claim. For base fan \(n_b\) and a pure width ray the meeting ratio is \(V/(Cn_b)\). The current `term_constants` is static, and `_pair` requires a differing fixed count, so plugging a law-dependent number into an existing claim still misses some rows. Add a per-use evaluated action record carrying the actual normalizer, positive squared terms or a structured curve, legal ray, step and test regime, interval precision, and source premises. Use it for absolute bands, joint budgets, finite-window secants, and base transfer. A shifted \(n-1\), coupled NS weights, or changing kernel is evaluated by its actual curve. |
+
+**Proved — assumptions and refusal.** Remove `UNIT_CROSSOVER_CONSTANT` from a **particular** meeting when every factor in that meeting is supplied. A unit convention may still be displayed on an unresolved legacy meeting, with no certified action onset from that convention. Replace the local RMS portion of `TESTED_USE_NONCANCELLATION` by (9) where its hypotheses or residual bound are available. Keep a separate small-ball premise for probability statements. Keep `SIGN_UPDATE_OPERATOR` at `assumptions.py:910–916` for grown operators: identical sign rows give tested RMS \(\sqrt n\) on an independent isotropic input, and RMS-to-RMS operator gain \(n\). The new read can certify a named local-action constraint, \(\eta A\le\tau\), independently of which stability constraint binds in a full derivation. Among several included constraints the limiting rate is the minimum of their ceilings, and a switch needs their coefficients. Refuse a numeric meeting or tail certificate if the law leaves that comparison open. Missing overlap, tied-use joint law, damping scale, legal ray, or spectral-tail control yields a stated conditional curve, interval, or undetermined location as appropriate. Preserve routed refusals when their laws are absent. The use-count, architecture name, and measured series do not fill any of those inputs. [Tested premises](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1279>) · [Crossover assembly](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:475>)
+
+**Proved — golden predictions for the report-only change.** These are source-level predictions at `3e44c256d`. The MLP formatter currently prints epsilon crossovers only, and the rank formatter prints rank-reading crossovers only. To show finite-action rows in these files, extend their report selection explicitly. The MLP builder uses the default one-hot graph input and a fixed use exponent. It does not specify the 256 independent Gaussian tokens of the executed-path fixture.
+
+| Golden case | Retained coefficients and binding local reading | Added action row with a supplied law |
+|---|---|---|
+| `mlp3_tanh_nobias.txt:1,39,43–49` | SGD hidden \(\mu=n^{-1}\), peak gradient exponent \(-1\), hidden lr \(1\) in the multiplier-free gauge. Input lr \(n\), readout lr \(n^{-1}\). The active hidden local bound uses the aligned fan-in action and sizes against the peak gradient. | Step-one tested coefficient and thresholds from (3). With the separate \(T=256\), centered Gaussian law, high-side meeting fan-in \(257\) in batch, no coherent fresh meeting. Without the specified dense test law the historical rendering inherits no such numeric row. |
+| `mlp2_relu.txt:121,165,169–177` | Adam hidden/readout lr \(n^{-1}\), hidden \(\epsilon=n^{-1}\) and readout \(\epsilon=1\). The default fixed nonzero tested coherence reading makes the coherent fan-in term bind at large width. Biases and fixed-fan input have no such width crossover. | Emit \(D_2,C_f,k\) from the declared law. For a declared one-use model \(G=cX\) with \(c\ne0\) and iid Gaussian-preactivation ReLU features, sign has \(C_f/D_2=(\mathbb E|X|)^2/\mathbb E X^2=1/\pi\), hence \(k=\pi-1\). This example uses the ReLU transform moment. The golden’s fixed \(P_{\rm eff}\) exponent alone does not imply this coefficient, and finite epsilon uses (10) only on Gaussian pairs or the actual ReLU integral. |
+| `rank_auto.txt:29–39` | For \(W\), \(n=m=64s,\ T=256\) on the fixed-batch width ray. The rank bound switches from fan to uses at \(4\times\) base width, constant \(1\). The historical table prints \(W\) lr \(1\), \(\epsilon=1\) there. | Under the iid full-rank cotangent law at step one, the polar action has full in-batch capture on **both** sides, \(A_{\rm raw}^2=b^2S\) for square fans. Thus the rank kink alone causes no polar action kink. NS5 reports a separate spectral weight curve. The new action statement gives no later-step rank inference from \(T=256\). |
+
+**Proved — how to interpret “active.”** `Chain.lr` at `calculus.py:3194–3202` sizes the entry direction against the derivation’s update scale. Reporting a local finite-width correction leaves the existing LP constraints, exponents and emitted lr schedule in place. Applying that correction as a rate is a separate choice with the local target and the other active bounds explicitly checked. For example, the centered fresh SGD law can have a different asymptotic tested exponent from the default aligned in-batch reading. The report should expose that discrepancy. It should not silently substitute a fresh-test ascent or stability claim into the training derivation. [Golden formatter](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/derivation_grid.py:103>) · [SGD peak premise](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:793>)
+
+**Numerical — conditional release renderings.** These are evaluations of the given laws and comparisons against the existing referee probes. Rates below concern the local feature action.
+
+- **Llama.** The historical AdamW table reports width lr \(n^{-1}\) for Q/K/V and MLP projections, with the extra \(L^{-1}\) on `w2`. Moonlight reports \(n^{-1/2}\) on those projections, again carrying the `w2` depth factor. For the declared first-step, \(L=1\), 256-token Q probe, the collision-law approximation \(P_{\rm eff}\simeq170.5\) gives \(k=266.82\). The four doubling-window lr secants are \(-0.787,-0.864,-0.921,-0.957\), versus \(-0.80,-0.86,-0.93,-0.96\). The \(0.05\) slope boundary is fan-in about \(2401.4\) before legal-build rounding. At 4096, the uncorrected transfer from base 256 gives \(0.722\) of the target, so the correction to the rate is \(1/0.722\). Use (11) on the declared token kernel to certify a threshold, with collision simplification error accounted for. For iid polar K/V with \(m=n/4,\ T=256\), \(q=0.4375,0.625,1\) at \(n=256,512,1024\). The base capture factor is \(0.6614\) versus the tight-frame \(0.5\). Square Q and the full-capture MLP projections at those shapes have no step-one polar capture correction under this law. A release K/V or MLP projection requires its own kernel before taking these iid numbers as predictions. [Llama historical rendering](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-llama-engine.txt:5>) · [P161 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P161.md>)
+- **GDN and KDA.** The historical Moonlight assignments cover GDN `a_proj`/`b_proj` and KDA `b_proj`. For the GDN init gate law, at \(n=256,512,1024,\ m=n/64,\ T=256\), report \(q=0.0310,0.0464,0.0771\), polar actions \(4.51,7.80,14.22\), and NS gains \(0.874,1.079,0.810\) from the MP approximation versus \(0.880,1.082,0.821\) in the referee probe. The polar meeting in (13) is \(n\simeq260\), saturation is at \(16384\), and the polar lr secant on \([256,4096]\) is \(-0.885\) under the Gaussian law. The probe’s NS lr secants are about \(-0.78\) on \([256,1024]\) and \(-0.875\) on \([256,4096]\). At the three tabulated widths the measured GDN gate **capture** agrees to about \(10\%\); the \(n=1024\) `a_proj` action \(13.56\) exceeds the \(11.68\) NS reference by \(16.1\%\). A blanket \(10\%\) action check would fail there. GDN block-3 K/V and trained gates need their own law. The same gate curve is conditional for KDA on a matching kernel and test law. Its multi-step held-out Adam observable does not validate a first-step coefficient. [GDN historical rendering](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-gdn-engine.txt:70>) · [KDA historical rendering](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-kda-engine.txt:73>) · [P160 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P160.md>)
+- **DeepSeek-V4.1 and Kimi K3.** Use the historical transform per **executed block**. DeepSeek `wq_a`, `wq_b`, and shared projections on shape-normalized Muon use (5) with \(\gamma_{\rm opt}=0.18\). The AdamW alternative uses (9)–(10) on its eligible entrywise matrices. The V4.1 balanced indexers are outside these transform formulas. Kimi K3 uses \(\gamma_{\rm opt}=0.2\) on the named Muon projections. Its first mixer Q/K/V render as \(n4\times f16\times n64\) tensors with width lr \(n^{-1}\) and a fixed per-block output size, so the block count is not the output fan of a single polar operation. Its later `wkv_a.weight` is entrywise Adam in that rendering. The historical exponent tables alone provide no joint test or block spectral law for numerical meetings there. Keep the route and unequal-block refusals in the historical rendering; these local certificates cannot resolve them. [DeepSeek historical rendering](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:15>) · [Kimi historical rendering](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-kimi_k3-engine.txt:100>)
+
+## 4. Executed-path specification
+
+**Heuristic — preregistered validation design.** In a later authorized run, build paired `GraphModel` graphs with three hidden layers, tanh versus ReLU, no biases, and explicit dense Gaussian inputs. Use the same declared base shape, initial draws and loss reduction within each pair. Use seeds \(0,1,2\), hidden widths \(64,128,256,512,1024,2048\), and 256 independently sampled tokens per episode. Obtain the graph rules with `derive_for` and `parameterize`. Build groups through `torch_model.param_groups`, use float64 from initialization, zero decay, and empty state. Run exactly one `EngineOptimizer` SGD step per reset episode. Record the pre-update input to `W_h1`, the actual \(\Delta W_{\mathrm{h1}}\), its group lr, and the forward multiplier. Use independent fresh raw tokens through the **pre-update** feature map, so the ReLU shared mean is preserved. Measure pooled \(\|\Delta W_{\mathrm{h1}}x_*\|^2/(m\,\eta_{\rm group}^2)\), with the forward factor reported separately or included on both sides. Record gradient entry energy and input energy separately. Compare the ratio of pooled energies to (3)–(4). Compare raw slopes only when their extra gradient and input RMS factors are width-flat or after explicitly accounting for those factors. [Graph execution](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_model.py:539>) · [Optimizer execution](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:226>)
+
+**Proved — why the fixture needs a conditional-kernel control.** Odd tanh gives zero across-token mean conditional on fixed bias-free first-layer weights. That alone does not make its squared inner products obey the iid \(S_X=I\) Gaussian surrogate. Conditional on the raw tokens, independent first-layer Gaussian rows give an activation kernel depending on the realized token Gram. With fixed finite input dimension a centered tanh kernel can have a nonzero off-diagonal **squared** mean, yielding an \(n^2\) term. The strongest exact control at `W_h1` uses independent, preregistered cotangents on its recorded linear output through autodiff, with the same shipped optimizer step. Integrate the activation’s conditional second and fourth moments over the declared raw input Gram. For independent identically distributed scalar activated coordinates and independent use cotangents, the exact iid-feature control is
+\[
+ R_{\rm in}=1+\frac{\kappa-1}{T}
+           +(n-1)\frac{1+(T-1)\rho^2}{T},\qquad
+ R_{\rm fresh}=1+(n-1)\rho^2 ,
+\]
+where \(\kappa=\mathbb E X^4/(\mathbb E X^2)^2\) and \(\rho=(\mathbb E X)^2/\mathbb E X^2\). This follows by separating the diagonal-coordinate fourth moment and off-diagonal-coordinate products in a self overlap, and expanding an independent-token overlap. Gaussian-preactivation ReLU has \(\rho=1/\pi,\ \kappa=6\). Use the controlled arm to check the law and execution, then the declared ordinary network loss arm to test whether its backward law justifies the same surrogate. The controlled and ordinary loss arms answer different questions.
+
+**Numerical — predictions and rejection criteria.** For the P159 Gaussian surrogate with width-flat entry/input factors, the tanh action secant is \(+0.8613\) on the executable \([256,2048]\) window and \(+0.8856\) on the analytic \([256,4096]\) extrapolation. The continuous \(10\%\) lr onset is \(1095.63\), so the first admissible integer is \(1096\); on the proposed doubling grid the first passing width is \(2048\). The fresh exponent is exactly \(+1/2\) with zero coherent term. For ReLU the in-batch and fresh extrapolated secants are \(+0.9932,+0.9930\), with continuous onsets \(44.93,46.34\) under the same tolerance convention. Fix those predictions and the joint-kernel corrections before any execution. In the ReLU arm the \(\rho=0\) mutation must fail at the preregistered wide points, including the fresh arm where its normalized squared prediction is \(1\) versus about \(105\) at \(n=1024\) under the surrogate. Calibrate uncertainty on independent reset episodes within each of the three seed families, with the episode as the sampling unit, and freeze simultaneous acceptance intervals from the declared null before checking the mutation. Include the finite-law approximation error in those intervals if using the surrogate. Validate GDN capture and NS gain separately, report the outlying `a_proj` action explicitly, and compare Llama’s four **secants** to their declared kernel and sampling errors. These checks provide validation evidence and no coefficient inputs. [P159 Next and V3](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P159.md:38>)
+
+## 5. Lean 4 and report linkage
+
+**Proved — formalization specification.** Introduce a finite-coordinate action identity over a probability space, a normalization factor, and hypotheses that the coordinate contributions belong to \(L^2\). Prove the trace identity pointwise first. State a second theorem with real \(L,U\) such that \(0\le L\le\int \|bUx\|^2/m\le U\), obtained either by integrating a weighted spectral bound or from the conditional-response residual bound. Make the positive-lower-bound hypothesis explicit in the reciprocal and transfer corollaries. A product-measure definition of a conditional law, integrated against the latent law, suffices for the initial implementation and keeps conditional versions of functions out of the executable statement.
+
+1. **Proved — linear and response lemmas.** Use `SignStein.sq_sum_expand`, `offdiag_const`, and `second_moment_dependent` for (9). For (3), expand the linear forms in standard Gaussian coordinates, use `StdNoise.integral_sq_lin_mul_lin` and `isserlis_four` for the diagonal, and independence across columns for the off-diagonal. Use `integral_finset_sum`, `integral_prod`, and \(L^2\) product integrability before summing over rows and test uses. This verifies `Identity.action_ratio` against the normalized local action. [Wishart](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StepConstants/Wishart.lean:86>) · [Sum moments](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SignStein/SumMoment.lean:166>)
+2. **Proved — polar, leverage, and spectral lemmas.** Reuse `flat_update_action_identity_holds` for the full-capture entry-normalized specialization, and `Updates.sum_sq_of_orthonormal` and `Rules.Actions.quad_orth_diag` for general weights. `nsIter_gram`, `phi_iterate_eq_sq`, and `newton_schulz_spectral_identity_holds` identify the executed real-arithmetic Gram. Use `newton_schulz_band_identity_holds` for the existing coarser Lean constants, or formalize the referee’s sharper scalar enclosure before emitting those sharper constants with a Lean certificate. `stepFactor_pos` and `phi_iterate_le` give the scalar bounds in (8). For (6)–(7) use `stdGaussian_map`, `Blocks.map_orth_family`, `stdGaussian_subspace_null`, and product integration. Rotate token coordinates, show the residual has zero conditional cross term, then integrate its projected energy by the projector’s trace. Use `wishart_moments` or entrywise `isserlis_four` for the tail Gram bound. This supplies the tested-input attainment missing from an operator upper bound alone, and ties the theorem to the action and capture rows. [Flat action](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Updates.lean:220>) · [NS Gram](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean:145>) · [Scalar factor](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Capture.lean:146>)
+3. **Proved — sign and damping lemmas.** Reuse `AdamPositions.sign_positions_second_moment` and `StdNoise.sign_term` for the \(w>0,\epsilon=0\) Gaussian specialization. For (10), factor into two independent Gaussian linear forms by orthogonally splitting the test direction along the gradient direction. Use `StdNoise.integral_sq_lin` for the variance and product integration for the mixed term. Add the tie branch explicitly before division. For (11), apply nonnegative Tonelli to \(1/u=\int_0^\infty e^{-tu}dt\) on \(u>0\), diagonalize \(L_0\), and use scalar Gaussian normalization and second moments. This replaces the conditional ratio premise in the `use_kernels` tested-sign path. It supplies no operator or small-ball hypothesis. [Sign theorem](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AdamPositions/Model.lean:179>)
+4. **Proved — report lemmas.** Prove the multiplicative and reciprocal interval rules first by ordered multiplication and division on positive reals. For the monomial bands use `Exp.val_mono`, `val_le_maxList`, `Real.rpow_le_rpow_of_exponent_le` and the positive-base `Real.rpow` identities. For secants and slopes use `Real.log_mul`, `Real.log_div`, and the derivative of `Real.log` on positive arguments. Prove the joint budget by clearing \(1+\sum_i z_i>0\), then the legal-build result by monotonicity and integer ceiling or predecessor. For a structured curve the report theorem should take a **uniform interval certificate** on the claimed domain as input. This links the theorem to `Crossover.min_ratio`/`max_ratio` and `crossovers_along` without equating a numerical quadrature estimate with a proof of its error. [Exponent lemmas](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/RuleCheck/Exp.lean:211>)
+
+This is a read-only theorem and implementation specification for `3e44c256d`. I ran only scalar arithmetic checks. No files were edited and no tests, engine derivations, builds, Lean commands, or training runs were executed.

@@ -1,0 +1,233 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** The five readout fields can all be removed from the public Gaussian half-depth theorem on `87c431283`. The resulting theorem covers arbitrary measurable draw-dependent Adam histories with the stated step envelopes. For a normalized residual, a private isotropic Gaussian output projection gives an exact angular law and a finite-width probability for the spatial gate. At \(\alpha=1\), the same joint initialization law does **not** certify the trained stream-init reading. There is an admissible two-step Adam history for which both the actual `dbW` prefix and the norm change it causes have truncated mean square bounded below by a positive constant, even with \(n=m=L\to\infty\) and \(\Pr(E)\to1\).
+
+## 1. The reduced natural half-depth theorem
+
+**Proved — hypotheses.** Use the gain-free pre-norm ReLU `PNNet`, with an embedding, \(L\) untied two-matrix blocks, final RMS norm and linear readout. Write \(Q(v)=\|v\|_2^2/\dim(v)\), \(k=M.\mathrm{kres}\), and \(\varepsilon=M.\mathrm{eps}\). At the hybrid base point all forward matrices are \(W^0\). The public premises are as follows.
+
+- The probability spaces are indexed by real \(N\), the ray rates are nonnegative, all five sizes are positive, \(d_0,d_3=\Theta(1)\), \(n,m=\Theta(N^{r_w})\), and \(L=\Theta(N^{r_d})\). Keep the existing `SizeTheta` hypotheses and the common deterministic `kf` and `sd` within each block-matrix family.
+- In **squared units**, every `kf²` is \(O(1)\), the embedding, first-block, last-block and readout `sd²` are respectively \(O(1),O(n^{-1}),O(n^{-1}),O(n^{-2})\), and \(k^2=O(L^{-1})\). These are upper envelopes in the stated gauge. Fix \(\varepsilon>0\), and require \(\sup_{N,\omega} Q(X_0(N,\omega))<\infty\).
+- Keep `PNAdam M A r muHalf`. In particular \(t\ge1\) is fixed along the ray, \(0\le\beta_1<1\), \(0<\beta_2<1\), and the optimizer damping is nonnegative. Each layer’s \(\Delta W\) is its step at \(t\), and \(G\) is the sum of its steps at \(1,\ldots,t-1\), using the same entrywise gradient sequence and bias-corrected `adamDir`. The four group schedules have squared maximum-rate envelopes \(O(1),O(L^{-1}n^{-2}),O(L^{-1}n^{-2}),O(n^{-2})\). The gradients may depend on the entire draw. `Upper` takes an **amplitude exponent** and doubles it in the bound on its squared-quantity argument.
+- Keep `PNMeas M`, raw `Measurable (initZ … N)` for every \(N\), `PNIsGauss`, and `PNJointInitLaw`. The first gives a.e. strong measurability of the input and every layer’s \(W^0,G,\Delta W\). The raw measurability supplies the measurable operator event used by the existing wrapper. `PNIsGauss` identifies the actual matrices pointwise as deterministic scales times their standardized coordinates. `PNJointInitLaw` gives, for each \(N\), the law of **all** readout, embedding and in-range block coordinates paired with \(X_0\) as \(\gamma_{\rm init}\otimes\nu_X\), where \(\gamma_{\rm init}=\texttt{gaussPi}\) and \(\nu_X=\operatorname{law}(X_0)\). The input need not be Gaussian.
+
+These are precisely the data through `adam` in `PNBase0` plus the Gaussian and measurable binders of the current natural theorem. The units and the quantifiers are at `formal/TensorEngine/Proofs/TrainedDeep/Hyp.lean:29,66,81–106`, `Proofs/TrainedDeep/Meas.lean:151–161`, `Proofs/RuleCheck/Scale.lean:24`, and PR `HorthGauss.lean:318–352`.
+
+**Proved — transport of the readout.** Fix \(N\), set \(s=M.\mathrm{Wo.sd}(N)\), and write \(O=\mathrm{Fin}(d_3)\times\mathrm{Fin}(n)\). Project the joint law onto the Gaussian factor and restrict to the `Sum.inl` injection of \(O\). This gives `HasLaw ZoVec (gaussPi O) volume`. Exactly the same restriction is already in the body of the PR theorem. For \(q=(i,j)\) the actual readout entry is \(s Z_q\).
+
+| Derived field | Proof on the original \(\Omega_N\) |
+|---|---|
+| `hWo2` | Transport `memLp_coord q` by the vector law, then take `MemLp.const_mul s`. |
+| `horthO` | For \(j\ne j'\), transport \(z\mapsto z_{ij}z_{ij'}\) by `HasLaw.integral_comp`. Pull out \(s^2\) and apply `integral_coord_mul` at the two distinct indices. |
+| `hsdO` | Transport \(z\mapsto z_{ij}^2\) and use `integral_coord_sq`. The result is \(s^2\). |
+| `hindO` | Split off the entire readout coordinate summand. Under the resulting law \(\gamma_O\otimes(\gamma_{\rm rest}\otimes\nu_X)\), the scaled row is a measurable function of the first factor and the final normalized base-point stream is a measurable function of the second. Transport their **pair law** back to \(\Omega_N\). |
+| `hfm` | `M.aesm_xs hmeas heps N (Lb N)`, followed by `cont_rmsnorm heps` and continuous evaluation at \(j\), gives the required a.e. strong measurability. |
+
+**Proved — the factor used in `hindO`.** At \(k=L\), `init_forward_factors` gives the actual terminal stream as `coordX`. Its initial value is the scaled embedding applied to \(X_0\). Its flow reads the scaled \(A_j,B_j\) for \(0\le j<L\). Consequently `f L` is the RMS norm of a function of \((X_0,Z_e,(Z_{a,j},Z_{b,j})_{j<L})\). It reads neither the readout nor the changes, even if those changes read the readout. This last point is why factoring the **whole trained state** would be the wrong proof. Use `measurePreserving_sumPiEquivProdPi`, product with the identity, product associativity, `indepFun_prod`, then `HasLaw.comp` and `indepFun_iff_hasLaw_prodMk_prod`. The measurable factor follows by the continuous finite flow for positive \(\varepsilon\). All five proofs work unchanged at \(s=0\). The row is then constant, both moment identities have the stated values, and the operator event still tests the raw standardized coordinates. Relevant declarations are PR `HorthGauss.lean:35,114,299`, `Net.lean:107–139`, `TrainedRules/WitnessSpace.lean:35–56`, and `TrainedDeep/Meas.lean:224`. `Witness2.lean:94` also provides the ordinary measurable stream proof under the stronger `PNMeasM`.
+
+**Proved — conclusion and Lean interface.** Define a structural record with the fields `pos` through `hX` of `Hyp.lean:81–101`. Use it with `PNAdam`, or include `adam` as its last field. A constructor `toPNBase0_of_jointInit` fills the five fields in the table. Replace the `H0` binder of `prenorm_trained_half_gauss_natural` **in place** by this reduced interface. With \(E=\texttt{PNEvent}\) and \(\rho=9e^{-8}\), its three conclusions are
+
+\[
+\begin{split}
+&\forall i<|\texttt{valsHalf}|,\quad
+  \texttt{ChangeR}\ A\ r\ (M.q\ E\ Lb\ i)\ \texttt{valsHalf}[i],\\
+&\exists R\ge0,\quad \texttt{UB}\ R\ 0,\quad
+  \forall N\ge1,\ j\le L,\quad
+  k^2\,\mathbb E\!\left[1_E Q\!\left(\sum_{\ell<j} M.db_\ell[2]\right)\right]\le R(N),\\
+&\forall N,\quad
+  \Pr(E^c)\le \rho^{d_0+n}+2L\rho^{n+m}+\rho^{n+d_3}.
+\end{split}
+\]
+
+The second conclusion is `PNHDepthAdd`, with \(\kappa=0\). The first covers all ten model entries and their four change channels, with the block quantities averaged over depth. It concerns truncated expected mean squares of the hybrid channel decomposition. For example, an amplitude exponent \(-1/2\) in depth gives a squared bound \(O(L^{-1})\). The stream’s ordinary `prop` entry in `q` is zero by construction. The separate `ssP` question below has mathematical content.
+
+**Proved — assembly and scope.** After the constructor, reuse the body at PR `HorthGauss.lean:318–352`, including `horth_of_gauss` at line 290, the existing block-law route and `measure_pnEvent_compl`. The generated identity additionally pairs `PreNorm.evaluates_half` with `ChangeR`. This closes S1 while preserving S2–S4. Constants grow with fixed \(t\) and have the \(\exp(O(1/\varepsilon))\) scale of the routed argument. The event estimate tends to one on growing-width rays for which \(2L\rho^{n+m}\to0\) and the endpoint terms vanish. It gives no useful finite-size training constant at ordinary small norm epsilon. The result verifies the matching special case of `DEPTH_COHERENCE` at PR `tensor_engine/assumptions.py:853–866` and reduces the Gaussian claim binders at PR `tensor_engine/claims/trained_deep.py:550–584`.
+
+## 2. The normalized residual has a finite-width angular gate
+
+**Proved — exact deterministic consumer.** Flatten exactly the feature axes reduced by the executed residual, holding the example and position fixed. Let their product be \(n>0\). For the spatially constant initialized step let \(c=\mathrm{factor}\,s\), \(C=\langle x,b\rangle/n\), and \(T=Q((1-c)x+cb)\). The executed recurrence gives
+\[
+T=(1-c)^2Q(x)+c^2Q(b)+2c(1-c)C,\qquad
+Q(x^+)=\frac{T}{T+\varepsilon_r}.
+\]
+For \(\varepsilon_r>0\) and \(0<a<1\), the exact necessary and sufficient step test is
+\[
+                  T\ \ge\ \frac{a\varepsilon_r}{1-a}.
+\]
+For \(\varepsilon_r=0\), any nonzero mix has unit output mean square. At a zero mix the actual zero-epsilon `rsqrt` execution needs a separate definedness guard. The shipped residual defaults to positive epsilon. Under \(Q(x),Q(b)\ge a\), \(0<a\le1-4\varepsilon_r\), the repository’s sufficient test is
+\[
+         2|c(1-c)|\,|C|\le a/4 .
+\]
+Indeed \(T\ge a((1-c)^2+c^2)-a/4\ge a/4\). This is exactly `meanSquare_mix`, `normResidual_step`, and the induction at `formal/TensorEngine/Proofs/Positivity.lean:433–439`, for the operation at `tensor_engine/torch_ops.py:320–326`. In particular \(c=0,1\) pass the cross test directly. For a general per-coordinate step the displayed scalar cross moment does not determine \(T\).
+
+**Proved — the private projection law.** At a particular use, condition on information \(\mathcal F\) containing the incoming \(x\), the projection input \(h\), and any predictable scale and gain. Suppose the last projection really executes \(y=k_B s_B Zh\), with the conditional law of \(Z\) equal to the iid standard Gaussian matrix law on the specified output and contraction axes. Equivalently for this calculation it suffices that
+\[
+             y\mid\mathcal F\ \sim\ N(0,\sigma^2 I_n),
+             \qquad \sigma^2=(k_Bs_B)^2\|h\|^2.
+\]
+For a raw branch \(b=y\), \(C\mid\mathcal F\sim N(0,\sigma^2Q(x)/n)\), including the point mass at zero. For the actual gain-\(g\) RMS-normalized branch
+\[
+ b=g\,y/\sqrt{Q(y)+\varepsilon_b},
+\]
+the raw Gaussian tail for \(C\) is generally the wrong distribution. Instead, for \(\sigma>0\), write \(R^2\sim\chi_n^2\) and \(U\) uniform on the unit sphere, independent conditional on \(\mathcal F\). Then
+\[
+ Q_y=\sigma^2 R^2/n,\qquad Q_b=\frac{g^2 Q_y}{Q_y+\varepsilon_b},
+ \qquad
+ C\mid(\mathcal F,R)\ \overset{d}{=}\ \sqrt{Q(x)Q_b}\,U_1 .
+\]
+This follows by resolving the isotropic Gaussian parallel and perpendicular to \(x\). The sign of a scalar gain is absorbed by the symmetry of \(U_1\). If \(x=0\) or the branch is zero, \(C=0\). A zero branch still fails every positive branch floor. For \(\varepsilon_b=0\) the formula assumes a nonzero raw branch.
+
+**Proved — exact probability and constants.** For \(n\ge2\), \(U_1^2\sim{\rm Beta}(1/2,(n-1)/2)\). Given the radii, define
+\[
+       z=\frac{a}{8|c(1-c)|\sqrt{Q(x)Q_b}}.
+\]
+A zero denominator passes the cross test. For \(z\ge1\) it passes surely. For \(0<z<1\) its conditional failure probability is
+\[
+  1-I_{z^2}\!\left(\tfrac12,\tfrac{n-1}{2}\right)
+  \ \le\ (1-z^2)^{(n-1)/2}
+  \ \le\ e^{-(n-1)z^2/2}.
+\]
+For the first inequality write \(U_1^2=G_1^2/(G_1^2+V)\), \(V\sim\chi^2_{n-1}\) independent, use \(\Pr(|G_1|>u)\le e^{-u^2/2}\), and integrate the chi-square Laplace transform. At \(n=1\) the direction is a fair sign and the magnitude is exactly \(\sqrt{Q(x)Q_b}\). Also, at every width,
+\[
+               \mathbb E[C^2\mid\mathcal F,R]=Q(x)Q_b/n .
+\]
+Thus even a nondegenerate private iid Gaussian projection gives positive finite-width failure probability whenever its radial law gives positive mass to \(z<1\). The pathwise lower theorem applies on the good draws. The probability and the distinction matter for the wording of `positivity.py:598–620`.
+
+**Proved — the radial premises.** Read \(Q(x_0)\ge a\) at the **start** of the stream and \(Q_b\ge a\) at **each** branch. A graph’s “nonzero at init” flag only excludes an identically zero tensor. With positive branch epsilon and \(g^2>a\) the exact radial test is
+\[
+                    Q_y\ge\frac{a\varepsilon_b}{g^2-a}.
+\]
+It can be integrated against \(\sigma^2\chi_n^2/n\), with an outer integral over the declared law of \(h\). If \(g^2\le a\) and \(\varepsilon_b>0\), finite \(Q_y\) cannot pass. The same test applies at a normalized stream start. The familiar sufficient choice \(a=\min(1-4\varepsilon_r,g_{\min}^2/2)>0\) uses the **additional** premise \(Q_y\ge\varepsilon_b\) at the relevant norms, with the corresponding start premise. An input atom at zero, a dead branch, or an epsilon-dominated projection can defeat this part even when the cross moment vanishes exactly. Keep the norm-epsilon reading at `tensor_engine/assumptions.py:1666–1674` wherever its floor has no separate certificate.
+
+**Proved — simultaneous depth window.** Suppose there are \(K\) normalized updates, \(|c_\ell(1-c_\ell)|\le H\), \(Q(x_\ell)\le X\), and \(Q(b_\ell)\le B\) on surviving prefixes. Norms with scalar bounded gains give such upper bounds directly. Put \(z_* = a/(8H\sqrt{XB})\). If the start-floor failure probability is \(p_0\) and the per-use branch-floor failure budgets on surviving prefixes are \(p_\ell\), then
+\[
+ \Pr\{\text{all }K\text{ lower-bound steps pass}\}
+ \ \ge\
+ 1-p_0-\sum_{\ell<K}p_\ell-K(1-z_*^2)^{(n-1)/2}
+\]
+for \(0<z_*<1\), with angular cost zero for \(z_*\ge1\). Apply the one-step estimate before the first failing step and use a union bound. No independence of failure events is needed. Multiple positions or examples whose guarantees must hold simultaneously also count as uses.
+
+**Proved — example window.** For gain one, \(Q(x)\le1\), \(0\le c\le1\), \(a=1/2\), and \(\varepsilon_r\le1/8\), the angular cost is at most \(K e^{-(n-1)/32}\). If each conditional raw branch variance is at least \(2\varepsilon_b>0\), the radial cost is at most \(K\exp[-n(\log 2-1/2)/2]\), by the lower chi-square Chernoff bound. Add \(p_0\) and any probability that the conditional variance guard fails. This proves the fixed-depth, width-first reading and a simultaneous window with explicit constants. A summable sequence of failure budgets also gives eventual almost-sure success under a coupling across widths. The default width-limit statement alone does not specify such a coupling. Conversely, a depth-dependent small step can make the angular cost **identically zero**, even at fixed width, by \(2|c(1-c)|\sqrt{XB}\le a/4\). A claim of inevitable angular failure at large depth would be false.
+
+**Proved — failure of parity and a sharp replacement.** Take a renormalized stream of identical coordinates and an independent fair sign \(S\) shared across all coordinates, with \(b=Sx\) and \(Q(x)=1\). Every product \(x_i b_i\) is odd under a private sign flip and has mean zero. Yet \(C=S\) at every width. At \(c=1/2\), the mix is exactly zero with probability \(1/2\). Both input norms are one. A version with ordinary positive RMS epsilon uses a single private standard Gaussian \(Z\) broadcast across the branch, \(x_i=1/\sqrt{1+\varepsilon_b}\), \(b_i=Z/\sqrt{Z^2+\varepsilon_b}\). For \(Z\) in a fixed neighborhood of \(-1\), both input norms clear a fixed positive floor and the normalized update fails that floor. The probability is independent of width. This can occur with iid initialization of **every distinct random parameter**. Broadcasting one sampled output does not create fresh output rows.
+
+**Proved — law identification.** For an arbitrary declared law the exact \(L^2\) criterion for \(C\to0\) is
+\[
+ \frac1{n^2}\sum_{i,j}\mathbb E[(x_i b_i)(x_j b_j)]\longrightarrow0
+\]
+when the displayed moments exist. Marginal flip parity only identifies first moments. A private projection is a graph-checkable sufficient certificate, and the exact signed test on \(T\) is the strongest draw-level replacement. A tied or reused matrix can still qualify if a proof of the conditional projected law, or a direct cross-moment certificate, survives the reuse. In particular, different tokens may use the same matrix and each admit a marginal conditional calculation followed by a union bound. A matrix already used to construct this \(x\) or \(h\), a transposed reuse, a broadcast output row, and a selector that inspected the output all need a new calculation. Conditioning on the global operator event also generally changes the Gaussian law. Bound failures under the original law and intersect with \(E\) if both events are wanted.
+
+**Proved — Lean route.** State the one-step law first on a product of a past space and `Limits.weightLaw n d`. Apply `Limits.map_linear_gaussian` (`Proofs/Limits/Gaussian.lean:143`) at fixed \(h\), then integrate the resulting kernel over the past. This avoids requiring a conditional distribution on an arbitrary \(\Omega_N\). For a short width-first formalization, `rms_gaussian_row_isotropy` at `Proofs/AttnCond/Norm.lean:132` gives the exact second-moment calculation after expanding the finite double sum. Markov applied to \(C^2\) already suffices for fixed \(K\). For the exponential version, add the scalar lemma for \(G_1^2/(G_1^2+\sum_{i>1}G_i^2)\) and the chi-square Laplace integral above. Transport by `HasLaw`, use a finite union bound, and induct over the good prefix with `Positivity.normResidual_step`. Keep `normalized_residual_forward_lower_flip` at `Proofs/Positivity.lean:448–454` as the expectation lemma. The angular or second-moment lemma supplies the missing spatial assertion.
+
+## 3. The witness and the \(\alpha=1\) boundary
+
+**Proved — witness transport.** Use the existing `drawNet`, the frozen gradient \(\gamma(\omega)=\sum_{\ell<L} Z_{b,\ell,00}\), input one, norm epsilon one, and the witness rates \(c,cN^{-3/2},cN^{-3/2},cN^{-1}\). Project the structural fields of `drawNet_base0` and use `drawNet_adam`, `drawNet_isGauss`, `drawNet_measM.toAE`, `measurable_initZ_w`, and `drawNet_jointLaw`. The public witness can expose the reduced fields directly. `drawNet_step_ne` supplies nonzero steps where \(c\ne0,N>0,\gamma\ne0\), and `drawNet_not_bsym` excludes `BSym` in **every** active block for \(c\ne0,N>0\), for any choice of event. `witness_half_gauss` retains all three conclusions. These are PR `Witness7.lean:77,87,186,199,236` and the generated-claim wrapper in PR `Proofs/TrainedDeep.lean:79–95`. This witness disproves the implication to the pointwise symmetry hypothesis. By itself it gives neither a sign nor a nonzero value for a trained prefix cross integral.
+
+**Proved — what must cancel at \(\alpha=1\).** For fixed \(N\) write
+\[
+ D_\ell=M.db_\ell[2]=M.dbW_\ell
+   = k_{B,\ell} W^0_{B,\ell}\bigl(M.dh_\ell[2]+M.dh_\ell[3]\bigr),\quad
+ P_j=\sum_{\ell<j}D_\ell,\quad
+ H_\ell=\mathbb E[1_E\langle P_\ell,D_\ell\rangle/n].
+\]
+The quantities read by `StreamProp` are \(s^P_j=kP_j\) and
+\(n^P_j=\operatorname{rmsnorm}_\varepsilon(x_j+kP_j)-\operatorname{rmsnorm}_\varepsilon(x_j)\). With the existing integrability bounds,
+\[
+ \mathbb E[1_EQ(s^P_j)]
+ =k^2\left(\sum_{\ell<j}\mathbb E[1_EQ(D_\ell)]+2\sum_{\ell<j}H_\ell\right).       \tag{1}
+\]
+The exact diagonal identity at **every** unscaled prefix is equivalent to \(H_\ell=0\) for every \(\ell\), by successive subtraction. The routed forward identity of P158 row 17 concerns \(x_\ell,b_\ell\). Its diagonal energy increment is \(k^2\sum\mathbb E[1_EQ(b_\ell)]\). The forward centered prefix \(x_j-x_0\) also uses only initialization. Neither contains the grown first-layer matrix or the trained incoming change in `dh`. The distinction is explicit at `TrainedDeep/Net.lean:34–45,94–115` and `TrainedDeep/Sym.lean:44–59`.
+
+### A two-step history giving coherent trained energy
+
+**Proved — construction.** Let \(d_0=d_3=1\), \(n=m=L\), \(k=1/L\), all forward multipliers one, norm epsilon one, and \(X_0=1\). Use independent standard Gaussian raw coordinates for all matrices. First take embedding and \(A_\ell\) scales zero, \(B_\ell=Z_{b,\ell}/\sqrt n\), and an independent readout at its allowed scale. These scales satisfy the actual upper-envelope premises. For column \(j\), set
+\[
+       T_{\ell j}=\sum_i B_{\ell,ij},\qquad
+       I_{\ell j}=1_{\{T_{\ell j}>0\}},\qquad V_\ell=B_\ell I_\ell .
+\]
+The \(T_{\ell j}\) are iid standard normal. Choose \(t=2\), any admissible fixed betas, and Adam damping one. Give the embedding the frozen entry gradient \(-1\) and rates \(0,2\). Give entry \((j,p)\) of \(A_\ell\) the frozen gradient \(-I_{\ell j}\) and rates \(2/n,0\). Use zero gradients for the remaining layers. The frozen Adam direction is \(g/(|g|+1)\), so
+\[
+  \Delta W_e=\mathbf1,\qquad (G_{A,\ell})_{jp}=I_{\ell j}/n,\qquad
+  \Delta A_\ell=G_{B,\ell}=\Delta B_\ell=0 .
+\]
+The histories are measurable, use common schedules within the prescribed groups, and satisfy the \(\alpha=1\) envelopes at a fixed step count. For a real-indexed ray take \(n=m=L=\max(1,\lceil N\rceil)\). The construction uses only permitted dependence of a first-layer history on the last matrix in its block.
+
+**Proved — evaluation of the actual channel.** The base stream \(x_\ell\) is zero and its total incoming change \(s_0=\mathbf1\). Write \(\bar v=n^{-1}\sum_i v_i\). At block \(\ell\), the nonzero norm-change input is in channel 3 and equals \(s_\ell/\sqrt{1+Q(s_\ell)}\). The grown \(A_\ell\) sends this to the vector \(I_\ell\,\bar s_\ell/\sqrt{1+Q(s_\ell)}\). The ReLU at base point zero passes it whenever \(\bar s_\ell\ge0\). Substitution in `linChg`, `propSum` and `db_two` therefore gives **exactly**
+\[
+ q_\ell=\frac{\bar s_\ell}{\sqrt{1+Q(s_\ell)}},\qquad
+ D_\ell=q_\ell V_\ell,\qquad
+ s_{\ell+1}=s_\ell+L^{-1}D_\ell,\qquad s^P_j=s_j-\mathbf1 .
+\]
+Indeed \(\bar V_\ell=n^{-1}\sum_j(T_{\ell j})_+\ge0\), so induction gives \(\bar s_\ell\ge1\) and \(0<q_\ell\le1\). This uses the `dbW` contribution from `dh[3]` at the outer init matrix. Looking only at a propagated change through the two init matrices would miss the example.
+
+**Proved — quantitative obstruction on the repository event.** On \(E\), \(\|B_\ell\|_{\rm op}\le\sqrt{128}\) by the stipulated \(64(n+m)\) test. Consequently \(\sqrt{Q(V_\ell)}\le\sqrt{128}\), \(\sqrt{Q(s_\ell)}\le1+\sqrt{128}\), and
+\[
+ q_\ell\ge q_*=\big[1+(1+\sqrt{128})^2\big]^{-1/2}.
+\]
+Put \(\mu=\mathbb E[Z_+]=1/\sqrt{2\pi}\), \(d=q_*\mu/2\). Chebyshev gives
+\[
+ \Pr\!\left\{\frac1{nL}\sum_{\ell,j}(T_{\ell j})_+<\mu/2\right\}
+ \le\frac{4(\pi-1)}{nL}.
+\]
+On the intersection of \(E\) with the complementary good event, \(\overline{s^P_L}\ge d\). If \(p=[1-\Pr(E^c)-4(\pi-1)/(nL)]_+\), it follows that
+\[
+ \mathbb E[1_EQ(s^P_L)]\ge p d^2,\qquad
+ \mathbb E[1_EQ(n^P_L)]\ge p\,\frac{d^2}{1+d^2}.
+\]
+The second inequality uses \(x_L=0\) and the **actual norm difference**. Here \(p\to1\). The diagonal in (1) before multiplication by \(k^2\) is \(O(L)\), since \(Q(D_\ell)\le128\) on \(E\). Hence \(\sum_{\ell<L}H_\ell=\Omega(L^2)\). This supplies a cross-integral obstruction independently of the witness’s failure of `BSym`. The general coherent upper estimate \(O(k^2L^2)=O(1)\) in squared units is sharp for both consumers.
+
+**Proved — positive-scale variant.** The obstruction persists for strictly positive, width-correct initialization scales. Take embedding sd \(\delta\) and \(A_\ell\) sd \(\delta/\sqrt n\), using the same raw draws and histories, for a sufficiently small **fixed** \(\delta>0\). On \(E\), the embedding vector has RMS \(O(\delta)\), every \(A_\ell\) has operator norm \(O(\delta)\), every \(B_\ell\) has bounded operator norm, and \(\|G_{A,\ell}\|_{\rm op}\le1\). The forward recursion gives \(\sup_\ell\sqrt{Q(x_\ell)}=O(\delta)\), since RMS normalization has output RMS at most one. In the change recursion, ReLU is 1-Lipschitz, and RMS normalization at epsilon one is uniformly Lipschitz. Comparing to the zero-scale construction, the RMS difference \(e_\ell\) of the incoming changes obeys \(e_0=0\) and \(e_{\ell+1}\le(1+C/L)e_\ell+C\delta/L\), with an absolute \(C\) on \(E\). Indeed each newly inserted \(A_\ell\) acts on a bounded norm output or difference, and the existing \(G_{A,\ell}\) acts on a difference bounded by \(O(e_\ell+\delta)\). Thus \(\sup e_\ell=O(\delta)\). All block changes still exit in `db[2]`, since the current \(A,B\) steps and grown \(B\) vanish. Both \(s^P_L\) and its norm read are within \(O(\delta)\) in RMS of the preceding example on \(E\). Taking \(\delta\) small relative to the two positive RMS lower bounds preserves them. No fitted constant is involved.
+
+**Proved — strongest prefix consumer.** Under the existing \(\alpha=1\) `PNCore`, `Gs`, measurability and event hypotheses, `stream_one_c` and `dbW_le` bound each truncated diagonal term by a common \(D(N)=g_B G_c S=O(1)\). Thus a necessary and sufficient additional order condition for the asserted **pair** of stream and norm upper bounds is the one-sided condition
+\[
+ \sup_{j\le L} k^2\sum_{\ell<j}H_\ell=O(L^{-1}).
+\]
+Sufficiency uses (1), \(k^2L=O(L^{-1})\), and `ms_rmsnorm_change`, which bounds the norm read by \(4/\varepsilon\) times the stream bound. Necessity follows from the stream member of the pair and the nonnegative diagonal. At \(k\asymp L^{-1}\) this is an \(O(L)\) upper budget on cumulative cross integrals. Exact \(H_\ell=0\) is a simpler sufficient input. A law certificate for it is invariance of \((1_E,P_\ell,D_\ell)\) under \((e,p,d)\mapsto(e,p,-d)\). Conditional centering \(\mathbb E[1_E D_\ell\mid P_\ell]=0\) also suffices. For a Gaussian last matrix, a producer can prove the flip law if the previous prefix and current `propSum dh` factor through information fixed by its flip, and the event is flip-even. Histories may depend on that matrix through flip-even information. No global pointwise involution on all optimizer state is necessary.
+
+**Proved — Lean interface.** Extract the integrability and polarization induction from `E_ms_Sw` at `TrainedDeep/Sym.lean:246`. Give its exact-diagonal version the binder `∀ l < L, ∫ ω, (E N).indicator (fun ω => crossN (prefix l ω) (M.dbW N ω l)) ω = 0`. In the budget version retain the twice-summed cross integral when applying `ms_add_smul`, `integral_add`, `integral_const_mul` and `Finset.sum_range_succ`. `BSym` implies the exact binder by the existing proof. The law version follows by integrating the odd scalar against the pair law. In `TrainedStack/StreamProp.lean:43–47,82–94` replace only the invocation of `E_ms_Sw`; reuse the pointwise prefix bound, `db_two`, `hblk`, and the norm argument. Lines 134–171 give the Adam natural wrapper and event bound. It can use the same reduced readout constructor at the \(\alpha=1\) scales, with the cross certificate as an additional premise. The optimizer-independent `Gs` consumer also remains available to Muon. The counterexample specifically rules out dropping the prefix premise from the Adam wrapper.
+
+## 4. Engine rule, goldens, and executable conformance
+
+**Proved — rule implied by the results.** A producer can make the following decisions from graph and declared-law information. They are changes in the justification of coefficients and attainment. The current checkout does not implement the new spatial or prefix certificate.
+
+| Site | Inputs and output |
+|---|---|
+| PR `assumptions.py:853–866`, `claims/trained_deep.py:550–595` | Match the indexed gain-free pre-norm ReLU stack, private parameter identities, joint initialization and independent bounded input, gauge, size ray, scales, fixed epsilon and Adam history envelope. Report the three half-depth conclusions, the operator-event budget, and `DRAW_DEPENDENT` witness coverage. Replace the Gaussian wrapper’s five readout premises and the `PNBase0` wording. Keep generic `DEPTH_COHERENCE` outside the matching case. HORTH and InitHolder are already routed on this PR. |
+| Master `claims/positivity.py:630–636,657–665,1277,1374`, `claims/attainment.py:163–244` | Read the actual feature reduction, executed step and factor, stream start, branch norm, epsilon, scalar gains, projection orientation, independent output-row count, parameter aliases and all ancestors of the stream and projection input. Read the joint law of those sources, including the input. For a qualifying use report the angular law or tail, the radial premise or its probability, the number of uses, and the resulting attainment regime. Discharge `INIT_STREAM_BRANCH_ORTHOGONALITY` **at that use**. Omit the global `Stated` only if every consuming use discharges it. A deterministic gate may also prove attainment without reading orthogonality. |
+| Master `claims/trained_stack.py:954`, `TrainedStack/StreamProp.lean:134–171` | For the \(\alpha=1\) init part, consume an exact or budgeted prefix certificate for the actual history and event. Report \(O(L^{-1/2})\) RMS for stream and norm with that certificate. For arbitrary histories report the coherent \(O(1)\) RMS upper bound and retain `DEPTH_COHERENCE` for a requested stronger reading. |
+
+**Proved — refusal conditions.** A Gaussian initializer on a parameter is evidence about its draw; it does not create an independent draw per use. `tensor_engine/codegen.py:70–82` distinguishes constant, rescaled, orthogonal, uniform and Gaussian initialization. Inspect effective parameter identity and law after sharing, initialization overrides and transforms. For the spatial rule, `_orthogonal_inputs` tests a nonzero pair and odd product under an eligible flip. `_constant_step` is implemented via `fresh`, so its interpretation also depends on the residual parameter’s constant-init semantics. `_renormalised_inputs` uses graph provenance; it does not supply a numerical lower bound for an arbitrarily small Gaussian norm. Refuse the corresponding **certificate** for unsupported row sharing, unchecked dependence, a mismatched norm or reduction, nonuniform steps, or a missing floor. Where the old flip guard is met, its width-limit reading may remain explicitly `Stated`. Where the structural lower row fails, retain `upper_only`. Unit-gauge placement, learned norm gains, attention, routing, a different optimizer transform, or a different residual recurrence prevent applying the whole half-depth theorem unless separately covered. Coefficients for other justified uses remain available.
+
+**Proved — golden predictions.** The two cited sections are transformer evaluations. The gain-free ReLU stack theorem does not certify either whole graph. Their common Adam rows and the normalized attainment rows give concrete conformance targets. Here the table entries are \((\sigma,\mu,\mathrm{grad})\) in the golden’s units. Sources are `tests/golden/derivation/deep_alpha_half.txt:236`, `tests/golden/derivation/deep_normalized_alpha_half.txt:227`, and `tensor_engine/model_zoo/models.py:111–155`.
+
+| Parameter or output | Prediction |
+|---|---|
+| `embed`, `unembed` | \((1,1,n^{-1})\), \((n^{-1},n^{-1},1)\) |
+| `W_q`, `W_k` | \((n^{-1/2},n^{-1},L^{-1}n^{-1})\) |
+| `W_v`, `W_o`, `W_up`, `W_down` | \((n^{-1/2},L^{-1/2}n^{-1},L^{-1/2}n^{-1})\) |
+| `q_norm`, `k_norm` | \((L^{-1/4},L^{-1/4},L^{-3/4})\) |
+| Pre-norm `ln_attn`, `ln_mlp`; normalized `step_attn`, `step_mlp` | \((1,L^{-1/2},L^{-1/2}n^{-1})\) |
+| `res_attn`, `res_mlp` forward | \(1\), meaning exponent zero. In the normalized graph the final projections are `W_o` and `W_down`, followed by gain-free branch RMS norms. Under the declared private Gaussian law both admit the angular certificate per position. Their radial floors still need the declared input/branch law or the norm-dominance reading. |
+
+**Proved — attainment provenance.** `tests/test_positivity_init_survey.py:50–80` pins nine normalized targets per optimizer, including width `mu` and `sigma` for `W_down`, depth and width `mu` and width `sigma` for `W_up`, and depth and width `mu` for `step_mlp` and `unembed`. The supporting init rows cite `normalized_residual_forward#0` at `res_attn` or `res_mlp`, with basis `normalized_residual_forward_lower`. The proposed rule strengthens the spatial justification of those rows on qualified laws. It does not infer a trained optimizer lower bound from the Gaussian angular calculation.
+
+**Proved — release coverage from the supplied traces.** These are the recorded runs at `9ca8e43e5`. None records the nGPT spatial reading. None matches the full PR theorem.
+
+| Release graph | Recorded scope and consequence |
+|---|---|
+| Dense Llama | Width and depth, AdamW and Moonlight. The trace has attention, learned norms and gated MLP projections. Its AdamW `wo` and `w2` rows put \(L^{-1}n^{-1/2}\) in init std. Retain the traced depth policy. `P157-llama-engine.txt:3–20,50`. |
+| GDN | Width-only trace with convolutions, gated delta mixing, and MLP. There is no traced growing-depth policy or normalized-residual gate to discharge. `P157-gdn-engine.txt:3–25,68–70,194`. |
+| KDA | Width-only trace with delta mixing and additional projections, including `f_down` and `f_up`. The same scope limit applies. `P157-kda-engine.txt:3–25,71–73,203`. |
+| DeepSeek-V4.1 | Width, depth, experts and granularity, with hyperconnections, attention, routing and mixed optimizer geometry in the release policy. Depth coherence remains stated in both recorded derivations. The unresolved routing/operator issues have separate causes. `P156-engine-9ca8e43e5.txt:3–7,175–177,264–265`. |
+| Kimi K3 | Width, depth, experts and granularity, with mixer projections, routed/shared experts and block-unit-RMS Muon groups. The depth policy and unresolved routed coefficients remain. `P157-kimi_k3-engine.txt:3–29,250–251`. |
+
+**Numerical — existing evidence only.** The supplied P158 scalar probe, at the actual \(64(p+q)\) threshold, reports \(+0.00026\) (\(t=0.9\)) for iid initialization with \(X_0=1\), \(+0.17954\) (\(t=660\)) for \(X_0=\operatorname{sgn}(Z_e)\operatorname{sgn}(Z_b)\), and \(+0.31815\) (\(t=614\)) for \(Z_e=Z_b,\ X_0=1\). These measure truncated forward HORTH. The last two are useful controls for omitted **joint** law checks. They do not measure the normalized spatial gate or the trained prefix. `results/pro_answers/verify/P158.md:5–19`.
+
+**Proved — executable test specification and its oracles.** The following is a proposed regression test. I did not run it.
+
+1. Call `derive_for(graph, ADAM, init_independent_of=("depth",))`, obtain the actual `parameterize` rules and factors, and construct `GraphModel` with those rules, the concrete shape and the same declared init law. Check the coefficient rows above and the use-specific attainment provenance. Use `forward(..., record=True)` or instrument the actual residual calls to capture every needed layer and position. `solve.py:2947`, `torch_model.py:115,539`, and `torch_ops.py:320` are the normal entry points.
+2. On the normalized private-projection arm, record \(x,h,y,b,s,\mathrm{factor},x^+\). Check \(Q_y\), the RMS branch formula, the pre-normalization mix and \(Q(x^+)=T/(T+\varepsilon_r)\) on each recorded draw. For independent initialization draws at a fixed use, compare \(C^2/(Q(x)Q_b)\) on nonzero radii against its **declared** beta law, or compare gate violations against its exact cap probability. Use an exact binomial acceptance region for a fixed cap, allocated in advance across checked uses. Treat positions sharing a projection as one draw for sampling purposes. Check radial failures separately.
+3. As a failing control, replace the private output rows by one Gaussian scalar projected then broadcast across the feature axis, use the constant-direction start from the parity counterexample, and choose \(c=1/2\). Execute the same residual and norm. Paired \(Z,-Z\) preserves the product-flip test exactly; \(|C|\) stays order one. The private-row certificate must refuse this graph. The captured \(Z\) near \(-1\) must show the predicted small mix and loss of the floor. This distinguishes a working spatial guard from a guard that merely asks for a sign flip.
+4. On a matching untied pre-norm ReLU arm, save \(W^0\), inject the witness’s frozen draw-dependent gradient, and run `EngineOptimizer.step` with the derived free Euclidean Adam groups, zero decay and fixed betas. At step \(s\) compare state `t`, `m`, `v`, bias corrections and parameter displacement against \(s,\ (1-\beta_1^s)\gamma,\ (1-\beta_2^s)\gamma^2\), and \(-\sum_{u\le s}\eta_u\gamma/(|\gamma|+\varepsilon_{\rm opt})\), using the actual group rates and damping. For the \(\alpha=1\) adversarial arm use the two schedules and gradients above, and verify the binary grown rows, the zero current \(A\) step, the captured `dbW` prefix and both norm reads. Reconstruct the hybrid channels from saved \(W^0,G,\Delta W\); a difference of two fully trained forward passes is a different quantity. The executed state update is at `torch_optim.py:226–293` and `calculus.py:1453–1477`.
+
+**Proved — disposition.** The half-depth Gaussian special case can lose all five readout assumptions without weakening its conclusions. The normalized spatial `Stated` can be discharged per use with an angular certificate and explicit radial conditions. For the trained \(\alpha=1\) stream-init part, a prefix condition is mathematically substantive even under independent Gaussian initialization, positive initialization scales, fixed norm epsilon, fixed Adam step count, and an overwhelmingly probable operator event. All new interfaces above are mathematical proposals. I made no repository edits and ran no tests, builds, Lean, derivations, or training.

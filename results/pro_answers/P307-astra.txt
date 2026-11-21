@@ -1,0 +1,265 @@
+GPT-6.2 Astra — `gpt-6.2-astra`
+
+**Proved.** At a fresh, two-sided SOAP step with resolved, simple positive singular values, the probe reads
+\[
+S(G)=\frac{\|G\|_*}{\operatorname{rank}G}.
+\]
+Shampoo reads \(Q(G)=\|G\|_F^2/\operatorname{rank}G\). Consequently, even a perfectly constant Shampoo statistic permits a positive SOAP slope. Its source can be measured exactly on the same gradients: it is the change in the ratio of the arithmetic mean to the RMS of the singular values.
+
+**Numerical.** Independent isotropic Gaussian token features and cotangents give a no-fit proportional-limit prediction of **+0.07342** on the \(T=64\) window and **−0.51424** on the \(T=512\) window. The former falls **0.01558**, or **3.9 reported SE**, below +0.089. These numbers use the probe’s log-slope estimator. The Gaussian calculation explains the sign and much of the size, but does not establish the zoo-transformer coefficient.
+
+**Proved.** For fixed attained rank, the SOAP and root-Shampoo statistics have the same *power exponent* under much weaker conditions than spectral flatness. A vanishing *local slope* requires more. The engine can report a finite-width correction and a distinct aspect-ratio validity window when supplied with a joint token law. Fans, token count, marginal covariances, and even both marginal Gram laws **plus the exact Shampoo reading** do not determine that correction.
+
+## 1. What the executor measures
+
+**Proved — fresh state, \(0\leq\beta_1,\beta_2<1\), exact real arithmetic.** Write \(G\in\mathbb R^{p\times q}\), \(c=1-\beta_2\). The first refresh diagonalizes \(cGG^\top+\varepsilon I_p\) and \(cG^\top G+\varepsilon I_q\). For the returned orthogonal bases let \(Z=Q_L^\top GQ_R\). The actual state satisfies
+\[
+\widehat m=G,\qquad v_{ij}=c Z_{ij}^2,\qquad
+\sqrt{\widehat v_{ij}}=|Z_{ij}|.
+\]
+The code adds \(\varepsilon\) **after** this last square root. The probe reads the mean \(M_k(Z)\) of the \(k\) largest entries of \(|Z|\), flattened over **all** coordinates, with \(k=\texttt{matrix_rank}(G)\). The identity shift changes no exact eigenspace. It can leave a choice of basis within one. See [calculus.py:2739](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2739>), [bias correction:407](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:407>), and `9859bc18a:tests/test_preconditioner_rank.py:257–279`.
+
+**Proved — arbitrary exact choices of both eigenbases.** Index them by the unshifted Gram eigenvalues. The intertwining identity \((GG^\top)G=G(G^\top G)\) gives
+\[
+(\lambda_i-\mu_j)Z_{ij}=0.
+\]
+Zero eigenspaces contribute zero, because \(\|Gv\|^2=v^\top G^\top Gv\), and likewise on the left. In each positive equal-eigenvalue block \(\lambda=s^2\) of multiplicity \(d_s\), \(G/s\) is an isometric isomorphism between the two spaces. Thus, up to row and column permutations,
+\[
+Z=\bigoplus_{s>0}sO_s\ \oplus\ 0,\qquad O_s\in O(d_s).
+\]
+This is the unconditional state-read identity. With simple positive spectrum, or paired bases differing by signed permutations in every positive block, \(M_k=k^{-1}\sum_{j\le k}s_j^\downarrow\) for \(k\le r=\operatorname{rank}G\). For \(k>r\) the aligned numerator is the full nuclear norm with zero padding. At \(k=r\) the Shampoo reading is \(Q\). At \(k<r\) its numerator too is truncated, to \(\sum_{j\le k}s_j^2\). Rank zero makes the probe’s mean undefined. [Shampoo executor:2505](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2505>)
+
+**Proved — counterexample to an unconditional nuclear-norm reading and polar step.** Take two equal positive singular values \(s\). A matched block gives \(M_2=s\). A relative \(45^\circ\) basis gives four absolute entries \(s/\sqrt2\) and \(M_2=s/\sqrt2\), with exactly the same Gram spectra and trace. In the \(\varepsilon\downarrow0\) step even the Frobenius norms of the directions differ, \(\sqrt2\) versus \(2\). A repeated **zero** alone cannot do this at an exact first step. Repeated positive blocks interspersed with smaller singular values require a *global* top-\(k\) selection. One large mixed block can occupy more than its multiplicity among the selected entries. This qualifies the diagonal and \(UV^\top\) premise in [Rotated.first_step:2767](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2767>). Its `spectral_response(law, 0)` also uses its own spectral cutoff, \(10^{-12}s_{\max}\), different from this probe’s. [step_constants.py:1124](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:1124>)
+
+**Proved — a sharp exponent bound even with positive multiplicities.** In exact Gram bases, for \(r>0\),
+\[
+\frac{\|G\|_F}{r}\ \leq\ M_r(Z)\ \leq\ \frac{\|G\|_F}{\sqrt r}.
+\tag{1}
+\]
+The upper bound is Cauchy–Schwarz. For the lower bound there are at most \(r^2\) supported coordinates. Decompose their decreasing absolute-value vector into nonnegative multiples of vectors with \(j\) leading ones. Each such vector has Euclidean norm \(\sqrt j\leq\min(j,r)\), its top-\(r\) sum. Apply the triangle inequality and add. Matched equal singular values attain the upper bound. A constant-modulus orthogonal block attains the lower bound where such a block exists. In particular, the assertion in `DEGENERATE_EIGENBASIS` that remixing changes no exponent has a fixed-rank justification for **this reading**. At growing multiplicity a Hadamard block of order \(r=2^j\) changes the reading by \(r^{-1/2}\) relative to matched bases.
+
+**Proved — scope in time.** With the default `every=10`, refreshes are at \(1,11,21,\ldots\). SOAP accumulates \(L,R,m\) in stored coordinates. On a refresh it replaces \(Q_L,Q_R\), but neither transports nor clears \(v\). Between refreshes the fresh gradient need not share the cached Gram bases. Even refreshing every step diagonalizes accumulated Grams. The theorem applies to a fresh first state, not an arbitrary refresh. The supplied Shampoo stale-preconditioner observations do not supply a SOAP history law. [calculus.py:2574](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2574>), [calculus.py:2749](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2749>)
+
+### Precision and rank
+
+**Proved — conditional error certificate.** In float64 the executor also uses float64 for `eigh`. `Formed.FLOAT32` is a minimum working width. The Grams and \(v\) are formed in the state dtype, and eigenvectors are cast back to it. The default SVD rank threshold is \(\tau=\max(p,q)\,\mathrm{eps}_{\rm mach}\,s_1\), about \(1.14\,10^{-13}s_1\) at width 512 in double. Rank stability requires the cutoff to separate the retained and dropped singular values by more than the SVD and gradient-formation errors. Gram eigenvector stability is a different condition, involving gaps in **squared** singular values. [working_precision.py:7](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/working_precision.py:7>), [PyTorch `matrix_rank`](https://docs.pytorch.org/docs/stable/generated/torch.linalg.matrix_rank.html)
+
+**Proved — a quantitative way to rule out a numerical explanation.** For the same \(k>0\),
+\[
+|M_k(Z+E)-M_k(Z)|\leq \|E\|_F/\sqrt{k}.
+\tag{2}
+\]
+This follows by maximizing the signed sum over subsets of \(k\) entries. Use a signed, permuted singular diagonal as reference, and include the errors of rotation, squaring, bias correction and square root in the comparison of absolute readings. For a simple resolved mode with raw Gram gap \(g_i=c\min_{j\ne i}|s_i^2-s_j^2|\), including zero when present, a Gram backward error \(h<g_i/2\) gives a sine error at most \(2h/g_i\) on that side. Here \(h\) includes Gram formation, casting, the shifted eigensolve and the scale of \(\varepsilon I\). In either multiplication a standard componentwise formation bound is \(\gamma_d |G||G|^\top\) or its right-side counterpart, with \(\gamma_d=du/(1-du)\) in normal arithmetic. One may instead certify residuals and orthogonality directly. Sum the signed unit-vector errors in quadrature weighted by \(s_i^2\) on each side, then add the two bounds. An unresolved tail costs at most twice its Frobenius norm in this comparison. This avoids requiring a gap between two negligible tail modes.
+
+**Numerical — fourfold width window.** A spurious slope of \(+0.089\) needs an endpoint ratio error of \(4^{0.089}=1.13131\). If each endpoint has relative error at most \(\eta\), its slope error is at most \(\log((1+\eta)/(1-\eta))/\log4\). Thus an error below **6.16% at both endpoints** excludes this explanation. A cutoff explanation acting only through a denominator near 64 would require roughly seven or eight essentially massless modes’ difference to produce this ratio. The \(10^{-30}\) diagnostic never enters the exact root-state reading as an additive term. It can affect finite arithmetic if the shift obscures gaps or if the solver selects different bases in a cluster. Double precision alone proves neither happened. The given slopes contain no residual or gap certificate.
+
+**Proved — the separate update condition.** A spurious null-coordinate reading of size \(\ell\) produces a normalized first-step magnitude \(\ell/(\ell+\varepsilon)\). To bound it by \(a\in(0,1)\) requires \(\varepsilon\geq(a^{-1}-1)\ell\). A diagnostic can therefore read the leading root entries accurately and produce a poor update at the same time. This is the distinction needed at [DAMPING_ABOVE_ROUNDOFF:2029](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2029>). The float32 figure quoted there is an empirical observation, not a universal error constant.
+
+## 2. Finite-width law
+
+**Proved — arbitrary joint token law.** Use columns for tokens. Write the actual stored gradient, including the parameter multiplier, loss reduction and entry scales, as
+\[
+G=\frac{a}{\sqrt{pq}}YX^\top,\qquad
+Y\in\mathbb R^{p\times T},\quad X\in\mathbb R^{q\times T},\quad a>0 .
+\]
+For example, absorb a \(1/T\) mean loss into \(a\) if it has not already been included in the cotangents. A deterministic token weighting can be absorbed in the columns. Put
+\[
+ A=X^\top X/q,\quad B=Y^\top Y/p,\quad K=A^{1/2}BA^{1/2}.
+\]
+The positive squared singular values of \(G\) are \(a^2\lambda_i(K)\), including multiplicities. This follows from polar factorization, or by interchanging the factors in the nonzero spectrum of a rectangular product. The attained rank is \(\operatorname{rank}(B^{1/2}A^{1/2})\). The count \(\min(T,p,q)\) is an upper bound. Repeated inputs, token dependencies, masking, or orthogonal token supports of \(A\) and \(B\) can lower it. Independent Gaussian factors attain the bound almost surely by the nonvanishing-minor polynomial argument. Independence of input **IDs** and target **IDs** implies no such result for the forward and backward factors of a transformer.
+
+**Proved — exact quadrature and dispersion identity.** With resolved positive modes and \(k=r\), the two integrands are
+\[
+ S=\frac{a}{r}\operatorname{tr}\sqrt K,\qquad
+ Q=\frac{a^2}{r}\operatorname{tr}K.
+\tag{3}
+\]
+Integrate the desired functional, including its logarithm when required, against the **joint** width-indexed law of \((a,A,B)\). Numerical truncation uses the top \(k\) eigenvalues and the actual denominator \(k\). Positive ties with unpaired bases require the relative block law from §1. Define \(x_i=s_i^2/Q\) on the selected positive modes, using the corresponding truncated \(Q\) if necessary. Then
+\[
+ C=\frac{S}{\sqrt Q}=\frac1r\sum_i\sqrt{x_i},\qquad
+ 1-C=\frac1{2r}\sum_i\frac{(x_i-1)^2}{(1+\sqrt{x_i})^2}.
+\tag{4}
+\]
+Here the display uses \(r\) selected modes. It follows by rationalizing \(\sqrt{x}-1\) and using \(\sum(x_i-1)=0\). The identity holds down to \(x=0\). In particular, replacing every denominator by \(4\) in a broad or hard-edge spectrum is unnecessary. Also \(C^2=(\sum s_i)^2/(r\sum s_i^2)\). Thus every paired log-slope splits **exactly** into half the squared-statistic slope and the slope of \(\log C\).
+
+**Proved — what tends to exponent zero.** If \(1\leq r\leq T_0<\infty\), (1) gives \(\log M_r=\log\|G\|_F+O(\log T_0)\) pointwise. Thus the power exponent, if defined by division by \(\log n\), is precisely the Frobenius exponent. In particular it is zero if the stored Frobenius scale is \(n^{o(1)}\). For proportional-window **log slopes**, a sufficient stronger condition is convergence of \(a,A,B\) to finite limits yielding positive \(S_\infty\), stable selected rank, and simple or paired finite-width modes. For expectations, require convergence of the log reading in \(L^1\), for example by convergence in probability and uniform integrability. Then \((\mathbb E\log S_{bn}-\mathbb E\log S_n)/\log b\to0\) for fixed \(b>1\). Rank-deficient limiting kernels are allowed if the denominator is controlled separately. No lower bound on every limiting eigenvalue is needed when the trace of the square root stays positive.
+
+**Proved — failure cases.** Bounded oscillation of spectral shape at constant Frobenius norm can prevent local slopes tending to zero. Multiplying a fixed-rank gradient by \(n^\alpha\) changes the power exponent to \(\alpha\). Even constant **expected energy** is insufficient for the probe’s log statistic. Multiply a fixed simple-spectrum gradient with probability \(1/2\) each by \(n^{-\alpha}\) or \(\sqrt{2-n^{-2\alpha}}\), \(\alpha>0\). Its mean squared scale stays fixed and its expected log slope tends to \(-\alpha/2\). Without a log-integrability or typical-scale hypothesis one cannot transfer a mean-energy result to the reported statistic.
+
+### An explicit no-fit model
+
+**Proved — independent real Gaussian rows, fixed \(T\), rectangular fans.** Suppose all entries of \(X,Y\) are independent standard normals, \(a\) is deterministic, and ultimately \(p,q\geq T\). Let \(d=p^{-1}+q^{-1}\). Then
+\[
+\begin{aligned}
+\mathbb E Q&=a^2,\\
+\mathbb E S/a&=1-\frac{T+1}{8}d+O_T(d^{3/2}),\\
+\mathbb E\log(S/a)&=-\frac{T+1+2/T}{8}d+O_T(d^{3/2}).
+\end{aligned}
+\tag{5}
+\]
+The root reading approaches its limiting scale from below. The \(2/T\) in the log formula matters, particularly at rank one. The fixed-\(T\) expansion is not an error estimate at \(T/p=1/2\).
+
+**Proved — derivation and finite error control.** Write \(\tau=\operatorname{tr}/T\), \(A=I+H,\ B=I+J\). Near the identity, expand the trace of the square root of \(AB\), which equals that of \(K\). Through degree two the result is
+\[
+1+\tfrac12\tau(H+J)-\tfrac18\tau(H-J)^2.
+\]
+The cross term includes the \(HJ\) term in \(AB\). Gaussian fourth moments give \(\mathbb E\tau H^2=(T+1)/q\), \(\operatorname{Var}(\tau H)=2/(qT)\), and the corresponding formulas for \(J\). Independence kills the mixed expectation. Taking a logarithm subtracts half the variance of the linear term. This proves the coefficients in (5). For fixed \(T\), centered sample-covariance moments of order \(j\) are \(O_T(d^{j/2})\) for even \(j\), by expanding sums of independent centered rows. Localize to \(\|H\|,\|J\|\leq1/4\), where the matrix series has a bounded cubic remainder. On the complement use higher even moments and Hölder. For the negative log tail use the log-determinant lower bound below and the finite log moments of its chi-square factors.
+
+**Proved — an alternative two-sided bound that also covers small eigenvalues.** Set \(D_2=\mathbb E\tau(K-I)^2\) and \(D_3=\mathbb E\tau|K-I|^3\). For the Gaussian model,
+\[
+D_2=(T+1)(p^{-1}+q^{-1})+\frac{T+3}{pq},
+\qquad
+\left|\mathbb E S/a-\left(1-D_2/8\right)\right|\leq 3D_3/8
+\quad (r=T).
+\tag{6}
+\]
+Indeed \(\mathbb E[BAB\mid A]=(1+1/p)A+\operatorname{tr}(A)I/p\). Taking a trace after multiplication by \(A\) gives the stated \(D_2\). The scalar remainder in \(\sqrt{x}=1+(x-1)/2-(x-1)^2/8+R\) is exactly
+\[
+R=\frac{\sqrt{x}+3}{8(1+\sqrt{x})^3}(x-1)^3,\qquad x\geq0.
+\]
+This proves (6) without an inverse smallest eigenvalue. When the bound is wide, the exact quadrature below still applies.
+
+**Proved — exact finite Gaussian quadrature on either side of the count crossing.** Let \(l=\min(p,q,T)\) and let \(d_1,d_2\) be the other two dimensions. Take independent \(l\)-dimensional real Wishart matrices \(W_i\) with \(d_i\) degrees of freedom and identity scale. The \(l\) positive squared singular values have the law
+\[
+\frac{a^2}{pq}\operatorname{eig}\!\left(W_1^{1/2}W_2W_1^{1/2}\right).
+\tag{7}
+\]
+If \(l=T\), this is the token reduction. If \(l=p\) or \(q\), condition on the corresponding short factor. Each independent Gaussian row on the other side pushes forward to a Gaussian with covariance the short factor’s Gram, giving (7). For deterministic quadrature use Bartlett triangular factors, with independent standard normal subdiagonals and squared diagonals \(\chi^2_{d_i-j+1}\), \(1\leq j\leq l\). Integrate the logarithm of the top-\(k\) mean from (7) for SOAP, and the logarithm of the top-\(k\) squared mean for Shampoo. This is an exact finite-dimensional prediction, including at a square hard edge. It requires no simulated gradients or fitted constants.
+
+**Proved — correlated token kernels change the coefficient.** A tractable extension takes independent Gaussian feature rows with token covariance \(C_x\) and independent Gaussian cotangent rows with covariance \(C_y\), independently between the two sides. Let \(s_1,\ldots,s_h>0\) be the positive singular values of \(C_y^{1/2}C_x^{1/2}\), with \(h\) fixed. Relative to \(S_\infty=a\sum s_i/h\), the coefficient of \(-d\) in \(\mathbb ES/S_\infty\) is
+\[
+ b=\frac{1}{4\sum_i s_i}
+       \sum_{i,j}(1+\mathbf1_{i=j})\frac{s_i s_j}{s_i+s_j}.
+\tag{8}
+\]
+For \(\mathbb E\log(S/S_\infty)\), add \(\sum_i s_i^2/[4(\sum_i s_i)^2]\) to \(b\). To prove it, take the SVD of the middle population matrix and use Gaussian orthogonal invariance to discard its zero directions exactly. For one side, perturb \(D^2\) by \(DHD\), \(D=\operatorname{diag}(s_i)\). The quadratic coefficient in \(\operatorname{tr}\sqrt{\cdot}\) is \(-\tfrac14\sum_{ij}s_i s_j H_{ij}^2/(s_i+s_j)\), by the divided difference of \(x\mapsto1/(2\sqrt x)\), including its continuous diagonal value. The covariance of \(H_{ij}\) supplies \(1+\mathbf1_{i=j}\). The independent side contributes its own term and the linear log variance gives the last addition. This proof needs a positive minimum only on the fixed retained population support. For general dependent forward and backward rows one must retain their joint fluctuations. In the identity-centered expansion above the quadratic loss depends on \(H-J\), so even perfectly correlated fluctuations can cancel it.
+
+## 3. Prediction for the three probe windows
+
+**Proved — estimator.** At widths \(n,2n,4n\), ordinary least squares with intercept on the three log widths gives, for each seed,
+\[
+b_s=\frac{\log M_{s,4n}-\log M_{s,n}}{\log4}.
+\tag{9}
+\]
+The middle width has zero coefficient. The reported mean is the difference of the means of the **logs**. The population counterpart uses the marginal expectations of those logs. The SE needs the cross-width covariance under the shared-seed design. The code seeds the model by \(s\), reseeds a separate generator with \(1000+s\) for IDs and targets, and uses those same IDs and targets across widths. A log of an arithmetic mean and a fit pooling all state entries answer different questions. `9859bc18a:tests/test_preconditioner_rank.py:239–254,274–311`.
+
+**Proved — proportional Gaussian limit used for the numerical comparison.** For independent isotropic Gaussian factors take \(T,p,q\to\infty\) at positive fixed ratios \(c=T/q,\ e=T/p\). Put \(u_*=\min(1,1/c,1/e)\). The limit of \(S/a\) is
+\[
+ \frac{1}{u_*}\frac{2}{\pi}\int_0^{u_*}
+ \sqrt{\frac{(1-u)(1-cu)(1-eu)}{u}}\,du .
+\tag{10}
+\]
+To derive it, use the independent Wishart product law on token space. If \(u(t)=\int x/(x+t)\,d\mu(x)\), its negative-axis transform gives \(t=(1-u)(1-cu)(1-eu)/u\). Apply \(\sqrt{x}=\pi^{-1}\int_0^\infty x(x+t)^{-1}t^{-1/2}\,dt\) and integrate by parts. The positive spectral mass on token space is \(u_*\), explaining the divisor. This derivation retains the zero atom and integrates through the hard edge. [Burda et al., rectangular Gaussian products](https://arxiv.org/abs/1103.3964), [Redelmeier, real Wishart freeness](https://doi.org/10.1093/imrn/rnt043)
+
+**Proved — square fans \(p=q=n\).** For \(c=T/n\leq1\), (10) simplifies exactly to \(1-c/4\) in the proportional limit. For \(c\geq1\) it becomes
+\[
+ \sqrt c\,\frac2\pi\int_0^1v^{-1/2}(1-v)\sqrt{1-v/c}\,dv.
+\]
+The squared mean has limit \(Q/a^2=\max(1,c)\). At fixed finite dimensions its *arithmetic expectation* already equals \(T/l\) in these units. Its expected log still has a finite-size correction.
+
+**Numerical — constant \(a\) within each window, exact-rank Gaussian comparator.** The first two lines use (10) as a finite-size approximation. The third uses the exact finite Gaussian log law.
+
+| \(T\) and widths | SOAP prediction | SOAP observation | Shampoo prediction | Shampoo observation |
+|---|---:|---:|---:|---:|
+| \(64;\ 128,256,512\) | \(+0.07342\) | \(+0.089\pm0.004\) | \(0\) | \(-0.002\pm0.007\) |
+| \(512;\ 32,64,128\) | \(-0.51424\) | \(-0.51\pm0.01\) | \(-1\) | \(-0.97\pm0.02\) |
+| \(1;\ 32,64,128\) | \(+0.01713\) | fixed-rank control passes | \(+0.03425\) | fixed-rank control passes |
+
+**Numerical.** At \(T=64\) the normalized SOAP levels are \(0.875,\ 0.9375,\ 0.96875\), giving adjacent doubling slopes \(+0.09954,\ +0.04731\). At \(T=512\) they are \(3.37394,\ 2.37042,\ 1.65399\), giving \(-0.50929,\ -0.51919\). For \(T=1\), \(S/a=\chi_p\chi_q/\sqrt{pq}\) with independent chi factors, so \(\mathbb E\log(S/a)=\tfrac12\sum_{m=p,q}[\psi(m/2)-\log(m/2)]\), and the Shampoo log slope is exactly twice SOAP’s on the same gradients. The givens supply no numerical rank-one slope. The branch test’s tolerance of \(0.3\) distinguishes count regimes but cannot validate the \(+0.089\) correction. `9859bc18a:docs/findings_log.md:16–26`.
+
+**Numerical — diagnostic implication for the real probe.** If the SOAP and Shampoo grads have the same law and selected rank, the reported \(T=64\) slopes imply a shape slope \(0.089-(-0.002)/2=0.090\), or a **13.3% increase** in geometric-mean \(C\) between the endpoints. At \(T=512\) the analogous shape slope is \(-0.025\). The clean test computes \(Q\) directly from each **SOAP gradient**, so it needs no cross-optimizer identification and gives the paired uncertainty. Subtracting the published SEs cannot produce that uncertainty.
+
+### What the graph identifies
+
+**Proved — nonidentifiability even with identical marginal Gram laws.** On three tokens take \(A\) with eigenvalues \((1,2,3)\). In the same basis let \(B\) have diagonal either \((3,2,4)\) or \((2,4,3)\). Conjugate both by the same Haar orthogonal token rotation. Both constructions have identical entire marginal laws for \(A\) and \(B\), the same rank, and \(\operatorname{tr}AB=19\) identically. Yet the two nuclear numerators in units of \(a\) are
+\[
+ \sqrt3+2+\sqrt{12}\quad\text{and}\quad
+ \sqrt2+\sqrt8+3 .
+\]
+All product eigenvalues are simple. Either construction is realizable at any \(p,q\geq3\) by embedding the Gram square roots in independent ambient orthonormal frames and restoring the fan normalizations. Vary their mixture probability by a constant times \(1/n\) and the two marginal laws and Shampoo statistic remain unchanged while the \(1/n\) coefficient of the expected SOAP log changes. Alternating the mixtures on successive fourfold windows gives the bounded oscillation counterexample of §2. Thus specifying the spectra of the two factors separately, even perfectly, leaves relevant information undetermined.
+
+**Proved — distinction for this particular transformer.** The *complete executable generator* does define a number. In an ideal real Gaussian initialization it defines a pushforward integral over all initial weights and the discrete independent IDs and targets. At `W_up1`, \(X\) comes from the RMS-normalized residual after attention, and \(Y\) contains the GELU derivative, the downstream weights and the cross-entropy cotangent from the same forward pass. The loss averages over the flattened token positions. Uniform targets do not turn these into independent Wisharts. The exact ideal population prediction is the difference in (9) with, at each width,
+\[
+ \mathbb E\log M
+ = 1024^{-2T}\sum_{\text{IDs, targets}}\int
+       \log M_{k(w,\mathrm{IDs},\mathrm{targets})}
+       \bigl(G_n(w,\mathrm{IDs},\mathrm{targets})\bigr)\,dP_n(w),
+\tag{11}
+\]
+where \(M\) here denotes the executed basis reading of §1. The literal 24-seed floating-point result additionally fixes the PRNG, initialization dtype before `.double()`, numerical kernels and rank decisions. The counterexample concerns the declarations available to the damping rule, not two different results of this fully specified program. [zoo transformer:40](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/model_zoo/models.py:40>), [GraphModel initialization:116](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_model.py:116>), [loss:614](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_model.py:614>)
+
+**Proved — sufficient extra input.** For this particular expected slope, the minimal scalar information is \(\mathbb E\log S_n\) at each endpoint, or \(\mathbb E\log C_n\) if the paired energy log is already known. A reusable structural input is the law of the positive spectrum of the **joint token product** \(K\), with its scale, attained rank and cutoff. A graph-derived joint law of \(A,B\) is sufficient and usually easier to specify compositionally. Repeated positive blocks require the relative basis law or a basis-invariant interval. The shared-width joint law is needed only for sampling uncertainty. Existing `DataLaw`, `GradientLaw` summaries and validation-only `SpectralProbe` do not assert this finite-width joint law. The referee’s Llama token-core calculation supplies the factorization, but its Zipf/Markov data, model, and measurement are different. [assumptions.py:1848](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1848>), [SpectralProbe:1902](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1902>), [GradientLaw:605](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:605>), [referee protocol](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P157_llama-precond_verdicts.md:3>)
+
+### A validity window with a specified tolerance
+
+**Proved — square fans, proportional Gaussian law, fourfold log-slope tolerance \(0.01\).** Above the count crossing let \(x=n/T\). The residual fourfold slope is at most \(\delta\) exactly when
+\[
+ x\geq \frac{4^\delta-1/4}{4(4^\delta-1)},\qquad x\geq1.
+\]
+For \(\delta=0.01\) this gives **\(n/T\geq13.682\)** at the **lower endpoint**. The infinitesimal log slope is \(1/(4x-1)\), with the stricter threshold \(x\geq25.25\). A 5% *level* tolerance gives \(x\geq5\). The count crossing is \(x=1\). These are three different accuracy questions even for this one law.
+
+**Proved — genuinely finite certificate at \(T=64\).** For the independent real Gaussian law with \(p=q=n>T+1\), no proportional approximation is necessary to certify a window. AM–GM on the \(T\) singular values gives
+\[
+ \log(S/a)\geq[\log\det A+\log\det B]/(2T).
+\]
+Also \(\mathbb E\log(S/a)\leq0\) by \(S^2\leq Q\) and Jensen. Bartlett’s factors and \(\mathbb E[1/\chi^2_k]=1/(k-2)\) imply
+\[
+ 0\leq-\mathbb E\log(S/a)
+ \leq \frac1T\sum_{j=1}^T\log\frac{n}{n-j-1}
+ \leq\frac{T+3}{2(n-T-1)}.
+\tag{12}
+\]
+For the second inequality use \(-\log(1-z)\le z/(1-z)\). Both expected endpoint logs belong to this same interval for \(n,4n\). At \(T=64,\ n\geq2560=40T\), its length divided by \(\log4\) is below **0.01**. This is a conservative finite sufficient crossover. The sharper finite one is the first width beyond which (7) meets the requested tolerance on all designated windows. Neither threshold can be assigned to `W_up1` from its count declaration alone.
+
+## 4. Engine rule and affected groups
+
+**Proved — proposed computation.** Give an executable two-sided unblocked `Rotated` group a separate **first-step damping-scale report**. Read the optimizer member’s actual row and column dimensions, stored-gradient normalization and first-step gauge, token uses and weights, rank reading and attainment, joint token law, aggregation convention, width window and tolerance. For an executed-precision claim also read the rank policy, state/working dtypes, \(\beta_2,\varepsilon\), and a basis/error contract. Report the count envelope, the asymptotic grade, the finite scale or interval, the predicted window slope, and the widths at which the requested tolerance holds. For the probe’s convention the transferable level is
+\[
+ h(n)=\exp\mathbb E\log M_{k,n},\qquad
+ \varepsilon(n)=\varepsilon(n_0)\,h(n)/h(n_0).
+\]
+If the grade is already applied by `parameterize`, multiply only by the ratio of the **residual** factors after division by that grade. For a mean-level request use \(\mathbb EM\) consistently. The base damping fraction remains a user constant. No observed slope enters either computation.
+
+**Proved — relationship to current grades and assumptions.** `Rotated.eps` currently reads the rank-spread RMS singular scale \(g\sqrt{pq/r}\) in the flat branch, where \(g\) is the stored entry scale. Its own-basis rank-one formula agrees at \(r=1\). `Kronecker._lam` squares the corresponding scale. Equation (3) replaces the RMS proxy for this one first-step statistic. It discharges the need for `FLAT_GRADIENT_SPECTRUM` **for this average** when the law is certified. Other consumers of `FLAT_GRADIENT_SPECTRUM`, `FLAT_SPECTRUM`, `RANK_READING` and `LAG_LIFT` retain their hypotheses. `DEGENERATE_EIGENBASIS` specializes to the positive-block condition of §1. `DAMPING_ABOVE_ROUNDOFF` remains an update hypothesis wherever null-coordinate amplification matters. Keep the first-step scale distinct from the run-wide, smallest-gradient sizing in `size_eps`. [singular scale:2348](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2348>), [Rotated assumptions:2639](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2639>), [Rotated.eps:2720](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2720>), [size_eps:3110](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3110>)
+
+**Proved — refusal conditions.** Report an undetermined finite correction if the joint law or normalization is missing, rank is zero or unresolved, the requested log is nonintegrable, positive blocks have unspecified relative bases and the resulting interval is too wide, or numerical error exceeds the requested tolerance. An unattained count requires recomputing with the attained-rank law. A one-sided or blocked descriptor lacks this executor. A later step needs a history and basis-transport law. A vector group takes the elementwise path. These conditions can refuse the finite number while still reporting a justified grade, bound, or count crossing. [execution predicate:2666](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2666>), [vector fallback:2730](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2730>)
+
+**Proved — branch-golden predictions, same gauge, ordinary SOAP versus quarter-power Shampoo.** Their singular-direction output grades agree in these cases, and SOAP’s matrix damping grade is half the Shampoo damping grade. The following are the SOAP rows’ damping entries **before** a law-dependent finite factor. The multiplier, initialization, learning-rate, decay and beta columns are as in the indicated golden in these two cases.
+
+| Golden case | `W_in` | `W` | `head` |
+|---|---:|---:|---:|
+| Dense \(R=256\) fixed | \(n^{-1/2}\) | \(1\) above \(4\times\) base width, \(n^{-1/2}\) on the full-rank side | \(n^{1/2}\) |
+| Dense \(R=8\) growing with seq | \(n^{-1/2}\) | \(\max(\mathrm{seq}^{-1/2},n^{-1/2})\) | \(n^{1/2}\) |
+
+**Proved.** The middle growing-seq group reads \(r=\min(8\,\mathrm{seq\ ratio},64\,\mathrm{width\ ratio})\) in absolute counts. The side groups have a fixed fan of eight. A finite law there must keep that fan finite. The two-large-fan expansion (5) cannot be applied by substituting width for both dimensions. The known step-one crossings and unknown later crossings remain as printed. `9859bc18a:tests/golden/derivation/rank_auto.txt:35–46,84–98`.
+
+### Release graph audit
+
+**Proved — actual assignments.** **Zero recorded release groups in the specified files execute two-sided SOAP.** Dense Llama, GDN and KDA have AdamW and Moonlight tables. The Llama preconditioner tables use Shampoo and Adafactor. DeepSeek-V4.1 uses Balanced, Muon-RMS and Adam, with a separate AdamW table. Kimi K3 uses block UnitRMS/Muon and Adam fallbacks. The release engine arm explicitly derives with `ADAM`. Matrix shape alone does not select SOAP. [release arm:380](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/release/arms.py:380>), [Llama assignments](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-llama-engine.txt:22>), [Llama preconditioners](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-llama-precond-engine.txt:5>)
+
+**Proved — explicit counterfactual assignments.** For dense Llama/precond take SOAP on the embedding, readout and hidden linear matrices, Adam on gains. For the hybrids and Kimi replace the recorded Muon-RMS groups by SOAP and preserve their Adam fallbacks. For DeepSeek replace its Balanced and Muon-RMS matrix groups by SOAP and preserve its Adam groups. In each row below the conditional first-step prediction is (3), or the block reading in §1, using **that member’s** law. Equivalently, with \(g_j=\|G_j\|_F/\sqrt{p_jq_j}\), the simple-spectrum sample scale is \(g_j\sqrt{p_jq_j/r_j}\,C_j\). This also specifies the prediction for rectangular, fixed-fan and routed rows without assigning a common Gaussian correction to them.
+
+| Graph | Groups that receive the rule under the stated assignment |
+|---|---|
+| Dense Llama and Llama-precond | `tok.weight`, `out.weight`, `mixer.{wq,wk,wv,wo}.weight`, `mlp.{w1,w3,w2}.weight` in each block. In the canonical **stored-weight** gauge of the engine dump and referee, the limit damping grades are \(n^{-1/2}\) for `tok`, \(n^{1/2}\) for `out`, \(L^{-1}\) for `wq,wk,wv,w1,w3`, and \(1\) for `wo,w2`. The latter exits carry \(L^{-1}\) in stored init std. Moving it to an external branch multiplier changes the stored-gradient depth reading. At 256 uses `wk,wv` reach the token count at \(n=1024\). This specifies a count crossing only. [Engine rows 8–19](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-llama-precond-engine.txt:8>), [referee gauge](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P157_llama-precond_verdicts.md:3>) |
+| GDN hybrid | Recurrent mixers `wq,wk,wv,b_proj,a_proj,g_proj,wo`, attention-block `wq,wk,wv,wo`, and all block MLP `w1,w3,w2`. The `a_proj,b_proj` rows have base fans \(4\times256\). The recurrent QKV projections have \(256\times256\), while attention `wk,wv` have \(64\times256\). With 1024 fixed uses the respective count crossings are \(256\times,4\times,16\times\) base width. Hidden matrices with both fans growing and stored \(g\asymp n^{-1}\) have width grade \(1\) at fixed attained rank. Convolutions, decay biases, gains, `tok` and `out` retain their recorded Adam assignment in this counterfactual. [GDN shapes](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-gdn-engine.txt:8>), [assignments](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-gdn-engine.txt:70>) |
+| KDA hybrid | Recurrent `wq,wk,wv,b_proj,g_proj,wo`, attention `wq,wk,wv,wo`, and MLP `w1,w3,w2`. The narrow `b_proj` has the same \(4\times256\) base geometry. `f_down,f_up` are **Adam** in this map despite being matrices. If explicitly reassigned too, use \(64\times n\) and \(n\times64\), respectively; each has a fixed-fan cap. Convolutions, decay bias, gains, embedding and output retain Adam. [KDA shapes](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-kda-engine.txt:8>), [assignments](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-kda-engine.txt:73>) |
+| DeepSeek-V4.1 | Balanced replacements include embedding/head, attention and MoE `hc.fn`, collapse `fn`, `wkv_global`, local `wkv`, encoder `wkv_c,wgate_c`, and indexer `wq,wk,weights`. Muon-RMS replacements include both sides’ `wq_a,wq_b`, `out.wo_a,wo_b`, routers, routed `w_gate,w_up,w_down`, and shared `gate,up,down`. For example `wkv` has a fixed 16-row fan, indexer `wk` has base \(8\times16\), and routed up/down tensors use separate expert members. A width-aspect correction for a dense \(n\times n\) matrix would be wrong for all three. Hyperconnection scalar/base tensors, sinks and norms on Adam bypass. [DeepSeek assignments](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:5>), [member shapes](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:91>) |
+| Kimi K3 | Layers 0–2 `wq,wk,wv,b_proj,g_proj,o_proj`; layer 3 `wq_a,wq_b,wk_b,wv_b,gate,wo`; every MoE’s dense `w_down,w_up`, router, routed `w_gate,w_in,w_out`, and both shared experts’ `w1,w3,w2`. Adam retains embedding/head, `q_mixer,q_moe,q_out`, norms, short convolutions, `f_down,f_up,f_bias,A`, and layer-3 `wkv_a`. Read the actual flattened output dimensions and member axes for headed and expert tensors. [Kimi assignments](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-kimi_k3-engine.txt:7>), [layer-3 assignments](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-kimi_k3-engine.txt:98>) |
+
+**Proved.** Under an all-matrix SOAP assignment the hybrid embedding and readout would also receive the rule, with the fixed-count width grades \(n^{-1/2}\) and \(n^{1/2}\) in the stated release scaling. For lookup, routing, grouped outputs and tied uses, use the distinct/active inputs and the optimizer’s actual member view. A zero-traffic member has no positive first-step statistic. An aggregate over routed members needs a declared conditioning or weighting. None of the release tables specifies the joint spectral law required for a numerical finite correction on these groups. [member semantics:213](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:213>)
+
+## 5. Executed test and Lean obligations
+
+**Proved — proposed conformance test.** Build the branch’s counted zoo transformer, call `derive_for` and `parameterize` with the resolved SOAP descriptor, construct the seeded `GraphModel` and run the specified loss backward. Build groups through `torch_model.param_groups` with the declared betas and zero decay. For a reproduction set the **effective group** diagnostic epsilon to \(10^{-30}\); for a damping-transfer test use the derived group epsilon. Preserve the input gradient, call `EngineOptimizer.step()` once, and read the correct member dictionary from `optimizer.state[p]`. Assert `t==1`, check the actual `v_beta_product`, then read `sqrt(v/(1-v_beta_product))`, flatten, and select the top `matrix_rank(G)` values. Check the whole root state against \(|Q_L^\top GQ_R|\), its squared sum against \(\|G\|_F^2\), and the selected mean against the independently computed SVD prediction with a rank/gap certificate. Compute \(Q,C\) on those **same** gradients. The existing probe calls `transform.execute` directly; this version also checks group selection, reshaping, beta and epsilon plumbing. [param_groups:604](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_model.py:604>), [optimizer step:226](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:226>), [direction:287](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:287>)
+
+**Proved — acceptance and negative controls.** On a fixture with a declared Gaussian outer-product law, make `derive_for` report (7) integrated with the same rank policy and log estimator. Compare the sample mean of (9) with the prediction using predeclared quadrature, precision and sampling errors. On the zoo graph without the joint law, assert the **undetermined finite prediction** and the exact state decomposition. For a deterministic detection test pass a gradient with singular values \(4,1\) through the same optimizer group. The correct reading is \(2.5\), root-Shampoo gives \(\sqrt{8.5}\), and the squared mean is \(8.5\). Rotating only the right basis \(45^\circ\) before accumulation gives top-two mean \(4/\sqrt2\); this must fail the simple-spectrum certificate even though the Frobenius check still passes. Add the equal-\(s\) block from §1 as a separate positive test of the basis-aware result. These controls distinguish three mistakes that the broad slope tolerance can miss.
+
+**Proved — Lean statement and proof boundary.** A useful exact-arithmetic theorem takes rectangular real \(G\), orthogonal \(Q_L,Q_R\), diagonalization hypotheses for the two first-step Grams, \(0\leq\beta_2<1\), and zero initial state. Its first conclusion is pointwise `Real.sqrt (v i j / (1 - β₂)) = |(QLᵀ * G * QR) i j|`. Its second is the orthogonal-block decomposition, followed by the top-\(k\) identity **under a simple-positive-spectrum or signed-pairing hypothesis**. Define the top-\(k\) sum as a maximum over finite subsets of cardinality \(k\); this avoids a sorting convention in the theorem.
+
+1. **Proved.** Use `TensorEngine.Rules.Actions.exists_orth_diag` for the real symmetric Grams and `quad_orth_diag`, with `sq_sum_eq_gram`, for the quadratic and null-space identities. Cancel the positive scalar \(1-\beta_2\) and the common diagonal shift. Associativity gives the intertwining identity entrywise. Unequal eigenvalues force the coordinate to zero. On each positive block, \(Z^\top Z=s^2 I\) and \(ZZ^\top=s^2 I\) give the isometry. `gram_eigenvalue_identity_holds` supplies the paired thin-SVD Gram equations; it does not identify two independently returned bases. [NewtonSchulz.lean:20](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean:20>), [quadratic identity:48](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean:48>), [Calculus.lean:269](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Calculus.lean:269>)
+2. **Proved.** Use `Real.sqrt_sq_eq_abs` for the state read, `TensorEngine.Pairing.frob_sq_conj` for total energy, and finite-sum Cauchy–Schwarz for (2). Add lemmas for the positive block bijection, signed partial permutation support in one-dimensional eigenspaces, and the top-\(k\) sum of a padded singular diagonal. The existing rank-one specialization and flat-equal-singular-value identity cover useful endpoints. Neither proves the general mean singular value equals its RMS. [Pairing/Lemmas.lean:143](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Pairing/Lemmas.lean:143>), [flat identity:252](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Calculus.lean:252>), [rank-one damping:592](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Calculus.lean:592>)
+3. **Proved.** The first finite-aspect theorem to expose to the rule can be (4) with the two-sided interval obtained by bounding \((1+\sqrt{x_i})^2\) between its minimum and maximum. It needs only \(x_i\geq0\), \(r>0\), and mean one. Prove the scalar identity by multiplying by the positive denominator and using `Real.sq_sqrt`, then sum. The cubic bound in (6) is another scalar inequality followed by spectral diagonalization and an integral triangle inequality. Neither theorem needs a positive smallest eigenvalue.
+4. **Proved.** To specialize to a declared Gaussian law, further lemmas are needed for rectangular product/Gram spectral equivalence with multiplicities, almost-sure rank and simple positive spectrum, Gaussian fourth-moment contractions, Wishart conditioning and Bartlett factorization, integrability of log-chi factors, and the localized Taylor remainder. The proportional-limit calculation additionally needs Wishart product convergence, the negative-axis transform and the fractional-moment integral. It can remain separate from a rule based on exact finite quadrature or (12). A floating-point theorem needs its own Gram backward-error, eigenspace-angle, rank-cutoff, cast, GEMM and root-state error hypotheses tied to `working_dtype`. The exact Lean identities supply no dtype guarantee.
+
+**Heuristic — interpretation of the finding.** Spectral dispersion provides a concrete reason to expect a positive SOAP slope past the count crossing. The independent Gaussian benchmark gets the direction and both count regimes, and misses the \(T=64\) central value at the reported precision. The defensible engine result is therefore **zero limiting grade conditional on the stored-gradient scale, a law-dependent finite correction, and a tolerance-specific aspect window**. A transformer-specific numerical correction requires its joint forward/backward token law or the pushforward in (11). The release audit and calculations above are read-only; I ran no tests, builds, Lean, derivations or training.
