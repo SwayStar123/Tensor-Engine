@@ -575,13 +575,10 @@ theorem half_unstable (hp : ∀ N : ℝ, 1 ≤ N → PoolReg (E N) (Lb N) (M.pro
   simp only [EQT] at hC1 hC2
   nlinarith
 
-/-- **An exact finite-width instance**: every block's second layer has W0 = 0, no grown part and step -η σ τ_lᵀ on E,
-    with κmin ≤ c_l = η k_B Σ_j τ_l,j relu(a_l + da_l,S)_j ≤ κmax, 0 < κmin, and s = E[1_E ms σ]. Then the prop channel
-    vanishes, the own changes are exactly parallel, and k² κmin² s L (L - 1) / 2 ≤ 2 E[1_E ms s_L] + 2 E[1_E ms s_0]:
-    a bounded stream change needs k = O(1/L), not L^(-1/2). -/
-theorem zero_last_stream_ge {N : ℝ} {L : ℕ} (ho : PoolReg (E N) L (M.ownFam N))
-    (hIL : Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω L)))
-    (hI0 : Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω 0))) {η κmin κmax : ℝ}
+/-- The zero-last-map class at one size: every block's second layer has W0 = 0, no grown part and step -η σ τ_lᵀ on E,
+    with κmin ≤ c_l = η k_B Σ_j τ_l,j relu(a_l + da_l,S)_j ≤ κmax, 0 < κmin. Then the prop channel vanishes (regular,
+    every prefix sum zero) and the own changes' pooled off-diagonal sum is at least κmin² E[1_E ms σ] L (L - 1). -/
+theorem zero_last_pool {N : ℝ} {L : ℕ} (ho : PoolReg (E N) L (M.ownFam N)) {η κmin κmax : ℝ}
     {σ : Ω N → Fin (n N) → ℝ} {τ : ℕ → Ω N → Fin (m N) → ℝ}
     (hσ : Integrable ((E N).indicator fun ω => ms (n N) (σ ω)))
     (hW : ∀ ω ∈ E N, ∀ l < L, ∀ i j, (M.Wb l).W0 N i j ω = 0)
@@ -590,11 +587,10 @@ theorem zero_last_stream_ge {N : ℝ} {L : ℕ} (ho : PoolReg (E N) L (M.ownFam 
     (hc : ∀ ω ∈ E N, ∀ l < L,
       κmin ≤ η * (M.Wb l).kf N * ∑ j, τ l ω j * Ops.relu (M.a N ω l j + M.da N ω l 0 j) ∧
         η * (M.Wb l).kf N * ∑ j, τ l ω j * Ops.relu (M.a N ω l j + M.da N ω l 0 j) ≤ κmax) :
-    (κmin / κmax) ^ 2 * ((L : ℝ) - 1) * poolD (E N) L (M.ownFam N)
-        ≤ poolX (E N) L (M.ownFam N) (M.ownFam N) ∧
-      M.kres N ^ 2 * (κmin ^ 2 * (∫ ω, (E N).indicator (fun ω => ms (n N) (σ ω)) ω) * L * ((L : ℝ) - 1) / 2)
-        ≤ 2 * (∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω L)) ω)
-          + 2 * ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω 0)) ω := by
+    PoolReg (E N) L (M.propFam N) ∧ poolD (E N) L (M.propFam N) = 0 ∧
+      (∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω = 0) ∧
+      κmin ^ 2 * (∫ ω, (E N).indicator (fun ω => ms (n N) (σ ω)) ω) * L * ((L : ℝ) - 1)
+        ≤ poolX (E N) L (M.ownFam N) (M.ownFam N) := by
   have e : (fun ω => ms (n N) (fun i => -σ ω i)) = fun ω => ms (n N) (σ ω) := by
     funext ω
     have := ms_smul (n N) (-1) (σ ω)
@@ -602,42 +598,80 @@ theorem zero_last_stream_ge {N : ℝ} {L : ℕ} (ho : PoolReg (E N) L (M.ownFam 
     rw [this]
     ring
   have hσ' : Integrable ((E N).indicator fun ω => ms (n N) (fun i => -σ ω i)) := by rwa [e]
-  have es : (∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => -σ ω i)) ω)
-      = ∫ ω, (E N).indicator (fun ω => ms (n N) (σ ω)) ω := by rw [e]
   have hpz : ∀ ω ∈ E N, ∀ l < L, M.propFam N l ω = fun _ => 0 := fun ω h l hl =>
     (M.own_of_zero_last (hW ω h l hl) (hG ω h l hl) (hΔ ω h l hl)).1
-  obtain ⟨hX, -, -, hρ⟩ := pool_parallel (σ := fun ω i => -σ ω i)
+  have hX := (pool_parallel (σ := fun ω i => -σ ω i)
     (c := fun l ω => η * (M.Wb l).kf N * ∑ j, τ l ω j * Ops.relu (M.a N ω l j + M.da N ω l 0 j)) ho hσ'
-    (fun ω h l hl => (M.own_of_zero_last (hW ω h l hl) (hG ω h l hl) (hΔ ω h l hl)).2) hmin hc
-  rw [es] at hX
-  refine ⟨hρ, ?_⟩
-  have hp : PoolReg (E N) L (M.propFam N) := fun l hl i => by
-    have e : ((E N).indicator fun ω => M.propFam N l ω i) = fun _ => 0 := by
+    (fun ω h l hl => (M.own_of_zero_last (hW ω h l hl) (hG ω h l hl) (hΔ ω h l hl)).2) hmin hc).1
+  rw [e] at hX
+  refine ⟨fun l hl i => ?_, ?_, fun j hj => ?_, hX⟩
+  · have e0 : ((E N).indicator fun ω => M.propFam N l ω i) = fun _ => 0 := by
       funext ω
       by_cases h : ω ∈ E N
       · simp [Set.indicator_of_mem h, hpz ω h l hl]
       · simp [Set.indicator_of_notMem h]
-    rw [e]
+    rw [e0]
     exact MemLp.zero
-  have hD0 : poolD (E N) L (M.propFam N) = 0 := by
-    refine Finset.sum_eq_zero fun l hl => integral_eq_zero_of_ae (ae_of_all _ fun ω => ?_)
+  · refine Finset.sum_eq_zero fun l hl => integral_eq_zero_of_ae (ae_of_all _ fun ω => ?_)
     by_cases h : ω ∈ E N
     · simp [Set.indicator_of_mem h, hpz ω h l (Finset.mem_range.1 hl), ms_zero']
     · simp [Set.indicator_of_notMem h]
-  have hQ0 : ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range L, M.db N ω l 2 i)) ω = 0 := by
-    refine integral_eq_zero_of_ae (ae_of_all _ fun ω => ?_)
+  · refine integral_eq_zero_of_ae (ae_of_all _ fun ω => ?_)
     by_cases h : ω ∈ E N
-    · have e : (fun i => ∑ l ∈ range L, M.db N ω l 2 i) = fun _ => 0 := by
+    · have e0 : (fun i => ∑ l ∈ range j, M.db N ω l 2 i) = fun _ => 0 := by
         funext i
-        exact Finset.sum_eq_zero fun l hl => congrFun (hpz ω h l (Finset.mem_range.1 hl)) i
-      simp [Set.indicator_of_mem h, e, ms_zero']
+        exact Finset.sum_eq_zero fun l hl => congrFun (hpz ω h l (by have := Finset.mem_range.1 hl; omega)) i
+      simp [Set.indicator_of_mem h, e0, ms_zero']
     · simp [Set.indicator_of_notMem h]
-  have hH : ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range L, M.db N ω l 2 i)) ω
-      ≤ 0 * ∑ l ∈ range L, ∫ ω, (E N).indicator (fun ω => ms (n N) (M.db N ω l 2)) ω := by
-    rw [hQ0, zero_mul]
-  obtain ⟨h1, h2⟩ := stream_change_ge hp ho hIL hI0 hH hX
-  rw [zero_mul, sub_zero] at h1
-  linarith
+
+/-- **`half_unstable` on the zero-last-map class**: any `PNNet` (any width, random first layers) whose blocks'
+    second layers have, on E at every size, W0 = 0, no grown part and step -η σ τ_lᵀ with amplitudes in a band
+    κmin ≤ c_l ≤ κmax (0 < κmin), E[1_E ms σ] ≥ s0 > 0, k² L ≥ k0² > 0 and unbounded depth has no uniform bound on
+    E[1_E ms s_L] and E[1_E ms s_0]. HDEPTH holds with κ = 0 (prop = 0); the rank-one step is a hypothesis. -/
+theorem zero_last_half_unstable (ho : ∀ N : ℝ, 1 ≤ N → PoolReg (E N) (Lb N) (M.ownFam N))
+    (hIL : ∀ N : ℝ, 1 ≤ N → Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω (Lb N))))
+    (hI0 : ∀ N : ℝ, 1 ≤ N → Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω 0))) {η : ℝ → ℝ}
+    {κmin κmax s0 k0 : ℝ} {σ : ∀ N, Ω N → Fin (n N) → ℝ} {τ : ∀ N, ℕ → Ω N → Fin (m N) → ℝ}
+    (hσ : ∀ N : ℝ, 1 ≤ N → Integrable ((E N).indicator fun ω => ms (n N) (σ N ω)))
+    (hs : ∀ N : ℝ, 1 ≤ N → s0 ≤ ∫ ω, (E N).indicator (fun ω => ms (n N) (σ N ω)) ω) (hs0 : 0 < s0)
+    (hW : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ l < Lb N, ∀ i j, (M.Wb l).W0 N i j ω = 0)
+    (hG : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ l < Lb N, ∀ i j, (M.Wb l).G N ω i j = 0)
+    (hΔ : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ l < Lb N, ∀ i j, (M.Wb l).ΔW N ω i j = -η N * σ N ω i * τ N l ω j)
+    (hmin : 0 < κmin)
+    (hc : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ l < Lb N,
+      κmin ≤ η N * (M.Wb l).kf N * ∑ j, τ N l ω j * Ops.relu (M.a N ω l j + M.da N ω l 0 j) ∧
+        η N * (M.Wb l).kf N * ∑ j, τ N l ω j * Ops.relu (M.a N ω l j + M.da N ω l 0 j) ≤ κmax)
+    (hk0 : 0 < k0) (hk : ∀ N : ℝ, 1 ≤ N → k0 ^ 2 ≤ M.kres N ^ 2 * Lb N) (hLb : ∀ B : ℝ, ∃ N : ℝ, 1 ≤ N ∧ B ≤ Lb N) :
+    ¬ ∃ C : ℝ, ∀ N : ℝ, 1 ≤ N → EQT E (fun N ω => M.ss N ω (Lb N)) N ≤ C ∧ EQT E (fun N ω => M.ss N ω 0) N ≤ C := by
+  have hz := fun N (hN : 1 ≤ N) =>
+    zero_last_pool (ho N hN) (hσ N hN) (hW N hN) (hG N hN) (hΔ N hN) hmin (hc N hN)
+  refine half_unstable (κ := 0) (P := 0) (fun N hN => (hz N hN).1) ho hIL hI0
+    (fun N hN j hj => by rw [(hz N hN).2.2.1 j hj, zero_mul]) (fun N hN => by rw [zero_mul, mul_zero]) fun B => ?_
+  have hpos : 0 < k0 ^ 2 * κmin ^ 2 * s0 := by positivity
+  obtain ⟨N, hN, hB⟩ := hLb (|B| / (k0 ^ 2 * κmin ^ 2 * s0) + 1)
+  refine ⟨N, hN, ?_⟩
+  have hX := (hz N hN).2.2.2
+  have hL1 : |B| ≤ ((Lb N : ℝ) - 1) * (k0 ^ 2 * κmin ^ 2 * s0) := by
+    have := mul_le_mul_of_nonneg_right hB hpos.le
+    have e : (|B| / (k0 ^ 2 * κmin ^ 2 * s0) + 1) * (k0 ^ 2 * κmin ^ 2 * s0) = |B| + k0 ^ 2 * κmin ^ 2 * s0 := by
+      field_simp
+    linarith
+  have hL0 : (0 : ℝ) ≤ (Lb N : ℝ) - 1 := by
+    by_contra hlt
+    rw [not_le] at hlt
+    have := abs_nonneg B
+    nlinarith
+  have h1 : κmin ^ 2 * s0 * (Lb N * ((Lb N : ℝ) - 1)) ≤ poolX (E N) (Lb N) (M.ownFam N) (M.ownFam N) := by
+    have : κmin ^ 2 * s0 * (Lb N * ((Lb N : ℝ) - 1))
+        ≤ κmin ^ 2 * (∫ ω, (E N).indicator (fun ω => ms (n N) (σ N ω)) ω) * (Lb N * ((Lb N : ℝ) - 1)) :=
+      mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left (hs N hN) (sq_nonneg _))
+        (mul_nonneg (Nat.cast_nonneg _) hL0)
+    linarith
+  have h2 := mul_le_mul_of_nonneg_left h1 (sq_nonneg (M.kres N))
+  have h3 : k0 ^ 2 * (κmin ^ 2 * s0 * ((Lb N : ℝ) - 1)) ≤ M.kres N ^ 2 * Lb N * (κmin ^ 2 * s0 * ((Lb N : ℝ) - 1)) :=
+    mul_le_mul_of_nonneg_right (hk N hN) (by positivity)
+  have := le_abs_self B
+  nlinarith
 
 end Unstable
 
@@ -707,59 +741,26 @@ theorem zl_ss (L : ℕ) : (zlNet Ω k).ss N ω L = fun _ => k N * ∑ _l ∈ ran
   simp only [zl_ss0, sub_zero, (zl_fam k N ω _).1, (zl_fam k N ω _).2] at h
   exact h
 
-/-- **The instance on a depth ray**: for the zero-last-map network at any multiplier with k² L ≥ k0² > 0 and
-    unbounded depth, on the whole space, no constant bounds E ms s_L: the stream change grows like k0² zlC² (L - 1). -/
+/-- A sanity instance of `zero_last_half_unstable` (deterministic, width 1, so one point in law): its hypotheses are
+    jointly satisfiable on any depth ray with k² L ≥ k0² > 0. -/
 theorem zl_unstable {k0 : ℝ} (hk0 : 0 < k0) {Lb : ℝ → ℕ} (hk : ∀ N : ℝ, 1 ≤ N → k0 ^ 2 ≤ k N ^ 2 * Lb N)
     (hLb : ∀ B : ℝ, ∃ N : ℝ, 1 ≤ N ∧ B ≤ Lb N) :
     ¬ ∃ C : ℝ, ∀ N : ℝ, 1 ≤ N → EQT (fun _ => Set.univ) (fun N ω => (zlNet Ω k).ss N ω (Lb N)) N ≤ C ∧
       EQT (fun _ => Set.univ) (fun N ω => (zlNet Ω k).ss N ω 0) N ≤ C := by
-  rintro ⟨C, hC⟩
-  obtain ⟨N, hN, hB⟩ := hLb (8 * |C| / (k0 ^ 2 * zlC ^ 2) + 2)
-  obtain ⟨hC1, hC2⟩ := hC N hN
-  set L := Lb N with hL
-  have ho : PoolReg (Set.univ : Set (Ω N)) L ((zlNet Ω k).ownFam N) := fun l _ i => by
-    simp only [Set.indicator_univ, (zl_fam k N _ l).2]
+  refine zero_last_half_unstable (M := zlNet Ω k) (E := fun _ => Set.univ) (η := fun _ => 1) (κmin := zlC)
+    (κmax := zlC) (s0 := 1) (σ := fun _ _ _ => 1) (τ := fun _ _ _ _ => 1) (fun N _ l _ i => ?_) (fun N _ => ?_)
+    (fun N _ => ?_) (fun N _ => ?_) (fun N _ => ?_) one_pos (fun _ _ _ _ _ _ _ _ => rfl)
+    (fun _ _ _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ _ _ => by simp [zlNet]) zlC_pos
+    (fun N _ ω _ l _ => by rw [zl_coef]; exact ⟨le_rfl, le_rfl⟩) hk0 hk hLb
+  · simp only [Set.indicator_univ, (zl_fam k N _ l).2]
     exact memLp_const _
-  have hIL : Integrable ((Set.univ : Set (Ω N)).indicator fun ω => ms 1 ((zlNet Ω k).ss N ω L)) := by
-    simp only [Set.indicator_univ, zl_ss]
+  · simp only [Set.indicator_univ, zl_ss]
     exact integrable_const _
-  have hI0 : Integrable ((Set.univ : Set (Ω N)).indicator fun ω => ms 1 ((zlNet Ω k).ss N ω 0)) := by
-    simp only [Set.indicator_univ, zl_ss0]
+  · simp only [Set.indicator_univ, zl_ss0]
     exact integrable_const _
-  have hσ : Integrable ((Set.univ : Set (Ω N)).indicator fun _ : Ω N => ms 1 (fun _ : Fin 1 => (1 : ℝ))) := by
-    simp only [Set.indicator_univ]
+  · simp only [Set.indicator_univ]
     exact integrable_const _
-  have h := (zero_last_stream_ge (M := zlNet Ω k) (E := fun _ => Set.univ) (N := N) (L := L) ho hIL hI0
-    (η := 1) (κmin := zlC) (κmax := zlC) (σ := fun _ _ => 1) (τ := fun _ _ _ => 1) hσ
-    (fun _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ => by simp [zlNet]) zlC_pos
-    (fun ω _ l _ => by rw [zl_coef]; exact ⟨le_rfl, le_rfl⟩)).2
-  have hs : ∫ ω, (Set.univ : Set (Ω N)).indicator (fun _ : Ω N => ms 1 (fun _ : Fin 1 => (1 : ℝ))) ω = 1 := by
-    simp [ms, Ops.meanSquare_eq]
-  rw [hs] at h
-  simp only [EQT] at hC1 hC2
-  have hc := zlC_pos
-  have hkL := hk N hN
-  have hpos : 0 < k0 ^ 2 * zlC ^ 2 := by positivity
-  have hB' : 8 * |C| + 2 * (k0 ^ 2 * zlC ^ 2) ≤ (L : ℝ) * (k0 ^ 2 * zlC ^ 2) := by
-    have := mul_le_mul_of_nonneg_right hB hpos.le
-    have e : (8 * |C| / (k0 ^ 2 * zlC ^ 2) + 2) * (k0 ^ 2 * zlC ^ 2) = 8 * |C| + 2 * (k0 ^ 2 * zlC ^ 2) := by
-      field_simp
-    linarith
-  have hCa := le_abs_self C
-  have hL2 : (2 : ℝ) ≤ L := by
-    by_contra hlt
-    rw [not_le] at hlt
-    have := abs_nonneg C
-    nlinarith
-  have h1 : k0 ^ 2 * zlC ^ 2 * ((L : ℝ) - 1) ≤ k N ^ 2 * (zlC ^ 2 * 1 * L * ((L : ℝ) - 1)) := by
-    have : k0 ^ 2 * (zlC ^ 2 * ((L : ℝ) - 1)) ≤ k N ^ 2 * L * (zlC ^ 2 * ((L : ℝ) - 1)) :=
-      mul_le_mul_of_nonneg_right hkL (by nlinarith [sq_nonneg zlC])
-    linarith
-  have h2 : k N ^ 2 * (zlC ^ 2 * 1 * L * ((L : ℝ) - 1) / 2) ≤ 4 * |C| := by
-    have e : (zlNet Ω k).kres N = k N := rfl
-    rw [e] at h
-    linarith
-  nlinarith
+  · simp [ms, Ops.meanSquare_eq]
 
 end ZeroLast
 
