@@ -111,7 +111,31 @@ theorem squareRun_executes {X : GenX.InMap} (hx : GenX.Meas X) (n T : ℕ) :
 /-- P71 Lemma 6 at one class has no loss from comparing source and target widths. -/
 theorem squareRun_boundedLip_of_blip {X : GenX.InMap} {T : ℕ} {ℓ β : ℝ} (h : BLip X T ℓ β) (n : ℕ) :
     (squareRun mat tr X n).BoundedLip T ℓ β := by
-  sorry
+  refine
+    { toExecutes := squareRun_executes mat tr h.meas n T
+      nonneg := h.ℓ_nonneg
+      β_nonneg := h.β_nonneg
+      bounded := ?_
+      lip := ?_
+      perm := ?_ }
+  · intro k hk G i
+    change |eg (X k (fun (j : Fin n) b => G b j)) i| ≤ β
+    rw [eg_of_lt]
+    exact h.bdd n k hk _ i
+  · intro k hk G G'
+    -- Restrict each column to its finite coordinates and present the history row by row.
+    let rows (H : Fin k → ℕ → ℝ) : Fin n → Fin k → ℝ := fun i b => H b i
+    change vn (fun i : Fin n => eg (X k (rows G)) i - eg (X k (rows G')) i) ≤
+      ℓ * ∑ b : Fin k, vn (fun i : Fin n => G b i - G' b i)
+    simpa only [eg_of_lt] using h.lip n k hk (rows G) (rows G')
+  · intro k _ π W i
+    -- A permutation family on the single class is constant.
+    obtain ⟨σ, rfl⟩ : ∃ σ : Equiv.Perm (Fin n), π = fun _ => σ := by
+      refine ⟨π (), ?_⟩
+      funext c
+      cases c
+      rfl
+    exact col_permute (mat := mat) (tr := tr) h.equiv σ W k i
 
 theorem squareRun_boundedLip {X : GenX.InMap} {T : ℕ} {A : ℝ} (h : BLip X T A A) (n : ℕ) :
     (squareRun mat tr X n).BoundedLip T A :=
