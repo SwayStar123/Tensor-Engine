@@ -422,30 +422,39 @@ def test_routed_steps_require_the_derivations_gradient_linearity(nonlinear):
     assert rules.delta(router, [ONE], [None], rules.ParamScales(None, ONE), ctx) == [expected]
 
 
-def test_routed_linear_mean_reads_hard_hits_and_positions():
-    graph = topk_moe(True, top=2)
-    a = solve.resolve_assumptions(graph, INIT)
-    router = _op_of(graph, "gate")
+def _aligned_routed_linear_action(router, positions, update, x):
     members = router.attrs["support_over"].size
-    positions = members * 2
-    router = replace(router, attrs={**router.attrs, "uses": positions})
-    assert router.attrs["positions"] == ONE
     top = router.attrs["support"]
     hits = mono_max(claims.ROUTED_EFFECTIVE_POSITIONS.exponent(positions=positions, top=top, members=members))
     mean, = claims.ROUTED_POSITION_MEAN.exponent(hits=hits, positions=positions)
     sparse, = claims.SPARSE_RMS.exponent(x=ONE, active=top, total=members)
     fan_in, _ = read_fans(router)
-    aligned, = claims.ALIGNED_UPDATE_ACTION.exponent(update=ONE, fan_in=fan_in, x=ONE)
+    aligned, = claims.ALIGNED_UPDATE_ACTION.exponent(update=update, fan_in=fan_in, x=x)
+    return aligned - sparse + mean
+
+
+def test_routed_linear_mean_reads_hard_hits_and_positions():
+    graph = topk_moe(True, top=2)
+    a = solve.resolve_assumptions(graph, INIT)
+    router = _op_of(graph, "gate")
+    positions = router.attrs["support_over"].size * 2
+    router = replace(router, attrs={**router.attrs, "uses": positions})
+    assert router.attrs["positions"] == ONE
     ctx = _Context(a, factor=ONE)
     scales = rules.ParamScales(None, ONE)
-    assert rules.delta(router, [ONE], [None], scales, ctx) == [aligned - sparse + mean]
+    assert rules.delta(router, [ONE], [None], scales, ctx) == [_aligned_routed_linear_action(router, positions, ONE, ONE)]
     del router.attrs["uses"]
     with pytest.raises(KeyError, match=r"hard position count \(uses\)"):
         rules.delta(router, [ONE], [None], scales, ctx)
 
 
-@pytest.mark.parametrize("plain", [False, True], ids=["routed", "plain"])
-def test_limit_refuses_undetermined_routed_eps_even_without_damping(plain):
+@pytest.mark.parametrize("plain, exposure_eps", [
+    pytest.param(False, None, id="routed"),
+    pytest.param(True, None, id="plain"),
+    pytest.param(False, 0.0, id="zero-exposure-base"),
+    pytest.param(False, -1e-7, id="negative-exposure-base"),
+])
+def test_limit_refuses_missing_or_invalid_eps_even_without_base_damping(plain, exposure_eps):
     from tensor_engine.errors import LimitRefusal
     from tensor_engine.tp.program import LimitModel
 
@@ -457,9 +466,39 @@ def test_limit_refuses_undetermined_routed_eps_even_without_damping(plain):
     if plain:
         rendered[name] = replace(rendered[name], eps=Undetermined("no eps schedule"))
         message = rf"{re.escape(name)}: eps is undetermined: no eps schedule"
+    elif exposure_eps is not None:
+        message = "exposure_base_eps must be positive"
     with pytest.raises(LimitRefusal, match=message):
-        LimitModel(d.graph, d, rendered, ADAM, MOE_BASE, ratios=ratios, base_eps=None, exposure_base_eps=None,
+        LimitModel(d.graph, d, rendered, ADAM, MOE_BASE, ratios=ratios, base_eps=None, exposure_base_eps=exposure_eps,
                    virtual=4, sample=4)
+
+
+def test_finite_routed_adam_width_sweep_executes_the_explicit_exposure_eps(monkeypatch):
+    from tensor_engine.torch_model import AxisRatios
+    from tensor_engine.tp import finite
+
+    d, rendered = _derive(moe_block(shared_act=None), ADAM)
+    name, eps = next((name, rule.eps) for name, rule in rendered.items()
+                     if isinstance(rule.eps, ExposureUndetermined) and "width" in rule.eps.known.axes)
+    key = f"{name}__0"
+    selected_eps = []
+
+    def record_optimizer(groups, **kwargs):
+        selected_eps.append(next(group["eps"] for group in groups if group["name"] == key))
+        return EngineOptimizer(groups, **kwargs)
+
+    monkeypatch.setattr(finite, "EngineOptimizer", record_optimizer)
+    tokens = torch.tensor([[0, 1, 2, 3]])
+    targets = torch.tensor([[1, 2, 3, 4]])
+    exposure_eps = 1e-4
+    for width in (1, 2):
+        ratios = AxisRatios(dict.fromkeys(eps.axes, 2), width=width)
+        run = finite.finite_trace(d.graph, d, rendered, ADAM, MOE_BASE, ratios, tokens, targets, 1,
+                                  base_eps=1e-8, exposure_base_eps=exposure_eps)
+        assert run["exposure_base_eps"] == exposure_eps
+        assert selected_eps[-1] == exposure_eps * eps.known.value(ratios)
+        before, after = run["params"]
+        assert not torch.equal(before[key], after[key])
 
 
 def test_tp_comparison_refuses_exposure_only_damping(monkeypatch):
@@ -2837,14 +2876,20 @@ def test_held_routed_change_of_one_matrix_follows_its_derived_slope(
     from tensor_engine.validate import HeldSelection, at_measurement, draw_inputs, draw_targets, fit, mean_loss
 
     position_scale = Mono.of(**{axis: position_power})
-    graph = moe_block("sqrt_softplus", shared_act=None, positions=position_scale)
+    graph = moe_block("sqrt_softplus", shared_act=None, positions=position_scale, uses=position_scale)
     graph.freeze(*(param for param in graph.params if param != name))
     graph = graph.along({axis: 1}, axis=axis)
     base = {**MOE_BASE, "d_model": 64, "ff": 64}
     graph = at_measurement(graph, base, {}, batch=1, seq=base_positions)
     d = derive_for(graph, optimizer, INIT)
     rules = parameterize(d, optimizer)
-    expected = _along(held_reading(d).delta["routed"], axis)
+    held = held_reading(d)
+    expected = _along(held.delta["routed"], axis)
+    if position_power:
+        router = _op_of(d.graph, name)
+        action = _aligned_routed_linear_action(router, position_scale, d.scales[name].mu,
+                                              d.forward[router.inputs[0].name])
+        assert held.own[name] == router.factor + action
 
     # Keep the initial score response nearly constant across the dense ray's small expert counts.
     base_std = {"W_router": 0.02} if position_power else None
@@ -2854,7 +2899,7 @@ def test_held_routed_change_of_one_matrix_follows_its_derived_slope(
     _watch_routes(monkeypatch, lambda call: calls.append(_route_snapshot(call)))
     for i, ratio in enumerate(ratios):
         shape = Shape(base, {axis: ratio}, {})
-        positions = base_positions * ratio ** position_power
+        positions = int(base_positions * position_scale.value({axis: ratio}))
         if axis == "experts":
             hits = Fraction(positions * base["topk"], ratio * base["experts"])
             assert hits >= 4 if position_power else hits <= Fraction(1, 2)

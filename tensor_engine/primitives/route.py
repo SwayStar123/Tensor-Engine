@@ -997,14 +997,14 @@ def moe_deviations(graph, kwargs: dict):
 
 
 def moe_block(router: str = "sigmoid", shared_act: str | None = "silu", normalize: bool = True,
-              positions: Mono = ONE, fixed_top: bool = False):
+              positions: Mono = ONE, fixed_top: bool = False, *, uses: Mono = ONE):
     """A pre-norm MoE block on a token embedding: router linear -> ``router`` activation (or "softmax" over the experts,
     `Graph.feature_softmax`) -> top-k route over SwiGLU experts (`grouped`: gate and up broadcast, down batched), plus a
     shared expert (``shared_act``; None: none), into a residual add and an unembedding. Axes: width (d_model, expert
     hidden), experts (N grows, k fixed), granularity (N and k grow, the expert hidden width shrinks: fine-grained experts
-    at a fixed active parameter count); ``positions``: the graph's P_eff; ``fixed_top``: k fixed along granularity too
-    (the active experts' k x ff rows narrow below their fan-in: the expert inputs are contractions)."""
-    g = Graph(positions=positions)
+    at a fixed active parameter count). ``positions`` sets P_eff and ``uses`` sets the hard per-step use count.
+    ``fixed_top`` keeps k fixed along granularity too (the active experts' k x ff rows narrow below their fan-in)."""
+    g = Graph(positions=positions, uses=uses)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     ff = g.dim("ff", width=1, granularity=-1)
     # the reference point is `MOE_BASE`'s: exposure constant k / N = 2 / 4, and k >= 2 so the renormalised router

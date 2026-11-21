@@ -1466,7 +1466,8 @@ ROUTED_POSITION_ALIGNMENT = Stated(
     "routed position alignment",
     "The coherent gradient-linear action reads the M hits among P executed positions as comparable, aligned "
     "contributions, giving M/P times a single hit (claims.ROUTED_POSITION_MEAN, exact for equal contributions). "
-    "The hard hit count M is read under balanced exposure.",
+    "The hard hit count M assumes balanced exposure and a separate selection draw per executed use "
+    "(shared draws can make the rule understate M/P).",
     consequence=("routed_position_mean",))
 
 UNSPLIT_ROUTED_UPDATE = Stated(

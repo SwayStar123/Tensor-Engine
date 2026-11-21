@@ -1488,9 +1488,16 @@ def _routed_linear_unit(queries: dict) -> None:
     del fields["gradient_linear"]
     queries[_query("backward", fields)] = ERROR
 
-    op.attrs["support_over"] = graph.dim("unrelated", experts=1)
-    queries.update(_direct_query(graph, "linear", "delta", [Mono()], dxs=[None],
-                                 p=rules.ParamScales(scales.sigma, Mono()), expected_error=True))
+    for missing in (True, False):
+        graph = routed_linear_graph(name="missing_support" if missing else "none_support")
+        op = next(op for op in graph.ops if op.kind == "linear")
+        op.attrs["support_over"] = graph.dim("unrelated", experts=1)
+        if missing:
+            del op.attrs["support"]
+        else:
+            op.attrs["support"] = None
+        queries.update(_direct_query(graph, "linear", "delta", [Mono()], dxs=[None],
+                                     p=rules.ParamScales(scales.sigma, Mono()), expected_error=True))
 
     # Crossed axes in the hard count: P = seq, N = width and k = 1.
     graph = routed_linear_graph()
