@@ -108,7 +108,7 @@ theorem summable_tail_integrals (hX : ∀ n, Measurable (X n)) (h₄ : MeanPower
         Real.rpow_neg (Nat.cast_nonneg n) (3 / 2), div_eq_mul_inv]
 
 private lemma condMean_deviation_mul_le_tail {m : MeasurableSpace Ω} (hm : m ≤ mΩ)
-    {f : Ω → ℝ} (hfm : Measurable f) (hf : Integrable f P) (c : ℝ) {ε : ℝ} (hε : 0 < ε) :
+    {f : Ω → ℝ} (hfm : Measurable[mΩ] f) (hf : Integrable f P) (c : ℝ) {ε : ℝ} (hε : 0 < ε) :
     P.real {ω | ε ≤ |condExp m P f ω - c|} * (ε / 2) ≤
       ∫ ω in {ω | ε / 2 ≤ |f ω - c|}, |f ω - c| ∂P := by
   classical
@@ -117,7 +117,8 @@ private lemma condMean_deviation_mul_le_tail {m : MeasurableSpace Ω} (hm : m �
   let s := {ω | ε / 2 ≤ Y ω}
   have hCE : Measurable[m] (condExp m P f) := stronglyMeasurable_condExp.measurable
   have hD : MeasurableSet[m] D := measurableSet_le measurable_const (hCE.sub measurable_const).abs
-  have hs : MeasurableSet s := measurableSet_le measurable_const (hfm.sub measurable_const).abs
+  -- The tail of the original observable is measurable in the ambient space.
+  have hs : MeasurableSet[mΩ] s := measurableSet_le measurable_const (hfm.sub measurable_const).abs
   have hYi : Integrable Y P := (hf.sub (integrable_const c)).abs
   have hTi : Integrable (s.indicator Y) P := hYi.indicator hs
   have hT0 : ∀ ω, 0 ≤ s.indicator Y ω := Set.indicator_nonneg (fun ω _ => abs_nonneg (f ω - c))
@@ -147,7 +148,7 @@ private lemma condMean_deviation_mul_le_tail {m : MeasurableSpace Ω} (hm : m �
       integral_mono hYi.integrableOn ((integrable_const _).add hTi.integrableOn) hsplit
     _ = P.real D * (ε / 2) + ∫ ω in D, s.indicator Y ω ∂P := by
       rw [integral_add (integrable_const _) hTi.integrableOn, setIntegral_const, smul_eq_mul]
-    _ ≤ _ := add_le_add_left (setIntegral_le_integral hTi (ae_of_all _ hT0)) _
+    _ ≤ _ := add_le_add le_rfl (setIntegral_le_integral (s := D) hTi (ae_of_all P hT0))
   rw [integral_indicator hs] at hbound
   calc
     P.real D * (ε / 2) = P.real D * ε - P.real D * (ε / 2) := by ring
@@ -163,17 +164,25 @@ theorem condMean_complete_of_tails (hX : ∀ n, Measurable (X n)) (h₁ : MeanPo
   have hsum : Summable (fun n => P.real (D n)) := by
     apply ((htail (ε / 2) (half_pos hε)).div_const (ε / 2)).of_norm_bounded_eventually_nat
     filter_upwards [h₁.1] with n hn
-    have hm := (hX n).sub (measurable_const (a := c))
+    -- Use the same pointwise centered observable for the norm and its tail event.
+    have hm : Measurable (fun a => X n a - c) := (hX n).sub measurable_const
+    have habs : Integrable (fun a => |X n a - c|) (μ n) := by simpa only [pow_one] using hn
     have hi : Integrable (fun a => X n a - c) (μ n) :=
-      (integrable_norm_iff hm.aestronglyMeasurable).1 (by simpa only [pow_one, Real.norm_eq_abs] using hn)
+      (integrable_norm_iff hm.aestronglyMeasurable).1 habs
     have hdiff : Integrable (fun ω => (X n ∘ W n) ω - c) P := (hW n).integrable_comp_of_integrable hi
     have hF : Integrable (X n ∘ W n) P :=
       (hdiff.add (integrable_const c)).congr (ae_of_all _ fun ω => sub_add_cancel _ _)
     rw [Real.norm_of_nonneg measureReal_nonneg, le_div_iff₀ (half_pos hε)]
     -- Pull the tail integral back along this width's draw before applying the conditional bound.
-    rw [← (hW n).map_eq, setIntegral_map (measurableSet_le measurable_const hm.abs)
-      hm.abs.aestronglyMeasurable (hW n).measurable.aemeasurable]
-    exact condMean_deviation_mul_le_tail (hB n) ((hX n).comp (hW n).measurable) hF c hε
+    let s := {a : A n | ε / 2 ≤ |X n a - c|}
+    have hs : MeasurableSet s := measurableSet_le measurable_const hm.abs
+    calc
+      P.real (D n) * (ε / 2) ≤ ∫ ω in (W n) ⁻¹' s, |X n (W n ω) - c| ∂P :=
+        condMean_deviation_mul_le_tail (hB n) ((hX n).comp (hW n).measurable) hF c hε
+      _ = ∫ a in s, |X n a - c| ∂μ n := by
+        rw [← (hW n).map_eq]
+        exact (setIntegral_map (f := fun a => |X n a - c|) hs
+          hm.abs.aestronglyMeasurable (hW n).measurable.aemeasurable).symm
   -- All widths have finite probability, including the prefix outside the first-moment estimate.
   change ∑' n, P (D n) ≠ ∞
   have hreal (n : ℕ) : ENNReal.ofReal (P.real (D n)) = P (D n) := ofReal_measureReal (measure_ne_top P _)

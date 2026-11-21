@@ -216,8 +216,12 @@ theorem sampleLimit_products (hw : Tendsto width atTop atTop) (h : D.SymmetricRo
       filter_upwards [hi] with m him
       have hA : Measurable (fun x : Fin (width m) → Fin d → ℝ => (∑ j, g i (x j)) / width m) :=
         (Finset.measurable_sum _ fun j _ => (hgm i).comp (measurable_pi_apply j)).div_const _
+      -- Specify the deviation set pointwise before pulling it back to the seed space.
+      have hbad : MeasurableSet {x : Fin (width m) → Fin d → ℝ |
+          ε ≤ |(∑ j, g i (x j)) / width m - D.expectation (g i)|} :=
+        measurableSet_le measurable_const (hA.sub measurable_const).abs
       dsimp only [μ]
-      rw [Measure.map_apply (h.measurable_row m) (measurableSet_le measurable_const (hA.sub measurable_const).abs)]
+      rw [Measure.map_apply (h.measurable_row m) hbad]
       exact Programs.Univ.meas_ge_le_ofReal_integral him (fun _ => abs_nonneg _) hε
   have hcanon := Blocks.exchangeable_product_limit hw μ h.exchangeable g hgm hg1
     (fun i => D.expectation (g i)) havg Fin.val Fin.val_injective

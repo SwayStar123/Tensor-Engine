@@ -464,7 +464,7 @@ theorem invSq_of_local_lipschitz {X : ∀ m, (WIdx S (n m) → ℝ) → ℝ} {�
     by_cases h : V ∈ G m
     · exact Or.inr ⟨h, hV⟩
     · exact Or.inl h
-  exact ((measure_mono hsub).trans (measure_union_le _ _)).trans (add_le_add_left hlocal _)
+  exact ((measure_mono hsub).trans (measure_union_le _ _)).trans (add_le_add le_rfl hlocal)
 
 include P hρ hn in
 /-- Along a positive real-ratio path, a small polynomial cutoff gives P68's summable deviations. -/
