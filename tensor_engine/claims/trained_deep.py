@@ -105,7 +105,7 @@ _SCOPE_GAIN = _SCOPE_HEAD + (
     "No theorem here certifies that part for stacks with learned norm gains (`prenorm_stream_init_part_one` covers the "
     "gain-free Adam and Muon stacks only). ") + _SCOPE_TAIL
 
-_STRUCT = (
+_STRUCT_ADAM = (
     "the sizes are positive for ALL N and Theta bounds c1 N^e <= size <= c2 N^e on "
     "N >= 1 (`SizeTheta`: input d0 and output d3 of order 1, widths n, m of order width, the block count L of order "
     "depth); every block has the same multiplier and init scale (kf, sd); kf and sd are at most the engine's scales "
@@ -125,11 +125,12 @@ _BOUNDS = (
     "most eta_max B, t eta_max B) with the gain of a matrix with bounded entries. No independence of any change from "
     "any init weight is assumed. ")
 _HYPS = (
-    "Base hypotheses `PNBase0`: " + _STRUCT + "; and the base point's forward claim at the readout, the only forward "
+    "Base hypotheses `PNBase0`: " + _STRUCT_ADAM + "; and the base point's forward claim at the readout, the only "
+    "forward "
     "claim the proof reads from initialisation: the readout's init entries are L^2, orthogonal within a row with "
     "second moment sd^2, and each row of W_out is independent of the final norm's output at the base point (true at "
     "initialisation; fails for a readout trained through its own init weights). " + _BOUNDS)
-_HYPS_GAUSS = "Structural and optimizer hypotheses (`PNStruct`, `PNAdam`): " + _STRUCT + ". " + _BOUNDS
+_HYPS_GAUSS = "Structural and optimizer hypotheses (`PNStruct`, `PNAdam`): " + _STRUCT_ADAM + ". " + _BOUNDS
 
 _GAUSS = (
     "NATURAL FORM: Gaussian init W0 = sd Z for the embedding, each of the L blocks' two matrices and the readout "
