@@ -8,6 +8,26 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterRate
 
+private lemma gaussian_mean_rootRate_of_growth {k : ℕ} {f : (Fin k → ℝ) → ℝ}
+    (hf : Continuous f) {C : ℝ} {q : ℕ} (hg : ∀ u, |f u| ≤ C * (1 + ‖u‖) ^ q) :
+    RootRate (fun n => Limits.weightLaw n k) fun n E =>
+      (∑ i, f (E i)) / n - ∫ u, f u ∂(stdPi k) := by
+  apply rootRate_of_even_moments
+  intro p hp
+  -- Raising the growth bound to the requested even power preserves Gaussian integrability.
+  have hp' : 2 * p ≠ 0 := by omega
+  have hmem : MemLp f (2 * p : ℕ) (stdPi k) := by
+    apply (integrable_norm_rpow_iff hf.aestronglyMeasurable (Nat.cast_ne_zero.mpr hp') (by simp)).1
+    simp only [ENNReal.toReal_natCast, Real.rpow_natCast, Real.norm_eq_abs]
+    refine integrable_stdPi_of_growth (hf.abs.pow (2 * p)).aestronglyMeasurable
+      (C := C ^ (2 * p)) (r := q * (2 * p)) fun u => ?_
+    rw [abs_of_nonneg (pow_nonneg (abs_nonneg (f u)) _), pow_mul (1 + ‖u‖) q (2 * p),
+      ← mul_pow C ((1 + ‖u‖) ^ q) (2 * p)]
+    exact pow_le_pow_left₀ (abs_nonneg (f u)) (hg u) _
+  -- The iid estimate supplies integrability and the same numerator at every positive width.
+  exact ⟨(2 * p : ℝ) ^ (2 * p) * (∫ u, |f u - ∫ v, f v ∂(stdPi k)| ^ (2 * p) ∂(stdPi k)),
+    fun n hn => iid_mean_even_moment (stdPi k) hp hn hmem⟩
+
 /-- P74 (1), a locally PL Gaussian row average can read its own root-rate parameter. -/
 theorem locPL_mean_rootRate {T : Type*} [SeminormedAddCommGroup T] {k : ℕ}
     {F : T → (Fin k → ℝ) → ℝ} {t : T} (hF : LocPL F t)
@@ -15,7 +35,77 @@ theorem locPL_mean_rootRate {T : Type*} [SeminormedAddCommGroup T] {k : ℕ}
     (hθ : RootRate (fun n => Limits.weightLaw n k) fun n E => ‖θ n E - t‖) :
     RootRate (fun n => Limits.weightLaw n k) fun n E =>
       (∑ i, F (θ n E) (E i)) / n - ∫ ξ, F t ξ ∂(stdPi k) := by
-  sorry
+  classical
+  let avg (f : (Fin k → ℝ) → ℝ) (n : ℕ) (E : Rows n k) := (∑ i, f (E i)) / n
+  let c := ∫ u, F t u ∂(stdPi k)
+  obtain ⟨_, _, hfixed⟩ := hF.pl_at
+  have hfrozen : RootRate (fun n => Limits.weightLaw n k) (fun n E => avg (F t) n E - c) :=
+    gaussian_mean_rootRate_of_growth hfixed.continuous hfixed.growth
+  -- At the same row, the local PL multiplier has a polynomial bound of its own.
+  obtain ⟨L, p, hL, hloc⟩ := hF.abs
+  let W (u : Fin k → ℝ) := L * (1 + ‖u‖ + ‖u‖) ^ p
+  let mW := ∫ u, W u ∂(stdPi k)
+  let B (n : ℕ) (E : Rows n k) := avg W n E - mW
+  have hW : RootRate (fun n => Limits.weightLaw n k) B := by
+    apply gaussian_mean_rootRate_of_growth (f := W) (C := L * 2 ^ p) (q := p)
+      (by
+        dsimp only [W]
+        fun_prop)
+    intro u
+    dsimp only [W]
+    rw [abs_of_nonneg (by positivity)]
+    calc L * (1 + ‖u‖ + ‖u‖) ^ p ≤ L * (2 * (1 + ‖u‖)) ^ p :=
+          mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (by linarith) p) hL
+      _ = (L * 2 ^ p) * (1 + ‖u‖) ^ p := by rw [mul_pow, mul_assoc]
+  -- Shifting the allowance by one half gives order zero for the centered multiplier.
+  have hB : CompleteOrder (fun n => Limits.weightLaw n k) 0 B := by
+    intro ε hε δ hδ
+    simpa only [show -(1 / 2 : ℝ) + (1 / 2 + ε) = 0 + ε by ring] using
+      hW (1 / 2 + ε) (by positivity) δ hδ
+  -- At allowance one half the parameter tail has fixed radius. Width zero adds a finite term.
+  let bad (n : ℕ) : Set (Rows n k) := {E | 1 ≤ ‖θ n E - t‖}
+  have hbad : Rate.SummableRate (fun n => Limits.weightLaw n k (bad n)) := by
+    have hs : Rate.SummableRate (fun m => Limits.weightLaw (m + 1) k (bad (m + 1))) := by
+      simpa only [bad, neg_add_cancel, Real.rpow_zero, one_mul, abs_norm] using
+        hθ (1 / 2) (by norm_num) 1 one_pos
+    unfold Rate.SummableRate
+    rw [tsum_eq_zero_add' ENNReal.summable]
+    exact ENNReal.add_ne_top.mpr ⟨measure_ne_top _ _, hs⟩
+  let errors : Fin 2 → ∀ n, Rows n k → ℝ :=
+    ![fun n E => ‖θ n E - t‖, fun n E => avg (F t) n E - c]
+  have herr (j : Fin 2) : RootRate (fun n => Limits.weightLaw n k) (errors j) := by
+    fin_cases j
+    · exact hθ
+    · exact hfrozen
+  apply rootRate_of_polynomial_bound (C := 1 + |mW|) (q := 1) hbad hB herr
+  intro n hn E hgood
+  have ht : ‖θ n E - t‖ ≤ 1 := (lt_of_not_ge hgood).le
+  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+  -- Average the local inequality pathwise, keeping the shared parameter outside the row sum.
+  have hdiff : |avg (F (θ n E)) n E - avg (F t) n E| ≤ avg W n E * ‖θ n E - t‖ := by
+    dsimp only [avg]
+    rw [← sub_div, abs_div, abs_of_pos hn', ← Finset.sum_sub_distrib,
+      div_mul_eq_mul_div, Finset.sum_mul]
+    refine div_le_div_of_nonneg_right ?_ hn'.le
+    refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun i _ => ?_)
+    simpa only [W, sub_self, norm_zero, add_zero] using hloc (θ n E) t (E i) (E i) ht (by simp)
+  -- This factor bounds both the empirical multiplier and the coefficient of the frozen error.
+  let A := (1 + |mW|) * (1 + |B n E|)
+  have hA : 1 ≤ A := one_le_mul_of_one_le_of_one_le
+    (le_add_of_nonneg_right (abs_nonneg mW)) (le_add_of_nonneg_right (abs_nonneg (B n E)))
+  have hWA : avg W n E ≤ A := by
+    have hdev : avg W n E - mW ≤ |B n E| := le_abs_self _
+    dsimp only [A]
+    nlinarith [le_abs_self mW, mul_nonneg (abs_nonneg mW) (abs_nonneg (B n E))]
+  simp only [Fin.sum_univ_two, pow_one]
+  change |avg (F (θ n E)) n E - c| ≤ A * (|‖θ n E - t‖| + |avg (F t) n E - c|)
+  rw [abs_norm]
+  calc |avg (F (θ n E)) n E - c| ≤ |avg (F (θ n E)) n E - avg (F t) n E| +
+        |avg (F t) n E - c| := abs_sub_le _ _ _
+    _ ≤ A * ‖θ n E - t‖ + A * |avg (F t) n E - c| := add_le_add
+        (hdiff.trans (mul_le_mul_of_nonneg_right hWA (norm_nonneg _)))
+        (le_mul_of_one_le_left (abs_nonneg _) hA)
+    _ = _ := (mul_add _ _ _).symm
 
 /-- P74 (7)–(8) in Gram–Schmidt coordinates, including the diagonal of the last use. -/
 theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
