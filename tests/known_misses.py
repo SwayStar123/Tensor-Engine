@@ -56,6 +56,12 @@ _SIGN_STEP = ("undiagnosed: every hidden matrix's first step moves its own outpu
               "alignment c (n^-1/2 + d^-1/2) over n tokens and fan d crosses over at d ~ n, unplaced by the derivation")
 _KDA_GATE = ("undiagnosed: KDA's low-rank decay gate (f_down to a fixed rank, f_up back): f_down's gradient and value "
              "fall like width^-1/2 below the engine, f_up's value 1/2 below it, the gate's changes -0.3 to -0.5")
+_V41_OFFSETS = ("undiagnosed: half-integer offsets throughout DeepSeek-V4.1's mHC gates (base, alpha, fn: gradients "
+                "-1/2 to -1, values to -3/2 along width), its compressed attention's key / value gradients (-1/2) and "
+                "its Sinkhorn gradients along depth (-1/2)")
+_UNDERPOWERED = "unresolved: underpowered at 48 seeds (the needed count in its measured line), so not shown to pass"
+_FROZEN_ZERO = ("the derivation cannot evaluate a group's step alone: the other zero-init biases (mHC base, attention "
+                "sink) stay exactly zero, which no rule's scale expresses (`Need(grown)`)")
 # The release models' misses (tests/test_release_checks.py at its CPU sizes): (model, group, cause, todo, {check key:
 # measured}); each fails every coefficient of its model (`verification.failed`) and blocks the release.
 _RELEASE = (
@@ -185,6 +191,410 @@ _RELEASE = (
             "slope -0.29 se 0.005 against +0.00",
         ("width", "delta", "blocks.3.mlp.w1.weight -> blocks.3.mlp.w1.weight"): "slope -0.30 se 0.002 against +0.00",
         ("width", "delta", "blocks.3.mlp.w3.weight -> blocks.3.mlp.w3.weight"): "slope -0.29 se 0.002 against +0.00",
+    }),
+    ("deepseek_v41", "release conformance", _V41_OFFSETS, _RELEASE_TODO, {
+        ("depth", "grad", "getitem_31"): "slope -0.46 se 0.027 against +0.00",
+        ("depth", "grad", "rotary_4"): "slope -0.46 se 0.027 against +0.00",
+        ("depth", "grad", "sinkhorn_2"): "slope -0.45 se 0.023 against +0.00",
+        ("depth", "grad", "sinkhorn_3"): "slope -0.43 se 0.023 against +0.00",
+        ("depth", "param", "enc.0.attn.hc.alpha_pre"): "slope -1.05 se 0.109 against -2.00",
+        ("width", "grad", "matmul_key_singletons"): "slope -0.51 se 0.010 against +0.00",
+        ("width", "grad", "matmul_key_canonical"): "slope -0.51 se 0.010 against +0.00",
+        ("width", "grad", "matmul_1_key_singletons"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "grad", "matmul_1_key_canonical"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "grad", "matmul_3_value_singletons"): "slope -0.50 se 0.016 against +0.00",
+        ("width", "grad", "matmul_3_value_canonical"): "slope -0.50 se 0.016 against +0.00",
+        ("width", "grad", "matmul_4_key_singletons"): "slope -0.50 se 0.011 against +0.00",
+        ("width", "grad", "matmul_4_key_canonical"): "slope -0.50 se 0.011 against +0.00",
+        ("width", "grad", "matmul_5_key_singletons"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "grad", "matmul_5_key_canonical"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "grad", "matmul_7_value_singletons"): "slope -0.49 se 0.015 against +0.00",
+        ("width", "grad", "matmul_7_value_canonical"): "slope -0.49 se 0.015 against +0.00",
+        ("width", "grad", "flatten"): "slope -1.53 se 0.011 against -1.00",
+        ("width", "grad", "rms_norm"): "slope -1.51 se 0.011 against -1.00",
+        ("width", "grad", "enc.0.attn.hc.fn.weight"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "grad", "getitem_2"): "slope -1.00 se 0.017 against +0.00",
+        ("width", "grad", "mul"): "slope -1.00 se 0.017 against +0.00",
+        ("width", "grad", "enc.0.attn.hc.base_pre"): "slope -1.00 se 0.017 against +0.00",
+        ("width", "grad", "sigmoid"): "slope -1.00 se 0.017 against +0.00",
+        ("width", "grad", "add_1"): "slope -1.00 se 0.017 against +0.00",
+        ("width", "grad", "getitem_3"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "grad", "mul_1"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "grad", "enc.0.attn.hc.base_post"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "grad", "sigmoid_1"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "grad", "mul_2"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "grad", "enc.0.attn.body.kv_norm.weight"): "slope -0.50 se 0.013 against +0.00",
+        ("width", "grad", "getitem_10"): "slope -0.50 se 0.014 against +0.00",
+        ("width", "grad", "getitem_11"): "slope -0.50 se 0.011 against +0.00",
+        ("width", "grad", "rotary_1"): "slope -0.50 se 0.011 against +0.00",
+        ("width", "grad", "cat_1"): "slope -0.50 se 0.013 against +0.00",
+        ("width", "grad", "enc.0.attn.body.wgate_c.weight"): "slope -0.44 se 0.015 against +0.00",
+        ("width", "grad", "enc.0.attn.body.c_norm.weight"): "slope -0.50 se 0.015 against +0.00",
+        ("width", "grad", "getitem_12"): "slope -0.50 se 0.016 against +0.00",
+        ("width", "grad", "getitem_13"): "slope -0.51 se 0.012 against +0.00",
+        ("width", "grad", "rotary_2"): "slope -0.51 se 0.012 against +0.00",
+        ("width", "grad", "cat_2"): "slope -0.50 se 0.015 against +0.00",
+        ("width", "grad", "getitem_14"): "slope -0.51 se 0.010 against +0.00",
+        ("width", "grad", "transpose_1"): "slope -0.51 se 0.010 against +0.00",
+        ("width", "grad", "getitem_15"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "grad", "transpose_2"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "grad", "cat_4"): "slope -0.50 se 0.016 against +0.00",
+        ("width", "grad", "getitem_20"): "slope -0.50 se 0.016 against +0.00",
+        ("width", "grad", "flatten_1"): "slope -1.52 se 0.009 against -1.00",
+        ("width", "grad", "rms_norm_4"): "slope -1.49 se 0.009 against -1.00",
+        ("width", "grad", "enc.0.moe.hc.fn.weight"): "slope -0.49 se 0.009 against +0.00",
+        ("width", "grad", "getitem_27"): "slope -1.02 se 0.011 against +0.00",
+        ("width", "grad", "mul_7"): "slope -1.02 se 0.011 against +0.00",
+        ("width", "grad", "enc.0.moe.hc.base_pre"): "slope -1.02 se 0.011 against +0.00",
+        ("width", "grad", "sigmoid_2"): "slope -1.02 se 0.011 against +0.00",
+        ("width", "grad", "add_5"): "slope -1.02 se 0.011 against +0.00",
+        ("width", "grad", "getitem_28"): "slope -0.49 se 0.009 against +0.00",
+        ("width", "grad", "mul_8"): "slope -0.49 se 0.009 against +0.00",
+        ("width", "grad", "enc.0.moe.hc.base_post"): "slope -0.49 se 0.009 against +0.00",
+        ("width", "grad", "sigmoid_3"): "slope -0.49 se 0.009 against +0.00",
+        ("width", "grad", "mul_9"): "slope -0.49 se 0.009 against +0.00",
+        ("width", "grad", "enc.0.moe.body.router.weight"): "slope -0.47 se 0.008 against +0.00",
+        ("width", "grad", "sqrt_softplus"): "slope -0.46 se 0.008 against +0.00",
+        ("width", "grad", "flatten_2"): "slope -2.02 se 0.018 against -1.00",
+        ("width", "grad", "rms_norm_5"): "slope -2.00 se 0.018 against -1.00",
+        ("width", "grad", "enc_collapse.fn.weight"): "slope -1.01 se 0.018 against +0.00",
+        ("width", "grad", "mul_13"): "slope -1.01 se 0.018 against +0.00",
+        ("width", "grad", "enc_collapse.base"): "slope -1.01 se 0.018 against +0.00",
+        ("width", "grad", "sigmoid_4"): "slope -1.01 se 0.018 against +0.00",
+        ("width", "grad", "add_10"): "slope -1.01 se 0.018 against +0.00",
+        ("width", "grad", "kv_global_norm.weight"): "slope -0.50 se 0.016 against +0.00",
+        ("width", "grad", "getitem_30"): "slope -0.50 se 0.017 against +0.00",
+        ("width", "grad", "getitem_31"): "slope -0.52 se 0.011 against +0.00",
+        ("width", "grad", "rotary_4"): "slope -0.52 se 0.011 against +0.00",
+        ("width", "grad", "cat_6"): "slope -0.50 se 0.016 against +0.00",
+        ("width", "grad", "flatten_3"): "slope -1.53 se 0.012 against -1.00",
+        ("width", "grad", "rms_norm_6"): "slope -1.51 se 0.012 against -1.00",
+        ("width", "grad", "dec.0.attn.hc.fn.weight"): "slope -0.51 se 0.012 against +0.00",
+        ("width", "grad", "getitem_34"): "slope -1.01 se 0.013 against +0.00",
+        ("width", "grad", "mul_14"): "slope -1.01 se 0.013 against +0.00",
+        ("width", "grad", "dec.0.attn.hc.base_pre"): "slope -1.01 se 0.013 against +0.00",
+        ("width", "grad", "sigmoid_5"): "slope -1.01 se 0.013 against +0.00",
+        ("width", "grad", "add_12"): "slope -1.01 se 0.013 against +0.00",
+        ("width", "grad", "getitem_35"): "slope -0.51 se 0.012 against +0.00",
+        ("width", "grad", "mul_15"): "slope -0.51 se 0.012 against +0.00",
+        ("width", "grad", "dec.0.attn.hc.base_post"): "slope -0.51 se 0.012 against +0.00",
+        ("width", "grad", "sigmoid_6"): "slope -0.51 se 0.012 against +0.00",
+        ("width", "grad", "mul_16"): "slope -0.51 se 0.012 against +0.00",
+        ("width", "grad", "sinkhorn_2"): "slope -0.49 se 0.010 against +0.00",
+        ("width", "grad", "dec.0.attn.body.kv_norm.weight"): "slope -0.49 se 0.014 against +0.00",
+        ("width", "grad", "getitem_42"): "slope -0.49 se 0.014 against +0.00",
+        ("width", "grad", "getitem_43"): "slope -0.51 se 0.010 against +0.00",
+        ("width", "grad", "rotary_6"): "slope -0.51 se 0.010 against +0.00",
+        ("width", "grad", "cat_8"): "slope -0.49 se 0.014 against +0.00",
+        ("width", "grad", "getitem_44"): "slope -0.50 se 0.011 against +0.00",
+        ("width", "grad", "transpose_7"): "slope -0.50 se 0.011 against +0.00",
+        ("width", "grad", "getitem_45"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "grad", "transpose_8"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "grad", "cat_10"): "slope -0.49 se 0.015 against +0.00",
+        ("width", "grad", "getitem_50"): "slope -0.49 se 0.015 against +0.00",
+        ("width", "grad", "flatten_4"): "slope -1.51 se 0.009 against -1.00",
+        ("width", "grad", "rms_norm_10"): "slope -1.49 se 0.009 against -1.00",
+        ("width", "grad", "dec.0.moe.hc.fn.weight"): "slope -0.49 se 0.009 against +0.00",
+        ("width", "grad", "getitem_57"): "slope -1.02 se 0.011 against +0.00",
+        ("width", "grad", "mul_21"): "slope -1.02 se 0.011 against +0.00",
+        ("width", "grad", "dec.0.moe.hc.base_pre"): "slope -1.02 se 0.011 against +0.00",
+        ("width", "grad", "sigmoid_7"): "slope -1.02 se 0.011 against +0.00",
+        ("width", "grad", "add_16"): "slope -1.02 se 0.011 against +0.00",
+        ("width", "grad", "getitem_58"): "slope -0.49 se 0.009 against +0.00",
+        ("width", "grad", "mul_22"): "slope -0.49 se 0.009 against +0.00",
+        ("width", "grad", "dec.0.moe.hc.base_post"): "slope -0.49 se 0.009 against +0.00",
+        ("width", "grad", "sigmoid_8"): "slope -0.49 se 0.009 against +0.00",
+        ("width", "grad", "mul_23"): "slope -0.49 se 0.009 against +0.00",
+        ("width", "grad", "sinkhorn_3"): "slope -0.49 se 0.010 against +0.00",
+        ("width", "grad", "dec.0.moe.body.router.weight"): "slope -0.46 se 0.010 against +0.00",
+        ("width", "grad", "sqrt_softplus_1"): "slope -0.46 se 0.010 against +0.00",
+        ("width", "grad", "flatten_5"): "slope -1.99 se 0.013 against -1.00",
+        ("width", "grad", "rms_norm_11"): "slope -1.97 se 0.012 against -1.00",
+        ("width", "grad", "collapse.fn.weight"): "slope -0.97 se 0.013 against +0.00",
+        ("width", "grad", "mul_27"): "slope -0.97 se 0.013 against +0.00",
+        ("width", "grad", "collapse.base"): "slope -0.97 se 0.013 against +0.00",
+        ("width", "grad", "sigmoid_9"): "slope -0.97 se 0.013 against +0.00",
+        ("width", "grad", "add_21"): "slope -0.97 se 0.013 against +0.00",
+        ("width", "param", "enc.0.attn.hc.alpha_pre"): "slope -1.51 se 0.089 against +0.00",
+        ("width", "param", "enc.0.attn.hc.alpha_post"): "slope -1.11 se 0.048 against +0.00",
+        ("width", "param", "enc.0.attn.hc.base_pre"): "slope -1.10 se 0.038 against +0.00",
+        ("width", "param", "enc.0.attn.hc.base_post"): "slope -0.52 se 0.045 against +0.00",
+        ("width", "param", "enc.0.attn.hc.fn.weight"): "slope -0.64 se 0.013 against +0.00",
+        ("width", "param", "enc.0.attn.body.kv_norm.weight"): "slope -0.56 se 0.023 against +0.00",
+        ("width", "param", "enc.0.attn.body.wgate_c.weight"): "slope -0.57 se 0.018 against +0.00",
+        ("width", "param", "enc.0.attn.body.c_norm.weight"): "slope -0.51 se 0.023 against +0.00",
+        ("width", "param", "enc.0.moe.hc.alpha_pre"): "slope -1.50 se 0.056 against +0.00",
+        ("width", "param", "enc.0.moe.hc.alpha_post"): "slope -0.95 se 0.045 against +0.00",
+        ("width", "param", "enc.0.moe.hc.base_pre"): "slope -1.01 se 0.024 against +0.00",
+        ("width", "param", "enc.0.moe.hc.base_post"): "slope -0.65 se 0.044 against +0.00",
+        ("width", "param", "enc.0.moe.hc.fn.weight"): "slope -0.56 se 0.010 against +0.00",
+        ("width", "param", "enc.0.moe.body.router.weight"): "slope -0.50 se 0.009 against +0.00",
+        ("width", "param", "enc_collapse.alpha"): "slope -1.39 se 0.091 against +0.00",
+        ("width", "param", "enc_collapse.base"): "slope -1.03 se 0.045 against +0.00",
+        ("width", "param", "enc_collapse.fn.weight"): "slope -1.01 se 0.021 against +0.00",
+        ("width", "param", "kv_global_norm.weight"): "slope -0.56 se 0.026 against +0.00",
+        ("width", "param", "dec.0.attn.hc.alpha_pre"): "slope -1.50 se 0.050 against +0.00",
+        ("width", "param", "dec.0.attn.hc.alpha_post"): "slope -1.23 se 0.062 against +0.00",
+        ("width", "param", "dec.0.attn.hc.base_pre"): "slope -1.05 se 0.028 against +0.00",
+        ("width", "param", "dec.0.attn.hc.base_post"): "slope -0.55 se 0.056 against +0.00",
+        ("width", "param", "dec.0.attn.hc.fn.weight"): "slope -0.69 se 0.015 against +0.00",
+        ("width", "param", "dec.0.attn.body.kv_norm.weight"): "slope -0.55 se 0.025 against +0.00",
+        ("width", "param", "dec.0.moe.hc.alpha_pre"): "slope -1.56 se 0.051 against +0.00",
+        ("width", "param", "dec.0.moe.hc.alpha_post"): "slope -1.11 se 0.045 against +0.00",
+        ("width", "param", "dec.0.moe.hc.base_pre"): "slope -1.08 se 0.024 against +0.00",
+        ("width", "param", "dec.0.moe.hc.base_post"): "slope -0.63 se 0.061 against +0.00",
+        ("width", "param", "dec.0.moe.hc.fn.weight"): "slope -0.59 se 0.012 against +0.00",
+        ("width", "param", "dec.0.moe.body.router.weight"): "slope -0.51 se 0.011 against +0.00",
+        ("width", "param", "collapse.alpha"): "slope -1.48 se 0.078 against +0.00",
+        ("width", "param", "collapse.base"): "slope -1.06 se 0.035 against +0.00",
+        ("width", "param", "collapse.fn.weight"): "slope -1.02 se 0.015 against +0.00",
+        ("width", "delta", "enc.0.attn.hc.fn.weight"): "slope -0.33 se 0.003 against +0.00",
+        ("width", "delta", "getitem_2"): "slope -0.37 se 0.010 against +0.00",
+        ("width", "delta", "mul"): "slope -0.50 se 0.018 against +0.00",
+        ("width", "delta", "getitem_3"): "slope -0.31 se 0.003 against +0.00",
+        ("width", "delta", "mul_1"): "slope -0.46 se 0.003 against +0.00",
+        ("width", "delta", "enc.0.attn.body.wkv.weight"): "slope -0.33 se 0.004 against +0.00",
+        ("width", "delta", "enc.0.attn.body.wkv_c.weight"): "slope -0.35 se 0.003 against +0.00",
+        ("width", "delta", "enc.0.attn.body.wgate_c.weight"): "slope -0.37 se 0.002 against +0.00",
+        ("width", "delta", "pool"): "slope -0.35 se 0.004 against +0.00",
+        ("width", "delta", "enc.0.moe.hc.fn.weight"): "slope -0.34 se 0.003 against +0.00",
+        ("width", "delta", "getitem_27"): "slope -0.37 se 0.006 against +0.00",
+        ("width", "delta", "mul_7"): "slope -0.51 se 0.008 against +0.00",
+        ("width", "delta", "getitem_28"): "slope -0.32 se 0.003 against +0.00",
+        ("width", "delta", "mul_8"): "slope -0.45 se 0.003 against +0.00",
+        ("width", "delta", "enc.0.moe.body.router.weight"): "slope -0.37 se 0.004 against +0.00",
+        ("width", "delta", "sqrt_softplus"): "slope -0.36 se 0.004 against +0.00",
+        ("width", "delta", "enc_collapse.fn.weight"): "slope -0.50 se 0.010 against +0.00",
+        ("width", "delta", "mul_13"): "slope -0.47 se 0.025 against +0.00",
+        ("width", "delta", "wkv_global.weight"): "slope -0.39 se 0.005 against +0.00",
+        ("width", "delta", "dec.0.attn.hc.fn.weight"): "slope -0.42 se 0.003 against +0.00",
+        ("width", "delta", "getitem_34"): "slope -0.53 se 0.008 against +0.00",
+        ("width", "delta", "mul_14"): "slope -0.50 se 0.008 against +0.00",
+        ("width", "delta", "getitem_35"): "slope -0.34 se 0.002 against +0.00",
+        ("width", "delta", "mul_15"): "slope -0.46 se 0.003 against +0.00",
+        ("width", "delta", "dec.0.attn.body.wkv.weight"): "slope -0.41 se 0.006 against +0.00",
+        ("width", "delta", "dec.0.moe.hc.fn.weight"): "slope -0.43 se 0.003 against +0.00",
+        ("width", "delta", "getitem_57"): "slope -0.52 se 0.007 against +0.00",
+        ("width", "delta", "mul_21"): "slope -0.50 se 0.007 against +0.00",
+        ("width", "delta", "getitem_58"): "slope -0.35 se 0.003 against +0.00",
+        ("width", "delta", "mul_22"): "slope -0.46 se 0.003 against +0.00",
+        ("width", "delta", "dec.0.moe.body.router.weight"): "slope -0.49 se 0.007 against +0.00",
+        ("width", "delta", "sqrt_softplus_1"): "slope -0.48 se 0.007 against +0.00",
+        ("width", "delta", "collapse.fn.weight"): "slope -0.47 se 0.009 against +0.00",
+        ("width", "delta", "mul_27"): "slope -0.49 se 0.009 against +0.00",
+        ("width", "delta", "head.weight"): "slope -0.41 se 0.003 against +0.00",
+    }),
+    ("deepseek_v41", "release conformance", _UNDERPOWERED, _RELEASE_TODO, {
+        ("depth", "param", "enc.0.attn.hc.alpha_post"):
+            "slope -0.75 se 0.083: against -1.00 underpowered, needs ~108 seeds",
+        ("depth", "param", "enc.0.attn.hc.alpha_res"):
+            "slope -1.16 se 0.113 against -1.00 (upper bound): underpowered, needs ~175 seeds",
+        ("depth", "param", "enc.0.attn.hc.base_pre"):
+            "slope -1.56 se 0.074: against -2.00 underpowered, needs ~88 seeds",
+        ("depth", "param", "enc.0.attn.hc.base_post"):
+            "slope -0.80 se 0.077: against -1.00 underpowered, needs ~94 seeds",
+        ("depth", "param", "enc.0.moe.hc.alpha_pre"):
+            "slope -1.73 se 0.076: against -2.00 underpowered, needs ~92 seeds",
+        ("depth", "param", "enc.0.moe.hc.alpha_post"):
+            "slope -0.62 se 0.073: against -1.00 underpowered, needs ~86 seeds",
+        ("depth", "param", "enc.0.moe.hc.alpha_res"):
+            "slope -1.21 se 0.067 against -1.00 (upper bound): underpowered, needs ~67 seeds",
+        ("depth", "param", "enc.0.moe.hc.base_post"):
+            "slope -0.73 se 0.072: against -1.00 underpowered, needs ~84 seeds",
+        ("depth", "param", "enc_collapse.alpha"): "slope -1.35 se 0.232: against -1.00 underpowered, needs ~766 seeds",
+        ("depth", "param", "enc_collapse.base"): "slope -1.36 se 0.093: against -1.00 underpowered, needs ~133 seeds",
+        ("depth", "param", "enc_collapse.fn.weight"):
+            "slope -1.28 se 0.055: against -1.00 underpowered, needs ~52 seeds",
+        ("depth", "param", "kv_global_norm.weight"):
+            "slope -0.50 se 0.065: against +0.00 underpowered, needs ~70 seeds",
+        ("depth", "param", "dec.0.attn.hc.alpha_pre"):
+            "slope -1.58 se 0.082: against -2.00 underpowered, needs ~106 seeds",
+        ("depth", "param", "dec.0.attn.hc.alpha_post"):
+            "slope -0.77 se 0.090: against -1.00 underpowered, needs ~123 seeds",
+        ("depth", "param", "dec.0.attn.hc.alpha_res"):
+            "slope -1.52 se 0.082 against -1.00 (upper bound): underpowered, needs ~98 seeds",
+        ("depth", "param", "dec.0.attn.hc.base_post"):
+            "slope -0.91 se 0.094: against -1.00 underpowered, needs ~135 seeds",
+        ("depth", "param", "dec.0.attn.body.kv_norm.weight"):
+            "slope -0.94 se 0.053: against -1.00 underpowered, needs ~49 seeds",
+        ("depth", "param", "dec.0.moe.hc.alpha_pre"):
+            "slope -1.62 se 0.086: against -2.00 underpowered, needs ~115 seeds",
+        ("depth", "param", "dec.0.moe.hc.alpha_post"):
+            "slope -0.65 se 0.085: against -1.00 underpowered, needs ~113 seeds",
+        ("depth", "param", "dec.0.moe.hc.alpha_res"):
+            "slope -1.32 se 0.110 against -1.00 (upper bound): underpowered, needs ~168 seeds",
+        ("depth", "param", "dec.0.moe.hc.base_post"):
+            "slope -0.65 se 0.100: against -1.00 underpowered, needs ~150 seeds",
+        ("depth", "param", "collapse.alpha"): "slope -0.84 se 0.201: against -1.00 underpowered, needs ~577 seeds",
+        ("depth", "param", "collapse.base"): "slope -0.85 se 0.081: against -1.00 underpowered, needs ~103 seeds",
+        ("depth", "delta", "mul_13"): "slope +0.01 se 0.060: against +0.00 underpowered, needs ~60 seeds",
+        ("experts", "param", "enc.0.attn.hc.alpha_pre"):
+            "slope +0.10 se 0.132: against +0.00 underpowered, needs ~256 seeds",
+        ("experts", "param", "enc.0.attn.hc.alpha_post"):
+            "slope -0.03 se 0.093: against +0.00 underpowered, needs ~132 seeds",
+        ("experts", "param", "enc.0.attn.hc.alpha_res"):
+            "slope -0.16 se 0.152 against +0.00 (upper bound): underpowered, needs ~310 seeds",
+        ("experts", "param", "enc.0.attn.hc.base_pre"):
+            "slope -0.05 se 0.097: against +0.00 underpowered, needs ~144 seeds",
+        ("experts", "param", "enc.0.attn.hc.base_post"):
+            "slope -0.08 se 0.089: against +0.00 underpowered, needs ~122 seeds",
+        ("experts", "param", "enc.0.moe.hc.alpha_pre"):
+            "slope -0.05 se 0.100: against +0.00 underpowered, needs ~152 seeds",
+        ("experts", "param", "enc.0.moe.hc.alpha_post"):
+            "slope +0.06 se 0.102: against +0.00 underpowered, needs ~157 seeds",
+        ("experts", "param", "enc.0.moe.hc.alpha_res"):
+            "slope +0.03 se 0.085 against +0.00 (upper bound): underpowered, needs ~104 seeds",
+        ("experts", "param", "enc.0.moe.hc.base_pre"):
+            "slope -0.03 se 0.056: against +0.00 underpowered, needs ~55 seeds",
+        ("experts", "param", "enc.0.moe.hc.base_post"):
+            "slope -0.37 se 0.107: against +0.00 underpowered, needs ~173 seeds",
+        ("experts", "param", "enc_collapse.alpha"):
+            "slope +0.13 se 0.208: against +0.00 underpowered, needs ~621 seeds",
+        ("experts", "param", "enc_collapse.base"): "slope -0.02 se 0.102: against +0.00 underpowered, needs ~156 seeds",
+        ("experts", "param", "kv_global_norm.weight"):
+            "slope -0.10 se 0.068: against +0.00 underpowered, needs ~75 seeds",
+        ("experts", "param", "dec.0.attn.hc.alpha_pre"):
+            "slope -0.04 se 0.120: against +0.00 underpowered, needs ~214 seeds",
+        ("experts", "param", "dec.0.attn.hc.alpha_post"):
+            "slope -0.02 se 0.125: against +0.00 underpowered, needs ~232 seeds",
+        ("experts", "param", "dec.0.attn.hc.alpha_res"):
+            "slope -0.18 se 0.113 against +0.00 (upper bound): underpowered, needs ~175 seeds",
+        ("experts", "param", "dec.0.attn.hc.base_pre"):
+            "slope -0.09 se 0.065: against +0.00 underpowered, needs ~70 seeds",
+        ("experts", "param", "dec.0.attn.hc.base_post"):
+            "slope -0.12 se 0.105: against +0.00 underpowered, needs ~165 seeds",
+        ("experts", "param", "dec.0.attn.body.sink"):
+            "slope -0.05 se 0.053: against +0.00 underpowered, needs ~50 seeds",
+        ("experts", "param", "dec.0.attn.body.kv_norm.weight"):
+            "slope -0.10 se 0.060: against +0.00 underpowered, needs ~60 seeds",
+        ("experts", "param", "dec.0.moe.hc.alpha_pre"):
+            "slope -0.11 se 0.090: against +0.00 underpowered, needs ~124 seeds",
+        ("experts", "param", "dec.0.moe.hc.alpha_post"):
+            "slope +0.06 se 0.103: against +0.00 underpowered, needs ~159 seeds",
+        ("experts", "param", "dec.0.moe.hc.alpha_res"):
+            "slope -0.38 se 0.144 against +0.00 (upper bound): underpowered, needs ~279 seeds",
+        ("experts", "param", "dec.0.moe.hc.base_post"):
+            "slope -0.29 se 0.125: against +0.00 underpowered, needs ~231 seeds",
+        ("experts", "param", "dec.0.moe.hc.base_res"):
+            "slope -0.05 se 0.065 against +0.00 (upper bound): underpowered, needs ~65 seeds",
+        ("experts", "param", "collapse.alpha"): "slope +0.11 se 0.157: against +0.00 underpowered, needs ~358 seeds",
+        ("experts", "param", "collapse.base"): "slope -0.13 se 0.074: against +0.00 underpowered, needs ~86 seeds",
+        ("width", "param", "enc.0.attn.hc.alpha_res"):
+            "slope -2.04 se 0.093 against +0.00 (upper bound): underpowered, needs ~122 seeds",
+    }),
+    ("deepseek_v41", "release first step", _FROZEN_ZERO, _RELEASE_TODO, {
+        ("width", "delta", "embed.weight -> embed.weight"): "slope +0.00, no derived exponent",
+        ("width", "delta", "enc.0.attn.hc.fn.weight -> enc.0.attn.hc.fn.weight"): "slope -0.33, no derived exponent",
+        ("width", "delta", "enc.0.attn.hc.alpha_pre -> mul"): "slope -0.06, no derived exponent",
+        ("width", "delta", "enc.0.attn.hc.base_pre -> enc.0.attn.hc.base_pre"): "slope +0.74, no derived exponent",
+        ("width", "delta", "enc.0.attn.hc.alpha_post -> mul_1"): "slope -0.51, no derived exponent",
+        ("width", "delta", "enc.0.attn.hc.base_post -> enc.0.attn.hc.base_post"): "slope -0.00, no derived exponent",
+        ("width", "delta", "enc.0.attn.hc.alpha_res -> mul_3"): "slope +nan, no derived exponent",
+        ("width", "delta", "enc.0.attn.hc.base_res -> enc.0.attn.hc.base_res"): "slope -inf, no derived exponent",
+        ("width", "delta", "enc.0.attn.norm.weight -> enc.0.attn.norm.weight"): "slope -0.00, no derived exponent",
+        ("width", "delta", "enc.0.attn.body.wq_a.weight -> enc.0.attn.body.wq_a.weight"):
+            "slope -0.33, no derived exponent",
+        ("width", "delta", "enc.0.attn.body.q_norm.weight -> enc.0.attn.body.q_norm.weight"):
+            "slope -0.00, no derived exponent",
+        ("width", "delta", "enc.0.attn.body.wq_b.weight -> enc.0.attn.body.wq_b.weight"):
+            "slope -0.40, no derived exponent",
+        ("width", "delta", "enc.0.attn.body.wkv.weight -> enc.0.attn.body.wkv.weight"):
+            "slope -0.33, no derived exponent",
+        ("width", "delta", "enc.0.attn.body.kv_norm.weight -> enc.0.attn.body.kv_norm.weight"):
+            "slope +0.00, no derived exponent",
+        ("width", "delta", "enc.0.attn.body.wkv_c.weight -> enc.0.attn.body.wkv_c.weight"):
+            "slope -0.33, no derived exponent",
+        ("width", "delta", "enc.0.attn.body.wgate_c.weight -> enc.0.attn.body.wgate_c.weight"):
+            "slope -0.33, no derived exponent",
+        ("width", "delta", "enc.0.attn.body.c_norm.weight -> enc.0.attn.body.c_norm.weight"):
+            "slope -0.00, no derived exponent",
+        ("width", "delta", "enc.0.attn.body.indexer.wq.weight -> enc.0.attn.body.indexer.wq.weight"):
+            "slope -0.40, no derived exponent",
+        ("width", "delta", "enc.0.attn.body.indexer.wk.weight -> enc.0.attn.body.indexer.wk.weight"):
+            "slope -0.01, no derived exponent",
+        ("width", "delta", "enc.0.attn.body.indexer.weights.weight -> enc.0.attn.body.indexer.weights.weight"):
+            "slope -0.32, no derived exponent",
+        ("width", "delta", "enc.0.attn.body.sink -> sink_softmax"): "slope +0.00, no derived exponent",
+        ("width", "delta", "enc.0.attn.body.out.wo_a -> enc.0.attn.body.out.wo_a"): "slope -0.25, no derived exponent",
+        ("width", "delta", "enc.0.attn.body.out.wo_b.weight -> enc.0.attn.body.out.wo_b.weight"):
+            "slope -0.27, no derived exponent",
+        ("width", "delta", "enc.0.moe.hc.fn.weight -> enc.0.moe.hc.fn.weight"): "slope -0.31, no derived exponent",
+        ("width", "delta", "enc.0.moe.hc.alpha_pre -> mul_7"): "slope -0.50, no derived exponent",
+        ("width", "delta", "enc.0.moe.hc.base_pre -> enc.0.moe.hc.base_pre"): "slope +0.00, no derived exponent",
+        ("width", "delta", "enc.0.moe.hc.alpha_post -> mul_8"): "slope -0.51, no derived exponent",
+        ("width", "delta", "enc.0.moe.hc.base_post -> enc.0.moe.hc.base_post"): "slope +0.00, no derived exponent",
+        ("width", "delta", "enc.0.moe.hc.alpha_res -> mul_10"): "slope -0.51, no derived exponent",
+        ("width", "delta", "enc.0.moe.hc.base_res -> enc.0.moe.hc.base_res"): "slope -0.00, no derived exponent",
+        ("width", "delta", "enc.0.moe.norm.weight -> enc.0.moe.norm.weight"): "slope -0.00, no derived exponent",
+        ("width", "delta", "enc.0.moe.body.router.weight -> enc.0.moe.body.router.weight"):
+            "slope -0.33, no derived exponent",
+        ("width", "delta", "enc.0.moe.body.w_gate -> enc.0.moe.body.w_gate"): "slope -0.34, no derived exponent",
+        ("width", "delta", "enc.0.moe.body.w_up -> enc.0.moe.body.w_up"): "slope -0.34, no derived exponent",
+        ("width", "delta", "enc.0.moe.body.w_down -> enc.0.moe.body.w_down"): "slope -0.42, no derived exponent",
+        ("width", "delta", "enc.0.moe.body.shared_gate.weight -> enc.0.moe.body.shared_gate.weight"):
+            "slope -0.34, no derived exponent",
+        ("width", "delta", "enc.0.moe.body.shared_up.weight -> enc.0.moe.body.shared_up.weight"):
+            "slope -0.34, no derived exponent",
+        ("width", "delta", "enc.0.moe.body.shared_down.weight -> enc.0.moe.body.shared_down.weight"):
+            "slope -0.42, no derived exponent",
+        ("width", "delta", "enc_collapse.fn.weight -> enc_collapse.fn.weight"): "slope -0.30, no derived exponent",
+        ("width", "delta", "enc_collapse.alpha -> mul_13"): "slope -0.50, no derived exponent",
+        ("width", "delta", "enc_collapse.base -> enc_collapse.base"): "slope +0.00, no derived exponent",
+        ("width", "delta", "enc_norm.weight -> enc_norm.weight"): "slope +0.00, no derived exponent",
+        ("width", "delta", "wkv_global.weight -> wkv_global.weight"): "slope -0.35, no derived exponent",
+        ("width", "delta", "kv_global_norm.weight -> kv_global_norm.weight"): "slope -0.00, no derived exponent",
+        ("width", "delta", "dec.0.attn.hc.fn.weight -> dec.0.attn.hc.fn.weight"): "slope -0.32, no derived exponent",
+        ("width", "delta", "dec.0.attn.hc.alpha_pre -> mul_14"): "slope -0.50, no derived exponent",
+        ("width", "delta", "dec.0.attn.hc.base_pre -> dec.0.attn.hc.base_pre"): "slope -0.00, no derived exponent",
+        ("width", "delta", "dec.0.attn.hc.alpha_post -> mul_15"): "slope -0.49, no derived exponent",
+        ("width", "delta", "dec.0.attn.hc.base_post -> dec.0.attn.hc.base_post"): "slope -0.00, no derived exponent",
+        ("width", "delta", "dec.0.attn.hc.alpha_res -> mul_17"): "slope -0.50, no derived exponent",
+        ("width", "delta", "dec.0.attn.hc.base_res -> dec.0.attn.hc.base_res"): "slope -0.00, no derived exponent",
+        ("width", "delta", "dec.0.attn.norm.weight -> dec.0.attn.norm.weight"): "slope -0.00, no derived exponent",
+        ("width", "delta", "dec.0.attn.body.wq_a.weight -> dec.0.attn.body.wq_a.weight"):
+            "slope -0.35, no derived exponent",
+        ("width", "delta", "dec.0.attn.body.q_norm.weight -> dec.0.attn.body.q_norm.weight"):
+            "slope -0.00, no derived exponent",
+        ("width", "delta", "dec.0.attn.body.wq_b.weight -> dec.0.attn.body.wq_b.weight"):
+            "slope -0.41, no derived exponent",
+        ("width", "delta", "dec.0.attn.body.wkv.weight -> dec.0.attn.body.wkv.weight"):
+            "slope -0.35, no derived exponent",
+        ("width", "delta", "dec.0.attn.body.kv_norm.weight -> dec.0.attn.body.kv_norm.weight"):
+            "slope +0.00, no derived exponent",
+        ("width", "delta", "dec.0.attn.body.indexer.wq.weight -> dec.0.attn.body.indexer.wq.weight"):
+            "slope -0.42, no derived exponent",
+        ("width", "delta", "dec.0.attn.body.indexer.wk.weight -> dec.0.attn.body.indexer.wk.weight"):
+            "slope -0.02, no derived exponent",
+        ("width", "delta", "dec.0.attn.body.indexer.weights.weight -> dec.0.attn.body.indexer.weights.weight"):
+            "slope -0.35, no derived exponent",
+        ("width", "delta", "dec.0.attn.body.sink -> sink_softmax_1"): "slope -0.00, no derived exponent",
+        ("width", "delta", "dec.0.attn.body.out.wo_a -> dec.0.attn.body.out.wo_a"): "slope -0.24, no derived exponent",
+        ("width", "delta", "dec.0.attn.body.out.wo_b.weight -> dec.0.attn.body.out.wo_b.weight"):
+            "slope -0.28, no derived exponent",
+        ("width", "delta", "dec.0.moe.hc.fn.weight -> dec.0.moe.hc.fn.weight"): "slope -0.33, no derived exponent",
+        ("width", "delta", "dec.0.moe.hc.alpha_pre -> mul_21"): "slope -0.48, no derived exponent",
+        ("width", "delta", "dec.0.moe.hc.base_pre -> dec.0.moe.hc.base_pre"): "slope -0.00, no derived exponent",
+        ("width", "delta", "dec.0.moe.hc.alpha_post -> mul_22"): "slope -0.51, no derived exponent",
+        ("width", "delta", "dec.0.moe.hc.base_post -> dec.0.moe.hc.base_post"): "slope -0.00, no derived exponent",
+        ("width", "delta", "dec.0.moe.hc.alpha_res -> mul_24"): "slope -0.51, no derived exponent",
+        ("width", "delta", "dec.0.moe.hc.base_res -> dec.0.moe.hc.base_res"): "slope -0.00, no derived exponent",
+        ("width", "delta", "dec.0.moe.norm.weight -> dec.0.moe.norm.weight"): "slope -0.00, no derived exponent",
+        ("width", "delta", "dec.0.moe.body.router.weight -> dec.0.moe.body.router.weight"):
+            "slope -0.35, no derived exponent",
+        ("width", "delta", "dec.0.moe.body.w_gate -> dec.0.moe.body.w_gate"): "slope -0.36, no derived exponent",
+        ("width", "delta", "dec.0.moe.body.w_up -> dec.0.moe.body.w_up"): "slope -0.36, no derived exponent",
+        ("width", "delta", "dec.0.moe.body.w_down -> dec.0.moe.body.w_down"): "slope -0.43, no derived exponent",
+        ("width", "delta", "dec.0.moe.body.shared_gate.weight -> dec.0.moe.body.shared_gate.weight"):
+            "slope -0.36, no derived exponent",
+        ("width", "delta", "dec.0.moe.body.shared_up.weight -> dec.0.moe.body.shared_up.weight"):
+            "slope -0.36, no derived exponent",
+        ("width", "delta", "dec.0.moe.body.shared_down.weight -> dec.0.moe.body.shared_down.weight"):
+            "slope -0.42, no derived exponent",
+        ("width", "delta", "collapse.fn.weight -> collapse.fn.weight"): "slope -0.33, no derived exponent",
+        ("width", "delta", "collapse.alpha -> mul_27"): "slope -0.49, no derived exponent",
+        ("width", "delta", "collapse.base -> collapse.base"): "slope -0.00, no derived exponent",
+        ("width", "delta", "norm.weight -> norm.weight"): "slope -0.00, no derived exponent",
+        ("width", "delta", "head.weight -> head.weight"): "slope -0.36, no derived exponent",
     }),
 )
 
