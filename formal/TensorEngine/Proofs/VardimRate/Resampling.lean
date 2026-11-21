@@ -1,5 +1,10 @@
 import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.StableDegree.Moments.GVar
+import TensorEngine.Proofs.Programs.General.Special
+import TensorEngine.Proofs.Programs.General.X.LawG
+import TensorEngine.Proofs.Programs.Measurable.RegressionForm
+import TensorEngine.Proofs.TransposeBounds.Chronology
+import TensorEngine.Proofs.VardimPL.Defs
 import TensorEngine.Proofs.VardimRate.Defs
 import TensorEngine.Proofs.VardimReal.RealRowLip
 
@@ -231,7 +236,49 @@ def sampleFactor (n : C → ℕ) (T k : ℕ) (E : Seeds n T) (a b : Fin k) : ℝ
 theorem resampled_row (n : C → ℕ) {T k : ℕ} (hk : k ≤ T) (E : Seeds n T)
     (i : Fin (outerWidth n)) :
     resampled S n T k E i = mv (sampleFactor S n T k E) (prefixRows (n := n) k E i) := by
-  sorry
+  classical
+  let X : GenX.InMap := paddedInput S T n
+  let U := prefixRows (n := n) k E
+  let A := GenX.ansS S.mat (fun _ => false) X k U
+  let G := GenX.Fprog S.mat (fun _ => false) X k A
+  let Γ := GenX.empGram X G
+  funext a
+  let summand (s : ℕ) := cholRec S.mat Γ a s * eg (E i) s
+  -- With no opposite uses, the projected answer is the innovation at every nonzero pivot.
+  have hans (s : ℕ) (hs : s < k) : GenX.colOf A s =
+      if gsNrm (cls S.mat (fun _ => false)) (GenX.xin X G) s = 0 then 0 else GenX.colOf U s := by
+    simpa only [TransposeBounds.qd_eq_zero_iff, GenX.projOut, not_opp_false, if_false,
+      sum_const_zero, sub_zero] using (TransposeBounds.ansS_col S.mat (fun _ => false) X hs U)
+  have hterm (s : ℕ) (hs : s < k) : cholRec S.mat Γ a s * GenX.colOf A s i = summand s := by
+    change cholRec S.mat Γ a s * GenX.colOf A s i = cholRec S.mat Γ a s * eg (E i) s
+    by_cases h0 : gsNrm (cls S.mat (fun _ => false)) (GenX.xin X G) s = 0
+    · -- A zero pivot kills this coefficient in every row of the factor.
+      have hz : cholRec S.mat Γ a s = 0 := (cholRec_false S.mat Γ a s).symm.trans
+        (Programs.Measurable.gsL_of_nrm_zero _ _ h0 a)
+      simp only [hz, zero_mul]
+    · rw [hans s hs, if_neg h0]
+      simp only [GenX.colOf, dif_pos hs, U, prefixRows, eg, dif_pos (hs.trans_le hk)]
+  -- Read the column expansion from the current Gram, where all opposite-class terms vanish.
+  have hrow := congrFun (Programs.Measurable.colOf_Fprog S.mat (fun _ => false) X k A
+    (GenX.colOf A) (fun _ _ => rfl) a a.isLt) i
+  change GenX.colOf G a i = (∑ s ∈ range (a.val + 1),
+    cholRec (cls S.mat (fun _ => false)) Γ a s •
+      GenX.gam S.mat (fun _ => false) X G (GenX.colOf A) s) i at hrow
+  simp only [GenX.gam, not_opp_false, if_false, sum_const_zero, add_zero, cholRec_false,
+    Finset.sum_apply, Pi.smul_apply, smul_eq_mul] at hrow
+  change G i a = ∑ s : Fin k, summand s
+  calc
+    G i a = GenX.colOf G a i := by simp only [GenX.colOf, dif_pos a.isLt]
+    _ = ∑ s ∈ range (a.val + 1), cholRec S.mat Γ a s * GenX.colOf A s i := hrow
+    _ = ∑ s ∈ range (a.val + 1), summand s := sum_congr rfl fun s hs =>
+      hterm s ((mem_range.1 hs).trans_le (Nat.succ_le_of_lt a.isLt))
+    _ = ∑ s ∈ range k, summand s := by
+      -- Extending the sum to the full prefix adds only entries above the diagonal.
+      apply sum_subset (range_subset_range.2 (Nat.succ_le_of_lt a.isLt))
+      intro s _ hs
+      have has : a.val + 1 ≤ s := le_of_not_gt fun h => hs (mem_range.2 h)
+      simp only [summand, cholRec_gt S.mat Γ (Nat.lt_of_succ_le has), zero_mul]
+    _ = ∑ s : Fin k, summand s := Finset.sum_range summand
 
 /-- Cholesky coordinates for the ratio-free reference Gaussian. -/
 abbrev refFactor (T k : ℕ) := limStage S.mat (fun _ => 1) (rowGate S T) k
