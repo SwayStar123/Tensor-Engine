@@ -112,14 +112,55 @@ theorem ivLaw_readout_reflection (ro : Fin d → Bool) (hμ : ∀ i, ro i = true
     MeasurePreserving (fun q : (Fin n → Fin d → ℝ) × (Idx M n → ℝ) =>
       ((fun j i => if ro i then -(q.1 j i) else q.1 j i), q.2))
       (ivLaw M n μ S) (ivLaw M n μ S) := by
-  sorry
+  classical
+  let reflect (u : Fin d → ℝ) (i : Fin d) := if ro i then -u i else u i
+  let affine (u : Fin d → ℝ) := μ + CFC.sqrt S *ᵥ u
+  have hstd : MeasurePreserving reflect (stdPi d) (stdPi d) := by
+    simpa [reflect, flipA] using
+      flipA_measurePreserving (univ.filter fun i : Fin d => ro i = true)
+  have ha : Measurable affine := measurable_mulVec_add μ (CFC.sqrt S)
+  -- At the empty program prefix, the encoded row is exactly the affine input row.
+  have hcomm : reflect ∘ affine = affine ∘ reflect := by
+    funext u i
+    have h := congrFun (encRow_flip (fun _ => false) μ hμ (sqrt_block ro hS) u 0)
+      (Fin.castAdd 0 i)
+    simpa [reflect, affine, Function.comp_apply, encRow, flipB, oddV, eg, Matrix.mulVec,
+      dotProduct] using h.symm
+  -- Push the standard Gaussian reflection through the affine map.
+  have hrow : MeasurePreserving reflect (ivRow μ S) (ivRow μ S) := by
+    refine ⟨hstd.measurable, ?_⟩
+    rw [ivRow_eq]
+    change ((stdPi d).map affine).map reflect = (stdPi d).map affine
+    rw [Measure.map_map hstd.measurable ha, hcomm, ← Measure.map_map ha hstd.measurable, hstd.map_eq]
+  -- Take the product over the sampled rows and the identity on the weights.
+  letI : IsProbabilityMeasure (ivRow μ S) := by
+    unfold ivRow
+    infer_instance
+  have hrows := measurePreserving_pi (fun _ : Fin n => ivRow μ S) (fun _ : Fin n => ivRow μ S)
+    (fun _ : Fin n => hrow)
+  exact hrows.prod (MeasurePreserving.id (matsLaw M n))
 
 /-- A matrix output acquires its orientation sign when the sampled readouts are reflected. -/
 theorem gvarsV_readout_reflection (ro : Fin d → Bool) (hBP : BPLikeFeedback mat tr σ φ ψ μ S ro K)
     (n : ℕ) : ∀ᵐ q ∂(ivLaw M n μ S), ∀ j,
       gvarsV mat tr σ φ ψ n (fun l i => if ro i then -(q.1 l i) else q.1 l i) K q.2 j =
         flipB tr (gvarsV mat tr σ φ ψ n q.1 K q.2 j) := by
-  sorry
+  induction K with
+  | zero => exact Filter.Eventually.of_forall fun _ _ => funext fun i => Fin.elim0 i
+  | succ k ih =>
+    -- Intersect the prefix event with parity of the input to this multiplication.
+    have hprev := ih (fun t ht => hBP t (Nat.lt_succ_of_lt ht))
+    filter_upwards [hprev, hBP k (Nat.lt_succ_self k) n] with q hrow hin
+    dsimp only at hin
+    intro j
+    funext s
+    refine Fin.lastCases ?_ (fun t => ?_) s
+    · -- The forward input is fixed, and the negative transposed input negates the sum.
+      simp only [gvarsV, flipB, Fin.snoc_last, Fin.val_last]
+      cases ht : tr k with
+      | false => simp [ht, Ops.linear_apply, hin, pm]
+      | true => simp [ht, Ops.linearT_apply, hin, pm, Finset.sum_neg_distrib]
+    · simpa only [gvarsV, flipB, Fin.snoc_castSucc, Fin.val_castSucc] using congrFun (hrow j) t
 
 /-- ZMoment expressed on the full row, including a terminal moment after the last multiplication. -/
 theorem momLimV_eq_row_expect (hφ : JointPLV φ) (hψ : JointPLV ψ) {b : ℕ} (hb : b ≤ K) :
