@@ -38,12 +38,56 @@ theorem normalizationSpec_first_marginal (ρ : Bool → ℝ) (hρ : ∀ c, 0 < �
     {t : ℕ} (ht : 0 < t) (ht' : t ≤ 3) (g : ℝ → ℝ) (hg : Continuous g) :
     (normalizationSpec.freeze β).realLimit ρ false (fun u : Fin t → ℝ => g (u ⟨0, ht⟩)) =
       ∫ x, g x ∂gaussianReal 0 (ρ true / ρ false).toNNReal := by
-  sorry
+  let S := normalizationSpec.freeze β
+  let i : Fin t := ⟨0, ht⟩
+  -- Restrict to the first instruction, where the correction sum is empty.
+  have hrow (h : EuclideanSpace ℝ (Fin t)) : S.realRow ρ t false h i = h i := by
+    have ho : S.outputClass i = false := rfl
+    rw [Spec.realRow, if_pos ho]
+    calc
+      S.row (S.stage ρ t).coef (padHats h) t i =
+          S.row (S.stage ρ t).coef (padHats h) 1 (Fin.last 0) :=
+        S.row_castLE _ _ ht (Fin.last 0)
+      _ = h i := by
+        rw [Spec.row, Fin.snoc_last]
+        simp [padHats, ht, i]
+  -- The first variance is fixed at stage one by the transposed use on the constant input.
+  have hcov : (S.stage ρ t).hatCov t i i = ρ true / ρ false := by
+    change (S.stage ρ t).cov 0 0 = _
+    rw [S.stage_cov_of_le ρ (k := 1) ht Nat.zero_lt_one Nat.zero_lt_one,
+      S.stage_succ_cov_new ρ 0 (Or.inl ⟨rfl, le_rfl⟩)]
+    simp [Spec.sameClass, Spec.hatScale, Spec.inputClass, Stage.expect, Stage.input,
+      Spec.rowInput, S, Spec.freeze, normalizationSpec]
+  -- Coordinate evaluation pushes the stage Gaussian forward to this scalar Gaussian.
+  have hmp := measurePreserving_eval_multivariateGaussian (μ := 0) (i := i)
+    (S.stage_posSemidef ρ (normalizationSpec_prefix_pl.freeze_pl β) hρ ht')
+  simp only [PiLp.zero_apply, hcov] at hmp
+  change S.realLimit ρ false (fun u : Fin t → ℝ => g (u i)) = _
+  simp only [Spec.realLimit, hrow]
+  rw [← hmp.map_eq, integral_map hmp.measurable.aemeasurable hg.aestronglyMeasurable]
 
 theorem normalizationSpec_centres (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c) :
     normalizationSpec.alpha ρ 1 = 0 ∧ normalizationSpec.alpha ρ 2 = ρ true / ρ false ∧
       normalizationSpec.alpha ρ 3 = ρ true / ρ false := by
-  sorry
+  -- The first scalar reads the mean of the first coordinate.
+  have hmean : normalizationSpec.alpha ρ 1 = 0 := by
+    rw [Spec.alpha.eq_1]
+    exact (normalizationSpec_first_marginal ρ hρ _ (t := 1) (by norm_num) (by norm_num)
+      (fun x => x) continuous_id).trans integral_id_gaussianReal
+  -- Both square tests have the same second moment, at any frozen scalar values.
+  have hsq {t : ℕ} (ht : 0 < t) (ht' : t ≤ 3) (β : ℕ → ℝ) :
+      (normalizationSpec.freeze β).realLimit ρ false (fun u : Fin t → ℝ => u ⟨0, ht⟩ ^ 2) =
+        ρ true / ρ false := by
+    rw [normalizationSpec_first_marginal ρ hρ β ht ht' (fun x => x ^ 2) (continuous_pow 2),
+      integral_sq_gaussianReal_zero, Real.coe_toNNReal _ (div_pos (hρ true) (hρ false)).le]
+  refine ⟨hmean, ?_, ?_⟩
+  · rw [Spec.alpha.eq_1]
+    change (normalizationSpec.freeze _).realLimit ρ false
+      (fun u : Fin 2 → ℝ => (u 0 - normalizationSpec.alpha ρ 1) ^ 2) = _
+    simp only [hmean, sub_zero]
+    exact hsq (t := 2) (by norm_num) (by norm_num) _
+  · rw [Spec.alpha.eq_1]
+    exact hsq (t := 3) (by norm_num) le_rfl _
 
 theorem normalizationSpec_local {α : ℕ → ℝ} (hv : 0 < α 2) (hs : 0 < α 3) :
     ∃ L : ℝ, LocalFeedbackPLProgram normalizationSpec 5 α (min (α 2) (α 3) / 2) L 1 := by
