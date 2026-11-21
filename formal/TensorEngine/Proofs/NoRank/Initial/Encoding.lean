@@ -65,7 +65,11 @@ theorem ivLaw_dropMatrix (n : ℕ) :
   have hw : (matsLaw (M + 1) n).map (IV.restr (d := 1)) = matsLaw M n := by
     apply stdG_map_comp (g := fun i : Idx M n => (Fin.castAdd 1 i.1, i.2))
     intro i j hij
-    exact Prod.ext (Fin.castAdd_injective M 1 (congrArg Prod.fst hij)) (congrArg Prod.snd hij)
+    -- Project the embedded indices, then cancel the cast on the matrix coordinate.
+    have hmat : Fin.castAdd 1 i.1 = Fin.castAdd 1 j.1 :=
+      congrArg (fun x : Idx (M + 1) n => x.1) hij
+    have hentry : i.2 = j.2 := congrArg (fun x : Idx (M + 1) n => x.2) hij
+    exact Prod.ext (Fin.castAdd_injective M 1 hmat) hentry
   unfold IV.ivLaw IV.ivRow
   rw [← Measure.map_prod_map _ _ measurable_id hm, Measure.map_id, hw]
 
