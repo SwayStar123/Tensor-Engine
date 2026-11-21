@@ -81,11 +81,42 @@ theorem stdGaussian_abs_tail_lower (t : ℝ) (ht : 1 ≤ t) :
       Real.exp (-t ^ 2 / 2) / t) ≤ gaussianReal 0 1 {z : ℝ | t ≤ |z|} := by
   sorry
 
-/-- At the logarithmic widths P72 (52) dominates a positive multiple of the harmonic series. -/
+/-- P72 CE 18 gives an explicit tail bound at the logarithmic widths. -/
+theorem slowMin_deviation_lower_bound (k : ℕ) :
+    let m : ℝ := (k + 3 : ℕ)
+    ENNReal.ofReal (2 * Real.exp (-(3 : ℝ) / 2) / Real.sqrt (2 * Real.pi * (m * Real.log m))) ≤
+      law witnessSpec (slowMinProfile k) {W | 1 ≤ |onesMatmulAverage false (slowMinProfile k) W|} := by
+  sorry
+
+/-- The logarithmic tail bound dominates a positive multiple of the harmonic series. -/
 theorem slowMin_deviation_ge_harmonic :
     ∃ b : ℝ, 0 < b ∧ ∀ k : ℕ, ENNReal.ofReal (b / (k + 3 : ℕ)) ≤
       law witnessSpec (slowMinProfile k) {W | 1 ≤ |onesMatmulAverage false (slowMinProfile k) W|} := by
-  sorry
+  let b : ℝ := 2 * Real.exp (-(3 : ℝ) / 2) / Real.sqrt (2 * Real.pi)
+  have hb : 0 < b := by
+    dsimp only [b]
+    positivity
+  refine ⟨b, hb, ?_⟩
+  intro k
+  let m : ℝ := (k + 3 : ℕ)
+  have hm : 1 < m := by
+    change (1 : ℝ) < (↑(k + 3) : ℝ)
+    exact_mod_cast (show 1 < k + 3 by omega)
+  have hm0 : 0 < m := zero_lt_one.trans hm
+  have hden0 : 0 < Real.sqrt (m * Real.log m) :=
+    Real.sqrt_pos.2 (mul_pos hm0 (Real.log_pos hm))
+  have hden : Real.sqrt (m * Real.log m) ≤ m := by
+    apply (Real.sqrt_le_left hm0.le).2
+    rw [pow_two]
+    exact mul_le_mul_of_nonneg_left (Real.log_le_self hm0.le) hm0.le
+  calc
+    ENNReal.ofReal (b / m) ≤ ENNReal.ofReal (b / Real.sqrt (m * Real.log m)) :=
+      ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_left hb.le hden0 hden)
+    _ = ENNReal.ofReal (2 * Real.exp (-(3 : ℝ) / 2) /
+        Real.sqrt (2 * Real.pi * (m * Real.log m))) := by
+      dsimp only [b]
+      rw [div_div, Real.sqrt_mul (by positivity : 0 ≤ 2 * Real.pi)]
+    _ ≤ _ := slowMin_deviation_lower_bound k
 
 theorem slowMin_deviation_tsum :
     (∑' k, law witnessSpec (slowMinProfile k)
@@ -97,16 +128,16 @@ theorem slowMin_frequently_deviates :
     ∀ᵐ ω ∂slowMinProduct, ∃ᶠ k in atTop, 1 ≤ |onesMatmulAverage false (slowMinProfile k) (ω k)| := by
   sorry
 
-/-- P72 CE 18 refutes TP1 [L:3771], footnote [L:3774] and remark [L:3811], under the independent coupling. -/
+/-- P72 CE 18 refutes the sufficiency of minimum-width growth for a.s. convergence in TP1 [L:3811]. -/
 theorem vardim_slow_min_not_as :
     Function.Injective slowMinProfile ∧
     Tendsto (fun k => min (slowMinProfile k false) (slowMinProfile k true)) atTop atTop ∧
     (∀ ρ : Bool → ℝ, (∀ c, 0 < ρ c) → witnessSpec.realLimit (T := 1) ρ true (fun u => u 0) = 0) ∧
-    ¬ (∀ᵐ ω ∂slowMinProduct,
-      Tendsto (fun k => onesMatmulAverage false (slowMinProfile k) (ω k)) atTop (𝓝 0)) := by
+    (∀ᵐ ω ∂slowMinProduct,
+      ¬ Tendsto (fun k => onesMatmulAverage false (slowMinProfile k) (ω k)) atTop (𝓝 0)) := by
   refine ⟨slowMinProfile_injective, slowMin_min_tendsto, fun ρ _ => first_output_realLimit_coord witnessSpec ρ, ?_⟩
-  intro h
-  obtain ⟨ω, hbad, hlim⟩ := (slowMin_frequently_deviates.and h).exists
+  filter_upwards [slowMin_frequently_deviates] with ω hbad
+  intro hlim
   obtain ⟨K, hK⟩ := Metric.tendsto_atTop.1 hlim 1 zero_lt_one
   apply hbad
   filter_upwards [eventually_ge_atTop K] with k hk
