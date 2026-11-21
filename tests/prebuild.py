@@ -43,7 +43,8 @@ def shared_build(builder: str, entries: tuple[str, ...], *, on_demand=False):
 
 @shared_build("tests.derivation_grid:build_default_case", ("derivation-grid-default",), on_demand=True)
 def default_derivation_case():
-    """Read a live default grid case shared by the golden, claims and rule-findings tests."""
+    """The reader of the default grid cases (`derivation_grid.default_case`) the golden, claims, rule-findings and
+    grid tests share."""
     from tests.derivation_grid import default_case
     return default_case
 

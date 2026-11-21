@@ -149,6 +149,8 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_depth_zero_init.py::test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not",
     "test_depthmix.py::test_frontend_traces_block_attnres_along_width_and_depth",
     "test_depthmix.py::test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block",
+    "test_derivation_grid.py::test_a_shared_case_equals_a_fresh_derivation_in_another_process",
+    "test_derivation_grid.py::test_deriving_the_optimizers_in_turn_on_one_graph_equals_fresh_graphs",
     "test_desiderata.py::test_no_desideratum_is_imposed_through_an_unattained_gradient",
     "test_desiderata_scan.py::test_shipped_derivation_desiderata_outcomes_are_stable",
     "test_dropout.py::test_mlp_width_noise_conformance",
