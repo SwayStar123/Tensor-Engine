@@ -128,9 +128,9 @@ def _missed(checks: dict, underpowered: bool = True) -> dict:
     return out
 
 
-def _ratchet(group, model, checks):
-    """Every check passes, or misses and is listed (`listed(group, model)`), and no listed one passes."""
-    missed, known = _missed(checks), set(listed(group, model))
+def _ratchet(listed_misses, checks):
+    """Every check passes, or misses and is listed (``listed_misses``: `listed`'s), and no listed one passes."""
+    missed, known = _missed(checks), set(listed_misses)
     unlisted, closed = {k: why for k, why in missed.items() if k not in known}, sorted(known - set(missed))
     assert not unlisted, "unlisted: add them to tests/known_misses.py\n" + "\n".join(map(repr, unlisted.items()))
     assert not closed, f"closed: remove them from tests/known_misses.py: {closed}"
@@ -159,13 +159,13 @@ def test_the_checked_rules_are_the_released_ones(model):
 @pytest.mark.slow
 @pytest.mark.parametrize("model", RELEASE_MODELS)
 def test_release_model_conforms_or_its_misses_are_listed(model):
-    _ratchet("release conformance", model, _conformance(model))
+    _ratchet(listed("release conformance", model), _conformance(model))
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("model", RELEASE_MODELS)
 def test_release_model_first_steps_move_their_layers_as_derived_or_are_listed(model):
-    _ratchet("release first step", model, _first_steps(model))
+    _ratchet(listed("release first step", model), _first_steps(model))
 
 
 def _disagreements(a: dict, b: dict) -> list[str]:
@@ -213,7 +213,7 @@ def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypa
         planted_keys = own(fired[group], target)
         assert planted_keys and all(math.isfinite(checks(model, perturbed=target)[k].measured) for k in planted_keys)
         with pytest.raises(AssertionError, match="unlisted") as rejected:
-            _ratchet(group, model, checks(model, perturbed=target))
+            _ratchet(listed(group, model), checks(model, perturbed=target))
         assert any(repr(k) in str(rejected.value) for k in planted_keys)
     planted = tuple(known_misses.Miss(group, key, why, "planted", "none", model=model)
                     for group, found in fired.items() for key, why in found.items())
