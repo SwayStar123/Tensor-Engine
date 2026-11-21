@@ -327,7 +327,8 @@ def test_posthoc_derived_predictions_are_frozen(key):
 
 # Besides NARROW_EXPERTS, under Muon the router's mu is min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1) (a polar
 # step reads its selected rows, `ROUTER_SELECTED`) and its init reads its built change there too (selected built rows);
-# under SGD a routed step reads its selected rows times M/P (`routed position alignment`): router and down mu x experts^-1/2
+# under SGD a routed step reads its selected rows times M/P (`routed position alignment`): the router's and every routed
+# member's (gate, up, down) mu x experts^-1/2
 POSTHOC_CHANGED = {
     "moe_granularity/adam": {"W_gate", "W_up"},
     "moe_granularity/sgd": {"W_gate", "W_up", "W_router", "W_down"},

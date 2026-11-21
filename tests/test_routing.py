@@ -320,7 +320,7 @@ def test_a_support_declared_without_a_route_states_its_spread():
     route builds): `refresh_routed_support` records SPREAD_ROUTING, nothing deciding it, and the derivation states it."""
     from tensor_engine.primitives.route import SPREAD_ROUTING
     g = Graph()
-    members, active = g.dim("members", groups=1), g.dim("active", experts=1)
+    members, active = g.dim("members", base_size=4, groups=1), g.dim("active", experts=1)
     y = g.grouped(g.input("x", g.dim("in", width=1), encoding="dense"), members, g.dim("out", width=1), "W_group",
                   zero_init=True)
     y.producer.attrs.update(support_over=members, support=active.size)
@@ -329,6 +329,11 @@ def test_a_support_declared_without_a_route_states_its_spread():
         d = derive_for(g, optimizer)
         assert y.producer.attrs["support_spreads"] == (SPREAD_ROUTING,)
         assert SPREAD_ROUTING in d.stated
+    # no route recorded its exposure: the selected count's base stays unknown
+    op = y.producer
+    assert op.attrs.get("exposure_constant") is None
+    (top,) = (c for c in of(op).base_counts(op, g) if c.input == "top")
+    assert top.base is None
 
 
 def test_broadcast_backward_grown_part_sums_the_active_members_aligned():
@@ -2866,14 +2871,17 @@ def _held_weights(call, selecting):
     return weights * scale, values.reshape(*scores.shape, -1)
 
 
-@pytest.mark.parametrize("optimizer, name, axis, base_positions, position_power, ratios", [
+HELD_CASES = [
     # base builds give a whole routed count k / N x positions (the engine refuses a fractional one)
     pytest.param(SGD, "W_router", "experts", 16, 0, (16, 32, 64), id="sgd-router-sparse"),
     pytest.param(SGD, "W_router", "experts", 8, 1, (1, 2, 4), id="sgd-router-dense"),
     pytest.param(ADAM, "W_router", "experts", 16, 0, (16, 32, 64), id="adam-router-control"),
     pytest.param(SGD, "W_router", "width", 2, 0, (1, 2, 4), id="sgd-width-control"),
     pytest.param(SGD, "W_down", "experts", 16, 0, (16, 32, 64), id="sgd-member"),
-])
+]
+
+
+@pytest.mark.parametrize("optimizer, name, axis, base_positions, position_power, ratios", HELD_CASES)
 def test_held_routed_change_of_one_matrix_follows_its_derived_slope(
         optimizer, name, axis, base_positions, position_power, ratios, monkeypatch):
     """Only one matrix moves with the selection held, isolating the weights' or members' term."""
@@ -2933,8 +2941,8 @@ def test_held_routed_change_of_one_matrix_follows_its_derived_slope(
 
     assert np.isfinite(rms).all() and (rms > 0).all(), rms
     measured = fit(np.log(ratios), rms, 1)
-    # Split the suite's one-sided false-alarm budget across the six cases.
-    margin = TOL + float(stats.t.isf(float(SPENT_LEVEL.value("fail")) / 6, seeds - 1)) * measured.se
+    # Split the suite's one-sided false-alarm budget across the cases.
+    margin = TOL + float(stats.t.isf(float(SPENT_LEVEL.value("fail")) / len(HELD_CASES), seeds - 1)) * measured.se
     assert abs(measured.slope - expected) <= margin, (measured, expected, margin)
 
 
