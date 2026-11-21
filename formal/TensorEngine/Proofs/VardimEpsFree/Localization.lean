@@ -146,7 +146,35 @@ theorem execute_eq_on_momentBox (S : Spec C) (T : ℕ) (α : ℕ → ℝ) (r : �
     (hW : W ∈ staysInMomentBox (S.projectMoments α r) T α r N) :
     execute S N W T = execute (S.projectMoments α r) N W T ∧
       ∀ b < T, outMoment S N W b = outMoment (S.projectMoments α r) N W b := by
-  sorry
+  let Q := S.projectMoments α r
+  change ∀ b < T, |outMoment Q N W b - α b| < r at hW
+  induction T with
+  | zero => exact ⟨rfl, fun b hb => (Nat.not_lt_zero b hb).elim⟩
+  | succ k ih =>
+    have hbox : ∀ b < k, |outMoment Q N W b - α b| < r :=
+      fun b hb => hW b (Nat.lt_succ_of_lt hb)
+    obtain ⟨hG, hm⟩ := ih hbox
+    -- Both instruction maps read this prefix, and projection fixes every entry.
+    have hμ : (fun b : Fin k => outMoment S N W b) =
+        fun b : Fin k => projectMoment (α b) r (outMoment Q N W b) := by
+      funext b
+      exact (hm b b.isLt).trans (projectMoment_of_mem (hbox b b.isLt).le).symm
+    have hin : input S N (execute S N W k) = input Q N (execute Q N W k) := by
+      funext i
+      rw [input_execute S N W k i, hμ, hG]
+      exact (input_execute Q N W k i).symm
+    -- The moment average uses the same scalar prefix and the same history rows.
+    have hlast : outMoment S N W k = outMoment Q N W k := by
+      rw [outMoment_eq S N W k, hμ, hG]
+      exact (outMoment_eq Q N W k).symm
+    constructor
+    · -- Both matrix orientations apply the same weights to the common input.
+      simp only [execute, next]
+      rw [hin, hG] <;> rfl
+    · intro b hb
+      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hb) with hlt | rfl
+      · exact hm b hlt
+      · exact hlast
 
 theorem momentBox_exit_tendsto {n : ℕ → C → ℕ} (hr : 0 < r)
     (h : ∀ b < T, CvP (fun m => law S (n m)) (fun m W => outMoment S (n m) W b) (α b)) :
