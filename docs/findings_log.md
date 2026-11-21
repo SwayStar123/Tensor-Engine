@@ -20,7 +20,7 @@ independent random-sign null; values measured, the test pins the detectors):
 
 - The diagonal D / ‖h_0‖² falls with depth; the growth is the off-diagonal factor 1 + (L − 1)ρ_T (makeup² = D (1 +
   (L − 1)ρ) / ‖h_0‖²). A side run of the same functions at L = 8 already grows it (×1.11 / 1.10 / 1.16 at T = 1 / 5 /
-  20, z 7-10).
+  20; z 7-10 by the earlier unpaired statistic, not in the test).
 - ρ_1 is a finite-width match of the refereed width-limit recursion (`tests/relu_sign_recursion.py`, Theorem A's
   object; the sign step's exchange with the limit is open): no mean gap at width 1024 (40 seeds), and the rms gap
   falls 0.49 / 0.54 / 0.55-fold from width 256 to 1024 (n^-1/2 fluctuations: 0.5). The shipped Adam takes the sign

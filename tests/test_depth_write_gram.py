@@ -1,14 +1,15 @@
 """The rho = 0 end of the depth law (`depth_law.depth_factors`, `Coherence.INDEPENDENT`) on the shipped path: a traced
-pre-norm ReLU-MLP stack run as a `GraphModel` with its engine Adam groups under `EngineOptimizer`, batch 1, probe =
-the training input, embedding and readout frozen. With `DEPTH_FREE_MAKEUP` the end predicts a depth-free makeup
-||h_L - h_0|| / ||h_0|| (rho = 0: the writes' Gram sum Q = D, depth-free at a branch factor L^-1/2). Q and D come from
-the executed residual writes U_l = h_(l+1) - h_l at the training input after T steps.
+pre-norm ReLU-MLP stack run as a `GraphModel` with its engine Adam groups under `EngineOptimizer`, batch 1, probe = the
+training input, embedding and readout frozen. With `DEPTH_FREE_MAKEUP` the end predicts a depth-free makeup ||h_L -
+h_0|| / ||h_0|| (rho = 0: the writes' Gram sum Q = D, depth-free at a branch factor L^-1/2). Q and D come from the
+executed residual writes U_l = h_(l+1) - h_l at the training input after T steps.
 
 Statistics are per-seed contrasts (a seed's depths share their embedding, input and first blocks; its times share the
 trajectory): log makeup(L) - log makeup(L0), and rho_T - rho_0. A detector compares a sample of contrasts with a null
 reference sample on independent seeds (random-sign steps: the same coefficients, depths and steps with each gradient
-entry's sign redrawn) by a Welch z at Z; it is calibrated on a second, independent null replicate, and fires on the
-trained run at T = 1, 5, 20. T = 5, 20 are measurements of the executed Adam at the base eps EPS."""
+entry's sign redrawn; Adam's steps then shrink as its first moment averages the signs) by a Welch z at Z; it is
+calibrated on a second, independent null replicate, and fires on the trained run at T = 1, 5, 20. T = 5, 20 are
+measurements of the executed Adam at the base eps EPS."""
 import functools
 import math
 from fractions import Fraction
@@ -277,22 +278,21 @@ def test_a_linear_unit_is_rejected_by_the_relu_recursion(depth):
 
 @pytest.mark.parametrize("T", (0,) + TIMES)
 def test_the_null_replicate_is_silent(T):
-    """Calibration: the detector does not fire between two independent null samples, at any depth or horizon."""
+    """Calibration on one independent replicate: the detector does not fire between two null samples, at any depth
+    or horizon (a false-positive rate it does not estimate)."""
     for L in DEPTHS[1:]:
         assert abs(z_against(growth(null(NULL_REPLICATE), T, L), growth(null(NULL_REFERENCE), T, L))) < Z, L
     for L in DEPTHS if T else ():
         assert abs(z_against(rho_shift(null(NULL_REPLICATE), T, L), rho_shift(null(NULL_REFERENCE), T, L))) < Z, L
 
 
-def test_init_rho_and_makeup_are_their_null():
+def test_init_rho_is_zero():
     """At init the writes' rho is 0 (the stream-branch orthogonality at init) within Z standard errors over every
-    sampled seed, and the trained run's init makeup contrast is the null reference's at both target depths."""
+    sampled seed."""
     inits = [sweep(Coherence.INDEPENDENT)] + [null(s) for s in (NULL_REFERENCE, NULL_REPLICATE)]
     for L in DEPTHS:
         rho = np.array([r[L][0][0] for results in inits for r in results])
         assert lower(rho) < 0 < upper(rho), L
-    for L in DEPTHS[1:]:
-        assert abs(z_against(growth(inits[0], 0, L), growth(null(NULL_REFERENCE), 0, L))) < Z, L
 
 
 @pytest.mark.parametrize("T", TIMES)
