@@ -41,13 +41,129 @@ theorem freeMoment_smooth {b : ℕ} (hP : SmoothThrough P K (b + 1)) :
       ∀ o : Readout r d K, o.Regular → o.ignoreExtra.Regular := by
   sorry
 
+private theorem ignoreExtra_append {u : ℕ} (f : (Fin (r + k) → ℝ) → (Fin u → ℝ) → ℝ)
+    (c : Fin r → ℝ) (s : ℝ) (m : Fin k → ℝ) :
+    ignoreExtra (r := r) (k := k) f (Fin.append (Fin.snoc c s) m) = f (Fin.append c m) := by
+  simp only [ignoreExtra, Fin.append_left, Fin.append_right, Fin.snoc_castSucc]
+
+private theorem fixed_freeMoment_input (b : ℕ) (c : Fin r → ℝ) (s : ℝ) :
+    fixed (P.freeMoment b).input (Fin.snoc c s) = fixed P.input c := by
+  funext j m u
+  cases hj : P.mat j <;> simp only [fixed, Program.input, Program.freeMoment, hj, ignoreExtra_append]
+
+private theorem fixed_freeMoment_psi (b j : ℕ) (c : Fin r → ℝ) (s : ℝ)
+    (m : Fin j → ℝ) (u : Fin (d + j) → ℝ) :
+    fixed (P.freeMoment b).ψ (Fin.snoc c s) j m u =
+      if j = b then s else fixed P.ψ c j m u := by
+  by_cases hj : j = b
+  · simp only [fixed, Program.freeMoment, if_pos hj, Fin.append_left, Fin.snoc_last]
+  · simp only [fixed, Program.freeMoment, if_neg hj, ignoreExtra_append]
+
+private theorem momentAt_prefix {n a K : ℕ} (c : Fin r → ℝ) (q : Draw M d n) (ha : a ≤ K) :
+    ∀ j ≤ a, P.momentAt K c q j = P.momentAt a c q j := by
+  -- Each new matrix instruction appends one coordinate to the existing row.
+  have rows (i : Fin n) (t : Fin a) :
+      P.rows K c q i (Fin.castLE ha t) = P.rows a c q i t := by
+    induction K, ha using Nat.le_induction with
+    | base => rfl
+    | succ k hk ih =>
+      change Fin.snoc (α := fun _ => ℝ) (P.rows k c q i) _ (Fin.castSucc (Fin.castLE hk t)) = _
+      rw [Fin.snoc_castSucc]
+      exact ih
+  -- Every summand uses only this row prefix and strictly earlier moments.
+  intro j
+  induction j using Nat.strong_induction_on with
+  | _ j ih =>
+    intro hj
+    have hm : (fun t : Fin j => P.momentAt K c q t) = fun t : Fin j => P.momentAt a c q t :=
+      funext fun t => ih t t.isLt (t.isLt.le.trans hj)
+    have hr (i : Fin n) (t : Fin j) :
+        P.rows K c q i (Fin.castLE (hj.trans ha) t) = P.rows a c q i (Fin.castLE hj t) :=
+      rows i (Fin.castLE hj t)
+    conv_lhs => rw [IV.momV_eq, dif_pos (hj.trans ha)]
+    conv_rhs => rw [IV.momV_eq, dif_pos hj]
+    congr 1
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [hm, funext (hr i)]
+
 /-- Earlier scalars ignore the new input, and substituting the realized scalar recovers the entire execution. -/
 theorem freeMoment_eval {b : ℕ} (hb : b ≤ K) (h : ParameterOnly (P.ψ b)) {n : ℕ} (hn : 0 < n)
     (q : Draw M d n) (c : Fin r → ℝ) :
     (∀ s : ℝ, ∀ j < b, (P.freeMoment b).momentAt K (Fin.snoc c s) q j = P.momentAt K c q j) ∧
     ∀ o : Readout r d K, (P.freeMoment b).eval o.ignoreExtra (Fin.snoc c (P.momentAt K c q b)) q =
       P.eval o c q := by
-  sorry
+  let B := P.freeMoment b
+  let v := P.momentAt K c q b
+  -- On equal rows, the moment recursions agree until b, and beyond b when s is the realized value.
+  have moments (s : ℝ) {k : ℕ} (hk : k ≤ K) (hs : b ≤ k → s = v)
+      (hr : B.rows k (Fin.snoc c s) q = P.rows k c q) :
+      ∀ j ≤ k, B.momentAt k (Fin.snoc c s) q j = P.momentAt k c q j := by
+    intro j
+    induction j using Nat.strong_induction_on with
+    | _ j ih =>
+      intro hj
+      by_cases hjb : j = b
+      · subst j
+        -- Positive width makes the empirical average of the broadcast scalar equal to s.
+        calc
+          B.momentAt k (Fin.snoc c s) q b = s := by
+            rw [IV.momV_eq, dif_pos hj]
+            simp only [B, fixed_freeMoment_psi, if_pos rfl, Finset.sum_const, Finset.card_univ,
+              Fintype.card_fin, nsmul_eq_mul]
+            exact mul_div_cancel_left₀ _ (by exact_mod_cast hn.ne')
+          _ = v := hs hj
+          _ = P.momentAt k c q b := momentAt_prefix P c q hk b hj
+      · have hm : (fun t : Fin j => B.momentAt k (Fin.snoc c s) q t) =
+            fun t : Fin j => P.momentAt k c q t :=
+          funext fun t => ih t t.isLt (t.isLt.le.trans hj)
+        conv_lhs => rw [IV.momV_eq, dif_pos hj]
+        conv_rhs => rw [IV.momV_eq, dif_pos hj]
+        rw [hm, hr]
+        simp only [B, fixed_freeMoment_psi, if_neg hjb]
+  have rows (s : ℝ) : ∀ k ≤ K, (b < k → s = v) →
+      B.rows k (Fin.snoc c s) q = P.rows k c q := by
+    intro k
+    induction k with
+    | zero =>
+      intro _ _
+      rfl
+    | succ k ih =>
+      intro hk hs
+      have hk' : k ≤ K := (Nat.le_succ k).trans hk
+      have hr := ih hk' (fun hbk => hs (Nat.lt_succ_of_lt hbk))
+      have hm := moments s hk' (fun hbk => hs (Nat.lt_succ_of_le hbk)) hr
+      have hms : (fun t : Fin k => B.momentAt k (Fin.snoc c s) q t) =
+          fun t : Fin k => P.momentAt k c q t := funext fun t => hm t t.isLt.le
+      -- Both orientations apply the same matrix to the same input vector.
+      have hx : IV.inpV B.σ (fixed B.input (Fin.snoc c s)) (fixed B.ψ (Fin.snoc c s))
+          q.1 (B.rows k (Fin.snoc c s) q) =
+          IV.inpV P.σ (fixed P.input c) (fixed P.ψ c) q.1 (P.rows k c q) := by
+        funext i
+        unfold IV.inpV
+        rw [hms, hr, fixed_freeMoment_input P b c s]
+      funext i
+      simp only [Program.rows, IV.gvarsV] at hx hr ⊢
+      rw [hx, hr]
+  constructor
+  · intro s j hj
+    have hjK := hj.le.trans hb
+    have hr := rows s j hjK (fun hbj => (Nat.lt_asymm hj hbj).elim)
+    have hm := moments s hjK (fun hbj => (Nat.not_le_of_lt hj hbj).elim) hr
+    exact (momentAt_prefix B (Fin.snoc c s) q hjK j le_rfl).trans
+      ((hm j le_rfl).trans (momentAt_prefix P c q hjK j le_rfl).symm)
+  · have hr := rows v K le_rfl (fun _ => rfl)
+    have hm := moments v le_rfl (fun _ => rfl) hr
+    intro o
+    cases o with
+    | moment j => exact hm j (Nat.le_of_lt_succ j.isLt)
+    | test f =>
+      have hms : (fun j : Fin (K + 1) => B.momentAt K (Fin.snoc c v) q j) =
+          fun j : Fin (K + 1) => P.momentAt K c q j :=
+        funext fun j => hm j (Nat.le_of_lt_succ j.isLt)
+      change B.eval (.test (ignoreExtra (r := r) (k := K + 1) f)) (Fin.snoc c v) q = _
+      unfold Program.eval
+      rw [hms, hr]
+      simp only [ignoreExtra_append]
 
 /-- Substituting the scalar computed by ZMoment preserves the population readouts. -/
 theorem freeMoment_limit {b : ℕ} (hb : b ≤ K)
@@ -55,7 +171,79 @@ theorem freeMoment_limit {b : ℕ} (hb : b ≤ K)
     P.starMoment μ S K c b = F (Fin.append c fun j : Fin b => P.starMoment μ S K c j) ∧
     ∀ o : Readout r d K, (P.freeMoment b).limit μ S o.ignoreExtra
       (Fin.snoc c (P.starMoment μ S K c b)) = P.limit μ S o c := by
-  sorry
+  let A := CFC.sqrt S
+  let mat := IV.encMat P.matIndex d
+  let tr := IV.encTr P.tr d
+  let σ := IV.encSig P.σ d
+  let φ := IV.encPhi μ A (fixed P.input c)
+  let ψ := IV.encPsi μ A (fixed P.ψ c)
+  let θ := GenX.thetaStarG mat tr σ φ ψ (d + K)
+  let m := P.starMoment μ S K c
+  -- Slot 4 at encoded index d+j stores the population moment of original instruction j.
+  have coeff : (fun j : Fin b => eg (fun t : Fin (d + b) => GenX.pg (θ (d + b)) 4 t t) (d + j)) =
+      fun j : Fin b => m j := by
+    funext j
+    have hj : d + (j : ℕ) < d + b := Nat.add_lt_add_left j.isLt d
+    rw [eg, dif_pos hj]
+    exact GenX.pg_star4_eq mat tr σ φ ψ hj
+  have atB (u : Fin (d + b) → ℝ) :
+      ψ (d + b) (fun t => GenX.pg (θ (d + b)) 4 t t) u = F (Fin.append c fun j : Fin b => m j) := by
+    dsimp only [ψ]
+    rw [IV.encPsi_add, fixed, hF, coeff]
+  -- ZMoment integrates the same scalar on every Gaussian row, including at the terminal slot.
+  have value : m b = F (Fin.append c fun j : Fin b => m j) := by
+    change (∫ ξ, ψ (d + b) (fun t => GenX.pg (θ (d + b)) 4 t t)
+      (GenX.zG mat tr σ φ (d + b) (θ (d + b)) ξ) ∂(stdPi (d + b))) = _
+    simp only [atB, integral_const, probReal_univ, one_smul]
+  refine ⟨value, ?_⟩
+  let B := P.freeMoment b
+  let c' := Fin.snoc (α := fun _ => ℝ) c (m b)
+  let ψ' := IV.encPsi μ A (fixed B.ψ c')
+  have hφ : fixed B.input c' = fixed P.input c := fixed_freeMoment_input P b c (m b)
+  -- Only encoded stage d+b changes kernel, and it agrees there at the original coefficients.
+  have agree (a : ℕ) (u : Fin a → ℝ) :
+      ψ a (fun t => GenX.pg (θ a) 4 t t) u = ψ' a (fun t => GenX.pg (θ a) 4 t t) u := by
+    by_cases ha : d ≤ a
+    · obtain ⟨j, rfl⟩ := Nat.exists_eq_add_of_le ha
+      have lift (v w : Fin (d + j) → ℝ) :
+          ψ' (d + j) v w = if j = b then m b else ψ (d + j) v w := by
+        simp only [ψ', ψ, B, c', IV.encPsi_add, fixed_freeMoment_psi]
+      rw [lift]
+      by_cases hj : j = b
+      · subst j
+        rw [if_pos rfl]
+        exact (atB u).trans value.symm
+      · rw [if_neg hj]
+    · simp only [ψ, ψ', IV.encPsi, if_neg ha]
+  have hθ (a : ℕ) : GenX.thetaStarG mat tr σ φ ψ' (d + K) a = θ a :=
+    GenX.thetaStarG_congr_at mat tr σ (φ := φ) (φ' := φ) (ψ := ψ) (ψ' := ψ')
+      (d + K) a fun j _ u => ⟨rfl, agree j u⟩
+  -- Read each moment from the next coefficient array, so this also covers j = K.
+  have hm (j : ℕ) : B.starMoment μ S K c' j = m j := by
+    change GenX.momStar mat tr σ (IV.encPhi μ A (fixed B.input c')) ψ' (d + K) (d + j) =
+      GenX.momStar mat tr σ φ ψ (d + K) (d + j)
+    rw [hφ]
+    calc
+      GenX.momStar mat tr σ φ ψ' (d + K) (d + j) =
+          GenX.pg (GenX.thetaStarG mat tr σ φ ψ' (d + K) (d + j + 1)) 4 (d + j) (d + j) :=
+        (GenX.pg_star4_eq mat tr σ φ ψ' (Nat.lt_succ_self (d + j))).symm
+      _ = GenX.pg (θ (d + j + 1)) 4 (d + j) (d + j) := by rw [hθ]
+      _ = _ := GenX.pg_star4_eq mat tr σ φ ψ (Nat.lt_succ_self (d + j))
+  have hr (ξ : Fin (d + K) → ℝ) : B.limitRow μ S K c' ξ = P.limitRow μ S K c ξ := by
+    let φ' := IV.encPhi μ A (fixed B.input c')
+    have he : φ' = φ := congrArg (IV.encPhi μ A) hφ
+    change IV.encRow μ A (GenX.zG mat tr σ φ' (d + K)
+      (GenX.thetaStarG mat tr σ φ' ψ' (d + K) (d + K)) ξ) K =
+      IV.encRow μ A (GenX.zG mat tr σ φ (d + K) (θ (d + K)) ξ) K
+    rw [he, hθ]
+  intro o
+  cases o with
+  | moment j => exact hm j
+  | test f =>
+    change B.limit μ S (.test (ignoreExtra (r := r) (k := K + 1) f)) c' = _
+    unfold Program.limit
+    simp only [hm, hr]
+    simp only [c', ignoreExtra_append, m]
 
 variable {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) (Q : ∀ n, Ω → Draw M d n)
 
