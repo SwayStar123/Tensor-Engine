@@ -11,6 +11,7 @@ open Programs
 
 variable {C : Type} [DecidableEq C] {S : Spec C} {D T : ℕ} (E : ClassSeeds S D T)
 
+open scoped Classical in
 /-- Actual input slots read sampled vectors, and every subsequent instruction executes the original dense primitive. -/
 def run (N : C → ℕ) (q : E.Sample N) : (k : ℕ) → Fin k → ℕ → ℝ
   | 0 => Fin.elim0
@@ -77,10 +78,17 @@ theorem average_sample (N : C → ℕ) (W : WIdx S N → ℝ) (c : C)
     E.average N (E.sample N W) c f =
       E.encoded.feedbackAverage N W T c (fun m u => f m (E.decode c u)) := by
   obtain ⟨hrow, hm⟩ := E.execute_decode N W
+  -- Restrict the scalar identity to the registers available to the final test.
+  have hregisters : (fun b : Fin T => E.moment N (E.sample N W) b.val) =
+      (fun b : Fin T => outMoment E.encoded N W b.val) := by
+    funext b
+    exact hm b.val b.isLt.le
   unfold average Spec.feedbackAverage empiricalAverage
-  rw [show (fun b : Fin T => E.moment N (E.sample N W) b) = (fun b => outMoment E.encoded N W b) from
-    funext fun b => hm b b.isLt.le]
-  exact congrArg (fun z : ℝ => z / N c) (Finset.sum_congr rfl fun j _ =>
-    congrArg (f (fun b => outMoment E.encoded N W b)) (hrow T E.prefix_le le_rfl c j))
+  rw [hregisters]
+  -- The two averages have the same denominator and their rows agree after decoding.
+  apply congrArg (fun z : ℝ => z / (N c : ℝ))
+  apply Finset.sum_congr rfl
+  intro j _
+  exact congrArg (f (fun b : Fin T => outMoment E.encoded N W b.val)) (hrow T E.prefix_le le_rfl c j)
 
 end TensorEngine.VardimReal.ClassSeeds

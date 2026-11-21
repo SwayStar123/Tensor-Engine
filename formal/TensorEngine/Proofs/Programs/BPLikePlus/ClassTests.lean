@@ -103,15 +103,19 @@ theorem momentTest_spec (P : FeedbackPLProgram E.body T L p) (hT : E.body.Moment
       (F := fun i _ (w : Fin (T + T) → ℝ) => w (idx i)) (fun i => GenX.plx_coord (idx i))
     simpa only [JointRowPL, momentTest, idx, Fin.append_left, Fin.append_right] using GenX.Plx.pl h
   · intro N q
-    have hm (i : Fin b) : moments E.body N (E.run N q b) i = E.moment N q i :=
-      moments_congr E.body N _ _ i i.isLt.le le_rfl (fun j => E.run_cast N q i.isLt.le j)
+    -- Each earlier register reads only the prefix ending at its own index.
+    have hm : (fun i : Fin b => moments E.body N (E.run N q b) i.val) =
+        (fun i : Fin b => E.moment N q i.val) := by
+      funext i
+      exact moments_congr E.body N (E.run N q b) (E.run N q i.val) i.val i.isLt.le le_rfl
+        (fun j => E.run_cast N q i.isLt.le j)
     conv_rhs => rw [moment, moments, dite_eq_left le_rfl]
     unfold average empiricalAverage momentTest
     apply congrArg (fun x : ℝ => x / N (S.momentClass b))
     apply Finset.sum_congr rfl
     intro j _
     change E.body.ψ b (fun i : Fin b => E.moment N q i) _ = E.body.ψ b _ _
-    rw [show (fun i : Fin b => moments E.body N (E.run N q b) i) = (fun i => E.moment N q i) from funext hm]
+    rw [hm]
     apply congrArg (E.body.ψ b (fun i => E.moment N q i))
     funext i
     change (if S.outputClass i = S.momentClass b then E.run N q T (Fin.castLE hb i) j else 0) =
