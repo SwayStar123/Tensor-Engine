@@ -46,11 +46,103 @@ abbrev ShadowApprox (γ : ∀ n, Measure (CoupledInput M d K n)) {k : ℕ} (hk :
 abbrev ExecutedApprox (γ : ∀ n, Measure (CoupledInput M d K n)) {k : ℕ} (hk : k ≤ K) :=
   TraceRate γ (fun n v => P.executedRows k n v.1) (fun _ v => P.ketPrefix hk v.2)
 
+private theorem traceRate_rowMap {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
+    {ν : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (ν n)] {j l : ℕ}
+    {A B : ∀ n, Ω n → Rows n j} (hA : CompleteOrder ν 0 fun n v => ‖A n v‖)
+    (hB : CompleteOrder ν 0 fun n v => ‖B n v‖) (hAB : TraceRate ν A B)
+    {F : (Fin j → ℝ) → Fin l → ℝ} (hF : Outer.CoordPL F) :
+    TraceRate ν (fun n v i => F (A n v i)) (fun n v i => F (B n v i)) := by
+  let e (c : Fin l) (n : ℕ) (v : Ω n) :=
+    Real.sqrt (Stab.ms fun i => F (A n v i) c - F (B n v i) c)
+  -- With zero summed slots the empirical kernel is just a function of the anchor.
+  have he (c : Fin l) : RootRate ν (e c) := by
+    obtain ⟨L, p, hc⟩ := hF c
+    let anchor : ((Fin 0 → ℝ) × ((Fin j → ℝ) × Rows 0 j)) →+ (Fin j → ℝ) :=
+      { toFun := fun x => x.2.1, map_zero' := rfl, map_add' := fun _ _ => rfl }
+    have hq : Limits.PLn (fun x => F (anchor x) c) |L| p :=
+      Limits.PLn.comp_hom (f := fun u => F u c) hc anchor fun x =>
+        (le_max_left ‖x.2.1‖ ‖x.2.2‖).trans (le_max_right ‖x.1‖ ‖x.2‖)
+    have hz : RootRate ν (fun _ _ => ‖(0 : Fin 0 → ℝ)‖) := by
+      simpa only [norm_zero] using rootRate_zero ν
+    simpa only [Outer.vstat_zero] using
+      (empirical_outer_perturbation (t := fun _ _ => (0 : Fin 0 → ℝ)) hq hz hA hB hAB)
+  -- The joint Frobenius distance is at most the sum of the column RMS errors.
+  refine rootRate_of_polynomial_bound (bad := fun _ => ∅) (C := 1) (q := 0)
+    (Rate.rateIdeal_summableRate.measure_zero fun _ => by simp only [measure_empty]) hA he ?_
+  intro n _ v _
+  simp only [traceDistance, e, pow_zero, one_mul, abs_of_nonneg (Real.sqrt_nonneg _)]
+  apply Real.sqrt_le_iff.mpr
+  refine ⟨Finset.sum_nonneg fun _ _ => Real.sqrt_nonneg _, ?_⟩
+  simpa only [e, Real.sq_sqrt (Stab.ms_nonneg _)] using
+    (Finset.sum_sq_le_sq_sum_of_nonneg (s := Finset.univ) (f := fun c => e c n v)
+      (fun c _ => Real.sqrt_nonneg _))
+
 /-- P74 §4.5, one frozen coupling controls the registers and G-vars of all its prefixes. -/
 theorem shadow_prefix_rate (hc : DriverCoupling μ γ)
     (hmatch : ∀ n, ∀ᵐ v ∂(γ n), Outer.frG P.mat P.tr P.σ P.order (P.kernel 0) K n K v.1.1 =
       P.resampledShadow K v.2) {k : ℕ} (hk : k ≤ K) : ShadowApprox P γ hk := by
-  sorry
+  letI : ∀ n, IsProbabilityMeasure (γ n) := fun n => by
+    haveI : IsProbabilityMeasure ((γ n).map Prod.snd) := by
+      rw [hc.driver n]
+      infer_instance
+    exact Measure.isProbabilityMeasure_of_map (f := Prod.snd) measurable_snd.aemeasurable
+  let H := Outer.frz P.mat P.tr P.σ P.order (P.kernel 0) K
+  let φ := Outer.phiFz P.mat P.tr P.σ P.order (P.kernel 0) K
+  let Z := GenX.zG P.mat P.tr P.σ φ K (GenX.thetaStarG P.mat P.tr P.σ φ Outer.psi0 K K)
+  let A (n : ℕ) (v : CoupledInput M d K n) :=
+    Outer.frG P.mat P.tr P.σ P.order (P.kernel 0) K n K v.1.1
+  let B (n : ℕ) (v : CoupledInput M d K n) : Rows n K := fun i => Z (v.2 i)
+  have hφ : GenX.JointPL φ :=
+    Outer.jointPL_phiH (Outer.pl_trunc fun a _ => Outer.frz_pl _ _ P.zeroKernPL K a)
+  have hZ : Outer.CoordPL Z := fun c =>
+    (GenX.locPL_stGM P.mat P.tr P.σ φ hφ K _ c 0).pl_at
+  -- Pull the full trace estimate back along the driver marginal using the matched shadow.
+  have hAB : TraceRate γ A B := by
+    have hr := momentFree_resampled_trace_rate P.mat P.tr P.σ φ hφ (fun _ _ _ _ => rfl) K
+    intro ε hε δ hδ
+    let bad (n : ℕ) := {E : Rows n K | δ * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤
+      |traceDistance (P.resampledShadow K E) (fun i => Z (E i))|}
+    refine Rate.rateIdeal_summableRate.mono (b := fun m => Limits.weightLaw (m + 1) K (bad (m + 1)))
+      (fun m => ?_) (hr ε hε δ hδ)
+    let n := m + 1
+    calc
+      _ ≤ γ n (Prod.snd ⁻¹' bad n) := by
+        apply measure_mono_ae
+        filter_upwards [hmatch n] with v hv
+        intro hvbad
+        change _ ≤ |traceDistance (A n v) (B n v)| at hvbad
+        change _ ≤ |traceDistance (P.resampledShadow K v.2) (B n v)|
+        rwa [show A n v = P.resampledShadow K v.2 from hv] at hvbad
+      _ ≤ (γ n).map Prod.snd (bad n) := Measure.le_map_apply measurable_snd.aemeasurable _
+      _ = _ := by rw [hc.driver n]
+  have hA := coupled_coordinate_envelope (fun _ => measurable_snd) hc.driver hZ hAB
+  have hBB : TraceRate γ B B := by
+    simpa only [TraceRate, traceDistance, sub_self, Stab.ms, zero_pow (by norm_num : 2 ≠ 0),
+      Finset.sum_const_zero, zero_div, Real.sqrt_zero] using (rootRate_zero γ)
+  have hB := coupled_coordinate_envelope (fun _ => measurable_snd) hc.driver hZ hBB
+  -- Restriction followed by the frozen registers is a coordinatewise PL test of the full row.
+  let F (u : Fin K → ℝ) := Outer.rowF H k (fun a => u (Fin.castLE hk a))
+  have hF : Outer.CoordPL F :=
+    Outer.CoordPL.comp (Ψ := fun (u : Fin K → ℝ) (a : Fin k) => u (Fin.castLE hk a))
+      (Outer.coordPL_rowF (H := H) (b := k)
+      fun a _ => Outer.frz_pl _ _ P.zeroKernPL K a)
+      (fun a => ⟨1, 0, pseudoLipschitz_coord (Fin.castLE hk a)⟩)
+  have hrate := traceRate_rowMap hA hB hAB hF
+  have hleft : (fun n (v : CoupledInput M d K n) i => F (A n v i)) =
+      (fun n v => P.shadowRows K k n v.1) := by
+    funext n v i
+    exact congrArg (Outer.rowF H k)
+      (congrFun (Stab.gvars_restrict P.mat P.tr (GenX.xM P.σ φ Outer.psi0) v.1.1 hk) i)
+  -- The population parameters restrict at the same fixed horizon K.
+  have hright : (fun n (v : CoupledInput M d K n) i => F (B n v i)) =
+      (fun _ v => P.ketPrefix hk v.2) := by
+    funext n v i
+    apply congrArg (Outer.rowF H k)
+    change (fun a => Z (v.2 i) (Fin.castLE hk a)) =
+      Outer.zRow P.mat P.tr P.σ K k H (fun a => v.2 i (Fin.castLE hk a))
+    rw [← Outer.zG_phiFz (r := P.order) (ψ := P.kernel 0) hk]
+    exact funext (GenX.zG_stage P.mat P.tr P.σ φ Outer.psi0 (K := K) hk (v.2 i))
+  rwa [hleft, hright] at hrate
 
 /-- P74 §5 (11), the new executed register versus the integrated register on the iid prefix. -/
 theorem executed_register_rate (hc : DriverCoupling μ γ) {k : ℕ} (hk : k ≤ K)
