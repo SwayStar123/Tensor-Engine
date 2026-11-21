@@ -10,7 +10,8 @@ namespace TensorEngine.Programs.NoRank.Initial
 variable {M d r k K : ℕ}
 
 /-- Discard the extra external scalar while retaining the original moment indices. -/
-def ignoreExtra (f : Kernel r d k) : Kernel (r + 1) d k := fun a =>
+def ignoreExtra {u : ℕ} (f : (Fin (r + k) → ℝ) → (Fin u → ℝ) → ℝ) :
+    (Fin ((r + 1) + k) → ℝ) → (Fin u → ℝ) → ℝ := fun a =>
   f (Fin.append (fun i : Fin r => a (Fin.castAdd k i.castSucc))
     fun j : Fin k => a (Fin.natAdd (r + 1) j))
 
@@ -19,16 +20,17 @@ def Program.freeMoment (P : Program M d r) (b : ℕ) : Program M d (r + 1) where
   mat := P.mat
   tr := P.tr
   σ := P.σ
-  φ := fun j => ignoreExtra (P.φ j)
-  ψ := fun j => if j = b then fun a _ => a (Fin.castAdd j (Fin.last r)) else ignoreExtra (P.ψ j)
+  φ := fun j => ignoreExtra (r := r) (k := j) (P.φ j)
+  ψ := fun j => if j = b then fun a _ => a (Fin.castAdd j (Fin.last r))
+    else ignoreExtra (r := r) (k := j) (P.ψ j)
 
 def Readout.ignoreExtra : Readout r d K → Readout (r + 1) d K
-  | .test h => .test (Initial.ignoreExtra h)
+  | .test h => .test (Initial.ignoreExtra (r := r) (k := K + 1) h)
   | .moment i => .moment i
 
 /-- Only moments strictly before j may use TP4 A3(1). -/
 def SmoothThrough (P : Program M d r) (K j : ℕ) : Prop :=
-  (∀ a < K, Joint (P.φ a)) ∧
+  (∀ a < K, Joint (P.input a)) ∧
     ∀ b ≤ K, Joint (P.ψ b) ∨ (b < j ∧ ParameterOnly (P.ψ b))
 
 variable (P : Program M d r) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ)
