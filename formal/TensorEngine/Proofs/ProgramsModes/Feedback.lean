@@ -57,11 +57,13 @@ theorem feedbackRows_symmetric : (feedbackRowModel mat tr σ φ ψ K).SymmetricR
   let S := VardimReal.sqSpec mat tr σ φ ψ
   obtain ⟨_, _, hP⟩ := NoRank.feedbackPL_sq mat tr σ φ ψ hφ hψ K
   have hs := classRows_symmetric (ρ := fun _ => 1) (n := VardimReal.wd) () hP
+  -- Use the seed equivalence's matrix count for both the row map and its measurable space.
+  let row (n : ℕ) : (Idx S.M n → ℝ) → Fin n → Fin (K + K) → ℝ := D.row n
   -- The seed equivalence identifies the entire array, including the shared scalar block.
-  have he (n : ℕ) : D.row n ∘ VardimReal.toIdx S n = classRows S K () (VardimReal.wd n) := by
+  have he (n : ℕ) : row n ∘ VardimReal.toIdx S n = classRows S K () (VardimReal.wd n) := by
     funext W i
     exact (feedbackRows_eq_classRows mat tr σ φ ψ K n W i).symm
-  have hm (n : ℕ) : Measurable (D.row n) := by
+  have hm (n : ℕ) : Measurable (row n) := by
     apply (MeasurableEquiv.piCongrLeft (fun _ : Idx S.M n => ℝ)
       (VardimReal.idxEquiv S n)).measurable_comp_iff.mp
     rw [VardimReal.toIdx_eq S n, he n]
@@ -81,7 +83,7 @@ theorem feedbackRows_symmetric : (feedbackRowModel mat tr σ φ ψ K).SymmetricR
   · intro n
     -- The row laws agree after pushing the rectangular seed forward to the square seed.
     have hW := VardimReal.toIdx_measurePreserving S n
-    change Blocks.Exchangeable ((matsLaw S.M n).map (D.row n))
+    change Blocks.Exchangeable ((matsLaw S.M n).map (row n))
     rw [← hW.map_eq, Measure.map_map (hm n) hW.measurable, he n]
     exact hs.exchangeable n
 
@@ -131,7 +133,9 @@ theorem feedbackAverage_powerMeans : (feedbackRowModel mat tr σ φ ψ K).PowerM
     refine ProgramsAS.jointAvg_cvp mat tr σ φ ψ hφ hψ K
       (NoRank.netsor_moment_mom_bdd_jointPL mat tr σ φ ψ hφ hψ K)
       (h := fun m u => f (Fin.append m u)) (L := L) (p := p) ?_
-    simpa only [NoRank.stacked, Fin.append_castAdd_natAdd] using hf
+    -- Splitting and appending each test argument recovers the original vector.
+    intro v w
+    simpa only [NoRank.stacked, Fin.append_castAdd_natAdd] using hf v w
   have hlim : C.expectation f = D.expectation f := CvP.unique hc' hs
   rw [hlim] at hp
   -- Transfer eventual integrability and the integral of the same centered power.

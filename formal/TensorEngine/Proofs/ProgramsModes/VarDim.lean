@@ -279,9 +279,11 @@ private theorem boundedReads_compl_le (R : ℝ) (q : ℕ) :
       exact (not_lt_of_ge (pow_le_pow_left₀ hU.le hgt.le q)) (h.trans_lt hsmall)
     refine ⟨bound _ (((le_add_of_nonneg_right (empMoment_nonneg N W k q)).trans hk).trans
       (le_mul_of_one_le_left (hy W) hwidth)), fun i => bound _ ?_⟩
+    -- The full output-class sum contains the power at the selected coordinate.
     calc
       |outVec S N W k i| ^ q ≤ ∑ j, |outVec S N W k j| ^ q :=
-        single_le_sum (fun j _ => pow_nonneg (abs_nonneg _) _) (mem_univ i)
+        single_le_sum (f := fun j : Fin (N (S.outputClass k)) => |outVec S N W k j| ^ q)
+          (fun j _ => pow_nonneg (abs_nonneg (outVec S N W k j)) q) (mem_univ i)
       _ = (N (S.outputClass k) : ℝ) * empMoment S N W k q := by
         rw [empMoment, mul_div_cancel₀ _ (Nat.cast_ne_zero.mpr (hB.pos _).ne')]
       _ ≤ R * ν * Y W := mul_le_mul (hB.upper _)
@@ -398,7 +400,10 @@ private lemma measureReal_le_of_separated_seeds {N : C → ℕ} {A B : Set (WIdx
     intro V hV
     apply (le_infDist hne).2
     intro y hy
-    simpa only [EuclideanSpace.dist_eq, Real.dist_eq, sq_abs] using hsep V hV (e.symm y) hy
+    -- The seed equivalence and its inverse preserve each raw coordinate.
+    simpa only [e, EuclideanSpace.dist_eq, MeasurableEquiv.toLp_apply,
+      MeasurableEquiv.toLp_symm_apply, PiLp.toLp_apply, Real.dist_eq, sq_abs] using
+      hsep V hV (e.symm y) hy
   calc
     (law S N).real B ≤ (law S N).real (e ⁻¹' F) := measureReal_mono hsub
     _ = (stdGaussian _).real F := (hmap F).symm
@@ -572,6 +577,7 @@ theorem historyRows_symmetric (Q : PLProgram S T L p) (c : C) :
   · intro m π
     -- Lift the row permutation to the weights by acting only in the selected class.
     let τ : CoordinatePerm (n m) := Function.update (fun _ => 1) c π
+    have hτc : τ c = π := by simp only [τ, Function.update_self]
     let perm := fun (x : Fin (n m c) → Fin T → ℝ) (i : Fin (n m c)) => x (π i)
     have hp : Measurable perm := measurable_pi_iff.2 fun i => measurable_pi_apply (π i)
     have he : perm ∘ D.row m = D.row m ∘ permuteWeights S τ := by
@@ -580,7 +586,11 @@ theorem historyRows_symmetric (Q : PLProgram S T L p) (c : C) :
         history S c (execute S (n m) (permuteWeights S τ W) T) i t
       rw [execute_permute S τ W T]
       by_cases hc : S.outputClass t = c
-      · simp [history, permuteHistory, hc, coordinateMap, τ, i.isLt]
+      · -- Identify the class before evaluating its dependent permutation at i.
+        have hcoord : coordinateMap τ (S.outputClass t) (i : ℕ) = (π i : ℕ) := by
+          rw [hc, coordinateMap, dite_eq_left i.isLt, hτc]
+        simp only [history, ite_eq_left hc, permuteHistory]
+        exact congrArg (execute S (n m) W T t) hcoord.symm
       · simp only [history, if_neg hc]
     -- Equivariance and invariance of the Gaussian seed give equality of the row-array laws.
     have hτ := permuteWeights_measurePreserving S τ
@@ -633,8 +643,12 @@ theorem historyAverage_complete (Q : PLProgram S T L p) (c : C) :
     funext m W
     change (∑ i : Fin (n m c), g (classRows S.dropMoments T c (n m) W i)) / (n m c : ℝ) =
       empiricalAverage S (n m) (execute S (n m) W T) c f
-    simp only [empiricalAverage, g, classRows, Fin.append_right,
-      execute_dropMoments S Q.momentFree (n m) W (k := T) le_rfl]
+    calc
+      _ = empiricalAverage S.dropMoments (n m) (execute S.dropMoments (n m) W T) c f := by
+        simp only [empiricalAverage, g, classRows, Fin.append_right]
+      -- The class mask is identical, so transport the execution through the same average.
+      _ = _ := congrArg (fun G : Fin T → ℕ → ℝ => empiricalAverage S (n m) G c f)
+        (execute_dropMoments S Q.momentFree (n m) W (k := T) le_rfl)
   have hrate : CvI InvSqRate (fun m => law S (n m)) (E.average g) (E.expectation g) :=
     classAverage_complete Q.dropMoments hρ hn c g |Lf| pf hg
   rw [havg] at hrate
