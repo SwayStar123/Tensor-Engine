@@ -135,7 +135,6 @@ from typing import TYPE_CHECKING
 
 from ..exponents import Mono
 from ..graph import ONE_HOT, POSITION_INDEX
-from ..sde import Undetermined
 from ..activations import ACTIVATIONS
 from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
@@ -940,6 +939,7 @@ class Config:
         return Q(theta("eta"), self.rules[param].lr)
 
     def eps(self, param: str) -> Q | Unavailable | None:
+        from ..sde import Undetermined     # cycle: sde imports the claims
         e = self.rules[param].eps
         if isinstance(e, Undetermined):
             return Unavailable(f"{param}: {e}")
