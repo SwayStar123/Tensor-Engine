@@ -564,24 +564,15 @@ theorem zero_last_stream_ge {N : ℝ} {L : ℕ} (ho : PoolReg (E N) L (M.ownFam 
       M.kres N ^ 2 * (κmin ^ 2 * (∫ ω, (E N).indicator (fun ω => ms (n N) (σ ω)) ω) * L * ((L : ℝ) - 1) / 2)
         ≤ 2 * (∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω L)) ω)
           + 2 * ∫ ω, (E N).indicator (fun ω => ms (n N) (M.ss N ω 0)) ω := by
-  have hσ' : Integrable ((E N).indicator fun ω => ms (n N) (fun i => -σ ω i)) := by
-    have e : (fun ω => ms (n N) (fun i => -σ ω i)) = fun ω => ms (n N) (σ ω) := by
-      funext ω
-      have := ms_smul (n N) (-1) (σ ω)
-      simp only [neg_one_mul] at this
-      rw [this]
-      ring
-    rw [e]
-    exact hσ
+  have e : (fun ω => ms (n N) (fun i => -σ ω i)) = fun ω => ms (n N) (σ ω) := by
+    funext ω
+    have := ms_smul (n N) (-1) (σ ω)
+    simp only [neg_one_mul] at this
+    rw [this]
+    ring
+  have hσ' : Integrable ((E N).indicator fun ω => ms (n N) (fun i => -σ ω i)) := by rwa [e]
   have es : (∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => -σ ω i)) ω)
-      = ∫ ω, (E N).indicator (fun ω => ms (n N) (σ ω)) ω := by
-    have e : (fun ω => ms (n N) (fun i => -σ ω i)) = fun ω => ms (n N) (σ ω) := by
-      funext ω
-      have := ms_smul (n N) (-1) (σ ω)
-      simp only [neg_one_mul] at this
-      rw [this]
-      ring
-    rw [e]
+      = ∫ ω, (E N).indicator (fun ω => ms (n N) (σ ω)) ω := by rw [e]
   have hpz : ∀ ω ∈ E N, ∀ l < L, M.propFam N l ω = fun _ => 0 := fun ω h l hl =>
     (M.own_of_zero_last (hW ω h l hl) (hG ω h l hl) (hΔ ω h l hl)).1
   obtain ⟨hX, -, -, hρ⟩ := pool_parallel (σ := fun ω i => -σ ω i)

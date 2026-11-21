@@ -51,6 +51,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.Witness.wnet_bsym", "Rules.TrainedDeep.Witness.hist_adamHalf",
     "Rules.TrainedDeep.Witness.histHalf_nonzero", "Rules.TrainedDeep.Witness.witness_half_hist",
     "Rules.TrainedDeep.PNNet.db_two", "Rules.TrainedDeep.Witness.histNetH_half0",
+    "Rules.TrainedDeep.scaled_own_ge", "Rules.TrainedDeep.pool_gram", "Rules.TrainedDeep.poolReg_of_bound",
 )
 
 _SEMANTICS = (
@@ -573,10 +574,6 @@ PRENORM_HALF_UNSTABLE_COHERENT_OWN = Claim(
   (∀ B : ℝ, ∃ N : ℝ, 1 ≤ N ∧ B ≤ M.kres N ^ 2 * {_T}.poolX (E N) (Lb N) (M.ownFam N) (M.ownFam N)) →
   ¬ ∃ C : ℝ, ∀ N : ℝ, 1 ≤ N → {_T}.EQT E (fun N ω => M.ss N ω (Lb N)) N ≤ C ∧
     {_T}.EQT E (fun N ω => M.ss N ω 0) N ≤ C) ∧
-({_NET} (N : ℝ) (L : ℕ), 1 ≤ L → ∀ (k0 d ρ0 : ℝ), 0 ≤ ρ0 → 0 ≤ d →
-  k0 ^ 2 ≤ M.kres N ^ 2 * L → d * L ≤ {_T}.poolD (E N) L (M.ownFam N) →
-  ρ0 * ((L : ℝ) - 1) * {_T}.poolD (E N) L (M.ownFam N) ≤ {_T}.poolX (E N) L (M.ownFam N) (M.ownFam N) →
-  ρ0 * k0 ^ 2 * d * ((L : ℝ) - 1) ≤ M.kres N ^ 2 * {_T}.poolX (E N) L (M.ownFam N) (M.ownFam N)) ∧
 ({_NET} (N : ℝ) (L : ℕ),
   {_T}.PoolReg (E N) L (M.ownFam N) →
   Integrable ((E N).indicator fun ω => {_T}.ms (n N) (M.ss N ω L)) →

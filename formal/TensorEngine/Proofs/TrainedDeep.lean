@@ -79,7 +79,6 @@ theorem prenorm_trained_nonvacuous_history_half_identity_holds : prenorm_trained
 theorem prenorm_half_unstable_coherent_own_identity_holds : prenorm_half_unstable_coherent_own_identity :=
   ⟨fun _ _ _ _ _ _ _ _ _ _ _ hp ho hIL hI0 _ _ hH hF => Rules.TrainedDeep.stream_change_ge hp ho hIL hI0 hH hF,
     fun _ _ _ _ _ _ _ _ _ _ hp ho hIL hI0 _ _ hd hP hg => Rules.TrainedDeep.half_unstable hp ho hIL hI0 hd hP hg,
-    fun _ _ _ _ _ _ _ _ _ _ _ hL _ _ _ hρ hd0 hk hd hfl => Rules.TrainedDeep.scaled_own_ge hL hρ hk hd hfl hd0,
     fun _ _ _ _ _ _ _ _ _ _ _ ho hIL hI0 _ _ _ _ _ hσ hW hG hΔ hmin hc =>
       Rules.TrainedDeep.zero_last_stream_ge ho hIL hI0 hσ hW hG hΔ hmin hc,
     fun _ _ _ k _ _ hk0 hk hLb => Rules.TrainedDeep.zl_unstable k hk0 hk hLb⟩

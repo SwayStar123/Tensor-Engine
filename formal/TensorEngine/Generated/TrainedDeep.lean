@@ -255,11 +255,6 @@ def prenorm_half_unstable_coherent_own_identity : Prop :=
     ¬ ∃ C : ℝ, ∀ N : ℝ, 1 ≤ N → Rules.TrainedDeep.EQT E (fun N ω => M.ss N ω (Lb N)) N ≤ C ∧
       Rules.TrainedDeep.EQT E (fun N ω => M.ss N ω 0) N ≤ C) ∧
   (∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
-      (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (E : ∀ N, Set (Ω N)) (N : ℝ) (L : ℕ), 1 ≤ L → ∀ (k0 d ρ0 : ℝ), 0 ≤ ρ0 → 0 ≤ d →
-    k0 ^ 2 ≤ M.kres N ^ 2 * L → d * L ≤ Rules.TrainedDeep.poolD (E N) L (M.ownFam N) →
-    ρ0 * ((L : ℝ) - 1) * Rules.TrainedDeep.poolD (E N) L (M.ownFam N) ≤ Rules.TrainedDeep.poolX (E N) L (M.ownFam N) (M.ownFam N) →
-    ρ0 * k0 ^ 2 * d * ((L : ℝ) - 1) ≤ M.kres N ^ 2 * Rules.TrainedDeep.poolX (E N) L (M.ownFam N) (M.ownFam N)) ∧
-  (∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
       (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (E : ∀ N, Set (Ω N)) (N : ℝ) (L : ℕ),
     Rules.TrainedDeep.PoolReg (E N) L (M.ownFam N) →
     Integrable ((E N).indicator fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω L)) →
