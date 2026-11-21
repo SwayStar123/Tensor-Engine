@@ -1,0 +1,151 @@
+OpenAI Codex (GPT‑6 family) — exact served model name and ID are unavailable in this session.
+
+**Proved, for a finite nonempty matrix in exact arithmetic.** V4.1’s `Balanced(side="in")` gives every surviving row unit RMS after **one** normalization, and after every allowed odd iteration count. The column passes can change the direction of a row. They cannot reduce its final RMS. The relative cut runs first and can erase a whole slice. The resulting law is **OWN for the magnitude of surviving rows, with a separate activity condition**. For mHC’s \(4+4+16\) rows, if the two stronger blocks have equal per-row norms and the weak block has a common per-row norm, the default \(\tau=10^{-3}\) erases the weak block at a strong-to-weak ratio of **\(1199.8\)**, including equality.
+
+## 1. The block law
+
+**Proved, for a raw Euclidean update with no retraction.** Let \(H\in\mathbb R^{m\times n}\) be the matrix *after* the Nesterov EMA. Let \(Q\) be the direction returned by `Balanced.balance`, before multiplication by the learning rate. For `side="in"` define
+\[
+\rho_a=\|H_{a,:}\|_2,\qquad
+\bar\rho=\frac1m\sum_a\rho_a,\qquad
+A=\{a:\rho_a>\tau\bar\rho\}.
+\]
+For any nonempty row block \(B_i\), let \(m_i=|B_i|\) and \(a_i=|B_i\cap A|\). For every \(K=2k+1\), \(k\ge0\),
+\[
+\boxed{\ \|Q_{B_i,:}\|_F^2=n a_i,\qquad
+       \operatorname{RMS}(Q_{B_i,:})=\sqrt{a_i/m_i}\ }.
+\]
+Thus the gradient-driven parameter step has slice RMS \(|\eta|\sqrt{a_i/m_i}\). If the fused direction is nonzero, the slice RMS divided by the *actual fused* RMS is \(\sqrt{(a_i/m_i)/(|A|/m)}\). The engine’s nominal unit-RMS rule instead has slice multiplier \(\sqrt{a_i/m_i}\). [Balanced execution, `update_norms.py:403`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:403>), [parameter update, `torch_optim.py:258`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:258>).
+
+**Proved, under the same hypotheses.** The code compares row RMSs, which divides both sides of the cut by the same \(\sqrt n\). After masking, each normalization preserves entry support. A nonzero entry belongs to a vector of positive norm, and a zero entry stays zero, including in a zero vector. Hence the rows just before the last pass are nonzero precisely on \(A\). The last pass gives each such row squared norm \(1\), the final factor \(\sqrt n\) multiplies that by \(n\), and summing over the block proves the identity. No rank, spectral gap, Sinkhorn convergence, or concentration hypothesis is needed. In particular, independently rescaling the rows by positive factors **while keeping the mask fixed** leaves the entire direction unchanged, since the first row pass cancels those factors.
+
+**Proved, counterexample to row-local direction for \(K\ge3\).** With \(\tau=0\), fix the first row at \((1,1)\). Taking the second row to be \((1,0)\) gives first-row unit direction \((1/2,\sqrt3/2)\) after three passes. Taking it to be \((0,1)\) swaps the coordinates. For the first case, the first coordinate’s squared mass changes from \(x\) to \(x/(1+2x)\) on each column–row pair, so it is \(1/(2+2k)\) after \(k\) pairs. The direction dependence persists at \(K=11\) and the row RMS stays exactly one. The theorem certifies the size input to `Balanced.entry`. It leaves the trained-input action in `rules.update_gains` subject to its separate premises. In the special case \(\mathbb E[xx^\top\mid Q]=s^2 I_n\), the action is itself exact: \(\mathbb E[\|Q_{B_i,:}x\|_2^2\mid Q]/m_i=s^2 n a_i/m_i\), by expanding the square. [Entry and spectrum assumptions, `update_norms.py:357`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:357>), [`rules.py:352`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:352>).
+
+### The cut and the depth ratio
+
+**Proved, for \(0<\tau<1\) and two positive, block-constant post-filter row norms.** If \(m_\ell\) weak rows have norm \(g_\ell\), \(m_h\) strong rows have norm \(g_h\), and \(r=g_h/g_\ell\ge1\), the strong rows survive and the weak rows are erased exactly when
+\[
+m_\ell+m_h r\ \ge\ (m_\ell+m_h)/\tau.
+\]
+For the four mHC projections, `STREAMS=4`, so `pre`, `post`, and `res` occupy \(4,4,16\) rows. If their post-filter row norms are respectively \(aL^{-2},bL^{-1},cL^{-1}\), constant within each block with \(a,b,c>0\), the `pre` cut is
+\[
+ L\ \ge\ L_*=\frac{(24/\tau-4)a}{4b+16c}.
+\]
+The `post` block survives iff \(24b>\tau(4a/L+4b+16c)\), and `res` survives iff the same inequality holds with \(24c\) on the left. When \(b=c\), the strong-to-weak ratio is \((b/a)L\), so \(L_* =1199.8\,a/b\) at the default \(\tau\). The reported exponents alone do not specify \(a/b\), \(b/c\), or the within-block variation. [`experiments/models/deepseek.py:45`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:45>), [`experiments/models/deepseek.py:63`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:63>).
+
+**Proved, without block-constant norms.** Write \(F_i=\|H_{B_i,:}\|_F\) for a partition of the rows. For \(0\le\tau<m\), the sharp sufficient condition for erasing block \(i\) using only these Frobenius norms is
+\[
+(m-\tau)F_i\le \tau\sum_{j\ne i}F_j.
+\]
+Indeed, row \(a\) is erased iff \((m-\tau)\rho_a\le\tau\sum_{b\ne a}\rho_b\). Use \(\rho_a\le F_i\) and \(\sum_{b\in B_j}\rho_b\ge F_j\). If the condition fails, concentrating each \(F_j\) in one row gives a surviving row in \(i\). Consequently, with fixed row counts and positive fixed \(\tau\), if the **filtered** `pre` block is \(\Theta(L^{-2})\) and a filtered stronger block is \(\Theta(L^{-1})\) in Frobenius norm at fixed width, `pre` is eventually identically zero. This conclusion does not require knowing the crossover depth or assuming every strong row survives.
+
+**Proved, with the stated momentum and arithmetic conditions.** At the first step from zero momentum, \(H=(1-b_{\rm mom}^2)G\), so the real cut is the same as for the raw gradient. Later, \(H=b_{\rm mom}^2M_{t-1}+(1-b_{\rm mom}^2)G_t\). Even a nonzero row of the current gradient can cancel against its history. Fixed block factors commute with the filter if they multiply the entire history and the initial state factors accordingly. A raw gradient exponent at one time supplies neither a filtered norm bound nor a survival guarantee. The implementation uses max-scaled norms in at least fp32 for the comparison, and casts normalized vectors back to storage dtype. The exact theorem describes the floating computation up to rounding when the cut comparisons have adequate margin and the normalization and casts preserve the required support and remain finite. There is no polar-style \(\max(m,n)u\,s_{\max}\) singular-value cut in this path. `BALANCED_UNIT_ROWS`’s prose about a \(10^{-20}\) epsilon should be updated to match the zero-denominator guards in `scaled_l2`. [`calculus.py:2039`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2039>), [`calculus.py:345`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:345>), [`claims/update_norms.py:94`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/update_norms.py:94>).
+
+### `side="out"`
+
+**Proved, for exact arithmetic on the stored \(m\times n\) matrix.** The transpose branch cuts **columns** by their norms and normalizes columns first and last. Let \(J\) be the retained columns, \(q=|J|\), and \(Y\) the matrix immediately before the last column normalization. Then
+\[
+ \|Q_{:,j}\|_2^2=m\,\mathbf1_{\{j\in J\}},\qquad
+ \|Q_{B_i,:}\|_F^2
+ =m\sum_{j\in J}\frac{\sum_{a\in B_i}Y_{aj}^2}{\sum_a Y_{aj}^2}.
+\]
+For \(K=1\), take \(Y\) to be the column-masked \(H\). If \(H_{B_i,:}=g_i X_i\), the shares use \(g_i^2\|(X_i)_{:,j}\|^2\) divided by the sum of those quantities over blocks. This is column pooling, and a dominant block that covers the retained columns can suppress a weak block to the gradient-ratio end. For \(K\ge3\), \(Y\) has unit norm on each row with surviving support. If \(a>0\) such rows remain in the matrix and \(a_i\) lie in \(B_i\), then
+\[
+ \frac{m a_i}{a}\ \le\ \|Q_{B_i,:}\|_F^2\
+ \le\ m\left(q-\frac{a-a_i}{a}\right).
+\]
+For the lower bound each column denominator is at most \(a\), and the numerator summed over columns is \(a_i\). Apply the same lower bound to the complement for the upper bound. A block is exactly zero iff it has no support in retained columns. If there are no retained columns the whole direction is zero. At fixed dimensions, \(K=3\) is enough to rule out vanishing RMS solely from a gradient ratio tending to zero for any block that retains support. It does not give unit stored-row RMS.
+
+**Proved, counterexample to an OWN or general SPANNED row-block reading for `side="out"`.** Take \(\tau=0\), \(m=2\), and two one-row blocks. Let the first row have only one nonzero entry of size \(1\), and the second row have entries \(r/\sqrt{n-1}\) on the other columns. For every odd \(K\), the first row’s RMS is \(\sqrt{2/n}\). With the same row norms \(1,r\), choose instead two rows of constant absolute entry size with distinct, nonproportional sign patterns. For \(K\ge3\) each now has RMS one. Both families have full row rank. Taking \(r=n^{1/4}\) makes the first family’s weak-row RMS smaller in order than \(1/r\). A positive cut can also remove a row by removing its only supporting column, as with \(\operatorname{diag}(\epsilon,1)\) for \(0<\epsilon\le\tau/(2-\tau)\), \(0<\tau<1\). The exact column-share formula, or its support-based bounds when only support is available, is the replacement.
+
+## 2. Engine rule and the four V4.1 projections
+
+**Proved, as a consequence of the block law and current dispatch.** No unconditional current `RowBlocks` value covers `Balanced`. `OWN` without an activity condition would pass through `parts._scale_free` for this undamped, degree-zero transform and bypass the cut. `EQUAL` would bypass it too. `POOLED` uses a different magnitude law, and `_spanned` brackets a weak slice from the gradient-ratio end to the own end under a coverage premise. A positive-gradient slice can have **zero** direction under the Balanced cut. That excludes the gradient-ratio end as a lower bound. For `side="in"`, the correct universal bracket in units of the nominal rule is **\([0,1]\)**, refined to \([\sqrt{\ell_i/m_i},\sqrt{u_i/m_i}]\) given lower and upper bounds on its survivor count. This bracket concerns magnitude. `_spanned`’s refusal behavior remains appropriate for a spectral transform whose share is unresolved. [`calculus.py:318`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:318>), [`parts.py:347`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/parts.py:347>), [`parts.py:381`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/parts.py:381>).
+
+**Proved, proposed rule under the hypotheses below.** At `update_norms.py:336`, expose the row-normalized magnitude law through the transform descriptor. Use `RowBlocks.OWN` **after** the activity check for blocks along the last-normalized axis, or give that conditional law its own descriptor if `OWN` retains the literal row-local-direction meaning. At `parts.py:117–174` and `:381–390`, dispatch on the descriptor before the scale-free and equal-exponent shortcuts. The cut can matter even when all gradient exponents agree. Read the orientation after accounting for the storage transpose, the member dimensions, block membership, \(\tau\), and certified bounds or a declared law for the **filtered** comparison norms. Apply the rule per member, preserving the existing guard against whole-matrix retractions. In the declared-law case the expected slice mean square is exactly \(m_i^{-1}\sum_{a\in B_i}\Pr(\rho_a>\tau\bar\rho)\). Those probabilities come from the joint law, with no fitted constant or independence requirement. An expectation certifies the expected mean square only. [`parts.py:117`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/parts.py:117>), [`torch_bridge.py:112`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_bridge.py:112>).
+
+- **Proved, if every row survives or the surviving fraction has a uniform positive lower bound on the declared scale domain.** Report zero exponent shift, with the exact factor \(\sqrt{a_i/m_i}\) when the count is known. If a positive survivor fraction has a certified power law, its half-power is the shift to send to `_accepted`. No epsilon needs sizing.
+- **Proved, if the cut certifies zero.** Report “zero gradient-driven step” on that slice and regime, with the crossover when determined. Do not encode zero as a finite `Mono` shift or treat the slice as structurally gradient-free. `parts.py:393–405` and `solve.py:3741–3749` need a zero-slice reading before the solver can certify a rule that relies on a positive update there. With positive learning rate, no finite change of that rate can restore the direction. Ordinary weight decay still contributes \(-\eta\,\mathrm{wd}\,W_{B_i,:}\) when enabled. [`torch_optim.py:237`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:237>).
+- **Proved, when only the P156 exponents are available.** Report the activity-dependent bracket and qualify the unit-magnitude regime by a stated survival premise if the user elects to use it. Refuse an unconditional positive slice exponent if the domain may include an unresolved cut. For `side="out"` on stored-row slices, use the column-share law and certify an exponent only if the supplied support or column-energy information determines it. The fact that a partition is disjoint, or that all its slices have equal exponents, is insufficient for either activity or column-share certification.
+
+**Proved, conditional prediction for the existing P156 solve and its gauge.** On a domain where the four `hc.fn.weight` parameters’ `pre`, `post`, and `res` slices each retain a uniformly positive row fraction, the reported coefficients are the existing **one** \(\mathrm{lr}\propto n^{-1}\), **one** \(\mathrm{wd}\propto n\), and no epsilon, for each of `enc.0.attn`, `enc.0.moe`, `dec.0.attn`, and `dec.0.moe`. Here \(n\) is P156’s width scale. Each slice uses those same group coefficients. With all rows surviving, all three raw slice-step RMSs equal the group learning rate. The predicted removal is the four generic row-share `NotDerived` messages, under the survival premise and the existing action assumptions. `parts.check` still determines whether a slice could take a larger update on its own, as in `docs/findings.md:84–86`. On the original exponent-only evidence, replace the four generic messages with cut-specific qualifications or refusals. The evidence does not justify clearing them unconditionally. In a certified zero regime, the rendered pair \(n^{-1},n\) is only the existing group pair, not a certification that `pre` learns at its requested scale. [`P156-engine-9ca8e43e5.txt:92,114,135,154,176`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:176>), [`calculus.py:3184`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:3184>), [`parameterization.py:219`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/parameterization.py:219>).
+
+**Proved by source inspection, for a descriptor/reporting change that leaves execution intact.** Balanced appears in `tests/golden/execution.txt:8992–9016,9264–9266`. Those entries exercise the direction, filter, and correlation map, so the proposed rule does not change their numbers. The frozen model-rule grid in `tools/behaviour_dump.py:200–211` has no Balanced preset. The frontier assertion at `tests/frontier_replicas_shared.py:208–214,288–309` explicitly expects the old V4.1 refusal. It would need to check the new activity premise or diagnostic on those four projections. [Execution golden generator, `tools/behaviour_dump.py:509`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tools/behaviour_dump.py:509>).
+
+## 3. Formula check and shipped-path probe
+
+**Numerical, formula evaluation only.** I evaluated the threshold and the scalar quintic with NumPy. The table gives direction RMSs, or equivalently parameter-step RMSs at \(\eta=1\) with zero decay. Use a \(24\times256\) sign matrix with \(4,4,16\) rows scaled by \(1/r,1,1\). Balanced can use distinct Walsh rows. The negative control uses the absolute values of those same gradients, making the strong and weak rows share a single direction.
+
+| \(r\) | Balanced `in`, \(\tau=.001\), pre / post / res | Balanced `out`, \(K=1\), pre / each strong | Muon negative control, pre / each strong |
+|---:|:---:|:---:|:---:|
+| \(1\) | \(1,1,1\) | \(1,\ 1\) | \(0.00888497,\ 0.00888497\) |
+| \(10\) | \(1,1,1\) | \(0.109435,\ 1.094351\) | \(0.000972328,\ 0.00972328\) |
+| \(100\) | \(1,1,1\) | \(0.0109543,\ 1.095434\) | \(0.0000973290,\ 0.00973290\) |
+| \(10^4\) | \(0,1,1\) | \(0.000109545,\ 1.095445\) | \(0.000000973299,\ 0.00973299\) |
+
+**Proved, for these probe inputs in exact arithmetic.** For `out`, every column has the same norm and survives. At \(K=1\) the row RMSs are the amplitudes divided by their pooled RMS, and at \(K\ge3\) they all equal one. For the Muon control, Frobenius normalization puts the single singular value at \(1\) when `eps=0`. The five quintic passes preserve the singular vectors and change that value to \(p^{\circ5}(1)\). Each weak-to-strong RMS ratio is therefore \(1/r\), and the absolute RMSs are the `out`, \(K=1\) values times \(p^{\circ5}(1)/\sqrt{24\cdot256}\). This realizes the ratio end when the strong block covers the direction. Keep `Orthogonal.row_blocks = SPANNED` and the existing `_spanned` refusal for a trace with unequal slice exponents. [`newton_schulz.py:75`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/newton_schulz.py:75>), [`calculus.py:2103`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2103>).
+
+**Numerical, shipped-path measurement pending.** The request for an executed test conflicts with the explicit instruction to run no tests. I ran only the formula check above. This is the unrun one-step probe for `EngineOptimizer`, with fresh state and zero weights so subtraction, decay, and weight-storage cancellation cannot hide the direction:
+
+```python
+import math
+import torch
+
+from tensor_engine.calculus import Orthogonal
+from tensor_engine.newton_schulz import newton_schulz_polynomial
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.update_norms import Balanced
+
+
+def check(gradient, transform, expected, eps=None):
+    weight = torch.nn.Parameter(torch.zeros_like(gradient))
+    weight.grad = gradient.clone()
+    group = dict(params=[weight], transform=transform, lr=1.0,
+                 betas=(0.9, 0.99), step="raw", weight_decay=0.0)
+    if eps is not None:
+        group["eps"] = eps
+    EngineOptimizer([group]).step()
+    blocks = weight.detach().split((4, 4, 16))
+    rms = torch.stack([block.double().square().mean().sqrt() for block in blocks])
+    torch.testing.assert_close(
+        rms, torch.tensor(expected, dtype=torch.float64), rtol=5e-5, atol=0
+    )
+    print(gradient.dtype, transform, rms.tolist())
+
+
+for dtype in (torch.float32, torch.float64):
+    walsh = torch.ones((1, 1), dtype=dtype)
+    kernel = walsh.new_tensor([[1, 1], [1, -1]])
+    for _ in range(8):
+        walsh = torch.kron(walsh, kernel)
+
+    for r in (1, 10, 100, 10_000):
+        amplitude = walsh.new_tensor([1 / r] * 4 + [1] * 20)
+        gradient = amplitude[:, None] * walsh[:24]
+        survive = float(1 / r > 1e-3 * (4 / r + 20) / 24)
+        pooled = math.sqrt((4 / r**2 + 20) / 24)
+        out_one = (1 / (r * pooled), 1 / pooled, 1 / pooled)
+        for k in (1, 11):
+            check(gradient, Balanced(iterations=k), (survive, 1, 1))
+        check(gradient, Balanced(tau=0), (1, 1, 1))
+        check(gradient, Balanced(side="out", iterations=1), out_one)
+        check(gradient, Balanced(side="out", iterations=3), (1, 1, 1))
+        factor = newton_schulz_polynomial(1.0) / math.sqrt(24 * 256)
+        check(gradient.abs(), Orthogonal(rank="one", momentum=0),
+              tuple(factor * x for x in out_one), eps=0.0)
+```
+
+## 4. Lean 4 statement and proof route
+
+**Proved mathematically, for \(m,n>0\), \(\tau\ge0\), arbitrary real \(H\), \(B:\mathrm{Finset}(\mathrm{Fin}\ m)\), and \(k:\mathbb N\).** Extend `BALANCED_UNIT_ROWS` with the block statement below. Use the same iterate convention as `balanced_diagonal_identity_holds`. In the statement, `keep i` is the decidable predicate \(\tau\bar\rho < \rho_i\), `M := Matrix.diagonal (fun i => if keep i then 1 else 0) * H`, and `Q := Real.sqrt (n : ℝ) • ((fun U => unRowN (unColN U))^[k] (unRowN M))`.
+
+```lean
+∑ i ∈ B, ∑ j : Fin n, (Q i j)^2 =
+  (n : ℝ) * ((B.filter keep).card : ℝ)
+```
+
+1. **Proved.** Establish entry support preservation separately for `unRowN` and `unColN` by unfolding their definitions and using `Matrix.of_apply` and `div_eq_zero_iff`. For the zero-denominator case, reuse `TensorEngine.un_eq_zero_of_sqrt` on the row vector or on the column vector. The converse follows from `zero_div`. The masked matrix’s support follows from `Matrix.diagonal_mul` and `by_cases keep i`. Strict survival with a nonnegative threshold implies positive row norm, witnessed by a nonzero entry via `Finset.sum_eq_zero_iff_of_nonneg` and `sq_nonneg`.
+2. **Proved.** Induct on \(k\) using `Function.iterate_zero_apply` and `Function.iterate_succ_apply'`, as in `balanced_diagonal_identity_holds`. In the base case the last row normalization acts on `M`. In the successor it acts on `unColN` of the previous iterate. Support preservation identifies the nonzero rows of both inputs with `keep`. Reuse `un_row_unit` on each last-pass input row. Use `Matrix.smul_apply`, `mul_pow`, `Finset.mul_sum`, and `Real.sq_sqrt` to get the per-row squared norm `if keep i then (n : ℝ) else 0`. Sum over \(B\), factor out \(n\), and use `Finset.sum_boole`. `Finset.card_pos` and `Real.sq_sqrt` give the RMS corollary for nonempty \(B\).
+3. **Proved.** To tie the claim to the threshold arithmetic, `balanced_unit_rows_identity_holds` already proves the common positive-scale invariance of the threshold, using `un_norm_scale`. With positive denominator, `div_le_iff₀` and `le_div_iff₀` reduce the block-constant cutoff to linear inequalities in the row norms. For `side="out"` apply the row theorem to `Hᵀ` and use `Matrix.transpose_apply` for the resulting stored-column claim. The stored-row share formula follows directly from `unColN`, `Real.sq_sqrt`, and `Finset.sum_div`. The bounds follow by summing nonnegative squares, using the preceding unit-row statement and `Finset.sum_comm`. `balanced_diagonal_step_rank_at_most_gradient_rank_holds` remains the rank claim. Its existential diagonal factors alone cannot prove support preservation, since those factors need not be nonzero.
+
+**Proved, scope of the formal result.** This verifies the ideal-arithmetic magnitude used by `Balanced.entry` and supplies the exact activity hypothesis for the new row-block reading. It does not establish `BALANCED_FLAT_SPECTRUM` or tested-input capture. The Lean extension above is a proof specification, with no Lean run. [`Proofs/UpdateNorms.lean:56,117,137,162,190`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateNorms.lean:117>), [`Generated/UpdateNorms.lean:35,56`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Generated/UpdateNorms.lean:35>).

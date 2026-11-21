@@ -1,0 +1,183 @@
+Codex (GPT-6) — exact runtime model ID unavailable
+
+I inventoried `master` at `9ca8e43e5` by reading source and existing artifacts. The tables contain **111 sites**, including refusal origins, forwarding and reporting sites, and four internal guards identified as such. Paths in the tables are relative to `tensor_engine/tp/`. No files were edited and no tests, builds, derivations or training were run.
+
+## Release reach and public API
+
+- **The requested coefficient renderings execute no TP runs.** The demo engine arm uses `derive_for` and `parameterize` with Adam and `TrainingScale.weak_force` over the exposure axes. The P156/P157 renderers also use `derive_for` and `parameterize`. P157 reports `unresolved: []` for dense, GDN and KDA under AdamW and Moonlight. P156 reports derivation issues for V4.1 under both its default assignment and AdamW. Those issues and the fixed-memory/iso-horizon reasons in `tests/golden/derivation` contribute **zero observed TP refusals and zero refused coefficient cells attributable to this part**. [Demo engine arm](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/release/arms.py:380>), [P156 renderer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-script.py:23>), [P157 renderer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/pipeline/engine_answer.py:44>)
+- **The separate arm (d) export does call TP.** Its frozen output records `K/N = 6.14` at virtual 32, tripping `kappa.py:462` and returning `Undetermined` at `kappa.py:595`. I counted **60 GDN κ values, 63 KDA κ values, and three distinct dense κ values explicitly printed**. The dense values are `tok.weight`, `norm.weight` and `out.weight`, repeated in both pairs. The same guard implies **39 dense κ values** per dense run from the stepped list. Each pair loses three matched ratios. The generated protocol block reports those three eligible groups per pair and lists the other 57 GDN or 60 KDA groups as unmatched. The older prose in the same protocol describes a different first-step refusal. [Arm (d) export](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/demos/arm_d_inputs.json:121>), [Generated protocol block](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/demos/PROTOCOL.md:280>)
+- **Public execution entry points** are `limit_reference`, which preflights the graph, rank and transforms before running `compare` → `LimitModel`, and `architecture_part`, which runs `tp.kappa.first_steps` and pairs the resulting κ estimates. `derive_in_limit_regime` is the public preparation entry point. It rederives at fixed TP counts with `rank="auto"`. `lint` can also reach `tp.spaces.index_spaces` through the seeded-saddle analysis. That path can encounter `spaces.py:79` and rethrow it as `DerivationError`. The release environment checker calls `lint`. [Public exports](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/__init__.py:34>), [TP reference](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/reference.py:106>), [Architecture comparison](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/cross_arch.py:424>), [Seeded analysis](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/seeded.py:285>), [Release environment checker](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/release/check_env.py:142>)
+
+## Site inventory
+
+`Limit` means `LimitRefusal`. `V` means **on a realistic variation**, with the variation named in the reach cell. D/G/K means Llama dense/GDN/KDA and V4.1 means DeepSeek-V4.1. “TP run” includes subsequent rows lost when an exception aborts it. κ is the TP first-step curvature-to-gain ratio. The public `step_constants` path is separate.
+
+The `errors.py` search covered `REFUSALS`, including the `DerivationError` subclasses, and `SearchExhausted`. Inside `tp/`, `LimitRefusal` and its local subclass `SubleadingUndefined` are raised, as is `UnsupportedMeasurementError`. `DerivationError` is caught in `compare.py`. The local `Saturated` and `LogitsGrow` boundaries also appear below because they deliberately withhold further TP output. [Error definitions](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/errors.py:5>)
+
+### `compare.py`, `kappa.py`, `limits.py`
+
+| file:line | kind | trigger | what it refuses | root cause | reach |
+|---|---|---|---|---|---|
+| compare.py:177 | Unavailable | A copy deviation depends on a change with no known fixed-step attainment | Steady copy-deviation verdict | Attainment order underived | Unknown, especially V4.1 copies |
+| compare.py:184 | Unavailable | Dependencies attain steady order after the recorded horizon | Steady copy-deviation verdict | Trace horizon too short | V: shorten a copy-bearing V4.1 TP trace |
+| compare.py:207 | Open refusal | Any centered copy-deviation series is undecided | Copy-deviation order/RMS and verdict | Cancellation into series floor | V: V4.1 mHC copy cancellation |
+| compare.py:310 | Untested | A replica lacks or refuses a requested family row | Particle-noise test for that row | Missing replica coefficient | Unknown |
+| compare.py:312 | Untested | A smaller-particle replica leads above the tested order | Particle-noise test for that row | Coefficient at common order unavailable | Unknown |
+| compare.py:343 | Unresolved | A full-count replica leads higher than the main run, exactly at the engine order | Agreement verdict | Replica order ambiguity | Unknown |
+| compare.py:377 | Unresolved | Particle-noise diagnostic flags a row | Definitive verdict | Seed-law calibration and remainder bound | Unknown |
+| compare.py:443 | Bound only | Init-forward derivation refuses and TP is below its init upper bound | Two-sided init-order verdict | Init attainment underived | Unknown |
+| compare.py:536 | Open | The zero-mean alternative matches TP and the proposed built mean is below resolution | Grad/update/change verdict | Lower bound on trained mean | Unknown; D/G/K and V4.1 state alignment premises |
+| compare.py:557 | Open | A disagreement is beyond the width crossover where the rule holds | Forward/change verdict | No rule for the post-crossover regime | V: TP run with unheld norm ε crossover |
+| compare.py:589 | `refuse` | The fresh-mask run saturates | Mask-noise rows | Bounded-map regime exceeded | V: dropout plus a saturating step |
+| compare.py:639 | Limit | A flat update’s counted rank varies with width, TP counts are fixed | Whole comparison | Rank-regime mismatch | V: full-rank Moonlight or V4.1 default through direct `compare` |
+| compare.py:707 | Unavailable | Regression moment lacks certified independent coordinates or has fewer than two samples | Raw Z-dot moment SEM | Coordinate sampling law | Unknown |
+| compare.py:720 | Real finding, stop | The trace stopped at saturation | Subsequent TP rows | Bounded-map regime exceeded | V: oversized TP step |
+| compare.py:731 | Open refusal | A result row depends on a recorded refusal | That row’s verdict | Inherited reason | V: any earlier row-local TP refusal |
+| compare.py:734 | Refusal report | A TP reason was recorded | Diagnostic for each withheld result | Inherited reason | V: any recorded TP refusal |
+| kappa.py:156 | Limit | A logit depends on a refused value or gradient | Group κ | Inherited reason | V: G/K norm tail after the readout gate is cleared |
+| kappa.py:158 | Limit | Logit series has positive width order | Group κ | No finite logit limit | V: grows-width readout scaling |
+| kappa.py:160 | Limit | A loss input has axes other than `(B,P,*dims)` | Group κ | κ loss evaluator lacks that layout | V: V4.1 κ with its pairwise index objective |
+| kappa.py:207 | Limit | A stepped forward saturates a bounded map | Group κ | No expansion in the stepped regime | V: oversized or misscaled TP step |
+| kappa.py:237 | Limit | Init forward saturates a bounded map | Group κ | No expansion at the init regime | V: width-growing preactivation at init |
+| kappa.py:240 | Limit | Uniform target law and class-constant init logits | Group κ | Zero population gain | V: uniform `DataLaw` with class-constant limit logits, e.g. μP readout |
+| kappa.py:259 | Limit | Pilot first step moves logits by no resolved leading amount | Group κ or finite pilot | Zero leading logit response | V: hidden groups behind a zero-init readout |
+| kappa.py:271 | Limit | Stencil leaves a smooth region, \(\rho\ge1\) | Group κ | Analytic step regime exceeded | V: G/K near-zero norm statistic or V4.1 selector crossing |
+| kappa.py:281 | Limit | Zero-step replay changes the init logits | Group κ | A common random path in the step variable is unavailable | V: a fresh random op, e.g. dropout |
+| kappa.py:290 | Limit | An update or norm damping regime starts beyond the reachable width range | Group κ | Reachable-width damping expansion unavailable | Unknown; ε crossover is relevant to G/K |
+| kappa.py:330 | Limit | A stencil has nonpositive mean gain or curvature | Quadratic optimum and κ | Positive quadratic optimum absent | Unknown |
+| kappa.py:392 | Limit | \(\rho^2\ge3/7\), so the removed quadratic error term fails to bound the remainder | κ error bound | Higher-order stencil remainder | V: near-singular norm or kink |
+| kappa.py:457 | Limit | A nonlinear step acts on fixed-size parameters whose gradients average growing coordinates | Group κ | Nonlinear particle bias outside the \(1/V\) expansion | V: V4.1 fixed mHC constants under Adam |
+| kappa.py:462 | Limit | Classes per readout particle \(K/N\ge0.5\) at half virtual width | Group κ and dependent ratios | Readout particle-bias expansion outside range | **Yes** (arm (d), D/G/K, \(K/N=6.14\)) |
+| kappa.py:494 | `Unbounded` | The group κ error bound contains zero | Positive κ bound | Insufficient particle/stencil/statistical resolution | V: small-particle attention or GDN κ probe |
+| kappa.py:535 | `Undetermined` | Paired stencil fails the positive quadratic-optimum check | κ ratio | Positive quadratic optimum absent | Unknown |
+| kappa.py:552 | `Undetermined` | Either side’s κ is compatible with zero at a retained width before particle bias | κ ratio | Side κ positivity unresolved | Unknown |
+| kappa.py:559 | `Undetermined` | A limit guard fails in the paired error-bound computation | κ ratio | Inherited bound failure, including stencil remainder | V: paired first-step stencil near a singularity |
+| kappa.py:562 | `Undetermined` | The paired ratio error bound contains zero | κ ratio | Insufficient paired resolution | Unknown |
+| kappa.py:589 | `Undetermined` | Model lacks a derivation, uses unit scaling or non-Gaussian init, or overrides base std | All requested stepped-group κ values | Unsupported init/gauge replay | V: P157 Llama unit-gauge variant through `architecture_part` |
+| kappa.py:595 | `Undetermined` | A group calculation raises `LimitRefusal` | That group’s κ | Inherited reason | **Yes** (arm (d), propagates `:462`) |
+| kappa.py:597 | `Undetermined` | Group execution raises `LogitsGrow` | That group’s κ | No finite logit limit | V: grows-width readout scaling |
+| kappa.py:647 | `UnsupportedMeasurementError` | Uniform targets and class-constant init logits with automatic finite pilot | Finite κ measurement | Zero population gain | V: same data/init change as `:240`, finite probe |
+| kappa.py:651 | `UnsupportedMeasurementError` | Automatic finite pilot fails its response check | Finite κ measurement | Zero resolved leading logit response | V: hidden groups behind a zero-init readout |
+| kappa.py:661 | `UnsupportedMeasurementError` | Finite stencil fails the quadratic-optimum check | Finite κ measurement | Positive quadratic optimum absent | Unknown |
+| limits.py:43 | Abstract guard | A limit rule subclass omits grown-matrix step | Grown step | Incomplete implementation contract | No, shipped concrete limits implement it |
+| limits.py:63 | Abstract guard | A limit rule subclass omits explicit-parameter step | Explicit step | Incomplete implementation contract | No, shipped concrete limits implement it |
+
+### `program.py`, `reference.py`
+
+| file:line | kind | trigger | what it refuses | root cause | reach |
+|---|---|---|---|---|---|
+| program.py:94 | Limit | An `Undetermined` coefficient is scalarized | TP run using that init, multiplier, lr, ε or op factor | Upstream coefficient underived | V: explicitly pass rules with fixed-β batch/tokens refusals |
+| program.py:107 | Limit | A stepped parameter has an optimizer manifold | TP update/run | Manifold step limit absent | V: P157 Llama nGPT/Sphere through TP |
+| program.py:365 | Limit | Any parameter has a forward-time norm ball | TP run | Renormalization limit absent | V: add a norm ball to a release projection |
+| program.py:576 | Limit | A producer-free input has a growing dimension | TP run | Growing external input particle law | V: supply width-growing embeddings instead of token IDs |
+| program.py:627 | `refuse_gradient` | An op explicitly marks an input cotangent unsupported | That pullback and upstream TP steps/κ | Inherited gradient gap, currently normalizer tails | V: G/K after the readout gate is cleared |
+| program.py:634 | Limit | A referenced buffer has neither an array nor a declared family | TP run | External buffer law missing | V: external attention table without a supplied buffer |
+| program.py:683 | Limit | An undeclared table has non-singleton extent on a growing axis | TP run | Joint width-family law missing | V: per-head rotary or bias table on growing heads |
+| program.py:704 | Limit | A parameter map applies to a two-growing-fan matrix | TP run | Mapped grown-matrix rule absent | V: mapped or parametrized release projection |
+| program.py:707 | Limit | A parameter map drops growing storage axes | TP run | Selection-versus-summation provenance | V: mapped projection that drops a growing axis |
+| program.py:721 | Limit | A parameter map merges storage axes | TP run | Merged storage-coordinate law | V: packed parameter map that merges axes |
+| program.py:768 | Limit | Fixed map has recorded input layout, with no explicit or traced output layout | TP run | Missing physical layout | Unknown on exact releases; V: introduce an unrecorded reshape |
+| program.py:802 | Limit | The primitive has no finite `run` implementation | TP run | Primitive executor absent | No known such op on these built-in traces |
+| program.py:811 | Limit | An op receives noncanonical layout and has neither traced output layout nor TP layout transform | TP run | Missing physical layout transport | Unknown on exact releases; V: custom packed-head map |
+| program.py:814 | Limit | An op with no mask-aware limit receives key-masked scores | TP run | Mask-aware op rule absent | V: extra mask-unaware op after V4.1 key masking |
+| program.py:820 | `Saturated` | Primitive forward saturates | Later TP values and steps | Bounded-map regime exceeded | V: misscaled or oversized TP step |
+| program.py:851 | `refuse` | A primitive or diagnostic supplies a refusal reason | Current tape value or pullback and its readers | Inherited reason | V: any row-local primitive refusal |
+| program.py:883 | `refuse` | Step moves an entry marked degenerate at init | Value, downstream rows or κ | Expansion around degenerate statistic/kink | V: G/K output RMSNorm after readout gate; P151 referee |
+| program.py:954 | Limit | Init fluctuation is coherent along some summed axes | Init fluctuation RMS / TP run | Joint fluctuation law across axes | Unknown, especially V4.1 mHC |
+| program.py:1003 | `refuse` | A grown-matrix action reads a tainted input or update | Dependent value or gradient | Inherited reason | V: any refusal propagated through a grown weight |
+| program.py:1078 | `LogitsGrow` | Loss-input leading width exponent is positive | Finite loss and further TP training | Divergent loss input | V: grows-width readout scaling |
+| program.py:1089 | Limit | Position weights are supplied on a pairwise objective | TP loss seed | Weighted pairwise loss rule absent | V: explicitly weight V4.1 indexer queries in TP backward |
+| program.py:1099 | Limit | Loss inputs have different position counts | Joint TP backward | Distinct loss normalizers not composed | V: V4.1 auxiliary objective on pooled queries |
+| program.py:1114 | Limit | Cross-entropy input lacks one identifiable traced class axis | TP loss seed | Class-axis map absent | No for ordinary Llama/V4.1 LM logits; V: packed classes |
+| program.py:1202 | Refusal reason | Explicit update has a floor and no decided order above it | Update order and RMS | Series floor | Unknown |
+| program.py:1204 | Refusal reason | Init plus cumulative update has no decided order above its floor | Parameter value and downstream reads | Series floor | Unknown |
+| program.py:1223 | Refusal reason | Fresh-mask forward difference is undecided | Noise order and RMS | Series floor | V: dropout with cancellation below the window |
+| program.py:1242 | Saturation record | A training forward trips `Saturated` | Remainder of TP trace | Bounded-map regime exceeded | V: oversized TP step |
+| program.py:1246 | Refusal reason | Consecutive values differ only below the recorded floor | Change order and RMS | Series floor | Unknown |
+| reference.py:65 | Verdict guard | `.real` is read with a nonempty `out_of_reach` | Conclusive reference verdict | Inherited preflight/run failure | V: read `.real` after a Moonlight reference gap |
+| reference.py:80 | `OutOfReach` | Primitive has no limit override | TP comparison | Primitive limit absent | No known such op on these exact traces |
+| reference.py:93 | `OutOfReach` | Stepped group fails transform preflight | TP comparison, with a per-group gap | Transform or manifold limit absent | V: P157 Moonlight or P156 V4.1 default |
+| reference.py:101 | `OutOfReach` | Width-varying counted rank conflicts with fixed TP counts | TP comparison, with a per-group gap | Rank-regime mismatch | V: P157 Moonlight or P156 V4.1 default |
+| reference.py:134 | `OutOfReach` | TP raises `LimitRefusal` | Run result with original site | Inherited reason | V: a TP runtime gap after preflight |
+| reference.py:153 | `OutOfReach` | Derivation unsettled and no rules supplied | TP comparison | Upstream derivation did not settle | No for the supplied renderings, which emitted rule tables |
+| reference.py:159 | Out-of-reach return | Op, rank or transform preflight found gaps | Whole comparison | Inherited preflight failure | V: P157 Moonlight or P156 V4.1 default |
+| reference.py:166 | Out-of-reach return | Comparison raises `LimitRefusal` | Whole comparison | Inherited runtime failure | V: a TP runtime gap after preflight |
+| reference.py:168 | Real finding, stop | Backward detects logit divergence | Further TP comparison | No finite logit limit | V: grows-width readout scaling |
+
+### `select.py`, `series.py`, `spaces.py`, `subleading.py`, `tape.py`, `updates.py`
+
+| file:line | kind | trigger | what it refuses | root cause | reach |
+|---|---|---|---|---|---|
+| select.py:35 | `refuse` | Selector’s coefficient has untracked sampling noise | Ranking and downstream TP rows | Joint selector error law | V: train V4.1 indexer/router scores in TP |
+| series.py:536 | Limit | No decided series term lies above its floor | Value or movement RMS | Series floor | Unknown |
+| series.py:685 | `Saturated` | Ordinary bounded map receives a width-growing input | Smooth expansion and subsequent TP rows | No expansion at the diverging input | V: width-growing activation pre-scale |
+| series.py:800 | Runtime guard | Torch lacks a Python Meta kernel required by the Taylor implementation | Taylor evaluation | Backend implementation gap | V: incompatible Torch build; no model-specific reach |
+| series.py:912 | Limit | Retaining the requested Taylor window takes degree greater than 12 | Smooth forward or VJP series | Exact directional-JVP budget | V: small exponent gap or wider retained window |
+| spaces.py:79 | Limit | A primitive’s axis links join different logical dimensions | TP layout or seeded-saddle lint | Inconsistent axis identity | Unknown; release `lint` can reach this code |
+| spaces.py:96 | Limit | A graph dimension name contains the reserved `'` separator | TP layout/run | Internal index-space naming collision | No, release dimension names lack it |
+| spaces.py:216 | Limit | An attribute names a growing dim with two possible local spaces | TP layout/run | Ambiguous coordinate provenance | V: add an ambiguous axis attribute to a multi-space op |
+| subleading.py:25 | `SubleadingUndefined` | Leading series itself is undecided | Leading/truncated RMS and CLT coefficient | Series floor | V: private diagnostic on a floored series |
+| subleading.py:27 | `SubleadingUndefined` | The series is exactly zero | Leading term and relative CLT order | No leading scale exists | V: private diagnostic on a certified-zero row |
+| subleading.py:34 | `SubleadingUndefined` | Relative \(r^{-1/2}\) order lies at or below the floor | CLT correction/RMS | Series floor | V: private diagnostic with a pruned correction |
+| subleading.py:37 | `SubleadingUndefined` | No term exists at relative \(r^{-1/2}\) | CLT correction/RMS | Correction absent or unrepresented | V: private diagnostic on a leading-only series |
+| subleading.py:39 | `SubleadingUndefined` | Term at relative \(r^{-1/2}\) has a different origin | CLT correction/RMS | No identified CLT contribution | V: private diagnostic where a deterministic correction has that order |
+| tape.py:133 | Limit | Dim name contains reserved `@` or `#` | TP layout/run | Internal source/view naming collision | No, release dimension names lack them |
+| tape.py:137 | Limit | Width exponent of a dim is outside \(\{0,1\}\) | TP layout/run | Nonlinear-size particle limit absent | V: a square-root-width bottleneck |
+| tape.py:209 | Limit | A map drops or renames a derived CLT source’s axes | Map limit/run | CLT source transport law missing | Unknown |
+| tape.py:226 | Limit | An op loses unsummed growing axes on which a source varies | Map limit/run | Source coordinates unmapped | V: a projection with unrecorded coordinate selection |
+| tape.py:324 | Limit | A sum reads one source through multiple keys varying along the sum | Contraction limit/run | CLT fluctuation correlated with its summands | V: V4.1 growing experts; documented MoE fixture |
+| tape.py:357 | Limit | An odd source has unknown varying dims in a multi-growing-axis sum | Contraction limit/run | CLT versus LLN axes undecided | Unknown |
+| tape.py:424 | `TypeError` guard | A producer supplies a noise state outside `Exact`/`Unknown` | Noise-state read | Internal representation contract | No, unless a producer violates the contract |
+| tape.py:553 | Refusal record | A caller adds a refusal to the pending tape state | Current result and its dependents | Inherited reason | V: any row-local TP refusal |
+| tape.py:564 | Gradient refusal record | A caller marks a node’s pullback | Cotangent and upstream results | Inherited gradient gap, currently normalizer tails | V: G/K after readout gate |
+| tape.py:572 | `refuse` | A recorded forward value is entirely undecided | Value and downstream rows | Series floor | Unknown |
+| tape.py:638 | Refusal reason | A node’s whole cotangent is undecided | Gradient order/RMS | Series floor | V: mHC identical-copy cancellation |
+| tape.py:743 | Limit | A masked score is scaled by a nonpositive or nonfinite factor | Masked value/run | Mask semantics outside positive finite scaling | V: zero or negative V4.1 score scale after masking |
+| tape.py:773 | Limit | A linear map drops a growing axis without a one-coordinate selection | Map limit/run | No coordinate selection or reduction rule | V: custom packed-coordinate map |
+| updates.py:68 | Limit | Every decided gradient product is zero and a product floor remains | Grown gradient and update | Series floor | Unknown |
+| updates.py:74 | Limit | Best candidate gradient order is at or below the floor | Grown gradient and update | Series floor | Unknown |
+| updates.py:80 | Limit | Gradient residue is within rounding tolerance without proof of exact cancellation | Grown gradient and update | Exact cancellation uncertified | Unknown; documented TP regression fixtures |
+| updates.py:83 | Limit | All candidate gradient orders cancel within the retained window | Grown gradient and update | Leading order below window | Unknown |
+| updates.py:221 | Limit | A damping-expansion coefficient is nonfinite in the executor dtype | TP update/run | Damping crossover beyond representable range | V: extreme damping or reduced TP dtype; bf16 training alone gives no evidence |
+
+`__init__.py`, `claim_bridge.py`, `finite.py`, `gaussian.py`, `nulltest.py` and `slices.py` have no additional refusal site under this inventory. For example, `gaussian.py` leaves the SEM field unset and `compare.py:707` emits the reason. Ordinary argument validation and invariant errors are outside the count. `series.py:46` defines the shared floor reason. The table counts the sites that emit it.
+
+## Clusters ranked by release impact
+
+Counts are **sites**, with each table row assigned once. The first cluster is observed on the frozen release demo. Next come statically identified release variations, ordered by the number of affected or candidate outputs where countable. The remaining clusters have zero observed release outputs and are grouped in decreasing site count. Rule-table cells, κ estimates, ratios, and TP diagnostic rows are different units. Forwarding sites add no outputs to the totals.
+
+| Root cause | Sites | Release reach and refused output count | Existing work |
+|---|---|---|---|
+| **Readout particle bias at large \(K/N\)** | **1** — `kappa.py:462` | **Observed D/G/K.** 126 unique κ values explicitly evidenced, 162 inferred across distinct models from stepped lists, six matched ratio outputs across two pairs. Zero rule-table cells. | Todo R2/O0. Findings Nov 16. Verify `deltakernel.md` §4, `kappaexact.md`, `p114.md`, `P167.md`. |
+| **Optimizer transform or manifold outside the TP program** | **3** — `program.py:107,365`, `reference.py:93` | Explicit TP comparison of P157 Moonlight and P156 default. **119 potential transform-gap group rows** from the rendered assignments: 7 D + 37 G + 34 K `muon_rms`, plus 22 `muon_rms` and 19 `balanced` V4.1. These branches lack a TP transform rule. The reference withholds the whole comparison. Sphere and norm-ball requests also withhold a run. | Todo “The TP limit as the reference” and P0.5. Findings Oct 11, “TP adapter steps and unsupported dynamics.” Verify `matrixopt.md` is related optimizer work. |
+| **Width-growing rank versus fixed-count TP training** | **2** — `compare.py:639`, `reference.py:101` | Full-rank Moonlight and V4.1 default. **Up to 100 candidate rank-gap rows** from the 7/37/34/22 full-rank `muon_rms` assignments. Only flat updates with width-growing counted rank qualify. The rank and transform gaps can overlap. One comparison is withheld per call. | Todo P0.5 zoo rank gaps. Findings Nov 4, rank crossover. `derive_in_limit_regime` already rederives at fixed counts. |
+| **Unsupported initialization or gauge replay** | **1** — `kappa.py:589` | P157 Llama unit gauge submitted as a unit-scaled `GraphModel`, or a custom init request. All requested stepped-group κ values. The dense P157 table gives a proxy scale of **12** groups for that trace. | Todo R2/O0. No dedicated verify item found for this guard. |
+| **Missing low-tail normalizer response in backward** | **2** — `program.py:627`, `tape.py:564` | G/K first-step κ with the readout gate cleared. One κ per group whose gradient crosses an unsupported path. Findings record every upstream group refused in the tiny GDN comparison. Exact G/K release counts are unknown, with **60/63** stepped groups as upper bounds. | Todo normalizer-tail items. Findings Nov 14 and Nov 18. Verify `P151.md`, `deltakernel.md`. |
+| **Degenerate or nonanalytic stencil and higher-order remainder** | **4** — `program.py:883`, `kappa.py:271,392,559` | G/K first-step κ with the readout gate cleared, or a stencil crossing a kink/selector. One κ or paired ratio per affected request. P151 identifies the hybrid embedding and delta-output-moving groups, including radial groups that pass the separate backward guard. Exact total unknown. | Todo R2/O0. Findings Nov 15 stencil entry. Verify `P151.md` §3. |
+| **Leading order lost to truncation or uncertified cancellation** | **14** — `compare.py:207`, `program.py:1202,1204,1223,1246`, `series.py:536`, `subleading.py:25,34`, `tape.py:572,638`, `updates.py:68,74,80,83` | V4.1 mHC copy variants and diagnostic requests. Findings identify `S_res@1` as an example and todo names `S_res`/`W_res`. One row per affected value, gradient, update, noise or change, with downstream fan-out. No defensible release total. | Todo P0.5 exact-zero/floor items and #233. Findings Nov 12 and Nov 15 cancellation entries. |
+| **Finite loss or bounded-map regime exceeded** | **11** — `compare.py:589,720`, `kappa.py:158,207,237,597`, `program.py:820,1078,1242`, `reference.py:168`, `series.py:685` | Misscaled initialization, readout or step. One κ per affected group, or the suffix of the TP trajectory and optional mask-noise rows. No observed release count. | Todo TP reference leftovers. Findings’ normalized-stream discussion records growing-logit cases. |
+| **Insufficient particle/statistical resolution** | **9** — `compare.py:310,312,343,377,536,707`, `kappa.py:494,552,562` | Low-V or robust Llama probes. Findings give four attention groups without positive κ bounds in a one-layer probe. Release-proxy total unknown. Each affected κ, ratio, comparison verdict or SEM is one withheld output. | Todo R2/O0, O4 and TP reference nondegeneracy. Findings Nov 14–16. Verify `kappa_estimator.md`, `P167.md`, `nondeg.md`. |
+| **Missing source-coordinate or joint CLT law** | **6** — `program.py:954`, `tape.py:209,226,324,357,773` | Growing-expert/copy or custom coordinate-map variations. One abort per affected run. Todo records two zoo runs hitting shared-source CLT self-correlation. Exact V4.1 reach unknown. | Todo P0.5 zoo sweep and R3. Findings on fixed coordinate maps and index spaces. |
+| **Zero first-step response or absent positive quadratic optimum** | **5** — `kappa.py:259,330,535,651,661` | Zero-init readout variation and κ probes with failing stencils. One κ, ratio or executed estimate per affected request. Exact release counts unknown. | Todo R2/O0. Verify `attnkernel.md` discusses vanishing leading response in matched groups on its exact-path branch. |
+| **Missing physical layout or index-space identity** | **4** — `program.py:768,811`, `spaces.py:79,216` | Unverified packing, axis links or custom layouts. One TP run or seeded-lint result. Exact release hits unknown. | Todo TP-gaps item at `:206` and reference leftovers at `:336`. Findings Nov 7 on positional index spaces. |
+| **Unsupported loss layout or aggregation** | **4** — `kappa.py:160`, `program.py:1089,1099,1114` | V4.1 index objective through κ, weighted pairwise backward, or unequal-query loss variation. All requested κ values can be lost at the layout check. **69 P156 rule rows** gives an upper bound on group count for that trace, with earlier gates possible. A backward guard withholds a run. | Findings Nov 15 on separate loss means and position counts. Verify `P162.md` §3 on TP data/loss semantics. |
+| **Missing external input or buffer law** | **3** — `program.py:576,634,683` | Growing embeddings or undeclared attention tables. One TP run each. Todo records 14 zoo run gaps for growing inputs. No release-table cells. | Todo P0.5 G10, TP reference leftovers and G1/G6/G14. |
+| **Missing parameter coordinate map** | **3** — `program.py:704,707,721` | Mapped or packed projections. One TP run per triggering request. | Todo TP reference layout leftovers. Findings on fixed coordinate maps. |
+| **Damping regime beyond evaluated range** | **3** — `compare.py:557`, `kappa.py:290`, `updates.py:221` | Unheld crossover, extreme damping or reduced TP dtype. One affected verdict, κ or run. No bf16-specific release count. | Todo P0.5 rank/crossover/damped-step work and reference leftovers. Findings Nov 15 on KDA ε sizing. |
+| **No identified relative CLT correction** | **3** — `subleading.py:27,37,39` | Private subleading requests. One leading/correction output per request. No release caller. | Todo P0.5 \(r^{-1/2}\) work and R3. |
+| **Missing mask-aware operator or scale rule** | **2** — `program.py:814`, `tape.py:743` | Modified V4.1 score path. One TP run per triggering graph. | Todo G1/G6/G14 and TP reference leftovers. |
+| **Primitive outside the executable TP class** | **2** — `program.py:802`, `reference.py:80` | One TP run per graph containing a missing implementation. No evidenced release hit. | Todo TP reference leftovers and P0.5 zoo sweep. |
+| **Upstream coefficient or settled derivation unavailable** | **2** — `program.py:94`, `reference.py:153` | One TP run if supplied an unsettled derivation or a rule with an `Undetermined` field. Declaring batch/tokens with fixed β can produce such fields upstream. TP must actually read one for `:94` to fire. The golden reasons document upstream cells and supply no TP count. | Todo fixed-memory follow-ups, batch/duration critical path. Findings Oct 31 and Nov 10. |
+| **Zero population gain under the declared data law** | **2** — `kappa.py:240,647` | Uniform targets plus class-constant init. All requested κ values that reach the guard, or one finite measurement. Arm (d) uses Zipf targets. | Todo R2. Findings Nov 14 held-out κ. Verify `P162.md` on the declared `DataLaw`. |
+| **Steady copy deviation unavailable within the horizon** | **2** — `compare.py:177,184` | Copy-bearing V4.1 TP variation. One deviation verdict per affected tensor/axis. No count observed. | Todo P0.5 repeated writes and TP reference step-1 transients. |
+| **Reserved-name collision** | **2** — `spaces.py:96`, `tape.py:133` | Custom dimension names. Zero release outputs. | No dedicated todo, findings or verify item found. |
+| **Selector joint error law missing** | **1** — `select.py:35` | V4.1 trained routing/indexing variation. Affected rankings and descendant TP rows. Exact count unknown. | Findings Nov 12 selector uncertainty. Todo width-varying `Mono` route top is related selection-limit work. |
+| **Nonlinear fixed-parameter step on particle averages** | **1** — `kappa.py:457` | V4.1 mHC fixed parameters under Adam. One κ per qualifying group, with earlier blockers possible. No observed count. | Todo R2/O0 and O4. Verify `p119.md`, `P167.md` on particle expansions and their premises. |
+| **Random replay changes along the stencil** | **1** — `kappa.py:281` | Add fresh dropout or another redraw to the probe. One κ per affected group. | Findings Nov 14 held-out κ and joint-forward replay. |
+| **Exact Taylor expansion exceeds its computational budget** | **1** — `series.py:912` | Smaller width exponent gaps or a wider window. One TP run on a hard refusal. | Findings `:232` on degree-12 jets. Todo R3/P0.5. |
+| **Particle layout requires fixed or linearly growing dimensions** | **1** — `tape.py:137` | Fractional-width bottleneck variation. One TP run per graph. Todo records three `slow_stream` zoo runs. | Todo P0.5 zoo sweep. |
+| **Init result known only from above** | **1** — `compare.py:443` | One two-sided verdict per qualifying init-forward row. Exact release reach unknown. | Todo TP reference nondegeneracy leftovers. Findings on init attainment. |
+| **Existing refusal forwarded** | **11** — `compare.py:731,734`, `kappa.py:156,595`, `program.py:851,1003`, `reference.py:65,134,159,166`, `tape.py:553` | `kappa.py:595` is observed in arm (d). The rest inherit the originating site’s reach. **Zero incremental outputs.** | Todo TP reference leftovers and #233. Findings Nov 12 uncertainty and Nov 15 floor propagation. |
+| **Internal implementation contract** | **4** — `limits.py:43,63`, `series.py:800`, `tape.py:424` | Zero evidenced release outputs. An incompatible backend can fail the Taylor evaluation. | Findings `:13` on the two permitted noise states and `:232` on Taylor jets. |
+
+The inventory assigns **no direct wd, \(1-\beta\), min-width or precision-range refusal** to `tp/`. The numeric guard in `updates.py:221` withholds a TP update when its expansion coefficient overflows. `program.py:94` can inherit an upstream coefficient refusal only for fields the TP executor actually scalarizes.

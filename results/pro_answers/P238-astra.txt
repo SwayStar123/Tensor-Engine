@@ -1,0 +1,143 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved — verdict at `9ca8e43e5`.** There is a monotone recurrence that bounds every reachable built action from zero. To obtain that theorem for an executed network, the recurrence must track absolute sizes of identified parts of the **same change**. The shipped recurrence reapplies a marginal share to a subchange. That operation fails even for Gaussian inputs, linear maps, and one SGD step. A second, independent issue affects the canonical crossover: even on a canonical Gaussian example, its two unit-coefficient terms give **6** where the proved finite-width identity gives **8**.
+
+| Name | Verdict | Consequence |
+|---|---|---|
+| 11. `canonical built part` | **Proved — PROVABLE** for a certified transpose-linear change and fresh remainder. **DERIVABLE** as an upper-bound-only reading elsewhere under the split hypotheses. | Retire the blanket identity premise by correcting the crossover. An uncertified use loses its identity-based crossover and any attainment credit resting on it. |
+| 18. `readout coherence, generic constants` | **Proved — PROVABLE** for a certified *total* projected coefficient on its declared constant domain. **STAYS STATED** for the general release reading. | Exact arithmetic can return an exceptional polynomial, a uniform margin on a box, or a proof of identically zero projection. The current sign walk supplies none of these for the generic case. |
+| 60. `nested built share` | **Proved — PROVABLE** for an absolute bound with certified component semantics and transfers. **STAYS STATED** for the shipped subunit shares without that certificate. | A checked upper bound can replace the premise for stability. Equality of shares, attainment, and maximality each require additional evidence. |
+
+## 1. Which recurrence is monotone?
+
+**Proved — shipped computation.** Fix a ray and the final parameter scales. Write \(c\) for the exponent of the whole input change, \(h\) for its part built through a reader, and \(d\) for a subchange entering the built sweep. Write \(a,b\) for the CLT and coherent gain exponents including the common weight scale and factor. The whole-use rule is \(\max(a+c,b+h)\). Inside the built sweep the same `Assumptions.propagation` is passed to the delta rule. Its reading there is
+\[
+ U(c,h,d)=\max(a+d,\ b+h+d-c).
+\]
+The backward seeds come from same-orientation uses of the same parameter at `tensor_engine/provenance.py:1608`. Upstream updates are resized by `through - grad` at line 1627. The built sweep reuses `a` at line 1642. Opposite-orientation forward seeds are computed separately at line 1736. The actual reader is `tensor_engine/primitives/linear.py:99` and `:120`, through `tensor_engine/rules.py:426`. The `shared` and `local` channels there do not identify membership in a particular weight’s built part.
+
+**Proved — counterexample with legal fan exponents.** Take fan-in \(N^4\), fan-out 1, weight scale \(N^{-2}\), so \(a=0,b=2\). With \(h=d=-1\), increasing \(c\) from 0 to 1 lowers \(U\) from 0 to \(-1\). Both inputs satisfy \(h,d\le c\). Thus even on one ray and at fixed scales, a pre-fixed test of the relative map does not establish a barrier for actual subchanges. The test at `tensor_engine/solve.py:6131` checks the submitted shares against the shares the evaluator implies. The acceptance at `:6051` and `:6053` does not check a physical decomposition. This is the distinction in the referee’s R2 and R3. [P65 referee](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p65.md>)
+
+**Proved — a physical counterexample to nested dilution.** Let \(w_j,r_j,s\) be independent standard Gaussians, with the same \(s\) at every coordinate. For \(\epsilon=N^{-1/4}\), take
+\[
+ X_j=r_j+\epsilon s w_j,\qquad D_j=\epsilon s w_j .
+\]
+Up to the update sign, this is the actual change of a trainable vector in one unit SGD step on the linear loss \(r^\top x+\epsilon s\,w^\top x\). The part depending on \(s\) is \(D\). The part depending on \(w\) is also \(D\). The \(w\)-dependent part **of \(D\)** is all of \(D\). Each marginal share in \(X\) has order \(\epsilon\). Their intersection has order \(\epsilon\), whereas applying the marginal share again gives order \(\epsilon^2\). A tied read through the row \(w^\top/N\) sees the discrepancy directly:
+\[
+ N^{-1}w^\top D=\epsilon s\,N^{-1}\sum_jw_j^2 .
+\]
+This is order \(\epsilon\) in probability. The nested-share reading gives at most \(\max(\epsilon/\sqrt N,\epsilon^2)\). The example has a fresh, centered remainder and a nonzero whole change.
+
+### A protected part with executable semantics
+
+**Proved — product-law theorem.** At each width, take the independent primitive *source blocks* of the declared law. A tied weight and all its transposes are one block. Include the data and optimizer randomness with their actual sharing. Suppose the executed change \(X\) is square integrable, with the normalized coordinate \(L^2\) norm. Let \(M_u\) integrate out source block \(u\), holding every other block fixed, and set \(P_u=I-M_u\). Then
+\[
+ X=M_uX+P_uX,\qquad M_uX\ \text{is independent of }u.
+\]
+For a set \(S\) of blocks put \(D_S=\prod_{u\in S}P_uX\). These are parts of one specified random variable, with
+\[
+ P_uD_S=D_{S\cup\{u\}},\qquad
+ \|D_{S\cup\{u\}}\|_2\le \min\bigl(\|P_uX\|_2,\|D_S\|_2\bigr).
+ \tag{1}
+\]
+Indeed, each \(M_u\) is a self-adjoint idempotent by product integration. Fubini makes the \(M_u\)'s commute. Both \(P_u\) and every product of the \(P_u\)'s are orthogonal contractions. Apply the two commuting products in opposite orders to get the two bounds in (1). Repeating the *same* source uses \(P_u^2=P_u\). This construction bounds all dependence on the reader, including dependence that a walk through transpose edges misses.
+
+**Proved — strongest marginal-only nested transfer.** If \(h,d\) are upper exponents for the two norms on the right of (1), the nested coherent input is bounded by \(\min(h,d)\). Hence the upper transfer is
+\[
+ U^\uparrow(h,d)=\max(a+d,\ b+\min(h,d)).
+ \tag{2}
+\]
+For the Gaussian split, the extra CLT-scale term in the operator bound on the dependent part is covered by \(a+d\). Equation (2) is monotone. P65 proves it is the least monotone majorant of the literal formula on \(h,d\le c\). Equation (1) supplies the additional physical interpretation under a product law. The shared \(sw_j\) example attains the intersection bound. For arbitrary *path summands*, even \(\min(h,d)\) needs justification: two large signed summands can cancel in their sum. A certificate must identify commuting projections, an orthogonal decomposition, or another proved intersection bound before using (2). P149’s grouped operator bound can limit the action directly, but a row-space projection alone cannot identify a causal share. [P149 referee](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P149.md>)
+
+**Proved — a recurrence through actual primitives.** One sufficient, effective class is a finite unroll with independent standard Gaussian sources, exact constants, polynomial forward and loss maps, and polynomial update maps, including SGD. Expand each executed scalar in ordinary source monomials \(\xi^\alpha\), using the *same indeterminate* at every use of the same random entry. Addition adds coefficient arrays. Multiplication convolves them. A matrix contraction performs that convolution and the specified index sum. Reverse-mode differentiation of a polynomial and the SGD subtraction are polynomial operations on the same arrays. Subtract the old and new forward outputs to obtain the actual \(X\), including mixed changes. Structural induction on the unrolled program proves these evaluation identities. Integrating a Gaussian block replaces each of its monomials by its exact moment, zero in odd degree and \((2j-1)!!\) in degree \(2j\). This computes \(M_uX\), \(P_uX\), every required intersection, and their squared norms. No proportional-response hypothesis enters.
+
+**Proved — monotone enclosure and least pre-fixed point.** Replace signed addition in that coefficient recurrence by addition of absolute bounds, fixed multipliers by absolute values, and product coefficients by sums of products of nonnegative bounds. A signed linear projection on the arrays is enclosed by its entrywise absolute matrix. Each transfer is monotone by `add_le_add`, `mul_le_mul` on nonnegative arguments, and `Finset.sum_le_sum`. The triangle inequality proves local soundness against the exact signed recurrence. More generally, let \(F\) be any such certified monotone transfer on a product complete lattice of absolute bounds. Put injections in \(F\), let \(z_0=\bot\), and suppose the actual states satisfy \(z_{t+1}\le F(z_t)\). Then
+\[
+ z_t\le F^t(\bot)\le \operatorname{lfp}F\le q
+ \quad\text{for every }q\text{ satisfying }F(q)\le q.
+ \tag{3}
+\]
+The first inequality is induction using monotonicity. The second is induction using \(F(\operatorname{lfp}F)=\operatorname{lfp}F\). The third is the least-pre-fixed-point property. Equality with the supremum of the abstract finite iterates additionally follows under \(\omega\)-Scott continuity. Equality with an *executed* size requires attainment. Zero initial size here is the lattice bottom, exponent \(-\infty\); exponent zero denotes order one.
+
+**Proved — scope of (3).** A fixed-width finite unroll already gives an executable certificate, including repeated weights. An asymptotic certificate needs the same index-sum and moment identities for the width family. For fixed polynomial degree and ordinary dense index sums this can be done by grouping equal-index patterns and counting their free indices exactly. An unbounded-horizon or growing-depth claim needs a uniform barrier including multiplicative constants, or a separately justified finite-depth bound. Nominal exponent feedback \(x\mapsto x\) cannot distinguish multiplier 1 from multiplier 2 over a growing number of steps. The robustness and finite-depth qualifications of P143 apply. [P143 referee](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P143.md>)
+
+**Proved — why the optimizer transfer needs its own proof.** The comment at `tensor_engine/provenance.py:1573` treats an optimizer’s response to a gradient part as proportional to its relative size. For independent standard Gaussians \(G,W\), the \(W\)-dependent \(L^2\) part of \(\operatorname{sign}(G+\epsilon W)\) has norm at least \(c\sqrt\epsilon\), for \(0<\epsilon\le1\) and an absolute \(c>0\). Conditional on \(|G|\le\epsilon\), its conditional variance over \(W\) is bounded below by a positive constant, and that event has probability of order \(\epsilon\). The gradient part itself has norm \(\epsilon\). Thus removing the subtraction in the share formula does not validate the sign-update transfer. A specific *projected action* can have a sharper bound than this \(L^2\) bound.
+
+**Proved — engine rule for 60.** At `tensor_engine/provenance.py:1620` and `:1661`, carry absolute bounds \(H_{u,x}\) and the required intersections, with a reference to their decomposition. Read them directly at `tensor_engine/primitives/linear.py:99` and `:120`. Use (2) only when its two operands bound parts of the same channel. At the **returned** scales, check all inequalities \(F(q)\le q\), including source, backward, optimizer, opposite-orientation, and stream transfers, on every reported ray or certified cell. `tensor_engine/fixpoint.py:89` can supply a candidate for its supported nonnegative-offset systems, and `:119` checks its slope grammar. Neither supplies local physical soundness. After acceptance, replace the occurrence at `tensor_engine/solve.py:6108` with `Decided(..., BOUNDED, ...)` or a derived claim if exactness is separately proved. Apply the same ownership and certificate to `onset.py:1004` and `step_damping.py:254`.
+
+**Proved — refusal conditions for 60.** An upper bound on the whole change cannot be used as a denominator to prove a relative share: that requires a lower bound on the whole. In particular, `nodeHyp_linear_split` asks for a bound relative to the **event-truncated** change. Orthogonality before truncation does not imply that ratio after truncation. Use the absolute-action version of the split, or prove the truncated denominator bound. A supplied share at `solve.py:5945`, an unsupported optimizer, a lost source alias, an unverified ray, or a cap that leaves no checked barrier keeps the premise for the narrower reading. The conservative alternative is to use the whole-change operator bound, recompute the dependent rows, and report maximality unchecked. A geometric or budgeted guess cannot be substituted into (3).
+
+## 2. The canonical identity and the finite-width crossover
+
+**Proved — exact formula under the declared Gaussian law.** Let \(W\) have \(p\times m\) iid standard Gaussian entries, \(m,p\ge1\), \(b=kW^\top v\) for deterministic \(v\), and \(e\) be centered, square integrable, and independent of \(W\). Put \(B=\mathbb E\,\mathrm{ms}_m(b)\), \(T=\mathbb E\,\mathrm{ms}_m(b+e)\). In this notation the given `transpose_reuse_mixed` identity reads
+\[
+ \mathbb E\,\mathrm{ms}_p\!\left(kW(b+e)\right)
+ = k^2mT+k^2\frac{m(m+1)}p B .
+ \tag{4}
+\]
+This is direct substitution of \(\mu_4=3,s=1\) in `formal/TensorEngine/Generated/Steps.lean:99`. The powers and unit constants at `tensor_engine/claims/trained_rules.py:174`–`:181`, interpreted as an exact squared sum with share \(\sqrt{B/T}\) for \(T>0\), give \(k^2mT+k^2m^2 B/p\). They omit \(k^2mB/p\). The two readings agree in exponent and are within a factor two under these hypotheses. They differ as finite-size identities. With \(m=2,p=k=v=1,e=0\) the difference is \(8-6\). This matters because `terms_kind="identity"` has a finite-size sum meaning at `tensor_engine/claims/core.py:317`, and `tensor_engine/crossover.py:104` uses that meaning for a slope tolerance.
+
+**Proved — counterexample to general attainment.** For even \(n\), let \(w\) be a standard Gaussian readout row, written as a column, and let \(J\) be block diagonal with \(2\times2\) orthogonal skew-symmetric blocks. The changes \(w\) and \(Jw\) have exactly the same norm in every realization. Both depend on the transpose seed. Their readout actions are \(\|w\|^2\) and \(0\), respectively. These are actual linear tested actions: a trainable vector receives the SGD transpose update on one input; a tested input applies the fixed linear map \(I\) or \(J\) before the tied readout. Thus even a *sharp* upper bound on the protected part cannot prove the canonical identity or the projected lower bound.
+
+**Proved — engine rule for 11.** At `tensor_engine/claims/trained_rules.py:136` keep the general split as `Bounds.UPPER`. In `tensor_engine/crossover.py:475`, select a distinct identity claim only with a certificate for the actual change. One exact acceptance test in the polynomial class is that the coefficient array of \(X-kW^\top v\) has no \(W\)-dependent monomials after collection, its mean is zero, and \(v\) is deterministic with the required dimensions. Read its actual moment law and the base sizes in (4). On failure, emit an upper-bound diagnostic and withhold the identity-based slope threshold. If the fresh remainder itself is uncertified, the whole-change Gaussian operator bound is available on its stated event. This preserves the distinction already made for attained terms at `tensor_engine/claims/positivity.py:1121`. The existing blanket attachment is `crossover.py:498`; `solve.py:4258` and `:6606` collect it. Removing that attachment is justified by changing what is reported.
+
+## 3. Which base constants are generic?
+
+**Proved — exact criterion on a declared constant domain.** Fix the graph, training step, data law, scaling ray or cell, and tested readout. Let \(\theta\) be the **free** base constants after substituting every tie. Suppose the normalized, signed, full projection \(C_{u,N}\) converges in probability to the deterministic coefficient
+\[
+ C_u(\theta)=P_u(\theta)/Q_u(\theta)
+\]
+on an open domain \(D\subset\mathbb R^k\), with exact polynomials and valid denominators. Here \(P_u\) denotes a polynomial, independently of the projection notation in §1. For scalar readouts all required to be coherent, the exceptional set on the regular domain is exactly
+\[
+ \mathcal E
+   =D_{\rm reg}\cap\bigcup_u\{P_u=0\},
+ \qquad
+ D_{\rm reg}=D\setminus\bigcup_{\text{executed divisors }q}\{q=0\}.
+ \tag{5}
+\]
+Report undefined divisors separately, retaining original domain restrictions even after simplification. For a vector read by its norm, the failure set for that readout is the **common** zero set of the required components, equivalently the zero set of their sum of squares after clearing valid denominators.
+
+**Proved — certification and probability semantics.** Collect signed co-leading terms before testing the numerator. A nonzero rational coefficient in the collected polynomial proves it is not the zero polynomial. Its zero set has Lebesgue measure zero: expand in the last variable, choose a nonzero coefficient polynomial, apply induction to that coefficient’s zero set, and use finiteness of univariate roots and Fubini on the remaining fibres. A finite union preserves nullity. For fixed \(\theta\) outside (5), convergence in probability gives `AboveP` with threshold \(|C_u(\theta)|/2\). At a zero, convergence to zero refutes that same order-one lower claim. A uniform lower bound on a family of constants requires a positive infimum; an exact interval excluding zero on the declared box is such a certificate. Constants drifting toward (5) with width get no fixed-constant guarantee. A distribution supported on a tie must be treated on that tie’s parameter space.
+
+**Proved — how to obtain the coefficient rather than assume it.** In the finite polynomial grammar of §1, form the signed projection of the **total** change, and compute its first and second moments by the same exact index counts and Gaussian moments. Accept a deterministic limit when the first moment tends to the returned expression and the variance tends to zero. Chebyshev supplies the bridge. A finite-dimensional random limit also works for `AboveP` if its norm has no atom at zero and convergence in distribution is proved. A positive second moment alone permits an atom at zero. For piecewise formulas, check each full-dimensional admissible cell and give the boundary its own reading. For a regular real-analytic expression on a connected open component, a certified nonzero witness implies a null zero set there by the analytic zero-set theorem. A witness on one component says nothing about another. Rational arithmetic gives (5) explicitly for the rational grammar; it does not turn every Gaussian integral, gate, or optimizer history into a rational function.
+
+**Proved — explicit exceptional sets from actual recurrences.**
+
+- For the linear tested change \(X=((a-b)I+cJ)w\), \(n^{-1}w^\top X=(a-b)\|w\|^2/n\to a-b\). The exact exceptional set is \(a=b\), including when \(c>0\) keeps the change nonzero. If \(a\) and \(b\) are tied, the entire intrinsic parameter domain is exceptional. Replacing \(a-b\) by \(\max(a-b,0)\) gives a positive-measure exceptional region \(a\le b\). An unrestricted “generic except on a null set” claim is false.
+- For an actual repeated reader, freeze \(w\), initialize the trainable vector \(x_0=0\), set \(y_t=w^\top x_t/n\), and take SGD on \((y_t-1)^2/2\) with learning rate \(n\eta\). Write \(q_n=\|w\|^2/n\). The executed update gives \(x_{t+1}-x_t=\eta(1-y_t)w\), hence \(1-y_t=(1-\eta q_n)^t\). For fixed \(t\), the signed step projection converges to \(\eta(1-\eta)^t\). On \(\eta>0\) there is no exception at \(t=0\); at every \(t\ge1\) the exceptional set is exactly \(\{1\}\). The cumulative change through \(T\ge1\) has limit \(1-(1-\eta)^T\), with positive exception \(\{2\}\) for even \(T\) and none for odd \(T\). Thus the step, cumulative observable, and horizon belong in the certificate. At \(\eta=1\), the step projection is nonzero almost surely at each finite width yet tends to zero for \(t\ge1\).
+
+**Proved — engine rule for 18.** `tensor_engine/provenance.py:1513`–`:1534` finds contractions with coherent gain above CLT and records sign-break reasons, aggregating uses by parameter. Keep the individual use, step, and tested channel until each full projection is discharged. At `tensor_engine/solve.py:3346`, emit a claim with the polynomial and domain above, or `Decided(..., DERIVED, ...)` for a supplied exact point or box with a verified margin. For symbolic constants the conclusion is conditional on membership outside (5); report that condition. An identically zero full projection refutes the coherent attainment reading and calls for the next surviving term or an undetermined maximal init. An unsupported projection keeps `assumptions.py:535`.
+
+**Proved — existing certificate boundary.** `tensor_engine/claims/coefficient_certificates.py:1752` constructs a first-live-step bias or norm-gain **source** reading. Its assumption `readout_term_noncancellation` is explicit at `:1678`. The Lean-backed checker proves nonvanishing of the supplied expression on its box; `tensor_engine/claims/coefficients.py:46`–`:53` expressly distinguishes that expression from the total readout change. A lower bound on one source can be used when the other sources vanish, are lower order, or have a certified noncancellation relation. Substituting that source’s zero set into (5) would be unsound. The existing MLP theorem remains stronger in its own scope: `Soundness.coherence_one` and `Soundness.coherence_k` prove the `AboveP` statement under `Soundness.Hyp`, including its activation, loss, input, and positivity conditions. [P48 referee](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p48.md>)
+
+## 4. Release and golden impact
+
+**Numerical — direct read-only count.** I parsed each saved `stated:` list and each golden `stated=[...]` list, counting once per derivation section. The grid contains 165 such sections.
+
+| Name | Llama | GDN | KDA | V4.1 | Golden sections carrying it | Removals justified on these records |
+|---|---:|---:|---:|---:|---:|---|
+| 11 | 2 | 2 | 2 | 2 | 140 | **8 release, 140 golden** under the corrected policy that emits an identity only with evidence and otherwise withdraws it |
+| 18 | 2 | 2 | 2 | 2 | 121 | **0 release, 0 golden** with a demonstrated full-derivation discharge |
+| 60 | 0 | 0 | 0 | 2 | 30 | **0 release, 0 golden** with a demonstrated certificate retaining the reported subunit readings |
+
+**Numerical — location of the remaining work.** The 30 nested-share sections are `hourglass` 5, `moe` 10, `moe_unnormalized` 5, `readout_stack` 5, and `readout_stack_final_norm` 5. V4.1 AdamW names the encoder and decoder routers; its DeepSeek optimizer rendering also names expert gate/up weights. The release lists are at `P156-engine-9ca8e43e5.txt:175,264`, `P157-llama-engine.txt:20,50`, `P157-gdn-engine.txt:68,194`, and `P157-kda-engine.txt:71,203`, under `results/pro_answers/`. These counts establish occurrences. They do not establish which narrower shares would survive a new solve.
+
+**Proved — accounting consequence.** An upper-only implementation can retire the use of nested shares altogether by falling back wherever certification fails. That would withdraw the narrower reading in the two release and 30 golden sections unless recertified. Counting those as proofs of the old coefficients would be incorrect. Likewise, retiring name 11 withdraws an unsupported diagnostic; it proves no release-wide attainment claim. The branch’s `tensor_engine/verification.py:58` unions `d.stated` into each coefficient’s status, and `:60` assigns the level. Other premises remain. The sweep’s 3,052 and 1,162 are its row-count-times-seven reach statistics, distinct from numbers of discharged coefficients. [P153 referee](</D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P153.md>)
+
+## 5. Executed controls and Lean targets
+
+**Numerical — executed formula checks.** I used exact SymPy arithmetic and the shipped `propagation_gain` and `coefficient_certificates.verify` functions. No files were edited, and no suite, derivation, build, Lean process, or training run was started.
+
+| Check | Positive control | Negative control |
+|---|---|---|
+| Canonical Gaussian moment, \(n=2\) | \(b=w\) gave \(\mathbb E\|b\|^2=2\), \(\mathbb E(w^\top b)^2=8\) | \(b=Jw\) gave the same input energy 2 and output energy 0. The two-term proxy gave 6 even on the positive control. |
+| Nested projection, \(\epsilon=1/4\) | For \(X=r+\epsilon sw\), exact integration gave whole energy \(17/16\), each marginal \(1/16\), and joint energy \(1/16\) | The reapplied share predicted \(1/272\). Removing \(w\) from the mixed term gave joint energy 0. The shipped gain separately returned exponents \(0,-1\) in the monotonicity counterexample; (2) returned \(1,1\). |
+| Full readout coefficient \(a-b\) | The shipped verifier accepted enclosure \([1,2]\) on \(a\in[2,3], b=1\) | It rejected \([0,0]\) at \(a=b=1\) with “contains 0”. The symbolic skew term kept the tested change nonzero there. |
+
+**Proved — formalization targets and dependencies.**
+
+1. **Protected intersection and reachability.** Define block integration on the finite product law using Mathlib `condExpL2`, or directly by product integration. Prove commutation by Fubini, self-adjointness and idempotence by the defining integral identity, then (1) by orthogonal contraction. For (3) use `OrderHom.map_lfp`, `OrderHom.lfp_le`, and induction; `OrderHom.lfp_eq_sSup_iterate` has the additional continuity premise. Connect the result to `Rules.shareOf` at `formal/TensorEngine/Rules/Read.lean:99` and `Rules.propagationGain` at `Rules/Gains.lean:69`. The existing `rect_zdot_coef`, `rect_zdot_bessel`, and `rect_zdot_gain` concern the opposite-use projection of a fixed-ratio **innovation**. Their hypotheses do not identify the whole finite-width trained change.
+2. **Absolute split and canonical specialization.** Reuse `Ops.linear` and `Ops.linearT` at `formal/TensorEngine/Ops.lean:60,70`, `propagation_split_bound` at `Proofs/TrainedRules/Split.lean:123`, and `propagationGain_ge` at `Proofs/TrainedRules/Gain.lean:31`. Give the node theorem an absolute-bound variant. The old interface’s precise bridge obligations are `hdec`, `hEind`, `hshare`, and `hrest` at `Proofs/TrainedRules/SplitModelClaims.lean:44`–`:49`; `hshare_layb` at `SplitNodeB.lean:195` is a nonzero, subunit witness. Derive (4) by rewriting `transpose_reuse_mixed_holds` at `Proofs/Composition3/ReuseRound3.lean:24` and clearing the positive \(m,p\) denominators. Keep `propagation_split_tight` for its moment lower bound.
+3. **Generic signed readout.** State the conclusion using `Soundness.coh` at `formal/TensorEngine/Soundness/Basic.lean:109` and the quantifiers of `AboveP` at `Soundness/Defs.lean:27`. Prove the moment-to-limit bridge and polynomial zero-set lemma separately. For the latter use `Polynomial.finite_setOfPred_isRoot` and `measure_prod_null_of_ae_null`. Reuse `coefficient_certificate_identity_holds` at `Proofs/Coefficients.lean:227` for box margins and `coef_algebraic_analytic_identity_holds` at `:259` for regular supported expressions. The latter proves analyticity; a multivariate null-zero-set lemma and a witness on each component are additional obligations. `ReadoutL2.qn` and `reveal_out_one` at `Proofs/ReadoutL2/Reveal.lean:23,26` provide the executed one-step algebra for the repeated-reader example.
+
+**Proved — final scope.** The absolute recurrence certifies stability when each transfer encloses the actual tagged change. The canonical identity certifies a finite-width moment for a smaller class. Generic coherence certifies attainment only after the signed total projection and its zero set are known. On the supplied release records, the unconditional removal justified here is the blanket canonical **crossover premise**, with the corresponding correction to what the engine reports.

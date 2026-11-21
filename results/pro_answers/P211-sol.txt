@@ -1,0 +1,145 @@
+Codex (GPT-6) · exact served model name and ID unavailable
+
+## Result
+
+**Proved.** A flat update upstream of a router can concentrate its score change on the selected rows, even with a frozen Gaussian router and an RMS norm immediately before it. The routed output can then exceed the engine’s training reading by a growing factor. The triangle inequality still gives the aligned bound when its input is the **actual selected-score scale**. The failing substitution is the dense score scale for that selected scale. At init, a separate operator-norm bound on the selected values recovers the powers of `ROUTE_WEIGHTS_SPLIT` as an upper bound, even when the upstream step depends on those values. Attainment requires an additional premise.
+
+## 1. The upstream action and the read through the router
+
+**Proved.** Let \(A\) be an upstream \(m\times d\) matrix, \(h\) its input at one use, \(x\in\mathbb R^n\) the router input, and \(W\in\mathbb R^{N\times n}\) the effective router matrix, including its linear multiplier. Write \(z=Wx\), \(s=f(z)\), and \(T\) for the selected set of size \(k\). Work at a differentiable point with locally fixed selections, or hold the selections explicitly. For a polar step \(\dot A=\alpha UV^\top\) of rank \(r\), with orthonormal columns in \(U,V\), put
+\[
+p=\|V^\top h\|^2/\|h\|^2,\qquad
+a=\|\dot A\|_F/\sqrt{md}.
+\]
+Then
+\[
+\frac{\|\dot A h\|}{\sqrt m}
+   =a\,\frac{d}{\sqrt r}\,\mathrm{rms}(h)\sqrt p .
+\]
+For Newton–Schulz, replace \(\|V^\top h\|^2\) by \(\sum_i q_i^2(v_i^\top h)^2\) and \(r\) by \(\sum_i q_i^2\), where \(q_i\) are the executed singular gains and \(a\) is the executed update RMS. A width-uniform upper and positive lower band on \(q_i\) gives the polar scaling. The singular-gain formula still applies outside that band. These are the action and capture in `FLAT_UPDATE_ACTION`, including its maximal-capture hypothesis. [updates.py:133](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/claims/updates.py:133) · [newton_schulz.py:75](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/newton_schulz.py:75)
+
+**Proved.** For a single application let \(J\) be the downstream Jacobian from \(Ah\) to \(x\). Then \(b=\dot x=J\dot A h\) and \(\dot s_T=R_T Df(z)Wb\), with \(R_T\) the row restriction. Multiple applications contribute a sum over uses and positions. Along one chain, \(J\) is the product of the primitive Jacobians. Along a DAG, sum the path products, including residual factors. Products of certified operator norms give upper bounds, and the action on the actual direction gives the exact gain. Depth alone gives neither attenuation nor a lower bound. For example, the differential of \(y\mapsto \sqrt n\,y/\|y\|\) is \((\sqrt n/\|y\|)P_{y^\perp}\). It kills a radial change and passes a tangent feedback direction with full gain at \(\|y\|=\sqrt n\). Arbitrarily many isometric layers can pass that direction too.
+
+**Proved.** The following finite-width Gaussian read distinguishes a CLT contribution from transpose reuse. Suppose \(W_{ij}\) are iid \(N(0,\sigma^2)\), \(x\ne0\) is independent of \(W\), and the observations of \(W\) available to the step are \(z=Wx\) and \(W^\top g\). Here \(g\ne0\) may be chosen from \(z\) and independent external randomness, including values and the selected set. Suppose \(b\) is measurable from those observations and external randomness. With \(P=P_{x^\perp}\) and \(v=PW^\top g\), conditional on these data,
+\[
+R_T W b
+ = z_T\frac{\langle x,b\rangle}{\|x\|^2}
+   +g_T\frac{\langle v,b\rangle}{\|g\|^2}
+   +\xi_T,\qquad
+\operatorname{Cov}(\xi_T)=
+ \sigma^2\|Pb\|^2\left(I_k-\frac{g_Tg_T^\top}{\|g\|^2}\right).
+\tag{1}
+\]
+Here \(\xi_T\) is conditionally centered Gaussian. To prove it, first project the columns of the Gaussian matrix onto \(\operatorname{span}(x)\) and \(x^\perp\). The first projection is fixed by \(z\). Conditional on \(z,g\), project the remaining Gaussian matrix on the left onto \(\operatorname{span}(g)\) and \(g^\perp\). The former projection is \(gv^\top/\|g\|^2\). The latter is independent of \(v\) and has the law of \(P_{g^\perp}HP\) for a fresh iid Gaussian matrix \(H\). Apply both projections to \(b\). For an entrywise score function, multiply the mean by \(\operatorname{diag}(f'(z_T))\) and the covariance on both sides by that diagonal. This proves the law even when \(T\) is chosen from the observed logits.
+
+**Proved.** With only the forward observation and a tangent \(b\) that uses no further information about \(W\), the selected logit changes are conditionally iid \(N(0,\sigma^2\|b\|^2)\). With transpose reuse, the second term of (1) can dominate. For
+\[
+b=-a_x\sqrt n\,v/\|v\|,\qquad \sigma^2=1/n,\qquad \operatorname{supp}g\subseteq T,
+\]
+its selected RMS is exactly \(a_x\chi_{n-1}/\sqrt{k}\) in law, whereas the residual RMS is at most \(a_x\) in conditional mean square. The corresponding dense RMS of the mean term is \(a_x\chi_{n-1}/\sqrt N\). This follows from \(\|v\|/\|g\|\sim \sigma\chi_{n-1}\). The direction \(v\) is isotropic **in the tangent space conditional on \(x,z,g\)**, and its reuse still produces the aligned term. `RANDOM_BACKWARD_INDEPENDENCE` concerns the earlier backward product. Even a backward product with CLT energy can produce the second term when the update is read forward by the same matrix. The applicable TP fact is the Gaussian residual plus \(Z\)-dot regression onto earlier transpose inputs. The finite-width proof above supplies the hypotheses directly for this example. A general polar or NS update with growing top-\(k\) selection needs its own justification before applying the TP master theorem. [assumptions.py:681](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/assumptions.py:681) · [gaussian.py:4](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/tp/gaussian.py:4) · [Programs.lean:195](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/Programs.lean:195) · [Tensor Programs IV, Appendix G](https://proceedings.mlr.press/v139/yang21c/yang21c-supp.pdf)
+
+**Proved.** For any selected score change \(u=\dot s_T\), let \(Q=\mathbf1\mathbf1^\top/k\). Its literal common part is \(Qu\), and its contrast is \((I-Q)u\). If they have conditional mean \(\mu\) and covariance \(\Sigma\) for \(u\), their energies are \(\|Q\mu\|^2+\operatorname{tr}(Q\Sigma)\) and \(\|(I-Q)\mu\|^2+\operatorname{tr}((I-Q)\Sigma)\). These follow by expanding the square and taking the conditional expectation. Neither is the split used by `ROUTE_WEIGHTS_SPLIT`. That claim projects the **products of weight changes and values** along and across the output gradient. In (1), \(g_T\) can be a contrast with zero selected mean while those products add with the same sign. At the training reading the same projection identities hold with the actual trained \(W\) and downstream Jacobians. Rank, input capture, and depth can all be held fixed while the overlap with router feedback, or the action of a trained \(W\) on \(b\), changes. They therefore do not identify a two-sided score law at either reading. [routing.py:126](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/claims/routing.py:126)
+
+## 2. The counterexample and the sharp replacement
+
+**Proved.** Take \(n=4N\), \(k=\lfloor\sqrt N\rfloor\), a frozen \(W_{ij}\sim N(0,1/n)\), independent scalar member values \(v_e\in\{-1,1\}\) of equal probability, and \(x=\sqrt n\,Ah/\|Ah\|\), with \(Ah=\sqrt n\,e_1\) initially and \(\|h\|=1\). Use ordinary top-\(k\), normalized weights from \(f(z)=2+\arctan z\), and take the routed scalar \(Y\) as the loss. On the current selection,
+\[
+g_e=\frac{f'(z_e)(v_e-Y)}{S}\mathbf1_{e\in T},
+\qquad S=\sum_{e\in T}f(z_e).
+\]
+The gradient with respect to \(A\) is \(q h^\top\) for \(q=P_{x^\perp}W^\top g\). Add a separate linear loss on \(Ah_2\) with gradient \(\gamma e_1 h_2^\top\), where \(h_2\perp h\) is unit and \(\gamma>0\). This makes the gradient rank two and leaves its polar action on \(h\) equal to \(q/\|q\|\). The step sized to give tangent RMS \(a_x\) has
+\[
+|\dot Y|=a_x\sqrt n\,\|q\|.
+\]
+With probability tending to one, both signs occupy a constant fraction of \(T\), \(\max_e |z_e|=O(\sqrt{\log N})\), and \(\|q\|\asymp\|g\|\). The signs give \(\sum_{e\in T}(v_e-Y)^2\gtrsim k\) for every \(Y\), and \(S\asymp k\) and \(f'(z_e)\gtrsim1/\log N\). Thus \(|\dot Y|\gtrsim a_x\sqrt{n/k}/\log N\). In contrast, even a **valid operator-norm** upper bound on dense score RMS is \(a_x\sqrt{n/N}\,\|W\|_{\rm op}=O(a_x)\) with high probability. The existing aligned reading applied to that dense bound gives \(O(a_x)\), since the value contrasts are bounded and \(S\asymp k\). The factor missed grows at least as \(\sqrt{N/k}/\log N\). The norm, frozen router, nonzero depth, and exclusively linear read of \(x\) into the logits all hold in this example. The same construction works for fixed-step NS with a positive lower band for the first singular gain, for example by choosing \(\gamma\) of the same order as \(\|g\|\) on the high-probability event. [route.py:314](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/primitives/route.py:314) · [RectOpNorm.lean:167](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/Composition3/RectOpNorm.lean:167)
+
+**Proved.** Here is the finite-step replacement. Hold \(T\) and the old values fixed. Let \(V_T\) have columns \(v_e\in\mathbb R^D\), \(w=s_T/S\), \(C_w=I-w\mathbf1^\top\), and \(c\) be the route scale. If the post-step denominator \(S'\) is positive,
+\[
+\Delta Y_{\rm weights}=\frac{c}{S'}V_T C_w\Delta s_T.
+\tag{2}
+\]
+For a raw route take \(C_w=I\) and \(S'=1\). The identity follows by taking the difference of the two weighted sums over the common denominator and using \(V_Tw\) as the old mean. Writing \(\delta_T=\|\Delta s_T\|/\sqrt k\), (2) gives
+\[
+\begin{aligned}
+\mathrm{rms}(\Delta Y_{\rm weights})
+ &\le \frac{|c|\sqrt k\,\delta_T}{S'\sqrt D}\|V_TC_w\|_{\rm op}\\
+ &\le \frac{|c|k\delta_T}{S'}\left(\frac1k\sum_{e\in T}\mathrm{rms}(v_e-V_Tw)^2\right)^{1/2}.
+\end{aligned}
+\tag{3}
+\]
+For raw weights use \(v_e\) in the second line. The first line is sharp given only the selected norm and the realized contrast matrix. Use a top right singular vector for equality. At first order a sharper bound can use the norm of the **composed** map \(V_T C_w R_T Df(z)WJ\), restricted to the reachable upstream changes. This handles radial nulls, score saturation and cancellations across paths. [routing.py:103](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/claims/routing.py:103) · [route.py:263](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/primitives/route.py:263)
+
+**Proved.** A sufficient condition for the existing training exponents is a certified \(\delta_T=O(\delta_{\rm engine})\), a post-step denominator floor at the recorded normalizer scale, and the recorded value-contrast RMS bound. One way to certify selection is \(k/N\ge c_0>0\) on the scaling rays of interest and a sound dense score bound. In general,
+\[
+\delta_T\le\sqrt{N/k}\,\mathrm{rms}_N(\Delta s),
+\]
+with equality for changes supported on \(T\). The factor is necessary without further restrictions. Other sufficient conditions are a certified restricted operator bound on the score map, or the independent tangent read in (1) with bounded score derivative. The latter gives a second-moment bound and, for Gaussian logits, explicit concentration. A disjoint auxiliary loss with fresh independent router weights and a tangent change is one way to establish that hypothesis. A freeze flag or a forward-graph norm alone does not establish it.
+
+**Proved.** For the existing init exponents, additionally suppose the old selected value matrix, conditional on the selection and shared inputs, has independent centered Gaussian entries of scale \(\sigma_v\), or is certified to satisfy the same operator bound. Bounded column scales are allowed by factoring out a diagonal. The Gaussian operator event gives \(\|V_T\|_{\rm op}\le 8\sigma_v\sqrt{D+k}\). Spread weights give \(\|C_w\|_{\rm op}\le1+\sqrt{k}\|w\|_2=O(1)\). On that event, (3) gives
+\[
+\mathrm{rms}(\Delta Y_{\rm weights})
+ \lesssim \frac{|c|\sigma_v\delta_T}{S'}\sqrt{k+k^2/D}.
+\tag{4}
+\]
+The operator event is uniform in the perturbation. In particular, \(\Delta s_T\) may have been computed using the same values through the backward pass. The event can be derived for an untied Gaussian value map with a selection independent of its init draw, conditional on the inputs. The engine’s `member_values` flag by itself gives weaker information. Formula (4) verifies the **upper reading** of `ROUTE_WEIGHTS_SPLIT` for this class without borrowing `ROUTER_OWN_DESCENT` or assuming its two moment terms. For example, with independent tangent score noise and independent Gaussian values, the raw held output has exact per-coordinate mean square \(\sigma_v^2 \mathbb E\|\Delta s_T\|^2\) at \(c=1\). This gives the \(k\) term and can be smaller than the existing reading by a growing factor when \(k/D\to\infty\). For normalized raw scores, a radial update that rescales all scores gives zero weight change even with nonzero selected score RMS. These examples refute unconditional attainment. [route.py:329](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/primitives/route.py:329) · [route.py:778](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/primitives/route.py:778) · [assumptions.py:1383](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/assumptions.py:1383)
+
+## 3. Composition with the router’s own update
+
+**Proved.** For simultaneous finite changes \(b=\Delta x\), \(E=\Delta W\), the exact logit increment is
+\[
+\Delta z=Wb+Ex+Eb.
+\]
+At fixed shape with \(b,E=O(t)\), the last term is \(O(t^2)\). This ordering need not hold along scaling rays at maximal-update rates. For example, let \(x,b\) be orthogonal with the same norm and let one row of \(E\) be proportional to \((x+b)^\top\). That row gives equal increments from \(Ex\) and \(Eb\). For entrywise \(f\), the finite-step score change is the logit increment multiplied by the diagonal of secant slopes between the old and joint new logits. Apply (2) with the joint \(S'\). Thus P169’s floor and source control the own term \(Ex\) under its declared law. The upstream contribution requires a selected-action bound for \(Wb\), and a maximal-update bound must include a restricted-action bound for \(Eb\) or certify it negligible. Equivalently, bound \((W+E)b\) as one term. A triangle bound composes the certified terms without independence. An exact RMS composition needs their cross moments under the same law. If the values also change, retain the weights–values product, and if the selection changes, retain the flip contribution and its margin hypotheses. [P169.md:107](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/results/pro_answers/verify/P169.md:107) · [P169.md:138](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/results/pro_answers/verify/P169.md:138) · [linear.py:117](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/primitives/linear.py:117) · [route.py:340](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/primitives/route.py:340)
+
+## 4. Engine rule and release prediction
+
+**Proved about the current code.** `rules.propagation_gain` already distinguishes a CLT read from an operator read of the built input change. `provenance.built_parts` estimates how much change was built through a reader’s backward pass. Neither supplies a bound for concentration of the resulting dense change onto \(T\). The route currently passes `Change(0)` into `DWEIGHT` and counts the selected members in `WEIGHTS`. Consequently a sound bound for the dense action, even with full built share, does not in general validate that substitution. `ROUTER_MAXIMALITY` remains a convention about sizing a parameter’s own output. The routed bound alone does not prove that the convention is attained. [rules.py:426](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/rules.py:426) · [provenance.py:1570](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/provenance.py:1570) · [route.py:320](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/primitives/route.py:320) · [assumptions.py:1417](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/assumptions.py:1417)
+
+**Proved conditional rule.** Introduce `UPSTREAM_ROUTE_WEIGHTS_BOUND` for (2)–(4), with a `Stated` premise when selected-action, value-operator, or denominator bounds come from a declared law. The engine should read the following inputs and report the corresponding result.
+
+1. At `_trained_uses`, retain the use identities and executed step structures until after classification. Walk the score path to identify the direct score matrix and each contributing input path. A tied use can contribute in both places. Group by parameter name only after checking every use. Keep the existing fraction-step and values-side checks.
+2. At `_unsplit`, discharge an upstream obligation only from a verified zero action, a proof that the existing reading dominates (3) or (4) on every requested ray, or an explicit replacement bound consumed by `WEIGHTS`. That bound reads the rank and capture bound, primitive path gains, selected versus dense action or their ratio, the score map, the denominator and value bounds, and the mixed action where applicable. Derive probabilities or constants from the declared law or use deterministic bounds. Missing selected concentration, uncontrolled denominator or grown action, or uncovered paths retain the refusal to claim derived coefficients. A safe envelope can still be reported as an upper bound. A P169 declaration applies to the direct own term under its own hypotheses. If a previously routed block contributes to \(x\), its change must reach the downstream certificate through that block’s actual value, weight and flip readings.
+3. At `WEIGHTS`, use the certified selected scale and the appropriate value bound. A worst-case \(\sqrt{N/k}\) correction is valid with a sound dense bound and the other premises, and may change a binding coefficient if the solver consumes it. At `Route.decided` and `Route.issues`, use the same per-use result. Record proved upper-only replacements as `Decision.BOUNDED`, law premises in `Derivation.stated`, and missing obligations as `FAILED` with the corresponding issue. An upper bound earns an attained or maximal reading only with a lower bound. Existing fixed-count and unread-score shortcuts keep their separate scope. [route.py:149](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/primitives/route.py:149) · [route.py:205](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/primitives/route.py:205) · [route.py:413](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/primitives/route.py:413) · [route.py:444](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/primitives/route.py:444) · [route.py:516](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/primitives/route.py:516) · [assumptions.py:299](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tensor_engine/assumptions.py:299)
+
+**Proved by inspection of the saved rendering.** The cited V4.1 line in this checkout has **14 + 33 = 47 route–parameter entries**, with 33 distinct names. The upstream obligations number \(13+32=45\) after excluding each route’s immediate router from its own route’s list. The encoder router is an upstream use for `route_1` and still has its own obligation at `route`. The cited line also contains separate score degeneracies and four mHC `RowBlocks` refusals. [P156-engine-9ca8e43e5.txt:176](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:176)
+
+**Heuristic release prediction, with no new law or bound declarations.** The rule above clears **zero** entries in that V4.1 rendering and changes **zero** coefficient values. The graph contains the forward paths and norm layers, but supplies no selected-action certificate on the growing-count rays. The same argument provides no blanket exemption for Kimi K3. In the three plain Muon sections of `moe.txt`, both `embed` and `W_router` stay listed, and the numeric rows stay as recorded. A diagnostic can name the missing selected-action certificate for `embed` and the missing own-action law for `W_router`. If a certificate merely proves the existing reading, clearing its issue requires no numeric change. A substituted bound must be evaluated in the solver before predicting numeric rows. [P157-kimi_k3-engine.txt:251](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/results/pro_answers/P157-kimi_k3-engine.txt:251) · [moe.txt:484](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tests/golden/derivation/moe.txt:484) · [moe.txt:1468](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tests/golden/derivation/moe.txt:1468) · [moe.txt:2444](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tests/golden/derivation/moe.txt:2444)
+
+## 5. Executed conformance probe
+
+**Numerical.** I ran a standalone CPU probe with a one-query, two-token attention output projection, an RMS norm, a frozen Gaussian router, and the shipped `torch_ops.route`, `polar`, and NS5. The attention query and keys are zero, so attention averages its two value tokens to \(h=e_1\). Both arms use rank-two updates with the second singular direction invisible at the routed position. The route uses raw scores, held top-\(k\), Rademacher scalar values, and scale \(1/k\). I evaluated a single perturbation of size \(10^{-4}\), using 96 draws across three seeds per shape. I ran no test suite, engine derivation, or optimizer training loop. The comparison is against the proved action law.
+
+**Proved for the probe law.** In the auxiliary-loss arm the tangent direction is \(e_2\), independent of \(W\). The polar RMS per unit step is \(1/\sqrt{k}\). In the route-loss arm the tangent direction is the normalized \(PW^\top g\). Here \(\|g\|=1/\sqrt{k}\) exactly, so the polar RMS is \(\sqrt{(n-1)/k}\). For NS5 the auxiliary arm multiplies by \(p_5(1/\sqrt2)\). In the coupled arm, with \(Z\sim\chi^2_{n-1}\), the squared prediction is \(\mathbb E[Zp_5(\sqrt{Z/(n+Z)})^2]/k\), because the auxiliary singular value is \(1/\sqrt{k}\). I evaluated that integral by quadrature over the declared law. The raw aligned ceiling fed the realized dense score RMS is exactly that RMS, since all \(|v_e|=1\) and the route scale is \(1/k\).
+
+**Numerical.** Polar results with \(n=4N\). The last column is the coupled output RMS divided by the realized dense-score ceiling.
+
+| \(N\) | \(k\) | Auxiliary measured / predicted | Route-coupled measured / predicted | Ceiling ratio |
+|---:|---:|---:|---:|---:|
+| 32 | 4 | 0.501 / 0.500 | 5.590 / 5.635 | 2.53 |
+| 128 | 4 | 0.468 / 0.500 | 11.323 / 11.303 | 5.07 |
+| 256 | 4 | 0.468 / 0.500 | 15.997 / 15.992 | 7.15 |
+| 128 | 2 | 0.717 / 0.707 | 16.104 / 15.984 | 7.18 |
+| 128 | 8 | 0.360 / 0.354 | 8.008 / 7.992 | 3.58 |
+| 128 | 32 | 0.175 / 0.177 | 4.006 / 3.996 | 1.79 |
+
+**Numerical.** At \((N,k)=(256,4)\), NS5 gives \(0.519/0.554\) in the auxiliary arm and \(17.705/17.706\) in the coupled arm, with ceiling ratio \(7.15\) in the latter. The largest absolute discrepancy between the finite difference and the corresponding autograd pairing across the rank-two probe was about \(2\times10^{-4}\). The coupled arm is the negative control for dropping a refusal on the strength of depth, a norm, or a frozen router.
+
+**Heuristic integration gate.** Add the paired fixture beside the router-only counterexamples. Run it through `derive_for` and `EngineOptimizer.step` in the authorized conformance run, with decay off and exact rank two. Isolate the score contribution by replaying the old values on the old selection. Compare the output with the bound the derivation actually emits on each \(N,k\) ray. Require the auxiliary arm to pass under the independent-read certificate, the coupled arm with no certificate to retain `NotDerived`, and the coupled arm with the explicit selected-action law to receive its larger reading. Applying the auxiliary certificate to the coupled arm must fail the detector. The standalone probe above verifies the numerical discriminator, while solver and optimizer integration remain unverified. [test_routing.py:2971](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tests/test_routing.py:2971) · [test_routing.py:3120](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/tests/test_routing.py:3120)
+
+## 6. Lean target
+
+**Proved statement, Lean proof uncompiled.** Use `Fin k` for an enumeration of the held set and `Fin D` for output coordinates. For positive \(k,D,S,S'\), let \(Y,Y'\) be the normalized held sums with the same \(V\), and \(C_{de}=v_{ed}-\sum_i s_i v_{id}/S\). The deterministic theorem should take hypotheses
+\[
+\sum_e(s'_e-s_e)^2\le k A^2,\qquad
+\forall u:\mathrm{Fin}\ k\to\mathbb R,\quad
+\sum_d\Big(\sum_e C_{de}u_e\Big)^2\le B^2\sum_e u_e^2.
+\]
+It concludes
+\[
+S'^2\sum_d(cY'_d-cY_d)^2\le c^2 B^2 k A^2.
+\]
+Here \(Y,Y'\) exclude the route multiplier. The raw variant uses \(C_{de}=v_{ed}\) and multiplier \(S'=1\) on the left. The supporting proof steps are:
+
+- **Proved.** Use `Ops.route_apply`, `Ops.routeSel_card` and a finite-set reindexing for the executed route. Apply `route_weight_change_identity_holds` coordinatewise, clear \(S'\) with `field_simp`, and move the common squares through the sum using `Finset.mul_sum`. Specialize the operator hypothesis to \(u=s'-s\) and use `mul_le_mul_of_nonneg_left`. For the training specialization derive \(B^2=\sum_{d,e}C_{de}^2\) with `Finset.sum_mul_sq_le_sq_mul_sq` and interchange sums with `Finset.sum_comm`. The dense-to-selected bound is a subsum inequality for nonnegative squares. [OpsReal/Route.lean:33](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/OpsReal/Route.lean:33) · [Proofs/Routing.lean:211](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/Routing.lean:211)
+- **Proved.** For the init specialization use `Comp3.gaussian_rect_opNorm` and the centering-map bound from Cauchy–Schwarz. Substitute \(B^2\le C_0\sigma_v^2(D+k)\) to obtain the squared exponent envelope \(k+k^2/D\). Reuse `route_weights_split_scaling_holds` for that algebra. The first conjunct of `route_weights_split_identity_holds` supplies the exact output-gradient projection if the engine reports it. Its Gaussian descent moments have their own hypotheses and are unnecessary for this operator bound. [RectOpNorm.lean:167](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/Composition3/RectOpNorm.lean:167) · [Proofs/Routing.lean:567](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/Routing.lean:567) · [Rules/Gen.lean:443](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Rules/Gen.lean:443)
+- **Proved.** Upstream, use the partial-isometry conjunct of `flat_update_action_identity_holds` for polar capture, and `nsIter_gram` with `sq_sum_eq_gram` for the NS weights. `linear_init_forward_pairwise` is available for the independent second-moment case. `propagation_split_identity_holds` supplies the existing dense bound under its built-share and residual hypotheses. A **new** selected-action premise, or a proof such as (1), is required at the link from that dense bound to the route rule. The held-versus-reselected decomposition already has `route_change_split_identity_holds`. [Updates.lean:220](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/Updates.lean:220) · [NewtonSchulz.lean:145](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean:145) · [Linear.lean:36](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/Linear.lean:36) · [TrainedRules.lean:26](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/TrainedRules.lean:26) · [RouteFlips.lean:10](/D:/MyStuff/Programming/Python/AI/projects/Tensor%20Engine/formal/TensorEngine/Proofs/RouteFlips.lean:10)

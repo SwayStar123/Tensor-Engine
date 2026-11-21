@@ -1,0 +1,231 @@
+GPT-6.2 Astra · `gpt-6.2-astra`
+
+**Proved.** Three results change what the engine can say. First, the ordinary attention blocks in the saved Llama, GDN and KDA configurations have score range at most **16**, on every declared width and depth ray, at every training step, in real arithmetic. Second, an added positive ε gives an exact two-sided backward-moment rule even for a cotangent correlated with the normalised row. At fixed ε and bounded cotangent-weighted row energy, even a wholly radial cotangent can retain the width exponent. Third, the old `integrable normalised read` premise can leave **all four saved GDN/KDA sections** when the engine reads their fixed-ε delta output norms. The finite-particle accuracy premise selected in P151 takes its place where applicable.
+
+**Proved.** None of the three shipped base checks implies its full beyond-sample statement. There is also a defect in the base spread check itself. Under an exact null allowed by its statement, the shipped code rejects with probability **26/32** at nominal level 0.05.
+
+## 1. Verdict and release accounting
+
+**Numerical — direct count.** I parsed the four requested renderings and the `stated=` lists in the derivation goldens. In the table, “reads” uses P201’s convention of seven fields per parameter row in those renderings. “Removal” means a whole derivation can drop the original name under the rule specified below. A theorem about one occurrence earns no such credit while another occurrence still needs the name.
+
+| Name | Verdict | Saved release sections / reads | Golden sections | Whole-name removal supported here |
+|---|---|---:|---:|---|
+| `bounded radial share` | **Proved — CHECKABLE** at sampled init | 8 / 3,052 | 130 | On a fully checked build, for the sampled scope only |
+| `bounded radial share beyond the sample` | **Proved — STAYS STATED** in general. PROVABLE under the projection certificates below | 8 / 3,052 | 130 | 0 unconditional |
+| `norm eps dominance` | **Proved — CHECKABLE** at sampled init | 8 / 3,052 | 130 | On a fully checked build, for the sampled scope only |
+| `norm eps dominance beyond the sample` | **Proved — STAYS STATED** as an all-row claim. DERIVABLE for certified row floors. Dispensable for some regularised moment reads | 8 / 3,052 | 130 | 0 unconditional |
+| `spread attention` | **Proved — CHECKABLE** as a base statistical diagnostic. Its advertised general null needs the correction in §2 | 8 / 3,052 | 100 | Only with scoped check evidence |
+| `spread attention beyond the sample` | **Proved — STAYS STATED** as a conjunction. Its score-range part is DERIVABLE on the six Llama-family sections | 8 / 3,052 | 100 | 0 for the full conjunction |
+| `head-averaged scores` | **Proved — PROVABLE** for the fixed-step Adam and Muon classes in §5. STAYS STATED for unrestricted retained axes and training graphs | 6 / 1,890 | 80 | 0 whole sections established by the saved evidence |
+| `integrable normalised read` | **Proved — DERIVABLE consumer selection, PROVABLE regularised integrability** under P151’s mark hypotheses. The literal undamped inverse moment can be false | 4 / 1,722 | 0 | **4 release, 0 golden** under the fixed-floor rule |
+
+**Numerical.** The two sections per model contain 12 Llama, 60 GDN, 63 KDA and 83 V4.1 parameter rows *each*. The first six names occur in both optimizer sections of every model. Head averaging excludes V4.1. The delta-read name occurs only in GDN and KDA. These are different artifacts and denominators from PR #368’s 273/420/441/565 field statuses. Removing the delta-read name therefore removes 1,722 name-to-field charges under P201’s convention and promotes **zero** fields by itself.
+
+**Proved — code accounting.** `primitives/base.py:490` and `assumptions.py:289` place a remainder beside the sampled statement. `tools/assumption_reach.py:104` can report a confirmed run as checked. On `origin/cl-verify-status`, `tensor_engine/verification.py:44,51,64` still charges the union of premises to the fields. The saved `stated` lists contain no per-site validation margins or complete trajectory certificates. Consequently the number of sampled names one can mark checked *from those lists* is zero. Counting all 130 or 100 as passes would manufacture evidence. The implementation change is to carry check evidence keyed by module/build, data, loss, sites, phase and seeds into the status view, and to keep the remainder independently charged. `Decided(DERIVED)` at `assumptions.py:299–312` is appropriate for a structural proof. An empirical pass belongs in checked status. [P153 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P153.md:21>)
+
+## 2. What a base pass establishes
+
+**Proved — exact shipped tests.**
+
+| Check | Quantity and null | Refutation and refusal |
+|---|---|---|
+| `norm_eps_dominance`, `validate.py:2008–2069` | Per seed and site, minimum executed \(m/\epsilon\) over rows above the rounding floor. The claim requires at least one. RMS uses a mean, L2 a sum, LayerNorm a centred mean, and a clamp compares with \(\epsilon^2\) | A positive row below threshold refutes. Zero/floor rows make coverage partial or unmeasured. Undeclared data are unmeasured. A nonfinite moment raises. With ε zero the ratio of a read row is infinite |
+| `bounded_radial_share`, `validate.py:2276–2323` | Minimum **norm fraction** \(\|P_{x^\perp}u\|/\|u\|\), divided by \((2n+6)\operatorname{eps}_{\rm dtype}/2\). Here \(u\) includes the executed gain. The base criterion is margin at least one | A magnitude-only consumer refutes. A zero cotangent contributes no ratio. No readable gradient gives unmeasured. For \(x=0\), a nonzero \(u\) has fraction one. The code computes the square root of the energy fraction at `primitives/norm.py:415–430` |
+| `spread_attention`, `validate.py:2431–2532` | Per seed, \(R\) is the mean over eligible rows of unbiased within-visible-key score variance divided by predicted layer RMS squared. The stated null is \(\mathbb E R\le1\), with finite visible scores. The current margin is \(\exp(-b/2)\) for a one-sided Student lower bound \(b\) on the positive log ratios | A nonfinite visible score refutes. A missing prediction, unsupported site, undeclared data or no eligible row can give unmeasured. Distinct normalisers share the error budget. Constant scores on every seed return infinite margin |
+
+**Proved — a fourfold-width counterexample for all three checks.** Put \(n_0=32,\ r=n/n_0\). For the ε site use ε = 1 and a row whose first 32 entries are \(\sqrt2\) and whose other entries are zero. Then \(m=2/r\). For a separate radial site take \(x=\mathbf1\), \(z_j=(-1)^j\), and use a linear loss on the normalised output with cotangent \(u=x+(4/r-1)_+z\). For attention take eight visible keys, scores \((4\log r,0,\ldots,0)\), replicated rows, and reference RMS one. These are explicit input/loss families. The radial failure persists for every \(r\ge4\), and the attention weight ratio grows as \(r^4\). The claimed implication already fails at init, before optimizer choice matters.
+
+**Numerical — executed negative controls.** I passed those rows through the shipped `_smallest_ratio`, `_radial_margin`, `_row_variances` and `_log_mean_margin`, using the actual RMSNorm and softmax primitive implementations. The radial check used float32 and the score calculation float64.
+
+| Width | Moment / ε | Radial margin in rounding floors | Variance ratio | Shipped spread margin |
+|---:|---:|---:|---:|---:|
+| 32 | 2.0000000000000004 | 227,375.21 | 0 | \(+\infty\) |
+| 128 | 0.5000000000000001 | 0 | 3.84362411 | 0.51006972 |
+
+**Proved — the spread null needs repair.** Let the independent seed ratios be \(R=0\) or \(2\) with equal probability. This is realisable by choosing between a constant-score row and a fixed contrast row of the required variance. It satisfies \(\mathbb E R=1\). Whenever at least two of five ratios are positive, the implementation drops the zeros and sees a constant positive log ratio \(\log 2\). It rejects. Thus the null rejection probability is \(1-(1+5)/32=26/32\). Even without zeros, a Student bound needs a sampling-law justification. Jensen’s inequality alone gives no finite-sample level. The existing calibration at `tests/test_spread_attention_check.py:80` covers particular score laws.
+
+**Proved — a replacement with the advertised level.** For a nonnegative ratio and independent seeds under the mean null, use \(E=\prod_{i=1}^m R_i\). More generally use \(\prod_i(1-\lambda_i+\lambda_iR_i)\) for predeclared or predictable \(0\le\lambda_i\le1\) under the conditional mean null. Iterated expectation gives \(\mathbb E E\le1\). Reject if \(E\ge1/\alpha_{\rm site}\), with the existing split over sites. This admits zeros and needs no fitted constant. Use a distinct explicit rejection flag or make the boundary convention agree with `CheckReading.refuted` at `validate.py:1601`. A pass means the null survived this test. A separately established deterministic score range still has its own certificate.
+
+**Numerical.** Exhausting the 32 five-seed outcomes through the shipped log-margin function gave **26 refuted, five unmeasured, one passed**. The product rule with \(\lambda=1,\alpha=0.05\) rejected one of 32 under this null and rejected the negative control \(R_i=2\) on every seed. Existing module-level control constructions are at `tests/test_gradient_checks.py:172–183`, `tests/test_norm_eps_dominance.py:75–94` and `tests/test_spread_attention_check.py:112–122`. The recorded Gemma 3 module refutations have moment/ε margins 0.76 and 0.004 at two named sites. [Findings log](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:1510>)
+
+### The strongest extrapolation available from one or two widths
+
+**Proved.** Fix the scope: sizes, rows, steps, data support, and whether the conclusion is pathwise, high probability or in expectation. Express the desired property as a lower bound on \(g\), for example \(m/\epsilon\), a surviving norm fraction, or \(\exp(-\operatorname{osc}s)\). For an admissible family class \(\mathcal F\) and observations \(O\), the sharp guaranteed lower endpoint at \(x\) is
+\[
+L_O(x)=\inf\{g_F(x): F\in\mathcal F,\ F\text{ agrees with }O\}.
+\]
+This follows directly from the definition of a guarantee. Without a restriction linking the observed and target points, an unseen row, width or step can be changed while preserving *both* observations. Even equality in law across widths gives no pathwise implication for fresh draws. IID fixed-dimensional heads with positive sub-ε probability \(p\) give a particularly simple obstruction: all \(H\) rows pass with probability \((1-p)^H\).
+
+**Proved — two implementable transport rules.**
+
+1. If the graph gives a **known modulus** \(|g(x)-g(y)|\le\omega(d(x,y))\), valid on a common coupling and over the claimed rows and phases, certified lower endpoints \(l_i\) give \(g(x)\ge\max_i(l_i-\omega(d(x,x_i)))\). For a Lipschitz constant and compatible exact anchors this lower extension is sharp. Compactified coordinates such as \(1/r\) are useful only when the derivative bound is proved in those coordinates. Two endpoints supply no derivative bound. A worst-row certificate or a coupling covering every target row is required to use a sampled minimum.
+2. If \(g>0\) and \(\log g\) is **proved convex in \(\log r\)**, two certified values give, for \(r\ge r_2>r_1\),
+\[
+g(r)\ \ge\ g(r_2)(r/r_2)^{\log(g(r_2)/g(r_1))/\log(r_2/r_1)}.
+\]
+This is the ordered-secant inequality. With intervals use the lower endpoint at \(r_2\) and upper endpoint at \(r_1\) for the slope. A nonnegative slope certifies the entire outward tail. The interval between anchors needs separate coverage. A sum of positive monomials from orthogonal energy channels supplies this convexity, since the second log derivative is the variance of the channel exponents. Signed cross terms can destroy it. This gives a theory-only use of two builds without fitting an exponent. P168’s attained-channel lower bound is another admissible certificate when its coefficients and signs are derived. [P168 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P168.md:59>)
+
+**Proved — quantifiers matter.** Exact repetitions or isometries preserving the *complete* row, gain, loss cotangent, mask and update yield transport by equality. A single-axis monotonicity proof only covers joint rays if it holds with the other coordinates arbitrary. A confidence \(1-\delta\) separately at every width does not give a simultaneous event of that confidence over infinitely many builds. For countably many builds one can allocate summable failure budgets, or prove a common event directly. The rule should report the scope and the budget it actually proves.
+
+## 3. Two-sided regularised normaliser moments
+
+**Proved — exact conditioned-row theorem.** Use a fixed row of \(n>0\) real entries. Let \(C=I\) for RMS and \(C=I-\mathbf1\mathbf1^\top/n\) for LayerNorm. Put \(y=Cx\), \(u=\gamma\odot dy\), \(m=\|y\|^2/n\), \(D=m+\epsilon>0\), \(b=\epsilon/D\). Let \(P\) project onto \(y\), taking \(P=0\) at \(y=0\). Define the two **marked energies**
+\[
+T=\|(C-P)u\|^2/n,\qquad A=\|Pu\|^2/n,\qquad U=T+A.
+\]
+Then for every joint law of \(x,\gamma,dy\), and conditionally on any history \(\mathcal H\) for which the displayed moments exist,
+\[
+\boxed{\quad
+Z=\operatorname{ms}(dx)=\frac{T}{D}+\frac{\epsilon^2 A}{D^3},\qquad
+\mathbb E[Z\mid\mathcal H]
+=\mathbb E[T/D+\epsilon^2 A/D^3\mid\mathcal H].\quad} \tag{1}
+\]
+For additive-ε L2 use \(m=\|x\|^2\) in \(D,b\) and retain the same per-entry energy convention. For \(x/\max(\|x\|,\delta)\), use the linear derivative below the clamp and the tangential derivative above it. A tie requires the executed derivative convention or a proof the tie has zero mass.
+
+**Proved — proof and computation.** On the centred subspace the adjoint is \(D^{-1/2}[(C-P)+bP]\). Its summands have orthogonal images. Squaring and taking a conditional expectation proves (1), including zero rows at positive ε. For a conditioned second-moment matrix \(M_x=\mathbb E[uu^\top\mid x,\mathcal H]\), the engine can obtain the two marks from \(\operatorname{tr}((C-P)M_x)/n\) and \(\operatorname{tr}(PM_x)/n\). This uses the **uncentred second moment**, so a nonzero conditional mean is included. Quadrature is over the declared joint law. Replacing it by a product of marginal expectations can give a different exponent.
+
+**Proved — explicit lower and upper statistics.** Write expectations below conditionally on \(\mathcal H\). For a mark \(B\) of positive mean set \(m_B=\mathbb E[mB]/\mathbb E B\). Terms of zero mean are omitted. Jensen with probability density \(B/\mathbb E B\), first for \(D^{-1}\) and then for \(D^{-3}\), gives
+\[
+\boxed{
+\frac{\mathbb E T}{m_T+\epsilon}
++\frac{\epsilon^2\mathbb E A}{(m_A+\epsilon)^3}
+\ \le\ \mathbb E Z\
+\le\ \mathbb E[U/D].
+} \tag{2}
+\]
+The lower endpoints are attained when the statistic is constant on the respective marked support. The upper endpoint is attained by a tangential cotangent. In particular,
+\[
+\frac{\epsilon^2\mathbb E U}{(m_U+\epsilon)^3}
+\ \le\ \mathbb E Z\ \le\ \frac{\mathbb E U}{\epsilon}\qquad(\epsilon>0).
+\tag{3}
+\]
+Thus at a fixed positive floor and uniformly bounded \(m_U\), the backward mean square is comparable to \(\mathbb E U\), even at radial share one. For LayerNorm, comparison to the *original* \(\mathbb E\operatorname{ms}(u)\) still needs a surviving centred component. A constant cotangent is annihilated for every ε.
+
+**Proved — width-uniform rule.** Let \(s>0\) be the declared row-statistic scale and \(G^2=\mathbb E\operatorname{ms}(u)>0\). One sufficient certificate, with constants uniform over the target indices, is
+\[
+\mathbb ET\ge aG^2,\qquad m_T+\epsilon\le b_0(s+\epsilon),\qquad
+\mathbb E[U/D]\le B G^2/(s+\epsilon).
+\]
+Then \(\mathbb E Z\) lies between \(aG^2/[b_0(s+\epsilon)]\) and \(BG^2/(s+\epsilon)\). A support lower bound on \(m\), a marked inverse moment, or exact quadrature can establish the upper certificate. Formula (3) gives an alternative when \(\epsilon/(s+\epsilon)\) is bounded below. The necessary and sufficient criterion for this particular two-sided exponent is that \((s+\epsilon)\mathbb E[T/D+\epsilon^2A/D^3]/G^2\) have positive infimum and finite supremum. The split in (2) makes it possible to prove this without assuming the conclusion as an input.
+
+**Proved — why the marks are necessary.** Give a rare event probability \(1/N\), put \(m=N\) there and \(m=1\) elsewhere, and put all the cotangent energy there with \(T=N\), \(A=0\). Then \(\mathbb E m<2\), \(\mathbb E T=1\), and every live cotangent is tangential, yet \(\mathbb E Z=1/(N+\epsilon)\). A row mean bound and an unweighted angle margin miss this example. Conversely, with an isotropic conditional innovation satisfying \(M_x\succeq\lambda_x I\), the conditional tangential energy is at least \(\lambda_x\,\operatorname{rank}(C-P)/n\). This gives a concrete sufficient input to (2) when the innovation has an established share of the full cotangent energy. A single-coordinate flip or an assumption of independent backward weights does not certify that fact for a reused matrix.
+
+**Proved — forward and ε crossover.** With unit gain the RMS forward energy is \(m/(m+\epsilon)\). Its expectation has the existing lower bound \((\mathbb E m)^2/(\mathbb E m^2+\epsilon\mathbb E m)\). To certify the literal every-row dominance statement one instead needs \(\inf m/\epsilon\ge1\) on the live scope. For rowwise \(m\asymp r^e\) and fixed positive ε, the RMS forward factor has exponent \(\min(e,0)/2\). The backward tangential factor has exponent \(-\max(e,0)/2\), and the radial factor has the additional exponent \(-\max(e,0)\). The marks decide which factor the rule reads. `solve.py:7066–7081` currently emits a crossover using a base moment read at one. A certified scale \(m_0r^e\) would give the actual crossing \(r=(\epsilon/m_0)^{1/e}\) when it lies on the ray. A bound on \(\mathbb E m\) cannot supply \(m_0\) for the least row. [Existing forward moment lemma](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Positivity/Norm.lean:72>)
+
+**Proved — init certificates already available.** For the P51 ordered Gaussian consumers, use the referee’s **complete** cotangent, original-source alias aggregation, independent initial information, counted forward/transpose queries, pre-revealed target subspace, and both width thresholds. On its simultaneous event the surviving energy fraction is at least \((1-\eta)\prod_w(1+\rho_w)^{-1}\). A depth-uniform gap requires bounded \(\sum_w\log(1+\rho_w)\). Include the gain in the actual cotangent being certified. LayerNorm needs the target \(\operatorname{span}\{\mathbf1,Cx\}\). A skip cotangent outside the counted sum invalidates this route. For ε dominance there is an independent existing init route: `stream_min_ms_identity_holds` covers the specified fresh residual blocks with \(\alpha\ge1/2\) when the embedding floor minus its tolerance exceeds ε. It gives a probability bound over the stack. Neither premise requires passing a base simulation. [P51 thresholds and source checks](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p51.md:205>) · [Stream certificate](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/depth_ray.py:276>)
+
+**Proved — trained certificate.** Here is a deterministic way to propagate both margins at the *derived* steps. For a live baseline row suppose the graph or a certified update bound gives
+\[
+\|y_t-y_0\|\le h\|y_0\|,\qquad
+\|u_t-u_0\|\le k\|u_0\|,\qquad h<1.
+\]
+Let \(s_0=\|(C-P_0)u_0\|/\|u_0\|\). Then
+\[
+m_t\ge(1-h)^2m_0,\qquad
+\frac{\|(C-P_t)u_t\|}{\|u_t\|}
+\ge\frac{(s_0-h-k)_+}{1+k}
+\]
+for nonzero \(u_t\). Indeed, the distance from \(y_0\) to the new line is at most \(\|y_t-y_0\|\), so \(\|P_t-P_0\|_{\rm op}\le h\). The second bound follows by the triangle inequality. This proves the trained all-row conclusion if the budgets are uniform and \((1-h)^2m_0\ge\epsilon,\ s_0>h+k\). The same computation can be restarted from certified checkpoints. Another route is to establish the conditional hypotheses of (2) at each step, which suffices for moments. P51’s repaired frozen-trunk and preserved-complement cases are additional trained certificates under their stated schedule and information restrictions. [P51 trained scope](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p51.md:284>)
+
+**Proved — a learning-rate exponent cannot supply those budgets.** For a frozen row with \(y\perp z\), a loss \(\|y\|^2/2+w\langle z,y\rangle+cw\) has output cotangent \(y+wz\). Train only the scalar \(w\), starting at one; choose the fixed loss coefficient \(c=1/\eta\) for its constant SGD rate \(\eta>0\). One step makes the cotangent wholly radial. Likewise a scalar row amplitude can move from \(\sqrt{2\epsilon}\) to half that value in one constant-rate quadratic-loss step. Both the initial and new amplitudes have exponent zero. Checking the scale of an update without its relative displacement and direction cannot distinguish these cases.
+
+**Proved — engine change.** At `primitives/norm.py:156–177,206–209`, use (1)–(3) for the particular forward or backward read that has a certificate. Report the two projected marks, denominator scale, attained interval and scope. If only the upper endpoint is certified, return an upper reading and retain the attainment obligation. The first-step calculation at `norm.py:557–586` can use joint-law quadrature here. Its Gaussian independent special case recovers the existing trace factor. For shared-scale rows it must integrate the shared scale as well. The marginal kurtosis of one entry does not determine that distribution. Keep the other ε readers at `primitives/residual.py:241` and `primitives/depth_read.py:144` unless their own input floors are certified. [Norm-statistic referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/normstat.md:89>)
+
+## 4. Attention range and centred-cotangent margins
+
+**Proved — trained score certificate.** On each visible row let the score be \(c\langle q,k_j\rangle+b_j\). Read bounds \(Q,K_*\) on the Euclidean norms after all gains and rotations, and an oscillation bound \(B\) on the additive bias. Then
+\[
+\operatorname{osc}s\le 2|c|QK_*+B.
+\]
+A final \(a\tanh(s/a)\) also supplies the bound \(2|a|\). A common row shift costs zero. For ordinary Llama attention at `experiments/models/llama.py:47–56`, both RMSNorms are gain-free, \(\|q\|,\|k\|\le\sqrt d\), RoPE is orthogonal, and \(c=d^{-1/2}\). All six P157 optimizer sections have \(d=64\), hence \(\operatorname{osc}s\le2\sqrt{64}=16\). This holds at arbitrary step count, including for weights depending on the entire training history. `primitives/norm.py:448–463` already exports the relevant per-group upper bound. It requires no lower bound on the pre-normalised row. The fixed-\(d\) hypothesis matters: opposite aligned keys approach a range \(2\sqrt d\) when \(d\) grows. [Llama scaling setup](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_prompts/P157_blind_llama.md:12>)
+
+**Proved — V4.1 main attention.** At `experiments/models/deepseek.py:220–238`, use \(d=16\), a gain-free query norm, the maximum absolute gain \(G_t\) across the local, compressed and external key norms that feed the site, and a bound \(B_t\) on the absolute sink logit. The augmented main-attention range is at most \(2\max(4G_t,B_t)\). At init \(G_0=1,B_0=0\). There is also a fixed-step trained certificate for these parameters. Both saved assignments use entrywise Adam for the relevant gains and sinks, with width/depth-independent lr factors. For bias-corrected coefficients \(a_{ti},c_{ti}\), each update coordinate is bounded by \(C_t=(\sum_i a_{ti}^2/c_{ti})^{1/2}\) when the used \(c_{ti}>0\). Propagate
+\[
+M_{t+1}\le |1-\eta_t\,wd_t|M_t+|\eta_t|C_t
+\]
+from the executed initial bound for each group. This gives a ray-uniform constant through fixed \(T\) when the base settings and those factors are uniformly bounded. Read the actual assignments and schedule. This certificate covers the main masked softmax; the indexer and pooling logits have different producers. [Saved assignments](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:19>) · [Saved factors](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:104>)
+
+**Proved — exact backward criterion.** For \(K\) visible keys, \(p=\operatorname{softmax}s\), \(J=\operatorname{diag}p-pp^\top\), \(C_K=I-\mathbf1\mathbf1^\top/K\), use the refereed inequality
+\[
+p_{\min}\|C_Kv\|\le\|Jv\|\le p_{\max}\|C_Kv\|.
+\]
+An oscillation bound \(R\) gives \(p_{\min}\ge[1+(K-1)e^R]^{-1}\) and \(p_{\max}\le[1+(K-1)e^{-R}]^{-1}\). Conversely \(R=\log(p_{\max}/p_{\min})\). Thus bounded range is equivalent to uniform two-sided \(1/K\) weights. In that regime a two-sided \(1/K\) **row-norm** derivative for the actual \(v\) is equivalent to a uniform positive \(\|C_Kv\|/\|v\|\) on nonzero reads. A particular output coordinate can still have zero derivative. A one-key ordinary row has structurally zero derivative. [Existing derivative theorem](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SpreadAttention.lean:182>)
+
+**Proved — a structural test for the missing margin.** If the complete weight cotangent is \(v=Vg\), with one value-vector row per visible key, the exact largest squared margin valid for **every downstream** \(g\) is
+\[
+\delta_*^2
+=1-\left\|\Pi_{\operatorname{range}V}\frac{\mathbf1}{\sqrt K}\right\|^2 .
+\]
+Equivalently, test \(V^\top C_KV\succeq\delta^2 V^\top V\), including singular \(V\). This follows by maximizing the squared cosine with \(\mathbf1\) on \(\operatorname{range}V\). Include all weight consumers in the map. A structural identity pairing each value row with its negative gives \(\delta_*=1\) at every step that preserves the pairing. A fixed verified lower Gram inequality gives a less restrictive certificate. For a single executed cotangent, checking \(\|C_Kv\|/\|v\|\) directly is sharper. Declare the target \(\delta\) or derive it from structure; a minimum observed on one batch supplies no universal constant.
+
+**Proved — release obstruction.** Two identical visible values can produce a nonzero constant \(v\). In the first ordinary Llama block, repeated identical input tokens give identical value rows even though RoPE can distinguish the keys. Any downstream cotangent with nonzero pairing with that value gives \(Jv=0\). Thus the deterministic range-16 certificate discharges the per-weight part and leaves a real derivative obstruction on the same architecture. This is why **six range discharges imply zero whole-name removals** for the old conjunction.
+
+**Proved — sink and aggregate readers.** For a sink, bound the range including the sink and augment the weight cotangent by zero. Check also which input cotangent the engine returns. At uniform augmented weights, the **visible-logit** Jacobian maps constant visible \(v\) to \(v/(K+1)^2\). Crediting the full augmented norm to the retained coordinates can give the wrong exponent. A visible centred margin \(\|C_Kv\|\ge\delta\|v\|\) suffices: the visible quadratic form is at least \(p_{\min}\|C_Kv\|^2\), hence its output norm at least \(p_{\min}\delta^2\|v\|\). The sink-parameter gradient additionally reads a weighted mean. For aggregate readers use \(K_{\rm eff}=1/\sum p_j^2\) or the repeated-key class-mass theorem. Bounded \(K\) alone gives \(K_{\rm eff}/K\ge1/K_{\max}\) for a probability row. For a sink account for the discarded mass. [Sink-rule reads](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/sink_softmax.py:87>) · [Repeated-key theorem](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SpreadAttention.lean:115>)
+
+**Proved — limits of the variance and training arguments.** A row with one score \(2\log K\) and all others zero has unbiased within-row variance \(4\log^2 K/K\to0\), but \(p_{\max}\to1\). For a separately certified trained route, P42’s one-head, frozen-token, plain-SGD theorem with bounded mean-loss rate \(\beta\le0\), common loss-derivative Lipschitz bound and fixed \(T\) gives range \(\le2B_T^2\) simultaneously, with its stated \(1-9e^{-3n}\) guarantee. It supplies no cotangent margin. At the positive critical rate, P49’s equicorrelation example \(\rho=1/2,\eta=1/20,\beta=2/3\), constant target one, gives \(K_{\rm eff}/K\to0\) at step three in the fixed-keys limit followed by growing keys. Transfer to finite width requires its comparison hypotheses. [P42 bound](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/p42.txt:1059>) · [P49 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p49-retry.md:21>)
+
+**Numerical.** At \(K=128\) the one-spike example gave variance 0.735694, \(p_{\max}=0.992308\), and \(K_{\rm eff}/K=0.007934\). The paired-value matrix with rows \(e_1,-e_1,e_2,-e_2\) gave \(\delta_*^2=1\); inserting a constant column gave zero. Aligned and opposite RMS-normalised \(d=64\) rows gave range 15.99999999. A threefold key gain gave 47.99999997, refuting reuse of the gain-free certificate.
+
+**Proved — engine change.** Split `assumptions.py:1504–1529` at its readers: aggregate mass at `primitives/attend.py:104`, visible weight bounds at `primitives/softmax.py:101–104`, centred change/backward bounds at `:105–110`, and augmented bounds at `sink_softmax.py:87`. Report the mask, active key count, score range, weight interval, and the certified or observed centred fraction separately. Refuse a two-sided derivative when the fraction lacks a lower certificate. Preserve the weight bound in that case.
+
+## 5. Fixed-step head averages under Adam and Muon
+
+**Proved — conditional extension.** Fix batch, positions, head dimension, unrolled depth and step count \(T\). Let \(H\to\infty\). A finite number of head types, including fixed-size GQA groups, can be blocked together. Condition on common data. Suppose the initial fields and linear maps admit the Gaussian tensor-program representation with independent original Gaussian sources, with aliases/transposes preserved. All row functions used in forward and backward must be pseudo-Lipschitz, or separately covered by a valid extension. Express the **executed** learning rates, multipliers, damping, decay and optimizer wrappers in the coordinates of the update. After extracting the dimension factors for sums and averages, require finite convergent scalar coefficients. Require the normalisations below to be well defined at their limiting arguments. Frozen token coordinate fields must themselves admit the representation; a fixed token Gram alone is insufficient for Adam.
+
+Under these checkable syntactic and law hypotheses, the empirical second moments of head scores and of their changes converge at each \(t\le T\) to their conditional row-law expectations. The conclusion includes simultaneous updates of Q, K, V and the output maps that pass the representation check. A normalised share additionally requires a strictly positive limiting denominator. This theorem concerns a growing **number of heads**. The fixed-number-of-heads Lean theorem explicitly excludes that limit at `claims/attention_heads.py:182`.
+
+**Proved — Adam construction.** A matrix gradient over finitely many uses has entries \(g_{ij,t}=\sum_b d_{ib,t}x_{jb,t}\) in natural gradient units. Store the histories of the left and right row fields. Bias-corrected entrywise Adam maps the history to \(\Psi_t(\sum_b d_{ib,s}x_{jb,s}:s\le t)\). With positive damping in those units and \(0<\beta_2<1\), this is a bounded Lipschitz function of the gradient history. The action of the updated matrix on another vector is a finite sum of terms
+\[
+\frac1H\sum_j
+ \Psi_t\!\left((\textstyle\sum_b d_{ib,s}x_{jb,s})_{s\le t}\right)y_j.
+\]
+Each is exactly an `OuterNonlin` instruction. Transposition exchanges the two row roles. Decoupled weight decay multiplies previous terms by scalar factors. The initial matrix still acts by its original `MatMul`, including subsequent uses of its transpose. A score is a fixed-dimensional inner product within a blocked row, so its square and its squared change are admissible polynomial-growth tests. Append an `Avg` of each. The Gaussian master theorem then gives convergence of those scalars. This constructs the nonlinear matrix action that an SGD proof alone cannot provide. `tp/updates.py:403` uses sampled columns/rows for its numerical approximation; a finite sample there is not the proof. [Adam map in Lean](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AdamLimit.lean:25>) · [Master theorem and hypotheses in the repository’s source TeX](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/references/papers/tp4b/TP4b.tex:1219>)
+
+**Proved — Muon construction.** At fixed \(T\) and a fixed number of uses, the filtered gradient including momentum has the form \(D K X^\top\) with finitely many columns. Let \(A=D^\top D,\ B=X^\top X\), using true sums or equivalently the rescaled Grams with their dimension factors. Initialise the core by dividing \(K\) by \(\sqrt{\operatorname{tr}(K^\top A K B)}+\epsilon_{\rm NS}\). Each executed quintic step sends the core \(C\) to
+\[
+aC+(bS+cS^2)C,\qquad S=CBC^\top A.
+\]
+Thus the *whole matrix’s* Newton–Schulz action uses fixed-size Grams and averages. Multiplying \(DCX^\top\) by a vector needs only \(X^\top y\). Iteration gives the same finite-program proof. For a direct pseudo-Lipschitz implementation, certify a positive limiting trace on active calls and localise away from zero, or eliminate an identically zero call by its execution semantics. A positive floor also allows a separately justified continuous scalar freezing at zero. Refuse an undamped unresolved \(0/0\), a growing rank history outside this construction, or an unsupported spectral map. For P157’s `UnitRMS(by="shape")` include the shape factor: its square-matrix \(\sqrt n\) factor combines with the rendered \(n^{-1/2}\) lr. Normalising each head separately would execute a different optimizer. [Executed core](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/updates.py:232>) · [Lean core identity](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/MuonLimit.lean:22>) · [Rendered wrapper](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-llama-engine.txt:26>)
+
+**Proved — distinction between two mean-square conclusions.** The master-theorem argument proves convergence of the *empirical mean of squares*. To conclude \(L^2\) convergence of that empirical mean over initialisations, additionally certify uniform integrability of its square. A uniform \(4+\xi\) absolute moment of each score and change suffices for any \(\xi>0\). A deterministic score cap supplies this immediately. An alternative exact test for exchangeable heads is
+\[
+\operatorname{Var}(\overline D_H\mid\mathcal H)
+=\operatorname{Var}(D_1\mid\mathcal H)/H+
+ (1-1/H)\operatorname{Cov}(D_1,D_2\mid\mathcal H).
+\]
+Together with convergence of the conditional means, this is a necessary and sufficient conditional \(L^2\) criterion. For positions replace the right side by the full covariance sum divided by the squared count. Merely growing a retained axis, as detected at `primitives/attend.py:32–36,63–72`, establishes neither criterion.
+
+**Proved — a concrete trained family and a negative control.** Take \(H=n\), frozen token \(x\) with \(\|x\|^2=n\), iid \(W_{ij}\sim N(0,1/n)\), \(q_h=(Wx)_h\), two fixed keys and values \(+1,-1\), and mean head output as the loss. Each attention output is \(\tanh q_h\). With only the query matrix trained, its gradient is \(a x^\top/H\), \(a_h=\operatorname{sech}^2q_h\).
+   
+- **Proved — Adam.** Use effective lr \(\eta/n\) and ε \(=e/H,\ e>0\). The magnitude of the first query displacement is \(\eta n^{-1}\sum_j a_hx_j^2/(|a_hx_j|+e)\). Dense \(x_j=1\) gives \(\eta a_h/(a_h+e)\). Half the coordinates equal to \(\sqrt2\) and half zero gives \(\eta a_h/(\sqrt2a_h+e)\). The token Gram and Gaussian initial query law are identical. Alternating these two layouts along a width subsequence produces two distinct limits of the average **squared score change**. This refutes a Gram-only Adam theorem even with positive damping, bounded token entries and the derived rate. Either layout separately gives a finite row recursion for any fixed \(T\).
+- **Proved — Muon.** For the same example the filtered gradient is \(h x^\top/H\), where \(h\) includes the momentum coefficients. Set \(\tau=(H^{-1}\sum_h h_h^2)^{1/2}\). At effective lr \(\eta\) for the unwrapped spectral direction, the query displacement is \(-\eta\,p_5(\tau/(\tau+e))h/\tau\), where \(p_5\) is the fivefold executed quintic. This is a scalar empirical recursion starting from iid Gaussian queries. The limiting \(\tau\) is positive for the usual nonnegative momentum coefficients and this loss. Induction using the LLN and continuity proves convergence. At positive \(e\), \(p_5(z)/z\) is bounded on \([0,1]\), giving bounded per-step drift here and the moments needed for \(L^2\). This example trains a single **joint matrix**, so it exercises the cross-head normalisation.
+
+**Numerical.** At \(a_h=1,e=1/2,\eta=1\), the two Adam displacement formulas gave 0.666667 and 0.522408 at both widths 8 and 32. On a rectangular rank-two example the whole-matrix Muon quintic and its Gram-core formula agreed to \(4.72\times10^{-16}\). Replacing the whole Frobenius normalisation by column normalisation already changed the initial iterate by 0.384825.
+
+**Proved — engine verdict.** Replace the axis-only attachment by a conditional fixed-step claim where a graph-to-program witness covers the complete training computation. Read the declared data coordinate law, source sharing, fixed dimensions, score normalization, loss, and effective optimizer transforms. Report the limiting second moment, and report attainment only after proving it positive by the law or quadrature. Retain a conditional/random limit if common randomness survives. Shared scores \(s_h=Z\) give an average \(Z^2\) for every \(H\); exchangeability alone permits this. A constant loss gives zero change and an undefined normalised change share. Increasing depth, sequence or training horizon requires a uniform theorem of its own. The saved releases contain no complete program witness for all those obligations.
+
+## 6. `integrable normalised read` and the fixed-ε decision
+
+**Proved — mathematical replacement.** The executed GDN/KDA output applies an additive \(10^{-6}\) RMS floor over fixed head dimension 64 at `experiments/models/llama.py:94–97`. On their width ray the P151 order-zero limit retains that floor. For a producer tangent operator of norm \(L\) and cotangent \(g\), a squared pulled-back read is at most \(L^2\|g\|^2/\epsilon\), with consistent domain and range norms. Its \(p\)-th moment is finite when \(\mathbb E[L^{2p}\|g\|^{2p}]<\infty\). P151 supplies the init particle-law hypotheses for the specified scan. For a trained width family the same statement requires the uniform mark bound at the fixed steps claimed. A lower or relative-error result additionally needs a nonzero surviving signal as in (1)–(2).
+
+**Proved — false undamped target.** At position zero \(o=\beta(k^\top q)v\). A nonzero density of the scalar contact at zero, with the other factors nondegenerate there, can give \(\mathbb E\|o\|^{-2}=\infty\). For a genuinely tangential nonvanishing mark at contact the squared backward read has tail of order \(z^{-1/2}\) under a regular order-one contact law. For iid heads its typical empirical **mean square** is then of order \(H\), and its **RMS** of order \(\sqrt H\). The expectation of the empirical mean square is already infinite at each finite \(H\). The wording at `primitives/delta_rule.py:145–149` conflates these readings, and a particular producer tangent can cancel the singularity. A fixed additive floor changes the limit. For example, for scalar radius uniform on \([0,1]\) and a unit tangential mark,
+\[
+\mathbb E Z=\arctan(1/\sqrt\epsilon)/\sqrt\epsilon .
+\]
+**Numerical.** At ε \(=0.1\), quadrature gave 3.998760050557672 against 3.998760050557661 in closed form. At zero floor the integral cut off below \(0.2,0.1,0.05\) gave \(4,9,19\). These are positive and negative controls for the fixed-floor distinction.
+
+**Proved — engine change and refusals.** Remove `INTEGRABLE_READ` from the unconditional `DeltaRule.assumes` at `primitives/delta_rule.py:440,480–493`. Attach an inverse-moment obligation to a **consumer that takes the undamped limit**. A bare scan never divides by its output. At `primitives/norm.py:677–703,743–746,836–869`, implement the decided option B: gate the sampled tail guard on `_floor(...) == 0`. On the low/unknown-order fixed-positive-floor particle branch, use the executed ε and `FIXED_EPS_PARTICLES`, with the calibrated replica-SE detector. Apply P151’s companion correction at `:779–785` to the order-zero, non-clamp particle multiplicity veto. Preserve the positive-order, vanishing-floor guard, its 4/8 thresholds and eligible radial exemptions, and preserve the appropriate non-particle reach checks. For erasing β, P141’s exemption needs the inverse-β and value-conditioning moment premises. It does not exempt query/key tangents. Report regularised integrability separately from finite-budget precision or a \(\kappa\) result. This is why the four GDN/KDA sections can drop the **old** name while retaining honest obligations. [P151 implementation decision](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P151.md:165>) · [P141 radial-input scope](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P141.md:99>)
+
+## 7. Lean statements worth adding
+
+**Proved — formalisation targets and dependencies.** The following are mathematical statements above, not claims of new machine-checked declarations.
+
+| Proposed statement | Existing declarations to reuse | Remaining proof step |
+|---|---|---|
+| Exact regularised VJP split and marked bounds (1)–(3) | `rms_norm_backward_identity_holds`, `layernormVjp_eq`, `l2_norm_backward_identity_holds` at `Proofs/Norm.lean:185,316,427`; `Positivity/Norm.lean:197` `integral_vjp_form`; `inv_moment_jensen` at `:137` | Split zero input first. Use orthogonal idempotents on `Fin n`, expand the square, then `integral_finsetSum`, `integral_mono_ae` and weighted Jensen, or integrate the supporting-line inequality for \(D^{-1}\) and \(D^{-3}\). Prove first for a fixed conditional kernel and integrate by the tower property |
+| Trained row-floor and angle transport | `radial_share_bound_identity_holds` at `Proofs/TransposeBounds.lean:32`; the independent cases at `Proofs/Positivity.lean:340,350,360`; `stream_min_ms_identity_holds` at `Proofs/DepthRay.lean:38` | Prove the rank-one projector distance bound from the distance to the new line. Compose with the pathwise displacement inequalities. Carry the source event and its probability explicitly |
+| Score range plus certified value-subspace margin | `softmax_uniform_init_identity_holds` at `Proofs/Attention.lean:146`; `softmax_derivative_noncancellation_identity_holds` and score comparison at `Proofs/SpreadAttention.lean:182,307`; `sink_softmax_normalisation_identity_holds` at `Proofs/Compression.lean:248` | Compose Cauchy–Schwarz with the per-group norm bound and RoPE isometry. Prove the value-Gram equivalence by testing every \(g\). For the sink use the principal block’s quadratic form |
+| Fixed-step empirical score and change squares | `adam_map_bounded_lipschitz_identity_holds`, `adam_outer_consistent_identity_holds` at `Proofs/AdamLimit.lean:25,35`; `nsStep_core`, `frob_core`, `orthogonalise_core` at `Proofs/Programs/Muon/Core.lean:42,72,89` | Prove the blocked attention training recurrence equals the executed update, including transpose uses and wrapper constants. Append the two square averages. Add uniform integrability for an \(L^2\) conclusion. `head_softmax_extremes_identity_holds` and `head_share_sup_identity_holds` at `Proofs/HeadScores.lean:8,13` consume bounds and shares; neither supplies this LLN |
+| Distribution-free spread validator | The finite nonnegative seed ratios at `validate.py:2469–2529` | Induct over seeds using the conditional mean inequality, then Markov and a finite union bound over distinct normalisers. Retain the zero-ratio null as a regression control |
+
+**Numerical — verification scope.** I read master at `9ca8e43e5`, inspected the verification branch without checkout, counted the saved artifacts, and ran only small in-memory formula probes. The shipped-validator probe used replayed rows up to width 128. No repository test, build, Lean invocation, derivation or training ran, and no file was edited. The proposed all-ray certificates and four-section removal are research and implementation conclusions, not regenerated statuses.

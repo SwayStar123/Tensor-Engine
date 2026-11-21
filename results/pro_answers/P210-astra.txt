@@ -1,0 +1,217 @@
+GPT-6.2 Astra (Codex) — `gpt-6.2-astra`
+
+**Proved, for the frozen-parameter models specified below.** Fixed-memory quintic Muon has the same **weak-force exponents** as exact-polar Muon. Its integrated covariance is nondegenerate under full-support Gaussian innovations and the shipped nonnegative momentum taps, even when its susceptibility is indefinite. A positive directional susceptibility is needed for **descent**. Gaussianity, full matrix rank, and the existing flat-spectrum declaration do not establish that sign.
+
+**Proved, for fixed-clock entrywise Adam with positive co-scaled damping.** The 1,272 vector refusals have a different cause. Every one occurs in the **mean-dominated** golden. There the centered fluctuation has scale \(\sigma_{\rm step}/A\), while the update itself has scale one. With that covariance the joint matching equation holds. On the golden’s force family the factors are \(\mathrm{lr}\propto B/D\), \(\epsilon\propto D^{-1/2}\), and \(\mathrm{wd}\propto1\). The test of joint matching is correct. Its covariance input on this branch is wrong.
+
+**Proved, by reading the goldens at `9ca8e43e5`.** Of the 6,168 cells, **3,720 can receive joint schedule factors under explicit premises**: 2,448 in the weak-force matrix tables and 1,272 in the mean-dominated vector tables. This is a conditional count. The current golden inputs do not certify matrix descent. Of the remaining 2,448 mean-dominated matrix cells, **964 are damping factors** that the engine can report independently of whether it has a joint learning rate. The other **1,484 are learning-rate or decay cells** for which I would retain the refusal on the supplied information.
+
+## 1. Fixed-memory response theorem
+
+**Proved — hypotheses and notation.** Work in a fixed finite-dimensional real matrix space with the Frobenius inner product. Freeze the parameter and write the gradient at one step as
+\[
+g_t=A F+s\xi_t,\qquad \|F\|_F=1,\qquad
+s=\sigma/\sqrt{B_{\rm eff}},\qquad \xi_t\stackrel{\rm iid}{\sim}N(0,\Sigma).
+\]
+Take \(\Sigma\succ0\). A stationary scalar linear filter has taps \(w_j\), \(C=\sum_jw_j>0\), \(V=\sum_jw_j^2>0\), and \(\sum_j|w_j|<\infty\). The taps and the normalized law are fixed along the batch and duration axes. Put
+\[
+Z_t=V^{-1/2}\sum_jw_j\xi_{t-j},\qquad
+u=\frac{C A}{s\sqrt V},\qquad e=\frac{\epsilon}{s\sqrt V}.
+\]
+In the weak-force theorem \(e\ge0\) is fixed, \(u\to0\), and a zero input at \(e=0\) is a null event. For simultaneous shape or state variation, all bounds used below must hold uniformly on the family. Positivity at one base shape alone gives no such uniformity.
+
+**Proved — exact reduction.** Let \(p(x)=3.4445x-4.7750x^3+2.0315x^5\), \(q=p^{\circ5}\), and \(Q_e\) be the executed real-arithmetic quintic with denominator \(\|X\|_F+e\). Then
+\[
+Q_{ce}(cX)=Q_e(X)\quad(c>0),\qquad Q_e(-X)=-Q_e(X).
+\]
+Consequently the **whole stationary output process** has the law of \(Q_e(Z_t+uF)\). This identity is exact at every signal strength. What is linear only asymptotically is its mean as a function of \(u\). Scaling the input while holding a nonzero absolute \(\epsilon\) fixed changes \(e\) and generally changes the response. The seed normalization and the five iterations are at `tensor_engine/newton_schulz.py:75`. The corresponding Lean identity already exists at `formal/TensorEngine/Proofs/PostFilter.lean:134`.
+
+**Proved — drift.** Define \(R(x)=\mathbb E Q_e(Z+x)\), \(Z\sim N(0,\Sigma)\). The spectral map is bounded by a constant depending only on the matrix shape. Differentiating the Gaussian density gives
+\[
+JH=DR(0)H=\mathbb E\!\left[Q_e(Z)\langle\Sigma^{-1}Z,H\rangle\right].
+\]
+On a compact set of shifts, each differentiated density is dominated by an integrable polynomial times a Gaussian with a wider variance. Thus \(R\) is smooth, and oddness gives
+\[
+R(uF)=uJF+O(u^3).
+\]
+For the **norm** of the drift, \(JF\ne0\) suffices. For a descent drift with a nonvanishing first-order component along the force, the appropriate condition is
+\[
+\boxed{\quad \langle F,\operatorname{sym}(J)F\rangle\ge c>0.\quad}
+\]
+Indeed, for sufficiently small \(u>0\), \(\langle F,R(uF)\rangle\ge cu/2\), while \(\|R(uF)\|\le C' u\). The optimizer subtracts this readout. For arbitrary force directions in a subspace, require the quadratic-form bound on that subspace. For a sphere with tangent projector \(P_W\), test the executed normalized readout and the actual force pairing \(\langle P_WF,P_WJF\rangle\). A purely radial force provides no tangent drift.
+
+**Proved — diffusion.** For a linear observable \(L\), set \(f_u(z)=\langle L,Q_e(z+uF)\rangle-\mathbb E\langle L,Q_e(Z+uF)\rangle\). Whiten \(Z\) and write \(f_u=\sum_{k\ge1}f_{u,k}\) in orthogonal Gaussian chaoses. The cross-correlation of the two whitened states separated by \(\ell\) is \(\rho_\ell I\), where
+\[
+\rho_\ell=V^{-1}\sum_jw_jw_{j+|\ell|}.
+\]
+Mehler’s identity gives the scalar Green–Kubo variance
+\[
+\Gamma_L(u)=\sum_{\ell\in\mathbb Z}\operatorname{Cov}(f_u(Z_0),f_u(Z_\ell))
+=\sum_{k\ge1}\|f_{u,k}\|_2^2\sum_{\ell\in\mathbb Z}\rho_\ell^k.
+\]
+Absolute interchange follows from \(\sum_\ell|\rho_\ell|\le \|w\|_1^2/V\). For the shipped nonnegative taps this proves
+\[
+\operatorname{Var} f_u(Z)\ \le\ \Gamma_L(u)\
+\le\ (C^2/V)\operatorname{Var} f_u(Z).
+\]
+For every \(L\ne0\), the variance at zero is positive. Pick an entry on which \(L\) is nonzero and evaluate the readout at the two opposite rank-one matrices supported on that entry. Their outputs pair with opposite signs since \(q(t)>0\) for \(0<t\le1\). Open neighborhoods of both matrices have positive Gaussian mass. Translation is continuous in \(L^2\) here, including at \(e=0\) by bounded convergence off the origin. The summable lag bound gives \(\Gamma_L(u)\to\Gamma_L(0)>0\). Compactness of the unit sphere in \(L\) gives a positive definite matrix bound at fixed shape. This proves the covariance premise separately from the drift premise. It verifies the use of the covariance scale in `tensor_engine/sde.py:796` and the sandwich described at `tensor_engine/sde.py:838`.
+
+**Proved — a stronger directional result.** Even with signed summable taps, the integrated covariance at zero satisfies
+\[
+\Gamma(0)\succeq (C^2/V)J\Sigma J^\top .
+\]
+The first chaos has exactly the covariance on the right. Every other chaos contributes a positive semidefinite long-run covariance, as seen by taking the limit of \(K^{-1}\operatorname{Var}(\sum_{t=1}^K f_{0,k}(Z_t))\). Thus on a fixed nonsingular Gaussian law a strict directional descent certificate itself gives positive diffusion in that observable. For the shipped taps the preceding proof gives positivity even in directions annihilated by \(J^\top\).
+
+**Proved — exponent conclusion.** Write \([x]\) for a scale exponent, \(a=[A]\), \(b_s=[s]\), and \(h=[B/D]\). For quintic Muon,
+\[
+[m]=a-b_s,\qquad [\Gamma]=0.
+\]
+More generally, if \(T_{ce}(cX)=c^q T_e(X)\), with the same differentiability, centring and nondegeneracy hypotheses and the required square integrability, the answers are
+\[
+[m]=a+(q-1)b_s,\qquad [\Gamma]=2q b_s .
+\]
+This is precisely the fixed-clock specialization of `_readout_response`, for which the filter DC gain and squared-weight ratio have exponent zero. On \(A/s=\phi/\sqrt K\), \(K=D/B\), \(0<\phi<\infty\), the accumulated stationary mean is \(\Theta(\sqrt K)\) and its centered variance is \(\Theta(K)\). For the variance use the finite sum with weights \((1-|\ell|/K)_+\) and the same summable majorant. Hence \(\eta=\Theta(K^{-1/2})\) is the unique power matching both. Equality of the exponents with exact polar does not imply equality of \(J\), \(\Gamma\), or the optimal learning-rate constant. See `tensor_engine/sde.py:586`, `:796`, `:1197`.
+
+**Proved — limits of the claim.** A singular Gaussian gives a simple counterexample to inferring directional diffusion from descent without a noise hypothesis. Take a \(1\times2\) row, noise on the first coordinate only, \(F\) the second coordinate, no momentum, and \(e>0\). At zero force the second output coordinate is identically zero. Its mean derivative in direction \(F\) is strictly positive, since at \((x,0)\) the transverse derivative is \(q(|x|/(|x|+e))/|x|>0\) almost surely. Also, a negative \(\langle F,JF\rangle\) can preserve the power and reverse descent. If \(JF=0\), the first nonzero odd order can be higher. These are distinct refusal reasons. Finally, the frozen result does not establish descent of the **total moving-parameter drift**. The repository gives an example with zero frozen force and corrector drift \(-8/243\). Retain `FIXED_MEMORY_RESPONSE` and its corrector status at `tensor_engine/sde.py:137`. [Moving-parameter counterexample](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/docs/findings_log.md#L1244-L1251)
+
+## 2. A deterministic susceptibility certificate
+
+**Proved — closed-form check.** For iid entries of \(Z\) with variance \(\lambda>0\), row and column sign changes make \(J\) diagonal in the matrix-entry basis. Row and column permutations make all its diagonal entries equal. Thus \(J=jI\), also for rectangular matrices and every \(e\ge0\). Put \(d=mn\) and \(R_0=\|Z\|_F\). The score identity and the repository’s quintic pairing bound give
+\[
+j=\frac{\mathbb E\langle Z,Q_e(Z)\rangle}{d\lambda}
+\ \ge\ \frac{17}{25d\lambda}\mathbb E\frac{R_0^2}{R_0+e}
+\ \ge\ \boxed{\frac{17/25}{\sqrt{(d+2)\lambda}+e}}>0.
+\]
+For the last inequality use Jensen under the probability measure weighted by \(R_0^2/\mathbb E R_0^2\), followed by Cauchy–Schwarz and \(\mathbb E R_0^4/\mathbb E R_0^2=(d+2)\lambda\). This closes the gap between the existing positive-trace Lean theorem and a positive-definite susceptibility theorem. It requires neither a singular-value band nor Marchenko–Pastur quadrature. The same symmetry argument gives \(j>0\) for the sphere readout \(Q_e/\|Q_e\|_F\), using its own strictly positive pairing, before tangent projection. [Existing trace theorem and its exact hypotheses](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/formal/TensorEngine/Generated/PostFilter.lean#L83-L111)
+
+**Proved — finite-force refinement for isotropic noise.** In fact \(\langle F,\mathbb E Q_e(Z+uF)\rangle>0\) for every \(u>0\) and \(F\ne0\) under this law. To see it, integrate against the centered Gaussian tilted by \(\exp(u\langle Z,F\rangle/\lambda)\). Conditional on singular values and the unoriented singular dyads, their signs are independent uniform signs under the centered law. Write \(a_i=\langle F,U_iV_i^\top\rangle\). After tilting, the conditional pairing is
+\[
+\sum_i q\!\left(\frac{s_i}{R_0+e}\right)a_i\tanh(us_i a_i/\lambda).
+\]
+Every term is nonnegative and there is positive probability of a strictly positive term. Division by the output Frobenius norm preserves the argument. This proves finite-force **sign**, without assigning the linear-response slope to a finite-force experiment.
+
+**Proved — other inexpensive checks for the raw quintic.** The refereed results also cover a genuinely one-dimensional fan, one-sided Gaussian Kronecker covariance \(A_0\otimes I\) or \(I\otimes C_0\), and \(\epsilon/(\sqrt{\mathbb E\|\text{filtered noise}\|_F^2})\ge301\). Read damping after filtering. For shipped Nesterov,
+\[
+C=(1-\beta)^{-1},\qquad V=(1+\beta)^2+\beta^4/(1-\beta^2).
+\]
+At \(0.95\), \(C=20\) and \(C/\sqrt V\simeq5.736\). A base ratio \(0.5\) therefore corresponds to a filtered ratio about \(2.87\) in the same norm convention. The golden label “weak force” identifies a scaling family. It does not certify local linear accuracy at that base point. The taps actually executed are at `tensor_engine/calculus.py:2039` and `:2258`. [P82 referee](./results/pro_answers/verify/p82.md) · [P91–P93 referee](./results/pro_answers/verify/p91_p93.md)
+
+**Proved — why the proposed monotone-band check fails.** At \(e=0\), restrict the derivative to perturbations diagonal in the singular basis. Up to the positive factor \(1/R_0\), it is \(D(I-tt^\top)\), where \(t_i=s_i/R_0\) and \(D_{ii}=q'(t_i)\). Its quadratic form is zero on the radial vector \(t\). A positive semidefinite symmetric part would therefore annihilate \(t\), requiring \((I-tt^\top)Dt=0\). This fails whenever \(q'(t_i)\) differs on two occupied directions. For an explicit family choose a sufficiently large finite rank and unequal \(t_i\) close to \(1/\sqrt{\mathrm{rank}}\), normalized to have squared sum one. They all lie in the increasing interval near zero, with \(q+tq'>0\), yet the symmetric derivative is indefinite. The symmetric two-point law on \(\{X,-X\}\) has this same mean derivative. In addition, `orthogonal_flat_spectrum` states comparability of singular values, and `full_rank_gradient` states a rank condition. Neither specifies an occupied numerical interval or a covariance orientation. A full-support Gaussian puts positive mass in neighborhoods of nearly rank-one matrices at every finite shape. See `tensor_engine/calculus.py:1554`, `:1569`. [Refereed Jacobian calculation](./results/pro_answers/verify/p82.md)
+
+**Proved — negative control with a full Gaussian law.** In \(2\times2\), take independent standard normals \(X,Y,Z,W\) and
+\[
+G=XH_1+YH_2+\sqrt{10^{-3}}(ZH_0+WH_3),
+\]
+where \(H_0=I/\sqrt2\), \(H_1=\operatorname{diag}(1,-1)/\sqrt2\), \(H_2=(E_{12}+E_{21})/\sqrt2\), and \(H_3=(E_{12}-E_{21})/\sqrt2\). At \(e=0\), P82’s exact interval puts the susceptibility eigenvalue on \(\operatorname{span}(H_0,H_3)\) in \([-0.17172,-0.031784]\) in its normalization. Choose \(F=H_3\). Positive filter DC gain preserves the wrong sign. By Gaussian score integration and bounded convergence the failure persists for sufficiently small positive relative damping. This is a refusal for ascent with **nonzero diffusion**. The certified \(513\times513\) independent-entry example also rules out using entry independence without equal variances. The \(1001\times1001\) two-sided separable example reaches the same failure numerically at side condition numbers about \(37.6\). [Exact law, P82 §7](./results/pro_answers/p82.txt) · [Independent-entry and separable controls](./results/pro_answers/verify/p91_p93.md)
+
+**Proved — deterministic fallback when a covariance and direction are actually declared.** Write \(Z=Lz\), \(LL^\top=\Sigma\), \(z\sim N(0,I_d)\). Integrate
+\[
+\langle F,Q_e(Lz)\rangle\,\langle L^{-1}F,z\rangle .
+\]
+If \(M\) bounds \(\|Q_e\|_F\), the absolute error from omitting the complement of \([-T,T]^d\) is at most
+\[
+M\|F\|\,\|L^{-1}F\|\sqrt{\min(1,\,2d\,\Pr\{|N(0,1)|>T\})}.
+\]
+This follows from Cauchy–Schwarz and the union bound. On the box, enclose the actual polynomial matrix computation and the Gaussian density by outward-rounded interval arithmetic. At \(e=0\), cut out a small central box and bound its contribution by the same probability inequality. On the remaining compact set the integrand is continuous and interval subdivision converges. A strictly positive lower endpoint certifies the direction, a negative upper endpoint refutes it, and a straddling interval returns unresolved. For a subspace certificate enclose the symmetric matrix entries and bound its least eigenvalue including enclosure error. This is a convergent sign test away from a zero margin, with no claim of practicality in millions of dimensions. The isotropic closed form is the scalable route. An MP marginal spectral density omits the alignment with \(F\) and the Gaussian score that the general integral reads.
+
+## 3. The 1,272 fixed-clock vector cells
+
+**Proved — the matching obstruction itself.** Let \(M\) be the magnitude of the relevant mean increment, \(G\) its long-run variance, and \(\Delta\) the displacement to preserve. Matching requires
+\[
+K\eta M\asymp\Delta,\qquad K\eta^2G\asymp\Delta^2.
+\]
+Eliminating \(\eta\) gives \(K M^2/G\asymp1\). In monomial exponents this is precisely \(2[m]-[\Gamma]=h\). Given nonzero certified moments it is necessary and sufficient, with \([\eta]=h+[\Delta]-[m]\). If the discrepancy exponent vector is \(d_0=2[m]-[\Gamma]-h\), the maximal set of log-scale rays on which it disappears is \(\{v:d_0\cdot v=0\}\). For example, with both moments scale-constant this gives \(B/D\) constant. If the normalized input law, damping and clocks are also fixed on that ray, the frozen process agrees there in law step for step. Fixed \(\beta\) alone imposes no constant-\(K\) requirement. See `tensor_engine/sde.py:446` and `formal/TensorEngine/Proofs/Schedules.lean:92`.
+
+**Proved — what went wrong in these goldens.** Here \(A=100\,\sigma/\sqrt{D_{\rm eff}}\), \(s=\sigma/\sqrt{B_{\rm eff}}\), so \(A/s=100/\sqrt K\), between \(3.125\) and \(12.5\) on the stated rectangle. `moments` selects \(b=[A]\). For a degree-zero fixed readout `_readout_response` then supplies \([m]=0,[\Gamma]=0\). It has used the order of the whole step for its **centered** covariance about a nonzero operating point. This is outside the weak-force covariance proof. The strong rectangle is already identified in `tests/test_batch_duration.py:955` and `:966`; the actual failing vector rows are visible at `tests/golden/derivation/mlp2_relu.txt:440`. All 1,272 are this case, 636 each in the Muon and HyperP sections.
+
+**Proved — replacement for executed entrywise Adam.** In one coordinate, write the normalized stationary gradient history as \(f+tZ_j\), where \(t=s/A\), and set \(\epsilon=eA\), \(e>0\). The normalized mean coordinate \(f\), law and betas are fixed. Let \(a_j=(1-\beta_1)\beta_1^j\) and \(b_j=(1-\beta_2)\beta_2^j\). The stationary step is
+\[
+Y_t=\frac{f+t\sum a_jZ_j}{\left(\sum b_j(f+tZ_j)^2\right)^{1/2}+e}.
+\]
+For \(f\ne0\), its value at zero noise is \(f/(|f|+e)\). Its \(L^2\) derivative in noise amplitude is the linear filter
+\[
+H=\frac{\sum a_jZ_j}{|f|+e}
+-\frac{|f|\sum b_jZ_j}{(|f|+e)^2}.
+\]
+Its DC gain is **\(e/(|f|+e)^2>0\)**. For \(f=0\) the derivative is \(\sum a_jZ_j/e\), giving the same DC formula. Consequently for a vector with iid-in-time innovations of covariance \(\Sigma\),
+\[
+\mathbb E Y_t\longrightarrow \left(\frac{f_i}{|f_i|+e}\right)_i,\qquad
+t^{-2}\Gamma(Y_t)\longrightarrow D_e\Sigma D_e,\qquad
+(D_e)_{ii}=\frac{e}{(|f_i|+e)^2}.
+\]
+Thus the mean descends for nonzero force and the leading covariance is positive definite when \(\Sigma\succ0\). The formula uses both clocks’ DC gains. A per-step variance calculation would miss their cancellation as \(e\downarrow0\).
+
+**Proved — justification for passing to the infinite lag sum.** The denominator is bounded below by \(e\). The reverse triangle inequality for the weighted \(\ell^2(b)\) norm bounds its difference quotient by \((\sum b_jZ_j^2)^{1/2}\), giving \(L^p\) domination for Gaussian innovations. Couple two histories by replacing all shocks at ages at least \(k\) by independent copies. For the quotient \((Y_t-Y_0)/t\), the \(L^2\) difference is at most \(C_e(\beta_1^k+\beta_2^{k/2})\), uniformly for \(0<t\le1\). Indeed the numerator tail has weights \(a_j\), the norm tail has weights \(\sqrt{b_j}\), and the factor \(t\) in both differences cancels the divisor \(t\). The reciprocal denominators cost only powers of \(1/e\). The coupled future is independent of the original past. Cauchy–Schwarz therefore bounds the lag covariances of the quotient by a summable geometric sequence. Dominated convergence and the DC covariance formula for a linear filter prove the displayed limit.
+
+**Proved — a two-sided order statement over the mean-dominated side.** For fixed finite shape, fixed positive \(e\), nonzero force and a fixed nonsingular Gaussian law, the orders extend to \(0<t\le1\), with constants depending on those inputs. For a coordinate with \(f_i>0\), conditioning on the magnitudes of its Gaussian gradient history leaves each sign with positive conditional mean. The denominator is fixed under this conditioning, so the mean step is strictly positive. The negative case follows by symmetry. For the variance, condition on all gradient magnitudes over all times. The sign vectors at distinct times are conditionally independent. At each time their conditional covariance is positive definite almost surely because every sign pattern has positive conditional probability. In a sum of steps, the coefficient of each sign is its magnitude times a sum of nonnegative EMA weights divided by known positive denominators. Retaining the current-time weight gives a strictly positive lower bound on variance per step in every nonzero projection, by conditional variance. The geometric bound above gives continuity. Compactness away from \(t=0\), and the explicit positive limit at \(t=0\), give the two-sided order. For a uniform per-coordinate transfer over changing shapes or force profiles, the per-coordinate bounds must be uniform. An RMS dominance declaration does not give that; the archived heterogeneous-row control saw exactly this failure. [Executed row control](https://github.com/SwayStar123/Tensor-Engine/blob/03dbec02940c6d0405db6d6bf34455b6021ff2e5/docs/findings_log.md#L159-L168)
+
+**Proved — resulting joint law.** For these vectors, \([m]=0,\ [\Gamma]=2(b_s-a)\). Hence \(2[m]-[\Gamma]=2(a-b_s)=h\) on the golden family. The engine should emit a mean-dominated branch with a positive-relative-damping premise, frozen-state scope, and coordinatewise scope where required. The orders are \(\Theta\) statements. In particular the bounds are not uniform as \(e\downarrow0\). The scalar choice \(\beta_1=\beta_2=e=0\) executes \(\operatorname{sign}(A+sZ)\); its variance is \(4\Phi(A/s)\Phi(-A/s)\), exponentially small at high signal. This refutes the same covariance rule for arbitrary elementwise transforms or zero damping. A fixed prefactor \(100\) also eventually exits the strong regime as \(K\to\infty\). The strong formula is a branch of the transfer rule, not a second infinite-horizon limit at fixed high SNR.
+
+## 4. Engine rule, golden impact and release shapes
+
+**Proved — proposed rule at this revision.** Read the resolved transform and manifold, member shape, fixed momentum form and taps, damping placement and response, \(A,\sigma,\Delta\), exposure, ranges and innovation law. Add a per-group declaration for the **stationary innovation covariance** or its certified structure. `Innovations.GAUSSIAN` currently allows general \(\Sigma\); `GradientLaw` for a first step cannot supply a stationary covariance. Keep separate records for a proved law check, a user-stated directional premise, and a known failed check. The following are schedule factors, multiplied by the existing graph and gauge factors. Here \(\Delta=1\), \(H=B/D\), and the damping column assumes the ordinary degree-one damped quantity.
+
+| Readout and regime | Mean order | Integrated covariance order | lr | \(\epsilon\) | AdamW-style wd | \(1-\beta_i\) factors |
+|---|---:|---:|---:|---:|---:|---:|
+| Certified or explicitly premised weak degree-zero readout | \(A/s\) | \(1\) | \(H^{1/2}\) | \(s\) | \(H^{1/2}\) | \(1\) |
+| Mean-dominated fixed entrywise Adam, \(e>0\) | \(1\) | \((s/A)^2\) | \(H\) | \(A\) | \(1\) | \(1\) |
+| Normalized sphere step satisfying its own weak tangent certificate | \(A/s\) in the certified tangent reading | \(1\) there | \(H^{1/2}\) | \(s\) | absent | \(1\) |
+
+**Proved — interpretation of the columns.** On the goldens \(s\propto B_{\rm eff}^{-1/2}\) and \(A\propto D_{\rm eff}^{-1/2}\). Exposure multiplies both effective batch and tokens, so it cancels in \(H\). For general displacement, \(\eta\asymp\Delta H/M\) and \(\eta\,\mathrm{wd}\asymp H\Delta/W_{\rm trained}\), with the engine’s existing trained-weight reading. A degree-two damped quantity uses the square of the corresponding state scale. A fixed positive shape multiplier, such as `UnitRMS(by="shape")`, multiplies \(J\) once and \(\Gamma\) twice and preserves the batch/duration exponents. An actual-output normalization changes the readout and requires its own certificate. See `tensor_engine/sde.py:953`, `:1094`, `:1206`, `tensor_engine/update_norms.py:135`, and `tensor_engine/parameterization.py:230`.
+
+**Proved — implementation boundaries.**
+
+- At `tensor_engine/sde.py:1133`, select the strong entrywise response before applying the weak formula. Retain `_has_joint_scaling` at `:446` and the final consistency check at `:1192`. For a general smooth strong-signal readout the delta-method covariance uses the **derivative at the deterministic mean composed with the filter’s DC gains**. A column is only an upper bound if this derivative vanishes in the reported observable.
+- At `tensor_engine/sde.py:1166`, add the Gaussian score certificate alongside the monotone LMO route. At `:542`, certify the zero offset of an odd matrix readout under a centrally symmetric joint Gaussian. At `:1179`, keep the negative monotonicity record. A known negative directional score overrides any generic positive premise. Keep the explicit-undetermined, skew, incompatible-clock, damping, dominance-crossing and moving-corrector checks. The displayed transform-specific refusal in this revision is built at `:1183`; `:1132` is the missing explicitly declared response.
+- At `tensor_engine/calculus.py:3370` and `:3572`, bind the certificate to the **executed** readout. HyperP’s head is normalized Adam followed by sphere retraction. Its stationary law involves its first **and** second moments. Raw Adam’s scalar theorem and raw Muon’s score theorem do not prove its tangent susceptibility or long-run covariance. A `Stated` premise here must cover the actual normalized history readout, its tangent diffusion and the moving retraction. `EngineOptimizer` performs normalization at `tensor_engine/torch_optim.py:287` and retraction at `:274`.
+- At `tensor_engine/sde.py:1199`, retain a separately determined damping scale when the only failure concerns drift or joint matching. The execution bridge still rejects a group with undetermined lr at `tensor_engine/torch_bridge.py:59`. This makes the damping result usable without claiming an executable joint schedule.
+
+**Proved — exact cell accounting.** I counted the refusal occurrences against the nearest `TrainingScale` header and the printed coefficient columns. The 232 Adam occurrences are **all HyperP matrix heads**, not fixed-clock vector Adam. Four raw, decaying Muon rows per regime occur inside the HyperP preset on zero-initialized `mid.down` parameters. They explain why the HyperP Muon counts are not all multiples of two. See `tensor_engine/geometry.py:29`, `tensor_engine/calculus.py:3438`, `tests/golden/derivation/mlp2_relu.txt:423`, and `tests/golden/derivation/readout_stack.txt:562`.
+
+| Master refusal | Weak table, ratio 0.5 | Mean-dominated table, ratio 100 | Proposed disposition |
+|---|---:|---:|---|
+| Quintic Muon | 2,332 | 2,332 | Weak factors under the appropriate raw or sphere certificate. Strong joint rule unresolved from the declared data. |
+| Normalized HyperP Adam head | 116 | 116 | Weak factors only with the normalized-history/tangent premise. Strong joint rule unresolved. |
+| Fixed entrywise vector Adam | 0 | 1,272 | All strong factors under the positive-damping vector theorem and its scope. |
+| **Total** | **2,448** | **3,720** | **6,168** |
+
+**Proved — what “derived” means in this count.** If the engine emits algebraic consequences carrying a new `Stated` premise, the joint-rule total is \(2,332+116+1,272=3,720\). If it additionally preserves independent damping, it reports **4,684 coefficient factors**. The extra 964 are 906 quintic and 58 normalized-Adam strong \(\epsilon\) cells, with factor \(D_{\rm eff}^{-1/2}\). In a certificate-required mode, an unspecified matrix covariance cannot earn a passed susceptibility check. Positive damping and uniform coordinate scope must likewise be declared or checked for the strong vector rule. None of these counts is a claim that the current golden inputs prove all their premises, or that \(0.5\) is a certified finite-SNR error window. The arithmetic concerns the requested three refusal reasons only. [Original tally](./results/sweeps/und_tally.txt)
+
+**Proved — V4.1 and Moonlight.** At the V4.1 replica’s base \(d=64\), the fixed-Muon members include query matrices \(32\times64\) and \(64\times32\), two grouped output members \(16\times32\), the \(64\times32\) output projection, a \(4\times64\) router, and expert members \(32\times64\) or \(64\times32\). P156 lists eleven `muon_rms` parameter groups in each of the encoder and decoder. Their \(0.18\) factor is by shape. **None of those shapes certifies isotropic stationary innovations.** For a declared isotropic law each passes the raw quintic sign check, and the engine reports the weak row of the table under the other schedule premises. With only the released descriptors it can report the conditional row or an unresolved susceptibility in certificate-required mode. The vectors in this release preset use slow Adam, and its balanced groups have their own readout. The Llama, GDN and KDA Moonlight groups follow the same conclusion with the positive shape multiplier \(0.2\). Sources are `experiments/models/deepseek.py:99`, `:136`, `:196`, `:350`, `tensor_engine/geometry.py:47`, `:59`, and the recorded [V4.1 assignments](./results/pro_answers/P156-engine-9ca8e43e5.txt), [Llama](./results/pro_answers/P157-llama-engine.txt), [GDN](./results/pro_answers/P157-gdn-engine.txt), and [KDA](./results/pro_answers/P157-kda-engine.txt).
+
+## 5. Executed conformance and negative control
+
+**Numerical — archived execution, no new test run.** The repository already contains the requested experiment on branch commit `03dbec02940c6d0405db6d6bf34455b6021ff2e5`. Its harness renders a derived schedule and runs the shipped `EngineOptimizer` on an \(8\times8\) isotropic noisy quadratic. The weak theorem predicts lr slopes \(+1/2\) at fixed tokens and \(-1/2\) at fixed batch. Under the additional trajectory-matching assumption it predicts slope zero for normalized final log loss when the derived lr is used. In the redesigned \(0.95\) arm, \(K_0=2048\), the measured loss slopes on three seed sets were **−0.011, −0.012, −0.012**. The corresponding maximum \(|z|\) values were **2.5, 2.1, 2.8**. Multiplying the derived lr by \(H^{+0.1}\) produced **9.6, 10.2, 9.6**, and by \(H^{-0.1}\) produced **12.7, 13.8, 12.4**. This arm resolves a power error of 0.1. [Harness and prediction](https://github.com/SwayStar123/Tensor-Engine/blob/03dbec02940c6d0405db6d6bf34455b6021ff2e5/experiments/muon_batch_duration.py#L1-L15) · [Executed controls](https://github.com/SwayStar123/Tensor-Engine/blob/03dbec02940c6d0405db6d6bf34455b6021ff2e5/docs/findings_log.md#L54-L68)
+
+**Numerical — negative-law control.** The same branch constructs the \(2\times2\) traceless-symmetric-plane law above and evaluates the executed optimizer readout in the antisymmetric direction. The archived check reports approximately **\(z=-6\)** on the counterexample and **\(z=+8\)** on the isotropic control. The law check on that branch uses numerical probes. The refusal proposed here has independent support from P82’s exact interval. The finite-difference statistic should not be promoted into a theory-only input. [Executed-readout construction](https://github.com/SwayStar123/Tensor-Engine/blob/03dbec02940c6d0405db6d6bf34455b6021ff2e5/tests/test_mean_susceptibility.py#L95-L103) · [Negative-law test](https://github.com/SwayStar123/Tensor-Engine/blob/03dbec02940c6d0405db6d6bf34455b6021ff2e5/tests/test_mean_susceptibility.py#L426-L446) · [Recorded result](https://github.com/SwayStar123/Tensor-Engine/blob/03dbec02940c6d0405db6d6bf34455b6021ff2e5/docs/findings_log.md#L130-L136)
+
+**Numerical — finite-SNR qualification.** P94’s approximately \(+0.07\) excess is real over its reported range. A later referee run through `EngineOptimizer` extends the horizon. At \(0.95\), the fixed-token excess was \(+0.070\pm0.003\) at \(K_0=2048\) and \(+0.049\pm0.001\) at \(32768\). The corrected first-order predictions using **long-run** covariance were \(+0.075\) and \(+0.046\). Along fixed batch at \(2048\), prediction and measurement were \(-0.020\) and \(-0.019\pm0.004\). Thus the earlier observation cannot establish a universal nondecaying exponent correction. **Heuristic**, outside the referee’s specified quadratic model: using that correction as a trained-network lr exponent. The frozen theorem provides no such transfer. [P94 referee](./results/pro_answers/verify/p94.md) · [Extended shipped-optimizer comparison](./results/pro_answers/verify/muon_r2.md)
+
+## 6. Lean statement and proof dependencies
+
+**Proved on paper — proposed Lean statement.** A useful statement quantifies over the **executed map, law, taps and force**, and concludes a limit with a specified coefficient. Merely assuming the two output \(\Theta\) orders would verify only the scheduler algebra. With \(Q=\texttt{Ops.orthogonalise}\ 5\), \(Z_t\) and \(u_n\) as in §1, \(s_n>0\), \(\epsilon_n=e s_n\sqrt V\), \(u_n>0\), \(u_n\to0\), define
+\[
+Y_{n,t}=Q_{\epsilon_n}\!\left(CA_nF+s_n\sqrt V\,Z_t\right).
+\]
+Under the full Gaussian and summable nonnegative tap hypotheses, the conclusions should be
+\[
+\begin{aligned}
+u_n^{-1}\,\mathbb E Y_{n,0}&\longrightarrow JF,\\
+\sum_{\ell\in\mathbb Z}\operatorname{Cov}(\langle L,Y_{n,0}\rangle,
+                                          \langle L,Y_{n,\ell}\rangle)
+&\longrightarrow \Gamma_L(0)\in(0,\infty) \quad (L\ne0),\\
+\langle F,JF\rangle>0\quad&\Longrightarrow\quad
+\big(n\mapsto\langle F,\mathbb E Y_{n,0}\rangle\big)
+= \Theta_{\mathrm{atTop}}(n\mapsto A_n/s_n),
+\end{aligned}
+\]
+together with eventual strict positivity in the last line. The hypotheses for the first two conclusions need no directional sign assumption. In a generic degree-\(q\) version divide the first observable by \((s_n\sqrt V)^q\) and its covariance by \((s_n\sqrt V)^{2q}\).
+
+**Proved — dependency map at `9ca8e43e5`.**
+
+1. Reuse `post_filter_muon_scale_identity_holds`, `post_filter_muon_odd_identity_holds` and, for \(e>0\), `post_filter_muon_zero_mean_identity_holds` in `formal/TensorEngine/Proofs/PostFilter.lean:121`, `:134`, `:201`. For \(e=0\), use Gaussian nullity of the origin and bounded measurability. The generated claim explicitly documents Lean’s zero-division convention versus torch at a zero input.
+2. Reuse `PostFilter.hasDerivAt_coord_one`, `PostFilter.hasDerivAt_coord`, and `PostFilter.hasDerivAt_entry` in `formal/TensorEngine/Proofs/PostFilter/CoordShift.lean:20`, `:43`, `:94`. Transport the finite-dimensional Gaussian by its square root and prove the arbitrary-direction score lemma by differentiating the density with an integrable majorant. `newton_schulz_spectral_identity_holds`, `newton_schulz_band_identity_holds` and `Capture.orthogonalise_descent` supply the spectral and pairing ingredients. For iid entries, add the signed-permutation commutant lemma and reuse `post_filter_muon_susceptibility_trace_identity_holds` at `Proofs/PostFilter.lean:304`.
+3. Add the multivariate Hermite/Mehler lag identity for two whitened Gaussians with cross-covariance \(\rho I\), the summable scalar-filter autocorrelation bound, and the dominated-limit lemma for the bilateral covariance sum. The covariance argument in `sde.py:838` is presently a `Stated` record. It cannot serve as a Lean proof of these lemmas.
+4. Convert the nonzero limit to eventual upper and lower bounds, then reuse `TensorEngine.AdamSdeLimit.theta_iff` in `formal/TensorEngine/Proofs/AdamSdeLimit/Rates.lean:23`. For the scheduler conclusion use `sde_fixed_mean_response_scaling_holds`, `sde_fixed_integrated_covariance_scaling_holds`, `sde_fixed_matching_scaling_holds`, `sde_horizon_response_scaling_holds` and `sde_decay_displacement_scaling_holds` in `formal/TensorEngine/Proofs/Schedules.lean:77`–`:127`. The existing Adam comparators are `adam_sde_limit_classes_identity_holds`, `adam_sde_limit_classes_scaling_holds` and `adam_sde_limit_decay_scaling_holds` in `formal/TensorEngine/Proofs/AdamSdeLimit.lean:40`, `:225`, `:312`. Their executed-Adam tie and weak-force hypotheses are specific to Adam; the reusable parts for Muon are the rate identification and schedule algebra.
+
+**Proved — scope of this answer.** I inspected master and read the archived branch by revision. The conformance numbers above are prior executions, and the new mathematical statements are paper proofs. I edited no files and ran no tests, builds, Lean, derivations or training.

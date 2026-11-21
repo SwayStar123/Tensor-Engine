@@ -1,0 +1,183 @@
+GPT-6 (Codex) — exact serving model ID unavailable in this session
+
+# P216 — A stability bound for routed updates
+
+**Proved.** The engine can replace the route refusal with `Decision.BOUNDED` for a use whose contribution has a certified upper bound. For a live upstream use, the universal conversion from a **certified dense score RMS** to selected score RMS costs \(\sqrt{N/k}\). For the router matrix’s own Muon step, the selected logit RMS is at most \(L_{\rm NS}|\eta|b_{\rm opt}\|x\|_2/\sqrt{k}\). These are different bounds on different contributions. They apply before the route’s value, normalization, and selection-change bounds. Neither supplies a lower bound, and neither by itself determines the largest stable learning rate of a release model.
+
+**Proved.** P211 establishes an upstream **reading bug** for SGD and Adam as well as Muon. It does not establish a list of unsafe numerical coefficients in the shipped goldens or V4.1 AdamW. That conclusion requires identifying which corrected constraint binds, with the other paths and the finite score map included. Below I give the affected uses, the exponent correction, and explicit conditional rates for the router matrices.
+
+## 1. The one-sided theorem
+
+**Proved — finite step, fixed selected set.** Let \(T\) have size \(1\le k\le N\), let \(D>0\) be the number of value coordinates, and write \(s,s'\) and \(v,v'\) for the before and after scores and values. Let \(c_r\) be the route multiplier. For normalized routing require \(S=\sum_T s_i>0\) and \(S'=\sum_T s_i'>0\), and write \(u=\sum_T s_i v_i/S\). Set \(H=S'\) and \(\widetilde v_i=v_i-u\). For raw routing set \(H=1\) and \(\widetilde v_i=v_i\). Define
+\[
+d_T(a)=\left(k^{-1}\sum_{i\in T}a_i^2\right)^{1/2},\quad
+d_N(a)=\left(N^{-1}\sum_{i=1}^N a_i^2\right)^{1/2},\quad
+V_T=\left((kD)^{-1}\sum_{i\in T}\|\widetilde v_i\|_2^2\right)^{1/2}.
+\]
+Holding the old values fixed, the weights’ contribution satisfies
+\[
+Y_w=\frac{c_r}{H}\sum_{i\in T}(s_i'-s_i)\widetilde v_i,\qquad
+\frac{\|Y_w\|_2}{\sqrt D}
+\ \le\ \frac{|c_r|k}{H}V_T\,d_T(s'-s)
+\ \le\ \frac{|c_r|\sqrt{kN}}{H}V_T\,d_N(s'-s). \tag{1}
+\]
+For normalized routing, subtract the old weighted mean over the common denominator \(S'\). For each output coordinate, apply Cauchy–Schwarz over \(T\) and sum over coordinates. The last inequality follows by dropping the nonnegative squares outside \(T\). It is valid for a selector that depends arbitrarily on the scores, the update, or the values. A perturbation supported on \(T\) attains the last inequality exactly. Contrasts proportional to that perturbation attain the first inequality exactly, including with positive normalized scores and a centered contrast for \(k\ge2\). This verifies the coherent upper gain in `route.py:321–332` once its score operand has the selected scale.
+
+**Proved — the strongest bound with more information.** Given the actual selected value matrix, the weights’ contribution is bounded by
+\[
+\frac{|c_r|\|\widetilde V_T^\top\|_{\rm op}}{H\sqrt D}
+\|P_T\Delta s\|_2.
+\]
+If a linear map \(M\) describes the allowed score tangents, the sharp worst-direction constant on unit input directions is \(|c_r|\|\widetilde V_T^\top P_TM\|_{\rm op}/(H\sqrt D)\). For the score conversion alone, a constant \(C\) improves \(\sqrt{N/k}\) exactly when \(M^\top P_T M\preceq (k/N)C^2M^\top M\), with \(P_T\) here the orthogonal mask. These statements follow by taking the supremum of the corresponding quadratic forms. For private Gaussian value rows, P211’s operator-norm event gives the smaller init envelope \(\sigma_v(\sqrt{k}+k/\sqrt D)\) in place of \(kV_T\), up to a uniform constant and with the normalized centering operator bounded under spread. This is an upper bound even when the step depends on the values. A population RMS assertion needs control of the exceptional event or the relevant joint moment. It does not imply the `ROUTER_OWN_DESCENT` moments. [P211 answer, operator envelope](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P211-astra.txt:97>)
+
+**Proved — composing a full step.** With the old selection held, the other terms are \(c_r\sum_T w_i\Delta v_i\) and \(c_r\sum_T\Delta w_i\Delta v_i\). Bound each from its selected operands, or telescope with the new values in (1) and bound \(c_r\sum_Tw_i\Delta v_i\) separately. For a trained affine router, the logit increment is exactly
+\[
+\Delta z=R\Delta x+\Delta R\,x+\Delta R\,\Delta x .
+\]
+Use the upstream bound on the first term and an operator bound on the third, for example \(\|P_T\Delta R\|_{\rm op}\|\Delta x\|_2\). The router’s own action on \(x\) does not bound its action on \(\Delta x\). Apply the score map to the combined increment, using a certified finite-difference modulus, or its Jacobian for a tangent calculation. A coordinatewise Lipschitz constant transfers the selected logit bound directly. A coupled score map needs a bound for its restricted action, since output rows can read unselected logits. The ideal \(\sqrt{\operatorname{softplus}}\) modulus is available in Lean. The executed threshold branch needs its own finite-difference bound, such as the ideal bound plus the threshold-straddle error. [Router product and flip](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:340>) · [Executed score map](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/activations.py:186>)
+
+**Proved — moving selection.** Add the difference between routing on \(T'\) and on \(T\) at the *same new scores and values*. For nonnegative normalized scores with positive sums, its RMS is at most \(2|c_r|\max_{i\in T\cup T'}\|v'_i\|_2/\sqrt D\), by convexity. For raw routing use the sum of the absolute new score times value norms on \(T\triangle T'\). A smaller flip term needs a certificate on the ranking perturbation and boundary. For a fixed bias, an old strict gap exceeding \(\operatorname{osc}(\Delta r)\) prevents a flip. For dense ranking RMS the universal oscillation bound is \(\sqrt{2N}\,d_N(\Delta r)\), by Cauchy–Schwarz on each pair of coordinates. In particular \(\sqrt{N/k}\) for the **held-set weights** cannot also certify `FLIP`. With two positive scores \((1+\delta/2,1)\), a perturbation \((0,\delta)\), \(k=1\), and values \(+1,-1\), the normalized output jumps by \(2\) as \(\delta\downarrow0\). This verifies the separation in `route.py:340–350` and identifies the extra premise needed for the current `ROUTE_MARGIN` reading at `assumptions.py:1400–1415`.
+
+**Proved — moment and divisor requirements.** Equation (1) is pointwise. For an \(L^2\) output guarantee use a pointwise bound on one factor or an appropriate joint moment bound. Two marginal \(L^2\) bounds are insufficient: if \(U=V=\sqrt m\) on an event of probability \(1/m\) and zero otherwise, both have unit \(L^2\) norm and \(\|UV\|_2=\sqrt m\). Also, a small score perturbation supplies no uniform normalized bound for signed scores. For \(s=(\delta,\delta)\), \(s'=(\delta,-\delta+\delta^2)\), and values \((1,-1)\), the output goes from \(0\) to \(2/\delta-1\). The strongest general replacement is the actual quotient bound in (1), or the convexity bound when the weights are nonnegative. An old spread premise alone does not certify the denominator on the old selection evaluated at the new scores.
+
+## 2. Optimizer caps and the rate the engine can report
+
+**Proved — raw matrix steps.** Write \(X=\|x\|_2\). For a step on the router matrix alone, the following are per-unit-rate upper bounds \(B_{\rm own}\) on the selected **logit** RMS. A forward multiplier on the matrix multiplies each bound in absolute value.
+
+| Executed step | \(B_{\rm own}\) | Hypotheses |
+|---|---:|---|
+| Polar or NS Muon | \(L b_{\rm opt}X/\sqrt k\) | \(L=1\) for polar and \(L=121/100\) is valid for real-arithmetic NS with nonnegative damping. \(b_{\rm opt}\) is the executed wrapper factor. |
+| Entrywise Adam or AdamW gradient step | \(C_\beta\|x\|_1\) | For a horizon-uniform \(C_\beta\), fixed \(0\le\beta_1<1\), \(\beta_1^2<\beta_2<1\), and \(\epsilon\ge0\). A finite-horizon bound may be used instead. |
+| SGD, with or without momentum | \(\min(\|M\|_F/\sqrt k,\max_i\|M_{i:}\|_2)\,X\) | A certified upper bound on the executed gradient or momentum buffer \(M\) in the displayed norms. For one position and \(M=\delta x^\top\), the exact selected action is \(X^2 d_T(\delta)\). |
+
+**Proved.** Muon follows by contraction of the row restriction and the transform operator bound. Adam follows by bounding the action row by row, which avoids an extra \(\sqrt{N/k}\) on the router’s own Adam term. SGD follows by Cauchy–Schwarz over the input coordinates. An arbitrary loss rescaling rescales raw SGD’s step, so there is no positive loss-law-free SGD rate without a gradient bound. Decoupled decay is a separate \(-\eta\lambda R\) term. Coupled decay belongs in the buffer bound. A wrapper that divides by the *actual* step norm needs the bound for the resulting direction. In particular, \(L\) for bare NS is not a bound for a whole-step-normalized NS direction. [Optimizer caps](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean:193>) · [Adam entries](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/AdamClaims.lean:24>) · [SGD buffer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/Sgd.lean:59>) · [Executed decay](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:237>)
+
+**Proved — the rate rule.** For a single use \(p\) and route \(r\), suppose the certified selected score RMS is at most \(|\eta_p|A_{rp}\). Let \(H_r\) be a positive lower bound on the applicable denominator, and \(V_r\) a bound on the selected value-contrast RMS. Allocate a positive budget \(\tau_r\) to that term. The rate cap is
+\[
+|\eta_p|\ \le\ \min_{r:\,p\leadsto r}
+\frac{\tau_r H_r}{|c_r|k_r V_r A_{rp}}. \tag{2}
+\]
+Zero contributions impose no row. For live upstream use, \(A_{rp}=\sqrt{N_r/k_r}\,A_{rp}^{\rm dense}\) is the universal option if the latter is a certified dense per-unit-rate bound. For the direct router use apply the table and the score modulus. A joint-moment version uses the bound on the whole product in (1) in place of the product of separate bounds. If all contributions are bounded by sums of monomials in rates and init scales, impose each monomial’s exponent inequality on every admissible ray. A fixed finite sum of nonnegative monomials stays of order at most the budget exactly when each summand does. Growing term counts, such as depth copies, must be included in their coefficients. Mixed terms give joint constraints. The solver should retain the feasible envelope or a declared optimization order. A joint feasible set such as \(\eta_1\eta_2\lesssim t^{-1}\) has no componentwise greatest rate vector.
+
+**Proved — scope of “largest lr / smallest init.”** Formula (2) is the largest individual rate exponent certified by that linear upper envelope with the other budgets and scales fixed. There is no general largest *stable* rate implied by the two caps. For a positive normalized route with uniformly bounded old and new values and multiplier, the full finite forward change is bounded for every rate for which the route is defined, even when the linear score-action bound grows. Conversely, the signed-score and flip examples show why the caps alone cannot ensure stability. There is also no smallest positive initialization scale from an upper stability inequality. For example, reducing the std of an independent centered Gaussian linear score map reduces its init logit RMS exactly in proportion to the std. Fix the gauge and any needed nondegeneracy constraints, then compute the **upper** feasible init envelope from the forward and change rows. A lower init bound requires a separate premise, such as a radius or a certified denominator floor. This is the distinction between the stability rows in `solve.py:1544,1643` and the lower-side desiderata in `solve.py:1550–1556,1614–1619`.
+
+### Sharpness and ray gaps
+
+**Proved — upstream sharpness.** In P211’s Gaussian rank-one example the ratio of routed RMS to \(k\) times dense score RMS is
+\[
+R_{\rm P211}=\sqrt{\frac{N(n-1)}{k(n+N-2)}} .
+\]
+It is \(1/\sqrt2\) times the universal allowance on \(n=N\), and approaches the allowance when \(n/N\to\infty\). Exact equality in the universal bound is possible for every \(N\ge k\): put \(R=v w^\top/\sqrt k\), where \(w\) is unit and flat in the upstream coordinates and \(v\) is a balanced \(\pm1\) contrast on \(T\), zero elsewhere. Use a strict old cutoff and scalar expert values \(v_i\). The gradient on a one-column upstream projection is \(\sqrt{k}w\). Its polar, NS, Adam sign, and SGD directions are all scalar multiples of \(w\), and the score changes are supported on \(T\). This is an exact finite-step witness for raw scores. For normalized affine scores, centering gives equality too when the selected score sum is unchanged. The witness also works at fixed width with growing \(N\), so the Gaussian one-axis result cannot replace the universal rule on arbitrary trained routers.
+
+**Proved — router-own sharpness and no lower side.** With one position, choose \(x\ne0\), positive equal old selected scores, and a nonzero centered contrast supported on \(T\). Its logit cotangent can be chosen proportional to that contrast. The rank-one polar of \(\delta x^\top\) maps \(x\) to a vector of norm \(X\) supported on \(T\), attaining the selected polar cap. Rank-one zero-damping NS has the same exponent with its nonzero polynomial factor. A flat \(x\) and equal absolute selected marks also attain the first-step Adam row bound with zero damping. P212 provides the complementary obstruction for a fresh query. Its two equal-singular-value laws have identical declared diagnostics and fresh energies \(b^2/k\) and \(d^2/k\). Keeping \(b^2+d^2\) fixed while \(d/b\downarrow0\) makes the gain ratio arbitrarily large. The same scaling is exact for the finite equal-tap law, without a population-limit argument. One may choose \(d/b=t^{-p}\) on a ray for any \(p>0\) within this family. The common input-energy diagnostic is unchanged between the two arms at each size. Rate ratios for an identical linear output read then differ by \(t^p\). Zero routed gain is possible even at nonzero logit gain, for example if the normalized score change is radial or all selected values coincide. Thus there is no law-free finite bound on the gap to a maximal-update rate. [P212 finite law](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P212-astra.txt:144>)
+
+**Proved — ray exponents under the stated comparisons.** Let \(N\asymp EG,\ k\asymp G\), with ray powers \(n\sim t^w,\ E\sim t^e,\ G\sim t^g\) on rays with admissible extents. The entries below are powers of \(t\). A positive reading-gap power corresponds to shrinking a rate by that power **if** the old reading is the binding linear stability row. The last column compares the own Muon cap with a benchmark \(A_{\rm sel}\asymp X/\sqrt n\) for the unwrapped selected logit action, only where that benchmark is feasible. It is not a lower bound.
+
+| Ray | Universal upstream allowance | P211 excess over aligned dense reading, positive part | Own Muon cap divided by benchmark |
+|---|---:|---:|---:|
+| Width alone | \(0\) | \(0\) | \(w/2\) |
+| Experts alone | \(e/2\) | \(0\) | \(0\) |
+| Granularity alone | \(0\) | \(0\) | \(-g/2\), so the benchmark cannot persist |
+| Joint | \(e/2\) | \([\min(w,e+g)-g]_+/2\) | \((w-g)/2\) where feasible |
+
+**Proved.** The middle column comes from \(R_{\rm P211}\asymp \sqrt{\min(n,N)/k}\), for \(n\ge2\). The last column comes from \((X/\sqrt k)/(X/\sqrt n)\). On all rays the true ratio in (2) to a law-specific maximal-update rate can be arbitrarily small when the law has no lower action certificate. At \(k=N\) the selected/dense conversion costs exactly one; normalization and the value read can still have null directions.
+
+## 3. SGD and Adam upstream, and what the goldens establish
+
+**Proved — the rank-one mechanism extends to Adam.** Use P211’s Gaussian router with entry variance \(1/n\), \(x\) unit, a one-column upstream projection followed by normalization, held selection, raw scores, and scalar signs \(v\) on \(T\). Conditional on \(x,Rx,v\), let \(b=v/\sqrt{k}\) on \(T\), \(P=I-xx^\top\), and \(u=PR^\top b\). For an upstream tangent direction \(q=q(u)\in x^\perp\), put \(A=u^\top q\) and \(B=\|q\|_2^2\). Gaussian orthogonal decomposition in member space gives
+\[
+Rq=b A+\sqrt{B/n}(I-bb^\top)Z,\qquad Z\sim N(0,I_N)
+\]
+with the displayed residual law conditional on \(u\). The scalar routed change has tangent \(\sqrt{k}A\), and the dense squared score RMS in expectation is \((\mathbb EA^2+(N-1)\mathbb EB/n)/N\). Thus the squared excess over the aligned dense reading is
+\[
+\frac{N}{k}\frac{\mathbb EA^2}{\mathbb EA^2+(N-1)\mathbb EB/n}.
+\]
+For unrescaled SGD use \(q=u\), so \(n\|u\|_2^2\sim\chi^2_{n-1}\). The squared excess is \(N(n+1)/(k(n+N))\). SGD and polar have the same direction; the small difference in the RMS formulas is the random SGD step length. For bias-corrected first-step Adam with zero damping, use \(q=P\operatorname{sign}(u)\). Then \(A=\|u\|_1\). The marginal normal means give \(\mathbb EA\asymp\sqrt n\), since \(\sum_i\sqrt{1-x_i^2}\ge n-1\). Also \(A^2\le n\|u\|_2^2\), \(B\le n\), and \((\mathbb EA)^2\le \mathbb E\|u\|_2^2\,\mathbb EB\). Hence \(\mathbb EA^2\asymp n\) and \(\mathbb EB\asymp n\). Its excess is \(\Theta(\sqrt{\min(n,N)/k})\) as well. This is an exponent proof for the stated first-step law. The referee’s \(0.88\) is a numerical ratio in its fixture, not a transfer constant. [P211 referee, optimizer comparison](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P211.md:25>)
+
+**Proved — a sharper init certificate.** If \(R\) is fresh Gaussian independent of \(x\ne0\) and \(T\) is measurable from \(x,Rx\) and exogenous randomness independent of the Gaussian tangent rows, \(R_TP\) conditionally has the law of a \(k\times(n-1)\) Gaussian matrix on \(x^\perp\). The rectangular Gaussian operator bound therefore gives, on its explicit event,
+\[
+d_T(Rq)\ \lesssim\ \sigma_R(1+\sqrt{n/k})\|q\|_2,\qquad q\in x^\perp .
+\]
+It holds simultaneously for adaptive \(q\). Compared with the all-row Gaussian operator *envelope* \(\sigma_R(1+\sqrt{n/N})\|q\|_2\), its positive excess power is the middle column above. For a finite increment with a radial component, add the action of the known \(Rx\) component. A Gaussian CLT read can remain uninflated for a genuinely independent innovation with certified conditional selected moments. A graph path or the label `CLT` by itself supplies no such certificate at a trained state. This is the sharper replacement for the built part of `PROPAGATION_SPLIT` where its additional hypotheses hold. [Dense gain](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:426>) · [Gaussian operator theorem](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Composition3/RectOpNorm.lean:167>)
+
+**Proved — strict list of affected readings at `9ca8e43e5`.**
+
+| Saved configuration | Live upstream use to which the correction applies |
+|---|---|
+| `moe.txt`, SGD default, `init_grads`, and `indep_act_beta_half` | `embed` and `ln` via the router input. Their μP rates are \(n,\sqrt n,n\), respectively, at lines 92–93, 1092–1093, and 2052–2053. |
+| `moe.txt`, Adam in the same three settings | `embed` and `ln`, at lines 292–293, 1284–1285, and 2252–2253. Their rates are \(\max(G^{-1/2},n^{-1/2}),1,\max(G^{-1/2},n^{-1/2})\). |
+| `moe_unnormalized.txt`, default SGD and Adam | The same paths via `embed` and `ln`, at lines 92–93 and 292–293. The raw rule also needs the corrected selected factor in `PRODUCT` wherever it reads that change. |
+| V4.1 AdamW | Every live score-input use of either route, identified by the change-path walk. This includes `embed.weight` and the corresponding `*.moe.norm.weight`, rendered at `P156-engine-9ca8e43e5.txt:180,210,250`. An encoder router can be an upstream use for the decoder route. Its own-row certificate only applies at its own route. |
+
+**Proved — corrected exponent and limits of the bug list.** For a particular weight term let \(a\) be the output budget exponent, and let \(j\) be the exponent of its certified **per-unit-rate** dense score action. The corrected aligned rate ceiling on that ray is
+\[
+\ell_{\rm cap}
+=a-j-\deg|c_r|-\deg k-\deg V+\deg H-\tfrac12(\deg N-\deg k).
+\tag{3}
+\]
+Intersect it with the other stability constraints. If the aligned dense row was exactly binding, (3) lowers the rate exponent by \(e/2\). If the existing rate has slack \(s\ge0\) against that row, the additional cut is \([e/2-s]_+\). A comparison with the init `WEIGHTS_SPLIT` row must also account for the change in the value gain. Neither a dominant expert-value update nor a passing full-output conformance check verifies the old score contribution. Conversely, a growing ratio to the old score contribution does not prove that the full routed change grows. The frozen-value normalized example above is a counterexample to that inference. These are defects in the use of `DX` at `route.py:321,331`, and in the scope of `SUMMED_ROUTER_UPDATE` at `assumptions.py:1464–1472`. The evidence does not support a strict list of shipped coefficient values to reduce. The recorded V4.1 AdamW issues also include independent grown-map failures at `P156-engine-9ca8e43e5.txt:265`.
+
+**Proved — a separate SGD check worth distinguishing.** If the only available router gradient bound is dense RMS, the selected buffer may itself cost \(\sqrt{N/k}\). For one position, a nonzero selected cotangent with fixed per-active-row scale has dense RMS smaller by exactly \(\sqrt{k/N}\). In a raw \(\sqrt{\operatorname{softplus}}\) route with fixed \(n,k\), held selection, strict old cutoff, constant input norm, and fixed nonzero signed values, an SGD rate proportional to \(\sqrt{N/k}\) makes logits of the negative-mark rows grow as \(\sqrt{N/k}\). Their raw routed contribution then grows as \((N/k)^{1/4}\). This is an explicit failure of treating dense gradient dilution as an active-row rate allowance, independently of upstream propagation. With \(\|x\|_2^2\asymp n\), \(d_T(\delta)\lesssim G^{-1}\), and a selected-logit budget of order one, the corresponding one-position row cap is \(G/n\), rather than the dense-gradient candidate \(E^{1/2}G/n\) visible at `moe_unnormalized.txt:94`. That is a conditional exponent correction for this gradient regime. The complete golden graph would still need its own gradient, output, and selection certificates.
+
+## 4. Engine rule and release predictions
+
+**Proved — implementation contract.** Use the bound in the solve and in the rendered decision. The following file and line references are to `9ca8e43e5`.
+
+1. At `route.py:149–160,205–235`, classify **uses and live change paths** before grouping by parameter name. Distinguish the route’s own row map, upstream propagation, and mixed terms. At `keymask.py:145–150` the delta rule ignores the selector under `SELECTION_FIXED`. Cut that path under that existing premise, and retain any independent live path from the same parameter. The analogous exact zero at `route.py:216–220,540–546` is the held normalized \(k=1\) weights path. A reselection path still needs coverage.
+2. At `route.py:321–350`, replace the relevant operand of `DWEIGHT` by the selected envelope. Use it for `WEIGHTS` and `PRODUCT`. Use the full aligned Cauchy–Schwarz gain, or a separately certified value operator bound, wherever the old split is unsupported. Keep the direct own-row certificate separate. Do not insert the same exposure factor into `D_SCORES`, optimizer damping, or schedules. Mark the new upper claim unattained so `solve.py:1548–1556,1636–1647` consumes it for stability without using it as evidence of a lower bound.
+3. At `route.py:413–424,516–521`, replace `_unsplit_router`’s blanket failure with per-use `Decided(..., Decision.BOUNDED, ...)` when the required envelope closes. Report the bound, the covered routes and ray regimes, and **maximality undetermined**. `assumptions.py:299–303` should describe `BOUNDED` as an upper-side verdict. Reserve `NotMaximal` at `:354–356` for a proved gap. At `route.py:444–457` and `assumptions.py:1417–1420,1464–1490`, remove `ROUTER_MAXIMALITY` for the bound-only uses and restrict `SUMMED_ROUTER_UPDATE` to the actual own-descent or independently certified weighted-moment regime. A generic sign/aligned label does not justify that premise. Fixed counts preserve the exponent of the dense conversion. Two-sided status still requires a lower bound.
+4. Read dimensions and exposure, executed score and ranking maps, multiplier, normalization, optimizer and wrappers, gradient or norm envelopes, horizon, and any declared moment or margin certificates. Keep `NotDerived` for an uncovered required input to the bound, such as an uncertified divisor, a live flip exceeding the available envelope, or a missing buffer or grown-map bound. Keep other graph failures independent. Base constants come from the declared laws or from deterministic inequalities. Parameterization at `parameterization.py:219–240` should translate the resulting step envelope through the actual gauge, decay, and optimizer descriptor.
+
+**Proved — conditional router rate values.** Define \(Q=\tau H/(|c_r|kV L_f)\) when a scalar score Lipschitz bound \(L_f>0\) applies to the accountable step. With \(X\asymp\sqrt n\), (2) gives the following **own, held-weight** rate ceilings. Other terms can supply tighter rows. For normalized routing \(Q\asymp1\) requires the stated budget, score and value bounds. Raw routing has \(H=1\), so substituting \(Q=1\) there requires a bound on \(kV|c_r|L_f/\tau\).
+
+| Router in saved rendering | Ceiling, suppressing width-independent safety constants |
+|---|---:|
+| Plain Muon golden, `moe.txt:494,1478,2454` and `moe_unnormalized.txt:494` | \(Q\sqrt{k/n}\). Where \(Q\asymp1\), this changes the displayed \(E^{1/2}G^{1/2}n^{-1/2}\) candidate to \(G^{1/2}n^{-1/2}\). |
+| HyperP golden, `moe.txt:694,1670,2654` and `moe_unnormalized.txt:694` | \(Q\sqrt{k}/(\sigma_R n\sqrt N)\) using the rank-free sphere bound. This is \(Q E^{-1/2}\) at effective init std \(n^{-1}\), and \(Q E^{-1/2}n^{-1/2}\) at \(n^{-1/2}\). |
+| V4.1 and Kimi K3 Muon routers | \((Q/\gamma)\sqrt{k/[n\max(n,N)]}\), with \(\gamma=0.18\) and \(0.2\), respectively. The NS bound adds the factor \(1/L_{\rm NS}\). |
+| AdamW router at \(X\asymp\sqrt n\) | \(Q/(C_\beta n)\) is sufficient for the direct gradient step. With \(Q,C_\beta\asymp1\), this has the exponent of V4.1’s displayed own rate \(n^{-1}\). |
+
+**Proved.** The shape-scaled entry uses the executed \(b_{\rm opt}=\gamma\sqrt{\max(n,N)}\). When \(N\asymp EG,\ k\asymp G\) its power is \(\deg Q+(g-w-\max(w,e+g))/2\). On the \(n\ge N\) branch and with \(Q\asymp1\), it is \(G^{1/2}n^{-1}\); the saved \(n^{-1}\) is already no larger in exponent there. On the high-expert branch it is \(E^{-1/2}n^{-1/2}\). The HyperP row uses a radius \(r\asymp\sigma_R\sqrt{nN}\) and a proposed step of Frobenius norm \(|\eta|r\). Retraction to the same sphere moves the old point by at most \(2|\eta|r\), since the correction from the proposed point to the sphere is no larger than the proposed step. A support-rank upper bound cannot improve this to a smaller Frobenius-to-operator constant without additional spectral information. For V4.1 `Balanced` upstream uses a valid fallback is the Frobenius cap from the executed unit-RMS rows or columns. Rank and row normalization alone do not certify the flat-spectrum gain. [Shape wrapper](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:179>) · [Sphere semantics](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:3307>) · [Balanced execution](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:403>)
+
+**Proved — static release counts.** V4.1’s saved refusal has \(14+33=47\) route-use entries and 33 distinct parameter names. Under the existing held-keymask premise the indexer cut removes nine entries and six names. Of the remaining 38 entries across 27 names, two are own-router entries. Kimi K3 has \(7+25+43+61=116\) entries across 61 names, with four own-router entries and no indexer cut. These counts can be read from the saved refusal strings. They are counts of obligations eligible for the new computation, not counts of globally certified coefficients. The saved V4.1 own-router rows are at `P156-engine-9ca8e43e5.txt:122,162`. The saved K3 rows are at `P157-kimi_k3-engine.txt:148,178,208,234`. The saved golden HyperP refusal lists only `W_router`; the plain Muon refusal also lists `embed`. In both, closing the refused path still requires checking live sign/aligned paths under the same rule. [V4.1 issue inventory](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:176>) · [K3 issue inventory](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-kimi_k3-engine.txt:251>)
+
+**Heuristic — expected behavior of a patched solve.** With a closed envelope, those route issues become `BOUNDED`, with the own rows limited by the ceilings above and upstream rows limited by (3) and their other uses. The indexer-only dependencies clear under their existing premise. Exact new values for the upstream parameters and the full golden diff are undetermined from the two refereed caps and the saved renderings. In particular, subtracting \(1/2\) from every listed parameter’s expert-axis rate would incorrectly tighten rows that have slack, vanish, or are already constrained by another use. If the patch does change an effective step scale, re-evaluate the coupled solve and re-render the affected fields through the optimizer descriptor. There is no new epsilon exponent from the selected-score conversion itself.
+
+## 5. Executed formula check
+
+**Numerical.** I evaluated the finite rank-one witness from §2 in NumPy, with no engine imports. The upstream projection had one input column, the raw old scores were \(2\) on \(T\) and \(1\) off it, and the selected values alternated signs. I substituted the exact polar, NS5, first-step zero-damping Adam, and SGD directions into the finite score formula, recomputed the top-\(k\) set, and measured the absolute output difference. Each rate was chosen analytically so the ceiling was \(1/4\). No rate or constant was fitted.
+
+| \(n,N,k\) | Observed change / bound, each of the four directions | Old dense reading / bound |
+|---|---:|---:|
+| \(16,16,2\) | 1.000000 | 0.353553 |
+| \(64,64,2\) | 1.000000 | 0.176777 |
+| \(256,256,2\) | 1.000000 | 0.088388 |
+| \(256,256,8\) | 1.000000 | 0.176777 |
+| \(256,256,32\) | 1.000000 | 0.353553 |
+| \(16,4,2\) and \(256,4,2\), fixed-count control | 1.000000 | 0.707107 |
+| \(256,32,32\), all selected | 1.000000 | 1.000000 |
+
+**Proved — meaning of the control.** The fixed-count fixture has a two-sided \(\Theta(1)\) change because its chosen contrast attains Cauchy–Schwarz, and the old reading has the same exponent. `_fixed_selection` at `route.py:138–143` checks fixed \(k,N\). It does not prove noncancellation: replace those values by equal values in a normalized route and the held-weight change vanishes for every optimizer and rate. This check exercised the formulas, including finite reselection semantics on a strict cutoff. Under the run restrictions, I did not execute `derive_for`, `EngineOptimizer.step`, repository tests, training, or Lean. The engine integration test should compare the replayed held-weight change to the **emitted** envelope and require the old dense reading to fail on the growing-\(N/k\) arm.
+
+## 6. Lean obligations
+
+**Proved — proposed Lean statements and proof steps.** These are mathematical proof obligations for the bounded rule. No Lean build was run.
+
+1. **`selected_rms_le`.** For `u : Fin N → ℝ`, `T : Finset (Fin N)`, and `0 < T.card`, prove
+   \[
+   \frac{\sum_{i\in T}u_i^2}{(T.\mathrm{card}:\mathbb R)}
+   \le \frac{N}{T.\mathrm{card}}\,
+       \frac{\sum_i u_i^2}{(N:\mathbb R)}.
+   \]
+   Use `Finset.sum_le_sum_of_subset_of_nonneg`, `Finset.subset_univ`, and `sq_nonneg`. Derive \(N>0\) from the card inequality. Clear the positive denominators, then use `Real.sqrt_le_sqrt`, `Real.sqrt_mul`, and `Real.sq_sqrt` for the RMS corollary. Reuse `sparse_rms_identity_holds` for the zero-padded restriction and the equality case, and the `Real.rpow_add`/`Real.rpow_sub` pattern in `sparse_rms_scaling_holds` for the coefficient \(+\tfrac12\,\texttt{members}-\tfrac12\,\texttt{top}\). Use `Ops.routeSel_card` with \(k\le N\) for the executed selector. [Sparse RMS](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:593>) · [Executed selector](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/OpsReal/Route.lean:41>)
+2. **`routed_sum_sq_le`.** For `a : Fin N → ℝ` and `v : Fin N → Fin D → ℝ`, prove
+   \[
+   \sum_d\Big(\sum_{i\in T}a_i v_{id}\Big)^2
+   \le
+   \Big(\sum_{i\in T}a_i^2\Big)
+   \Big(\sum_{i\in T}\sum_d v_{id}^2\Big).
+   \]
+   Apply `Finset.sum_mul_sq_le_sq_mul_sq` coordinatewise and sum with `Finset.sum_le_sum`. Factor with `Finset.mul_sum` and commute finite sums with `Finset.sum_comm`. For normalized weights use `Ops.route_apply`, reindex the selected entries by `Fin T.card`, then use `route_weight_change_identity_holds` for each coordinate. Divide by \(D>0\) and \(S'^2>0\). The raw result is the same inequality with \(H=1\). This verifies the aligned `WEIGHTS` row at `route.py:331–332` and the corresponding `PRODUCT` inequality with the value changes in place of values. The exponent is `scale + top + dscoreSelected + value - normalizer`, including `scale` from `HELD`. The sharper init envelope can use `Comp3.gaussian_rect_opNorm` and `route_weights_split_scaling_holds` for its exponents. The latter’s own-descent moment hypotheses do not carry over. [Quotient identity](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:216>) · [Split scaling](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:585>)
+3. **Composition and witnesses.** Restrict `Rules.Actions.orthogonalise_opBound` by the finite nonnegative-sum lemma from item 1. Use `StepConstants.orthogonalise_rank_one` for the nonzero NS witness, and `abs_adamDir_le` and `frobenius_sgdBuf` for the optimizer corollaries. Reuse `propagation_split_identity_holds` only on the side where its dense Gaussian and independence hypotheses hold. Use `keymask_restriction_identity_holds` for the change-path cut. Use `route_change_split_identity_holds`, `RouteFlips.flip_gap_lt`, and `RouteFlips.flip_part_le_diam` for the reselection obligation. For \(L^2\), integrate the squared pointwise inequality using `integral_mono` with the product integrable. No independence is needed for that integration step. The deterministic rank-one witness proves sharpness without formalizing Gaussian conditioning. Formalizing the sharper Gaussian regime additionally needs conditional orthogonal decomposition and the second and fourth Gaussian moments. [Propagation identity](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedRules.lean:26>) · [Keymask identity](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Compression.lean:324>) · [Route change identity](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/RouteFlips.lean:10>)
+
+**Proved — final disposition.** The selected-RMS and routed Cauchy–Schwarz claims are enough to replace the forced **two-sided** refusal with a stability-only calculation wherever the remaining bounds are certified. The router-own and upstream witnesses show why the upper rows must be present in the solve, and why they must never be presented as evidence of an attained update.

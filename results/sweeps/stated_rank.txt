@@ -1,0 +1,162 @@
+params per release section {'V4.1/DEEPSEEK_V41': 83, 'V4.1/ADAMW': 83, 'GDN/ADAMW': 60, 'GDN/MUON': 60, 'KDA/ADAMW': 63, 'KDA/MUON': 63, 'Llama/ADAMW': 12, 'Llama/MUON': 12}
+rank | release coef-reads | grid sections | name | const | release sections
+1 3052 165 'summed backward noncancellation' SUMMED_BACKWARD_NONCANCELLATION GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+2 3052 165 'non-lazy tensors' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+3 3052 165 'dense gradient support' DENSE_GRADIENT_SUPPORT GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+4 3052 165 'trained random backward independence' TRAINED_RANDOM_BACKWARD_INDEPENDENCE GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+5 3052 165 'dense gradient support beyond the sample' DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+6 3052 165 'backward alignment' BACKWARD_ALIGNMENT GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+7 3052 160 'uniform ids' UNIFORM_IDS GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+8 3052 157 'random backward independence' RANDOM_BACKWARD_INDEPENDENCE GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+9 3052 145 'unit crossover constant' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+10 3052 140 'nondegenerate reads' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+11 3052 140 'canonical built part' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+12 3052 130 'bounded radial share beyond the sample' BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+13 3052 130 'norm eps dominance beyond the sample' NORM_EPS_DOMINANCE_BEYOND_SAMPLE GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+14 3052 130 'norm eps dominance' NORM_EPS_DOMINANCE GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+15 3052 130 'bounded radial share' BOUNDED_RADIAL_SHARE GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+16 3052 126 'conditionally Gaussian update coherence' CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+17 3052 126 'attained step magnitude' ATTAINED_STEP_MAGNITUDE GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+18 3052 121 'readout coherence, generic constants' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+19 3052 120 'product change moments' PRODUCT_CHANGE_MOMENTS GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+20 3052 110 'use-sum noncancellation beyond the sample' USE_SUM_NONCANCELLATION_BEYOND_SAMPLE GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+21 3052 110 'use-sum noncancellation' USE_SUM_NONCANCELLATION GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+22 3052 100 'contraction forward moments' CONTRACT_FORWARD_MOMENTS GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+23 3052 100 'spread attention' SPREAD_ATTENTION GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+24 3052 100 'spread attention beyond the sample' SPREAD_ATTENTION_BEYOND_SAMPLE GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+25 3052 5 'operand coordinates uncorrelated' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+26 3052 0 'traced power laws along width' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+27 2884 10 'attained divisors' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+28 2471 99 'tested-use noncancellation' TESTED_USE_NONCANCELLATION GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW
+29 2471 99 'declared P_eff' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON V4.1/ADAMW
+30 2044 125 'attainment step undetermined' ? KDA/ADAMW KDA/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+31 2044 76 'eps below the trained gradient' EPS_BELOW_TRAINED_GRADIENT KDA/ADAMW KDA/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+32 1890 80 'head-averaged scores' HEAD_AVERAGED_SCORES GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON
+33 1890 0 'common part of copy sum at scaled_dot_product_attention_key_shared' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON
+34 1890 0 'common part of copy sum at scaled_dot_product_attention_value_shared' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON Llama/ADAMW Llama/MUON
+35 1722 10 'symmetric activation input' SYMMETRIC_ACT_INPUT GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON
+36 1722 0 'integrable normalised read' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON
+37 1722 0 'independent scan inputs' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON
+38 1722 0 'effective memory' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON
+39 1722 0 'first-order change' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON
+40 1722 0 'uncorrelated scores' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON
+41 1722 0 'pooled gate energy' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON
+42 1722 0 'write/erasure path noncancellation' ? GDN/ADAMW GDN/MUON KDA/ADAMW KDA/MUON
+43 1526 63 'orthogonal_flat_spectrum' ? GDN/MUON KDA/MUON Llama/MUON V4.1/DEEPSEEK_V41
+44 1526 63 'orthogonal saturated Newton-Schulz branch' ? GDN/MUON KDA/MUON Llama/MUON V4.1/DEEPSEEK_V41
+45 1526 63 'post-filter normalisation memory class' ? GDN/MUON KDA/MUON Llama/MUON V4.1/DEEPSEEK_V41
+46 1526 35 'row-space share' ? GDN/MUON KDA/MUON Llama/MUON V4.1/DEEPSEEK_V41
+47 1526 35 'orthogonal input-covariance capture' ? GDN/MUON KDA/MUON Llama/MUON V4.1/DEEPSEEK_V41
+48 1526 35 'damped normalisation floor' ? GDN/MUON KDA/MUON Llama/MUON V4.1/DEEPSEEK_V41
+49 1330 104 'inits held on joint rays' ? Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+50 1330 65 'grown-map near identity' GROWN_MAP_NEAR_IDENTITY Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+51 1330 65 'grown-map attainment' GROWN_MAP_ATTAINMENT Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+52 1330 55 'depth coherence policy' DEPTH_COHERENCE Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+53 1330 0 'structural depth depth' ? Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+54 1330 0 "Stated(name='grown update operator" ? Llama/ADAMW Llama/MUON V4.1/ADAMW V4.1/DEEPSEEK_V41
+55 1162 65 'activation alignment' ACTIVATION_ALIGNMENT V4.1/ADAMW V4.1/DEEPSEEK_V41
+56 1162 45 'uncorrelated copy gradients' UNCORRELATED_COPY_GRADIENTS V4.1/ADAMW V4.1/DEEPSEEK_V41
+57 1162 40 'coefficient-gradient independence' COEFFICIENT_GRADIENT_INDEPENDENCE V4.1/ADAMW V4.1/DEEPSEEK_V41
+58 1162 35 'attained change not cancelled' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+59 1162 30 'correlated operands do not cancel' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+60 1162 30 'nested built share' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+61 1162 20 'balanced exposure' BALANCED_EXPOSURE V4.1/ADAMW V4.1/DEEPSEEK_V41
+62 1162 20 "uncorrelated members' own changes" ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+63 1162 20 'routed member selected every step' ROUTED_SELECTION V4.1/ADAMW V4.1/DEEPSEEK_V41
+64 1162 20 'spread routing weights' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+65 1162 20 "router's own maximality" ROUTER_MAXIMALITY V4.1/ADAMW V4.1/DEEPSEEK_V41
+66 1162 20 'resonant base constants' RESONANT_BASE_CONSTANTS V4.1/ADAMW V4.1/DEEPSEEK_V41
+67 1162 20 'route margin' ROUTE_MARGIN V4.1/ADAMW V4.1/DEEPSEEK_V41
+68 1162 20 'aligned members' ALIGNED_MEMBERS V4.1/ADAMW V4.1/DEEPSEEK_V41
+69 1162 20 'uncorrelated selected members' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+70 1162 20 'boundary avoidance' BOUNDARY_AVOIDANCE V4.1/ADAMW V4.1/DEEPSEEK_V41
+71 1162 20 'per-block grown action' PER_BLOCK_ACTION V4.1/ADAMW V4.1/DEEPSEEK_V41
+72 1162 19 'previous-solve fixed point' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+73 1162 16 'per-axis product kept' PER_AXIS_PRODUCT_KEPT V4.1/ADAMW V4.1/DEEPSEEK_V41
+74 1162 15 'two-scale selection' TWO_SCALE_SELECTION V4.1/ADAMW V4.1/DEEPSEEK_V41
+75 1162 15 'multiplier scale bounds' MULTIPLIER_SCALE_BOUNDS V4.1/ADAMW V4.1/DEEPSEEK_V41
+76 1162 15 'selected-mean centering' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+77 1162 10 'contraction forward product law' CONTRACT_FORWARD_PRODUCT_LAW V4.1/ADAMW V4.1/DEEPSEEK_V41
+78 1162 10 'one-sided gradient coefficients' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+79 1162 5 'rare threshold straddles' SOFTPLUS_RARE_STRADDLE V4.1/ADAMW V4.1/DEEPSEEK_V41
+80 1162 0 'common part of copy sum at matmul_key_shared' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+81 1162 0 'common part of copy sum at matmul_2_key_shared' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+82 1162 0 'uniform init mixing' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+83 1162 0 'traced power laws along experts' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+84 1162 0 'common part of copy sum at matmul_3_value_shared' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+85 1162 0 'common part of copy sum at matmul_4_key_shared' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+86 1162 0 'common part of copy sum at matmul_1_key_shared' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+87 1162 0 'bitwise copies' EXACT_COPIES V4.1/ADAMW V4.1/DEEPSEEK_V41
+88 1162 0 'bounded sinkhorn logits' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+89 1162 0 'exact cancellation' EXACT_CANCELLATION V4.1/ADAMW V4.1/DEEPSEEK_V41
+90 1162 0 'common part of copy sum at expand' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+91 1162 0 'copy deviation' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+92 1162 0 'positive sinkhorn epsilon transfer' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+93 1162 0 'common part of copy sum at matmul_6_key_shared' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+94 1162 0 'Sinkhorn leakage over depth' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+95 1162 0 'slice maximality unchecked' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+96 1162 0 'finite Sinkhorn mixing with eps' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+97 1162 0 'row-block step unchecked' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+98 1162 0 'common part of copy sum at matmul_5_key_shared' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+99 1162 0 'selection fixed over a step' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+100 1162 0 'orthogonal mixed terms' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+101 1162 0 'input-proportional consumer update' INPUT_PROPORTIONAL_UPDATE V4.1/ADAMW V4.1/DEEPSEEK_V41
+102 1162 0 'mixing independent of the writes' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+103 1162 0 'traced power laws along granularity' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+104 1162 0 'common part of copy sum at matmul_7_value_shared' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+105 1162 0 'stream consensus' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+106 1162 0 'spread pooling' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+107 1162 0 'selection bias' ? V4.1/ADAMW V4.1/DEEPSEEK_V41
+108 1162 0 'contracted concat axis' CONTRACTED_CONCAT_AXIS V4.1/ADAMW V4.1/DEEPSEEK_V41
+109 665 41 'full_rank_gradient' ? Llama/MUON V4.1/DEEPSEEK_V41
+110 665 13 'depth cone geometry' ? Llama/MUON V4.1/DEEPSEEK_V41
+111 665 13 'depth residual-support share' ? Llama/MUON V4.1/DEEPSEEK_V41
+112 581 19 'dictionary frame gap' ? V4.1/DEEPSEEK_V41
+113 581 8 'unsplit routed update' UNSPLIT_ROUTED_UPDATE V4.1/DEEPSEEK_V41
+114 581 6 'coupled rules sampled' SAMPLED_COUPLED_RULES V4.1/ADAMW
+115 581 0 'built shares bounded' BUILT_SHARE_BOUNDED V4.1/ADAMW
+116 581 0 'row-block spectra comparable' ? V4.1/DEEPSEEK_V41
+117 581 0 'rank reading' ? V4.1/DEEPSEEK_V41
+118 581 0 'balanced_flat_spectrum' ? V4.1/DEEPSEEK_V41
+119 581 0 'lag lift' ? V4.1/DEEPSEEK_V41
+120 0 55 'fixed norm group entries' FIXED_NORM_GROUP_ENTRIES 
+121 0 37 'grown update operator: decay' DECAYED_UPDATE_OPERATOR 
+122 0 33 'update-input alignment' UPDATE_INPUT_ALIGNMENT 
+123 0 30 'broadcast gradient mean at q_norm' ? 
+124 0 30 'broadcast gradient mean at k_norm' ? 
+125 0 30 'uncertified input capture' ? 
+126 0 28 'sgd sized by its largest gradient' SGD_PEAK 
+127 0 25 'score remainder' SCORE_REMAINDER 
+128 0 25 "a shared input's Gram across positions" ? 
+129 0 25 'readout coherence' ? 
+130 0 25 'values-gradient independence' VALUES_GRADIENT_INDEPENDENCE 
+131 0 25 'gradient independence' CONTRACT_GRADIENT_INDEPENDENCE 
+132 0 25 'Gaussian score moment regime' GAUSSIAN_SCORE_MOMENT_REGIME 
+133 0 25 'coherent averages' ? 
+134 0 25 'key-count score rate' KEY_COUNT_SCORE_RATE 
+135 0 22 'grown update operator: sign' SIGN_UPDATE_OPERATOR 
+136 0 22 'grown update operator: retraction' RETRACTED_UPDATE_OPERATOR 
+137 0 20 'vanishing Z-dot' VANISHING_Z_DOT 
+138 0 20 'aligned head change' ALIGNED_HEAD_CHANGE 
+139 0 20 'random forward independence' RANDOM_FORWARD_INDEPENDENCE 
+140 0 15 'normalised-stream transport' NORMALIZED_STREAM_TRANSPORT 
+141 0 10 'pretrained weights as sources' ? 
+142 0 10 'exchange execution arithmetic' EXCHANGE_EXECUTION_ARITHMETIC 
+143 0 10 'exact zero products' ZERO_PRODUCTS 
+144 0 10 'init stream/branch orthogonality' INIT_STREAM_BRANCH_ORTHOGONALITY 
+145 0 8 'eps-damped onset' EPS_DAMPED_ONSET 
+146 0 8 "streams read at their start's change" ? 
+147 0 5 "router's own descent" ROUTER_OWN_DESCENT 
+148 0 5 'own-row readout' ? 
+149 0 5 'use positions' USE_POSITIONS 
+150 0 5 'broadcast gradient mean at skip' ? 
+151 0 5 'broadcast gradient mean at q_norm1' ? 
+152 0 5 'step sized at the init gradient' INIT_SIZED_STEP 
+153 0 5 'aligned routed product' ? 
+154 0 5 'broadcast gradient mean at q_norm0' ? 
+155 0 5 'broadcast gradient mean at k_norm0' ? 
+156 0 5 'value-change coherence' VALUE_CHANGE_COHERENCE 
+157 0 5 'writes mean zero over depth' ? 
+158 0 5 'summed router update' SUMMED_ROUTER_UPDATE 
+159 0 5 'broadcast gradient mean at k_norm1' ? 
+160 0 2 "streams not read at their start's change" ? 

@@ -1,0 +1,240 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** The mark-coherence parameter \(\kappa\) is identifiable from a declared **joint signed-mark law**. The router initialization, input coherence, score distribution, and even the complete distribution of the top-\(k\) masks do not identify it. More importantly, supplying the correct \(\kappa\) still does not identify the fresh action. Two balanced routers can have the same inputs, scores, masks, \(\rho,\kappa,V_{\rm eff},n,N,k,M\), and mark-energy distribution, while their fresh polar actions have an arbitrarily large ratio. The missing information is which **input directions** the residual marks accumulate in, and which part of the resulting update the fresh mask reads.
+
+**Numerical.** I reproduced all four requested values. The toy gave fresh polar \(A^2=5.24923,\ 8.97294\). The replica gave fresh shape-scaled RMS \(3.43843,\ 8.16106\). Below I give nontrivial intervals enclosing each measurement, an exact population rule, and a six-case check through the shipped route and optimizer.
+
+## 1. What \(\kappa\) measures
+
+**Proved — definition.** Freeze the persistent state \(\mathcal C\) shared by history and query, including the input dictionary, router, and any persistent contrast dictionary. Let \(\tau\) be the source, \(x=\mu_\tau+\xi\), with \(\mathbb E[\xi\mid\mathcal C,\tau]=0\). Use the actual signed logit cotangent \(\delta\in\mathbb R^N\), including its zeros outside the selection. With finite second moments and positive denominators, define
+\[
+ \rho=\frac{\mathbb E\|\mathbb E[x\mid\mathcal C,\tau]\|^2}
+             {\mathbb E\|x\|^2},\qquad
+ J=\mathbb E\|\delta\|^2,\qquad
+ a_\tau=\mathbb E[\delta\mid\mathcal C,\tau],\qquad
+ \boxed{\ \kappa=\frac{\mathbb E\|a_\tau\|^2}{J}\ }.
+\]
+These are energy shares, so a common nonzero mean counts as predictable. Conditional Pythagoras gives \(0\le\kappa\le1\) and \(\mathbb E\|\delta-a_\tau\|^2=(1-\kappa)J\). If \(J=0\), this gradient path has zero action and \(\kappa\) has no denominator. If \(\delta,\delta'\) are conditionally independent repeats at the same \((\mathcal C,\tau)\), then
+\[
+                         \kappa J=\mathbb E\langle\delta,\delta'\rangle.       \tag{1}
+\]
+Averaging away the frozen contrast dictionary *before* taking the square can turn a perfectly reproducible signed mark into a zero conditional mean.
+
+**Proved — what a score quadrature computes.** For this normalized route, write \(S=\operatorname{topk}(f(Wx)+b)\), \(Z=\sum_{i\in S}f(z_i)\), \(w_i=f(z_i)/Z\) on \(S\), and \(t_i=\langle g,v_i\rangle\). The graph supplies the matrix \(B(z)\) whose selected rows are
+\[
+             B_i(z)=\frac{c f'(z_i)}{Z}(e_i-w)^\top,\qquad \delta=B(z)t .
+\]
+For the **indicator** mark, (1) gives \(\mathbb E|S\cap S'|/k\). This is a survival probability. For the **gradient** mark, (1) contains the signed contrast, the centering, and the two Jacobians. For example, multiplying every occurrence's contrast by a new independent fair sign leaves all scores, masks, survival probabilities and mark norms fixed, and gives \(\kappa=0\). The original law can have \(\kappa>0\). Both laws execute the same route Jacobian. [Shipped route, `torch_ops.py:177`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:177>) · [Normalized weight change, `claims/routing.py:103`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/routing.py:103>)
+
+**Proved — certified quadrature for the actual toy law.** In `toy_V.py`, \(t=C_\tau\) is a frozen independent standard Gaussian vector for each type. Integrating it out gives the specific answer
+\[
+ \boxed{\quad
+ \kappa_{\rm toy}=
+ \frac{\mathbb E_{W,\mu,\tau}
+          \big\|\mathbb E_{\xi}[B(z)\mid W,\mu,\tau]\big\|_F^2}
+      {\mathbb E_{W,\mu,\tau,\xi}\|B(z)\|_F^2}.
+ \quad}                                                                    \tag{2}
+\]
+Use the script's uniform-box \(W\), Gaussian embedding and innovation, and its RMS normalization *before* applying \(W\). The script's input \(0.5\) is the mixing parameter before normalization. Equation (2) uses the executed normalized input without equating that parameter to a finite-dictionary conditional energy ratio. For a general declared conditional contrast law, use (1) with its first and second moments inside the score integral. An unspecified contrast law leaves \(\kappa\) undeclared.
+
+**Proved — an error certificate for (2).** Evaluate the numerator as the integral of \(\langle B(z),B(z')\rangle_F\) with independent innovations and shared \(W,\mu,\tau\). For \(f=\sqrt{\mathrm{softplus}}\), \(f'/f\le1/2\), \(Z\ge f(z_i)\), and \(\|e_i-w\|^2\le2\). Thus both integrands have absolute value at most \(K=c^2k/2\). For \(q\) independent standard Gaussian coordinates in an integral, truncation to \([-L,L]^q\) costs at most \(2qK\Phi(-L)\). Partition that box and the bounded \(W\)-box. Give each cell its product probability mass, enclose its integrand by outward interval arithmetic, and give unresolved cutoff or normalization cells the full integrand interval. Subdivide until the summed enclosures, including the tails, give the requested ratio width with a positive lower denominator. The integrands are continuous off cutoff ties and zero normalization vectors, sets of measure zero for this toy. Bounded convergence gives termination for each positive tolerance. The dimension can make this expensive. It is a certified quadrature with no sampling or fitted coefficient. An arbitrary supplied distribution needs its own effective integration and tail certificate. [Exactness requirement, `docs/todo.md:171`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/todo.md:171>)
+
+## 2. The fresh-action theorem
+
+**Proved — exact rule for any residual-dependent mask.** Let \(h_t\) include the executed filter tap and loss reduction, and form
+\[
+ D=\sum_{t=1}^M h_t\delta_t x_t^\top,\qquad
+ T=U\operatorname{diag}(g_j)V^\top .
+\]
+Here \(D=U\operatorname{diag}(s_j)V^\top\). Polar has \(g_j=1\) on retained modes. NS5 has
+\[
+ g_j=p^{\circ5}\!\left(\frac{s_j}{\|D\|_F+\epsilon}\right),\qquad
+ p(s)=3.4445s-4.7750s^3+2.0315s^5 .
+\]
+Use the executed polar rank cut and a defined normalization at zero. Hold the router input and other parameters fixed when reading the router's own step. Let \(\mathcal H\) contain the history and persistent state, \(t_i=T^\top e_i\), and define the **mask-weighted input moment**
+\[
+ K_i(\mathcal H)=\mathbb E[1_{\{i\in S_*\}}x_*x_*^\top\mid\mathcal H].
+\]
+Then, with the pre-step top-\(k\) selection,
+\[
+ \boxed{\qquad kA^2=\mathbb E\sum_{i=1}^N t_i^\top K_i(\mathcal H)t_i .\qquad} \tag{3}
+\]
+This follows by expanding the selected squared norm row by row and conditioning. It holds for \(M>n\), deficient rank, skewed types, and either aspect ratio. A fresh query uses its conditional population law. A current query uses its tagged joint law with the history. Substituting a fresh law for that tag changes \(K_i\). [NS5 and rank cut, `newton_schulz.py:75`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/newton_schulz.py:75>) · [P169 fresh/current verdict](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P169.md:87>)
+
+**Proved — two-sided certificate.** Any certified Loewner bounds \(K_i^-\preceq K_i\preceq K_i^+\) give
+\[
+ \frac1k\mathbb E\sum_i t_i^\top K_i^-t_i
+ \ \le A^2\le\
+ \min\!\left\{\frac1k\mathbb E\sum_i t_i^\top K_i^+t_i,\
+                    \frac{L_T^2}{k}\mathbb E\|x_*\|^2\right\},                \tag{4}
+\]
+with \(L_T=1\) for polar and \(121/100\) for real-arithmetic NS5. Restriction of the moment bounds to the row space read by \(T\) suffices. One inexpensive enclosure keeps a leading eigenspace of \(K_i\) exactly and bounds the complementary spectrum by its least and greatest remaining eigenvalues. The two quadratic bounds are sharp given that spectral information. Keeping the full moment makes them equal. In particular there is no need to hypothesize that a row mask commutes with NS5.
+
+**Proved — floor and predictable part.** Equivalently, condition on a field containing \(T,\tau_*,S_*\), put \(m=\mathbb E[x_*\mid T,\tau_*,S_*,\mathcal C]\) and let \(\Sigma\) be the corresponding covariance. P169-sol (1) gives
+\[
+ kA^2=\mathbb E\|P_STm\|^2+
+                 \mathbb E\operatorname{tr}(P_ST\Sigma T^\top P_S).          \tag{5}
+\]
+The conditional cross term vanishes. In general \(m=\mu_{\tau_*}+\mathbb E[\xi_*\mid T,\tau_*,S_*,\mathcal C]\). Even a source-independent residual can have a nonzero mean **given its selection**. The two terms in (5) describe prediction and innovation for this conditioning. They do not by themselves describe directions along and off the output gradient \(g\).
+
+### A count bound that actually uses \(\kappa\)
+
+**Proved — Gaussian bulk with a residual-dependent selector.** There is a useful intermediate theorem between full joint quadrature and P169's coherent blocks. Split \(x_t=(v_t,z_t)\) into selector coordinates and \(d\) bulk coordinates. Suppose
+\[
+ z_t=\sqrt\rho\,g_{\tau_t}+\sqrt{1-\rho}\,e_t
+\]
+with independent standard Gaussian bulk dictionary vectors and innovations. The selector can depend on its own residual. Conditional on labels, its coordinates, masks, signed marks and any auxiliary mark randomness must be independent of the **bulk** Gaussian arrays. For linear Gaussian scores one can take the selector space to contain the router's row space. Marks that also read bulk features, or normalization coupling both spaces, require (3) unless that additional dependence is integrated. Here \(\rho\) denotes the bulk's input share. A separate selector energy is retained explicitly.
+
+**Proved — finite-window leverage.** Let \(A\) have columns \(h_t\delta_t\), \(L_{t\tau}=1_{\{\tau_t=\tau\}}\), \(B=AL\), \(b_\tau=Be_\tau\), and
+\[
+ K=\rho BB^\top+(1-\rho)AA^\top,\qquad
+ Y=\sum_t h_t\delta_t z_t^\top,\qquad
+ c_*=\rho b_{\tau_*},\quad u=K^\dagger c_*,\quad q_*=c_*^\top K^\dagger c_* .
+\]
+Conditional on the selector data and labels, the columns of \(Y\) are independent \(N(0,K)\); each fresh bulk coordinate has covariance vector \(c_*\) with its column. Subtracting \(Y^\top u\) leaves an independent Gaussian innovation of variance \(1-q_*\), also for singular \(K\) by restriction to its range. Thus the exact extension of P169-astra (5) is
+\[
+ kA^2=\mathbb E\!\left[(1-q_*)\|P_ST_z\|_F^2+
+            \|P_S(T_vv_*+T_zY^\top u)\|^2\right].                           \tag{6}
+\]
+For a current occurrence \(t\), replace \(c_*\) by \(\rho b_{\tau_t}+(1-\rho)h_t\delta_t\). This specifies exactly where the current tap enters. For a uniform independent fresh type,
+\[
+ \mathbb E_* q_*=\frac{\rho^2}{V}\operatorname{tr}(K^\dagger BB^\top)
+              \le \frac{\rho\,\operatorname{rank}K}{V}.                      \tag{7}
+\]
+The upper bound follows from \(K\succeq\rho BB^\top\). P169's lower bound \(\rho^2r/V\) used positivity of repeated weights in a common signed direction. Repeated residual marks can cancel in \(b_\tau\).
+
+**Proved — where the scalar \(\kappa\) enters.** For conditionally iid occurrences, uniform types, deterministic taps, \(H_1=\sum h_t,\ H_2=\sum h_t^2\), expansion into equal and unequal occurrence pairs gives
+\[
+ \boxed{\quad \mathbb E\|B\|_F^2
+ =J\left[H_2+\frac{\kappa}{V}(H_1^2-H_2)\right]=:D_B .\quad}                \tag{8}
+\]
+For unequal type probabilities the pair coefficient is \(\mathbb E_{\mathcal C}\sum_\tau p_\tau^2\|a_\tau\|^2\). It need not equal \(J\kappa/V_{\rm eff}\). Even at uniform frequency (8) gives a trace, whereas the leverage in (7) contains an **inverse matrix**. This is why multiplying P169's self-action by \(\kappa\) does not work.
+
+**Proved — explicit conditional \(\kappa\) interval.** Suppose the positive spectrum of \(K\) is certified in \([\ell_-,\ell_+]\) with \(\ell_->0\), \(r=\operatorname{rank}K\le d\), and initially read the bulk operator \(T_0=T([0,Y])\). Define
+\[
+ q_-=\frac{\rho^2D_B}{V\ell_+},\qquad
+ q_+=\min\!\left(\frac{\rho\,\mathbb E r}{V},
+                             \frac{\rho^2D_B}{V\ell_-}\right),\qquad
+ F=\frac1k\mathbb E[(1-q_*)\operatorname{tr}(P_S\Pi_K)],
+\]
+where \(\Pi_K\) projects onto \(\operatorname{ran}K\). Let \(g_-,g_+\) bound the occupied singular gains of the executed transform. Let \(\theta\in[0,1]\) be a certified lower fraction of \(\|T_0Y^\top u\|^2\) retained by the fresh mask, identifying \(T_0\) here with its bulk columns. Zero is always valid. Then
+\[
+ \boxed{\quad
+  g_-^2\left(F+\frac{\theta d q_-}{k}\right)
+    \ \le A_0^2\le\
+  g_+^2\left(F+\frac{d q_+}{k}\right).
+ \quad}                                                                     \tag{9}
+\]
+Indeed \(Y\) spans \(\operatorname{ran}K\) almost surely, so the selected floor trace is bounded by \(g_\pm^2\operatorname{tr}(P_S\Pi_K)\). The vector \(Y^\top u\) is in the right singular space, and its conditional expected energy is \(dq_*\). Apply the gain bounds before the mask and the retention bound after it. Bounding \(K^\dagger\) on its range in (7) and using (8) proves the claim. For polar \(g_-=g_+=1\). For NS5 a strictly positive lower gain requires spectrum information, and \(\theta\) must apply to the executed NS direction. Random gain bounds must be kept *inside* their expectations.
+
+**Proved — actual selector coordinates and the coherent limit.** For \(D=[D_v,Y]\) a valid RMS allowance for (9) is
+\[
+ e=\frac1{\sqrt k}\left\|
+       \|T_vv_*\|+\|(T_z-T_{0,z})z_*\|
+                      \right\|_{L^2}.
+\]
+A bulk squared interval \([l,h]\) becomes \([(\sqrt l-e)_+^2,(\sqrt h+e)^2]\) by Minkowski. Equation (6) avoids this allowance entirely. In the coherent block law use the **refereed sharper result**: with uniform types, positive taps, \(R=N(1-1/k)\), \(J_0=\min(V,R)\), \(\bar r=J_0[1-(1-1/J_0)^M]\), \(d\ge2R,\ d\ge4k\), its polar bulk interval is
+\[
+             \frac{\bar r}{N}+\frac{d\rho^2\bar r}{4kV}
+       \ \le A_0^2\le\
+             \frac{\bar r}{N}+\frac{d\rho\bar r}{kV}.
+\]
+For residual-selected signed marks, (3), (6), or (9) supplies the replacement. The extra spectrum and mask information in (9) is substantive. [Refereed P169 bounds and NS qualifications](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P169.md:65>) · [P169-astra (7)–(8)](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P169-astra.txt:135>)
+
+## 3. Counterexample and numerical acceptance
+
+**Proved — same \(\kappa\), different action, with strict residual-dependent top-\(k\).** Use \(N=4,k=2\) and two disjoint pairs of rows. Let \(\tau,s,u,v\) be independent fair signs. Give both rows in pair \(s\) logit \(+1\) and both in the other pair logit \(-1\), by a linear router reading the selector coordinate \(s\). If \(j_s\) is the unit centered contrast on pair \(s\), take
+\[
+ x=a\tau e_0+s e_1+b u e_{2,s}+c v e_{3,s},
+\]
+with all six axes orthogonal and \(a,b,c>0\). Compare the marks \(u j_s\) and \(v j_s\). Scalar expert contrasts of opposite signs within each selected pair realize them up to the same fixed Jacobian factor. Both full mark vectors are independent of the source. Both have \(\kappa=0,\ V_{\rm eff}=2,\ \rho=a^2/(a^2+1+b^2+c^2)\), balanced exposure and identical score and mask laws.
+
+**Proved.** Take an equal-tap history containing the 16 tuples once and an independent fresh query. A uniformly shifted repeating enumeration gives a stationary history if required. For the first marks the gradient is proportional to \(b\sum_s j_s e_{2,s}^\top\); for the second it is proportional to \(c\sum_s j_s e_{3,s}^\top\). Both have two equal occupied singular values. Their fresh polar energies are exactly \(b^2/k\) and \(c^2/k\). The ratio is unbounded even with \(b^2+c^2\) fixed. NS5 at zero damping multiplies both by the same \(p^{\circ5}(1/\sqrt2)^2\). For iid histories the same limits follow by the strong law: the gradients always lie in the two-dimensional left space and their population limits have full rank there, where the polar is continuous.
+
+**Proved — positive \(\kappa\) does not repair identification.** Use four equiprobable source means \(+a e_A,-a e_A,+a e_B,-a e_B\) on separate mean axes. Let \(h(\tau)=+1\) on axis \(A\) and \(-1\) on axis \(B\). Then \(\mathbb Eh=0\) and \(\mathbb E[h\mu_\tau]=0\). Use marks \((\sqrt t\,h(\tau)+\sqrt{1-t}\,u)j_s\) in one law and replace \(u\) by \(v\) in the other, \(0<t<1\). Both have \(\kappa=t/2\), since \(\|\mathbb E_s j_s\|^2=1/2\). In a balanced complete history the predictable mark contributes zero to \(D\), and the two previous polar energies are unchanged. In general the population matrix contains both \(\mathbb E[a_\tau\mu_\tau^\top]\) and \(\mathbb E[(\delta-a_\tau)\xi^\top]\). Neither matrix is specified by its two marginal energy shares. This also strengthens the structural obstruction in the P163 verdict. [P163 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P163.md>)
+
+**Numerical — direct reproductions.** I reran only the requested width-128 endpoints, seeds \(0,1,2\), with the referee's toy and frozen initialization replica. For each realized history I also evaluated (4) on the finite fresh validation measure. For each output row I kept the top 16 eigenmodes of its mask-weighted input moment, enclosing the other 112 by their extreme eigenvalues. The intervals below are rounded outwards. They certify the finite-measure inequality up to numerical linear algebra error. They are not population confidence intervals or coefficient inputs.
+
+| Probe and observable | \(E=4\), measured | Interval | \(E=64\), measured | Interval |
+|---|---:|---:|---:|---:|
+| Toy, \(\rho_{\rm mix}=.5,\ M=4096,\ V=16\), fresh polar \(A^2\) | 5.24923 | [5.2366, 5.2633] | 8.97294 | [8.7530, 9.5708] |
+| Replica, \(M=512,\ V=256\), fresh polar \(A^2\) | 2.85079 | [2.2900, 3.5121] | 16.05973 | [16.0498, 16.1407] |
+| Same replica, \(0.18\sqrt{128}\,A\) | **3.43843** | [3.0817, 3.8165] | **8.16106** | [8.1585, 8.1817] |
+
+**Numerical.** The toy's NS5 fresh energies were \(5.58410,\ 7.07663\). NS5 exceeds polar at the first endpoint. Using a universal NS attenuation factor would already fail on this fixture. The replica's \(256\) is its vocabulary setting. The experiment supplies no release contextual \(V_{\rm eff}\) or release \(\kappa\). [Referee probe inventory and comparison table](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P169.md:30>)
+
+## 4. What the WEIGHTS upper reading proves
+
+**Proved — finite step, held selection, frozen values.** Let \(s_i,s_i'\) be the old and new selected scores, \(Z,Z'>0\) their sums, \(u=\sum s_i v_i/Z\), and \(c\) the route multiplier. The existing `ROUTE_WEIGHT_CHANGE` identity gives exactly
+\[
+ \Delta y=\sum_{i\in S} b_i,\qquad
+ b_i=\frac{c(s'_i-s_i)}{Z'}(v_i-u).
+\]
+For any unit output-gradient direction \(\hat g\), put \(\alpha_i=\langle b_i,\hat g\rangle\), \(r_i=b_i-\alpha_i\hat g\). Then
+\[
+ \|\Delta y\|^2=(\textstyle\sum_i\alpha_i)^2+\|\textstyle\sum_i r_i\|^2,
+ \qquad
+ (\textstyle\sum_i\alpha_i)^2\le k\textstyle\sum_i\alpha_i^2.                \tag{10}
+\]
+The aligned sum over actual projected terms is therefore an upper bound. If the existing **“uncorrelated members' own changes”** premise holds for the actual weighted off-\(g\) terms, in the precise form \(\mathbb E\langle r_i,r_j\rangle=0\) for \(i\ne j\), then
+\[
+       \mathbb E\|\Delta y\|^2
+            \le k\sum_i\mathbb E\alpha_i^2+\sum_i\mathbb E\|r_i\|^2.          \tag{11}
+\]
+Index by selected slots or zero-pad absent members. Conditional cross-moment zero is sufficient. Equation (11) requires square integrability. It requires no off-\(g\) lower bound and no value law for sizing the router's **own** score action. [Exact quotient, `Proofs/Routing.lean:216`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:216>) · [Off-\(g\) premise, `route.py:282`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:282>) · [Adam reading, `assumptions.py:1464`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1464>)
+
+**Proved — qualification on the shipped exponent.** Triangle inequality proves the factor \(k\) on the projected member amplitude. The engine's `ROUTE_WEIGHTS_SPLIT` additionally reads that amplitude as \(D_{\rm out}^{-1/2}\) of a member's vector term on its per-coordinate convention. That gain needs the projected-value scale already named in `ROUTER_OWN_DESCENT`, and control of its product with the score change. A certificate on \(\mathbb E\|P_S\Delta z\|^2\) alone proves neither. For a counterexample take equal initial selected scores, even \(k\), balanced signs \(\sigma_i\), \(v_i=\sqrt{D_{\rm out}}\sigma_i\hat g\) and selected logit tangent \(\sigma_i\). These tangents are realizable by a rank-one polar step at one input. All off-\(g\) terms vanish, each value has per-coordinate RMS one, and all \(k\) projected terms add with the same sign, with no \(D_{\rm out}^{-1/2}\) reduction. This violates the projected-value CLT premise. It leaves the referee's **conditional** upper reading intact. Also, mere decorrelation of the *unweighted* values does not imply decorrelation of the \(r_i\). [Actual two exponents, `claims/routing.py:126`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/routing.py:126>) · [Projected-value premise, `assumptions.py:1383`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1383>)
+
+**Proved — directly usable upper constant.** Suppose \(|s_i'-s_i|\le L_f|\Delta z_i|\). A sufficient certificate that composes with a scalar logit RMS is a uniform bound
+\[
+ B_y\ \ge\ \frac{|c|L_f}{Z'}
+                   \left(\sum_{i\in S}\|v_i-u\|^2\right)^{1/2}.
+\]
+Cauchy–Schwarz gives \(\|\Delta y\|\le B_y\|P_S\Delta z\|\), hence routed RMS at most \(B_y\sqrt{k}\,|\eta|b_{\rm opt} A\). Use projected values to bound the along-\(g\) component more sharply. A joint mixed-moment bound can replace a uniform \(B_y\). Multiplying two separately supplied RMS values is generally invalid. If selection changes, the exact held-set calculation still needs the separate `FLIP` contribution. At normalized \(k=1\), for example, the held-set weight change is zero while a swap can change the entire output. [WEIGHTS and FLIP, `route.py:314`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:314>)
+
+**Numerical — executed routed-output control.** I used the six-dimensional counterexample with \(a=2,b=1,c=1/4\), all 16 tuples, and a separate evaluation of the uniform fresh law by enumeration. The positive arm uses sign \(\tau\) on the selected pair, giving \(\kappa=1/2\); the two controls use \(u\) or \(v\), giving \(\kappa=0\). Selected values are the opposite pair \(\pm(\text{arm sign},1/2)\), \(g=(1,0)\). I supplied the exact normalized-score VJP to a zero-buffer `EngineOptimizer.step`, with raw step, no decay, \(\eta=0.1,\epsilon=0\), and evaluated both outputs with `torch_ops.route`. All cutoffs stayed strict. For the upper column I used \(L_f=1/2\), \(Z'\ge2f(1-3\eta)\), and the **analytic** action of the finite law. The bound on \(Z'\) follows from \((121/100)\|x\|<3\).
+
+| Transform | Mark sign | Fresh \(A^2\) | Executed routed RMS | Certified upper |
+|---|---|---:|---:|---:|
+| Polar | \(\tau\) | 1.000000 | .0311134 | .0532232 |
+| Polar | \(u\) | .500000 | .0220025 | .0376345 |
+| Polar | \(v\) | .031250 | .0055011 | .0094087 |
+| NS5 | \(\tau\) | .485024 | .0216705 | .0370665 |
+| NS5 | \(u\) | .613955 | .0243807 | .0417032 |
+| NS5 | \(v\) | .038372 | .0060958 | .0104258 |
+
+**Proved for the fixture; numerical for execution.** The type arm has rank one, and both controls have rank two with flat spectrum. Their analytic NS5 gains therefore differ. Replacing the \(v\)-control's action by the type arm's multiplies its predicted polar energy by **32**. Setting the whole predictable action to zero whenever \(\kappa=0\) also fails. The probe checks the actual routed observable and would detect either misuse. It is a check of the mathematical upper through the shipped execution path. A `derive_for` conformance result for `ROUTER_SOURCE_ACTION` requires that proposed claim to exist. [Optimizer step, `torch_optim.py:226`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:226>) · [Existing regression location, `test_routing.py:2971`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_routing.py:2971>)
+
+## 5. Engine decision and release reading
+
+**Proved — implementable rule at `9ca8e43e5`.**
+
+1. Extend P169's per-route-use `RouterSources`, keyed by route output on `Assumptions`. Read the source frequencies and their scaling, feature and signed-mark law including persistent randomness, fresh/current tag, temporal law and validity horizon. Accept `marks_coherent` as the existing special family. Otherwise compute \(\kappa\) by (1), or accept a declared \(\kappa\) **together with** sufficient joint moment or structural certificates. A bare scalar does not enable the rule. Read \(n,N,k,f\), bias and tie semantics, loss reduction, filter taps, transform, damping policy and shape factor from the graph and optimizer where available. [Declaration sites, `assumptions.py:1825`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1825>) · [`Assumptions`, `assumptions.py:1924`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1924>) · [`derive_for`, `solve.py:2927`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:2927>)
+2. Emit `ROUTER_SOURCE_ACTION` from (3)–(4), (6), or the certified family reduction (9). Report the observable, tag, squared floor and predictable contributions for the chosen conditioning, interval, transform, and applicable coverage or spectral hypotheses. For **score** maximality propagate the executed score map, using its derivative in a tangent read or its finite difference in a step read. A two-sided logit result transfers to a two-sided score result only with the appropriate score gain. For positive per-unit-rate gain \(F=b_{\rm opt}A_{\rm score}\), emit \(\eta/\eta_0=F_0/F\) and inverse decay scaling when the policy fixes \(\eta\lambda\). With \(F_i\in[l_i,u_i]\), \(l_i>0\), emit the rate-ratio interval \([l_0/u_1,u_0/l_1]\). Keep \(\epsilon\) on its gradient-amplitude path. Positive rescaling of all marks preserves polar action and rescales a tracking \(\epsilon\). [Router maximality, `assumptions.py:1417`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1417>) · [Orthogonal transform, `calculus.py:2078`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2078>) · [Frobenius reading, `calculus.py:2328`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2328>)
+3. In the **covered coherent family**, the energy exponents are \(0,\ n'+N'-k'-V_{\rm eff}'\), with attained cap exponent \(n'-k'\), where primes denote log-scale powers and coherence and gain factors are fixed. For residual selection the general crossover is equality of the computed terms in (5) or (6). Coverage, selector energy, mask retention, the \(N=n\) shape boundary and NS gain can move it. Generate a power-two sum crossover or a cap crossover only from a certified reduction. In particular \(V_{\rm eff}=\rho\kappa nN/k\) is **heuristic** without an additional law proving that reduction. Report an interval through a transition where an exponent is unidentified. [Crossover representation, `crossover.py:51`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:51>) · [P169 proposed terms](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P169.md:137>)
+4. Use the same per-use result in `_unsplit`, `Route.decided`, `Route.issues`, and the solver's actual `DWEIGHT`/`WEIGHTS` read. Replace the generic `ROW_SPACE_SHARE` reading for the router's certified action. Carry (10)–(11) and their stated hypotheses for member-private values, or use the directly certified aligned bound. Keep the existing semantics for fixed counts and unread scores. Refuse a positive target on zero action, a two-sided rate from an upper-only action, an uncovered parameter use or score-gradient reader, and a training claim beyond the law's horizon. A missing spectral or mask certificate prevents the **count shortcut**; an available exact joint integral still works. A missing value projection or mixed-moment premise limits the routed WEIGHTS read and does not erase a valid local score report. P212 discharges only the router's own parameter use. [Refusal, `route.py:205`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:205>) · [WEIGHTS, `route.py:321`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:321>) · [Decisions, `route.py:413`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:413>) · [Stated premises, `route.py:444`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:444>) · [Issues, `route.py:516`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:516>)
+
+**Proved — V4.1-Flash arithmetic and conditional regimes.** At \(n=5120,\ N=384,\ k=6\), \(nN/k=327\,680,\ n/k=853\frac13,\ R=320\). At \(V_{\rm eff}=\rho\,327\,680\), the **upper** source-to-leading-floor ratio from coherent-block (8) is approximately one; its lower comparison is approximately \(\rho/4\), taking \(d\simeq n\). This is a crossover band, not a proved equality of contributions. At \(V=320\) the covered block model reaches the direction-count knee. For \(\rho=1\), uniform types, full coverage and \(d=5120\) in the bulk calculation, \(q=1\), and P169 (6) places \(A^2\) in \([4801/6,5120/6]\). That is the sparse-cap regime. For the actual residual-selected release, **neither quoted value of \(V_{\rm eff}\) decides a regime**. In particular 320 is a contrast count of the disjoint-block model; overlapping top-\(k\) masks do not impose that rank on the release gradient. [Release width, `frontier_deepseek_v41_flash.md:32`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/research/frontier_deepseek_v41_flash.md:32>) · [Experts, bias and score map, line 99](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/research/frontier_deepseek_v41_flash.md:99>)
+
+**Proved — predicted rows.** With no new declaration the numerical golden rows stay as recorded. Plain Muon's starred `W_router` has init \(n^{-1}\), \(\eta=E^{1/2}G^{1/2}n^{-1/2}\), \(\lambda=E^{-1/2}G^{-1/2}n^{1/2}\), and \(\epsilon=G^{-1}\). Its issue names both `W_router` and `embed`. The two V4.1 starred router rows have init \(n^{-1}\), \(\eta=n^{-1}\), \(\lambda=n\), and \(\epsilon=L^{-1}G^{-1}\). The proposed refusal text should identify the missing per-use signed-mark and masked-input law. A successful router declaration removes only its own contribution to that issue. [Golden issue, `moe.txt:484`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/moe.txt:484>) · [Golden row, `moe.txt:494`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/moe.txt:494>) · [V4.1 encoder, line 122](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:122>) · [Decoder, line 162](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:162>) · [Unresolved list, line 176](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:176>)
+
+**Proved — conditional local \(\eta\) rows** for \(N=EG\le n,\ k=k_0G\), covered modes, certified score gain and NS/polar comparison of constant order, with no other binding constraint:
+
+| Certified regime | Plain Muon | V4.1 shape-scaled Muon |
+|---|---:|---:|
+| Order-one floor | \(1\) | \(n^{-1/2}\) |
+| Source term of order \(nE/V_{\rm eff}\) | \(\sqrt{V_{\rm eff}/(nE)}\) | \(n^{-1}\sqrt{V_{\rm eff}/E}\) |
+| Attained sparse cap | \(\sqrt{G/n}\) | \(\sqrt G/n\) |
+
+**Proved.** The corresponding \(\lambda\) powers are inverse. If \(V_{\rm eff}\propto E^\nu\), the middle \(E\) power is \((\nu-1)/2\). P164's separate exposure change would supply its stated additional \(E^{-1/2}\) on the indicated \(\epsilon\) rows; P212 supplies no such exponent. [Refereed conditional rows and P164 sequencing](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P169.md:154>)
+
+## 6. Lean statement and proof obligations
+
+**Proved — proposed statements, not compiled.** The useful Lean target is a pair of theorems. The first states (3)–(4) for finite row and feature indices, \(k>0\), an integrable masked second moment, history-measurable \(T\), and per-row quadratic-form enclosures. The second states (8)–(9) for the uniform iid signed-mark Gaussian-bulk family, with explicit hypotheses on taps, \(K\)'s positive spectrum, \(r\le d\), gain band, and selected retention. Omitting those hypotheses would formalize a false \(\kappa\) theorem.
+
+1. **Proved — finite and conditional moments.** Expand each selected squared row by `Finset.sum_mul_sum`, exchange finite sums and integrals by `integral_finsetSum`, and use the defining conditional-integral identity coordinatewise. The Loewner conclusion is a sum of nonnegative quadratic forms. For (1) and (8), expand into diagonal and off-diagonal pairs, use conditional independence of the two draws, then sum the type indicator. `route_forward_identity_holds` already gives the finite \(L^2\) cross-term proof pattern. `Capture.linear_mean_decomposition_identity_holds` supplies the existing linear weight-VJP decomposition; the source-conditioned cross matrix is a new obligation. [Routing proof, line 141](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:141>) · [Capture proof, line 28](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Capture.lean:28>)
+2. **Proved — regression and spectrum.** Work on an orthonormal basis of \(\operatorname{ran}K\), where the covariance is invertible. Prove that the residual after subtracting \(Y^\top K^\dagger c_*\) has zero cross covariance and variance \(1-q_*\); independence then uses joint Gaussianity. Full row rank on that basis follows because a maximal Gaussian minor is a nonzero polynomial almost surely when \(d\ge r\). For the deterministic part use `Rules.Actions.exists_orth_diag`, `sq_sum_eq_gram`, `quad_orth_diag`, `sum_sq_mulVec_semi`, and `sum_sq_transpose_mulVec_le`. Apply the spectral bounds to each \(b_\tau\) and sum to get (7)–(9). Those regression and conditional-law lemmas are new; diagonalization alone does not supply them. [Newton–Schulz linear algebra, line 20](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean:20>) · [Semi-orthogonal energy lemmas, line 33](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Calculus/Semi.lean:33>)
+3. **Proved — valid use of `orthogonalise_quad_ge`.** For NS, `Capture.orthogonalise_quad_ge` gives the **unmasked** lower energy \((17/25)^2\|Dx\|^2/(\|D\|_F+\epsilon)^2\). One valid masked corollary subtracts a certified upper bound on \(\|(I-P_S)Tx\|^2\) and takes the positive part. Another multiplies the unmasked bound by a certified retained fraction. Inserting \(P_S\) on both sides of the existing lemma is invalid in general. Use `nsIter_gram` for exact spectral gains and `orthogonalise_opBound` for the cap in (4). [Required lemma, `Capture.lean:88`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Capture.lean:88>) · [`nsIter_gram`, line 145](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean:145>) · [`orthogonalise_opBound`, line 193](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean:193>)
+4. **Proved — WEIGHTS.** Apply `route_weight_change_identity_holds` per value coordinate, the deterministic first conjunct of `route_weights_split_identity_holds` for the orthogonal split, and `Finset.sum_mul_sq_le_sq_mul_sq` against the all-ones vector for (10). For (11) apply the expansion in `route_forward_identity_holds` coordinatewise with unit weights and the actual off-\(g\) cross moments. The Gaussian `WeightsSplit.moments` theorem remains tied to its own-descent hypotheses. A Muon score certificate does not discharge them. [Weight identity, line 216](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:216>) · [Own-descent moments, line 490](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:490>) · [Deterministic split, line 567](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:567>)
+
+**Proved — decision for P212.** Accept a per-router joint-law or moment certificate and emit the router's own action and the conditional WEIGHTS upper reading. Keep the refusal for a declaration containing only \((\rho,\kappa,V_{\rm eff})\). The scalar \(\kappa\) has a precise engine use in the signed repeat energy (8). The matrix and mask that convert that energy into a fresh selected step are indispensable. No files were edited, and no suite, build, Lean invocation, engine derivation, or training run was performed.

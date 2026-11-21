@@ -1,0 +1,235 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** The forward certificate should compute the second moment of the **executed contraction**. For two rows independent given their common input \(X\), this is the expected trace of the product of their conditional, uncentred Gram matrices. A positive lower bound on that one scalar suffices. The current `contraction forward moments` asks for a positive lower bound at *every* input. That stronger statement is false even for a Gaussian embedding followed by ordinary RMSNorm with positive ε.
+
+**Proved.** There is a graph-readable lower bound for the ordinary pre-norm attention in the release models. A fresh Gaussian output projection at the end of an additive residual branch makes the inverse squared norm of each token stream a supermartingale. Consequently two token streams have simultaneously nonnegligible norm with a probability bounded below independently of width, depth, and their mutual dependence. This closes the lower-bound obligation for Llama and for the attention blocks in GDN and KDA.
+
+## Verdict and reach
+
+**Numerical — static count at `9ca8e43e5`.** I counted names in the eight archived optimizer sections and in all 165 golden `stated=` lists. The first two numeric columns are occurrences **today**. The last two give whole sections where the name can be removed by the particular rules proved below, under their stated execution laws. They are prospective counts. No rendering was regenerated.
+
+| Name | Verdict | Release now | Goldens now | Release removable | Goldens removable |
+|---|---|---:|---:|---:|---:|
+| 7. `uniform ids` | **PROVABLE** for declared iid token law and specified row statistic. Conformance to the law is **CHECKABLE**. | 8 | 160 | 8¹ | 160¹ |
+| 19. `product change moments` | **PROVABLE** for certified joint change laws, including an actual one-step SGD family. General trained reading **STAYS STATED**. | 8 | 120 | 0 | 0 |
+| 22. `contraction forward moments` | **PROVABLE** at init for the Gram and radial families below. | 8 | 100 | 6 | 75 additive, plus 10 normalized² |
+| 25. `operand coordinates uncorrelated` | **DERIVABLE** for the ordinary RoPE sites. The one-sided Gram identity eliminates the second-operand premise at the V4.1 score sites. | 8 | 5 | 8³ | 5 |
+| 55. `activation alignment` | **PROVABLE** for a certified change Gram. General trained attainment **STAYS STATED** and a finite operating point is **CHECKABLE**. | 2 | 65 | 0 | 0 |
+| 59. `correlated operands do not cancel` | **PROVABLE** for fresh centred additions and the fixed-vocabulary convex reads below. Other shared-source reads require a joint-law witness or a check. | 2 | 30 | 0 | 30 |
+
+**Proved — qualifications on the count.**
+
+1. Removing the literal `uniform ids` means supplying the token law, or explicitly selecting the modeled iid-uniform default, and using its actual consequences. An undeclared real corpus earns zero empirical discharges from these renderings. A row-gradient *lower* bound still requires information about the backward signals. An implementation that keeps the old pathwise gradient claim and merely changes its name earns zero.
+2. The count assumes the stock real Gaussian initialization, the indicated constant gains and positive base scales, and the graph's actual ε and residual factors. The 75 are `attn_plain` 15, `attn_scaled` 5, `attn_norm_unit` 5, `transformer` 15, `transformer_heads_qk_glu` 5, `deep` 15, `deep_alpha_half` 5, `deep_biases_posembed` 5, and `deep_modern_tied_pos` 5. The normalized extension covers `deep_normalized_logit` and `deep_normalized_alpha_half`, five each, with the step-size guard below. I leave the five HDiT and ten pretrained sections outside this certificate. The six release sections are both optimizers for each of Llama, GDN, and KDA. I do not credit the two V4.1 sections with a depth-uniform radial lower bound for their mHC streams and pooled keys.
+3. The V4.1 result removes an unnecessary hypothesis of the **score energy**. A reader asking for the actual conditional Gram of a reused key, or for a backward independence law, must request its own witness. The five golden sections are all `deep_modern_tied_pos`. The 30 for name 59 are the three `attn_*` shards, 25 sections in total, and `hourglass`, five.
+
+**Numerical — accounting.** The rank script's 3,052 reads for each of names 7, 19, 22, and 25 are seven slots times \(2(12+60+63+83)\) parameter rows. The 1,162 for each of 55 and 59 are \(2\cdot83\cdot7\). Name 25 has **five** golden sections. These slot counts differ from the PR's coefficient-status counts. For example, the archived V4.1 native-optimizer table has 19 dashes, and the archived Llama table has 12 rows per optimizer. The current files lose **zero** entries because this was a read-only sweep. Even with the replacements, every release derivation still has other stated premises. P153's whole-derivation charging rule therefore gives no promotion of a release coefficient to proved from this batch alone. The relevant collector is `solve.py:6995`, and the status union is `origin/cl-verify-status:tensor_engine/verification.py:51–72`. [Rank calculation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/sweeps/stated_rank.py>) · [P153 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P153.md>)
+
+## 1. The conditional Gram certificate
+
+**Proved — exact finite-size theorem.** Fix the size, the executed positions and head, a finite contracted index set, and the actual multiplier \(f\). Suppose the two rows have measurable representations \(a(X,P)\), \(b(X,Q)\) on a product law for \(X,P,Q\), with conditionally square-integrable coordinates. The common environment can contain the entire input batch. Define
+\[
+ A_{ij}(x)=E_P[a_i a_j\mid x],\qquad
+ B_{ij}(x)=E_Q[b_i b_j\mid x].
+\]
+If \(E_X\operatorname{tr}(AB)<\infty\), then
+\[
+ \boxed{\quad E\!\left[\left(f\sum_i a_i b_i\right)^2\right]
+       = f^2 E_X\operatorname{tr}(A(X)B(X)).\quad}                 \tag{1}
+\]
+A deterministic bilinear map \(a^\top D b\) replaces \(B\) by \(DBD^\top\). Finite kept indices are averaged with the **actual** output weights. Equivalently, draw a kept index with those weights and include it in \(X\). A mask, tied position, or broadcast copy must retain its executed multiplicity. For selection depending on the random operands, include the selection in the joint calculation and verify any independence used after selection.
+
+**Proved — proof and exponent rule.** Apply `AttnCond.prod_sum_sq` in each fibre. Its finite double sum is \(\operatorname{tr}(AB)\) because both matrices are symmetric. The fibre result is nonnegative. Tonelli applied to the squared score and the assumed finite integral establish global integrability, after which `integral_prod` gives (1). For a proposed RMS scale \(s_N>0\), the necessary and sufficient certificate for this reading is
+\[
+       0<c\ \le\ f_N^2 E\operatorname{tr}(A_N B_N)/s_N^2
+                   \ \le C<\infty                                      \tag{2}
+\]
+on the declared size family. Constants and thresholds must be uniform on the range for which the engine reports the rule. Positive definiteness of either matrix is unnecessary. When \(A=v_a I\), only \(\operatorname{tr} B\) is read. One may even include the **entire key** in \(X\), take \(B=bb^\top\), and integrate only fresh query randomness. If the certified numerator is zero, report an exact zero. If the upper inequality alone is certified, report a bound and withhold maximality. A different two-sided scale must change the emitted row.
+
+**Proved — an executable certificate grammar.** Read the actual init plan, atom identities in the unrolled graph, fixed maps, index maps, factors, and the declared input law. A fresh centred iid linear map with entry variance \(\sigma^2\) gives \(A=\sigma^2\|x\|^2I\). A deterministic map \(R\) gives \(RAR^\top\). This covers slices, permutations, copies, actual signed coefficients, and full or partial RoPE. Concatenation requires the cross-blocks unless it merely reassembles slices of one known map. For a Gaussian row with coordinate variance \(v\), RMSNorm over \(d\) coordinates with scalar gain \(\gamma\) and added \(\epsilon\ge0\) gives
+\[
+ A=\gamma^2 h_d(v,\epsilon)I,\qquad
+ h_d(v,\epsilon)=E\frac{vY}{vY+\epsilon},\quad Y=\chi_d^2/d .
+                                                                    \tag{3}
+\]
+The zero-denominator case uses the executed primitive's semantics. Sign flips give the zero off-diagonals and permutations give the equal diagonals. Taking the trace proves (3). For a deterministic gain vector \(g\), the matrix before rotation is \(h_d\operatorname{diag}(g_i^2)\). Rotating unequal gains generally produces off-diagonals.
+
+**Proved — shared randomness beyond a product cut.** If the coordinate expressions for old operands and changes compile conditionally to affine forms of the **same** standard Gaussian vector \(z\), compile the actual signed contraction or change to \(c+\ell^\top z+z^\top H z\). Its conditional energy is
+\[
+                (c+\operatorname{tr}H)^2+\|\ell\|^2
+                    +2\|\tfrac12(H+H^\top)\|_F^2.                    \tag{4}
+\]
+Replace \(H\) by its symmetric part in the polynomial. In the squared polynomial the odd terms integrate to zero, and the three fourth-moment pairings give the displayed terms. Thus tied Gaussian projections, signed overlaps, and several changes of the same source can be handled without inventing independent copies. A fixed-degree polynomial trace also admits exact finite pairing when its full input and update expressions compile. For a declared finite law, exact enumeration gives the analogous certificate. For a continuous nonpolynomial map, a verified integral enclosure suffices if it separates the lower bound from zero uniformly. A floating-point quadrature at one size supplies a numerical check only.
+
+**Proved — direct use of P52.** A supported example is
+\[
+          \sum_t w_t (p^\top u_t)(q^\top u_t)
+\]
+with independent standard Gaussian projections \(p,q\) independent of the input directions, and deterministic weights. Set \(M=\sum_t w_t u_tu_t^\top\). Its conditional energy is \(\|M\|_F^2\). For P52's iid unit-direction law, read its refereed result \(H_2+(H_1^2-H_2)\operatorname{tr}((Euu^\top)^2)\), where \(H_j=\sum_t w_t^j\). For lookup directions from an iid spherical table and iid token IDs, the expected squared overlap of two distinct positions is instead \(\pi+(1-\pi)/n\), where \(\pi=\sum_i p_i^2\) and \(n\) is feature width. Condition on equal versus different IDs. This gives a concrete input to `overlap.py:56,106,115` while preserving the distinction between a Gram calculation and a score-dependent softmax calculation. P52's mean alone supplies no concentration or independence of learned weights. [P52 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p52.md>)
+
+**Proved — failure controls.** With \(a=r z,\ b=r w\), independent standard Gaussian innovations and common random scale, the energy is \(f^2d E r^4\). Marginal multiplication gives \(f^2d(Er^2)^2\). With \(r=\sqrt N\) on an event of probability \(1/N\) and zero elsewhere, the ratio is \(N\). For a lower-bound failure, give the two conditional variances complementary supports with equal positive marginal energies. The score vanishes. With tied randomness, \(a=z,\ b=Jz\) for a skew-symmetric orthogonal \(J\) gives zero even though both marginal Grams are \(I\). These examples explain the three separate requirements of a valid cut, an integrated upper bound, and an integrated lower bound.
+
+## 2. Closing the radial lower bound for real attention blocks
+
+**Proved — additive residual invariant.** Let the stream have width \(n\ge4\). For each token, suppose its initial row conditional on its ID has law \(N(0,\sigma_0^2 I_n)\), and every intervening residual update, conditional on the history and branch input before the last projection, has the form
+\[
+                         h^+=h+sZ,\qquad Z\sim N(0,I_n).
+\]
+The scalar \(s\) is measurable before this fresh draw and can be zero. It can depend arbitrarily on the branch, width, or depth. Different tokens can share the same projection matrix. Then, at every layer, for \(R^2=\|h\|^2/n\),
+\[
+                          E R^{-2}\le \frac{n}{(n-2)\sigma_0^2}
+                                      \le 2/\sigma_0^2.                \tag{5}
+\]
+An independent Gaussian position embedding may be added at the start. A deterministic zero bias can be omitted.
+
+**Proved — proof.** For fixed \(h\ne0\) and \(s>0\), represent \(1/y=\int_0^\infty e^{-ty}\,dt\). Completing the square in the \(n\) independent Gaussian coordinates and substituting \(u=t/(1+2s^2t)\) gives
+\[
+ E\|h+sZ\|^{-2}
+ =\int_0^{1/(2s^2)}(1-2s^2u)^{n/2-2}e^{-u\|h\|^2}\,du
+ \le \|h\|^{-2}.
+\]
+All integrands are nonnegative. The \(s=0\) step is equality. Conditional expectation and induction give (5), using \(E[(\chi_n^2)^{-1}]=1/(n-2)\) at the embedding. In particular, for **any two** query and key positions, the probability that both have \(R^2\ge\sigma_0^2/8\) is at least \(1/2\), by Markov and a union bound.
+
+**Proved — score consequence.** Suppose the stream pre-norm has scalar gain, its \(\epsilon/\sigma_0^2\) is bounded, and the graph gives each fresh projection its actual fused scale. On the simultaneous event, the pre-norm's squared RMS lies between a positive constant times its gain squared and its gain squared. Without QK normalization, use the linear-map Gram directly. With QK normalization, \(EY=1,\ EY^2=1+2/d\le3\). Paley–Zygmund gives \(P(Y\ge1/2)\ge1/12\), so
+\[
+     \frac1{12}\frac{v/2}{v/2+\epsilon}
+                 \ \le h_d(v,\epsilon)\le \min(1,v/\epsilon)
+\]
+for positive \(\epsilon\). In particular the QK gain scale is attained when the projected variance on the event is bounded below relative to ε. A QK gain such as \(L^{-1/4}\) multiplies the result **after** this test. It need not be bounded below by a fixed number. Equations (1), (3), and (5) now give the two-sided \( |f|\sqrt d\,s_a s_b\) RMS row with constants uniform in depth. This is an expectation over the model law, per token pair. It supplies neither a bound on the maximum score nor a positive lower bound on every draw.
+
+**Proved — normalized residual extension.** Write the executed step as \(h^+=y/\sqrt{\|y\|^2/n+\epsilon_r}\), \(y=(1-t)h+t b\), with a constant-across-features step \(t\). If \(b\) is a fresh isotropic Gaussian projection followed by its scalar radial normalization, its direction is uniform conditional on the previous history and branch input whenever its radius is positive. For its directional cosine \(D\) with \(h\),
+\[
+ \|y\|^2\ge(1-t)^2\|h\|^2(1-D^2),\qquad
+ E(1-D^2)^{-1}=(n-2)/(n-3)\le2 .
+\]
+The first inequality follows by minimizing over the signed branch length. The second follows from \(D^2\sim{\rm Beta}(1/2,(n-1)/2)\). A zero branch satisfies the same bound directly. Hence
+\[
+ E(R^+)^{-2}\le 1+\frac{2\epsilon_r}{(1-t)^2}E R^{-2}.
+\]
+A uniform upper bound strictly below one on the coefficient yields a depth-uniform inverse moment by geometric summation. The normalized embedding starts with finite inverse moment by (5). For the two stock normalized goldens the base step is \(1/\text{base residual count}\), the stream has two writes per block, the effective steps decrease with depth, and `NORMALIZED_EPS` is \(10^{-12}\). The guard holds with \(|1-t|\ge1/2\) on the base-and-growing family. A custom base step must be checked. This extension uses `primitives/residual.py:395` and the actual formula in `torch_ops.py:318`.
+
+**Proved — engine binding.** `primitives/contract.py:32,134–155` currently certifies only the product-law premise and applies `CONTRACT_INIT_FORWARD` to the CLT part. Add a certificate returning the contracted Gram expression, its bounds, the conditioning cut, and the init law. Replace `assumptions.py:753` **at the matched occurrence** by this claim and a `Decided(DERIVED, reason)`. At `claims/coefficient_certificates.py:1047–1068`, use the integrated enclosure in place of multiplying two marginal enclosures under `qk_independence`. At `primitives/contract.py:285`, the finite RMS prediction must also consume the integrated energy or refuse the constant. A two-sided exponent does not justify its existing marginal-product constant. Bind the certificate to `frontend.py:905` or `torch_model.py:118,420`: a kept/rescaled tensor, depth tie, non-Gaussian initializer, or changed normalization needs an applicable witness of its own.
+
+**Proved — release matching.** Llama uses a fresh `wq` and `wk`, RMSNorm per head, RoPE, and a GQA repeat on the **head** axis. The residual attention and MLP branches end in fresh dense output matrices. The GDN and KDA hybrid blocks likewise end their residual branches in fresh output matrices, regardless of the operations producing the input to those matrices. Their ordinary attention score therefore inherits (5). This establishes the score-init claim without treating the delta-rule recurrence as a Gaussian projection. In V4.1 the partial RoPE is the block map \(I\oplus R\). Its query has a fresh last projection. The indexer query has one as well. Conditioning on everything preceding that query draw, including the key where necessary, proves the one-sided identity for the raw score. It eliminates name 25 even for a pooled or reused key. The lower bound on \(E[v_q(X)\|k(X)\|^2]\) through mHC, learned pooling, and global KV reuse remains open here. [Llama operators](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:31>) · [V4.1 indexer and score operators](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:171>) · [Trace distinction between score and value matmuls](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/frontend.py:6287>)
+
+## 3. Product changes, alignment, and cancellation
+
+**Proved — the complete local rule.** For one executed bilinear change let
+\[
+ T_1=\mathcal B(\Delta a,b),\quad
+ T_2=\mathcal B(a,\Delta b),\quad
+ T_3=\mathcal B(\Delta a,\Delta b).
+\]
+Use the same draw, kept-index weighting, and before/after executions in all three. For square-integrable terms, form \(G_{rs}=E\langle T_r,T_s\rangle_{\rm out}\). Then
+\[
+             E\|\Delta y\|_{\rm out}^2=\mathbf1^\top G\mathbf1.       \tag{6}
+\]
+This follows by the executed bilinear difference identity and finite expansion. Within each \(T_r\), apply the same construction to the terms along its contracted coordinates. This distinguishes three questions the engine currently encounters at different sites:
+
+- **Proved.** Name 19 requires the entry-product energy \(E[D^2B^2]\) to be comparable to the two factor energies multiplied, with the specified kept-index measure. Even independence at *each fixed index* leaves the average of the products of conditional energies. It does not generally factor after averaging.
+- **Proved.** Name 55 concerns the further summation. For \(K\) terms \(z_i\) with average diagonal second moment \(m>0\), let \(\rho\) be their average off-diagonal **raw** second moment divided by \(m\). For \(K>1\), the squared gain over one term is exactly \(K[1+(K-1)\rho]\), with \(-1/(K-1)\le\rho\le1\). Thus zero, CLT, intermediate, and LLN gains are possible. An example giving an actual intermediate law is \(z_i=C+\xi_i\) with centred, pairwise orthogonal innovations orthogonal to \(C\). The energy is \(K^2EC^2+\sum_i E\xi_i^2\). Literal copies, signed copies, and independent centred innovations are graph-readable special cases.
+- **Proved.** Attainment of the **total** change requires (6) comparable to the square of the largest proposed term scale. This scalar condition is necessary and sufficient. Per-term lower bounds alone do not imply it. Upper only follows from \(\mathbf1^\top G\mathbf1\le3\sum_rG_{rr}\). A branch whose output is exactly zero belongs in the structural-zero path.
+
+**Proved — an actual one-step change certificate.** Consider a single scalar score \(S=f\,a^\top b\), \(a=W_a x,\ b=W_b x\), with independent fresh iid Gaussian projection matrices, a common fixed-norm input, no other parameter uses, and one simultaneous plain SGD step with fixed incoming scalar adjoint. Include any constant projection factors in the VJP. Then
+\[
+                 \Delta a=-u b,\qquad \Delta b=-v a ,
+\]
+where, for unit projection factors, \(u=\eta_a(\partial L/\partial S) f\|x\|^2\) and \(v=\eta_b(\partial L/\partial S) f\|x\|^2\). This follows from the two outer-product weight gradients evaluated at the old state. A linear scalar loss realizes the fixed adjoint. If \(A,B\) denote the conditional coordinate variances of \(a,b\), then
+\[
+ \frac{E(\Delta S)^2}{f^2}
+  =d(d+2)(u^2B^2+v^2A^2)
+       +2uv\,d^2AB+u^2v^2dAB.                                     \tag{7}
+\]
+Indeed, the three summed terms divided by \(f\) are \(-u\|b\|^2,-v\|a\|^2,uv\,a^\top b\). Sign symmetry kills the cross terms involving \(a^\top b\), and the remaining Gaussian moments give (7). The three entry-product ratios for name 19 are exactly \(3,3,1\) when the denominators are positive. The first two terms sum coherently over coordinates, the last at CLT scale. For positive learning rates \(uv\ge0\), so the leading total change is attained. One common `activation_alignment` choice for all three terms loses information. For a random-norm input independent of the matrices, integrate the conditional formula with its actual \(u(x),v(x),A(x),B(x)\). No independence of the updated weights from the activations is used.
+
+**Proved — false extensions and implementation.** Opposite ReLU gates \((Z_+,(-Z)_+)\) have positive marginal energies and zero product. The rare shared gate in §1 defeats an upper estimate from marginal RMS. Taking \(\Delta a=a,\ \Delta b=-b/2\) leaves the product unchanged although all three change terms can be nonzero. An even \(K\) with half the terms \(Z\) and half \(-Z\) defeats a coherence lower bound. Consequently `primitives/contract.py:250`'s inference from a trainable upstream operand cannot certify trained alignment. Make `assumptions.py:1088`, `rulelang/__init__.py:462–483`, and `primitives/contract.py:138` consume a per-term Gram and a separate total-change witness. The other static name-19 readers are `attend.py:49`, `gain.py:32`, `hyper_residual.py:103`, `lerp.py:28`, `mix.py:212`, `mul.py:28`, `pool.py:98`, and `route.py:373`. Emit `Decision.BOUNDED` for an upper-only result. A first-step certificate cannot remove an unrestricted trained occurrence from any of these rendering-wide lists. [Product claim and its upper bound](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/elementwise.py:698>) · [Alignment gain](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:239>) · [P48 referee, including kept-index qualification](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p48.md>)
+
+**Proved — lineage and name 25.** A measurable function of one set of jointly independent source atoms is independent of a measurable function of a disjoint set. Apply this at init to the actual unrolled parameter draws, shared storage, data blocks, and operation noise. Distinct graph-input *names* are insufficient if the declared data law couples them. Coordinates within an orthogonal weight matrix are also not a product family. Independence gives \(E[a_i a_j]=E[a_i]E[a_j]\); one zero mean is sufficient to conclude raw orthogonality. Coordinatewise conditional flips also prove a zero raw off-diagonal without giving independence. Two independent vectors with all entries deterministically one illustrate why centred covariance cannot replace the raw Gram of a contraction. Read `measurable.py:3–19,49,244–266` before falling back to `provenance.py:1033–1055`. A copy of a scalar has Gram \(v\mathbf1\mathbf1^\top\); an orthogonal rotation of an isotropic pair has Gram \(vI\). For two independently sourced repeated pairs the score energy is four times the underlying scalar-product energy; changing the sign of one copy makes it zero. The lineage repetition flag alone distinguishes neither.
+
+**Proved — name 59 on the golden graphs.** The `hourglass` skip is \(h+W_{\rm split}m\). Conditional on \(h,m\), the fresh centred split matrix kills the cross term. The output energy is exactly the sum of the two input energies, even though \(m\) was computed from \(h\). The same argument covers a fresh output projection added to a skip in an attention shard. [Hourglass graph](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/model_zoo/models.py:557>)
+
+**Proved — the growing attention average in the other 25 sections.** In `attention_block` the vocabulary \(V\) is **fixed**, the normalized token table is \(h_t\), and the score weights form a nonnegative row of mass one. They may depend arbitrarily on that table. The value projection \(W_v\) is fresh relative to the table and the weights. Collect the attention mass by token into \(\lambda_t\). Conditional on these objects, each output coordinate has energy \(\sigma_v^2\|\sum_{t=1}^V\lambda_t h_t\|^2\). Convexity gives an upper bound of the one-value scale. For a uniform lower bound, fix a feature coordinate \(j\). With probability \(q^V>0\), all \(V\) standardized Gaussian embedding entries at \(j\) are in \([1,2]\). By Markov and a union bound, choose a finite \(C(V)\) making the probability that any of the \(V\) row-normalizing denominators exceeds \(C(V)\) times the embedding scale less than \(q^V/2\), for bounded ε relative to that scale squared. On their intersection, **every** convex combination has coordinate at least the common positive gain divided by \(C(V)\). Sum the squared lower bound over \(j\) and take expectations. The resulting constants are independent of feature width and sequence length. This proves the output is of the value scale, including the five `attn_plain` readings where both `W_v` and `attn` scale as `seq^(-1/4)`. It requires neither iid attention weights nor a softmax Taylor approximation. It gives no vocabulary-uniform constant. Antipodal values with equal weights give zero in a general value family. [Graph and fresh value projection](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/model_zoo/models.py:188>) · [Actual dependence reader](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/attend.py:195>)
+
+**Proved — engine action for name 59.** At `provenance.py:792,861,1045–1056`, discharge individual `Correlated` records by signed Gram evaluation, fresh conditional centring, or the convex-read lemma. Suppress the aggregate name only when all its records are covered. The V4.1 rendering includes `mix`, `keymask`, and value reads with shared sources. Its data-dependent signed or selected expressions do not all match these certificates. \(X+(-X)=0\) and the opposite gates give counterexamples to a general structural rule. Preserve other constant and softmax hypotheses wherever their readers still use them.
+
+## 4. The token law and embedding coefficients
+
+**Proved — data input.** `DataLaw.tokens` already denotes an iid position law, with `None` modeling uniformity. **`DataLaw.zipf(V)` sets `targets`, leaving the tokens uniform.** The token experiment must supply `DataLaw(tokens=...)`. The first-step path already has `_binomial_column` and `token_columns`. The exponent and overlap paths still consult `LOOKUP_ENCODINGS[ONE_HOT]`, which hard-codes uniformity. Thread the same token law and the intended row statistic into both paths. A vector supplied at one vocabulary size determines finite-size quantities there. A scaling rule along growing vocabulary also needs a declared family \(p^{(V)}\) or bounds along the requested ray. [Data law](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1825>) · [Existing binomial calculation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:556>) · [Current exponent lookup](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rulelang/vocabulary.py:60>)
+
+**Proved — exact row-gradient law.** For \(U\ge1\) iid IDs with probabilities \(p_i\), counts \(C_i\) have their multinomial law. With a mean over these uses, fused scalar \(k\), and upstream vector \(g_u\),
+\[
+ G_i=\frac{k}{U}\sum_{u:I_u=i}g_u,\qquad
+ P(C_i>0)=1-(1-p_i)^U .
+\]
+Use the engine's mean square over output features as the squared norm. Let \(b_i\) be the conditional mean squared norm at a uniformly sampled position given ID \(i\). Let \(h_i\) be the conditional mean inner product at a uniformly sampled ordered pair of distinct positions given both IDs \(i\). Then
+\[
+  \boxed{\ E\|G_i\|^2=k^2\left(\frac{p_i}{U}b_i+
+                         \frac{U-1}{U}p_i^2 h_i\right).\ }           \tag{8}
+\]
+For \(U=1\) omit the pair term; for \(p_i=0\) the row gradient is zero. Expanding the squared filtered sum into diagonal and distinct pairs proves (8), even when the backward signals depend on the tokens. The token law supplies the probabilities. It does **not** supply \(b_i,h_i\). With identical selected signals of norm \(g\), the squared factor relative to \(k^2g^2\) is \(p_i^2+p_i(1-p_i)/U\). With conditionally centred orthogonal signals of the same energy it is \(p_i/U\). With two uses of one ID and opposite signals it can be zero. `step_constants.py:874`'s scalar pair correlation specializes (8) only if it is the right correlation **conditional on that row being selected**.
+
+**Proved — which share to report.**
+
+| Reader | Exact occupancy quantity under iid IDs |
+|---|---|
+| Fixed stored row \(i\), unconditional mean share | \(p_i\) |
+| Fixed row \(i\), conditional on being touched | \(E[C_i/U\mid C_i>0]=p_i/[1-(1-p_i)^U]\) |
+| The row named by one tagged use, conditional on its ID being \(i\) | \(C_i\sim1+\mathrm{Bin}(U-1,p_i)\), with mean share \(p_i+(1-p_i)/U\) |
+| Row named by a random token, averaged over its identity | Mean share \(1/U+(1-1/U)\sum_i p_i^2\) |
+| Largest realized row or an accumulator overflow bound | Use the maximum multinomial count or a declared simultaneous quantile |
+
+**Proved.** For the tagged-row **mean**, the exponent replacement for `max(1/V,1/U)` is `max(p_i,1/U)`, within a factor of two. For its second moment, integrate the square under the tagged binomial. For coherent signals on an untagged fixed row, the RMS is instead \(\sqrt{p_i^2+p_i(1-p_i)/U}\). A deterministic bound on all rows remains \(C_i/U\le1\). Even under uniformity all \(U\) IDs can coincide with positive probability. A simultaneous \(1-\delta\) bound can use the least integer \(m\) satisfying \(\sum_iP(\mathrm{Bin}(U,p_i)>m)\le\delta\). `sequence_uses` at `param_geometry.py:60` deliberately omits batch. Use \(U\) per example for that reader. Use the actual \(BU\) slots for an iid step-level count, and apply the declared mean-loss normalization once. Preserve the routing refusal at `primitives/linear.py:735` unless the joint ID/route law is known.
+
+**Proved — Zipf.** For \(p_i=i^{-s}/H_{V,s}\), the hottest mass is \(1/H_{V,s}\), and the collision probability is \(H_{V,2s}/H_{V,s}^2\). In particular, at \(s=1\) these are respectively \(\Theta(1/\log V)\) and \(\Theta(1/\log^2 V)\), while the last rank has mass \(\Theta(1/(V\log V))\). For \(0<s<1/2\), \(s=1/2\), \(1/2<s<1\), and \(s>1\), the collision orders are respectively \(V^{-1}\), \((\log V)/V\), \(V^{-2(1-s)}\), and \(1\), by integral comparison of the two harmonic sums. Replace the collision input at `overlap.py:59,122` by this statistic. A logarithm cannot be returned as two-sided \(\Theta(1)\) by dropping its exponent. Return its finite-size expression, a supported logarithmic factor, or an undetermined pure-power reading.
+
+**Proved — coefficients.** Let \(r_i\) denote the ratio of the certified **gradient** scale to the former scale for the same row statistic. Hold the target update, gauge, radius, and batch/duration schedule fixed for this comparison. For a homogeneous update of degree \(h\) in a uniform rescaling of the gradient history, LR acquires the factor \(r_i^{-h}\). An ε added to a degree-\(e\) quantity acquires the factor \(r_i^e\), using the gradient at the optimizer's actual damping stage. The engine's equilibrium decay scales as \((\mathrm{step}/\mathrm{radius})^2/\mathrm{lr}\).
+
+| Update under those hypotheses | Embedding LR | ε | Equilibrium decay at fixed step/radius |
+|---|---:|---:|---:|
+| Plain SGD | \(r_i^{-1}\) | absent | \(r_i\) |
+| Entrywise Adam with ε added to \(\sqrt v\) | factor 1 | \(r_i\) | factor 1 |
+| Degree-zero sign update without damping | factor 1 | absent | factor 1 |
+| Adam convention adding damping to \(v\) | factor 1 under the corresponding rescaling | \(r_i^2\) | factor 1 |
+
+**Proved — limits of that table.** Gradient-coupled L2 has its own coefficient relative to the gradient and weight scales. A sphere supplies its radius. Matrix transforms and shared/tied tables must consume their actual full gradient and optimizer descriptor. A Zipf change can alter support, inter-use correlation, and the histories of Adam's first and second moments differently, so even an exact count ratio need not be a common history-scale factor \(r_i\). For \(s=2,\ U=V^3\), coherent selected signals of equal size give an abundant top row of scale \(\Theta(1)\) and an abundant last row of scale \(\Theta(V^{-2})\). One scalar SGD LR cannot give both the same nonzero maximal step; one Adam ε cannot track both row gradients. Report row classes, a specified aggregate or conservative governing row, or a refusal of simultaneous rowwise maximality. The archived releases hold vocabulary fixed on their traced axes, so changing a fixed full-support unigram law alone supplies no new width power. If other solver inputs move, rerun the existing coefficient calculus in an implementation. The binding sites are `primitives/linear.py:126,239,729`, `calculus.py:276,1433,3184–3205`, and `parameterization.py:230–240`.
+
+## 5. Checks on the user's data or module
+
+**Proved — token check.** Extend `validate.py:2356–2418` and `assumptions.CHECKS` at `assumptions.py:170`. On held-out, declared real data, read the actual one-hot input once per distinct data draw, preserving sequence boundaries, masks, and vocabulary labels. The null is the declared **joint** iid categorical law at those executed sizes. Test a labelled histogram statistic such as Pearson's statistic on positive-probability cells, with any occurrence of a zero-probability ID an exact refutation. Also test the pair or lag collision statistics that the reader uses, and the maximum row count if it reports a maximum. Calibrate the joint statistic by exact enumeration or simulation from the declared law, or split the error level across the prespecified tests and inputs. For simulation use the plus-one rank p-value. A replayed batch is one draw; two genuinely independent batches with identical contents are two draws. If the law was produced by `from_counts`, use independent validation data or calibrate the estimation procedure itself. A frequency histogram cannot distinguish iid positions from a sequence sorted by ID. A collision-only test cannot distinguish \(p\) from a permutation of \(p\).
+
+**Proved — module moment checks.** At `validate.py:1575,1760,1886`, extend the execution reader to record the relevant joint operands and, for changes, matched before/after tensors at the requested step. For a trained claim use executions or snapshots from that regime. Keep the actual masks, weights, projections, reduction axes, and loss normalization. The following are tests of declared numerical nulls at named sizes and steps:
+
+| Name | Null to test | Negative control |
+|---|---|---|
+| 19 | Each admitted \(E[D^2B^2]\) lies within the declared \([c,C]\,ED^2\,EB^2\) with the correct kept-index law. Test (6) separately for total attainment. | Complementary gates for the lower bound, common rare gate for the upper bound, inverse rescaling for total cancellation |
+| 22 | The measured fused score energy at the declared pair or pair-weighting lies in the certified interval in (2). For a conditional-matrix assertion, hold the common input fixed and redraw the private sources. | Complementary conditional energies, or a tied skew rotation |
+| 25 | Every required raw off-diagonal is zero, or within a declared finite equivalence margin after normalization. Test conditionally at every sampled conditioning stratum if the assertion is conditional. | Replace an orthogonal pair by two copies of one centred scalar |
+| 55 | The energy of the actual coordinate sum divided by the one-term energy lies in the declared gain-squared interval. | Replace independent terms by literal copies, or by balanced signed copies |
+| 59 | The executed signed sum, product, or convex read has energy in the claimed band relative to its declared leading scale. | \(X-X\), disjoint supports, or equal-weight antipodal values |
+
+**Proved — calibration and refusal.** Use independent executions as sampling units; coordinates or tokens sharing weights are not independent replicates. One rigorous implementation forms simultaneous confidence intervals for the required means. For independent bounded cluster statistics of known range width \(D\), the Hoeffding half-width is \(D\sqrt{\log(2/\alpha)/(2m)}\) for \(m\) clusters. Use independently drawn clusters to estimate products of marginal means, or combine simultaneous marginal intervals. With certified variance bounds, Chebyshev intervals also apply. Refute if the confidence set misses the null band, confirm finite equivalence only if it lies inside the prespecified band, otherwise return `unmeasured` or inconclusive. Positive denominators, estimable tails, and sufficient power are necessary. An unbounded finite-moment null with no quantitative tail information has no uniformly powerful general finite-sample test: an arbitrarily rare event can carry the missing energy. Exact zero can be refuted statistically; universal conditional zero or an all-width \(\Theta\) lower bound cannot be confirmed from finitely many sampled strata. Keep an explicit beyond-sample remainder in the style of `assumptions.py:1313`. None of these checks selects a constant for the engine.
+
+**Numerical — executed positive and negative controls.** I ran only small in-memory NumPy formula checks and static text counts. For the existing uniform null I evaluated the repository's `_collisions`, `_p_value`, and `collision_p_value` function definitions directly. These are kernel and formula checks; no user's module, training step, derivation, or test suite was run.
+
+| Check | Executed result |
+|---|---|
+| Independent Gaussian projections, \(d=2\), common \(r\) equally likely 1 or 2 | Gaussian quadrature gave **17** for score energy; marginal substitution gave **12.5**. |
+| Both operands copied, opposite signed copy, isotropic control | Score energies **4, 0, 2**. A tied two-dimensional self-dot gave **8** and a tied skew rotation **0**. |
+| One SGD step in (7), \(d=3,\ A=B=f=1,\ u=1/2,\ v=1/4\) | Energy **6.984375**. The executed polynomial difference agreed with its three terms to \(8.9\times10^{-16}\). Entry-product ratios **3, 3, 1**. |
+| Bounded module-statistic controls, 4,096 independent draws | Independent Bernoulli product interval **[0.2126, 0.2635]**, opposite gate **[−0.0254, 0.0254]**. Rotated-pair raw off-diagonal **[−0.1017, 0.1017]**, copied pair **[0.8983, 1.1017]**. |
+| Two-term alignment and cancellation | Independent sum energy interval **[1.8768, 2.0802]**, coherent **[3.8983, 4.1017]**, cancelling **[−0.1017, 0.1017]**. These and the preceding intervals use individual 99% Hoeffding bounds. |
+| Four-use exact enumeration, \(p=(12,6,4,3)/25\) | Collision **0.328**. Top tagged share **0.61**. Fixed top-row coherent squared factor **0.2928**; centred-orthogonal squared factor **0.12**. |
+| 64 IDs, \(V=16\) | Shipped uniform collision null gave \(p=0.62032\) on uniform data and \(p=0.0000500\) on Zipf data. Label-aware Zipf null gave \(p=0.68610\) on declared Zipf and \(p=0.0003332\) on reversed Zipf. |
+| Correct histogram, dependent sequence | Eight copies of each of six IDs in sorted blocks gave 42 equal adjacent pairs out of 47. Under iid uniform IDs the exact upper-tail probability is \(1.31\times10^{-27}\). |
+| Residual integral in (5), \(n=4,\|h\|=2,s=1\) | Quadrature **0.21616617919084666**, closed form \((1-e^{-2})/4=\)**0.21616617919084682**, below the previous inverse energy **0.25**. |
+
+## 6. Lean statements that verify the engine
+
+**Proved — formalization route.** These are proposed additions and bridges, not claims of a completed Lean build.
+
+1. **`contract_conditional_gram` and its two-sided reading.** State (1) as finite sums over `Fin d` for the actual `Ops.contract`, with coordinate measurability, fibre `MemLp 2`, and integrable trace product. Reuse `AttnCond.prod_sum_sq` at `Proofs/AttnCond/Contract.lean:31`, the integrability argument of `contract_init_forward_conditional` at line 53, and `contract_init_forward_of_indep` at line 154 for the measure transport. The finite combinatorics use `Finset.sum_mul_sum`, `integral_finset_sum`, and `integral_prod_mul`. Package the comparisons in (2) as a `SizeTheta`/two-sided bridge. In `Proofs/RuleCheck/LinkContract.lean:39`, replace unconditional `hind`, `horth`, `hsa`, and `hsb` on the forward branch with the resulting per-pair energy. Its present conclusion includes upper bounds; add the distinct lower conclusion for any claimed attainment.
+2. **Gram propagation and radial guards.** Reuse `gaussian_row_moments` and `contract_init_forward_gaussian` at `Proofs/AttnCond/Gaussian.lean:43,91`, `qknorm_row_isotropy` at `AttnCond/Norm.lean:150`, and `rope_isotropy`, `rope_trace` at `AttnCond/Rope.lean:62,123`. For arbitrary deterministic coordinate maps prove the entrywise \(RAR^\top\) identity by `integral_finset_sum`; `integral_bilinear_coords` in the same RoPE file is the local template. Add `gaussian_shift_inv_norm_sq_le` using the nonnegative Laplace representation, product Gaussian integral, and the one-variable substitution in (5). Apply it fibrewise and induct on executed writes. For normalized streams add the direction-cosine inverse moment and the scalar recursion. These lemmas deliver the missing radial hypothesis to the engine's score row.
+3. **Changes and source separation.** Reuse `AbsInt.indepFun_of_disjoint`, `indepFun_of_sources`, and `integral_mul_eq_zero_of_indep` at `AbsInt/Moments.lean:42,74,83`; `mul_sq_integral` at `Proofs/RuleCheck/LinkContract.lean:33`; and `mul_delta_identity_holds` at `Proofs/Elementwise.lean:979`. Prove the three-term Gram identity by `ring`, finite sums, and integrability of `MemLp 2` products. For Gaussian lifts reuse `StepConstants.isserlis_four` at `Proofs/StepConstants/Wishart.lean:86` and `StdNoise.integral_sq_lin_mul_lin` at `Proofs/AdamPositions/Linear.lean:28`. Replace `i1`, `i2`, `i3` in the matched change bridge by the computed product energies. Reuse `equicorrelated_sum_identity_holds` at `Proofs/Sums.lean:65` for a matching alignment certificate. Preserve the upper-only judgment of `AbsInt/Kinds/StepProduct.lean` wherever no positive quadratic form is established.
+4. **Lookup VJP under the declared law.** Start with `linearWeightVjp_single_row` and `linear_lookup_rows_identity_holds` at `Proofs/LinearRows.lean:13,24`. Square the filtered sum, split equal and distinct positions, and take expectations to prove (8). Prove the tagged count by fixing one position and factoring the iid product measure on the other \(U-1\); `ProbabilityTheory.binomial_real_singleton` and `integral_binomial` supply the finite-law evaluation. Add an **expected-energy** companion to `param_activation_lookup_sound` at `Proofs/RuleCheck/Param.lean:56`. Its existing `hshare` is a deterministic bound on a realized squared share. Substituting a binomial expectation for that hypothesis would be invalid. [Mathlib binomial declarations](https://leanprover-community.github.io/mathlib4_docs/Mathlib/Probability/Distributions/Binomial.html)
+
+**Proved — final status boundary.** Record each successful witness with its op, phase, law, kept-index population, and scale range in `measurable.py:244–261` and `solve.py:1316`. Remove a name at `solve.py:6995` only after every reader of that name has a replacement of the right strength. This yields a two-sided forward theorem for the matched attention graphs, a law-correct lookup rule, and a genuine trained product example. The remaining release-wide obstacles in this batch are general trained product and alignment laws, V4.1's integrated lower energy, and its unresolved shared-source reads.

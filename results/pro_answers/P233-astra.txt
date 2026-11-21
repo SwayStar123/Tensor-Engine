@@ -1,0 +1,226 @@
+Codex, GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** A width-independent attainment step exists for an executed entrywise Adam update on a dense linear use with fresh, equal-weight, exchangeable positions and a sign-symmetric past. The current gradients may have zero atoms, the direction may change at every step, and the denominator uses the actual bias-corrected \(\beta_2\) window. For iid centred positions with uniformly bounded standardized fourth moment, the tested RMS is \(\Theta(\sqrt{n+n(n-1)/P})\), with a width-independent small-ball probability. Under this law from initialization, step **one** is a witness, and the result also holds at subsequent steps subject to the clock and damping bounds below. This proves an order for non-Gaussian activations without assigning them the Gaussian constant.
+
+**Proved.** No such step follows for the release models from the saved graph, position counts, unigram law and optimizer descriptor alone. There are three independent obstructions: cancellation in the Adam numerator, annihilation by the tested input, and waiting for a routed hit. Each can occur with the other relevant scales nonzero. The appropriate engine output is a certificate for a particular parameter, tested use, direction, step and law. The fixed point of the onset recurrence is a different quantity.
+
+## Verdict and reach
+
+**Numerical — direct count at `9ca8e43e5`.** I parsed the four requested renderings and the `stated=` lists in the 25 golden files. The releases have eight optimizer sections. The goldens have 175 section headers and 165 rendered `stated=` lists. “Reads” below uses the sweep's counting convention, distinct from the PR's count of rendered coefficients.
+
+| Name | Verdict under the hypotheses below | Release sections | Golden sections | Sweep reads |
+|---|---|---:|---:|---:|
+| 16. conditionally Gaussian update coherence | **PROVABLE** for the Gaussian and activated-test laws below. **CHECKABLE** on a specified use elsewhere. | 8 | 126 | 3,052 |
+| 17. attained step magnitude | **PROVABLE** for entrywise Adam under the useful-input-energy certificate below. **CHECKABLE** on a finite history. Other normalization bases retain their own obligation. | 8 | 126 | 3,052 |
+| 28. tested-use noncancellation | **PROVABLE** for the independent-column theorem or a certified joint action law. **CHECKABLE** at a specified operating point. | 7 | 99 | 2,471 |
+| 29. declared \(P_{\rm eff}\) | **DERIVABLE** for hard layout counts. **PROVABLE** for effective counts under qualified position, routing and mixing laws. Otherwise the response declaration **STAYS STATED**. | 7 | 99 | 2,471 |
+| 30. attainment step undetermined | **PROVABLE** for a covered physical observable and horizon. **STAYS STATED** for general trained alignment and the affected release recurrences. | 4 | 125 | 2,044 |
+| 31. eps below the trained gradient | **DERIVABLE** for the exponent difference on a specified ray. **PROVABLE** with a divisor law or bound, **CHECKABLE** for finite-window coverage. Absolute margins otherwise **STAY STATED**. | 4 | 76 | 2,044 |
+
+**Numerical.** The seven-section rows exclude only `V4.1/DEEPSEEK_V41`. The four-section rows are both KDA and both V4.1 sections. In the goldens, ranks 16–17 occur in 33 Adam, 27 Muon, 33 HyperP and 33 nGPT sections. Ranks 28–29 occur in the same sections excluding Muon. Rank 30 occurs in 25 sections of each of the five optimizer families. Rank 31 occurs in 19 sections of each family excluding SGD.
+
+**Proved — discharge accounting.** The number of whole saved sections newly certified for the *full existing statement* by this audit is **zero release and zero golden for each name**. The artifacts contain no covering joint-history certificates or module-check results for these obligations. There is one concrete reporting change with a nonzero count: splitting rank 31 moves its conditional exponent comparison to `Decided` in **4 release and 76 golden sections**. Deleting the old compound wording in those sections must preserve the unresolved attained-divisor or finite-window remainder wherever that assertion is made. This earns zero whole-coefficient promotions on the evidence here. The charging union and level decision are at `origin/cl-verify-status:tensor_engine/verification.py:44,51,60,64`. P153 rules out inferring narrower support from a selected row or parameter alone.
+
+## 1. The quantity the sign rule should read
+
+**Proved — P161, used as given.** Fix a tested row and condition on the state \(H\) shared by its columns, including shared backward signals, routing and the choice of test. Let \(U_j\) be the **executed direction per unit learning rate**, \(X_j\) the tested input, and \(Y=\sum_{j=1}^n X_jU_j\). For conditionally iid columns put
+\[
+ D_H=E[(XU)^2\mid H],\qquad m_H=E[XU\mid H],\qquad
+ D=E D_H,\qquad C=E m_H^2.
+\]
+Then
+\[
+ E Y^2=nD+n(n-1)C=n(D-C)+n^2C. \tag{1}
+\]
+A random common sign can give \(E[XU]=0\) and \(C>0\). A sign tie contributes zero to \(D_H\) on the tied entry, weighted by \(X^2\). For arbitrary dependent columns the exact replacement is \(\sum_{jk}E[X_jU_jX_kU_k]\). Fourth moments or a direct tail calculation are needed for a fixed-probability conclusion.
+
+**Proved — engine rule.** For the whole tested RMS, \(D,C\) suffice under (1). The exact coherent and fluctuation amplitudes are \(n\sqrt C\) and \(\sqrt{n(D-C)}\). If a normalized count is desired, report \(P_{\mathrm{response}}=D/C\) when \(D,C>0\), infinity when \(D>0=C\), and “zero tested energy” when \(D=0\). Preserve \(D\) separately. In particular, \(D\) need not equal \(E X^2\,E U^2\). For a unit-variance input and tie-free sign, \(D=1\) and this is \(P_{\rm sign}\). This supplies a direct replacement for the two terms at `tensor_engine/rules.py:352,375` and `tensor_engine/claims/updates.py:66`. It verifies a tested action only. `rules.py:409` has a separate operator-norm obligation.
+
+### Dense, routed and attention positions
+
+**Proved — Gaussian linear use.** Condition on \(H\). Suppose \(V\) is a centred Gaussian vector over the actual positions with covariance \(S\), the gradient is \(G=g^\top V\), and the tested scalar is \(X=h^\top V\). The coefficients must be fixed under this conditioning and the conditional Gaussian law must survive it. Write \(Q=g^\top Sg\), \(s_x^2=h^\top Sh\), \(\gamma=h^\top Sg\). For \(Q,s_x^2>0\),
+\[
+ \frac{E[X\operatorname{sign}G\mid H]}{s_x}
+       =\sqrt{2/\pi}\,\frac{\gamma}{s_x\sqrt Q},\qquad
+ P_{\rm cov}=\frac{s_x^2 Q}{\gamma^2}.
+ \tag{2}
+\]
+Zero \(\gamma\) gives infinite count. Zero \(Q\) gives a zero update; zero \(s_x^2\) gives an empty test. For \(h=e_i\) and diagonal \(S\), \(P_i=\sum_p(g_p\sigma_p)^2/(g_i\sigma_i)^2\). Comparable weighted magnitudes give \(\Theta(P)\). For a uniform tag among independent positions of common variance, the **mean inverse count** is exactly \(1/P\) for any nonzero deterministic coefficient vector, even when individual counts differ arbitrarily. A distinguished tag need not obey this average. For example \(S=I_2,\ g=(u,1),\ i=1\) gives \(P_i=1+u^{-2}\) at two positions. These are instances of `Proofs/AdamPositions/Pair.lean:172`, `Proofs/AdamPositions/Model.lean:179` and `Proofs/SignStein/GaussianPositions.lean:11,30`.
+
+**Proved — a non-Gaussian dense case.** Suppose \(X_1,\ldots,X_P\) are iid, centred, variance one, \(E X_i^4\le\kappa\), and the current gradient is proportional with positive coefficient to \(S_P=\sum_iX_i\). Exchangeability gives
+\[
+ E[X_i\operatorname{sign}S_P]=E|S_P|/P,\qquad
+ P\ \le\ P_{\rm sign}\ \le\bigl(3+(\kappa-3)/P\bigr)P. \tag{3}
+\]
+Indeed, sum the identical responses. Then use \(E S_P^2=P\), \(E S_P^4\le P\kappa+3P(P-1)\), and \((E S_P^2)^{3/2}\le E|S_P|\,(E S_P^4)^{1/2}\). This derives the exponent in `update_gains` for centred iid activated positions with equal coefficients, including atoms. Atom-sensitive \(D\) still belongs in the fluctuation term. Exchangeability alone proves the first identity, while the moment hypotheses give the uniform bounds.
+
+**Proved — routed use.** Read the true number \(P\) of contributing positions, the mask, the tested tag and the marked backward coefficients. Under independent balanced selections with \(p=k/N\), a tagged hit sees \(J=1+\mathrm{Bin}(P-1,p)\). With fresh independent Gaussian position coordinates conditional on selection and equal nonzero selected magnitudes, (2) gives inverse covariance count \(1/J\). Thus the action-averaged inverse count is exactly
+\[
+ E[1/J]=\frac{1-(1-p)^P}{Pp}\quad(p>0).
+\]
+Comparable magnitudes give the same order for each selected tag. A uniform tag with diagonal, standardized selected positions gives the exact average \(1/J\) even with unequal fixed magnitudes. Selection biased toward a particular magnitude requires its actual tag law. These statements extend the given P164 count identity to the sign-action reader under explicit mark hypotheses. A router that selects by the tested feature can change the conditional coordinate law. Balance alone proves neither (2) nor (3). A never-selected member has zero update from zero state. `primitives/linear.py:46,51` distinguishes forward and transposed action positions, `claims/routing.py:229` supplies the count, and `assumptions.py:1363` records the remaining routed coherence premise.
+
+**Proved — attention.** For a masked probability row \(w\), the value-average participation count is \(K_{\rm keys}=1/\sum_i w_i^2\). For conditionally independent centred values of common variance \(\sigma^2\), its output variance is exactly \(\sigma^2/K_{\rm keys}\). With value covariance \(S\) it is \(w^\top Sw\). The effective count for a sign update on the same graph is (2), with the actual test \(h\) and backward vector \(g\). Uniform attention to \(K\) independent keys gives \(K_{\rm keys}=K\). With \(g=w\), testing the mixed value \(h=w\) gives \(P_{\rm cov}=1\), and testing one key \(h=e_i\) gives \(P_{\rm cov}=K\). This is a same-graph counterexample to substituting the attention count for the update count. A score-dependent \(w\) requires a conditional value law; a query or key gradient also needs the softmax Jacobian and its signed backward marks. Bounded row score range or repeated classes can certify spread through `Proofs/SpreadAttention.lean:115`. The executed participation diagnostic is `probes.py:610`.
+
+**Proved — aggregation and implementation.** `counts.py:227` can supply position lineage, `frontend.py:220` checks key extents, and `primitives/linear.py:46` reads overrides and routed support. Use these to construct the index set. Next push the declared law through the actual test and gradient, conditioning on shared random marks before squaring the response. Token labels, for example, can be enumerated under a declared iid unigram law, with repeated labels sharing the same embedding draw. A unigram vector alone supplies no trained backward history. `assumptions.py:1825` defines the present `DataLaw` precisely.
+
+**Proved — correction to the finite constant.** For the deterministic covariance Gaussian model in P161, write \(g=\Gamma^{1/2}z\), \(L=\Gamma^{1/2}S\Gamma^{1/2}\), \(J=\Gamma^{1/2}SMS\Gamma^{1/2}\), with \(M\) the tested mixing Gram. At the repository's unit normalization, `sign_action` should read
+\[
+ \frac1K E\frac{z^\top Jz}{z^\top Lz}
+ =\frac1K\int_0^\infty
+ \frac{\operatorname{tr}(J(I+2uL)^{-1})}{\sqrt{\det(I+2uL)}}\,du .
+\]
+Here \(z\) is standard normal, \(L\succeq0\) has positive rank, and \(J\) is the displayed supported Gram. Condition on a random Gram before applying this formula. The ratio at `use_kernels.py:189` and fallback at `calculus.py:1541` do not implement this expectation. A Gram replaced by its mean or an additive indicator-spread approximation retains its approximation label. A zero total gradient must take its zero-update branch. Independently, `probes.py:243` averages counts arithmetically when `query=None`; this is a descriptive statistic. The action aggregation averages squared responses, equivalently inverse counts for unit tests.
+
+**Proved — a one-sided special case of that bug.** When \(M=\Gamma=I\), the ratio of traces is an **upper bound**. On the positive spectrum \(\lambda_i\) of \(S\), set \(Y_i=z_i^2,\ T=\sum_i\lambda_iY_i,\ q_i=E[Y_i/T]\). Swapping \(i,j\) gives
+\[
+ q_i-q_j=-\tfrac12(\lambda_i-\lambda_j)
+ E[(Y_i-Y_j)^2/(T T_{\rm swapped})].
+\]
+Under weights proportional to \(\lambda_i\), the covariance of \(\lambda_i\) and \(q_i\) is therefore nonpositive. Using \(\sum_i\lambda_iq_i=1\) yields \(E[\sum_i\lambda_i^2Y_i/T]\le\sum_i\lambda_i^2/\sum_i\lambda_i\). This proves the isotropic inequality left numerical in P161. Its hypotheses matter. In a commuting two-dimensional example take \(S\) eigenvalues \(2,1\) and \(\Gamma\) eigenvalues \(1/8,1\), \(M=I\). The exact ratio before the common \(1/K\) is \(4/3\), above the trace ratio \(6/5\).
+
+## 2. When an activation preserves the Gaussian sign constant
+
+**Proved.** The exact scalar criterion for a centred, nondegenerate \(G\) is especially simple. Set \(b=\operatorname{Cov}(X,G)/E G^2\), \(R=X-E X-bG\). For a centred Gaussian \(G\),
+\[
+ E[X\operatorname{sign}G]=\sqrt{2/\pi}\,
+       \operatorname{Cov}(X,G)/\sqrt{E G^2}
+ \quad\Longleftrightarrow\quad E[R\operatorname{sign}G]=0 .
+ \tag{4}
+\]
+Expand \(X\), use symmetry, and use \(E|G|=\sqrt{2/\pi}\sqrt{E G^2}\). Joint conditional Gaussianity suffices. Linear conditional regression also suffices. More generally, for symmetric \(G\) and linear conditional regression the factor is \(E|G|/\sqrt{E G^2}\), which the declared law determines. When \(X\) is uncentred, normalize the **executed** test by \(\sqrt{E X^2}\). Substituting \(\sqrt{\operatorname{Var}X}\) changes the count.
+
+**Proved — activation classification.** Let \(Z,G\) be standard jointly Gaussian with correlation \(r\), and let the **tested** input be \(X=\phi(Z)\in L^2\). Formula (4) holds for every \(-1<r<1\) **if and only if**
+\[
+ \frac{\phi(z)-\phi(-z)}2=a z\quad\text{Gaussian-a.e.},\qquad
+ a=E[Z\phi(Z)] .
+\]
+For sufficiency, simultaneous sign reversal kills the even part and Gaussian regression handles \(az\). For necessity, subtract \(az\) and call the remaining odd part \(f\). Conditioning on \(Z\) gives \(E[f(Z)(2\Phi(kZ)-1)]=0\) for all \(k>0\), where \(k=r/\sqrt{1-r^2}\). Differentiate under the integral, dominated by a constant times \(|Zf(Z)|\). The Laplace transform of the finite signed measure obtained by pushing \(zf(z)\,d\gamma(z)\) through \(z\mapsto z^2\) vanishes on \((0,\infty)\). Uniqueness gives the zero measure. Equivalently, push again by \(u\mapsto e^{-u}\), use vanishing polynomial moments and uniform polynomial approximation on \([0,1]\). Since \(zf(z)\) is even, \(f=0\) almost everywhere.
+
+**Proved — scope.** Linear, leaky-ReLU, ReLU, exact GELU \(z\Phi(z)\), and SiLU \(z/(1+e^{-z})\) pass this *tested-activation, Gaussian-gradient* theorem. For the last three the odd part is \(z/2\). Tanh fails the all-correlations criterion. This gives no blanket Gaussian certificate for a gradient \(G=\sum_i g_i\phi(Z_i)\). For an elementary counterexample take independent signs \(X_1,X_2\), test \(X_1\), and set \(G=X_1+2X_2\). The true response is zero and the normalized Gaussian proxy is \(\sqrt{2/(5\pi)}>0\). Tanh of two-point symmetric inputs realizes the same example up to scale. The repo also has activated covariance counterexamples at `Proofs/SignStein/Counterexamples.lean:180,198`. For a nonzero conditional gradient mean, even a Gaussian pair needs the mean-shift formula from P161.
+
+**Proved — decision for rank 16.** Replace the blanket attachment at `calculus.py:1379` only at a use for which the conditional law is constructed, (4) is certified, or direct evaluation supplies \(m_H,D_H\) and bypasses the proxy. A marginal activation name, a Gaussian weight initializer, and a covariance measured across a trained layer are each insufficient. Sign of an EMA needs the joint law of its filtered argument. Adam with damping uses the next theorem or direct history integration.
+
+## 3. A finite-step lower theorem for the executed Adam direction
+
+**Proved — hypotheses and constants.** Work on one conditional row law, with all constants below uniform over the widths being certified. Use plain entrywise Adam, zero initial moments, fixed \(0\le\beta_1<1,\ 0<\beta_2<1\), positive \(\varepsilon\), and no later transformation of the direction. Number actual optimizer updates to the parameter. At step \(t\) use
+\[
+ a_l=\frac{(1-\beta_1)\beta_1^{t-l}}{1-\beta_1^t},\quad
+ b_l=\frac{(1-\beta_2)\beta_2^{t-l}}{1-\beta_2^t},\quad
+ V=\sum_l b_lG_l^2,\quad U=\frac{\sum_l a_lG_l}{\sqrt V+\varepsilon}.
+\]
+This is `calculus.py:1172,1452,1468`, called at `torch_optim.py:293`. The proof also accepts supplied nonnegative normalized taps, provided every nonzero numerator tap has positive divisor tap. For varying betas use the actual product corrections at `calculus.py:404`.
+
+**Proved — certificate inputs.** Write \(s^2=E G_t^2>0,\ Z=G_t/s,\ E X^2=1\). The following are sufficient conditions on the **input/history law**, independent of the desired action bound.
+
+1. \(E X^4\le\kappa_x,\ E Z^4\le\kappa_g,\ E V\le L^2s^2,\ \varepsilon/s\le e\).
+2. The joint law of \((X,G_t,G_1,\ldots,G_{t-1})\) is invariant under simultaneous negation of the past gradients with \(X,G_t\) held fixed. The past gradients can be mutually dependent.
+3. \(E[X\mid G_1,\ldots,G_t]=r Z\). The signed \(r\) comes from the law. It may vanish or depend on the tested position and width.
+4. For some \(d,\eta>0\), \(E[X^2{\bf1}_{|Z|\ge d}]\ge\eta\). This is an input-energy statement on a **current gradient**. The dense example below derives it from iid input moments.
+
+Define
+\[
+ B=2\sqrt{\kappa_x}L/\eta,\quad
+ A^2=\sum_l a_l^2/b_l,\quad
+ d_0=\frac{\eta}{4}\left(\frac{a_t d}{B+e}\right)^2,\quad
+ c_0=\frac{a_t}{\sqrt{\kappa_g}L+e}.
+\]
+
+**Proved — conclusion.** For \(m=E[XU]\), \(D=E[X^2U^2]\),
+\[
+ d_0\le D\le A^2,\qquad
+ c_0|r|\le |m|\le |r|a_t/\sqrt{b_t},\qquad
+ \operatorname{sign}m=\operatorname{sign}r. \tag{5}
+\]
+Moreover, on a set carrying at least \(\eta/4\) of the tested input energy,
+\[
+ \sqrt{b_t}\,ds\le \sqrt V\le Bs,\qquad
+ |\widehat m_t|\ge a_tds .
+ \tag{6}
+\]
+Here \(\widehat m_t=\sum_l a_lG_l\). In particular, if \(e\le d\sqrt{b_t}\), (6) certifies the **literal** rank-17 wording: the divisor component is at least the damping and the numerator retains a fixed fraction of that component on useful entries. A larger bounded \(e\) still gives (5); it does not automatically certify the literal damping inequality.
+
+**Proved — proof.** Weighted Cauchy–Schwarz gives \(|U|\le A\). Past reflection cancels its odd numerator contribution while fixing the denominator. By conditional regression,
+\[
+ m=r a_t E\!\left[\frac{Z^2}{\sqrt V/s+\varepsilon/s}\right].
+\]
+Under the probability measure of density \(Z^2\), Jensen's inequality for the reciprocal and \(E[Z^2\sqrt V/s]\le\sqrt{\kappa_g}L\) give the lower bound. For the upper bound use \(\sqrt V/s\ge\sqrt{b_t}|Z|\) and \(E|Z|\le1\). For (6), Cauchy–Schwarz and Markov give \(E[X^2{\bf1}_{\sqrt V>Bs}]\le\sqrt{\kappa_x}L/B=\eta/2\). On the remaining portion of \(\{|Z|\ge d\}\), pair a past with its negation. At least one of \(|a_tG_t+v|\) and \(|a_tG_t-v|\) exceeds or equals \(a_t|G_t|\). The pair has the same input weight and denominator. This leaves energy at least \(\eta/4\) and proves (6). Integrate the squared step on this event to get \(d_0\). All-zero histories contribute exactly zero for positive \(\varepsilon\). At \(\varepsilon=0\) with a zero-history atom the shipped division at `calculus.py:1473` requires an explicit execution convention to extend this conclusion.
+
+**Proved — tested action and fixed probability.** Take \(n\ge1\) independent copies of the column conditional on the shared state. With \(H_2=E Y^2\) on that state, (1) and (5) give
+\[
+ nd_0+n(n-1)c_0^2r^2\ \le H_2\le\
+ n A^2+n(n-1)a_t^2r^2/b_t . \tag{7}
+\]
+A fully explicit small-ball constant needs no sign condition on the third moment. Put \(K_0=16\kappa_x A^4/d_0^2+3\). For \(0<\lambda<1\),
+\[
+ \Pr(Y^2\ge\lambda H_2)\ \ge\
+ \frac{(1-\lambda)^2}{K_0+2\sqrt{K_0}+3}.
+ \tag{8}
+\]
+Indeed \(E|XU|^4\le\kappa_x A^4\) and the centred fourth moment of one term is at most 16 times this bound. Expand the fourth moment of the independent centred sum. Its paired terms contribute at most \(3H_2^2\); use \(H_2\ge nd_0\) for the single-column terms. Apply `SignStein.small_ball` with the resulting central-fourth bound. For random shared states, (8) is conditional. To report a single population threshold, either certify the lower target uniformly on a set of states of known positive probability, or integrate the actual second and fourth moments. Rare good states cannot silently supply a typical-state guarantee.
+
+**Proved — noncircular graph-plus-law instance.** Take a dense linear layer with a linear loss whose backward coefficient is equal across the current \(P\) positions. For a fixed row and column let \(G_t=sP^{-1/2}\sum_p X_p\), with fresh iid centred variance-one inputs of fourth moment at most \(\kappa\); test \(X=X_i\). Across columns use independent copies, and take an independent, jointly sign-symmetric past. Exchangeability gives condition 3 exactly with \(r=P^{-1/2}\), by conditioning the sum of the \(P\) equal conditional means. Write \(K=\max(3,\kappa)\). The standardized sum has fourth moment at most \(K\).
+
+For condition 4, take \(d=1/2,\ \eta=1/(32K)\). For \(P\ge2\), conditional on \(X_i=x\), \(E[Z^2\mid x]=(x^2+P-1)/P\ge1/2\). Expanding the fourth moment of the independent remaining sum and using \((u+v)^4\le8(u^4+v^4)\) gives \(E[Z^4\mid x]\le8K(E[Z^2\mid x])^2\). Paley–Zygmund gives \(\Pr(|Z|\ge1/2\mid x)\ge1/(32K)\); multiply by \(x^2\) and integrate. For \(P=1\) the useful energy is at least \(3/4\). This proves every current-law hypothesis without assuming a nonzero tested response. It includes Rademacher inputs with ties and sparse symmetric inputs with a uniformly bounded fourth moment. Independent symmetric batches of the same scale at every update give \(L=1\).
+
+**Proved — physical attainment time.** In that last instance with bounded \(\varepsilon/s\), step one satisfies (7)–(8) at every width. At every fixed later step the same proof applies with the actual taps. For persistence over all steps, fixed betas with \(\beta_1^2<\beta_2\) give a uniform \(A\) by the given Adam envelope, and \(a_t\ge1-\beta_1,\ b_t\ge1-\beta_2\). Uniform moment, exposure and damping hypotheses then give one pair of constants for all \(t\ge1\). This is an executed changing-direction example. The fixed-direction subcase already appears in `claims/updates.py:84`. No inference about P59's built fraction or moving oracle is needed.
+
+**Proved — limits and strongest general replacement.** If \(\beta_1=1/2\), the history \(G_1=2Z,\ G_2=-Z\) has exactly zero second numerator despite a nonzero current gradient and positive second moment on every nonzero entry. A constant update row annihilates an alternating test despite full entry magnitude. With one possible routed exposure per step of probability \(1/n\), the chance of any update by fixed \(T\) is at most \(T/n\); conditional-on-hit action can be perfect. More generally \(M\) independent trials per step give first-hit coverage \(1-(1-p)^{Mt}\). And an externally supplied gradient law can be identically zero up to an arbitrary width-dependent time. These examples respectively rule out a marginal-gradient lower theorem, a norm-to-action implication, and a universal onset clock.
+
+**Proved — rule for an arbitrary declared law.** For a finite law, enumerate the joint histories, apply the actual transform, and calculate the useful mass in (6), \(E Y^2\), and \(\Pr(Y^2\ge\lambda T_{n,t})\) for the specified predicted squared scale \(T_{n,t}\). These integrals are necessary and sufficient for the respective declared mass, RMS and probability contracts. Supported continuous laws can use closed forms or certified quadrature. For a width family, return the first \(t\) with an analytic uniform bound on the required ray or region. Report “by \(t\)” if earlier steps have not been excluded, and distinguish an occurrence at \(t\) from persistence after \(t\). At `onset.py:664,690,721,970` retain every unmatched `update`, `delta`, `grad` or `tensor_grad` dependency. A lower bound for \(U_tX\) does not prove an entire layer change that also contains \(W\Delta X\), a scan transport, a residual sum or earlier accumulated updates. A refused lower recurrence does not supply a witness.
+
+## 4. Epsilon at the trained reading
+
+**Proved.** On a specified ray, if \(\varepsilon=\varepsilon_0 R^{e_\varepsilon}\) and the **attained damping quantity** is \(B_0R^{e_B}>0\), the share is exactly \((\varepsilon_0/B_0)R^{e_\varepsilon-e_B}\). For allowed share \(q>0\) and unequal exponents, equality occurs at
+\[
+ R_*=(qB_0/\varepsilon_0)^{1/(e_\varepsilon-e_B)} .
+\]
+Report which side meets the inequality and whether the crossing lies in the requested window. Equal exponents give a constant share. With only two-sided order bounds, propagate an interval for \(R_*\). Without the base margin, only the direction and exponent are determined. For Adam the damping quantity is \(\sqrt{\widehat v}\), which can be large after a vanished current gradient or small on a first hit after long inactivity. Other damping placements use their transform's quantity and power at `calculus.py:1432`.
+
+**Proved — entrywise coverage.** A finite-window version that matches rank 17 is
+\[
+ \frac{E[X^2{\bf1}_{\sqrt{\widehat v}\,\ge\,\varepsilon/q}]}{E X^2}\ \ge\ \eta .
+\]
+The law supplies the corresponding input-energy-weighted divisor quantile, including any atom at zero. Add the numerator condition on the **same** event if asserting useful step magnitude. Group RMS alone cannot establish this inequality: place all nonzero gradients on the complement of the tested energy. The same exponents with base shares \(4\) and \(1/4\) can also lie on opposite sides of a finite-window threshold.
+
+**Proved — engine change.** Keep the slice, onset, bracket and refusal logic in `solve.py:3025,3043,3058,3074`. At `solve.py:3328` emit a `Decided` ray comparison for the exponent arithmetic. Separately report the trained-divisor law, base margin, coverage and validity window, or which one is missing. For P168's positive power-sum **identity**, use its weighted base slope for the sharp own-share diagnostic and its \(1/\sqrt{p_S(0)}\) overshoot budget for a certified rational branch. For shared epsilon enforce the contract over all applicable readings. An exponent envelope with unspecified constants cannot provide those numbers. For a globally averaged routed gradient, use P164's unconditional \(pa/M+(1-1/M)p^2c\) under its marked-pair hypotheses; distinguish tagged, unconditional and hit-conditioned readings. Its routed mean-exposure correction is needed before claiming the corresponding finite-window prediction. Comparisons with floating-point roundoff or a cancellation residue require their own arithmetic margins. [P164 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P164.md:39>) · [P168 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P168.md:59>)
+
+## 5. Module checks and executed controls
+
+**Proved — check specification.** Extend `assumptions.CHECKS` at `assumptions.py:170` and the user-module path at `validate.py:1760`. Key readings by parameter, use, forward/transposed direction, train/test coupling, optimizer step, width and dtype. Record the actual tested values, all contributing uses before aggregation, optimizer state, masks, damping and any downstream transformation of the direction. Replay on a copy or read the supplied state. `probes.py:520` already replays the transform, but its return is a row-aggregated squared cosine; it loses signed response and absolute step magnitude. `probes.py:579` gives a single-draw action ratio. Neither statistic alone decides the six claims.
+
+| Name | Null or finite-operating-point contract | Refuting control |
+|---|---|---|
+| 16 | Signed conditional \(E[X\operatorname{sign}G]\) lies in the declared band about (2) or (4). For squared coherent energy use two independent column replicas at the **same** shared state. | Independent signs with \(G=X_1+2X_2\), tested at \(X_1\). |
+| 17 | The input-energy share satisfying **both** divisor and numerator margins exceeds its declared floor. | History \((2Z,-Z)\) at \(\beta_1=1/2\). |
+| 28 | Both \(E Y^2/T\) and \(\Pr(Y^2\ge\lambda T)\) exceed their declared floors. Retain zero-action draws. | Constant update row, alternating tested vector. |
+| 29 | The declared, correctly weighted inverse count predicts the signed or squared response for this tag law under its calibration theorem. | Unequal tag strengths, or testing a mixed attention value with a per-key count. |
+| 30 | The named physical observable meets its attainment contract at the reported step, and throughout any claimed finite persistence window. | A delayed first gradient or a member with no hit through the claimed time. |
+| 31 | The measured divisor or its useful-energy coverage meets the declared share budget over the specified builds and steps. | Same exponents, opposite base margins. |
+
+**Proved — decision semantics.** Exact enumeration can decide a finite declared law. For sampled validation, fix tolerances, coverage floors and error level before inspecting outputs. Use independent **outer histories** as replicates. For bounded statistics with range length \(b\), \(N\) replicates and \(m\) simultaneous comparisons, a two-sided Hoeffding radius \(b\sqrt{\log(2m/\alpha)/(2N)}\) suffices. Use a binomial interval for the small-ball event, and joint bounds for numerator and denominator of a weighted share. For unbounded moments use a declared variance or tail bound, or return inconclusive. Confirm only when the entire interval meets the contract, refute when it excludes it, otherwise return unmeasured/inconclusive. Equality with zero tolerance requires a law proof or exact calculation. An unobservable transpose, missing state, unsupported transform, or unsampled horizon leaves a remainder under `assumptions.py:226` and `validate.py:1575`. No observed statistic becomes a coefficient.
+
+**Numerical — executed here.** I used exact finite enumerations in floating point, a 48-node scalar Gaussian quadrature, and tiny CPU replays of the shipped `Elementwise.execute`. One replay obtained the gradients by autograd on a two-input `torch.nn.Linear` with a fixed linear loss. No training, test suite, derivation, build or Lean invocation was run.
+
+| Control | Observed result |
+|---|---|
+| Two-step Adam, \((\beta_1,\beta_2)=(1/2,3/4)\), \(\varepsilon=1/2\). Each \(G_l\) independently takes \(0,0,\sqrt2,-\sqrt2\) equiprobably; \(X=0.6G_2+0.8\xi\) with a fresh sign. | All-zero-history mass \(0.25\). \(m=0.231947623,\ D=0.243348446\). Enumerating two independent columns gave \(E Y^2=0.594296292=2D+2m^2\); \(\Pr(Y^2\ge E Y^2/2)=0.359375\). |
+| Linear module with gradients \((2,2)\), then \((-1,-1)\), same clocks and damping | First update \((0.8,0.8)\) gave actions \(1.6\) and \(0\) on common and alternating tests. Second update was exactly \((0,0)\). |
+| Activated Gaussian test at correlation \(1/2\) | Exact GELU response and proxy both \(0.1994711402\). Tanh gave \(0.2481593842\) versus \(0.2416415405\). The independent-sign counterexample gave \(0\) versus \(0.3568248232\). |
+| Position and attention counts | Two tag counts \(5,1.25\) gave arithmetic mean \(3.125\) and action count \(2\). Shipped attention probe returned \(4\) for uniform weights and \(1\) for a concentrated row. For \(P=4,p=1/4\), tagged inverse count was \(0.68359375\) by both enumeration and formula. |
+| P161 constant and sign ties | Two-dimensional angular quadrature at correlation \(1/2\) gave \(0.5669872981\), versus trace ratio \(0.625\). For two iid sign positions, enumeration gave \(m=0.5,\ D=0.5\), including ties. |
+| Onset and epsilon | On gradients \(0,0,0,1\), executed directions were \(0,0,0,0.4827668133\). At width ratio four, base epsilon shares \(4,1/4\) and exponent difference \(-1/2\) gave executed shares \(2,0.125\). |
+
+## 6. Lean statements and attachment points
+
+**Proved — formalization route; new statements have not been compiled.**
+
+| Proposed statement | Existing declarations and proof steps | Engine decision it supports |
+|---|---|---|
+| Conditional `tested_action_moments` for an arbitrary executed direction | Start on a fixed probability kernel. Use `SignStein.sq_sum_expand`, `offdiag_const`, `second_moment_dependent` at `Proofs/SignStein/SumMoment.lean:13,21,166`, and `AdamPositions.sum_sq_indep` at `Proofs/AdamPositions/Model.lean:32`. Integrate the conditional identity. Keep \(D\) on zero atoms. | `rules.py:352,393`; attach a claim at each reader, including `rulelang/semantics.py:451,454`, `primitives/linear.py:239` and `primitives/depth_read.py:195`. |
+| `adam_useful_share_of_past_reflection` and `adam_tested_response_lower` | Rewrite the executable real update by `Ops.adamUpdate_eq`, `Ops.emaWeights`, `Ops.sum_emaWeights` at `OpsReal/Updates.lean:98,100,109`. Use weighted Cauchy–Schwarz, `integral_map` under the measure-preserving sign flip, Jensen for the \(Z^2\)-weighted probability, then Markov on \(V\). `AdamSde.integral_flip` and `sqv_flip` at `Proofs/AdamSde/Basic.lean:111,133` provide the product-law instances. The weighted event-pairing in (6) is the new step beyond `StepShare.damped_entry_share` at `Proofs/StepShare/DampedEntry.lean:15`. | Replace rank 17 at `calculus.py:243,250` only for a matching selected transform and input-energy basis. Orthogonal capture at `calculus.py:2066` and normalization at `update_norms.py:593` require separate witnesses. |
+| `adam_tested_small_ball` and `exchangeable_positions_witness` | Use `SignStein.sum_fourth` and `SignStein.small_ball` at `Proofs/SignStein/SmallBall.lean:173,113`. Centre terms with `iIndepFun.comp`. Use `paley_zygmund_identity_holds` for the conditional position-sum witness. Finite permutation invariance identifies each integral of \(X_i f(\sum X)\) with \(P^{-1}\) times the integral of \((\sum X)f(\sum X)\); this avoids choosing versions of conditional means in the iid instance. | Ranks 28–30 for the exact tagged use and certified steps. Add the time witness to `onset.py:660`, preserving the uncovered sets at `onset.py:977` and `solve.py:3332`. |
+| `activated_test_sign_of_linear_odd_part` and marked-position aggregation | Use simultaneous Gaussian sign reversal for the even part and `AdamPositions.stein_sign` at `Proofs/AdamPositions/Pair.lean:172` for the linear part. Use `SignStein.regression` and `diagonal` for count algebra. `routed_effective_positions_identity_holds` at `Proofs/Routing.lean:636` supplies count moments; the inverse-binomial expectation needs full independent Bernoulli selections. `softmax_repeated_key_spread_identity_holds` at `Proofs/SpreadAttention.lean:115` supplies only the attention spread it states. | Ranks 16 and 29 at `calculus.py:1381`, `assumptions.py:560`, `rules.py:405`; exact constants at `use_kernels.py:189` and `calculus.py:1540`. |
+| `eps_share_on_ray` and useful-divisor coverage | Reuse `adam_damping_scaling_holds` at `Proofs/Calculus.lean:396`, positivity of `Real.rpow`, `Real.rpow_sub`, and monotonicity on each ray. For a certified sum of powers use P168's log-sum-exp slope and overshoot lemmas. For finite entrywise coverage use the weighted measure from (6). | Rank 31 at `solve.py:3328`; retain the different `EPS_DAMPED_ONSET` refusal at `solve.py:3074`. |
+
+**Proved — reporting boundary.** A `Decided` record can carry the structural count or conditional exponent arithmetic today (`assumptions.py:299,307`). A theorem discharges a use only after its hypotheses have been matched to the executed transform and declared law. A module check can decide its sampled scope. For the saved release models, the missing input is the joint law of the actual tested activation, marked backward signals and optimizer history, or a covering physical check of their response. The counts above quantify exactly where that distinction matters.

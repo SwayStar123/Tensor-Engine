@@ -1,0 +1,10 @@
+4664 63 secs ['attn_norm_unit', 'attn_plain', 'attn_scaled', 'deep', 'deep_alpha_half', 'deep_biases_posembed'] 
+    transform muon fixed-beta stationary response and integrated covariance are underived
+1272 54 secs ['attn_norm_unit', 'attn_plain', 'attn_scaled', 'deep', 'deep_alpha_half', 'deep_biases_posembed'] 
+    fixed-memory response scalings violate N * mean_response - integrated_covariance = batch/tokens
+232 29 secs ['attn_norm_unit', 'attn_plain', 'attn_scaled', 'deep', 'deep_alpha_half', 'deep_biases_posembed'] 
+    transform adam fixed-beta stationary response and integrated covariance are underived
+2 1 secs ['calculus'] 
+    no iso-horizon family: the mean gradient and the step'X's drift and diffusion do not both stay Theta(N)
+1 1 secs ['calculus'] 
+    transform lion fixed-beta stationary response and integrated covariance are underived

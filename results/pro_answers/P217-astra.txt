@@ -1,0 +1,222 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved, at master `9ca8e43e5`.** At the shipped output RMSNorm floor \(\epsilon=10^{-6}\), all three early rows have finite gradient moments under the declared Gaussian head law and polynomially bounded incoming marks. At zero floor, a transverse row of order 2 can have a **logarithmically infinite mean squared gradient**, even under a bounded Adam step when the quantity being squared is the held logit tangent. Orders 3 and 4 have finite mean squared gradients, but their squared-gradient estimators can have infinite variance. Position 4 is the first that passes the usual order-4 *integrability* test, under `DELTA_RULE_ROWS` and sufficient key and value dimensions. There is no position-only threshold for concentration to a specified accuracy. [Executed mixer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:86>) · [Tail guard](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/norm.py:836>) · [Row hypothesis](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1666>)
+
+**Proved, for the recorded release artifacts.** The number of newly reportable arm (d) \(\kappa\)'s from resolving these rows alone is **0 GDN, 0 KDA**. The frozen export stops at the readout’s \(K/N=6.14\) guard. The counts **15/24** concern immediate parameter groups touched by the output-normalizer refusal. **27/30** concern direct recurrence-input groups touched by the public first-step exclusion. Neither pair counts completed \(\kappa\)'s. There is a useful improvement even in the zero-floor theory: an erasing sigmoid write gate is radial under the inverse-conditioning hypothesis below, removing `b_proj.weight` in each of the three delta blocks from the transverse list. [P200a inventory](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/sweeps/P200a_refusal_inventory.md:324>) · [Frozen protocol](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/demos/PROTOCOL.md:284>) · [P141 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P141.md:99>)
+
+## 1. The joint law and the early-row theorem
+
+**Proved, conditional on the incoming stream Gram and the declared initialization.** Write \(d=d_k,\ m=d_v,\ \ell=t+1\). For each of \(a=q,k,v\) and each channel \(j\), take a Gaussian projection path \(G^a_{\cdot j}\) of covariance \(\sigma_a^2\widehat C\), and the four independent depthwise taps \(A^a_{ij}\) of variance \(1/4\). On the first Engine block with unit-RMS input, \(\sigma_a^2=1/3\). Set
+\[
+ X^a_{sj}=\sum_{i=0}^3 A^a_{ij}G^a_{s-i,j},\qquad
+ U^a_{sj}=\operatorname{SiLU}(X^a_{sj}),
+\]
+using zero padding. Then \(q_s=U_s^q/\max(\delta,\|U_s^q\|)\), likewise for \(k_s\), and \(v_s=U_s^v\), with \(\delta=10^{-12}\). Draw the sigmoid write logits and the executed bounded decay from their projection laws. For KDA, retain the shared bottleneck and the channelwise decay when differentiating its parameters. For two prefixes, use the union of their source rows, one joint \(\widehat C\), and the **same taps and weights** on every use. This pushforward specifies the joint law even for a singular \(\widehat C\). In particular, the growing early-row order belongs to the **delta output**. Neither L2 input accumulates delta writes. [Short convolution](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/shortconv.py:275>) · [Mixer and gates](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:69>) · [Row-0 law referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/row0.md:68>)
+
+**Proved, for either decay geometry.** Let \(D_s\) be the diagonal decay operator, \(\Gamma_{sj}=D_s\cdots D_{j+1}\), \(B=\operatorname{diag}(\beta_s)\), and let \(V\) have columns \(v_s\). With erasure enabled, form
+\[
+ L_{sj}=\mathbf1_{j<s} k_s^\top\Gamma_{sj} k_j,\quad
+ R_j=q_t^\top\Gamma_{tj}k_j,\quad
+ T=(I+BL)^{-1}B,\quad c=T^\top R,\quad y=Vc .
+\]
+Here \(R\) is a column. This uses a unit triangular solve of size \(2,3,4\) on the requested rows. For any common source perturbation,
+\[
+ (I+BL)\dot T=\dot B-(\dot B L+B\dot L)T,\qquad
+ h=\dot y=\dot Vc+V(\dot T^\top R+T^\top\dot R).
+\]
+These identities are the refereed delta factorization and its differential. In particular they retain the effect of a key on all later erasures. [Reference scan](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:33>) · [Factorization referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/deltakernel.md:11>) · [Differential referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P141.md:15>)
+
+**Proved, for \(m>0,\epsilon>0\).** Put \(S=\|y\|^2/m\), \(u=S+\epsilon\), and \(F_\epsilon(y)=y/\sqrt u\). The change and its diagonal Gram are
+\[
+ D F_\epsilon(y)h=\frac{h}{\sqrt u}
+       -\frac{y(y^\top h/m)}{u^{3/2}},\qquad
+ Z_\epsilon=\frac{\|D F_\epsilon(y)h\|^2}{m}
+       =\frac{A_\perp}{S+\epsilon}
+        +\frac{\epsilon^2 A_\parallel}{(S+\epsilon)^3},
+ \qquad A_i=\|h_i\|^2/m .
+\]
+At \(y=0\) both multipliers equal \(1/\epsilon\). For two uses, take the inner product of their two displayed derivatives **before** integrating. For a pulled-back cotangent, the same Jacobian is symmetric. At row 0, \(y=sv,\ h=v\,ds\) gives exactly P79’s \(\epsilon v\,ds/(\epsilon+s^2\|v\|^2/m)^{3/2}\). At subsequent rows the perpendicular term survives. This is the reason copying P79’s scalar kernel gives a wrong answer. [Executed normalization](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/norm.py:997>) · [Existing adjoint proof](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Norm.lean:248>)
+
+### A bound that can be used as a certificate
+
+**Proved.** Let \(S,A\ge0\) be measurable, \(M=\mathbb E A<\infty\), \(p>0\), and \(F_A(x)=\mathbb E[A\mathbf1_{S\le x}]\). No independence between the mark \(A\) and the norm is required. Then
+\[
+ I_{p,A}(\epsilon)=\mathbb E\frac{A}{(S+\epsilon)^p}
+       =p\int_0^\infty \frac{F_A(x)}{(x+\epsilon)^{p+1}}\,dx .
+\]
+If \(F_A(x)\le Cx^\alpha\) on \(0<x\le b\) and \(0<\epsilon\le b\), a fully explicit upper bound is
+\[
+ \boxed{\quad
+ I_{p,A}(\epsilon)\le
+ \frac{M}{(b+\epsilon)^p}
+ +pC\left(\frac{\epsilon^{\alpha-p}}{\alpha+1}
+                 + H_{\alpha-p}(b,\epsilon)\right),\quad}
+\]
+where \(H_j=(b^j-\epsilon^j)/j\) for \(j\ne0\), and \(H_0=\log(b/\epsilon)\). The independent bound \(M\epsilon^{-p}\) also holds. To prove the identity, integrate \(p(x+\epsilon)^{-p-1}\) from \(S\) to infinity and apply Tonelli with weight \(A\). Split the result at \(\epsilon,b\), using the floor on the first interval and \(x\) on the second. At zero floor, the extended nonnegative moment is finite at the origin if \(\alpha>p\). A matching lower bound \(F_A(x)\ge c x^\alpha\) proves divergence if \(\alpha\le p\). An atom of marked mass \(w\) at zero contributes exactly \(w\epsilon^{-p}\).
+
+**Proved, under a regular, nonzero transverse marked contact of dimension \(\ell\).** Specifically, assume the second- and fourth-power marks have finite tails, locally bounded contact densities in the \(\ell\) output-span coordinates, and positive transverse contact mass for the lower bounds. Then \(\alpha=\ell/2\) for \(S\). Applying the preceding bound to \(Z_\epsilon\) and \(Z_\epsilon^2\), with the perpendicular term giving the lower bound, gives the following table. The local contact hypothesis is stronger than almost-sure rank. P141’s referee confirmed the shipped short-prefix small-ball slopes numerically and identified the regularity argument as a sketch. The fixed-positive-floor bound above needs none of that sketch. [P141 verdicts](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P141.md:13>)
+
+| Position | Order \(\ell\) | \(\mathbb E Z_\epsilon\) as \(\epsilon\downarrow0\) | \(\mathbb E Z_\epsilon^2\) |
+|---|---:|---:|---:|
+| 1 | 2 | \(\Theta(\log(1/\epsilon))\) | \(\Theta(\epsilon^{-1})\) |
+| 2 | 3 | finite limit | \(\Theta(\epsilon^{-1/2})\) |
+| 3 | 4 | finite limit | \(\Theta(\log(1/\epsilon))\) |
+
+**Proved, with the continuous angular contact density of P141.** If \(A_*,B_*\) are the perpendicular and parallel radial-density coefficients at zero, the row-1 logarithm has coefficient \(A_*/2\). The corrections to the zero-floor mean at rows 2 and 3 are respectively
+\[
+ \left(-\frac{\pi}{2}A_*+\frac{\pi}{16}B_*\right)\sqrt\epsilon
+      +o(\sqrt\epsilon),\qquad
+ -\tfrac12A_*\epsilon\log(1/\epsilon)+o(\epsilon\log(1/\epsilon)).
+\]
+They follow by integrating the two terms of \(Z_\epsilon\) against \(r^{\ell-1}dr\), with \(S=r^2\). **Numerical, on the referee’s GDN query-tap law.** At \(10^{-6}\) the row-2 mean was about 12% below its limit and the row-3 mean about 2.6% below. The asymptotics do not supply a release coefficient at that floor. [Referee measurements and hypotheses](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P141.md:33>)
+
+**Proved, for a positive sigmoid write gate and injective \(V\).** A perturbation of write **logit** \(s\) alone gives
+\[
+ \dot c=T^\top e_s\,\frac{1-\beta_s}{\beta_s}\,c_s
+\]
+per unit logit. This follows by differentiating \(T=(B^{-1}+L)^{-1}\). Thus
+\[
+ \|\dot y\|\le
+ \|V\|\|T\|\|V^\dagger\|\frac{1-\beta_s}{\beta_s}\,\|y\|.
+\]
+This holds with fixed channelwise decay too. For moment admission, require the corresponding moment of the displayed factor, including value conditioning. A Gaussian logit supplies every inverse sigmoid moment. Mere almost-sure injectivity does not supply inverse singular-value moments. Value perturbations have \(\dot y=\dot V V^\dagger y\). A scalar decay changes each \(R_j\) by a multiple of itself when decays are bounded away from zero. A channelwise decay can turn a zero dot product into a nonzero one: \(q=(1,1)/\sqrt2,\ k=(1,-1)/\sqrt2,\ D=aI,\ \dot D=\operatorname{diag}(1,0)\) gives \(q^\top Dk=0\) and \(q^\top\dot Dk=1/2\). [Current radial-input rule](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/delta_rule.py:448>) · [Refereed write-gate correction](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P141.md:99>)
+
+## 2. Sampling-free evaluation at the actual floor
+
+**Proved, conditional isotropic case.** If the current query is independently uniform on \(S^{d-1}\) given the state \(W\in\mathbb R^{d\times m}\), let \(B_\epsilon=\epsilon I+WW^\top/m\). For \(0<p<d/2\) the exact conditional inverse moment is the following genuine one-dimensional integral:
+\[
+ \mathbb E[(S+\epsilon)^{-p}\mid W]=
+ \frac{\Gamma(d/2)}{\Gamma(p)\Gamma(d/2-p)}
+ \int_0^\infty \frac{t^{p-1}}{\sqrt{\det(I+t B_\epsilon)}}\,dt .
+\]
+Write a standard Gaussian as its independent length times its direction, apply the Gamma integral to the Gaussian quadratic form, and divide by the negative length moment. Before the prefactor, truncation at \(a,b\) costs at most
+\[
+ a^p/p+(\det B_\epsilon)^{-1/2} b^{p-d/2}/(d/2-p).
+\]
+Interval quadrature on the compact remainder certifies the result. The shipped SiLU query lacks the uniform-direction premise. Even at position 0 its score has positive mean under the shipped law, whereas the independent spherical score has mean zero. Also, if \(H\) is a fair sign, \(G=H\) and \(G=-H\) have identical marginal laws and inverse moments but opposite \(\mathbb E[H\operatorname{sgn}G]\). Thus even a correct scalar norm law cannot by itself give a first-step change. [Row-law referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/row0.md:10>)
+
+**Proved, for the actual finite Gaussian-source head.** There is also a certified scalar quadrature for the shipped inverse moment that needs neither an isotropic query nor a supplied oracle for \(F_A\). Its cost is in **computing the weights**. The following construction makes that cost and its error explicit. It applies to correlated prefixes and to either decay geometry.
+
+1. Whiten the joint source law once and condition on each discrete input stratum. On \(E_R=\{\|g\|_\infty\le R\}\), enclose the executed scalar \(S\) by a polynomial \(P(g)\) with \(|P-S|\le u\) and \(0\le P\le L\). Construct it along the graph: sums and products are polynomial arithmetic, while each continuous unary operation on its bounded input interval has a univariate Bernstein approximation. For a Lipschitz operation with constant \(K\) on an interval of length \(l\), degree \(n\) gives error at most \(Kl/(2\sqrt n)\), by the binomial variance. Propagate these errors by interval bounds. A shift by the certified approximation error gives a nonnegative \(P\), with the shift included in \(u\). In particular, use the actual scalar map \(z\mapsto1/\sqrt{\max(\delta^2,z)}\) for the q/k clamp. The triangular solve is a finite polynomial in \(BL\) since \(BL\) is strictly lower triangular.
+2. For \(f(x)=(\epsilon+x)^{-p}\), use nodes \(x_k=Lk/n\) and weights
+   \[
+   w_k=\binom nk\,\mathbb E\!\left[
+       \mathbf1_{E_R}(P/L)^k(1-P/L)^{n-k}\right].
+   \]
+   Every weight is a finite sum of products of **univariate truncated Gaussian moments**. There is no multidimensional quadrature inside the weights. In one coordinate use \(m_0=2\Phi(R)-1,\ m_1=0\), and
+   \[
+    m_j=(j-1)m_{j-2}-[x^{j-1}\phi(x)]_{-R}^{R}.
+   \]
+   Independence of the whitened coordinates proves the product formula. The weights are positive and sum to \(\Pr(E_R)\).
+3. In exact arithmetic \(Q=\sum_k w_k f(x_k)\) satisfies
+   \[
+   \boxed{\quad |I_{p,1}(\epsilon)-Q|
+     \le \epsilon^{-p}\Pr(E_R^c)
+       +p\epsilon^{-p-1}\!\left(u+\frac{L}{2\sqrt n}\right).\quad}
+   \]
+   Here \(\Pr(E_R^c)=1-(2\Phi(R)-1)^D\) for \(D\) whitened coordinates. Add the interval widths of the computed coefficients and sums when using finite precision. Increasing \(R\), then refining the inner and outer approximations, terminates for each positive absolute tolerance. The proof conditions a binomial variable on \(P/L\) and applies the Lipschitz bound to \(f\). The same rule with \(f(x)=\max(\delta^2,x)^{-p}\) integrates the executed **clamped** inverse moment of a q/k input.
+4. For a mark \(A\), insert its polynomial enclosure in the weights. On the box an approximation error \(v\) in \(A\) costs at most \(v\|f\|_\infty\); multiply argument and quadrature errors by a box bound on \(|A|\). Off the box use \(\|f\|_\infty(\mathbb E A^2)^{1/2}\Pr(E_R^c)^{1/2}\), with a Gaussian polynomial envelope for \(A\). For a held/train pair use two scalar node indices and the product of the two Bernstein bases **under the same expectation**. For a clamp derivative, enclose its jump by upper and lower ramps and integrate their gap with the same moment rule. The gap tends to zero if the switching surface has zero mass. A known atom on the surface must instead use its executed branch convention. The same treatment applies to sign switches.
+
+**Proved scope of the construction.** This gives sampling-free one- or two-dimensional quadrature in the **reported scalar statistics**, with closed-form weight evaluation and an absolute certificate. It includes the full source law in the algebra. For a polynomial of degree \(j\) in \(D\) sources, dense storage can require \(\binom{D+j}{j}\) coefficients, before taking the powers in the weights. I have no release-size cost certificate or evaluated release-size enclosure. Calling this a cheap reduction to one or two independent score coordinates would be unjustified. The P141 referee likewise found that a channel-sum lattice reduction, although independent of head width in its dimension, already needs at least \(10^{15}\) bins in one example. An engine can report the proven enclosure upon reaching tolerance, or report the achieved width and a resource refusal. [O17 requirement](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/todo.md:171>) · [Cost of the earlier reduction](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P141.md:73>)
+
+**Proved, for deciding when to use a concentrated law.** Under the marked version of `DELTA_RULE_ROWS`, \(\min(t+1,d_k,d_v)>4\) suffices for the undamped single-Gram variance, first at \(t=4\) when both dimensions exceed 4. The existing twice-read SGD variance criterion requires \(>8\), first at \(t=8\) when both exceed 8. Neither controls the error of evaluating the inverse at a mean. For example, multiply every value by an independent common scale equal to 1 or 2 with equal probabilities. This preserves every small-ball exponent and leaves an order-one scale mixture at every position. A certified switch is possible: under the probability measure weighted by \(A/\mathbb EA\), take \(\mu=\mathbb E_A S>0,\ v=\operatorname{Var}_A S\). For \(0<\lambda<1\),
+\[
+ \big|\mathbb E_A f(S)-f(\mu)\big|
+ \le \frac{p\lambda\mu}{[\epsilon+(1-\lambda)\mu]^{p+1}}
+       +\epsilon^{-p}\min\!\left(1,\frac{v}{\lambda^2\mu^2}\right).
+\]
+Split on \(|S-\mu|\le\lambda\mu\) and apply Chebyshev outside. Use the first position where the bound passes the requested tolerance for each needed mark, or compare directly to the quadrature interval. For a relative guarantee, also certify a positive lower bound on the quantity reported. [Guard thresholds](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/norm.py:836>) · [Counterexamples to unmarked precision guarantees](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P151.md:49>)
+
+## 3. Gated gradients, atoms and the actual first step
+
+**Proved, for the Gaussian statistic read at `step_constants.py:499`.** If \(M\sim\mathrm{Gamma}(k,\theta)\), \(k=\mathrm{dof}/2,\ \theta=\mathrm{ms}/k>0\), then
+\[
+ \mathbb E(M+\epsilon)^{-p}=
+ \frac1{\Gamma(p)}\int_0^\infty t^{p-1}e^{-\epsilon t}(1+\theta t)^{-k}\,dt .
+\]
+At \(\epsilon=0\) the value is \(\theta^{-p}\Gamma(k-p)/\Gamma(k)\) exactly when \(k>p\); it is infinite otherwise. At positive floor, a cutoff \(T\) costs at most \(\epsilon^{-p}\Gamma(p,\epsilon T)/\Gamma(p)\). The other RMSNorm factors at `norm.py:571` are retained by expanding the polynomial in \(M/(M+\epsilon)\) into the corresponding damped moments. If the conditional scale is zero, put \(M=0\) directly. The existing `chi2_mean` already uses positive \(\epsilon\); the earlier `inverse_bounded` guard can prevent the call. Adam damping does **not** regularize a raw gradient second moment requested before the optimizer. [Gaussian integration](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:489>) · [Earlier guard](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/norm.py:561>)
+
+**Proved, for bias-corrected entrywise Adam with damping on \(\sqrt v\).** Let \(G\) be the **summed stored gradient entry**, including every use, gate, background and multiplier. Write \(\eta\) for damping in these gradient units and \(X=|G|\). A fresh step uses
+\[
+ \psi_\eta(G)=\frac{G}{X+\eta},\qquad
+ \psi_{0^+}(G)=\operatorname{sgn}G,\qquad\operatorname{sgn}0=0 .
+\]
+For \(D_j=\mathbb E(X+\eta)^{-j}\) and \(\eta>0\),
+\[
+ \mathbb E[G\psi_\eta(G)]=\mathbb EX-\eta+\eta^2D_1,\qquad
+ \mathbb E[\psi_\eta(G)^2]=1-2\eta D_1+\eta^2D_2 .
+\]
+Equivalently integrate \(X^2/(X+\eta)\) and \(X^2/(X+\eta)^2\), which avoid cancellation. If the conditional law has zero mass \(w\) at the atom in the sense \(\Pr(G=0)=w\), the zero-damping-limit values are \(\mathbb E|G|\) and **\(1-w\)**. This follows by dominated convergence, assuming \(\mathbb E|G|<\infty\) for gain. An atom contributes zero directly to both original integrands. For SGD the two corresponding entrywise readings are both \(\mathbb EG^2\). Sum over entries before taking the square root for the RMS Frobenius size. [Executed transform](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1468>) · [Current first-step response](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1503>)
+
+**Proved, for exact zero atoms; false for an unresolved leading-order zero.** At positive \(\eta\) the executed transform sends zero to zero. The TP implementation also explicitly selects zero on a zero divisor. Literal undamped floating-point `Elementwise.execute` divides \(0/0\); the continuous extension is a convention that must be implemented where it is used. More importantly, \(G_n=1/n\) and \(G_n=-1/n\) have the same limiting zero and opposite sign steps. For \(\eta_n=1/n\) their Adam steps are \(+1/2\) and \(-1/2\). An exact structural zero is admissible. A leading-order zero requires the joint first nonzero gradient and damping orders, or a proof that its action vanishes. For a partial leading atom, held curvature can also include a mixed acceleration with the active coordinates. [TP zero-divisor branch](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/updates.py:392>) · [Refereed partial-atom counterexample](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/sign_atoms_r2.md:5>)
+
+**Proved, for a derived joint law.** To propagate the actual first-step change, let \(J_H\) be the held logit Jacobian of the group and \(u=-\mathrm{lr}\,\psi(G_T)\) its stored-coordinate update. Integrate \(J_Hu\), its outer products, and the training gain using the *same draw of all shared variables*. In the useful case where held marks \(H\) and a training entry \(G\) are jointly Gaussian conditional on a gate latent, regress \(H\) on \(G\). Then \(\mathbb E[H\psi(G)\mid\text{latent}]\) is a **one-dimensional normal integral** with the affine regression mean as mark. For a quadratic pairing regress both held marks on \((G_i,G_j)\); use the product of regression means plus the residual covariance. This is at most a **two-dimensional normal integral**, also for correlated uses. Factor the covariance on its support in the singular case and evaluate deterministic entries directly. Integrate the latent by its declared law. Marginal atom probabilities cannot determine the paired result: two half-active gates can be identical or mutually exclusive, giving overlap \(1/2\) or zero.
+
+**Proved, for held loss twice differentiable along the update with justified expectation/derivative interchange.** With held loss gradient \(r_H\), logit Hessian of the loss \(H_H\), logit tangent \(\dot f=J_Hu\) and acceleration \(\ddot f\),
+\[
+ a=-\mathbb E[r_H^\top\dot f],\qquad
+ b=\mathbb E[\dot f^\top H_H\dot f+r_H^\top\ddot f],\qquad \kappa=b/a .
+\]
+Drop the acceleration only under P79’s width-limit cancellation and transfer hypotheses. A moving clamp boundary likewise needs justified interchange or its boundary contribution. For a deterministic certificate with positive intervals for \(a,b\), return \([b_-/a_+,b_+/a_-]\). A zero gain gives no positive finite conversion. An exact zero on part of the latent law is simply included in the unconditional integrals. [Definition of \(\kappa\)](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:4>) · [P79 transfer conditions](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p79.md:86>)
+
+## 4. Engine rule and group accounting
+
+**Proved, by source inspection at the pinned revision.** The following are changes to the computation that would be required. No files were edited.
+
+| Site | Computation and verdict |
+|---|---|
+| `primitives/delta_rule.py:436,445,448`, `primitives/base.py:1186`, `primitives/norm.py:517` | Give the primitive a prefix joint-law rule and the clamped L2 map its executed differential. Carry shared source identities, mark laws and row-specific orders. Admit the erasing write-logit path under the conditioning bound above. Return forward and backward moments and first-step pairings with error intervals. A rank count, a marginal `Stat`, or three early-row moments cannot satisfy a missing whole-sequence joint law. |
+| `primitives/norm.py:684,702,742,836,860,866`, `tp/program.py:624`, `tp/tape.py:561` | Apply P151 option B. At a retained positive floor, low order alone cannot trigger the inverse-tail refusal. Record `FIXED_EPS_PARTICLES` for the existing particle reading where applicable. The `_floor == 0` branch retains the relevant undamped marked-moment check. The positive-order base-to-limit crossover and clamp-tie decisions are separate. The deterministic enclosure above can replace the particle premise for the specific moment it encloses. The option-B implementation is visible at `origin/cl-p151-optb:tensor_engine/primitives/norm.py:705,784,859`. |
+| `primitives/norm.py:60,563,571`, `step_constants.py:489,499` | Read the declared statistic law, floor and requested integrand. Integrate at positive floor with a certified truncation error. At zero floor refuse a genuinely divergent inverse; simplify an exact numerator cancellation before asking for an inverse. Narrow `INTEGRABLE_READ` at `primitives/delta_rule.py:142` to its floor-free reading. |
+| `latent.py:85,213,226,230,339,400,406`, `step_constants.py:1656,1678` | Keep a structurally identified parameter use on a certified zero stratum with zero gradient. Average gain, squared size and paired actions over the full probability law. A missing or unsupported use is distinct from a proven zero use. Carry a finite-floor derivative even when its zero-floor derivative vanishes. Replace randomized-scrambling error by a deterministic enclosure for an O17 coefficient. |
+| `step_constants.py:1156,1218,1265,1524,1568,1696,1872`, `calculus.py:1468,1503` | Pass the actual group damping and its placement into the response; `:1524` explicitly says epsilon is unused today. For entrywise Adam use the moments above. A disjoint-support **unnormalized** pairing is exactly zero; the normalized conditional pairing in `:1265` has zero denominator. A zero-step action ratio at `:1218` is likewise undefined. Retain refusals for nonfinite active entries, unknown joint laws on merged paths, and a spectral transform whose spectrum is undetermined. |
+
+**Proved, conditional group counts across the three P157 delta blocks.** These distinguish the local theorem’s coverage from a reported whole-model result. [GDN rendering](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-gdn-engine.txt:10>) · [KDA rendering](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-kda-engine.txt:10>) · [Global versus local refusal counts](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/sweeps/P200c_refusal_inventory.md:155>)
+
+| Quantity | GDN | KDA |
+|---|---:|---:|
+| Immediate groups in the inventory’s transverse list | 15 | 24 |
+| `b_proj.weight` groups removable by the erasing-\(\beta\) radial result, given its moment hypothesis | 3 | 3 |
+| Remaining immediate transverse candidates | 12 | 21 |
+| Direct recurrence-input groups covered **locally** by a joint scan/L2 first-step rule, given its inputs | 27 | 30 |
+| Newly determined frozen arm (d) \(\kappa\)'s from this work | **0** | **0** |
+| Newly converted matched groups in the frozen export | **0 of 3** | **0 of 3** |
+
+**Proved, for interpreting the counts.** The 12 common transverse groups are `wq.weight`, `q_conv`, `wk.weight`, `k_conv` in each block. KDA adds `f_down.weight`, `f_up.weight`, `decay_bias` in each. The 27/30 counts also include values and all direct decay/write inputs. Upstream parameters such as `tok.weight` can reach several paths. The P157 renderings contain 60/63 ordinary scaling rows and do not run `step_constants` or TP. Thus the number of **complete public first-step reports** that would pass after implementing just these local rules cannot be inferred from the renderings. For the frozen \(\kappa\) result the evidence is decisive: 57/60 groups are unmatched, and each pair’s three matches encounter the readout guard before a row-level fix can help. [First-step entry point](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:1468>) · [Readout guard](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:462>) · [Arm (d) conversion](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/demos/arm_d.py:61>)
+
+## 5. Executed toy checks
+
+**Numerical, float64, three finite input atoms.** I compared the triangular differential above to autograd through the shipped `torch_ops.delta_rule`, `F.normalize`, output `F.rms_norm` and `Elementwise.execute` at step 1. The head had \(d_k=3,d_v=2\), four nonorthogonal writes, erasure, channelwise decays, \(\beta=(.4,.7,.55,.8)\), output \(\epsilon=10^{-6}\), Adam \(\eta=.25\), and betas \((.9,.95)\). The three atoms had probabilities \((1/4,1/2,1/4)\); the middle atom had an exactly zero loss cotangent. The table gives the unconditional per-entry gain and squared step size.
+
+| Position | Gain | Squared step size | Max gradient discrepancy | Max Adam-step discrepancy |
+|---|---:|---:|---:|---:|
+| 1 | 0.00885842405 | 0.02687669750 | \(3.1\,10^{-16}\) | \(7.8\,10^{-16}\) |
+| 2 | 0.31373880221 | 0.23761668772 | \(1.4\,10^{-16}\) | \(1.7\,10^{-16}\) |
+| 3 | 0.02130962324 | 0.04795630308 | \(1.7\,10^{-15}\) | \(2.0\,10^{-15}\) |
+
+**Proved and numerical, continuous early-row control.** Use a Haar query in \(d=6\), orthogonal keys, values \(2e_j\in\mathbb R^4\), unit decay and unit writes. At prefix length \(\ell\), \(S\sim\mathrm{Beta}(\ell/2,(6-\ell)/2)\) by the independent Gaussian sums-of-squares representation. At \(10^{-6}\), the three inverse means from one-dimensional quadrature were **25.631050747, 3.992007996, 1.999972369**. With \(L=\log(1+1/\epsilon)\), their closed forms are
+\[
+ 2((1+\epsilon)L-1),\quad
+ 8(1/2+\epsilon-\sqrt{\epsilon(1+\epsilon)}),\quad
+ 2(1-\epsilon L).
+\]
+The largest discrepancy was \(3.6\,10^{-15}\). In particular, the first row in this table is a genuine order-2 divergent inverse at zero floor.
+
+**Numerical, shipped refusal control.** For \(\mathrm{dof}=2,\mathrm{ms}=1\), `chi2_mean` returned **4.07851144346, 8.63408807021, 13.2383091314, 17.8434652675** at floors \(10^{-2},10^{-4},10^{-6},10^{-8}\), agreeing with \(e^\epsilon E_1(\epsilon)\) within \(3.6\,10^{-15}\). At zero it raised `FirstStepRefused: E 1/m of the mean square of 2 Gaussian entries is infinite under the chi^2 law`. Separately, on the matrix `[[1,0],[-1,1]]`, literal zero-epsilon Adam produced `NaN` at the interior zero, and `_executed_first` raised its nonfinite-entry refusal. Both observations matter: the first refusal is mathematically necessary; the second can be resolved for a certified exact atom using the positive-damping limit. These were numerical formula checks only. No test, build, derivation, training run or Lean invocation was performed. [Shipped inverse control](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:495>) · [Shipped first-step control](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:1147>)
+
+## 6. Lean statement and proof dependencies
+
+**Proved, as a mathematical theorem ready for formalization; no Lean certification claimed.** The reusable lemma is the boxed marked inverse-moment bound in §1. State it for a probability measure \(\mu\), measurable nonnegative real \(S,A\), `Integrable A μ`, \(0<p,\ 0<\epsilon\le b\), \(\alpha>0\), and
+\[
+ \forall x\in(0,b],\quad \int_{\{S\le x\}} A\,d\mu\le Cx^\alpha .
+\]
+Conclude the displayed finite-floor inequality. State the zero-floor divergence companion using `lintegral` in `ℝ≥0∞`, or as non-integrability with an explicit convention on \(\{S=0\}\). Lean’s real inverse assigns a value to zero, and its ordinary integral of a non-integrable function cannot express \(+\infty\).
+
+**Proved, dependency order for the formalization.**
+
+1. Instantiate `TensorEngine.delta_rule_unroll_identity_holds` at time \(t+1\). Use the existing backward identities for query, value, key, beta and decay to identify the marked tangent. None of these deterministic identities implies a small-ball law. [Unroll](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Recurrence.lean:36>) · [Backward identities](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Recurrence.lean:136>)
+2. Rewrite `Ops.rmsnormVjp_apply` and use `rms_norm_backward_identity_holds` and `rms_norm_backward_adjoint_identity_holds`. Orthogonal decomposition in the span of \(y\) gives \(Z_\epsilon\); handle \(y=0\) directly from the VJP. This also specializes to the P79 row-0 radial kernel. The named `contact_kernel_integrals` and `rms_row_jacobian` in the P79 report are **Lean candidates**; the reusable proved declarations at this commit are the norm identities. [RMS identity](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Norm.lean:185>) · [P79 candidate list](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p79.md:120>)
+3. Form `μ.withDensity (fun ω => ENNReal.ofReal (A ω))`. Apply Tonelli to the nonnegative indicator kernel \(\mathbf1_{S(\omega)\le x}p(\epsilon+x)^{-p-1}\). Use `MeasureTheory.lintegral_mono` for the three intervals, then `integral_rpow` and `integral_inv_of_pos` for the power and logarithmic branches. For divergence apply the lower bound on \([a,b]\) and send \(a\downarrow0\). The Mathlib layer-cake API gives an alternative proof of the same integral identity. [Layer cake](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/.lake/packages/mathlib/Mathlib/MeasureTheory/Integral/Layercake.lean:394>) · [Power integral](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/.lake/packages/mathlib/Mathlib/Analysis/SpecialFunctions/Integrals/Basic.lean:147>)
+4. For the quadrature certificate, use `bernstein_nonneg`, `Bernstein.probability` and `Bernstein.variance` in the local Bernstein development, or their file-local namespace spellings, followed by Cauchy–Schwarz. Repeated `MeasureTheory.integral_prod` evaluates the polynomial weights over independent truncated coordinates. For gated steps reuse `AdamPositions.measurable_adamFirst`, `AdamPositions.abs_adamFirst_le`, and `first_step_descent_identity_holds`; split the probability law on the measurable event \(G=0\) before applying dominated convergence. [Bernstein variance](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/.lake/packages/mathlib/Mathlib/Analysis/SpecialFunctions/Bernstein.lean:109>) · [Adam lemmas](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AdamPositions/General.lean:32>) · [Descent identity](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Pairing.lean:23>)
+
+**Proved scope.** The local result replaces the claim that a low-order row necessarily has an unreadable gradient at the *executed positive floor*. It supplies a deterministic certificate from a declared joint law, and a sharp refusal test when the floor disappears. A release-size coefficient still requires the joint inputs, attained numerical tolerance, width-limit transfer where invoked, and, for arm (d), a readout calculation that passes its independent guard.

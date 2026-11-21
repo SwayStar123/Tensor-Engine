@@ -1,0 +1,269 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** For shipped, fixed-depth Muon, the quantity that determines the learning-rate correction is the **covariance-weighted energy of the mapped singular values of the filtered gradient**. It has an exact finite-dimensional product-Wishart law under independent Gaussian feature and cotangent innovations. Under that law, with \(B\) current uses and input-frame dimension \(p\), the current-input capture has order
+\[
+\boxed{\quad
+\kappa_{\rm own}\asymp
+\left(\frac{\theta}{\theta+\varepsilon}\right)^2
+\frac{1}{\min(B,p)},\qquad
+\theta^2=mpB\sum_\ell w_\ell^2 .
+\quad}
+\]
+Here \(m\) is the output-frame dimension, the innovations have unit coordinate variance, and \(w_\ell\) are the **executed** filter weights, including any gradient reduction. The assertion holds for pooled energy and at any specified fixed confidence for a single draw. For a fresh isotropic input in the same \(p\)-frame, the denominator is \(p\). Below I give explicit constants, the exact quadrature for finite-width coefficients, and a finite rank window in which literal flatness and saturation also follow.
+
+**Proved.** None of the seven names can be removed globally from the supplied release renderings or goldens on this evidence. Their declarations do not certify this joint innovation law through training. A base observation can decide a finite-instance inequality. It cannot certify the same inequality at other widths, later steps, or on a different input population. This distinction matters even for an exactly flat input spectrum.
+
+## 1. The deterministic theorem the engine can use
+
+**Proved — hypotheses.** Let \(Y\) be the matrix actually delivered by `Orthogonal.filtered`, \(F=\|Y\|_F>0\), \(\varepsilon\ge0\), and \(C\succeq0\) the **uncentred** second moment of the specified test inputs, with \(\operatorname{tr}C>0\). Write \(\sigma_i,v_i\) for the positive singular values and right singular vectors of \(Y\). Put
+\[
+ t_i=\frac{\sigma_i}{F+\varepsilon},\quad
+ b_i=\frac{v_i^\top C v_i}{\operatorname{tr}C},\quad
+ v=\frac F{F+\varepsilon},\quad
+ q(s)=(3.4445s-4.7750s^3+2.0315s^5)^{\circ5}.
+\]
+For the real-arithmetic executed direction \(U=\operatorname{NS5}_\varepsilon(Y)\),
+\[
+ Q_C=\sum_i b_i,\qquad
+ \kappa_C=\frac{\operatorname{tr}(UCU^\top)}{\operatorname{tr}C}
+          =\sum_i b_iq(t_i)^2,\qquad
+ E_U=\|U\|_F^2=\sum_i q(t_i)^2.                                      \tag{1}
+\]
+\(Q_C\) is the row-space share. The \(b_i\) sum to less than one whenever some input energy lies outside that space. Repeated eigenvalues cause no ambiguity in these sums. The spectral identity and the flat-action special case are already proved at `formal/TensorEngine/Proofs/Updates.lean:289` and `:220`.
+
+**Proved — a two-sided replacement valid at every rank.** Set
+\[
+ c=17/25,\quad H=121/100,\quad g=321/100,\quad A=3.4445^5,\quad \delta=1/500.
+\]
+For \(0\le t\le1\),
+\[
+ \min(g^5t,c)\le q(t)\le\min(At,H).
+\]
+The lower bound and invariant interval are the shipped band claim. For the additional upper bound, one quintic step is at most \(3.4445s\) on the invariant interval since \(-4.7750+2.0315s^2<0\) there. Iteration gives the result. In particular, with
+\[
+ L_C=\frac{\operatorname{tr}(YCY^\top)}{F^2\operatorname{tr}C},
+\]
+one has
+\[
+ \boxed{c^2v^2L_C\le\kappa_C\le A^2v^2L_C},\qquad
+ c^2v^2\le E_U\le\min(A^2v^2,H^2\operatorname{rank}Y).                \tag{2}
+\]
+These follow termwise from (1). Thus for fixed \(K=5\), a uniform lower bound on \(v^2L_C\) is **necessary and sufficient** for uniform positive capture. It can be checked with a norm and matrix products, without an SVD. The constants in (2) are deliberately for exponents and certification. Equation (1) gives the finite-width coefficient.
+
+**Proved — what a band count buys.** If \(k\) of the \(r\) counted directions satisfy \(t_i\ge\delta\), then \(E_U\ge c^2k\), while capture satisfies the different inequality
+\[
+ \kappa_C\ge c^2\sum_{t_i\ge\delta}b_i .
+\]
+The first inequality suffices for an RMS-entry reader when \(k\ge\eta r\). It does not suffice for an input-action reader or an all-rows reader. With \(C\) concentrated on one weak direction, the count can be \(r-1\) and capture arbitrarily small. Also \(k\delta^2\le v^2\), so \(k\le250{,}000v^2\). More strongly, \(E_U/r\le A^2v^2/r\). **No input law whatsoever** can give \(E_U=\Theta(r)\) along an unbounded-rank ray at fixed \(K\). For bounded \(r\le r_*\), a floor alone gives \(E_U/r\ge c^2v^2/r_*\), still without implying all singular values are comparable. These distinctions apply to `calculus.py:2215`, `:2304`, and the all-slices reader at `parts.py:364`.
+
+**Proved — coefficient readout.** With physical input and output widths \(n_{\rm in},n_{\rm out}\), the relative input-to-output RMS gain of \(sU\) is
+\[
+ |s|\sqrt{\frac{n_{\rm in}}{n_{\rm out}}\kappa_C}.
+\]
+For equal desired relative output movement, the LR transfer factor is the base gain divided by the target gain, provided both are positive. If the rest of the existing rule is held fixed and \(\kappa_C=\Theta(n^{-z})\), its LR exponent correction is \(+z/2\), as stated at `calculus.py:2066`. A shape-based `UnitRMS` supplies its own \(s=\gamma/\rho_{\rm shape}\). An actual-RMS wrapper uses its realised denominator. A graft, retraction, or two-sided balancing operation needs its own executed action. In particular, V4.1 contains `Balanced`, whose filter and alternating normalisations are specified at `update_norms.py:292`. The release-wide charge does not turn it into NS5.
+
+## 2. Exact joint law and a certified saturation window
+
+**Proved — declared law.** Take \(T\) finite batches of \(B\) uses, zero initial momentum, and independent standard Gaussian columns in \(D\in\mathbb R^{m\times h}\) and \(X\in\mathbb R^{p\times h}\), \(h=BT\). The two families and all batches are independent. Fixed isometric embeddings in larger physical input and output spaces are allowed. For raw Nesterov with \(\mu=.95\), newest batch first,
+\[
+ w_0=1+\mu,\qquad w_\ell=\mu^{\ell+1}\quad(\ell\ge1),\qquad
+ W=\operatorname{diag}(w_\ell\text{ repeated }B\text{ times}),\qquad
+ Y=DWX^\top .
+\]
+This is the recurrence at `calculus.py:2039`, `:2048`, `:2242`, and `:2257`. A mean-loss reduction or common gradient scale multiplies \(W\). Removing that scale without rescaling \(\varepsilon\) would change the answer.
+
+**Proved — finite quadrature.** Let \(M=D^\top D\), \(K=X^\top X\), and \(P_0\) select the current \(B\) columns. Define
+\[
+ J=K^{1/2}WMWK^{1/2},\qquad
+ f_J(\lambda)=q\!\left(\frac{\sqrt{\lambda}}
+                      {\sqrt{\operatorname{tr}J}+\varepsilon}\right)^2 .
+\]
+Then the exact current-input capture on a draw is
+\[
+ \boxed{\displaystyle
+ \kappa_{\rm own}
+ =\frac{\operatorname{tr}\!\left(K^{1/2}P_0K^{1/2}f_J(J)\right)}
+             {\operatorname{tr}(KP_0)} .}                              \tag{3}
+\]
+Replacing \(f_J\) by \(1_{\lambda>0}\) gives the row-space share. Taking \(\operatorname{tr}f_J(J)\) gives \(E_U\). To prove (3), write \(X=V K^{1/2}\) with \(V\) a partial isometry on \(\operatorname{ran}K\). Then \(Y^\top Y=VJV^\top\) and \(BC=VK^{1/2}P_0K^{1/2}V^\top\). Apply (1), cyclicity of trace, and \(f_J(0)=0\). This also handles singular token Grams.
+
+**Proved.** \(M,K\) in (3) are independent, possibly singular Wishart Grams. Integrating their **joint** expression gives the law, with no fitted constants. Pooled capture is the ratio of the integrated numerator and denominator. Mean per-draw capture is the integral of the ratio. The engine must identify which it reports. For known deterministic history factors, (3) is already exact before integration. The smaller of physical-matrix and token-Gram computations can be used. `tp/updates.py:232` already executes the quintic on the token core. P159’s product-Wishart result rules out a single MP with an adjusted aspect. P160’s Gaussian capture times MP gain remains a **numerical** finite-width approximation for its tested gate law. Equation (3) retains the dependence between gain and input leverage that such a factorisation omits.
+
+**Proved — explicit window giving all three requested consequences together.** Fix failure probability \(\alpha\), let \(t=\sqrt{2\log(4/\alpha)}\), and suppose \(\sqrt m,\sqrt p>\sqrt h+t\). Put
+\[
+ a_-=(\sqrt m-\sqrt h-t)(\sqrt p-\sqrt h-t),\qquad
+ a_+=(\sqrt m+\sqrt h+t)(\sqrt p+\sqrt h+t).
+\]
+With probability at least \(1-\alpha\),
+\[
+ a_-|W|_{(i)}\le\sigma_i(Y)\le a_+|W|_{(i)},\qquad
+ a_-\|W\|_F\le F\le a_+\|W\|_F .
+\]
+Here \(|W|_{(i)}\) are the sorted absolute diagonal entries. Apply the two Gaussian singular-value bounds given in P159 to \(D,X\), take a union bound, then apply the min–max principle to multiplication by each injective factor on its column span. Consequently:
+
+- **Proved.** The raw singular-value condition number is at most \(a_+\max|w|/(a_-\min|w|)\). This certifies literal flatness when the bound meets the declared comparability margin.
+- **Proved.** Count the entries for which \(a_-|W|_{(i)}\ge\delta(a_+\|W\|_F+\varepsilon)\). This is a certified lower count for the saturated branch.
+- **Proved.** If all entries pass, \(Q_{\rm own}=1\) and \(\kappa_{\rm own}\ge c^2=0.4624\). Indeed \(\operatorname{row}Y=\operatorname{ran}X\), which contains every current input. For another \(C\), the conclusion is \(\kappa_C\ge c^2Q_C\). The floor on the same event is \(a_-\|W\|_F/(a_-\|W\|_F+\varepsilon)\).
+
+**Numerical — evaluation of these bounds.** For \(m=p=256,\ B=T=2,\ \varepsilon=.125,\ \alpha=.05\), the certified minimum damped singular value is \(0.0823791\), the floor is \(0.9996626\), and the raw condition-number ceiling is \(7.7890\). Thus this is a nonempty 95% certificate for all three consequences after a genuine two-batch Nesterov filter.
+
+**Proved — a bulk certificate when the entire history does not fit in either fan.** Choose \(k\le\min(m,p,h)\) columns with weights at least \(w_*>0\) in absolute value. Conditionally on \(X\), \(Y\) has the law \(Z S^{1/2}\), where \(Z\) is standard Gaussian and \(S=XW^2X^\top\). The \(k\)-th eigenvalue of \(S\) is at least \(w_*^2s_{\min}(X_{[k]})^2\). On its top \(k\)-plane the restriction of the independent \(Z\) is again a standard \(m\times k\) Gaussian. Thus, with \(t=\sqrt{2\log(3/\alpha)}\), probability at least \(1-\alpha\) gives
+\[
+ t_k\ \ge\
+ \frac{w_*(\sqrt p-\sqrt k-t)_+(\sqrt m-\sqrt k-t)_+}
+      {\sqrt{3/\alpha}\,\theta+\varepsilon}.
+\]
+The third failure budget is Markov’s inequality on \(F^2\), whose mean is \(\theta^2\). If this clears \(\delta\), it certifies \(k\) directions even with many old lags. If the bound is inconclusive, (3) still supplies the finite law. A bulk certificate alone does not license `unit_rows`.
+
+## 3. Capture and damping without a saturation assumption
+
+**Proved — explicit constants for the headline theorem.** Keep the iid joint law. Put \(d=\min(B,p)\), \(Q=\sum_\ell w_\ell^2\), \(\rho=w_0^2/Q\), and \(\theta=\sqrt{mpBQ}\). For the shipped fixed filter, \(\rho\) is bounded below by its stationary value
+\[
+ \frac{(1+\mu)^2}{(1+\mu)^2+\mu^4/(1-\mu^2)} .
+\]
+For a requested \(0<\alpha<1\), choose \(0<l<1<u\) by the closed scalar inequalities
+\[
+ (le^{1-l})^{1/2}\le\alpha/7,\qquad (ue^{1-u})^{1/2}\le\alpha/7,
+ \qquad t=\sqrt{2\log(7/\alpha)} .
+\]
+With probability at least \(1-\alpha\), simultaneously,
+\[
+\begin{split}
+ l\theta&\le F\le u\theta,\\
+ c^2(l/u)^2\,\rho\,\frac{v^2}{d}
+ &\le \kappa_{\rm own}
+ \le A^2\frac{(2+t)^2}{l}\frac{v^2}{d}.                              \tag{4}
+\end{split}
+\]
+For a fresh isotropic population in the frame the sharper, deterministic statement is
+\[
+ c^2v^2/p\le\kappa_{\rm fresh}=E_U/p\le A^2v^2/p .
+\]
+
+**Proved — proof of (4).** Write \(C=X_0X_0^\top/B\), \(S=XW^2X^\top\), and \(N=\operatorname{tr}(YCY^\top)\). Given \(X\), \(F^2\) and \(N\) are Gaussian quadratic forms with means \(m\operatorname{tr}S\) and \(m\operatorname{tr}(CS)\). A positive weighted sum of independent \(\chi_j^2\) variables, divided by its mean, has each corresponding tail at \(x=l,u\) bounded by \((xe^{1-x})^{j/2}\). This follows by multiplying the scalar Laplace transforms and using \(\prod_i(1+s a_i)\ge1+s\) and \(\prod_i(1-s a_i)\ge1-s\) for weights summing to one and the applicable \(s\).
+
+Apply this bound to the lower tail of \(\operatorname{tr}C/p\), both tails of \(\operatorname{tr}S/(pBQ)\), both conditional tails of \(F^2/(m\operatorname{tr}S)\), and the conditional lower tail of \(N/(m\operatorname{tr}CS)\). The seventh event is \(\|X_0\|_{\rm op}\le\sqrt p+\sqrt B+t\). Now \(S\succeq B w_0^2 C\) and \(\operatorname{tr}C^2\ge(\operatorname{tr}C)^2/d\). Hence
+\[
+ L_C=\frac N{F^2\operatorname{tr}C}\ge(l/u)^2\rho/d .
+\]
+The upper bound follows from \(L_C\le\|C\|_{\rm op}/\operatorname{tr}C\). Apply (2). This argument permits \(m<B\), singular \(S\), and arbitrarily many finite lags. It uses independence of the declared innovations at exactly the conditional-Gaussian step.
+
+**Proved — pooled version.** Write \(v_*=\theta/(\theta+\varepsilon)\). On the event in (4), \(\operatorname{tr}C\ge lp\) and \(v\ge lv_*\). Its contribution alone gives pooled capture at least
+\[
+ (1-\alpha)c^2l^3(l/u)^2\rho\,v_*^2/d.
+\]
+For an upper bound, \(E_U\le A^2\) gives a pooled bound \(A^2(2+\sqrt2)^2/d\) by integrating the Gaussian operator-norm tail for \(X_0\). Also (2) bounds the pooled action by \(A^2\mathbb EN/(\varepsilon^2p)\) for positive damping. P159’s Gaussian outer-product moment gives
+\[
+ \frac{\mathbb EN}{p\theta^2}=\frac1p+
+                    \left(1+\frac1p\right)\frac{w_0^2}{BQ}\le\frac3d.
+\]
+Taking the smaller bound gives \(A^2(2+\sqrt2+\sqrt3)^2v_*^2/d\). Thus the pooled exponent follows without identifying an expectation of a ratio with a ratio of expectations.
+
+**Proved — engine implication.** At fixed \(B\), a relative damping bound \(\varepsilon=O(\theta)\) suffices for positive current-input capture under this law, even if old lags spoil literal all-spectrum flatness. If \(B\) and \(p\) both grow, the current-input exponent includes \(1/\min(B,p)\). For fresh isotropic inputs it includes \(1/p\) even with fixed \(B\). The floor holds in the fixed-confidence sense exactly when \(\varepsilon/\theta\) stays bounded along the family. At positive damping a Gaussian has support arbitrarily near zero, so a deterministic almost-sure positive margin at each width would be a false strengthening. A per-step confidence statement also needs a joint event or allocated failure probabilities before it covers an entire run.
+
+**Proved — row-space share has its own law.** Let \(P\) be the token-space projector onto \(\operatorname{row}(DW)\), \(h_0=B^{-1}\operatorname{tr}(P_0P)\), and \(r=\min(m,p,h)\). P160’s conditional Gaussian projection identity gives the pooled share
+\[
+ \overline Q_{\rm own}=\frac rp+\left(1-\frac rp\right)\mathbb E h_0 .
+\]
+There is a useful explicit bracket. With \(B_{\rm cur}=BQ/w_0^2\),
+\[
+ \frac{m}{B_{\rm cur}+m+1}\le\mathbb E h_0\le \min(1,m/B).             \tag{5}
+\]
+For the lower bound take one current column \(a=w_0D_i\), and \(S_D=DW^2D^\top\). Its leverage is \(a^\top S_D^+a\ge\|a\|^4/(a^\top S_Da)\) by Cauchy–Schwarz on the range. Apply Cauchy–Schwarz again in expectation. The two moments are \(\mathbb E\|a\|^2=mw_0^2\) and \(\mathbb E(a^\top S_Da)=mw_0^2[BQ+(m+1)w_0^2]\). The upper bound follows by summing leverages. This gives the filtered current-token dimension directly. P159’s participation count and the number of nonzero lag columns are different statistics. P160’s trained-gate disagreement remains relevant because reused tokens violate the independent-history hypothesis.
+
+## 4. What can be proved about post-filter memory
+
+**Proved — stationary subcase of the same product law.** Fix finite \(m,p,B\), \(0<\mu<1\), and \(\varepsilon>0\). Use independent two-sided batches from §2 and the stationary Nesterov filter. Let \(H_w=\sum w_\ell\). For a constant shift in every raw matrix innovation, the derivative of the stationary mean NS5 direction at zero is \(jI\) on matrix coordinates, with
+\[
+ \frac{H_w c}{\sqrt{1+2/(mp)}\,\theta+\varepsilon}
+ \ \le j\le\frac{H_w A}{\varepsilon}.                                 \tag{6}
+\]
+The centred integrated covariance is \(\Gamma I\), with \(0<\Gamma<\infty\). These are the two stationary ingredients named at `calculus.py:2017`.
+
+**Proved — susceptibility.** Conditional on all feature frames, \(S=\sum w_\ell^2X_\ell X_\ell^\top\) is positive definite almost surely: sufficiently many of the nonzero weighted iid columns span the frame. Write \(Y=ZS^{1/2}\). Sign and permutation symmetries force the unconditional derivative to be scalar. Conditional Gaussian differentiation gives
+\[
+ j=\frac{H_w}{mp}\,\mathbb E\operatorname{tr}(U^\top Y S^{-1}).
+\]
+The spectral inequality \(U^\top Y\succeq cY^\top Y/(F+\varepsilon)\) bounds the trace below by \(c\|Z\|_F^2/(F+\varepsilon)\). Jensen under the \(\|Z\|_F^2\)-biased measure gives (6), since \(\mathbb E[\|Z\|_F^2 F^2]=(mp+2)\theta^2\). The upper bound uses \(q(t)\le At\) in the same trace. Differentiation under the outer expectation is valid because the damped map is globally Lipschitz. One explicit Frobenius Lipschitz constant is
+\[
+ K_\varepsilon=\frac2\varepsilon
+       (3.4445+3|{-4.7750}|H^2+5(2.0315)H^4)^5 .
+\]
+Telescope the three- and five-factor matrix products on the invariant operator-norm ball to obtain it.
+
+**Proved — integrated covariance.** Write \(G_t=D_tX_t^\top\), \(u_t=(U_t)_{11}\), and \(c_\ell=\mathbb E[u_t(G_{t-\ell})_{11}]\). All \(c_\ell\ge0\). Indeed, conditional Gaussian regression gives
+\[
+ \mathbb E[G_{t-\ell}\mid Y,X]
+       =w_\ell Y S^{-1}X_{t-\ell}X_{t-\ell}^\top .
+\]
+The conditional matrix \(\mathbb E[U^\top Y\mid X]\) is PSD and commutes with \(S\), by orthogonal invariance inside its eigenspaces. The trace pairing with this regression is therefore nonnegative. Unconditional coordinate symmetry divides that trace by \(mp\).
+
+Replacing one independent innovation by a copy changes \(u_{t+\ell}\) in \(L^2\) by at most \(K_\varepsilon w_\ell\sqrt{2B}\), using coordinate symmetry of the squared Frobenius difference. The martingale-difference decomposition with respect to the innovation filtration now gives absolute covariance summability: summing its lag convolution costs at most the square of the sum of these bounds. Finally apply Cauchy–Schwarz to the partial sums of \(u_t\) and \((G_t)_{11}\) and divide by run length. This gives
+\[
+ \frac1B\left(\frac{\mathbb E\langle U,Y\rangle}{mp\,w_0}\right)^2
+ \le\frac{(\sum_\ell c_\ell)^2}{B}\le\Gamma
+ \le 2B K_\varepsilon^2H_w^2 .
+\]
+The first numerator is strictly positive by the spectral descent bound. If desired, a closed lower bound for \(\mathbb E\langle U,Y\rangle\) is
+\[
+ \frac{c\theta^2}{\sqrt{(1+2/m)(1+2/p)}\,\theta+\varepsilon}.
+\]
+Use \(F^2\)-biased Jensen and the conditional Wishart fourth moment. In particular, for fixed \(\mu\) and \(\varepsilon/\theta\) bounded above and below by positive constants, \(j=\Theta(1/\theta)\) and \(\Gamma=\Theta(B/\theta^2)\) with dimension-independent comparison constants.
+
+**Proved — scope.** This certifies centred stationary response and covariance for this innovation law. Finite-signal training drift, startup, slow memory, and a duration-transfer error bound require further hypotheses. P94 already distinguishes stationary mean response from measured duration slopes. P91 supplies an independent-entry anisotropic Gaussian counterexample to positive susceptibility in general. For another simple obstruction, a stationary scalar Rademacher gradient held fixed through time gives a nonzero NS5 direction held fixed through time, hence infinite integrated covariance. For comparison, in the spatially iid Gaussian **matrix** innovation subcase, positivity and summability of lag covariances also follow directly from the Hermite expansion at nonnegative filter correlations. [Gaussian noise-operator identity, §2.1](https://www.cs.cmu.edu/~odonnell/papers/perimeter.pdf)
+
+## 5. Decisions and exact module checks
+
+**Proved — decision contract.** A finite check must identify the parameter and stored copy, raw or filtered matrix, executed transform and wrapper, damping in execution units, test covariance, width, and covered steps. For a declared margin, the deterministic null is that the stated inequality holds on **every** covered observation. A strict violation refutes it. Missing observations or numerical intervals crossing the threshold are inconclusive. The existing `GradientPass` is an init backward pass. A trained-history check needs the actual filter state or the full replay inputs. Integration points are `validate.py:1575`, `:1760`, `assumptions.py:170`, and `solve.py:3301`, `:3342`, `:3373`. A `Decided(DERIVED)` is appropriate for a graph- or law-certified implication at its stated quantifiers. A sampled check needs its finite scope recorded alongside `CheckReading`.
+
+| Name | Verdict, replacement, and failure control |
+|---|---|
+| `orthogonal_flat_spectrum` | **Proved — PROVABLE in the finite window; CHECKABLE on a matrix.** At `calculus.py:1554`, `:2177`, check actual rank \(r\) and \(\sigma_1/\sigma_r\le K_{\rm declared}\) for literal comparability. For the Frobenius reader use \(E_U/r\) directly; for all-row readers use the smallest required mapped value. A diagonal matrix with one \(10^{-8}\) singular value refutes literal flatness. The `Rotated` reader at `calculus.py:2634` needs its own transform proof. |
+| `orthogonal saturated Newton-Schulz branch` | **Proved — PROVABLE in the window; CHECKABLE at specified widths and steps.** At `newton_schulz.py:156`, return \(\#\{t_i\ge1/500\}/r\) and compare to the required fraction. Report mapped-band fraction separately. At `:281`, `spectrum_status` checks **mapped** values, and its unweighted input validation requires squared norm near one. Passing undamped values there changes this test. A large \(\varepsilon\) or a weak-mode diagonal refutes the branch. |
+| `post-filter normalisation memory class` | **Proved — PROVABLE for the stationary fixed-filter law of §4; STAYS STATED for the release schedules.** At `calculus.py:258`, `:2017`, read a stationary innovation-law certificate and the actual filter. Report \(j,\Gamma\) by law integration or certified bounds. `sde.py:450` checks the clock of the filter tails. A single gradient provides neither temporal covariance nor susceptibility. Persistent Rademacher input refutes finite \(\Gamma\); the P91 example refutes general positive response. |
+| `row-space share` | **Proved — DERIVABLE when the frame is included in the row space; PROVABLE under (5); CHECKABLE for specified \(C\).** At `capture.py:159`, `:167`, `:284`, use \(Q_C=\operatorname{tr}(P_{\rm row}C)/\operatorname{tr}C\). Null \(Q_C\ge q_0\). A previous \(e_1\) gradient and a current \(e_2\) input with zero cotangent give \(Q_C=0\). Equal rank or exponent counts alone do not establish subspace inclusion. |
+| `orthogonal input-covariance capture` | **Proved — PROVABLE under (3)–(4); CHECKABLE for a specified action.** At `calculus.py:2066`, `:2167`, `capture.py:392`, report (1) or the directly executed \(\|UX_{\rm test}\|_F^2/\|X_{\rm test}\|_F^2\). Null \(\kappa_C\ge k_0\), or the separately declared width-scaled margin. A tiny current \(e_2\) gradient after a strong \(e_1\) history has \(Q_C=1\) and arbitrarily small \(\kappa_C\). Own, population, persistence, and depth at `capture.py:430`, `:436`, `:451` retain their separate obligations. |
+| `damped normalisation floor` | **Proved — DERIVABLE for \(\varepsilon=0,F>0\); PROVABLE in probability under (4); CHECKABLE on a history.** At `capture.py:129`, for \(0<v_0<1\) test the exact inequality \((1-v_0)F\ge v_0\varepsilon\) at every required step. For \(F=0,\varepsilon>0\) report zero. At \(F=\varepsilon=0\) the shipped division is undefined. With zero initial state, \(G_{\rm old}=(1+\mu)I,\ G_{\rm cur}=-\mu^2I\) gives exact filter cancellation. |
+| `full_rank_gradient` | **Proved — the upper cap is DERIVABLE; attainment is PROVABLE under the independent Gaussian factor law and CHECKABLE on a specified gradient.** At `calculus.py:1568`, `:1849`, `:1888`, use P159’s a.s. rank \(\min(m,p,B)\) for a raw batch and \(\min(m,p,h)\) for its filtered independent history. Check the raw matrix for a raw-gradient claim. The literal “uses at least both fans” also needs \(B\ge\max(m,p)\) and the stated spanning conditions; full rectangular matrix rank alone only requires reaching the smaller fan. \(D=[I,I], X=[I,-I]\) each span and \(DX^\top=0\). A declared count proves a cap even in this example. |
+
+**Proved — refusal and transfer.** Refuse a positive certificate for nonfinite data, an empty or zero-trace test population, a missing state or use, unsupported orientation or wrapper, a law without the required independence, or a bound that misses the requested margin. A floating-point rank decision needs a declared numerical-rank tolerance or a certified singular-value gap. The scalar recurrence is exact for the real execution formula; the implementation at `newton_schulz.py:72` casts the normalised matrix and performs rounded matrix multiplications. On a user module the direct executed action is available, and a real-rank claim whose decision depends on roundoff should remain unresolved.
+
+**Proved — answer to the monotonicity question.** A proved lower envelope valid at every target width would suffice. The observed base statistic itself is not such an envelope. Even on \(Y=I_r,\varepsilon=0\), \(q(1/\sqrt r)\) oscillates and eventually tends to zero. One legitimate monotone envelope is the lower bound in §2 with **fixed** \(h,W,\alpha\), increasing \(m,p\), and nonincreasing \(\varepsilon/\sqrt{mp}\): divide its numerator and denominator by \(\sqrt{mp}\) to see the lower numerator increase and the upper denominator decrease. Its probability statement applies per width. A simultaneous random-width claim needs a coupling and a simultaneous event. A deterministic family of certified frame inequalities can instead be transported directly.
+
+## 6. Executed controls and release count
+
+**Numerical — shipped CPU formula probes.** I called `Orthogonal.execute` in float64 with zero initial state except for the explicitly stationary control. The largest matrix dimension was eight. In the own-input controls the old gradient was \(e_1e_1^\top\), the current input was \(e_2\), the current gradient was \(s e_2e_2^\top\), and \(\varepsilon=.125\).
+
+| Current signal \(s\) | Damping floor | Fraction above input threshold | Own row share | Executed own capture |
+|---:|---:|---:|---:|---:|
+| \(1\) | 0.9450241 | 1 | 1 | 0.9388480 |
+| \(10^{-8}\) | 0.8783455 | 1/2 | 1 | \(8.46774\times10^{-11}\) |
+| \(0\) | 0.8783455 | 1/2 | 0 | 0 |
+
+**Numerical.** Thus a \(3/4\) band-fraction null, a \(1/2\) share null, and a \(1/2\) capture null fire on different controls. With \(G=I_2,\varepsilon=10^6\), full rank passed while the floor was \(2.7577\times10^{-6}\) and the input-band fraction was zero. The separate-spanning control returned ranks \(2,2,0\). The flat-width values at \(r=4,8,16\) were \(0.765439,1.066968,0.714526\). At \(r=250001\) the mapped value was still \(0.860037\) although **no** direction met the input threshold. This directly distinguishes the existing diagnostic from the stated premise.
+
+**Numerical.** For independent \(4\times6\) and \(8\times6\) Gaussian factors, three two-token batches, and \(\varepsilon=.125\), shipped current-input captures at seeds 1, 2, 3 were \(0.887986929,\ 0.900176394,\ 0.863993904\). The largest absolute discrepancy from (3) was \(3.0\times10^{-12}\). For the stationary persistent scalar control the shipped outputs were exactly constant across the three observed steps, \(+0.703552049\) or \(-0.703552049\) according to the initial sign. The proof in §4’s counterexample gives the failure at every lag. These were formula probes. No repository test, build, Lean invocation, derivation run, or training run was performed, and no file was edited.
+
+**Proved by inspection and recount at `9ca8e43e5`.** The following are counts of derivation sections containing the name. “Removed” counts cover unconditional removal justified for the supplied artifacts.
+
+| Names | Release sections containing each | Golden sections containing each | Removed, release / golden |
+|---|---|---:|---:|
+| Flat spectrum, saturated branch, post-filter memory | Llama/MUON, GDN/MUON, KDA/MUON, V4.1/DEEPSEEK_V41 | 63 each | 0 / 0 |
+| Row-space share, orthogonal capture, damping floor | Same four | 35 each | 0 / 0 |
+| Full rank | Llama/MUON, V4.1/DEEPSEEK_V41 | 41 | 0 / 0 |
+
+**Proved by inspection.** The sweep’s **1,526** is its seven-fields-per-parameter convention: \(7(12+60+63+83)\). Its full-rank count is **665**, or \(7(12+83)\). Counting present coefficient cells in the requested text tables instead gives \(84+420+441+562=1,507\), and **646** for full rank. The V4.1 default table has 19 literal `-` cells; the requested Llama rendering has 12 parameter rows. The PR #368 status figures in the question are a different accounting. None of these counts is a count of coefficients newly proved. `origin/cl-verify-status:tensor_engine/verification.py:44` and `:64` charge the union across the derivation and rendered rules. A conditional removal must cover every contributing occurrence before it changes that union. `GradientLaw` at `step_constants.py:591` describes first-step statistics; `DataLaw` at `assumptions.py:1825` describes token and target laws. Neither supplies independent trained feature and cotangent histories.
+
+## 7. Lean statements tied to the proposed reads
+
+**Proved — formalisation plan, with new lemmas distinguished from existing declarations.** The mathematics above is a paper proof. The following are the specific bridges needed for Lean credit.
+
+1. **`ns5_weighted_trace` and `ns5_weighted_trace_bounds`.** State (1) and (2) for finite real matrices, a PSD test matrix, and nonzero trace. Reuse `newton_schulz_spectral_identity_holds`, `newton_schulz_band_identity_holds` at `Proofs/Updates.lean:289,305`, `nsIter_gram`, `phi_iterate_eq_sq` at `Proofs/UpdateActions/NewtonSchulz.lean:145,128`, and `phi_iterate_ge`, `orthogonalise_quad_ge` at `Proofs/Capture.lean:48,88`. Diagonalise the test form or factor it into a sum of rank-one forms. Apply cyclic trace and finite-sum monotonicity. The only extra scalar upper lemma is \(q(t)\le At\). This supplies the lower action missing from the upper-only `actions_of_muon` at `Proofs/UpdateActions/Muon.lean:31`.
+
+2. **`filtered_core_current_trace` and `filtered_frame_window`.** Induct on the actual Nesterov accumulator to obtain \(DWX^\top\); then prove (3) by a thin Gram factorisation. `Rules.Actions.exists_orth_diag` and `nsIter_mul` at `Proofs/UpdateActions/NewtonSchulz.lean:20` and `Proofs/Capture.lean:168` allow a Gram proof without choosing a measurable SVD for the deterministic identity. Prove the window first with deterministic upper and lower frame forms. Apply min–max on their ranges and `rank_window_count`, `rank_window_all` at `Proofs/StepShare/RankWindow.lean:10,44`. This supplies the **count on the right-hand side** of `orthogonalise_frobenius_ge_wide` and `_tall` at `Proofs/MuonBatch/RankCap.lean:199,216`. The Gaussian singular-value probability bound is a separate probabilistic bridge.
+
+3. **`filtered_rank_ae`, `current_leverage_lower`, and `current_capture_quantile`.** Factor the conditional Gaussian on the range of its covariance. Reuse `stdGaussian_subspace_null` at `Proofs/Programs/Univ/Haar/Orth.lean:30` for successive span increments and the P159 rank argument. For (5), prove the pseudoinverse Cauchy inequality on the positive eigenspace, then use `quad_mean`, `quad_second`, and `wishart_moments` at `Proofs/StepConstants/Wishart.lean:160,170,270`. For (4), add the finite weighted-\(\chi^2\) Laplace bound, condition on \(X\), and union the seven events. Keep the pooled theorem separate from the pathwise theorem. These results respectively justify the rank, row-share, and damping/capture readers.
+
+4. **`stationary_product_muon_response` and `stationary_product_muon_long_run_cov`.** Reuse the executed oddness, centring, descent, and susceptibility-trace identities at `Proofs/PostFilter.lean:121,201,263,304`. Add the conditional Gaussian regression lemma, the commutation of the conditional spectral mean with \(S\), and the iid-filtration resampling bound from §4. Isotropy converts the trace to a scalar derivative; the partial-sum Cauchy inequality supplies the strictly positive covariance lower bound. This verifies the stationary hypotheses of `calculus.py:2017` on the declared law. The existing clock algebra at `Proofs/PostFilter.lean:50,63` can then consume those hypotheses.
+
+**Proved — strongest release-facing rule.** Use (3) for a finite coefficient when the joint law is certified, (4) for a width exponent under the independent-history law, and (1) for a named module, covariance, and observed history. Keep input-band mass, row-space share, and executed weighted action as separate reported numbers. The executed controls show that each can change the verdict while another passes.

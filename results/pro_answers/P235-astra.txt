@@ -1,0 +1,208 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** Two release results can be obtained without knowing the token Gram. First, the GDN and KDA scans have a width-independent **upper bound on memory transport**. Second, under the engine’s fresh Gaussian initialization, the three raw scan outputs in each hybrid attain their claimed **forward RMS exponent zero**. The second result targets the actual `attained divisors` entries in the release renderings. It does not require score decorrelation, a pooled gate law, gradient independence, or an inverse moment of the read.
+
+**Proved.** There is also an exact conditional second-moment recursion for both the forward scan and its key and β gradients. Its state must retain the source of temporal dependence. For an exogenous Markov source this gives a forward and a backward recursion on the same source state. For the release mixer, conditioning on the input sequence gives another exact reduction that integrates out the entire value branch by one- and two-position integrals. Neither result licenses evaluating the existing independent-packet formula on the release marginals.
+
+### Verdicts and release impact
+
+**Proved, with the scope in each row.** “Release” below means the width ray of the supplied renderings, with fixed sequence length, head dimension, kernel length and depth. Proposed engine changes are distinguished from the current checkout.
+
+| Name | Verdict | Replacement and release consequence |
+|---|---|---|
+| 37 `independent scan inputs` | **DERIVABLE as a joint-law replacement** at fresh init, given the mixer input sequence or its declared law and independent local projection families. **STAYS STATED** for the current marginal-only predictor. | At `delta_rule.py:319–331,490–493,790–845`, use the conditional law below. Report the raw RMS and cross-position moment, or report that the joint-law constant is undetermined. The old name can leave all four hybrid sections when **every** scan uses the joint-law route. The present renderings establish no such evaluation. |
+| 38 `effective memory` | **PROVABLE** for the transport envelope and its fixed width exponent. **DERIVABLE** for a specified impulse-response energy under a supplied joint law. | At `delta_rule.py:154–162,222–240,495–522,562–574,607–621`, distinguish the count used for an upper bound from the energy of the particular perturbation being propagated. The release transport count is decided in all four sections. A claim that a trained value, key, or adjoint actually attains that bound still needs a lower certificate. |
+| 39 `first-order change` | **PROVABLE** for the differential, for value-only or query-only finite changes, and under the remainder certificate below. **CHECKABLE** for a supplied finite step. **STAYS STATED** for blanket trained two-sided attainment. | Replace `delta_rule.py:88–93,216–242` by the tangent and secant identities. `KEY_STEP` alone cannot discharge the name in any of the four sections. |
+| 40 `uncorrelated scores` | **DERIVABLE as a raw Gram**, given the joint law. **PROVABLE** for the fixed-width-exponent raw output under the lower certificate below. The literal orthogonality claim is **false** for allowed release inputs. | Replace the relevant moment in `delta_rule.py:50–69,202–209,495–511,909–918` and `claims/recurrence.py:161–190`. The raw-output reader can be settled in all four sections. Removing the global name also requires replacing the individual accumulation readers that still cite it. |
+| 41 `pooled gate energy` | **DERIVABLE** given the persistent gate law and its joint dependence with the transition. **STAYS STATED** if the engine returns its present pooled fallback as a prediction. | At `delta_rule.py:303–316,334–367,483–493,818–845`, average the conditional energy **after** evolving the state. Four hybrid sections are eligible with a joint-law evaluator. A scalar pair `(RMS, rho)` cannot supply its missing input. |
+| 42 `write/erasure path noncancellation` | **CHECKABLE** on the executed loss and supplied data. **PROVABLE** for the key and β under the innovation hypotheses below. **STAYS STATED** for a general training loss. | Replace the blanket use at `delta_rule.py:264–294,489–490` by a loss- and slot-specific path Gram or a one-sided bound. Both paths can cancel exactly with interior gates. No unconditional release removal. |
+| 27 `attained divisors`, scan sites | **PROVABLE** for the release forward RMS divisor under the fresh-init, fixed-axis hypotheses below. | Add a guarded forward lower claim beside `claims/recurrence.py:732,769–774`. Feed it to `solve.py:934–971,4965–4967`. It covers `delta_rule`, `delta_rule_1`, and `delta_rule_2` in both GDN and KDA. On the Gaussian release law, all four hybrid sections can stop listing this name. The V4.1 and golden sites need their own proofs. |
+
+**Numerical, by direct read-only count at `9ca8e43e5`.** Each of names 37–42 occurs in GDN AdamW and Muon at `P157-gdn-engine.txt:68,194`, and KDA AdamW and Muon at `P157-kda-engine.txt:71,203`. That is four sections and \(2(420)+2(441)=1{,}722\) charged coefficient reads **per name**. Each has zero occurrences in the two specified Llama sections, two V4.1 sections, and the derivation goldens. Name 27 also occurs in V4.1 at `P156-engine-9ca8e43e5.txt:175,264`, giving 2,884 reads under the sweep’s seven-fields-per-rendered-row convention. Its ten golden sections are five each in `attn_norm_unit.txt` and `pretrained_ngpt.txt`. None is a scan site. The hybrid divisor proof would therefore remove 1,722 of these 2,884 reads and zero golden occurrences.
+
+**Proved, accounting scope.** These are counts for changes to the named premises. At `origin/cl-verify-status:tensor_engine/verification.py:44–69`, `statuses` charges the union to the rendering. P153’s referee rejects narrowing by downstream use alone. Removing a name from an init predictor while another reader still emits it gives **zero** whole-section removals. Other premises keep the hybrid coefficients at `Stated` even after a successful removal. No repository file was changed.
+
+### 1. The exact conditional recursion
+
+**Proved, real arithmetic, finite horizon, one head.** Use \(S\in\mathbb R^{d_k\times d_v}\). Write
+\[
+ D_t=\operatorname{diag}(\alpha_t),\quad
+ P_t=I-\beta_t k_tk_t^\top,\quad A_t=P_tD_t,\quad
+ B_t=\beta_t k_tv_t^\top.
+\]
+Then \(S_t=A_t S_{t-1}+B_t,\quad o_t=S_t^\top q_t,\quad S_{-1}=0\). A scalar decay means \(D_t=\alpha_t I\). The side on which the diagonal acts matters for KDA. This is `torch_ops.py:33–58` and `experiments/models/llama.py:83–97`. The refereed tiled identity covers `llama.py:100–136` in real arithmetic.
+
+**Proved, forward transfer.** Suppose \(h\) is an exogenous source state with a specified marked transition kernel \(K_t(h,de,dh')\). An edge mark contains everything needed to determine this step’s \(q,k,v,\beta,D\). Conditional on the old source state, a new edge is independent of the preceding scan history. Persistent random variables can be part of \(h\). Assume the displayed moments are integrable. With column vectorization put
+\[
+ x_t=(\operatorname{vec}S_t,1),\qquad
+ F_e=\begin{pmatrix}I_{d_v}\otimes A_e&\operatorname{vec}B_e\\0&1\end{pmatrix}.
+\]
+The matrix-valued measure \(M_t(E)=\mathbb E[1_{h_t\in E}x_tx_t^\top]\) obeys
+\[
+ M_t(dh')=\int F_e\,M_{t-1}(dh)\,F_e^\top K_t(h,de,dh'). \tag{1}
+\]
+Initialize it with the law of the initial source state times \(e_{\rm last}e_{\rm last}^\top\). Apply the edge’s read map to \(F_ex_{t-1}\) before integrating out that edge. To obtain \(\mathbb E[o_t o_s^\top]\), retain \(o_s\) as an unchanged block of the state from \(s\) to \(t\). The affine coordinate in (1) retains the mean and the correlation of a write with the carried state. Dropping it generally gives a wrong answer for SiLU values.
+
+**Proved, proof of closure.** On one edge, \(x_t=F_ex_{t-1}\). Multiply the identity by its transpose, condition on the old state and edge, and use the conditional independence just specified. Integrate over \(h,e,h'\). This proves (1) entry by entry, including for a singular or atomic input law. For a finite source it is a finite sum of matrices. With a continuous source it is a recursion on functions or measures. A finite number of time lags does not imply a finite table of numbers.
+
+**Proved, backward transfer.** Let \(u_t=\partial L/\partial o_t\) be an external cotangent of the **raw** read. Put \(J_t\) for the cotangent arriving at \(S_t\) from later positions, with \(J_{T-1}=0\), and set
+\[
+ G_t=J_t+q_tu_t^\top,\quad J_{t-1}=A_t^\top G_t,\quad
+ X_t=D_tS_{t-1},\quad e_t=v_t-X_t^\top k_t,\quad g_t=G_t^\top k_t.
+\]
+The local derivatives are
+\[
+\begin{aligned}
+ \bar\beta_t&=g_t^\top e_t,&
+ \bar k_t&=\beta_t\bigl(G_te_t-X_tg_t\bigr),&
+ \bar v_t&=\beta_t g_t,\\
+ \bar q_t&=S_tu_t,&
+ (\bar\alpha_t)_i&=\langle(P_tG_t)_{i,:},(S_{t-1})_{i,:}\rangle .
+\end{aligned} \tag{2}
+\]
+For a per-head scalar \(\alpha\), sum the last expression over \(i\). These identities use the executed ordering \(S_t=X_t+\beta_t k_te_t^\top\). In particular, the key derivative has a second erasure term even when the prediction error is zero.
+
+**Proved, exact gradient second moments without gradient independence.** If \(u_t\) is deterministic or is an edge mark of the specified exogenous process, \(y_t=(\operatorname{vec}J_t,1)\) satisfies \(y_{t-1}=N_e y_t\), where \(N_e\) is the affine matrix for \(J\mapsto A_e^\top(J+q_eu_e^\top)\). Propagate
+\[
+ L_{t-1}(h)=\int N_e L_t(h')N_e^\top K_t(h,de,dh'),\qquad
+ L_t(h')=\mathbb E[y_ty_t^\top\mid h_t=h'].
+\]
+Each coordinate of \(\bar k,\bar\beta,\bar\alpha\) in (2) is \(x_{t-1}^\top H_e y_t\) for an explicit matrix \(H_e\) obtained by expanding (2). Conditional on the edge and its endpoints, the past state and future cotangent are independent. Its square therefore integrates as
+\[
+ \int \operatorname{tr}\!\left(H_e L_t(h') H_e^\top M_{t-1}(dh)\right)
+                K_t(h,de,dh'). \tag{3}
+\]
+Using different matrices on the two sides gives every write/erase cross term. This is a second-moment algorithm for the actual **prediction-error gradients**, including nonzero means. It avoids a fourth-moment factorization of a dependent forward/backward pair.
+
+**Proved, limitation for the release loss.** Equation (2) also holds for the true language-model loss. Equation (3) requires the stated conditional independence. The cotangent through `llama.py:94–97` depends on the same raw read through RMSNorm, and the rest of the loss can also use the path. One must either include enough information in the conditional state, integrate the actual joint loss law, or take the cotangent from the user’s module. Feeding an independent probe into (3) certifies only that probe. The ε-dependent position-zero and early-position results of P79, P85 and P141 apply here. In particular P141’s β-logit radial result can refine `delta_rule.py:448–464` under its row and inverse-moment hypotheses. It does not prove a lower bound for \(\bar\beta\).
+
+### 2. What the short convolution and shared input actually determine
+
+**Proved, fresh Gaussian projection law.** Condition on the *whole* input \(Z=(z_t)\) to this mixer, independent of its local parameter families. Put \(z_s=0\) for \(s<0\). For one row of a projection with entry variance \(\sigma_w^2\), and its persistent depthwise taps \(a_j\), the pre-SiLU convolution is jointly Gaussian conditional on \(Z,a\), with covariance
+\[
+ H_{ts}(Z,a)=\sigma_w^2\sum_{j,l=0}^{K-1}a_ja_l
+                           \langle z_{t-j},z_{s-l}\rangle . \tag{4}
+\]
+Indeed the output is the one Gaussian row applied to \(\sum_j a_jz_{t-j}\). This respects the tap reversal and left boundary in `primitives/shortconv.py:275–285`. Distinct projection families are conditionally independent given \(Z\). Apply the executed SiLU and clamped normalization to their Gaussian rows. For GDN the two gate logits have their separate Gaussian projections of \(Z\), plus the specified decay bias. For KDA first condition on the **shared** \(U=W_{\rm down}Z\), then generate each up-projection row with covariance \(\sigma_{\rm up}^2 U^\top U\), with tokens indexed by columns here. Integrate over \(U\) once per actual shared bottleneck. Use the capped decay from `activations.py:118–166`. Redrawing \(U\), filters, or projection rows at every position defines a different law.
+
+**Proved, exact raw output supplied to `predict`.** Let \(\Phi(t,s)=A_t\cdots A_{s+1}\), \(\Phi(t,t)=I\), and \(c_{ts}=\beta_s q_t^\top\Phi(t,s)k_s\). For one value coordinate let \(R^v_{sr}(Z)=\mathbb E[v_s v_r\mid Z]\). Because the value parameters are fresh and disjoint, the full conditional raw read moment is
+\[
+ F_{tu}(Z)=\sum_{s\le t,r\le u}
+        \mathbb E[c_{ts}c_{ur}\mid Z]\ R^v_{sr}(Z). \tag{5}
+\]
+Average over value coordinates if their laws differ. Each \(R^v_{sr}\) needs only a bivariate Gaussian SiLU integral given the taps, followed by a tap integral. The score factor retains the actual joint query, key and gate trajectories. A further exact reduction integrates the independent query family conditional on \(Z\) and the key/gate trajectory by using \(\mathbb E[q_uq_t^\top\mid Z]\). This is the conditional form of the raw-read reduction in `verify/p128.md`. Singular Grams, repeated tokens, padding, uncentred values and KDA channel coupling are all allowed.
+
+**Proved, output contract.** Average (5) over the declared \(Z\) law, or use a supplied sequence as an explicitly conditional prediction. With \(F\) the resulting per-coordinate raw moment, report \(\sqrt{\sum_t F_{tt}/T}\) and, for \(T>1\) and positive power, \(\big[\sum_{t\ne u}F_{tu}/(T(T-1))\big]/\big[\sum_tF_{tt}/T\big]\). At \(T=1\) there is no observed pair of distinct positions. The independent product shortcut at `delta_rule.py:812–813` still needs its own hypotheses even then. A categorical finite law permits exact enumeration. Gaussian laws permit quadrature with an error enclosure where an evaluator is available. If the joint law, parameter sharing, certified accuracy, or supported representation is missing, return an undetermined constant or retain the expressly labelled fallback. In particular, covariance alone does not determine the projections of a non-Gaussian fixed weight law.
+
+**Proved, finite-memory scope.** For iid raw inputs conditional on static weights, the last \(K-1\) inputs plus the new input suffice for a source state in (1). More generally, append those lags to a certified Markov source and retain all shared random effects. Already at block zero, a four-tap filter does not give four independent packets. At deeper blocks the stream can carry longer history. There cannot be a universal closure from a fixed-size table of local window marginals. For any window length \(m\), compare iid fair signs with a periodically repeated block of \(m\) independent fair signs. Every consecutive \(m\)-window has the same law; the lag-\(m\) raw product is respectively zero and one. Even a scalar constant-gate scan with positive retention distinguishes them in its read energy. Conditioning on the full \(Z\) in (4)–(5) remains valid in both cases.
+
+**Proved, release-family counterexample to score orthogonality.** Feed a repeated token to the **first** mixer. Once the convolution is past its left boundary, \(q,k,v,\beta,D\) repeat. For GDN,
+\[
+ c_{t,t-1}=\alpha(1-\beta\|k\|^2)c_{tt}.
+\]
+Consequently their raw cross product is strictly positive on the event \(c_{tt}\ne0,\ \beta\|k\|^2<1\), which has positive probability under fresh nondegenerate initialization. For KDA the same conclusion holds in expectation: conditional on \(Z,q,k,\beta\), exchangeable independent-of-these decay rows give \(\mathbb E[D\mid Z,q,k,\beta]=a(Z)I\), \(a(Z)>0\). The values repeat too. The off-diagonal contribution survives multiplication by their square. This example uses separate \(W_q,W_k\) and the actual positive gates. Also, at a nonzero input even a single normalized SiLU coordinate generally has positive mean. Conditional on the other coordinates, a positive preactivation has larger SiLU magnitude than its negative partner; division by the clamped norm preserves that strict inequality when another coordinate is nonzero. “Independent projections” is insufficient to invoke the mean-zero score lemma.
+
+**Proved, strongest criterion for a specified sum.** Put \(C_{sr}=\mathbb E[c_{ts}v_s\,c_{tr}v_r]\) for the coordinate read. The CLT energy is exactly right iff \(\sum_{s\ne r}C_{sr}=0\). Pairwise raw orthogonality is sufficient. For the same exponent the necessary and sufficient criterion is that \(\mathbf1^\top C\mathbf1/\operatorname{tr}C\) stay bounded above and away from zero on the scaling family, where the trace is positive. Apply the same identity to the actual channel summands for the read and erasure accumulations. P52’s \(H_2+f(H_1^2-H_2)\) and its \((N-1)f=O(1)\) criterion remain available for their independent-Gaussian-projection, fixed-probe, prescribed-weight law. They do not give the gate- and key-dependent \(C\) in (5). P53’s trained projection hypotheses also remain necessary for its trained classifications.
+
+**Numerical, scope of the percentages.** `docs/todo.md:118–119` reports \(+0.8\%\) to \(+9\%\) for measured dependence effects. `tests/test_channel_law_breakit.py:114–121` identifies a fixed-input-rank example. These percentages are not universal consequences of kernel length four. The P128 referee separately reports 2.8–10.7% raw-forward bias for an independent-packet replacement on its executed-head instances, with larger errors for some post-RMS quantities. Equation (5) specifies what to compute for a **particular** data and init law. No fitted percentage enters it.
+
+### 3. Memory and pooled gate energy
+
+**Proved, pathwise transport.** If \(0\le\beta_t\|k_t\|^2\le2\), \(\beta_t\ge0\), and \(\|D_t\|_{\rm op}\le\rho<1\), then
+\[
+ \|\Phi(t,s)\|_{\rm op}\le\rho^{t-s},\qquad
+ 1\le\sum_{s\le t}\|\Phi(t,s)\|_{\rm op}^{p}
+ \le\min\{t+1,(1-\rho^p)^{-1}\}\quad(p>0).
+\]
+The lower bound is the identity at the current position. The upper bound follows by contraction and multiplication. The real normalized key has length at most one and sigmoid β lies in \([0,1]\). The release decay executor enforces the float32-consumer cap \(1-2^{-24}\); the uncapped real function \(\exp(-5\sigma(x))\) has supremum one. For arithmetic outside the real scan model, use the certified cap at the consumed dtype and verify the actual erasure inequality if key rounding could matter. Even without a gap the release’s fixed \(T\) bounds the count. The cap proves a width exponent; it is far too weak to identify the typical numerical decay time with the one at logit \(-4\).
+
+**Proved, what to compute in place of one operational “memory”.** With \(b_t=\beta_t k_t\), propagate
+\[
+ Q_t=A_tQ_{t-1}A_t^\top+b_tb_t^\top,\qquad
+ w_t=A_tw_{t-1}+b_t,\qquad Q_{-1}=0,\quad w_{-1}=0 .
+\]
+Conditional on the scan slots other than values, \(q_t^\top Q_t q_t\) is the squared read gain for independent centred unit-variance value perturbations independent of those slots. \((q_t^\top w_t)^2\) is the squared gain for one common unit change. General value perturbations contract their actual temporal Gram with the coefficients \(c_{ts}\). These three readings need not agree. For the release bounds \(\beta\le1,\|k\|\le1,\|D\|\le1\), \(AA^\top+bb^\top\preceq I\), hence \(Q_t\preceq I\) by induction. The part of \(Q_t\) from writes at least \(L\) steps old is bounded by \(\rho^{2L}I\). This supplies an absolute tail certificate when truncation is useful. A geometric tail has no exact finite cutoff.
+
+**Proved, scope of the rank law.** Use the refereed P54 formula \(\sum_{j<T}[\rho^2(1-h/r)]^j\), \(h=\theta(2-\theta)\), for the normalized common response with centred iid unit directions isotropic on their rank-\(r\) span, fixed \(0<\theta<2\), and scalar decay. Restore the write and query factors for an actual read. Covariance rank alone is insufficient with diagonal decay: P54’s two isotropic direction laws with the same covariance give stationary energies \(3/2\) and \(4/3\) in its example. With no decay, choosing each new key perpendicular to the accumulated response gives energy \(T\) already in dimension two. A trained query can also be perpendicular to the entire stored span. Keep the growing-erasing-memory refusal at `delta_rule.py:568–572`; a proved upper bound does not resolve its failed change conformance.
+
+**Proved, pooling obstruction even in one channel.** Take \(k=q=1,\ \beta=1/2\), centred iid unit-variance values, and a scalar decay equally likely to be \(1/4\) or \(3/4\). Compare drawing the decay once per head with drawing it anew each step. At three positions the difference in final energy is
+\[
+ \beta^2(1-\beta)^4\operatorname{Var}(\alpha^2)=1/1024 .
+\]
+The two laws have identical one-position gate moments of **every** order. Conditional on the persistent gate the energy is a geometric sum; expectation is taken afterwards. For KDA the corresponding object is the conditional matrix transfer in (1). Exchangeability of channels does not justify replacing its matrix products by a power of their mean. Also, the \(d_k(d_k+2)\) term at `delta_rule.py:821–836` uses a directional fourth-moment reading for the channel coupling. Second-moment isotropy on its own does not give the spherical fourth tensor. `DeltaMemory.erasure_predict_sigma` certifies the narrower one-law energy recursion under its explicit hypotheses.
+
+### 4. First-order change and noncancellation
+
+**Proved, finite steps.** Use primes for the new slots, \(\Delta\) for an exact difference, and a dot for the derivative in the direction of the slot increments. In particular \(\dot A=\dot P D+P\dot D\), with
+\[
+ \dot P=-\dot\beta kk^\top-\beta(\dot k k^\top+k\dot k^\top).
+\]
+Compute \(\dot B\) by the product rule. The tangent and the exact remainder \(R=\Delta S-\dot S\) satisfy
+\[
+\begin{aligned}
+ \dot S_t&=A_t\dot S_{t-1}+\dot A_t S_{t-1}+\dot B_t,\\
+ R_t&=A'_tR_{t-1}+\Delta A_t\dot S_{t-1}
+       +(\Delta A_t-\dot A_t)S_{t-1}+\Delta B_t-\dot B_t,\\
+ R^o_t&=R_t^\top q'_t+\dot S_t^\top\Delta q_t .
+\end{aligned}
+\]
+Subtract the two exact affine updates to obtain the second line, then subtract the tangent of the read. All initial differences are zero. With fixed horizon and bounded slots, increments of size \(\eta\) give an \(O(\eta^2)\) absolute remainder. A scale-uniform contractive bound follows by summing the displayed forcing with the primed transport bounds. For a lower or relative claim one additionally needs a surviving tangent. A sufficient certificate is \(\|R^o\|_2\le\lambda\|\dot o\|_2,\ \lambda<1\), together with a lower bound for \(\|\dot o\|_2\) at the rule’s claimed scale. A two-copy version of (1) propagates the old/new cross moment exactly under a declared joint step law. Value-only changes at fixed coefficients and query-only changes at fixed state are exactly linear for arbitrary step size.
+
+**Proved, counterexamples with legal relative increments.** At \(T=1,\ q=k=v=1,\ \beta=1/2\), change \((\beta,v)\) by \((1/4,-1/2)\). The tangent vanishes and the read changes by \(-1/8\). Changing them by \((1/4,-1/3)\) gives tangent \(1/12\) and exact change zero. Each input moves by at most its old scale, the key is unchanged, and both β values lie strictly inside the sigmoid range. Thus `delta_rule.py:90–93` does not justify a two-sided finite-change reading, in either direction.
+
+**Proved, exact path test.** For each slot split its actual cotangent in (2) into \(U-V\), using its direct and erasure terms. For the key take \(U=\beta Gv,\ V=\beta(GX^\top k+Xg)\). For β take \(U=g^\top v,\ V=g^\top X^\top k\). For decay split \(P G=G-\beta k g^\top\) **before** the row contraction and, for scalar decay, before summing the rows. The exact criterion for two-sided attainment relative to these two path energies is
+\[
+ r=\frac{\mathbb E\|U-V\|^2}{\mathbb E(\|U\|^2+\|V\|^2)}
+   =1-\frac{2\mathbb E\langle U,V\rangle}
+              {\mathbb E(\|U\|^2+\|V\|^2)} .
+\]
+For a positive denominator \(0\le r\le2\), and a uniform lower bound on \(r\) is necessary and sufficient. If the consumer reads a normalized key, sigmoid logit, shared parameter, or sum of uses, transport **both** paths through the actual pullback and accumulate them in the same coordinates before computing \(r\). A zero denominator is a dead or inapplicable row.
+
+**Proved, positive init subcase and interior-gate failure.** If conditional on \(G,X,k,\beta\) the current value is centred, the key and β direct terms are orthogonal in \(L^2\) to their erasure terms, giving \(r=1\) whenever the denominator is positive. More generally, with conditional value covariance \(\Sigma\), conditional variance alone lower-bounds their total energies by \(\beta^2\operatorname{tr}(G\Sigma G^\top)\) and \(g^\top\Sigma g\), respectively. To infer their claimed order these floors must cover a fixed share of the path budget. The release SiLU and loss do not certify these hypotheses. For an exact negative control, take two scalar positions, \(k=q=1,\ \alpha=\beta=1/2,\ v_0=4\), and differentiate the last read. The decayed old state is \(X=1\). At \(v_1=1\) the β derivative is zero with two individually nonzero terms. At \(v_1=2\) the key derivative is zero with two individually nonzero terms. For scalar decay in two key dimensions, take \(S_{\rm old}=(1,-1/2)^\top,\ k=(1,0)^\top,\ G=(1,1)^\top,\ \beta=1/2\). The direct and erasure decay terms both equal \(1/2\). The known unit self-read at `delta_rule.py:586–605` is another control: there the zero is the **tied, normalized upstream** key gradient; an independently varied raw key slot can have a nonzero derivative.
+
+### 5. A lower certificate for the actual release divisors
+
+**Proved, fresh-init forward RMS.** Assume fixed positive \(T,d_k,d_v,K\), fixed positive normalization clamps, and fresh independent Gaussian projection families with width-scaled nonzero variances, independent nondegenerate taps, and matching query/key laws. Assume the input to the mixer has bounded per-coordinate RMS and its row-zero squared RMS stays bounded below with probability bounded away from zero, uniformly in width. At row zero only tap zero is active and decay is absent from the read. Conditional on \(z_0\), let \(M=\mathbb E[k_0k_0^\top\mid z_0]=\mathbb E[q_0q_0^\top\mid z_0]\). Then
+\[
+ \mathbb E[(q_0^\top k_0)^2\mid z_0]
+   =\operatorname{tr}(M^2)
+   \ \ge\ (\operatorname{tr}M)^2/d_k .
+\]
+This holds for anisotropic, biased, clamped keys. On the input event, \(\operatorname{tr}M\) has a uniform positive lower bound: one Gaussian row and its tap have a fixed positive probability of producing a positive preactivation above a fixed threshold. Symmetry of the separate β logit gives \(\mathbb E[\beta_0^2\mid z_0]\ge1/4\). For a symmetric preactivation \(Y\), the odd part of \(\operatorname{SiLU}(Y)\) is \(Y/2\), so \(\mathbb E[\operatorname{SiLU}(Y)^2]\ge\mathbb E[Y^2]/4\). Conditional independence of the three families now gives a width-independent positive lower bound on \(\mathbb E\|o_0\|^2/d_v\). Nonnegativity transfers \(1/T\) of this lower bound to the position-averaged forward mean square. Contraction, bounded query/key norms and the fixed sum of value RMS bounds give the matching upper bound.
+
+**Proved, why the release input condition is available.** In `experiments/models/llama.py:151–168,181–194`, the embedding supplies a nondegenerate width-scaled row, and the pre-norm has unit gain at init. Each preceding residual addition ends in a fresh centred symmetric output matrix. Conditional on the old stream \(x\) and the inputs to that matrix, the residual \(b\) has \(\Pr(\langle x,b\rangle\ge0)\ge1/2\). On this event \(\|x+b\|\ge\|x\|\). Iterating over the fixed number of residual additions preserves a width-independent positive event. RMSNorm maps it into the required bounded interval of squared RMS. This argument allows repeated token IDs and dependence between positions. It applies to the engine’s Gaussian law (`init_law.py:3`, `codegen.py:213`) with fixed nonzero base scales and IDs independent of the fresh parameters. A loaded or tied local projection needs separate evidence.
+
+**Proved, stronger rowwise version if the reader needs a specified position.** At fixed \(T,d_k,d_v\), condition on a normalized input Gram in a bounded set with its \(tt\) entry bounded below. The conditional raw energy at \(t\) is continuous in this Gram, including singular Grams: generate the Gaussian paths with its positive square root, use the actual positive clamp, and dominate the read square by a finite sum of polynomial Gaussian/tap moments. It is strictly positive at every such Gram. To witness this, choose tap zero alone and supported projection rows so that one query, key and value coordinate all read the same linear functional nonzero on \(z_t\), with other channels zero. Choose the functional positive on \(z_t\). At each preceding step the scalar write into this channel is nonnegative because key and value have the same sign. The scalar carry is nonnegative and the current write and read are strictly positive. These parameter choices lie in the support, and continuity gives a neighborhood of positive probability. Compactness gives a uniform positive minimum. This proves a rowwise **second moment** lower bound where the specified input row is live. The row-zero bound is simpler and explicit for the position-averaged divisor.
+
+**Proved, solver scope.** The proposed lower claim is for the init forward scale \(F\) inspected by `_unattained_divisors`, as opposed to the trained scale or the norm of every realization. Check that the claim’s axis region covers the maximal forward term before inserting it at `claims/recurrence.py:769–774`; the existing envelope comparison at `solve.py:954–971` should still run. The norm reads this divisor at `primitives/norm.py:156–174`. The proof does not supply \(\mathbb E[1/\|o_0\|^2]\), a lower bound on each sample, or a loss-gradient lower bound. P79/P85 specifically require keeping the random value norm and the actual ε for the normalized row. An orthogonal query and key at the first position, or an identically zero value projection, refutes unconditional forward attainment for arbitrary modules. Growing \(T\) also invalidates the width-uniform use of the \(1/T\) witness unless another lower certificate covers it.
+
+### 6. Checks, executed controls, and Lean obligations
+
+**Proved, proposed check contract.** Register finite-data checks through `assumptions.py:170` and the `CheckReading`/`Use` interfaces at `validate.py:1572–1629,1760`, following the actual-use pattern at `validate.py:2601–2649`. Report the site, row or reduction, data law, init or supplied step, numerator, denominator and coverage. A finite check certifies the named finite design. Extension across widths, different data or training requires a separate theorem or premise.
+
+| Check | Exact finite-design null and control |
+|---|---|
+| Input factorization and scores | Given a declared enumerable law, compare the joint slot mass with the product mass at the proposed conditioning level, and the key second tensor with the asserted isotropic tensor. For the weaker claim consumed by the reader, compare the raw Gram in (5) with its proposed factorization or diagonal; test off-diagonals individually if claiming pairwise orthogonality. Preserve complete trajectories when testing independence **between** slot families. Repeated tokens and overlapping taps are negative controls. |
+| Memory and pooling | Replay the transported impulses, \(Q_t,w_t\), or the declared conditional energy; compare against the particular asserted bound or equality. Persistent and redrawn gates with identical one-position laws distinguish pooling. Remove the certified gap or use the P54 perpendicular-key construction to refute an unsupported horizon. |
+| Finite change | On supplied paired slot trajectories, read the exact change, tangent, remainder and path budget. Check the declared remainder and tangent margins at the actual reduction. A value-only perturbation is a positive control; the two one-position secants above separately refute tangent and finite-change attainment. |
+| Noncancellation and divisor | Use the module’s actual cotangent for (2) and measure \(r\) after the claimed pullback. For a forward-RMS divisor, compare the raw energy with its claimed squared scale and specified lower margin. The interior-gate cancellations and orthogonal query are exact negative controls. Keep inverse-moment testing separate. |
+
+**Proved, calibration.** On a fully enumerated finite design these are deterministic equalities or inequalities. With sampled data, specify the equivalence band or lower margin **before** measuring. For example, for independent bounded sequence-level statistics in \([a,b]\), a simultaneous two-sided Hoeffding radius for \(m\) reported means is \((b-a)\sqrt{\log(2m/\delta)/(2N)}\). Test a ratio floor \(c\) through the paired difference `numerator − c × denominator`. Use independent draws of all persistent randomness appropriate to the null, or report a conditional-on-weights result. Shared heads, taps, overlapping positions and repeated uses are not independent replicates. Without a justified sampling bound, report the exact observed finite-data margin or `unmeasured`. Nonrejection of equality on a sample does not certify population independence.
+
+**Numerical, executed for this answer.** I used tiny in-memory CPU formula probes, one thread, without a test runner, build, Lean invocation, training step, or engine derivation.
+
+| Probe | Result |
+|---|---|
+| Actual `DeltaMixer`, width 8, two heads, four positions, float64, seed 235 | Reconstructing the full slow mixer output gave max error 0 for both variants. Maximum discrepancies between (2) and autograd for key, β, decay were \(4.16\,10^{-17},2.22\,10^{-16},2.78\,10^{-17}\) for GDN and \(5.55\,10^{-17},7.98\,10^{-17},5.55\,10^{-17}\) for KDA. |
+| Independent check of (1) and (3) | On all 32 paths of a four-step two-sign-state process with overlapping edges, two-dimensional keys and diagonal decay, the final read energy was `0.7369404983940007`. The forward recursion matched enumeration exactly at displayed precision. The largest discrepancy for summed β/key-coordinate gradient energies was \(1.11\,10^{-16}\). Replacing the old conditional moment by its unconditional mean gave `0.740815830097286`. |
+| Pooled-gate control, shipped `torch_ops.delta_rule` | Enumerating the scalar law above gave `0.27105712890625` for redrawn gates and `0.27203369140625` for persistent gates. Difference exactly \(1/1024\). |
+| Dependence and score controls | Shipped `short_conv` with taps \((1,1)\) on all four-sign inputs gave adjacent raw product 1 and disjoint raw product 0. Two slot energies with common equiprobable magnitude \(1,2\) gave mixed fourth moment 8.5 versus independent product 6.25. A two-write scan gave total energy `0.390625`, diagonal-only `0.265625`, off-diagonal contribution `0.125`. |
+| Finite change, cancellation, divisor | The value-only finite change and tangent both gave \(1/4\). The two negative secants gave \((-1/8,0)\) and \((0,1/12)\) as `(finite, tangent)`. β, key and scalar-decay controls each returned exact zero at the cancellation setting. The β control moved to \(-1\), and the key control to \(-1/2\), on changing the final value. A first-row parallel query read \(1/2\); an orthogonal one read zero. |
+
+**Proved, formalization plan and existing dependencies.** The following are proposed new statements. The listed declarations already exist; the new statements were not Lean-checked.
+
+1. **Conditional affine scan and two-filter gradient moment.** Start with `Ops.deltaRuleStep`, `Ops.deltaRuleScan` in `formal/TensorEngine/Ops/Recurrence.lean:10,20` and `DeltaMemory.deltaRuleScan_eq_state` in `Proofs/Recurrence/Step.lean:19`. First prove (1) and (3) for `Fin` states and edges with stochastic mass functions. Use `Matrix.mul_apply`, `Matrix.transpose_mul`, `Finset.sum_comm`, and induction on time in the two directions. Prove the conditional past/future product from factorization of the marked path mass. For the measure version use coordinatewise integrability, the tower property, pull-out of measurable factors and Fubini. Specialize to `DeltaMemory.erasure_state_energy`, `erasure_predict_sigma`, `erase_step_mean` in `Proofs/Recurrence/Erasure.lean:329,357,380`; retain `ErasureWitness.lean:122,135,152` as nonvacuous narrow-law witnesses.
+2. **Joint raw Gram.** Reuse `WriteErasure.transport_spec`, `state_unroll`, `scan_read` in `Proofs/Recurrence/WriteErasure.lean:219,231,273`. Expand the two finite sums before taking the integral. `RecurrenceProofs.sum_sq_integral` in the same file at line 17 and `delta_rule_readout_moment_identity_holds` in `Proofs/Recurrence.lean:123` are the diagonal specializations. For (4), start from `Ops.shortConv` in `Ops/ShortConv.lean:14` and the Gaussian row/map lemmas in `Proofs/Limits/Gaussian.lean:113,143`. Apply the scalar Gaussian lemma to each linear combination of the time rows to identify the joint Gaussian law. Keep the full raw \(vv^\top\) in (5).
+3. **Memory envelope and impulse Gram.** Reuse `erase_sq_sum` and `decay_sq_sum_le` in `Proofs/Recurrence/Identities.lean:20,32`, `DecayWeights.step_energy_le`, `transport_energy_le`, `read_weights_le` in `Proofs/Recurrence/DecayWeights.lean:111,138,173`, and the executed `write_erasure_telescope` in `Proofs/Recurrence/WriteErasure.lean:299`. Prove the \(Q,w\) recursions by splitting the last source in the unroll. Prove \(Q\preceq I\) by congruence and induction. Consume the executed cap as a separate hypothesis; `boundedDecay_mem` in `Proofs/Recurrence.lean:441` gives a real upper endpoint of one.
+4. **Tangent, secant, and path Gram.** Reuse `delta_rule_backward_{query,value,key,beta,decay}_identity_holds` at `Proofs/Recurrence.lean:136,157,180,244,281`. Establish the tangent by the product rule and the secant-remainder identity by subtraction, entrywise `ring`, and induction. For the lower certificate use the reverse triangle inequality. For (2)’s path test use the squared norm-of-difference identity and integrate before taking a square root. Keep both key erasure summands and use the scalar or channel decay reduction selected by the op.
+5. **Forward divisor witness.** Add a lower claim with the *same exponent term* as the conditional forward upper claim, as required by `claims/positivity.py:1–16`. Prove the row-zero identity from the empty state, the trace-square bound by finite Cauchy–Schwarz, and the SiLU lower bound by symmetry. Reuse `fresh_weight_conditioning_sum_identity_holds` and `rms_norm_output_lower_identity_holds` in `Proofs/Positivity.lean:131,191` where their local hypotheses hold. The fixed-depth positive-event induction is a separate lemma. Its conclusion should be a lower bound on the engine’s **raw expected mean square**, with the fixed \(1/T\) factor visible. That statement is strong enough for the release forward divisor and leaves the already-refereed normalized-row and trained-gradient obligations intact.

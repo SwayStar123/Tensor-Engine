@@ -1,0 +1,217 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** Conditional iid sampling does **not** lift per-example backward noncancellation to a stored batch sum. It gives an exact replacement: check the one-example second moment **and the squared conditional mean**. For an important init subcase there is a stronger result. If a shared Gaussian matrix follows a trainable linear map, the engine can combine all weighted positions, copies, and examples **before** taking the transpose. The independent innovation in the actual stored parameter gradient then depends on the forward span and the combined cotangent. Its bound has no per-use query-cap factor.
+
+**Proved.** Of the eight names, one can be removed wholesale from the *coefficient-premise list* without strengthening any mathematical claim. Rank 21 is a base-sample diagnostic. Rank 20 is the premise the coefficient rule actually uses. Keep the diagnostic executable and visible, including when it refutes on the sample. The other seven names admit useful local replacements, but the frozen release renderings do not certify their hypotheses throughout a derivation.
+
+## Verdict and release accounting
+
+**Numerical.** I recounted the eight optimizer sections in the four specified renderings and the `stated=` lists in the goldens at `9ca8e43e5`. “Reads” below uses the sweep’s convention of seven coefficient slots per printed parameter. The renderings contain 12 Llama, 60 GDN, 63 KDA, and 83 V4.1 parameter rows per optimizer. These are the frozen sweep inputs, so the reads column should not be reconstructed from the different PR #368 totals. [Llama rendering](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-llama-engine.txt:20>) · [GDN](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-gdn-engine.txt:68>) · [KDA](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-kda-engine.txt:71>) · [V4.1](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:175>)
+
+| Rank and name | Verdict under the hypotheses below | Release sections / reads / golden sections carrying it | Release / golden sections that can stop listing it on the evidence here |
+|---|---|---:|---:|
+| 1. Summed backward noncancellation | **PROVABLE** for the init aggregate Gaussian certificate. **STAYS STATED** for unrestricted storage and training | 8 / 3,052 / 165 | 0 / 0 certified |
+| 6. Backward alignment | **DERIVABLE** for matched rank-one and certified flat left-space cases. **CHECKABLE** for the action of an observed grown map. **STAYS STATED** for a general trajectory | 8 / 3,052 / 165 | 0 / 0 certified |
+| 20. Use-sum noncancellation beyond the sample | **PROVABLE** from a uniform coherent-component Gram or projection bound. **STAYS STATED** in general | 8 / 3,052 / 110 | 0 / 0 certified |
+| 21. Use-sum noncancellation | **CHECKABLE** on the declared base sample. Move it to validation, retaining rank 20 as the coefficient premise | 8 / 3,052 / 110 | **8 / 110** under this change |
+| 33. Common part at `scaled_dot_product_attention_key_shared` | **PROVABLE** for the one-step head law below. **CHECKABLE** for a supplied snapshot’s summed action. **STAYS STATED** for general trained K | 6 / 1,890 / 0 | 0 / 0 certified |
+| 34. Common part at `scaled_dot_product_attention_value_shared` | Same verdict, with a different VJP and potentially a different answer on the very same heads | 6 / 1,890 / 0 | 0 / 0 certified |
+| 56. Uncorrelated copy gradients | **DERIVABLE** from a certified copy-local flip on the complete cotangents, or **PROVABLE** from their conditional cross moments. **STAYS STATED** from separation alone | 2 / 1,162 / 45 | 0 / 0 certified |
+| 57. Coefficient-gradient independence | **PROVABLE** for conditional covariance certificates and jointly Gaussian linear forms, including dependent ones. **STAYS STATED** for the general coefficient VJP | 2 / 1,162 / 40 | 0 / 0 certified |
+
+**Proved.** The 8 sections for rank 21 are both optimizer sections of all four models. Removing this diagnostic from the premise list would move **zero coefficients** to proved or derived. Rank 20 remains on all eight. For the other rows, zero means that no whole-section removal is justified by the supplied artifacts, not that every site would fail a new checker. On `origin/cl-verify-status`, `verification.py:44–60,64` charges the union of derivation, parameter, and rendered-rule assumptions. Proving one site cannot silently narrow that union. [P153 referee report](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P153.md:17>)
+
+## 1. What iid batching proves exactly
+
+**Proved — conditional iid batch theorem.** Work in the finite-dimensional real Hilbert space of the **stored parameter**, with its actual coordinate identification. Condition on the shared environment \(F\), including initialization and any shared randomness needed to define the split. Let \((C_i,Z_i)\) be conditionally iid square-integrable pairs, where \(C_i\) is the CLT contribution and \(Y_i=C_i+Z_i\) is the total contribution **after** the example’s storage VJP. Write \(q_X=E_F\|X_1\|^2\) and \(m_X=\|E_F X_1\|^2\). For \(F\)-measurable real weights, put \(s=\sum_iw_i\), \(t=\sum_iw_i^2\). Then
+\[
+ E_F\Big\|\sum_iw_iX_i\Big\|^2
+   =t(q_X-m_X)+s^2m_X. \tag{1}
+\]
+Expand the squared norm. Each diagonal inner product contributes \(q_X\), and conditional independence gives \(m_X\) for each off-diagonal inner product. This also proves the formula conditional on fixed shared weights. If a loss couples examples, or the proposed CLT split itself uses a batch-wide adaptive regression, examplewise iid inputs do not establish the conditional-iid-pairs hypothesis.
+
+**Proved — sharp criterion.** Fix constants \(0<l\le u<\infty\). For all batch sizes with equal weights, the second moment of the summed \(Y\) lies between \(l\) and \(u\) times that of the summed \(C\) **if and only if**
+\[
+ lq_C\le q_Y\le uq_C,\qquad lm_C\le m_Y\le um_C. \tag{2}
+\]
+Necessity follows at \(B=1\) and by dividing by \(B^2\) and sending \(B\) to infinity. Sufficiency follows from \(Bq_X+B(B-1)m_X\). The same criterion handles all nonnegative weights since \(s^2-t\ge0\). For **all signed weights**, the sharp two comparisons are instead on \(q_X-m_X\) and \(m_X\): zero-sum weights isolate the first, and growing equal-weight batches isolate the second. These are inequalities, so zero energies need no division convention. If both conditional means vanish, a per-example second-moment comparison really does lift for free. None of these conclusions upgrades an expectation to a high-probability statement.
+
+**Proved — failure in both directions, even with pointwise orthogonal parts.** Let \(\epsilon_i\) be iid fair signs and \(e_1,e_2\) orthonormal.
+
+- For the lower bound take \(C_i=e_1+\epsilon_i e_2\) and \(Z_i=-e_1+\epsilon_i e_2\). Every example has \(\langle C_i,Z_i\rangle=0\), equal component norms, and \(\|Y_i\|^2=2\|C_i\|^2\). The ratio of the batch second moments is \(4/(B+1)\).
+- For the upper bound take \(C_i=\epsilon_i e_1\) and \(Z_i=e_2\). The same per-example identities hold. The batch ratio is \(1+B\).
+
+Multiplying every vector by one shared centered Gaussian makes all unconditional means zero and leaves both ratios intact. Thus even unconditional centering misses the obstruction. Also, if \(C_i\) and \(Y_i\) are independent fair signs, their one-example squared norms agree exactly and both conditional means vanish. At \(B=2\), the total \(Y\) is zero and the total \(C\) nonzero with probability \(1/4\). This separates the moment theorem from an event theorem.
+
+**Proved — an ordered Gaussian storage example.** There is also an obstruction with an executed linear parameter and polynomial loss. Let \(w=We_1\) have \(m\) iid \(N(0,\tau^2)\) entries, \(m\) even. Let \(J\) be an orthogonal skew-symmetric matrix. Form \(u=We_1\), \(y=W((1+\theta)e_1)\) and the example loss \(\langle Ju+\epsilon_i u,y\rangle\), at \(\theta=0\). Only the \(y\) branch reads the trainable scalar \(\theta\). Its stored gradient is \(\epsilon_i\|w\|^2\). In the fresh-matrix CLT benchmark, use **one** independent \(\widetilde w\) for this shared transposed source throughout the batch. The benchmark gradient is \(\langle\widetilde w,Jw+\epsilon_iw\rangle\). Skew symmetry and Gaussian second and fourth moments give
+\[
+ \frac{E|G_{\rm stored}|^2}{E|G_{\rm fresh}|^2}
+ =\frac{B\,m(m+2)\tau^4}{m(B^2+B)\tau^4}
+ =\frac{m+2}{B+1}.
+\]
+At fixed \(m=2\) the one-example ratio is 2, yet the batch lower bound vanishes. The actual storage Jacobian kills the coherent tangential direction. This example compares the executed gradient to an explicitly defined fresh-source benchmark. The preceding orthogonal-pair examples refute the logical inference from iid pairs alone without identifying a particular finite-width coupling with TP’s \(\widehat Z\).
+
+**Proved — positions, copies, and tied depth.** For arbitrary dependent uses the exact replacement is the Gram form \(w^\top K_Xw\), \(K_{ij}=E_F\langle X_i,X_j\rangle\). Only the executed weight vectors need comparison. A positive definite lower bound on the whole Gram matrix is unnecessary. A predictable martingale-difference decomposition gives (1)’s variance addition for its innovations by conditioning each cross term on the earlier filtration. A tied weight, a shared softmax denominator, or reused position data provides no such filtration by itself. Two uses with opposite storage VJPs can cancel identically at any depth.
+
+## 2. An init theorem for the actual weighted stored sum
+
+**Proved — aggregate Gaussian certificate.** In a finite ordered Gaussian program, take a transcript cut \(F\). Use the refereed adaptive Gaussian disintegration at that cut. Suppose the remaining part of the **stored** gradient being certified has, conditional on \(F\), the affine form
+\[
+                 Y=b+Lz,\qquad z\sim N(0,I), \quad z\ \text{independent of }F. \tag{3}
+\]
+Here \(b,L\) are \(F\)-measurable. Construct \(L\) by composing each eligible transposed use with its storage VJP and loss weight, then **adding the operators that act on the same residual source**. Concatenate operators only for conditionally independent residual sources. This allows arbitrary signed position weights, aliasing, repeats, masks, and partial storage projections when the corresponding linear maps are measurable at the cut. Conditioning on a later value which leaks \(z\) invalidates the construction.
+
+**Proved.** With \(\Sigma=LL^\top\), the surviving innovation energy is exactly \(v=\operatorname{tr}\Sigma=\|L\|_F^2\). It is positive iff the combined operator is nonzero. The conditional total second moment and variance of the squared norm are
+\[
+ M=\|b\|^2+v,\qquad
+ \operatorname{Var}_F(\|Y\|^2)=2\operatorname{tr}(\Sigma^2)+4b^\top\Sigma b.
+\]
+Diagonalize \(\Sigma\), expand independent standard normal coordinates and use their centered third and fourth moments. Consequently, when \(M>0\),
+\[
+ \Pr_F\{|\|Y\|^2-M|\ge\varepsilon M\}
+ \le \frac{2\operatorname{tr}(\Sigma^2)+4b^\top\Sigma b}{\varepsilon^2M^2}. \tag{4}
+\]
+For a declared aggregate CLT reference energy \(Q>0\), the conditions \(v\ge lQ\) and \(M\le uQ\) give a quantitative independent innovation and a two-sided stored-energy comparison. Both tests are on the sum. If the literal split is available as \(C=b_C+L_Cz,\ Z=b_Z+L_Zz\), its cross term is also exact:
+\[
+ E_F\langle C,Z\rangle=\langle b_C,b_Z\rangle+\operatorname{tr}(L_C L_Z^\top).
+\]
+This distinguishes a proof of the engine’s stored RMS from a claim about a specific latent split. The independent object in (3) is the standard seed. The scaled innovation \(L(F)z\) generally has an environment-dependent law.
+
+**Proved — a consumer with a trainable parameter.** Let \(A\) be a trainable \(d\times k\) linear map, followed by a shared \(m\times d\) matrix \(W\) with iid \(N(0,\sigma^2/d)\) entries. Use \(u\) reads \(WAx_u\). Include each mean-loss divisor and copy multiplicity exactly once in \(a_u\). Suppose all forward queries of this source up to the cut lie in \(S\), \(r=\dim S\), and the transcript has no other observation of its complement. Suppose \(x_u,\delta_u,a_u\) are available before that complement is read. No independence between those quantities is required. With
+\[
+ H=\sum_u a_u\delta_u x_u^\top,\qquad P=P_S,\qquad D=d-r,
+\]
+the chain rule gives the actual parameter gradient \(\nabla_A=W^\top H\). Its predictable part \(PW^\top H\) and its innovation \((I-P)W^\top H\) are orthogonal in Frobenius inner product. In an orthonormal basis of \(S^\perp\) the innovation consists of \(D\) independent rows, each with covariance \((\sigma^2/d)H^\top H\). Hence
+\[
+ Q=\sigma^2\|H\|_F^2,\qquad v=\frac{D}{d}Q,\qquad
+ \operatorname{Var}_F\|\mathrm{innovation}\|_F^2
+       =2D\frac{\sigma^4}{d^2}\operatorname{tr}((H^\top H)^2). \tag{5}
+\]
+Here \(Q\) is the exact conditional second moment for replacing the one shared backward matrix by one fresh matrix. For \(H\ne0,D>0\), the relative lower-tail failure probability at tolerance \(\varepsilon\) is at most
+\[
+ \frac{2\,\operatorname{tr}((H^\top H)^2)}
+ {\varepsilon^2D\,\|H\|_F^4}\le\frac{2}{\varepsilon^2D}.
+\]
+This follows from (4) on the centered innovation. Orthogonality gives the same lower bound on total energy. For the upper side, the transcript gives \(\|PW^\top H\|_F^2\) directly, or a uniform Gaussian operator bound suffices at bounded \(m/d\). For example, \(1/4\)-nets of the two unit spheres and the scalar Gaussian tail give, with failure probability at most \(\delta\),
+\[
+ \|W\|_{\rm op}\le
+ 2\sigma\sqrt{2((m+d)\log9+\log(2/\delta))/d}.
+\]
+Each net bilinear form has variance \(\sigma^2/d\), and approximation on the two spheres costs at most half the operator norm. This event covers adaptive \(H\) as well.
+
+**Proved — scope and sharp failures.** When the only forward queries are \(Ax_u\) with the same init \(A\), \(r\le\operatorname{rank}A\le k\), independently of how many examples and positions execute. Thus \(k\le(1-\gamma)d\) leaves at least a \(\gamma\) share of the fresh-source energy in a genuine **upstream parameter gradient**. This differs from the P60-retry input-gradient case, whose certified gradient had no parameter consumer. If \(H=0\), the true gradient and benchmark are both zero, and there is no attained scale. If the storage VJP kills the complement, or all source directions have been revealed, chronological order alone leaves no independent innovation. If the combined \(H\) itself is much smaller than one use would predict, (5) preserves its actual size. Rank 20 is precisely where an extra claim about that size can enter. [P60-retry referee report](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p60-retry.md:17>)
+
+**Proved — engine rule for rank 1.** At `provenance.py:1246–1274`, replace unconditional attachment of `.summed` **for a certified stored read at init** by a claim carrying the source identity, cut, forward span bound, loss weights, storage identity, and aggregate moment or event band. Read the actual aspect ratio and width if reporting an event. For an exponent along a scaling axis, require uniform bounds there. Refuse the certificate on unknown aliases, untracked uses, dependence past the cut, absent benchmark identification, insufficient surviving dimension or energy, or an unbounded upper ratio. Report an exact zero separately. Keep `.summed` on other live reads and on the trained attachment. This rule neither invokes nor discharges the separate per-vector independence assumptions. [Assumptions](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:615>) · [Backward provenance](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/provenance.py:1246>) · [Existing per-vector theorem](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TransposeBounds.lean:24>)
+
+## 3. Backward alignment by update structure
+
+**Proved — exact criterion.** Let \(D\) be the **grown map the backward rule actually uses**, \(m=\mathrm{fan\_out}\), \(n=\mathrm{fan\_in}\), and \(g\ne0\) the actual cotangent. Let \(d_0=\|D\|_F/\sqrt{mn}>0\). With singular values \(s_j\) and left singular vectors \(u_j\), the squared backward RMS gain per unit entry RMS is
+\[
+ \frac{\operatorname{rms}(D^\top g)^2}{d_0^2\operatorname{rms}(g)^2}
+ =\frac{m}{n d_0^2}\sum_j s_j^2
+            \frac{|\langle u_j,g\rangle|^2}{\|g\|^2}. \tag{6}
+\]
+It follows by orthonormality of the right singular vectors. This is necessary and sufficient for any proposed backward gain band. Forward action tests the other singular vectors. A proof about the latest optimizer step applies to a grown map only when their relationship is also proved. [Transposed gain selection](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/linear.py:52>) · [Structure gains](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:352>)
+
+| Structure | **Proved** result and failure |
+|---|---|
+| Aligned / SGD | For \(D=ax^\top\), the gain in (6), before squaring, is \(m|\cos(a,g)|\). It is exactly \(m\) on the matched generating cotangent. For \(D=\sum_i w_i g_i x_i^\top\), set \(b_i=w_i\langle g_i,g\rangle\). Then \(\|D^\top g\|^2=b^\top(X^\top X)b\), with \(x_i\) the columns of \(X\). Even a cotangent **in the constructing batch** can be annihilated. Take \((g_1,x_1)=(e_1,x)\), \((g_2,x_2)=(e_1+e_2,-x)\). Then \(D=-e_2x^\top\), \(Dx\ne0\), and \(D^\top g_1=0\). |
+| Sign | For the undamped sign of a single outer product, \(D=\operatorname{sign}(a)\operatorname{sign}(x)^\top\). On \(g=a\), the fraction of the aligned gain is exactly \(\|a\|_1/(\sqrt{|\operatorname{supp}a|}\|a\|_2)\). Even this matched case needs a density-of-magnitude condition. For \(a=(1,m^{-2},\ldots,m^{-2})\) it tends to zero. For a multi-use sign update, the transposed `SIGN_UPDATE_COHERENCE` identity does prove the rule if, for each tested column, the output-coordinate pairs satisfy its independent Gaussian signal-plus-residual hypotheses with the **backward** \(P_{\rm eff}\). Swapping indices in that theorem is valid. Deriving those hypotheses from an entrywise sign or Adam descriptor is invalid. |
+| Flat / polar | For exactly flat nonzero singular values at rank \(r\), (6) gives gain \((m/\sqrt r)\|P_{\mathrm{col}D}g\|/\|g\|\). Full row rank, or proved membership \(g\in\mathrm{col}D\), gives the nominal gain exactly. In particular, for the exact polar factor of \(G\,\mathrm{diag}(w)X^\top\), linearly independent constructing inputs and nonzero weights give \(\mathrm{col}D=\mathrm{col}G\), so every constructing cotangent is captured. Rank alone gives no lower bound for a later \(g\). A finite Newton–Schulz map requires its actual singular response, and a sum of polar steps need not be flat. |
+
+**Proved — engine rule for rank 6.** Use a `Decided(DERIVED)` on the matched and certified-subspace branches. Otherwise a snapshot check can compute (6) using one transposed matvec, without an SVD. Compare with the selected backward gain, its actual rank or backward \(P_{\rm eff}\), and any routed block and tap restrictions. The finite check’s null is that the measured gain lies outside the **predeclared theoretical band**. An exact zero on a nonzero nominal lower branch refutes it. A single finite nonzero ratio with no theoretical band cannot certify a scaling exponent. Refuse absent \(W_0\), unavailable accumulated updates, mismatched loss cotangents, and missing block or convolution layout. The current init `GradientPass` cannot supply a trained snapshot. Preserve a trajectory remainder for unobserved states. [Aligned claim and its explicit hypothesis](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/linear.py:244>) · [Short-convolution reader](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/shortconv.py:78>) · [Snapshot scope of `GradientPass`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/validate.py:1623>)
+
+## 4. Use-sum noncancellation on and beyond the sample
+
+**Proved — rank 21 is a diagnostic with a refuting control.** On declared data and the user’s loss, the shipped validator masks one example-position-copy unit at a time, reruns its local parameter VJP, and pools the within-example Grams \(G_b\). Its statistic is
+\[
+ R=\frac{\sum_b{\bf1}^{\top}G_b{\bf1}}{\sum_b\operatorname{tr}G_b}.
+\]
+The randomization null is invariance of the **joint** unit law under the unit sign flips used in the test. Independent symmetric units suffice. Marginal sign symmetry across units sharing weights does not suffice. The existing upper-tail test uses a fixed-seed Monte Carlo plus-one \(p\)-value, splits `ERROR_RATE` over measured parameters, skips repeated seed data, and reports nonsignificance as **partial**. As written its margin is clamped below by 1, so even perfect alternating cancellation never enters `refuted`. [Gram construction](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/validate.py:2535>) · [Test and status logic](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/validate.py:2590>)
+
+**Proved — proposed change.** Retain the upper-tail confirmation, add lower-tail evidence of antialignment, and split the family error budget over both tails and measured parameters. For a realized sample, a verified zero numerator with positive trace also directly refutes positive sample alignment. Keep the middle region partial. Check that the reconstructed units sum to the stored `.grad`, that their axes are exactly the rule’s units, and that the loss weights agree. Refuse a surrogate loss, undeclared data, missing or ambiguous units, zero trace, or a single unit per example. A pooled result describes its pool and cannot establish a claim about every constituent site.
+
+**Proved — why the 8/110 removal is legitimate.** `solve.py:3612–3626` selects eligible parameters and inserts rank 21 beside rank 20. `rules.py:644–653` uses the coherent fraction asserted by **rank 20**. It consumes no sign-flip decision. Preserve the same eligibility map for validation, have `validate.py:2613` read that map, and emit rank 20 directly in the coefficient premises. Keep rank 21 in `assumptions.CHECKS` with `pending / confirmed / partial / refuted / unmeasured` evidence. An unexecuted diagnostic remains pending. This change makes no assertion that any release module passed. [Eligibility](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3612>) · [Coefficient reading](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:644>) · [Check and remainder](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1313>)
+
+**Proved — sharp replacement for rank 20.** Let \(c_u\) be the actual **coherent component** of use \(u\), with normalized nonnegative loss weights \(p_u\). The exact squared share is
+\[
+ S_c=\frac{E\|\sum_up_uc_u\|^2}{\sum_up_u E\|c_u\|^2}.
+\]
+It belongs to \([0,1]\) by convexity whenever the denominator is positive. The needed law is a positive lower bound **uniform over the declared sizes and training times**, with the position-to-loss ratio in `solve.mean_shares` applied separately. Identical nonzero components give 1. A certified unit projection whose weighted mean has \(L^2\) norm at least \(\gamma\) times the denominator’s square root gives \(S_c\ge\gamma^2\). The Gram test must use \(c_u\), or a proved projection identifying it. The Gram of the whole gradient need not identify it.
+
+**Proved — negative control.** In \(T/2\) independent pairs let the two unit contributions in each pair equal the same fair sign, with unit magnitude. Their expected sign-flip statistic is 2, but the mean’s squared share is \(2/T\). The base check can detect positive alignment with arbitrarily high power across independent examples while the required uniform share tends to zero. An alternating deterministic coherent component has share exactly zero. Use a uniform analytic Gram or projection certificate at `solve.py:3625` to replace rank 20 by a claim. Otherwise retain rank 20, even after a positive rank-21 check. [Loss-position share](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3629>)
+
+## 5. Shared K/V and the square-root copy rule
+
+**Proved — what the copy count identifies.** Let \(h_j\) be the actual cotangent of copy \(j\), pulled back to the same storage coordinates. For \(K\ge2\) exchangeable copies write \(q=E\|h_1\|^2>0\), \(r=E\langle h_1,h_2\rangle\). Then
+\[
+ E\Big\|\sum_j h_j\Big\|^2=Kq+K(K-1)r,\qquad
+ S_{\rm copy}=\frac{1}{K}+\frac{K-1}{K}\frac rq. \tag{7}
+\]
+Here \(S_{\rm copy}\) is the squared share of the mean relative to one copy. Even when \(r=0\), that share is \(1/K\). If copies are iid conditional on a common environment \(F\), then \(r=E\|E_F h_1\|^2\), and \(r/q\) is a genuine common-component share. Without that hypothesis \(r\) can be negative. Neither a shared op nor \(K\) determines it. With unequal heads or weights the exact rule is the full weighted Gram form.
+
+**Proved — explicit trained K/V subcase.** Take independent query heads conditional on their shared environment, scalar head outputs \(f_h(s)\), shared coordinate \(s=K\) or \(V\), and output \(\sum_h a_h f_h\) with linear loss. Initialize the output coefficients at zero. After one plain SGD step of size \(\eta\ne0\), \(a_h=-\eta f_h\). Other trainable parents receiving gradient only through these coefficients did not move on that step. At this snapshot the copy cotangent is exactly
+\[
+ h_{s,h}=-\eta f_h\nabla_s f_h.
+\]
+Thus the common cross energy is \(\eta^2 E\|E_F[f_h\nabla_s f_h]\|^2\). The denominator is \(\eta^2E\|f_h\nabla_s f_h\|^2\). Both are declared-law integrals. This is a graph-and-loss-specific one-step rule, and no training fit enters it.
+
+**Proved — the two sites can have opposite verdicts.** Use one query, two visible keys \(K=(0,0)\), scalar values \(V=(0,2)\), and fair query \(q_h=\pm1\). Then \(p=(1/2,1/2)\) and \(f_h=1\). The value VJP is \((1/2,1/2)\) on every head. The key VJP is \(q_h(-1/2,1/2)\). After the step, the genuine common shares are **1 for V and 0 for K**, with nonzero single-head gradients at both sites. The same two-key mechanism can give a positive K share: for \(K=(-k,k), V=(-1,1), k>0\), \(f=\tanh(kq)\) and \(f\,\partial_{K_2}f=\tfrac12q\tanh(kq)\operatorname{sech}^2(kq)>0\) for \(q\ne0\).
+
+**Proved — both trained common-part claims can fail exactly.** Take two identical nonconstant heads with output \(a(1+f_1-f_2)\), under linear loss. Then \(\partial_a L=1\), so the downstream parameter moves under SGD. At every \(a\ne0\), the two per-copy cotangents are equal and opposite for both shared K and shared V. Replacing the minus by a plus gives exact coherence on the same head geometry. Thus even evidence that a downstream parameter **actually moved** cannot supply the missing share.
+
+**Proved — engine rules for ranks 33/34.** Keep `provenance.copy_sums` as the eligibility analysis. For each eligible site read head-to-KV-group mapping, mask, scale, probabilities, query, values, the actual loss cotangent, and the trained readout state. For head \(h\), with incoming \(g_{hq}\), output \(o_{hq}\), and score multiplier \(\tau\), the copy VJPs at key position \(k\) are
+\[
+ h^V_{hk}=\sum_q p_{hqk}g_{hq},\qquad
+ h^K_{hk}=\tau\sum_q p_{hqk}
+       \langle g_{hq},v_k-o_{hq}\rangle\, q_{hq}.
+\]
+Pull them through any further normalization or layout VJP required by the claimed storage site. Report the two Grams and their summed energies separately. For a finite snapshot with a declared lower share \(\gamma\), the failure condition is \(\|\sum h\|^2<\gamma K\sum\|h\|^2\). A zero sum with positive denominator refutes every positive \(\gamma\) there. To report a *law’s* common share, evaluate (7) under its certified law, or use conditionally independent replicated heads with the shared environment held fixed and report sampling uncertainty. A single snapshot cannot determine that law. Refuse missing VJPs, inaccessible fused internals without an equivalent replay, zero denominator, or unavailable trained state. If only the Cauchy upper bound is justified, use `Decided(BOUNDED)` and report an upper gradient order. [Copy classification](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/provenance.py:1911>) · [Copy branch](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/expand.py:88>) · [Per-site assumption and ablation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:6849>) · [Onset consumer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/onset.py:742>)
+
+**Proved — rank 56.** For centered copy noises \(\xi_i\in L^2\), it suffices that, for every distinct \(i,j\), a measure-preserving transformation negates \(\langle\xi_i,\xi_j\rangle\). Changing variables makes its expectation equal to its negative. A private slice flip which negates one complete cotangent and fixes the other is one certificate. A single shared sign that negates both is ineffective. For a particular sum, even pairwise uncorrelatedness is stronger than necessary: the exact condition for variance addition is that the **weighted sum of off-diagonal cross moments** vanish. For square-root *order*, upper and lower constant bounds on the resulting quadratic form suffice.
+
+**Proved — rank 56 engine decision and control.** Extend the init slice-flip provenance through the **whole backward path including the loss**, and require a certificate for the affected axis and stored VJP. Alternatively use independent centered private innovations given a common environment, checking that no conditional mean remains in the noise. At the CLT branch of `expand.py:91,190` and its broadcast analogues, emit a derived decision for proved flips or an exact moment claim for a known Gram. Otherwise keep the premise. Centered copies \(Z+\epsilon_i\), with independent centered private signs and a shared centered sign \(Z\), are individually separated and have positive cross covariance. A finite failure to reject covariance zero cannot certify exact uncorrelatedness. [Existing slice-flip facts](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/measurable.py:10>) · [Assumption and readers](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:716>)
+
+## 6. Coefficient gradients without an independence approximation
+
+**Proved — rank 57.** Let \(d=s\,g^\top v\), let \(F\) contain the cotangent \(g\) and multiplier \(s\), and assume the displayed products are integrable. With \(\mu=E_Fv\) and \(V=\operatorname{Cov}_F(v)\),
+\[
+ E_F d^2=s^2\big[(g^\top\mu)^2+g^\top Vg\big]. \tag{8}
+\]
+Center \(v\), expand, and condition. Only covariance **in the tested direction** is needed. A certified private isotropic centered innovation gives the shipped noise term \(\sigma^2\|g\|^2\). The mean term has its Cauchy upper bound. Claiming its aligned order in training needs a lower bound on its actual directional overlap whenever that term determines the order. An exact null direction should instead emit zero.
+
+**Proved — dependent Gaussian subcase with a closed form.** If \(g,v\) are centered jointly Gaussian, write \(G=E[gg^\top]\), \(V=E[vv^\top]\), \(K=E[gv^\top]\), with deterministic \(s\). Wick’s three pairings give
+\[
+ E d^2=s^2\left[(\operatorname{tr}K)^2+
+                   \operatorname{tr}(GV)+\operatorname{tr}(K^2)\right]. \tag{9}
+\]
+The last term really is \(\operatorname{tr}(K^2)\), which can be negative. For standard Gaussian \(v\) in even dimension \(n\), \(g=v\) gives \(n(n+2)\) at \(s=1\). Taking \(g=Jv\) for orthogonal skew \(J\) gives zero. Both operands have the same marginal Gaussian laws in the two examples. The latter is an actual coefficient VJP, for example with \(y=cv\) and loss \(\langle Jv,y\rangle\) using \(v\) as a side input. Independent \(g,v\) instead give \(n\).
+
+**Proved — engine rule.** For an affine Gaussian init subgraph, propagate the joint linear coefficients of the underlying independent sources, form \(G,V,K\), and emit (9). For a certified conditional-law split use (8), including conditional means. For nonlinear primitives use a closed form or certified quadrature over the declared joint law when available. Refuse missing joint dependence, unknown post-training history, or an unproved lower directional overlap. An upper-only row may retain its Cauchy bound explicitly. Apply the decision at the individual VJP readers, including attention probabilities, depth-read coefficients, stream mixing, hyper-residual entries, and route scores. Their normalization or routing Jacobians still apply. [Claim and upper-bound semantics](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/streammix.py:68>) · [Attention](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/attend.py:154>) · [Mix](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/mix.py:246>) · [Route](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:354>)
+
+## Executed controls
+
+**Numerical.** I ran tiny NumPy formula checks, exact enumeration or Gaussian quadrature where indicated, and a five-second CPU Torch probe on a scalar module and two scalar attention heads. The scalar-module probe used the repository’s `GradientPass.contribution` and `coherence_p_value`. The attention probe used autograd on fixed supplied states. No repository test, derivation, training step, build, or Lean command was run. No file was edited.
+
+| Check | Positive or nominal reading | Negative control |
+|---|---:|---:|
+| Batch theorem, exact enumeration at \(B=8\) | Upper-obstruction ratio \(9\) | Lower-obstruction ratio \(0.4444444444\). Gaussian quadrature on the ordered scalar storage example also gave \(0.4444444444\) |
+| Combined Gaussian storage operator, \(d=4,D=3\) | \(\operatorname{tr}\Sigma=18.75,\ \|\Sigma\|_{\rm op}=6.25\) | Equal and opposite use operators gave \(0,0\) |
+| Backward action, \(8\times8\) all-ones update | Matched gain \(8\) | Alternating left cotangent gave gain \(0\). Even the matched sign example’s capture fell from \(0.391889\) at \(m=8\) to \(0.126922\) at \(m=64\) |
+| Eight examples, two scalar parameter uses each | Repeated units gave stored gradient \(16\), shipped upper-tail \(p=0.00344983\) | Opposite units gave stored gradient \(0\), shipped upper-tail \(p=1\), proposed lower-tail \(p=0.00344983\). The exact extreme-tail probability is \(1/256\) |
+| Two attention heads, \(a=2\) | Plus readout gave \(dK=(-2,2)\), \(dV=(2,2)\), \(\partial_aL=3\) | Minus readout gave \(dK=dV=(0,0)\), \(\partial_aL=1\) |
+| Copy and coefficient moments | Independent sign copies gave summed energy \(2\). Two-dimensional Gaussian \(g=v\) gave coefficient energy \(8\) | Equal and opposite sign copies gave summed energies \(4\) and \(0\), respectively. Gaussian \(g=Jv\) gave coefficient energy \(0\) |
+
+## Lean statements worth adding
+
+**Proved — formalization scope.** The following are mathematical proofs and proposed declaration boundaries. The new statements have not been compiled or credited in Lean.
+
+| Proposed declaration | Proof and existing declarations to reuse |
+|---|---|
+| `weighted_iid_stored_energy` and `batch_band_iff` | Work first on a product probability measure for each fixed environment. Apply `SumsBasic.integral_sq_sum`’s finite expansion coordinatewise, factor off-diagonal product integrals, and collect weights with `Finset.sum_comm` and `ring`. Integrate the resulting kernel identity over environments if needed. For the iff, evaluate at one and take the limit along constant batches. The existing declarations are `integral_sq_sum` and `weighted_mean_plus_noise_uncorr` in `Proofs/SumsBasic.lean:19,79`. |
+| `stored_cut_affine_energy` and `linear_parent_stored_innovation` | Establish the executed storage identity first by `Ops.linearT_apply`, finite-sum interchange and `linear_adjoint` in `Proofs/Linear.lean:221`. Reuse `Ordered`, `ansR_law`, `gvar_bwd_eq_exec`, and `ansS_col_bwd` in `Proofs/TransposeBounds/Chronology.lean:74,248,335,396`. Use `linearT_topBlk` for the rectangular normalization and `col_law`, `proj_sq_law` in `Proofs/TransposeBounds/ProjLaw.lean:52ff` for a fixed conditional fiber. Diagonalize \(H^\top H\), apply Gaussian fourth moments and Chebyshev to get (4)–(5). The additional bridge must verify that the executed storage maps and **combined** coefficients are measurable at the cut. `transpose_event_program_identity_holds` does not supply that bridge. |
+| `grown_transpose_gram` and `flat_transpose_capture` | Expand the finite sum of outer products, then its squared norm, or use an orthonormal singular basis and Parseval. Specialize to the matched and flat cases. Reuse `linear_backward_aligned_identity_holds` in `Proofs/Linear.lean:291` and `sign_update_coherence_identity_holds`, `flat_update_action_identity_holds`, `newton_schulz_spectral_identity_holds` in `Proofs/Updates.lean:120,220,289`. Feed the resulting left-capture fact into the backward rule. |
+| `copy_sum_weighted_gram`, `copy_noise_of_slice_flip`, and `trained_head_common_one_step` | Use `integral_sq_sum`, `equicorrelated_sum_identity_holds` in `Proofs/Sums.lean:65`, and `broadcast_backward_sum_identity_holds` in `Proofs/Elementwise.lean:1113`. `integral_crossN_flip` in `Proofs/DepthRay/Flip.lean:83` gives the exact vanishing cross term. For attention use the executed `headDK`, `headDV`, `dkIn`, `dvIn` in `Proofs/Blocks/Backward.lean:28,32,124,132`. The resulting upper inequality can discharge `hid` of `backward_expand_sound` in **`Proofs/RuleCheck/Backward2.lean:129`**. An attained coherent order additionally needs the lower Gram bound. |
+| `coefficient_conditional_cov` and `coefficient_joint_gaussian` | Start with `weighted_sum_vjp_identity_holds` and `coefficient_gradient_identity_holds` in `Proofs/StreamMix.lean:108,91`. Prove (8) on a conditional fiber by bilinearity. For (9), expand the jointly Gaussian linear representation in independent standard seeds and use `isserlis_four` in `Proofs/StepConstants/Wishart.lean:86`, then contract the three index pairings. `attend_backward_probs_identity_holds` in `Proofs/Attention.lean:236` is the attention specialization. |
+
+**Proved.** The distinction governing all eight names is visible at the stored parameter: one must combine uses that share a source or storage coordinate before taking energy. Where the combined operator, Gram, or directional covariance is certified, it gives the engine an exact quantity or a justified band. Where only individual norms, copy count, or forward overlap are known, the counterexamples above realize incompatible stored gradients with those same facts.

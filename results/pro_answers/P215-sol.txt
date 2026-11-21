@@ -1,0 +1,154 @@
+Codex (GPT-6). The exact runtime model ID is unavailable in this session.
+
+## 1. What vanishes in V4.1
+
+**Proved — the warning is correct for the dense input to √softplus.** At the rendered V4.1 Muon rate, the all-expert preactivation RMS vanishes on the joint experts × width ray, both at init and after one step under the input and initialization hypotheses below. The raw affinity RMS tends to \(\sqrt{\log 2}\). Top-\(k\) can still distinguish experts at init, and a first step can produce order-one changes on the selected rows. Thus the warning establishes a bulk activation-scale failure. The stronger claim that routing loses feature learning has a counterexample.
+
+**Proved — the graph identifies the quantity.** Write \(n\) for width, \(E\) for the expert-axis size, \(G\) for granularity, \(m=EG\) for the physical number of experts, and \(k=2G\) for the replica’s selected count. For each encoder or decoder MoE, the path is
+\[
+x=\operatorname{RMSNorm}(\operatorname{mix}(\cdots)),\qquad
+z=W x,\qquad s=f(z),\qquad f=\sqrt{\operatorname{softplus}}.
+\]
+The projection is bias-free. The zero-initialized `balance` buffer enters the detached ranking \(s+\text{balance}\), and the weights use the gathered **unbiased** \(s\), divided by their selected sum and multiplied by the route scale. Neither operation can supply a missing term to \(z\). These statements apply to both execution paths. [MoE projection and score path](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:99>) · [Upstream normalization](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:259>) · [Executed route](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:177>)
+
+**Proved — all-ray init and first-step bounds.** Use \(R(v)^2=\mathbb E[\|v\|_2^2/\dim v]\), with the expectation over the declared init and token law. Let \(n,E,G,L\) grow as \(\Theta(t^{w},t^{e},t^{g},t^{\ell})\) on a realizable ray. The replica requires \(G\mid n/2\), so \(g\le w\). Assume the init rows have orthogonal centered entries of common variance \(\sigma^2\), independent of \(x_0\), and \(R(x_0)=\Theta(1)\). For the simultaneous first-step bound, assume Gaussian init and a uniform pointwise bound on \(\|x_1\|_2/\sqrt n\). An RMSNorm with uniformly bounded gain provides the latter bound. The init lower bound requires its input to stay above the epsilon-dominated regime on enough of the input law. Then
+\[
+R(z_0)^2=n\sigma^2 R(x_0)^2,\qquad
+R(z_0)=\Theta(t^{-w/2})\quad\text{at }\sigma\asymp n^{-1}.
+\]
+The identity follows by expanding each row’s square, eliminating off-diagonal terms by independence and orthogonality, and averaging over the \(m\) rows.
+
+Both V4.1 Muon rows have multiplier \(1\), init std \(n^{-1}\), and lr \(n^{-1}\). The \(L^{-1}G^{-1}\) column is **epsilon**. The transform is `UnitRMS` by shape with \(\gamma=0.18\), so write
+\[
+W_1=dW_0-\eta\gamma\sqrt{\max(n,m)}\,Q,\qquad \|Q\|_{\rm op}\le C_T.
+\]
+Here \(d=1-\eta\lambda\) for decoupled decay, or \(1\) with decay off. Take \(|d|=O(1)\). The cap is \(C_T=1\) for exact polar and \(121/100\) for the real-arithmetic executed Newton–Schulz polynomial with nonnegative damping. For **any** set \(S\) of \(j\) rows, even one chosen after seeing the step,
+\[
+\frac{\|(\Delta W_{\rm opt}x)_S\|_2}{\sqrt j}
+\le
+\eta\gamma C_T\sqrt{\max(n,m)}\sqrt{\frac n j}\,
+\frac{\|x\|_2}{\sqrt n}.
+\tag{1}
+\]
+The same bound holds after orthogonal centering on \(S\). It follows by restricting coordinates, using the operator norm, and dividing by \(\sqrt j\). This is the P212 cap with the executed shape factor included. [Rendered encoder row](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:122>) · [Rendered decoder row](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:162>) · [Shape factor](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:179>) · [P212 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P212.md:175>)
+
+For the simultaneous step, the Gaussian operator bound gives \(\mathbb E\|W_0\|_{\rm op}^2\lesssim \sigma^2(n+m)\), so it also controls \(W_0x_1\) when \(x_1\) depends on \(W_0\). One way to integrate the repository’s Gaussian spectral event is to bound its complement by Cauchy–Schwarz using \(\mathbb E\|W_0/\sigma\|_F^4=nm(nm+2)\) and the exponentially small failure probability. Applying (1) with \(j=m\) and the triangle inequality yields
+\[
+\boxed{\quad R(z_1)=O\!\left(\max(n^{-1/2},m^{-1/2})\right)
+       =O\!\left(t^{-\min(w,e+g)/2}\right).\quad}
+\tag{2}
+\]
+Thus every realizable ray with \(w>0\) and \(e+g>0\) has a vanishing dense read after the step. Pure expert and pure depth rays with fixed width have a constant-order **init** term. Pure width with fixed \(m\) has a vanishing init and an order-one step **cap**. A zero signed cotangent gives a zero step, and P212 gives nonzero signed-mark examples with arbitrarily small action. There is no general positive lower bound from the rendering. In particular, the displayed maximum is a sound upper bound here without a flat-spectrum attainment hypothesis. [Propagation claim and spectral event](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/trained_rules.py:136>) · [Warning](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:176>) · [Joint-ray finding](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings.md:220>)
+
+**Proved — a two-sided diagonal result is available for a frozen upstream input.** Suppose \(x_1=x_0\), there are \(P\) training positions, the router has zero optimizer state, and its gradient comes only through this detached top-\(k\) route. The gradient has at most \(Pk\) active rows. Newton–Schulz preserves its zero rows, since the update is a matrix polynomial times the gradient. The same property holds for a rank-cut polar factor. If \(p=\min(1,Pk/m)\), conditional Gaussianity and Cauchy–Schwarz bound the expected init energy removed by *any* such row set by \(\sqrt{3p}\) times the total expected init energy. Indeed the expected average fourth moment is \(3(n\sigma^2\|x_0\|^2/n)^2\) conditional on \(x_0\). On the untouched rows the post-step logits are \(d z_0\). Hence if \(p=o(1)\) and \(d\) is bounded away from zero, \(R(z_1)\gtrsim n^{-1/2}\). On \(m\asymp n\to\infty\) with \(P,G\) fixed, this and (2) give \(R(z_1)=\Theta(n^{-1/2})\). A simultaneous upstream step needs its own lower-bound premise.
+
+**Proved — AdamW has the same init failure on growing width.** Its rendered init and lr also read \(n^{-1}\). At a zero-state bias-corrected first step with nonnegative epsilon, each entry of the non-decay update is bounded by \(\eta\). Under the same \(P\)-position support hypothesis, \(\|x_1\|/\sqrt n=O(1)\) gives
+\[
+R(\Delta W_{\rm opt}x_1)\lesssim
+n\eta\sqrt{\min(1,Pk/m)}.
+\]
+In the rendering’s fixed-position setting, this also vanishes on the diagonal. On other rays it is an upper bound, and without the support premise the bound is \(O(n\eta)\). The AdamW rendering’s train-scale reading supplies no proof of a dense first-step lower bound. [AdamW router rows](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:211>)
+
+## 2. What the activation and selection actually do
+
+**Proved — local affine behavior, with a limit to what RMS proves.** With \(h=\log 2\), the executed branch near zero has
+\[
+f(0)=\sqrt h,\qquad f'(0)=\frac1{4\sqrt h},\qquad
+f''(0)=\frac{2h-1}{16h^{3/2}}>0.
+\]
+It is affine to first order, with a genuine quadratic term. For the exact executed real map, \(B(z)=f(z)-f(0)-f'(0)z\) obeys \(|B(z)|\le C z^2\) and \(|B(z)|\le C'|z|\). On a neighborhood of zero use Taylor, and away from that neighborhood use the softplus growth bound. This proof includes the branch jump at 20. If \(r^2=\mathbb E z^2\to0\) for a uniformly sampled row, then \(\mathbb E|B(z)|=O(r^2)\), \(B(z)/r\to0\) in probability, and \(R(f(z)-f(0))=O(r)\). Relative **RMS** linearization also holds when \(\mathbb E z^4=O(r^4)\), as at Gaussian init with bounded token RMS and a second-moment floor. It can fail for sparse order-one post-step entries. Putting \(z=a\ne0\) on one row and zero on all other rows gives \(R(B)/R(z)=|B(a)/a|\), positive for small fixed \(a\). [Activation registry](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/activations.py:490>) · [Executed forward and threshold claims](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:698>)
+
+**Proved — ranking, normalization, and feature change have distinct scales.** At init on any growing-width polynomial ray, a conditional Gaussian union bound with bounded token RMS gives \(\max_i|z_i|=O_{\mathbb P}(n^{-1/2}\sqrt{\log(2m)})\). With equal balance entries, the ranking is that of the logits in the event that they all lie in the increasing branch near zero. Positive rescaling preserves that ranking, however small the scores’ differences become. If \(a=f(0)\) and \(\max_i|z_i|\le u\to0\), Taylor and division give, uniformly within the selected set,
+\[
+k\,w_i=1+\frac{f'(0)}a(z_i-\bar z_S)+O(u^2).
+\]
+The cutoff gap controls stability of **selection**. A perturbation of the ranking field whose oscillation is smaller than the cutoff gap preserves the set. On a held set, writing \(s_S\) for its old scores, \(w=s_S/(\mathbf1^\top s_S)\), and \(S'=\mathbf1^\top s'_S>0\), the exact weight change is
+\[
+w'-w=\frac{(I-w\mathbf1^\top)(s'_S-s_S)}{S'}.
+\tag{3}
+\]
+The common multiplicative direction of the selected scores lies in the kernel. Off the threshold the corresponding logit direction is \(f(z_i)/f'(z_i)\). Both effects sit downstream of the activation read. [Ranking read and bias path](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:586>) · [Margin premise](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1406>) · [Finite route weight change](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:216>)
+
+**Proved — counterexample to loss of routing feature learning.** Freeze a unit-RMS token, set \(k=2\), \(m\asymp n\le n\) with a fixed ratio, use the old Gaussian init, and use one zero-state step with no decay. Give the selected scalar expert values \(-1,+1\), and the highest unselected expert value \(0\). This configuration also has fixed positive probability under independent expert values drawn uniformly from \(\{-1,0,+1\}\). Differentiate the normalized route with a positive scalar loss cotangent. The logit cotangent \(\delta\) is supported on the two chosen rows, tends there to a nonzero vector proportional to \((-1,+1)\), and produces the rank-one gradient \(\delta x^\top\). With fixed nonnegative epsilon its normalized singular value tends to \(1\). Shape-scaled NS5 with \(\eta=1/n\) therefore raises one selected logit by a fixed \(a_*>0\) and lowers the other by \(a_*\) in the limit. All untouched logits tend uniformly to zero. Reselection keeps the raised row and takes the highest untouched row. The route output changes from a quantity tending to zero to \(-c_{\rm route}f(a_*)/[f(a_*)+f(0)]\). This is an order-one feature change with dense post-step RMS tending to zero. The strongest general replacement is bulk affine behavior in the senses above, together with a separate selected-action and margin analysis.
+
+## 3. The init and rate rule
+
+**Proved — the unique effective init order for the dense activation scale.** Suppose the graph certifies a fresh bias-free projection, an input RMS \(\nu\) of known order, and a score primitive with a declared input regime of scale \(\tau>0\). If \(a\) is the projection’s forward multiplier and \(\sigma\) its stored init std, the init identity gives the necessary and sufficient condition
+\[
+\boxed{\quad a\sigma\asymp\frac{\tau}{\sqrt n\,\nu}.\quad}
+\tag{4}
+\]
+A smaller effective init misses that regime. A larger one fails the init stability bound at that reader. For V4.1 this is \(n^{-1/2}\) in the default multiplier-one gauge. The rule fixes an exponent. If the declared law gives \(\nu^2\) and the chosen convention is RMS exactly \(\tau\), the closed-form factor is \(\tau/(\sqrt n\,\nu)\). Preserving the old base std instead multiplies the old transfer factor by \(\sqrt{n/n_0}\). The chosen base amplitude affects the size of the curvature signal.
+
+**Proved — a curvature certificate needs the input law.** For \(Z=uU\), \(U\sim N(0,1)\), and \(u\) in a compact interval of \((0,\infty)\), the mean-square distance of \(f(Z)\) from the affine functions of \(Z\) is bounded below by a positive constant. Gaussian support and positive curvature near zero give strict positivity at each \(u\). Projection onto \(1,U\) expresses the squared distance as
+\[
+\mathbb E f(uU)^2-(\mathbb E f(uU))^2-(\mathbb E[U f(uU)])^2.
+\]
+This is continuous in \(u\) by dominated convergence, since the possible discontinuity at 20 has Gaussian probability zero and the growth bound is uniform on the compact interval. The moments are quadratures over the declared law. Unit RMS alone cannot give this certificate. A law supported on two points admits an affine interpolant on its whole support.
+
+**Proved — the obstruction to a universal init-only patch.** In `PROPAGATION_SPLIT`, let \(\Delta x=b+\xi\), where \(b\) is the part allowed to depend on \(W_0\) and \(\xi\) is independent of it. At the effective init (4) with \(\tau,\nu\asymp1\), the engine’s two propagated bounds have sizes
+\[
+R(W_0\xi)\lesssim R(\xi),\qquad
+R(W_0b)\lesssim \bigl(1+\sqrt{n/m}\bigr)R(b).
+\tag{5}
+\]
+For the second expected bound use the repo’s spectral event with its stated moment conditions, or certify a uniform spectral/action bound and account for the complement. A sufficient stability condition is \(R(\xi)=O(1)\) and \(R(b)=O(\min(1,\sqrt{m/n}))\). For \(m\ll n\), the restriction on \(b\) is sharp as a worst-case order. For example, an input \(x_1=\sqrt n\,W_0^\top e_1/\|W_0^\top e_1\|\) has unit RMS, and its first output entry is \(\sqrt n\,\|W_0^\top e_1\|\). At the corrected init this yields dense RMS of order at least \(\sqrt{n/m}\) with high probability, even when the router’s own step is zero. Conversely, choosing \(x_1\) of unit RMS in \(\ker W_0\) when \(m<n\) shows that a bounded input RMS and an attained init lower bound alone cannot certify a post-step lower bound. These are counterexamples to inference from scale and graph shape alone. The first uses the same canonical transpose reuse as the existing propagation tightness theorem. [Linear change terms](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/linear.py:93>) · [Propagation gain](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:425>) · [Built-share premises](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/provenance.py:1570>)
+
+**Proved — sufficient post-step and maximality certificates.** With corrected init, separate an attained order-one term \(A\) from the other terms \(B\) in the actual post-step logits. Certify an upper bound on both and either \(R(B)\le(1-\epsilon)R(A)\) or
+\[
+\mathbb E\langle A,B\rangle/m\ \ge-\rho R(A)R(B),\qquad \rho<1 .
+\]
+The reverse triangle inequality in the first case and \(2R(A)R(B)\le R(A)^2+R(B)^2\) in the second give a positive lower bound. On the diagonal with frozen \(x\), nonvanishing decay retention, and the old Muon rate, (1) gives strict dominance of the corrected init. For a simultaneous step, a certificate can instead use a positive lower bound on the retained read \(W_0x_1\). This is a lower-bound obligation of the kind isolated in P150.
+
+For `ROUTER_MAXIMALITY`, the immediate projection’s **own non-decay** change is a different quantity. In the frozen-input step define \(A_d=R(Qx)\) over all \(m\) rows. Its exact RMS is \(\eta\gamma\sqrt{\max(n,m)}A_d\). A declared two-sided action law gives the maximal-order rate by taking the reciprocal of \(\gamma\sqrt{\max(n,m)}A_d\), times the chosen target scale. In the absence of that law, the worst-case **dense stability** rate and the worst-case **selected stability** rate are, up to constants for unit-RMS input,
+\[
+\eta^{\rm cap}_d\asymp
+  \frac{\sqrt{m/n}}{\gamma C_T\sqrt{\max(n,m)}},
+\qquad
+\eta^{\rm cap}_S\asymp
+  \frac{\sqrt{k/n}}{\gamma C_T\sqrt{\max(n,m)}}.
+\tag{6}
+\]
+The dimension factors follow from (1). A rank-one partial isometry aligned with \(x\) attains the first bound and, when supported on \(S\), the second. A signed two-row contrast with \(k=2\) gives the same conclusion within the normalized route example. On V4.1’s fixed-\(G\) diagonal, these are \(n^{-1/2}\) and \(n^{-1}\), respectively. The rendered \(n^{-1}\) cannot make the dense optimizer action order one there. The dense cap rate can overdrive a selected action by \(\sqrt{m/k}\) on a sparse step. Thus satisfying both goals requires evidence that the action spreads appropriately, or a convention that explicitly targets selected contrasts and uses (3). `ROUTER_MAXIMALITY` itself is a convention about an attained own change. A cap never supplies its lower bound. P169/P212’s missing joint signed-mark law and the routed-output refusal remain relevant under either init. [Router maximality](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1417>) · [P212 forced refusal](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P212.md:122>)
+
+**Proved — compatibility with spread routing is conditional.** A common compact logit range for selected rows implies \(0<a\le f(z_i)\le b<\infty\), and each normalized weight lies in \([a/(kb),b/(ka)]\). Dense \(O(1)\) RMS is insufficient. With \(k=2\), take one logit \(\sqrt m\) and the rest zero. The RMS is one and the largest weight tends to one. There is a useful positive result at corrected Gaussian init with equal balance and growing \(E\) on a fixed power ray. Conditional on token RMS bounded above and below, the selected cutoff and maximum are both of order \(\sqrt{\log t}\) with high probability. For the lower bound choose a Gaussian threshold \(c\sqrt{\log t}\) with \(c^2/2<e\). The Gaussian tail exceeds \(k/m\) by a diverging factor, so binomial variance bounds the probability of fewer than \(k\) hits by \(o(1)\). A union bound gives the maximum’s upper bound. Since \(f(v)\asymp\sqrt{1+v}\) for \(v\ge0\), the selected scores are comparable with high probability on that ray. Their logits still leave every fixed compact range. When \(E\) is fixed and \(G\) grows, the selected fraction is fixed, the cutoff stays bounded and the maximum diverges, so even uniform selected comparability fails under Gaussian init. Keep the existing spread premise where its hypotheses have not been certified. [Spread routing](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:63>) · [Normalizer theorem](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:114>)
+
+## 4. What the engine should report
+
+**Proved — local rule and coefficient predictions, conditional on the stated certificates.**
+
+1. **Read the preactivation’s regime and its projection.** Start from the route’s score edge and the primitive’s declared regime, as emitted by `act.py:131`. Read the effective multiplier, fan-in, init independence, input RMS order, and any actual preactivation bias. Keep the ranking edge and selected normalizer as their own graph reads. An identity score has no nonlinear activation floor. For this bias-free projection, an explicit requirement to use the nonlinear regime **at init** is the equality \(\sigma_{\rm exp}+a_{\rm exp}+\tfrac12 n_{\rm exp}+\nu_{\rm exp}=\tau_{\rm exp}\). The current default trained test is instead a disjunction of init and attained change terms. Report the init result and the trained upper and lower results, each with its ray and premises. [Act regime](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/act.py:131>) · [Existing lower rows](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:1580>) · [Vanishing-ray check](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/desiderata.py:113>)
+
+2. **Check feasibility with the propagation and downstream rows.** Add the init equality to the applicable ray’s full stability system. Use (5) or a sharper action certificate for each relevant use. Return the binding row and its premises when it conflicts with the init equality at the retained upstream orders. A whole-graph conflict requires infeasibility of the full system, including its other branches. An unsettled propagation share or a missing lower bound yields an undetermined result. This is the P166 distinction between a binding nominal row and a certificate across admissible premise choices. The witness machinery in `nondegeneracy.py:1–23` can explain the result. The warning itself comes from `desiderata.py:146`. The repository already records that a crossed-fan joint solution can settle on the small MoE graph while failing to settle in the frontier replicas. [Case-split enforcement](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:4767>) · [P166 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P166.md:12>) · [Crossed-fan finding](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings.md:220>)
+
+3. **Render the certified fields.** With propagation and the other consumer bounds certified, the local multiplier-one change for both V4.1 routers and either optimizer is \((a,\sigma)=(1,n^{-1/2})\), from \((1,n^{-1})\). For a check retaining the rendered effective step, the lr stays \(n^{-1}\). Equivalently, keeping stored std \(n^{-1}\) in a different gauge gives multiplier \(n^{1/2}\) and stored lr \(n^{-3/2}\) for the same effective step with the degree-zero transform and matched damping. The stored gradient and epsilon must be converted through the transform. A new maximal lr requires the action certificate above. The full V4.1 graph has neither that certificate nor a demonstrated all-ray propagation certificate for the larger init, so there is no unconditional replacement row. In particular, retain `Route.issues`’s unsplit refusal. [Gauge rendering](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/parameterization.py:219>) · [Optimizer gauge and epsilon](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:3178>) · [Route refusal](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:516>)
+
+**Proved — golden predictions at the local-rule level.** The normalized `moe` golden uses sigmoid and the unnormalized `moe_unnormalized` golden uses √softplus. Both have the same fresh router projection and the same init target \(n^{-1/2}\) when (4) is imposed. Their default rows have \(n^{-1}\). The normalized golden’s `init_grads` variant already has \(n^{-1/2}\) with the independent-propagation declaration, including its Muon row. Under a certified unchanged effective-step contract the local multiplier stays \(1\), and the SGD or Adam rates in the respective rows inherit their existing order. Plain Muon’s shown \(\sqrt{m/n}\) rate has the dense cap’s exponent for its unscaled transform. That agreement supplies no selected-action certificate. HyperP’s manifold and routed update still need their own feasibility and attainment checks. No coefficient delta follows merely from the presence of a nonlinear activation in a golden. [Golden graph constructors](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/derivation_grid.py:36>) · [Default √softplus Muon row](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/moe_unnormalized.txt:494>) · [Sigmoid init-grads Muon row](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/moe.txt:1388>)
+
+**Numerical — executed coordinate check of the rank-one formulas.** I ran a small NumPy calculation on \(m=n/16,\ k=2,\ G=L=1\), preserving the rendering’s \(m_0/n_0\). Each size used 256 independent Gaussian logit rows with \(x=\mathbf1\), the exact conditional init law, and the normalized-route cotangent of the selected values \((-1,+1)\). I applied the rank-one reduction of the shipped Nesterov/NS5 polynomial with zero state, \(\gamma=0.18,\ \eta=1/n,\ \epsilon=10^{-7}\), and zero decay. The unit-RMS init arm uses \(\sigma=n^{-1/2}\) with unit base amplitude. The identity negative control uses the old std and the same rate, with an unnormalized linear-score route and selected cotangent \((-1,+1)\).
+
+| \(n\) | Old \(R(z_0)\) | Old \(R(z_1)\) | Corrected \(R(z_0)\) | Corrected \(R(z_1)\) | Identity \(R(z_1)\) |
+|---:|---:|---:|---:|---:|---:|
+| 64 | 0.121574 | 0.121497 | 0.972591 | 0.961525 | 0.121141 |
+| 256 | 0.062646 | 0.067612 | 1.002337 | 1.001419 | 0.067551 |
+| 1,024 | 0.031267 | 0.034542 | 1.000542 | 1.000489 | 0.034535 |
+| 4,096 | 0.015538 | 0.017301 | 0.994408 | 0.994411 | 0.017300 |
+| 16,384 | 0.007812 | 0.008717 | 0.999950 | 0.999954 | 0.008717 |
+
+**Numerical — interpretation under that fixture.** The selected logit change RMS was \(0.088642\) in all arms to the displayed precision. In the old arm, dense post-step affinity RMS reached \(0.832566\), close to \(\sqrt{\log 2}\), while the RMS defect from the init tangent reached \(0.000009\). In the corrected arm the tangent defect reached \(0.038524\). Independent 80-node Gaussian quadrature gave \(0.038694\) for the unit-Gaussian tangent defect and \(0.028236\) for its distance from the best affine function. The identity defect was exactly zero despite its vanishing logits. These are formula checks with frozen upstream input, not measurements of a V4.1 training step. [Executed NS polynomial](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/newton_schulz.py:75>)
+
+## 5. Lean statement and proof route
+
+**Proved — proposed theorem statements and proof obligations.** For a nonnegative ray \(r\), take `SizeTheta A r n fi`, positive fan-out, and the row hypotheses of `Rules.EQ_linear_init`. Let \(q_x,q_z\) be the expected mean squares, with `Upper` and `Lower` for \(q_x\) at exponent \(\xi\) and for \((a\sigma)^2\) at exponent \(\pi\). The statement that certifies the activation’s init read is
+\[
+\begin{aligned}
+&\operatorname{Upper}(q_z,\tauExp)\land
+ \operatorname{Lower}(q_z,\tauExp)\\
+&\hspace{2em}\Longleftrightarrow\
+ \operatorname{val}(r,\pi)+\tfrac12\operatorname{val}(r,fi)
+              +\operatorname{val}(r,\xi)=\operatorname{val}(r,\tauExp).
+\end{aligned}
+\]
+Use `EQ_linear_init` to rewrite \(q_z=(a\sigma)^2\,n\,q_x\), then multiply the positive bounds from `SizeTheta` and `Upper`/`Lower`. `Real.rpow_add` combines their exponents. The two converse cases follow from `tendsto_rpow_atTop` and `tendsto_rpow_neg_atTop`. This also proves the vanishing corollary for the old init. With zero target exponent, use `Exp.one`. `forward_linear_init_lower` provides the existing lower-side rule bridge. The activation’s existing `fwdHyp_act_sqrt_softplus_of_claim` and `sqrtSoftplusOffset` certify the **output** scale, including at a vanishing input. They cannot discharge the input’s lower bound. [Exact projection moment](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/RuleCheck/Link4Claims.lean:22>) · [Integer size hypotheses](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/RuleCheck/Sizes.lean:27>) · [Lower bridge](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/RuleCheck/Lower.lean:24>) · [Activation bridge](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/RuleCheck/Link3.lean:422>)
+
+**Proved — the remaining Lean links are local.** For (1), apply `Rules.Actions.orthogonalise_opBound`, bound a finite restricted sum of squares by the full sum with `Finset.sum_le_sum_of_subset_of_nonneg`, and divide by the positive count. For (5), reuse `propagation_split_bound` and `propagation_split_tight` with their existing spectral-event and canonical-built-part hypotheses. For the post-step conclusion, apply `noncancel_strict_dominance_identity_holds` or `noncancel_correlated_identity_holds` to scalar coordinates on the product of the token law and a uniform finite row. For curvature, rewrite with `Ops.sqrtSoftplus_real` below 20, differentiate using `RoutingProofs.hasDerivAt_sqrt_softplus`, `Real.hasDerivAt_exp`, `Real.hasDerivAt_log`, and `HasDerivAt.sqrt`, and use `Real.log_two_gt_d9` for positivity at zero. Use the interval version of the repository’s `taylor_second_order` argument, then `exec_softplus_le` off the interval for the global residual bound. For (3), clear the positive denominators with `field_simp` and `ring`, and reuse `route_normalizer_identity_holds` for the spread comparison. The new proof obligation is the attained **input** regime and, separately, noncancellation for the actual post-step read. This is where it connects to the Python `Regime` report, whose desideratum metadata is currently Python-only. The statements above give the proof route; their Lean elaboration is unverified. [NS operator bound](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean:193>) · [Propagation tightness](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedRules/SplitTight.lean:29>) · [Noncancellation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Positivity.lean:32>) · [Taylor bound](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Coefficients/SmoothShift.lean:71>) · [Rule metadata](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Rules/Lang.lean:10>)

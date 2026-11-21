@@ -1,0 +1,211 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** There is a common-event \(K/L\) theorem for an executed, trained pre-RMSNorm MLP. It covers changing gates, decoupled decay and retraction. One supported case gives a single event of probability at least \(1-\delta\) for **every depth, block, training time and input**, with an explicit \(K_\delta\). At the usual \(L^{-1/2}\) residual scale, the two matrix operator readings alone are insufficient. The missing quantity can be as specific as one changed gate, sandwiched between two initialization matrices.
+
+**Proved.** There is also an immediate engine change requiring no new distributional theorem. The sign-operator reader currently tests the Frobenius ceiling at \(P_{\rm eff}=n\), even for a use whose rule actually reads \(P_{\rm eff}=1\). Using the actual forward gain removes `grown update operator: sign` from **20 of its 22 golden sections**. The two `deep_modern_tied_pos` sections retain it. The independent assertion `declared P_eff` stays charged. None of the four release-model status totals moves to proved or derived from this change.
+
+## Verdicts
+
+| Name | Verdict and scope |
+|---|---|
+| `grown-map near identity` | **Proved — PROVABLE** for the block, history and event in §1. **CHECKABLE** on a specified module, set of inputs and history with a predetermined budget. **STAYS STATED** for uncovered blocks and for extrapolation from finitely many snapshots. |
+| `grown-map attainment` | **Proved — DERIVABLE** for protected forcing directions with a certified magnitude budget. **CHECKABLE** for actual transported forcings by the exact inequality in §3. **STAYS STATED** for general lower rows. Even identical writes can cancel exactly after near-identity transport. |
+| `depth coherence policy` | **Proved — PROVABLE** for the matching joint-law or history-symmetry theorems in §4, with different conclusions on master and the InitHolder branch. **CHECKABLE** for the prefix consequences on a fully specified finite law. **STAYS STATED** for generic loss-generated histories. |
+| `grown update operator: sign` | **Proved — DERIVABLE** at a bounded effective position count relative to the declared gain. **PROVABLE** under the actual Gaussian sign law and the simultaneous tail and shape conditions in §2. Otherwise **CHECKABLE** per executed matrix. |
+| `grown update operator: independent` | **Proved — PROVABLE** under the Rademacher or normalized Gaussian matrix law and the simultaneous bound in §2. Otherwise **CHECKABLE**. Entrywise independence without a tail condition is insufficient. |
+| `grown update operator: fractional coherence` | **Proved — CHECKABLE** by an exact stable-rank inequality. **DERIVABLE** where the declared gain reaches the Frobenius ceiling. A fractional tested-input exponent alone leaves the general case **STATED**. |
+| `grown update operator: decay` | **Proved — DERIVABLE** when the separate decoupled component is absent or its budget follows from a certified weight-norm envelope. Otherwise **CHECKABLE** by one scalar times one operator norm. |
+| `grown update operator: retraction` | **Proved — PROVABLE** for a feasible spectral-ball iterate with a certified raw displacement. **CHECKABLE** for general executed retractions, including normalized and tangent steps. The transform bound alone leaves the general case **STATED**. |
+| `grown update operator` without suffix | **Proved by source inspection.** This is already a per-use `Decided` label. There is no global unsuffixed premise to retire. [solve.py:3393](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3393>) |
+
+## 1. The executed block and its common event
+
+**Proved — full perturbation.** Use RMS Hilbert norms on the stream of dimension \(n\) and hidden space of dimension \(h\). Thus \(q(M)=\sqrt{n_{\rm in}/n_{\rm out}}\,\sigma_{\max}(M)\). Consider the supported block
+\[
+x\longmapsto x+\kappa W_2\phi(W_1N(x)),\qquad
+N(x)=\operatorname{diag}(\gamma)x/r,\quad
+r^2=\epsilon+\|x\|_{\rm RMS}^2.
+\]
+Assume positive dimensions, \(r>0\) at each evaluation, and differentiability there. Absorb the executed linear-use multipliers and orientation in the \(W_i\). Superscript \(0\) denotes the reference evaluation. Put \(H_i=W_i-W_i^0\), \(g_i=q(W_i^0)\), \(a_i=q(H_i)\), \(P=DN(x)\), \(D=\operatorname{diag}\phi'(W_1N(x))\), and \(B=W_2DW_1P\). The two evaluations may use different stream inputs and norm gains. Write \(p=q(P)\), \(\beta=q(D)\). Then
+\[
+\begin{split}
+q(B-B^0)\ \le\ 
+& p\beta(a_2g_1+g_2a_1+a_2a_1)\\
+&+q\!\left(W_2^0(D-D^0)W_1^0P\right)\\
+&+q\!\left(W_2^0D^0W_1^0(P-P^0)\right)
+=: b.
+\end{split} \tag{1}
+\]
+The last two terms can be evaluated as products, preserving annihilation by the norm or either matrix. For fixed \(\kappa\), the grown transport in `GROWN_DEPTH_CERTIFICATE` is \(A=I+\kappa(B-B^0)\). The actual trained residual Jacobian is \(I+\kappa B\). For a changing residual multiplier the grown perturbation is \(\kappa(B-B^0)+(\kappa-\kappa^0)B^0\). Confusing these operators would charge the initialization channel twice or omit a learned multiplier. [grown_map.py:105](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/grown_map.py:105>)
+
+**Proved — proof and gate budget.** Substitute \(W_i=W_i^0+H_i\), expand the three terms containing \(H_i\) with \(D,P\) fixed, then telescope \(D\) and \(P\). The triangle inequality and submultiplicativity give (1). Direct differentiation gives
+\[
+P=\operatorname{diag}(\gamma)\left(r^{-1}I-\frac{xx^\top}{nr^3}\right),
+\qquad q(P)\le \|\gamma\|_\infty/r
+\]
+for \(\epsilon\ge0\). If \(\phi'\) is \(M\)-Lipschitz, \(q(D-D^0)\le M\|z-z^0\|_\infty\), where **the actual difference** is
+\[
+z-z^0=H_1N(x)+W_1^0\bigl(N(x)-N^0(x^0)\bigr).
+\]
+A first-matrix step budget controls only the first summand. For ReLU an unchanged mask gives zero gate cost. Changed masks can be checked directly, with a specified derivative convention for point checks. The supported executed primitives and the existing two-matrix inequality are at [torch_ops.py:261](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:261>), [test_grown_map.py:83](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_grown_map.py:83>) and [GrownMap/Core.lean:108](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/GrownMap/Core.lean:108>).
+
+**Proved — executed history accounting.** For each optimizer member, let \(W^-\) be its weight before a step, \(d=\eta\,{\rm wd}\) for executed decoupled decay, \(T=-\eta U_{\rm exec}\) for the actual direction after filtering and any manifold normalization or tangent solve, and \(Y=(1-d)W^-+T\). Let \(R=\mathcal P(Y)-Y\) be the retraction correction and \(Q\) any subsequent change made by a post-step hook. Then the exact displacement is
+\[
+W^+-W^-=-dW^-+T+R+Q. \tag{2}
+\]
+A missing gradient skips the ordinary parameter step. Gradient-coupled L2 enters the transform through its gradient, so \(d=0\) in (2) for that operation. Sum (2) from initialization, or read the effective endpoint difference directly. A budget on just the latest step does not bound \(H_i\) for a long history. Stored members, transposed uses, score clipping and any reset of a constraint radius must match the executed path. [torch_optim.py:201](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:201>), [torch_optim.py:234](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:234>), [torch_optim.py:270](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:270>), [score_clip.py:205](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/score_clip.py:205>).
+
+**Proved — common-event theorem.** On one probability space index every requested depth \(L\ge1\), block \(l<L\), training time, member and input. Suppose on a measurable event \(E\) the readings above are valid and a **predetermined deterministic** \(K\) satisfies, throughout that index set,
+\[
+L\bigl(|\kappa|b+|\kappa-\kappa^0|q(B^0)\bigr)\le K. \tag{3}
+\]
+Then simultaneously \(q(A-I)\le K/L\). Consequently the grown forced recurrence \(u_{l+1}=A_lu_l+d_l\) satisfies, for every \(m\le L\),
+\[
+\|u_m\|\le \sqrt2\,e^K
+\sqrt{\|u_0\|^2+L\sum_{l<L}\|d_l\|^2}.
+\]
+Apply (1) pointwise, then `HDepth.forced_response_near_identity` at each \(L\), with \(C_l=L(A_l-I)\). This works with widths changing with \(L\), since the recurrence theorem is applied inside each depth. For the finite propagated change \( (F_t-F_0)(x+s)-(F_t-F_0)(x)\), require (3) along the whole segment at the same interpolated input for the two maps. Integration gives the same Lipschitz budget, also for absolutely continuous piecewise-smooth restrictions with the derivative bound almost everywhere. A Jacobian at one endpoint certifies only that endpoint. [ForcedResponse.lean:218](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/HDepth/ForcedResponse.lean:218>), [residual.py:52](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/residual.py:52>).
+
+**Proved — a producer at \(L^{-1/2}\) with moving gates.** More generally let \(1/2\le\alpha\le1\), \(|\kappa|\le kL^{-\alpha}\), and \(s=L^{\alpha-1}\). At the same input, with fixed norm and residual multiplier, suppose \(p\le p_0,\ \|N(x)\|_{\rm RMS}\le R_0,\ \|D\|\le\beta,\ g_i\le G_i\), and the **cumulative executed** updates satisfy \(a_1\le c_1s/\sqrt h,\ a_2\le c_2s\). Then (3) holds with
+\[
+K=k p_0\left[\beta(c_2G_1+G_2c_1+c_1c_2)+G_1G_2 M R_0c_1\right].
+\]
+Indeed \(\|H_1N(x)\|_\infty\le\sqrt h\,a_1R_0\) and \(s^2\le s\). An unchanged gate, a vanishing \(W_2^0\), or a direct sandwich certificate can remove the \(\sqrt h\) penalty. In particular the two zero-writer grid graphs eliminate the initialization sandwich structurally, but still need bounds on the trained writer, first matrix and pre-norm. [grown_map.py:77](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/grown_map.py:77>), [models.py:568](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/model_zoo/models.py:568>).
+
+**Proved — a nonvacuous all-times producer.** Take two square matrices, gain-free RMSNorm with \(\epsilon>0\), \(|\phi'|\le\beta\), \(\kappa=1/L\), and the engine’s raw `spectral_ball` on both matrices. The radius is each initialization spectral norm. Assume valid first-step radius initialization, no subsequent operation violating the radius, and exact real arithmetic or certified rounding enclosures. If both initialization norms are at most \(G\), all trained weights have norm at most \(G\), for **arbitrary** gradient history, transform and allowed decoupled decay. The SVD clipping rule proves this after every step. Hence \(q(B),q(B^0)\le\beta G^2/\sqrt\epsilon\) for all inputs, giving
+\[
+K=2\beta G^2/\sqrt\epsilon.
+\]
+This controls the full gate and norm changes without requiring small individual corrections. It also bounds the actual trained Jacobian relative to \(I\) with half that \(K\). For \(\kappa=L^{-\alpha}\) the same argument works if the two certified radius products are \(O(L^{\alpha-1})\), with their declared constants. [calculus.py:3417](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:3417>), [torch_optim.py:243](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:243>), [torch_optim.py:265](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:265>).
+
+**Proved — explicit probability for that producer.** Let \(n(L)\ge L\), with each square initialization matrix marginally iid \(N(0,1/n(L))\). For \(0<\delta<1\), assign each of the \(2L\) matrices at depth \(L\) failure probability \(\delta/[2L^2(L+1)]\). The Gaussian net bound in §2, before RMS entry normalization, gives the common choice
+\[
+G_\delta^2=8\left(2\log9+\log(8/\delta)+3/e\right).
+\]
+Indeed \(\log(4L^2(L+1)/\delta)/n(L)\le\log(8/\delta)+3/e\), and the allocated probabilities sum to \(\delta\). Thus the preceding \(K_\delta=2\beta G_\delta^2/\sqrt\epsilon\) works with probability at least \(1-\delta\), simultaneously over the entire family. This event reads only initialization. It survives adaptive training and input selection. At \(\alpha=1/2\) with ordinary initialization radii, a second producer is a square unit-operator-bounded polar transform on the same ball. For a feasible previous weight, clipping has correction \((\sigma_{\max}(Y)-r)_+\le q(Y-W^-)\) in square operator units. Thus \(a_i\le 2\sum_t(|\eta_{it}|+|d_{it}|G_\delta)\). Checking these schedule sums against \(c_1/\sqrt{Lh}\) and \(c_2/\sqrt L\) proves the moving-gate case above with transform, decay and retraction all permitted to execute. [calculus.py:2224](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2224>)
+
+**Proved — obstruction at the ordinary half-depth scale.** Set \(h=n=L,\ x=\mathbf1,\ \epsilon=1,\ \kappa=L^{-1/2}\), \(v=x/\sqrt n\), \(a=(e_1-e_2)/\sqrt2\). Take \(W_1^0=e_1a^\top,\ W_2= W_2^0=I,\ H_1=\sqrt{2/n}\,e_1v^\top\). The first preactivation moves from zero to one. The scaled matrix step is \(O(1/L)\), and the tested RMS output change for `tanh` is \(\tanh(1)/L\). Yet \(Pa=a/\sqrt2,\ H_1a=0\), so
+\[
+q(A-I)\ \ge\ \frac{1-\operatorname{sech}^2(1)}{\sqrt{2L}}.
+\]
+No depth-independent \(K\) works for this family. This is a deterministic counterexample to the inference from operator and tested-action budgets. The repository also has a Gaussian-initialization, executed-SGD gate witness. If the nonsandwich terms already have bound \(B_*/L\), the triangle inequality in reverse shows a \(K/L\) full certificate requires a sandwich bound \((K+B_*)/L\). A failed *sufficient* bound alone does not refute the full operator. [GrownMap/Core.lean:190](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/GrownMap/Core.lean:190>), [test_grown_map.py:124](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_grown_map.py:124>)
+
+## 2. Per-matrix operators
+
+**Proved — exact minimal check.** For a nonzero \(m\times n\) matrix \(U\) of entry RMS \(u\), define \({\rm sr}(U)=\|U\|_F^2/\sigma_{\max}(U)^2\). For any declared tested gain \(g>0\) and predetermined allowance \(C>0\),
+\[
+q(U)=\frac{nu}{\sqrt{{\rm sr}(U)}},\qquad
+q(U)\le Cug
+\ \Longleftrightarrow\
+{\rm sr}(U)\ge\frac{n^2}{C^2g^2}. \tag{4}
+\]
+This follows by substitution. Equivalently, for an absolute budget \(b\), check \(U^\top U\preceq (m/n)b^2I\). Zero satisfies an upper budget directly. An entry-normalized reading verifies the shape of the step only. To certify the engine’s absolute step, also verify its declared entry envelope and applied learning rate, or compare the executed displacement directly to its absolute budget. A single power-iteration direction can refute an upper bound. Acceptance requires a certified upper bound, such as a verified Gram inequality. [grown_map.py:17](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/grown_map.py:17>)
+
+**Proved — deterministic sign fast path.** For sign, \(g=n/\sqrt t,\ t=\min(P_{\rm eff},n)\). Since \({\rm sr}(U)\ge1\), every sample of every matrix obeys \(q(U)\le\sqrt t\,ug\). If \(t\le T_0\) over the scaling family, \(C=\sqrt{T_0}\) works on the whole sample space, with no Gaussian or history hypothesis. In particular, for the literal \(t=1\) budget the constant is one. In an exponent-only derivation a fixed \(P_{\rm eff}\) gives the exponent result; a numerical \(K\) still requires a numerical bound on its base value. Change `grown_operator` to read the same effective forward positions and orientation as the consuming primitive. Preserve routed and explicit action-position overrides and the separate tested-use premises. This replaces the deliberately worst-position ceiling guard for this use. [rules.py:393](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:393>), [rules.py:409](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:409>), [linear.py:41](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/linear.py:41>), [solve.py:6953](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:6953>)
+
+**Proved — growing \(t\) under the given Gaussian sign law.** For each actual sign matrix \(j\) satisfying the law at `assumptions.py:887`, put \(p_j=6\exp[-\min(m_j,n_j)/(128\pi^2)]\). In RMS units the given upper bound divided by \(g_j\) is
+\[
+C_j=512\max\left\{\sqrt{t_j/P_{*,j}},\
+                         \sqrt{t_j/n_j}+\sqrt{t_j/m_j}\right\}.
+\]
+On one event of probability at least \(1-\sum_jp_j\), all these readings hold. No independence between matrices is needed. One may certify some indices deterministically by (4) and allocate failure mass only to the remainder. A depth-uniform result requires a summable allocation and \(\sup_j C_j<\infty\). The matching lower side of the given theorem explains the conditions \(t=O(P_*)\) and \(t=O(m)\) for this law. If \(\Lambda\) is the declared Gaussian covariance with eigenvalues \(\lambda_i\), the engine can compute \(P_*^{-1}=\max_i\mathbb E[\lambda_i Z_i^2/\sum_k\lambda_kZ_k^2]\) by declared-law quadrature. A position count does not supply this best-direction reading. A rank-one covariance along the uniform position direction has \(P_*=1\) while every coordinate can report \(P_{\rm eff}=n\). The resulting sign outer product has \(q=n\) for square matrices. Damped Adam and filtered history need their own executed-direction evidence. [assumptions.py:887](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:887>), [test_grown_map.py:170](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_grown_map.py:170>)
+
+**Proved — finite-sample independent bound.** For a matrix of iid fair signs, or iid standard Gaussians divided by their realized entry RMS, assign \(0<\delta_j<1\). Simultaneously, with probability at least \(1-\sum_j\delta_j\),
+\[
+\frac{q(U_j)}{\sqrt{n_j}}\le
+2\sqrt{2\left[(1+n_j/m_j)\log9+
+                         m_j^{-1}\log(2/\delta_j)\right]}. \tag{5}
+\]
+For iid signs, a unit bilinear form has moment generating function at most \(e^{s^2/2}\) by \(\cosh u\le e^{u^2/2}\). For normalized Gaussian entries its law is one coordinate of the sphere of radius \(\sqrt d\), \(d=mn\), by rotation invariance of the vectorized matrix. Its odd moments vanish and its \(2k\)-th moment is \((2k-1)!!\prod_{i=0}^{k-1}d/(d+2i)\), giving the same bound. Unit \(1/4\)-nets have at most \(9^m,9^n\) points. Replacing the two maximizing vectors loses at most half the operator norm. Apply the two-sided scalar tail on the nets, then union over matrices. The unnormalized standard Gaussian also has the scalar bound directly. Thus bounded \(n/m\) and bounded \(\log(2/\delta_j)/m\) suffice. This supplies a samplewise common event beyond the Bai–Yin asymptotic. [Assumption on independent updates](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:898>), [Vershynin, *High-Dimensional Probability*, §4.4](https://www.math.uci.edu/~rvershyn/papers/HDP-book/HDP-1.pdf)
+
+**Proved — why the index count matters.** At width \(n\), take \(2^{2n^2}\) independent square Rademacher blocks. An all-plus block has probability \(2^{-n^2}\), so the probability that none occurs is at most \(\exp(-2^{n^2})\). Almost surely such blocks occur at all sufficiently large widths, and \(q/\sqrt n=\sqrt n\) there. Thus even this light-tailed law gives no uniform tested-scale constant under unrestricted depth growth. For fractional coherence \(\beta_f\in[0,1]\), the engine gain \(n^{1-\beta_f/2}\) gives the exact requirement \({\rm sr}\ge n^{\beta_f}/C^2\). A rank-one matrix can have a large operator in a direction invisible to the tested input. The entry and tested-input descriptions alone cannot force that stable rank. [rules.py:239](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:239>)
+
+**Proved — decay and retraction checks.** For a separate decay budget \(b_d\), the exact test is \(|\eta{\rm wd}|q(W^-)\le b_d\). For retraction it is \(q(\mathcal P(Y)-Y)\le b_r\), reconstructing the actual per-member \(Y\). For the spectral ball, the correction’s Euclidean operator norm is exactly \((\sigma_{\max}(Y)-r)_+\); feasibility gives the raw-step bound used in §1, including below the Frobenius ceiling. For a matrix sphere at nonzero \(Y\), the correction is \((r/\|Y\|_F-1)Y\). Row and column spheres require their actual diagonal rescalings. At zero use the executor’s zero convention. A raw, normalized or tangent direction must be taken after its corresponding transformation. A passed net-step test permits cancellation in (2) and can certify the block via its endpoints. It cannot mark an individually oversized component as passed. [assumptions.py:909](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:909>), [torch_optim.py:45](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:45>), [solve.py:3353](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3353>)
+
+## 3. When the coherent lower side is attained
+
+**Proved — exact criterion for the actual forcing.** Fix a required prefix \(m\), let \(\Phi_{m,j}=A_{m-1}\cdots A_j\), \(v_l=\Phi_{m,l+1}d_l\), and \(S=\sum_{l<m}\|d_l\|\). For a declared \(c>0\) and \(S>0\), the exact coherent lower test is
+\[
+\left\|\sum_{l<m}v_l\right\|^2
+=\sum_{i,j<m}\langle v_i,v_j\rangle\ \ge\ c^2 S^2. \tag{6}
+\]
+It is equivalent to the existence of a terminal covector \(y\), \(\|y\|\le1\), such that
+\(\sum_l\langle\Phi_{m,l+1}^*y,d_l\rangle\ge cS\). Cauchy–Schwarz proves sufficiency. For necessity take \(y\) in the direction of the sum. Thus one forward forcing recurrence or one certified backward covector suffices. If the lower row asserts size \(L a_L\), it also needs \(S\gtrsim L a_L\). If it asserts the energy scale \(\sqrt{L\sum\|d_l\|^2}\), it needs the corresponding participation bound on \(S\). Zero forcing supplies no nondegeneracy witness. A total-stream or downstream lower row must include the initial term, other same-order channels and the readout, or certify that they preserve the lower bound. For a mean-square reading use the same identity in \(L^2\) of the stated law. [ForcedResponse.lean:25](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/HDepth/ForcedResponse.lean:25>), [bounds.py:97](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/bounds.py:97>), [nondegeneracy.py:180](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/nondegeneracy.py:180>)
+
+**Proved — a structural certificate.** Suppose a graph identity supplies a unit \(y\), \(\langle y,d_l\rangle\ge b\|d_l\|\) with \(b>0\), and \(A_l^*y=\lambda_l y\) with every required suffix product at least \(a>0\). Then (6) holds with \(c=ab\), by moving the product onto \(y\). For \(\lambda_l\ge1-k/L\) and \(L\ge2k\), \(a=e^{-2k}\) suffices; smaller depths can be certified separately. More generally propagate a terminal dual vector backwards through an invariant dual cone and verify the summed projections. This proves attainment for the forces made by that graph.
+
+**Proved — a grown-map instance.** Suppose \(A_l=I+b_l ee^\top\), \(b_l\ge0\), for a fixed Euclidean unit vector \(e\). For propagation of the common input \(e\), the incremental forcing is exactly \(d_l=(A_l-I)e=b_l e\). Starting the incremental recurrence at zero gives
+\[
+u_L=\left(\prod_{l<L}(1+b_l)-1\right)e,\qquad
+\|u_L\|\ge\sum_l b_l .
+\]
+For example at \(x=0,\epsilon=1,\phi'(0)=1\), a zero-initialized tied factor with trained branch \(W^\top\phi(WN(x))\), \(W=w e^\top\), has this derivative with \(b_l=\kappa_l\|w_l\|^2\) for \(\kappa_l\ge0\). The factorization proves the sign and protected direction at every history satisfying it. A positive aggregate magnitude remains necessary. This realizes a lower bound specifically for the grown contribution.
+
+**Proved — two counterexamples.** With \(A_l=I\), alternating unit forces cancel at even depth. More strongly, take the same planar rotation \(A_l=R_{2\pi/L}\) at every block and identical forces \(d_l=e_1\). Then \(q(A_l-I)=2\sin(\pi/L)\le2\pi/L\), yet the transported sum is zero at every \(L\ge2\), by the sum of the roots of unity. Thus even tying the *writes* and proving a common \(K/L\) does not prove attainment. `forced_response_exact` gives attainment by **some** forcing of its operator norm. Its existential witness need not be the loss-generated forcing. [ForcedResponse.lean:164](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/HDepth/ForcedResponse.lean:164>)
+
+**Proved — stronger upper-only replacement.** When the engine needs only bounded forced response, the exact weakest condition in this finite-dimensional recurrence is boundedness of \(\|\mathrm{gram}(A,L,m)\|\) uniformly over the required prefixes. This is already the squared response norm in Lean. A cheaper sufficient condition is \(\sum_{l<L}q(A_l-I)\le K\), by the product bound \(\prod_l(1+q(A_l-I))\le e^K\). A single \(O(1)\) exceptional block can pass this response test while failing \(K/L\). Record the response as `BOUNDED` in that case. For multi-stream transport the same product proof works with \(A_l=T_l+E_l\), \(\|T_l\|_1\le1\), \(\sum_l\|E_l\|_1\le K\), in the compatible stream norm. Applying this to V4.1 needs the actual mixing maps and their perturbations. [ForcedResponse.lean:125](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/HDepth/ForcedResponse.lean:125>), [streammix.py:333](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/streammix.py:333>)
+
+## 4. What can be decided about the depth policy
+
+**Proved — the precise master check.** Write \(p_l=M.{\rm db}_l(2)\) for the actual init-map `PROP` channel, and \(G_{ij}=\mathbb E[1_E\langle p_i,p_j\rangle_{\rm RMS}]\). Assume measurability and finite second moments. Master’s `PNHalf0` requires both
+\[
+\mathbb E[1_E\,{\rm crossN}(x_l^0,b_l^0)]=0,\qquad
+\sum_{i,j<k}G_{ij}\le C\sum_{i<k}G_{ii}\quad\text{for every required prefix }k. \tag{7}
+\]
+These can be evaluated exactly on a declared finite law with its atom weights, or by certified integration. For a zero diagonal sum the upper inequality holds directly. A sampled prefix sum can check an empirical law or falsify a claimed pointwise inequality. It cannot certify an exact zero population integral. An event selected using the updates must itself satisfy the required invariance when using a flip proof. [ThmHalf.lean:54](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/ThmHalf.lean:54>), [Sym.lean:57](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/Sym.lean:57>)
+
+**Proved — scopes of the existing discharges.** Master’s `BSymAt` fixes the event and the relevant history and flips the block’s final initialization matrix. `horth_of_sym`, `E_ms_Sw` and `pnHalf_of_sym` give (7) with \(C=1\). On `origin/cl-initholder-verify` at `87c431283`, `HorthGauss.lean:249,290,318` discharges initialization HORTH from the appropriate flip or joint product law. Its natural theorem assumes `PNBase0`, `PNIsGauss`, `PNMeas`, measurability of the initialization coordinates and `PNJointInitLaw`. It exports **`PNHDepthAdd`**. At branch `ThmHalf.lean:56–78` this bounds the residual-multiplier-squared prefix energy by an \(O(1)\) additive slack. It suffices for the indicated half-depth stream upper theorem. It does not imply master’s diagonal-relative ratio when the diagonal energy is small. Individual Gaussian marginals also do not give the joint law with \(X_0\). Keep the distinction when registering a claim at the policy reader. [Sym.lean:174](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/Sym.lean:174>), [ThmHalfSym.lean:86](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/ThmHalfSym.lean:86>), [P158 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P158.md>)
+
+**Proved — general verdict.** Untied matrix storage does not establish conditional centering of the history. For example independent fair signs \(s_l\) can enter a history-dependent propagated term \(s_l(s_l s_1)=s_1\); the ratio in (7) is then \(k\). Under independent propagated signs it is one. P162 supplies the stronger loss-generated and population obstructions, including the population secant \(1.29\). The engine can check (7), apply the qualified additive theorem, or use the coherent upper bound and mark maximality unresolved. None of these operations estimates \(\rho_T\). `rules.depth_coherence` already selects an aligned upper reading for tied `PROP` and for `PROP_GROWN`; only readers actually using the independent consequence should request its certificate. [rules.py:273](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:273>), [solve.py:7006](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:7006>), [P162 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P162.md>)
+
+## 5. Engine decisions and counts
+
+**Proved — decision rule.** At `_grown_maps` and `_descriptor_operators`, record the certified use, read orientation, entry or absolute budget, executed component and coverage. At `_stated`, remove a name only when every occurrence that asks for it has matching evidence. For near identity accept (3) or the exact full-operator test \(q(A-I)\le K/L\). For attainment use (6) with the row’s actual scale. For independent propagation use the particular consequence of (7) that the row reads. Emit `Decided(DERIVED)` for structural arithmetic, read a named claim for a law theorem, and use `Decided(BOUNDED)` for a valid upper-only replacement. A certified violating vector or lower-bound shortfall refutes the declared budget. Missing history, an unsupported primitive, an unverified interval, an uncovered site or insufficient probability coverage leaves the corresponding obligation open. [solve.py:3353](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3353>), [solve.py:6939](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:6939>), [solve.py:7009](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:7009>), [assumptions.py:299](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:299>)
+
+**Proved — user-module check contract.** Extend `assumptions.CHECKS` and `validate.CheckReading`. Read supplied reference and trained snapshots, effective parameter uses and group settings, the residual multiplier, inputs, gate and norm derivatives, and the forcing or law required by the requested row. Report the predetermined threshold, measured bound, worst site/prefix/time and coverage. Upper checks use budget divided by certified magnitude; lower checks use certified magnitude divided by required magnitude, handling zero separately. Exact HORTH uses an exact identity or certified law proof. Do not choose \(K,C,c\) from the observed extremum. A finite-history pass should have the same explicit “beyond the sample” remainder used by existing checks. No newly proposed checker is registered at this revision. [assumptions.py:170](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:170>), [validate.py:1575](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/validate.py:1575>)
+
+**Proved by static enumeration — counterfactual impact on the saved derivations.** I counted the `stated=` records in all 165 golden sections. The last column gives removals justified by the sign fast path and the other unconditional rules above, using the recorded settings without supplying new histories, budgets or joint laws.
+
+| Name | Release sections currently carrying it | Golden sections currently carrying it | Golden sections that stop listing it |
+|---|---:|---:|---:|
+| Near identity | 4 | 65 | 0 |
+| Attainment | 4 | 65 | 0 |
+| Depth policy | 4 | 55 | 0 |
+| Operator family, union | 4 | 55 | 0 |
+| Sign | See below | 22 | **20** |
+| Independent | Suffix lost in export | 0 | 0 |
+| Fractional | Suffix lost in export | 0 | 0 |
+| Decay | Present in all four by descriptor | 37 | 0 |
+| Retraction | No manifold in the four release assignments | 22 | 0 |
+
+**Proved by source inspection — which 20.** Remove sign from Adam and raw row-sphere Adam (`ngpt`) in the three `deep` assumption settings, and in `deep_alpha_half`, `deep_biases_posembed`, `deep_normalized_alpha_half`, `deep_normalized_logit`, `hdit`, `readout_stack` and `readout_stack_final_norm`. Their relevant linear uses have fixed forward effective-position exponent. `deep_modern_tied_pos` declares a growing `positions` axis, so the two sign readings there survive. Its `tied` flag ties embedding and head. Its block-depth flag is separate. Decay or retraction still covers every section losing sign. [derivation_grid.py:17](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/derivation_grid.py:17>), [models.py:76](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/model_zoo/models.py:76>), [models.py:224](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/model_zoo/models.py:224>), [linear.py:272](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/linear.py:272>)
+
+**Proved by source and rendering inspection — releases.** The four sections are Llama ADAMW/MUON and V4.1 ADAMW/DEEPSEEK_V41. GDN and KDA carry none of the four ranked names. The two ADAMW renderings have ordinary growing sign matrices and report fixed `declared P_eff = 1`; the per-use ceiling removes their additional sign-operator charge. Llama MUON assigns the hidden block matrices to UnitRMS Muon. V4.1’s own assignment uses UnitRMS or Balanced for its matrix transforms. All four retain the decay-family charge. The saved `stated:` lines alone cannot reconstruct an operator suffix: the exporter explicitly splits at the first colon. The sweep weights the four sections by \(84+84+581+581=1{,}330\) per ranked name. Those are seven-times-row reach weights and count the same coefficients repeatedly. **Zero release coefficients acquire a higher overall verification level** under P153’s current whole-derivation rule. [P156 exporter:34](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-script.py:34>), [P157 Llama rendering:22](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-llama-engine.txt:22>), [geometry.py:47](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/geometry.py:47>), [stated_rank.txt:52](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/sweeps/stated_rank.txt:52>), `origin/cl-verify-status:tensor_engine/verification.py:44–72`.
+
+## 6. Executed controls and Lean obligations
+
+**Numerical — executed formula and operator controls.** The CPU probe used float64, width at most 64, supplied gradients, `EngineOptimizer.step`, the shipped `torch_ops` functions and autograd Jacobians. Torch’s optimizer constructor attempted to initialize a temporary cache on the read-only host, so I supplied the optimizer group and empty state directly to the shipped step method. The probe covers the step and block computations. Constructor validation was outside its coverage.
+
+| Declared check | Passing control | Refuting control |
+|---|---|---|
+| \(Lq(A-I)\le2\), \(L=16,\epsilon=1,x=0\) | Raw spectral ball, SGD direction and decay \(1/4\), from \(W=I\). Executed diagonal \((1,-1)\), result **2.00** | Same direction and decay with clipping omitted. Diagonal \((2.75,-1.25)\), result **2.25** |
+| \(Lq(A-I)\le1\), gate witness in §1 | Identity activation gave **0.500000** at \(L=16,64\) | `tanh` gave **1.653945, 3.287833** |
+| Square sign/independent budget \(q\le\sqrt n\), \(n=64\), unit entry RMS | Hadamard sign pattern **8** | All-plus sign pattern **64**. It also attains the fixed-position ceiling \(n\) exactly |
+| Fractional budget \(q\le n^{3/4}\) | Hadamard ratio **0.353553** | Rank-one ratio **2.828427** |
+| Decay magnitude \(\le1/4\), same Frobenius norm of \(W\) | \(W=I\), ratio **1** | \(W=8e_1e_1^\top\), ratio **8** |
+| Raw sphere correction \(\le1\), raw addition \(I\), \(n=64\) | \(W=I\), correction **1**, net change **0** | \(W=8e_1e_1^\top\), correction **3**, net change **2** |
+| Coherent ratio \(\ge1/2\) at identity transport | Four identical writes **1** | Four alternating writes **0** |
+| Identical writes under rotating transport | Protected-ray example gave **1.565785** times the raw sum at \(L=8\) | Eight rotations gave ratio **\(8.32\times10^{-17}\)** with \(Lq(A-I)=6.122935\) |
+| Prefix ratio \(\le1\), exact enumeration of 16 fair-sign atoms | Independent signs **1, 1, 1, 1** | Reused sign **1, 2, 3, 4** |
+| HORTH cross expectation zero, scalar sign law | Fixed input times fresh sign **0** | Input equal to that sign **1** |
+
+**Numerical.** With both normalization gains and evaluation inputs changed, the exact three-part matrix expansion underlying (1) had maximum absolute operator residual \(1.79\times10^{-15}\) over 14 small fixtures. A common-event check with one violating site identified precisely \((L,l)=(8,6)\). These were formula probes. No test suite, build, Lean invocation, derivation or training run was performed, and no file was edited.
+
+**Proved — Lean proof dependencies and statement boundaries.**
+
+1. **Executed derivative and depth.** State (1) for continuous linear maps with \(P,P^0\) as additional right factors. Reuse `GrownMap.jacChange_le`, `gate_change_le`, `gate_budget_necessary`, `ContinuousLinearMap.opNorm_comp_le`, `norm_add_le` and `norm_smul`. Link \(P\) to `hasDerivAt_rmsGain_path` coordinatewise. For the segment version use the fundamental theorem of calculus and `norm_integral_le_integral_norm`. Specialize (3) to `HDepth.forced_response_near_identity`. This supplies the missing hypothesis at `delta_residual_sound` for matched uses. [NormLimit/NetGrad.lean:23](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/NormLimit/NetGrad.lean:23>), [GrownMap.lean:34](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/GrownMap.lean:34>), [Delta4.lean:82](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/RuleCheck/Delta4.lean:82>).
+2. **Executed matrices and common probability.** Prove (2) by telescoping the actual sequence. Add a spectral-clipping lemma giving the residual norm from the largest clipped singular value and induction giving feasibility. The fixed-position sign change needs only `normalized_update_operator_identity_holds` and scalar arithmetic. For (4), use the singular-value Frobenius identity or formalize the equivalent Gram quadratic form first. For (5), the extra lemmas are the unit-net bilinear bound and spherical-coordinate moment formula. Package the indexed exceptional sets with `measure_iUnion_le`; the existing `measure_pnEvent_compl` gives the repository pattern for a finite family. [GrownMap.lean:10](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/GrownMap.lean:10>), [TrainedDeep/Gauss.lean:101](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/Gauss.lean:101>).
+3. **Actual attainment.** Start with `HDepth.unroll`. Apply `ContinuousLinearMap.adjoint_inner_left` and linearity of the inner product over `Finset.sum`; induction with `phi_succ` gives the suffix-product formula. State the conclusion for the **supplied** forcing and required prefixes, with its magnitude hypothesis. Keep `forced_response_exact` for the separate upper-only decision. [ForcedResponse.lean:21](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/HDepth/ForcedResponse.lean:21>), [ForcedResponse.lean:101](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/HDepth/ForcedResponse.lean:101>).
+4. **Policy.** Expand `ms` of a finite sum, exchange finite sums and integrals using integrability, and identify `PNNet.db_two` before substituting a Gram certificate into `PNHalf0.hdepth`. Use `pnHalf_of_sym` for the ratio theorem. On the InitHolder branch use `PNHDepth.of_ratio` in its stated direction and `PNHDepthAdd.toHDepth` for the additive consumer. A proof about the full trained-minus-initialization Jacobian must retain its own channel bridge: the Lean `dbW` split is defined using the final initialization matrix acting on the propagated hidden change. [TrainedDeep/Sym.lean:44](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/Sym.lean:44>), [TrainedDeep/ThmHalf.lean:57](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/ThmHalf.lean:57>).
+
+**Proved — status at `9ca8e43e5`.** The fixed-position sign improvement is an exponent decision against the gain the engine already reads. The full common-event, component and attainment results above are mathematical certificates and proposed engine consumers. Their Lean statements and new validation paths have not been added or compiled.
