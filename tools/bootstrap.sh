@@ -32,16 +32,18 @@ if [ "$lean" = 1 ]; then
 fi
 
 python - <<'PY'
-import re
 from importlib.metadata import version
+from packaging.requirements import Requirement
 
 checked = 0
 for line in open("tests/requirements-corpus.txt"):
-    if match := re.match(r"^(\S+)==(\S+)$", line.strip()):
-        name, pinned = match.groups()
-        found = version(name)
-        assert found == pinned, f"{name} {found} is not the pinned {pinned}"
-        print(f"{name} {found}")
+    spec = line.split("#")[0].strip()
+    # PEP 440: torch 2.14.1+cpu meets ==2.14.1
+    if "==" in spec:
+        requirement = Requirement(spec)
+        found = version(requirement.name)
+        assert requirement.specifier.contains(found), f"{requirement.name} {found} fails {requirement.specifier}"
+        print(f"{requirement.name} {found}")
         checked += 1
 assert checked, "no pinned package found in tests/requirements-corpus.txt"
 PY
