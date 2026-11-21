@@ -185,6 +185,6 @@ SETUPS["kimi_k3"] = {
 # waves 4+ (P170-P199) register their setups and optimizer texts from their own modules
 import importlib as _importlib
 from pathlib import Path as _Path
-for _module in ("setups_prim", "setups_w4", "setups_w4b", "setups_w5"):
+for _module in ("setups_prim", "setups_w4", "setups_w4b", "setups_w5", "setups_w6"):
     if (_Path(__file__).parent / f"{_module}.py").exists():
         _importlib.import_module(_module).register(SETUPS, OPTIMIZERS)

@@ -1,0 +1,100 @@
+**Table 1. AdamW.** There is no set of exponents with the requested guarantee for the full independent limit. The batch and duration convention does give scaling laws. The width calculation also gives useful conditional rules. The obstruction to filling in the depth column is in the forward pass itself. With the stated Sinkhorn implementation, even the component shared by all four streams leaks at every sublayer.
+
+The table uses the gauge \(\mu=1\). Each pair is a power of \((n,L)\), and `?` means undetermined. The width entries describe the conventional fixed-depth μP choice. They assume order-one input features, coherent feature updates, and an Adam denominator that tracks the gradient scale. The \(\lambda\) column preserves a nonzero integrated fractional weight decay. Table 2 gives the \(B,D\) powers for every row.
+
+| PyTorch parameter name | Init std \((n,L)\) | \(\eta\) \((n,L)\) | Adam \(\epsilon\) \((n,L)\) | \(\lambda\) \((n,L)\) | Reason or condition |
+|---|---:|---:|---:|---:|---|
+| `embed.weight` | \((0,0)\) | \((0,0)\) | \((-1,?)\) | \((0,0)\) | A looked-up entry is itself a feature. Its gradient has the scale of the incoming feature gradient. |
+| `blocks.*.attn.body.{wq,wk,wv,wo}.weight` | \((-1/2,0)\) | \((-1,?)\) | \((-1,?)\) | \((1,?)\) | All four matrices have fan-in proportional to \(n\). Head dimension and the GQA sharing ratio are fixed. |
+| `blocks.*.mlp.body.{w1,w3,w2}.weight` | \((-1/2,0)\) | \((-1,?)\) | \((-1,?)\) | \((1,?)\) | Both SwiGLU projections and the return projection have fan-in proportional to \(n\). |
+| `blocks.*.{attn,mlp}.norm.weight` | deterministic \(1\) | \((0,?)\) | \((-1,?)\) | \((0,?)\) | A gain changes one feature coordinate. Its gradient is the normalized input times its incoming gradient. |
+| `blocks.*.{attn,mlp}.hc.fn.weight` | \((-1,0)\) for a μP readout | \((-1,?)\) | \((?,?)\) | \((1,?)\) | A coherent row update sums \(4n\) terms. Its entry gradient contains the adjoint of the corresponding pre, post, or mixing logit. |
+| `blocks.*.{attn,mlp}.hc.alpha_{pre,post,res}` | deterministic \(0.01\) | \((0,?)\)\(^*\) | \((?,?)\) | \((0,?)\)\(^*\) | The gradient contains both the logit adjoint and the value produced by `fn`. |
+| `blocks.*.{attn,mlp}.hc.base_{pre,post,res}` | deterministic \(0\) | \((0,?)\)\(^*\) | \((?,?)\) | \((0,?)\)\(^*\) | An entry directly offsets a logit. Only directions visible through the gate or Sinkhorn can affect features. |
+| `collapse.fn.weight` | \((-1,0)\) for a μP readout | \((-1,?)\) | \((?,?)\) | \((1,?)\) | There are \(4n\) inputs. Its loss sensitivity depends on the stream differences that reach the final norm. |
+| `collapse.alpha` | deterministic \(0.01\) | \((0,?)\)\(^*\) | \((?,?)\) | \((0,?)\)\(^*\) | Its logit sensitivity is multiplied by the dynamic readout. |
+| `collapse.base` | deterministic \(0\) | \((0,?)\)\(^*\) | \((?,?)\) | \((0,?)\)\(^*\) | It changes four coefficients of a mixture followed by RMSNorm. |
+| `norm.weight` | deterministic \(1\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | These powers presume order-one features into the head and a μP head. |
+| `head.weight` | \((-1,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | A coherent update sums \(n\) features per vocabulary logit. An entry gradient is a cross-entropy logit derivative times one feature. |
+
+The forward multiplier has powers \((0,0,0,0)\) for every row. All listed initializations are independent of \(B,D\). A deterministic initialization has zero standard deviation, with no meaningful standard-deviation exponent. The displayed value is its initial value. \(^*\)An order-one step is the local scale for changing an **active** fixed-dimensional logit, and for changing an `alpha` logit contribution when its dynamic readout is order one. It does not establish that the resulting stream feature change is non-degenerate.
+
+### What the width calculation establishes
+
+For an ordinary branch matrix, a row acting on order-one inputs has initial variance of order \(n\,\mathrm{std}(W_{ij})^2\). This gives the source's \(n^{-1/2}\) initialization. A learned row update aligned with its input produces a preactivation change of order \(n\,|\Delta W_{ij}|\), giving the Adam entry step \(n^{-1}\). Neither RoPE nor the attention temperature contributes a width power, since both act at head dimension 16. With a hidden-coordinate loss gradient of order \(n^{-1}\), the outer-product gradient of a branch matrix and the gradient of a coordinatewise gain are also of order \(n^{-1}\) per entry.
+
+For the untied head, the conventional μP choice changes the source's \(n^{-1/2}\) initialization to \(n^{-1}\). It gives initial logits of order \(n^{-1/2}\), a backward signal of order \(n^{-1}\) per feature, and an order-one logit change from a coherent \(n^{-1}\) entry update. The same finite-output readout choice for `hc.fn` and `collapse.fn` gives dynamic outputs of order \(n^{-1/2}\) at initialization and allows order-one learned outputs. If the design requirement is **order-one random routing logits at initialization**, the source's \(n^{-1/2}\) std gives that instead. These choices have different training consequences. For example, an order-one scalar adjoint propagated through a row initialized at \(n^{-1/2}\) gives an \(n^{-1/2}\) backward contribution to each input feature. The usual \(n^{-1}\) hidden-gradient argument then needs to be re-established.
+
+There is a further issue even after choosing the readout initialization. Write a routing logit as \(u=\alpha r+b\), where \(r=w^\top x\), and let \(d_u=\partial\ell/\partial u\) include the derivative through the gate or projection. Up to sums over tokens and the fixed number of logits, the exact gradients are
+\[
+ \partial_w\ell=\alpha d_u x,\qquad
+ \partial_b\ell=d_u,\qquad
+ \partial_\alpha\ell=d_u r .
+\]
+Thus the fan-in determines the size of the **forward update** of \(w\), but does not determine its Adam \(\epsilon\). That requires the scale of \(d_u\). For example, at initialization an independent centered \(n^{-1}\)-std head applied to a feature derivative of Euclidean norm \(\Theta(\sqrt n)\) gives a logit derivative of RMS size \(\Theta(n^{-1/2})\). A trained head aligned with that derivative can give \(\Theta(1)\). A routing change that only redistributes identical streams can give a vanishing derivative. Moreover, `hc.fn.weight` has one tensor name for all three types of rows. The source supplies no condition making their gradient RMS scales equal.
+
+### Why a depth power cannot be assigned by counting the \(2L\) branches
+
+Let \(e=10^{-6}\). Immediately before the **last** column normalization in `sinkhorn`, every row is positive and has sum less than one. Each column sum \(s_k\) is therefore at most 4. The actual returned mixing matrix satisfies, uniformly in its logits,
+\[
+  \sum_j B_{jk}=\frac{s_k}{s_k+e}
+       \ \le\ q=\frac{4}{4+e}<1 .
+\]
+This bound applies to exactly the orientation of \(B\) used by `einsum`. Even copying an identical vector in all four streams loses amplitude. A product of \(2L\) such skip matrices has maximum column sum at most \(q^{2L}\).
+
+One can test the usual CompleteP proposal directly. Put a multiplier \(r_L=1/L\) on `post[..., None] * branch[..., None, :]`, and let \(M_t=\max_k\|X_{t,k}\|_2/\sqrt n\). Since \(0<C_k<2\), if the expected RMS of each initialized branch output is bounded by \(K\), then
+\[
+ \mathbb E M_{2L}
+ \ \le\ q^{2L}\mathbb E M_0+
+         2K r_L\,\frac{1-q^{2L}}{1-q}
+ \ \longrightarrow\ 0 .
+\]
+The same conclusion holds for any \(r_L=o(1)\), including \(1/\sqrt L\). The bound can be numerically unimportant at practical depths and decisive in the requested limit. The final RMSNorm also has a positive numerical epsilon, so it cannot convert arbitrarily small inputs into order-one features. Keeping the source's branch multiplier at 1 avoids this particular bound tending to zero, but gives no estimate ensuring stable end-to-end gradients or maximal updates in early layers.
+
+Even making the skip exactly stochastic would leave a separate question about stream differences. For identical streams \(X_j=x\), exact column normalization gives \(\sum_j B_{jk}X_j=x\) for **every** choice of mixing logits. The model starts with exactly those identical streams. Later sensitivity of mixing parameters depends on how much the writes separate the streams and how quickly subsequent mixing removes that separation. The read and collapse paths also apply RMSNorm after mixing, which suppresses changes that merely rescale a common vector. One exact null direction even in the supplied code is adding a constant across a row of `base_res`, by row-softmax invariance.
+
+Consequently I would not assign the familiar \(\epsilon\propto 1/(nL)\) to every branch matrix, or any universal \(L\) power to the routing groups. The former would follow **conditionally** from a \(1/L\) write, an order-\(1/n\) incoming stream adjoint throughout depth, and order-one branch inputs. The calculation above shows why those premises cannot simply be used together for this source. I have not introduced a residual multiplier as a claimed solution.
+
+### Batch and duration
+
+Fix one entry \(p\), with per-sequence gradient standard deviation \(s_p\), and write \(A_p=c_p s_p/\sqrt D\). The step-gradient RMS and the signal-to-noise ratio are
+\[
+ R_p=s_p\sqrt{B^{-1}+c_p^2D^{-1}},
+ \qquad
+ r_p=\frac{A_p\sqrt B}{s_p}=c_p\sqrt{B/D}.
+\]
+For a many-step run, at a fixed positive fraction of the run, the bias-corrected first moment has noise of order \(s_p/\sqrt{BS}\). Its correlation time is of order \(S\). Consequently the sum of the first moments over the run has a drift of order \(S|A_p|\) and an RMS noise contribution of order \(s_p\sqrt{S/B}\). Both have \(B,D\) dependence \(s_p\sqrt D/B\). Bias correction changes constants in these orders. The corrected second moment concentrates around \(R_p^2\) away from the initial transient.
+
+If \(h_p\) is the desired scale of the entry's motion over the run, the resulting constraint is
+\[
+ \frac{\eta_p}{R_p+\epsilon_p}
+       \ \asymp\ \frac{h_p}{s_p}\frac{B}{\sqrt D}.
+\]
+This explains an ambiguity in the question. Fixed travel determines a **ratio**. To transfer a tuned Adam epsilon that plays a non-negligible role, a natural additional choice is to keep \(\epsilon_p/R_p\) fixed. To transfer a tuned nonzero decay, a natural choice is to keep \((1-\eta_p\lambda_p)^S\) fixed. Under those choices, with constants calibrated at the reference run, the characteristic scales are
+\[
+\begin{aligned}
+ \epsilon_p &\asymp s_p B^{-1/2}\sqrt{1+c_p^2 B/D},\\
+ \eta_p &\asymp h_p\sqrt{B/D}\sqrt{1+c_p^2 B/D},\\
+ \lambda_p &\asymp h_p^{-1}\frac{\sqrt{B/D}}{\sqrt{1+c_p^2 B/D}} .
+\end{aligned}
+\]
+These are scale relations. At small \(S\), the Adam denominator is random and correlated with the numerator, so replacing it by \(R_p+\epsilon_p\) is not an exact finite-step formula. Epsilon outside the square root is why its noise-regime batch power is \(-1/2\). If epsilon stays negligible, its individual exponents are undetermined. Zero decay can likewise stay zero. For a specified nonzero retained fraction \(f\), the exact decay product is \(\eta_p\lambda_p=1-f^{1/S}\).
+
+**Table 2. Batch and duration powers for every parameter in Table 1.** Each pair denotes \((B,D)\). The signal-dominated column gives the other side of the RMS crossover if attainable. At fixed \(c_p\), every limit with \(S\to\infty\) eventually enters the noise-dominated column.
+
+| Quantity | Noise dominated, \(\lvert r_p\rvert\ll1\) | Signal dominated, \(\lvert r_p\rvert\gg1\) | Condition |
+|---|---:|---:|---|
+| Init scale and forward multiplier | \((0,0)\) | \((0,0)\) | By construction |
+| \(\eta_p\) | \((1/2,-1/2)\) | \((1,-1)\) | Fixed travel and matched relative epsilon |
+| \(\epsilon_p\) | \((-1/2,0)\) | \((0,-1/2)\) | Fixed \(\epsilon_p/R_p\) |
+| \(\lambda_p\) | \((1/2,-1/2)\) | \((0,0)\) | Fixed nonzero integrated decay, in the small per-step decay regime |
+| \(1-\beta_1,\ 1-\beta_2\) | \((1,-1)\) | \((1,-1)\) | Memory length \(1/(1-\beta_i)\propto S\), within its feasible range. Both have \((n,L)\) powers \((0,0)\). |
+| Other momentum | irrelevant | irrelevant | AdamW has no additional momentum coefficient |
+
+**Assumptions and limits**
+
+- The fixed-depth width entries use independently centered random matrix entries at initialization, independent of their layer inputs. The head is initially independent of the features it reads. The four copies of an embedding are exactly correlated. No independence across those streams is available.
+- The width learning-rate entries assume that an Adam row update can align with an input over \(\Theta(n)\) coordinates. The hidden-gradient epsilon entries assume a non-degenerate \(1/n\)-scale adjoint per coordinate. They also assume active tokens and attention patterns, order-one normalized features, and no width-dependent saturation. The source and the marginal noise convention do not specify alignment of learned routing logits, stream contrasts, or gradients across depth.
+- The batch calculation uses the stipulated stationary mean and variance for the entry, independent Gaussian noise across steps, zero-initialized bias-corrected Adam moments, and fixed memory fractions. It keeps \(n,L\) fixed when deriving the \(B,D\) powers. No independence across parameter entries follows from this model.
+- With reciprocal memory length, the calibrated rule is \(1-\beta_i=(1-\beta_{i,0})4096/S\), using \(0.9\) and \(0.95\) at the reference point. It ceases to give admissible Adam coefficients on sufficiently short runs. If “span” means exponential e-folding time, the exact rule is instead \(\beta_i=\beta_{i,0}^{4096/S}\), with the same many-step powers for \(1-\beta_i\).
+- A training run requires positive integer \(S=D/(32B)\). The literal independent limit includes paths with no training step. Restricting to feasible many-step paths resolves the batch issue. It leaves the forward depth contraction and the missing routing-gradient scales in place.

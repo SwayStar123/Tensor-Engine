@@ -1,0 +1,84 @@
+## Table 1. Scaling exponents
+
+Each pair is the exponent of \((n,G)\). The gauge is \(\mu=1\) for every parameter. Multiply the **routed sum only** by \(\sqrt G\), using the existing MoE `scale` argument. Keep the shared expert and both residual additions at multiplier \(1\).
+
+The \(\epsilon\) column gives a reference scale that preserves normalization at initialization. A smaller \(\epsilon\) also works in the normalization-dominated regime. The \(\lambda\) column applies when transferring a fixed nonzero **per-step** decay \(\eta\lambda\). Stability alone leaves \(\lambda\) undetermined below that scale, and zero decay is valid.
+
+| PyTorch parameter | Optimizer | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---|---:|---:|---:|---:|---:|
+| `blocks.*.attn.wk.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((1/2,0)\) |
+| `blocks.*.attn.wo.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((1/2,0)\) |
+| `blocks.*.attn.wq.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((1/2,0)\) |
+| `blocks.*.attn.wv.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((1/2,0)\) |
+| `blocks.*.moe.router.weight` | Muon | \((-1,1/2)\) | \((0,0)\) | \((-1,1/2)\) | \((0,0)\) | \((1,-1/2)\) |
+| `blocks.*.moe.shared_down.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((1/2,0)\) |
+| `blocks.*.moe.shared_gate.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((1/2,0)\) |
+| `blocks.*.moe.shared_up.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((1/2,0)\) |
+| `blocks.*.moe.w_down` | Muon | \((-1/2,1/2)\) | \((0,0)\) | \((-1/2,0)\) | \((0,-1)\) | \((1/2,0)\) |
+| `blocks.*.moe.w_gate` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,-1/2)\) | \((0,-1/2)\) | \((1/2,1/2)\) |
+| `blocks.*.moe.w_up` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,-1/2)\) | \((0,-1/2)\) | \((1/2,1/2)\) |
+| `blocks.*.attn_norm.weight` | AdamW | Deterministic \(1\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `blocks.*.moe_norm.weight` | AdamW | Deterministic \(1\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `norm.weight` | AdamW | Deterministic \(1\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | AdamW | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+| `tok.weight` | AdamW | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+
+Keep AdamW \((\beta_1,\beta_2)=(0.9,0.95)\) and Muon’s Nesterov coefficient \(0.95\) fixed. Keep the Newton–Schulz iteration count fixed. The two initialization overrides are `out.weight`, with std proportional to \(1/n\), and `blocks.*.moe.router.weight`, with std proportional to \(\sqrt G/n\). Relative to the \((128,1)\) reference, multiply their reference stds by \(128/n\) and \(128\sqrt G/n\), respectively. The other source initializations have the required powers. The RMSNorm gains have zero initialization std and a constant initial value.
+
+## Derivation
+
+Write \(h=\lfloor n/G\rfloor\), \(N=8G\), and \(k=2G\). A selected sigmoid weight is typically \(\Theta(1/G)\) after normalization, since the selected fraction is fixed and the sum of selected scores is \(\Theta(G)\). Let \(c_e\) be that weight times the routed multiplier. Then \(c_e=\Theta(G^{-1/2})\). Conditional on the MoE input and router at initialization, the experts’ outputs are independent and centered, with coordinate variance \(\Theta(1)\). The routed mixture therefore has coordinate variance \(\Theta(\sum_e c_e^2)=\Theta(1)\). The shared expert already has this scale. In attention, the softmax contracts over a fixed sequence length and the dot products use a fixed head dimension. There is no additional width factor from GQA, RoPE, or the attention softmax.
+
+The output head sets the backward scale. With a fixed vocabulary, the loss gradient at the logits is order one. Initializing the untied head at \(1/n\) gives residual adjoints of size \(1/n\) per coordinate and \(1/\sqrt n\) in Euclidean norm. An AdamW head update of size \(\eta\) per entry contracts coherently with \(n\) features, giving a logit change of order \(n\eta\). This gives \(\eta_{\rm out}\asymp1/n\) and keeps the learned head on the same entry scale over finitely many steps. Initializing the head at the source’s \(1/\sqrt n\) scale would give order-one initial logits, but a generic loss-aligned order-one feature update would then induce a logit change of order \(\sqrt n\). For an embedding coordinate or RMSNorm gain, the ordinary feature update is coordinatewise. AdamW therefore uses an order-one LR with gradients on the \(1/n\) scale for active entries.
+
+For a Muon member with \(p\) input and \(m\) output coordinates, the gradient is a sum of outer products over a fixed number of tokens and steps. Its rank is bounded. A trained input with order-one coordinates has norm \(\Theta(\sqrt p)\). If it has order-one normalized overlap with the right singular subspace, the normalized Muon update moves the output by an RMS amount of order
+\[
+\eta\,\sqrt{\max(m,p)}\sqrt{\frac{p}{m}}.
+\]
+This uses the shape of the matrix actually orthogonalized. The attention projections are four whole 2-D matrices, including the two GQA matrices with output width proportional to \(n/4\). The routed projections are orthogonalized separately for each expert. The formula gives \(n^{-1/2}\) for the attention and shared matrices and \(\sqrt h/n\) for the routed gate and up matrices, which makes their hidden preactivation updates order one.
+
+**Routed down updates add coherently.** For one token, the down gradient of expert \(e\) is \(c_e d u_e^\top\), where \(d\) is the common residual adjoint and \(u_e\) is that expert’s SwiGLU feature vector. In the one-token calculation the polar factor maps \(u_e\) to \(\|u_e\|\,d/\|d\|\). The routed RMS update therefore scales as
+\[
+\eta_{\rm down}\sum_{e\in I}c_e\|u_e\|
+\asymp \eta_{\rm down}\sqrt{Gh}.
+\]
+The finite-batch counterpart requires a nonvanishing loss-aligned component across the selected experts. Thus the maximal routed down LR is \(1/\sqrt{Gh}\asymp 1/\sqrt n\). Its direct update to an individual expert’s **raw** output is only \(\Theta(G^{-1/2})\) in RMS. The non-degenerate feature here is the routed residual seen by the block. Requiring an order-one direct update to each raw down output as well would give a \(\sqrt G\) routed update under the same alignment. The gate and up matrices can change their own hidden features by order one. At initialization an order-one local hidden change aligned with the backpropagated down projection has a coherent residual component of order \(\sqrt{h/n}\) in RMS per expert, which remains order one after routed aggregation.
+
+**The router needs a smaller initialization even though fan-in initialization gives stable initial scores.** Let \(f_e\) be the raw expert output, \(s_e\) the sigmoid score, \(S=\sum_{j\in I}s_j\), and \(\bar f=\sum_{j\in I}s_j f_j/S\). For a selected expert, holding the selected set fixed, the logit adjoint is
+\[
+g_e=\frac{\sqrt G}{S}\,s'_e\,\langle d,f_e-\bar f\rangle.
+\]
+At initialization the centered projection is typically \(\Theta(n^{-1/2})\). Hence \(g_e\) has scale \(1/\sqrt{Gn}\), and the router gradient has Frobenius norm of order one after contraction with the width-\(n\) input. The Muon shape rule gives
+\[
+\eta_{\rm router}\asymp\frac{\sqrt N}{\sqrt n\,\sqrt{\max(n,N)}}.
+\]
+Its direct logit update is order one in RMS.
+
+The upstream feature update matters too. With the source’s fan-in initialization, a logit adjoint \(g_e\) contributes \(g_e W_{R,e}\) to the input gradient. An order-one AdamW feature update can align with that row. For example, the first `moe_norm.weight` step has a self-contraction of order \(n g_e \sum_i W_{R,ei}^2 z_i^2\), where \(z\) is the input to the gain after RMS normalization. Under generic overlap, this is order \(\sqrt{n/G}\) at fan-in initialization. Stable initial scores alone miss this divergence.
+
+The tabulated initialization gives \(\|W_R\|_{\rm op}=O(\sqrt{G/n})\). Each router Muon step has this same operator-norm bound. Over a fixed number of steps, the logits of any input of norm \(O(\sqrt n)\) thus have bounded RMS over the \(N\) rows. The same bound controls the backward path. After experts learn, their centered projections on \(d\) can grow to order \(\sqrt{h/n}\) when different experts acquire different loss-aligned outputs. This gives router logit adjoints of order \(1/G\) per selected row, or \(O(1/\sqrt G)\) in vector norm. Multiplication by \(W_R^\top\) keeps the resulting input adjoint at \(O(1/\sqrt n)\) in norm. The chosen router initialization has logit std \(\Theta(\sqrt{G/n})\), so scores approach \(1/2\) when \(h\) diverges. The initial ranking still comes from the random logits. A positive smaller router initialization is also possible. The feature-update criterion does not uniquely determine its std.
+
+**Epsilon tracks the statistic being normalized.** For Muon this is the Frobenius norm of a member’s momentum direction. At initialization, a routed down member has gradient norm of order \(G^{-1/2}n^{-1/2}\sqrt h\). In a routed gate or up member, multiplication by the initial down transpose maps a delocalized adjoint of norm \(\Theta(n^{-1/2})\) to one of the same order in norm. The route coefficient then contributes \(G^{-1/2}\), and the input contributes \(\sqrt n\). This gives the gate and up epsilon scale. For the dense attention and shared matrices the outer-product scales are \(n^{-1/2}\) and \(\sqrt n\), giving order-one epsilon. For AdamW the statistic is the entrywise \(\sqrt{\widehat v}\), which has the same scale as the active gradient entries under fixed betas and bias correction.
+
+A single router epsilon can be order one or smaller and leave normalization effective throughout. If epsilon is required to remain a fixed fraction of the router’s **actual** gradient norm at every step, its scaling is undetermined. The norm can grow from order one to order \(\sqrt h\) when the centered learned expert signal survives, and the amount of cancellation depends on the data, the selected sets, and the optimizer state.
+
+## Table 2. Shape-dependent rules and the feature each group moves
+
+The formulas are up to constants fixed by the reference run. Wherever fixed per-step decay is desired, use the reciprocal of the LR formula for its decay scaling.
+
+| Parameter group | Shape-dependent scale and reason |
+|---|---|
+| Attention Q, K, V, O | \(\sigma\asymp1/\sqrt{p}\), \(\eta\asymp\sqrt m/(\sqrt p\sqrt{\max(m,p)})\). The whole projection has a non-degenerate per-coordinate change on trained inputs. |
+| Shared gate, up, down | \(\sigma\asymp\eta\asymp n^{-1/2}\). A single width-\(n\) expert contributes directly to the residual. |
+| Routed gate and up | \(\eta\asymp\sqrt h/n\), \(\epsilon\lesssim G^{-1/2}\). The short Muon member still produces order-one updates in its \(h\) hidden coordinates. |
+| Routed down | \(\sigma\asymp h^{-1/2}\), \(\eta\asymp(Gh)^{-1/2}\), \(\epsilon\lesssim\sqrt{h/(Gn)}\). The coherent sum of member updates moves the routed residual by order one. |
+| Router | \(\sigma\asymp\sqrt G/n\), \(\eta\asymp\sqrt N/(\sqrt n\sqrt{\max(n,N)})\). This gives order-one direct score-logit updates while controlling the projection of upstream feature updates. |
+| Token embedding and three RMSNorm gains | \(\eta\asymp1\), \(\epsilon\lesssim1/n\). Used embedding rows and gains move features coordinatewise. |
+| Untied output head | \(\sigma\asymp\eta\asymp1/n\), \(\epsilon\lesssim1\). The coherent width contraction gives a finite logit update. |
+
+## Assumptions
+
+- **Initialization.** The input to each projection has bounded empirical moments and order-one coordinate RMS. The embedding, head, router, and projection matrices are independently initialized, with independent centered entries within each random initialization. Conditional on the MoE input, initial expert features are independent of the router and independent across experts. The initial backpropagated directions are sufficiently delocalized for the stated projection estimates. Tokens may be correlated or repeated.
+- **Routing and data.** Batch size, sequence length, vocabulary, depth, and step count are fixed. The selected score sum stays of order \(G\). The scaling describes typical active experts, used embedding rows, and trainable directions with nonzero signal. The average routed fraction gives no lower bound on the exposure of any particular expert. For instance, a batch made entirely of repetitions of one token can give exactly zero Q and K gradients in this one-block model. No scaling can guarantee a nonzero update for such a direction.
+- **Alignment during training.** Trained inputs overlap the effective right singular subspaces of the Muon directions. For routed down, the selected members have a nonvanishing common loss-aligned component after summing over the batch. Changes in relative routing weights or selected sets affect distinct expert outputs. Preactivations and projections have bounded empirical moments over the fixed training horizon. Exact cancellation, identical expert responses, and degenerate data can remove the lower bounds.
+- **Optimizer state and precision.** Moment states start at zero or already have the matching gradient scale. The relevant normalized singular values stay in a regime where the fixed Newton–Schulz polynomial yields order-one values. A fixed iteration count cannot restore singular directions that vanish in the normalized matrix. Positive epsilon handles zero directions. Routing is analyzed in real arithmetic or with enough precision to resolve the score differences. In particular, if shrinking logit differences round to identical sigmoid scores, the resulting top-\(k\) ties fall outside these assumptions.

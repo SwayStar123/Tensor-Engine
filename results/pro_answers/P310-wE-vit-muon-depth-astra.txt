@@ -1,0 +1,87 @@
+## Table 1. Hyperparameter scaling
+
+Each tuple \((a,b,c)\) multiplies the reference value by \((n/64)^a L^b(F/4)^c\). In the table, \(0\) abbreviates \((0,0,0)\). I use **forward multiplier \(\mu=1\) for every parameter** and multiply each complete residual branch, including its output bias, by **\(1/L\)** immediately before the residual addition. This gives the source forward pass at the reference depth.
+
+The table uses the largest centered i.i.d. weight initialization compatible with order-one forward values and order-one gradient-aligned feature updates. It keeps the source bias initializations. The \(\epsilon\) column preserves the scale of the denominator stabilizer **at the first step**. The \(\lambda\) column preserves the tuned fractional decay \(\eta\lambda\) per step.
+
+| PyTorch parameter | Optimizer | Init std \(\sigma\) | Learning rate \(\eta\) | \(\epsilon\) | Weight decay \(\lambda\) |
+|---|---|---|---|---|---|
+| `blocks.*.fc1.weight` | Muon | \((-1/2,0,0)\) | \((-1/2,0,0)\) | \((0,-1,-1/2)\) | \((1/2,0,0)\) |
+| `blocks.*.fc2.weight` | Muon | \((-1/2,0,-1)\) | \((-1/2,0,-1)\) | \((0,-1,1/2)\) | \((1/2,0,1)\) |
+| `blocks.*.proj.weight` | Muon | \((-1/2,0,0)\) | \((-1/2,0,0)\) | \((0,-1,0)\) | \((1/2,0,0)\) |
+| `blocks.*.qkv.weight` | Muon | \((-1/2,0,0)\) | \((-1/2,0,0)\) | \((0,-1,0)\) | \((1/2,0,0)\) |
+| `blocks.*.fc1.bias` | AdamW | \((-1/2,0,0)\) | \(0\) | \((-1,-1,-1)\) | \(0\) |
+| `blocks.*.fc2.bias` | AdamW | \((-1/2,0,-1/2)\) | \(0\) | \((-1,-1,0)\) | \(0\) |
+| `blocks.*.ln_1.bias` | AdamW | zeros | \(0\) | \((-1,-1,0)\) | \(0\) |
+| `blocks.*.ln_1.weight` | AdamW | ones | \(0\) | \((-1,-1,0)\) | \(0\) |
+| `blocks.*.ln_2.bias` | AdamW | zeros | \(0\) | \((-1,-1,-1/2)\) | \(0\) |
+| `blocks.*.ln_2.weight` | AdamW | ones | \(0\) | \((-1,-1,-1/2)\) | \(0\) |
+| `blocks.*.proj.bias` | AdamW | \((-1/2,0,0)\) | \(0\) | \((-1,-1,0)\) | \(0\) |
+| `blocks.*.qkv.bias` | AdamW | \((-1/2,0,0)\) | \(0\) | \((-1,-1,0)\) | \(0\) |
+| `head.bias` | AdamW | \((-1/2,0,0)\) | \(0\) | \(0\) | \(0\) |
+| `head.weight` | AdamW | \((-1,0,0)\) | \((-1,0,0)\) | \(0\) | \((1,0,0)\) |
+| `ln_f.bias` | AdamW | zeros | \(0\) | \((-1,0,0)\) | \(0\) |
+| `ln_f.weight` | AdamW | ones | \(0\) | \((-1,0,0)\) | \(0\) |
+| `patch_embed.bias` | AdamW | \(0\) | \(0\) | \((-1,0,0)\) | \(0\) |
+| `patch_embed.weight` | AdamW | \(0\) | \(0\) | \((-1,0,0)\) | \(0\) |
+| `pos_embed.weight` | AdamW | \(0\) | \(0\) | \((-1,0,0)\) | \(0\) |
+
+“Zeros” and “ones” denote deterministic tensors with exactly zero initialization std, so a std exponent is irrelevant. All optimizer momentum coefficients have exponent \((0,0,0)\). This includes both Adam coefficients and the Muon Nesterov coefficient.
+
+### Why the two weight initializations change
+
+Consider a matrix \(W\) with \(p\) inputs, \(q\) outputs and i.i.d. entries of std \(\sigma\). On a generic unit-RMS input, its initial output RMS is of order \(\sqrt p\,\sigma\). There is a second constraint when the **input features are trainable**. For a unit output direction \(u\), a unit-RMS feature change aligned with \(W^\top u\) produces
+\[
+u^\top W\Delta h \asymp \sqrt p\,\|W^\top u\|_2 \asymp p\sigma .
+\]
+Dividing by \(\sqrt q\) gives the output RMS attributable to that direction. The two bounds together give the initialization
+\[
+\sigma\asymp \min\!\left(\frac1{\sqrt p},\,\frac{\sqrt q}{p}\right).
+\]
+
+- **`fc1`, `qkv`, and `proj`** have \(q\ge p\). Their source fan-in initialization gives order-one preactivations. The attention dot-product divisor stays \(\sqrt{32}\) because widening adds heads.
+- **`fc2`** has \(p=Fn,\ q=n\), giving \(\sigma\asymp 1/(F\sqrt n)\). With the source std \(1/\sqrt{Fn}\), a unit-RMS, gradient-aligned change of the GELU features can produce a **\(\sqrt F\)-RMS** change of the branch output. The extra \(F^{-1/2}\) in the std is essential when \(F\) grows independently. With the table’s rule, the random weight contribution starts at RMS \(F^{-1/2}\) and can learn an order-one branch output in one step.
+- **`head.weight`** has \(p=n,\ q=10\), giving \(\sigma\asymp 1/n\). The initial logits are of order \(n^{-1/2}\) with the source bias initialization. An aligned feature change can move them by order one. Fixed-class cross-entropy supplies an order-one logit derivative even as the initial logits shrink.
+
+### Why these learning rates and depth factors work
+
+For Muon, a matrix gradient is a sum of at most \(BT=128\) token outer products per step. Momentum over a fixed number of steps still has bounded rank. On an active training-input direction, the orthogonalized matrix \(O\) maps a vector of norm \(\Theta(\sqrt p)\) to one of the same order. Spread over \(q\) output coordinates, the resulting feature update has RMS
+\[
+\Theta\!\left(\eta\,0.2\sqrt{\max(p,q)}\sqrt{\frac p q}\right).
+\]
+Thus the shape rule for the specified Muon implementation is
+\[
+\boxed{\displaystyle \eta_{\rm Muon}\asymp
+\frac{\sqrt{q/p}}{\sqrt{\max(p,q)}}.}
+\]
+This gives \(1/\sqrt n\) for `fc1`, `proj` and the single fused `qkv` matrix, and \(1/(F\sqrt n)\) for `fc2`. The full-rank update-RMS convention in the optimizer does not imply a full-rank training gradient.
+
+For AdamW, an active coordinate receives an order-\(\eta\) step when \(\epsilon\) is at most comparable to its gradient RMS. Each bias directly shifts a feature. Each LayerNorm gain multiplies a unit-RMS normalized feature. A position lookup selects one row, and a patch convolution sums over just \(3\cdot4^2=48\) inputs. These groups therefore use order-one learning rates. For `head.weight`, the coordinate updates align with the pooled training feature, giving an order-\(n\eta\) logit change and hence \(\eta\asymp1/n\).
+
+Across depth, the centered initial branches add in variance, while learned branch changes can share a direction and add coherently. With order-one changes *inside* each branch, a multiplier \(r_L\) gives a coherent stack update of order \(2Lr_L\). Taking \(r_L=1/L\) gives an order-one learned change over the stack and an order-\(1/L\) contribution from each branch. It also keeps the initial residual stream stable. The identity path carries the order-one patch and position features even when the random branch sum becomes small.
+
+### How to obtain \(\epsilon\) and decay
+
+The per-coordinate loss derivative in the residual stream is of order \(1/n\) from the readout. Entering either branch contributes another \(1/L\). Fixed head size and sequence length preserve this scale through attention, as does the square random output projection. This gives \(1/(Ln)\) for the active attention biases and the `ln_1` affine gradients. The key slice of `qkv.bias` has identically zero loss gradient in exact arithmetic because adding the same key vector at every position shifts each softmax row by a constant. Its optimizer settings matter only through the shared tensor configuration and decay.
+
+Outside the branches, `ln_f`, the patch embedding and the position table see gradients of order \(1/n\) per coordinate. The head parameters see gradients of order one. For each LayerNorm, the gain gradient includes an additional normalized activation of order one, giving the same scale as the bias gradient.
+
+For Muon, multiply the coordinate derivative RMS by \(\sqrt q\) and the input RMS by \(\sqrt p\) to obtain the gradient Frobenius scale of a non-cancelling outer product. This gives \(1/L\) for `proj` and `qkv`, \(1/(L\sqrt F)\) for `fc1`, and \(\sqrt F/L\) for `fc2`. These are the scales of the **unnormalized** Nesterov matrix and hence of its normalization \(\epsilon\). Adam’s outside-the-square-root \(\epsilon\) instead has the units of a **single-coordinate** gradient.
+
+Neither stability nor maximal updates uniquely determines a positive \(\epsilon\) or \(\lambda\). A smaller positive \(\epsilon\) can give the same update exponents. For a tuned nonzero decay, \(\lambda\propto1/\eta\) transfers its per-step shrinkage. A reference decay of zero can simply stay zero.
+
+The qualification about **first-step** \(\epsilon\) matters for `ln_2`. Its backward signal initially contains a random sum, but a learned `fc1.weight` update can map the same signal back coherently. A single positive, time-independent \(\epsilon\) cannot preserve a nonzero fixed ratio to both gradient scales when that alignment occurs.
+
+| MLP backward signal | Initial coordinate RMS | Reason and possible change during training |
+|---|---|---|
+| At `fc2` output, before the residual multiplier in forward order | \(1/(Ln)\) | The residual-stream derivative passes through \(1/L\). This sets `fc2.bias`’s scale. |
+| At `fc1` preactivation | \(1/(LnF)\) | Backpropagating through `fc2` multiplies coordinate RMS by \(\sqrt n\,\sigma_{\rm fc2}=1/F\). The GELU derivative has order-one RMS. This sets `fc1.bias`’s scale. |
+| At the affine output of `ln_2` | \(1/(Ln\sqrt F)\) | The initial transpose of `fc1` contributes \(\sqrt{Fn}\,\sigma_{\rm fc1}=\sqrt F\) in coordinate RMS. After learning, an aligned `fc1` update can raise this signal to \(1/(Ln)\). The smaller initialization scale in Table 1 allows an order-one Adam update from the first step. |
+
+### Assumptions
+
+- The estimates concern typical coordinate RMS and active training directions. Weights are independently initialized across tensors with centered, independent fan-scaled entries. Forward random-sum estimates use fresh weights independent of their inputs. Initial backward estimates use the usual leading-order random cancellation, without assuming that a GELU gate is independent of its own preactivation.
+- The fixed data and labels give nonzero gradients in the groups under discussion. Patch features, pooled features, GELU derivatives and active attention derivatives have non-degenerate moments. LayerNorm input variances stay of order one. Exact symmetries, unused directions and accidental cancellations can give zero gradients.
+- Adam updates have nonvanishing overlap with the training features that generated their gradients. Muon has order-one action on the active normalized singular modes, and the current input has nonvanishing overlap with their right singular subspace. The fixed Newton–Schulz iteration count only needs this property on the modes supporting the update.
+- Learned changes can align with backward directions within a branch and across depth. The depth claim uses coherent accumulation for a nonvanishing fraction of branches. A non-degenerate update means order-one RMS in local features and an order-one total residual-stream change over depth.
+- Optimizer states start at zero. Batch size, token count, loss reduction, number of steps and momentum coefficients stay fixed. Reference learning-rate and decay constants lie in a stable range, and numerical precision resolves the stated gradient scales.

@@ -1,0 +1,53 @@
+## Table 1. Factored Adafactor with momentum and update clipping
+
+Use a residual multiplier of **\(1/L\) at each of the two additions in every block**. This preserves the source forward pass at \(L=1\). In this depth parameterization, a branch can learn an order-one change to its own features and contribute an order-\(1/L\) change to the residual stream. The per-parameter forward multiplier is **\(\mu=1\)** throughout.
+
+Each pair \((a,b)\) multiplies that tensor’s reference hyperparameter by \((n/256)^a L^b\). **Ones** means the gain is initialized deterministically to one. Its standard deviation is exactly zero and has no scaling exponent. Keep \(\beta_1=0.9\) and \(\beta_2=0.95\), both with exponents \((0,0)\), for every tensor in both tables.
+
+| Parameter | Init std \(\sigma\) | \(\mu\) | LR \(\eta\) | \(\epsilon_1\) in \(G^2+\epsilon_1\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) | A lookup exposes one row directly. An active coordinate receives a gradient of order \(1/n\) and can take an order-one step. |
+| `blocks.*.attn_norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) | The gain acts coordinatewise, and its gradient passes through one scaled attention branch. |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | The query projection has fan-in \(n\). Per-head normalization and the attention score operate in fixed dimension. |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | The key projection has fan-in \(n\), and each key head collects gradients from four query heads. |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | The value projection has fan-in \(n\). Head sharing and the sum over attended positions have fixed size. |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | The concatenated attention output has width \(n\). An aligned row update sums over those \(n\) inputs. |
+| `blocks.*.mlp_norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) | The gain acts coordinatewise, and its gradient passes through one scaled SwiGLU branch. |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Fan-in \(n\) sets the initialization and aligned update scales. The SiLU derivative and the other gate factor have order-one typical size. |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | This projection also has fan-in \(n\), and its output is multiplied by an order-one activation. |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Fan-in \(11n/4\) gives the same powers as fan-in \(n\). The residual multiplier supplies the depth factor in the gradient. |
+| `norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) | The final gain acts coordinatewise and receives the readout gradient directly. |
+| `out.weight` | **\((-1,0)\)** | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | The readout must tolerate an aligned width-\(n\) feature change. Its own gradient is a logit derivative times an order-one feature. |
+
+The **readout is the initialization change**. To match the source at the reference width, set \(\sigma_{\rm out}(n)=\sigma_{\rm out}(256)\,256/n\). The embedding and block matrices can keep their PyTorch initialization rules. Keep RoPE and the attention score multiplier \(1/\sqrt{64}\) as written.
+
+## Table 2. Unfactored Adafactor with momentum and no clipping
+
+The exponents are the same. To see why, write \(\overline S\) for the bias-corrected exponential average of \(G^2+\epsilon_1\). For a stored \(R\times C\) matrix, the factored estimate in Table 1 can be written exactly using arithmetic means,
+
+\[
+\widehat V_{ij}^{\rm factored}
+=\frac{\operatorname{mean}_{k}\overline S_{ik}\;
+       \operatorname{mean}_{h}\overline S_{hj}}
+      {\operatorname{mean}_{h,k}\overline S_{hk}}.
+\]
+
+The row and column counts cancel, including for the rectangular embedding and readout. For a one-row gain vector this formula gives \(\overline S_{1j}\) exactly. If the raw gradient scale is \(g\) and \(\epsilon_1\) scales as \(g^2\), both estimators have scale \(g^2\) on typical active entries under the assumptions below. Both normalized updates then have scale one. Factoring can change their directions and numerical sizes.
+
+| Parameter or parameters | Init std \(\sigma\) | \(\mu\) | LR \(\eta\) | \(\epsilon_1\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) |
+| `blocks.*.attn_norm.weight`, `blocks.*.mlp_norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) |
+| `blocks.*.mixer.wq.weight`, `blocks.*.mixer.wk.weight`, `blocks.*.mixer.wv.weight`, `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mlp.w1.weight`, `blocks.*.mlp.w3.weight`, `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+
+## Assumptions behind the derivation
+
+- **Initialization and forward scale.** The embedding and linear maps have independently drawn, centered entries and are independent across tensors at initialization. A block matrix with fan-in proportional to \(n\) therefore produces order-one preactivations at entry standard deviation \(\Theta(n^{-1/2})\). Each branch’s last projection is centered conditional on its input and preceding weights. The \(2L\) initial residual increments consequently have total per-coordinate RMS \(O(\sqrt{2L}/L)\). The embedding supplies an order-one stream even as this random residual contribution vanishes.
+- **Readout and backward scale.** With fixed vocabulary and token count, the logit derivative carries no width or depth power. A readout entry of scale \(1/n\) gives a typical final-stream gradient coordinate of scale \(1/n\). This is the maximal readout initialization scale compatible with an order-one feature step aligned with that gradient, since the logit change can sum coherently over \(n\) coordinates. The initial centered logits have RMS \(O(n^{-1/2})\), while a learned logit change can be order one. I assume typical stream gradients retain scale \(1/n\) through the residual Jacobians. Entering a branch then supplies exactly one additional factor \(1/L\). Order-one activations, fixed head dimension, and ordinary fan-in variance propagation give typical active gradient entries \(g=\Theta(1/(nL))\) for **all** block matrices and gains. The boundary scales are \(g=\Theta(1/n)\) for the embedding and final gain and \(g=\Theta(1)\) for the readout.
+- **Alignment on training data.** A matrix gradient contains outer products of backward signals with the same input features on which its update is evaluated. I assume the normalized update retains a nonzero projection on active training directions. For one active outer product, an updated row contracted with its input can sum \(\Theta(n)\) terms coherently. The fixed batch gives a fixed sum of such contributions. Thus \(\eta=\Theta(1/n)\) produces an order-one preactivation change for a dense projection. A lookup or diagonal gain acts directly on each coordinate and takes \(\eta=\Theta(1)\). This argument uses alignment during training and requires independence only where invoked for initialization.
+- **Accumulation over depth.** At the first step, every nonzero entry contributes with the same descent sign to \(\langle G,U\rangle\) for either optimizer. For a block matrix the first-order loss change from its own update has scale \(\eta\,n^2g=\Theta(1/L)\). For a block gain it has scale \(\eta\,ng=\Theta(1/L)\). Summing over depth gives an order-one learning signal. This is the reason for \(1/L\) when each branch’s *internal* feature update is maximal. Using only the variance of the initial residual sum to choose the multiplier would miss the coherent training contribution.
+- **Data and optimizer state.** The claims concern typical active coordinates over a fixed number of steps, starting with zero optimizer state. They assume nondegenerate training features, finite activation and gradient moments, nonsingular typical normalization scales, and no systematic cancellation of the learning signal by momentum. The normalized row and column energy profiles must introduce no additional powers of width or depth. Table 1 uses the stipulated inactive clipping. An unseen embedding row can have zero gradient, and attention on a sequence of identical value vectors can give zero query and key gradients. No exponent guarantees feature learning on a data direction with identically zero signal.
+- **What the optimizer exponents preserve.** The \(\epsilon_1\) column preserves the tuned ratio \(\epsilon_1/g^2\), including the effect of a finite floor. The decay column preserves the tuned per-step fractional shrinkage \(\eta\lambda\). A zero reference decay stays zero. Fixed optimizer coefficients preserve the averaging horizons in steps. Stability alone leaves room for an asymptotically negligible floor or weaker decay, so it does not uniquely determine those hyperparameters without a choice of what to transfer.

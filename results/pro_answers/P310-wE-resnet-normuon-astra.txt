@@ -1,0 +1,72 @@
+## Table 1. Hyperparameter exponents
+
+Let \(s=n/16\). A pair \((p,q)\) means multiply the reference value by \(s^pL^q\). I use \(\mu=1\) for every parameter and multiply the **whole residual branch by \(1/L\)**, immediately before the skip addition. This choice gives each block an order-one learning-induced change in its internal features and an order-\(1/L\) contribution to the residual stream.
+
+| Parameter | Optimizer | Init std \(\sigma\) | \(\mu\) | Learning rate \(\eta\) | Optimizer \(\varepsilon\) | Decoupled decay \(\lambda\) |
+|---|---|---|---|---|---|---|
+| `blocks.*.conv1.weight` | NorMuon | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(E(s,L)\) | \((1,0)\) |
+| `blocks.*.conv2.weight` | NorMuon | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(E(s,L)\) | \((1,0)\) |
+| `blocks.*.bn1.bias` | AdamW | Exactly zero, initialized at 0 | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.bn1.weight` | AdamW | Exactly zero, initialized at 1 | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.bn2.bias` | AdamW | Exactly zero, initialized at 0 | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.bn2.weight` | AdamW | Exactly zero, initialized at 1 | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `bn_f.bias` | AdamW | Exactly zero, initialized at 0 | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `bn_f.weight` | AdamW | Exactly zero, initialized at 1 | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `head.bias` | AdamW | \((-1/2,0)\), source default, optional | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((0,0)\) |
+| `head.weight` | AdamW | **\((-1,0)\)** | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+| `stem.weight` | AdamW | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+
+Here \(E(s,L)=\min(s^{-1},L^{-1})\) is a **multiplier on the reference NorMuon \(\varepsilon\)**. It is a sufficient rule for keeping a small reference \(\varepsilon\) small at both places where it is used. The two places have different natural scales.
+
+All AdamW moment coefficients, NorMuon momentum, and the NorMuon row second-moment coefficient have exponents \((0,0)\). The decay column preserves the fractional shrinkage \(\eta\lambda\) per step. Maximal feature learning alone does not determine a nonzero decay. A reference decay of zero stays zero.
+
+### Derivation
+
+**Initialization and readout.** A block convolution sums \(9n\) terms. Independent centered weights of standard deviation \(\Theta(n^{-1/2})\) give order-one preactivations, as in the source. The stem has fan-in 27 at every width. At the other end of the network, a learned change in each of the \(n\) pooled features can correlate with its readout weight. Its effect on a logit can therefore have size \(n\sigma_{\rm head}\). The maximal readout initialization compatible with this order-one aligned feature change is \(\sigma_{\rm head}=\Theta(n^{-1})\). To match the source exactly at width 16, multiply the default `head.weight` by \(s^{-1/2}\) **once at initialization**.
+
+At initialization the readout is independent of the features, so its random contribution to a logit is only \(\Theta(n^{-1/2})\). Cross-entropy still supplies an order-one logit derivative as the logits approach zero. The head bias has no sum over width. Its source initialization, zero initialization, and a bounded width-independent initialization are all compatible with the feature scaling.
+
+**Depth.** Write the block as \(x_{\ell+1}=x_\ell+a_L F_\ell(x_\ell)\). At initialization each branch output is centered conditional on its input and its first convolution, because its last convolution is independently centered. The accumulated random residual has coordinate RMS of order \(\sqrt L\,a_L\). During learning, each block's update has a component along the supervised signal. Those components can add over \(L\) blocks. An order-one update inside each unscaled branch then gives an aggregate effect of order \(L a_L\). Taking \(a_L=1/L\) makes that effect order one. The initial accumulated random residual consequently has RMS \(\Theta(L^{-1/2})\), while the pooled stem supplies an order-one residual stream.
+
+This depth choice uses the requirement of **nonvanishing local learning inside the two-convolution branch**. If one only required a stable aggregate update, \(a_L=L^{-\alpha}\) with \(1/2\leq\alpha<1\) could instead be paired with local learning-induced changes of order \(L^{\alpha-1}\). Those local changes vanish with depth. Conversely, requiring each block's *post-multiplier* aligned contribution to stay order one would give an order-\(L\) aggregate.
+
+**NorMuon learning rate.** At one step, either convolution gradient, flattened to \(n\times9n\), has the form
+\[
+G=\sum_{a=1}^{2\cdot16^2} d_a h_a^\top ,
+\]
+where \(h_a\) is an input patch and \(d_a\) is the output derivative at that batch and spatial position. Thus even the momentum after \(T\) steps has rank at most \(512T\), fixed in the stated limit. Newton–Schulz preserves its row space, and dividing rows by scalars preserves membership in that space. NorMuon finally fixes \(\operatorname{RMS}(U)=0.2\), so \(\|U\|_F=\Theta(n)\).
+
+On active patch directions with order-\(n\) patch Gram eigenvalues and nonvanishing update overlap, \(Uh_a\) has order-\(n\) coordinate RMS over the batch and positions. Hence **\(\eta=\Theta(1/n)\)** gives an order-one convolution feature change. The overlap matters here. Entry RMS alone cannot determine the action of a matrix on the training features.
+
+**NorMuon \(\varepsilon\).** The readout sends a derivative of typical size \(1/n\) to each final feature. The residual multiplier supplies one more factor \(1/L\) to either branch convolution gradient. There are \(9n^2\) gradient entries of typical size \(1/(nL)\), so \(\|M\|_F=\Theta(L^{-1})\) under the momentum assumptions below. This is the scale at the **first** use of \(\varepsilon\).
+
+When this normalization is active, the fixed-rank, Frobenius-normalized input to Newton–Schulz has an order-one singular mode. For a nondegenerate fixed iteration, \(\|O\|_F=\Theta(1)\). Consequently
+\[
+\operatorname{RMS}(O)=\frac{\|O\|_F}{\sqrt{n(9n)}}=\Theta(n^{-1}).
+\]
+This gives typical \(\sqrt{V_i}=\Theta(n^{-1})\) on active, distributed rows at the **second** use of \(\varepsilon\). Zero initialization and lack of bias correction change the fixed-step prefactor. Using a full-row-rank polar factor to infer \(n^{-1/2}\) here would miss the fixed batch, spatial size, and training horizon.
+
+One scalar cannot track both \(L^{-1}\) and \(n^{-1}\) at a fixed relative strength along every growth path. The minimum in Table 1 respects both scales. Smaller choices also work in the small-\(\varepsilon\) regime. Moreover, the final RMS normalization can cancel a common attenuation, so feature-update size alone does not force a unique NorMuon \(\varepsilon\).
+
+## Table 2. Gradient scales and the reason for each update
+
+For AdamW, matching \(\varepsilon\) to the typical raw gradient keeps its ratio to \(\sqrt{\hat v}\) fixed, since the square root is taken **before** adding \(\varepsilon\). The normalized update then has order-one entries on active coordinates.
+
+| Parameter group | Typical raw gradient entry | Reason for the learning rate |
+|---|---:|---|
+| `blocks.*.conv1.weight` | \(1/(nL)\) | The aligned update acts on a \(9n\)-entry patch. A \(1/n\) step changes the first convolution's preactivation by order one before `bn2`. |
+| `blocks.*.conv2.weight` | \(1/(nL)\) | The same patch contraction gives an order-one change to the unscaled branch output. The explicit \(1/L\) sets its residual contribution. |
+| `blocks.*.bn1.{weight,bias}` | \(1/(nL)\) | Each affine parameter acts directly on one channel. An order-one step changes the input to the first convolution by order one. |
+| `blocks.*.bn2.{weight,bias}` | \(1/(nL)\) | Each parameter acts directly on one channel feeding the second convolution. Its gradient includes the same branch multiplier. |
+| `bn_f.{weight,bias}` | \(1/n\) | The readout supplies the \(1/n\) derivative. An order-one affine step changes a final channel by order one. |
+| `head.bias` | \(1\) | A bias step changes one logit directly. |
+| `head.weight` | \(1\) | Its gradient is a logit derivative times an order-one pooled feature. Updates align with the features across \(n\) terms, requiring a \(1/n\) step. |
+| `stem.weight` | \(1/n\) | The identity skips carry the residual-stream derivative back to the stem. Its fixed fan-in makes an order-one step sufficient for an order-one stem feature change. |
+
+## Assumptions
+
+- Orders refer to typical active coordinates or RMS over channels and the fixed training positions. The data produce nonzero patches, active ReLUs, and nondegenerate BatchNorm derivatives on the signal directions. BatchNorm uses training statistics and a fixed BatchNorm \(\varepsilon\). Arbitrary fixed data can violate these conditions. For example, all-zero images give zero convolution gradients at initialization.
+- Initial convolution and readout weights are centered, independent across tensors and entries, and independent of the data. Spatial patches may be correlated. Conditional centering of the last convolution suffices for the initial residual variance calculation.
+- Over the fixed training horizon, residual-stream features stay order one and their backpropagated derivatives have typical size \(1/n\). The active patch Gram eigenvalues used in the alignment argument scale as \(n\). The update retains overlap with those directions, and BatchNorm and ReLU pass a nonzero component of the local change.
+- The supervised components of block updates add coherently in their projection on the loss signal. This requires no entrywise alignment of different blocks' random initial outputs. Order-one statements about learning presume reference learning-rate constants in a stable regime.
+- Optimizer states start at zero. Over the fixed number of steps, momentum has no scale-changing cancellation, active singular modes survive Newton–Schulz, and row energy is distributed over order \(n\) channels. NorMuon needs a nonzero matrix update on each step where its final RMS division is evaluated. These rules transfer scaling orders. Exact optimal constants and the behavior of a reference \(\varepsilon\) that already dominates a denominator are not determined by the architecture.

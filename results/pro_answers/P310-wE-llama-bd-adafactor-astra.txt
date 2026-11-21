@@ -1,0 +1,72 @@
+## Table 1. Adafactor width and depth exponents
+
+I use the **CompleteP depth scaling**. Multiply the output of `self.mixer(...)` and the output of `self.mlp(...)` by \(1/L\), each immediately before its residual addition. This gives both branches their source multiplier of \(1\) at the reference depth. Every stored parameter has forward multiplier \(\mu=1\).
+
+Each pair \((p,q)\) denotes a factor \((n/256)^p L^q\) applied to the tensor’s reference hyperparameter. Table 2 supplies the \(B,D\) factors for every row. For weight decay, I preserve the reference run’s total multiplicative shrinkage.
+
+| PyTorch `named_parameters()` name | Init std \((n,L)\) | \(\eta\) \((n,L)\) | \(\varepsilon_1\) \((n,L)\) | \(\lambda\) \((n,L)\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) | A lookup directly changes one residual-stream vector. Its per-coordinate gradient has scale \(1/n\). |
+| `blocks.*.attn_norm.weight`, `blocks.*.mlp_norm.weight` | Exactly zero, gains initialized to one | \((0,0)\) | \((-2,-2)\) | \((0,0)\) | Each gain acts on one coordinate. Its gradient passes through one scaled residual branch. |
+| `blocks.*.mixer.wq.weight`, `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Each projection reads \(n\) features. QK normalization, RoPE, and the attention dot product operate at fixed head dimension. |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | The fan-in is \(n\), and each KV head serves a fixed number of query heads. |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | The concatenated attention output has width \(n\). The residual multiplier acts after this projection. |
+| `blocks.*.mlp.w1.weight`, `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Both projections read \(n\) features. The SwiGLU product and its local derivatives have order-one scale. |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Its fan-in is \(11n/4\). The residual multiplier acts after this projection. |
+| `norm.weight` | Exactly zero, gains initialized to one | \((0,0)\) | \((-2,0)\) | \((0,0)\) | Each gain acts on one coordinate and receives the readout gradient directly. |
+| `out.weight` | \((-1,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | A logit reads \(n\) features. Its cross-entropy derivative and each input feature have width-independent scale. |
+
+**The readout is the only stored tensor whose initialization needs a different width exponent from the source.** Set its standard deviation to \(\operatorname{std}_{256}(256/n)\), where \(\operatorname{std}_{256}\) is the desired reference initialization std. Keep the source embedding, block projection, and RMSNorm initializations. The deterministic norm gains have value exponent zero and identically zero std.
+
+### Derivation
+
+At initialization, a centered projection with \(m=\Theta(n)\) inputs sums \(m\) terms with cancellation. A weight std of order \(m^{-1/2}\) gives order-one branch features. During learning, a row update can **align with its input**. Its contraction with that input then has scale \(m\eta\) for an adaptively normalized update, giving \(\eta=\Theta(n^{-1})\) for the dense projections. Embedding lookups and diagonal norm gains have no such sum, giving \(\eta=\Theta(1)\) on the width axis.
+
+The readout has a second constraint. An order-one feature change aligned with a readout row can change its logit by order \(n\,\operatorname{std}(W_{\rm out})\). The \(1/n\) readout scale permits this change to be order one. Its centered initial logits have RMS of order \(n^{-1/2}\). Since vocabulary size is fixed, backpropagating the cross-entropy derivative through this readout gives a residual-stream gradient of order \(1/n\) per coordinate.
+
+At depth \(L\), the \(2L\) centered initial branch increments, each scaled by \(1/L\), contribute total variance \(O(1/L)\) per residual coordinate. During learning, each **unscaled** branch can change its features by order one. The part of those changes aligned across depth can accumulate to order one after the residual additions. This accounts for the zero depth exponent of the branch learning rates. Differentiating a branch parameter introduces one factor \(1/L\), so its per-sequence gradient scale is \(1/(nL)\). The embedding and final norm receive the \(1/n\) residual-stream gradient, and the readout weight gradient has scale one.
+
+These gradient scales are **squared** in the \(\varepsilon_1\) column. For a stored \(R\times C\) tensor with representative squared-gradient scale \(g^2\), the Adafactor row sum, column sum, and total have scales \(Cg^2\), \(Rg^2\), and \(RCg^2\). Their factored estimate therefore has scale \(g^2\), including for a one-row vector. No additional power comes from the stored matrix shape.
+
+### Batch and duration derivation
+
+Write \(b=B/8\), \(d=D/2^{20}\), and \(u=b/d=4096/S\). For a representative active entry, let \(\rho=B_0 A_0^2/\sigma^2\) be its **squared** step signal-to-noise ratio at reference. Then
+\[
+\frac{A^2}{\sigma^2/B}=\rho u,\qquad
+K=\frac{1+\rho u}{1+\rho},\qquad
+\frac{\mathbb E[G^2]}{\mathbb E[G_0^2]}=\frac{K}{b}.
+\]
+Thus \(K/b\) preserves a tuned \(\varepsilon_1\) as a fraction of the raw second moment.
+
+For a step in the bulk of a long run, the bias-corrected first moment averages over \(\Theta(S)\) independent noise draws. Its RMS has order
+\[
+\sqrt{A^2+\frac{\sigma^2}{BS}}=\Theta\!\left(\frac{\sigma}{\sqrt D}\right),
+\qquad BS=D/32.
+\]
+The first-moment estimates at successive steps are correlated. The RMS of their **sum** has order \(S\sqrt{A^2+\sigma^2/(BS)}\). The expected sum of their absolute magnitudes has the same order under the stipulated slow memory. The larger bias-corrected updates early in the run preserve this order, since \(\sum_{t=1}^S t^{-1/2}=\Theta(\sqrt S)\).
+
+Dividing by a denominator of scale \(\sqrt{A^2+\sigma^2/B}\) and holding the run movement fixed gives the learning-rate factor \(\sqrt{uK}\). Preserving cumulative decay gives \(S\eta\lambda=\Theta(1)\) in the small-per-step-decay regime.
+
+## Table 2. Batch and duration factors for every tensor in Table 1
+
+The exponent pairs below are ordered \((B,D)\). The crossover column gives scaling up to order-one factors. The reference point is in the \(\rho u\ll1\) column.
+
+| Quantity | Factor relative to reference | Noise-dominated step, \(\rho u\ll1\) | Signal-dominated step, \(\rho u\gg1\), if reached |
+|---|---:|---:|---:|
+| Init std or deterministic gain value | \(1\) | \((0,0)\) | \((0,0)\) |
+| Parameter \(\mu\) and residual multiplier | \(1\) | \((0,0)\) | \((0,0)\) |
+| Absolute learning rate \(\eta\) | \(\sqrt{uK}\) | \((1/2,-1/2)\) | \((1,-1)\) |
+| Squared-gradient floor \(\varepsilon_1\) | \(K/b\) | \((-1,0)\) | \((0,-1)\) |
+| Nonzero decay \(\lambda\), small per-step shrinkage | \(\sqrt{u/K}\) | \((1/2,-1/2)\) | \((0,0)\) |
+| \(1-\beta_1\), \(1-\beta_2\) | \((1-\beta_{i,0}^{\,u})/(1-\beta_{i,0})\) using e-folding memory | \((1,-1)\) while slow | \((1,-1)\) while slow |
+
+Both memories have \((n,L)\) exponents \((0,0)\). The exact e-folding prescription is \(\beta_1=0.9^{\,u}\), \(\beta_2=0.95^{\,u}\). It preserves the fraction of the run spanned by each memory and gives the table’s \(1-\beta_i\) powers in the slow-memory limit. There is no additional momentum coefficient. For exact discrete preservation of total weight shrinkage, use \(\eta\lambda=1-(1-\eta_0\lambda_0)^u\) for each tensor. A reference decay of zero stays zero.
+
+### Assumptions and limits of determination
+
+- **Initialization.** Projection matrices and embedding rows are independently initialized, with centered projection entries. Conditional on a branch input and its inner features, its fresh output projection is centered. Tokens, residual coordinates, and different positions need not be mutually independent.
+- **Feature learning.** On active data, normalized row updates have a nonvanishing component aligned with the features they read. Useful residual changes can add coherently across layers. Random forward and backward contractions have bounded RMS at the scales used above. These are the feature-learning assumptions behind the maximal rates.
+- **Data.** Active token frequencies, head sharing, sequence length, and vocabulary introduce no powers of \(n\) or \(L\). Attention has positions with distinct values and a nonzero softmax derivative. An identically zero gradient, such as that of a never-used embedding row, cannot have a non-degenerate gradient update.
+- **Optimizer state.** The averages start empty, are bias-corrected, and have the stipulated slow memories. Update clipping stays inactive. The batch calculation uses the stated independent Gaussian noise across steps and a mean of the stipulated scale over the run. It allows dependence among entries of a sequence’s gradient.
+- **Floor, decay, and crossover.** The tables preserve the relative size of a tuned floor and the total action of a tuned decay. Stability alone leaves the scaling of an irrelevant floor or decay **undetermined**. The numerical crossover is also **undetermined** without the signal-to-noise constants. A tensor-RMS \(\rho\) gives a common floor rule. If those constants differ across entries, the row and column sums of \(A_{ij}^2+\sigma_{ij}^2/B+\varepsilon_1\) determine the individual factored denominators. The convention does not specify an exact finite-run learning-rate crossover for every entry.
+- **Feasible limits.** A run requires a positive integer \(S=D/(32B)\). A limit with \(B/D\to\infty\) cannot describe this training setup. Along feasible paths with \(S\to\infty\) and fixed signal-to-noise constants, \(\rho u\to0\), so the noise-dominated exponents apply. Along fixed-\(S\) paths, the relative memory lengths and the signal-to-noise ratio stay fixed.

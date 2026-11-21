@@ -1,0 +1,73 @@
+A consistent scaling uses a multiplier of \(1/L\) on each residual branch, unit parameter multipliers, and an output-head initialization with standard deviation proportional to \(1/n\). With the SOAP epsilon chosen below, the learning rates scale as \(\sqrt n\) for `tok.weight`, \(1/\sqrt n\) for `out.weight`, and \(1\) for the block weights and RMSNorm gains. These are asymptotic rules for non-degenerate training. The source and batch size determine rank ceilings, while the data and optimizer state determine the actual ranks and finite-width corrections.
+
+## Forward and depth scaling
+
+Use \(\mu=1\) for every parameter. Multiply `self.mixer(...)` and `self.mlp(...)` by \(1/L\), immediately before their respective residual additions. Keep the embedding at coordinate scale \(1\), the hidden linear weights at the usual fan-in initialization, and all RMSNorm gains initialized to one. With fixed head dimension and GQA group size, the attention scale, QK normalization, RoPE and SwiGLU introduce no further \(n\) or \(L\) factors.
+
+At initialization, each residual branch has conditional mean zero because its last projection is fresh, independent and centered. With a common branch multiplier \(\alpha\), the branches contribute \(O(L\alpha^2)\) to the variance of the residual stream. Training gives a different constraint. At the first step, the normalized update to each residual output projection has a positive inner product with its gradient. If each update makes an order-one change to its **unscaled** branch feature, with non-degenerate loss sensitivity, each branch contributes order \(\alpha\) to the first-order loss change. Those contributions add across depth. Taking \(\alpha=1/L\) gives an order-one aggregate training response and allows order-one feature changes inside each branch. The initialized residual stream has order-one scale from the embedding, and the initialized sum of residual branches has RMS \(O(L^{-1/2})\). The depth exponent uses the coherent training response as well as the initialization variance.
+
+The output-head initialization follows from a similar training constraint. A centered readout with entry standard deviation \(\sigma_{\rm out}\) sends a coordinate gradient of order \(\sigma_{\rm out}\) into the residual stream at initialization. An order-one coordinate update aligned with this gradient, such as the update to an active embedding row, can change a loss-relevant logit combination by order \(n\sigma_{\rm out}\). Thus \(n^{-1}\) is the largest readout initialization scale under this alignment. It gives initial logits of RMS \(O(n^{-1/2})\), and the readout itself can change the logits by order one on the first step. To preserve the source’s readout standard deviation at the reference width, use \(\sigma_{\rm out}(n)=\sigma_{\rm out}(256)(n/256)^{-1}\).
+
+## SOAP rank, epsilon and learning rate
+
+For a stored \(a\times b\) linear weight, write \(G=DX^\top\), with \(X\) and \(D\) holding the inputs and output gradients for the tokens. The single-step rank ceiling is \(\min(a,b,256)\). For `tok.weight`, the corresponding factorization uses one-hot token selectors, so the number of distinct input IDs is an additional ceiling. For `mixer.wq.weight`, the first query in each sequence has zero gradient because it can attend to exactly one key. Its token ceiling is therefore \(248\). Repeated inputs, identical contexts and dependencies among token gradients can lower these ranks further.
+
+Write \(h=11n/4\) and \(k=64\max(1,\lfloor n/256\rfloor)\), the stored K/V output width. For the proportional family \(n\in256\mathbb N\), \(k=n/4\). The K/V projections are the matrices whose **single-step fan ceiling** changes regime above the reference width. Their ceiling is \(k\) below \(n=1024\), meets the token ceiling at \(n=1024\), and is \(256\) thereafter. On the source’s full legal width grid, \(k=256\) also at \(1088,1152,1216\), and first exceeds \(256\) at \(1280\). The other matrices reach their token ceilings by \(n=256\), subject to the data-dependent qualifications above.
+
+On the first step, the two covariance eigenspaces are the singular-vector spaces of \(G\). With distinct positive singular values \(s_i\), the update is
+\[
+U=\sum_i \frac{s_i}{s_i+\epsilon}\,u_i v_i^\top .
+\]
+At a later step \(t\), the positive-eigenvalue spaces of the two covariances span the column and row spaces, respectively, of the gradients seen so far. The rotated current gradient and momentum are confined to a box of size at most
+\[
+\min\!\left(a,\sum_{j\le t}r_j\right)
+\times
+\min\!\left(b,\sum_{j\le t}r_j\right),
+\qquad r_j=\operatorname{rank}G_j .
+\]
+Thus the relevant capacity for a covariance is its own fan versus the cumulative rank ceiling. Rank gives no count of nonzero entries inside the box. The carried \(V\) also uses the old coordinate labels after a basis refresh.
+
+A scaling that works without prescribing that support size is to choose a positive epsilon proportional to a **characteristic raw gradient Frobenius norm** \(S\) for each matrix. This is a constant hyperparameter at a given model size. If \(\|G_j\|_F=O(S)\) over the fixed training horizon, every rotated second-moment denominator is between \(\epsilon\) and \(O(S)+\epsilon\), even after basis refreshes. With \(\epsilon\asymp S\), this gives \(\|U\|_F\asymp\|\widehat M\|_F/S\). In particular, a non-cancelling momentum gives an order-one update norm. A much smaller epsilon requires information about the denominators of the entries carrying rotated momentum. A larger epsilon can be offset by a larger learning rate in the epsilon-dominated regime. The table keeps the regularization ratio fixed.
+
+With the readout and residual multipliers above, the residual-stream gradient has typical coordinate scale \(1/n\), and a gradient entering a residual branch has scale \(1/(nL)\). Consequently the block matrices have \(S\asymp \sqrt{ab}/(nL)\asymp 1/L\). The active embedding gradients have \(S\asymp n^{-1/2}\), and the output gradient has \(S\asymp n^{1/2}\) because the cross-entropy logit gradient is order one on the fixed vocabulary scale. For each gain, use the typical **coordinate** gradient scale for Adam’s epsilon.
+
+For a linear weight, the maximum order of \(\|UX\|_F\) is \(\sqrt b\) when \(\|U\|_F\asymp1\) and the token count is fixed. This order is attained under loss alignment. Indeed, \(\langle U,G\rangle=\langle UX,D\rangle\), so \(\langle U,G\rangle\asymp S\) gives the matching lower bound when \(S\asymp\sqrt b\,\|D\|_F\). An order-one output-coordinate change then takes \(\eta\asymp\sqrt{a/b}\). An active embedding row instead has an order-one vector update before applying \(\eta\), spread across \(n\) features, and so takes \(\eta\asymp\sqrt n\). For the gains, Adam gives order-one coordinate updates, which act elementwise on order-one features.
+
+**Finite-width corrections.** The exact first-step learning-rate factor for a linear weight, for unit RMS change across \(m\) token outputs with the inputs held fixed, is \(\sqrt{am}/\|UX\|_F\). In the distinct-singular-value case,
+\[
+\|UX\|_F^2=\sum_i
+\left(\frac{s_i}{s_i+\epsilon}\right)^2\|v_i^\top X\|_2^2.
+\]
+A rank-only crossover approximation needs additional spectral information. For example, if \(X\) has \(d_X\) comparable nonzero singular values and all \(r\) active SOAP modes have order-one response factors, then
+\[
+\eta\asymp\sqrt{\frac{a\,d_X}{b\,r}} .
+\]
+Taking \(d_X=256\) and \(r=\min(k,256)\) for K/V yields a factor proportional to \(n^{-1/2}\) up to \(1024\) and constant thereafter in the proportional family. If epsilon is calibrated to the RMS nonzero singular value instead of the Frobenius norm, its corresponding K/V formula is \(L^{-1}\sqrt{k/(nr)}\). These are conditional first-step formulas. An exact crossover for the carried SOAP state is undetermined from the fans and token count.
+
+For weight decay, preserving the tuned per-step shrinkage means preserving \(\eta\lambda\). Use \(\lambda=\lambda_0\eta_0/\eta\), including any finite-width correction made to \(\eta\). The feature-update criterion alone leaves the shrinkage strength undetermined. A zero reference decay can stay zero.
+
+## Table 1. SOAP on matrices and AdamW on gains
+
+Each pair gives the exponents of \((n/256,L)\). The epsilon column uses the Frobenius calibration for SOAP and the coordinate calibration for AdamW. The decay column assumes fixed per-step shrinkage. For every row, \(\beta_1=0.9\) and \(\beta_2=0.95\) have exponents \((0,0)\). There is no additional momentum coefficient.
+
+| `named_parameters()` name | Stored shape | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(50304\times n\) | \((0,0)\) | \((0,0)\) | \((1/2,0)\) | \((-1/2,0)\) | \((-1/2,0)\) | Lookup sets the residual-stream scale. SOAP supplies order-one vector updates on active rows. |
+| `blocks.*.attn_norm.weight` | \(n\) | Exactly one at init, std \(0\) | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | The gain acts elementwise, and its gradient carries one residual multiplier. |
+| `blocks.*.mixer.wq.weight` | \(n\times n\) | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) | Fan-in init gives order-one raw queries. The branch gradient carries \(1/L\). |
+| `blocks.*.mixer.wk.weight` | \(k\times n\) | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) | The K/V fan ratio tends to a constant and each key serves a fixed number of query heads. |
+| `blocks.*.mixer.wv.weight` | \(k\times n\) | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) | The widening value features are mixed over a fixed sequence length. |
+| `blocks.*.mixer.wo.weight` | \(n\times n\) | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) | The projection mixes widening attention features immediately before residual scaling. |
+| `blocks.*.mlp_norm.weight` | \(n\) | Exactly one at init, std \(0\) | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | The gain acts elementwise, and its gradient carries one residual multiplier. |
+| `blocks.*.mlp.w1.weight` | \(h\times n\) | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) | Fan-in init keeps the SiLU gate input order one. Both fans widen proportionally. |
+| `blocks.*.mlp.w3.weight` | \(h\times n\) | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) | Fan-in init keeps the multiplicative input order one. Both fans widen proportionally. |
+| `blocks.*.mlp.w2.weight` | \(n\times h\) | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) | The projection mixes widening gated features immediately before residual scaling. |
+| `norm.weight` | \(n\) | Exactly one at init, std \(0\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | The final gain receives the readout gradient directly, with no residual multiplier. |
+| `out.weight` | \(50304\times n\) | \((-1,0)\) | \((0,0)\) | \((-1/2,0)\) | \((1/2,0)\) | \((1/2,0)\) | Fixed output fan and widening input give an order-\(\sqrt n\) logit response before applying the learning rate. Replace the source’s \(n^{-1/2}\) initialization. |
+
+## Assumptions
+
+- **Initialization.** The embedding and linear tensors are initialized independently, and their random entries are centered with the stated variances. Each branch’s output projection is independent of its input features at initialization. The two SwiGLU input projections are independent at initialization. These conditions justify the forward variance estimates and the conditional centering across residual branches.
+- **Data and gradients.** Relevant feature RMS values and loss sensitivities have finite, nonzero scales at the layers being transferred. The gradient norm estimates require that token contributions do not cancel at leading order. For example, a batch of constant-token sequences makes the values within each sequence identical. Attention then gives zero query and key gradients at every layer, regardless of the learning rate.
+- **Training alignment.** Matrix updates have an order-one angle factor with the current loss gradient on the token features being learned. Gain gradients are spread over a nonvanishing fraction of coordinates, and the normalized gain updates align with the corresponding feature gradients. The backward signal remains on the stated scale through depth. The depth rule uses coherent loss-relevant contributions across branches. These bounds are taken uniformly over the widths and depths being compared.
+- **Optimizer state.** Moments start at zero, the number of steps is fixed, and the covariance eigenspaces are evaluated in exact arithmetic. The characteristic gradient scales stay valid over those steps, and bias-corrected momentum stays non-degenerate. The Frobenius epsilon choice requires no assumption about the number of occupied rotated coordinates. The optional finite-width crossover additionally assumes comparable input singular values and order-one responses on the active first-step modes.

@@ -1,0 +1,68 @@
+Table 1 keeps the forward pass as written, including `scale=1`. It gives order-one updates to the router logits, routed hidden features, individual expert outputs, and the combined MoE output on training tokens. The routed sum itself has initial RMS of order \(G^{-1/2}\). The shared expert keeps the initial MoE output at order one. If the **routed sum must also start at order one**, Table 2 gives the changes for that requirement.
+
+Both tables use \(\mu=1\) for every parameter. A pair \((a,b)\) denotes \(n^aG^b\). To transfer a tuned value, multiply it by the ratio of the indicated function at \((n,G)\) to its value at \((128,1)\). Write \(N=8G\), \(m=n/G\), and define
+\[
+R(n,G)=\frac{\sqrt N}{\sqrt n\,\sqrt{\max(n,N)}}.
+\]
+Thus \(R\) has exponents \((-1,1/2)\) for \(8G\le n\) and \((-1/2,0)\) for \(8G\ge n\). The piecewise expression accounts for the router crossing from a wide matrix to a tall one.
+
+The \(\epsilon\) column gives a **first-step-matched choice**. The \(\lambda\) column preserves a tuned fractional decay per step. Neither column is uniquely forced by maximal feature updates. All momentum and Adam coefficients have exponents \((0,0)\).
+
+### Table 1. Source routing with `scale=1`
+
+| PyTorch parameter | Optimizer | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---|---:|---:|---:|---:|---:|---|
+| `blocks.*.attn.wk.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((1/2,0)\) | One matrix with \(n\) inputs and \(n/4\) outputs. GQA reuse is a fixed factor. |
+| `blocks.*.attn.wo.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((1/2,0)\) | The concatenated attention output has width \(n\). |
+| `blocks.*.attn.wq.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((1/2,0)\) | Muon acts on the whole \(n\times n\) matrix. Head dimension stays fixed. |
+| `blocks.*.attn.wv.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((1/2,0)\) | The value projection has the same aspect ratio as the key projection. |
+| `blocks.*.moe.router.weight` | Muon | \(R\) | \((0,0)\) | \(R\) | \((0,-1/2)\) | \(R^{-1}\) | A single \(N\times n\) matrix updates \(N\) logits. The smaller init controls feedback through this bottleneck. |
+| `blocks.*.moe.shared_down.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((1/2,0)\) | Dense \(n\times n\) output projection with unit branch gain. |
+| `blocks.*.moe.shared_gate.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((1/2,0)\) | Dense \(n\times n\) gate with order-one SwiGLU factors. |
+| `blocks.*.moe.shared_up.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((1/2,0)\) | Dense \(n\times n\) up projection, active on every token. |
+| `blocks.*.moe.w_down` | Muon | \((-1/2,1/2)\) | \((0,0)\) | \((-1/2,1/2)\) | \((0,-3/2)\) | \((1/2,-1/2)\) | Each member has fan-in \(m\). Its update has a component in the same output direction as the other selected experts. |
+| `blocks.*.moe.w_gate` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,-1/2)\) | \((0,-1)\) | \((1/2,1/2)\) | Each member maps \(n\) inputs to \(m\) gate coordinates and is orthogonalised separately. |
+| `blocks.*.moe.w_up` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,-1/2)\) | \((0,-1)\) | \((1/2,1/2)\) | Same member shape and initial backpropagated gradient scale as the routed gate. |
+| `blocks.*.attn_norm.weight` | AdamW | zero std, ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | A gain acts on one feature coordinate. Its gradient includes the attention input derivative. |
+| `blocks.*.moe_norm.weight` | AdamW | zero std, ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | The shared expert supplies a full-width gradient to this gain even at initialization. |
+| `norm.weight` | AdamW | zero std, ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Its gradient is a normalized feature times a readout derivative of order \(1/n\). |
+| `out.weight` | AdamW | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | The fixed-vocabulary readout update sums coherently over \(n\) input coordinates. |
+| `tok.weight` | AdamW | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | A lookup directly updates a feature vector. An observed row receives gradients of order \(1/n\) per coordinate. |
+
+The two changes to the source's **width-dependent initialization** in this prescription are `out.weight` and `blocks.*.moe.router.weight`. The RMSNorm gains keep their deterministic initialization. There is no depth factor, additional attention multiplier, or change to RoPE.
+
+### Table 2. Changes for an order-one routed sum at initialization
+
+Set `moe.scale` to \(\sqrt G\), applied **after the normalized routed sum and before adding the shared expert**. The multiplier is one at the reference point. The following entries replace their counterparts in Table 1.
+
+| PyTorch parameter | LR \(\eta\) | Muon \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---|
+| `blocks.*.moe.router.weight` | \(R\) | \((0,0)\) | \(R^{-1}\) | The branch gain multiplies the initial router gradient by \(\sqrt G\). |
+| `blocks.*.moe.w_down` | \((-1/2,0)\) | \((0,-1)\) | \((1/2,0)\) | A direct output update of RMS \(G^{-1/2}\) per expert now gives an order-one coherent update to the routed sum. |
+| `blocks.*.moe.w_gate` | \((-1/2,-1/2)\) | \((0,-1/2)\) | \((1/2,1/2)\) | The hidden-feature update stays order one. Its initial gradient gains \(\sqrt G\). |
+| `blocks.*.moe.w_up` | \((-1/2,-1/2)\) | \((0,-1/2)\) | \((1/2,1/2)\) | The same branch gain enters the up-projection gradient. |
+
+### Assumptions and derivation
+
+1. **Initial signal sizes.** Take independent, centered weight entries with the stated standard deviations, independent across experts, router, embedding, and readout. RMS means a typical coordinate on a token. Condition on the MoE input and the selected indices. Fan-in initialization gives each expert output \(v_e\) order-one RMS, and its independent down matrix centers it. If \(p_e\) is the normalized selected score, then \(p_e=\Theta(1/G)\) for typical selected experts and \(\sum p_e^2=\Theta(1/G)\). Hence the initial RMS of \(A\sum p_ev_e\) is \(\Theta(A/\sqrt G)\), where \(A=1\) or \(\sqrt G\). This calculation uses independence **before training**. Applying the same cancellation to learned down updates would give the wrong LR.
+
+2. **Muon update on a training input.** For a member with \(i\) inputs and \(o\) outputs, a training vector of norm \(\Theta(\sqrt i)\) has an order-one fraction of its norm in the gradient's active right singular space. In the single-token case this follows directly from the outer product \(d x^\top\), whose polar factor maps \(x/\|x\|\) to \(d/\|d\|\). For a fixed batch, assume the token has a nonvanishing projection on modes retained by the stated Newton–Schulz iterations. Its direct preactivation update then has RMS
+   \[
+   \Theta\!\left(\eta\sqrt{\max(i,o)}\sqrt{i/o}\right).
+   \]
+   This gives \(n^{-1/2}\) for dense proportional-width matrices, \(\sqrt m/n\) for routed gate and up, and \(R\) for the router. For routed down, the direct expert-output update has RMS \(\Theta(\eta\sqrt m)\). Selected experts receive the same token's residual derivative. Assuming their polar updates retain a nonvanishing component in that common direction, the routed update has RMS contribution \(\Theta(A\eta\sqrt m)\). Setting it to order one gives \(\eta_{\rm down}=1/(A\sqrt m)\). With Table 1, updates to the gate or router **alone** can have a vanishing effect on the initial routed sum even though their own features change by order one. Table 2 supports an order-one initial routed feature as well.
+
+3. **Readout and router feedback.** A readout row initialized at std \(1/n\) gives initial logits of RMS \(\Theta(n^{-1/2})\) and a nonzero residual derivative \(\delta\) of RMS \(\Theta(1/n)\). An Adam readout step aligned with a training feature changes a logit by order \(n\eta\). For the router, a sufficient initialization condition is \(\|W_R\|_{\rm op}=O(\sqrt{N/n})\). It bounds the RMS logit change from an RMS-one upstream update even when that update aligns with the router. An iid matrix has operator norm of order \(\sigma_R\sqrt{\max(n,N)}\), giving the choice \(\sigma_R=R\). Muon with \(\eta_R=R\) preserves this bound for a fixed number of steps. Ordinary fan-in init can allow growing logit changes from aligned upstream updates when \(N\ll n\). The prescription makes initial router logits small in that regime. Their ranks are still random, and the first learned logit update is order one. This assumes sufficient numerical precision to resolve the initial ranking.
+
+4. **Initial Muon gradient norms.** A dense projection has input norm \(\Theta(\sqrt n)\) and output derivative norm \(\Theta(1/\sqrt n)\), giving an order-one Frobenius norm. For a selected routed down matrix the single-token gradient is \(A p_e\,\delta h_e^\top\), with \(\|h_e\|=\Theta(\sqrt m)\). Its Frobenius norm is \(\Theta((A/G)\sqrt{m/n})\). For gate and up, \(W_{{\rm down},e}^{\top}\delta\) initially has coordinate RMS \(\Theta(1/\sqrt{nm})\). Multiplying by \(A p_e\), an order-one SwiGLU derivative factor, and the input outer product gives Frobenius norm \(\Theta(A/G)\). These estimates assume a generic initial readout direction and no leading cancellation over contributing tokens. They use **one member's norm**. The fixed routed fraction affects constants.
+
+5. **Router gradient and the limitation on \(\epsilon\).** Write \(\bar v=\sum p_ev_e\), let \(s_e\) be the sigmoid score, and let \(\ell_e\) be its input logit. For a selected expert the exact derivative is
+   \[
+   \frac{\partial L}{\partial\ell_e}
+      =A p_e(1-s_e)\,\delta^\top(v_e-\bar v).
+   \]
+   Unselected experts have zero derivative. The centered inner product initially has typical size \(n^{-1/2}\) under the independent readout. Taking the norm over selected experts and multiplying by the input norm \(\sqrt n\) gives router gradient Frobenius norm \(\Theta(A/\sqrt G)\). Later, if the RMS centered inner product is \(C_t\), the corresponding scale is \(A\sqrt{n/G}\,C_t\) under the same fixed-batch noncancellation assumption. Learned expert alignment can make \(C_t\) much larger. The routing fraction does not determine it. Consequently, a fixed \(\epsilon\) that remains a prescribed fraction of the router momentum norm **at every step** cannot be derived from \(n,G\) alone. The same issue arises for gate and up when the learned down matrices align with \(\delta\).
+
+6. **Optimizer state and decay.** Assume zero initial optimizer state, fixed batch and step counts, and nonvanishing signal on the modes of interest. Momentum, Nesterov lookahead, and bias correction then introduce width-independent factors at the first step. The tabulated \(\epsilon\) matches the scale of Muon's initial nonzero Frobenius norm or Adam's initial nonzero *coordinate* gradient, with a small tuned prefactor. Smaller positive values can yield the same leading updates. Adam's outside-the-root convention gives \(1/n\) for gains and observed embedding rows and order one for the head. Holding \(\eta\lambda\) fixed gives the decay column exactly. Zero decay transfers as zero, and the stability criterion alone also allows asymptotically weaker decay.
+
+7. **Scope of non-degeneracy.** The conclusions concern typical active features on informative training tokens, with delocalized width coordinates, finite activation moments, order-one residual RMS, and nonsaturated typical selected scores. They do not ensure an update to each member on each batch. Exchangeability gives an initial marginal selection probability of \(1/4\), without guaranteeing 64 tokens for any particular expert. Data can also remove a gradient identically. For example, a sequence with identical value vectors has attention output independent of its query and key scores. No exponents can guarantee a data-driven maximal update in that case. The formulas use the stated compatible head dimensions. If \(G\) does not divide \(n\), using \(m=\lfloor n/G\rfloor\) in the member formulas gives the same exponents throughout \(1\le G\le n\).

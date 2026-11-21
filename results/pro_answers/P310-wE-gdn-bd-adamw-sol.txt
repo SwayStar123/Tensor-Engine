@@ -1,0 +1,74 @@
+## Table 1 — AdamW
+
+Each triple gives the exponents of \((n,B,D)\). The \(B,D\) columns apply to the long-run regime \(S=D/(32B)\to\infty\). Table 2 gives the formulas for finite \(S\) and for retaining the mean-gradient term in Adam’s denominator. Braces and block ranges expand to the corresponding `named_parameters()` names.
+
+I use the gauge \(\mu=1\) throughout. Both residual additions also have coefficient \(1\). The \(\epsilon\) column preserves its ratio to the scale of \(\sqrt{\hat v}\), and the \(\lambda\) column preserves cumulative multiplicative shrinkage over the run.
+
+| Parameter name | Init std | Forward \(\mu\) | Learning rate \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | \(1-\beta_1,\ 1-\beta_2\), each | Width rationale |
+|---|---|---|---|---|---|---|---|
+| `tok.weight` | \((0,0,0)\) | \((0,0,0)\) | \((0,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12,0)\) | \((0,\tfrac12,-\tfrac12)\) | \((0,1,-1)\) | Lookup directly supplies each residual coordinate. |
+| `blocks.[0–3].{attn_norm,mlp_norm}.weight`, `norm.weight` | Zero, fixed init \(1\) | \((0,0,0)\) | \((0,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12,0)\) | \((0,\tfrac12,-\tfrac12)\) | \((0,1,-1)\) | Each gain directly modulates one normalized coordinate. |
+| `blocks.[0–2].mixer.{wq,wk,wv}.weight` | \((-\tfrac12,0,0)\) | \((0,0,0)\) | \((-1,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12,0)\) | \((1,\tfrac12,-\tfrac12)\) | \((0,1,-1)\) | Dense fan-in \(n\) supplies each channel before convolution. |
+| `blocks.[0–2].mixer.{q_conv,k_conv,v_conv}` | \((0,0,0)\) | \((0,0,0)\) | \((0,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12,0)\) | \((0,\tfrac12,-\tfrac12)\) | \((0,1,-1)\) | Each channel uses four taps, even as the number of channels grows. |
+| `blocks.[0–2].mixer.{a_proj,b_proj}.weight` | \((-\tfrac12,0,0)\) | \((0,0,0)\) | \((-1,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12,0)\) | \((1,\tfrac12,-\tfrac12)\) | \((0,1,-1)\) | Each decay or write logit sums \(n\) inputs and controls one fixed-size head. |
+| `blocks.[0–2].mixer.decay_bias` | Zero, fixed init \(-4\) | \((0,0,0)\) | \((0,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12,0)\) | \((0,\tfrac12,-\tfrac12)\) | \((0,1,-1)\) | Each bias directly shifts one head’s decay logit. |
+| `blocks.[0–2].mixer.g_proj.weight` | \((-\tfrac12,0,0)\) | \((0,0,0)\) | \((-1,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12,0)\) | \((1,\tfrac12,-\tfrac12)\) | \((0,1,-1)\) | Each output gate has dense fan-in \(n\). |
+| `blocks.[0–2].mixer.wo.weight` | \((-\tfrac12,0,0)\) | \((0,0,0)\) | \((-1,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12,0)\) | \((1,\tfrac12,-\tfrac12)\) | \((0,1,-1)\) | Each residual output sums \(n\) gated head channels. |
+| `blocks.3.mixer.{wq,wk,wv}.weight` | \((-\tfrac12,0,0)\) | \((0,0,0)\) | \((-1,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12,0)\) | \((1,\tfrac12,-\tfrac12)\) | \((0,1,-1)\) | Each projection has fan-in \(n\). Four-way KV sharing is a constant. |
+| `blocks.3.mixer.wo.weight` | \((-\tfrac12,0,0)\) | \((0,0,0)\) | \((-1,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12,0)\) | \((1,\tfrac12,-\tfrac12)\) | \((0,1,-1)\) | The attention output projection sums \(n\) head channels. |
+| `blocks.[0–3].mlp.{w1,w3}.weight` | \((-\tfrac12,0,0)\) | \((0,0,0)\) | \((-1,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12,0)\) | \((1,\tfrac12,-\tfrac12)\) | \((0,1,-1)\) | The two inputs to the SwiGLU product each have fan-in \(n\). |
+| `blocks.[0–3].mlp.w2.weight` | \((-\tfrac12,0,0)\) | \((0,0,0)\) | \((-1,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12,0)\) | \((1,\tfrac12,-\tfrac12)\) | \((0,1,-1)\) | Each output sums \(11n/4\) SwiGLU activations. |
+| `out.weight` | \((-1,0,0)\) | \((0,0,0)\) | \((-1,\tfrac12,-\tfrac12)\) | \((0,-\tfrac12,0)\) | \((1,\tfrac12,-\tfrac12)\) | \((0,1,-1)\) | Each logit sums \(n\) features. Fixed-vocabulary loss gives order-one readout gradients. |
+
+The source initialization needs one change. Initialize `out.weight` with centered entries of std \(C/n\). To match the source at \(n_0=256\), multiply the freshly initialized `out.weight` by \(\sqrt{256/n}\). The other source initializations already have the powers in the table. A deterministic initialization has zero std and therefore no std exponent. AdamW has no additional momentum coefficient here.
+
+### Width derivation
+
+An independent centered row with fan-in \(k\) acting on order-one coordinates produces an output of variance proportional to \(k\,\mathrm{Var}(W_{ij})\). Thus the hidden dense maps use std \(\Theta(n^{-1/2})\). Embedding lookup, elementwise gains, decay biases and the four-tap convolutions each use a fixed number of parameters per output coordinate. The head-local operations introduce no growing sum. RoPE, QK normalization, attention softmax and the delta scan all act over fixed dimensions or a fixed sequence length. In the delta scan, the state transition is \(a_t(I-\beta_t k_t k_t^\top)\). It is contractive for \(0<a_t<1\), \(0<\beta_t<1\) and \(\|k_t\|\le 1\). The fixed output-norm epsilon bounds the normalization derivative even when the scan output is near zero. Four blocks give a fixed number of residual additions.
+
+The readout also has to accommodate **trained changes** to its input. For example, hold the rest of the model fixed and vary one final RMSNorm gain vector. On a training example, the directional change in logits along the cross-entropy gradient is exactly \(\sum_i g_i\Delta\gamma_i\), where \(g_i\) is the gradient of that gain. An independent readout initialized at std \(n^{-1/2}\) gives typical \(g_i=\Theta(n^{-1/2})\). An aligned, order-one gain update would give a logit change of order \(\sqrt n\) in that direction. Initializing the readout at std \(n^{-1}\) makes an order-one gain update compatible with order-one logit changes. Its independent initial logits are \(O(n^{-1/2})\), and an aligned readout update of \(O(n^{-1})\) per entry can change logits by order one.
+
+In this gauge, the fixed-vocabulary cross-entropy gives order-one logit gradients. Backpropagating through the readout gives \(\Theta(n^{-1})\) gradients at typical residual coordinates. A hidden dense transpose with centered \(n^{-1/2}\)-scale initialization preserves that gradient scale under the usual cancellation assumption. Head-local derivatives, fixed-size reuse and prenorm preserve the width power. Consequently, hidden parameter gradients have typical per-entry scale \(n^{-1}\), including the head gates, taps, biases, gains and active embedding entries. A readout gradient entry is a logit gradient times a feature and has scale \(n^0\). Matching \(\epsilon\) to the gradient RMS lets Adam cancel these gradient powers.
+
+For a dense map, the data-dependent Adam update can have an order-\(n\) inner product with a training input before multiplication by \(\eta\). For a single outer-product gradient \(g_i x_j\), the sign-normalized row already gives this scaling through \(\sum_j |x_j|\). The table assumes the corresponding coherence on training features for the accumulated updates. Thus \(\eta\) has width power \(-1\) on all dense maps. A tap, bias, norm gain or selected embedding coordinate acts through a fixed-size operation and can use width power \(0\). These powers give order-one width scaling for the parameter-induced feature changes.
+
+### Batch and duration derivation
+
+Write \(s(n)\) for the per-sequence gradient noise std, distinct from the initialization std, and set \(A=c\,s(n)/\sqrt D\). Define
+\[
+H=\sqrt{B^{-1}+c^2D^{-1}}.
+\]
+A step gradient has second moment \(s(n)^2H^2\), so \(\sqrt{\hat v}\) has scale \(s(n)H\). Write \(w_{tu}\) for the normalized, bias-corrected first-moment weights. Then
+\[
+\mathbb E[\hat m_t]=A,\qquad
+\operatorname{Var}(\hat m_t)=\frac{s(n)^2}{B}\sum_{u\le t}w_{tu}^2.
+\]
+At a fixed positive fraction of the run, \(\sum w_{tu}^2=\Theta(1/S)\). Since \(BS=D/32\), the first moment’s mean and noise have the same \(D^{-1/2}\) power. Its typical scale is \(s(n)/\sqrt D\).
+
+The slow first moment correlates updates across a fixed fraction of the run. The cumulative signed update has RMS of order \(S\) times the typical bulk update, and the expected path length has that same order. Bias correction makes the early noise scale \(s(n)/\sqrt{Bt}\), whose sum has the same order as the bulk contribution. The run-level adaptive displacement therefore has scale
+\[
+\eta\,\frac{S}{\sqrt D\,[H+\epsilon/s(n)]}.
+\]
+Keeping this fixed in \(B,D\) gives \(\eta\propto B[H+\epsilon/s(n)]/\sqrt D\), times its width factor. With \(\epsilon\) matched to \(s(n)H\), this yields the batch and duration powers in Table 1. The same calculation gives the coupled rule below if a different epsilon scaling is chosen.
+
+The movement condition alone leaves the \(B,D\) powers of **\(\epsilon\) and \(\lambda\) undetermined**. Any asymptotically negligible \(\epsilon\) gives the same learning-rate powers as matching it. A dominating \(\epsilon\) requires the corresponding change to \(\eta\). Zero or vanishing cumulative decay is also compatible with the feature-update criterion. The stated decay powers transfer a chosen nonzero amount of regularization.
+
+### Table 2 — Joint scaling and finite-run formulas
+
+Here \(p=1\) for dense weights and \(p=0\) for the other tensors. Use \(s(n)\propto n^{-1}\) for hidden parameters and \(s(n)\propto n^0\) for `out.weight`. Subscript \(0\) denotes the reference configuration, with \(S_0=4096\).
+
+| Quantity | Rule |
+|---|---|
+| \(\epsilon\), matched choice | \(\displaystyle \epsilon=\epsilon_0\,\frac{s(n)H}{s(n_0)H_0}\). Zero stays zero. |
+| \(\eta\), general epsilon | \(\displaystyle \eta\asymp n^{-p}\frac{B}{\sqrt D}\left(H+\frac{\epsilon}{s(n)}\right)\). The proportionality can be calibrated at the reference point. |
+| \(\eta\), matched epsilon | \(\displaystyle \eta\propto n^{-p}\sqrt{\frac BD}\sqrt{1+c^2B/D}\). This is an order-of-magnitude movement rule. |
+| \(\lambda\), fixed cumulative shrinkage | \(\displaystyle \lambda=\frac{1-(1-\eta_0\lambda_0)^{S_0/S}}{\eta}\) for constant per-step \(\eta,\lambda\) and positive reference shrink factor. For long runs, \(\lambda\asymp 1/(\eta S)\) when reference decay is nonzero. |
+| \(\beta_1,\beta_2\), fixed run fractions | \(\displaystyle \beta_i=\beta_{i,0}^{S_0/S}\), using e-folding time as the memory length. Thus \(1-\beta_i\sim(-\log\beta_{i,0})S_0/S\) for long runs. |
+
+### Assumptions
+
+- Widths are multiples of \(256\), and depth, sequence length, head dimension, KV sharing ratio, vocabulary and numerical normalization constants are fixed. Admissible batch and duration pairs must give at least one step, so \(D\ge 32B\). Arbitrary independent paths with \(D/B\to 0\) have no training run under the setup.
+- Random initial tensors are independent across tensors and centered with independent entries within each tensor. Embedding rows are reused when tokens repeat. Norm gains and decay biases start at their specified deterministic values. The width analysis takes the usual cancellation for centered dense weights in forward and backward products at initialization.
+- During learning, typical adaptive dense updates have an aligned component on the training features they act on. The batch convention specifies only marginal noise per entry and independence across steps. It does not imply this alignment across entries or inputs. The width rules apply to active, non-degenerate features with this coherence.
+- Data excite the paths whose updates are being scaled. Decay needs history, attention Q and K need a choice among positions, and delayed convolution taps need inputs at their lag. The write gate can change the direction of the scan output once there is history. Unseen embedding rows and structurally inactive paths have no adaptive update.
+- The prescribed gradient mean and noise scales describe the run for purposes of \(B,D\) transfer. AdamW starts with zero moments and uses bias correction. Run displacement is measured in expected path length or typical net displacement, with signed noise measured in RMS. The width criterion concerns feature changes on this run scale. Individual steps can shrink as the number of steps grows.

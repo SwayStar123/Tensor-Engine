@@ -1,0 +1,81 @@
+The fixed-depth width scaling is derivable. A joint width–depth transfer table for the supplied model is undetermined. The obstacle is the exact Sinkhorn implementation: its last normalization makes the residual stream transport strictly contractive, uniformly in the logits. The usual residual depth scaling then sends the stream features to zero. Compensating for this requires an additional depth-transport mechanism or a separate analysis of a critical nonlinear recurrence.
+
+### Width scaling
+
+Use unit forward multipliers and write all powers relative to \(n_0=64\). For a width-wide linear map with fan-in proportional to \(n\), centered initialization with standard deviation \(n^{-1/2}\) gives order-one preactivations. For one output row, Lion can align the update with a training input, giving a preactivation change of order \(n\eta\). Thus the maximal generic rate is \(n^{-1}\). This applies to all seven body matrices. The fixed head dimension, the fixed GQA sharing ratio, and the fixed sequence length introduce no additional width powers. For an embedding lookup or an RMSNorm gain, the direct feature change is coordinatewise, so the rate is order one.
+
+The head, `hc.fn`, and `collapse.fn` require a different initialization argument. Each maps order-\(n\) inputs to a fixed number of outputs. For one row \(w\) and its input \(u\),
+\[
+\Delta(w^\top u)=\Delta w^\top u+w^\top\Delta u+\Delta w^\top\Delta u.
+\]
+The first term gives \(\eta\asymp n^{-1}\) as before. For the second, independence between \(w\) and \(\Delta u\) is unsafe. An upstream sign update driven by a gradient component \(a w\) can give
+\[
+w^\top\Delta u=-\eta_u\,\operatorname{sign}(a)\|w\|_1,
+\]
+which has size \(n\sigma\) at an order-one feature rate. The same power occurs if the sign retains an order-one correlation with that component in the presence of other gradients. The head can then produce divergent logits, and a routing projection can drive its sigmoid or softmax into saturation. In the unit-multiplier gauge, \(n^{-1}\) is the largest generic initialization standard deviation that controls this feedback. This is an effective-scale rule. A smaller nonzero initialization can also work with exact Lion arithmetic. An exactly zero head blocks upstream gradients on the first step.
+
+The \(n^{-1}\) routing initialization gives centered dynamic logits of size \(n^{-1/2}\) at initialization. With all the source’s static biases zero, the streams coincide in the initialized width limit. So the width powers alone give no guarantee of non-degenerate stream routing. Fixed, nonuniform `base_post` entries can create stream contrast, and fixed, nonuniform read or collapse biases can expose that contrast. These are initialization choices with width power zero. Also, `base_res` has four exact row-offset gauge directions because its logits enter a row softmax. There is no feature-update condition on those directions.
+
+### Depth scaling
+
+Let \(\rho\) multiply `post[..., None] * branch[..., None, :]` in both sublayers. Write \(e=10^{-6}\) for the Sinkhorn epsilon and let \(s_k\) be the sum of column \(k\) immediately before the last column normalization. Each entry at that point is at most one, so
+\[
+\sum_j B_{jk}=\frac{s_k}{s_k+e}
+\ \le\ q=\frac{4}{4+e}<1.
+\]
+This holds for every token, every layer, and every choice of weights. In the maximum over streams and tokens of the width RMS, the skip map has norm at most \(q\). After \(K=2L\) sublayers,
+\[
+\|X^{(K)}\|
+\le q^K\|X^{(0)}\|
+  +2|\rho|\sum_{i=1}^{K}q^{K-i}\|F_i\|.
+\]
+With the fan-in initialization in the table, the branch-output RMS has bounded expectation uniformly in \(n\) and \(L\). The normalized input and the fresh body weights suffice for this bound. Consequently any \(\rho=o(1)\), including \(L^{-1/2}\) and \(L^{-1}\), sends the final stream RMS to zero at initialization. The positive epsilon in the final RMSNorm matters in this strict limit. The explicit skip contribution of the copied embedding is bounded by \(q^{2L}\), regardless of \(\rho\).
+
+The depth dependence can be seen even with zero routing logits. In that case the common stream mode is multiplied by the same \(r<1\) at every sublayer. In exact arithmetic, \(r=\phi^{39}(1+4e)\), where \(\phi(s)=s/(s+e)\). For direct transport along this mode, independent centered writes accumulate variance with the factor
+\[
+S_2(K)=\frac{1-r^{2K}}{1-r^2},
+\]
+and coherent changes accumulate with the factor
+\[
+S_1(K)=\frac{1-r^K}{1-r}.
+\]
+The corresponding scales for order-one terminal variance and terminal change are \(\rho\asymp S_2^{-1/2}\) and an unscaled branch change of order \(1/(\rho S_1)\). These are geometric, non-monomial expressions. They calibrate the terminal effect in this scalar transport calculation. An update \(j\) sublayers from the end still has direct transport factor \(r^j\). A terminal calibration therefore gives no depth-uniform learning rule for the early layers. A scalar calibrated to the zero-logit \(r\) also fails to restore the column sums for general learned logits.
+
+An exact tokenwise column renormalization could preserve the common stream mode, and exact row sums would additionally preserve the stream mean. Those are changes to the forward computation. For comparison, with exact doubly stochastic transport, fresh centered branches, and coherent training changes, the usual residual calculation is
+\[
+L\rho^2=O(1),\qquad L\rho\,u=\Theta(1),
+\]
+where \(u\) is an unscaled branch feature change. The choice \(\rho=L^{-1/2}\) retains order-one initialization variance from the branches and gives \(u\asymp L^{-1/2}\). If order-one changes *inside* each branch are required, the same coherent calculation instead gives \(\rho=L^{-1}\), with vanishing accumulated branch variance at initialization.
+
+Even in that modified model, the routing tensors need their own sensitivity analysis. With uniformly mixing, exactly doubly stochastic skips, stream differences have size \(O(\rho)\) after starting from identical streams. A write-gate perturbation acts directly at order \(\rho\). A read-gate perturbation changes the contrast component of the normalized input at order \(\rho\), so its contrast-mediated write is order \(\rho^2\). The common component of a read-gate perturbation rescales the RMSNorm input. Its radial derivative has the factor \(e_{\rm RMS}/(\operatorname{RMS}(x)^2+e_{\rm RMS})\), which gives a separate, fixed-epsilon contribution. A mixing-gate perturbation acts on stream differences and has zero direct effect on the mean under exact double stochasticity. In the first sublayer it has zero effect on identical input streams under exact column stochasticity. These sensitivities differ even though the three sets of logits share one `hc.fn.weight` tensor and one Lion rate. Applying the body’s depth exponent to this tensor would require additional assumptions about which effects remain active and align.
+
+### Table 1. Lion
+
+Each pair gives the exponent of \((n,L)\). **U** means the depth exponent is undetermined for the requested transfer with the supplied transport. The width entries are fixed-depth maximal generic choices on active directions. All parameter forward multipliers are \(\mu=1\), with exponents \((0,0)\). The table uses \(\rho=1\) for fixed-depth width transfer and specifies no joint-limit branch multiplier.
+
+Lion has no optimizer \(\epsilon\). Keep \(\beta_1=0.9\) and \(\beta_2=0.99\), both with exponents \((0,0)\). The decay column preserves a tuned per-step shrinkage \(d=\eta\lambda\), so \(\lambda=d/\eta\). Feature learning alone does not determine \(d\), and zero decay can stay zero.
+
+| PyTorch parameter name | Init standard deviation or deterministic value | Lion \(\eta\) | \(\lambda\) for fixed nonzero \(d\) | Reason |
+|---|---|---:|---:|---|
+| `embed.weight` | \((0,\mathrm U)\). Keep the reference order-one std. | \((0,\mathrm U)\) | \((0,\mathrm U)\) | Lookup gives an order-one coordinatewise update on active rows. |
+| `blocks.*.attn.body.wq.weight`<br>`blocks.*.attn.body.wk.weight` | \((-1/2,\mathrm U)\). Keep fan-in init. | \((-1,\mathrm U)\) | \((1,\mathrm U)\) | Width-wide fan-in precedes fixed-size per-head normalization. |
+| `blocks.*.attn.body.wv.weight`<br>`blocks.*.attn.body.wo.weight` | \((-1/2,\mathrm U)\). Keep fan-in init. | \((-1,\mathrm U)\) | \((1,\mathrm U)\) | Both fan-ins grow with width. Attention combines a fixed number of positions per head. |
+| `blocks.*.mlp.body.w1.weight`<br>`blocks.*.mlp.body.w3.weight`<br>`blocks.*.mlp.body.w2.weight` | \((-1/2,\mathrm U)\). Keep fan-in init. | \((-1,\mathrm U)\) | \((1,\mathrm U)\) | Both SwiGLU factors have order-one coordinates, and the output projection has growing fan-in. |
+| `blocks.*.attn.norm.weight`<br>`blocks.*.mlp.norm.weight`<br>`norm.weight` | Deterministic \(1\). No std exponent. | \((0,\mathrm U)\) | \((0,\mathrm U)\) | The learned gain acts coordinatewise. |
+| `blocks.*.attn.hc.fn.weight`<br>`blocks.*.mlp.hc.fn.weight` | \((-1,\mathrm U)\). Replace the default \(n^{-1/2}\) std. | \((-1,\mathrm U)\) | \((1,\mathrm U)\) | Fixed 24-logit readout with upstream sign feedback. The three slices share one tensor. |
+| `blocks.*.attn.hc.alpha_pre`<br>`blocks.*.attn.hc.alpha_post`<br>`blocks.*.attn.hc.alpha_res`<br>`blocks.*.mlp.hc.alpha_pre`<br>`blocks.*.mlp.hc.alpha_post`<br>`blocks.*.mlp.hc.alpha_res` | Deterministic \(0.01\). No std exponent. | \((0,\mathrm U)\) | \((0,\mathrm U)\) | Each scalar gates a fixed-size logit slice whose trained readout can be order one. |
+| `blocks.*.attn.hc.base_pre`<br>`blocks.*.mlp.hc.base_pre` | Deterministic zero in the source. An asymmetric read bias, if used, is width-constant. | \((0,\mathrm U)\) | \((0,\mathrm U)\) | Direct offsets to four read logits. |
+| `blocks.*.attn.hc.base_post`<br>`blocks.*.mlp.hc.base_post` | Deterministic zero in the source. An asymmetric write bias, if used, is width-constant. | \((0,\mathrm U)\) | \((0,\mathrm U)\) | Direct offsets to four write logits. |
+| `blocks.*.attn.hc.base_res`<br>`blocks.*.mlp.hc.base_res` | Deterministic zero. No std exponent. | \((0,\mathrm U)\) | \((0,\mathrm U)\) | Direct offsets to sixteen mixing logits, with row-offset gauge freedom. |
+| `collapse.fn.weight` | \((-1,\mathrm U)\). Replace the default \(n^{-1/2}\) std. | \((-1,\mathrm U)\) | \((1,\mathrm U)\) | Fixed four-logit readout with upstream sign feedback. |
+| `collapse.alpha` | Deterministic \(0.01\). No std exponent. | \((0,\mathrm U)\) | \((0,\mathrm U)\) | One scalar gates the collapse readout. |
+| `collapse.base` | Deterministic zero in the source. An asymmetric collapse bias, if used, is width-constant. | \((0,\mathrm U)\) | \((0,\mathrm U)\) | Direct offsets to four collapse logits. |
+| `head.weight` | \((-1,\mathrm U)\). Replace the default \(n^{-1/2}\) std with nonzero \(n^{-1}\) std. | \((-1,\mathrm U)\) | \((1,\mathrm U)\) | Fixed 256-logit readout. The smaller init controls feedback through the order-one feature steps. |
+
+### Assumptions
+
+- At initialization, wide matrix entries are centered and independently drawn within and across tensors, with bounded scaled moments. The embedding, routing projections, bodies, and head are independently initialized. The four copies of the embedding are identical. Finite GQA groups and fixed-size attention introduce correlations within groups without changing the fan-in powers.
+- The width derivation uses order-one forward coordinate scales and generic nonzero gradients on active directions. On a fixed finite batch, the aggregate sign update of a matrix row has a nonvanishing overlap with a training input direction. Inputs or labels that produce exact cancellations, unused embedding rows, and exact parameter symmetries have no lower bound on their feature updates.
+- A finite-output readout that affects the loss can feed its row directions back into upstream feature updates. The readout initialization controls that alignment. Its derivation does not assume independence of trained features and readout weights.
+- Lion starts with zero momentum and runs for a fixed number of steps. Sign arithmetic is treated as exact, and the momentum mixture is assumed to retain a nonzero overlap on active directions. A common positive rescaling of a tensor’s gradient history rescales its momentum by the same amount and leaves the sign rule invariant.
+- The strict depth bound uses the specified positive Sinkhorn epsilon and the positive RMSNorm epsilon at fixed dtype. It requires no gradient-alignment assumption. The comparison with repaired transport assumes fresh conditionally centered branch outputs at initialization, uniformly mixing stream differences, and coherent branch changes for the training estimate. Those assumptions are needed for that comparison and do not supply a depth rule for the original forward pass.

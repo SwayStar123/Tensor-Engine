@@ -1,0 +1,60 @@
+There is no scaling table that achieves the requested transfer for this architecture across the stated width and rank regimes. Even at \(L=1\), when \(r/n\to0\), two consecutive adapters create a gradient amplification after the first AdamW step. A learning rate that gives the upstream adapter an order-one feature update can then make the downstream adapter’s rank features grow as \(\sqrt{n/r}\). This occurs within the MLP, so a depth multiplier cannot resolve it. The rank cap also precludes a literal \(r\to\infty\) limit, but the obstruction already occurs along the admissible path \(n\to\infty\) with \(r=8\).
+
+### Where the scaling breaks
+
+Consider `c_fc` followed by `c_out` in the final MLP, initially at \(L=1\). Write \(u=\operatorname{GELU}(z)\), \(a=A_{\rm out}u\), and let \(D\) be the cotangent of the residual output. Use a compatible dense pretrained head with stored entries of order \(1/n\), so \(D_j\) is typically of order \(1/n\). Kaiming initialization gives \(a_k=\Theta(1)\) in RMS. At the first step, the gradient of \(B_{\rm out}\) is a sum of outer products \(D a^\top\) over a fixed number of tokens. The AdamW update has a coherent component across the \(r\) terms in \(\Delta B_{\rm out}a\). An order-one residual feature update therefore takes entries of \(B_{\rm out}\) to order \(1/r\).
+
+At the next backward pass, on a training direction with nonzero overlap with that update, the new cotangent through the output adapter is
+\[
+q=B_{\rm out}^{\top}D,\qquad
+q_k=\Theta(1/r),\qquad
+\nabla_u\mathcal L\big|_{\rm adapter}=A_{\rm out}^{\top}q.
+\]
+The factor \(n\) in \(q_k\) comes from alignment across the output coordinates. The last contraction behaves differently. At this point \(A_{\rm out}\) still consists of its random initialization up to possible scalar decay, because its first loss gradient was zero. Its projections onto the finitely many forward feature vectors constrain those directions. The remaining random component of \(A_{\rm out}^{\top}q\) has coordinate RMS \(\Theta(1/\sqrt{nr})\). The frozen dense path has coordinate RMS \(\Theta(1/n)\). The new path thus dominates by \(\sqrt{n/r}\) when \(r/n\to0\).
+
+This matters even with Adam normalization. The upstream `c_fc.B.weight` step now responds to that random component. For one active training direction, its effect on \(z\) has a component along \(-\operatorname{sign}(\operatorname{GELU}'(z)\odot A_{\rm out}^{\top}q)\). An order-one step in that direction gives
+\[
+\bigl|q^\top A_{\rm out}\Delta u\bigr|
+   \asymp \sum_j \bigl|(A_{\rm out}^{\top}q)_j\bigr|
+   \asymp \sqrt{n/r}.
+\]
+Equivalently, since \(\|q\|_2=\Theta(r^{-1/2})\), the change in \(A_{\rm out}u\) has rank-coordinate RMS at least of order \(\sqrt{n/r}\). The same calculation uses a sum over token directions for a fixed batch, provided the overlap survives that sum. For a small constant step, the bounded second derivative of GELU makes the nonlinear remainder smaller than the leading term by a constant factor. An \(A_{\rm out}\) update of order \(1/n\) per entry changes its rank features by at most order one on these inputs.
+
+A fixed AdamW \(\epsilon\) cannot selectively suppress this second upstream step. At the first step the upstream gradient scale is \(g_0=\Theta(1/n)\). At the second step it has a component of scale \(t g_0\), where \(t=\Theta(\sqrt{n/r})\). With fixed betas, the ratio of typical Adam update magnitudes is, up to constant factors,
+\[
+\frac{t(1+\epsilon/g_0)}{t+\epsilon/g_0}.
+\]
+It is at least order one. Keeping the downstream rank features bounded would require the upstream step in this direction to shrink by order \(\sqrt{r/n}\). Scalar reparameterizations of \(A_{\rm out}\) and \(B_{\rm out}\) preserve the amplification relative to the initialized rank-feature scale when they preserve the effective downstream update. The attention pair `c_attn` and `c_proj` has the same mechanism on active attention directions.
+
+### Checkpoint and depth scales used in the calculation
+
+The pretraining optimizer settings alone leave the checkpoint scales undetermined. For the calculation, a compatible pretraining choice in the stored-weight gauge is to initialize the dense head at order \(1/n\) and use a head learning rate of order \(1/n\). This preserves stored entries of order \(1/n\) over a fixed number of steps. With the source’s \(n^{-1/2}\) head initialization still present in the checkpoint, an order-one hidden update aligned with the dense head gradient can instead change logits by order \(\sqrt n\).
+
+For depth, let \(s\) be the effective scale of a frozen branch-end projection, including its bias. With coherent training updates across \(2L\) branches, each branch can contribute order \(1/L\) to the residual update. An internal feature change of size \(f\) contributes order \(sf\) on an active path through the frozen branch end. Requiring \(f=\Theta(1)\) and \(sf=\Theta(1/L)\) gives \(s=\Theta(1/L)\). Independent centered branches at random initialization then contribute only \(O(L^{-1/2})\) RMS to the residual stream, which starts at order one from the embeddings. A choice of \(s=\Theta(L^{-1/2})\) keeps the initial random branch sum at order one, and under coherent training accumulation it limits the internal feature change to order \(L^{-1/2}\).
+
+The gauge below stores \(s\) in the checkpoint’s `c_proj.base` and `c_out.base` tensors during pretraining. For example, their dense weight initialization and learning rate can be of orders \(1/(L\sqrt n)\) and \(1/(Ln)\), respectively, with biases initialized at zero or attenuated by the same \(s\), and bias learning rates of order \(1/L\). The upstream dense weights can use initialization of order \(1/\sqrt n\) and learning rates of order \(1/n\). The embeddings and LayerNorm affine parameters can use order-one learning rates and their source initializations. These choices explain the checkpoint scales used in the calculation. The fine-tuning forward pass uses the checkpoint directly, with the attenuation of the branch-end adapters built into their \(B\) update scales. Every forward parameter multiplier is \(1\), including the given \(\alpha/r\).
+
+For the table, an upstream \(B\) initially sees cotangents of size \(1/(Ln)\), and an end \(B\) initially sees \(1/n\). Rank alignment gives their first-step learning rates \(1/r\) and \(1/(Lr)\), respectively. For \(A\), the ordinary aligned estimate after \(B\) becomes active is \(n\) times the product of the \(B\) entry scale and the output cotangent scale, giving \(1/(Lr)\) for both locations **if the cotangent keeps its original scale and the overlap persists**. Coherent fan-in gives the \(A\) rate \(1/n\). The obstruction above invalidates this continuation in the requested regime. For example, with an active downstream adapter and a residual cotangent still of order \(1/n\), an upstream \(B\) can see the mixed scale \(L^{-1}\sqrt{n^{-2}+(nr)^{-1}}\), following an initial scale \(1/(Ln)\).
+
+### Table 1. AdamW candidate from the initial and unamplified balances
+
+**These are conditional balances, not a transfer rule for the requested limit.** Tuples give the exponents of \((n,L,r)\), relative to \((64,1,8)\). The \(\epsilon\) column keeps a finite, nonzero ratio to the indicated gradient scale \(g\). A smaller \(\epsilon\) gives the negligible-\(\epsilon\) regime. For a prescribed \(\epsilon\) and a single gradient scale \(g\), the learning rate that preserves the *order* of the step is \(\eta\asymp\eta_0(1+\epsilon/g)\), where \(\eta_0\) is the normalized rate in the table. This formula can be non-monomial and does not restore transfer across the two backward regimes. Weight decay is undetermined by feature scaling. The listed \(\lambda\) exponents apply if the tuned fractional decay \(\eta\lambda\) is to stay fixed and nonzero. Zero decay or \(\eta\lambda=o(1)\) is also compatible with the initial balances.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta_0\) | Adam \(\epsilon\) | \(\lambda\) for fixed fractional decay | \(\beta_1,\beta_2\) | Balance |
+|---|---:|---:|---:|---:|---:|---|---|
+| `h.*.c_attn.A.weight` | \((-1/2,0,0)\) | \((0,0,0)\) | \((-1,0,0)\) | \((0,-1,-1)\) | \((1,0,0)\) | Fixed | Width-coherent step in the rank features. |
+| `h.*.c_attn.B.weight` | Exactly zero | \((0,0,0)\) | \((0,0,-1)\) | \((-1,-1,0)\) | \((0,0,1)\) | Fixed | Rank-coherent step in Q, K and V. |
+| `h.*.c_proj.A.weight` | \((-1/2,0,0)\) | \((0,0,0)\) | \((-1,0,0)\) | \((0,-1,-1)\) | \((1,0,0)\) | Fixed | Width-coherent step in the attention output rank features. |
+| `h.*.c_proj.B.weight` | Exactly zero | \((0,0,0)\) | \((0,-1,-1)\) | \((-1,0,0)\) | \((0,1,1)\) | Fixed | Rank-coherent attention residual step of order \(1/L\). |
+| `h.*.c_fc.A.weight` | \((-1/2,0,0)\) | \((0,0,0)\) | \((-1,0,0)\) | \((0,-1,-1)\) | \((1,0,0)\) | Fixed | Width-coherent step in the rank features. |
+| `h.*.c_fc.B.weight` | Exactly zero | \((0,0,0)\) | \((0,0,-1)\) | \((-1,-1,0)\) | \((0,0,1)\) | Fixed | Rank-coherent step in the GELU preactivation. |
+| `h.*.c_out.A.weight` | \((-1/2,0,0)\) | \((0,0,0)\) | \((-1,0,0)\) | \((0,-1,-1)\) | \((1,0,0)\) | Fixed | Width-coherent step in the MLP output rank features. |
+| `h.*.c_out.B.weight` | Exactly zero | \((0,0,0)\) | \((0,-1,-1)\) | \((-1,0,0)\) | \((0,1,1)\) | Fixed | Rank-coherent MLP residual step of order \(1/L\). |
+
+### Assumptions
+
+- The source initializes each \(A\) independently of its inputs, the other adapters, and the pretrained checkpoint. Its Kaiming-uniform standard deviation is \(1/\sqrt{3d_{\rm in}}\). Every \(B\) is exactly zero, so its init std has no exponent and every \(A\) has zero first loss gradient.
+- The compatible checkpoint has bounded residual and normalized feature scales, a dense stored head of order \(1/n\), and active attention and GELU directions. In the depth calculation, centered branch-end initializations are independent across branches conditional on their inputs. Pretraining can create correlated updates.
+- Training uses finitely many token directions. The rank and fan-in sums have nonzero coherent components on active training directions. Successive batches or loss cotangents have enough overlap that \(B_{\rm out}^{\top}D\) retains a coherent component after the first step. The unconstrained random directions of \(A_{\rm out}\) retain fan-in variance after conditioning on its finitely many forward projections. Exact cancellations, zero-gradient directions and saturated units can change individual scales.
+- The depth balance assumes a coherent component across branches, as induced by training through the common residual stream. It assigns the \(1/L\) scale to the actual residual increment and the order-one feature scale to the branch before that attenuation.
+- AdamW state starts fresh for fine-tuning. The step count is fixed and includes at least two steps for the obstruction. Bias correction and \((\beta_1,\beta_2)=(0.9,0.95)\) introduce no size powers. There is no additional momentum coefficient. Bounded fractional decay preserves the stated orders as long as it preserves a nonzero fraction of the initialized \(A\) on the active path.

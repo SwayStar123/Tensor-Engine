@@ -1,0 +1,85 @@
+**Table 1. Muon on the trainable adapters.** Each triple \((a,b,c)\) denotes a factor \((n/64)^a L^b(r/8)^c\) relative to the reference configuration. In the names below, `i` is the block index and `t` is any of `c_attn`, `c_proj`, `c_fc`, `c_out`.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\), conditional spectral rule | Frobenius \(\epsilon\) | Decay \(\lambda\), if matching shrinkage per step | Momentum \(\beta\) |
+|---|---|---|---|---|---|---|
+| `h.i.t.A.weight` | \((-1/2,0,0)\) for order-one initial \(Ax\) | \((0,0,0)\) | \((-1,0,1/2)\) | Irrelevant on the first step with a zero-gradient guard. Subsequently gradient-dependent | \((1,0,-1/2)\) | \((0,0,0)\) |
+| `h.i.t.B.weight` | Exactly zero, exponents irrelevant | \((0,0,0)\) | \((0,0,-1/2)\) | Gradient-dependent from the first step | \((0,0,1/2)\) | \((0,0,0)\) |
+
+**The LR triples calibrate the largest feature change each matrix update can produce. The supplied setup does not guarantee that training realizes that change.** There is also no \(r\to\infty\) limit with \(r<256\) and 256 tokens per step. Rank dependence can still be derived for the finite range of ranks, and it exposes an ambiguity that matters even with an exact polar optimizer.
+
+### Derivation of the learning rates
+
+Write \(d=d_{\rm in}\), \(p=d_{\rm out}\), and \(m=256\). Arrange the token inputs as columns of \(X\in\mathbb R^{d\times m}\). Write \(H=AX\) and let \(D\in\mathbb R^{p\times m}\) be the loss derivative at the adapter output, including the loss reduction and any branch multiplier. Then
+\[
+G_B=DH^\top,\qquad G_A=B^\top D X^\top.
+\]
+In particular, **every \(A\) has exactly zero loss gradient on step one**, whatever its learning rate. Decay can still shrink it.
+
+For a map from \(u\) to \(v\) coordinates, the largest ratio of output RMS to input RMS is \(\sqrt{u/v}\,\|\Delta W\|_{\rm op}\). An order-one ratio therefore calls for \(\|\Delta W\|_{\rm op}\asymp\sqrt{v/u}\). For a nonzero exact polar update, \(\|O\|_{\rm op}=1\). Applying the stated Muon prefactor gives the two rows of Table 1.
+
+- **\(A\)** maps \(d\) to \(r\). Matching \(0.2\eta_A\sqrt d\) to \(\sqrt{r/d}\) gives \(\eta_A\asymp\sqrt r/d\). Its source initialization has std \(1/\sqrt{3d}\), which gives order-one \(Ax\) for an independent input of order-one RMS.
+- **\(B\)** maps \(r\) to \(p\). Matching \(0.2\eta_B\sqrt p\) to \(\sqrt{p/r}\) gives \(\eta_B\asymp1/\sqrt r\). Zero initialization preserves the checkpoint function.
+
+All four sites have \(d,p=\Theta(n)\). The factors 3 and 4 enter through the actual fans. The head dimension and sequence length are fixed, so the attention score normalization contributes no width power of its own.
+
+There is a more precise answer if “maximal” is measured on **the batch actually being trained**. For given optimizer directions \(O_A,O_B\), the rates producing a unit-RMS local feature change from each gradient update, with its input held fixed, are
+\[
+\boxed{\displaystyle
+\eta_A^{\rm batch}=
+\frac{\sqrt{rm}}{0.2\sqrt d\,\|O_A X\|_F},
+\qquad
+\eta_B^{\rm batch}=
+\frac{\sqrt{pm}}{0.2\sqrt p\,\|O_B H\|_F}.}
+\]
+A zero denominator means that the update produces no feature change on those inputs at any finite LR. These expressions also apply to the actual finite-iteration Muon directions.
+
+For example, an exact polar \(O_B\) of full column rank preserves \(\|H\|_F\), giving the table’s \(1/\sqrt r\) when \(H\) has order-one RMS. The \(A\) case is different. At its first nonzero gradient, the row space of \(G_A\) lies in the column space of \(X\). If \(X^\top X\asymp dI_m\) and \(G_A\) has rank \(r\), then \(\|O_A X\|_F^2\asymp dr\). The batch-calibrated rate is **\(\sqrt m/d\)**. If the inputs occupy at most \(r\) directions and the gradient covers those directions, then \(\|O_A X\|_F^2\asymp dm\), giving **\(\sqrt r/d\)**. The distinction is observable while varying rank at fixed batch size. Eight copies of one sequence, for instance, supply at most 32 distinct token inputs per site. The token count alone does not determine the projection.
+
+### Initialization and stability across adapters
+
+The source std for \(A\) answers the initialization question for an **independent input**. There is a separate stability question once upstream adapters train. Let \(P_A\) project onto the initial row space of \(A\). For an independent \(x\) with \(\|x\|_2\asymp\sqrt d\), one has \(\mathbb E\|P_Ax\|_2^2\asymp r\). If the first \(B\) update produces an order-one RMS change on that input, then
+\[
+\|\Delta B A\|_{\rm op}
+\;\ge\;
+\frac{\|\Delta B A x\|_2}{\|P_A x\|_2}
+\;\gtrsim\;\sqrt{p/r}
+\]
+at the typical projection scale. This gain grows for a thin adapter. Subsequent upstream updates can align with those directions because backpropagation itself uses \(A^\top B^\top\). Independence of the fresh \(A\) at initialization cannot justify independence on later steps.
+
+If stability is required **uniformly over input directions**, a sufficient initialization for the spectral rule is
+\[
+\sigma_A\asymp\frac{\sqrt r}{d},\qquad (a,b,c)=(-1,0,1/2).
+\]
+It gives \(\|A\|_{\rm op}=O(\sqrt{r/d})\) and hence \(\|\Delta B A\|_{\rm op}=O(\sqrt{p/d})\). Its cost is explicit. The initial \(Ax\) has RMS \(\Theta(\sqrt{r/d})\), so the first \(B\) step gives a vanishing local output change as \(r/d\to0\). An order-one learned feature can appear after \(A\) starts updating. Rescaling the factors through the abc gauge cannot remove the projection inequality. Thus a uniformly bounded adapter Jacobian and a nonvanishing first output update on independent inputs cannot both be demanded in the thin-rank limit.
+
+### Depth, normalization, and decay
+
+For a jointly designed pretraining and fine-tuning parameterization, a conditional depth choice is **\(s_L=1/L\)** on each whole residual branch, immediately before addition to the skip stream. This applies to the outputs of `c_proj` and `c_out`, including their biases and adapters. It preserves the branch gain at the reference \(L=1\). With order-one local feature changes and coherent accumulation over \(2L\) branches, it gives an order-one total change. This is the depth convention behind the zero LR depth powers in Table 1. A sum of centered, uncorrelated branch changes would instead have RMS proportional to \(\sqrt{2L}\). The checkpoint must have been pretrained with the chosen branch convention. If it was pretrained with the literal forward in the question, reproducing its function at \(B=0\) requires retaining its unit branch gain.
+
+For Muon’s \(\epsilon\), the quantity to match is **\(\|N\|_F\)** if the goal is a fixed relative contribution to the normalizer. A smaller positive \(\epsilon\) is also admissible if its intended role is only numerical protection. An exact partial polar factor of nonzero \(N\) is invariant to positive scalar normalization. With fixed Newton–Schulz iterations, the normalization matters. For example, with \(k\) equal nonzero singular values and negligible \(\epsilon\), the iteration starts each at \(1/\sqrt{k}\). The output singular value is the fixed iteration polynomial evaluated at \(1/\sqrt{k}\). Treating it as one across ranks is an additional optimizer assumption.
+
+There is an exact initialization calculation for \(B\). Conditional on the checkpoint and batch, \(D,X\) are independent of the fresh \(A\), giving
+\[
+\mathbb E_A\|G_B\|_F^2
+=r\sigma_A^2\|DX^\top\|_F^2.
+\]
+This identity also identifies the missing checkpoint information. AdamW’s betas and bias correction do not determine \(\|DX^\top\|_F\). After the first \(B\) step, \(\|G_A\|_F=\|B^\top D X^\top\|_F\) additionally depends on how much of the **current** error lies in the **previously learned** column space of \(B\).
+
+Decoupled decay has an exact transfer rule **if preserving the reference shrinkage is intended**. Hold \(\eta\lambda\) fixed, which gives the reciprocal LR powers in Table 1. Stability and maximal loss-driven updates alone leave \(\lambda\) undetermined, including the choice zero. Decay has no effect on the initially zero \(B\). Muon has no \(\beta_2\) in the specified update. Its momentum and both pretraining AdamW betas can retain their stated values on the fixed step horizon.
+
+**Table 2. Conditional Frobenius-normalizer scales.** These are candidate scales for a fixed relative \(\epsilon\), under the gradient and alignment assumptions below. Here \(\rho=\|P_{\operatorname{col} B}D\|_F/\|D\|_F\) at the first nonzero \(A\) step.
+
+| Group and time | Characteristic scale | Exponents for \(s_L=1/L\) |
+|---|---|---|
+| \(B\), first step, source \(A\) init | \(s_L\sqrt{r/n}\) | \((-1/2,-1,1/2)\) |
+| \(B\), first step, uniform-direction \(A\) init | \(s_Lr/n\) | \((-1,-1,1)\) |
+| \(A\), first step | \(N_A=0\) | Irrelevant. Use positive \(\epsilon\) or handle zero explicitly |
+| \(A\), first nonzero step after one effective polar \(B\) update | \(s_L\rho\sqrt{n/r}\) | \((1/2,-1,-1/2)\) if \(\rho=\Theta(1)\) |
+| Either matrix, general step | \(\|G+\beta M\|_F\), with the updated \(M\) in the question’s convention | Undetermined from \(n,L,r\) alone |
+
+**Assumptions**
+
+- The initialization calculation uses fresh, independent, centered entries of \(A\), independent of the pretrained checkpoint and the batch. All \(B\)'s and fine-tuning momentum buffers start at zero. No independence between tokens is needed for the expectation identity.
+- The spectral LR column assumes the optimizer has an order-one largest output singular value. Realizing that rate as a maximal **batch** feature change further requires the relevant inputs to project sufficiently onto the optimizer’s active right singular directions. At later steps those directions depend on momentum and previous batches.
+- Table 2 assumes \(\|D\|_F=\Theta(s_L/\sqrt n)\), as for order-\(1/n\) coordinate derivatives with nondegenerate backward propagation, and \(\|Z X^\top\|_F\asymp\sqrt d\,\|Z\|_F\) on the relevant token directions for \(Z=D\) or \(B^\top D\). It uses the typical initialization norm at its root-mean-square scale. For the \(A\) row, the nonzero singular values of the first learned \(B\) are assumed comparable to \(\sqrt{p/r}\). The data and pretraining specification supply no fixed value of \(\rho\).
+- The depth prescription assumes bounded local forward and backward gains on the training trajectory and coherent accumulation of learned residual changes. Neither that coherence nor favorable alignment between successive adapters follows from their initialization. Those trajectory properties, the checkpoint derivative scale, and the finite-rank gradient spectrum are what a universal transfer table would have to specify.

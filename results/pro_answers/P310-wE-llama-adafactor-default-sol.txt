@@ -1,0 +1,80 @@
+Use a factor of \(1/L\) on each attention and SwiGLU output before adding it to the residual stream. Keep every parameter’s forward multiplier \(\mu=1\). Keep the source initializers except for `out.weight`, whose standard deviation should scale as \(n^{-1}\). These choices give order-one updates to features **inside** each branch and an order-one accumulated update from the branches. A single branch contributes an order-\(1/L\) update to the residual stream.
+
+The two Adafactor variants have the same scaling exponents. Factoring changes the coordinatewise preconditioner, while the raw gradient scale factors out of both second-moment formulas.
+
+### Derivation
+
+**Depth.** Write a residual addition as \(x+\rho B(x)\). At initialization, each branch output is centered conditional on its input and internal features because its last projection is fresh, independent and centered. With order-one unscaled branch outputs, the \(2L\) branches contribute \(O(L\rho^2)\) variance per residual coordinate. During training, their updates share a loss direction and can add coherently. Order-one changes inside every branch therefore give an accumulated change of order \(L\rho\). Taking \(\rho=1/L\) keeps that change finite and nonzero and preserves the reference model at \(L=1\). The embedding supplies the order-one residual-stream scale at initialization.
+
+**Width.** A dense projection with fan-in proportional to \(n\) needs entrywise initialization of order \(n^{-1/2}\) to produce order-one preactivations. Its adaptive update, contracted with the same inputs that generated the gradient, can sum coherently over \(n\) coordinates. An applied entrywise update of order \(n^{-1}\) then gives an order-one preactivation change. An embedding lookup or a norm gain acts directly on each feature, so its applied entrywise update can be order one. The readout also contracts over \(n\) features and needs an applied entrywise update of order \(n^{-1}\).
+
+**Readout initialization.** If the independent readout entries start at scale \(s\), a coordinate of the initial embedding gradient is generically of order \(s\). An order-one adaptive embedding update aligned with that gradient contributes order \(ns\) to the first-order loss change. The largest generic initialization scale compatible with this update is \(s\asymp n^{-1}\). Initial logits then have RMS of order \(n^{-1/2}\), and the coherent readout update can produce order-one logit changes. To match the PyTorch initializer at \(n_0=256\), initialize `out.weight` uniformly on \([-\sqrt{n_0}/n,\sqrt{n_0}/n]\), giving \(\sigma_{\rm out}=\sqrt{n_0}/(\sqrt{3}\,n)\).
+
+**Raw gradients.** The readout gradient is order one per active entry because it is an outer product of a logit derivative and an order-one feature. The adjoint entering the residual stream has coordinate scale \(n^{-1}\). The final RMSNorm gain and used embedding rows inherit that scale. Each block parameter gets an additional factor \(\rho=1/L\). Backpropagating inside a branch preserves that coordinate scale in RMS. In particular, QK normalization, RoPE, attention softmax and four-way KV sharing operate at fixed head dimension, sequence length and sharing ratio. The resulting block gradient scale is \(n^{-1}L^{-1}\), including for both block norm gains.
+
+**Adafactor.** Let \(g\) denote a tensor’s raw gradient scale, and let \(\bar S\) be the bias-corrected EMA of \(G^2+\epsilon\). In Table 1 the bias-corrected factored estimate can be written exactly as
+\[
+\widehat V_{ij}
+=\frac{\operatorname{mean}_{j'}\bar S_{ij'}\,
+       \operatorname{mean}_{i'}\bar S_{i'j}}
+      {\operatorname{mean}_{i',j'}\bar S_{i'j'}}.
+\]
+The row and column dimensions cancel. For a one-row vector this equals \(\bar S_{1j}\), which is also the estimate in Table 2. With \(\epsilon\) scaled as \(g^2\), both variants have \(\widehat M\) of order \(g\), \(\widehat V\) of order \(g^2\) on typical active entries, and order-one normalized updates. The fixed EMA coefficients preserve their time scales in optimizer steps.
+
+The tables keep \(\epsilon/g^2\) at its reference scale. If the floor becomes negligible, any positive \(\epsilon=o(g^2)\) also gives the same update orders under the moment assumptions below. More generally, if only the applied update order \(a\) is prescribed, the learning-rate condition with inactive clipping is
+\[
+\eta\asymp a\sqrt{1+\epsilon/g^2}.
+\]
+Here \(a\asymp n^{-1}\) for the dense projections and readout, and \(a\asymp1\) for the embedding and gains. This is generally **non-monomial** across the crossover \(\epsilon\asymp g^2\). A dominant floor changes the optimizer’s dependence on its second-moment state even if the learning rate compensates for the update magnitude.
+
+The weight-decay columns preserve the reference per-step shrinkage \(\eta\lambda\). A reference value of zero stays zero. If the goal is only to bound the shrinkage, \(\lambda=O(\eta^{-1})\) suffices and the exponent is undetermined within that bound.
+
+### Table 1. Factored Adafactor with momentum and inactive clipping
+
+Each pair is the exponent of \((n,L)\), relative to \(n_0=256,\ L_0=1\). For example, \((-2,-2)\) multiplies the reference value by \((n/256)^{-2}L^{-2}\). RMSNorm gains start deterministically at \(1\), so their standard deviation is exactly zero and has no exponent. Their initialized **value** has exponents \((0,0)\).
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Floor \(\epsilon\) | Decay \(\lambda\) | Why |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) | A lookup updates each feature directly. |
+| `blocks.*.attn_norm.weight` | \(0\) exactly | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) | A per-feature gain receives the attention branch’s scaled adjoint. |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Each query coordinate contracts over \(n\) inputs before headwise normalization. |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Each key contracts over \(n\) inputs and serves four query heads. |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Each value contracts over \(n\) inputs and serves four query heads. |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Projects the \(n\) concatenated head coordinates before residual scaling. |
+| `blocks.*.mlp_norm.weight` | \(0\) exactly | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) | A per-feature gain receives the SwiGLU branch’s scaled adjoint. |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | The SiLU gate preactivation contracts over \(n\) inputs. |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | The gated value preactivation contracts over \(n\) inputs. |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Projects \(11n/4\) gated features before residual scaling. |
+| `norm.weight` | \(0\) exactly | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) | A per-feature gain receives the readout adjoint directly. |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | Its gradient is a logit error times a feature. Its update sums over \(n\) features. |
+
+For every row, \(\beta_1=0.9\), \(\beta_2=0.95\), and the clipping threshold \(1\) have exponents \((0,0)\). Momentum is governed by \(\beta_1\).
+
+### Table 2. Unfactored Adafactor with momentum and no clipping
+
+The parameter-specific reasoning and exponent conventions are the same as in Table 1.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Floor \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) |
+| `blocks.*.attn_norm.weight` | \(0\) exactly | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mlp_norm.weight` | \(0\) exactly | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `norm.weight` | \(0\) exactly | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+
+For every row, \(\beta_1=0.9\) and \(\beta_2=0.95\) have exponents \((0,0)\). Momentum is governed by \(\beta_1\).
+
+### Assumptions
+
+- **Initialization and propagation.** Embedding entries and linear weights have independent centered draws across entries and tensors, including the untied readout. Each fresh branch’s weights are independent of the residual stream entering that branch. Tokens, positions and heads can be correlated. Raw preactivations, including queries and keys before QK normalization, have order-one RMS. The normalized features and relevant Jacobian actions have bounded, non-degenerate typical scales. RMSNorm’s own numerical floor, RoPE and the attention score multiplier retain their source settings.
+- **Width alignment.** On the training data, the preconditioned updates retain a nonzero contraction with the inputs that produced them. This turns a sum over \(n\) input features into an order-\(n\) sum before the learning rate is applied. The incoming residual adjoint has coordinate scale \(n^{-1}\) through the fixed training horizon.
+- **Depth alignment.** The branch updates have a nonvanishing coherent component in a common loss direction. At the first step the descent component is explicit: on each tensor with nonzero gradient, \(\langle G,U\rangle\) is positive. With the tabulated rates, each branch contributes order \(\rho\) to the first-order loss change. The depth rule assumes a coherent component persists during the fixed training horizon. An order-one **post-multiplier** update from each individual branch would be incompatible with that coherent sum.
+- **Data and active directions.** Batch size, sequence length, vocabulary, loss reduction and training horizon are fixed. Non-degeneracy concerns directions with training signal. Unvisited embedding rows have zero data gradient. A query with only one legal key has zero score gradient. If the entire batch consists of constant-token sequences, identical values within each sequence can remove the Q/K training signal altogether. No scaling exponents can supply a missing gradient.
+- **Optimizer state and scale.** Moments start at zero. For typical active entries, the rescaled first moments carry a nonzero signal and the relevant second moments, including active row and column averages in Table 1, have finite positive scale. The fraction of embedding rows touched over the fixed horizon has no width or depth exponent because vocabulary and data are fixed. The floor can be set per tensor, clipping in Table 1 stays inactive as stipulated, and arithmetic has sufficient range to represent the scaled moments. The reference learning-rate and decay constants are in a stable regime.

@@ -1,0 +1,95 @@
+## Table 1. AdamW scaling
+
+There is a maximal-update scaling **for an expert on a token routed to it**. There is no scaling that gives every expert a non-vanishing probability of learning from the loss in a fixed number of steps as \(E\to\infty\). Those statements are compatible because a routed layer can change its output by order one using just two experts.
+
+The table gives one conditional scaling. Each entry is an exponent triple in the order \((n,L,E)\), and \(0\) abbreviates \((0,0,0)\). Powers can be applied to \(n/64,L,E/8\) to retain reference constants. I use the gauge \(\mu=1\), multiply each residual branch by \(1/L\), and choose a small, bounded-entry router initialization. The \(\epsilon\) column matches the scale of a **nonzero initialization gradient**. The \(\lambda\) column preserves a chosen fractional decay per global optimizer step. These last two conventions matter to the answer.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | AdamW \(\eta\) | AdamW \(\epsilon\) | Decoupled \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \((-1,0,0)\) | \(0\) |
+| `blocks.*.attn_norm.weight` | ones, std identically zero | \(0\) | \(0\) | \((-1,-1,0)\) | \(0\) |
+| `blocks.*.attn.wq.weight` | \((-1/2,0,0)\) | \(0\) | \((-1,0,0)\) | \((-1,-1,0)\) | \((1,0,0)\) |
+| `blocks.*.attn.wk.weight` | \((-1/2,0,0)\) | \(0\) | \((-1,0,0)\) | \((-1,-1,0)\) | \((1,0,0)\) |
+| `blocks.*.attn.wv.weight` | \((-1/2,0,0)\) | \(0\) | \((-1,0,0)\) | \((-1,-1,0)\) | \((1,0,0)\) |
+| `blocks.*.attn.wo.weight` | \((-1/2,0,0)\) | \(0\) | \((-1,0,0)\) | \((-1,-1,0)\) | \((1,0,0)\) |
+| `blocks.*.moe_norm.weight` | ones, std identically zero | \(0\) | \(0\) | \((-1,-1,0)\) | \(0\) |
+| `blocks.*.moe.w_gate` | \((-1/2,0,0)\) | \(0\) | \((-1,0,0)\) | \((-1,-1,0)\) on a hit | \((1,0,0)\) |
+| `blocks.*.moe.w_up` | \((-1/2,0,0)\) | \(0\) | \((-1,0,0)\) | \((-1,-1,0)\) on a hit | \((1,0,0)\) |
+| `blocks.*.moe.w_down` | \((-1/2,0,0)\) | \(0\) | \((-1,0,0)\) | \((-1,-1,0)\) on a hit | \((1,0,0)\) |
+| `blocks.*.moe.router.weight` | \((-1,0,0)\), bounded entries | \(0\) | \((-1,0,0)\) | \((-1/2,-1,0)\) on an initial hit | \((1,0,0)\) |
+| `norm.weight` | ones, std identically zero | \(0\) | \(0\) | \((-1,0,0)\) | \(0\) |
+| `out.weight` | \((-1,0,0)\) | \(0\) | \((-1,0,0)\) | \(0\) | \((1,0,0)\) |
+
+Keep \(\beta_1=0.9\) and \(\beta_2=0.95\) for every row. AdamW has no additional momentum coefficient. A zero weight decay can be kept identically zero, in which case its exponent is irrelevant.
+
+### Why a conditional answer is necessary
+
+Let \(M=256\) be the number of tokens per step and \(S\) the fixed number of steps. In one block at most \(2MS\) **distinct** experts can receive a loss gradient during the entire run. With exchangeable expert labels, for any specified expert \(e\),
+\[
+\Pr(e\text{ ever receives a loss gradient})
+\;\leq\;\min(1,2MS/E).
+\]
+This bound permits arbitrary correlations between tokens and repeated routing decisions during training. On a never-selected slice the Adam moments stay zero from a zero start. Its only parameter change is decoupled decay. Increasing its learning rate by a power of \(E\) cannot change the probability bound.
+
+On a selected slice, the situation is different. Write \(r_a,r_b\) for the two selected logits, \(v_a,v_b\) for their expert outputs, and \(p=\operatorname{sigmoid}(r_a-r_b)\). In exact arithmetic the routed output before residual scaling is
+\[
+f=pv_a+(1-p)v_b.
+\]
+The full-softmax denominator cancels **exactly**, including in the derivative. If \(d\) is the loss gradient at the residual output and \(a_L=1/L\), one token contributes
+\[
+\frac{\partial\ell}{\partial r_a}
+ =a_L p(1-p)\langle d,v_a-v_b\rangle,\qquad
+\frac{\partial\ell}{\partial r_b}
+ =-\frac{\partial\ell}{\partial r_a}.
+\]
+All other logit derivatives are zero. The value derivatives are \(a_L p\,d\) and \(a_L(1-p)d\). There is no \(1/E\) softmax factor in any of these expressions.
+
+This distinction also determines what one can infer about Adam. At the first hit of a coordinate, on global step \(t\), let its batch-averaged gradient be \(g\), and put \(c_{i,t}=(1-\beta_i)/(1-\beta_i^t)\). Its update direction is exactly
+\[
+U_t=\frac{c_{1,t}g}{\sqrt{c_{2,t}}\,|g|+\epsilon}.
+\]
+For a single routed token, \(g\) contains the loss-average factor \(1/M\). It has no additional factor equal to the probability of that hit. Multiplying the on-hit learning rate by \(E/2\) would make a normalized update on that token grow with \(E\).
+
+There is a finite-batch crossover that exponent triples cannot encode. For example, **if** token routes were independent, the hit count \(H\) for one expert in one step would obey
+\[
+H\sim\operatorname{Binomial}(M,2/E),\qquad
+\mathbb E[H\mid H>0]=\frac{2M/E}{1-(1-2/E)^M}.
+\]
+This conditional mean is about 64 at the reference point and tends to 1. Aligned token gradients add in proportion to \(H\), while centered independent ones have RMS proportional to \(\sqrt H\). For the actual model, the routes and token gradients can both be correlated. Exact transfer of a tuned, numerically significant \(\epsilon\) would require the distribution of the bias-corrected gradient history \(\sqrt{\hat v_t}\). The hit fraction \(2/E\) alone does not determine it.
+
+### Width, depth and the router
+
+For a hidden matrix, an independent centered row of entry std \(n^{-1/2}\) maps an input of norm \(\Theta(\sqrt n)\) to a coordinate of size \(\Theta(1)\). A learned row update acts differently. On a training input \(h\), its own contribution to the preactivation change is
+\[
+\Delta(Wh)_i=-\eta\sum_j U_{ij}h_j.
+\]
+For one token and negligible \(\epsilon\), the first Adam update for an outer-product gradient has \(U_{ij}=\operatorname{sign}(d_i h_j)\) on nonzero entries. The magnitude of the sum is then \(\sum_j|h_j|=\Theta(n)\). The finite-batch version requires a nonzero alignment with the training input. This gives \(\eta=\Theta(1/n)\) for an order-one local feature update. An embedding lookup or a norm gain has no such fan-in sum and takes \(\eta=\Theta(1)\).
+
+For depth, insert \(a_L=1/L\) immediately before **each** residual addition, including after the weighted expert sum. Centered independent branch increments of order-one coordinate variance contribute \(O(2La_L^2)\) initialization variance. Learned branch changes with an aligned component contribute at scale \(2La_L\) when each branch changes locally by order one. The choice \(1/L\) keeps the latter scale finite and allows the internal attention and SwiGLU features to move by order one. Its initialization residual variance vanishes with depth, and the embedding supplies the initial residual stream. Initialization stability alone would also allow \(a_L=\Theta(L^{-1/2})\). The \(1/L\) choice uses the additional requirement on local learning. Keep the attention score multiplier at its source value \(1/\sqrt{16}\), the MoE `scale` at 1, and RoPE unchanged.
+
+The router initializer is a consequential choice. I use independent centered uniform entries bounded by \(C/n\), modifying the source's \(n^{-1/2}\) width law. Every row then has bounded \(\ell_1\) norm, uniformly in \(E\). An order-one RMS change in the router input can move any logit by at most order one, even when the change aligns with that row. A finite number of Adam row updates of size \(O(1/n)\) preserves this bound. At fixed \(E\), the initial logits are \(O_{\mathrm{rms}}(n^{-1/2})\), so the two selected weights approach \(1/2\). The selected experts still produce distinct order-one features, and an on-hit router row can learn an order-one logit change. This convention uses the random initial logits to select the pair.
+
+Preserving a **random, non-concentrating initial split** between the two winners would impose another condition. For example, for independent Gaussian router rows and a fixed normalized input, let \(s\) be the logit std. The typical top-two gap is of order \(s/\sqrt{2\log E}\), from the Gaussian tail at the \(1-1/E\) quantile. Keeping that gap of order one calls for \(s=\Theta(\sqrt{\log E})\), hence entry std \(\Theta(\sqrt{\log E/n})\) in that Gaussian example. This is a forward order-statistic calculation. It supplies no guarantee about later aligned logit changes. The source has bounded uniform entries, for which a Gaussian extreme-tail approximation need not hold along arbitrary joint limits.
+
+Finally, in the table's readout gauge, a cross-entropy logit gradient is order one and a residual-stream gradient coordinate is of typical size \(1/n\). A branch parameter gradient picks up \(a_L\). The router is the exception to the hidden-matrix gradient rule because its logit derivative contains a **width contraction**. At initialization an incoherent contraction \(\langle d,v_a-v_b\rangle\) has RMS \(\Theta(n^{-1/2})\). After training, an aligned contraction can be \(\Theta(1)\), and symmetry between the two experts can also suppress it. Consequently the router's on-hit gradient scale can change from \(\Theta(a_L/\sqrt n)\) to \(\Theta(a_L)\). No single \(\epsilon\) exponent keeps a nonzero fixed ratio to both scales. The table matches the initial one.
+
+For any group whose entire gradient history rescales by \(c>0\), Adam's \(\hat m\) rescales by \(c\) and \(\sqrt{\hat v}\) by \(c\). Thus \(\epsilon\) rescales by **\(c\)** for exact invariance with the specified outside-square-root convention. Smaller \(\epsilon\) is also compatible with maximal updates when it is negligible. For decay, the exact invariant for fixed per-step shrinkage is \(\eta\lambda\). Stability and feature learning alone do not prescribe the amount of regularization.
+
+| Parameter group | Reason for its table entries |
+|---|---|
+| Token embedding | A lookup exposes a row directly. Its coordinates start and can move at order one. A used row receives the residual-stream gradient of scale \(1/n\). |
+| Attention Q, K, V and O | Each projection has fan-in \(n\). Fixed head dimension, fixed sequence length and four-way KV sharing introduce only constant factors into nonzero gradients. The branch contributes the factor \(1/L\). |
+| Expert gate, up and down | Both SwiGLU inputs and their product have order-one coordinate scale at initialization. An active expert has fan-in \(n\) in all three projections and an order-one mixture weight under the chosen initialization. |
+| Block RMSNorm gains | Each gain directly multiplies one normalized coordinate. Its gradient passes through its branch and includes the factor \(1/L\). |
+| Router | A row update sums coherently over \(n\) input coordinates. Its loss gradient is the selected-pair contraction above. These give different width powers for \(\eta\) and initial \(\epsilon\). |
+| Final RMSNorm gain | Each gain acts directly on one coordinate and receives the readout gradient of scale \(1/n\), with no residual multiplier. |
+| Untied output head | Use nonzero entry std \(\Theta(1/n)\) in place of the source's \(\Theta(1/\sqrt n)\). Initial logits have RMS \(\Theta(1/\sqrt n)\). A row update of size \(\Theta(1/n)\) per entry gives an order-one learned logit change. The individual weight gradient is order one. |
+
+### Assumptions
+
+- The table describes typical coordinates and loss-driven changes on training tokens with a nonzero signal. An unused embedding row, an unselected expert, or an attention score with identically zero derivative has no on-example maximal-update requirement.
+- Initialization is independent across parameter groups, experts and blocks, with centered random matrices, finite moments, unit RMSNorm gains and nonzero random readout weights. At initialization the selected indices are independent of the current block's expert weights conditional on its input. The downstream readout contraction has no order-one initial alignment with the selected expert difference.
+- Normalized features have order-one coordinate RMS. The data provide nonzero attention and expert gradients where those scales are asserted. Backpropagation through the initialized residual stream preserves typical coordinate scale up to constants. The powers describe real-arithmetic scaling, with ties of continuous initial logits having probability zero.
+- On the training tokens under discussion, normalized Adam row updates have a non-vanishing alignment with the corresponding inputs. Learned residual changes have a coherent component across depth. These are training assumptions; independence of initialized branches does not imply them.
+- Adam moments start at zero, the step counter is global for each stacked parameter, and the loss is a mean over the fixed batch of 256 tokens. The conditional entries assume non-saturated selected weights and a non-cancelled on-hit gradient. No independence of token routes or optimizer histories is needed for the impossibility bound.
+- The decay entries assume the same multiplicative shrinkage per global step at all sizes, including on inactive slices. Other regularization objectives leave \(\lambda\) undetermined by the stated transfer criterion.

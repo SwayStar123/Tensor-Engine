@@ -1,0 +1,57 @@
+**Table 1. Stored-parameter scaling for Muon and AdamW**
+
+Each pair \((a,b)\) means that the reference value at \(n=256,\ L=1\) is multiplied by \((n/256)^a L^b\). Use a residual multiplier of **\(1/L\) at each of the two additions**. This choice gives each branch an order-one update to its own features and an order-\(1/L\) contribution to the residual stream.
+
+| `named_parameters()` name | Optimizer | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---|---|---|---|---|---|
+| `blocks.*.mixer.wk.weight` | Muon | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((-1/2,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wo.weight` | Muon | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((-1/2,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wq.weight` | Muon | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((-1/2,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wv.weight` | Muon | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((-1/2,-1)\) | \((0,0)\) |
+| `blocks.*.mlp.w1.weight` | Muon | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((-1/2,-1)\) | \((0,0)\) |
+| `blocks.*.mlp.w2.weight` | Muon | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((-1/2,-1)\) | \((0,0)\) |
+| `blocks.*.mlp.w3.weight` | Muon | \((0,0)\) | \((-1/2,0)\) | \((0,0)\) | \((-1/2,-1)\) | \((0,0)\) |
+| `blocks.*.attn_norm.weight` | AdamW | gain \(=1\) | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.mlp_norm.weight` | AdamW | gain \(=1\) | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `norm.weight` | AdamW | gain \(=1\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | AdamW | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `tok.weight` | AdamW | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+
+All random stored entries have standard deviation **1**. Gains start deterministically at 1, so their standard deviation is zero and its exponents are irrelevant. Keep Muon momentum at \(0.95\) and AdamW’s \((\beta_1,\beta_2)\) at \((0.9,0.95)\). All momentum exponents are \((0,0)\).
+
+**Width and readout.** For an order-one feature vector \(h\), an independent unit-variance row \(w\) gives \(w^\top h=\Theta_{\rm RMS}(\sqrt n)\) at initialization. During training, an order-one feature update aligned with that row can give \(w^\top\Delta h=\Theta(n)\). Thus \(\mu_{\rm out}\asymp 1/n\) gives initial logits of RMS \(\Theta(n^{-1/2})\) and permits order-one learned logit changes. The same calculation applies to the readout’s own Adam update dotted with a training feature. With fixed vocabulary and mean cross-entropy, the gradient entering the final normalized feature has typical coordinate size \(\Theta(1/n)\).
+
+**Depth.** Write an addition as \(x^+=x+s_L F(x)\), with \(F\) and its internal features of order-one RMS. At initialization the centered branch outputs accumulate with RMS \(O(\sqrt{2L}\,s_L)\). Training changes the sum differently. Each branch can move in a direction that decreases the *same loss*, so order-one local changes can accumulate proportionally to \(2L s_L\). Taking \(s_L=1/L\) makes this learned contribution order one and recovers the source addition at \(L=1\). The initial accumulated branch contribution then has RMS \(O(L^{-1/2})\), while the embedding supplies an order-one residual stream. A choice \(s_L=L^{-1/2}\) also stabilizes initialization, but would require local learned changes of order \(L^{-1/2}\) to control coherent accumulation. The order-one **branch-local** feature update is what selects the depth rule in the table.
+
+**Muon.** For a stored block matrix, let \(h_t\) be its input and \(d_t\) the adjoint at its output, including the residual multiplier. On active paths their typical coordinate sizes are \(1\) and \(1/(nL)\), respectively. The stored gradient is
+\[
+G=\mu\sum_{t=1}^{256} d_t h_t^\top,\qquad
+\operatorname{RMS}(G)\asymp \frac{1}{n^{3/2}L},\qquad
+\|G\|_F\asymp \frac{1}{\sqrt n\,L}.
+\]
+The last scale sets Muon’s \(\epsilon\), since Muon normalizes the **whole matrix**. On a training input with order-one fractional overlap with the active right singular space, \(Oh_t\) has norm \(\Theta(\sqrt n)\). The factors \(\mu\asymp n^{-1/2}\) and \(0.2\sqrt{\max(\mathrm{fan_{out}},\mathrm{fan_{in}})}\asymp\sqrt n\) cancel. Thus \(\mu U h_t\) has order-one coordinate RMS and a constant stored LR gives a maximal local update.
+
+In particular, the actual Muon update need not have entry RMS \(0.2\). For an ideal rank-\(r\) partial polar factor it is \(0.2\sqrt{r/\min(\mathrm{fan_{out}},\mathrm{fan_{in}})}\). The current gradient has rank at most 256, and momentum over a fixed number of steps still has width-independent bounded rank. The action on training features explains why the LR stays constant even when entry RMS decreases.
+
+**Optimizer constants.** The \(\epsilon\) column preserves a tuned ratio of \(\epsilon\) to its denominator scale. For AdamW that scale is the typical active coordinate’s \(\sqrt{\hat v}\). Smaller positive values can also give maximal updates when \(\epsilon\) is intended to be negligible. The decay column preserves the tuned fractional shrinkage \(\eta\lambda\) per step. Feature maximality alone does not determine a nonzero decay or a unique negligible \(\epsilon\). A zero reference decay stays zero.
+
+**Table 2. Forward implementation and group rationale**
+
+| Parameter or operation | Forward rule and reason |
+|---|---|
+| `tok.weight` | Use \(E[\mathrm{idx}]\) with \(\mu=1\). Lookup supplies an order-one feature directly. An active row receives residual-stream gradients of order \(1/n\) per coordinate and can take an order-one Adam step. The source embedding already has unit-variance initialization. |
+| `wq`, `wk`, `wv`, `wo` | Use \(\mu\propto 1/\sqrt{\mathrm{fan_{in}}}\) on each projection. This gives order-one features before QK normalization and at the unscaled branch output. Fixed head dimension and four query heads per KV head introduce only constant factors in forward and backward propagation. |
+| `w1`, `w3`, `w2` | Use \(\mu\propto 1/\sqrt{\mathrm{fan_{in}}}\) on each matrix, including the actual hidden fan-in for `w2`. Both SwiGLU inputs and their product have order-one RMS. |
+| Both block RMSNorm gains | Use \(\mu=1\). A gain gradient multiplies an order-one normalized coordinate by a branch adjoint of order \(1/(nL)\). A constant Adam step can change the branch input by order one. |
+| `norm.weight` | Use \(\mu=1\). Its gradient has the same coordinatewise product as a block gain, with the readout adjoint of order \(1/n\) and no residual factor. |
+| `out.weight` | Use \(\mu_{\rm out}(n)=\mu_{\rm out}(256)\,256/n\). Its stored gradient is this multiplier times the loss derivative for a logit times an order-one feature, giving width exponent \(-1\). |
+| Linear initialization | Replace every source `nn.Linear` stored initialization with centered unit-variance entries. To reproduce the source’s effective initialization exactly at the reference, use stored uniform entries on \([-\sqrt3,\sqrt3]\), hidden \(\mu=1/\sqrt{3\,\mathrm{fan_{in}}}\), and \(\mu_{\rm out}(256)=1/\sqrt{3\cdot256}\). |
+| Residual additions and attention | Apply \(1/L\) to `self.mixer(...)` and `self.mlp(...)` immediately before their respective additions. Keep RoPE, RMSNorm’s numerical stabilizers and SDPA’s \(1/\sqrt{64}\) score factor fixed. |
+
+**Assumptions**
+
+- Widths realize the stated head counts, for example \(n\) a multiple of 256. Batch size, sequence length, mean loss reduction, vocabulary, step count and Newton–Schulz iteration count are fixed.
+- At initialization, random entries are independent across tensors and entries, centered, and have well-behaved moments. The untied readout is independent of the final features. Each residual branch ends in a fresh centered projection, so its initial output has conditional mean zero given its input. Token positions may be correlated.
+- Typical active features and adjoints are spread across a growing number of coordinates. RMSNorm inputs have regular RMS, and the fixed-dimensional QK normalization, attention and SwiGLU derivatives have finite typical scale. Statements about gradient size concern active coordinates and directions.
+- Optimizer states start at zero. Over the fixed training horizon, momentum retains gradient scale, Newton–Schulz retains order-one singular values on relevant directions, and training features overlap those directions. Learned contributions can align along the loss gradient across layers. No assumption of coordinatewise alignment of every pair of branches is required.
+- The data and loss supply nonzero signals to the groups in question. Unseen embedding rows have zero current data gradient. If every sequence repeats a single token, all value vectors within each sequence coincide, and changing attention scores cannot change their weighted average. In that case no hyperparameter exponents can produce a non-degenerate query/key learning signal.

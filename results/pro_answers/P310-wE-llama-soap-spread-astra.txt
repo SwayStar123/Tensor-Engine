@@ -1,0 +1,90 @@
+**Table 1. One maximal-update scaling for SOAP on matrices and AdamW on gains**
+
+Each pair \((a,b)\) means proportional to \((n/256)^a L^b\). I use \(\mu=1\) for every parameter and multiply **each of the \(2L\) residual branches by \(1/L\)** immediately before its residual addition. This preserves the source forward pass at \(L=1\).
+
+The table gives asymptotic powers for active features. For SOAP, the \(\epsilon\) column is a **sufficient choice** that requires no assumption about support in the rotated basis. Exact transfer of an \(\epsilon\) tuned to particular rotated coordinates is underdetermined. The finite-width rank transition for `wk` and `wv` is given below.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((1/2,0)\) | \((-1/2,0)\) | \((-1/2,0)\) |
+| `blocks.*.attn_norm.weight` | zero, gain \(=1\) | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mlp_norm.weight` | zero, gain \(=1\) | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `norm.weight` | zero, gain \(=1\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1/2,0)\) | \((1/2,0)\) | \((1/2,0)\) |
+
+Keep \(\beta_1=0.9\) and \(\beta_2=0.95\) for every row, both with exponents \((0,0)\). There is no additional momentum coefficient. The decay column preserves the tuned fractional shrinkage \(\eta\lambda\) per step. Stability alone does not determine \(\lambda\), and a reference decay of zero stays zero. The deterministic gains have initial **mean** one and no standard-deviation exponent.
+
+### Derivation
+
+**Forward and depth scaling.** Keep the source embedding initialization and the source \(1/\sqrt{\mathrm{fan\_in}}\) standard-deviation scaling for all block matrices. They give order-one RMS features at the input and output of an unscaled branch. Head dimension, the GQA replication factor, sequence length, and the SwiGLU expansion ratio are fixed. Thus QK normalization, RoPE, the attention temperature, and the SwiGLU product need no extra power of \(n\). QK normalization has no learned gain in this source.
+
+Write \(c=1/L\). At initialization the output projections `wo` and `w2` are centered and independent of their respective inputs. Across \(2L\) residual additions, the accumulated random branch contribution has coordinate RMS \(O(\sqrt{2L}\,c)=O(L^{-1/2})\). During training, an order-one change to each **unscaled** branch gives an \(O(1/L)\) residual change per branch. Aligned contributions from order \(L\) branches can then produce an order-one change. This choice supports order-one changes *inside* each branch, including its nonlinearities.
+
+For the untied readout, use \(\sigma_{\rm out}(n)=\sigma_{\rm out}(256)\,256/n\), replacing the source's \(n^{-1/2}\) scaling. Initial logits have RMS \(\Theta(n^{-1/2})\), so cross-entropy is stable. The logit derivative has order-one Euclidean norm for fixed vocabulary. Backpropagating through the readout gives a residual-stream derivative of coordinate RMS \(\Theta(1/n)\) and Euclidean norm \(\Theta(n^{-1/2})\). A branch parameter receives the additional factor \(c\).
+
+**SOAP scaling.** For a linear map in its forward orientation, write the batch gradient as \(G=\sum_{s=1}^{256} d_s x_s^\top\), absorbing the fixed loss averaging factor into \(d_s\). Let \(A\) be the Euclidean scale of \(x_s\), \(D\) that of \(d_s\), and \(K\) the scale of \(\|G\|_F\). For a non-cancelling batch, \(K\asymp AD\) up to factors independent of \(n,L\). Transpose this representation for the stored embedding matrix.
+
+Choose SOAP \(\epsilon=eK\), with a positive dimensionless constant \(e\) per tensor. This rule works even when the eigenbases change. If recent gradient norms are \(O(K)\), then \(\max_{ij}\sqrt{\hat V_{ij}}=O(K)\), because rotation preserves the Frobenius norm. Consequently,
+\[
+\frac{\|\hat M\|_F}{\max_{ij}\sqrt{\hat V_{ij}}+\epsilon}
+\;\leq\; \|U\|_F
+\;\leq\; \frac{\|\hat M\|_F}{\epsilon}.
+\]
+Thus \(\|U\|_F=\Theta(1)\) when \(\|\hat M\|_F=\Theta(K)\). On the first step, alignment with the training gradient also follows directly:
+\[
+\langle G,U\rangle
+=\sum_{ij}\frac{(G'_{ij})^2}{|G'_{ij}|+\epsilon}
+=\Theta(K).
+\]
+Since \(\langle G,U\rangle=\sum_s d_s^\top Ux_s\), the update acts at order \(A\) on active batch inputs. On later steps this conclusion needs an alignment assumption about momentum and the training inputs.
+
+For \(m\) output features, an order-one coordinate RMS change requires an output change of Euclidean order \(\sqrt m\). This gives \(\eta\asymp\sqrt m/A\) when the update acts at order \(A\). The resulting scales by group are:
+
+| Parameter group | Reason for its scaling |
+|---|---|
+| `tok.weight` | The forward input is one-hot, so \(A=1\), \(D\asymp n^{-1/2}\), and \(K\asymp n^{-1/2}\). An active embedding row needs a change of norm \(\Theta(\sqrt n)\), giving \(\eta\asymp\sqrt n\). |
+| `wq`, `wk`, `wv` | Normalized residual inputs have \(A\asymp\sqrt n\). Fixed head dimension and four-way sharing give \(D\asymp c/\sqrt n\) on active attention paths, hence \(K\asymp c\). All three output widths are proportional to \(n\). |
+| `wo` | Concatenated attention values have \(A\asymp\sqrt n\). The residual addition supplies \(D\asymp c/\sqrt n\), giving \(K\asymp c\) and order-one LR. |
+| `w1`, `w3`, `w2` | Both the normalized residual and the SwiGLU hidden vector have norm of order \(\sqrt n\). The gate and its derivative introduce no width power, giving \(K\asymp c\) and order-one LR for all three matrices. |
+| `attn_norm.weight`, `mlp_norm.weight` | Each gain gradient sums products of an order-one normalized coordinate and a branch derivative of order \(c/n\). Adam \(\epsilon\asymp c/n\) preserves its relative scale. An order-one gain step changes an active normalized feature by order one. |
+| `norm.weight` | The same coordinatewise calculation applies with a derivative of order \(1/n\), since the final norm is outside the residual branches. |
+| `out.weight` | Here \(A\asymp\sqrt n\), \(D\asymp1\), and \(K\asymp\sqrt n\). The output dimension is fixed, giving \(\eta\asymp n^{-1/2}\). A SOAP step then changes active logits by order one while keeping the readout Frobenius norm of order \(n^{-1/2}\). |
+
+### SOAP rank and the finite-width crossover
+
+For a stored \(m\times p\) matrix, a single batch gives rank at most \(\min(m,p,256)\). These are **caps**. Token repetitions, the causal mask, or a vanishing derivative can lower the actual rank.
+
+| Stored matrix | Rows × columns | Single-step rank regime for \(n\ge256\) |
+|---|---:|---|
+| `tok.weight` | \(50304\times n\) | At most the number of distinct input IDs in the batch, hence at most 256. |
+| `wq.weight` | \(n\times n\) | At most **248**. The first query in each of the eight sequences attends to one key and has exactly zero attention-score derivative. |
+| `wk.weight`, `wv.weight` | \(n/4\times n\) | At most \(\min(n/4,256)\). The cap is 64 at the reference, reaches 256 at **\(n=1024\)**, and is token-limited thereafter. |
+| `wo.weight` | \(n\times n\) | At most 256. |
+| `w1.weight`, `w3.weight` | \(11n/4\times n\) | At most 256. |
+| `w2.weight` | \(n\times11n/4\) | At most 256. |
+| `out.weight` | \(50304\times n\) | At most \(\min(50303,n,256)=256\). Each cross-entropy logit gradient sums to zero across vocabulary. |
+
+There is an exact first-step calculation for the crossover. With simple nonzero singular values \(s_j\) of \(G\), SOAP's first update has the same singular vectors and singular values \(s_j/(s_j+\epsilon)\). For batch input matrix \(X=[x_1,\ldots,x_{256}]\) and right singular vectors \(v_j\), the direct output change has squared coordinate RMS
+\[
+\frac{\eta^2}{256m}\sum_j
+\left(\frac{s_j}{s_j+\epsilon}\right)^2\|X^\top v_j\|^2 .
+\]
+For example, if `wk` or `wv` attains its cap \(r=\min(n/4,256)\), its active directions have \(\|X^\top v_j\|^2\asymp n\), and shrinkage is negligible on them, the first-step LR for a fixed feature RMS is proportional to \(\sqrt{256/(4r)}\). Relative to \(n=256\), the correction is **\(\sqrt{64/\min(n/4,256)}\)**. An \(\epsilon\) calibrated to the RMS nonzero singular value likewise uses \(\|G\|_F/\sqrt r\) on that step. Both corrections change by a bounded factor across the crossover, so they leave Table 1's limiting powers intact.
+
+At step \(t\), the left and right covariance ranges can each contain directions from all \(t\) batches, up to their respective fans and \(256t\). With zero initial state and exact arithmetic, \(G\) and \(\hat M\) lie in those accumulated ranges. Within them, a rank-\(r\) gradient can be dense in the refreshed bases, and \(\hat V\) retains entries accumulated in earlier coordinates. Thus the fans and token count determine **neither** a universal finite-width correction to the later-step LR **nor** an \(\epsilon\) that preserves every tuned coordinatewise denominator. Table 1 uses the Frobenius-scale convention precisely so that neither calculation requires guessing that support.
+
+### Assumptions
+
+- Widths realize the stated four-query-heads-per-KV-head grouping. Vocabulary, head dimension, batch, sequence length, loss reduction, and number of optimizer steps stay fixed.
+- At initialization, distinct weight tensors are independent, with centered independent entries at their stated scales. Each freshly applied projection is independent of its forward input. Queries and keys share an input, and backpropagated derivatives can depend on forward weights. The calculation does not require independence of those quantities.
+- Active features have bounded, nonvanishing RMS, and residual derivatives are spread across width at the stated coordinate scale. RMSNorm and the fixed-dimensional attention and SwiGLU derivatives preserve these orders on active paths. The fixed-depth-step estimates assume bounded propagation through the \(1/L\)-scaled residual stack.
+- The batches excite the parameter group being analyzed. Gradient sums and bias-corrected momentum retain their stated orders, and later SOAP updates retain a nonvanishing projection on relevant training inputs. Aligned learned residual effects can accumulate across depth. No distribution or support size for entries in the refreshed SOAP bases is assumed.
+- Optimizer state starts at zero, eigenspaces are computed in exact arithmetic, and the chosen dimensionless \(\epsilon\) prefactors are fixed and positive. Other \(\epsilon\) powers can work when the term is negligible throughout training. Its exponent is therefore a convention for preserving an operating scale, rather than a consequence of maximality alone.
+- Nondegeneracy is a statement about active features on informative data. For example, a batch consisting entirely of one repeated token has identical first-block values at all positions. Its attention output is independent of the attention probabilities, so both first-block query and key gradients vanish exactly. No hyperparameter exponents can guarantee a nondegenerate update for every tensor on all data allowed by the question.

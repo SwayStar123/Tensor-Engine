@@ -1,0 +1,97 @@
+## Table 1. Lion scaling for the Llama parameters
+
+Each tuple gives the exponents of **\((n,L,B,D)\)** relative to the reference configuration. The table uses the noise-dominated regime and holds the RMS net displacement over the run fixed. The \(\lambda\) column preserves the fraction of each initial weight retained by decay over the run. If that fraction is unspecified, \(\lambda\) is **undetermined** by maximal feature learning alone.
+
+The gauge is **\(\mu=1\) for every parameter**. The \(1/L\) residual scaling is absorbed into `wo.weight` and `w2.weight`, so the forward code can be used as written. In the table, \(\mathbf 0=(0,0,0,0)\).
+
+| `named_parameters()` name | Init std | Forward \(\mu\) | Learning rate \(\eta\) | Weight decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \(\mathbf 0\) | \(\mathbf 0\) | \((0,0,\tfrac12,-\tfrac12)\) | \((0,0,\tfrac12,-\tfrac12)\) |
+| `blocks.*.attn_norm.weight`, `blocks.*.mlp_norm.weight` | Exactly zero, gain initialized to 1 | \(\mathbf 0\) | \((0,0,\tfrac12,-\tfrac12)\) | \((0,0,\tfrac12,-\tfrac12)\) |
+| `blocks.*.mixer.wq.weight`, `blocks.*.mixer.wk.weight` | \((-\tfrac12,0,0,0)\) | \(\mathbf 0\) | \((-1,0,\tfrac12,-\tfrac12)\) | \((1,0,\tfrac12,-\tfrac12)\) |
+| `blocks.*.mixer.wv.weight` | \((-\tfrac12,0,0,0)\) | \(\mathbf 0\) | \((-1,0,\tfrac12,-\tfrac12)\) | \((1,0,\tfrac12,-\tfrac12)\) |
+| `blocks.*.mixer.wo.weight` | \((-\tfrac12,-1,0,0)\) | \(\mathbf 0\) | \((-1,-1,\tfrac12,-\tfrac12)\) | \((1,1,\tfrac12,-\tfrac12)\) |
+| `blocks.*.mlp.w1.weight`, `blocks.*.mlp.w3.weight` | \((-\tfrac12,0,0,0)\) | \(\mathbf 0\) | \((-1,0,\tfrac12,-\tfrac12)\) | \((1,0,\tfrac12,-\tfrac12)\) |
+| `blocks.*.mlp.w2.weight` | \((-\tfrac12,-1,0,0)\) | \(\mathbf 0\) | \((-1,-1,\tfrac12,-\tfrac12)\) | \((1,1,\tfrac12,-\tfrac12)\) |
+| `norm.weight` | Exactly zero, gain initialized to 1 | \(\mathbf 0\) | \((0,0,\tfrac12,-\tfrac12)\) | \((0,0,\tfrac12,-\tfrac12)\) |
+| `out.weight` | \((-1,0,0,0)\) | \(\mathbf 0\) | \((-1,0,\tfrac12,-\tfrac12)\) | \((1,0,\tfrac12,-\tfrac12)\) |
+
+For every row, **Lion has no \(\epsilon\)**. Both \(1-\beta_1\) and \(1-\beta_2\) have exponents \(\mathbf 0\), with \(\beta_1=0.9\) and \(\beta_2=0.99\). There is no additional momentum coefficient. A deterministic RMSNorm gain has no init-std exponent. Its initial **value** has exponents \(\mathbf 0\).
+
+To implement the initialization while matching PyTorch at \(n=256,L=1\), divide the default `wo.weight` and `w2.weight` by \(L\), and multiply the default `out.weight` by \(\sqrt{256/n}\). All other source initializers already have the indicated scaling.
+
+## Width and depth derivation
+
+For a dense row with fan-in \(f\), centered independent initial weights acting on an order-one RMS input give an output of order \(\sqrt f\,\mathrm{std}(W)\). A **learned** row update can sum coherently over the same input. For example, on one outer-product gradient \(G_{ij}=\delta_i x_j\), a first Lion step gives
+\[
+(\Delta W x)_i=-\eta\,\operatorname{sign}(\delta_i)\sum_j |x_j|.
+\]
+The feature change is of order \(f\eta\). This gives the two distinct hidden-matrix rules, \(\mathrm{std}(W)\asymp f^{-1/2}\) and \(\eta\asymp f^{-1}\), before residual scaling.
+
+- **Token embedding.** A lookup selects one row. Both its initial coordinates and a learned change to an active coordinate can be order one.
+- **Block RMSNorm gains.** Each gain multiplies one normalized coordinate. An order-one gain change gives an order-one local feature change. The branch output projection supplies the depth factor.
+- **Query and key projections.** Each row contracts over \(n\) input coordinates. QK normalization acts on 64 coordinates, RoPE preserves norm, and the attention temperature is \(1/\sqrt{64}\). A generic order-one change in the direction of a query or key gives an order-one score change. Increasing the number of heads introduces no temperature factor.
+- **Value and attention output projections.** A value row also contracts over \(n\) inputs. Attention mixes a fixed number of positions, and each KV head serves four query heads. The output projection contracts over \(n\) concatenated coordinates and supplies one residual depth factor.
+- **SwiGLU projections.** `w1` and `w3` each have fan-in \(n\). Their order-one preactivations give an order-one gated product. `w2` has fan-in \(11n/4\) and supplies the other residual depth factor.
+- **Final RMSNorm and readout.** The gain can change by order one per coordinate. This also explains the readout initializer. Write \(h\) for the normalized feature and \(e\) for the logit gradient on one example. A signed gain update changes the logits in the loss direction by a magnitude proportional to \(\eta_{\rm gain}\sum_j|h_j(W_{\rm out}^{\mathsf T}e)_j|\), generically of order \(\eta_{\rm gain}n\,\mathrm{std}(W_{\rm out})\). Thus \(1/n\) is the maximal stable readout init scale with order-one gain learning. Initial logits then have RMS of order \(n^{-1/2}\). A learned readout row can produce order-one logits with \(\eta_{\rm out}\asymp 1/n\).
+
+For depth, write a residual addition conceptually as \(x\leftarrow x+r_L F(x)\), with \(F\) in ordinary hidden-layer units. Full feature learning inside the branch permits an order-one change in \(F\). If the \(2L\) learned branch contributions have a coherent component, their total change along that component is of order \(2Lr_L\). Choosing **\(r_L=1/L\)** gives an order-one total and matches the source multiplier at \(L=1\). At initialization the centered branch outputs instead accumulate with RMS of order \(\sqrt{2L}/L\). The embedding supplies an order-one residual stream even as this initial branch contribution vanishes. This is the CompleteP choice of depth scaling.
+
+Both branches end in a bias-free linear map. Storing its weight as \(W_{\rm last}=\widetilde W_{\rm last}/L\) absorbs \(r_L\) exactly. Its init std and Lion rate both acquire \(L^{-1}\). To preserve the same fractional decay, its \(\lambda\) acquires \(L\). This accounts for every nonzero depth exponent in Table 1.
+
+## Batch and duration derivation
+
+Write \(s\) for the per-sequence gradient noise std, to distinguish it from the initializer. For one entry let
+\[
+a=\frac{A\sqrt D}{s},\qquad
+r=\frac{A\sqrt B}{s}=a\sqrt{\frac BD},\qquad
+S=\frac{D}{32B}.
+\]
+With independent Gaussian step noise and stationary momentum, the Lion decision variable \(c\) has mean \(A\) and variance \(\kappa^2s^2/B\), where
+\[
+\kappa^2=(1-\beta_1)^2+\beta_1^2\frac{1-\beta_2}{1+\beta_2}.
+\]
+The current gradient is independent of the previous momentum, which gives the sum of variances above. It follows that
+\[
+u=\mathbb E[\operatorname{sign}(c)]
+  =\operatorname{erf}\!\left(\frac{r}{\sqrt2\,\kappa}\right).
+\]
+The raw step-gradient signal-to-noise ratio is \(|r|\). After momentum warm-up the ratio relevant to the sign is \(|r|/\kappa\).
+
+In the small-signal regime, \(|u|\asymp |a|\sqrt{B/D}\). Over the run, the mean signed sum has magnitude \(S|u|\), of order \(\sqrt S\) for fixed nonzero \(a\). Its centered fluctuations also have RMS of order \(\sqrt S\), since fixed Lion coefficients give the signs a finite correlation time. Thus **\(\eta\asymp S^{-1/2}\asymp\sqrt{B/D}\)** holds net movement fixed. In the saturated regime the signs predominantly point in one direction, giving **\(\eta\asymp S^{-1}\asymp B/D\)**.
+
+There is an exact crossover prescription if the transfer target is RMS net movement. Let \(R\) be the desired fraction retained by decay over a whole run, and \(q=R^{1/S}\), with \(q=1\) for zero decay. For the batch-duration factor of the rate, use
+\[
+H(B,D)=
+\left[
+  \mathbb E\!\left(\sum_{t=1}^{S}q^{S-t}\operatorname{sign}(c_t)\right)^2
+\right]^{-1/2}.
+\]
+Here the expectation is of the **squared sum**. It can be evaluated with the stated Lion recurrence starting at \(m_0=0\), using standardized gradients \(r+Z_t\) for independent \(Z_t\sim N(0,1)\). Multiply the reference rate by \(H(B,D)/H(8,2^{20})\) and the width-depth factor in Table 1. This fixes the RMS optimizer-driven displacement, including the startup transient and sign correlations. If the target is specifically **mean drift**, the corresponding stationary, zero-decay factor is \(1/(S|u|)\). These two targets have the same limiting powers for nonzero \(a\), but can give different crossover curves.
+
+For a tuned nonzero decay the exact matching rule is
+\[
+R=(1-\eta_{\rm ref}\lambda_{\rm ref})^{4096},
+\qquad
+\lambda=\frac{1-R^{1/S}}{\eta}.
+\]
+For large \(S\), this gives \(\lambda\asymp 1/(S\eta)\). Matching \(R\) is a choice about transferring regularization. Zero decay also satisfies the stability and feature-update conditions and stays zero if chosen at reference.
+
+## Table 2. Batch and duration rules for every tensor
+
+The pairs are powers of \((B,D)\). They combine with the \((n,L)\) powers in Table 1. The last row addresses a distinction in the phrase “total distance.” For Lion the cumulative absolute length of the optimizer steps is exactly \(S\eta\) for an active entry with zero decay, even when successive steps cancel.
+
+| Movement criterion or regime | \(\eta\) | \(\lambda\) for fixed run retention | \(1-\beta_1,\;1-\beta_2\) | Lion \(\epsilon\) |
+|---|---:|---:|---:|---|
+| Net displacement, noise dominated | \((\tfrac12,-\tfrac12)\) | \((\tfrac12,-\tfrac12)\) | \((0,0)\) each | Irrelevant |
+| Net displacement, saturated sign | \((1,-1)\) | \((0,0)\) to leading order | \((0,0)\) each | Irrelevant |
+| Net RMS displacement, crossover or short run | \(H(B,D)\) | \((1-R^{1/S})/\eta\) | \((0,0)\) each | Irrelevant |
+| Literal cumulative absolute optimizer-step length | \((1,-1)\) | \((0,0)\) to leading order | \((0,0)\) each | Irrelevant |
+
+## Assumptions
+
+- Initial random matrices are centered and independent across tensors and layers. A fresh branch output matrix is independent of its input conditional on earlier computations. The forward estimates use typical coordinate RMS and finite activation moments. They allow the dependencies from shared tokens, causal attention, and GQA.
+- Widths follow a valid GQA sequence, for example multiples of 256. Vocabulary, sequence length, head dimension, KV sharing ratio, and hidden-width ratio stay fixed. Normalized activations have nonvanishing RMS, and the data exercise the parameter groups under discussion.
+- The width rules use the usual maximal-update alignment on training features. Signed row updates have a coherent contraction with relevant inputs, and supervised feature updates can align with the readout. The depth rule allows learned residual contributions to align along a common loss-relevant direction. A permanently unused embedding row or a direction with identically zero gradient has no data-driven maximal update.
+- The batch-duration calculation uses a fixed signed \(A\) per entry over the modeled run, independent Gaussian innovations across steps, and zero initial Lion momentum for the finite-run formula. It requires no independence of gradient noise *across parameters*. Factoring the batch-duration rule from width and depth assumes the dimensionless signal prefactor \(a\) introduces no additional width or depth powers. Its value can differ across entries, so the noise convention gives no universal numerical crossover batch.
+- Admissible runs have integer \(S=D/(32B)\ge 1\). In particular \(r=a/\sqrt{32S}\), so at fixed \(a\) the many-step limit is noise dominated. Sign saturation is a possible finite-run regime when the prefactor permits it. Width-depth maximality is assessed at fixed batch and duration, with the batch-duration factors transferring movement over the run.

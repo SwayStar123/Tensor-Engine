@@ -1,0 +1,81 @@
+The fixed-depth width rules and the batch–duration rules can be derived. A joint transfer table for the supplied recurrence does not follow. The obstruction is in the forward pass. With the specified Sinkhorn routine, the direct stream path is uniformly contractive, including in the direction shared by all four streams. The usual depth scaling for coherent feature learning makes the residual writes too small to compensate for that contraction.
+
+## Depth
+
+Write \(a_L\) for a proposed multiplier on `post[..., None] * branch[..., None, :]` in `Sublayer.forward`. Under the usual depth-transfer assumptions, each unscaled branch learns an order-one feature change, the direct path carries those changes through the network, and a nonzero component of the changes adds coherently across depth. The cumulative change then scales as \(2L a_L\), giving \(a_L\asymp (2L)^{-1}\). An initialization variance calculation with independent, centered branch outputs only constrains \(2L a_L^2\). The two calculations address different stages of training.
+
+The direct-path assumption fails in this code. Let \(e=10^{-6}\) be the Sinkhorn epsilon. Immediately before the last column normalization, each row has sum strictly below one. Each column therefore has sum \(s_k<4\), and its final sum is bounded by
+\[
+\sum_j B_{jk}=\frac{s_k}{s_k+e}
+\le \rho,\qquad \rho=\frac{4}{4+e}<1.
+\]
+This bound holds for every token and every choice of logits. In the maximum over tokens and streams of the per-stream RMS norm, \(\|B^\top X\|\le \rho\|X\|\). If the unscaled branch outputs have RMS bounded by \(K\) at initialization, the bound after \(m\) sublayers is
+\[
+\|X_m\|\le \rho^m\|X_0\|+
+            \frac{2K|a_L|}{1-\rho}.
+\]
+With \(a_L\asymp L^{-1}\), the initialized state vanishes at depths proportional to \(L\). The same bound gives vanishing states for an \(L^{-1/2}\) write multiplier. At fixed width with bounded body weights, there is a stronger bound. The bodies vanish at zero, and their normalized-input branches satisfy \(\|\mathrm{branch}(X)\|\le K'\|X\|\) with the fixed positive RMSNorm floors. For \(a_L\to0\), the resulting factor \(\rho+2K'|a_L|\) is eventually uniformly below one. A polynomial gain at the head cannot compensate for that exponential attenuation.
+
+A single constant on the mixer cannot restore unit column sums for all logits. For example, start with identical logit rows whose softmax probabilities differ across columns. The row normalizations apply a common factor and each column normalization is strictly increasing in the column’s entry, so the final column sums still differ. Keeping order-one writes can supply a local signal, but the depth argument based on order-one feature changes accumulating through a persistent direct path then has no justification. Consequently, I give \(a_L\asymp L^{-1}\) as the result of the coherent-update calculation, and I give no \(L\) exponents for a transfer prescription for this model.
+
+## Width at fixed depth
+
+Use the gauge \(\mu=1\). A wide-to-wide matrix needs initialization standard deviation \(n^{-1/2}\) for order-one forward coordinates. A coherent Adam update to a row adds \(n\) terms, giving an entry learning rate of order \(n^{-1}\). Embedding coordinates and RMSNorm gains have an order-one learning rate because their direct feature changes involve one parameter per coordinate. GQA, RoPE, and Q/K normalization leave these powers unchanged because the head dimension and the query-to-KV grouping ratio are fixed.
+
+I use initialization standard deviation \(n^{-1}\) for the head and both types of controller projection. These maps have a fixed number of output coordinates. A row initialized at \(n^{-1/2}\) can have an order-\(\sqrt n\) dot product with a learned order-one feature displacement correlated with that row. Such correlation can arise through backpropagation through the row itself. With \(n^{-1}\) initialization and entry learning rate, the map’s output stays bounded and its learned projection can change by order one. To retain the reference initialization, multiply the default initialization of each of these tensors by \(\sqrt{64/n}\). The scalar gates use the supplied nonzero constant initialization, so the learned controller rows can affect their logits as soon as the rows move.
+
+The Adam floor is a choice of optimizer regime. Under the finite-depth initialization just described, the head-entry gradients have scale \(1\), and the wide-body, embedding, and norm-entry gradients have scale \(n^{-1}\). A generic fixed-size controller logit has an initial adjoint of scale \(n^{-1/2}\). It sums over width against a centered, independent initial readout. An `alpha` gradient also contains the initialized controller projection, of scale \(n^{-1/2}\).
+
+There is an extra suppression for the residual logits with the supplied zero bases and copied streams. The leading initialized state and its adjoint are common across streams. At uniform mixing, the first variation of the total mixer mass is zero. The softmax preserves each row sum, and each subsequent normalization at a uniform matrix maps a zero-total perturbation to another zero-total perturbation. Thus the leading common-mode contribution to a residual-logit gradient cancels, leaving a generic scale of \(n^{-1}\), and \(n^{-3/2}\) for `alpha_res`. The table uses the smaller early gradient scale for the shared `hc.fn.weight` floor. Controller gradients can grow after learning begins, so these are choices for keeping the floor at or below the early gradient scale, with no claim of a fixed floor-to-gradient ratio throughout training.
+
+## Batch and duration
+
+Let \(S=D/(32B)\), \(S_0=4096\), and write the modeled step gradient as
+\[
+g_t=\frac{\sigma_g}{\sqrt B}(r+\xi_t),\qquad
+r=c\sqrt{\frac BD}=\frac{c}{\sqrt{32S}},\qquad
+\xi_t\overset{\mathrm{iid}}{\sim}N(0,1).
+\]
+Here \(\sigma_g\) is the per-sequence gradient-noise scale. An exact memory mapping using e-folding time is \(\beta_i=\beta_{i,0}^{S_0/S}\). Its large-\(S\) powers for \(1-\beta_i\) are \(B^1D^{-1}\).
+
+For steps at a fixed positive fraction of the run, the bias-corrected first moment, in units of \(\sigma_g/\sqrt B\), has mean and standard deviation of order \(S^{-1/2}\). Its noise stays correlated across order \(S\) steps. With a bounded dimensionless floor \(e_A=\epsilon\sqrt B/\sigma_g\), the second moment in the corresponding squared units is order one. Summing Adam updates gives a typical displacement of order \(\eta\sqrt S\). For example, the sum of the first moments has variance of order \(S\), since order \(S\) independent innovations each have order-one total weight in the sum. Early bias-corrected steps have typical size proportional to \(t^{-1/2}\) and give the same path-length power. This gives \(\eta\propto B^{1/2}D^{-1/2}\) at fixed dimensionless floor.
+
+Choosing \(\epsilon\propto \sigma_g B^{-1/2}\) keeps \(e_A\) fixed. If the floor is calibrated to the full step-gradient RMS, use \(\epsilon\propto \sigma_g\sqrt{B^{-1}+c^2D^{-1}}\). The motion constraint alone leaves \(\epsilon\) undetermined. For example, with a growing dimensionless floor the long-run rate required for the same displacement scales as \((1+e_A)/\sqrt S\).
+
+For a tuned positive decay, I preserve the cumulative decoupled shrinkage. With constant step hyperparameters the exact rule is
+\[
+\lambda=\frac{1-(1-\eta_0\lambda_0)^{S_0/S}}{\eta}.
+\]
+In the long-run, small-per-step-decay regime this gives \(\lambda\propto(\eta S)^{-1}\). Zero decay can stay zero. The motion convention alone does not determine the desired shrinkage.
+
+These powers describe \(S\to\infty\). The feasible domain has \(D\ge32B\), and a joint limit can keep \(S\) finite. For exact finite-run rate matching under the noise model, form the bias-corrected Adam updates \(u_t\) on \(r+\xi_t\), with the dimensionless floor and the mapped betas. For RMS net displacement, set \(\eta/\eta_0\) to the ratio of the reference \(\|\sum_t u_t\|_{L^2}\) to its value at the new \(S\). For expected path length, use \(\mathbb E\sum_t|u_t|\) in the same ratio. These finite-\(S\) mappings are generally non-monomial.
+
+## Table 1. AdamW
+
+The table gives **width exponents at fixed depth**, with a gradient-relative Adam floor and preserved cumulative shrinkage. Braces expand into the listed parameter names. All rows use \(\mu=1\), with zero exponents on every axis.
+
+For **every row**, the long-run \((B,D)\) exponents are \((0,0)\) for initialization, \((1/2,-1/2)\) for \(\eta\), \((-1/2,0)\) for \(\epsilon\), \((1/2,-1/2)\) for \(\lambda\), and \((1,-1)\) for both \(1-\beta_1\) and \(1-\beta_2\). The memory exponents in \(n,L\) are zero. There is no separate momentum coefficient. The \(L\) exponents for initialization, \(\eta\), \(\epsilon\), and \(\lambda\) are unavailable as a joint transfer prescription for the supplied forward pass. An identically zero standard deviation has no scaling exponent.
+
+| Parameter name | Init std, \(n\) | \(\eta\), \(n\) | \(\epsilon\), \(n\) | \(\lambda\), \(n\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `embed.weight` | \(0\) | \(0\) | \(-1\) | \(0\) | A lookup updates each selected feature coordinate directly. |
+| `blocks.*.attn.body.{wq,wk,wv,wo}.weight` | \(-1/2\) | \(-1\) | \(-1\) | \(1\) | All four are wide projections, with fixed-size computation within each head. |
+| `blocks.*.mlp.body.{w1,w2,w3}.weight` | \(-1/2\) | \(-1\) | \(-1\) | \(1\) | Each fan-in is proportional to \(n\), including the SwiGLU hidden fan-in. |
+| `blocks.*.{attn,mlp}.norm.weight`, `norm.weight` | Zero, ones | \(0\) | \(-1\) | \(0\) | Each gain acts on one feature coordinate. |
+| `blocks.*.{attn,mlp}.hc.fn.weight` | \(-1\) | \(-1\) | \(-1\) | \(1\) | Fixed-output readout with one shared floor sized for the initially weaker residual rows. |
+| `blocks.*.{attn,mlp}.hc.{alpha_pre,alpha_post}` | Zero, \(0.01\) | \(0\) | \(-1\) | \(0\) | Each scalar multiplies a controller projection that starts at scale \(n^{-1/2}\). |
+| `blocks.*.{attn,mlp}.hc.alpha_res` | Zero, \(0.01\) | \(0\) | \(-3/2\) | \(0\) | The initial projection factor multiplies the suppressed residual-logit adjoint. |
+| `blocks.*.{attn,mlp}.hc.{base_pre,base_post}` | Zero, zeros | \(0\) | \(-1/2\) | \(0\) | Each bias acts directly on a fixed-size read or write logit. |
+| `blocks.*.{attn,mlp}.hc.base_res` | Zero, zeros | \(0\) | \(-1\) | \(0\) | The leading common-stream adjoint cancels against the first variation of the mixer. |
+| `collapse.fn.weight` | \(-1\) | \(-1\) | \(-1/2\) | \(1\) | Four-output readout over \(4n\) inputs. |
+| `collapse.alpha` | Zero, \(0.01\) | \(0\) | \(-1\) | \(0\) | The initial projection contributes the extra \(n^{-1/2}\) factor. |
+| `collapse.base` | Zero, zeros | \(0\) | \(-1/2\) | \(0\) | Four directly added logits. |
+| `head.weight` | \(-1\) | \(-1\) | \(0\) | \(1\) | Fixed vocabulary and an order-one cross-entropy adjoint per logit. |
+
+## Assumptions
+
+- The width table takes \(n\to\infty\) at fixed \(L\), with centered independent random weight tensors at initialization. Each fresh projection is independent of its input at initialization, and the head is independent of the initialized features. The copied streams are correlated by construction. The initialization gradient estimates use the centered readout and bounded per-coordinate activation moments.
+- The width learning-rate calculation assumes coherent row updates on training examples, order-one activation coordinates, and nonzero gradient variation in the directions being learned. The data must exercise those directions. For example, attention cannot learn its Q/K dependence from sequences whose value vectors are identical at every position. Exact invariances, such as adding a constant to a Sinkhorn logit row, have no feature-learning rate.
+- The controller-floor choices use early gradients in real arithmetic, with the code’s positive RMSNorm floors and zero base initialization. A scalar read or collapse gate acting on exactly equal streams has only the RMSNorm-floor dependence at that point. Additional exact cancellations or numerical rounding can make particular early gradients zero. The table gives illustrative floor powers for the active directions.
+- Fresh branch output matrices give centered branch writes at initialization. The coherent depth calculation assumes order-one learned changes in unscaled branches and order-one transmission through the direct path. The Sinkhorn contraction bound holds without independence, coherence, or optimizer assumptions.
+- The batch–duration calculation uses the stipulated fixed per-sequence noise, independent Gaussian innovations, the stated mean scaling, zero initial Adam moments, and bias correction. It applies the noise model separately from the width and depth calculation. The table chooses a bounded gradient-relative floor and preserves the reference decay shrinkage. Those two choices are additional to the parameter-motion convention.

@@ -121,6 +121,6 @@ CASES["kimi_k3"] = Case("kimi_k3", "kimi_k3", _k3_original, _k3_copy,
 
 
 # waves 4+ (P170-P199) register their cases from their own modules
-for _module in ("cases_prim", "cases_w4", "cases_w4b", "cases_w5"):
+for _module in ("cases_prim", "cases_w4", "cases_w4b", "cases_w5", "cases_w6"):
     if (HERE / f"{_module}.py").exists():
         importlib.import_module(_module).register(CASES)
