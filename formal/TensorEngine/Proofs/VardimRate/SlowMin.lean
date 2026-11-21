@@ -33,17 +33,61 @@ theorem slowMin_forward_controlled :
   intro u
   simpa only [abs_norm, Real.norm_eq_abs] using norm_le_pi_norm u (0 : Fin 1)
 
+private lemma sum_onesMatmul_entries (tr : Bool) (n : Bool → ℕ) (f : WIdx (onesMatmulSpec tr) n → ℝ) :
+    (∑ a, f a) = ∑ i : Fin (n true), ∑ j : Fin (n false), f ⟨0, i, j⟩ := by
+  -- The sole matrix has its target width on the rows and its source width on the columns.
+  change (∑ a : (Σ _ : Fin 1, Fin (n true) × Fin (n false)), f a) = _
+  rw [Fintype.sum_sigma, Fin.sum_univ_one, Fintype.sum_prod_type]
+
 /-- In either orientation each raw matrix entry contributes once with the original fan-in factor. -/
 theorem onesMatmulAverage_eq_sum (tr : Bool) (n : Bool → ℕ) (W : WIdx (onesMatmulSpec tr) n → ℝ) :
     onesMatmulAverage tr n W =
       ∑ a, W a * (factor (onesMatmulSpec tr) n 0 / n ((onesMatmulSpec tr).outputClass 0)) := by
-  sorry
+  rw [← Finset.sum_mul, sum_onesMatmul_entries tr n W]
+  cases tr with
+  | false =>
+    -- The only history entry is the forward output, with gain and input both one.
+    change (∑ i : Fin (n true), Programs.eg (Ops.linear (m := n true) (n := n false)
+      (factor (onesMatmulSpec false) n 0) (fun r s => W ⟨0, r, s⟩) (fun _ => (1 : ℝ) * 1)) i) / n true = _
+    simp only [Programs.eg_of_lt, Ops.linear_apply, mul_one]
+    rw [← Finset.sum_mul, mul_div_assoc]
+  | true =>
+    -- The transpose sums each column first, so exchange the sums to recover row order.
+    change (∑ j : Fin (n false), Programs.eg (Ops.linearT (m := n true) (n := n false)
+      (factor (onesMatmulSpec true) n 0) (fun r s => W ⟨0, r, s⟩) (fun _ => (1 : ℝ) * 1)) j) / n false = _
+    simp only [Programs.eg_of_lt, Ops.linearT_apply, one_mul]
+    rw [← Finset.sum_mul, Finset.sum_comm, mul_div_assoc]
 
 /-- With s columns and t rows the average has variance 1/t forward and t/s² transposed. -/
 theorem onesMatmulAverage_law (tr : Bool) (n : Bool → ℕ) (hn : ∀ c, 0 < n c) :
     MeasurePreserving (onesMatmulAverage tr n) (law (onesMatmulSpec tr) n)
       (gaussianReal 0 (if tr then (n true : ℝ) / (n false : ℝ) ^ 2 else (n true : ℝ)⁻¹).toNNReal) := by
-  sorry
+  let c : ℝ := factor (onesMatmulSpec tr) n 0 / n ((onesMatmulSpec tr).outputClass 0)
+  have havg : onesMatmulAverage tr n = fun W => ∑ a, W a * c :=
+    funext (onesMatmulAverage_eq_sum tr n)
+  -- Squaring the common coefficient exposes the original fan-in in both orientations.
+  have hc : c ^ 2 = (1 / (n false : ℝ)) / (n ((onesMatmulSpec tr).outputClass 0) : ℝ) ^ 2 := by
+    change ((1 / Real.sqrt (n false)) / (n ((onesMatmulSpec tr).outputClass 0) : ℝ)) ^ 2 = _
+    rw [div_pow, div_pow, one_pow, Real.sq_sqrt (Nat.cast_nonneg _)]
+  have hs : (n false : ℝ) ≠ 0 := by exact_mod_cast (hn false).ne'
+  have hvar : (∑ _ : WIdx (onesMatmulSpec tr) n, c ^ 2) =
+      if tr then (n true : ℝ) / (n false : ℝ) ^ 2 else (n true : ℝ)⁻¹ := by
+    calc
+      -- Each row contains one copy of the squared coefficient per column.
+      _ = (n true : ℝ) * ((n false : ℝ) * c ^ 2) := by
+        rw [sum_onesMatmul_entries tr n (fun _ => c ^ 2)]
+        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+      _ = (n true : ℝ) / (n ((onesMatmulSpec tr).outputClass 0) : ℝ) ^ 2 := by
+        rw [hc, ← mul_div_assoc (n false : ℝ), mul_one_div_cancel hs, ← mul_div_assoc, mul_one]
+      _ = _ := by
+        cases tr with
+        | false =>
+          change (n true : ℝ) / (n true : ℝ) ^ 2 = (n true : ℝ)⁻¹
+          rw [pow_two, div_self_mul_self']
+        | true => rfl
+  -- Apply the finite Gaussian linear-form law to the executed average.
+  rw [havg, ← hvar]
+  exact ⟨by fun_prop, Programs.Stab.map_sum_gaussian (fun _ : WIdx (onesMatmulSpec tr) n => c)⟩
 
 /-- The first output has only its centred Gaussian hat in the VarDim recursion. -/
 theorem first_output_realLimit_coord {C : Type} [DecidableEq C] (S : Spec C) (ρ : C → ℝ) :
