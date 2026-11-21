@@ -1,0 +1,117 @@
+import TensorEngine.Proofs.Programs.Measurable.Controlled
+import TensorEngine.Proofs.ProgramsAS.Coupling
+import TensorEngine.Proofs.VardimReal.Coupled
+import TensorEngine.Proofs.VardimReal.RealRecursion
+
+/-! P72 CE 18 uses fresh matrices at distinct profiles with logarithmic output width. -/
+
+open Filter MeasureTheory ProbabilityTheory
+open scoped ENNReal Topology
+
+noncomputable section
+
+namespace TensorEngine.VardimRate
+
+open VardimReal
+
+/-- The rectangular ones-input program, with the orientation of its single use selectable. -/
+def onesMatmulSpec (tr : Bool) : Spec Bool :=
+  { witnessSpec with tr := fun _ => tr }
+
+/-- The linear test reads the only G-var in its output class. -/
+def onesMatmulAverage (tr : Bool) (n : Bool → ℕ) (W : WIdx (onesMatmulSpec tr) n → ℝ) : ℝ :=
+  empiricalAverage (onesMatmulSpec tr) n (execute (onesMatmulSpec tr) n W 1)
+    ((onesMatmulSpec tr).outputClass 0) (fun u => u 0)
+
+/-- The forward witness and its test meet TP1's controlled-growth assumptions. -/
+theorem slowMin_forward_controlled :
+    (∀ k, witnessSpec.tr k = false) ∧
+    Programs.Measurable.Controlled (witnessSpec.φ 0 0) ∧
+    Programs.Measurable.Controlled (fun u : Fin 1 → ℝ => u 0) := by
+  refine ⟨fun _ => rfl, Programs.Measurable.controlled_const 1, ?_⟩
+  apply Programs.Measurable.controlled_norm.of_abs_le
+  intro u
+  simpa only [abs_norm, Real.norm_eq_abs] using norm_le_pi_norm u (0 : Fin 1)
+
+/-- In either orientation each raw matrix entry contributes once with the original fan-in factor. -/
+theorem onesMatmulAverage_eq_sum (tr : Bool) (n : Bool → ℕ) (W : WIdx (onesMatmulSpec tr) n → ℝ) :
+    onesMatmulAverage tr n W =
+      ∑ a, W a * (factor (onesMatmulSpec tr) n 0 / n ((onesMatmulSpec tr).outputClass 0)) := by
+  sorry
+
+/-- With s columns and t rows the average has variance 1/t forward and t/s² transposed. -/
+theorem onesMatmulAverage_law (tr : Bool) (n : Bool → ℕ) (hn : ∀ c, 0 < n c) :
+    MeasurePreserving (onesMatmulAverage tr n) (law (onesMatmulSpec tr) n)
+      (gaussianReal 0 (if tr then (n true : ℝ) / (n false : ℝ) ^ 2 else (n true : ℝ)⁻¹).toNNReal) := by
+  sorry
+
+/-- The first output has only its centred Gaussian hat in the VarDim recursion. -/
+theorem first_output_realLimit_coord {C : Type} [DecidableEq C] (S : Spec C) (ρ : C → ℝ) :
+    S.realLimit (T := 1) ρ (S.outputClass 0) (fun u => u 0) = 0 := by
+  sorry
+
+/-- Experiment k uses P72's m = k + 3, with m columns and ⌊log m⌋ rows. -/
+def slowMinProfile (k : ℕ) (c : Bool) : ℕ :=
+  if c then ⌊Real.log (↑(k + 3) : ℝ)⌋₊ else k + 3
+
+theorem slowMinProfile_pos (k : ℕ) (c : Bool) : 0 < slowMinProfile k c := by
+  sorry
+
+theorem slowMinProfile_injective : Function.Injective slowMinProfile := by
+  intro i j h
+  exact Nat.add_right_cancel (show i + 3 = j + 3 from congrFun h false)
+
+theorem slowMin_min_tendsto :
+    Tendsto (fun k => min (slowMinProfile k false) (slowMinProfile k true)) atTop atTop := by
+  sorry
+
+/-- The independent product is over full Gaussian matrix experiments. -/
+abbrev slowMinProduct : Measure (∀ k, WIdx witnessSpec (slowMinProfile k) → ℝ) :=
+  Measure.infinitePi fun k => law witnessSpec (slowMinProfile k)
+
+/-- P72 (51) gives the exact marginal before coupling across widths. -/
+theorem slowMin_average_law (k : ℕ) :
+    MeasurePreserving (onesMatmulAverage false (slowMinProfile k)) (law witnessSpec (slowMinProfile k))
+      (gaussianReal 0 ((slowMinProfile k true : ℝ)⁻¹).toNNReal) :=
+  onesMatmulAverage_law false (slowMinProfile k) (slowMinProfile_pos k)
+
+/-- Integrating on [t, t + 1/t] and its reflection gives P72 (52). -/
+theorem stdGaussian_abs_tail_lower (t : ℝ) (ht : 1 ≤ t) :
+    ENNReal.ofReal (2 * Real.exp (-(3 : ℝ) / 2) / Real.sqrt (2 * Real.pi) *
+      Real.exp (-t ^ 2 / 2) / t) ≤ gaussianReal 0 1 {z : ℝ | t ≤ |z|} := by
+  sorry
+
+/-- At the logarithmic widths P72 (52) dominates a positive multiple of the harmonic series. -/
+theorem slowMin_deviation_ge_harmonic :
+    ∃ b : ℝ, 0 < b ∧ ∀ k : ℕ, ENNReal.ofReal (b / (k + 3 : ℕ)) ≤
+      law witnessSpec (slowMinProfile k) {W | 1 ≤ |onesMatmulAverage false (slowMinProfile k) W|} := by
+  sorry
+
+theorem slowMin_deviation_tsum :
+    (∑' k, law witnessSpec (slowMinProfile k)
+      {W | 1 ≤ |onesMatmulAverage false (slowMinProfile k) W|}) = ∞ := by
+  sorry
+
+/-- The second Borel–Cantelli lemma gives unit deviations infinitely often on the product space. -/
+theorem slowMin_frequently_deviates :
+    ∀ᵐ ω ∂slowMinProduct, ∃ᶠ k in atTop, 1 ≤ |onesMatmulAverage false (slowMinProfile k) (ω k)| := by
+  sorry
+
+/-- P72 CE 18 refutes TP1 [L:3771], footnote [L:3774] and remark [L:3811], under the independent coupling. -/
+theorem vardim_slow_min_not_as :
+    Function.Injective slowMinProfile ∧
+    Tendsto (fun k => min (slowMinProfile k false) (slowMinProfile k true)) atTop atTop ∧
+    (∀ ρ : Bool → ℝ, (∀ c, 0 < ρ c) → witnessSpec.realLimit (T := 1) ρ true (fun u => u 0) = 0) ∧
+    ¬ (∀ᵐ ω ∂slowMinProduct,
+      Tendsto (fun k => onesMatmulAverage false (slowMinProfile k) (ω k)) atTop (𝓝 0)) := by
+  refine ⟨slowMinProfile_injective, slowMin_min_tendsto, fun ρ _ => first_output_realLimit_coord witnessSpec ρ, ?_⟩
+  intro h
+  obtain ⟨ω, hbad, hlim⟩ := (slowMin_frequently_deviates.and h).exists
+  obtain ⟨K, hK⟩ := Metric.tendsto_atTop.1 hlim 1 zero_lt_one
+  apply hbad
+  filter_upwards [eventually_ge_atTop K] with k hk
+  simpa only [not_le, Real.dist_eq, sub_zero] using hK k hk
+
+#print axioms vardim_slow_min_not_as
+
+end TensorEngine.VardimRate
