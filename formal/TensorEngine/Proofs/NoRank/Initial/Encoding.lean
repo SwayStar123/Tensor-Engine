@@ -24,13 +24,59 @@ def encTest (μ : Fin d → ℝ) (A : Matrix (Fin d) (Fin d) ℝ) (h : Test r d 
   let s := a (Fin.castAdd (d + K) (Fin.last r))
   h (Fin.append (fun i : Fin r => a (Fin.castAdd (d + K) i.castSucc)) (Fin.snoc m s)) (IV.encRow μ A u K)
 
+private theorem joint_encoded_args {a t k : ℕ} (μ : Fin d → ℝ) (A : Matrix (Fin d) (Fin d) ℝ)
+    {g : (Fin a → ℝ) → (Fin (d + k) → ℝ) → ℝ} (hg : Joint g)
+    {C : (Fin (t + (d + k)) → ℝ) → Fin a → ℝ} (hC : ∀ i, GenX.Plx fun v => C v i) :
+    ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz
+      (fun v => g (C v) (IV.encRow μ A (fun i => v (Fin.natAdd t i)) k)) L p := by
+  obtain ⟨L, p, hpl⟩ := hg
+  -- Compose the original stacked kernel with its scalar coordinates and decoded row.
+  have hc := LocPL.comp_pl hpl (Θ := ℝ) (θ₀ := 0)
+    (F := fun j _ v => Fin.append (C v) (IV.encRow μ A (fun i => v (Fin.natAdd t i)) k) j) fun j => by
+      refine Fin.addCases (fun i => ?_) (fun i => ?_) j
+      · simpa only [Fin.append_left] using hC i
+      · simp only [Fin.append_right]
+        obtain ⟨L', p', hi⟩ := (IV.plx_encRow_self μ A k i).pl
+        exact LocPL.comp_pl hi (F := fun b _ v => v (Fin.natAdd t b)) fun b => GenX.plx_coord _
+  simpa only [stacked, Fin.append_left, Fin.append_right] using hc.pl_at
+
 /-- The encoding uses only affine row maps and coordinate selections in the scalar block. -/
 theorem encoding_joint (μ : Fin d → ℝ) (A : Matrix (Fin d) (Fin d) ℝ)
     (f : (k : ℕ) → Kernel r d k) (init : ℝ) (hf : ∀ k < K, Joint (f k))
     {h : Test r d K} (hh : Joint h) :
     ProgramsAS.JointPLS (encKernel μ A K init f) ∧
       ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (stacked (encTest μ A h)) L p := by
-  sorry
+  constructor
+  · intro a
+    by_cases hpre : a < d
+    · simpa only [ProgramsAS.joinS, encKernel, if_pos hpre] using
+        (GenX.plx_const (m := (r + 1) + a + a) init).pl
+    by_cases hrun : a < d + K
+    · obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le (not_lt.1 hpre)
+      -- At stage d + k, keep the first r scalars and the k moments after the fresh prefix.
+      simp only [ProgramsAS.joinS, encKernel, if_neg hpre, if_pos hrun, IV.encPsi_add, fixed]
+      apply joint_encoded_args (t := (r + 1) + (d + k)) μ A (hf k (by omega))
+      intro j
+      refine Fin.addCases (fun i => ?_) (fun b => ?_) j
+      · simp only [Fin.append_left, Fin.init]
+        exact GenX.plx_coord _
+      · simp only [Fin.append_right, eg, dif_pos (Nat.add_lt_add_left b.isLt d)]
+        exact GenX.plx_coord _
+    · simpa only [ProgramsAS.joinS, encKernel, if_neg hpre, if_neg hrun] using
+        (GenX.plx_const (m := (r + 1) + a + a) 0).pl
+  · -- The supplied scalar becomes the last moment coordinate of the terminal test.
+    simp only [stacked, encTest]
+    apply joint_encoded_args (t := (r + 1) + (d + K)) μ A hh
+    intro j
+    refine Fin.addCases (fun i => ?_) (fun b => ?_) j
+    · simp only [Fin.append_left]
+      exact GenX.plx_coord _
+    · simp only [Fin.append_right]
+      refine Fin.lastCases ?_ (fun i => ?_) b
+      · simp only [Fin.snoc_last]
+        exact GenX.plx_coord _
+      · simp only [Fin.snoc_castSucc]
+        exact GenX.plx_coord _
 
 variable (P : Program M d r) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ)
 
@@ -73,6 +119,28 @@ theorem ivLaw_dropMatrix (n : ℕ) :
   unfold IV.ivLaw IV.ivRow
   rw [← Measure.map_prod_map _ _ measurable_id hm, Measure.map_id, hw]
 
+private theorem rows_restrict (c : Fin r → ℝ) {n : ℕ} (V : Fin n → Fin d → ℝ)
+    (W : Idx (M + 1) n → ℝ) (k : ℕ) :
+    IV.gvarsV P.matIndex P.tr P.σ (fixed P.input c) (fixed P.ψ c) n V k W =
+      P.rows k c (V, IV.restr (d := 1) W) := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    funext i
+    simp only [Program.rows, IV.gvarsV]
+    rw [ih]
+    cases hm : P.mat k with
+    | none =>
+      -- Both orientations apply the reserved block to the zero input.
+      cases ht : P.tr k <;>
+        simp [ht, IV.inpV, fixed, Program.input, hm, Ops.linear_apply, Ops.linearT_apply]
+    | some w =>
+      -- Restriction followed by zero extension preserves every entry of the selected block.
+      have hw : blk W (P.matIndex k) = blk (zeroExtend (IV.restr (d := 1) W)) (P.matIndex k) := by
+        funext i j
+        simp only [Program.matIndex, hm, blk, zeroExtend, Fin.snoc_castSucc, IV.restr]
+      rw [hw]
+
 /-- Encoding commutes with both evaluators at fixed scalar values, including singular Gaussian inputs. -/
 theorem encoded_test_eq (h : Test r d K) :
     let A := CFC.sqrt S
@@ -86,7 +154,64 @@ theorem encoded_test_eq (h : Test r d K) :
       sampleAverage mat tr σ φ ψ (d + K) H n (Fin.snoc c s) W =
       P.evalWith h c s (IV.vOf μ A W, IV.restr (d := 1) (IV.restr (M := M + 1) W))) ∧
     ∀ c s, starAverage mat tr σ φ ψ (d + K) H (Fin.snoc c s) = P.limitWith μ S h c s := by
-  sorry
+  intro A φ ψ H mat tr σ
+  let Φ (c : Fin r → ℝ) := IV.encPhi μ A (fixed P.input c)
+  let Ψ (c : Fin r → ℝ) := IV.encPsi μ A (fixed P.ψ c)
+  -- Fixing (c,s) reproduces both IV kernels at every stage used to build the final row.
+  have agree (c : Fin r → ℝ) (s : ℝ) (a : ℕ) (ha : a < d + K) (m u : Fin a → ℝ) :
+      Φ c a m u = ProgramsAS.atS φ (Fin.snoc c s) a m u ∧
+      Ψ c a m u = ProgramsAS.atS ψ (Fin.snoc c s) a m u := by
+    by_cases hd : a < d
+    · simp [Φ, Ψ, φ, ψ, ProgramsAS.atS, encKernel, IV.encPhi, IV.encPsi, hd, not_le.mpr hd]
+    · simp [Φ, Ψ, φ, ψ, ProgramsAS.atS, encKernel, IV.encPhi, IV.encPsi, hd, not_lt.mp hd, ha,
+        Fin.init_snoc]
+  constructor
+  · intro n c s W
+    let q : Draw M d n := (IV.vOf μ A W, IV.restr (d := 1) (IV.restr (M := M + 1) W))
+    let G := ProgramsAS.gS mat tr σ φ ψ (Fin.snoc c s) n (d + K) W
+    obtain ⟨hg, hm⟩ := GenX.gvarsT_moment_congr mat tr σ (Φ c) (Ψ c)
+      (ProgramsAS.atS φ (Fin.snoc c s)) (ProgramsAS.atS ψ (Fin.snoc c s)) (d + K) W
+      (fun a ha u => agree c s a ha _ u)
+    have hr := rows_restrict P c (IV.vOf μ A W) (IV.restr (M := M + 1) W) K
+    -- Decode the fresh Gaussian prefix and replace the reserved block in the resulting IV rows.
+    have hIV := IV.gvarsT_enc P.matIndex P.tr P.σ (fixed P.input c) (fixed P.ψ c) μ A W K
+    rw [hr] at hIV
+    have hrow (i : Fin n) : IV.encRow μ A (G i) K = Fin.append (q.1 i) (P.rows K c q i) :=
+      (congrArg (fun g : Fin n → Fin (d + K) → ℝ => IV.encRow μ A (g i) K)
+        (hg.trans hIV)).trans (IV.encRow_append μ A _ _)
+    -- Only the shifted moment coordinates d + b enter the scalar block of the test.
+    have hmom (b : Fin K) : GenX.momF (ProgramsAS.atS ψ (Fin.snoc c s)) G (d + b) =
+        P.momentAt K c q b := by
+      have hb := IV.mom_enc P.matIndex P.tr P.σ (fixed P.input c) (fixed P.ψ c) μ A K W b.isLt.le
+      rw [hr] at hb
+      exact (hm (d + b) (Nat.add_lt_add_left b.isLt d)).trans hb
+    change (∑ i, H (ProgramsAS.coefS ψ (Fin.snoc c s) G) (G i)) / n = P.evalWith h c s q
+    simp only [H, encTest, ProgramsAS.coefS, ProgramsAS.momV, Fin.append_left, Fin.append_right,
+      Fin.snoc_castSucc, Fin.snoc_last, Fin.val_natAdd, hmom, hrow, Program.evalWith]
+  · intro c s
+    let φs := ProgramsAS.atS φ (Fin.snoc c s)
+    let ψs := ProgramsAS.atS ψ (Fin.snoc c s)
+    let θ := GenX.thetaStarG mat tr σ (Φ c) (Ψ c) (d + K) (d + K)
+    -- Agreement below the horizon identifies its parameter array and its Gaussian row map.
+    have hθ : GenX.thetaStarG mat tr σ φs ψs (d + K) (d + K) = θ :=
+      GenX.thetaStarG_congr_at mat tr σ (d + K) (d + K) fun a ha u => agree c s a ha _ u
+    have hz : GenX.zG mat tr σ φs (d + K) θ = GenX.zG mat tr σ (Φ c) (d + K) θ :=
+      GenX.zG_congr_phi mat tr σ θ fun a ha u => (agree c s a ha _ u).1.symm
+    have hrow (ξ : Fin (d + K) → ℝ) :
+        IV.encRow μ A (GenX.zG mat tr σ (Φ c) (d + K) θ ξ) K = P.limitRow μ S K c ξ := rfl
+    -- Read the earlier population moments from channel four of this same parameter array.
+    have hmom (b : Fin K) : GenX.momStar mat tr σ φs ψs (d + K) (d + b) =
+        P.starMoment μ S K c b := by
+      have hb : d + (b : ℕ) < d + K := Nat.add_lt_add_left b.isLt d
+      calc
+        _ = GenX.pg (GenX.thetaStarG mat tr σ φs ψs (d + K) (d + K)) 4 (d + b) (d + b) :=
+          (GenX.pg_star4_eq mat tr σ φs ψs hb).symm
+        _ = GenX.pg θ 4 (d + b) (d + b) := by rw [hθ]
+        _ = _ := GenX.pg_star4_eq mat tr σ (Φ c) (Ψ c) hb
+    change (∫ ξ, H (Fin.append (Fin.snoc c s) fun b : Fin (d + K) => GenX.momStar mat tr σ φs ψs (d + K) b)
+      (GenX.zG mat tr σ φs (d + K) (GenX.thetaStarG mat tr σ φs ψs (d + K) (d + K)) ξ) ∂(stdPi (d + K))) = _
+    simp only [H, encTest, Fin.append_left, Fin.append_right, Fin.snoc_castSucc, Fin.snoc_last,
+      Fin.val_natAdd, hmom, hθ, hz, hrow, Program.limitWith]
 
 /-- A Moment uses an earlier scalar coordinate or its defining kernel, independently of the supplied last value. -/
 theorem moment_as_test (b : Fin (K + 1)) (hψ : Joint (P.ψ K)) :
