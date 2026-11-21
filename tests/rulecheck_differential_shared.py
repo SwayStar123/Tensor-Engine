@@ -365,17 +365,17 @@ def route_graph(*, normalize: bool = True, softmax: bool = False, values_act: bo
     return g
 
 
-def private_route_graph(*, dense_down: bool = False) -> Graph:
-    """A route over a member-private input: grouped up -> act -> grouped down (``private_input`` on the down use; with
-    ``dense_down`` a linear map reading every member's hidden state), at reference k = 2 of N = 4 (as `route_graph`)."""
+def private_route_graph() -> Graph:
+    """A route over a member-private input: grouped up -> act -> grouped down (``private_input`` on the down use), at
+    reference k = 2 of N = 4 (as `route_graph`)."""
     g = Graph()
     members = g.dim("members", base_size=4, experts=1)
     hidden, out = g.dim("hidden", width=1), g.dim("out", width=1)
     source = g.input("source", g.dim("in", width=1), encoding="dense")
     scores = g.linear(source, members, "W_scores")
     up = g.act(g.grouped(source, members, hidden, "W_up"), "silu", "up")
-    down = g.linear(up, (members, out), "W_down") if dense_down else g.grouped(up, members, out, "W_down")
-    routed = g.route(scores, down, members, Mono.of(experts=Fraction(1, 2)), "routed", top_base_size=2)
+    routed = g.route(scores, g.grouped(up, members, out, "W_down"), members, Mono.of(experts=Fraction(1, 2)), "routed",
+                     top_base_size=2)
     g.loss(g.linear(routed, g.dim("classes"), "W_out"))
     return g
 
@@ -479,7 +479,6 @@ GRAPHS = {
     "frontier_route_unnormalized": lambda: route_graph(normalize=False),
     "frontier_route_act_values": lambda: route_graph(values_act=True),
     "frontier_route_private": private_route_graph,
-    "frontier_route_private_dense": lambda: private_route_graph(dense_down=True),
     "frontier_feature_softmax": lambda: route_graph(normalize=False, softmax=True),
     "frontier_score_bias": score_bias_graph,
     "frontier_score_bias_shared": shared_score_bias_graph,

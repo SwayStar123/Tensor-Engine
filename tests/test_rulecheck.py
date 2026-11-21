@@ -261,8 +261,13 @@ UNEXERCISED_BRANCHES = {
 
 # The rule sets' branches (`rulelang`) no differential query reaches, each for a reviewed reason; the gate
 # (`test_every_rule_set_branch_is_exercised`) fails on an unlisted one and on a stale entry.
+_PRIVATE = ("no plain linear use is member-private: one holding the route's group in its parameter sums over it, "
+            "so its input is common to its output members; only grouped's copy of the change rule (`linear.delta`) "
+            "has a member-private use")
 UNEXERCISED_RULE_ARMS: dict = {
     ("dropout", "forward", "(.flag .factorUnknown)", "true"): _LP,
+    ("linear", "delta", "(.flag .privateInput)", "true"): _PRIVATE,
+    ("linear", "delta", "(.flag .privateInput) #2", "true"): _PRIVATE,
     ("reshape", "backward", "(.le (.var .outputSize) (.var .inputSize))", "false"):
         "an error path (the rule fails: the output outgrows its input); failing calls are not recorded as queries, and "
         "the model's `fail` throws the same way",
