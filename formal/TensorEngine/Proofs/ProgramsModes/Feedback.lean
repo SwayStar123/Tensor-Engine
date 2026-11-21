@@ -32,14 +32,21 @@ theorem feedbackRows_eq_classRows (n : ℕ) (W : WIdx (sqSpec mat tr σ φ ψ) (
       (feedbackRowModel mat tr σ φ ψ K).row n (toIdx (sqSpec mat tr σ φ ψ) n W) i := by
   let S := sqSpec mat tr σ φ ψ
   let G := GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K (toIdx S n W)
-  have he := execute_eq mat tr σ φ ψ n W K
-  have hm (b : Fin K) : outMoment S (wd n) W b = ProgramsAS.momV ψ G b :=
-    (moments_execute S (wd n) W b.isLt.le).symm.trans
-      (moments_eq mat tr σ φ ψ n (execute S (wd n) W K) G he b)
+  -- Use the square execution bridge that includes moment feedback.
+  have he (t : Fin K) (j : Fin n) : execute S (wd n) W K t j = G j t :=
+    VardimReal.execute_eq mat tr σ φ ψ n W K t j
+  -- Read each moment from the terminal array using prefix consistency.
+  have hm (b : Fin K) : outMoment S (wd n) W b = ProgramsAS.momV ψ G b := calc
+    outMoment S (wd n) W b = moments S (wd n) (execute S (wd n) W K) b :=
+      (moments_execute S (wd n) W (k := K) b.isLt.le).symm
+    _ = ProgramsAS.momV ψ G b :=
+      moments_eq mat tr σ φ ψ n (execute S (wd n) W K) G he b
+  -- Every column belongs to the sole class, so the history is the full row.
+  have hh : history S () (execute S (wd n) W K) i = G i :=
+    (history_sq mat tr σ φ ψ () (execute S (wd n) W K) i).trans (funext fun t => he t i)
   change Fin.append (fun b : Fin K => outMoment S (wd n) W b) (history S () (execute S (wd n) W K) i) =
     Fin.append (ProgramsAS.momV ψ G) (G i)
-  rw [funext hm, history_sq mat tr σ φ ψ, show (fun t => execute S (wd n) W K t i) = G i from
-    funext fun t => he t i]
+  rw [funext hm, hh]
 
 variable {φ ψ} (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ)
 include hφ hψ

@@ -147,10 +147,27 @@ theorem historyRows_symmetric (Q : PLProgram S T L p) (c : C) :
 theorem historyRows_integrable (Q : PLProgram S T L p) (c : C) :
     (historyRowModel S T c ρ n).IntegrableRows := by
   intro f Lf pf hf m i
-  have h := classRows_integrable (ρ := ρ) (n := n) c Q.dropMoments
-    _ |Lf| pf (pseudoLipschitz_comp_natAdd hf.abs_const (abs_nonneg _)) m i
-  have he (W : WIdx S (n m) → ℝ) := execute_dropMoments S Q.momentFree (n m) W (k := T) le_rfl
-  simpa only [classRowModel, classRows, Fin.append_right, he, historyRowModel] using h
+  let g : (Fin (T + T) → ℝ) → ℝ := fun v => f (fun t => v (Fin.natAdd T t))
+  have hg : Limits.PseudoLipschitz g |Lf| pf :=
+    pseudoLipschitz_comp_natAdd hf.abs_const (abs_nonneg Lf)
+  -- Dropping the moment maps leaves the seed indices and Gaussian law definitionally equal.
+  have h : Integrable (fun W : WIdx S (n m) → ℝ => g (classRows S.dropMoments T c (n m) W i))
+      (law S (n m)) :=
+    classRows_integrable (ρ := ρ) (n := n) c Q.dropMoments g |Lf| pf hg m i
+  have htest : (fun W : WIdx S (n m) → ℝ => g (classRows S.dropMoments T c (n m) W i)) =
+      (fun W : WIdx S (n m) → ℝ => f (history S c (execute S (n m) W T) i)) := by
+    funext W
+    calc
+      g (classRows S.dropMoments T c (n m) W i) =
+          f (history S.dropMoments c (execute S.dropMoments (n m) W T) i) := by
+        -- The right half of the class row is its vector history.
+        simp only [g, classRows, Fin.append_right]
+      _ = f (history S c (execute S (n m) W T) i) :=
+        -- Both histories use the same class mask, so transport only the execution.
+        congrArg (fun G : Fin T → ℕ → ℝ => f (history S c G i))
+          (execute_dropMoments S Q.momentFree (n m) W (k := T) le_rfl)
+  rw [htest] at h
+  exact h
 
 include hρ hn in
 private theorem historyAverage_powerMeans (Q : PLProgram S T L p) (c : C) :
