@@ -7,7 +7,8 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 `tests/test_depth_write_gram.py`: traced pre-norm ReLU-MLP stack, `GraphModel` + `EngineOptimizer` with the
 `Coherence.INDEPENDENT` Adam coefficients (`depth_factors`' ρ = 0 ratios), batch 1, probe = train, frozen embedding and
-readout, width 512, 10 seeds. The end predicts a depth-free makeup ‖h_L − h_0‖ / ‖h_0‖; measured from L0 = 4:
+readout, width 512, 10 seeds. The end predicts a depth-free makeup ‖h_L − h_0‖ / ‖h_0‖; measured from L0 = 4 (the test
+asserts growth at L = 16, 64; the L = 8 column is a side run of the test's own functions with `DEPTHS` widened):
 
 | T | ρ_T at L = 4 / 16 / 64 | makeup ratio L = 8 / 16 / 64 | z (L = 8) |
 |---|---|---|---|
@@ -16,16 +17,19 @@ readout, width 512, 10 seeds. The end predicts a depth-free makeup ‖h_L − h_
 | 5 | 0.32 / 0.25 / 0.18 | 1.10 / 1.27 / 1.88 | 7.2 |
 | 20 | 0.41 / 0.42 / 0.39 | 1.16 / 1.42 / 2.32 | 9.5 |
 
-- ρ_1 equals the refereed width-limit recursion (`tests/relu_sign_recursion.py`, Theorem A's object) within 1.8
-  seed standard errors at width 1024 and every L; the shipped Adam takes the sign step (eps / |g| negligible at the base
-  eps). So Theorem A holds on the executed network at T = 1, and the ρ = 0 end is TP VI's unstable (½, 0).
-- The ρ = 0 end holds only for L ≲ L* = (1 − ρ) / ρ: about 8 at T = 1, 2 at T = 5 and 20. Transfer from L0 = 4 fails
+- ρ_1 matches the refereed width-limit recursion (`tests/relu_sign_recursion.py`, Theorem A's object) at width 1024,
+  every L (measured within 1.8 seed standard errors; the test's band is 5); the shipped Adam takes the sign step (eps /
+  |g| negligible at the base eps). The ρ = 0 end under Adam is TP VI's "scaling only the blocks" (½, 0), unstable by
+  its Claim 7.2 (`docs/papers/tp6.md:102, 147`).
+- The ρ = 0 end holds only for L ≲ L* = (1 − ρ) / ρ: about 8 at T = 1, 2 at T = 5, 1.5 at T = 20. Transfer from L0 = 4 fails
   at the first doubling at every horizon.
 - Controls: random-sign steps (the null) keep ρ at init and the makeup flat; the coherent end (branch L^-1) does not
   grow the makeup (it falls toward its limit at finite L, not flat); a zero-init last map writes exactly parallel; a
-  linear unit is rejected by the ReLU recursion and also grows the makeup (ρ_1 0.20 / 0.15 / 0.08), no floor claimed.
+  linear unit is rejected by the ReLU recursion and also grows the makeup (measured, unasserted: ρ_1 0.20 / 0.15 /
+  0.08 at width 512, 3 seeds), no floor claimed.
 - No coefficient changes; the asserted ρ = 0 (`RunCoherence(0, ·)`, `DepthFactor.bounds[0]`) is not a transfer rule
-  for this class past L*. One stack, one task, sign-type Adam.
+  for this class past L*. One stack, one task, sign-type Adam; the table's values are measured, the test pins
+  only the detectors.
 
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 

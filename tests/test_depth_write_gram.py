@@ -5,8 +5,8 @@ the training input, embedding and readout frozen. With `DEPTH_FREE_MAKEUP` the e
 already gives the writes a rho_1 > 0 (the refereed Theorem A, width limit), so Q = D (1 + (L - 1) rho) and the makeup
 grows. Q and D come from the executed residual writes U_l = h_(l+1) - h_l at the training input after T steps.
 
-Statistic: z = the seed means' difference of log makeup at L and at L0 over its Welch standard error; the derivation's
-prediction is z = 0. Its null at the operating point: the same coefficients, seeds, depths and steps with each gradient entry's sign
+Statistic: z = the seed means' difference of log makeup at L and at L0 over its Welch standard error; the
+derivation's prediction is z = 0. Its null at the operating point: the same coefficients, seeds, depths and steps with each gradient entry's sign
 drawn at random (a step with no coherent signal); the detector is silent there, on the trained run at T = 0 and at the
 coherent end, and fires at T = 1, 5 and 20. Theorem A covers T = 1 only; T = 5, 20 are measurements of the executed
 Adam at the base eps EPS."""
@@ -33,7 +33,7 @@ BASE_WIDTH, ETA, EPS, BETAS = 32, 0.5 / 32, 1e-12, (0.9, 0.99)
 L0, DEPTHS, TIMES = 4, (4, 16, 64), (1, 5, 20)
 WIDTH, SEEDS = 512, 10              # the makeup sweep
 ORACLE_WIDTH, ORACLE_SEEDS = 1024, 10
-Z = 5.0                             # detector threshold in standard errors: t_9 two-sided p < 1e-3
+Z = 5.0                             # detector threshold in standard errors: about p < 1e-3 at df >= 9
 W_A, W_B = "blocks.0.a.weight", "blocks.0.b.weight"
 
 
@@ -263,7 +263,7 @@ def test_random_signs_keep_rho_at_init_and_the_makeup_depth_free(T):
 
 @pytest.mark.parametrize("T", TIMES)
 def test_the_coherent_end_does_not_grow_the_makeup(T):
-    """The coherent end runs a branch factor L^-1, and its makeup does not grow with depth (at finite L it falls
+    """The coherent end's W_b init std goes as L^-1, and its makeup does not grow with depth (at finite L it falls
     toward its limit: the diagonal part D is L^-1 there)."""
     gains = [expected(Coherence.ALIGNED, WIDTH, L)[0][W_B] for L in DEPTHS]
     assert np.polyfit(np.log(DEPTHS), np.log(gains), 1)[0] == pytest.approx(-1, abs=1e-12)
