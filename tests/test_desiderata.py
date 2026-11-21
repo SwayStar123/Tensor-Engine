@@ -161,9 +161,12 @@ def test_a_failed_desideratum_stays_stated_as_failed(label, make, optimizer, ass
     counts = reach.counts(assessed)
     assert counts["failed records"] == sum(o.outcome is Decision.FAILED for o in d.decided)
     assert counts["derived records"] == sum(o.outcome is Decision.DERIVED for o in d.decided)
-    assert counts["unchecked"] == sum(a["status"] not in reach.DISCHARGED for a in assessed["stated"].values())
+    unstated = sum(o.outcome is Decision.FAILED and o.name not in assessed["stated"] for o in d.decided)   # #339's
+    assert counts["unchecked"] == sum(a["status"] not in reach.DISCHARGED
+                                      for a in assessed["stated"].values()) + unstated
     assert all(assessed["stated"][name]["status"] not in reach.DISCHARGED for name in names)
-    alone = {"stated": {name: assessed["stated"][name] for name in names}, "decided": assessed["decided"]}
+    alone = {"stated": {name: assessed["stated"][name] for name in names},
+             "decided": [o for o in assessed["decided"] if o["name"] in names]}
     assert reach.unchecked(alone) == len(names)
 
 
