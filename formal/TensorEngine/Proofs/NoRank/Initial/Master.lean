@@ -1,4 +1,5 @@
 import Mathlib.MeasureTheory.Function.ConvergenceInMeasure
+import TensorEngine.Proofs.CLT.VaryingLimit
 import TensorEngine.Proofs.NoRank.Initial.ParameterMoment
 import TensorEngine.Proofs.ProgramsAS.Coupling
 
@@ -19,7 +20,51 @@ theorem cvp_of_pathwise_substitution {r : ℕ} {X : ℕ → Type*} [∀ n, Measu
     (hpath : ∀ᵐ x ∂(Measure.infinitePi ν), ∀ c : ℕ → Fin r → ℝ, Tendsto c atTop (𝓝 c₀) →
       Tendsto (fun n => T n (c n) (x n)) atTop (𝓝 t)) :
     CvP ν (fun n x => T n (θ n x) x) t := by
-  sorry
+  classical
+  -- The coordinate lift preserves the law of the parameter error at each width.
+  have herr : TendstoInMeasure (Measure.infinitePi ν)
+      (fun n x => ‖θ n (x n) - c₀‖) atTop (fun _ => (0 : ℝ)) :=
+    CLT.infinitePi_lift_cvp ν (fun n => ((hm n).sub_const c₀).norm) hθ
+  let Y (n : ℕ) (x : ∀ k, X k) : ℝ := T n (θ n (x n)) (x n)
+  have hY (n : ℕ) : AEStronglyMeasurable (Y n) (Measure.infinitePi ν) :=
+    ((hT n).comp (measurable_pi_apply n)).aestronglyMeasurable
+  have hout : TendstoInMeasure (Measure.infinitePi ν) Y atTop (fun _ => t) := by
+    -- Each subsequence has a further subsequence with almost-sure parameter convergence.
+    apply (exists_seq_tendstoInMeasure_atTop_iff hY).2
+    intro ns hns
+    obtain ⟨ks, hks, he⟩ := (herr.comp hns.tendsto_atTop).exists_seq_tendsto_ae
+    refine ⟨ks, hks, ?_⟩
+    let v := ns ∘ ks
+    have hv : StrictMono v := hns.comp hks
+    filter_upwards [he, hpath] with x hx hTx
+    have hparam : Tendsto (fun i => θ (v i) (x (v i))) atTop (𝓝 c₀) :=
+      tendsto_iff_norm_sub_tendsto_zero.2 hx
+    -- Fill the omitted widths with the limit to obtain a full path for substitution.
+    let c (n : ℕ) := if n ∈ Set.range v then θ n (x n) else c₀
+    have hkeep (i : ℕ) : c (v i) = θ (v i) (x (v i)) :=
+      if_pos (show v i ∈ Set.range v from ⟨i, rfl⟩)
+    have hc : Tendsto c atTop (𝓝 c₀) := by
+      apply Metric.tendsto_atTop.2
+      intro ε hε
+      obtain ⟨N, hN⟩ := Metric.tendsto_atTop.1 hparam ε hε
+      refine ⟨v N, fun n hn => ?_⟩
+      by_cases hr : n ∈ Set.range v
+      · obtain ⟨i, rfl⟩ := hr
+        rw [hkeep]
+        exact hN i (hv.le_iff_le.mp hn)
+      · simpa only [c, if_neg hr, dist_self] using hε
+    -- Restrict the pathwise output limit back to the selected widths.
+    have hsub := (hTx c hc).comp hv.tendsto_atTop
+    change Tendsto (fun i => T (v i) (c (v i)) (x (v i))) atTop (𝓝 t) at hsub
+    change Tendsto (fun i => T (v i) (θ (v i) (x (v i))) (x (v i))) atTop (𝓝 t)
+    simpa only [hkeep] using hsub
+  -- Project each measurable output deviation back to its original width space.
+  intro ε hε
+  refine ((tendstoInMeasure_iff_norm.1 hout) ε hε).congr' (Eventually.of_forall fun n => ?_)
+  have hs : MeasurableSet {x : X n | ε ≤ |T n (θ n x) x - t|} :=
+    measurableSet_le measurable_const (((hT n).sub_const t).abs)
+  simpa only [Y, Real.norm_eq_abs] using
+    (measurePreserving_eval_infinitePi ν n).measure_preimage hs.nullMeasurableSet
 
 variable {M d r K : ℕ} (P : Program M d r) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ)
   (hφ : ∀ k < K, Joint (P.input k)) (hψ : ∀ b ≤ K, Joint (P.ψ b) ∨ ParameterOnly (P.ψ b))
