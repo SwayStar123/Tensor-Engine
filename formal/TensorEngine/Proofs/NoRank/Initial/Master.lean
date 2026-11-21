@@ -21,10 +21,18 @@ theorem cvp_of_pathwise_substitution {r : ℕ} {X : ℕ → Type*} [∀ n, Measu
       Tendsto (fun n => T n (c n) (x n)) atTop (𝓝 t)) :
     CvP ν (fun n x => T n (θ n x) x) t := by
   classical
-  -- The coordinate lift preserves the law of the parameter error at each width.
+  -- Use the same real-valued error for measurability and convergence at each width.
+  let err : ∀ n, X n → ℝ := fun n x => ‖θ n x - c₀‖
+  have hmerr (n : ℕ) : Measurable (err n) := by
+    change Measurable (fun x : X n => ‖θ n x - c₀‖)
+    exact ((hm n).sub_const c₀).norm
+  change CvP ν err 0 at hθ
+  -- Lift each error by evaluating the product draw at its own width.
   have herr : TendstoInMeasure (Measure.infinitePi ν)
-      (fun n x => ‖θ n (x n) - c₀‖) atTop (fun _ => (0 : ℝ)) :=
-    CLT.infinitePi_lift_cvp ν (fun n => ((hm n).sub_const c₀).norm) hθ
+      (fun n (x : ∀ k, X k) => err n (x n)) atTop (fun _ => (0 : ℝ)) :=
+    CLT.infinitePi_lift_cvp (Ω := X) (μ := ν) (X := err) (c := (0 : ℝ))
+      (hXm := hmerr) (hX := hθ)
+  dsimp only [err] at herr
   let Y (n : ℕ) (x : ∀ k, X k) : ℝ := T n (θ n (x n)) (x n)
   have hY (n : ℕ) : AEStronglyMeasurable (Y n) (Measure.infinitePi ν) :=
     ((hT n).comp (measurable_pi_apply n)).aestronglyMeasurable
