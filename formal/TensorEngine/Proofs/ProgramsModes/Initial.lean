@@ -51,7 +51,19 @@ theorem initialRows_decode :
     (∀ n (W : Idx (M + d) n → ℝ) i, decodeInitialRow μ S K (encoded.row n W i) =
       (initialRowModel mat tr σ φ ψ μ S K).row n (IV.vOf μ (CFC.sqrt S) W, IV.restr W) i) ∧
     ∀ ξ, decodeInitialRow μ S K (encoded.limitRow ξ) = (initialRowModel mat tr σ φ ψ μ S K).limitRow ξ := by
-  sorry
+  constructor
+  · intro n W i
+    simp only [decodeInitialRow, feedbackRowModel, initialRowModel, Fin.append_left, Fin.append_right]
+    refine congrArg₂ Fin.append ?_ ?_
+    · -- Encoded moment d + b is moment b of the original execution.
+      exact funext fun b => IV.mom_enc mat tr σ φ ψ μ (CFC.sqrt S) K W b.isLt.le
+    · -- Read the encoded history at row i and apply the affine input map to its prefix.
+      exact (congrArg (fun G : Fin n → Fin (d + K) → ℝ => IV.encRow μ (CFC.sqrt S) (G i) K)
+        (IV.gvarsT_enc mat tr σ φ ψ μ (CFC.sqrt S) W K)).trans (IV.encRow_append μ (CFC.sqrt S) _ _)
+  · intro ξ
+    -- Both limit blocks use the same encoded parameters and Gaussian seed.
+    simp only [decodeInitialRow, feedbackRowModel, initialRowModel, Fin.append_left, Fin.append_right,
+      Fin.val_natAdd, IV.momLimV, GenX.momStar, IV.zV, IV.thetaV]
 
 variable {φ ψ} (hφ : IV.JointPLV φ) (hψ : IV.JointPLV ψ)
 include hφ hψ
@@ -89,7 +101,44 @@ theorem initialRows_integrable : (initialRowModel mat tr σ φ ψ μ S K).Integr
 
 /-- Transfer every mean power through the finite-width encoding before taking a width coupling. -/
 theorem initialAverage_powerMeans : (initialRowModel mat tr σ φ ψ μ S K).PowerMeans := by
-  sorry
+  intro f L p hf r hr
+  let A := CFC.sqrt S
+  let D := initialRowModel mat tr σ φ ψ μ S K
+  let E := feedbackRowModel (IV.encMat mat d) (IV.encTr tr d) (IV.encSig σ d)
+    (IV.encPhi μ A φ) (IV.encPsi μ A ψ) (d + K)
+  let g := f ∘ decodeInitialRow μ S K
+  let split (n : ℕ) (W : Idx (M + d) n → ℝ) := (IV.vOf μ A W, IV.restr W)
+  obtain ⟨L', p', hg⟩ := decodeInitialRow_pl μ S K hf
+  have he : MeanPower E.law (E.average g) (E.expectation g) r :=
+    feedbackAverage_powerMeans (IV.encMat mat d) (IV.encTr tr d) (IV.encSig σ d) (d + K)
+      (IV.jointPL_encPhi μ A hφ) (IV.jointPL_encPsi μ A hψ) g L' p' hg r hr
+  have hdecode := initialRows_decode mat tr σ φ ψ μ S K
+  -- Decode each summand on the finite seed and the integrand on the common limit seed.
+  have havg : E.average g = fun n W => D.average f n (split n W) := by
+    funext n W
+    unfold RowModel.average
+    exact congrArg (fun x : ℝ => x / (n : ℝ))
+      (Finset.sum_congr rfl fun i _ => congrArg f (hdecode.1 n W i))
+  have hlim : E.expectation g = D.expectation f :=
+    integral_congr_ae (ae_of_all (stdPi (d + K)) fun ξ => congrArg f (hdecode.2 ξ))
+  rw [havg, hlim] at he
+  -- The seed split pushes the matrix law to the actual joint input law at every width.
+  have hsplit (n : ℕ) : MeasurePreserving (split n) (E.law n) (D.law n) := by
+    refine ⟨IV.measurable_encSplit μ A, ?_⟩
+    change (matsLaw (M + d) n).map (fun W => (IV.vOf μ A W, IV.restr W)) = IV.ivLaw M n μ S
+    rw [IV.map_encSplit, IV.ivLaw, IV.ivRow_eq]
+  let err (n : ℕ) (q : (Fin n → Fin d → ℝ) × (Idx M n → ℝ)) := |D.average f n q - D.expectation f| ^ r
+  have hm (n : ℕ) : Measurable (err n) := by
+    have hav := D.measurable_average hf.continuous.measurable n
+      ((initialRows_symmetric mat tr σ μ S K hφ hψ).measurable_row n)
+    exact (hav.sub_const (D.expectation f)).abs.pow_const r
+  -- Pull back integrability and identify the error integral separately at each width.
+  constructor
+  · exact he.1.mono fun n hn => ((hsplit n).integrable_comp (hm n).aestronglyMeasurable).mp hn
+  · have hi (n : ℕ) : (∫ q, err n q ∂D.law n) = ∫ W, err n (split n W) ∂E.law n := by
+      rw [← (hsplit n).map_eq]
+      exact integral_map (hsplit n).measurable.aemeasurable (hm n).aestronglyMeasurable
+    exact he.2.congr fun n => (hi n).symm
 
 /-- P68 (4)–(5) for a PL read of the actual initial vectors, G-vars and moments. -/
 theorem initialAverage_complete : (initialRowModel mat tr σ φ ψ μ S K).CompleteAverages := by
