@@ -37,14 +37,19 @@ theorem gaussianMean_eq (n : ℕ) (x : Input 2 0 n) :
 /-- The normalized readout is a linear functional with squared coefficient norm one. -/
 theorem gaussianMean_scaled_sum {n : ℕ} (hn : 0 < n) (x : Input 2 0 n) :
     Real.sqrt n * gaussianMean n x = ∑ k : Idx 2 n, x.1 k * (if k.1 = 0 then (1 : ℝ) / n else 0) := by
+  have hnR : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
   have hs : Real.sqrt (n : ℝ) ≠ 0 := (Real.sqrt_pos.2 (Nat.cast_pos.mpr hn)).ne'
   let S := ∑ i : Fin n, ∑ j : Fin n, x.1 (0, i, j)
+  -- Only block zero contributes to the linear functional.
   have hsum : (∑ k : Idx 2 n, x.1 k * (if k.1 = 0 then (1 : ℝ) / n else 0)) = S * (1 / n) := by
     simp [S, Fintype.sum_prod_type, Fin.sum_univ_two, Finset.sum_mul]
-  rw [gaussianMean_eq, hsum]
-  simp only [Ops.linear_apply, blk, mul_one, ← Finset.sum_mul]
-  change Real.sqrt n * ((S * (1 / Real.sqrt n)) / n) = S * (1 / n)
-  field_simp [hs, Nat.cast_ne_zero.mpr hn.ne'] <;> ring
+  -- Factor the common matrix normalization out of the sum of executed rows.
+  have hrows : (∑ i : Fin n, Ops.linear (1 / Real.sqrt n) (blk x.1 0) (fun _ => 1) i) =
+      S * (1 / Real.sqrt n) := by
+    simp only [Ops.linear_apply, blk, mul_one]
+    exact (Finset.sum_mul Finset.univ (fun i : Fin n => ∑ j : Fin n, x.1 (0, i, j)) (1 / Real.sqrt n)).symm
+  rw [gaussianMean_eq, hrows, hsum]
+  field_simp [hs, hnR] <;> ring
 
 theorem gaussianMean_scaled_law {n : ℕ} (hn : 0 < n) :
     (gaussianMeanLaw n).map (fun x => Real.sqrt n * gaussianMean n x) = gaussianReal 0 1 := by
@@ -53,9 +58,11 @@ theorem gaussianMean_scaled_law {n : ℕ} (hn : 0 < n) :
   have hm : Measurable F := Finset.measurable_sum _ fun k _ => (measurable_pi_apply k).mul_const (c k)
   have hF : (fun x : Input 2 0 n => Real.sqrt n * gaussianMean n x) = F ∘ Prod.fst :=
     funext (gaussianMean_scaled_sum hn)
+  -- Each of the n² entries in the first block has coefficient 1/n.
   have hc : ∑ k, c k ^ 2 = 1 := by
+    have hnR : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
     simp [c, Fintype.sum_prod_type, Fin.sum_univ_two, div_pow, pow_two]
-    <;> field_simp [Nat.cast_ne_zero.mpr hn.ne'] <;> ring
+    <;> field_simp [hnR] <;> ring
   rw [hF, ← Measure.map_map hm measurable_fst, gaussianMeanLaw, Measure.map_fst_prod,
     measure_univ, one_smul]
   exact (Stab.map_sum_gaussian c).trans (by rw [hc, Real.toNNReal_one])

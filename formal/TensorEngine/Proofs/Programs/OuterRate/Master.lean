@@ -65,8 +65,11 @@ theorem nexort_scalar_rate_as (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) →
     {L : ℝ} {p : ℕ} (hf : Limits.PLn f L p) :
     ASRootRate ρ fun n ω => P.scalarReadout K f n (X n ω) - ∫ ξ, f (0, P.ketRow K K ξ) ∂(stdPi K) := by
   obtain ⟨Y, hY, hG, hI, he⟩ := complete_input_modification X hm hμ hi
-  have h := asRootRate_of_complete (nexort_scalar_rate P hG hI K hf) Y hY (fun _ => rfl)
-  exact h.congr_eventually (he.mono fun ω hω => hω.mono fun n hn => by rw [hn])
+  have h := asRootRate_of_complete (ρ := ρ) (nexort_scalar_rate P hG hI K hf) Y hY (fun _ => rfl)
+  -- Eventually equal inputs give equal readouts with the same deterministic centering.
+  apply h.congr_eventually
+  exact he.mono fun ω hω => hω.mono fun n hn =>
+    congrArg (fun x => P.scalarReadout K f n x - ∫ ξ, f (0, P.ketRow K K ξ) ∂(stdPi K)) hn
 
 /-- TP4b Rem 2.6.11 and P74 §8, with the entire original sample retained on the extension. -/
 theorem nexort_vector_rate_as (K : ℕ) :
@@ -83,11 +86,15 @@ theorem nexort_vector_rate_as (K : ℕ) :
   have hmPair (n : ℕ) : Measurable (pair n) :=
     ((hR n).comp measurable_fst).prodMk ((measurable_pi_apply n).comp measurable_snd)
   refine ⟨Q, hQ, fun n => ?_, ?_⟩
-  · change Q.map (Prod.snd ∘ pair n) = _
-    rw [← Measure.map_map measurable_snd (hmPair n), hpair n, hsnd n]
+  · -- Project the joint law at width n onto its ket rows.
+    calc
+      _ = (Q.map (pair n)).map Prod.snd := (Measure.map_map measurable_snd (hmPair n)).symm
+      _ = (π n).map Prod.snd := congrArg (Measure.map Prod.snd) (hpair n)
+      _ = _ := hsnd n
   · have h := asRootRate_of_complete hd pair hmPair hpair
     have heQ : ∀ᵐ z ∂Q, ∀ᶠ n in atTop, Y n z.1 = X n z.1 :=
-      ae_of_ae_map measurable_fst.aemeasurable (hQ.symm ▸ he)
+      ae_of_ae_map (p := fun ω => ∀ᶠ n in atTop, Y n ω = X n ω)
+        measurable_fst.aemeasurable (hQ.symm ▸ he)
     exact h.congr_eventually (heQ.mono fun z hz => hz.mono fun n hn => by
       change traceDistance (P.executedRows K n (Y n z.1)) (z.2 n) = _
       rw [hn])

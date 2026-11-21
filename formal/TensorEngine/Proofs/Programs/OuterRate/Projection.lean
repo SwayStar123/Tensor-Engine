@@ -97,8 +97,13 @@ theorem lift_gaussian_vector_process {Ω : Type*} [MeasurableSpace Ω] {M v d : 
   choose μ hmat hdecode using fun n => lift_gaussian_vector_inputs (ρ.map (X n)) (hν n) 1
   let D := fun n => decodeVectorInput (M := M) (v := v) (d := d) (n := n) 1
   have hD (n : ℕ) : Measurable (D n) := by
-    simp only [D, decodeVectorInput, IV.xiOf, IV.restr, Ops.linear_apply, blk, mul_one]
-    fun_prop
+    -- Drop the padding matrix before applying the finite-dimensional Gaussian input split.
+    have hw : Measurable (fun x : Input (M + v + 1) d n =>
+        IV.restr (M := M + v) (d := 1) x.1) :=
+      measurable_pi_iff.2 fun c => (measurable_pi_apply (Fin.castAdd 1 c.1, c.2)).comp measurable_fst
+    have hs : Measurable (IV.splitLin (M := M) (d := v) (n := n)) :=
+      (LinearMap.continuous_of_finiteDimensional _).measurable
+    exact ((IV.measurable_splitE.comp hs).comp hw).prodMk measurable_snd
   let graph := fun n (x : Input (M + v + 1) d n) => (D n x, x)
   have hg (n : ℕ) : Measurable (graph n) := (hD n).prodMk measurable_id
   obtain ⟨Q, hQ, hpair⟩ := extend_width_couplings ρ X hm (fun n => (μ n).map (graph n)) (fun n =>
@@ -108,13 +113,19 @@ theorem lift_gaussian_vector_process {Ω : Type*} [MeasurableSpace Ω] {M v d : 
     ((hm n).comp measurable_fst).prodMk ((measurable_pi_apply n).comp measurable_snd)
   refine ⟨Q, hQ, fun n => ?_, ae_all_iff.2 fun n => ?_⟩
   · have h : Q.map (Prod.snd ∘ pair n) = μ n := by
-      rw [← Measure.map_map measurable_snd (hp n), hpair n, Measure.map_map measurable_snd (hg n)]
-      exact Measure.map_id
+      -- The second projection of the decoding graph is the identity on encoded inputs.
+      calc
+        _ = (Q.map (pair n)).map Prod.snd := (Measure.map_map measurable_snd (hp n)).symm
+        _ = ((μ n).map (graph n)).map Prod.snd := congrArg (Measure.map Prod.snd) (hpair n)
+        _ = (μ n).map (Prod.snd ∘ graph n) := Measure.map_map measurable_snd (hg n)
+        _ = μ n := Measure.map_id
     exact (congrArg (Measure.map Prod.fst) h).trans (hmat n)
   · have he : ∀ᵐ p ∂((μ n).map (graph n)), D n p.2 = p.1 :=
       (ae_map_iff (hg n).aemeasurable (measurableSet_eq_fun ((hD n).comp measurable_snd) measurable_fst)).2
         (Filter.Eventually.of_forall fun _ => rfl)
-    exact ae_of_ae_map (hp n).aemeasurable ((hpair n).symm ▸ he)
+    -- Pull graph membership back along the realized pair at this width.
+    apply ae_of_ae_map (p := fun p => D n p.2 = p.1) (hp n).aemeasurable
+    exact (hpair n).symm ▸ he
 
 /-- TP4b Def 2.6.1 [TP4b:1020-1046], the original joint inputs, columns, Avg and one-row ket law. -/
 theorem nexort_gaussian_vector_projection {M v d n : ℕ} (P : VectorProgram M v d)

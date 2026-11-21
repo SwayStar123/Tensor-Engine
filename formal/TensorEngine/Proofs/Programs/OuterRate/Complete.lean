@@ -21,7 +21,10 @@ theorem rootRate_zero (μ : ∀ n, Measure (Ω n)) : RootRate μ (fun _ _ => 0) 
   have empty_tail (m : ℕ) :
       {ω : Ω (m + 1) | δ * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |(0 : ℝ)|} = ∅ := by
     have hp : 0 < δ * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) := by positivity
-    simp [not_le.mpr hp]
+    -- A zero observation lies below the strictly positive threshold at every sample point.
+    apply Set.eq_empty_iff_forall_notMem.mpr
+    intro ω
+    simpa only [Set.mem_setOf_eq, abs_zero] using (not_le.mpr hp)
   simp only [empty_tail, measure_empty]
   exact Rate.rateIdeal_summableRate.zero
 
