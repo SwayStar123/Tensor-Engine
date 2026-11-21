@@ -92,7 +92,8 @@ def _first_steps(model, first_seed=0, perturbed=None) -> dict:
         for t in _layer_outputs(graph, g):
             slope = fit(x, [[m.changes[g][t] for m in runs[ratio]] for ratio in WIDTH_RATIOS], 1)
             name = f"{g} -> {t}"
-            checks["width", "delta", name] = Check("delta", name, engine["delta", t], slope.mean, slope.se, STEP_SEEDS)
+            checks["width", "delta", name] = Check("delta", name, engine["delta", t], slope.slope, slope.se,
+                                                   STEP_SEEDS)
     return checks
 
 
