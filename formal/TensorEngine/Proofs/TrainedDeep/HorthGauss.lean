@@ -155,35 +155,45 @@ private theorem measurable_initLinear {α : Type*} [MeasurableSpace α] {p q : �
     cont_linear k continuous_fst continuous_snd
   hc.measurable.comp (hW.prodMk hx)
 
+/-- A matrix read from the coordinates is measurable. -/
+private theorem measurable_coordMat {d w h o L p q : ℕ} (sd : ℝ) (e : Fin p × Fin q → InitIdx d w h o L) :
+    Measurable fun (v : InitDraw d w h o L) i j => sd * v.1 (e (i, j)) :=
+  measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j =>
+    ((measurable_pi_apply (e (i, j))).comp measurable_fst : Measurable fun v : InitDraw d w h o L => v.1 (e (i, j))).const_mul sd
+
+/-- A block's branch on the coordinates is measurable in the coordinates and its input. -/
+private theorem measurable_coordU (M : PNNet Ω d0 n m d3) (N : ℝ) {L : ℕ} (s : Fin L)
+    {x : InitDraw (d0 N) (n N) (m N) (d3 N) L → Fin (n N) → ℝ} (hx : Measurable x) :
+    Measurable fun v => M.cU N (fun c => v.1 (.inr (.inr c))) s (x v) := by
+  let I := InitIdx (d0 N) (n N) (m N) (d3 N) L
+  have ha := measurable_coordMat ((M.Wa s).sd N) fun q => (.inr (.inr (eA s q)) : I)
+  have hb := measurable_coordMat ((M.Wb s).sd N) fun q => (.inr (.inr (eB s q)) : I)
+  have hn : Measurable fun v => Ops.rmsnorm M.eps (x v) :=
+    measurable_pi_iff.2 (Ops.measurable_rmsnorm M.eps fun i => (measurable_pi_apply i).comp hx)
+  exact measurable_initLinear ((M.Wb s).kf N) hb
+    (cont_reluV.measurable.comp (measurable_initLinear ((M.Wa s).kf N) ha hn))
+
+/-- The stream on the coordinates is measurable. -/
+theorem measurable_coordX (M : PNNet Ω d0 n m d3) (N : ℝ) (L k : ℕ) : Measurable (coordX M N L k) := by
+  induction k with
+  | zero =>
+    exact measurable_initLinear (M.We.kf N)
+      (measurable_coordMat (M.We.sd N) fun q => (.inr (.inl q) : InitIdx (d0 N) (n N) (m N) (d3 N) L)) measurable_snd
+  | succ k ih =>
+    change Measurable fun v => M.Fcan N L (fun c => v.1 (.inr (.inr c))) (0 + k) (coordX M N L k v)
+    rw [Nat.zero_add]
+    by_cases hk : k < L
+    · simp only [M.Fcan_of_lt hk]
+      exact measurable_pi_iff.2 fun i => ((measurable_pi_apply i).comp ih).add
+        (((measurable_pi_apply i).comp (measurable_coordU M N ⟨k, hk⟩ ih)).const_mul _)
+    · simpa only [M.Fcan_of_ge hk] using ih
+
 /-- The truncated cross term on the coordinates is measurable (for any norm ε). -/
 private theorem measurable_coordCross (M : PNNet Ω d0 n m d3) (N : ℝ) {L : ℕ} (t : Fin L) :
     Measurable ((coordEvent (d0 N) (n N) (m N) (d3 N) L).indicator
       (fun v => crossN (coordX M N L t v) (coordB M N L t v))) := by
   have hcoord (c : InitIdx (d0 N) (n N) (m N) (d3 N) L) :
       Continuous fun v : InitDraw (d0 N) (n N) (m N) (d3 N) L => v.1 c := (continuous_apply c).comp continuous_fst
-  have hmat {p q : ℕ} (sd : ℝ) (e : Fin p × Fin q → InitIdx (d0 N) (n N) (m N) (d3 N) L) :
-      Measurable fun (v : InitDraw (d0 N) (n N) (m N) (d3 N) L) i j => sd * v.1 (e (i, j)) :=
-    measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => (hcoord (e (i, j))).measurable.const_mul sd
-  have hU (s : Fin L) {x : InitDraw (d0 N) (n N) (m N) (d3 N) L → Fin (n N) → ℝ} (hx : Measurable x) :
-      Measurable fun v => M.cU N (fun c => v.1 (.inr (.inr c))) s (x v) := by
-    have ha := hmat ((M.Wa s).sd N) fun q => .inr (.inr (eA s q))
-    have hb := hmat ((M.Wb s).sd N) fun q => .inr (.inr (eB s q))
-    have hn : Measurable fun v => Ops.rmsnorm M.eps (x v) :=
-      measurable_pi_iff.2 (Ops.measurable_rmsnorm M.eps fun i => (measurable_pi_apply i).comp hx)
-    exact measurable_initLinear ((M.Wb s).kf N) hb
-      (cont_reluV.measurable.comp (measurable_initLinear ((M.Wa s).kf N) ha hn))
-  have hx (k : ℕ) : Measurable (coordX M N L k) := by
-    induction k with
-    | zero =>
-      exact measurable_initLinear (M.We.kf N) (hmat (M.We.sd N) fun q => .inr (.inl q)) measurable_snd
-    | succ k ih =>
-      change Measurable fun v => M.Fcan N L (fun c => v.1 (.inr (.inr c))) (0 + k) (coordX M N L k v)
-      rw [Nat.zero_add]
-      by_cases hk : k < L
-      · simp only [M.Fcan_of_lt hk]
-        exact measurable_pi_iff.2 fun i => ((measurable_pi_apply i).comp ih).add
-          (((measurable_pi_apply i).comp (hU ⟨k, hk⟩ ih)).const_mul _)
-      · simpa only [M.Fcan_of_ge hk] using ih
   have hclosed {p q : ℕ} (e : Fin p × Fin q → InitIdx (d0 N) (n N) (m N) (d3 N) L) :
       IsClosed {v : InitDraw (d0 N) (n N) (m N) (d3 N) L | opGood (fun i j => v.1 (e (i, j)))} := by
     simp only [opGood, Set.ofPred_forall]
@@ -195,9 +205,10 @@ private theorem measurable_coordCross (M : PNNet Ω d0 n m d3) (N : ℝ) {L : �
     simp only [coordEvent, Set.ofPred_and, Set.ofPred_forall]
     exact (hclosed fun q => .inr (.inl q)).inter ((isClosed_iInter fun s : Fin L =>
       (hclosed fun q => .inr (.inr (eA s q))).inter (hclosed fun q => .inr (.inr (eB s q)))).inter (hclosed Sum.inl))
+  have hx := measurable_coordX M N L t
   have hcross : Measurable fun v => crossN (coordX M N L t v) (coordB M N L t v) :=
-    (Finset.measurable_sum _ fun i _ => ((measurable_pi_apply i).comp (hx t)).mul
-      ((measurable_pi_apply i).comp (hU t (hx t)))).div_const _
+    (Finset.measurable_sum _ fun i _ => ((measurable_pi_apply i).comp hx).mul
+      ((measurable_pi_apply i).comp (measurable_coordU M N t hx))).div_const _
   exact hcross.indicator hE.measurableSet
 
 /-- The flip of block t fixes the stream entering block t (it reads only blocks < t). -/
@@ -312,11 +323,95 @@ private theorem gaussPi_entry_laws {α ι : Type} [MeasurableSpace α] [Fintype 
 
 variable [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {A : Finset String} {r : String → ℝ}
 
+/-- The input's law is a probability measure. -/
+private theorem isProbabilityMeasure_inputLaw (hJ : PNJointInitLaw M Lb Ze Za Zb Zo) (N : ℝ) :
+    IsProbabilityMeasure (volume.map (M.X0 N)) :=
+  (Measure.isProbabilityMeasure_map_iff
+    (measurable_snd.comp_aemeasurable (hJ N).aemeasurable : AEMeasurable (M.X0 N) volume)).2 inferInstance
+
+/-- The joint law's Gaussian marginal. -/
+theorem hasLaw_initZ (hJ : PNJointInitLaw M Lb Ze Za Zb Zo) (N : ℝ) :
+    HasLaw (initZ Lb Ze Za Zb Zo N) (gaussPi (InitIdx (d0 N) (n N) (m N) (d3 N) (Lb N))) volume := by
+  have := isProbabilityMeasure_inputLaw hJ N
+  exact (measurePreserving_fst (μ := gaussPi (InitIdx (d0 N) (n N) (m N) (d3 N) (Lb N)))
+    (ν := volume.map (M.X0 N))).fun_comp_hasLaw (hJ N)
+
+/-- The readout's coordinates, and the others with the input. -/
+private def splitV {d w h o L : ℕ} (v : InitDraw d w h o L) :
+    (Fin o × Fin w → ℝ) × (((Fin w × Fin d) ⊕ BlkIdx L w h → ℝ) × (Fin d → ℝ)) :=
+  (fun q => v.1 (.inl q), fun c => v.1 (.inr c), v.2)
+
+private theorem measurePreserving_splitV {d w h o L : ℕ} (ν : Measure (Fin d → ℝ)) [SFinite ν] :
+    MeasurePreserving (splitV (d := d) (w := w) (h := h) (o := o) (L := L)) ((gaussPi _).prod ν)
+      ((gaussPi _).prod ((gaussPi _).prod ν)) :=
+  (measurePreserving_prodAssoc _ _ ν).comp
+    ((measurePreserving_sumPiEquivProdPi fun _ => gaussianReal 0 1).prod (MeasurePreserving.id ν))
+
+/-- An init draw from the non-readout coordinates and the input (readout coordinates 0). -/
+private def joinV {d w h o L : ℕ} (p : ((Fin w × Fin d) ⊕ BlkIdx L w h → ℝ) × (Fin d → ℝ)) : InitDraw d w h o L :=
+  (Sum.elim (fun _ => 0) p.1, p.2)
+
+private theorem measurable_joinV {d w h o L : ℕ} : Measurable (joinV (d := d) (w := w) (h := h) (o := o) (L := L)) := by
+  refine (measurable_pi_iff.2 fun c => ?_).prodMk measurable_snd
+  rcases c with q | c
+  exacts [measurable_const, (measurable_pi_apply c).comp measurable_fst]
+
 open scoped Classical in
-/-- The natural alpha = 1/2 bound on `PNEvent` derives HORTH and HDEPTH (κ = 0) from `PNBase0`, `PNIsGauss`,
-    the joint Gaussian init law and measurability. -/
+/-- **The readout's forward claim at jointly iid Gaussian init independent of the input**: its init row has the
+    Gaussian second moments and is independent of the final norm's output at the base point, which reads the other
+    coordinates and the input only. -/
+theorem pnReadout_of_joint (hg : PNIsGauss M Lb Ze Za Zb Zo) (hJ : PNJointInitLaw M Lb Ze Za Zb Zo) :
+    PNReadout M Lb := by
+  have hWo (N : ℝ) (i j) : M.Wo.W0 N i j = fun ω => M.Wo.sd N * initZ Lb Ze Za Zb Zo N ω (.inl (i, j)) :=
+    funext (hg.2.2.2 N i j)
+  have hint (N : ℝ) {g : (InitIdx (d0 N) (n N) (m N) (d3 N) (Lb N) → ℝ) → ℝ} (hgm : Measurable g) :
+      ∫ ω, g (initZ Lb Ze Za Zb Zo N ω) = ∫ a, g a ∂gaussPi _ :=
+    (hasLaw_initZ hJ N).integral_comp hgm.aestronglyMeasurable
+  let F (N : ℝ) (v : InitDraw (d0 N) (n N) (m N) (d3 N) (Lb N)) := Ops.rmsnorm M.eps (coordX M N (Lb N) (Lb N) v)
+  have hF (N : ℝ) : Measurable (F N) :=
+    measurable_pi_iff.2 (Ops.measurable_rmsnorm M.eps fun i => (measurable_pi_apply i).comp (measurable_coordX M N _ _))
+  have hf (N : ℝ) : (fun ω => M.f (Lb N) N ω) = fun ω => F N (initV M Lb Ze Za Zb Zo N ω) :=
+    funext fun ω => congrArg (Ops.rmsnorm M.eps) ((init_forward_factors hg N ω).1 (Lb N) le_rfl)
+  refine ⟨fun N i j => ?_, fun N i j j' hjj => ?_, fun N i j => ?_, fun N i => ?_, fun N j => ?_⟩
+  · rw [hWo]
+    exact ((hasLaw_initZ hJ N).memLp_comp (memLp_coord (.inl (i, j)))).const_mul _
+  · have hne : (.inl (i, j) : InitIdx (d0 N) (n N) (m N) (d3 N) (Lb N)) ≠ .inl (i, j') := fun h => hjj (by simpa using h)
+    rw [hWo, hWo]
+    calc
+      _ = ∫ a, M.Wo.sd N ^ 2 * (a (.inl (i, j)) * a (.inl (i, j')))
+          ∂gaussPi (InitIdx (d0 N) (n N) (m N) (d3 N) (Lb N)) := by
+        rw [← hint N (by fun_prop)]
+        exact integral_congr_ae (Filter.Eventually.of_forall fun ω => by ring)
+      _ = 0 := by rw [integral_const_mul, integral_coord_mul hne, mul_zero]
+  · rw [hWo]
+    calc
+      _ = ∫ a, M.Wo.sd N ^ 2 * a (.inl (i, j)) ^ 2 ∂gaussPi (InitIdx (d0 N) (n N) (m N) (d3 N) (Lb N)) := by
+        rw [← hint N (by fun_prop)]
+        exact integral_congr_ae (Filter.Eventually.of_forall fun ω => by ring)
+      _ = M.Wo.sd N ^ 2 := by rw [integral_const_mul, integral_coord_sq, mul_one]
+  · have := isProbabilityMeasure_inputLaw hJ N
+    have hW := (measurePreserving_splitV (volume.map (M.X0 N))).comp_hasLaw (hJ N)
+    have hind := (indepFun_iff_hasLaw_prodMk_prod (measurePreserving_fst.comp_hasLaw hW)
+      (measurePreserving_snd.comp_hasLaw hW)).2 hW
+    refine (hind.comp (measurable_pi_iff.2 fun j => (measurable_pi_apply (i, j)).const_mul (M.Wo.sd N))
+      ((hF N).comp measurable_joinV)).congr ?_ ?_
+    · exact Filter.Eventually.of_forall fun ω => funext fun j => (hg.2.2.2 N i j ω).symm
+    · exact Filter.Eventually.of_forall fun ω => (congrFun (hf N) ω).symm
+  · rw [show (fun ω => M.f (Lb N) N ω j) = fun ω => F N (initV M Lb Ze Za Zb Zo N ω) j from
+      funext fun ω => congrFun (congrFun (hf N) ω) j]
+    exact ((measurable_pi_apply j).comp (hF N)).comp_aemeasurable (hJ N).aemeasurable |>.aestronglyMeasurable
+
+/-- The base hypotheses from the structure, Adam's steps and the joint Gaussian init law. -/
+theorem toBase0_of_gauss {mu kexp : Exp} (S : PNStruct M Lb A r kexp)
+    (hadam : PNAdam M A r mu) (hg : PNIsGauss M Lb Ze Za Zb Zo) (hJ : PNJointInitLaw M Lb Ze Za Zb Zo) :
+    PNBase0 M Lb A r mu kexp :=
+  { S, pnReadout_of_joint hg hJ with adam := hadam }
+
+open scoped Classical in
+/-- The natural alpha = 1/2 bound on `PNEvent` derives HORTH, HDEPTH (κ = 0) and the readout's forward claim from
+    the structure `PNStruct`, Adam's steps, `PNIsGauss`, the joint Gaussian init law and measurability. -/
 theorem prenorm_trained_half_gauss_natural (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ}
-    (H0 : PNBase0 M Lb A r muHalf (PreNorm.depth (-1/2)))
+    (S : PNStruct M Lb A r (PreNorm.depth (-1/2))) (hadam : PNAdam M A r muHalf)
     {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ} {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ}
     {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ} {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ}
     (hg : PNIsGauss M Lb Ze Za Zb Zo) (hmeas : PNMeas M) (hmZ : ∀ N, Measurable (initZ Lb Ze Za Zb Zo N))
@@ -326,10 +421,8 @@ theorem prenorm_trained_half_gauss_natural (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω
     (∀ N : ℝ, volume (PNEvent Lb Ze Za Zb Zo N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n N))
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) := by
-  have hZ (N : ℝ) : HasLaw (initZ Lb Ze Za Zb Zo N) (gaussPi (InitIdx (d0 N) (n N) (m N) (d3 N) (Lb N))) volume := by
-    have := (Measure.isProbabilityMeasure_map_iff (hmeas.hX N).aemeasurable).2 inferInstance
-    exact (measurePreserving_fst (μ := gaussPi (InitIdx (d0 N) (n N) (m N) (d3 N) (Lb N)))
-      (ν := volume.map (M.X0 N))).fun_comp_hasLaw (hJ N)
+  have hZ := hasLaw_initZ hJ
+  have H := toBase0_of_gauss S hadam hg hJ
   have hlaw (N : ℝ) (_ : 1 ≤ N) : HasLaw (blocks Za Zb (Lb N) N) (gaussPi (BlkIdx (Lb N) (n N) (m N))) volume :=
     hasLaw_gaussPi_restrict (hZ N) (e := fun c => .inr (.inr c)) fun _ _ eq => Sum.inr.inj (Sum.inr.inj eq)
   have he (N : ℝ) := gaussPi_entry_laws (hasLaw_gaussPi_restrict (hZ N)
@@ -344,8 +437,8 @@ theorem prenorm_trained_half_gauss_natural (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω
     (fun N l hl i j => measurable_pi_iff.1 (hmZ N) (.inr (.inr (eA ⟨l, hl⟩ (i, j)))))
     (fun N l hl i j => measurable_pi_iff.1 (hmZ N) (.inr (.inr (eB ⟨l, hl⟩ (i, j)))))
     (fun N i j => measurable_pi_iff.1 (hmZ N) (.inl (i, j)))
-  exact ⟨prenorm_trained_half_gauss hr ⟨H0, pnHop_of_gauss hg⟩ hmeas (horth_of_gauss hg hJ) hEm hg hlaw,
-    hdepth_of_initHolder hr ⟨H0, pnHop_of_gauss hg⟩ (pnInitHolder_of_gauss H0 hg hlaw _),
+  exact ⟨prenorm_trained_half_gauss hr ⟨H, pnHop_of_gauss hg⟩ hmeas (horth_of_gauss hg hJ) hEm hg hlaw,
+    hdepth_of_initHolder hr ⟨H, pnHop_of_gauss hg⟩ (pnInitHolder_of_gauss H hg hlaw _),
     measure_pnEvent_compl (fun N => (he N).1) (fun N i j => (he N).2 (i, j))
       (fun N l hl => (ha N ⟨l, hl⟩).1) (fun N l hl i j => (ha N ⟨l, hl⟩).2 (i, j))
       (fun N l hl => (hb N ⟨l, hl⟩).1) (fun N l hl i j => (hb N ⟨l, hl⟩).2 (i, j))

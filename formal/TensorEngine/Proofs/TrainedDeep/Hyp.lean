@@ -75,10 +75,9 @@ def PNAdam (M : PNNet Ω d0 n m d3) (A : Finset String) (r : String → ℝ) (mu
     Upper A r (fun N => mE N ^ 2) one ∧ Upper A r (fun N => mA N ^ 2) mu ∧ Upper A r (fun N => mB N ^ 2) mu ∧
     Upper A r (fun N => mO N ^ 2) (PreNorm.width (-1))
 
-/-- The base hypotheses without the operator-norm event (both alphas): sizes, scales, the bounded input, Adam's steps
-    and the base point's forward claim at the readout. `mu`: the blocks' learning-rate scale; `kexp`: the branch
-    multiplier's. -/
-structure PNBase0 (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (A : Finset String) (r : String → ℝ) (mu kexp : Exp) : Prop where
+/-- The structural hypotheses: sizes, init and multiplier scales, the norms' ε > 0 and the bounded input. `kexp`: the
+    branch multiplier's scale. -/
+structure PNStruct (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (A : Finset String) (r : String → ℝ) (kexp : Exp) : Prop where
   pos : ∀ N, 0 < d0 N ∧ 0 < n N ∧ 0 < m N ∧ 0 < d3 N ∧ 0 < Lb N
   hd0 : SizeTheta A r d0 one
   hn : SizeTheta A r n (PreNorm.width 1)
@@ -98,12 +97,21 @@ structure PNBase0 (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (A : Finset String
   kres : Upper A r (fun N => M.kres N ^ 2) kexp
   heps : 0 < M.eps
   hX : ∃ Cx, ∀ N ω, ms (d0 N) (M.X0 N ω) ≤ Cx
-  adam : PNAdam M A r mu
+
+/-- The base point's forward claim at the readout: its init rows have second moments sd², orthogonal entries, and are
+    independent of the final norm's output at the base point. -/
+structure PNReadout (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) : Prop where
   hWo2 : ∀ N i j, MemLp (M.Wo.W0 N i j) 2
   horthO : ∀ N i j j', j ≠ j' → ∫ ω, M.Wo.W0 N i j ω * M.Wo.W0 N i j' ω = 0
   hsdO : ∀ N i j, ∫ ω, (M.Wo.W0 N i j ω) ^ 2 = M.Wo.sd N ^ 2
   hindO : ∀ N i, IndepFun (fun ω j => M.Wo.W0 N i j ω) (fun ω j => M.f (Lb N) N ω j)
   hfm : ∀ N j, AEStronglyMeasurable (fun ω => M.f (Lb N) N ω j) volume
+
+/-- The base hypotheses without the operator-norm event (both alphas): structure, the readout's forward claim and
+    Adam's steps. `mu`: the blocks' learning-rate scale. -/
+structure PNBase0 (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (A : Finset String) (r : String → ℝ) (mu kexp : Exp) : Prop
+    extends PNStruct M Lb A r kexp, PNReadout M Lb where
+  adam : PNAdam M A r mu
 
 /-- The operator-norm event: on E every init matrix of the 2L + 2 (embedding, the blocks' two, readout) has its
     operator-norm bound with constant 64 sd². -/

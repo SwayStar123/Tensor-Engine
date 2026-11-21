@@ -84,6 +84,8 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.init_forward_factors
 #print axioms Rules.TrainedDeep.horth_of_flipLaw
 #print axioms Rules.TrainedDeep.horth_of_gauss
+#print axioms Rules.TrainedDeep.pnReadout_of_joint
+#print axioms Rules.TrainedDeep.toBase0_of_gauss
 #print axioms Rules.TrainedDeep.PNHDepthAdd.toHDepth
 
 end TensorEngine

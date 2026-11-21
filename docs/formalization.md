@@ -1734,15 +1734,16 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
   - `prenorm_adam_trained_alpha_half_sym`: the α = ½ trained theorem with HDEPTH / HORTH replaced by `PNMeas` and `BSym`;
   - `prenorm_trained_nonvacuous_history_half`: a nonzero deterministic Adam history (frozen gradient 1); the only nonzero witness of the `*_half_sym`
     theorems;
-  - HDEPTH is additive (`PNHDepth`, P137 §5): k² E[1_E ms Σ_(l<j) db_l,P] ≤ κ k² Σ E[1_E ms db_l,P] + R, R ≥ 0, R = O(1); ratio witnesses
-    via `PNHDepth.of_ratio`. `hdepth_of_flow` (`Proofs/TrainedDeep/{Sewing,Flow}.lean`, P137 (5), (8)) gives it with κ = 0 for ANY history
-    with the α = ½ gains (`Gs`), reduced to the init maps' dyadic Hölder bound (7) (`InitHolder`) with a constant K of bounded twelfth
+  - HDEPTH is additive (`PNHDepth`): k² E[1_E ms Σ_(l<j) db_l,P] ≤ κ k² Σ E[1_E ms db_l,P] + R, R ≥ 0, R = O(1); ratio witnesses
+    via `PNHDepth.of_ratio`. `hdepth_of_flow` (`Proofs/TrainedDeep/{Sewing,Flow}.lean`) gives its κ = 0 form (`PNHDepthAdd`) for ANY history
+    with the α = ½ gains (`Gs`), reduced to the init maps' dyadic Hölder bound (`InitHolder`) with a constant K of bounded twelfth
     moment (`PNInitHolder`); `prenorm_trained_half_flow` is the α = ½ trained theorem under it;
   - `prenorm_adam_trained_alpha_half_gauss` (`Proofs/TrainedDeep/{GaussShift,BallHolder,InitLaw,InitStep,InitHolderGauss,HorthGauss}.lean`):
     `PNInitHolder` from the blocks' joint iid Gaussian law (`pnInitHolder_of_blockLaw`, ε > 0, k² L, m/n, n (kf sd)² = O(1))
     and HORTH from the flip of each block's last init matrix on the joint init law (`horth_of_gauss`), so the α = ½
-    trained theorem and HDEPTH (`PNHDepth`, κ = 0) hold for ANY Adam history, assuming only `PNBase0`, the joint
-    Gaussian init law independent of the input (`PNJointInitLaw`) and measurability; exponents only (constant: see the claim).
+    trained theorem and HDEPTH (`PNHDepthAdd`) hold for ANY Adam history, assuming only the structure `PNStruct`, Adam's
+    steps (`PNAdam`), the joint Gaussian init law independent of the input (`PNJointInitLaw`, which gives the readout's forward claim:
+    `pnReadout_of_joint`, `toBase0_of_gauss`) and measurability; exponents only (constant: see the claim).
     `prenorm_trained_nonvacuous_history_half_gauss` (`Witness7.lean`): a draw-dependent frozen-gradient history with no
     block's sign symmetry (`drawNet_not_bsym`);
 - [x] New area `TrainedStack` (22 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,SubWitness,PairStack,AttnOps,AttnSub,AttnQK,MlpSub,AttnNet,TfNet,TfGauss,TfWitness,HalfStack,HalfSym,HalfTf,HalfWitness}.lean`):
@@ -1772,7 +1773,8 @@ T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
     `alpha_half_prefix_from_cross` (prefix bound from a Lipschitz and a cumulative cross bound; width-first),
     `prenorm_transformer_alpha_half_sym_prefix` (sign-symmetric histories: the init maps' cross terms vanish in
     expectation at a token), `alpha_half_certificate_depth` (λ_max(B) ≤ K/L forces L ≤ K T n / tr B).
-- Still hypotheses or assumptions: HDEPTH for gradient-based histories; HPOS for t ≥ 1; the readout's forward claim (`hindO`, true at init, false for a
+- Still hypotheses or assumptions: HDEPTH for gradient-based histories (derived only for the gain-free relu MLP at jointly iid Gaussian
+  init, `prenorm_adam_trained_alpha_half_gauss`); HPOS for t ≥ 1; the readout's forward claim (`hindO`, true at init and derived from the joint Gaussian law by `pnReadout_of_joint`, false for a
   readout trained through its own init weights); the model's channel decomposition, not the executed activations (second-order terms not bounded); the
   Muon learning-rate scales are the engine's (hypothesis `PNMuon` flat gains; checked numerically against the engine, not in Lean). Not done: attention
   with growing heads, the α = ½ transformer's prefix bound for gradient histories and its own sums, the transformer under Muon, mixed optimizers beyond Muon matrices + Adam gains, a nonzero
@@ -2259,7 +2261,7 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
   conditional form").
 - **Rule model (T14 E):** lower bounds for pretrained weights (`lowerOK` excludes them); a witness with a trained,
   non-aligned grown part.
-- **Trained-stack leftovers** (HDEPTH for gradient-based histories, attention with growing heads or at α = ½, mixed
+- **Trained-stack leftovers** (HDEPTH for gradient-based histories beyond the Gaussian-init relu MLP, attention with growing heads or at α = ½, mixed
   optimizers; the finite-horizon Adam restriction is done): todo P0.7.4. HDEPTH's right side is not shown nonzero on
   any witness (needs a positive-probability Gaussian argument).
 - **Lean audit leftovers (task 58):**
@@ -2605,7 +2607,7 @@ Every Lean limit is a width limit; round 6 (T1) added depth limits for the pre-n
 fixed second axis k, then prove the limit object is Θ(k^e) with e the solver's exponent.
 Done 2026-10-03 (T1, findings, `docs/done.md` "T1, depth α on both sides"): depth for α ∈ [½, 1) in the pre-norm
 relu-MLP stack. α = 1 holds for Adam and Muon and with learned norm gains; α = ½ holds for weight-independent histories
-(`BSym`), and for gradient-based training HDEPTH remains a hypothesis. P0.7.4 propagation routing split; evidence and
+(`BSym`) and, at jointly iid Gaussian init, for any Adam history (`prenorm_adam_trained_alpha_half_gauss`, 2026-11-21). P0.7.4 propagation routing split; evidence and
 limitations: findings 2026-10-15. Open: the init-map certificate for gradient histories, the residual-to-role excitation
 certificate for non-laziness (response-energy bound (45)), external Theorems 2--5 (separate branch), multistep training
 (the joint ray: task 45 below).
@@ -2644,7 +2646,8 @@ Pivot*, Budget*, HorizonInverse, QuantitativeHorizon, RatePrefix, RateHorizon), 
 growth", not as a long-training result.
 
 **Open from T1:**
-- **HDEPTH for gradient histories beyond task 45's α = 1 T-step upper bounds and α = ½ linear one-step case**: extend the
+- **HDEPTH for gradient histories beyond task 45's α = 1 T-step upper bounds, α = ½ linear one-step case and the Gaussian-init relu MLP
+  (`prenorm_adam_trained_alpha_half_gauss`: other init laws, gains, attention)**: extend the
   external width-first result to multiple steps, or construct a diverging witness. External, unverified
   (`docs/research/hdepth_one_step.md`): a depth-uniform, learning-rate-dependent bound for the width-limit analogue of the
   full propagated channel (grown weights included) after one SGD or first-step Adam step, and after two SGD steps for

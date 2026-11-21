@@ -59,6 +59,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.pnInitHolder_of_blockLaw", "Rules.TrainedDeep.prenorm_trained_half_gauss",
     # HORTH at Gaussian init (the flip of a block's last init matrix on the joint init law)
     "Rules.TrainedDeep.init_forward_factors", "Rules.TrainedDeep.horth_of_flipLaw", "Rules.TrainedDeep.horth_of_gauss",
+    "Rules.TrainedDeep.pnReadout_of_joint", "Rules.TrainedDeep.toBase0_of_gauss",
     "Rules.TrainedDeep.PNHDepthAdd.toHDepth",
 )
 
@@ -104,8 +105,8 @@ _SCOPE_GAIN = _SCOPE_HEAD + (
     "No theorem here certifies that part for stacks with learned norm gains (`prenorm_stream_init_part_one` covers the "
     "gain-free Adam and Muon stacks only). ") + _SCOPE_TAIL
 
-_HYPS = (
-    "Base hypotheses `PNBase0`: the sizes are positive for ALL N and Theta bounds c1 N^e <= size <= c2 N^e on "
+_STRUCT = (
+    "the sizes are positive for ALL N and Theta bounds c1 N^e <= size <= c2 N^e on "
     "N >= 1 (`SizeTheta`: input d0 and output d3 of order 1, widths n, m of order width, the block count L of order "
     "depth); every block has the same multiplier and init scale (kf, sd); kf and sd are at most the engine's scales "
     "(x <= C N^e with x^2 <= C N^(2e): init sd W_e 1, W_a / W_b width^-1/2, W_out width^-1; multipliers 1; branch "
@@ -117,14 +118,18 @@ _HYPS = (
     "embedding 1, blocks width^-1 (alpha = 1) or depth^-1/2 width^-1 (alpha = 1/2), readout width^-1; deterministic "
     "in the width; not required to be gradients of anything; any FIXED number t >= 1 of steps (t does not grow along "
     "the ray: the constants grow with t); epsilon >= 0 "
-    "in Lean's 0/0 = 0 convention, the shipped Adam needs epsilon > 0); and the base point's forward claim at the "
-    "readout, the only forward claim the proof reads from initialisation: the readout's init entries are L^2, "
-    "orthogonal within a row with second moment sd^2, and each row of W_out is independent of the final norm's "
-    "output at the base point (true at initialisation; fails for a readout trained through its own init weights). "
+    "in Lean's 0/0 = 0 convention, the shipped Adam needs epsilon > 0)")
+_BOUNDS = (
     "The init matrices act on ANY vector (however it depends on them through training) with squared gain at "
     "most 64 sd^2 (fan_in + fan_in^2 / fan_out) on E (`trained_opnorm_gain`), Adam's step and grown part (entries at "
     "most eta_max B, t eta_max B) with the gain of a matrix with bounded entries. No independence of any change from "
     "any init weight is assumed. ")
+_HYPS = (
+    "Base hypotheses `PNBase0`: " + _STRUCT + "; and the base point's forward claim at the readout, the only forward "
+    "claim the proof reads from initialisation: the readout's init entries are L^2, orthogonal within a row with "
+    "second moment sd^2, and each row of W_out is independent of the final norm's output at the base point (true at "
+    "initialisation; fails for a readout trained through its own init weights). " + _BOUNDS)
+_HYPS_GAUSS = "Structural and optimizer hypotheses (`PNStruct`, `PNAdam`): " + _STRUCT + ". " + _BOUNDS
 
 _GAUSS = (
     "NATURAL FORM: Gaussian init W0 = sd Z for the embedding, each of the L blocks' two matrices and the readout "
@@ -145,11 +150,13 @@ _LAWS = """
   (∀ N i j, HasLaw (Zo N i j) (gaussianReal 0 1)) →"""
 
 
-def _binders(extra_hyp: str, kexp: str, mu: str, laws: str = _LAWS) -> str:
+def _binders(extra_hyp: str, kexp: str, mu: str, laws: str = _LAWS, split: bool = False) -> str:
+    base = (f"PNStruct M Lb A r {kexp} → Rules.TrainedDeep.PNAdam M A r {mu}" if split
+            else f"PNBase0 M Lb A r {mu} {kexp}")
     return f"""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (Lb : ℝ → ℕ),
-  Rules.TrainedDeep.PNBase0 M Lb A r {mu} {kexp} →
+  Rules.TrainedDeep.{base} →
   ∀ (Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ) (Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ)
     (Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ) (Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ),
   Rules.TrainedDeep.PNIsGauss M Lb Ze Za Zb Zo →{extra_hyp}{laws}"""
@@ -552,9 +559,13 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF_GAUSS = Claim(
              "for untied blocks (`assumptions.DEPTH_COHERENCE`), on a trained stack with jointly iid Gaussian init, "
              "for ANY Adam history: HDEPTH and HORTH derived (HDEPTH concluded)"),
     statement=("alpha = 1/2, TRAINED by Adam, jointly iid Gaussian init. " + _SEMANTICS + _GAUSS +
-               "Statement: as `prenorm_adam_trained_alpha_half` with HDEPTH and HORTH replaced by one joint init law "
-               "(`PNJointInitLaw`): for every N the standard Gaussians of all 2L + 2 init matrices, read as one vector "
-               "(`initZ`), have the product law `gaussPi` and are independent of the input; that vector is measurable. "
+               "Statement: as `prenorm_adam_trained_alpha_half` with HDEPTH, HORTH and the readout's forward claim "
+               "replaced by one joint init law (`PNJointInitLaw`): for every N the standard Gaussians of all 2L + 2 "
+               "init matrices, read as one vector (`initZ`), have the product law `gaussPi` and are independent of the "
+               "input; that vector is measurable. The premises are structural (`PNStruct`: `PNBase0`'s sizes, scales, "
+               "eps > 0 and bounded input), the law and the optimizer (`PNAdam`): the joint law gives the readout's "
+               "forward claim (`pnReadout_of_joint`: the readout's row reads coordinates the base-point stream does "
+               "not), so `toBase0_of_gauss` builds `PNBase0`. "
                "Conclusions: (1) every tensor's and channel change's truncated expected mean square is at most a "
                "constant times N^(2 e) for the exponent e of the evaluation of `PreNorm.opsHalf` (the blocks' own "
                "changes depth^-1/2, the propagated change and the stream's change depth^0; upper bounds); (2) HDEPTH "
@@ -567,7 +578,7 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF_GAUSS = Claim(
                "law; no symmetry of the history is used); the law's marginals give the block law and the per-matrix "
                "laws; `pnInitHolder_of_blockLaw` proves the init maps' dyadic Hoelder bound `PNInitHolder` from the "
                "block law (even moments of a shifted Gaussian per fresh matrix, `gauss_shift_even`, and a ball-average "
-               "chaining, `dyadicHolder_of_moments`), with eps > 0 and k^2 L, m/n, n (kf sd)^2 = O(1) from `PNBase0`; "
+               "chaining, `dyadicHolder_of_moments`), with eps > 0 and k^2 L, m/n, n (kf sd)^2 = O(1) from `PNStruct`; "
                "`hdepth_of_initHolder` turns it into HDEPTH for ANY history with the alpha = 1/2 gains, and the proof "
                "of `prenorm_adam_trained_alpha_half` applies. The constant: E(1 + K)^12 <= (1 + 300 C)^12 with C = "
                "exp(O(Bc B^3 / eps)) (Bc = sup k^2 L, B the aspect-ratio and n (kf sd)^2 bound), about e^(5.6 10^5) at "
@@ -576,11 +587,12 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF_GAUSS = Claim(
                "the constant has no quantitative content; the input is bounded at every draw. No "
                "hypothesis reads the history beyond Adam's step form, so a history may depend on the draw in any way "
                "(`prenorm_adam_trained_alpha_half_sym` needs it invariant under each block's sign flip). " + _SCOPE +
-               _HYPS + "Not covered: init laws other than jointly iid Gaussian (e.g. init matrices correlated with "
+               _HYPS_GAUSS + "Not covered: init laws other than jointly iid Gaussian (e.g. init matrices correlated with "
                "each other or with the input, which can break HORTH), gauges that put the init scale in a multiplier "
-               "(`PNBase0` bounds kf^2 and sd^2 separately), the same exclusions as `prenorm_adam_trained_alpha_one`."),
+               "(`PNStruct` bounds kf^2 and sd^2 separately), the same exclusions as `prenorm_adam_trained_alpha_one`."),
     terms=(),
-    lean_identity=(_binders(_GAUSS_HYPS, "(Rules.PreNorm.depth (-1/2))", "Rules.TrainedDeep.muHalf", laws="")
+    lean_identity=(_binders(_GAUSS_HYPS, "(Rules.PreNorm.depth (-1/2))", "Rules.TrainedDeep.muHalf", laws="",
+                            split=True)
                    + _GAUSS_CONCL),
 )
 

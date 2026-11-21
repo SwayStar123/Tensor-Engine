@@ -24,8 +24,7 @@ open TensorEngine.Rules Exp Trained.Witness
 /-- `PNBase0` forgets to `PNCore0` (drops the Adam field). -/
 theorem core0_of_base0 {M : PNNet Om d0 n m d3} {Lb : ℝ → ℕ} {A : Finset String} {r : String → ℝ} {mu kexp : Exp}
     (H : PNBase0 M Lb A r mu kexp) : PNCore0 M Lb A r kexp :=
-  ⟨H.pos, H.hd0, H.hn, H.hm, H.hd3, H.hL, H.blkA, H.blkB, H.kE, H.kA, H.kB, H.kO, H.sE, H.sA, H.sB, H.sO, H.kres,
-    H.heps, H.hX, H.hWo2, H.horthO, H.hsdO, H.hindO, H.hfm⟩
+  ⟨H.toPNStruct, H.toPNReadout⟩
 
 /-- The witness's core hypotheses hold for every history (only the readout's independence and measurability read it). -/
 theorem wnet_core0 (κ : ℝ → ℝ) (hs : Hist) {kexp : Exp} (hκ : Upper A r (fun N => κ N ^ 2) kexp) :

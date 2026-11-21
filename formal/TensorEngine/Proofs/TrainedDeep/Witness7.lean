@@ -240,7 +240,7 @@ theorem witness_half_gauss (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2'
     (∀ N : ℝ, volume (PNEvent Lb Ze Za Zb Zo N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n N))
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=
-  prenorm_trained_half_gauss_natural r_nonneg (drawNet_base0 hb1 hb1' hb2 hb2' hε ht) drawNet_isGauss
-    drawNet_measM.toAE measurable_initZ_w drawNet_jointLaw
+  prenorm_trained_half_gauss_natural r_nonneg (drawNet_base0 hb1 hb1' hb2 hb2' hε ht).toPNStruct
+    (drawNet_adam hb1 hb1' hb2 hb2' hε ht) drawNet_isGauss drawNet_measM.toAE measurable_initZ_w drawNet_jointLaw
 
 end TensorEngine.Rules.TrainedDeep.Witness

@@ -77,8 +77,8 @@ theorem prenorm_trained_nonvacuous_history_half_identity_holds : prenorm_trained
         (Rules.TrainedDeep.Witness.witness_half_hist hb1 hb1' hb2 hb2' hε ht c).1⟩⟩
 
 theorem prenorm_adam_trained_alpha_half_gauss_identity_holds : prenorm_adam_trained_alpha_half_gauss_identity :=
-  fun _ _ hr _ _ _ _ _ _ _ M Lb H0 Ze Za Zb Zo hg hmeas hmZ hJ =>
-    (Rules.TrainedDeep.prenorm_trained_half_gauss_natural hr H0 hg hmeas hmZ hJ).imp_left
+  fun _ _ hr _ _ _ _ _ _ _ M Lb S hadam Ze Za Zb Zo hg hmeas hmZ hJ =>
+    (Rules.TrainedDeep.prenorm_trained_half_gauss_natural hr S hadam hg hmeas hmZ hJ).imp_left
       fun h => ⟨Rules.PreNorm.evaluates_half, h⟩
 
 theorem prenorm_trained_nonvacuous_history_half_gauss_identity_holds :

@@ -8,8 +8,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 HORTH (E[1_E ⟨x_l, b_l⟩/n] = 0) follows from the joint init law alone: negating block l's last init matrix fixes the
 stream entering block l and the operator-norm event and negates the branch, so any law invariant under that flip
 gives it; the jointly iid Gaussian law independent of the input is one (`horth_of_gauss`). It needs no symmetry of the
-history. So `prenorm_adam_trained_alpha_half_gauss` assumes only `PNBase0`, that joint law and measurability, and
-concludes the α = ½ exponents and HDEPTH for any Adam history (upper bounds, exponents only). Per-matrix laws do not
+history. So `prenorm_adam_trained_alpha_half_gauss` assumes only structure (`PNStruct`), Adam's steps, that joint
+law (which also gives the readout's forward claim, `pnReadout_of_joint`) and measurability, and concludes the α = ½
+exponents and HDEPTH for any Adam history (upper bounds, exponents only). Per-matrix laws do not
 suffice: an embedding equal to a block's last matrix breaks HORTH (referee Monte Carlo, t ≈ 600).
 
 ## 2026-11-20 — HDEPTH holds for any Adam history at Gaussian init for the pre-norm ReLU MLP
