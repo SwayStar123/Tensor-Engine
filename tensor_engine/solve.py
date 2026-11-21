@@ -8317,7 +8317,7 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     signals: independent at init (``gradient_scale`` "init": each block's own random weights), else that of their grown
     parts, which carry the stream's gradient (the init parts do not, an upper bound): the transpose of the grown maps
     acting on a change, so read as the forward reads those ("prop_grown", `rules.depth_coherence`). A read into a gate
-    zero at init (`_built_repeated_reads`) reads so at init too: its term is already the gate's grown part. Any other
+    zero at init (`_built_repeated_reads`) reads at that coherence at init too: its term is already the gate's grown part. Any other
     stream tensor is left out: a stream op's output stands for the stream at one typical layer, read once per layer."""
     built = _built_repeated_reads(graph) if a.gradient_scale == GradientScale.INIT else None
     out: dict[tuple[int, int], tuple[list, Op | None]] = {}

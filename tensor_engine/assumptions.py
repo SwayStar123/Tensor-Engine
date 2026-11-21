@@ -930,7 +930,8 @@ BUILT_READ_COHERENCE = Stated(
     "built read coherence",
     "a tensor every block reads into a per-block gate zero at init (through no random parameter) gets from each block "
     "the gate's grown part acting on its gradient, a self-product of what the gate's updates read with coefficient "
-    "<phi(g_t), g> > 0 (backward alignment): its common part adds over depth as L, not sqrt L, at the init scale too",
+    "<phi(g_t), g> > 0 (backward alignment): it adds over depth as the trained reads do (L under aligned depth "
+    "coherence, not sqrt L), at the init scale too",
 )
 
 RANDOM_READER_CLT = Stated(
