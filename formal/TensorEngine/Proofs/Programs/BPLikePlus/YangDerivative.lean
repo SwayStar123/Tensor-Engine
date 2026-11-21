@@ -1,7 +1,11 @@
+import TensorEngine.Proofs.CLT.FirstLayer
 import TensorEngine.Proofs.Programs.BPLikePlus.Yang
+import TensorEngine.Proofs.Programs.General.X.MStein
+import TensorEngine.Proofs.Programs.Measurable.GaussStein
 import TensorEngine.Proofs.Programs.Stein
 
 open MeasureTheory ProbabilityTheory Finset
+open scoped Matrix MatrixOrder
 
 noncomputable section
 
@@ -94,7 +98,83 @@ theorem feedback_hat_stein (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ 
     (hu : ∀ᵐ h ∂ν, X k h = Φ (fun t => h (Fin.castLE k.isLt.le t))) (i : Fin k) :
     (∫ h, h (Fin.castLE k.isLt.le i) * X k h ∂ν) =
       ∑ j : Fin k, ((S.freeze (S.alpha ρ)).stage ρ T).cov i j * S.hatPartial ρ k Φ j := by
-  sorry
+  classical
+  let e : Fin k → Fin T := Fin.castLE k.isLt.le
+  let R := ((F).stage ρ T).hatCov T
+  let A := CFC.sqrt R
+  let B : Matrix (Fin k) (Fin T) ℝ := fun j s => A (e j) s
+  -- H produces all hats from standard normals, and G retains the rows read by Φ.
+  let H : (Fin T → ℝ) →L[ℝ] EuclideanSpace ℝ (Fin T) :=
+    (Matrix.toEuclideanCLM (𝕜 := ℝ) A).comp (EuclideanSpace.equiv (Fin T) ℝ).symm.toContinuousLinearMap
+  let pr : EuclideanSpace ℝ (Fin T) →L[ℝ] (Fin k → ℝ) :=
+    ContinuousLinearMap.pi fun j => EuclideanSpace.proj (e j)
+  let G : (Fin T → ℝ) →L[ℝ] (Fin k → ℝ) := B.mulVecLin.toContinuousLinearMap
+  have hmap : ν = (Programs.stdPi T).map H :=
+    Programs.Measurable.multivariateGaussian_eq_map_stdPi R
+  -- The expected partials pull back along the same map, even for singular R.
+  have hpartial (j : Fin k) : S.hatPartial ρ k Φ j =
+      ∫ ξ, fderiv ℝ Φ (G ξ) (Pi.single j 1) ∂Programs.stdPi T := by
+    change (∫ h, fderiv ℝ Φ (pr h) (Pi.single j 1) ∂ν) = _
+    have hm : Measurable (fun h => fderiv ℝ Φ (pr h) (Pi.single j 1)) :=
+      (measurable_fderiv_apply_const ℝ Φ (Pi.single j 1)).comp pr.continuous.measurable
+    rw [hmap]
+    exact integral_map H.continuous.aemeasurable hm.aestronglyMeasurable
+  obtain ⟨K, q, hpl⟩ := CLT.pseudoLipschitz_comp_mulVec hp B
+  change Limits.PseudoLipschitz (fun ξ => Φ (G ξ)) K q at hpl
+  -- A derivative in noise coordinate s differentiates Φ along column s of B.
+  have hstein (s : Fin T) : (∫ ξ, ξ s * Φ (G ξ) ∂Programs.stdPi T) =
+      ∑ j : Fin k, B j s * S.hatPartial ρ k Φ j := by
+    have hcol : G (Pi.single s 1) = ∑ j : Fin k, B j s • (Pi.single j (1 : ℝ) : Fin k → ℝ) := by
+      funext j
+      change (B *ᵥ Pi.single s 1) j = _
+      rw [Matrix.mulVec_single_one]
+      simp [Finset.sum_apply, Pi.smul_apply, smul_eq_mul, Pi.single_apply, mul_ite, Matrix.col_apply]
+    have hder (ξ : Fin T → ℝ) : fderiv ℝ (fun z => Φ (G z)) ξ (Pi.single s 1) =
+        ∑ j : Fin k, B j s * fderiv ℝ Φ (G ξ) (Pi.single j 1) := by
+      change fderiv ℝ (Φ ∘ G) ξ _ = _
+      rw [((hd (G ξ)).hasFDerivAt.comp ξ G.hasFDerivAt).fderiv, ContinuousLinearMap.comp_apply, hcol,
+        map_sum]
+      simp only [map_smul, smul_eq_mul]
+    rw [Programs.stein_stdPi_pl s hpl (hd.comp G.differentiable)]
+    simp_rw [hder, hpartial]
+    rw [integral_finsetSum _ fun j _ =>
+      (Programs.GenX.integrable_fderiv_comp_clm hp G (Pi.single j 1)).const_mul (B j s)]
+    simp_rw [integral_const_mul]
+  -- Inner products of the restricted square-root rows recover the stage covariance.
+  have hR : R.PosSemidef := (F).stage_posSemidef ρ (P.freeze_pl _) hρ le_rfl
+  have hAA : A * A = R := CFC.sqrt_mul_sqrt_self R hR.nonneg
+  have hHerm : A.IsHermitian := (CFC.sqrt_nonneg R).isHermitian
+  have hcov (j : Fin k) : (∑ s, B i s * B j s) = R (e i) (e j) := by
+    calc
+      _ = ∑ s, A (e i) s * A s (e j) := by
+        refine Finset.sum_congr rfl fun s _ => congrArg (A (e i) s * ·) ?_
+        simpa only [star_trivial] using hHerm.apply s (e j)
+      _ = R (e i) (e j) := congrArg (fun M : Matrix (Fin T) (Fin T) ℝ => M (e i) (e j)) hAA
+  change _ = ∑ j : Fin k, R (e i) (e j) * S.hatPartial ρ k Φ j
+  calc
+    _ = ∫ h, h (e i) * Φ (pr h) ∂ν :=
+      integral_congr_ae (hu.mono fun h hh => congrArg (h (e i) * ·) hh)
+    _ = ∫ ξ, G ξ i * Φ (G ξ) ∂Programs.stdPi T := by
+      have hm : Measurable (fun h : EuclideanSpace ℝ (Fin T) => h (e i) * Φ (pr h)) :=
+        (EuclideanSpace.proj (e i)).continuous.measurable.mul
+          (hd.continuous.measurable.comp pr.continuous.measurable)
+      rw [hmap]
+      exact integral_map H.continuous.aemeasurable hm.aestronglyMeasurable
+    _ = ∑ s, B i s * ∫ ξ, ξ s * Φ (G ξ) ∂Programs.stdPi T := by
+      -- Expand the i-th hat before integrating against each standard coordinate.
+      have hexpand (ξ : Fin T → ℝ) : G ξ i * Φ (G ξ) = ∑ s, B i s * (ξ s * Φ (G ξ)) := by
+        change (∑ s, B i s * ξ s) * Φ (G ξ) = _
+        rw [Finset.sum_mul]
+        exact Finset.sum_congr rfl fun s _ => mul_assoc _ _ _
+      simp_rw [hexpand]
+      rw [integral_finsetSum _ fun s _ => (Programs.GenX.integrable_coord_mul_pl s hpl).const_mul (B i s)]
+      simp_rw [integral_const_mul]
+    _ = _ := by
+      simp_rw [hstein, Finset.mul_sum]
+      rw [Finset.sum_comm]
+      refine Finset.sum_congr rfl fun j _ => ?_
+      rw [← hcov j, Finset.sum_mul]
+      exact Finset.sum_congr rfl fun s _ => (mul_assoc _ _ _).symm
 
 /-- The derivative coefficients solve the reverse normal equations with the current orientation's variance. -/
 theorem feedback_partial_normal (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c) (k : Fin T)
