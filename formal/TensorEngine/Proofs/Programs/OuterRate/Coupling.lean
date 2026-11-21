@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.Programs.OuterRate.InputLaw
 import TensorEngine.Proofs.Programs.OuterRate.Shadow
 import TensorEngine.Proofs.Programs.OuterRate.Transfer
+import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 open MeasureTheory
 
@@ -60,7 +61,37 @@ theorem executed_register_rate (hc : DriverCoupling μ γ) {k : ℕ} (hk : k ≤
         (Outer.exG P.mat P.tr P.σ P.order (P.kernel v.1.2) n k v.1.1) k i -
       Outer.vlim (P.ketRow K k) (P.order k)
         (fun w => P.kernel 0 k (P.ketPrefix hk v.2 i) w)) := by
-  sorry
+  -- The Gaussian driver marginal gives the coupling total mass one.
+  letI : ∀ n, IsProbabilityMeasure (γ n) := fun n => by
+    apply (Measure.isProbabilityMeasure_map_iff (μ := γ n) measurable_snd.aemeasurable).1
+    rw [hc.driver n]
+    infer_instance
+  -- The ket at stage k reads the first k columns of the coupled driver.
+  let E (n : ℕ) : CoupledInput M d K n → Rows n k := StableDeg.firstCols hk ∘ Prod.snd
+  have hm (n : ℕ) : Measurable (E n) :=
+    (StableDeg.measurable_firstCols hk).comp measurable_snd
+  have hlaw (n : ℕ) : (γ n).map (E n) = Limits.weightLaw n k := by
+    change (γ n).map (StableDeg.firstCols hk ∘ Prod.snd) = _
+    rw [← Measure.map_map (StableDeg.measurable_firstCols hk) measurable_snd,
+      hc.driver n, StableDeg.weightLaw_map_firstCols]
+  -- Each scalar tail event has its original probability under the input marginal.
+  have ht : RootRate γ (fun _ v => ‖v.1.2‖) := by
+    intro ε hε δ hδ
+    have tail (n : ℕ) (a : ℝ) :
+        γ n {v | a ≤ |‖v.1.2‖|} = μ n {x | a ≤ |‖x.2‖|} := by
+      have hs : MeasurableSet {x : Input M d n | a ≤ |‖x.2‖|} :=
+        measurableSet_le measurable_const measurable_snd.norm.abs
+      rw [← hc.input n, Measure.map_apply measurable_fst hs]
+    simpa only [tail] using hi ε hε δ hδ
+  have hΦ : Outer.CoordPL (P.ketRow K k) :=
+    (Outer.frRows_good (mat := P.mat) (tr := P.tr) (σ := P.σ) P.zeroKernPL hk).1
+  obtain ⟨L, p, hq⟩ := P.kernel_pl k
+  have hr := coupled_outer_register_rate (μ := γ) (E := E) (Φ := P.ketRow K k)
+    (R := fun n v => P.executedRows k n v.1) (t := fun _ v => v.1.2)
+    (r := P.order k) hm hlaw hΦ ih ht hq
+  -- At its own stage the executed register is precisely the V-statistic of these rows.
+  simpa only [Outer.reg_of_le P.order _ _ (le_refl k), ScalarProgram.executedRows,
+    Outer.exRows, Outer.vstat] using hr
 
 /-- P74 §5 (10)–(13), a shared MatMul transfers the new register error in either orientation. -/
 theorem executed_trace_succ (hμ : GaussianInputs μ) (hc : DriverCoupling μ γ) {k : ℕ} (hk : k < K)
