@@ -553,6 +553,20 @@ def test_no_report_for_a_collected_test_refuses_the_write():
     assert plugin.refusal(pytest.ExitCode.OK) == "reports for tests that were not collected ['b.py::test_3']"
 
 
+@pytest.mark.parametrize("sharded, expected, refused", [
+    (True, "tests/test_markers.py::test_x", False),     # another shard's file: that machine's expected failure
+    (False, "tests/test_markers.py::test_x", True),
+    (True, "tests/no_such_file.py::test_x", True),
+    (True, "tests/test_shard.py::test_missing", True),     # this shard's file: it must fail here
+], ids=["other-shard", "unsharded", "not-a-suite-file", "own-file"])
+def test_a_shard_skips_the_expected_failures_of_the_other_shards_files(sharded, expected, refused):
+    plugin = FileTimes([expected], sharded)
+    plugin.pytest_xdist_node_collection_finished(None, ["tests/test_shard.py::test_1"])
+    plugin.pytest_runtest_logreport(report("tests/test_shard.py::test_1"))
+    assert plugin.refusal(pytest.ExitCode.OK) == (f"expected failures that did not fail ['{expected}']" if refused
+                                                  else "")
+
+
 FIXTURE_TESTS = "def test_ok():\n    pass\n\ndef test_bad():\n    assert False\n\ndef test_worse():\n    assert False\n"
 
 
