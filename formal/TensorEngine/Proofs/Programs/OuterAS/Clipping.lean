@@ -331,6 +331,35 @@ theorem tight_rowMoment_atWidth (hs : ∀ n, ‖s n‖ ≤ B) (K q : ℕ) :
 theorem rowMoment_tight_uniform (K q : ℕ) (hB : 0 ≤ B) (η : ℝ≥0∞) (hη : 0 < η) :
     ∃ t : ℝ, ∀ᶠ n in atTop, ∀ c : Fin d → ℝ, ‖c‖ ≤ B →
       matsLaw M n {W | t < Outer.momA q (P.rows K c n W)} ≤ η := by
-  sorry
+  classical
+  let tail (n : ℕ) (c : Fin d → ℝ) (t : ℝ) : ℝ≥0∞ :=
+    matsLaw M n {W | t < Outer.momA q (P.rows K c n W)}
+  have anti (n : ℕ) (c : Fin d → ℝ) : Antitone (tail n c) := by
+    intro u v huv
+    exact measure_mono fun W hW => lt_of_le_of_lt huv hW
+  let bad (n j : ℕ) : Prop := ∃ c : Fin d → ℝ, ‖c‖ ≤ B ∧ η < tail n c j
+  -- A witness at the largest bad cutoff up to n also witnesses every smaller bad cutoff.
+  have selectPoint (n : ℕ) : ∃ c : Fin d → ℝ, ‖c‖ ≤ B ∧
+      ∀ j ≤ n, tail n c j ≤ η → ∀ x : Fin d → ℝ, ‖x‖ ≤ B → tail n x j ≤ η := by
+    by_cases h : ∃ j ≤ n, bad n j
+    · obtain ⟨j, hj, hbad⟩ := h
+      obtain ⟨c, hc, hlarge⟩ := Nat.findGreatest_spec (P := bad n) hj hbad
+      refine ⟨c, hc, ?_⟩
+      intro k hk hsmall x hx
+      apply le_of_not_gt
+      intro hxlarge
+      have hkg : k ≤ Nat.findGreatest (bad n) n :=
+        Nat.le_findGreatest (P := bad n) hk ⟨x, hx, hxlarge⟩
+      exact (not_lt_of_ge hsmall) (hlarge.trans_le (anti n c (Nat.cast_le.mpr hkg)))
+    · refine ⟨0, by simpa only [norm_zero] using hB, ?_⟩
+      intro k hk _ x hx
+      exact le_of_not_gt fun hxlarge => h ⟨k, hk, x, hx, hxlarge⟩
+  choose s hs huniform using selectPoint
+  obtain ⟨t, ht⟩ := tight_rowMoment_atWidth P hs K q η hη
+  -- Round the sequence's tightness cutoff up to an integer that is eventually at most n.
+  obtain ⟨k, hk⟩ := exists_nat_ge t
+  refine ⟨(k : ℝ), ?_⟩
+  filter_upwards [ht, eventually_ge_atTop k] with n hn hkn
+  exact huniform n k hkn ((anti n (s n) hk).trans hn)
 
 end TensorEngine.Programs.OuterAS
