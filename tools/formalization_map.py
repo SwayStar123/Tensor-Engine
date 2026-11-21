@@ -591,13 +591,17 @@ ASSUMPTION_DISPOSITIONS = {
                                       "independent and centred (sqrt(n)), not derived from their covariance"),
     "joint buffer law": ("limit-calculator assumption, not a derivation rule — the TP limit's particles sample a fixed "
                          "buffer (RoPE / ALiBi tables) under its declared width family's joint law"),
-    "normaliser input tail": ("limit-calculator assumption, not a derivation rule — the TP limit refuses a normaliser "
-                              "over a fixed statistic of at most 4 entries; a bounded input density near 0, and the "
-                              "lower orders' tails, are stated"),
+    "normaliser input tail": ("limit-calculator assumption, not a derivation rule — where eps vanishes in the limit "
+                              "the TP limit refuses a normaliser over a fixed statistic whose input vanishes with order "
+                              "at most 4; a bounded input density near 0, and the lower orders' tails, are stated"),
+    "fixed-eps particles": ("limit-calculator assumption, not a derivation rule — where the limit keeps eps (order 0) "
+                            "a normaliser over a fixed statistic of a low-order input has finite but uncertified "
+                            "particle moments; its error is the replicas' t-interval and the particle bias bound, "
+                            "with a variance-doubling detector"),
     "delta-rule output rows": ("limit-calculator assumption, not a derivation rule — the TP limit's delta-rule output "
-                               "vanishes with order min(t + 1, dk, dv) at position t, and v and a per-head decay move "
-                               "it by O(|o|) there (`DeltaRule.radial_inputs`); the densities and injectivity are "
-                               "stated"),
+                               "vanishes with order min(t + 1, dk, dv) at position t, and v, beta and a per-head decay "
+                               "move it by O(|o|) there (`DeltaRule.radial_inputs`); the densities, injectivity and "
+                               "inverse moments are stated"),
     "unsettled built shares": ("comparison note, not a derivation rule — `onset.orders` under another reading re-derives "
                                "the built shares; where they do not settle it reads the whole change as built and "
                                "says so on the reference's row (`tp.compare._nondegeneracy`)"),
@@ -944,7 +948,7 @@ ASSUMPTION_DISPOSITIONS = {
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry", "probed effective positions",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
-    "joint buffer law", "normaliser input tail", "delta-rule output rows",
+    "joint buffer law", "normaliser input tail", "fixed-eps particles", "delta-rule output rows",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 

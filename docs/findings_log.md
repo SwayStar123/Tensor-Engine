@@ -29,6 +29,23 @@ so README's `PRESETS["unit"]` trained the muP arm at base, with no error.
   refused, as by `GraphModel(unit=True, seq_len=...)`: no init statistics for RoPE's fixed tables.
 - The per-group base ratios this fixes (lr in effective-weight units ∝ a, eps ∝ 1/a) are a choice, stated
   (`UNIT_BASE_RATIOS`), not derived; `rules_data` exports the base gains.
+## 2026-11-20 — At a fixed eps a normaliser's sub-eps heads are draws of the eps-regularised law
+
+P151 (refereed, `results/pro_answers/verify/P151.md`): at a width-free statistic the TP limit keeps the executed eps,
+so ||DF|| <= eps^-1/2 and the tail guard's own criterion (finite particle variance) holds at every vanishing order.
+- `_degenerate`'s multiplicity veto fired with probability -> 1 in N at the delta rule's first positions (~13% of
+  position-0 heads below eps 1e-2 in the delta readout; 0.106 at the shipped head) and refused every group whose step
+  moved a delta output: removed at order 0.
+- The guard now refuses only where eps vanishes in the limit (in practice eps = 0: a growing RMS input saturates
+  first); at order 0 a low-order input is read under `FIXED_EPS_PARTICLES` (finite, uncertified moments). In the
+  delta readout at eps 1e-2 W_q stays undetermined for other reasons: its step takes sub-eps heads past their
+  singularity on some replicas (rho 1.04, R3), and its particle bias bound is ~1e3 times kappa on others.
+- A screen: the paired replicas' mean log(d0^2 / d1^2) must sit in [log 2, log 4] within a Chernoff bound (each term
+  log 2 + 2 log|Cauchy| under the nested Gaussian null). Calibrated on Gaussian, bias-dominated and heteroskedastic
+  nulls (observed <= 0.05%, asserted <= 1%); fires on ~30% of eps-free order-1 tails at R = 12. The variance-ratio (F) form misfired on
+  8-10% under replica scales spread by e, a normal-approximation threshold at R = 2: both dropped.
+- Erasing beta is radial (P141 §3). A norm with eps no longer claims an infinite vanishing order (|y| ~ |x| / sqrt(eps)
+  near 0), and a centred normaliser reads no input as radial (centring can cancel the O(|x|) bound).
 
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 

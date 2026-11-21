@@ -8,10 +8,9 @@ variant its engine arm's refusal and its stepped groups. The engine's output onl
 
 The export traces at `predictions.TRACE_SEQ` positions (a CPU box's memory) and reads the first step at that sequence
 (on the earlier QK-norm pair the W_q / W_k κ ratios did not depend on it, the embedding's and the norms' moved in their
-third digit). The trace peaks at 6.9 GB (dense); κ from the TP limit does not fit at the proxy's vocabulary: its
-`LimitModel` holds one masked copy of the embedding and the readout per vocabulary row (`LimitModel._slices`, 50304
-copies, past 10 GB before the first forward at V = 8), and one logits coefficient of the joint 2 x 256 x 32 probe rows is
-6.6 GB.
+third digit). The trace peaks at 6.9 GB (dense); κ from the TP limit does not fit at the proxy's vocabulary: one logits
+coefficient of the joint 2 x 256 x 32 probe rows is 6.6 GB (`LimitModel._slices` returns views of one weight since
+#260).
 """
 from __future__ import annotations
 
