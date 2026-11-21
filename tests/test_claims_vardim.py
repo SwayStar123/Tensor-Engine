@@ -38,6 +38,8 @@ def test_registered_claims_and_generated_statements_are_current():
         "cdc_plus_master_commensurate",
         "cdc_moment_feedback_witness", "cdc_silu_universality_witness", "cdc_master_real_ratios",
         "cdc_plus_master_real_ratios", "cdc_plus_real_ratio_witness",
+        "localize_moment_feedback", "local_feedback_master_real_ratios", "rms_norm_layer_norm_real_ratios",
+        "uniform_tight_empirical_abs_power",
     }
 
 

@@ -9,6 +9,8 @@ import TensorEngine.Proofs.Blocks.CDCBackpropStacked
 import TensorEngine.Proofs.VardimPL.PlusWitness
 import TensorEngine.Proofs.Blocks.CDCFrozen
 import TensorEngine.Proofs.Blocks.CDCMomentWitness
+import TensorEngine.Proofs.VardimEpsFree.NormWitness
+import TensorEngine.Proofs.VardimEpsFree.RatioBox
 open MeasureTheory
 open Filter
 open Topology
@@ -238,7 +240,7 @@ def cdc_master_real_ratios_identity : Prop :=
       Programs.CvP (fun m => VardimReal.law S (n m))
         (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ) (S.realLimit ρ c ψ)
 
-/-- P71 Theorem 1 (real-ratio convergence) on the shipped evaluator. For an engine CDC program (VardimReal.execute) with no external inputs (initial vectors are constants), causal scalar moments (moment b, VardimReal.outMoment, averages psi_b(moments < b, history < b) over its class; input k reads moments < k), inputs sigma_k*phi_k and moment maps psi_b jointly pseudo-Lipschitz of any degree p in (moments, history row) (VardimReal.FeedbackPLProgram, sup norm on R^(k+k); arbitrary matrix reuse and transposes), a test psi pseudo-Lipschitz of any degree and widths n_c(m)/m -> rho_c > 0: the class average of psi converges to E psi(Z_rho) of the program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio limit of psi_b(alpha_<b; .) under the program frozen below b), and every scalar mu_b converges to alpha_b, in probability and in every L^r (r >= 1 natural; the r-th absolute deviations are eventually integrable). No rank hypothesis. The l1 feedback class VardimReal.FeedbackProgram (inputs l1-Lipschitz in the history with constant L (1 + |mu|_1 + |mu'|_1), moment maps jointly degree-1 pseudo-Lipschitz) is in it with degree 1 and constant 2 L T (1 + 2T) (FeedbackProgram.toPL), so its proved members apply: (1 + mu_a) u_j, RMSNorm u_j g(mu_b) and LayerNorm (u_j - mu_a) g(mu_b) for g bounded and Lipschitz (g = 1 / sqrt(max x 0 + eps), eps > 0), moments u_j^2, (u_j - mu_a)^2 and sum_j u_j^2. Proof: the executed and frozen programs, on the same weights, agree asymptotically (executed_frozen_gap, P71 Prop 12); the frozen program is moment free and pseudo-Lipschitz (FeedbackPLProgram.freeze_pl), so netsor_master_vardim_real_pl gives its limit; L^r from the width-uniform moments of uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. NOT covered: normalisation without eps (only locally pseudo-Lipschitz; P71 Thm 2 / Prop 13, in probability at a fixed ratio, not formalised), initial arrays, almost-sure convergence.
+/-- P71 Theorem 1 (real-ratio convergence) on the shipped evaluator. For an engine CDC program (VardimReal.execute) with no external inputs (initial vectors are constants), causal scalar moments (moment b, VardimReal.outMoment, averages psi_b(moments < b, history < b) over its class; input k reads moments < k), inputs sigma_k*phi_k and moment maps psi_b jointly pseudo-Lipschitz of any degree p in (moments, history row) (VardimReal.FeedbackPLProgram, sup norm on R^(k+k); arbitrary matrix reuse and transposes), a test psi pseudo-Lipschitz of any degree and widths n_c(m)/m -> rho_c > 0: the class average of psi converges to E psi(Z_rho) of the program frozen at deterministic scalars alpha (VardimReal.Spec.freeze, Spec.alpha: alpha_b is the real-ratio limit of psi_b(alpha_<b; .) under the program frozen below b), and every scalar mu_b converges to alpha_b, in probability and in every L^r (r >= 1 natural; the r-th absolute deviations are eventually integrable). No rank hypothesis. The l1 feedback class VardimReal.FeedbackProgram (inputs l1-Lipschitz in the history with constant L (1 + |mu|_1 + |mu'|_1), moment maps jointly degree-1 pseudo-Lipschitz) is in it with degree 1 and constant 2 L T (1 + 2T) (FeedbackProgram.toPL), so its proved members apply: (1 + mu_a) u_j, RMSNorm u_j g(mu_b) and LayerNorm (u_j - mu_a) g(mu_b) for g bounded and Lipschitz (g = 1 / sqrt(max x 0 + eps), eps > 0), moments u_j^2, (u_j - mu_a)^2 and sum_j u_j^2. Proof: the executed and frozen programs, on the same weights, agree asymptotically (executed_frozen_gap, P71 Prop 12); the frozen program is moment free and pseudo-Lipschitz (FeedbackPLProgram.freeze_pl), so netsor_master_vardim_real_pl gives its limit; L^r from the width-uniform moments of uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. Locally pseudo-Lipschitz feedback, including normalisation without eps at positive limiting denominators, is covered in probability by local_feedback_master_real_ratios. Initial arrays and almost-sure convergence remain open.
     Used by: No rule consumes this claim; it extends cdc_master_real_ratios and netsor_master_vardim_real_pl to scalar moment feedback (normalisation statistics read back by the nonlinearities).. -/
 def cdc_plus_master_real_ratios_identity : Prop :=
   (∀ {C : Type} [DecidableEq C] [Fintype C] (S : VardimReal.Spec C) {T : ℕ} {L : ℝ} {p : ℕ},
@@ -282,5 +284,56 @@ def cdc_plus_real_ratio_witness_identity : Prop :=
       atTop (𝓝 0)) ∧
   0 < 9 * (VardimReal.tanhRatio true / VardimReal.tanhRatio false) * Real.tanh 1 ^ 8 ∧
   9 * (VardimReal.tanhRatio true / VardimReal.tanhRatio false) * Real.tanh 1 ^ 8 ≠ 9 * ((1 : ℝ) / 1) * Real.tanh 1 ^ 8
+
+/-- P71 Proposition 13 for Gaussian CDC programs with measurable input and moment maps jointly pseudo-Lipschitz on a box around the limiting scalar prefix, uniformly over history rows. Projecting scalar reads onto that box gives globally jointly pseudo-Lipschitz feedback of the same degree. The executions and scalar moments through the specified horizon agree exactly on the same weights when the projected moments stay in the interior of the box. The exit probability tends to zero when the widths divided by a diverging reference width converge to the fixed positive ratios. The result gives no rate.
+    Used by: Ingredient of local_feedback_master_real_ratios. No rule consumes it. -/
+def localize_moment_feedback_identity : Prop :=
+  ∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {T : ℕ} {ρ : C → ℝ} {r L : ℝ} {p : ℕ}
+      {ν : ℕ → ℕ} {n : ℕ → C → ℕ},
+    VardimReal.LocalFeedbackPLProgram S T (S.alpha ρ) r L p →
+    (∀ c, 0 < ρ c) → Tendsto ν atTop atTop →
+    (∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) →
+      let α := S.alpha ρ
+      let Q := S.projectMoments α r
+      VardimReal.FeedbackPLProgram Q T (VardimReal.projectedPLConst α T r L p) p ∧
+        Tendsto (fun m => VardimReal.law S (n m) (VardimReal.staysInMomentBox Q T α r (n m))ᶜ) atTop (𝓝 0) ∧
+        ∀ m W, W ∈ VardimReal.staysInMomentBox Q T α r (n m) →
+          VardimReal.execute S (n m) W T = VardimReal.execute Q (n m) W T ∧
+            ∀ b < T, VardimReal.outMoment S (n m) W b = VardimReal.outMoment Q (n m) W b
+
+/-- P71 Theorem 2 for Gaussian CDC programs at a fixed positive real ratio vector (TP3 thm:PLNetsorT+MasterTheoremVarDim [A:366-379], setup:netsortVarDim [A:311]). If the measurable inputs and moment maps are jointly pseudo-Lipschitz near the limiting scalar prefix, uniformly in the history rows, then all scalar moments and all class averages of pseudo-Lipschitz tests of the stacked output and scaled nonlinear input rows converge in probability to the frozen-program limits. Every positive real empirical absolute power of either kind of row coordinate is tight along the sequence. There is no rank hypothesis. Almost-sure and L^r convergence are outside the claim, and identification of the frozen limit with TP3's defn:ZVarDim [A:321] for moment feedback remains open.
+    Used by: Fixed-ratio limit for locally pseudo-Lipschitz moment feedback. No rule consumes it. -/
+def local_feedback_master_real_ratios_identity : Prop :=
+  ∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {T : ℕ} {ρ : C → ℝ} {r L : ℝ} {p : ℕ}
+      {ν : ℕ → ℕ} {n : ℕ → C → ℕ},
+    VardimReal.LocalFeedbackPLProgram S T (S.alpha ρ) r L p →
+    (∀ c, 0 < ρ c) → Tendsto ν atTop atTop →
+    (∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) →
+      VardimReal.FixedRatioFeedbackLimit S T ρ n
+
+/-- P71 Corollary 14 witnessed by a two-class Gaussian program with h = Aᵀ1 and a second matrix applied to h, its centered version, its ε-free LayerNorm and its ε-free RMSNorm. At every positive real ratio vector the limiting centered variance and mean square of h both equal rho_true / rho_false > 0. In this program the two outputs obtained after normalizing h have empirical mean squares converging in probability to 1, and the whole program satisfies the fixed-ratio feedback limit. Zero limiting denominators and L^r convergence are outside the claim.
+    Used by: Nondegenerate witness for local_feedback_master_real_ratios. No rule consumes it. -/
+def rms_norm_layer_norm_real_ratios_identity : Prop :=
+  ∀ (ρ : Bool → ℝ), (∀ c, 0 < ρ c) → ∀ {n : ℕ → Bool → ℕ} {ν : ℕ → ℕ},
+    Tendsto ν atTop atTop → (∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) →
+      VardimReal.normalizationSpec.alpha ρ 2 = ρ true / ρ false ∧
+        VardimReal.normalizationSpec.alpha ρ 3 = ρ true / ρ false ∧
+        Programs.CvP (fun m => VardimReal.law VardimReal.normalizationSpec (n m))
+          (fun m W => VardimReal.empMoment VardimReal.normalizationSpec (n m) W 3 2) 1 ∧
+        Programs.CvP (fun m => VardimReal.law VardimReal.normalizationSpec (n m))
+          (fun m W => VardimReal.empMoment VardimReal.normalizationSpec (n m) W 4 2) 1 ∧
+        VardimReal.FixedRatioFeedbackLimit VardimReal.normalizationSpec 5 ρ n
+
+/-- P71 Proposition 17 for Gaussian CDC programs with a nonempty finite class set. If local joint pseudo-Lipschitz regularity holds at the limiting scalar prefix for every ratio vector in [1, R] with minimum coordinate 1, then each positive real empirical absolute power of an output or scaled nonlinear input has a tail threshold uniform over all positive balanced width profiles, including small widths. The local radii, constants and degrees may vary with the ratio. The conclusion is qualitative tightness, with expectation bounds outside its scope.
+    Used by: Ratio-box tail bounds for locally pseudo-Lipschitz feedback. No rule consumes it. -/
+def uniform_tight_empirical_abs_power_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {R : ℝ},
+    1 ≤ R →
+    (∀ ρ : C → ℝ, (∀ c, 1 ≤ ρ c ∧ ρ c ≤ R) → (∃ c, ρ c = 1) →
+      ∃ (r L : ℝ) (p : ℕ), VardimReal.LocalFeedbackPLProgram S T (S.alpha ρ) r L p) →
+    ∀ {k : ℕ}, k < T → ∀ {q : ℝ}, 0 < q → ∀ {δ : ENNReal}, 0 < δ →
+      ∃ B : ℝ, ∀ N : C → ℕ, VardimReal.Balanced N R (VardimReal.minClassWidth N) →
+        VardimReal.law S N {W | B < VardimReal.empiricalAbsPower S N W k q} ≤ δ ∧
+        VardimReal.law S N {W | B < VardimReal.empiricalInputAbsPower S N W k q} ≤ δ
 
 end TensorEngine
