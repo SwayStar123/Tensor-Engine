@@ -35,27 +35,36 @@ theorem slowMin_forward_controlled :
   simpa only [abs_norm, Real.norm_eq_abs] using norm_le_pi_norm u (0 : Fin 1)
 
 private lemma sum_onesMatmul_entries (tr : Bool) (n : Bool → ℕ) (f : WIdx (onesMatmulSpec tr) n → ℝ) :
-    (∑ a, f a) = ∑ i : Fin (n true), ∑ j : Fin (n false), f ⟨0, i, j⟩ := by
-  -- The sole matrix has its target width on the rows and its source width on the columns.
-  change (∑ a : (Σ _ : Fin 1, Fin (n true) × Fin (n false)), f a) = _
+    (∑ a, f a) =
+      ∑ i : Fin (n true), ∑ j : Fin (n false), f ⟨(onesMatmulSpec tr).mat 0, i, j⟩ := by
+  -- Expose the singleton matrix index and its row and column types for the sum lemmas.
+  let entry : (Σ _ : Fin 1, Fin (n true) × Fin (n false)) → ℝ := f
+  change (∑ a, entry a) = ∑ i : Fin (n true), ∑ j : Fin (n false), entry ⟨0, i, j⟩
   rw [Fintype.sum_sigma, Fin.sum_univ_one, Fintype.sum_prod_type]
 
 /-- In either orientation each raw matrix entry contributes once with the original fan-in factor. -/
 theorem onesMatmulAverage_eq_sum (tr : Bool) (n : Bool → ℕ) (W : WIdx (onesMatmulSpec tr) n → ℝ) :
     onesMatmulAverage tr n W =
-      ∑ a, W a * (factor (onesMatmulSpec tr) n 0 / n ((onesMatmulSpec tr).outputClass 0)) := by
+      ∑ a, W a * (factor (onesMatmulSpec tr) n ((onesMatmulSpec tr).mat 0) /
+        n ((onesMatmulSpec tr).outputClass 0)) := by
   rw [← Finset.sum_mul, sum_onesMatmul_entries tr n W]
   cases tr with
   | false =>
     -- The only history entry is the forward output, with gain and input both one.
     change (∑ i : Fin (n true), Programs.eg (Ops.linear (m := n true) (n := n false)
-      (factor (onesMatmulSpec false) n 0) (fun r s => W ⟨0, r, s⟩) (fun _ => (1 : ℝ) * 1)) i) / n true = _
+      (factor (onesMatmulSpec false) n ((onesMatmulSpec false).mat 0))
+      (fun r s => W ⟨(onesMatmulSpec false).mat 0, r, s⟩) (fun _ => (1 : ℝ) * 1)) i) /
+        (n true : ℝ) =
+      _ * (factor (onesMatmulSpec false) n ((onesMatmulSpec false).mat 0) / (n true : ℝ))
     simp only [Programs.eg_of_lt, Ops.linear_apply, mul_one]
     rw [← Finset.sum_mul, mul_div_assoc]
   | true =>
     -- The transpose sums each column first, so exchange the sums to recover row order.
     change (∑ j : Fin (n false), Programs.eg (Ops.linearT (m := n true) (n := n false)
-      (factor (onesMatmulSpec true) n 0) (fun r s => W ⟨0, r, s⟩) (fun _ => (1 : ℝ) * 1)) j) / n false = _
+      (factor (onesMatmulSpec true) n ((onesMatmulSpec true).mat 0))
+      (fun r s => W ⟨(onesMatmulSpec true).mat 0, r, s⟩) (fun _ => (1 : ℝ) * 1)) j) /
+        (n false : ℝ) =
+      _ * (factor (onesMatmulSpec true) n ((onesMatmulSpec true).mat 0) / (n false : ℝ))
     simp only [Programs.eg_of_lt, Ops.linearT_apply, one_mul]
     rw [← Finset.sum_mul, Finset.sum_comm, mul_div_assoc]
 
@@ -63,7 +72,8 @@ theorem onesMatmulAverage_eq_sum (tr : Bool) (n : Bool → ℕ) (W : WIdx (onesM
 theorem onesMatmulAverage_law (tr : Bool) (n : Bool → ℕ) (hn : ∀ c, 0 < n c) :
     MeasurePreserving (onesMatmulAverage tr n) (law (onesMatmulSpec tr) n)
       (gaussianReal 0 (if tr then (n true : ℝ) / (n false : ℝ) ^ 2 else (n true : ℝ)⁻¹).toNNReal) := by
-  let c : ℝ := factor (onesMatmulSpec tr) n 0 / n ((onesMatmulSpec tr).outputClass 0)
+  let c : ℝ := factor (onesMatmulSpec tr) n ((onesMatmulSpec tr).mat 0) /
+    n ((onesMatmulSpec tr).outputClass 0)
   have havg : onesMatmulAverage tr n = fun W => ∑ a, W a * c :=
     funext (onesMatmulAverage_eq_sum tr n)
   -- Squaring the common coefficient exposes the original fan-in in both orientations.
@@ -99,8 +109,10 @@ theorem first_output_realLimit_coord {C : Type} [DecidableEq C] (S : Spec C) (ρ
   have hrow (h : EuclideanSpace ℝ (Fin 1)) : S.realRow ρ 1 (S.outputClass 0) h 0 = p h := by
     change (if S.outputClass 0 = S.outputClass 0 then
       S.row (S.stage ρ 1).coef (padHats h) 1 (Fin.last 0) else 0) = h (0 : Fin 1)
-    rw [if_pos rfl, Spec.row, Fin.snoc_last, Fin.sum_univ_zero, add_zero, padHats,
-      dif_pos Nat.zero_lt_one]
+    rw [ite_eq_left rfl, Spec.row, Fin.snoc_last, Fin.sum_univ_zero, add_zero, padHats,
+      dite_eq_left Nat.zero_lt_one]
+    -- The index constructed by padding is the same zero coordinate as the projection.
+    rw [Fin.zero_eta (n := 0)]
   have hint : Integrable (fun h : EuclideanSpace ℝ (Fin 1) => h) (multivariateGaussian 0 A) :=
     IsGaussian.integrable_id
   change (∫ h, S.realRow ρ 1 (S.outputClass 0) h 0 ∂multivariateGaussian 0 A) = 0
