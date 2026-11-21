@@ -52,6 +52,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.Witness.histHalf_nonzero", "Rules.TrainedDeep.Witness.witness_half_hist",
     "Rules.TrainedDeep.PNNet.db_two", "Rules.TrainedDeep.Witness.histNetH_half0",
     "Rules.TrainedDeep.scaled_own_ge", "Rules.TrainedDeep.poolReg_of_bound", "Rules.TrainedDeep.stream_proj_ge",
+    "Rules.TrainedDeep.zl_unstable",
 )
 
 _SEMANTICS = (
@@ -519,35 +520,34 @@ _NET = """∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabi
 
 PRENORM_HALF_UNSTABLE_COHERENT_OWN = Claim(
     name="prenorm_half_unstable_coherent_own",
-    used_by=("`rules.depth_coherence`'s two readings at alpha = 1/2 (prop independent, shared / local / prop_grown "
-             "aligned) and `prenorm_adam_trained_alpha_half`, whose bounded stream change it shows needs own changes "
-             "that shrink with depth: formal statement only"),
+    used_by=("formal statement only: a necessary condition for the stream bound of `prenorm_adam_trained_alpha_half`, "
+             "consistent with the readings of `rules.depth_coherence` (prop independent, shared / local / prop_grown "
+             "aligned); it verifies no engine computation"),
     statement=(
-        "Converse of `prenorm_adam_trained_alpha_half` for the stream, on the same Lean model (`PNNet`: base point = "
-        "init, each block's change split into the channels shared, local, prop, prop_grown; the model's stream change "
-        "s_L - s_0 = k sum_(l<L) (prop_l + own_l), own = shared + local + prop_grown; this is the engine's channel "
-        "decomposition, NOT the executed trained network). Quantities pooled over an event E: Q = E[1_E ms(sum_l v_l)], "
-        "D = sum_l E[1_E ms v_l], X = sum_(l != l') E[1_E cross(v_l, v_l')] (`poolQ`, `poolD`, `poolX`; Q = D + X is "
-        "claims.EQUICORRELATED_SUM applied per coordinate, `pool_gram`). (1) One size: if the prop channel satisfies "
-        "HDEPTH's inequality Q_prop <= kappa D_prop and the own changes have X_own >= F, then k^2 (F / 2 - kappa "
-        "D_prop) <= E[1_E ms(s_L - s_0)] <= 2 E[1_E ms s_L] + 2 E[1_E ms s_0] (`stream_change_ge`). (2) Along the sizes: "
-        "under HDEPTH with k^2 kappa D_prop <= P, if k^2 X_own is unbounded then no constant bounds E[1_E ms s_L] and "
-        "E[1_E ms s_0] at every size (`half_unstable`); k^2 X_own >= rho0 k0^2 d (L - 1) when k^2 L >= k0^2 (the "
-        "alpha = 1/2 multiplier), D_own >= d L (an own change per block that does not shrink with depth) and X_own >= "
-        "rho0 (L - 1) D_own (a correlation floor rho0) (`scaled_own_ge`). So at k ~ L^(-1/2) a bounded stream change "
-        "needs D_own = O(1/L) per block or rho_own = O(1/L): `prenorm_adam_trained_alpha_half` has the first (its own "
-        "changes carry depth^(-1/2), `valsHalf`), and a depth-independent own step with any correlation floor "
-        "breaks it. (3) An exact instance at finite width with no limit and no probability (`zero_last_stream_ge`, "
-        "`zl_unstable`): every block's second init matrix zero, no grown part (the first step), step -eta sigma tau_l^T "
-        "(a sign step on one example: with a zero last map the stream Jacobian is the identity, so every block sees "
-        "the same sign pattern sigma). Then prop_l = 0 and own_l = c_l (-sigma) with c_l = eta k_B sum_j tau_l,j "
-        "relu(a_l + da_l,S)_j (`own_of_zero_last`), exactly parallel: X_own >= (kmin / kmax)^2 (L - 1) D_own and "
-        "k^2 kmin^2 E[1_E ms sigma] L (L - 1) / 2 <= 2 E[1_E ms s_L] + 2 E[1_E ms s_0]; `zlNet` is such a network "
-        "(width 1, deterministic) on any depth ray, with unbounded stream change at k^2 L >= k0^2 > 0. Scope: the "
-        "floor X_own >= F is a hypothesis of (1) and (2), proved only in the instance (3); for a Gaussian init and "
-        "real training it is the open width-limit question. The instance is deterministic, so its event is the "
-        "whole space. Regularity: the truncated entries in L^2 (`PoolReg`, e.g. measurable and bounded in mean "
-        "square on E, `poolReg_of_bound`) and E[1_E ms s_L], E[1_E ms s_0] finite."),
+        "A necessary condition for the stream bound of `prenorm_adam_trained_alpha_half`, on the same Lean model "
+        "(`PNNet`: base point = init, each block's change split into the channels shared, local, prop, prop_grown; "
+        "the model's stream change s_L - s_0 = k sum_(l<L) (prop_l + own_l), own = shared + local + prop_grown; this "
+        "is the engine's channel decomposition, NOT the executed trained network). Quantities pooled over an event "
+        "E: Q = E[1_E ms(sum_l v_l)], D = sum_l E[1_E ms v_l], X = sum_(l != l') E[1_E cross(v_l, v_l')] (`poolQ`, "
+        "`poolD`, `poolX`; Q = D + X is claims.EQUICORRELATED_SUM applied per coordinate, `pool_gram`). (1) One "
+        "size: if the prop channel satisfies HDEPTH's inequality Q_prop <= kappa D_prop and the own changes have "
+        "X_own >= F, then k^2 (F / 2 - kappa D_prop) <= E[1_E ms(s_L - s_0)] <= 2 E[1_E ms s_L] + 2 E[1_E ms s_0] "
+        "(`stream_change_ge`). (2) Along the sizes: under HDEPTH with k^2 kappa D_prop <= P, if k^2 X_own is "
+        "unbounded then no constant bounds E[1_E ms s_L] and E[1_E ms s_0] at every size (`half_unstable`): a bounded "
+        "stream change has k^2 X_own bounded. The unboundedness of k^2 X_own is a hypothesis of (2); k^2 X_own >= "
+        "rho0 k0^2 d (L - 1) when k^2 L >= k0^2, D_own >= d L and X_own >= rho0 (L - 1) D_own (`scaled_own_ge`). So "
+        "at k^2 L >= k0^2, with rho_own = X_own / ((L - 1) D_own), a bounded stream change has rho_own (D_own / L) "
+        "= O(1 / L); `prenorm_adam_trained_alpha_half` has D_own / L small (its own changes carry depth^(-1/2), "
+        "`valsHalf`). (3) (2) on a class where the coherence is exact (`zero_last_half_unstable`): any `PNNet`, any "
+        "width, random first layers, whose blocks' second layers have on E at every size init matrix zero, no grown "
+        "part and a rank-one step -eta sigma tau_l^T, with amplitudes c_l = eta k_B sum_j tau_l,j relu(a_l + "
+        "da_l,S)_j in a band kmin <= c_l <= kmax, 0 < kmin, E[1_E ms sigma] >= s0 > 0, k^2 L >= k0^2 > 0 and "
+        "unbounded depth. Then prop_l = 0 (HDEPTH with kappa = 0) and own_l = c_l (-sigma) (`own_of_zero_last`), "
+        "exactly parallel, and no constant bounds the stream change. The rank-one form of the step is a "
+        "hypothesis on the model's data: that a sign step on one example produces it is not formalised, and no "
+        "Gaussian instance of the class is constructed; `zl_unstable` is a sanity instance (width 1, deterministic, "
+        "one point in law). Regularity: the truncated entries in L^2 (`PoolReg`, e.g. measurable and bounded in "
+        "mean square on E, `poolReg_of_bound`) and E[1_E ms s_L], E[1_E ms s_0] finite."),
     terms=(),
     lean_identity=f"""
 ({_NET} (N : ℝ) (L : ℕ),
@@ -574,29 +574,23 @@ PRENORM_HALF_UNSTABLE_COHERENT_OWN = Claim(
   (∀ B : ℝ, ∃ N : ℝ, 1 ≤ N ∧ B ≤ M.kres N ^ 2 * {_T}.poolX (E N) (Lb N) (M.ownFam N) (M.ownFam N)) →
   ¬ ∃ C : ℝ, ∀ N : ℝ, 1 ≤ N → {_T}.EQT E (fun N ω => M.ss N ω (Lb N)) N ≤ C ∧
     {_T}.EQT E (fun N ω => M.ss N ω 0) N ≤ C) ∧
-({_NET} (N : ℝ) (L : ℕ),
-  {_T}.PoolReg (E N) L (M.ownFam N) →
-  Integrable ((E N).indicator fun ω => {_T}.ms (n N) (M.ss N ω L)) →
-  Integrable ((E N).indicator fun ω => {_T}.ms (n N) (M.ss N ω 0)) →
-  ∀ (η κmin κmax : ℝ) (σ : Ω N → Fin (n N) → ℝ) (τ : ℕ → Ω N → Fin (m N) → ℝ),
-  Integrable ((E N).indicator fun ω => {_T}.ms (n N) (σ ω)) →
-  (∀ ω ∈ E N, ∀ l < L, ∀ i j, (M.Wb l).W0 N i j ω = 0) →
-  (∀ ω ∈ E N, ∀ l < L, ∀ i j, (M.Wb l).G N ω i j = 0) →
-  (∀ ω ∈ E N, ∀ l < L, ∀ i j, (M.Wb l).ΔW N ω i j = -η * σ ω i * τ l ω j) → 0 < κmin →
-  (∀ ω ∈ E N, ∀ l < L,
-    κmin ≤ η * (M.Wb l).kf N * ∑ j, τ l ω j * Ops.relu (M.a N ω l j + M.da N ω l 0 j) ∧
-      η * (M.Wb l).kf N * ∑ j, τ l ω j * Ops.relu (M.a N ω l j + M.da N ω l 0 j) ≤ κmax) →
-  (κmin / κmax) ^ 2 * ((L : ℝ) - 1) * {_T}.poolD (E N) L (M.ownFam N)
-      ≤ {_T}.poolX (E N) L (M.ownFam N) (M.ownFam N) ∧
-    M.kres N ^ 2 * (κmin ^ 2 * (∫ ω, (E N).indicator (fun ω => {_T}.ms (n N) (σ ω)) ω) * L * ((L : ℝ) - 1) / 2)
-      ≤ 2 * (∫ ω, (E N).indicator (fun ω => {_T}.ms (n N) (M.ss N ω L)) ω)
-        + 2 * ∫ ω, (E N).indicator (fun ω => {_T}.ms (n N) (M.ss N ω 0)) ω) ∧
-(∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
-    (k : ℝ → ℝ) (k0 : ℝ) (Lb : ℝ → ℕ), 0 < k0 → (∀ N : ℝ, 1 ≤ N → k0 ^ 2 ≤ k N ^ 2 * Lb N) →
-  (∀ B : ℝ, ∃ N : ℝ, 1 ≤ N ∧ B ≤ Lb N) →
-  ¬ ∃ C : ℝ, ∀ N : ℝ, 1 ≤ N →
-    {_T}.EQT (fun _ => Set.univ) (fun N ω => ({_T}.zlNet Ω k).ss N ω (Lb N)) N ≤ C ∧
-    {_T}.EQT (fun _ => Set.univ) (fun N ω => ({_T}.zlNet Ω k).ss N ω 0) N ≤ C)
+({_NET} (Lb : ℝ → ℕ),
+  (∀ N : ℝ, 1 ≤ N → {_T}.PoolReg (E N) (Lb N) (M.ownFam N)) →
+  (∀ N : ℝ, 1 ≤ N → Integrable ((E N).indicator fun ω => {_T}.ms (n N) (M.ss N ω (Lb N)))) →
+  (∀ N : ℝ, 1 ≤ N → Integrable ((E N).indicator fun ω => {_T}.ms (n N) (M.ss N ω 0))) →
+  ∀ (η : ℝ → ℝ) (κmin κmax s0 k0 : ℝ) (σ : ∀ N, Ω N → Fin (n N) → ℝ) (τ : ∀ N, ℕ → Ω N → Fin (m N) → ℝ),
+  (∀ N : ℝ, 1 ≤ N → Integrable ((E N).indicator fun ω => {_T}.ms (n N) (σ N ω))) →
+  (∀ N : ℝ, 1 ≤ N → s0 ≤ ∫ ω, (E N).indicator (fun ω => {_T}.ms (n N) (σ N ω)) ω) → 0 < s0 →
+  (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ l < Lb N, ∀ i j, (M.Wb l).W0 N i j ω = 0) →
+  (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ l < Lb N, ∀ i j, (M.Wb l).G N ω i j = 0) →
+  (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ l < Lb N, ∀ i j,
+    (M.Wb l).ΔW N ω i j = -η N * σ N ω i * τ N l ω j) → 0 < κmin →
+  (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ l < Lb N,
+    κmin ≤ η N * (M.Wb l).kf N * ∑ j, τ N l ω j * Ops.relu (M.a N ω l j + M.da N ω l 0 j) ∧
+      η N * (M.Wb l).kf N * ∑ j, τ N l ω j * Ops.relu (M.a N ω l j + M.da N ω l 0 j) ≤ κmax) →
+  0 < k0 → (∀ N : ℝ, 1 ≤ N → k0 ^ 2 ≤ M.kres N ^ 2 * Lb N) → (∀ B : ℝ, ∃ N : ℝ, 1 ≤ N ∧ B ≤ Lb N) →
+  ¬ ∃ C : ℝ, ∀ N : ℝ, 1 ≤ N → {_T}.EQT E (fun N ω => M.ss N ω (Lb N)) N ≤ C ∧
+    {_T}.EQT E (fun N ω => M.ss N ω 0) N ≤ C)
 """,
 )
 

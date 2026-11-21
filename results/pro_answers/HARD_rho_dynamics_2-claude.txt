@@ -315,65 +315,83 @@ Files (this branch): formal/TensorEngine/Proofs/TrainedDeep/HalfUnstable.lean (n
 tensor_engine/claims/trained_deep.py (claim `prenorm_half_unstable_coherent_own`); regenerated
 formal/TensorEngine/Generated/TrainedDeep.lean, formal/TensorEngine/Axioms/TrainedDeep.lean; proof in
 formal/TensorEngine/Proofs/TrainedDeep.lean. Round 1's standalone RhoDynamics.lean stays an appendix and is not
-part of this; its lemmas with hypothesis = conclusion are dropped.
-Build line (run by the Lean agent and again by the orchestrator):
+part of this; its Gram algebra is dropped except the route `pool_gram` (which applies the generated
+`equicorrelated_sum_identity` per coordinate).
+Build line (run by the Lean author, the referee on the first version, and the orchestrator on the final one):
     LEAN_NUM_THREADS=3 python tools/lean_cache.py build TensorEngine.Axioms.TrainedDeep
     -> Build completed successfully (3490 jobs).
-#print axioms (from that build):
+#print axioms (final build):
     'TensorEngine.prenorm_half_unstable_coherent_own_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
     'TensorEngine.Rules.TrainedDeep.scaled_own_ge' depends on axioms: [propext, Classical.choice, Quot.sound]
     'TensorEngine.Rules.TrainedDeep.poolReg_of_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
     'TensorEngine.Rules.TrainedDeep.stream_proj_ge' depends on axioms: [propext, Classical.choice, Quot.sound]
-No sorry (grep: 0). The build prints three unused-variable linter warnings in Proofs/TrainedDeep.lean:64-70.
+    'TensorEngine.Rules.TrainedDeep.zl_unstable' depends on axioms: [propext, Classical.choice, Quot.sound]
+No sorry (grep: 0). The build prints unused-variable linter warnings in Proofs/TrainedDeep.lean; none comes from
+this change (referee).
 
-What is proved, about the engine's model `PNNet` in its own metric (`ms`, `crossN`; prop = `db l 2`,
-own = `db l 0 + db l 1 + db l 3`):
-  stream_change_ge      under HDEPTH's inequality for prop (constant kappa) and a pooled off-diagonal sum
-                        X_own >= F: k^2 (F/2 - kappa D_prop) <= E[1_E ms(s_L - s_0)] <= 2 E[1_E ms s_L] + 2 E[1_E ms s_0].
-  half_unstable         under the literal body of `PNHalf0.hdepth`, k^2 kappa D_prop bounded and k^2 X_own
-                        unbounded along the sizes: no constant bounds `EQT E ss(Lb N)` and `EQT E ss 0`. That is
-                        the quantity `prenorm_trained_half` bounds: its converse.
-  scaled_own_ge         k^2 L >= k0^2, D_own >= d L, X_own >= rho0 (L-1) D_own  =>  k^2 X_own >= rho0 k0^2 d (L-1).
-  stream_proj_ge        one draw, no pooling, no HDEPTH: cross(w, total_l) >= a >= 0 for every block
-                        =>  k^2 (L a)^2 <= ms w . ms(s_L - s_0). Lemma W's projection form.
-  own_of_zero_last, pool_parallel, zero_last_stream_ge, zl_unstable
-                        witness: zero last map, first step, dW = -eta sigma tau^T gives parallel own changes and
-                        an explicit `PNNet` on any growing depth ray with unbounded stream at k^2 L >= k0^2.
-No conflict with `prenorm_trained_half`: there the own changes carry depth^-1/2, so k^2 X_own stays bounded. The
-theorem says a depth-free own step with a correlation floor breaks it. That is what `depth_coherence` computes
-with: SHARED / LOCAL / PROP_GROWN read ALIGNED, PROP read INDEPENDENT (rules.py:273-284); `pool_gram` consumes the
-generated `equicorrelated_sum_identity`.
+What is proved, about the engine's MODEL `PNNet` in its own metric (`ms`, `crossN`; prop = `db l 2`,
+own = `db l 0 + db l 1 + db l 3`). The claim is the conjunction of the first three.
+  stream_change_ge         under HDEPTH's inequality for prop (constant kappa) and a pooled off-diagonal sum
+                           X_own >= F: k^2 (F/2 - kappa D_prop) <= E[1_E ms(s_L - s_0)] <= 2 E[1_E ms s_L] + 2 E[1_E ms s_0].
+  half_unstable            under the literal body of `PNHalf0.hdepth`, k^2 kappa D_prop <= P, and k^2 X_own unbounded
+                           along the sizes: no constant bounds `EQT E ss(Lb N)` and `EQT E ss 0`, the quantity
+                           `prenorm_trained_half` bounds. A NECESSARY CONDITION for that theorem's stream bound
+                           (bounded stream => k^2 X_own bounded), not a converse. The proof is the Gram identity,
+                           HDEPTH and two parallelogram steps; the instability content sits in the hypothesis.
+  zero_last_half_unstable  `half_unstable` applied (kappa = 0, P = 0) to any `PNNet`, any width, random first
+                           layers, whose second layers on E have zero init matrix, no grown part, a rank-one step
+                           -eta sigma tau_l^T, amplitudes in a band 0 < kmin <= c_l <= kmax, E[1_E ms sigma] >= s0 > 0,
+                           k^2 L >= k0^2 > 0 and unbounded depth: the stream is unbounded.
+  extra (axiom-scanned, not in the claim): scaled_own_ge (k^2 L >= k0^2, D_own >= d L, X_own >= rho0 (L-1) D_own =>
+                           k^2 X_own >= rho0 k0^2 d (L-1)); stream_proj_ge (one draw: cross(w, total_l) >= a >= 0 for
+                           every block => k^2 (L a)^2 <= ms w . ms(s_L - s_0); a per-block-floor variant of the
+                           Cauchy-Schwarz step, NOT Lemma W); zl_unstable (`zlNet`: a sanity instance only).
+No conflict with `prenorm_trained_half`: there the own changes carry depth^-1/2, so k^2 X_own stays bounded.
+Tie to the engine: consistent with `rules.depth_coherence`'s readings (SHARED / LOCAL / PROP_GROWN aligned, PROP
+independent, rules.py:273-284). It verifies NO engine computation: the claim's `bounds` is undeclared (formal
+statement only). The referee's bridge items 1 and 3 (a `depth_law` claim on v43; HDEPTH as Q <= kappa D) are not
+done.
 
 Statement quality bar (docs/cloud_tasks.md:44-53):
-  theorem              | bounds what                | hypotheses that can fail                          | witness            | overstates?
-  stream_change_ge     | the model's stream change  | X_own >= F is a HYPOTHESIS (Theorem A's content in | zero_last_stream_ge| no; about the model's
-                       | on an event                | the width limit; not proved for a Gaussian init)   |                    | `ss`, not an executed net
-  half_unstable        | the model along sizes      | `hgrow` (own pair sum unbounded); differs from the | zl_unstable        | "fails" = no common
-                       |                            | conclusion (stream); false at `muHalf`, as it must |                    | constant; exact
-  stream_proj_ge       | the model at one draw      | projection floor per block: measurable on a run    | not instantiated   | no
-  zero_last_stream_ge  | the model, finite width    | zero last map, rank-one dW (data of `PNNet`; the   | zlNet              | no
-                       |                            | backward pass producing it is NOT formalised)      |                    |
-  zl_unstable          | an explicit `PNNet`        | none beyond the depth ray                          | DETERMINISTIC,     | no; docstring says so
-                       |                            |                                                    | WIDTH 1            |
-Weak points, plainly: the coherence floor is assumed, and discharged only in a deterministic width-1 zero-last-map
-instance. Nothing ties it to a Gaussian init: that is Theorem A plus the exchange (1.1), not formalised. Everything
-is about the model `PNNet` (a first-order model at a hybrid base point), not the executed trained stream.
-Not done: the bridge to pr372's Flow.lean / PNInitHolder (not attempted after the re-scope); Theorem A's network
-version in Lean (EXCHANGE.md section 10 lists what exists: `netsor_measurable_master_rate_identity`,
-`Comp3.gaussian_rect_opNorm`).
-Repo tests run (`python -m pytest -n 2 --dist loadfile` on test_claims.py, test_lean_imports.py,
-test_lean_import_graph.py, test_formalization_map.py, test_claims_trained_deep.py, test_claims_trained_deep_sym.py,
-whole-library lean tests deselected): `2 failed, 368 passed, 5 errors in 240.16s (0:04:00)`.
-  - test_formalization_map.py::test_every_symbol_a_disposition_names_exists fails on master 3e44c25 too.
-  - test_lean_import_graph.py::test_project_imports_are_what_modules_use and the 5 test_lean_dump_* errors need the
-    whole library built: NOT verified. `python tools/lean_imports.py --write` was not run for the same reason;
-    imports were minimised by hand. Run both on a full build before merging.
-  - The import-graph budget for TensorEngine.Rules.Delta is 33000 lines; this change brings it to 32999.
-  - The `lean`-marked generated-statement test for TrainedDeep was not run; the build log is the evidence.
-  - No numerical conformance test was added for the new claim; docs/formalization.md and the formalization map
-    are not updated (the map is train-only).
-  - lean_cache.py uploaded the built modules to the shared cache (R2_* variables are set in this VM).
-No second-agent statement review of the final Lean beyond the author's table and the orchestrator's read.
+  theorem                 | bounds what               | hypotheses that can fail                        | nondegenerate?
+  stream_change_ge        | the model's stream change | HDEPTH (kappa); X_own >= F is a HYPOTHESIS, not  | instance: zero-last
+                          | on an event               | proved for a Gaussian init or real training      | class (kappa = 0)
+  half_unstable           | the model along sizes     | HDEPTH, hP, `hgrow` (own pair sum unbounded).    | instantiated only
+                          |                           | `hgrow` is close to the conclusion: with prop=0  | with kappa = 0,
+                          |                           | it is "k^2 (Q - D) unbounded => k^2 Q unbounded" | P = 0
+  zero_last_half_unstable | the model, any width      | zero last map; rank-one step (data of `PNNet`:   | class not forced
+                          |                           | the backward pass producing it is NOT            | to width 1 or to
+                          |                           | formalised); amplitude band (fails if a block's  | determinism; the
+                          |                           | units are all dead)                              | only CONSTRUCTED
+                          |                           |                                                  | member is zlNet
+  zl_unstable (extra)     | one explicit `PNNet`      | none                                             | NO: width 1,
+                          |                           |                                                  | constant in omega
+Does the prose overstate? As written above, no. What falls short of the bar, plainly:
+  - HDEPTH with kappa > 0 is never exercised by an instance (prop = 0 on the only class). A numpy check by the
+    referee suggests the hypotheses are natural at a Gaussian init (prop Q/D = 1.19-1.21, k^2 X_own = 1.09 -> 6.23
+    for L = 8..64, n = 1000, one sign step), NUMERICAL, not formalised.
+  - The zero-last-map class is shown nonempty only by a degenerate member; no Gaussian or width > 1 member is
+    built.
+  - Everything is about the model `PNNet` (first order at a hybrid base point), not the executed trained stream.
+  - Theorem A's network version is not formalised (EXCHANGE.md section 10 lists the pieces that exist:
+    `netsor_measurable_master_rate_identity`, `Comp3.gaussian_rect_opNorm`); the bridge to pr372's Flow.lean /
+    PNInitHolder was not attempted.
+Under the bar's own rule ("if not reachable, don't present it as a headline"): `half_unstable` is a lemma of the
+right shape with an honest, limited instance; it is not a headline result until its floor is discharged for a
+Gaussian init.
+Repo tests (final version; `python -m pytest -n 2 --dist loadfile` on tests/test_claims.py,
+tests/test_claims_trained_deep.py, tests/test_claims_trained_deep_sym.py, tests/test_lean_imports.py,
+tests/test_lean_import_graph.py, whole-library tests deselected): `328 passed in 213.50s (0:03:33)`.
+  - Import-graph budget for TensorEngine.Rules.Delta: 32993 of 33000 lines (master 32933).
+  - NOT verified (need every module built): test_project_imports_are_what_modules_use,
+    test_lean_proofs_check_against_the_generated_statements[*], test_lake_build_everything.
+    `python tools/lean_imports.py --write` was not run; imports minimised by hand. Run on a full build before merge.
+  - test_formalization_map.py::test_every_symbol_a_disposition_names_exists fails on master 3e44c25 too (seen in
+    the first run; not rerun).
+  - No numerical conformance test for the new claim; docs/formalization.md and the formalization map not updated.
+  - lean_cache.py uploaded built modules to the shared cache (R2_* variables are set in this VM).
+Review status: the first version was refereed (REFEREE2.md M9-M12); the rework that answers it was rebuilt by the
+orchestrator but not re-refereed.
 
 6. Withdrawn from round 1 (the referee's rejections, accepted)
 --------------------------------------------------------------

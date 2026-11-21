@@ -70,5 +70,6 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.scaled_own_ge
 #print axioms Rules.TrainedDeep.poolReg_of_bound
 #print axioms Rules.TrainedDeep.stream_proj_ge
+#print axioms Rules.TrainedDeep.zl_unstable
 
 end TensorEngine

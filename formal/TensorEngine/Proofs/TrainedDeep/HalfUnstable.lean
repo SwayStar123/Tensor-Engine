@@ -1,21 +1,21 @@
-/- The instability of the alpha = 1/2 branch multiplier under a coherent own change, as the converse of `stream_half`.
-   `prenorm_trained_half` bounds the model's stream change E[1_E ms s_L] at k² L = O(1) from HDEPTH (the prop channel's
-   depth sum at most κ times its diagonal, read independent by `rules.depth_coherence`) and own changes of mean square
-   O(1/L) (the depth^(-1/2) entries of `valsHalf`, read aligned). Here, for the same model (`PNNet`, `db`, `ss`):
+/- A necessary condition for `prenorm_trained_half`'s stream bound, on the same model (`PNNet`, `db`, `ss`).
+   That theorem bounds the model's stream change E[1_E ms s_L] at k² L = O(1) from HDEPTH (the prop channel's depth sum
+   at most κ times its diagonal) and own changes of mean square O(1/L) (the depth^(-1/2) entries of `valsHalf`). Here:
    * `stream_change_ge`: under HDEPTH, k² (X_own / 2 - κ D_prop) ≤ E[1_E ms(s_L - s_0)] ≤ 2 E[1_E ms s_L] + 2 E[1_E ms s_0],
      X_own the pooled off-diagonal cross sum of the blocks' own changes (shared + local + prop_grown);
-   * `half_unstable`: if k² X_own is unbounded along the sizes, no constant bounds the stream change;
-     `scaled_own_ge` gets that from k² L ≥ k0² > 0, a depth-free own energy per block (D_own ≥ d L) and a
-     correlation floor X_own ≥ ρ0 (L - 1) D_own: then k² X_own ≥ ρ0 k0² d (L - 1);
-   * `own_of_zero_last`, `pool_parallel`, `zero_last_stream_ge`: an exact finite-width instance with no limit: last init
-     map zero, first step (no grown part) a rank-one sign step -η σ τ_lᵀ. Then prop = 0 and every block's own change
-     is a positive multiple of -σ, so the floor holds with ρ0 = (κmin / κmax)²; `zl_unstable` is such a network on a
-     growing depth ray (width 1, deterministic), whose stream change is unbounded at k² L ≥ k0².
-   * `stream_proj_ge` (one draw, no pooling): if every block's total change has cross(w, ·) ≥ a ≥ 0 for one vector
-     w, then k² (L a)² ≤ ms w · ms(s_L - s_0).
-   The pooled Gram identity Q = D + X is claims.EQUICORRELATED_SUM (`rules._effective_count`'s source) applied per
-   coordinate (`equicorrelated_ms`, `pool_gram`). Scope: `db`, `ss` are the engine's channel decomposition of the
-   change, not the executed trained network. The floor is a hypothesis except in the zero-last-map instance. -/
+   * `half_unstable`: under HDEPTH with k² κ D_prop bounded, if k² X_own is unbounded along the sizes, no constant
+     bounds the stream change. So a bounded stream change needs k² X_own bounded: the coherence is a hypothesis;
+     `scaled_own_ge`: k² L ≥ k0², D_own ≥ d L and X_own ≥ ρ0 (L - 1) D_own give k² X_own ≥ ρ0 k0² d (L - 1);
+   * `zero_last_half_unstable`: `half_unstable` on a class where the coherence is exact. Any `PNNet` (any width, random
+     first layers) whose second layers have, on E, W0 = 0, no grown part and a rank-one step -η σ τ_lᵀ with amplitudes
+     in a band: prop = 0 (HDEPTH with κ = 0) and every own change is a positive multiple of -σ (`own_of_zero_last`,
+     `pool_parallel`). The rank-one step is a hypothesis on `PNNet`'s data; the backward pass is not formalised.
+     `zl_unstable` is a sanity instance (width 1, deterministic);
+   * `stream_proj_ge` (one draw): a per-block-floor variant of the Cauchy–Schwarz step: cross(w, total_l) ≥ a ≥ 0 for
+     every block gives k² (L a)² ≤ ms w · ms(s_L - s_0).
+   The pooled Gram identity Q = D + X is claims.EQUICORRELATED_SUM applied per coordinate (`equicorrelated_ms`,
+   `pool_gram`). Consistent with `rules.depth_coherence`'s readings (prop independent, the rest aligned); it verifies
+   no engine computation. `db`, `ss` are the engine's channel decomposition, not the executed trained network. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Sums
@@ -474,7 +474,7 @@ theorem ind_ss_sub (N : ℝ) (L : ℕ) :
   · simp only [Set.indicator_of_mem h, ← ms_smul, M.ss_sub N ω L]
   · simp only [Set.indicator_of_notMem h, mul_zero]
 
-/-- **The stream change under a coherent own channel, at one size**: with HDEPTH's inequality for the prop channel
+/-- The stream change at one size: with HDEPTH's inequality for the prop channel
     (constant κ) and the own changes' pooled off-diagonal cross sum at least F,
     k² (F / 2 - κ D_prop) ≤ E[1_E ms(s_L - s_0)] ≤ 2 E[1_E ms s_L] + 2 E[1_E ms s_0]. -/
 theorem stream_change_ge {N : ℝ} {L : ℕ} (hp : PoolReg (E N) L (M.propFam N)) (ho : PoolReg (E N) L (M.ownFam N))
@@ -507,9 +507,8 @@ theorem stream_change_ge {N : ℝ} {L : ℕ} (hp : PoolReg (E N) L (M.propFam N)
     rw [integral_add i1 i2, integral_const_mul, integral_const_mul] at h
     exact h
 
-/-- **The projection form, at one draw**: if every block's total change has normalised inner product at least a ≥ 0
-    with one vector w, then k² (L a)² ≤ ms w · ms(s_L - s_0). No pooling and no HDEPTH; at k² L ≥ k0² the stream
-    change is at least k0² L a² / ms w. -/
+/-- A per-block-floor variant of the Cauchy–Schwarz step, at one draw: if every block's total change has normalised
+    inner product at least a ≥ 0 with one vector w, then k² (L a)² ≤ ms w · ms(s_L - s_0). -/
 theorem stream_proj_ge (M : PNNet Ω d0 n m d3) (N : ℝ) (ω : Ω N) (L : ℕ) (w : Fin (n N) → ℝ) {a : ℝ} (ha : 0 ≤ a)
     (h : ∀ l < L, a ≤ crossN w (fun i => M.propFam N l ω i + M.ownFam N l ω i)) :
     M.kres N ^ 2 * (L * a) ^ 2 ≤ ms (n N) w * ms (n N) (fun i => M.ss N ω L i - M.ss N ω 0 i) := by
@@ -552,10 +551,10 @@ theorem scaled_own_ge {N : ℝ} {L : ℕ} (hL : 1 ≤ L) {k0 d ρ0 : ℝ} (hρ :
     mul_le_mul_of_nonneg_left hk (mul_nonneg (mul_nonneg hρ hd0) hL1)
   nlinarith
 
-/-- **The alpha = 1/2 multiplier is unstable under a coherent own channel**: under HDEPTH (`PNHalf0.hdepth`, constant
+/-- **A necessary condition for the stream bound**: under HDEPTH's inequality (the body of `PNHalf0.hdepth`, constant
     κ) with the prop channel's scaled diagonal k² κ D_prop bounded by P, if the own changes' scaled off-diagonal cross
-    sum k² X_own is unbounded along the sizes, no constant bounds E[1_E ms s_L] and E[1_E ms s_0] at every size: the
-    conclusion of `prenorm_trained_half` for the stream fails. -/
+    sum k² X_own is unbounded along the sizes, no constant bounds E[1_E ms s_L] and E[1_E ms s_0] at every size. The
+    unboundedness of k² X_own is a hypothesis. -/
 theorem half_unstable (hp : ∀ N : ℝ, 1 ≤ N → PoolReg (E N) (Lb N) (M.propFam N))
     (ho : ∀ N : ℝ, 1 ≤ N → PoolReg (E N) (Lb N) (M.ownFam N))
     (hIL : ∀ N : ℝ, 1 ≤ N → Integrable ((E N).indicator fun ω => ms (n N) (M.ss N ω (Lb N))))

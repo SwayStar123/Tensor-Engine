@@ -1,3 +1,17 @@
+ Quot.sound]
+info: TensorEngine/Axioms/TrainedDeep.lean:16:0: 'TensorEngine.prenorm_hdepth_from_symmetry_identity_holds' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TrainedDeep.lean:17:0: 'TensorEngine.prenorm_adam_trained_alpha_half_sym_identity_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: TensorEngine/Axioms/TrainedDeep.lean:18:0: 'TensorEngine.prenorm_trained_nonvacuous_history_half_identity_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: TensorEngine/Axioms/TrainedDeep.lean:19:0: 'TensorEngine.prenorm_half_unstable_coherent_own_identity_holds' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: TensorEngine/Axioms/TrainedDeep.lean:20:0: 'TensorEngine.Rules.PreNorm.evaluate_half_ne' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TrainedDeep.lean:21:0: 'TensorEngine.Rules.TrainedDeep.prenorm_trained_one' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TrainedDeep.lean:22:0: 'TensorEngine.Rules.TrainedDeep.prenorm_trained_half' depends on axioms: [propext, Classical.choice, Quot.sound]
 info: TensorEngine/Axioms/TrainedDeep.lean:23:0: 'TensorEngine.Rules.TrainedDeep.stream_one' depends on axioms: [propext, Classical.choice, Quot.sound]
 info: TensorEngine/Axioms/TrainedDeep.lean:24:0: 'TensorEngine.Rules.TrainedDeep.stream_half' depends on axioms: [propext, Classical.choice, Quot.sound]
 info: TensorEngine/Axioms/TrainedDeep.lean:25:0: 'TensorEngine.Rules.TrainedDeep.core_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -50,11 +64,8 @@ info: TensorEngine/Axioms/TrainedDeep.lean:69:0: 'TensorEngine.Rules.TrainedDeep
 info: TensorEngine/Axioms/TrainedDeep.lean:70:0: 'TensorEngine.Rules.TrainedDeep.scaled_own_ge' depends on axioms: [propext, Classical.choice, Quot.sound]
 info: TensorEngine/Axioms/TrainedDeep.lean:71:0: 'TensorEngine.Rules.TrainedDeep.poolReg_of_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
 info: TensorEngine/Axioms/TrainedDeep.lean:72:0: 'TensorEngine.Rules.TrainedDeep.stream_proj_ge' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: TensorEngine/Axioms/TrainedDeep.lean:73:0: 'TensorEngine.Rules.TrainedDeep.zl_unstable' depends on axioms: [propext, Classical.choice, Quot.sound]
 Build completed successfully (3490 jobs).
-lean cache: uploaded 6 objects, 118973 bytes (156s)
-lean cache: 2807 modules fetched, 6 objects uploaded
+lean cache: uploaded 8 objects, 151617 bytes (179s)
+lean cache: 2807 modules fetched, 8 objects uploaded
 
-real	3m18.597s
-user	0m34.197s
-sys	0m8.503s
-exit 0
