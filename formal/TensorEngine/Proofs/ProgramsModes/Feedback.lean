@@ -97,9 +97,51 @@ theorem feedbackRows_integrable : (feedbackRowModel mat tr σ φ ψ K).Integrabl
   change Integrable (fun W => f (classRows S K () (wd n) W i)) (law S (wd n)) at hi
   simpa only [S, feedbackRows_eq_classRows, Function.comp_def] using hi
 
+open VardimReal in
 /-- The one-class P71 mean powers have the square program's Z and moment limits. -/
 theorem feedbackAverage_powerMeans : (feedbackRowModel mat tr σ φ ψ K).PowerMeans := by
-  sorry
+  intro f L p hf r hr
+  let S := sqSpec mat tr σ φ ψ
+  let C := classRowModel S K () (fun _ => 1) wd
+  let D := feedbackRowModel mat tr σ φ ψ K
+  change MeanPower D.law (D.average f) (D.expectation f) r
+  obtain ⟨_, _, hP⟩ := NoRank.feedbackPL_sq mat tr σ φ ψ hφ hψ K
+  -- The sole class has width n, so its aspect ratio is one at every positive width.
+  have hn (a : Unit) : Tendsto (fun n : ℕ => (wd n a : ℝ) / n) atTop (𝓝 (1 : ℝ)) :=
+    tendsto_const_nhds.congr' ((eventually_ne_atTop (0 : ℕ)).mono fun n h =>
+      (div_self (Nat.cast_ne_zero.mpr h : (n : ℝ) ≠ 0)).symm)
+  have hc : CvP C.law (C.average f) (C.expectation f) :=
+    classAverage_cvp (ρ := fun _ => 1) (n := wd) () hP (fun _ => one_pos) hn f L p hf
+  have hp : MeanPower C.law (C.average f) (C.expectation f) r :=
+    classAverage_powerMeans (ρ := fun _ => 1) (n := wd) () hP (fun _ => one_pos) hn f L p hf r hr
+  -- Relabelling the seed identifies every tested row and hence its empirical average.
+  have hav (n : ℕ) (W : WIdx S (wd n) → ℝ) :
+      C.average f n W = D.average f n (toIdx S n W) :=
+    congrArg (fun rows : Fin n → Fin (K + K) → ℝ => (∑ i, f (rows i)) / (n : ℝ))
+      (funext (feedbackRows_eq_classRows mat tr σ φ ψ K n W))
+  -- The deviation events have the same probability under the two seed laws.
+  have hc' : CvP (matsLaw M) (D.average f) (C.expectation f) := by
+    intro ε hε
+    refine (hc ε hε).congr fun n => ?_
+    simp only [hav]
+    exact (toIdx_measurePreserving S n).measure_preimage_emb (toIdx_measurableEmbedding S n)
+      {W | ε ≤ |D.average f n W - C.expectation f|}
+  -- The square joint-test theorem identifies the limit of this same average.
+  have hs : CvP (matsLaw M) (D.average f) (D.expectation f) := by
+    refine ProgramsAS.jointAvg_cvp mat tr σ φ ψ hφ hψ K
+      (NoRank.netsor_moment_mom_bdd_jointPL mat tr σ φ ψ hφ hψ K)
+      (h := fun m u => f (Fin.append m u)) (L := L) (p := p) ?_
+    simpa only [NoRank.stacked, Fin.append_castAdd_natAdd] using hf
+  have hlim : C.expectation f = D.expectation f := CvP.unique hc' hs
+  rw [hlim] at hp
+  -- Transfer eventual integrability and the integral of the same centered power.
+  refine ⟨hp.1.mono fun n hi => ?_, hp.2.congr fun n => ?_⟩
+  · simp only [hav] at hi
+    exact ((toIdx_measurePreserving S n).integrable_comp_emb (toIdx_measurableEmbedding S n)
+      (g := fun W => |D.average f n W - D.expectation f| ^ r)).mp hi
+  · simp only [hav]
+    exact (toIdx_measurePreserving S n).integral_comp (toIdx_measurableEmbedding S n)
+      (fun W => |D.average f n W - D.expectation f| ^ r)
 
 /-- P68 (4)–(5) for the joint terminal read, using the bounded moments of P67 Theorem 1. -/
 theorem feedbackAverage_complete : (feedbackRowModel mat tr σ φ ψ K).CompleteAverages := by
