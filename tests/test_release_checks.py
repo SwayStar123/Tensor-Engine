@@ -21,7 +21,7 @@ from experiments.release import arms
 from experiments.release_models import names, release
 from tensor_engine import ADAM, Mono
 from tensor_engine.bounds import bounds
-from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, compared, fit, measure_first_step,
+from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check, compared, fit, measure_first_step,
                                     module_conformance, n_tests)
 from tests import cached, known_misses
 from tests.known_misses import RELEASE_MODELS, listed
@@ -85,6 +85,7 @@ def _first_steps(model, first_seed=0, perturbed=None) -> dict:
     batch, seq = r.example(None)[0].shape
     groups = _stepped(r)
     rules = _rules(r, perturbed)
+    # its default eps is negligible against every gradient, so the step reads the lr alone (conformance's damps)
     runs = {ratio: [measure_first_step(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq,
                                        seed=seed, base_depth=graph.base_depths, derivation=d, rules=rules,
                                        groups={g: [g] for g in groups})
@@ -92,15 +93,22 @@ def _first_steps(model, first_seed=0, perturbed=None) -> dict:
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
     checks = {}
     for g in groups:
-        e = evaluated(d, alone(d, g))
+        outputs = _layer_outputs(graph, g)
+        assert outputs, f"{g} writes no tensor: its first step goes unchecked"
+        slopes = {t: fit(x, [[m.changes[g][t] for m in runs[ratio]] for ratio in WIDTH_RATIOS], 1) for t in outputs}
+        try:
+            e = evaluated(d, alone(d, g))
+        except KeyError as need:    # a rule needing a scale the frozen rest lacks: a zero-init bias stays exactly zero
+            for t, f in slopes.items():
+                checks["width", "delta", f"{g} -> {t}"] = Check(
+                    "delta", f"{g} -> {t}", math.nan, f.slope, f.se, STEP_SEEDS,
+                    undetermined=f"the derivation cannot evaluate this step alone: a rule needs {need}")
+            continue
         unsound = e.unsound_along({"width": Fraction(1)})
         crossed = e.crossed_along("width", WIDTH_RATIOS, step=1, tolerance=SMALL_SIZES)
         one_sided = bounds(e, e, "width", ADAM)
-        outputs = _layer_outputs(graph, g)
-        assert outputs, f"{g} writes no tensor: its first step goes unchecked"
-        for t in outputs:
-            slope = fit(x, [[m.changes[g][t] for m in runs[ratio]] for ratio in WIDTH_RATIOS], 1)
-            check = compared(("delta", t), e.delta[t], slope, STEP_SEEDS, "width", WIDTH_RATIOS, unsound=unsound,
+        for t, f in slopes.items():
+            check = compared(("delta", t), e.delta[t], f, STEP_SEEDS, "width", WIDTH_RATIOS, unsound=unsound,
                              crossed=crossed, one_sided=one_sided, stated=e.stated)
             checks["width", "delta", f"{g} -> {t}"] = replace(check, name=f"{g} -> {t}")
     return checks
