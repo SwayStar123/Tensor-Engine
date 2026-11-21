@@ -371,6 +371,39 @@ theorem classReads_localization :
   refine (measure_union_le _ _).trans ((add_le_add hop' hread).trans_eq ?_)
   rw [← ENNReal.ofReal_add (by positivity) (by positivity), ← add_div]
 
+open ProbabilityTheory Metric in
+/-- P68 (27) bounds the mass of raw seeds separated from a half-mass set. -/
+private lemma measureReal_le_of_separated_seeds {N : C → ℕ} {A B : Set (WIdx S N → ℝ)}
+    {r : ℝ} (hr : 0 < r) (hA : 1 / 2 ≤ (law S N).real A)
+    (hsep : ∀ V ∈ B, ∀ W ∈ A, r ≤ Real.sqrt (∑ i, (V i - W i) ^ 2)) :
+    (law S N).real B ≤ (4 + Real.sqrt 2) ^ 8 / r ^ 8 := by
+  let e := MeasurableEquiv.toLp 2 (WIdx S N → ℝ)
+  let A' := e.symm ⁻¹' A
+  -- A measurable equivalence transports the measure of every set, including the typical set.
+  have hmap (s : Set (EuclideanSpace ℝ (WIdx S N))) :
+      (stdGaussian _).real s = (law S N).real (e ⁻¹' s) := by
+    rw [← map_law_toLp S (N := N)]
+    exact congrArg ENNReal.toReal (e.map_apply (μ := law S N) s)
+  have hpre : e ⁻¹' A' = A := by
+    ext W
+    change e.symm (e W) ∈ A ↔ W ∈ A
+    rw [e.symm_apply_apply]
+  have hA' : 1 / 2 ≤ (stdGaussian _).real A' := by simpa only [hmap, hpre] using hA
+  have hne : A'.Nonempty := Set.nonempty_iff_ne_empty.2 fun h0 => by
+    rw [h0, measureReal_empty] at hA'
+    norm_num at hA'
+  -- Pairwise separation bounds the infimum even when the typical set is not closed.
+  let F := {y : EuclideanSpace ℝ (WIdx S N) | r ≤ infDist y A'}
+  have hsub : B ⊆ e ⁻¹' F := by
+    intro V hV
+    apply (le_infDist hne).2
+    intro y hy
+    simpa only [EuclideanSpace.dist_eq, Real.dist_eq, sq_abs] using hsep V hV (e.symm y) hy
+  calc
+    (law S N).real B ≤ (law S N).real (e ⁻¹' F) := measureReal_mono hsub
+    _ = (stdGaussian _).real F := (hmap F).symm
+    _ ≤ _ := by simpa using ProgramsAS.measureReal_le_infDist_le hA' 4 hr
+
 /-- P68 (24), (27) on rectangular Gaussian seeds, allowing an inverse-square exceptional set. -/
 theorem invSq_of_local_lipschitz {X : ∀ m, (WIdx S (n m) → ℝ) → ℝ} {ℓ : ℝ}
     (hc : CvP (fun m => law S (n m)) X ℓ) (G : ∀ m, Set (WIdx S (n m) → ℝ))
@@ -378,7 +411,60 @@ theorem invSq_of_local_lipschitz {X : ∀ m, (WIdx S (n m) → ℝ) → ℝ} {�
     (hX : ∀ᶠ m in atTop, ∀ W ∈ G m, ∀ W' ∈ G m,
       |X m W - X m W'| ≤ (m : ℝ) ^ (-(1 / 4 : ℝ)) * Real.sqrt (∑ x, (W x - W' x) ^ 2)) :
     CvI InvSqRate (fun m => law S (n m)) X ℓ := by
-  sorry
+  classical
+  intro ε hε
+  let bad (m : ℕ) (t : ℝ) := {W | t ≤ |X m W - ℓ|}
+  let B (m : ℕ) := (G m)ᶜ ∪ bad m (ε / 2)
+  -- The complement of B is both typical for X and inside the Lipschitz region.
+  have hB : ProbRate (fun m => law S (n m) (B m)) :=
+    rateIdeal_probRate.mono (fun m => measure_union_le (μ := law S (n m)) (G m)ᶜ (bad m (ε / 2)))
+      (rateIdeal_probRate.add (rateIdeal_invSqRate.null hG) (hc (ε / 2) (half_pos hε)))
+  have hhalf : ∀ᶠ m in atTop, law S (n m) (B m) < (2 : ENNReal)⁻¹ :=
+    hB.eventually (gt_mem_nhds (ENNReal.inv_pos.2 ENNReal.ofNat_ne_top))
+  let K := (4 + Real.sqrt 2) ^ 8 / (ε / 2) ^ 8
+  have hK : InvSqRate (fun m : ℕ => ENNReal.ofReal K / (m : ENNReal) ^ 2) :=
+    ⟨ENNReal.ofReal K, ENNReal.ofReal_ne_top, fun _ _ => le_rfl⟩
+  refine rateIdeal_invSqRate.mono_eventually (fun _ => prob_le_one) ?_ (rateIdeal_invSqRate.add hG hK)
+  filter_upwards [hhalf, hX, eventually_gt_atTop (0 : ℕ)] with m hmB hmX hm
+  have hm0 : (0 : ℝ) < m := by exact_mod_cast hm
+  have hroot := Real.rpow_pos_of_pos hm0 (1 / 4 : ℝ)
+  have hA : 1 / 2 ≤ (law S (n m)).real (B m)ᶜ := by
+    have h1 := measureReal_union_le (μ := law S (n m)) (B m) (B m)ᶜ
+    rw [Set.union_compl_self, probReal_univ] at h1
+    have h2 : (law S (n m)).real (B m) ≤ 1 / 2 := by
+      refine (ENNReal.toReal_mono (by simp) hmB.le).trans_eq ?_
+      norm_num
+    linarith
+  -- Inside G, an ε-deviation is at least (ε/2) m^(1/4) from every typical seed.
+  have hsep (V : WIdx S (n m) → ℝ) (hV : V ∈ G m ∩ bad m ε)
+      (W : WIdx S (n m) → ℝ) (hW : W ∈ (B m)ᶜ) :
+      ε / 2 * (m : ℝ) ^ (1 / 4 : ℝ) ≤ Real.sqrt (∑ i, (V i - W i) ^ 2) := by
+    have hWG : W ∈ G m := by
+      by_contra hw
+      exact hW (Or.inl hw)
+    have hsmall : |X m W - ℓ| < ε / 2 := lt_of_not_ge fun h => hW (Or.inr h)
+    have hgap : ε / 2 ≤ |X m V - X m W| := by
+      have hlarge : ε ≤ |X m V - ℓ| := hV.2
+      linarith only [hlarge, hsmall, abs_sub_le (X m V) (X m W) ℓ]
+    have hLip := hmX V hV.1 W hWG
+    rw [Real.rpow_neg hm0.le, inv_mul_eq_div] at hLip
+    exact (le_div_iff₀ hroot).mp (hgap.trans hLip)
+  have htail := measureReal_le_of_separated_seeds (mul_pos (half_pos hε) hroot) hA hsep
+  -- The eighth power of the separation radius supplies exactly two powers of m.
+  have hpow : ((m : ℝ) ^ (1 / 4 : ℝ)) ^ (8 : ℕ) = (m : ℝ) ^ (2 : ℕ) := by
+    rw [← Real.rpow_mul_natCast hm0.le, ← Real.rpow_natCast (m : ℝ) 2]
+    norm_num
+  have hlocal : law S (n m) (G m ∩ bad m ε) ≤ ENNReal.ofReal K / (m : ENNReal) ^ 2 := by
+    rw [← ofReal_div_sq K hm.ne', ← ofReal_measureReal]
+    apply ENNReal.ofReal_le_ofReal
+    simpa only [mul_pow, hpow, K, div_div] using htail
+  -- Add the exceptional probability, which already has the required rate.
+  have hsub : bad m ε ⊆ (G m)ᶜ ∪ (G m ∩ bad m ε) := by
+    intro V hV
+    by_cases h : V ∈ G m
+    · exact Or.inr ⟨h, hV⟩
+    · exact Or.inl h
+  exact ((measure_mono hsub).trans (measure_union_le _ _)).trans (add_le_add_left hlocal _)
 
 include P hρ hn in
 /-- Along a positive real-ratio path, a small polynomial cutoff gives P68's summable deviations. -/
