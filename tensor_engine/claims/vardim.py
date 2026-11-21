@@ -511,8 +511,8 @@ CDC_PLUS_MASTER_REAL_RATIOS = Claim(
         "the frozen program is moment free and pseudo-Lipschitz (FeedbackPLProgram.freeze_pl), so "
         "netsor_master_vardim_real_pl gives its limit; L^r from the width-uniform moments of "
         "uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. NOT covered: normalisation without eps (only "
-        "locally pseudo-Lipschitz; P71 Thm 2 / Prop 13, in probability at a fixed ratio, not formalised), initial "
-        "arrays, almost-sure convergence."
+        "locally pseudo-Lipschitz; P71 Thm 2 / Prop 13, in probability at a fixed ratio, not formalised) and initial "
+        "arrays. `vardim_modes` gives the almost-sure modes for these proportional schedules."
     ),
     terms=(),
     lean_identity="""
