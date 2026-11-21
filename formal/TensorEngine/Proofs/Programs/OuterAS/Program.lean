@@ -11,15 +11,18 @@ open Limits (PLn)
 /-- Arguments of an OuterNonlin after fixing its initial scalars. -/
 abbrev Slots (k r : ℕ) := (Fin (k + k) → ℝ) × (Fin r → Fin (k + k) → ℝ)
 
-/-- A family of Outer programs with the same instructions and jointly PL scalar reads. -/
-structure ScalarProgram (M d : ℕ) where
-  mat : ℕ → Fin M
-  tr : ℕ → Bool
-  scale : ℕ → ℝ
+/-- Outer kernels can read the initial scalars at every instruction. -/
+structure ScalarKernels (d : ℕ) where
   order : ℕ → ℕ
   kernel : (Fin d → ℝ) → Outer.Kern order
   regular : ∀ k, ∃ (L : ℝ) (p : ℕ),
     PLn (fun x : (Fin d → ℝ) × Slots k (order k) => kernel x.1 k x.2.1 x.2.2) L p
+
+/-- Matrix encoding used by the Gaussian concentration estimates. -/
+structure ScalarProgram (M d : ℕ) extends ScalarKernels d where
+  mat : ℕ → Fin M
+  tr : ℕ → Bool
+  scale : ℕ → ℝ
 
 variable {M d : ℕ} (P : ScalarProgram M d)
 

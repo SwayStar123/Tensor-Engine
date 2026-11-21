@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.Programs.OuterAS.Concentration
+import TensorEngine.Proofs.Programs.OuterAS.Primitive
 import TensorEngine.Proofs.Programs.OuterAS.Simultaneous
 import TensorEngine.Proofs.ProgramsAS.Coupling
 
@@ -35,7 +36,7 @@ theorem nexort_tight_moments (hW : ∀ n, MeasurePreserving (W n) (μ n) (matsLa
     Tight μ (fun n ω => Outer.momA q (P.rows K (θ n ω) n (W n ω))) := by
   intro η hη
   obtain ⟨b, hb⟩ := hθ (η / 2) (ENNReal.half_pos hη.ne')
-  obtain ⟨t, ht⟩ := rowMoment_cube P K q (le_max_right b 0)
+  obtain ⟨t, ht⟩ := rowMoment_cube_invSq P K q (le_max_right b 0)
   refine ⟨t, ?_⟩
   filter_upwards [hb, (rateIdeal_invSqRate.null ht).eventually
     (ge_mem_nhds (ENNReal.half_pos hη.ne'))] with n hn htn
@@ -68,7 +69,7 @@ theorem avg_cvI (hf : PseudoLipschitz f L p) {I : (ℕ → ℝ≥0∞) → Prop}
     · exact Or.inr ⟨θ n ω, hc, hω⟩
     · exact Or.inl (by simpa only [sub_zero, abs_of_nonneg (norm_nonneg _)] using (le_of_not_gt hc))
   exact (measure_mono hsub).trans ((measure_union_le _ _).trans
-    (add_le_add_left ((hW n).measure_preimage_le (A n)) _))
+    (add_le_add le_rfl ((hW n).measure_preimage_le (A n))))
 
 /-- P73 Thm 1.1(i), [TP4b:1219-1239], gives convergence in probability of PL readouts and Avg scalars. -/
 theorem nexort_in_probability (hf : PseudoLipschitz f L p)
@@ -83,21 +84,6 @@ theorem nexort_complete (hf : PseudoLipschitz f L p)
     (hθ : ∀ i, CvI SummableRate μ (fun n ω => θ n ω i) (c₀ i)) :
     CvI SummableRate μ (fun n ω => P.avg f (θ n ω) n (W n ω)) (P.ketAvg f c₀) :=
   avg_cvI P hf rateIdeal_summableRate hW hθ
-
-/-- P73 Thm 1.1(iii) and Prop 2.2, [TP4b:1219-1239], preserve the full one-width laws under recoupling. -/
-theorem nexort_ae_every_coupling (K : ℕ)
-    (hW : ∀ n, MeasurePreserving (W n) (μ n) (matsLaw M n))
-    (hθ : ∀ i, CvI SummableRate μ (fun n ω => θ n ω i) (c₀ i))
-    {S : Type*} [MeasurableSpace S] (ν : Measure S) (U : ∀ n, S → Ω n)
-    (hU : ∀ n, MeasurePreserving (U n) ν (μ n)) :
-    ∀ᵐ ω ∂ν, ∀ (f : (Fin (K + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p →
-      Tendsto (fun n => P.avg f (θ n (U n ω)) n (W n (U n ω))) atTop (𝓝 (P.ketAvg f c₀)) := by
-  unfold ScalarProgram.avg ScalarProgram.ketAvg
-  apply ae_all_pl_tests (fun n ω => P.rows K (θ n (U n ω)) n (W n (U n ω)))
-    (Outer.frRows_good (mat := P.mat) (tr := P.tr) (σ := P.scale) (K := K) (kernPL_at P c₀) le_rfl).1
-  intro f L p hf
-  exact ProgramsAS.ae_tendsto_of_summable (nexort_complete P hf hW hθ) ν U
-    (fun n => (hU n).measurable) (fun n => (hU n).map_eq)
 
 end WidthLaws
 
@@ -128,8 +114,8 @@ theorem avg_ae_of_ae_scalars (hf : PseudoLipschitz f L p)
   filter_upwards [hω k] with n hn
   simpa only [Real.dist_eq] using hn.trans hk
 
-/-- P73 Thm 1.1(ii), E1, [TP4b:1219-1239], proves Setup 2.6.3 on the space of a.s. input convergence. -/
-theorem nexort_ae (K : ℕ) (hW : ∀ n, MeasurePreserving (W n) ν (matsLaw M n))
+/-- Simultaneous PL tests for the matrix encoding on the space of a.s. scalar convergence. -/
+theorem encoded_ae (K : ℕ) (hW : ∀ n, MeasurePreserving (W n) ν (matsLaw M n))
     (hθ : ∀ᵐ ω ∂ν, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) :
     ∀ᵐ ω ∂ν, ∀ (f : (Fin (K + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p →
       Tendsto (fun n => P.avg f (θ n ω) n (W n ω)) atTop (𝓝 (P.ketAvg f c₀)) := by
@@ -139,5 +125,50 @@ theorem nexort_ae (K : ℕ) (hW : ∀ n, MeasurePreserving (W n) ν (matsLaw M n
   exact fun _ _ _ hf => avg_ae_of_ae_scalars P hf hW hθ
 
 end GivenSpace
+
+/-- P73 Thm 1.1(ii) on the original Setup 2.6.3 space, including empty primitive families. -/
+theorem nexort_ae {M V d : ℕ} (P : PrimitiveProgram M V d) (K : ℕ)
+    {S : Type*} [MeasurableSpace S] {ν : Measure S}
+    {X : ∀ n, S → PrimitiveDraw M V n} (hX : ∀ n, MeasurePreserving (X n) ν (primitiveLaw M V n))
+    {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ}
+    (hθ : ∀ᵐ ω ∂ν, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) :
+    ∀ᵐ ω ∂ν, ∀ (f : (Fin (K + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p →
+      Tendsto (fun n => P.avg f (θ n ω) (X n ω)) atTop (𝓝 (P.encoded.ketAvg f c₀)) := by
+  haveI : IsProbabilityMeasure ν := by
+    apply (Measure.isProbabilityMeasure_map_iff (hX 0).measurable.aemeasurable).1
+    rw [(hX 0).map_eq]
+    infer_instance
+  choose lift hlaw hmatch using gaussian_completion M V
+  let ρ := Measure.infinitePi fun n => matsLaw (V + 1) n
+  let W := fun n (z : S × (∀ m, Idx (V + 1) m → ℝ)) => lift n (X n z.1, z.2 n)
+  have hW (n : ℕ) : MeasurePreserving (W n) (ν.prod ρ) (matsLaw ((M + 1) + V) n) :=
+    (hlaw n).comp ((hX n).prod (measurePreserving_eval_infinitePi (fun m => matsLaw (V + 1) m) n))
+  have hfst : MeasurePreserving (Prod.fst : S × (∀ m, Idx (V + 1) m → ℝ) → S) (ν.prod ρ) ν :=
+    measurePreserving_fst
+  have hae := encoded_ae P.encoded K hW (θ := fun n z => θ n z.1) (hfst.quasiMeasurePreserving.ae hθ)
+  filter_upwards [Measure.ae_ae_of_ae_prod hae] with ω hω
+  obtain ⟨z, hz⟩ := hω.exists
+  intro f L p hf
+  refine Tendsto.congr ?_ (hz f L p hf)
+  intro n
+  exact congrArg (fun R : Fin n → Fin (K + K) → ℝ => (∑ i, f (R i)) / n)
+    (rows_of_completion P (hmatch n (X n ω) (z n)) K (θ n ω))
+
+/-- P73 Thm 1.1(iii) transports complete inputs along any recoupling of their full one-width draws. -/
+theorem nexort_ae_every_coupling {M V d : ℕ} (P : PrimitiveProgram M V d) (K : ℕ)
+    {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+    {X : ∀ n, Ω n → PrimitiveDraw M V n} (hX : ∀ n, MeasurePreserving (X n) (μ n) (primitiveLaw M V n))
+    {θ : ∀ n, Ω n → Fin d → ℝ} {c₀ : Fin d → ℝ}
+    (hθ : ∀ a, CvI SummableRate μ (fun n ω => θ n ω a) (c₀ a))
+    {S : Type*} [MeasurableSpace S] (ν : Measure S) (U : ∀ n, S → Ω n)
+    (hU : ∀ n, MeasurePreserving (U n) ν (μ n)) :
+    ∀ᵐ ω ∂ν, ∀ (f : (Fin (K + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p →
+      Tendsto (fun n => P.avg f (θ n (U n ω)) (X n (U n ω))) atTop (𝓝 (P.encoded.ketAvg f c₀)) := by
+  have ha (a : Fin d) := ProgramsAS.ae_tendsto_of_summable (hθ a) ν U
+    (fun n => (hU n).measurable) (fun n => (hU n).map_eq)
+  apply nexort_ae P K (X := fun n ω => X n (U n ω)) (fun n => (hX n).comp (hU n))
+    (θ := fun n ω => θ n (U n ω))
+  filter_upwards [ae_all_iff.2 ha] with ω hω
+  exact tendsto_pi_nhds.2 hω
 
 end TensorEngine.Programs.OuterAS

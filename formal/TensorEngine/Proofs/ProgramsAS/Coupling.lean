@@ -94,28 +94,28 @@ theorem iIndepSet_coord {A : ∀ n, Set (Ω n)} (hA : ∀ n, MeasurableSet (A n)
   rw [← Measure.infinitePi_map_eval μ i, Measure.map_apply (measurable_pi_apply i) (hA i)]
   rfl
 
+/-- Nonsummable coordinate events occur infinitely often on the independent product. -/
+theorem ae_frequently_product {A : ∀ n, Set (Ω n)} (hA : ∀ n, MeasurableSet (A n))
+    (hs : ∑' n, μ n (A n) = ∞) :
+    ∀ᵐ ω ∂(Measure.infinitePi μ), ∃ᶠ n in atTop, ω n ∈ A n := by
+  let B := fun n => {ω : ∀ n, Ω n | ω n ∈ A n}
+  have hm (n : ℕ) : MeasurableSet (B n) := (measurable_pi_apply n) (hA n)
+  have hsum : ∑' n, Measure.infinitePi μ (B n) = ∞ := by
+    rw [← hs]
+    exact tsum_congr fun n => (measurePreserving_eval_infinitePi μ n).measure_preimage (hA n).nullMeasurableSet
+  have h := measure_limsup_eq_one hm (iIndepSet_coord hA) hsum
+  have hmem : ∀ᵐ ω ∂(Measure.infinitePi μ), ω ∈ limsup B atTop :=
+    (mem_ae_iff_prob_eq_one (measurableSet_limsup hm)).2 h
+  exact hmem.mono fun _ hw => mem_limsup_iff_frequently_mem.1 hw
+
 /-- Second Borel–Cantelli under the independent product coupling: a.s. eventual avoidance of the
 bad sets is equivalent to complete convergence. -/
 theorem summable_iff_ae_product {A : ∀ n, Set (Ω n)} (hA : ∀ n, MeasurableSet (A n)) :
     (∀ᵐ ω ∂(Measure.infinitePi μ), ∀ᶠ n in atTop, ω n ∉ A n) ↔ ∑' n, μ n (A n) ≠ ∞ := by
   refine ⟨fun h => ?_, fun h => ?_⟩
   · by_contra hs
-    have hm : ∀ n, MeasurableSet {ω : ∀ n, Ω n | ω n ∈ A n} := fun n =>
-      (measurable_pi_apply n) (hA n)
-    have hsum : ∑' n, Measure.infinitePi μ {ω : ∀ n, Ω n | ω n ∈ A n} = ∞ := by
-      rw [← hs]
-      refine tsum_congr fun n => ?_
-      rw [← Measure.infinitePi_map_eval μ n,
-        Measure.map_apply (measurable_pi_apply n) (hA n)]
-      rfl
-    have h1 := measure_limsup_eq_one hm (iIndepSet_coord hA) hsum
-    have h0 : Measure.infinitePi μ (limsup (fun n => {ω : ∀ n, Ω n | ω n ∈ A n}) atTop) = 0 := by
-      rw [ae_iff] at h
-      convert h using 2
-      ext ω
-      simp [mem_limsup_iff_frequently_mem, Filter.Frequently]
-    rw [h0] at h1
-    exact zero_ne_one h1
+    obtain ⟨ω, hav, hfreq⟩ := (h.and (ae_frequently_product hA hs)).exists
+    exact hfreq hav
   · exact ae_eventually_of_summable h _ (fun n (ω : ∀ n, Ω n) => ω n) (fun n => measurable_pi_apply n)
       (fun n => Measure.infinitePi_map_eval μ n)
 
