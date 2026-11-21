@@ -79,7 +79,9 @@ private theorem twoLayer_energy (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c) :
   have hrow (h : EuclideanSpace ℝ (Fin 2)) : S.realRow ρ 2 false h 1 = h 1 := by
     change S.row (S.stage ρ 2).coef (padHats h) 2 (Fin.last 1) = _
     calc
-      _ = padHats h 1 := by rw [Spec.row, Fin.snoc_last, Fin.sum_univ_one, hcoef, zero_mul, add_zero]
+      _ = padHats h 1 := by
+        -- The sole correction uses the natural index of zero in Fin 1.
+        rw [Spec.row, Fin.snoc_last, Fin.sum_univ_one, Fin.val_zero 1, hcoef, zero_mul, add_zero]
       _ = h 1 := rfl
   have hm₁ := measurePreserving_eval_multivariateGaussian (μ := 0) (i := (1 : Fin 2))
     (S.stage_posSemidef ρ twoLayer_pl hρ le_rfl)
@@ -112,37 +114,50 @@ theorem slowMin_two_realLimit (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c) :
 private abbrev Draw (n : Bool → ℕ) := slowMinInputs.Rows n × (WIdx slowMinTwoSpec n → ℝ)
 
 private def hidden (n : Bool → ℕ) (q : Draw n) : Fin (n true) → ℝ :=
-  Ops.linear (1 / Real.sqrt (n false)) (matrix slowMinTwoSpec q.2 0) (fun _ => 1)
+  Ops.linear (m := n true) (n := n false) (1 / Real.sqrt (n false))
+    (matrix slowMinTwoSpec q.2 (slowMinTwoSpec.mat 0)) (fun _ => 1)
 
 private theorem hidden_law (n : Bool → ℕ) (hn : 0 < n false) :
     MeasurePreserving (hidden n) (slowMinInputs.inputLaw slowMinTwoSpec n) (stdPi (n true)) := by
-  let entry (ij : Fin (n true) × Fin (n false)) : WIdx slowMinTwoSpec n := ⟨0, ij⟩
+  -- Select exactly the first instruction's matrix entries from the joint weight law.
+  let entry (ij : Fin (n true) × Fin (n false)) : WIdx slowMinTwoSpec n :=
+    ⟨slowMinTwoSpec.mat 0, ij⟩
   have hread : MeasurePreserving (fun (W : WIdx slowMinTwoSpec n → ℝ) ij => W (entry ij))
       (law slowMinTwoSpec n) (stdG (Fin (n true) × Fin (n false))) :=
     ⟨measurable_pi_iff.2 fun ij => measurable_pi_apply (entry ij),
       stdG_map_comp (g := entry) (fun _ _ h => eq_of_heq (Sigma.mk.inj h).2)⟩
-  exact (GaussianInputs.onesBlock_law _ _ hn).comp (hread.comp (slowMinInputs.weights_preserving slowMinTwoSpec n))
+  -- On each draw the selected entries form the rectangular matrix in the hidden layer.
+  change MeasurePreserving (fun q : Draw n => Ops.linear (1 / Real.sqrt (n false))
+    (fun i j => q.2 (entry (i, j))) (fun _ => 1)) _ _
+  exact (GaussianInputs.onesBlock_law (n true) (n false) hn).comp
+    (hread.comp (slowMinInputs.weights_preserving slowMinTwoSpec n))
 
 private theorem energy_zero_of_nonpos (n : Bool → ℕ) (q : Draw n) (hh : ∀ j, hidden n q j ≤ 0) :
     slowMinInputs.inputAverage slowMinTwoSpec slowMinTwoGate n (T := 2) false (fun u => u 2 ^ 2) q = 0 := by
   let G := slowMinInputs.executeWithInputs slowMinTwoSpec slowMinTwoGate n q.1 q.2
   have hfirst (j : Fin (n true)) : G 1 0 j = hidden n q j := by
-    change eg (Ops.linear (1 / Real.sqrt (n false)) (matrix slowMinTwoSpec q.2 0)
-      (fun _ => (1 : ℝ) * 1)) j = _
-    simp only [one_mul, eg_of_lt, hidden]
+    -- At an in-range row the zero extension reads the first matrix on ones.
+    change eg (Ops.linear (m := n true) (n := n false) (1 / Real.sqrt (n false))
+      (matrix slowMinTwoSpec q.2 (slowMinTwoSpec.mat 0)) (fun _ => (1 : ℝ) * 1)) j = _
+    simpa only [hidden, one_mul] using (eg_of_lt (hidden n q) j)
   have hgate (j : Fin (n true)) : slowMinTwoGate 1
       (Fin.append (q.1 true j) (history slowMinTwoSpec true (G 1) j)) = 0 := by
+    -- The first history slot after the input prefix holds the hidden preactivation.
     change max ((Fin.append (q.1 true j) (history slowMinTwoSpec true (G 1) j))
-      (Fin.natAdd 1 (0 : Fin 1))) 0 = 0
+      (Fin.natAdd slowMinInputs.d (0 : Fin 1))) 0 = 0
     rw [Fin.append_right]
     change max (G 1 0 j) 0 = 0
     exact max_eq_right ((hfirst j).trans_le (hh j))
   have hout (i : Fin (n false)) : G 2 1 i = 0 := by
-    change eg (Ops.linear (1 / Real.sqrt (n true)) (matrix slowMinTwoSpec q.2 1) (fun j =>
+    let W : Fin (n false) → Fin (n true) → ℝ := matrix slowMinTwoSpec q.2 (slowMinTwoSpec.mat 1)
+    -- Every input to the second matrix vanishes on the nonpositive hidden orthant.
+    change eg (Ops.linear (1 / Real.sqrt (n true)) W (fun j =>
       1 * slowMinTwoGate 1 (Fin.append (q.1 true j) (history slowMinTwoSpec true (G 1) j)))) i = 0
-    simp only [hgate, eg_of_lt, Ops.linear_apply, mul_zero, Finset.sum_const_zero, zero_mul]
+    rw [eg_of_lt, Ops.linear_apply]
+    simp only [hgate, mul_zero, Finset.sum_const_zero, zero_mul]
+  -- The test squares the second history slot at each output row.
   change (∑ i : Fin (n false), ((Fin.append (q.1 false i) (history slowMinTwoSpec false (G 2) i))
-    (Fin.natAdd 1 (1 : Fin 2))) ^ 2) / n false = 0
+    (Fin.natAdd slowMinInputs.d (1 : Fin 2))) ^ 2) / n false = 0
   simp only [Fin.append_right]
   change (∑ i : Fin (n false), G 2 1 i ^ 2) / n false = 0
   simp only [hout, zero_pow (by norm_num : 2 ≠ 0), Finset.sum_const_zero, zero_div]
