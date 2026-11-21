@@ -96,8 +96,8 @@ def route_weights_split_scaling : Prop :=
       = (N ^ ((1 : ℝ) * τ + (1 : ℝ) * t + ((-1 : ℝ) / 2) * σ)) ^ 2 + (N ^ ((1 : ℝ) * τ + ((1 : ℝ) / 2) * t)) ^ 2
 
 /-- A vector a in R^n whose entries vanish outside a set T of k coordinates: its mean square is (1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean square over T, exactly. Deterministic. Exponent reading with an RMS over T of N^x, k = N^active, n = N^total: x + active / 2 - total / 2.
-    Used by: the route primitive's backward to the scores (nonzero for the k selected of the N members) and the grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on the others).
-    Read by (generated): primitives.route.Route.rule_set.backward. -/
+    Used by: the route primitive's backward to the scores (nonzero for the k selected of the N members) and the grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on the others), and the inverse reading on a linear step's selected rows.
+    Read by (generated): primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.route.Route.rule_set.backward. -/
 def sparse_rms_identity : Prop :=
   ∀ (n : ℕ) (T : Finset (Fin n)) (a : Fin n → ℝ), (∀ i, i ∉ T → a i = 0) →
     (∑ i, a i ^ 2) / n = ((T.card : ℝ) / n) * ((∑ i ∈ T, a i ^ 2) / T.card)
@@ -136,7 +136,7 @@ def sparse_aligned_sum_scaling : Prop :=
     N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ (((1 : ℝ) / 2) * κ + ((1 : ℝ) / 2) * ν + (1 : ℝ) * ξ)) ^ 2
 
 /-- A member's parameter gradient sums over the positions that select it. Given one selected position, each of the n other positions selects it independently with probability q = k / N (balanced exposure with selections independent across positions, a stated assumption): the count is M = 1 + sum_i B_i with B_i in {0, 1}, E B_i = q, pairwise independent. Exactly E M = 1 + n q and Var M = n q (1 - q) <= E M, so M concentrates at its mean as the mean grows; deterministically max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes differ by bounded factors (each scaled by its position's routing weight; stated as routed sign coherence by the gains that read P_eff where M grows; the position-wise Jacobians between the route and the parameter are those of the dense sign rule), so the sign update's coherence c^2 / (c^2 + v) is Theta(1 / M): P_eff = Theta(M) (Gaussian positions; this step is stated, not proved; Lean proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + top - members).
-    Used by: the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose output gradient a route supports on its selected positions (`route.refresh_routed_support`); a top-k key mask's queries per selected key (`Graph.keymask`).
+    Used by: the linear and grouped primitives' sign-update and selected-row aligned gains for a parameter whose output gradient a route supports on its selected positions (`route.refresh_routed_support`), and a top-k key mask's queries per selected key (`Graph.keymask`).
     Read by (generated): primitives.keymask.Keymask.keymask, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward. -/
 def routed_effective_positions_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
@@ -151,6 +151,17 @@ def routed_effective_positions_identity : Prop :=
 def routed_effective_positions_scaling : Prop :=
   ∀ (N π κ ν : ℝ), 0 < N →
     max 1 (N ^ π * (N ^ κ / N ^ ν)) = max (N ^ (0 : ℝ)) (N ^ ((1 : ℝ) * π + (1 : ℝ) * κ + (-1 : ℝ) * ν))
+
+/-- A row contribution equal to s at M of P positions and zero at the others has mean (M / P) s, exactly. Exponent reading for the ratio: hits - positions.
+    Used by: the linear primitive's coherent gradient-linear gain on selected rows.
+    Read by (generated): primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta. -/
+def routed_position_mean_identity : Prop :=
+  ∀ (P : ℕ) (T : Finset (Fin P)) (s : ℝ),
+    (∑ i : Fin P, if i ∈ T then s else 0) / P = ((T.card : ℝ) / P) * s
+
+/-- Exponent reading of `routed_position_mean_identity` (coefficients generated from the engine). -/
+def routed_position_mean_scaling : Prop :=
+  ∀ (N m p : ℝ), 0 < N → N ^ m / N ^ p = N ^ ((1 : ℝ) * m + (-1 : ℝ) * p)
 
 /-- softplus as executed (`Ops.softplus`, torch's threshold 20: z above 20, else log(1 + e^z)) and sqrt_softplus z = sqrt(softplus z) (`Ops.sqrtSoftplus`). Per entry: softplus z > 0, log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|) and softplus z <= log 2 + |z|. Hence for every vector x: ms(softplus x) <= 2 (log 2)^2 + 2 ms(x) and ms(sqrt_softplus x) <= log 2 + (1 + ms(x)) / 2 (|z| <= (1 + z^2) / 2), so an input with O(1) mean square (Gaussian entries included) has an O(1) output; for n > 0 entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). From the mean square alone (what the rule reads: ms(x) <= M), at most n M / (2M + 1) < n / 2 entries have x_i^2 > 2M + 1 (Markov), so with s = sqrt(2M + 1): ms(softplus x) >= log(1 + e^-s)^2 / 2 and ms(sqrt_softplus x) >= log(1 + e^-s) / 2. For an O(1) input (the rule requires it: softplus grows like a large input) the output's scale is O(1) (exponent 0); like the sigmoid's it does not shrink with a small input: softplus 0 = log 2. Deterministic.
     Used by: rules.forward (act: softplus, sqrt_softplus).

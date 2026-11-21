@@ -24,6 +24,8 @@ namespace TensorEngine
 #print axioms sparse_aligned_sum_scaling_holds
 #print axioms routed_effective_positions_identity_holds
 #print axioms routed_effective_positions_scaling_holds
+#print axioms routed_position_mean_identity_holds
+#print axioms routed_position_mean_scaling_holds
 #print axioms act_softplus_forward_identity_holds
 #print axioms act_softplus_forward_scaling_holds
 #print axioms act_softplus_lipschitz_identity_holds
