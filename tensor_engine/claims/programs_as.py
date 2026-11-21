@@ -418,9 +418,10 @@ NETSOR_MOMENT_MASTER_COMPLETE = Claim(
                "n^δ-neighbourhood of the executed rows (`ExecStable`, with Gaussian distance moments by the Poincaré "
                "inequality in `DistMoment` / `Concentrate`, `ExecL2`), and the in-probability statement upgrades to "
                "bad events O(n⁻²) (`ProgramsAS.master_complete_of_momBdd`), hence a.s. under every coupling "
-               "(`ProgramsAS.master_as_of_momBdd`). Not covered: random initial scalars θ → θ̊ a.s. (complete "
-               "convergence can fail there, P70 §4; a.s. on the given space is open), A3(1) parameter-only "
-               "moments, non-pseudo-Lipschitz classes. Gaussian weights, square n x n matrices; the constant C is "
+               "(`ProgramsAS.master_as_of_momBdd`). This claim assumes no random initial scalars and jointly PL "
+               "kernels. `nexort_ae` gives the a.s. result with random initial scalars on the given space in "
+               "NE⊗OR⊤, and `nexort_as_init_not_complete` formalises the obstruction to complete convergence "
+               "(P70 §4). General continuous parameter-only moments (A3(1)) remain open. The constant C is "
                "non-effective (it depends on the threshold N_ε of the in-probability statement): the rate serves "
                "summability, not a quantitative bound."),
     terms=(),

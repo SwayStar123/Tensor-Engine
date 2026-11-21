@@ -998,8 +998,7 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
 | TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable` (`MsStab` / `AvgStab`), `netsor_moment_master_stable_as` (`StableLipAt`, a.s.): no rank hyp., degree 1; `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | no external Θ (G1); PC class refuted (G5b); degree > 1 without rank hypothesis closed for JointPL φ, ψ by `netsor_moment_master_joint_pl` / `_complete` | 9a#3 "Fix a NETSOR⊤ program"; 9a#16: [A:144-159] is false under `assm:asRankStab` (P70 §1) | FALSE as printed; Lean's PL / stable forms PARTIAL: G1 |
 | TP3 NoRS = TP4 7.4 = TP2b | `netsor_moment_master_joint_pl` (in prob., every degree), `netsor_moment_master_complete` (O(n⁻²), a.s. under every coupling) | for JointPL φ, ψ with no rank hypothesis: every PL test of the G-vars, every jointly PL test of (moments, G-vars) (TP4's H-var tests) and every scalar, O(n⁻²) bad events, a.s. under every coupling (paper: a.s. on the product space); Gaussian initial vectors with moments: `netsor_initial_vectors`; initial scalars: deterministic on the `StableLipAt` route (`netsor_initial_scalars`), random (tight; → θ̊ in prob., Setup 7.2(3)'s θ →a.s. θ̊ included) in prob. at every degree (`netsor_moment_random_scalars`); weaker: with random scalars the a.s. conclusion on the given space (P68 R2), initial vectors together with random scalars, and A3(1) parameter-only moments open (G1); Def 7.3 / Rem F.2 by `netsor_zdot_identification` | TP3's proof has a gap (tp3 9a#12, #13, #15; findings 2026-10-31). The theorem is true for JointPL φ, ψ: every degree in prob. (P67, P71 Prop 9, P73 §3), a.s. under every coupling with deterministic initial scalars (P68, P67 §10); with Setup 7.2(3)'s θ →a.s. θ̊, a.s. only on the given space (P70 §4, P73 E1) | PARTIAL: G1 (COVERED, stronger (rate, every coupling), without initial scalars; Gaussian initial vectors by `netsor_initial_vectors`; random initial scalars in prob. by `netsor_moment_random_scalars`) |
 | TP3 VarDim NETSOR⊤ / ⁺ | `netsor_master_vardim_real_pl`, `cdc_plus_master_real_ratios`, `executed_frozen_gap`, `cdc_plus_master_commensurate` (`RankStableG`), `cdc_zdot_identification` (moment-free) | in prob. and Lʳ at real ratios; ⁺ at real ratios: jointly PL feedback, every degree, prob. and Lʳ, no rank hyp. (P71); ε-free norms (P71 Thm 2, fixed ratio, G9); PC form (G5b); a.s. (G9); Yang's Z with moments at real ratios (G3); `assm:asRankStab` ⇒ `RankStableG` of `cdc_plus_master_commensurate` not bridged (G4) | 9a#3; 9a#12b variance /n vs /m | PARTIAL: G3, G4, G9 |
-| TP4b NE⊗OR⊤ | no language with OuterNonlin; instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, …; `Outer.outer_lln` (order 2, in prob., Q Lipschitz in u and of quadratic growth in w) | no general theorem; order ≥ 3; a.s.; L^p non-Gaussian; Õ(n^-1/2) (G10); instances need no rank hyp. | 9a#7 undefined l in the domain | OPEN (instances PARTIAL): G10 |
-| TP4b NE⊗OR⊤ | `nexort_language` (`Programs.Outer`: registers of every order as a GenX input map; exact resampling; NETSOR⊤⁺ embedded), `nexort_master` (in prob., every degree, every order and PL kernel, any orientations and reuse, no rank or moment hyp.; `MomBdd` by P71's clipping, `Programs.ClipMom`), `nexort_witness` (order 1 and 2, Wᵀ, positive frozen registers); instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, … | Gaussian random initial scalars and a.s. / complete PL readouts have an unproved skeleton (`OuterAS`); P73 Thm 1.1 empirical Wasserstein convergence for every finite q ≥ 1 remains open in all three modes; L^p non-Gaussian; Õ(n^-1/2) (G10) | 9a#7 undefined l in the domain | PARTIAL: G10 |
+| TP4b NE⊗OR⊤ | `nexort_language`, `nexort_master`, `nexort_witness`. With random initial scalars, `nexort_in_probability`, `nexort_ae` (given space), `nexort_complete`, `nexort_ae_every_coupling` (complete inputs) | Gaussian, jointly PL kernels of every order and degree, arbitrary reuse and transposes, no rank hypothesis. Avg scalars and all PL readouts converge to frozen ket expectations. The a.s. theorems take primitive Gaussian initial vectors and matrices and give simultaneous PL tests for each fixed prefix. P73 Thm 1.1 empirical W_q for finite q ≥ 1 remains open in all three modes, as do the non-Gaussian case and Õ(n^-1/2) rate | 9a#7 undefined l in the domain | PARTIAL: G10 |
 
 ### Gaps, in dependency order
 
@@ -1011,7 +1010,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   rank-free JointPL random scalars, tight ⇒ `MomBdd`, → θ̊ in prob. ⇒ every degree and every moment in prob.
   (`netsor_moment_random_scalars`, P67 Thm 2; witness θ_n = 1 + W_e₀ / log(n + 2)). Open: initial vectors together
   with random scalars; external Θ; continuous parameter-only moments (A3(1), P67 R2a); with θ →a.s. θ̊ (TP4 Setup
-  7.2(3)) the a.s. conclusion on the given space (P68 R2), never under every coupling (P70 §4).
+  7.2(3)) the a.s. conclusion in the GenX formulation (P68 R2). The jointly PL given-space conclusion in
+  NE⊗OR⊤ is `nexort_ae` (G10), and arbitrary recoupling can fail (P70 §4).
 - **G2 (L)** Done for NETSOR⊤: `netsor_bplike_master_as`: BP-like ⇒ every c* = 0 (joint sign flip of the readouts and
   transposed uses, `thetaStarG_cfree`) ⇒ the limit is N(0, Σ) of `eqn:extendedMuSigma`, zero pivots included;
   `netsor_bplike_inputs`: TP2's statement with input G-vars N(μ, Σ) and BP-like in the user's φ (`netsor_initial_vectors`
@@ -1064,7 +1064,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   jointly PL (moments, row) test and every moment, no rank hypothesis. Route: P68: deterministic execution stability
   (`execErr_le`, P68 (9) with repair R1), Gaussian distance moments E d_A^(2k) ≤ (k + √2)^(2k) for γ(A) ≥ ½ (from the
   repo's Poincaré; P68's constant 4^k (k!)² not needed), a typical set from `MomBdd` and the in-probability limits
-  (`cvI_invSq_of_typical`). With random scalars θ →a.s. θ̊ the target is a.s. on the given space (P68 R2, open; P73 E1).
+  (`cvI_invSq_of_typical`). With random scalars θ →a.s. θ̊, see `nexort_ae` (G10) for the NE⊗OR⊤ given-space
+  theorem (P68 R2, P73 E1).
 - **G9 (math closed (refereed); Lean: G9a done but ε-free norms, G9b open)** VarDim. G9a (P71) in Lean:
   `cdc_plus_master_real_ratios` (`netsor_plus_master_vardim_real_feedback_pl`): jointly PL feedback of any degree, PL
   tests of any degree, prob. and every Lʳ at every real ratio vector, no rank hypothesis; from Prop 9
@@ -1078,17 +1079,16 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   `vardim_forward_rate` (needs rectangular exact resampling, Lemmas 5–7, uniform over profiles; the rate machinery is
   square, one width), hence `vardim_as_of_summable`; CE 18 / CE 21.
   Math still open: rank-free a.s. feedback at real ratios.
-- **G10 (math closed (refereed), Gaussian; Lean partial)** NE⊗OR⊤. P73: OuterNonlin of every order and PL degree, any
-  reuse and transposes, no rank hypothesis; in prob., a.s. on the given space under Setup 2.6.3, complete iff the
-  initial scalars converge completely ("complete under a.s. initial scalars" refuted). P74: Õ(n^-1/2) scalars and
-  dequivalence to iid ket rows when the initial scalars are Õ(n^-1/2) completely; the coupling-free rate from a.s.-only
-  initial scalars is refuted. Lean (`nexort_*`): the language, the frozen limit, the outer LLN of every order (uniform
-  conditional LLN by peeling summed rows, not P73's Wasserstein route), `MomBdd` for any orientations (P71 Prop 9's
-  clipping for an abstract input map, `Programs.ClipMom`; not P73 §3's Schatten route) and the master theorem in prob.
-  (`GenX.Good` of the ket rows). `Outer.outer_lln` (degree-1 rows, any base law, `Regular` kernels whose
-  pseudo-Lipschitz constant in w may grow with u) is not an instance of `ms_vstat` (every-degree rows, jointly
-  pseudo-Lipschitz kernels). Open: random initial scalars (§4), a.s. / complete, P74. The non-Gaussian L^p form joins
-  "L4 — universality".
+- **G10 (Gaussian PL readouts done, partial)** NE⊗OR⊤. P73's matrix-encoded readouts are proved by
+  `nexort_in_probability` and `nexort_complete`. `nexort_tight_moments` handles tight random inputs and
+  `nexort_deterministic` gives O(n⁻²) fixed-tolerance deviations for deterministic convergent inputs at any speed.
+  The proof combines P71's clipping and P68's concentration uniformly near the limiting scalars.
+  `nexort_ae` proves the Gaussian a.s. conclusion of TP4b Thm 2.6.10 on the given space, and
+  `nexort_ae_every_coupling` assumes complete initial scalars. A scalar-copy program refutes complete convergence
+  and a.s. convergence under arbitrary recoupling from a.s. inputs alone (`nexort_as_init_not_complete`,
+  `nexort_copy_product_diverges`, P70 §4 and P73). P73's empirical W_q, P74's Õ(n^-1/2) scalar rate and
+  dequivalence to iid ket rows under complete input rates, and the non-Gaussian case ("L4 — universality")
+  remain open in Lean.
 
 ### Applications (not in the contract)
 TP4 Thm 6.1 / 6.4 (μP SGD, one and two hidden layers): PARTIAL (`training_multistep_mup_limit`,
