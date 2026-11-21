@@ -1,4 +1,6 @@
 import TensorEngine.Proofs.Programs.OuterRate.Sampling
+import TensorEngine.Proofs.Programs.Univ.Markov
+import TensorEngine.Proofs.ProgramsAS.StableLip
 
 open MeasureTheory
 
@@ -9,13 +11,108 @@ namespace TensorEngine.Programs.OuterRate
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
     [∀ n, IsProbabilityMeasure (μ n)] {d j k r : ℕ}
 
+private lemma reference_coordinate_envelope {E : ∀ n, Ω n → Rows n j} (hm : ∀ n, Measurable (E n))
+    (hlaw : ∀ n, (μ n).map (E n) = Limits.weightLaw n j)
+    {Φ : (Fin j → ℝ) → Fin k → ℝ} (hΦ : Outer.CoordPL Φ) :
+    CompleteOrder μ 0 (fun n ω => ‖fun i => Φ (E n ω i)‖) := by
+  classical
+  intro ε hε δ hδ
+  simp only [zero_add, abs_norm]
+  -- A cubic tail per row pays for the union over n rows and leaves a summable square tail.
+  obtain ⟨q, hq⟩ := exists_nat_gt (3 / ε)
+  have hdegree : 3 ≤ ε * (q : ℝ) := ((div_lt_iff₀ hε).mp hq).le.trans_eq (mul_comm _ _)
+  let M := ∫ ξ, (1 + ‖Φ ξ‖) ^ q ∂(stdPi j)
+  refine Rate.rateIdeal_summableRate.mono (fun m => ?_)
+    (Rate.rateIdeal_summableRate.inv_sq (ENNReal.ofReal (M / δ ^ q)) ENNReal.ofReal_ne_top)
+  let n := m + 1
+  have hn : 0 < n := Nat.succ_pos m
+  have hn₁ : (1 : ℝ) ≤ n := by exact_mod_cast Nat.succ_le_of_lt hn
+  have hn₀ : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  let S := {ξ : Fin j → ℝ | δ * (n : ℝ) ^ ε ≤ ‖Φ ξ‖}
+  have hS : MeasurableSet S := measurableSet_le measurable_const hΦ.continuous.norm.measurable
+  have ht : 0 < δ * (n : ℝ) ^ ε := by positivity
+  -- Apply Markov under the one-row Gaussian law before pulling the event back to the coupling.
+  have htail : stdPi j S ≤ ENNReal.ofReal (M / (δ ^ q * (n : ℝ) ^ 3)) := by
+    refine (measure_mono ?_).trans (Univ.meas_ge_le_ofReal_integral (hΦ.integrable_pow q)
+      (fun ξ => by positivity) (t := δ ^ q * (n : ℝ) ^ 3) (by positivity))
+    intro ξ (hξ : δ * (n : ℝ) ^ ε ≤ ‖Φ ξ‖)
+    have hpow : (n : ℝ) ^ 3 ≤ ((n : ℝ) ^ ε) ^ q := by
+      rw [← Real.rpow_mul_natCast hn₀.le, ← Real.rpow_natCast (n : ℝ) 3]
+      exact Real.rpow_le_rpow_of_exponent_le hn₁ hdegree
+    calc δ ^ q * (n : ℝ) ^ 3 ≤ δ ^ q * ((n : ℝ) ^ ε) ^ q :=
+          mul_le_mul_of_nonneg_left hpow (pow_nonneg hδ.le q)
+      _ = (δ * (n : ℝ) ^ ε) ^ q := (mul_pow _ _ _).symm
+      _ ≤ (1 + ‖Φ ξ‖) ^ q := pow_le_pow_left₀ ht.le (by linarith only [hξ]) q
+  have hrow (i : Fin n) : MeasurePreserving (fun ω => E n ω i) (μ n) (stdPi j) :=
+    (measurePreserving_eval (fun _ : Fin n => stdPi j) i).comp
+      (⟨hm n, hlaw n⟩ : MeasurePreserving (E n) (μ n) (Limits.weightLaw n j))
+  calc μ n {ω | δ * (n : ℝ) ^ ε ≤ ‖fun i => Φ (E n ω i)‖}
+      ≤ μ n (⋃ i : Fin n, (fun ω => E n ω i) ⁻¹' S) := by
+        apply measure_mono
+        intro ω (hω : δ * (n : ℝ) ^ ε ≤ ‖fun i => Φ (E n ω i)‖)
+        by_contra hout
+        apply not_lt_of_ge hω
+        refine (pi_norm_lt_iff ht).2 fun i => lt_of_not_ge fun hi => ?_
+        exact hout (Set.mem_iUnion.mpr ⟨i, hi⟩)
+    _ ≤ ∑ i : Fin n, μ n ((fun ω => E n ω i) ⁻¹' S) := measure_iUnion_fintype_le _ _
+    _ ≤ ∑ _i : Fin n, ENNReal.ofReal (M / (δ ^ q * (n : ℝ) ^ 3)) :=
+      Finset.sum_le_sum fun i _ => ((hrow i).measure_preimage hS.nullMeasurableSet).le.trans htail
+    _ = ENNReal.ofReal ((M / δ ^ q) / (n : ℝ) ^ 2) := by
+      rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
+        ← ENNReal.ofReal_natCast, ← ENNReal.ofReal_mul (Nat.cast_nonneg n)]
+      congr 1
+      field_simp [hn₀.ne', hδ.ne'] <;> ring
+    _ = _ := by
+      simpa only [n, Nat.cast_add, Nat.cast_one] using Rate.ofReal_div_sq (M / δ ^ q) hn.ne'
+
+private lemma norm_sub_le_sqrt_mul_traceDistance {n : ℕ} (hn : 0 < n) (A B : Rows n k) :
+    ‖A - B‖ ≤ Real.sqrt n * traceDistance A B := by
+  rw [traceDistance, ← Real.sqrt_mul (Nat.cast_nonneg n)]
+  refine (pi_norm_le_iff_of_nonneg (Real.sqrt_nonneg _)).2 fun i => ?_
+  -- One squared row norm is bounded by the sum, which the trace distance controls.
+  have hsum := (div_le_iff₀ (Nat.cast_pos.mpr hn : (0 : ℝ) < n)).mp
+    (ProgramsAS.avgNormSq_le_sum_ms A B)
+  apply Real.le_sqrt_of_sq_le
+  exact (Finset.single_le_sum (f := fun a => ‖A a - B a‖ ^ 2) (fun _ _ => sq_nonneg _)
+    (Finset.mem_univ i)).trans (hsum.trans_eq (mul_comm _ _))
+
 /-- P74 §8 and referee R2, the root-rate trace error supplies the executed coordinate envelope. -/
 theorem coupled_coordinate_envelope {E : ∀ n, Ω n → Rows n j} (hm : ∀ n, Measurable (E n))
     (hlaw : ∀ n, (μ n).map (E n) = Limits.weightLaw n j)
     {Φ : (Fin j → ℝ) → Fin k → ℝ} (hΦ : Outer.CoordPL Φ) {R : ∀ n, Ω n → Rows n k}
     (hR : TraceRate μ R (fun n ω i => Φ (E n ω i))) :
     CompleteOrder μ 0 (fun n ω => ‖R n ω‖) := by
-  sorry
+  let B : ∀ n, Ω n → Rows n k := fun n ω i => Φ (E n ω i)
+  intro ε hε δ hδ
+  have hhalf : 0 < δ / 2 := by linarith
+  have href := reference_coordinate_envelope hm hlaw hΦ ε hε (δ / 2) hhalf
+  have herr := hR ε hε (δ / 2) hhalf
+  simp only [zero_add, abs_norm] at href ⊢
+  refine Rate.rateIdeal_summableRate.mono (fun m => ?_) (Rate.rateIdeal_summableRate.add href herr)
+  let n := m + 1
+  have hn : 0 < n := Nat.succ_pos m
+  -- Multiplication by the square root of the width cancels the root-rate exponent.
+  have hscale : Real.sqrt n * (δ / 2 * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε)) =
+      δ / 2 * (n : ℝ) ^ ε := by
+    rw [mul_left_comm, Real.sqrt_eq_rpow, ← Real.rpow_add (Nat.cast_pos.mpr hn)]
+    rw [show (1 / 2 : ℝ) + (-(1 / 2) + ε) = ε by ring]
+  -- Outside both half-threshold events, the triangle inequality gives the full bound.
+  refine (measure_mono ?_).trans (measure_union_le _ _)
+  intro ω (hω : δ * (n : ℝ) ^ ε ≤ ‖R n ω‖)
+  by_cases hb : δ / 2 * (n : ℝ) ^ ε ≤ ‖B n ω‖
+  · exact Or.inl hb
+  right
+  change δ / 2 * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |traceDistance (R n ω) (B n ω)|
+  by_contra he
+  have hd := norm_sub_le_sqrt_mul_traceDistance hn (R n ω) (B n ω)
+  have hsmall := mul_le_mul_of_nonneg_left
+    ((le_abs_self _).trans (lt_of_not_ge he).le) (Real.sqrt_nonneg (n : ℝ))
+  rw [hscale] at hsmall
+  apply not_lt_of_ge hω
+  calc ‖R n ω‖ ≤ ‖B n ω‖ + ‖R n ω - B n ω‖ := norm_le_norm_add_norm_sub' _ _
+    _ < δ / 2 * (n : ℝ) ^ ε + δ / 2 * (n : ℝ) ^ ε :=
+      add_lt_add_of_lt_of_le (lt_of_not_ge hb) (hd.trans hsmall)
+    _ = δ * (n : ℝ) ^ ε := by ring
 
 /-- P74 (9), diagonal-inclusive empirical evaluation with two different scalar and row inputs. -/
 theorem empirical_outer_perturbation {q : (Fin d → ℝ) × ((Fin k → ℝ) × Rows r k) → ℝ}
