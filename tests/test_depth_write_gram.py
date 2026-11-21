@@ -5,11 +5,11 @@ the training input, embedding and readout frozen. With `DEPTH_FREE_MAKEUP` the e
 already gives the writes a rho_1 > 0 (the refereed Theorem A, width limit), so Q = D (1 + (L - 1) rho) and the makeup
 grows. Q and D come from the executed residual writes U_l = h_(l+1) - h_l at the training input after T steps.
 
-Statistic: z = the seed means' difference of log makeup at L and at L0 over its Welch standard error; the
-derivation's prediction is z = 0. Its null at the operating point: the same coefficients, seeds, depths and steps with each gradient entry's sign
-drawn at random (a step with no coherent signal); the detector is silent there, on the trained run at T = 0 and at the
-coherent end, and fires at T = 1, 5 and 20. Theorem A covers T = 1 only; T = 5, 20 are measurements of the executed
-Adam at the base eps EPS."""
+Statistic: z = the seed means' difference of log makeup at L and at L0 over its Welch standard error; the derivation's
+prediction is z = 0. Its null at the operating point: the same coefficients, seeds, depths and steps with each gradient
+entry's sign drawn at random (a step with no coherent signal); the detector is silent there, on the trained run at T = 0
+and at the coherent end, and fires at T = 1, 5 and 20. Theorem A covers T = 1 only; T = 5, 20 are measurements of the
+executed Adam at the base eps EPS."""
 import functools
 import math
 from fractions import Fraction
