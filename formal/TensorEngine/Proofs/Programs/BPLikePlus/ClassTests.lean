@@ -32,13 +32,103 @@ theorem JointRowPL.continuous {T : ℕ} {f : (Fin T → ℝ) → (Fin T → ℝ)
 variable {C : Type} [DecidableEq C] {S : Spec C} {D T : ℕ} (E : ClassSeeds S D T) (ρ : C → ℝ)
   {L : ℝ} {p : ℕ}
 
+open Finset in
+private theorem feedbackAverage_pow_le_budget {f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ}
+    {Lf : ℝ} {pf : ℕ} (hf : Limits.PseudoLipschitz (fun v : Fin (T + T) → ℝ =>
+      f (fun b => v (Fin.castAdd T b)) (fun j => v (Fin.natAdd T j))) Lf pf)
+    (a : ℝ) {N : C → ℕ} {c : C} (hn : 0 < N c) (W : WIdx S N → ℝ) {q : ℕ} (hq : 1 ≤ q) :
+    |S.feedbackAverage N W T c f - a| ^ q ≤
+      (|f 0 0 - a| + |Lf|) ^ q * defectBudget S N W T c ((pf + 1) * q) := by
+  obtain ⟨k, rfl⟩ : ∃ k, q = k + 1 := ⟨q - 1, (Nat.sub_add_cancel hq).symm⟩
+  have hn' : (0 : ℝ) < N c := Nat.cast_pos.mpr hn
+  let μ := fun b : Fin T => outMoment S N W b
+  let u := fun i : Fin (N c) => history S c (execute S N W T) i
+  let z := fun i : Fin (N c) => f μ (u i) - a
+  let w := fun i : Fin (N c) => 1 + ((∑ b, |μ b|) + ∑ j, |u i j|)
+  let K := |f 0 0 - a| + |Lf|
+  have hK : 0 ≤ K := add_nonneg (abs_nonneg _) (abs_nonneg _)
+  -- Center the test before applying its PL growth bound to the concatenated row.
+  have hg : Limits.PseudoLipschitz (fun v : Fin (T + T) → ℝ =>
+      f (fun b => v (Fin.castAdd T b)) (fun j => v (Fin.natAdd T j)) - a) Lf pf :=
+    fun x y => by simpa using hf x y
+  have hrow (i : Fin (N c)) : |z i| ≤ K * w i ^ (pf + 1) := by
+    have hgrowth := hg.growth (Fin.append μ (u i))
+    simp only [Fin.append_left, Fin.append_right] at hgrowth
+    have hnorm := (Limits.pi_norm_le_sum_abs (Fin.append μ (u i))).trans_eq (sum_abs_append μ (u i))
+    exact hgrowth.trans (mul_le_mul_of_nonneg_left
+      (pow_le_pow_left₀ (by positivity) (add_le_add_left hnorm 1) _) hK)
+  -- Positive class width lets us distribute the centering constant over the average.
+  have havg : S.feedbackAverage N W T c f - a = (∑ i, z i) / N c := by
+    change (∑ i, f μ (u i)) / N c - a = (∑ i, (f μ (u i) - a)) / N c
+    rw [sum_sub_distrib, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, sub_div,
+      mul_div_cancel_left₀ _ hn'.ne']
+  have hJ := pow_sum_div_card_le_sum_pow (s := univ) (f := fun i => |z i|) (fun i _ => abs_nonneg _) k
+  rw [card_univ, Fintype.card_fin] at hJ
+  -- Jensen bounds the error power by the average row power, which the joint moment budget controls.
+  calc
+    |S.feedbackAverage N W T c f - a| ^ (k + 1) ≤ ((∑ i, |z i|) / N c) ^ (k + 1) := by
+      rw [havg, abs_div, abs_of_pos hn']
+      exact pow_le_pow_left₀ (by positivity) (div_le_div_of_nonneg_right (abs_sum_le_sum_abs _ _) hn'.le) _
+    _ = (∑ i, |z i|) ^ (k + 1) / (N c : ℝ) ^ k / N c := by rw [div_pow, div_div, ← pow_succ]
+    _ ≤ (∑ i, |z i| ^ (k + 1)) / N c := div_le_div_of_nonneg_right hJ hn'.le
+    _ ≤ (∑ i, K ^ (k + 1) * w i ^ ((pf + 1) * (k + 1))) / N c := by
+      refine div_le_div_of_nonneg_right (sum_le_sum fun i _ => ?_) hn'.le
+      rw [pow_mul, ← mul_pow]
+      exact pow_le_pow_left₀ (abs_nonneg _) (hrow i) _
+    _ = K ^ (k + 1) * ((∑ i, w i ^ ((pf + 1) * (k + 1))) / N c) := by rw [← mul_sum, mul_div_assoc]
+    _ ≤ _ := mul_le_mul_of_nonneg_left (avg_one_add_pow_le N W hn (Nat.mul_pos (Nat.succ_pos pf)
+      (Nat.succ_pos k))) (pow_nonneg hK _)
+
 /-- Uniform moments on balanced profiles upgrade the joint register-and-row test to every integral Lʳ. -/
 theorem feedback_average_lr [Fintype C] (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
     (n : ℕ → C → ℕ) (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c)))
     (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) (hf : JointRowPL f) {a : ℝ}
     (hc : CvP (fun m => law S (n m)) (fun m W => S.feedbackAverage (n m) W T c f) a) :
     CvPAndLr (fun m => law S (n m)) (fun m W => S.feedbackAverage (n m) W T c f) a := by
-  sorry
+  have hφ := fun k (hk : k < T) => P.continuous_input hk
+  have hψ := fun b (hb : b < T) => P.continuous_moment hb
+  -- Each register and masked row coordinate is continuous in the same weight sample.
+  have hm (N : C → ℕ) : Measurable (fun W => S.feedbackAverage N W T c f) := by
+    have hμ : Continuous (fun W : WIdx S N → ℝ => fun b : Fin T => outMoment S N W b) :=
+      continuous_pi fun b => continuous_outMoment_of N hφ hψ b.isLt
+    have hu (i : Fin (N c)) : Continuous (fun W : WIdx S N → ℝ => history S c (execute S N W T) i) := by
+      refine continuous_pi fun j => ?_
+      unfold history
+      split_ifs
+      · exact continuous_execute_feedback S N hφ hψ T le_rfl j i
+      · exact continuous_const
+    exact ((continuous_finsetSum Finset.univ fun (i : Fin (N c)) _ =>
+      hf.continuous.comp (hμ.prodMk (hu i))).div_const (N c : ℝ)).measurable
+  obtain ⟨Lf, pf, hpl⟩ := hf
+  obtain ⟨R, hR⟩ := eventually_balanced hρ hn
+  obtain ⟨Mv, hv⟩ := uniform_moments_feedback (R := R) S P
+  obtain ⟨Ms, hs⟩ := uniform_scalar_moments_feedback (R := R) S P
+  refine ⟨hc, fun r hr => ?_⟩
+  let e := (pf + 1) * (2 * r)
+  let K := (|f 0 0 - a| + |Lf|) ^ (2 * r)
+  have hK : 0 ≤ K := pow_nonneg (add_nonneg (abs_nonneg _) (abs_nonneg _)) _
+  refine tendsto_integral_pow_of_cvp hc (fun m => hm (n m)) hr (Mb := K * budgetBound Mv Ms T e) ?_
+  filter_upwards [hR] with m ⟨ν, hB⟩
+  -- P71's two moment tables bound the expected joint budget uniformly over balanced widths.
+  have hbudget : ∫⁻ W, ENNReal.ofReal (defectBudget S (n m) W T c e) ∂law S (n m) ≤
+      ENNReal.ofReal (budgetBound Mv Ms T e) := by
+    refine P.lintegral_defectBudget_le (n m) le_rfl ?_ ?_ c e
+    · intro j hj t
+      obtain ⟨hi, hle⟩ := hv (n m) ν hB j hj t
+      rw [← ofReal_integral_eq_lintegral_ofReal hi (ae_of_all _ fun W => empMoment_nonneg (n m) W j t)]
+      exact ENNReal.ofReal_le_ofReal hle
+    · intro b hb t
+      obtain ⟨hi, hle⟩ := hs (n m) ν hB b hb t
+      rw [← ofReal_integral_eq_lintegral_ofReal hi (ae_of_all _ fun W => pow_nonneg (abs_nonneg _) t)]
+      exact ENNReal.ofReal_le_ofReal hle
+  -- The same bound supplies integrability and the uniform centered 2r-th moment.
+  refine integrable_integral_le (((hm (n m)).sub_const a).abs.pow_const (2 * r))
+    (fun W => by positivity) (mul_nonneg hK ?_) ?_
+  · unfold budgetBound
+    positivity
+  · exact (lintegral_mono fun W => ENNReal.ofReal_le_ofReal
+      (feedbackAverage_pow_le_budget (S := S) (f := f) hpl a (hB.pos c) W (q := 2 * r) (by omega))).trans
+        (lintegral_ofReal_mul_le hK hbudget)
 
 /-- Passing to the joint Gaussian sample preserves bad-event probabilities and all error moments. -/
 theorem ClassSeeds.transfer_limit [Fintype C] (hρ : ∀ c, 0 < ρ c)

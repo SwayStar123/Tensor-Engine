@@ -58,7 +58,22 @@ theorem feedback_average_cvp [Fintype C] (P : FeedbackPLProgram S T L p) (hρ : 
       f (fun b => w (Fin.castAdd T b)) (fun t => w (Fin.natAdd T t))) Lf pf) :
     CvP (fun m => law S (n m)) (fun m W => S.feedbackAverage (n m) W T c f)
       (∫ h, f (fun b => S.alpha ρ b) (S.feedbackRow ρ T c h) ∂ν) := by
-  sorry
+  let ψ := f (fun b : Fin T => S.alpha ρ b)
+  obtain ⟨hgap, hmom⟩ := executed_frozen_gap_tendsto P ρ hρ hn
+  -- The absolute difference of the two averages is bounded by the mean absolute row gap.
+  have hrow := rowGap_cvp P ρ hρ hn le_rfl hgap hmom (f := f) hf c (q := 1) le_rfl
+  have hd : CvP (fun m => law S (n m)) (fun m W => S.feedbackAverage (n m) W T c f -
+      empiricalAverage S (n m) (execute F (n m) W T) c ψ) 0 := by
+    apply cvp_zero_of_le_on (G := fun _ => Set.univ) hrow (by simp)
+    refine Eventually.of_forall fun m W _ => ?_
+    simpa only [Spec.feedbackAverage, empiricalAverage, rowGap, pow_one, ψ] using
+      (abs_avg_sub_avg_le
+        (fun i : Fin (n m c) => f (fun b => outMoment S (n m) W b) (history S c (execute S (n m) W T) i))
+        (fun i => ψ (history S c (execute F (n m) W T) i)))
+  -- Freezing the registers leaves a PL row test for the moment-free master theorem.
+  have hψ := pseudoLipschitz_freeze (f := f) hf.abs_const (abs_nonneg _) (fun b => S.alpha ρ b)
+  have hF := (netsor_master_vardim_real_pl F (P.freeze_pl _) c ψ hψ ρ hρ n hn).1
+  exact ((hd.add hF).congr fun m W => sub_add_cancel _ _).congr_lim (zero_add _)
 
 /-- P71 Proposition 12 transfers the mixed output-input statistic to the final hat law. -/
 theorem output_input_cvp [Fintype C] (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
