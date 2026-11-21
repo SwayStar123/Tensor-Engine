@@ -4235,15 +4235,15 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                                                  pretrained["trained_with"])
     pretraining, pinned_factors, trained_with = (pretrained[k] for k in ("pretraining", "factors", "trained_with"))
     if trained_with:       # a pretrained weight's grown part acts with the structure of the update that grew it
-        structures = {**dict(assumptions.structures), **{name: how for name, (how, _, _) in trained_with.items()}}
+        structures = {**dict(assumptions.structures), **{name: update.structure for name, update in trained_with.items()}}
         ranks = dict(assumptions.update_ranks)
         nonlinear_aligned = tuple(name for name in assumptions.nonlinear_aligned_steps if name not in trained_with)
-        nonlinear_aligned += tuple(name for name, (_, _, nonlinear) in trained_with.items() if nonlinear)
-        for name, (_, rank, _) in trained_with.items():
-            if rank is None:
+        nonlinear_aligned += tuple(name for name, update in trained_with.items() if update.nonlinear)
+        for name, update in trained_with.items():
+            if update.rank is None:
                 ranks.pop(name, None)
             else:
-                ranks[name] = rank
+                ranks[name] = update.rank
         assumptions = replace(assumptions, structures=tuple(structures.items()), update_ranks=tuple(ranks.items()),
                               nonlinear_aligned_steps=nonlinear_aligned)
     # the pretraining derivation pins them too (same graph, trained), so a disagreement is an engine error
@@ -4608,8 +4608,15 @@ def _scales(p: Param, sigma, mu, grown=None) -> ParamScales:
     return ParamScales(sigma, None, grown if p.pretrained else None)
 
 
+class PretrainedUpdate(NamedTuple):
+    structure: Structure | Beta
+    rank: Mono | ExactRank | None
+    nonlinear: bool
+
+
 def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, init,
-                 factors: dict[str, Mono] | None = None, updates: dict[str, tuple] | None = None) -> dict[str, tuple]:
+                 factors: dict[str, Mono] | None = None,
+                 updates: dict[str, PretrainedUpdate] | None = None) -> dict[str, tuple]:
     """(sigma, grown) of every pretrained parameter (`Graph.freeze(pretrained=...)`): its init and update scales when
     trained, derived on a copy of the graph in which it is trainable (under the optimizer it was trained with, if one
     is declared), every other parameter as declared. The grown part is one update's scale, as for a trained parameter
@@ -4648,8 +4655,9 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
                                       "laws (coupled axes); not supported")
             result[name] = (r.sigma, r.mu)
             if updates is not None:
-                updates[name] = (dict(d.assumptions.structures).get(name, d.assumptions.update_alignment),
-                                 dict(d.assumptions.update_ranks).get(name), name in d.assumptions.nonlinear_aligned_steps)
+                updates[name] = PretrainedUpdate(
+                    structure=dict(d.assumptions.structures).get(name, d.assumptions.update_alignment),
+                    rank=dict(d.assumptions.update_ranks).get(name), nonlinear=name in d.assumptions.nonlinear_aligned_steps)
         for name in multipliers:
             if not is_mono(d.factors[name]):
                 raise DerivationError(f"pretrained multiplier {name}: its derived value {d.factors[name]} is not a "

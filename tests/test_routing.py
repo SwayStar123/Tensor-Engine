@@ -44,7 +44,7 @@ from tensor_engine.capture import ROW_SPACE_SHARE
 from tensor_engine.claims import SELECTED_RMS, SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, parameterize
-from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
+from tensor_engine.sde import ExposureUndetermined, TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import attained_change_uncancelled
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.claims import attainment
@@ -167,16 +167,20 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     def init_grad(d):
         return evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale="init"),
                                  d.evaluated_factors).params["gate"].grad
+    scaled_exposures = set()
     for d, rules in ((fixed_derivation, fixed_adam), (fixed_topk_derivation, fixed_topk_adam),
                      (regime_iii_derivation, regime_iii_adam)):
         at_init = init_grad(d)
         gate = rules["gate"]
         assert at_init.strictly_below(d.params["gate"].grad)
         assert ADAM.eps(d.params["gate"], gate.multiplier) == gate.multiplier + at_init
-        if gate.exposure.scale != ONE:
+        scaled = gate.exposure.scale != ONE
+        scaled_exposures.add(scaled)
+        if scaled:
             assert isinstance(gate.eps, Undetermined)
         else:
             assert gate.eps == gate.multiplier + at_init
+    assert scaled_exposures == {False, True}
     assert fixed_adam["gate"].lr == minus_one and fixed_adam["gate"].eps == minus_half
     assert fixed_sgd["gate"].lr == minus_one
     assert fixed_topk_adam["gate"].init_std == minus_half
@@ -388,11 +392,20 @@ def test_routed_adam_eps_keeps_its_reading_off_the_exposure_axes():
         reading = ADAM.eps(d.params[name], rule.multiplier)
         if name in routed:
             axes = exposures[name].scale.axes
-            assert isinstance(rule.eps, Undetermined), name
-            assert f"along {', '.join(sorted(axes))}" in rule.eps.reason, name
-            assert f"derived reading {without_axes(reading, axes)} off those axes" in rule.eps.reason, name
+            assert isinstance(rule.eps, ExposureUndetermined), name
+            assert rule.eps.axes == axes and rule.eps.known == without_axes(reading, axes), name
         else:
             assert isinstance(rule.eps, Mono) and rule.eps == reading, name
+
+
+def test_routed_aligned_step_requires_the_derivations_gradient_linearity():
+    from tensor_engine import derive
+
+    graph = moe_block(shared_act=None)
+    with pytest.raises(ValueError, match=r"gradient-linearity.*derive_for\(graph, optimizer\)"):
+        parameterize(derive(graph), ADAM)
+    d = derive_for(graph, ADAM)
+    assert any(isinstance(rule.eps, ExposureUndetermined) for rule in parameterize(d, ADAM).values())
 
 
 def test_mono_top_requires_and_uses_an_exact_reference_size():
@@ -2372,21 +2385,26 @@ def test_a_softmax_router_renormalised_at_top_one_is_held_at_its_init(normalize)
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
     assert rules_["router.weight"].init_std is not None and (rules_["router.weight"].lr is None) is normalize
     groups = t.param_groups(MoE(32, 4, 1, router="softmax", normalize=normalize), rules_, {"width": 32, "experts": 4},
-                            1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99), undetermined_eps=1e-8)
+                            1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
     assert ("router.weight" in {g["name"] for g in groups}) is not normalize
 
 
 def test_traced_param_groups_step_each_member():
     from tensor_engine.torch_optim import EngineOptimizer
     t = _trace("sigmoid")
-    model = MoE(32, 4)
     d = derive_for(t.graph, MUON)
     rendered = parameterize(d, MUON)
-    scale, betas = {"width": 32, "experts": 4}, (0.9, 0.99)
+    scale, betas = {"width": 64, "experts": 4}, (0.9, 0.99)
+    at_base = t.param_groups(MoE(64, 4), rendered, scale, 1e-2, 1e-8, optimizer=MUON, base_betas=betas)
+    eps_rule = rendered["w_gate"].eps
+    assert isinstance(eps_rule, ExposureUndetermined)
+    assert next(g["eps"] for g in at_base if g["name"] == "w_gate") == 1e-8 * eps_rule.known.value(t.ratios(scale))
+    moved = {"width": 32, "experts": 8}
     with pytest.raises(DerivationError, match="eps is undetermined"):
-        t.param_groups(model, rendered, scale, 1e-2, 1e-8, optimizer=MUON, base_betas=betas)
+        t.param_groups(MoE(32, 8), rendered, moved, 1e-2, 1e-8, optimizer=MUON, base_betas=betas)
     eps = 1e-7
-    groups = t.param_groups(model, rendered, scale, 1e-2, 1e-8, optimizer=MUON, base_betas=betas, undetermined_eps=eps)
+    model = MoE(32, 8)
+    groups = t.param_groups(model, rendered, moved, 1e-2, 1e-8, optimizer=MUON, base_betas=betas, undetermined_eps=eps)
     by_name = {g["name"]: g for g in groups}
     assert by_name["w_gate"]["group_ndim"] == 1 and by_name["w_gate"]["out_ndim"] == 1
     assert by_name["w_gate"]["eps"] == eps
@@ -2463,11 +2481,11 @@ LEVEL = float(SPENT_LEVEL.value("fail") + SPENT_LEVEL.value("pass")) / _checks_b
 
 
 def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, batch: int, seq: int,
-              assumptions=INIT):
+              assumptions=INIT, undetermined_eps=None):
     """The derivation (by default at the init reading), its checks along ``axis`` and the per-seed RMS ({ratio: {key:
     [seeds]}})."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
-                                       assumptions=assumptions, undetermined_eps=BASE_EPS / seq)
+                                       assumptions=assumptions, undetermined_eps=undetermined_eps)
     checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_step=executed.first_step)
     return d, data, {(c.quantity, c.name): c for c in checks}
 
@@ -2639,41 +2657,50 @@ def _held_weights(call, selecting):
     return weights * scale, values.reshape(*scores.shape, -1)
 
 
-@pytest.mark.parametrize("optimizer, name, axis, positions", [
-    pytest.param(SGD, "W_router", "experts", 1, id="sgd-router-one-position"),
-    pytest.param(SGD, "W_router", "experts", 16, id="sgd-router-sixteen-positions"),
-    pytest.param(ADAM, "W_router", "experts", 16, id="adam-router-control"),
-    pytest.param(SGD, "W_router", "width", 1, id="sgd-width-control"),
-    pytest.param(SGD, "W_down", "experts", 1, id="sgd-member"),
+@pytest.mark.parametrize("optimizer, name, axis, base_positions, position_power, ratios", [
+    pytest.param(SGD, "W_router", "experts", 1, 0, (1, 4, 16, 64), id="sgd-router-one-position"),
+    pytest.param(SGD, "W_router", "experts", 16, 0, (16, 32, 64), id="sgd-router-sparse"),
+    pytest.param(SGD, "W_router", "experts", 8, 1, (1, 2, 4), id="sgd-router-dense"),
+    pytest.param(ADAM, "W_router", "experts", 16, 0, (16, 32, 64), id="adam-router-control"),
+    pytest.param(SGD, "W_router", "width", 1, 0, (1, 2, 4), id="sgd-width-control"),
+    pytest.param(SGD, "W_down", "experts", 1, 0, (1, 4, 16, 64), id="sgd-member"),
 ])
-def test_held_routed_change_of_one_matrix_follows_its_derived_slope(optimizer, name, axis, positions, monkeypatch):
+def test_held_routed_change_of_one_matrix_follows_its_derived_slope(
+        optimizer, name, axis, base_positions, position_power, ratios, monkeypatch):
     """Only one matrix moves with the selection held, isolating the weights' or members' term."""
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_optim import DEFAULT_BETAS
     from tensor_engine.validate import HeldSelection, at_measurement, draw_inputs, draw_targets, fit, mean_loss
 
-    graph = moe_block("sqrt_softplus", shared_act=None)
+    position_scale = Mono.of(**{axis: position_power})
+    graph = moe_block("sqrt_softplus", shared_act=None, positions=position_scale)
     graph.freeze(*(param for param in graph.params if param != name))
     graph = graph.along({axis: 1}, axis=axis)
     base = {**MOE_BASE, "d_model": 64, "ff": 64}
-    graph = at_measurement(graph, base, {}, batch=1, seq=positions)
+    graph = at_measurement(graph, base, {}, batch=1, seq=base_positions)
     d = derive_for(graph, optimizer, INIT)
     rules = parameterize(d, optimizer)
     expected = _along(held_reading(d).delta["routed"], axis)
 
-    # The expert ray extends past Pk/N = 1 at sixteen positions.
-    ratios, seeds = ((1, 4, 16, 64) if axis == "experts" else (1, 2, 4)), 32
+    # Keep the initial score response nearly constant across the dense ray's small expert counts.
+    base_std = {"W_router": 0.02} if position_power else None
+    seeds = 32
     rms = np.empty((len(ratios), seeds))
     calls = []
     _watch_routes(monkeypatch, lambda call: calls.append(_route_snapshot(call)))
     for i, ratio in enumerate(ratios):
         shape = Shape(base, {axis: ratio}, {})
+        positions = base_positions * ratio ** position_power
+        if axis == "experts":
+            hits = Fraction(positions * base["topk"], ratio * base["experts"])
+            assert hits >= 4 if position_power else hits <= Fraction(1, 2)
         for seed in range(seeds):
             torch.manual_seed(seed)
-            model = GraphModel(d.graph, d, rules, shape).double()
+            model = GraphModel(d.graph, d, rules, shape, base_std=base_std).double()
             inputs = draw_inputs(model, 1, positions)
             targets = draw_targets(None, 1, positions, base["vocab"])
-            groups = param_groups(model, 1e-3, 1e-12, optimizer=optimizer, base_betas=DEFAULT_BETAS)
+            groups = param_groups(model, 1e-3, 1e-12, optimizer=optimizer, base_betas=DEFAULT_BETAS,
+                                  undetermined_eps=1e-12 if optimizer is ADAM else None)
             step = EngineOptimizer([group for group in groups if group["name"] == f"{name}__0"])
             with HeldSelection() as held:
                 logits, _ = model(None, inputs=inputs)
@@ -2691,8 +2718,8 @@ def test_held_routed_change_of_one_matrix_follows_its_derived_slope(optimizer, n
 
     assert np.isfinite(rms).all() and (rms > 0).all(), rms
     measured = fit(np.log(ratios), rms, 1)
-    # The slope's seed margin gets one fifth of the suite's one-sided false-alarm budget.
-    margin = TOL + float(stats.t.isf(float(SPENT_LEVEL.value("fail")) / 5, seeds - 1)) * measured.se
+    # Split the suite's one-sided false-alarm budget across the six cases.
+    margin = TOL + float(stats.t.isf(float(SPENT_LEVEL.value("fail")) / 6, seeds - 1)) * measured.se
     assert abs(measured.slope - expected) <= margin, (measured, expected, margin)
 
 
@@ -2706,8 +2733,7 @@ def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monke
     with monkeypatch.context() as patch:
         _watch_routes(patch, lambda call: calls.append(_route_snapshot(call)))
         d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
-                             assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"],
-                             undetermined_eps=BASE_EPS / GRANULARITY["seq"])
+                             assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
     assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
     halves, nulls = np.empty((len(ratios), seeds)), np.empty((len(ratios), seeds))
     generator = torch.Generator().manual_seed(0)
@@ -2849,8 +2875,7 @@ def _routed_terms(monkeypatch, router_lr: float, ratios, seeds: int, step: int):
         _watch_routes(patch, observe)
         d, _, _, _ = measure(moe_block("sqrt_softplus", shared_act=None), ADAM, "granularity", ratios, MOE_BASE, {},
                              seeds=seeds, step=step, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"],
-                             assumptions=Assumptions(gradient_scale="training"),
-                             undetermined_eps=BASE_EPS / GRANULARITY["seq"])
+                             assumptions=Assumptions(gradient_scale="training"))
     assert calls == (step + 1) * len(ratios) * seeds      # per seed: the preceding steps, then before and after
     return d, rms
 
@@ -3191,7 +3216,7 @@ def _fixed_k_growing_experts(optimizer, assumptions=INIT, identity_values: bool 
     graph = _growing_experts_router(identity_values)
     base, seeds, ratios = {**MOE_BASE, "experts": 16}, 32, (1, 2, 4)
     d, _, checks = _measured(graph, optimizer, "t", ratios, base, seeds=seeds, batch=1, seq=16,
-                             assumptions=assumptions)
+                             assumptions=assumptions, undetermined_eps=BASE_EPS)
     routed = checks["delta", "routed"]
     engine = float(held_reading(d).delta["routed"].get("t"))
     return d, routed, engine, TOL + _band(routed, seeds, ratios), _rise(d, "t", base, 16)

@@ -25,7 +25,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # this checkout, not the editable install
 
 from experiments.release import arms
-from tensor_engine import ADAM, Derivation, MultiplierFree, Rule, Undetermined, derive_for, parameterize
+from tensor_engine import (ADAM, Derivation, ExposureUndetermined, MultiplierFree, Rule, Undetermined, derive_for,
+                           parameterize)
 from tensor_engine.graph import Graph
 
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
@@ -58,8 +59,9 @@ def carried_axes(derivation: Derivation, rules: dict[str, Rule]) -> set[str]:
     for rule in rules.values():
         for coefficient in COEFFICIENTS:
             value = getattr(rule, coefficient)
-            if value is not None and not isinstance(value, Undetermined):
-                axes |= value.axes
+            axes.update(getattr(value, "axes", ()))
+            if isinstance(value, ExposureUndetermined):
+                axes.update(value.known.axes)
     return axes
 
 
@@ -104,7 +106,8 @@ def diff(derivation: Derivation, rules: dict[str, Rule], axes: tuple[str, ...], 
             if value is None:
                 continue
             for axis in axes:
-                exponent = value if isinstance(value, Undetermined) else value.get(axis)
+                sliced = value.known if isinstance(value, ExposureUndetermined) and axis not in value.axes else value
+                exponent = sliced if isinstance(sliced, Undetermined) else sliced.get(axis)
                 ratios = None if isinstance(exponent, Undetermined) else tuple(
                     (v / values[0]) ** float(exponent) for v in values)
                 mup = mups[axis][name].get(coefficient, Fraction(0))

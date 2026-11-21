@@ -21,14 +21,14 @@ final norm's gain and bias carry.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import product
 from math import gcd, lcm, prod
 from typing import Iterable, Mapping
 
 from .assumptions import ParamIssue, Stated
-from .exponents import ONE, Mono, is_mono
+from .exponents import ONE, Mono, is_mono, without_axes
 from .graph import Graph, Op
 from .lp import rref
 from .onset import invariant_params
@@ -37,7 +37,7 @@ from .parameterization import parameterize
 from .primitives import of
 from .primitives.base import PARAM
 from .roles import blocks
-from .sde import Undetermined
+from .sde import ExposureUndetermined, Undetermined
 from .errors import DerivationError
 from .solve import Unbounded, derive_for
 
@@ -268,6 +268,8 @@ def moved_rule(rule, m: Mono, optimizer, r) -> dict:
     lr = m * (1 + degree - (1 if relative else 0))
 
     def times(value, factor):
+        if isinstance(value, ExposureUndetermined):
+            return replace(value, known=value.known + without_axes(factor, value.axes))
         return value if value is None or isinstance(value, Undetermined) else value + factor
 
     return {"multiplier": rule.multiplier, "init_std": times(rule.init_std, m), "lr": times(rule.lr, lr),

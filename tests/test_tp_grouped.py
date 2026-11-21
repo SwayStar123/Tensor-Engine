@@ -44,7 +44,7 @@ def test_moe_limit(optimizer, monkeypatch):
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
     record = record_muon(monkeypatch)
     d = _derived(moe_block("sqrt_softplus", shared_act="softplus"), optimizer)
-    cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, derivation=d, fixed_exposure=True)
+    cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, derivation=d)
     _check_muon(optimizer, record, d, {1: set(), 2: {"grown", "explicit"}},
                 {"W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down"})
     # the routed sum picks k of N members per position: its sampling error is that of a few independent positions

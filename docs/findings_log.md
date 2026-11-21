@@ -10525,12 +10525,11 @@ epsilon fix) uses eps/m_N for ln_f, agreeing with the engine. Likely a table err
 
 ## 2026-11-21 — Routed eps is undetermined along exposure axes
 
-P180's blind second referee supersedes P164's proposed k/N rule. Eps tracks the statistic on updates where a member
-is selected. The dense regime depends on undeclared token coherence, and the sparse hit-conditioned scale is
-exposure-free. The engine leaves eps undetermined along the exposure axes and reports the derived reading off them.
+P180 supersedes P164's k/N rule. Dense eps depends on undeclared routed-position coherence, and sparse eps reads the
+statistic conditioned on a hit. At base exposure the engine renders the derived reading off the exposure axes.
 
 ## 2026-11-21 — SGD on routed rows reads the selected change
 
-P216 measured a +0.50 expert-count slope for SGD's held router-weight term at fixed width and 1 or 16 positions.
-The selected-row correction reads the active RMS times M/P under balanced exposure and coherent hits, with M of order
-max(1, Pk/N). It removes the excess expert-count factor on the sparse ray. Adam's measured slope was +0.02.
+P216 measured expert-count slopes of +0.50 for SGD and +0.02 for Adam in the held router-weight term. The
+gradient-linear rule reads the selected RMS times M/P under balanced exposure and coherent hits, with M of order
+max(1, Pk/N). This removes the excess expert-count factor on the sparse ray.

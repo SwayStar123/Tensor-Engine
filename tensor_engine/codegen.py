@@ -211,15 +211,16 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
              factors: Mapping[str, Mono | Envelope] | None = None, base_weight_decay: float | None = None,
              *, base_betas: tuple[float, float], numeric_scales: Mapping[tuple[str, str], tuple[Mono, str]],
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
-             premises: Mapping[str, tuple[Stated, ...]]) -> Generated:
+             premises: Mapping[str, tuple[Stated, ...]], undetermined_eps: float | None = None) -> Generated:
     """Render a traced model's initialization, multipliers, numeric constants, and optimizer groups at one shape.
 
     ``numeric_scales`` must be the corresponding derivation's complete mapping; unsupported transforms are rejected.
-    ``base_betas``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
-    `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient rendered.
+    ``base_betas`` and ``undetermined_eps``: as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s.
+    ``premises`` is the derivation's `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`),
+    read for every coefficient rendered.
     """
     undetermined = [(name, coefficient, value.reason) for name, rule in rules.items()
-                    for coefficient in ("lr", "eps", "weight_decay")
+                    for coefficient in ("lr", "weight_decay")
                     if isinstance((value := getattr(rule, coefficient)), Undetermined)]
     if undetermined:
         name, coefficient, reason = undetermined[0]
@@ -256,7 +257,8 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
 
     groups = [{k: v for k, v in group.items() if k != "params"}
               for group in traced.param_groups(model, rules, scale, base_lr, base_eps,
-                                               base_weight_decay=base_weight_decay, base_betas=base_betas)]
+                                               base_weight_decay=base_weight_decay, base_betas=base_betas,
+                                               undetermined_eps=undetermined_eps)]
 
     note = f"scale {dict(scale)}"
     owners, trainable = {}, {}      # coefficient owner by torch parameter, marker or free module name

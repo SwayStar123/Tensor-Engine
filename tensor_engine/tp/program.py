@@ -64,7 +64,7 @@ from ..physical_layout import expanded
 from ..primitives import of
 from ..primitives.base import weight_std
 from ..provenance import source
-from ..sde import Undetermined
+from ..sde import ExposureUndetermined, Undetermined
 from ..torch_model import AxisRatios, Shape
 from . import BASE_EPS, MOVED_TOL
 from .claim_bridge import gaussian_weight_power, sum_power
@@ -401,7 +401,11 @@ class LimitModel:
                 self.hyper[name] = Hyper(None, None, None, to_scalar(r.multiplier, self.ratios), betas)
             else:
                 lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
-                eps = None if (base_eps is None or r.eps is None) else Scalar(base_eps) * to_scalar(r.eps, self.ratios)
+                eps_rule = r.eps
+                if (isinstance(eps_rule, ExposureUndetermined) and "width" not in eps_rule.axes
+                        and eps_rule.at_base(self.ratios)):
+                    eps_rule = eps_rule.known
+                eps = None if base_eps is None or eps_rule is None else Scalar(base_eps) * to_scalar(eps_rule, self.ratios)
                 self.hyper[name] = Hyper(transform_of(optimizer, p, geometry[name], momentum), lr, eps,
                                          to_scalar(r.multiplier, self.ratios), betas)
             self.init[name] = None if r.init_std is None else to_scalar(r.init_std, self.ratios) * self.hyper[name].mult

@@ -127,6 +127,9 @@ def test_beta_clocks_read_each_parameters_data_exposure(clocks):
     rules = parameterize(d, optimizer, training=training)
     uses = d.trained_uses
     exposures = parameter_exposures(d.graph, uses)
+    (route,) = [op for op in graph.ops if op.kind == "route"]
+    top, members = route.attrs["top_dim"].size, route.inputs[0].dims[0].size
+    assert isinstance(top, Mono) and isinstance(members, Mono)
     routed = {op.param.name for op in d.graph.ops if op.param is not None
               and op.output.name in uses and "support_over" in op.attrs}
     assert rules.keys() == exposures.keys() == graph.params.keys()
@@ -136,6 +139,7 @@ def test_beta_clocks_read_each_parameters_data_exposure(clocks):
         p = d.params[name]
         data = optimizer.rule_data_for(p.param, p.geometry)
         exposure = exposures[name]
+        assert rule.exposure.scale == exposure.scale == (top - members if name in routed else Mono()), name
         expected = schedule(data, training, exposure=exposure)
         unit = schedule(data, training)
         betas = rule.one_minus_beta1, rule.one_minus_beta2

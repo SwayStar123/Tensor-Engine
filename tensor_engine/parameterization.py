@@ -15,15 +15,16 @@ from enum import Enum
 
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          UNREACHED_PARAMETER, Decided, Decision, Stated)
+                          UNREACHED_PARAMETER, Decided, Decision, Stated, Structure)
 from .capture import Capture
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
 from .exponents import ONE, Envelope, Mono, without_axes
 from .linear_filter import Filter
-from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
-                  parameter_exposures, parameter_schedules)
+from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, ExposureUndetermined,
+                  TrainingScale, Undetermined, parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
+from .rules import param_structure
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
                     steps_grow_with_gradient)
 from .roles import ParamRole, parameter_roles
@@ -69,19 +70,13 @@ def _eps_with_exposure(eps: Mono | Envelope | None, exposure: Exposure,
                        factor: Mono | Undetermined | None) -> Mono | Envelope | Undetermined | None:
     if eps is None or exposure.scale == ONE:
         return eps if factor is None else _schedule_factor(eps, factor)
-    axes = exposure.scale.axes
-    reading = without_axes(eps, axes)
     if isinstance(factor, Undetermined):
-        schedule_reading = f" and schedule {factor}"
-    elif factor is not None and (remaining := without_axes(factor, axes)) != ONE:
-        schedule_reading = f" and schedule factor {remaining} there"
-    else:
-        schedule_reading = ""
-    return Undetermined(
-        f"eps is not a monomial along {', '.join(sorted(axes))} (undeclared dense routed-position coherence, "
-        f"exposure-free sparse hit-conditioned scale, unplaced crossovers at P k/N ~ 1 and hit rate (1 - beta)/beta "
-        f"for a running moment), with derived reading {reading} off those axes{schedule_reading}"
-    )
+        return Undetermined(factor.reason)
+    reason = ("Eps crosses from a dense window set by undeclared routed-position coherence to a sparse "
+              "hit-conditioned window, with no derived crossover.")
+    axes = exposure.scale.axes
+    known = without_axes(eps, axes) + without_axes(ONE if factor is None else factor, axes)
+    return ExposureUndetermined(reason, known, frozenset(axes))
 
 
 # ----- rendering -------------------------------------------------------------------------------
@@ -169,6 +164,16 @@ def refusal(d: Derivation, optimizer: Optimizer,
                           "them at their init")
     if (why := row_steps_mismatch(d, optimizer) or eps_mismatch(d, optimizer)) is not None:
         return ValueError(f"{why}: derive it with derive_for(graph, optimizer)")
+    stepped, nonlinear = d.stepped, set(d.assumptions.nonlinear_aligned_steps)
+    for op in d.graph.ops:
+        if (op.param is None or op.param.name not in stepped or "support_over" not in op.attrs
+                or param_structure(op, d.assumptions) != Structure.ALIGNED):
+            continue
+        name = op.param.name
+        r = d.params[name]
+        if optimizer.gradient_linear(r.param, r.geometry) != (name not in nonlinear):
+            return ValueError(f"{name}: the routed aligned step has a different gradient-linearity classification. "
+                              "Please derive it with derive_for(graph, optimizer)")
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
                                + "; ".join(d.unsettled) + ")")

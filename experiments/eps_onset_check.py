@@ -28,7 +28,8 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, MUON, SHAMPOO, DerivationError, MultiplierFree, Undetermined, derive_for, parameterize
+from tensor_engine import (ADAM, MUON, SHAMPOO, DerivationError, ExposureUndetermined, MultiplierFree, Undetermined,
+                           derive_for, parameterize)
 from tensor_engine.calculus import Elementwise, Kronecker, Orthogonal
 from tensor_engine.model_zoo import models as M
 from tensor_engine.onset import orders
@@ -93,9 +94,12 @@ def predictions(d, optimizer, rules, steps: int, ratio: float) -> dict[str, list
     grads = orders(d, optimizer, damping=False).grad
     out = {}
     for name, rule in rules.items():
-        if isinstance(rule.eps, Undetermined):
-            raise DerivationError(f"{name}: eps is undetermined: {rule.eps.reason}")
-        if rule.eps is None or name not in d.params or crosses(optimizer, d.params[name], ratio):
+        eps = rule.eps
+        if isinstance(eps, ExposureUndetermined) and eps.axes.isdisjoint(RAY):
+            eps = eps.known
+        if isinstance(eps, Undetermined):
+            raise DerivationError(f"{name}: eps is undetermined: {eps.reason}")
+        if eps is None or name not in d.params or crosses(optimizer, d.params[name], ratio):
             continue
         r, row = d.params[name], []
         quantities = []
@@ -103,7 +107,7 @@ def predictions(d, optimizer, rules, steps: int, ratio: float) -> dict[str, list
             g = grads[min(k, len(grads) - 1)].get(name)    # the recurrence stops at its fixed point
             quantities.append(None if g is None else optimizer.eps(dataclasses.replace(r, eps_gradient=g), alpha(r)))
             known = [q.at(RAY) for q in quantities if q is not None]
-            row.append(None if not known else float(rule.eps.at(RAY) - max(known)))
+            row.append(None if not known else float(eps.at(RAY) - max(known)))
         out[name] = row
     return out
 

@@ -15,7 +15,7 @@ from .calculus import DecayRadius
 from .parameterization import (PRODUCT_COEFFICIENTS, Gauge, MultiplierFree, Rule, Status, coefficient_premises,
                                parameterize)
 from .roles import ParamRole
-from .sde import CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined
+from .sde import CertificateStatus, CorrectorStatus, Exposure, ExposureUndetermined, TrainingScale, Undetermined
 from .errors import BoundedCopySum, CertificateValidationError, DerivationError
 from .provenance import across_overlaps, averages, coherent_at_init, memoized
 from .crossover import BaseCount, Crossover
@@ -154,7 +154,9 @@ def _decode_expression(value, field: str) -> Mono | Envelope:
     raise ValueError(f"{field}: unknown expression kind {kind!r}")
 
 
-def _axes(value: Mono | Envelope | None) -> set[str]:
+def _axes(value: Mono | Envelope | Undetermined | None) -> set[str]:
+    if isinstance(value, ExposureUndetermined):
+        return value.known.axes | value.axes
     return set() if value is None or isinstance(value, Undetermined) else value.axes
 
 
@@ -436,6 +438,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             elif isinstance(value, Undetermined):
                 entries[coefficient] = {"status": "undetermined", "reason": value.reason,
                                         "depends_on": list(provenance[name][coefficient])}
+                if isinstance(value, ExposureUndetermined):
+                    entries[coefficient].update(known=_expression(value.known), axes=sorted(value.axes))
             elif kinds and coefficient in PRODUCT_COEFFICIENTS:     # qualified (`Rule.qualified_by`)
                 entries[coefficient] = {"status": "qualified", "expression": _expression(value),
                                         "premises": kinds, "depends_on": list(provenance[name][coefficient])}
@@ -581,7 +585,17 @@ def load_rules(data: Mapping) -> LoadedRules:
                 reason = entry["reason"]
                 if not isinstance(reason, str) or not reason:
                     raise ValueError(f"{name}.{coefficient}: undetermined reason must be a nonempty string")
-                values[coefficient] = Undetermined(reason)
+                if "known" in entry or "axes" in entry:
+                    axes = entry.get("axes")
+                    if coefficient != "eps" or not isinstance(axes, list) or not axes or not all(
+                            isinstance(axis, str) and axis for axis in axes) or len(set(axes)) != len(axes):
+                        raise ValueError(f"{name}.{coefficient}: expected distinct exposure axes for eps")
+                    known = _decode_expression(entry.get("known"), f"{name}.{coefficient}.known")
+                    if known.axes.intersection(axes):
+                        raise ValueError(f"{name}.{coefficient}.known: reads an exposure axis")
+                    values[coefficient] = ExposureUndetermined(reason, known, frozenset(axes))
+                else:
+                    values[coefficient] = Undetermined(reason)
             else:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
             provenance[name][coefficient] = tuple(entry["depends_on"])

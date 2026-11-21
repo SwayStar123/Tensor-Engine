@@ -24,7 +24,7 @@ from .exponents import Envelope, Mono, is_envelope, normal
 from .param_geometry import param_geometry
 from .parameterization import Status
 from .roles import Write, chain_side, factor_chains, product_labels, role_writes, shares, split_path
-from .sde import Exposure, Undetermined
+from .sde import Exposure, ExposureUndetermined, Undetermined
 from .tp.kappa import REPLICAS, VIRTUAL, FirstStep, Unbounded, first_steps, ratio
 
 MATCHED_FIELDS = ("position", "side", "fan_in", "fan_out", "vector")
@@ -101,8 +101,10 @@ class _Unit:
     first_step: FirstStep | Undetermined | None
 
 
-def _on_axes(x, axes: set[str]):
+def _on_axes(x, axes: set[str], ratios):
     """``x`` along ``axes`` only, the others held fixed; an undetermined coefficient as such."""
+    if isinstance(x, ExposureUndetermined) and x.axes.isdisjoint(axes) and x.at_base(ratios):
+        x = x.known
     if isinstance(x, (Mono, Envelope)):
         groups = x.groups if is_envelope(x) else ((x,),)
         return normal(tuple(tuple(Mono.from_dict({a: p for a, p in m.powers if a in axes}) for m in g)
@@ -134,7 +136,8 @@ class _Model:
             if self.rules[name].update != update:
                 raise ValueError(f"{name}: optimizer does not match the one recorded by parameterize")
             step = tuple(repr(x) for x in update[:2])
-            forward, stepping = (tuple(_on_axes(getattr(self.rules[name], c), axes) for c in coefficients)
+            forward, stepping = (tuple(_on_axes(getattr(self.rules[name], c), axes, model.shape.ratios)
+                                       for c in coefficients)
                                  for coefficients in (FORWARD_COEFFICIENTS, STEP_COEFFICIENTS))
             self.units[name] = _Unit((name,), tuple(role.geometry[f] for f in MATCHED_FIELDS), step, forward,
                                      stepping, self.reaches[name], role.geometry["group"], steps[name])

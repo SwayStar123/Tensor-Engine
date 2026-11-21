@@ -93,12 +93,13 @@ def make(model: str, arm: str, sizes: dict, seed: int, lr: float):
     traced.init_(net, rules, {**widths, **depths})
     net = net.to(DEVICE)
     if arm == "adam":
-        groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ADAM_EPS, base_betas=(0.9, 0.99))
+        groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ADAM_EPS, base_betas=(0.9, 0.99),
+                                     undetermined_eps=ADAM_EPS)
         opt = torch.optim.AdamW([g for g in groups if g["params"][0].requires_grad], betas=(0.9, 0.99),
                                 weight_decay=0.0)
     else:
         groups = traced.param_groups(net, rules, {**widths, **depths}, lr, ENGINE_EPS, optimizer=_optimizer(arm),
-                                     base_betas=(0.9, 0.99))
+                                     base_betas=(0.9, 0.99), undetermined_eps=ENGINE_EPS)
         opt = EngineOptimizer([g for g in groups if g["params"][0].requires_grad])
     return net, opt
 

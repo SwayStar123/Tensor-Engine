@@ -13,7 +13,7 @@ import torch
 from .graph import Graph, Param
 from .parameterization import Rule, rule_for
 from .assumptions import MOVING_BETA_STEP_BOUND
-from .sde import H, Undetermined, clock_bound_record, horizon_bound_record
+from .sde import H, ExposureUndetermined, Undetermined, clock_bound_record, horizon_bound_record
 from .param_geometry import ParamGeometry, param_geometry
 from .roles import stream_sides
 from .errors import DerivationError
@@ -42,7 +42,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
     ``1 - beta``, by its rule.
-    ``undetermined_eps`` supplies the actual epsilon at this size for groups with an undetermined eps rule.
+    ``undetermined_eps`` supplies the actual epsilon where the rule is undetermined at these ratios.
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides); pass graph=...")
@@ -60,10 +60,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if rule.lr is None:
             continue        # a frozen engine parameter, or one the loss ignores: no lr
         eps = rule.eps
-        for coefficient in ("lr", "eps", "weight_decay"):
-            value = getattr(rule, coefficient)
+        if isinstance(eps, ExposureUndetermined) and eps.at_base(ratios):
+            eps = eps.known
+        for coefficient, value in (("lr", rule.lr), ("eps", eps), ("weight_decay", rule.weight_decay)):
             if isinstance(value, Undetermined) and (coefficient != "eps" or undetermined_eps is None):
-                raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}")
+                hint = " Pass undetermined_eps for this run." if coefficient == "eps" else ""
+                raise DerivationError(f"{name}: {coefficient} is undetermined: {value.reason}{hint}")
         if base_eps is None and eps is not None and not isinstance(eps, Undetermined):
             raise ValueError(f"{name}: its rule scales eps ({eps}); pass base_eps")
         clock_eps = undetermined_eps if isinstance(eps, Undetermined) else base_eps

@@ -249,9 +249,9 @@ SPARSE_ALIGNED_SUM = Claim(
 
 ROUTED_EFFECTIVE_POSITIONS = Claim(
     name="routed_effective_positions",
-    used_by=("the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose "
-             "output gradient a route supports on its selected positions (`route.refresh_routed_support`); a top-k key "
-             "mask's queries per selected key (`Graph.keymask`)"),
+    used_by=("the linear and grouped primitives' sign-update and selected-row aligned gains for a parameter whose "
+             "output gradient a route supports on its selected positions (`route.refresh_routed_support`), and a "
+             "top-k key mask's queries per selected key (`Graph.keymask`)"),
     statement=("A member's parameter gradient sums over the positions that select it. Given one selected position, "
                "each of the n other positions selects it independently with probability q = k / N (balanced exposure "
                "with selections independent across positions, a stated assumption): the count is "
@@ -439,8 +439,8 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "Gaussian moments); a router update summed over positions is read through the same exponent, "
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
 _TIES = "upper_only: product terms of a change can cancel (ties)"
-_POSITIONS = ("upper_only: routed_effective_positions proves only the selected-position count M's law; the effective "
-              "count P_eff = Theta(M) (Gaussian positions) is stated (routed sign coherence) and enters negatively")
+_POSITIONS = ("upper_only: routed_effective_positions proves the selected-position count M's law. The gains that use "
+              "it read routed sign coherence for P_eff = Theta(M) or routed position alignment for M/P.")
 _OWN = "exact: given uncorrelated members' own changes"
 ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
     # ----- act: softplus, sqrt_softplus -----
@@ -546,23 +546,13 @@ def _grouped_entries() -> dict:
 
 
 ATTAINS_ENTRIES.update(_grouped_entries())
+# The selected-step factors appear in the same forward and delta roles as the routed position count.
 ATTAINS_ENTRIES.update({
-    (kind, direction, source, i, role): attainment
-    for kind in ("linear", "grouped")
-    for direction, role in (
-        ("forward", "factor+gain+grown+x0"),
-        ("delta", "factor+gain+mu+x0"),
-        ("delta", "dx0+factor+gain+grown"),
-        ("delta", "emit shared: factor+gain+mu+x0"),
-        ("delta", "emit shared: dx0+factor+gain+grown"),
-        ("delta", "emit prop_grown: dx0+factor+gain+grown"),
-    )
-    for source, i, attainment in (
-        ("sparse_rms", 0, "exact"),
-        ("routed_position_mean", 0, "exact: given routed position alignment"),
-        ("routed_effective_positions", 0, "exact: given balanced exposure"),
-        ("routed_effective_positions", 1, "exact: given balanced exposure"),
-    )
+    (kind, direction, source, 0, role): attainment
+    for kind, direction, count, i, role in ATTAINS_ENTRIES
+    if count == "routed_effective_positions" and i == 0 and direction in ("forward", "delta")
+    for source, attainment in (("sparse_rms", "exact"),
+                               ("routed_position_mean", "exact: given routed position alignment"))
 })
 
 # the claims, exported by name from `tensor_engine.claims`

@@ -18,7 +18,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
-from .exponents import Mono, is_mono
+from .exponents import Envelope, Mono, is_mono
 from .symbolic_betas import Gaps, Lead, NotEvaluated, VanishingLead, as_gaps, depends_on, lead
 from .graph import Graph
 
@@ -448,6 +448,19 @@ class Undetermined:
 
     def __str__(self):
         return f"undetermined ({self.reason})"
+
+
+@dataclass(frozen=True)
+class ExposureUndetermined(Undetermined):
+    """A coefficient whose reading is known on the slice at base exposure."""
+    known: Mono | Envelope
+    axes: frozenset[str]
+
+    def at_base(self, ratios: Mapping[str, float]) -> bool:
+        return all(ratios.get(axis, 1) == 1 for axis in self.axes)
+
+    def __str__(self):
+        return f"undetermined along {', '.join(sorted(self.axes))} ({self.known} off those axes)"
 
 
 def sparse_batch_law(name: str, geometry) -> Undetermined | None:

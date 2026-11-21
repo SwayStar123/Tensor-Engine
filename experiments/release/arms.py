@@ -17,6 +17,7 @@ from tensor_engine import (
     ADAM,
     Assumptions,
     Chain,
+    ExposureUndetermined,
     Mono,
     MultiplierFree,
     TrainingScale,
@@ -257,9 +258,13 @@ def engine(cfg):
     traced, derivation, rules = derived(cfg)
     if derivation.unresolved:
         raise EngineRefusal(f"engine derivation issues: {derivation.unresolved}")
+    ratios = traced.ratios(target_scale(cfg), set())
     for name, rule in rules.items():
         for coefficient in ("lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2"):
-            if isinstance(getattr(rule, coefficient), Undetermined):
+            value = getattr(rule, coefficient)
+            if isinstance(value, ExposureUndetermined) and value.at_base(ratios):
+                continue
+            if isinstance(value, Undetermined):
                 raise EngineRefusal(f"{name}: {coefficient} is undetermined")
     return traced, derivation, rules
 

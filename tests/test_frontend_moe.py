@@ -11,7 +11,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Undetermined, derive_for, parameterize
+from tensor_engine import ADAM, ExposureUndetermined, derive_for, parameterize
 from tensor_engine import topk_dispatch
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.dual import DUAL
@@ -195,8 +195,8 @@ def test_routed_members_get_their_exposure_along_the_member_count():
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     for name in ("down", "up"):
         assert rules[name].exposure.scale.axes == {"members"}
-        assert isinstance(rules[name].eps, Undetermined)
-        assert "along members" in rules[name].eps.reason
+        assert isinstance(rules[name].eps, ExposureUndetermined)
+        assert rules[name].eps.axes == {"members"}
 
 
 def _transformers_block(has_bias=False, is_transposed=False):

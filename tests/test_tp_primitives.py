@@ -1514,8 +1514,7 @@ def test_gradients_match_finite_width(case):
         from tensor_engine.primitives.route import moe_block
         tokens, targets, _ = data(positions=8)
         graph = moe_block("sqrt_softplus", shared_act="softplus")
-        base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
-        extra = {"fixed_exposure": True}
+        base, extra = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}, {}
     else:
         from tensor_engine.primitives.delta_rule import conformance_graph
         tokens, targets, inputs = data(positions=6, dense=8)
@@ -2112,8 +2111,7 @@ def test_feature_softmax_limit(normalize, optimizer):
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
     graph = moe_block("softmax", shared_act="softplus", normalize=normalize)
-    cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 2, ratios=(8, 32) if normalize else (32,),
-                          fixed_exposure=True)
+    cmp = limit_vs_finite(graph, optimizer, base, tokens, targets, 2, ratios=(8, 32) if normalize else (32,))
     if normalize:
         assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8,
                        slack=0.08, refusals=(UNTRACKED,))

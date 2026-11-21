@@ -90,7 +90,7 @@ from .primitives import PRIMITIVES, of
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
 from .primitives.stop_gradient import StopGradient
-from .sde import B
+from .sde import B, ExposureUndetermined
 from .topk_dispatch import canonical_routes
 from .torch_bridge import param_groups
 
@@ -720,8 +720,14 @@ class Traced:
 
     @staticmethod
     def _axes(rules: Mapping[str, Rule], attributes: tuple[str, ...]) -> set[str]:
-        return {axis for rule in rules.values() for attribute in attributes
-                if hasattr((value := getattr(rule, attribute)), "axes") for axis in value.axes}
+        axes = set()
+        for rule in rules.values():
+            for attribute in attributes:
+                value = getattr(rule, attribute)
+                axes.update(getattr(value, "axes", ()))
+                if isinstance(value, ExposureUndetermined):
+                    axes.update(value.known.axes)
+        return axes
 
     @staticmethod
     def _numel(dims, sizes: Mapping[str, int]) -> int:
@@ -833,7 +839,8 @@ class Traced:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr, betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and
         weight decay (0 unless ``base_weight_decay``); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also
-        how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at."""
+        how it is updated, for `torch_optim.EngineOptimizer`. ``scale`` must be the one the model is built at.
+        ``undetermined_eps`` supplies the actual epsilon where the rule is undetermined at that scale."""
         built, ratios = self._check_built_at(
             model, scale, frozenset(self._axes(rules, ("lr", "eps", "weight_decay", "one_minus_beta1",
                                                        "one_minus_beta2"))))
