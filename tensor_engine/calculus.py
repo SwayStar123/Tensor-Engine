@@ -1677,20 +1677,23 @@ class RankReading:
     def bounds(self) -> tuple[tuple[RankCrossing, float | None, str], ...]:
         """(crossing, constant, regime) per axis and side: step one's crossings (constant 1); past it the most
         conservative of those, the lifted ones at either end of `lag_bounds` (`_lifted_crossings`) and, for a term
-        undetermined there (R without a lag response, a drifting input set), unknown ones (`_unknown_lift`); regime
-        "any" where the two coincide. A declared R has no lift: step one's crossings hold at every step."""
+        undetermined there (R without a lag response along that axis, a drifting input set), unknown ones
+        (`_unknown_lift`); regime "any" where the two coincide. A declared R has no lift: step one's crossings hold
+        at every step."""
         read = self.lifted_by is not None
         moved = {"input_set"} if self.drifting and read else set()
         determined = read and self.lifted_by.lag_response(1, self.terms[0].base) is not None
-        if read and not determined:
-            moved.add(self.terms[0].input)
         out = []
         for axis, derived in self.derived:
             ones = [(c, 1.0) for c in self.crossings if c.axis == axis]
+            try:
+                lifted = ([pair for end in (0, 1) for pair in
+                           _lifted_crossings(axis, derived, self.terms, self.lifted_by, end)] if determined else None)
+            except _MissingLagResponse:
+                lifted = None
+            unknown_terms = moved | {self.terms[0].input} if read and lifted is None else moved
             # each moving term's crossings, the others held: every crossing both cause involves the unknown one's side
-            later = self._unknown_lift(axis, derived, moved) + (
-                [pair for end in (0, 1) for pair in _lifted_crossings(axis, derived, self.terms, self.lifted_by, end)]
-                if determined else [])
+            later = self._unknown_lift(axis, derived, unknown_terms) + (lifted or [])
             for holds, pick, unknown in (("above", max, math.inf), ("below", min, -math.inf)):
                 def ratio(pair):
                     return unknown if pair[0].ratio is None else pair[0].ratio
@@ -1745,6 +1748,10 @@ def _meeting(a: BaseCount, b: BaseCount, axis: str) -> float:
     return (b.base / a.base) ** (1 / float(a.size.get(axis) - b.size.get(axis)))
 
 
+class _MissingLagResponse(Exception):
+    """A crossover search reaches a count with no derived lag lift."""
+
+
 @functools.lru_cache(maxsize=1 << 10)
 def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...], transform: Transform,
                       which: int) -> tuple[tuple[RankCrossing, float], ...]:
@@ -1761,7 +1768,10 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     settled = max(0.0, (math.log(end) - math.log(uses.base)) / e_r) if e_r != 0 else math.inf
 
     def lift(s):            # L at the R of log ratio s (the use count's own, also where a smaller term caps it)
-        return lag_bounds(transform, uses.base * math.exp(e_r * min(s, settled)))[which]
+        bounds = lag_bounds(transform, uses.base * math.exp(e_r * min(s, settled)))
+        if bounds is None:
+            raise _MissingLagResponse
+        return bounds[which]
 
     def log_value(term, s):
         own = math.log(term.base) + float(term.size.get(axis)) * s

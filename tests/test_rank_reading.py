@@ -513,14 +513,29 @@ def test_vocab_caps_the_rank_through_position_wise_ops():
     assert [c.input for c in crossing.counts] == ["fan_in", "input_set"]
 
 
-def _fixed_vocab_graph(vocab_size: int):
+def _fixed_vocab_graph(vocab_size: int, base_uses: int = 1024):
     """`_vocab_graph` with W reading the one-hot tokens through a parameter-free op: inputs that do not drift."""
     g = Graph(uses=Mono.of(batch=1))
     d = g.dim("d", width=1, base_size=FAN)
     x = g.act(g.input("tokens", g.dim("vocab", base_size=vocab_size)), "tanh", name="t")
-    g.loss(g.linear(g.act(g.linear(x, d, "W", base_uses=1024), "relu", name="h"), g.dim("out", base_size=8),
-                    "head", base_uses=1024))
+    g.loss(g.linear(g.act(g.linear(x, d, "W", base_uses=base_uses), "relu", name="h"), g.dim("out", base_size=8),
+                    "head", base_uses=base_uses))
     return g
+
+
+@pytest.mark.parametrize("kind", [Balanced, SignOrthogonal])
+def test_rank_crossover_reports_an_unknown_lift_when_the_use_count_grows(kind):
+    """One fixed distinct input caps rank at the base, where the lag response exists. Growing uses leave its domain."""
+    geometry = param_geometry(_fixed_vocab_graph(1, base_uses=1))["W"]
+    transform = kind(rank="auto", momentum=0)
+    reading = transform.rank_reading(geometry)
+    assert transform.resolved(geometry).rank == reading.rank == "one"
+    assert reading.chosen.input == "input_set"
+    assert lag_bounds(transform, 1) == (1.0, 1.0) and lag_bounds(transform, 2) is None
+    (crossing,) = reading.crossovers_at("W")
+    assert (crossing.axis, crossing.holds, crossing.regime) == ("batch", "above", "past step one")
+    assert (crossing.crossover, crossing.constant) == (None, None)
+    assert tuple(term.input for term in crossing.base) == ("input_set", "uses")
 
 
 @pytest.mark.parametrize("make", [_vocab_graph, _fixed_vocab_graph])
