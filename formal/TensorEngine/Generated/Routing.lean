@@ -108,7 +108,7 @@ def sparse_rms_scaling : Prop :=
     (N ^ ξ) ^ 2 * (N ^ κ / N ^ ν) = (N ^ ((1 : ℝ) * ξ + ((1 : ℝ) / 2) * κ + ((-1 : ℝ) / 2) * ν)) ^ 2
 
 /-- Any vector y in R^n and a set T of k > 0 coordinates: (1/k) sum_{i in T} y_i^2 <= (n/k) (1/n) sum_i y_i^2, with equality iff y vanishes off T. Deterministic. Exponent reading with RMS over all coordinates of N^x, k = N^active, n = N^total: x + total / 2 - active / 2 (an upper bound).
-    Used by: the linear primitive's flat update gain on the selected members of a routed output.
+    Used by: linear and grouped flat maps' update and built gains on selected output rows.
     Read by (generated): primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta. -/
 def selected_rms_identity : Prop :=
   ∀ (n : ℕ) (T : Finset (Fin n)) (y : Fin n → ℝ), 0 < T.card →
