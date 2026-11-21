@@ -638,7 +638,7 @@ def file_weights(times, files, classes=None):
     file are ignored."""
     kept = {file: [seconds for kind, seconds in times[file].items() if classes is None or kind in classes.get(file, ())]
             for file in files if file in times}
-    known = {file: sum(seconds) for file, seconds in kept.items() if seconds}
+    known = {file: math.fsum(seconds) for file, seconds in kept.items() if seconds}     # exact: same on every Python
     default = statistics.median(known.values()) if known else 1.0
     return {file: known.get(file, default) for file in files}
 
