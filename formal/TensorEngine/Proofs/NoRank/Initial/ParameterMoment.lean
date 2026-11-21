@@ -35,11 +35,58 @@ def SmoothThrough (P : Program M d r) (K j : ℕ) : Prop :=
 
 variable (P : Program M d r) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ)
 
+private theorem ignoreExtra_reindex {u : ℕ} (f : (Fin (r + k) → ℝ) → (Fin u → ℝ) → ℝ) :
+    ∃ e : Fin (r + k) → Fin ((r + 1) + k), ∀ a, ignoreExtra (r := r) (k := k) f a = f (a ∘ e) := by
+  -- The old parameters precede the fresh scalar, and the moments follow it.
+  refine ⟨Fin.append (fun i : Fin r => Fin.castAdd k i.castSucc) (Fin.natAdd (r + 1)), ?_⟩
+  intro a
+  unfold ignoreExtra
+  apply congrArg f
+  funext i
+  induction i using Fin.addCases with
+  | left i => simp only [Function.comp_apply, Fin.append_left]
+  | right j => simp only [Function.comp_apply, Fin.append_right]
+
+private theorem joint_ignoreExtra {u : ℕ} {f : (Fin (r + k) → ℝ) → (Fin u → ℝ) → ℝ}
+    (hf : Joint f) : Joint (ignoreExtra (r := r) (k := k) f) := by
+  obtain ⟨L, p, hpl⟩ := hf
+  obtain ⟨e, he⟩ := ignoreExtra_reindex (r := r) (k := k) f
+  -- Extend the scalar index map to the stacked argument by copying every row coordinate.
+  let idx : Fin ((r + k) + u) → Fin (((r + 1) + k) + u) :=
+    Fin.append (fun i => Fin.castAdd u (e i)) (Fin.natAdd ((r + 1) + k))
+  have hc : GenX.Plx (fun x => stacked f (fun i => x (idx i))) :=
+    LocPL.comp_pl hpl (Θ := ℝ) (θ₀ := 0) (F := fun i _ x => x (idx i)) fun i => GenX.plx_coord (idx i)
+  simpa only [Joint, stacked, he, Function.comp_def, idx, Fin.append_left, Fin.append_right] using hc.pl
+
 /-- Passing a scalar as a new parameter preserves all joint bounds and continuous scalar-only reads. -/
 theorem freeMoment_smooth {b : ℕ} (hP : SmoothThrough P K (b + 1)) :
     SmoothThrough (P.freeMoment b) K b ∧
       ∀ o : Readout r d K, o.Regular → o.ignoreExtra.Regular := by
-  sorry
+  refine ⟨⟨?_, ?_⟩, ?_⟩
+  · intro j hj
+    -- A matrix-free slot uses the constant zero kernel on both sides.
+    have h := joint_ignoreExtra (r := r) (k := j) (hP.1 j hj)
+    cases hm : P.mat j <;> simpa only [Program.input, Program.freeMoment, hm, ignoreExtra] using h
+  · intro j hj
+    by_cases heq : j = b
+    · subst j
+      left
+      -- At the freed slot the kernel reads the last external scalar of the stacked argument.
+      simp only [Program.freeMoment, if_pos (rfl : b = b)]
+      exact ⟨1, 0, pseudoLipschitz_coord (Fin.castAdd (d + b) (Fin.castAdd b (Fin.last r)))⟩
+    · simp only [Program.freeMoment, if_neg heq]
+      rcases hP.2 j hj with h | ⟨hlt, F, hF, hψ⟩
+      · exact Or.inl (joint_ignoreExtra (r := r) (k := j) h)
+      · obtain ⟨e, he⟩ := ignoreExtra_reindex (r := r) (k := j) (P.ψ j)
+        -- A scalar-only moment factors through the continuous scalar projection.
+        refine Or.inr ⟨by omega, fun a => F (a ∘ e), hF.comp (Pi.continuous_precomp e), ?_⟩
+        intro a v
+        rw [he a]
+        exact hψ (a ∘ e) v
+  · intro o ho
+    cases o with
+    | test f => exact joint_ignoreExtra (r := r) (k := K + 1) ho
+    | moment i => exact ho
 
 private theorem ignoreExtra_append {u : ℕ} (f : (Fin (r + k) → ℝ) → (Fin u → ℝ) → ℝ)
     (c : Fin r → ℝ) (s : ℝ) (m : Fin k → ℝ) :
