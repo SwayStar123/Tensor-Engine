@@ -74,8 +74,9 @@ theorem BoundedLip.col_energy (h : F.BoundedLip T ℓ β) (hB : Balanced N R ν)
   have hwidth := Real.sqrt_le_sqrt (hB.upper (S.inputClass k))
   have hM := opNormMax_nonneg S N W
   have hW : W ∈ operatorEvent S N (opNormMax S N W) := (mem_operatorEvent_iff S N hM).2 le_rfl
-  -- The executed orientation uses the same operator bound for the original matrix.
-  have hcol : F.col W k = fun i => applyOp S N W k x i := funext (h.step W k hk)
+  -- Restrict the matrix output to the finite row indices of the observed column.
+  have hcol : F.col W k = fun i : Fin (N (S.outputClass k)) => applyOp S N W k x i.val :=
+    funext (h.step W k hk)
   rw [hcol]
   calc
     _ ≤ opNormMax S N W * vn (fun i : Fin (N (S.inputClass k)) => x i) :=
