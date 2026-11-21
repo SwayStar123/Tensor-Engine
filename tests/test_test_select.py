@@ -1,10 +1,11 @@
-"""`tools/test_select.py` (`--changed-since`): the static import graph and the selection rule."""
+"""`tools/test_select.py` (`--changed-since`, `--train`): the static import graph and the selection rules."""
+import subprocess
 import textwrap
 
 import pytest
 
 import tests.conftest
-from tools.test_select import CONFTEST, MARKER, ROOT, Graph, marker_names
+from tools.test_select import CONFTEST, MARKER, ROOT, Graph, marker_names, train_preflight
 
 LAZY_INIT = '''
     _EXPORTS = {"core": ("Foo",), "extra": ("Bar",)}
@@ -183,3 +184,46 @@ def test_an_unknown_ref_is_a_usage_error(monkeypatch, capsys):
     args = ["-q", "-p", "no:cacheprovider", "-p", "no:xdist", "--changed-since", "no-such-ref-x9"]
     assert pytest.main(args) == pytest.ExitCode.USAGE_ERROR
     assert "--changed-since no-such-ref-x9" in capsys.readouterr().err
+
+
+TRAIN = {"tensor_engine/__init__.py": "", "tensor_engine/m.py": "X = 1\n", "tensor_engine/u.py": "Y = 1\n",
+         "tests/__init__.py": "", "tests/conftest.py": "", "tests/test_m.py": "from tensor_engine import m\n",
+         "tests/test_also_m.py": "from tensor_engine import m\n", "tests/test_u.py": "from tensor_engine import u\n"}
+
+
+def git(root, *args):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=root, check=True,
+                   capture_output=True)
+
+
+@pytest.fixture
+def train(tmp_path):
+    """A train whose one squash since the tag ``base`` touched tests/test_m.py (reaching m), on a clean tree."""
+    for rel, text in TRAIN.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "base")
+    git(tmp_path, "tag", "base")
+    (tmp_path / "tests/test_m.py").write_text("from tensor_engine import m\n\n\ndef test_x():\n    assert m.X\n")
+    git(tmp_path, "commit", "-qam", "squash 1")
+    return tmp_path
+
+
+@pytest.mark.parametrize("incoming, staged, selected", [
+    ({"tensor_engine/m.py": "X = 2\n"}, False, ["tests/test_m.py"]),
+    ({"tensor_engine/m.py": "X = 2\n"}, True, ["tests/test_m.py"]),      # `git merge --squash` stages
+    ({"tensor_engine/u.py": "Y = 2\n"}, False, []),
+    ({"tensor_engine/u.py": "Y = 2\n", "tests/test_new.py": "from tensor_engine import u\n"}, False,
+     ["tests/test_new.py"]),
+    ({"docs/notes.md": "x\n"}, False, ["tests/test_m.py"]),     # outside the graph: every touched test
+], ids=["reaches-the-squash-test", "staged", "unrelated", "own-new-test", "doc"])
+def test_train_mode_selects_prefix_tests_the_incoming_change_reaches(train, incoming, staged, selected):
+    """Untouched tests the incoming change reaches (test_also_m, test_u) are the full suite's, not the preflight's."""
+    for rel, text in incoming.items():
+        (train / rel).parent.mkdir(exist_ok=True)
+        (train / rel).write_text(text)
+    if staged:
+        git(train, "add", ".")
+    assert train_preflight(Graph(train), "base", train) == selected
