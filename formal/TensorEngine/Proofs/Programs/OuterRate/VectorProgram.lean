@@ -69,13 +69,16 @@ def ketRow (k : ℕ) (ξ : Fin (v + k) → ℝ) : Fin (v + k + k) → ℝ :=
   frozenRow P.frozen k (P.gaussianRow P.frozen k ξ)
 
 theorem ketRow_zero (ξ : Fin v → ℝ) : P.ketRow 0 ξ = ξ := by
+  -- At horizon zero the tuple appended to the Gaussian coordinates is empty.
+  unfold ketRow frozenRow
+  rw [Fin.append_right_nil _ _ rfl]
   funext i
-  change Fin.append (P.gaussianRow P.frozen 0 ξ) _ (Fin.castAdd 0 i) = ξ i
-  rw [Fin.append_left]
-  have h := IV.zV_init P.paddedMat P.tr P.scale (fun a _ u => P.frozen a u) (fun _ _ _ => 0)
-    (0 : Fin v → ℝ) 1 0 ξ i
-  change P.gaussianRow P.frozen 0 ξ i = (0 : ℝ) + ((1 : Matrix (Fin v) (Fin v) ℝ).mulVec ξ) i at h
-  simpa only [Matrix.one_mulVec, zero_add] using h
+  -- The initial-coordinate formula uses zero mean and the identity matrix.
+  calc
+    P.gaussianRow P.frozen 0 ξ i = 0 + ((1 : Matrix (Fin v) (Fin v) ℝ).mulVec ξ) i :=
+      IV.zV_init P.paddedMat P.tr P.scale (fun a _ u => P.frozen a u) (fun _ _ _ => 0)
+        (0 : Fin v → ℝ) 1 0 ξ i
+    _ = ξ i := by rw [Matrix.one_mulVec, zero_add]
 
 end VectorProgram
 

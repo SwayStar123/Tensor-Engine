@@ -82,8 +82,13 @@ theorem executed_driver_rate (hμ : GaussianInputs μ) (hi : RootRate μ fun _ x
     induction k with
     | zero =>
       intro hk
-      simpa only [ExecutedApprox, TraceRate, traceDistance, Nat.zero_add, Finset.univ_eq_empty,
-        Finset.sum_empty, Real.sqrt_zero] using (rootRate_zero γ)
+      -- At horizon zero the sum defining the distance has no columns.
+      have empty_dist {n : ℕ} (A B : Rows n 0) : traceDistance A B = 0 := by
+        unfold traceDistance
+        rw [Fin.sum_univ_zero, Real.sqrt_zero]
+      change RootRate γ (fun n ω =>
+        traceDistance (k := 0) (P.executedRows 0 n ω.1) (P.ketPrefix hk ω.2))
+      simpa only [empty_dist] using (rootRate_zero γ)
     | succ k ih =>
       intro hk
       have h := ih (Nat.le_of_succ_le hk)
