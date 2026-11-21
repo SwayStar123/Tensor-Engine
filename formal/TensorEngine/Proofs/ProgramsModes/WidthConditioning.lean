@@ -117,7 +117,8 @@ private lemma condMean_deviation_mul_le_tail {m : MeasurableSpace Ω} (hm : m �
   let s := {ω | ε / 2 ≤ Y ω}
   have hCE : Measurable[m] (condExp m P f) := stronglyMeasurable_condExp.measurable
   have hD : MeasurableSet[m] D := measurableSet_le measurable_const (hCE.sub measurable_const).abs
-  -- The tail of the original observable is measurable in the ambient space.
+  -- Use the ambient σ-algebra for the tail event and its indicator under P.
+  letI : MeasurableSpace Ω := mΩ
   have hs : MeasurableSet[mΩ] s := measurableSet_le measurable_const (hfm.sub measurable_const).abs
   have hYi : Integrable Y P := (hf.sub (integrable_const c)).abs
   have hTi : Integrable (s.indicator Y) P := hYi.indicator hs
