@@ -3,7 +3,7 @@
 
 * rules on tiny graphs: a group's fans are a member's; a broadcast group's backward sums over its members (G / 2 at
   init, (active + G) / 2 for an aligned grown part); routing carries each member's exposure k / N into the values'
-  gradient, the members' parameter gradients and Adam's eps; the derived route scale (aligned vs independent changes);
+  gradient and the members' parameter gradients; eps is undetermined along the exposure axes;
 * the executor against closed forms: the torch computations, per-member Muon / spheres in `EngineOptimizer`;
 * the frontend: an nn.Module MoE traced along width and an experts axis derives with no issues and trains a step;
 * under scale-invariant updates the router's per-axis product is degenerate where width and the experts grow
@@ -55,7 +55,7 @@ from tensor_engine.onset import cancelled, loss_ignored, orders, untrained
 from tensor_engine.primitives import of
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.desiderata import _vanishing_ray
-from tensor_engine.exponents import ONE, Envelope, ray_label
+from tensor_engine.exponents import ONE, Envelope, ray_label, without_axes
 from tensor_engine.linting import lint
 from tensor_engine.model_zoo.models import topk_moe
 from tensor_engine import onset
@@ -72,7 +72,7 @@ from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
 from tensor_engine import solve
 from tensor_engine.solve import evaluate, evaluate_resolved
-from tensor_engine.validate import (SMALL_SIZES, Check, compare, expected_quantities, gate, held_reading, measure,
+from tensor_engine.validate import (BASE_EPS, SMALL_SIZES, Check, compare, expected_quantities, gate, held_reading, measure,
                                      powered_seeds)
 from tests import references as ref
 from tests import slope_null
@@ -170,12 +170,18 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     for d, rules in ((fixed_derivation, fixed_adam), (fixed_topk_derivation, fixed_topk_adam),
                      (regime_iii_derivation, regime_iii_adam)):
         at_init = init_grad(d)
-        assert rules["gate"].eps == rules["gate"].multiplier + at_init and at_init.strictly_below(d.params["gate"].grad)
+        gate = rules["gate"]
+        assert at_init.strictly_below(d.params["gate"].grad)
+        assert ADAM.eps(d.params["gate"], gate.multiplier) == gate.multiplier + at_init
+        if gate.exposure.scale != ONE:
+            assert isinstance(gate.eps, Undetermined)
+        else:
+            assert gate.eps == gate.multiplier + at_init
     assert fixed_adam["gate"].lr == minus_one and fixed_adam["gate"].eps == minus_half
     assert fixed_sgd["gate"].lr == minus_one
     assert fixed_topk_adam["gate"].init_std == minus_half
     assert fixed_topk_adam["gate"].multiplier == one
-    assert fixed_topk_adam["gate"].lr == minus_one and fixed_topk_adam["gate"].eps == minus_one
+    assert fixed_topk_adam["gate"].lr == minus_one and isinstance(fixed_topk_adam["gate"].eps, Undetermined)
     assert fixed_topk_sgd["gate"].lr == fixed_sgd["gate"].lr
 
     # The paper agrees on effective init and epsilon-negligible Adam updates.
@@ -361,16 +367,32 @@ def test_per_head_muon_lr_uses_the_member_shape():
     assert per_head["W_q"].init_std == full["W_q"].init_std   # the same function at init
 
 
-def test_expert_exposure_enters_the_gradients_and_adams_eps():
-    """Along the experts axis (N grows, k fixed) each expert sees k / N of the positions: its gradient RMS carries
-    (k / N)^(1/2), so Adam's eps does, while its lr and init are a dense FFN's (Adam's update is scale-free)."""
+def test_expert_exposure_enters_the_gradient_rms():
+    """Each expert sees k / N of the positions, but Adam's scale-free update leaves its lr and init unchanged."""
     d, r = _moe_derived("sigmoid")
     for name in ("W_gate", "W_up", "W_down"):
         assert _along(d.params[name].grad, "experts") == -0.5, name
-        assert _along(r[name].eps, "experts") == -0.5, name
         assert _along(r[name].lr, "experts") == 0 and _along(r[name].init_std, "experts") == 0, name
     assert _along(d.grad["W_down"], "experts") == -0.5        # the values' gradient: exposure k / N
     assert _along(d.forward["routed"], "experts") == 0 and _along(d.delta["routed"], "experts") == 0
+
+
+def test_routed_adam_eps_keeps_its_reading_off_the_exposure_axes():
+    d, rules = _moe_derived("sigmoid")
+    exposures = parameter_exposures(d.graph, d.trained_uses)
+    routed = {op.param.name for op in d.graph.ops if op.param is not None and "support_over" in op.attrs}
+    assert routed == {name for name, exposure in exposures.items() if exposure.scale != ONE}
+    assert routed and d.stepped - routed
+    for name in d.stepped:
+        rule = rules[name]
+        reading = ADAM.eps(d.params[name], rule.multiplier)
+        if name in routed:
+            axes = exposures[name].scale.axes
+            assert isinstance(rule.eps, Undetermined), name
+            assert f"along {', '.join(sorted(axes))}" in rule.eps.reason, name
+            assert f"derived reading {without_axes(reading, axes)} off those axes" in rule.eps.reason, name
+        else:
+            assert isinstance(rule.eps, Mono) and rule.eps == reading, name
 
 
 def test_mono_top_requires_and_uses_an_exact_reference_size():
@@ -393,6 +415,7 @@ def test_mono_top_requires_and_uses_an_exact_reference_size():
     derivation = derive_for(graph(2), ADAM)
     rendered = parameterize(derivation, ADAM)
     assert rendered["W"].exposure == Exposure(Mono(), Fraction(1, 4))
+    assert rendered["W"].eps == ADAM.eps(derivation.params["W"], rendered["W"].multiplier)
     data = export_rules(derivation, rendered, optimizer=ADAM, base_sizes={})
     assert data["parameters"]["W"]["exposure"]["constant"] == {"numerator": 1, "denominator": 4}
     route = derivation.graph.tensors["routed"].producer
@@ -958,7 +981,7 @@ def test_sparse_routing_changes_adams_expert_lr_below_one_routed_position():
     graph = _minimal_routed_positions().along({"width": 1, "positions": 1, "experts": 2, "top": 0})
     rules_by_param = parameterize(derive_for(graph, ADAM), ADAM)
     assert rules_by_param["expert"].lr == Mono.of(t=-1)
-    assert rules_by_param["expert"].eps == Mono.of(t=-1)
+    assert isinstance(rules_by_param["expert"].eps, Undetermined)
 
 
 def _measure_sign_coherence(observe, experts, top, positions):
@@ -2298,7 +2321,7 @@ def test_an_nn_module_moe_traces_along_width_and_experts(router):
     assert parameterize(d, HYPERP)["router.weight"].lr == parameterize(derive_for(t.graph, declared), declared)[
         "router.weight"].lr
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
-    assert rules_["w_down"].eps.get("experts") == F_(-1, 2)
+    assert isinstance(rules_["w_down"].eps, Undetermined)
 
 
 COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay")
@@ -2331,7 +2354,13 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
         assert bool(differ) != normalize, (opt.name, sorted(differ))
     d = derive_for(t.graph, ADAM)
     assert _along(d.forward[route_op.output.name], "experts") == (0 if normalize else -1)
-    assert parameterize(d, ADAM)["w_down"].eps.get("experts") == (F_(-1, 2) if normalize else F_(-3, 2))
+    rendered = parameterize(d, ADAM)
+    assert isinstance(rendered["w_down"].eps, Undetermined)
+    router = rendered["router.weight"]
+    if normalize:
+        assert isinstance(router.eps, Undetermined)
+    else:
+        assert router.eps == ADAM.eps(d.params["router.weight"], router.multiplier)
 
 
 @pytest.mark.parametrize("normalize", [True, False])
@@ -2343,7 +2372,7 @@ def test_a_softmax_router_renormalised_at_top_one_is_held_at_its_init(normalize)
     rules_ = parameterize(derive_for(t.graph, ADAM), ADAM)
     assert rules_["router.weight"].init_std is not None and (rules_["router.weight"].lr is None) is normalize
     groups = t.param_groups(MoE(32, 4, 1, router="softmax", normalize=normalize), rules_, {"width": 32, "experts": 4},
-                            1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
+                            1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99), undetermined_eps=1e-8)
     assert ("router.weight" in {g["name"] for g in groups}) is not normalize
 
 
@@ -2352,10 +2381,15 @@ def test_traced_param_groups_step_each_member():
     t = _trace("sigmoid")
     model = MoE(32, 4)
     d = derive_for(t.graph, MUON)
-    groups = t.param_groups(model, parameterize(d, MUON), {"width": 32, "experts": 4}, 1e-2, 1e-8, optimizer=MUON,
-                            base_betas=(0.9, 0.99))
+    rendered = parameterize(d, MUON)
+    scale, betas = {"width": 32, "experts": 4}, (0.9, 0.99)
+    with pytest.raises(DerivationError, match="eps is undetermined"):
+        t.param_groups(model, rendered, scale, 1e-2, 1e-8, optimizer=MUON, base_betas=betas)
+    eps = 1e-7
+    groups = t.param_groups(model, rendered, scale, 1e-2, 1e-8, optimizer=MUON, base_betas=betas, undetermined_eps=eps)
     by_name = {g["name"]: g for g in groups}
     assert by_name["w_gate"]["group_ndim"] == 1 and by_name["w_gate"]["out_ndim"] == 1
+    assert by_name["w_gate"]["eps"] == eps
     assert by_name["router.weight"]["group_ndim"] == 0
     opt = EngineOptimizer(groups)
     loss = F.cross_entropy(model(torch.randint(0, 64, (2, 8))).flatten(0, 1), torch.randint(0, 64, (16,)))
@@ -2433,7 +2467,7 @@ def _measured(graph, optimizer, axis: str, ratios, base: dict, *, seeds: int, ba
     """The derivation (by default at the init reading), its checks along ``axis`` and the per-seed RMS ({ratio: {key:
     [seeds]}})."""
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, {}, batch=batch, seq=seq, seeds=seeds,
-                                       assumptions=assumptions)
+                                       assumptions=assumptions, undetermined_eps=BASE_EPS / seq)
     checks = compare(d.graph, d, axis, ratios, data, rules, step=1, first_step=executed.first_step)
     return d, data, {(c.quantity, c.name): c for c in checks}
 
@@ -2672,7 +2706,8 @@ def _product_counts(graph, base: dict, base_lr: float, seeds: int, ratios, monke
     with monkeypatch.context() as patch:
         _watch_routes(patch, lambda call: calls.append(_route_snapshot(call)))
         d, _, _, _ = measure(graph, ADAM, "granularity", ratios, base, {}, seeds=seeds, base_lr=base_lr,
-                             assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"])
+                             assumptions=INIT, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"],
+                             undetermined_eps=BASE_EPS / GRANULARITY["seq"])
     assert len(calls) == 2 * len(ratios) * seeds       # per seed: the passes before and after the step
     halves, nulls = np.empty((len(ratios), seeds)), np.empty((len(ratios), seeds))
     generator = torch.Generator().manual_seed(0)
@@ -2814,7 +2849,8 @@ def _routed_terms(monkeypatch, router_lr: float, ratios, seeds: int, step: int):
         _watch_routes(patch, observe)
         d, _, _, _ = measure(moe_block("sqrt_softplus", shared_act=None), ADAM, "granularity", ratios, MOE_BASE, {},
                              seeds=seeds, step=step, batch=GRANULARITY["batch"], seq=GRANULARITY["seq"],
-                             assumptions=Assumptions(gradient_scale="training"))
+                             assumptions=Assumptions(gradient_scale="training"),
+                             undetermined_eps=BASE_EPS / GRANULARITY["seq"])
     assert calls == (step + 1) * len(ratios) * seeds      # per seed: the preceding steps, then before and after
     return d, rms
 
