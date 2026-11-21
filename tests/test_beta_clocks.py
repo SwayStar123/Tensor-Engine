@@ -10,7 +10,8 @@ from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.calculus import (Chain, Elementwise, GapOrder, Grafted, Identity, MemoryClass, MemoryClocks,
                                     Orthogonal, gap_order, transform_rule_data)
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import TrainingScale, Undetermined, schedule
+from tensor_engine.primitives.route import moe_block
+from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, schedule
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import PostSecondMoment
@@ -114,6 +115,37 @@ def test_an_examples_clock_moves_each_gap_by_the_batch_ratio():
                           {"width": 1, "batch": 8, "tokens": 3}, 1.0, optimizer=optimizer, graph=graph,
                           base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0)
     assert groups[0]["betas"] == pytest.approx((1 - 8 * 0.01, 1 - 8 * 0.001), rel=1e-12)
+
+
+@pytest.mark.parametrize("clocks", [MemoryClocks(Mono.of(batch=1), Mono.of(tokens=-1)), None],
+                         ids=["declared", "default"])
+def test_beta_clocks_read_each_parameters_data_exposure(clocks):
+    graph = moe_block(shared_act=None)
+    optimizer = Chain(Elementwise(), memory_clocks=clocks)
+    training = _scale(**DECLARED)
+    d = derive_for(graph, optimizer)
+    rules = parameterize(d, optimizer, training=training)
+    uses = d.trained_uses
+    exposures = parameter_exposures(d.graph, uses)
+    routed = {op.param.name for op in d.graph.ops if op.param is not None
+              and op.output.name in uses and "support_over" in op.attrs}
+    assert rules.keys() == exposures.keys() == graph.params.keys()
+    assert routed and rules.keys() - routed
+
+    for name, rule in rules.items():
+        p = d.params[name]
+        data = optimizer.rule_data_for(p.param, p.geometry)
+        exposure = exposures[name]
+        expected = schedule(data, training, exposure=exposure)
+        unit = schedule(data, training)
+        betas = rule.one_minus_beta1, rule.one_minus_beta2
+        unit_betas = unit.one_minus_beta1, unit.one_minus_beta2
+        assert betas == (expected.one_minus_beta1, expected.one_minus_beta2), name
+        assert unit_betas == ((clocks.first, clocks.second) if clocks else (-unit.steps, -unit.steps)), name
+        for beta, clock in zip(betas, unit_betas):
+            shift = exposure.scale * (clock.get("batch") + clock.get("tokens"))
+            assert beta == clock + shift, name
+            assert (beta != clock) == (clocks is not None and name in routed), name
 
 
 def test_the_executed_heavy_ball_runs_the_rendered_beta():
