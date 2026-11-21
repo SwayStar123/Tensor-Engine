@@ -179,7 +179,70 @@ theorem singleMean_of_exchangeable (h : D.SymmetricRows) (hi : D.IntegrableRows)
 theorem sampleLimit_products (hw : Tendsto width atTop atTop) (h : D.SymmetricRows) (hm : D.PowerMeans)
     {r : ℕ} (G : BoundedContinuousFunction (Fin r → Fin d → ℝ) ℝ) (hG : G ∈ prodTests r d) :
     D.SampleLimit G := by
-  sorry
+  classical
+  obtain ⟨f, hf, hb, hGf⟩ := hG
+  choose L p hpl using hf
+  choose B hB using hb
+  -- Normalize each factor to the unit bound in the collision estimate.
+  let C (i : Fin r) : ℝ := 1 + |B i|
+  have hC (i : Fin r) : 0 < C i := add_pos_of_pos_of_nonneg one_pos (abs_nonneg _)
+  let g (i : Fin r) (x : Fin d → ℝ) := (C i)⁻¹ * f i x
+  have hgpl (i : Fin r) : Limits.PseudoLipschitz (g i) (|(C i)⁻¹| * |L i|) (p i) :=
+    (hpl i).const_mul _
+  have hgm (i : Fin r) : Measurable (g i) := (hgpl i).continuous.measurable
+  have hg1 (i : Fin r) (x : Fin d → ℝ) : |g i x| ≤ 1 := by
+    change |(C i)⁻¹ * f i x| ≤ 1
+    rw [abs_mul, abs_inv, abs_of_pos (hC i), inv_mul_le_iff₀ (hC i), mul_one]
+    exact (hB i x).trans ((le_abs_self _).trans (le_add_of_nonneg_left zero_le_one))
+  have hscale (x : Fin r → Fin d → ℝ) : G x = (∏ i, C i) * ∏ i, g i (x i) := by
+    rw [hGf x, ← prod_mul_distrib]
+    refine prod_congr rfl fun i _ => ?_
+    simp only [g, ← mul_assoc, mul_inv_cancel₀ (hC i).ne', one_mul]
+  let μ (m : ℕ) := (D.law m).map (D.row m)
+  haveI : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob
+  haveI : ∀ m, IsProbabilityMeasure (μ m) := fun m =>
+    (Measure.isProbabilityMeasure_map_iff (h.measurable_row m).aemeasurable).2 (D.law_prob m)
+  haveI : IsProbabilityMeasure D.noise := D.noise_prob
+  -- Markov bounds the row-law bad event by the first absolute error on the original space.
+  have havg (i : Fin r) : Programs.CvP μ (fun m x => (∑ j, g i (x j)) / width m)
+      (D.expectation (g i)) := by
+    obtain ⟨hi, ht⟩ := hm (g i) _ _ (hgpl i) 1 le_rfl
+    simp only [pow_one] at hi ht
+    let err (m : ℕ) (a : A m) := |D.average (g i) m a - D.expectation (g i)|
+    refine Programs.CvP.of_le (fun ε m => ENNReal.ofReal ((∫ a, err m a ∂D.law m) / ε)) ?_ ?_
+    · intro ε _
+      simpa only [err, zero_div, ENNReal.ofReal_zero] using ENNReal.tendsto_ofReal (ht.div_const ε)
+    · intro ε hε
+      filter_upwards [hi] with m him
+      have hA : Measurable (fun x : Fin (width m) → Fin d → ℝ => (∑ j, g i (x j)) / width m) :=
+        (Finset.measurable_sum _ fun j _ => (hgm i).comp (measurable_pi_apply j)).div_const _
+      dsimp only [μ]
+      rw [Measure.map_apply (h.measurable_row m) (measurableSet_le measurable_const (hA.sub measurable_const).abs)]
+      exact Programs.Univ.meas_ge_le_ofReal_integral him (fun _ => abs_nonneg _) hε
+  have hcanon := Blocks.exchangeable_product_limit hw μ h.exchangeable g hgm hg1
+    (fun i => D.expectation (g i)) havg Fin.val Fin.val_injective
+  -- Independent limit seeds factor the rescaled test integral.
+  have hlim : (∫ ξ, G (fun i => D.limitRow (ξ i)) ∂Measure.pi (fun _ : Fin r => D.noise)) =
+      (∏ i, C i) * ∏ i, D.expectation (g i) := by
+    simp_rw [hscale]
+    rw [integral_const_mul]
+    exact congrArg (fun t : ℝ => (∏ i, C i) * t)
+      (integral_fintype_prod_eq_prod (μ := fun _ : Fin r => D.noise) (fun i ξ => g i (D.limitRow ξ)))
+  intro ε hε
+  filter_upwards [Metric.tendsto_nhds.1 (hcanon.const_mul (∏ i, C i)) ε hε,
+    hw.eventually_ge_atTop r] with m hclose hfit β
+  -- Once the first r indices fit, exchangeability gives the same integral for every embedding.
+  have hvalid (i : Fin r) : i.val < width m := i.isLt.trans_le hfit
+  have he : (∫ x, ∏ i, g i (x (β i)) ∂μ m) = Blocks.sampleProduct μ g Fin.val m := by
+    rw [Blocks.sampleProduct, dif_pos hvalid]
+    exact Blocks.integral_prod_embedding (μ m) (h.exchangeable m) g hgm β (Fin.castLEEmb hfit)
+  have hmap : (∫ x, ∏ i, g i (x (β i)) ∂μ m) = ∫ a, ∏ i, g i (D.row m a (β i)) ∂D.law m :=
+    integral_map (h.measurable_row m).aemeasurable
+      (Finset.measurable_prod _ fun i _ => (hgm i).comp (measurable_pi_apply (β i))).aestronglyMeasurable
+  rw [hlim]
+  simp_rw [hscale]
+  rw [integral_const_mul, ← hmap, he]
+  simpa only [Real.dist_eq] using hclose
 
 /-- Uniform first moments control tightness along every subsequence of injective row selections. -/
 theorem tight_selected_rows (h : D.SymmetricRows) (hmean : ForPL D.SingleMean) {r : ℕ}
@@ -191,7 +254,65 @@ theorem tight_selected_rows (h : D.SymmetricRows) (hmean : ForPL D.SingleMean) {
 theorem sampleLimit_of_products (h : D.SymmetricRows) (hmean : ForPL D.SingleMean) {r : ℕ}
     (hp : ∀ G ∈ prodTests r d, D.SampleLimit G) (F : BoundedContinuousFunction (Fin r → Fin d → ℝ) ℝ) :
     D.SampleLimit F := by
-  sorry
+  classical
+  intro ε hε
+  -- Failure of uniformity selects one offending embedding at each width of a subsequence.
+  by_contra hne
+  obtain ⟨s, hs, hbad⟩ := extraction_of_frequently_atTop (not_eventually.1 hne)
+  choose β hβ using fun j => not_forall.mp (hbad j)
+  let X (j : ℕ) (a : A (s j)) (i : Fin r) := D.row (s j) a (β j i)
+  let Z (ξ : Fin r → Ξ) (i : Fin r) := D.limitRow (ξ i)
+  have hX (j : ℕ) : Measurable (X j) :=
+    measurable_pi_iff.2 fun i => (measurable_pi_apply (β j i)).comp (h.measurable_row (s j))
+  have hZ : Measurable Z := measurable_pi_iff.2 fun i => h.measurable_limit.comp (measurable_pi_apply i)
+  haveI : IsProbabilityMeasure D.noise := D.noise_prob
+  let μ (j : ℕ) : ProbabilityMeasure (Fin r → Fin d → ℝ) :=
+    ⟨(D.law (s j)).map (X j), (Measure.isProbabilityMeasure_map_iff (hX j).aemeasurable).2 (D.law_prob _)⟩
+  let ν : ProbabilityMeasure (Fin r → Fin d → ℝ) :=
+    ⟨(Measure.pi (fun _ : Fin r => D.noise)).map Z,
+      (Measure.isProbabilityMeasure_map_iff hZ.aemeasurable).2 inferInstance⟩
+  -- Pull tests of the tuple laws back to the integrals in SampleLimit.
+  have hfin (G : BoundedContinuousFunction (Fin r → Fin d → ℝ) ℝ) (j : ℕ) :
+      (∫ x, G x ∂(μ j : Measure _)) = ∫ a, G (X j a) ∂D.law (s j) :=
+    integral_map (hX j).aemeasurable G.continuous.aestronglyMeasurable
+  have hlim (G : BoundedContinuousFunction (Fin r → Fin d → ℝ) ℝ) :
+      (∫ x, G x ∂(ν : Measure _)) = ∫ ξ, G (Z ξ) ∂Measure.pi (fun _ : Fin r => D.noise) :=
+    integral_map hZ.aemeasurable G.continuous.aestronglyMeasurable
+  have hprod : ∀ G ∈ prodTests r d, Tendsto (fun j => ∫ x, G x ∂(μ j : Measure _)) atTop
+      (𝓝 (∫ x, G x ∂(ν : Measure _))) := by
+    intro G hG
+    apply Metric.tendsto_nhds.2
+    intro δ hδ
+    filter_upwards [hs.tendsto_atTop.eventually (hp G hG δ hδ)] with j hj
+    rw [Real.dist_eq, hfin G j, hlim G]
+    exact hj (β j)
+  -- Linearity extends product convergence to the span containing the separating algebra.
+  have hspan : ∀ G ∈ Submodule.span ℝ (prodTests r d), Tendsto (fun j => ∫ x, G x ∂(μ j : Measure _)) atTop
+      (𝓝 (∫ x, G x ∂(ν : Measure _))) := by
+    intro G hG
+    induction hG using Submodule.span_induction with
+    | mem x hx => exact hprod x hx
+    | zero => simp
+    | add x y _ _ hx hy =>
+      simp only [BoundedContinuousFunction.coe_add, Pi.add_apply]
+      simp_rw [integral_add (x.integrable _) (y.integrable _)]
+      exact hx.add hy
+    | smul a x _ hx =>
+      simp only [BoundedContinuousFunction.coe_smul, smul_eq_mul, integral_const_mul]
+      exact hx.const_mul a
+  have hsep : ((StarAlgebra.adjoin ℝ (prodTests r d)).map
+      (BoundedContinuousFunction.toContinuousMapStarₐ ℝ)).SeparatesPoints := fun x y hxy => by
+    obtain ⟨G, hG, hneG⟩ := exists_prodTest_ne hxy
+    exact ⟨_, ⟨_, StarSubalgebra.mem_map.2 ⟨G, StarAlgebra.subset_adjoin ℝ _ hG, rfl⟩, rfl⟩, hneG⟩
+  -- Tightness identifies the weak limit along these very selections.
+  have htight : IsTightMeasureSet {(μ j : Measure (Fin r → Fin d → ℝ)) | j} :=
+    D.tight_selected_rows h hmean s hs β
+  have hweak : Tendsto μ atTop (𝓝 ν) := ProbabilityMeasure.tendsto_of_tight_of_separatesPoints ℝ
+    htight hsep fun G hG => hspan G (mem_span_prodTests hG)
+  have htest := (ProbabilityMeasure.tendsto_iff_forall_integral_tendsto.1 hweak) F
+  obtain ⟨j, hj⟩ := (Metric.tendsto_nhds.1 htest ε hε).exists
+  rw [Real.dist_eq, hfin F j, hlim F] at hj
+  exact (hβ j) hj
 
 /-- Conditional contraction and exchangeable sampling use only the marginal mean estimates. -/
 theorem meanModes_of_estimates (hw : Tendsto width atTop atTop) (h : D.SymmetricRows)
