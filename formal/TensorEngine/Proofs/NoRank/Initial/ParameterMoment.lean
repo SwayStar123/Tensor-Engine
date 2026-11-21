@@ -68,9 +68,15 @@ theorem freeMoment_smooth {b : ℕ} (hP : SmoothThrough P K (b + 1)) :
       ∀ o : Readout r d K, o.Regular → o.ignoreExtra.Regular := by
   refine ⟨⟨?_, ?_⟩, ?_⟩
   · intro j hj
-    -- A matrix-free slot uses the constant zero kernel on both sides.
-    have h := joint_ignoreExtra (r := r) (k := j) (hP.1 j hj)
-    cases hm : P.mat j <;> simpa only [Program.input, Program.freeMoment, hm, ignoreExtra] using h
+    cases hm : P.mat j with
+    | none =>
+      -- A matrix-free slot uses the zero kernel on the enlarged domain.
+      simp only [Program.input, Program.freeMoment, hm]
+      exact (GenX.plx_const (m := ((r + 1) + j) + (d + j)) 0).pl
+    | some w =>
+      -- The active kernel drops the new scalar and keeps every row coordinate.
+      simpa only [Program.input, Program.freeMoment, hm] using
+        (joint_ignoreExtra (r := r) (k := j) (hP.1 j hj))
   · intro j hj
     by_cases heq : j = b
     · subst j
@@ -110,6 +116,13 @@ private theorem fixed_freeMoment_psi (b j : ℕ) (c : Fin r → ℝ) (s : ℝ)
   · simp only [fixed, Program.freeMoment, if_pos hj, Fin.append_left, Fin.snoc_last]
   · simp only [fixed, Program.freeMoment, if_neg hj, ignoreExtra_append]
 
+/-- At an executed slot, the empirical moment averages the kernel over the row prefix. -/
+private theorem momentAt_eq_avg {n k j : ℕ} (c : Fin r → ℝ) (q : Draw M d n) (hj : j ≤ k) :
+    P.momentAt k c q j =
+      (∑ i, fixed P.ψ c j (fun t : Fin j => P.momentAt k c q t)
+        (Fin.append (q.1 i) fun t : Fin j => P.rows k c q i (Fin.castLE hj t))) / n :=
+  (IV.momV_eq (ψ := fixed P.ψ c) q.1 (P.rows k c q) j).trans (dif_pos hj)
+
 private theorem momentAt_prefix {n a K : ℕ} (c : Fin r → ℝ) (q : Draw M d n) (ha : a ≤ K) :
     ∀ j ≤ a, P.momentAt K c q j = P.momentAt a c q j := by
   -- Each new matrix instruction appends one coordinate to the existing row.
@@ -131,9 +144,9 @@ private theorem momentAt_prefix {n a K : ℕ} (c : Fin r → ℝ) (q : Draw M d 
     have hr (i : Fin n) (t : Fin j) :
         P.rows K c q i (Fin.castLE (hj.trans ha) t) = P.rows a c q i (Fin.castLE hj t) :=
       rows i (Fin.castLE hj t)
-    conv_lhs => rw [IV.momV_eq, dif_pos (hj.trans ha)]
-    conv_rhs => rw [IV.momV_eq, dif_pos hj]
-    congr 1
+    -- Both averages use the same width, and their kernel arguments agree row by row.
+    rw [momentAt_eq_avg P c q (hj.trans ha), momentAt_eq_avg P c q hj]
+    apply congrArg (fun z : ℝ => z / n)
     refine Finset.sum_congr rfl fun i _ => ?_
     rw [hm, funext (hr i)]
 
@@ -158,19 +171,21 @@ theorem freeMoment_eval {b : ℕ} (hb : b ≤ K) (h : ParameterOnly (P.ψ b)) {n
         -- Positive width makes the empirical average of the broadcast scalar equal to s.
         calc
           B.momentAt k (Fin.snoc c s) q b = s := by
-            rw [IV.momV_eq, dif_pos hj]
+            rw [momentAt_eq_avg B (Fin.snoc c s) q hj]
             simp only [B, fixed_freeMoment_psi, if_pos rfl, Finset.sum_const, Finset.card_univ,
               Fintype.card_fin, nsmul_eq_mul]
-            exact mul_div_cancel_left₀ _ (by exact_mod_cast hn.ne')
+            exact mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr hn.ne')
           _ = v := hs hj
           _ = P.momentAt k c q b := momentAt_prefix P c q hk b hj
       · have hm : (fun t : Fin j => B.momentAt k (Fin.snoc c s) q t) =
             fun t : Fin j => P.momentAt k c q t :=
           funext fun t => ih t t.isLt (t.isLt.le.trans hj)
-        conv_lhs => rw [IV.momV_eq, dif_pos hj]
-        conv_rhs => rw [IV.momV_eq, dif_pos hj]
+        -- Outside the freed slot each summand uses the original kernel at the common prefix.
+        rw [momentAt_eq_avg B (Fin.snoc c s) q hj, momentAt_eq_avg P c q hj]
+        apply congrArg (fun z : ℝ => z / n)
+        refine Finset.sum_congr rfl fun i _ => ?_
         rw [hm, hr]
-        simp only [B, fixed_freeMoment_psi, if_neg hjb]
+        exact (fixed_freeMoment_psi P b j c s _ _).trans (if_neg hjb)
   have rows (s : ℝ) : ∀ k ≤ K, (b < k → s = v) →
       B.rows k (Fin.snoc c s) q = P.rows k c q := by
     intro k
@@ -192,9 +207,13 @@ theorem freeMoment_eval {b : ℕ} (hb : b ≤ K) (h : ParameterOnly (P.ψ b)) {n
         funext i
         unfold IV.inpV
         rw [hms, hr, fixed_freeMoment_input P b c s]
+        -- The replacement copies σ, and momentAt unfolds to the same IV moment.
+        rfl
       funext i
       simp only [Program.rows, IV.gvarsV] at hx hr ⊢
       rw [hx, hr]
+      -- The replacement also copies the orientation and the matrix used by matIndex.
+      rfl
   constructor
   · intro s j hj
     have hjK := hj.le.trans hb
