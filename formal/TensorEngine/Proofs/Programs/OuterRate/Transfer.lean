@@ -288,9 +288,13 @@ private theorem rootRate_rms_triangle {A B C : ∀ n, Ω n → Fin n → ℝ}
   change δ / 2 * s ≤ |ResNet.nrm (a - b)| ∨ δ / 2 * s ≤ |ResNet.nrm (b - c)|
   rw [abs_of_nonneg (ResNet.nrm_nonneg _)] at hω
   rw [abs_of_nonneg (ResNet.nrm_nonneg (a - b)), abs_of_nonneg (ResNet.nrm_nonneg (b - c))]
+  -- Cancel the intermediate row coordinate before applying the RMS triangle inequality.
+  have hsplit : a - c = (fun i => (a - b) i + (b - c) i) := by
+    funext i
+    exact (sub_add_sub_cancel (a i) (b i) (c i)).symm
   have htri : ResNet.nrm (a - c) ≤ ResNet.nrm (a - b) + ResNet.nrm (b - c) := by
-    simpa only [Pi.add_apply, Pi.sub_apply, sub_add_sub_cancel] using
-      ResNet.nrm_add_le (a - b) (b - c)
+    rw [hsplit]
+    exact ResNet.nrm_add_le (a - b) (b - c)
   by_cases hab : δ / 2 * s ≤ ResNet.nrm (a - b)
   · exact Or.inl hab
   · right
@@ -314,11 +318,11 @@ theorem coupled_outer_register_rate {E : ∀ n, Ω n → Rows n j} (hm : ∀ n, 
   -- Insert the zero-scalar empirical register on the same iid rows and anchors.
   refine rootRate_rms_triangle (A := fun n ω => empirical (t n ω) (R n ω))
     (B := fun n ω => empirical 0 (U n ω)) (C := fun n ω => integrated (U n ω)) ?_ ?_
-  · -- The reference trace has zero error against itself, so R2 supplies both envelopes.
-    have hself : TraceRate μ U U := by
-      simpa [TraceRate, traceDistance, Stab.ms] using rootRate_zero μ
-    exact empirical_outer_perturbation hq ht (coupled_coordinate_envelope hm hlaw hΦ hR)
-      (coupled_coordinate_envelope hm hlaw hΦ hself) hR
+  · -- Apply the empirical bound with the executed and iid coordinate envelopes.
+    have href : CompleteOrder μ 0 (fun n ω => ‖U n ω‖) :=
+      reference_coordinate_envelope hm hlaw hΦ
+    exact empirical_outer_perturbation (A := R) (B := U) hq ht
+      (coupled_coordinate_envelope hm hlaw hΦ hR) href hR
   · -- Inserting a zero scalar is an isometry for the product norm.
     have hzero : Limits.PLn (fun x : (Fin k → ℝ) × Rows r k => q (0, x)) |L| p := by
       refine hq.comp_hom (AddMonoidHom.inr (Fin d → ℝ) ((Fin k → ℝ) × Rows r k)) ?_
@@ -326,11 +330,14 @@ theorem coupled_outer_register_rate {E : ∀ n, Ω n → Rows n j} (hm : ∀ n, 
       change max ‖(0 : Fin d → ℝ)‖ ‖x‖ ≤ ‖x‖
       rw [norm_zero]
       exact max_le (norm_nonneg x) le_rfl
-    let residual (n : ℕ) (x : Rows n j) :=
-      let u := fun i => Φ (x i)
+    let residual (n : ℕ) (x : Rows n j) : ℝ :=
+      let u : Rows n k := fun i => Φ (x i)
       ResNet.nrm (empirical 0 u - integrated u)
-    have hiid : RootRate (fun n => Limits.weightLaw n j) residual :=
-      iid_anchored_vstat_rate hΦ hzero
+    -- Expose the pointwise residual in the form used by the iid sampling theorem.
+    have hiid : RootRate (fun n => Limits.weightLaw n j) residual := by
+      simp only [residual, ResNet.nrm, Pi.sub_def, empirical, integrated]
+      exact iid_anchored_vstat_rate (Φ := Φ) (r := r) (q := fun x => q (0, x))
+        (L := |L|) (b := p) hΦ hzero
     -- Pull the iid tail bound back through the driver at each positive width.
     intro ε hε δ hδ
     refine Rate.rateIdeal_summableRate.mono (fun m => ?_) (hiid ε hε δ hδ)

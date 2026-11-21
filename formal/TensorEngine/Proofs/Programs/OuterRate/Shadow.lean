@@ -21,7 +21,9 @@ private lemma gaussian_mean_rootRate_of_growth {k : ℕ} {f : (Fin k → ℝ) �
   -- Raising the growth bound to the requested even power preserves Gaussian integrability.
   have hp' : 2 * p ≠ 0 := by omega
   have hmem : MemLp f (2 * p : ℕ) (stdPi k) := by
-    apply (integrable_norm_rpow_iff hf.aestronglyMeasurable (Nat.cast_ne_zero.mpr hp') (by simp)).1
+    -- The whole even exponent is a finite natural cast in ℝ≥0∞.
+    apply (integrable_norm_rpow_iff hf.aestronglyMeasurable
+      (Nat.cast_ne_zero.mpr hp') (ENNReal.natCast_ne_top (2 * p))).1
     simp only [ENNReal.toReal_natCast, Real.rpow_natCast, Real.norm_eq_abs]
     refine integrable_stdPi_of_growth (hf.abs.pow (2 * p)).aestronglyMeasurable
       (C := C ^ (2 * p)) (r := q * (2 * p)) fun u => ?_
@@ -140,8 +142,9 @@ private theorem rootRate_differentiableAt {Ω : ℕ → Type*} [∀ n, Measurabl
   have hw : 0 < w n η := Real.rpow_pos_of_pos (zero_lt_one.trans_le hn) _
   have hw1 : w n η ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos hn
     (by linarith [show η ≤ 1 / 2 from min_le_right _ _])
+  -- Both exponents have the same offset, and the width is at least one.
   have hwε : w n η ≤ w n ε := Real.rpow_le_rpow_of_exponent_le hn
-    (add_le_add_left (min_le_left ε (1 / 2 : ℝ)) _)
+    (add_le_add le_rfl (show η ≤ ε from min_le_left _ _))
   -- Outside the union the sup norm satisfies the same strict bound as each coordinate.
   have hnorm : ‖X (n + 1) ω - x‖ < d * w n η := by
     apply (pi_norm_lt_iff (mul_pos hd hw)).2
@@ -186,17 +189,19 @@ theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
     | false => exact hA
     | true => exact hB
   -- Both recursions subtract an inner product over the earlier same-class columns.
+  let numerator (a b : ℕ) (H : ℕ → ℕ → ℝ) : ℝ :=
+    H a b - ∑ t : Fin b, if c t = c a then cholRec c H b t * cholRec c H a t else 0
   have residual (a b : ℕ) (ha : a ≤ k) (hb : b ≤ k)
       (hbrow : ∀ t : Fin b, R fun H => cholRec c H b t)
-      (harow : ∀ t : Fin b, R fun H => cholRec c H a t) :
-      R (fun H => H a b - ∑ t : Fin b, if c t = c a then
-        cholRec c H b t * cholRec c H a t else 0) := by
+      (harow : ∀ t : Fin b, R fun H => cholRec c H a t) : R (numerator a b) := by
     let term (H : ℕ → ℕ → ℝ) (t : Fin b) :=
       if c t = c a then cholRec c H b t * cholRec c H a t else 0
     have hterm (t : Fin b) : R (fun H => term H t) := by
       by_cases ht : c t = c a
       · simp only [term, if_pos ht]
-        exact pair _ _ (hbrow t) (harow t) (fun x y => x * y)
+        -- Use the two entries in column t as the coordinates of the product.
+        exact pair (fun H => cholRec c H b t) (fun H => cholRec c H a t)
+          (hbrow t) (harow t) (fun x y => x * y)
           ((differentiableAt_apply false _).mul (differentiableAt_apply true _))
       · simpa only [R, term, if_neg ht, sub_self] using rootRate_zero μ
     have hsum : R (fun H => ∑ t, term H t) :=
@@ -238,9 +243,13 @@ theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
             -- The quotient is differentiable at the nonzero limiting denominator.
             have hr := residual a b ha hb (fun t => iha b hba hb hcb t) (fun t => ihb t t.isLt)
             simp only [entry]
-            refine pair _ (fun H => cholRec c H b b) hr (iha b hba hb hcb b) (fun x y => x / y) ?_
+            refine pair (numerator a b) (fun H => cholRec c H b b) hr
+              (iha b hba hb hcb b) (fun x y => x / y) ?_
+            -- The true coordinate of the limiting pair is the nonzero pivot.
+            let z₀ : Bool → ℝ := fun i => cond i (cholRec c S b b) (numerator a b S)
             simp only [div_eq_mul_inv]
-            exact (differentiableAt_apply false _).mul ((differentiableAt_apply true _).inv h0)
+            exact (differentiableAt_apply false z₀).mul
+              ((differentiableAt_apply true z₀).inv (show z₀ true ≠ 0 from h0))
           · have entry (H : ℕ → ℕ → ℝ) := cholRec_lt_ne c H hba hc
             simpa only [R, entry, sub_self] using rootRate_zero μ
         · -- On the diagonal the inner induction gives every preceding entry of row a.
@@ -402,7 +411,9 @@ private theorem rootRate_sub_sum_error {Ω : ℕ → Type*} [∀ n, MeasurableSp
         |(X n ω - x) - ∑ u, (Y u n ω - y u)| := by
           rw [Finset.sum_sub_distrib]
           exact congrArg abs (by ring)
-    _ ≤ _ := (abs_sub _ _).trans (add_le_add_left (Finset.abs_sum_le_sum_abs _ _) _)
+    -- Bound the difference first, then bound the absolute value of the correction sum.
+    _ ≤ |X n ω - x| + |∑ u, (Y u n ω - y u)| := abs_sub _ _
+    _ ≤ _ := add_le_add le_rfl (Finset.abs_sum_le_sum_abs (fun u => Y u n ω - y u) Finset.univ)
 
 /-- P74 (4)–(7), the projected innovation and the transpose correction in empirical row coordinates. -/
 theorem opposite_class_slots_rate (hφ : GenX.JointPL φ) {K k : ℕ}
@@ -642,7 +653,8 @@ theorem resampled_trace_of_parameterRate (hφ : GenX.JointPL φ) (K : ℕ)
       have hbase : 1 + ‖u‖ + ‖u‖ ≤ 2 * (1 + ‖u‖) := by linarith
       calc
         _ ≤ L c * (1 + ‖u‖ + ‖u‖) ^ p c * err n E := by
-          simpa only [sub_self, norm_zero, add_zero] using h
+          -- The G-coordinate is slot zero of the state, evaluated at the same innovation.
+          simpa only [Z, GenX.zG, err, sub_self, norm_zero, add_zero] using h
         _ ≤ L c * (2 * (1 + ‖u‖)) ^ p c * err n E := by
           exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left
             (pow_le_pow_left₀ (by positivity) hbase _) (hL c)) (norm_nonneg _)
@@ -681,8 +693,11 @@ theorem resampled_trace_of_parameterRate (hφ : GenX.JointPL φ) (K : ℕ)
     hθ ε hε (δ / C) (div_pos hδ hC)
   refine Rate.rateIdeal_summableRate.mono (fun m => ?_)
     (Rate.rateIdeal_summableRate.add (Rate.rateIdeal_summableRate.add hball hweight) htail)
+  -- Split off the tail, then bound the union of the ball and weight events.
   refine (measure_mono (t := ballBad (m + 1) ∪ weightBad (m + 1) ∪ tail (m + 1)) ?_).trans
-    ((measure_union_le _ _).trans (add_le_add_right (measure_union_le _ _) _))
+    ((measure_union_le _ _).trans
+      (add_le_add (measure_union_le (μ := Limits.weightLaw (m + 1) K)
+        (ballBad (m + 1)) (weightBad (m + 1))) le_rfl))
   intro E hE
   by_contra hout
   simp only [Set.mem_union, not_or] at hout
