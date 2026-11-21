@@ -1,6 +1,9 @@
+import TensorEngine.Proofs.Blocks.Iid
+import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Programs.Initial.Law
 import TensorEngine.Proofs.Programs.Initial.PL
 import TensorEngine.Proofs.VardimRate.Summability
+import TensorEngine.Proofs.VardimReal.Propagate
 
 open MeasureTheory Filter
 open scoped Matrix ENNReal Topology
@@ -67,11 +70,100 @@ def inputLaw (n : C → ℕ) : Measure (I.Rows n × (WIdx S n → ℝ)) :=
   (Measure.pi fun c : C => Measure.pi fun _ : Fin (n c) =>
     (stdPi I.d).map (fun ξ => I.classMean c + I.classLoading c *ᵥ ξ)).prod (law S n)
 
+private theorem seedBlock_law (m : ℕ) (hm : 0 < m) :
+    MeasurePreserving (fun z : Fin m × Fin m → ℝ =>
+      Ops.linear (1 / Real.sqrt m) (fun i l => z (i, l)) (fun _ => 1))
+      (stdG (Fin m × Fin m)) (stdPi m) := by
+  have hrows : MeasurePreserving (fun (z : Fin m × Fin m → ℝ) i l => z (i, l))
+      (stdG (Fin m × Fin m)) (Limits.weightLaw m m) :=
+    ⟨by fun_prop, Blocks.stdG_nested m m⟩
+  -- Each of the m independent summands has coefficient 1 / √m.
+  have hm' : (0 : ℝ) < m := by exact_mod_cast hm
+  have hv : (1 / Real.sqrt m) ^ 2 * (m : ℝ) = 1 := by
+    rw [div_pow, one_pow, Real.sq_sqrt hm'.le, one_div, inv_mul_cancel₀ hm'.ne']
+  have hlin : MeasurePreserving (fun W : Fin m → Fin m → ℝ =>
+      Ops.linear (1 / Real.sqrt m) W (fun _ => 1)) (Limits.weightLaw m m) (stdPi m) := by
+    refine ⟨measurable_pi_iff.2 fun i => ?_, ?_⟩
+    · simp only [Ops.linear_apply, mul_one]
+      exact (Finset.measurable_sum (f := fun l (W : Fin m → Fin m → ℝ) => W i l) _ fun l _ =>
+        (measurable_pi_apply l).comp (measurable_pi_apply i)).mul_const _
+    · simpa only [one_pow, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
+        nsmul_eq_mul, mul_one, hv, Real.toNNReal_one, stdPi] using
+        Limits.map_linear_gaussian (m := m) (1 / Real.sqrt m) (fun _ : Fin m => (1 : ℝ))
+  exact hlin.comp hrows
+
+private theorem seedBlock_cast {m r s : ℕ} (hr : m = r) (hs : m = s)
+    (W : Fin r → Fin s → ℝ) (i : Fin m) :
+    eg (Ops.linear (1 / Real.sqrt s) W (fun _ => 1)) i =
+      Ops.linear (1 / Real.sqrt m) (fun p q => W (Fin.cast hr p) (Fin.cast hs q)) (fun _ => 1) i := by
+  -- At the common width the zero extension evaluates at the original finite row.
+  subst r
+  subst s
+  simp only [eg, dif_pos i.isLt]
+
 /-- R2 uses independent unit Gaussian seed vectors even at width one. -/
 theorem seedSplit_law (n : C → ℕ) (hn : ∀ c, 0 < n c) :
     (law (I.encoded S φ) n).map (I.seedSplit S φ n) =
       (Measure.pi fun j : Fin I.d => stdPi (n (I.cls j))).prod (law S n) := by
-  sorry
+  classical
+  let A := I.encoded S φ
+  let d (j : Fin I.d) := n (I.cls j)
+  let Entry := Σ j : Fin I.d, Fin (d j) × Fin (d j)
+  have hrow (j : Fin I.d) : d j = n (A.target (Fin.natAdd S.M j)) := by
+    simp only [d, A, encoded, Fin.addCases_right]
+  have hcol (j : Fin I.d) : d j = n (A.source (Fin.natAdd S.M j)) := by
+    simp only [d, A, encoded, Fin.addCases_right]
+  -- Read all fresh entries and all original entries as one family of distinct coordinates.
+  let fresh : Entry → WIdx A n := Sigma.map (Fin.natAdd S.M) fun j =>
+    Prod.map (Fin.cast (hrow j)) (Fin.cast (hcol j))
+  let orig : WIdx S n → WIdx A n := Sigma.map (Fin.castAdd I.d) fun w =>
+    Prod.map (Fin.cast (by simp only [A, encoded, Fin.addCases_left]))
+      (Fin.cast (by simp only [A, encoded, Fin.addCases_left]))
+  have hf : Function.Injective fresh := by
+    refine Function.Injective.sigma_map (fun _ _ h => (Fin.natAdd_inj S.M).1 h) fun j => ?_
+    exact (Fin.cast_injective _).prodMap (Fin.cast_injective _)
+  have ho : Function.Injective orig := by
+    refine Function.Injective.sigma_map (Fin.castAdd_injective S.M I.d) fun w => ?_
+    exact (Fin.cast_injective _).prodMap (Fin.cast_injective _)
+  let select := Sum.elim fresh orig
+  have hinj : Function.Injective select := hf.sumElim ho fun x a h =>
+    IV.natAdd_ne_castAdd x.1 a.1 (congrArg Sigma.fst h)
+  have hselect : MeasurePreserving (fun (W : WIdx A n → ℝ) b => W (select b))
+      (law A n) (stdG (Entry ⊕ WIdx S n)) :=
+    ⟨measurable_pi_iff.2 fun b => measurable_pi_apply (select b), stdG_map_comp hinj⟩
+  have hsplit := measurePreserving_sumPiEquivProdPi
+    (X := fun _ : Entry ⊕ WIdx S n => ℝ) (fun _ => ProbabilityTheory.gaussianReal 0 1)
+  -- Group the fresh coordinates by matrix label, allowing a different width at every label.
+  have hgroup : MeasurePreserving (fun (z : Entry → ℝ) (j : Fin I.d) (p : Fin (d j) × Fin (d j)) =>
+      z ⟨j, p⟩) (stdG Entry) (Measure.pi fun j : Fin I.d => stdG (Fin (d j) × Fin (d j))) := by
+    refine ⟨measurable_pi_iff.2 fun j => measurable_pi_iff.2 fun p =>
+      measurable_pi_apply (⟨j, p⟩ : Entry), ?_⟩
+    simpa only [Measure.infinitePi_eq_pi, stdG] using Measure.infinitePi_map_piCurry
+      (fun (j : Fin I.d) (_ : Fin (d j) × Fin (d j)) => ProbabilityTheory.gaussianReal 0 1)
+  have hblocks := measurePreserving_pi (fun j : Fin I.d => stdG (Fin (d j) × Fin (d j)))
+    (fun j => stdPi (d j)) (fun j => seedBlock_law (d j) (hn (I.cls j)))
+  have hprod := (hblocks.comp hgroup).prod (MeasurePreserving.id (law S n))
+  -- In the prefix the gate and scale are both one, so execution reads precisely these row sums.
+  have heq : I.seedSplit S φ n = fun W =>
+      (fun j => Ops.linear (1 / Real.sqrt (d j)) (fun i l => W (fresh ⟨j, i, l⟩)) (fun _ => 1),
+       fun a => W (orig a)) := by
+    funext W
+    apply Prod.ext
+    · funext j i
+      change execute A n W I.d j i = _
+      have hm : A.mat j = Fin.natAdd S.M j := by
+        change IV.encMat S.mat I.d j = _
+        simp only [IV.encMat, dif_pos j.isLt, Fin.natAdd]
+      have ht : A.tr j = false := if_pos j.isLt
+      have hx (t : ℕ) : input A n (execute A n W j.val) t = 1 := by
+        simp only [input, A, encoded, IV.encSig, if_pos j.isLt, if_neg (Nat.not_le_of_lt j.isLt), mul_one]
+      rw [execute_at A n W j]
+      simp only [next, ht, Bool.false_eq_true, if_false, hx]
+      rw [hm]
+      exact seedBlock_cast (hrow j) (hcol j) (matrix A W (Fin.natAdd S.M j)) i
+    · rfl
+  rw [heq]
+  exact ((hprod.comp hsplit).comp hselect).map_eq
 
 /-- R2, the VarDim analogue of the joint finite-width law in netsor_initial_vectors. -/
 theorem split_law (n : C → ℕ) (hn : ∀ c, 0 < n c) :
