@@ -87,6 +87,63 @@ theorem classAverage_local_lipschitz (c : C) (R J : ℝ) (hJ : 0 ≤ J) :
           H * (1 + U) ^ e / Real.sqrt ν * Real.sqrt (∑ x, (W x - W' x) ^ 2) := by
   sorry
 
+include P in
+/-- One Markov bound covers all reads, at a cost of at most the largest class width. -/
+private theorem boundedReads_compl_le (R : ℝ) (q : ℕ) :
+    ∃ H : ℝ, 0 ≤ H ∧ ∀ (N : C → ℕ) (ν U : ℝ), Balanced N R ν → 0 < U →
+      law S N (boundedReads S T N U)ᶜ ≤ ENNReal.ofReal (R * ν * H / U ^ q) := by
+  obtain ⟨Ms, hs⟩ := uniform_scalar_moments_feedback (R := R) S P
+  obtain ⟨Mv, hv⟩ := uniform_moments_feedback (R := R) S P
+  let H := ∑ k : Fin T, (|Ms k q| + |Mv k q|)
+  refine ⟨H, sum_nonneg (fun k _ => add_nonneg (abs_nonneg _) (abs_nonneg _)), ?_⟩
+  intro N ν U hB hU
+  let X (k : Fin T) (W : WIdx S N → ℝ) := |outMoment S N W k| ^ q + empMoment S N W k q
+  let Y (W : WIdx S N → ℝ) := ∑ k, X k W
+  have hx (k : Fin T) (W : WIdx S N → ℝ) : 0 ≤ X k W :=
+    add_nonneg (pow_nonneg (abs_nonneg _) _) (empMoment_nonneg N W k q)
+  have hy (W : WIdx S N → ℝ) : 0 ≤ Y W := sum_nonneg fun k _ => hx k W
+  have hi (k : Fin T) : Integrable (X k) (law S N) :=
+    (hs N ν hB k k.isLt q).1.add (hv N ν hB k k.isLt q).1
+  have hY : Integrable Y (law S N) := integrable_finsetSum univ fun k _ => hi k
+  -- Proposition 9 bounds the expected sum of the scalar and empirical vector moments.
+  have hmean : ∫ W, Y W ∂law S N ≤ H := by
+    change (∫ W, ∑ k, X k W ∂law S N) ≤ ∑ k : Fin T, (|Ms k q| + |Mv k q|)
+    rw [integral_finsetSum univ fun k _ => hi k]
+    apply sum_le_sum
+    intro k _
+    dsimp only [X]
+    rw [integral_add (hs N ν hB k k.isLt q).1 (hv N ν hB k k.isLt q).1]
+    exact add_le_add ((hs N ν hB k k.isLt q).2.trans (le_abs_self _))
+      ((hv N ν hB k k.isLt q).2.trans (le_abs_self _))
+  have hwidth : 1 ≤ R * ν := one_le_mul_of_one_le_of_one_le hB.R_one_le hB.one_le
+  have hwidth0 := zero_le_one.trans hwidth
+  -- A failed read contributes its full power after multiplying by the width bound.
+  have hsub : (boundedReads S T N U)ᶜ ⊆ {W | U ^ q ≤ R * ν * Y W} := by
+    intro W hW
+    by_contra hnW
+    have hsmall : R * ν * Y W < U ^ q := lt_of_not_ge hnW
+    apply hW
+    intro k
+    have hk : X k W ≤ Y W := single_le_sum (fun j _ => hx j W) (mem_univ k)
+    have bound (x : ℝ) (h : |x| ^ q ≤ R * ν * Y W) : |x| ≤ U := by
+      by_contra! hgt
+      exact (not_lt_of_ge (pow_le_pow_left₀ hU.le hgt.le q)) (h.trans_lt hsmall)
+    refine ⟨bound _ (((le_add_of_nonneg_right (empMoment_nonneg N W k q)).trans hk).trans
+      (le_mul_of_one_le_left (hy W) hwidth)), fun i => bound _ ?_⟩
+    calc
+      |outVec S N W k i| ^ q ≤ ∑ j, |outVec S N W k j| ^ q :=
+        single_le_sum (fun j _ => pow_nonneg (abs_nonneg _) _) (mem_univ i)
+      _ = (N (S.outputClass k) : ℝ) * empMoment S N W k q := by
+        rw [empMoment, mul_div_cancel₀ _ (Nat.cast_ne_zero.mpr (hB.pos _).ne')]
+      _ ≤ R * ν * Y W := mul_le_mul (hB.upper _)
+        ((le_add_of_nonneg_left (pow_nonneg (abs_nonneg _) q)).trans hk)
+        (empMoment_nonneg N W k q) hwidth0
+  refine (measure_mono hsub).trans ((Univ.meas_ge_le_ofReal_integral
+    (hY.const_mul (R * ν)) (fun W => mul_nonneg hwidth0 (hy W)) (pow_pos hU q)).trans ?_)
+  apply ENNReal.ofReal_le_ofReal
+  rw [integral_const_mul]
+  exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hmean hwidth0) (pow_pos hU q).le
+
 variable [Fintype C] {ρ : C → ℝ} {n : ℕ → C → ℕ} (hρ : ∀ a, 0 < ρ a)
   (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a)))
 
@@ -96,7 +153,74 @@ theorem classReads_localization :
     ∃ (a R J : ℝ), 0 < a ∧ 0 ≤ J ∧ (∀ᶠ m in atTop, Balanced (n m) R (a * m)) ∧
       ∀ δ : ℝ, 0 < δ → InvSqRate (fun m => law S (n m)
         (operatorEvent S (n m) J ∩ boundedReads S T (n m) ((m : ℝ) ^ δ))ᶜ) := by
-  sorry
+  -- Take common lower and upper slopes strictly outside all the limiting ratios.
+  have hne : (univ : Finset C).Nonempty := ⟨S.momentClass 0, mem_univ _⟩
+  obtain ⟨lo, _, hlo⟩ := exists_min_image univ ρ hne
+  obtain ⟨hi, _, hhi⟩ := exists_max_image univ ρ hne
+  let a := ρ lo / 2
+  let b := 2 * ρ hi
+  let R := b / a
+  have ha : 0 < a := half_pos (hρ lo)
+  have hab : a ≤ b := by
+    change ρ lo / 2 ≤ 2 * ρ hi
+    linarith [hhi lo (mem_univ _), hρ hi]
+  have hR : 1 ≤ R := (le_div_iff₀ ha).2 (by simpa only [one_mul] using hab)
+  have hR0 := zero_le_one.trans hR
+  have hb : ρ hi < b := by
+    change ρ hi < 2 * ρ hi
+    linarith [hρ hi]
+  have hbox : ∀ᶠ m in atTop, ∀ c, (n m c : ℝ) / m ∈ Set.Ioo a b :=
+    eventually_all.2 fun c => (hn c).eventually (Ioo_mem_nhds
+      ((half_lt_self (hρ lo)).trans_le (hlo c (mem_univ c)))
+      ((hhi c (mem_univ c)).trans_lt hb))
+  have hbal : ∀ᶠ m in atTop, Balanced (n m) R (a * m) := by
+    filter_upwards [hbox, tendsto_natCast_atTop_atTop.eventually_ge_atTop (1 / a),
+      eventually_gt_atTop 0] with m hm hm1 hm0
+    have hmpos : (0 : ℝ) < m := Nat.cast_pos.mpr hm0
+    refine ⟨(div_le_iff₀' ha).1 hm1, hR, fun c => ((lt_div_iff₀ hmpos).1 (hm c).1).le,
+      fun c => ((div_lt_iff₀ hmpos).1 (hm c).2).le.trans_eq ?_⟩
+    dsimp only [R]
+    field_simp [ha.ne'] <;> ring
+  let J := Kstar R ((S.M : ℝ) + 1)
+  refine ⟨a, R, J, ha, Kstar_nonneg _ _, hbal, ?_⟩
+  intro δ hδ
+  obtain ⟨q, hq⟩ := exists_nat_ge (3 / δ)
+  have hδq : 3 ≤ δ * q := (div_le_iff₀' hδ).1 hq
+  obtain ⟨H, hH, hreads⟩ := boundedReads_compl_le P R q
+  let B := 1 / a ^ 2 + R * a * H
+  -- Absorb the finite prefix into the inverse-square constant.
+  refine rateIdeal_invSqRate.mono_eventually (fun _ => prob_le_one)
+    (b := fun m => ENNReal.ofReal B / (m : ENNReal) ^ 2) ?_
+    ⟨ENNReal.ofReal B, ENNReal.ofReal_ne_top, fun _ _ => le_rfl⟩
+  filter_upwards [hbal, eventually_ge_atTop 1] with m hm hm1
+  have hm1' : (1 : ℝ) ≤ m := by exact_mod_cast hm1
+  have hmpos : (0 : ℝ) < m := zero_lt_one.trans_le hm1'
+  -- The Gaussian operator tail at linear width is bounded by 1/(a m)².
+  have hop := operatorEvent_compl_Kstar S (n m) hm (J := (S.M : ℝ) + 1)
+    (by linarith) (le_add_of_nonneg_left (Nat.cast_nonneg _))
+  have hop' : law S (n m) (operatorEvent S (n m) J)ᶜ ≤
+      ENNReal.ofReal ((1 / a ^ 2) / (m : ℝ) ^ 2) := by
+    refine hop.trans (ENNReal.ofReal_le_ofReal ?_)
+    calc
+      _ ≤ Real.exp (-(2 * (a * m))) := by linarith [Real.exp_pos (-(2 * (a * m)))]
+      _ ≤ 4 / (2 * (a * m)) ^ 2 := by
+        rw [le_div_iff₀ (by positivity), mul_comm]
+        exact (pow_mul_exp_neg_le_pow 2 (ν := 2 * (a * m)) (by positivity)).trans_eq (by norm_num)
+      _ = _ := by field_simp [ha.ne', hmpos.ne'] <;> ring
+  -- The cutoff's q-th power absorbs the linear count of reads and two more powers of m.
+  have hpow : (m : ℝ) ^ 3 ≤ ((m : ℝ) ^ δ) ^ q := by
+    rw [← Real.rpow_mul_natCast hmpos.le, ← Real.rpow_natCast (m : ℝ) 3]
+    exact Real.rpow_le_rpow_of_exponent_le hm1' hδq
+  have hread : law S (n m) (boundedReads S T (n m) ((m : ℝ) ^ δ))ᶜ ≤
+      ENNReal.ofReal ((R * a * H) / (m : ℝ) ^ 2) := by
+    refine (hreads (n m) _ _ hm (Real.rpow_pos_of_pos hmpos δ)).trans (ENNReal.ofReal_le_ofReal ?_)
+    calc
+      _ ≤ R * (a * m) * H / (m : ℝ) ^ 3 :=
+        div_le_div_of_nonneg_left (by positivity) (by positivity) hpow
+      _ = _ := by field_simp [hmpos.ne'] <;> ring
+  rw [Set.compl_inter, ← ofReal_div_sq B (by omega : m ≠ 0)]
+  refine (measure_union_le _ _).trans ((add_le_add hop' hread).trans_eq ?_)
+  rw [← ENNReal.ofReal_add (by positivity) (by positivity), ← add_div]
 
 /-- P68 (24), (27) on rectangular Gaussian seeds, allowing an inverse-square exceptional set. -/
 theorem invSq_of_local_lipschitz {X : ∀ m, (WIdx S (n m) → ℝ) → ℝ} {ℓ : ℝ}

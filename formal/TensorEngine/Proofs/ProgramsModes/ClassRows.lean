@@ -63,7 +63,32 @@ theorem classAverage_freeze_reads : RowModel.ForPL fun f =>
     let D := classRowModel S T c ρ n
     let g := fun u : Fin T → ℝ => f (Fin.append (fun b : Fin T => S.alpha ρ b) u)
     CvP D.law (fun m W => D.average f m W - empiricalAverage S (n m) (execute S (n m) W T) c g) 0 := by
-  sorry
+  intro f Lf pf hf
+  let α := fun b : Fin T => S.alpha ρ b
+  let h := fun (v u : Fin T → ℝ) => f (Fin.append v u)
+  have hh : Limits.PseudoLipschitz (fun w : Fin (T + T) → ℝ =>
+      h (fun b => w (Fin.castAdd T b)) (fun j => w (Fin.natAdd T j))) |Lf| pf := by
+    simpa only [h, Fin.append_castAdd_natAdd] using hf.abs_const
+  obtain ⟨hgap, hmom⟩ := executed_frozen_gap_tendsto P ρ hρ hn
+  -- The first absolute row-gap moment dominates the signed difference of averages.
+  have transfer (F : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) {K : ℝ}
+      (hF : Limits.PseudoLipschitz (fun w : Fin (T + T) → ℝ =>
+        F (fun b => w (Fin.castAdd T b)) (fun j => w (Fin.natAdd T j))) K pf) :
+      CvP (fun m => law S (n m)) (fun m W =>
+        empiricalAverage S (n m) (execute S (n m) W T) c (F fun b => outMoment S (n m) W b) -
+        empiricalAverage S (n m) (execute (S.freeze (S.alpha ρ)) (n m) W T) c (F α)) 0 := by
+    have hz := rowGap_cvp P ρ hρ hn le_rfl hgap hmom (f := F) hF c (q := 1) le_rfl
+    refine cvp_zero_of_le_on (G := fun _ => Set.univ) hz (by simp)
+      (Eventually.of_forall fun m W _ => (abs_avg_sub_avg_le _ _).trans_eq ?_)
+    simp only [rowGap, pow_one] <;> rfl
+  have hα := pseudoLipschitz_freeze (f := h) hh (abs_nonneg _) α
+  have hjoint := transfer h hh
+  have hfixed := transfer (fun _ u => h α u)
+    (pseudoLipschitz_comp_natAdd hα.abs_const (abs_nonneg _))
+  -- Both comparisons have exactly the same fully frozen average.
+  apply ((hjoint.sub hfixed).congr_lim (sub_self (0 : ℝ))).congr
+  intro m W
+  exact sub_sub_sub_cancel_right _ _ _
 
 /-- P71 Theorem 1 for a terminal PL test that also reads the executed moments. -/
 theorem classAverage_cvp : RowModel.ForPL fun f =>
