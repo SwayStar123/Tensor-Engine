@@ -19,7 +19,8 @@ theorem clipGap_sq_eq (z : Case) (K : ℝ) (W : WIdx z.spec z.width → ℝ) (k 
   have hn : (0 : ℝ) ≤ z.width (z.spec.outputClass k) := Nat.cast_nonneg _
   -- Expand the squared Euclidean norm and take the vector difference coordinatewise.
   simp only [clipGap, div_pow, Real.sq_sqrt hn, EuclideanSpace.real_norm_sq_eq, StableDeg.mom,
-    WithLp.ofLp_sub, Pi.sub_apply, run, clippedRun, sq_abs]
+    Pi.sub_apply, run, clippedRun, sq_abs]
+  rfl
 
 /-- Integrating P71 Lemma 8's pathwise recursion gives the truncation estimate for TP3 [A:366-379]. -/
 theorem mean_gap {k : ℕ} (hk : k < T) (e : ℕ) :

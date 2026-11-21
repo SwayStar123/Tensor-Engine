@@ -1056,10 +1056,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   B_n form of the a.s. clause; the NETSOR⊤⁺ and VarDim modes [X:148-149] (PL versions reachable now); bounded
   discontinuous and quadratically bounded ψ (G5a).
 - **G7 DONE** `netsor_moment_master_joint_pl`: `MomBdd` for every JointPL program, no rank hypothesis
-  (`netsor_moment_mom_bdd_jointPL`), so every degree and every moment in probability. Route: P71 Prop 9 on the VarDim
-  machinery (`uniform_moments_feedback`: width-uniform moments of every order for jointly PL moment feedback at every
-  balanced profile, clipping row and scalar reads; the moment-free `uniform_moments_pl` is its corollary), the square
-  program as the one-class spec (`VardimReal.execute_eq`), Markov. Tight initial scalars: `netsor_moment_random_scalars`; open (G1): A3(1).
+  (`netsor_moment_mom_bdd_jointPL`), so every degree and every moment in probability. P71 clipping and Markov give
+  `Outer.momBdd_xO` for the interleaved program at horizon `2*K`. At each draw `Outer.gvarsT_embed` identifies
+  column `b` with outer column `2*b+1`. Projecting to those odd columns bounds each original row norm by the outer
+  row norm. Tight initial scalars are covered by `netsor_moment_random_scalars`. A3(1) is open under G1.
 - **G8 DONE** `netsor_moment_master_complete`: O(n⁻²) bad events and a.s. under every coupling, every PL test, every
   jointly PL (moments, row) test and every moment, no rank hypothesis. Route: P68: deterministic execution stability
   (`execErr_le`, P68 (9) with repair R1), Gaussian distance moments E d_A^(2k) ≤ (k + √2)^(2k) for γ(A) ≥ ½ (from the
