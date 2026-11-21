@@ -7,11 +7,53 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterRate
 
+private lemma card_labels_le_of_repeated {n p : ℕ} (a : Fin (2 * p) → Fin n)
+    (ha : ∀ i, ∃ j, i ≠ j ∧ a i = a j) : (Finset.univ.image a).card ≤ p := by
+  classical
+  let fiber (b : Fin n) := Finset.univ.filter fun i => a i = b
+  -- A position carrying b and its distinct partner both belong to the fiber.
+  have hfiber (b : Fin n) (hb : b ∈ Finset.univ.image a) : 2 ≤ (fiber b).card := by
+    obtain ⟨i, _, rfl⟩ := Finset.mem_image.mp hb
+    obtain ⟨j, hij, heq⟩ := ha i
+    apply Finset.one_lt_card.mpr
+    exact ⟨i, Finset.mem_filter.mpr ⟨Finset.mem_univ _, rfl⟩,
+      j, Finset.mem_filter.mpr ⟨Finset.mem_univ _, heq.symm⟩, hij⟩
+  -- The fibers partition the 2p positions, charging at least two to each label.
+  have h : (Finset.univ.image a).card * 2 ≤ 2 * p := calc
+    _ = ∑ _b ∈ Finset.univ.image a, 2 := by rw [Finset.sum_const, nsmul_eq_mul]
+    _ ≤ ∑ b ∈ Finset.univ.image a, (fiber b).card := Finset.sum_le_sum hfiber
+    _ = 2 * p := by
+      simpa only [fiber, Finset.card_univ, Fintype.card_fin] using
+        (Finset.card_eq_sum_card_image a Finset.univ).symm
+  omega
+
 /-- P74 (1), only index words using each of their labels at least twice can survive centering. -/
 theorem card_repeated_words_le (n p : ℕ) (hp : 0 < p) :
     (Finset.univ.filter (fun a : Fin (2 * p) → Fin n =>
       ∀ i, ∃ j, i ≠ j ∧ a i = a j)).card ≤ (2 * p) ^ (2 * p) * n ^ p := by
-  sorry
+  classical
+  let Code := (Fin (2 * p) → Fin p) × (Fin p → Fin n)
+  calc
+    _ ≤ (Finset.univ : Finset Code).card := by
+      -- Decode a word by looking up the label stored at each position's slot.
+      apply Finset.card_le_card_of_surjOn (fun c : Code => c.2 ∘ c.1)
+      intro a ha
+      let labels := Finset.univ.image a
+      have hcard : Fintype.card ↥labels ≤ Fintype.card (Fin p) := by
+        simpa only [Fintype.card_coe, Fintype.card_fin] using
+          card_labels_le_of_repeated a (Finset.mem_filter.mp ha).2
+      obtain ⟨slot⟩ := Function.Embedding.nonempty_of_card_le hcard
+      let used (i : Fin (2 * p)) : ↥labels := ⟨a i, Finset.mem_image_of_mem a (Finset.mem_univ i)⟩
+      -- Fill unused slots with the first label of this word, even when n < p.
+      let pad : Fin p → Fin n := fun _ => a ⟨0, by omega⟩
+      let table : Fin p → Fin n := Function.extend slot Subtype.val pad
+      refine ⟨(fun i => slot (used i), table), Finset.mem_univ _, ?_⟩
+      funext i
+      exact slot.injective.extend_apply Subtype.val pad (used i)
+    _ = p ^ (2 * p) * n ^ p := by
+      simp only [Code, Finset.card_univ, Fintype.card_prod, Fintype.card_fun, Fintype.card_fin]
+    _ ≤ (2 * p) ^ (2 * p) * n ^ p :=
+      Nat.mul_le_mul_right _ (Nat.pow_le_pow_left (show p ≤ 2 * p by omega) _)
 
 /-- P74 (1), in a form uniform in the test when conditioning on a finite set of rows. -/
 theorem iid_mean_even_moment {A : Type*} [MeasurableSpace A] (ν : Measure A) [IsProbabilityMeasure ν]
