@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-21 — A source each term shares with boundedly many others keeps a product sum CLT
+
+Odd mean-zero terms each correlated with boundedly many others sum at the CLT size. `product_coherence` dropped every
+source two terms read one entry of, so rope's paired pieces (0d33e8120) made q·k over a growing head dim coherent and
+the corpus rope models lost their `vanishing` lint finding; shifted overlapping slices were over-stated the same way.
+`lineage.bounded_along` keeps such sources (backstop of 3e44c256d). Same run: #283's eps (the run's smallest gradient)
+damps no zero-init adapter step, reads mHC's init copy defect, and puts the TP limit's unproved block-0 zero inside
+Adam's step window; the tests were restated to the derivation.
+
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 
 With #340, V4.1's preset steps `hc.fn` by RMS-matched Muon (`UnitRMS` over `Orthogonal`), not Balanced, so #334's
