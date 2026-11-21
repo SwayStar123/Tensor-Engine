@@ -33,9 +33,10 @@ RUN_DEPTH_COHERENCE = Stated(
     "factor, over the trained embedding norm, depth-free, read at the tuned factor (the factor is exactly "
     "c* = s* ||E_T|| / (d~ Q_T^1/2), d~ the raw per-unit-factor write RMS). rho_T is that ratio, not a mean pair cosine and not a per-step "
     "coherence; it depends on T and is never reused along the duration axis. Along depth rho_T(L) = rho_0 (L / L0)^-g, "
-    "with (rho_0, g) asserted and assumed equal on the base run (L0 its depth); the sum's asymptotic exponent is "
-    "max(1/2, 1 - g/2). It replaces `trained depth coherence` (the L >> L* limit) in the law's report. A property of "
-    "the run, not of the graph: supplied, never derived.")
+    "with (rho_0, g) asserted and assumed equal on the base run (L0 its depth); for g >= 0 the sum's asymptotic "
+    "exponent is max(1/2, 1 - g/2), and a g < 0 (rho rising with depth) holds only while rho_T <= 1. It replaces "
+    "`trained depth coherence` (the L >> L* limit) in the law's report. A property of the run and of the base "
+    "constants (retuning them re-asserts rho_0), not of the graph: supplied, never derived.")
 
 DEPTH_FREE_MAKEUP = Stated(
     "depth-free stream makeup",
@@ -50,7 +51,7 @@ DEPTH_FREE_MAKEUP = Stated(
 @dataclass(frozen=True)
 class RunCoherence:
     """The asserted (rho_0, g) of `RUN_DEPTH_COHERENCE`, exact rationals: rho_0 in [0, 1] at the base depth, the drift
-    g >= 0 (g = 0 an assertion, not a default)."""
+    g of either sign (g = 0 an assertion, not a default)."""
     rho: Fraction
     drift: Fraction
 
@@ -62,11 +63,9 @@ class RunCoherence:
             object.__setattr__(self, name, Fraction(value))
         if not 0 <= self.rho <= 1:
             raise ValueError(f"rho = {self.rho} is outside [0, 1]")
-        if self.drift < 0:
-            raise ValueError(f"drift = {self.drift} is negative")
 
     def at(self, depth: float, base_depth: int) -> float:
-        """rho_T at ``depth``; ValueError past 1 (a drift asserted below the base depth can exceed it)."""
+        """rho_T at ``depth``; ValueError past 1 (a positive drift below the base depth, a negative one above it)."""
         rho = float(self.rho) * (depth / base_depth) ** -float(self.drift)
         if rho > 1:
             raise ValueError(f"rho_T({depth}) = {rho} > 1 under rho_0 = {self.rho}, g = {self.drift}")
@@ -78,8 +77,8 @@ class DepthFactor:
     """One coefficient's depth factor, target over base: L^e_ind (1 + (L - 1) rho)^(e_coh - e_ind). ``ratio``: its
     value at the asserted rho; None when rho is not asserted. ``bounds``: the rho = 0 and rho = 1 ratios
     (L / L0)^e_ind and (L / L0)^e_coh, the range of a depth-constant rho on both runs. Both rest on
-    `DEPTH_FREE_MAKEUP`; without it the factor is undetermined. A drift g > 1 can leave the bounds (the base run then
-    sums its blocks more coherently than the target)."""
+    `DEPTH_FREE_MAKEUP`; without it the factor is undetermined. A drift g > 1 or g < 0 can leave the bounds (the two runs'
+    coherences then differ by more than the ends span)."""
     independent: Fraction       # e_ind, the depth exponent at rho = 0
     coherent: Fraction          # e_coh, the exponent rho > 0 recovers as L -> infinity
     ratio: float | None

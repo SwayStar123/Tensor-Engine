@@ -179,7 +179,20 @@ def test_rho_is_an_exact_rational_in_the_unit_interval(rho):
         RunCoherence(rho, 0)
 
 
-@pytest.mark.parametrize("drift", (Fraction(-1, 4), 0.5))
-def test_the_drift_is_an_exact_nonnegative_rational(drift):
+def test_the_drift_is_an_exact_rational():
     with pytest.raises(ValueError):
-        RunCoherence(Fraction(1, 2), drift)
+        RunCoherence(Fraction(1, 2), 0.5)
+
+
+def test_a_negative_drift_is_the_formula_while_rho_stays_at_most_one(case):
+    """Rising rho (g < 0) is admitted: the factor is the law's formula at rho_0 (L / L0)^-g; a g that takes rho past 1
+    at the target is refused."""
+    derivation, optimizer, _ = case
+    rho, drift = Fraction(1, 10), Fraction(-1, 10)
+    target = float(rho) * (L / L0) ** 0.1
+    for key, factor in depth_factors(derivation, optimizer, L0, L, RunCoherence(rho, drift)).factors.items():
+        formula = ((L / L0) ** float(factor.independent) * ((1 + (L - 1) * target) / (1 + (L0 - 1) * float(rho)))
+                   ** float(factor.coherent - factor.independent))
+        assert factor.ratio == pytest.approx(formula, rel=1e-12), key
+    with pytest.raises(ValueError, match="> 1"):
+        depth_factors(derivation, optimizer, L0, L, RunCoherence(Fraction(1, 2), Fraction(-1, 2)))

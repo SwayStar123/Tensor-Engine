@@ -1,0 +1,84 @@
+"""The width limit of one sign step on a pre-norm ReLU-MLP residual stack (results/pro_answers HARD_rho_dynamics, its
+`attention/mlp.py`, refereed): batch 1, probe = the training input, frozen embedding and scalar readout. A
+deterministic recursion over the blocks (Gauss-Legendre quadrature) for the time-1 writes' Gram ratio rho_1.
+
+Stack: h_(l+1) = h_l + c W2_l relu(W1_l h_l / rms(h_l)), entries of W1_l, W2_l of variance s1^2 / n, s2^2 / n, the
+stream starting at mean square q0; the step moves each entry of W1_l, W2_l by e1 / n, e2 / n against its gradient's
+sign."""
+from math import pi, sqrt
+
+import numpy as np
+from scipy.special import ndtr
+
+XG, WG = np.polynomial.legendre.leggauss(64)
+XMAX = 9.0
+_u, _wu = np.polynomial.legendre.leggauss(48)
+UN = 4.5 * (_u + 1)                                 # |N(0, 1)| nodes, weights summing to 1/2
+
+
+def phi(x):
+    return np.exp(-0.5 * x * x) / sqrt(2 * pi)
+
+
+UW = 4.5 * _wu * phi(UN)
+
+
+def relu_moments(u):
+    """E (Z + u)_+ and E (Z + u)_+^2, Z standard normal."""
+    return phi(u) + u * ndtr(u), (1 + u * u) * ndtr(u) + u * phi(u)
+
+
+def halfplane(t, om):
+    """E[1{x>0} (y+t)_+], E[1{x>0} (y+t)_+^2], E[x_+ (y+t)_+] at each t, (x, y) standard normal with correlation om."""
+    t = np.atleast_1d(np.asarray(t, float))
+    om = min(max(om, 0.0), 1.0)
+    sd = sqrt(max(1 - om * om, 0.0))
+    kink = np.clip(-t / max(om, 1e-300), 0.0, XMAX)     # the x integral split at the ReLU kink
+    out = np.zeros((3, t.size))
+    for lo, hi in ((np.zeros_like(kink), kink), (kink, np.full_like(kink, XMAX))):
+        half = (hi - lo) / 2
+        x = lo[:, None] + half[:, None] * (XG[None, :] + 1)
+        w = half[:, None] * WG[None, :] * phi(x)
+        m = om * x + t[:, None]
+        if sd < 1e-7:
+            a, b = np.maximum(m, 0), np.maximum(m, 0) ** 2
+        else:
+            first, second = relu_moments(m / sd)
+            a, b = sd * first, sd * sd * second
+        out += np.stack([(w * a).sum(1), (w * b).sum(1), (w * x * a).sum(1)])
+    return out
+
+
+def block(om, mu_s, e1th, s1, s2):
+    """One block's scalars at input cosine ``om``: the drift coefficient, kappa, the init write's mean square and its
+    cross moment with the init stream."""
+    tp = (mu_s * UN - e1th) / s1
+    fp, fm, f0 = halfplane(tp, om), halfplane(-tp, om), halfplane(np.zeros(1), om)
+    kap = s1 * (UW * (fp[0] + fm[0])).sum()
+    nbar = -s1 * s2 * (UW * UN * (fp[0] - fm[0])).sum()
+    m2 = (UW * (fp[1] + fm[1])).sum() + 0.5 - f0[1, 0]
+    c11 = (UW * (fp[2] + fm[2])).sum()
+    return nbar, kap, s2 * s2 * s1 * s1 * m2, s2 * s2 * s1 * s1 * c11
+
+
+def rho_1(L, c, s1, s2, e1, e2, q0):
+    """The limit's time-1 write Gram ratio: off-diagonal over (L - 1) times diagonal."""
+    q = q0 + np.arange(L + 1) * c * c * s1 * s1 * s2 * s2 / 2
+    nb, kp, hat = np.zeros(L), np.zeros(L), np.zeros(L)
+    ed = np.zeros((L, L))
+    sum_hat = sum_cov = sum_dd = msum = 0.0
+    for l in range(L):
+        s = sqrt(q0 + c * c * (sum_hat + sum_dd))
+        om = (q0 + c * c * sum_cov) / (s * sqrt(q[l]))
+        mu_s = -(c * c * s1 * s1 * s2 / (s * sqrt(q[l]))) * msum / sqrt(q[l + 1])
+        nb[l], kp[l], hat[l], cov = block(om, mu_s, e1 * sqrt(2 / pi) * om, s1, s2)
+        r = np.sqrt(q[1:l + 2] / q[l + 1])
+        row = (r * nb[:l + 1] * nb[l] + e2 * sqrt(2 / pi) * r * (nb[:l + 1] * kp[l] + nb[l] * kp[:l + 1])
+               + e2 * e2 * kp[:l + 1] * kp[l] * (2 / pi) * np.arcsin(np.minimum(r, 1.0)))
+        ed[l, :l + 1] = row
+        ed[:l + 1, l] = row
+        sum_hat += hat[l]
+        sum_cov += cov
+        sum_dd += 2 * row[:l].sum() + row[l]
+        msum += (nb[l] + e2 * sqrt(2 / pi) * kp[l]) * sqrt(q[l + 1])
+    return (ed.sum() - np.trace(ed)) / ((L - 1) * (hat.sum() + np.trace(ed)))
