@@ -1,0 +1,254 @@
+Codex (GPT‑6) · Exact serving model name and ID unavailable in this session.
+
+# P270 — Executed Sinkhorn
+
+**Proved.** For every square size \(m\ge 2\), every \(K\ge 1\), and \(0\le\eta\le10^{-3}\), the executed Sinkhorn has a \(K\)-uniform doubly centred lower radius. A common radius for all \(m\) is \(\omega_0=0.1\), with lower constant \(1/2\). At \(m=4\), the explicit bound below gives \(1/2\) through \(\omega=0.28\) and a positive constant through \(\omega=0.4\). A separate finite-iteration bound gives **\(c>0.098\) at \(m=4,\ K\ge20,\ \omega\le1.16\)**, uniformly over the same regularizer interval.
+
+**Proved.** A bounded trained logit range alone cannot give a positive lower constant for all \(K\), even under `BOUNDED_LOGITS`. An explicit \(4\times4\) witness is singular at \(K=1\) and row range about \(3.53\). Its mixing matrix has every entry below \(0.73\). At a fixed bounded range, sufficiently many iterations recover a positive lower bound under the conditions below. In particular, this holds for \(m=4\) under `BOUNDED_LOGITS`.
+
+## 1. A radius uniform in \(K\)
+
+**Proved — statement.** Write \(P=I-\mathbf1\mathbf1^\top/m\), \(\Pi X=PXP\), and \(D=\operatorname{ran}\Pi\) with the Frobenius inner product. Let
+\[
+\mathcal A_K=\Pi J_Z|_D,\qquad
+N=2K-1,\qquad
+\alpha_0=\frac1{1+m\eta},\qquad
+\lambda=\frac{\alpha_0u_N}{m}.
+\]
+Here \(u_t\) is the uniform trajectory in the givens. The adjoint on \(D\) is \(\mathcal A_K^*=\Pi J_Z^*|_D\). The result concerns real arithmetic in the order executed by `torch_ops.sinkhorn`. [torch_ops.py:61](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:61>) · [Ops/Sinkhorn.lean:17](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Ops/Sinkhorn.lean:17>)
+
+For a declared row-range bound \(\omega\ge0\) and regularizer cap \(0\le\bar\eta\le10^{-3}\), define
+\[
+\begin{aligned}
+r&=e^\omega,&
+q_-&=\frac1{1+(m-1)r},&
+q_+&=\frac r{r+m-1},&
+\tau&=\frac{r-1}{r+1},\\
+\gamma&=\frac{\bar\eta}{1-\bar\eta},&
+\delta&=\frac{\gamma r}{1+\gamma r},&
+k_-&=\frac{1+\gamma}{1+\gamma r},&
+k_+&=\frac{1+\gamma}{1+\gamma/r},\\
+R&=\frac{q_+}{q_-}e^{\tau\omega},&
+\ell&=k_-\frac{m}{1+(m-1)R},&
+b&=k_+\frac{mR}{m-1+R}.
+\end{aligned}
+\]
+Set
+\[
+\begin{aligned}
+h&=\sinh(\omega/2),\\
+e_*&=\bar\eta\max\left\{\frac{1-mq_-}{q_-+\bar\eta},
+                         \frac{mq_+-1}{q_++\bar\eta}\right\},
+& e&=e_*\sqrt{1+h^2},\\
+C&=\max\left\{\sinh\omega,\frac{R-1}{2\sqrt R}\right\}.
+\end{aligned}
+\]
+If \(C+2\delta<1\), define
+\[
+M=\max\left\{h,\frac{C+\sqrt{1+C^2}\,e}{1-C-2\delta}\right\},
+\qquad
+\Delta=\frac{b-\ell}{2}\sqrt2\,M+be.
+\]
+For every input of within-row range at most \(\omega\), every \(\eta\le\bar\eta\), and \(L=\mathcal A_K\) or \(\mathcal A_K^*\),
+\[
+\boxed{\quad
+(\ell-\Delta)\lambda\|H\|_F\le\|LH\|_F
+       \le(b+\Delta)\lambda\|H\|_F
+\qquad(H\in D).
+\quad} \tag{1}
+\]
+Thus the lower claim applies wherever \(c_{\rm near}=\ell-\Delta>0\). Also
+\[
+\left\|\frac{\mathcal A_K}{\lambda}-I_D\right\|
+\le \max\{1-\ell,b-1\}+\Delta. \tag{2}
+\]
+The quadratic-form proof of (1) can give a positive lower bound even when (2) exceeds one.
+
+### Proof of the radius
+
+**Proved — forward estimates.** Let \(q\) be the row softmax and \(A=(q+\eta)/u_0\). Its rows sum to one, its within-row ratios are at most \(r\), and \(q_-\le q_{ij}\le q_+\). If \(X_t\) is the matrix after \(t\) divisions, write
+\[
+X_{t,ij}=u_t A_{ij}e^{v_j-p_i},\qquad p=v=0\ \text{at }t=0.
+\]
+With \(\gamma_t=\eta/u_t\), a row step updates \(p_i\) to
+\[
+\log\!\left(\sum_j A_{ij}e^{v_j}+\gamma_t e^{p_i}\right)-\log(1+\gamma_t),
+\]
+and a column step updates \(v_j\) to
+\[
+-\log\!\left(\sum_i A_{ij}e^{-p_i}+\gamma_t e^{-v_j}\right)+\log(1+\gamma_t).
+\]
+The four-entry cross ratios of \(A\), and of every diagonally scaled version of it, are bounded by \(r^2\). Hence row conditional kernels under a common column tilt, and column conditional kernels under a common row tilt, have pairwise total variation distance at most \(\tau\). This uses `crossRatio_tv` with parameter \(r\).
+
+Inductively \(\operatorname{osc}v\le\omega\) and \(\operatorname{osc}p\le\tau\omega\). For the column update, the ratios of the unregularized sums are bounded by \(r\) term by term. For the row update, compare \(\log\sum_j A_{ij}e^{v_j}\) across rows along the segment from \(0\) to \(v\). The difference is zero at \(0\), and its derivative has magnitude at most \(\tau\operatorname{osc}v\). Adding the old-coordinate regularizer terms preserves each ratio bound because both summands separately satisfy it. Consequently, before every division, row conditional entry ratios are at most \(r^2\) and column conditional entry ratios are at most \(R\).
+
+A bound on the **amount of mass** in the divisor comes from a second representation. Take a doubly stochastic scaling \(B\) of \(A\), and write \(A_{ij}=B_{ij}e^{v^0_j-p^0_i}\). The row sums of \(A\) give \(p^0_i=\log\sum_j B_{ij}e^{v^0_j}\). The column sums of \(B\) give \(v^0_j=\log\sum_i A_{ij}e^{p^0_i}\), so \(\operatorname{osc}v^0\le\omega\) and all \(p_i^0,v_j^0\) lie in a common interval of length at most \(\omega\). The displayed updates with \(B\) in place of \(A\) preserve this interval. Each update is a log of a convex average of exponentials, or the negative-log version of that average. It follows that all pre-division marginal sums lie in \([u_t/r,u_t r]\). Since \(u_t\ge1-\eta\), the regularizer's share of a divisor is at most \(\delta\). After the final column division, column sums relative to \(u_N\) lie in \([k_-,k_+]\). Combining this with the column conditional ratios gives
+\[
+\ell\le W_{ij}\le b,\qquad W=\frac{mX_N}{u_N}. \tag{3}
+\]
+
+**Proved — the invariant used here is the cross ratio.** The within-row ranges of intermediate matrices can increase. At \(\eta=0,\ m=4\), give the first two columns the higher logit in three rows, and the last two columns the higher logit in the fourth row, with a gap \(\omega>0\). The first two column sums before division are larger. The last row's within-row ratio therefore increases from \(r\) to \(r\) times the ratio of those two column sums. [Conditional.lean:13](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/Conditional.lean:13>) · [Oscillation.lean:77](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/Oscillation.lean:77>)
+
+**Proved — log derivatives stay in a bounded set.** For \(H\in D\) let \(\mu_i=\sum_jq_{ij}H_{ij}\), viewed also as a broadcast row array. After row softmax plus \(\eta\), the relative derivative divided by \(\alpha_0\) is
+\[
+G=H-\mu+E,\qquad
+E_{ij}=\frac{\eta(mq_{ij}-1)}{q_{ij}+\eta}(H_{ij}-\mu_i).
+\]
+For a probability vector \(\pi\) with entry ratio at most \(R'\),
+\[
+\frac1m\sum_j(m\pi_j-1)^2\le \frac{(R'-1)^2}{4R'}.
+\]
+Indeed, for a positive variable with bounds \(a,b\), averaging \((x-a)(x-b)\le0\) and completing the square bounds its variance divided by its squared mean by \((b-a)^2/(4ab)\). Cauchy–Schwarz now gives \(\|\mu\|_F\le h\|H\|_F\). Row centring makes \(H\) orthogonal to \(\mu\), so \(\|E\|_F\le e\|H\|_F\).
+
+At each step, write the normalized relative derivative as \(H+E+a+b'\). Here \(a\) is a broadcast potential along the last normalized axis, and \(b'\) is the potential along the opposite axis, with mean zero. Initially \(a=-\mu,\ b'=0\). At a division along the opposite axis, write \(a=\tilde a+\bar a\). The unupdated potential becomes \(\tilde a\), and the new potential in each group is
+\[
+\delta_j(\bar a+b'_j)-(1-\delta_j)\operatorname{Avg}_j(H+E+\tilde a),
+\qquad 0\le\delta_j\le\delta,
+\]
+where \(\operatorname{Avg}_j\) is the conditional average in that group. This is the quotient derivative of the executed division. The conditional average applied to \(H\) or \(\tilde a\), both centred over the averaging axis, has broadcast Frobenius norm at most \(C\) times the input norm. Applied to \(E\), the bound is \(\sqrt{1+C^2}\|E\|_F\). Thus if both old potentials have norm at most \(M\|H\|_F\), the new one has norm at most
+\[
+\big[(C+2\delta)M+C+\sqrt{1+C^2}\,e\big]\|H\|_F\le M\|H\|_F.
+\]
+This closes the induction. The two final potentials are orthogonal, giving \(\|a+b'\|_F\le\sqrt2 M\|H\|_F\).
+
+For the readout, \(\mathcal A_K H/\lambda=\Pi[W\odot(H+E+a+b')]\). The potential term is killed by \(\Pi\) at a constant weight. Subtracting \((\ell+b)/2\) from its weight therefore bounds its contribution by \((b-\ell)\sqrt2 M\|H\|_F/2\). The direct \(H\) term has quadratic form at least \(\ell\|H\|_F^2\), and the \(E\) term costs at most \(be\|H\|_F\). This proves (1) and (2). The adjoint has the same real quadratic form and operator norm. [StreamMix.lean:1700](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StreamMix.lean:1700>)
+
+**Proved — explicit radii.** At \(\omega\le0.1\), use \(r\le10/9\), \(\tau\le0.05\), \(e_*\le r-1\), and \(\gamma\le1/999\). These give \(\ell\ge0.8,\ b\le1.25,\ C,e\le1/8,\ \delta<0.002,\ M<0.3\), so (1) gives \(c_{\rm near}>1/2\) and \(b+\Delta<1.51\). For \(m=4\), the bounds \((\ell,b,M,e)\) at \(0.28\) can be enclosed by \((>0.6961,<1.3811,<0.3990,<0.000975)\), and at \(0.4\) by \((>0.5791,<1.5851,<0.7035,<0.001497)\). They give \(c_{\rm near}>1/2\) and \(c_{\rm near}>0.076\), respectively. The inequalities extend to smaller envelopes by monotonicity of the component bounds. These decimal enclosures can be checked with rational arithmetic using the exponential series through degree 24 and a geometric bound on its positive tail.
+
+## 2. A trained-range bound from the large-\(K\) limit
+
+**Proved — statement.** Keep the same \(m,\omega,\bar\eta\), with no small-radius restriction. Define
+\[
+\begin{gathered}
+\ell_B=\frac{m}{1+(m-1)r^2},\qquad b_B=\frac{mr^2}{m-1+r^2},
+\qquad \theta=1-(1-\delta)^2(1-\tau),\\
+g_\infty=\sqrt2(1+e_*),\qquad
+d_0=\left(2+\frac{2}{1-\tau}\right)g_\infty,\qquad
+L_2=\sqrt{b_B/\ell_B}\,(1+e),\qquad L_\infty=\min\{L_2,d_0+g_\infty\}.
+\end{gathered}
+\]
+For \(s=K-1\) put
+\[
+\begin{aligned}
+D_s&=\omega\theta^s,\\
+d_s&=\theta^s d_0+
+       \big(2s\theta^{s-1}+\theta^s\big)\omega L_\infty,\\
+\mathcal E_s&=b_B\big[(e^{D_s}-1)L_2+e^{D_s}m d_s\big].
+\end{aligned}
+\]
+The term \(s\theta^{s-1}\) is zero at \(s=0\). Then
+\[
+\boxed{\quad
+c_{\rm tail}(K)=\ell_B(1-e)-\mathcal E_{K-1},
+\qquad
+C_{\rm tail}(K)=b_B(1+e)+\mathcal E_{K-1}
+\quad} \tag{4}
+\]
+are lower and upper constants in (1). In particular, at any fixed finite range with \(e<1\), the lower constant is positive for all sufficiently large \(K\). A \(K\)-uniform trained-range upper bound follows from the same formula by using \(\theta^s\le1\) and \(s\theta^{s-1}\le1/(1-\theta)\).
+
+**Proved — geometric bound for the executed trajectory.** Use the representation with \(B\) from the proof of (3). Each coordinate update has a stochastic derivative in the combined vector of row and column potentials. It retains at most \(\delta\) on its own old coordinate. Its conditional weights on opposite-axis coordinates have pairwise TV distance at most \(\tau\). In a pair of updates, every resulting coordinate kernel puts at least \((1-\delta)^2\) of its mass on mixtures of first-half conditional kernels. This applies both to the first-half updated coordinates and to the second-half updated coordinates. Convex mixtures of the first-half kernels have pairwise TV distance at most \(\tau\). The full pair therefore has Dobrushin coefficient at most \(\theta\), in either order.
+
+For the values of the potentials, compare the pair map with its value at a constant vector along a segment lying in the invariant interval. Every constant vector is fixed. A coordinate-pair mean-value argument bounds the new diameter by \(\theta\) times the old diameter. A single half-step preserves the interval. After \(2s+1\) divisions the diameter is at most \(D_s\). This argument includes the regularizer's own-coordinate derivative. A conditional contraction on the opposite-axis weights alone would omit it.
+
+**Proved — limiting derivative and its error.** Use the weighted inner product with weights \(mB\). Let \(L_*\) be the weighted orthogonal residual of \(G\) after removing the space of row-plus-column arrays. Thus
+\[
+L_*=G+P^0_i-V^0_j,\qquad
+\sum_jB_{ij}L_{*,ij}=0,\qquad \sum_iB_{ij}L_{*,ij}=0.
+\]
+Every row and column of \(B\) has entry ratio at most \(r^2\). For example, the column balancing factors have log range at most \(\omega\) by the column sums and the row-ratio bound of \(A\). The row-ratio bound of \(B\) follows by multiplying these two bounds. Column ratios follow from the cross ratios and the equal row sums of \(B\): for fixed rows \(i,k\), the ratios \(B_{ij}/B_{kj}\) straddle one and their max/min ratio is at most \(r^2\). Therefore \(\ell_B\le mB_{ij}\le b_B\).
+
+The map \(T_B\) on \(D\) sending \(U\) to \(mB\) times its weighted residual is self-adjoint positive definite. Its quadratic form is \(\min_{V\in D^\perp}\|U+V\|_{mB}^2\), between \(\ell_B\|U\|_F^2\) and \(b_B\|U\|_F^2\). The limiting normalized derivative is \(H\mapsto T_B\Pi G\). Since \(\|\Pi G-H\|_F\le e\|H\|_F\), its lower and upper gains are \(\ell_B(1-e)\) and \(b_B(1+e)\) when \(e<1\). Also \(\|L_*\|_F\le L_2\|H\|_F\) by weighted projection.
+
+To bound the initial derivative potentials, write \(R_BG\) and \(C_BG\) for the \(B\)-weighted row and column means. The equations are \(P^0=BV^0-R_BG\) and \(V^0=B^\top P^0+C_BG\). Both \(B\) and \(B^\top\) contract oscillation by \(\tau\). Eliminating \(P^0\) gives \(\operatorname{osc}V^0\le 2\|G\|_\infty/(1-\tau)\). Every \(P^0_i\) lies between the extrema of \(V^0\) expanded by \(\|G\|_\infty\) at either end. For \(\|H\|_F=1\), the row softmax derivative gives \(\|G\|_\infty\le\sqrt2(1+e_*)\). Hence the combined diameter of \(P^0,V^0\) is at most \(d_0\), and \(\|L_*\|_\infty\le L_\infty\).
+
+The derivative argument can use a first-order representation at the single logit matrix \(Z\). Take the positive curve \(B(z)=B\odot e^{z\alpha_0 L_*}\), and give the two initial potentials derivatives \(\alpha_0P^0,\alpha_0 V^0\). The represented initial matrix has the same value and derivative as \(q(Z+zH)+\eta\) at zero. Differentiating the executed updates along this curve gives the same stochastic kernels as for the potentials, plus a forcing of either sign from \(L_*\). A conditional average of \(L_*\) at \(B\) vanishes. At a state of diameter \(D\), the conditional distribution is a tilt of that at \(B\), with tilt ratios at most \(e^D\). Its TV distance from the untilted distribution is at most \(\tanh(D/4)\). The absolute forcing per coordinate, after division by \(\alpha_0\), is therefore at most \(D L_\infty/2\) for a unit \(H\).
+
+Across a pair the forcing adds at most \(2D L_\infty\) to the derivative diameter, while the homogeneous term contracts by \(\theta\). Summing the recurrence over \(s\) pairs and adding one half-step gives \(d_s\). The readout is \(mB\odot e^{v-p}\) times \(L_*\) plus the derivative gauge difference. The entrywise tilt differs from one by at most \(e^{D_s}-1\), and the Frobenius norm of the derivative gauge difference is at most \(m d_s\). This proves the operator-norm error \(\mathcal E_s\). The lower and upper estimates apply to the adjoint as well, by the equality of the extremal singular values on the finite-dimensional space \(D\). [Balanced.lean:152](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/Balanced.lean:152>) · [Oscillation.lean:181](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/Oscillation.lean:181>)
+
+**Proved — base-width numerical constants from closed forms.** At \(m=4,\ \omega=1.16,\ \bar\eta=10^{-3}\), rational enclosures give \(\theta<0.526,\ d_0<9,\ L_2\le5,\ e<0.0077,\ \ell_B>0.1268,\ b_B<3.09\). At \(s=19\) these imply \(\mathcal E_s<0.027\) and \(c_{\rm tail}>0.098\). The error envelope decreases for \(s\ge19\) since both \(\theta^s\) and \(s\theta^{s-1}\) decrease there.
+
+## 3. Constants at \(m=4\)
+
+**Proved — a sharper \(K=1\) bound.** Compute \(\ell_1,b_1\) from \(\ell,b\) using \(R=q_+/q_-\), since the first column step has no prior row potential in the forward scaling. Put \(\kappa_1=(b_1-\ell_1)/(2\sqrt{b_1\ell_1})\). If \(\kappa_1h\le1\), a lower constant is
+\[
+c_1=\ell_1(1-\kappa_1h)-b_1(e+\delta h).
+\]
+For the proof, in each final column the relative-derivative readout normalized by \(\lambda\) is \(T=\operatorname{diag}(W)-(u_N/m)WW^\top\), with \(W\) here the column weight vector. On the column-centred subspace its compression has spectrum in \([\ell_1,b_1]\), by the weighted variance formula and the final column mass being at most one. On column-constant inputs its norm is at most \(b_1\delta\). For unit \(H\) in the column-centred subspace, set \(x=\langle H,TH\rangle\). The norm of the part of the compressed \(TH\) orthogonal to \(H\) is at most \(\sqrt{(b_1-x)(x-\ell_1)}\le\kappa_1x\), by the spectral interval. Apply this to the centred part of \(-\mu\), use the column-constant bound for its mean, and bound \(E\) by \(b_1e\).
+
+**Numerical — evaluations of the proved lower bounds and comparison with the probes.** The lower column uses the best certified branch above at each \(K\), over \(0\le\eta\le10^{-3}\). The reported probe values are for \(\eta=10^{-6}\). The prompt gives the \(0.75\) benchmark as an approximate half-radius, without individual probe entries at \(0.75\).
+
+| \(K\) | Lower at \(0.25\) | Probe at \(0.25\) | Gap | Lower at \(0.75\) | Gap to \(0.5\) |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.7178 | 0.867 | 0.1492 | 0.2482 | 0.2518 |
+| 2 | 0.5798 | 0.854 | 0.2742 | 0 | 0.5000 |
+| 20 | 0.6721 | 0.869 | 0.1969 | 0.2759 | 0.2241 |
+
+**Proved — an explicit upper comparison for the worst-case constants.** At \(\eta=0\), split each axis into groups of sizes \(1,3\). Take the four group logits to be \(\left(\begin{smallmatrix}0&\omega\\\omega&0\end{smallmatrix}\right)\), and use \(H=xx^\top\) for \(x=(3,-1,-1,-1)/4\). The invariant part of \(D\) under independent permutations of the last three rows and columns is one-dimensional. The compressed gain on \(H\), divided by \(\lambda\), is exactly four times the absolute mixed contrast of the four group entries of \(J_ZH\). Those entries are computed by the row softmax derivative followed by the quotient derivative, with multiplicities \(1,3\) in each sum. Thus this gives an upper bound on any universal lower constant.
+
+**Numerical — evaluation of that deterministic formula.** For \(K=1,2,20\), the upper comparisons are \(0.86700,0.85410,0.85391\) at \(0.25\), and \(0.61928,0.51883,0.50991\) at \(0.75\). The \(K=20\) value at \(0.25\) illustrates why the recorded adversarial search is a comparison, rather than a certified minimum. The approximate \(0.85\) and \(1/2\) benchmarks remain stronger than the proved lower constants here.
+
+## 4. A finite-logit singularity and the trained-scale conclusion
+
+**Proved — explicit singular witness at every \(0\le\eta\le10^{-3}\) for \(K=1\).** Set \(t=3/4,\ c=1/8,\ s_\eta=1+5\eta\), and choose
+\[
+d^2=\frac{t s_\eta}{s_\eta+1/2},\qquad
+a=\frac{t+d}{2},\qquad b'=\frac{t-d}{2}.
+\]
+Use \(Z_{ij}=\log q_{ij}\), up to row shifts, where
+\[
+q=\begin{pmatrix}
+a&b'&c&c\\ b'&a&c&c\\
+c&c&a&b'\\ c&c&b'&a
+\end{pmatrix},\qquad
+H=\begin{pmatrix}
+ 1&-1&0&0\\ -1&1&0&0\\
+ 0&0&-1&1\\ 0&0&1&-1
+\end{pmatrix}.
+\]
+This \(q\) is positive and doubly stochastic. The subspace fixed by simultaneous swaps within each pair and odd under simultaneous exchange of the pairs intersects \(D\) in precisely \(\mathbb RH\). The compressed Jacobian preserves it by permutation equivariance. The row softmax means against \(H\) are \(d,d,-d,-d\). The derivative column sums after softmax are \(4cd,4cd,-4cd,-4cd\). The difference of the first two entries of the first row of \(J_ZH\) is \((t-d^2)/s_\eta-4cd^2/s_\eta^2\). Double centring preserves this difference because the derivative array has the specified pair symmetries. The eigenvalue on \(H\) is half that difference, namely
+\[
+\frac{t-(1+4c/s_\eta)d^2}{2s_\eta}=0.
+\]
+Thus both \(\mathcal A_1\) and its adjoint are singular. At \(\eta=0\) the row range is \(\log(17+12\sqrt2)\). Throughout the regularizer interval, \(a/b'<35\). At \(\eta=10^{-8}\), centre each logit row at its midrange to take \(H_{\rm logit}=\tfrac12\log(a/b')\). Then \(4e^{8H_{\rm logit}}\eta<1\), so this positive-regularizer witness satisfies `BOUNDED_LOGITS`. All mixing entries are \((q_{ij}+\eta)/s_\eta<0.73\), and the Frobenius distance to any permutation is greater than \(0.54\).
+
+**Proved — the obstruction persists at each fixed finite \(K\) if the range can be sufficiently large.** In the same family with \(\eta=0\), put \(\beta=2t-1=1/2\). The forward matrix stays at \(q\) throughout. On the above mode the relative derivative is \(H+p(-1,-1,1,1)^\top\mathbf1^\top+\mathbf1\,v(1,1,-1,-1)\), with initial \(p=d,\ v=0\). A column step gives \(v=\beta p-d\) and a row step gives \(p=\beta v+d\). At the last column step, the preceding \(p\) is \(d/(1+\beta)+\beta^{2K-2}(d-d/(1+\beta))\). The compressed eigenvalue is consequently
+\[
+\frac12\left[t-\frac{d^2}{t}\left(1+\frac18\,4^{-(K-1)}\right)\right].
+\]
+Choosing \(d^2=t^2/(1+4^{-(K-1)}/8)\) gives a positive \(q\) with finite row range and exact singularity. The singular range in this family grows with \(K\). Separately, permutation sharpening can make the gain small by softmax saturation. At \(m=4\), take diagonal logits \(\omega\) and off-diagonal logits zero. A checkerboard direction supported on rows \(1,2\) and columns \(3,4\) has zero weighted row and column sums at every step and gain \(\lambda\,4/(e^\omega+3)\). This example decays at large range, while the finite-range singular witness already rules out a positive all-range bound.
+
+**Proved — trained-scale replacement under `BOUNDED_LOGITS`.** A declared \(|Z_{ij}|\le H_{\rm logit}\) gives \(\omega\le2H_{\rm logit}\). If \(4e^{8H_{\rm logit}}\eta\le1\), one may use \(\bar\eta=\min(10^{-3},1/(4e^{8H_{\rm logit}}))\). Then
+\[
+e\le\bar\eta(m-1)(r-1)\sqrt r\le
+\frac{(m-1)(r-1)}{4r^{7/2}}.
+\]
+In particular \(e<1\) at \(m=4\) for every finite declared \(H_{\rm logit}\). Formula (4) then supplies a positive constant once \(K\) is large enough for that envelope. At \(\eta=0\) this eventual result holds for all \(m\) and all finite ranges. For any fixed compact envelope on which the limiting compression is uniformly nonsingular, the exact all-\(K\) criterion reduces to nonsingularity for finitely many smaller \(K\), by the uniform error bound and compactness. For those \(K\), the matrices can be parametrized by row probabilities with \(q_{ij}\le r q_{ik}\). The compressed entries are rational functions of \(q,\eta\) with positive normalization denominators. Thus finite-\(K\) singularity is a polynomial feasibility question on that compact envelope. The explicit branch (4) gives a sufficient certificate without solving that feasibility problem. [primitives/sinkhorn.py:23](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/sinkhorn.py:23>)
+
+## 5. Engine reading and executed validation
+
+**Proved — rule supported by these inequalities.** `SINKHORN_CENTRED_JACOBIAN` can read the matrix size, executed \(K\), resolved numeric \(\eta\), and separately declared init and trained row-range envelopes. It computes \(\lambda\) from the given scalar recurrence, evaluates the eligible lower and upper branches, and reports \([c\lambda,C\lambda]\) for the \(D\)-to-\(D\) map in either direction. If using an \(\eta\) envelope, it uses that cap in the constants. The scale reading retains \(1/(1+m\eta)\) if \(m\eta\) can grow. At fixed stream count this factor is width-constant. Wire the claim into the T4 producer and `copy_backward` after P165 item 1. Its positive lower bound discharges the Sinkhorn lower-attainment reason for the supported \(D\) reading. The copy-defect and other one-sided terms still require their own claims. [hyper_residual.py:285](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/hyper_residual.py:285>) · [primitives/sinkhorn.py:173](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/sinkhorn.py:173>) · [primitives/sinkhorn.py:241](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/sinkhorn.py:241>) · [claims/sinkhorn_sensitivity.py:39](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/sinkhorn_sensitivity.py:39>)
+
+**Proved — refusal and provenance.** When no branch yields a positive lower constant, retain the upper reading and its one-sided provenance. With a missing envelope, a conditional `Stated` can record the required row-range bound and the regime where it must hold. Beyond the small radius, evaluate (4) before refusing. An init RMS alone supplies no deterministic envelope. For a random T4 operand \(T\in D\), the exact restricted-energy reading is
+\[
+\mathbb E\|\Pi J_Z^*T\|_F^2\ \ge\
+c(\Omega)^2\lambda^2\,\mathbb E\!\left[\|T\|_F^2\mathbf1_{\{\omega(Z)\le\Omega\}}\right].
+\]
+A positive lower fraction of T4 energy on this event suffices for the RMS exponent. The engine may read that fraction from a certified declared joint law or state it explicitly. The supplied sample maximum and an event probability alone leave the energy fraction undetermined.
+
+**Proved — scope of the edit to the old claim.** Supersede the “lower bound is not proved” part of `SINKHORN_STEP_DERIVATIVE.unattained` on the certified \(D\) route. The generic step claim retains its upper-only scope. Its gauge sentence also needs a correction for finite execution. Row shifts are exact gauges. For example, at \(\eta=0,\ K=1\), logits with rows \((0,0),(\log 2,0)\) give output entry \(S_{11}=3/7\). Adding \(\log 2\) to the first logit column changes it to \(5/11\). Column shifts are gauges of the **balanced \(\eta=0\) limit**. The scoped Sinkhorn change removes one source of `one_sided_gradient_coefficients`. `EPS_DAMPED_ONSET` is a separate solver reading. [claims/streammix.py:136](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/streammix.py:136>) · [claims/streammix.py:177](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/streammix.py:177>) · [assumptions.py:401](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:401>) · [solve.py:3074](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3074>) · [solve.py:3524](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3524>)
+
+**Proved — conditional base-width certificate.** The V4.1 replica applies the default \(K=20,\eta=10^{-6}\) to the res slice at \(m=4\). Formula (4) covers the reported range \(1.16\) at \(n=64\) pointwise, and certifies the base-width T4 route under a declared envelope of \(1.16\) or an adequate restricted-energy premise. The sampled maximum by itself gives a numerical reading. Taking P168's predictions as given after the P165 producer changes, the V4.1 `hc.base_res` reading moves \(L^{-1}n^{-1/2}\to L^{-1}n^{-3/2}\), and the conformance `S_res`/`W_res` reading moves to \(-3/2\). The referee lists the old conformance reading as \(-1\) at \(\eta=0\) and \(-1/2\) at \(\eta=10^{-6}\). The projected VJP applies to the res slice of `hc.fn`; its optimizer reading is outside this result. Llama, GDN, KDA and Kimi K3 have no affected Sinkhorn route by the supplied graph premise. [experiments/models/deepseek.py:47](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:47>) · [experiments/models/deepseek.py:73](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:73>) · [P156-engine-9ca8e43e5.txt:98](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:98>) · [verify/P168.md:116](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P168.md:116>)
+
+**Numerical — executed validation protocol, unrun under the no-tests instruction.** Use float64 autograd on the imported `tensor_engine.torch_ops.sinkhorn`. With a Helmert basis \(V\) of \(\mathbf1^\perp\), compress the flattened Jacobian with \(Q=V\otimes V\). For each of the nine requested \((K,\eta)\) pairs, use fixed-seed, range-controlled random logits and deterministic adversarial fixtures, including the \(1+3\) block example above. At each fixture compute the actual row range, read the eligible constants and \(\lambda\) from the claim, and assert the two extremal singular-value bounds for \(Q^\top JQ\). Include the uniform fixture to check normalization. The singular witness must make an asserted positive extrapolated floor, for example \(10^{-4}\lambda\), fail. Also assert that the claim refuses the unsupported lower reading and check \(Q^\top J\,\mathrm{vec}(H)\) against zero on that witness. The supplied `jac.py` results used a port. I read those logs and made scalar formula checks. No shipped-path test, derivation, build, training run, or Lean run was performed.
+
+## 6. Lean proof plan
+
+**Proved — proposed theorem statement and proof obligations.** State `sinkhorn_centred_jacobian_lower` for `Ops.sinkhorn K η` on a real Frobenius space with \(1\le m,\ 1\le K,\ 0\le\eta\le\bar\eta\le1/1000\), `∀ i j k, |Z i j - Z i k| ≤ ω`, and `H ∈ D`. Use either `C + 2 * δ < 1` and `0 < cNear`, or a separate theorem with `0 < cTail K`. The \(m=1\) case is vacuous. State both bounds for the compressed map and its adjoint. No hypothesis compares \(\omega\) with \(K^{-1}\).
+
+1. **Executed representation.** Use `sinkhorn_eq_scaled` with index \(K-1\), `scaled_initPot`, `scaled_rowPot`, and `scaled_colPot`. Introduce the scalar \(u_t\) and conjugate the potentials by the normalized scaling and the indicated sign change. `sinkhornSoftmax_pos` supplies positivity and `logInput_line` supplies the initial derivative, including \(\eta=0\). Use `sinkhorn_eps_step_hasDerivAt` for the quotient readout, and assemble the Fréchet derivative by finite products and the chain rule. [Potential.lean:14](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/Potential.lean:14>) · [Potential.lean:90](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/Potential.lean:90>) · [LogSumExp.lean:197](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/LogSumExp.lean:197>) · [StreamMix.lean:554](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StreamMix.lean:554>)
+
+2. **Range and contraction.** Add the within-row ratio bound for `exp (logInput η Z)` and the resulting four-entry inequality with \(R=e^\omega\) in `crossRatio_tv`. Reuse `scaled_cross_ratio`, `dobrushin_osc`, `balanced_scaling`, `lse_hasDerivAt`, and `coord_mvt`. The balanced-anchor interval is the version of `executed_interval` needed here. It uses \(u_t B\) as the reference and includes \(\eta=0\). The existing `executed_interval` supplies the positive-\(\eta\), absolute-logit interval argument. Reuse the derivative coefficients of `rowPot_hasDerivAt`, `colPot_hasDerivAt`, and `sweep_hasDerivAt` after conjugation. Add a stochastic-kernel lemma on the sum type of row and column coordinates for the common mass \((1-\delta)^2\). The proof uses first derivatives and one-dimensional mean value. `variance_le_osc_sq`, `rowPot_second`, and `colPot_second` are available for a Hessian route. [Executed.lean:74](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/Executed.lean:74>) · [LogSumExp.lean:33](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/LogSumExp.lean:33>) · [SweepDeriv.lean:109](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/SweepDeriv.lean:109>) · [SweepJacobian.lean:54](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/SweepJacobian.lean:54>) · [Segment.lean:29](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SinkhornSensitivity/Segment.lean:29>)
+
+3. **Frobenius and adjoint.** `HyperDepth.frob` already defines the scalar Frobenius norm. The missing bridge is an inner-product-space representation such as `EuclideanSpace ℝ (Fin m × Fin m)`, its norm identity with that definition, and the projection identity for \(X\mapsto PXP\). Prove the finite-sum variance inequality by completing the square, then use Cauchy–Schwarz for the conditional-average operator bounds. Use `Submodule.orthogonalProjectionOnto`, `norm_orthogonalProjectionOnto_apply_le`, `norm_sq_eq_re_inner`, and `ContinuousLinearMap.adjoint_inner_left` for (1)–(2). For (4), build the weighted projection by a positive diagonal isometry. The adjoint lower bound can use `LinearMap.injective_iff_surjective` on \(D\) and equality of the norms of an inverse and its adjoint, via `norm_adjoint`. The \(d_s\) recurrence is a finite induction. Mathlib's `geom_sum_eq` and `tendsto_pow_atTop_nhds_zero_of_lt_one` give the uniform envelope and eventual statement. The first-order curve in the proof of (4) avoids an implicit-function hypothesis. [HyperDepth/Stack.lean:25](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/HyperDepth/Stack.lean:25>)
+
+**Proved — delivery status.** The bounds and counterexamples above are mathematical proofs for the shipped operation's real-arithmetic semantics. The claim, Lean declaration, and autograd regression are specified here for implementation. The repository was left unedited.

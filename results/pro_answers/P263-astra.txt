@@ -1,0 +1,247 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved, for the toy graph at retained positive floors.** The exact query-path radius is
+\[
+\boxed{\displaystyle R^2=\frac{a^\top P a+\epsilon\eta}{u^\top P u},
+\qquad P=B^\top B/d_v+\epsilon I,\qquad \eta=10^{-12}}
+\]
+on every nonconstant particle path. The extra \(\epsilon\eta\) matters for an exact theorem. The toy adds \(\eta\) to the squared query norm. The released head instead clamps the query norm at \(\delta=10^{-12}\). The reported reach 1.04 is a secant statistic of the intermediate delta output. It establishes neither a real singularity nor that the composed Taylor disk was exceeded. [Toy norm constructor](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/norm.py:220>) · [Executed norm](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:261>) · [Released mixer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:83>)
+
+**Proved, for the information supplied in P263.** There is a two-sided Richardson enclosure allowing particles outside their Taylor disks, and a finite-width bias bound allowing heavy tails. Both need more inputs than the stated radii and marginal head moments. In particular, even an *entire*, real-bounded function can have the same five stencil values and arbitrarily different first and second derivatives. Also, the engine applies cross-entropy **after** combining heads. A certificate for a mean head output alone cannot certify \(\kappa\). The toy W_q admission at \(V=16\), its comparison at executed width ratios 1 and 4, and a shipped \((V,R_{\rm rep})\) for \(\kappa\) remain undetermined. The results below give explicit acceptance inequalities and counterexamples to inferring those outcomes from the supplied measurements. [Loss actually integrated](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/validate.py:491>) · [Estimator actually reported](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:316>)
+
+## 1. Exact per-particle radius
+
+**Proved, conditional on one fixed initialization, train batch, held input, and realized group update.** Use the line \(\theta(c)=\theta_0+cu\). The optimizer determines \(u\) on the train batch at zero. Only the forward along this line needs analytic continuation. Write \(|v|_m^2=v^\top v/m\) on real vectors, \(m=d_v\). In all holomorphic formulas transpose denotes the **bilinear** extension, including in sums of squares. With \(D_j\) the diagonal decay and \(T_j=(I-\beta_j k_jk_j^\top)D_j\), the refereed unroll gives
+\[
+ B_t=\sum_{s=0}^t v_s\bigl(\beta_s T_t\cdots T_{s+1}k_s\bigr)^\top,
+ \qquad o_t=B_tq_t.
+\]
+A missing decay is the identity and a missing gate is one. This handles GDN and channelwise KDA. For a parameter with several uses, every use takes the same \(c\). A TP application requires the corresponding common-random-path coupling. [Executed scan](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:33>) · [TP unroll](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/delta_rule.py:732>) · [Coupled step line](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:194>)
+
+### The toy W_q path
+
+**Proved, for fixed \(B=B_t\), \(a(c)=a+cu\), and \(\epsilon,\eta>0\).** Put \(N=Ba,\ U=Bu,\ A=a^\top Pa+\epsilon\eta,\ C=a^\top Pu,\ D=u^\top Pu\). Direct composition on the real axis gives the germ
+\[
+ Y(c)=\frac{N+cU}{\sqrt{A+2Cc+Dc^2}}.                                      \tag{1}
+\]
+Thus the intermediate query square root cancels exactly, including when its own complex zeros are nearer. The floor survives the cancellation, so the toy has no exact degree-zero homogeneity in \(a\). If \(u\ne0\), then \(D>0\), and Cauchy–Schwarz in the \(P\)-inner product gives \(AD-C^2\ge\epsilon\eta D>0\). The roots
+\[
+ z_\pm=\frac{-C\pm i\sqrt{AD-C^2}}{D}
+\]
+are simple and have common modulus \(\sqrt{A/D}\). A nonzero real affine numerator cannot vanish at a nonreal root unless that coordinate is identically zero. At least one coordinate therefore has a square-root singularity whenever \((N,U)\ne(0,0)\). A square root with its positive germ at zero exists throughout the open disk with these roots on its boundary. This proves exactness. For \(u=0\) or \(N=U=0\), the output is constant and \(R=\infty\). [Additive L2 identity in Lean](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/OpsReal/Norm.lean:18>)
+
+**Proved, for the homogeneous variant \(\eta=0\) on its active outer branch.** The drafter’s formula holds for linearly independent \(a,u\). For \(u\) proportional to \(a\), the repeated quadratic root can be removable. For example, \(a(c)=(1+c)a\) gives a constant analytic germ at zero. A real execution that later changes sign or enters a clamp can cease to agree with that germ. This distinguishes the **Taylor radius** from the **interval of agreement with the executed formula**.
+
+**Proved, from (1).** At a fixed toy particle there is also an exact alternative to differencing:
+\[
+ Y'(0)=\frac{U-NC/A}{\sqrt A},\qquad
+ Y''(0)=\frac{-2UC/A+N(3C^2/A^2-D/A)}{\sqrt A}.                         \tag{2}
+\]
+These two derivatives are useful both for a conformance test and for handling the worst particles individually.
+
+### What reach 1.04 measures
+
+**Proved, ignoring the code’s entrywise rounding suppression.** Set \(w=hu\), \(r_0^2=\|a\|^2+\eta\), \(r_h^2=\|a+w\|^2+\eta\), and \(\lambda=r_0/r_h\). The outer norm’s `_reach` and the composed disk ratio are exactly
+\[
+ \widehat\rho(h)=\frac{|(\lambda-1)Ba+\lambda Bw|_m}{\sqrt A},
+ \qquad
+ \rho(h)=\frac{\sqrt{|Bw|_m^2+\epsilon\|w\|^2}}{\sqrt A}.                 \tag{3}
+\]
+Thus a two-sided bound on the secant numerator is the absolute difference and the sum, respectively, of \(|1-\lambda|\,|Ba|_m\) and \(\lambda|Bw|_m\). The sign of the comparison with \(\rho\) is unrestricted. Even the infinitesimal secant sees \(B(u-a(a^\top u)/r_0^2)\), whereas the exact radius sees \(u^\top Pu\). The secant is first-order information about the *input displacement* of the outer norm. [Secant and rounding rule](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/norm.py:811>) · [Maximum retained by the engine](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/program.py:874>)
+
+**Proved, by counterexamples realizable with a rank-one read.** For overestimation take \(a=(1,L)\), \(w=(0,-L)\), and \(Bx=b x_1 v\), \(|v|_m=1\). The exact \(\rho^2=\epsilon L^2/[b^2+\epsilon(1+L^2+\eta)]\) is strictly below one. With \(b=k\sqrt\epsilon L,\ 0<k<1\), the initial outer row is sub-\(\epsilon\), yet the secant grows without bound as \(L\) increases. Conversely, scale a nonconstant \(B\) toward zero with \(\|w\|>\sqrt{\|a\|^2+\eta}\). Both signed secants tend to zero while \(\rho>1\) in the limit. One can also have a secant above one on a genuinely exceeded disk, for example by moving from nearly orthogonal to a large rank-one read in its read direction. **Numerical, from optb’s recorded run.** The reported 1.04 identifies an R3 refusal. Classifying that particular particle requires \(A,D,h\), or equivalent row data. All toy real forwards in (1) are smooth at that \(h\). [P217 referee, T1](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P217.md:54>)
+
+### Keys, convolutions, and upstream steps
+
+**Proved, for a fixed real analytic branch at zero.** Write \(a_t\) for the pre-normalization query, \(Q_t=a_t^\top a_t\), \(N_t=B_ta_t\), and
+\[
+ H_t=N_t^\top N_t/m+\epsilon G_t,\qquad Y_t=N_t/\sqrt{H_t}.              \tag{4}
+\]
+In the toy \(G_t=Q_t+\eta\). On the released head \(G_t=Q_t\) on the outer query branch and \(G_t=\delta^2\) on the inner branch. Each key has its own normalization and branch, at **every** position through \(t\). Define \(R_{\rm hol}\) as the Taylor radius of the resulting output germ, and \(K_{\rm real}\) as the distance to the first real disagreement of its continuation with the executed output. The usable centered radius is \(\min(R_{\rm hol},K_{\rm real})\). A tangency to a clamp threshold that leaves the active formula unchanged causes no disagreement. At an initial threshold, the two one-sided germs must agree to use a two-sided analytic germ. The complex continuation never takes a `max` of complex numbers. [Composed form and clamp](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P217-sol.txt>) · [Released preprocessing](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:86>)
+
+| Path and hypotheses | **Proved** radius characterization |
+|---|---|
+| Toy W_k, fixed incoming stream | At row zero (1) applies with the raw key in place of the raw query and \(B=\beta_0v_0q_0^\top\). At later rows substitute \(k_s=(a_s+cu_s)/\sqrt{(a_s+cu_s)^\top(a_s+cu_s)+\eta}\) into the unroll. An eraser is rational in the raw key and a write contains a square root. \(B_t\) is polynomial in the **normalized** keys, generally algebraic in \(c\). |
+| Toy W_in, fixed other weights | All raw queries, keys and values are affine on the same line. Substitution in (4) gives an algebraic germ. For either algebraic case one exact characterization uses the minimal polynomial of each nonconstant output coordinate. Isolate roots of its leading coefficient and its discriminant in \(c\). Follow the sheet from zero and discard regular points of that sheet. The nearest pole or ramification of an output coordinate gives \(R_{\rm hol}\), with infinity for an entire germ. Sheet checking matters because elimination includes other branches. The toy has no q/k convolution. |
+| Released W_q or q_conv, fixed incoming stream and one use | Pre-SiLU channels are \(l_j(c)=p_j+cs_j\). Put \(d_j=1+\exp(-l_j)\), \(d=\prod_jd_j\), \(A_j^*=l_j\prod_{k\ne j}d_k\). The raw query is \(A^*/d\). On the outer branch the exact output germ is \(BA^*/\sqrt{A^{*\top}PA^*}\). On the inner branch the radicand is \((BA^*)^\top BA^*/m+\epsilon\delta^2d^2\). These are entire numerators and radicands. The zero-order test below gives the exact complex radius on either branch. |
+| Released W_k or k_conv, fixed incoming stream | Use the same entire representation for each raw key at \(s\le t\), insert its active normalized branch into \(T_s\) and its write, then use (4). This includes the effect of a key on every later erasure. The nearest nonremovable singularity on the output sheet gives the radius. At row zero the single-key version of the preceding row applies. |
+| Released upstream group, including hybrid tok.weight | Propagate the common line through every affected prefix and parameter use. Include SiLU in values, \(\beta=\sigma(b)\), and \(D=\operatorname{diag}\exp(-5\sigma(d))\), with the KDA bottleneck where applicable. The output sigmoid gate follows \(Y_t\) and enters a **loss** certificate. An upstream normalization or earlier block can already have a nearer singularity. |
+
+**Proved, for the entire numerator/radicand representation.** At a zero of the radicand of multiplicity \(j\), a nonzero vector germ \(N/\sqrt H\) extends holomorphically exactly when \(j\) is even and every numerator coordinate vanishes to order at least \(j/2\). Factor out the powers of \(c-c_0\) and take a local square root of the remaining unit. Odd \(j\) gives half-integer order in a nonzero coordinate. This test explains a cancellation specific to the released query. A simple SiLU pole in one channel alone generically disappears from the outer normalized output, since at that point \(A^*\) is supported on that channel and \(P_{jj}>0\). The poles \((i(2k+1)\pi-p_j)/s_j\) are candidates of the **raw** channel. A sigmoid has the same input pole lattice, and exponentiating a sigmoid pole in the decay can create an essential singularity. Taking the minimum of primitive pole distances can give a strictly smaller radius than the output’s. [Decay implementation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/activations.py:149>)
+
+**Proved, also for general analytic upstream compositions.** There is an exact coefficient characterization when elimination is unavailable. Propagate power series through the scan by convolution, and through division and square root by coefficient matching with the selected nonzero constant divisor. For example, for \(s^2=H\),
+\[
+ s_0=\sqrt{H_0},\qquad
+ 2s_0s_n=H_n-\sum_{k=1}^{n-1}s_ks_{n-k}.
+\]
+Then \(R_{\rm hol}^{-1}=\limsup_n\|[c^n]Y_t\|^{1/n}\). This characterization includes cancellations at all depths. It gives no finite stopping criterion for an arbitrary transcendental graph. A practical certificate can instead supply any verified smaller disk by complex interval bounds, a zero-free radicand on that disk, and real branch agreement. A numerical root search without exclusion of nearer roots gives no certified disk.
+
+## 2. What a Richardson stencil certifies
+
+**Proved counterexample to the radius-only target.** Fix \(h>0\). Both \(\sin(4\pi n c/h)\) and \((1-\cos(4\pi n c/h))/2\) vanish at \(0,\pm h/2,\pm h\), are entire, and are bounded in absolute value by one on the real axis. Their first and second derivatives at zero, respectively, grow without bound. Multiplying each by \(r^2/(r^2+c^2)\) gives the same counterexample with *exactly the same prescribed finite radius* \(r\). It works with \(r>2h\), so even zero bad mass is insufficient. A complex magnitude bound, or a real derivative bound of the requisite order, carries information missing from the radii.
+
+**Proved, for a measurable family of real scalar functions \(f_i\) with the following certificates.** A particle here must index an actual summand of the statistic under study. Choose a finite working radius \(R_i>0\) bounded by both its holomorphic radius and its real agreement radius. Fix \(0<\theta<1\), \(\lambda>1/\theta\), and set \(r_i=\theta R_i\), \(G=\{R_i\ge\lambda h\}\), \(T=G^c\). Supply
+
+- \(M_i\) bounding the complex modulus on \(|z|=r_i\), with holomorphy inside and continuity on the closure.
+- \(K_i\) bounding the absolute real values at the five nodes, and \(J_{ji}\ge |f_i^{(j)}(0)|\), \(j=1,2\). In particular \(J_{ji}=j!M_i/r_i^j\) is valid. One may subtract the same constant from all five values and the analytic function.
+- Integrability of the displayed error terms. To identify the result with derivatives of the **population loss**, also supply differentiation under the integral, or the interface correction below.
+
+**Proved, under those hypotheses.** Define
+\[
+ D_1f=\frac{8(f(h/2)-f(-h/2))-(f(h)-f(-h))}{6h},\qquad
+ D_2f=\frac{16(f(h/2)+f(-h/2))-(f(h)+f(-h))-30f(0)}{3h^2}.
+\]
+With \(q_i=h/r_i,\ d_1=1/4,\ d_2=1/2,\ w_1=3,\ w_2=64/3\), let
+\[
+ \boxed{\displaystyle
+ E_j(h)=
+ \mathbb E\!\left[
+  1_G\frac{d_jM_i h^4}
+  {r_i^{\,j+4}(1-q_i^2)(1-q_i^2/4)}
+ \right]
+ +\mathbb E\!\left[1_T\left(J_{ji}+\frac{w_j K_i}{h^j}\right)\right].}  \tag{5}
+\]
+Then \(|\mathbb E D_jf-\mathbb E f^{(j)}(0)|\le E_j(h)\). The centers for \(a,b\) are \(-\mathbb E D_1f,\mathbb E D_2f\), respectively. The two tail terms can be evaluated with marked moments. For example, writing \(p_h=\Pr(R<\lambda h)\), \(\mathbb E[1_TK]\le\|K\|_p p_h^{1-1/p}\) for \(p>1\). A deterministic \(K\) gives \(Kp_h\). For the affine toy vector, factor the two quadratic roots in (1) to obtain the explicit sphere bound
+\[
+ M_i\le \sqrt m\,\frac{1+\theta}{1-\theta}.
+\]
+Indeed the denominator modulus is at least \(\sqrt A(1-\theta)\), and the numerator norm is at most \(\sqrt{mA}(1+\theta)\). Thus for this head the marked inverse-radius bounds in (5) have actual graph-derived constants.
+
+**Proved, by summing the remainder.** On \(G\), write \(f(z)=\sum_n c_nz^n\) and apply \(|c_n|\le M_i/r_i^n\). \(D_1\) kills the cubic and all even terms. The remaining odd errors start at degree five with absolute multipliers \((1-4^{-k-1})h^{4+2k}/3\), \(k\ge0\). \(D_2\) kills the quartic and all odd terms. Its even errors start at degree six with twice these multipliers. The geometric sum is
+\[
+ \frac13\sum_{k\ge0}(1-4^{-k-1})q^{2k}
+ =\frac1{4(1-q^2)(1-q^2/4)}.
+\]
+On \(T\), use the derivative at zero and the \(\ell^1\) norm \(w_j/h^j\) of the real stencil. This last derivative term is indispensable. For a known bad particle (2) can supply its **signed** correction \(f^{(j)}(0)-D_j f\), which is sharper than either absolute bound. [Mathlib Cauchy estimate](https://leanprover-community.github.io/mathlib4_docs/Mathlib/Analysis/Complex/Liouville.html#Complex.norm_iteratedDeriv_le_of_forall_mem_sphere_norm_le)
+
+**Proved, for a real \(C^{j+4}\) scalar path on \([-h,h]\).** There is a second certificate that works even with a complex singularity *inside* the stencil:
+\[
+ |D_1f-f'(0)|\le \frac{h^4}{480}\sup|f^{(5)}|,\qquad
+ |D_2f-f''(0)|\le \frac{h^4}{1440}\sup|f^{(6)}|.                       \tag{6}
+\]
+Interpolate at the five nodes and write \(w(x)=x(x^2-h^2/4)(x^2-h^2)\). For the first derivative use the repeated-node remainder at zero, with \(w'(0)=h^4/4\). For the second derivative add a multiple of \(w\) to the interpolant to match \(f'(0)\). Since \(w''(0)=0\), the interpolant’s second derivative stays \(D_2f\). Repeated Rolle now gives the remainder with \((xw)''(0)=h^4/2\). Dividing by \(5!\) and \(6!\) gives (6). The engine can take the smallest applicable particlewise bound before integrating. The positive-floor, additive-L2 toy admits real interval differentiation along every finite real segment.
+
+### Applying the theorem to the engine’s loss
+
+**Proved, for ordinary categorical logits \(l\) and target law \(\pi\).** With \(p=\operatorname{softmax}(l(0))\),
+\[
+ f'(0)=(p-\pi)^\top l'(0),\qquad
+ f''(0)=(p-\pi)^\top l''(0)+\operatorname{Var}_{p}(l'_k(0)).             \tag{7}
+\]
+The variance contains cross-head products. Even entire logits can produce a finite loss radius through a zero of \(\sum_k\exp l_k(z)\). For example \(l=(\sin(\omega z),0)\) has a partition zero at \(i\,\operatorname{arsinh}(\pi)/\omega\). For a usable positive certificate, if every complex logit changes by at most \(s<\log 2\) on the disk, the partition divided by its value at zero stays within \(e^s-1<1\) of one. Its log has a single analytic branch there and \(|f(z)-f(0)|\le-\log(2-e^s)+s\). On the real axis a suitable value bound is \(\log K+2\max_k|l_k|\) for \(K\) classes. The head bound \(\sqrt{d_v}\) reaches this calculation only after propagation through the actual readout. [Executed expected objective](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/validate.py:491>)
+
+**Proved, for a fixed linear head readout \(l=l_{\rm other}+\sum_i C_iY_i\).** There is a way to use a small bad *head* fraction even when almost every logit row contains a bad head. Replace each bad head on the line by its quadratic Taylor polynomial \(P_{2,i}\) at zero, keeping its readout weight. The surrogate loss has exactly the two derivatives (7) of the original. Certify its good-disk or real-segment remainder. At each real node \(x\) charge the additional loss error
+\[
+ 2\sum_{i\in T}\|C_i\|_{2\to\infty}
+ \left(\|Y_i(x)-Y_i(0)\|+|x|\|Y_i'(0)\|+
+                          \tfrac12x^2\|Y_i''(0)\|\right).
+\]
+This follows from \(\|\nabla_l f\|_1\le2\). Multiply by the absolute stencil weights and integrate. The first difference is at most \(2\sqrt{d_v}\), or can be read directly. This gives a **readout-weighted** tail bound for the toy without a maximum over heads. Nonlinear downstream blocks require a certified sensitivity on the original and surrogate paths. Alternatively (2) and (7) give exact per-replica derivatives directly, eliminating step truncation for that path.
+
+**Proved counterexample concerning the shipped clamp.** A null probability of a kink *at zero* is insufficient for \(L''(0)=\mathbb E f_i''(0)\). For \(X\sim{\rm Unif}[-1,1]\) take \(f_X(c)=\min(|X+c|,2)\). Almost surely \(f_X''(0)=0\), but \(\mathbb E f_X(c)=(1+c^2)/2\) near zero. For continuous piecewise smooth paths the distributional second derivative includes \(\sum_s [f']_s\delta_s\) at their switches. If this signed measure has an expected density continuous at zero, and the regular terms permit integration and evaluation there, add that density at zero to \(\mathbb E f_i''(0)\). A dominated twice-differentiable neighborhood is a simpler sufficient hypothesis. A real derivative bound for the *integrated* loss also permits (6) directly. This is an additional obligation for a certified population interpretation of `crossing_reach` on averaged axes. [Averaged kink handling](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/program.py:885>) · [Existing limit premise](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:645>)
+
+### Choosing \(h\) and detecting the crossover
+
+**Proved, for declared-law bounds or jointly valid confidence bounds.** Given a bad-mass allowance \(p\), choose \(s\) with \(\Pr(R<s)\le p\) and consider \(h\le s/\lambda\). Evaluate (5), (6), or the readout-weighted version, including particle, replica, and arithmetic errors. Search the common \(h\) for which both derivative intervals have positive lower endpoints and meet the requested accuracy. A data-selected \(h\) needs an independent pilot or simultaneous coverage over the candidate stencils. The current pilot is taken from the first estimation run. The supplied \(p_t=\Pr(S_t\le10^{-6})\) cannot serve as the bad-radius probability. Scaling \(u\) changes every finite radius while preserving all \(S_t\). [Current pilot](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:253>) · [Shared step across runs](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:467>)
+
+**Proved, for this error rule.** A vanishing bad mass alone does not suffice for consistency. For instance with bounded \(K\), the value-only tail cost for curvature is \(O(p_h/h^2)\). A sufficient fourth-order condition is integrability of \((M+K)R^{-(j+4)}\) with \(J_j\le j!M/(\theta R)^j\). On \(T\), insert \(R<\lambda h\) to bound each tail term by a constant times \(h^4\) times that moment. There is no universal numerical crossover. For an explicit example of the decision, if the error budget is \(C_j+U_j h^4+W_j h^{-j}\) with positive constants, its unconstrained minimum is at
+\[
+ h_j^*=\left(\frac{jW_j}{4U_j}\right)^{1/(j+4)},\qquad
+ E_{j,\min}=C_j+(1+4/j)U_j(h_j^*)^4.
+\]
+Restrict to the radius-quantile interval and intersect the two feasible sets. An empty intersection means this certificate cannot resolve both signals at the available precision. Per-node absolute evaluation uncertainty \(\xi\) contributes \(W_j=w_j\xi\). Common-random-number replica scatter should be bounded on the paired stencil itself.
+
+## 3. Heavy-tail particle bias and replica uncertainty
+
+**Proved, under a conditional empirical-mean representation.** Let \(\mathcal C\) contain the shared environment, including the batch and any shared stream or bottleneck variables. Conditional on it, suppose a finite-width statistic is \(F(\bar X_n)\), where the *joint* per-head vectors are iid with mean \(\mu\), covariance \(\Sigma\), \(t_2=\operatorname{tr}\Sigma\), \(t_4=\mathbb E[\|X-\mu\|^4\mid\mathcal C]\). Its limiting conditional value is \(F(\mu)\). Apply this separately to \(a,b\), or to their fixed-\(h\) stencils. If \(\|D^2F\|\le H_2\) on all sample-to-mean segments, then
+\[
+ \left|\mathbb E[F(\bar X_n)\mid\mathcal C]-F(\mu)\right|
+       \le H_2 t_2/(2n).                                                  \tag{8}
+\]
+If \(\|D^3F\|\le H_3\) there, a signed correction with a certified remainder is
+\[
+\begin{split}
+ s_2&=t_2/n,\\
+ s_4&=\frac{n t_4+n(n-1)\{t_2^2+2\operatorname{tr}(\Sigma^2)\}}{n^4},\\
+ \left|\mathbb E[F(\bar X_n)\mid\mathcal C]-F(\mu)
+ -\frac{\operatorname{tr}(D^2F(\mu)\Sigma)}{2n}\right|
+ &\le \frac{H_3}{6}\sqrt{s_2s_4}.                                      \tag{9}
+\end{split}
+\]
+Integrate the right sides over \(\mathcal C\). The denominator is the actual number \(n\) of independent head vectors in the represented average. Different sampled axes can have different counts.
+
+**Proved, by Taylor expansion.** With \(\Delta=\bar X_n-\mu\), the linear expectation vanishes and \(\mathbb E[\Delta\Delta^\top\mid\mathcal C]=\Sigma/n\). Expanding \(\|\sum_i(X_i-\mu)\|^4\) leaves the all-equal index term and the three pairings. One pairing gives \(t_2^2\) and two give \(\operatorname{tr}\Sigma^2\), proving the expression for \(s_4\). Cauchy–Schwarz gives \(\mathbb E\|\Delta\|^3\le\sqrt{s_2s_4}\). This proof allows arbitrarily large finite kurtosis. If \(F\) is affine the particle bias is exactly zero at every \(n\), however large that kurtosis is. If only a Lipschitz constant \(L\) is available, \(L\sqrt{t_2/n}\) is a valid weaker bound.
+
+**Proved, with locally bounded derivatives and certified tail marks.** One can localize (9). On \(\|\Delta\|\le d\) use the local \(H_3\). On its complement \(T_d\), bound the omitted Taylor error by
+\[
+ \mathbb E[1_{T_d}|F(\mu+\Delta)-F(\mu)|]
+ +\|\nabla F(\mu)\|\sqrt{s_2p_d}
+ +\tfrac12\|D^2F(\mu)\|\sqrt{s_4p_d},\qquad
+ p_d\le \min(1,s_4/d^4).
+\]
+All quantities here are conditional. For inverse factors the P217 marked integral supplies inputs, for example
+\[
+ \mathbb E[W(S+\epsilon)^{-p}]
+  =p\int_0^\infty\frac{\mathbb E[W1_{\{S\le x\}}]}{(x+\epsilon)^{p+1}}\,dx .
+\]
+Include the tail indicator in \(W\) where needed. P217-sol (2) also applies to its particular inverse function of a nonnegative statistic. Neither result supplies the Hessian of the entire optimizer/readout computation. For a feature \(X=Z^2\), (8) can use \(\mathbb E Z^4\), while the fourth-moment version of (9) generally needs \(\mathbb E Z^8\). Conditional independence across heads does not imply independence of positions, train and held uses, or coordinates inside \(X\). [Refereed marked bounds](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P217.md>) · [Current three-width bias](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:401>)
+
+**Proved counterexample to a bias bound from the supplied head moments alone.** Keep the same nonconstant head variable \(Z\), with all its moments fixed, and take \(a=1,\ b_n=1+\Lambda(\bar Z_n-\mathbb EZ)^2\). The infinite-width \(\kappa\) is one and the finite-width bias is \(\Lambda\operatorname{Var}(Z)/n\). Every ratio of bias to \(\kappa\) is attainable by varying the downstream curvature. Taking \(\Lambda=0\) gives zero. Thus the reported \(10^3\kappa\) of the old bound establishes neither a large true bias nor a small replacement bound. For the actual TP program, (8)–(9) require a proved conditional representation, or a decomposition of the program’s successive approximations with certified conditional errors. The shared optimizer step, sampled Grams, and finite coordinate samples have to be included. The hypotheses of an iid plug-in lemma cannot simply be attached to `_group`. [Program’s sampled Gaussian covariance](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/program.py:27>) · [Coordinate sample and virtual width](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:55>)
+
+**Proved, for independent replicas and certified variance.** If \(S_{j,n}\) bounds the variance of one complete signed replica statistic, its mean over \(R_{\rm rep}\) has absolute error at most \(\sqrt{S_{j,n}/(\alpha_jR_{\rm rep})}\) except with probability \(\alpha_j\). Use the two intervals jointly by allocating failure probability. In the linear conditional-average case the one-replica variance is
+\[
+ \operatorname{Var}(\mathbb E[X\mid\mathcal C])
+ +\mathbb E[\operatorname{Var}(X\mid\mathcal C)]/n .
+\]
+Increasing replicas reduces sampling error. It leaves the expectation bias at a fixed width unchanged. The current Student-\(t\), estimated delta-method correction and shared leave-one-out control fits give approximate coverage. A certified path can use raw independent replicas, independent fixed control coefficients with a variance bound, or a separately proved joint concentration bound. [Delta method and control fits](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:332>)
+
+### What sample counts the referee numbers support
+
+**Numerical, using only the P151 referee’s measured single query-tap Gram diagonal and the illustrative criterion of 10% relative precision at 5% failure.** For genuinely independent observations the Chebyshev sufficient count for \(\mathbb EZ\) is \((m_2-1)/(.05\cdot .1^2)\). For \(\mathbb EZ^2\) replace \(m_2\) by \(m_4/m_2^2\). The last column assumes 512 independent heads per replica and no between-replica shared-environment contribution.
+
+| Position | Heads for \(\mathbb EZ\) | Heads for \(\mathbb EZ^2\), approximate | Replicas at 512 heads for \(\mathbb EZ\) |
+|---|---:|---:|---:|
+| 0 | 49,800 | \(9.1\times10^5\) | 98 |
+| 1 | 48,000 | \(2.8\times10^6\) | 94 |
+| 2 | 30,600 | \(3.4\times10^6\) | 60 |
+| 3 | 17,680 | \(2.8\times10^6\) | 35 |
+
+**Numerical, with the same qualifications.** The default 512 heads × 12 replicas gives 6,144. These are oracle planning figures from validation samples, not certified engine constants or necessary counts for another estimator. The criterion concerns one diagonal. The group-level \(a,b\) average different signed quantities and \(\kappa\) also depends on their signal sizes. [P151 referee, §3](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P151.md>)
+
+**Proved, for the toy’s `DELTA_BASE` and a \(2V\) reading.** At \(V=16\) there are \(4(2V)=128\) head particles per slice, hence nominal totals of 256 and 2,048 at 2 and 16 replicas. The supplied results contain no certified joint covariance, downstream derivative bounds, or positive group signal margins to answer “below \(\kappa\)” at either count. The W_v positive regression calls `limit(..., 16)` with **16 replicas** and inherits the default \(V=64\). The explicit two-replica W_q call sets `virtual=16`. Treating these as one operating point would give the wrong test. [Test helper](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_tp_kappa.py:61>) · [Virtual-width default](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/program.py:357>) · `429deadca:tests/test_tp_kappa.py:460–473`
+
+## 4. Negative controls
+
+**Proved, for an explicit zero-floor order-one delta head.** Use two orthogonal keys and values, \(k_0=v_0=e_1,\ k_1=v_1=e_2\), with identity decay and unit writes. Embed the keys in three query coordinates and take the normalized query proportional to \((X,c,1)\), \(X\sim{\rm Unif}[-1,1]\). The eraser preserves the first write at the second position. At output floor zero the second-position output is
+\[
+ Y(c)=\sqrt2\,(X,c)/\sqrt{X^2+c^2}.
+\]
+Its transverse tangent has \(\|Y'(0)\|^2/2=X^{-2}\), giving \(\mathbb EZ=\infty\). With binary logits \((Y_2,-Y_2)\) and uniform targets the loss increase is \(\log\cosh Y_2\). It is bounded below by a positive constant on \(|X|\le |c|\). The expected loss is even and increases by at least a constant times \(|c|\), so it has no finite quadratic expansion at zero. This control forces refusal through the actual loss as well as the head moment. It uses a transverse mark, as required by P217.
+
+**Proved, for a planted positive-floor complex singularity.** Feed \(x(c)=(a,bc)\), \(a,b\ne0\), to a two-coordinate RMSNorm. Its first coordinate is proportional to \((1+c^2/r^2)^{-1/2}\), \(r=\sqrt{a^2+2\epsilon}/|b|\). Set \(r=h/4\). The exact-radius computation must find \(\pm ir\) and exclude the row from the good-disk calculation. A blanket requirement that this control always return `Undetermined` conflicts with (6) and with exact derivatives. To test **refusal**, fix the available budget and require an unresolved interval, or use the indistinguishable fixed-\(r\) stencil family above with only real-value and radius information. To test **singularity detection**, assert the radius and the branch of the enclosure actually used. These are distinct testable properties. [Existing planted-reach regression](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_tp_kappa.py:486>)
+
+## 5. End-to-end engine rule and status
+
+| Engine site | **Proved rule, conditional on the certificates above** |
+|---|---|
+| `norm.py:655,743,811` and `program.py:874,885` | Read the effective floor, active normalization branch, common step and per-row coefficients. For a recognized affine composition emit \(A,C,D\), the exact radius, and optionally (2). For a more general path emit a verified disk, sphere bound, and real agreement interval, or a real derivative certificate. Preserve row identity until aggregation. A scalar maximum can remain a diagnostic. |
+| `kappa.py:253–292,316–325,384–395` | For a common \(h\), form intervals for the two **linear** Richardson functionals of the means. Propagate through the actual logits and loss. Apply (5), (6), signed bad-row corrections, or exact jets where available. Unresolved branch changes, uncovered loss operations, missing integration hypotheses, and excessive total error are refusal reasons. |
+| `kappa.py:401–410,455–496` | Bound width bias for each derivative or stencil by (8), (9), or a proved program-specific weak-error bound. Add replica and arithmetic intervals. If certifying width bias on derivatives, use finite-width step error. If certifying width bias on stencils, use limiting-law step error. This accounts for each approximation once. |
+| `kappa.py:316,487` and paired `ratio` | Given joint intervals \(0<A_-\le\mathbb Ea\le A_+\) and \(0<B_-\le\mathbb Eb\le B_+\), report \([B_-/A_+,\,B_+/A_-]\), the confidence level if sampled, and the error contributions. A nonpositive lower endpoint leaves the quadratic optimum undetermined. Apply interval division again to positive source and target intervals, or use a proved paired joint region. The existing Richardson extrapolation of two **ratios** is a different statistic. |
+| `assumptions.py:658,673` and `optb:assumptions.py:1689` | Discharge `KAPPA_STEP_EXPANSION` on the certified path. Discharge the three-width-series part of `KAPPA_PARTICLE_BIAS` only for quantities with a width certificate. The readout gate has a separate dependency and remains in force. For `FIXED_EPS_PARTICLES`, P151/P217 establish finiteness under the producer-mark hypotheses. Replace its uncertified precision clause on the certified path by the actual marked moments, conditional sampling law and confidence calculation. Any of those supplied as assumptions should appear as specific `Stated` premises with their scope. `_doubling` remains a diagnostic. |
+
+**Proved, as a regression specification.** For `_delta_readout(SUB_EPS)` pass `virtual` and `replicas` explicitly. Check (1) and (2) on the common stepped line, including a planted secant overestimate. Obtain the W_q interval from the derivation. At width ratios 1 and 4, compare it to `executed` with the established finite-width sampling allowance, recording the two results separately. Retain W_v as the positive control and the transverse zero-floor refusal as the negative control. `executed` itself uses a piloted finite stencil and an approximate SE, so empirical agreement is a regression check. A theorem covering the finite-width \(\kappa\) additionally needs a finite-to-limit discrepancy bound or the existing stated transfer premise. I read the repository and saved reports without editing files or running tests, builds, Lean, training, or derivations. There is no new executed W_q result in this answer. [Finite-width comparator](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:611>) · [Transfer premise](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:645>)
+
+**Numerical, for the frozen export.** The \(K/N=6.14\) readout gate fires first, so the release change is **0 GDN and 0 KDA \(\kappa\)’s**. **Proved, conditional on lifting only that gate.** W_q, W_k, q/k_conv, and hybrid tok.weight become eligible for the fixed-floor calculation. Their status under a certified rule remains **undetermined until the group-level intervals pass**. The radial W_v result on the toy supplies no margin for these groups. The given small-ball masses, single-tap moments and doubling-screen outcomes cannot predict which groups will pass. [P217 release inventory](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P217.md:45>) · [Readout gate](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/kappa.py:461>)
+
+## 6. Lean statement and proof obligations
+
+**Proved mathematical dependencies, with proposed new lemmas distinguished from declarations present in the checkout.**
+
+1. **Executed composition and exact affine radius.** Use `TensorEngine.Ops.l2norm_apply` to introduce the toy’s additive \(\eta\). Use `delta_rule_unroll_identity_holds` for \(B_t\), `delta_rule_backward_query_identity_holds` for the query tangent, and `delta_rule_backward_key_identity_holds` for key uses. Prove (1) over \(\mathbb R\) using positivity of both divisors. Complexify the resulting polynomial identity. Prove \(C^2\le(a^\top Pa)D\) by finite-dimensional Cauchy–Schwarz, then use `quadratic_eq_zero_iff` over \(\mathbb C\) with discriminant square root \(2i\sqrt{AD-C^2}\). Squaring the complex norms gives \(A/D\). For exactness of the radius, add the analytic step: a holomorphic extension across a simple root would give \(H Y_j^2=N_j^2\), contradicting the orders of vanishing for a nonzero numerator coordinate. A holomorphic square root on the root-free disk proves the reverse inequality. The quadratic-roots lemma alone establishes only the root locations. [L2 bridge](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/OpsReal/Norm.lean:18>) · [Unroll](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Recurrence.lean:36>) · [Query backward](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Recurrence.lean:136>) · [Quadratic lemma](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/.lake/packages/mathlib/Mathlib/Algebra/QuadraticDiscriminant.lean:84>)
+
+2. **Executed RMS derivatives.** Rewrite with `TensorEngine.Ops.rmsnormVjp_apply`, `rms_norm_backward_identity_holds` and `rms_norm_backward_adjoint_identity_holds`. The adjoint theorem ties the line derivative to the cotangent consumed by the engine. Differentiate (1) again for (2) and compose with the finite-class softmax derivative to prove (7). For the released head reuse `shortconv_window_identity_holds` and `bounded_decay_forward_identity_holds`. The clamped real-to-complex branch agreement and loss-partition certificate are additional lemmas. [VJP bridge](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/OpsReal/Norm.lean:26>) · [Squared backward](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Norm.lean:185>) · [Adjoint](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Norm.lean:248>) · [Short convolution and decay](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Recurrence.lean:377>)
+
+3. **Stencil theorem.** Define the two finite linear functionals, prove their monomial identities by `ring`, use `DifferentiableOn.hasFPowerSeriesOnBall` for the series representation and `Complex.norm_iteratedDeriv_le_of_forall_mem_sphere_norm_le` on the certified smaller closed disk. Sum the two geometric series. Split the integral on the measurable good event and its complement, then use `MeasureTheory.integral_finsetSum`, the integral norm bound, and Hölder. For (6) use repeated `exists_deriv_eq_zero` with the node multiplicities above. `taylor_mean_remainder_lagrange` also gives a direct real bound by expanding at each signed node. For smooth population interchange use `hasDerivAt_integral_of_dominated_loc_of_deriv_le` twice with the actual dominating functions. A clamp interface needs a separate lemma. [Complex series](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/.lake/packages/mathlib/Mathlib/Analysis/Complex/CauchyIntegral.lean:697>) · [Cauchy](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/.lake/packages/mathlib/Mathlib/Analysis/Complex/Liouville.lean:44>) · [Taylor](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/.lake/packages/mathlib/Mathlib/Analysis/Calculus/Taylor.lean:330>) · [Dominated derivative](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/.lake/packages/mathlib/Mathlib/Analysis/Calculus/ParametricIntegral.lean:288>)
+
+4. **Finite-width theorem.** State (8)–(9) first under a product probability law on `Fin n → E` for finite-dimensional real \(E\). Expand the fourth moment as a finite sum, discard terms with a singleton index by independence and centering, and count the pairings. Apply real Taylor along \(s\mapsto F(\mu+s\Delta)\), bound the third directional derivative and integrate. Then integrate the conditional theorem over the environment. Use `ProbabilityTheory.IndepFun.variance_sum` and `ProbabilityTheory.meas_ge_le_variance_div_sq` for the replica term. P217’s `marked_inverse_moment_bound` is **proposed** and can be proved using `MeasureTheory.lintegral_prod` with the inverse-power kernel. The remaining engine-specific theorem must identify the TP statistic with its claimed conditional empirical functional and establish its derivative envelopes. That identification is the missing hypothesis behind a certified W_q particle bound. [Variance and Chebyshev](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/.lake/packages/mathlib/Mathlib/Probability/Moments/Variance.lean:398>) · [P217 formalization proposal](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P217.md>)

@@ -1,0 +1,290 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** The proposed signed bracket is false. Even with \(A_1=A_2=1\), a strictly positive conditional innovation-variance floor, bounded gradients, and ordinary bias-corrected Adam, the executed mean can have the opposite sign from the coherent tap sum. It can also be exactly zero while the proposed comparator is strictly positive.
+
+**Proved.** The energy conclusion survives. In fact, the variance floor alone, with P233’s moment and damping bounds, gives a useful-entry event and an explicit lower bound \(D\ge c\,a_t^2v_0^2\). It needs neither reflection nor P233’s current-gradient useful-energy hypothesis. The power \(v_0^2\) is optimal under the stated fourth-moment assumptions. Combining this with the exact reflected mean gives both rank-28 contracts. A dense linear-loss law with a nonzero persistent signal admits an explicit, two-sided \(P^{-1/2}\) in-batch response at every step. The number of saved release or golden sections discharged is **zero**.
+
+## 1. What innovation reflection actually gives
+
+**Proved — execution hypotheses.** Work on one row law, conditional on any shared state. Use plain per-entry Adam, zero initial moments, positive \(\varepsilon\), actual parameter update index \(t\ge2\), and the bias-corrected taps in the question. Write
+\[
+ N=\sum_l a_lG_l,\qquad V=\sum_l b_lG_l^2,\qquad
+ U=\frac{N}{\sqrt V+\varepsilon},\qquad
+ J^2=\sum_l\frac{a_l^2}{b_l}.
+\]
+Here \(J\) is P233’s envelope called \(A\) there. Assume \(s^2=EG_t^2>0\), \(EX^2=1\), \(EX^4\le\kappa_x\), \(EG_t^4\le\kappa_gs^4\), \(EV\le L^2s^2\), and \(\varepsilon/s\le e\). These formulas describe `Elementwise` with `moment=ENTRY`, `power=1`, `damped=True` at `tensor_engine/calculus.py:1246,1452–1474`, called at `tensor_engine/torch_optim.py:293`. Weighted Cauchy–Schwarz gives \(|N|\le J\sqrt V\) and \(|U|\le J\).
+
+**Proved — exact signed replacement.** Suppose \((X,A,\xi)\) and \((X,A,-\xi)\) have the same law. Write
+\[
+ u=\sum_l a_lA_l,\quad z=\sum_l a_l\xi_l,\quad
+ r_\pm=\|A\pm\xi\|_b,\quad w_\pm=r_\pm+\varepsilon,
+ \quad \|y\|_b^2=\sum_l b_ly_l^2.
+\]
+Define
+\[
+ Q=\tfrac12(w_+^{-1}+w_-^{-1}),\qquad
+ \theta=\frac{r_+-r_-}{r_++r_-+2\varepsilon}.
+\]
+The even and odd parts of the executed update under this reflection are exactly
+\[
+ F=Q(u-\theta z),\qquad O=Q(z-\theta u).
+\]
+Indeed, add and subtract \((u+z)/w_+\) and \((u-z)/w_-\). Consequently
+\[
+ \boxed{\quad m=E[XF]=B-R,\qquad
+ B=E[XQu]=E\frac{Xu}{\sqrt V+\varepsilon},\qquad
+ R=E[XQ\theta z].\quad}                                      \tag{1}
+\]
+The omitted term is even under reflection. Its sign comes from the divisor cross term, since \(r_+^2-r_-^2=4\sum_l b_lA_l\xi_l\). Reflection also gives
+\[
+ \boxed{\quad D=E[X^2(F^2+O^2)],\qquad
+ D-m^2=\operatorname{Var}(XF)+E[X^2O^2].\quad}               \tag{2}
+\]
+These identities allow dependent lags and atoms. They are finite-law sums or integrals over the declared law.
+
+**Proved — a two-sided certificate when one is available.** If an input-law calculation gives \(|R|\le\rho|B|\), \(0\le\rho<1\), then
+\[
+ (1-\rho)|B|\le |m|\le(1+\rho)|B|,\qquad
+ \operatorname{sign}m=\operatorname{sign}B.
+\]
+One sufficient bound computable before taking a signed integral is \(|R|\le E[|X|Q|\theta z|]\). Weighted orthogonality \(\sum b_lA_l\xi_l=0\) gives \(m=B\) exactly. More sharply, for \(B\ne0\) a requested signed comparison with factors \(c_1,c_2>0\) holds **if and only if** \(1-c_2\le R/B\le1-c_1\). At \(B=0\) it requires \(R=0\). The engine can integrate \(B-R\) directly when the absolute-value bound is inconclusive.
+
+**Proved — failure of the upper comparison.** At \(t=2\), take \(\beta_1=\beta_2=1/2\), \(X=1\), \(A=(2,-1)\), and \(\xi=(0,S)\) for a fair sign \(S\). Then \(u=0\), \(s^2=2\), and the conditional variance floor holds with \(v_0=1/2\). The numerators are \(+a_2,-a_2\). The positive numerator sees current gradient zero and the negative one sees current gradient \(-2\). The former divisor is strictly smaller. Hence \(m>0=B\) for every positive damping. The useful-current-gradient condition holds on half the law.
+
+**Proved — wrong sign and failure of the lower comparison with a genuinely persistent signal.** Set \(t=2\), \(X=1\), \(A=(1,1)\), \(\beta_1=1/16\), \(\beta_2=1/2\). Let
+\[
+ \xi=(2S,KS),\qquad \Pr(K=4)=\Pr(K=5)=1/2
+\]
+with \(S\) an independent fair sign. Reflection holds. Given the past the current innovation has variance \(1/4\), \(s^2=43/2\), and \(v_0=1/86\) works. Also \(|G_t|\ge3\) everywhere. For fixed \(K=k\), at zero damping the absolute readout on each member of the pair is
+\[
+ f(y)=\frac{(y+16)/17}{\sqrt{(y^2+2)/3}},\qquad
+ y_+=\frac{3}{k+1},\quad y_-=\frac{1}{k-1}.
+\]
+Here \(y_+>y_->1/8\), and \(f'(y)<0\) for \(y>1/8\). The negative member has larger absolute readout. This strict inequality persists at **positive** damping. Explicitly, let \(n_\pm=|\sum a_l(1\pm\xi_l)|\) and \(r_\pm=\|\mathbf1\pm(2,k)\|_b\) in the pair with \(S=1\). Take
+\[
+ 0<\varepsilon<
+ \min_{k=4,5}\frac{n_-r_+-n_+r_-}{n_+-n_-}.
+\]
+Both upper endpoints are positive and \(n_+-n_-=2\). Thus \(m<0<B\). As \(\varepsilon\to\infty\), \(\varepsilon m\to EN=1\). By continuity there is also a finite positive \(\varepsilon\) with \(m=0<B\). A centred-test version takes an independent fair \(X\) and \(A=(X,X)\), keeping the same innovation law. Oddness of the whole-gradient readout gives the identical tested mean. Thus even knowing that every drift tap has the same tested sign cannot supply the missing comparison.
+
+## 2. A variance-floor theorem for the executed squared step
+
+**Proved — theorem.** In addition to the execution and moment hypotheses, assume
+\[
+ \operatorname{Var}(G_t\mid\mathcal F)\ge v_0s^2,\qquad v_0>0,
+ \qquad \mathcal F=\sigma(X,G_{<t}).
+\]
+The floor in the question implies this one by conditional total variance, because \(\sigma(X,A,\xi_{<t})\) contains \(\mathcal F\) and fixes \(A_t\). Define
+\[
+ p=\frac1{8\kappa_x},\qquad R_0=\frac L{\sqrt p},\qquad
+ M=2(R_0+e)^2+8b_t\kappa_g,\qquad
+ d_*=\frac{a_t^2p^2v_0^2}{2M}.
+\]
+Then
+\[
+                         \boxed{d_*\le D\le J^2.}              \tag{3}
+\]
+For a simultaneous useful-entry certificate put
+\[
+ k=\frac{\sqrt{v_0}}2,\qquad
+ T_*=\frac{4J\sqrt M(L+e)}{a_t p v_0},\qquad
+ \eta_*=\frac{d_*}{16J^2}.
+\]
+There is a measurable event of tested energy \(E[X^2\mathbf1_E]\ge\eta_*\) on which
+\[
+ |N|\ge a_tks,\qquad \frac{a_t k}{J}s\le\sqrt V\le T_*s.      \tag{4}
+\]
+In particular \(|N|/\sqrt V\ge a_t k/T_*\) there. The literal rank-17 requirement \(\sqrt V\ge\varepsilon\) follows when \(\varepsilon/s\le a_tk/J\), or from a sharper event checked under the law. Bounded \(\varepsilon/s\) alone proves (3); it need not put any divisor above damping.
+
+**Proved — proof of (3).** Normalize \(g=G_t/s\). Let \(V_< =\sum_{l<t}b_lG_l^2\) and trim only information available before the final draw:
+\[
+ C=\{X^2\ge1/2,\ V_<\le R_0^2s^2\}\in\mathcal F.
+\]
+Paley–Zygmund for \(X^2\) gives probability at least \(1/(4\kappa_x)=2p\) for the first event. Markov costs at most \(p\) for the second. Hence \(\Pr(C)\ge p\). Set
+\[
+ h=g-E[g\mid\mathcal F],\quad I=E[\mathbf1_C h^2],\quad
+ T=(\sqrt V+\varepsilon)/s.
+\]
+The floor gives \(I\ge v_0\Pr(C)\). The past numerator is \(\mathcal F\)-measurable, so conditional orthogonality gives the identity
+\[
+                E[\mathbf1_C (N/s)h]=a_t I.                  \tag{5}
+\]
+This is the reason variance survives cancellation by an arbitrary predictable past numerator. On \(C\), \(T\le R_0+e+\sqrt{b_t}|g|\). Conditional Jensen gives \(Eh^2\le1\) and \(Eh^4\le16\kappa_g\). Therefore
+\[
+ E[\mathbf1_C T^2h^2]\le
+ 2(R_0+e)^2+2b_t\sqrt{Eg^4\,Eh^4}\le M.
+\]
+Insert \(N/s=UT\) into (5) and apply Cauchy–Schwarz. This gives \(E[\mathbf1_C U^2]\ge a_t^2 I^2/M\). On \(C\), \(X^2\ge1/2\), which proves the lower bound. The upper bound follows from the envelope. The proof only needs **average conditional variance on \(C\)**, namely \(I\ge v_0\Pr(C)\). This weaker certificate can be valuable for a law with deterministic entries elsewhere.
+
+**Proved — proof of (4).** In (5), the absolute contribution where \(|N|/s<a_tk\) is at most
+\[
+ a_tk\sqrt{\Pr(C)I}\le a_t I/2.
+\]
+The absolute contribution on \(C\cap\{T>T_*\}\) is at most
+\[
+ J\sqrt{M}\sqrt{\Pr(T>T_*)}
+ \le J\sqrt M(L+e)/T_*\le a_t I/4,
+\]
+using \(\|T\|_2\le L+e\). On the remaining event \(E=C\cap\{|N|/s\ge a_tk,\ T\le T_*\}\), (5) thus retains at least \(a_tI/4\). Another Cauchy–Schwarz gives \(E[X^2U^2\mathbf1_E]\ge d_*/16\). Divide by \(J^2\) for the tested-energy share. The lower divisor bound follows from \(|N|\le J\sqrt V\). This proves the useful event without requiring its intersection with a preselected large-\(|G_t|\) event.
+
+**Proved — necessity and sharpness.** At \(\beta_1=1/2\), the history \((2Z,-Z)\) has \(N=0\) identically. With \(Z\) a fair sign one may take \(X=Z\), \(A=(2Z,-Z)\), \(\xi=0\). Alternatively take \(X\) independent, \(A=0\) and the entire history as the jointly symmetric innovation. Both have reflection, useful current energy, and zero conditional variance at the last draw. Thus reflection alone gives \(m=D=0\) on an admissible control. A variance floor is sufficient to exclude it; other forms of numerator survival can also do so.
+
+For the sharp rate keep \(X=Z\) and \(A=(2Z,-Z)\). Add only a fresh \(\xi_t\), equal to \(\pm q^{-1/2}\) with total probability \(q^2\), zero otherwise, with fair sign, \(0<q<1/4\). Then
+\[
+ E\xi_t^2=q,\quad E\xi_t^4=1,\quad s^2=1+q,\quad
+ v_0=q/(1+q),\quad N=a_t\xi_t.
+\]
+The moment, divisor-energy and useful-current-energy bounds are uniform in \(q\), for fixed taps and fixed positive damping. Since \(U=0\) off the spike, \(D\le J^2q^2\). Together with (3) this gives \(D=\Theta(v_0^2)\). In particular, a linear-in-\(v_0\) lower bound is false. A fresh perturbation \(\xi_t=\pm\delta\) gives a second distinction from P233: \(|N|=a_t\delta\) everywhere even though \(|G_t|/s\to1\) uniformly. The numerator threshold in P233’s event cannot be retained independently of the floor.
+
+## 3. In-batch testing and a persistent dense law
+
+**Proved — how to condition.** Reflection implies \(E[\xi_l\mid X,A]=0\) and \(E[X\xi_l]=0\). It allows the conditional *magnitude law* of the residual to depend on \(X\). For an in-batch test, expose the tested tag and the stated shared history, put its conditional-mean gradient contribution in \(A_t\), and verify reflection and the floor for the residual **after** that exposure. Merely subtracting a conditional mean establishes centring. A joint sign symmetry still has to be derived or declared. When it fails, the floor proof for \(D\) remains available, and \(m\) can be read by direct integration of the joint law.
+
+**Proved — a changing-direction dense instance with a two-sided response.** Let
+\[
+ G_l=\mu+\sigma T_l,\qquad
+ T_l=P^{-1/2}\sum_{p=1}^P Z_{lp},\qquad X=Z_{ti},\qquad P\ge2,
+\]
+where \(\sigma>0\), and the \(Z_{lp}\) are iid symmetric, variance one, with fourth moment at most \(\kappa\). Use independent columns. A dense linear layer with a linear loss realizes this law by giving the \(P\) random positions equal backward coefficients and adding one deterministic linear use contributing \(\mu\) to the same gradient entry each step. The tested position is one of the random positions. The deterministic use specifies where the persistent signal comes from.
+
+The correct split is
+\[
+ A_l=\mu\ (l<t),\qquad A_t=\mu+\sigma X/\sqrt P,\qquad
+ \xi_t=\sigma P^{-1/2}\sum_{p\ne i}Z_{tp}.
+\]
+Use \(\xi_l=\sigma T_l\) in the past. Conditional reflection now holds, and
+\[
+ s^2=\mu^2+\sigma^2,\quad L=1,\quad
+ v_0=\frac{\sigma^2(P-1)}{Ps^2},\quad
+ \kappa_x=\kappa,\quad
+ \kappa_g=\frac{8(\mu^4+\sigma^4K)}{s^4},\qquad K=\max(3,\kappa)
+\]
+are valid inputs. At \(P=1\) this particular conditional floor is zero: conditioning on the tag has exposed the whole current batch. An independent source would supply a floor there.
+
+Here is an explicit regime with nonzero \(\mu\), including for Rademacher and sparse inputs. Write \(r=\varepsilon/\sigma>0\), \(c=a_t/(\sqrt K+r)\), and assume
+\[
+ 0<|\mu|/\sigma\le
+ \min\left\{\frac14,\frac{rc}{2(1+J)}\right\}.
+\]
+Then
+\[
+ \boxed{\quad
+ \frac{c}{2\sqrt P}\le m\le
+ \frac{a_t/\sqrt{b_t}+c/2}{\sqrt P}.\quad}                    \tag{6}
+\]
+The requested coherent comparator also satisfies
+\[
+ \frac{c}{2\sqrt P}\le B\le
+ \frac{|\mu|/\sigma+a_t}{r\sqrt P}.                            \tag{7}
+\]
+Thus the proposed signed equivalence really does hold on this specified persistent law, with explicit factors obtained by dividing opposite endpoints of (6) and (7).
+
+**Proved — proof.** Exchangeability of the current positions gives \(m=P^{-1/2}E[T_t U]\), including in the presence of the deterministic offset. Under a common shift \(\mu\) of all gradients, the numerator changes by \(\mu\), the root divisor changes by at most \(|\mu|\), and the unshifted readout has absolute value at most \(J\). Subtracting the two ratios gives \(|U_\mu-U_0|\le(1+J)|\mu|/\varepsilon\). Cauchy–Schwarz gives \(E|T_t|\le1\). Applying the given P233 dense bracket at \(\mu=0\) proves (6). The exchangeability step is essential: it keeps the perturbation error of order \(P^{-1/2}\).
+
+For (7), put \(W=\sqrt V+\varepsilon\). Exchangeability gives
+\[
+ \sqrt P B=\mu E[T_t/W]+a_t\sigma E[X^2/W].
+\]
+The first term has absolute value at most \(|\mu|/\varepsilon\). Jensen under \(X^2d\Pr\) gives \(E[X^2/W]\ge1/(\sqrt{\kappa}\,s+\varepsilon)\), and the upper bound is \(1/\varepsilon\). Use \(s\le5\sigma/4\), \(J\ge1\), and the displayed shift restriction. P233’s useful-current-energy premise also transfers: \(|T_t|\ge1/2\) implies \(|G_t|\ge\sigma/4\), so \(d=\sigma/(4s)\), \(\eta=1/(32K)\) work.
+
+**Proved — literal attainment and scope.** There is a sharper damping test for this dense law. On P233’s unshifted useful event, shifting all lags changes \(N\) by \(\mu\) and \(\sqrt V\) by at most \(|\mu|\). If additionally
+\[
+ |\mu|/\sigma\le\tfrac14\min(a_t,\sqrt{b_t}),\qquad
+ \varepsilon/\sigma\le\sqrt{b_t}/4,
+\]
+that same tested-energy share has \(|N|\ge a_t\sigma/4\), \(\sqrt V\ge\varepsilon\), and the unshifted upper divisor bound enlarged by \(|\mu|\). For fixed betas with \(\beta_1^2<\beta_2\), \(J\) is uniformly bounded, \(a_t\ge1-\beta_1\), and \(b_t\ge1-\beta_2\). Thus one fixed **nonzero** offset and one positive damping can meet all these conditions for all \(t\ge2\) and \(P\ge2\). For arbitrary offsets the exact exchangeable formula and (1) remain valid; a positive response margin needs its own proof or law calculation.
+
+## 4. Tested action, crossover, and fixed probability
+
+**Proved — independent columns on the conditioned row.** For \(Y=\sum_{j=1}^n X_jU_j\) with conditionally iid columns, write \(H_2=E[Y^2]\) on that row. If the signed-law calculation gives \(m_-\le |m|\le m_+\), use
+\[
+ \begin{aligned}
+ H_2&=nD+n(n-1)m^2=n(D-m^2)+n^2m^2,\\
+ nd_*+n(n-1)m_-^2&\le H_2\le nJ^2+n(n-1)m_+^2.             \tag{8}
+ \end{aligned}
+\]
+One may always use \(m_-=0\), or use the exact \(|B-R|\) for both endpoints. For \(0<\lambda<1\),
+\[
+ K_0=16\kappa_xJ^4/d_*^2+3,\qquad
+ \boxed{\quad
+ \Pr(Y^2\ge\lambda H_2)\ge
+ \frac{(1-\lambda)^2}{K_0+2\sqrt{K_0}+3}.\quad}              \tag{9}
+\]
+Indeed \(E|XU|^4\le\kappa_xJ^4\). The centred single-column fourth moment is at most \(16\kappa_xJ^4\); the independent centred sum has the single-column terms plus at most \(3[n(D-m^2)]^2\) from paired terms. Use \(H_2\ge nd_*\) and the given central-fourth small-ball theorem. This proves both the RMS and fixed-probability assertions without a third-moment sign. Uniform moment, floor and damping bounds give uniform constants in (3), (4), (8) and (9) for fixed \(\beta_1^2<\beta_2\). A uniform positive *coherent* term also requires a uniform signed certificate at its claimed scale.
+
+**Proved — the crossover the engine can report.** On one row, the coherent and fluctuation powers are equal at
+\[
+ n_\times=(D-m^2)/m^2
+\]
+when \(m\ne0\). At \(m=0\) there is no coherent term. Equation (2) gives the innovation-odd contribution and the remaining variance within the even response. Replacing \(m^2\) by \(u^2/EV\) can predict order \(n^2\) on the strictly positive persistent-signal example where \(m=0\). On the dense law (6), (8) gives \(H_2=\Theta(n+n(n-1)/P)\), and \(n_\times=\Theta(P)\) as \(P\) grows with the constants uniform. No Gaussian constant enters.
+
+For comparison with the engine’s population RMS normalization, put \(S=EU^2\), \(P_{\rm resp}=D/m^2\) with infinity at \(m=0\), and \(T_{\rm eng}=S(n+n^2/P_{\rm resp})\). Since \(D^2\le\kappa_xJ^2 S\), \(S\le J^2\), and \(m^2\le D\),
+\[
+ \frac{d_*}{2J^2}T_{\rm eng}\le H_2
+ \le \frac{\kappa_xJ^2}{d_*}T_{\rm eng}.
+\]
+Equation (9) supplies a fixed probability at \(\lambda d_*T_{\rm eng}/(2J^2)\). For a previously declared position count the engine must compare its prediction to this scale. Assigning \(P_{\rm resp}\) to an unrelated graph count would leave that comparison unproved. The diagnostic at `tensor_engine/probes.py:579–606` uses sample RMS values and raises on zero predicted scale; a ratio from one draw is a different statistic.
+
+**Proved — dependent columns and shared states.** For random shared state \(H\), the population coherent power uses \(E[m_H^2]\). The probability in (9) is conditional at threshold \(\lambda H_{2,H}\). A population threshold follows, for example, if \(E[H_{2,H}^2]\le C(EH_{2,H})^2\) and the conditional fourth-moment bound is uniform: integrate that bound and apply Paley–Zygmund with the additional factor \(C\). For general dependent columns use the full second-moment sum and an aggregate fourth moment or tail law. A constant update row and an alternating test give \(Y=0\) at even \(n\). This persists with a positive scalar floor by sharing the same fresh gradient history across columns and giving the alternating test a random global sign. The shared-remainder control in `tensor_engine/claims/sign_stein.py:122` has \(\Pr(Y\ne0)=1/\sqrt{3n}\) at \(c=n^{-1/2}\). A large RMS cannot discharge its probability obligation.
+
+## 5. P59 and engine reach
+
+**Proved — P59 admissibility depends on which drift was declared.** For P59’s **actual oracle drift** \(A_l=F(\theta_{l-1})\) in its normalization, the terminal target innovation is fresh, but conditioning on the full drift history breaks reflection of the old innovations. There is a short contradiction directly from the refereed estimates. Let \(u,z\) be the filtered oracle drift and innovation. Reflection with the drift fixed would give \(E[uz]=0\), hence \(EN^2\ge Ez^2\). P59 §2 equations (37)–(39) give \(EN^2=o(h)\) and \(Ez^2\ge h\). In §3 restrict the same reasoning to the sign-even no-trigger event. Equation (46)’s off-trigger numerator estimate is \(o(h)\), whereas the no-spike-at-any-step subevent alone contributes order \(h\) to the filtered innovation second moment: its probability tends to one and its signs remain independent. Thus the second controller also fails full-history reflection. [P59 construction](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/p59.txt:198>) · [Referee findings](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/p59.md:16>)
+
+There is a subtlety if \(A\) is allowed to be **any decomposition of a terminal history**. Set \(A_l=G_l\) for \(l<t\), keep \(A_t\) equal to the terminal oracle drift, and take \(X=1\). Only the terminal fresh symmetric innovation remains. This decomposition does meet the terminal reflection and floor hypotheses for P59’s target. It changes the coherent comparator, and P59’s terminal tap is of order \(h\). Bound (3) then guarantees order \(a_t^2v_0^2\), which is compatible with failure of an order-\(h\) lower bracket. The engine must record the decomposition and the taps. P59’s universal upper bound (49)–(50) and its separate fresh-source replacement under (54)–(58) retain their original scopes.
+
+**Proved — registration and refusal rule at `9ca8e43e5`.** The following are proposed claim registrations. No registration is present as a result of this reply.
+
+| Engine site | Certified output and required evidence |
+|---|---|
+| `tensor_engine/claims/step_share.py:53`, `assumptions.py:1196–1216`, `calculus.py:243–252` | Add the finite-step variance-floor useful-entry theorem to rank 17’s `special_cases`. Read taps, damping placement, actual step, \(s,\kappa_x,\kappa_g,L\), and the conditional variance certificate. Return (3), (4), and the damping comparison. Grant literal attainment only on a certified useful share above damping. |
+| `tensor_engine/claims/updates.py:66–90`, `assumptions.py:1288–1309`, `rules.py:352,400–406` | Add the reflected executed-Adam response and tested-action theorem to rank 28’s `special_cases`. Read the tested tag, its normalization, the declared split and row law, and column dependence. Return \(m,D\) or intervals, the RMS bracket, crossover, and probability threshold. A declared count requires the comparison to its requested prediction. This extends the changing-direction case beyond the existing fixed-direction factorization. |
+| `tensor_engine/assumptions.py:1082–1086`, `step_damping.py:181–183` | Locally the floor gives \(EN^2\ge a_t^2v_0s^2\) by conditional variance, and \(EN^2\le J^2L^2s^2\). With uniform constants it discharges numerator survival at this parameter, clock and RMS scale. Equation (4) supplies the stronger useful-entry version. The general attachment concerns the largest exponent over the histories it analyzes and still needs coverage of those histories. |
+| `tensor_engine/assumptions.py:1825`, `step_constants.py:591` | The stored unigram/target data and first-step gradient law do not specify the trained joint history, exposed-tag residual law, or cross-column fourth moments. The explicit dense law above supplies them. Other declared finite or integrable history laws can supply them by exact summation, quadrature, or the input inequalities. |
+
+**Proved — decision boundaries.** A missing signed margin leaves the coherent lower endpoint at zero. A missing variance floor leaves the variance-floor certificate unavailable; a direct law calculation can still certify \(D\) or the event. A missing dependence or tail certificate leaves rank 28’s full contract open. Different second-moment estimators, post-normalization, and a zero-history atom with \(\varepsilon=0\) require their actual executed maps. Small \(\beta_1^2/\beta_2\) controls the envelope, not any of these law declarations.
+
+**Numerical — recorded repository counts, with the discharge decision proved from scope.** Rank 17 stops listing in **0 of 126 golden sections and 0 of 8 release sections**. Rank 28 stops listing in **0 of 99 golden sections and 0 of 7 release sections**. The recorded charges are 3,052 and 2,471 coefficient reads. No saved section supplies covering trained-history and tested-use certificates for all its attachments. [Sweep counts](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/sweeps/stated_rank.txt:19>) · [P233 scope audit](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P233.md:63>)
+
+## 6. Executed-path conformance specification and Lean route
+
+**Proved — conformance oracle; execution unverified.** A small exhaustive fixture suffices. Take \(P=n=2\), \(\sigma=1\), \(\mu=1/4096\), \(\varepsilon=1/16\), \((\beta_1,\beta_2)=(1/2,3/4)\), and \(t\in\{2,3,5\}\). Use the fair-sign law and the sparse law with masses \(1/8,3/4,1/8\) at \(-2,0,2\). These choices satisfy the dense shift and damping inequalities above. Enumerate past **batch sums** with their convolution masses, and enumerate the current tagged value and other position separately. This preserves ties and the dependence of \(X\) on its own gradient.
+
+The execution loop for the fixture is the following. `atoms` is the finite law just described, with one history per row; `cert` is the proposed claim’s output on that law. The test obtains all bounds and event thresholds from `cert`.
+
+```python
+state = {}
+transform = Elementwise()
+for step, gradient in enumerate(atoms.gradient_columns, start=1):
+    update = transform.execute(
+        gradient.reshape(-1, 1), state, step, betas, eps
+    ).flatten()
+
+numerator = state["m"].flatten() / (1 - state["m_beta_product"])
+root = (state["v"].flatten() / (1 - state["v_beta_product"])).sqrt()
+z = atoms.tested * update
+m_exec = atoms.expect(z)
+D_exec = atoms.expect(z.square())
+
+cert.mean_interval.assert_contains(m_exec)
+cert.energy_interval.assert_contains(D_exec)
+useful = cert.useful_event(numerator, root)
+assert atoms.expect(atoms.tested.square() * useful) >= cert.useful_share
+
+# Product of two independent executed-column laws, retaining atom masses.
+y, mass = independent_pair_sum(z, atoms.mass)
+H2_exec = (mass * y.square()).sum()
+cert.action_interval.assert_contains(H2_exec)
+assert_close(H2_exec, 2 * D_exec + 2 * m_exec.square())
+assert mass[y.square() >= cert.lam * H2_exec].sum() >= cert.small_ball_floor
+```
+
+The claim-side finite sum should also check (1) against `m_exec`, including the correction \(R\). For the controls, the cancelled history must return zero and reject the positive floor. The rare-spike family must return its actual shrinking floor and reject a fixed one; choosing \(J^2q^2\) below the claimed fixed-floor lower endpoint makes the error observable in the executed moment. The persistent wrong-sign pair must refute the uncorrected signed claim. The alternating row must refute the independent-column action prediction. The shared-remainder law must refute a width-uniform probability floor even when an RMS check passes. P59’s signed covariance contradiction above is an analytic rejection of its oracle-drift reflection premise. These checks use the same `execute` entry point as `EngineOptimizer`; the prior P233 probe is evidence for its own fixtures. I read the probes and did not run a test, build, Lean, derivation, or training process, or edit a file.
+
+**Proved — formalization route; new statements are not Lean-checked.**
+
+1. **Executed taps and envelope.** Rewrite with `TensorEngine.Ops.adamUpdate_eq` and `emaWeights`, normalize with `sum_emaWeights` at `formal/TensorEngine/OpsReal/Updates.lean:98,100,109`. Reuse `TensorEngine.Rules.Actions.abs_adamDir_le_cs` at `Proofs/UpdateActions/AdamSharp.lean:72`. Retain its weighted numerator Cauchy–Schwarz step for \(|N|\le J\sqrt V\).
+2. **Reflection.** State a measure-preserving involution on \((X,A,\xi)\) fixing the first two components. Apply `MeasurePreserving.integral_comp'` to the tested update and its square, then add the two orbit values. `AdamSde.integral_flip` at `Proofs/AdamSde/Basic.lean:111` constructs the change of variables for **product** symmetric measures; the joint-law statement takes measure preservation directly. `sqv_flip` at `:133` handles the squares of \(\xi\). Expand \((A_l\pm\xi_l)^2\) separately. Applying `sqv_flip` to declare the shifted divisor invariant would lose \(R\). Positive \(\varepsilon\) supplies all inverse side conditions.
+3. **Floor and event.** Formalize (5) as an indicator-weighted conditional-expectation orthogonality lemma, first for bounded \(\mathcal F\)-measurable multipliers and then in \(L^2\) by truncation. Equivalently disintegrate the finite real-valued history and prove the identity on each conditional measure. Use conditional Jensen for the fourth moment of \(h\), `paley_zygmund_identity_holds` at `Proofs/AttnBall/SmallBall.lean:50` for \(X^2\), Markov for \(V_<\), and `integral_mul_le_Lp_mul_Lq_of_nonneg` with `Real.HolderConjugate.two_two` for the three Cauchy–Schwarz steps. Split the two discarded events as in (4). The final integration of a pointwise bound over an input-weighted share generalizes `StepShare.damped_entry_share` at `Proofs/StepShare/DampedEntry.lean:15`, whose existing numerator and divisor both come from a single step-one entry.
+4. **Tested action.** Use `SignStein.sq_sum_expand` and `offdiag_const` at `Proofs/SignStein/SumMoment.lean:21,13`. Apply `SignStein.sum_fourth` at `Proofs/SignStein/SmallBall.lean:173` to the independently centred columns, then `SignStein.small_ball` at `:113` with its `A * D` argument equal to \(H_2\) or the certified lower endpoint in (8). This supplies the central-fourth hypothesis directly and avoids the third-moment-sign hypothesis of `central_fourth_indep` at `:239`.
+5. **Dense transfer.** Permutation invariance of the current finite product gives the tag identity by summing its \(P\) identical integrals. The reverse triangle inequality for the weighted Euclidean norm gives the common-shift perturbation estimate. Combine these with the given P233 zero-shift bounds to obtain (6) and (7). This proof verifies the actual tested coefficient’s \(P^{-1/2}\) mean on the declared persistent law, which is the missing input for the \(n(n-1)/P\) term in (8).

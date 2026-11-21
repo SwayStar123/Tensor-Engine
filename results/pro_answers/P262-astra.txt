@@ -1,0 +1,198 @@
+GPT-6.2 Astra (Codex) — `gpt-6.2-astra`
+
+**Proved.** The extra \(L^{-1}\) in the pre gradient has a real mechanism. One factor can come from differentiating the current residual branch, and a second from a preceding residual branch that made the input streams point in different directions. The identity concerns **angular disagreement**. Unequal streams can still give an exactly zero pre gradient if they are collinear. The executed RMSNorm also transmits a small radial gradient because its epsilon is positive.
+
+**Proved.** There is no deterministic first V4.1 drop depth, at \(n=64\) or otherwise, specified by \((n,L,\ell,\alpha,K,\eta)\) and the supplied Gaussian law. Even the leading init pre coefficient contains a pairing between the current body cotangent and the previous body output. The gate law fixes the variance of the factor multiplying that pairing. It does not fix the pairing, the correlations across tokens, or the realized norm of any of the 24 rows. I give the exact conditional row formula below, including the constants of the Gaussian gate factor. In the ideal zero-RMSNorm-epsilon model there **is** a first drop independent of these quantities. All four rows of the first encoder attention pre slice have zero gradient already at one encoder block and one decoder block. That exact-zero conclusion does not transfer to the executed default.
+
+## 1. The exact row statistic
+
+**Proved — hypotheses and notation.** Work in real arithmetic at a differentiability point of the executed graph, with the selected routing and attention masks used by its backward pass. Write \(m=4\), \(n=\) feature width, \(p=\) batch/token position, and let \(X\) be the \(m\times n\) matrix of input streams at one position. Use \(a,c,B\) for the pre vector, post vector and Sinkhorn matrix, respectively. Let
+\[
+ f=\operatorname{RMSNorm}_{\rm flat}(\operatorname{vec}X),\quad
+ z=Wf,\quad y=X^\top a,\quad v=F(N(y)),\quad X'=B^\top X+cv^\top .
+\]
+Include any executed residual multiplier in \(F\). Write \(Y_k=\partial\mathcal L/\partial X'_k\). Let \(u=\partial\mathcal L/\partial N(y)\) through the body, and \(h=DN(y)^*u\). For an attention body, computing \(u_p\) requires the body VJP over **all** positions, applied to the output cotangents \(\sum_k c_{pk}Y_{pk}\). All loss reductions belong in the cotangents. The decoder starts with the final encoder streams and has the additional global-KV backward path. [Forward and gates](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:71>) · [Sublayer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:266>) · [Encoder–decoder connection](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:366>)
+
+**Proved.** Let \(q\) denote the cotangent to the **output of `fn`**, before the gate multiplications in the forward direction. At each position its 24 entries are
+\[
+\begin{aligned}
+ q^a_j &= \alpha_a\sigma'(\alpha_a z^a_j+b^a_j)\,\langle h,X_j\rangle,\\
+ q^c_k &= 2\alpha_c\sigma'(\alpha_c z^c_k+b^c_k)\,\langle Y_k,v\rangle,\\
+ q^B_{jk}&=\alpha_B[J_Z^*(XY^\top)]_{jk},
+       \qquad Z=\alpha_B z^B+b^B,\quad J_Z=D\operatorname{Sinkhorn}_{K,\eta}(Z).
+\end{aligned}                                                    \tag{1}
+\]
+These follow by pairing a differential of \(X'\) with \(Y\). In particular the res operand uses the **incoming** stream \(X_j\), whereas the post operand uses the **current branch output** \(v\). Multiplying either scalar VJP by a guessed common “heavy constant” loses this distinction.
+
+**Proved.** Define the normalized input Gram matrix \(\Gamma_{pp'}=\langle f_p,f_{p'}\rangle/(mn)\). For a fresh optimizer state the exact filtered row RMS of physical row \(i\) is
+\[
+ \boxed{\quad \rho_{i,1}=(1-\mu^2)\sqrt{q_i^\top\Gamma q_i},
+           \qquad 1-\mu^2=0.0975.\quad}                         \tag{2}
+\]
+Here \(q_i\) is the vector over positions. Indeed, the linear layer accumulates \(G_{i,:}=\sum_p q_{ip}f_p^\top\), and the first Nesterov-EMA output is \((1-\mu^2)G\). For a single position the square root is \(|q_i|\operatorname{RMS}(f)\). Replacing it by \(\sqrt{\sum_p q_{ip}^2}\) for several positions requires a Gram assumption. For example, two equal \(f\)'s and opposite \(q\)'s give zero. The same two individual magnitudes with equal signs give twice the one-position norm. [Filter and zero initialization](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2039>) · [Executed statistic and mask](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:403>)
+
+**Proved — quadrature interpretation.** For a fully specified joint law the population RMS of row \(i\) is \(0.0975\sqrt{\mathbb E[q_i^\top\Gamma q_i]}\). Its *mean realized RMS* is \(0.0975\,\mathbb E\sqrt{q_i^\top\Gamma q_i}\). The probability of a Balanced update is a third quantity, \(\Pr(24\rho_i>\tau\sum_j\rho_j)\), which needs the joint row law. One exact init quadrature conditions on the data and all parameters except the fresh, untied \(W\) at the chosen sublayer. If \(W_{ij}\) are independent \(N(0,\sigma_W^2)\), then each row's vector of logits over positions is Gaussian with covariance \(\sigma_W^2 mn\,\Gamma\), independently across the 24 rows. Integrate (1)–(2) over these \(24\,\mathrm{rank}(\Gamma)\) normal variables, recomputing the downstream cotangents as functions of the logits. This is a width-independent **conditional** integral at fixed position count. Treating the body and cotangents as independent of those logits without conditioning changes the integral. The unconditional outer expectation still needs the body, loss, data and base scales.
+
+## 2. What the normalized read annihilates
+
+**Proved.** Let \(e\) be the sublayer RMSNorm epsilon, \(\gamma\) its gain, \(S=\sum_j a_j>0\), \(R^2=\|y\|^2/n+e>0\), and \(w=\gamma\odot u\). Direct differentiation gives
+\[
+ h=\frac{w}{R}-\frac{y\langle w,y\rangle}{nR^3},\qquad
+ \boxed{\ \langle h,X_j\rangle
+   =\langle h,X_j-y/S\rangle+\frac{e\,\langle w,y\rangle}{S R^3}.\ }       \tag{3}
+\]
+The centre is the **pre-weighted barycentre** \(y/S\). With \(D_j=X_j-\bar X\), the first vector on the right is \(D_j-\sum_i(a_i/S)D_i\). Thus using the arithmetic-centred vector alone generally misses a row-common term, even at \(e=0\). Equivalently the exact zero-epsilon constraint is \(\sum_j a_j\langle h,X_j\rangle=0\).
+
+**Proved.** On exact copies \(X_j=x\), the vector derivative with respect to each \(a_j\) is \(e(\gamma\odot x)/R^3\). It vanishes at \(e=0\) for \(x\ne0\). At \(e>0\) the scalar VJP vanishes precisely when its pairing with \(u\) vanishes. For example \(\gamma=\mathbf1,\ u=x\ne0\) gives a strictly positive pairing. The \(10^{-6}\) **added to each pre weight** keeps \(S\) positive and enters \(S\) and \(R\). It does not create this leakage. The replica uses `nn.RMSNorm(d)` with default epsilon. In `GraphModel` the default is resolved from the execution dtype. The scale-invariance flag is attached without this radial qualification. [Executed epsilon](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/norm.py:124>) · [Scale-invariance flag](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/norm.py:257>) · [Copy backward rule](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/mix.py:333>)
+
+**Proved.** The positive-epsilon counterexample is relevant even to the first attention body. For instance, on repeated tokens take a nonzero value projection, zero queries, and an output projection sending the value to a direction independent of the embedding. A positive-epsilon KV norm has nonzero radial derivative. The attention output therefore changes with the magnitude of its input. Subsequent branches can be zero, and a head can read the change of direction after the residual addition. This gives a nonzero first pre gradient; small perturbations preserving a live path preserve that conclusion. Conversely, an orthogonal cotangent, cancellations across tokens, and floating-point rounding can each produce a measured zero. `GRADIENT_FREE_SLICE` requires an identically zero gradient. A small first-step measurement cannot establish it. [Value and compressed-value paths](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:218>) · [Gradient-free premise](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/parts.py:99>)
+
+**Proved — generalization.** For any differentiable degree-zero read \(T\) on positive rays, \(DT(y)y=0\), by differentiating \(T((1+t)y)=T(y)\) at zero. Consequently coefficients of **any collinear family** \(X_j=t_jx\) have zero VJP through \(T\) whenever \(y\ne0\). This gives a counterexample both to “nonidentical streams suffice” and to a negative control that adds only offsets parallel to the embedding.
+
+## 3. Position dependence and the Gaussian constant that is identifiable
+
+**Proved.** Put \(P=I-\mathbf1\mathbf1^\top/m\), \(D_\ell=PX_\ell\), and take the index \(\ell\) at the input of a sublayer. The exact recurrence at each position is
+\[
+\begin{split}
+ D_{\ell+1}&=T_\ell D_\ell+H_\ell,\qquad T_\ell=PB_\ell^\top P,\\
+ H_\ell&=(PB_\ell^\top\mathbf1)\bar X_\ell^\top+(Pc_\ell)v_\ell^\top,\\
+ D_\ell&=T_{\ell-1}\cdots T_1D_1+
+   \sum_{r<\ell}T_{\ell-1}\cdots T_{r+1}H_r .                         \tag{4}
+\end{split}
+\]
+Here \(D_1=0\) for the replica. The final Sinkhorn division makes the column sums \(s_k/(s_k+\eta)\) for pre-final column sums \(s_k\), so its defect in (4) is their **spread**, not their mean loss of mass. At uniform logits \(T_\ell=0\) and the defect spread vanishes, even at positive \(\eta\). A contraction bound on products of the \(T\)'s gives geometric memory by summing (4). It supplies an upper bound and cannot certify a nonzero angular projection. A column defect acting alone on copies changes only their lengths. [Mixing orientation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:216>) · [Final division](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:61>) · [Stream-consensus premise](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/hyper_residual.py:33>)
+
+**Proved — fresh Gaussian `fn`.** Write \(\sigma_W=C_W/n\) and \(s_f=\operatorname{RMS}(f)\). Conditionally on its input, one pre-gate logit \(z_i\) has standard deviation \(t_z=C_Ws_f\sqrt{m/n}\). In particular the following one-dimensional quadrature is exact for the post spread with zero base bias:
+\[
+ \mathbb E[(Pc)_j^2\mid f]
+ = (1-1/m)\,\mathbb E_{g\sim N(0,1)}
+          [\,2\sigma(\alpha_c t_zg)-1\,]^2.
+\]
+Its square root is
+\[
+ \frac{|\alpha_c|C_Ws_f\sqrt{m-1}}{2\sqrt n}
+     [1+O(\alpha_c^2t_z^2)] .                                         \tag{5}
+\]
+This uses \(2\sigma'(0)=1/2\). The derivative in the pre VJP is \(\sigma'(0)=1/4\). With literal std \(1/n\), \(C_W=1\). For a test of `GraphModel`, the rendered `n^-1` is a **transfer exponent**. With its default dense base gain and base width 64, the base std of this \(24\times256\) use is \(1/16\). Transferring by \((n/64)^{-1}\) gives \(4/n\). A test stipulating \(1/n\) must set that base std explicitly. This alone makes a factor of four difference to (5). [Rendered shape and init](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:92>) · [Init ratios](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_model.py:243>) · [Dense base gain](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/linear.py:606>)
+
+**Proved — leading angular pre coefficient.** A smaller conditional quadrature exposes what is missing from the depth prediction. Scale the mHC gates simultaneously by a parameter tending to zero, keep the zero base biases, and use a superscript \(0\) for the zero-gate trajectory. Assume a locally smooth body and backward path, positive normalization denominators, and a stable selection of active paths. Let “\(-\)” denote the preceding sublayer. In P168's notation set
+\[
+ u_0=1+m\eta,\quad u_{r+1}=\frac{u_r}{u_r+\eta},\quad
+ d=u_{2K-1},\quad
+ \chi=\prod_{r=0}^{K-1}\frac{\eta}{u_{2r}+\eta}.
+\]
+Thus the uniform mixing has column sum \(d\), and \(\lambda=d/(m u_0)\). On a perturbation constant down each column and centred across columns the uniform Jacobian has eigenvalue \(\lambda\chi\). Indeed each column normalization damps a column-constant *relative* perturbation by \(\eta/(u_{2r}+\eta)\). Each intervening row normalization passes its centred relative perturbation. On the doubly centred space use the given eigenvalue \(\lambda\). Row-wise additive logit shifts are killed by the initial softmax.
+
+**Proved.** Let \(h_T\) be the part of \(h\) orthogonal to \(y\). At a position with nonzero reference read, the leading angular term of (1) for \(\ell>1\) is
+\[
+ \boxed{
+ q^{a,\mathrm{ang}}_{\ell j}
+ =\frac{\alpha_{a,\ell}}4\,\langle h^0_{T,\ell},v^0_-\rangle
+ \left[
+    \frac{\alpha_{c,-}}2(Pz^{c,0}_-)_j
+   -\frac{\alpha_{B,-}\lambda\chi}{d}
+                (P(z^{B,0}_-)^\top\mathbf1)_j
+ \right]+O(t^3), }                                                    \tag{6}
+\]
+where the displayed gates are \(O(t)\). The remainder is for a fixed realization and smoothness neighborhood. To prove it, differentiate (4) at uniform mixing and identical inputs. Both \(T^0\) and \(D^0\) vanish. The two first-order sources are the preceding write and the preceding column defect. At the current uniform pre read \(S^0=m(1/2+10^{-6})\) and \(y^0/S^0=d\bar X_-^0+v_-^0\). Orthogonality hence gives \(\langle h_T^0,\bar X_-^0\rangle=-\langle h_T^0,v_-^0\rangle/d\). Also \(X_j-y/S=D_j+O(t^2)\) there. These substitutions give (6), including the minus sign. At positive RMSNorm epsilon, add the radial component of (1) exactly. At exact copies it already has order \(\alpha_a e\) times the radial pairing.
+
+**Proved.** Conditional on the zero-gate trajectory, with independent fresh rows in the preceding projection, the square bracket in (6) has mean zero and variance
+\[
+ (1-1/m)t_{z,-}^2
+ \left[\frac{\alpha_{c,-}^2}{4}
+       +m\left(\frac{\alpha_{B,-}\lambda\chi}{d}\right)^2\right].       \tag{7}
+\]
+For two positions replace \(t_{z,-}^2\) by \(\sigma_{W,-}^2\langle f^0_{-,p},f^0_{-,p'}\rangle\). Equations (2), (6), and (7) thus give a conditional leading population row RMS with no independence assumption between tokens. For one token it is \(0.0975\,s_{f,\ell}|\alpha_{a,\ell}\langle h^0_{T,\ell},v_-^0\rangle|/4\) times the square root of (7). The corresponding leading post row RMS is \(0.0975\,s_{f,\ell}|\alpha_{c,\ell}\langle Y^0_k,v_\ell^0\rangle|/2\), with absolute remainder \(O(t^2)\) on the same smooth path. For the sigmoid factors alone the relative small-logit error is \(O_p(\alpha^2 C_W^2/n)\). A uniform-in-width error for the *whole* formula additionally requires bounds on the body derivatives, moments, normalization denominators and selection margins. Gate Taylor errors supply none of these bounds.
+
+**Proved — res coefficient.** Equation (1) gives the exact conditional quadrature for res at arbitrary logits. At uniform logits its doubly centred operand is
+\[
+ P(XY^\top)P=(PX)(PY)^\top .
+\]
+Under the refereed P168 law (7), its contribution to the one-position, one-entry **logit VJP** has RMS \(\lambda\sigma_D\sigma_C(1-1/m)n^{-3/2}\). Multiply by \(|\alpha_B|\), the filter factor and the input RMS for the projected row when that input RMS is fixed; otherwise keep it inside the joint expectation. The source-constant, target-centred channel has the factor \(\lambda\chi\) at uniformity. These channel results do not give the total of (1) at random logits. In a fixed logit neighborhood smoothness gives \(J_Z^*H=J_0^*H+O_{m,K,\eta}(\|Z\|\|H\|)\); the error need not be small *relative to the doubly centred term*. A lower certificate beyond uniformity needs the stated Jacobian-radius premise and control of the other channels and position sum. No radius is needed to evaluate (1) itself. [P168 hypotheses and port results](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P168.md:74>) · [Copy-constant channel](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/streammix.py:150>)
+
+**Proved.** Res rows can fall below the cut. At uniform logits take copied inputs and equal \(Y_k=g\) with \(\langle g,v\rangle\ne0\). The res operand is constant, \(J_0^*(XY^\top)=0\), and the post rows are live. There is an open neighborhood with the same strict separation from a positive threshold. Conversely, with live stream contrasts one can choose \(Y_k\perp v\) and \((PX)(PY)^\top\ne0\). Then post vanishes while a res row is live at uniform logits. Therefore neither block dominates the heavy sum as a matter of architecture. Under a law in which the post coefficient attains \(n^{-1/2}\) and the *whole* res coefficient is \(o(n^{-1/2})\) at the same depth scaling, the four post rows dominate asymptotically.
+
+## 4. Which exponents transfer
+
+**Heuristic — conditional init reading.** The following common scaling model explains the printed powers. Assume a fixed number of effective positions, RMS-order-one reads with bounded inverse norm, a live head cotangent of coordinate RMS \(\Theta(n^{-1})\), branch output RMS \(\Theta(L^{-1})\), and body VJP transmitting that cotangent with gain \(\Theta(L^{-1})\). Assume square-root feature summation with nonzero transverse variance in the pairings in (6), a noncancelling position sum, and negligible radial leakage. Use fixed \(C_W,m\) and small logits. The branch output scale has a concrete origin in the rendered down and output projections. [Attention output scale](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:113>) · [MoE down scale](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:125>) · [Coefficient-gradient independence premise](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:771>)
+
+| Factor under those hypotheses | Init order |
+|---|---:|
+| Gate \(\alpha\), pre-weight sum, typical sigmoid derivative | \(n^0L^0\) |
+| `fn` logit spread before the gate | \(C_W n^{-1/2}\) |
+| Centred post write coefficient | \(|\alpha_{c,-}|C_W n^{-1/2}\) |
+| Angular stream disagreement from that write | \(|\alpha_{c,-}|C_W n^{-1/2}L^{-1}\) |
+| Current branch-input cotangent per coordinate | \(n^{-1}L^{-1}\) |
+| Pre projected row from the write channel | \(|\alpha_{a,\ell}\alpha_{c,-}|C_W n^{-1}L^{-2}\) |
+| Post projected row | \(|\alpha_{c,\ell}|n^{-1/2}L^{-1}\) |
+
+**Proved — scope of the reading.** The two depth factors and the Gaussian \(n^{-1/2}\) spread can therefore be traced to separate operations. Attainment of their product is conditional. For example, (6) vanishes if \(h_T^0\perp v_-^0\) even when the write spread is large. A fixed positive \(e\) with an excited radial pairing can instead give a term with only the current branch's \(L^{-1}\). With independent square-root feature summation its order is \(O(|\alpha_a| e n^{-1/2}L^{-1})\) when \(R,S,\gamma\) have order one. It can eventually overtake the angular term. A different example is a trained, order-one spread in post biases, which removes the Gaussian \(n^{-1/2}\) from the next disagreement. Thus the angular mechanism is architectural **under the residual parameterization**. The universal executed exponent, including its width part, is not. The raw module constructor itself does not put \(L^{-1}\) on every branch.
+
+**Proved — the two repository discrepancies.** `parts.py` formats the entire `grad` monomial of the split parameter. It does not strip a width exponent for display. The normalized Balanced step reads the default training-scale split evaluation; `size_eps` reads the smallest gradient across init, training, slices and onset readings. At init each alpha gradient also contracts its base-gate cotangent with `mixes`, whose fresh scale is \(n^{-1/2}\). These are different computations. The four printed `getitem` triples are not an init-width prediction, and the ratio of two rendered epsilons is not a measured ratio of filtered rows. The `res = 1` comment refers back to a historical Muon finding. The pinned V4.1 split evaluation prints \(L^{-1}\). Its source-centred term reads disagreement and its copy-constant term reads the positive-epsilon defect. On the transferred graph that epsilon carries inverse composed depth. `GraphModel` evaluates the numeric scale at the requested shape; the raw module calls `sinkhorn` with its default. The historical comment cannot override either execution or the pinned derivation. [Split readings](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/parts.py:282>) · [Normalized step sizing](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:134>) · [Epsilon readings](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3025>) · [Sinkhorn transfer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/sinkhorn.py:146>) · [Numeric execution](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_model.py:514>) · [Historical finding](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/docs/findings_log.md:2728>)
+
+## 5. The crossover and its motion
+
+**Proved.** The general crossover surface, at any step and position in the stack, is the equality surface
+\[
+                 (24-\tau)\rho_i=\tau\sum_{j\ne i}\rho_j.               \tag{8}
+\]
+Equality drops. For exact filtered laws \(\rho_i=a_i(n,\ell)L^{-2}\) on pre and \(\rho_j=b_j(n,\ell)L^{-1}\) on post and res, the refereed specialization gives
+\[
+ A=\sum_{\rm pre}a_i,\quad D=\sum_{\rm post,res}b_j>0,\qquad
+ L_i^*=\frac{24a_i/\tau-A}{D}.
+\]
+The first admissible integer drop depth for a fixed such row is \(\max(1,\lceil L_i^*\rceil)\), provided the row exists there and its constants stay fixed along that depth family. A heavy row passes iff \(24 b_j>\tau(D+A/L)\). With \(a_i=\tilde a_i n^{-1}\) and \(b_j=\tilde b_j n^{-1/2}\), the conditional joint curve is
+\[
+ L_i^*(n)=
+ \frac{24\tilde a_i/\tau-\sum_{\rm pre}\tilde a_i}
+      {\sqrt n\sum_{\rm post,res}\tilde b_j}.
+\]
+If the res rows have a different width order, retain their actual contributions in \(D(n,\ell)\). For asymptotic equivalents without a finite error estimate this curve is only a leading expression. If \(D=0\), compare the pre rows directly by (8). If all rows are zero, all fail.
+
+**Proved.** In P214's equal-heavy-block-RMS scenario, \(r<1199.8\) guarantees that **at least one** pre row survives, and \(r\ge23999/3\) guarantees that all four drop. The intermediate band admits both block outcomes. The statement about every pre row sharing the \(1199.8\) cut requires within-block homogeneity. If the 16 res rows are negligible and the four post rows are homogeneous, the equal-pre/equal-post ratio cut tends instead to \((24000-4)/4=5999\); zero rows still enter the denominator of the mean. Even in the 20-equal-heavy case, \(a/b=10^{-3}\) gives \(L^*=1.1998\), hence a first integer drop at 2, not 1. [Heterogeneous and sharp block bounds](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P214-astra.txt:56>)
+
+**Proved — why no absolute base depth follows.** At fixed \(n,L,\ell\), (6) contains a nondegenerate Gaussian scalar whenever its body pairing is nonzero. Specifying its population RMS leaves realizations arbitrarily near zero. Moreover the two-position example after (2) changes an entire row norm while preserving the single-position marginals. Even a Gaussian gradient-independence reading at each position does not prescribe those cross-position signs. The replica input is token IDs. The validation code separately chooses batches, targets and reductions; its Gaussian dense-input convention does not turn the whole downstream VJP into independent Gaussian noise. Finally a depth \(L\) has \(2L\) encoder sublayers followed by \(2L\) decoder sublayers. The first decoder attention does not restart on copies. These facts preclude inferring a first executed encoder/decoder block or a sure finite curve at 64 from the local law. Equations (1), (2) and (8) give the decision for a realization; their joint integral gives a drop probability for a fully declared ensemble. [Replica stack](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:350>) · [Input law](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/validate.py:441>) · [Loss law](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/validate.py:467>)
+
+**Proved — after \(s\) steps.** With fresh initial state, write \(G_t\) for the raw gradient evaluated at parameters and data of step \(t\). The exact replacement for (2) is
+\[
+ \rho_{i,s}=\frac1{\sqrt{mn}}\left\|
+ (1-\mu^2)G_{s,i,:}+
+ (1-\mu)\sum_{t=1}^{s-1}\mu^{s-t+1}G_{t,i,:}\right\|_2 .             \tag{9}
+\]
+Equivalently use the Gram matrix of inputs over both **time and positions**. The non-cancellation premise first binds at step 2 when inferring filtered orders from raw ones. At step 1 only within-gradient cancellation matters. Opposite successive gradients of the appropriate magnitudes cancel (9) exactly. A row cut at step \(s\) can revive later, and a cut gradient update still allows decoupled weight decay. [Executed filter](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:419>) · [Weight decay](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:237>)
+
+**Proved.** The rendered gate learning rates all have exponent zero in \(n,L\); their base learning rate and the signs and sizes of their Adam steps are additional inputs. For a first bias-corrected Adam step the gradient displacement is \(-\mathrm{lr}\,g/(|g|+\epsilon_\theta)\). Reversing the loss cotangent reverses that displacement, while leaving all first-step row RMS values unchanged. Thus even the sign of gate drift cannot be inferred from those RMS values. Near zero, \(\sigma'(x)=1/4-x^2/16+O(x^4)\), so a small `base_pre` displacement changes the sigmoid slope only quadratically from zero. Unequal post biases change write spread at **first** order. A shared shift of all post biases need not create such a spread.
+
+**Heuristic — frozen-body, small-logit regime.** When post dominates \(D\), the gate part of the pre/post ratio in the write channel scales as
+\[
+       |\alpha_{a,\ell}|\,
+       |\alpha_{c,\ell-1}|/|\alpha_{c,\ell}|.
+\]
+The preceding and current post gates are different parameters. A uniform multiplicative change to all post alphas cancels here to leading order. Increasing the current pre alpha alone moves the homogeneous drop depth upward. Saturation, trained logit correlations, unequal post biases, changes in \(\langle h_T,v_-\rangle\), or changes in res can move it in either direction. Under bounded fixed-horizon Adam displacements, small relative to the nonzero gates, these are initially factor changes. If training creates order-one write contrasts or coherent feature sums it can change width exponents as well. Equation (9) remains valid in all these cases. The gate recorder measures absolute alpha changes and `base_res`; it does not supply a signed law for any of them. [Gate coefficients](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:93>) · [Recorded observables](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/frontier_mhc_depth.py:150>)
+
+## 6. Engine result, validation and formalization
+
+**Proved — coefficient rule.** The engine can use (3) as an exact copy-read identity. For a smooth degree-zero consumer it may remove the radial channel on a nonzero read. For positive-epsilon RMSNorm it must keep that channel or state a quantitative dominance premise if it uses the angular reading. Exact uniform mixing and its local expansion verify the uniform-logit part of `UNIFORM_INIT_MIXING`. Extending the memory estimate over a stack still requires control of the products in (4). `COEFFICIENT_GRADIENT_INDEPENDENCE` remains an explicit init assumption where used. It does not certify a realized row norm. The first-step moment code already has a refusal for a directed read whose radial or oblique share is unknown. [Uniform mixing](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/sinkhorn.py:37>) · [Directed-read refusal](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/mix.py:121>)
+
+**Proved — finite-depth reporting rule.** Read the physical partition, side, threshold, filter, scaling ray and step scope. A finite deterministic threshold needs derived row constants or certified bounds **on the filtered row comparison**. For example with simultaneous bounds \(l_j\le\rho_j\le u_j\), certify passage when \((24-\tau)l_i>\tau\sum_{j\ne i}u_j\), and erasure when \((24-\tau)u_i\le\tau\sum_{j\ne i}l_j\). Otherwise report the conditional inequality or the asymptotic refusal. A distributional quadrature can certify a probability under its law; inserting its mean in (8) cannot certify passage. P159's unit-constant fallback must not turn this discontinuous comparison into a finite V4.1 depth. No new empirical `Stated`, base-constant estimate, or per-slice learning rate follows. [Crossover constant handling](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:119>) · [Finite-size limitation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P159.md:15>)
+
+**Proved — pinned output.** The existing `derive_for` artifact at `9ca8e43e5`, accessed through the same trace/derive/parameterize sequence as the replica helper, supplies the following four issue payloads. Each triple carries \(L^{-2},L^{-1},L^{-1}\), in order. Master renders “its transform declares no share (`RowBlocks`)”. With the refereed threshold diagnosis the first reader in each triple is the conditional eventual-zero reader on the depth ray. There is no derived numeric \(L^*\) to append. [Replica entry point](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/frontier_replicas_shared.py:76>) · [Generated messages](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:176>)
+
+| Parameter | Pre reader | Post reader | Res reader |
+|---|---|---|---|
+| `enc.0.attn.hc.fn.weight` | `getitem_2` | `getitem_3` | `getitem_4` |
+| `enc.0.moe.hc.fn.weight` | `getitem_27` | `getitem_28` | `getitem_29` |
+| `dec.0.attn.hc.fn.weight` | `getitem_34` | `getitem_35` | `getitem_36` |
+| `dec.0.moe.hc.fn.weight` | `getitem_57` | `getitem_58` | `getitem_59` |
+
+**Proved — rendered coefficients.** Each Balanced `fn` has multiplier \(1\), init \(n^{-1}\), lr \(n^{-1}\), no optimizer epsilon, and wd \(n\). The six gate rows have multiplier, lr and wd \(1\), alpha init exponent \(0\) and zero base-bias init. Their epsilon coefficients in `alpha_pre`, `base_pre`, `alpha_post`, `base_post`, `alpha_res`, `base_res` order are \(L^{-2}n^{-3/2}, L^{-2}n^{-1}, L^{-1}n^{-1}, L^{-1}n^{-1/2}, L^{-1}n^{-1}, L^{-1}n^{-1/2}\). The AdamW `fn` comparison has epsilon \(L^{-2}n^{-1}\). These are transcriptions of the existing generated artifact. This analysis supplies no replacement coefficient row at the pin. [Balanced and gates](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:92>) · [AdamW comparison](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:181>)
+
+**Numerical — status and discriminating test.** I made no file changes and ran no tests, derivations, builds, Lean or training. There are no new three-seed measurements in this answer. For the requested \(n\in\{64,128\}, L\in\{1,2,4,8\}\) check, the falsifiable comparison is to take the coefficient rows and split readings from `derive_for`, instantiate `GraphModel` and `EngineOptimizer`, and record \(f,X,v,Y,u\) at each physical sublayer. Fix the loss, targets, batch, sequence length, dtype, base gains, numeric Sinkhorn epsilon and seed pairing across shapes. Compare the 24 reconstructed norms in (2) against the filter input to `Balanced.balance`, then check the strict mask. That is a per-realization identity, so seed SE is inappropriate for that comparison. Compare **seed averages** to a population quadrature only if it uses the same declared outer law and the same statistic. Compare init slopes to the split **init** evaluation; the training-scale issue text is a different prediction. A strict mask comparison close to equality must use the executor's working dtype. [Optimizer matrix execution](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:258>) · [Threshold implementation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:409>)
+
+**Proved — controls with power to detect the mechanism.** Replacing the sublayer norm with identity changes \(\langle h,X_j\rangle\) to \(\langle u,X_j\rangle\). A copied input now has a leading common term with one current-branch depth factor if its radial pairing is live. Choose or verify such a pairing; a body that is itself scale-invariant in that direction defeats the proposed “must change slope” control. For the offset control choose transverse offsets and verify a nonzero projection onto the first body cotangent and a noncancelling position sum. Equation (3) then predicts the lift. A collinear offset is an exact null control at \(e=0\). At positive \(e\), compare the lift to the **computed radial baseline**, rather than asserting the baseline is exactly zero.
+
+**Proved — Lean proof obligations.** These can be stated without a stochastic model of V4.1.
+
+1. For the degree-zero lemma take `HasFDerivAt T A y`, \(y\ne0\), and local positive-ray invariance. Compose with \(t\mapsto(1+t)y\) using `HasFDerivAt.comp` or its one-dimensional `HasDerivAt` form. Use `HasDerivAt.congr_of_eventuallyEq` against the constant curve near zero and `HasDerivAt.unique` to obtain \(A y=0\). Apply `fixed_sum_annihilation_identity_holds` with centre \(y/S\) and a one-target coefficient perturbation. `map_add` and `map_smul` remove the radial term after applying \(A\). For RMSNorm with \(e>0\), instantiate `rms_norm_backward_adjoint_identity_holds` with direction \(X_j\), expand the finite sums, substitute \(R^2=\mathrm{meanSquare}(y)+e\), and use `field_simp` with \(S,R>0\) and `ring`. This gives (3), including the residual. [StreamMix.lean:1909](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StreamMix.lean:1909>) · [Norm.lean:248](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Norm.lean:248>)
+2. For (4) use the same finite-sum split with centre \(\bar X\), then `Matrix.mul_add`, distributivity, \(P\mathbf1=0\), \(P^2=P\), and induction on the sublayer index. `hyper_stream_deviation_identity_holds` supplies the existing entry-floor bound when passing from the identity to a consensus estimate. For (7), condition on the reference trajectory and apply `coefficient_gradient_identity_holds` to fixed coefficients of the independent centred Gaussian rows. Its hypotheses include square integrability, orthogonality of distinct noise coordinates, zero mean and common variance. Use the same lemma for a body pairing **only if** those hypotheses hold there. [StreamMix.lean:1923](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StreamMix.lean:1923>) · [StreamMix.lean:91](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StreamMix.lean:91>)
+3. For the crossover, index the rows by `Fin 4 ⊕ Fin 20`, or split `Fin 24` by equivalence. Express `keep` as the strict row-RMS comparison. P214's masked-row result handles the odd iterate of `unRowN` and `unColN`; `balanced_unit_rows_identity_holds` removes a positive common factor. `balanced_diagonal_identity_holds` supplies the iterate factorization and rank bound; the support assertion uses P214's masked-row lemma. Use `Fintype.sum_sum_type`, `Finset.sum_mul` and `Finset.mul_sum` to split the total into \(A/L^2+D/L\). Multiply by \(24L^2>0\), then use `lt_div_iff₀` with \(D>0,\tau>0\) and `linarith` to obtain the strict \(L_i^*\) inequality. Its complement includes equality by `not_lt`. This verifies the comparison the engine would report without assuming any stochastic constant or post-training direction. [UpdateNorms.lean:137](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateNorms.lean:137>) · [Normalizations](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateNorms.lean:162>) · [Iterate factorization](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateNorms.lean:190>)

@@ -1,0 +1,218 @@
+OpenAI Codex (GPT-6 family) — exact serving model ID unavailable in this session.
+
+**Proved.** For bias-corrected entrywise Adam, the tested action at any finite step has a one-dimensional Gaussian quadrature, including for correlated or singular lag histories and positive \(\epsilon\). The reduction to \(K_s^2=nV_s+n^2C_s\) requires a separate hypothesis about dependence across fan-in coordinates. The same theorem applies to held-out inputs once their joint law with the history is specified.
+
+**Numerical.** A centered held-out collision model gives a KDA step-one slope of about \(-0.310\) on the probe’s four widths. That is inside the reported seed spread for the full feature change. The model omits the persistent signal and the upstream feature change, and it does not determine the later KDA slopes. For Llama, frozen same-batch gradients give step-4 per-unit-lr action secants \(0.7875,\ 0.8645,\ 0.9213,\ 0.9572\), with zero change from step 1. The actual same-batch run allows gradient drift, so this is a conditional prediction.
+
+## 1. The step-\(s\) Gaussian constants
+
+**Proved — executed direction.** Take \(s\ge1\), zero initial moments, \(0\le\beta_1<1\), \(0<\beta_2<1\), and \(\epsilon\ge0\). Use chronological indices \(1\le l\le s\). In the units of a declared positive gradient scale \(\sigma\), put
+\[
+p_l=\frac{(1-\beta_1)\beta_1^{s-l}}{1-\beta_1^s},\qquad
+b_l=\frac{(1-\beta_2)\beta_2^{s-l}}{1-\beta_2^s},\qquad
+e=\frac{\epsilon}{\sigma},\qquad B=\operatorname{diag}(b_l).
+\]
+For \(Y_l=Z_l/\sigma=r+\xi_l\), \(r=A/\sigma\), the direction before multiplication by \(-\eta_s\) is
+\[
+F_s(Y)=\frac{p^\top Y}{\sqrt{Q(Y)}+e},\qquad Q(Y)=Y^\top B Y .
+\tag{1}
+\]
+Both tap vectors sum to one. For scheduled betas replace each weight by \((1-\beta_{i,l})\prod_{h=l+1}^s\beta_{i,h}/(1-\prod_{h=1}^s\beta_{i,h})\). This follows by unrolling the two recurrences and matches the product bias correction in `calculus.py:404–419` and the divisor and execution in `calculus.py:1452–1474`. The bound \(|F_s|\le H_s=(\sum_l p_l^2/b_l)^{1/2}\) is the P161 row 5 envelope. At \(e=0\) I use the real extension \(F_s(0)=0\). For a literal zero divisor the floating-point execution divides by zero, so an engine certificate for that execution needs positive \(\epsilon\) or a zero-divisor event of probability zero.
+
+**Proved — finite-width identity.** Let \(\mathcal H\) be the shared state, including the output row and the tested use when averaging over those. Conditional on \(\mathcal H\), let \(T_j=X_jF_s(Y_j)\) have common first and second moments \(a_s,D_s\) and pairwise zero conditional covariance across fan-in coordinates. Assume \(\mathbb E X_j^2<\infty\). Then
+\[
+\begin{aligned}
+K_s^2&=\mathbb E\left(\sum_{j=1}^nT_j\right)^2
+      =nD+n(n-1)C_s=nV_s+n^2 C_s,\\
+D&=\mathbb E_{\mathcal H}D_s,\qquad
+C_s=\mathbb E_{\mathcal H}a_s^2,\qquad
+V_s=\mathbb E_{\mathcal H}(D_s-a_s^2).
+\end{aligned}
+\tag{2}
+\]
+The square is taken before averaging over shared states. Column-private latent variables are integrated *inside* \(a_s,D_s\), provided the column pairs remain conditionally uncorrelated after that integration. Without common column moments, the exact expression is \(\mathbb E_{\mathcal H}[(\sum_j a_j)^2+\sum_j\operatorname{Var}(T_j\mid\mathcal H)+\sum_{j\ne k}\operatorname{Cov}(T_j,T_k\mid\mathcal H)]\). Gaussian lag histories alone do not imply (2). For example, let every column copy the same centered \(X\) and the same independent Gaussian history. Then \(a_s=0\) and \(K_s^2=n^2D_s\), whereas omitting the off-diagonal covariances gives \(nD_s\).
+
+**Proved — one-dimensional quadrature.** In a fixed shared state, represent the jointly Gaussian pair by
+\[
+Y=\mu+L U,\qquad X=u+c^\top U,\qquad U\sim N(0,I_d).
+\]
+Here \(\mu=r\mathbf1\) in the persistent-mean model. An independent residual for \(X\) can be supplied as an extra column of \(L\) with coefficient zero. Thus the representation uses the lag covariance, the test-to-lag covariances, and the mean and variance of the test coordinate. It allows singular covariance and also permits an arbitrary deterministic \(\mu\) if the history means drift. Let
+\[
+J_t=I+2tL^\top B L,\qquad
+h_t=2tL^\top B\mu,\qquad
+m_t=-J_t^{-1}h_t,\qquad
+Z_t=\frac{\exp(-t\mu^\top B\mu+\tfrac12h_t^\top J_t^{-1}h_t)}
+                 {\sqrt{\det J_t}} .
+\]
+Multiplying the standard Gaussian density by \(e^{-tQ}\) gives \(Z_t\) times the density of \(N(m_t,J_t^{-1})\), by completing the square. Write \(x,g,v_x,v_g,w\) for the two means, two variances, and covariance of \(X\) and \(G=p^\top Y\) under that tilted Gaussian. For \(t>0\) define
+\[
+\begin{aligned}
+h_1(t,e)&=\frac{1}{\sqrt{\pi t}}-e\,\operatorname{erfcx}(e\sqrt t),\\
+h_2(t,e)&=(1+2e^2t)\operatorname{erfcx}(e\sqrt t)-2e\sqrt{t/\pi},
+\qquad \operatorname{erfcx}(z)=e^{z^2}\operatorname{erfc}(z).
+\end{aligned}
+\]
+The desired integrals are
+\[
+\boxed{\begin{aligned}
+a_s&=\int_0^\infty h_1(t,e)Z_t\,[xg+w]\,dt,\\
+D_s&=\int_0^\infty h_2(t,e)Z_t
+ \big[(x^2+v_x)(g^2+v_g)+4xg w+2w^2\big]\,dt .
+\end{aligned}}
+\tag{3}
+\]
+The direction mean and second moment use the same integrals with the bracket replaced by \(g\) and \(g^2+v_g\), respectively. A mixture of row, collision, or persistent-signal states still needs the outer expectation in (2). Equation (3) makes the Gaussian integration one-dimensional *conditional on a state*.
+
+**Proved — integral justification.** For \(Q>0\), or \(e>0\), \(h_j\) is the nonnegative Laplace kernel of \((\sqrt Q+e)^{-j}\), \(j=1,2\). To see this, use
+\[
+e^{-v\sqrt Q}
+=\int_0^\infty e^{-tQ}\frac{v}{2\sqrt{\pi}\,t^{3/2}}e^{-v^2/(4t)}\,dt,\qquad v>0 .
+\]
+The substitution \(z=v/(2\sqrt t)\) reduces the identity to \(\int_0^\infty e^{-z^2-a^2/z^2}dz=(\sqrt\pi/2)e^{-2a}\). For \(a>0\) the derivative of the integral is \(-2\) times the integral by \(z\mapsto a/z\). Its value at \(a=0\) follows by dominated convergence. Integrate the displayed identity against \(v^{j-1}e^{-ev}/(j-1)!\). Completing the square in \(v\) gives \(h_1\), and \(-\partial_e h_1=h_2\). For the signed first moment the absolute joint integral is bounded by \(H_s\mathbb E|X|\). The second moment is nonnegative and bounded after integration by \(H_s^2\mathbb E X^2\). Expanding the tilted \(X^2G^2\) and using the centered Gaussian fourth moment gives the last bracket in (3). If \(Q=0\) almost surely and the zero convention applies, both moments are zero and can be handled before quadrature.
+
+**Proved — limits and the crossover.**
+
+- At \(s=1\) and \(e=0\), (1) is sign. For \(Y_1\sim N(r,w_0)\), \(w_0>0\), with \(q=\operatorname{Cov}(X,Y_1)\), the P161 shifted-sign formula gives \(a_1=u[2\Phi(r/\sqrt{w_0})-1]+2q\phi(r/\sqrt{w_0})/\sqrt{w_0}\) and \(D_1=\mathbb E X^2\). At \(r=0\) this specializes to `POSITIONS_SIGN_ACTION`. With positive \(e\) it is a damped first step. For the centered scalar Gaussian law, damping reduces the absolute squared action by the P161 regression argument. A general assertion of this kind fails even for two entries. With \(X=(1,1)\), \(G=(1,-2)\), sign gives zero action and damping gives a nonzero action. The normalized `action_ratio` also requires its own denominator.
+- As \(r\to0\), holding the other conditional parameters fixed and assuming \(Q\) at \(r=0\) is nonzero almost surely when \(e=0\), dominated convergence gives the centered history law. For independent standard lag innovations with only the current lag correlated with centered \(X\), let \(S=\mathbb E X^2\), \(q=\operatorname{Cov}(X,\xi_s)\), and \(\kappa_s=\mathbb E[\xi_s F_s]\). Then \(a_s=q\kappa_s\) and \(D_s=S\mathbb E F_s^2+q^2\mathbb E[(\xi_s^2-1)F_s^2]\). The latter is the diagonal correction in the referee’s `mc_adam.py:39–44`. With \(q^2/S=1/T\) after averaging and negligible \(\epsilon\), this recovers the given independent-history benchmark. Testing a token that correlates with several lags uses the full covariance vector instead of that benchmark.
+- As \(|r|\to\infty\) with \(e/|r|\to\lambda<\infty\) and fixed innovation law, \(F_s\to\operatorname{sgn}(r)/(1+\lambda)\). More generally, for per-entry signals whose signs stabilize and whose magnitudes dominate the innovations, \(C_s\) tends to \(\mathbb E_{\mathcal H}[\mathbb E(X\operatorname{sgn} A\mid\mathcal H)^2]/(1+\lambda)^2\), assuming the same limiting damping ratio and an integrable second-moment envelope. A persistent signal is coherent for the tested input precisely when this conditional alignment has positive mean square. For a counterexample to coherence at every \(P\), take a deterministic positive \(A\) and a centered independent fresh \(X\). Its limiting action is of order \(\sqrt n\). The same counterexample works at finite \(r\) for every step.
+- For \(D>0,\ C_s>0\), \(k_s=V_s/C_s=D/C_s-1\). It increases exactly when \(C_s/D\) decreases. There is no universal monotonicity in \(s\), even at the probe betas. For independent standard Gaussian innovations, \(r=0,\ e=0\), each coefficient \(\kappa_{2,l}=\mathbb E[\xi_l F_2]\) is positive by coordinate reflection, since it equals \(p_l\mathbb E[\xi_l^2/\sqrt Q]\). With a centered Gaussian test, choose a small \(q_1\ne0\) and \(q_2=-q_1\kappa_{2,1}/\kappa_{2,2}\). Then \(C_1>0\) and \(C_2=0\). Conversely, \(q_1=0,\ q_2\ne0\) gives \(C_1=0\) and \(C_2>0\). The covariance vectors can be chosen strictly inside the positive-definite region. Small perturbations give both strict orderings with finite \(k\) and small nonzero \(r\), by continuity. When \(C_s=0<D\), the action is fluctuation-only and \(k_s=\infty\). When \(V_s=0<C_s\), \(k_s=0\).
+
+## 2. Held-out collisions and fresh inputs
+
+**Proved — the descriptor needed by (3).** As an exact example, suppose that conditional on tokens and row coefficients the centered token coordinates \(E_{vj}\) are independent Gaussian across token types \(v\) and columns \(j\), with variance \(\tau_v^2\). Suppose the lag innovation in gradient units is
+\(\sum_v\alpha_{lv}E_{vj}+R_{lj}\), where \(\alpha_{lv}\) is the sum of the lag’s backward coefficients at token \(v\), including the loss and graph multipliers. Let the Gaussian residual histories \(R_{\cdot j}\) be independent of the token coordinates. For test token \(q\) with \(X_j=u_q+E_{qj}\),
+\[
+\operatorname{Cov}(X,\xi_l)=\frac{\tau_q^2\alpha_{lq}}{\sigma},
+\qquad
+\operatorname{Cov}(\xi_l,\xi_m)
+=\frac{\sum_v\tau_v^2\alpha_{lv}\alpha_{mv}+\operatorname{Cov}(R_l,R_m)}
+       {\sigma^2}.
+\tag{4}
+\]
+For an in-batch test, use the tagged position in the same history. For a held-out test, draw its sequence independently conditional on the chain and retain the same token table. For a fresh independent feature, use its covariance with the persistent component and with the innovations, which can both be zero. It is the signed backward sum in (4) that enters the action. A collision can have zero response and two lags can reinforce or cancel. Even independent batches can have a non-diagonal conditional lag covariance through their common token table.
+
+**Proved — what the token law supplies.** For transition matrix \(P\), start law \(\nu\), and \(B_{\rm seq}\) independent sequences of \(T\) input positions, let \(D_q\) be diagonal with zero at \(q\) and one elsewhere. Conditional on tested token \(q\), a fresh batch misses it with probability
+\[
+\left[\nu D_q(PD_q)^{T-1}\mathbf1\right]^{B_{\rm seq}}.
+\]
+Its expected number of visits is \(B_{\rm seq}\sum_{t=0}^{T-1}(\nu P^t)_q\). The full count generating function is \([\nu D(z)(P D(z))^{T-1}\mathbf 1]^{B_{\rm seq}}\), with \(D(z)_{vv}=z_v\). Fresh batches factor given \(q\) and the chain. The held-out position mixture is \(\bar\pi=T^{-1}\sum_{t<T}\nu P^t\), equal to \(\pi\) for stationary starts. Both probe scripts use uniform starts. With only marginal collision probabilities, two lag indicators can have the same marginals but different \(\mathbb E[I_1I_2]\). For centered independent lag Gaussians with conditional test covariance \(q_l=cI_l\), (3) gives a term \(2c^2\kappa_1\kappa_2\mathbb E[I_1I_2]\) in \(C_s\), where \(\kappa_l=\mathbb E[\xi_l F_s]\). This is an explicit obstruction to using just the lag probabilities. Even a full count law needs the backward coefficient law or a derivation of it. [KDA data generator](<C:/blind/p157-referee-kda/probe.py:16>) · [Llama data generator](<C:/blind/p157-referee-llama/probe.py:43>)
+
+**Proved — non-colliding and centered controls.** If a state has no test-to-innovation coupling conditional on the private persistent signal, its first moment is the average of \(\mathbb E[X\mid A,\mathcal H]\,\mathbb E[F_s\mid A,\mathcal H]\) in that state. Its second moment uses the corresponding product of second moments. A centered test independent of the *whole* history conditional on \(\mathcal H\) has \(C_s=0\) even when \(A\ne0\). Conversely, setting \(A=0\) leaves the collision response intact. Absence of an exact token match implies the stated conditional independence in the independent-table model (4) with independent residuals. A contextual model can couple different tokens through the backward signal, shared parameters, or the residual. Fresh evaluation sequences alone do not certify the independence.
+
+**Proved — two-sided error certificate.** Suppose the true and Gaussian reference laws use the same shared-state mixture. Per state, bound the single-coordinate second-moment error by \(d\), the first-moment error by \(m\), and each true off-diagonal conditional covariance in absolute value by \(b\). With \(a_G\) the reference first moment, set
+\[
+E_n=n\,\mathbb E d+n(n-1)\,\mathbb E[b+2|a_G|m+m^2].
+\]
+Then
+\[
+\sqrt{(K_G^2-E_n)_+}\ \le K_{\rm true}\ \le\sqrt{K_G^2+E_n}.
+\tag{5}
+\]
+This follows by expanding the true raw off-diagonal moment as covariance plus mean product. For example, a coupling can certify the single-coordinate errors. With \(\delta=\|T-T_G\|_2\) in a state, \(m\le\delta\) and \(d\le\delta(2\|T_G\|_2+\delta)\). For \(e>0\), (1) obeys \(|F_s(y)-F_s(y')|\le (2H_s/e)\|B^{1/2}(y-y')\|\), by subtracting the fractions and using the reverse triangle inequality for their divisors. At zero damping, a coupling can instead split on a lower bound on the divisors and control its complement with small-ball probabilities and the envelope \(H_s\). These are bounds given quantitative premises. Approximate Gaussianity by itself gives no two-sided numerical error bar on a width slope.
+
+## 3. The cumulative change in the input and weight
+
+**Proved — expansion for the KDA observable.** Let \(E\) be the block-zero token embedding table, \(e_q=E_q\), \(\gamma\) its `attn_norm` gain, and \(R=(n^{-1}\|e_q\|^2+\epsilon_{\rm norm})^{1/2}\) at initialization. The first differential of \(z_q=\gamma\odot e_q/R\) is
+\[
+d_q=\operatorname{diag}(\gamma)\frac{I-e_qe_q^\top/(nR^2)}{R}\,\Delta e_q
+       +\operatorname{diag}(e_q/R)\Delta\gamma.
+\tag{6}
+\]
+Each displacement is the sum of the actual signed Adam updates through step \(s\). A token row absent from every training batch has \(\Delta e_q=0\) under the probe’s zero-state, no-decay update. The gain can still move. For \(R>0\) on a neighbourhood of the inputs, \(\Delta z_q=d_q+O(\|(\Delta e_q,\Delta\gamma)\|^2)\) at fixed width. The exact feature difference is \(\Delta W z_0+W_0\Delta z+\Delta W\Delta z\). Its first differential is \(\Delta W z_0+W_0d\). In a common small-lr expansion at positive Adam \(\epsilon\), fixed width and fixed horizon, the first-order displacements can use histories evaluated at initialization, provided the gradients are locally Lipschitz. This follows by boundedness of the directions, the \(O(\eta)\) parameter displacement, and local Lipschitz continuity of (1) at positive damping. The product is second order in that expansion. This expansion alone gives no width-uniform error at the probe’s finite learning rates and tiny \(\epsilon\). [KDA RMSNorm and input path](<C:/blind/p157-models/hybrid.py:148>) · [KDA update and observable](<C:/blind/p157-referee-kda/probe.py:73>)
+
+**Proved — constants and cross moments.** Write the probe’s signed cumulative weight displacement as \(\Delta W=\alpha U/n\) with \(\alpha=256(0.005)=1.28\). At an output row, use the three per-coordinate variables
+\[
+L_j=U_{ij}z_{0j},\qquad M_j=\sqrt n\, W_{0ij}d_j,\qquad N_j=U_{ij}d_j.
+\]
+The coefficients of their sums are \(h=(\alpha/n,\ n^{-1/2},\ \alpha/n)\). Suppose these vectors have common conditional first moments \(m\), covariance matrix \(V_{\mathcal H}\), and zero off-coordinate covariance conditional on \(\mathcal H\). Set \(V=\mathbb E V_{\mathcal H}\), \(C=\mathbb E[mm^\top]\). The moment including \(\Delta Wd\) is \(h^\top(nV+n^2C)h\), with \(h_3=0\) for first order. In particular:
+
+| Quantity | Moment under the stated conditional law |
+|---|---:|
+| \(\Delta W z_0\) squared | \(\alpha^2(C_{LL}+V_{LL}/n)\) |
+| \(W_0 d\) squared | \(nC_{MM}+V_{MM}\) |
+| \(\Delta W d\) squared | \(\alpha^2(C_{NN}+V_{NN}/n)\) |
+| Cross moment \(L,M\) with their coefficients | \(\alpha(\sqrt n\,C_{LM}+V_{LM}/\sqrt n)\) |
+| Cross moment \(L,N\) with their coefficients | \(\alpha^2(C_{LN}+V_{LN}/n)\) |
+| Cross moment \(M,N\) with their coefficients | \(\alpha(\sqrt n\,C_{MN}+V_{MN}/\sqrt n)\) |
+
+Off-coordinate covariances can be added as in (2). Thus with width-invariant coefficients the two terms containing \(\Delta W\) have RMS exponent \(0\) on a nonzero coherent term and \(-1/2\) on a fluctuation-only term. The \(N\) term carries a further upstream lr factor through \(d\). If \(W_0\) is centered iid with entry variance \(c_W/n\) and independent of \(d\), \(W_0d\) has exact RMS square \(c_W\mathbb E[n^{-1}\|d\|^2]\), exponent zero for width-invariant nonzero displacement RMS. Its embedding and gain cross moment is obtained by taking the inner product of the two summands in (6) and multiplying by \(c_W\). The cross with \(\Delta W z_0\) vanishes under the stronger independence of \(W_0\) from the joint \((U,z_0,d)\). Those independence assumptions are unverified for KDA. More generally, for output width proportional to \(n\), bounded fourth moments of \(\|W_0\|_{\rm op}\) and of the displacement RMS give \(W_0d=O_{L^2}(1)\) in output RMS by the operator inequality. A width-invariant conditional model compatible with this bound must have \(C_{MM}=0\), which also zeros its coherent cross terms by positive semidefiniteness.
+
+**Proved — cumulative moments need time-cross terms.** In the own-weight term alone, conditional on a common history and test law, let \(a_t=\mathbb E[XF_t\mid\mathcal H]\). For a signed, lr-weighted sum of directions the coherence is
+\[
+\mathbb E_{\mathcal H}\left(\sum_{t\le s}\eta_t a_t\right)^2,
+\]
+and the diagonal second moment uses every \(\mathbb E[X^2 F_tF_u\mid\mathcal H]\). Under one common affine Gaussian representation, the latter has a two-dimensional quadrature for \(t\ne u\). Use one Laplace variable per divisor and the same completed square as (3), with the quadratic form replaced by the sum of the two weighted quadratic forms. The tilted numerator is the ordinary Gaussian moment \(\mathbb E[X^2G_tG_u]\), obtained by expanding the means and pairing centered factors. This construction also handles distinct test coordinates and joint Gaussian factors wherever the upstream laws permit it. Individual \(C_t,V_t\) cannot recover the time-cross terms. Even replacing one direction by its negative preserves its instantaneous second moment and can change a cumulative sum into a cancellation.
+
+**Proved — no dominance decision from the lr exponents.** An allowed displacement law can have \(d=0\) and a nonzero own-weight response, or a vanishing tested own-weight response and \(W_0d\ne0\). Cross terms can also cancel at first order. Consequently the \(n^0\) upstream lrs, the \(n^{-1}\) weight lr, and the step-one collision count cannot decide which term dominates on \(64\)–\(512\). The finite-window comparison needs the moments above or bounds on them. In particular, using just \(C_s,V_s\) for the last direction as the slope of `dfeat.wq0[s]` changes the observable.
+
+## 4. Probe predictions and their scope
+
+**Proved — the population signal is an expectation of the graph’s gradient.** At fixed parameters \(\theta\), for a causal model and one coordinate \(i\) of `wq`, let \(J_{t,c;i}(x_{0:t})\) be the derivative of logit \(c\) at \(t\), and \(p_\theta(c\mid x_{0:t})\) the softmax. Define
+\[
+S_i(x_{0:T})=\sum_{t=0}^{T-1}\sum_c
+ J_{t,c;i}(x_{0:t})\,[p_\theta(c\mid x_{0:t})-1_{\{x_{t+1}=c\}}].
+\]
+For \(B_{\rm seq}\) independent paths, the mean-loss gradient has population mean and innovation variance
+\[
+A_i(\theta)=\frac1T\sum_{t<T}
+ \mathbb E_{\nu,P}\sum_c J_{t,c;i}(x_{0:t})
+    [p_\theta(c\mid x_{0:t})-P_{x_t c}],\qquad
+\sigma_i^2(\theta)=\frac{\operatorname{Var}_{\nu,P}(S_i)}{B_{\rm seq}T^2}.
+\tag{7}
+\]
+The proof conditions each score on its prefix and uses independence across sequences for the variance. Temporal covariance remains inside \(\operatorname{Var}(S_i)\). At a trained state the same formulas apply to a new batch drawn independently given \(\theta\), with that state’s Jacobians. A persistent approximation freezes \(A_i(\theta)\) across the read history. Conditioning further on collision classes can change the conditional means and variances. The Gaussian reader must use the actual conditional affine law in those classes or state that the common mean remains valid there.
+
+**Proved — what is identified for KDA.** Formula (7) is a no-fit specification of \(A_i/\sigma_i\) at a frozen state with declared graph, initialization or state, transition kernel, and start law. These expectations depend on \(J\), which includes the convolutions, normalization, recurrent mixing, and downstream loss in this probe. A stationary distribution, token collisions, gradient RMS, and lr values do not give (7) or the moments in (6). For a counterexample to identification from the marginal token law, use a symmetric two-state chain with \(\mathbb E[Y\mid X]=\lambda X\) for \(X,Y\in\{-1,1\}\). A zero-logit binary logistic model with linear feature \(X\) has one-use gradient \(-YX/2\). Its batch mean has \(A/\sigma=-\lambda\sqrt{K}/\sqrt{1-\lambda^2}\) for \(K\) independent starts and one transition per start. The stationary unigram and cross-batch token collision probability are unchanged as \(\lambda\) varies. Even with \(P\) fixed, changing the graph’s logit Jacobian can change the signal. The complete probe code determines a prediction in principle by integrating initialization and path laws through the deterministic optimizer trajectory. That is a higher-dimensional graph calculation. The one-dimensional conditional Adam quadrature does not derive the distribution of that trajectory.
+
+**Heuristic — KDA step-one reference.** In (4), use equal token-coordinate variances, put \(A=0\), and take the squared share of token \(q\) in the row’s batch coefficient norm to be \(N_q/(B_{\rm seq}T)\). This last equality is an exact extra hypothesis for the reference model. It is an approximation if the backward coefficients are random and unequal. Use stationary starts, negligible damping, and retain \(\Delta W z_0\) alone. Then the held-out average squared correlation is \(\sum_q\pi_q^2\). The self-position contribution used in the in-batch calculation is absent. This gives \(C_1/D=(2/\pi)\sum_q\pi_q^2\). The KDA token table followed by RMSNorm and the contextual backward path have not been shown to obey this reference law.
+
+**Numerical — KDA.** Using the referee’s \(\sum\pi_q^2\simeq0.00511\)–\(0.00513\) gives \(k_1\simeq305\)–\(306\). The theoretical four-width log-slope of \(\sqrt{C_1+V_1/n}\) is \(-0.310\) to \(-0.309\). I used the log contrast on \(n=64,128,256,512\) that defines the probe’s slope, with no coefficient estimated from `rec_adam.json`. The reported slopes are \(-0.297,-0.324,-0.326\) at step 1, \(-0.281,-0.295,-0.302\) at step 4, and \(-0.277,-0.288,-0.299\) at step 5. Agreement at step 1 checks the scale of the collision reference only. No numerical slopes for the full observable at steps 2–5, or guarantee of drift toward zero, follow from the supplied reduced laws. For example, centered independent test coordinates with no upstream change and no test-to-history alignment give \(-1/2\) at every step under width-invariant moments, even with a persistent signal. To make the KDA slope prediction, the engine needs (7) and its coupling with the test input over the history, the time-cross moments, and the joint weight/input displacement moments. [Referee’s collision calculation](<C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/ref6/P161/stationary.out:3>)
+
+**Proved — Llama frozen-batch theorem.** If \(Z_l=Z_1\) for all four updates and the tested inputs are frozen, the taps sum to one and \(F_4=F_1=Z_1/(|Z_1|+\epsilon)\) entrywise, including at positive damping. The action secants coincide. The cumulative own-weight action with a fixed lr at each width is four times the first own-weight action and has the same slope. In an ensemble over batches this history has rank-one innovation covariance. Conditional on the realized batch and fixed state it has zero fresh innovation. Sample reuse does not imply equal gradients while \(\theta\) moves. For example, even scalar Adam on a fixed quadratic can reverse the gradient after the first update by taking the curvature large enough. In several coordinates the curvature can vary by coordinate, so such drift can change alignment while leaving gradient RMS uninformative about the action. A certificate can use
+\[
+|F_s(g_{1:s})-F_1(g_1)|
+\le
+\min\!\left(H_s+1,\,
+\frac{2H_s\,[\sum_l b_l(g_l-g_1)^2]^{1/2}}{|g_1|+\epsilon}\right)
+\]
+when the reference divisor is positive. This follows by comparing the history to the constant vector \(g_1\mathbf1\) and subtracting fractions with the reference divisor. Integrating its tested action gives a drift error bar if the joint drift law or a bound is supplied.
+
+**Numerical — Llama.** In the frozen theorem with the given \(P_{\rm eff}=170.5\) and sign limit, \(k=(\pi/2)P_{\rm eff}-1=266.82\). The predictions are:
+
+| Width window | Step-4 per-unit-lr action | Step-4 lr for a fixed target action | Step-4 own action under \(n^{-1}\) lr |
+|---|---:|---:|---:|
+| 256–512 | \(+0.7875\) | \(-0.7875\) | \(-0.2125\) |
+| 512–1024 | \(+0.8645\) | \(-0.8645\) | \(-0.1355\) |
+| 1024–2048 | \(+0.9213\) | \(-0.9213\) | \(-0.0787\) |
+| 2048–4096 | \(+0.9572\) | \(-0.9572\) | \(-0.0428\) |
+
+The predicted step-1 to step-4 change is zero in every column under the frozen hypothesis. `probe2.py:30–38` measures an initialization-only single-direction action with fixed inputs. `probe.py:134–152` reuses the batch and recomputes gradients at updated parameters. `fit2.py:4–10` reports the later gradient RMS slope, which does not measure a step-4 action or bound its drift. [Action probe](<C:/blind/p157-referee-llama/probe2.py:30>) · [Repeated-batch run](<C:/blind/p157-referee-llama/probe.py:117>) · [Recorded statistics](<C:/blind/p157-referee-llama/fit2.py:4>)
+
+## 5. Engine rule and execution regression
+
+**Proved — the proposed reader under its declared premises.**
+
+1. Add a proposed `DataLaw.transition_kernel` for the next token conditional on the current token, with start law and train/test batch reuse specified alongside it. Validate the vocabulary, row probabilities, starts, and sampling relation. Derive the path and collision mixture from these inputs. `assumptions.py:1825–1872` currently has independent unigram targets and no transition field. The dense linear constructor at `primitives/linear.py:644–656` supplies no population signal. `population_gradient` at `step_constants.py:691–700` describes an initialization linearization for the existing energy-derivative readers. It does not compute (7).
+2. Read a per-use or per-parameter conditional history law from the graph and data when derivable, and otherwise from a declared analytic law. Its fields must identify the persistent mean or its joint latent law, innovation scale and lag covariance, test mean, variance and history covariance, shared-state mixture, and cross-column premise or error bounds. Read the actual betas, \(\epsilon\), step and gradient units from the optimizer specification. `GradientLaw.mean` and `mean_sd` at `step_constants.py:612–616` can be marginal summaries. The folded-normal branch at `:719–722` can absorb a Gaussian spread into the variance for a one-step marginal. A private Gaussian \(A\) independent of the innovations adds \(\operatorname{Var}(A)\mathbf1\mathbf1^\top\) to the history covariance in gradient units, and adds \(\operatorname{Cov}(X,A)\mathbf1\) to its test covariance. Folding that spread into independent lag noise changes Adam’s action. State whether the Gaussian and cross-column hypotheses are exact, stated, or quantitatively approximated in `Derivation.stated`.
+3. At `Elementwise.action_ratio` (`calculus.py:1524–1541`), report absolute \(D,C_s,V_s,K_s^2\) for the specified tested use and step. If the caller wants the convention of `drawn_action` (`step_constants.py:1207–1219`), divide \(K_s^2\) by \(n\,\overline{\mathbb E F_s^2}\,\overline{\mathbb E X^2}\), using the same row and tested-use measures as that denominator. The absolute action and the normalized ratio are separate outputs. In the centered sign specialization the denominator is \(n\overline{\mathbb E X^2}\), recovering the P161 positions law with its expectation-of-the-ratio reading. `use_kernels.py:164–201` supplies one-batch use structure. Its scalar `sign_action` does not encode a history law.
+4. Through `Derivation.crossovers_along(axis, step=s)` (`solve.py:494–498`), report \(k_s=V_s/C_s\), the action secants, and \(K_s(n_0)/K_s(n_1)\) as the lr transfer for a fixed action. For width-invariant positive \(C_s,V_s\) the action secant is \(1+\log[(1+k_s/n_1)/(1+k_s/n_0)]/[2\log(n_1/n_0)]\). When the declared law changes with width, evaluate the two absolute actions using each width’s law. For a cumulative moving-input observable, use the joint moments of §3 and report that observable explicitly.
+5. Refuse a certified step-\(s\) value when the persistent component is undeclared, when the tested-use coupling or shared-state law is missing, when a covariance is invalid, or when zero damping admits a zero divisor in the execution. Refuse a nonzero target-lr transfer for zero action and an action ratio with zero normalizer. A Gaussian quadrature with no dependence certificate can still be reported as conditional. A missing law for the upstream or time-cross terms leaves the composed observable undetermined. The tested action does not certify an operator-norm claim.
+
+**Proved — independent-target negative control.** Independence of targets and inputs removes the conditional-label term, but does not generally imply \(A=0\). For instance, with \(X\) uniform on \(\{-1,1\}\), independent fair binary labels, and a logistic weight \(w>0\), the exact population gradient is \(\operatorname{logistic}(w)-1/2>0\). An exact \(r=0\) control therefore needs a loss and state with zero conditional population gradient, or a stated centered innovation law. A zero across-initialization mean alone is insufficient.
+
+**Proved — a regression fixture with an analytic oracle.** Use two `GraphModel` widths, for example 64 and 128, with a frozen lookup followed by one free Euclidean linear weight, no decay, and loss \(-Y\,W x_q\). Use four tokens \(q=(u,c)\) with \(u,c=\pm1\) and frozen lookup coordinates \(x_j(q)=u(H_j+cE_j)\), with independent standard Gaussian column pairs \((H_j,E_j)\). The positive Markov kernel keeps \(u\) and redraws \(c\) uniformly, with uniform starts and one transition per batch. Set \(Y\) to the successor’s first component. Use independent batch starts at each update and a separate held-out token. The gradient is \(-H_j-c_l E_j\), and its population mean given the table is \(-H_j\). Conditional on the discrete paths, the joint history and test are exactly affine Gaussian over the table. The difference from the per-entry population mean is Gaussian over the initialization for that conditional oracle. Given the entire table, its batch law is discrete. The negative control redraws both successor components uniformly. Then the population mean given every table is identically zero and the conditional Gaussian history over tables has zero mean. It still has the held-out covariance specified by the lookup.
+
+**Proved — checks for that fixture.** Run the autograd gradients through the production `GraphModel` and `EngineOptimizer`, using the actual parameter groups, and compare \(-\Delta W/\eta\) at each step to (1) on the realized history. This exercises `torch_model.py:539,604`, `torch_optim.py:226–275,287–297`, and `calculus.py:1452–1474`. For the distribution check, enumerate the discrete histories, compute (2)–(3) at the actual positive \(\epsilon\), and compare held-out squared action at both widths and their slope using independent initializations with prespecified error bars. Include the cumulative held-out action at step 4 using the time-cross quadrature. Centered negative-control predictions must come from the \(r=0\) law with its actual lag and test covariance. An analytic sign-limit spot check is \(D_1=2,\ C_1=2/\pi\) for the positive fixture. The signed correlation is of magnitude one when the two \(c\) types match and zero otherwise, and they match with probability \(1/2\). This is a test specification for the proposed law reader. I did not execute tests, builds, Lean, derivations, probes, or training, and I made no file edits.
+
+## 6. Lean proof route
+
+**Proved — finite identity.** State a theorem on a probability space for `T : Fin n → Ω → ℝ`, with `MemLp (T j) 2`, common first and second integrals \(a,D\), and pairwise `IndepFun`, or the weaker off-diagonal product-integral hypothesis. In the independent version use `SignStein.sq_sum_expand` and `offdiag_const` in `Proofs/SignStein/SumMoment.lean:21,13`. For the weaker version reuse the proof through the double sum, replacing `IndepFun.integral_fun_mul_eq_mul_integral` by the product-integral hypothesis. The dependence-error version keeps the signed covariance remainder and uses `abs_sum_le_sum_abs`. For a bound with only signed mean and diagonal moment control, rescale the terms and reuse `second_moment_dependent` at `:166`. It gives a bound under those weaker premises. For a mixture, prove the fixed-state identity first and integrate it by `MeasureTheory.integral_prod` or finite weighted summation. The centered sign specialization is `AdamPositions.sign_positions_second_moment` in `Proofs/AdamPositions/Model.lean:179`, including its nonzero gradient-variance hypothesis. This connects the new reader to `claims/adam_positions.py:79` and `calculus.py:1540`.
+
+**Proved — persistent-mean regression.** Use an affine Gaussian factor representation with history loadings \(L_l\) and test loading \(c\). For formalization, supply \(\lambda_l\) and \(c_\perp\) with \(c=\sum_l\lambda_l L_l+c_\perp\) and \(\langle c_\perp,L_l\rangle=0\) for every \(l\). Existence follows from the orthogonal projection onto the span of the history loadings. This representation avoids requiring a pseudoinverse in the theorem. Apply `StdNoise.gaussianVec`, Gaussian mapping by continuous linear maps, and `StdNoise.cov_lin` as in `Proofs/AdamPositions/Pair.lean:38,72`. Use Mathlib `HasGaussianLaw.indepFun_of_covariance_eval` for independence of the residual from the whole history vector, following the vector use in `Proofs/Gaussian/Basic.lean:151`. The scalar instance is `AdamPositions.stein_lin` at `Pair.lean:104`, with the affine shift absorbed into the measurable readout. If \(L_X=u+\sum_l\lambda_l(Y_l-\mu_l)\) and \(v=\|c_\perp\|^2\), expand to obtain
+\[
+\mathbb E[XF_s]=\mathbb E[L_XF_s],\qquad
+\mathbb E[X^2F_s^2]=\mathbb E[(L_X^2+v)F_s^2].
+\]
+The mixed residual terms vanish by centeredness and `IndepFun.integral_fun_comp_mul_comp`. The residual square factors by the same lemma and `StdNoise.integral_sq_lin`. This verifies the persistent-mean and test-covariance inputs required by the proposed `GradientLaw` reader.
+
+**Proved — bridge and quadrature.** Use `TensorEngine.Ops.adamUpdate_eq` and `sum_emaWeights` in `OpsReal/Updates.lean:109,100` to connect the real executor with (1). Use `mom1_eq`, `mom2_eq`, and `abs_adamDir_le_cs` in `Proofs/UpdateActions/AdamSharp.lean:27,40,72` for the recurrence form and domination. `MemLp.integrable_mul`, `integrable_sq`, `integral_finsetSum`, and the bounded-product argument in `AdamPositions.integrable_mul_bdd` give the needed integrability. For (3), diagonalize the symmetric positive semidefinite \(L^\top BL\) using the finite-dimensional symmetric operator eigenbasis (`LinearMap.IsSymmetric.eigenvectorBasis_apply_self_apply`). Complete the square and integrate along that basis with `integral_gaussian`, reusing the scalar completion pattern in `LearningRateTransfer/Instance/TwoStep/Tilt.lean:73`. The \(e=0\) kernels use `Real.integral_rpow_mul_exp_neg_mul_Ioi`, as in `AdamSde/NegMoment.lean:101`. The positive-\(e\) kernel requires the subordination lemma proved above. Use `lintegral_prod` for nonnegative functions and `MeasureTheory.integral_prod` for the signed first moment with the absolute bound already proved. Derive the fourth-moment bracket by expanding into independent standard Gaussian coordinates. The generic moment identity, Gaussian regression, and analytic quadrature can each be stated against the same executed readout. The unverified release hypotheses are then the history law, the off-coordinate covariance, and the moving-input law, rather than the Adam readout itself.

@@ -1,0 +1,260 @@
+GPT-6.2 Astra — `gpt-6.2-astra`
+
+**Proved — main result.** For the executed five-step quintic, there is a two-sided Kronecker positivity certificate computable from the member shape, two condition-number caps and the relative damping. It contains a neighbourhood of each one-sided law. A second certificate, using trace moments, proves the following sharper large-size result. Write \(S=\operatorname{tr}A\,\operatorname{tr}C\) and \(g=3.4445^5\). If
+\[
+\frac{\lambda_{\max}(A)}{\operatorname{tr}A}\longrightarrow0,\qquad
+\frac{\lambda_{\max}(C)}{\operatorname{tr}C}\longrightarrow0,
+\]
+then, uniformly in \(e\ge0\),
+\[
+\boxed{\ \big\|(\sqrt S+e)J-gI\big\|_{\mathrm{op}}\longrightarrow0.\ }
+\]
+In particular, every fixed pair of condition-number caps eventually passes as both dimensions grow. At zero damping and fixed aspect ratio, the infimum of the **maximum side condition number** permitting a negative direction grows **linearly in the side length**. For square \(d+1\) members the bounds below place its asymptotic prefactor between \(1/90000\) and \(1/20000\). The finite \(1001^2\) example is compatible with both bounds.
+
+**Proved — engine impact.** The current golden inputs change **zero cells**. On a genuinely weak, newly declared grid on which all relevant member checks pass, the raw theorem covers **1,560 counterpart cells**: 1,548 in the Muon section and 12 on four zero-initialised, off-sphere rows in the HyperP section. The remaining 772 weak HyperP Muon cells execute a normalised sphere step. Their tangent-force condition matters. The 232 sphere-Adam cells and the strong Muon cells have different response problems.
+
+## 1. A finite-member certificate
+
+**Proved — hypotheses and units.** Take \(m,n\ge1\), \(A,C\) positive definite, \(N\) standard iid Gaussian, \(Z=A^{1/2}NC^{1/2}\), and the real-arithmetic map \(Q_e\) of `orthogonalise` with five steps. At \(e=0\) assign any value to the map at the Gaussian null point \(Z=0\). Work in the two eigenbases and put
+\[
+ v_{ij}=a_i c_j,\quad x_i=\frac{a_i}{\operatorname{tr}A},\quad
+ y_j=\frac{c_j}{\operatorname{tr}C},\quad
+ h=\frac e{\sqrt S},\quad b=\frac{17}{25},\quad M=\frac{121}{100}.
+\]
+A positive **absolute** margin uniform over unnormalised spectra with given condition numbers is impossible. Already \(Z=tN\) has
+\(J_e(tN)=t^{-1}J_{e/t}(N)\to0\). The meaningful uniform margin is for \(\sqrt S J\), or for \(J\) after declaring the noise scale. This distinction also determines how the engine must interpret the damping input. [Executed map, `newton_schulz.py:75`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tensor_engine/newton_schulz.py#L75-L95)
+
+**Proved — diagonal reduction.** In the product eigenbasis,
+\[
+ JE_{ij}=j_{ij}E_{ij},\qquad j_{ij}=\frac{\mathbb E[Z_{ij}Q_e(Z)_{ij}]}{v_{ij}}. \tag{1}
+\]
+Indeed, the Gaussian shift identity gives the score. Independent row and column sign flips preserve the law and intertwine the executed map. Two distinct matrix units have distinct sign characters, so every cross coefficient vanishes. Separate orthogonal changes of the two bases conjugate \(J\) by a Frobenius isometry. Thus \(J\) is self-adjoint for this entire class. Permutations identify coefficients within repeated eigenspaces. They do not generally identify all \(mn\) coefficients.
+
+**Proved — condition-number test.** Let \(K_A,K_C\ge1\) be upper bounds on the two side condition numbers. Define
+\[
+\begin{split}
+ \omega&=\min\{1,K_AK_C/(mn)\},\\
+ L_{\rm row}
+ &=\frac{b}{K_C(\sqrt{1+2\omega}+h)}
+       -M(K_C-1)\sqrt{m^2nK_A},\\
+ L_{\rm col}&=L_{\rm row}(n,m,K_C,K_A,h).
+\end{split} \tag{2}
+\]
+Either strictly positive number is a certificate, with \(c=L/\sqrt S\). In particular this accepts truly two-sided laws, and at \(K_C=1\) it accepts arbitrary \(K_A\). At exact isotropy one can use the given sharper iid margin directly.
+
+**Proved — sharper version of (2).** For a declared spectrum, set \(W_{ij}=Z_{ij}Q_e(Z)_{ij}\). For each \(i,j\) a lower bound on \(v_{ij}j_{ij}\) is
+\[
+ \frac1n\sum_k
+ \left[
+ \frac{b\,v_{ik}}{\sqrt{S+2v_{ik}}+e}
+ -
+ 2M\sqrt{(v_{ij}+v_{ik})
+ \left(1-\left[\frac{2\sqrt{c_jc_k}}{c_j+c_k}\right]^m\right)}
+ \right]. \tag{3}
+\]
+Take the better of this and its transpose **for each entry**, then take the minimum after dividing by \(v_{ij}\). Thus a poor row bound on one entry need not discard a good column bound on that entry.
+
+**Proved — proof of (2) and (3).** The singular-value inequalities \(q(t)\ge bt\) and \(q(t)\le M\) on \([0,1]\) give
+\[
+ \sum_k W_{ik}=(Q_e Z^\top)_{ii}\ge
+ \frac{b\sum_k Z_{ik}^2}{\|Z\|_F+e},\qquad |Q_e(Z)_{ij}|\le M.
+\]
+Under tilt by \(Z_{ik}^2/v_{ik}\), the mean of \(\|Z\|_F^2\) is \(S+2v_{ik}\). Jensen and Cauchy–Schwarz give the first term of (3) after averaging. To recover an individual entry, swap columns \(j,k\). The original and swapped densities \(p,p'\) have Hellinger affinity
+\[
+ H=\int\sqrt{pp'}=\left(\frac{2\sqrt{c_jc_k}}{c_j+c_k}\right)^m .
+\]
+This is a product of elementary one-dimensional Gaussian integrals. Equivariance identifies the swapped expectation of \(W_{ij}\) with the original expectation of \(W_{ik}\). Applying Cauchy–Schwarz to \((\sqrt p-\sqrt{p'})(\sqrt p+\sqrt{p'})W_{ij}\) bounds the difference by \(2M\sqrt{(1-H)(v_{ij}+v_{ik})}\), proving (3). For \(1\le r\le K_C\),
+\[
+ 1-\left(\frac{2\sqrt r}{1+r}\right)^m
+ \le m\frac{(\sqrt r-1)^2}{1+r}\le m(K_C-1)^2/8.
+\]
+Use \(v_{ik}\le a_i c_{\max}\), \(\bar c/c_{\max}\ge1/K_C\), \(v_{ik}/S\le\omega\), and \(S/(a_i c_{\max})\le mnK_A\). When the resulting numerator bound is positive one may divide by \(a_i c_{\max}\) to obtain (2). The factor \(m\) in the affinity is the number of rows affected by a column swap. This is one reason to check both orientations.
+
+## 2. A trace-moment certificate and the necessary large-size order
+
+**Proved — second closed-form test.** Set
+\[
+ \alpha=\max_i x_i,\quad \gamma=\max_j y_j,\quad
+ p_A=\sum_i x_i^2,\quad p_C=\sum_j y_j^2,\quad w=\alpha\gamma .
+\]
+Write \(a=3.4445\) and use the rational constant
+\[
+ K_0=\frac{3(4.775)}a\sum_{r=0}^4a^{2r}<89995 .
+\]
+For \(6w<1\) let \(I_{2s}=\prod_{\ell=1}^s(1-2\ell w)^{-1}\). Define
+\[
+ D_*=
+ \frac{K_0}{2}
+  \left(\alpha\sqrt{1+2p_C}+\gamma\sqrt{1+2p_A}\right)\sqrt{I_6}
+       +\sqrt{wI_4}.
+\]
+Then
+\[
+ \boxed{\quad D_*<1\quad\Longrightarrow\quad
+ J\succeq \frac{g(1-D_*)}{\sqrt S+e}\,I .\quad} \tag{4}
+\]
+A condition-number-only version uses
+\[
+ \alpha\le\frac{K_A}{m-1+K_A},\qquad
+ \gamma\le\frac{K_C}{n-1+K_C},\qquad p_A\le\alpha,\quad p_C\le\gamma.
+\]
+All substitutions increase the error bound. Unlike (2), this test improves with increasing dimension at fixed caps.
+
+**Proved — derivative estimate behind (4).** Scale \(Y=Z/\sqrt S\), \(r=\|Y\|_F\), \(X=Y/(r+h)\). Let \(P\) denote the quintic iteration before the Frobenius normalisation is included, so \(Q_h(Y)=P(X)\). P92 gives \(|q'(t)-g|\le gK_0t^2\) and \(|q'(t)|\le g\) on the required interval. By oddness these hold on the signed interval as well. Integrating the derivative along a segment gives
+\[
+ |q[s,t]-g|\le \tfrac12gK_0(s^2+t^2)
+\]
+for the first divided difference, including coincident arguments. Apply the polynomial to the symmetric dilation \(\left(\begin{smallmatrix}0&X\\X^\top&0\end{smallmatrix}\right)\). In its eigenbasis the derivative multiplies each entry by \(q[s,t]\), directly by differentiating matrix powers. For \(H=E_{ij}\) this yields the *local* bound
+\[
+ |\langle H,(DP(X)-gI)H\rangle|
+ \le \tfrac12 gK_0\big(\|X_{i:}\|^2+\|X_{:j}\|^2\big). \tag{5}
+\]
+Indeed, the square of the dilation of \(H\) has just two nonzero diagonal entries, at row \(i\) and column \(j\). Also \(\|DP(X)[X]\|_{\rm op}\le g\|X\|_{\rm op}\) by its singular values \(tq'(t)\). Differentiating the denominator now shows that the error from the leading \(g/(r+h)\) in the \(ij\) diagonal derivative is bounded by
+\[
+ \frac{gK_0}{2}\frac{\|Y_{i:}\|^2+\|Y_{:j}\|^2}{(r+h)^3}
+       +g\frac{|Y_{ij}|}{(r+h)^2}. \tag{6}
+\]
+The radial derivative accounts for the last term. At zero damping, integration by parts follows by excising a ball at zero and taking its radius to zero. In the dimensions where (4) applies the inverse moments below also give integrable domination. [Refereed scalar derivative estimate, `results/pro_answers/p92.txt:1967`](./results/pro_answers/p92.txt)
+
+**Proved — Gaussian estimates completing the proof.** The row and column fourth moments in (6) are \(x_i^2(1+2p_C)\) and \(y_j^2(1+2p_A)\). Since \(r^2\) is a sum of independent squared normals with weights adding to one, each at most \(w\),
+\[
+ \mathbb E e^{-t r^2}=\prod_{ij}(1+2t x_i y_j)^{-1/2}
+             \le (1+2tw)^{-1/(2w)}.
+\]
+Use concavity of \(\log(1+2tu)\) between \(0\) and \(w\). Integrating against \(t^{s-1}/\Gamma(s)\) gives \(\mathbb E r^{-2s}\le I_{2s}\). Finally,
+\[
+ \frac{1+h}{(r+h)^k}
+ \le\frac{r^{-k}+h r^{-(k-1)}}{1+h}
+ \quad(k\ge1)
+\]
+by convexity of the reciprocal and \(r+h\ge r\). Cauchy–Schwarz in (6) gives \(gD_*/(1+h)\). Jensen gives \(\mathbb E(1/(r+h))\ge1/(1+h)\). This proves (4). For the two-sided asymptotic estimate use also
+\[
+ \left|\mathbb E\frac{1+h}{r+h}-1\right|
+ \le \sqrt{2p_Ap_C I_2},
+\]
+from \(\operatorname{Var}(r^2)=2p_Ap_C\). These bounds prove the operator limit on the first page, uniformly in damping. With unscaled unit entry variance the unnormalised eigenvalues can tend to zero from above.
+
+**Proved — necessary size of a counterexample.** For all \(h\), simultaneous caps \(K_A\le m/90000,\ K_C\le n/90000\) guarantee positivity. Where these hypotheses are nonvacuous they give \(\alpha,\gamma\le1/90000\). Substitution into (4), even with \(K_0\) rounded up to 89995, gives \(D_*<1\) by rational squaring. Consequently a negative law forces at least one of those two cap inequalities to fail. More generally, \(K_A=o(m)\) and \(K_C=o(n)\) preclude a persistent counterexample.
+
+**Proved — matching upper order at \(h=0\).** There is a stronger rigorous upper example for this purpose than the \(1001^2\) Monte Carlo point. P91 proves \(j_\infty<-1/64\) for spike parameter \(t=1/20000\). For \(m=p+1,n=q+1\) take the row spectrum \((t,1/p,\ldots,1/p)\) and column spectrum \((1,1/(tq),\ldots,1/(tq))\). The two arms have squared norms tending to one. The bulk has squared Frobenius norm tending to \(1/t\) and operator norm tending to zero. For the latter, its expected fourth Schatten moment tends to zero by Wick contraction, of order \(t^{-2}(1/p+1/q+1/(pq))\). Rotate the arms onto coordinate axes. The Frobenius denominator retains the bulk energy, while each fixed matrix-polynomial term at the corner converges to the same two-arm expression as on the square. Boundedness of \(Q\) and integrability of the corner score pass this to \(j_{00}\). The eventual side condition numbers are \(tp,tq\). Thus for the critical infimum \(K_*(m,n,0)\) defined using \(\max(K_A,K_C)\), at fixed positive finite aspect ratio,
+\[
+ K_*=\Theta(\min(m,n)),\qquad
+ \frac1{90000}\le\liminf_{d\to\infty}\frac{K_*(d+1,d+1,0)}d
+ \le\limsup_{d\to\infty}\frac{K_*(d+1,d+1,0)}d\le\frac1{20000}.
+\]
+Continuity gives the linear upper order also for sufficiently small fixed relative damping. The displayed upper prefactor is specific to zero damping. [Rigorous spike and corner formula, `p91.txt:300`](./results/pro_answers/p91.txt) · [Referee, P91 claims 19–31](./results/pro_answers/verify/p91_p93.md)
+
+## 3. Sharp finite meaning of a threshold
+
+**Proved — strict negativity has an infimum.** At fixed shape and relative damping, trace-normalise both factors. The spectra under finite caps form a compact set, and (1) is continuous there by Gaussian domination after whitening. The worst eigenvalue over **caps** is nonincreasing in either cap. If a negative law exists, a small interpolation of both spectra toward flat spectra preserves strict negativity and decreases the maximum condition number. Thus there is no *smallest attained* condition number for strict negativity. At a finite critical infimum the minimum is zero. The first cap admitting a zero and the infimum for strict negativity should be distinguished unless a crossing is proved. For vector shapes the critical infimum is infinite: the readout is radial, and (1) in a covariance eigenbasis directly gives \(j_i\ge b/(\sqrt{S+2v_i}+e)\).
+
+**Proved — the condition numbers of an individual law are insufficient.** In sufficiently large square dimension the preceding single-high-eigenvalue factors give a negative law. With the **same** side condition numbers, use one small eigenvalue and all other eigenvalues equal to one on each side. These latter factors have \(\alpha,\gamma\le1/d\), so (4) proves positivity. A condition-number region can be necessary and sufficient for a *worst-case guarantee* while rejecting individual positive laws.
+
+**Proved — even the sign along the square spike family is nonmonotone at zero damping.** At side condition number one it is positive. The P91 family supplies a finite negative intermediate example. At any fixed such shape, let the side condition number \(K\to\infty\), scaling the largest entry variance to one. Write the matrix as \(X E_{00}+W_K\), with \(X\) standard normal independent of \(W_K\) and \(\|W_K\|_F\to0\). The corner score tends to \(q(1)\mathbb E|X|>0\). Every transverse diagonal derivative at \(XE_{00}\) is \(q(1)/|X|\) on an arm and \(g/|X|\) in the bulk, by differentiating the spectral polynomial. By continuity on the unit sphere and degree \(-1\) homogeneity of the derivative, each is bounded below by \(c/|X|\) on \(|X|\ge L\|W_K\|_F\), with \(c>0\) and fixed \(L\). Its positive integral there diverges. On the complementary interval the absolute derivative is bounded by \(C/\sqrt{X^2+\|W_K\|_F^2}\), whose integral against the bounded density of \(X\), conditional on \(W_K\), is at most \(2C\|\phi\|_\infty\operatorname{arsinh}L\). Hence all transverse entries are eventually positive as well. This gives positive, negative and positive laws in order of increasing \(K\). Along the initial crossing, diagonalisation and continuity also give a nonzero force with **zero linear response**.
+
+**Numerical — finite bracket.** For \(1001^2,\ h=0\), (2) rigorously accepts both caps \(1.00001\); its dimensionless margin exceeds \(0.296\). The referee's \(K_A=K_C=37.6\) spike has negative corner estimate \(-0.112\pm0.019\) in the reported convention. Taking the supplied sign as given places the negative critical infimum strictly between \(1.00001\) and \(37.6\). The other reported negative windows \(1/t\in[22.4,28.2],[119,179],[500,714]\) are windows in the **spike parameter**. The eventual square side condition number is \(td\). None of these endpoints is the optimised finite threshold. [Referee's finite example and windows](./results/pro_answers/verify/p91_p93.md)
+
+**Proved — an exact finite characterisation if the sharp boundary is needed.** There is a convergent test for that infimum which uses finite sphere moments and at most **one-dimensional** quadrature. This gives an alternative to integrating a score over \(mn\) Gaussian coordinates. Here are explicit truncation and sign rules. Normalise \(S=1\), write \(d=mn\), \(N=RU\) for independent \(R\sim\chi_d\) and uniform unit vector \(U\), and set \(X_{ij}=\sqrt{v_{ij}}U_{ij}\), \(z=\|X\|_F^2\). Under the caps, \(\delta=1/(dK_AK_C)\le z\le1\). Expand the **known polynomial** \(q(t)=\sum_k b_k t^{2k+1}\). For \(p=2k+1\) form
+\[
+ f_p(z)=\frac{\mathbb E_R[R(R/(R\sqrt z+h))^p]}{\mathbb E R}.
+\]
+Then \(j_{ij}/\mathbb E R\) is the sum over \(k\) of
+\[
+ b_k\,\mathbb E_U\!\left[
+   \frac{U_{ij}}{\sqrt{v_{ij}}}\big((XX^\top)^kX\big)_{ij}\,f_p(z)
+ \right]. \tag{7}
+\]
+Replace each \(f_p\) by its degree-\(L\) Bernstein polynomial on \([\delta,1]\). The resulting sum \(P_{ij,L}\) has uniform error at most
+\[
+ E_L=\frac{1-\delta}{4\sqrt{L\delta}}
+          \sum_k |b_k|(2k+1)\delta^{-(2k+1)/2-1}.
+\]
+Indeed \(|f'_p|\le(p/2)\delta^{-p/2-1}\), the Bernstein binomial displacement has mean absolute value at most \(1/(2\sqrt L)\) on the unit interval, and the angular matrix prefactor is at most \(1/\sqrt\delta\). The case \(\delta=1\) is the scalar flat case. Sphere monomials with an odd exponent vanish; the even moments are \(\prod_l(2s_l-1)!!/[d(d+2)\cdots(d+2\sum s_l-2)]\). Parity cancels the exterior \(1/\sqrt{v_{ij}}\), so the angular results are polynomials in the entry variances. At \(h=0\), \(f_p(z)=z^{-p/2}\) and the node values are algebraic for rational caps. At positive declared \(h\) only the scalar radial node values need quadrature and enclosing error bounds.
+
+**Proved — how to use (7).** A compact cap box is strictly positive **iff** some \(L\) gives \(P_{ij,L}>E_L\) for every entry and all spectra in the box. It contains a strictly negative law **iff** some \(L\), admissible spectra and entry give \(P_{ij,L}<-E_L\). Uniform convergence and compactness prove both equivalences. At zero damping these are finite real-algebraic tests at each \(L\), including the quantification over spectra. The infimum of the rational common caps passing the second test is an exact specification of \(K_*\), without an unknown susceptibility in the test. This is expensive at degree \(5^5\); (2)–(4) are the checks I would ship. I have not determined a simple closed-form finite optimiser, a numerical value for the \(1001^2\) infimum, or an exact limiting prefactor.
+
+## 4. Damping, filtering and the scheduler
+
+**Proved — damping edge.** Include a third branch of the region using P92's bound
+\[
+ c_{\rm damp}=\frac g{\sqrt S}
+     \left(\frac h{(1+h)^2}-\frac{K_0}{h^3}\right),\qquad h>0.
+\]
+Take it when positive; \(h\ge301\) suffices. This branch applies to the derivative of the mean even for general centred laws of finite nonzero second moment. The Gaussian and temporal hypotheses are still needed for the P210 covariance reading. The reported negative damping windows \((0,0.011),(0.21,0.71),(2.36,10.7),(48.3,66.7)\) concern the P92 rank-two limit. They preclude extrapolating positivity monotonically in relative damping and do not establish those windows for every separable law. [P92, equations 9.4–9.8](./results/pro_answers/p92.txt) · [Referee's damping classification](./results/pro_answers/verify/p91_p93.md)
+
+**Proved — location of the check.** For temporally iid innovations with the same two factors and scalar taps \(w_k\), put \(C_f=\sum w_k,\ V=\sum w_k^2\). The filtered marginal covariance is exactly \(s^2 V(A\otimes C)\). Its lag-\(\ell\) covariance is \(s^2\sum_k w_kw_{k+\ell}(A\otimes C)\). Thus both side condition numbers survive filtering, and the quantities read at the nonlinearity are
+\[
+ u=\frac{C_f A_{\rm force}}{s\sqrt V},\qquad
+ e=\frac{\epsilon}{s\sqrt V},\qquad
+ h=\frac{\epsilon}{s\sqrt{VS}} .
+\]
+A matrix-valued filter, changing factors across lags, or temporal dependence without this lag law requires its own calculation. At Nesterov \(0.95\), the supplied values are \(C_f=20,\ V=12.1564,\ C_f/\sqrt V=5.7362\). [Executed filter, `calculus.py:2039`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tensor_engine/calculus.py#L2039-L2057) · [Muon uses that filter, `calculus.py:2257`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tensor_engine/calculus.py#L2257-L2262)
+
+**Proved — schedule conclusion and its finite-force scope.** For a fixed member and standardised law, co-scaled damping, fixed stable nonnegative taps and \(u\to0\), (1) with any positive margin gives \([m]=[A_{\rm force}]-[s]\) and descent in every force direction. P210 rows 3–4 independently give \([\Gamma]=0\), \(\Gamma(0)\succ0\) and \(\Gamma(0)\succeq(C_f^2/V)J\Sigma J^\top\) for the standardised \(\Sigma=A\otimes C\). For families varying the law or member shape, the corresponding normalised bounds and scheduler assumptions must hold across the family. A filtered RMS ratio below one selects the weak box; by itself it does not bound the error of the linear approximation at every force in that box. For an explicit finite-force check, if \(\|F\|_F=1\), Gaussian shifting and the third Hermite polynomial give
+\[
+ |\langle F,\mathbb E Q_e(Z+uF)-uJF\rangle|
+ \le \frac{M\sqrt{\min(m,n)}}{\sqrt6}
+       |u|^3\|\Sigma^{-1/2}\operatorname{vec}F\|^3 .
+\]
+Here \(\mathbb E H_3^2=6\), oddness kills the constant and quadratic terms, and the bound on the third derivative holds at every shift. Comparing this remainder to \(c|u|\) is one sufficient finite-force test. Even scalar sign under a Gaussian shift has a nonzero cubic term, so exact half powers at arbitrary finite signal would be false. [P210 referee, rows 1–5 and 15](./results/pro_answers/verify/P210.md)
+
+**Proved — proposed engine contract.**
+
+1. Extend `TrainingScale.innovations` with an optional **per executed member** Gaussian Kronecker declaration. Supply SPD side spectra, or certified upper caps, plus a scale convention such as \(\operatorname{tr}A=m,\operatorname{tr}C=n\) with \(s\) the per-entry RMS. Declare the normalised factors fixed over the batch/duration family, or give bounds valid over the box. Eigenvectors are unnecessary for the all-force raw certificate. The subtype implies Gaussianity for existing law checks. Read `member_shape` or the same group/output flattening used by `EngineOptimizer`. A stack of experts or simulation seeds is not a larger orthogonalised matrix. [`sde.py:260`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tensor_engine/sde.py#L260-L308) · [`torch_optim.py:215`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tensor_engine/torch_optim.py#L215-L224)
+2. At the fixed-memory branch beside `sde.py:1176`, recognise the executed NS5 polynomial and its filter, including a known positive deterministic shape multiplier. Read member shape, caps or spectra, scale, damping and filtered dominance. Test (2) in both orientations, optionally (3), then (4) and the damping branch. Use rational constants and sign-preserving squaring or certified dyadic radical bounds. For an interval of damping values, certify the whole interval; (4) already covers all damping. Return a positive lower enclosure and its units. Keep the existing joint check \(2[m]-[\Gamma]=[B/D]\), offset and moving-parameter checks. A deterministic multiplier scales \(c\) linearly and \(\Gamma\) quadratically. [`sde.py:1166`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tensor_engine/sde.py#L1166-L1209) · [`update_norms.py:179`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tensor_engine/update_norms.py#L179-L183)
+3. The new `Stated` should say, for example, **“At this member, the centred gradient innovations are temporally iid matrix-normal with the declared SPD factors, scale and batch/duration dependence.”** Record the member, filter, damping convention, passed inequality and margin as derived evidence. This discharges the raw NS5 sign premise currently covered by `CENTRED_RESPONSE_SUSCEPTIBILITY`. It uses the Gaussian/full-support part of `NONDEGENERATE_INNOVATIONS`; its Lipschitz-mean clause and `FIXED_MEMORY_RESPONSE` retain their own scope. `NORM_GRADIENT_SUSCEPTIBILITY` and the quintic's monotonicity are unnecessary. P210's Mehler result backs the covariance half independently of the sign. [`sde.py:137`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tensor_engine/sde.py#L137-L171) · [`sde.py:225`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tensor_engine/sde.py#L225-L247) · [`sde.py:806`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tensor_engine/sde.py#L806-L844)
+4. On an inconclusive law, report **“Fixed-memory NS5, member \(m\times n\): Gaussian integrated covariance is positive; the declared law gives no certified positive weak-force susceptibility margin.”** Distinguish missing law or scale, invalid factor dimensions, a non-weak or crossing box, and a different executed readout. A failed sufficient inequality gives no negative-sign verdict. At the referee's low damping the \(1001^2\) spike must refuse. P210's \(2\times2\) \(H\)-law must also refuse: both partial traces of its covariance are scalar, which for SPD Kronecker covariance would force both factors scalar, whereas its covariance has two different eigenvalues. Its reported \(H_3\) susceptibility is \(-0.1029\pm0.0010\) at zero damping. At \(h\ge301\) the universal sign branch legitimately gives a different result. [P210 negative control](./results/pro_answers/verify/P210.md) · [Separable negative control](./results/pro_answers/verify/p91_p93.md)
+
+## 5. Golden reach and release shapes
+
+**Proved — cell accounting.** Counts below are existing refused cells in the named sections. “Eligible” means the corresponding row on a new weak grid with a passing declaration and the other schedule premises. The present ratio-\(0.5\) grid declares general Gaussian noise and has filtered ratio about \(2.87\) at its unit-axis point.
+
+| Section and operating point | lr | eps | wd | What the raw result covers |
+|---|---:|---:|---:|---|
+| Muon section, nominal weak | 516 | 516 | 516 | All 1,548 counterparts eligible |
+| HyperP Muon, nominal weak, zero-init off sphere | 4 | 4 | 4 | All 12 counterparts eligible |
+| HyperP Muon, nominal weak, on sphere | 386 | 386 | 0 | Normalised readout and tangent conditions needed |
+| Muon and HyperP Muon, strong | 906 | 906 | 520 | All 2,332 require a signal-dominated analysis |
+| HyperP sphere Adam, nominal weak | 58 | 58 | 0 | Normalised first/second-moment history and tangent response needed |
+| HyperP sphere Adam, strong | 58 | 58 | 0 | Also signal-dominated |
+
+**Proved — why the 12 count.** The commonly quoted 784 is the HyperP **section** total \(390+390+4\) per regime. Its four `mid.down` rows have zero initialisation, lose the sphere in assignment and carry decay. This makes the raw-eligible column totals \(520,520,520\). A successful weak theorem does not release the strong \(\epsilon\) cells through the current joint-rule consumer. [Assignment, `calculus.py:3438`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tensor_engine/calculus.py#L3438-L3443) · [Off-sphere golden row, `readout_stack.txt:562`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tests/golden/derivation/readout_stack.txt#L555-L565) · [P210 section audit](./results/pro_answers/P210-astra.txt)
+
+**Proved — sphere extension and its limit.** For a Frobenius-normalised matrix step the actual ambient readout, up to the radius, is \(T=Q_e/\|Q_e\|_F\). The proof of (3) also applies to \(T\) with \(M'=1\) and \(b'=b/(M\sqrt{\min(m,n)})\), since its row pairing is the raw row pairing divided by \(\|Q_e\|_F\le M\sqrt{\min(m,n)}\). This is a separate sufficient ambient certificate. At isotropy its susceptibility is scalar and positive. For tangent forces \(F=P_WF\), ambient coercivity implies \(\langle F,P_WJ_TF\rangle\ge c\|F\|^2\), and positive ambient covariance restricts positively to the tangent space. For unrestricted forces a bound in terms of \(\|P_WF\|^2\) for **all** \(F\) additionally requires \(P_WJ_T(I-P_W)=0\): vary the radial component with either sign to prove necessity. A radial force alone gives zero tangent progress. A moving sphere also reads the retraction and the force's tangent size. This explains precisely what more would release the 772 cells. Sphere-Adam's \(T\) is a function of a different history. [`torch_optim.py:270`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tensor_engine/torch_optim.py#L270-L296) · [HyperP assignments, `geometry.py:32`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tensor_engine/geometry.py#L32-L37)
+
+**Proved — predicted `mlp2_relu` rows.** Choose, for example, base ratio \(1/10\) at the unit-axis point, with \(A_{\rm force}\propto D^{-1/2}\), \(s\propto B^{-1/2}\), unit displacement and fixed memory. Check the maximum filtered ratio over the actual box; at the unit point it is \(0.57362\). The unit-point cutoff is \(1/5.7362\), so \(0.17\) is a conservative choice there. Write \(H=(B/D)^{1/2}\), \(E=B^{-1/2}\). The predicted columns agree with the referenced centred rows; the three biases use their existing entrywise rule. Both clock columns are one.
+
+| Parameter | lr | eps | wd |
+|---|---|---|---|
+| `W_in` | \(H n^{1/2}\) | \(E n^{-1/2}\) | \(H n^{-1/2}\) |
+| `b_in` | \(H\) | \(E n^{-1}\) | \(H\) |
+| `W_h1` | \(H\) | \(E\) | \(H\) |
+| `b_h1` | \(H\) | \(E n^{-1}\) | \(H\) |
+| `W_out` | \(H n^{-1/2}\) | \(E n^{1/2}\) | \(H n^{1/2}\) |
+| `b_out` | \(H\) | \(E\) | \(H\) |
+
+**Proved — source of the powers.** The scheduler gets \(m=[A_{\rm force}]-[s]=[H]\), \(\Gamma\) of constant order, lr of grade \([B/D]-[H]=[H]\), and damping tracking the filtered noise. The existing decay and width rules then give the table. [`mlp2_relu.txt:307–315`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tests/golden/derivation/mlp2_relu.txt#L307-L315)
+
+**Proved — explicit two-sided declarations for V4.1 and Moonlight.** No nonisotropic side condition numbers are supplied by the release descriptions. As a concrete admissible declaration, take **both caps \(1001/1000\)** and **\(0\le h\le1\)**. Using the better orientation in (2) gives the following conservative lower bounds, rounded **down**, on \(\sqrt S\,\lambda_{\min}(J)\).
+
+| Executed member | At \(h=0\) | Throughout \(0\le h\le1\) |
+|---|---:|---:|
+| \(32\times64\), \(64\times32\) | 0.3690 | 0.0296 |
+| \(16\times32\) | 0.5684 | 0.2297 |
+| \(4\times64\) | 0.6379 | 0.3002 |
+
+**Proved — interpretation.** These are sufficient input values selected to exhibit a genuinely two-sided region. They are not estimates of either model's gradient noise. Both caps one pass at every damping. A positive `UnitRMS(by="shape")` multiplier, including the release \(0.18/0.2\) conventions with their shape divisor, multiplies the raw margin by the executed factor. With only the release descriptors there is no new unconditional coefficient. [Member shapes and release factors](./results/pro_answers/P210-astra.txt) · [Executed shape multiplier, `update_norms.py:179`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/tensor_engine/update_norms.py#L179-L183)
+
+## 6. Executed-path validation and Lean obligations
+
+**Proved — proposed conformance test and its prediction.** On #249's \(8\times8\) quadratic, use alternating row eigenvalues \(1,4\) and alternating column eigenvalues \(1,1001/1000\), rescaling each side to trace eight. These caps pass (2) for \(h\le1\). Inject `A_half @ N @ C_half / sqrt(batch)` independently per seed and time in `Quadratic.noise`, including the warmup path. Retain the harness's curvature scaling, independent batch and token paths, fixed momentum, and rendered `EngineOptimizer` groups. Supply the law through the new declaration with `stationary_response=None`. Check that the schedule actually selected the new certificate, then read both predicted slopes from `schedule.lr` using the harness's path exponents. They are \(+1/2\) at fixed tokens and \(-1/2\) at fixed batch. Check rendered lr, eps, steps and the filtered box before comparing trajectories. Calibrate against independent base-vs-base runs of **this** law, retain constant-lr, \(B/D\), and exponent-\(\pm0.1\) controls, and use the two negative laws as scheduler-refusal controls. The finite-force or finite-horizon calibration must use the injected law if it relies on directional response. [#249 harness](https://github.com/SwayStar123/Tensor-Engine/blob/03dbec02940c6d0405db6d6bf34455b6021ff2e5/tests/test_muon_batch_duration.py) · [Noise injection and executed loop, `quadratic.py:127`](https://github.com/SwayStar123/Tensor-Engine/blob/03dbec02940c6d0405db6d6bf34455b6021ff2e5/experiments/fuzz/quadratic.py#L127-L146)
+
+**Numerical — execution status.** The archived isotropic \(0.95\) harness measured derived-rule **loss** slopes \(-0.011,-0.012,-0.012\); those are a different observable from the two lr slopes. No anisotropic execution result is claimed here. I followed the read-only/no-runs instruction, edited no files and ran no tests, builds, Lean, repository derivations or training. The new anisotropic protocol above is specified, unexecuted. The branch's `validate.mean_susceptibility` remains a validation observable and supplies no coefficient. [Archived execution](./results/pro_answers/verify/P210.md) · [#249 `validate.py:2671`](https://github.com/SwayStar123/Tensor-Engine/blob/03dbec02940c6d0405db6d6bf34455b6021ff2e5/tensor_engine/validate.py#L2671)
+
+**Proved on paper — Lean statement and dependency order.**
+
+1. State `post_filter_muon_susceptibility_kronecker` for `Ops.orthogonalise 5 eps`, positive dimensions, positive side entries, the pushforward of nested `Measure.pi (gaussianReal 0 1)` by \(D(N)_{ij}=\sqrt{a_ic_j}N_{ij}\), and the actual coordinate-shift responses. Conclude that every cross derivative is zero, every diagonal derivative has value (1), and the chosen certificate yields \(\sum F_{ij}(JF)_{ij}\ge c\sum F_{ij}^2\). Include the physical margin \(c\) in the conclusion. The iid specialisation should conclude \(J=jI\).
+2. Prove `orthogonalise_biorthogonal` from `OpsReal.orthogonalise_eq`, `nsStepMatrix`, Frobenius invariance, `Matrix.mul_assoc`, transpose-of-product and `Function.iterate_succ_apply'`; handle both branches of the short-side transpose. Signed permutations are the subgroup needed in the diagonal law. Prove product Gaussian sign invariance coordinatewise with `Measure.map_map`, product-measure extensionality and the even scalar Gaussian density. For permutations, transport the side spectra too. Reuse `post_filter_muon_odd_identity_holds` for centring. [`OpsReal/Updates.lean:17`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/formal/TensorEngine/OpsReal/Updates.lean#L17-L52) · [`Proofs/PostFilter.lean:121`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/formal/TensorEngine/Proofs/PostFilter.lean#L121-L145)
+3. Apply `PostFilter.hasDerivAt_entry` with **unit variance** and observable \(N\mapsto Q_e(DN)_{kl}\), then compose with the scalar shift \(\tau/\sqrt{v_{ij}}\) using `HasDerivAt.comp`. This gives the two factors \(1/\sqrt{v_{ij}}\) in (1), one from the shift and one from rewriting the score. For \(e=0\) supply a measurable bounded version off the origin; the existing positive-\(\epsilon\) continuity lemma has a stronger hypothesis than the shift lemma needs. In the iid case reuse `post_filter_muon_susceptibility_trace_identity_holds` **after** proving all diagonal entries equal; divide its trace bound by \(mn\). Its iid variance hypothesis cannot be instantiated with a varying \(v_{ij}\). [`CoordShift.lean:94`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/formal/TensorEngine/Proofs/PostFilter/CoordShift.lean#L94-L109) · [`PostFilter.lean:304`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/formal/TensorEngine/Proofs/PostFilter.lean#L304-L323)
+4. For (3), derive the row Löwner inequality from `newton_schulz_spectral_identity_holds` and `newton_schulz_band_identity_holds`; `Capture.orthogonalise_descent` already proves the summed pairing. Add the scalar Gaussian affinity integral, its finite-product lemma, the weighted Gaussian fourth moment and the integral Cauchy–Schwarz estimate above. For (4), the additional lemmas are the polynomial divided-difference derivative on a symmetric matrix, its dilation specialisation (5), the weighted chi-square Laplace bound and its three inverse moments. These have independent scalar or finite-matrix statements. [`Proofs/Updates.lean:289`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/formal/TensorEngine/Proofs/Updates.lean#L289-L310) · [`Proofs/Capture.lean:188`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/formal/TensorEngine/Proofs/Capture.lean#L188)
+5. For scheduler glue, use the Gaussian shift derivative and positive pairing to put the directional mean between positive constant multiples of \(u\) eventually. Apply `theta_iff` on the stated power-law sequence, then `sde_fixed_mean_response_scaling_holds`, `sde_fixed_integrated_covariance_scaling_holds` and `sde_fixed_matching_scaling_holds`. The Mehler hypothesis is discharged on paper by the given P210 result; this does not claim a new Lean formalisation of Gaussian chaos. Update the claim source for the paper-only note at `Generated/PostFilter.lean:93–95` when the new theorem is proved. The existing positive-trace theorem remains useful as the iid sublemma. [`Rates.lean:22`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/formal/TensorEngine/Proofs/AdamSdeLimit/Rates.lean#L22) · [`Schedules.lean:77`](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/formal/TensorEngine/Proofs/Schedules.lean#L77-L127) · [Generated note to replace](https://github.com/SwayStar123/Tensor-Engine/blob/9ca8e43e5/formal/TensorEngine/Generated/PostFilter.lean#L93-L95)

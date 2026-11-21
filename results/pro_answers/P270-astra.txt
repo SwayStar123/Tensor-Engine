@@ -1,0 +1,299 @@
+GPT-6.2 Astra — `gpt-6.2-astra`
+
+**Proved.** For the executed Sinkhorn map, there is a lower radius independent of \(K\), including at \(\eta=0\). For four streams, the closed-form bound below gives the following rounded-down guarantees, simultaneously for every \(K\ge1\) and \(0\le\eta\le10^{-3}\).
+
+| Within-row range at most | Guaranteed \(\sigma_{\min}(\Pi J_Z|_{\mathcal D})/\lambda\) |
+|---:|---:|
+| \(0.164\) | \(0.85\) |
+| \(0.25\) | \(0.7572\) |
+| \(0.460\) | \(0.50\) |
+| \(0.75\) | \(0.1017\) |
+
+**Proved.** A second bound uses the actual iteration count. At \(m=4,\ K=20,\ \omega\le1.16\), it gives **\(0.1991\lambda\)** throughout the stated damping interval and **\(0.2076\lambda\)** at the shipped \(\eta=10^{-6}\). Thus the *value* of the reported base-width maximum is inside a proved certificate. Its status as a maximum over the declared input law still requires a range premise or a law-based RMS reading.
+
+**Proved.** There is a finite-range obstruction. At \(m=4,\ K=1,\ \eta=0\), a positive, already doubly stochastic mixing has an exactly singular compressed Jacobian at
+\[
+\omega=2\operatorname{arcosh}3=3.52549\ldots .
+\]
+There is an explicit positive-\(\eta\) witness as well, including at \(10^{-6}\). Moreover, **every finite \(K\)** has a finite-range singular witness at \(\eta=0\). Consequently no positive function of an arbitrary bounded logit range, even one with arbitrarily fast decay, can serve as a lower bound for every \(K\). For each fixed bounded envelope satisfying the engine premise, sufficiently many iterations do give a uniform positive lower bound. The order of these quantifiers matters.
+
+## 1. The finite-range obstruction
+
+**Proved.** Index rows and columns modulo four. Let \(Z\) be circulant with first row \((x,0,-x,0)\), let \(S=\operatorname{softmax}_{\rm row}Z\), and put \(v_i=(-1)^i\). Write \(t=\cosh x\). The first row of \(S\) is \((e^x,1,e^{-x},1)/(2+2t)\). Both \(S\) and its entrywise reciprocal preserve the parity line, with eigenvalues
+\[
+p=\frac{t-1}{t+1},\qquad q=4(t^2-1),
+\]
+respectively. The reciprocal row sum is \(L=(2+2t)^2\).
+
+**Proved.** For \(K=1\), set \(d=1+5\eta\) and prescribe the row-softmax tangent
+\[
+T_{ij}=\frac{(S_{ij}+\eta+\eta/4)v_j-(p/4)v_i}{d}.
+\]
+Its row sums vanish and its column sums are \(v_j\). Let \(H\) be \(T/S\) with its arithmetic row means subtracted. The softmax derivative in direction \(H\) is exactly \(T\). The column sums of \(T/S\) vanish precisely when
+\[
+pq=16+5\eta L.
+\]
+At that equality \(H\in\mathcal D\), since row centering preserves the zero column sums here. Also \(H\ne0\), since \(T\) has nonzero column sums. Differentiating the shipped column division gives
+\[
+(J_ZH)_{ij}=\frac{\eta v_j-pv_i}{4d^2}.
+\]
+Double centering kills this matrix. Substitution in the scalar equality gives the promised explicit witness
+\[
+\boxed{\displaystyle x=\operatorname{arcosh}\frac{3+5\eta}{1-5\eta}.}
+\]
+This applies throughout the requested damping interval. At \(\eta=10^{-6}\) its range is below \(4\). At \(\eta=10^{-8}\) it also satisfies \(4e^{8\|Z\|_\infty}\eta\le1\). Thus even the positive-damping version of `BOUNDED_LOGITS` admits a singularity.
+
+**Proved.** For arbitrary finite \(K\), take \(\eta=0\) and the same family. Choose the unique \(p\in(0,1)\) satisfying
+\[
+2p^{2K}+p=1,\qquad x=\operatorname{arcosh}\frac{1+p}{1-p}.
+\]
+To verify the witness, put \(A=\sum_{h=0}^{K-1}p^{2h}\), \(B=\sum_{h=0}^{K-2}p^{2h+1}\), with the empty sum zero. Prescribe
+\[
+T_{ij}=-p^{2K-1}v_i/4+S_{ij}(A v_j-B v_i).
+\]
+The row sums are zero and the column sums are \(v\), since \(pA-B=p^{2K-1}\) and \(A-pB=1\). At this balanced input every normalization has divisor one. The successive marginal tangents removed by the column, row, column, … steps have amplitudes \(1,-p,p^2,\ldots,p^{2K-2}\). Thus the final tangent is \(-p^{2K-1}v_i/4\). The same construction \(H=\operatorname{rowcenter}(T/S)\) belongs to \(\mathcal D\) when \(p^{2K-1}q/16=A\). Using \(q=16p/(1-p)^2\) gives exactly the displayed root equation.
+
+**Proved.** Degeneracy does not require a permutation limit. At the first undamped witness the probabilities in each row are \((3+\sqrt8)/8,\ 1/8,\ (3-\sqrt8)/8,\ 1/8\), and the second singular value of the mixing is \(1/\sqrt2\). One can also duplicate each stream \(b\) times, divide each probability by \(b\), and lift the tangent blockwise. At zero damping all normalizations and the null direction lift, while every mixing entry is at most \(1/b\). The cancellation is caused by the final **additive** projection of a nonzero tangent.
+
+## 2. A \(K\)-uniform lower theorem
+
+**Proved.** Work over the reals. Let \(m\ge2\), \(N=2K-1\), \(P=I-\mathbf1\mathbf1^\top/m\), \(\Pi H=PHP\), and \(\mathcal D=\operatorname{im}\Pi\), with Frobenius inner product. Let \(e\le10^{-3}\) be any declared upper bound on \(\eta\), including \(e=\eta\). All constants below depend only on \(m,\omega,e\), except where a finite prefix is explicitly indicated. The \(m=1\) statement is vacuous. Use P168’s given \(\lambda=u_N/(mu_0)\).
+
+**Proved.** There are two useful facts about the proof. First, normalization preserves the doubly-centred part of the **logarithmic tangent** exactly. Second, its weighted squared norm can grow only through the reciprocals of the minimum divisors. The *logarithms* of those losses are summable. This avoids taking a product of \(2K\) worst-case Jacobian norms.
+
+### Divisors and tangent energy
+
+**Proved.** Divide the physical matrix after half-step \(t\) by \(u_t\), and denote the result by \(X_t\). Thus \(X_0=(S+\eta)/u_0\). Each normalized step divides a row or column by
+\[
+d=a s+b,\qquad a=\frac{u_t}{u_t+\eta},\quad b=1-a,\quad 0\le b\le e,
+\]
+where \(s\) is its sum in \(X_t\). The post-step sum is \(f(s)=s/d\). The initial row sums equal one. For the following formulas set
+\[
+R=e^\omega,\quad \tau=\frac{R-1}{R+1},\quad
+\beta=\frac{eR^2}{1-e},\quad
+\ell=\frac{\tau+\sqrt{\tau^2+4\beta}}2,\quad
+h=\frac{\omega}{1-\beta},\quad r_\pm=\exp(\pm\beta h).
+\]
+Here and below \(e^\omega\) denotes the exponential. Use these formulas when \(\beta\le1/2\) and \(\ell<1\).
+
+**Proved.** Let \(s_t\) be the marginal just before normalization number \(t\), starting at \(t=1\), and include the virtual next marginal \(s_{N+1}\). Put \(v_t=\operatorname{osc}\log s_t\). Then
+\[
+v_t\le\omega\ell^{t-1},\qquad |\log s_t|\le h.
+\tag{1}
+\]
+Every just-normalized marginal lies in \([r_-,r_+]\). To see this, the next marginal is the previous post-step marginal on that axis times a conditional average of \(1/d_t\). The oscillation of the log of that average is at most \(\tau v_t\). Indeed, interpolate the tilt \(d_t^{-z}\), \(0\le z\le1\). The derivative is a conditional mean of \(-\log d_t\), and the tilted conditionals have the same cross-ratio bound as before. Apply the given diameter estimate, `crossRatio_tv`, and `dobrushin_osc`. The logarithmic derivative of \(f\) with respect to \(s\) in log coordinates is \(b/d\le\beta\) on \(|\log s|\le2\omega\). Consequently
+\[
+v_{t+1}\le\tau v_t+\beta v_{t-1},\qquad v_0=0,\quad v_1\le\omega .
+\]
+The total mass read along either axis is the same, so \(\|\log s_t\|_\infty\le v_t+\beta\|\log s_{t-1}\|_\infty\). These two inductions close together because \(h\le2\omega\). This uses contraction of **marginal oscillations**. Individual within-row entry ranges need not decrease after a column division.
+
+**Proved.** A sharper estimate pays for the tangent energy. Write \(L(z)=\log((1+(m-1)\exp z)/m)\) and \(n_t=(-\min\log s_t)_+\). A vector of log-range \(v\) has minimum at least its arithmetic mean times \(\exp[-L(v)]\). Therefore \(n_t\le L(v_t)+\beta n_{t-1}\). Convexity and \(L(0)=0\) give
+\[
+\sum_{t=1}^{j} n_t
+ \le \frac{L(\omega)(1-\ell^j)}{(1-\ell)(1-\beta)}.
+\tag{2}
+\]
+
+**Proved.** Fix \(H\in\mathcal D\) of Frobenius norm one, use a dot for \(u_0D_H\), and write \(W_t=\dot{\log X_t}\), \(E_t=\sum_{ij}X_{t,ij}W_{t,ij}^2\). Each step subtracts \((as/d)\) times the conditional mean from \(W_t\), a row-only or column-only matrix. In particular
+\[
+\Pi W_t=\Pi W_0=:U.
+\tag{3}
+\]
+Within a conditional distribution this subtraction preserves the variance and multiplies the squared mean by \((b/d)^2\le1\). Changing the weights from \(X_t\) to \(X_{t+1}\) then costs at most \(\exp n_{t+1}\).
+
+**Proved.** Define
+\[
+s_-=\frac{m}{1+(m-1)R},\quad s_+=\frac{mR}{R+m-1},\quad
+\gamma_\pm=\frac{(1+me)s_\pm}{s_\pm+me},
+\qquad
+F_j=\sqrt{s_+\gamma_+}\,
+ \exp\!\left(\frac{L(\omega)(1-\ell^j)}
+ {2(1-\ell)(1-\beta)}\right).
+\]
+Write \(F=F_\infty\), replacing \(1-\ell^j\) by one. At the input,
+\[
+W_{0,ij}=\gamma_{ij}(H_{ij}-\mu_i),\quad
+\gamma_{ij}=\frac{u_0S_{ij}}{S_{ij}+\eta}\in[\gamma_-,\gamma_+],
+\quad \mu_i=\sum_j S_{ij}H_{ij}.
+\]
+Since \(X_0\gamma=S\), the initial energy is at most \(s_+\gamma_+/m\). From (2), \(\sqrt{mE_j}\le F_j\le F\). Also
+\[
+\|U\|_F\ge I_0:=1-\delta\cosh(\omega/2),\qquad
+\delta=\max(1-\gamma_-,\gamma_+-1).
+\tag{4}
+\]
+Indeed \(\Pi(H-\mu)=H\). On each arithmetic-mean-zero row the norm of subtraction of the \(S_i\)-mean is at most \(\cosh(\omega/2)\). This follows by Cauchy–Schwarz from the coefficient of variation bound \(\operatorname{sd}(x)/\operatorname{mean}(x)\le\sinh(v/2)\) for positive weights of log-range \(v\). That bound follows by averaging \((x-\min x)(x-\max x)\le0\).
+
+**Proved.** There is also a strictly positive input constant for *every* finite range. Set
+\[
+I=\max\left(I_0,\frac{\gamma_-}{m(2+4\gamma_+/\gamma_-)}\right).
+\tag{5}
+\]
+For the second term, write \(W_{0,ij}=U_{ij}+y_j-\mathbb E_{X_{0,i}}(U_i+y)\), using the zero \(X_{0,i}\)-mean of \(W_{0,i}\). Recover \(H\) by arithmetic row centering of \(W_0/\gamma\). Compare the columns attaining \(\max y,\min y\). In each row the contribution of \(y-\mathbb E_{X_{0,i}}y\) to this difference before row centering is at least \(\operatorname{osc}y/\gamma_+\). The contribution from \(U\) has absolute value at most \(4\|U\|_\infty/\gamma_-\). The column sums of \(H\) agree, so \(\operatorname{osc}y\le4(\gamma_+/\gamma_-)\|U\|_\infty\). Substitution bounds \(\|H\|_F\) by \(m(2+4\gamma_+/\gamma_-)\|U\|_F/\gamma_-\), as claimed.
+
+### Recovering the centred output
+
+**Proved.** Put \(Y=X_N\), \(G=\dot Y\), \(V=\Pi G\), and uniquely write
+\[
+G_{ij}=V_{ij}+v_i+w_j,\qquad \sum_i v_i=0.
+\]
+Use \(\operatorname{row}(v)\) and \(\operatorname{col}(w)\) for the repeated matrices. The following constants bound multiplication by the reciprocal of \(Y\). All maxima are finite closed forms.
+\[
+\begin{aligned}
+p_*&=\frac1{1+(m-1)R^2},&
+L_c&=\frac{r_+}{r_-}\frac{R^2}{1+(R^2-1)p_*},\\
+M&=\frac{1+(m-1)L_c}{mr_-},&
+M_*&=\frac{\max\{2+(m-2)L_c,\ (1+(m-1)L_c)(m-1+1/L_c)/m\}}{mr_-},\\
+B_R&=\max_{1\le k<m}
+ \frac{(R^2-1)\sqrt{k(m-k)}/m}
+ {1+(R^2-1)k/(k+(m-k)R^2)},\\
+D_r&=\frac{(m-1)(r_+/r_-)B_R+e(1-R^{-2})/(2r_-p_*)}{m},&
+D_c&=\tfrac12 M(1-1/L_c).
+\end{aligned}
+\]
+Then the inverse readout inequality is
+\[
+I\le m M_*\|V\|_F
+       +mD_r\|\operatorname{row}(v)\|_F
+       +mD_c\|\operatorname{col}(w)\|_F .
+\tag{6}
+\]
+
+**Proved.** Here are details for verifying these constants.
+
+- Write the pre-final matrix \(X_{ij}=r_i p_{ij}\) with row probabilities \(p_i\). One has \(r_i\in[r_-,r_+]\), including \(r_i=1\) for \(K=1\). The column scale factors relative to \(X_0\) have ratio at most \(R\). At a column update their new reciprocals are \(a\sum_i l_i X_{0,ij}+b\) times the old reciprocal in the following precise sense: the update is \(a\sum_i l_i X_{0,ij}+b/c_j\) for old column factor \(c_j\) and row factors \(l_i\). Each summand as a vector in \(j\) has ratio at most \(R\). Hence every \(p_i\) has ratio at most \(R^2\) and minimum at least \(p_*\).
+- The vector \(p_{kj}/p_{ij}\) in \(j\) has ratio at most \(R^2\) and \(p_i\)-mean one. Its maximum is at most \(R^2/(1+(R^2-1)p_*)\), and its arithmetic standard deviation is at most \(B_R\). For the latter, decompose the vector into its minimum plus level increments \(\Delta_k\) on upper sets of size \(k\). Its minimum is at least \(\sum_k\Delta_k/(R^2-1)\), and an upper set has \(p_i\)-mass at least \(k/(k+(m-k)R^2)\). Apply the triangle inequality to the centred indicators, whose standard deviations are \(\sqrt{k(m-k)}/m\). At \(R=1\) the vector is constant.
+- Within each final column the entry ratio is at most \(L_c\), and the column sum is in \([r_-,r_+]\). Thus \(1/(mY_{ij})\le M\), with within-column standard deviation at most \(D_c\). For the row standard deviation use
+\[
+\frac1{Y_{ij}}=
+a\left(1+\sum_{k\ne i}\frac{r_k}{r_i}\frac{p_{kj}}{p_{ij}}\right)
++\frac b{r_i p_{ij}} .
+\]
+This gives \(\operatorname{sd}_j(1/(mY_{ij}))\le D_r\).
+- On mean-zero column vectors the compression of multiplication by \(1/(mY)\) has norm at most \(M_*\). To verify this, maximize \(\sum_i z_i^2/p_i\) over probability vectors with ratio at most \(L_c\), for fixed centred unit \(z\). The objective is convex. The vertices have two levels \(t,L_ct\), as seen by adjoining \(t\) and imposing \(t\le p_i\le L_ct\), \(\sum p_i=1\). With at least two small entries the bound before dividing by \(mr_-\) is \(2+(m-2)L_c\). With one small entry use \(z_i^2\le(m-1)/m\). This gives the other term in \(M_*\). The twice-compressed multiplier is positive self-adjoint, so its quadratic-form bound is its operator bound.
+- Finally use \(U=\Pi(G/Y)\) from (3). On a repeated row or column one can subtract the corresponding arithmetic mean of \(1/Y\) before applying \(\Pi\). The preceding two standard-deviation estimates and (5) give (6).
+
+**Proved.** Define three more scalars
+\[
+q_b=\frac{e\,\exp(3h/2)}{\sqrt{1-e}},\qquad
+q_r=\frac{r_+-r_-}{2\sqrt{r_-}},\qquad
+B=D_r\,\frac{q_b+\tau\sqrt{r_+}+q_r}{r_-}+D_cq_b .
+\]
+The all-\(K\) lower and upper constants are
+\[
+\boxed{\displaystyle
+ c_{\rm all}=\frac{I-FB}{M_*+D_r\sinh(\omega/2)},\qquad
+ C=F\sqrt{\frac{m r_+ L_c}{L_c+m-1}} .}
+\tag{7}
+\]
+Use the lower certificate when the numerator is positive. If \(K\) is known, \(F\) in its numerator may be replaced by \(F_{N-1}\).
+
+**Proved.** To prove (7), let \(s_j\) be the pre-final column sums, \(z_j=\dot{\log s_j}\), and \(d_j=as_j+b\). Jensen gives \(\sum_j s_j z_j^2\le E_{N-1}\). The derivative of a post-step marginal is \(b s_jz_j/d_j^2\), and \(b\sqrt{s_j}/d_j^2\le q_b\) by (1). Thus \(m\|\operatorname{col}(w)\|_F\le q_b F_{N-1}\). The same bound before conversion to a repeated matrix applies to the preceding row marginal derivative, which vanishes identically for \(K=1\).
+
+**Proved.** Differentiating \(X=Y\operatorname{diag}(d)\), summing over columns and centering over rows gives the exact identity
+\[
+(\textstyle\sum_j d_j)v=P\dot r-Vd-PXy,\qquad y_j=(1-b/d_j)z_j .
+\tag{8}
+\]
+For the joint distribution proportional to \(X\), conditional averaging from columns to rows has centred weighted \(L^2\) norm at most \(\tau\). Indeed its weighted adjoint is reverse conditioning. Both kernels contract oscillation by \(\tau\) by the given cross-ratio theorem. Their composition is self-adjoint positive, and applying oscillation contraction to a nonconstant eigenvector bounds every nonconstant eigenvalue by \(\tau^2\). This proves the weighted claim for the actual, possibly unbalanced, pre-final matrix. Removing the weighted mean of \(y\) and estimating its constant part separately now gives
+\[
+\|PXy\|_2\le(\tau\sqrt{r_+}+q_r)\sqrt{E_{N-1}}.
+\]
+For the constant part use \(\|Pr\|_2/\sqrt{\sum r_i}\le q_r\). Also \(\bar d\ge r_-\) and \(\operatorname{sd}(d)/\bar d\le\sinh(\omega/2)\). Inserting (8) into (6) gives the numerator and denominator in (7). For the upper bound use \(\|G\|_F^2\le(\max Y)E_N\) and the final column ratio and mass bounds.
+
+**Proved.** Since \(J_ZH=(u_N/u_0)G=m\lambda G\), the result is
+\[
+c_{\rm all}\lambda\|H\|_F\le\|\Pi J_ZH\|_F
+\le C\lambda\|H\|_F,\qquad H\in\mathcal D.
+\]
+The compression is a square map on \(\mathcal D\), and its Frobenius adjoint is \(\Pi J_Z^*|_{\mathcal D}\). The same two constants apply to that map. An explicit choice for **every** \(m\ge2\) is \(\omega_0=1/4\), with \(c_{\rm all}>0.37\) there. For example throughout this interval \(F<1.49,\ D_r<0.327,\ M_*<1.66,\ I>0.71,\ FB<0.065\). For \(m=4\) one can take \(\omega_0=0.817\); the positive constant near that endpoint is small.
+
+**Proved.** The perturbation form is also available. Write \(\Pi J_Z|_{\mathcal D}=\lambda(I_{\mathcal D}+E)\), set \(k_-=(L_c+m-1)/(m r_+L_c)\), and put
+\[
+\|E\|\le
+\delta\cosh(\omega/2)+FB+
+ C\bigl(\max\{M_*-1,1-k_-\}+D_r\sinh(\omega/2)\bigr).
+\]
+This follows by subtracting \(mV\) in \(U=\Pi(G/Y)\). The reciprocal multiplier on \(\mathcal D\) has spectrum in \([k_-,M_*]\). The displayed bound vanishes at zero and is below \(1/2\) for \(\omega\le0.1\), uniformly in \(m,K\) in the requested damping interval. Inequality (7) gives the larger useful radius.
+
+## 3. The trained range and the \(K=20\) improvement
+
+**Proved.** The following scalar recurrence extends the range of the certificate without changing the executed map. Put
+\[
+\begin{aligned}
+d_0'&=0,\qquad d_1'=2F\exp(h/2)/\sqrt m,\\
+d_{t+1}'&=[\tau+(1+2\tau)\beta]d_t'+2\beta d_{t-1}'
+ +\frac{2F}{\sqrt{m r_-}}\sinh(\omega/2)\ell^{t-1},\\
+c_{\rm long}(K)&=
+\frac{I-mD_r\exp(h)d_{N+1}'-mD_c r_+\beta d_N'}{M_*}.
+\end{aligned}
+\tag{9}
+\]
+Use the maximum of (9) and the finite-prefix version of (7). The recurrence is a finite geometric convolution, equivalently a power of a constant three-by-three upper-block-triangular matrix.
+
+**Proved.** In (9), \(d_t'\) bounds both the sup norm and the oscillation of \(z_t=\dot{\log s_t}\). Here is the derivative argument, since value convergence alone would not establish this result. Let \(P_i\) be the opposite-axis conditional before step \(t\), and \(Q_i\) its tilt by \(1/d_t\). With \(\beta_t=b/d_t\) entrywise, differentiation of the marginal identity gives
+\[
+z_{t+1,i}=\beta_{t-1,i}z_{t-1,i}
+ +(\mathbb E_{Q_i}-\mathbb E_{P_i})W_{t-1}
+ -\mathbb E_{Q_i}[(1-\beta_t)z_t].
+\]
+The first term is zero at \(t=1\). The middle term has absolute value at most \(F\sinh(v_t/2)/\sqrt{m r_-}\), by the coefficient of variation of the tilt and the energy bound. The oscillation of the last term is at most \(\tau(\operatorname{osc} z_t+2\beta\|z_t\|_\infty)\). To pass from oscillation to sup norm, the \(s_{t+1}\)-weighted mean of \(z_{t+1}\) has magnitude at most \(\beta\|z_t\|_\infty\), by differentiating the total mass along the just-normalized axis. Now use \(\sinh(v_t/2)\le\ell^{t-1}\sinh(\omega/2)\). Finally the final row marginal derivative is at most \(\exp(h)d_{N+1}'\), and its column counterpart is at most \(r_+\beta d_N'\). Substitution in (6) proves (9).
+
+**Proved.** For *every fixed finite* trained envelope \(\omega\), every fixed \(m\), and all damping values allowed by `BOUNDED_LOGITS` and the question, there is an effective \(K_0\) after which the lower bound is uniform. Take \(e\le\min(10^{-3},1/(4R^4))\), as follows using \(\omega=2H_{\rm abs}\), or a tighter compatible envelope. Then
+\[
+\tau+(3+2\tau)\beta<1 .
+\]
+For \(R\le2\) use \(\beta\le0.00401\); for \(R\ge2\) use \(\beta\le1/(3.996R^2)\) and \(1-\tau=2/(R+1)\). Thus the homogeneous recurrence in (9) has spectral radius below one, and its forcing decays geometrically. Since \(I>0\) by (5), eventually \(c_{\rm long}(K)\ge I/(2M_*)>0\). This gives an explicit stopping criterion using the two characteristic roots and the geometric forcing, including the repeated-root limit. At \(\eta=0\) it works for every finite envelope directly.
+
+**Proved.** There is even an exact decision version if a sharper universal radius is important. Once the tail is certified, only finitely many \(K\) remain. For each, parameterize the input by row probabilities \(S\) with \(\sum_j S_{ij}=1\) and \(S_{ij}\le R S_{ik}\). This is a compact polytope bounded away from zero. In rational coordinates on \(\mathcal D\), the executed Jacobian is rational in \(S,\eta\) with positive denominators. Nonvanishing of its compressed determinant on those finitely many compact domains is **necessary and sufficient** for a positive all-\(K\) constant on the envelope. A specified candidate constant can instead be checked by positive semidefiniteness of the corresponding Gram inequality, with the Frobenius Gram matrix included if the basis is nonorthonormal. This is an algebraic certification problem. Formulae (7)–(9) give the cheaper release rule.
+
+### Comparison with the probes
+
+**Numerical.** The first two lower-bound columns below evaluate (7)–(9) using \(e=10^{-3}\), rounded down. The search column is the supplied \(\eta=10^{-6}\) result. The last two columns evaluate a particular admissible direction at \(\eta=10^{-6}\), so they give upper bounds on the worst-case constant up to the displayed rounding.
+
+| \(K\) | Certified at \(0.25\) | Certified at \(0.75\) | Search at \(0.25\) | Example at \(0.25\) | Example at \(0.75\) |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.7597 | 0.1995 | 0.867 | 0.867003 | 0.619283 |
+| 2 | 0.7864 | 0.1181 | 0.854 | 0.854097 | 0.518834 |
+| 20 | 0.7965 | 0.4074 | 0.869 | 0.853909 | 0.509915 |
+
+**Proved.** The example has \(Z_{00}=Z_{ij}=-\omega/2\) for \(i,j>0\) and \(Z_{0j}=Z_{i0}=+\omega/2\) for \(i,j>0\). Here the first assignment means the singleton \((0,0)\) and the entire bottom-right block. Use \(H=aa^\top,\ a=(1,-1/3,-1/3,-1/3)\). Independent permutations of the last three rows and columns leave a one-dimensional fixed subspace in \(\mathcal D\), so the response is a scalar on that line. A four-entry calculation suffices: the two initial first-column probabilities are \(1/(1+3R)\) and \(R/(R+3)\), with derivatives \(4p(1-p)/3\) and \(-4q(1-q)/9\), respectively. Execute the scalar divisions with multiplicities \(1,3\), differentiate them, and divide the final four-entry contrast by \(16\lambda/9\).
+
+**Numerical.** At \(0.25\) the gaps to the reported search are about \(0.107,\ 0.068,\ 0.073\). The explicit \(K=20\) example reduces the last upper-versus-lower gap to \(0.058\). At \(0.75\) the supplied log has no exact search cell. Relative to the reported approximate \(1/2\) threshold, the certificate falls short by \(0.301,\ 0.382,\ 0.093\). The stronger targets \(0.85\) throughout the \(0.25\) ball and \(1/2\) throughout the \(0.75\) ball remain unproved here. The search reports attained values, so it cannot certify those universal thresholds.
+
+## 4. Engine reading and regression contract
+
+**Proved, conditional engine rule.** `SINKHORN_CENTRED_JACOBIAN` should read the stream count \(m\), executed \(K\), Sinkhorn \(\eta\), and the declared within-row range envelope for the particular init or trained logit operand. A declared absolute envelope gives \(\omega\le2H_{\rm abs}\). A width exponent or an RMS by itself does not supply a pointwise envelope. Compute \(\lambda\) from P168 and the two closed-form factors above. For a positive lower result, report \([c\lambda,C\lambda]\) on the doubly-centred T4 \((\mathrm{dev},c)\) operand. For a growing stream count retain the actual factor \(\lambda\), including \(1/(1+m\eta)\). At fixed \(m\), or with \(m\eta=O(1)\) and uniform constants, this gives the usual \(1/m\) order. [Executed Python op](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:61>) · [Current backward rule](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/sinkhorn.py:175>) · [T4 consumer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/sinkhorn.py:241>)
+
+**Proved, scope of the replacement.** This discharges the “lower bound is not proved” reason for the certified D channel in `SINKHORN_STEP_DERIVATIVE.unattained`. The general upper rule, the copied/source-constant channel, and its \(\eta\)-sensitive column-sum calculation still have distinct mathematical content. Exact row shifts are a gauge; arbitrary column shifts of the finite executed map are not generally a gauge. With a missing envelope, or when both lower expressions fail, retain the upper reading and either refuse attainment or state the specific envelope required for it. Failure of a sufficient inequality is not evidence of singularity. [Claim and `unattained`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/streammix.py:136>) · [Source-constant calculation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/sinkhorn.py:258>) · [Column sensitivity claim](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/sinkhorn_sensitivity.py:39>) · [One-sided coefficient statement](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:401>)
+
+**Proved, base-width reading.** For the V4.1 values \(m=4,K=20,\eta=10^{-6}\), an envelope of \(1.16\) suffices at base width. A sample maximum of \(1.16\) establishes this for those sampled logits only. For an RMS claim one can do better than requesting almost-sure bounded support. If \(T\) is the T4 operand, the pointwise theorem implies
+\[
+\mathbb E\|\Pi J_Z^*T\|_F^2
+ \ge (c(b)\lambda)^2
+       \mathbb E[\|T\|_F^2\,\mathbf1_{\{\omega(Z)\le b\}}].
+\]
+Under independence this reads the ordinary operand second moment times the range-event probability. For independent Gaussian logit entries of declared standard deviation \(\sigma>0\), that probability has the one-dimensional quadrature
+\[
+\left[m\int_{\mathbb R}\phi(t)
+       \bigl(\Phi(t+b/\sigma)-\Phi(t)\bigr)^{m-1}\,dt\right]^m .
+\]
+Condition on the location and value of each row minimum to obtain it. With dependent operands use the joint truncated moment. This gives a base-width certificate from a declared law where its hypotheses hold, without fitting a constant to `t4.log`. [Declared init quadrature law](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/sinkhorn.py:64>) · [P168 referee, Target 2](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P168.md:75>)
+
+**Proved as a dependency statement.** On the inspected master, the producer still passes `grad=g` at `hyper_residual.py:295–296`. After the P165 producer work and under the given operand and non-cancellation hypotheses, the applicable predicted moves are P168’s V4.1 `hc.base_res` \(L^{-1}n^{-1/2}\to L^{-1}n^{-3/2}\) and the conformance `S_res`/`W_res` move reported there. The theorem concerns live T4 operands. The copied first block may have \(T=0\), and `EPS_DAMPED_ONSET` has its own solver trigger. No Sinkhorn path exists in the other model families listed in the question. [Producer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/hyper_residual.py:295>) · [P168 predicted changes](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P168.md:115>) · [V4.1 base row](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:120>) · [Damping trigger](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3076>)
+
+**Proved, regression specification.** Import `tensor_engine.torch_ops.sinkhorn` itself. In float64 form an orthonormal basis \(Q\) for \(\mathcal D\), compute \(Q^\top JQ\) by autograd, and compare its smallest and largest singular values to the **claim-returned** factors times the claim-returned \(\lambda\). Use random row-gauge-shifted logits, box-constrained adversarial logits, the singleton-block example above, and uniform logits for each \(K\in\{1,2,20\}\), \(\eta\in\{0,10^{-6},10^{-3}\}\). Check the VJP against the transpose on the same basis. For the negative control plant the exact positive-\(\eta\), \(K=1\) circulant witness, construct \(H\) from \(T/S\), and require both the projected response at floating-point accuracy and rejection of an extrapolated positive lower certificate. Merely stepping beyond \(0.817\) would not be a valid detector. The supplied `jac.py` defines a local port. I did not run a shipped-path test, training, a derivation, or Lean, and edited no files.
+
+## 5. Lean statement and dependencies
+
+**Proved, formalization specification.** State `sinkhorn_centred_jacobian_lower` for the Fréchet derivative of **`Ops.sinkhorn K η`**, transported to `EuclideanSpace ℝ (Fin m × Fin m)`. Quantify \(m\ge2,\ K\ge1,\ 0\le\eta\le e\le10^{-3}\), the within-row range, the two scalar-domain conditions, and positivity of the numerator of (7). Conclude the forward and adjoint inequalities on the range of the orthogonal projection. The all-\(K\) hypotheses contain no \(K\)-dependent radius. A second theorem can take the maximum with (9). A corollary can discharge the scalar hypotheses at \(m=4,\omega\le3/4\).
+
+| **Proved dependency or missing lemma** | Lean work |
+|---|---|
+| Executed sequence and differentiability | Reuse `sinkhorn_eq_scaled`, `scaled_initPot`, `scaled_rowPot`, `scaled_colPot` in `Potential.lean:14,25,51,90`. Use `logInput_line` in `LogSumExp.lean:197`, `sweep_hasDerivAt` in `SweepJacobian.lean:54`, `pot_hasDerivAt` in `Iterates.lean:33`, and `sinkhorn_eps_step_hasDerivAt` in `Proofs/StreamMix.lean:1700`. Bundle coordinate derivatives into the finite-dimensional Fréchet map, using positivity of the actual divisors. |
+| Marginal oscillation and geometric energy | Reuse `scaled_cross_ratio` in `Conditional.lean:13`, `crossRatio_tv` and `dobrushin_osc` in `Oscillation.lean:77,181`, `lse_hasDerivAt` in `LogSumExp.lean:33`, and `coord_mvt` in `Segment.lean:29` for the tilted-mean comparison. Add the normalized pre-sum identity, (1), (2), and the weighted variance/energy step. `variance_le_osc_sq` in `LogSumExp.lean:137` supplies the range-to-variance bound. The sums in (2) need only the finite geometric-sum identity and \(0\le\ell<1\). |
+| Weighted conditional \(L^2\) estimate | Add the weighted-adjoint lemma for the two conditionals of one positive matrix, then the eigenvector oscillation argument used in (8). `balanced_scaling` in `Balanced.lean:152` supplies the balanced specialization. Its existence statement alone does not prove the estimate for the **unbalanced** pre-final matrix. |
+| Projection and inverse readout | Add the Euclidean Frobenius transport, `doubleCentre`, self-adjointness, range characterization, the repeated-row/column decomposition, the level-set variance lemma, and the reciprocal multiplier bound on \(\mathcal D\). `Proofs/DepthRay/DriftHalf.lean:676` already defines a squared Frobenius sum in its own setting. The missing bridge is the Hilbert norm and projection for the executed Sinkhorn derivative. |
+| Long-iteration and adjoint conclusions | Add the differentiated marginal identity and the scalar comparison recurrence (9). `executed_interval` in `Executed.lean:74` gives an independent interval bridge for \(0<\eta<1\); the normalized proof above includes \(\eta=0\) directly. `rowPot_second` and `colPot_second` in `SweepHessian.lean:11,58` are available for a Hessian proof. This proof uses first derivatives throughout. For the final adjoint step, invert the injective finite-dimensional compression and use equality of the norms of an operator and its adjoint on its inverse. |
+
+**Proved.** This last formulation avoids a false full-space Lean hypothesis asserting that the finite-depth Jacobian preserves \(\mathcal D\) away from uniform logits. The explicit null witness has a nonzero full output and zero compressed output, so that distinction is observable on the shipped operation. [Lean executed op](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Ops/Sinkhorn.lean:35>) · [Mathlib adjoint isometry](https://leanprover-community.github.io/mathlib4_docs/Mathlib/Analysis/InnerProductSpace/Adjoint.html)

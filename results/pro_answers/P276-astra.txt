@@ -1,0 +1,193 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved — verdict at `9ca8e43e5`.** There are three kinds of growing rank-56 sum in the requested graphs: a shared Q/K normalization gain summed over heads, a scalar interpolation gain summed over channels, and a shared attention operand summed over heads. None admits a private slice-flip certificate valid under the shipped graph contract. This includes products of slice flips. The obstruction uses the **complete** cotangent and already applies to ordinary cross-entropy with full-support labels and Gaussian initialization. The corresponding exact cross moments are given below. Their asymptotic orders are not specified by these graph declarations.
+
+**Proved — accounting.** With the rule “retain the premise when the sharp order is undetermined,” **0 of 2 release sections and 0 of 45 golden sections stop listing it**. No shipped coefficient changes under that rule. A bound-only mode can eliminate the assumption by actually replacing the independent-sum computation with the coherent upper bound. That changes the guarantee and can change the local RMS exponent by \(+1/2\) in the copy count. Attaching `Decided(BOUNDED)` to the existing square-root computation would be unsound. [Assumption and its consumers](tensor_engine/assumptions.py:716) · [Meaning of `BOUNDED`](tensor_engine/assumptions.py:299)
+
+**Numerical — execution status.** Target 4 was not executed. The instruction forbids running tests and derivations, including the requested three-size `GraphModel` test. The existing experiment and refereed probes do not contain that test. I give shipped-primitive constructions with exact positive, negative, and position-control targets below. There are no new measurements, seed spreads, or Lean build results in this answer. I used revision `9ca8e43e5` as requested. The shared checkout advanced during inspection. I made no edits or branch changes.
+
+## 1. What the flip must prove
+
+**Proved — necessary and sufficient condition.** Fix a probability space containing the initialization, inputs, targets, masks, and any objective randomness. Untie the copies *for differentiation*, evaluate them at their actual shared value, and let \(J_i\) map a storage-coordinate perturbation of copy \(i\) to the perturbation of **all** loss inputs. Write \(d=\nabla_f\ell(f,Y)\), including reduction factors and the chosen derivatives at nonsmooth operations. Assume the resulting \(h_i=J_i^*d\) belong to \(L^2\). For a certified law-preserving map \(\sigma\), let primes denote evaluation after \(\sigma\). The exact condition for the requested private flip of \(i\) is, almost surely,
+\[
+                 (J_k')^*d'=e_kJ_k^*d\quad\text{for every }k,
+      \qquad e_i=-1,\quad e_{k\ne i}=1.                         \tag{1}
+\]
+This is an operational criterion: it is equality on every basis perturbation of every copy. When the claim concerns centered noises, apply it to \(h_k-Eh_k\). For raw squared-gradient energy the mean terms must also be included.
+
+**Proved — the loss cotangent can move.** For example, suppose \(J'_k=e_k UJ_k\) for one orthogonal action \(U\) on loss-input space. Then (1) holds exactly when \(U^*d'-d\) is orthogonal to \(\sum_k\operatorname{im}J_k\). Thus neither a linear loss nor invariance of every intermediate cotangent is necessary. In the scalar example \(f=A+\sum_k B_k x_k\), take deterministic \(x_i=0\), independent symmetric draws \(A,B_k\), and \(\ell=f^2/2\). Negate \(A\) and every \(B_k\) except \(B_i\). Then \(d'=-d\), \(h_i'=-h_i\), and \(h_j'=h_j\) for every \(j\ne i\). For a positive CE example, at an identically zero expanded input followed by an untied random linear readout, flipping one input-column block of the readout fixes the logits and negates precisely that block's input cotangent.
+
+**Proved — CE obstruction and exceptions.** On a fixed visible set, with a fixed target distribution \(y\), \(d=\operatorname{softmax}(z)-y\), up to the reduction scalar. Hence \(d'=d\) iff \(z'-z\) is constant on that set. This follows by taking ratios of softmax coordinates. A simultaneous permutation of logits, visibility and targets instead permutes \(d\), provided that permutation preserves their **joint** law. Both statements cover class CE, visible-key CE, and CE integrated against a target distribution. For squared error \(d=z-y\), the corresponding conditions follow by transforming the residual \(z-y\). For a linear objective the cotangent is its declared coefficient. The graph-level interface only marks a loss input with order-one sensitivity. It supplies none of these transformation laws by itself. [Graph loss contract](tensor_engine/graph.py:469) · [Executed class and visible-key objectives](tensor_engine/validate.py:467) · [Expected objective](tensor_engine/validate.py:491) · [Squared-error copy test](tests/test_copy_sum.py:149)
+
+**Proved — an exhaustive mathematical criterion for composite signs.** At fixed finite size let \(G\) be any finite group of admissible commuting slice negations, with the *same* generator at every tied use. For a real character \(\chi\), form the \(L^2\) projection
+\[
+             h_{k,\chi}=|G|^{-1}\sum_{s\in G}\chi(s)\,h_k\circ s .
+\]
+An element \(s\) satisfies (1) iff \(\chi(s)=e_k\) for every \((k,\chi)\) with \(h_{k,\chi}\ne0\). Indeed \(h_k=\sum_\chi h_{k,\chi}\) and translation by \(s\) acts on each summand by \(\chi(s)\). These are linear equations over \(\mathbb F_2\). For pairwise orthogonality alone one may apply the same test to the scalar \(\langle h_i,h_j\rangle\), with desired sign \(-1\), separately for each pair. Another exact consequence is
+\[
+ E\langle h_i,h_j\rangle=\sum_{\chi}E\langle h_{i,\chi},h_{j,\chi}\rangle .
+\]
+Disjoint character supports therefore suffice even when one private flip fixing *all* other copies does not exist. An unknown parity in the current forward analysis is not a proof that the character equations are inconsistent. [Existing parity algebra](tensor_engine/provenance.py:70) · [Scope of existing flips](tensor_engine/measurable.py:101)
+
+## 2. Which sites actually read the premise
+
+**Proved — static inventory.** The table concerns the growing sum in the scaling rules. `COPIES` is output feature size divided by parameter fan-out. External uses and positions are accounted for separately. `read_under` suppresses the premise at exponent count `ONE`. A concrete first-step evaluation of `expand` has a separate recording path and can also examine fixed multiplicities. [Definition of `COPIES` and `K`](tensor_engine/rulelang/__init__.py:325) · [Growing-count guard](tensor_engine/claims/core.py:234) · [External parameter uses](tensor_engine/graph.py:566) · [Parameter-gradient position convention](tensor_engine/rules.py:643) · [First-step path](tensor_engine/primitives/expand.py:184)
+
+| Graph and sections | Rank-56 uses | Growing axis and separation | Private certificate |
+|---|---|---|---|
+| `deep` (15), `deep_alpha_half` (5) | `norm`: `q_norm`, `k_norm` | Heads grow with width. The fixed head-dimension gain is shared. Q/K/V projections and output-projection columns distinguish heads. | NOT |
+| `deep_modern_tied_pos` (5) | `norm`: `q_norm`, `k_norm` | Same head sum, with RoPE and a tied embedding/readout. The external `positions` exponent does not multiply this `COPIES`. | NOT |
+| `deep_normalized_alpha_half` (5), `deep_normalized_logit` (5) | `norm`: `q_norm`, `k_norm` | Same head sum. The learned residual step indexes the full stream channel. The logit gain, where present, indexes the vocabulary. | NOT |
+| `transformer_heads_qk_glu` (5) | `norm`: `q_norm0`, `k_norm0`, `q_norm1`, `k_norm1` | Heads in each of two explicit layers. Each gain indexes `head_dim`. | NOT |
+| `hdit` (5) | `lerp`: `skip`, parameter `fac` | The scalar is shared over the growing `w0` channels of the encoder and upsampled streams. Both its forward difference and the decoder cotangent vary by channel. | NOT |
+| V4.1, both optimizers | `expand`: encoder `matmul_key_shared`, `matmul_1_key_shared`, `matmul_3_value_shared`; decoder `matmul_4_key_shared`, `matmul_5_key_shared`, `matmul_7_value_shared` | Respectively near K, far K, and concatenated V in each attention. One KV head is used by `width / head_dim` query heads. Query slices and grouped output columns distinguish them. | NOT |
+
+**Proved — the excluded uses matter.** None of the requested graph sections has a growing rank-56 `bias`, `gain`, `residual`, `depth_read`, or `sink_softmax` sum. HDiT's attention gain is indexed by **head** and sums over fixed `head_dim`. The normalized residual's `K` in the source is its **multiplier**. Its copy count is `COPIES`. No listed graph uses a growing depth-read source count. V4.1 has a sink, but its visible-key count is fixed on the four P156 trace axes. Its initial stream `expand` repeats over fixed `STREAMS`. `matmul_2_key_shared` and `matmul_6_key_shared` serve the indexers, with two fixed index heads. The appearance of those names in the *training common-part* list does not turn them into growing init reads. [Golden graph grid](tests/derivation_grid.py:11) · [Transformer builders](tensor_engine/model_zoo/models.py:40) · [Deep Q/K gains](tensor_engine/model_zoo/models.py:117) · [HDiT gains and skip](tensor_engine/model_zoo/models.py:248) · [Residual rule](tensor_engine/primitives/residual.py:117) · [Depth-read rule](tensor_engine/primitives/depth_read.py:153) · [Sink rule](tensor_engine/primitives/sink_softmax.py:101) · [V4.1 dimensions](experiments/models/deepseek.py:49) · [V4.1 attention operations in trace order](experiments/models/deepseek.py:218) · [P156 trace axes and sections](results/pro_answers/P156-engine-9ca8e43e5.txt:3)
+
+### Why composite flips fail at these uses
+
+**Proved — two-head obstruction.** The following argument rules out an entire class of flips without relying on a failed parity search. Suppose two independently variable output-projection entries \(a,b\) read two heads into the same scalar stream direction. On a restriction of the parameters and data, suppose the loss or a difference of two admissible losses is
+\[
+       \Phi(a s_1+b s_2),\qquad
+       h_1=a t_1\Phi'(a s_1+b s_2),\quad
+       h_2=b t_2\Phi'(a s_1+b s_2),                              \tag{2}
+\]
+where \(h_i\) may be a fixed linear functional of the full copy cotangent. Assume \(s_1=s_2\ne0,\ t_1=t_2\ne0\), and \(\Phi'\) is nonconstant on an open interval. After any fixed composite coordinate sign flip there is another such representation with primed coefficients and possibly another function \(\Psi\). Absorb the signs of \(a,b\) into both \(s'_i,t'_i\). A private flip would give, after dividing by \(a,b\),
+\[
+        t'_1\Psi'(a s'_1+b s'_2)=-t_1\Phi'(a s_1+b s_2),
+   \qquad
+        t'_2\Psi'(a s'_1+b s'_2)= t_2\Phi'(a s_1+b s_2).
+\]
+The two projection directions must be parallel. Otherwise varying \((a,b)\) along a level line of the primed projection makes the right side vary. Consequently \(s'_1=s'_2\ne0\), while \(t'_1=-t'_2\ne0\). It suffices to exhibit a restriction on which equal transformed forward coefficients force equal transformed derivative coefficients. An almost-sure identity for a full-support draw extends to such a restriction by continuity. Equivalently, a strict failure has a positive-probability neighborhood.
+
+**Proved — application to all golden Q/K gains.** Use two token types \(A,B\) embedded in distinct coordinates. At the active query let Q read \(B\), and K and V read \(A\), on one head coordinate in each of two heads. Set the nonzero magnitudes equal across the two heads. At a \(B\) query with one visible \(A\), let the other visible keys have zero score and value. The head output on the selected value coordinate is
+\[
+          s=vP(z),\qquad P(z)=\frac{e^z}{c+e^z},\quad c>0 .
+\]
+For the selected Q or K gain coordinate \(\gamma\ne0\), its derivative is \(t=vP(z)(1-P(z))z/\gamma\). After arbitrary signs, \(|v|\) and \(|z|>0\) agree across the two heads. Thus equality of the magnitudes of the transformed forward coefficients forces equality of \(P\), hence of the signed score \(z\). The ratio \(t/s=(1-P)z/\gamma\) is then the same in both heads. This contradicts (2). RoPE inserts a fixed nonzero coordinate pairing, which can be selected for two adjacent positions. It preserves this argument.
+
+**Proved — embedding that restriction in the complete golden objective.** One may use the token string \(B,\ldots,B,A,B\). Earlier \(B\)'s see no \(A\), and the \(A\) query has zero Q. Route the two chosen output columns into one spare stream coordinate. Set the other attention and MLP writes to zero. Ordinary residuals pass the stream. In the normalized variants choose nonzero steps retaining a nonzero stream component, as allowed by their base constants. Their pointwise normalizations leave a nonconstant scalar function of the selected write. A final logit contrast reading the spare coordinate has nonconstant derivative, for example a nonzero multiple of \(u/\sqrt{c_0+c_1u^2}\) at a final RMS norm with \(c_0,c_1>0\). In the tied graph an unused vocabulary column can read that coordinate without changing either input embedding. A putative parameter flip for CE that fixes the data must work for two label assignments differing only at the selected query. Subtracting their complete cotangents gives precisely the cotangent of the logit contrast at that query, since the two log-sum-exp terms cancel. This justifies the use of (2) for position-reduced CE. The argument needs both labels in conditional support, or the ordinary graph contract that permits either assignment. In particular the familiar simultaneous Q/K sign that preserves scores preserves the gain derivative as well. [Deep attention and loss](tensor_engine/model_zoo/models.py:124) · [Normalized residual and its initialization](tensor_engine/primitives/residual.py:385)
+
+**Proved — application to the six V4.1 expands.** Choose two query heads in one output group and use two columns of one row of `wo_a` as \(a,b\). Pass that row through `wo_b` into a spare stream coordinate. Select a query with visible entries in the tested bank. Use a constant token stream and one nonrotary KV coordinate. Make the tested bank constant \(v\ne0\), the other bank zero, and use equal one-coordinate queries. Raw and compressed projections, or decoder local and encoder-global projections, permit these choices separately. The head scalar is \(s=vP(z)\), with
+\[
+                 P(z)=\frac{m e^z}{m e^z+c},\qquad m,c>0 .
+\]
+Here \(m\) counts visible tested keys and the sink contributes to \(c\). The mask/selector is common to the two query heads. For the **key expand**, test its cotangent on a unit shift to every visible bank key in the selected coordinate, holding the value operand fixed. This gives \(t=vP(1-P)\tau q\). For the **value expand**, shift the bank's values holding the keys fixed, giving \(t=P\). Testing just one operand is essential even though the underlying KV tensor feeds both operands. After a sign flip, equal \(|s'|\) forces equal \(P'\) across heads. For K it forces equal signed queries, since the nonzero bank key is shared. For V, \(t'/s'=1/v'\) is already common. Both contradict (2). Signs of output columns do not change these ratios.
+
+**Proved — downstream and mask hypotheses for V4.1.** The other sublayer writes can be set to zero, and constant hyperconnection gates pass the active direction with a nonzero multiplier. The final RMS norm and head give the logit contrast used above. Indexer auxiliary objectives cancel in a difference of main-target assignments. On the constant-bank restriction a tie between selected keys has no effect on the bank mass or the tested bank-shift derivative. One can take limits through fixed-cardinality selections at a late query. This proof uses the full-support, coordinate-sign setting and a group containing at least two query heads, which includes the P156 base width. It excludes a graph-wide certificate. It does not assert a sign or a nonzero unconditional value for each off-diagonal integral. [Grouped projection](experiments/models/deepseek.py:135) · [Near, far, sink and value paths](experiments/models/deepseek.py:230) · [Encoder-global KV and final readout](experiments/models/deepseek.py:350)
+
+**Proved — HDiT obstruction.** At the scalar skip the summands are \(h_i=(b_i-a_i)g_i\). Set the upsampled path and subsequent residual writes to zero, take `fac` equal to zero as a point in the support, and retain two nonzero channels \(a_1,a_2\) of the encoder skip. This can be done with one input patch coordinate feeding both channels. Read just channel 1 of the final RMS norm in a logit contrast. Write \(R^2=\epsilon+\sum a_i^2/n\) and absorb the readout and norm gain in \(c\ne0\). Then
+\[
+        h_1=-\frac{ca_1}{R}\left(1-\frac{a_1^2}{nR^2}\right),
+       \qquad h_2=\frac{ca_1a_2^2}{nR^3}.
+\]
+Their product is strictly negative for **every** choice of signs of the active draws. A private flip would reverse that product for the contrast. Continuity gives failure on a neighborhood of the support point. This example also identifies the error in assigning the parity of the decoder cotangent alone to the scalar interpolation gradient. [HDiT skip and output](tensor_engine/model_zoo/models.py:263) · [Interpolation definition and gradient rule](tensor_engine/primitives/lerp.py:48)
+
+**Proved — scope of the negative verdicts.** The witnesses exclude fixed products of parameter-slice negations certified from the graph, even if arbitrary coordinate signs are allowed for the full-support Gaussian example. They do not exclude an accidental zero integral, a different measure-preserving transformation for a more specific joint law, or a certificate for a degenerate deployment such as a zero readout. These distinctions are necessary: a linear objective and a nonlinear objective can have the same `Graph.loss` declaration.
+
+## 3. Exact cross moments and their order
+
+**Proved — complete site formula.** Let \(C_{ij}=E\langle h_i,h_j\rangle\), with VJPs in the same storage coordinates. For a centered-noise claim subtract \(\langle Eh_i,Eh_j\rangle\). Condition on the forward randomness, Jacobians and inputs, with only the targets still random. If \(D=E[dd^*\mid\mathcal F]\), then
+\[
+                       C_{ij}=E\,\operatorname{tr}(J_i^*D J_j).   \tag{3}
+\]
+For CE stacks let \(p\) be the stacked probabilities, \(m=E[Y\mid\mathcal F]\), and \(R\) the loss-reduction operator on cotangents. Then
+\[
+       D=R\big[(p-m)(p-m)^*+\operatorname{Cov}(Y\mid\mathcal F)\big]R^* .
+\]
+Use the joint target covariance, including different positions or objectives. An *expected-loss* VJP omits that conditional covariance because its target has already been integrated **before squaring**. Equation (3) follows by conditional expectation of \(d^*J_jJ_i^*d\). It requires no independence between \(d\) and the weights.
+
+**Proved — what to insert at the three active site kinds.** The following arrays, with all forward multipliers included, give the \(h_i\) whose Gram is (3).
+
+- **Q/K gain.** Let \(u^Q,u^K\) be normalized coordinates *before* the gain; \(R^Q,R^K\) the post-gain rotary maps or identities; \(g_{hq}\) the complete incoming head-output cotangent; \(o_{hq}=\sum_k p_{hqk}v_{hk}\); and \(b_{hqk}=p_{hqk}\langle g_{hq},v_{hk}-o_{hq}\rangle\). The contribution at coordinate \(c\) of one head is
+  \[
+  \begin{aligned}
+  h^Q_{h,c}&=\sum_q u^Q_{hq,c}
+     \left[(R^Q_q)^*\tau\sum_k b_{hqk}k_{hk}\right]_c,\\
+  h^K_{h,c}&=\sum_k u^K_{hk,c}
+     \left[(R^K_k)^*\tau\sum_q b_{hqk}q_{hq}\right]_c .
+  \end{aligned}
+  \]
+  Here the \(q,k\) inside the score VJP are post-rotation vectors. For a per-position reading keep its position index until the external-use reduction is applied.
+- **V4.1 expand.** For the near or far key take \(h^K_{hk}=\tau\sum_q b_{hqk}q_{hq}\) on that bank. For the concatenated values take \(h^V_{hk}=\sum_q p_{hqk}g_{hq}\). The sink has value zero and contributes to the softmax normalization. Pull \(g\) through both grouped output factors, the layout, and inverse value rotation. A mask restricts the sums. Add the K and V *paths* only when computing the gradient at their shared upstream storage. At an individual expand they have separate Grams.
+- **HDiT.** At one use \(h_i=(\mathrm{up}_i-\mathrm{enc}_i)g_i\), so \(C_{ij}=E[(\mathrm{up}_i-\mathrm{enc}_i)(\mathrm{up}_j-\mathrm{enc}_j)g_i g_j]\). If the claim is on the final stored gradient, perform its external-use sums inside each \(h_i\) first.
+
+**Proved — a smaller exact Gaussian integral for these sites.** This gives a way to evaluate (3) without integrating all entries of an output projection. Take an untied Gaussian cut \(W\in\mathbb R^{m\times n}\) of entry variance \(\sigma^2\). Collect *all* its forward query columns in \(X\); put \(F=WX\), \(P=XX^+\). Let \(B_{i\alpha}=\partial X/\partial u_{i\alpha}\) for the virtual copy perturbation. Condition on \(X,B\), the other independent randomness and \(F\). The hypotheses are that \(X,B\) are independent of \(W\) before observing \(F\), and the remaining computation sees this draw only through \(F\). With \(G=\partial L/\partial F\), put \(A_{i\alpha}=G B_{i\alpha}^*\) and \(m_{i\alpha}=\langle FX^+,A_{i\alpha}\rangle_F\). Then
+\[
+ E[\langle h_i,h_j\rangle\mid\mathcal F]
+ =\sum_\alpha\left[
+ m_{i\alpha}m_{j\alpha}+
+ \sigma^2\langle A_{i\alpha}(I-P),A_{j\alpha}(I-P)\rangle_F\right]. \tag{4}
+\]
+Indeed \(h_{i\alpha}=\langle W,A_{i\alpha}\rangle_F\), and conditionally \(W=FX^++W'(I-P)\) with \(W'\) fresh Gaussian. Rowwise Gaussian orthogonal decomposition proves the claim at every rank of \(X\). For disjoint head-column supports the covariance term for \(i\ne j\) reduces to \(-\sigma^2\langle A_{i\alpha}P,A_{j\alpha}P\rangle_F\). Simply dropping the observed span would miss both terms that can make the cross moment nonzero.
+
+**Proved — applicable cuts.** Use the local `W_o` for the golden head gains, including in the graph with tied *external* readout. Use one independent `wo_a` matrix per output group in V4.1, conditioning on each group's forward outputs. Between independent groups only the conditional-mean product survives that integration. HDiT can use its terminal `patch_out`, with the skip perturbations propagated through the decoder to its input. A reused cut with adaptive earlier queries, a non-Gaussian draw, or another use exposing more of \(W\) requires its own conditioning proof. Formula (3) still applies. Neither the graph contract nor P156 specifies the complete target/input law and base constants for a unique numerical evaluation of these integrals.
+
+**Proved — sharp order statement for every row of the inventory.** For \(K\ge2\), set \(s^2=K^{-1}\sum_i C_{ii}>0\) and \(\bar r=[K(K-1)]^{-1}\sum_{i\ne j}C_{ij}\). No exchangeability is required. Then
+\[
+ \begin{split}
+ E\left\|\sum_i h_i\right\|^2 &=K s^2+K(K-1)\bar r,\\
+ -\frac{s^2}{K-1}\ \le\ \bar r&\le s^2,\qquad
+ \frac{E\|\frac1K\sum_i h_i\|^2}{s^2}
+ =\frac1K+\frac{K-1}{K}\frac{\bar r}{s^2}.                    \tag{5}
+ \end{split}
+\]
+The inequalities follow from positivity and Cauchy–Schwarz. Relative to the requested scale \(s^2/K\), the allowed signed ratio \(K\bar r/s^2\) runs from \(-K/(K-1)\) to \(K\). The square-root RMS order holds **iff** \(1+(K-1)\bar r/s^2\) is bounded above and bounded away from zero uniformly on the claimed ray. An \(O(s^2/K)\) absolute cross-moment estimate alone gives only the upper inequality. For unequal deterministic weights use \(w^*Cw\); random softmax weights belong inside the \(h_i\). These are sharp general bounds. I obtain no site-specific uniform lower bound or sharper asymptotic order from the declared facts for the table. In particular, the square-root reading is **not an unconditional upper bound**.
+
+### The proposed position example
+
+**Proved — exact readout identity.** For \(z_i=W x_i,\ \delta_i=p_i-y_i,\ h_i=W^*\delta_i\),
+\[
+                   C_{ij}=E[\delta_i^*WW^*\delta_j].             \tag{6}
+\]
+Even an untied Gaussian \(W\) independent of every \(x_i\) is generally dependent on \(\delta_i\). With Gaussian \(W\), inputs and labels jointly independent of \(W\), \(X=[x_i]_i,\ F=WX,\ r=\operatorname{rank}X\), (6) equals
+\[
+ E\!\left[\delta_i^*
+ \big(F(X^*X)^+F^*+(n-r)\sigma_W^2 I\big)\delta_j\right].
+\]
+This is the same rowwise conditioning as (4). It does not apply to the tied embedding/readout without a further proof of independence.
+
+**Proved — a non-uniform law with the proposed effect exactly.** At zero hidden inputs, \(p_i=u=\mathbf1/V\). For centered iid readout entries of variance \(\sigma_W^2\) independent of the labels, the individual cotangents are centered and
+\[
+ s^2=n\sigma_W^2(1-1/V),\qquad
+ C_{ij}=n\sigma_W^2\big(\Pr[Y_i=Y_j]-1/V\big).
+\]
+For iid labels of fixed non-uniform law \(\pi\), \(C_{ij}=n\sigma_W^2\|\pi-u\|^2\). Thus \(C_{ij}/s^2\) is a positive constant at fixed \(V,\pi\), and (5) is coherent in order. The RMS of a **sum** changes from \(\sqrt K\,s\) to order \(K s\); the RMS of an **average** changes from \(s/\sqrt K\) to order \(s\). This is a concrete failure of the premise on position copies. It gives no coefficient change for the named golden graphs because their rank-56 use is over heads or channels. A non-uniform *marginal* token law alone does not specify \(\Pr[Y_i=Y_j]\).
+
+**Proved — counterexample to factoring (6) away from flat logits.** Take two classes, one feature, two identical inputs \(x_i=x_j=Sx\) with \(S\) an independent fair sign and \(x>0\), and independent uniform labels. Write \(D=W_1-W_2\) for independent centered Gaussian rows and \(l\) for the logistic function. The cotangents are centered and their cross moment is
+\[
+                  E[D^2(l(Dx)-1/2)^2]>0.
+\]
+The proposed factorization replaces this by \(E[D^2]E[(l(Dx)-1/2)^2]\). The first is strictly larger since both factors are strictly increasing functions of \(|D|\). Thus even uniform labels can give a positive cross moment, and a small-logit approximation needs an error estimate at the scale \(s^2/K\) before it can justify a copy exponent.
+
+## 4. Engine rule and formal interface
+
+**Proved — sound rule specification under (1)–(5).**
+
+1. Read the actual use: op, input or parameter slot, copy-index map, storage aliases and layer, reduction weights, init/training regime, and the count passed to `Under`. Keep “zero at init” distinct from “zero derivative at init.” Include every reachable loss and its target action. A declaration of order-one sensitivity supplies an unknown loss VJP.
+2. Extend the existing forward sweep with transformations for a *candidate group element*, including composite signs. Add a per-primitive VJP transformation hook taking the primal input/output actions, parameter action, incoming cotangent action, and layout. It returns actions for each input VJP and the **unreduced** parameter VJP. At a join sum all incoming cotangents before testing the result. A contracted axis, shared draw, normalization statistic, mask, stop-gradient, repeated block, or unknown loss must obey its actual rule. A sufficient general primitive proof is to differentiate \(F(Tx)=S F(x)\) and transpose; restricted init identities require the VJP at that point. The certificate is indexed by mathematical slots and axes. It needs no parameter or architecture role names. [Forward sweep](tensor_engine/measurable.py:153) · [Slice propagation](tensor_engine/measurable.py:186) · [Primitive certificate hook](tensor_engine/primitives/base.py:504)
+3. At a live rank-56 read, issue `Decided(DERIVED)` if every required off-diagonal product integrates to zero by a proved action. Record the action, affected copy slots, loss rule, and storage scope. A derived weighted cancellation or a two-sided Gram bound licenses the corresponding **sum** claim without asserting pairwise uncorrelatedness. If only Cauchy–Schwarz is available, a bound consumer may use \((\sum_i |w_i|\sqrt{C_{ii}})^2\) and report `Decided(BOUNDED)`. An exact or maximal consumer must retain the stated premise for a conditional result, or refuse an unconditional sharp coefficient. Refuse an exact constant when the law, integral, or reduction is missing. A zero denominator means zero energy if all diagonal energies vanish; a normalized share is then undefined.
+4. Wire the decision into the **reading**, including backward-regime propagation and first-step recording. Merely adding `{UNCORRELATED_COPY_GRADIENTS: predicate}` to the eight `certificates` dictionaries is insufficient. `measurable.stated` includes the trained parameter's `own_reading`; `measurable.decided` checks membership in `Primitive.stated` alone. Expand's `Under` also flows through `_gradient_flow` and `backward_regimes`. For broadcast rules the independent term can still be evaluated alongside a training mean in `broadcast_pick`. An init certificate must not discharge that training noise reading by name. The existing first-step handling of finite-axis covariance and radial projection must still use its actual covariance when available. [Per-use reporting](tensor_engine/measurable.py:244) · [Gradient flow](tensor_engine/provenance.py:1246) · [Own reading](tensor_engine/provenance.py:1309) · [Backward regimes](tensor_engine/provenance.py:1349) · [Broadcast branch](tensor_engine/rulelang/__init__.py:433) · [First-step covariance](tensor_engine/primitives/expand.py:195)
+
+**Proved — coefficient accounting.** There is no certified entry to emit for the named table under the generic init contract. Equations (3) and (4) are replacement computations when their inputs are supplied. A formula still containing an undeclared expectation is not a derived coefficient. Conversely, a mode that uses the coherent upper bound at **every** unresolved read can stop charging the independence assumption at all those init reads, but must propagate upper-bound status or refusal and separately account for any training read. The release/golden counts for a sharp rule cannot be obtained by counting bound labels after such a policy change. The exact downstream `lr` or `eps` change depends on the active constraints in `derive_for`. The \(+1/2\) above is the local copy-sum exponent, not a claimed change to every owning parameter.
+
+**Proved — Lean statement and proof, for finite storage dimension \(n>0\).** Work with `X : Fin K → Ω → Fin n → ℝ` and `hX : ∀ i, L2v μ (X i)`. For each \(i\ne j\) assume `MeasurePreserving (σ i j) μ μ` and that the normalized dot product `crossN` of the transformed pair is the negative of its original value. For a private sign derive that hypothesis by expanding `crossN`, rewriting the two vector equalities, and using `neg_mul`, `Finset.sum_neg_distrib`, and `neg_div`. Then:
+
+- Apply `integral_crossN_flip` to obtain zero for each off-diagonal integral. Its shipped hypothesis is pointwise. For an a.e. certificate use the same `integral_map` change of variables, `integral_congr_ae`, and `integral_neg`; `L2v.crossN_integrable` supplies integrability. Do not silently strengthen an a.e. VJP identity to a pointwise one. [Flip proof and hypotheses](formal/TensorEngine/Proofs/DepthRay/Flip.lean:83)
+- Expand `ms (∑ i, X i ω)` into the double sum of `crossN`, using `ms_sum` after reindexing or its `Finset.sum_mul_sum` proof on `Fin K`. Integrate with `integral_finsetSum`, cancel the off-diagonal terms with `Finset.sum_eq_single`, and rewrite the diagonal by `ms_eq_crossN`. Multiplying by \(n\) gives the unnormalized norm identity. Equivalently apply `integral_sq_sum` coordinatewise and then sum over coordinates. A general product-odd **dot product** need not vanish coordinatewise; in that proof cancel only after reassembling the dot product. [Vector expansion](formal/TensorEngine/Proofs/DepthRay/Flip.lean:94) · [Scalar expansion](formal/TensorEngine/Proofs/SumsBasic.lean:19)
+- For scalar storage coordinates the private vector flip also proves coordinatewise `horth`, and flipping that copy proves `hmean` by the same integral argument. These are the hypotheses of `broadcast_backward_sum_identity_holds`. For equal diagonal and equal off-diagonal moments use `equicorrelated_sum_identity_holds`; for unequal moments use the double sum. The attention interfaces `headDK`, `headDV`, `dkIn`, and `dvIn` identify the executed causal head terms and sums. V4.1 additionally requires its visibility, sink normalization and layout VJPs; the causal-block declarations alone do not establish that bridge. [Broadcast identity](formal/TensorEngine/Proofs/Elementwise.lean:1113) · [Equicorrelated identity](formal/TensorEngine/Proofs/Sums.lean:65) · [Head VJPs](formal/TensorEngine/Proofs/Blocks/Backward.lean:28) · [Head sums](formal/TensorEngine/Proofs/Blocks/Backward.lean:124)
+- To discharge `hid` in `backward_expand_sound`, identify `qgx` with the storage-averaged sum energy and bound the average diagonal by a width-uniform constant times `qg`. The zero-cross theorem gives `qgx ≤ C * n N * qg N` on the independent branch. Cauchy–Schwarz gives `qgx ≤ C * (n N)^2 * qg N` on the coherent branch. Only the second inequality is automatic at the unresolved sites. The theorem also needs its existing bridge from the integer multiplicity to `n N` on the ray. [Exact `hid` obligation](formal/TensorEngine/Proofs/RuleCheck/Backward2.lean:129)
+
+## 5. Three controls with exact targets
+
+**Proved — positive and negative `GraphModel` fixtures.** Use a trainable scalar output initialized identically to zero, expand it to \(K\) scalar copies \(x_i\), and form \(b=\sum_i x_i d_i\) in \(D\ge K+1\) features. This uses `expand`, broadcast multiply with a declared dense input containing the \(d_i\), and `feature_reduce(sum)`. Read \(b\) with a Gaussian linear map \(W\) to fixed classes and use one CE target. The forward logits are zero, but \(\partial b/\partial x_i=d_i\). Thus \(h_i=d_i^*W^*(u-y)\). The data operand distinguishes the copies and the last matrix reads growing features into fixed classes, as required by the structural readout test. [Zero-init linear builder](tensor_engine/primitives/linear.py:256) · [Feature reduction](tensor_engine/primitives/feature_reduce.py:106) · [Readout predicate](tensor_engine/provenance.py:2081) · [Data-separated precedent](tests/test_copy_sum.py:211)
+
+| Declared input at the copy site | Exact complete cotangents | Exact prediction |
+|---|---|---|
+| \(d_i=e_i\), using distinct private columns | \(h_i=W_{:i}^*(u-y)\) | Column \(i\)'s sign is a private flip. \(C_{ij}=0\), sum energy \(K s^2\). |
+| \(d_i=a e_0+b e_i,\ ab\ne0\), with \(0\) reserved | \(h_i=Z+\epsilon_i\), \(Z=aW_{:0}^*(u-y)\), \(\epsilon_i=bW_{:i}^*(u-y)\) | \(C_{ij}/s^2=a^2/(a^2+b^2)\). With \(a=b\) the off-diagonal share is exactly \(1/2\). Its positivity rules out even a pair-product-odd measure-preserving map. |
+| Shared zero hidden state at \(K\) positions, one shared readout, iid labels of law \(\pi\) | \(h_i=W^*(u-y_i)\) | \(C_{ij}/s^2=\|\pi-u\|^2/(1-1/V)\). |
+
+**Proved — what the negative control should report.** With only the shipped coarse graph facts, the negative control retains the premise and the positive measured share is a failure of that premise. With the additional declared input matrix and Gaussian Gram rule, the sharper result is `DERIVED` for the **correlated Gram** and a refutation of the independent reading. Keeping a premise known to be false as the justification for \(K s^2\) would defeat the control.
+
+**Numerical — outstanding validation.** At three sizes such as \(K=4,16,64\), the relevant observables from the retained copy tensor are \(\sum_{i\ne j}\langle h_i,h_j\rangle/[K(K-1)]\), \(\sum_i\|h_i\|^2/K\), and \(\|\sum_i h_i\|^2\). Estimate the cross share as a ratio of pooled moments. The squared share of the mean has null value \(1/K\), so comparing that statistic to zero would test the wrong prediction. All three fixtures are init-only and require no optimizer step. The existing `copy_gradient.py` fits a two-term energy across widths and the existing copy test checks an endpoint slope. Neither supplies the three-seed, three-size off-diagonal validation requested here. [Existing experiment](experiments/copy_gradient.py:1) · [Existing executed test](tests/test_copy_sum.py:149)

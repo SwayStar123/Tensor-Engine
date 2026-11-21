@@ -1,0 +1,203 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** Inside the stated rank window, the executed real-arithmetic NS5 direction satisfies
+\[
+\boxed{\quad c(\delta)^2 Q_C\ \le\ \kappa_C\ \le\ (121/100)^2 Q_C.\quad}
+\]
+Consequently, a width-uniform share \(Q_C\ge q_0>0\) proves the Muon width contract, with lower constant at least \(289q_0/625\) at \(\delta=1/500\). The share must concern **the filtered matrix actually orthogonalised, the covariance actually tested, and the steps covered by the rule**. The current persistence and depth records do not supply that quantification. In particular, zero momentum leakage can coexist with capture tending to zero.
+
+**Proved, conditional release verdict.** With those scopes made explicit, all Moonlight Muon rows in the three specified Llama, GDN and KDA renderings can receive `Decided(DERIVED)` under named premises. DeepSeek-V4.1 has an exception even with the numerical window available. Its router has unordered fans on the declared scaling axes. Its `Balanced` rows never read this contract. Thus the conditional prediction is removal from **three of the four release-section unions**, with decisions on individual V4.1 rows as well. None of these is an unconditional certificate of a trained release history. [Capture branch ordering](./tensor_engine/capture.py#L392) · [Release assignments](./results/pro_answers/P156-engine-9ca8e43e5.txt)
+
+## 1. The window theorem and its sharp form
+
+**Proved.** Fix a matrix member, a step and a use in the stored input orientation. Let \(Y\ne0\) be the output of the executed filter, \(F=\|Y\|_F\), \(D=F+\varepsilon\), \(\varepsilon\ge0\), and \(v=F/D\). Let \(U=\operatorname{NS5}_\varepsilon(Y)\), after dividing out any declared external scalar. Let \(C\succeq0\) be an **uncentred** input second moment with \(0<\operatorname{tr}C<\infty\). In a thin SVD, write \(s_i>0\) and \(u_i\) for the singular values and right singular vectors, \(t_i=s_i/D\), and \(b_i=u_i^\top C u_i/\operatorname{tr}C\). The refereed identity gives
+\[
+ \kappa_C=\frac{\operatorname{tr}(UCU^\top)}{\operatorname{tr}C}
+          =\sum_i b_i q(t_i)^2,\qquad
+ Q_C=\frac{\operatorname{tr}(P_{\mathrm{row}(Y)}C)}{\operatorname{tr}C}
+     =\sum_i b_i\le1 .
+\]
+These quantities are independent of the basis chosen within a repeated singular space. For `UnitRMS(by="shape")`, the external scalar is exactly `gamma / _shape_rms(rows, cols)` for each executed member. Leaving it in would square that factor in the claimed contract. [P236 §1](./results/pro_answers/P236-astra.txt) · [newton_schulz.py:75](./tensor_engine/newton_schulz.py#L75) · [update_norms.py:179](./tensor_engine/update_norms.py#L179)
+
+**Proved.** Suppose the \(r\) positive singular values account for \(F^2\), \(s_i^2\le K s_j^2\) for all \(i,j\), \(0<v_0\le v\), \(0<\delta\le1\), and \(rK\delta^2\le v_0^2\). For each \(i\),
+\[
+ F^2=\sum_j s_j^2\le rK s_i^2,\qquad
+ 1\ge t_i\ge \frac{v}{\sqrt{rK}}\ge\delta .
+\]
+Put \(c(\delta)=\min_{t\in[\delta,1]}q(t)\). Continuity gives the minimum and the refereed scalar growth bound makes it positive. Multiplying \(c(\delta)^2\le q(t_i)^2\le H^2\) by \(b_i\ge0\) and summing proves the boxed inequality, including equality at the window endpoint. The upper bound needs none of the window, flatness or floor hypotheses. Within the window, uniform capture and uniform share are equivalent. Flatness itself is sufficient and is not necessary for capture. [RankWindow.lean:44](./formal/TensorEngine/Proofs/StepShare/RankWindow.lean#L44) · [claims/step_share.py:75](./tensor_engine/claims/step_share.py#L75)
+
+**Proved.** A hard rank cap can replace \(r\) by an upper bound if the conditioning hypothesis covers the actual positive spectrum. Treating \(r\) selected directions as the whole Frobenius norm is invalid. For example, count one singular value equal to \(1\) and leave \(N\) singular values equal to \(1/2\) out of the count. With \(\varepsilon=0\), even the counted direction has \(t=(1+N/4)^{-1/2}\to0\). For a selected set accounting for a fraction \(a\) of \(F^2\), the same proof gives \(t_i\ge v\sqrt{a/(rK)}\) on that set. Only its own covariance mass may be credited.
+
+**Proved.** There are two sharpenings relevant to an engine implementation.
+
+1. The sharp worst-case lower endpoint from the conditioning data is \(v_0/\sqrt{1+(r-1)K}\). Keep the \(i\)-th term exact when bounding \(F^2\). One small singular value and \(r-1\) values \(\sqrt K\) times as large attain it. The corresponding upper endpoint is \(1/\sqrt{1+(r-1)/K}\). Minimizing \(q\) on this smaller interval gives a stronger rank-specific certificate. For exactly flat rank and known damping the coefficient is exactly \(q(v/\sqrt r)^2 Q_C\).
+2. Even the engine’s weaker saturated-branch wording, a positive fraction of counted directions in the band, has a consequence when combined with **quantitative, uniform** balance on the whole counted spectrum. One in-band direction implies \(t_i\ge\delta/\sqrt K\) for every counted direction. Hence \(c(\delta/\sqrt K)^2 Q_C\) is available for that spectrum. This proves an order-one result under those premises even when the sufficient arithmetic test for the sharper \(c(\delta)\) fails. A branch name without its hypotheses supplies no numerical \(K\). [calculus.py:1554](./tensor_engine/calculus.py#L1554) · [newton_schulz.py:156](./tensor_engine/newton_schulz.py#L156)
+
+**Proved.** The choice \(\delta=1/500\) is a convenient rational certificate, not an optimum intrinsic to release ranks. One can compute the exact interval minimum without searching a grid. Write \(p(x)=ax+bx^3+dx^5\) for the shipped quintic and \(q=p^{\circ5}\). Map the interval forward five times. At each step the new endpoints are the extrema at the old endpoints and at the positive roots of \(a+3bx^2+5dx^4=0\) lying inside. This is exact by continuity and the derivative test. In particular, if \(w\) is the larger positive critical point, \(c(1/500)=p(w)\). To check the last equality, the first four image intervals have upper endpoint \(p(u)\), where \(u\) is the smaller positive critical point. Their lower endpoints are \(p^{\circ j}(1/500)\), \(1\le j\le4\). The fourth lower endpoint lies in \((0.278,0.280)\), \(w\) lies inside the fourth interval, and both endpoint images exceed \(p(w)\). All these comparisons are rational interval checks on a quintic and two square roots.
+
+**Numerical.** For the shipped coefficients, \(c(1/500)\simeq0.681831462177\), \(c(1/500)^2\simeq0.464894143\). The smallest threshold preserving this same worst-case band minimum is about \(0.00150512307\), the small increasing-branch solution of \(q(t)=p(w)\). For exactly flat \(r=256,v=1\), the appropriate scalar is instead \(q(1/16)\simeq1.07052445\). This illustrates why optimizing a universal band and computing a release coefficient are different calculations. [Refereed scalar checks](./results/pro_answers/verify/P236.md)
+
+**Proved.** The weakest qualitative spectral-overlap condition has an exact answer. Define
+\[
+ B_C(a)=\sum_{t_i\ge a}b_i .
+\]
+For any family of such steps and covariances at fixed NS5,
+\[
+ \inf\kappa_C>0
+ \quad\Longleftrightarrow\quad
+ \exists a,\eta>0\ \ \forall\text{ family members},\ B_C(a)\ge\eta .
+\]
+Sufficiency gives \(c(a)^2\eta\). For necessity, if \(\kappa_C\ge k>0\), split the sum at \(a=\sqrt{k/2}/A\). The part below \(a\) contributes at most \(A^2a^2\sum b_i\le k/2\); the rest contributes at most \(H^2 B_C(a)\). Thus \(B_C(a)\ge k/(2H^2)\). In particular a fraction of the *number* of directions is insufficient. Equivalently, since \(c_0t\le q(t)\le At\) on \([0,1]\), with \(c_0=17/25\), uniform positivity of
+\[
+ \frac{\|Y C^{1/2}\|_F^2}{D^2\operatorname{tr}C}
+\]
+is necessary and sufficient as well. These are alternatives for a declared law that can prove weighted overlap without proving flatness.
+
+**Proved.** V3 refutes share and floor alone even with the stated saturated-count reading at a finite instance. With \(s_i=i^{-2}\), \(C=u_ru_r^\top\), \(\varepsilon=0\), \(Q_C=v=1\), while \(t_r=r^{-2}/\sqrt{\sum_{i\le r}i^{-4}}\). Since \(q'(0)=A\), \(\kappa_C\sim A^2r^{-4}/\zeta(4)\). For every fixed \(a>0\) the weakest direction eventually contributes zero to \(B_C(a)\). An even simpler fixed-rank control is \(Y=\operatorname{diag}(1,h)\), \(C=e_2e_2^\top\), \(h\downarrow0\). Half the directions are saturated while all the test energy is on the other half. [P236 referee, V3–V4](./results/pro_answers/verify/P236.md)
+
+## 2. What the four obligations prove
+
+**Proved.** The composition is a theorem about **two input measures at each relevant time, plus a depth statement in another space**. The objects to bind in a certificate are as follows.
+
+| Obligation | Object that the proof must use |
+|---|---|
+| Own | \(C_{\mathrm{own},T}=\sum_j w_j x_{Tj}x_{Tj}^{\top}\), using the executed use’s actual inputs and nonnegative exposure weights. For a routed member use its selected inputs. |
+| Population | \(C_{\mathrm{pop},T}=\mathbb E[xx^\top\mid\text{declared current model, use and exposure}]\), for the specified fresh law. An empirical own-input Gram supplies no general lower bound for this measure. |
+| Persistence | The **current** \(C_{\mathrm{own},T}\) or \(C_{\mathrm{pop},T}\), tested against \(Y_T=\operatorname{filtered}(G_0,\ldots,G_T)\). The ledger’s projection is onto the complement of the current frame. The code defines no third “momentum covariance.” |
+| Depth | \(d_l=J_l U_l\) in the residual or output tangent space. Generally there is **no input-side \(C\)** for this obligation. If the use separately specifies a collection of right-input tangents \(\xi\), its second moment \(C_{\tan}=\mathbb E[\xi\xi^\top]\) can also be tested by the window theorem. |
+
+**Proved — composition.** Fix one parameter and scaling domain. Suppose that for each required own/population use and time there is either a window or band-mass certificate on the actual \(Y_T,C_T\), or one of the quantitative frame or mean certificates below. Let \(k_*>0\) be the uniform infimum of the lower constants those certificates give. Then **all** those captures lie in \([k_*,H^2]\). For the common window and share hypotheses in the question one can take \(k_*=c(\delta)^2q_0\). If the parameter has a growing-depth obligation, additionally impose the residual adjoint and cone hypotheses below on the executed tangents. Then the depth coherence bound below holds simultaneously. The proof applies each lower bound to its own measure and takes the minimum. There is no multiplication of four unrelated lower bounds. A counterexample with \(\kappa_C\to0\) satisfying the window **and** \(Q_{C_T}(Y_T)\ge q_0\) on the failed use is impossible by §1.
+
+### Own and population
+
+**Proved.** `_rank` orders exponents. With ordinary cap \(R\) it first orders \(R\) and the read fan-in, obtaining the own frame exponent \(f\), then orders \(f\) and fan-out, returning \(r=\min(f,\mathrm{fan\_out})\). With full cap \(f=\mathrm{read\_fan\_in}\). An `ExactRank` must lie below both fan exponents. `certificates` calls `_capture` twice, with frame \(f\) for own and read fan-in for population. When `frame.le(r)` and the transform is flat, the **corrected** tuple is `ROW_SPACE_SHARE`, `NORMALISATION_FLOOR`, `FLAT_SPECTRUM`, and `transform.spectrum_assumption`. Scope the first two and the quantitative window to the relevant operands. Then §1 proves the lower bound. The law label and position nullity are never consulted on this branch. Exponent equality cannot establish literal spanning or determine \(q_0\). [capture.py:262](./tensor_engine/capture.py#L262) · [capture.py:284](./tensor_engine/capture.py#L284) · [capture.py:427](./tensor_engine/capture.py#L427)
+
+**Proved — frame route.** Let \(S\) be the relevant own or dictionary space, of dimension \(d_S\), and suppose
+\[
+ C\succeq \frac{\gamma\,\operatorname{tr}C}{d_S}P_S,\qquad
+ b_S=\frac{\|YP_S\|_F^2}{F^2}.
+\]
+Summing `orthogonalise_quad_ge` over a weighted eigenbasis of \(C\) gives
+\[
+ \kappa_C\ \ge\ c_0^2\frac{\operatorname{tr}(YCY^\top)}
+                                {D^2\operatorname{tr}C}
+ \ \ge\ c_0^2 v^2\,\gamma b_S/d_S .
+\]
+This closes on bounded \(d_S\), a uniform gap, floor and in-frame energy. `OWN_FRAME_GAP` supplies the normalized own gap; `DICTIONARY_GAP` must supply the gap for the **weighted law in question**. For example, orthonormal dictionary vectors with probabilities \(1-h,h\) have perfect unweighted Gram conditioning and population gap tending to zero. With a fixed finite dictionary, positive width-independent atom weights and the appropriate Gram gap give the needed population statement. An own empirical measure needs its own gap or share. In the window one can sharpen the estimate by using \(Q_C\ge(\gamma/d_S)\operatorname{tr}(P_{\mathrm{row}(Y)}P_S)\). A bound proportional to \(1/d_S\) alone proves no width-uniform lower bound for unbounded \(d_S\). [capture.py:125](./tensor_engine/capture.py#L125) · [claims/capture.py:11](./tensor_engine/claims/capture.py#L11) · [Capture.lean:88](./formal/TensorEngine/Proofs/Capture.lean#L88)
+
+**Proved — mean route.** For one plain linear VJP let \(\mu\) and \(b\) be its input and cotangent position means. The exact identity is \(G=Nk\,b\mu^\top+R=M+R\). Assume \(M\ne0\), \(\|R\|_F\le e\|M\|_F\) with uniform \(e<1\), and \(C\succeq\mu\mu^\top\) with \(\|\mu\|^2/\operatorname{tr}C\ge m_0>0\). At a first update \(Y\) proportional to \(G\),
+\[
+ \kappa_C\ge c_0^2v_0^2m_0(1-e^2).
+\]
+Indeed, the distance of \(M\) to the line through \(G\) is at most \(\|M-G\|\le e\|M\|\). Thus the squared cosine is at least \(1-e^2\), and \(\|G\widehat\mu\|^2/\|G\|_F^2\) is at least that squared cosine. Apply the covariance Gram bound. `COTANGENT_MEAN_SHARE` supplies a nonvanishing mean term for active cotangents; `CENTERED_REMAINDER` supplies \(e\); the `MEAN` reading supplies the input mean-energy share of the specified law. For a fresh law the mean must be the same one or have proved overlap with it. For later steps the dominance must apply to the filtered sum or be replaced by a persisted-share proof. `_capture` correctly declines the single-VJP decomposition for grouped/convolutional/multiple uses and declines the unqualified position-null mean argument. [capture.py:142](./tensor_engine/capture.py#L142) · [capture.py:299](./tensor_engine/capture.py#L299) · [Capture.lean:28](./formal/TensorEngine/Proofs/Capture.lean#L28)
+
+**Proved.** For a smaller-rank diffuse population with \(C/\operatorname{tr}C\preceq M I/p\), \(\kappa_C\le MH^2r/p\). Fresh isotropic \(C=I_p\) gives \(Q_C=r/p\) exactly, including when the own inputs lie entirely in the update row space. This refutes transferring an own certificate to population. A `DIFFUSE` or `UNKNOWN` smaller-rank branch, or a position-null `MEAN` branch without a contrast proof, supplies no positive lower bound from its outcome. `KEY_CONTRAST` and `DIFFUSE_LAW` on an undetermined branch are possible further readings. `Capture.stated` deliberately excludes that branch’s premises from the successful-premise union. [capture.py:118](./tensor_engine/capture.py#L118) · [capture.py:301](./tensor_engine/capture.py#L301)
+
+### Persistence
+
+**Proved.** For \(P=I-P_{S_T}\), `LEDGER_BOUND` and `MOMENTUM_LEDGER` yield
+\[
+ \|Y_TP\|_F\le L_{\rm filt}\,q_{\max}d_{\max}\le\ell\|Y_T\|_F,\qquad \ell<1 .
+\]
+Use the executed filter normalized to unit DC gain for the relative leakage calculation, including its start term. Use the actual filter scale and actual \(\varepsilon\) for \(v_T\). Orthogonality gives \(b_{S_T}\ge1-\ell^2\). Therefore a frame-gap route gives
+\[
+ \boxed{\quad \kappa_{C_T}\ge c_0^2v_0^2\,\gamma(1-\ell^2)/d_S .\quad}
+\]
+Inside the band the stronger bound is
+\[
+ \kappa_{C_T}\ge
+ c(\delta)^2\frac{\gamma}{d_S}
+       (1-\ell^2)\frac{F_T^2}{s_{\max}(Y_T)^2}.
+\]
+Indeed \(Y_T^\top Y_T\preceq s_{\max}^2P_{\mathrm{row}(Y_T)}\); take its trace against \(P_{S_T}\). This yields a constant even for growing \(d_S\) when the stable rank \(F_T^2/s_{\max}^2\) is a fixed fraction of \(d_S\). With zero leakage it applies to a fixed dictionary frame. No momentum and literal spanning are also valid zero-leak cases. The `spans` flag proves only the leakage conclusion for its designated frame. [capture.py:176](./tensor_engine/capture.py#L176) · [capture.py:325](./tensor_engine/capture.py#L325) · [claims/capture.py:75](./tensor_engine/claims/capture.py#L75)
+
+**Proved — counterexample to a \((1-\ell)^2\) retention ratio.** Use two paired, stationary input positions \(x_\pm=e_1\pm h e_2\) with equal weights. Then \(C=\operatorname{diag}(1,h^2)\); the input frame is fixed, and \(\ell=0\). Take one output row, Nesterov momentum \(0<\mu<1\), and \(\varepsilon=0\). Choose \(G_0=e_1^\top\) and
+\[
+ G_1=-\frac{\mu^2}{1+\mu} e_1^\top+h e_2^\top .
+\]
+These are actual linear VJPs, obtained with cotangents \(1,1\) and \(-\mu^2/(1+\mu)\pm1\), respectively, using the mean reduction. The executed second filter output is \(Y_1=\mu^2 G_0+(1+\mu)G_1=(1+\mu)h e_2^\top\). Both filtered matrices have rank one, exact balance, floor one and an in-band singular value. Both raw VJPs have a uniform cotangent mean share and satisfy mean dominance for small \(h\). Nevertheless the two captures are \(q(1)^2/(1+h^2)\) and \(q(1)^2h^2/(1+h^2)\). Take \(h=1/n\). This refutes **every** positive retention factor depending only on \(\ell\), even at \(\ell=0\). What fails is persisted \(C\)-weighted share. A relative perturbation bound in the norm \(\|\,\cdot\,C^{1/2}\|_F\) would give a squared reverse-triangle factor; the shipped ledger bounds a different norm. [calculus.py:2039](./tensor_engine/calculus.py#L2039) · [Capture.lean:390](./formal/TensorEngine/Proofs/Capture.lean#L390)
+
+### Depth
+
+**Proved.** `CAPTURE_DESCENT` gives \(\langle G,U\rangle_F\ge c_0F^2/D\) when \(G\) is the matrix being orthogonalised. At a first update with \(Y=\lambda G\), \(\lambda>0\), apply descent to \(Y\) and divide by \(\lambda\). If \(G=J^*\rho\) for the tested residual \(\rho\), this bounds \(\langle\rho,JU\rangle\). The identity of that residual, its normalization and the adjoint relation are essential. Positive descent is one scalar inequality. It does not imply a bound on capture at an arbitrary fresh input. For example a rank-one gradient on \(e_1\) gives strictly positive descent and zero action on \(e_2\). Even the map \(J(B)=B_{11}\) on \(2\times2\) matrices has no representation \(\|J(B)\|^2=\operatorname{tr}(BCB^\top)\) valid for all \(B\), as testing \(E_{11}\) and \(E_{21}\) shows. [claims/capture.py:32](./tensor_engine/claims/capture.py#L32) · [capture.py:438](./tensor_engine/capture.py#L438)
+
+**Proved.** There is a first-step bridge stronger than descent alone. For fixed \(Y\), write \(U=YB_Y\) with \(B_Y\succeq0\) diagonal in its right singular basis, with positive-direction eigenvalues \(q(t_i)/s_i\). This is the right-factor identity in `Capture.nsIter_mul`. Thus for \(Y_l=\lambda_l J_l^*\rho\), the effective operator on residuals at that step is the positive map \(K_l=\lambda_l J_l R_{B_l}J_l^*\), where \(R_B\) is right multiplication by \(B\). Suppose `DEPTH_RESIDUAL_SHARE` means \(\|P_{\mathrm{ran}K_l}\rho\|\ge\rho_*\|\rho\|\), and `DEPTH_CONE_GEOMETRY` supplies condition number \(\le Q_*\) on the positive spectrum, comparable tangent sizes, the claimed stripped transport, and cone preservation at later steps. The weighted Kantorovich inequality applied in an eigenbasis gives
+\[
+ \cos(\rho,d_l)\ \ge\ \alpha=\rho_*\frac{2\sqrt{Q_*}}{1+Q_*}.
+\]
+Consequently \(\|\sum_l d_l\|\ge\alpha\sum_l\|d_l\|\). If \(a\le\|d_l\|/s\le b\) for every one of \(L\) blocks, then
+\[
+ \alpha^2(a/b)^2L\ \le\
+ \frac{\|\sum_l d_l\|^2}{\sum_l\|d_l\|^2}\ \le L.
+\]
+The floor provides the NS descent amplitude; the cone and comparable-size hypotheses provide coherence. If an absolute tangent amplitude in specified units is required, \(s\) must be controlled in those units. At later steps \(Y_l\) need not be proportional to the current adjoint gradient. At tied uses even \(G_1=-G,\ G_2=2G\) gives positive summed descent and negative descent at the first use. The existing tied-use refusal is necessary. [Capture.lean:168](./formal/TensorEngine/Proofs/Capture.lean#L168) · [Capture.lean:470](./formal/TensorEngine/Proofs/Capture.lean#L470) · [tests/test_capture.py:568](./tests/test_capture.py#L568)
+
+## 3. Release rows at `9ca8e43e5`
+
+**Proved — table conventions.** The following are code-reading predictions for the archived trace axes, default capture joint law, and the printed optimizer assignments. **Flat** in the tables means own **CONDITIONAL** and population **CONDITIONAL**, each on its separately scoped share and floor plus the corrected spectral tuple and window. **Dictionary** means both are **CONDITIONAL** on `DICTIONARY_GAP` and `NORMALISATION_FLOOR`, with the frame coverage just proved, or directly on the question’s scoped \(Q_C\) and window. **Spans** means the code emits persistence **DERIVED** because `cap is None`; its mathematical content is zero leakage from the ambient input space. **Cone** means depth **CONDITIONAL** on `DEPTH_RESIDUAL_SHARE`, `DEPTH_CONE_GEOMETRY`, `NORMALISATION_FLOOR` and the specified residual interpretation. A row with all its quantitative premises supplied has a **DERIVED implication**. The release claim about its actual history remains **CONDITIONAL**.
+
+**Proved — Moonlight.** The recorded hidden-matrix transform is `UnitRMS(Orthogonal(rank="full", branch="polar", ...), by="shape")`. Every listed Muon matrix has both fans of width exponent one. Thus `_rank` returns \((n,n)\) in exponent notation, including rectangular matrices. At base width 256 the **integer** counted ranks differ as follows. [Llama rendering:22](./results/pro_answers/P157-llama-engine.txt#L22) · [GDN rendering](./results/pro_answers/P157-gdn-engine.txt) · [KDA rendering](./results/pro_answers/P157-kda-engine.txt)
+
+| Model and parameter | `input_laws` prediction | Base \(r\) | Own / population | Persistence | Depth |
+|---|---|---:|---|---|---|
+| Llama `wq` | FRAME | 256 | Flat | Spans | Cone |
+| Llama `wk`, `wv` | FRAME | 64 | Flat | Spans | Cone |
+| Llama `wo` | MEAN | 256 | Flat | Spans | Cone |
+| Llama `w1`, `w3`, `w2` | FRAME | 256 | Flat | Spans | Cone |
+| GDN/KDA delta blocks 0–2 `wq`, `wk`, `wv`, `g_proj` | FRAME in block 0, UNKNOWN in blocks 1–2 | 256 | Flat | Spans | absent |
+| GDN `a_proj`, `b_proj`; KDA `b_proj` | Same as the block input | 4 | Flat | Spans | absent |
+| GDN/KDA delta blocks `wo` | UNKNOWN | 256 | Flat | Spans | absent |
+| GDN/KDA attention block 3 `wq`, `wk`, `wv`, `wo` | UNKNOWN | 256, 64, 64, 256 | Flat | Spans | absent |
+| GDN/KDA `w1`, `w3`, `w2` in all four blocks | UNKNOWN | 256 | Flat | Spans | absent |
+
+**Proved — basis for the law predictions.** Fixed-vocabulary lookup starts FRAME. RMSNorm and a linear read pass it through. Attention averages the values, sending FRAME to MEAN at Llama `wo`; RoPE on queries and keys does not change which operand `Attend.capture_inputs` reads. Llama’s depth-suppressed writes are dominated in the typical-stream comparison, so the leading MLP input remains FRAME; the two FRAME SwiGLU factors give FRAME. The hybrid traces grow width only. Their first delta scan returns UNKNOWN at the default joint law; the output gate product and co-leading residual join carry UNKNOWN into the first MLP and later blocks. Only the attention block has `n64` keys and values. The delta blocks’ keys and values are `n256`. The gates’ `n4` is \(n/64\), and the `n704` FFN width also grows with \(n\). KDA `f_down`/`f_up`, short-convolution weights, embedding and head are outside this Moonlight Muon list. No release-row decision here derives a Gaussian kernel for attention. [experiments/models/llama.py:45](./experiments/models/llama.py#L45) · [capture.py:196](./tensor_engine/capture.py#L196) · [primitives/attend.py:130](./tensor_engine/primitives/attend.py#L130) · [primitives/delta_rule.py:525](./tensor_engine/primitives/delta_rule.py#L525) · [P160 referee](./results/pro_answers/verify/P160.md)
+
+**Proved — DeepSeek-V4.1.** Write \(n,E,G\) for width, experts and granularity, and \(h=n/(2G)\) for the physical routed hidden width. The base is \((64,4,1)\). The rank comparisons use per-member fans. The same rows occur in the encoder and decoder. [P156 rendering:15](./results/pro_answers/P156-engine-9ca8e43e5.txt#L15) · [P156 shapes:100](./results/pro_answers/P156-engine-9ca8e43e5.txt#L100) · [experiments/models/deepseek.py:96](./experiments/models/deepseek.py#L96)
+
+| Parameter | Input law | Rank order and base \(r\) | Own / population | Persistence | Depth |
+|---|---|---|---|---|---|
+| `wq_a`, `wq_b` | FRAME | equal fan exponents, 32 each | Flat | Spans | Cone |
+| `out.wo_a`, `out.wo_b` | UNKNOWN | equal fan exponents, 16 per group and 32 respectively | Flat | Spans | Cone |
+| `shared_gate`, `shared_up`, `shared_down` | FRAME | equal fan exponents, 32 each | Flat | Spans | Cone |
+| Routed `w_gate`, `w_up` | FRAME | \(h\) has lower granularity exponent than fan-in \(n\); \(r=h\), base 32 | Dictionary | Spans | Cone |
+| Routed `w_down` | FRAME | fan-in \(h\le n\) by exponent; \(r=f=h\), base 32 | Flat | Spans | Cone |
+| `router.weight` | FRAME | \(EG\) and \(n\) unordered; physical base minimum 4 | **UNDETERMINED** for both | **UNDETERMINED** | Cone |
+
+**Proved.** The mHC read of the leading stream preserves its value law; the depth-suppressed writes do not replace it. The latent query norm preserves FRAME. The attention output passes through compressed/rotated values, for which that frame law is lost. The two per-member SwiGLU input projections and their product preserve FRAME in the graph sweep. For an expert, a claim about the selected-token probabilities still belongs to its declared measure. The router’s physical minimum at one build does not order \(EG\) and \(n\) on the other scaling rays. A specified `Graph.along` can resolve that comparison. `Balanced.assumes` returns its own spectrum/rank premises, and `certificates` checks membership of the NS contract before constructing a record. This excludes the embedding/head, hyper-connection and relevant KV/indexer `Balanced` rows even when their structure prints `flat`. Kimi K3 is an additional rendering outside P236’s four-section count. Its latent-MoE router also compares \(EG\) with \(n\), so it too retains the section-level contract under this rule. [primitives/mix.py:311](./tensor_engine/primitives/mix.py#L311) · [primitives/grouped.py:88](./tensor_engine/primitives/grouped.py#L88) · [update_norms.py:358](./tensor_engine/update_norms.py#L358) · [capture.py:410](./tensor_engine/capture.py#L410) · [experiments/models/kimi.py:144](./experiments/models/kimi.py#L144)
+
+**Proved.** At the specified \(\delta\), the original arithmetic test is exactly \(K/v_0^2\le250000/r\). At base ranks \(4,16,32,64,256\) the ceilings are respectively \(62500,15625,7812.5,3906.25,976.5625\). Thus all those ranks permit a nonempty window. Along a release width transfer use the new integer rank, e.g. \(n,\ n/4,\ n/64\) for a square matrix, the recorded GQA projection and a delta scalar gate. At \(r=4096\) the ceiling is about \(61.04\). A single base pass certifies neither another width nor another time. An exactly flat, undamped spectrum already leaves every fixed positive-\(\delta\) all-direction window as \(r\to\infty\). “\(\Theta(1)\) inside the window” is a uniform assertion on the stated domain. [newton_schulz.py:156](./tensor_engine/newton_schulz.py#L156) · [P236 referee, V4](./results/pro_answers/verify/P236.md)
+
+## 4. Engine decision, names and conformance
+
+**Proved — sound decision rule.** At `solve.py:3338–3348`, construct `d.capture` before changing any charge. For each parameter originally charged `ORTHOGONAL_INPUT_CAPTURE`:
+
+1. Read its resolved transform and scalar, orientation and member fans, active uses, rank order, propagated law and `law_stated`, required input measures, time/domain, and applicable depth record. Bind the filter, damping and spectrum witnesses to that member. For `UnitRMS`, obtain the spectrum premise from the inner `Orthogonal`.
+2. For each required use prove a positive lower constant by the window, weighted-band, frame or mean route. For later steps use actual filtered share or a valid persistence bridge. For required depth use the executed residual bridge and cone bound. Record which statements supply each hypothesis. A conditional premise is admissible if it says precisely what the proof uses. A `CONDITIONAL` outcome string alone is insufficient.
+3. On success, attach `Decided(ORTHOGONAL_INPUT_CAPTURE.name, Decision.DERIVED, reason)` **to that parameter**. Include the domain, covariance, lower and upper bounds, and premise names in the reason. Join the consumed premises into `by_param[name]` and remove the opaque contract from that parameter’s charges. Preserve the proven attainment and scale-free capture consequences without reintroducing them as assumptions.
+4. Assemble `d.stated` from the surviving charges by owner, including independently sourced charges. Keep the name wherever any owner still needs it. `decide` only merges reasons by name and outcome; it neither deletes a charge nor puts a decision on the corresponding exported `Rule`. Keep a parameter-keyed decision or store it on `Capture` and propagate it to `Rule.decided`. A global `reduced` across the union would discard provenance. [solve.py:3301](./tensor_engine/solve.py#L3301) · [solve.py:3338](./tensor_engine/solve.py#L3338) · [solve.py:3407](./tensor_engine/solve.py#L3407) · [assumptions.py:299](./tensor_engine/assumptions.py#L299) · [parameterization.py:249](./tensor_engine/parameterization.py#L249)
+
+**Proved — premises and refusal.** The window route can reuse the existing names if their witnesses carry \(K,v_0,q_0\), the integer rank bound, domain and covariance/time scope. Otherwise the quantitative rank-window relation and the history-specific weighted share must remain explicit `Stated` premises. Where the frame or mean route supplies the lower bound, charge its actual gap or dominance hypotheses. Where depth is required, record any missing adjoint/transport link. The branch, flat-spectrum and independently read `full_rank_gradient` charges stay as in P236. Share and floor are available premises **after** discharging the contract; deriving them from the contract being discharged would be circular. Refuse the decision for an unsupported executed transform or orientation, unordered ranks on the requested rays, an unsupported smaller-rank law, missing temporal or depth evidence, zero tested energy, or failure of the proposed lower-bound witnesses with no alternative proof. A failed sufficient window test alone is not a proof of failed capture. [calculus.py:2060](./tensor_engine/calculus.py#L2060) · [assumptions.py:241](./tensor_engine/assumptions.py#L241) · [capture.py:418](./tensor_engine/capture.py#L418)
+
+**Heuristic — static golden prediction, with explicit test conditions.** For a regression that **charges the above scoped quantitative premises on every eligible conditional branch**, preserves the current orientation/rank/undetermined refusals, and tests section unions, my code-reading prediction is **17 of 35 golden sections lose the opaque name; 18 retain it**. The predicted partition is checkable without relying on the count:
+
+| Section loses the name | Section retains the name |
+|---|---|
+| Five ordinary MLP sections; seven `deep` sections comprising the three `deep` variants, `deep_alpha_half`, `deep_biases_posembed`, and the two `deep_normalized` graphs; three `pretrained` sections; the two `readout_stack* / hyperp` sections | Five `attn_*` sections and four `transformer*` sections with an unclosed fixed-output read; `deep_modern_tied_pos` with the transposed tied head; `hdit` with its fixed patch readout; `hourglass` and the two `readout_stack* / muon` sections with unordered level widths; four `moe*` sections with unordered router fans |
+
+**Proved — interpretation of the prediction.** The two `readout_stack* / hyperp` cases differ from plain Muon because the zero-initialized `mid.down` cannot be put on the sphere. Its plain Muon charge can close without certifying a retracted update on the other matrices. The pretrained graphs update only the designated first-layer or embedding parameters. The existing golden renderer prints the union of names, not per-parameter quantitative witnesses. Therefore neither the 17/35 prediction nor the 3/4 release prediction is a finding that the archived histories meet those premises. A rule requiring supplied numerical witnesses instead of emitting scoped conditional premises must only remove names for witnesses actually supplied. On the unchanged commit the reported names are still present. No coefficient computation in this proposal changes, and the 1,526 reads are not 1,526 independent discharges. [tests/derivation_grid.py:11](./tests/derivation_grid.py#L11) · [tests/models_pretrained.py:16](./tests/models_pretrained.py#L16) · [model_zoo/models.py:557](./tensor_engine/model_zoo/models.py#L557) · [tools/behaviour_dump.py:62](./tools/behaviour_dump.py#L62)
+
+**Proved — positive executed-path test specification.** Use `derive_for` on a single dense linear matrix with the release NS5 transform. Build its `EngineOptimizer` group with zero decay, known lr, float64 and known shape scalar. Use the four equally weighted inputs \(2e_j\) and cotangents \(2e_j\) with mean reduction, giving \(C=I_4\) and \(G=I_4\). On the first Nesterov step \(Y=(1+\mu)I_4\). Choose \(\varepsilon=F/4\), so \(v=4/5\), \(K=1\), \(q_0=1\), \(t_i=2/5\). Recover \(U\) from the actual parameter displacement divided by the signed lr and shape scalar. Assert \(\operatorname{tr}(UCU^\top)/\operatorname{tr}C\ge c(1/500)^2\), and separately compare to \(q(2/5)^2\) at a float64 tolerance. This exercises the normalizer, filter, covariance normalization and wrapper. Also assert the parameter decision and its charged premises. A test recognizing the assumption names alone misses all four execution errors. [torch_optim.py:226](./tensor_engine/torch_optim.py#L226) · [calculus.py:2242](./tensor_engine/calculus.py#L2242) · [tests/test_capture.py:520](./tests/test_capture.py#L520)
+
+**Proved — negative executed-path test specification.** At size 256, make the second Nesterov output \(Y=\operatorname{diag}(i^{-2})\) and test on \(C=e_{256}e_{256}^\top\), with \(\varepsilon=0\). This is a realizable history even if the *current* batch supplies only the last input direction. Pick its VJP \(G_1\), then use a previous basis batch realizing \(G_0=[Y-(1+\mu)G_1]/\mu^2\). Share and floor are one. The balance/window witness fails since \(K=256^4\), and the tested covariance has zero mass in the specified band. The decision must refuse the claimed \(c(\delta)^2q_0\) bound. The rectified test at `test_capture.py:529` should also check the spectral premises on the positive branch; the tied-use and rank-order tests at lines 539 and 552 remain negative controls. [tests/test_capture.py:525](./tests/test_capture.py#L525) · [P236 referee, V3](./results/pro_answers/verify/P236.md)
+
+**Numerical.** The positive test’s scalar prediction is \(q(2/5)\simeq1.08585442\). The referee’s executed negative value is about \(5.1\times10^{-5}\). The real theorem describes the shipped polynomial and orientation logic; the sharp algebraic inequality is not a bitwise guarantee for every floating dtype. If an actual implementation has \(\|(\widehat U-U)C^{1/2}\|_F/\sqrt{\operatorname{tr}C}\le e_{\rm arith}\), its certified lower bound is \((c(\delta)\sqrt{q_0}-e_{\rm arith})_+^2\) by the reverse triangle inequality. I ran no tests, builds, Lean, derivations or training and edited no files.
+
+## 5. Lean statement and proof dependencies
+
+**Proved — formalization specification.** The following three declarations suffice for the window route. They describe proposed declarations, not existing checked theorems.
+
+- `ns5_ge_bandMin` takes \(0<\delta\le1\) and \(t\in\mathrm{Set.Icc}\,\delta\,1\), and proves `bandMin δ ≤ Updates.nsPoly^[5] t`, with `0 < bandMin δ`. Define the minimum using continuity of the polynomial iterate and `isCompact_Icc.exists_isMinOn`. Obtain positivity from `Updates.nsPoly_iterate_growth`. For the rational engine constant specialize `newton_schulz_band_identity_holds` or `Updates.nsPoly_band` directly, obtaining \(17/25\le q(t)\) when \(1/500\le t\le1\). No new interval computation is needed for that specialization. [UpdatesBasic.lean:323](./formal/TensorEngine/Proofs/UpdatesBasic.lean#L323) · [Updates.lean:305](./formal/TensorEngine/Proofs/Updates.lean#L305)
+- `ns5_covariance_trace` takes rectangular \(Y\), \(C:\mathrm{Matrix}\;(\mathrm{Fin}\ n)\;(\mathrm{Fin}\ n)\;\mathbb R\), `C.PosSemidef`, `0 < C.trace`, and a thin positive SVD. Its conclusion is the weighted trace identity in §1 for `Ops.orthogonalise 5 eps Y`. Rewrite by `newton_schulz_spectral_identity_holds`, use the orthonormal-column identities, cycle the finite trace, and expand the diagonal products. Equivalently use `nsIter_gram`, `phi_iterate_eq_sq`, and `quad_orth_diag` on the full Gram, with zero eigenvalues contributing zero. To prove the frame/mean alternative, diagonalize \(C\) by `Rules.Actions.exists_orth_diag`, multiply `Capture.orthogonalise_quad_ge` by each nonnegative covariance eigenvalue, sum using `Finset.sum_le_sum`, and divide by positive trace. This last argument yields the Gram-weighted lower bound; the **band** bound uses the scalar iterate on the spectrum of \(Y\). [NewtonSchulz.lean:20](./formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean#L20) · [NewtonSchulz.lean:128](./formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean#L128) · [NewtonSchulz.lean:145](./formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean#L145) · [Updates.lean:289](./formal/TensorEngine/Proofs/Updates.lean#L289)
+- `ns5_capture_of_rank_window` takes the trace lemma’s data, positive `s : Fin r → ℝ`, `∀ i j, s i ^ 2 ≤ K * s j ^ 2`, \(0<v_0\le F/(F+\varepsilon)\), \(0<\delta\le1\), \(rK\delta^2\le v_0^2\), and \(q_0\le\sum b_i\). Its conclusion is `bandMin δ ^ 2 * q0 ≤ capture ∧ capture ≤ (121/100 : ℝ)^2 * share`. Invoke `StepShare.rank_window_all` for every `i`, use \(s_i\le F\) from `Finset.single_le_sum` on squares, and apply `pow_le_pow_left₀`, `mul_le_mul_of_nonneg_left`, and `Finset.sum_le_sum`. This replaces the unproved step from the corrected flat `_capture` premises to `ORTHOGONAL_INPUT_CAPTURE`. [RankWindow.lean:44](./formal/TensorEngine/Proofs/StepShare/RankWindow.lean#L44)
+
+**Proved — composition specification.** State `capture_contract_of_obligations` with indices for use, measure and time, a uniform positive lower constant, and witnesses for one of the proven covariance routes at each index. Its depth conclusion is a separate conjunct on `J l`, `ρ` and `d l`. For the history/frame constructor use `momentum_ledger_identity_holds` and the squared Frobenius orthogonal projection identity. For the mean constructor use `linear_mean_decomposition_identity_holds`. For first-step depth use `nsIter_mul`, `capture_descent_identity_holds`, adjointness and `depth_cone_identity_holds`; sum the common-residual inequalities and apply Cauchy–Schwarz. The composition theorem must quantify over the **same** member, filtered history and target measure in its witness and conclusion. That typing condition prevents both unsound transfers exposed here: first-step share to a later filtered step, and gradient descent to arbitrary input-covariance capture. [Capture.lean:28](./formal/TensorEngine/Proofs/Capture.lean#L28) · [Capture.lean:315](./formal/TensorEngine/Proofs/Capture.lean#L315) · [Capture.lean:390](./formal/TensorEngine/Proofs/Capture.lean#L390) · [Capture.lean:470](./formal/TensorEngine/Proofs/Capture.lean#L470)

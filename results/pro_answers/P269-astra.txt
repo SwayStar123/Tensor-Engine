@@ -1,0 +1,279 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved — the answer depends on which transfer observable the engine promises.** On every routing history, if \(E/D\to\infty\) with fixed \(k\), a uniformly sampled expert receives no loss-gradient update with probability tending to one. For an independent, balanced fresh selection, its entire learned expert contribution converges to zero **in probability, for every choice of AdamW coefficients**, even coefficients that diverge. For the executed sign-bias rule, the uniform-expert theorem still holds. The fresh-token theorem needs an additional hypothesis. I give sign-rule examples with fresh trained-expert probability exactly zero and exactly one, and a nonzero one-shot Adam memory limit in the latter example.
+
+**Proved — consequence for P190.** The engine should refuse **population-wide routed transfer** on the uncovered ray. A refusal of **all fresh-token learning** would be mathematically false. On covered rays, the four routed rows have a conditional coefficient map. Its two essential inputs are the law of the selected gradient and the response on the optimizer clock. Neither follows from the signed load update. The nine dense rows can retain their \(E^0\) factors even on an uncovered ray, subject to their own forward, backward and response hypotheses.
+
+The labels below apply to each paragraph or table they introduce. “Proved under” includes algebraic consequences of explicitly stated engine hypotheses. “Numerical” identifies existing measurements. The proposed engine outputs and tests are specifications for review. I read master at `9ca8e43e5f`, edited no files, and ran no tests, builds, Lean, derivations or training.
+
+## 1. Coverage, freshness and the three clocks
+
+**Proved.** Write \(N=E\) for w5, \(M=32B\), \(S=D/M\in\mathbb N_{>0}\), \(p=k/N\), and distinguish the following dimensionless counts from AdamW weight decay \(\lambda_{\rm wd}\).
+
+| Count | Value | Meaning |
+|---|---:|---|
+| \(\ell\) | \(Mp=32kB/N\) | Expected token selections of a balanced member per step |
+| \(u\) | \(Dp=kD/N=S\ell\) | Expected token selections of a balanced member in the run |
+| \(v_\infty\) | \(\ell/(1-\beta_2)=32kD/(c_2N)\) | Expected selections in a nominal stationary second-moment memory, for \(1-\beta_2=c_2 B/D\) |
+| \(v_t\) | \(\ell/w_t=v_\infty(1-\beta_2^t)\) | Count at the bias-corrected hit-statistic crossover, \(w_t=(1-\beta_2)/(1-\beta_2^t)\) |
+
+**Proved — the two duration crossovers.** The unit-count surfaces are
+\[
+ N_{\rm step}=32kB,\qquad N_{\rm run}=kD,\qquad
+ N_{{\rm hit},t}=32kB\,\frac{1-\beta_2^t}{1-\beta_2}.
+\]
+At \(t=1\) the hit surface equals the step surface. At stationarity its ratio to the run surface is \(32/c_2\). At \(t/S\to z\in(0,1]\), \(S\to\infty\), the ratio tends to
+\[
+ \frac{1-e^{-d_2z}}{d_2},\qquad d_i=c_i/32.
+\]
+Indeed \(1/w_t=\sum_{j<t}\beta_2^j\le t\), so the finite-run hit surface never exceeds \(kD\). At a positive run fraction the two surfaces have the **same ray exponent** and generally different constants. With fixed slow-clock constants, a genuine limit \(v_t\to0\) there also has \(u\to0\). At initialization those statements need not hold.
+
+**Proved — w5 constants.** The reference has \(S_0=4096\), \((\beta_{1,0},\beta_{2,0})=(0.9,0.95)\). The shipped linear-complement renderer gives \(d_1=409.6,\ d_2=204.8\). At \(B=8,D=2^{20},k=2\), the step, stationary hit, and run surfaces are respectively **512, 10,240, and 2,097,152 experts**. The stationary hit/run ratio is \(1/204.8\). A clock preserving exact exponential retention would use \(\beta_{i,0}^{S_0/S}\) and different finite constants. The actual renderer uses \(1-(1-\beta_{i,0})S_0/S\) and checks its range. [Clock renderer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_bridge.py:72>) · [w5 reference setup](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_prompts/P190_blind_w5-auxfree-bd.md:41>)
+
+### Arbitrary selectors and independent balanced selectors
+
+**Proved — pathwise support.** Let \(T_j\) be the top-\(k\) set at training position \(j\), \(U=\bigcup_{j\le D}T_j\), and \(F=|U|/N\). Then
+\[
+ |U|\le \min(N,kD).
+\]
+For an unselected expert all its private loss gradients vanish. This also applies to the corresponding **sigmoid** router row of w5, since selection is detached and only the selected scores enter the normalized weights. Starting at zero moments, the member has \(m_t=v_t=0\) throughout. Its parameters follow only the stipulated multiplicative decay. For \(0<\beta_2<1\), a slice has positive second-moment mass at the end iff it has ever had a nonzero slice gradient. Identifying this event with selection requires nonzero hit gradients. Identifying it with a nonzero *first* moment also requires absence of exact cancellation. Zero cotangents are an immediate counterexample to either unconditional identification. The stacked optimizer steps zero slices on the ordinary step clock. [Route backward](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:351>) · [Executed optimizer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:233>)
+
+**Proved — i.i.d. two-sided law.** Suppose positions independently choose uniform \(k\)-subsets. Then
+\[
+ f:=\mathbb EF=1-(1-p)^D,\qquad
+ (1-e^{-1})\min(1,u)\le 1-e^{-u}\le f\le\min(1,u).
+\]
+These follow by the product law, \(1-p\le e^{-p}\), concavity on \(0\le u\le1\), and the union bound. Moreover \(\operatorname{Var}F\le f(1-f)/N\). For two distinct members, their joint one-position miss probability is \((N-k)(N-k-1)/(N(N-1))\le(1-p)^2\). Raising to \(D\) gives nonpositive covariance of their ever-hit indicators. Thus the result describes the realized fraction when it concentrates. The threshold for **all** members being trained is more demanding. The expected number missing is \(m_0=N(1-p)^D\). The probability of at least one missing lies between \(m_0/(1+m_0)\) and \(\min(1,m_0)\), by the same variance bound and the second-moment inequality. In the usual sparse-\(p\) limit, full coverage costs about \(\log N\) hits per member.
+
+**Proved — a fresh token.** Take an independent uniform \(k\)-subset \(T_*\). Conditional on \(|U|=h\), \(Y=|T_*\cap U|\) is hypergeometric. In particular,
+\[
+ \mathbb E[Y/k\mid U]=h/N,\quad
+ \Pr(Y>0\mid U)=1-\frac{\binom{N-h}{k}}{\binom Nk},\quad
+ \Pr(Y=k\mid U)=\frac{\binom hk}{\binom Nk}.
+\]
+Unconditionally, the exact any-trained probability is
+\[
+ 1-\left(\frac{\binom{N-k}{k}}{\binom Nk}\right)^D,
+\]
+by conditioning on the fresh set first. It lies between \(f\) and \(\min(1,kf)\). For fixed \(k\) the all-trained probability is of order \(\min(1,u)^k\) for \(D\ge 2k\). An explicit lower bound is \((1-e^{-u/(2k)})^k\), by allocating disjoint blocks of \(\lfloor D/k\rfloor\) positions to the \(k\) fresh labels. An upper bound is \(\min(1,u^k)\), by assigning a witness position to each label and using the fact that sampling without replacement gives joint inclusion probability at most the product of the marginals.
+
+**Proved — what vanishes at the output.** Define the *learned expert contribution* by evaluating the final fresh inputs, selector and mixing weights twice, once with the trained private expert values, once with the same experts run under decay alone. Call the difference \(Z\). Pathwise \(Z=0\) on \(Y=0\), hence for every \(a>0\)
+\[
+ \Pr(\|Z\|>a)\le\Pr(Y>0).
+\]
+This proves the coefficient-independent convergence in probability when \(u\to0\). No boundedness of \(\eta\) or of the hit update is needed. A two-sided output bound needs attainment. For example, if \(\Pr(\|Z\|>a\mid Y>0)\ge b>0\), the lower bound is \(b\Pr(Y>0)\). Without it, zero marks or cancelling expert changes give zero output at perfect coverage. A claim about an unbounded second moment needs uniform integrability or an amplitude bound. A claim about the **total** initial-to-final MoE output also needs the changes in dense inputs, gates, decay and reselection. Even swapping two independently initialized experts can give an order-one difference with all learning rates zero. This is precisely the distinction between the held-selection and flip terms in the primitive. [Route change calculation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:345>)
+
+**Proved — the general fresh-token replacement.** Given the training history \(\mathcal H\), let \(\pi_e=\Pr(e\in T_*\mid\mathcal H)\) and \(J=\sum_{e\in U}\pi_e\). Then
+\[
+ J/k\le\Pr(Y>0\mid\mathcal H)\le \min(1,J).
+\]
+This follows from \(1_{Y>0}\le Y\le k1_{Y>0}\). A conditional upper bound \(\pi_e\le Ck/N\) suffices for the sparse-run impossibility. Exchangeability before observing training, including exact unconditional \(\Pr(e\in T_*)=k/N\), does not suffice.
+
+### What the executed sign rule actually guarantees
+
+**Proved — exact recurrence and a coverage lower bound.** Suppose \(0<\ell<1\), \(b_e(0)=0\), and let \(H_e(t)\) count the **batches** through step \(t\) in which \(e\) was selected at least once. Then
+\[
+ b_e(t)=\gamma t-2\gamma H_e(t).
+\]
+The next ranking is equivalently by \(s_e-2\gamma H_e(t)\). In particular an expert serving all \(M\) tokens receives the same penalty as an expert serving one. Let \(A_t\) be the number of distinct experts selected at step \(t\), and \(L_\gamma=\lceil1/(2\gamma)\rceil\). For sigmoid scores in \((0,1)\),
+\[
+ \min\!\left(N,\frac{\sum_{t\le S}A_t}{L_\gamma}\right)
+ \ \le |U|\ \le\min\!\left(N,\sum_{t\le S}A_t\right),
+ \qquad k\le A_t\le kM.
+\]
+To prove the lower bound, if a member \(j\) is still untouched at the end, compare every selection of \(i\) with \(j\) on that token. Just before the selection, \(2\gamma H_i\le s_i-s_j<1\). Thus \(H_i(S)\le L_\gamma\), and summing gives the result. If all members were hit the bound holds directly. In particular \(\min(N,kS/L_\gamma)\) is a deterministic lower bound. At \(\gamma=10^{-3}\), \(L_\gamma=500\). The factor between batches and positions matters as \(B\) grows. More generally a known strict score-range bound replaces 1 in the ceiling. The sign identity requires \(0<\ell<1\). At integer targets equality gives a zero sign. [Executed sign update](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_routing.py:53>)
+
+**Proved — rotation, period, and burstiness have different answers for different score laws.**
+
+- Suppose all positions have the same fixed strict ranking, the entire score range is less than \(2\gamma\), and \(k\mid N\). The selector takes consecutive disjoint groups of \(k\). After \(N/k\) batches all hit counters agree and the ranking repeats. The selection period is \(N/k\), the raw bias can drift by a common offset, and the first \(S<N/k\) batches train exactly \(kS\) labels. The next batch selects only untouched labels.
+- Under the same range bound, let the common score ordering instead be a fresh independent uniform permutation each batch. In each epoch every member is still visited, but the order of the groups is random. For \(N/k>1\) the infinite selection sequence has no deterministic period and almost surely is not eventually periodic.
+- Fix a distinguished population of \(kS\) labels, split into groups of \(k\). Give these labels scores in a band narrower than \(2\gamma\), with the entire band more than \(2\gamma\) above every other score. All positions have the same scores. The first \(S\) batches visit the distinguished population once. The fresh batch then selects the **first previously trained group**. This works with \(kS/N\to0\), \(D/N\to0\), and \(S\to\infty\). Uniformly permuting the labels before the experiment makes every label's marginal selection probability exactly \(k/N\) at each time. A wider favorite-to-rest gap can instead make the same labels win several consecutive batches. Thus even the sign of the departure of lag-one hit probability from its i.i.d. value is law-dependent.
+
+**Proved — a sufficient condition for steering fresh tokens to new experts.** If at least \(k+|U|\) raw fresh scores lie strictly within \(2\gamma\) of the largest raw fresh score, at least \(k\) untouched experts outrank every trained one after the bias correction. This gives a direct sufficient score-law hypothesis. It illustrates why a result about fresh routing at initialization cannot simply be used after the router and its inputs have trained.
+
+**Numerical — the available experiment favors neither a universal rotation nor an i.i.d. history.** In the cited \(n=16,\beta_2=0.95\) experiment the smallest-hit-rate bin gave \(0.224\) for \(\sqrt{\mathbb E[\hat v\mid{\rm hit}]}/G_{\rm hit}\). Conditional lag-one hit rates reached \(0.1\)–\(0.6\). At \(E=65{,}536\) about 25% of experts were hit in the measurement window, and pooling by hits gave slope about \(-0.10\). Those are different sampling measures. None is an engine input. [P180 second referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/P180_moe_eps_second_referee.md>)
+
+### A nondegenerate one-shot limit
+
+**Proved — conditional limit object for stacked Adam.** Here is an explicit alternative to a diffusion on the critical ray. Consider a scalar routed entry with i.i.d. balanced positions, independent bounded marks \(g_0 Z\), global-mean gradients, \(S\to\infty\), \(Dp\to\tau\in(0,\infty)\), \(1-\beta_i=d_i/S\), \(d_i>0\). The member's hit times in run units converge to a rate-\(\tau\) Poisson process on \([0,1]\). Indeed, counts in disjoint time intervals are independent binomials converging to independent Poissons, and the expected number of pairs landing in the same batch is \(O(\tau^2/S)\). Set
+\[
+ K_i(z,x)=\frac{d_i e^{-d_i(z-x)}}{1-e^{-d_i z}},\qquad
+ \epsilon=\frac{\kappa g_0}{M\sqrt S},\qquad \eta=\frac{\eta_0}{\sqrt S},
+ \quad \kappa>0.
+\]
+With zero weight decay, the limiting displacement through time \(z\) is
+\[
+ -\eta_0\int_0^z
+ \frac{\displaystyle\sum_{x_j\le y}K_1(y,x_j)Z_j}
+      {\displaystyle\sqrt{\sum_{x_j\le y}K_2(y,x_j)Z_j^2}+\kappa}\,dy. \tag{1}
+\]
+Each bias-corrected EMA weight at a hit is \(K_i/S+o(S^{-1})\) away from time zero. Substitution in the Adam quotient gives the displayed Riemann sum. Conditional on finitely many Poisson times, the first time is positive almost surely, which justifies the passage to the integral. Fixed cumulative decay adds the usual exponential attenuation from the update time to the observation time. The object is **Adam driven by marked Poisson impulses with exponential memory**. Its unhit component has mass \(e^{-\tau}\). As \(\tau\downarrow0\), conditioning on any hit leaves one asymptotically uniform hit time and its mark. This is a one-shot, hit-conditioned law. An independent balanced fresh token still sees zero learned expert contribution in probability in that sparse limit.
+
+**Proved — a genuinely fresh learned-output counterexample under the sign rule.** In the distinguished-population construction above take constant fresh and training inputs, equal normalized weights within each selected group, and scalar expert values with a common nonzero gradient mark within a group when trained. This can be realized as a trainable scalar value projection on a fixed feature. Equal values and gradients within a selected group also make the normalized score gradient zero. Use a bounded random signed mark for the first group, so the resulting learned displacement has a nonconstant law. All \(M\) tokens hit that group at its first training batch, hence its global-mean gradient is \(g_0Z\), rather than \(g_0Z/M\). Take \(\eta=\eta_0/\sqrt S,\ \epsilon=\kappa g_0/\sqrt S,\ \lambda_{\rm wd}=0\), with the given slow clocks and fixed \(\gamma\). The fresh selector returns that first group. Its learned output has limit (1) with one impulse at \(x=0\). For the endpoint proof, the integrand is \(O(y^{-1/2})\) near zero, and the first \(\delta S\) discrete steps contribute \(O(\sqrt\delta)\), by the corresponding geometric-weight bound. The limit is finite and nonzero. This is a counterexample within the routed Adam/sign mechanism, with a declared concentrated score law. It establishes no such law for the randomly initialized, cross-entropy-trained w5 LM. Conversely, neither the LM trace nor the sign recurrence proves a fresh-token impossibility for that LM without a hypothesis on its learned selector.
+
+## 2. The routed mean and the four epsilon regimes
+
+**Proved under the adjudicated mark law.** Let \(a=\mathbb E[X^2\mid{\rm selected}]>0\), let \(c_h\) be the joint-hit off-diagonal mark product in the referee's convention, and \(\rho=c_h/a\in[0,1]\). The coherent term is allowed to depend on the state. Using the given law, the factor multiplying the selected mark RMS \(g_h=\sqrt a\) is exactly
+\[
+ F_\epsilon=\sqrt{\frac pM}\,
+ \sqrt{1+(M-1)p\rho}\,
+ \sqrt{1-w_t+\frac{w_t}{1-(1-p)^M}}. \tag{2}
+\]
+This is a single finite-size answer for the **hit-conditioned RMS denominator**, including the boundaries. It is not an exact formula for the expectation of Adam's nonlinear update. The asymptotic factors below assume \(g_h\) has already been accounted for.
+
+| Regime | Hypotheses | \(\epsilon/g_h\) up to the chosen damping ratio | \((E,B,D)\) powers for size-independent \(\rho>0\) where used |
+|---|---|---|---|
+| 1 | \(r=(M-1)p\rho\gg1\) | \(p\sqrt\rho\) | \((-1,0,0)\) |
+| 2 | \(\ell\gg1,\ r\ll1\) | \(\sqrt{p/M}\) | \((-1/2,-1/2,0)\) |
+| 3 | \(w_t\ll\ell\ll1\) | \(\sqrt{p/M}\) | \((-1/2,-1/2,0)\) |
+| 4 | \(\ell\ll w_t\) | \(\sqrt{w_t}/M\) | At step one \((0,-1,0)\). At a positive run fraction on slow clocks \((0,-1/2,-1/2)\) |
+
+**Proved — a clock factor matters in the last row.** The adjudication's \(B^{-1}\) is the dilution of **one hit**, at fixed \(w_t\). Its full trained slow-clock row is \(B^{-1}\sqrt{B/D}\) when \(S\to\infty\) at a fixed run fraction. Early readings at fixed \(t\) instead have \(w_t\to1/t\). The replacement of the finite-size factor by a monomial requires specifying the reading time. The referee's surfaces are \(N=k(M-1)\rho,\ kM,\ kM/w_t\), respectively. The first is often written \(kM\rho\). For \(M=65{,}536,k=2,\rho=10^{-3}\), the exact first location is \(131.07\). If \(\rho=0\) that crossover is absent. The last two locations are equal-term **count scales**. The smooth factor in (2) should be evaluated directly if exact finite transition constants or secants are wanted. [Routed epsilon adjudication](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/routed_eps_adjudication.md>)
+
+**Proved — stationarity does not choose the premise.** At the same exposure, take stationary i.i.d. selected marks that are fair signs, constant \(+1\), or signs with specified mean \(\mu\). These have \(a=1\) and respectively \(\rho=0,1,\mu^2\). They move the first crossover from absent to \(k(M-1)\), or to any intermediate point. A random common sign held across steps can even have coherent within-step products and zero unconditional mean. Thus an off-diagonal second moment and a signed drift are different inputs unless the law relates them.
+
+**Proved — a sharp obstruction to extrapolating the weak force.** For i.i.d. marked positions with fixed hit mean \(\mu\) and \(\rho=\mu^2/a\),
+\[
+ A_e=p\mu,\quad V_e=\operatorname{Var}(g_{\rm step})=\frac{pa-p^2\mu^2}{M},\quad
+ y:=\frac{A_e^2}{V_e}=\frac{Mp\rho}{1-p\rho},\quad
+ S y=\frac{Dp\rho}{1-p\rho}\le\frac{Dp}{1-p}. \tag{3}
+\]
+The bound is attained by constant nonzero hit marks. An order-one run drift-to-noise ratio is therefore **impossible** when \(Dp\to0\), even if one varies the hit-mark amplitudes. This is an independent obstruction to applying `ISO_HORIZON`. The exact mean-versus-*centered variance* equality in (3) is \((M+1)p\rho=1\). The adjudication's \((M-1)p\rho=1\) compares the two positive terms in the **raw** second moment. Their leading large-\(M\) boundaries agree. [Iso-horizon hypothesis](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/sde.py:114>)
+
+**Proved — consequences of the two declarations.**
+
+| Declaration | TS noise epsilon | TS mean epsilon | Dominance surface |
+|---|---|---|---|
+| Weak force in exposed units, selected-use noise scale \(\sigma_h\), \(A_h=c\,\sigma_h/\sqrt{Dp}\) | \(p\sigma_h/\sqrt{Bp}\) | \(p c\sigma_h/\sqrt{Dp}\) | \(c^2B/D=1\), independent of \(E\) |
+| Data-defined hit law, fixed \(a,c_h\) | \(\sqrt{pa/M}\) | \(p\sqrt{c_h}\) | \(N=k(M-1)c_h/a\) for the raw second moment |
+
+In the first row, the *mean divided by the step noise* is \(c\sqrt{B/D}\). The mean divided by \(\sigma_h\) is \(c/\sqrt{Dp}\). In the second row, a fixed positive \(\rho\) does not generally satisfy the first declaration. Equation (3) says exactly what must be true to identify them in an i.i.d. model. The sequence/token conversion contributes the fixed factor 32 and must use the same noise units on both sides. A fixed stationary token distribution alone does not specify selected marks along a family of trained routers.
+
+**Proved — adaptive replacement for (2).** Let \(I_t\) denote a batch hit and \(g_j\) the actual globally averaged gradient. For any adapted routing law and fixed beta,
+\[
+ \mathbb E[\hat v_t\mid I_t=1]
+   =\sum_{j=1}^t\frac{(1-\beta_2)\beta_2^{t-j}}{1-\beta_2^t}
+                  \mathbb E[g_j^2\mid I_t=1]. \tag{4}
+\]
+This follows immediately by expanding the EMA. At \(j=t\) the reading is the hit second moment. Earlier terms equal the unconditional \(Q\) under the required temporal independence. Positive burstiness can change them at leading order. Equation (4), or its quadrature under a declared joint law, is the appropriate sign-rule input. A single marginal \(p\), or even a measured lag-one probability, cannot evaluate the full sum.
+
+## 3. The coefficient map
+
+**Proved under the stated width readings.** The following table specifies all 13 w5 rows in the shipped \(\mu=1\) gauge. Write \(L_j\) for the width factor of \(\eta\), \(G_j\) for the width factor of \(\epsilon\), and use \(L_j^{-1}\) for the width factor of nonzero decoupled decay. Each table entry below is a monomial, so an omitted axis has exponent zero. The router row uses the initial, nondegenerate selected gradient and a sigmoid derivative with no additional power. An order-one aligned trained inner product can change its \(G_j\) to \(1\). Changing sigmoid saturation along a ray also requires the actual selected mark law. [w5 engine rows](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P190-w5-auxfree-bd-engine.txt:6>)
+
+| w5 parameter | \(L_j\) | \(G_j\) | Exposure |
+|---|---:|---:|---:|
+| `tok.weight` | \(1\) | \(n^{-1}\) | 1 |
+| `blocks.0.attn_norm.weight` | \(1\) | \(n^{-1}\) | 1 |
+| `blocks.0.attn.wq.weight` | \(n^{-1}\) | \(n^{-1}\) | 1 |
+| `blocks.0.attn.wk.weight` | \(n^{-1}\) | \(n^{-1}\) | 1 |
+| `blocks.0.attn.wv.weight` | \(n^{-1}\) | \(n^{-1}\) | 1 |
+| `blocks.0.attn.wo.weight` | \(n^{-1}\) | \(n^{-1}\) | 1 |
+| `blocks.0.moe_norm.weight` | \(1\) | \(n^{-1}\) | 1 |
+| `blocks.0.moe.w_gate` | \(n^{-1}\) | \(n^{-1}\) | \(p\) |
+| `blocks.0.moe.w_up` | \(n^{-1}\) | \(n^{-1}\) | \(p\) |
+| `blocks.0.moe.w_down` | \(n^{-1}\) | \(n^{-1}\) | \(p\) |
+| `blocks.0.moe.router.weight` | \(n^{-1}\) | \(n^{-1/2}\) | \(p\) |
+| `norm.weight` | \(1\) | \(n^{-1}\) | 1 |
+| `out.weight` | \(n^{-1}\) | \(1\) | 1 |
+
+**Proved under the exposed weak-force and response hypotheses — DIFF 4.** Assume short-range minibatch noise with the stated integrated scale, nondegenerate response and alignment, slow first moment, a well-sampled denominator comparable to its RMS on the relevant updates, and fixed target displacement. Set \(h=B/D\), \(R=\sqrt{1+c^2h}\), and \(p_j=1\) or \(p\) from the table. The coefficient factors are
+
+| Coefficient | Crossover form, up to size-independent factors | \(c^2h\ll1\) | \(c^2h\gg1\) |
+|---|---|---|---|
+| \(\eta_j/L_j\) | \(\sqrt h\,R\) | \(B^{1/2}D^{-1/2}\) | \(BD^{-1}\) |
+| \(\epsilon_j/G_j\) | \(\sqrt{p_j/B}\,R\) | \(p_j^{1/2}B^{-1/2}\) | \(p_j^{1/2}D^{-1/2}\) |
+| \(\lambda_{{\rm wd},j}/L_j^{-1}\) | \(\sqrt h/R\) | \(B^{1/2}D^{-1/2}\) | \(1\) |
+| \(1-\beta_{1,j}\) | \(c_1h\) | \(BD^{-1}\) | \(BD^{-1}\) |
+| \(1-\beta_{2,j}\) | \(c_2h\) | \(BD^{-1}\) | \(BD^{-1}\) |
+
+**Proved under those hypotheses.** The global step RMS is proportional to \(G_j\sqrt{p_j/B}\,R\). A first moment over a fixed run fraction has noise of order \(G_j\sqrt{p_j/D}\) and the weak mean has that same size order. Thus the displacement constraint gives \(S\eta_j\sqrt{B/D}/R\asymp L_j\). For specified retention \(C\in(0,1)\), the exact decay is \(\lambda_{\rm wd}=(1-C^{1/S})/\eta\). Zero reference decay stays zero. The smooth formula gives orders for this response model, not an exact nonlinear Adam transfer constant. The per-step mean-dominated column is a finite-domain branch when \(c\) is fixed. On any ray with \(S\to\infty\), \(c^2 B/D=c^2/(32S)\to0\). A physical build also needs integer \(S\) and legal rendered betas.
+
+**Proved — how to use this table in regimes 1–4.** For the exposed weak force, read its own mean/noise surface. For a data-defined law, substitute the appropriate epsilon factor from (2). Do **not** also multiply a data-defined coherent row by \(R\). In regimes 2 and 3 the usual routed noise exponents are valid when the relevant memories contain many effective hits and the averaged response hypotheses hold. Regime 3 can support a many-hit **memory** while violating the primitive's assumption that each member changes on every step. In regime 4 the hit epsilon remains determined under the i.i.d. mark law. A population-transfer \(\eta\) there cannot be recovered by substituting that epsilon in the dense diffusion formula. Equation (1) gives an alternative \(\eta/L_j\asymp S^{-1/2}\) for a specifically defined impulse experiment and displacement contract. The two clocks still follow their declaration. A dense row retains \(p_j=1\), including when a neighboring expert is in regime 4, provided its own activation, noise, alignment and response scales remain valid. There is no structural guarantee that a learned, concentrated router preserves all four.
+
+**Proved under i.i.d. marks — what changes for a fixed data-defined mean.** For (3), the joint drift/diffusion condition is \(Sy=\Theta(1)\) with a positive finite limiting ratio. For fixed \(\rho>0\), \(Dp\to\infty\) ordinarily sends \(Sy\to\infty\). The covered router can then have excellent epsilon statistics and still lie off the engine's joint-transfer family. In particular, assigning the weak-force \(E^0\) learning-rate power on both sides of the data-defined crossover is unjustified.
+
+**Heuristic for Adam unless its integrated response is separately certified — single-displacement alternative.** If the filtered denominator may be replaced up to constants by \(\sqrt{A_e^2+V_e}\), and the integrated direction realizes the drift and independent-noise displacement scales without leading cancellation, matching total RMS displacement gives
+\[
+ \frac{\eta}{L_j}\asymp
+ S^{-1/2}\frac{\sqrt{1+y}}{\sqrt{1+Sy}},
+ \qquad \lambda_{\rm wd}\asymp\frac1{S\eta}.
+\]
+For fixed, nonsingular hit statistics the resulting \((E,B,D)\) factors are as follows. This table specifies the additional contract explicitly because the middle row would otherwise be easy to miss.
+
+| Data-defined region | \(\eta/L_j\) | \(\lambda_{\rm wd}/L_j^{-1}\) | \(\epsilon/G_j\), many-hit memory |
+|---|---|---|---|
+| \(y\gg1\) | \(B/D\) | \(1\) | \(p\sqrt\rho\) |
+| \(y\ll1,\ Sy\gg1\) | \(E^{1/2}B^{1/2}D^{-1}/\sqrt\rho\) | \(E^{-1/2}B^{1/2}\sqrt\rho\) | \(\sqrt{p/M}\) |
+| \(y\ll1,\ Sy\lesssim1\) | \(\sqrt{B/D}\) | \(\sqrt{B/D}\) | \(\sqrt{p/M}\) |
+
+The middle row assumes fixed \(k\) and \(1-p\rho\asymp1\). Its run-scale crossover is \(Dp\rho/(1-p\rho)=1\). At \(Sy\to0\) the drift vanishes in this normalization. At \(Sy\to\infty\) the diffusion vanishes. For a request to preserve both, the proper result in either limit is a refusal. The distinction agrees with the stated scope of `schedule`. [Schedule contract](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/sde.py:910>)
+
+**Heuristic — \(\gamma\) in score units.** For independent Gaussian router logits of standard deviation \(\Theta(n^{-1/2})\), fixed \(k\), and a nonsaturated sigmoid at the relevant quantile, the typical adjacent top-score gap is \(\delta\asymp(n\log E)^{-1/2}\). A relative kick of fixed size in gap units requires \(2\gamma/\delta=\Theta(1)\). Matching an accumulated persistent imbalance on run time requires \(\gamma S/\delta=\Theta(1)\). Matching centered, mixing relative increments of order-one variance instead gives \(\gamma\sqrt S/\delta=\Theta(1)\). In the sub-one regime the relative increments are exactly \(-2\gamma(\Delta H_i-\Delta H_j)\), so their occupancy and covariance can supply further factors. These conditions are inequivalent. The score law, its sigmoid derivative, and the bias-time objective must be declared before sizing \(\gamma\). The w5 fixture supplies a fixed \(10^{-3}\) and `AuxFreeBias` requires an explicit step in score units. [Selection-bias assumption](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:308>) · [Bias constructor](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_routing.py:56>)
+
+## 4. What master emits and what the engine should report
+
+**Proved by source inspection — identity versus TS.** Master gives a parameter use the tensor backward RMS factor \(\sqrt p\). The coherent use-mean required by its loss convention is \(p\). `schedule` then reads \(B_p=Bp,D_p=Dp\), and `parameterization` composes the epsilon factors. This explains the entire extra \(E^{1/2}\) at both readings. P164 item 1 changes the **routed parameter use**. The tensor backward RMS has its own correct \(\sqrt p\) law. After item 1 the identity coherent epsilon is \(E^{-1}\), the covered TS noise epsilon is \(E^{-1/2}B^{-1/2}\), and the exposed weak-mean epsilon is \(E^{-1/2}D^{-1/2}\). With fixed hit coherence the data-mean row is instead \(E^{-1}\sqrt{c_h}\) in mark units. The identity reading gives the refereed one-sided non-overdamping scaling along \(E\) under its hypotheses. It tracks throughout the coherent window only. SDE dominance reconciles readings of a **common declared law**. It supplies neither the missing hit coherence nor the hit-conditioned memory term. [Parameter use](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:6641>) · [Use-mean convention](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:643>) · [Exposed clocks and moments](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/sde.py:953>) · [Composition](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/parameterization.py:230>)
+
+**Proved by source inspection — current limitation.** `weak_force` supplies `mean_noise_ratio=0.5` and singleton axis ranges. `_dominant` checks the corners of the **declared** ranges, raises a boundary or crossing reason when appropriate, and otherwise returns one candidate. Thus w5's single noise monomial is a point-domain result. The \(0.5\) is a convention in the code's stated axis units. A physical \(B/D\) crossover requires a declared mean/noise normalization in those units. If the actual reference *step* ratio is \(r_0=|A|/(\sigma/\sqrt{B_0})\), the physical crossing is \(B/D=(B_0/D_0)/r_0^2\). The default convention does not measure \(r_0\) in the LM. [TrainingScale and dominance](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/sde.py:310>) · [Actual w5 invocation](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/pipeline/cases_w4b.py:47>)
+
+**Proved consequences — proposed report contract.**
+
+1. Read `trained_uses`, `support_over`, `exposure_scale`, `exposure_constant`, the route's top count and member dimension, actual position units, and the position and duration bases. Use `Exposure.constant` for locations as well as `Exposure.scale` for powers. Read \(D_{\rm base}\) in **tokens**. Read group base betas, memory class, rendered clock, phase \(t\), damping convention, and the law for selected marks and selector histories. Inconsistent exposures for shared uses already have a `DerivationError`. For V4.1, \(N=EG,\ k_{\rm actual}=2G\), hence \(p=2/E\) exactly. [Exposure construction](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:679>) · [Per-parameter collection](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/sde.py:47>)
+2. Alongside the existing step crossover, emit a **run-coverage** record with counts `selected_run = D k/N` and `positions_run = D`, leading exponent \(0\), dropped exponent that of \(Dk/N\), and `holds="below"` on a ray along which the count decreases. For a joint ray \(x\), if \(u(x)=u_0x^a,\ a<0\), its unit-count location is \(x_*=u_0^{-1/a}\). For \(a=0\) report the evaluated constant. For \(a>0\) the ray moves toward coverage. Do the analogous calculation for \(\ell,\ell/w_t,r\), and the declared mean/noise ratio. Preserve rational expected counts such as \(1/8\) without rounding them to an integer. If the duration base or law constant is missing, report the surface symbolically and its numeric location as undetermined. [Existing step crossover](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:755>) · [Current count and crossover types](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:35>)
+3. Under independent balanced positions the run record can use the existing `kind="coverage"` semantics with the two run counts. Its unit-count location and its tolerance-dependent departure from a flat slope are separate outputs. For adaptive sign routing the same count is a **pathwise capacity bound**. Give it a bound-only record or equivalent domain diagnostic. Feeding it to the existing exact i.i.d. `coverage_max_ratio` would assert a false probability law. Report joint surfaces in \(B,D,N\), since intersecting separate one-axis tables can misclassify an \(N\propto D\) ray. [Coverage evaluator](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/crossover.py:368>)
+4. On \(u\to\infty\), emit the table for the declared law only on its valid subdomain. Indicator independence, adequate effective samples in each required filter, nondegenerate marks and the response contract remain separate premises. On \(u\to\tau\in(0,\infty)\), report \(1-e^{-\tau}\) limiting i.i.d. trained fraction for \(p\to0\), the zero-moment atom, and the mixture domain. Emit an impulse reading only when that contract and mark law are supplied. On \(u\to0\) refuse population-wide routed transfer, retain determined clocks and dense rows, and allow a separately labeled conditional hit reading. `eps_readings` minimizes across declared gradient readings. It cannot convert zeros on untouched rows into a damping requirement. [Epsilon readings](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3025>)
+5. Amend `ROUTED_SELECTION` to distinguish a step hit, a hit in memory, and an ever-trained member. Amend `BALANCED_EXPOSURE` to state whether balance is conditional on the training history, across which positions independence holds, and what links fresh to training selections. For the sign mechanism state the exact batch-hit recurrence when \(0<Mk/N<1\). For adaptive epsilon state (4). Keep a separate condition for drift, response and selected-mark scales. A parameter carrying `bias` establishes none of these probabilistic conditions by itself. [Current stated assumptions](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1340>)
+
+**Proved grounds — proposed exact refusal strings.** These are proposed new messages. Master does not emit them.
+
+```text
+Routed population transfer is undetermined on this ray: k*D/N tends to zero.
+At most k*D members receive a loss gradient. The requested nondegenerate
+update of a typical member is impossible.
+```
+
+```text
+Fresh-token routed transfer is undetermined: the conditional selection mass
+of previously trained members is not specified by the signed-load bias.
+```
+
+```text
+Routed hit-conditioned epsilon is undetermined: the declared selector law
+does not determine past squared gradients conditional on a current hit.
+```
+
+**Proved — review predictions for the named artifacts.**
+
+| Artifact and reading | Expected review result after P164 item 1, before any new impulse rule |
+|---|---|
+| w5 `ADAMW_BD` at the declared noise point | Use the 13-row table above with its noise column. The four routed epsilons gain \(E^{-1/2}\) relative to the saved output. The other nine rows carry their displayed \(E^0\). The proposed additional domain report qualifies extrapolation. |
+| w4-auxfree identity | Use the same \(L_j,G_j\). The four routed epsilons become \(pG_j\), dense epsilons \(G_j\), \(\eta=L_j,\ \lambda_{\rm wd}\propto L_j^{-1}\), and both clock **factors** are 1. At fixed batch and duration the \(E\to\infty\) population-transfer claim must be refused even though the coherent identity bound can be printed. |
+| `moe.txt` identity, rows 294–297 | In router, gate, up, down order, epsilon becomes \(E^{-1}\) times \((G^{-1}n^{-1/2},\,G^{-1/2}n^{-1},\,G^{-1/2}n^{-1},\,G^{-1}n^{-1})\). |
+| `moe.txt` noise TS, rows 308–311 and 322–325 | Multiply that same parenthesized vector by \(E^{-1/2}B^{-1/2}\). |
+| `moe.txt` mean TS, rows 336–339 | Under its declared exposed mean, multiply the vector by \(E^{-1/2}D^{-1/2}\). The existing lr/wd envelopes still apply, including the minimum for `W_down`. The dense/shared entries in 289–343 use their printed geometry and TS factors. |
+| V4.1 AdamW identity, rows 211–214 | Epsilon becomes \(E^{-1}\) times \((L^{-1}G^{-2}n^{-1/2},\,L^{-1}G^{-1}n^{-1},\,L^{-1}G^{-1}n^{-1},\,G^{-2}n^{-1})\), where \(L\) here denotes model depth. Covered weak TS replaces \(E^{-1}\) by \(E^{-1/2}B^{-1/2}\) or \(E^{-1/2}D^{-1/2}\). The first three identity lrs are \(n^{-1}\). Down uses \(\min(L^{-1}G^{1/2}n^{-1/2},L^{-1}Gn^{-1})\), with inverse decay geometry. |
+
+**Proved by source inspection.** V4.1 registers `balance` and passes it into selection. The release does not perform the w5 post-step update, per P164 claim 11. Its granularity powers above come from the selected mark, not from exposure. Kimi K3's routed matrices including its router use Muon. Apply the present table only to an Adam-assigned row with the corresponding traced support. [MoE golden](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/moe.txt:289>) · [V4.1 output](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:211>) · [V4.1 model](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:115>) · [Kimi assignments](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-kimi_k3-engine.txt:25>) · [P164 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P164.md>)
+
+## 5. Executed-path test specification
+
+**Proved — the requested small uncovered arm cannot use the original w5 reference clocks.** Since the renderer requires \(\beta_1\ge0\), \(S\ge410\). With \(B\ge1\), \(kD=64BS\ge26{,}240\). Thus no \(N\) from 512 through 4,096 has \(kD/N<1\) at those clocks. Clipping a negative beta would invalidate the test. Two valid designs are a short fixture with explicitly rebased legal clocks, or the original clocks with a larger \(N\). A memory crossover alone would test a different condition.
+
+**Heuristic — proposed regression protocol, unexecuted.** The following tests the requested range using rebased clocks. It gives the detector both an i.i.d. oracle and an adaptive case with a controlled failure of independence.
+
+- **Execution path.** Use shipped `grouped_linear`, `route(..., bias=...)`, and `EngineOptimizer` with lr zero, positive epsilon and zero decay. Record selected indices on the actual forward. Update the bias exactly once from those same indices after each optimizer step using the signed-load observer. The tensor-only bias argument in `w4_originals.py` does not update itself. Alternatively the configuration path can call `observe` once; do not also apply a driver update. Read the executed member states, their actual `t`, and the transform's bias correction. Use selection indices as the hit indicator, including a selected member whose coordinate gradient cancels. [Route API](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:892>) · [Optimizer member state](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:247>)
+- **Covered arms.** Use \(k=2,M=512,N=4,8,16\), enough batches for high coverage, and independent position selectors with score margins large enough for the finite bias history in the fixture or an analytically verified balanced construction. Use constant selected cotangents on a fixed input direction for the coherent arm, fair independent signs for the noise arm. Compare the former to the identity rule and the latter to the noise TS rule. Obtain predictions by `derive_for` followed by parameterization and evaluation at the two actual builds. Use finite secants at transitions. The existing test at `tests/test_routing.py:363` types the disputed power and cannot validate the repair.
+- **Uncovered arms.** Use \(B=1,M=32,S=4,D=128,\ k=2,\ N=512,1024,2048,4096\), with legal fixture base betas, for example \((0.9,0.95)\) at \(S=4\). Now \(u=256/N<1\) throughout. Use many independent replicas within each seed for rare conditional events. Read the proposed crossover and refusal from the derived result. Check realized coverage against the pathwise cap in every replica and against \(1-(1-p)^{128}\) in the i.i.d. arm. Check the hit RMS against finite-\(t\) (2). Four steps do not justify the stationary approximation.
+- **Matched-load negative control.** Give the 32 positions distinct favorite pairs, with a score gap exceeding \(2\gamma S\), and repeat the same positions every batch. Randomly permute labels across replicas. Each selected member has load one per batch and stays selected. Its lag-one conditional hit probability is one. In a matched control independently relabel all favorite pairs at each batch. This preserves even the within-batch load histogram, and gives lag-one probability \(64/N\). A separate fully i.i.d. per-token control gives \(1-(1-2/N)^{32}\). Constant equal-magnitude hit marks make the contrast visible directly in \(\hat v\). The persistent arm has \(\hat v=g^2\) on every hit, while an isolated first hit at \(t\) has \(\hat v=w_tg^2\). This checks the history term in (4) while holding mean load fixed.
+- **Statistics and acceptance.** Compute \(\sqrt{\sum_{\rm hit}\hat v/\#\rm hit}\) per member slice or homogeneous member bin, the pooled hit-weighted version separately, the fraction ever selected, and the conditional lag-one frequency. An unconditional \(\sqrt{\mathbb E\hat v}\) misses the hit-limited defect. Use the referee's predeclared three-seed slope tolerance, maximum seed spread plus \(0.05\), capped at \(0.1\). For occupancy and transition probabilities use their own finite-sample nulls. Require the wrong exposure-factor mutation to fail the covered arms and the i.i.d. history prediction to fail the persistent arm. A fixture exceeding its tolerance fails or lacks power. No exponent or tolerance is changed to make it pass.
+
+## 6. Lean statements and proof dependencies
+
+**Proved on paper — finite support and zero moments.** For `T : Fin D → Finset (Fin N)`, instantiate `T j` with `Ops.routeSel` for the scores and bias actually used at position \(j\). Apply `Finset.card_biUnion_le` to `Finset.univ.biUnion T`. Rewrite each summand using `Ops.routeSel_card`, `Nat.min_eq_left hk`, `Finset.sum_const`, `Finset.card_univ` and `Fintype.card_fin`. This proves the support theorem without a probability assumption. Use `route_backward_values_identity_holds` for the selected-value pullback, and the selected normalized-score derivative on a fixed top-\(k\) cell for the sigmoid row. For an expert outside the union, insert zero increments into `Ops.adamEma_eq_sum` and simplify both the first and square sums. `Ops.adamUpdate_eq` gives zero adaptive update. Induction over steps gives the decay product. For the positive-variance converse use positive EMA weights at \(0<\beta_2<1\), nonnegative squares and positivity of a sum containing a positive term. `mom2s_eq` and `emaW_pos` also support a time-dependent-clock version. [Route cardinality](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/OpsReal/Route.lean:41>) · [Backward support](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:177>) · [Adam update](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/OpsReal/Updates.lean:109>) · [Positive clock weights](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/AdamClock.lean:55>)
+
+**Proved on paper — occupancy and sign coverage.** For the i.i.d. union theorem, use a finite product probability space of uniform \(k\)-subsets. Count the one-position complements using `Finset.powersetCard` cardinalities, multiply complement probabilities across independent coordinates, then sum member indicators by `integral_finsetSum`. Repeat with two labels for the variance bound. The existing `routed_effective_positions_identity_holds` supplies the tagged-count mean and variance under **pairwise** independence. Its hypothesis is insufficient for a product over all \(D\) misses. For the sign theorem, induct on steps to establish \(b_e(t)=\gamma t-2\gamma H_e(t)\), splitting on zero versus positive integer load. Fix a missing \(j\). `Ops.routeSel_key_ge` gives \(2\gamma H_i\le s_i-s_j<1\) before every hit. Convert the strict bound to the natural-number ceiling, and double-count \(\sum_i H_i=\sum_t A_t\) by `Finset.sum_comm`. This proves the new capacity lower bound against the executed comparison rule. [Tagged-count hypothesis](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Generated/Routing.lean:127>) · [Tagged-count proof](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:636>) · [Selected-key comparison](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/OpsReal/Route.lean:48>)
+
+**Proved on paper — routed mean, accumulator and fresh output.** For \(Z_j=I_jX_j\), assume `MemLp` of order two, state the single- and double-hit integrals, and expand the square of the finite sum. `SignStein.sq_sum_expand` applies when the marked variables are pairwise independent. Under a shared state, apply it conditionally where justified, or expand by `Finset.sum_mul_sum` and insert the actual joint integrals. `SignStein.offdiag_const` counts the ordered off-diagonal pairs. `AdamPositions.sum_sq_indep` supplies the i.i.d. equal-mean specialization. A single integral of \(Z_j\) gives \(p\mu\), the `ROUTED_USE_MEAN` reading, while the sum of squares over members verifies the existing tensor-RMS reading. For (4), multiply the EMA expansion by the current-hit indicator, integrate the finite sum, and divide by the positive hit probability. Use `Ops.sum_emaWeights` to replace the non-current weights by \(1-w_t\) only after applying the temporal independence premise. For fresh output, rewrite `Ops.route_apply` as the weighted sum on `routeSel`. On a disjoint fresh set every private-value difference is zero, so `Finset.sum_eq_zero` yields the event inclusion used above. These lemmas tie the probability conclusions to the engine's routed use, accumulator and output separately. [Square expansion](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SignStein/SumMoment.lean:21>) · [Independent-position moment](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AdamPositions/Model.lean:32>) · [EMA weights](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/OpsReal/Updates.lean:100>) · [Executed route sum](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/OpsReal/Route.lean:33>)
+
+**Proved — final disposition.** The P164 use-mean repair is justified. The run-capacity refusal is justified for a typical routed member on every selector. The fresh-token refusal is justified under conditional balance or another vanishing-overlap bound. On the actual sign rule, a fresh-token transfer decision requires the trained-overlap law, and a hit-epsilon decision requires the conditional history in (4). Reporting those two missing quantities is more informative, and more accurate, than assigning four routed monomials on every ray.

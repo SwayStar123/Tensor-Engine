@@ -1,0 +1,235 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** Both finite-step Adam action constants have a **one-dimensional quadrature**, including finite \(\epsilon\), correlated lags, and singular histories. A persistent population gradient produces coherent action only through its joint law with the tested feature. Its magnitude \(A/\sigma\) alone does not determine coherence. For a cumulative displacement, the required extension is a matrix of cross-step moments. Its entries have at most two-dimensional quadratures under the same Gaussian model.
+
+**Numerical, conditional on frozen same-batch gradients and features.** The Llama step-4 per-unit-lr action has the same four width slopes as step 1, approximately **0.79, 0.86, 0.92, 0.96**. The predicted change in each slope is zero to leading order in the base lr. The release probe does not measure that action.
+
+**Proved, concerning identifiability.** The KDA step-1 through step-5 held-out slopes, the sign of their drift, and the dominant contribution at widths 64–512 do not follow from the supplied \(P_{\rm eff}\), collision frequencies, Adam taps, and lr exponents. Even the step-1 held-out prediction requires signed backward coefficients and their coupling to the upstream update. The complete probe program determines its outputs, but the proposed Gaussian inputs are not sufficient statistics for that program. Below I give the missing expectations, a counterexample involving an actual missed token collision, and an executable regression-test specification with an exactly known population gradient.
+
+## 1. The finite-step action theorem
+
+**Proved.** Fix an output row and a tested position. Let \(H\) contain the variables shared across its input columns, such as token paths, the query token, and any backward coefficients on which the column model is conditioned. Write \(X_j\) for the tested feature and \(U_{sj}\) for the executed Adam direction before multiplication by the lr. Suppose \(X_jU_{sj}\) are conditionally square-integrable, have common conditional first and second moments \(a_s(H),d_s(H)\), and are conditionally pairwise uncorrelated. Use \(\mathbb E_H\) to include the average over rows and tested positions. Then the per-output mean-square action is
+\[
+\begin{split}
+ C_s&=\mathbb E_H[a_s(H)^2],\qquad D_s=\mathbb E_H[d_s(H)],\qquad V_s=D_s-C_s,\\
+ K_s^2(n)&=\mathbb E\Big(\sum_{j=1}^n X_jU_{sj}\Big)^2
+          =nD_s+n(n-1)C_s
+          =\boxed{nV_s+n^2C_s}.
+\end{split} \tag{1}
+\]
+Expanding the square gives \(n\) diagonal terms and \(n(n-1)\) ordered cross terms. A graph multiplier \(g\) and lr \(\eta\) multiply (1) by \((g\eta)^2\). Independence between output rows is unnecessary.
+
+**Proved.** The order of averaging matters twice. A random **column-local** population gradient \(A_j\) must be integrated into \(a_s(H)\) before squaring. A random **row-shared** sign, token pattern, or backward coefficient must be retained until after squaring. For fixed heterogeneous columns the exact replacement is
+\[
+ \mathbb E_H\left[\left(\sum_j a_{sj}\right)^2+
+              \sum_{j,k}\operatorname{Cov}(X_jU_{sj},X_kU_{sk}\mid H)\right].
+ \tag{2}
+\]
+In particular, conditioning on the entire initialized matrix and then treating its entries as identically distributed can give the wrong coherent term. Equation (2) also covers dependence introduced by finite-width RMS normalization.
+
+### One-dimensional quadrature
+
+**Proved.** Work first on one conditional component, including \(A\) if necessary. Use lag zero for the current gradient. For zero buffers, fixed \(0\le\beta_1<1,\ 0<\beta_2<1\), \(s\ge1\), and \(\sigma>0\), set
+\[
+ p_l=\frac{(1-\beta_1)\beta_1^l}{1-\beta_1^s},\quad
+ b_l=\frac{(1-\beta_2)\beta_2^l}{1-\beta_2^s},\quad
+ Y_l=Z_l/\sigma=r+\xi_l,\quad r=A/\sigma,\quad e=\epsilon/\sigma .
+\]
+Put \(B=\operatorname{diag}(b_l)\), \(N=p^\top Y\), \(Q=Y^\top B Y\). The executed outside-root Adam direction is
+\[
+ f(Y)=\frac{N}{\sqrt Q+e}.
+ \tag{3}
+\]
+This is the quotient actually returned by `Elementwise.moments` and `execute`. Assume \(Q>0\) almost surely when \(e=0\), or handle a declared zero-divisor convention separately. The finite bound \(|f|\le L_s=(\sum_l p_l^2/b_l)^{1/2}\) follows by weighted Cauchy–Schwarz. [calculus.py:1452](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1452>) · [OpsReal/Updates.lean:109](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/OpsReal/Updates.lean:109>)
+
+**Proved.** Assume \((X,Y)\) is jointly Gaussian on the component, with possibly singular covariance. The following formula in fact allows **any** lag-mean vector. Define
+\[
+ T=(X,N)^\top,\quad W=B^{1/2}Y,\quad
+ m=\mathbb ET,\quad w=\mathbb EW,\quad
+ S=\operatorname{Cov}(T),\quad L=\operatorname{Cov}(W),\quad J=\operatorname{Cov}(T,W).
+\]
+For \(t>0\) compute
+\[
+\begin{split}
+ R_t&=(I+2tL)^{-1},\\
+ h_t&=\det(I+2tL)^{-1/2}\exp(-t\,w^\top R_tw),\\
+ (x_t,y_t)^\top&=m-2tJR_tw,\qquad
+ \begin{pmatrix}u_t&c_t\\c_t&v_t\end{pmatrix}=S-2tJR_tJ^\top .
+\end{split}
+\]
+With \(\operatorname{erfcx}(z)=e^{z^2}\operatorname{erfc}(z)\), put
+\[
+ g_1(t)=\frac1{\sqrt{\pi t}}-e\,\operatorname{erfcx}(e\sqrt t),\qquad
+ g_2(t)=(1+2e^2t)\operatorname{erfcx}(e\sqrt t)-2e\sqrt{t/\pi}.
+\]
+Then the two component moments required by (1) are
+\[
+\boxed{\begin{split}
+ a&=\int_0^\infty g_1(t)h_t\,(x_ty_t+c_t)\,dt,\\
+ d&=\int_0^\infty g_2(t)h_t
+ \left[(x_t^2+u_t)(y_t^2+v_t)+4x_ty_tc_t+2c_t^2\right]dt .
+\end{split}} \tag{4}
+\]
+If \(A\) has a column-local mixing law, integrate these two answers over it on each \(H\). If \(A\), \(X\), and the innovations are jointly Gaussian with a common deterministic scale, one can instead include \(A\) directly in the Gaussian factorization of \(Y\). For independent Gaussian \(A\) and innovations, this adds \(\operatorname{Var}(A/\sigma)\mathbf1\mathbf1^\top\) to the lag covariance. Its query covariance must also be included. Thus a Gaussian persistent spread need not cost an extra integral.
+
+**Proved, derivation of (4).** For \(j=1,2\),
+\[
+ (\sqrt q+e)^{-j}=\int_0^\infty e^{-tq}g_j(t)\,dt .
+\]
+Insert the gamma integral in \(u\) for \((\sqrt q+e)^{-j}\), then use the positive kernel \(u\exp[-u^2/(4t)]/(2\sqrt{\pi}t^{3/2})\) for \(e^{-u\sqrt q}\). Integrating in \(u\) gives \(g_1\), and \(g_2=-\partial_e g_1\). At \(e=0\) these are \(1/\sqrt{\pi t}\) and \(1\). Completing the square in independent standard Gaussian factors shows that the measure tilted by \(e^{-tQ}\) has mass \(h_t\) and the displayed mean and covariance for \(T\). Gaussian pairing gives \(\mathbb E_t[XN]=x_ty_t+c_t\) and the displayed fourth moment for \(X^2N^2\). Tonelli applies to the second moment. For the signed first moment the absolute integral is \(\mathbb E|Xf|\le L_s\mathbb E|X|\). The factor proof never inverts the lag covariance.
+
+**Proved, equivalent regression and its hypothesis.** Write \(u=\mathbb EX,\ \tau^2=\operatorname{Var}X,\ \mu=\mathbb EY,\ M=\operatorname{Cov}Y,\ \gamma=\operatorname{Cov}(Y,X)\). Choose any \(b\) satisfying \(Mb=\gamma\), which exists since a zero-variance linear combination has zero covariance with \(X\). Set
+\[
+ \ell(Y)=u+b^\top(Y-\mu),\qquad v_\perp=\tau^2-b^\top M b .
+\]
+Then \(a=\mathbb E[\ell f]\), \(d=\mathbb E[(v_\perp+\ell^2)f^2]\). The regression residual is centered Gaussian and independent of the history. For non-Gaussian \(X\) these two expectations still hold if its stipulated conditional first and second moments agree with the regression. Gaussian innovations **alone** do not suffice. For example, take \(s=1,e=r=0,\ Y\sim N(0,1)\), and \(X=(Y^3-3Y)/\sqrt6\). It has mean zero, variance one and \(\operatorname{Cov}(X,Y)=0\), yet \(\mathbb E[X\operatorname{sign}Y]=-\sqrt{2/\pi}/\sqrt6\). An independent standardized query has response zero.
+
+### Limits and monotonicity
+
+| Status and hypotheses | Result |
+|---|---|
+| **Proved.** \(s=1,\ e=0,\ \operatorname{Var}\xi_0=1\). | \(f=\operatorname{sign}Y_0\), \(a=u(2\Phi(r)-1)+2\gamma_0\phi(r)\), \(d=u^2+\tau^2\). At positive \(e\), the executed readout is \(Y_0/(|Y_0|+e)\) and (4) applies. |
+| **Proved.** \(r\to0\), fixed joint centered covariance, no undamped zero-divisor atom. | Dominated convergence gives P161 row 5. In the standardized iid-lag, current-batch case let \(X\) correlate only with \(\xi_0\), by \(\rho\), and put \(\kappa=\mathbb E[\xi_0 f]\). Then \(a=\rho\kappa\) for a centered query and \(d=\mathbb E f^2+\rho^2\mathbb E[(\xi_0^2-1)f^2]\). The second term is the finite diagonal correction in `mc_adam.py`. |
+| **Numerical, P161’s specified iid-lag experiment.** \(\mathbb E_H\rho^2=1/T,\ \beta_1=0.9,\ \beta_2=0.95\) or \(0.99\), negligible \(\epsilon\). | The given effective-position multipliers at steps \(1,2,3,5\) are \(1,1.47,1.86,2.43\text{–}2.47\). The given \(s=2,r=0.3\) mean-readout check is \(0.2600\) by quadrature versus \(0.2594\) by MC. That readout is \(\mathbb E f\). Tested coherence uses \(\mathbb E[Xf]\). [P161 referee report](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P161.md>) |
+| **Proved.** \(|r|\to\infty\) with the tested law fixed and \(e/|r|\to\lambda<\infty\). | \(f\to\operatorname{sign}(A)/(1+\lambda)\). Apply dominated convergence to \(Xf,X^2f^2\). For \(\lambda=0\) the limiting coherent coefficient is \(\mathbb E_H(\mathbb E[X\operatorname{sign}A\mid H])^2\). A centered independent fresh \(X\) gives \(C=0\) even at infinite SNR. Coherence at every position count requires the corresponding alignment to persist. For \(\sigma=0\) the deterministic direction is \(A/(|A|+\epsilon)\) wherever defined. |
+
+**Proved.** There is no general monotonicity of \(k_s=V_s/C_s\) in \(s\), even for iid Gaussian innovations, a fixed query and the probe betas. In chronological order let \(\xi_1,\xi_2,\xi_3\) be independent standard normals, \(r=e=0\), and let \(X\) have covariances \(c_i\) with them. Then \(a_s=\sum_{i\le s}c_i\kappa_{si}\), where
+\[
+ \kappa_{si}=p_{si}\,\mathbb E[\xi_i^2/\sqrt{Q_s}]>0
+\]
+by reflection of the other coordinates. Choose \(c_1\ne0\), choose \(c_2\) to cancel \(a_2\), and choose \(c_3\) so \(a_3\ne0\). Scale all three down and add independent Gaussian residual variance to \(X\) to give variance one. Now \(k_1\) is finite, \(k_2=\infty\), and \(k_3\) is finite. Perturbing \(c_2\) gives the same failure with all ratios finite, and by continuity it persists for sufficiently small nonzero \(r\). For any specified history, (4) gives the actual \(k_s\). A draw with \(C_s=D_s=0\) has zero action and no crossover.
+
+## 2. In-batch, held-out and fresh queries
+
+**Proved.** Condition on the query token and the **marked training paths**. In a Gaussian feature model with token-feature covariance \(S\), let \(h_{lv}\) be the sum of the signed backward coefficients at occurrences of token \(v\) at lag \(l\), including loss reduction and storage multipliers. For \(G_l=\sum_v h_{lv}E_v\) and query \(E_q\), on a component where those coefficients are fixed and the stated feature law holds,
+\[
+ \operatorname{Cov}(E_q,G_l)=(Sh_l)_q,\qquad
+ \operatorname{Cov}(G_l,G_m)=h_l^\top S h_m.                 \tag{5}
+\]
+Use the properly scaled versions in (4). For iid token embeddings, the first covariance is proportional to the **signed sum at matching positions**. An in-batch query includes its own occurrence. An independent held-out path can match at several lags. When decomposing \(G_l=A+\sigma\xi_l\), compute the **residual** covariances conditional on \(A\) or use the full joint Gaussian directly. Adding the unconditional collision covariance to a separate population contribution can count the same alignment twice.
+
+**Proved.** For example, two lag covariances \((c,c)\) and \((c,-c)\) with \(0<c<1/\sqrt2\) are both possible for standardized iid lags and a standardized Gaussian query. At \(r=e=0\) the responses are \(c(\kappa_{21}+\kappa_{22})\) and \(c(\kappa_{21}-\kappa_{22})\). They have different squares, with identical unsigned per-lag matches. Neither the match probabilities nor even the realized match flags specify \(C_{\rm held}\). Averaging the squared conditional response and conditional diagonal over the full declared pattern gives \(K^2_{\rm held}=nV_{\rm held}+n^2C_{\rm held}\) under (1).
+
+**Proved.** The claim that a missed collision reads only \(A\)'s alignment requires conditional independence or the appropriate zero residual covariance. Consider two iid standard Gaussian token embeddings \(E_1,E_2\) per column. Train on a uniformly selected token with unit backward coefficient. The population gradient at the fixed embedding is \(A=(E_1+E_2)/2\). On the event “train on 2, test on 1,” \(G=E_2,\ X=E_1\). Given \(A\), both have mean \(A\), but \(\operatorname{Cov}(X,G\mid A)=-1/2\). Indeed \(X=A+D,\ G=A-D\) with \(D\sim N(0,1/2)\) independent of \(A\). The population part alone predicts a positive mean sign alignment after averaging over \(A\). The exact alignment is zero, since \(E_1,E_2\) are independent. This counterexample satisfies the persistent-mean conditional Gaussian model already at step 1.
+
+**Proved.** If the query really is conditionally independent of the innovations given \(H,A\), its first moment on that component is \(u(H,A)\mathbb E[f\mid H,A]\), and its second is \(\mathbb E[X^2\mid H,A]\mathbb E[f^2\mid H,A]\). A fully independent, centered, isotropic fresh query of variance \(S_0\) has \(K^2=S_0\,\mathbb E\|U_s\|_F^2/m\) for \(m\) rows, even with dependent update columns.
+
+**Proved.** A Markov declaration can compute the unmarked hit probabilities exactly. For transition matrix \(P\), initial row law \(\lambda\), and \(D_v=\operatorname{diag}(\mathbf1_{u\ne v})\), the probability that none of the \(B\) independent length-\(T\) input sequences contains \(v\) is
+\[
+ \left[\lambda D_v(PD_v)^{T-1}\mathbf1\right]^B .
+\]
+Independent batches give independent hit events conditional on the query token and fixed chain. Average over the actual query-position marginal. Stationarity gives \(\pi\) if \(\lambda=\pi\). Both release generators start sequences **uniformly**, and KDA samples its four successors with replacement, so duplicate successors count with multiplicity. These details enter a finite-probe prediction. [KDA probe, line 16](C:/blind/p157-referee-kda/probe.py:16) · [Llama probe, line 43](C:/blind/p157-referee-llama/probe.py:43)
+
+**Proved, two-sided error certificate.** Suppose the Gaussian component predictions obey \(|a-a_G|\le u,\ |d-d_G|\le v\), after any column-local averaging, and each residual conditional off-diagonal covariance has absolute value at most \(b\). Expansion of (2) gives
+\[
+ |K^2-K_G^2|\le
+ n\mathbb E_H v+n(n-1)\mathbb E_H[2|a_G|u+u^2+b].              \tag{6}
+\]
+Truncate the lower endpoint at zero. A coupling bound on \(\|Xf-X_Gf_G\|_2\) also supplies moment errors by Cauchy–Schwarz. A qualitative Gaussian approximation supplies no numerical error bar. In particular an \(O(1/n)\) residual column covariance can change the entire order-\(n\) coefficient.
+
+## 3. What the KDA probe measures
+
+**Proved.** `dfeat.wq0[s]` measures the displacement from initialization **after \(s\) updates**. The reference and current hooks both run on `batches[-1]`, and the current hook is read before the next update. For block zero, \(z=h\odot e_v/R\), where \(h\) is the RMSNorm gain, \(e_v\) is the tested token embedding, and \(R=(\|e_v\|^2/n+\epsilon_N)^{1/2}\). There is no intervening attention block. [KDA probe, line 73](C:/blind/p157-referee-kda/probe.py:73) · [hybrid.py, line 157](C:/blind/p157-models/hybrid.py:157) · [hybrid.py, line 181](C:/blind/p157-models/hybrid.py:181)
+
+**Proved.** Write \(\Delta W=W_s-W_0,\ \Delta z=z_s-z_0\). The exact observable and the upstream differential at initialization are
+\[
+\begin{split}
+ \Delta y&=P+Q'+R',\qquad P=\Delta Wz_0,\quad Q'=W_0\Delta z,\quad R'=\Delta W\Delta z,\\
+ dz&=dh\odot e_v/R+
+ \operatorname{diag}(h)\left(I/R-e_ve_v^\top/(nR^3)\right)de_v. \tag{7}
+\end{split}
+\]
+Here \(de_v\) and \(dh\) carry their own signed cumulative Adam directions and lr factors. In a common small-lr expansion, with fixed width and step count, positive normalization divisor and bounded local perturbations, \(P,W_0dz\) are first order. \(R'\) and \(W_0(\Delta z-dz)\) are second order. The leading **squared** displacement includes \(2\mathbb E\langle P,W_0dz\rangle/m\) at the same order as both squares. The exact energy is \(\sum_{i,j=1}^3\mathbb E\langle T_i,T_j\rangle/m\) for \(T=(P,Q',R')\). This specifies all three cross moments, including their signs, from a joint law. A small-lr expansion at fixed width gives no uniform remainder over the four widths without a bound.
+
+**Proved.** To compute \(P\), one must accumulate **directions**, not one-step energies. For fixed tested \(X=z_{0j}\), write \(F_t=f_t(Y_{1:t})\), and on common \(H\) define
+\[
+ a_t=\mathbb E[XF_t\mid H],\quad
+ D_{tu}=\mathbb E[X^2F_tF_u],\quad C_{tu}=\mathbb E_H[a_ta_u].
+\]
+If distinct columns are conditionally uncorrelated for every pair of these times, then for the vector \(\eta\) of actual weight lrs,
+\[
+ \frac1m\mathbb E\|P\|^2
+ = n\,\eta^\top(D-C)\eta+n^2\,\eta^\top C\eta.                \tag{8}
+\]
+Both \(C\) and \(D-C\) are positive semidefinite. The proof is (1) applied to \(X\sum_t\eta_tF_t\), or polarization. For \(t\ne u\), \(D_{tu}\) has a **two-dimensional** quadrature. Use one \(g_1\) kernel per divisor, tilt the common history by \(\exp(-vQ_t-wQ_u)\), and take the tilted Gaussian moment \(X^2N_tN_u\) by pairing. The diagonal is (4). This distinction matters even if all the marginal \(C_t,V_t\) are known exactly.
+
+**Proved, conditional width readings.** For the specified weight lr \(\eta_W=0.005\cdot256/n\), write \(C_\Sigma=\mathbf1^\top C\mathbf1,\ V_\Sigma=\mathbf1^\top(D-C)\mathbf1\). With width-independent moments the weight-only RMS is exactly
+\[
+ 1.28\sqrt{C_\Sigma+V_\Sigma/n}.
+\]
+Its width exponent approaches zero for positive \(C_\Sigma\), and is \(-1/2\) if \(C_\Sigma=0<V_\Sigma\). For the upstream term, **if** \(W_0\) could be treated as independent of \(dz\), its centered default linear initialization with entry variance \(1/(3n)\) would give \(\mathbb E\|W_0dz\|^2/m=\mathbb E\|dz\|^2/(3n)\), hence exponent zero for a nonvanishing width-independent per-coordinate change. In the probe \(dz\) is computed by backpropagation through \(W_0\). Its actual constant is \(\mathbb E[dz^\top W_0^\top W_0 dz]/m\). For \(R'\), (8) applies with \(X=\Delta z_j\) under the corresponding joint column hypotheses. It has its extra upstream lr factor and can have either a coherent or a fluctuation term.
+
+**Proved.** Even knowledge of the two leading squared norms \(p^2,q^2\) leaves the leading RMS in \([|p-q|,p+q]\) without their cross moment. Collinear contributions of opposite or equal signs attain the endpoints. Likewise, a radial embedding change can vanish under the undamped RMSNorm differential, whereas a tangent change of the same norm survives. Thus the lr exponents of `tok.weight`, `attn_norm.weight`, and `wq.weight` fix neither their relative constants nor which term dominates at 64–512. The required joint readings are visible directly in (7), including the embedding–gain cross term inside \(\mathbb E\|W_0dz\|^2\). [KDA lr and update, lines 33 and 99](C:/blind/p157-referee-kda/probe.py:33)
+
+### The missing population gradient and the slopes
+
+**Proved.** There is an exact no-fit definition of the missing \(A/\sigma\). Freeze the model state \(\theta\), including the realized initialization and chain. For one independent minibatch \(b\) let \(G_{ij}(b;\theta)\) be the reduced gradient of the stored weight. Then
+\[
+ A_{ij}(\theta)=\mathbb E_bG_{ij}(b;\theta),\qquad
+ \sigma_{ij}^2(\theta)=\tfrac12\mathbb E_{b,b'}[G_{ij}(b;\theta)-G_{ij}(b';\theta)]^2 .
+ \tag{9}
+\]
+For causal next-token cross-entropy there is an explicit path sum for the first expression. At position \(t\), for context \(c=x_{0:t}\), let \(J_{ij}(c)=\partial\mathrm{logits}_\theta(c)/\partial W_{ij}\). The contribution averaged over that position is
+\[
+ \sum_c\Pr_P(c)\,J_{ij}(c)^\top
+   [\,\mathrm{softmax}(\mathrm{logits}_\theta(c))-P(c_{\rm last},\cdot)\,].
+ \tag{10}
+\]
+Average (10) with the probe’s loss reduction. For the variance retain pairs of positions in the **same** sequence and their shared labels and contexts. Thus the transition matrix supplies the path weights and the conditional target law. The initialized forward map and its cotangents supply the signed integrand. Later stages require the pushforward law of the updated state. Replacing that state by a fixed one for five updates is an additional premise.
+
+**Proved.** A count of successors does not specify (10). For a concrete example take \(x,y\in\{\pm1\}\), \(x\) uniform, and a symmetric two-state Markov chain with \(\mathbb E[y\mid x]=q x\), \(0<q<1\). A scalar linear loss with gradient \(yx\) has \(A=q,\ \sigma^2=1-q^2\). A use with gradient \(y\) has \(A=0,\ \sigma^2=1\) on exactly the same paths. Both have the same input-token collision law. Even supplying \(A,\sigma\) does not repair the signed collision and upstream counterexamples above. For the particular KDA network the integrand is fixed by source code. An exact integration of that full program would define a prediction, but a linear-use law exporting (9), (5), and (7) for it is absent from this engine. [Linear gradient-law construction](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/linear.py:654>) · [KDA query projection and downstream map](C:/blind/p157-models/hybrid.py:107)
+
+**Numerical, release evidence only.** The KDA slopes are \((-0.297,-0.324,-0.326)\) after one update, \((-0.281,-0.295,-0.302)\) after four, and \((-0.277,-0.288,-0.299)\) after five. The given \(P_{\rm eff}\simeq111\) concerns the in-batch calculation. Neither it nor the independent-history multiplier is a prediction of these held-out slopes. **Proved.** For positive predicted held-out RMS values \(R_n\), the probe’s four-width log-slope statistic is
+\[
+ \frac{-3\log R_{64}-\log R_{128}+\log R_{256}+3\log R_{512}}{10\log 2}.
+\]
+This can be applied directly to theory outputs without estimating a model parameter. An ensemble second moment also needs concentration or a specified seed-level law to predict a three-seed spread. **The no-fit KDA acceptance target is unverified at every step 1–5.** Substituting the observed slopes to infer an alignment or a cross moment would violate the theory-only rule. [KDA slope statistic](C:/blind/p157-referee-kda/fit.py:5) · [P161 referee, row 11](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P161.md>)
+
+## 4. Llama step 4
+
+**Proved.** If the batch, gradient and tested feature are frozen, all four lag gradients equal \(G\), and every bias-corrected step equals \(G/(|G|+\epsilon)\) exactly. There is no momentum dilution. The cumulative displacement on that feature is four times the single-step displacement at constant lr, so it also has the same width secants. More generally, at zero \(\epsilon\), a history \(G_l=d_lG\) with common deterministic coefficients has direction \((p^\top d)/\sqrt{\sum b_ld_l^2}\operatorname{sign}G\). A nonzero width-independent factor preserves the secants.
+
+**Numerical, for the P161 Gaussian sign model and frozen history.** With \(P_{\rm eff}=170.5\), \(k=\pi P_{\rm eff}/2-1=266.821\). The per-unit-lr action secant over \(n\) to \(2n\) is \(1+\tfrac12\log_2[(1+k/(2n))/(1+k/n)]\).
+
+| Width window | Step-4 action | Step 4 minus step 1 |
+|---|---:|---:|
+| 256–512 | 0.7875 | 0 |
+| 512–1024 | 0.8645 | 0 |
+| 1024–2048 | 0.9213 | 0 |
+| 2048–4096 | 0.9572 | 0 |
+
+**Proved, small-lr interpretation.** At each fixed finite width and fixed number of steps, scale all base lrs by \(\alpha\to0\). With continuous gradients and positive \(\epsilon\), the states converge to initialization, the reused-batch gradients converge to the initial gradient, and the tested features converge to their initial values. The step-4 per-unit-lr action therefore converges to step 1. The same argument works with negligible \(\epsilon\) on active entries bounded away from a zero divisor. Transferring this limit to ensemble RMS requires domination. **Heuristic for the release lr.** The table is the frozen-state prediction for a new action run. Its finite-lr correction has no supplied sign or size. Reusing the batch eliminates new data draws, but permits gradient rotation and cancellation. For example, three equal gradients followed by \(-(\sum_{i=1}^3p_i)G/p_4\), in chronological order, give a zero fourth direction with nonzero gradients of the same width exponent. Same-batch reuse alone cannot exclude such deterministic drift.
+
+**Proved by source inspection.** `probe2.py` measures initial sign action with the input held fixed. `probe.py` takes four steps on the same batch, then evaluates another gradient. Hence `rmsK` is the gradient at the **post-four-update state**. Its measured wq exponent \(-1.02\pm0.05\) supplies neither the fourth direction nor its alignment with the query. The per-unit-lr action slopes above change sign for a constant-action lr and have one subtracted for the action of an imposed \(n^{-1}\) lr. [probe2.py:30](C:/blind/p157-referee-llama/probe2.py:30) · [probe.py:117](C:/blind/p157-referee-llama/probe.py:117) · [probe.py:150](C:/blind/p157-referee-llama/probe.py:150)
+
+## 5. Engine rule and regression test
+
+**Proved, proposed computation under the stated hypotheses.**
+
+1. **Declare the data and state.** Extend `DataLaw` with a row-stochastic `transition` kernel, its initial token law, and next-token label semantics. Record sequence length, independent sequence count, and the training/query batch-reuse schedule. A sampled chain shared by all batches must remain shared in the outer law. Emit `Stated` premises for the actual joint query/history law, the conditioning state, persistence or specified drift, and conditional column factorization or its error. The present `DataLaw.statements()` emits `INDEPENDENT_TOKENS` and cannot express either probe’s generator. [assumptions.py:1825](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1825>) · [assumptions.py:1866](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1866>)
+2. **Propagate the signed population law.** Read or derive (9) at a declared state. `GradientLaw.mean` can carry a common mean and `mean_sd` the across-initialization spread. For a Gaussian population component the latter is persistent across lag replicas. Adding it independently to every lag destroys the off-diagonal covariance. The present `expected_l1` combines variances legitimately for its single marginal under its Gaussian premise. That marginal does not specify a joint query/history law. The linear primitive currently constructs its law without either mean field. Preserve the distinction between “proved zero” and the current default “none modelled.” [step_constants.py:612](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:612>) · [step_constants.py:691](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:691>) · [step_constants.py:719](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:719>) · [linear.py:654](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/linear.py:654>) · [latent.py:503](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/latent.py:503>)
+3. **Read the executed direction.** For plain entrywise Adam, read the actual corrected taps, divisor placement, stored gradient scale, query law and lag covariance. Return \(C,D,V,K^2\) and \(\mathbb Ef^2\). For homogeneous entries and the engine’s ensemble isotropic baseline, `action_ratio` is \(K^2/(n\,\mathbb Ef^2\,\mathbb EX^2)\) when the denominator is positive. Under shared mixtures, carry the energy and its intended baseline through their declared averaging, or return the absolute energy directly. A per-draw ratio averaged across draws is a different observable. For cumulative requests return (8), and for changed-input requests contract the joint moments in (7). The existing read is a first-step sign ratio, and `drawn_action` executes a first step on its own retained inputs. [calculus.py:1524](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1524>) · [use_kernels.py:121](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/use_kernels.py:121>) · [step_constants.py:1207](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:1207>) · [step_constants.py:1344](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/step_constants.py:1344>)
+4. **Report the identified crossover.** At constant \(C>0,V\ge0\) along the width ray, report \(k=V/C\), the observable and step, and the endpoint secant from its \(K(n)\). The constant-action lr exponent is \(-1+k/[2(n+k)]\). For cumulative action use the two quadratic forms in (8). When the joint law changes with width, evaluate both endpoints with their own constants. For \(C=0<V\) report pure fluctuation, for \(V=0<C\) pure coherence, and for zero energy report no action slope. Refuse an absolute number for an undeclared population law, missing signed query covariance, unsupported divisor, or missing cross moments needed by the requested observable. A valid single-step or weight-only result can still be reported with its scope. [solve.py:494](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:494>) · [claims/adam_positions.py:79](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/adam_positions.py:79>) · [assumptions.py:1255](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1255>)
+
+**Proved, correction to the damping interpretation.** An absolute bound for a damped step does not upper-bound its *normalized* `action_ratio` by the sign ratio. Take iid columns \(X=G\sim N(0,1)\) at step 1. The sign ratio is \(1+(n-1)2/\pi\). As \(\epsilon\to\infty\), \(\epsilon f\to G\), and the normalized ratio tends to \(\mathbb E(\sum X_j^2)^2/n=n+2\), although the absolute action goes to zero. Reporting both \(\mathbb Ef^2\) and \(K^2\) resolves the ambiguity in “a damped Adam step only lowers it.” [calculus.py:1528](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1528>)
+
+**Proved, test oracle for an executed `EngineOptimizer` test.** Use a `GraphModel` containing a frozen two-token lookup with independent \(N(0,1)\) entries and a trainable scalar-output linear map. Use signed linear loss \(y\,w^\top e_v\), zero decay, and independent one-transition batches starting uniformly on \(v=\pm1\). In the positive fixture declare the identity transition \(y=v\). Test on an independent held-out start. Per column write
+\[
+ D=(e_+-e_-)/2,\quad E=(e_++e_-)/2,\qquad X_*=E+v_*D,\quad G_l=D+v_lE .
+\]
+Here \(D,E\) are independent \(N(0,1/2)\). The frozen-table population gradient is **exactly \(A=D\)**. Conditional on tokens and local \(D\), the history has mean \(D\mathbf1\), residual covariance \(vv^\top/2\), and query–residual covariance \(v/2\). Formula (4) applies even at this singular covariance. Integrate \(D\) inside the column moments, square the resulting first moment, then average over the finite token paths. Equivalently use the direct joint two-Gaussian factorization. Since the loss gradient is independent of \(w\), this oracle is exact at every step with no frozen-state approximation. At step 1 and zero \(\epsilon\), \(D_1=1,\ C_1=1/\pi\): the query hits with probability \(1/2\) and has conditional squared sign response \(2/\pi\) on a hit.
+
+**Proved, negative control and execution contract.** Change the transition to independent uniform labels. The quenched population mean is now exactly zero since \(\mathbb E[y\mid v]=0\). Conditional on sampled tokens and labels, \(G_l=y_l(E+v_lD)\) and the query are jointly **centered** Gaussian. Thus the control must return the \(r=0\) law with its actual lag covariance. It can still have collision coherence. In general cross-entropy, independent targets alone do not prove \(A=0\): for balanced binary labels independent of a uniform sign \(x\), logistic prediction \(\operatorname{sigmoid}(wx)\) gives population gradient \(\operatorname{sigmoid}(w)-1/2\). The centered signed loss makes the proposed control exact.
+
+**Proved, scope of the proposed test.** At two widths, obtain groups from `GraphModel`’s `param_groups`, use `EngineOptimizer.step()` on the actual backward gradients, and measure both the last weight change and the held-out output displacement from initialization. Read their predicted squared RMS and two-width slopes **from the derivation** using (1) and (8). Compare energies over independent lookup initializations and paths with a prespecified sampling-error criterion. Include a check of the declared population spread \(1/\sqrt2\) versus zero and a missing-law refusal, since a step-1 collision check alone cannot distinguish the fixtures. For the full changed-input path, an additional integration check should capture \(W_0,W_s,z_0,z_s\) and compare the three signed cross moments in (7) as well as the total. This is a test specification. No execution result is claimed. [torch_model.py:115](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_model.py:115>) · [torch_model.py:604](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_model.py:604>) · [torch_optim.py:226](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:226>) · [torch_optim.py:293](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:293>)
+
+## 6. Lean statement and proof route
+
+**Proved mathematically; the following are formalization targets.**
+
+1. **Execution bridge.** Rewrite `Ops.adamUpdate` via `adamUpdate_eq`. Identify chronological `Fin s` weights with reversed-lag \(p,b\) via `emaWeights` and `sum_emaWeights`. `Rules.Actions.mom1_eq` and `mom2_eq` give the corresponding zero-buffer expansions. Use `abs_adamDir_le_cs` for the measurable bounded readout. In the undamped case carry an almost-everywhere positive divisor across the execution bridge, since Lean real division is total. This links the theorem to `Elementwise.execute`. [Updates.lean:100](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/OpsReal/Updates.lean:100>) · [AdamSharp.lean:27](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/AdamSharp.lean:27>) · [AdamSharp.lean:72](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/AdamSharp.lean:72>)
+2. **Persistent-mean regression.** State the lemma for affine forms \(Y_l=\mu_l+\operatorname{lin}(a_l,Z)\), \(X=u+\operatorname{lin}(b,Z)\) on `StdNoise Z`, and a bounded measurable vector readout. Decompose \(b=\sum_l c_la_l+b_\perp\) with \(b_\perp\) orthogonal to every \(a_l\). `StdNoise.cov_lin`, `var_lin` and Gaussian-family independence give a centered residual independent of the **whole vector**. Expand the first and second products, factor each residual integral by independence, and use `integral_add`, `integral_const_mul` and `MemLp.integrable_mul`. This proves both regression formulas, including singular histories, without a pseudoinverse. `stein_lin` supplies the one-form proof pattern. `indepFun_forms` supplies the family version. Specializing to one centered undamped lag recovers `sign_positions_second_moment`. [Pair.lean:72](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AdamPositions/Pair.lean:72>) · [Pair.lean:104](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AdamPositions/Pair.lean:104>) · [Gaussian/Basic.lean:137](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Gaussian/Basic.lean:137>) · [Model.lean:179](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AdamPositions/Model.lean:179>)
+3. **Finite identity and error.** On each conditional probability space instantiate `sq_sum_expand` with \(Z_j=X_j f(Y_j)\) under pairwise independence. Obtain `MemLp 2` by bounded multiplication. Substitute the common moments, apply `offdiag_const`, cast `Finset.card_univ`, and finish by `ring`. For the weaker uncorrelated hypothesis, reuse the first double-integral expansion in `sq_sum_expand` and substitute the cross-moment equality directly. `second_moment_dependent` is a **bound** under its common-sign and second-moment premises. It does not establish equality under dependence. For (6) keep the off-diagonal errors and use the triangle inequality for the finite sum. Integrate the resulting component identities over \(H\) by Fubini. Instantiate the same lemma with \(X_j\sum_t\eta_t F_{tj}\) for (8). [SumMoment.lean:13](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SignStein/SumMoment.lean:13>) · [SumMoment.lean:21](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SignStein/SumMoment.lean:21>) · [SumMoment.lean:166](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/SignStein/SumMoment.lean:166>)
+4. **Quadrature certificate.** The additional analytic lemmas are the two positive scalar Laplace-kernel identities, completion of the square for a finite Gaussian factor under a nonnegative quadratic tilt, and the bivariate Gaussian fourth moment. Prove the tilt first for independent standard factors with diagonalized quadratic part, then transport affine forms. Use Tonelli for the positive second-moment kernel and the \(L_s\mathbb E|X|\) bound for signed Fubini. These lemmas discharge the new coefficient calculation. The existing sign theorem and Adam upper envelope alone do not discharge it.
+
+**Proved, verification scope.** I inspected revision `9ca8e43e5` read-only. No files were edited and no tests, builds, Lean checks, engine derivations, or training runs were executed.

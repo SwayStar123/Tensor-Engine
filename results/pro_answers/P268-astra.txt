@@ -1,0 +1,346 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** The blanket refusal is too strong. For \(N=2L\) sublayers, plain HC admits a deterministic, two-sided transport certificate when the **total operator distance from the identity** is bounded and each individual distance is bounded away from one. The largest homogeneous, worst-case scale for that certificate is \(L^{-1}\). At fresh initialization the threshold for **second moments** is different: it is \(\sum_{\ell=1}^N m\alpha_\ell^2 q_\ell=O(1)\) for deterministic conditional variances \(q_\ell=\mathbb E[\tanh^2(h_\ell)\mid\text{past}]\). At fixed nondegenerate logit law this allows gates of order \(L^{-1/2}\). Neither result supplies stream consensus.
+
+**Proved.** Two implementation details materially affect the result. AdamW decays the identity in `base_res`, so bounding the learning rate alone can give a false certificate. Also, the blind trace lowers the static addition and scalar multiplication to `bias` and `gain`. Implementing rules only on `add` and `mul` would leave the reported failure intact. The published w4-hc run failed during `trace`, before `derive_for` produced any rows. [Failure log, line 10][failure] · [Frontend addition, line 5583][biastrace] · [Frontend multiplication, line 6070][gaintrace]
+
+## 1. Deterministic transport
+
+**Proved.** Work per token in real arithmetic. Store the \(m\) streams as the rows of \(X\in\mathbb R^{m\times n}\). The executed update is
+\[
+X_\ell=M_\ell^\top X_{\ell-1}+w_\ell,\qquad
+w_\ell=s_\ell c_\ell b_\ell^\top .
+\]
+Write \(A_\ell=M_\ell^\top=I+D_\ell\), \(P_{j:i}=A_j\cdots A_i\), and use the identity for an empty product. All matrices may depend on the entire history, including the incoming stream. This is the orientation in `results/blind/pipeline/models/hc.py:85–95` and `tensor_engine/torch_ops.py:229–238`. [Executed engine-form model, line 96][model]
+
+**Proved.** In any induced norm, if \(\|D_\ell\|\le e_\ell\), then for every \(v\)
+\[
+\boxed{
+ \prod_{\ell=i}^j(1-e_\ell)_+\,\|v\|
+ \ \le\ \|P_{j:i}v\|\
+ \le\ \prod_{\ell=i}^j(1+e_\ell)\,\|v\|
+ \le e^{\sum_{\ell=i}^j e_\ell}\|v\|.
+}
+\tag{1}
+\]
+The triangle and reverse triangle inequalities give both one-step bounds. Induction gives the products. If \(e_*=\max e_\ell<1\), the lower product is at least \(\exp[-\sum e_\ell/(1-e_*)]\), by integrating \(1/(1-x)\) on \([0,e_\ell]\). Also
+\[
+\|P_{j:i}-I\|\le\prod_{\ell=i}^j(1+e_\ell)-1,
+\tag{2}
+\]
+by expanding \(P_{j:i}-I=D_jP_{j-1:i}+P_{j-1:i}-I\). Thus bounded total distance gives bounded transport on **every subinterval**, including the intervals transporting writes and the dual intervals transporting gradients.
+
+**Proved.** At init, \(D_\ell=\alpha_\ell T_\ell^\top\) with \(|T_{jk}|<1\). One may take \(e_\ell=m|\alpha_\ell|\) in the induced infinity, one, and Euclidean norms. The Euclidean assertion follows from the Frobenius bound. For a common gate the requested upper bound is \((1+m|\alpha|)^{2L}\). It is the sharp supremum over bounded tanh outputs with unrestricted finite logits. Take every \(T_\ell\) arbitrarily close to \(\operatorname{sgn}(\alpha)\mathbf1\mathbf1^\top\) and apply the product to \(\mathbf1\). Reversing the sign gives the sharp lower gain on that vector when \(m|\alpha|<1\). At \(m|\alpha|\ge1\) there is no strictly positive universal lower gain from the tanh cap alone. For a fresh nondegenerate Gaussian projection the extremizing neighborhoods have positive probability at each finite depth along a nonzero trajectory. Finite logits approach the extremum without attaining saturation.
+
+**Proved.** Raw torch has a slight finite-width improvement. Set \(d=mn\) and \(\hat x=\operatorname{rmsnorm}(\operatorname{vec}X)\). Its linear weights satisfy \(|W_{ir}|\le d^{-1/2}\), so \(|h_i|\le\|\hat x\|_1/\sqrt d\le\sqrt d\). For that law one can replace the cap 1 by \(\tanh\sqrt d\), or by \(\tanh(\|\hat x\|_1/\sqrt d)\) at a specified input. Aligned input coordinates and weights approaching the ends of their support give the former supremum when normalized inputs can approach the all-ones vector. [PyTorch linear initialization][torchlinear]
+
+**Proved.** For the complete stream the pathwise statement is variation of constants:
+\[
+ X_N=P_{N:1}X_0+\sum_{i=1}^N P_{N:i+1}w_i .
+\tag{3}
+\]
+For example, if \(U_{j:i},B_{j:i}\) denote the upper and lower products in (1), its norm lies between
+\[
+ \left(B_{N:1}\|X_0\|-\sum_i U_{N:i+1}\|w_i\|\right)_+
+ \quad\text{and}\quad
+ U_{N:1}\|X_0\|+\sum_i U_{N:i+1}\|w_i\|.
+\]
+Use the Euclidean stream norm and Frobenius norm on features, or the maximum row norm. There is no positive deterministic lower bound for an arbitrary forced stream: a write can cancel its incoming state. There is also no general lower bound for the **pooled** stream \(\mathbf1^\top X_N\) from invertibility. Rotations of angle \(\pi/(2N)\) in the plane of the copy vector and a disagreement vector give \(e_\ell=O(1/N)\) and can rotate a copy entirely into disagreement. Equation (2) supplies a stronger retention certificate when the total budget is small enough.
+
+## 2. Fresh initialization, copies, and disagreement
+
+**Proved.** Let \(\mathcal F_{\ell-1}\) contain the incoming states of all tokens and all earlier layers. Assume that the current projection has fresh independent, identically distributed, symmetric rows, independent of this past. At a specified token its \(m^2\) res logits, and hence its tanh entries, are conditionally iid. Put \(q_\ell=\mathbb E[T_{jk}^2\mid\mathcal F_{\ell-1}]\). For every past-measurable \(v\),
+\[
+ \mathbb E[T_\ell^\top v\mid\mathcal F_{\ell-1}]=0,\qquad
+ \mathbb E[(T_\ell^\top v)(T_\ell^\top v)^\top\mid\mathcal F_{\ell-1}]
+       =q_\ell\|v\|_2^2 I.
+\tag{4}
+\]
+To prove the second identity, expand its \(k,k'\) entry as a double sum. Terms with distinct projection rows have zero expectation. The surviving terms have \(k=k'\) and sum to \(q_\ell\sum_jv_j^2\). Tokens sharing a projection need not be independent.
+
+**Proved.** For \(v_\ell=A_\ell v_{\ell-1}\), a predictable gate gives the exact conditional recurrence
+\[
+ \mathbb E[\|v_\ell\|^2\mid\mathcal F_{\ell-1}]
+  =(1+m\alpha_\ell^2 q_\ell)\|v_{\ell-1}\|^2.
+\tag{5}
+\]
+For deterministic \(q_\ell,\alpha_\ell\), the matching upper and lower second moments are therefore the **same number**:
+\[
+ \mathbb E\|P_{N:1}v\|^2=F_N\|v\|^2,\qquad
+ F_N=\prod_{\ell=1}^N(1+m\alpha_\ell^2q_\ell).
+\tag{6}
+\]
+For adaptive \(q_\ell\), deterministic lower and upper envelopes give the corresponding product sandwich. An exact unconditional factorization for deterministic gates uses the energy-weighted \(q_\ell^\star=\mathbb E[q_\ell\|v_{\ell-1}\|^2]/\mathbb E\|v_{\ell-1}\|^2\) for a nonzero denominator. Substituting the unweighted average can be wrong.
+
+**Proved.** Joint sign symmetry by itself is insufficient for (4). For \(T=\pm u\mathbf1\mathbf1^\top\) with a fair sign and \(0<u<1\), the second-moment factor is \(1+m^2u^2\alpha^2\) on copies and exactly 1 on deviations. Under conditional centering alone the strongest one-step statement is the quadratic form of \(I+\alpha^2\mathbb E[TT^\top\mid\mathcal F]\). Its extreme eigenvalues give sharp uniform one-step bounds.
+
+### Which quadrature applies
+
+**Proved.** Put \(S=\|X\|_F^2/d\), let \(\epsilon_R\) be the executed RMSNorm epsilon, and put \(\rho=S/(S+\epsilon_R)\). Then \(\|\hat x\|^2=d\rho\). For iid Gaussian effective entries of standard deviation \(\sigma_{n,L}\),
+\[
+ q_G(v)=\int_{\mathbb R}\tanh^2(\sqrt v\,z)\,\frac{e^{-z^2/2}}{\sqrt{2\pi}}\,dz,
+ \qquad v=d\sigma_{n,L}^2\rho.
+\tag{7}
+\]
+This is exact even for four identical input streams. They repeat **input values** seen by distinct weights. Under exact normalization of a nonzero input, \(\rho=1\). Under executed positive epsilon it is generally random. The engine must read the effective standard deviation, including multipliers and the declared base scale. The dense native base gain is \(1/\sqrt{d_{\rm base}}\). The traced initializer can instead supply a base standard deviation. No fitted logit variance is needed. [Dense base gain, line 606][linear] · [Traced initialization, line 860][engineinit] · [PyTorch RMSNorm][torchnorm]
+
+**Proved.** The multiplier-free, fixed-output engine width reading is \(\sigma_{n,L}=\Theta(n^{-1})\) when the usual maximal stable fixed-output projection rule is active. The bound is \(\min(f_{\rm in}^{-1/2},\sqrt{f_{\rm out}}/f_{\rm in})\), with \(f_{\rm out}=24\) fixed. Consequently \(q_G=\Theta(n^{-1})\) if \(\rho\) is bounded below and there is no extra depth suppression. This follows from \(q_G(v)/v\to1\) by dominated convergence. A Gaussian fan-in initialization with \(\sigma=d^{-1/2}\) instead gives \(q_G(\rho)\). Giving both initializations the constant \(q_G(1)\) would miss a width power. The related archived mHC `fn` row also has \(n^{-1}\) init, although the plain HC trace has no archived row. [Stable init formula, line 4005][stableinit] · `results/pro_answers/P180-w4-mhc-engine.txt:9`
+
+**Proved.** Raw `nn.Linear(d,24,bias=False)` has iid \(W_i=U_i/\sqrt d\), \(U_i\sim{\rm Unif}[-1,1]\). Its exact finite-width answer is
+\[
+ q_U(\hat x)=2^{-d}\int_{[-1,1]^d}
+        \tanh^2\!\left(d^{-1/2}\sum_r\hat x_r u_r\right)\,du .
+\tag{8}
+\]
+The logit variance is \(\rho/3\). Under the Lindeberg condition \(\max_r|\hat x_r|/\|\hat x\|_2\to0\) and \(\rho\) converging, the limit is \(q_G(\rho/3)\). The integral also gives finite-width bounds without Lindeberg. For either independent-row law, write \(v=v_{\max}\rho\), where \(v_{\max}=d\sigma^2\) or \(1/3\). Then
+\[
+ \frac{\rho}{12}\tanh^2\!\sqrt{v_{\max}/2}
+ \ \le q_\ell\le \min(1,v).
+\tag{9}
+\]
+Indeed \(\mathbb E h^4\le3v^2\) by independence and the entry fourth moments. Paley–Zygmund gives \(\Pr(h^2\ge v/2)\ge1/12\) for \(v>0\). Concavity of tanh on \(\mathbb R_+\) gives the displayed lower bound. At \(v=0\) the result is immediate. [PyTorch weight law][torchlinear]
+
+**Numerical.** A 96-node Gauss–Hermite evaluation of (7) gives \(q_G(1)=0.39429449\) and \(q_G(1/3)=0.21187520\). The latter is the delocalized torch limit at \(\rho=1\). These are quadratures, not network measurements.
+
+### What becomes of a copy
+
+**Proved.** From \(X=\mathbf1 x^\top\), mixing alone gives
+\[
+ X'_k=\left(1+\alpha\sum_j T_{jk}\right)x .
+\]
+Conditionally the \(m\) column multipliers are independent, each with the shifted, scaled \(m\)-fold convolution of the tanh-logit law, mean 1, and variance \(m\alpha^2q\). Their average has variance \(\alpha^2q\). Thus even the first step generally gives different multipliers to different streams. For a write-free stack started from copies, the streams remain multiples of the same feature vector at that token. Unequal stream amplitudes alone do not create new feature directions.
+
+**Proved.** Let \(J=\mathbf1\mathbf1^\top/m\), \(Q=I-J\). More generally, for any orthogonal projector \(H\) of rank \(r\), (4) gives
+\[
+ \mathbb E[\|Hv_\ell\|^2\mid\mathcal F_{\ell-1}]
+ =\|Hv_{\ell-1}\|^2+r\alpha_\ell^2q_\ell\|v_{\ell-1}\|^2 .
+\tag{10}
+\]
+For deterministic variances,
+\[
+ \mathbb E\|HP_{N:1}v\|^2
+ =\|Hv\|^2+\frac r m(F_N-1)\|v\|^2 .
+\tag{11}
+\]
+This follows by summing (10) and telescoping (5). In particular, take \(H=Q\), \(r=m-1\). A pre-existing deviation persists in expectation as a vector. Copies acquire disagreement with small-depth RMS proportional to \(|\alpha|\sqrt{Nq}\), followed by multiplicative second-moment growth. There is no geometric forgetting. For \(H=J\), (11) gives the energy remaining in the copy component, including the contribution from an initially pure deviation.
+
+**Proved.** For the **actual full HC stream at init** there is a stronger replacement for `FIXED_MIXING`. Assume fresh rows as above, independent pre, post, and res slices, independent block weights, and a centered fresh final linear map in the branch. The last condition holds for `wo` and `w2` in `experiments/models/llama.py:43–58,145–148`. Let \(a=\alpha_{\rm res}\), \(p=\alpha_{\rm post}\), \(s\) be the effective write factor, and \(B=\mathbb E[\|b\|^2\mid\mathcal F]\). With \(q_r,q_p\) the conditional row variances,
+\[
+\begin{aligned}
+ \mathbb E[\|X'\|_F^2\mid\mathcal F]
+   &=(1+ma^2q_r)\|X\|_F^2+s^2m(1+p^2q_p)B,\\
+ \mathbb E[\|QX'\|_F^2\mid\mathcal F]
+   &=\|QX\|_F^2+(m-1)a^2q_r\|X\|_F^2
+                      +s^2(m-1)p^2q_p B .
+\end{aligned}
+\tag{12}
+\]
+Apply (4) feature by feature. For the write use \(c=\mathbf1+pT_p\), \(\mathbb E\|c\|^2=m(1+p^2q_p)\), and \(Q\mathbf1=0\). Condition on everything up to the branch's final fresh linear map to kill the mixing–write cross term. This proof allows later mixings to depend on earlier writes. It replaces the independence reading at `hyper_residual.py:21–26` for these init observables.
+
+**Proved.** Positive RMSNorm epsilon does not rescue constant gates at fixed width. Suppose \(v_{\max}>0\) is fixed across depth, \(a\ne0\) is fixed, and \(\mathbb ES_0>0\). Put \(k=\tanh^2(\sqrt{v_{\max}/2})/12\). Equations (9) and (12) give
+\[
+ \mathbb ES_N\ \ge\ \mathbb ES_0
+ \left(1+ma^2k\,\frac{\mathbb ES_0}{\mathbb ES_0+\epsilon_R}\right)^N .
+\tag{13}
+\]
+To see this, discard the nonnegative write term and apply Jensen to the convex function \(s^2/(s+\epsilon_R)\). The resulting mean energy is nondecreasing. This is an exponential **lower** bound for the full fresh HC stream under the declared independent initializers. It also applies to the write-free system. It avoids assuming a deterministic RMS floor at every token.
+
+### Depth scales and Lyapunov growth
+
+**Proved.** The aligned worst-case crossover is \(N\asymp1/(m|\alpha|)\). The constant-law second-moment crossover is \(N\asymp1/(mq\alpha^2)\). At \(m=4,\ |\alpha|=0.01\), the former scale is 25 sublayers. The commonly quoted \(10^4\) is \(1/\alpha^2\), in sublayers before including \(mq\). Block counts are half the sublayer counts. Under the fixed-output Gaussian width reading the typical crossover instead scales as \(n/\alpha^2\). Thus a fixed gate can have a width-first identity limit or a bounded joint second moment along \(L=O(n)\). It fails the independent width/depth transfer requested for w4-hc. At fixed nondegenerate \(q\), \(a=O(N^{-1/2})\) gives bounded second moments, and \(a=O(N^{-1})\) gives \(P_{N:1}\to I\) in mean square at fresh init. The latter follows from \(\mathbb EP=I\) and (6), applied to a basis.
+
+**Proved.** There is also a positive small-gate **logarithmic** growth result for \(m=4\). It does not follow by taking a logarithm of (6). For a past-measurable unit vector \(u\), common \(\alpha\), and \(r=m|\alpha|<1\),
+\[
+ \left|\mathbb E[\log\|A_\ell u\|\mid\mathcal F]
+   -\frac{m-2}{2}q_\ell\alpha^2\right|
+ \le \frac{m^3q_\ell\alpha^4}{4(1-r^2)}.
+\tag{14}
+\]
+Put \(y=T^\top u,\ b=\langle u,y\rangle,\ z=b+i\sqrt{\|y\|^2-b^2}\). Then \(\log\|u+\alpha y\|=\Re\log(1+\alpha z)\). Conditional sign symmetry kills the odd real terms. Equation (4) gives \(\mathbb E b^2=q_\ell\) and \(\mathbb E\|y\|^2=mq_\ell\), giving the quadratic coefficient. Bound the remaining even series by \(\alpha^4\mathbb E\|y\|^4/[4(1-r^2)]\), using \(\|y\|\le m\). For \(m=4,\ |\alpha|=0.01,\ q_\ell>0\), the lower drift is strictly positive. Under a constant conditional law with \(q>0\), summing along the transported direction and applying the strong law for bounded martingale differences bounds the almost-sure lower and upper log growth rates by (14). Applying this to a finite basis bounds the top rate as well. An adaptive network with arbitrary \(q_\ell\) need not have a stationary Lyapunov exponent.
+
+## 3. After \(t\) AdamW steps
+
+**Proved.** The repository already proves the sharp per-coordinate Adam bound. For fixed \(0\le b_1<1,\ 0<b_2<1\), zero initial moments, and step \(s\ge1\), let
+\[
+ w_k=\frac{(1-b_1)b_1^k}{1-b_1^s},\qquad
+ u_k=\frac{(1-b_2)b_2^k}{1-b_2^s},\qquad 0\le k<s .
+\]
+In reverse chronological order the corrected moments are \(\sum w_kg_k,\sum u_kg_k^2\). Weighted Cauchy–Schwarz gives
+\[
+ |U_s|\le C_s=\sqrt{\sum_{k<s}w_k^2/u_k}.
+\tag{15}
+\]
+A nonnegative epsilon outside the root only decreases the ratio wherever the executed division is defined. Positive epsilon covers a zero history. Equality at zero epsilon uses \(g_k\propto w_k/u_k\), and scaling this history approaches equality for positive epsilon. If \(b_1^2<b_2\), the sharp uniform constant is
+\[
+ C_\infty=\frac{1-b_1}{\sqrt{(1-b_2)(1-b_1^2/b_2)}} .
+\]
+Indeed summing the geometric series in \(C_s^2\) gives \(C_\infty^2(1-b_2^s)(1-(b_1^2/b_2)^s)/(1-b_1^s)^2\). The last ratio is at most one by the arithmetic–geometric mean inequality on \(b_2^s,(b_1^2/b_2)^s\), and tends to one. If \(b_1^2\ge b_2\), \(C_s\) is still finite at each finite horizon but is unbounded over horizons. The blind setup has \(b_1=0.9,b_2=0.95\), hence \(C_\infty=\sqrt{19/14}\). [Sharp finite-step Lean theorem, line 72][adamsharp] · [Uniform theorem, line 231][adamclock] · `tensor_engine/calculus.py:1463` · `results/blind/pipeline/setups.py:5–7`
+
+**Proved.** For a parameter group \(z\), with effective learning rates \(\eta_{z,s}\ge0\) in multiplier-free coordinates and decoupled decays \(\lambda_{z,s}\), define
+\[
+ d_{z,s}=1-\eta_{z,s}\lambda_{z,s},\qquad
+ p_{z,t}=\prod_{s=1}^t d_{z,s},\qquad
+ H_{z,t}=\sum_{s=1}^t \eta_{z,s} C_s
+                       \prod_{j=s+1}^t|d_{z,j}|.
+\]
+Count the steps actually applied to the parameter. Unrolling the scalar recursion gives \(|z_t-p_{z,t}z_0|\le H_{z,t}\) entrywise. In particular, if \(|d_{z,s}|\le1\), \(H_{z,t}\le C_\infty\sum_s\eta_{z,s}\). For \(B_0=I\), \(a_0=\alpha_{\rm res,0}\), one valid trained operator radius is
+\[
+ \boxed{\quad e_{\ell,t}
+  = |1-p_{b,t}|+mH_{b,t}
+              +m\bigl(|p_{a,t}a_0|+H_{a,t}\bigr).\quad}
+\tag{16}
+\]
+Indeed \(B_t-I=(p_{b,t}-1)I+E_t\), with \(\|E_t\|_{\max}\le H_{b,t}\). Apply (1) with (16) at any training snapshot. These bounds hold for arbitrary correlations between gradients, data, projections, and layers. They hold with probability one under either initializer when the stated initial anchors hold. [Executed decay, line 238][decay] · [Lean AdamW decomposition and bound, lines 27 and 38][adamwlean]
+
+**Proved.** The requested estimate \(\|\Delta\mathrm{base\_res}\|\le t\eta_b C\) is false for general AdamW. Take zero gradient, a nonzero decay, and \(B_0=I\). After one applied step \(B_1=(1-\eta_b\lambda_b)I\). Taking \(\eta_b\lambda_b=1/2\) and \(\eta_b\) arbitrarily small disproves even the entrywise estimate. With zero decay the stated estimate holds in entry max norm, with an additional factor \(m\) in the induced norm. At fixed \(a_t\), changing all res logits, by any amount, moves each mixing entry by at most \(2|a_t|\), and the operator by at most \(2m|a_t|\). A two-snapshot entry bound for the dynamic part is \(|a_t-a_0|+|a_t|\min(2,|h_t-h_0|)\). These value bounds put no restriction on the projection learning rate by themselves.
+
+**Proved.** With fixed \(t,m\), the directly checkable trained-depth condition is \(\sum_{\ell=1}^N e_{\ell,t}\le K\), with \(\max_\ell e_{\ell,t}\le r<1\) for the lower bound. In the homogeneous worst case it suffices to take
+\[
+ |a_0|=O(L^{-1}),\quad
+ t\eta_a C_\infty=O(L^{-1}),\quad
+ t\eta_b C_\infty=O(L^{-1}),\quad
+ |1-p_{b,t}|=O(L^{-1}).
+\tag{17}
+\]
+The static identity itself has exponent zero. Only its **distance from the identity** may have exponent \(-1\). For ordinary nonnegative small decay it suffices that \(\sum_s\eta_{b,s}\lambda_{b,s}=O(L^{-1})\). For growing \(t\) use the sums in (16). At the maximal \(\eta_b=\Theta(L^{-1})\), fixed \(t\), \(\lambda_b=O(1)\) is safe. The default `decay_radius="update"` sets the decay exponent to the inverse learning-rate exponent. On this row that can make \(\eta_b\lambda_b=\Theta(1)\), which erases a fixed fraction of the identity at each trained layer. A new mixing certificate must constrain the **final optimizer groups**, including decay, or report the conflict. [Weight-decay exponent, line 291][wdexp]
+
+**Proved.** These powers are sharp as uniform guarantees from entry caps and arbitrary bounded Adam directions. Aligned res matrices give \((1+mu|a|)^N\) on copies for any fixed attainable \(u>0\). Same-sign constant gradient histories attain order-one Adam directions and can create coherent base drift under the optimizer envelope. Pure decay gives \((1-c)^NI\) after one simultaneous step in the write-free, zero-dynamic example. These last two examples test what follows from an **optimizer envelope**. Equation (13) separately supplies an initialization counterexample under the actual fresh network law. Conversely, zero logits, inverse-paired matrices, or smaller independently certified logit ranges can admit bounded products with a constant gate. Geometric growth is possible and, for fixed fresh nondegenerate logits, real in second moment. It is not a property of every unconstrained product.
+
+**Proved.** Training has no fresh-row symmetry premise. If a trained law is declared, the exact one-step conditional energy operator is
+\[
+ I+\mathbb E[D+D^\top+D^\top D\mid\mathcal F]
+\]
+for \(A=I+D\) acting on a past-measurable vector. Bounds on its eigenvalues give a trained second-moment product sandwich. In particular, a conditional drift budget and a conditional quadratic-variation budget can justify a better rule than (16). The AdamW step bound supplies neither centering nor the joint law needed to evaluate that operator. The trained report justified by w4-hc's supplied hypotheses is the pathwise envelope, not the fresh-init growth constant.
+
+## 4. Depth limits and feedback
+
+**Proved.** For bounded writes, \(s_\ell=O(1/L)\) suffices for (3) uniformly, and coherent nonzero writes can attain that budget. For fresh centered writes with uniformly bounded branch second moments, (12) allows \(s_\ell=O(L^{-1/2})\) at init under a bounded mixing second-moment product. The thresholds govern different quantities. A write factor never enters \(\sum\|M_\ell-I\|\). To budget coherent **trained changes** or obtain an ordinary differential equation with nonzero write drift on unit time, the effective per-layer write or its relevant change must be \(O(1/L)\). The literal module's write factor is 1. The trace also pins it to 1, so a proposed transfer must put the power on the branch output map or expose an explicit factor. [Hyper-residual trace, line 425][pinnedwrite] · [Executed update, line 229][hyperop]
+
+**Proved, under P21's stated regularity.** I checked Theorem 9's state bound, local error, and global constant. Use \(h=1/N\) for the two-sublayer clock. Suppose \(M=I+hG+R^M\), the write is \(hW+R^W\), \(\|G^\top\|\le A,\|W\|\le W_0\), and the remainders are at most \(C_Mh^{1+\nu}, C_Wh^{1+\nu}\) in compatible norms. The scalar recurrence puts the discrete states in the ball
+\[
+ R=(\|X_0\|+W_0+C_W)e^{A+C_M}.
+\]
+For \(v(t,x)=G(t,x)^\top x+W(t,x)\), assume spatial Lipschitz constant \(C\), time Lipschitz constant \(T\), and speed bound \(V\) on this ball. Picard existence and the linear-growth bound keep the ODE solution there. Integrating \(Ts+CVs\) over one step gives local error \((T+CV)h^2/2\). Grönwall gives
+\[
+ \max_{\ell\le N}\|X_\ell-x(\ell h)\|
+ \le e^C\left[(C_MR+C_W)h^\nu+(T+CV)h/2\right].
+\]
+Independent sublayer draws do not by themselves approximate one time-Lipschitz generator. Even deterministic \(O(h)\) radii need not give a unique limit: use \(I+hG\) for even stack sizes and \(I-hG\) for odd sizes with a fixed nonzero scalar \(G\). [P21 Theorem 9, line 700][p21ode]
+
+**Proved.** I checked Lemma 10's counterexample. For \(H=J-I\) on two streams and \(X_0=(1,-1)\), the trajectory stays at mean zero and equals \((1-h)^\ell X_0\). Differentiating \(h^2\sin(h^{-3}\operatorname{mean}X)\) there gives \(h^{-1}\operatorname{mean}(\,\cdot\,)\). The rank-one feedback norm in Euclidean norm is \(h^{-1}(1-h)^\ell\). Its sum is \(h^{-2}[1-(1-h)^N]\). Thus a uniform value remainder of order \(h^2\) cannot control absolute feedback. The necessary extra information is a derivative or secant **budget**. A full \(C^1\) expansion is one sufficient hypothesis. I also checked Construction A: expanding the interpolation gives \(I+h\omega(S-I)\) exactly, and the chain rule gives \(h\omega C_S|\alpha|D_Z\). Plain HC already has an additive identity at init, but a trained identity anchor and control of the outer gate are essential. [P21 Lemma 10, line 827][p21c1] · [Construction A, line 940][p21a]
+
+**Proved.** There is a graph-specific way to test the missing feedback hypothesis using ordinary primitive derivatives. For the res projection \(W_r\), in Euclidean/Frobenius norms,
+\[
+ \big\|(\mathrm d M(X)[U])^\top X\big\|_F
+ \le |a|\,\sqrt d\,\|W_r\|_{2\to2}\,\|U\|_F .
+\tag{18}
+\]
+RMSNorm's derivative has norm at most \(1/\sqrt{S+\epsilon_R}\), \(\|\operatorname{diag}(\tanh')\|\le1\), and \(\|X\|_F/\sqrt{S+\epsilon_R}\le\sqrt d\). Thus an integrated bound on \(\sum_\ell |a_\ell|\sqrt d\,\|W_{r,\ell}\|\), together with the write Jacobian budget, certifies the full Jacobian by Grönwall. It is a genuinely additional test. A row orthogonal to the current input can have arbitrarily large derivative while its current tanh value is zero. At multiplier-free Gaussian \(\sigma=O(d^{-1})\), \(\mathbb E[\sqrt d\,\|W_r\|]\le md\sigma=O(1)\) by the Frobenius bound. An entrywise trained displacement \(O(d^{-1})\) preserves this order. Fan-in init \(O(d^{-1/2})\) lacks the same uniform worst-direction estimate.
+
+**Proved.** For the existing feedback expansion take the frozen transport majorant \(a_\ell^{\rm maj}=1+e_\ell\). If the actual secants on the two-snapshot segment have majorants \(b_\ell\), \(\sum b_\ell\le B\), \(\sum e_\ell\le K\), and the initial difference plus the sum of source norms is at most \(S_0\), the existing theorem at \(z=1\) gives tail
+\[
+ S_0 e^{K+B}\frac{B^{r+1}}{(r+1)!}.
+\]
+Equation (16) verifies the frozen-transport hypothesis. Equation (18) controls a local Jacobian term. For a secant using a separately frozen endpoint \(X\), the bound must hold on the actual segment with that endpoint, or one must integrate the derivative of the whole update. A snapshot value bound alone does not discharge the secant hypothesis. [HyperFeedback declarations, lines 67–83][feedback] · [Uniform truncation hypotheses, line 277][tail]
+
+## 5. The engine rule and predicted rows
+
+**Proved, as a sound rule specification.** Carry an abstract bound for a tensor about a certified anchor. The consumer needs the kind `contraction` or `near_identity`, the source/target orientation, a value radius with its numeric coefficient and exponent, a column-sum defect radius, and a **separate change bound** for the column sums. Record exact sums separately from an unknown bound. Keep the init-law and derivative premises available to the consumers that need them. A single `defect` field cannot express these distinctions. For example \(M=I+a uu^\top\), \(u=(1,-1,0,0)\), has exact unit column sums and exponentially expanding disagreement for fixed \(a>0\). [Current `MixingBound`, line 358][mixbound]
+
+| Primitive or consumer | **Proved** transfer under the stated hypotheses |
+|---|---|
+| Bounded activation | Read the existing activation magnitude cap. For tanh the entry radius is 1 at every training step. With a certified input radius \(H\), tighten to \(\tanh H\). Keep the Lipschitz constant 1 for changes. `activations.py:423–426`, `primitives/act.py:75–84`. |
+| Scalar product or `gain` | Multiply an entry radius by the effective scalar magnitude. For a trainable scalar use its init and optimizer envelope. Propagate both terms of the product change. `primitives/mul.py:17`, `primitives/gain.py:28`, `frontend.py:6088`. |
+| Sum or `bias` | Add anchors and radii. For an effective identity-initialized parameter add its optimizer displacement **and identity decay** as in (16). Preserve the bound through certified slices and reshapes with the actual axes. `primitives/add.py:15`, `primitives/bias.py:82`, `frontend.py:5601`. |
+| Matrix consumer | From an entry remainder \(r\), obtain operator and column-defect radii \(mr\), or retain sharper direct bounds such as the scalar diagonal term in (16). Generate constraints on init, effective update, and decay during solving. At builder time the eventual optimizer groups are unknown. |
+| `hyper_residual.forward` | For near-identity mixing use (1), (3), and the certified sum of radii. Use (12) when its independent-row init hypotheses are available. Preserve the existing shape and fixed-stream-count checks. Check lower attainment for the observable being reported, including the pooled read if required. `hyper_residual.py:117–123,157–190`. |
+| `delta` and copy flow | Use \(A_0\Delta X+\Delta A\,X_1+\Delta w\), sum the forcing over depth, and propagate disagreement over its full history. For copies, \(\Delta M^\top X\) contains \((\Delta M^\top\mathbf1)\bar X\). Its bound is the **column-sum change itself**. Multiplying a generic \(\Delta M\) exponent by the value-defect exponent a second time gives a false extra power. Remove the contraction-only deferred-input reading on this branch. `hyper_residual.py:51–82,220–236,315–318`. |
+| `backward` | The frozen transport is the dual of (1). The mixing gradient is \(Xg^\top\) in stream-feature notation, entry \(\langle X_j,g_k\rangle\). The write and branch VJPs retain their ordinary factors. Use (18) or a stated integrated feedback bound for the total input adjoint. Keep the write–cotangent independence assumption wherever its hypotheses are still needed. `hyper_residual.py:28–31,128–133,279–300`. |
+| `mix.first_step` and `hyper_residual.first_step` | A near-identity certificate permits transport bounds. An exact first-step coefficient additionally needs joint moments or conditional quadrature for the uses, the stream Gram, and the normalized cotangent. Report an unresolved coefficient when these are missing. The w4-hc `mix(pre,X)` itself is a read with no target stream axis. Its matrix transport executes in `hyper_residual`. `mix.py:117–138,479–491`, `hyper_residual.py:375–401`. |
+
+**Proved.** The anchor must survive both tracing and execution. `Traced.init_` can rescale a kept deterministic module tensor. `Traced.engine_model` passes only the base standard deviations classified as random. Native `GraphModel._init` delegates to the primitive. Native nonzero `Bias.init` draws a tensor, and `Gain`'s constant start is ones times its scale. A nonzero-bias flag does not certify an eye matrix, and a scalar shape does not certify \(0.01\). The proposed rule needs structural initializer metadata or an explicitly declared and enforced anchor, with the same tensors used by `GraphModel`. Otherwise even its init theorem is about the wrong execution. [Traced engine model, line 860][engineinit] · [Native parameter initialization, line 420][nativeinit] · `tensor_engine/primitives/bias.py:274–277` · `tensor_engine/primitives/base.py:1540–1544`
+
+**Proved.** The existing `FIXED_SUM_ANNIHILATION` split remains useful in full:
+\[
+ \sum_j\Delta M_{jk}X_j
+ =\sum_j\Delta M_{jk}(X_j-\bar X)
+       +\Big(\sum_j\Delta M_{jk}\Big)\bar X .
+\]
+Only its exact-zero corollary needs fixed sums. The second term can attain first order in a gate change, logit-induced mixing change, or base change. It can also vanish. In particular, a purely radial rescaling can be invisible to a subsequent exactly scale-invariant normalization. That is a reason to distinguish a transport upper bound from an attained loss-gradient exponent. Likewise, two laws for a shear \(Z\), one taking \(\pm u\) equally and one taking \(0,\pm\sqrt2u\) with probabilities \(1/2,1/4,1/4\), have the same first two moments. Normalizing \((1,Z)\) gives different expected squared first coordinates \(\mathbb E[1/(1+Z^2)]\). A small transport radius plus two moments cannot justify the general normalized first-step coefficient. [Existing split, line 1909][streamlean]
+
+**Proved, proposed `Stated` texts.**
+
+- **Signed near-identity transport.** “At the reported training horizon, the sum of the executed mixing radii is at most \(K\). Every partial product has gain at most \(e^K\). The reported lower gain uses the product of the individual lower gains.”
+- **Fresh mixing moments.** “At initialization, the current projection rows are independent centered draws conditional on the incoming streams. The reported mixing and disagreement moments use their conditional tanh second moment.”
+- **Disagreement over depth.** “The identity transports previous disagreement. Mixing of the common stream and noncommon writes inject additional disagreement at each sublayer.”
+- **Feedback over depth.** “The total input derivative or two-snapshot change uses the stated integrated Jacobian or secant bound and the indicated write-source bound.”
+
+**Proved.** Refuse the corresponding deterministic depth-uniform reading if the effective identity anchor is unknown, the radius budget diverges on an allowed axis, or no finite range or alternative operator bound reaches the mixer. Refuse a lower certificate if an individual lower gain can be zero. An identity activation on unbounded Gaussian logits supplies no unconditional deterministic cap. A fixed nonvanishing gate on nondegenerate logits fails the independent-depth rule. A supplied bounded input, a shrinking logit law for an init-only calculation, or a different proved transport certificate can change the answer. `STREAM_CONSENSUS` and the leakage failure at `hyper_residual.py:117–120,194–195` belong to the contraction branch.
+
+### What w4-hc would report
+
+**Proved as sufficient exponents.** The following is one simultaneous multiplier-free transfer for fixed \(t\), fixed \(m=4\), ordinary positive bounded base constants, order-one normalized branch inputs, and the \(L^{-1}\) coherent-write regime. Here “init” is the effective parameter value or entry standard deviation, as appropriate. The original untransferred module uses \(0.01\) at every depth for all three gates.
+
+| Effective row | Init | AdamW learning rate | What fixes it |
+|---|---:|---:|---|
+| `alpha_res` | \(0.01/L\) at base \(L=1\) | \(O(L^{-1})\) | Uniform tanh cap and trained gate budget |
+| `base_res` | \(I_4\) | \(O(L^{-1})\) entrywise | Also require \(1-p_{b,t}=O(L^{-1})\) |
+| `alpha_pre`, `alpha_post` | \(0.01\), depth and width exponent 0 | \(O(1)\) | Fixed-size read and write coefficients. Active lower signals need noncancellation |
+| `base_pre`, `base_post` | \(e_0,\mathbf1\), exponent 0 | \(O(1)\) | Preserve the specified initializer and bounded coefficients |
+| Shared `fn.weight`, \(24\times4n\) | \(\Theta(n^{-1})\) under the engine fixed-output reading | \(O(n^{-1})\) for order-one coherent logit movement | A bounded entry update of size \(\eta\) moves one logit by at most \(C\eta\|\hat x\|_1\le C\eta\,4n\). The res value cap by itself imposes no `fn` LR |
+| Effective write | \(O(L^{-1})\) times an order-one branch | \(O(L^{-1})\) coherent per-layer change | If the literal factor stays 1, a placement on `wo`/`w2` has entry init \(O(L^{-1}n^{-1/2})\) and aligned Adam LR \(O(L^{-1}n^{-1})\) for fan-in \(\Theta(n)\) |
+
+**Heuristic, conditional on attainment.** Reading the LR ceilings in this table as maximal attained updates requires the usual alignment, nonsaturation, and loss visibility at the relevant parameter. A normalized read of copies can remove the leading pre-gate signal. The mixing theorem does not fix a unique LR for `fn`, an Adam epsilon for each slice, or all pre/post gradient exponents. For an explicit epsilon calculation the engine must propagate the actual \(g_k\). With \(G_i\) the cotangent of a pre/post/res coefficient, the exact local gradients are \(G_{\alpha}=\sum_i G_iT_i\) and \(G_{W_{ir}}=\alpha G_i(1-T_i^2)\hat x_r\), summed over uses. The three slices share storage and can have different \(G_i\). The proper output is the conditional rows above plus any unresolved coefficient whose gradient law is missing. There is no literal successful `derive_for` table to quote for plain HC at this commit. [Blind driver, lines 26 and 44][blinddriver] · `results/pro_answers/P180-w4-hc-engine.txt:1–3`
+
+**Proved, by branch selection.** Preserving the existing `sinkhorn.mixing_bound`, its contraction rules, and its `Stated` texts gives **zero changed mHC rows** for graphs whose mixer producer is Sinkhorn. The release model returns `sinkhorn(res)` directly. P156 is specifically the V4.1 replica under its own assignment and AdamW. Its archived rows are contraction-branch rows. I edited no files, and the read-only comparison against `9ca8e43e5` showed no tracked differences in the engine, formal tree, or goldens. Byte-for-byte regeneration of goldens for a future implementation has not been executed. [Release mixer, line 77][release] · `results/pro_answers/P156-engine-script.py:16–26` · `results/pro_answers/P156-engine-9ca8e43e5.txt:89,178`
+
+## 6. Executed-test status and falsifiable predictions
+
+**Numerical, archived only.** The recorded w4-hc engine attempts exited 1 at `results/blind/pipeline/logs/engine.done:53,78`. A separate equivalence log compares the standalone and engine-*form* torch modules at \((n,L)=(32,2),(64,1)\), with maximum output difference \(5.96\times10^{-7}\) in each. Those are module-equivalence measurements. There are no requested trained-product measurements in those records. I followed the explicit prohibition on tests, derivations, and training. The \(2\times4\times3\) GraphModel/EngineOptimizer grid therefore has **no executed result** in this answer. [Archived equivalence log, line 125][equiv]
+
+**Proved predictions for that grid.** At \(n\in\{64,128\}\), \(L\in\{1,2,4,8\}\), use each token's actual \(M_1,\ldots,M_N\) in execution order, and record \(\|P\|_2,\sigma_{\min}(P),\|X\|_F/\sqrt{mn},\|QX\|_F/\sqrt{mn}\). Check the effective static tensors and gates first. At init compare each product with (1), its action on both a copy and an orthogonal deviation with (5) and (10), and full stream moments with (12). At step \(t\), use the actual group rates, decays and update counts in (16), and compare the stream against (3) using the executed writes.
+
+- **Proved.** For the transferred init gate, all product gains lie between \((1-0.04/L)^{2L}\) and \((1+0.04/L)^{2L}\). For the original gate the upper bounds at the four depths are \(1.04^{2},1.04^{4},1.04^{8},1.04^{16}\). These are bounds on individual realizations.
+- **Proved under the fresh-row and nondegeneracy hypotheses of (12).** For \(a,s=\Theta(L^{-1})\), order-one initial stream RMS, order-one res logit variance, and bounded branch RMS, the init disagreement RMS from copies is of order \(L^{-1/2}\) in root mean square over draws. With the fixed-output engine law \(q_r,q_p=\Theta(n^{-1})\), the order becomes \((nL)^{-1/2}\). Full stream RMS stays of order one under the same hypotheses. After training the pathwise certificate allows order-one disagreement. It predicts no universal three-seed empirical slope.
+- **Proved negative control.** Pin `alpha_res` to depth exponent zero and require uniform transfer on the independent depth axis. The near-identity solver must reject \(N m|\alpha|=0.08L\) as an unbounded budget. Replacing tanh by identity under unbounded Gaussian weights must reject the unconditional deterministic cap. Either control can fire before sampling. There is no theorem that three seeds at \(L\le8\) must visibly exhibit typical exponential growth at \(\alpha=0.01\).
+
+## 7. Lean proof obligations
+
+**Proved as reductions to the named declarations.** The new formal work is the signed matrix certificate, its conditional covariance recurrence, and the bridge to the executed graph. The Adam estimate and the feedback expansion already exist.
+
+1. **Signed transport.** For `M : Fin m → Fin m → ℝ`, assume \(\sum_j|M_{jk}|\le u\) for every \(k\). Prove \(\max_k|\sum_j M_{jk}v_j|\le u\max_j|v_j|\) and \(\sum_j|\sum_kM_{jk}g_k|\le u\sum_k|g_k|\). Use `Finset.abs_sum_le_sum_abs`, `abs_mul`, `Finset.sum_le_sum`, `Finset.sum_comm`, and `Finset.sum_mul` exactly as at `StreamMix.lean:1956–1977`, keeping the absolute values of the entries. The same calculation gives column-absolute-sum bound \(uv\) for composition. Apply it to \(D\), then the triangle and reverse triangle inequalities to \(I+D\). This avoids an implicit choice of matrix norm in Lean. [Unsigned proof, line 1956][transportlean]
+2. **Product and forcing.** Induct with `Finset.prod_range_succ` for the two product bounds. Instantiate `TensorEngine.Rules.gronwall_discrete` with \(c_\ell=e_\ell,\ b_\ell=0,\ a_0=1\) for \(\prod(1+e_\ell)\le\exp\sum e_\ell\). Use \(b_\ell=\|w_\ell\|\) for the forced upper estimate. Reuse `fixed_sum_annihilation_identity_holds`'s first conjunct for the mean/deviation split. [Discrete Grönwall, line 8][gronwall] · [Mean/deviation split, line 1909][streamlean]
+3. **Tanh and row law.** `TensorEngine.AbsInt.tanh_sq_le` proves \(\tanh^2 z\le z^2\). The uniform cap comes separately from `Real.abs_tanh_lt_one`, present in the pinned Mathlib at `Mathlib/Analysis/Complex/Trigonometric.lean:862`. Reuse `TensorEngine.AbsInt.hasLaw_gaussMix_of_indep` for a fresh Gaussian row on a random input. For (4) first integrate over the product row kernel at fixed input, expanding finite sums and using symmetry and independence, then condition on the past. `MeasureTheory.condExp_mul_of_aestronglyMeasurable_left`, `integral_condExp`, and the tower law lift the pointwise polynomial identity to (5) and (10). The projection formulation only needs \(H^\top H=H\) and \(\operatorname{tr}H=r\). [Tanh square bound, line 289][tanhlean] · `formal/TensorEngine/AbsInt/Kinds/Linear.lean:137`
+4. **AdamW.** Reuse `Rules.Actions.abs_adamDir_le_cs`, `abs_adamDir_le_K`, `adamCS_sq_eq`, and `adamCS_sq_tendsto`. The generated-claim witnesses are `adam_direction_bound_identity_holds` and `adam_clock_bound_identity_holds` at `Proofs/UpdateActions.lean:26,32`. Reuse `Rules.TrainedDeep.awSeq_decomp` and `aw_bounds` for the decayed identity and bounded additive history. What needs adding is their **matrix-anchor corollary (16)** and its use in the solver. [Sharp Adam bound][adamsharp] · [Adam clock bound][adamclock] · [AdamW history][adamwlean]
+5. **Feedback.** Feed (1) into `HyperFeedback.feedback_truncation_uniform` with \(a_\ell^{\rm maj}=1+e_\ell\). Use `hyper_feedback_secant_identity_holds` and `hyper_feedback_truncation_identity_holds` only when the separate secant and source bounds have been established. This verifies an explicit hypothesis of the shipped expansion and identifies exactly what remains stated for a trained HC graph. [HyperFeedback.lean, line 75][feedback]
+
+[model]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/pipeline/w4_originals.py:96>
+[failure]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/pipeline/logs/engine-P180-w4-hc.err:10>
+[biastrace]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/frontend.py:5583>
+[gaintrace]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/frontend.py:6070>
+[torchlinear]: https://docs.pytorch.org/docs/2.15/generated/torch.nn.Linear.html
+[torchnorm]: https://docs.pytorch.org/docs/2.15/generated/torch.nn.RMSNorm.html
+[linear]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/linear.py:606>
+[engineinit]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/frontend.py:860>
+[stableinit]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:4005>
+[adamsharp]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/AdamSharp.lean:72>
+[adamclock]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/AdamClock.lean:231>
+[adamwlean]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedStack/AdamW.lean:27>
+[decay]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:238>
+[wdexp]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:291>
+[pinnedwrite]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/hyper_residual.py:425>
+[hyperop]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:229>
+[p21ode]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/p21.txt:700>
+[p21c1]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/p21.txt:827>
+[p21a]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/p21.txt:940>
+[feedback]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/HyperFeedback.lean:75>
+[tail]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/HyperFeedback/Truncation.lean:277>
+[mixbound]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/base.py:358>
+[nativeinit]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_model.py:420>
+[streamlean]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StreamMix.lean:1909>
+[blinddriver]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/pipeline/engine_answer.py:26>
+[release]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/deepseek.py:77>
+[equiv]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/pipeline/logs/equiv-w4.log:125>
+[transportlean]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StreamMix.lean:1956>
+[gronwall]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/DiscreteGronwall.lean:8>
+[tanhlean]: <D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/AbsInt/Kinds/Act.lean:289>

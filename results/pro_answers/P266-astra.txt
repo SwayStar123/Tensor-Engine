@@ -1,0 +1,180 @@
+GPT-6.2 Astra — `gpt-6.2-astra`
+
+**Proved — use an eventual-branch rederivation for the fixed-count reference.** On a specified width ray, a finite minimum of positive monomials has an exactly computable final branch. Reading that branch removes the rank-regime obstruction for the six GDN gates, the three KDA gates, and `W_grid`. The derivation must be solved again. Merely suppressing `rank_regime_mismatches` can compare the wrong update exponent and the wrong update structure.
+
+**Proved — the proposed identity for every TP row is false.** Even with fixed counts, positive-definite factor Grams, stable product rank, and an exactly flat nonzero spectrum, a downstream probe can have a different exponent from the engine’s aligned-action reading. The rank theorem establishes eligibility for comparison. The comparison can still find a disagreement.
+
+**Proved — there is also a count-provenance issue at `9ca8e43e5`.** The requested eight-use law is the law of the TP data. A traced input-position extent can retain the P157 trace length of 32 inside `at_measurement`. Thus a correct implementation must use the actual TP input extents when calculating the crossover. Under the execution restriction, I verified the code paths and checked the scalar lag formula. Executed release agreement and a numerical release `Row` ledger remain unverified.
+
+## 1. The exact rank theorem
+
+**Proved — hypotheses and least onset.** Let \(x\ge1\) be the width ratio. At step \(s\), let all applicable count terms for one matrix member be
+\[
+m_{sj}(x)=c_{sj}x^{a_{sj}},\qquad c_{sj}>0.
+\]
+Include both read fans, the use term, and any valid distinct-input cap. The index set is finite and nonempty. Write
+\[
+a_s=\min_j a_{sj},\qquad
+c_s=\min_{j:a_{sj}=a_s}c_{sj},\qquad
+b_s=\max_{j:a_{sj}>a_s}
+       (c_s/c_{sj})^{1/(a_{sj}-a_s)},
+\]
+with empty maximum zero. Then
+\[
+\boxed{\quad \min_j m_{sj}(x)=c_sx^{a_s}
+              \quad\Longleftrightarrow\quad x\ge b_s,\quad x\ge1.\quad}
+\]
+Here \(x\ge1\) is the domain restriction on both sides. Terms of slope \(a_s\) already dominate or equal \(c_sx^{a_s}\). For each steeper term, division by the positive \(c_{sj}x^{a_s}\) gives exactly the threshold in the maximum. Intersecting those half-lines proves both directions. Consequently the least onset on the domain is \(\max(1,b_s)\), and the log-width exponent is \(a_s\). For all parameters and all steps \(1\le s\le t\), take the maximum of their onsets, then the first admissible model width at or above it. Equality at a meeting admits the final branch. This is the hard-min case of P159. `_crossings` finds the **first exit from the base winner**. With three or more slopes, that can differ from the **last entry into the final branch**. [calculus.py:1734](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1734>) · [calculus.py:1990](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1990>) · [P159 referee, rows 1–4](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P159.md:13>)
+
+**Proved — the counted lift and algebraic rank answer different questions.** Let \(U\) be the hard number of outer-product columns per step. For fixed \(t,B,P\), a single ordinary use per token has \(U=BP\). Sum the reached uses for a shared weight and count per member for a stack. If \(M_s=D_sK_sX_s^\top\) is the filtered gradient with \(k_s\) columns, then
+\[
+\operatorname{rank}M_s\le\min(k_s,f_i,f_o),\qquad k_s\le sU
+\]
+for this ordinary use. This follows by factoring the linear map through \(\mathbb R^{k_s}\). The bound is sharp for independent columns on both sides with nonzero taps and sufficiently large fans. Repeated columns, zero cotangents and cancellation can lower it.
+
+**Heuristic — its use as a history model.** The engine’s \(U L_s(U)\) is the transformed *squared-amplitude count* under its fresh-direction premise. It need not be integral, can exceed \(sU\), and can decrease between steps. It must never be supplied as an algebraic rank bound. The TP code concatenates actual factors and uses their joint Grams, including cross-lag blocks. In particular `LimitModel.train` reuses the supplied batch at successive steps. Fresh directions do not follow from that loop. P160’s step-five leverage count \(1.882B\) is a third statistic and does not enter either computation here. [calculus.py:1621](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1621>) · [limits.py:92](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/limits.py:92>) · [program.py:1231](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/program.py:1231>) · [P159 referee, row 8](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P159.md:20>) · [P160 referee, row 21](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P160.md:66>)
+
+### What the base-scaled Grams prove
+
+**Proved — population normalization.** Let \(f_o=b_ox^{p_o}\) and \(f_i=b_ix^{p_i}\). Strip coordinate powers \(x^{e_D},x^{e_X}\) from the two factors. On growing sides let their normalized joint second moments converge to \(\Sigma_D,\Sigma_X\). The coefficient Grams of the physical **sums** are
+\[
+A=b_o\Sigma_D,\qquad B=b_i\Sigma_X.
+\]
+On a fixed side use the actual finite sum. This is exactly why `muon_core` multiplies `d.T @ d` by `base_out / d.shape[0]` and analogously for `x`. In particular \(4\Sigma_D\) can have rank eight. Multiplication by four imposes no rank-four constraint. A virtual sample with only four independent rows *would* impose one. That is a particle-resolution issue. The corresponding Frobenius exponent, when its leading coefficient is positive, is
+\[
+e_G=e_D+e_X+(p_o+p_i)/2,\qquad
+g^2=\operatorname{tr}(K^\top A K B).
+\]
+Changing positive base factors preserves these powers. It changes coefficients and can matter wherever leading terms compete or cancel. [updates.py:264](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/updates.py:264>) · [updates.py:201](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/updates.py:201>)
+
+**Proved — local update exponent.** Use exact real arithmetic and a nonzero gradient. For exact polar, the entry RMS is exactly \(\sqrt{\operatorname{rank}M_s/(f_if_o)}\). Hence every nonzero, uniformly bounded algebraic rank gives entry exponent \(-(p_i+p_o)/2\), even if some positive singular values vanish in the limit. Recovering the **action** from leading factors additionally needs stable product rank across the discarded orders, or a proof that the discarded directions have negligible action on the particular probe.
+
+For NS5, write \(F=\|M_s\|_F\). The refereed two-sided singular-value bound gives
+\[
+\operatorname{RMS}_{ij}\bigl(\mathrm{NS5}(M_s)\bigr)
+ \asymp \frac{1}{\sqrt{f_if_o}}\frac{F}{F+\epsilon}.
+\]
+Thus finite nonzero rank with \(\epsilon=O(F)\) gives the same entry exponent. If damping dominates, add \(e_G-e_\epsilon\). The core limit needs a positive rescaled denominator, and the first nonzero filtered order must be identified after cancellations. Add the powers of the actual learning rate, effective multiplier and any wrapper to obtain the effective update power. For Moonlight’s shape wrapper the additional factor is \(0.2\sqrt{\max(f_i,f_o)}\). These identities can verify a particular update RMS without assuming maximal input capture. [updates.py:232](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/updates.py:232>) · [updates.py:275](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/updates.py:275>) · [P218 referee, rows 2–8](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P218.md:23>)
+
+**Proved — counterexample even with regular Grams.** Take \(f_o=f_i=n\), a fixed \(k>0\), and \(M\) with \(k\) equal positive singular values and orthonormal left and right singular frames. This is realizable at the first Nesterov step by \(k\) outer products. Write \(Q=P(M)\). For a training-span input \(y=\sqrt n\,v_1\), the output RMS of \(Qy\) is one. For an independent isotropic probe \(z\) with unit coordinate variance,
+\[
+\mathbb E[\|Qz\|^2/n\mid Q]=k/n.
+\]
+The two RMS action exponents are \(0\) and \(-1/2\). NS5 with zero damping multiplies this same partial isometry by the positive constant \(q_5(1/\sqrt k)\), so the counterexample applies to both orthogonalisers. The fixed-rank `ALIGNED` gain reads the first action on a unit-RMS input. The second violates `UPDATE_INPUT_ALIGNMENT`. There is also a downstream counterexample on the training graph itself. Append two branches with outputs \(h\) and \(-h\) and add them, retaining a separate loss path that trains the matrix. The two changes can be nonzero and their sum is identically zero. `ADD_BOUND` explicitly permits this. No choice of crossover ratio repairs either example. [rules.py:380](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:380>) · [rules.py:393](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:393>) · [add.py:61](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/add.py:61>) · [elementwise.py:761](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/elementwise.py:761>)
+
+**Proved — strongest rowwise replacement under a separated power expansion.** For polar the exact squared action factor on a nonzero \(y\), in RMS units, is
+\[
+\frac{f_i}{f_o}\,
+\frac{\|\Pi_{\operatorname{row}M}y\|^2}{\|y\|^2}.
+\]
+For NS5 it is comparable to \((f_i/f_o)\|My\|^2/((F+\epsilon)^2\|y\|^2)\). These give the test for the claimed action power on that probe and, after transposition, on its cotangent. More generally, suppose the fixed finite program has the requisite joint moment limits, each transform is continuous on its attained support and branch, and the row has a resolved expansion in separated powers. Its claimed exponent \(e\) is attained precisely when higher coefficients vanish and the coefficient at \(e\) has positive RMS. Prove this by induction in execution order through forward, backward and optimizer operations, forming a delta **after subtracting the two states**. At each operation apply its moment or continuity rule, combine terms of equal order, and take the first nonzero coefficient. Bounds alone supply only the upper half of this induction. For exact polar the P218 disappearing-direction control is an additional failure mode even before testing downstream cancellation. [P218 referee, rows 4–6](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P218.md:25>) · [compare.py:116](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/compare.py:116>)
+
+**Proved — when the error is an exponent and when it is a coefficient.** For the gate, \(r(x)=\min(8,4x,256x)\). Extrapolating the base winner gives rank exponent \(1\) instead of \(0\). For the plain polar entry RMS the base-branch prediction has exponent \(-1/2\), while the fixed-count tail has exponent \(-1\). The shape wrapper adds \(1/2\) to both. Separately, if one uses the **correct tail power** but calibrates its coefficient from the exact base RMS, that base contains \(\sqrt4\) where the tail coefficient contains \(\sqrt8\). The transferred coefficient is low by \(1/\sqrt2\) at every width beyond the meeting. The first error changes a power. The second is P159’s persistent base-normalization error. Neither implies that every downstream row changes, since rank factors can cancel in an action. [calculus.py:2215](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2215>) · [P159 referee, row 4](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P159.md:16>)
+
+## 2. Smallest counts and base sizes
+
+**Proved — exact finite-horizon rule for the requested physical counts.** Let \(H\) be the query-head count at the base, \(U=BP\), \(\mu=0.95\), \(h_0=1+\mu\), and \(h_j=\mu^{j+1}\) for \(j\ge1\). Let \(q\) be the fivefold iterate of \(z\mapsto3.4445z-4.775z^3+2.0315z^5\). For the undamped fresh-direction NS5 model in `lag_response`, set
+\[
+C_s(U)=U\,\frac{\sum_{j<s}q\!\left(h_j/(\sqrt U\,\|h_{0:s}\|_2)\right)^2}
+                         {q(1/\sqrt U)^2},
+\]
+where \(h_{0:s}\) contains the first \(s\) taps. For exact polar \(C_s(U)=sU\) since all these taps are positive. On the hybrid width ray, the gate is the smallest flat-Muon fan. Its step-\(s\) meeting ratio is \(C_s(U)/H\). Accordingly:
+
+- The literal `read_rank` chooses the eventual uses term at **step one** iff \(U\le H\). It does not take `steps` as an argument. At equality the fixed uses term wins on the width ray.
+- The base lies in the eventual **effective-count branch at every step through \(t\)** iff \(\max_{1\le s\le t}C_s(U)\le H\), under `LAG_LIFT`’s premise.
+- To accommodate **every algebraically independent history** through \(t\), the sharp gate capacity condition is \(tU\le H\). This is attainable with fresh columns in both factors. It does not assert that the training data attain it.
+
+The shape wrapper forwards the inner lag response. The finite-horizon maximum is important even at three steps. Nor can a stationary lift replace it for exact polar, whose ideal fresh-direction count grows indefinitely with the horizon. [calculus.py:1831](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1831>) · [calculus.py:2039](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2039>) · [calculus.py:2264](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2264>) · [update_norms.py:93](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:93>)
+
+**Numerical — evaluation of the declared polynomial only.** Entries are \(C_s(U)\), rounded to six decimals. I also enclosed the values by rational interval arithmetic at the printed decimal coefficients. The recurrence for a squared singular value is \(z\mapsto z(3.4445-4.775z+2.0315z^2)^2\), which avoids square roots in the certificate.
+
+| \(BP\) | Step 1 | Step 2 | Step 3 |
+|---:|---:|---:|---:|
+| 1 | 1 | 3.587034 | 6.983334 |
+| 2 | 2 | 3.423837 | 2.573212 |
+| 3 | 3 | 6.578445 | 11.071536 |
+| 4 | 4 | 11.310352 | 19.278084 |
+| 8 | 8 | 14.989033 | 15.294296 |
+
+**Proved — minima, assuming the helper actually counts \(BP\).**
+
+| Requirement | Smallest matching choice or exact boundary |
+|---|---|
+| Positive \(B,P,t\), rank selection only, release \(H=4\) | **\((1,1,1)\)**. All \(BP\le4\) work at step one. |
+| Exercise a previous-position decay and causal query/key dependence | **\((1,2,1)\)**. At \(P=1\), the scan starts with empty memory and causal softmax has one key. |
+| Exercise all four short-convolution taps at least once | **\((1,4,1)\)**. The gate is at a valid step-one tie. |
+| Release \(H=4\), NS5 effective-count branch through step two | Exactly \(BP=1,2\). |
+| Release \(H=4\), NS5 effective-count branch through step three | Exactly \(BP=2\), e.g. **\((1,2,3)\)**. Here six independent history columns could still exceed the four-row capacity. |
+| Keep public \(B=2,P=4\) | `steps=1` alone **does not suffice** at \(H=4\). The smallest physical \(H\) for horizons \(1,2,3\) is **8, 16, 16** for the NS5 lift and **8, 16, 24** for exact polar or worst-case algebraic capacity. |
+
+**Proved — model-preserving rebasing.** Preserve the traced GQA ratio, so \(H\) is a positive multiple of four. For a required threshold \(C\), take \(H=4\lceil C/4\rceil\) on this ray. Set width \(=64H\), KV heads \(=H/4\), KV projection width \(=16H\), and MLP width \(=176H\). Scale every linked growing extent by the same ratio. This preserves the regroup products and the head dimension, GQA replication, fixed vocabulary and hybrid layer pattern. Changing only a head extent can fail `check_regroups`. At the original \(H=4\), the eight-use NS5 ratios at steps one through three are \(2,\ 3.747258\ldots,\ 3.823574\ldots\). For polar they are \(2,4,6\). [llama.py:34](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:34>) · [llama.py:68](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:68>) · [llama.py:139](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:139>) · [tape.py:70](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/tape.py:70>) · [delta_rule.py:760](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/delta_rule.py:760>)
+
+### A release trace can carry the wrong position count
+
+**Proved — distinction between the TP law and the count read from the graph.** P157’s case builder traces `idx` with layout `BT` at \(8\times32\). The frontend records an input position’s extent and gives the encoded embedding input a layout referring to it. The embedding linear propagates the leading layout, and the first RMS norm preserves it. This matters already at the first block’s projections. In `_lead_entries`, a lead equal to `graph.seq` reads the supplied `seq`, but an `("input", name, axis)` leaf reads `graph.position_extents[…][0]`. `at_measurement` copies the graph and rebuilds `base_uses` without rebasing those position leaves. On that inherited lead, `batch=2, seq=4` gives **\(2\cdot32=64\)**. `limit_data` actually makes **\(2\cdot4=8\)** tokens. For a four-head gate with that lead the stale count reports a step-one ratio of **16**, while the physical TP ratio is **2**. Both readings refuse the old base, consistent with P218 row 17. They disagree on the threshold needed to clear it. [P157 case dimensions](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/pipeline/cases.py:13>) · [frontend.py:3003](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/frontend.py:3003>) · [frontend.py:4157](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/frontend.py:4157>) · [linear.py:216](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/linear.py:216>) · [validate.py:579](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/validate.py:579>) · [reference.py:113](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/reference.py:113>)
+
+**Proved — consequence for the smallest-count answer.** Simply changing the two module constants to \(1,1\) on that unmodified trace still leaves 32 declared uses at the first such projection. At \(H=4\) it cannot implement the mathematical minimum above. To realize any row of the table, evaluate input-position leaves against the shapes of the reference inputs, propagate the existing count expressions, and preserve genuine fixed storage extents. A trace made at the requested position count is another way to satisfy the hypothesis when it preserves the graph. The invariant to test is the per-use count against the factors the TP will record. Replacing every matrix’s use count by \(BP\) would break shared, reduced and broadcast uses. [validate.py:548](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/validate.py:548>) · [validate.py:597](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/validate.py:597>) · [param_geometry.py:477](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/param_geometry.py:477>) · [program.py:618](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/program.py:618>)
+
+## 3. Engine rule and negative control
+
+**Proved — implement target 1 in `derive_in_limit_regime`.** Keep the public \(B=2,P=4\) data law. Use target 2 for small fixtures or when the caller explicitly wants a different experiment. The rule for the fixed-count helper is:
+
+1. Read the actual input extents, depth, per-use counts, distinct-input caps, member fans, requested width ray and horizon. On the selected ray, evaluate the count exponents **before** taking their minimum.
+2. Retain the ordinary base reading for provenance. For the fixed-count derivation select the final term by least ray exponent, then least coefficient. Resolve the optimizer from that reading **before `derive_for`**. Carry the same selection through `transform_for`, structure, rank, assumptions, crossovers, `parameterize`, and TP execution. For a constant uses winner the existing internal spelling is `"one"` and `Orthogonal.structure` becomes `ALIGNED`. Keep its numerical count, e.g. eight, in the report. Forcing a user-declared `rank="one"` follows a different validation path that can reject a base count above one.
+3. Report parameter, ray, horizon, base winner and value, eventual winner and exponent, raw meeting ratio, base side (`below`, `at`, `above`), and the horizon onset. Identify whether each later ratio comes from the assumed NS5 lift or a hard column cap. For an unknown lift or drifting cap, report the finite threshold as undetermined unless another known bound decides it. A bounded actual column list can still certify a fixed exponent without identifying a finite crossover coefficient.
+4. Keep the guard on the **derivation actually passed to `compare`**. Mark an eventual derivation’s rank crossover as the start of its applicable band. Feeding the base winner’s `"below"` metadata through unchanged could incorrectly classify a real eventual-branch discrepancy as a crossover. The current propagation attaches use crossovers to forward/delta dependencies. The per-parameter report should also be available for interpreting update rows.
+
+[reference.py:106](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/reference.py:106>) · [calculus.py:1897](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1897>) · [calculus.py:2203](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2203>) · [solve.py:3547](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3547>) · [compare.py:550](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/compare.py:550>)
+
+**Proved — assumptions and refusal boundary.** The eventual-term selection is arithmetic and needs no new mathematical `Stated`. `RANK_READING` should identify the reading mode. Its warning that base-derived exponents do not transfer across a crossover remains correct. Keep the spanning, fresh-lag, input-drift, tested-input alignment, spectral/damping and noncancellation premises wherever the calculation uses them. A resolved TP contraction can discharge attainment for that observable, law and step. Unknown physical counts, incompatible layouts, unsupported ops/transforms, unsettled solves, and unresolved analytic branches retain their existing error or open-row semantics. A base tie on one projected ray is decidable. An incomparable tie without a chosen ray still gets the existing `DerivationError`. A growing vocab term by itself is insufficient to trigger a rank refusal if a fixed use count wins. Conversely, growing executed positions cannot be represented as fixed input data just because some other term has exponent zero. [calculus.py:1610](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1610>) · [calculus.py:1822](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1822>) · [compare.py:238](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/compare.py:238>)
+
+**Proved — positive and negative fixtures.** `W_grid` **flips for the eventual rederivation**. Its terms are \(8,4x,12x\) and its last step-one meeting is \(2\). The test should check that provenance, absence of the `W_grid` rank gap, and comparison rows. Retain a separate base-read fixture that still refuses. For an unambiguous negative control, use `mlp(depth=2)` with the original full-rank `MUON` derivation. The hidden matrix `W_h1` has two growing fans and its original counted rank grows. Direct `compare` must raise `LimitRefusal` naming `W_h1`. Public `limit_reference` must return a named `rank regime` gap, `DERIVABLE`, and no rows. Requiring the public wrapper itself to raise contradicts its API. The existing planted-guard test states the specific regression it detects: with the guard removed, the affected **update** rows use different exponents at both steps. [scan.py:173](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/scan.py:173>) · [test_tp_reference.py:166](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_tp_reference.py:166>) · [test_tp_rank_regime.py:31](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_tp_rank_regime.py:31>) · [compare.py:637](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/compare.py:637>) · [reference.py:150](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/reference.py:150>)
+
+**Proved — TP cost.** The public defaults are `steps=3, robust=2, virtual=128, sample=512`. The existing cheap fixture uses `1, 0, 32, 128`, respectively. `virtual` multiplies each growing base extent. `sample` is the coordinate integration count used by entrywise Adam. Neither changes \(BP\). With \(k\) history columns, forming the two dense Grams costs \(O((V_i+V_o)k^2)\) at virtual fan sizes \(V_i,V_o\), followed by \(O(k^3)\) fixed-core work. The public single-use histories have at most 8, 16 and 24 columns. The release vocabulary is a separate practical cost. At virtual 128, a single explicit float64 \(50304\times(256\cdot128)\) embedding- or readout-sized array occupies **12.28125 GiB**, before temporaries and optimizer state. A small Gram does not make the full release call small. [reference.py:137](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/reference.py:137>) · [test_tp_reference.py:37](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/test_tp_reference.py:37>) · [tape.py:327](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/tape.py:327>) · [program.py:464](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/program.py:464>)
+
+## 4. Release reach and the exponent ledger
+
+**Proved — Llama/Moonlight inventory under the corrected eight-use law.** Here \(x\) is width relative to 256, depth is fixed, and the last column is the step-one rank winner for Muon. `muon_rms` means `UnitRMS(Orthogonal, gamma=0.2, by="shape")`, executed NS5, fixed Nesterov momentum \(0.95\). The other transform is the rendered damped entrywise Adam with slow memory. [P157 Llama shapes](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-llama-engine.txt:8>) · [P157 Llama assignments](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-llama-engine.txt:23>)
+
+| Group | Shape, output × input for matrices | Transform | Rank term |
+|---|---|---|---|
+| `blocks.0.mixer.wq`, `wo` weights | \(256x\times256x\) | `muon_rms` | \(8\) |
+| `blocks.0.mixer.wk`, `wv` weights | \(64x\times256x\) | `muon_rms` | \(8\) |
+| `blocks.0.mlp.w1`, `w3` weights | \(704x\times256x\) | `muon_rms` | \(8\) |
+| `blocks.0.mlp.w2.weight` | \(256x\times704x\) | `muon_rms` | \(8\) |
+| `tok.weight`, `out.weight` | \(256x\times50304\), \(50304\times256x\) | Adam | No flat-rank read |
+| `blocks.0.attn_norm.weight`, `blocks.0.mlp_norm.weight`, `norm.weight` | \(256x\) | Adam | No flat-rank read |
+
+**Proved — hybrid inventory, conditional on P218 item 1 and a settled fixed-count rederivation.** All **60 GDN** and **63 KDA** parameter groups clear this rank/transform obstruction. The six newly admitted GDN groups are `blocks.{0,1,2}.mixer.{b_proj,a_proj}.weight`. The three KDA groups are `blocks.{0,1,2}.mixer.b_proj.weight`. In each delta block, `wq,wk,wv,g_proj,wo` and `mlp.w1,w3,w2` also use `muon_rms`. The attention block uses the seven matrix assignments in the Llama table. The remaining Adam groups include the convolution parameters, decay biases, norms, embedding and output. KDA additionally puts all six `f_down`/`f_up` weights on Adam because of their fixed bottleneck fan. Totals are **37 Muon + 23 Adam**, **34 + 29**, and **7 + 5** for GDN, KDA and Llama respectively. These are groups admitted to a whole-model comparison. The original full-rank tables still have no fixed-count verdict. [GDN assignments](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-gdn-engine.txt:72>) · [KDA assignments](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-kda-engine.txt:75>) · [geometry.py:45](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/geometry.py:45>)
+
+**Proved — exact source of each reported engine exponent.** For the rederived `d`, the following is the ledger specification. `scalar_exp` uses the width ray with other axes at their supplied ratios. The emitted `Row.engine` is the authoritative value for each actual row.
+
+| Reported quantity | Engine exponent source |
+|---|---|
+| `forward` or `forward*`, step 0 | `scalar_exp(init_forward(d)[name], ratios)` on the successful init path. `compare` overrides the training forward dictionary at step zero. |
+| `delta`, step \(s\ge1\) | `scalar_exp(d.delta[name], ratios)` |
+| `grad`, training state \(s\) | `scalar_exp(d.grad[name], ratios)`, with the supplied `init_derivation.grad` used for step zero when present |
+| `update`, step \(s\ge1\) | `scalar_exp(d.params[name].mu, ratios)` |
+
+`_first_steps` separately queries `onset.orders` to explain transient orders. A parameter LR from the P157 table is not an update-row exponent. The complete export expression, preserving exact fractions and absent orders, is `[(r.quantity, r.name, r.step, r.engine, r.tp, r.kind, r.verdict) for r in ref.rows]`. The P157 renderer called `derive_for` on the original graph. It did not produce this fixed-count ledger. [compare.py:218](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/compare.py:218>) · [compare.py:643](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/compare.py:643>) · [compare.py:448](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/compare.py:448>) · [P157 renderer:44](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/blind/pipeline/engine_answer.py:44>)
+
+**Proved — acceptance status.** With P218 item 1 assumed, the remaining requirements for a release verdict include count-consistent input shapes, valid regroups, supported primitive execution, sufficient particle resolution, and resolved leading moments. In particular the hybrid norm backward path can attach a tail refusal to affected cotangents. An applicable result with no `real` rows is insufficient evidence of agreement if required rows are missing, unresolved or refused. I found no executed fixed-count Llama/GDN ledger in the cited renderings. Producing one invokes `LimitModel.train`, which the task excludes. Thus the numerical per-row values, the two positive release runs, and an executed negative-control exception are **outstanding acceptance evidence**. [P218 referee, release status](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P218.md:87>) · [norm.py:836](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/norm.py:836>) · [compare.py:571](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/tp/compare.py:571>)
+
+## 5. Lean statement and proof boundary
+
+**Proved — statement to formalize.** Take `I : Finset ι`, `hI : I.Nonempty`, `c : ι → ℝ` positive on `I`, `E : ι → Exp`, a finite axis set `A`, and nonnegative ray rates `ρ`. Set `a i := Exp.val A ρ (E i)`. Choose `j ∈ I` minimizing `(a j, c j)` lexicographically. With \(b\) defined by the last-meeting formula in §1, the useful pair of conclusions is
+\[
+\begin{aligned}
+&\forall x\ge1,\quad
+ I.\inf'~hI~(\lambda i,\ c_i x^{a_i})=c_jx^{a_j}
+ \ \longleftrightarrow\ b\le x,\\
+&\operatorname{Tendsto}\!\left(
+ x\mapsto \frac{\log\big(I.\inf'~hI~(\lambda i,\ c_i x^{a_i})\big)}
+                  {\log x},\ \mathrm{atTop},\ \mathcal N(a_j)\right).
+\end{aligned}
+\]
+Construct the minimizer by taking `Finset.min'` of the slope image, filtering on that attained minimum, and taking `min'` of the coefficient image. Use `Finset.min'_mem`, `Finset.min'_le`, and the order lemmas for `Finset.inf'`. For each steeper term take logs of its positive comparison, use `Real.log_mul` and `Real.log_rpow`, and divide by the positive slope difference. Finite conjunction gives the first conclusion. On its eventual half-line the log quotient is \(a_j+\log(c_j)/\log x\). `Real.tendsto_log_atTop` gives the second. Use `Filter.EventuallyEq` to transfer the limit. The corresponding natural-width result follows by composition along any admissible unbounded sequence.
+
+**Proved — reuse `Exp.val_mono` and `val_le_maxList` as inequalities.** A componentwise least term is least on every nonnegative ray by `Exp.val_mono`. `val_le_maxList` certifies an upper bound, or a lower bound after negation. Neither lemma commutes coordinatewise `min` with ray evaluation in general. For exponent vectors \((1,0),(0,1)\) on the ray \((1,1)\), both scalar exponents are one and the coordinatewise minimum evaluates to zero. This is why the formal statement selects a term **after** `Exp.val`. `flat_update_action_scaling_holds` already proves the scalar two-term rank algebra used by the action rule. [Exp.lean:193](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/RuleCheck/Exp.lean:193>) · [Exp.lean:211](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/RuleCheck/Exp.lean:211>) · [Updates.lean:209](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Updates.lean:209>)
+
+**Proved — connection to executed Muon.** For `orthogonalise_frobenius_le`, discharge `hR : (Matrix.of g).rank ≤ R` with the hard factorization through `Fin k_s`, using `Matrix.rank_mul_le_left`, `Matrix.rank_mul_le_right`, and the dimension bound. It gives \(\sum O_{ij}^2\le(121/100)^2k_s\) at nonnegative damping. It supplies no lower bound on a tested contraction. `MuonBatch.muon_exec_limit_full` supplies positivity of `tauB` and convergence in probability of the moments, pseudo-Lipschitz empirical observables, and outputs of **its encoded batch program**, under its stated activation, derivative, loss, input, step-size and momentum hypotheses. Apply that result where the factors and probes are encoded by that program. A positive limiting second moment then gives the corresponding RMS order by continuity of square root. For a different graph one still needs its program embedding and moment hypotheses. Stable product rank for exact polar and noncancellation at a downstream add are separate obligations. This identifies exactly which Lean hypothesis the graph count can replace and why the all-rows identity cannot follow from the three requested declarations. [RankCap.lean:169](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/MuonBatch/RankCap.lean:169>) · [FinalLimit.lean:91](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/MuonBatch/FinalLimit.lean:91>) · [PivotsRel.lean:28](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/MuonBatch/PivotsRel.lean:28>) · [Elementwise.lean:994](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Elementwise.lean:994>)

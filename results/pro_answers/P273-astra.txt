@@ -1,0 +1,202 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** The proposed width-uniform block theorem is false for both transformer variants in the question. At fixed sequence length \(S\ge2\), fixed head dimension, bounded gains, positive fixed normalization epsilons and unit RMS operator norms for all weights, the sharp worst-case attention orders are \(\Theta(\sqrt{H_{\rm kv}})\) with QK-norm and \(\Theta(H_{\rm kv})\) without it. The missing factor even with QK-norm is the **value contrast within one head**. For SwiGLU the sharp order is \(\Theta(\sqrt h)\) at hidden width \(h\) proportional to stream width. These are lower bounds on the composed block Jacobian. A writer-only decay step converts each into a lower bound on the *same-input Jacobian change*.
+
+**Proved.** There is a positive exception in the goldens. `deep_biases_posembed` has fixed head count, growing head dimension \(d\), a derived score multiplier of order \(1/d\), and an ordinary GELU MLP. Its block admits the required width-uniform bound, subject to a history-wide bound on norm gains, bias RMS and weight operators. Neither Llama optimizer passes the branch criterion. Decay has a valid PROP reading for an exact common scalar multiple of an already-certified PROP increment, and more generally under a symmetry or conditional-centering theorem for the *actual* increment. The shipped optimizer does not preserve that symmetry in general.
+
+**Numerical.** I executed a small NumPy finite-difference check of the three lower-bound families. The measurements are below. The saved P239 records supply the MLP decay control. There is no new `EngineOptimizer` transformer run in this answer. Target 5 requests training and tests, which the opening instructions prohibit, and the width-uniform \(K\) it proposes testing is false. I edited no file.
+
+## 1. Attention
+
+**Proved — conventions and hypotheses.** Write \(S\) for the number of positions and \(t\) for optimizer time. For a feature vector of length \(m\), write \(|x|_m=\|x\|_2/\sqrt m\). For an \(m\)-to-\(p\) matrix,
+\[
+q(W)=\sqrt{m/p}\,\|W\|_{2\to2}.
+\]
+Use the RMS over *all positions and features* for the block operator. Let \(H\) be the number of query heads, \(J=H_{\rm kv}\), \(r=H/J\), and \(d\) the head dimension. Assume equal repetition of each KV head, a nonempty visible set in each softmax row, and real arithmetic. Put \(g_i=q(W_i)\) for effective weights, including their forward multipliers. For the input pre-norm take
+\[
+R=\|\gamma\|_\infty,\qquad p=\|\gamma\|_\infty/\sqrt{\epsilon}.
+\]
+Then \(|N(x)|_n\le R\) and \(q(DN(x))\le p\). Indeed the matrix before the diagonal gain is \(r_x^{-1}(I-xx^\top/(nr_x^2))\), where \(r_x^2=|x|_n^2+\epsilon\). The factor in parentheses is a positive contraction. The same upper bound works with mean removal by composing with the centering projection. This is the operator consequence of the coordinate derivative in [NetGrad.lean:23](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/NormLimit/NetGrad.lean:23>).
+
+**Proved — explicit bound.** Let \(s\) be the actual scalar multiplying the Euclidean query-key dot product. Let \(p_q,p_k\) bound the differentials of the head normalizations, equal to one when absent and at most \(\|\gamma_a\|_\infty/\sqrt{\epsilon_a}\) when present. Take the following bounds on the score and value operands, after any RoPE:
+\[
+\begin{split}
+V_*&=\max_{j,b}|v_{jb}|_d,\qquad K_*=\max_{j,b}|k_{jb}|_d,\\
+Q_*&=\max_{i,b}\left(r^{-1}\sum_{h\mapsto b}|q_{ih}|_d^2\right)^{1/2}.
+\end{split}
+\]
+Then the RMS norm of the full pre-norm attention Jacobian satisfies
+\[
+\boxed{\quad
+q(B_{\rm att})\ \le\
+g_o p\left[\sqrt S\,g_v+
+ |s|d\,V_*\big(K_*p_qg_q+\sqrt S\,Q_*p_kg_k\big)\right].
+\quad} \tag{1}
+\]
+In the score term, \(V_*\) may be replaced by the largest radius of a ball enclosing the visible values of one head in one row. Thus a large value common to every visible position costs nothing in that term. A position-independent value bias cancels there exactly.
+
+**Proved — proof of (1).** For one query row and head, write \(a_j\) for the causal probabilities, \(y=\sum_j a_jv_j\), and \(u_j=\delta s_j\). Differentiation gives
+\[
+ \delta y=\sum_j a_j\delta v_j+
+          \sum_j a_j(u_j-\bar u)(v_j-c),\qquad
+ \bar u=\sum_j a_ju_j ,
+\]
+for any center \(c\). Cauchy–Schwarz gives
+\(\sum_j a_j|u_j-\bar u|\le(\sum_j a_j u_j^2-\bar u^2)^{1/2}\le\max_j|u_j|\).
+Also
+\[
+ |u_j|\le |s|d\big(|\delta q_{ih}|_d K_*+
+                           |q_{ih}|_d|\delta k_{jb}|_d\big).
+\]
+The query perturbation is used at its own position. For the key perturbation use \(\max_j|\delta k_{jb}|_d^2\le\sum_j|\delta k_{jb}|_d^2\), and sum \(|q_{ih}|_d^2\) over the \(r\) copies **before** taking the maximum over KV groups. This gives \(\sqrt S\,Q_*\). For the direct value path Jensen gives \(|\sum_j a_j\delta v_{jb}|_d^2\le\sum_j a_j|\delta v_{jb}|_d^2\). Each input position can contribute to at most \(S\) output rows, giving \(\sqrt S\,g_v\). The replication factor disappears in the RMS average. Compose with the three input projections, the pre-norm and \(W_o\). The repository already implements the matching softmax score-sup to probability-\(\ell^1\) inequality and identifies the head spread in the value operand. [softmax.py:164](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/softmax.py:164>) · [attend.py:217](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/attend.py:217>)
+
+**Proved — evaluating the factors.** With zero biases, the deterministic substitutions without QK-norm are
+\[
+ V_*\le\sqrt J\,g_vR,\qquad K_*\le\sqrt J\,g_kR,\qquad
+ Q_*\le\sqrt J\,g_qR.
+\]
+The last inequality uses the RMS of the query heads sharing a KV head. With QK-norm, one may instead use \(K_*\le\|\gamma_k\|_\infty\) and \(Q_*\le\|\gamma_q\|_\infty\). For a biased projection, add the corresponding bias magnitude before applying a normalization cap. For example the raw \(Q_*\) bound gains at most \(\sqrt J\,|b_q|_{Hd}\). RoPE is a Euclidean isometry on each head, and equal GQA repetition is an RMS isometry. Neither requires an extra \(\sqrt r\). A fixed number of KV heads can therefore remove the head-count obstruction **if the rectangular \(g_k,g_v\) themselves stay bounded**. A fixed fan-out Gaussian matrix with entry variance \(1/n\) need not have bounded rectangular RMS operator norm. The distinction matters for `kv_groups=True` in the grid and for the release implementation where \(J\) grows approximately as \(H/4\). [models.py:93](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/model_zoo/models.py:93>) · [expand.py:141](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/expand.py:141>) · [llama.py:34](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:34>)
+
+**Proved — sharp lower bound, including the score scale.** Take \(S=2\), \(n=Hd\), all gains and epsilons one, \(x_1=\sqrt n\,e_1,\ x_2=0\), and perturb \(x_2\) along \(e_2\). In the first KV group, let \(W_v,W_k\) read \(e_1\) into one feature with coefficient \(1/\sqrt r\). Let \(W_q\) read \(e_2\) into that feature in each of the group's \(r\) query heads with coefficient \(1/\sqrt r\). Set the other entries to zero and \(W_o=I\). Each matrix has \(q=1\). The active value and raw key at position one have Euclidean length \(a=\sqrt{Jd/2}\). Both scores in row two are zero, so its probabilities are exactly \(1/2,1/2\). The derivative of the first probability with respect to its score is \(1/4\). Concatenating the \(r\) outputs cancels the \(1/\sqrt r\) in the query direction. The direction therefore attains
+\[
+ \frac{|s|Jd}{8\sqrt{1+J/2}}\quad\text{with QK-norm},\qquad
+ \frac{|s|Jd}{8}\quad\text{without QK-norm}. \tag{2}
+\]
+RoPE is accommodated by choosing the query projection direction to rotate onto the rotated first key. The direct value path separately attains order one, for example using identical perturbations at all positions and constant scores. Together with (1), the sharp worst-case orders for unit parameters and fixed \(S\ge2\) are
+\[
+ \Theta(1+|s|d\sqrt J),\qquad \Theta(1+|s|dJ),
+\]
+respectively. At \(S=1\) the score derivative vanishes. In particular \(s=1/d\) does **not** rescue the growing-head QK-normalized grid, whereas fixed \(J\) and \(s=O(1/d)\) do rescue ordinary attention. P239's \(2G^2\) remains valid in its refereed two-matrix MLP setting. Its proposed attention extension fails already at \(G=1\). The grid makes the score scale free along width, so the actual derived multiplier matters. [models.py:124](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/model_zoo/models.py:124>) · [deep.txt:105](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/deep.txt:105>)
+
+**Proved — the Gaussian event does not cure an all-input assertion.** For ordinary equal-head attention with independent \(N(0,1/n)\) projections and fixed \(d\), the lower orders also occur with probability tending to one under adaptive block-input selection. Choose the direction of \(x_1\) along the sum of the unit directions of the first key and value rows in one head. Their norms tend to one and their inner product tends to zero. Both head projections consequently have length \(\Omega(\sqrt n)\). Take \(x_2=0\). Choose its perturbation along \(W_{q,h}^{\top}\hat k\), normalized, where \(\hat k\) is the matched rotated key direction. This vector before normalization has norm tending to one by independence. The row-two score contribution in the selected head has order \(\sqrt n\) with QK-norm and \(n\) without it. The direct value derivative has bounded operator norm with high probability. Finally \(W_o\) is independent of the resulting vector, so the ratio of its output length to its input length concentrates at one. This proves a lower bound on the composed Jacobian even on typical bounded-operator initializations. It uses adaptive continuous block inputs. Reachability through token IDs is a separate question.
+
+**Proved — scope of the sequence refusal.** A growing \(S\) is a sound refusal for the fixed-\(S\) producer (1). There is a stronger producer for causal prefixes. If every visible row has logit range at most \(D\), its weights satisfy \(a_{ij}\le e^D/i\) for \(1\le j\le i\). The averaging matrix \(H_{ij}=\mathbf1_{j\le i}/i\) has \(\ell^2\) norm at most \(\sqrt6\), uniformly in \(S\). Weighted Schur with weights \(i^{-1/2}\) gives row and column constants 2 and 3 by summing \(j^{-1/2}\) and \(i^{-3/2}\). In the centered derivative formula use \(|v_j-y|_d\le2V_*\), and retain the probability-weighted average of \(|\delta k_j|_d\). This gives (1) with \(\sqrt S\) replaced on the value and key paths by \(\sqrt6\,e^D\), and with a factor 2 on both score paths. Thus a growing-sequence control should fire on a reader requiring fixed sequence length. It would be incorrect to report a mathematical impossibility for every growing causal sequence.
+
+## 2. SwiGLU and reachable inputs
+
+**Proved — sharp block inequality.** For \(z_i=W_iN(x)\), a differentiable gate, and \(\sup|\phi'|\le\beta\),
+\[
+\boxed{\quad
+ q(B_{\rm glu})\le
+ g_2p\left[g_1\|\phi'(z_1)z_3\|_\infty+
+                g_3\|\phi(z_1)\|_\infty\right].
+\quad} \tag{3}
+\]
+Products inside the norm are coordinatewise. The two terms follow directly from the product rule and \(q(\operatorname{diag}a)=\|a\|_\infty\), with equality witnessed by a coordinate vector. For SiLU one may use \(\beta=1+1/e\), since \(|z|\sigma(z)(1-\sigma(z))\le |z|e^{-|z|}\). For \(\phi(0)=0\), (3) gives \(2\beta g_2g_1g_3pR\sqrt h\) without an operand certificate. The repository's product primitive already asks for the opposite operand's maximum. [mul.py:134](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/mul.py:134>) · [llama.py:139](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:139>)
+
+**Proved — no improvement from weight RMS operators alone.** Take \(h=n,\ W_2=W_3=I\), let \(W_1\) swap coordinates one and two, and set \(x=\sqrt n\,e_1,\ \delta x=e_2,\ \epsilon=\gamma=1\). The first output coordinate of the derivative equals \(\sqrt n/4\) for SiLU. Here \(z_{1,1}=0\), so this lower bound comes entirely from the \(z_3\) term. Interchanging \(W_1,W_3\) gives a lower bound of order \(\sqrt n\) entirely from the \(\phi(z_1)\) term in that coordinate. Normalized Hölder \(L^4L^4\to L^2\) is valid, but the RMS-to-normalized-\(L^4\) norm of \(I\) is \(h^{1/4}\), attained on a coordinate vector. Applying it twice pays the same \(\sqrt h\). An independently certified mixed norm, or a small sandwiched diagonal operator, can improve (3) for special weights.
+
+**Proved — what the initialization split buys.** Write \(W_{3,t}=s_{3,t}W_3^0+H_{3,t}\), allowing decoupled decay. The refereed entrywise budget controls \(\|H_{3,t}N(x)\|_\infty\le nR\max_{ij}|H_{3,t,ij}|\) for every input. The other term is \(|s_{3,t}|\|W_3^0N(x)\|_\infty\). Even for a single fixed normalized input independent of iid Gaussian rows, its maximum is generally of order \(\sqrt{\log h}\). A polylogarithmic bound would settle a width *exponent* only. At the boundary \(1/L\) it would give a width-dependent \(K\) in \(e^K\). The repository already records this exact distinction for products of blocks. [lipschitz_growth.py:35](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/lipschitz_growth.py:35>)
+
+**Proved — a one-step reachable trajectory with ordinary token input.** Here are the loss and initialization hypotheses explicitly. Use an untied token embedding, \(h\asymp n\), independent Gaussian matrices of fan-in variance, unit initial norm gains, one token, and the first transformer block. Let \(e\) be that token's embedding and \(w\) the first row of its MLP \(W_3^0\). Use the differentiable auxiliary loss \(-[W_3 e]_1\) for one step. This is a fixed formula, and the token ID can be fixed in advance. It reads an internal parameter and an embedding. The claim therefore applies to the executor with general user losses. It does not assert this trajectory for a prescribed next-token cross-entropy loss.
+
+* For the shipped entrywise Adam step, take embedding lr \(\eta=\Theta(1)\), positive bounded keep factor \(b\), bias correction, and \(\epsilon_{\rm Adam}\sqrt n\to a<\infty\). Then
+  \[
+  e'_j=b e_j+\eta\,\frac{w_j}{|w_j|+\epsilon_{\rm Adam}},\qquad
+  \frac{w^\top e'}{\sqrt n}
+    -\eta\,\mathbb E\frac{Z^2}{|Z|+a}\ \longrightarrow\ 0
+  \]
+  in probability, for \(Z\sim N(0,1)\) and fixed \(\eta\). The expectation is strictly positive. This follows by writing \(w_j=Z_j/\sqrt n\) and applying the law of large numbers. The Llama ADAMW table has embedding lr of order one and epsilon of order \(1/n\).
+* For raw Muon on the embedding matrix the gradient is rank one, supported on the selected token column. Its filtered first gradient is a positive multiple of that rank-one matrix. The executed quintic preserves its singular vectors and maps its normalized singular value \(u\) to \(f^{\circ5}(u)\), \(f(u)=3.4445u-4.775u^3+2.0315u^5\). With damping negligible against the gradient Frobenius norm, \(u\to1\) and \(f^{\circ5}(1)>0\). At embedding lr \(\eta_M\asymp\sqrt n\), the added column is a positive order-\(\sqrt n\) multiple of \(w/\|w\|_2\). This gives the same alignment. These are the raw-Muon embedding scales in the grid. [calculus.py:1468](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1468>) · [newton_schulz.py:75](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/newton_schulz.py:75>) · [deep_biases_posembed.txt:745](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/deep_biases_posembed.txt:745>) · [P157-llama-engine.txt:8](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-llama-engine.txt:8>)
+
+**Proved — passage to the actual MLP input.** The auxiliary loss gives no gradient to attention, so its weights and the MLP norm gain stay at initialization. For one token the residual entering the MLP is \(x'=e'+\kappa W_o v\), where \(v\) is the concatenated attention value on the normalized \(e'\). Under the above Gaussian law, bounded \(\kappa\), and fixed KV repetition ratio, \(|e'|_n\) and \(|v|_n\) are bounded with probability tending to one. Conditional on \(w,e',v\), the scalar \(w^\top W_ov\) is centered Gaussian of bounded variance on this event. Thus \(w^\top x'=\Theta(\sqrt n)\) with probability tending to one, and \(|x'|_n\) is bounded above and bounded away from zero. RMSNorm preserves the order of this alignment. The other rows of \(W_3^0\) are independent of \(x'\). Conditional Gaussian second moments, together with \(h\asymp n\), now give
+\[
+ \frac{\|W_3^0N(x')\|_\infty}{|W_3^0N(x')|_h}
+       =\Theta(\sqrt h)
+ \quad\text{with probability tending to one}. \tag{4}
+\]
+This realizes the maximal exponent after one shipped optimizer step without feeding a continuous hidden vector to the token interface. The fact that the loss also updates \(W_3\) is immaterial to (4), which asks about \(W_3^0\). [torch_optim.py:233](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:233>) · [llama.py:166](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/experiments/models/llama.py:166>)
+
+**Proved — a second obstruction requiring no choice of loss.** If the proposed regime really includes every \(\log L=O(n)\), take \(L=\lceil e^{\lambda h}\rceil\), \(\lambda>0\), and independent Gaussian \(W_{3,l}^0\) in untied blocks. Use an ordinary fixed token before the first optimizer step. Conditional on the preceding layers and any nonzero incoming normalized vector, \(W_{3,l}^0N(x_l)\) has independent, equal-variance Gaussian coordinates. Its direction is uniform on the \(h\)-sphere, with the same conditional law at every layer. For \(0<c<1\), the probability its first coordinate exceeds \(c\) times its Euclidean length is \(\exp[(h/2)\log(1-c^2)+o(h)]\), by the sphere coordinate density. Choose \(-\tfrac12\log(1-c^2)<\lambda\). Iterating conditional probabilities shows that some layer has maximum-to-RMS ratio at least \(c\sqrt h\) with probability tending to one. This example works for an ordinary training trajectory at time zero. It uses exponential depth. For polynomial depth, a fixed dataset and a prescribed output-only loss, (4) is not a theorem about that more restricted experiment.
+
+**Proved — a positive reachability certificate.** Suppose the normalized vectors to be queried, including the segments needed for finite changes, belong to one of \(M\) subspaces of dimension at most \(k\), independent of the Gaussian matrix in question, and their RMS is at most \(R\). For rows distributed as \(N(0,\sigma^2 I/n)\), a simultaneous bound is
+\[
+ \sup_x\|W^0N(x)\|_\infty
+ \le \sigma R\left(\sqrt k+\sqrt{2\log(Mh/\delta)}\right)
+\]
+with probability at least \(1-\delta\). Project each Gaussian row onto each subspace, apply the Gaussian norm tail, then take a union bound. Input choice *inside* the certified sets may be adaptive. A fixed step count alone supplies no such subspace independence. Nor does certifying finitely many optimizer endpoints certify the interpolating segments.
+
+## 3. Decay and the PROP channel
+
+**Proved — exact restricted routing.** For an unconstrained parameter with decoupled decay, set \(s_t=\prod_{u\le t}(1-\eta_u\lambda_u)\) over steps at which the executor actually processes that parameter. Then \(W_t=s_tW^0+H_t\), with each update in \(H_t\) multiplied by the subsequent keep factors. A `grad=None` step is skipped. A zero gradient **tensor** still triggers decay. Coupled L2 and retraction need their own identities. [torch_optim.py:235](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:235>)
+
+**Proved.** Let \(Y_l\) be the actual PROP increments on an event \(E\). If `PNHalf0.hdepth` holds for these increments, a common deterministic scalar \(a\) multiplying every \(Y_l\) preserves the prefix inequality exactly, by multiplication by \(a^2\). This already permits routing the writer's decay multiple when the operand, history and PROP increment are exactly the ones covered by that hypothesis. For varying scalar coefficients or changed operands a sufficient theorem is that \(a_lY_l\) is square integrable and odd under a measure-preserving flip fixing \(E\) and the preceding weighted increments. Every cross integral then vanishes. Equivalently, a predictable coefficient times a conditionally centered martingale difference works under the relevant law, including the event restriction. If the per-layer RMS in \(L^2\) is bounded by \(C\), the scaled prefix is at most \(C L^{1/2-\alpha}\), with the usual \(\sqrt{\kappa_{\rm depth}}\) if a prefix inequality replaces exact orthogonality. This is a second-moment depth statement. A single block can still have operator deviation of order \(L^{-\alpha}\). [Sym.lean:245](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/Sym.lean:245>) · [ThmHalf.lean:54](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/ThmHalf.lean:54>)
+
+**Proved — gate change.** Freeze the input, pre-norm \(P\) and all additive updates, and decay the two MLP weights by positive factors \(s_1,s_2\). With \(z=W_1^0N(x)\) and \(D(z)=\operatorname{diag}\phi'(z)\), the pure-decay change is
+\[
+ (s_1s_2-1)B_0+
+ s_1s_2 W_2^0[D(s_1z)-D(z)]W_1^0P. \tag{5}
+\]
+A positive scaling preserves a ReLU gate away from its kink. It changes a tanh, SiLU or GELU derivative in general. If \(M=\sup_u|u\phi''(u)|<\infty\), integrating in \(\log s\) yields \(\|D(sz)-D(z)\|\le M|\log s|\), uniformly in \(z\). Thus a small decay produces a small gate change without an activation sup for this particular rescaling. A fixed nonzero decay over a fixed number of steps still gives order one in depth. The second term in (5) is odd in the output writer if its entire remaining operand is flip-invariant. Merely seeing \(W_2^0\) on the left proves no such invariance.
+
+**Proved — failure for the shipped history.** `LayFlip` requires the grown part and step to stay *fixed* when the initial writer changes sign. The raw grown part \((s_t-1)W^0\) itself changes sign. Factoring it out repairs that bookkeeping issue, but a gradient step already breaks another field of `BSymAt`. For a scalar block \(f=bu\), initial writer \(b=\pm1\), first weight \(u=1\), and linear loss \(f\), the first gradient of \(u\) is \(b\). Adam changes \(u\) to \(1-\eta b/(1+\epsilon_{\rm Adam})\) with no first-weight decay. A scalar Muon step has the same sign dependence. The first-layer `LayFix` field fails. In particular \(b\,u_t=b-\eta/(1+\epsilon_{\rm Adam})\) has nonzero mean. Replicating this local loss over independent blocks produces a coherent mean of order \(L^{1-\alpha}\) when scaled by \(L^{-\alpha}\). Its \(bH_1\) part must be charged to the history-dependent channel. Untied initial weights alone cannot justify reclassifying the entire decayed-writer action. `horth_of_sym` proves the init cross integral, and `E_ms_Sw` proves the relevant prefix identity under the stronger symmetry. [Sym.lean:164](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/Sym.lean:164>) · [Sym.lean:232](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/Sym.lean:232>) · [rules.py:273](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:273>)
+
+**Proved — direct refutation of the block target.** Give only the output writer a zero gradient tensor on a fresh, unconstrained optimizer step with \(0<c=\mathrm{lr}\,\mathrm{wd}<1\). All other block parameters have `grad=None`. For a block linear in its writer the exact same-input identity is \(B_t-B_0=-cB_0\). For \(\kappa=L^{-\alpha}\),
+\[
+ Lq(A-I)=cL^{1-\alpha}q(B_0).
+\]
+This proves failure at \(\alpha<1\) even for a scalar linear block with \(q(B_0)=1\), including a symmetric random scalar writer whose PROP increments are perfectly orthogonal in expectation. At \(\alpha=1\), applying (2) or (3)'s lower-bound family proves failure of a width-uniform \(K\) on unrestricted block inputs. Both conclusions concern the actual difference, so cancellation in P239's triangle bound cannot remove them. The correct engine treatment is to retain the per-block refutation wherever it applies and offer the restricted PROP theorem as a separate aggregate reading. [assumptions.py:853](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:853>) · [assumptions.py:917](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:917>)
+
+## 4. Engine rule and golden sections
+
+**Proved — producer.** On one initialization event, let \(\Lambda_t,\Lambda_0\) be deterministic upper envelopes from primitive composition, valid for every requested block, time and point on each same-input segment. A sufficient certificate, including possibly different residual multipliers, is
+\[
+ \sup_{L,l,t,x} L\big(|\kappa_t|\Lambda_t+|\kappa_0|\Lambda_0\big)\le K.
+ \tag{6}
+\]
+Use the smaller P239 change budget whenever available. For unchanged \(|\kappa|\le k/L\) and a common \(\Lambda\), take \(K=2k\Lambda\). A depth scale absorbed in the writer, as in both Llama tables, must be counted exactly once.
+
+**Proved — computation.** Reuse `Primitive.lipschitz`, its `OpBound` and symbolic weight norms. Existing rules already expose the gain in `norm`, the head bound in `contract`, the score norm in `softmax`, the value spread in `attend`, and the opposite operand maximum in `mul`. Carry a per-head or per-KV-group RMS bound through the score and value uses for (1). The existing certificate maximizes over positions, so conversion to positions-by-width RMS needs its explicit position factor. Read the actual scale, shapes, repetition, epsilon and gain initialization, affine biases, effective writer multiplier, optimizer horizon, transform, decay and retraction budgets. Bound trained operators from the init event and the sum of the finite-step envelopes. Evaluate width and depth growth only after multiplying the primitive factors. This last point permits \(s=O(1/d)\) to cancel a dot product of size \(d\). A snapshot measurement of spread, gain or floor cannot establish a history-wide bound. [lipschitz.py:3](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/lipschitz.py:3>) · [contract.py:259](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/contract.py:259>) · [norm.py:448](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/norm.py:448>) · [linear.py:539](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/linear.py:539>)
+
+**Proved — decision and refusals.** Emit `Decided(DERIVED)` when (6) or the sharper change certificate closes with an actual constant on all relevant growing branches. Respect the applied response row for the solver's separate response decision. If a branch fails the sufficient test, report the unresolved primitive and factor, for example `attend: visible value-head contrast`, `contract: raw query/key group RMS`, `mul: SwiGLU operand maximum`, `norm: trained gain maximum`, or `residual: L|κ| grows`. For a growing sequence report the position-dependent primitive unless an independent sequence-uniform producer closes. Reserve `FAILED` for a refuted assertion under the specified quantifiers. A failed triangle-bound producer alone does not refute NI for a narrower dataset and loss. Descriptor parts become available after `_descriptor_operators`, so a bare replacement of the append inside `_stated` cannot read all the evidence. Finalize the decision after descriptor processing. `grown-map attainment`, depth coherence, and the coefficient tables receive no change. [solve.py:3353](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:3353>) · [solve.py:6939](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:6939>) · [solve.py:7007](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:7007>) · [solve.py:7051](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:7051>)
+
+**Proved — what the saved `derive_for` results actually say.** At `9ca8e43e5` the number of sections that have already dropped NI by this rule is **zero**. `_stated` appends it unconditionally when `grown` is nonempty. The goldens save `d.stated` and `d.factors` from `derive_for`. They do not serialize a future decision or the full per-use decision map. Counting the saved sections bearing both NI and `grown update operator: decay`, and excluding the six explicit half-depth cases, gives the following exact decomposition of the referee's 31. Each three below is `sgd`, `adam`, `muon`. [behaviour_dump.py:62](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tools/behaviour_dump.py:62>) · [derivation_grid.py:77](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/derivation_grid.py:77>) · [P239 referee](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P239.md>)
+
+| Saved sections | Count | Consequence of this producer |
+|---|---:|---|
+| `deep`, three optimizers × `default`, `init_grads`, `indep_act_beta_half` | 9 | Growing KV-head value factor |
+| `deep_biases_posembed / {sgd,adam,muon} / default` | 3 | Fixed heads, ordinary GELU, \(s=O(1/d)\). Block bound closes given operator, gain and bias envelopes |
+| `deep_modern_tied_pos / {sgd,adam,muon} / default` | 3 | Growing positions, value-head factor and SwiGLU product |
+| `deep_normalized_logit / {sgd,adam,muon} / default` | 3 | Growing-head attention, also a normalized-stream update |
+| `hdit / {sgd,adam,muon} / default` | 3 | Head values, GEGLU and multiplicative conditioning |
+| `readout_stack` and `readout_stack_final_norm`, five optimizers each | 10 | Already routed to the zero-writer theorem |
+| **Total** | **31** | **Three fixed-head candidates inside this count** |
+
+**Proved — predictions for the fixed-head graph.** Outside the decay count, `deep_biases_posembed / ngpt / default` and `/ hyperp / default` have the same favorable block geometry. The five stored score and residual factors agree. Under the question's routed operator outcomes, the new unconditional finite-horizon candidates are **`deep_biases_posembed / adam / default` and `deep_biases_posembed / ngpt / default`**, taking the stipulated raw-row retraction certificate for the latter. Adam's finite-horizon entrywise bound controls the trained vector gains and biases at their emitted \(O(1)\) rates. **`/ muon / default` also has a mathematical certificate**: its vectors use Adam and its matrices here have fixed aspect ratios and \(O(1)\) lr. Every real-arithmetic raw Newton–Schulz step has spectral norm at most \(\max_{0\le u\le1}|f^{\circ5}(u)|\), independently of gradient rank. If all parts must literally be marked decided, its matrix reader must recognize that upper bound. The present `operator_bound` fast path requires `unit_operator_bound`, which is attached to exact polar. **`/ hyperp / default` is conditional** on the routed retraction check supplying a uniform history budget. **`/ sgd / default` is conditional** on a genuine gain-sup and update budget. Its rendered RMS gain-step scale of one permits a step \(\sqrt n\,e_1\) with that same RMS. There is no deterministic gain-sup conclusion from that row. Thus all five pass the *block geometry* test, and the stored outputs do not warrant claiming five new observed decisions. [deep_biases_posembed.txt:133](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/deep_biases_posembed.txt:133>) · [Adam rows](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/deep_biases_posembed.txt:444>) · [Muon rows](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/deep_biases_posembed.txt:747>) · [ngpt rows](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/deep_biases_posembed.txt:1353>) · [calculus.py:2224](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2224>)
+
+**Proved — remaining predictions.** The other sphere-optimizer cases of growing-head `deep`, the growing-position graph, HDiT and the normalized graph retain an unresolved primitive. The two half-depth shards fail the \(\alpha=1\) producer. The pretrained transformer shards also retain growing-head attention and require information about pretrained operators. Llama ADAMW and MUON both render \(L^{-1}n^{-1/2}\) writer initialization for `wo` and `w2`. Both retain NI under this producer because SwiGLU alone suffices to block it. With QK-norm disabled, attention has the two raw head factors in (1). Turning it on leaves the value factor. These predictions use the saved factors and graph builders. No modified `derive_for` was executed. [models.py:139](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/model_zoo/models.py:139>) · [models.py:248](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/model_zoo/models.py:248>) · [models_pretrained.py:23](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/models_pretrained.py:23>) · [Llama ADAMW](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-llama-engine.txt:13>) · [Llama MUON](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-llama-engine.txt:43>)
+
+## 5. Executed numerical evidence
+
+**Numerical — new formula check.** Central differences of the actual two-position scalar formulas in (2) and the first SwiGLU output above, with step \(10^{-5}\), \(d=2\), \(J=H=n/2\), \(s=1/d\) for QK-norm and \(s=1/\sqrt d\) otherwise, gave the following directional derivatives. The last column is the planted value's maximum-to-RMS ratio for \(W_3=I\).
+
+| \(n\) | QK-normalized attention | Raw attention | SwiGLU | Planted ratio |
+|---:|---:|---:|---:|---:|
+| 16 | 0.447214 | 1.414214 | 1 | 4 |
+| 64 | 0.970143 | 5.656854 | 2 | 8 |
+| 256 | 1.984556 | 22.627417 | 4 | 16 |
+| 1024 | 3.992210 | 90.509668 | 8 | 32 |
+
+**Numerical — saved decay control.** At \(L=4,16,64,256\), the saved float64 MLP probe reports \(L\max_l q(A_l-I)=5.678,5.085,7.819,14.819\) at \(\alpha=1/2\) with decay, versus \(6.135,4.519,5.356,5.897\) without decay. At \(\alpha=1\) with decay it reports \(5.490,4.676,4.671,5.134\). These observations are consistent with the block and aggregate distinction above. They supply neither a transformer measurement at \(L=4,16,64\) nor an executed growing-sequence refusal. The latter has a saved structural witness in `deep_modern_tied_pos`, whose builder explicitly declares growing positions. [decay_probe.out](<C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/ref6/P239/decay_probe.out>) · [derivation_grid.py:19](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/derivation_grid.py:19>)
+
+## 6. Lean statement and connection to forced response
+
+**Proved — formalization of the local inequalities.** Represent a position-feature tensor in `EuclideanSpace ℝ (Fin S × Fin n)` with the RMS coordinate isometry \(x\mapsto x/\sqrt{Sn}\). Conjugate each rectangular map by its input and output isometries. Ordinary `ContinuousLinearMap` norm is then exactly \(q\). Plain `Fin n → ℝ` with its default norm would give a supremum norm and change the theorem.
+
+1. Use `Programs.NormNet.hasDerivAt_rmsGain_path` on coordinate lines and the orthogonal decomposition into the radial line and its perpendicular to obtain \(\|P\|\le p\).
+2. Use `Programs.AttnNet.softmaxRow_hasDerivAt_curve` to identify the score differential and `Ops.causalSoftmaxBackRow_apply` to retain \(a_j\). `softmaxBack_abs_le` and `softmaxRow_lip` give the coordinate sup estimate. For the constant in (1), add the weighted variance lemma \((\sum a_j|u_j-\bar u|)^2\le\sum a_j u_j^2-\bar u^2\). It follows from finite Cauchy–Schwarz, `causalSoftmaxRow_nonneg` and `causalSoftmaxRow_sum`. Apply `Finset.sum_comm` to group query copies, then `ContinuousLinearMap.opNorm_le_bound` to the directional estimate in (1). [Softmax.lean:16](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AttentionLimit/Softmax.lean:16>) · [Softmax.lean:61](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AttentionLimit/Softmax.lean:61>)
+3. For SwiGLU use the coordinate product rule, bound each diagonal by summing \((a_iv_i)^2\le\|a\|_\infty^2v_i^2\), and apply `ContinuousLinearMap.opNorm_comp_le` and `norm_add_le`. `GrownMap.gate_change_le` has precisely the diagonal sum-of-squares proof pattern. For a common block representation, stack the two input projections and let the middle differential send \((u,v)\) to \((\phi'(z_1)z_3)u+\phi(z_1)v\). For attention stack Q, K and V and use the row differential proved above as the middle map. This produces CLMs for the actual blocks appearing in the subtraction. [Core.lean:204](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/GrownMap/Core.lean:204>)
+
+**Proved — exact depth consumer.** On a measurable initialization event \(E\) of probability at least \(1-\delta\), assume finite-step operator and gain envelopes and the required operand certificates hold for all allowed histories, depths, blocks and segment points. For the Gaussian part use the given P239 envelope on its stated shapes. For additional matrices allocate summable failure probabilities over the requested family, with rectangular fan normalization as above. `measure_iUnion_le` and the `measure_pnEvent_compl` pattern produce one event. The condition \(\log L=O(n)\) controls spectral event costs under the appropriate Gaussian tails. It does not supply an activation maximum, as the exponential-depth example demonstrates. [Gauss.lean:101](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedDeep/Gauss.lean:101>)
+
+**Proved.** For each \(\omega\in E\), let
+\[
+ A_l=I+\kappa_t B_t(x)-\kappa_0 B_0(x)
+\]
+at the same \(x\), or use the segment-average differential for a finite propagated change. `norm_sub_le` and `norm_smul` give \(L\|A_l-I\|\le K\) from (6). For a segment use `norm_integral_le_integral_norm` with the pointwise budget. In the two-matrix representation `GrownMap.jacChange_le` supplies the alternative expanded estimate. A changed right pre-norm additionally requires the \(B_{\mathrm{inner},0}(P_t-P_0)\) term. `GrownMap.depth_certificate` specifically asks for its expanded right-hand-side budget, so a proof of the full norm by (6) should go directly to `HDepth.forced_response_near_identity`. Set \(C_l=L(A_l-I)\). Then \(\|C_l\|\le K\) and \(A_l=1+(1/L)C_l\), exactly its `hA` field. For every \(m\le L\),
+\[
+ \|u_m\|\le\sqrt2\,e^K
+ \sqrt{\|u_0\|^2+L\sum_{l<L}\|d_l\|^2},
+ \qquad u_{l+1}=A_lu_l+d_l .
+\]
+This supplies the missing engine hypothesis on branches for which the constant closes. Equations (2)–(5) identify why that hypothesis cannot be promoted across the growing-head transformer grid or both Llama renderings. The new inequalities are mathematical proofs and formalization specifications. No new Lean declaration was compiled. [Core.lean:108](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/GrownMap/Core.lean:108>) · [Core.lean:230](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/GrownMap/Core.lean:230>) · [ForcedResponse.lean:218](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/HDepth/ForcedResponse.lean:218>)

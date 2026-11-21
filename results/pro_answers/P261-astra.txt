@@ -1,0 +1,226 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** There is no training-time two-sided selected-RMS estimate determined by \((n,N,k,t,B,P,\mathrm{optimizer})\) and `BALANCED_EXPOSURE`. This fails for a change supplied by an independent upstream branch, with zero contribution through the router transpose. It fails even when every trained row has exactly the same norm. For \(1\le k<N\), the sharp distribution-free interval for a nonzero score action is
+\[
+                         0\ \le\ \frac{d_T(R_tq)}{d_N(R_tq)}
+                              \ \le\ \sqrt{N/k}.
+\]
+Both endpoints are attainable. Moreover, a single ordinary rank-one optimizer step from Gaussian initialization can produce a ratio of order \(\sqrt{N/k}\) with probability tending to one.
+
+**Proved.** There is a sharper, exact conditional theorem. Its inputs are the energy of the *revealed action* on the selected rows and the leverage of those rows in the *unrevealed Gaussian subspace*. It gives a finite-width formula, a genuine crossover, and a two-sided probability interval at every step. It also identifies when the training reading can keep the dense exponent. A per-row hit count supplies neither input by itself.
+
+## 1. The exact training-history theorem
+
+**Proved — hypotheses.** Let \(R_0\in\mathbb R^{N\times n}\) have independent \(N(0,\sigma^2)\) entries. Expose the independent external randomness and the ordered transcript of forward queries \(R_0x_s\) and transpose queries \(R_0^\top\delta_s\). Each query vector must be computable before its answer. Include every use of a tied router. For \(R_t=R_0+H_t\), first suppose \(H_t\) is computable from this transcript. Reveal the current \(R_0x_t\) as well. Then the actual top-\(k\) set \(T\) chosen on \(R_tx_t\), including its tie rule and any known ranking bias, is measurable. Denote the resulting information by \(\mathcal F\).
+
+Let \(X\) be the span of the forward query vectors, including \(x_t\), and \(D\) the span of the transpose query vectors. Write \(P_X,P_D\) for their orthogonal projections and \(Q_X=I-P_X,\ Q_D=I-P_D\). Put
+\[
+ M=R_0P_X+P_D R_0Q_X,\qquad r=\dim X,\quad d=\dim D .
+\]
+Both summands defining \(M\) are known. For example, the transpose answers determine \(P_D R_0\) on the entire input space.
+
+**Proved — exact law, including singular histories.** With \(G\) an independent standard Gaussian \(N\times n\) matrix,
+\[
+              R_0\mid\mathcal F\ \stackrel{\rm law}{=}\ M+\sigma Q_DGQ_X. \tag{1}
+\]
+For fixed query spaces, decompose matrix space in the Frobenius inner product. The matrices annihilating the forward queries and whose transposes annihilate the backward queries are precisely \(\{Q_D A Q_X\}\). Its orthogonal projection is \(A\mapsto Q_D A Q_X\). The complementary projection of \(R_0\) is \(M\). The two projections of an isotropic Gaussian are independent. For adaptive queries, apply this argument one answer at a time. On each old conditional fibre the next query is fixed. A forward query reveals the image of its input innovation and removes that right direction. A transpose query removes a left direction. A zero innovation reveals nothing. This proves (1) without inverting a singular Gram matrix. The repository has the joint fibre theorem needed for this induction, in addition to its marginal program-law identity. [Joint resampling, `LawG.lean:348`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Programs/General/LawG.lean:348>) · [Yang, Gaussian conditioning lemma](https://arxiv.org/pdf/1902.04760)
+
+**Proved — exact action.** Suppose \(q\) is \(\mathcal F\)-measurable, or can be made so by adjoining randomness independent of the unrevealed block. Let \(J_S\) restrict a vector to coordinates in \(S\), and define \(d_S(z)=\|J_Sz\|/\sqrt{|S|}\). Use \(F=[N]\) for all rows. Then
+\[
+ \begin{split}
+  R_tq\mid\mathcal F&\ \stackrel{\rm law}{=}\ m+sQ_Dg,\qquad
+              m=(M+H_t)q,\quad s=\sigma\|Q_Xq\|,\quad g\sim N(0,I_N),\\
+  K_S&=J_SQ_DJ_S^\top,\qquad
+  L_S=\operatorname{tr}K_S,\qquad
+  E_S=\|J_Sm\|^2+s^2L_S .
+ \end{split} \tag{2}
+\]
+For the init part alone use \(m=Mq\). For decoupled scalar decay with \(R_t=c_tR_0+H_t\) and transcript-measurable \(c_t,H_t\), use \(m=(c_tM+H_t)q\) and \(s=|c_t|\sigma\|Q_Xq\|\). A transform that directly reads the unrevealed parameter, for example to retract it, needs a certificate for that read before invoking (1) for its trained action. Also, conditioning on an adaptive \(q\) that has already inspected \(G\) would invalidate (2).
+
+**Proved — two-sided RMS and realized bounds.** If \(E_F>0\), the ratio of **conditional root mean squares** is exactly
+\[
+ C_{\mathcal F}^2
+ =\frac{\mathbb E[d_T(R_tq)^2\mid\mathcal F]}
+        {\mathbb E[d_N(R_tq)^2\mid\mathcal F]}
+ =\frac Nk\,\frac{E_T}{E_F}. \tag{3}
+\]
+For a bound on the **realized ratio**, set
+\[
+ V_S=2s^4\operatorname{tr}(K_S^2)
+       +4s^2(J_Sm)^\top K_S(J_Sm),\qquad
+ b_S=\sqrt{2V_S/\delta},\quad 0<\delta<1.
+\]
+Conditionally with probability at least \(1-\delta\),
+\[
+ \sqrt{\frac Nk\,\frac{(E_T-b_T)_+}{E_F+b_F}}
+ \ \le\ \frac{d_T(R_tq)}{d_N(R_tq)}
+ \ \le\ \min\!\left\{\sqrt{N/k},
+       \sqrt{\frac Nk\,\frac{E_T+b_T}{E_F-b_F}}\right\}. \tag{4}
+\]
+Use the universal upper endpoint if \(E_F\le b_F\). A zero dense action has zero selected action and needs no ratio. To prove (3)–(4), diagonalize \(K_S\) and expand the squared norm in independent standard normals. Their second, third and fourth moments give \(E_S,V_S\). Apply Chebyshev twice and take a union bound. For an exact confidence interval one can instead integrate the event
+\[
+ (m+sQ_Dg)^\top\bigl(J_T^\top J_T-u^2(k/N)I\bigr)(m+sQ_Dg)\le0
+\]
+against the standard Gaussian law. This is closed-form input to quadrature. For simultaneous coverage of all \(t\ge0\), apply (4) at step \(t\) with \(6\delta/[\pi^2(t+1)^2]\) and sum the failure probabilities. Independence between steps is unnecessary.
+
+### What crosses over with rank, width and duration
+
+**Proved.** The residual matrix in (1) has \((n-r)(N-d)\) independent Gaussian coordinates in adapted orthonormal bases. With one forward and one transpose query per training token, \(r\le\min(n,tBP+1)\) and \(d\le\min(N,tBP)\) for a single current query. These are upper bounds on ranks. Repeating one token can leave \(r=1\) indefinitely. Independent queries with densities fill the input space once \(n\) independent directions have been supplied. At \(r=n\), \(d=N\), or \(q\in X\), there is no innovation in (2). The conditional ratio is then the ratio of the known action. For a fresh isotropic direction of fixed length independent of the realized space \(X\), the expected fraction of its squared norm in \(Q_X\) is exactly \(1-r/n\), by rotational invariance. This is a valid rank crossover under a specified law for the direction.
+
+**Proved.** There is a separate *output* crossover that \(tBP/n\) misses. In (2),
+\[
+ L_T=k-\sum_{i\in T}(P_D)_{ii},\qquad L_F=N-d .
+\]
+For the centered innovation alone, when \(s>0,d<N\), the sharp rank-only limits on its squared conditional RMS ratio are
+\[
+ \frac Nk\,\frac{(k-d)_+}{N-d}
+ \ \le\ \frac Nk\,\frac{L_T}{N-d}
+ \ \le\ \frac Nk\,\frac{\min(k,N-d)}{N-d}. \tag{5}
+\]
+Indeed, a rank-\(d\) projection places between \(\max(0,d-(N-k))\) and \(\min(k,d)\) units of trace on \(T\). Coordinate subspaces attain the extremes. In particular, for \(d=o(k)\) and \(d=o(N)\) the innovation has ratio \(1+o(1)\) in conditional RMS. For fixed \(k\), just \(k\) transpose directions can erase all selected innovation. Even when (5) tends to one, the conditional mean in (2) still has to be accounted for.
+
+**Proved — the action crossover.** Formula (3) is a weighted average of the squared selected/dense ratios of the conditional mean and the centered innovation, weighted by their dense energies \(\|m\|^2\) and \(s^2(N-d)\). Thus the necessary and sufficient condition for a two-sided conditional \(\Theta(1)\) reading along a family is
+\[
+       c\,\frac{k}{N}E_F\ \le E_T\ \le C\,\frac{k}{N}E_F \tag{6}
+\]
+for size-independent \(0<c\le C<\infty\). For a stability upper bound only the right inequality is needed. For example, take \(D=0\), \(s>0\), and a mean supported on \(T\). With \(h=\|m\|^2/(Ns^2)\),
+\[
+                       C_{\mathcal F}^2=\frac{1+(N/k)h}{1+h}. \tag{7}
+\]
+For growing \(N/k\), the dense reading is sound up to constants for \(h=O(k/N)\). In the interval \(k/N\ll h\ll1\) the allowance grows as \(\sqrt{Nh/k}\). At \(h\gtrsim1\) it is already of order \(\sqrt{N/k}\), with limiting constant one as \(h\to\infty\). A burst of selected coherent energy can therefore matter well before it dominates the dense energy.
+
+**Proved — fixed-step TP limit.** Fixed program length permits a limit of (2) when its Gram, mean-energy, and selected-trace statistics have certified limits. Fixed length alone supplies no selected-energy identity. One useful alternative is a marked row law. Suppose \(k/N\to p\in(0,1)\), the empirical joint law of ranking score \(Z_i\) and score action \(Y_i\) converges, its \(Y_i^2\) are uniformly integrable in that convergence, and the cutoff is continuous with a well-defined upper \(p\) tail. Then, for \(\mathbb EY^2>0\),
+\[
+            \rho^2\ \longrightarrow\
+      \frac{\mathbb E[Y^2\,1_{\{Z\text{ in upper }p\text{ tail}\}}]}
+           {p\,\mathbb E Y^2}.
+\]
+Truncate \(Y^2\), squeeze the empirical cutoff between nearby continuity thresholds, then remove the truncation. For \(k/N\to0\), convergence of empirical averages at fixed thresholds does not justify this substitution at a moving extreme. This distinction matters on the golden experts axis.
+
+### Recovery of P216 at initialization
+
+**Proved.** At \(t=0\), after revealing \(R_0x\) for \(x\ne0\), \(X=\langle x\rangle,\ D=0,\ H_0=0\). On \(x^\perp\), \(J_TR_0Q_X\) is a fresh \(k\times(n-1)\) Gaussian matrix in an orthonormal basis. The repository’s operator theorem gives, simultaneously for every \(q\perp x\), even one chosen from that matrix,
+\[
+ d_T(R_0q)\le 8\sigma\sqrt{(k+n-1)/k}\,\|q\|
+\]
+except with probability at most \((9e^{-8})^{k+n-1}\). This recovers sol’s certificate, with an explicit constant. At later steps the centered residual has selected left covariance \(K_T\preceq I\). In bases of its image the same proof bounds its selected action by \(8\sigma\sqrt{(n-r+\operatorname{rank}K_T)/k}\,\|Q_Xq\|\), with the analogous failure exponent, and with zero action if either residual dimension is zero. The revealed mean must be added separately. [P216-sol, line 97](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P216-sol.txt:97>) · [`gaussian_rect_opNorm`, line 167](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Composition3/RectOpNorm.lean:167>)
+
+**Proved.** For a nonzero predictable \(q\perp x\) at init there is a stronger exact distinction. Equation (3) gives \(C_{\mathcal F}=1\). For \(k<N\) the *realized* squared ratio has law
+\[
+            (N/k)\operatorname{Beta}\bigl(k/2,(N-k)/2\bigr),
+\]
+by dividing the selected chi-square energy by the sum of it and the independent complementary chi-square energy. At fixed \(k\) and growing \(N\), it converges in distribution to \(\chi_k^2/k\). It has no strictly positive deterministic lower bound even here. For an arbitrary adaptive tangent and \(n-1>k\), one can take a vector in the selected matrix’s kernel with nonzero dense action almost surely. For radial \(q=x\), the selected action is the selected score itself. With iid Gaussian logits and fixed \(k\), its RMS grows as \(\sqrt{2\log N}\) relative to dense. Thus the init operator certificate, conditional RMS equality for a fresh tangent, and a pathwise two-sided bound are three different statements.
+
+## 2. What optimizer history and balanced exposure establish
+
+**Proved — counted positions.** Let \(m_0\) be the number of distinct training positions per update to which the exposure law applies. It is \(BP\) if \(P\) is per example and the indicated independence includes the batch. It is \(P\) if \(P\) already counts the whole update. Put \(p=k/N\). Under iid balanced position hits for a given row, its count per update is \(\operatorname{Bin}(m_0,p)\), its probability of any hit in the update is \(1-(1-p)^{m_0}\), and its count conditional on a specified hit is \(1+\operatorname{Bin}(m_0-1,p)\). The last count is the one used by `ROUTED_EFFECTIVE_POSITIONS`. Extending the iid law across steps gives a total count \(\operatorname{Bin}(tm_0,p)\). Uniform mean exposure alone gives only the mean \(tm_0p\). With the full iid law, a Chernoff bound and union bound show that if \(tm_0p\ge 3\log(2N/\delta)/\epsilon^2\), \(0<\epsilon<1\), all row counts are within relative error \(\epsilon\) with probability at least \(1-\delta\). This proves a crossover for **counts**. [Exposure premise, `assumptions.py:1340`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:1340>) · [Count claim, `routing.py:229`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/routing.py:229>)
+
+**Proved — optimizer profiles.** Assume a row-local router gradient, untied extra uses absent, Euclidean steps, no decay or parameter-dependent wrapper, and initially zero optimizer state. Let \(g_{si}\) be row \(i\) of the gradient at update \(s\), with the objective’s averaging already included. Write \(A=R_t-R_0\). The following formulas specify what additional data would determine the row profile.
+
+| Transform | Exact profile or certified row bound |
+|---|---|
+| SGD with heavy-ball coefficient \(\beta\) | \(A_i=-\sum_{u=1}^t c_u g_{ui}\), \(c_u=\sum_{s=u}^t\eta_s\beta^{s-u}\). Thus \(\|A_i\|^2=\sum_{u,v}c_uc_v\langle g_{ui},g_{vi}\rangle\). A bound \(L\) on each per-hit row-gradient norm gives \(\|A_i\|\le L\sum_u |c_u|H_{ui}\) for hit counts \(H_{ui}\). |
+| Muon | Let \(U_s\Sigma_s V_s^\top\) be the compact SVD of its **filtered** gradient. The squared norm of step row \(i\), before rate and wrapper, is \(\sum_j (U_s)_{ij}^2 f_s(\sigma_j)^2\). For exact partial polar, \(f_s=1\). For the shipped Newton–Schulz bound, \(|f_s|\le121/100\). Thus \(\|A_i\|\le\sum_s |\eta_sb_s|L_s\sqrt{\sum_j(U_s)_{ij}^2}\) for scalar wrapper \(b_s\) and certified spectral bound \(L_s\). Computing the exact accumulated norm additionally requires the inner products of step rows at different times. |
+| Entrywise Adam | Write the bias-corrected numerator and second moment with weights \(a_{su},b_{su}\). For coordinate \(j\), Cauchy–Schwarz bounds its absolute normalized step by \(\bigl(\sum_{u:g_{uij}\ne0}a_{su}^2/b_{su}\bigr)^{1/2}\), for positive second-moment weights on the numerator support and a defined divisor. Hence \(\|A_i\|\le\sqrt n\sum_s|\eta_s|\bigl(\sum_{u\le s:H_{ui}>0}a_{su}^2/b_{su}\bigr)^{1/2}\). The exact profile uses the signed, preconditioned steps. |
+
+**Proved.** The SGD formula follows by unrolling the buffer. The Muon formula follows by taking the diagonal of \(U_sf_s(\Sigma_s)^2U_s^\top\). The Adam inequality follows by writing each numerator summand as \((a_{su}/\sqrt{b_{su}})(\sqrt{b_{su}}g_{uij})\) and dividing by the RMS denominator. For constant betas, \(a_{su}=(1-\beta_1)\beta_1^{s-u}/(1-\beta_1^s)\) and \(b_{su}=(1-\beta_2)\beta_2^{s-u}/(1-\beta_2^s)\). These formulas hold with the observed hit sets under unbalanced exposure also. Balance can substitute a law for the hit indicators in the bounds. It does not specify any of the missing gradient inner products, leverage scores, or signed numerators. [SGD, `calculus.py:1032`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1032>) · [Adam, `calculus.py:1452`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:1452>) · [Momentum, `calculus.py:2048`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2048>) · [Muon, `calculus.py:2242`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/calculus.py:2242>)
+
+**Proved — correction to the support premise.** In these plain transforms the union of rows hit so far contains the step support. A row hit yesterday can move today with zero current gradient under SGD momentum, Adam first-moment memory, or Muon’s Nesterov filter. For a rank-one filtered gradient with components on an old and a current row, the polar direction retains both components. Decoupled decay even moves never-hit nonzero rows as part of \(R_t-R_0\). Coupled decay adds a dense term to the gradient. A sphere retraction or a second differentiable reader also requires its own analysis. `row_keeping_use` checks several relevant graph conditions, and `EngineOptimizer.step` has both decay branches. [Graph check, `route.py:163`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:163>) · [Executed decay, `torch_optim.py:238`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:238>)
+
+### When a row profile suffices
+
+**Proved.** For a fixed grown matrix \(A\) and selected set \(T\), put \(C=\mathbb E[qq^\top\mid A,T]\), using the actual conditional law of the input change. For a nonzero denominator the squared conditional RMS ratio is exactly
+\[
+    \Gamma^2=\frac Nk
+       \frac{\operatorname{tr}(J_T A C A^\top J_T^\top)}
+            {\operatorname{tr}(A C A^\top)}. \tag{8}
+\]
+Indeed, the energy of row \(i\) is \(A_i C A_i^\top\). Under conditional isotropy \(C=\lambda I,\lambda>0\), (8) is the selected fraction of squared **row norms**, multiplied by \(N/k\). Under \(0<lI\preceq C\preceq uI\), it is between \(l/u\) and \(u/l\) times that squared row-profile ratio. Thus bounded conditional anisotropy and comparable row energies give a two-sided \(\Theta(1)\) regime. Marginal isotropy before the source or selected rows are revealed does not give this conclusion. The formula applies to a built change too, using its own conditional second moment.
+
+**Proved.** For a pathwise bound on *every* permitted \(q\) in a subspace \(V\), there is an exact alternative. Compress the coordinate projection \(J_T^\top J_T\) to \(A(V)\). Its smallest and largest eigenvalues, times \(N/k\), are the sharp squared ratio endpoints. This follows by setting \(y=Aq\) in the Rayleigh quotient, and both endpoints have eigenvector witnesses. Equivalently, check the two quadratic-form inequalities on \(V\) between \(A^\top J_T^\top J_T A\) and \(A^\top A\), ignoring their common null directions. This is a graph-usable certificate when the allowed directions and matrix geometry are known. Merely labeling a direction `CLT` or `BUILT` does not establish either inequality.
+
+### Sharp counterexamples
+
+**Proved — one training step from a fresh Gaussian.** Take \(n=N\), fixed \(k\), and \(R_{0,ij}\sim N(0,1/n)\) independently. Train on \(u=e_1+e_2\) with a raw route and loss \(-\max_i(Ru)_i\). The winner \(j\) is selected and unique almost surely. The negative gradient is \(e_j u^\top\). SGD, first-step entrywise Adam with a positive common divisor on its equal nonzero entries, and rank-one polar or Newton–Schulz Muon all give
+\[
+                  R_1=R_0+a e_j u^\top
+\]
+for an appropriate positive scalar step size. Fix any \(a>0\). Evaluate on held-out input \(x=e_1\) with a separate upstream branch supplying \(q=e_2\). In particular \(q\perp x\) and the branch has no router-transpose contribution. The largest absolute entry of the first two init columns is \(o_p(1)\), by a Gaussian union bound. Hence \(j\) wins on the held-out source with probability tending to one, the norm of the selected action tends to \(a\), and
+\(\|R_1q\|^2=\|R_0e_2\|^2+2aR_{0,j2}+a^2\to1+a^2\). Consequently
+\[
+       \frac{d_T(R_1q)}{d_N(R_1q)}
+       =\sqrt{N/k}\left(\frac{a}{\sqrt{1+a^2}}+o_p(1)\right). \tag{9}
+\]
+The grown part alone attains \(\sqrt{N/k}\) exactly whenever \(j\in T\). At any fixed \(n\ge2,N>k\) increasing the coherent drift makes the full ratio tend to that endpoint for almost every init. This gives a fixed-width specialization control with a nonzero action. Repeatedly selecting a source’s same rows, by itself, does not force excess.
+
+**Proved — perfect balance and equal row norms.** Partition \(N=mk\) experts into \(m\ge2\) groups. Give each row in group \(j\) the same unit vector \(v_j\). Use \(n=3\). Set \(v_1=(e_1+e_3)/\sqrt2\) and take the remaining \(v_j\) to be distinct unit vectors in the \(e_1,e_2\) plane with negative first coordinate. Source 1 supplies \(x_1=e_1\), and source \(j>1\) supplies \(x_j=v_j\). Each source strictly selects its own group. Draw sources iid uniformly. Conditional on this fixed router, each row is hit with probability \(k/N\), independently across positions. For the *same exogenous change* \(q=e_3\) on all sources, \(Rq\) is nonzero only on group 1. The ratio is \(\sqrt{N/k}\) on source 1 and zero on each other source. The row norms, the per-row exposure, and the unconditional law of \(q\) are identical for these readings. If the upstream branch emits \(e_3\) only on source 1, the **population** ratio of RMS values also attains \(\sqrt{N/k}\). A source-conditional balance requirement would exclude deterministic specialization within a source. The repo’s per-position balanced exposure under an iid source mixture permits this example.
+
+**Proved — balance can coexist with optimizer-grown specialization.** In dimension \(m\), use iid uniform source \(x_j=e_j\). Condition a Gaussian init on the positive-probability event that the top-\(k\) of column \(j\) is a prescribed disjoint group \(j\), for all \(j\). Train a raw route to increase the sum of its selected logits. Each gradient column is supported on its own group, with equal entries there. SGD with nonnegative momentum, entrywise Adam, and partial polar or the positive rank-one singular response of Muon preserve these disjoint column supports and reinforce their selected scores. This follows by induction. The filtered columns are orthogonal, so the spectral transform only rescales each column. The realized router keeps the iid balanced hit law throughout. For a visited group, its grown action on an externally supplied \(q=e_j\) is supported on that group. Supplying \(q=e_{j+1}\) cyclically instead gives zero selected action when that other group has nonzero growth. The two branches can be evaluated on the very same optimizer history. Even an exact history of hit counts cannot distinguish them.
+
+**Numerical.** I checked only the fixed \(3\)-dimensional matrix formula above with \(N=16,k=2\). Each row had unit norm to floating-point precision and appeared once among the selections over the eight source types. The eight selected/dense ratios were \(2.82842712,0,0,0,0,0,0,0\). No optimizer execution was involved.
+
+## 3. The allowance to put in the engine
+
+**Proved — universal fallback and sharpness.** For \(y\ne0\),
+\[
+             \rho^2=\frac Nk\frac{\sum_{i\in T}y_i^2}{\sum_i y_i^2}.
+\]
+The selected energy is a subsum of nonnegative terms. Equality on the upper side means \(y\) is supported on \(T\), and equality on the lower side means it vanishes there. Every intermediate energy fraction is realized by assigning the corresponding squared masses to a unit vector in \(T\) and one in \(T^c\). A two-column router can put strict ranking scores in one column and this action in the other, with exogenous input and tangent the two coordinate vectors. For \(k=N\) the ratio is exactly one. This proves the sharp distribution-free replacement for the requested two-sided rule.
+
+**Proved — composition.** Applying a factor of one independently to the init and grown terms does not by itself give factor one relative to their *realized sum*. Take \(z_0=\mathbf1\) and \(z_g=1_T-1_{T^c}\). Each has ratio one and their sum attains \(\sqrt{N/k}\). Reversing the sign of \(z_g\) gives ratio zero. Equation (2) handles this by combining the revealed terms *before squaring*. For stability, one may instead add certified **absolute** selected upper bounds on the parts. That operation needs no noncancellation premise.
+
+**Proved — a practical sufficient condition that tolerates arbitrary specialization.** Suppose the realized init action \(z_0\) has ratio in \([c_0,C_0]\), and certified dense estimates imply \(d_N(z_g)\le\epsilon d_N(z_0)\), \(0\le\epsilon<1\). If the grown action has upper ratio \(\Gamma_g\), the triangle and reverse triangle inequalities give
+\[
+ \frac{(c_0-\epsilon\Gamma_g)_+}{1+\epsilon}
+ \le \rho(z_0+z_g)
+ \le\min\!\left\{\sqrt{N/k},\frac{C_0+\epsilon\Gamma_g}{1-\epsilon}\right\}.
+\]
+Thus even the universal \(\Gamma_g=\sqrt{N/k}\) allows a dense upper reading when the dense grown share is \(O(\sqrt{k/N})\) and \(\epsilon\) stays bounded away from one. A two-sided reading follows if \(\epsilon\Gamma_g\) also stays strictly below \(c_0\). This is one way for a theory-only engine to protect a genuinely subleading grown path without assuming row balance.
+
+**Proved — proposed `SELECTED_RMS_BOUND` contract at `TRAINING`.**
+
+1. Read the live score-change path per parameter and per route, \(N,k\), the gradient reading, the optimizer’s executed transform and wrappers, and the horizon and position-count convention. Use `built_parts` and `derive_propagation` for the built share. Preserve the distinction between `SIGMA` and `GROWN`, and between the CLT and built input contributions, until the selected score read. The shared/local channels are not synonymous with non-built/built. [Provenance, line 1570](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/provenance.py:1570>) · [Propagation, line 1781](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/provenance.py:1781>) · [Linear delta, line 99](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/linear.py:99>)
+2. On the built part use the routed P216 upper bound. On the non-built part use the smallest valid upper bound from the declared law, a proved subspace or covariance certificate, the small-drift estimate, and the universal subset bound. The conditional formulas above are for theoretical computation or quadrature over the declared law. A release derivation cannot read a measured history to choose its constants. `ROUTED_EFFECTIVE_POSITIONS` may feed a dense transform bound or a proved history model. It cannot populate \(E_T/E_F\). [Dense gain, `rules.py:426`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/rules.py:426>) · [Grown action, `linear.py:56`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/linear.py:56>)
+3. For a scaling ray of base \(s_0\to\infty\) and certified factor \(U\le\sqrt{N/k}\), the positive allowance is \(a=\max(0,\limsup\log U/\log s_0)\). It lies in \([0,(\mathrm{members}-\mathrm{top})/2]\) on that ray. Use the supremum through the requested horizon for a uniform training rule. Retain the finite factor, probability or moment interpretation, and any crossover. A logarithm has zero exponent and can still invalidate a literal constant-factor claim. Add selected *absolute* envelopes, or take their exponent maximum, then feed `DWEIGHT` at line 321. Its consumers include both the held weights’ term and the weights-times-values product. Reselection has a separate operand. [Route score read, line 321](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:321>) · [Weights, product and flip, line 331](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:331>)
+4. No new `Stated` is needed for the universal upper bound. If the user declares conditional isotropy, a covariance comparison, or a marked source law that the graph cannot prove, record it per use and horizon. A suitable named premise is **“conditional second moment of the non-built route-input change”**, specifying the conditioning variables and covariance bounds used in (8). Keep `BALANCED_EXPOSURE` for the computations that use it. Remove any inference from balanced exposure or absence of a transpose path alone to a dense selected action. `PROPAGATION_SPLIT` already states the independence hypothesis of its finite-width dense CLT term and the limitation of its trained interpretation. [Dense claim, `trained_rules.py:136`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/trained_rules.py:136>)
+5. Report `BOUNDED`, maximality unchecked, when only an upper envelope closes. Missing conditional information causes fallback to the subset bound. Refuse a coefficient when even an absolute input bound is unavailable, a required normalized divisor lacks a lower certificate, or another live constraint remains unresolved. A positive lower bound, an attained update, or a maximal coefficient requires its own evidence. If normalized held top-one makes the weight change identically zero, there is no score allowance to charge there. [Current refusal, `route.py:205`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:205>) · [Bound qualifier, `assumptions.py:448`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:448>) · [Coefficient premises, `parameterization.py:120`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/parameterization.py:120>)
+
+### Golden and release consequences at `9ca8e43e5`
+
+**Proved — saved `derive_for` outputs and affected obligations.** These are the saved default, multiplier-free, no-`TrainingScale` learning-rate rows. \(G\) denotes the golden granularity axis. The saved tables predate the proposed training certificate.
+
+| `moe` default | Saved `embed`, `ln` rates | Consequence for P261 |
+|---|---|---|
+| SGD | \(n,\ n\) | Both live score-input uses need the training allowance. They currently pass the structure check. |
+| Adam | \(\max(G^{-1/2},n^{-1/2})\) for both | Both live uses need it. The saved rows already carry a qualifier. |
+| Muon | \(n^{1/2},\ 1\) | `embed` is named in the flat refusal. A certified upper envelope can discharge its route obligation as `BOUNDED`. `ln` also needs a sound live-path reading. |
+| HyperP | \(1,\ 1\) | Its saved flat refusal names only `W_router`. `embed` and `ln` are live upstream reads. A theorem for a plain polar router does not certify a retracted router. |
+
+[SGD rows, line 92](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/moe.txt:92>) · [Adam rows, line 292](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/moe.txt:292>) · [Muon issue and rows, line 484](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/moe.txt:484>) · [HyperP issue and rows, line 684](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/moe.txt:684>)
+
+**Proved — release inventory.** Parsing the saved refusal strings and matching their names to the saved optimizer assignments gives the following.
+
+| Release table | Affected population |
+|---|---|
+| V4.1 mixed optimizer | After the P211 cut, the two routes list 11 and 27 entries. Excluding the two router parameter names from the union leaves **25 distinct names, 14 `muon_rms` and 11 `balanced`**. The encoder router also occurs as an upstream use at the other route. Its own-use cap cannot discharge that occurrence. |
+| V4.1 AdamW | Apply the live change-path check to sign uses, including `embed.weight` and the applicable `*.moe.norm.weight`. The list of 25 flat names from the mixed table is not the inventory for this table. |
+| K3 | The four route lists have \(7+25+43+61=136\) entries. Removing the four router names from the union leaves **57 distinct names, all `muon_rms`**. The later route lists also contain earlier routers as upstream parameters. |
+
+**Proved.** The shape wrapper and `Balanced` transform have different executed amplitudes. The former rescales by its descriptor’s shape factor. `Balanced` filters, thresholds, and alternates row and column normalization. Neither assignment proves a selected/dense ratio for a downstream router. [V4.1 assignments](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:5>) · [V4.1 mixed issues and AdamW table](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P156-engine-9ca8e43e5.txt:176>) · [K3 issues](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P157-kimi_k3-engine.txt:251>) · [Shape wrapper, line 179](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:179>) · [`Balanced.execute`, line 419](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/update_norms.py:419>)
+
+**Proved — limit of a coefficient prediction.** These are counts of obligations, not counts of changed rates. A stronger route constraint moves a printed rate only if it changes the coupled solve. A slack route row, another binding use, and a changed fixed point can give different coefficient outcomes. The saved outputs do not contain that counterfactual solve. In particular, neither “all 25/57 move” nor “golden `embed` and `ln` retain their rates throughout training” follows from the givens. `derive_for` takes the graph, assignments, and assumptions and solves with those actual constraints. A prescribed half-power deduction for each name would bypass that computation. [`derive_for`, `solve.py:2927`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/solve.py:2927>) · [Default training reading, `assumptions.py:2026`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:2026>) · [Grid settings, `derivation_grid.py:87`](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/derivation_grid.py:87>)
+
+**Numerical — existing evidence and execution status.** The refereed golden `embed` probe found selected/dense \(0.7\)–\(1.3\) along experts and \(0.9\)–\(1.2\) on the joint ray, from init. Its router-path control reached \(7.87\) for SGD and \(6.97\) for Adam. There is no trained held-out replay in those data. I ran no training, tests, derivations, builds, or Lean, and edited no files. Accordingly there is no executed training-test result or patched coefficient diff to report. [P216 referee report](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P216.md>)
+
+**Proved — what the requested regression would measure.** On `moe_block`, after each designated training horizon, snapshot the router, upstream parameter and optimizer state. For the accountable upstream step, replay on held-out tokens with the router frozen at that snapshot, retain the old selection and expert values, recompute the selected weights with the same normalizer, and read \(\sum_{i\in T}(w'_i-w_i)v_i\). Record dense and selected *preactivation* action separately from this weights’ term. Isolate the non-built arm with an independent branch or an intervention that removes the router-backward contribution **before the optimizer transform**. Subtracting two Adam or polar steps generally does not isolate a component of either step. The acceptance bound must use the emitted per-use reading with its declared probability or RMS interpretation. For the specialization control, use a change with selected energy as in (9), \(k\ge2\), and unequal selected marks and expert values so normalization can register a weight change. A fixed selected set with equal expert values would hide the effect. [`moe_block`, line 960](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/route.py:960>) · [`EngineOptimizer.step`, line 226](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_optim.py:226>) · [`held_reading`, line 941](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/validate.py:941>)
+
+## 4. Lean proof obligations
+
+**Proved — formalization map.** The following decomposition keeps the new hypotheses visible at the point where the engine would consume them.
+
+1. **Conditional fibre.** Use `Programs.Umat_apply` for \(Q_DGQ_X\), `Programs.fibreG` for one predictable query, and `Programs.resampleGen_joint` for induction with the unrevealed matrix retained. `netsor_general_resample_law_identity_holds` gives the existing program marginal. `Blocks.block_resample_law` gives exactness for the block encoding under `BlockMeas`. To extend this to a concrete optimizer/route, exhibit its measurable query encoding or prove the rectangular oracle lemma directly. The existing marginal theorem alone does not assert a conditional law for arbitrary optimizer state. [Unrevealed matrix](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Programs/General/Umat.lean:38>) · [Joint theorem](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Programs/General/LawG.lean:422>) · [Program identity](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Programs.lean:107>) · [Block identity](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Blocks/Block.lean:32>)
+2. **Selected second moment.** On a fixed fibre push forward by \(A\mapsto J_SAq\). Use the finite Gaussian linear-map law, or `Blocks.cond_rows` in innovation coordinates. Expand `Finset.sum` of coordinate squares. The cross term integrates to zero, and idempotence and symmetry of \(Q_D\) give \(\sum_j(Q_D)_{ij}^2=(Q_D)_{ii}\). This proves (2)–(3) using finite sums alone. For (4), expand to fourth moments using `Limits.integral_pow_four_gaussianReal`, independence, Chebyshev, and the two-event measure union bound. Apply `Comp3.gaussian_rect_opNorm` on adapted bases for the uniform adaptive-vector bound. [Conditional Gaussian rows](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Blocks/CondGauss.lean:168>) · [Rectangular norm event](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Composition3/RectOpNorm.lean:167>)
+3. **Row-profile lemma.** State a finite-sum lemma with hypotheses \(l\|v\|^2\le\mathbb E\langle v,q\rangle^2\le u\|v\|^2\) under the relevant conditional law. Instantiate it on each row \(A_i\), sum with `Finset.sum_le_sum` on \(T\) and on `univ`, and divide only with a positive denominator. Equality under isotropy proves (8). For the pathwise version use `sq_sum_eq_gram` on \(J_T A\) and \(A\). The pair of quadratic-form inequalities can serve directly as the Lean hypothesis without formalizing an eigensolver. For optimizer bounds reuse `sgdBuf_eq`, `abs_adamDir_le` or its finite Cauchy–Schwarz refinement, `nsIter_gram`, `orthogonalise_opBound`, and `orthogonalise_rank_one`. [Gram identity](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean:37>) · [SGD buffer](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/Sgd.lean:30>) · [Adam bound](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/UpdateActions/AdamClaims.lean:24>) · [Rank-one transform](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StepConstants/Gain.lean:150>)
+4. **Engine bridge.** Take routed P216 `selected_rms_le` as a hypothesis. `Ops.routeSel_card` gives `min k N`, hence \(k\) under \(k\le N\). `sparse_rms_identity_holds` supplies the equality witness on selected support and `sparse_rms_scaling_holds` supplies the half-exponent conversion. Reuse `propagation_split_identity_holds` for the dense init component under its independence hypothesis. Append the selected conditional-moment lemma at the route read. `routed_effective_positions_identity_holds` can discharge the hit-count statement; it cannot discharge that new moment hypothesis. [Selection cardinality](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/OpsReal/Route.lean:41>) · [Sparse identities](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:593>) · [Propagation split](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/TrainedRules.lean:26>) · [Effective positions](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/Routing.lean:636>)
+
+**Proved — disposition.** P261 can remove the blanket upstream refusal as a **stability-only** rule wherever the dense action and downstream factors have certified bounds. It can preserve a dense training reading wherever (3), (8), a subspace certificate, or a small-drift bound closes. The one-step Gaussian witness and the balanced equal-row-norm witness rule out preserving that reading across all release MoE uses from exposure, horizon, and optimizer structure alone.

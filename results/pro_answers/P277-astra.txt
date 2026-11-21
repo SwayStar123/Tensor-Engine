@@ -1,0 +1,303 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** The sharp threshold for the declared continuous UNIFORM law is **\(n_0=5\)**. At every width \(n\ge5\), every fresh additive write satisfies
+\[
+\mathbb E\!\left[\|h+sZ\|^{-2}\mid\mathcal F\right]\le \|h\|^{-2}.
+\]
+The scale and the input to the projection may depend arbitrarily on the history \(\mathcal F\). Thus **\(c_l=0\)**, with no depth budget. For an iid uniform embedding of entry variance \(\sigma_0^2>0\), the sharp depth-uniform bound is its starting inverse moment. In particular,
+\[
+\boxed{\quad \mathbb E R_L^{-2}\le \mathbb E R_0^{-2}
+       \le \frac{n}{(n-2)\sigma_0^2}\quad}
+\]
+for every finite \(L\). Width four fails already for one input column and a deterministic diagonal shift.
+
+**Proved.** The sharp threshold uses a computer-assisted inequality in **one scalar variable at dimension five**. I give the integer verifier below. It uses outward rounding and a proved integral tail bound. I checked that finite inequality and the scalar acceptance formulas. I did not run `GraphModel`, tests, builds, Lean, engine derivations, or training, and edited no files. The three-seed execution requested in target 5 therefore has **no measured result** in this answer.
+
+## 1. The write law and the reduction that makes the threshold sharp
+
+**Proved.** Fix the history before the last matrix draw. Let \(u\in\mathbb R^m\setminus\{0\}\), \(a=u/\|u\|_2\), and let the \(U_{ij}\) be independent \(U[-\sqrt3,\sqrt3]\). Absorb the entry standard deviation, branch multiplier and \(\|u\|_2\) into \(s\). Then
+\[
+Z_i=\sum_{j=1}^m a_j U_{ij},\qquad
+\mathbb EZ_i=0,\qquad \mathbb EZ_i^2=1,\qquad
+\kappa_a=\mathbb EZ_i^4-3=-\frac65\sum_j a_j^4 .
+\]
+Conditionally the rows are iid and symmetric. The class is the union over **all** finite \(m\) and all real \(a\) on the unit sphere. The bound must be uniform over that union. A zero branch is the identity. These are precisely the continuous entry law and kurtosis declared by the initializer. [init_law.py:25](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/init_law.py:25>) · [init_law.py:59](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/init_law.py:59>) · [base.py:1496](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/base.py:1496>)
+
+**Proved.** It suffices to prove the inequality for **one column**, \(a=e_1\). Indeed,
+\[
+h+sZ=h+\sum_j s a_j U_{\cdot j}.
+\]
+Reveal the independent columns successively and apply the single-cube inequality to the current vector. This also proves the result for predictable column scales and predictable orthogonal rotations of the individual cubes. No normal approximation to a dense input, or control of \(\|a\|_\infty\), is needed.
+
+**Proved.** For a single cube, at fixed \(\|h\|\) the largest inverse moment is attained when all \(|h_i|\) are equal. Here are details of this step, which matters because the axis gives the wrong width-four control. Let \(b>0\) be the cube half-width and
+\[
+F_t(y)=\frac1{2b}\int_{-b}^b e^{-t(y+v)^2}\,dv .
+\]
+Tonelli and independence give \(\mathbb E\|h+V\|^{-2}=\int_0^\infty\prod_i F_t(h_i)\,dt\). For \(t>0\), \(z\mapsto\log F_t(\sqrt z)\) is concave on \(z\ge0\). To see this, remove the factor \(e^{-tz}\) and write the remaining even exponential series as \(\sum_{k\ge0} A_k z^k/k!\). With \(I_k=\int_0^b v^{2k}e^{-tv^2}\,dv\),
+\[
+\frac{A_{k+1}}{A_k}=2t^2\frac{I_{k+1}}{(2k+1)I_k},\qquad
+\frac{I_{k+1}}{(2k+1)I_k}
+ =\frac1{2t}\left(1-\frac{b^{2k+1}e^{-tb^2}}{(2k+1)I_k}\right).
+\]
+The denominator \((2k+1)I_k/b^{2k+1}\) decreases with \(k\). It is the average of the decreasing function \(e^{-tb^2v^2}\) under density \((2k+1)v^{2k}\) on \([0,1]\), whose draws increase stochastically with \(k\). Hence \(A_{k+1}/A_k\) decreases. The logarithmic derivative of the series is the average of these ratios under weights proportional to \(A_kz^k/k!\). Its derivative for \(z>0\) is their covariance with \(k\), divided by \(z\), and is nonpositive. Continuity handles zero. Jensen now gives the diagonal bound at **each** \(t\).
+
+**Proved.** Put \(V_i\sim U[-1,1]\) iid and \(x=|h_i|/b\) on the diagonal. The ratio to the incoming inverse moment is
+\[
+Q_n(x)=n x^2\,\mathbb E\frac1{\sum_{i=1}^n(x+V_i)^2}.
+\]
+For fixed \(x>0\), \(Q_{n+1}(x)\le Q_n(x)\). The mean of \(n+1\) squared coordinates is the average of its \(n+1\) leave-one-out means. Apply convexity of the reciprocal and take expectations. It therefore suffices to establish **\(Q_5(x)<1\) for all \(x>0\)**.
+
+## 2. The dimension-five inequality
+
+**Proved, analytic part.** For \(x\ge2\), put \(b=1/x\le1/2\), so the shift can be taken to be \(\mathbf1\) and the noise \(bV\). Let \(q=b\|V\|/\sqrt5\) and let \(v\) be the directional cosine. Expand \((1+2qv+q^2)^{-1}\) by the Chebyshev polynomials of the second kind. Their absolute values on \([-1,1]\) are at most \(k+1\), and the odd terms average to zero. Direct uniform moments give
+\[
+Q_5(x)-1=-\frac{b^2}{15}+\frac{89b^4}{5625}+E_6,\qquad
+|E_6|\le \frac{437b^6}{7875}
+ \left(\frac7{1-b^2}+\frac{2b^2}{(1-b^2)^2}\right).
+\]
+Here \(437/7875=\mathbb E(\sum_i V_i^2/5)^3\), from the scalar moments \(1/3,1/5,1/7\). Divide by \(b^2\) and substitute \(b=1/2\) in the positive terms to get a strictly negative upper bound.
+
+**Proved, finite rational part.** For \(0\le x\le2\), let
+\[
+A(w)=\int_0^w e^{-z^2}\,dz,\qquad
+f_x(r)=\frac{A(r(x+1))-A(r(x-1))}{2r},\qquad f_x(0)=1.
+\]
+Then \(Q_5(x)=5x^2\int_0^\infty f_x(\sqrt t)^5\,dt\). The kernel decreases in \(x\ge0\), by differentiation of the interval endpoints. Its fifth power is convex in \(t\), being a Laplace transform. On the \(j\)-th interval of length \(1/128\), use \(x=j/128\) in the kernel and \(x=(j+1)/128\) in the prefactor. Trapezoids in **\(t\)** give upper bounds. Since \(f_x(r)\le\sqrt\pi/(2r)\le1/r\), the tail from \(t=32^2\) is at most \(2/(3\cdot32^3)\).
+
+**Proved.** The largest resulting rational upper bound is
+\[
+\frac{105242314998595}{105553116266496}<\frac{499}{500},
+\]
+on cell \(j=255\). The following is a reproducible certificate. Integer bounds for \(e^{-(j/H)^2}\) advance by \(1-d/H^2\le e^{-d/H^2}\le(1+d/H^2)^{-1}\), where \(d=2j+1\). Left and right rectangles enclose \(A\). Beyond 5 the omitted integral is at most \(e^{-25}/10<2^{-25}/10\). These inequalities explain every rounding direction in the verifier.
+
+```python
+from fractions import Fraction as Fr
+
+H, S, V, G = 4096, 2**40, 2**32, 256
+
+def ceildiv(a, b):
+    return -(-a // b)
+
+lo = hi = S
+lower, upper = [0], [0]
+for j in range(5 * H):
+    d = 2*j + 1
+    lo = lo * (H*H - d) // (H*H)
+    lower.append(lower[-1] + lo)
+    upper.append(upper[-1] + hi)
+    hi = ceildiv(hi * H*H, H*H + d)
+
+def primitive(k):
+    # Enclose H*S*A(k/(128*G)).
+    if k < 0:
+        a, b = primitive(-k)
+        return -b, -a
+    z, den = k*H, 128*G
+    if z >= 5*H*den:
+        return lower[-1], upper[-1] + ceildiv(H*S, 10*2**25)
+    return lower[z // den], upper[ceildiv(z, den)]
+
+grid = [0] + [q*(16+i)//16 for q in
+              (16, 32, 64, 128, 256, 512, 1024, 2048, 4096)
+              for i in range(16)] + [8192]
+
+def kernel(j, k):
+    # Upper bound in units of 1/V, at x=j/128, r=k/G.
+    if k == 0:
+        return V
+    a = primitive(k*(j+128))[1] - primitive(k*(j-128))[0]
+    return min(V, ceildiv(V*(a*G)**5, (2*k*H*S)**5))
+
+def cell(j):
+    f = [kernel(j, k) for k in grid]
+    total = sum((b*b-a*a)*(v+w) for a, b, v, w
+                in zip(grid, grid[1:], f, f[1:]))
+    return 5*Fr((j+1)**2, 128**2) * (
+        Fr(total, 2*V*G*G) + Fr(2, 3*32**3)
+    )
+
+assert max((cell(j), j) for j in range(256)) == (
+    Fr(105242314998595, 105553116266496), 255
+)
+```
+
+**Proved.** Combining the compact interval, the analytic tail in \(x\), diagonal maximality, dimension monotonicity and column conditioning proves the stated theorem. The supremum of \(\delta=\|h\|^2\mathbb E\|h+sZ\|^{-2}-1\) is exactly zero for every \(n\ge5\). It is attained at \(s=0\). Every \(s>0\) gives strict inequality.
+
+## 3. The excess, its cumulant correction, and sharpness
+
+**Proved.** Write \(r=\|h\|>0\). For the full projected-uniform class, every \(n\ge5\) and \(s>0\) have the explicit two-sided enclosure
+\[
+-\frac{ns^2}{r^2+ns^2}
+\ \le\ \delta\ \le\
+\min\!\left(0,\frac{\pi n\,r^2}{6(n-2)s^2}-1\right).
+\]
+The lower bound is Jensen. For the second upper bound, the scalar density of \(\sum a_jU_j\) is at most \(M=1/\sqrt6\), by scaling the hyperplane-section bound \(\sqrt2\) for a unit-side cube. Thus each shifted coordinate Laplace factor is at most \(\min(1,M\sqrt\pi/(s\sqrt t))\). Integrating its \(n\)-th power gives the result. This density upper bound on the inverse moment applies already for \(n>2\). [Ball, *Cube slicing in \(\mathbb R^n\)*](https://doi.org/10.1090/S0002-9939-1986-0840631-0)
+
+**Proved.** There is also a uniform fourth-cumulant expansion with an explicit remainder, without any bound on input fan-in. This distinguishes the role of kurtosis from the global sign proof. Set \(F_t(y)=e^{-t\|y\|^2}\), \(w_j=sa_j\), and let \(\delta_G\) be the analogous Gaussian excess. In any fixed order replace Gaussian entries by uniform entries. Write \(B_{ij}\) for the shift plus all contributions other than entry \(ij\) at its replacement, with earlier entries uniform and later entries Gaussian. For every \(T>0,\ n>2,\ s>0\),
+\[
+\begin{split}
+\delta-\delta_G
+ &=r^2\left[-\frac{6/5}{24}
+   \sum_{ij}w_j^4\int_0^T\mathbb E\,\partial_i^4F_t(B_{ij})\,dt
+   +\mathcal R_T\right],\\
+|\mathcal R_T|
+ &\le \frac{11}{14}\,n s^6\|a\|_6^6T^4
+    +\frac{2}{n-2}
+       \left(\frac{\sqrt{\pi/6}}s\right)^n T^{1-n/2}.
+\end{split}
+\]
+Indeed, Taylor-expand each replacement through degree five. The first three moments match, the odd moments vanish, and \(\mathbb EU^6=27/7,\ \mathbb EG^6=15\). The Gaussian characteristic-function representation gives \(\|\partial_i^6F_t\|_\infty\le120t^3\). Taylor's remainder integrated to \(T\) gives the first term. For the remaining tail, both original product integrands lie between zero and the same density bound from the preceding paragraph, so their difference in absolute value has that same bound. This gives a two-sided error even in the width-three and width-four cases.
+
+**Proved.** The local coefficients make the threshold failure transparent. Put \(p=\sum_i(h_i/r)^4\), \(\lambda=s/r\). For fixed \(a\), whenever \(\rho=\sqrt{3n}\|a\|_1\lambda<1\), the same Chebyshev expansion gives
+\[
+\delta=(4-n)\lambda^2+
+ \big[(n-4)(n-6)+\kappa_a(n-12+16p)\big]\lambda^4+E,\qquad
+|E|\le \rho^6\frac{7-5\rho^2}{(1-\rho^2)^2}.
+\]
+The quartic coefficient is the expectation of
+\(\|Z\|^4-12(e\cdot Z)^2\|Z\|^2+16(e\cdot Z)^4\), \(e=h/r\). At \(n=4\), \(a=e_1\), the diagonal coefficient is **\(24/5\)**, while the axis coefficient is **\(-48/5\)**. The Gaussian width-four margin is exponentially small at small \(s\), so it cannot absorb the positive diagonal correction. At \(n=5\) the quadratic margin wins locally. The dimension-five integral inequality proves that it also wins through the intermediate scales where a local expansion cannot decide the sign. At \(n=3\) the quadratic coefficient itself is positive. At \(n=1,2\) a cube containing the singularity in its interior has infinite inverse moment. These give the lower-width counterexamples.
+
+**Numerical.** For \(n=4,\ r=1,\ a=e_1\), quadrature of the factored uniform integral gives the following. The referee columns are the archived sample means.
+
+| \(s\) | Diagonal, integral | Diagonal, referee | Axis, integral | Axis, referee |
+|---:|---:|---:|---:|---:|
+| 0.1 | 1.000509 | 1.00051 | 0.999069 | 0.99889 |
+| 0.2 | 1.009931 | 1.00988 | 0.986612 | 0.98664 |
+| 0.3 | 1.101755 | 1.10213 | 0.944827 | 0.94477 |
+| 0.5 | 0.948136 | 0.94765 | 0.776777 | 0.77635 |
+
+**Numerical.** On that one-column diagonal family a peak occurs near \(s=0.35499\), with ratio \(1.18147\). The Rademacher binomial sum at \(s=0.3\) gives \(1.147273\), versus the sampled \(1.14655\). The Gaussian integral at \(n=3,r=1,s=0.3\) gives \(1.136184\), versus the sampled \(1.1349\). The Gaussian \(n=4,r=2,s=1\) value is \(0.21616618\), and the exact inverse-\(\chi^2_6\) mean is \(0.25\), versus \(0.2501\) sampled. [P234 referee report](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/verify/P234.md>)
+
+**Proved.** For Rademacher entries the width-four diagonal sum is \(2^{-4}\sum_{k=0}^4\binom4k[1+4s^2+2s(k-2)]^{-1}\). Its value at \(s=1/2\) is infinite. More generally, at every width take \(h=\mathbf1/\sqrt n,\ s=1/\sqrt n\). Thus symmetry, independence, variance one and bounded entries alone admit **no finite multiplicative guard**.
+
+## 4. Starting law, depth, QK normalization, and normalized streams
+
+**Proved.** For a uniform embedding with independent entries \(\sigma_0U_i\), the exact starting constant is
+\[
+B_n=\frac{n}{\sigma_0^2}\int_0^\infty
+ \left(\frac{\sqrt\pi\,\operatorname{erf}(\sqrt{3t})}
+                  {2\sqrt{3t}}\right)^n dt.
+\]
+It is finite exactly for \(n>2\), by the positive constant density around the origin. For a useful closed upper bound, represent \(U\) as \(\sqrt3\) times one coordinate of a uniform point on \(S^2\). Then \(G^2=U^2 C/3\) has the standard Gaussian-square law for an independent \(C\sim\chi^2_3\). Use independent copies across coordinates and apply conditional Jensen to the reciprocal of their sum. This gives \(B_n\le n/((n-2)\sigma_0^2)\).
+
+**Proved.** At each fresh write, condition on the history including the branch input. The pointwise theorem gives the conditional inequality. Iterated expectation gives \(\mathbb E R_L^{-2}\le B_n\). Equality is possible for every depth by taking zero writes, so \(B_n\) is the best possible depth-uniform constant for this start. A fresh independent uniform position table can be added by the same theorem. Repeated token IDs and shared token projections require no independence between tokens. For any two positions at \(n\ge5\),
+\[
+\Pr(R_i^2\ge\sigma_0^2/8,\ R_j^2\ge\sigma_0^2/8)\ge\tfrac12
+\]
+by Markov and a union bound. No release or golden depth-to-width ratio enters the additive check.
+
+**Proved.** For a fresh QK row of dimension \(d\ge1\), set \(Y=d^{-1}\sum_i Z_i^2\). Conditional on its input,
+\[
+\mathbb EY=1,\qquad \mathbb EY^2=1+(2+\kappa_a)/d\le3.
+\]
+Paley–Zygmund therefore retains the \(1/12\) in P234. There is a stronger direct score reading. For projected entry variance \(v>0\), \(\epsilon>0\),
+\[
+\frac{v}{v[1+(2+\kappa_a)/d]+\epsilon}
+\ \le\ \mathbb E\frac{vY}{vY+\epsilon}
+\ \le\ \frac{v}{v+\epsilon}.
+\]
+The lower inequality is Cauchy–Schwarz applied to the two factors \(\sqrt{Y/(Y+\epsilon/v)}\) and \(\sqrt{Y(Y+\epsilon/v)}\). The upper one is Jensen. The engine can use \(3\) for the bracket without reading \(a\). Coordinate signs and permutations give a scalar uncentred Gram after scalar-gain RMSNorm. Combine this bound on the simultaneous stream event with the conditional contraction identity. This gives the integrated two-sided score bound, including when the QK gain itself varies along the ray. Its square multiplies the Gram **after** the \(\epsilon/v\) check. [P234 score argument](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P234-astra.txt:72>)
+
+**Proved.** For a normalized stream the spherical angular equality in P234 generally fails. For example take \(a=e_1\) in input space and the first coordinate axis as the stream direction. Independence gives
+\[
+\mathbb E(1-D^2)^{-1}
+ =1+\mathbb E\Big(\sum_{i=2}^n U_i^2\Big)^{-1}
+ <1+\frac1{n-3}\qquad(n\ge4),
+\]
+where strictness follows from strict conditional Jensen in the sphere coupling above. A **dimension-uniform replacement is \(128\)**, valid for every projected-uniform law, every direction, and already \(n\ge4\).
+
+**Proved.** To verify the replacement, let \(P\) project onto the orthogonal complement of the fixed stream direction \(e\), and put \(d=n-1\). Choose \(k\) with \(|e_k|\ge1/\sqrt n\). Conditional on \(Z_k\), projecting the other \(d\) axes has \(d\)-dimensional Jacobian \(|e_k|\), by the Gram determinant. Hence
+\[
+\Pr(\|PZ\|\le u)\le A u^d,\qquad
+ A=\sqrt n\, M^d |B_2^d|,\qquad M=1/\sqrt6 .
+\]
+Layer cake gives \(\mathbb E\|PZ\|^{-5/2}\le[d/(d-5/2)]A^{5/(2d)}\). Also \(\mathbb E\|Z\|^{10}\le945n^5\). Indeed, every even scalar uniform moment through ten is bounded by its Gaussian counterpart, and the even terms in the multinomial expansion of a symmetric independent sum have nonnegative coefficients. Apply Hölder with exponents \(5,5/4\) to \(\|Z\|^2/\|PZ\|^2\). Using \(|B_2^d|^{2/d}\le2\pi e/d\), the resulting bound is
+\[
+945^{1/5}\frac nd
+ \left(\frac d{d-5/2}\right)^{4/5}n^{1/d}\frac{2\pi e}{6}<128
+ \quad(d\ge3).
+\]
+Each dimension-dependent factor is largest at \(d=3\).
+
+**Proved.** For the executed interpolation \(y=(1-t)h+t b\), suppose \(t\) is constant across features at init, and \(b\) is a fresh projected-uniform direction times a scalar radial factor. Minimizing over signed branch length gives \(\|y\|^2\ge(1-t)^2\|h\|^2(1-D^2)\). A zero branch satisfies the needed bound directly. For the actual renormalizer,
+\[
+(R^+)^{-2}=1+\frac{n\epsilon_r}{\|y\|^2},\qquad
+\mathbb E(R^+)^{-2}\le1+q\,\mathbb ER^{-2},\quad
+q=\sup_{\rm ray}\frac{128\epsilon_r}{(1-t)^2}.
+\]
+If \(q<1\), the depth-uniform bound is \(\max(\mathbb ER_0^{-2},1/(1-q))\). An initial unit-gain RMSNorm has starting inverse moment \(1+\epsilon_{\rm emb}B_n\). This proves a separate normalized-stream gate even at width four if the path requires no width-four additive supermartingale step. An unrestricted \(t=1\) cannot pass this rule, since a zero branch then gives a zero stream. [residual.py:396](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/residual.py:396>) · [torch_ops.py:312](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_ops.py:312>)
+
+## 5. Engine rule and predicted reach
+
+**Proved, under the declared continuous parameter law.** At `contract.py:154`, add the UNIFORM route to P234's integrated Gram certificate. The inputs and decisions should be as follows.
+
+| Certificate input | Decision |
+|---|---|
+| Executed parameter plan, dependency cut, actual fused scales | Require a fresh iid uniform final matrix, the predictable scalar branch factor, and the routed row-isotropy and trace witnesses. Recognize zero writes. A kept pretrained tensor, a matrix reused along the conditioning path, or a feature-dependent branch scale needs its own witness. |
+| Stream width and scaling ray | For each additive write that the proof uses, require the **stream** width to stay at least five. The base check suffices on a nondecreasing ray. The contracted head dimension need only be positive. A score reached before any residual write can use the embedding witness directly. |
+| Initial stream and norm operations | Read the embedding's actual positive entry variance, independent position table where present, scalar init gains, norm axes and epsilons. For normalized writes also check the effective \(t=\text{factor}\times\text{step}\) and \(q<1\). |
+| Post-solve scales | Check the pre-norm \(\epsilon/\sigma_0^2\) and the QK \(\epsilon/v\) on the certified event along the ray. Retain the routed upper enclosure and conditional independence requirements. |
+| Successful output | `Decided("contraction forward moments", DERIVED, "integrated conditional Gram bounds from fresh uniform projections and the width-five radial inverse-moment theorem")`. For normalized paths cite the angular recurrence and its checked \(q\). Report the integrated enclosure and its witnesses. |
+| Failed output | Keep the occurrence stated, with the failing fact. For example, `additive stream width 4; the fresh-uniform radial inequality requires width at least 5`, or `normalized residual step has no ray-uniform inverse-moment bound`. |
+
+**Proved.** This replaces the positive lower bounds “uniform in x” at `assumptions.py:753–761` by bounds on the **integrated** energy \(f^2\mathbb E\operatorname{tr}(AB)\). At `coefficient_certificates.py:1047–1068`, the enclosure must consume that integrated witness. For an exact finite-RMS request, `contract.py:285` can report \(|f|\sqrt{\mathbb E\operatorname{tr}(AB)}\) when that expectation is available, or report that only bounds are known. An exponent discharge does not establish the product-of-marginal-RMS constant. The relevant draw distinction is visible in the frontend's uniform redraw and `GraphModel`'s depth-tied key selection. [contract.py:149](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/contract.py:149>) · [assumptions.py:753](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/assumptions.py:753>) · [coefficient_certificates.py:1047](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/coefficient_certificates.py:1047>) · [contract.py:285](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/primitives/contract.py:285>) · [frontend.py:935](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/frontend.py:935>) · [torch_model.py:420](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_model.py:420>)
+
+**Proved.** The change to `init_law.stated` is a qualification of its UNIFORM coverage text. It should say that matched fresh-projection radial and integrated contraction certificates hold directly at finite width under the declared uniform law. Keep the existing universality premises wherever those limit results are used. `OPERATOR_NORM_SUBGAUSSIAN` controls a large operator norm and supplies no inverse-moment or small-ball certificate. **Every proposed change is a discharge. No scaling coefficient moves.** [init_law.py:75](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/init_law.py:75>) · [universality.py:235](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/claims/universality.py:235>)
+
+**Heuristic, graph-coverage prediction rather than an executed derivation.** With `init_law="uniform"` and the routed P234 structural matches, I predict **75 additive sections** drop the premise: `attn_plain`, `attn_scaled`, `attn_norm_unit`, `transformer`, `transformer_heads_qk_glu`, `deep`, `deep_alpha_half`, `deep_biases_posembed`, and `deep_modern_tied_pos`. I also predict **10 normalized sections**, `deep_normalized_logit` and `deep_normalized_alpha_half`, for **85 of the 100**. The grid uses stream width 16 and two base blocks with two writes each. Its stock steps start at \(1/4\) and decrease on the growing depth ray. Even the conservative \(|1-t|\ge1/2\) gives \(q\le512\cdot10^{-12}\). HDiT and the pretrained cases retain their other structural blockers. The actual release default is Gaussian, so this extension adds no newly covered release section. The replacement routed negative control should put a **width-four additive write before the observed score**. Merely shrinking a graph whose sole score precedes its first write does not exercise the failed lemma. [derivation_grid.py:12](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/derivation_grid.py:12>) · [derivation_grid.py:45](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/derivation_grid.py:45>) · [models.py:132](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/model_zoo/models.py:132>) · [normalized logit golden](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/deep_normalized_logit.txt:9>) · [normalized half-depth golden](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tests/golden/derivation/deep_normalized_alpha_half.txt:9>) · [codegen.py:213](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/codegen.py:213>)
+
+## 6. Execution acceptance and the finite-precision distinction
+
+**Numerical, scalar formula only.** For \(\sigma_0=1\), the exact-start quadrature at the requested widths gives the positive-control ceilings below. A shipped-path check should record every residual output at depths \(1,\ldots,L\) through `GraphModel.forward(..., record=True)`, with `init_law="uniform"`, using independent parameter initializations within three predeclared seed batches. Repeated tokens of one parameter draw do not provide independent initializations. [torch_model.py:115](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_model.py:115>) · [torch_model.py:539](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/torch_model.py:539>)
+
+| Width | \(B_n\), ceiling at every additive depth |
+|---:|---:|
+| 5 | 1.27600147 |
+| 10 | 1.09948677 |
+| 20 | 1.04416373 |
+
+**Proved.** A finite sample mean need not lie below a population ceiling, even when the theorem holds with equality. One positive fixture with an explicit, precomputable tolerance uses fresh one-hot-input branches with deterministic scales independent of the initial embedding. Conditional on their sum, the shifted embedding Laplace kernel is at most its centered kernel coordinatewise. Integrating against \(t\,dt\), and applying the Gaussian-square coupling, gives
+\[
+\mathbb E R_l^{-4}\le
+\frac{n^2}{(n-2)(n-4)\sigma_0^4}.
+\]
+For \(M\) independent initializations in each of three batches, a simultaneous one-sided tolerance for \(3L\) width/depth cells at family error \(\alpha\) is
+\[
+\tau_n=\sqrt{\frac{3L\,n^2}
+ {3M\alpha(n-2)(n-4)\sigma_0^4}}.
+\]
+This follows from Chebyshev and a union bound, without independence across depths. Fix \(M,L,\alpha\) before execution. More involved adapted-branch fixtures still have the main first-inverse-moment theorem, but this particular second-moment calibration uses the stated independence of the fixture.
+
+**Proved.** The negative fixture should inject \(h=\mathbf1/2\), a one-column fresh uniform write, and \(s=0.3\). Its comparison is to the **incoming** ratio one. A width-four random-embedding depth run need not exceed its embedding ceiling. At the diagonal negative fixture the singularity lies inside the cube, so the raw inverse moment has **infinite variance**. A three-seed standard error for that raw observable is consequently a poor acceptance rule. One can still record the raw mean and use \(X=\min(\|h+sZ\|^{-2},512)\) for a bounded rejection statistic. For an explicit separation, the grid above with lower primitive bounds, right rectangles, power four, \(j=124\), and prefactor \(4\cdot25/27\) gives
+\[
+\mathbb E\|h+sZ\|^{-2}\ge
+\frac{490017900404225}{474989023199232}>1.0316 .
+\]
+Here \(x=5/(3\sqrt3)<124/128\), so this endpoint gives a lower kernel bound. Clipping costs at most \(\pi^2/[2(2s\sqrt3)^4\,512]<0.0083\) by the volume of a four-ball and layer cake. Thus \(\mathbb EX>1.023\). A bounded-variable tolerance can be fixed before the three batches and never loosened.
+
+**Proved, scope of “executed”.** The engine's declared continuous law and the literal distribution of a floating-point RNG give different answers to the unrestricted mathematical question. For **any finite-support** write law with a nonzero atom \(z\), choose deterministic \(h=-sz\). With positive probability the result is exactly zero, so the extended inverse moment is infinite, at every width. A one-column signed cancellation already suffices. The width-five certificate is therefore for the continuous law attached to the executed initializer, as stipulated in target 1. A request for a literal all-shifts, bit-level inverse-moment guarantee must refuse at every width. A sampled conformance run cannot remove that distinction. [init_law.py:59](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/tensor_engine/init_law.py:59>)
+
+## 7. Lean statements and proof dependencies
+
+**Proved, proposed formal statements.** Define `invSq x := (ENNReal.ofReal (∑ i, x i ^ 2))⁻¹`. In particular `invSq 0 = ⊤`. This convention matters for both the counterexamples and the filtration induction. With `U₁` the normalized restriction of real volume to \([-\sqrt3,\sqrt3]\), the following are the intended statements in Lean notation. They are proposed declarations, not compiled artifacts.
+
+```lean
+theorem gaussian_shift_inv_norm_sq_le
+    {n : ℕ} (hn : 4 ≤ n) (h : Fin n → ℝ) (hh : h ≠ 0) (s : ℝ) :
+    (∫⁻ z, invSq (fun i => h i + s * z i)
+       ∂(Measure.pi fun _ : Fin n => gaussianReal 0 1)) ≤ invSq h
+
+theorem uniform_shift_inv_norm_sq_le
+    {n m : ℕ} (hn : 5 ≤ n) (h : Fin n → ℝ) (hh : h ≠ 0)
+    (w : Fin m → ℝ) :
+    (∫⁻ W, invSq (fun i => h i + ∑ j, w j * W j i)
+       ∂(Measure.pi fun _ : Fin m =>
+           Measure.pi fun _ : Fin n => U₁)) ≤ invSq h
+```
+
+**Proved, formalization route.**
+
+1. **Laplace and Gaussian shift.** `AttnBall/Query/Bounds.lean:214` already contains the central Gaussian inverse-square argument, including the local `integral_exp_mul_Ioi` proof and the finite-product factorization. `AdamSde.lintegral_pow_mul_exp_neg_mul` at \(q=0\) also gives the scalar transform. Use `lintegral_lintegral_swap`, `Real.exp_sum`, and `integral_fintype_prod_eq_prod`. For the shift, retain the completed-square constant in `AdamSde.integral_exp_shift_le` instead of dropping it. The substitution \(u=t/(1+2s^2t)\) is exactly the refereed Gaussian proof. Handle \(s=0\) first and identify real and extended inverses off the null zero set. [Bounds.lean:214](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AttnBall/Query/Bounds.lean:214>) · [NegMoment.lean:19](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AdamSde/NegMoment.lean:19>) · [Mathlib improper integrals](https://leanprover-community.github.io/mathlib4_docs/Mathlib/Analysis/SpecialFunctions/ImproperIntegrals.html)
+2. **Single cube.** New lemmas are needed for the coefficient-ratio concavity, diagonal Jensen, leave-one-out reciprocal Jensen, and the dimension-five enclosure. For concavity, the covariance sign follows by expanding with two independent indices and using \((k-l)(A_{k+1}/A_k-A_{l+1}/A_l)\le0\). For the compact interval, separate the analytic rectangle, trapezoid and tail inequalities from the integer calculation. The arrays and the maximum above use only integers after clearing denominators and can be verified by kernel-checked arithmetic or reflection. The analytic far field uses the Chebyshev generating function and the three listed rational moments.
+3. **Columns and writes.** Use a finite product over columns, split off one `Fin` index at a time, apply Tonelli, and invoke the one-column theorem at the partial sum. The extended inequality also holds trivially at a zero partial sum. For adapted writes, state the history-measurability of \(h,s,a\) and the conditional law of the fresh matrix, or use a measurable transition kernel. Integrate the pointwise kernel inequality against the history law, then induct on \(L\). Finite starting expectation gives a.s. nonzero streams. The Gaussian row-moment declaration alone does not prove this singular-integral step.
+4. **Contraction.** Reuse `gaussian_row_moments` and `contract_init_forward_gaussian` for the Gaussian route. For UNIFORM, prove the sibling linear-row second-moment lemma by independence and variance one. Generalize the sign/permutation symmetry argument underlying `qknorm_row_isotropy` and reuse `rmsnormGain_equivariant`. For fourth moments, reuse the index-partition proof of `isserlis_four` with the extra term \(\kappa_a\mathbf1_{i=j=k=l}\). Its Gaussian statement cannot be instantiated directly with uniform noise. Feed the resulting scalar Grams into **the existing identity** in `contract_init_forward_conditional`, which already calls `prod_sum_sq`. Replace only the per-input lower-bound use of that theorem by the integrated event bound. [Gaussian.lean:43](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AttnCond/Gaussian.lean:43>) · [Gaussian.lean:91](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AttnCond/Gaussian.lean:91>) · [Norm.lean:103](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AttnCond/Norm.lean:103>) · [Norm.lean:150](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AttnCond/Norm.lean:150>) · [Wishart.lean:86](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/StepConstants/Wishart.lean:86>) · [Contract.lean:31](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AttnCond/Contract.lean:31>) · [Contract.lean:53](<D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/formal/TensorEngine/Proofs/AttnCond/Contract.lean:53>)

@@ -1,0 +1,174 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** On a fixed LP leaf, with fixed objective order, affine right-hand sides and affine pins, there is an exact endpoint certificate. At each stage, interpolate the two feasible endpoint points and check that one nonnegative row dual is tight at both ends, after substituting the pins **and all earlier stage values**. This proves lexicographic optimality for every real \(\beta\in[0,1]\). A basis ID is unnecessary. On a fixed leaf the common-dual condition is also **necessary** for stage affinity, provided the preceding stages are affine.
+
+**Proved.** Two ordinary `derive` outputs alone cannot certify the full engine. An interior-only build decision can leave both outputs identical, including every row, primal point, stage dual and search tree. The additional input needed is a proof that the build and readout represent the engine throughout the interval. There is a concrete reason to require it here. The aligned `DeepTransformerAdam` certificate contains two rows emitted by the aligned-only grown-map rule. Both have exact duplicates in the ordinary stream constraints at that endpoint. Thus a literal trace comparison would reject a difference that can be discharged by proof. This observation settles those two rows, not the whole model. `DeepTransformerAdam/Solve0.lean:192,197,262,267`.
+
+**Proved — status of the requested instances.** The three branch tests specify the desired positive cases. The checked-in Adam Lean fixture uses different init pins from the branch test, and the cited Llama output is a default-coherence render. I found no matched independent-end certificate and interval build proof for these cases in the inspected artifacts. Consequently I can give the theorem, exact checker, controls, and concrete parts of the generated instance, but cannot report that the three cases passed or that Llama has a certified depth factor. No derivation, test, build or Lean command was run, and no file was edited. Python references below are to `0efc54ed6` unless marked otherwise.
+
+## 1. The fixed-leaf theorem
+
+**Proved — hypotheses.** Write \(t=\beta\), \(b(t)=(1-t)b^0+tb^1\), and let \(p(t)\) be the affine vector of requested pin values. Fix a finite matrix \(A\), pin coordinates \(P\), and an ordered list of distinct, unpinned objective coordinates \(j_1,\ldots,j_m\). Suppose \(q^0,q^1\) are full feasible endpoint witnesses attaining the finite lex optima. Set
+\[
+q(t)=(1-t)q^0+tq^1,\qquad
+F_k=P\cup\{j_1,\ldots,j_{k-1}\},\qquad h_k(t)=q(t)_{F_k}.
+\]
+All certificate data may be rational. The parameter and competing feasible points may be real.
+
+**Proved — the exact row-dual test.** For stage \(k\), let \(c=e_{j_k}\). Check a sparse vector \(y_k\) with
+\[
+ y_k\ge0,\qquad r_k=A^\top y_k-c,\qquad
+ \operatorname{supp}(r_k)\subseteq F_k.
+\]
+Its upper bound on the stage with \(x_{F_k}=h_k(t)\) is
+\[
+ U_k(t)=y_k^\top b(t)-r_{k,F_k}^\top h_k(t).
+ \tag{1}
+\]
+Check \(U_k(i)=c^\top q^i\) for \(i=0,1\). Equivalently, the usual dual is
+\[
+ \min_{y\ge0,\ \lambda\ {\rm free}}
+ \{\,b(t)^\top y+h_k(t)^\top\lambda:
+       A^\top y+E_{F_k}^{\top}\lambda=c\,\},
+\]
+where \(E_Fx=x_F\). The abbreviated formula \(y^\top b(t)\) is correct after eliminating the fixed coordinates or including their equality multipliers. For example, with pin \(x=t\) and row \(z-x\le0\), the maximum of \(z\) is \(t\), while the row dual times the raw row bound is zero. The engine already computes the adjusted quantity at `solve.py:2869-2885`.
+
+**Proved — soundness.** Every row slack of \(q(t)\) is the convex combination of its endpoint slacks. Hence \(Aq(t)\le b(t)\), and the pins have their prescribed values. Given a competitor \(x\) agreeing on \(F_k\),
+\[
+ c^\top x
+ = y_k^\top A x-r_{k,F_k}^\top h_k(t)
+ \le U_k(t)
+ = (1-t)c^\top q^0+tc^\top q^1
+ =c^\top q(t).
+\]
+The penultimate equality is equality of affine functions at two distinct points. Stage one therefore attains its optimum; induction fixes each preceding optimum at the value used in the next application of (1). This proves exactly the feasible-witness and prefix-competitor clauses of `LexMaxS`. Every lex optimum agrees with \(q(t)\) on the order, by applying the stage inequalities in both directions at the first disputed coordinate.
+
+**Proved — concavity and the correction to the graph claim.** Once earlier values are affine, the joint set of \((t,x)\) feasible at stage \(k\) is a polyhedron. Interpolation of maximizers gives concavity of \(V_k\). More precisely, its **hypograph** is the projection of that polyhedron with the extra row \(s\le c^\top x\). Polyhedral projection and attainment of a finite LP optimum give a polyhedral hypograph and a piecewise-affine value. The recession cone of each nonempty stage fiber is
+\[
+ \{d:Ad\le0,\ d_{F_k}=0\}.
+\]
+It is independent of \(t\). With endpoint feasibility and affine earlier values, interpolation supplies feasibility everywhere; boundedness of the objective on one fiber excludes an improving recession direction on all fibers. The graph itself need not be a polyhedron. Maximizing \(x\) under \(x\le t,\ x\le1-t\) gives an inverted V. Its graph omits the midpoint of the two endpoint graph points. On an interval the graph of a finite function is convex exactly when the function is affine. Without the earlier-affinity hypothesis, even stage concavity fails: append a second lex objective \(z\) with \(z\le-x\) to this example. Then \(V_2=-\min(t,1-t)\).
+
+**Proved — one interior equality is conclusive under these hypotheses.** Subtract the endpoint chord from \(V_k\). The difference \(g\) is concave, nonnegative, and zero at both ends. If \(g(s)=0\) for \(0<s<1\), then for \(t<s\), express \(s\) as a strict convex combination of \(t\) and 1. Concavity forces \(g(t)=0\). For \(t>s\), use 0 and \(t\). Thus either the stage is affine or it lies **strictly above its chord at every interior parameter**. One exact interior lex solve agreeing on the entire ordered vector would suffice by stage induction on a single certified family. `depth_law.py:145-158` samples rendered coefficients. A difference of stage values, a max or min readout, a union optimum, or the outcome of a build switch lacks this concavity guarantee. This identifies precisely why the P162 bump is consistent with the stage theorem.
+
+**Proved — necessity, degeneracy and a diagnostic.** If the stage is affine, take any optimal stage dual at \(t=1/2\), whose existence follows from finite-dimensional LP strong duality. Its bound minus the chord is affine, nonnegative at both ends, and zero at the midpoint. Both endpoint gaps are therefore zero. Equivalently, put
+\[
+ I=\{i:A_iq^0=b_i^0\ \text{and}\ A_iq^1=b_i^1\}.
+\]
+A common dual exists exactly when the stationarity equations in (1) have a nonnegative solution supported on \(I\). Indeed, each endpoint duality gap is the sum of the nonnegative quantities \(y_i(b_i-A_iq)\). This gives a small exact feasibility problem after trying the exported duals. If it is infeasible, the theorem of alternatives gives \(d\) with \(d_{F_k}=0,\ A_Id\le0,\ c^\top d>0\). At the midpoint precisely the rows in \(I\) are tight. A sufficiently small positive rational step along \(d\), bounded using the other rows’ positive slacks, gives an explicit feasible point beating the chord. At the **first** failing stage this is a bend witness, assuming the leaf and earlier stages have been verified.
+
+**Proved — a failed exported dual alone proves less.** For \(x\le0,\ x\le t,\ x\le1-t\), the optimum is identically zero. A solver may return the second row as its dual at 0 and the third row at 1. Both fail when transported; the first row certifies the interval. The checker should distinguish `stage dual did not transport` from `stage bends`, and can resolve the distinction by the common-tight-row test above.
+
+**Proved — basis form and unordered variables.** In a fixed standard form at each stage, a common nonsingular basis with fixed nonbasic bound statuses gives a basic point affine in the right-hand side. Feasibility follows from endpoint feasibility of that basis. Reduced costs depend on the matrix, basis and objective and are constant here. A sequence of such stage bases proves the result inductively. Degenerate pivots, different endpoint bases and ties cause no difficulty for the dual proof. A common basic-point selection can be unnecessarily restrictive. For example, fix an objective at zero and let an auxiliary \(z\) satisfy
+\[
+ \max(0,t-\tfrac12)\le z\le\min(t,\tfrac12).
+\]
+The feasible endpoint interpolation \(z=t/2\) exists, but no one of the four boundary lines selects a feasible vertex throughout. More generally the theorem provides *a* full affine optimal witness. An unordered, unpinned coordinate of the engine’s chosen completion can vary freely. Any reported quantity that reads it needs a certified selection rule or proof that the quantity is constant on the optimal face.
+
+## 2. Search trees, ties and fallback
+
+**Proved — union certificate.** Fix the semantic family of base rows, pins, order, disjunctions and fallback policy. A sufficient certificate consists of the following.
+
+1. **Proved — winner attainment.** Supply endpoint witnesses on a common full winning path and interpolate them. Apply the stage theorem on that path. For an adaptive leaf that stops after optimizing a relaxation, additionally prove that the proposed witness meets **every original disjunction** throughout. One common arm per disjunction, feasible at both endpoints, suffices. More generally the intervals on which individual arms hold may cover \([0,1]\). The engine can stop at precisely this kind of relaxed leaf at `solve.py:2575-2591`.
+2. **Proved — competitor coverage.** Check that every feasible competitor belongs to a leaf relaxation bounded by the tree. For an ordinary split include every arm. For a grouped split, recheck the common-shift identities of `Check.lean:229-247` throughout the parameter interval. Matching indices or the same number of children does not establish that any competitor can follow one common child.
+3. **Proved — losing bounds.** Write \(W(t)\) for the winner’s affine ordered vector. For each competing leaf, it suffices to construct an affine vector \(U(t)\) which is a *lexicographic upper bound* for every point of that leaf, and check \(U(i)\le_{\rm lex}W(i)\) for \(i=0,1\). To construct \(U\), evaluate the leaf’s first stage dual on the pins and each subsequent dual on the pins and **its previously constructed \(U\)-prefix**. A competitor either falls strictly below this bound at an earlier coordinate or reaches the prefix and satisfies the next bound by (1). This argument works even if the hypothetical prefix is unattained. It avoids assuming the losing leaf’s own optima are affine. The nonnegative lex cone is convex: in a positive sum of two lex-nonnegative vectors the earliest nonzero leading entry is positive. This proves the two endpoint comparisons suffice, including different decisive coordinates and ties. A strictly decisive prefix needs no suffix.
+4. **Proved — emptiness and policy.** To discard a leaf as infeasible on the whole interval, a sufficient witness is \(y\ge0\), \(A^\top y\) supported on the pins, with
+   \[
+   y^\top b(i)-(A^\top y)_P^\top p(i)<0\quad(i=0,1).
+   \]
+   The contradiction interpolates strictly. Empty leaves can also be disposed of by a sound upper bound whenever feasible. For the simple fast path certify a constant *semantic* fallback outcome. A requested-feasible winner rules out dropping the requests for mathematical infeasibility. For infeasibility fallback, cover the entire requested search by contradictions and independently certify the stability-plus-mandatory optimum. Actual engine paths also include search limits, unboundedness and failure of a solved point on reevaluation. Those require their own policy proof or a named refusal. `solve.py:4877-4897,4917-4927`; `assumptions.py:1961` on the branch, `:1890` on master.
+
+**Proved — conclusion.** Every feasible competitor is below the winning witness on its leaf, hence on the union, and the winning witness is itself feasible in the union. This proves union lex maximality. A common winner, common dual and constant fallback are sufficient proof devices. Different paths can yield the very same affine readout.
+
+| Status | Hypothesis omitted | Exact counterexample |
+|---|---|---|
+| **Proved** | Attainment across the interval | Two leaves with maxima \(t\) and \(1-t\) give union value 1 at both ends and \(1/2\) in the middle. Interpolating endpoint winners would claim 1 throughout. |
+| **Proved** | Original disjunction at a relaxed winner | Pin \(z=t\), require \(z\le0\) or \(z\ge1\), and fix the objective at zero. The root relaxation and both endpoint points pass. The requested problem is infeasible at every interior \(t\). |
+| **Proved** | Coverage or a uniform losing bound | The hidden two-leaf tent below has the same strict winning leaf at both endpoints and every sample. The omitted competitor wins on an open interval. |
+| **Proved** | Treatment of a tied prefix | Give the winner ordered vector \((0,0)\) and a competitor first coordinate 0 and second maximum \(\min(t,1-t)\). Comparing only the first stage loses the strict interior improvement. |
+| **Proved** | Uniform proof of an empty leaf | Give a leaf the parameter restrictions \(t\ge1/4,\ t\le3/4\) and value 1, beside an always-feasible leaf of value 0. Different Farkas contradictions hold at the two ends. Neither excludes the interior leaf. |
+| **Proved** | Fallback policy | In P166 put \(z=3t\), stabilize \(0\le x\le2\), request \(x\ge z\), and maximize \(-x\). The value is \(-3t\) through \(t=2/3\), then 0. Both endpoints give 0 and \(t=1/3\) gives \(-1\). `results/pro_answers/verify/P166.md:63-71`. |
+
+**Proved — a stronger decision rule for a known finite polyhedral union.** One can test the proposed affine vector \(W\) without requiring a common winning leaf. For each full leaf and stage \(k\), test feasibility in the **joint variables** \((t,x)\) of the leaf constraints, \(0\le t\le1\), \(x_{j_\ell}=W_\ell(t)\) for \(\ell<k\), and \(x_{j_k}>W_k(t)\). A feasible system gives a rival and an exact parameter. For attainment, impose the entire equality \(x_J=W(t)\) on each leaf, project onto \(t\), and check that the resulting intervals cover \([0,1]\). These two checks are necessary and sufficient by the first differing coordinate. They permit changing winners and completions. They also explain why a named refusal of the fast certificate is weaker than a demonstrated bend. This construction assumes the build and fallback semantics have already been certified; a large tree can make it expensive.
+
+## 3. Certifying the actual build and readout
+
+**Proved — the affine input.** On an untied channel that reads the chosen coherence, for a count with nonnegative exponent \(s\) independent of \(t\), the two sum terms are \(s-ts/2\) and \(s/2\). The first dominates on \([0,1]\); equality at 1 is harmless. Init-map propagation, tied writes and independent noise have their own channel readings. This verifies the arithmetic in `rules.py:239-283` under its declared correlation reading. It does not derive that reading. In particular `rules.py:249` still applies. If \(s\) itself depends on \(t\), the product \(ts(t)\) needs a separate proof of affinity.
+
+**Proved — build obligation.** Match columns by semantic variable, calls by axis weights and role in the derivation, and rows by stable graph owner, phase, rule source, term occurrence and path. `RowLog` records provenance and minimum pieces at `solve.py:2256-2304`; a raw object ID is local to one build. After aligning indices, verify equal row normals and **prove the RHS expression is affine on the interval**. The engine uses `-expr.const.at(weights)` at `solve.py:2505-2508`; `Mono.at` is linear in ray weights, while `Envelope.at` is max-of-min at `exponents.py:327-330,467-474`. Coincident endpoint row lists do not establish the expression between them. Include all pins, orders, disjunction arms, mandatory rows and retained witnesses. Redundant rows or different auxiliary representations can be reconciled by checked implications or projection equivalence.
+
+**Proved — decisions that require coverage when they can affect a reported field.**
+
+| Source | What must be transported or proved equivalent |
+|---|---|
+| `assumptions.py:2141-2142`; `rules.py:259-315`; `solve.py:8220-8223` | Normalization to the aligned and independent enum values, channel and tie selection, effective-count domain, dominance, equality and first-equal pruning, and the coherence selected for repeated backward reads. |
+| `exponents.py:573,593`; `primitives/base.py:1383-1404` | Max/min groups, dominant terms, presence of reads and differences of maxima. Two maxima whose endpoint difference agrees can cross at different interior parameters. |
+| `solve.py:796-855` | `saturate`, known or frozen reads, `_proof`, `_proved` substitutions and caps, minimum interning, auxiliary rows, and the attaining-arm disjunction. A changed optimization is harmless if its two encodings are proved equivalent. |
+| `primitives/residual.py:56-68,145-148`; `primitives/depth_push.py:96-101`; `primitives/hyper_residual.py:76-82` | String-equality guards, channel and change presence, and every `Require` executed by a selected arm. `depth_push` matters for the attention-residual case. |
+| `solve.py:1949-1988,2533-2622,4861-4939` | Order probes, trading groups, exchange means or symmetric pins, selected orders, grouping/pruning/completion of search leaves, requested versus mandatory constraints, dropped stream objectives and repinning at attained changes. Prove any mean is formed over the certified solutions with the same weights. |
+| `solve.py:3029-3123,3202-3232,3248-3296,3947-3985,4259-4284,6005` | Alternative gradient readings, slice and onset recurrences, epsilon minima and damping status, SGD peak sizing, propagation and frozen-read fixed points, floated-versus-held init retries, failure, convergence and budget exits. Trace the dependency of the readout across axis solves wherever these decisions use several axes. |
+| `depth_law.py:110-124`; `parameterization.py:143-199,213-241`; `calculus.py:134-142` | Exact endpoint entry point, optimizer, gauge, field presence and rendering. `_solution` reuses the supplied aligned derivation but calls `derive` for a changed coherence. `derive_for` can set `grad_peak` at `solve.py:3221-3225,3263-3265`; `derive` sizes epsilon at `:3787-3794`. A proof about the LP alone does not establish equality of an SGD peak-sized readout across these paths. |
+
+**Proved — scope of a guard checker.** For symbolic affine operands a weak linear inequality can be proved at the two ends. A failed inequality, conjunction, disjunction, enum test, strict comparison or equality tie requires proof of its actual truth set, including singleton endpoints. Piecewise-affine operands can be handled on their exact rational pieces. An unsupported operation that can affect the result causes refusal with its call site. This last condition is essential for user-defined gauges, primitives or monkeypatches. Even a complete log of all **executed endpoint decisions** cannot reveal an opaque predicate true only on \((5/16,7/16)\).
+
+**Proved — the aligned endpoint.** On an untied `prop_grown` invocation with both changes present, `residual.py:56` selects a different arm at 0 from its arm at \(0^+\). Write \(u\) for the incoming change exponent and \(p\) for the per-block action including the factor. At zero the rule requires \(p+1\le u\). Its near-identity response has relative exponent zero and its forcing term has exponent \(p+1\). The positive-side limiting expression includes \(\max(u,p+1)\) without this particular `Require`. The expression agrees **on the required domain**; the feasible domains can differ. Tied channels or absent changes may avoid the switch entirely. The bound and its separate analytic hypothesis are visible at `claims/rule_bundles.py:368-379`.
+
+**Proved — what \(e_{\rm coh}\) means.** For the law as specified, \(e_{\rm coh}=e_{\rm aligned}\). Prove the positive-side family up to its closure at zero and check that its readout there equals the actual aligned readout, also checking presence and premises. A full equality of the two feasible sets is sufficient but stronger than needed. In the generated Adam depth LP, row 179 equals 184 and row 249 equals 254, including their right-hand sides. Each aligned-only requirement can therefore be removed at **that endpoint** with a unit row multiplier. If a model instead has \(e(0^+)\ne e_{\rm aligned}\), the closed-interval law must refuse and report both values. A separately specified continuous extension from positive \(\beta\) would use \(e(0^+)\); it would fail to reproduce that model’s aligned endpoint. No model-specific exponent jump follows from the guard alone.
+
+**Proved — the two-copy construction.** For a pure depth count, put \(w_0=1-t,\ w_1=t\). Represent ordinary log-depth by \(w_0+w_1\), log-effective-count by \(w_1\), and a general affine depth RHS by \(b^0w_0+b^1w_1\). Restriction to \(w_0+w_1=1\) is exact. Homogeneity allows verification on the full two-dimensional cone when every relevant expression has been homogenized. On a mixed ray a count involving other axes needs their contributions to \(t\log K\) represented too; merely duplicating the depth label does not do that. `_cone_family` reads an already built system and reconstructs pins from face and interior reads at `solve.py:5577-5605`. That test alone cannot prove an arbitrary pin callback linear. `swept` guards operations on scales and can conservatively refuse envelopes; it cannot intercept an ordinary string comparison on `depth_how`. `exponents.py:61-87,254`. Thus the construction is sound **after** establishing symbolic build, policy and readout equivalence, including cone faces. `verify_region` already checks the affine primal and adjusted stage-dual identities at `parametric_verify.py:329-386`. `explore` and `verify_atlas` can certify regions and orthant coverage, after which every reported piece on the segment must equal the proposed chord. A valid atlas by itself can certify a kink. Discovery may require exponentially many regions or leaves. The endpoint test is cheaper when one region suffices; the atlas can resolve refusals and locate genuine switches. `parametric_explore.py:431-448`; `parametric_verify.py:391-430`.
+
+**Proved — readout certificate.** Obtain the actual field expressions for `PRODUCT_COEFFICIENTS` and `d.factors` through `parameterize`, under the requested gauge. For example `init_std` is \(\sigma-\alpha\); learning rate, epsilon and decay call the selected optimizer, and the op factor is a separate output. `parameterization.py:112,219-231`; `depth_law.py:118-124`. A fixed linear expression of certified affine inputs is affine. For an envelope \(\max_g\min_{m\in g} a_m(t)\), partition at the exact crossings of its affine terms and verify equality with the endpoint chord on each piece and boundary. The same procedure works for a difference of envelopes. It accepts cancellations and changing active terms. An unordered input needs a two-sided bound on the read form over the optimal face, a proof of the deterministic post-solve evaluation, or a refusal. For example \(0\le z\le1\) with only a separate coordinate ordered says nothing about a field that returns the solver’s free \(z\). Check the key set and absent/undetermined status throughout. Uniformly absent fields are omitted; uniformly undetermined fields get no factor; unresolved status changes must be named.
+
+## 4. Minimal export, result and cost
+
+**Proved — sufficient export.** For every `AxisSolve` on the dependency path, read the column identities, weights, objective order, full endpoint witnesses, pins and pin values, matched affine rows, and requested and retained disjunctions. From the aligned certificate read its sparse `(target, dual)` steps. From the independent end one needs a feasible full completion attaining its reported ordered values; a second copy of the stage duals is optional. Retain the search coverage, loser bounds or Farkas proofs, fallback reason, and interval proofs for build and readout decisions. An `AxisSolve.solution` dictionary alone is insufficient. `solve.py:2307-2328` logs only selected solves and explicitly excludes exchange re-derives. `solve.py:2892-2915` exports the rational completion and steps in `SolveCertificate`; `:2611-2629` constructs `SearchCertificate`. The additional interval evidence may be produced by symbolic replay, so it need not inflate every normal `derive` output.
+
+**Proved — cost.** `depth_law.py:145-146` asks for five solutions, with the aligned input normally reused at `:115`. With that input and its necessary logs available, the fast checker needs one new endpoint derivation instead of four. From scratch the comparison is two endpoint derivations against five. Given the evidence, transport uses sparse rational sums, row/guard comparisons and tree traversal, with zero additional optimization LPs. Reconstructing missing traces, finding alternate common duals, checking nontrivial guards or exploring multiple regions has additional cost. These are call counts, not a measured speedup.
+
+**Proved — public rule.** On `certified-affine`, record the certificate and the exact pair \((e_{\rm coh},e_{\rm ind})\) for each determined key. Return the existing factor
+\[
+ f(L,\rho)=L^{e_{\rm ind}}\bigl(1+(L-1)\rho\bigr)^{e_{\rm coh}-e_{\rm ind}}
+\]
+and its existing target/base ratio and constant-\(\rho\) endpoint bounds at `depth_law.py:161-174`. Preserve depth-unit checks, issues and premises from all relevant paths. No new `Stated` is needed for a checked LP identity. Retain `DEPTH_FREE_MAKEUP`, the conditional `RUN_DEPTH_COHERENCE`, the model and optimizer premises, and the existing treatment of `ASSERTED_DEPTH_COHERENCE` and the user’s trained-depth premise. Neither the sum’s physical correlation assumption nor the makeup assumption is discharged. On refusal report the axis, call or row provenance, leaf/path, stage or coefficient, and either a rational counterexample or the exact unproved obligation. Reserve “non-affine” for an actual contradiction to the chord.
+
+## 5. Exact controls through `depth_factors`
+
+**Proved — two-leaf control.** Use ordered coordinate \(x\), auxiliary \(v\), common rows
+\[
+ x\le1,\qquad v\le t-\tfrac1{16},\qquad v\le\tfrac3{16}-t,
+\]
+and one requested disjunction \(x\le0\ \lor\ x\le v\). Read \(x\) through a determined coefficient. The exact value is
+\[
+ V(t)=\max\{0,\min(t-\tfrac1{16},\tfrac3{16}-t)\}.
+\]
+The first leaf wins strictly at both ends and at \(1/4,1/2,3/4\); the second wins strictly between \(1/16\) and \(3/16\). At \(t=1/8\) its advantage is \(1/16\). Plant the rows and alternatives before the actual search and call the public law. The expected refusal identifies the competing leaf and stage \(x\). Patching the final exponent dictionary would bypass the certificate being tested.
+
+**Proved — build-decision control.** Patch a rule at row construction so the bound of a reported, maximized coordinate is 1 when \(5/16<t<7/16\), and 0 otherwise. Both endpoints and all old samples give 0; \(t=3/8\) gives 1. A symbolic guard trace identifies the rule and interval. If the replacement hides the comparison inside opaque Python, the correct result is `unverified build decision` at that site. A black-box endpoint algorithm that claims to detect the interior flip more precisely is impossible: the constant-zero build gives it identical input.
+
+**Proved — fallback control.** Use the P166 system above, with an ordered coordinate \(q=-x\) if the fixture requires coordinate objectives. Feed the actual all-or-nothing choice into `depth_factors`. Expect a fallback-policy refusal, with requests feasible through \(2/3\), infeasible thereafter, and \(q(1/3)=-1\) against the zero endpoint chord.
+
+**Proved — positive regression contract and available reports.** For `deep_transformer`/Adam, `deep_transformer`/SGD and `attnres_graph`/Adam at `tests/test_depth_law.py:20-32`, acceptance must compare every returned key and both exact exponent fields with `_solution` for the **same graph, optimizer, init policy and gauge**. Compare factors, ratios, bounds, absent fields and issues through the public law. The old test oracle uses sampled readouts and has no interval artifact. `tests/test_depth_coherence.py:28-55` also specifies useful derived checks for the free residual factor and the attention-residual learning rates. For Llama, the archived ADAMW render genuinely reports a depth exponent of \(-1\) on `blocks.0.mixer.wo.weight` init and learning rate, and \(+1\) on its decay, for the traced depth \(1\to2\). Those are entries of one render; it contains no independent-end pair or stage transport. Reporting a new ratio for that row would require that missing evidence. `results/pro_answers/P157-llama-engine.txt:2-19`.
+
+## 6. Lean statement and generated instance
+
+**Proved — a type-correct route to the real-parameter statement.** `Row.bound`, `Certificate.point` and the checked `Uniqueness` data are rational at `Proofs/Solver/Check.lean:21-60`. Substituting an arbitrary real \(\beta\) directly into a `Row.bound` is ill-typed. Preserve the existing `LexMaxS` verbatim by adding a fresh coordinate \(s\) to the rational row system:
+\[
+   A_i x-(b_i^1-b_i^0)s\le b_i^0,\qquad 0\le s\le1 .
+\]
+Encode affine pins by paired rational inequalities, and lift all disjunction arms the same way. Let \(u^\uparrow\) carry these rows and arms. Let \(Q(t)\) have original coordinates \(q(t)\) and fresh coordinate \(s=t\). The theorem to generate is
+\[
+ \forall t:\mathbb R,\quad 0\le t\to t\le1\to
+ \operatorname{LexMaxS}\ u^\uparrow\ (s::P)\ J\ (Q(t)).
+\]
+Fixing \(s\) in the comparator is essential: otherwise points at different coherence parameters compete.
+
+**Proved — proof decomposition.** The following are proposed new lemma names. Their dependencies already exist.
+
+1. **`evalR_mix` and `feasible_lift_mix`.** Prove sparse form evaluation commutes with endpoint interpolation by list induction using `evalR_cons`, `evalR_cast`, `ring`, then `mul_le_mul_of_nonneg_left` and `add_le_add`. `Solver.lean:181` already has `evalR_lin`. For a polytope of parameters the same proof uses all vertices and barycentric weights; Mathlib provides `Convex.sum_mem`. [Mathlib, convex combinations](https://leanprover-community.github.io/mathlib4_docs/Mathlib/Analysis/Convex/Combination.html#Convex.sum_mem)
+2. **`evalR_eq_of_agree` and `step_le_mix`.** Derive the real-to-real fixed-support lemma from `Pruning.evalR_fixed` (`Pruning.lean:66`, in the solver namespace) by applying it to \(x-Q(t)\) and the rational zero point. Reuse `combine_le` at `:89` on the lifted rational rows. Expand the coefficient of \(s\), eliminate the fixed-coordinate residual, and rewrite the endpoint upper bounds by (1). This is the real-parameter counterpart of `stepOk_sound`, `Solver.lean:43`.
+3. **`lexMaxS_mix_of_sharedDuals`.** Assemble `feasible_lift_mix` and the bound for each `order.take k`, exactly the two fields at `Check.lean:511-513`. Reuse `lexMaxS_of_lexOk` at `Solver.lean:522` for rational endpoint `Uniqueness` certificates wherever `lexOk` is the exported proof. Its rational stored-point hypothesis cannot by itself supply the asserted real family. The new stage lemma supplies that step.
+4. **`searchSound_mix`.** For a finite result, prove `SearchFeasible` in the slice and `LexLEReal` against every slice-feasible point. For an empty result prove there is no slice-feasible point. Reuse `disjOk_sound` (`Solver.lean:213`) for endpoint witnesses, transport the selected arms or their interval coverage, and induct on `SearchTree`. Transport `shiftedOk_common` at `:270`, follow `searchTree_bound` and `searchTree_empty` at `:326,373`, use the interpolated Farkas inequality in empty leaves, and compose losing bounds using `lexLEReal_trans` at `:103`. `searchCheck_sound` at `:414` gives the pointwise endpoint statements. The resulting real theorem has exactly the alternatives of `Check.lean:307-320`, with \(s=t\) fixed. If a build relies on a frozen-read fixed-point proof, its hypotheses must also be transported; the existing pointwise soundness result is `FixedPoint.lean:434`.
+
+**Proved — concrete generated data and what remains missing.** The appropriate aligned seed is `TensorEngine.Solver.DeepTransformerAdam.search0`, the pure-depth search. `Solve0.lean:8` records 318 rows on the selected piece, 132 variables and 15 stages. `Search0.lean:318-328` records the pins, objectives, result and the root relaxation leaf `search0Leaf0`. For example, its first stage is coordinate 112, `mu[embed]`, with unit duals on rows 2 and 3. The rows are \(-x_{56}+x_{112}\le0\) and \(x_{56}\le0\), giving the exact upper bound \(x_{112}\le0\). The two residual-factor stages are coordinates 103 and 104 with aligned value \(-1\) and their actual sparse duals at `Search0.lean:309,313`. These are solver exports, not reconstructed scaling rules.
+
+**Proved — instance generation contract.** The second endpoint must use `search0`’s actual source invocation, `derive_for(deep_transformer(), ADAM, init_independent_of=('depth',))` from `tools/solver_certificates.py:58-59`, changing coherence by the law’s `_solution` path. Match the pure-depth call by names, axis, pins and provenance; certify the lifted build or the \(0^+\) endpoint bridge; emit both points, stage duals, tree and disjunction-witness coverage; then instantiate `searchSound_mix` and the coefficient readout theorem. The generated `DeepTransformerAdam.lean:14-42` proves checks for the stored aligned data. The independent endpoint and the interval checks are missing premises for an unconditional generated instance. The branch test uses the default `init_independent_of=()` (`solve.py:2930-2931`), so even a completed theorem for that pinned Lean fixture would need a separate instance or a pin-equivalence proof to cover the public test.

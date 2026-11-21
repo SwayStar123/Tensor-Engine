@@ -1,0 +1,236 @@
+GPT-6.2 Astra (`gpt-6.2-astra`)
+
+**Proved.** A fixed-size read has a width-uniform positive second moment precisely when its continuous read function is nonzero somewhere on the joint support at **every Gram matrix in the certified compact set**. Singular Grams must be included. For fixed-length causal self-attention with fresh, distinct query, key and value projections, this condition holds at **every position**, with or without floored QK normalization. The result certifies the scale of the whole read. Individual common-value, score-overlap and trained-update contributions require their own proofs.
+
+**Heuristic — engine prediction.** With the proposed gates, the P157 Gaussian initialization contract, and the upstream attainment checks satisfied, rank 27 should leave the four GDN/KDA sections. This theorem supplies no new certificate for any of V4.1’s 13 divisors or for either affected golden family. These are predictions against `9ca8e43e5`, not results of a new `derive_for` run.
+
+**Numerical — coverage.** The archived four-width scan probe and the higher-replication row-zero probe are reported below. I found no archived four-width `GraphModel` execution for the requested attention and shortconv fixtures. The instruction forbidding tests and derivations precluded executing that target. I give their exact width-independent expectations and acceptance bounds instead. I edited no file and ran no test, build, Lean command, derivation or training.
+
+## 1. The fixed-extent attainment theorem
+
+**Proved — hypotheses and conclusion.** Fix positive integers \(T,m\), positive row scales \(c_i\), a finite-dimensional output space \(E\), and an independent auxiliary variable \(\xi\) with a fixed Borel probability law \(\nu\) on a finite-dimensional space. Let \(K\) be a nonempty compact set of real positive semidefinite \(T\times T\) matrices. With independent \(g_i\sim N(0,I_T)\), define
+\[
+ H(C,g,\xi)=F\bigl((c_i C^{1/2}g_i)_{i=1}^m,\xi\bigr),\qquad
+ \phi(C)=\mathbb E\|H(C,g,\xi)\|^2.
+\]
+Suppose \(F\) is continuous. For a finite, continuous \(\phi\), assume an integrable common envelope for \(\|H\|^2\) on \(K\). In particular, polynomial growth of degree \(d\) suffices if \(\mathbb E\|\xi\|^{2d}<\infty\). Then the following are equivalent:
+\[
+\begin{aligned}
+ &\min_{C\in K}\phi(C)>0,\\
+ &\forall C\in K,\quad \Pr\{H(C,g,\xi)\ne0\}>0,\\
+ &\forall C\in K,\quad
+   \exists\, y_i\in\operatorname{range}(C),\ u\in\operatorname{supp}\nu,
+                      \qquad F((y_i)_i,u)\ne0 .
+\end{aligned}
+\]
+The witness can depend on \(C\). Neither a continuous choice of witnesses nor a lower bound on the smallest eigenvalue is required.
+
+**Proved — proof.** Write \(Z\) with token rows and let \(w_i\sim N(0,c_i^2 I_n/n)\) be mutually independent and independent of \(Z\). Conditional on \(Z\), the characteristic function of \(Zw_i\) at \(b\) is \(\exp(-c_i^2 b^\top Cb/2)\), where \(C=ZZ^\top/n\). This also identifies the joint law, by conditional independence, with the rows in \(H\). The positive square root is continuous on the closed PSD cone, including at rank changes. Thus \(C_k\to C\) gives pointwise convergence of the integrands. The envelope gives dominated convergence. For the polynomial version, use \(\sup_K\|C^{1/2}\|_{\rm op}<\infty\) and the Gaussian moments of every order. The Gaussian pushforward has support \(\operatorname{range}(C^{1/2})=\operatorname{range}(C)\). Independence gives the product support. A continuous nonzero value has a neighborhood of positive measure, and a nonnegative integrable function has zero integral exactly when it vanishes almost everywhere. Finally, \(\phi\) attains its minimum on \(K\). This proves all three equivalences.
+
+**Proved — passage back to width.** If \(A_n\) is input-measurable, \(C_n\in K\) on \(A_n\), and \(\inf_n\Pr(A_n)\ge p>0\), then
+\[
+ \mathbb E\|\mathrm{out}_n\|^2
+ \ \ge\ \mathbb E[1_{A_n}\phi(C_n)]
+ \ \ge\ p\min_K\phi .
+\]
+For an engine scale \(s_n\), apply this to the **actual normalized read** \(\mathrm{out}_n/s_n\). An upper estimate at the same scale gives \(\Theta(s_n^2)\). A fixed Gram and fixed normalized program give an identical conditional law across widths. Varying Grams need only give two-sided bounds. For a growing tensor the engine’s mean square is an average over entries. A uniform floor for a positive fraction of entries suffices without independence across those entries.
+
+**Proved — which Gram set is needed.** For \(0<a\le1\), the question’s \(K_a\) with all diagonals in \([a,1]\) is compact. It is closed, and \(|C_{rs}|^2\le C_{rr}C_{ss}\le1\). For a read at \(t\), there is a more useful compact set
+\[
+ K_{a,t}=\{C\succeq0:\ C_{ss}\le1\ \forall s,\ C_{tt}\ge a\}.
+\]
+The four witnesses below work on this larger set with the specified floors. P232 proves a good event for the **selected token**. Separate positive-probability events for all tokens do not establish a simultaneous event. For example, equiprobable Grams \(\operatorname{diag}(1,0)\) and \(\operatorname{diag}(0,1)\) have no simultaneous event. Conversely, if only \(C_{tt}\) is bounded above and every other diagonal is unrestricted, compactness can fail. With a second slot of variance \(L\), the strictly positive read \(F(x)=\exp(-x_2^2)\) has second moment \((1+4L)^{-1/2}\). The upper bounds on the other relevant slots matter. The selected-token event is exactly the one established in `results/pro_answers/P232-astra.txt:115–123`.
+
+**Proved — stronger lower theorem and a false target.** Fixed-dimensional auxiliary randomness need not have finite moments. Take \(F(x,\xi)=\xi\) and standard Cauchy \(\xi\). The proposed real-valued continuity statement is then false. The **lower** theorem needs no moment hypothesis at all. Apply bounded convergence to
+\[
+ b(C)=\mathbb E\min(1,\|H(C,g,\xi)\|^2).
+\]
+The same support equivalence holds, and \(b_*=\min_K b>0\) supplies a uniform bound even for an infinite untruncated second moment. It also gives \(\Pr(\|H\|^2\ge b_*/2)\ge b_*/2\) on every certified Gram. This yields an exponent certificate from continuity and support alone. When finite moments are available, \(\min_K\phi\) is the **sharp** constant uniform over all deterministic Grams in \(K\). Its evaluation is a compact minimization of law integrals. Quadrature at a few chosen Grams does not certify that minimum.
+
+**Proved — shared sources and varying parameters.** For one Gaussian row used on several inputs of compatible fan-in, stack the input rows before forming the Gram, including cross-Grams. Generate that source once and select its slots wherever it is used. For distinct independent parameter rows, use independent Gaussian blocks conditional on **all** the inputs. In particular, two distinct weights applied to the same \(Z\) have independent row draws but the same positional Gram. Tying two occurrences changes the support from a product to a joint image. The read \(x-y\) demonstrates the difference. Freshness from the conditioning inputs is essential as well. Choosing a normalized input orthogonal to the weight after observing it gives \(C_{tt}=1\) and a zero projection. Fixed-size downstream parameters, taps and gates can enter \(\xi\), or be continuous functions of existing latents. Width-dependent gains, temperatures or laws need a compact parameter family with a witness at **every limit point**. A temperature tending to zero can destroy the attention witness below.
+
+**Proved — division.** Rank 27 concerns a forward scale read negatively. A raw second-moment floor alone gives no inverse-moment estimate, as \(D=|N(0,1)|\) shows. For an executed divisor with \(D_n\ge d s_n>0\) pathwise and \(\mathbb E D_n^2\le B s_n^2\), Jensen and the floor give
+\[
+ B^{-1}s_n^{-2}\le\mathbb E D_n^{-2}\le d^{-2}s_n^{-2}.
+\]
+For the hybrid output RMSNorm the actual floor is \(\sqrt{10^{-6}}=10^{-3}\). A lower estimate on a quotient with a correlated numerator, or on a norm VJP, has additional hypotheses. The forward theorem does not discharge `INTEGRABLE_READ`. See `tensor_engine/assumptions.py:383–389`, `tensor_engine/primitives/delta_rule.py:142–151` and `experiments/models/llama.py:94–97`.
+
+## 2. The four primitive witnesses
+
+### Causal self-attention
+
+**Proved — every visible row, including rank one.** Fix a causal row \(t\) with visible prefix \(J=\{0,\ldots,t\}\), a positive fixed score multiplier, and a fixed head dimension \(d\ge1\). Let \(q,k,v\) be distinct fresh projections of the same tokens. In the chosen value channel use the attainable profile
+\[
+ u=Ce_t/\sqrt{C_{tt}},\qquad u_t=\sqrt{C_{tt}}>0.
+\]
+Choose the key on one head coordinate with profile \(u\), and choose the query on that coordinate with either sign at \(t\). Independent source rows allow these simultaneous choices. Positive fixed row scales can be absorbed into the latent choices. With no QK norm the two attainable score vectors are \(h,-h\), with \(h_s=b u_s\), \(b>0\). With per-head floored RMS or L2 QK normalization and a common non-annihilated channel, the same construction gives \(h_s\) of the sign of \(u_s\), strictly so wherever \(u_s\ne0\). This uses the actual radial normalization on a coordinate line.
+
+The two softmax denominators are positive. Their **unnormalized numerators** satisfy
+\[
+ N_+-N_-=\sum_{s\in J}u_s\bigl(e^{h_s}-e^{-h_s}\bigr)>0 .
+\]
+Every summand is nonnegative and the \(t\)-summand is positive. At least one query orientation therefore gives a nonzero `Ops.attend`. This proof covers repeated tokens, zero correlations, and perfect anticorrelation. A fixed additive score bias just multiplies each summand by its positive exponential. Other score transforms, position-dependent rotations, or channel gains must preserve a witness for their actual composed map.
+
+**Proved — ideal QK norm.** If by QK norm one means division by the exact norm with zero floor, the continuous-map theorem does not literally apply at zero. On \(K_a\) with all diagonals positive, every required Gaussian query or key is nonzero almost surely. Along \(C_\ell\to C\) the score map is therefore continuous almost surely at \(C\); the bounded softmax and the value moments give domination. For the witness choose a profile in \(\operatorname{range}(C)\) with \(u_t>0\) and every visible entry nonzero. A small perturbation of the preceding profile achieves this because each zero-coordinate hyperplane is proper on that range. The same signed-numerator proof applies. This gives a separate valid zero-floor attention theorem under those hypotheses.
+
+**Proved — exact constant and failure criterion.** With an independent centered value row of scale \(c_v\), including when keys and values come from different tensors, the exact conditional second moment is
+\[
+ \phi_t=c_v^2\,\mathbb E_{q,k}[p_t^\top C_v p_t].
+\]
+Consequently the necessary and sufficient condition is that the support of the attainable probability row is **not contained in** \(\ker C_v\). For ordinary unnormalized self-attention the sharp Gram-uniform constant needs only a \(T\)-dimensional standard normal \(g\) and an independent \(R\sim\chi_d\). In the last formula use
+\[
+ p_t=\operatorname{softmax}_J\!\left(
+ \lambda c_qc_k\sqrt{C_{tt}}\,R\,C^{1/2}g\right)
+\]
+and minimize over the allowed \(C\). This integrates out all values and all but the query norm and one key profile. A cheaper closed-form bound for the **position average** follows from causality: \(o_{0j}=v_{0j}\), so the conditional average is at least \(c_v^2 C_{00}/T\). This aggregate bound even allows arbitrary query and key producers.
+
+**Proved — genuine failure.** Let \(T=2\) and \(C_v=\left(\begin{smallmatrix}1&-1\\-1&1\end{smallmatrix}\right)\). If the scores are equal at the second row, \(p=(1/2,1/2)\) and \(o_{1j}=0\) exactly. A zero query or disjoint query/key channels enforce this. Even fresh, distinct Gaussian projections can fail in **cross-attention**: take the same \(C_v\) and \(C_k=\mathbf1\mathbf1^\top\). Identical keys force equal scores for every query. These are valid diagonal-one Grams. The shared-token, sign-compatible witness or the exact \(p^\top C_vp\) criterion excludes the failure. Neither query failure kills causal row zero.
+
+### Short convolution
+
+**Proved.** Let \(I_t=\{0,\ldots,\min(t,K-1)\}\), let \(C^{(t)}_{il}=C_{t-i,t-l}\), and let \(H_t=\mathbb E[h_{I_t}h_{I_t}^\top]\) for taps independent of a fresh projected channel of scale \(c_x\). The shipped padding and tap order give
+\[
+ \mathbb E[y_t^2\mid Z]=c_x^2\operatorname{tr}(H_t C^{(t)}).
+\]
+For centered, pairwise uncorrelated random taps of variances \(\tau_i^2\), this is \(c_x^2\sum_{i\in I_t}\tau_i^2 C_{t-i,t-i}\ge c_x^2\tau_0^2a\). For full-support Gaussian taps the support witness is current tap one, older taps zero, and input profile \(Ce_t/\sqrt{C_{tt}}\). The identity only needs the second-moment hypotheses. It also shows that the **window** must be bounded for this fixed-size argument; the ambient sequence can grow without affecting the single-row bound.
+
+**Proved — failure.** Zero taps give zero on \(C=I\). Nonzero taps alone do not suffice either: at \(t=1\), deterministic taps \((1,-1)\) cancel on \(C=\mathbf1\mathbf1^\top\). The exact gate for a declared tap law is positivity of the trace on the certified Gram set. Independent centered taps with positive current-tap variance give a cheap sufficient gate. The existing random-tap entry is already `exact`; the `grown+x0` entry describes accumulated updates and stays `upper_only`. See `tensor_engine/claims/recurrence.py:801–804`, `tensor_engine/primitives/shortconv.py:184–191,275–283` and `formal/TensorEngine/OpsReal/ShortConv.lean:7`.
+
+### Fixed-rank bottleneck
+
+**Proved.** In the KDA decay logit let \(h=W_\downarrow z_t\in\mathbb R^r\) with independent rows of covariance \(c_d^2 I_n/n\), and let \(U\) be an independent centered up row with covariance \(c_u^2 I_r/r\), \(r\ge1\). For a fixed bias \(b\),
+\[
+ \mathbb E[(b+U h)^2\mid Z]=b^2+c_u^2c_d^2 C_{tt}.
+\]
+For Gaussian draws choose the first down channel on the profile \(Ce_t/\sqrt{C_{tt}}\), the others zero, and the up row on the first coordinate with a coefficient avoiding cancellation with \(b\). There is no exceptional Gram in \(K_{a,t}\). With the stated covariance assumptions the identity even holds at growing \(r\). For an inserted coordinatewise nonlinearity \(\sigma\), replace the second term by \((c_u^2/r)\mathbb E[\sum_i\sigma(h_i)^2\mid Z]\) and check the support of \(\sigma\). A zero up row and zero bias give a counterexample on \(C=I\).
+
+**Proved — engine interpretation.** The two fresh linear forward entries already have the applicable fresh-weight classification. The bounded decay itself has a deterministic positive floor for fixed `DECAY_LOG_FLOOR`, even if its logit is identically zero. A lower bound on decay gives no lower bound on the logit or its derivative. Thus this instance introduces no new KDA divisor and promotes no grown-linear or gate-slope entry. See `experiments/models/llama.py:73–79,89–93`, `tensor_engine/claims/positivity.py:1036–1049`, `tensor_engine/claims/recurrence.py:657–668` and `tensor_engine/activations.py:149–157`.
+
+### Delta-rule scan
+
+**Proved, using P232 and P235 as given.** Use the common attainable profile \(Ce_t/\sqrt{C_{tt}}\) in one query channel, the matching key channel, and value channel \(j\). Use current taps only, zero beta logit, and the actual SiLU and floored L2 maps. At this point \(\beta=1/2\), \(k_{si}v_{sj}\ge0\) on the active channel, and the selected query at \(t\) is positive. The witness works uniformly over scalar or channel decay in \([0,1]\); independence of the KDA decay from the other slots is unnecessary. For the tensor-average exponent, the refereed row-zero bound divided by \(T\) is cheaper. Its moment route needs the asserted conditional joint laws for the factors, including overlapping query/key second-moment directions. Marginal nonzero flags cannot replace these. Fixed disjoint channel supports give an identically zero scan on \(C=I\).
+
+**Proved — correction to the requested Lean conclusion.** Write \(i\) for the active coordinate and \(S_s\) for the state after the write at \(s\). The executed identities give
+\[
+ S_{s,ij}=D_{si}(1-\beta_s k_{si}^2)S_{s-1,ij}
+                    +\beta_s k_{si}v_{sj},\qquad
+ o_{tj}=q_{ti}S_{t,ij}.
+\]
+With zero initial state, \(D_{si}\ge0\), \(0\le\beta_s\), \(\beta_s k_{si}^2\le1\), and \(k_{si}v_{sj}\ge0\), induction gives \(S_{s,ij}\ge\beta_s|k_{si}v_{sj}|\). The sharp read conclusion is
+\[
+ |o_{tj}|\ \ge\ |q_{ti}|\,\beta_t |k_{ti}v_{tj}|.
+\]
+For \(q_{ti}\ge0\) one can drop the absolute value on the left. The proposed signed bound without \(q_{ti}\) is false: take \(T=d_k=d_v=1,\ q=1/2,\ k=v=1,\ \beta=1/2\). The read is \(1/4\). The erasure coefficient also matters: after a positive first write, \(k=2,\beta=1/2,D=1,v=0\) makes the next state negative. Unit-bounded keys supply the missing coefficient hypothesis. At the P232 witness one can choose the positive query large enough before clamped L2 normalization that \(q_{ti}=1\), recovering exactly the requested inequality **at that witness**.
+
+## 3. What `STRUCTURAL` should certify
+
+**Proved — rule specification.** The following is a sufficient compositional certificate. Its semantic last test, nonvanishing on each allowed joint support, is exact. The present `InitStructure` supplies only some of its inputs.
+
+| Certificate | Graph or law evidence required |
+|---|---|
+| Fixed normalized read | Start from the output coordinate or statistic being certified. Collect the token window, contracted coordinates, normalization groups and auxiliary draws in its dependency slice. Every count treated as fixed must be a bounded positive integer along **every legal scaling axis**. Compare every monomial power, not just the width power. The growing original fan-in is eliminated by the exact Gaussian projection identity. A retained head index or output-channel index is not a summation. `provenance.grows` at `tensor_engine/provenance.py:320–321` checks width alone. |
+| Source law and aliasing | Read parameter identity, effective init override, executed draw law, fan-in variance and deterministic gains. Require `InitStructure.fresh`, a nonzero random row scale, the declared Gaussian row law, independent row/channel sources where used, and independence from the conditioning inputs. Track reused parameters, views, head broadcasts and depth ties by source identity. A tied source can pass only a proof for its actual joint image. `fresh` itself admits constants and checks neither Gaussianity nor tying. See `tensor_engine/claims/attainment.py:167–209`. |
+| Input Gram | Require the relevant `renormalised` provenance or an equally strong direct Gram certificate; verify the statistic axes, gain, per-slot upper bound and a lower event with width-uniform probability. For \(z=x/\sqrt{\operatorname{ms}(x)+\epsilon}\), the output mean square is \(r/(r+\epsilon)\). Positive \(\epsilon\) and `nonzero(x)` allow \(r\downarrow0\). A lower event on \(r\) is needed. The P232 embedding moment bound followed by a fixed number of conditionally sign-symmetric residual writes provides it for each selected token. `flip_sources` helps certify a sign symmetry once its conditional independence and parity are established. See `tensor_engine/claims/attainment.py:194–232`, `tensor_engine/primitives/norm.py:356–368`. |
+| Intermediate operations | A view transports indices and source identities. A fixed linear contraction, product or sum composes the actual maps on the **same** latents. An activation transports a certified support profile through its actual function. A normalization checks its axes, gain and floor or invokes a separately proved almost-sure continuity result. Softmax checks the actual mask, visible set and score scale. Every intermediate inverse used in the continuous program needs a valid domain proof. An external consumer’s inverse-moment certificate is a separate output. |
+| Witness and scale match | For the resulting joint map, invoke a proved primitive witness on the certified Gram set. Compare the resulting normalized output exponent with the actual forward alternative on all relevant rays. Refuse on a dead channel, an unidentified law, an unresolved alias, an unsupported transform, an uncertified lower event, a shrinking essential gain, or an unmatched exponent. |
+
+**Proved — composition in the four cases.** For `attend`, the value linear supplies its conditional Gram, the query and key linears supply their attainable profiles, `contract` supplies both signs of the score on a common channel, and `softmax` supplies the positive-denominator formula. `attend` consumes these facts with the signed-numerator lemma. The helpers at `tensor_engine/primitives/attend.py:82–110` already locate some of the relevant extents and mask information. For `shortconv`, consume a projected window and the restricted tap second moment. For a bottleneck, introduce the up row as a fresh finite draw conditional on the down channels. For `delta_rule`, consume the sign-compatible query/key/value profiles, the attainable beta, the key bound and the decay box, or invoke the row-zero moment proof. None of these predicates needs a model name. Merely composing flags saying that each operand is attained would incorrectly certify \(x-x\).
+
+**Proved — table changes justified by these results.**
+
+- **Delta rule.** The routed P232/P235 gated forward lower covers the fixed-scale read at `tensor_engine/claims/recurrence.py:732,769–774`: `delta_rule_readout_moment[1]`, `delta_rule_unroll[0]`, and the fixed key-count gain where that role is emitted. `equicorrelated_sum[1]` is already `exact`. This certifies the returned scale of `FORWARD` at `tensor_engine/primitives/delta_rule.py:202–209`. It does not assert literal temporal score decorrelation, trained path alignment, or attainment over growing counts.
+- **Attend.** Add a gated **whole forward read** lower, at the value scale for fixed visible count and order-one normalized probabilities. Use it as an alternative proof for the returned `attend_mean_plus_noise` output where the exponents match. Keep the common-part and score-mean helper classifications at `tensor_engine/claims/positivity.py:821,825,829–832` for their existing meanings. Centered independent \(W_v\) gives \(\mathbb E[o\mid Z,q,k]=0\) while \(\mathbb E[o^2\mid Z]>0\), so a proof of the output cannot prove a nonzero mean. Keep `:827` as its existing conditional noise proof; the fresh-Gram proof supplies an alternative with different premises. Its covariance is \(C_v\), whereas `attend_noise_lower` at `:391–403` uses uncorrelated position noise.
+- **Shortconv and bottleneck.** No existing `upper_only` entry needs promotion. The random-tap and fresh-linear entries already cover their reads. The trained and zero-init grown entries describe different quantities. The bounded-decay forward lower is already present.
+- **Solver integration.** A whole-read proof must identify the same returned claim instance or be explicitly registered as a certified forward alternative. A new key unconnected to the symbolic reading accomplishes nothing. Preserve the factor and shared-instance logic at `tensor_engine/claims/attainment.py:135–160,246–266` and the forward attribution at `tensor_engine/solve.py:1690`. On a failed structural predicate, `gated` returns `upper_only`. The solver then propagates attained dependencies, requires equality for negative forward dependencies, recomputes the whole envelope, and attaches rank 27 only to remaining divided names. See `tensor_engine/solve.py:934–971,4965–4967`.
+
+**Proved — initialization boundary and `Stated`.** `derive_for` at `tensor_engine/solve.py:2927–2936` has no executed `InitLaw` argument. A traced parameter’s base classification and the later executable draw are distinct: `frontend.py:919–942` can skip, zero, redraw normally, redraw uniformly or orthogonally, or retain and rescale. An unconditional Gaussian certificate therefore needs law evidence carried into the derivation or checked when its result is specialized to the init plan. If a generic derivation exposes a conditional result, its premise should explicitly say **independent fresh Gaussian projection rows at the declared fan-in scales**, naming the sources that use it. A known uniform, orthogonal or retained plan fails this particular gate; it must not be reported as satisfying a Gaussian premise. The moment-only shortconv, bottleneck and applicable P235 row-zero proofs remain available. The distinction matters even at the same Gram: a Rademacher projection on a single nonzero input coordinate has \(X^2-1=0\) after unit scaling, while the Gaussian read of that polynomial has positive second moment.
+
+## 4. Release and golden consequences
+
+**Proved — baseline and V4.1 audit.** The baseline lists only `delta_rule`, `delta_rule_1`, `delta_rule_2` for the hybrids. The V4.1 rendering lists the following 13 other divisors in both optimizer sections. The grouping records the failed hypothesis for every listed name. Sources are `results/pro_answers/P157-gdn-engine.txt:68,194`, `P157-kda-engine.txt:71,203`, `P156-engine-9ca8e43e5.txt:175,264` and `results/pro_answers/verify/P232.md:26–33`.
+
+| V4.1 divisors | Why this certificate supplies no new lower |
+|---|---|
+| `dec.stream` | The decoder receives the carried encoder stream. Its coordinates are state variables of earlier blocks. There is no fresh projected-value leaf for this read. `experiments/models/deepseek.py:366–376`. |
+| `flatten_1`, `flatten_2`, `flatten_3`, `flatten_4`, `flatten_5` | Flattening reindexes a copy stream. It preserves the underlying mean square but cannot establish the missing lower on its input. The fresh weight in the following hyperconnection projects **from** the flattened, normalized stream. `deepseek.py:71–77,299–301`. |
+| `hyper_residual`, `hyper_residual_2` | The executed output combines \(BX\) with a gated branch. It reads old copies \(X\) directly, with gates depending on that stream. It lacks the joint fresh-projection representation and a noncancellation witness for this sum. `deepseek.py:258–268`. |
+| `mix_2`, `mix_3`, `mix_4`, `mix_6`, `mix_7` | These sublayer and collapse reads weight existing copies of \(X\). The gate projection may be fresh conditional on \(X\), but the values are those same carried copies. A fixed copy count and positive sigmoid weights do not establish the missing stream lower. `deepseek.py:71–77,266–268,289–301`. |
+
+**Heuristic — predicted diff, conditional on implementation.** The unmodified envelope check should remove rank 27 from GDN/AdamW, GDN/Muon, KDA/AdamW and KDA/Muon, with coefficient values unchanged. The archived accounting attributes **1,722 of 2,884** name–coefficient reads to those four sections. The theorem predicts **zero** further removals in V4.1 and **zero** golden-section removals. `attn_norm_unit` uses the default growing sequence at `tensor_engine/model_zoo/models.py:188–211`; `pretrained_ngpt` has pretrained sources at `tests/models_pretrained.py:29–32`. The counts are from recorded derivation output and `results/pro_answers/verify/P235.md:19–20,61–65`; the post-change diff has not been executed. No conclusion here changes names 2, 3, 5, 10 or 58.
+
+## 5. Numerical evidence and exact execution oracles
+
+**Numerical — archived executed scan.** The P235 four-width probe uses the shipped scan. The higher-replication `probe5b_row0` evaluates the exact row-zero identity from the executed mixer slots. These are different measurements.
+
+| Width | GDN all-position ms | KDA all-position ms | GDN higher-replication row 0 | KDA higher-replication row 0 |
+|---:|---:|---:|---:|---:|
+| 128 | \(1.091\,10^{-3}\) | \(1.075\,10^{-3}\) | — | — |
+| 256 | \(1.066\,10^{-3}\) | \(1.100\,10^{-3}\) | \(9.5952\,10^{-5}\) | \(9.6786\,10^{-5}\) |
+| 512 | \(1.092\,10^{-3}\) | \(1.033\,10^{-3}\) | — | — |
+| 1024 | \(1.094\,10^{-3}\) | \(1.093\,10^{-3}\) | \(1.0085\,10^{-4}\) | \(9.8298\,10^{-5}\) |
+
+**Proved — floor used in that comparison.** Under the refereed P235 row-zero hypotheses and its unit-RMS input convention, the probe’s factors give
+\[
+ \tfrac14\cdot\tfrac1{64}\cdot
+       \left(\tfrac13\cdot\tfrac14\cdot\tfrac14\right)
+ =\tfrac1{12288}=8.1380208333\ldots\,10^{-5}.
+\]
+This is a **row-zero** floor; its direct contribution to a mean over \(T\) positions is \(1/(12288T)\). **Numerical.** The four higher-replication means exceed the row-zero floor. Two lower-replication row-zero estimates in the four-width log fall below it. The disjoint-channel control gives exactly zero throughout the scan. The archived shortconv probe checks a conditional covariance against 40,000 projected rows, with relative discrepancy \(0.009586\); it does not supply the missing width sweep. See `scratchpad/ref6/P235/{probe5_divisor.out,probe5b_row0.out,probe3_law.out}` in the supplied probe directory and `results/pro_answers/verify/P235.md:11–19`.
+
+**Proved — attention execution oracle, including a Gram-uniform numerical threshold.** Use \(T=2,d=1\), unit projection scales, unit score multiplier, no QK norm, and tokens with unit diagonal Gram and correlation \(\rho\). Put \(z=(1-\rho)/2\). For the second causal row, direct decomposition of the two values into their half-sum and half-difference gives
+\[
+ \phi_1(\rho)=1-z+z\,\mathbb E\tanh^2(\sqrt z\,GH),
+ \qquad G,H\overset{\mathrm{iid}}{\sim}N(0,1).
+\]
+Indeed the two value components are uncorrelated with variances \(1-z,z\), independent of the scores; half the score difference has law \(\sqrt z\,GH\). For \(z\le1/2\) the first term is at least \(1/2\). For \(z\ge1/2\), restrict to \(|G|,|H|\ge1\). A closed-form floor over **every** such Gram is therefore
+\[
+ L=\tfrac12\operatorname{erfc}(1/\sqrt2)^2\tanh^2(1/\sqrt2)>0.
+\]
+At widths \(128,256,512,1024\), choose the two tokens to be opposite unit-RMS vectors. Then \(\rho=-1\) exactly at every width, and the expected second-row mean square is exactly \(\mathbb E\tanh^2(GH)>L\) at every width. Zeroing the query gives exactly zero on that same row and Gram. Measuring only the tensor average would hide this control behind the surviving first row.
+
+**Proved — shortconv execution oracle.** Use the same tokens, one unit-scale projected channel and two independent centered taps of variance \(1/2\). The first-row, second-row and pooled mean squares are respectively \(1/2,1,3/4\) at **each** of the four widths. The current-tap theorem gives the pooled lower bound \(1/2\). For a cancellation control use two identical tokens and deterministic taps \((1,-1)\); the second row is exactly zero. For the structural controls a growing sequence rejects the fixed-prefix attention/scan gate, zero-init q rejects the fresh-q gate, and disjoint q/k channels reject the common-channel gate. A gate rejection makes no assertion that every output of that graph vanishes.
+
+**Proved — execution boundary.** The corresponding shipped observation point is `GraphModel.forward(..., record=True, inputs=...)` at `tensor_engine/torch_model.py:539–556`, recording raw outputs before normalization or readout. The paths are `primitives/contract.py:281`, `softmax.py:174`, `attend.py:236`, `shortconv.py:184`, and `delta_rule.py:727–728`. The attention and shortconv numbers immediately above are population oracles, not claimed sample results.
+
+## 6. Lean statements and proof route
+
+**Proved — general statement, in Lean notation.** Use `I := Fin T`, `V := EuclideanSpace ℝ I`, `Mat := Matrix I I ℝ`, latent space `(Fin m → V) × Ξ`, and `P := (Measure.pi (fun _ : Fin m => stdGaussian V)).prod ν`. Define `read C ω` by applying `F` to the rows `c i • Matrix.toEuclideanCLM (𝕜 := ℝ) (CFC.sqrt C) (ω.1 i)` and to `ω.2`. With those local definitions, the target signature can be written as follows. It is a proposed declaration; no Lean build was run.
+
+```lean
+theorem fixedRead_attained_iff
+    (hK : IsCompact K) (hne : K.Nonempty)
+    (hpsd : ∀ C ∈ K, C.PosSemidef)
+    (hF : Continuous F)
+    (hB : Integrable B P)
+    (hdom : ∀ C ∈ K, ∀ᵐ ω ∂P, ‖read C ω‖ ^ 2 ≤ B ω) :
+    ContinuousOn (fun C => ∫ ω, ‖read C ω‖ ^ 2 ∂P) K ∧
+      ((∃ b : ℝ, 0 < b ∧
+          ∀ C ∈ K, b ≤ ∫ ω, ‖read C ω‖ ^ 2 ∂P) ↔
+        ∀ C ∈ K, ¬ (∀ᵐ ω ∂P, read C ω = 0))
+```
+
+**Proved — formalization steps.**
+
+1. Open `MatrixOrder` and `Matrix.Norms.L2Operator`, as the pinned Mathlib does in `Probability/Distributions/Gaussian/Multivariate.lean:43–44`. Use `Matrix.posSemidef_is_closed`, the closed diagonal inequalities, the two-coordinate bound \(|C_{rs}|^2\le C_{rr}C_{ss}\), and `Metric.isCompact_iff_isClosed_bounded`. The identity matrix witnesses nonemptiness for \(a\le1\).
+2. Use `Matrix.nonneg_iff_posSemidef` and restrict `CFC.continuousOn_sqrt` to \(K\). Mathlib’s `ProbabilityTheory.multivariateGaussian` already uses exactly the square-root pushforward at `Multivariate.lean:166–168`. `charFun_stdGaussian` and `charFun_multivariateGaussian` identify the law of the original rectangular projection. The product over independent rows then gives `P`.
+3. Compose continuity with each finite evaluation, scalar multiplication and `F`. Apply `MeasureTheory.continuousOn_of_dominated`; the sequential alternative is `MeasureTheory.tendsto_integral_of_dominated_convergence`. Use `MeasureTheory.integral_eq_zero_iff_of_nonneg_ae`, `norm_eq_zero`, and `IsCompact.exists_isMinOn` for the equivalence. For the support-point form, positive measure of every Gaussian open box follows from `gaussianReal_absolutelyContinuous'` and the finite product law. For the moment-free variant apply the same proof to the clipped integrand with envelope one. [Mathlib’s Bochner integral lemmas](https://leanprover-community.github.io/mathlib4_docs/Mathlib/MeasureTheory/Integral/Bochner/Basic.html)
+
+**Proved — executed scan statement.** In namespace `TensorEngine.DeltaMemory`, fix `i : Fin dk`, `j : Fin dv`, `t : Fin T`, `β := fun _ => (1/2 : ℝ)`, and
+`S := deltaRuleState true k v decay β (fun _ _ => 0)`.
+Assume `∀ s l, l ≠ i → k s l = 0`, the corresponding support condition for `q t`, and for each \(s\), `0 ≤ decay s i`, `β s * (k s i)^2 ≤ 1`, `0 ≤ k s i * v s j`. A precise target is
+
+```lean
+(∀ s : Fin T, β s * |k s i * v s j| ≤ S (s.val + 1) i j) ∧
+  |q t i| * β t * |k t i * v t j| ≤
+    |Ops.deltaRuleScan true q k v decay β t j|
+```
+
+Use `deltaRuleState_zero` for the base and `deltaRuleState_succ_fin` for each successor. Expand `Ops.deltaRuleStep_apply` and reduce the inner sum to `i` with `Finset.sum_eq_single`. Ring normalization gives the scalar recurrence above. `mul_nonneg`, the induction hypothesis and `abs_of_nonneg` give the first conjunct. Rewrite the second with `deltaRuleScan_eq_state`, collapse the query sum, and use `abs_mul`. The witness corollary adds `q t i = 1`. These steps reuse `formal/TensorEngine/Proofs/Recurrence/Step.lean:19,25,39` and `formal/TensorEngine/OpsReal/Recurrence.lean:10` directly.
+
+**Proved — executed attention statement.** The deterministic lemma needed before applying `fixedRead_attained_iff` is small. Given `u h : Fin T → ℝ`, assume on `s ≤ t` that `0 ≤ u s * (Real.exp (h s) - Real.exp (-h s))`, strictly at `t`. Conclude
+\[
+ \operatorname{Ops.attend}(\operatorname{Ops.causalSoftmaxRow}\ t\ h)\ u\ne0
+ \quad\lor\quad
+ \operatorname{Ops.attend}(\operatorname{Ops.causalSoftmaxRow}\ t\ (-h))\ u\ne0 .
+\]
+Rewrite using `Ops.attend_eq` and `Ops.causalSoftmaxRow_eq` at `formal/TensorEngine/OpsReal.lean:85,93`. Both denominators are positive by `Real.exp_pos` and the visible index `t`. If both reads vanish, both numerators vanish. Subtract the finite sums and use `Finset.sum_pos'` with the strict summand at `t` for a contradiction. `Programs.AttnNet.softmaxRow_lip` at `Proofs/AttentionLimit/Softmax.lean:88` supplies continuity of the executed row. For the other instances, `Ops.shortConv_apply` supplies the padded sum, `fresh_weight_conditioning_sum_identity_holds` at `Proofs/Positivity.lean:131` supplies the existing fresh-weight conditioning algebra where its hypotheses match, and `integral_sq_gauss`, `sym_pair_sq` and `gauss_silu_sq` in `Proofs/ActLower/Gaussian.lean:31,91,315` supply scalar moment lemmas. The new work is the compact-support theorem and the joint primitive witnesses, each tied to the forward scale the solver actually divides by.
