@@ -32,6 +32,48 @@ theorem localizedAverage_eq_on (P : PLProgram S T L p) (n : C → ℕ) (c : C) (
       (localizationEvent S n R B T) := by
   sorry
 
+private theorem clip_factor_pow_le {B : ℝ} (hB : 1 ≤ B) (q : ℕ) :
+    (1 + 2 * B) ^ q ≤ 3 ^ q * B ^ q := by
+  rw [← mul_pow]
+  exact pow_le_pow_left₀ (by linarith) (by linarith) q
+
+private theorem clipped_lipD_le {D K B : ℝ} (hD : 0 ≤ D) (hK : 0 ≤ K)
+    (hL : 0 ≤ L) (hR : 1 ≤ R) (hB : 1 ≤ B) {k : ℕ} (hk : k ≤ T) :
+    lipD R D (max (L * (1 + 2 * B) ^ p) (Real.sqrt R * (L * (1 + 2 * B) ^ p))) K k ≤
+      lipD R D (Real.sqrt R * L * 3 ^ p) K T * B ^ (p * T) := by
+  let ℓ := L * (1 + 2 * B) ^ p
+  let A := Real.sqrt R * L * 3 ^ p
+  let Q := (1 + K) * (1 + A)
+  have hℓ : 0 ≤ ℓ := mul_nonneg hL (pow_nonneg (by linarith) p)
+  have hA : 0 ≤ A := mul_nonneg (mul_nonneg (Real.sqrt_nonneg R) hL) (by positivity)
+  have hQ : 1 ≤ Q := one_le_mul_of_one_le_of_one_le (by linarith : 1 ≤ 1 + K)
+    (by linarith : 1 ≤ 1 + A)
+  -- Each step costs at most one factor B^p, including the additive one in lipD.
+  have hstep : (1 + K) * (1 + Real.sqrt R * ℓ) ≤ Q * B ^ p := by
+    rw [show Q * B ^ p = (1 + K) * ((1 + A) * B ^ p) from mul_assoc _ _ _]
+    refine mul_le_mul_of_nonneg_left ?_ (by linarith)
+    calc
+      _ ≤ B ^ p + Real.sqrt R * (L * (3 ^ p * B ^ p)) := add_le_add (one_le_pow₀ hB)
+        (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left (clip_factor_pow_le hB p) hL)
+          (Real.sqrt_nonneg R))
+      _ = _ := by
+        dsimp only [A]
+        ring
+  -- Both the prefactor and the power are bounded at the full horizon.
+  have hpow : ((1 + K) * (1 + Real.sqrt R * ℓ)) ^ k ≤ Q ^ T * B ^ (p * T) := calc
+    _ ≤ (Q * B ^ p) ^ k := pow_le_pow_left₀ (by positivity) hstep k
+    _ ≤ (Q * B ^ p) ^ T := pow_le_pow_right₀
+      (one_le_mul_of_one_le_of_one_le hQ (one_le_pow₀ hB)) hk
+    _ = _ := by rw [mul_pow, pow_mul]
+  have hk' : (k : ℝ) + 1 ≤ (T : ℝ) + 1 := by exact_mod_cast Nat.succ_le_succ hk
+  unfold lipD
+  rw [max_eq_right (le_mul_of_one_le_left hℓ (Real.one_le_sqrt.2 hR))]
+  calc
+    _ ≤ ((T : ℝ) + 1) * Real.sqrt R * D * (Q ^ T * B ^ (p * T)) :=
+      mul_le_mul (mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hk' (Real.sqrt_nonneg R)) hD)
+        hpow (pow_nonneg (by positivity) k) (by positivity)
+    _ = _ := (mul_assoc _ _ _).symm
+
 /-- Unnormalized Euclidean form of P72 (30), with a common polynomial envelope for the prefix. -/
 theorem projected_clipped_vector_lipschitz (P : PLProgram S T L p) (hR : 1 ≤ R) :
     ∃ H : ℝ, 0 ≤ H ∧ ∀ (n : C → ℕ) (N : ℕ), Balanced n R N → ∀ B : ℝ, 1 ≤ B →
@@ -39,7 +81,45 @@ theorem projected_clipped_vector_lipschitz (P : PLProgram S T L p) (hR : 1 ≤ R
         ‖outVec (S.clipped B) n (projectedWeights S n R W) k -
           outVec (S.clipped B) n (projectedWeights S n R W') k‖ ≤
           H * B ^ (p * T) * Real.sqrt (∑ i, (W i - W' i) ^ 2) := by
-  sorry
+  let D := biasBudget S T
+  let K := Kstar R ((S.M : ℝ) + 1)
+  have hD : 0 ≤ D := Finset.sum_nonneg fun _ _ => abs_nonneg _
+  have hK : 0 ≤ K := Kstar_nonneg _ _
+  have hL := P.L_nonneg
+  let H := lipD R D (Real.sqrt R * L * 3 ^ p) K T
+  have hH : 0 ≤ H := by
+    dsimp only [H, lipD]
+    positivity
+  refine ⟨H, hH, ?_⟩
+  intro n N hn B hB k W W'
+  have hB0 : 0 ≤ B := zero_le_one.trans hB
+  let S' := S.dropMoments.clipped B
+  let w := projectedWeights S n R
+  -- Dropping the unused moment maps leaves only the original input biases.
+  have hb (j : ℕ) (hj : j < T) : |S'.σ j * S'.φ j 0 0| ≤ D ∧ |S'.ψ j 0 0| ≤ D := by
+    constructor
+    · calc
+        _ = |S.σ j * S.φ j 0 0| :=
+          congrArg (fun x : ℝ => |x|) (clipped_bias (S := S.dropMoments) hB0 j).1
+        _ ≤ D := Finset.single_le_sum (f := fun t : Fin T => |S.σ t * S.φ t 0 0|)
+          (fun _ _ => abs_nonneg _) (Finset.mem_univ (⟨j, hj⟩ : Fin T))
+    · change |(0 : ℝ)| ≤ D
+      rwa [abs_zero]
+  have heq (Z : WIdx S n → ℝ) : outVec S' n Z k = outVec (S.clipped B) n Z k :=
+    outVec_dropMoments (S.clipped B) (P.clipped hB0).momentFree n Z k.isLt
+  -- The projected seeds satisfy the operator bound and contract Euclidean distance.
+  have hmem (Z : WIdx S n → ℝ) : w Z ∈ operatorEvent S' n K :=
+    (spectralProjection_minimizes S n R (WithLp.toLp 2 Z)).1
+  have hdist : Real.sqrt (∑ i, (w W i - w W' i) ^ 2) ≤ Real.sqrt (∑ i, (W i - W' i) ^ 2) := by
+    have h := (spectralProjection_retraction S n R).1.dist_le_mul (WithLp.toLp 2 W) (WithLp.toLp 2 W')
+    simpa only [EuclideanSpace.dist_eq, Real.dist_eq, sq_abs, PiLp.toLp_apply, NNReal.coe_one, one_mul] using h
+  let ℓ := L * (1 + 2 * B) ^ p
+  calc
+    _ = ‖outVec S' n (w W) k - outVec S' n (w W') k‖ := by rw [heq (w W), heq (w W')]
+    _ ≤ lipD R D (max ℓ (Real.sqrt R * ℓ)) K k * Real.sqrt (∑ i, (w W i - w W' i) ^ 2) :=
+      outVec_sub_norm_le S' (P.dropMoments.clipped hB0) hb hn hK (hmem W) (hmem W') k.isLt
+    _ ≤ _ := mul_le_mul (clipped_lipD_le (p := p) hD hK hL hR hB k.isLt.le) hdist
+      (Real.sqrt_nonneg _) (mul_nonneg hH (pow_nonneg hB0 _))
 
 /-- Averaging the clipped test gains the inverse square root of its class width in P72 (31). -/
 theorem localizedAverage_lipschitz (P : PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
@@ -47,7 +127,46 @@ theorem localizedAverage_lipschitz (P : PLProgram S T L p) (hψ : Limits.PseudoL
     ∃ H : ℝ, 0 ≤ H ∧ ∀ (n : C → ℕ) (N : ℕ), Balanced n R N → ∀ B : ℝ, 1 ≤ B →
       ∀ W W', |localizedAverage S n R B c ψ W - localizedAverage S n R B c ψ W'| ≤
         (H * B ^ (p * T + pψ) / Real.sqrt N) * Real.sqrt (∑ i, (W i - W' i) ^ 2) := by
-  sorry
+  obtain ⟨V, hV, hvec⟩ := projected_clipped_vector_lipschitz S P hR
+  refine ⟨|Lψ| * 3 ^ pψ * (T : ℝ) * V, by positivity, ?_⟩
+  intro n N hn B hB W W'
+  have hB0 : 0 ≤ B := zero_le_one.trans hB
+  let A := |Lψ| * (1 + 2 * B) ^ pψ
+  let d := Real.sqrt (∑ i, (W i - W' i) ^ 2)
+  let rows (Z : WIdx S n → ℝ) (i : Fin (n c)) :=
+    history (S.clipped B) c (execute (S.clipped B) n (projectedWeights S n R Z) T) i
+  let col (j : Fin T) : Vec (n c) := WithLp.toLp 2 fun i => rows W i j - rows W' i j
+  have hA : 0 ≤ A := mul_nonneg (abs_nonneg _) (pow_nonneg (by linarith) pψ)
+  -- The clipped test ignores the scalar arguments of the row-average estimate.
+  have hf (μ μ' u v : Fin T → ℝ) : |clipTest B ψ u - clipTest B ψ v| ≤
+      A * ((∑ j, |μ j - μ' j|) + ∑ j, |u j - v j|) :=
+    (clipTest_sub_le hψ hB0 u v).trans (mul_le_mul_of_nonneg_left
+      (le_add_of_nonneg_left (Finset.sum_nonneg fun _ _ => abs_nonneg _)) hA)
+  have havg : |localizedAverage S n R B c ψ W - localizedAverage S n R B c ψ W'| ≤
+      A * ∑ j, ‖col j‖ / Real.sqrt (n c) := by
+    have h := abs_rowMap_avg_sub_le (f := fun (_ : Fin T → ℝ) u => clipTest B ψ u)
+      (hn.pos c) hA hf 0 0 (rows W) (rows W')
+    simpa only [Pi.zero_apply, sub_self, abs_zero, Finset.sum_const_zero, zero_add] using h
+  -- Each column reads a single output class, and balance gives √N ≤ √(n c).
+  have hN : 0 < Real.sqrt (N : ℝ) := Real.sqrt_pos.2 (zero_lt_one.trans_le hn.one_le)
+  have hd : 0 ≤ d := Real.sqrt_nonneg _
+  have hcol (j : Fin T) : ‖col j‖ / Real.sqrt (n c) ≤ V * B ^ (p * T) * d / Real.sqrt N := by
+    have h : ‖col j‖ ≤ V * B ^ (p * T) * d :=
+      (norm_history_execute_sub_le (S.clipped B) (projectedWeights S n R W)
+        (projectedWeights S n R W') c j).trans (hvec n N hn B hB j W W')
+    exact (div_le_div_of_nonneg_right h (Real.sqrt_nonneg _)).trans
+      (div_le_div_of_nonneg_left (mul_nonneg (mul_nonneg hV (pow_nonneg hB0 _)) hd)
+        hN (Real.sqrt_le_sqrt (hn.lower c)))
+  calc
+    _ ≤ A * ∑ j, ‖col j‖ / Real.sqrt (n c) := havg
+    _ ≤ (|Lψ| * (3 ^ pψ * B ^ pψ)) * ∑ _j : Fin T, V * B ^ (p * T) * d / Real.sqrt N :=
+      mul_le_mul (mul_le_mul_of_nonneg_left (clip_factor_pow_le hB pψ) (abs_nonneg Lψ))
+        (Finset.sum_le_sum fun j _ => hcol j) (Finset.sum_nonneg fun _ _ =>
+          div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)) (by positivity)
+    _ = _ := by
+      rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, pow_add]
+      dsimp only [d]
+      ring
 
 /-- P72 (35) bounds the localized test even on seeds outside the good event. -/
 theorem localizedAverage_abs_le (hψ : Limits.PseudoLipschitz ψ Lψ pψ) :
