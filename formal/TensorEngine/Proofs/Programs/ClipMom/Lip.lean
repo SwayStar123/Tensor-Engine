@@ -106,7 +106,19 @@ def squareRun (X : GenX.InMap) (n : ℕ) : ProfileRun (S0 mat tr) (wd n) where
 /-- The one-class adapter preserves the square evaluator at every seed and width. -/
 theorem squareRun_executes {X : GenX.InMap} (hx : GenX.Meas X) (n T : ℕ) :
     (squareRun mat tr X n).Executes T := by
-  sorry
+  refine ⟨?_, fun k _ i => measurable_col (mat := mat) (tr := tr) hx k i⟩
+  intro W k _ i
+  -- Reading the padded prefix at a valid row recovers the stage-k array.
+  have hprefix : (fun (j : Fin n) (b : Fin k) => (squareRun mat tr X n).paddedHistory W k b j) =
+      GenX.gvarsT mat tr X n k (mats mat tr W) := by
+    funext j b
+    exact (eg_of_lt (col mat tr X n W b) j).trans (stage_col X W b j).symm
+  change col mat tr X n W k i = applyOp (S0 mat tr) (wd n) W k
+    (eg (X k (fun (j : Fin n) (b : Fin k) => (squareRun mat tr X n).paddedHistory W k b j))) i
+  rw [hprefix, col_eq X W k]
+  -- Both orientations use the same seed block and factor on the finite coordinates.
+  simp only [act, applyOp, S0, ProgramsModes.uSpec]
+  split_ifs <;> simp only [eg_of_lt] <;> rfl
 
 /-- P71 Lemma 6 at one class has no loss from comparing source and target widths. -/
 theorem squareRun_boundedLip_of_blip {X : GenX.InMap} {T : ℕ} {ℓ β : ℝ} (h : BLip X T ℓ β) (n : ℕ) :
