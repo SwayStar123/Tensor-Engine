@@ -77,9 +77,9 @@ def _stepped(r):
 @cached.cache
 def _first_steps(model, first_seed=0, perturbed=None) -> dict:
     """{("width", "delta", "group -> tensor"): Check}: each stepped group's first step alone, its layer outputs'
-    change slope along width against the derivation with that group alone stepped, read as conformance reads a
-    change row (`validate.compared`: undetermined across a crossover or on violated requirements, one-sided where
-    bounded)."""
+    change slope along width against the derivation with that group alone stepped (selections re-drawn, as the
+    measured step re-draws them), read as conformance reads a change row (`validate.compared`: undetermined across a
+    crossover or on violated requirements, one-sided where bounded)."""
     from tests.slope_null import alone, evaluated
     r = _release(model)
     graph, d = r.traced.graph, r.derivation
@@ -100,6 +100,8 @@ def _first_steps(model, first_seed=0, perturbed=None) -> dict:
         try:
             e = evaluated(d, alone(d, g))
         except MissingScale as need:    # a zero-init parameter frozen at zero has no scale (neither drawn nor grown)
+            if need.args != ("grown",):
+                raise
             for t, f in slopes.items():
                 checks["width", "delta", f"{g} -> {t}"] = Check(
                     "delta", f"{g} -> {t}", math.nan, f.slope, f.se, STEP_SEEDS,
@@ -214,7 +216,7 @@ def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypa
         assert planted_keys, fired[group]
         with pytest.raises(AssertionError, match="unlisted") as rejected:
             _ratchet(listed(group, model), checks(model, perturbed=target))
-        assert any(repr(k) in str(rejected.value) for k in planted_keys)
+        assert all(repr(k) in str(rejected.value) for k in planted_keys)
     planted = tuple(known_misses.Miss(group, key, why, "planted", "none", model=model)
                     for group, found in fired.items() for key, why in found.items())
     others = tuple(m for m in known_misses.MISSES if not m.model)    # the gate is silent without release misses

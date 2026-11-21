@@ -42,8 +42,8 @@ class FrontendError(RuntimeError):
 
 
 class MissingScale(KeyError):
-    """A rule needs a scale the evaluation leaves unset (`rulelang` `Need`): a zero-init parameter neither drawn nor
-    grown."""
+    """A rule needs what the evaluation leaves unset (`rulelang` `Need`, its argument names what): a scale, an attribute
+    or a slot."""
 
 
 class UnsupportedMeasurementError(RuntimeError):
