@@ -346,9 +346,10 @@ def test_a_constant_init_weight_has_no_derived_clt_reading():
 
 
 def test_a_row_measured_past_its_rank_crossover_is_undetermined():
-    """A rank "auto" is read at the measurement's own counts (`validate.at_measurement`): batch x positions above the
-    hidden fan at the base reads it full, which holds only up to where the fan meets them (`Derivation.crossed_along`);
-    a row measured past that has no derived exponent over the range and is reported undetermined, not compared."""
+    """A rank "auto" is read at the measurement's own counts (`validate.at_measurement`): fixed batch x positions above
+    the hidden fan at the base are the rank in the limit, which holds only from where the fan meets them
+    (`Derivation.crossed_along`); a row measured across that has no derived exponent over the range and is reported
+    undetermined, not compared."""
     g = Graph()
     hidden = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
@@ -363,9 +364,9 @@ def test_a_row_measured_past_its_rank_crossover_is_undetermined():
 
 
 def test_a_row_measured_past_a_fixed_fan_out_crossover_is_undetermined():
-    """A fixed fan-out above the growing fan-in at the base: the read rank is the fan-in exactly (the base regime)
-    until it meets the fan-out at 128 / 32 = 4x, past which it is fixed ("below"); a measurement reaching past it is
-    reported undetermined, not compared."""
+    """A fixed fan-out above the growing fan-in at the base: the read rank is the fixed fan-out (the limit's), holding
+    from where the fan-in meets it at 128 / 32 = 4x ("above"); a measurement across it is reported undetermined, not
+    compared."""
     g = Graph()
     hidden = g.dim("hidden", width=1)
     h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", "h0")
@@ -374,7 +375,8 @@ def test_a_row_measured_past_a_fixed_fan_out_crossover_is_undetermined():
     muon = _reading(MUON)
     crossed = derive_for(validate.at_measurement(g, base, {}, batch=256, seq=1), muon).crossed_along("width", ratios,
                                                                                                      step=1)
-    assert any(c.holds == "below" and c.crossover < max(ratios) for found in crossed.values() for c in found)
+    assert any(c.holds == "above" and min(ratios) < c.crossover < max(ratios) for found in crossed.values()
+               for c in found)
     _assert_crossed_undetermined(conformance(g, muon, "width", ratios=ratios, base=base, batch=256, seq=1, seeds=1),
                                  crossed, g)
 
@@ -1187,13 +1189,14 @@ def test_a_position_rows_share_holds_at_both_gradient_scales(scale):
 
 def test_muon_rank_reading_crosses_where_the_width_meets_the_rows_read():
     """A token table read by B T = 128 uses per step at vocab 128 spans up to 128 rows: under Muon's rank reading its
-    step has rank min(d, rows), so its exponent holds below the width where d (32 at the base) meets them, 4x (the
-    engine read one column per step, rank one, and recorded no crossover)."""
+    step has rank min(d, rows), the fixed rows in the limit, holding above the width where d (32 at the base) meets
+    them, 4x (the engine read one column per step, rank one, and recorded no crossover)."""
     from tensor_engine.primitives.grouped import GROUPED_BASE, grouped_block
     g = validate.at_measurement(grouped_block(), {**GROUPED_BASE, "vocab": 128}, {}, batch=2, seq=64)
     d = derive_for(g, _reading(MUON))
     rows = [c for c in d.crossovers[("delta", "embed")] if c.tensor == "embed" and c.axis == "width"]
-    assert rows and all(c.crossover == pytest.approx(128 / GROUPED_BASE["d_model"]) for c in rows)
+    assert rows and all(c.crossover == pytest.approx(128 / GROUPED_BASE["d_model"]) and c.holds == "above"
+                        for c in rows)
 
 
 def test_muon_moves_a_position_table_by_its_steps_rank():

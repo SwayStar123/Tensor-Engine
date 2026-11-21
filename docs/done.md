@@ -2062,3 +2062,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.4 partial (2026-10-22):** Norm-Adam finite-state unrolling, five-event construction, and conditional backward/U-row identities; run identity and limit remain open.
 - **TP gaps G3/G9 (2026-11-10).** The TP limit runs `unfold`, affine spatial maps, spatial pooling and packed channel/tap storage on verified physical layouts, and lexicographic tied max pooling; unrecorded layouts are refused.
 - **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.
+- **Rank reading in the limit (2026-11-20, P157 bug class 1):** `rank="auto"` reads min(R, b_in, b_out) as its limit's
+  term, the finite-size side reported as an "above" crossover; Llama wk / wv Shampoo eps L^-2 (was n^-1 L^-2).

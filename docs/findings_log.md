@@ -46,6 +46,32 @@ so ||DF|| <= eps^-1/2 and the tail guard's own criterion (finite particle varian
   8-10% under replica scales spread by e, a normal-approximation threshold at R = 2: both dropped.
 - Erasing beta is radial (P141 §3). A norm with eps no longer claims an infinite vanishing order (|y| ~ |x| / sqrt(eps)
   near 0), and a centred normaliser reads no input as radial (centring can cancel the O(|x|) bound).
+## 2026-11-20 — A fixed count is the rank's limit even where a growing fan is below it at the trace sizes
+
+P157 blind (llama-precond): Llama's wk / wv (n / 4 rows) at 256 tokens per step read r = fan-out at the trace widths,
+where n / 4 < 256, so Shampoo's eps took n^-1 L^-2. As n grows r saturates at the token count: eps L^-2, as at wq.
+The referee's probes agreed (top eigenvalues flat in n; the base reading's eps grew the between-refresh update's
+spectral norm like n^0.24-0.41). Fixed:
+- `read_rank` reads r as the terms' min on every ray: one term's size where it is smallest along every axis, an
+  envelope where terms are smallest along different axes (a weight tied across depth: min(L T, n)).
+- Along each axis the finite-size side is an "above" crossover (wk / wv: 4x the base width).
+- `full_rank_reading` refuses a distinct-input cap that binds in the limit.
+- Measured past the crossover (Shampoo's first-step L on the zoo transformer's W_up1, T = 64 tokens per step, widths
+  128-2048, 12 seeds): trace / rank slope +0.001 and top eigenvalue -0.08, against the derived 0 and the full-rank
+  -1. The median rises toward flat only slowly (local slopes 0.53, 0.21, 0.16, 0.06): the flat-spectrum premise is
+  pre-asymptotic at n / T = 2-8. The test's 24 seeds
+  (trace / rank slope over the widths, derived / finite-size side):
+  - T = 64 at 4-16x, past the 2x crossover: Shampoo -0.002 +- 0.007 (0 / -1), SOAP +0.089 +- 0.004 (0 / -1/2);
+  - T = 512 at 1-4x, below the 16x crossover: Shampoo -0.97 +- 0.02, SOAP -0.51 +- 0.01, the finite-size side.
+- Open: at n / T <= 8 the flat-spectrum premise (`FLAT_GRADIENT_SPECTRUM`) is not met (the median above), and SOAP's
+  +0.089 +- 0.004 against the derived 0 is about 22 standard errors off: unexplained (pre-asymptotic or the
+  rotated statistic's own law), not counted as agreement.
+- The MoE case's router (`route`): its "scores" deviation under Muon (+0.26 to +0.28 against the reading N) is gone.
+  The limit reads the fixed 32 positions per step, and the fast tier conforms. feature_softmax's W_router deviation
+  is a different case and stays declared.
+- Consequence: where a trace has more tokens per step than its widths (the release models at 1024 or more), every
+  rank-reading optimizer's hidden rows take the fixed-rank limit, the full-rank regime only below the reported
+  crossover (about tokens / width). AdamW, Muon and Moonlight read no rank: their rules, the demos', are unchanged.
 
 ## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
 

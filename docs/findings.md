@@ -1,3 +1,4 @@
+- [A fixed count is the rank's limit even where a growing fan is below it at the trace sizes](findings_log.md#2026-11-20--a-fixed-count-is-the-ranks-limit-even-where-a-growing-fan-is-below-it-at-the-trace-sizes)
 # Findings
 
 Results the engine and its validation produced beyond reproducing published rules: what is believed now, and an
@@ -518,15 +519,17 @@ before they are relied on.
 
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.
-  - Every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts (rank one only for one term per step
-    that no momentum lag lifts; a fixed r > 1 is a flat step of fixed rank,
+  - Every `rank="auto"` reads r = min(R, b_in, b_out) in the limit: the terms' min on every ray, a fixed count even
+    where a growing fan is below it at the trace sizes (rank one only for one term per step that no momentum lag
+    lifts; a fixed r > 1 is a flat step of fixed rank,
     [log](findings_log.md#2026-11-19--a-fixed-rank-above-one-is-flat-not-rank-one)), R the summed hard use count (the product
     of the input extents a parameter is broadcast over, not Adam's P_eff) capped by a fixed vocab feeding it
-    position-wise; past the crossover (≈ R) the other regime holds, sharply at step one
-    ([log](findings_log.md#2026-11-04--the-rank-regimes-crossover-is-sharp-at-step-one-shampoo-soap-and-muon-leave-it-after)). Parameter dimensions match input dimensions from the right, consuming one occurrence.
-  - Under Muon with R below the fans the derived step-one regime ("exactly B") holds nowhere past step one: the lag
-    lift (≈ 140 at R = 16) puts the lifted crossing at the base, so the shipped step-one exponents fail from step 2 on
-    and `rank="auto"` is useful for Muon only where R stays above the fans after the lift (2026-11-05).
+    position-wise; where different terms are the smallest along different axes r is their envelope. Below the
+    reported crossover the finite-size regime holds, sharply at step one
+    ([log](findings_log.md#2026-11-20--a-fixed-count-is-the-ranks-limit-even-where-a-growing-fan-is-below-it-at-the-trace-sizes),
+    [log](findings_log.md#2026-11-04--the-rank-regimes-crossover-is-sharp-at-step-one-shampoo-soap-and-muon-leave-it-after)). Parameter dimensions match input dimensions from the right, consuming one occurrence.
+  - Under Muon with R below the fans the lag lift (≈ 140 at R = 16) puts the lifted R above them at the base, so past
+    step one the derived regime starts only where the fans pass the lifted R (reported, `LAG_LIFT`; 2026-11-05).
   - A parameter shared across depth has one update from the summed layer gradients; its per-layer descent and depth
     capture remain undetermined rather than inheriting the independent-block common-cone certificate.
   - A co-leading unknown or second mean-carrying summand makes the propagated capture law unknown unless a

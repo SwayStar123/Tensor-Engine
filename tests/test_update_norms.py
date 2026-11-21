@@ -283,8 +283,8 @@ def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
 def test_balanced_rules_are_a_position_sum_like_adams():
     """Entries O(1) (claims.BALANCED_UNIT_ROWS), no eps; on more than one term per step the action is a normalised sum
     over positions (`BALANCED_POSITION_SUM`): every matrix's lr is Adam's sign step's, at fixed positions and at
-    positions ~ width, with the uses below and above the fans, and with the fixed fan-out above the base width,
-    where the readout's lr is the sign gain's, not the flat gain's at the rank the counts read (~ width)."""
+    positions ~ width, with the uses below and above the fans, and with the fixed fan-out above the base width, where
+    the readout reads full rank in the limit and its lr is the sign gain's."""
     default = Balanced()
     assert (default.rank, default.cap, default.structure, default.assumes) == (
         "full", None, Structure.SIGN, (BALANCED_POSITION_SUM,))
@@ -301,11 +301,9 @@ def test_balanced_rules_are_a_position_sum_like_adams():
             assert lrs(graph, BALANCED) == lrs(graph, ADAM), (sizes, uses, pos)
     graph = with_base_counts(mlp(), {"in": 1024, "hidden": 64, "out": 512}, 4096)     # no input-set cap
     head = param_geometry(graph)["W_out"]
-    fi, fo, read = head.read_fan_in, head.fan_out, read_rank(head, Balanced()).rank
-    assert read == ExactRank(n)
-    sign, flat = (-mono_max(update_gains(fi, fo, how, rank=r))
-                  for how, r in ((Structure.SIGN, None), (Structure.FLAT, read)))
-    assert lrs(graph, BALANCED)["W_out"] == sign != flat
+    assert read_rank(head, Balanced()).rank == "full"      # the fans are r in the limit (`calculus.read_rank`)
+    assert lrs(graph, BALANCED)["W_out"] == -mono_max(update_gains(head.read_fan_in, head.fan_out, Structure.SIGN,
+                                                                   rank=None))
 
 
 def test_balanced_auto_reads_rank_one_only_for_one_exact_term_without_momentum():

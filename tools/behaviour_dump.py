@@ -150,7 +150,8 @@ def _rank_auto_dump() -> str:
         d = derive_for(graph, opt)
         for name, p in graph.params.items():
             if (reading := opt.rank_reading(p, geometry[name])) is not None:
-                out.append(f"  read {name}: rank={reading.rank} base={reading.base} term={reading.chosen.input} "
+                limits = {axis: term.input for axis, term in reading.limits}
+                out.append(f"  read {name}: rank={reading.rank} base={reading.base} limits={limits} "
                            f"derived={Mono.from_dict(dict(reading.derived))} mu={d.params[name].mu} "
                            f"stated={[s.name for s in reading.stated]}")
         out.append(f"  update_ranks={[(name, str(r)) for name, r in d.assumptions.update_ranks]}")

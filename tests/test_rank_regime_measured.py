@@ -35,7 +35,7 @@ from tests.rank_counts import with_base_counts
 from tests.test_lag_count import horizon
 
 D = torch.float64
-BASE_WIDTH = 16          # below the crossover (R dense, V vocab), so the base reading is unambiguous
+BASE_WIDTH = 16          # below the crossover (R dense, V vocab): the trace widths straddle it, the reading does not
 OUT = 8
 PRESETS = {"muon": MUON, "dual": DUAL, "shampoo": SHAMPOO, "soap": SOAP}
 SIDES = ("below", "above")
@@ -98,9 +98,9 @@ def _at_rank(name: str, rank) -> Chain:
 
 def regimes(case_name: str, name: str) -> tuple[float, float, float]:
     """(below, above, crossover width) of W_h's mu width slope, from the "auto" derivation on the declared base
-    counts: below is the derived exponent, above that of the rank exponent the crossover recorded for W_h's use along
-    width gives past it at step one (the measured step), the crossover its ratio times the base width. A reading
-    without a width crossover: one regime, (s, s, inf)."""
+    counts: above is the derived exponent (the limit's), below that of the rank exponent the crossover recorded for
+    W_h's use along width gives before it at step one (the measured step), the crossover its ratio times the base
+    width. A reading without a width crossover: one regime, (s, s, inf)."""
     graph = CASES[case_name].declared()
     derivation = derive_for(graph, _at_rank(name, "auto"))
     derived = float(derivation.params["W_h"].mu.get("width"))
@@ -109,9 +109,9 @@ def regimes(case_name: str, name: str) -> tuple[float, float, float]:
     if not crossings:
         return derived, derived, math.inf
     (crossing,) = crossings
-    assert crossing.holds == "below", "the base width must sit below the crossover, on the derived exponent's side"
-    past = Mono.from_dict({"width": crossing.dropped})      # without the base counts, whose reading refuses a rank one
-    return derived, _mu_slope(CASES[case_name].graph(), _at_rank(name, past)), crossing.crossover * BASE_WIDTH
+    assert crossing.holds == "above", "the limit's exponent must hold past the crossover, the base below it"
+    before = Mono.from_dict({"width": crossing.dropped})      # without the base counts, whose reading refuses a rank one
+    return _mu_slope(CASES[case_name].graph(), _at_rank(name, before)), derived, crossing.crossover * BASE_WIDTH
 
 
 @lru_cache(maxsize=None)
@@ -389,15 +389,15 @@ def partial_lift(case_name: str, name: str, param: str, step: int) -> float:
 
 
 def lifted_location(case_name: str, name: str, param: str, lift: float) -> float:
-    """The width where ``param``'s derived exponent stops holding with R lifted to ``lift`` R (R constant along width):
-    the derived term's nearest meeting with a term of smaller width exponent, from the reading's base counts."""
+    """The width where ``param``'s derived exponent starts holding with R lifted to ``lift`` R (R constant along width,
+    the limit's term): where the last term of larger width exponent passes the smallest fixed one (lifted R, or a
+    fixed fan below it), from the reading's base counts."""
     reading = _reading(case_name, name, param)
-    uses, chosen, derived = reading.terms[0], reading.chosen, dict(reading.derived)["width"]
-    assert uses.size.get("width") == 0, "the partial lift is read at the base R, so R must not grow along width"
-    assert chosen is not uses, "the base reading must sit on a fan, below R"
-    return BASE_WIDTH * min((term.base * (lift if term is uses else 1.0) / chosen.base)
-                            ** (1 / float(derived - term.size.get("width")))
-                            for term in reading.terms if term.size.get("width") < derived)
+    uses, derived = reading.terms[0], dict(reading.derived)["width"]
+    assert uses.size.get("width") == 0 == derived, "the partial lift is read at the base R, the limit's fixed term"
+    fixed = min(term.base * (lift if term is uses else 1.0) for term in reading.terms if term.size.get("width") == 0)
+    return BASE_WIDTH * max((fixed / term.base) ** (1 / float(term.size.get("width")))
+                            for term in reading.terms if term.size.get("width") > 0 and term.base < fixed)
 
 
 def lift_steps(slow: bool) -> int:
@@ -421,7 +421,7 @@ def _check_lift(steps: int, seeds: dict) -> None:
                 moved[param] = one, past
     assert moved, "the lag lift must move a crossover"
     for param, (one, past) in moved.items():
-        assert min(rank_crossovers(case_name, name, param, steps)) <= past      # the reported bound: at or before it
+        assert max(rank_crossovers(case_name, name, param, steps)) >= past      # the reported bound: at or after it
         widths = side_widths(one, past)
         for at, crossover, other in ((1, one, past), (steps, past, one)):
             lines = side_lines(logs_at(case_name, name, param, widths, seeds, steps, at), widths)
