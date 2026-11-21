@@ -418,9 +418,10 @@ NETSOR_MOMENT_MASTER_COMPLETE = Claim(
                "n^δ-neighbourhood of the executed rows (`ExecStable`, with Gaussian distance moments by the Poincaré "
                "inequality in `DistMoment` / `Concentrate`, `ExecL2`), and the in-probability statement upgrades to "
                "bad events O(n⁻²) (`ProgramsAS.master_complete_of_momBdd`), hence a.s. under every coupling "
-               "(`ProgramsAS.master_as_of_momBdd`). Not covered: random initial scalars θ → θ̊ a.s. (complete "
-               "convergence can fail there, P70 §4; a.s. on the given space is open), A3(1) parameter-only "
-               "moments, non-pseudo-Lipschitz classes. Gaussian weights, square n x n matrices; the constant C is "
+               "(`ProgramsAS.master_as_of_momBdd`). For random initial scalars and A3(1) continuous parameter-only "
+               "moments, `master_initial_ae` gives a.s. convergence on the given space and `master_initial_complete` "
+               "gives summability under complete scalar convergence (P70 §4). Gaussian weights, square n x n "
+               "matrices; the constant C is "
                "non-effective (it depends on the threshold N_ε of the in-probability statement): the rate serves "
                "summability, not a quantitative bound."),
     terms=(),
@@ -989,8 +990,9 @@ NETSOR_INITIAL_SCALARS = Claim(
                "ideal I, degree-1 test averages and every moment have bad events in I against the limits of the "
                "program at c₀; (2) a.s. under any coupling. Proof: `scalar_close_I` (`frozen_close_I` is its "
                "scalar-free case). On the JointPL route the in-probability case, random scalars included, is "
-               "`netsor_moment_random_scalars`; rates and a.s. on the JointPL route are open. Not covered: initial "
-               "vectors on this route."),
+               "`netsor_moment_random_scalars`. The `master_initial_*` claims cover JointPL with initial vectors "
+               "and scalars a.s. on the given space, or completely under complete scalar convergence. The "
+               "arbitrary rate ideal here is specific to the `StableLipAt` result."),
     terms=(),
     lean_identity=f"""
 (∀ {{r : ℕ}} (i : Fin r) (g : (k : ℕ) → (Fin k → ℝ) → ℝ) (k q : ℕ) (L : ℝ), Limits.PseudoLipschitz (g k) L q →

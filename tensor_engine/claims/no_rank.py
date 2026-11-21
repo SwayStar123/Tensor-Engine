@@ -3,7 +3,8 @@
 Lean: statements generated into `formal/TensorEngine/Generated/NoRank.lean`; proofs in `formal/TensorEngine/Proofs/NoRank.lean`
 (lemmas under `formal/TensorEngine/Proofs/Programs/NoRank/`: `Defs` (`MomBdd`, `RankStableOpp`), `JointStab`, `Close`,
 `Master`, `Vectors`, `PLMoments`, `Pivot`, `Opp`, `Stable`, `Rewrite`, `RewriteMaster`, `Witness`, `MlpStep`,
-`ZdotSplit`, `Zdot`, `ZdotMaster`, `SquareMom`, `ScalarMom`, `ScalarTight`, `ScalarLimit`, `ScalarWitness`; execution
+`ZdotSplit`, `Zdot`, `ZdotMaster`, `SquareMom`, `ScalarMom`, `ScalarTight`, `ScalarLimit`, `ScalarWitness` and
+`Proofs/NoRank/Initial/` for TP4 initialization; execution
 stability with scalars in `formal/TensorEngine/Proofs/ProgramsAS/ScalarExec`). Task 40.
 
 The end-goal theorem is TP3's NETSOR⊤+ master theorem without rank stability (`thm:PLNetsorT+MasterTheoremNoRS`, almost
@@ -15,9 +16,10 @@ opposite orientation (`RankStableOpp`): all programs using each matrix in one or
 the mixed cases. For jointly pseudo-Lipschitz programs `MomBdd` holds with no such restriction
 (`netsor_moment_master_joint_pl`), so the master theorem holds at every degree for every one of them; `ZdotMom`
 (sufficient, not shown necessary) remains for the earlier route. Gaussian initial vectors: `netsor_initial_vectors`.
-Random initial scalars (tight, or → θ° in probability): `netsor_moment_random_scalars`. Not covered: parameter-only
-moments (A3(1)), non-pseudo-Lipschitz classes. The TP calculator's Gaussian-matrix rules (`tp/gaussian.py`) read
-`netsor_moment_master_joint_pl`'s constants; no rule computes from the other claims.
+Random initial scalars (tight, or → θ° in probability): `netsor_moment_random_scalars`. The `master_initial_*`
+claims combine Gaussian initial vectors and random initial scalars, with continuous parameter-only moments (A3(1)).
+Row-dependent kernels and tests still require pseudo-Lipschitz regularity. The TP calculator's Gaussian-matrix rules
+(`tp/gaussian.py`) read `netsor_moment_master_joint_pl`'s constants; no rule computes from the other claims.
 """
 from __future__ import annotations
 
@@ -28,7 +30,9 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.NoRank.Rewrite",
                                  "TensorEngine.Proofs.Programs.NoRank.Vectors",
                                  "TensorEngine.Proofs.Programs.NoRank.Witness",
                                  "TensorEngine.Proofs.Programs.General.X.MZdotDefs",
-                                 "TensorEngine.Proofs.ProgramsAS.ScalarDefs")
+                                 "TensorEngine.Proofs.ProgramsAS.ScalarDefs",
+                                 "TensorEngine.Proofs.NoRank.Initial.Encoding")
+LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _PROGRAM = ("NETSOR⊤+ program (`Programs.GenX.gvarsT` with the input map `Programs.GenX.xM σ φ ψ`): M square n x n "
@@ -123,10 +127,8 @@ NETSOR_MOMENT_MASTER_JOINTPL = Claim(
                "gives MomBdd (`Programs.NoRank.netsor_moment_mom_bdd_jointPL`), and "
                "`Programs.NoRank.master_of_momBdd` gives (2) and (3); (4) and (5) are "
                "`Programs.GenX.zdot_identification` (with (4) turning the regression's Gram into the inputs'). Gaussian "
-               "initial vectors: "
-               "`netsor_initial_vectors`; random initial scalars: `netsor_moment_random_scalars`. Not covered: A3(1) "
-               "parameter-only moments, "
-               "non-pseudo-Lipschitz classes. "
+               "initial vectors: `netsor_initial_vectors`; random initial scalars: `netsor_moment_random_scalars`. "
+               "For both together and continuous parameter-only moments (A3(1)), see `master_initial_in_probability`. "
                "Gaussian weights, square matrices, in probability, no rate."),
     terms=(),
     constants=(("hat_covariance", F(1)), ("zdot_coefficient", F(1))),
@@ -469,9 +471,9 @@ NETSOR_MOMENT_RANDOM_SCALARS = Claim(
                "`Programs.NoRank.momBdd_random_scalars`: moment bounds uniform over a cube of scalars, execution "
                "stability in (scalars, matrices) and a grid of mesh 1/n bound the supremum over the cube in "
                "probability; (2) `Programs.NoRank.master_random_scalars`: the executed G-vars stay close to the "
-               "frozen program at θ° (`Programs.GenX.frozen_close_upto`, input maps read at θ_n(W)). Not covered: "
-               "A3(1) parameter-only moments θ' = φ(θ_prev) with φ merely continuous; the almost-sure conclusion on "
-               "the given probability space (P68 R2). Gaussian weights, square matrices, in probability."),
+               "frozen program at θ° (`Programs.GenX.frozen_close_upto`, input maps read at θ_n(W)). For A3(1) "
+               "continuous parameter-only moments and Gaussian initial vectors, see `master_initial_in_probability` "
+               "and `master_initial_ae` (P68 R2). Gaussian weights, square matrices, in probability."),
     terms=(),
     lean_identity=f"""
 (ProgramsAS.JointPLS (fun k (c : Fin 1 → ℝ) (_ : Fin k → ℝ) (u : Fin k → ℝ) => c 0 * (1 + Programs.eg u 0)) ∧
@@ -499,11 +501,149 @@ NETSOR_MOMENT_RANDOM_SCALARS = Claim(
 """,
 )
 
+MASTER_INITIAL_IN_PROBABILITY = Claim(
+    name="master_initial_in_probability",
+    used_by="In-probability form of the TP4 master theorem with initial data (P67 R2a). No rule consumes it",
+    statement=("For a finite NETSOR⊤⁺ program, each width uses independent square matrices with iid Gaussian "
+               "entries and independent iid N(μ, S) initial vector rows, with positive semidefinite S. Measurable initial scalars "
+               "may depend on the entire draw and converge in probability to a deterministic vector c₀. Every "
+               "regular readout converges in probability to the population limit at c₀, whether it selects a "
+               "moment or averages a jointly pseudo-Lipschitz test of the row and scalars through the terminal "
+               "moment. Matrix inputs and row-dependent moments are jointly pseudo-Lipschitz of arbitrary degree, "
+               "and parameter-only moments may be merely continuous (TP4 A3(1)). The theorem imposes no rank "
+               "hypothesis and gives qualitative convergence for square Gaussian programs."),
+    terms=(),
+    lean_identity="""
+∀ {M d r K : ℕ} (P : Programs.NoRank.Initial.Program M d r) (μ : Fin d → ℝ)
+    (S : Matrix (Fin d) (Fin d) ℝ)
+    (hφ : ∀ k < K, Programs.NoRank.Initial.Joint (P.input k))
+    (hψ : ∀ b ≤ K, Programs.NoRank.Initial.Joint (P.ψ b) ∨ Programs.NoRank.Initial.ParameterOnly (P.ψ b))
+    {X : ℕ → Type*} [∀ n, MeasurableSpace (X n)]
+    (ν : ∀ n, Measure (X n)) [∀ n, IsProbabilityMeasure (ν n)] (Q : ∀ n, X n → Programs.NoRank.Initial.Draw M d n)
+    (hS : S.PosSemidef) (hQ : ∀ n, Measurable (Q n)) (hlaw : ∀ n, (ν n).map (Q n) = Programs.IV.ivLaw M n μ S)
+    (θ : ∀ n, X n → Fin r → ℝ) (c₀ : Fin r → ℝ) (hm : ∀ n, Measurable (θ n))
+    (hθ : Programs.CvP ν (fun n x => ‖θ n x - c₀‖) 0)
+    (o : Programs.NoRank.Initial.Readout r d K) (ho : o.Regular),
+  Programs.CvP ν (fun n x => P.eval o (θ n x) (Q n x)) (P.limit μ S o c₀)
+""",
+)
+
+MASTER_INITIAL_AE = Claim(
+    name="master_initial_ae",
+    used_by="Almost-sure readout and moment limits for TP4 Theorem 7.4 (P68 R2, P73 E1). No rule consumes it",
+    statement=("On a given probability space, each width uses independent square matrices with iid Gaussian "
+               "entries and iid N(μ, S) initial vector rows independent of the matrices, with S positive semidefinite. If its initial scalars "
+               "converge almost surely to deterministic c₀, each selected moment or jointly pseudo-Lipschitz "
+               "readout average converges almost surely to its population limit at c₀. Scalars may depend on the "
+               "draw. Matrix inputs and row-dependent moments are jointly pseudo-Lipschitz of any degree and "
+               "parameter-only moments may be continuous (TP4 A3(1)), with no rank hypothesis. With only "
+               "almost-sure input convergence this gives no summability guarantee (P70 §4)."),
+    terms=(),
+    lean_identity="""
+∀ {M d r K : ℕ} (P : Programs.NoRank.Initial.Program M d r) (μ : Fin d → ℝ)
+    (S : Matrix (Fin d) (Fin d) ℝ)
+    (hφ : ∀ k < K, Programs.NoRank.Initial.Joint (P.input k))
+    (hψ : ∀ b ≤ K, Programs.NoRank.Initial.Joint (P.ψ b) ∨ Programs.NoRank.Initial.ParameterOnly (P.ψ b))
+    {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) [IsProbabilityMeasure ν]
+    (Q : ∀ n, Ω → Programs.NoRank.Initial.Draw M d n) (hQ : Programs.NoRank.Initial.GaussianDraws ν μ S Q)
+    (θ : ℕ → Ω → Fin r → ℝ) (c₀ : Fin r → ℝ)
+    (hθ : ∀ᵐ ω ∂ν, Tendsto (fun n => θ n ω) atTop (𝓝 c₀))
+    (o : Programs.NoRank.Initial.Readout r d K) (ho : o.Regular),
+  ∀ᵐ ω ∂ν, Tendsto (fun n => P.eval o (θ n ω) (Q n ω)) atTop (𝓝 (P.limit μ S o c₀))
+""",
+)
+
+MASTER_INITIAL_VECTORS_AE = Claim(
+    name="master_initial_vectors_ae",
+    used_by="Vector-test clause of TP4 Theorem 7.4. No rule consumes it",
+    statement=("Under the Gaussian initialization and TP4 A3 hypotheses of `master_initial_ae`, take any fixed "
+               "finite list of vector outputs given by jointly pseudo-Lipschitz row kernels. They may read the "
+               "initial vectors, matrix outputs and all scalar registers through the terminal moment. The width "
+               "average of any pseudo-Lipschitz test of that list converges almost surely on the given space to "
+               "the corresponding population expectation at the deterministic initial-scalar limit. The result "
+               "allows the scalars to depend on the draw and imposes no rank hypothesis. Discontinuous tests "
+               "fall outside the claim."),
+    terms=(),
+    lean_identity="""
+∀ {M d r K : ℕ} (P : Programs.NoRank.Initial.Program M d r) (μ : Fin d → ℝ)
+    (S : Matrix (Fin d) (Fin d) ℝ)
+    (hφ : ∀ k < K, Programs.NoRank.Initial.Joint (P.input k))
+    (hψ : ∀ b ≤ K, Programs.NoRank.Initial.Joint (P.ψ b) ∨ Programs.NoRank.Initial.ParameterOnly (P.ψ b))
+    {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) [IsProbabilityMeasure ν]
+    (Q : ∀ n, Ω → Programs.NoRank.Initial.Draw M d n) (hQ : Programs.NoRank.Initial.GaussianDraws ν μ S Q)
+    (θ : ℕ → Ω → Fin r → ℝ) (c₀ : Fin r → ℝ)
+    (hθ : ∀ᵐ ω ∂ν, Tendsto (fun n => θ n ω) atTop (𝓝 c₀))
+    {l : ℕ} (v : Fin l → Programs.NoRank.Initial.Test r d K) (hv : ∀ j, Programs.NoRank.Initial.Joint (v j))
+    {f : (Fin l → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : Limits.PseudoLipschitz f L p),
+  let o : Programs.NoRank.Initial.Readout r d K := .test (fun a u => f (fun j => v j a u))
+  ∀ᵐ ω ∂ν, Tendsto (fun n => P.eval o (θ n ω) (Q n ω)) atTop (𝓝 (P.limit μ S o c₀))
+""",
+)
+
+MASTER_INITIAL_COMPLETE = Claim(
+    name="master_initial_complete",
+    used_by="Complete-convergence form for TP4 initialization (P73 E1). No rule consumes it",
+    statement=("For the finite square Gaussian program and TP4 A3 readouts of `master_initial_in_probability`, "
+               "if the measurable initial scalars have summable deviation probabilities from a deterministic "
+               "vector c₀ at every positive tolerance, each regular readout has summable deviation probabilities "
+               "from its population limit at c₀. This implies almost-sure convergence under every coupling of the "
+               "per-width laws. Dependence of the scalars on the Gaussian draw is allowed. The theorem supplies "
+               "summability without a polynomial rate and requires complete convergence of the scalars (P70 §4)."),
+    terms=(),
+    lean_identity="""
+∀ {M d r K : ℕ} (P : Programs.NoRank.Initial.Program M d r) (μ : Fin d → ℝ)
+    (S : Matrix (Fin d) (Fin d) ℝ)
+    (hφ : ∀ k < K, Programs.NoRank.Initial.Joint (P.input k))
+    (hψ : ∀ b ≤ K, Programs.NoRank.Initial.Joint (P.ψ b) ∨ Programs.NoRank.Initial.ParameterOnly (P.ψ b))
+    {X : ℕ → Type*} [∀ n, MeasurableSpace (X n)]
+    (ν : ∀ n, Measure (X n)) [∀ n, IsProbabilityMeasure (ν n)] (Q : ∀ n, X n → Programs.NoRank.Initial.Draw M d n)
+    (hS : S.PosSemidef) (hQ : ∀ n, Measurable (Q n)) (hlaw : ∀ n, (ν n).map (Q n) = Programs.IV.ivLaw M n μ S)
+    (θ : ∀ n, X n → Fin r → ℝ) (c₀ : Fin r → ℝ) (hm : ∀ n, Measurable (θ n))
+    (hθ : ∀ ε > 0, Rate.SummableRate fun n => ν n {x | ε ≤ ‖θ n x - c₀‖})
+    (o : Programs.NoRank.Initial.Readout r d K) (ho : o.Regular),
+  ∀ ε > 0, Rate.SummableRate fun n => ν n {x | ε ≤ |P.eval o (θ n x) (Q n x) - P.limit μ S o c₀|}
+""",
+)
+
+ROWS_NONE = Claim(
+    name="rows_none",
+    used_by="Matrix-free slots in the TP4 initial-data evaluator. No rule consumes it",
+    statement=("At every width and for any draw and scalars, a slot marked `none` appends an exact zero column "
+               "to the prefix ending at that slot, for either orientation. The identity concerns matrix-free "
+               "slots and imposes no regularity on their unused row kernels."),
+    terms=(),
+    lean_identity="""
+∀ {M d r : ℕ} (P : Programs.NoRank.Initial.Program M d r) {k n : ℕ} (hk : P.mat k = none)
+    (c : Fin r → ℝ) (q : Programs.NoRank.Initial.Draw M d n) (i : Fin n),
+  P.rows (k + 1) c q i (Fin.last k) = 0
+""",
+)
+
+READOUT_AS_TEST = Claim(
+    name="readout_as_test",
+    used_by="Reduction of an initial-data readout to a terminal test. No rule consumes it",
+    statement=("When the terminal moment kernel is jointly pseudo-Lipschitz, any regular readout can be "
+               "represented by a jointly pseudo-Lipschitz terminal test. Supplying the executed terminal moment "
+               "reproduces the readout at every width and draw, and supplying its population value reproduces "
+               "the readout limit. `master_initial_ae` covers convergence with a continuous parameter-only "
+               "terminal moment under continuity alone."),
+    terms=(),
+    lean_identity="""
+∀ {M d r K : ℕ} (P : Programs.NoRank.Initial.Program M d r) (μ : Fin d → ℝ)
+    (S : Matrix (Fin d) (Fin d) ℝ) (o : Programs.NoRank.Initial.Readout r d K)
+    (ho : o.Regular) (hψ : Programs.NoRank.Initial.Joint (P.ψ K)),
+  ∃ h : Programs.NoRank.Initial.Test r d K, Programs.NoRank.Initial.Joint h ∧
+    (∀ n c (q : Programs.NoRank.Initial.Draw M d n), P.evalWith h c (P.momentAt K c q K) q = P.eval o c q) ∧
+    ∀ c, P.limitWith μ S h c (P.starMoment μ S K c K) = P.limit μ S o c
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (NETSOR_MOMENT_MASTER_MOMENTS, NETSOR_MOMENT_MASTER_JOINTPL,
                              NETSOR_MOMENT_MASTER_RANK_OPP, NETSOR_MOMENT_MASTER_ZDOT,
                              NETSOR_MOMENT_RANK_UNSTABLE_WITNESS, NETSOR_MOMENT_JOINT_PL_WITNESS,
                              NETSOR_MOMENT_STABLE_ALL_DEGREES,
                              NETSOR_MOMENT_FACTOR_REWRITE, NETSOR_MLP_SGD_STEP_ALL_DEGREES,
-                             NETSOR_MOMENT_RANDOM_SCALARS)
+                             NETSOR_MOMENT_RANDOM_SCALARS, MASTER_INITIAL_IN_PROBABILITY, MASTER_INITIAL_AE,
+                             MASTER_INITIAL_VECTORS_AE, MASTER_INITIAL_COMPLETE, ROWS_NONE, READOUT_AS_TEST)
 
 __all__ = claim_exports(globals())

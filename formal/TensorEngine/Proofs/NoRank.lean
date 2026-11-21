@@ -3,6 +3,7 @@
    `Proofs/Programs/NoRank/`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.NoRank
+import TensorEngine.Proofs.NoRank.Initial.Master
 import TensorEngine.Proofs.Programs.General.X.MZdotId
 import TensorEngine.Proofs.Programs.NoRank.MlpStep
 import TensorEngine.Proofs.Programs.NoRank.ScalarLimit
@@ -79,5 +80,23 @@ theorem netsor_moment_random_scalars_identity_holds : netsor_moment_random_scala
     fun _ hn c => thetaW_ne hn c⟩,
    fun mat tr σ _φ _ψ K _θ hφ hψ => ⟨fun hθ => momBdd_random_scalars mat tr σ hφ hψ K hθ,
      fun _θ0 hθ => master_random_scalars mat tr σ hφ hψ K hθ⟩⟩
+
+theorem master_initial_in_probability_identity_holds : master_initial_in_probability_identity :=
+  @Programs.NoRank.Initial.master_initial_in_probability
+
+theorem master_initial_ae_identity_holds : master_initial_ae_identity :=
+  @Programs.NoRank.Initial.master_initial_ae
+
+theorem master_initial_vectors_ae_identity_holds : master_initial_vectors_ae_identity :=
+  @Programs.NoRank.Initial.master_initial_vectors_ae
+
+theorem master_initial_complete_identity_holds : master_initial_complete_identity :=
+  @Programs.NoRank.Initial.master_initial_complete
+
+theorem rows_none_identity_holds : rows_none_identity :=
+  @Programs.NoRank.Initial.Program.rows_none
+
+theorem readout_as_test_identity_holds : readout_as_test_identity :=
+  @Programs.NoRank.Initial.readout_as_test
 
 end TensorEngine
