@@ -675,9 +675,10 @@ before they are relied on.
 3. Update "Current beliefs" if the finding changes what is believed.
 
 - [HORTH holds at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-21--horth-holds-at-gaussian-init-for-the-pre-norm-relu-mlp)
+- [A bias before training-mode BatchNorm got coefficients (blind test P157, cnn)](findings_log.md#2026-11-21--a-bias-before-training-mode-batchnorm-got-coefficients-blind-test-p157-cnn)
+- [The Sinkhorn-balanced step is a position sum, not a flat spectrum](findings_log.md#2026-11-20--the-sinkhorn-balanced-step-is-a-position-sum-not-a-flat-spectrum)
 - [HDEPTH holds for any Adam history at Gaussian init for the pre-norm ReLU MLP](findings_log.md#2026-11-20--hdepth-holds-for-any-adam-history-at-gaussian-init-for-the-pre-norm-relu-mlp)
 - [HDEPTH reduces to an init-only Hölder bound; HS1 is false for ReLU](findings_log.md#2026-11-20--hdepth-reduces-to-an-init-only-hölder-bound-hs1-is-false-for-relu)
-- [A bias before training-mode BatchNorm got coefficients (blind test P157, cnn)](findings_log.md#2026-11-21--a-bias-before-training-mode-batchnorm-got-coefficients-blind-test-p157-cnn)
 - [The unit gauge ran muP on the traced path; it now executes unit scaling there](findings_log.md#2026-11-20--the-unit-gauge-ran-mup-on-the-traced-path-it-now-executes-unit-scaling-there)
 - [Adam eps read gates zero at init as random (blind test P155)](findings_log.md#2026-11-20--adam-eps-read-gates-zero-at-init-as-random-blind-test-p155)
 - [The depth factor is the finite-depth law Q(L)^-1/2 at a run-stated rho](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)

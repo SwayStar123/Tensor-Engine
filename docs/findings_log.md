@@ -3,6 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-20 — The Sinkhorn-balanced step is a position sum, not a flat spectrum
+
+P156 DIFF 1 (blind referee): V4.1's balanced `head.weight` (vocab 256, width 32 .. 512) moves its target logit by
+n^1.001 ± 0.005 per unit lr, so lr ∝ n^-1 (wd ∝ n), where the engine read n^-1/2. Cause: `Balanced` was read as Muon's
+flat spectrum at the rank the counts read (r ~ width under the vocab), but its step D_r G D_c keeps the gradient's
+spectrum, and an input's own term x^T D_c x sums coherently over the fan-in. It now reads as a normalised sum over
+positions (`Structure.SIGN`, `update_norms.BALANCED_POSITION_SUM`), as Adafactor's factored D_r G D_c already did.
+Measured through the shipped path (`tests/test_balanced_measured.py`): the head under a fixed vocab n^1.03 per unit lr,
+a hidden matrix below its uses on correlated inputs n^0.95-0.99 (the flat reading: n^1/2 for both), where Muon, whose
+polar factor is flat by construction, follows its own flat reading. Open: on inputs spanning the fan-in below the
+uses the balanced hidden step measures n^0.63 per unit lr and Adam's n^0.59 (both read P fixed, n), Muon n^0 at its
+flat reading; a whitening readout under the vocab measures n^0.75 per class against its flat reading's n^1/2.
 ## 2026-11-20 — The unit gauge ran muP on the traced path; it now executes unit scaling there
 
 Chief Scientist's P152 referee (d): `Traced.init_plan` drew the module's own std and

@@ -125,13 +125,11 @@ def test_frontier_calculus_transform_outputs_are_checked_or_listed():
     assert UnitRMS(Orthogonal(rank=width)).cap == width
     _check_unitrms_symbolic_entries()
 
-    # Alternating row/column normalisation gives unit-RMS entries; its structural output preserves the declared cap.
+    # Alternating row/column normalisation gives unit-RMS entries; a position sum, or rank one on a rank-one gradient.
     assert Balanced().entry(grad, width, width) == Mono()
-    assert Balanced().structure == Structure.FLAT and Balanced().cap is None
+    assert Balanced().structure == Structure.SIGN and Balanced().cap is None
     assert Balanced(rank="one").structure == Structure.ALIGNED and Balanced(rank="one").cap == Mono()
-    assert Balanced(rank="full").structure == Structure.FLAT and Balanced(rank="full").cap is None
-    assert Balanced(rank=width).structure == Structure.FLAT and Balanced(rank=width).cap == width
-    for rank in ("one", "full", width):
+    for rank in ("one", "full"):
         for fi, fo in ((width, width), (width * 2, width * 3), (width * 3, width * 2)):
             assert Balanced(rank=rank).entry(grad, fi, fo) == Mono()
 

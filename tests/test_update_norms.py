@@ -16,17 +16,19 @@ from tensor_engine import Mono, TrainingScale, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, FULL_RANK_GRADIENT, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain,
                                     Elementwise, OneUseDirection, Identity, Orthogonal, executed_transforms,
-                                    transform_named, transform_rule_data, with_settings)
+                                    read_rank, transform_named, transform_rule_data, with_settings)
 from tensor_engine.claims import update_norms as update_norm_claims
 from tensor_engine.claims.update_norms import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
+from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph
 from tensor_engine.linear_filter import Filter
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.rules import update_gains
 from tensor_engine.sde import schedule
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
 from tensor_engine.torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
-from tensor_engine.update_norms import (ADAMUON, BALANCED_FLAT_SPECTRUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
+from tensor_engine.update_norms import (ADAMUON, BALANCED_POSITION_SUM, BLOCK_MOMENTS_COMPARABLE, CLIP_AS_MULTIPLIER,
                                         DENSE_RANK_ONE_FACTOR, ENTRY_MOMENTS_SPREAD, ENTRY_REWEIGHT_ALIGNED, NORMUON,
                                         NORMUON_STEP, SIGN_RANK_ONE_STEP, SIGN_TERM_COUNT,
                                         SIGN_SHARED_INPUT, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS,
@@ -278,63 +280,68 @@ def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
 
 # ----- Balanced: rules -----------------------------------------------------------------------------------------------
 
-def test_balanced_rules_flat_with_hard_uses_as_rank_cap():
-    """Entries O(1) (claims.BALANCED_UNIT_ROWS), no eps, action 'flat' with cap R = hard uses per step read at the base
-    (`calculus.read_rank`, claims.BALANCED_DIAGONAL): with fixed uses below the fans its gain exponent is fan_in; with
-    uses ~ width the hidden matrix is diluted to fan_in - min(fans)/2 (as Adam's sign), but a matrix with a fixed fan
-    is not diluted at all (the readout keeps n^-1 where Adam's sign drops to n^-1/2): R = 16 at the base, above the
-    fixed fan-out (8), which is the readout's reading (below it, R ~ width would be its rank up to their meeting), and
-    below the input set (32, the one-hot input's vocab)."""
-    def counted_above_out(graph):
-        return with_base_counts(graph, {"in": 32, "hidden": 64, "out": 8}, 16)
-    assert Balanced().cap is None and Balanced().rank == "full" and BALANCED_FLAT_SPECTRUM in Balanced().assumes
+def test_balanced_rules_are_a_position_sum_like_adams():
+    """Entries O(1) (claims.BALANCED_UNIT_ROWS), no eps; on more than one term per step the action is a normalised sum
+    over positions (`BALANCED_POSITION_SUM`): every matrix's lr is Adam's sign step's, at fixed positions and at
+    positions ~ width, with the uses below and above the fans, and with the fixed fan-out above the base width,
+    where the readout's lr is the sign gain's, not the flat gain's at the rank the counts read (~ width)."""
+    default = Balanced()
+    assert (default.rank, default.cap, default.structure, default.assumes) == (
+        "full", None, Structure.SIGN, (BALANCED_POSITION_SUM,))
     assert Balanced(rank="one").assumes == (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR)
-    assert Balanced(rank="full").cap is None
     one_pass = Balanced(rank="one", iterations=1)      # the sign fact is proved for three normalisations or more
-    assert one_pass.structure == Structure.FLAT and one_pass.assumes == (RANK_ONE_GRADIENT, BALANCED_FLAT_SPECTRUM)
+    assert (one_pass.structure, one_pass.cap, one_pass.assumes) == (Structure.FLAT, ONE, (RANK_ONE_GRADIENT,))
     assert Balanced(tau=0, iterations=1).one_use_direction is None
-    for pos in (ONE, n):
-        graph = counted_above_out(mlp(pos))
-        rules = parameterize(derive_for(graph, BALANCED), BALANCED)
-        assert all(r.eps is None for r in rules.values())
-        b, adam = lrs(graph, BALANCED), lrs(graph, ADAM)
-        assert b["W_in"] == ONE and b["W_out"] == -n
-        assert b["W_h1"] == adam["W_h1"]
-    assert lrs(mlp(n), ADAM)["W_out"] == n * F(-1, 2)
-    # The hard use count is the same cap as an explicit rank, while a different P_eff does not affect it.
-    assert lrs(counted_above_out(mlp(n)), BALANCED) == lrs(mlp(n), Chain(Balanced(rank=n)))
-    assert (lrs(counted_above_out(mlp(positions=n * 2, uses=n)), BALANCED)
-            == lrs(counted_above_out(mlp(n)), BALANCED))
-    for uses in (1, 4):
-        fixed = counted(mlp(), uses)
-        d = derive_for(fixed, BALANCED)
-        assert d.params["W_h1"].structure is Structure.FLAT
-        assert dict(d.assumptions.update_ranks)["W_h1"] == ExactRank(ONE)
-        assert lrs(fixed, BALANCED) == lrs(mlp(), Chain(Balanced(rank=ExactRank(ONE))))
+    for sizes, uses in (({"in": 32, "hidden": 64, "out": 8}, 16), ({"in": 8, "hidden": 64, "out": 8}, 4096),
+                        ({"in": 8, "hidden": 64, "out": 512}, 4096)):
+        for pos in (ONE, n):
+            graph = with_base_counts(mlp(pos), sizes, uses)
+            rules = parameterize(derive_for(graph, BALANCED), BALANCED)
+            assert all(r.eps is None for r in rules.values())
+            assert lrs(graph, BALANCED) == lrs(graph, ADAM), (sizes, uses, pos)
+    graph = with_base_counts(mlp(), {"in": 1024, "hidden": 64, "out": 512}, 4096)     # no input-set cap
+    head = param_geometry(graph)["W_out"]
+    fi, fo, read = head.read_fan_in, head.fan_out, read_rank(head, Balanced()).rank
+    assert read == ExactRank(n)
+    sign, flat = (-mono_max(update_gains(fi, fo, how, rank=r))
+                  for how, r in ((Structure.SIGN, None), (Structure.FLAT, read)))
+    assert lrs(graph, BALANCED)["W_out"] == sign != flat
+
+
+def test_balanced_auto_reads_rank_one_only_for_one_exact_term_without_momentum():
+    """"auto" reads "one" at one use per step without momentum (its lag response: G alone), else "full"; unknown base
+    counts refuse the reading."""
+    geometry = param_geometry(counted(mlp(), 1))["W_h1"]
+    several = param_geometry(counted(mlp(), 4))["W_h1"]
+    assert Balanced(rank="auto", momentum=0).resolved(geometry).rank == "one"
+    for counted_geometry in (geometry, several):
+        resolved = Balanced(rank="auto").resolved(counted_geometry)
+        assert (resolved.rank, resolved.cap, resolved.structure) == ("full", None, Structure.SIGN)
+    assert Balanced(rank="auto", momentum=0).resolved(several).rank == "full"
+    with pytest.raises(DerivationError, match="unknown base"):
+        Balanced(rank="auto").resolved(param_geometry(mlp())["W_h1"])
 
 
 def test_balanced_rules_read_their_proved_facts(monkeypatch):
-    """The rank cap is `step_rank_at_most_gradient_rank`; the rank-one aligned structure with its exact flat spectrum,
-    and the first step on a one-use gradient (a sign step, its declared one-use direction at tau = 0), are
-    `rank_one_step_is_sign_outer_product`: without a fact the rule does not assume what it proves (the first step is
-    read on the gradient's draw)."""
-    graph, one = counted(mlp()), Balanced(rank="one")
+    """The rank-one structure is `step_rank_at_most_gradient_rank` (a rank-one update) or, from three normalisations,
+    `rank_one_step_is_sign_outer_product` (aligned, and the first step on a one-use gradient a sign step, its declared
+    one-use direction at tau = 0): without a fact the rule does not assume what it proves (the first step is read on
+    the gradient's draw; without both, rank one reads as a position sum)."""
+    one = Balanced(rank="one")
     x = Stat(1.0)
     one_use = GradientLaw(16, dense_columns(16, 1, x), 1.0, Stat(0.1), 1.0, True, x)
-    assert (Balanced(rank=n).cap, one.cap, one.structure) == (n, ONE, Structure.ALIGNED)
-    assert one.assumes == (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR)
+    assert (one.cap, one.structure, one.assumes) == (ONE, Structure.ALIGNED, (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR))
     assert Balanced().first_step(one_use, BETAS) == Elementwise().first_step(one_use, BETAS)
     assert Balanced(tau=0).one_use_direction is OneUseDirection.SIGN
-    capped = lrs(graph, BALANCED)
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
                 without_facts(BALANCED_RANK_ONE_SIGN, "rank_one_step_is_sign_outer_product"))
-    assert (one.cap, one.structure, one.assumes) == (ONE, Structure.FLAT, (RANK_ONE_GRADIENT, BALANCED_FLAT_SPECTRUM))
+    assert (one.cap, one.structure, one.assumes) == (ONE, Structure.FLAT, (RANK_ONE_GRADIENT,))
     assert Balanced().first_step(one_use, BETAS) == drawn_step(one_use, Balanced(), BETAS)
     assert Balanced(tau=0).one_use_direction is None
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_DIAGONAL",
                 without_facts(BALANCED_DIAGONAL, "step_rank_at_most_gradient_rank"))
-    assert Balanced(rank=n).cap is None and one.cap is None and Balanced().cap is None
-    assert lrs(graph, BALANCED) != capped
+    assert (one.cap, one.structure, one.assumes) == (None, Structure.SIGN, (RANK_ONE_GRADIENT, BALANCED_POSITION_SUM))
+    assert Balanced().cap is None
 
 
 def test_balanced_reads_its_sign_iterations_from_the_claim(monkeypatch):
@@ -343,7 +350,7 @@ def test_balanced_reads_its_sign_iterations_from_the_claim(monkeypatch):
     assert BALANCED_RANK_ONE_SIGN.value("sign_iterations") == 3 and one.structure == Structure.ALIGNED
     patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
                 with_constants(BALANCED_RANK_ONE_SIGN, sign_iterations=5))
-    assert (one.structure, one.assumes) == (Structure.FLAT, (RANK_ONE_GRADIENT, BALANCED_FLAT_SPECTRUM))
+    assert (one.structure, one.assumes) == (Structure.FLAT, (RANK_ONE_GRADIENT,))
 
 
 @pytest.mark.parametrize("graph", [mlp(), deep_transformer()], ids=["mlp", "deep_transformer"])
@@ -364,7 +371,8 @@ def test_balanced_rank_one_coefficients_do_not_depend_on_reaching_the_sign_outer
 def test_balanced_settings_validation_and_sides():
     assert Balanced().transposed() == Balanced(side="out") and Balanced(side="out").transposed() == Balanced()
     assert Balanced().vectors() == Elementwise(memory_class="fixed")
-    for bad in (dict(iterations=4), dict(side="rows"), dict(rank="many"), dict(rank=Mono.of(width=-1))):
+    for bad in (dict(iterations=4), dict(side="rows"), dict(rank="many"), dict(rank=Mono.of(width=-1)),
+                dict(rank=n), dict(rank=ExactRank(n))):
         with pytest.raises(ValueError):
             Balanced(**bad)
 
