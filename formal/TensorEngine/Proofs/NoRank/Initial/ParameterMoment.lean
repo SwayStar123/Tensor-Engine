@@ -168,13 +168,17 @@ theorem freeMoment_eval {b : ℕ} (hb : b ≤ K) (h : ParameterOnly (P.ψ b)) {n
       intro hj
       by_cases hjb : j = b
       · subst j
-        -- Positive width makes the empirical average of the broadcast scalar equal to s.
         calc
-          B.momentAt k (Fin.snoc c s) q b = s := by
+          B.momentAt k (Fin.snoc c s) q b = (∑ _i : Fin n, s) / (n : ℝ) := by
+            -- At slot b every row contributes the fresh scalar s.
             rw [momentAt_eq_avg B (Fin.snoc c s) q hj]
-            simp only [B, fixed_freeMoment_psi, if_pos rfl, Finset.sum_const, Finset.card_univ,
-              Fintype.card_fin, nsmul_eq_mul]
-            exact mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr hn.ne')
+            apply congrArg (fun z : ℝ => z / (n : ℝ))
+            refine Finset.sum_congr rfl fun _ _ => ?_
+            exact (fixed_freeMoment_psi P b b c s _ _).trans (ite_eq_left (rfl : b = b))
+          _ = (n : ℝ) * s / (n : ℝ) := by
+            -- The constant sum has exactly n terms.
+            rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+          _ = s := mul_div_cancel_left₀ s (Nat.cast_ne_zero.mpr hn.ne' : (n : ℝ) ≠ 0)
           _ = v := hs hj
           _ = P.momentAt k c q b := momentAt_prefix P c q hk b hj
       · have hm : (fun t : Fin j => B.momentAt k (Fin.snoc c s) q t) =
