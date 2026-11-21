@@ -10,10 +10,60 @@ namespace TensorEngine.Programs
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
   (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
 
+private lemma jointPL_of_coordinate_reads {E : Type*} [SeminormedAddCommGroup E]
+    {f : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (hf : GenX.JointPL f) (a : ℕ)
+    (m v : Fin a → E →+ ℝ) (hm : ∀ x c, ‖m c x‖ ≤ ‖x‖) (hv : ∀ x c, ‖v c x‖ ≤ ‖x‖) :
+    ∃ (L : ℝ) (p : ℕ), Limits.PLn (fun x : E => f a (fun c => m c x) (fun c => v c x)) L p := by
+  -- Stack the scalar and vector reads in the coordinate order used by JointPL.
+  let A : E →+ (Fin (a + a) → ℝ) := AddMonoidHom.pi (Fin.append m v)
+  have hleft (x : E) (c : Fin a) : A x (Fin.castAdd a c) = m c x :=
+    congrArg (fun g : E →+ ℝ => g x) (Fin.append_left m v c)
+  have hright (x : E) (c : Fin a) : A x (Fin.natAdd a c) = v c x :=
+    congrArg (fun g : E →+ ℝ => g x) (Fin.append_right m v c)
+  -- Coordinate bounds give the same bound for the sup norm, including the empty prefix.
+  have hA (x : E) : ‖A x‖ ≤ ‖x‖ := by
+    refine (pi_norm_le_iff_of_nonneg (norm_nonneg x)).2 fun i => ?_
+    refine Fin.addCases (fun c => ?_) (fun c => ?_) i
+    · rw [hleft]
+      exact hm x c
+    · rw [hright]
+      exact hv x c
+  obtain ⟨L, p, h⟩ := hf a
+  change Limits.PLn (fun z : Fin (a + a) → ℝ =>
+    f a (fun c => z (Fin.castAdd a c)) (fun c => z (Fin.natAdd a c))) L p at h
+  exact ⟨|L|, p, by simpa only [hleft, hright] using h.comp_hom A hA⟩
+
 /-- The moment and input kernels of the interleaved program read projections of the joint arguments. -/
 theorem Outer.kernPL_kernM (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) :
     Outer.KernPL Outer.ordM (Outer.kernM φ ψ) := by
-  sorry
+  intro b
+  let Row := Fin (b + b) → ℝ
+  let Q := Row × (Fin (Outer.ordM b) → Row)
+  -- Register 2*c is in the second half of the row, and G-var 2*c+1 is in the first.
+  let regIdx (c : Fin (b / 2)) : Fin (b + b) := ⟨b + 2 * (c : ℕ), by omega⟩
+  let vecIdx (c : Fin (b / 2)) : Fin (b + b) := ⟨2 * (c : ℕ) + 1, by omega⟩
+  have hreg (u : Row) (c : Fin (b / 2)) : Outer.rd u (b + 2 * c) = u (regIdx c) :=
+    Outer.rd_of_lt u (regIdx c).isLt
+  have hvec (u : Row) (c : Fin (b / 2)) : Outer.rd u (2 * c + 1) = u (vecIdx c) :=
+    Outer.rd_of_lt u (vecIdx c).isLt
+  let coord (i : Fin (b + b)) := Pi.evalAddMonoidHom (fun _ : Fin (b + b) => ℝ) i
+  let outer (i : Fin (b + b)) : Q →+ ℝ := (coord i).comp (AddMonoidHom.fst Row _)
+  have houter (q : Q) (i : Fin (b + b)) : ‖outer i q‖ ≤ ‖q‖ :=
+    (norm_le_pi_norm q.1 i).trans (norm_fst_le q)
+  by_cases h : 0 < Outer.ordM b
+  · -- A moment reads its vector coordinates from summed row zero.
+    let first : Fin (Outer.ordM b) := ⟨0, h⟩
+    let summed : Q →+ Row :=
+      (Pi.evalAddMonoidHom (fun _ : Fin (Outer.ordM b) => Row) first).comp (AddMonoidHom.snd Row _)
+    have hsummed (q : Q) (c : Fin (b / 2)) : ‖((coord (vecIdx c)).comp summed) q‖ ≤ ‖q‖ :=
+      (norm_le_pi_norm (q.2 first) (vecIdx c)).trans ((norm_le_pi_norm q.2 first).trans (norm_snd_le q))
+    simpa only [Outer.kernM, dif_pos h, hreg, hvec] using
+      jointPL_of_coordinate_reads hψ (b / 2) (fun c => outer (regIdx c))
+        (fun c => (coord (vecIdx c)).comp summed) (fun q c => houter q (regIdx c)) hsummed
+  · -- An input reads both halves from the outer row.
+    simpa only [Outer.kernM, dif_neg h, hreg, hvec] using
+      jointPL_of_coordinate_reads hφ (b / 2) (fun c => outer (regIdx c)) (fun c => outer (vecIdx c))
+        (fun q c => houter q (regIdx c)) (fun q c => houter q (vecIdx c))
 
 /-- P71 Proposition 9 and Corollary 10 give the square moment bound used by TP3 [A:215-227]. -/
 theorem NoRank.netsor_moment_mom_bdd_jointPL (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) (K : ℕ) :
