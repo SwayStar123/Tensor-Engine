@@ -262,19 +262,21 @@ theorem gaussian_seed_lipschitz_tail (n : C → ℕ) {F : (WIdx S n → ℝ) →
       ENNReal.ofReal (((k : ℝ) * D / u) ^ (2 * k)) := by
   let e := MeasurableEquiv.toLp 2 (WIdx S n → ℝ)
   let μ := ProbabilityTheory.stdGaussian (EuclideanSpace ℝ (WIdx S n))
-  let G := F ∘ e.symm
+  let G : EuclideanSpace ℝ (WIdx S n) → ℝ := F ∘ e.symm
   have hμ : (law S n).map e = μ := map_law_toLp S
   -- In Euclidean coordinates the raw seed distance gives a global Lipschitz bound.
   have hG : LipschitzWith ⟨D, hD⟩ G := by
-    simpa only [G, e, Set.preimage_univ, lipschitzOnWith_univ] using
-      (lipschitzOnWith_ofLp S (A := Set.univ) (f := F) hD (fun W _ W' _ => hF W W'))
+    have hOn : LipschitzOnWith ⟨D, hD⟩ G Set.univ :=
+      lipschitzOnWith_ofLp S (A := Set.univ) (f := F) hD (fun W _ W' _ => hF W W')
+    exact lipschitzOnWith_univ.mp hOn
   let m := ∫ x, G x ∂μ
   have hm : m = ∫ W, F W ∂law S n := by
     simp only [m, ← hμ, integral_map_equiv, G, Function.comp_apply, e.symm_apply_apply]
   -- The even power removes the absolute value in the Gaussian moment estimate.
   have hmoment : (∫ x, |G x - m| ^ (2 * k) ∂μ) ≤ ((k : ℝ) * D) ^ (2 * k) := by
-    simpa only [m, μ, (even_two_mul k).pow_abs, NNReal.coe_mk] using
-      Poincare.integral_centered_pow_le_of_lipschitzWith hG k hk
+    simp only [(even_two_mul k).pow_abs]
+    exact Poincare.integral_centered_pow_le_of_lipschitzWith
+      (E := EuclideanSpace ℝ (WIdx S n)) (f := G) (K := ⟨D, hD⟩) hG k hk
   calc
     law S n {W | u ≤ |F W - ∫ W', F W' ∂law S n|} = μ {x | u ≤ |G x - m|} := by
       simp only [hm, ← hμ, e.map_apply, Set.preimage_ofPred_eq, G, Function.comp_apply,
@@ -283,7 +285,8 @@ theorem gaussian_seed_lipschitz_tail (n : C → ℕ) {F : (WIdx S n → ℝ) →
       measure_mono fun x hx => pow_le_pow_left₀ hu.le hx _
     -- Apply Markov at the powered threshold.
     _ ≤ ENNReal.ofReal ((∫ x, |G x - m| ^ (2 * k) ∂μ) / u ^ (2 * k)) :=
-      Programs.Univ.meas_ge_le_ofReal_integral (Poincare.integrable_abs_pow hG m (2 * k))
+      Programs.Univ.meas_ge_le_ofReal_integral
+        (Poincare.integrable_abs_pow (E := EuclideanSpace ℝ (WIdx S n)) hG m (2 * k))
         (fun x => pow_nonneg (abs_nonneg _) _) (pow_pos hu _)
     _ ≤ _ := by
       rw [div_pow]
@@ -335,11 +338,15 @@ theorem localized_centered_rate (P : PLProgram S T L p) (hψ : Limits.PseudoLips
       (mul_le_mul_of_nonneg_right hfactor (Real.sqrt_nonneg _))) k hk
   -- Raising the width factor to the Gaussian moment order 2k = 4s gives N^(-s).
   have ha : a ^ (2 * k) = (N : ℝ) ^ (-(s : ℤ)) := by
-    have he : (-(1 / 4) : ℝ) * ((2 * k : ℕ) : ℝ) = ((-(s : ℤ)) : ℝ) := by
-      simp only [k, Nat.cast_mul, Nat.cast_ofNat, Int.cast_neg, Int.cast_natCast]
+    have he : (-(1 / 4) : ℝ) * ((2 * k : ℕ) : ℝ) = -(s : ℝ) := by
+      simp only [k, Nat.cast_mul, Nat.cast_ofNat]
       ring
-    dsimp only [a]
-    rw [← Real.rpow_mul_natCast hN.le, he, Real.rpow_intCast]
+    -- Convert to an integer power only after combining the real exponents.
+    calc
+      a ^ (2 * k) = (N : ℝ) ^ ((-(1 / 4) : ℝ) * ((2 * k : ℕ) : ℝ)) :=
+        (Real.rpow_mul_natCast hN.le (-(1 / 4)) (2 * k)).symm
+      _ = (N : ℝ) ^ (-(s : ℝ)) := by rw [he]
+      _ = (N : ℝ) ^ (-(s : ℤ)) := Real.rpow_neg_natCast (N : ℝ) s
   refine htail.trans (ENNReal.ofReal_le_ofReal (le_of_eq ?_))
   rw [show (k : ℝ) * (H * a) / u = ((k : ℝ) * H / u) * a by ring, mul_pow, ha]
 
