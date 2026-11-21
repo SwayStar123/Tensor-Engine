@@ -3,6 +3,30 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-21 — The depth law's ρ = 0 end fails on the shipped path under Adam from the first step
+
+`tests/test_depth_write_gram.py`: traced pre-norm ReLU-MLP stack, `GraphModel` + `EngineOptimizer` with the
+`Coherence.INDEPENDENT` Adam coefficients (`depth_factors`' ρ = 0 ratios), batch 1, probe = train, frozen embedding and
+readout, width 512, 10 seeds. The end predicts a depth-free makeup ‖h_L − h_0‖ / ‖h_0‖; measured from L0 = 4:
+
+| T | ρ_T at L = 4 / 16 / 64 | makeup ratio L = 8 / 16 / 64 | z (L = 8) |
+|---|---|---|---|
+| 0 | 0.00 / 0.00 / 0.00 | 1.03 / 1.02 / 1.02 | 1.4 |
+| 1 | 0.11 / 0.10 / 0.065 | 1.11 / 1.29 / 1.82 | 7.9 |
+| 5 | 0.32 / 0.25 / 0.18 | 1.10 / 1.27 / 1.88 | 7.2 |
+| 20 | 0.41 / 0.42 / 0.39 | 1.16 / 1.42 / 2.32 | 9.5 |
+
+- ρ_1 equals the refereed width-limit recursion (`tests/relu_sign_recursion.py`, Theorem A's object) within 1.8
+  seed standard errors at width 1024 and every L; the shipped Adam takes the sign step (eps / |g| negligible at the base
+  eps). So Theorem A holds on the executed network at T = 1, and the ρ = 0 end is TP VI's unstable (½, 0).
+- The ρ = 0 end holds only for L ≲ L* = (1 − ρ) / ρ: about 8 at T = 1, 2 at T = 5 and 20. Transfer from L0 = 4 fails
+  at the first doubling at every horizon.
+- Controls: random-sign steps (the null) keep ρ at init and the makeup flat; the coherent end (branch L^-1) does not
+  grow the makeup (it falls toward its limit at finite L, not flat); a zero-init last map writes exactly parallel; a
+  linear unit is rejected by the ReLU recursion and also grows the makeup (ρ_1 0.20 / 0.15 / 0.08), no floor claimed.
+- No coefficient changes; the asserted ρ = 0 (`RunCoherence(0, ·)`, `DepthFactor.bounds[0]`) is not a transfer rule
+  for this class past L*. One stack, one task, sign-type Adam.
+
 ## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
 
 `tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's

@@ -5,10 +5,11 @@ the training input, embedding and readout frozen. With `DEPTH_FREE_MAKEUP` the e
 already gives the writes a rho_1 > 0 (the refereed Theorem A, width limit), so Q = D (1 + (L - 1) rho) and the makeup
 grows. Q and D come from the executed residual writes U_l = h_(l+1) - h_l at the training input after T steps.
 
-Statistic: z = the seed mean of log(makeup(L) / makeup(L0)) over its seed standard error; the derivation's prediction is
-z = 0. Its null at the operating point: the same coefficients, seeds, depths and steps with each gradient entry's sign
+Statistic: z = the seed means' difference of log makeup at L and at L0 over its Welch standard error; the derivation's
+prediction is z = 0. Its null at the operating point: the same coefficients, seeds, depths and steps with each gradient entry's sign
 drawn at random (a step with no coherent signal); the detector is silent there, on the trained run at T = 0 and at the
-coherent end, and fires at T = 1, 5 and 20. Theorem A covers T = 1 only; T = 5, 20 are measurements."""
+coherent end, and fires at T = 1, 5 and 20. Theorem A covers T = 1 only; T = 5, 20 are measurements of the executed
+Adam at the base eps EPS."""
 import functools
 import math
 from fractions import Fraction
@@ -30,9 +31,9 @@ pytestmark = pytest.mark.slow
 S1, S2, D0 = 1.2, 1.3, 4            # base constants: W_a, W_b init gains, input dimension
 BASE_WIDTH, ETA, EPS, BETAS = 32, 0.5 / 32, 1e-12, (0.9, 0.99)
 L0, DEPTHS, TIMES = 4, (4, 16, 64), (1, 5, 20)
-WIDTH, SEEDS = 512, 5               # the makeup sweep
+WIDTH, SEEDS = 512, 10              # the makeup sweep
 ORACLE_WIDTH, ORACLE_SEEDS = 1024, 10
-Z = 4.0                             # detector threshold, in seed standard errors
+Z = 5.0                             # detector threshold in standard errors: t_9 two-sided p < 1e-3
 W_A, W_B = "blocks.0.a.weight", "blocks.0.b.weight"
 
 
@@ -97,7 +98,7 @@ def writes(model, x):
     (block,) = roles.blocks(model.graph).values()
     with torch.no_grad():
         _, rec = model(None, record=True, inputs={"x": x})
-    h = rec[block.stream.name] + rec[block.output.name]
+    h = rec[block.stream.name] + rec[block.output.name]        # [h_0] then the L residual outputs
     return torch.stack([(h[l + 1] - h[l]).reshape(-1) for l in range(len(h) - 1)]), h[0].reshape(-1)
 
 
@@ -109,56 +110,73 @@ def gram(U, h0):
     return rho, math.sqrt(Q) / float(h0.norm()), float((h0 ** 2).mean())
 
 
-def run(how, width, depth, seed, steps, act=torch.relu, zero=False, random_signs=False):
-    """Per T in 0..steps the (rho, makeup, q0) of the trained stack, the step-1 fraction of moved entries whose Adam
-    step is off the sign step by more than 1e-3, and the last writes."""
+def build(how, width, depth, seed, act=torch.relu, zero=False):
+    """The engine-init model at (width, depth), its `EngineOptimizer` and the unit-RMS training input."""
     t, (d, rules) = traced(act, zero), end(how, act, zero)
     torch.manual_seed(seed)
     model = t.engine_model({"width": width, "depth": depth}, rules, d)
     opt = EngineOptimizer(param_groups(model, ETA, EPS, optimizer=ADAM, base_betas=BETAS))
-    lr = {g["name"]: g["lr"] for g in opt.param_groups}
     x = torch.randn(1, 1, D0, dtype=torch.float64)
-    x = x / x.norm() * D0 ** 0.5
-    U, h0 = writes(model, x)
-    out, off_sign = [gram(U, h0)], None
-    for step in range(steps):
-        opt.zero_grad()
-        (y,), _ = model(None, inputs={"x": x})
-        F.softplus(-y).sum().backward()
-        if random_signs:
-            for p in model.parameters():
-                if p.grad is not None:
-                    p.grad.mul_(2 * torch.randint(0, 2, p.shape, dtype=p.dtype) - 1)
-        if step == 0:
-            sign_step = {k: p.detach() - lr[k] * p.grad.sign() for k, p in model.params.items() if k in lr}
-        opt.step()
-        if step == 0:
-            off = [((model.params[k].detach() - w) / lr[k]).abs() > 1e-3 for k, w in sign_step.items()]
-            off_sign = float(sum(o.sum() for o in off)) / sum(o.numel() for o in off)
-            del sign_step
-        U, h0 = writes(model, x)
-        out.append(gram(U, h0))
-    return out, off_sign, U
+    return model, opt, x / x.norm() * D0 ** 0.5
+
+
+def step(model, opt, x, random_signs=False):
+    """One step on softplus(-y); ``random_signs``: each gradient entry's sign redrawn."""
+    opt.zero_grad()
+    (y,), _ = model(None, inputs={"x": x})
+    F.softplus(-y).sum().backward()
+    if random_signs:
+        for p in model.parameters():
+            if p.grad is not None:
+                p.grad.mul_(2 * torch.randint(0, 2, p.shape, dtype=p.dtype) - 1)
+    opt.step()
+
+
+def first_step_off_sign(model, opt, x):
+    """Step once; the fraction of trained entries whose Adam step is off the sign step by more than 1e-3 lr."""
+    lr = {g["name"]: g["lr"] for g in opt.param_groups}
+    assert set(lr) == {k for k, p in model.params.items() if p.requires_grad}
+    weights = {k: model.params[k].detach().clone() for k in lr}
+    opt.zero_grad()
+    (y,), _ = model(None, inputs={"x": x})
+    F.softplus(-y).sum().backward()
+    sign_step = {k: weights[k] - lr[k] * model.params[k].grad.sign() for k in lr}
+    opt.step()
+    off = [((model.params[k].detach() - w) / lr[k]).abs() > 1e-3 for k, w in sign_step.items()]
+    return float(sum(o.sum() for o in off)) / sum(o.numel() for o in off)
 
 
 @functools.cache
 def sweep(how, random_signs=False):
     """seed -> depth -> per T in 0..max(TIMES) (rho, makeup, q0), at the sweep width."""
-    return [{L: run(how, WIDTH, L, s, max(TIMES), random_signs=random_signs)[0] for L in DEPTHS} for s in range(SEEDS)]
+    out = []
+    for seed in range(SEEDS):
+        out.append({})
+        for L in DEPTHS:
+            model, opt, x = build(how, WIDTH, L, seed)
+            out[-1][L] = [gram(*writes(model, x))]
+            for _ in range(max(TIMES)):
+                step(model, opt, x, random_signs)
+                out[-1][L].append(gram(*writes(model, x)))
+    return out
+
+
+def welch_z(before, after):
+    """(mean after - mean before) over its Welch standard error, both seed samples."""
+    se = math.sqrt(before.var(ddof=1) / len(before) + after.var(ddof=1) / len(after))
+    return (after.mean() - before.mean()) / se
 
 
 def init_band_z(results, T, depth):
-    """rho_T's seed mean against the init's (rho_0), in the init's seed standard errors."""
+    """rho_T against rho_0 over the seeds."""
     rho = np.array([[r[depth][t][0] for t in (0, T)] for r in results])
-    return (rho[:, 1].mean() - rho[:, 0].mean()) / (rho[:, 0].std(ddof=1) / len(rho) ** 0.5)
+    return welch_z(rho[:, 0], rho[:, 1])
 
 
 def growth_z(results, T, depth):
-    """The detector: mean log makeup ratio depth / L0 at T over its seed standard error."""
+    """The detector: log makeup at depth against at L0, at T, over the seeds."""
     logs = np.array([[math.log(r[L][T][1]) for L in (L0, depth)] for r in results])
-    diff = logs[:, 1].mean() - logs[:, 0].mean()
-    se = math.sqrt(logs[:, 0].var(ddof=1) / len(logs) + logs[:, 1].var(ddof=1) / len(logs))
-    return diff / se
+    return welch_z(logs[:, 0], logs[:, 1])
 
 
 def test_the_run_takes_the_laws_rho_zero_end():
@@ -189,39 +207,42 @@ def oracle_band(act):
         e1, e2 = lr[W_A] * ORACLE_WIDTH, lr[W_B] * ORACLE_WIDTH / c
         diffs, off = [], 0.0
         for seed in range(ORACLE_SEEDS):
-            (_, (rho, _, q0)), off_sign, _ = run(Coherence.INDEPENDENT, ORACLE_WIDTH, L, seed, 1, act)
+            model, opt, x = build(Coherence.INDEPENDENT, ORACLE_WIDTH, L, seed, act)
+            off = max(off, first_step_off_sign(model, opt, x))
+            rho, _, q0 = gram(*writes(model, x))
             diffs.append(rho - rho_1(L, c, s1, 1.0, e1, e2, q0))
-            off = max(off, off_sign)
         out[L] = np.array(diffs), off
     return out
 
 
 @pytest.mark.parametrize("depth", DEPTHS)
 def test_adams_first_step_is_the_sign_step(depth):
-    """eps / |g| is negligible: in every oracle run all but 1e-4 of the trained entries take the sign step to 1e-3 of
-    lr, the step the recursion takes."""
+    """At the base eps EPS (a base constant, as the lr) eps / |g| is negligible: in every oracle run all but 1e-4 of the
+    trained entries take the sign step to 1e-3 of lr, the step the recursion takes. An eps-dominated base is not
+    covered."""
     assert oracle_band(torch.relu)[depth][1] < 1e-4
 
 
 @pytest.mark.parametrize("depth", DEPTHS)
 def test_rho_one_is_the_limit_recursions(depth):
-    """At T = 1 the executed rho_1 is the width-limit recursion's (Theorem A's object) within Z seed standard errors,
-    so not below it: rho_1 > 0 at the rho = 0 end."""
+    """At T = 1 the executed rho_1 equals the width-limit recursion's (Theorem A's object) within Z seed standard
+    errors, two-sided, so it is not below it (the inequality Theorem A predicts)."""
     diff, _ = oracle_band(torch.relu)[depth]
     assert abs(diff.mean()) < Z * diff.std(ddof=1) / len(diff) ** 0.5
 
 
 @pytest.mark.parametrize("depth", DEPTHS)
 def test_a_linear_unit_leaves_the_relu_recursions_band(depth):
-    """Negative control for the oracle: the ReLU recursion rejects a linear unit's rho_1 (no floor claimed for it)."""
+    """Negative control for the oracle: the ReLU recursion rejects a linear unit's rho_1 at the width where it accepts
+    the ReLU stack's (the comparison has power; no floor is claimed for the linear unit)."""
     diff, _ = oracle_band(identity)[depth]
     assert abs(diff.mean()) > Z * diff.std(ddof=1) / len(diff) ** 0.5
 
 
 @pytest.mark.parametrize("T", TIMES)
 def test_the_rho_zero_end_grows_the_makeup(T):
-    """The derivation predicts a depth-free makeup: it grows from L0 to every depth, and rho_T leaves its init band,
-    at every horizon; both detectors are silent at T = 0 (the init is depth-free)."""
+    """The rho = 0 end's prediction fails: the makeup grows from L0 to every depth and rho_T leaves its init band at
+    every horizon (Theorem A explains T = 1); both detectors are silent at T = 0, where the init is depth-free."""
     results = sweep(Coherence.INDEPENDENT)
     assert abs(growth_z(results, 0, DEPTHS[-1])) < Z
     for L in DEPTHS[1:]:
@@ -242,6 +263,10 @@ def test_random_signs_keep_rho_at_init_and_the_makeup_depth_free(T):
 
 @pytest.mark.parametrize("T", TIMES)
 def test_the_coherent_end_does_not_grow_the_makeup(T):
+    """The coherent end runs a branch factor L^-1, and its makeup does not grow with depth (at finite L it falls
+    toward its limit: the diagonal part D is L^-1 there)."""
+    gains = [expected(Coherence.ALIGNED, WIDTH, L)[0][W_B] for L in DEPTHS]
+    assert np.polyfit(np.log(DEPTHS), np.log(gains), 1)[0] == pytest.approx(-1, abs=1e-12)
     results = sweep(Coherence.ALIGNED)
     for L in DEPTHS[1:]:
         assert growth_z(results, T, L) < Z, L
@@ -252,6 +277,8 @@ def test_a_zero_init_last_map_writes_in_parallel(depth):
     """T = 1, batch 1, W_b = 0: no block feeds the stream gradient d back, so every block's write is -lr sign(d) times
     a positive number and all writes are parallel."""
     for seed in range(3):
-        *_, U = run(Coherence.INDEPENDENT, WIDTH, depth, seed, 1, zero=True)
+        model, opt, x = build(Coherence.INDEPENDENT, WIDTH, depth, seed, zero=True)
+        step(model, opt, x)
+        U, _ = writes(model, x)
         unit = U / U.norm(dim=1, keepdim=True)
         assert torch.allclose(unit @ unit.T, torch.ones(depth, depth, dtype=U.dtype), atol=1e-9), seed
