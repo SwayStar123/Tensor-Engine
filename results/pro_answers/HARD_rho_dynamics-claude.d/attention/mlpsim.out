@@ -1,0 +1,4 @@
+L=16 c0=2.0 eta=(0.5,0.7): ODE 0.13840  recursion(L) 0.14044  finite n=2000: [np.float64(0.14262), np.float64(0.1382), np.float64(0.14311)] mean 0.14131
+L=16 c0=1.0 eta=(0.2,0.2): ODE 0.02183  recursion(L) 0.02214  finite n=2000: [np.float64(0.02328), np.float64(0.0212), np.float64(0.02301)] mean 0.02250
+L=16 c0=1.0 eta=(1.5,1.5): ODE 0.39838  recursion(L) 0.38505  finite n=2000: [np.float64(0.38867), np.float64(0.38473), np.float64(0.39112)] mean 0.38817
+L=32 c0=2.0 eta=(0.5,0.7): ODE 0.13840  recursion(L) 0.13781  finite n=2000: [np.float64(0.13355), np.float64(0.13421), np.float64(0.13921)] mean 0.13566

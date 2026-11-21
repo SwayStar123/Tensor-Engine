@@ -1,0 +1,6 @@
+attention only: limit 0.2350  finite n=1500, L=16: [0.2375, 0.2335, 0.2452] mean 0.2387
+MLP only (S=4): limit 0.1113  finite n=1500, L=16: [0.1086, 0.1115, 0.1096] mean 0.1099
+interleaved (unit = attn+MLP): limit 0.2262  finite n=1500, L=16: [0.2369, 0.2345, 0.2324] mean 0.2346
+MLP blocks then attention blocks: limit 0.1471  finite n=1500, L=16: [0.1541, 0.1497, 0.157] mean 0.1536
+chi=1: MLP only (S=4): limit 0.1396  finite [0.1383, 0.1401, 0.1399] mean 0.1394
+chi=1: interleaved (unit = attn+MLP): limit 0.2507  finite [0.2582, 0.2545, 0.2556] mean 0.2561

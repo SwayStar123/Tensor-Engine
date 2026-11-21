@@ -1,0 +1,458 @@
+Claude (Anthropic), one orchestrating session with subagents; refereed once by an independent agent, whose
+must-fix items are applied (referee/REFEREE.md). Repo master 3e44c256d; consumer read from origin/cl-train-v42;
+PR #372 read as fetched. No tracked file was edited. The repo's test suite and Lean library were not run; the
+numerics and the Lean file below were run in the cloud VM, outside the source tree.
+
+HARD: horizon write-coherence rho_T from training dynamics
+==========================================================
+
+Labels. PROVED = proof given or machine-checked (Lean, section 8). PROVED-R = proved for the limit recursion
+(a deterministic object). PROVED* = the recursion is the infinite-width limit of the network by the Tensor Programs
+NE(x)OR^T master theorem (docs/papers/tp4b.md) for a smoothed sign and an activation smoothing that vanishes
+identically on z <= 0 (taken to ReLU first; a softplus-type smoothing with eps -> 0 first gives a different
+recursion); the exchange with n -> infinity for the exact sign and ReLU is open, checked by finite-n simulation
+only. HEURISTIC = depth continuum (L -> infinity) of a fixed-L recursion, or an argument without proof.
+NUMERICAL = three seeds unless stated. OPEN = not known.
+Appendices: results/pro_answers/HARD_rho_dynamics-claude.d/{limit/LIMIT.md, attention/ATTN.md, loop/LOOP.md,
+numerics/RESULTS.md, lean/RhoDynamics.lean, referee/REFEREE.md} with scripts and raw tables. Where an appendix and
+this file disagree, this file is the corrected one (notably: noise/drift orthogonality beyond T = 1, section 3.5).
+
+0. Verdict
+----------
+
+(V1) rho_T is not a function of (graph, optimizer family, data law, T). It depends on the exact base constants and
+     on the branch factor the law itself sets. PROVED in P162 (lambda example); here PROVED-R for dense blocks:
+     rho_1 is an explicit function of the relative steps e_i = eta_i / sigma_i and the squared init makeup A.
+     So "derive rho_T" can only mean: compute it from constants the engine holds, in closed loop with its law.
+
+(V2) One step, dense Gaussian ReLU-MLP stack, the engine's law (hidden lr depth-free under a sign-like step; only
+     the branch factor c and eps carry (-1/2, -1)): Theorem A (section 4.1), PROVED-R, PROVED* for networks.
+     Hypotheses: T = 1, B = 1, probe = the training input, exact sign step (eps = 0), last matrix trained
+     (eta2 > 0), frozen embedding, independent frozen scalar readout, width first at fixed L. Conclusion: for every
+     L >= 2 and every c > 0, rho_1 >= c1 > 0 with c1 a function of the relative steps only; hence J >= 1 + c1 (L-1),
+     a bounded makeup forces c = Theta(1/L), and c ~ L^-1/2 at a depth-free step makes the makeup grow like sqrt(L).
+     So the engine's independent end (rho = 0, branch L^-1/2 at a depth-free step) is not self-consistent in this
+     class: it is the regime J ~ 1, L << 1/rho, of the coherent end. The crossover is between the ENGINE'S two
+     ends. It says nothing about Depth-muP proper (docs/papers/tp6.md:85, 97: Adam lr eta/sqrt(L)) or CompleteP's
+     alpha < 1 columns, where the lr moves with depth and every alpha is exponent-consistent (5.3).
+     Beyond one step this is a conjecture with NUMERICAL support at T = 5, 20 (section 5.2) and a named missing
+     lemma (P+, section 6).
+
+(V3) The L -> infinity value at T = 1 under that law is explicit: a 2-D ODE with 1-D quadratures in (e1, e2, A) for
+     the MLP stack; a closed form for uniform attention; a quadrature for mixed stacks (4.2, 4.5). HEURISTIC limit
+     of PROVED* recursions; finite-n simulations agree to 0.5-4.5 %. In that limit rho_1 is depth-free. It does not
+     depend on the loss, the label or the readout scale; data enter through probe / batch kernels and later steps.
+
+(V4) The split behind today's premises (init weights applied to the trained input, plus the rest) is wrong already
+     at T = 1: those init parts are not orthogonal to each other or to the trained parts (PROVED*, verified).
+     At T = 1 the right split is noise / drift (the fresh-Gaussian part of the unit's last init matrix, and the
+     rest): noise is orthogonal across units and to every other unit's drift, and rho = r x (drift share) exactly
+     (PROVED*; algebra in Lean). For T >= 2 noise-noise orthogonality stays, but noise-drift orthogonality is no
+     longer exact (the normed read puts every unit's noise into the later backward vectors; referee, NUMERICAL).
+     Estimated relative size (HEURISTIC): O(1/L) at c ~ 1/L, O(L^-1/2) at c ~ L^-1/2 with a depth-free step, O(1)
+     at c ~ lr ~ L^-1/2 (3.5). Beyond T = 1 it is a premise.
+
+(V5) Still undetermined, with the minimal X:
+     - exponent at the tuning horizon T >> 1: X = P+ (pooled drift Gram bounded below by a depth-uniform fraction)
+       plus a drift-share floor. Proved at T = 1 only. P+ plus the floor is `TRAINED_DEPTH_COHERENCE` restated on
+       the right split, with a proof at one step;
+     - the finite factor: X = rho_T at both depths, or rho_0 plus an ASSERTED profile, and the makeup ratio m.
+       The drift g is NOT derived: P+ is a lower bound, it gives J = Theta(L), not a depth-constant rho. The T = 1
+       ODE limit is depth-free (HEURISTIC) with a transient below L ~ 1/rho; at T = 5 the runs resolve a small
+       drift even at fixed c L (rho slope +0.10 +- 0.01). g = 0 stays "an assertion, not a default";
+     - the realized run at small batch: X = the batch history (P162; here B = 1 realized rho varies 3-5x across
+       histories at T = 5, NUMERICAL);
+     - m: untouched (P162/P301: no Gram implies it).
+
+1. Setting and the statistic
+----------------------------
+
+Stream h_{l+1} = h_l + c F_l(N(h_l)), l = 1..L, N = RMS norm without gain, final N before the read.
+U_l = c F_l at the terminal parameters on the probe (init included). D = sum ||U_l||^2, Q = ||sum U_l||^2,
+J = Q/D, rho = (J - 1)/(L - 1). Kept from P162/P301: c1*/c0* = m (R J1/J0)^-1/2, m the ratio of s/d (makeup over
+per-unit write RMS); F_k = R^e_ind (J1/J0)^Delta_k m^(-2 Delta_k).
+
+The engine's law (confirmed by the referee on origin/cl-train-v42 goldens `deep / adam / default` and
+`depth_half`; the beta = 1 lr by depth_law's enforced affinity and tests/test_desiderata.py:1408-1418, not by a
+derive call): under Adam with the derived branch factor, (e_ind, e_coh) = (-1/2, -1) on the residual op multiplier
+and on eps; 0 on hidden lr, init, multiplier, wd. Every block weight's relative step is depth-free and
+c = c_hat (L J)^-1/2. Call it law E.
+
+Class C: pre-norm stack of blocks g = W2 phi(W1 N(h)), phi = ReLU, W_i iid N(0, sigma_i^2 / n), independent across
+blocks and of embedding and readout; single-head (or H fixed heads) attention W_O sum_j P_ij W_V N(h_j) with
+1/d_head logits (the engine's convention, tensor_engine/primitives/attend.py:146-151, 312-314: uniform attention
+at init); scalar readout (1/n) r . N(h_{L+1}); per-entry step eta_i / n; SignSGD, or Adam (first bias-corrected
+step with eps = 0 is the sign step, PROVED). n -> infinity at fixed (L, T, B), then L -> infinity.
+
+Statistic: the REALIZED Gram conditional on the batch history, pooled over probe law and coordinates. At fixed B it
+is a deterministic function of the realized batch (kernel values, loss derivatives); width does not average over
+the batch. It equals the pooled E Q / E D only for kernel-homogeneous data or as B -> infinity with a nonzero
+population gradient (4.4).
+
+2. Exact algebra (PROVED, Lean)
+-------------------------------
+
+(2.1) Q - D = sum over ordered pairs l != l' of <U_l, U_l'> (no hypothesis); -1/(L-1) <= rho <= 1 (L > 1, D > 0).
+(2.2) If U_l = N_l + A_l with the pooled sums sum_{l != l'} <N_l, N_l'> = 0 and sum_{l != l'} <N_l, A_l'> = 0 (the
+      diagonal free), then Q(U) - D(U) = Q(A) - D(A), so rho(U) = rho(A) D(A) / D(U),
+      D(U) = D(N) + 2 sum_l <N_l, A_l> + D(A). This is P162's Model I form.
+(2.3) Two-channel lift (P301): cross-channel sums zero => J - 1 = (1 - f)(J_x - 1) + f (K - 1).
+(2.4) Pooled floor. Under (2.2)'s hypotheses, sum_{l != l'} <A_l, A_l'> >= k L (L - 1) and D(U) <= L B give
+      J - 1 >= k (L - 1) / B; and c^2 Q <= s^2 gives c <= s / sqrt(k L (L - 1)).
+(2.5) Common constant rho in [0, 1], L0 <= L1: 1 <= J1/J0 <= L1/L0. J = 1 + a + b (L - 1): sqrt(L J)/L -> sqrt(b)
+      for b > 0; sqrt(L J)/sqrt(L) -> sqrt(1 + a) at b = 0.
+(2.6) Lattice kernel t^|l-l'| has off-diagonal sum <= 2 t L / (1 - t): coherence O(1/L), no power law (P162).
+
+3. The limit object
+-------------------
+
+(3.1) PROVED*. Init, one input: q_l = E h_l^2 = q0 + (l-1) c^2 gamma^2 exactly, gamma^2 = sigma1^2 sigma2^2 / 2; the
+      backward vector delta_l = n df/dh_l has independent increments in reverse depth, p_l q_l = R, and
+      cos(delta_l, delta_l') = sqrt(q_min / q_max). c = c0 L^-1/2: a diffusion in tau = l/L with
+      cos = sqrt((1 + a tau_min)/(1 + a tau_max)), a = c0^2 gamma^2 / q0. c = c0 / L: 1 - cos = O(1/L).
+(3.2) PROVED* (T = 1, B = 1, probe = train). The block output is g_l = ghat_l + D_l,
+        D_l = nu_l delta_{l+1} - eta2 s kappa_l sign(delta_{l+1}),
+      ghat_l Gaussian, independent of every delta and of ghat_l' (l' != l). (nu_l, kappa_l, mu_l) solve a closed
+      recursion over depth (LIMIT.md 2.1; the referee re-derived it: the dot terms are complete at T = 1, the
+      norm's projection coefficient is zero). Off the diagonal
+        <U_l, U_l'> = c^2 [ nu nu' r sqrt(p p') - eta2 s sqrt(2/pi) r (nu kappa' sqrt p + nu' kappa sqrt p')
+                            + eta2^2 kappa kappa' (2/pi) arcsin r ],   r = cos(delta_{l+1}, delta_{l'+1}).
+      (2.2) applies exactly. R and the sign s of the loss derivative cancel.
+(3.3) PROVED*. The init map on the trained input is not noise: W1_l(0) v_l^1 = Zhat + mu_l b_l, mu_l =
+      Theta(c^2 l eta) summed over all lower blocks (delta_k, k < l, contains c W1_l^T b_l; the lower blocks wrote
+      along it; W1_l(0) reads it back, W2_l(0) maps it onto delta_{l+1}). So the init parts
+      xi_l = W2_l(0) phi(W1_l(0) v_l^1) have nonzero, positive pair products with each other and with the trained
+      parts, in both depth orders. With c ~ lr ~ L^-1/2 they are leading order: 9 % / 47 % / 77 % of the coherence
+      at a = 0.11 / 1.2 / 11. They vanish at T = 0, as a -> 0, and at c = Theta(1/L). The trained part also has an
+      incoherent Gaussian piece of the order of its coherent piece (coherent share of the W1 route: 1/pi).
+      Recorded disagreement: docs/papers/infinite_depth_dynamics.md puts the (W, W^T) coupling at O(L^-2) per
+      layer; this derivation, TP VI's linear coefficient (tp6.md:160) and simulation give it the order of the
+      drift after accumulation over lower blocks. Not adjudicated against their TeX. OPEN.
+(3.4) Order of limits. Width first then depth is what is derived. The joint limit under training is OPEN
+      (docs/papers hold init-time commutation only). At init E<ghat_l, ghat_l'> = 0 exactly at every n (PROVED):
+      a mean-zero fluctuation of rho of order 1/(L sqrt n), no 1/n floor; after training no rate is known.
+      NUMERICAL: at L = 64 nothing moves with n in 128..1024 beyond a 2-sd rise of the trained-part coherence
+      (0.51 -> 0.55). Null sd of rho at L = 16: 2e-3 (n = 512), 8e-4 (n = 2048).
+(3.5) T >= 2. PROVED* at fixed (L, T, B): U_l(T) = c (ghat^T_l + drift), drift in the span of delta^s_{l+1} and
+      sign-type functions of it, s < T; noise parts of different units stay orthogonal. NOT orthogonal: noise
+      against other units' drifts. With a normed read, delta^s_{L+1} = (r - <r, v^s> v^s)/S and <r, v^s> = n f_s is
+      Theta(1) once the output moves; v^s contains c W2_l(0) phi(z_l^s) for every l. Referee's check (L = 6,
+      c = 6^-1/2, 3 seeds, n = 1500 and 3000): mean off-diagonal cosine of g^0_l with sign(delta^t_{l'+1}) is
+      0.002..0.012 at t = 0 and -0.105..-0.120 at t = 1. Order-of-magnitude estimate (HEURISTIC, not derived):
+      relative size (c x output) / step of a drift pair, i.e. O(1/L) at c ~ 1/L, O(L^-1/2) at c ~ L^-1/2 with a
+      depth-free step, O(1) at c ~ lr ~ L^-1/2. A candidate mechanism for the runs' negative, width-independent
+      init-trained cross term (5.3); not derived, not measured as a share of rho, not separated from 3.3's terms.
+      So for T >= 2: rho = r x share holds only with the pooled noise-drift sum as a
+      premise. Also delta^s is non-Gaussian with drift (no arcsin form); Adam's memory gives one 0-homogeneous
+      function of a coordinate's gradient history. The (step, depth) recursion is closed and deterministic and
+      needs particles or quadrature. Depth continuum HEURISTIC, closed form OPEN. Nothing under an SDE clock.
+(3.6) General B, T = 1. PROVED*: a nonlinear outer product; W1 closed (C-normalised gradient), W2 a B-dimensional
+      Gaussian integral. At c = Theta(1/L) with a scalar readout all delta_l(x_b) coincide and every block's
+      drift lies in span{delta, sign(delta)} for every B: batch, labels, data enter only through scalar amplitude
+      profiles (HEURISTIC limit).
+
+4. rho computed
+---------------
+
+4.1 Theorem A (PROVED-R; PROVED* for networks; hypotheses as in V2). For every L >= 2, c > 0:
+    (a) nu_l <= 0, mu_l <= 0 (s = +1), kappa_l >= sigma1 (1 + omega_l) / (2 sqrt(2 pi)) >= sigma1 / (2 sqrt(2 pi)),
+        omega_l > 0 the time-0 / time-1 stream overlap. The floor is ReLU's mean plus convexity; it survives any
+        rotation of the stream.
+    (b) every term of E[D_l D_l'] is >= 0, and E[D_l D_l'] >= eta2^2 (sigma1^2 / (8 pi)) (2/pi) arcsin r_ll'.
+    (c) r_ll' >= sqrt(l / l') (l < l', any c): the pair AVERAGE of (2/pi) arcsin r is >= 2 sqrt2 / (3 pi)
+        uniformly in a; the pairwise floor is not uniform (about L^-1/2 at worst).
+    (d) rho_1(L; c) >= c1 := sqrt2 e2^2 / (12 pi^2 [1 + (1 + e1/sqrt(pi))^2] [1 + (1 + e2/sqrt2)^2]).
+    (e) makeup^2 = c^2 L d^2 J / q0, d^2 in [sigma1^2 sigma2^2 / (4 pi), C_d]: bounded above and below in L iff
+        c = Theta(1/L); with c = c0 L^-alpha it is Theta(L^(1 - alpha)). A self-consistent law-E sequence has
+        c L in [c_hat, c_hat / sqrt(c1)].
+    Proof: ATTN.md 1.1-1.2; every step re-derived by the referee (c1 = 4.72e-4 at e = (.4167, .5385)). The step
+    (b),(c) + bounds => (d),(e) is Lean's `ratio_floor_pooled`, `multiplier_bound_pooled`.
+    Not covered: eta2 = 0 (kernels >= 0, no uniform floor; OPEN); T >= 2; B >= 2; eps > 0 (the claim that the
+    signs survive a smooth odd step is HEURISTIC, underived); anything uniform in (n, L). c1 is not sharp
+    (scanned minimum 0.064 at that setting). Existence of the fixed point of law E rests on continuity of rho_1
+    in c, asserted from the recursion, not written out.
+
+4.2 The limit under law E, MLP stack (HEURISTIC limit of the PROVED* recursion; derived twice independently).
+    c = c0 / L, A = c0^2 sigma1^2 sigma2^2 / q0, (x, y) standard of correlation omega, F(t) = E[1{x>0} (y+t)_+],
+    F2(t) = E[1{x>0} (y+t)_+^2], alpha(tau) = e1 sqrt(2/pi) omega(tau):
+        ktil = [F(alpha) + F(-alpha)] / 2,   ntil = sqrt(2/pi) [F(alpha) - F(-alpha)] / 2,
+        m2 = [F2(alpha) + F2(-alpha)] / 2 + 1/2 - F2(0),
+        Ntil' = ntil, Ktil' = ktil,   X = Ntil^2 + 2 sqrt(2/pi) e2 Ntil Ktil + e2^2 Ktil^2,   omega = (1 + A X)^-1/2,
+        x = ntil^2 + 2 sqrt(2/pi) e2 ntil ktil + e2^2 ktil^2,
+        rho_1(inf) = X(1) / int_0^1 [ m2(tau) + x(tau) ] dtau.
+    A X(tau) is the trained makeup^2 at depth tau. Inputs (e1, e2, A) only.
+    Small lr: rho_1(inf) = (2/pi^2)(e1^2 + 2 e1 e2) + e2^2 / pi + rho_3 + O(e^4); c0 enters at order e^3
+    (A -> 0: rho_3 = -(2/pi^3) e1^2 (e1 + e2); general A in ATTN.md 2.3). Large lr: e2 -> infinity gives 1
+    (A = 0: 1 - rho = pi / e2^2); e1 -> infinity at e2 = 0, A = 0 gives 1/(1 + 2 pi). Other corners OPEN.
+    Values: e = (.1,.1): .0090 (A = 0), .0086 (A = 16); (.4,.4): .116, .095; (.8,.8): .302, .229; (1.6,1.6): .551,
+    .424. Decreasing in A (a larger branch rotates the trained stream away from the init stream).
+    NUMERICAL: n = 2000, 3 seeds, four settings incl. eta = (1.5, 1.5): means within 1.6 % of the fixed-L
+    recursion; recursion at L = 16..32 within 0.4-3.3 % of the ODE. Independent backprop simulation by the
+    referee (L = 6, n = 2500): .139, .144, .147 against the recursion's .1415.
+
+4.3 Finite L (HEURISTIC asymptotics; numbers exact for the recursion).
+    Fixed c0: rho_1(L) = rho_1(inf) - C L^-1/2 + b / L. The cusp term is negative (1 - (2/pi) arcsin r ~
+    (2/pi) sqrt(2 (1 - r)), 1 - r = O(1/L); C explicit, ATTN.md 2.6); b > 0 from 3.3's terms. |g_loc| <= 0.04 for
+    L >= 8 at e ~ 0.5.
+    Law E proper: c L = c_hat sqrt(L / J) grows until J >> 1 and rho_1 falls with A, so
+        g_loc ~ |d ln rho_1 / d ln A| (1 - rho) / J + the fixed-c0 corrections:
+    a transient that vanishes like 1/J past L ~ 1/rho. Solved self-consistently at T = 1 the local drift over
+    L = 4..64 ranges from -0.31 (very small lr) to +0.30 (large makeup). Not a power law. No bound is proved.
+
+4.4 Other probes, embedding, batch (HEURISTIC limits unless marked).
+    - Probe x' != x: the training input's directions, probe-dependent amplitudes, one more kernel variable
+      rho0 = cos(x, x'). At rho0 = 0: rho = t/(1 + t), t = e2^2 / (4 pi), independent of e1 and c0.
+    - Trained readout: no effect at T = 1 (PROVED). Trained embedding (step eta_E): lowers rho_1, adds the base
+      constant eta_E / sqrt(q0) (.141 -> .048 for eta_E 0 -> 3 in one setting).
+    - B -> infinity: batch-independent functionals over the data law (ATTN.md 3.3). Loss derivative of one sign:
+      the own amplitude is the full ReLU mean. E[chi | x] = 0 (balanced targets independent of inputs): the
+      population gradient vanishes and the coherent own part is O(B^-1/2). That is the T = 1 form of P162's
+      batch-history obstruction and the one way to rho -> 0 in class C. Not simulated.
+
+4.5 Attention (ATTN.md section 4).
+    - PROVED*: the W_O noise part is orthogonal across blocks and, at T = 1, to all drifts, for any attention
+      pattern and any mix of block types.
+    - Theorem B (PROVED*, with Q/K frozen in the limit, see below): a uniform non-causal attention block at T = 1
+      is a linear two-matrix block on the position mean; backward cosine sqrt(T_min / T_max). Only the mean
+      gradient is transmitted; nothing passes if the mean loss derivative is 0.
+    - Attention-only, uniform, c = c0/L (HEURISTIC limit, solved exactly as an ODE): with
+      Xit = (4/pi^2) e_V^2 + (8/pi^2) e_V e_O + (2/pi) e_O^2, k1 = (2/pi) e_V^2 + Xit, b = A_A Xit,
+        W1 sqrt(1 + b W1^2) + asinh(sqrt(b) W1)/sqrt(b) = 2 sqrt(rhobar),
+        rho_1 = Xit W1^2 / (1 + [(1 + k1) rhobar - 1] asinh(sqrt(b) W1) / sqrt(b rhobar));
+      c0 -> 0: rho_1 = Xit / (1 + (2/pi) e_V^2 + Xit), exact in the lr, data-free. Read, not re-derived, by the
+      referee.
+    - Mixed stacks at c = Theta(1/L) (unit = attention + MLP, the engine's unit): every unit's drift is
+      -[al dbar + be sign(dbar)], amplitudes add within a unit, the pair kernel between any two units has r = 1;
+      rho_1(inf) is the ratio in ATTN.md 4.6 (positions act as a batch for the MLP part). "MLP blocks then
+      attention blocks": the same formula with the type switching at tau*. NUMERICAL (n = 1200-1500, 3 seeds, six
+      variants): 1-4.5 % at L = 16, 0.5 % at L = 32 interleaved; the MLP-then-attention row (4.4 % at L = 16) was
+      not rerun deeper.
+    - Law E, attention-only: kernels >= 0, NO uniform floor (the W_O amplitude is the before/after overlap of
+      the mean input and decays as c L grows): rho_1 ~ 1/(cL), makeup ~ sqrt(cL); the coherent exponent is again
+      the only self-consistent one, by self-limiting overlap. HEURISTIC, not a theorem.
+    - Q/K at T = 1: a failure of the limit exchange. Smoothed sign or eps on the hidden-gradient scale: Q, K do
+      not move (PROVED*). Exact sign at finite n: their gradient is n^-1/2 smaller with a random direction, so
+      the step is full-size and random; time-1 logits are Theta(1) and not self-averaging (PROVED; simulated rms
+      centred logit .14-.17, flat for n = 300..2400). PROVED* does not cover exact-sign attention.
+    - OPEN: T >= 2, non-uniform attention at c ~ L^-1/2, long sequences, heads growing, vector readouts.
+
+4.6 Exactly 0, exactly 1, in between.
+    - 0: at init (limit; in mean at every n). In class C at T = 1, B = 1: never (Theorem A). Vanishing population
+      gradient, B -> infinity (4.4). Structural orthogonality (P301). Lattice-scale drifts: O(1/L).
+    - 1: zero-init last map at T = 1, B = 1 (PROVED at finite n: writes parallel, J = (sum kappa_l)^2 / sum kappa_l^2,
+      rho = 1 iff equal amplitudes); e2 -> infinity; identical writes (P301); P162's token-A arm.
+    - Zero-init last map otherwise: rho = the trained Gram ratio exactly (no noise). NUMERICAL: 0.63-0.77 (sign,
+      linear teacher, near depth-free), 0.27-0.38 (Adam, T = 20), depth-dependent for a quadratic teacher at
+      T = 20 (0.23 -> 0.67 over L = 4..64).
+    - In between: everything else.
+
+5. The closed loop
+------------------
+
+5.1 Law E. The relative step is depth-free by construction. If in addition the drift share and the per-unit
+    write RMS are depth-free, rho(L) = r_L x share: the drift of rho is the drift of the drift-Gram ratio
+    (PROVED algebra given (2.2)'s premises). The independent end is self-consistent iff r_L = O(1/L) at
+    c ~ L^-1/2. With the pooled floor and the write-energy bound of (2.4) (i.e. a drift-share floor) the coherent
+    exponent follows. For class C at T = 1 both are Theorem A.
+    FALSE: "a sign-like step makes the travel independent of c". Counterexample (PROVED): one block,
+    h = e + c a u, target (e + u)/sqrt2, sign descent lr 1, T = 2: c = 1/2 gives travel 2, c = 2 gives 0. True: the
+    step is invariant to c given the state (PROVED, finite n); the travel is bounded by eta T entrywise.
+    NUMERICAL: relative travel linear in eta at T = 1, sublinear in T (travel/(eta T): 0.075 -> 0.02 by T = 20),
+    c-independent within a factor 2 over 16x in c.
+5.2 NUMERICAL, law E as a loop on the MLP stack (n = 256, B = 128, sign, linear teacher, L up to 256; quantities
+    in the init-map split, which coincides with noise/drift only as c L stays bounded): trained share, travel
+    and trained-part coherence depth-free within noise except T = 20, eta = 0.3 (travel slope -0.17 +- 0.04);
+    trained-part coherence slopes: five of seven positive (0.05..0.12, 1.7-5 sd), two at zero;
+    rho* -> a positive constant equal to coherence x share
+    (0.36 vs 0.36 at eta = 1, T = 5; 0.29 vs 0.29 at T = 20); slope of c* -0.96..-0.98 once J >> 1 (J = 23 at
+    L = 64) and -0.51..-0.64 while J ~ 1 (eta = 0.1: J = 1.4 at L = 64, 2.5 at L = 256; local slope 128 -> 256:
+    -0.84). Open loop, eta depth-free, c = L^-1/2: rho does not decay, the stream blows up (makeup slope
+    0.22-0.83; stream norm^2 x373 at L = 64, eta = 1, T = 20). Failures: 6 of 276 loops did not converge (one
+    period-2 cycle 0.041 <-> 0.069; the map is discontinuous under an exact sign); one seed has two fixed points
+    0.036 apart. n = 256 with L up to 256 is not a width-first regime.
+5.3 Other laws.
+    - Imposed alpha with lr ~ L^(alpha - 1): the trained share falls like L^(2 alpha - 2) and rho follows
+      (NUMERICAL: rho at L = 64, T = 5: 0.005, 0.068, 0.43 for alpha = 1/2, 3/4, 1; share slope -0.98 at
+      alpha = 1/2). Every alpha is exponent-consistent: this family cannot select alpha. At alpha = 1/2, T >= 2,
+      linear teacher the init-trained cross term is negative, width-independent, of the order of the trained
+      term (ratio -0.38, -0.39, -0.40 at n = 128, 512, 2048, T = 5), so rho is 0.44-0.81 of coherence x share;
+      teacher-dependent. Candidate mechanism: 3.5 (HEURISTIC).
+    - A loop holding the stream's init share fixed gives g = 1, exponent 1/2, lazy blocks (PROVED algebra,
+      LOOP.md 3.3). "g in {0, 1/2, 1}" is false: g = 1 - nu for a drift correlation length L^nu.
+    - Which law the tuned optimum follows is not decidable from one base depth (PROVED: all laws and both kernel
+      classes coincide at L0). Inside this repo law E is the derivation's own maximal-update + non-laziness
+      solution; that the optimum follows it is the makeup premise m = 1 (P162 Model I: law E's Gram, factor J0/J1).
+
+6. The engine rule
+------------------
+
+Reads from the graph / derivation / calculus (no names):
+  R1 depth units, stream, normed reads (existing `_depth_units`).
+  R2 the step is scale-invariant in the gradient (optimizer calculus) AND every parameter inside the units has
+     own relative change of depth exponent 0 at both ends and the interior betas.
+  R3 every write path of a unit ends in a linear map whose init is independent and mean-zero across units and
+     independent of the embedding and readout maps; or the write is zero at init.
+  R4 per primitive: the unit's own-write amplitude has a floor that does not depend on the overlap of the unit's
+     input before and after the step. Proved for a nonnegative, nondecreasing, convex activation before the last
+     map (ReLU); false for a linear map; otherwise (GELU, odd activations) stated, not derived. A property of the
+     primitive rule, like its init moment.
+Stated by the user (not readable from `DataLaw`): the population gradient at the units does not vanish; the
+batch protocol of base and target is the same.
+
+Derived:
+  D1 (R3; T = 1 exactly; T >= 2 under `fresh last map`'s assumed clause): Q - D is the Gram of the units' drifts.
+  D2 (R2, R3, R4 + `positive drift kernel` + a drift-share floor): J = Theta(L); the sum's exponent is 1. At T = 1
+     in class C both premises are theorems. This discharges `TRAINED_DEPTH_COHERENCE`'s exponent, not the profile.
+  D3 factor: unchanged in form. J1/J0 from the asserted rho_T profile (rho_0, g) as today, g an assertion. What
+     changes: what rho_0 means (D1), what the exponent rests on (D2), and the refusals. At g = 0 and
+     L0, L1 >> 1/rho_0 the ratio is L1/L0 whatever rho_0.
+Refuse (ratio None, scenario pair, reason stated):
+  - R2 fails (imposed branch exponent, or a step linear in the gradient: nothing here is derived for it).
+  - R3 fails (tied, structured, embedding-tied writes): P301's structural rules apply instead.
+  - R4 fails for the units (no floor: last map frozen, linear or odd units): D2 is not available; the exponent
+    is asserted.
+  - exact-sign step (eps = 0) on attention scores: step 1 is not self-averaging; say so.
+  - horizon, read metric, pooling or batch protocol differ between base and target; rho_T is never reused along
+    duration (NUMERICAL: trained-part coherence 0.52 -> 0.39 from T = 1 to 20 at B = 256).
+  - makeup premise not accepted; several streams with different sensitivities (P301).
+Minimal X: exponent: P+ and the share floor at the horizon. Factor: rho_T at both depths (or rho_0 and an asserted
+profile) and m. Small-batch realized run: the batch history.
+
+Replacement texts.
+
+RUN_DEPTH_COHERENCE = Stated(
+    "run depth coherence",
+    "On the base and the target run, at the tuning horizon T and the tuned factor, in the stream metric before the "
+    "final norm: U_l is each depth unit's whole write (init included), each unit's write norm per unit factor "
+    "depth-free; J = ||sum_l U_l||^2 / sum_l ||U_l||^2, rho_T = (J - 1) / (L - 1), of the realized run pooled over "
+    "the probe: not a mean pair cosine, not a per-step coherence, not a population value. Along depth "
+    "rho_T(L) = rho_0 (L / L0)^-g with (rho_0, g) asserted; g = 0 is an assertion, not a default. Under `fresh "
+    "last map` rho_T is the units' drift Gram ratio times the drifts' share of the write energy. Never reused "
+    "along the duration axis. A property of the run and of the base constants: supplied, never derived.")
+
+FRESH_LAST_MAP = Stated(
+    "fresh last map",
+    "Every depth unit's write ends in a linear map whose init is independent and mean-zero across units and of "
+    "the embedding and the read, width first. A write's noise is its fresh-Gaussian part through that map, its "
+    "drift the rest. Noises of different units are orthogonal at every horizon. Noise against other units' "
+    "drifts: orthogonal after one step; nonzero afterwards (a normed read feeds every unit's noise back into the "
+    "gradient), of relative size about factor x output / step, assumed negligible. The init weights' image of "
+    "the trained input "
+    "is not noise: it carries a drift of the trained one's order unless the factor is 1 / L.")
+
+POSITIVE_DRIFT_KERNEL = Stated(
+    "positive drift kernel",
+    "At the horizon, summed over pairs of depth units, the drifts' inner products are at least a depth-uniform "
+    "positive fraction of L times their summed squares, at every branch factor between L^-1/2 and L^-1, and the "
+    "drifts keep a depth-uniform share of the write energy. Then a bounded makeup forces the factor to "
+    "Theta(1 / L). Proved for the width-first limit recursion (for networks up to the open sign / ReLU exchange) "
+    "after one exact sign step on one example read on that example, frozen embedding, independent scalar read, "
+    "ReLU two-matrix units with a trained last map; assumed otherwise. Fails where the population gradient "
+    "vanishes and "
+    "where the drifts decorrelate over a fixed number of blocks (rho_T = O(1 / L), exponent 1/2).")
+
+DEPTH_FREE_MAKEUP = Stated(
+    "depth-free stream makeup",
+    "At the tuned branch factor and the tuning horizon, s / d is the same at the compared depths: s the norm of "
+    "the branch part of the stream over the trained embedding part the final norm reads, d the per-unit-factor "
+    "write RMS in embedding units. Exactly c1* / c0* = m (R J1 / J0)^-1/2, m the ratio of s / d; the law takes "
+    "m = 1. Not implied by any Gram of the writes (where only the coherent part serves the task the factor is "
+    "J0 / J1). A property of the tuned optimum: supplied, never derived.")
+
+`TRAINED_DEPTH_COHERENCE`: its exponent follows from `fresh last map` + `positive drift kernel`.
+`ASSERTED_DEPTH_COHERENCE`: unchanged; the only route where R2-R4 fail.
+
+7. Validation spec (small CPU; the oracle is the limit recursion, never a fitted number)
+-----------------------------------------------------------------------------------------
+
+V-1 (3.2, 4.2). ReLU-MLP stack, n = 2000, L in {6, 16, 32}, c = c0/L and c = c0 L^-1/2, one sign step, B = 1,
+    probe = train, seeds 1-3. Compare rho_1, the off-diagonal Gram and (nu_l, kappa_l, mu_l) with the recursion
+    (limit/limit_t1.py) and the ODE. Band: the seed sd of rho_1 at the operating point from >= 10 seeds (about
+    0.004 at rho ~ 0.14), not the rho ~ 0 null. Run here on part of this grid (4.2, section 9); the referee's
+    independent run was L = 6, c = 6^-1/2, n = 2500 only. Both agree with the recursion.
+V-2 (Theorem A (e), the loop). eta depth-free, T in {1, 5, 20}, L in {4..256}: (i) c = L^-1/2: makeup slope > 0,
+    J - 1 linear in L; (ii) law-E loop from starts rho = 0 and rho = 1: c* slope -> -1 once J > 10; (iii) at fixed
+    c L report the slope of rho (seen: +0.10 +- 0.01 at T = 5); the claim under test is J = Theta(L), not a zero
+    slope.
+V-3 (3.5). Cosine of the init write of unit l with sign(delta^t_{l'}) at t = 0, 1 for c = L^-1/2 and c = 1/L:
+    zero at t = 0; nonzero and width-independent at t = 1 for L^-1/2; vanishing with L for 1/L.
+Calibrated null: iid random-sign updates of the same per-entry size on every tensor; rho stays at init. Its sd
+    from >= 10 seeds (three seeds under-estimated it 4x here): 2e-3 at n = 512, 8e-4 at n = 2048 (L = 16).
+Negative controls (the detector must fire the other way): (a) zero-init last map, T = 1, B = 1: rho = 1 up to
+    amplitude variance; (b) balanced targets independent of inputs at large B: coherent own part falls like
+    B^-1/2; (c) lr ~ L^-1/2 imposed at c = L^-1/2: makeup bounded, c slope -1/2; (d) a linear unit: no floor
+    claimed, report.
+Shipped path: build the stack as a `GraphModel` from a traced module, step with `EngineOptimizer` on
+    `param_groups`, record the terminal forward, contract Q and D from executed residual outputs minus carries
+    (P301 section 5). The shipped step is Adam with the engine's eps, the oracle is eps = 0: validate the shipped
+    step at its eps and separately show eps / |gradient| small enough that step 1 is the sign step to the band;
+    until an eps > 0 recursion exists, V-1 validates the sign path only.
+Test oracle only, never an engine output: rho_1 from (e_i, A) by 4.2 / 4.5.
+
+8. Lean
+-------
+
+lean/RhoDynamics.lean (`import Mathlib`, namespace TensorEngine.RhoDynamics) compiles from formal/ with
+`lake env lean`, exit 0, no `sorry`, no warnings; 27 printed theorems, each on [propext, Classical.choice,
+Quot.sound]. Lean 4.34.1, Mathlib d13f23b7. Compiled by the author agent, the orchestrator and the referee (the
+three pooled lemmas added after the referee: compiled by the orchestrator only). No statement review. The
+TensorEngine library was not built; nothing is imported from it.
+  Q_sub_D, rho_mul, Q_le, rho_bounds                               (2.1)
+  split_pooled, split, rho_mul_split, rho_eq_drift_mul_share('), D_add   (2.2)
+  lift, lift_ratio                                                 (2.3)
+  offdiag_floor_pooled, ratio_floor_pooled, multiplier_bound_pooled      (2.4), the form Theorem A uses
+  offdiag_floor, Q_floor, D_add_le, ratio_floor, multiplier_bound        pairwise variants (stronger hypothesis)
+  transfer_bounds, profile_div_tendsto, sqrt_profile_linear, sqrt_profile_flat   (2.5)
+  lag_sum, ar1_offdiag, ar1_bound, ar1_offdiag_le                  (2.6)
+  loop_root_exists, loop_unique, loop_root_le    a quadratic of a law the engine does not ship; not for merging
+Junk-value edges: `rho_eq_drift_mul_share` at D A = 0 holds as 0 = (junk) x 0; `sqrt_profile_linear` at b < 0 is
+sqrt b = 0.
+Tie to the engine: (2.1)-(2.4) are about the observable `RUN_DEPTH_COHERENCE` names. Home: a new
+TrainedDeep/WriteGram.lean beside pr372's Flow.lean (which has the block split into the init block on the trained
+stream, `Fi` / `bb(ys)`, and the forcing `es`). Bridges not written: `ms` / `crossN` against inner products on
+EuclideanSpace; Fin L against `range` for DepthRay `norm_sum_sq_le`; the pooled version through
+`integral_norm_sum_sq`. Next statements, not attempted: Theorem A for the recursion (E[sign X sign Y] =
+(2/pi) arcsin r; E[1{x>0} y_+] = (1 + omega)/(2 sqrt(2 pi)); sqrt(l/l') <= r_ll'), and its tie to `PNNet` (the
+noise is `Wo` on fresh inputs, where pr372's `horth_of_gauss` lives). For PR #372: HORTH at the base point stands;
+its extension to the trained stream is what 3.3 and 3.5 refute, and `PNHDepth` does not assume it.
+
+9. Numerical record (NUMERICAL; details and cuts in the appendices)
+-------------------------------------------------------------------
+
+- T = 1 recursion vs finite n (n = 3000, L = 6, c = 6^-1/2, eta = (.5, .7)): rho_1 .1411; seeds .1410, .1409,
+  .1372. Off-diagonal Gram / c^2: 7.19 vs 7.12 +- .13; init-trained cross (one-sided) 1.011 vs 1.020 +- .05.
+- c ~ lr ~ L^-1/2 continuum constant rho_1 (L - 1): .2790 vs recursion .2789 at L = 800.
+- c = c0/L ODE: .1384 (two derivations); recursion L = 256: .1365; finite n = 2000 at L = 16 / 32: .1413 / .1357.
+- Mixed stacks, attention: 4.5. Loops: 5.2, 5.3.
+- Realized vs pooled: at B = 1 the realized rho varies 3-5x across batch histories at T = 5 (more than across
+  inits); at B = 256 the two spreads are comparable.
+- Pair cosine of the trained parts (init-map split) by lag at c ~ L^-1/2 collapses onto a function of
+  |l - l'|/L for L = 32, 64 at T = 1 (T = 20 at L = 64 only); at c ~ 1/L nearly flat at T = 1 (0.68 -> 0.52),
+  decaying by T = 20 (0.74 -> 0.06 across the depth). Smallest-lag cosine 0.57-0.85, not 1. Quadratic teacher,
+  T = 20: far pairs anti-aligned (-0.13) while the average stays positive (0.27): pairwise positivity fails, so
+  P+ is stated on the pooled sum.
+- Limits of the evidence: one MLP family, d0 = 32, frozen embedding, T <= 20, n <= 3000 (mostly 256), three
+  seeds, shared machine, several grids cut (numerics/RESULTS.md).
+
+10. False, with replacements; open
+----------------------------------
+
+F1 "Init parts of the writes are orthogonal on the trained stream." False for T >= 1 (3.3). Replacement: noise /
+   drift, exact at T = 1, a premise beyond (3.5).
+F2 "rho_T is a function of graph and data law." False (V1). "Supplied, never derived" stays true of rho_0 and g;
+   what is derived is the exponent under P+ (a theorem at T = 1) and rho_1's limit.
+F3 "The engine's independent end is a consistent depth limit under Adam." False in class C at T = 1
+   (Theorem A (e)): the makeup grows like sqrt(L). It is the J ~ 1 regime of the coherent end.
+F4 "A sign step's travel is independent of the branch factor." False (5.1). True given the state.
+F5 "Zero-init branch => rho = 1." True at T = 1, B = 1 up to amplitude variance; false after.
+F6 "Attention Q/K move only at second order at step 1." False for the exact sign at finite width (4.5).
+F7 "Noise is orthogonal to other units' drifts at every horizon" (this answer's first draft, LIMIT.md 2.4, 6.1).
+   False for T >= 2 unless c = Theta(1/L) (3.5).
+
+Open, by value: (1) P+ and the share floor for T >= 2 (signs do not persist once the loss derivative changes sign
+or far pairs anti-align: the pooled sum is what must be bounded); (2) the T-step depth continuum (a non-Gaussian
+forward-backward system) and its value at the tuning horizon; whether rho_T is depth-free there; (3) the
+noise-drift term at T >= 2 as a derived quantity; (4) a floor for linear / attention units; (5) the joint (n, L)
+limit; (6) an eps > 0 recursion; (7) a producer on tensor_engine/tp: it must contract terminal forward block
+values, not `Trace.movement` (which drops the noise energy), and must not decouple backward weights (which drops
+3.3's drift). Not checked against the tp code.
