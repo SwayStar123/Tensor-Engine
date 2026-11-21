@@ -44,10 +44,10 @@ theorem vardim_as_of_summable (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
   ProgramsAS.ae_tendsto_of_summable (X := fun m w => empiricalAverage S (n m) (execute S (n m) w T) c ψ)
     (vardim_complete_of_summable S P hf c ψ hψ n hn hs) μ W hW hlaw
 
-/-- One inverse power is summable over the entire balanced integer lattice of P72 Proposition 19. -/
-theorem balanced_profile_sum (R : ℝ) (hR : 1 ≤ R) :
+/-- P72 Proposition 19 uses the shell count with one class fixed at the minimum width. -/
+theorem balanced_profile_sum (R : ℝ) (hR : 1 ≤ R) (s : ℕ) (hs : Fintype.card C < s) :
     (∑' n : {n : C → ℕ // Balanced n R (minDim n)},
-      ((minDim n.val : ℝ≥0∞)⁻¹) ^ (Fintype.card C + 2)) ≠ ∞ := by
+      ((minDim n.val : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ := by
   sorry
 
 /-- P72 Proposition 19 for forward programs, with one coupled experiment per profile (TP1 [L:3811]). -/
@@ -68,7 +68,7 @@ theorem vardim_as_balanced_profiles (P : PLProgram S T L p) (hf : S.Forward T) (
     have hε : 0 < ε := by
       dsimp [ε]
       positivity
-    let s := Fintype.card C + 2
+    let s : ℕ := Fintype.card C + 1
     obtain ⟨K, hK⟩ := vardim_forward_rate S P hf c ψ hψ ε hε s
     apply ae_finite_setOfPred_mem (s := fun n : B => {ω | ε ≤ error n (W n ω)})
     have hle (n : B) : μ {ω | ε ≤ error n (W n ω)} ≤ (K : ℝ≥0∞) * ((height n : ℝ≥0∞)⁻¹) ^ s := by
@@ -78,7 +78,8 @@ theorem vardim_as_balanced_profiles (P : PLProgram S T L p) (hf : S.Forward T) (
         _ ≤ _ := hK n.val n.property.pos
     refine ne_top_of_le_ne_top ?_ (ENNReal.tsum_le_tsum hle)
     rw [ENNReal.tsum_mul_left]
-    exact ENNReal.mul_ne_top (by simp) (balanced_profile_sum (C := C) R hR)
+    exact ENNReal.mul_ne_top (by simp)
+      (balanced_profile_sum (C := C) R hR s (Nat.lt_succ_self (Fintype.card C)))
   filter_upwards [ae_all_iff.2 hfin] with ω hω
   intro ε hε
   obtain ⟨k, hk⟩ := exists_nat_one_div_lt hε

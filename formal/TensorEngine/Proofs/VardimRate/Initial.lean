@@ -29,7 +29,7 @@ def classLoading (c : C) : Matrix (Fin I.d) (Fin I.d) ℝ := Matrix.of fun j b =
 
 abbrev Rows (n : C → ℕ) := (c : C) → Fin (n c) → Fin I.d → ℝ
 
-/-- Off-class slots are zero, just as in the evaluator's history. -/
+/-- Apply the class-specific affine map to the initial slots and copy the supplied history suffix. -/
 def decode (c : C) {a : ℕ} (u : Fin a → ℝ) (k : ℕ) : Fin (I.d + k) → ℝ :=
   IV.encRow (I.classMean c) (I.classLoading c) u k
 
