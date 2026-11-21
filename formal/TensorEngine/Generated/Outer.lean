@@ -2,6 +2,11 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Outer.lean. -/
 import TensorEngine.Proofs.Programs.Outer.Master
 import TensorEngine.Proofs.Programs.Outer.Witness
+import TensorEngine.Proofs.Programs.OuterAS.Master
+import TensorEngine.Proofs.Programs.OuterAS.Counterexample
+open MeasureTheory
+open Filter
+open Topology
 
 namespace TensorEngine
 
@@ -55,5 +60,87 @@ def nexort_witness_identity : Prop :=
     (∀ (K b : ℕ) (u : Fin b → ℝ),
       0 < Programs.Outer.frz (fun _ => (0 : Fin 1)) (fun b => decide (b = 1)) (fun _ => 1) Programs.Outer.ordW Programs.Outer.kernW K b u ∧ Programs.Outer.frz (fun _ => (0 : Fin 1)) (fun b => decide (b = 1)) (fun _ => 1) Programs.Outer.ordW Programs.Outer.kernW K b u ≤ 1) ∧
     Programs.GenX.Good (Programs.Outer.exRows (fun _ => (0 : Fin 1)) (fun b => decide (b = 1)) (fun _ => 1) Programs.Outer.ordW Programs.Outer.kernW 3) (Programs.Outer.ket (fun _ => (0 : Fin 1)) (fun b => decide (b = 1)) (fun _ => 1) Programs.Outer.ordW Programs.Outer.kernW 3 3)
+
+/-- For a fixed Gaussian matrix-encoded NE⊗OR⊤ program with jointly pseudo-Lipschitz (PL) kernels of any order and degree, any matrix reuse and transposes, and no rank hypothesis, take deterministic initial scalars converging to a fixed vector at any speed. For each PL empirical readout of the G-vars and registers, including Avg scalars, the probability of each fixed positive deviation from the frozen ket expectation is O(n⁻²). This bounds fixed-tolerance events, while the Õ(n^-1/2) readout error rate and empirical Wasserstein convergence remain open.
+    Used by: No rule consumes this claim. -/
+def nexort_deterministic_identity : Prop :=
+  ∀ {M d K : ℕ} (P : Programs.OuterAS.ScalarProgram M d) {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+      {c₀ : Fin d → ℝ}, Limits.PseudoLipschitz f L p → ∀ {s : ℕ → Fin d → ℝ},
+      Tendsto s atTop (𝓝 c₀) →
+      Rate.CvI Rate.InvSqRate (fun n => Programs.matsLaw M n) (fun n W => P.avg f (s n) n W) (P.ketAvg f c₀)
+
+/-- For Gaussian matrix-encoded NE⊗OR⊤ programs with jointly PL kernels of any order and degree and no rank hypothesis, tight initial scalar norms imply tight empirical row moments of every nonnegative integer order for any fixed prefix. Here the moment is the row average of (1 + ‖row‖)^q over G-vars and registers. Matrix reuse, transposes, and dependence of the scalars on the weights are allowed. This is boundedness in probability. It supplies neither an expectation bound for the random-input moments nor convergence of their values under tightness alone.
+    Used by: No rule consumes this claim. -/
+def nexort_tight_moments_identity : Prop :=
+  ∀ {M d : ℕ} (P : Programs.OuterAS.ScalarProgram M d)
+      {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+      {W : ∀ n, Ω n → Programs.Idx M n → ℝ} {θ : ∀ n, Ω n → Fin d → ℝ},
+      (∀ n, MeasurePreserving (W n) (μ n) (Programs.matsLaw M n)) →
+      Programs.Tight μ (fun n ω => ‖θ n ω‖) → ∀ K q : ℕ,
+      Programs.Tight μ (fun n ω => Programs.Outer.momA q (P.rows K (θ n ω) n (W n ω)))
+
+/-- For a fixed Gaussian matrix-encoded NE⊗OR⊤ program with jointly PL kernels of any order and degree, arbitrary reuse and transposes, and no rank hypothesis, coordinatewise convergence in probability of the initial scalars to a fixed vector gives convergence in probability of each PL empirical readout (including Avg scalars) to its frozen ket expectation. Initial scalars may depend on the weights. This is P73 Thm 1.1(i)'s PL readout clause in the matrix encoding. Empirical Wasserstein convergence is open.
+    Used by: No rule consumes this claim. -/
+def nexort_in_probability_identity : Prop :=
+  ∀ {M d K : ℕ} (P : Programs.OuterAS.ScalarProgram M d) {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+      {c₀ : Fin d → ℝ} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+      {W : ∀ n, Ω n → Programs.Idx M n → ℝ} {θ : ∀ n, Ω n → Fin d → ℝ},
+      Limits.PseudoLipschitz f L p →
+      (∀ n, MeasurePreserving (W n) (μ n) (Programs.matsLaw M n)) →
+      (∀ i, Programs.CvP μ (fun n ω => θ n ω i) (c₀ i)) →
+      Programs.CvP μ (fun n ω => P.avg f (θ n ω) n (W n ω)) (P.ketAvg f c₀)
+
+/-- For a fixed Gaussian matrix-encoded NE⊗OR⊤ program with jointly PL kernels of any order and degree, arbitrary reuse and transposes, and no rank hypothesis, coordinatewise complete convergence of the initial scalars to a fixed vector gives complete convergence of each PL empirical readout, including Avg scalars, to its frozen ket expectation. For each fixed positive tolerance the readout deviation probabilities are summable. The scalars may depend on the weights. This is P73 Thm 1.1(iii)'s PL readout clause in the matrix encoding. Empirical Wasserstein convergence is open.
+    Used by: No rule consumes this claim. -/
+def nexort_complete_identity : Prop :=
+  ∀ {M d K : ℕ} (P : Programs.OuterAS.ScalarProgram M d) {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
+      {c₀ : Fin d → ℝ} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+      {W : ∀ n, Ω n → Programs.Idx M n → ℝ} {θ : ∀ n, Ω n → Fin d → ℝ},
+      Limits.PseudoLipschitz f L p →
+      (∀ n, MeasurePreserving (W n) (μ n) (Programs.matsLaw M n)) →
+      (∀ i, Rate.CvI Rate.SummableRate μ (fun n ω => θ n ω i) (c₀ i)) →
+      Rate.CvI Rate.SummableRate μ (fun n ω => P.avg f (θ n ω) n (W n ω)) (P.ketAvg f c₀)
+
+/-- For a fixed NE⊗OR⊤ program with independent Gaussian initial vectors and matrices at each width, jointly PL kernels of any order and degree, arbitrary matrix reuse and transposes, and no rank hypothesis, almost-sure convergence of the initial scalars to a fixed vector gives almost-sure convergence of the PL empirical readouts (including Avg scalars) to their frozen ket expectations on the given space. For each fixed prefix, the almost-sure event works simultaneously for all PL tests. Scalars may depend on the draws, and widths may be dependent. This covers the Gaussian scalar conclusion of TP4b Thm 2.6.10 [TP4b:1219-1239] and the PL readouts of P73 Thm 1.1(ii). Empirical Wasserstein convergence, non-Gaussian L^p convergence and the Õ(n^-1/2) rate remain open.
+    Used by: No rule consumes this claim. -/
+def nexort_ae_identity : Prop :=
+  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (K : ℕ)
+      {S : Type*} [MeasurableSpace S] {ν : Measure S}
+      {X : ∀ n, S → Programs.OuterAS.PrimitiveDraw M V n},
+      (∀ n, MeasurePreserving (X n) ν (Programs.OuterAS.primitiveLaw M V n)) →
+      ∀ {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ},
+      (∀ᵐ ω ∂ν, Tendsto (fun n => θ n ω) atTop (𝓝 c₀)) →
+      ∀ᵐ ω ∂ν, ∀ (f : (Fin (K + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+        Tendsto (fun n => P.avg f (θ n ω) (X n ω)) atTop (𝓝 (P.encoded.ketAvg f c₀))
+
+/-- For a fixed NE⊗OR⊤ program with independent Gaussian initial vectors and matrices at each width, jointly PL kernels of any order and degree, arbitrary reuse and transposes, and no rank hypothesis, coordinatewise complete convergence of the initial scalars gives almost-sure convergence to the frozen ket expectations under every coupling of the full one-width draws. For each prefix this holds simultaneously for all PL empirical readouts, including Avg scalars. Each coupling preserves the one-width joint law, including any dependence between the scalars and Gaussian data. This is the readout consequence of P73 Thm 1.1(iii). Empirical Wasserstein convergence is open.
+    Used by: No rule consumes this claim. -/
+def nexort_ae_every_coupling_identity : Prop :=
+  ∀ {M V d : ℕ} (P : Programs.OuterAS.PrimitiveProgram M V d) (K : ℕ)
+      {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+      {X : ∀ n, Ω n → Programs.OuterAS.PrimitiveDraw M V n},
+      (∀ n, MeasurePreserving (X n) (μ n) (Programs.OuterAS.primitiveLaw M V n)) →
+      ∀ {θ : ∀ n, Ω n → Fin d → ℝ} {c₀ : Fin d → ℝ},
+      (∀ a, Rate.CvI Rate.SummableRate μ (fun n ω => θ n ω a) (c₀ a)) →
+      ∀ {S : Type*} [MeasurableSpace S] (ν : Measure S) (U : ∀ n, S → Ω n),
+      (∀ n, MeasurePreserving (U n) ν (μ n)) →
+      ∀ᵐ ω ∂ν, ∀ (f : (Fin (K + K) → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+        Tendsto (fun n => P.avg f (θ n (U n ω)) (X n (U n ω))) atTop (𝓝 (P.encoded.ketAvg f c₀))
+
+/-- A Gaussian NE⊗OR⊤ copy program refutes complete convergence of PL readouts under the almost-sure initial-scalar hypothesis (P73 and P70 §4). A single uniform U, independent of the Gaussian arrays, gives the scalar 1{0 < U ≤ 1/(n+1)}, which tends to zero almost surely. An order-zero register broadcasts it, and the Lipschitz coordinate test averages it back. Deviations from the zero ket limit have probability 1/(n+1) at tolerance 1/2 for n ≥ 1. The readout still converges almost surely on this space.
+    Used by: No rule consumes this claim. -/
+def nexort_as_init_not_complete_identity : Prop :=
+  Limits.PseudoLipschitz Programs.OuterAS.copyTest 1 0 ∧
+    (∀ n, MeasurePreserving (fun ω : Programs.OuterAS.CopySpace => ω.2 n) Programs.OuterAS.copyLaw
+      (Programs.OuterAS.primitiveLaw 1 0 n)) ∧
+    (∀ᵐ ω ∂Programs.OuterAS.copyLaw, Tendsto (fun n => Programs.OuterAS.copyParam n ω) atTop (𝓝 0)) ∧
+    ¬ Rate.CvI Rate.SummableRate (fun _ => Programs.OuterAS.copyLaw) Programs.OuterAS.copyAvg
+      ((Programs.OuterAS.copyProgram 1 0 (0 : Fin 1)).encoded.ketAvg (K := 1) Programs.OuterAS.copyTest 0)
+
+/-- Independently recouple the full one-width draws of `nexort_as_init_not_complete`. The same PL copy readout has no real limit almost surely, since both zero and one recur infinitely often. This refutes almost-sure convergence under arbitrary recouplings when the initial scalars converge almost surely only on the original space. The one-width laws still give convergence in probability.
+    Used by: No rule consumes this claim. -/
+def nexort_copy_product_diverges_identity : Prop :=
+  ∀ᵐ ω ∂(Measure.infinitePi fun _ : ℕ => Programs.OuterAS.copyLaw), ¬ ∃ c : ℝ,
+    Tendsto (fun n => Programs.OuterAS.copyAvg n (ω n)) atTop (𝓝 c)
 
 end TensorEngine

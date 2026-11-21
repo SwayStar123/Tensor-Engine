@@ -9,5 +9,13 @@ namespace TensorEngine
 #print axioms nexort_language_identity_holds
 #print axioms nexort_master_identity_holds
 #print axioms nexort_witness_identity_holds
+#print axioms nexort_deterministic_identity_holds
+#print axioms nexort_tight_moments_identity_holds
+#print axioms nexort_in_probability_identity_holds
+#print axioms nexort_complete_identity_holds
+#print axioms nexort_ae_identity_holds
+#print axioms nexort_ae_every_coupling_identity_holds
+#print axioms nexort_as_init_not_complete_identity_holds
+#print axioms nexort_copy_product_diverges_identity_holds
 
 end TensorEngine
