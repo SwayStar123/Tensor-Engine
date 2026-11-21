@@ -77,8 +77,9 @@ theorem classRows_symmetric : (classRowModel S T c ρ n).SymmetricRows := by
     exact (hc.memLp_gaussian (multivariateGaussian 0 ((A.stage ρ T).hatCov T))).integrable (by norm_num)
   · intro m τ
     -- Extend the selected class permutation by the identity on all other classes.
-    let π : CoordinatePerm (n m) := Function.update (fun _ => 1) c τ
-    have hπ : π c = τ := Function.update_self c τ _
+    let π : CoordinatePerm (n m) :=
+      Function.update (β := fun a => Equiv.Perm (Fin (n m a))) (fun _ => 1) c τ
+    have hπ : π c = τ := by simp only [π, Function.update_self]
     let perm := fun (x : Fin (n m c) → Fin (T + T) → ℝ) i => x (τ i)
     have hp : Measurable perm := measurable_pi_iff.2 fun i => measurable_pi_apply (τ i)
     have he : perm ∘ classRows S T c (n m) = classRows S T c (n m) ∘ permuteWeights S π := by
@@ -152,11 +153,17 @@ theorem classRows_test_growth (N : C → ℕ) (i : Fin (N c)) : RowModel.ForPL f
       -- Both nonlinear maps read the same two blocks, at their respective classes.
       have hψ (r : ℕ) : Blocks.PLx fun v => S.ψ k (fun b => outMoment S N (w v) b)
           (history S (S.momentClass k) (execute S N (w v) k) r) := by
-        simpa only [row, Fin.append_left, Fin.append_right] using
-          (StableDeg.pl_comp_Z (Z := row k (S.momentClass k) r) (hj _ r) (P.moment_pl k hk))
+        obtain ⟨K, q, h⟩ := StableDeg.pl_comp_Z (Z := row k (S.momentClass k) r)
+          (hj _ r) (P.moment_pl k hk)
+        -- Use the composition witnesses and project the moment-class row onto its two blocks.
+        refine ⟨K, q, ?_⟩
+        simpa only [row, Fin.append_left, Fin.append_right] using h
       have hx (r : ℕ) : Blocks.PLx fun v => input S N (execute S N (w v) k) r := by
-        simpa only [input_execute, row, Fin.append_left, Fin.append_right] using
-          (StableDeg.pl_comp_Z (Z := row k (S.inputClass k) r) (hj _ r) (P.input_pl k hk))
+        obtain ⟨K, q, h⟩ := StableDeg.pl_comp_Z (Z := row k (S.inputClass k) r)
+          (hj _ r) (P.input_pl k hk)
+        -- The executed input reads the two blocks of the input-class row.
+        refine ⟨K, q, ?_⟩
+        simpa only [input_execute, row, Fin.append_left, Fin.append_right] using h
       constructor
       · -- The reciprocal width is a constant even when the averaging class is empty.
         simp only [fun W => outMoment_eq S N W k, div_eq_mul_inv]
