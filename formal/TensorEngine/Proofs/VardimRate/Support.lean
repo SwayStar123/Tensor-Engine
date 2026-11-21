@@ -182,7 +182,9 @@ theorem forward_zero_pivot_identity (P : PLProgram S T L p) (hf : S.Forward T) {
       rw [input, P.momentFree a haT _ 0 _, inp, dif_pos ha, one_mul, rowGate, if_pos haT, Spec.rowInput]
       apply congrArg (fun u => S.σ a * S.φ a 0 u)
       funext j
-      simpa only [history, execute_at, hc, dif_pos j.isLt] using congrFun hξ (Fin.castLE ha j)
+      -- The old column has the same natural index in the longer history.
+      simpa only [history, execute_at, hc, dif_pos j.isLt, Fin.val_castLE, Fin.eta] using
+        congrFun hξ (Fin.castLE ha j)
     rw [hread k le_rfl rfl, href ξ]
     refine Finset.sum_congr rfl fun t _ => ?_
     by_cases hm : S.mat t = S.mat k
@@ -271,8 +273,12 @@ private theorem xin_of_crop_eq_execute (P : PLProgram S T L p) {a k : ℕ} (ha :
         rwa [ht]
       have he := congrFun (congrFun hG (Fin.castLE ha.le t)) i.val
       rw [execute_at S n W (Fin.castLE ha.le t), cropHistory, dif_pos hit] at he
+      -- Cropping and re-embedding the retained row preserves its natural index.
+      have hrow : rowIndex n (S.outputClass (Fin.castLE ha.le t)) ⟨i.val, hit⟩ = i :=
+        Fin.ext rfl
+      rw [hrow] at he
       rw [execute_at S n W t]
-      exact he.symm
+      simpa only [Fin.eta, Fin.val_castLE] using he.symm
     · simp only [if_neg ht]
   · simp only [GenX.xin, dif_pos ha.le, paddedInput, if_neg hi, zero_mul]
 

@@ -99,8 +99,9 @@ private lemma iid_centered_moment_factorial {Ω : Type*} [MeasurableSpace Ω] {�
     refine Integrable.fintype_prod (f := fun i y => g y ^ Univ.mult a i) fun i => ?_
     have hi : MemLp g (Univ.mult a i : ℝ≥0∞) μ :=
       hg.mono_exponent (by exact_mod_cast Univ.mult_le a i)
+    -- Evaluate the pointwise power before taking its norm.
     exact (integrable_norm_iff (hi.aestronglyMeasurable.pow (Univ.mult a i))).1
-      (by simpa only [norm_pow] using hi.integrable_norm_pow')
+      (by simpa only [Pi.pow_apply, norm_pow] using hi.integrable_norm_pow')
   · intro a
     simp_rw [grouped a]
     rw [integral_fintype_prod_eq_prod (μ := fun _ : Fin n => μ) (fun i y => g y ^ Univ.mult a i)]
@@ -257,7 +258,7 @@ private lemma classPrefix_measurePreserving {k : ℕ} (hk : k ≤ T) (n : C → 
     have heq : (fun (x : Fin T → ℝ) (j : Fin k) => eg x j) =
         fun x j => x (Fin.castLE hk j) := by
       funext x j
-      simp only [eg, dif_pos (lt_of_lt_of_le j.isLt hk)]
+      exact eg_of_lt x (Fin.castLE hk j)
     rw [heq]
     exact ⟨measurable_restrict_castLE hk, stdPi_map_castLE T k hk⟩
   exact (measurePreserving_pi (fun _ : Fin (n c) => stdPi T) (fun _ => stdPi k)

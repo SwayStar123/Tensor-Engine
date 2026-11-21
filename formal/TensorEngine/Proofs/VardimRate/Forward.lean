@@ -255,7 +255,10 @@ theorem executed_deviation_eq (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     funext t
     by_cases ht : S.outputClass t = c
     · have hi : (i : ℕ) < n (S.outputClass t) := by simpa only [ht] using i.isLt
-      simp only [history, if_pos ht, cropHistory, dif_pos hi, rowIndex, Fin.castLE]
+      -- Both embeddings select the same natural coordinate in the padded array.
+      have hrow : rowIndex n (S.outputClass t) ⟨i, hi⟩ = rowIndex n c i := Fin.ext rfl
+      simpa only [history, if_pos ht, cropHistory, dif_pos hi] using
+        congrArg (fun j : Fin (outerWidth n) => resampled S n T T E j t) hrow
     · simp only [history, if_neg ht]
   -- Evaluate the common history law on the deviation set and identify its seed preimage.
   change law S n ((fun W => execute S n W T) ⁻¹' B) = _

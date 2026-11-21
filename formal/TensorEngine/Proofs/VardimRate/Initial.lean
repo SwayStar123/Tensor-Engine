@@ -100,7 +100,8 @@ private theorem seedBlock_cast {m r s : ℕ} (hr : m = r) (hs : m = s)
   -- At the common width the zero extension evaluates at the original finite row.
   subst r
   subst s
-  simp only [eg, dif_pos i.isLt]
+  simpa only [Fin.cast_eq_self] using
+    (eg_of_lt (Ops.linear (1 / Real.sqrt m) W (fun _ => 1)) i)
 
 /-- R2 uses independent unit Gaussian seed vectors even at width one. -/
 theorem seedSplit_law (n : C → ℕ) (hn : ∀ c, 0 < n c) :
@@ -257,7 +258,16 @@ theorem split_law (n : C → ℕ) (hn : ∀ c, 0 < n c) :
       I.decode c u 0 (Fin.castAdd 0 j) = (I.classMean c + I.classLoading c *ᵥ u) j := by
     simp only [decode, IV.encRow, Fin.val_castAdd, j.isLt, ↓reduceDIte, eg_of_lt, Pi.add_apply,
       Matrix.mulVec, dotProduct]
-  simp only [split, hzero]
+  let D (q : I.SeedVectors n) : I.Rows n := fun c i =>
+    I.classMean c + I.classLoading c *ᵥ fun l => eg (q l) i
+  -- Identify the map on each draw before pushing the measure forward.
+  have hsplit : I.split S φ n = Prod.map D id ∘ I.seedSplit S φ n := by
+    funext W
+    apply Prod.ext
+    · funext c i j
+      exact hzero c (fun l => eg ((I.seedSplit S φ n W).1 l) i) j
+    · rfl
+  rw [hsplit]
   exact (((I.seedRows_preserving n).prod (MeasurePreserving.id (law S n))).comp hs).map_eq
 
 /-- Forward MatMul with explicit initial rows, using the same matrix at every reuse. -/
