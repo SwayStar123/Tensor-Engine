@@ -38,7 +38,47 @@ theorem reflected_output_input (rd : Fin S.M → Bool) {T : ℕ} (hBP : S.BPLike
     (j : Fin (N (S.inputClass k))) :
     execute S N (S.reflectReadouts rd W) k i j * input S N (execute S N (S.reflectReadouts rd W) k) j =
       -(execute S N W k i j * input S N (execute S N W k) j) := by
-  sorry
+  obtain ⟨hm, ht⟩ := hi
+  have hiBP := hBP i (i.isLt.trans k.isLt)
+  have hkBP := hBP k k.isLt
+  -- A readout label could only be used forward at both steps.
+  have hrd : rd (S.mat i) = false := by
+    by_contra h
+    have hr : rd (S.mat i) = true := by simpa using h
+    have hr' : rd (S.mat k) = true := by simpa only [← hm] using hr
+    exact ht ((hiBP.1 hr).trans (hkBP.1 hr').symm)
+  have hsign : pm (S.tr i) * pm (S.tr k) = -1 := by
+    cases h₁ : S.tr i <;> cases h₂ : S.tr k <;> simp_all [pm]
+  let W' := S.reflectReadouts rd W
+  have hA : matrix S W' (S.mat i) = matrix S W (S.mat i) := by
+    funext a b
+    simp [matrix, W', Spec.reflectReadouts, hrd]
+  -- Restrict the BP identity to the actual input vector of the chosen orientation.
+  have hx {c : C} (hc : S.inputClass i = c) :
+      (fun a : Fin (N c) => input S N (execute S N W' i) a) =
+        fun a : Fin (N c) => pm (S.tr i) * input S N (execute S N W i) a := by
+    subst c
+    funext a
+    exact hiBP.2 N hN W a
+  have hout : execute S N W' k i j = pm (S.tr i) * execute S N W k i j := by
+    rw [execute_at S N W' i, execute_at S N W i]
+    cases htr : S.tr i with
+    | false =>
+      have he := hx (c := S.source (S.mat i)) (by simp [Spec.inputClass, htr])
+      simp only [next, htr, Bool.false_eq_true, if_false, hA]
+      rw [he]
+      simp [htr, pm]
+    | true =>
+      have he := hx (c := S.target (S.mat i)) (by simp [Spec.inputClass, htr])
+      simp only [htr] at he
+      simp only [next, if_pos htr, hA]
+      rw [he]
+      -- The transpose is linear on valid coordinates and its extension is zero elsewhere.
+      unfold eg
+      split_ifs
+      · exact Ops.linearT_smul _ _ _ _ _
+      · exact (mul_zero _).symm
+  rw [hout, hkBP.2 N hN W j, mul_mul_mul_comm, hsign, neg_one_mul]
 
 variable (ρ : C → ℝ) {T : ℕ} {L : ℝ} {p : ℕ}
 local notation "ν" => S.feedbackHats ρ T
@@ -67,7 +107,33 @@ theorem output_input_cvp [Fintype C] (P : FeedbackPLProgram S T L p) (hρ : ∀ 
     CvP (fun m => law S (n m)) (fun m W => (∑ j : Fin (n m (S.inputClass k)),
       execute S (n m) W k i j * input S (n m) (execute S (n m) W k) j) / n m (S.inputClass k))
       (∫ h, S.feedbackRow ρ T (S.inputClass k) h (Fin.castLE k.isLt.le i) * X k h ∂ν) := by
-  sorry
+  let incl : Fin k → Fin T := Fin.castLE k.isLt.le
+  let f (a u : Fin T → ℝ) : ℝ :=
+    u (incl i) * (S.σ k * S.φ k (fun b => a (incl b)) (fun t => u (incl t)))
+  -- Select the first k entries of each half of the joint test argument.
+  let pick : Fin (k.val + k.val) → Fin (T + T) :=
+    Fin.append (fun b : Fin k => Fin.castAdd T (incl b)) (fun t : Fin k => Fin.natAdd T (incl t))
+  have hφ := Blocks.pl_comp_lin (P.input_pl k k.isLt) (fun w : Fin (T + T) → ℝ => w ∘ pick)
+    1 le_rfl rfl (fun w v => by simpa only [one_mul] using pi_norm_comp_le (w - v) pick)
+  -- Multiplication by the earlier output coordinate preserves pseudo-Lipschitz regularity.
+  have hf := Programs.PseudoLipschitz.mul' (pseudoLipschitz_coord (Fin.natAdd T (incl i))) hφ
+  simp only [Function.comp_apply, pick, Fin.append_left, Fin.append_right] at hf
+  have hcv := feedback_average_cvp S ρ P hρ n hn (S.inputClass k) f hf
+  -- The reverse output lies in the input CDC, so its history coordinate is unmasked.
+  have hc : S.outputClass i = S.inputClass k := by
+    obtain ⟨hm, ht⟩ := hi
+    cases h₁ : S.tr i <;> cases h₂ : S.tr k <;>
+      simp [Spec.outputClass, Spec.inputClass, h₁, h₂, hm] <;> exact (ht (h₁.trans h₂.symm)).elim
+  have havg (N : C → ℕ) (W : WIdx S N → ℝ) :
+      S.feedbackAverage N W T (S.inputClass k) f =
+        (∑ j : Fin (N (S.inputClass k)),
+          execute S N W k i j * input S N (execute S N W k) j) / N (S.inputClass k) := by
+    unfold Spec.feedbackAverage empiricalAverage
+    apply congrArg (fun z : ℝ => z / N (S.inputClass k))
+    refine Finset.sum_congr rfl fun j _ => ?_
+    -- Both histories read each vector at its creation step and each register at its own step.
+    simp only [f, incl, input_execute, history, Fin.val_castLE, if_pos hc, execute_at]
+  simpa only [havg] using hcv
 
 /-- A law-preserving readout flip forces the deterministic limit of every opposite product to vanish. -/
 theorem feedback_opposite_orthogonal [Fintype C] (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
