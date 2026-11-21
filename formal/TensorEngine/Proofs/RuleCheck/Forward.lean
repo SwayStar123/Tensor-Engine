@@ -80,13 +80,13 @@ theorem forward_linear_coherent_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk 
     simp [claimSum, termProd, LINEAR_INIT_COHERENT, Q]
     ring
 
-/-- `forward` of a zero-initialised linear op whose updates are aligned (`update_alignment` "aligned"):
+/-- `forward` of a zero-initialised linear op without routed rows whose updates are aligned:
     claims.LINEAR_ZERO_INIT_GROWN with the aligned gain fan_in (claims.ALIGNED_UPDATE_ACTION): the grown weight acts as
     one aligned update, y_i = k A_i ‖x‖², so E[y_i²] ≤ K · kk · qG · n² · mx with qG the grown entries' second moment
     (A_i x_j) and n = fan_in. -/
 theorem forward_linear_zero_init_aligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear")
     (ctx : Ctx) (hst : structureOf op ctx.assumptions = pure "aligned") (rk : Option RankSetting)
-    (hrank : rankOf op ctx.assumptions = pure rk)
+    (hrank : rankOf op ctx.assumptions = pure rk) (hrows : routedLinearRows op = none)
     (x k gr : Exp) (rest : List Exp) (μ : Option Exp) (hf : ctx.factor = some k) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (forwardPrim op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s = .ok (ts, s'))
     (qy qG mx kk n : ℝ → ℝ) (hG : Upper A r qG gr) (hmx : Upper A r mx x) (hkk : Upper A r kk k)
@@ -96,7 +96,7 @@ theorem forward_linear_zero_init_aligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpI
   have heq : (forwardPrim op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s
       = (LINEAR_ZERO_INIT_GROWN.exponent [("grown", gr), ("gain", (fans op).1.smul 1), ("x", x),
           ("factor", k)]).run s := by
-    simp [forwardPrim, hk, hf, nth, need, ctxFactor, hst, hrank, linearUpdateGains, selectedLinearGains, updateGains,
+    simp [forwardPrim, hk, hf, nth, need, ctxFactor, hst, hrank, linearUpdateGains_of_unrouted hrows, updateGains,
       ALIGNED_UPDATE_ACTION, Claim.coef]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "grown" then qG else if nm = "gain" then (fun N => n N ^ 2)

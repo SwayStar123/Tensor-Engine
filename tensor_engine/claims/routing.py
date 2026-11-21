@@ -186,7 +186,7 @@ SPARSE_RMS = Claim(
     name="sparse_rms",
     used_by=("the route primitive's backward to the scores (nonzero for the k selected of the N members) and the "
              "grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on "
-             "the others)"),
+             "the others), and the inverse reading on a linear step's selected rows"),
     statement=("A vector a in R^n whose entries vanish outside a set T of k coordinates: its mean square is "
                "(1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean square over T, exactly. Deterministic. "
                "Exponent reading with an RMS over T of N^x, k = N^active, n = N^total: x + active / 2 - total / 2."),
@@ -280,6 +280,22 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
     lean_scaling="""
 ∀ (N π κ ν : ℝ), 0 < N →
   max 1 (N ^ π * (N ^ κ / N ^ ν)) = max (N ^ (0 : ℝ)) (N ^ ({c1_positions} * π + {c1_top} * κ + {c1_members} * ν))
+""",
+)
+
+ROUTED_POSITION_MEAN = Claim(
+    name="routed_position_mean",
+    used_by="the linear primitive's coherent gradient-linear gain on selected rows",
+    statement=("A row contribution equal to s at M of P positions and zero at the others has mean (M / P) s, "
+               "exactly. Exponent reading for the ratio: hits - positions."),
+    bounds=Bounds.EXACT,
+    terms=((("hits", F(1)), ("positions", F(-1))),),
+    lean_identity="""
+∀ (P : ℕ) (T : Finset (Fin P)) (s : ℝ),
+  (∑ i : Fin P, if i ∈ T then s else 0) / P = ((T.card : ℝ) / P) * s
+""",
+    lean_scaling="""
+∀ (N m p : ℝ), 0 < N → N ^ m / N ^ p = N ^ ({c0_hits} * m + {c0_positions} * p)
 """,
 )
 
@@ -403,7 +419,7 @@ ACT_SOFTPLUS_BACKWARD = Claim(
 )
 
 CLAIMS = (ROUTE_NORMALIZER, ROUTE_FORWARD, ROUTE_BACKWARD_VALUES, ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT,
-          SPARSE_RMS, SELECTED_RMS, SPARSE_ALIGNED_SUM, ROUTED_EFFECTIVE_POSITIONS,
+          SPARSE_RMS, SELECTED_RMS, SPARSE_ALIGNED_SUM, ROUTED_EFFECTIVE_POSITIONS, ROUTED_POSITION_MEAN,
           ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, ACT_SOFTPLUS_BACKWARD)
 
 EXTRA_THEOREMS: tuple[str, ...] = ()
@@ -530,6 +546,24 @@ def _grouped_entries() -> dict:
 
 
 ATTAINS_ENTRIES.update(_grouped_entries())
+ATTAINS_ENTRIES.update({
+    (kind, direction, source, i, role): attainment
+    for kind in ("linear", "grouped")
+    for direction, role in (
+        ("forward", "factor+gain+grown+x0"),
+        ("delta", "factor+gain+mu+x0"),
+        ("delta", "dx0+factor+gain+grown"),
+        ("delta", "emit shared: factor+gain+mu+x0"),
+        ("delta", "emit shared: dx0+factor+gain+grown"),
+        ("delta", "emit prop_grown: dx0+factor+gain+grown"),
+    )
+    for source, i, attainment in (
+        ("sparse_rms", 0, "exact"),
+        ("routed_position_mean", 0, "exact: given routed position alignment"),
+        ("routed_effective_positions", 0, "exact: given balanced exposure"),
+        ("routed_effective_positions", 1, "exact: given balanced exposure"),
+    )
+})
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

@@ -29,6 +29,7 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
       FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest) qy
   | linearZeroAligned {op : OpInfo} {μ : Option Exp} {gr : Exp} {ctx : Ctx} {k : Exp} {rk : Option RankSetting} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} {qG : ℝ → ℝ} {kk : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "linear")
       (hst : structureOf op ctx.assumptions = pure "aligned") (hrank : rankOf op ctx.assumptions = pure rk)
+      (hrows : routedLinearRows op = none)
       (hf : ctx.factor = some k) (hG : Upper A r qG gr) (hkk : Upper A r kk k)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg qG ∧ Nonneg qx ∧ Nonneg kk) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (kk N * qG N * n N ^ 2 * qx N)) :

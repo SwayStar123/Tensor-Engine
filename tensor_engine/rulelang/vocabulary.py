@@ -30,6 +30,11 @@ def _routed_output(env):
     return over.size if over is not None and over in (p.in_dims if op.attrs.get("transpose") else p.out_dims) else None
 
 
+def _routed_group_size(env):
+    over = env.op.attrs.get("support_over")
+    return over.size if over in env.op.param.group_dims else None
+
+
 def _active_members(env):
     """The members of a broadcast group its gradient reaches: the routed support (`Graph.route`) when routed over the
     group, else every member."""
@@ -167,6 +172,7 @@ VARS: dict[str, Callable] = {
     "block_size": lambda env: env.op.attrs["block"].size,
     "kernel_size": lambda env: env.op.attrs["kernel"].size,
     "routed_output": _routed_output,
+    "routed_group_size": _routed_group_size,
     "support_over_size": _support_over_size,
     "group": lambda env: env.op.param.group,
     "active_members": _active_members,
@@ -219,6 +225,7 @@ FLAGS: dict[str, Callable] = {
     # route: the selected scores are renormalised over the selection
     "normalize": lambda env: bool(env.op.attrs["normalize"]),
     "batched": lambda env: bool(env.op.attrs.get("batched")),
+    "linear_aligned_step": lambda env: env.op.param.name not in env.a.nonlinear_aligned_steps,
     "copy_common": lambda env: rules.copy_common(env.op, env.a),
     "inserts_constant": _inserts_constant,
     # a routed linear / grouped use whose input is member-private (`route.member_private`)

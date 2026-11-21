@@ -18,7 +18,7 @@ namespace TensorEngine.Rules
 /-- `rulelang.VARS`: monomial quantities of the op, its parameter, context and assumptions (absent: no terms). -/
 inductive Var
   | sigma | mu | grown | grad | factor | paramFanIn | paramFanOut | outputSize | inputSize | overSize | kernelSize
-  | routedOutput | supportOverSize | group | activeMembers | rank | broadcastMean | dominantInputSize
+  | routedOutput | routedGroupSize | supportOverSize | group | activeMembers | rank | broadcastMean | dominantInputSize
   | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize | readShare | acrossOverlap | acrossEffectiveCount
   | coherentSize
 
@@ -36,7 +36,7 @@ inductive StrVar
 inductive Flag
   | hasParam | zeroGain | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize
   | erase | batched | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput
-  | memberValues | heldSelection | selectsAll | subgaussianInput
+  | memberValues | heldSelection | selectsAll | subgaussianInput | linearAlignedStep
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
@@ -168,6 +168,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .blockSize => do return [← need env.op.block "attrs[block].size"]
   | .kernelSize => do return [← need env.op.kernel "attrs[kernel]"]
   | .routedOutput => pure env.op.routedOutput.toList
+  | .routedGroupSize => pure (if env.op.routedGroup = 1 then env.op.supportOver.toList else [])
   | .supportOverSize => pure env.op.supportOver.toList
   | .group => pure env.op.group.toList
   | .activeMembers => match env.op.routedGroup with
@@ -273,6 +274,7 @@ def Env.flag (env : Env) : Flag → Bool
   | .heldSelection => env.ctx.assumptions.heldSelection
   | .selectsAll => env.op.selectsAll
   | .subgaussianInput => env.op.subgaussianInput
+  | .linearAlignedStep => env.op.linearAlignedStep
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))

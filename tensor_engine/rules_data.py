@@ -226,7 +226,8 @@ def _ablations(derivation: Derivation):
         name = item.name
         # desiderata below; held selections are a measurement's reading; the margin law's beta has no vocabulary;
         # rescaled steps and weight reads are the optimizer's executed ones, the steps the run's: no choice
-        if name in ("desiderata", "held_selection", "route_margin_exponent", "fraction_steps", "weight_reads", "steps"):
+        if name in ("desiderata", "held_selection", "route_margin_exponent", "fraction_steps", "weight_reads", "steps",
+                    "nonlinear_aligned_steps"):
             continue
         value = getattr(assumptions, name)
         if name == "update_alignment" and set(parameters) <= set(dict(assumptions.structures)):

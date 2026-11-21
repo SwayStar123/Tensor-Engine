@@ -3791,6 +3791,8 @@ def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
     no stream is read at its start's change (`_grown_starts_off`)."""
     geometry = param_geometry(graph)
     structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
+    nonlinear_aligned = tuple(name for name, how in structures if how == Structure.ALIGNED
+                              and not optimizer.gradient_linear(graph.params[name], geometry[name]))
     ranks = tuple((name, rank) for name, p in graph.params.items()
                   if (rank := optimizer.rank_for(p, geometry[name])) is not None)
     fractions = tuple(name for name, p in graph.params.items()
@@ -3800,8 +3802,8 @@ def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
     starts = assumptions.grown_starts
     if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
         starts = ()
-    return replace(assumptions, structures=structures, update_ranks=ranks, fraction_steps=fractions,
-                   grown_starts=starts, weight_reads=reads)
+    return replace(assumptions, structures=structures, nonlinear_aligned_steps=nonlinear_aligned,
+                   update_ranks=ranks, fraction_steps=fractions, grown_starts=starts, weight_reads=reads)
 
 
 def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
@@ -4233,14 +4235,17 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                                                  pretrained["trained_with"])
     pretraining, pinned_factors, trained_with = (pretrained[k] for k in ("pretraining", "factors", "trained_with"))
     if trained_with:       # a pretrained weight's grown part acts with the structure of the update that grew it
-        structures = {**dict(assumptions.structures), **{name: how for name, (how, _) in trained_with.items()}}
+        structures = {**dict(assumptions.structures), **{name: how for name, (how, _, _) in trained_with.items()}}
         ranks = dict(assumptions.update_ranks)
-        for name, (_, rank) in trained_with.items():
+        nonlinear_aligned = tuple(name for name in assumptions.nonlinear_aligned_steps if name not in trained_with)
+        nonlinear_aligned += tuple(name for name, (_, _, nonlinear) in trained_with.items() if nonlinear)
+        for name, (_, rank, _) in trained_with.items():
             if rank is None:
                 ranks.pop(name, None)
             else:
                 ranks[name] = rank
-        assumptions = replace(assumptions, structures=tuple(structures.items()), update_ranks=tuple(ranks.items()))
+        assumptions = replace(assumptions, structures=tuple(structures.items()), update_ranks=tuple(ranks.items()),
+                              nonlinear_aligned_steps=nonlinear_aligned)
     # the pretraining derivation pins them too (same graph, trained), so a disagreement is an engine error
     pretrained_off = sorted(name for name in pinned if pretraining.get(name, (ONE,))[0] not in (None, ONE))
     if pretrained_off:
@@ -4611,8 +4616,8 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
     (`ParamScales`): training lasts O(1) steps on the derivation's axes.
 
     ``factors``: filled with the derived value of every pretrained free multiplier (``Graph.freeze`` of its output
-    tensor), from the same derivation as the parameters frozen alongside it. ``updates``: filled with the (matrix-update
-    structure, rank cap) each pretrained parameter was trained under, which is the structure its grown part acts with."""
+    tensor), from the same derivation as the parameters frozen alongside it. ``updates`` records the update structure,
+    rank cap and whether an aligned step was nonlinear for the action of each pretrained parameter's grown part."""
     groups: dict[int, tuple[list[str], list[str]]] = {}
     for name, p in graph.params.items():
         if not p.trainable and p.pretrained:
@@ -4644,7 +4649,7 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             result[name] = (r.sigma, r.mu)
             if updates is not None:
                 updates[name] = (dict(d.assumptions.structures).get(name, d.assumptions.update_alignment),
-                                 dict(d.assumptions.update_ranks).get(name))
+                                 dict(d.assumptions.update_ranks).get(name), name in d.assumptions.nonlinear_aligned_steps)
         for name in multipliers:
             if not is_mono(d.factors[name]):
                 raise DerivationError(f"pretrained multiplier {name}: its derived value {d.factors[name]} is not a "

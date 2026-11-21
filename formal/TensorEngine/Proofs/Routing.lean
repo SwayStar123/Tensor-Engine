@@ -703,6 +703,19 @@ theorem routed_effective_positions_scaling_holds : routed_effective_positions_sc
   congr 2
   ring
 
+/-! ### routed_position_mean -/
+
+theorem routed_position_mean_identity_holds : routed_position_mean_identity := by
+  intro P T s
+  rw [Finset.sum_ite_mem, Finset.univ_inter]
+  simp [nsmul_eq_mul, div_mul_eq_mul_div]
+
+theorem routed_position_mean_scaling_holds : routed_position_mean_scaling := by
+  intro N m p hN
+  rw [← Real.rpow_sub hN]
+  congr 1
+  ring
+
 /-! ### act_softplus_forward -/
 
 /-- The executed softplus lies between the ideal one at `−|z|` and at `|z|`: below torch's threshold it is the ideal

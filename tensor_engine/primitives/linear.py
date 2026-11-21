@@ -9,8 +9,8 @@ import numpy as np
 
 from .. import lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
-                           POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, TRAINED_GAIN_READING, UNDRAWN_INIT_READING,
-                           VANISHING_Z_DOT, Propagation)
+                           POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, ROUTED_POSITION_ALIGNMENT,
+                           TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT, Propagation)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -43,22 +43,28 @@ FAN_IN = If(Flag("selects"), Scale("LINEAR_LOOKUP", "fan_in", _USED_FAN_IN), _US
 # dense branch is a plain use
 DENSE_POSITIONS = Else(Attr("positions"), ONE_)
 ROUTED_MEMBER = And(present_(Var("support_over_size")), present_(Attr("support")))
+ROUTED_POSITIONS = MaxOf(claim("ROUTED_EFFECTIVE_POSITIONS", positions=DENSE_POSITIONS, top=Attr("support"),
+                              members=Var("support_over_size")))
 POSITIONS = Else(Attr("action_positions"),
-                 If(ROUTED_MEMBER,
-                    MaxOf(claim("ROUTED_EFFECTIVE_POSITIONS", positions=DENSE_POSITIONS, top=Attr("support"),
-                                members=Var("support_over_size"))),
-                    DENSE_POSITIONS))
+                 If(ROUTED_MEMBER, ROUTED_POSITIONS, DENSE_POSITIONS))
 BACKWARD_POSITIONS = Else(Attr("backward_action_positions"), POSITIONS)     # declared P_eff of the transposed action
 # whether `POSITIONS` / `BACKWARD_POSITIONS` read a routed member's M (no declared P_eff in its place)
 READS_M = And(Absent(Attr("action_positions")), ROUTED_MEMBER)
 BACKWARD_READS_M = And(Absent(Attr("backward_action_positions")), READS_M)
+ROUTED_ROWS = Else(ROUTED, Var("routed_group_size"))
+# Invert SPARSE_RMS, the equality case of SELECTED_RMS, on the per-position gradient.
+ALIGNED_ROUTED_SHIFT = Sum(
+    Scale("SPARSE_RMS", "active", Sub(ROUTED_ROWS, Attr("support")), term=0),
+    claim("ROUTED_POSITION_MEAN", hits=ROUTED_POSITIONS, positions=DENSE_POSITIONS))
 
 
 def _forward_gains(part: str) -> Expr:
     gains = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, part)
     return If(And(str_eq(STRUCTURE, "flat"), present_(ROUTED)),
               Under((POLAR_ROUTER_ROWS,), claim("SELECTED_RMS", x=gains, total=ROUTED, active=Attr("support"))),
-              gains)
+              If(And(str_eq(STRUCTURE, "aligned"),
+                     And(Flag("linear_aligned_step"), And(ROUTED_MEMBER, present_(ROUTED_ROWS)))),
+                 Under((ROUTED_POSITION_ALIGNMENT,), Sum(gains, ALIGNED_ROUTED_SHIFT)), gains))
 
 
 GAINS = _forward_gains("whole")

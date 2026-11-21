@@ -632,6 +632,7 @@ def _assumption_fields(a: Assumptions) -> dict:
         f"{_name(t.name)}>" + ";".join(f"{_name(d.name)}~{_m(d.size)}" for d in rules.coherent_entry(t.producer, a))
         for t, _ in a.init_coherent) or "-"
     return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
+            "nas": "|".join(_name(n) for n in a.nonlinear_aligned_steps) or "-",
             "pr": "|".join(f"{_name(u)}>{_o(size)}" for u, size in (a.propagation or Propagation()).sizes) or "-",
             "pra": "|".join(f"{_name(u)}>{_m(c)}" for u, c in (a.propagation or Propagation()).derived_at) or "-",
             "prw": "1" if (a.propagation or Propagation()).whole else "0",
@@ -1468,6 +1469,11 @@ def _routed_linear_unit(queries: dict) -> None:
     graph = routed_linear_graph()
     op = next(op for op in graph.ops if op.kind == "linear")
     scales = rules.ParamScales(Mono.of(width=-2), None, Mono())
+    for positions, nonlinear in ((Mono(), ()), (Mono.of(width=2), ()), (Mono.of(width=2), (op.param.name,))):
+        op.attrs["positions"] = positions
+        queries.update(_direct_query(graph, "linear", "delta", [Mono()], dxs=[None],
+                                     p=rules.ParamScales(scales.sigma, Mono(), scales.grown),
+                                     assumptions=Assumptions(nonlinear_aligned_steps=nonlinear)))
     for routed in (True, False):
         if not routed:
             del op.attrs["support_over"]

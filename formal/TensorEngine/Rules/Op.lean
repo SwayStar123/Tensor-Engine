@@ -79,6 +79,7 @@ structure OpInfo where
   batched : Bool := false            -- attrs.get("batched")
   routedGroup : Nat := 0             -- a parameter's route: 0 absent, 1 over its group, 2 over another dim
   routedOutput : Option Exp := none  -- the routed dim's size where the route is over the map's output
+  linearAlignedStep : Bool := true   -- this parameter's aligned step is linear in the gradient
   normalized : Bool := false         -- attrs.get("normalized")
   normalize : Bool := false          -- attrs.get("normalize")
   memberValues : Bool := false       -- route: values are a member-private matrix use (`route.member_values`)

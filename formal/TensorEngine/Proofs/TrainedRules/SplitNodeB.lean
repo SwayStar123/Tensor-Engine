@@ -273,7 +273,7 @@ theorem node_split_has_instances_built :
     (k := wd (-1 / 2)) (pg := wd (1 / 2)) (s := wd (-1 / 2)) (ctx := ctx) (st := "sign") (rk := none)
     (gs := [wd 1]) (E := Ev) rfl rfl rfl rfl rfl
     (by
-      rewrite [linearUpdateGains_of_ne_flat (by decide : "sign" ≠ "flat")]
+      rewrite [linearUpdateGains_of_sign]
       exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
     (fun d => by
       rw [share_lt_zero d]

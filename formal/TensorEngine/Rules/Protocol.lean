@@ -268,6 +268,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            kernel := ← opt f "kernel", group := ← opt f "group", support := ← opt f "support",
            supportOver := ← opt f "support_over",
            batched := bool f "batched", routedGroup, routedOutput := ← opt f "routed_output",
+           linearAlignedStep := !(((str f "nas" "").splitOn "|").contains pname),
            normalized := bool f "normalized", normalize := bool f "normalize",
            memberValues := bool f "member_values", privateInput := bool f "private_input",
            selectsAll := bool f "selects_all",

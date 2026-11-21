@@ -1462,6 +1462,13 @@ ROUTED_SIGN_COHERENCE = Stated(
     "each scaled by its position's routing weight, to differ by bounded factors: a router whose weight on the member "
     "concentrates on a few positions lowers the effective count below M at any member count N")
 
+ROUTED_POSITION_ALIGNMENT = Stated(
+    "routed position alignment",
+    "The coherent gradient-linear action on a selected member reads the M hit positions as comparable, aligned "
+    "contributions, giving M/P times a single hit (claims.ROUTED_POSITION_MEAN, exact for equal contributions). "
+    "The count M is read under balanced exposure, up to constants.",
+    consequence=("routed_position_mean",))
+
 UNSPLIT_ROUTED_UPDATE = Stated(
     "unsplit routed update",
     "a routed member's update whose structure has no derived coherent / own split (`rules.update_gains` reads it whole "
@@ -2024,6 +2031,7 @@ class Assumptions:
         its optimizer (`Optimizer.structure_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon,
         MuonH), whose same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a
         random matrix. update_alignment: the structure of a parameter with no entry (a bare `derive`).
+    nonlinear_aligned_steps: aligned structures whose optimizer step is nonlinear in the gradient.
     propagation: how a fixed initial W acts on a *change* of its input (`Propagation`): the share of the change that
         was built through W^T, per use. None (default): derived from the graph and the parameterization by
         `derive` / `evaluate` (`provenance.derive_propagation`); rule-level calls read it as fully built
@@ -2127,6 +2135,7 @@ class Assumptions:
     update_alignment: Structure | Beta = field(default=Structure.ALIGNED, metadata=UNNAMED)
     structures: tuple[tuple[str, Structure | Beta], ...] = field(
         default=(), metadata={"names": "param", "fallback": "update_alignment"})
+    nonlinear_aligned_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
     propagation: Propagation | None = field(default=None, metadata={"nested": Propagation})
     activation_alignment: Coherence = field(default=Coherence.ALIGNED, metadata=UNNAMED)
     gradient_scale: GradientScale = field(default=GradientScale.TRAINING, metadata=UNNAMED)

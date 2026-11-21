@@ -10523,8 +10523,8 @@ epsilon fix) uses eps/m_N for ln_f, agreeing with the engine. Likely a table err
 
 [Correction: the nanoGPT-mup code claim above is an external source and was not transcribed; the paper-table mismatch remains (`docs/papers/complete_d_p.md:72-79`).]
 
-## 2026-11-21 — Routed eps is undetermined along exposure axes
+## 2026-11-21 — SGD on routed rows reads the selected change
 
-P180's blind second referee supersedes P164's proposed k/N rule. Eps tracks the statistic on updates where a member
-is selected. The dense regime depends on undeclared token coherence, and the sparse hit-conditioned scale is
-exposure-free. The engine leaves eps undetermined along the exposure axes and reports the derived reading off them.
+P216 measured a +0.50 expert-count slope for SGD's held router-weight term at fixed width and 1 or 16 positions.
+The selected-row correction reads the active RMS times M/P under balanced exposure and coherent hits, with M of order
+max(1, Pk/N). It removes the excess expert-count factor on the sparse ray. Adam's measured slope was +0.02.
