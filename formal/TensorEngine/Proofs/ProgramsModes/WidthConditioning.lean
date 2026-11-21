@@ -30,7 +30,27 @@ variable {Ω : Type*} [mΩ : MeasurableSpace Ω] {P : Measure Ω} [IsProbability
 theorem condMean_l1_of_meanPower (hX : ∀ n, Measurable (X n)) (h₁ : MeanPower μ X c 1)
     (hW : ∀ n, MeasurePreserving (W n) P (μ n)) (hB : ∀ n, B n ≤ mΩ) :
     Tendsto (fun n => ∫ ω, |condExp (B n) P (X n ∘ W n) ω - c| ∂P) atTop (𝓝 0) := by
-  sorry
+  simp only [MeanPower, pow_one] at h₁
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds h₁.2
+    (Eventually.of_forall fun n => integral_nonneg fun ω => abs_nonneg _) (h₁.1.mono fun n hn => ?_)
+  -- Pull the integrable centered variable back from the width marginal.
+  have hm : Measurable (fun a => X n a - c) := (hX n).sub measurable_const
+  have herr : Integrable (fun ω => X n (W n ω) - c) P :=
+    (hW n).integrable_comp_of_integrable ((integrable_norm_iff hm.aestronglyMeasurable).1 hn)
+  have hraw : Integrable (X n ∘ W n) P :=
+    (herr.add (integrable_const c)).congr
+      (Eventually.of_forall fun ω => sub_add_cancel (X n (W n ω)) c)
+  -- Each conditional expectation fixes the constant, so centering commutes with it a.e.
+  have hcenter := condExp_sub hraw (integrable_const c) (B n)
+  rw [condExp_const (hB n) c] at hcenter
+  -- Contract the centered error on the coupling, then integrate under its width marginal.
+  calc
+    ∫ ω, |condExp (B n) P (X n ∘ W n) ω - c| ∂P
+        = ∫ ω, |condExp (B n) P (fun ω => X n (W n ω) - c) ω| ∂P :=
+          integral_congr_ae (hcenter.mono fun ω h => congrArg abs h.symm)
+    _ ≤ ∫ ω, |X n (W n ω) - c| ∂P := integral_abs_condExp_le _
+    _ = ∫ a, |X n a - c| ∂μ n := by
+      rw [← (hW n).map_eq, integral_map (hW n).measurable.aemeasurable hm.abs.aestronglyMeasurable]
 
 private lemma setIntegral_le_measure_rpow_of_fourth {α : Type*} [MeasurableSpace α]
     {ν : Measure α} [IsFiniteMeasure ν] {f : α → ℝ} (hf : Measurable f) (hf0 : ∀ x, 0 ≤ f x)
