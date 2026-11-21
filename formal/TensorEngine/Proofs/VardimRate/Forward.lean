@@ -201,9 +201,9 @@ theorem classTest_pl (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.Pseudo
 
 private theorem measurable_cropped_resampled (P : PLProgram S T L p) (n : C → ℕ) :
     Measurable (fun E : Seeds n T => cropHistory S n (resampled S n T T E)) := by
-  -- Each padded input reads a continuous gate on an active row, or a constant.
   have hX : GenX.Meas (paddedInput S T n) := by
     intro q k
+    -- The row gate is continuous before the horizon and zero afterwards.
     have hgate : Measurable (rowGate S T k) := by
       change Measurable (fun u : Fin k → ℝ => if k < T then S.rowInput u k else 0)
       by_cases hk : k < T
@@ -211,21 +211,26 @@ private theorem measurable_cropped_resampled (P : PLProgram S T L p) (n : C → 
       · simpa only [if_neg hk] using
           (measurable_const : Measurable (fun _ : Fin k → ℝ => (0 : ℝ)))
     refine measurable_pi_iff.mpr fun i => ?_
-    unfold paddedInput
-    split_ifs
-    · exact measurable_const.mul (hgate.comp (measurable_pi_apply i))
-    · exact measurable_const
-  -- Restrict the innovations before resampling, then project the active output coordinates.
+    -- The coordinate determines whether the input is scaled or padded with zero.
+    by_cases hi : i.val < n (S.inputClass k)
+    · simp only [paddedInput, ite_eq_left hi]
+      exact (hgate.comp (measurable_pi_apply i)).const_mul _
+    · simp only [paddedInput, ite_eq_right hi]
+      exact measurable_const
+  -- Restrict the innovations to the prefix expected by the resampling map.
   have hpref : Measurable (prefixRows (T := T) (n := n) T) :=
     measurable_pi_iff.mpr fun i => measurable_pi_iff.mpr fun t =>
       (continuous_eg (k := T) t).measurable.comp (measurable_pi_apply i)
   have hres : Measurable (resampled S n T T) :=
     (GenX.measurable_resGen S.mat (fun _ => false) (paddedInput S T n) hX T).comp hpref
   refine measurable_pi_iff.mpr fun t => measurable_pi_iff.mpr fun i => ?_
-  unfold cropHistory
-  split_ifs with hi
-  · exact (measurable_pi_apply t).comp ((measurable_pi_apply (rowIndex n (S.outputClass t) ⟨i, hi⟩)).comp hres)
-  · exact measurable_const
+  -- On an active output row the width bound supplies the index for the projection.
+  by_cases hi : i < n (S.outputClass t)
+  · simp only [cropHistory, dite_eq_left hi]
+    exact (measurable_pi_apply t).comp
+      ((measurable_pi_apply (rowIndex n (S.outputClass t) ⟨i, hi⟩)).comp hres)
+  · simp only [cropHistory, dite_eq_right hi]
+    exact measurable_const
 
 /-- P72 (21)–(22) give the deviation event of the executed row test at every profile. -/
 theorem executed_deviation_eq (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
