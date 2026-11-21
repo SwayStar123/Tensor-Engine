@@ -2060,3 +2060,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **G10 Gaussian NE⊗OR⊤ (2026-11-22).** Lean proves PL readout convergence in probability, a.s. on the given space,
   and completely with complete initial scalars. A scalar-copy program refutes completeness from a.s. inputs alone.
   Empirical W_q remains open.
+- **G10 Gaussian rate (2026-11-22).** Registered complete and a.s. Õ(n^-1/2) rates for scalar readouts and
+  for the distance to coupled iid ket rows. A Gaussian mean witnesses sharpness of the scalar rate.

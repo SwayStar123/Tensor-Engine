@@ -1,9 +1,13 @@
 /- Proofs of the generated claim statements of area Outer (`TensorEngine/Generated/Outer.lean`, generated from
-   `tensor_engine/claims/outer.py`). Lemmas under `Proofs/Programs/Outer/` and `Proofs/Programs/OuterAS/`. -/
+   `tensor_engine/claims/outer.py`). Lemmas under `Proofs/Programs/{Outer,OuterAS,OuterRate}/`. -/
 import TensorEngine.Generated.Outer
 import TensorEngine.Proofs.Programs.Outer.MomBdd
 import TensorEngine.Proofs.Programs.OuterAS.Counterexample
 import TensorEngine.Proofs.Programs.OuterAS.Master
+import TensorEngine.Proofs.Programs.OuterRate.Copy
+import TensorEngine.Proofs.Programs.OuterRate.Master
+import TensorEngine.Proofs.Programs.OuterRate.Projection
+import TensorEngine.Proofs.Programs.OuterRate.Witness
 
 namespace TensorEngine
 
@@ -44,5 +48,26 @@ theorem nexort_as_init_not_complete_identity_holds : nexort_as_init_not_complete
 
 theorem nexort_copy_product_diverges_identity_holds : nexort_copy_product_diverges_identity :=
   Programs.OuterAS.nexort_copy_product_diverges
+
+theorem nexort_scalar_rate_identity_holds : nexort_scalar_rate_identity :=
+  @Programs.OuterRate.nexort_scalar_rate
+
+theorem nexort_vector_rate_identity_holds : nexort_vector_rate_identity :=
+  @Programs.OuterRate.nexort_vector_rate
+
+theorem nexort_scalar_rate_as_identity_holds : nexort_scalar_rate_as_identity :=
+  @Programs.OuterRate.nexort_scalar_rate_as
+
+theorem nexort_vector_rate_as_identity_holds : nexort_vector_rate_as_identity :=
+  @Programs.OuterRate.nexort_vector_rate_as
+
+theorem nexort_gaussian_vector_projection_identity_holds : nexort_gaussian_vector_projection_identity :=
+  @Programs.OuterRate.nexort_gaussian_vector_projection
+
+theorem nexort_as_init_counterexample_identity_holds : nexort_as_init_counterexample_identity :=
+  Programs.OuterRate.nexort_as_init_counterexample
+
+theorem nexort_scalar_rate_witness_identity_holds : nexort_scalar_rate_witness_identity :=
+  Programs.OuterRate.nexort_scalar_rate_witness
 
 end TensorEngine
