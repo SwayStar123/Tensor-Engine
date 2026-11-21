@@ -20,6 +20,7 @@ from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, Un
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
                    unknown_value)
 from . import softmax
+from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
 from .softmax import ScoreClasses
 
 
@@ -346,8 +347,32 @@ class Contract(Primitive):
                                  "(an op between it and the softmax is not position-wise: it drops `Stat.score_classes`)")
             for statement in (rows.stated, *rows.unconfirmed):
                 sc.state(statement)
+            query = rows.query
+            if rows.value_source is not None:
+                values, cotangent_across = rows.value_source
+                keys_operand = op.inputs[1]
+                shared = shared_map_input(keys_operand, values, sc)
+                if shared is not None or nearest_map_inputs(keys_operand) & nearest_map_inputs(values):
+                    if rows.classes is not None and (rows.visible & rows.classes.constant).any():
+                        reason = "rows see constant keys"
+                    elif not rows.uniform:
+                        reason = "rows lack uniform sink-free weights"
+                    elif shared is None or (widths := gaussian_widths(shared, sc)) is None:
+                        reason = "keys and values lack distinct Gaussian maps of a Gaussian chain"
+                    else:
+                        if cotangent_across:
+                            raise UnsupportedFirstStepError(op.kind, op, "uniform query Gram pairing requires zero "
+                                                            "between-sequence cotangent covariance: the term "
+                                                            "b tr(J_t) tr(J_u) is not carried between sequences")
+                        traces = rows.uniform_query_traces(*covariance_moments(widths))
+                        query = lambda weights: weights * traces
+                        sc.state(softmax.QUERY_SHARED_INPUT)
+                        reason = None
+                    if reason is not None:
+                        detail = f"{op.output.name} drops the shared-input Gram term because {reason}."
+                        sc.state(replace(rows.stated, statement=detail))
             q = sc.uses_of(a).within
-            return (through_rows(g, 0, b, rows.query, sizes[0]),
+            return (through_rows(g, 0, b, query, sizes[0]),
                     through_rows(g, 1, a, lambda lam: rows.source(lam * q), sizes[1]))
         return StepRule(backward, positions=queries, classes=classes)
 

@@ -9,8 +9,8 @@ import numpy as np
 
 from .. import lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
-                           RANDOM_FORWARD_INDEPENDENCE,
-                           TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
+                           POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, TRAINED_GAIN_READING, UNDRAWN_INIT_READING,
+                           VANISHING_Z_DOT)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -52,7 +52,16 @@ BACKWARD_POSITIONS = Else(Attr("backward_action_positions"), POSITIONS)     # de
 # whether `POSITIONS` / `BACKWARD_POSITIONS` read a routed member's M (no declared P_eff in its place)
 READS_M = And(Absent(Attr("action_positions")), ROUTED_MEMBER)
 BACKWARD_READS_M = And(Absent(Attr("backward_action_positions")), READS_M)
-GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK)
+
+
+def _forward_gains(part: str) -> Expr:
+    gains = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, part)
+    return If(And(str_eq(STRUCTURE, "flat"), present_(ROUTED)),
+              Under((POLAR_ROUTER_ROWS,), claim("SELECTED_RMS", x=gains, total=ROUTED, active=Attr("support"))),
+              gains)
+
+
+GAINS = _forward_gains("whole")
 GROWN_ACTS = And(present_(GROWN), Or(TRAINING, Absent(SIGMA)))
 
 
@@ -94,7 +103,7 @@ SHARE = Var("share")
 # the change channels' parts (`rules.Channel`): an update's coherent action and its own fluctuation (a sign update's,
 # claims.SIGN_UPDATE_COHERENCE), W's random part on the part of dx built through W^T and its CLT action on the rest
 # (claims.PROPAGATION_SPLIT)
-COHERENT_GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, "coherent")
+COHERENT_GAINS = _forward_gains("coherent")
 OWN_GAINS = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, "own")
 BUILT = If(present_(SHARE), Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, SHARE, "built"), DX, K), NOTHING)
 CLT = Sum(SIGMA, PropagationGain(FAN_IN, FAN_OUT, SHARE, "clt"), DX, K)

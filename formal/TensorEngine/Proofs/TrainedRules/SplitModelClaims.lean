@@ -34,7 +34,7 @@ theorem nodeHyp_linear_split {op : OpInfo} {i : Nat} {σ μ gr k pg s : Exp} {ct
     {rk : Option RankSetting} {gs : List Exp} {m nn : ℝ → ℕ} {E : ∀ N, Set (Ω N)} (hk : op.kind = "linear")
     (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
-    (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs)
+    (hug : linearUpdateGains op st rk = pure gs)
     (hpgc : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (hsh : shareOf op ctx.assumptions = some s) (hs0 : ∀ x, get s x ≤ 0) (hr : ∀ a, 0 ≤ r a)
     (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) → ℝ) (DX : Fin 4 → ∀ N, Ω N → Fin (nn N) → ℝ)

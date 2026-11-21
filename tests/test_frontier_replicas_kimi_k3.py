@@ -18,6 +18,7 @@ def _grown(d):
 
 
 @pytest.mark.full_replica
+@shared.reading("kimi_k3_residual", "adam")
 def test_k3_norms_on_vanishing_inputs_carry_the_eps_crossover():
     """K3's vanishing norm inputs carry an eps crossover along every dominant-epsilon axis."""
     d, _ = rules("kimi_k3_residual", "adam", "full")
@@ -30,6 +31,7 @@ def test_k3_norms_on_vanishing_inputs_carry_the_eps_crossover():
 
 
 @pytest.mark.slow
+@shared.reading("kimi_k3_residual", "adam")
 def test_k3_norms_on_vanishing_inputs_carry_the_eps_crossover_per_layer(replica_tier):
     """The same crossovers generated from the replica's layers: each KDA layer's head-wise RMSNorm and L2-normalised q / k
     and the MLA layer's KV norm along width, each LatentMoE's norm along granularity (functional ops numbered in

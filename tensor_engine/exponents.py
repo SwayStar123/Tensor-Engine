@@ -130,7 +130,14 @@ def _counter() -> _Steps:
 
 
 def _steps() -> int:
-    return _counter().taken
+    counter = _STEPS.get()
+    return 0 if counter is None else counter.taken
+
+
+def search_steps_remaining() -> int | None:
+    """The active search budget's remaining allowance, or None without a limit."""
+    counter = _STEPS.get()
+    return None if counter is None or counter.limit is None else counter.limit - counter.taken
 
 
 def _spend(steps: int) -> None:
@@ -189,6 +196,15 @@ def _metered(maxsize: int):
 
 
 _BUDGET: ContextVar[int | None] = ContextVar("budget", default=None)
+
+
+def scale_context_key() -> tuple:
+    """Key `_BUDGET`, `_FREE_BUDGET`, `_SWEPT`, `_FREE`, `_EXACT`, `_MESSAGE`, and `_STEPS`' active budget message.
+    Replay checks `search_steps_remaining()` and bypasses `_MAX_HOOK` via `maxes_hooked()`."""
+    counter = _STEPS.get()
+    search = None if counter is None or counter.limit is None else counter.why
+    return (MAX_MONOMIALS, _BUDGET.get(), _FREE_BUDGET.get(), _SWEPT.get(), _FREE.get(), _EXACT.get(), _MESSAGE.get(),
+            search, tuple(AXIS_SYMBOLS.items()))
 
 
 @contextmanager

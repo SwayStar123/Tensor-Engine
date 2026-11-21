@@ -55,38 +55,14 @@ def derivation_shards() -> dict:
 
 
 def _graph_dump(graph: str) -> str:
-    from tensor_engine import derive_for, format_table, parameterize
-    from tensor_engine.assumptions import NORM_EPS_DOMINANCE
-    from tests.derivation_grid import RULE_SETTINGS, derivation_cases
-
-    def show(d):
-        out = []
-        for n, r in d.params.items():
-            out.append(f"  param {n}: sigma={r.sigma} mu={r.mu} grad={r.grad} struct={r.structure}")
-        for name in ("forward", "delta", "own", "grad"):
-            for t, v in getattr(d, name).items():
-                out.append(f"  {name} {t}: {v}")
-        out.append(f"  issues={d.issues}")
-        out.append(f"  stated={[s.name for s in d.stated]}")
-        if d.assumed:
-            out.append(f"  assumed={d.assumed}")
-        out += [f"  own_fraction {t}: {f}" for t, f in d.own_fractions.items()]
-        out += [f"  crossover {c}" for tensor, _ in sorted(d.eps_crossovers()) for c in d.crossovers["forward", tensor]
-                if c.tensor == tensor and c.claim == NORM_EPS_DOMINANCE.name]
-        out.append(f"  factors={dict(d.factors)}")
-        out.append(f"  coupled={[v.text() for v in d.coupled.values()]}")
-        out.append(f"  joint_optimality_unchecked={[v.text() for v in d.joint_optimality_unchecked]}")
-        return "\n".join(out)
-
+    from tensor_engine import derive_for, parameterize
+    from tests.derivation_grid import RULE_SETTINGS, derivation_cases, format_derivation_case
     buf = []
     for label, make, opt, a, _ in derivation_cases():
         if label.split(" / ", 1)[0] != graph:
             continue
         d = derive_for(make(), opt, a)
-        buf.append(f"=== {label}\n" + show(d))
-        for gauge, ts in RULE_SETTINGS:
-            t = format_table(parameterize(d, opt, gauge, ts))
-            buf.append(f"--- rules {gauge.name} {ts}\n{t}")
+        buf.append(format_derivation_case(label, d, (parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS)))
     return "\n".join(buf) + "\n"
 
 

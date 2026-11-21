@@ -9,7 +9,6 @@ draw reaches the stream only as vanishing-logit weights; 1/sqrt(head_dim) scores
 growing (the negative control), the fixed-size bottleneck and the shared biases keep a Theta(1) relative spread."""
 from dataclasses import replace
 from fractions import Fraction
-from functools import lru_cache
 
 import numpy as np
 import pytest
@@ -23,6 +22,7 @@ from tensor_engine.step_constants import fixed_draw, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
+from tests.cached import cache
 from tests.step_constants_cases import hashed_seeds
 
 SEED_BLOCK = 17                     # `hashed_seeds` block of this file
@@ -47,6 +47,7 @@ BRANCHES = {"sigmoid_layer": ("sigmoid", "layer"), "softmax_layer": ("softmax", 
 GATED = r"Stat\.gated|noncancelling"
 # case -> (the tensor whose executed row mean square is read, the tensor whose `Stat.gated` is the verdict)
 READS = {"moe_gate": ("moe", "moe")}
+GRAPH_CASE = {"moe_gate": "moe"}
 # whether the executed statistic concentrates (pinned from `test_the_executed_statistic_concentrates_as_pinned`)
 CONCENTRATES = {"heads": True, "head_dim": True, "control": False, "bottleneck_heads": False,
                 "bottleneck_head_dim": False, "moe": True, "moe_gate": True, "sigmoid_layer": False,
@@ -136,11 +137,10 @@ GRAPHS = ({case: (lambda final_norm, a=args: block(a[0], a[1], final_norm, *a[3:
           | {case: (lambda final_norm, a=args: branch(*a, final_norm)) for case, args in BRANCHES.items()}
           | {"qk_bottleneck": qk_bottleneck, "v_bias": lambda final_norm: biased("v", final_norm),
              "q_bias": lambda final_norm: biased("q", final_norm)})
-GRAPHS["moe_gate"] = GRAPHS["moe"]          # the same graph, read at the mix output
 CASES = tuple(CONCENTRATES)
 
 
-@lru_cache(maxsize=None)
+@cache
 def derived(case: str, final_norm: bool):
     graph = GRAPHS[case](final_norm)
     d = derive_for(graph, ADAM)
@@ -151,7 +151,7 @@ def derived(case: str, final_norm: bool):
 
 
 def model(case: str, width: float, final_norm: bool = False) -> GraphModel:
-    graph, d, rules = derived(case, final_norm)
+    graph, d, rules = derived(GRAPH_CASE.get(case, case), final_norm)
     return GraphModel(graph, d, rules, Shape(BASE, _ratios_of({"width": width}), {})).double()
 
 
@@ -164,18 +164,29 @@ def sequence(case: str, width: float) -> int:
     return round(SEQ * width) if case == "keys" else SEQ
 
 
-def executed_cv(case: str, width: float) -> np.ndarray:
-    """Per query position, the coefficient of variation over inits of the read tensor's row mean square."""
+@cache
+def _executed_cvs(case: str, width: float) -> dict[str, np.ndarray]:
+    """Per query position and read tensor, the coefficient of variation over inits of its row mean square."""
     tokens = torch.arange(sequence(case, width)).reshape(1, -1)
-    read = READS.get(case, ("merge", "attn"))[0]
-    ms = []
+    reads = ("merge", "moe") if case == "moe" else ("merge",)
+    samples = {name: [] for name in reads}
     for seed in hashed_seeds(SEEDS, SEED_BLOCK):
         torch.manual_seed(seed)
         with torch.no_grad():
-            _, recorded = model(case, width)(tokens, record=True)
-        ms.append(recorded[read][0][0].pow(2).mean(-1).numpy())
-    ms = np.array(ms)
-    return ms.std(0) / ms.mean(0)
+            logits, recorded = model(case, width)(tokens, record=True)
+        for name in reads:
+            samples[name].append(recorded[name][0][0].pow(2).mean(-1).numpy())
+        del logits, recorded
+    cvs = {}
+    for name, rows in samples.items():
+        ms = np.array(rows)
+        cvs[name] = ms.std(0) / ms.mean(0)
+    return cvs
+
+
+def executed_cv(case: str, width: float) -> np.ndarray:
+    read = READS.get(case, ("merge", "attn"))[0]
+    return _executed_cvs(GRAPH_CASE.get(case, case), width)[read]
 
 
 @pytest.mark.parametrize("case", CASES)

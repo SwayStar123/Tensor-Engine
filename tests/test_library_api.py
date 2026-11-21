@@ -29,18 +29,17 @@ def test_no_lazy_attribute_is_named_like_a_submodule():
     assert not {name for name, (_, attribute) in tensor_engine._LAZY.items() if attribute is not None} & submodules
 
 
-def test_dir_lists_the_public_names_before_they_load():
-    import tensor_engine
-
-    assert set(tensor_engine.__all__) <= set(dir(tensor_engine))
-
-
 def test_root_import_loads_only_the_ir_not_the_solver_the_torch_side_or_torch():
+    """Root import is lightweight and dir() lists every public name before lazy loading."""
     heavy = ["scipy.optimize", "torch", *(f"tensor_engine.{module}" for module in (
         "solve", "parameterization", "geometry", "frontend", "torch_optim", "codegen", "validate"))]
-    probe = ("import sys, tensor_engine; "
-             f"print(sorted(set({heavy}) & set(sys.modules)), 'tensor_engine.graph' in sys.modules)")
-    result = subprocess.run([sys.executable, "-c", probe], check=True, capture_output=True, text=True)
+    probe = ("import sys, tensor_engine\n"
+             f"print(sorted(set({heavy}) & set(sys.modules)), 'tensor_engine.graph' in sys.modules)\n"
+             "missing = sorted(set(tensor_engine.__all__) - set(dir(tensor_engine)))\n"
+             "if missing:\n"
+             "    raise AssertionError(f'Public names missing from dir(): {missing}')")
+    result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
     assert result.stdout.split() == ["[]", "True"]
 
 
@@ -61,14 +60,17 @@ check_library(Path("README.md").read_text(encoding="utf-8"), torch=False)
     assert result.returncode == 0, result.stderr
 
 
-def test_readme_library_python_blocks_run():
+def test_readme_library_python_blocks_run(capsys):
     blocks = readme_blocks(README)
     assert blocks
+    (hand_built,) = readme_blocks(README, torch=False)
     namespace = {"__name__": "__readme__"}
+    output = {}
     for block in blocks:
         exec(compile(block, "README.md", "exec"), namespace)
-    assert "W_h" in namespace["format_table"](namespace["parameterize"](
-        namespace["derive_for"](namespace["graph"], namespace["ADAM"]), namespace["ADAM"]))
+        output[block] = capsys.readouterr().out
+    table = output[hand_built]
+    assert any(line.split()[:1] == ["W_h"] for line in table.splitlines()), table
 
 
 def test_no_doc_copies_the_formalization_maps_claim_counts():

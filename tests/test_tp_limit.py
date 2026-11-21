@@ -760,7 +760,7 @@ def test_limit_muon_spectrum_against_the_declared_structure(rank, monkeypatch):
     if growing:
         with pytest.raises(LimitRefusal, match="rank regime mismatch") as refused:
             _verdicts(graph, opt, MLP_BASE)
-        assert all(f"{name}: counted rank r^{e}," in str(refused.value) for name, e in growing.items())
+        assert all(f"{name}: counted rank r^{e};" in str(refused.value) for name, e in growing.items())
     else:
         assert _bad(_verdicts(graph, opt, MLP_BASE)) == []
 
@@ -807,7 +807,7 @@ def test_linear_branch_needs_a_diffuse_law_and_overshoots_the_finite_rank_limit(
         compare(graph, d, rules, linear, MLP_BASE, tokens, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
                 inputs={"x": x})
     growing = growing_rank(graph, linear)
-    assert growing and all(f"{name}: counted rank r^{e}," in str(refused.value) for name, e in growing.items())
+    assert growing and all(f"{name}: counted rank r^{e};" in str(refused.value) for name, e in growing.items())
     trace = LimitModel(graph, d, rules, linear, MLP_BASE, base_lr=0.02, virtual=64, sample=256,
                        training=False).train(tokens, TARGETS, 2, {"x": x})
     assert trace.saturation == "step 1: act h1 (layer 0): input grows like r^1/2"

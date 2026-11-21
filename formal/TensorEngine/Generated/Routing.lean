@@ -107,6 +107,20 @@ def sparse_rms_scaling : Prop :=
   ∀ (N ξ κ ν : ℝ), 0 < N →
     (N ^ ξ) ^ 2 * (N ^ κ / N ^ ν) = (N ^ ((1 : ℝ) * ξ + ((1 : ℝ) / 2) * κ + ((-1 : ℝ) / 2) * ν)) ^ 2
 
+/-- Any vector y in R^n and a set T of k > 0 coordinates: (1/k) sum_{i in T} y_i^2 <= (n/k) (1/n) sum_i y_i^2, with equality iff y vanishes off T. Deterministic. Exponent reading with RMS over all coordinates of N^x, k = N^active, n = N^total: x + total / 2 - active / 2 (an upper bound).
+    Used by: the linear primitive's flat update gain on the selected members of a routed output.
+    Read by (generated): primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta. -/
+def selected_rms_identity : Prop :=
+  ∀ (n : ℕ) (T : Finset (Fin n)) (y : Fin n → ℝ), 0 < T.card →
+    (∑ i ∈ T, y i ^ 2) / T.card ≤ ((n : ℝ) / T.card) * ((∑ i, y i ^ 2) / n) ∧
+    ((∑ i ∈ T, y i ^ 2) / T.card = ((n : ℝ) / T.card) * ((∑ i, y i ^ 2) / n) ↔
+      ∀ i, i ∉ T → y i = 0)
+
+/-- Exponent reading of `selected_rms_identity` (coefficients generated from the engine). -/
+def selected_rms_scaling : Prop :=
+  ∀ (N ξ κ ν : ℝ), 0 < N →
+    (N ^ ξ) ^ 2 * (N ^ ν / N ^ κ) = (N ^ ((1 : ℝ) * ξ + ((1 : ℝ) / 2) * ν + ((-1 : ℝ) / 2) * κ)) ^ 2
+
 /-- A vector u in R^n vanishing outside a set T of k coordinates: (sum_i u_i)^2 <= k sum_i u_i^2 = k n ms(u) (Cauchy-Schwarz over the support), with equality when the k entries on T are equal (aligned terms). Deterministic; applied coordinatewise to a sum of vectors. Exponent reading with k = N^active, n = N^total, rms(u) = N^x: active / 2 + total / 2 + x. A dense aligned sum (k = n) is the law-of-large-numbers n rms(u); terms supported on k of the n members gain only sqrt(k n) over their RMS taken over all n.
     Used by: the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the active ones carry a gradient, and the linear map's grown part on a routed output (its row blocks); the blocks' grown parts act along the shared input's directions, so their contributions are aligned.
     Read by (generated): primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.backward. -/

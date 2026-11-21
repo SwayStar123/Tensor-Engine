@@ -18,7 +18,7 @@ import torch.nn.utils.parametrize as parametrize
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
-from tensor_engine.exponents import mono_min
+from tensor_engine.exponents import ONE, mono_min
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, resolve, sqrt_softplus
 from tensor_engine.assumptions import (UNREACHED_PARAMETER, Assumptions, ExactRank, GradientScale, bounded_data,
@@ -47,7 +47,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import module_conformance
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import read_fans
-from tests.cached import copied
+from tests.cached import cache, copied
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
@@ -1563,8 +1563,10 @@ def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, 
             return self.linear(x)
 
     torch.manual_seed(42)
+    # Whole-gradient scaling exceeds the roundoff budget at either shape.
+    rows, width = (1024, 8192) if corruption == "small" else (256, 4096)
     with pytest.raises(FrontendError, match="parameter gradient differs"):
-        trace(WideLinear, lambda m: (torch.randn(1024, 3) * input_scale,), (8192, 8192), {"x": "BF"})
+        trace(WideLinear, lambda m: (torch.randn(rows, 3) * input_scale,), (width, width), {"x": "BF"})
 
 
 @pytest.mark.parametrize("input_scale", [1e-4, 1e-8, 1e-10])
@@ -1993,6 +1995,7 @@ class _Head(nn.Module):
         return self.out(self.fc(x))
 
 
+@copied
 def _trace_head(dead):
     return trace(lambda width: _Head(width, dead), lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
 
@@ -2423,14 +2426,21 @@ class LayoutViewNet(nn.Module):
         return self.head(torch.relu(F.linear(x, weight)))
 
 
+def _layout_example(model):
+    return (torch.randn(2, model.weight.shape[0] if model.view else model.weight.shape[1]),)
+
+
+@cache
+def _direct_layout_view(check):
+    direct = trace(LayoutViewNet, _layout_example, (8, 16), {"x": "BF"}, check=check)
+    return direct, parameterize(derive(direct.graph), ADAM)
+
+
 @pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("view", LAYOUT_VIEWS)
 def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(view, check):
-    def example(model):
-        return (torch.randn(2, model.weight.shape[0] if model.view else model.weight.shape[1]),)
-
-    traced = trace(lambda w: LayoutViewNet(w, view), example, (8, 16), {"x": "BF"}, check=check)
-    direct = trace(LayoutViewNet, example, (8, 16), {"x": "BF"}, check=check)
+    traced = trace(lambda w: LayoutViewNet(w, view), _layout_example, (8, 16), {"x": "BF"}, check=check)
+    direct, direct_rules = _direct_layout_view(check)
     assert traced.transposed == {"weight"}
     assert direct.transposed == set()
     uses = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
@@ -2440,7 +2450,6 @@ def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(vie
         [(dim.size, dim.base_size) for dim in direct.graph.params["weight"].shape]
 
     rules = parameterize(derive(traced.graph), ADAM)
-    direct_rules = parameterize(derive(direct.graph), ADAM)
     assert rules["weight"] == direct_rules["weight"]
     scale = {"width": 16}
     group = traced.param_groups(LayoutViewNet(16, view), rules, scale, 0.1, 1e-8, optimizer=ADAM,
@@ -9930,23 +9939,30 @@ class _Hidden(nn.Module):
         return self.out(torch.relu(self.hidden(torch.relu(self.inp(x)))))
 
 
-@pytest.mark.parametrize(("batch", "seq", "rank"), [(2, 8, "one"), (8, 16, "full")])
+@pytest.mark.parametrize(("batch", "seq", "rank"), [(1, 1, ExactRank(ONE)), (2, 8, ExactRank(ONE)), (8, 16, "full")])
 def test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses(batch, seq, rank):
-    """The example's batch x positions are the uses per step that cap a gradient's rank: HyperP's hidden matrix reads
-    rank one below the width (16 uses < 32) and full above it (128 uses), each equal to the same derivation with that
-    rank given on the graph without its uses (whose reading refuses a given rank one, `check_rank_one`). The reference
-    equates auto's fixed R = 16 reading with a stated rank one (the open todo on a fixed R > 1)."""
+    """With default momentum, HyperP reads a fixed or full rank from the trace and matches that regime's hidden lr."""
     import copy
-    from tensor_engine.calculus import Assignment, Chain, Orthogonal
+    from tensor_engine.assumptions import Structure
+    from tensor_engine.calculus import CAPPED_RANK_GRADIENT, LAG_LIFT, RANK_ONE_GRADIENT, RANK_READING, Assignment
     from tensor_engine.geometry import HYPERP
     traced = trace(lambda width: _Hidden(width, batch, seq), lambda m: (torch.ones(m.batch, m.seq, 8),), (32, 64),
                    {"x": "BTF"})
     graph = traced.graph
-    hidden = graph.params["hidden.weight"]
-    assert HYPERP.transform_for(hidden, param_geometry(graph)["hidden.weight"]).rank == rank
+    name = "hidden.weight"
+    hidden, geometry = graph.params[name], param_geometry(graph)[name]
+    reading = HYPERP.rank_reading(hidden, geometry)
+    assert (reading.rank, reading.base) == (rank, min(batch * seq, 32))
+    resolved = HYPERP.transform_for(hidden, geometry)
+    assert resolved.rank == rank
+    assert resolved.structure is Structure.FLAT
     given = Assignment([(applies, Chain(Orthogonal(rank=rank)) if update.name == "muon" else update, manifold)
                         for applies, update, manifold in HYPERP.rules], "hyperp")
     undeclared = copy.deepcopy(graph)
     undeclared.base_uses.clear()
-    assert (parameterize(derive_for(graph, HYPERP), HYPERP)["hidden.weight"].lr
-            == parameterize(derive_for(undeclared, given), given)["hidden.weight"].lr)
+    d, explicit = derive_for(graph, HYPERP), derive_for(undeclared, given)
+    assert {RANK_READING, LAG_LIFT} <= set(d.param_stated[name])
+    assert not {RANK_ONE_GRADIENT, CAPPED_RANK_GRADIENT} & set(d.param_stated[name])
+    if isinstance(rank, ExactRank):
+        assert CAPPED_RANK_GRADIENT in explicit.param_stated[name]
+    assert parameterize(d, HYPERP)[name].lr == parameterize(explicit, given)[name].lr

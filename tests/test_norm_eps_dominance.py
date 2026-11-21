@@ -473,11 +473,13 @@ class _ScaledDefaultEps(nn.Module):
         return self.down(self.norm(self.up(x) * 1e-4))
 
 
-def _default_eps_case():
+@pytest.fixture(scope="module")
+def default_eps_case():
     def example(model):
         return (torch.randn(8, 16),)
     traced = trace(_ScaledDefaultEps, example, (16, 32), {"x": "BF"})
-    return example, traced, derive(traced.graph)
+    d = derive(traced.graph)
+    return example, traced, d, _module_attenuation(traced, d, example)
 
 
 def _module_attenuation(traced, d, example) -> float:
@@ -492,17 +494,17 @@ def _module_attenuation(traced, d, example) -> float:
     return (out.pow(2).mean(-1) / exact.pow(2).mean(-1)).min().item()
 
 
-def test_the_shipped_check_reads_a_default_eps_at_the_dtype_the_module_runs():
-    example, traced, d = _default_eps_case()
-    assert _module_attenuation(traced, d, example) < 0.5
+def test_the_shipped_check_reads_a_default_eps_at_the_dtype_the_module_runs(default_eps_case):
+    _, _, d, attenuation = default_eps_case
+    assert attenuation < 0.5
     assert not norm_eps_dominance(ShippedModel(d, ADAM, batch=8, seq=1), seeds=SEEDS).confirmed
     declared = norm_eps_dominance(ShippedModel(d, ADAM, batch=8, seq=1, inputs_are_data=True), seeds=SEEDS)
     assert declared.refuted and not declared.unmeasured       # the float64 executor reads the module's float32 eps
 
 
-def test_negative_control_the_module_check_refutes_a_default_eps_the_module_attenuates_at():
-    example, traced, d = _default_eps_case()
-    assert _module_attenuation(traced, d, example) < 0.5
+def test_negative_control_the_module_check_refutes_a_default_eps_the_module_attenuates_at(default_eps_case):
+    example, traced, d, attenuation = default_eps_case
+    assert attenuation < 0.5
     found = norm_eps_dominance(_declared(_ScaledDefaultEps, example, traced, d), seeds=SEEDS)
     assert found.refuted and not found.confirmed
 

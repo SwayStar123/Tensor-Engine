@@ -123,8 +123,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
     (`formalization_map.md`): formalise the most-read ones, each tied to the shipped rule. R3 (TP master theorems)
     resumes after.
-  - **O8 Unowned soundness backlog.** rank='auto' reads a fixed R > 1 as rank
-    one; unattributed failed requirements.
+  - **O8 Unowned soundness backlog.** Unattributed failed requirements.
   - **O9 The routed product's correlation.** ρ is derived in three regimes at P = 1 (findings 2026-11-16; no rule
     reads it). Open:
     - P > 1 joint width; μP at finite η; ρ∞'s value; c₁'s sign map.
@@ -191,6 +190,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Head-wise V4.1 derivation does not finish.** `DeepSeekV41(headwise_muon=True)` (per-head query stacks, heads ∝
+  width) under `DEEPSEEK_V41` on the 4-axis trace: > 110 min, still > 25 min with only `wq_b` stacked, against 135 s
+  for the default replica (2026-11-19). Undiagnosed (joint-ray / envelope solving suspected); the replica runs
+  trace-level tests only, so per-head Muon on the full replica is not yet derived.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
   classes such as `[Unique (Fin n)]` read as domains; an unused compound binder (`Fin n × ℝ`) is not an index.
@@ -291,13 +294,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     use-count skip for inputs coinciding at init (`roles.init_coincident`, as `validate.measure`'s).
 - **P0.10.2 Conformance on the user's module.** DeepSeek's misses fixed at their roots (task 38), not by gate changes.
   → `research/library.md` "P0.10.2"
+  - Muon's unsplit-router refusal resolved by the selected-row bound sqrt(N / k) (`SELECTED_RMS`, findings 2026-11-19).
+  - Router selected rows, open: a routed-output tensor's delta row now carries the selected reading while
+    `validate` measures all its entries (measure the route's selected entries, or keep the row one-sided); the
+    bound is unattained at isotropic init for P > min(fan_in, N) (no `NotMaximal` raised: record it from the rank
+    reading); the grown backward (`per-block grown action`) keeps the spread reading.
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
-- **Pooled first steps (task 134).** `function_space` refuses every real pooled model (parameters on both sides of a
-  pool, or a pool's bias: templates at different position extents need both on the loss's positions); a shared input
-  is derived at uniform weights through Gaussian maps only (random logits and normed streams refused), and
-  `expected_l1`'s one-use kurtosis is open (findings 2026-11-12, 2026-11-14).
+- **Pooled first steps (task 134).** Carry `function_space` templates across position extents. Extend the joint Gram
+  law to other input and cotangent laws, bound the independent-reading errors and resolve `expected_l1`'s one-use kurtosis.
+- **Attention query Gram.** Bound the random-score and readout-cotangent errors.
 - **Solver certificates, open (task 117).** Held inits: built shares (90 of 104 stated grid models) and grown starts
   (4) derived at the held inits need a fixed-point certificate like `frozen_reads`; exchange rows (10) cut points no
   rescaling relates; no Lean atlas checker. Fixed point: enforced desiderata reading a held divisor (attn_plain
@@ -406,6 +413,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **DeepSeek router group does not settle on granularity = width.** Since #336's sqrt(N / k) router lr the V4 /
+  V4.1 Muon / Dual router groups settle on the degenerate experts = width ray; the coupled solve then fails on
+  granularity = width because the mHC stream gradients grow t per sweep (unconverged), so the routers' inits stay
+  held at the per-axis product. Derive the stream's fixed point there or refuse it precisely
+  (test_replica_issues_are_exactly_the_known_degenerate_reads).
 - **TP limit: width-varying `Mono` route top** (refused in `Route.limit`). With members growing as the top (k/N = f)
   the selection is the score law's (1-f)-quantile threshold over N -> inf members. The limit has no such quantile
   (it holds a fixed member count; `tp.select.topk_mask` ranks finite virtual particles, error ~1/sqrt(virtual)), nor its
@@ -428,6 +440,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   backward noncancellation`), so nothing is discharged until the sum lemma (task 129, P51 4.5 / 1B, under global
   consumer ordering). The per-use guard that would read it is on `cl-208-chronology` (source identity, order, caps,
   whole views, per-vector reads); the bridge "the pass in a topological order is a GenX program" is not in Lean.
+  P60b/P60c's certificates (`backward_scale`) to Lean: the nilpotent-contraction dilation ‖p(H)‖ ≤ ‖p(S_q)‖, the
+  decomposition E + κVD, Davidson–Szarek for ρ < 1, tied to `band` / `width_threshold`. `validate`: the a-posteriori
+  per-use gain ‖W0ᵀg‖² / (σ²‖g‖²) on the user's run (keeps W0, hooks the matrix output) against `band`.
   Stated, not derived: `uncorrelated copy gradients` (copy sums read out after a random source separates their
   copies, `provenance.copy_sums`; sink and depth-read sums over counts no axis carries),
   `gaussian backward law` (every formed gradient read Gaussian in a step constant, `step_constants.gaussian_read`).
@@ -465,12 +480,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     read at two coordinates, a fixed count); two uses of one tied weight over a fixed side contracted (`normed`
     pieces read uncorrelated, but (V u)(V u') shares σ² u·u': 0 vs +0.47, under-stated); `distinct_uses` reads
     z and s·z (s a per-token scalar) as uncorrelated (overlap Θ(1)), hidden only by `repeated_along`'s via test.
-- **rank='auto' reads a fixed R > 1 as rank one.** `read_rank` maps any R of exponent 0 to "one" (Orthogonal:
-  ALIGNED), so a Muon router over 16 fixed positions per step reads aligned and escapes the unsplit-router refusal,
-  as a declared rank one did (now refused, `check_rank_one`); Sign(M) already requires one exact term (`_one_term`).
-  Rework with it the tests taking that reading as the rank-one reference (`test_preconditioner_rank`
-  `test_fixed_uses_below_the_fans_read_rank_one`, `test_muon_rank` `test_auto_equals_the_regime_it_reads[8]`,
-  `test_frontend` `test_traced_example_shape_sets_hyperp_hidden_lr_through_the_declared_uses[2-8-one]`).
+- **Rank-one gaps left by the fixed-rank reading** (break-it, 2026-11-19): a `Grafted` "auto" part lets a declared
+  "one" part skip `check_rank_one`; `counted_uses` skips a SignOrthogonal whose declared count chose "full"; Balanced
+  at fixed R > 1 states nothing on the rows tau keeps; a transform without `lag_response` (Shampoo, SOAP, Balanced)
+  never reads "one", even at momentum 0 (one-sided SOAP "auto" is refused).
 - **Under-declared counts leave a declared rank one only stated.** `check_rank_one` reads it only where the graph
   declares every count (`counts_declared`); a traced model without base uses keeps `rank_one_gradient` unchecked.
 - **Known values pass only zeros and scalar offsets.** A constant through mul / scale or a `torch.full` is unknown to
@@ -600,6 +613,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   is derived under stated assumptions: task 79). → `research/theory_fuzzer.md` "Theory"
 - **Frontier primitives.** MoE, mHC, delta rule, AttnRes open rules and conformance cases.
   → `research/frontier_primitives.md`
+  - mHC (findings 2026-11-19): read the mixing-only gradients' attained double-centred part (size SGD lr / Adam eps
+    there); formalise J^T M = S * M; DUAL's row-block share (its resolved kind's; needs `Dual.unit_rows`); the fused
+    projection's gap-0 slices miss the base rule by ~0.1 along depth; `validate` cannot measure an embedding under
+    Balanced. SOAP (eigenbasis rotation) and HyperP (tangent projection) couple rows: no share. V4.1's own step on
+    the projection is `UnitRMS`, which declares none: forward the inner's `row_blocks` for `scalar_multiple` wrappers.
   - stream least fixed points (task 98): refused outside `fixpoint`'s threshold rule (a jump, e.g. DeepSeek-V4.1's mHC
     gain (n/L)^(1/2) under a cap) or where the swept pass outgrows the scale cap, at one swept pass per run (V4.1
     muon test 355 s vs 326 s on master); copy-deviation rounds (`solve._sweep`) are not solved; leastness rests on
@@ -619,10 +637,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     split per block; it needs a per-primitive "same copy axis" declaration (task 99), and until then a tensor with a
     dim named like a copy axis joins its flow (the kept n of (n,) -> (n, n)); `carries_copies` unchecked for lerp,
     delta_rule, depth_stack / depth_push, spatial_pool, spatial_transform and zero, and a slice or regroup along a copy
-    axis claims none (both under-claim: a missed refusal or null); the growing-k swap count (needs the Gaussian margin lemmas #131 left
-    open); keymask's top-k flips (its own output jumps to -inf, so the finite jump is the masked softmax's: the rule
-    would span keymask -> softmax -> attend); a top-1 router (unstepped) still reads its input's change aligned with
-    its init though no gradient reaches it (`test_top1_router_logits_change_as_derived`, xfail).
+    axis claims none (both under-claim: a missed refusal or null); the growing-k swap count: beta = 1 at init for
+    Gaussian scores, uniformly in N and k (findings 2026-11-19, unformalised; its Lean statement is there), beta = 2/3
+    under an RMS budget alone; top-k attention's attainment and an upper exponent where its value-scale premises are
+    unavailable; auxiliary cross-entropy with singleton, growing or unknown counts; an unstepped top-1 router still
+    reads its input's change aligned with its init though no gradient reaches it
+    (`test_top1_router_logits_change_as_derived`, xfail).
 - **Frozen / pretrained parameters; dropout.** LoRA c_out rate, onset, finite-width validation; fading dropout.
   → `research/frozen_parameters.md`, `research/dropout.md`
 - **P2.12 Probe-measured structural inputs** (measured, never fitted) and P3.20–23 (init envelopes, SOAP).

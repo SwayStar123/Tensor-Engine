@@ -1458,16 +1458,34 @@ g.loss(g.linear(g.act(g.linear(g.input("tok", vocab), d, "E"), "tanh", name="h")
 der = derive_for(g, SGD)
 model = LimitModel(g, der, parameterize(der, SGD), SGD, {"vocab": rows, "d": 1, "classes": 2})
 trace = model.train(torch.tensor([[0, rows - 1]]), torch.tensor([[1, 0]]), 1)
-init = [c for t in model.param_init["E__0"].terms.values() for c, _, _ in t.parts()]
-assert len(init) == rows and all(isinstance(c, SliceView) and c.slices.value is init[0].slices.value for c in init)
+
+def parts(series):
+    for v in series:
+        for t in v.terms.values():
+            yield from t.parts()
+
+init_count, weight = 0, None
+for c, _, _ in parts((model.param_init["E__0"],)):
+    assert isinstance(c, SliceView)
+    if weight is None:
+        weight = c.slices.value
+    assert c.slices.value is weight and c.data_ptr() == 0
+    init_count += 1
+assert init_count == rows
 series = [v for step in trace.values + trace.grads for v in step.values()] + [model.params["E__0"].value]
-parts = [(c, p) for v in series for t in v.terms.values() for c, p, _ in t.parts()]
-views = [c for c, _ in parts if isinstance(c, SliceView)]
-assert len(views) >= rows and all(c.data_ptr() == 0 for c in views + init)
+view_count, mask_bytes = 0, 0
+seen = set()
+for c, p, _ in parts(series):
+    if isinstance(c, SliceView):
+        assert c.data_ptr() == 0
+        view_count += 1
+    if id(p) not in seen:
+        seen.add(id(p))
+        mask_bytes += sys.getsizeof(p.odd) + sys.getsizeof(p.mixed)
+assert view_count >= rows
 assert trace.values[1][("h", 0)].lead == 0 and ("update", 1, "E__0") not in trace.refused
-masks = {id(p): sys.getsizeof(p.odd) + sys.getsizeof(p.mixed) for _, p in parts}
 hwm = [int(line.split()[1]) * 1024 for line in open("/proc/self/status") if line.startswith("VmHWM:")] if os.path.exists("/proc/self/status") else [0]
-print(sum(masks.values()), hwm[0])
+print(mask_bytes, hwm[0])
 """
 
 

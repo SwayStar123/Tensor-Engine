@@ -421,11 +421,12 @@ def _batch_one_step(optimizer, d, n: int, seed: int, lr: float = 1.0) -> torch.T
 @pytest.mark.parametrize("name", PINNED)
 def test_a_pinned_flat_step_reads_the_declared_rank(name):
     """A flat step whose entries its own norm fixes (with or without a rank cap): on a graph declaring one use per step
-    the rank is read (one): its tested gain is the ceiling n, which the executed step's normalised RMS operator is
-    within (its Frobenius norm is n)."""
+    the rank is read fixed (a momentum lag lifts it by a constant): its tested gain is the ceiling n, which the executed
+    step's normalised RMS operator is within (its Frobenius norm is n), so no rank premise is read."""
     optimizer, _ = PINNED[name]
     d = derive_for(_declared_branch(), optimizer)
     assert d.grown_operators["W_a"] == ()
+    assert "Frobenius ceiling" in _decided(d, GROWN_UPDATE_OPERATOR, Decision.DERIVED)["W_a"]
     for n in (64, 256):
         step = _batch_one_step(optimizer, d, n, seed=n)
         unit = step / step.pow(2).mean().sqrt()

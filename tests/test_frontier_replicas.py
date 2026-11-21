@@ -417,5 +417,5 @@ def test_shards_and_shard_files_are_the_same_set():
         for test in ran:
             for mark in getattr(getattr(module, test, None), "pytestmark", []):
                 if mark.name == "parametrize":
-                    ran[test].update(mark.args[1])
+                    ran[test].update(p.values if len(p.values) > 1 else p.values[0] for p in mark.args[1])
     assert ran == {test: Counter(values) for test, values in expected.items()}

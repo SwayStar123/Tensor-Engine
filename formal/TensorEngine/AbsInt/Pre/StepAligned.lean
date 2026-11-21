@@ -48,7 +48,7 @@ def linearStepOuter (C : LinearConsts) (CΔ : OuterConsts) (two : Bool) : StepPr
     n.op.p = some ⟨some σ, some m, g⟩ ∧ n.op.op.paramName = some p ∧ n.op.ctx.factor = some k ∧
     n.order = 2 ∧ n.needs = 4 ∧ d.moment p 4 = some (m, C4) ∧ structureOf n.op.op n.op.ctx.assumptions = pure st ∧
     rankOf n.op.op n.op.ctx.assumptions = pure rk ∧
-    updateGains (fans n.op.op).1 (fans n.op.op).2 st (positionsOf n.op.op) rk = pure [gu] ∧
+    linearUpdateGains n.op.op st rk = pure [gu] ∧
     propagationGain (fans n.op.op).1 (fans n.op.op).2 (shareOf n.op.op n.op.ctx.assumptions) = pure pg ∧
     n.op.op.supportOver = none ∧ n.exec = linearExec od t.dim kf W ∧
     n.execT U = linearExec od t.dim kf (fun N ω i l => W N ω i l + updateRows U p t.dim N ω i l) ∧

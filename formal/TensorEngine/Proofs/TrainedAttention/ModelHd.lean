@@ -118,7 +118,10 @@ theorem attnHd_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_linearInit (op := (AttnHd.ops[0]'(by decide)).op)
         (ctx := (AttnHd.ops[0]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
-        (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+        (by
+          rewrite [linearUpdateGains_of_unrouted]
+          · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+          · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hembed rfl
     | 1, _ =>
       exact nodeHyp_norm (op := (AttnHd.ops[1]'(by decide)).op) (ctx := (AttnHd.ops[1]'(by decide)).ctx)
@@ -127,19 +130,28 @@ theorem attnHd_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_linearInit (op := (AttnHd.ops[2]'(by decide)).op)
         (ctx := (AttnHd.ops[2]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
-        (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+        (by
+          rewrite [linearUpdateGains_of_unrouted]
+          · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+          · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_q rfl
     | 3, _ =>
       exact nodeHyp_linearInit (op := (AttnHd.ops[3]'(by decide)).op)
         (ctx := (AttnHd.ops[3]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
-        (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+        (by
+          rewrite [linearUpdateGains_of_unrouted]
+          · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+          · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_k rfl
     | 4, _ =>
       exact nodeHyp_linearInit (op := (AttnHd.ops[4]'(by decide)).op)
         (ctx := (AttnHd.ops[4]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
-        (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+        (by
+          rewrite [linearUpdateGains_of_unrouted]
+          · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+          · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_v rfl
     | 5, _ =>
       exact nodeHyp_contract (op := (AttnHd.ops[5]'(by decide)).op)
@@ -163,7 +175,10 @@ theorem attnHd_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_linearInit (op := (AttnHd.ops[9]'(by decide)).op)
         (ctx := (AttnHd.ops[9]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
-        (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+        (by
+          rewrite [linearUpdateGains_of_unrouted]
+          · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+          · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_o rfl
     | 10, _ =>
       exact nodeHyp_add (op := (AttnHd.ops[10]'(by decide)).op)
@@ -176,7 +191,10 @@ theorem attnHd_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
       exact nodeHyp_linearInit (op := (AttnHd.ops[12]'(by decide)).op)
         (ctx := (AttnHd.ops[12]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
-        (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+        (by
+          rewrite [linearUpdateGains_of_unrouted]
+          · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+          · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hunembed rfl
     | n + 13, h => exact absurd h (by omega)
 
@@ -237,7 +255,10 @@ theorem attn_prefix_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     | 0, _ =>
       exact nodeHyp_linearInit (op := (AttnPre.ops[0]'(by decide)).op) (ctx := (AttnPre.ops[0]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
-        (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+        (by
+          rewrite [linearUpdateGains_of_unrouted]
+          · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+          · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hembed rfl
     | 1, _ =>
       exact nodeHyp_norm (op := (AttnPre.ops[1]'(by decide)).op) (ctx := (AttnPre.ops[1]'(by decide)).ctx)
@@ -245,17 +266,26 @@ theorem attn_prefix_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     | 2, _ =>
       exact nodeHyp_linearInit (op := (AttnPre.ops[2]'(by decide)).op) (ctx := (AttnPre.ops[2]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
-        (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+        (by
+          rewrite [linearUpdateGains_of_unrouted]
+          · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+          · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_q rfl
     | 3, _ =>
       exact nodeHyp_linearInit (op := (AttnPre.ops[3]'(by decide)).op) (ctx := (AttnPre.ops[3]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
-        (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+        (by
+          rewrite [linearUpdateGains_of_unrouted]
+          · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+          · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_k rfl
     | 4, _ =>
       exact nodeHyp_linearInit (op := (AttnPre.ops[4]'(by decide)).op) (ctx := (AttnPre.ops[4]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
-        (eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel))
+        (by
+          rewrite [linearUpdateGains_of_unrouted]
+          · exact eq_pure_of_run (pureLike_updateGains _ _ _ _ _) (by decide +kernel)
+          · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_v rfl
     | n + 5, h => exact absurd h (by omega)
 

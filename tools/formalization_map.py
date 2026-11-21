@@ -400,7 +400,12 @@ ASSUMPTION_DISPOSITIONS = {
         "vectors a stored gradient sums (batch, positions, shared and depth-tied uses) neither cancel the summed CLT "
         "parts nor add coherently past a constant; stated with every random backward reading it sums (task 129's "
         "sum lemma, P51 Theorem 1B)"),
-    "trained random backward independence": "conditional modelling assumption, refuted in general — the trained gradient correlates with W0 (P48 6.4, P51 7.1: a 2/5 ratio at zero drift, an SGD ratio growing with the horizon); read at training gradient scale, never discharged",
+    "trained random backward independence": ("conditional modelling assumption, refuted in general — past the query "
+        "budget at fan_out / fan_in >= 1 gradient descent can drive W0^T g to s_min^2 ~ d^-2 or into W0^T's kernel "
+        "(P60c); natural training stayed within [0.58, 3.6]; stated where `backward_scale` does not certify the use"),
+    "product scale coefficient": ("conditional modelling assumption, refuted as stated — P60b / P60c (on paper, "
+        "refereed, not in Lean) certify a Gaussian source's product scale by shape or within its query budget, not "
+        "its coefficient 1 (natural training measures 0.58 to 3.6)"),
     "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
     "backward CLT constant": ("conditional modelling assumption, refuted in general — a step constant reads W0^T g's "
                               "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "
@@ -504,7 +509,7 @@ ASSUMPTION_DISPOSITIONS = {
     "masked-row effects unconfirmed": "validation record — execution does not confirm a fixed mask's moves of a first-step statistic below the score-row law's error; stated on masked rows",
     "query cross-row correlation unconfirmed": "validation record — execution does not confirm the query gradient's cross-row correlation at i.i.d. targets (below the score-row law's error); stated on every fully visible row set, a blanket flag",
     "independent tokens and targets": "approximation of the data in the first-step constants — tokens i.i.d. over positions, targets independent of the inputs (`assumptions.DataLaw`); text's next token depends on its context",
-    "independent score rows": "conditional modelling assumption — the score-row law (i.i.d. Gaussian scores per row, independent rows, a random readout at the first step) is stated, not proved; checked against executed signals at T = 4 only",
+    "independent score rows": "conditional modelling assumption — independent Gaussian score rows and independent cotangents; no derived bound on the score response, finite-head and readout errors or the omitted Gram pairing at random scores",
     "inits held on joint rays": (
         "conditional modelling assumption — a non-crossed init keeps the product of its per-axis rules where axes "
         "grow together: stable, its joint maximality is not derived"),
@@ -689,21 +694,28 @@ ASSUMPTION_DISPOSITIONS = {
     "router's own descent": ("conditional modelling assumption — the weights' change takes its exponents from the "
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),
-    "unsplit router update": ("open, decided failed, never stated (`Derivation.decided`) — a router update without "
-                              "a coherent / own split over a selection that is not fixed is neither derived nor "
-                              "bounded (measured above it, todo P0.10.2): its coefficients are refused"),
+    "unsplit router update": ("open, decided failed (`Derivation.decided`) — an independent, fractional or whole-step "
+                              "rescaled sign or aligned router update over a growing k or N lacks a derived bound "
+                              "on the weights' change"),
     "rescaled routed update": ("open, decided failed, never stated (`Derivation.decided`) — a routed member's sign or "
                                "aligned step rescaled by a size of the whole step over a selection that is not fixed "
                                "is shown bounded by neither the split nor the aligned sum: its coefficients are "
                                "refused"),
-    "fixed-count router update": ("conditional modelling approximation — an unsplit router update over a fixed k "
-                                  "of fixed N reads the weights' change at the members' term, the coherent bound "
-                                  "over k; attained only without cancellation"),
-    "summed router update": ("conditional modelling approximation — a sign or aligned router update keeps the descent "
-                             "step's exponents, the part along the output gradient as an upper bound not derived"),
-    "selection fixed over a step": ("conditional modelling assumption — a top-k key mask omits its re-selection term "
-                                    "(a route's claims.ROUTE_FLIP), which dominates at a vanishing step over a fixed "
-                                    "margin"),
+    "fixed-count router update": ("conditional modelling approximation — an independent, fractional or whole-step "
+                                  "rescaled sign or aligned router update over fixed k and N reads the coherent "
+                                  "bound over k"),
+    "summed router update": ("conditional modelling approximation — a sign, aligned or flat router update keeps the "
+                             "descent exponents, with the along part bounded and the rest summed uncorrelated"),
+    "polar router rows": ("upper-bound reading — `selected_rms` proves the selected-row gain is at most the flat "
+                          "gain times sqrt(N / k). Attainment and the high-position law are unformalised"),
+    "selection fixed over a step": ("conditional attainment assumption — re-selection can cancel the held change. "
+                                    "The upper side is decided separately"),
+    "re-selection bounded by the held change": ("decided — checks a convex-combination path with a finite slot, fixed "
+                                                "key counts, and a held change reaching the values' scale. "
+                                                "The convex_combination_diameter claim bounds the re-selection"),
+    "re-selection values at tensor scale": ("conditional modelling assumption — exchangeable rows and keys put the "
+                                           "row RMS at the values tensor's scale. Stated when the selector and values "
+                                           "share upstream sources"),
     "selection bias": ("conditional modelling approximation — a biased selection's margin is read at the scores' "
                        "scale; a bias updated between steps re-selects outside the graph"),
     "slow-memory OU limit": "conditional transfer regime — slow momentum is an augmented OU state whose relaxation must scale with the horizon",
@@ -820,8 +832,6 @@ ASSUMPTION_DISPOSITIONS = {
                                     "n/(n+eps) is `claims.SINKHORN_LEAKAGE` and the write-free collapse "
                                     "(the only-if) is `claims.SINKHORN_STACK_SUP`, both on the executed op; exact "
                                     "for a copy-constant stream, leading order with disagreement"),
-    "uniform init mixing": ("conditional modelling assumption, not proved — the vanishing-logit mixing s J is "
-                            "gpt-6-pro p21 Lemma 4 (tested numerically on the executed op)"),
     "stream consensus": ("conditional modelling assumption — the bounded gap's geometric memory is "
                          "`claims.HYPER_STREAM_DEVIATION`; the leading-order reach of the mixer through the sums' "
                          "defects is gpt-6-pro p21 Theorem 8, unproved (task 85)"),
@@ -888,6 +898,7 @@ ASSUMPTION_DISPOSITIONS = {
     "slice maximality unchecked": "conditional modelling assumption — a sliced parameter that cannot be split is read as maximal for every row slice; only its binding slice is certified",
     "gradient-free slice": "structural, not proved: a fused slice no gradient reaches takes no step and is left out of the row-block comparison (`parts.row_block_steps`, tests/test_fused_slices.py)",
     "row-block spectra comparable": "conditional modelling assumption, not proved: a row-coupled step over slices of one gradient scale shares itself evenly; unequal slices are bracketed or derived (`parts.row_block_steps`, measured in tests/test_fused_slices.py)",
+    "row-block Newton-Schulz saturation": "conditional transfer regime — all row slices stay in the singular-value band over a bounded range of gradient gaps",
     "row-block step unchecked": "conditional modelling assumption — an unsplit sliced parameter's slice gradients are unknown, so its step is read at the rule for every slice; split ones are checked",
     "shared batch mean": "conditional modelling assumption — a batch-statistics norm's entries share a per-feature mean, so the sum is aligned (an upper bound for centred entries)",
     "stationary step RMS": "conditional modelling assumption — the base step RMS is the stationary one at peak lr",
@@ -903,7 +914,13 @@ ASSUMPTION_DISPOSITIONS = {
     "normalisation statistic at its mean": "approximation, not proved — m's Jensen gap derived, the backward factors' covariance with the entries' squares not (see the statement)",
     "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
-    "pooled values and logits of one input": "conditional modelling assumption, not proved — the logit map's gradient energy factor a + b (paired / energy) from Isserlis over a Gaussian-given-Sigma input and Wishart moments through Gaussian maps; uniform weights and entrywise steps only (random logits and spectral steps refused)",
+    "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "
+        "the conditional Gaussian-chain Gram law against the rounded-RMS score-row baseline, with equal, uncorrelated "
+        "output cotangents. Isserlis at uniform weights and fixed-seed Monte Carlo at random logits"),
+    "auxiliary selector objective": ("conditional modelling assumption — the unit seed is checked under the "
+        "cross-entropy reading. Singleton and growing counts fail that check, as do unknown counts or layouts"),
+    "uniform query realised Gram": ("conditional modelling assumption — Isserlis at uniform weights with independent "
+        "Gaussian key and value maps of one input and an independent output cotangent with zero between-sequence covariance"),
     "sink rows": "conditional modelling assumption, the backward second moment proved (claim sink_softmax_backward_second_moment) — the sink logit's gradient read Gaussian at the row law; its population part's linearised softmax and isotropic Jacobian are derived, not proved",
     "latent first-step quadrature": "approximation, not proved — the expectation over the gates' Gaussian sources is randomized quasi-Monte Carlo over groups of per-use draws sharing a common draw; its error a standard-error estimate on scramblings fresh after the doubling stopped (refused above 3%), not a bound; noncancelling factors read as keeping the conditioned statistic's inverse moments finite; the within-sequence excess correlation read as per-use, a value's use correlation m^2 + (1 - m^2) u exact only for exchangeable entries, the uses' energies Gamma-matched given the common draw and the coherence ratios at their variance-weighted mean, none of these errors bounded",
     "sinkhorn first-step quadrature": "approximation, not proved — moments are scrambled-Sobol quasi-Monte Carlo over i.i.d. Gaussian logits, the cotangent Gaussian and independent of them; the error is measured (relative 0 to 8e-4), not bounded",

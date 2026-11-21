@@ -149,15 +149,11 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
                "lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
-    unattained=("the lower bound is not proved in general, so the bound is not known to be attained; one known failure "
-                "is streams that are copies: the executed map factors through the column sums s_k / (s_k + eps), so "
-                "its backward passes a source-constant part of the mixing's gradient <g_k, X_j> (all of it for copies) "
-                "only with the factor eps (exactly zero for eps = 0), while the source-centered part, first order in "
-                "the streams' deviation, passes fully (`hyper_residual`'s conformance case), and that deviation "
-                "contracts over depth under a mixing gap bounded below (the entry floor), so the logits reach the "
-                "output through the sums' defects only (one Adam step of mHC's mixer: ~L^-0.93 against L^0, "
-                "`experiments/mhc_depth_checks.py`); the projection is also invariant to row / column gauge shifts of "
-                "its logits"),
+    unattained=("two-sided only on the cotangent's part S-weighted orthogonal to the gauge matrices a 1^T + 1 b^T "
+                "(findings 2026-11-19); gauge parts pass only through the sums' defects, eps (sigma^2 + eps)^(K-1) "
+                "per nonconstant balanced mode for a copy stream's whole mixing gradient, with a crossover eps ~ "
+                "sigma^2 the logits' law sets, so mHC's mixer reaches the output at ~L^-0.93 against L^0 "
+                "(`experiments/mhc_depth_checks.py`)"),
     lean_identity="""
 (∀ (n : ℕ) (ε t₀ : ℝ) (x : ℝ → Fin n → ℝ) (w : Fin n → ℝ) (i : Fin n),
     0 ≤ ε → (∀ k, 0 < x t₀ k) → (∀ k, HasDerivAt (fun t => x t k) (x t₀ k * w k) t₀) →

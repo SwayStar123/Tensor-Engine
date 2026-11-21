@@ -7,6 +7,7 @@ first-step rules, `NEW_PRIMITIVES` in `tests/step_constants_cases.py`) plus the 
 mutant the comparison catches. Op-level statistics: the rule's moments against the executed op by Monte Carlo, at a
 stated sampling tolerance.
 """
+import copy
 import functools
 import math
 from types import SimpleNamespace
@@ -23,6 +24,7 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law, softmax_draws
 from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.validate import backward_pass, measure_first_step
+from tests.cached import cache
 from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict, sampling_sds
 
 GATE_BASE = {"vocab": 64, "d": 64, "n": 8}
@@ -70,11 +72,17 @@ GRAPHS = {"gate": (gated_mlp, GATE_BASE), "sink": (sink_attention, SINK_BASE),
           "plain": (functools.partial(sink_attention, sink=False), SINK_BASE)}
 
 
-@functools.cache
+@cache
+def _measurement_setup(name, optimizer):
+    build, base = GRAPHS[name]
+    graph = build()
+    return graph, base, derive_for(graph, optimizer, init_independent_of=("depth",))
+
+
+@cache
 def _measured(name, optimizer, batch, seq, count):
-    graph, base = GRAPHS[name]
-    derivation = derive_for(graph(), optimizer, init_independent_of=("depth",))
-    return tuple(measure_first_step(graph(), optimizer, base, {"width": 1.0}, batch=batch, seq=seq, seed=s,
+    graph, base, derivation = _measurement_setup(name, optimizer)
+    return tuple(measure_first_step(graph, optimizer, base, {"width": 1.0}, batch=batch, seq=seq, seed=s,
                                     derivation=derivation) for s in hashed_seeds(count, SEED_BLOCK))
 
 
@@ -108,40 +116,61 @@ def test_an_uncentred_feature_softmax_backward_fails_the_comparison(monkeypatch)
         _check("gate", SGD, 8, 4)
 
 
-def _correlated_logits(rng, samples, n, rms, rho):
-    a = rng.standard_normal((samples, n))
-    b = rho * a + math.sqrt(1 - rho * rho) * rng.standard_normal((samples, n))
+def _normal_components(rng, samples, n, chunk):
+    """Start one RNG cursor at each original full-sample component without storing its draws."""
+    streams = []
+    for _ in range(3):
+        streams.append(copy.deepcopy(rng))
+        for start in range(0, samples, chunk):
+            rng.standard_normal((min(chunk, samples - start), n))
+    return (*streams, rng)
+
+
+def _correlated_logits(streams, samples, n, rms, rho):
+    first, second = streams
+    a = first.standard_normal((samples, n))
+    b = rho * a + math.sqrt(1 - rho * rho) * second.standard_normal((samples, n))
     return torch.tensor(np.stack([a, b], axis=1) * rms)
+
+
+def _moment_sums(x):
+    return np.array([np.abs(x).sum(), (x ** 2).sum(), (x ** 4).sum(), (x[:, 0] * x[:, 1]).sum()])
 
 
 @pytest.mark.parametrize("n, rms, rho, rho_g", [(8, 1.0, 0.5, 0.3), (4, 2.0, 0.9, -0.4), (16, 0.5, 0.0, 0.6)])
 def test_the_feature_softmax_rule_has_the_executed_ops_moments(n, rms, rho, rho_g):
     """Two uses' logits correlated rho entry by entry, their weights' gradients rho_g, independent of the logits: the
-    rule's forward and backward statistics against `FeatureSoftmax.run` and its autograd (500k draws: each moment within
-    2%, the correlations within 0.01, several standard errors)."""
+    rule's statistics against `FeatureSoftmax.run` and its autograd, over 500k draws in chunks. The forward mean follows
+    from normalization, with other moments within 2% and correlations within 0.01 (several standard errors)."""
     g = Graph()
     over = g.dim("n")
     gate = g.feature_softmax(g.input("x", over, encoding=DENSE), over, "gate")
     op = gate.producer
     sc = StepContext(SimpleNamespace(size=lambda dim: n), batch=1, seq_len=2, tracked=frozenset())
-    rule = feature_softmax.FeatureSoftmax().first_step(op, [Stat(rms, rho)], None, sc)
+    primitive = feature_softmax.FeatureSoftmax()
+    rule = primitive.first_step(op, [Stat(rms, rho)], None, sc)
     back = rule.backward(Stat(1.0, rho_g))[0]
-    rng = np.random.default_rng(11)
-    x = _correlated_logits(rng, 500000, n, rms, rho).requires_grad_(True)
-    p = feature_softmax.FeatureSoftmax().run(op, [x], None, None)
-    upstream = _correlated_logits(rng, 500000, n, 1.0, rho_g)
-    p.backward(upstream)
-    dx, p = x.grad.numpy(), p.detach().numpy()
-    ms = (p ** 2).mean()
-    assert rule.abs_mean == pytest.approx(np.abs(p).mean(), rel=1e-9)
-    assert rule.kurt == pytest.approx((p ** 4).mean() / ms ** 2, rel=0.02)
-    assert rule.uses.within[0, 1] == pytest.approx((p[:, 0] * p[:, 1]).sum(-1).mean() / (p ** 2).sum(-1).mean(),
-                                                   abs=0.01)
-    dms = (dx ** 2).mean()
+    samples, chunk = 500_000, 10_000
+    streams = _normal_components(np.random.default_rng(11), samples, n, chunk)
+    p_sums, dx_sums = np.zeros(4), np.zeros(4)
+    for start in range(0, samples, chunk):
+        count = min(chunk, samples - start)
+        x = _correlated_logits(streams[:2], count, n, rms, rho).requires_grad_(True)
+        p = primitive.run(op, [x], None, None)
+        p.backward(_correlated_logits(streams[2:], count, n, 1.0, rho_g))
+        p_sums += _moment_sums(p.detach().numpy())
+        dx_sums += _moment_sums(x.grad.numpy())
+        del x, p
+    p_abs, ms, p_fourth, p_cross = p_sums / (2 * samples * n)
+    dx_abs, dms, dx_fourth, dx_cross = dx_sums / (2 * samples * n)
+    assert rule.abs_mean == pytest.approx(p_abs, rel=1e-9)
+    assert rule.kurt == pytest.approx(p_fourth / ms ** 2, rel=0.02)
     assert back.rms ** 2 == pytest.approx(dms, rel=0.02)
-    assert back.abs == pytest.approx(np.abs(dx).mean(), rel=0.02)
-    assert back.kurt == pytest.approx((dx ** 4).mean() / dms ** 2, rel=0.02)
-    assert back.uses.within[0, 1] == pytest.approx((dx[:, 0] * dx[:, 1]).mean() / dms, abs=0.01)
+    assert back.abs == pytest.approx(dx_abs, rel=0.02)
+    assert back.kurt == pytest.approx(dx_fourth / dms ** 2, rel=0.02)
+    # Each cross-moment averages one product per pair, while its denominator averages both squares.
+    assert rule.uses.within[0, 1] == pytest.approx(2 * p_cross / ms, abs=0.01)
+    assert back.uses.within[0, 1] == pytest.approx(2 * dx_cross / dms, abs=0.01)
 
 
 def test_a_grouped_feature_softmax_is_still_refused():
@@ -170,19 +199,19 @@ def test_the_attention_layers_open_sgd_gap_at_16_by_8_is_pinned(name):
     _check(name, SGD, 16, 8, 150, gaps=OPEN_LARGE_BATCH)
 
 
-@functools.cache
+@cache
 def _score_energy(sink, count=300):
     """The executed E Sum_k dS_tk^2 (per row) over E dP_tk^2 (per entry) at the attention layer (``sink``; else the
     plain-softmax control), 4 x 8 uses: (ratio of the means, its relative standard error)."""
-    graph = sink_attention(sink=sink)
-    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
+    graph, base, derivation = _measurement_setup("sink" if sink else "plain", ADAM)
     rows, entries = [], []
     for seed in hashed_seeds(count, SEED_BLOCK + 1):
-        _, _, _, rec, _ = backward_pass(graph, ADAM, SINK_BASE, {"width": 1.0}, batch=4, seq=8, seed=seed,
+        _, _, _, rec, _ = backward_pass(graph, ADAM, base, {"width": 1.0}, batch=4, seq=8, seed=seed,
                                          base_depth=None, data=None, derivation=derivation,
                                          init_independent_of=("depth",))
         rows.append(float((rec["scores"][0].grad ** 2).sum(2).mean()))
         entries.append(float((rec["probs"][0].grad ** 2).mean()))
+        del rec
     per_seed = np.array(rows) / np.array(entries)
     return float(np.mean(rows) / np.mean(entries)), float(per_seed.std() / math.sqrt(count) / per_seed.mean())
 

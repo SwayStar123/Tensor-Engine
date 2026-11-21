@@ -20,6 +20,7 @@ from tensor_engine import calculus
 from tensor_engine import Envelope, solve
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_V41
+from tensor_engine.param_geometry import is_vector
 from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.sde import TrainingScale, schedule
 from tensor_engine.torch_optim import EngineOptimizer
@@ -539,7 +540,7 @@ def test_adam_ema_correlation_closed_form():
     assert closed == pytest.approx(numeric, rel=1e-14)
 
 
-# Expected flags are (input matrix, hidden matrix, vector, zero-init head).
+# Expected flags in graph order (input matrix, hidden matrix, vector, zero-init head), or a geometry predicate.
 @pytest.mark.parametrize("opt, expected", [
     (calculus.ADAM, (True, True, True, True)),
     (calculus.SGD, (True, True, True, True)),
@@ -555,7 +556,7 @@ def test_adam_ema_correlation_closed_form():
     (NGPT, (False, False, True, True)),
     (SYNTHESIS, (False, False, True, True)),
     (MOONLIGHT, (True, False, True, True)),
-    (DEEPSEEK_V41, (False, False, True, False)),
+    (DEEPSEEK_V41, is_vector),
     (Sphere(ADAM), (False, False, True, True)),
     (Sphere(SGD), (False, False, True, True)),
     (Sphere(calculus.LION, per="row"), (False, False, True, True)),
@@ -582,8 +583,9 @@ def test_plain_step_matches_each_optimizer_geometry(opt, expected):
     g.loss(g.linear(h, g.dim("out"), "head", zero_init=True))
     d, rules = _rules(opt, g)
     assert not calculus.Manifold.holds(d.params["head"].param)
-    for name, plain in zip(("input", "hidden", "bias", "head"), expected):
+    for i, (name, p) in enumerate(g.params.items()):
         r = d.params[name]
+        plain = expected(p, r.geometry) if callable(expected) else expected[i]
         assert rules[name].plain_step is plain, name
         transform = opt.transform_for(r.param, r.geometry)
         assert (opt.manifold_for(r.param, r.geometry) is None

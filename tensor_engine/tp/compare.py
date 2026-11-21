@@ -25,7 +25,7 @@ from fractions import Fraction
 import numpy
 
 from ..assumptions import EXACT_CANCELLATION, NORM_EPS_DOMINANCE, Structure
-from ..calculus import RANK_ONE_GRADIENT, counted_rank
+from ..calculus import counted_rank
 from ..copies import deviation_dependencies, flows, stream_updates
 from ..errors import LimitRefusal
 from ..exponents import mono_max
@@ -245,7 +245,7 @@ def rank_regime_mismatches(derivation, ratios: dict | None = None) -> dict[str, 
             continue
         grows = scalar_exp(counted_rank(caps.get(name), r.geometry.read_fan_in, r.geometry.fan_out), ratios)
         if grows != 0:
-            out[name] = f"counted rank r^{grows}, the limit's R <= t B P ({RANK_ONE_GRADIENT.name})"
+            out[name] = f"counted rank r^{grows}; the limit's fixed batch keeps R <= t B P"
     return out
 
 

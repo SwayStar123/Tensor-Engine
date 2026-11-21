@@ -33,6 +33,8 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
+
+import numpy as np
 from dataclasses import dataclass
 
 from .assumptions import ATTAINED_STEP_MAGNITUDE, NOMINAL_SHAPE_RMS, Stated, Structure
@@ -41,7 +43,7 @@ from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_D
                        _checked_rank, _entails_attainment, _inner, _linear_map, _rank_cap, read_rank, scaled_l2)
 from .claims import BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN, BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .errors import DerivationError, FirstStepRefused, LimitRefusal
-from .exponents import ONE, Mono, is_mono, mono_max, mono_min
+from .exponents import ONE, Mono, mono_max, mono_min
 from .grades import Expression, Formed, Norm
 from .working_precision import working_dtype
 
@@ -337,6 +339,12 @@ class Balanced(Transform):
     def name(self):
         return "balanced"
 
+    @property
+    def row_blocks(self):
+        if self.side == "in":
+            return RowBlocks.THRESHOLD if self.tau else RowBlocks.EQUAL
+        return None
+
     @classmethod
     def variants(cls):
         return (cls(),)
@@ -357,7 +365,9 @@ class Balanced(Transform):
     @property
     def assumes(self):
         if self._sign_outer_product:
-            return (DENSE_RANK_ONE_FACTOR,)
+            return (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR)
+        if _rank_cap(self.rank) == ONE:
+            return (RANK_ONE_GRADIENT, BALANCED_FLAT_SPECTRUM)
         return (FULL_RANK_GRADIENT, BALANCED_FLAT_SPECTRUM) if self.rank == "full" else (BALANCED_FLAT_SPECTRUM,)
 
     @property
@@ -471,7 +481,7 @@ class SignOrthogonal(Orthogonal):
 
     def __post_init__(self):
         super().__post_init__()
-        if is_mono(self.rank) and self.rank != ONE:
+        if self.rank not in ("one", "full", "auto"):
             raise ValueError(f"SignOrthogonal rank {self.rank}: Sign(M) keeps no rank cap; use 'one', 'full' or "
                              "'auto'")
 
@@ -498,13 +508,11 @@ class SignOrthogonal(Orthogonal):
         return dataclasses.replace(self, rank="one" if self._one_term(geometry) else "full")
 
     def _one_term(self, geometry) -> bool:
-        """Whether M is one exact term: the reading's at the base, without momentum."""
-        reading = read_rank(geometry, self)
-        return reading.rank == "one" and reading.base == 1 and self.momentum == 0
+        return read_rank(geometry, self).rank == "one"
 
     def lag_response(self, t, uses):
-        """None: Sign(M) mixes the lags' directions (it has no per-lag response)."""
-        return None
+        """One term without momentum: lag 0 alone (no lift); else None (Sign(M) mixes the lags' directions)."""
+        return np.eye(1, t)[0] if self.momentum == 0 and uses == 1 else None
 
     def lifted_by(self, geometry):
         """Itself where it resolves to rank one (`_one_term`); None where it resolves to "full", which rests on no

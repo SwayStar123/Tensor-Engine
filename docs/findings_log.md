@@ -31,6 +31,109 @@ on the init blocks only. Lean (`hdepth_of_flow`) now proves this given the init 
 E(1 + K)^12 = O(1); that moment bound at Gaussian init is open. HS1 (a Malliavin bound uniform in depth) is false for
 ReLU at every width: ReLU gates make the trained hidden change jump in an init entry (P137 §2, checked at n = 8).
 The Skorokhod / Theorem D route is closed for ReLU.
+## 2026-11-19 — V4.1's own step on mHC's projection is UnitRMS, which declares no row-block share
+
+With #340, V4.1's preset steps `hc.fn` by RMS-matched Muon (`UnitRMS` over `Orthogonal`), not Balanced, so #334's
+Balanced reading (read slice zeroed by tau) no longer applies to V4.1's own optimizer. `Wrapper` does not forward its
+inner's `row_blocks`, so the projection keeps the "declares no share (`RowBlocks`)" refusal (`test_mhc_depth`
+`MHC_ROW_STEPS`). A positive scalar multiple of Muon's step keeps its slice ratios, so forwarding the share for
+`scalar_multiple` wrappers would derive it in Muon's band (todo).
+
+## 2026-11-19 — P60b and P60c certify product scales by shape or within a query budget, which realistic runs exceed
+
+P60b, P60c (refereed: `results/pro_answers/verify/p60b.md`, `p60c.md`; on paper) for a Gaussian source W0, checked per
+use by `backward_scale`:
+- **Tall, any training:** ‖W0ᵀg‖² stays within [(1 − √ρ)², (1 + √ρ)²] of its CLT size for every g. Only the whole
+  vector's scale: a slice, mask or coordinate stays stated (`product scale coefficient`). Wide forward scale from shape
+  is not used: it under-states at dependent wide uses.
+- **Query budget:** read only through causal products, Q = uses per step × (T + 1) fixed along every scaling axis
+  (duration or batch moving T refuses) and d* ≥ 4Q − 2: within the sharp band of P60c.
+- **Past it, ρ ≥ 1, refuted in general** (constructed losses); natural training stayed in [0.58, 3.6] (B = 128,
+  T = 2000, Q ≈ 2.6e5 ≫ d), so stated as "query budget exceeded" at realistic scale.
+- The old "SGD lifts it to 1 + ρ(1 + η)²t" was the trained matrix's drift; the init product stays 1 + ρ. Removed.
+
+## 2026-11-19 — Sinkhorn's backward is two-sided off the gauge; its defects cross over per mode; row-coupled slice shares are derived
+
+From gpt-6.2-astra and -sol (independent, in agreement, unformalised); each point checked on the executed ops:
+- **Sinkhorn (gaps 7, 8).** At eps = 0, J^T M = S ⊙ M on the S-weighted gauge complement at every K; gauge parts pass
+  only through the sums' defects, eps (σ_l² + eps)^(K−1) per nonconstant balanced mode (`tests/test_streammix.py`). The
+  defect is Θ(eps) for a fixed draw only once eps ≪ σ_l², a crossover the logits' law sets: mHC's init sits in the
+  eps^K branch, below fp64. Reading it as 0 would claim that branch's exponent, false past the crossover, so the
+  mixing-only gradients stay upper bounds (`Assumptions.sinkhorn_defect_decay` declares a regime).
+- **Row-coupled steps (gap 9).** Fixed-K Newton-Schulz moves a slice a power below the largest by its gradient ratio
+  (two-sided, any rank) once its singular values leave the band (~1.4e-3 of the largest's), at its own rule before.
+  Muon is read in its declared regime: polar, the rule under `ROW_BLOCK_SATURATION`; linear, the ratio. Through
+  `validate` along depth 2–16, width growing, mHC's read slice sits at the rule and rejects the ratio end. Balanced
+  zeroes rows below τ × the mean row RMS: a slice a power below takes no step in the limit, and at mHC's α = 0.01 it
+  already leaves the rule in that range. The exact polar factor's SVD cutoff drops weak rows: bracketed.
+- **Gate init (gap 10).** The engine's α init is Θ(1) along width and depth; whether that is the maximal stable init is
+  not verified, and 0.01 is a base constant. The uniform-init-mixing premise is dropped (no rule reads it); fixed-mixing
+  assumes the gate's correlation with earlier writes away at any gate scale.
+
+## 2026-11-19 — Top-k swaps at init: beta = 1 uniformly in N and k for Gaussian scores
+
+For i.i.d. Gaussian scores and a step independent of them with RMS r, E(entrants) / k ~ min(1, (N - k) / k,
+(r / sigma) phi(tau_q) / q), q = k / N, with absolute constants (upper by counting cutoff crossings along a Gaussian
+rotation, lower by disjoint boundary pairs and uniform spacings): beta = 1 up to sqrt(log(N / k)); near-full selection
+(N - k fixed) adds (N - k) / k, so the rule over-reads there. A score-dependent step bounded in sup norm by r keeps the
+linear upper side; under an RMS budget alone the worst case is a^(2/3), a = N phi(tau_q) sqrt(N) r / sigma (beta = 2/3).
+After training nothing structural certifies a modulus (p22 Counterexample A, p25 Counterexample 11). gpt-6.2-astra,
+unformalised; Lean target: `gaussian_expected_entrantFraction` on `Ops.routeSel` (two-sided, c = Phi-bar(2^-1/2)/204800),
+via planar Gaussian rotation, the Beta(k, N - k) cutoff law and disjoint-pair reversals.
+
+## 2026-11-19 — A polar router step concentrates on its selected rows: the unsplit-router refusal was a missing (N/k)^1/2
+
+Selected RMS is at most sqrt(N / k) times the all-row RMS, with equality iff the change vanishes off the selection
+(`SELECTED_RMS`); the flat gain is an all-row energy identity. For G = sum_p delta_p x_p^T (k-sparse delta_p, Gaussian
+x_p) two independent derivations (gpt-6.2-sol, -astra; unformalised) give the coherent coefficient exactly,
+c s = eta E||G||_* / (P k s) > 0, of order u D / sqrt(m), m = P k / N, with no floor at m = 1, and the selected mean
+square ~ eta^2 (min(N, D) / N)(1 + D / m): the bound is attained at init iff P <~ min(N, D) (Monte Carlo 0.93-0.98),
+below it otherwise; under `rank = "full"` alone the exponent is undetermined (it needs P k / N against D). At fixed k
+with 16 positions and 32 seeds, Muon's router-only routed slope was -0.065 +- 0.02 against the selected-row reading 0
+(the all-row reading 0.5 lower); with only a projection upstream of the frozen router trained, routed and score slopes
+were +0.030 (band 0.063) and +0.007 for Muon, +0.038 and +0.007 for Adam, against 0. Open: the router logits' delta row
+now carries the selected reading while validation measures all entries; the grown backward keeps the spread reading.
+
+## 2026-11-19 — A fixed rank above one is flat, not rank one
+
+`read_rank` read every fixed r as "one" (`ALIGNED`), so Muon over 16 fixed positions escaped the unsplit-router
+refusal. A rank-R polar step has R unit singular values (RMS sqrt(R / (m n))): flat, not a multiple of G. "One" now
+needs one term per step that no momentum lag lifts; else a fixed r reads `ExactRank(ONE)`, same exponents. Executed
+(`EngineOptimizer`, widths 32-512): 16 position terms give 16 singular values in the Newton-Schulz band.
+
+## 2026-11-19 — DeepSeek-V4.1's own optimizer by structure: head-wise queries, Muon on every non-table matrix
+
+`geometry.DEEPSEEK_V41` assigned by fan growth, so every fixed-fan matrix (the one K = V head, `wkv_c`, the indexer,
+the mHC projections) took the Sinkhorn-balanced update the paper reserves for tables and the head (§4), and wq_b was
+orthogonalised whole although the paper splits Query and Key by head. Now: AdamW on vectors, Balanced on id-read
+tables and class readouts (`ParamGeometry.lookup_side` / `class_readout_side`), RMS-matched Muon on every other matrix;
+the replica's `headwise_muon` writes the queries (the indexer's too: the paper's "Query" read literally) as per-head
+stacks; every key here has one head. Executed: each member's shipped step is gamma sqrt(max(rows, cols)) NS(M_h).
+On the default replica the refusals are unchanged (router rows, hc.fn's row-coupled step); the head-wise replica's
+full derivation does not finish (todo).
+
+## 2026-11-19 — Top-k attention's selected-set boundary and auxiliary loss
+
+The zero-valued sink defines every row. The flip is bounded by the post-step value diameter. With fixed top-k and
+attended counts, the held change gives the upper exponent when it reaches the value scale. For dependent selectors,
+the diameter's scale relies on stated exchangeability and RMS premises. Attainment requires noncancellation.
+The auxiliary cross-entropy unit seed requires a fixed, nondegenerate visible count under its stated target law.
+
+## 2026-11-19 — Pool's shared input at random logits
+
+With normalized input Gram C and softmax Jacobian P, the logit-map energy factor is the row-summed ratio of
+E tr(PCPC) at conditional logits to E tr(P²) at i.i.d. logits at the rounded score RMS. The law requires fresh Gaussian
+maps of one dense Gaussian chain and equal-variance independent cotangents, independent of the forward draw. It uses
+20,000 fixed-seed draws per layout with a 3% relative SE limit. A uniform block gives a + r b. Output moments and the
+other gradients keep the independent reading.
+
+## 2026-11-19 — Attention's realised query Gram
+
+For Gaussian key and value maps of one Gaussian chain with normalized position Gram R, Isserlis gives E tr(J_t R J_u R) =
+(a + b) tr(J_t J_u) + b tr(J_t) tr(J_u) for fixed Jacobians and an independent cotangent. Here
+a = E[(tr Sigma)^2] / (E tr Sigma)^2 and b = E[tr(Sigma^2)] / (E tr Sigma)^2. The uniform query rule
+requires zero between-sequence cotangent covariance and gives same-row factor a + b m. At random scores the query
+rule drops the frozen-weight relative contribution (a - 1) + c b with row-dependent c >= 0.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

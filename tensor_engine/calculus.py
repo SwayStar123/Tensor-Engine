@@ -322,6 +322,9 @@ class RowBlocks(Choice):
     POOLED = "pooled"       # each entry over a statistic of its column pooled over every row: derived
     # Q_i = G_i f(G^T G), f set by the heaviest blocks D: block i between g_i / g_D and its own step (bracketed)
     SPANNED = "spanned"
+    SPANNED_BAND = "spanned_band"   # own step with unit rows in the declared band, otherwise bracketed
+    RATIO = "ratio"                 # each slice moves by its gradient ratio to the largest slice
+    THRESHOLD = "threshold"         # rows a power below the mean row RMS take no step in the limit
     EQUAL = "equal"         # the step's input has unit entries whatever the gradient (Sign): the fused step's own scale
 
 
@@ -1578,8 +1581,8 @@ CAPPED_RANK_GRADIENT = Stated(
     gradient_rank=True, counted_rank=True)
 RANK_ONE_GRADIENT = Stated(
     "rank_one_gradient",
-    "Each step's gradient has rank Θ(1): a fixed number of examples and positions per step as the fans grow (Qiu et "
-    "al.'s model; the Tensor Programs limit's fixed batch).", gradient_rank=True, counted_rank=True)
+    "Each step's gradient has rank one, as for a single outer-product term or terms sharing a one-dimensional span.",
+    gradient_rank=True, counted_rank=True)
 
 
 def flat_rank_premise(cap) -> Stated | None:
@@ -1591,9 +1594,8 @@ def flat_rank_premise(cap) -> Stated | None:
 
 
 def _checked_rank(owner: str, rank, block=None):
-    """``rank`` with a Mono or `ExactRank` equal to ONE read as "one"; rejects other than "full", "one", "auto", a Mono
-    or `ExactRank` no axis shrinks unless read (`ExactRank.read`), and "auto" or an `ExactRank` with a ``block`` (its
-    fans have no base size to read the rank at)."""
+    """A bare Mono ONE means "one"; an `ExactRank` gives the rank's exponent. Only read ranks may shrink, and blocks
+    have no base fan sizes for "auto" or `ExactRank`."""
     if (rank == "auto" or isinstance(rank, ExactRank)) and block is not None:
         raise ValueError(f"{owner} rank {rank!r} with block {block}: a block's rank is min(R, b_in, b_out) over the "
                          "block's fans, which have no base size to read it at; give the rank")
@@ -1601,7 +1603,7 @@ def _checked_rank(owner: str, rank, block=None):
     if is_mono(value):
         if not ONE.le(value) and not (isinstance(rank, ExactRank) and rank.read):
             raise ValueError(f"{owner} rank {rank}: a rank cannot shrink along an axis (exponents >= 0)")
-        return "one" if value == ONE else rank
+        return "one" if rank == ONE else rank
     if rank not in ("full", "one", "auto"):
         raise ValueError(f"{owner} rank {rank!r}: 'full', 'one', 'auto', a Mono or an ExactRank")
     return rank
@@ -1812,13 +1814,13 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
     return tuple(out)
 
 
-def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
+def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReading:
     """The gradient's rank r = min(R, b_in, b_out) read at the base build (`RANK_READING`): R the use count and the
     distinct-input cap, b_in / b_out the read fans; ``lifted_by``: the transform whose `lag_response` lifts R past
     step one (`LAG_LIFT`). r is the term smallest at the base (tied: the one smallest along every axis, R first;
-    refused where none is), with its exponents: "one" if it is fixed, "full" if it is a fan equal to the fans'
-    exponent-wise min, else an `ExactRank` of its size. Along each axis it holds until a term of smaller exponent meets
-    it (`_crossings`)."""
+    refused where none is), with its exponents: "full" if it is a fan equal to the fans' exponent-wise min, "one" if
+    it is fixed at one and the lag lift cannot raise it, else an `ExactRank` of its size. Along each axis it holds
+    until a term of smaller exponent meets it (`_crossings`)."""
     uses, premises = _outer_products(geometry)
     terms = [uses, BaseCount("fan_in", "read fan-in", geometry.read_fan_in, geometry.base_read_fan_in),
              BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out)]
@@ -1839,7 +1841,10 @@ def read_rank(geometry: ParamGeometry, lifted_by: Transform) -> RankReading:
                               "onto a scaling ray with Graph.along")
     chosen = next((count for count in smallest if count.input in ("uses", "input_set")), smallest[0])
     fan = chosen.input in ("fan_in", "fan_out") and chosen.size == geometry.read_fan_in.min(geometry.fan_out)
-    rank = "full" if fan else "one" if chosen.size == ONE else ExactRank.reading(chosen.size)
+    rank: str | ExactRank = "full" if fan else ExactRank.reading(chosen.size)
+    if not fan and base == 1 and chosen.size == ONE:
+        if lifted_by is None or ((bounds := lag_bounds(lifted_by, 1)) is not None and math.isclose(bounds[1], 1)):
+            rank = "one"
     derived = tuple((axis, chosen.size.get(axis)) for axis in axes)
     crossings = tuple(c for axis in axes for c in _crossings(axis, chosen, terms))
     return RankReading(rank, base, chosen, crossings, (*premises, LAG_LIFT), lifted_by, tuple(terms), derived,
@@ -2023,10 +2028,9 @@ POST_FILTER_NORMALISATION_MEMORY = Stated(
 
 DAMPING_ABOVE_ROUNDOFF = Stated(
     "damping_above_roundoff",
-    "A two-sided rotated step (SOAP) on a rank-one gradient is rank one only if its damping eps / ||G||_F sits well "
-    "above the arithmetic's unit roundoff: the rotated gradient's other coordinates are numerically zero, and Adam "
-    "in the rotated basis turns any roundoff above eps into O(1) entries (findings 2026-10-02: float32 needs "
-    "eps / ||G||_F >~ 1e-5).")
+    "Two-sided SOAP on a rank-deficient gradient needs eps / ||G||_F well above unit roundoff: Adam in the rotated "
+    "basis turns roundoff in the null coordinates into O(1) entries (float32: eps / ||G||_F >~ 1e-5, findings "
+    "2026-10-02).")
 
 class Momentum(Choice):
     """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
@@ -2079,9 +2083,8 @@ class Orthogonal(Transform):
     """Muon: ``form`` momentum (`Momentum`, Nesterov by default), then fixed-K Newton-Schulz (`newton_schulz.py`) over r = min(R, fan_in, fan_out)
     directions, R the gradient's rank per step (at most its hard outer-product terms). Damping normalises G by
     ||G||_F + eps; vectors run Adam.
-    ``rank``: R. "full" (default): R >= every fan; "one": R = 1 (O(1) examples a step; the Tensor Programs limit); a
-    Mono: R grows like it; "auto": read off the graph (`read_rank`: "full", "one" or r itself, an `ExactRank`). Its
-    momentum history lifts R by the lag count (`LAG_LIFT`: the lags its orthogonaliser's singular-value map lifts).
+    ``rank``: "full" (default) has R >= every fan; "one" has r = 1; a Mono sets R's exponent; an `ExactRank` sets
+    r's exponent; "auto" reads the graph (`read_rank`). Momentum lifts R by the lag count (`LAG_LIFT`).
     ``branch``: "polar" (default, `newton_schulz.orthogonal_saturated_branch`): unit singular values, entries
     sqrt(r / (fan_in fan_out)); "linear" (`newton_schulz.ORTHOGONAL_LINEAR_BRANCH`): a^K G / ||G||_F, entries
     1/sqrt(fan_in fan_out), on a diffuse input law only. A fixed counted rank is polar (a given fixed R refuses
@@ -2100,7 +2103,6 @@ class Orthogonal(Transform):
     normalises_after_filter = True
     keeps_row_space = True      # U V^T: the polar factor of M has M's row space (the damping only scales M)
     one_use_direction = OneUseDirection.GRADIENT      # M_1 a positive multiple of G: p(s) u v^T
-    row_blocks = RowBlocks.SPANNED      # p(M M^T) M = M p(M^T M); ||M||_F + eps is D's
     covariant = True            # the exact polar's rank cut is relative to the top singular value
 
     def __post_init__(self):
@@ -2126,11 +2128,17 @@ class Orthogonal(Transform):
             raise ValueError(f"Orthogonal branch {self.branch!r}: 'polar' or 'linear'")
         if self.branch == "linear" and not self.orthogonaliser.rules.linear_branch:
             raise ValueError(f"Orthogonal: the {self.orthogonaliser} orthogonaliser has no linear branch")
-        if self.rank == "one" and self.branch == "linear":
+        if self.branch == "linear" and self.rank in ("one", ExactRank(ONE)):
             raise ValueError("Orthogonal: a fixed rank keeps its normalised singular values Theta(1), so only the "
                              "polar branch applies")
 
     spectral = True
+
+    @property
+    def row_blocks(self):
+        if not self.orthogonaliser.rules.linear_branch:
+            return RowBlocks.SPANNED
+        return RowBlocks.RATIO if self.branch == "linear" else RowBlocks.SPANNED_BAND
 
     @property
     def orthogonalised(self) -> Expression:
@@ -2198,7 +2206,7 @@ class Orthogonal(Transform):
         return dataclasses.replace(self, rank=rank, branch="polar" if fixed else self.branch)
 
     def at_rank(self, rank) -> Transform:
-        return self._at(rank, _checked_rank("Orthogonal", rank) == "one")
+        return self._at(rank, _checked_rank("Orthogonal", rank) in ("one", ExactRank(ONE)))
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
         rank = self._read_rank(geometry)
@@ -2563,8 +2571,8 @@ class Rotated(Transform):
     ``spread`` is the exponent over scaling axes (asymptotic); a participation ratio measured over a narrow range of
     widths is a local slope, which for decays a >~ 0.7 is well above it (a = 1: ~0.33 over 128-512, asymptote 0;
     `gradient_spectrum.participation` gives the finite-width value).
-    ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided "one" only (given, or read by
-    "auto": another reading is refused).
+    ``rank``: two-sided as `Kronecker`'s (spread / decay only at "one"); one-sided needs a declared rank one to
+    collect the rotated side into one coordinate.
     Vectors run Adam. Executed two-sided and unblocked. No `lag_response`: its second moment stays in the coordinates
     it was accumulated in, which a basis refresh reorders, so past step one an older lag is divided by ~eps."""
     left: bool = True
@@ -2634,9 +2642,11 @@ class Rotated(Transform):
             regime = (FULL_RANK_GRADIENT, *flat) if self.cap is None else flat
         else:
             derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
-            own = (DAMPING_ABOVE_ROUNDOFF,) if self._own_eigenbases else ()   # one nonzero rotated coordinate
-            regime = (RANK_ONE_GRADIENT, *derived, *own)
-        return (*regime, DEGENERATE_EIGENBASIS)
+            regime = (RANK_ONE_GRADIENT, *derived)
+        # zero rotated coordinates: a rank-one gradient in its own eigenbases, or a capped flat one
+        null = self._own_eigenbases if not self._flat else self.cap is not None
+        damping = (DAMPING_ABOVE_ROUNDOFF,) if self.left and self.right and null else ()
+        return (*regime, *damping, DEGENERATE_EIGENBASIS)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
         rank = self._read_rank(geometry)
@@ -3349,9 +3359,8 @@ class Manifold(Constraint):
     def stated_for(self, structure, cap):
         """A normalised step's lr is its update's entry scale, so a flat update's operator carries its actual rank:
         its counted rank is a premise (`flat_rank_premise`) unless it is one or read off the graph."""
-        read = cap == ONE or (isinstance(cap, ExactRank) and cap.read)
-        pinned = self.step == "normalized" and structure == Structure.FLAT and not read
-        return self.assumes + ((flat_rank_premise(cap),) if pinned else ())
+        premise = flat_rank_premise(cap) if self.step == "normalized" and structure == Structure.FLAT else None
+        return self.assumes + ((premise,) if premise is not None else ())
 
     def eps(self, inner):
         return None if self.undamped else inner()

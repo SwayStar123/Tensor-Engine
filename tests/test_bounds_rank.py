@@ -150,18 +150,25 @@ def test_polar_entry_scale_cancels_the_rank_action_gain(optimizer):
     assert rank_one_lifts(resolved, "width", optimizer) == {}
 
 
-@pytest.mark.parametrize("path", ["measure", "conformance"])
-def test_full_rank_post_moment_needs_no_rank_one_control(path):
-    from tensor_engine.validate import conformance, expected_quantities, measure, measured
-
+@pytest.fixture(scope="module")
+def full_rank_post_moment():
     optimizer = Chain(PostSecondMoment(Orthogonal(), block="entry"))
     graph = dense_tanh_mlp()
     base = {"in": 64, "hidden": 64, "out": 64}
-    d = derive_for(at_measurement(graph, base, {}, batch=1024, seq=1), optimizer)
-    assert all(r.geometry.base_uses == 1024 for r in d.params.values())
+    batch = 512
+    d = derive_for(at_measurement(graph, base, {}, batch=batch, seq=1), optimizer, init_independent_of=("depth",))
+    return graph, optimizer, base, batch, d
+
+
+@pytest.mark.parametrize("path", ["measure", "conformance"])
+def test_full_rank_post_moment_needs_no_rank_one_control(path, full_rank_post_moment):
+    from tensor_engine.validate import conformance, expected_quantities, measure, measured
+
+    graph, optimizer, base, batch, d = full_rank_post_moment
+    assert all(r.geometry.base_uses == batch for r in d.params.values())
     assert rank_one_lifts(d, "width", optimizer) == {}
     assert bounds(d, d, "width", optimizer) == bounds(d, d, "width", None)
-    options = dict(batch=1024, seq=1, seeds=2)
+    options = dict(batch=batch, seq=1, seeds=2, derivation=d)
     if path == "measure":
         _, _, data, executed = measure(graph, optimizer, "width", (1, 2, 4), base, {}, **options)
         assert executed.first_step is optimizer

@@ -1123,17 +1123,17 @@ class UpdateStructure:
     derived: str             # structure in the TP limit (fixed batch x positions)
     configured: str          # optimizer.structure_for(param, geometry)
     uses: list[str]          # its uses (output tensors) and how each is coherent
+    rank: Mono | None        # counted rank exponent of a flat update
     note: str = ""
 
     @property
     def agrees(self) -> bool:
-        """Same structure, or one with the same gains: sign = aligned at fixed P_eff; flat = aligned when a
-        side is fixed (the rank is capped by it)."""
+        """Whether the structures give the same gain exponent in the fixed-batch limit."""
         if self.configured == self.derived:
             return True
         if self.configured == Structure.SIGN and self.derived == Structure.ALIGNED:
             return True
-        return self.configured == Structure.FLAT and self.derived == Structure.ALIGNED and self.kind != "nn"
+        return self.configured == Structure.FLAT and self.derived == Structure.ALIGNED and self.rank == ONE
 
     def __str__(self) -> str:
         mark = "" if self.agrees else "   <-- differs"
@@ -1148,6 +1148,7 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
     coherently on it from the first step at which that use's gradient is nonzero, whatever the
     optimizer's entrywise or orthogonalising map: aligned. Uses whose inputs are independent of each
     other (odd product at init) only get coherence from their own factors."""
+    from .calculus import counted_rank
     from .param_geometry import param_geometry
     from .primitives import of
     prov = init_provenance(graph)
@@ -1169,10 +1170,14 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
                 note += f"; independent of {', '.join(cross)}'s inputs"
             notes.append(note)
         configured = optimizer.structure_for(p, geometry[name])
+        cap = optimizer.rank_for(p, geometry[name])
+        g = geometry[name]
+        rank = counted_rank(cap, g.read_fan_in, g.fan_out) if configured == Structure.FLAT else None
         msg = "; ".join(notes)
-        if configured == Structure.FLAT and optimizer.rank_for(p, geometry[name]) is None and kind_of(p) == "nn":
+        if rank is not None and rank != ONE and cap is None:
             msg = "rank B*P, not min(n_in, n_out); " + msg
-        out.append(UpdateStructure(name, kind_of(p), Structure.ALIGNED, configured, [o.output.name for o in uses], msg))
+        out.append(UpdateStructure(name, kind_of(p), Structure.ALIGNED, configured, [o.output.name for o in uses],
+                                   rank, msg))
     return out
 
 
@@ -1208,7 +1213,7 @@ class ChangeCoherence:
         return f"{self.op:14s} {self.assumption:22s} TP: {self.derived:11s} configured: {self.configured:11s}{mark}  {self.reason}"
 
 
-def _trainable_upstream(graph: Graph) -> dict[str, bool]:
+def trainable_upstream(graph: Graph) -> dict[str, bool]:
     """Whether each tensor depends on a trained parameter (so its change carries backpropagated signals)."""
     dep = {t.name: False for t in graph.tensors.values() if t.producer is None}
     for op in graph.ops:
@@ -1227,7 +1232,7 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
     from .primitives import of
     from .rules import Assumptions
     a = assumptions or Assumptions()
-    trained = _trainable_upstream(graph)
+    trained = trainable_upstream(graph)
     zero = zero_params(graph, {})
     out = []
     for op in graph.ops:
@@ -1246,17 +1251,21 @@ _PROBE = Mono.of(width=1)
 def _gradient_flow(graph: Graph, assumptions, scales: dict):
     """The loss gradient's flow: (per op, (input, the backward regimes its gradient rests on, at training gradient
     scale their trained readings, `Stated.trained`, each with its `Stated.summed`: the gradients upstream sum its
-    vectors) for each input the gradient reaches; per trained parameter op, the regimes its own gradient reading
-    (`rules.param_activation`) rests on; per op, the inputs whose forward scale its backward and its own gradient
-    reading read; the tensors the loss's gradient reaches; per tensor, the trained parameters upstream of it along the
-    flow). stop_gradient and frozen parameters cut it; a repeated block is upstream of its own stream."""
-    from . import rules
+    vectors; at a use `backward_scale` certifies, its coefficient alone) for each input the gradient reaches; per
+    trained parameter op, the regimes its own gradient reading (`rules.param_activation`) rests on; per op, the inputs
+    whose forward scale its backward and its own gradient reading read; the tensors the loss's gradient reaches; per
+    tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen parameters cut it; a
+    repeated block is upstream of its own stream."""
+    from . import backward_scale, rules
     from .claims.core import claims_used, regimes_read
+    from .primitives import of
     from .roles import blocks
     training = assumptions.gradient_scale == GradientScale.TRAINING
+    certified = backward_scale.budgets(graph, assumptions)
 
-    def readings(regimes):
-        read = [(r.trained or r) if training else r for r in regimes]
+    def readings(regimes, use=None):
+        """At training gradient scale their trained readings; a certified ``use``'s backward its coefficient alone."""
+        read = [backward_scale.reading((r.trained or r) if training else r, use, certified) for r in regimes]
         return tuple(dict.fromkeys(read + [r.summed for r in read if r.summed is not None]))
 
     flows, own, reads = {}, {}, {}      # flows: op -> (input, the regimes its gradient rests on) per input reached
@@ -1266,7 +1275,8 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
         unit = [ONE] * len(op.inputs)
         with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, unit, ONE, p, factor, assumptions)
-        flows[op] = [(t.name, readings(r for index, r in regimes if index == i))
+        use = op.output.name if op.param is not None and of(op).applies_matrix else None     # W0^T g reaches input 0
+        flows[op] = [(t.name, readings((r for index, r in regimes if index == i), use if i == 0 else None))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         trained = op.param is not None and op.param.trainable
         if trained:
@@ -1922,7 +1932,6 @@ def copy_sums(graph: Graph) -> list[CopySum]:
     builds a common part (`_trained_after`, `solve._copy_stated`)."""
     from .onset import gradient_tracked
     from .primitives import of
-    from .primitives.base import linked_slots
 
     def compute() -> list[CopySum]:
         tracked, out = gradient_tracked(graph), []
@@ -1935,9 +1944,7 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             else:
                 if op.param is None or not op.param.trainable or not op.has_copies:
                     continue
-                linked = linked_slots(op, of(op).axis_links(op))
-                axes = tuple(k for k in range(len(op.output.dims))
-                             if not any(s[0] == "param" for s in linked.get(("out", k), ())))
+                axes = broadcast_axes(op)
                 count = total_size(tuple(op.output.dims[k] for k in axes))
                 if not axes or count != _summed_count(op):
                     continue            # its gradient sums over a count no output axis carries (keys, sources)
@@ -1968,6 +1975,14 @@ def copy_sums(graph: Graph) -> list[CopySum]:
             out.append(CopySum(op.output.name, count, over, False, common, bound=bound))
         return out
     return cached(("copy sums",), graph, compute)      # its verdicts read the zero set (`init_provenance`)
+
+
+def broadcast_axes(op) -> tuple[int, ...]:
+    """The output axes of a parameter use that no parameter axis indexes (`Primitive.axis_links`): its copies."""
+    from .primitives import of
+    from .primitives.base import linked_slots
+    linked = linked_slots(op, of(op).axis_links(op))
+    return tuple(k for k in range(len(op.output.dims)) if not any(s[0] == "param" for s in linked.get(("out", k), ())))
 
 
 def copy_common(graph: Graph) -> list[str]:
@@ -2055,6 +2070,26 @@ def _reach(graph: Graph, t: Tensor) -> set[str]:
                   if any(x.name in reach and not cut[op][i] for i, x in enumerate(op.inputs))}
         if len(reach) == before:
             return reach
+
+
+def upstream_sources(graph: Graph, t: Tensor) -> set[Tensor | str]:
+    """The input sources, producer outputs and parameter names upstream of a tensor, across gradient cuts."""
+    from .roles import blocks
+
+    writes = cached(("stream writes",), graph, lambda: {b.stream: b.output for b in blocks(graph).values()})
+    pending, sources = [t], set()
+    while pending:
+        x = pending.pop()
+        if x in sources:
+            continue
+        sources.add(x)
+        if x in writes:
+            pending.append(writes[x])
+        if (op := x.producer) is not None:
+            pending.extend(op.inputs)
+            if op.param is not None:
+                sources.add(op.param.name)
+    return sources
 
 
 def _ancestors(graph: Graph, names) -> set[str]:

@@ -196,13 +196,84 @@ theorem propagationGainPart_split {fi fo : Exp} {share : Option Exp} {pg : Exp}
     · simp [propagationGain, hE, maxOf, Exp.maxList, need] at h
       exact (Prod.mk.inj (Except.ok.inj (congrFun h {}))).1.symm
 
+/-- A flat gain on a routed output is read on the selected rows, with total and active sizes from the op. -/
+def selectedLinearGains (op : OpInfo) (how : String) (gains : RuleM (List Exp)) : RuleM (List Exp) :=
+  if how = "flat" then
+    match op.routedOutput with
+    | some total => do
+      let gs ← gains
+      claimTerms SELECTED_RMS [("x", gs), ("total", [total]), ("active", op.support.toList)] false
+    | none => gains
+  else gains
+
+def linearUpdateGains (op : OpInfo) (how : String) (rank : Option RankSetting) : RuleM (List Exp) :=
+  selectedLinearGains op how (updateGains (fans op).1 (fans op).2 how (positionsOf op) rank)
+
+theorem linearUpdateGains_of_ne_flat {op : OpInfo} {how : String} {rank : Option RankSetting}
+    (h : how ≠ "flat") :
+    linearUpdateGains op how rank = updateGains (fans op).1 (fans op).2 how (positionsOf op) rank := by
+  simp [linearUpdateGains, selectedLinearGains, h]
+
+theorem linearUpdateGains_of_unrouted {op : OpInfo} {how : String} {rank : Option RankSetting}
+    (h : op.routedOutput = none) :
+    linearUpdateGains op how rank = updateGains (fans op).1 (fans op).2 how (positionsOf op) rank := by
+  by_cases hflat : how = "flat" <;> simp [linearUpdateGains, selectedLinearGains, hflat, h]
+
+private theorem selectedLinearGains_bind {α : Type} (op : OpInfo) (how : String) (m : RuleM α)
+    (gains : α → RuleM (List Exp)) :
+    selectedLinearGains op how (m >>= gains) = (m >>= fun a => selectedLinearGains op how (gains a)) := by
+  by_cases hflat : how = "flat" <;> cases hr : op.routedOutput <;>
+    simp [selectedLinearGains, hflat, hr, bind_assoc]
+
+private theorem eval_selectedLinearGains (env : Env) (gain : Expr) :
+    eval env (.ite (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput))))
+      (.claim SELECTED_RMS
+        (.cons "x" gain (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false)
+      gain) = (do
+        let how ← structureOf env.op env.ctx.assumptions
+        selectedLinearGains env.op how (eval env gain)) := by
+  simp only [eval, holds, Env.str, Env.var, Env.attr, evalArgs, pure_bind, bind_assoc]
+  apply congrArg (fun f : String → RuleM (List Exp) => structureOf env.op env.ctx.assumptions >>= f)
+  funext how
+  by_cases hflat : how = "flat" <;> cases hr : env.op.routedOutput <;>
+    simp [selectedLinearGains, hflat, hr]
+
+/-- Whole update gains, read through SELECTED_RMS for a flat routed output and directly otherwise. -/
 @[simp] theorem eval_linearGains (env : Env) :
     eval env Gen.linearGains = (do
       let how ← structureOf env.op env.ctx.assumptions
       let rank ← rankOf env.op env.ctx.assumptions
-      updateGains (fans env.op).1 (fans env.op).2 how (positionsOf env.op) rank) := by
-  simp [Gen.linearGains, eval, eval_linearFanIn, eval_linearFanOut, eval_linearPositions, oneTerm_singleton, Env.str,
-    Env.var, optTerm_toList]
+      linearUpdateGains env.op how rank) := by
+  rw [Gen.linearGains, eval_selectedLinearGains]
+  cases hp : env.op.paramName <;>
+    simp [linearUpdateGains, selectedLinearGains_bind, structureOf, hp, need]
+
+@[simp] theorem eval_linearCoherentGains (env : Env) :
+    eval env Gen.linearCoherentGains = (do
+      let how ← structureOf env.op env.ctx.assumptions
+      let rank ← rankOf env.op env.ctx.assumptions
+      selectedLinearGains env.op how
+        (updateGainsPart (fans env.op).1 (fans env.op).2 how (positionsOf env.op) rank "coherent")) := by
+  rw [Gen.linearCoherentGains, eval_selectedLinearGains]
+  cases hp : env.op.paramName <;>
+    simp [selectedLinearGains_bind, structureOf, hp, need]
+
+/-- A sign gain still splits into its two unpruned terms. Other structures put the whole gain in the coherent part. -/
+theorem linearUpdateGains_split {op : OpInfo} {how : String} {rank : Option RankSetting} {gs : List Exp}
+    (h : linearUpdateGains op how rank = pure gs) :
+    ∃ cgs ogs,
+      selectedLinearGains op how (updateGainsPart (fans op).1 (fans op).2 how (positionsOf op) rank "coherent") =
+        pure cgs ∧
+      updateGainsPart (fans op).1 (fans op).2 how (positionsOf op) rank "own" = pure ogs ∧
+      ((cgs = gs ∧ ogs = []) ∨ ∃ t0 t1, cgs = [t0] ∧ ogs = [t1] ∧ gs = prune [t0, t1]) := by
+  by_cases hs : how = "sign"
+  · subst how
+    have h' : updateGains (fans op).1 (fans op).2 "sign" (positionsOf op) rank = pure gs := by
+      simpa [linearUpdateGains, selectedLinearGains] using h
+    obtain ⟨cgs, ogs, hc, ho, ht⟩ := updateGainsPart_split h'
+    exact ⟨cgs, ogs, by simpa [selectedLinearGains] using hc, ho, ht⟩
+  · exact ⟨gs, [], by simpa [linearUpdateGains, updateGainsPart, hs] using h,
+      by simp [updateGainsPart, hs], Or.inl ⟨rfl, rfl⟩⟩
 
 @[simp] theorem eval_normGain (env : Env) :
     eval env Gen.normGain = (do return [← match env.p with

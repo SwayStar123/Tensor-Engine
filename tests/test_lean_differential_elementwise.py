@@ -57,7 +57,7 @@ def _grad(f, args, dy, wrt):
 
 def test_activation_forward(lean):
     gen = torch.Generator().manual_seed(40)
-    cases, refs, outs_by_fn = [], [], {}
+    cases, refs = [], []
     for fn in FNS:
         for x in _inputs(gen):
             cases.append(["act", fn, str(x.numel()), *floats(x)])
@@ -67,7 +67,7 @@ def test_activation_forward(lean):
     # the functions differ from one another and from a tanh-for-everything bug (a mixed-up dispatch would pass
     # a single-function comparison)
     x = _randn(gen, 9)
-    by_fn = {fn: lean([["act", fn, "9", *floats(x)]])[0] for fn in FNS}
+    by_fn = dict(zip(FNS, lean([["act", fn, "9", *floats(x)] for fn in FNS])))
     for i, f1 in enumerate(FNS):
         for f2 in FNS[i + 1:]:
             assert (by_fn[f1] - by_fn[f2]).abs().max() > 1e-3, (f1, f2)

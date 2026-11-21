@@ -1,7 +1,7 @@
 import argparse
 from collections import Counter
 import copy
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import timedelta
 from fractions import Fraction
 from functools import cache
@@ -28,6 +28,7 @@ from tensor_engine import ADAM, SGD, Mono, crossover, derive_for, solve
 from tensor_engine.errors import DerivationError, ScaleTooComplex
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.validate import Check, n_tests
+from tests.cached import cache as module_cache
 
 LLAMA_WIDTHS = coord.WIDTHS["llama"]      # PROTOCOL 1a.1's registered widths of the llama derivations below
 PAIR = {"llama": (128, 256)}    # coord's registered widths patched to a CPU-sized pair
@@ -43,13 +44,21 @@ def _load_generated(tmp_path, config):
     assert RunConfig.load(roundtrip) == loaded
 
 
-@pytest.mark.parametrize("variant", ["small", "medium", "large"])
-def test_every_independent_sweep_config_loads(variant, tmp_path, monkeypatch):
-    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path / "root"))
+@pytest.fixture(scope="module", params=["small", "medium", "large"])
+def independent_sweep_configs(request, tmp_path_factory):
+    variant = request.param
+    root = tmp_path_factory.mktemp(f"sweep-{variant}")
     phases = [(stage, "grid") for stage in ("W", "L", "D", "P")]
     phases += [("1a", phase) for phase in ("tiny", "gpuresume", "parity", "requeue", "smoke", "bench")]
-    for stage, phase in phases:
-        configs = sweep.generate(variant, stage, phase, tmp_path / "results")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("RELEASE_ROOT", str(root / "root"))
+        configs = [(phase, sweep.generate(variant, stage, phase, root / "results")) for stage, phase in phases]
+    return variant, root, configs
+
+
+def test_every_independent_sweep_config_loads(independent_sweep_configs, tmp_path):
+    _, _, phases = independent_sweep_configs
+    for phase, configs in phases:
         assert configs
         for config in configs:
             _load_generated(tmp_path / phase, config)
@@ -96,12 +105,10 @@ def test_dense_moe_benchmark_is_rejected_outside_deepseek_bench():
         RunConfig(**config)
 
 
-@pytest.mark.parametrize("variant", ["small", "medium", "large"])
-def test_every_config_fills_whole_gpus_with_whole_microbatches(variant, tmp_path, monkeypatch):
-    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path / "root"))
-    phases = [(stage, "grid") for stage in ("W", "L", "D", "P")]
-    phases += [("1a", phase) for phase in ("tiny", "gpuresume", "parity", "requeue", "smoke", "bench")]
-    configs = [c for stage, phase in phases for c in sweep.generate(variant, stage, phase, tmp_path / "results")]
+def test_every_config_fills_whole_gpus_with_whole_microbatches(independent_sweep_configs, monkeypatch):
+    variant, root, phases = independent_sweep_configs
+    monkeypatch.setenv("RELEASE_ROOT", str(root / "root"))
+    configs = [c for _, rows in phases for c in rows]
     for stage in ("T", "XT"):
         for arch in ("llama", "deepseek"):
             width, depth = sweep._shape("T", arch, variant)[0]
@@ -196,9 +203,29 @@ def _gate(tmp_path, looks=ONE_LOOK, **patches):
                       on_gpu=lambda device: True, **{**_ALL_PASS, **patches})
 
 
-def _conformance_gate(tmp_path, checks):
-    """A one-look gate run whose module_conformance returns ``checks``; (exit code, JSON)."""
-    return _gate(tmp_path, engine_conformance=lambda cfg, **options: {"width": checks})
+@pytest.fixture(scope="module")
+def gate_sample(tmp_path_factory):
+    """Shared output directory and cache of real one-look samples for the conformance verdicts."""
+    run_sample = coord.run_sample
+    samples = {}
+
+    def sample(args, cfg, traced, positions):
+        key = (tuple(sorted(vars(args).items())), json.dumps(asdict(cfg), sort_keys=True),
+               tuple(traced.stacks.items()), tuple(positions.items()))
+        if key not in samples:
+            samples[key] = run_sample(args, cfg, traced, positions)
+        return samples[key].copy()
+
+    return tmp_path_factory.mktemp("coord-conformance"), sample
+
+
+def _conformance_gate(checks, gate_sample):
+    """A one-look gate whose module_conformance returns ``checks``; (exit code, JSON)."""
+    tmp_path, sample = gate_sample
+    # Reuse --out without replaying a published verdict or an interrupted look.
+    for name in ("coord.json", "coord.json.partial.jsonl"):
+        (tmp_path / name).unlink(missing_ok=True)
+    return _gate(tmp_path, engine_conformance=lambda cfg, **options: {"width": checks}, run_sample=sample)
 
 
 def _margin(check, checks, rows):
@@ -207,13 +234,13 @@ def _margin(check, checks, rows):
     return check.margin(coord.test_level(coord.n_row_tests(rows) + n_tests(checks), 0))
 
 
-def test_coord_gate_fails_a_conformance_check_outside_the_allowance_plus_its_margin(tmp_path, capsys):
+def test_coord_gate_fails_a_conformance_check_outside_the_allowance_plus_its_margin(capsys, gate_sample):
     """The allowance (TOLERANCE) plus the check's k se (k at the look's `coord.test_level` over its tests), not
     the bare allowance: an error beyond TOLERANCE but inside the margin passes, one beyond both fails."""
     inside = Check("forward", "inside", 0.0, coord.TOLERANCE + 0.1, 0.0005, 2)
     beyond = Check("grad", "beyond", 0.0, coord.TOLERANCE + 0.5, 0.0005, 2)
     checks = [inside, beyond]
-    code, result = _conformance_gate(tmp_path, checks)
+    code, result = _conformance_gate(checks, gate_sample)
     assert 0.1 < _margin(inside, checks, result["criteria"]) < 0.5
     assert coord.TOLERANCE + 0.5 > coord.TOLERANCE + _margin(beyond, checks, result["criteria"])
     assert len(result["conformance_failures"]) == 1 and "beyond" in result["conformance_failures"][0]
@@ -223,13 +250,13 @@ def test_coord_gate_fails_a_conformance_check_outside_the_allowance_plus_its_mar
     assert "conformance FAIL " in capsys.readouterr().out
 
 
-def test_coord_gate_fails_an_underpowered_conformance_check(tmp_path, capsys):
+def test_coord_gate_fails_an_underpowered_conformance_check(capsys, gate_sample):
     """k se above the allowance leaves a check unable to see a deviation it admits: at the last look it fails the gate
     as underpowered at the cap, with the seeds the power rule needs, and is not also listed as failing."""
     noisy = Check("forward", "noisy", 0.0, 0.0, 0.5, 2)
     quiet = Check("grad", "quiet", 0.0, 0.0, 0.0002, 2)
     checks = [noisy, quiet]
-    code, result = _conformance_gate(tmp_path, checks)
+    code, result = _conformance_gate(checks, gate_sample)
     rows = result["criteria"]
     level = coord.test_level(coord.n_row_tests(rows) + n_tests(checks), 0)
     assert _margin(noisy, checks, rows) > coord.TOLERANCE >= _margin(quiet, checks, rows)
@@ -241,16 +268,16 @@ def test_coord_gate_fails_an_underpowered_conformance_check(tmp_path, capsys):
     assert "conformance UNDERPOWERED " in capsys.readouterr().out
 
 
-def test_coord_gate_passes_powered_conformance_checks_within_the_band(tmp_path):
+def test_coord_gate_passes_powered_conformance_checks_within_the_band(gate_sample):
     checks = [Check("forward", "a", 0.0, 0.1, 0.0005, 2), Check("grad", "b", 0.0, -0.2, 0.0005, 2)]
-    code, result = _conformance_gate(tmp_path, checks)
+    code, result = _conformance_gate(checks, gate_sample)
     assert result["conformance_failures"] == [] and result["conformance_underpowered"] == []
     assert result["passed"] is True and code == 0
 
 
-def test_coord_gate_fails_a_conformance_run_without_checks(tmp_path, capsys):
+def test_coord_gate_fails_a_conformance_run_without_checks(capsys, gate_sample):
     """No check is no evidence: a run whose module_conformance returns none fails the gate, not passes vacuously."""
-    code, result = _conformance_gate(tmp_path, [])
+    code, result = _conformance_gate([], gate_sample)
     assert result["conformance_failures"] == ["ran no checks"]
     assert result["passed"] is False and code == 1
     assert "conformance FAIL ran no checks" in capsys.readouterr().out
@@ -296,7 +323,7 @@ class _Killed(BaseException):
 def test_coord_resumes_a_killed_gate_replaying_its_decided_looks(tmp_path):
     """Looks of 2 then 3 seeds, killed while look 1 measures conformance: the resumed run replays look 0 from its
     checkpoint, conformance result included, so it is not measured again (here it would now fail) and look 0 stays
-    "continue"; look 1 measures and decides."""
+    "continue"; look 1 measures and decides. The RMS samples are synthetic."""
     noisy = {"width": [Check("forward", "noisy", 0.0, 0.0, 0.5, 2)]}
     failing = {"width": [Check("forward", "off", 0.0, 3.0, 0.0002, 2)]}
 
@@ -305,11 +332,16 @@ def test_coord_resumes_a_killed_gate_replaying_its_decided_looks(tmp_path):
             raise _Killed
         return noisy
 
+    def sample(args, cfg, traced, positions):
+        keys = [(quantity, name) for name in positions for quantity in coord.QUANTITIES]
+        return {key: 1.0 + (cfg.width + cfg.seed + i / 10) / 1000 for i, key in enumerate(keys)}
+
     with pytest.raises(_Killed):
-        _gate(tmp_path, {"llama": (2, 3)}, engine_conformance=killed)
+        _gate(tmp_path, {"llama": (2, 3)}, engine_conformance=killed, run_sample=sample)
     seen = []
-    code, result = _gate(tmp_path, {"llama": (2, 3)}, engine_conformance=lambda cfg, **options: seen.append(
-        options["seeds"]) or (failing if options["seeds"] == 2 else _CHECKS))
+    code, result = _gate(tmp_path, {"llama": (2, 3)}, run_sample=sample,
+                         engine_conformance=lambda cfg, **options: seen.append(options["seeds"]) or (
+                             failing if options["seeds"] == 2 else _CHECKS))
     assert seen == [3]
     assert [(look["n"], look["verdict"]) for look in result["looks"]] == [(2, "continue"), (3, "PASS")] and code == 0
     assert result["looks"][0]["conformance_underpowered"] and result["looks"][0]["conformance_failures"] == []
@@ -582,9 +614,15 @@ def test_coord_fails_an_undetermined_prediction(tmp_path):
             in result["looks"][0]["reasons"])
 
 
-def _derivation(arm):
-    """(traced, derivation) of a llama arm, evaluated afresh (no cached state is touched by changing it)."""
+def _fresh_derivation(arm):
+    """Read a Llama arm at the synthetic row tests' configuration."""
     return predicted(coord._config(_coord_args(log2_lr=-10), "llama", arm, 128, 1, [128, 256, 512]))
+
+
+@module_cache
+def _derivation(arm):
+    """Share the unmodified arm reading and its crossover probes."""
+    return _fresh_derivation(arm)
 
 
 KEYS = [(quantity, name) for quantity in ("forward", "delta") for name in ("blocks.stream", "out.weight")]
@@ -657,14 +695,13 @@ def test_coord_reports_only_the_baselines_rows_resting_on_violated_requirements(
     """SP (`UNSOUND_REPORTED`) is outside the theory's domain: its rows resting on violated requirements are reported,
     not failed. The same violations on the μP arm, and an SP row undetermined for another reason, are not."""
     sp = _derivation("sp")[1]
-    mup = _derivation("mup")[1]
-    mup.unsound = sp.unsound
+    mup = replace(_derivation("mup")[1], unsound=sp.unsound)
     key = ("delta", "out.weight")
     assert _criteria("sp", sp)[key]["reported"] is True and coord.UNSOUND_REPORTED == ("sp",)
     row = _criteria("mup", mup)[key]
     assert row["undetermined"] and row["reported"] is False and row["passed"] is False
-    del sp.delta[key[1]]
-    sp.unsound = {k: v for k, v in sp.unsound.items() if k != key}
+    sp = replace(sp, delta={k: v for k, v in sp.delta.items() if k != key[1]},
+                 unsound={k: v for k, v in sp.unsound.items() if k != key})
     row = _criteria("sp", sp)[key]
     assert row["undetermined"] == "the derivation's delta exponent is None" and row["reported"] is False
 
@@ -693,7 +730,7 @@ def test_coord_compares_a_row_resting_on_crossovers_one_sided():
     a + b1 n^-1 + ... + b4 n^-4) is fitted (a steep decay fails it). Each crossover's own minimum width is reported,
     not gated."""
     cfg = coord._config(_coord_args(log2_lr=-10), "llama", "mup", 128, 1, [128, 256, 512])
-    derivation = predicted(cfg)[1]
+    derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     found = derivation.crossover_reach("width")[key]
     assert {(r.crossover.claim, r.crossover.base[0].base) for r in found if r.crossover.tensor == "out.weight"} == {
@@ -723,9 +760,9 @@ FOURTH_ORDER = "RMS^2 = a n^0 + b1 n^-1 + b2 n^-2 + b3 n^-3 + b4 n^-4"    # a ti
 
 
 def _reached(derivation, key, *reaches):
-    """``derivation`` with ``key`` reached along width by ``reaches`` alone (`Derivation.crossover_reach`)."""
-    derivation.crossover_reach("width")[key] = reaches
-    return derivation
+    """A copy with ``key`` reached along width by ``reaches`` alone."""
+    width = {**derivation.crossover_reach("width"), key: reaches}
+    return replace(derivation, reach={**derivation.reach, "width": width})
 
 
 def test_coord_compares_a_row_its_crossovers_raise_one_sided_below():
@@ -736,7 +773,7 @@ def test_coord_compares_a_row_its_crossovers_raise_one_sided_below():
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     (first, *_) = derivation.crossover_reach("width")[key]
-    _reached(derivation, key, crossover.Reach(first.crossover, crossover.RAISES, Fraction(-1, 2)))
+    derivation = _reached(derivation, key, crossover.Reach(first.crossover, crossover.RAISES, Fraction(-1, 2)))
     rng = np.random.default_rng(0)
     kept = _law_row(derivation, key, lambda r: (0.03 + 0.15 / r) ** -0.5, FIRST_ORDER_SEEDS, rng)
     (fit,) = kept["low_side"]
@@ -812,7 +849,7 @@ def test_a_diverging_raised_probe_names_its_cause_in_the_gate(monkeypatch):
     logits' change without a coefficient; coord's row names the crossovers and the cause."""
     _unsettled_raise(monkeypatch)
     monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
-    derivation = _derivation("mup")[1]
+    derivation = _fresh_derivation("mup")[1]
     key = ("delta", "out.weight")
     found = derivation.crossover_reach("width")[key]
     assert found and all(r.coefficient is None and "do not grow periodically" in r.why for r in found)
@@ -825,7 +862,7 @@ def test_a_raised_sweep_reported_unsettled_whose_hops_settle_derives_the_same_co
     are those of the settled sweeps."""
     expected = _derivation("mup")[1].crossover_reach("width")
     _unsettled_raise(monkeypatch)
-    derivation = _derivation("mup")[1]
+    derivation = _fresh_derivation("mup")[1]
     assert derivation.crossover_reach("width") == expected
     assert any(r.coefficient is not None for rs in expected.values() for r in rs)
     assert crossover.CYCLE_RATE not in derivation.stated
@@ -844,7 +881,7 @@ def test_a_failing_or_unsettled_probe_leaves_its_rows_mixed_naming_the_probe(mon
         return rows, False
 
     monkeypatch.setattr(solve, "_probed_rows", failing_whole_gap)
-    derivation = _derivation("mup")[1]
+    derivation = _fresh_derivation("mup")[1]
     key = ("delta", "out.weight")
     why = ("its whole-gap probe's sweep fails (a test failure)" if failure == "fails"
            else f"its whole-gap probe's sweep does not settle within {solve.PROBE_SWEEPS} sweeps")
@@ -1019,7 +1056,8 @@ def test_coord_reads_a_mixed_row_of_several_gaps_as_undetermined():
     derivation = _derivation("mup")[1]
     key = ("delta", "out.weight")
     first, second = derivation.crossover_reach("width")[key]
-    _reached(derivation, key, first, replace(second, crossover=replace(second.crossover, dropped=Fraction(0))))
+    changed = replace(second, crossover=replace(second.crossover, dropped=Fraction(0)))
+    derivation = _reached(derivation, key, first, changed)
     widths = LLAMA_WIDTHS
     assert len(widths) == 6
     gaps = coord.row_law(derivation.crossover_reach("width")[key])[2]
@@ -2291,7 +2329,7 @@ def test_coord_reads_a_row_measured_past_a_below_crossover_as_undetermined(cross
     assert key not in derivation.crossovers_along("width", step=coord.STEPS)
     (first, *_) = derivation.crossovers[("delta", "out.weight")]
     below = replace(first, quantity="delta", holds="below", kind="alternatives", crossover=crossover)  # a rank reading's
-    derivation.crossovers[key] = (below,)
+    derivation = replace(derivation, crossovers={**derivation.crossovers, key: (below,)}, reach={})
     row = _slope_criteria("mup", derivation, key, -0.5)
     assert row["local_min_widths"] == []
     assert row["local_max_widths"] == [None if crossover is None else crossover * 128]
@@ -2314,7 +2352,7 @@ def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_min
     first, *rest = derivation.crossover_reach("width")[key]
     unknown = replace(first, crossover=replace(first.crossover, crossover=None))
     unmixed = (replace(unknown, tied=False), *(replace(r, tied=False) for r in rest))
-    _reached(derivation, key, *unmixed)
+    derivation = _reached(derivation, key, *unmixed)
     row = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, FIRST_ORDER_SEEDS, np.random.default_rng(0))
     assert row["undetermined"] is None and row["direction"] == crossover.LOWERS
     assert _slope_holds(row) and row["slope_powered"] and row["decay_bounds"]["open"]["rejects"]
@@ -2324,7 +2362,7 @@ def test_coord_compares_a_crossover_of_unknown_base_one_sided_and_reports_no_min
     assert design._bounded(crossover.LOWERS, power, Fraction(0), unmixed, None, ratios, "closed") is not None
     assert row["passed"] is False
     assert row["local_min_widths"][0] is None
-    _reached(derivation, key, unknown, *rest)
+    derivation = _reached(derivation, key, unknown, *rest)
     row = _law_row(derivation, key, lambda r: 0.05 + 0.15 / r, 3, np.random.default_rng(0))
     assert "ratio is unknown" in row["undetermined"] and row["passed"] is False
 

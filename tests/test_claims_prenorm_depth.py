@@ -23,6 +23,7 @@ import pytest
 from .test_claims_prenorm_limit import ACT, _dact, _dl, _Fsq, _norm, _params, _preq
 
 N_TEST = 128
+DEPTH_ALPHAS = (0.5, 0.75, 1.0)
 
 
 def _exp(x):
@@ -72,22 +73,32 @@ def test_increment_is_theta_L_to_the_one_minus_two_alpha(eps):
     assert abs(slope - (1 - 2 * 0.75)) < 0.02
 
 
-@pytest.mark.parametrize("alpha", [0.5, 0.75, 1.0])
-def test_executed_stream_follows_the_depth_exponent(alpha):
-    """The executed pre-norm stream (relu, eps = 0 so the recursion is exactly linear in l): ms(x_L) - ms(x_0) =
-    c0^2 gamma^2 L^(1-2 alpha)/2 up to the O(n^-1/2) fluctuation of one width-n network."""
+@pytest.fixture(scope="module")
+def depth_stream_errors():
+    """Advance each alpha's stream on the same initial vector and layer weights at each depth."""
     n, gamma, s0, c0 = 3000, 1.0, 1.0, 1.0
     rng = np.random.default_rng(3)
-    errs = []
+    errors = {alpha: [] for alpha in DEPTH_ALPHAS}
     for L in (4, 16, 64):
-        c = c0 * L ** -alpha
+        scales = {alpha: c0 * L ** -alpha for alpha in DEPTH_ALPHAS}
         u = s0 * rng.standard_normal(n)
-        x = u
+        streams = dict.fromkeys(DEPTH_ALPHAS, u)
         for _ in range(L):
-            a = gamma * x / math.sqrt(np.mean(x ** 2))
-            x = x + c * (rng.standard_normal((n, n)) @ np.maximum(a, 0.0)) / math.sqrt(n)
-        pred = s0 ** 2 + c0 ** 2 * gamma ** 2 / 2 * L ** (1 - 2 * alpha)
-        errs.append(abs(np.mean(x ** 2) / pred - 1))
+            w = rng.standard_normal((n, n))
+            for alpha, x in streams.items():
+                a = gamma * x / math.sqrt(np.mean(x ** 2))
+                streams[alpha] = x + scales[alpha] * (w @ np.maximum(a, 0.0)) / math.sqrt(n)
+            del w
+        for alpha, x in streams.items():
+            pred = s0 ** 2 + c0 ** 2 * gamma ** 2 / 2 * L ** (1 - 2 * alpha)
+            errors[alpha].append(abs(np.mean(x ** 2) / pred - 1))
+    return errors
+
+
+@pytest.mark.parametrize("alpha", DEPTH_ALPHAS)
+def test_executed_stream_follows_the_depth_exponent(alpha, depth_stream_errors):
+    """At eps = 0 with ReLU, ms(x_L) is close to the limit s0^2 + c0^2 gamma^2 L^(1-2 alpha)/2."""
+    errs = depth_stream_errors[alpha]
     assert max(errs) < 0.12, errs
 
 
