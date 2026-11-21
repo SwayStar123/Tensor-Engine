@@ -68,6 +68,16 @@ theorem PNHDepth.of_ratio {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N
   have := mul_le_mul_of_nonneg_left (h N hN j hj) (sq_nonneg (M.kres N))
   linarith
 
+/-- HDEPTH's additive form (κ = 0): the scaled depth prefix sums of the blocks' prop changes are O(1). -/
+def PNHDepthAdd (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) : Prop :=
+  ∃ R : ℝ → ℝ, (∀ N, 0 ≤ R N) ∧ UB R 0 ∧ ∀ N : ℝ, 1 ≤ N → ∀ j ≤ Lb N,
+    M.kres N ^ 2 * ∫ ω, (E N).indicator (fun ω => ms (n N) (fun i => ∑ l ∈ range j, M.db N ω l 2 i)) ω ≤ R N
+
+theorem PNHDepthAdd.toHDepth {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} (h : PNHDepthAdd M Lb E) :
+    PNHDepth M Lb E := by
+  obtain ⟨R, hR, hU, h⟩ := h
+  exact ⟨0, le_rfl, R, hR, hU, fun N hN j hj => by simpa only [zero_mul, zero_add] using h N hN j hj⟩
+
 /-- The alpha = 1/2 hypotheses on top of `PNBase`, without the measurability of the event: the measurability of the
     network's matrices and input, the base point's forward orthogonality, and the depth-sum hypothesis. -/
 structure PNHalf0 (M : PNNet Ω d0 n m d3) (Lb : ℝ → ℕ) (E : ∀ N, Set (Ω N)) : Prop where

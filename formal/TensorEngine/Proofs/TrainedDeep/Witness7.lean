@@ -102,10 +102,9 @@ theorem drawNet_jointLaw : PNJointInitLaw (drawNet b1 b2 ε t c) Lb Ze Za Zb Zo 
     · simp [initZ, blocks, Za, e, l.isLt]
     · simp [initZ, blocks, Zb, e, l.isLt]
   have hZ : HasLaw (initZ Lb Ze Za Zb Zo N) (gaussPi (InitIdx (d0 N) (n N) (m N) (d3 N) (Lb N))) volume := by
-    refine ⟨(measurable_initZ_w N).aemeasurable, ?_⟩
     rw [heq]
     classical
-    exact gaussPi_map_restrict he
+    exact hasLaw_gaussPi_restrict (Z := fun ω : Om N => ω) ⟨aemeasurable_id, Measure.map_id⟩ he
   let x : Fin (d0 N) → ℝ := fun _ => 1
   have hX : HasLaw ((drawNet b1 b2 ε t c).X0 N) (Measure.dirac x) volume := by
     change HasLaw (fun _ : Om N => x) (Measure.dirac x) volume
@@ -237,7 +236,7 @@ theorem drawNet_not_bsym (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' :
 theorem witness_half_gauss (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1) (hε : 0 ≤ ε) (ht : 1 ≤ t) :
     (∀ i (hi : i < PreNorm.valsHalf.length),
       ChangeR A r ((drawNet b1 b2 ε t c).q (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.valsHalf[i]) ∧
-    PNHDepth (drawNet b1 b2 ε t c) Lb (PNEvent Lb Ze Za Zb Zo) ∧
+    PNHDepthAdd (drawNet b1 b2 ε t c) Lb (PNEvent Lb Ze Za Zb Zo) ∧
     (∀ N : ℝ, volume (PNEvent Lb Ze Za Zb Zo N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n N))
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) :=

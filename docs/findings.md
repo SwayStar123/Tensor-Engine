@@ -634,8 +634,8 @@ before they are relied on.
 - **Primitive coverage:** every primitive has a TP limit (T12); Lean rule-model coverage for frontier primitives
   remains open (todo P0.8).
 - **Strengthen wave 1's weak results:** HDEPTH for gradient-based training (proved for the gain-free pre-norm ReLU MLP
-  at α = ½ with jointly iid Gaussian init, HORTH derived too, 2026-11-21), the attention witnesses, the coefficient certificates
-  (T13, T14).
+  at α = ½ with jointly iid Gaussian init, HORTH derived too, 2026-11-21), the attention witnesses, the coefficient
+  certificates (T13, T14).
 - **The LoRA radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups** (todo P2.17a-b).
 - **Muon's routed weights' factor:** a small base's routed change stays above the rule beyond both stated
   finite-size factors (2026-10-31); such a router's coefficients are now reported not derived (2026-11-09), at

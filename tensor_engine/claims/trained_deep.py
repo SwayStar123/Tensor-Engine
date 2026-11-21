@@ -59,6 +59,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.pnInitHolder_of_blockLaw", "Rules.TrainedDeep.prenorm_trained_half_gauss",
     # HORTH at Gaussian init (the flip of a block's last init matrix on the joint init law)
     "Rules.TrainedDeep.init_forward_factors", "Rules.TrainedDeep.horth_of_flipLaw", "Rules.TrainedDeep.horth_of_gauss",
+    "Rules.TrainedDeep.PNHDepthAdd.toHDepth",
 )
 
 _SEMANTICS = (
@@ -106,14 +107,16 @@ _SCOPE_GAIN = _SCOPE_HEAD + (
 _HYPS = (
     "Base hypotheses `PNBase0`: the sizes are positive for ALL N and Theta bounds c1 N^e <= size <= c2 N^e on "
     "N >= 1 (`SizeTheta`: input d0 and output d3 of order 1, widths n, m of order width, the block count L of order "
-    "depth); every block has the same multiplier and init scale (kf, sd); kf^2 and sd^2 have the engine's scales (init "
-    "W_e 1, W_a / W_b width^-1/2, W_out width^-1, multipliers of scale 1, branch multiplier^2 of scale depth^-2 "
-    "(alpha = 1) or depth^-1 (alpha = 1/2)); the norms' epsilon is a positive constant (the RMS norm is Lipschitz "
+    "depth); every block has the same multiplier and init scale (kf, sd); kf and sd are at most the engine's scales "
+    "(x <= C N^e with x^2 <= C N^(2e): init sd W_e 1, W_a / W_b width^-1/2, W_out width^-1; multipliers 1; branch "
+    "multiplier depth^-1 (alpha = 1) or depth^-1/2 (alpha = 1/2)); the norms' epsilon is a positive constant (the RMS "
+    "norm is Lipschitz "
     "with constant 2/sqrt(eps), so the constants carry 1/eps); the input has bounded mean square; EVERY layer's step "
     "and grown part are the shipped Adam's executed directions `adamDir` of ARBITRARY gradient sequences "
-    "(`PNAdam`: one configuration, learning rates eta_s of each group bounded by eta_max with eta_max^2 of the "
-    "engine's scales: embedding 1, blocks width^-1 (alpha = 1) or depth^-1 width^-1 (alpha = 1/2), readout width^-1; "
-    "deterministic in the width; not required to be gradients of anything, any number t >= 1 of steps; epsilon >= 0 "
+    "(`PNAdam`: one configuration, learning rates eta_s of each group bounded by eta_max of the engine's scales: "
+    "embedding 1, blocks width^-1 (alpha = 1) or depth^-1/2 width^-1 (alpha = 1/2), readout width^-1; deterministic "
+    "in the width; not required to be gradients of anything; any FIXED number t >= 1 of steps (t does not grow along "
+    "the ray: the constants grow with t); epsilon >= 0 "
     "in Lean's 0/0 = 0 convention, the shipped Adam needs epsilon > 0); and the base point's forward claim at the "
     "readout, the only forward claim the proof reads from initialisation: the readout's init entries are L^2, "
     "orthogonal within a row with second moment sd^2, and each row of W_out is independent of the final norm's "
@@ -255,7 +258,7 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF = Claim(
                "(tests/test_claims_trained_deep.py): the aggregate cross terms of the prop changes are near 0 "
                "for independently initialised blocks and of order L for blocks that share their matrices, so HDEPTH "
                "holds with small kappa for the former and fails (kappa ~ L) for the latter. " + _SCOPE + _HYPS +
-               "Not covered: HDEPTH and HORTH outside jointly iid Gaussian init (there "
+               "Not covered: HDEPTH and HORTH outside jointly iid Gaussian init (at jointly iid Gaussian init "
                "`prenorm_adam_trained_alpha_half_gauss` derives both for any history, with a constant of no "
                "quantitative content), the same exclusions as `prenorm_adam_trained_alpha_one`."),
     terms=(),
@@ -537,7 +540,7 @@ _GAUSS_HYPS = """
 _GAUSS_CONCL = f"""
   (Rules.EvaluatesTo 1 Rules.PreNorm.opsHalf Rules.PreNorm.valsHalf ∧ ∀ i (hi : i < Rules.PreNorm.valsHalf.length),
     Rules.ChangeR A r (M.q (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) Lb i) Rules.PreNorm.valsHalf[i]) ∧
-  Rules.TrainedDeep.PNHDepth M Lb (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) ∧
+  Rules.TrainedDeep.PNHDepthAdd M Lb (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) ∧
   {_UNION}"""
 
 PRENORM_ADAM_TRAINED_ALPHA_HALF_GAUSS = Claim(
@@ -545,9 +548,9 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF_GAUSS = Claim(
     bounds=Bounds.UPPER,
     witness=History.DRAW_DEPENDENT,
     used_by=("solve.evaluate on the pre-norm residual stack with Adam at alpha = 1/2 (imposed Depth-muP: "
-             "`init_independent_of=('depth',)`): the residual rules' INCOHERENT propagated-change reading over depth for "
-             "untied blocks (`assumptions.DEPTH_COHERENCE`), on a trained stack with jointly iid Gaussian blocks, for ANY "
-             "Adam history: HDEPTH and HORTH derived (HDEPTH concluded)"),
+             "`init_independent_of=('depth',)`): the residual rules' INCOHERENT propagated-change reading over depth "
+             "for untied blocks (`assumptions.DEPTH_COHERENCE`), on a trained stack with jointly iid Gaussian init, "
+             "for ANY Adam history: HDEPTH and HORTH derived (HDEPTH concluded)"),
     statement=("alpha = 1/2, TRAINED by Adam, jointly iid Gaussian init. " + _SEMANTICS + _GAUSS +
                "Statement: as `prenorm_adam_trained_alpha_half` with HDEPTH and HORTH replaced by one joint init law "
                "(`PNJointInitLaw`): for every N the standard Gaussians of all 2L + 2 init matrices, read as one vector "
@@ -555,10 +558,11 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF_GAUSS = Claim(
                "Conclusions: (1) every tensor's and channel change's truncated expected mean square is at most a "
                "constant times N^(2 e) for the exponent e of the evaluation of `PreNorm.opsHalf` (the blocks' own "
                "changes depth^-1/2, the propagated change and the stream's change depth^0; upper bounds); (2) HDEPTH "
-               "itself in additive form (`PNHDepth`, kappa = 0): k^2 E[1_E ms(sum_{l<j} db_l,P)] <= R(N) with R = O(1) "
+               "itself in additive form (`PNHDepthAdd`, kappa = 0): k^2 E[1_E ms(sum_{l<j} db_l,P)] <= R(N), R = O(1), "
                "for every j <= L, the incoherent depth sum of the blocks' prop changes that the engine's alpha = 1/2 "
                "rules read (a coherent sum would allow depth^1/2); (3) E fails with probability at most the union "
-               "bound. Proof: HORTH by the sign flip of block l's last init matrix on the joint law (`horth_of_gauss`: "
+               "bound, so P(E) -> 1 only where L (9 e^-8)^(n + m) -> 0 (any growing width). Proof: HORTH by the "
+               "sign flip of block l's last init matrix on the joint law (`horth_of_gauss`: "
                "the flip fixes the stream entering block l and the event and negates the branch, and preserves the "
                "law; no symmetry of the history is used); the law's marginals give the block law and the per-matrix "
                "laws; `pnInitHolder_of_blockLaw` proves the init maps' dyadic Hoelder bound `PNInitHolder` from the "
@@ -568,7 +572,8 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF_GAUSS = Claim(
                "of `prenorm_adam_trained_alpha_half` applies. The constant: E(1 + K)^12 <= (1 + 300 C)^12 with C = "
                "exp(O(Bc B^3 / eps)) (Bc = sup k^2 L, B the aspect-ratio and n (kf sd)^2 bound), about e^(5.6 10^5) at "
                "the witness (B = Bc = 3, eps = 1), growing like e^(O(1/eps)) through the RMS norm's worst-case "
-               "Lipschitz constant: only the exponents are certified, the constant has no quantitative content. No "
+               "Lipschitz constant (at eps = 1e-6 nothing quantitative remains): only the exponents are certified, "
+               "the constant has no quantitative content; the input is bounded at every draw. No "
                "hypothesis reads the history beyond Adam's step form, so a history may depend on the draw in any way "
                "(`prenorm_adam_trained_alpha_half_sym` needs it invariant under each block's sign flip). " + _SCOPE +
                _HYPS + "Not covered: init laws other than jointly iid Gaussian (e.g. init matrices correlated with "
@@ -584,10 +589,11 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF_GAUSS = Claim(
     bounds=Bounds.UPPER,
     witness=History.DRAW_DEPENDENT,
     used_by=("the satisfiability of `prenorm_adam_trained_alpha_half_gauss`'s hypotheses with a training history that "
-             "depends on every block's init draw, on a growing width-and-depth ray, where no block has the sign symmetry"),
-    statement=("The witness of `prenorm_trained_nonvacuous` (alpha = 1/2: branch multiplier N^-1/2, widths and block count "
-               "Theta(N), independent standard Gaussian init at the engine's scales, input 1, norm eps 1) trained by the "
-               "shipped Adam for t >= 1 steps (any betas 0 <= b1 < 1, 0 < b2 < 1, any epsilon >= 0, any scale c) on a "
+             "depends on every block's init draw, on a growing width-and-depth ray, where no block has the sign "
+             "symmetry"),
+    statement=("The witness of `prenorm_trained_nonvacuous` (alpha = 1/2: branch multiplier N^-1/2, widths and block "
+               "count Theta(N), independent standard Gaussian init at the engine's scales, input 1, norm eps 1) trained "
+               "by the shipped Adam for t >= 1 steps (any betas 0 <= b1 < 1, 0 < b2 < 1, any epsilon >= 0, any scale c) on a "
                "frozen gradient that DEPENDS ON THE DRAW: gamma(omega), the sum over the blocks of the first entry of "
                "each block's second Gaussian matrix, at every entry of every layer (every layer reads every block's "
                "last matrix, as backpropagation does), with the alpha = 1/2 learning rates c, c N^(-3/2), c N^-1 "
@@ -620,7 +626,7 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF_GAUSS = Claim(
     Rules.ChangeR {_W}.A {_W}.r
       (({_W}.drawNet b1 b2 ε t c).q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
       Rules.PreNorm.valsHalf[i]) ∧
-  Rules.TrainedDeep.PNHDepth ({_W}.drawNet b1 b2 ε t c) {_W}.Lb
+  Rules.TrainedDeep.PNHDepthAdd ({_W}.drawNet b1 b2 ε t c) {_W}.Lb
     (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) ∧
   (∀ N : ℝ, volume (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo N)ᶜ ≤
     ENNReal.ofReal ((9 * Real.exp (-8)) ^ ({_W}.d0 N + {_W}.n N))

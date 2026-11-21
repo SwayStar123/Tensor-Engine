@@ -6,7 +6,7 @@ import TensorEngine.Proofs.TrainedDeep.InitHolderGauss
 import TensorEngine.Proofs.TrainedDeep.Sym
 
 open MeasureTheory ProbabilityTheory Finset
-open scoped Classical ENNReal
+open scoped ENNReal
 
 namespace TensorEngine.Rules.TrainedDeep
 
@@ -43,6 +43,8 @@ def inBSlice {d w h o L : ℕ} (t : Fin L) : InitIdx d w h o L → Prop
   | .inr (.inr (.inr (s, _, _))) => s = t
   | _ => False
 
+open scoped Classical in
+/-- Negates the coordinates of block t's last matrix. -/
 noncomputable def flipZ {d w h o L : ℕ} (t : Fin L) : (InitIdx d w h o L → ℝ) ≃ᵐ (InitIdx d w h o L → ℝ) :=
   MeasurableEquiv.piCongrRight fun c => if inBSlice t c then MeasurableEquiv.neg ℝ else MeasurableEquiv.refl ℝ
 
@@ -50,6 +52,9 @@ noncomputable def flipZ {d w h o L : ℕ} (t : Fin L) : (InitIdx d w h o L → �
 noncomputable def flipV {d w h o L : ℕ} (t : Fin L) : InitDraw d w h o L ≃ᵐ InitDraw d w h o L :=
   (flipZ t).prodCongr (MeasurableEquiv.refl _)
 
+/-! ### the flip on each coordinate block -/
+
+open scoped Classical in
 private theorem flipV_apply {d w h o L : ℕ} (t : Fin L) (v : InitDraw d w h o L) (c : InitIdx d w h o L) :
     (flipV t v).1 c = if inBSlice t c then -v.1 c else v.1 c := by
   show (if inBSlice t c then MeasurableEquiv.neg ℝ else MeasurableEquiv.refl ℝ) (v.1 c) = _
@@ -101,17 +106,6 @@ noncomputable def coordB (M : PNNet Ω d0 n m d3) (N : ℝ) (L : ℕ) (t : Fin L
     (v : InitDraw (d0 N) (n N) (m N) (d3 N) L) : Fin (n N) → ℝ :=
   M.cU N (fun c => v.1 (.inr (.inr c))) t (coordX M N L t v)
 
-/-- An observable odd under a law-preserving map integrates to zero. -/
-theorem integral_comp_eq_zero_of_odd_law {α β : Type*} [MeasurableSpace α] [MeasurableSpace β]
-    {μ : Measure α} {ν : Measure β} {V : α → β} (hV : HasLaw V ν μ) (τ : β ≃ᵐ β)
-    (hτ : MeasurePreserving τ ν ν) {G : β → ℝ} (hG : AEStronglyMeasurable G ν) (hodd : ∀ v, G (τ v) = -G v) :
-    ∫ ω, G (V ω) ∂μ = 0 := by
-  have h₁ := hτ.integral_comp' G
-  have h₂ : (∫ v, G (τ v) ∂ν) = -(∫ v, G v ∂ν) := by simp only [hodd, integral_neg]
-  calc
-    _ = ∫ v, G v ∂ν := hV.integral_comp hG
-    _ = 0 := by linarith [h₁.symm.trans h₂]
-
 variable {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ}
 variable {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ} {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ}
 variable {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ} {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ}
@@ -153,6 +147,7 @@ theorem init_forward_factors (hg : PNIsGauss M Lb Ze Za Zb Zo) (N : ℝ) (ω : �
     · rintro ⟨he, hbl, ho⟩
       exact ⟨⟨he, fun l hl => hbl ⟨l, hl⟩⟩, ho⟩
 
+/-- A linear layer of measurable matrix and input is measurable. -/
 private theorem measurable_initLinear {α : Type*} [MeasurableSpace α] {p q : ℕ} (k : ℝ)
     {W : α → Fin p → Fin q → ℝ} {x : α → Fin q → ℝ} (hW : Measurable W) (hx : Measurable x) :
     Measurable fun v => Ops.linear k (W v) (x v) :=
@@ -160,8 +155,10 @@ private theorem measurable_initLinear {α : Type*} [MeasurableSpace α] {p q : �
     cont_linear k continuous_fst continuous_snd
   hc.measurable.comp (hW.prodMk hx)
 
+/-- The truncated cross term on the coordinates is measurable (for any norm ε). -/
 private theorem measurable_coordCross (M : PNNet Ω d0 n m d3) (N : ℝ) {L : ℕ} (t : Fin L) :
-    Measurable ((coordEvent (d0 N) (n N) (m N) (d3 N) L).indicator (fun v => crossN (coordX M N L t v) (coordB M N L t v))) := by
+    Measurable ((coordEvent (d0 N) (n N) (m N) (d3 N) L).indicator
+      (fun v => crossN (coordX M N L t v) (coordB M N L t v))) := by
   have hcoord (c : InitIdx (d0 N) (n N) (m N) (d3 N) L) :
       Continuous fun v : InitDraw (d0 N) (n N) (m N) (d3 N) L => v.1 c := (continuous_apply c).comp continuous_fst
   have hmat {p q : ℕ} (sd : ℝ) (e : Fin p × Fin q → InitIdx (d0 N) (n N) (m N) (d3 N) L) :
@@ -203,6 +200,7 @@ private theorem measurable_coordCross (M : PNNet Ω d0 n m d3) (N : ℝ) {L : �
       ((measurable_pi_apply i).comp (hU t (hx t)))).div_const _
   exact hcross.indicator hE.measurableSet
 
+/-- The flip of block t fixes the stream entering block t (it reads only blocks < t). -/
 private theorem coordX_flip (M : PNNet Ω d0 n m d3) (N : ℝ) {L : ℕ} (t : Fin L)
     (v : InitDraw (d0 N) (n N) (m N) (d3 N) L) : coordX M N L t (flipV t v) = coordX M N L t v := by
   have he : (fun i j => M.We.sd N * (flipV t v).1 (.inr (.inl (i, j)))) =
@@ -220,6 +218,7 @@ private theorem coordX_flip (M : PNNet Ω d0 n m d3) (N : ℝ) {L : ℕ} (t : Fi
       omega
     exact flipV_blkB_ne hs v i j
 
+/-- The flip of block t negates block t's branch. -/
 private theorem coordB_flip (M : PNNet Ω d0 n m d3) (N : ℝ) {L : ℕ} (t : Fin L)
     (v : InitDraw (d0 N) (n N) (m N) (d3 N) L) : coordB M N L t (flipV t v) = fun i => -coordB M N L t v i := by
   have hh := M.cH_congr (N := N) t (ω := fun c => (flipV t v).1 (.inr (.inr c)))
@@ -234,6 +233,7 @@ private theorem coordB_flip (M : PNNet Ω d0 n m d3) (N : ℝ) {L : ℕ} (t : Fi
   rw [hb]
   exact linear_neg_mat_gen _ _ _
 
+/-- The flip fixes the event (block t's test reads its matrix through squares). -/
 private theorem coordEvent_flip {d w h o L : ℕ} (t : Fin L) (v : InitDraw d w h o L) :
     flipV t v ∈ coordEvent d w h o L ↔ v ∈ coordEvent d w h o L := by
   simp only [coordEvent, Set.mem_ofPred_eq, eA, eB, flipV_emb, flipV_out, flipV_blkA]
@@ -264,17 +264,14 @@ theorem horth_of_flipLaw (hg : PNIsGauss M Lb Ze Za Zb Zo)
       · rw [Set.indicator_of_mem hω, Set.indicator_of_mem (he.1 hω), hx l hl.le, hb t]
       · have hmiss : initV M Lb Ze Za Zb Zo N ω ∉ E := fun h => hω (he.2 h)
         rw [Set.indicator_of_notMem hω, Set.indicator_of_notMem hmiss]
-    _ = 0 := by
-      refine integral_comp_eq_zero_of_odd_law (hasLaw_map (hV N)) (flipV t) (hs N t) (G := G)
-        (measurable_coordCross M N t).aestronglyMeasurable fun v => ?_
-      dsimp only [G]
-      have he := coordEvent_flip t v
-      by_cases hv : v ∈ E
-      · rw [Set.indicator_of_mem (he.2 hv), Set.indicator_of_mem hv, coordX_flip M N t v, coordB_flip M N t v]
-        exact crossN_neg_gen _ _
-      · have hflip : flipV t v ∉ E := fun h => hv (he.1 h)
-        rw [Set.indicator_of_notMem hv, Set.indicator_of_notMem hflip, neg_zero]
+    _ = ∫ v, G v ∂(volume.map (initV M Lb Ze Za Zb Zo N)) :=
+      (hasLaw_map (hV N)).integral_comp (measurable_coordCross M N t).aestronglyMeasurable
+    _ = 0 := integral_ind_odd E (flipV t) (hs N t) (coordEvent_flip t) _ fun v _ => by
+      rw [coordX_flip M N t v, coordB_flip M N t v]
+      exact crossN_neg_gen _ _
 
+open scoped Classical in
+/-- The flip preserves the Gaussian law times any input law. -/
 private theorem measurePreserving_flipV {d w h o L : ℕ} (t : Fin L) (ν : Measure (Fin d → ℝ)) [SFinite ν] :
     MeasurePreserving (flipV t) ((gaussPi (InitIdx d w h o L)).prod ν) ((gaussPi (InitIdx d w h o L)).prod ν) := by
   have hz : MeasurePreserving (flipZ t) (gaussPi (InitIdx d w h o L)) (gaussPi (InitIdx d w h o L)) := by
@@ -306,6 +303,7 @@ theorem hasLaw_gaussPi_restrict {α ι κ : Type} [MeasurableSpace α] [Fintype 
     ⟨(measurable_pi_iff.2 fun c => measurable_pi_apply (e c)).aemeasurable, gaussPi_map_restrict he⟩
   exact hR.fun_comp hZ
 
+/-- A `gaussPi` vector has independent standard Gaussian entries. -/
 private theorem gaussPi_entry_laws {α ι : Type} [MeasurableSpace α] [Fintype ι] [DecidableEq ι]
     {μ : Measure α} [IsProbabilityMeasure μ] {Z : α → ι → ℝ} (hZ : HasLaw Z (gaussPi ι) μ) :
     iIndepFun (fun c ω => Z ω c) μ ∧ ∀ c, HasLaw (fun ω => Z ω c) (gaussianReal 0 1) μ :=
@@ -314,7 +312,8 @@ private theorem gaussPi_entry_laws {α ι : Type} [MeasurableSpace α] [Fintype 
 
 variable [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {A : Finset String} {r : String → ℝ}
 
-/-- The natural alpha = 1/2 bound on `PNEvent` derives HORTH and HDEPTH from `PNBase0`, `PNIsGauss`,
+open scoped Classical in
+/-- The natural alpha = 1/2 bound on `PNEvent` derives HORTH and HDEPTH (κ = 0) from `PNBase0`, `PNIsGauss`,
     the joint Gaussian init law and measurability. -/
 theorem prenorm_trained_half_gauss_natural (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ}
     (H0 : PNBase0 M Lb A r muHalf (PreNorm.depth (-1/2)))
@@ -323,7 +322,7 @@ theorem prenorm_trained_half_gauss_natural (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω
     (hg : PNIsGauss M Lb Ze Za Zb Zo) (hmeas : PNMeas M) (hmZ : ∀ N, Measurable (initZ Lb Ze Za Zb Zo N))
     (hJ : PNJointInitLaw M Lb Ze Za Zb Zo) :
     (∀ i (hi : i < PreNorm.valsHalf.length),
-      ChangeR A r (M.q (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.valsHalf[i]) ∧ PNHDepth M Lb (PNEvent Lb Ze Za Zb Zo) ∧
+      ChangeR A r (M.q (PNEvent Lb Ze Za Zb Zo) Lb i) PreNorm.valsHalf[i]) ∧ PNHDepthAdd M Lb (PNEvent Lb Ze Za Zb Zo) ∧
     (∀ N : ℝ, volume (PNEvent Lb Ze Za Zb Zo N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (d0 N + n N))
       + (Lb N : ENNReal) * (2 * ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + m N)))
       + ENNReal.ofReal ((9 * Real.exp (-8)) ^ (n N + d3 N))) := by

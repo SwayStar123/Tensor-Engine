@@ -417,7 +417,7 @@ theorem hdepth_of_flow {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, S
     (heps : 0 < M.eps) (hX : ∃ Cx, ∀ N ω, ms (d0 N) (M.X0 N ω) ≤ Cx) (huS0 : uS ≤ 0)
     (hk : UB (fun N => M.kres N ^ 2 * (Lb N : ℝ)) 0)
     (hLU : UB (fun N => (Lb N : ℝ) * (sA N + tA N + sB N + tB N)) 0)
-    (hKH : PNInitHolder M Lb E) : PNHDepth M Lb E := by
+    (hKH : PNInitHolder M Lb E) : PNHDepthAdd M Lb E := by
   obtain ⟨K, hK0, hKF, hKi, hKm⟩ := hKH
   obtain ⟨Cx0, hX0⟩ := hX
   let Cx := max Cx0 0
@@ -455,9 +455,8 @@ theorem hdepth_of_flow {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, S
   let R : ℝ → ℝ := fun N => C * (∫ ω, (1 + K N ω) ^ 12)
   have hR (N : ℝ) : 0 ≤ R N :=
     mul_nonneg hC (integral_nonneg (hpow N))
-  refine ⟨0, le_rfl, R, hR, UB.const_mul C hC hKm, ?_⟩
+  refine ⟨R, hR, UB.const_mul C hC hKm, ?_⟩
   intro N hN j hj
-  simp only [zero_mul, zero_add]
   by_cases hj0 : j = 0
   · subst j
     have hz : (E N).indicator (fun _ : Ω N => (0 : ℝ)) = fun _ => 0 :=
@@ -534,7 +533,7 @@ variable {A : Finset String} {r : String → ℝ}
 /-- **HDEPTH from the init maps' Hölder bound under the alpha = 1/2 base hypotheses**: `hdepth_of_flow` on the
     gains of `half_gains`, for ANY Adam history. -/
 theorem hdepth_of_initHolder (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
-    (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2))) (hKH : PNInitHolder M Lb E) : PNHDepth M Lb E := by
+    (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2))) (hKH : PNInitHolder M Lb E) : PNHDepthAdd M Lb E := by
   obtain ⟨gE, sE, tE, gA, sA, tA, gB, sB, tB, gO, sO, tO, G, huS0, hk, hLU⟩ := half_gains hr H
   exact hdepth_of_flow G H.heps H.hX huS0 hk hLU hKH
 
@@ -549,6 +548,6 @@ theorem prenorm_trained_half_flow (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d
     (hKH : PNInitHolder M Lb E) :
     ∀ i (hi : i < PreNorm.valsHalf.length), ChangeR A r (M.q E Lb i) PreNorm.valsHalf[i] :=
   prenorm_trained_half_of hr H fun _ _ _ _ _ _ _ _ _ _ _ _ _ G huS0 hk hLU =>
-    ⟨⟨hmeas, horth, hdepth_of_flow G H.heps H.hX huS0 hk hLU hKH⟩, hEm⟩
+    ⟨⟨hmeas, horth, (hdepth_of_flow G H.heps H.hX huS0 hk hLU hKH).toHDepth⟩, hEm⟩
 
 end TensorEngine.Rules.TrainedDeep
