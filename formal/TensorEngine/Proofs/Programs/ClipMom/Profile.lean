@@ -68,7 +68,19 @@ variable {F} {T : ℕ} {ℓ β A R ν : ℝ}
 /-- P71 (4.7), (4.12) with the fan-in of the original matrix in either orientation. -/
 theorem BoundedLip.col_energy (h : F.BoundedLip T ℓ β) (hB : Balanced N R ν) {k : ℕ} (hk : k < T)
     (W : WIdx S N → ℝ) : vn (F.col W k) ≤ opNormMax S N W * (β * Real.sqrt (R * ν)) := by
-  sorry
+  let x := F.input k (F.paddedHistory W k)
+  have hin : vn (fun i : Fin (N (S.inputClass k)) => x i) ≤ β * Real.sqrt (N (S.inputClass k)) :=
+    vn_le_of_abs_le h.β_nonneg fun i => h.bounded k hk (F.paddedHistory W k) i
+  have hwidth := Real.sqrt_le_sqrt (hB.upper (S.inputClass k))
+  have hM := opNormMax_nonneg S N W
+  have hW : W ∈ operatorEvent S N (opNormMax S N W) := (mem_operatorEvent_iff S N hM).2 le_rfl
+  -- The executed orientation uses the same operator bound for the original matrix.
+  have hcol : F.col W k = fun i => applyOp S N W k x i := funext (h.step W k hk)
+  rw [hcol]
+  calc
+    _ ≤ opNormMax S N W * vn (fun i : Fin (N (S.inputClass k)) => x i) :=
+      oriented_operator_bound S W k x hM (hW (S.mat k))
+    _ ≤ _ := mul_le_mul_of_nonneg_left (hin.trans (mul_le_mul_of_nonneg_left hwidth h.β_nonneg)) hM
 
 /-- P71 Lemma 6, unnormalised column differences on the operator event. -/
 theorem BoundedLip.col_seed_lipschitz (h : F.BoundedLip T ℓ β) (hB : Balanced N R ν) {k : ℕ} (hk : k < T)
@@ -81,7 +93,57 @@ theorem BoundedLip.col_seed_lipschitz (h : F.BoundedLip T ℓ β) (hB : Balanced
 theorem BoundedLip.eventMean_col (h : F.BoundedLip T ℓ β) (hB : Balanced N R ν) {k : ℕ} (hk : k < T)
     {H : ℝ} (hH : 0 ≤ H) (i : Fin (N (S.outputClass k))) :
     |eventMean S N H (fun W => F.col W k i)| ≤ Real.sqrt R * H * β := by
-  sorry
+  classical
+  let n := N (S.outputClass k)
+  let E := operatorEvent S N H
+  let B := Real.sqrt R * H * β
+  have hn : (0 : ℝ) < n := by exact_mod_cast hB.pos (S.outputClass k)
+  have hB0 : 0 ≤ B := mul_nonneg (mul_nonneg (Real.sqrt_nonneg _) hH) h.β_nonneg
+  -- The output width absorbs the balance floor in the energy estimate.
+  have henergy (W : WIdx S N → ℝ) (hW : W ∈ E) : vn (F.col W k) ≤ Real.sqrt n * B := by
+    calc
+      vn (F.col W k) ≤ opNormMax S N W * (β * Real.sqrt (R * ν)) := h.col_energy hB hk W
+      _ ≤ H * (β * Real.sqrt (R * ν)) := mul_le_mul_of_nonneg_right
+        ((mem_operatorEvent_iff S N hH).1 hW) (mul_nonneg h.β_nonneg (Real.sqrt_nonneg _))
+      _ = Real.sqrt ν * B := by
+        rw [Real.sqrt_mul (zero_le_one.trans hB.R_one_le)]
+        dsimp only [B]
+        ring
+      _ ≤ _ := mul_le_mul_of_nonneg_right (Real.sqrt_le_sqrt (hB.lower (S.outputClass k))) hB0
+  have hint (j : Fin n) : IntegrableOn (fun W => F.col W k j) E (law S N) :=
+    integrableOn_of_bounded S (h.meas k hk j) H fun W hW =>
+      (abs_le_vn (F.col W k) j).trans (henergy W hW)
+  -- Cauchy–Schwarz bounds the signed sum by the width times the mean bound.
+  have hsum (W : WIdx S N → ℝ) (hW : W ∈ E) : ‖∑ j : Fin n, F.col W k j‖ ≤ (n : ℝ) * B := by
+    rw [Real.norm_eq_abs]
+    refine (abs_sum_le_sum_abs _ _).trans ((sum_abs_le_vn (F.col W k)).trans ?_)
+    calc
+      _ ≤ Real.sqrt n * (Real.sqrt n * B) := mul_le_mul_of_nonneg_left (henergy W hW) (Real.sqrt_nonneg _)
+      _ = _ := by rw [← mul_assoc, Real.mul_self_sqrt hn.le]
+  -- Swapping j and i preserves the restricted law and exchanges their integrals.
+  let I (j : Fin n) := ∫ W in E, F.col W k j ∂law S N
+  have hswap (j : Fin n) : I j = I i := by
+    let π : CoordinatePerm N := swapPerm (S.outputClass k) j i
+    calc
+      I j = ∫ W in E, F.col (permuteWeights S π W) k j ∂law S N :=
+        (setIntegral_permute S π H (h.meas k hk j)).symm
+      _ = I i := by simp only [I, h.perm k hk, π, swapPerm_self, Equiv.swap_apply_left]
+  have htotal : (∫ W in E, ∑ j : Fin n, F.col W k j ∂law S N) = (n : ℝ) * I i := by
+    calc
+      _ = ∑ j : Fin n, I j := integral_finsetSum univ fun j _ => hint j
+      _ = ∑ _j : Fin n, I i := sum_congr rfl fun j _ => hswap j
+      _ = _ := by rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
+  -- Integrate the sum and cancel the positive number of output coordinates.
+  have hb := norm_setIntegral_le_of_norm_le_const (μ := law S N) (s := E)
+    (f := fun W => ∑ j : Fin n, F.col W k j) (measure_lt_top _ _) hsum
+  rw [htotal, Real.norm_eq_abs, abs_mul, abs_of_pos hn, mul_assoc] at hb
+  have hI : |I i| ≤ B * (law S N E).toReal := le_of_mul_le_mul_left hb hn
+  change |I i / (law S N E).toReal| ≤ B
+  rcases (ENNReal.toReal_nonneg (a := law S N E)).eq_or_lt with h0 | hpos
+  · rw [← h0, div_zero, abs_zero]
+    exact hB0
+  · rw [abs_div, abs_of_pos hpos, div_le_iff₀ hpos]
+    exact hI
 
 /-- P71 (4.18)–(4.20) propagate input defects measured on the original prefix under the same seed. -/
 theorem BoundedLip.col_gap_sq {Y : ProfileRun S N} (hy : Y.BoundedLip T ℓ β) (hx : F.Executes T)
