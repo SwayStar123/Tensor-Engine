@@ -2905,7 +2905,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
         df = (after - before) / eta
         aligned[name] = float(-(df * dl).sum()) / dl_norm
         rms[name] = float(df.pow(2).mean().sqrt())
-        changes[name] = {t: _rms([x - y for x, y in zip(recorded[t], rec[t])]) / eta for t in recorded}
+        changes[name] = {t: _rms([_change(x, y) for x, y in zip(recorded[t], rec[t])]) / eta for t in recorded}
     for table, quantity in ((gain, "gain"), (l1, "gradient l1 norm"), (f2, "gradient squared norm"),
                             (fro, "step norm"), (aligned, "aligned change"), (rms, "function-space step RMS")):
         for key, value in table.items():

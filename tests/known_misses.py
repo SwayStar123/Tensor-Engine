@@ -631,9 +631,9 @@ MISSES: tuple[Miss, ...] = (
 )
 
 
-def listed(group: str) -> dict:
-    """The group's misses: key -> the value its test pins (none: every check of the group must pass)."""
-    return {m.key: m.value for m in MISSES if m.group == group}
+def listed(group: str, model: str = "") -> dict:
+    """The group's misses (on release model ``model``): key -> the value its test pins (none: every check passes)."""
+    return {m.key: m.value for m in MISSES if m.group == group and m.model == model}
 
 
 def release_blockers() -> list[Miss]:

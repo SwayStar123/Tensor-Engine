@@ -1,18 +1,18 @@
-"""The release models (`tests.known_misses.RELEASE_MODELS`): the demos' dense Llama and its GDN / KDA hybrids
-(`demos.plan.VARIANTS`) at the proxy, as their predictions trace them, and the DeepSeek-V4.1 replica
-(`models.frontier.REPLICAS`) along its trace axes; each traced, derived and rendered as the engine arm renders it
-(`release.arms`: `MultiplierFree`, `engine_training`). ``cpu``: the sizes the executed checks run at
-(`tests/test_release_checks.py`): the Llamas' layer patterns at small fixed dimensions (`CPU`); the replica is CPU-sized."""
+"""The release models (`tests.known_misses.RELEASE_MODELS`) as experiments/release builds them: the demos' dense Llama
+and its GDN / KDA hybrids at the proxy (`demos.predictions.proxy_config`, as their predictions trace them) and the
+release's DeepSeek-V4.1 proxy (`release.sweep.base_config`), each traced, derived and rendered by the engine arm
+(`release.arms.derived`: `MultiplierFree`, `engine_training`). V4.1 traces at sequence V41_TRACE_SEQ, not its 1024:
+1024, 256 and 192 exceed the 24 GB job (128 peaks at 17 GiB). ``cpu``: the same configs at the executed checks' sizes
+(`CPU`), whose rules must equal the released ones (`tests/test_release_checks.py`)."""
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from typing import Callable
 
-import torch
-
-CPU = {"width": 32, "head_dim": 8, "vocab": 256, "seq": 16}    # 4 heads at the base width: GQA's kv heads (heads / 4)
-REPLICA = "deepseek_v41"
-REPLICA_SEQUENCES = 2
+V41 = "deepseek_v41"
+V41_TRACE_SEQ = 128
+CPU = {"width": 32, "vocab": 256}
+CPU_ARCH = {"llama": {"head_dim": 8, "seq": 16}, "deepseek": {"seq": 64}}     # head_dim 8: 4 heads at the base width
 
 
 @dataclass(frozen=True)
@@ -26,27 +26,31 @@ class Release:
 
 def names() -> tuple[str, ...]:
     from experiments.demos.plan import VARIANTS
-    return (*(f"llama {variant}" for variant in VARIANTS), REPLICA)
+    return (*(f"llama {variant}" for variant in VARIANTS), V41)
+
+
+def config(name: str, cpu: bool = False):
+    """``name``'s engine-arm run config as released (``cpu``: at the CPU sizes, its traced widths the base and twice)."""
+    from experiments.release.config import RunConfig
+    from experiments.release.sweep import PROTOCOL, base_config
+    if name == V41:
+        width, depth = PROTOCOL["proxy"]["deepseek"]
+        cfg = RunConfig(**{**base_config("small", "P", "deepseek", "engine", width, depth, 0.0, 1), "name": name,
+                           "seq": V41_TRACE_SEQ})
+    else:
+        from experiments.demos.predictions import TRACE_SEQ, proxy_config
+        cfg = proxy_config(name.removeprefix("llama "), seq=TRACE_SEQ)
+    if not cpu:
+        return cfg
+    sizes = {**CPU, **CPU_ARCH[cfg.arch]}
+    if cfg.arch == "deepseek":
+        from experiments.models.deepseek import Dims
+        sizes["dims"] = asdict(Dims(head_dim=8))
+    return replace(cfg, **sizes, trace_axes={**cfg.trace_axes, "width": [CPU["width"], 2 * CPU["width"]]})
 
 
 def release(name: str, cpu: bool = False) -> Release:
     """``name``'s model traced, derived and rendered as released (expensive at full size: minutes, gigabytes)."""
     from experiments.release import arms
-    from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, trace
-    if name == REPLICA:
-        from experiments.models.frontier import REPLICAS
-        rep = REPLICAS[REPLICA]
-        build = lambda **sizes: rep.build(**sizes)  # noqa: E731
-        example = lambda model: (torch.randint(0, 256, (REPLICA_SEQUENCES, rep.seq)),)  # noqa: E731
-        torch.manual_seed(0)
-        # the batch / duration reference of `engine_training`'s rules: the traced step, one step's tokens
-        traced = trace(build, example, None, {"idx": "BT"}, axes=rep.trace_axes,
-                       scale_bases={"batch": REPLICA_SEQUENCES, "tokens": REPLICA_SEQUENCES * rep.seq})
-        d = derive_for(traced.graph, ADAM)
-        return Release(build, example, traced, d, parameterize(d, ADAM, MultiplierFree(),
-                                                               training=arms.engine_training(d)))
-    from experiments.demos.predictions import TRACE_SEQ, proxy_config
-    cfg = proxy_config(name.removeprefix("llama "), seq=TRACE_SEQ)
-    if cpu:
-        cfg = replace(cfg, **CPU, trace_axes={"width": [CPU["width"], 2 * CPU["width"]]})
+    cfg = config(name, cpu)
     return Release(*arms._builders(arms._engine_key(cfg)), *arms.derived(cfg))
