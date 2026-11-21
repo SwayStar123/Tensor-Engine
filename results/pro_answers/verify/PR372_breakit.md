@@ -8,12 +8,12 @@ Break-it referee for PR #372 (`cl-initholder-verify`, head 2d0e057d3, base maste
 Build completed successfully (3592 jobs).   # python tools/lean_cache.py build TensorEngine.Proofs.TrainedDeep
 Build completed successfully (6352 jobs).   # python tools/lean_cache.py build   (default targets; importers incl. TrainedStack)
 lean cache: 2821 modules fetched, 0 objects uploaded        # both runs: nothing was elaborated locally
-21 / 21 changed .lean files: rc=0, 0 errors, 0 sorry        # `lake env lean <file>` on every Lean file of the PR diff
+22 / 22 changed .lean files: rc=0, 0 errors, 0 sorry        # `lake env lean <file>` on every Lean file of the PR diff
 6 passed in 7.08s ; lean skips: 0                           # TE_REQUIRE_LEAN=1 pytest tests/test_claims_trained_deep.py -n 2
 python -m tensor_engine.claims --write: no diff
 ```
 
-- The cache build proves nothing by itself (all 2821 modules fetched). I therefore re-elaborated each of the 21 Lean files the PR touches against the cached imports: all pass. A `--no-cache` build of the whole closure was not run.
+- The cache build proves nothing by itself (all 2821 modules fetched). I therefore re-elaborated each of the 22 Lean files the PR touches against the cached imports: all pass. A `--no-cache` build of the whole closure was not run.
 - Axioms, by a meta-program walking proof terms (not only the generated `#print axioms` list):
   - `prenorm_adam_trained_alpha_half_gauss_identity_holds`: 1546 `TensorEngine` declarations in its closure, 570 theorems; union of axioms `[propext, Classical.choice, Quot.sound]`; none with another axiom; no `axiom` or `opaque` declaration in the closure.
   - `prenorm_trained_nonvacuous_history_half_gauss_identity_holds`: 1679 declarations, 645 theorems, same result.
