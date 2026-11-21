@@ -1,0 +1,69 @@
+## Table 1. AdamW scaling in the noise-dominated regime
+
+Each tuple gives the exponents of **\((n,L,B,D)\)**, applied relative to \((256,1,8,2^{20})\). I use **\(\mu=1\) for every parameter tensor** and multiply each residual branch by **\(1/L\)** immediately before adding it to the residual stream. This equals one at the reference depth.
+
+The table preserves two settings from the tuned model: the ratio of Adam’s \(\epsilon\) to the minibatch gradient RMS, and the cumulative fractional weight decay over the run. For **every row**, both \(1-\beta_1\) and \(1-\beta_2\) have exponents **\((0,0,1,-1)\)** in the slow-memory regime. AdamW has no additional momentum coefficient.
+
+| PyTorch `named_parameters()` name | Init std | Learning rate \(\eta\) | Adam \(\epsilon\) | Weight decay \(\lambda\) |
+|---|---|---|---|---|
+| `tok.weight` | \((0,0,0,0)\) | \((0,0,\tfrac12,-\tfrac12)\) | \((-1,0,-\tfrac12,0)\) | \((0,0,\tfrac12,-\tfrac12)\) |
+| `blocks.*.attn_norm.weight`, `blocks.*.mlp_norm.weight` | Exactly ones | \((0,0,\tfrac12,-\tfrac12)\) | \((-1,-1,-\tfrac12,0)\) | \((0,0,\tfrac12,-\tfrac12)\) |
+| `blocks.*.mixer.wq.weight`, `blocks.*.mixer.wk.weight`, `blocks.*.mixer.wv.weight`, `blocks.*.mixer.wo.weight` | \((-\tfrac12,0,0,0)\) | \((-1,0,\tfrac12,-\tfrac12)\) | \((-1,-1,-\tfrac12,0)\) | \((1,0,\tfrac12,-\tfrac12)\) |
+| `blocks.*.mlp.w1.weight`, `blocks.*.mlp.w3.weight`, `blocks.*.mlp.w2.weight` | \((-\tfrac12,0,0,0)\) | \((-1,0,\tfrac12,-\tfrac12)\) | \((-1,-1,-\tfrac12,0)\) | \((1,0,\tfrac12,-\tfrac12)\) |
+| `norm.weight` | Exactly ones | \((0,0,\tfrac12,-\tfrac12)\) | \((-1,0,-\tfrac12,0)\) | \((0,0,\tfrac12,-\tfrac12)\) |
+| `out.weight` | \((-1,0,0,0)\) | \((-1,0,\tfrac12,-\tfrac12)\) | \((0,0,-\tfrac12,0)\) | \((1,0,\tfrac12,-\tfrac12)\) |
+
+For an RMSNorm gain, the initialized value has exponents \((0,0,0,0)\). Its standard deviation is exactly zero and has no meaningful power-law exponent. **`out.weight` is the only tensor whose source initialization needs a different width exponent.** Set its standard deviation to its reference standard deviation times \(256/n\). The source’s fan-in initialization already gives the required exponent for all seven block matrices.
+
+## Width and depth derivation
+
+A block matrix has \(\Theta(n)\) inputs of order one per output coordinate. Its centered, independently initialized weights add in RMS, giving a preactivation of order \(\sqrt n\,\sigma_{\rm init}\). This fixes \(\sigma_{\rm init}=\Theta(n^{-1/2})\). During training, a dense weight update has a component aligned with the input that produced the gradient. If the entry update has scale \(u\), that component changes a preactivation by \(\Theta(nu)\). A maximal order-one feature change therefore takes \(u=\Theta(n^{-1})\). An embedding lookup and a learned RMSNorm gain act coordinatewise, so their corresponding update scale is \(\Theta(1)\).
+
+For depth, let \(r_L\) multiply each branch. At initialization each branch’s final matrix is fresh and centered, so the accumulated residual additions have RMS \(O(\sqrt{2L}\,r_L)\). During learning, order-one changes of the **unscaled** branch outputs can add coherently on a trained feature, giving \(\Theta(2Lr_L)\). Taking \(r_L=1/L\) keeps that total order one and lets the features *inside* each branch move by order one. This is the CompleteP depth choice. It explains the zero \(L\) exponent in the block learning rates and the \(-1\) exponent in their gradient scales.
+
+| Parameter group | Reason for its rule |
+|---|---|
+| Token embedding | A lookup returns one row. An order-one change of a selected coordinate gives an order-one feature change. Its gradient receives the residual-stream adjoint, of order \(1/n\). |
+| Block RMSNorm gains | Each gain multiplies one normalized coordinate. Its gradient passes through one residual-branch multiplier, giving order \(1/(nL)\). |
+| Attention projections | All four projections have fan-in proportional to \(n\). Head dimension, sequence length and the four-way GQA sharing are fixed. Per-head QK normalization, RoPE and the attention scale \(1/\sqrt{64}\) introduce no growing dimension. Each weight gradient has order \(1/(nL)\). |
+| SwiGLU projections | Both gate projections have fan-in \(n\), and the down projection has fan-in \(11n/4\). The two order-one gate activations and their derivatives preserve the powers of \(n\). Each weight gradient has order \(1/(nL)\). |
+| Final RMSNorm gain | Its coordinatewise update can be order one. Its gradient sees the readout adjoint directly, giving order \(1/n\) with no branch factor. |
+| Untied readout | A trained hidden-feature change aligned with the readout can change a logit by order \(n\sigma_{\rm out}\). Taking \(\sigma_{\rm out}=\Theta(1/n)\) makes this order one. Initial logits then have RMS \(O(n^{-1/2})\), while cross-entropy supplies an order-one logit derivative at fixed vocabulary. The readout weight gradient consequently has order one, and the hidden adjoint has order \(1/n\) per coordinate. |
+
+In particular, the branch factor \(1/L\) appears in Adam’s **\(\epsilon\)** because it appears in the raw gradient. Adam’s moment normalization cancels that factor in the adaptive update when \(\epsilon\) tracks the same gradient scale.
+
+## Batch and duration derivation
+
+Write \(s_p\) for the per-sequence gradient-noise standard deviation of a representative active entry in group \(p\), and write \(|A_p|=c_p s_p/\sqrt D\). Its **raw minibatch gradient RMS** is
+\[
+G_p=s_p R_p,\qquad R_p=\sqrt{\frac1B+\frac{c_p^2}{D}}.
+\]
+A bias-corrected second moment estimates \(G_p^2\). Since PyTorch adds \(\epsilon\) **outside** the square root, preserving its tuned effect gives \(\epsilon_p\propto G_p\).
+
+At a fixed positive fraction of the run, the bias-corrected first moment averages \(\Theta(S)\) minibatches. With fresh minibatch noise, its noise standard deviation is \(\Theta(s_p/\sqrt{BS})=\Theta(s_p/\sqrt D)\), using \(BS=D/32\). Its mean has the same \(D\) exponent. The typical adaptive update therefore has batch and duration factor \(1/(\sqrt D\,R_p)\). Holding the run distance fixed gives
+\[
+S\eta_p\,\frac{1}{\sqrt D\,R_p}=\Theta(1).
+\]
+This calculation uses the slow first moment. At the first step, bias correction gives \(\hat m_1=g_1\). The larger early updates have an integrable \(t^{-1/2}\) noise transient and give the same run-distance power.
+
+For decoupled decay, the retained fraction after \(S\) steps is \((1-\eta_p\lambda_p)^S\). Thus a fixed nonzero cumulative decay gives \(\lambda_p\propto 1/(S\eta_p)\) for small per-step shrinkage. If an exact retained fraction \(\rho_p\) matters for a short run, use \(\lambda_p=(1-\rho_p^{1/S})/\eta_p\).
+
+## Table 2. Batch and duration factors across the crossover
+
+These factors multiply the \(n,L\) rules in Table 1 and are normalized to their values at the reference point. The last two columns give **\((B,D)\)** exponents. The crossover occurs at \(c_p^2B/D\asymp1\). Noise dominance at the reference point alone does not determine \(c_p\).
+
+| Quantity | Batch and duration factor | Noise dominated | Mean dominated |
+|---|---|---|---|
+| Init scale, parameter multiplier, residual multiplier | \(1\) | \((0,0)\) | \((0,0)\) |
+| \(\eta_p\) | \(\sqrt{B/D}\,\sqrt{1+c_p^2B/D}\) | \((\tfrac12,-\tfrac12)\) | \((1,-1)\) |
+| \(\epsilon_p\) | \(\sqrt{B^{-1}+c_p^2D^{-1}}\) | \((-\tfrac12,0)\) | \((0,-\tfrac12)\) |
+| \(\lambda_p\), fixed cumulative decay | \(\sqrt{B/D}\,/\,\sqrt{1+c_p^2B/D}\) | \((\tfrac12,-\tfrac12)\) | \((0,0)\) |
+| \(1-\beta_1,\ 1-\beta_2\), slow memories | \(1/S=32B/D\) | \((1,-1)\) | \((1,-1)\) |
+
+## Assumptions and limits of determination
+
+- **Initialization and data.** Weight draws are centered and independent across matrices and layers, and each fresh matrix is independent of its input. The embedding and untied readout are independent. Activations have bounded order-one coordinate moments, residual-stream RMS stays order one, and the data exercise the attention and gate derivatives. The rules apply to typical active coordinates. An embedding row absent from the data has zero data gradient.
+- **Feature alignment.** Dense updates have a nonvanishing aligned component on relevant training inputs. Branch changes can align across depth on a learned feature. Backpropagated signals through fresh hidden matrices have ordinary RMS scaling, and the residual Jacobians preserve the order of the stream adjoint. Per-entry gradient variances alone cannot establish these alignment properties.
+- **Optimizer state and sampling.** Moments begin at zero and use bias correction. Minibatch noise is fresh or sufficiently weakly correlated across steps, its moments are controlled, and its scale and the mean-gradient scale remain representative over a fixed fraction of the run. The group’s \(c_p\) carries no further powers of width or depth. Without a temporal-noise assumption, the learning-rate rule is **undetermined** from the given marginal variance alone. For example, reusing the same noise every step would allow an order-\(S\eta\) coherent displacement even in the noise-dominated regime.
+- **Memory convention and feasible runs.** With memory defined as \(1/(1-\beta_i)\), use \(1-\beta_i=(1-\beta_{i,0})4096/S\) wherever this gives a valid slow memory, with \((\beta_{1,0},\beta_{2,0})=(0.9,0.95)\). With exact exponential time constants, use \(\beta_i=\beta_{i,0}^{4096/S}\). Then \(1-\beta_i\) has the stated long-run exponent and a nonmonomial short-run correction. A realizable run requires \(S=D/(32B)\) to be a positive integer. Along paths with \(S\to\infty\) and fixed \(c_p\), the noise-dominated column applies asymptotically.
+- **What transfer fixes.** The \(\epsilon\) and \(\lambda\) rules preserve the effects of their tuned reference values. Stability and order-one feature learning alone leave their exponents **undetermined** when their effects may vanish. A reference decay of zero can stay zero, and an asymptotically negligible \(\epsilon\) has no identifiable exponent from feature updates. The crossover formulas give scaling up to constants. Exact Adam trajectories depend on the gradient distribution and its history.

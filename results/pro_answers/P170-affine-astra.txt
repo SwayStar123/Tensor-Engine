@@ -1,0 +1,119 @@
+## Table 1 — AdamW
+
+Each number is an exponent \(p\). A hyperparameter with exponent \(p\) takes its tuned value at \(n=256\) times \((n/256)^p\). I use **forward multiplier \(\mu=1\) for every parameter** and keep the embedding, the output of `a`, and the output of `b` at order-one entry RMS. Both Adam coefficients have exponent zero for every tensor.
+
+### ProbeGain
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `gain` | Exactly zero | 0 | 0 | −1 | 0 |
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 |
+| `a.weight` | −1/2 | 0 | −1 | −1 | +1 |
+| `b.weight` | −1/2 | 0 | −1 | −1 | +1 |
+| `out.weight` | −1 | 0 | −1 | 0 | +1 |
+
+`gain` starts at exactly one. Its entry RMS has exponent zero. Its initialization standard deviation is identically zero and has no power-law exponent.
+
+### ProbeScale
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 |
+| `a.weight` | −1/2 | 0 | −1 | −1 | +1 |
+| `b.weight` | 0 | 0 | −1/2 | −3/2 | +1/2 |
+| `out.weight` | −1 | 0 | −1 | 0 | +1 |
+
+The source multiplier \(c=(256/n)^{1/2}\) stays on `h`. **The maximal stable change in `s` is \(\Theta(c)\)** because \(\Delta s=c\,\Delta h\) exactly. This is an order-one change relative to the RMS of `s`, and it produces an order-one change at `b`. If non-degeneracy requires an *absolute* \(\Theta(1)\) change in both `h` and `s`, `ProbeScale` has no solution under that interpretation.
+
+### ProbeOffset
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 |
+| `a.weight` | −1/2 | 0 | −1 | −1 | +1 |
+| `b.weight` | −1/2 | 0 | −1 | −1 | +1 |
+| `out.weight` | −1 | 0 | −1 | 0 | +1 |
+
+To match PyTorch's default **at the reference width**, initialize `out.weight` uniformly on \(\pm 16/n\) in all three networks. In `ProbeScale`, initialize `b.weight` uniformly on \(\pm 1/16\) at every width. All other initializations follow the source. The offset stays at \(1\). There are no additional forward or residual multipliers.
+
+## Table 2 — SGD with heavy-ball momentum
+
+The momentum coefficient has exponent zero for every tensor. SGD has no \(\epsilon\).
+
+### ProbeGain
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `gain` | Exactly zero | 0 | +1 | −1 |
+| `tok.weight` | 0 | 0 | +1 | −1 |
+| `a.weight` | −1/2 | 0 | 0 | 0 |
+| `b.weight` | −1/2 | 0 | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | +1 |
+
+### ProbeScale
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | +1 | −1 |
+| `a.weight` | −1/2 | 0 | 0 | 0 |
+| `b.weight` | 0 | 0 | +1 | −1 |
+| `out.weight` | −1 | 0 | −1 | +1 |
+
+### ProbeOffset
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | +1 | −1 |
+| `a.weight` | −1/2 | 0 | 0 | 0 |
+| `b.weight` | −1/2 | 0 | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | +1 |
+
+## Derivation
+
+An independent centered weight row with entry std \(\sigma\), applied to an order-one RMS input, gives a preactivation of RMS \(\Theta(\sqrt n\,\sigma)\). A **training update** to that row can contract coherently with the same input. For SGD on one example, the row gradient is proportional to the input, and the contraction contains \(\sum_j x_j^2=\Theta(n)\). For first-step Adam with small \(\epsilon\), the corresponding contraction contains \(\sum_j |x_j|=\Theta(n)\). A fixed batch and an \(\epsilon\) comparable to the gradient preserve this width power under the assumptions below. Thus a dense row on unit-scale inputs needs a data-driven **entry update of order \(1/n\)** for an order-one local feature change.
+
+- **`out.weight`.** The logit loss gradient has order-one entries because vocabulary and batch size are fixed. The input to `out` has order-one RMS, so its weight gradient has exponent zero and its required entry update has exponent \(-1\). The initialization also uses std \(\Theta(1/n)\). An order-one hidden feature step correlated with the readout can contribute \(\Theta(n\sigma_{\rm out})\) to a logit. Choosing \(\sigma_{\rm out}=\Theta(1/n)\) makes this contribution order one. The independent initial forward contraction then gives logits of RMS \(\Theta(n^{-1/2})\), and the initial gradient entering the output of `b` has RMS \(\Theta(n^{-1})\).
+- **`a.weight`.** Its input has order-one entries, giving init std \(n^{-1/2}\). Its output receives a gradient of order \(n^{-1}\) per entry. The weight gradient, an outer product summed over a fixed batch, also has entry scale \(n^{-1}\). The required entry update is \(n^{-1}\).
+- **`b.weight` in `ProbeGain` and `ProbeOffset`.** Its input has order-one RMS in both cases, so the same init, gradient, and update powers as `a.weight` apply. The offset adds a shared input component. Centered independent initial weights still give an order-one row sum on that component, and a coherent row update of entry scale \(1/n\) also gives an order-one change.
+- **`tok.weight`.** A lookup selects a row directly. A used row needs order-one entry updates for an order-one embedding change. Backpropagation through the initialized `a.weight` gives an entry gradient of order \(n^{-1}\). Repeated uses sum over a fixed number of positions.
+- **`gain`.** Each coordinate multiplies one order-one feature. Its gradient is the sum over positions of \(h_j(\partial\ell/\partial g_j)\), with typical scale \(n^{-1}\). There is no sum over width in this parameter gradient or in its direct forward action. An order-one gain update gives an order-one change in `g`.
+- **`b.weight` in `ProbeScale`.** Write \(W=\texttt{b.weight}\) and \(B=cW\). The exact identity \(W(ch)=Bh\) makes \(B\) an ordinary hidden matrix on unit-scale inputs. Therefore \(W=B/c\) has init std \(n^{-1/2}/c=\Theta(1)\) and needs an entry update \(n^{-1}/c=\Theta(n^{-1/2})\). Its gradient is \(G_W=cG_B=\Theta(n^{-3/2})\). This same identity restores the ordinary \(n^{-1}\) gradient at `h`, including the compensation from `b.weight` in the backward pass.
+
+For **AdamW**, scaling the gradient and the outside-the-root \(\epsilon\) by the same factor scales \(\hat m\) and \(\sqrt{\hat v}\) by that factor. The normalized update then has exponent zero, so the LR exponent is the required entry-update exponent. For **SGD**, momentum has the gradient exponent, so the LR exponent is the required entry-update exponent minus the gradient exponent. In particular, `ProbeScale.b.weight` needs SGD LR exponent \(-1/2-(-3/2)=+1\).
+
+For **decoupled decay**, preserving the tuned fractional shrink per step means keeping \(\eta\lambda\) constant. This gives the negative of the LR exponent in each decay column. These decay and Adam \(\epsilon\) rules preserve the roles of the *tuned hyperparameters*. Stability alone does not uniquely determine a coefficient whose effect is allowed to vanish. A decay tuned to exactly zero stays zero.
+
+## Table T — tagged tensors under AdamW
+
+The last column is the entry RMS of \(t_{\text{after}}-t_{\text{before}}\) on the same inputs across an optimizer step. The gradients are with respect to the tagged expression itself, so `ProbeScale` `[t1]` is the post-ReLU tensor.
+
+### ProbeGain
+
+| Tag and expression | Init RMS | Init loss-gradient RMS | Step-change RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | 0 | −1 | 0 |
+| `[t2]` `g = h * self.gain` | 0 | −1 | 0 |
+
+### ProbeScale
+
+| Tag and expression | Init RMS | Init loss-gradient RMS | Step-change RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = torch.relu(self.a(self.tok(idx)))` | 0 | −1 | 0 |
+| `[t2]` `s = h * self.scale` | −1/2 | −1/2 | −1/2 |
+
+Here \(\partial\ell/\partial h=c\,\partial\ell/\partial s\). This accounts for the larger gradient exponent at `s` and the smaller forward and step-change exponents there.
+
+### ProbeOffset
+
+| Tag and expression | Init RMS | Init loss-gradient RMS | Step-change RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | 0 | −1 | 0 |
+| `[t2]` `o = h + 1.0` | 0 | −1 | 0 |
+
+## Assumptions
+
+- The source's random parameter entries are centered and independent at initialization, with independent draws across tensors. A fresh matrix is independent of its forward input. Repeated token IDs use the same embedding. Neither ReLU outputs nor offset inputs need to be centered.
+- At init the logits vanish as \(n^{-1/2}\), so the leading cross-entropy residual is the uniform class distribution minus the target, times the fixed loss-reduction factor. This permits the initial backward RMS calculation with the centered random matrices. It does not require assuming that the exact loss gradient is independent of the readout.
+- RMS describes typical coordinates and generic data with a nonzero learning signal. Batch size, positions, vocabulary, examples per step, and step count are fixed in the width limit. ReLU is active on an order-one fraction of channels. Unused embedding rows have zero data gradient on that step.
+- During training, updates retain order-one correlation, in normalized units, with the data directions that generated them. The fixed batch, successive momentum contributions, and simultaneous layer updates have no systematic cancellation of the leading learning signal. The step-change entries describe inputs receiving that signal and steps before convergence.
+- Optimizer moments start at zero, bias correction uses the stated fixed coefficients, and the reference hyperparameters give stable dynamics. Width-dependent rescaling preserves the tuned ratio of Adam \(\epsilon\) to typical gradient RMS and the tuned fractional decay per step.

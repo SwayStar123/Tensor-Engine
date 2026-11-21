@@ -1,0 +1,64 @@
+The usual \(L^{-1}\) multiplier on the attention and SwiGLU outputs is insufficient for this source. The Sinkhorn implementation attenuates even the common stream mode, and the attenuation survives at infinite depth. Table 1 gives a conditional joint width–depth scaling with a multiplier on the **whole sublayer increment**. This changes the skip path for \(L>1\). For the literal skip rule, I cannot derive transferable depth exponents from the stated setup.
+
+### Depth
+
+Write the source update as \(X^+=B^\top X+C\otimes F\). In the last Sinkhorn column normalization, each column sum becomes \(u/(u+\varepsilon)\). The preceding row normalization gives \(u\le 4\), hence
+\[
+\max_k\sum_j B_{jk}\le q=\frac{4}{4+10^{-6}}<1.
+\]
+This bound holds for all logits, including logits that scale with \(L\). In the maximum over streams and tokens of the channel RMS, the skip alone contracts by at least this factor per sublayer. If the body outputs have bounded RMS and receive a multiplier \(s\), the initialized state obeys a bound of the form
+\[
+\|X_{2L}\|\le q^{2L}\|X_0\|+K s\,\frac{1-q^{2L}}{1-q}.
+\]
+The geometric sum is the relevant nonmonomial bound for accumulated writes. It saturates at fixed \(\varepsilon\). With \(s=L^{-1}\), the terminal state tends to zero, and the fixed positive epsilon in the final RMSNorm eventually prevents normalization from restoring its scale. The bound describes the forward recurrence. It does not determine the backward sensitivity, which also involves derivatives of the body and the routing.
+
+The multiplier used in Table 1 is \(\rho=L^{-1}\), applied as follows in **both** sublayers of each block:
+\[
+X^+=X+\rho\big[(B^\top X-X)+C\otimes F\big].
+\]
+The multiplier is \(1\) at the reference depth. Over \(2L\) sublayers, the total coefficient on the increments is \(2\). The column deficit now enters each increment with coefficient \(\rho\). The same coefficient applies to the derivatives through the body, the read and write gates, and the stream mixing.
+
+With order-one transported sensitivity, each local parameter gradient has a factor \(\rho\). An SGD rate proportional to \(\rho^{-1}\) compensates for it and gives an order-one direct update to the **unscaled** local feature. Its contribution to the stream update has scale \(\rho\). The depth contributions can add coherently. For example, in the first-order loss change under SGD they enter as \(-\eta_\ell\|G_\ell\|^2\), with the same sign across layers. Thus \(L\rho=O(1)\) is the stability constraint under this alignment, and \(\rho\asymp L^{-1}\) makes the collective contribution nonvanishing.
+
+### Width
+
+An ordinary dense projection in a body has fan-in \(\Theta(n)\), so its centered initialization has std \(\Theta(n^{-1/2})\). The attention score reduction has size \(16\), the GQA sharing factor stays at four, and the sequence length is fixed. None supplies another width factor. With an order-\(n^{-1}\) coordinate cotangent in the stream, a body matrix gradient has entries of order \(\rho/n\). Applying its update to the training input contracts against a Gram entry of order \(n\), giving an order-\(\eta\rho\) feature change. An RMSNorm gain or an embedding coordinate has no such fan-in sum in its parameter update.
+
+The fixed-output `hc.fn` and `collapse.fn` require a different initialization when their gates are active. A learned scalar gate can have an order-one cotangent, with the additional \(\rho\) factor inside a sublayer. A projection row initialized at std \(n^{-1/2}\) then sends an order-\(n^{-1/2}\) coordinate gradient into the wide state, before the local depth factor. This feedback can destabilize the gate itself. For instance, an order-\(n\) upstream SGD rate acting on a gate input with an order-one Jacobian norm can produce a divergent change in its logit. Table 1 keeps \(\alpha=\Theta(1)\) and initializes the projection entries at std \(\Theta(n^{-1})\). This gives order-\(n^{-1}\) coordinate feedback. The output head uses the same std for the same feedback constraint. These centered initializations give vanishing random logits at initialization. The static routing biases set the initial gate values.
+
+For a routing slice, let \(G\) be the scale of the loss derivative with respect to its logits, including any depth factor. When the normalized input has order-one RMS, the direct logit change from its projection update has scale \(\eta n\alpha^2G\). The shared `hc.fn.weight` therefore permits a maximal order-one update in all three slices with one rate only if their \(\alpha^2G\) have the same order. Table 1 uses \(G\asymp\rho\) for each active sublayer gate and \(G\asymp1\) for the active collapse gates. These are training-signal assumptions. For example, exact doubly stochastic mixing has zero effect on identical streams, and RMSNorm with zero epsilon would erase the first sublayer’s read-gate effect on its copied embedding. The actual epsilons give scale sensitivities whose constants can be very small.
+
+The source’s all-zero routing biases also matter. With centered \(n^{-1}\) router initialization, the random routing asymmetry vanishes in the width limit. Starting with copied embeddings and permutation-symmetric biases then leaves no leading-order signal for stream differentiation. For the construction below I use bounded, deterministic, asymmetric offsets in `base_post`, `base_res`, and `collapse.base`. Their values are reference-model choices. This gives the gates a way to distinguish streams. It does not guarantee a useful gradient on arbitrary data or on the first step.
+
+### Table 1. SGD with heavy-ball momentum
+
+Each pair is the exponent of \((n/64,L)\). The gauge is \(\mu=1\) on every parameter. The \(L\) exponents use the whole-increment multiplier above. For **every row**, optimizer \(\epsilon\), Adam \(\beta_1\), and Adam \(\beta_2\) are inapplicable. Heavy-ball \(\beta=0.9\) has exponents \((0,0)\).
+
+The decay column preserves the reference per-step shrinkage \(\eta\lambda\). Zero reference decay stays zero. Stability and feature-update scaling alone do not determine \(\lambda\).
+
+| `named_parameters()` name | Init std \(\sigma\) or deterministic init | Forward \(\mu\) | SGD \(\eta\) | Decoupled \(\lambda\) | Reason |
+|---|---|---:|---:|---:|---|
+| `embed.weight` | \((0,0)\), source init | \((0,0)\) | \((1,0)\) | \((-1,0)\) | A token row receives order-\(1/n\) coordinate gradients without a fan-in sum. |
+| `blocks.*.attn.body.w{q,k,v,o}.weight` | \((-1/2,0)\), source fan-in init | \((0,0)\) | \((0,1)\) | \((0,-1)\) | The width-sized input Gram compensates the \(1/n\) in the entry gradient. The rate compensates \(\rho\). |
+| `blocks.*.mlp.body.w{1,2,3}.weight` | \((-1/2,0)\), source fan-in init | \((0,0)\) | \((0,1)\) | \((0,-1)\) | Both SwiGLU matrix dimensions are proportional to width, and the same Gram and depth factors apply. |
+| `blocks.*.{attn,mlp}.norm.weight` | Std zero, gain \(1\) | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | A channel gain receives an order-\(\rho/n\) gradient with no width-sized sum. |
+| `blocks.*.{attn,mlp}.hc.fn.weight` | \((-1,0)\), replace source fan-in init | \((0,0)\) | \((-1,1)\) | \((1,-1)\) | A fixed-output projection needs bounded feedback into the streams. Its logit update uses a width-sized Gram and an order-\(\rho\) cotangent. |
+| `blocks.*.{attn,mlp}.hc.alpha_{pre,post,res}` | Std zero, value \(0.01\) | \((0,0)\) | \((0,1)\) | \((0,-1)\) | A scalar gate has order-\(\rho\) gradient once its projected features are order one. |
+| `blocks.*.{attn,mlp}.hc.base_pre` | Std zero, zero vector | \((0,0)\) | \((0,1)\) | \((0,-1)\) | A read-logit bias has order-\(\rho\) sensitivity when the normalized read responds to it. |
+| `blocks.*.{attn,mlp}.hc.base_post` | Deterministic asymmetric \(O(1)\) vector | \((0,0)\) | \((0,1)\) | \((0,-1)\) | A write-logit bias controls the coefficient on the scaled body output. |
+| `blocks.*.{attn,mlp}.hc.base_res` | Deterministic asymmetric \(O(1)\) matrix | \((0,0)\) | \((0,1)\) | \((0,-1)\) | Active mixing-logit directions act through the scaled skip increment. Row shifts of the logits are exactly null. |
+| `collapse.fn.weight` | \((-1,0)\), replace source fan-in init | \((0,0)\) | \((-1,0)\) | \((1,0)\) | The terminal router has a width-sized input Gram with no depth multiplier. |
+| `collapse.alpha` | Std zero, value \(0.01\) | \((0,0)\) | \((0,0)\) | \((0,0)\) | Its projected features and logit cotangent can both be order one after startup. |
+| `collapse.base` | Deterministic asymmetric \(O(1)\) vector | \((0,0)\) | \((0,0)\) | \((0,0)\) | A fixed-size terminal bias directly controls the collapse weights. |
+| `norm.weight` | Std zero, gain \(1\) | \((0,0)\) | \((1,0)\) | \((-1,0)\) | The final gain receives order-\(1/n\) coordinate gradients. |
+| `head.weight` | \((-1,0)\), replace source fan-in init | \((0,0)\) | \((-1,0)\) | \((1,0)\) | Its init bounds wide-state feedback, and its logit update sums over \(n\) input channels. |
+
+### Assumptions
+
+- Braces expand into the indicated PyTorch names. Each deterministic initialization has zero sampling std, so a std exponent is inapplicable. The deterministic values and offsets have size independent of \(n,L\). For the three projections with changed random initialization, the rule is \(\sigma(n)=\sigma(64)\,64/n\).
+- Random initialization is centered and independent across tensors and layers, conditional on the input to each projection. The four copied embedding streams are identical at input. Shared KV heads, embeddings reused across tokens, and activations derived from the same state retain their correlations.
+- Stream and body features have bounded moments and nonvanishing channel RMS on the relevant data. The scaled recurrence transports order-one signals over depth. RMSNorm and Sinkhorn epsilons are fixed and positive. The gate estimates use directions that survive those operations and exclude exact null directions.
+- On training examples, weight updates align with the features that generated them, giving width-sized Gram contractions. After startup, trained heads and branches have order-one scalar contractions with the corresponding feature directions. The three sublayer routing slices have comparable depth orders of sensitivity. If a slice loses signal, its maximal rate is undetermined from shape alone, and the common `hc.fn.weight` rate need not be maximal for it.
+- The finite run includes enough steps for scalar gate signals to develop. With independent centered \(n^{-1}\) readout initialization, initial contractions with independent branch features can be \(O(n^{-1/2})\) after removing the depth factor. An alpha gradient can be smaller still because its initial projected feature is \(O(n^{-1/2})\). The table gives maximal updates for active features during training. Requiring every tensor to make such an update on the first step would need additional initialization assumptions.
+- The batch contains informative context and targets. For example, if each training sequence repeats a single token, all values within that sequence are identical at every attention layer. The attention output is then independent of the query and key scores, so `wq.weight` and `wk.weight` have zero task gradient for any scaling.
+- Momentum buffers start at zero, or at the same scales as their gradients. Batch size, sequence length, vocabulary, and step count are fixed, and there is no systematic cancellation in the finite momentum sums. The factor from summing gradients with \(\beta=0.9\) is bounded independently of width and depth.

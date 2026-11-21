@@ -1,0 +1,138 @@
+Use \(\mu=1\) for every parameter. Keep the learned hidden features at order-one RMS at initialization and give them order-one updates. In `ProbeScale`, the supplied multiplier \(c=(256/n)^{1/2}\) forces both \(s=ch\) and \(\Delta s=c\Delta h\) to have RMS \(\Theta(n^{-1/2})\). Their updates are non-degenerate in the units of \(s\). Requiring order-one raw updates to both \(h\) and \(s\) would be incompatible with the fixed map.
+
+Let \(r=n/256\). Multiply each reference hyperparameter by \(r\) raised to its table exponent. For initialization, this means the following.
+
+- In all three networks, multiply the default `out.weight` initialization by \(r^{-1/2}\). Its uniform bounds become \(\pm16/n\).
+- In `ProbeScale`, multiply the default `b.weight` initialization by \(r^{1/2}\). Its uniform bounds become \(\pm1/16\).
+- Use the source initializations for the other tensors. `gain` is deterministically one, so its RMS has exponent \(0\) and its centered standard deviation is exactly zero.
+
+The only width-dependent forward scalar is the supplied \(c\) after the ReLU. For the derivation, write \(\bar B=cB\) in `ProbeScale`, so that `b(s)` equals \(\bar B h\). In the other probes, take \(\bar B=B\). All three effective matrices \(\bar B\) have entry standard deviation \(\Theta(n^{-1/2})\).
+
+### Derivation
+
+An independent, centered hidden matrix with entry standard deviation \(\Theta(n^{-1/2})\) maps a width-\(n\) input of order-one entry RMS to another order-one feature. The sum of squared inputs controls this calculation. In `ProbeOffset`, the fixed \(1\) contributes to that sum and leaves its exponent unchanged.
+
+The readout has a different constraint. Write \(z\) for the output of `b` and \(e=\partial\ell/\partial\mathrm{logits}\). The feedback \(d_z=W_{\rm out}^{\mathsf T}e\) has entry RMS on the scale of the readout weights at initialization. A gradient-driven order-one update to \(z\) has a component aligned with this feedback. For example, for one observation the SGD contribution from `b` is proportional to \(-d_z\), and the first AdamW contribution has the same rowwise sign. The projection \(e^{\mathsf T}W_{\rm out}\Delta z=d_z^{\mathsf T}\Delta z\) thus has scale \(n\sigma_{\rm out}\) under generic training alignment. Taking \(\sigma_{\rm out}=\Theta(n^{-1})\) keeps this contribution order one and puts the initial readout on the scale of its first update. Initial logits have RMS \(\Theta(n^{-1/2})\), and the first step can change them by order one.
+
+The initial logit gradient is order one in width units. Backpropagating gives entry RMS \(\Theta(n^{-1})\) at \(z\), through \(\bar B^{\mathsf T}\), and through `a` back to the embeddings. In `ProbeScale`, the gradient at \(s\) is \(c^{-1}\) times the gradient at \(h\), so its RMS is \(\Theta(n^{-1/2})\). The ReLU gate applies when propagating from \(h\) to the preactivation.
+
+Let \(p\) be the entry RMS exponent of a parameter’s gradient and \(q\) the exponent of its **gradient-driven** parameter update.
+
+| Parameter group | \(p\) | \(q\) | Reason |
+|---|---:|---:|---|
+| `tok.weight` | \(-1\) | \(0\) | A token gathers one row, so an order-one feature update needs an order-one row update. |
+| `a.weight` | \(-1\) | \(-1\) | Its gradient pairs order-one embeddings with \(n^{-1}\) feedback, and the update sums coherently over \(n\) input coordinates. |
+| `gain` | \(-1\) | \(0\) | Its gradient is channelwise \(h\,\partial\ell/\partial g\), and its forward update has one term per channel. |
+| `b.weight` in Gain and Offset | \(-1\) | \(-1\) | Its input has order-one RMS, and the update sums coherently over \(n\) coordinates. |
+| `b.weight` in Scale | \(-3/2\) | \(-1/2\) | The gradient gets a factor \(c\) from \(s=ch\), and a raw update of size \(n^{-1/2}\) gives an effective \(\Delta\bar B\) of size \(n^{-1}\). |
+| `out.weight` | \(0\) | \(-1\) | The gradient pairs order-one features with order-one logit residuals, and the update projects onto those features over \(n\) coordinates. |
+
+The coherent sums come from the gradient’s dependence on the input. For example, with one observation the dense weight gradient is \(\delta_i x_j\). Its SGD update applied to the same input sums terms proportional to \(\delta_i x_j^2\). At the first AdamW step, each term has the same sign as \(\delta_i\) and a positive denominator. With a fixed batch and subsequent steps, the tables use the same powers when these projections retain a nonzero leading term. Stability is consistent with this alignment: entrywise \(O(n^{-1})\) updates to the effective hidden matrices have bounded operator norm, and the readout retains entry scale \(O(n^{-1})\) over a fixed number of steps.
+
+For **AdamW**, bias correction leaves the powers unchanged. With fixed betas, \(\hat m\) and \(\sqrt{\hat v}\) both carry the factor \(r^p\). Scaling \(\varepsilon\) by \(r^p\) preserves its role in the denominator, gives an order-one normalized direction, and yields learning-rate exponent \(q\). For **heavy-ball SGD**, momentum carries the gradient power \(p\), so the learning-rate exponent is \(q-p\).
+
+The AdamW rules in the tables are pure powers. If \(\varepsilon\) is held fixed instead, compensation for the crossover between the two denominator terms generally has a nonmonomial form. For a representative reference value \(v_*=\sqrt{\hat v_{\rm ref}}>0\), matching that update magnitude gives
+\[
+\eta(n)=\eta_{\rm ref}\,r^q
+\frac{v_*+\varepsilon(n)r^{-p}}{v_*+\varepsilon_{\rm ref}}.
+\]
+This matches the representative magnitude. With heterogeneous second moments, a single learning rate preserves the coordinatewise normalization when \(\varepsilon(n)r^{-p}=\varepsilon_{\rm ref}\).
+
+The weight-decay columns preserve the tuned per-step shrinkage \(\eta\lambda\), so the decay exponent is the negative of the learning-rate exponent. Stability also permits vanishing shrinkage, and zero reference decay can stay zero. Decay acts proportionally to the existing matrix, so its forward contribution follows the scale of that matrix’s output.
+
+### Table 1 — AdamW
+
+All entries are exponents. Both betas have exponent \(0\) for every row.
+
+**ProbeGain**
+
+| Parameter | Init \(\sigma\) | \(\mu\) | \(\eta\) | \(\varepsilon\) | \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) |
+| `gain` | deterministic ones | \(0\) | \(0\) | \(-1\) | \(0\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) |
+
+**ProbeScale**
+
+| Parameter | Init \(\sigma\) | \(\mu\) | \(\eta\) | \(\varepsilon\) | \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) |
+| `b.weight` | \(0\) | \(0\) | \(-1/2\) | \(-3/2\) | \(1/2\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) |
+
+**ProbeOffset**
+
+| Parameter | Init \(\sigma\) | \(\mu\) | \(\eta\) | \(\varepsilon\) | \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) |
+
+### Table 2 — Heavy-ball SGD
+
+The momentum coefficient has exponent \(0\) for every row. \(\varepsilon\) is irrelevant for SGD.
+
+**ProbeGain**
+
+| Parameter | Init \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `gain` | deterministic ones | \(0\) | \(1\) | \(-1\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) |
+
+**ProbeScale**
+
+| Parameter | Init \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `b.weight` | \(0\) | \(0\) | \(1\) | \(-1\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) |
+
+**ProbeOffset**
+
+| Parameter | Init \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) |
+
+### Table T — AdamW feature and gradient RMS exponents
+
+Per-step change is measured on the same inputs before and after a parameter update.
+
+**ProbeGain**
+
+| Tagged tensor | Init RMS | Init loss-gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `g = h * self.gain` | \(0\) | \(-1\) | \(0\) |
+
+**ProbeScale**
+
+| Tagged tensor | Init RMS | Init loss-gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = torch.relu(self.a(self.tok(idx)))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `s = h * self.scale` | \(-1/2\) | \(-1/2\) | \(-1/2\) |
+
+**ProbeOffset**
+
+| Tagged tensor | Init RMS | Init loss-gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `o = h + 1.0` | \(0\) | \(-1\) | \(0\) |
+
+### Assumptions
+
+- The embedding and linear tensors are drawn independently, with independent centered entries at their listed scales. The gain, scale, and offset are deterministic at initialization. Data are independent of the initialization. Positions with the same token share an embedding and, in these models, a prediction.
+- Because initial logits vanish in RMS, the leading initial logit residual on fixed data is the uniform probability vector minus the target, with the fixed loss-reduction factor. This permits conditioning on the data and treating the leading residual as independent of the weights. For the ReLU backward pass, one can condition on `a`, its input, and its gate. The leading downstream feedback is centered and independent of those quantities at initialization.
+- Gradients and RMS changes are typical scales on features and rows carrying training signal. Fixed-size sums over examples and repeated tokens retain nonzero leading terms. Unseen embedding rows can have zero data gradient, and individual ReLU coordinates can be inactive.
+- The lower bounds on feature movement use generic alignment of optimizer updates with training inputs and downstream feedback. They assume no exact cancellation across examples, simultaneous layer updates, or momentum history. Tuned coefficients give finite feature moments and nonzero learning signals over the fixed training horizon.
+- Optimizer state starts at zero. The number of steps and the batch, sequence, and vocabulary sizes stay fixed. The fixed momentum coefficients and Adam bias-correction factors introduce no powers of width.

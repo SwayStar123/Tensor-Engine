@@ -1,0 +1,112 @@
+Use a multiplier of \(1/L\) on **each** residual branch, keep every parameter’s forward multiplier \(\mu=1\), and initialize `out.weight` with standard deviation proportional to \(n^{-1}\). With a squared-gradient floor scaled to the gradient of each tensor, the two Adafactor variants have the same exponents.
+
+These rules describe maximal updates in active feature directions. The data specification alone cannot guarantee activity in every tensor. For example, if each sequence consists of repetitions of one token, all value vectors within a sequence are identical at initialization. The attention output is then independent of the attention scores, and the query and key gradients vanish.
+
+### Depth and initialization
+
+Write each residual addition as
+\[
+x_{\mathrm{next}}=x+\rho_L F(x),\qquad \rho_L=L^{-1}.
+\]
+Apply this to the outputs of `mixer` and `mlp` immediately before their respective additions. This gives a multiplier of one at the reference depth. The sum of the \(2L\) branch multipliers is two.
+
+With fan-in initialization, the unscaled branch outputs have order-one coordinate RMS. Each branch’s final projection is independently initialized and centered, so at initialization its residual increment has conditional mean zero given the incoming stream. The accumulated increments have coordinate RMS \(O(\sqrt{2L}\rho_L)=O(L^{-1/2})\). The embedding supplies an order-one residual stream, and each branch starts with order-one internal features.
+
+During learning, branch changes can add coherently. At the first step, both optimizers multiply each gradient entry by a positive factor, so every active tensor contributes in the same descent direction to the first-order loss change. Once an unscaled branch makes an order-one feature update, its contribution through the residual addition is of order \(\rho_L\). Keeping \(L\rho_L\) of order one allows those updates to have a finite, nonzero cumulative effect. A \(L^{-1/2}\) branch multiplier would require shrinking the individual branch updates to control a coherent sum.
+
+### Width and the readout
+
+The hidden linear maps sum over \(\Theta(n)\) inputs. Centered independent weights with standard deviation \(\Theta(n^{-1/2})\) give order-one forward features. The attention head dimension, GQA replication, and attention sequence length are fixed. QK normalization, RoPE, and the attention score factor therefore introduce no width or depth powers in this regime. The embedding is a lookup, and the learned RMSNorm gains start at one.
+
+The readout has a different constraint. If its initial entry scale is \(\sigma_{\rm out}\), the gradient it sends into an active feature coordinate is typically of that scale. An order-one feature update that follows this signal can align across \(n\) coordinates with the initial readout and move a logit by order \(n\sigma_{\rm out}\). Thus \(n^{-1}\) is the largest generic iid readout initialization scale compatible with those feature updates and bounded logit changes. Initial logits then have RMS \(O(n^{-1/2})\), and the learned readout can change them by order one on the first step. To preserve the reference initialization, multiply the source’s sampled `out.weight` by \(\sqrt{256/n}\) at initialization.
+
+With this readout, the typical per-entry gradient scale \(s\) is
+\[
+s\asymp
+\begin{cases}
+1 & \text{output head},\\
+n^{-1} & \text{token embedding and final RMSNorm gain},\\
+n^{-1}L^{-1} & \text{all block parameters, including both RMSNorm gains}.
+\end{cases}
+\]
+The loss derivative at the logits has width- and depth-independent scale. The readout sends an \(n^{-1}\)-scale signal into the residual stream, and the branch multiplier contributes one additional \(L^{-1}\) to each block parameter gradient. The direct identity path carries the residual-stream signal through depth.
+
+### Adafactor, learning rate, and decay
+
+For the unfactored optimizer, taking \(\epsilon_1\asymp s^2\) puts both the squared-gradient moment and its floor at scale \(s^2\). The first moment has scale \(s\), so the normalized update has order-one typical magnitude. The tensor-wide clipping factor has order-one scale as well.
+
+For the factored optimizer, let \(\bar S\) be the bias-corrected exponential average of \(G^2+\epsilon_1\). Its reconstructed second moment is
+\[
+\widehat V_{ij}
+=\frac{\operatorname{mean}_{j'}\bar S_{ij'}\,
+       \operatorname{mean}_{i'}\bar S_{i'j}}
+      {\operatorname{mean}_{i',j'}\bar S_{i'j'}}.
+\]
+The row and column dimensions cancel, including for the fixed-vocabulary matrices. If \(\bar S\) has scale \(s^2\), the reconstruction also has scale \(s^2\). For a vector stored as one row, this expression gives the entrywise second moment exactly.
+
+For a dense projection, the input-weight contraction of its update on active training features is of order \(n\eta\). At the first step this can be seen directly from the row identity
+\[
+\sum_a b_{ai}(Uh_a)_i=\sum_j G_{ij}U_{ij},
+\qquad G_{ij}=\sum_a b_{ai}h_{aj}.
+\]
+Here \(a\) indexes the fixed number of training positions and \(b_{ai}\) is the backpropagated signal. On an active row the right side is of order \(ns\), since each summand is nonnegative and the typical summand is of order \(s\). With \(b_{ai}\) of scale \(s\), the contraction on the left exhibits an order-\(n\) update in the active feature directions before multiplying by \(\eta\). This gives \(\eta\asymp n^{-1}\), including for the readout. A lookup row or a norm gain acts coordinatewise and permits \(\eta\asymp 1\).
+
+The tables preserve a tuned floor relative to the squared-gradient scale. A smaller positive floor is also compatible with order-one normalized updates on active entries. More generally, if the floor is chosen independently, the typical update magnitude scales as \((1+\epsilon_1/s^2)^{-1/2}\) under the assumptions below. The order-preserving learning rate across the crossover is
+\[
+\eta\asymp a\sqrt{1+\epsilon_1/s^2},
+\qquad
+a=\begin{cases}
+n^{-1}&\text{dense projection},\\
+1&\text{embedding or norm gain}.
+\end{cases}
+\]
+This compensates the update magnitude. The relative floor still determines the preconditioning.
+
+The feature-update criterion leaves weight decay optional. The tables give the scaling that preserves a tuned **nonzero per-step shrinkage** \(\eta\lambda\). Zero decay stays zero. If a different learning-rate schedule is used to compensate the floor, preserve shrinkage with \(\lambda\propto 1/\eta\).
+
+### Table 1. Unfactored Adafactor with momentum and update clipping
+
+Entries are exponent pairs \((p_n,p_L)\), applied relative to \(n=256,\ L=1\). The \(\lambda\) column assumes fixed nonzero per-step shrinkage. Both \(\beta_1=0.9\) and \(\beta_2=0.95\) have exponents \((0,0)\) for every tensor. The clipping threshold stays at one.
+
+| `named_parameters()` name | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon_1\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) | A lookup changes an active embedding coordinate directly. |
+| `blocks.*.attn_norm.weight` | Zero, initialize to one | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) | The gain acts coordinatewise and receives the attention branch gradient. |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Width-sized fan-in feeds fixed-size head normalization and score computation. |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Width-sized fan-in feeds keys shared across four query heads. |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Width-sized fan-in feeds a fixed-length attention average per head. |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | The projection combines width-many head coordinates before residual scaling. |
+| `blocks.*.mlp_norm.weight` | Zero, initialize to one | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) | The gain acts coordinatewise and receives the MLP branch gradient. |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Width-sized fan-in feeds an order-one SiLU gate input. |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | Width-sized fan-in feeds the other factor in the SwiGLU product. |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) | The projection combines \(11n/4\) channels before residual scaling. |
+| `norm.weight` | Zero, initialize to one | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) | The gain acts coordinatewise and receives the direct readout gradient. |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | The readout sums width-many features and receives order-one logit gradients. |
+
+### Table 2. Factored Adafactor with momentum and no update clipping
+
+Entries use the same convention. Both \(\beta_1=0.9\) and \(\beta_2=0.95\) have exponents \((0,0)\) for every tensor. Neither optimizer has an additional momentum coefficient.
+
+| `named_parameters()` name | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon_1\) | \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) |
+| `blocks.*.attn_norm.weight` | Zero, initialize to one | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mlp_norm.weight` | Zero, initialize to one | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `norm.weight` | Zero, initialize to one | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+
+### Assumptions
+
+- **Initialization.** Linear weights have centered independent entries at initialization and are independent across projections and of the embedding. In particular, `out.weight` is untied and independent of the initial hidden features. The source’s initialization orders suffice for the embedding and all block tensors. The readout needs the initialization change above. A deterministic gain has exactly zero standard deviation, so its standard deviation has no exponent.
+- **Dimensions and arithmetic.** Widths are multiples of 256, giving four query heads per KV head. Batch size, sequence length, vocabulary, head dimension, and training horizon stay fixed. The scaling uses arithmetic that resolves the gradients and their squared floors. RMSNorm’s numerical epsilon, RoPE, and the attention score factor stay fixed.
+- **Data and activity.** The data provide a nonzero loss signal and activate the feature directions being measured. Query and key learning requires a signal that changes attention weights and survives per-head normalization. Only rows of the embedding looked up in the training history can receive a loss-driven update. The number of such rows can be small, and its fraction of the fixed vocabulary has no \(n\) or \(L\) power.
+- **Alignment and stability.** The first-step alignment follows from positive preconditioning. Over the subsequent fixed number of steps, the scale argument assumes a nonvanishing projection of the momentum updates onto active training features wherever learning continues, and order-one feature moments and typical branch Jacobian actions. It allows coherent accumulation across branches. The orders describe typical active features at each layer, with no uniform lower bound over random initializations, coordinates, or data sets.
+- **Optimizer state.** Moment accumulators start at zero and are bias-corrected as specified. Fixed betas and a fixed step horizon introduce no scale factors. A positive floor at each finite size keeps zero-gradient entries defined. A zero floor would require a convention for zero denominators.
+- **Reference tuning.** The base learning rates and shrinkage are assumed to be in a stable range. The exponents preserve the orders of the updates and the dimensionless optimizer settings. Their optimal constants can still depend on the data and on the differences between factored and unfactored preconditioning.

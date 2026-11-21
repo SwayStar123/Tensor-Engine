@@ -1,0 +1,84 @@
+The source supports a fixed-depth width-scaling prescription. It does not determine a joint width–depth transfer prescription. The main obstruction is that the specified Sinkhorn operator contracts even the common stream, and the loss accumulates with depth. There is also a separate issue with learning distinct stream features when the residual writes shrink with depth.
+
+## Why the depth limit is different
+
+Write a sublayer as \(X'_k=\sum_j B_{jk}X_j+r C_kF\), where \(r\) is a possible multiplier on the branch write and the source uses \(r=1\). Let \(e=10^{-6}\) be the **Sinkhorn** epsilon. Immediately before the last column normalization, each row sums to less than one. If column \(k\) sums to \(s_k\) at that point, its final sum satisfies
+
+\[
+\sum_j B_{jk}=\frac{s_k}{s_k+e}\le \frac{4}{4+e}=\rho<1.
+\]
+
+This bound holds for every choice of logits. If \(M_t\) is the maximum RMS of any stream at sublayer \(t\), and the body outputs have RMS at most \(K\), then \(C_k\le 2\) gives
+
+\[
+M_t \le \rho^t M_0+2rK\frac{1-\rho^t}{1-\rho}.
+\]
+
+Consequently, with bounded embedding and body activations, any \(r(L)\to0\) sends the unnormalized streams to zero at sublayers \(t\) proportional to \(L\). This includes both \(L^{-1/2}\) and \(L^{-1}\). The fixed positive RMSNorm epsilons matter once the streams enter this regime. Rescaling the parameter updates cannot repair this forward initialization calculation.
+
+The attenuation is already present for uniform logits, where \(B=c\mathbf 1\mathbf 1^\top/4\). For this case, the exact column sum is \(c=c_{20}\), with
+
+\[
+c_1=\frac{1+4e}{1+5e},
+\qquad
+c_{i+1}=\frac{c_i}{c_i(1+e)+e^2}.
+\]
+
+The skip carries an embedding contribution by a factor \(c^{2L}\). For this uniform skip with centered, uncorrelated writes, the variance accumulation factor for equal-variance writes is \(H_2(t)\). The corresponding sum for equal, coherent perturbations propagated by the skip is \(H_1(t)\), where
+
+\[
+H_p(t)=\frac{1-c^{pt}}{1-c^p}.
+\]
+
+These are the nonmonomial depth factors for that calculation. They behave like \(t\) at short depths and saturate at long depths. The full network also propagates through the branch and controller Jacobians, so these factors alone do not specify an AdamW schedule. A constant multiplier \(1/c\) would correct the uniform case. With varying logits, the column sums depend on the token and the parameters.
+
+For comparison, the usual depth calculation for a **conservative** residual path assumes centered, uncorrelated initial writes and coherent training-induced changes. If \(a\) is the RMS change of the unscaled local body feature from a step, those assumptions give
+
+\[
+Lr^2=O(1),\qquad Lra=\Theta(1).
+\]
+
+Requiring \(a=\Theta(1)\) selects \(r=\Theta(L^{-1})\), placed on `post[..., None] * branch[..., None, :]`, with a depth-independent learning rate after the width scaling. Choosing \(r=\Theta(L^{-1/2})\) instead gives \(a=\Theta(L^{-1/2})\) under the same coherence assumption. Neither calculation supplies depth exponents for the specified Sinkhorn skip.
+
+Even making the columns sum exactly to one would leave a separate stream issue. With the softmax floor and a fixed number of rounds, the entries of such a normalized matrix have a uniform positive lower bound. Column-stochastic mixing then contracts the maximum pairwise stream distance by a uniform factor below one. The streams start identical, so bounded branch writes of size \(r\) sustain at most \(O(r)\) disagreement. Read and collapse weights then act mainly on a common stream. In the homogeneous RMSNorm approximation, changing its positive scalar coefficient has zero effect. The actual RMSNorm epsilon leaves a radial derivative, and the finite Sinkhorn marginal errors create additional sensitivities. Coherent accumulation of an ordinary residual branch therefore gives no general rule for the learning rates or gradient scales of the routing tensors.
+
+## Fixed-depth width calculation
+
+Use \(\mu=1\) throughout. A wide body matrix with fan-in proportional to \(n\) has initialization standard deviation \(\Theta(n^{-1/2})\). Its Adam step can change a preactivation by \(\Theta(n\eta)\) when the coordinate updates align with the input. Thus \(\eta=\Theta(n^{-1})\). Each embedding or RMSNorm gain coordinate acts directly on a feature coordinate, so its learning rate is \(\Theta(1)\). The fixed attention head dimension and fixed GQA replication factor introduce no width powers.
+
+For the head and the two types of controller projections I use a **small initialization**, with standard deviation \(\Theta(n^{-1})\). Each projects to a fixed number of outputs and still uses \(\eta=\Theta(n^{-1})\). With a \(\Theta(n^{-1/2})\) initialization, an order-one upstream feature update aligned with an initialized row can change that row’s output by \(\Theta(\sqrt n)\). The \(\Theta(n^{-1})\) initialization permits order-one aligned changes and gives centered initial logits of size \(\Theta(n^{-1/2})\). The controller result uses the source’s nonzero, width-independent initial alphas.
+
+For AdamW, the relevant scale for \(\epsilon\) is \(\sqrt{\hat v}\), a gradient-magnitude scale. On the first step bias correction gives \(\sqrt{\hat v}=|g|\). An epsilon of that order or smaller preserves the order of the normalized step on active coordinates. The table gives first-step scales for the stated initialization. Later controller gradients can be larger once the head update correlates with the features.
+
+At fixed depth, the initialized head gives typical wide-coordinate gradients of order \(n^{-1}\). A fixed-dimensional parameter that perturbs an order-one feature vector contracts that vector against the independent initialized head and typically sees a gradient of order \(n^{-1/2}\). An alpha contributes another \(n^{-1/2}\) through its initialized projection logit. The residual-logit slice has an additional suppression at the source’s symmetric initialization. At uniform logits the first variation of the **total** Sinkhorn mass is zero, by permutation symmetry and softmax row-shift invariance. With common input streams and a common leading downstream sensitivity, only that total mass enters. Initial logit and stream differences are \(O(n^{-1/2})\), giving the extra factor in the residual rows below when the first surviving derivative is nonzero. The single `hc.fn.weight` tensor needs an epsilon small enough for that slice as well.
+
+## Table 1. AdamW
+
+The entries are **width exponents at fixed \(L\)**. Joint-transfer depth exponents for \(\sigma,\eta,\epsilon,\lambda\) are undetermined for the specified model. Deterministic initializers are given literally because their initialization standard deviation is zero. The \(\epsilon\) column gives the indicated first-step magnitude, with smaller positive values also admissible under the gradient assumptions below. The \(\lambda\) column uses the optional convention of preserving the tuned fractional shrinkage \(\eta\lambda\) per step. The transfer criterion alone leaves weight decay undetermined, and zero decay can stay zero.
+
+Every forward parameter multiplier is \(1\), with exponents \((0,0)\). AdamW keeps \(\beta_1=0.9\) and \(\beta_2=0.95\), both with exponents \((0,0)\). There is no additional momentum coefficient. The fixed-depth prescription uses the source’s branch multiplier \(r=1\). Braces in the table enumerate names.
+
+| `named_parameters()` name | Init \(\sigma\) or literal value | \(\eta\) | Adam \(\epsilon\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `embed.weight` | \(0\) | \(0\) | \(-1\) | \(0\) | An active row directly supplies a wide feature vector. |
+| `blocks.*.attn.body.{wq,wk,wv,wo}.weight` | \(-1/2\) | \(-1\) | \(-1\) | Fan-ins grow with width, while head dimension and GQA replication stay fixed. |
+| `blocks.*.mlp.body.{w1,w3,w2}.weight` | \(-1/2\) | \(-1\) | \(-1\) | Both SwiGLU fan-ins grow with width. |
+| `blocks.*.{attn,mlp}.norm.weight` | ones | \(0\) | \(-1\) | Each gain acts on one feature coordinate. |
+| `blocks.*.{attn,mlp}.hc.fn.weight` | \(-1\) | \(-1\) | \(-1\) | A wide dot product feeds fixed-size logits, and the residual slice sets the first-step epsilon scale. |
+| `blocks.*.{attn,mlp}.hc.{alpha_pre,alpha_post}` | \(0.01\) | \(0\) | \(-1\) | Each scalar gradient includes a small initialized projection logit. |
+| `blocks.*.{attn,mlp}.hc.alpha_res` | \(0.01\) | \(0\) | \(-3/2\) | The small initialized projection logit multiplies the suppressed residual-logit gradient. |
+| `blocks.*.{attn,mlp}.hc.{base_pre,base_post}` | zeros | \(0\) | \(-1/2\) | These parameters directly shift the read and write logits. |
+| `blocks.*.{attn,mlp}.hc.base_res` | zeros | \(0\) | \(-1\) | The common-stream first variation vanishes at uniform logits. |
+| `collapse.fn.weight` | \(-1\) | \(-1\) | \(-1/2\) | A wide dot product feeds four read logits. |
+| `collapse.alpha` | \(0.01\) | \(0\) | \(-1\) | Its gradient includes the small initialized collapse logit. |
+| `collapse.base` | zeros | \(0\) | \(-1/2\) | It directly shifts the collapse logits. |
+| `norm.weight` | ones | \(0\) | \(-1\) | Each gain acts on one feature coordinate before the head. |
+| `head.weight` | \(-1\) | \(-1\) | \(0\) | The head has fixed fan-out and receives order-one features and cross-entropy logit gradients. |
+
+### Assumptions
+
+- The width table takes \(n\to\infty\) at fixed depth and uses real-arithmetic scaling with the source’s positive normalization epsilons held fixed. Initial random weights are centered and independent across tensors, with independent entries within each tensor. In particular, the untied head is independent of the initial features and their controller tangents. The copied streams, grouped K/V heads, and repeated token embeddings retain their architectural correlations.
+- The table replaces the default initialization of `head.weight`, `collapse.fn.weight`, and both block `hc.fn.weight` tensors with standard deviations proportional to \(1/n\). To match a reference standard deviation at \(n=64\), multiply it by \(64/n\). The default fan-in initialization of the body matrices already has the listed order.
+- Training batches give nonzero sensitivities in the directions being scaled. The first nonvanishing controller tangents are assumed to have their generic orders, including terms proportional to the fixed normalization epsilons. Those constants can be very small. Exact zeros have no Adam epsilon scale. For example, with constant-token sequences the value vectors are identical across each attention prefix, so the output is independent of Q and K even with RoPE. Sinkhorn also has exact row-shift null directions for every dataset.
+- Over the fixed number of optimizer steps, the input-aligned component of an active wide-row update is assumed to survive batch and momentum cancellation. The analogous assumption for a finite-size tensor is a nonzero normalized update in an active direction. Adam’s fixed \(\beta\) values introduce no width or depth powers. If preserving fractional weight decay is desired, \(\lambda\) follows the inverse of whatever learning rate is used.
+- The conservative depth comparison uses uncorrelated initial branch writes, order-one transported sensitivities, and coherent training-induced changes across depth. Those properties must be established for a depth-scaled architecture. The column-mass bound for the given source requires none of them.

@@ -1,0 +1,159 @@
+I use \(\mu=1\) for every parameter and introduce no branch or residual multipliers. The ordinary layer rules are the same across the four probes. The learned scalar `w` is the exception under SGD. Its initial loss gradient has RMS \(\Theta(n^{-1/2})\), and its gradient can become \(\Theta(1)\) once the readout learns features that depend on the interpolation. A single fixed SGD learning rate cannot give an order-one loss-driven update in both regimes.
+
+Every exponent \(a\) below means multiplying the reference value by \(r^a\), where \(r=n/256\). The decay columns preserve the tuned per-step shrinkage \(\eta\lambda\). A reference decay of zero stays zero.
+
+## Derivation
+
+**Forward scale and readout initialization.** The embedding entries have order-one RMS. A centered hidden row with entry std \(\Theta(n^{-1/2})\), independent of its input at initialization, maps an order-one input to an order-one preactivation. SiLU, exact GELU, ReLU and tanh all give finite, positive output and derivative second moments on these preactivations. The product has order-one RMS because its two factors are independent conditional on the embedding at initialization. The sum and the interpolation at \(w=1/2\) have nonzero order-one variance. The following hidden matrix in each branch or probe again gives order-one RMS.
+
+Initialize `out.weight` with entry std \(\Theta(n^{-1})\). To match the supplied PyTorch initialization at \(n=256\), multiply its default draw by \(\sqrt{256/n}\), giving a uniform bound of \(16/n\). Initial logits then have RMS \(\Theta(n^{-1/2})\). The extra factor of \(n^{-1/2}\) relative to the default is needed for the **training** contraction. A maximal hidden update driven by the readout can align with the readout row, giving a contraction on the scale \(n\sigma_{\rm out}\). The default std would allow an order-\(\sqrt n\) logit change. The \(n^{-1}\) std is the largest generic independent readout initialization in this gauge that bounds this contraction. Smaller readout initializations can also work with Adam if its epsilon is reduced to accommodate the smaller initial gradients. The tables use the \(n^{-1}\) choice throughout.
+
+**Initial gradients.** For a single position, the logit gradient has leading term proportional to the uniform probability vector minus the one-hot target. There are 128 positions and 256 classes, both fixed, so the loss reduction adds no width factor. Conditional on the hidden stack, a derivative of the final hidden vector with respect to one ordinary feature coordinate has Euclidean norm \(\Theta(1)\). Thus contracting it against the independent readout gives RMS \(\Theta(n^{-1})\). The local derivatives preserve that scale. The activation branches multiply by \(f'\), the product sends back the opposite factor, the sum copies the gradient, and interpolation multiplies by \(1-w\) and \(w\). The same calculation applies to ordinary hidden parameter entries and used embedding entries, with a fixed number of terms from the batch. A readout entry instead sees a direct product of a logit gradient and a hidden feature, giving gradient RMS \(\Theta(1)\).
+
+For `w`, write \(h=\texttt{b}(m)\) and \(d=\texttt{b}(v-u)\). Then \(\partial h/\partial w=d\), whose norm is \(\Theta(\sqrt n)\). The initial readout contracts this centered direction to RMS \(\Theta(n^{-1/2})\), so \(G_w\) has this scale under the data nondegeneracy assumption below. Later, a readout update using \(h\) can align with \(d\). For example, after \(w\) moves, \(h\) contains a component proportional to \(d\). On a repeated input, an SGD readout update using that component contributes a term proportional to \(n^{-1}\|d\|^2=\Theta(1)\) to the scalar's logit derivative. This alignment can take an additional step when the two branches start with identical optimizer settings.
+
+**Update scale.** An embedding lookup needs an order-one entry update. A hidden or readout matrix needs an order-\(n^{-1}\) entry update for a maximal contraction with an order-one input. The factor is \(n\) because the update is computed from the input. For example, at the first step, a gradient row has the form \(G_j=\sum_s d_s x_{sj}\), with \(s\) running over a fixed batch. The first Adam direction is \(U_j=G_j/(|G_j|+\epsilon)\). The identity
+\[
+\sum_s d_s\langle U,x_s\rangle
+=\sum_j\frac{G_j^2}{|G_j|+\epsilon}
+\]
+shows the coherent contraction when epsilon is at most of gradient scale. For SGD the right-hand side is \(\sum_j G_j^2\). A scalar update acts directly on the interpolation and needs order-one size to have an order-one effect of its own.
+
+At a fixed step count, the momentum recurrences and Adam bias correction introduce no powers of \(n\). For a group with gradient scale \(n^\gamma\) and epsilon scale \(n^e\), Adam's direction has typical scale \(n^{\gamma-\max(\gamma,e)}\) when the gradients in its history have that same scale. Table 1 takes \(e=\gamma\) for the ordinary groups. A smaller epsilon gives the same learning-rate exponent. A larger epsilon makes the denominator epsilon-dominated and requires raising the learning-rate exponent by \(e-\gamma\) to recover the same update order. For `w`, the fixed epsilon in Table 1 matches the weaker initial gradient and remains small enough to allow an order-one update in the aligned regime. A fixed epsilon that matches the second-moment RMS in **both** regimes is unavailable. Matching it at every step would require epsilon to track that RMS, with exponent \(-1/2\) initially and \(0\) after an order-one gradient enters the state.
+
+SGD uses the raw momentum, so its rate compensates directly for the gradient scale. For `w`, the rate needs exponent \(+1/2\) initially and \(0\) once its momentum is order one, if the scalar's **loss-driven** change is required to be order one from the first step. If varying the rate is permitted, one reference-preserving rule for a fixed positive momentum scale \(m_*\) is
+\[
+F_t(r)=\frac{m_*+|M_{w,t}|}{m_*r^{-1/2}+|M_{w,t}|},
+\qquad
+\eta_w(t)=\eta_{w,256}F_t(r),
+\qquad
+\lambda_w(t)=\lambda_{w,256}/F_t(r).
+\]
+This is a state-dependent rate for the heavy-ball direction. Under a fixed-rate interpretation, exponent \(0\) is suitable once the scalar has an order-one gradient, with a smaller loss-driven first step. The interpolated **feature** \(m\) can still change by order one through `a` and `c`. Decay can also move `w` on the first step, but that displacement does not use the loss gradient. A constant rate with exponent \(+1/2\) works only over a horizon where the scalar momentum stays on the \(n^{-1/2}\) scale.
+
+For every group, keeping a nonzero tuned decay effect requires the exponent of \(\lambda\) to be the negative of the exponent of \(\eta\). Stability alone allows decay to vanish with width.
+
+## Table 1 — AdamW
+
+The entries are exponents. `det. \(1/2\)` denotes a deterministic initial value of exponent \(0\), with zero std and no std exponent.
+
+### `ProbeAct`
+
+| Parameter | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) | \((\beta_1,\beta_2)\) | Reason |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | \((0,0)\) | A lookup exposes the update directly. |
+| `a_silu.weight`, `a_gelu.weight`, `a_relu.weight`, `a_tanh.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(+1\) | \((0,0)\) | The update contracts with the embedding, and each activation transmits an order-one change. |
+| `b_silu.weight`, `b_gelu.weight`, `b_relu.weight`, `b_tanh.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(+1\) | \((0,0)\) | The update contracts with its branch's activation. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(+1\) | \((0,0)\) | Each entry sees an order-one gradient, and the logit update sums over width. |
+
+### `ProbeMul`
+
+| Parameter | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) | \((\beta_1,\beta_2)\) | Reason |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | \((0,0)\) | A lookup exposes the update directly. |
+| `a.weight`, `c.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(+1\) | \((0,0)\) | The opposite factor supplies an order-one local derivative. |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(+1\) | \((0,0)\) | The product is an order-one input to a width-\(n\) contraction. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(+1\) | \((0,0)\) | Each entry sees an order-one gradient, and the logit update sums over width. |
+
+### `ProbeAdd`
+
+| Parameter | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) | \((\beta_1,\beta_2)\) | Reason |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | \((0,0)\) | A lookup exposes the update directly. |
+| `a.weight`, `c.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(+1\) | \((0,0)\) | Both branches receive the sum's gradient and contract their updates with the embedding. |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(+1\) | \((0,0)\) | The sum is an order-one input to a width-\(n\) contraction. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(+1\) | \((0,0)\) | Each entry sees an order-one gradient, and the logit update sums over width. |
+
+### `ProbeLerp`
+
+| Parameter | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) | \((\beta_1,\beta_2)\) | Reason |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | \((0,0)\) | A lookup exposes the update directly. |
+| `a.weight`, `c.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(+1\) | \((0,0)\) | The branch gradients carry the order-one coefficients \(1-w\) and \(w\). |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(+1\) | \((0,0)\) | The interpolated feature is an order-one input to a width-\(n\) contraction. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(+1\) | \((0,0)\) | Each entry sees an order-one gradient, and the logit update sums over width. |
+| `w` | det. \(1/2\) | \(0\) | \(0\) | \(-1/2\) | \(0\) | \((0,0)\) | The scalar acts directly on \(v-u\), and Adam normalizes its smaller initial gradient. |
+
+## Table 2 — Heavy-ball SGD
+
+SGD has no epsilon. The momentum coefficient \(\beta=0.9\) has exponent \(0\) in every row. The embedding rate compensates for its \(n^{-1}\) raw gradient to give an order-one lookup update. Hidden matrix gradients already have the \(n^{-1}\) entry scale required for coherent contraction. The readout rate brings its order-one gradients down to that entry scale.
+
+### `ProbeAct`
+
+| Parameter | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(+1\) | \(-1\) |
+| `a_silu.weight`, `a_gelu.weight`, `a_relu.weight`, `a_tanh.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `b_silu.weight`, `b_gelu.weight`, `b_relu.weight`, `b_tanh.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(+1\) |
+
+### `ProbeMul`
+
+| Parameter | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(+1\) | \(-1\) |
+| `a.weight`, `c.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(+1\) |
+
+### `ProbeAdd`
+
+| Parameter | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(+1\) | \(-1\) |
+| `a.weight`, `c.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(+1\) |
+
+### `ProbeLerp`
+
+| Parameter | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(+1\) | \(-1\) |
+| `a.weight`, `c.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(+1\) |
+| `w` | det. \(1/2\) | \(0\) | \(+1/2\) initially, \(0\) once momentum is order one | \(-1/2\) initially, \(0\) once momentum is order one |
+
+## Table T — Tagged tensors under AdamW
+
+The change column measures total feature change on the same input before and after a step. All entries are RMS exponents.
+
+### `ProbeAct`
+
+| Tag and expression | At init | Loss gradient at init | Per-step change |
+|---|---:|---:|---:|
+| `[t1]` `F.silu(self.a_silu(x))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `F.gelu(self.a_gelu(x))` | \(0\) | \(-1\) | \(0\) |
+| `[t3]` `F.relu(self.a_relu(x))` | \(0\) | \(-1\) | \(0\) |
+| `[t4]` `torch.tanh(self.a_tanh(x))` | \(0\) | \(-1\) | \(0\) |
+| `[t5]` `self.b_silu(y_silu) + self.b_gelu(y_gelu) + self.b_relu(y_relu) + self.b_tanh(y_tanh)` | \(0\) | \(-1\) | \(0\) |
+
+### `ProbeMul`
+
+| Tag and expression | At init | Loss gradient at init | Per-step change |
+|---|---:|---:|---:|
+| `[t1]` `g = self.a(x)` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `u = self.c(x)` | \(0\) | \(-1\) | \(0\) |
+| `[t3]` `p = g * u` | \(0\) | \(-1\) | \(0\) |
+
+### `ProbeAdd`
+
+| Tag and expression | At init | Loss gradient at init | Per-step change |
+|---|---:|---:|---:|
+| `[t1]` `s = self.a(x) + self.c(x)` | \(0\) | \(-1\) | \(0\) |
+
+### `ProbeLerp`
+
+| Tag and expression | At init | Loss gradient at init | Per-step change |
+|---|---:|---:|---:|
+| `[t1]` `u = self.a(x)` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `v = self.c(x)` | \(0\) | \(-1\) | \(0\) |
+| `[t3]` `m = torch.lerp(u, v, self.w)` | \(0\) | \(-1\) | \(0\) |
+
+## Assumptions
+
+- Initial draws are independent across tensors and entries, with the readout independent of the entire hidden stack. The two inputs to the product are independent conditional on the shared embedding at initialization. Embedding lookups for repeated token IDs share the same row.
+- RMS orders describe typical entries or features over initialization and the fixed data. The loss has a nonzero leading gradient on the directions in question after batch aggregation. Unused embedding rows have exactly zero data gradient. Particular entries, positions or steps can have zero gradient or update.
+- At a fixed finite training horizon, the tuned rate and shrinkage constants give bounded features with finite moments. The inputs and update directions retain nonzero width-normalized contractions on the data. The feature changes in the activation, product, sum and interpolation have nonzero RMS after combining their terms. This allows correlations between branches during training. ReLU can be inactive on individual coordinates, and a lerp branch's current direct gradient vanishes if its coefficient is exactly zero.
+- Adam moments and SGD momentum start at zero. The scalar phase change under SGD requires data and a trajectory that produce an order-one projection onto \(\partial h/\partial w\). Its timing depends on the batches, branch symmetry and optimizer state. The source alone does not fix that timing or guarantee the projection on every run.

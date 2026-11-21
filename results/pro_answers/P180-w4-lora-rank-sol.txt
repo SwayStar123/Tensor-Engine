@@ -1,0 +1,54 @@
+There is no AdamW scaling table that satisfies the transfer criterion over the stated width and rank range. The rank cap \(r<256\) rules out a literal \(r\to\infty\) limit. The allowed width limit also exposes a separate problem. After the first \(B\) update, a downstream adapter sends a gradient upstream through its random \(A\). When \(r/n\to0\), AdamW can turn that gradient into an order-one update in the upstream layer whose effect on the downstream layer grows as \(\sqrt{n/r}\).
+
+### Derivation
+
+Use \(\mu=1\) everywhere, keep \(\alpha/r=1\), and use unit residual multipliers. The attention scale is \(16^{-1/2}\), a constant. In the plain GPT pretraining gauge, hidden matrices have fan-in initialization and order-\(1/n\) AdamW updates per entry. A width-sized forward contraction of such an update is coherent with the features used to compute it, so it can be order one. The stored readout has order-\(1/n\) entries. An order-\(n^{-1/2}\) random readout can give bounded logits at initialization, but a width-sized hidden update aligned with its backward signal can then move the logits by order \(\sqrt n\). The order-\(1/n\) readout scale accommodates both the aligned feature update and the readout’s own accumulated pretraining updates. With this checkpoint, the incoming gradient at a hidden projection initially has order-\(1/n\) coordinates.
+
+Consider one adapter with input \(x\), rank features \(z=Ax\), and incoming gradient \(g\). The source initializes \(A\) with standard deviation \(1/\sqrt{3d_{\rm in}}\), which gives order-one \(z_j\). The zero \(B\) preserves the checkpoint function and makes the first \(A\) gradient exactly zero. Suppressing the sum over tokens, the gradients are
+\[
+\nabla_B L=gz^\top,\qquad \nabla_A L=(B^\top g)x^\top.
+\]
+The first \(B\) gradient has scale \(1/n\). The update to \(B\) contracts coherently with \(z\), so an order-one \(Bz\) update takes an effective entrywise step of order \(1/r\). If the incoming gradient keeps its width scale, \(B^\top g\) then has order-\(1/r\) coordinates from a coherent sum over output width. The \(A\) update contracts coherently with \(x\) over input width, giving an effective entrywise step of order \(1/n\). These are the contractions behind Table 1.
+
+### Why the stacked adapters fail at sublinear rank
+
+It suffices to consider `c_fc` and `c_out`. Write \(u\) for the `c_fc` preactivation and \(A_o,B_o\) for the `c_out` factors. On the second backward pass, with \(g\) the incoming gradient at `c_out`, the adapter contributes
+\[
+d=\operatorname{GELU}'(u)\odot A_o^\top q,\qquad q=B_o^\top g
+\]
+to the gradient at \(u\). A non-degenerate first update to \(B_o\) generically gives \(q_j\) of order \(1/r\). Even after accounting for the dependence of \(q\) on the finite set of token projections, the random part of \(A_o^\top q\) has coordinate RMS of order \(1/\sqrt{nr}\). This follows from summing \(r\) rank contributions with size \(1/(r\sqrt n)\). The coherent part and the path through the frozen `c_out` matrix have width scale \(1/n\). With generic token correlations and gates, a representative scale for the second `c_fc.B` gradient is therefore
+\[
+s_2\asymp \sqrt{n^{-2}+(nr)^{-1}},\qquad s_1\asymp n^{-1}.
+\]
+The ratio \(s_2/s_1\) grows as \(\sqrt{n/r}\) in the sublinear-rank regime.
+
+With the specified fixed betas, the new gradient dominates both moments when \(s_2/s_1\) diverges. The effective entrywise AdamW step has scale \(\eta_B s/(s+\epsilon_B)\). For any fixed-in-time choice of \(\epsilon_B\ge0\), the larger second gradient cannot make this step parametrically smaller than the first. An effective \(1/r\) step changes the `c_fc` preactivation by order one and aligns it with \(d\). Equivalently, the second `c_fc.B` gradient has order \(nr\) entries of scale \(1/\sqrt{nr}\), so its contraction with the aligned update has magnitude
+\[
+nr\cdot \frac{1}{\sqrt{nr}}\cdot\frac1r
+=\sqrt{\frac nr}.
+\]
+This is the first-order change through the `c_out` adapter from the `c_fc.B` step alone. For a sufficiently small fixed step coefficient, the same growth occurs in the forward change. The GELU remainder is quadratic in that coefficient, and the change is tested against \(g\), whose \(\ell_2\) norm is order \(n^{-1/2}\). A bounded downstream effect in this direction would require a `c_fc` feature step of order \(\sqrt{r/n}\), which vanishes. Decoupled decay of the previous `c_fc.B` has no generic cancellation with this new direction. Rescaling the two factors reciprocally also leaves the forward map and its input Jacobian invariant.
+
+### Table 1 — AdamW scaling in the compatible regime
+
+The table applies to an isolated adapter supplied with order-\(1/n\) incoming gradients, or to the stacked model in a modified limit with \(r=\Theta(n)\) and the rank cap removed. In that proportional regime the random backward term is itself order \(1/n\). The table gives no independent-axis transfer rule for the model in the question.
+
+Each pair is the exponent of \((n,r)\). The \(\epsilon\) column preserves its ratio to the gradient scale. If \(\epsilon\) stays negligible, its exponent is immaterial. More generally, the effective-step constraints in this regime are \(\eta_A\asymp n^{-1}(1+r\epsilon_A)\) and \(\eta_B\asymp r^{-1}(1+n\epsilon_B)\). The decay column preserves a nonzero per-step shrinkage \(\eta\lambda\) for the displayed learning rates. Zero decay is also valid, and a vanishing \(\eta\lambda\) makes decay asymptotically irrelevant.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | \(\beta_1,\beta_2\) |
+|---|---:|---:|---:|---:|---:|---|
+| `h.0.c_attn.A.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) | \((1,0)\) | Fixed |
+| `h.0.c_attn.B.weight` | Zero identically | \((0,0)\) | \((0,-1)\) | \((-1,0)\) | \((0,1)\) | Fixed |
+| `h.0.c_proj.A.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) | \((1,0)\) | Fixed |
+| `h.0.c_proj.B.weight` | Zero identically | \((0,0)\) | \((0,-1)\) | \((-1,0)\) | \((0,1)\) | Fixed |
+| `h.0.c_fc.A.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) | \((1,0)\) | Fixed |
+| `h.0.c_fc.B.weight` | Zero identically | \((0,0)\) | \((0,-1)\) | \((-1,0)\) | \((0,1)\) | Fixed |
+| `h.0.c_out.A.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) | \((1,0)\) | Fixed |
+| `h.0.c_out.B.weight` | Zero identically | \((0,0)\) | \((0,-1)\) | \((-1,0)\) | \((0,1)\) | Fixed |
+
+### Assumptions
+
+- The checkpoint has order-one activation RMS and nonvanishing LayerNorm variances. Hidden matrix pretraining updates are order \(1/n\) per entry and may be correlated with the data and backward signals. The frozen base is used as stored, with all fine-tuning optimizer quantities irrelevant for it.
+- Each initial \(A\) has independent, centered entries and is independent of the checkpoint and the other adapters. On the first backward pass, \(B=0\) makes the upstream gradients independent of downstream \(A\). On the second pass, the dependence through the finite set of token projections allows a coherent component and leaves random fluctuations at the scale used above. Exact independence after training is unnecessary.
+- Token features, loss gradients, and GELU gates have nonzero limiting moments in the relevant contractions. The first step leaves a nonzero overlap between \(B_o\) and the next incoming gradient. The aligned contractions over width or rank have nonzero limits. Degenerate data, a vanishing loss gradient, or exact cancellations can remove particular updates.
+- AdamW starts with fresh moments, uses bias correction and \(\epsilon\) outside the square root, and runs for a fixed number of steps with fixed batch and sequence dimensions. The betas stay at \(0.9\) and \(0.95\), with exponent pair \((0,0)\) for each. There is no separate momentum coefficient.

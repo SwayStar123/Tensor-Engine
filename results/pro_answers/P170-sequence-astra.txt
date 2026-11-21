@@ -1,0 +1,129 @@
+Use \(r=n/256\). An exponent \(p\) means that the value tuned at width 256 is multiplied by \(r^p\). I use the gauge **\(\mu=1\) for every parameter**. The only initialization change in all three networks is `out.weight`. To match PyTorch at the reference width, initialize it uniformly on \([-16/n,16/n]\), giving standard deviation \(16/(\sqrt{3}\,n)\). All mixer operations keep their source multipliers.
+
+## Table 1 — AdamW
+
+Both \(\beta_1=0.9\) and \(\beta_2=0.95\) have exponent \(0\) for every row. The \(\epsilon\) column preserves the tuned ratio of \(\epsilon\) to the gradient RMS. The \(\lambda\) column preserves the tuned per-step fractional weight decay \(\eta\lambda\).
+
+**ProbeScan**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 |
+| `a.weight` | −1/2 | 0 | −1 | −1 | +1 |
+| `b.weight` | −1/2 | 0 | −1 | −1 | +1 |
+| `out.weight` | −1 | 0 | −1 | 0 | +1 |
+
+**ProbeShortConv**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `taps` | 0 | 0 | 0 | −1 | 0 |
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 |
+| `a.weight` | −1/2 | 0 | −1 | −1 | +1 |
+| `b.weight` | −1/2 | 0 | −1 | −1 | +1 |
+| `out.weight` | −1 | 0 | −1 | 0 | +1 |
+
+**ProbeDelta**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 |
+| `q.weight` | −1/2 | 0 | −1 | −1 | +1 |
+| `k.weight` | −1/2 | 0 | −1 | −1 | +1 |
+| `v.weight` | −1/2 | 0 | −1 | −1 | +1 |
+| `beta.weight` | −1/2 | 0 | −1 | −1 | +1 |
+| `o.weight` | −1/2 | 0 | −1 | −1 | +1 |
+| `out.weight` | −1 | 0 | −1 | 0 | +1 |
+
+### Derivation
+
+Two scales determine the optimizer rules. Let \(s_G\) be the RMS of an active parameter-gradient entry and \(d\) the entry size of the **data-driven parameter update** that produces an order-one feature change.
+
+For a dense row applied to \(x\), a gradient contribution from training position \(s\) is \(g_{s,i}x_s^\top\), where \(g_{s,i}\) is the loss gradient at output coordinate \(i\). Applying that update to \(x_s\) itself gives the factor \(x_s^\top x_s=\Theta(n)\). Adam changes the coordinate weights in this sum, but a normalized gradient still has order-one correlation with the training direction under the assumptions below. Thus a dense row needs \(d=\Theta(n^{-1})\). An embedding lookup or a four-tap channel needs \(d=\Theta(1)\).
+
+The same alignment fixes the readout initialization. An order-one change per coordinate in the final hidden representation can align with the loss-weighted readout row, because that row supplied its gradient. Its contribution to the logits then has size \(n\sigma_{\rm out}\). Taking \(\sigma_{\rm out}=\Theta(n^{-1})\) gives the maximal stable random readout scale. At initialization the readout is independent of the features, so the logits have RMS \(\Theta(n^{-1/2})\). The cross-entropy logit gradient has exponent zero even as the logits approach zero.
+
+Consequently the loss gradient entering the final hidden representation has entry RMS \(\Theta(n^{-1})\). To see why this order propagates at init, condition on the hidden network. A typical hidden coordinate has a Jacobian column into the final hidden representation of order-one Euclidean norm. Contracting that column with an independent readout row of entry std \(\Theta(n^{-1})\) gives RMS \(\Theta(n^{-1})\). There are only finitely many logits and positions, and their leading cross-entropy residuals are the fixed uniform-softmax residuals. This argument also covers paths through the delta rule where a local derivative depends on its own forward inputs.
+
+The parameter groups then follow directly.
+
+- **`tok.weight`** selects one row. Its active entries receive hidden gradients of order \(n^{-1}\), and moving an entry by order one moves the looked-up feature by order one.
+- **`a.weight`, `b.weight`, `q.weight`, `k.weight`, `v.weight`, `o.weight`** each sum \(n\) input coordinates. Independent centered initialization gives \(\sigma=\Theta(n^{-1/2})\). The outer product of a hidden gradient and an order-one input gives \(s_G=\Theta(n^{-1})\).
+- **`beta.weight`** also sums \(n\) inputs per row. Each output receives gradient from one 32-dimensional head, so \(s_G=\Theta(n^{-1})\). Increasing the number of heads adds rows and leaves both per-row calculations intact.
+- **`taps`** sums four inputs per channel. Each tap gradient sums products of a hidden gradient and an activation over a fixed batch and sequence, giving \(s_G=\Theta(n^{-1})\). Its source init std \(1/2\) already has the required scale.
+- **`out.weight`** has \(s_G=\Theta(1)\) from the outer product of a logit residual and a final hidden feature. Its aligned update still sums \(n\) terms, giving \(d=\Theta(n^{-1})\).
+
+For AdamW, \(\hat m\) and \(\sqrt{\hat v}\) both have the width scale \(s_G\). Taking \(\epsilon\propto s_G\) makes the normalized update order one, so \(\eta\propto d\). For heavy-ball SGD, the momentum buffer has scale \(s_G\), so \(\eta\propto d/s_G\).
+
+Feature-update size alone does leave some freedom. If only the update magnitude matters, the more general Adam relation on active entries is \(\eta\asymp d(1+\epsilon/s_G)\). Holding \(\epsilon/s_G\) fixed also transfers the tuned degree of normalization. Likewise, a weaker decay can preserve stability while losing the tuned shrinkage. For a group with \(\lambda=0\) at the reference width, keep it zero and its exponent is irrelevant.
+
+## Table 2 — SGD with heavy-ball momentum
+
+The momentum coefficient \(0.9\) has exponent \(0\) throughout. There is no \(\epsilon\).
+
+**ProbeScan**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | +1 | −1 |
+| `a.weight` | −1/2 | 0 | 0 | 0 |
+| `b.weight` | −1/2 | 0 | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | +1 |
+
+**ProbeShortConv**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `taps` | 0 | 0 | +1 | −1 |
+| `tok.weight` | 0 | 0 | +1 | −1 |
+| `a.weight` | −1/2 | 0 | 0 | 0 |
+| `b.weight` | −1/2 | 0 | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | +1 |
+
+**ProbeDelta**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | +1 | −1 |
+| `q.weight` | −1/2 | 0 | 0 | 0 |
+| `k.weight` | −1/2 | 0 | 0 | 0 |
+| `v.weight` | −1/2 | 0 | 0 | 0 |
+| `beta.weight` | −1/2 | 0 | 0 | 0 |
+| `o.weight` | −1/2 | 0 | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | +1 |
+
+## Table T — Tagged tensors under AdamW
+
+The change column compares the same training input before and after a step. The prefix sum and its backward pass each sum at most 16 terms. The convolution and its backward pass use at most four taps per channel. Every contraction inside the delta recurrence is confined to a single fixed-size head. In particular, normalized `q` and `k` have entry RMS \(1/\sqrt{32}\), and their normalization Jacobians preserve the width power of a generic tangential change.
+
+**ProbeScan**
+
+| Tag and expression | Init entry RMS | Init loss-gradient entry RMS | Entry RMS of step change |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | 0 | −1 | 0 |
+| `[t2]` `c = torch.cumsum(h, dim=1)` | 0 | −1 | 0 |
+
+**ProbeShortConv**
+
+| Tag and expression | Init entry RMS | Init loss-gradient entry RMS | Entry RMS of step change |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | 0 | −1 | 0 |
+| `[t2]` `c = short_conv(h, self.taps)` | 0 | −1 | 0 |
+
+**ProbeDelta**
+
+| Tag and expression | Init entry RMS | Init loss-gradient entry RMS | Entry RMS of step change |
+|---|---:|---:|---:|
+| `[t1]` `q = F.normalize(self.q(x).view(shape), dim=-1)` | 0 | −1 | 0 |
+| `[t2]` `k = F.normalize(self.k(x).view(shape), dim=-1)` | 0 | −1 | 0 |
+| `[t3]` `v = self.v(x).view(shape)` | 0 | −1 | 0 |
+| `[t4]` `beta = torch.sigmoid(self.beta(x))` | 0 | −1 | 0 |
+| `[t5]` `o = delta_rule(q, k, v, beta=beta)` | 0 | −1 | 0 |
+
+### Assumptions
+
+- Width tends to infinity through multiples of 32 for `ProbeDelta`. Batch size, sequence length, vocabulary, kernel size, head dimension, loss reduction and number of optimizer steps are fixed. Constants may depend on all of these and on position.
+- The data are fixed independently of initialization. Parameter entries and distinct parameter tensors are independently initialized as specified. The delta projections are independent conditional on their shared input at init. Repeated tokens, shared weights across positions and recurrent states retain their actual dependencies.
+- RMS refers to typical active entries. Training signals and the finite sums of their contributions are generically nonzero. An absent embedding row receives zero data gradient on that batch. The step-change exponents concern training features with overlap with the update, and do not guarantee the same change on an unrelated held-out input.
+- During training, updates retain correlation with their driving features. The readout can align with changes in hidden features. Generic query and key updates have a nonzero tangential component, and typical sigmoid derivatives and fixed-head Jacobian moments have width-independent scale.
+- Optimizer buffers start at zero. Gradients and their finite histories remain non-degenerate over the steps considered, the tuned coefficients are stable, and decay is decoupled from the moment estimates. Arithmetic is assumed sufficiently precise to resolve the stated scales.

@@ -1,0 +1,77 @@
+## Table 1. Hypersphere training
+
+Each pair \((a,b)\) multiplies the reference hyperparameter by \((n/256)^a L^b\). I use \(\mu=1\) for every parameter and multiply **each residual branch output by \(1/L\)** immediately before its addition to the residual stream. This preserves the reference forward pass at \(L=1\). The maximal update is order one in RMS **inside** each branch, with an order-\(1/L\) contribution from that branch to the trained residual stream.
+
+| PyTorch parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Optimizer \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,-1)\)† | none |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,-1)\)† | none |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,-1)\)† | none |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,-1)\)† | none |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,-1)\)† | none |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,-1)\)† | none |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,-1)\)† | none |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((0,0)\) | \((0,0)\) | none |
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `blocks.*.attn_norm.weight` | ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.mlp_norm.weight` | ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `norm.weight` | ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+
+**All momentum and Adam \(\beta\) coefficients have exponents \((0,0)\).** Keep the specified values. “Ones” means a deterministic gain of one, with exactly zero init standard deviation. The only parameter initializer that needs a changed width exponent is `out.weight`. Use std \(c/n\), where \(c=256\,\sigma_{\mathrm{ref}}\) matches the tuned reference. The source’s fan-in initialization works for all seven hidden matrices.
+
+† For an exact polar factor, Muon’s normalization \(\epsilon\) is irrelevant. For the specified **finite** Newton–Schulz iteration, \((0,-1)\) preserves the scale of \(\epsilon/\|N\|_F\). The iteration can also use zero on nonzero gradients. Adam’s entries in the table likewise preserve the scale of \(\epsilon/\sqrt{\hat v}\). Maximal feature learning alone does not uniquely determine a negligible \(\epsilon\).
+
+### Why the depth factor is \(1/L\)
+
+Write either residual addition as \(x\leftarrow x+s_L F(x)\). At initialization, the last matrix of each branch is fresh and centered. Its output has zero conditional mean given the branch input and everything computed before that matrix. With order-one branch RMS, the variance added by \(2L\) branches is therefore \(O(2L s_L^2)\).
+
+Training imposes a different condition. An order-one change inside a branch can give an order-one change in its raw output, and the component that improves the shared loss accumulates coherently across branches. Its total scale is \(2L s_L\). Thus \(s_L=1/L\) gives an order-one total learned change. The random residual contribution at initialization then has RMS \(O(L^{-1/2})\), while the embedding supplies an order-one residual stream. If maximality were required only of the *sum* of learned branch contributions, depth scaling would be underdetermined. It is the order-one **internal** feature update that fixes this choice.
+
+### Why the relative Muon LR is \(n^{-1/2}\)
+
+Let a hidden matrix have shape \(m\times p\), with \(m,p=\Theta(n)\). Fan-in initialization gives sphere radius \(R=\|W_0\|_F=\Theta(\sqrt m)\). Write \(D=O/\|O\|_F\). On an input \(z\), the RMS change of the preactivation before sphere retraction is exactly
+\[
+\frac{\|\eta R D z\|_2}{\sqrt m}
+=\eta\,\frac{R}{\sqrt m}\,\frac{\|Oz\|_2}{\|O\|_F}.
+\]
+
+The decisive fact is **fixed gradient rank**. For each of the seven linear maps, one gradient is a sum of at most \(8\cdot32=256\) outer products. At step \(t\), the Nesterov direction has rank at most \(256t\). Newton–Schulz preserves its row and column spaces in exact arithmetic. For an exact partial polar factor of rank \(r\),
+\[
+\frac{\|Oz\|_2}{\|O\|_F}
+=\frac{\|P_{\mathrm{row}(N)}z\|_2}{\sqrt r}.
+\]
+An active training input has norm \(\Theta(\sqrt n)\) and, under the alignment assumption below, an order-one fraction of that norm in the active directions. Since \(t\) is fixed, the gain is \(\Theta(\sqrt n)\). The same power holds for finite Newton–Schulz with a nondegenerate active direction. Hence the relative LR is \(\Theta(n^{-1/2})\), giving a Frobenius step of order one. Sphere retraction preserves this feature-update scale.
+
+This also identifies a **finite-width correction** relevant at the reference width of 256. To match the preactivation step on a particular input exactly, the relative LR is proportional to \(\sqrt m\,\|O\|_F/(R\|Oz\|_2)\). Rank, singular values, and data projections can all change between the reference and a wider model. Their correction is not a universal monomial in \(n,L\). The table gives the asymptotic powers.
+
+### Why the readout needs std \(1/n\)
+
+Let its entry std be \(\sigma_o\). A final normalized feature vector has norm \(\Theta(\sqrt n)\). With fixed vocabulary, the readout sphere has radius \(\Theta(\sqrt n\,\sigma_o)\), so the largest attainable logit is \(O(n\sigma_o)\). A radius with \(\sigma_o=o(1/n)\) would force **even trained logits** to vanish.
+
+There is also an upper constraint. At initialization the readout sends a gradient of typical size \(\Theta(\sigma_o)\) to each final feature coordinate. Consider just an order-one Adam update to the final RMSNorm gain. Its coordinates align with their own gradients, so its first-order effect on the batch loss has size \(\Theta(n\sigma_o)\). The readout is linear in that gain, so the corresponding logit changes must stay bounded. Together these conditions give \(\sigma_o=\Theta(1/n)\). Independent initial logits then have RMS \(\Theta(n^{-1/2})\).
+
+For sphere Adam, a relative step \(\eta\) now gives a proposed entry update of RMS \(\Theta(\eta/n)\). Its aligned dot product with a training feature vector produces a logit change of order \(\eta\). An order-one relative LR therefore gives the maximal readout update, including an order-one retraction factor.
+
+### Gradient scales and the remaining hyperparameters
+
+The mean cross-entropy sends an order-one error vector to the logits because vocabulary and batch size are fixed. Multiplication by the readout sends a signal of coordinate RMS \(\Theta(1/n)\) into the residual stream. The identity paths transport that scale through depth. Entering a branch introduces one factor \(1/L\). These facts give the following scales for active gradient entries.
+
+| Parameter group | Typical gradient entry | Reason for the rule |
+|---|---:|---|
+| Q, K, V and attention output matrices | \(\Theta(1/(nL))\) | Each gradient pairs an order-one input with a branch adjoint. Fixed head dimension and four-way GQA sharing introduce only constants. |
+| SwiGLU gate, up and down matrices | \(\Theta(1/(nL))\) | Both SwiGLU inputs have order-one RMS, as do their typical local derivatives. All three matrices receive the same branch depth factor. |
+| `out.weight` | \(\Theta(1)\) | A logit error multiplies an order-one normalized feature. Class frequencies affect the constants in Adam’s moments. |
+| `tok.weight` | \(\Theta(1/n)\) on visited rows | Lookup accumulates a fixed number of residual-stream adjoints. An order-one AdamW coordinate step changes the corresponding embedding feature by order one. |
+| `blocks.*.attn_norm.weight`, `blocks.*.mlp_norm.weight` | \(\Theta(1/(nL))\) | Each gain multiplies an order-one normalized coordinate inside its branch. Adam divides out the branch gradient scale, so the gain LR is order one. |
+| `norm.weight` | \(\Theta(1/n)\) | The final gain receives the readout adjoint directly. An order-one gain step gives an order-one normalized-feature change. |
+| Muon normalization | \(\|N\|_F=\Theta(1/L)\) | A hidden matrix has \(\Theta(n^2)\) entries of RMS \(\Theta(1/(nL))\). Fixed-horizon momentum preserves the Frobenius scale. |
+| AdamW decay | \(\eta\lambda=\Theta(1)\) for a fixed nonzero decay effect | The fractional shrink per step is \(\eta\lambda\). All AdamW LRs here are order one, so keeping the tuned \(\lambda\) fixed transfers that shrink. Zero decay also transfers. |
+
+### Assumptions
+
+- The claims concern typical training-feature RMS over a fixed number of steps. Widths implement the stated four-to-one GQA ratio. Head dimension, sequence length, vocabulary, loss reduction, and batch size stay fixed. The attention score factor \(1/\sqrt{64}\), RoPE, and the RMSNorm numerical epsilons can all stay as supplied.
+- Initial matrix entries and embedding entries are centered, independently drawn at the indicated scales, with the untied readout independent of the hidden features. RMSNorm gains start at one. Positions sharing a token share its embedding, and query heads sharing a KV head share its activations.
+- Active training inputs overlap the current update’s right singular directions. Adam directions have a nonvanishing aggregate alignment with active coordinate gradients. Sphere steps have a nondegenerate tangential component. Across depth it suffices that the *loss-relevant component* adds coherently. Individual branch update vectors may differ.
+- Residual activations retain order-one RMS, the finite-depth-fraction residual Jacobians transport typical adjoints at order one, and coordinates remain sufficiently spread for the RMS estimates. The tuned reference step constants are in a stable regime.
+- Optimizer states start at zero and use only the stated gradients. The rank argument uses exact arithmetic and a fixed step count. The estimates for \(\epsilon\) assume nonzero active moments. Exactly zero directions require a zero-step convention wherever the optimizer would divide by zero.
+- Nondegeneracy depends on the data. For example, if every position contains the same token, every value within a head is identical, and changing attention probabilities has zero effect on the weighted value. Q and K then have zero data gradient regardless of the scaling. Unvisited embedding rows likewise have zero data gradient.

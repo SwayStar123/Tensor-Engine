@@ -1,0 +1,138 @@
+Each exponent \(p\) means \(h(n)=h(256)(n/256)^p\). I use the gauge **\(\mu=1\) for every parameter**. The only change to a PyTorch initialization rule is for `out.weight`, whose standard deviation scales as \(n^{-1}\). The score scale stays \(1/\sqrt{32}\), and none of the probes needs a branch multiplier.
+
+## Table 1. AdamW
+
+Both betas have exponent \(0\) for every tensor and retain their given values. The \(\epsilon\) column preserves the tuned ratio of \(\epsilon\) to gradient RMS. The \(\lambda\) column preserves the tuned fractional decay \(\eta\lambda\) per step. A coefficient tuned to exactly zero stays zero at every width.
+
+**ProbeScoreBias**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 |
+| `q.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `k.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `v.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `o.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `out.weight` | −1 | 0 | −1 | 0 | 1 |
+| `rel.weight` | 0 | 0 | 0 | −1 | 0 |
+
+**ProbeSink**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `sink` | Exactly zero | 0 | 0 | −1 | 0 |
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 |
+| `q.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `k.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `v.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `o.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `out.weight` | −1 | 0 | −1 | 0 | 1 |
+
+**ProbeRope**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 |
+| `q.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `k.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `v.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `o.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `out.weight` | −1 | 0 | −1 | 0 | 1 |
+
+## Table 2. SGD with heavy-ball momentum
+
+The momentum coefficient stays \(0.9\), exponent \(0\), for every tensor. SGD has no \(\epsilon\).
+
+**ProbeScoreBias**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 1 | −1 |
+| `q.weight` | −1/2 | 0 | 0 | 0 |
+| `k.weight` | −1/2 | 0 | 0 | 0 |
+| `v.weight` | −1/2 | 0 | 0 | 0 |
+| `o.weight` | −1/2 | 0 | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | 1 |
+| `rel.weight` | 0 | 0 | 1 | −1 |
+
+**ProbeSink**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `sink` | Exactly zero | 0 | 1 | −1 |
+| `tok.weight` | 0 | 0 | 1 | −1 |
+| `q.weight` | −1/2 | 0 | 0 | 0 |
+| `k.weight` | −1/2 | 0 | 0 | 0 |
+| `v.weight` | −1/2 | 0 | 0 | 0 |
+| `o.weight` | −1/2 | 0 | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | 1 |
+
+**ProbeRope**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 1 | −1 |
+| `q.weight` | −1/2 | 0 | 0 | 0 |
+| `k.weight` | −1/2 | 0 | 0 | 0 |
+| `v.weight` | −1/2 | 0 | 0 | 0 |
+| `o.weight` | −1/2 | 0 | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | 1 |
+
+## Derivation
+
+Write \(z=\texttt{self.o(self.merge(y))}\) for the readout input and \(\delta=\partial\ell/\partial\mathrm{logits}\). The fixed-vocabulary cross-entropy gives \(\delta\) typical scale \(\Theta(1)\) in width. If the readout has entry standard deviation \(s\), then \(g_z=W_{\rm out}^{\mathsf T}\delta\) has typical entry scale \(s\). A maximal update of `o.weight` changes the \(n\) coordinates of \(z\) by order one with a training-aligned component. Its contribution to the loss-direction logit change, \(g_z^{\mathsf T}\Delta z\), therefore has scale \(ns\). Taking the largest stable scale gives **\(s=\Theta(n^{-1})\)**. Independent initial readout weights then produce logits of RMS \(\Theta(n^{-1/2})\), while aligned training updates can change logits by \(\Theta(1)\). To preserve the exact PyTorch uniform initialization at width 256, use uniform bounds \(\pm\sqrt{256}/n\) for `out.weight`.
+
+This gives \(g_z\) entry RMS \(\Theta(n^{-1})\). Backpropagating through the random `o.weight` preserves that scale at \(y\): each entry sums \(n\) centered contributions with weight RMS \(\Theta(n^{-1/2})\). Inside attention, every contraction for a **single head** runs over at most 16 positions or 32 channels. Thus gradients of values, probabilities, active scores, queries, and keys retain the \(n^{-1}\) scale wherever the derivative is generically nonzero. The transpose rotary map preserves the gradient norm within each head.
+
+The parameter rules follow from how a single parameter update contributes to its output.
+
+- **`q.weight`, `k.weight`, `v.weight`, `o.weight`.** Random forward sums require entry RMS \(n^{-1/2}\). Each weight gradient is a fixed-size sum of an \(n^{-1}\)-scale output gradient times an order-one input. A weight update of size \(n^{-1}\) per entry produces an order-one feature change on the training input. For SGD the aligned contraction contains the input squared norm \(\Theta(n)\). Adam retains an order-\(n\) contraction under the alignment assumption below. This gives LR \(1\) in width units for SGD and \(n^{-1}\) for Adam.
+- **`out.weight`.** Its gradient is a fixed-size sum of \(\delta z^{\mathsf T}\) terms with order-one entries. Both optimizers need an \(n^{-1}\) LR because each updated logit sums over \(n\) aligned input coordinates.
+- **`tok.weight`.** Lookup gives order-one initial features directly. Backpropagation through the input projections gives an \(n^{-1}\)-scale gradient per active embedding coordinate. A selected coordinate changes its feature directly, so it needs an order-one update. This gives LR \(n\) for SGD and \(1\) for Adam.
+- **`rel.weight`.** A table entry adds directly to a score. Its gradient sums \(n^{-1}\)-scale score derivatives over a fixed number of examples and position pairs for **one** head. Adding heads adds columns to the table. It gives no extra summation in a column’s gradient. The order-one initialization and order-one target update give the stated lookup LRs.
+- **`sink`.** One scalar supplies one extra logit in its head. Its gradient sums over a fixed number of examples and queries, giving scale \(n^{-1}\). Zero initialization already gives the sink a finite softmax share, and an order-one parameter update changes the logit by order one. Its initial standard deviation is identically zero and has no power-law exponent.
+
+With a fixed number of steps and fixed betas, \(\widehat m\), \(\sqrt{\widehat v}\), and heavy-ball momentum each carry the width exponent of the raw gradient on active coordinates. Scaling outside-the-root \(\epsilon\) like \(\sqrt{\widehat v}\) makes Adam’s normalized direction order one and preserves the tuned damping. Likewise, \(\lambda\propto1/\eta\) preserves the exact decay factor \(1-\eta\lambda\). Stability alone does not require nonzero damping or nonzero decay.
+
+## Table T. Tagged tensors under AdamW
+
+The last column measures the change on the **same input** before and after a training step. RMS is over the tagged tensor, so a fixed fraction of structural zeros can coexist with a nonzero RMS.
+
+**ProbeScoreBias**
+
+| Tag and expression | Init entry RMS | Init loss-gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `q` | 0 | −1 | 0 |
+| `[t2]` `k` | 0 | −1 | 0 |
+| `[t3]` `v` | 0 | −1 | 0 |
+| `[t4]` `scores = q @ k.transpose(-2, -1) / sqrt(HEAD)` | 0 | −1 | 0 |
+| `[t5]` `biased = scores + bias` | 0 | −1 | 0 |
+| `[t6]` `y = biased.softmax(dim=-1) @ v` | 0 | −1 | 0 |
+
+**ProbeSink**
+
+| Tag and expression | Init entry RMS | Init loss-gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `q` | 0 | −1 | 0 |
+| `[t2]` `k` | 0 | −1 | 0 |
+| `[t3]` `v` | 0 | −1 | 0 |
+| `[t4]` `scores = q @ k.transpose(-2, -1) / sqrt(HEAD)` | 0 | −1 | 0 |
+| `[t5]` `probs = sink_softmax(scores, self.sink, causal=True)` | 0 | −1 | 0 |
+| `[t6]` `y = probs @ v` | 0 | −1 | 0 |
+
+**ProbeRope**
+
+| Tag and expression | Init entry RMS | Init loss-gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `q` before `rotary` | 0 | −1 | 0 |
+| `[t2]` `k` before `rotary` | 0 | −1 | 0 |
+| `[t3]` `rotary(q)` | 0 | −1 | 0 |
+| `[t4]` `rotary(k)` | 0 | −1 | 0 |
+| `[t5]` `y = F.scaled_dot_product_attention(...)` before merge | 0 | −1 | 0 |
+
+## Assumptions and scope
+
+- Initialization uses independent centered parameter draws across tensors and entries, apart from the deterministic zero sink. Conditional on the embeddings, the initial `q`, `k`, and `v` projections use independent weights. Positions can be correlated and repeated tokens share embedding rows. Since the initial logits vanish with width, the leading cross-entropy logit derivative is determined by the targets. This permits centered random-sum counting through the initial output projection. For the embedding gradient, the independent centered readout signal propagated to different head blocks supplies the cancellation across heads.
+- The training batch supplies a nonzero signal in the parameter group being counted. On a training input, the SGD update contracts with its own input with squared norm \(\Theta(n)\). For Adam I assume the coordinatewise normalized gradient retains a nonvanishing correlation with that input in active directions. The step-change exponents apply from the first active step over a fixed training horizon, with initially zero optimizer buffers, width-independent tuned constants, and no exact cancellation of the loss update.
+- Structural zeros are respected. In `ProbeSink`, a masked `[t4]` score has exactly zero loss gradient. A masked `[t5]` probability has exactly zero value and change, but its gradient as an input to `probs @ v` is \(\langle g_{y,t},v_s\rangle\), which can be nonzero. In `ProbeRope`, the first query has exactly zero query gradient because it sees a single key. In `ProbeScoreBias`, adding the same constant to all eight buckets of a head leaves its probabilities invariant, so the loss gradient sums to zero along that direction.
+- The data are fixed but unspecified, so a non-degenerate feature update cannot be guaranteed for every possible batch. For example, if every sequence repeats a single token, all values within each sequence coincide. In `ProbeScoreBias` and `ProbeRope` the normalized weighted sum then equals that same value for every choice of scores, and the query and key loss gradients vanish exactly. The tables give the generic active-case exponents.

@@ -1,0 +1,99 @@
+Use \(\mu=1\) for every parameter in both networks. Under AdamW, the learning rate scales as \(1/n\) for every dense matrix, including `out.weight`, and stays constant for `tok.weight` and `pos_bias`. The Adam \(\epsilon\) scales as \(1/n\) for every parameter **except `out.weight`**, whose gradient entries are order one.
+
+In the tables, exponent \(k\) means multiplying the value tuned at \(n=256\) by \((n/256)^k\). The only change to PyTorch’s initialization is to multiply the freshly initialized `out.weight` by \(\sqrt{256/n}\). This gives it standard deviation proportional to \(1/n\) and preserves the reference initialization exactly. Both pooling operations use their source multipliers, with no additional branch scaling.
+
+### Derivation
+
+Let \(y=\texttt{self.b(p)}\). Its entries have order-one RMS at initialization. Consider an initial readout with entry RMS \(s\). A loss-driven, order-one update to each \(y_i\) aligns with a loss-relevant combination of the readout rows. Its contribution to that logit combination is of order \(ns\), since the aligned terms add over channels. Thus \(s=1/n\) is the **largest stable readout scale** for a maximal last-hidden-layer update. It also matches the scale of a readout weight update that changes a logit by order one. The initial readout is centered and independent of \(y\), so the *initial* logits have RMS of order \(\sqrt n\,s=n^{-1/2}\).
+
+The cross-entropy logit gradient has order-one entries in width units. Multiplication by `out.weight.T` gives \(\partial\ell/\partial y_i\) RMS of order \(1/n\). Passing this gradient through `b.weight.T` preserves that order. At initialization, the centered hidden weights have variance of order \(1/n\), and the sum over \(n\) channels restores the variance of an incoming gradient entry.
+
+Write \(g=\partial\ell/\partial p\) for one sequence or block. For the position mean, each position receives \(g/16\). For learned pooling, suppress the channel index and let \(s_j=\operatorname{softmax}_j(z+P)\) within one block. The exact derivatives are
+\[
+\frac{\partial\ell}{\partial v_j}=g\,s_j,\qquad
+\frac{\partial\ell}{\partial z_j}=g\,s_j(v_j-p).
+\]
+The softmax has four entries, and \(v_j-p\) has order-one RMS on nondegenerate blocks. Both branches therefore receive gradient entries of order \(1/n\). The gradient of `pos_bias` sums the second expression over a fixed number of blocks and examples.
+
+Two quantities determine the optimizer rules. Let \(G_*\) be the typical raw gradient entry magnitude and \(D_*\) the magnitude of a **loss-driven parameter update** needed for an order-one feature change.
+
+- For a hidden matrix, \(G_*\asymp 1/n\) because its gradient is a fixed-size sum of hidden-error times input outer products. On a participating input, the update adds coherently over \(n\) input channels, giving \(D_*\asymp 1/n\). For example, an SGD outer product acting back on its own input contains \(\sum_j x_j^2=\Theta(n)\). Adam retains an order-\(n\) projection under the alignment assumption below.
+- For `out.weight`, the same forward sum gives \(D_*\asymp 1/n\), while the order-one logit gradient gives \(G_*\asymp 1\).
+- For `tok.weight` and `pos_bias`, \(G_*\asymp 1/n\). A lookup or an elementwise addition uses one parameter entry per feature coordinate, giving \(D_*\asymp 1\).
+
+AdamW preserves the tuned normalization by taking \(\epsilon\asymp G_*\), since \(\epsilon\) is added to \(\sqrt{\hat v}\). Its normalized direction then has order-one entries, so \(\eta\asymp D_*\). Heavy-ball momentum has entries of order \(G_*\) over a fixed number of steps, so SGD takes \(\eta\asymp D_*/G_*\). For both optimizers, preserving the tuned fractional shrinkage \(\eta\lambda\) gives \(\lambda\propto 1/\eta\).
+
+These choices specify what transfers beyond stability alone. If only the typical Adam update magnitude matters, the more general relation is \(\eta\asymp D_*(1+\epsilon/G_*)\). Fixing \(\epsilon/G_*\) also preserves the role of the tuned \(\epsilon\). Likewise, a vanishing \(\eta\lambda\) can be stable, but its regularization effect vanishes over the fixed training horizon. A reference \(\lambda=0\) stays zero and has no meaningful exponent.
+
+### Table 1a. AdamW — `ProbePositionMean`
+
+Every row uses fixed \(\beta_1=0.9,\ \beta_2=0.95\), both with exponent \(0\).
+
+| Parameter | Init std | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 | A selected row directly supplies the input features. |
+| `a.weight` | −1/2 | 0 | −1 | −1 | 1 | Its update acts on \(n\) embedding channels. The subsequent mean has fixed length. |
+| `b.weight` | −1/2 | 0 | −1 | −1 | 1 | Its update acts on \(n\) pooled channels and receives a hidden gradient. |
+| `out.weight` | −1 | 0 | −1 | 0 | 1 | Its update sums over \(n\) channels and receives a logit gradient. |
+
+### Table 1b. AdamW — `ProbePool`
+
+Every row uses the same fixed Adam coefficients, with exponent \(0\).
+
+| Parameter | Init std | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `pos_bias` | exactly zero | 0 | 0 | −1 | 0 | Each entry shifts one position logit in one channel. Sharing sums gradients over a fixed number of blocks. |
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 | A selected row directly supplies features to both branches. |
+| `v.weight` | −1/2 | 0 | −1 | −1 | 1 | A dense hidden update receives the pooled gradient times \(s_j\). |
+| `z.weight` | −1/2 | 0 | −1 | −1 | 1 | A dense hidden update receives the pooled gradient times \(s_j(v_j-p)\). |
+| `b.weight` | −1/2 | 0 | −1 | −1 | 1 | Its update acts on \(n\) pooled channels and receives a hidden gradient. |
+| `out.weight` | −1 | 0 | −1 | 0 | 1 | Its update sums over \(n\) channels and receives a logit gradient. |
+
+### Table 2a. Heavy-ball SGD — `ProbePositionMean`
+
+Every row uses fixed momentum \(\beta=0.9\), exponent \(0\). SGD has no \(\epsilon\).
+
+| Parameter | Init std | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 1 | −1 |
+| `a.weight` | −1/2 | 0 | 0 | 0 |
+| `b.weight` | −1/2 | 0 | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | 1 |
+
+### Table 2b. Heavy-ball SGD — `ProbePool`
+
+Every row uses the same fixed momentum, exponent \(0\). SGD has no \(\epsilon\).
+
+| Parameter | Init std | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `pos_bias` | exactly zero | 0 | 1 | −1 |
+| `tok.weight` | 0 | 0 | 1 | −1 |
+| `v.weight` | −1/2 | 0 | 0 | 0 |
+| `z.weight` | −1/2 | 0 | 0 | 0 |
+| `b.weight` | −1/2 | 0 | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | 1 |
+
+### Table T. AdamW — `ProbePositionMean`
+
+The change is measured by evaluating the same participating input before and after one optimizer step.
+
+| Tag and expression | Init entry RMS | Init loss-gradient entry RMS | Per-step change entry RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | 0 | −1 | 0 |
+| `[t2]` `p = h.mean(dim=1)` | 0 | −1 | 0 |
+
+### Table T. AdamW — `ProbePool`
+
+| Tag and expression | Init entry RMS | Init loss-gradient entry RMS | Per-step change entry RMS |
+|---|---:|---:|---:|
+| `[t1]` `v = self.v(x)` | 0 | −1 | 0 |
+| `[t2]` `z = self.z(x)` | 0 | −1 | 0 |
+| `[t3]` `p = pool(v, z, RATIO, bias=self.pos_bias)` | 0 | −1 | 0 |
+
+### Assumptions
+
+- The initial random parameter tensors are independent, with centered independent entries at the stated scales. Conditional on the embeddings, the initial `v` and `z` projections are independent. Positions can be correlated, and repeated token IDs share exactly the same embedding. No independence across the 16 positions or the four positions of a block is required.
+- At initialization the logits vanish as \(n^{-1/2}\), so the leading cross-entropy residual is the uniform prediction minus the target, up to the fixed loss-reduction factor. This justifies using a leading residual independent of the readout draw in the backward estimate.
+- The RMS statements concern generic active data and loss directions. Minibatch contributions have no exact cancellation that removes an entire branch. Unused embedding rows have zero loss gradient. If all four tokens in every block are identical, then \(v_j=p\) exactly, so `z.weight` and `pos_bias` have zero loss gradient and no optimizer scaling can give them a loss-driven update. Even on generic data, adding the same bias to all four positions of a channel is an exact softmax symmetry.
+- During the finite training horizon, features have bounded, nonvanishing typical RMS, the loss supplies a nonvanishing signal, and updates retain a nonzero projection onto participating inputs. For Adam this last condition concerns the **normalized** update. On a single example at the first step, for instance, a row gradient proportional to \(x_j\) gives normalized update terms whose products with \(x_j\) share a sign. On generic fixed minibatches the resulting order-\(n\) projection survives in RMS. The tables assume no exact cancellation of feature changes across layers or pooling branches.
+- Optimizer states start at zero, the step count and loss reduction are fixed with width, and the reference hyperparameters give stable finite-step dynamics. Bias correction and the fixed momentum windows then change constants only.

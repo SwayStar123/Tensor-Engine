@@ -1,0 +1,3 @@
+- R1 = sol: `D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P180-w4-lora-rank-sol.txt`
+- R2 = engine: `D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P180-w4-lora-rank-engine.txt`
+- R3 = astra: `D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P180-w4-lora-rank-astra.txt`

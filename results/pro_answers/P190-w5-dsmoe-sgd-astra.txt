@@ -1,0 +1,57 @@
+**Table 1. Heavy-ball SGD with complete feature learning in depth.** Each pair \((p,q)\) means that the hyperparameter at the reference model is multiplied by \((n/64)^p L^q\). Use forward multiplier \(\mu=1\) for every parameter and multiply each of the two residual branches by \(b=1/L\). The router has a first-step exception, derived below.
+
+| PyTorch `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decoupled decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((1,0)\) | \((-1,0)\) | A lookup directly supplies a feature vector. A used coordinate receives a gradient of order \(1/n\). |
+| `blocks.*.attn_norm.weight`, `blocks.*.moe_norm.weight` | Ones | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Each gain directly scales one coordinate and receives a branch gradient of order \(b/n\). |
+| `blocks.*.attn.wq.weight`, `blocks.*.attn.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,1)\) | \((0,-1)\) | Each row sees \(n\) inputs. The head dimension and the number of query heads sharing a KV head are fixed. |
+| `blocks.*.attn.wv.weight`, `blocks.*.attn.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,1)\) | \((0,-1)\) | Each projection has fan-in proportional to \(n\), including the output projection after concatenation. |
+| `blocks.*.moe.w_gate`, `blocks.*.moe.w_up`, `blocks.*.moe.w_down` | \((-1/2,0)\) | \((0,0)\) | \((0,1)\) | \((0,-1)\) | Each expert slice is a width-\(n\) hidden matrix. Its selected tokens supply its gradient. |
+| `blocks.*.moe.shared_gate.weight`, `blocks.*.moe.shared_up.weight`, `blocks.*.moe.shared_down.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,1)\) | \((0,-1)\) | These are width-\(n\) hidden matrices used by every token. |
+| `blocks.*.moe.router.weight` | \((-1,0)\) | \((0,0)\) | \((-1,1)\) | \((1,-1)\) | Each row reads \(n\) features into one scalar. After the experts learn, that scalar can receive a gradient of order \(b\). |
+| `norm.weight` | Ones | \((0,0)\) | \((1,0)\) | \((-1,0)\) | The final gain receives a coordinate gradient of order \(1/n\), with no residual factor. |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((1,0)\) | Each vocabulary logit receives an order-one loss derivative and reads \(n\) features. |
+
+“Ones” means deterministic initialization to one, with exactly zero standard deviation. Keep the source initialization for the embedding, gains, and hidden matrices. For **both `out.weight` and `router.weight`**, multiplying the source initializer by \(\sqrt{64/n}\) gives the table’s standard deviation and preserves the initializer at \(n=64\). Heavy-ball momentum stays at \(\beta=0.9\) for every row. There is no second-moment coefficient or optimizer \(\epsilon\).
+
+The decay column preserves the reference model’s **per-step fractional shrinkage** \(\eta\lambda\). Its exponents are therefore the negatives of the LR exponents. Feature-update stability alone does not determine decay uniquely. A reference decay of zero stays zero.
+
+**Depth and width derivation.** Apply \(b\) to the output of `attn` immediately before its residual addition, and to the **whole** output of `moe`, including the shared expert, immediately before its addition. At initialization the centered output projections give a residual sum with coordinate variance \(O(2Lb^2)\). During learning, each branch can develop an order-one unscaled output change with a component aligned with the common loss signal. The accumulated aligned change is then of order \(2Lb\). Choosing \(b=1/L\) gives an order-one accumulated update, permits order-one changes *inside* each branch, and retains the source multiplier at \(L=1\). The initial random residual sum has RMS \(O(L^{-1/2})\), while the embedding supplies an order-one residual stream.
+
+With readout entries of order \(1/n\), a residual-stream loss derivative \(\delta_i\) has order \(1/n\) per coordinate. Inside a branch it picks up \(b\). For a hidden matrix acting on \(z\), a single token contributes an outer-product gradient \(g z^\top\), with \(g_i=O(b/n)\). Applying the SGD update back to that token gives
+\[
+\Delta(Wz)_i=-\eta\,g_i\|z\|^2,\qquad \|z\|^2=\Theta(n).
+\]
+Thus \(\eta=\Theta(1/b)=\Theta(L)\) gives an order-one internal feature update. A norm gain or embedding coordinate has no corresponding fan-in sum, which accounts for the extra factor \(n\) in its LR. At the vocabulary head the same fan-in sum multiplies an order-one cross-entropy derivative, giving \(\eta=\Theta(1/n)\). The attention scale \(1/\sqrt{16}\), RoPE, the routed factor \(2.5\), and the shared-expert coefficient \(1\) all stay as written.
+
+**Router derivation.** For one token let \(s_e=\operatorname{sigmoid}(q_e)\), let \(a_e\) be its normalized selected weight before the factor \(2.5\), and put \(\bar v=\sum_e a_e v_e\). With \(\delta\) the loss derivative just after the MoE residual addition, a selected logit has derivative
+\[
+\frac{\partial\ell}{\partial q_e}
+=b\,2.5\,a_e(1-s_e)\,\langle\delta,v_e-\bar v\rangle .
+\]
+An unselected logit has zero derivative. The **expert contrast** \(v_e-\bar v\) matters here. Even a large component common to both experts cancels. Once the contrast has order-one inner product with \(\delta\), the router’s own SGD update changes a logit by order \(\eta b n\), giving the LR \(L/n\).
+
+The router initializer also matters for **backpropagation into its input**. For example, an update to `moe_norm.weight` feeds back into the same router logit. With an order-one expert contrast in the loss direction, the same-token term has size of order
+\[
+\eta_{\rm moe\_norm}\, b\sum_j W_{ej}^{\,2}\widehat x_j^{\,2}
+=\Theta(n^2\sigma_{\rm router}^2),
+\]
+where \(\widehat x\) is the RMS-normalized input before the gain. The \(1/n\) router standard deviation keeps this feedback bounded with a maximally trained gain. It gives initial logits of order \(n^{-1/2}\). The initial selected weights consequently approach \(1/2,1/2\), and the ordering of the small random logits still selects a random pair. At the vocabulary head, the same gain-feedback calculation with `norm.weight` explains the \(1/n\) readout initializer.
+
+**The router cannot generically have an order-one update from its own gradient both on step one and after alignment with a single fixed SGD rate.** At initialization the independent centered readout makes the loss-direction projection of an expert contrast of RMS order one typically only \(O(n^{-1/2})\). Later, different experts can learn different components along that loss direction. The two regimes give the following distinction.
+
+| Router quantity for a selected expert | First step with independent initialization | A step with learned, order-one expert contrast in the loss direction |
+|---|---:|---:|
+| Typical \(\left|\partial\ell/\partial q_e\right|\) | \(\Theta(b/\sqrt n)\) | \(\Theta(b)\) |
+| Own logit update with Table 1 LR | \(\Theta(n^{-1/2})\) | \(\Theta(1)\) |
+| LR that would give an order-one own logit update on that step | \(\Theta(L/\sqrt n)\) | \(\Theta(L/n)\) |
+
+Thus Table 1 gives the maximal fixed router rate for the aligned training regime. Its first update is already comparable to the initial top-2 logit gaps and can change the selected pair. If “non-degenerate” requires an order-one **numerical router-logit** update from its own weights on the very first step as well, the two LR requirements are incompatible under these assumptions.
+
+**Assumptions**
+
+- Orders describe typical coordinates, token RMS values, and active parameters over a fixed number of steps. The reference constants give stable training, the RMSNorm inputs have order-one RMS, and arithmetic resolves the initial top-2 gaps.
+- At initialization the random tensors are centered and independent across parameter groups, experts, and blocks, with the stated fan-in variances. In particular the vocabulary readout is independent of the backbone. Expert outputs share an input, but their down projections are independently centered conditional on their hidden features.
+- During training, same-token weight updates contract coherently with their inputs. Branches can learn components along a common loss direction, and selected experts can learn distinguishable components along that direction. Order-one router learning depends on the latter assumption. Identical expert contrasts in the loss direction, saturated gates, or a zero task gradient can suppress it.
+- The batch and sequence lengths, data, vocabulary, head dimension, GQA sharing ratio, expert count, and \(k\) are fixed. The data provide nonzero gradients for the groups under discussion. The expected routed fraction \(2/8\) affects constants. An expert selected by no token has zero current data gradient, and a causal position with only one visible key supplies no query/key gradient.
+- Momentum starts at zero or at a compatibly scaled state. A fixed number of heavy-ball steps with fixed \(\beta\) preserves gradient orders, subject to cancellation. An inactive expert can still move through stored momentum or decoupled decay.

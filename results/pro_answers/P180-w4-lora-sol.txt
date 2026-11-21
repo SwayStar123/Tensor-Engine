@@ -1,0 +1,58 @@
+With the source’s independent Kaiming initialization for `A` and zero initialization for `B`, an order-one first adapter update can cause a later bottleneck activation to grow as \(\sqrt n\). This already occurs at \(L=1\). A scaling that supports an order-one first update keeps `B` zero and initializes `A` from activations of the frozen checkpoint. The entries of `A` then have scale \(n^{-1}\), while its projection on the inputs has scale one.
+
+### Depth scaling and the frozen checkpoint
+
+Use \(\mu=1\) for every parameter. Put the depth factor \(s=1/L\) into the **stored** terminal projections `c_proj` and `c_out`, including their biases during base pretraining. Their initial values and actual optimizer steps carry this factor. During fine-tuning, the corresponding `B` steps carry the same factor. The source’s residual additions and forward calls can then be used as written. With \(L=1\) as the reference, using \(1/L\) instead of \(1/(2L)\) preserves the reference multiplier.
+
+To see where the factor comes from, let each branch make an order-one change in its output before depth scaling. At initialization, independent centered terminal projections give an accumulated residual fluctuation of order \(\sqrt L\,s\). During training, branch changes can share a direction. For example, the first AdamW gradient step in each active branch has a negative inner product with its loss gradient. With non-degenerate gradients, these first-order loss contributions add over the branches. Keeping that sum order one gives \(Ls\asymp1\). This choice permits order-one changes in the features *inside* each branch, an order-\(1/L\) change in each residual contribution, and an order-one accumulated change across a positive fraction of the stack. A fixed prefix contributes only \(O(1/L)\) to the residual stream when the embeddings are frozen.
+
+For the base pretraining that supplies this checkpoint, use fan-in\(^{-1/2}\) initialization for the hidden matrices, with the extra \(s\) for the terminal matrices. AdamW steps of order \(1/n\) per hidden weight produce order-one matrix-vector changes when the step aligns with its input. The terminal weight steps are \(s/n\). Embeddings, LayerNorm affine parameters, and internal biases can take order-one coordinate steps. Terminal biases take order-\(s\) steps. Unit-scale embeddings and the default LayerNorm initialization suffice. The default linear bias initialization can be retained with the terminal depth factor applied.
+
+Use an untied readout with stored initialization and coordinate steps of order \(1/n\). Its independent initial contribution to the logits is \(O(n^{-1/2})\), and its trained contribution can be order one through alignment. This also gives order-\(1/n\) coordinate gradients into the residual stream, including at initialization. The fixed vocabulary and the cross-entropy supply order-one logit gradients on generic data. The identity path carries residual gradients through depth, while differentiation through a terminal projection contributes the factor \(s\) to the internal projection and internal LayerNorm gradients. Thus the base pretraining gradient scales for choosing AdamW \(\epsilon\) are order one for the head, \(1/n\) for the embeddings, final LayerNorm, and terminal projections, and \(s/n\) for the internal projections and internal LayerNorms. These scales apply to the corresponding biases as well. The pretrained base is then frozen and used as stored.
+
+### Why the source initialization fails
+
+Write \(u=Ax\) and let \(\delta\) be the gradient at a linear projection’s output. The two gradients, omitting the batch and token sums, are
+\[
+G_B=\delta u^\top,\qquad G_A=(B^\top\delta)x^\top.
+\]
+The source initializes \(u\) at order one and \(B\) at zero. At fixed depth, an order-one first adapter output change therefore requires order-one `B` entries. On a repeated or sufficiently correlated batch, those entries align with \(\delta\), so \(B^\top\delta\) can have order-one coordinates. The adapter’s input gradient \(A^\top B^\top\delta\) then has order-\(n^{-1/2}\) coordinates pointing along the initial rows of `A`.
+
+For example, this path runs from `c_out.A` back to `c_fc.B` through GELU. The \(n^{-1/2}\) contribution can dominate the \(n^{-1}\) base gradient on the second step. AdamW can turn it into an order-one `c_fc.B` update aligned with `c_out.A`. Where the derivative through GELU is non-degenerate, the resulting change in the input to `c_out.A` has an order-\(\sqrt n\) contraction with one of its rows. Coordinatewise Adam normalization preserves the signs responsible for this contraction. An \(\epsilon\) that permits the first update cannot selectively attenuate the larger second gradient. This argument assumes the ordinary decay regime in which a finite fraction of the initial `A` survives each step.
+
+### An initialization that supports immediate updates
+
+For each adapter, collect \(r\) representative input activations \(h_k\) from its frozen base projection on a fixed calibration batch. Initialize
+\[
+A_{k,:}=\frac{h_k^\top}{d_{\rm in}},\qquad B=0,
+\]
+up to a fixed reference-scale constant. With order-one activation coordinates, this gives entry standard deviation of order \(1/n\) and a nonzero order-one projection on the anchor inputs. The model starts with exactly the frozen checkpoint’s predictions. Calibration inputs should overlap with the fine-tuning inputs in the projection’s normalized activation Gram matrix.
+
+Now \(\|A\|_{\mathrm{op}}=O(n^{-1/2})\), both initially and after a fixed number of order-\(1/n\) coordinate steps. If the entries of `B` are \(O(b)\), then \(\|B\|_{\mathrm{op}}=O(\sqrt n\,b)\), and the adapter Jacobian has operator norm \(O(b)\). Here \(b=1\) for `c_attn` and `c_fc`, and \(b=s\) for `c_proj` and `c_out`. This bound holds even when an upstream update aligns with `A`.
+
+Since \(u\) has order-one coordinates, the scale of \(G_B\) is the scale of \(\delta\). Once `B` has moved, an aligned contraction \(B^\top\delta\) has scale \(n b\,\operatorname{scale}(\delta)=s\) for both projection types. Thus \(G_A\) has scale \(s\) when it is active. The first loss-gradient step on `A` is exactly zero. On later steps, an order-\(1/n\) coordinate update aligned with \(x\) gives an order-one change in \(Ax\). With a fixed number of steps and fixed Adam coefficients, these gradient scales give the \(\epsilon\) scales in the table. The decay entries preserve a nonzero fractional shrinkage \(\eta\lambda\) per step. Decay itself is optional.
+
+If independent initialization of `A` is required, an iid standard deviation of \(1/n\) with zero `B` gives a delayed alternative. The first `B` step can have the same size as in the table if its \(\epsilon\) is smaller by \(n^{-1/2}\), because \(Ax\) is initially \(O(n^{-1/2})\). The first adapter **output** update then vanishes at that rate. An aligned `A` step can produce order-one bottleneck features on step two. A fixed \(\epsilon_B\) on the smaller, startup scale becomes asymptotically negligible once those features appear.
+
+### Table 1. AdamW scaling for immediate feature updates
+
+Each pair is the exact exponent \((p,q)\) in \(n^pL^q\), relative to \(n=64,\ L=1\). The initialization is the activation-based rule above. `Zero` denotes an identically zero initializer with undefined standard-deviation exponents. The \(\beta\) entries apply to both \(\beta_1=0.9\) and \(\beta_2=0.95\), with bias correction and \(\epsilon\) outside the square root.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | \(\beta_1,\beta_2\) | Reason |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `h.*.c_attn.A.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) | \((1,0)\) | \((0,0)\) | An aligned step across \(n\) inputs changes \(Ax\) by order one. Its active gradient carries \(s\). |
+| `h.*.c_attn.B.weight` | Zero | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | \((0,0)\) | Fixed rank allows order-one coordinate steps. QKV receives a gradient of scale \(s/n\). |
+| `h.*.c_proj.A.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) | \((1,0)\) | \((0,0)\) | The factor \(s\) in \(B^\top\delta\) comes from the stored `B`. |
+| `h.*.c_proj.B.weight` | Zero | \((0,0)\) | \((0,-1)\) | \((-1,0)\) | \((0,1)\) | \((0,0)\) | The step supplies \(s\) to the attention residual contribution. Its gradient comes directly from the residual stream. |
+| `h.*.c_fc.A.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) | \((1,0)\) | \((0,0)\) | An aligned step across \(n\) inputs changes \(Ax\) by order one. Its active gradient carries \(s\). |
+| `h.*.c_fc.B.weight` | Zero | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | \((0,0)\) | Fixed rank allows order-one coordinate steps. The gradient through the MLP terminal projection has scale \(s/n\). |
+| `h.*.c_out.A.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) | \((1,0)\) | \((0,0)\) | The \(4n\) inputs change the constant in the aligned step. The stored `B` supplies \(s\) to its gradient. |
+| `h.*.c_out.B.weight` | Zero | \((0,0)\) | \((0,-1)\) | \((-1,0)\) | \((0,1)\) | \((0,0)\) | The step supplies \(s\) to the MLP residual contribution. Its gradient comes directly from the residual stream. |
+
+### Assumptions
+
+- The base pretraining starts with independent, centered random matrices, independent of the data. The terminal matrices and biases are fresh draws independent of their branch inputs at initialization. The pretrained weights can be correlated with the data, activations, and each other. The calibration `A` rows are deliberately correlated with their checkpoint inputs.
+- The checkpoint and fine-tuning trajectory have bounded activation moments, non-vanishing LayerNorm variances, and non-degenerate residual gradients at their stated scales. The fixed head dimension and sequence length give no width or depth power in the attention multiplier. The LayerNorm numerical constant and \(\alpha/r=1\) are fixed.
+- The normalized activation Gram matrices give nonzero bottleneck features on training inputs. Batch and token sums leave a nonzero signal on a non-vanishing fraction of the relevant coordinates. Adam steps have nonzero alignment with the inputs for `A`, and past `B` updates have nonzero overlap with later output gradients. Repeated batches with sufficiently small reference step constants are one setting that supports this overlap.
+- The depth scaling uses coherent accumulation of learned branch contributions and a non-degenerate average gradient signal across depth. Individual tokens, heads, or rank directions may have zero gradients. Exact cancellation on particular data or checkpoints can eliminate a feature update regardless of its exponent.
+- Optimizer moments start at zero in fine-tuning. The number of steps, batch size, sequence length, and rank stay fixed. No additional momentum coefficient is used. Fixed-order fractional decay is chosen away from exact parameter erasure. Smaller \(\epsilon\) also works when it is acceptable for \(\epsilon\) to become negligible on active gradients.

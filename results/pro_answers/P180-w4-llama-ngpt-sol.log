@@ -1,0 +1,245 @@
+OpenAI Codex v0.170.0
+--------
+workdir: C:\blind\p180-w4-llama-ngpt-sol
+model: gpt-6.2-sol
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: xhigh
+reasoning summaries: none
+session id: 01a1fbd4-e761-7991-abe1-2a589dbaaaaa
+--------
+user
+# Derive the hyperparameter scaling rules for this Llama language model
+
+You are an expert on hyperparameter transfer: μP / Tensor Programs, Depth-μP, CompleteP, u-μP and related work. You
+have no tools. Reason it out and write the answer.
+
+## Task
+Below is the complete PyTorch source of a Llama-style decoder-only language model (pre-norm, GQA attention with QK-norm and RoPE, SwiGLU). Derive, from first principles, how every hyperparameter of every
+parameter tensor must scale so that a configuration tuned on a small model transfers to large ones. "Transfers" means
+stable training at init and a maximal, non-degenerate feature update in every layer as the model grows.
+
+## The scaling setup
+- **Model.** `Llama(width=n, depth=L)`, defaults otherwise: `vocab=50304`, `head_dim=64`, `qk_norm=True`.
+  Reference point: n = 256, L = 1.
+- **Width n.** Grows: the model width, the number of query heads n/64, the number of key/value heads n/256 (heads / 4),
+  the SwiGLU hidden width 11n/4. Fixed: head_dim, the vocabulary.
+- **Depth L.** The number of blocks; each block has two residual branches (attention, SwiGLU), so the network has 2L
+  residual branches.
+- **Limit.** n → ∞ and L → ∞, independently or together. Batch size, sequence length, number of steps, vocabulary
+  and the data are fixed.
+- **Training.** Next-token language modelling: the cross-entropy of `model(idx)` against the next token. A training step sees a batch of 8 sequences of 32 tokens.
+
+## The optimizers
+**Table 1 (report this first).** **AdamW on the hypersphere (nGPT's weight geometry, on this pre-norm model).** Every 2-D weight W is kept on spheres: each step is, in this order, (1) a raw Adam step W ← W − η·U with U = m̂ / (√v̂ + ε) (β1 = 0.9, β2 = 0.95, bias correction), then (2) each of its vectors along the model width (length n) is rescaled back to the norm it had at init: the rows of `wq`, `wk`, `wv`, `w1`, `w3` and `out.weight` (each output unit's length-n input vector, each token's output vector), the columns of `wo` and `w2` (each length-n output vector), and the rows of `tok.weight` (each token's embedding). The rescaling (2) follows every step, for the whole run. These weights take no weight decay (the fixed norms replace it). The RMSNorm gains take ordinary AdamW (the same β1, β2, ε placement) with decoupled weight decay, W ← W − η·λ·W − η·U, and no rescaling. Every parameter has its own learning rate η (and the gains their own λ).
+
+## What to report
+For **every parameter tensor**, by its PyTorch `named_parameters()` name, give the exponents of n and L as exact
+rationals in each of:
+- **init std** σ (where the source's default init is not right, say what it should be);
+- **forward multiplier** μ (a constant the parameter is multiplied by where it is used in the forward pass);
+- **learning rate** η;
+- **ε**: Adam's ε (added to √v̂);
+- **weight decay** λ (decoupled, as above);
+- whether **β1, β2** (and any momentum coefficient) need to scale.
+
+**Gauge.** Many equivalent parameterisations exist (the abc-symmetry). Use the gauge μ = 1 for every parameter unless you decide a multiplier is necessary, and say which gauge you used. On a weight kept at a fixed norm, σ is its init std (which sets that norm).
+
+Also report:
+- any residual-branch or other multiplier you introduce, and where;
+- for each parameter group, one line on why;
+- every assumption you rely on: what is independent of what at init, what aligns in training, and anything about the
+  data or the optimizer state.
+
+Exponents can be zero, and a quantity can be undetermined or irrelevant; say so explicitly. Where the right scaling is
+not a single monomial in n and L, say so and give it. Shared names in repeated blocks may be given once with an index
+wildcard where every index has the same rule. Be precise. Wrong exponents are worse than an honest
+"undetermined, because …".
+
+## The model source (complete)
+
+```python
+"""A Llama-style decoder-only language model: pre-norm blocks of causal GQA attention (RoPE, RMS-normalised queries and
+keys per head) and a SwiGLU feed-forward, a token embedding, a final RMSNorm and an untied output head."""
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+ROPE_BASE = 10000.0
+
+
+def rotary(x):
+    """Rotate-half RoPE over the last dim of x (B, T, heads, d)."""
+    T, d = x.shape[1], x.shape[-1]
+    inv = ROPE_BASE ** (-torch.arange(0, d, 2, device=x.device, dtype=x.dtype) / d)
+    angles = torch.arange(T, device=x.device, dtype=x.dtype)[:, None] * inv[None]
+    shape = (1, T, 1, d // 2)
+    cos, sin = angles.cos().view(shape), angles.sin().view(shape)
+    x1, x2 = x[..., : d // 2], x[..., d // 2:]
+    return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
+
+
+class Attention(nn.Module):
+    """Causal GQA attention (kv heads = heads / 4) with RoPE, optionally RMS-normalising queries and keys per head."""
+
+    def __init__(self, width: int, head_dim: int, qk_norm: bool):
+        super().__init__()
+        self.heads = width // head_dim
+        self.kv_heads = max(1, self.heads // 4)
+        self.head_dim = head_dim
+        self.qk_norm = qk_norm
+        self.wq = nn.Linear(width, self.heads * head_dim, bias=False)
+        self.wk = nn.Linear(width, self.kv_heads * head_dim, bias=False)
+        self.wv = nn.Linear(width, self.kv_heads * head_dim, bias=False)
+        self.wo = nn.Linear(self.heads * head_dim, width, bias=False)
+
+    def forward(self, z):
+        batch, seq, _ = z.shape
+        q = self.wq(z).view(batch, seq, self.heads, self.head_dim)
+        k = self.wk(z).view(batch, seq, self.kv_heads, self.head_dim)
+        v = self.wv(z).view(batch, seq, self.kv_heads, self.head_dim)
+        if self.qk_norm:
+            q = F.rms_norm(q, (self.head_dim,))
+            k = F.rms_norm(k, (self.head_dim,))
+        q, k = rotary(q), rotary(k)
+        y = F.scaled_dot_product_attention(
+            q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
+            is_causal=True, enable_gqa=True,
+        )
+        return self.wo(y.transpose(1, 2).reshape(batch, seq, -1))
+
+
+class SwiGLU(nn.Module):
+    def __init__(self, width: int):
+        super().__init__()
+        hidden = 11 * width // 4      # ~Llama's 8/3, exactly proportional to width
+        self.w1 = nn.Linear(width, hidden, bias=False)
+        self.w3 = nn.Linear(width, hidden, bias=False)
+        self.w2 = nn.Linear(hidden, width, bias=False)
+
+    def forward(self, z):
+        return self.w2(F.silu(self.w1(z)) * self.w3(z))
+
+
+class LlamaBlock(nn.Module):
+    def __init__(self, width: int, head_dim: int, qk_norm: bool):
+        super().__init__()
+        if width // head_dim == 0 or width % head_dim or width % 4:
+            raise ValueError(f"Llama width {width} must be divisible by head_dim {head_dim} and by 4")
+        self.attn_norm = nn.RMSNorm(width)
+        self.mixer = Attention(width, head_dim, qk_norm)
+        self.mlp_norm = nn.RMSNorm(width)
+        self.mlp = SwiGLU(width)
+
+    def forward(self, x):
+        x = x + self.mixer(self.attn_norm(x))
+        return x + self.mlp(self.mlp_norm(x))
+
+
+class Llama(nn.Module):
+    def __init__(self, width: int, depth: int, vocab: int = 50304, head_dim: int = 64, qk_norm: bool = True):
+        super().__init__()
+        self.tok = nn.Embedding(vocab, width)
+        self.blocks = nn.ModuleList([LlamaBlock(width, head_dim, qk_norm) for _ in range(depth)])
+        self.norm = nn.RMSNorm(width)
+        self.out = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        x = self.tok(idx)
+        for block in self.blocks:
+            x = block(x)
+        return self.out(self.norm(x))
+```
+
+End with the table(s), then the assumptions list.
+
+codex
+Use the gauge **\(\mu=1\) for every parameter**. Multiply each attention and SwiGLU branch output by **\(\alpha_L=1/L\)** immediately before its residual addition. This preserves both forward passes at the reference depth \(L=1\). Keep the source initializations except for `out.weight`, whose standard deviation should scale as \(1/n\). For example, to match PyTorch’s default readout initialization at \(n_0=256\), use \(\sigma_{\rm out}(n)=1/\sqrt{3n_0}\cdot n_0/n\).
+
+### Table 1. AdamW on the hypersphere
+
+Each pair \((a,b)\) means multiply the reference value by \((n/256)^a L^b\). The learning rates preserve a finite, nonzero response to the tuned reference learning rate. The \(\epsilon\) column preserves Adam’s reference ratio of epsilon to gradient scale.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | Why |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \(0\) fixed | An order-one coordinate update gives an order-one rotation of a token row. |
+| `blocks.*.attn_norm.weight` | Deterministic ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | The gain acts coordinatewise and receives the branch’s \(1/L\) gradient factor. |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \(0\) fixed | A coherent input dot product changes the query by order one before head normalization. |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \(0\) fixed | Each key projection has \(n\) inputs and serves a fixed number of query heads. |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \(0\) fixed | Each value projection has \(n\) inputs, with fixed-size attention mixing within a head. |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \(0\) fixed | The output sums over order \(n\) head features and uses a column retraction. |
+| `blocks.*.mlp_norm.weight` | Deterministic ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | The gain acts coordinatewise and receives the branch’s \(1/L\) gradient factor. |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \(0\) fixed | The SiLU gate needs order-one initial and learned preactivations. |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \(0\) fixed | The other SwiGLU factor needs order-one initial and learned preactivations. |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \(0\) fixed | The output sums over \(11n/4\) SwiGLU features and uses a column retraction. |
+| `norm.weight` | Deterministic ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | The gain acts coordinatewise and receives the readout gradient directly. |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \(0\) fixed | The row radius supports order-one logits after alignment, and the gradient is a logit error times a feature. |
+
+For every row, keep **\(\beta_1=0.9\) and \(\beta_2=0.95\)**, both with exponents \((0,0)\). There is no separate momentum coefficient. The gains have exactly zero initialization standard deviation and initial value one. A tuned zero gain decay stays zero. For nonzero decay, the per-step quantity is \(\eta\lambda\), so a constant gain learning rate calls for constant \(\lambda\).
+
+### Assumptions and derivation
+
+- **Initialization uses independent draws across tensors and blocks.** The embeddings have order-one coordinates. For an internal linear map with order \(n\) inputs and independent centered weights, the initial preactivation variance is of order \(n\sigma^2\). The default fan-in initialization therefore gives order-one preactivations in attention and SwiGLU. Each branch’s last projection is centered and independent of its input at initialization. Consequently the residual increments are conditionally centered given the preceding stream, and their total contribution to the stream’s second moment is \(O(L\alpha_L^2)=O(1/L)\). GQA shares keys and values within groups of four, and neither this sharing, fixed-dimensional QK normalization, RoPE, nor the \(1/\sqrt{64}\) attention scale contributes a power of width. The RMSNorm epsilon values in the forward pass stay fixed.
+
+- **The readout scale accounts for alignment during training.** A readout row initialized at standard deviation \(\sigma\) has radius of order \(\sqrt n\,\sigma\). Its independent initial dot product with a normalized feature vector is of order \(\sqrt n\,\sigma\), while an aligned dot product is of order \(n\sigma\). Such alignment occurs in the first gain or embedding update because the readout itself supplies the backward direction. For example, the first final-gain step has a loss-direction effect of order \(n\sigma\) when its coordinate updates are order one and the backward signal is nondegenerate. Stability of that update requires \(n\sigma=O(1)\). The fixed row radius also bounds all later logits by \(O(n\sigma)\), so \(n\sigma\) must stay bounded away from zero for order-one learned logits. With \(\sigma\asymp 1/n\), the initial logits are \(O(n^{-1/2})\) and the learned logits can be order one.
+
+- **Dense updates align with features across width.** On the first step, bias-corrected Adam uses \(U_{ij}=G_{ij}/(|G_{ij}|+\epsilon)\). For a dense map, \(G\) is a sum of outer products over the fixed batch and sequence. When this sum has a nonvanishing aligned component, applying \(U\) to a training feature gives a coherent sum of order \(n\). Thus an internal learning rate of order \(1/n\) produces an order-one change in preactivations at fixed branch input. A gain or embedding coordinate has a direct update and can move by order one with a constant learning rate. This power count through later steps assumes the moment history continues to support a nonvanishing aligned response. It allows correlations among examples, heads, and optimizer states.
+
+- **The sphere retraction has two different limits.** For a length-\(n\) vector of radius \(R\asymp\sqrt n\,\sigma\), the raw Adam displacement relative to the radius is \(O(\eta/\sigma)\). For the internal matrices this is \(O(n^{-1/2})\). The retraction removes the radial displacement to first order, and its effect on the forward features vanishes at leading order. Row retractions rescale order-one preactivations by \(1+O(n^{-1/2})\). For a column retraction, the same factors rescale the input coordinates to an operator with bounded norm. Independent fan-in initialization and bounded Adam entries over a fixed number of steps give that operator bound, since each internal matrix’s per-step perturbation has bounded Frobenius norm. The embedding and readout rows instead have \(\eta/\sigma=\Theta(1)\), so their retractions act at leading order. The stated rates preserve a finite, tunable rotation for these two groups. If the criterion is only the order of the feature displacement, larger raw rates can also give order-one feature changes by saturating the retraction.
+
+- **Across depth, trained branches have a coherent component.** At initialization let \(g\) be the loss gradient at a branch’s residual output and \(h\) the features entering its last projection. Write \(B_{ij}=\sum_t g_{ti}h_{tj}\), with \(t\) running over the fixed batch and sequence. The projection’s gradient is \(\alpha_L B\). Before retraction, its first-step response at fixed \(h\), measured in the loss direction and before multiplying by \(\alpha_L\), is
+  \[
+  \langle g,\Delta W h\rangle
+  =-\eta\sum_{ij}\frac{B_{ij}^{\,2}}{|B_{ij}|+\epsilon/\alpha_L}.
+  \]
+  With \(B_{ij}\) on scale \(1/n\), \(\eta\asymp 1/n\), and \(\epsilon/\alpha_L=O(1/n)\), this is order one and has the same sign across branches. The retraction preserves this leading response in the width limit. The first-order contributions of the \(2L\) residual branches therefore add on scale \(L\alpha_L\). Keeping that scale order one while allowing every branch an order-one update at fixed input gives \(\alpha_L\asymp 1/L\). The individual contribution **after** residual scaling is order \(1/L\). The feature-learning criterion here applies to each branch’s own features before that scaling and to the cumulative change in the residual stream.
+
+- **Adam’s epsilon follows the raw gradient scale.** With fixed vocabulary, the readout’s order-\(1/n\) entries send a gradient of coordinate scale \(1/n\) into the final normalized stream. The identity path carries that scale to the embeddings. Each differentiation into a branch, including into its input norm gain, introduces \(\alpha_L\). Internal transposes preserve the resulting gradient scale in RMS. The readout gradient itself has scale one. Over a fixed number of steps with zero-initialized moments and fixed \(\beta_1,\beta_2\), scaling the gradient history by \(s\) scales \(\hat m\) and \(\sqrt{\hat v}\) by \(s\), including bias correction. This gives the table’s epsilon powers. If epsilon is intended to be negligible, any \(\epsilon=o(g_p)\) suffices, where \(g_p\) is the characteristic raw gradient scale for that tensor. More generally, the order of the raw displacement is \(\eta\,g_p/(g_p+\epsilon)\). Matching only that order permits a rate proportional to \(\eta_{\rm table}(1+\epsilon/g_p)\), which need not be a monomial and can change Adam’s relative weighting across coordinates.
+
+- **Nondegeneracy is a data and training assumption.** The power counts concern typical coordinates and layerwise moments across the joint limit, with nonvanishing signals in the active parameter groups. They assume finite-step forward and backward RMS scales persist, normalized features have nonzero variance, and the fixed data provide enough distinct contexts and value vectors for query and key gradients. In particular, the first causal position has exactly zero query and key gradient, and a batch consisting solely of constant-token sequences gives no query or key learning anywhere in this architecture. No hyperparameter exponents can produce a nonzero update through those zero gradients.
+tokens used
+22,357
+Use the gauge **\(\mu=1\) for every parameter**. Multiply each attention and SwiGLU branch output by **\(\alpha_L=1/L\)** immediately before its residual addition. This preserves both forward passes at the reference depth \(L=1\). Keep the source initializations except for `out.weight`, whose standard deviation should scale as \(1/n\). For example, to match PyTorch’s default readout initialization at \(n_0=256\), use \(\sigma_{\rm out}(n)=1/\sqrt{3n_0}\cdot n_0/n\).
+
+### Table 1. AdamW on the hypersphere
+
+Each pair \((a,b)\) means multiply the reference value by \((n/256)^a L^b\). The learning rates preserve a finite, nonzero response to the tuned reference learning rate. The \(\epsilon\) column preserves Adam’s reference ratio of epsilon to gradient scale.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | Why |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \(0\) fixed | An order-one coordinate update gives an order-one rotation of a token row. |
+| `blocks.*.attn_norm.weight` | Deterministic ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | The gain acts coordinatewise and receives the branch’s \(1/L\) gradient factor. |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \(0\) fixed | A coherent input dot product changes the query by order one before head normalization. |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \(0\) fixed | Each key projection has \(n\) inputs and serves a fixed number of query heads. |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \(0\) fixed | Each value projection has \(n\) inputs, with fixed-size attention mixing within a head. |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \(0\) fixed | The output sums over order \(n\) head features and uses a column retraction. |
+| `blocks.*.mlp_norm.weight` | Deterministic ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | The gain acts coordinatewise and receives the branch’s \(1/L\) gradient factor. |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \(0\) fixed | The SiLU gate needs order-one initial and learned preactivations. |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \(0\) fixed | The other SwiGLU factor needs order-one initial and learned preactivations. |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \(0\) fixed | The output sums over \(11n/4\) SwiGLU features and uses a column retraction. |
+| `norm.weight` | Deterministic ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | The gain acts coordinatewise and receives the readout gradient directly. |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \(0\) fixed | The row radius supports order-one logits after alignment, and the gradient is a logit error times a feature. |
+
+For every row, keep **\(\beta_1=0.9\) and \(\beta_2=0.95\)**, both with exponents \((0,0)\). There is no separate momentum coefficient. The gains have exactly zero initialization standard deviation and initial value one. A tuned zero gain decay stays zero. For nonzero decay, the per-step quantity is \(\eta\lambda\), so a constant gain learning rate calls for constant \(\lambda\).
+
+### Assumptions and derivation
+
+- **Initialization uses independent draws across tensors and blocks.** The embeddings have order-one coordinates. For an internal linear map with order \(n\) inputs and independent centered weights, the initial preactivation variance is of order \(n\sigma^2\). The default fan-in initialization therefore gives order-one preactivations in attention and SwiGLU. Each branch’s last projection is centered and independent of its input at initialization. Consequently the residual increments are conditionally centered given the preceding stream, and their total contribution to the stream’s second moment is \(O(L\alpha_L^2)=O(1/L)\). GQA shares keys and values within groups of four, and neither this sharing, fixed-dimensional QK normalization, RoPE, nor the \(1/\sqrt{64}\) attention scale contributes a power of width. The RMSNorm epsilon values in the forward pass stay fixed.
+
+- **The readout scale accounts for alignment during training.** A readout row initialized at standard deviation \(\sigma\) has radius of order \(\sqrt n\,\sigma\). Its independent initial dot product with a normalized feature vector is of order \(\sqrt n\,\sigma\), while an aligned dot product is of order \(n\sigma\). Such alignment occurs in the first gain or embedding update because the readout itself supplies the backward direction. For example, the first final-gain step has a loss-direction effect of order \(n\sigma\) when its coordinate updates are order one and the backward signal is nondegenerate. Stability of that update requires \(n\sigma=O(1)\). The fixed row radius also bounds all later logits by \(O(n\sigma)\), so \(n\sigma\) must stay bounded away from zero for order-one learned logits. With \(\sigma\asymp 1/n\), the initial logits are \(O(n^{-1/2})\) and the learned logits can be order one.
+
+- **Dense updates align with features across width.** On the first step, bias-corrected Adam uses \(U_{ij}=G_{ij}/(|G_{ij}|+\epsilon)\). For a dense map, \(G\) is a sum of outer products over the fixed batch and sequence. When this sum has a nonvanishing aligned component, applying \(U\) to a training feature gives a coherent sum of order \(n\). Thus an internal learning rate of order \(1/n\) produces an order-one change in preactivations at fixed branch input. A gain or embedding coordinate has a direct update and can move by order one with a constant learning rate. This power count through later steps assumes the moment history continues to support a nonvanishing aligned response. It allows correlations among examples, heads, and optimizer states.
+
+- **The sphere retraction has two different limits.** For a length-\(n\) vector of radius \(R\asymp\sqrt n\,\sigma\), the raw Adam displacement relative to the radius is \(O(\eta/\sigma)\). For the internal matrices this is \(O(n^{-1/2})\). The retraction removes the radial displacement to first order, and its effect on the forward features vanishes at leading order. Row retractions rescale order-one preactivations by \(1+O(n^{-1/2})\). For a column retraction, the same factors rescale the input coordinates to an operator with bounded norm. Independent fan-in initialization and bounded Adam entries over a fixed number of steps give that operator bound, since each internal matrix’s per-step perturbation has bounded Frobenius norm. The embedding and readout rows instead have \(\eta/\sigma=\Theta(1)\), so their retractions act at leading order. The stated rates preserve a finite, tunable rotation for these two groups. If the criterion is only the order of the feature displacement, larger raw rates can also give order-one feature changes by saturating the retraction.
+
+- **Across depth, trained branches have a coherent component.** At initialization let \(g\) be the loss gradient at a branch’s residual output and \(h\) the features entering its last projection. Write \(B_{ij}=\sum_t g_{ti}h_{tj}\), with \(t\) running over the fixed batch and sequence. The projection’s gradient is \(\alpha_L B\). Before retraction, its first-step response at fixed \(h\), measured in the loss direction and before multiplying by \(\alpha_L\), is
+  \[
+  \langle g,\Delta W h\rangle
+  =-\eta\sum_{ij}\frac{B_{ij}^{\,2}}{|B_{ij}|+\epsilon/\alpha_L}.
+  \]
+  With \(B_{ij}\) on scale \(1/n\), \(\eta\asymp 1/n\), and \(\epsilon/\alpha_L=O(1/n)\), this is order one and has the same sign across branches. The retraction preserves this leading response in the width limit. The first-order contributions of the \(2L\) residual branches therefore add on scale \(L\alpha_L\). Keeping that scale order one while allowing every branch an order-one update at fixed input gives \(\alpha_L\asymp 1/L\). The individual contribution **after** residual scaling is order \(1/L\). The feature-learning criterion here applies to each branch’s own features before that scaling and to the cumulative change in the residual stream.
+
+- **Adam’s epsilon follows the raw gradient scale.** With fixed vocabulary, the readout’s order-\(1/n\) entries send a gradient of coordinate scale \(1/n\) into the final normalized stream. The identity path carries that scale to the embeddings. Each differentiation into a branch, including into its input norm gain, introduces \(\alpha_L\). Internal transposes preserve the resulting gradient scale in RMS. The readout gradient itself has scale one. Over a fixed number of steps with zero-initialized moments and fixed \(\beta_1,\beta_2\), scaling the gradient history by \(s\) scales \(\hat m\) and \(\sqrt{\hat v}\) by \(s\), including bias correction. This gives the table’s epsilon powers. If epsilon is intended to be negligible, any \(\epsilon=o(g_p)\) suffices, where \(g_p\) is the characteristic raw gradient scale for that tensor. More generally, the order of the raw displacement is \(\eta\,g_p/(g_p+\epsilon)\). Matching only that order permits a rate proportional to \(\eta_{\rm table}(1+\epsilon/g_p)\), which need not be a monomial and can change Adam’s relative weighting across coordinates.
+
+- **Nondegeneracy is a data and training assumption.** The power counts concern typical coordinates and layerwise moments across the joint limit, with nonvanishing signals in the active parameter groups. They assume finite-step forward and backward RMS scales persist, normalized features have nonzero variance, and the fixed data provide enough distinct contexts and value vectors for query and key gradients. In particular, the first causal position has exactly zero query and key gradient, and a batch consisting solely of constant-token sequences gives no query or key learning anywhere in this architecture. No hyperparameter exponents can produce a nonzero update through those zero gradients.

@@ -1,0 +1,73 @@
+One possible transfer rule uses a residual multiplier \(t=1/L\), a Muon learning rate proportional to \(n^{-1/2}\), and an AdamW learning rate proportional to \(n^{-1}\) on each map from a growing width to a fixed number of logits. **The depth multiplier has to address the stream mixer as well as the attention or MLP branch.** Applying \(1/L\) just to `branch` has a problem in the literal source.
+
+### Depth and width parameterization
+
+My choice for each of the \(2L\) sublayers is
+\[
+ X^+ = X+t\big[(B^\top-I)X+C F\big],\qquad t=1/L.
+\]
+Here \(CF\) includes the source's read, RMSNorm, body, and write. This gives exactly the source's forward equation at the reference depth. At larger depths it is an explicit change to the skip connection. All **per-parameter forward multipliers** are one.
+
+The reason for changing the skip is visible in the last line of `sinkhorn`. If a column has mass \(c\) before the last normalization, its returned mass is \(c/(c+\epsilon_S)\), with \(\epsilon_S=10^{-6}\). The preceding row normalization gives \(c\leq 4\). Thus the original skip contracts the maximum stream norm by at least the factor \(\rho=4/(4+\epsilon_S)<1\) on every application. With an ordinary skip and an \(O(1/L)\) branch of bounded RMS, the final stream RMS is bounded by
+\[
+ \rho^{2L}\,\max_k\operatorname{RMS}(X_{0,k})
+       + O\!\left(\frac{1}{L(1-\rho)}\right).
+\]
+This tends to zero. The positive epsilon in the final RMSNorm eventually matters, too. With the skip equation above, the mass loss per sublayer is \(O(1/L)\). This distinction matters for the requested unbounded-depth limit even if it is invisible at practical depths.
+
+The choice \(t=1/L\) permits an order-one change to the **internal branch features** in each layer. The resulting change written by that layer is \(O(1/L)\). Across \(2L\) layers, centered independent branch outputs contribute \(O(L^{-1/2})\) at initialization, and coherent learned changes can contribute \(\Theta(1)\). This specifies the depth convention behind the table. Requiring only bounded initial activations would leave the depth convention underdetermined.
+
+For width, I use fan-in initialization for the body matrices. I use standard deviation proportional to \(1/n\) for **all three kinds of finite-output readout** — `head`, `hc.fn`, and `collapse.fn`. The constants can match the source at \(n=64\). The dynamic contributions to the gate logits then start at \(O(n^{-1/2})\) and can learn to be \(\Theta(1)\). A row of any such map has Euclidean norm \(O(n^{-1/2})\), so even an aligned change of RMS one in its input changes its logit by at most \(O(1)\). The source's fan-in initialization for these maps also gives bounded *initial forward* values. It gives a different backward parameterization, particularly for the finite bottlenecks that feed back into the streams.
+
+### How to read the epsilon column
+
+Epsilon has no unique mandatory exponent. The table gives a convention that keeps it small enough for a non-degenerate normalized update on an active gradient at initialization. A positive epsilon of smaller order also works for this purpose. Keeping epsilon comparable to a **later**, feature-aligned gradient can suppress the first update.
+
+There is a way to specify the convention even for a nearly blind stream parameter. Let \(h_a\) be the final normalized vector at training position \(a\), \(N=256\) the number of positions, and \(V=256\) the vocabulary size. For an individual parameter entry \(p\) below the head, define
+\[
+ Q_p =
+ \left[\frac1n\sum_{v=1}^V
+ \left\|\sum_{a=1}^N
+ \frac{1/V-\mathbf 1[y_a=v]}{N}\,
+ \frac{\partial h_a}{\partial p}\right\|_2^2\right]^{1/2}.
+\]
+The leading initialization gradient has RMS over the independent random head of
+\[
+ \operatorname{std}(W_{\rm head})\sqrt n\,Q_p
+       =\Theta(n^{-1/2}Q_p).
+\]
+This follows by taking the variance of a sum of independent head entries. The initial logits are \(O(n^{-1/2})\), which justifies the uniform-softmax expansion when the leading term survives. The expression includes the actual stream contrasts, the subsequent sublayers, the RMSNorm derivatives, and cancellation over positions. It does not assume that the 256 token gradients are independent.
+
+In the table, \(\mathcal E(P)\) means a small fixed fraction of this gradient scale for typical active entries of tensor \(P\), calibrated relative to the reference model. For a matrix with distinct output groups one can use the smallest typical active-group scale to keep epsilon small for all groups. This prescription yields a non-monomial rule when the stream geometry or data requires one. An exactly blind direction supplies no epsilon constraint.
+
+### Table 1. Muon on the body matrices and AdamW elsewhere
+
+Write \(w=n/64\) and \(t=L^{-1}\). Entries are **scaling factors**. Thus \(tw^{-1/2}\) denotes the exact exponent pair \((-1/2,-1)\), and \(1\) denotes \((0,0)\). In names, `s` expands to **both** `attn` and `mlp`, and `*` ranges over block indices. A brace lists each named parameter separately. The decay column uses the convention that the reference fractional shrinkage per step, \(\eta\lambda\), is preserved. A reference decay of zero stays zero.
+
+| `named_parameters()` name | Init std or deterministic value | Forward \(\mu\) | LR \(\eta\) | Optimizer \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `blocks.*.attn.body.{wk,wo,wq,wv}.weight` | \(w^{-1/2}\) | 1 | \(w^{-1/2}\) | \(t\) for Frobenius normalization | \(w^{1/2}\) | Both matrix dimensions grow. On an active input direction the specified Muon update has feature RMS of order \(\eta\sqrt n\). Fixed head dimension and fixed GQA ratio introduce no exponent. |
+| `blocks.*.mlp.body.{w1,w2,w3}.weight` | \(w^{-1/2}\) | 1 | \(w^{-1/2}\) | \(t\) for Frobenius normalization | \(w^{1/2}\) | The SwiGLU aspect ratios are fixed. Both input projections and the output projection obey the same operator scaling. Use the individual fan-ins for initialization constants. |
+| `blocks.*.s.norm.weight` | deterministic 1 | 1 | 1 | \(tw^{-1}\) | 1 | Each gain changes one branch input coordinate. Its gradient contains the branch multiplier and a width-coordinate adjoint of order \(1/n\). |
+| `blocks.*.s.hc.fn.weight` | \(w^{-1}\) | 1 | \(w^{-1}\) | \(\mathcal E(P)\) across active row groups | \(w\) | A learned row update can add coherently over \(4n\) inputs. Ordinary post rows have initial gradient scale \(tw^{-1/2}\). Res rows can be much smaller and share this tensor's epsilon. |
+| `blocks.*.s.hc.base_post` | deterministic 0 | 1 | 1 | \(tw^{-1/2}\) | 1 | Changing a write coefficient perturbs the stream by \(tF\). Its initial loss projection through the independent head costs \(n^{-1/2}\). |
+| `blocks.*.s.hc.alpha_post` | deterministic 0.01 | 1 | 1 | \(tw^{-1}\) | 1 | Its initial derivative also contains the dynamic projection, initially \(O(n^{-1/2})\). Once that projection is learned, an order-one gate change is maximal. |
+| `blocks.*.s.hc.base_pre` | deterministic 0 | 1 | 1 | \(\mathcal E(P)\), generically \(tw^{-1/2}\) with a possibly very small prefactor | 1 | The read is followed by RMSNorm. On identical streams the only read change is radial, and its transmission depends on the RMSNorm epsilon. |
+| `blocks.*.s.hc.alpha_pre` | deterministic 0.01 | 1 | 1 | \(\mathcal E(P)\), generically \(tw^{-1}\) under the same condition | 1 | The read sensitivity is multiplied by the initial \(O(n^{-1/2})\) projection. |
+| `blocks.*.s.hc.base_res` | deterministic 0 | 1 | 1 | \(\mathcal E(P)\) | 1 | The local feature tangent is \(t(\partial B^\top/\partial p)X\). Only its component transmitted through the later stream reads contributes. |
+| `blocks.*.s.hc.alpha_res` | deterministic 0.01 | 1 | 1 | \(\mathcal E(P)\) | 1 | The Sinkhorn tangent is taken in the direction of the **actual** dynamic res logits. Their initial size is \(O(n^{-1/2})\), and their row-shift component is exactly null. |
+| `collapse.fn.weight` | \(w^{-1}\) | 1 | \(w^{-1}\) | \(\mathcal E(P)\), generically \(w^{-1/2}\) with positive final RMSNorm epsilon | \(w\) | This is another \(4n\)-input readout. It occurs once and has no branch multiplier. |
+| `collapse.base` | deterministic 0 | 1 | 1 | \(\mathcal E(P)\), generically \(w^{-1/2}\) under the same condition | 1 | The four read coefficients are finite-dimensional. Their effect depends on stream contrasts and the radial sensitivity of the final norm. |
+| `collapse.alpha` | deterministic 0.01 | 1 | 1 | \(\mathcal E(P)\), generically \(w^{-1}\) under the same condition | 1 | The extra initial \(w^{-1/2}\) comes from the raw collapse projection. |
+| `embed.weight` | 1 | 1 | 1 | \(w^{-1}\) on active rows | 1 | A lookup directly changes a feature vector. Copying it to four streams gives a fixed sum of adjoints. Unused vocabulary rows have zero data gradient. |
+| `norm.weight` | deterministic 1 | 1 | 1 | \(w^{-1}\) | 1 | The final gain acts coordinatewise and receives a coordinate adjoint of order \(1/n\) from the head. |
+| `head.weight` | \(w^{-1}\) | 1 | \(w^{-1}\) | 1 | \(w\) | A cross-entropy logit derivative and a hidden coordinate are both \(O(1)\). An aligned update sums over \(n\) coordinates in the next logit evaluation. |
+
+### Assumptions and scope
+
+- **Initialization.** The random tensors are centered and independent across parameter tensors and layers. Embedding coordinates have order-one variance. Repeated accesses to the same token use the same embedding, and the four initial streams are identical. Deterministic entries in the table have exactly zero init standard deviation, whose exponents are irrelevant. Their stated values have no width or depth scaling.
+- **Muon alignment.** For a body matrix, the minibatch gradient is a sum of a fixed number of outer products. A typical active term has an input of Euclidean norm \(\Theta(\sqrt n)\) and an output adjoint of norm \(\Theta(t/\sqrt n)\). Its Frobenius norm is therefore \(\Theta(t)\). A fixed number of momentum steps preserves the bounded-rank argument. I assume an active singular direction survives gradient summation and Newton–Schulz, and the training input has a \(\Theta(\sqrt n)\) projection onto the active input space. Then \(0.2\sqrt{\max(d_{\rm in},d_{\rm out})}\,O\) acting on that input has coordinate RMS \(\Theta(\sqrt n)\). This derivation works for the low-rank minibatch update. Treating its entries as independent full-rank noise would give the wrong learning rate. A normalization epsilon negligible compared with \(\|D\|_F\) is irrelevant. A fixed positive epsilon eventually dominates \(\Theta(1/L)\).
+- **Adam alignment and state.** The moment buffers start at zero. On active coordinates a bias-corrected update has order-one magnitude when epsilon is small enough. For a trained finite-output row, its update has order-one normalized overlap with at least one relevant training input, so the dot product is of order \(n\eta\). For embeddings, gains, bases and scalar gates, there is no growing fan-in in the parameter's own application. The Adam coefficients \(0.9,0.95\) and the Muon momentum \(0.95\) all have exponent pair \((0,0)\). The step count is fixed.
+- **Gradient scales over training.** I assume bounded typical forward features and Jacobian action over the rescaled depth, non-saturated active gates, and a surviving coherent component of learned branch changes. A scalar perturbation that changes the terminal features by RMS \(t\) has initial loss projection \(O(t/\sqrt n)\). After the head and features align, its projection can be \(O(t)\). One fixed epsilon cannot in general preserve the same fractional importance at both times. The table calibrates to initialization.
+- **Stream geometry and data.** For an exactly column-normalized mixer and identical streams, \((\partial B^\top)X=0\) exactly. The source has finite normalization errors. Also, a sigmoid read of identical streams is a scalar multiple of their common vector. The derivative of \(\operatorname{RMSNorm}(c x)\) with respect to \(c>0\) is proportional to the RMSNorm epsilon. These facts explain why counting the 16 res logits, or treating four copied streams as independent, cannot determine a useful epsilon. The generic powers quoted for reads assume a noncanceling loss projection. More generally the data can remove a signal entirely. For example, on a sequence of identical value vectors, attention at that layer has zero query and key gradient. No hyperparameter exponent can produce a non-degenerate data update in such a direction.
+- **Meaning of transfer.** The table describes maximal internal feature updates and bounded cumulative residual updates under the stated alignment assumptions. It does not imply that every scalar parameter must visibly change the loss on the first step. The weight-decay exponents additionally assume preservation of the decay timescale. Stability alone permits smaller decay, including zero. Without a choice of depth parameterization, a gradient-alignment assumption, and a convention for epsilon and decay, the source does not specify a unique mandatory table.

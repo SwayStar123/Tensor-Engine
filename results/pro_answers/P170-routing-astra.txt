@@ -1,0 +1,101 @@
+## Table 1. AdamW
+
+Each exponent \(p\) means “multiply the value tuned at \(n=256\) by \((n/256)^p\).” I use the gauge \(\mu=1\) everywhere. The decay exponents preserve the tuned fractional shrinkage \(\eta\lambda\) per step. Both Adam coefficients stay fixed at \((0.9,0.95)\).
+
+### ProbeMoE
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | A lookup exposes the updated row directly. Its active entries receive gradients of order \(1/n\). |
+| `router.weight` | \(-1\) | \(0\) | \(-1\) | \(-1/2\) | \(1\) | A router row reads \(n\) features. Its gradient starts at order \(1/\sqrt n\) and can grow to order one once the experts and readout learn. |
+| `w_up` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | Each active expert has fan-in \(n\) and a hidden preactivation gradient of order \(1/n\). |
+| `w_down` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | Each active expert has fan-in \(n\). Its kept mixing weight is order one. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) | Each vocabulary logit reads \(n\) features and has an order-one loss gradient in width units. |
+
+### ProbeGroupSoftmax
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | An active embedding coordinate has gradient of order \(1/n\) and needs an order-one update. |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | Each row reads \(n\) embedding coordinates. The eight-way softmax preserves the width order of a generic gradient within a group. |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The concatenated softmax output has squared norm \(\Theta(n)\). Its nonzero group means do not reduce the effective fan-in. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) | The fixed-size classifier has order-one logit gradients and sums an aligned update over \(n\) inputs. |
+
+**Initialization changes.** Multiply the source's default *initial weights* for `out.weight` in both models and `router.weight` in ProbeMoE by \((n/256)^{-1/2}\). Combined with the default fan-in initialization, this gives the listed \(n^{-1}\) standard deviation and reproduces the source at 256. All other source initializations already have their listed exponents. Neither model needs a residual, expert-output, softmax, or other forward multiplier.
+
+## Table 2. SGD with heavy-ball momentum
+
+Momentum stays at \(0.9\) throughout. SGD has no \(\epsilon\). There is one first-step qualification for the MoE router.
+
+### ProbeMoE
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) | Multiply the order-\(1/n\) embedding gradient by \(n\) for an order-one coordinate update. |
+| `router.weight` | \(-1\) | \(0\) | \(-1\) in training, \(-1/2\) on the first step for immediate maximality | \(1\) in training, \(1/2\) with the first-step rate | The coherent fan-in is \(n\), while the raw score gradient changes width order after initialization. |
+| `w_up` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The coherent sum over \(n\) inputs cancels the \(1/n\) hidden-gradient scale. |
+| `w_down` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The kept expert has the same cancellation, with an order-one gate factor. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) | An order-one logit gradient acts through an input of squared norm \(\Theta(n)\). |
+
+### ProbeGroupSoftmax
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) | An active lookup row needs \(n\) times its raw gradient. |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The order-\(1/n\) preactivation gradient acts through an input of squared norm \(\Theta(n)\). |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The order-\(1/n\) hidden gradient acts through softmax features of squared norm \(\Theta(n)\). |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) | The classifier update sums coherently over \(n\) input features. |
+
+**If each SGD parameter must have one time-independent learning rate, ProbeMoE has no rule that gives a maximal probability update both on step one and in generic later training.** The stable fixed choice is \(\eta_{\rm router}\propto n^{-1}\). It gives an order-\(n^{-1/2}\) first change in the probabilities and order-one changes once the score gradient is order one. If immediate maximality is required, the first-step rate in the table is a deterministic one-step schedule. The momentum update itself stays exactly as specified.
+
+### Derivation
+
+For a dense row with input \(u\) and preactivation adjoint \(d_i\), one example contributes \(G_{ij}=d_i u_j\). Its own SGD update changes that preactivation by \(-\eta d_i\|u\|^2\). Every dense input here has \(\|u\|^2=\Theta(n)\). In particular, each eight-way probability vector contributes between \(1/8\) and \(1\) to the squared norm, and there are \(n/8\) groups. With Adam, choosing \(\epsilon\) on the gradient scale makes an active normalized update order one per entry. Its correlation with the training input makes the row's feature change order \(\eta n\). A lookup has no corresponding sum. These facts give the learning rates once the adjoints are known.
+
+The classifier initialization determines the hidden adjoint scale. A maximal update of the last hidden layer has an order-one coordinate component aligned with the classifier's backward direction. A classifier row with entry scale \(\sigma_{\rm out}\) can therefore see a coherent logit change of order \(n\sigma_{\rm out}\). The largest stable initialization is \(\sigma_{\rm out}=\Theta(1/n)\). This gives initial logits of order \(1/\sqrt n\), order-one cross-entropy logit adjoints, and last-hidden adjoints of order \(1/n\). Backpropagation through a random square matrix of entry scale \(1/\sqrt n\) preserves that last order. SiLU and the fixed eight-dimensional softmax Jacobian also preserve it on their active directions.
+
+For the router, let \(p\) be the four probabilities, \(K\) the kept pair, \(P_K=\sum_{e\in K}p_e\), \(q_e=p_e/P_K\) on the pair, and \(v_e\) the expert values at one position. Write \(d=\partial\ell/\partial y=W_{\rm out}^{\mathsf T}\delta\), where \(\delta\) is the logit adjoint. Differentiating the actual renormalization gives, for \(e\in K\),
+\[
+\frac{\partial\ell}{\partial p_e}
+   =\frac{d^{\mathsf T}(v_e-y)}{P_K},
+\qquad
+\frac{\partial\ell}{\partial r_e}
+   =q_e\,d^{\mathsf T}(v_e-y),
+\qquad r=\mathrm{router}(x).
+\]
+Both derivatives are zero off the pair. At initialization \(W_{\rm out}\) is independent of the expert contrast \(v_e-y\). Projecting that contrast through the readout gives \(W_{\rm out}(v_e-y)=O_{\rm RMS}(n^{-1/2})\), which yields the same order for the two scalar derivatives. In training, learned classifier rows can have order-one projections onto expert contrasts. This happens generically when examples with different targets have overlapping but different expert assignments.
+
+Two consequences determine the router rules.
+
+- **Router initialization.** Once the score adjoint is order one, the embedding gradient contains \(W_{\rm router}^{\mathsf T}\partial\ell/\partial r\). An order-one embedding update aligned with a router row can change its score by order \(n\sigma_{\rm router}\). Entry scale \(1/n\) allows maximal embedding learning and stable router scores together. Consequently the four initial probabilities are \(1/4+O_{\rm RMS}(n^{-1/2})\). The small score differences still determine the discrete kept pair.
+- **Router optimization.** On the first Adam step, \(\hat m=G\) and \(\sqrt{\hat v}=|G|\). Taking \(\epsilon_{\rm router}=\Theta(n^{-1/2})\) lets the initial score signal produce an order-one normalized update and hence an order-one probability change with \(\eta=\Theta(1/n)\). Later, the second moment absorbs the larger gradients. Under SGD the direct score change is of order \(\eta n\,|\partial\ell/\partial r|\), giving the two rates in Table 2. With the stable fixed rate, the embedding update also changes the initial scores by only \(O_{\rm RMS}(n^{-1/2})\). Its expert-driven component has only a random projection onto the initial router row, and its router-driven component is proportional to the small initial score adjoint. A change of the discrete kept pair can nevertheless occur on that first step.
+
+The \(\epsilon\) and decay exponents express transfer conventions as well as stability. Smaller Adam epsilons also permit maximal updates if they are negligible on the active gradient scale. The fixed router choice in Table 1 preserves the initial \(\epsilon\)-to-gradient ratio. Preserving that ratio again after an order-one router signal develops would require a later \(\epsilon\) of order one. Likewise, maximality alone does not require nonzero decay. Zero decay can stay zero, and the listed exponents apply when transferring a nonzero fractional shrinkage.
+
+## Table T. AdamW tensor scales
+
+The change is measured by evaluating the same inputs before and after a training step. The gradient column refers to the loss gradient of the **marked expression's output**.
+
+### ProbeMoE
+
+| Tag and expression | Init entry RMS | Init gradient entry RMS | Per-step change entry RMS |
+|---|---:|---:|---:|
+| `[t1]` `probs = torch.softmax(self.router(x), dim=-1)` | \(0\) | \(-1/2\) | \(0\) |
+| `[t2]` `hidden = F.silu(grouped_linear(x, self.w_up))` | \(0\) | \(-1\) | \(0\) |
+| `[t3]` `values = grouped_linear(hidden, self.w_down, batched=True)` | \(0\) | \(-1\) | \(0\) |
+| `[t4]` `y = route(probs, values, TOP)` | \(0\) | \(-1\) | \(0\) |
+
+### ProbeGroupSoftmax
+
+| Tag and expression | Init entry RMS | Init gradient entry RMS | Per-step change entry RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `s = h.view(B, T, self.groups, GROUP).softmax(dim=-1)` | \(0\) | \(-1\) | \(0\) |
+
+### Assumptions
+
+- Initial parameter draws are independent across tensors and experts, with independent centered entries at the specified scales. Repeated token IDs share an embedding. Expert outputs share an input. Independence of different positions is unnecessary.
+- RMS is over entries or initialization draws, with a nonvanishing active fraction where relevant. An unkept expert at a particular position has exactly zero value and hidden adjoints there. An embedding row absent from the batch has zero fresh loss gradient. The fixed batch and mean cross-entropy contribute only width-independent factors.
+- Top-2 is evaluated at finite width on the actual scores. Continuous initialization gives distinct scores almost surely in exact arithmetic. Replacing all four probabilities by their common limiting value before selecting the pair loses the routing information.
+- Updates are measured on active training features over a fixed number of steps, with generic targets and expert overlaps, nonzero loss signal, and learning-rate constants in a stable range. Gradient outer products have a nonzero projection back onto the training inputs. Learned readout projections can distinguish the kept experts. Exact expert symmetries, cancellations in the data, or an unused expert can suppress a signal, so there is no universal nonzero lower bound for every batch.
+- Optimizer states start at zero. The fixed momentum coefficients and Adam bias corrections introduce only width-independent factors over the stated time horizon. The step-one SGD schedule assumes a generic order-one learned router signal thereafter.

@@ -1,0 +1,143 @@
+All three probes have the same width exponents. The initialization that needs changing is **`head.weight`**, whose standard deviation should scale as \(n^{-1}\). The other parameters can keep their PyTorch initializers. I use the gauge \(\mu=1\) for every parameter. The spatial operations need no additional multiplier, and the models have no residual branches.
+
+An exponent \(e\) means that a hyperparameter tuned at width 32 is multiplied by \((n/32)^e\). In particular, to implement the head initialization while reproducing the reference model exactly at width 32, multiply the freshly initialized PyTorch head weight by \(\sqrt{32/n}\) **once, at initialization**.
+
+## Derivation
+
+Let \(z_c=\sum_{i=1}^n W_{ci}\bar b_i+q_c\) be a logit, where \(\bar b_i\) is the spatial average of channel \(i\) of `b`’s output. The stem has fixed fan-in, so its entries have order-one RMS. Each subsequent hidden weight has standard deviation \(\Theta(n^{-1/2})\) and sums over \(\Theta(n)\) inputs. Its output therefore also has order-one entry RMS at initialization. This variance calculation uses independence of the weight coefficients conditional on the input to the layer. It allows correlations among neighboring pixels and among the four positions of a patch.
+
+**The readout scale comes from the feature update.** Write \(s_c=\partial\ell/\partial z_c\) for one example. The loss derivative on \(\bar b_i\) is \(d_i=\sum_c W_{ci}s_c\), of typical size \(\sigma_{\rm head}\) since there are ten classes. An order-one feature update driven by this derivative is correlated with \(d_i\). Its projection onto the loss direction, \(\sum_i d_i\,\Delta\bar b_i\), thus has scale \(n\sigma_{\rm head}\). The update of `b.bias` alone exhibits this alignment because it shifts every spatial position of a channel together. Balancing the projection at order one gives \(\sigma_{\rm head}=\Theta(n^{-1})\). With the retained default head bias, the initial logits then have RMS \(\Theta(n^{-1/2})\), the cross-entropy logit derivatives have order-one RMS, and a learned logit change can be order one.
+
+**The hidden gradient scale is \(\Theta(n^{-1})\) per entry.** At `b`’s output this follows directly from the head weights and the fixed spatial averaging factor. Passing back through a randomly initialized wide hidden matrix preserves this RMS scale: a sum over \(n\) channels with weight variance \(\Theta(1/n)\) has an order-one RMS gain. The spatial adjoints have width-independent effects. Max pooling routes a gradient to one of four positions, nearest-neighbor upsampling sums four gradients, and the nonoverlapping unfold returns each gradient to its source position. A hidden parameter gradient sums products of a hidden derivative and an order-one input over a fixed batch and a fixed number of positions. Its typical size is therefore \(\Theta(n^{-1})\). Both head parameter gradients have typical size \(\Theta(1)\).
+
+The parameter groups require the following **data-driven** step sizes per coordinate.
+
+- **`stem.weight`** needs a \(\Theta(1)\) step because each output uses only 27 coefficients, and its parameter gradient is \(\Theta(n^{-1})\).
+- **`stem.bias`, `a.bias`, `b.bias`** need \(\Theta(1)\) steps because each bias directly shifts one hidden channel, and their gradients are \(\Theta(n^{-1})\).
+- **`a.weight`, `b.weight`** need \(\Theta(n^{-1})\) steps because a learned row update sums coherently against its input over \(\Theta(n)\) channels. Their gradients are \(\Theta(n^{-1})\). The fan-ins \(9n\) and \(4n\) give the same exponent.
+- **`head.weight`** needs a \(\Theta(n^{-1})\) step because a learned readout update sums coherently over \(n\) features. Its gradient is \(\Theta(1)\).
+- **`head.bias`** needs a \(\Theta(1)\) step because it directly shifts a logit, and its gradient is \(\Theta(1)\).
+
+For a typical gradient scale \(g\) and desired coordinate step \(D\), AdamW uses \(\epsilon\propto g\) and \(\eta\propto D\). This preserves the tuned relative size of the two terms in \(\sqrt{\hat v}+\epsilon\). Heavy-ball SGD uses \(\eta\propto D/g\). For either optimizer, preserving the tuned fractional shrinkage \(\eta\lambda\) gives \(e_\lambda=-e_\eta\). All specified \(\beta\) coefficients have exponent **0**.
+
+Some choices are underdetermined by stability and maximal updates alone. A bounded bias initialization, including an order-one or zero initialization, also works here. The tables retain the supplied bias defaults. The \(\epsilon\) and \(\lambda\) columns preserve their reference effects. If only the update order matters, a negligible Adam \(\epsilon\) can be made smaller still. More generally the typical Adam step condition is \(\eta\asymp D(1+\epsilon/g)\) when the first and second moment estimates have their typical scales. Likewise a vanishing fractional decay can coexist with maximal data-driven updates. A reference decay of zero stays zero and has no identifiable exponent.
+
+## Table 1. AdamW
+
+### ProbeMaxPool
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `stem.weight` | 0 | 0 | 0 | −1 | 0 |
+| `stem.bias` | 0 | 0 | 0 | −1 | 0 |
+| `a.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `a.bias` | −1/2 | 0 | 0 | −1 | 0 |
+| `b.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `b.bias` | −1/2 | 0 | 0 | −1 | 0 |
+| `head.2.weight` | −1 | 0 | −1 | 0 | 1 |
+| `head.2.bias` | −1/2 | 0 | 0 | 0 | 0 |
+
+### ProbeUpsample
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `stem.weight` | 0 | 0 | 0 | −1 | 0 |
+| `stem.bias` | 0 | 0 | 0 | −1 | 0 |
+| `a.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `a.bias` | −1/2 | 0 | 0 | −1 | 0 |
+| `b.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `b.bias` | −1/2 | 0 | 0 | −1 | 0 |
+| `head.2.weight` | −1 | 0 | −1 | 0 | 1 |
+| `head.2.bias` | −1/2 | 0 | 0 | 0 | 0 |
+
+### ProbeUnfold
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `stem.weight` | 0 | 0 | 0 | −1 | 0 |
+| `stem.bias` | 0 | 0 | 0 | −1 | 0 |
+| `a.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `a.bias` | −1/2 | 0 | 0 | −1 | 0 |
+| `b.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `b.bias` | −1/2 | 0 | 0 | −1 | 0 |
+| `head.weight` | −1 | 0 | −1 | 0 | 1 |
+| `head.bias` | −1/2 | 0 | 0 | 0 | 0 |
+
+## Table 2. Heavy-ball SGD
+
+SGD has no \(\epsilon\). Its momentum coefficient is \(0.9\) at every width.
+
+### ProbeMaxPool
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `stem.weight` | 0 | 0 | 1 | −1 |
+| `stem.bias` | 0 | 0 | 1 | −1 |
+| `a.weight` | −1/2 | 0 | 0 | 0 |
+| `a.bias` | −1/2 | 0 | 1 | −1 |
+| `b.weight` | −1/2 | 0 | 0 | 0 |
+| `b.bias` | −1/2 | 0 | 1 | −1 |
+| `head.2.weight` | −1 | 0 | −1 | 1 |
+| `head.2.bias` | −1/2 | 0 | 0 | 0 |
+
+### ProbeUpsample
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `stem.weight` | 0 | 0 | 1 | −1 |
+| `stem.bias` | 0 | 0 | 1 | −1 |
+| `a.weight` | −1/2 | 0 | 0 | 0 |
+| `a.bias` | −1/2 | 0 | 1 | −1 |
+| `b.weight` | −1/2 | 0 | 0 | 0 |
+| `b.bias` | −1/2 | 0 | 1 | −1 |
+| `head.2.weight` | −1 | 0 | −1 | 1 |
+| `head.2.bias` | −1/2 | 0 | 0 | 0 |
+
+### ProbeUnfold
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `stem.weight` | 0 | 0 | 1 | −1 |
+| `stem.bias` | 0 | 0 | 1 | −1 |
+| `a.weight` | −1/2 | 0 | 0 | 0 |
+| `a.bias` | −1/2 | 0 | 1 | −1 |
+| `b.weight` | −1/2 | 0 | 0 | 0 |
+| `b.bias` | −1/2 | 0 | 1 | −1 |
+| `head.weight` | −1 | 0 | −1 | 1 |
+| `head.bias` | −1/2 | 0 | 0 | 0 |
+
+## Table T. Tagged tensors under AdamW
+
+The last column compares the tensor on the **same inputs** immediately before and after one optimizer step. The middle column takes RMS over entries, including any zeros from max-pool routing.
+
+### ProbeMaxPool
+
+| Tag and expression | Init entry RMS | Init loss-gradient entry RMS | Per-step change entry RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.stem(x))` | 0 | −1 | 0 |
+| `[t2]` `p = self.pool(h)` | 0 | −1 | 0 |
+| `[t3]` `self.b(p)` | 0 | −1 | 0 |
+
+### ProbeUpsample
+
+| Tag and expression | Init entry RMS | Init loss-gradient entry RMS | Per-step change entry RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.stem(x))` | 0 | −1 | 0 |
+| `[t2]` `u = F.interpolate(h, scale_factor=2, mode="nearest")` | 0 | −1 | 0 |
+| `[t3]` `self.b(u)` | 0 | −1 | 0 |
+
+### ProbeUnfold
+
+| Tag and expression | Init entry RMS | Init loss-gradient entry RMS | Per-step change entry RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.stem(x))` | 0 | −1 | 0 |
+| `[t2]` `u = self.patches(h).transpose(1, 2)` | 0 | −1 | 0 |
+| `[t3]` `self.b(u)` | 0 | −1 | 0 |
+
+## Assumptions
+
+- Initial parameter entries are independent, centered draws across distinct coefficients and layers, independent of the fixed data. A convolution reuses the same coefficient across spatial positions. Copied pixels, overlapping convolution windows, and positions within a patch may be correlated.
+- Inputs have bounded, width-independent scale. The batch and loss give a nonzero typical gradient for each parameter group. Exact data degeneracies can remove an update, for example an all-zero training input makes `stem.weight`’s data gradient zero at every width.
+- On a training input, a learned row update has a nonzero projection onto the features that produced its gradient. This gives a coherent sum over the wide fan-in. Initialization uses centered independent weights for the corresponding forward RMS calculation. Subsequent training steps need no independence between weights and features.
+- The per-step exponents describe a fixed number of active training steps with stable reference hyperparameters, nonvanishing learning-rate prefactors, and no exact cancellation among layer updates. For max pooling, individual losers have zero backward gradient and the winner can change after a step. Taking a maximum over four generically changing values preserves the order-one change in RMS.
+- Optimizer states start at zero. With fixed \(\beta\) values and a fixed step count, the momentum and first-moment estimates have the typical gradient scale in the absence of exact temporal cancellation, and the Adam second moment has its square. Bias correction contributes only width-independent factors.

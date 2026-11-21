@@ -1,0 +1,149 @@
+Use the gauge \(\mu=1\) for every parameter, with no additional multiplier on any mixer or branch. Keep the source initialization for every tensor except `out.weight`. Its standard deviation should scale as \(n^{-1}\). To match PyTorch’s default exactly at the reference width, initialize it uniformly on \([-16/n,16/n]\).
+
+The AdamW tables preserve a tuned, finite ratio of \(\epsilon\) to the gradient scale. Both optimizers preserve the tuned per-step decay fraction \(\eta\lambda\). Apply each table exponent \(p\) to the corresponding reference value by multiplying it by \((n/256)^p\).
+
+## How the powers arise
+
+**Forward scale.** The embeddings have order-one entries. A centered dense matrix with \(n\) inputs and entry standard deviation proportional to \(n^{-1/2}\) gives order-one output entries at initialization. The prefix sum comprises at most 16 terms. The short convolution has four taps per channel. In Delta, each head has dimension 32, so L2 normalization, the sigmoid, and each state update operate on fixed-size objects. The transition \(I-\beta kk^\top\) has operator norm at most one, and the recurrence has 16 writes. Increasing the number of heads leaves the per-head forward scale unchanged.
+
+**Readout scale.** Let \(r_n\) be the initial entry standard deviation of `out.weight`. Its initial logits have RMS \(\Theta(\sqrt n\,r_n)\). The tighter constraint comes from training. The loss gradient into the final hidden feature has entry RMS \(\Theta(r_n)\), so the final width-to-width projection also has weight-gradient RMS \(\Theta(r_n)\). An order-one feature update from this projection requires a weight step of order \(1/n\) per entry. On the first step, both optimizers give data updates aligned with the negative gradient. The resulting change in logits, contracted with the logit loss gradient over the batch, has magnitude
+\[
+\left|\langle G,\Delta W\rangle\right|
+\asymp n^2 r_n/n = n r_n .
+\]
+This is the exact logit contribution of changing that projection alone, since the layers after it are linear. Thus \(r_n\asymp n^{-1}\) is the largest generically stable readout initialization with maximal first-step hidden updates. It gives initial logit RMS \(\Theta(n^{-1/2})\) and allows order-one logit changes in training.
+
+**Gradient scale.** At initialization the softmax tends to the uniform distribution, and the per-position cross-entropy gradient has a nonzero width-independent leading term. The readout sends back a gradient of entry RMS \(\Theta(n^{-1})\). A width-to-width projection preserves that power in backpropagation at initialization. Each mixer and its backward pass use fixed-size operations per channel or head, so they also preserve that power. In particular, the gradients of Delta’s normalized queries and keys and its sigmoid output have RMS \(\Theta(n^{-1})\). The normalization Jacobians and sigmoid derivative introduce width-independent factors with the chosen initialization.
+
+The resulting parameter-gradient RMS is \(\Theta(n^{-1})\) upstream of `out.weight`, and \(\Theta(1)\) for `out.weight`. For the embedding gradient, the sum over width is a backward matrix multiplication. One way to count it is to condition on the mixer Jacobian and use the independent final hidden projection and readout with the leading, fixed logit loss gradient. A column of the mixer Jacobian for an active embedding coordinate has order-one squared norm: it contains \(n\) entries of typical size \(n^{-1/2}\), with only fixed-size time and head operations. This gives the same \(n^{-1}\) gradient RMS for the embedding as for the other upstream parameters.
+
+**Feature-update scale.** For a dense layer, write \(G=\sum_s \delta_s x_s^\top\), where \(s\) runs over the batch positions. For an update to its weights with its inputs held fixed,
+\[
+\sum_s \delta_s^\top\Delta y_s=\langle G,\Delta W\rangle.
+\]
+On the first step, the coordinate products on the right share a sign for both optimizers. If the weight step has typical magnitude \(d_n\), the identity gives an output-change RMS of order \(n d_n\) for a dense layer with \(n\) inputs, under the nondegeneracy assumptions below. The input norm bound gives the same upper power. This applies to the fixed-vocabulary readout and to Delta’s projection with \(n/32\) output rows.
+
+The parameter groups therefore need the following data steps.
+
+- `tok.weight` needs an order-one step per active entry because lookup uses the entry directly.
+- `a.weight`, `b.weight`, and `o.weight` need \(1/n\) steps per entry because their weight steps act coherently on width-\(n\) inputs.
+- `taps` needs an order-one step per entry because each channel uses four coefficients and the tap gradient sums over a fixed batch and sequence.
+- `q.weight` and `k.weight` need \(1/n\) steps per entry to move the raw projections by order one. The loss gradient through normalization has a tangent component that moves the normalized directions.
+- `v.weight` and `beta.weight` need \(1/n\) steps per entry to move each value or gate preactivation by order one. The fixed head dimension and the \(n/32\) gate rows leave their fan-in equal to \(n\).
+- `out.weight` needs a \(1/n\) step per entry to produce order-one logit motion from its \(n\) inputs.
+
+**Optimizer scale.** If a tensor’s gradient scale is \(g_n\), Adam’s first moment has scale \(g_n\) and its second moment has scale \(g_n^2\). Fixed bias correction leaves these powers unchanged. Setting \(\epsilon\propto g_n\) gives an order-one Adam direction, so \(\eta\) has the power of \(d_n\). Heavy-ball momentum has scale \(g_n\), so SGD needs \(\eta\propto d_n/g_n\). The momentum coefficients are fixed for all tensors.
+
+For a different Adam \(\epsilon(n)\) schedule, the step-size condition in typical magnitude is
+\[
+\eta(n)\asymp d_n\left(1+\frac{\epsilon(n)}{g_n}\right).
+\]
+This can be a sum of two powers across a crossover. For example, holding \(\epsilon\) fixed gives the upstream SGD learning-rate powers once \(\epsilon\) dominates. The formula gives step-size scaling, while preserving the original relative preconditioning across coordinates requires keeping \(\epsilon/g_n\) fixed. Any schedule with \(\epsilon/g_n\to0\) reaches the negligible-\(\epsilon\) regime.
+
+The tables use \(\lambda\propto1/\eta\) to preserve the tuned nonzero decay fraction. Bounded decay only requires \(\eta\lambda=O(1)\). A zero reference decay stays zero and its exponent is irrelevant. The \(n^{-1}\) readout initialization is a choice of the largest stable scale. Adam can also learn features from a smaller nonzero readout initialization with sufficiently small \(\epsilon\), but then upstream gradients start below \(n^{-1}\) and reach the \(n^{-1}\) scale after the readout learns. A single \(\epsilon\) power cannot keep a finite, nonzero relative \(\epsilon\) in both phases. With fixed SGD hyperparameters, the learning rate needed for maximal upstream motion at that smaller initialization would be too large once the readout learns. For `q.weight` and `k.weight`, the tables retain the source’s raw projection scale. Positive rescaling of those projections also allows equivalent rules in the regime where the fixed normalization floor is inactive.
+
+## Table 1 — AdamW
+
+All entries are exponents of \(n\). For every row, \(\beta_1=0.9\) and \(\beta_2=0.95\) have exponent \(0\).
+
+### ProbeScan
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) |
+
+### ProbeShortConv
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `taps` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) |
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) |
+
+### ProbeDelta
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) |
+| `q.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) |
+| `k.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) |
+| `v.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) |
+| `beta.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) |
+| `o.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) |
+
+## Table 2 — SGD with heavy-ball momentum
+
+For every row, the momentum coefficient \(0.9\) has exponent \(0\). Adam’s \(\epsilon\) is irrelevant.
+
+### ProbeScan
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) |
+
+### ProbeShortConv
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `taps` | \(0\) | \(0\) | \(1\) | \(-1\) |
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) |
+
+### ProbeDelta
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) |
+| `q.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `k.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `v.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `beta.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `o.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) |
+
+## Table T — AdamW feature and gradient RMS
+
+The gradient is with respect to the tensor produced by the marked expression. The last column measures the change on a fixed input across an optimizer step, including simultaneous parameter updates.
+
+### ProbeScan
+
+| Tag and expression | Init RMS | Init loss-gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `c = torch.cumsum(h, dim=1)` | \(0\) | \(-1\) | \(0\) |
+
+### ProbeShortConv
+
+| Tag and expression | Init RMS | Init loss-gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `c = short_conv(h, self.taps)` | \(0\) | \(-1\) | \(0\) |
+
+### ProbeDelta
+
+| Tag and expression | Init RMS | Init loss-gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `q = F.normalize(self.q(x).view(shape), dim=-1)` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `k = F.normalize(self.k(x).view(shape), dim=-1)` | \(0\) | \(-1\) | \(0\) |
+| `[t3]` `v = self.v(x).view(shape)` | \(0\) | \(-1\) | \(0\) |
+| `[t4]` `beta = torch.sigmoid(self.beta(x))` | \(0\) | \(-1\) | \(0\) |
+| `[t5]` `o = delta_rule(q, k, v, beta=beta)` | \(0\) | \(-1\) | \(0\) |
+
+## Assumptions
+
+- Initialization uses independent, centered entries within and across parameter tensors, with the embedding, taps, each projection, and the untied readout drawn independently of the fixed data. Repeated tokens share embedding rows, and time positions share weights. The leading zero-logit loss gradient is fixed by the labels, which permits the initial readout and final hidden projection averages.
+- RMS refers to typical entries and active data paths. The fixed batch contractions and the mixer Jacobians have nonzero leading coefficients on those paths. An embedding row absent from a batch has exactly zero data gradient on that batch. Causal padding also makes individual tap contributions zero at boundary positions.
+- At later steps, the current gradient or the accumulated optimizer direction keeps a nonzero projection onto the relevant feature inputs. The first-step gradient pairing establishes the alignment directly. Later nondegeneracy assumes no systematic cancellation among momentum terms, simultaneous parameter updates, or the Delta branches, and an active loss signal.
+- The finite-step trajectory stays in a regime with width-independent typical moments for features and mixer Jacobians. In Delta the raw head norms are typically order one and the gate derivatives retain a width-independent scale. The normalization floor, fixed head size, and fixed scan length introduce no width power.
+- Optimizer state starts at zero. The step count, loss reduction, momentum coefficients, and bias-correction schedule are width-independent. The reference learning-rate and decay constants give stable steps, and the scaling analysis assumes arithmetic in which the stated gradient scales are resolved.

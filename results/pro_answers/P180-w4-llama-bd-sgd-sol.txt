@@ -1,0 +1,78 @@
+Use **unit parameter multipliers** and multiply each attention and SwiGLU residual branch by \(1/L\), after its output projection and before the residual addition. Initialize `out.weight` with standard deviation proportional to \(1/n\). With independent minibatch noise across steps, the shared batch and duration factor for the heavy-ball learning rates is \(B^2D^{-3/2}\).
+
+## Width and depth
+
+Every residual projection has fan-in proportional to \(n\). Independent, centered weights with standard deviation proportional to \(n^{-1/2}\) give order-one preactivations. Each attention head has fixed dimension 64, and each KV head serves four query heads. QK RMS normalization, RoPE, the attention score scale, and the fixed sequence length therefore introduce no width powers. The two SwiGLU input projections produce order-one features, so their gated product also has order-one scale.
+
+The readout has a stronger condition than stable initial logits. Suppose its weight standard deviation is \(n^{-c}\). With fixed vocabulary, the per-coordinate gradient into the final normalized representation is of order \(n^{-c}\). An order-one update to the final RMSNorm gains would then require a learning rate of order \(n^c\). The first-order change in the loss from that update has magnitude
+\[
+\eta_\gamma \|\nabla_\gamma \ell\|_2^2
+\asymp n^c\,n^{1-2c}
+= n^{1-c}.
+\]
+Thus \(c<1\) gives a diverging logit change in the loss-gradient direction. With \(c>1\), an order-\(1/n\) readout learning rate writes weights of order \(1/n\) in the first update, changing the scale of the upstream gradient after initialization. Taking \(c=1\) gives the same upstream gradient scale from initialization onward. Initial logits have typical scale \(n^{-1/2}\), and a coherent readout update with entries of order \(1/n\) gives order-one logits.
+
+An upstream gradient of order \(1/n\) gives the following width rules. A matrix gradient is an outer product, and its update contracts against an input with an order-\(n\) inner product on aligned examples. Hidden matrices therefore use a width-independent learning rate. An embedding coordinate or a norm gain gets no such fan-in sum in its feature update, so it uses a learning rate proportional to \(n\). Each readout gradient entry is order one, so its learning rate is proportional to \(1/n\).
+
+For depth, write \(r\) for the multiplier on each of the \(2L\) residual branches. At initialization, the centered branch outputs accumulate with typical scale \(r\sqrt{2L}\). During training, each branch parameter gradient carries a factor \(r\). After applying the width rules, an order-one change in a branch’s own features requires a learning-rate factor \(1/r\). The resulting trained branch changes can add coherently in the loss-sensitive direction. In the linearized loss change, the contributions from the separate parameter groups all have the same sign. The aggregate scale is then \(2Lr\). Choosing \(r=1/L\) keeps both the branch-local changes and their aggregate effect order one. This gives the factor \(L\) for branch learning rates, including the two pre-norm gains. It also preserves the source’s branch multiplier at \(L=1\).
+
+## Momentum, batch, duration, and decay
+
+Let \(S=D/(32B)\) and \(S_0=4096\). Match the momentum e-folding time as a fraction of the run. A discrete rule that gives \(\beta_0=0.9\) exactly is
+\[
+\beta(S)=0.9^{S_0/S},\qquad
+1-\beta(S)=1-0.9^{S_0/S}.
+\]
+Thus \(1-\beta=\Theta(B/D)\), with a non-monomial short-run crossover. The step count must be a positive integer.
+
+Starting with zero momentum, the contribution of minibatch gradient \(G_j\) to the sum of the momentum updates has weight
+\[
+a_j=\sum_{t=j}^S\beta^{t-j}.
+\]
+With the memory set as above, \(\sum_j a_j=\Theta(S^2)\) and \(\sum_j a_j^2=\Theta(S^3)\). The cumulative drift and noise standard deviation, before multiplying by the learning rate, therefore scale as
+\[
+|A|S^2\ \asymp\ \frac{\sigma S^2}{\sqrt D},
+\qquad
+\frac{\sigma S^{3/2}}{\sqrt B}.
+\]
+Both have the same \(B,D\) powers, \(D^{3/2}/B^2\). The reference condition on single-step noise does not determine which term is larger after momentum accumulation. Either term gives the same learning-rate powers under independent step noise. When \(S\) grows, the order-one feature change is measured over a fixed fraction of the run.
+
+The minibatch variance in the question leaves temporal covariance unspecified. The table uses independent step noise, or correlations that preserve the \(\Theta(S^3)\) variance of the weighted sum. For example, reusing the same noise every step preserves the given single-step variance but gives cumulative noise of order \(\sigma S^2/\sqrt B\). In that case the noise-dominated learning-rate factor is \(B^{5/2}D^{-2}\). The convention alone therefore leaves the learning-rate powers undetermined without a temporal assumption.
+
+For decoupled weight decay, transfer the tuned **fractional shrinkage over the run**. For each tensor with reference learning rate \(\eta_0\) and reference decay \(\lambda_0\), this gives
+\[
+(1-\eta\lambda)^S=(1-\eta_0\lambda_0)^{S_0},
+\qquad
+\lambda=\frac{1-(1-\eta_0\lambda_0)^{S_0/S}}{\eta}.
+\]
+This is the finite-step rule. Its power-law form is \(\lambda\propto 1/(S\eta)\). A reference decay of zero stays zero. Stable feature learning alone leaves the decay powers undetermined. The table’s decay powers come from preserving the tuned shrinkage.
+
+## Table 1. Heavy-ball SGD
+
+Each tuple gives the exponents in order \((n,L,B,D)\), relative to \((256,1,8,2^{20})\). The decay column assumes matched run shrinkage. Every tensor uses \(1-\beta\) with powers \((0,0,1,-1)\) and the exact rule above. **Optimizer \(\epsilon\), \(\beta_1\), and \(\beta_2\) are irrelevant for every row.** The architectural RMSNorm epsilons are fixed.
+
+| `named_parameters()` name | Init std \(\sigma_{\rm init}\) | Forward \(\mu\) | Learning rate \(\eta\) | Decay \(\lambda\) | Reason |
+|---|---|---|---|---|---|
+| `tok.weight` | \((0,0,0,0)\) | \((0,0,0,0)\) | \((1,0,2,-3/2)\) | \((-1,0,-1,1/2)\) | Lookup coordinates update directly from order-\(1/n\) gradients. |
+| `blocks.*.attn_norm.weight` | Zero std, gains initialized to 1 | \((0,0,0,0)\) | \((1,1,2,-3/2)\) | \((-1,-1,-1,1/2)\) | Gain coordinates update directly from branch gradients of order \(1/(nL)\). |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0,0,0)\) | \((0,0,0,0)\) | \((0,1,2,-3/2)\) | \((0,-1,-1,1/2)\) | The query projection sums over \(n\) inputs. Each head’s QK Jacobian has fixed dimension. |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0,0,0)\) | \((0,0,0,0)\) | \((0,1,2,-3/2)\) | \((0,-1,-1,1/2)\) | The key projection sums over \(n\) inputs and receives gradients from a fixed number of query heads. |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0,0,0)\) | \((0,0,0,0)\) | \((0,1,2,-3/2)\) | \((0,-1,-1,1/2)\) | The value projection sums over \(n\) inputs, with fixed GQA reuse. |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0,0,0)\) | \((0,0,0,0)\) | \((0,1,2,-3/2)\) | \((0,-1,-1,1/2)\) | The output projection sums over the \(n\) concatenated attention coordinates. |
+| `blocks.*.mlp_norm.weight` | Zero std, gains initialized to 1 | \((0,0,0,0)\) | \((1,1,2,-3/2)\) | \((-1,-1,-1,1/2)\) | Gain coordinates update directly from branch gradients of order \(1/(nL)\). |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0,0,0)\) | \((0,0,0,0)\) | \((0,1,2,-3/2)\) | \((0,-1,-1,1/2)\) | The gate projection sums over \(n\) inputs and has an order-one local derivative. |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0,0,0)\) | \((0,0,0,0)\) | \((0,1,2,-3/2)\) | \((0,-1,-1,1/2)\) | The other SwiGLU input projection sums over \(n\) inputs and is modulated by an order-one gate. |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0,0,0)\) | \((0,0,0,0)\) | \((0,1,2,-3/2)\) | \((0,-1,-1,1/2)\) | The output projection sums over \(11n/4\) gated coordinates. |
+| `norm.weight` | Zero std, gains initialized to 1 | \((0,0,0,0)\) | \((1,0,2,-3/2)\) | \((-1,0,-1,1/2)\) | Gain coordinates update directly from order-\(1/n\) readout feedback. |
+| `out.weight` | \((-1,0,0,0)\), **override the default** | \((0,0,0,0)\) | \((-1,0,2,-3/2)\) | \((1,0,-1,1/2)\) | A coherent order-\(1/n\) weight update sums over \(n\) features into each logit. |
+
+For the readout, keeping PyTorch’s reference initialization scale means using \(\sigma_{\rm init}(n)=16/(\sqrt{3}\,n)\), for example by multiplying the default initialized tensor by \(\sqrt{256/n}\). The other default initializations have the stated scales. A deterministic gain of one has fixed initialization value and no standard-deviation exponent.
+
+## Assumptions
+
+- Widths are multiples of 256, so the query-to-KV head ratio is exactly four. Vocabulary, sequence length, head dimension, and architectural normalization constants are fixed.
+- At initialization, weight tensors are independent and centered, with independent entries within each matrix and an untied readout. Each branch’s final projection is independent of its input. Conditional centering of that projection makes the initial branch increments uncorrelated across branches, even though later inputs depend on earlier blocks.
+- Feature and Jacobian scales are measured on typical training examples. Residual-stream RMS stays order one, and backpropagation through the residual stack preserves the order-\(1/n\) coordinate scale. The data gives nonzero gradients in the relevant directions, including attention examples with distinct attendable values and query/key changes that survive RMS normalization.
+- Training has nonvanishing gradient alignment with the features being updated. Matrix updates contract coherently on the examples supplying the gradient and on examples with nonvanishing feature overlap. Across depth, the aligned training component adds in the loss-sensitive direction. These conditions give feature changes in addition to the per-entry motion specified by the noise convention.
+- Momentum starts at zero and uses the unnormalized heavy-ball buffer. The batch and duration calculation uses the stated per-sequence variance, independent step noise or comparable integrated variance, and a mean that is coherent on the run timescale for the drift estimate. The width and depth factors apply to the relevant gradient scales independently of the \(B,D\) convention.
+- The decay rule assumes stable positive per-step retention at the reference configuration and matches its cumulative retention for each tensor.

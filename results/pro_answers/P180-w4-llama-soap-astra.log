@@ -1,0 +1,334 @@
+OpenAI Codex v0.170.0
+--------
+workdir: C:\blind\p180-w4-llama-soap-astra
+model: gpt-6.2-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: xhigh
+reasoning summaries: none
+session id: 01a1fbc7-4313-7892-9a21-2c726cc128c5
+--------
+user
+# Derive the hyperparameter scaling rules for this Llama language model
+
+You are an expert on hyperparameter transfer: μP / Tensor Programs, Depth-μP, CompleteP, u-μP and related work. You
+have no tools. Reason it out and write the answer.
+
+## Task
+Below is the complete PyTorch source of a Llama-style decoder-only language model (pre-norm, GQA attention with QK-norm and RoPE, SwiGLU). Derive, from first principles, how every hyperparameter of every
+parameter tensor must scale so that a configuration tuned on a small model transfers to large ones. "Transfers" means
+stable training at init and a maximal, non-degenerate feature update in every layer as the model grows.
+
+## The scaling setup
+- **Model.** `Llama(width=n, depth=L)`, defaults otherwise: `vocab=50304`, `head_dim=64`, `qk_norm=True`.
+  Reference point: n = 256, L = 1.
+- **Width n.** Grows: the model width, the number of query heads n/64, the number of key/value heads n/256 (heads / 4),
+  the SwiGLU hidden width 11n/4. Fixed: head_dim, the vocabulary.
+- **Depth L.** The number of blocks; each block has two residual branches (attention, SwiGLU), so the network has 2L
+  residual branches.
+- **Limit.** n → ∞ and L → ∞, independently or together. Batch size, sequence length, number of steps, vocabulary
+  and the data are fixed.
+- **Training.** Next-token language modelling: the cross-entropy of `model(idx)` against the next token. A training step sees a batch of 8 sequences of 32 tokens.
+
+## The optimizers
+**Table 1 (report this first).** **SOAP** on every 2-D weight (every `nn.Linear` weight, `tok.weight` and `out.weight`), viewing each as its stored (rows × columns) matrix G: L ← β2·L + (1 − β2)·G Gᵀ, R ← β2·R + (1 − β2)·Gᵀ G; at step 1 and every 10 steps after, Q_L and Q_R are refreshed to the eigenvectors of L + ε I and R + ε I (adding ε I moves no eigenvector); M ← β1·M + (1 − β1)·G (bias-corrected M̂); the rotated gradient G' = Q_Lᵀ G Q_R updates an entrywise second moment V ← β2·V + (1 − β2)·G'² (bias-corrected V̂; V is kept in the coordinates it was accumulated in, not rotated when the bases are refreshed); U = Q_L · [(Q_Lᵀ M̂ Q_R) / (√V̂ + ε)] · Q_Rᵀ (Adam in the rotated basis, rotated back). β1 = 0.9, β2 = 0.95. **AdamW** (β1 = 0.9, β2 = 0.95, bias correction, U = m̂ / (√v̂ + ε)) on the RMSNorm gains. Every parameter has its own learning rate η and decoupled weight decay λ (W ← W − η·λ·W − η·U each step).
+
+## What to report
+For **every parameter tensor**, by its PyTorch `named_parameters()` name, give the exponents of n and L as exact
+rationals in each of:
+- **init std** σ (where the source's default init is not right, say what it should be);
+- **forward multiplier** μ (a constant the parameter is multiplied by where it is used in the forward pass);
+- **learning rate** η;
+- **ε**: SOAP's ε (added to √V̂ in the rotated basis) and, for the gains, Adam's ε (added to √v̂);
+- **weight decay** λ (decoupled, as above);
+- whether **β1, β2** (and any momentum coefficient) need to scale.
+
+**Gauge.** Many equivalent parameterisations exist (the abc-symmetry). Use the gauge μ = 1 for every parameter unless
+you decide a multiplier is necessary, and say which gauge you used.
+
+Also report:
+- any residual-branch or other multiplier you introduce, and where;
+- for each parameter group, one line on why;
+- every assumption you rely on: what is independent of what at init, what aligns in training, and anything about the
+  data or the optimizer state.
+
+Exponents can be zero, and a quantity can be undetermined or irrelevant; say so explicitly. Where the right scaling is
+not a single monomial in n and L, say so and give it. Shared names in repeated blocks may be given once with an index
+wildcard where every index has the same rule. Be precise. Wrong exponents are worse than an honest
+"undetermined, because …".
+
+## The model source (complete)
+
+```python
+"""A Llama-style decoder-only language model: pre-norm blocks of causal GQA attention (RoPE, RMS-normalised queries and
+keys per head) and a SwiGLU feed-forward, a token embedding, a final RMSNorm and an untied output head."""
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+ROPE_BASE = 10000.0
+
+
+def rotary(x):
+    """Rotate-half RoPE over the last dim of x (B, T, heads, d)."""
+    T, d = x.shape[1], x.shape[-1]
+    inv = ROPE_BASE ** (-torch.arange(0, d, 2, device=x.device, dtype=x.dtype) / d)
+    angles = torch.arange(T, device=x.device, dtype=x.dtype)[:, None] * inv[None]
+    shape = (1, T, 1, d // 2)
+    cos, sin = angles.cos().view(shape), angles.sin().view(shape)
+    x1, x2 = x[..., : d // 2], x[..., d // 2:]
+    return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
+
+
+class Attention(nn.Module):
+    """Causal GQA attention (kv heads = heads / 4) with RoPE, optionally RMS-normalising queries and keys per head."""
+
+    def __init__(self, width: int, head_dim: int, qk_norm: bool):
+        super().__init__()
+        self.heads = width // head_dim
+        self.kv_heads = max(1, self.heads // 4)
+        self.head_dim = head_dim
+        self.qk_norm = qk_norm
+        self.wq = nn.Linear(width, self.heads * head_dim, bias=False)
+        self.wk = nn.Linear(width, self.kv_heads * head_dim, bias=False)
+        self.wv = nn.Linear(width, self.kv_heads * head_dim, bias=False)
+        self.wo = nn.Linear(self.heads * head_dim, width, bias=False)
+
+    def forward(self, z):
+        batch, seq, _ = z.shape
+        q = self.wq(z).view(batch, seq, self.heads, self.head_dim)
+        k = self.wk(z).view(batch, seq, self.kv_heads, self.head_dim)
+        v = self.wv(z).view(batch, seq, self.kv_heads, self.head_dim)
+        if self.qk_norm:
+            q = F.rms_norm(q, (self.head_dim,))
+            k = F.rms_norm(k, (self.head_dim,))
+        q, k = rotary(q), rotary(k)
+        y = F.scaled_dot_product_attention(
+            q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
+            is_causal=True, enable_gqa=True,
+        )
+        return self.wo(y.transpose(1, 2).reshape(batch, seq, -1))
+
+
+class SwiGLU(nn.Module):
+    def __init__(self, width: int):
+        super().__init__()
+        hidden = 11 * width // 4      # ~Llama's 8/3, exactly proportional to width
+        self.w1 = nn.Linear(width, hidden, bias=False)
+        self.w3 = nn.Linear(width, hidden, bias=False)
+        self.w2 = nn.Linear(hidden, width, bias=False)
+
+    def forward(self, z):
+        return self.w2(F.silu(self.w1(z)) * self.w3(z))
+
+
+class LlamaBlock(nn.Module):
+    def __init__(self, width: int, head_dim: int, qk_norm: bool):
+        super().__init__()
+        if width // head_dim == 0 or width % head_dim or width % 4:
+            raise ValueError(f"Llama width {width} must be divisible by head_dim {head_dim} and by 4")
+        self.attn_norm = nn.RMSNorm(width)
+        self.mixer = Attention(width, head_dim, qk_norm)
+        self.mlp_norm = nn.RMSNorm(width)
+        self.mlp = SwiGLU(width)
+
+    def forward(self, x):
+        x = x + self.mixer(self.attn_norm(x))
+        return x + self.mlp(self.mlp_norm(x))
+
+
+class Llama(nn.Module):
+    def __init__(self, width: int, depth: int, vocab: int = 50304, head_dim: int = 64, qk_norm: bool = True):
+        super().__init__()
+        self.tok = nn.Embedding(vocab, width)
+        self.blocks = nn.ModuleList([LlamaBlock(width, head_dim, qk_norm) for _ in range(depth)])
+        self.norm = nn.RMSNorm(width)
+        self.out = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        x = self.tok(idx)
+        for block in self.blocks:
+            x = block(x)
+        return self.out(self.norm(x))
+```
+
+End with the table(s), then the assumptions list.
+
+codex
+**Table 1. One sufficient scaling for SOAP on matrices and AdamW on gains**
+
+A pair \((a,b)\) means multiply the reference hyperparameter by \((n/256)^a L^b\). I use \(\mu=1\) for every parameter and multiply **each of the two residual branch outputs by \(1/L\)** immediately before its addition. This preserves the source forward pass at \(L=1\).
+
+The table makes two choices that matter for interpreting the answer. It sets SOAP’s \(\epsilon\) to a fixed positive multiple of the scale of a **leading gradient singular value**. It also preserves the relative weight decay \(\eta\lambda\) per step for each tensor. The transfer criterion alone leaves freedom in both choices.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Denominator \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((1/2,0)\) | \((-1/2,0)\) | \((-1/2,0)\) |
+| `blocks.*.attn_norm.weight` | zero, gain initialized to one | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mlp_norm.weight` | zero, gain initialized to one | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `norm.weight` | zero, gain initialized to one | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1/2,0)\) | \((1/2,0)\) | \((1/2,0)\) |
+
+All \(\beta_1,\beta_2\), including the coefficient for SOAP’s Gram matrices, have exponents \((0,0)\). The refresh interval stays at 10 steps. The head dimension, attention score multiplier \(1/\sqrt{64}\), RoPE base and forward RMSNorm epsilons stay fixed. The functional QK norms have no trainable gains.
+
+### Forward and backward scales
+
+The source embedding initialization gives a residual stream with order-one RMS per coordinate. Each hidden linear map has fan-in proportional to \(n\), so the source’s fan-in initialization already gives order-one preactivations. A head uses 64 coordinates and each KV head serves four query heads. Neither the attention dot product nor the sum of gradients from a KV head’s query heads introduces a growing factor. Both inputs to the SwiGLU product have order-one scale.
+
+For depth, write a residual addition as \(x^+=x+rF(x)\). At initialization, each branch ends with a fresh centered projection, so its output has conditional mean zero given its input. The accumulated initialization variance from the branches is \(O(2Lr^2)\) per coordinate. During learning, the branches can all improve the same loss, so their effects in a loss-relevant direction can add coherently. To permit an order-one change **inside every branch** and an order-one total learned change, take \(2Lr=\Theta(1)\). Hence \(r=1/L\) in the reference convention. Each branch can change its own unscaled features by order one and contribute order \(1/L\) to the stream. The random residual contribution at initialization then has RMS \(O(L^{-1/2})\). Initialization stability alone would also admit \(r\asymp L^{-1/2}\).
+
+The source initialization to change is **`out.weight`**. To see the scale, let \(e\) be a logit-error vector and \(h\) the final normalized feature vector. An order-one-RMS change \(\Delta h\) aligned with \(W_{\rm out}^{T}e\) gives
+\[
+e^T W_{\rm out}\Delta h=\Theta(n\sigma_{\rm out}).
+\]
+Thus \(\sigma_{\rm out}\asymp 1/n\) gives an order-one learned logit change. One can match the source std at \(n=256\) and thereafter scale it as \(256/n\) times that reference std. Initial logits have RMS \(O(n^{-1/2})\), while the cross-entropy logit error is order one for a target class. The resulting residual-stream derivative has typical coordinate scale \(1/n\). Inside a branch the \(1/L\) multiplier makes that scale \(1/(nL)\).
+
+### Why the SOAP basis matters
+
+For a linear weight, the minibatch gradient has the exact form
+\[
+G=\sum_{p=1}^{256}\delta_p h_p^T ,
+\]
+with the loss reduction absorbed into \(\delta_p\). In particular its rank is at most 256, independently of both \(n\) and \(L\). For a hidden weight, \(\|h_p\|_2=\Theta(\sqrt n)\) and an active \(\|\delta_p\|_2=\Theta(1/(\sqrt n L))\). This gives the leading singular-value scale \(s=\Theta(1/L)\) under the non-cancellation assumption below. The typical original-coordinate gradient entry is only of order \(1/(nL)\).
+
+At step 1, for simple nonzero singular values, SOAP’s two bases are the singular vector bases up to signs and ordering. A singular value \(s_i\) gives an update singular value
+\[
+\frac{s_i}{s_i+\epsilon}.
+\]
+Consequently \(\epsilon\asymp s\) gives an order-one update singular value on a leading direction. That direction acts on a training input coherently. For a hidden matrix it can map an input of norm \(\Theta(\sqrt n)\) to an update of norm \(\Theta(\sqrt n)\), giving the order-one LR in Table 1. In the loss direction, the same computation gives \(\eta\langle G,U\rangle=\Theta(1/L)\) per active hidden matrix. These first-order loss improvements have the same sign across layers.
+
+There is also a reason this prescription works **between refreshes**. Over a fixed training horizon suppose \(\|G_t\|_F=O(s)\). Every rotated second-moment denominator then satisfies
+\[
+c s\ \le\ \sqrt{\widehat V_{t,ij}}+\epsilon\ \le\ C s
+\]
+for size-independent positive constants when \(\epsilon\asymp s\). This bound holds with exactly the question’s convention of retaining \(V\) when the bases change. Orthogonality consequently gives
+\[
+\|U_t\|_F\asymp \|\widehat M_t\|_F/s,\qquad
+\langle\widehat M_t,U_t\rangle\asymp \|\widehat M_t\|_F^2/s.
+\]
+Thus a surviving momentum direction of scale \(s\) receives a bounded, nonvanishing update. This argument requires no assumption that the stale bases track the current singular vectors.
+
+**A unique necessary exponent for \(\epsilon\) cannot be inferred.** For example, a new rank-one direction spread evenly over \(K\) stale-basis entries has entry size \(s/\sqrt K\). If those entries have no previous moments, its normalized update has singular scale proportional to
+\[
+\frac{s}{\epsilon+s/\sqrt K},
+\]
+whereas a fresh, concentrated direction has scale proportional to \(s/(\epsilon+s)\). The data, basis history and orientation determine \(K\). Treating \(\epsilon\) as negligible in both expressions and using the step-1 LR can produce a growing update between refreshes.
+
+Conversely, there is an entire sufficient family on the more strongly regularized side. If \(\eta_*\) denotes the tabulated matrix LR, one can take \(\epsilon\gtrsim s\) and \(\eta\asymp\eta_*(1+\epsilon/s)\). For \(\epsilon\gg s\) the optimizer step approaches a scalar multiple of momentum SGD. The gain LRs and epsilons likewise trade off if the Adam denominator is made epsilon-dominated. Weight decay has a separate freedom. Preserving a nonzero reference shrink gives exactly \(\lambda=\kappa/\eta\) for fixed \(\kappa\). Zero decay or asymptotically vanishing shrink is also compatible with maximal **gradient-driven** updates.
+
+**Table 2. Gradient scales and feature responses underlying Table 1**
+
+| Group | Scale used for \(\epsilon\) | Reason for the update scale |
+|---|---:|---|
+| Token embedding | \(n^{-1/2}\) | Selecting a token gives a one-hot input. An active gradient row has norm \(\Theta(n^{-1/2})\). An order-one-norm SOAP row needs LR \(\Theta(\sqrt n)\) to change the embedding by order one per coordinate. |
+| Q and K projections | \(L^{-1}\) | The normalized and rotated heads have fixed dimension. A gradient-aligned update to a projection can change the direction of an active query or key by order one. |
+| V and attention output projections | \(L^{-1}\) | The token mixing and GQA sharing have fixed multiplicities. Both matrices act on feature vectors of norm \(\Theta(\sqrt n)\). |
+| SwiGLU input, gate and output projections | \(L^{-1}\) | The fixed hidden-width ratio and order-one gate factors preserve the hidden-matrix gradient and feature scales for all three maps. |
+| Block RMSNorm gains | \(1/(nL)\) | A gain gradient sums normalized activations times branch-input derivatives, coordinate by coordinate. An order-one Adam update can change the normalized branch input by order one. |
+| Final RMSNorm gain | \(1/n\) | The gain sees the readout derivative directly, with no residual-branch factor. |
+| Untied readout | \(n^{1/2}\) | The gradient pairs a fixed-dimensional logit error with a feature of norm \(\Theta(\sqrt n)\). A normalized SOAP direction can therefore produce a logit change of order \(\sqrt n\) before multiplying by the LR. |
+
+### Assumptions and scope
+
+- Widths follow the stated GQA ratios. Vocabulary, head dimension, tokens per step, loss reduction and training horizon are fixed. Scales describe active training directions and typical feature coordinates.
+- At initialization the embedding and linear weights are independently sampled, centered, independent across tensors and independent of the data. Gains are ones. Conditional centering of each fresh branch-output projection suffices for the residual variance calculation. Tokens, positions and shared KV heads may be correlated.
+- The data excite the parameter group in question. The finite sums of token gradients retain a leading direction of the indicated scale. This qualification is essential. For example, if every position in a sequence contains the same token, all its value vectors are identical at initialization. Every attention mixture then gives that same value and the Q and K gradients vanish. A batch entirely of such sequences defeats an unconditional demand for non-degenerate updates to every tensor.
+- During the fixed training horizon, relevant activations and branch derivatives retain bounded, non-degenerate typical moments. The residual identity paths propagate the indicated gradient scale. Updates have nonvanishing alignment on active training features, and momentum does not systematically cancel the signal. Across depth, learned effects may align in a common downstream loss direction. This does not require independent trained weights or parallel branch-output vectors.
+- Optimizer moments start at zero. The SOAP argument uses exact orthogonal basis changes, a positive denominator epsilon and fixed betas. The constants multiplying the stated scales must give stable finite steps. The exponents alone cannot determine optimal reference constants, compensate for degenerate data, or guarantee a particular loss curve.
+tokens used
+14,328
+**Table 1. One sufficient scaling for SOAP on matrices and AdamW on gains**
+
+A pair \((a,b)\) means multiply the reference hyperparameter by \((n/256)^a L^b\). I use \(\mu=1\) for every parameter and multiply **each of the two residual branch outputs by \(1/L\)** immediately before its addition. This preserves the source forward pass at \(L=1\).
+
+The table makes two choices that matter for interpreting the answer. It sets SOAP’s \(\epsilon\) to a fixed positive multiple of the scale of a **leading gradient singular value**. It also preserves the relative weight decay \(\eta\lambda\) per step for each tensor. The transfer criterion alone leaves freedom in both choices.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Denominator \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((1/2,0)\) | \((-1/2,0)\) | \((-1/2,0)\) |
+| `blocks.*.attn_norm.weight` | zero, gain initialized to one | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mlp_norm.weight` | zero, gain initialized to one | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `norm.weight` | zero, gain initialized to one | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1/2,0)\) | \((1/2,0)\) | \((1/2,0)\) |
+
+All \(\beta_1,\beta_2\), including the coefficient for SOAP’s Gram matrices, have exponents \((0,0)\). The refresh interval stays at 10 steps. The head dimension, attention score multiplier \(1/\sqrt{64}\), RoPE base and forward RMSNorm epsilons stay fixed. The functional QK norms have no trainable gains.
+
+### Forward and backward scales
+
+The source embedding initialization gives a residual stream with order-one RMS per coordinate. Each hidden linear map has fan-in proportional to \(n\), so the source’s fan-in initialization already gives order-one preactivations. A head uses 64 coordinates and each KV head serves four query heads. Neither the attention dot product nor the sum of gradients from a KV head’s query heads introduces a growing factor. Both inputs to the SwiGLU product have order-one scale.
+
+For depth, write a residual addition as \(x^+=x+rF(x)\). At initialization, each branch ends with a fresh centered projection, so its output has conditional mean zero given its input. The accumulated initialization variance from the branches is \(O(2Lr^2)\) per coordinate. During learning, the branches can all improve the same loss, so their effects in a loss-relevant direction can add coherently. To permit an order-one change **inside every branch** and an order-one total learned change, take \(2Lr=\Theta(1)\). Hence \(r=1/L\) in the reference convention. Each branch can change its own unscaled features by order one and contribute order \(1/L\) to the stream. The random residual contribution at initialization then has RMS \(O(L^{-1/2})\). Initialization stability alone would also admit \(r\asymp L^{-1/2}\).
+
+The source initialization to change is **`out.weight`**. To see the scale, let \(e\) be a logit-error vector and \(h\) the final normalized feature vector. An order-one-RMS change \(\Delta h\) aligned with \(W_{\rm out}^{T}e\) gives
+\[
+e^T W_{\rm out}\Delta h=\Theta(n\sigma_{\rm out}).
+\]
+Thus \(\sigma_{\rm out}\asymp 1/n\) gives an order-one learned logit change. One can match the source std at \(n=256\) and thereafter scale it as \(256/n\) times that reference std. Initial logits have RMS \(O(n^{-1/2})\), while the cross-entropy logit error is order one for a target class. The resulting residual-stream derivative has typical coordinate scale \(1/n\). Inside a branch the \(1/L\) multiplier makes that scale \(1/(nL)\).
+
+### Why the SOAP basis matters
+
+For a linear weight, the minibatch gradient has the exact form
+\[
+G=\sum_{p=1}^{256}\delta_p h_p^T ,
+\]
+with the loss reduction absorbed into \(\delta_p\). In particular its rank is at most 256, independently of both \(n\) and \(L\). For a hidden weight, \(\|h_p\|_2=\Theta(\sqrt n)\) and an active \(\|\delta_p\|_2=\Theta(1/(\sqrt n L))\). This gives the leading singular-value scale \(s=\Theta(1/L)\) under the non-cancellation assumption below. The typical original-coordinate gradient entry is only of order \(1/(nL)\).
+
+At step 1, for simple nonzero singular values, SOAP’s two bases are the singular vector bases up to signs and ordering. A singular value \(s_i\) gives an update singular value
+\[
+\frac{s_i}{s_i+\epsilon}.
+\]
+Consequently \(\epsilon\asymp s\) gives an order-one update singular value on a leading direction. That direction acts on a training input coherently. For a hidden matrix it can map an input of norm \(\Theta(\sqrt n)\) to an update of norm \(\Theta(\sqrt n)\), giving the order-one LR in Table 1. In the loss direction, the same computation gives \(\eta\langle G,U\rangle=\Theta(1/L)\) per active hidden matrix. These first-order loss improvements have the same sign across layers.
+
+There is also a reason this prescription works **between refreshes**. Over a fixed training horizon suppose \(\|G_t\|_F=O(s)\). Every rotated second-moment denominator then satisfies
+\[
+c s\ \le\ \sqrt{\widehat V_{t,ij}}+\epsilon\ \le\ C s
+\]
+for size-independent positive constants when \(\epsilon\asymp s\). This bound holds with exactly the question’s convention of retaining \(V\) when the bases change. Orthogonality consequently gives
+\[
+\|U_t\|_F\asymp \|\widehat M_t\|_F/s,\qquad
+\langle\widehat M_t,U_t\rangle\asymp \|\widehat M_t\|_F^2/s.
+\]
+Thus a surviving momentum direction of scale \(s\) receives a bounded, nonvanishing update. This argument requires no assumption that the stale bases track the current singular vectors.
+
+**A unique necessary exponent for \(\epsilon\) cannot be inferred.** For example, a new rank-one direction spread evenly over \(K\) stale-basis entries has entry size \(s/\sqrt K\). If those entries have no previous moments, its normalized update has singular scale proportional to
+\[
+\frac{s}{\epsilon+s/\sqrt K},
+\]
+whereas a fresh, concentrated direction has scale proportional to \(s/(\epsilon+s)\). The data, basis history and orientation determine \(K\). Treating \(\epsilon\) as negligible in both expressions and using the step-1 LR can produce a growing update between refreshes.
+
+Conversely, there is an entire sufficient family on the more strongly regularized side. If \(\eta_*\) denotes the tabulated matrix LR, one can take \(\epsilon\gtrsim s\) and \(\eta\asymp\eta_*(1+\epsilon/s)\). For \(\epsilon\gg s\) the optimizer step approaches a scalar multiple of momentum SGD. The gain LRs and epsilons likewise trade off if the Adam denominator is made epsilon-dominated. Weight decay has a separate freedom. Preserving a nonzero reference shrink gives exactly \(\lambda=\kappa/\eta\) for fixed \(\kappa\). Zero decay or asymptotically vanishing shrink is also compatible with maximal **gradient-driven** updates.
+
+**Table 2. Gradient scales and feature responses underlying Table 1**
+
+| Group | Scale used for \(\epsilon\) | Reason for the update scale |
+|---|---:|---|
+| Token embedding | \(n^{-1/2}\) | Selecting a token gives a one-hot input. An active gradient row has norm \(\Theta(n^{-1/2})\). An order-one-norm SOAP row needs LR \(\Theta(\sqrt n)\) to change the embedding by order one per coordinate. |
+| Q and K projections | \(L^{-1}\) | The normalized and rotated heads have fixed dimension. A gradient-aligned update to a projection can change the direction of an active query or key by order one. |
+| V and attention output projections | \(L^{-1}\) | The token mixing and GQA sharing have fixed multiplicities. Both matrices act on feature vectors of norm \(\Theta(\sqrt n)\). |
+| SwiGLU input, gate and output projections | \(L^{-1}\) | The fixed hidden-width ratio and order-one gate factors preserve the hidden-matrix gradient and feature scales for all three maps. |
+| Block RMSNorm gains | \(1/(nL)\) | A gain gradient sums normalized activations times branch-input derivatives, coordinate by coordinate. An order-one Adam update can change the normalized branch input by order one. |
+| Final RMSNorm gain | \(1/n\) | The gain sees the readout derivative directly, with no residual-branch factor. |
+| Untied readout | \(n^{1/2}\) | The gradient pairs a fixed-dimensional logit error with a feature of norm \(\Theta(\sqrt n)\). A normalized SOAP direction can therefore produce a logit change of order \(\sqrt n\) before multiplying by the LR. |
+
+### Assumptions and scope
+
+- Widths follow the stated GQA ratios. Vocabulary, head dimension, tokens per step, loss reduction and training horizon are fixed. Scales describe active training directions and typical feature coordinates.
+- At initialization the embedding and linear weights are independently sampled, centered, independent across tensors and independent of the data. Gains are ones. Conditional centering of each fresh branch-output projection suffices for the residual variance calculation. Tokens, positions and shared KV heads may be correlated.
+- The data excite the parameter group in question. The finite sums of token gradients retain a leading direction of the indicated scale. This qualification is essential. For example, if every position in a sequence contains the same token, all its value vectors are identical at initialization. Every attention mixture then gives that same value and the Q and K gradients vanish. A batch entirely of such sequences defeats an unconditional demand for non-degenerate updates to every tensor.
+- During the fixed training horizon, relevant activations and branch derivatives retain bounded, non-degenerate typical moments. The residual identity paths propagate the indicated gradient scale. Updates have nonvanishing alignment on active training features, and momentum does not systematically cancel the signal. Across depth, learned effects may align in a common downstream loss direction. This does not require independent trained weights or parallel branch-output vectors.
+- Optimizer moments start at zero. The SOAP argument uses exact orthogonal basis changes, a positive denominator epsilon and fixed betas. The constants multiplying the stated scales must give stable finite steps. The exponents alone cannot determine optimal reference constants, compensate for degenerate data, or guarantee a particular loss curve.

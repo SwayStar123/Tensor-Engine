@@ -1,0 +1,46 @@
+**Table 1. Heavy-ball SGD with a \(1/L\) residual-branch multiplier**
+
+Use `x + branch(x) / L`, with the division immediately after `conv2`. Every parameter’s own forward multiplier is \(\mu=1\). A pair \((a,b)\) means multiplying the value tuned at \(n=16,L=1\) by \((n/16)^aL^b\). For every row, the momentum coefficient is \(\beta=0.9\) with powers \((0,0)\). SGD has no optimizer \(\epsilon\) or \(\beta_2\).
+
+| `named_parameters()` name | Init std \(\sigma\) | \(\mu\) | LR \(\eta\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `stem.weight` | \((0,0)\) | \((0,0)\) | \((1,0)\) | \((-1,0)\) | Each output channel gets a gradient of order \(1/n\) and has fixed fan-in. |
+| `blocks.*.bn1.weight`, `blocks.*.bn1.bias` | Zero exactly | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Each affine parameter gets a gradient of order \(1/(nL)\) and directly changes one channel. |
+| `blocks.*.conv1.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,1)\) | \((0,-1)\) | Entry gradients are of order \(1/(nL)\). The update to a preactivation sums coherently over \(n\) input channels on the training batch. |
+| `blocks.*.bn2.weight`, `blocks.*.bn2.bias` | Zero exactly | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Backpropagation through `conv2` preserves the per-channel gradient scale \(1/(nL)\). |
+| `blocks.*.conv2.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,1)\) | \((0,-1)\) | The unscaled convolution output can change by order one. The branch multiplier gives its residual contribution order \(1/L\). |
+| `bn_f.weight`, `bn_f.bias` | Zero exactly | \((0,0)\) | \((1,0)\) | \((-1,0)\) | The head sends a gradient of order \(1/n\) per channel directly to the pooled features. |
+| `head.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((1,0)\) | A logit sums \(n\) feature contributions. A learned weight update of order \(1/n\) per entry gives an order-one logit update. |
+| `head.bias` | \((-1/2,0)\), default retained | \((0,0)\) | \((0,0)\) | \((0,0)\) | Each bias receives an order-one class gradient and changes its logit directly. |
+
+Keep PyTorch’s convolution initializations and deterministic BN gains of one and biases of zero. A deterministic initializer has zero standard deviation and hence no std exponents. For `head.weight`, multiply PyTorch’s initial sample by \(\sqrt{16/n}\) to obtain the stated \(1/n\) std while matching the reference. The `head.bias` init exponent is **undetermined by feature transfer**. Its default works, as would zero or a bounded width-independent initialization.
+
+**Width derivation.** Write \(h_j\) for a pooled feature. On a training example, the head’s SGD update contains the self-overlap \(\sum_j h_j^2=\Theta(n)\), which gives \(\eta_{\rm head}=\Theta(1/n)\). Backpropagation couples the update of \(h_j\) to its outgoing weights. An order-one feature update with this alignment contributes at scale \(n\sigma_{\rm head}\) to a logit, giving \(\sigma_{\rm head}=\Theta(1/n)\) for maximal feature learning from the first step. Independent initialization then gives an initial random readout of RMS order \(1/\sqrt n\), while the cross-entropy gradient with respect to the logits is order one. The resulting backward signal has scale \(1/n\) per trunk channel.
+
+**Depth derivation.** Let \(r\) multiply each residual branch. At initialization the final convolution in each branch is conditionally centered given its input, so the accumulated residual has RMS size \(O(\sqrt L\,r)\). In backpropagation, a branch parameter receives the factor \(r\) once. Its entry gradient has size \(r/n\) for both a convolution and a BN affine tensor.
+
+To see how the branches combine during learning, consider the first SGD step. Each group contributes \(-\eta\|\nabla\ell\|^2\) to the first-order loss change. These contributions have the same sign across depth. There are \(\Theta(n^2)\) entries per convolution and \(\Theta(n)\) per BN affine tensor. Requiring each repeated group to give an order-one aggregate response over \(L\) blocks gives
+\[
+\eta_{\rm block\ conv}=\Theta\!\left(\frac{1}{Lr^2}\right),
+\qquad
+\eta_{\rm block\ BN}=\Theta\!\left(\frac{n}{Lr^2}\right).
+\]
+With these rates, the change to a branch-internal feature on the training batch has size \(1/(Lr)\). For a convolution this includes the coherent sum over its \(n\) inputs. For BN it is the direct affine update. **Requiring this internal feature change to stay order one selects \(r=\Theta(1/L)\).** The often-used \(r=1/\sqrt L\) also gives stable initialization, but with the aggregate-response rates above its branch-internal feature changes shrink as \(1/\sqrt L\). With \(r=1/L\), the initial accumulated residual shrinks as \(1/\sqrt L\), and the learned contributions can add to order one.
+
+The decay column preserves the tuned fractional shrinkage \(\eta\lambda\) per step. Stability alone leaves decay underdetermined. A reference decay of zero stays zero.
+
+**Table 2. Equivalent scaling with the source’s `forward` unchanged**
+
+To absorb the entire branch multiplier into the physical `conv2.weight`, store \(V=W/L\). Its gradient is \(L\) times the gradient of \(W\), so its learning rate is \(\eta_W/L^2\). Only this row changes from Table 1.
+
+| `named_parameters()` name | Init std \(\sigma\) | \(\mu\) | LR \(\eta\) | Decay \(\lambda\) | Residual multiplier |
+|---|---:|---:|---:|---:|---:|
+| `blocks.*.conv2.weight` | \((-1/2,-1)\) | \((0,0)\) | \((0,-1)\) | \((0,1)\) | \(1\) |
+
+**Assumptions**
+
+- The randomly initialized weight entries are centered and independent across entries and tensors, and independent of the data. Convolutional weight sharing is retained. The argument uses no independence between spatial sites or between examples processed by training-mode BN.
+- Scales refer to typical channel RMS and to feature updates on the training data. Inputs, kernel sizes, spatial grids, class count, batch size, and loss reduction are fixed. The data give nonzero feature overlaps and gradients that survive BN’s projection, ReLU gating, and pooling. Degenerate data such as all-zero images can give identically zero gradients for entire groups.
+- BN uses its fixed numerical \(\epsilon\), with normalization and its derivative of order one in the active directions. The BN running statistics are buffers. The readout, skip path, and normalized branch Jacobians preserve the stated backward orders over the fixed training horizon.
+- Learned updates retain their correlation with the activations and errors that produced them. The coherent width sum refers to training-example feature overlaps. Across depth, the squared-gradient argument establishes alignment in the loss direction without requiring identical update vectors in different blocks.
+- Momentum buffers start at zero, or have the scale of their parameter gradients. With fixed \(\beta\) and a fixed number of steps, momentum changes constants. The tuned constants are assumed to give stable finite-step training.

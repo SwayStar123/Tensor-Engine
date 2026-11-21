@@ -1,0 +1,60 @@
+Use a residual multiplier of **\(1/L\)** after each block’s `conv2` and before the skip addition:
+\[
+x_{\ell+1}=x_\ell+\frac{1}{L}F_\ell(x_\ell).
+\]
+I use \(\mu=1\) for every parameter tensor and account for \(1/L\) separately as a branch multiplier. The table gives powers relative to \(n=16,\ L=1\). Maximal feature learning here means an order-one change in each layer’s local features from its own gradient step, measured before the residual multiplier, together with an order-one contribution from the trained residual stack.
+
+### Width scaling
+
+An ordinary convolution needs order-one preactivations at initialization. Its filter standard deviation therefore scales as the inverse square root of fan-in. The stem has fixed fan-in \(27\), while both block convolutions have fan-in \(9n\). PyTorch’s default convolution initializations have these powers. BatchNorm starts with a unit scale and zero shift.
+
+Let \(s\) be the initialization standard deviation of `head.weight`. Its entries are independent of the pooled features at initialization, so its contribution to a logit has RMS order \(\sqrt n\,s\). The stronger constraint comes from **training**. For example, the per-channel gradient of `bn_f.bias` has order \(s\). Moving each channel by order one takes \(\eta=\Theta(1/s)\), and the resulting first-order loss change from this group has magnitude \(\eta\|G\|^2=\Theta(ns)\). Thus maximal first-step feature learning with a bounded loss response requires \(s=O(1/n)\).
+
+The head weight gradient has order one per entry. Its update contracts against \(n\) pooled features with a nonzero Gram matrix in the loss direction, so its maximal learning rate is \(\Theta(1/n)\). This creates a trained readout of order \(1/n\) per entry. An initialization \(s=o(1/n)\) would give vanishing first-step hidden updates at the rates appropriate to that trained readout. Taking \(s=\Theta(1/n)\) gives the same gradient scale from the first step onward. To preserve the reference initialization, multiply PyTorch’s default `head.weight` by \(\sqrt{16/n}\).
+
+### Depth scaling and SGD
+
+Write \(\alpha\) for the branch multiplier. At initialization, each branch’s last convolution is centered conditional on its input and earlier weights. The accumulated residual increment has RMS order \(\alpha\sqrt L\), so initialization alone permits \(\alpha=O(L^{-1/2})\).
+
+With the \(1/n\) readout, the residual-stream gradient has per-coordinate RMS order \(1/n\). The branch multiplier sends a gradient of order \(\alpha/n\) into each branch. Backpropagation through the branch convolutions and BatchNorm preserves that per-coordinate order under the assumptions below. The learning rates follow from how each update is used:
+
+- A block convolution sums over \(9n\) inputs. Its own gradient step changes its preactivation by order \(\eta\alpha\), because the update contracts against the same input features that produced it. Hence \(\eta=\Theta(1/\alpha)\).
+- Each block BatchNorm affine parameter acts on one channel. Its local update has order \(\eta\alpha/n\), so \(\eta=\Theta(n/\alpha)\).
+- The stem and final BatchNorm receive gradients of order \(1/n\). The stem has fixed fan-in, and final BatchNorm acts channelwise, so both need \(\eta=\Theta(n)\).
+
+The depth constraint comes from alignment under training. At the first step, the contribution from all `conv2.weight` updates to the directional derivative of the loss is
+\[
+-\sum_{\ell=0}^{L-1}\eta_\ell\|G_{\ell,\mathrm{conv2}}\|_F^2
+=-\Theta(L\alpha).
+\]
+Each gradient has \(\Theta(n^2)\) entries of RMS order \(\alpha/n\), and its learning rate is \(\Theta(1/\alpha)\). These contributions have the same sign. A bounded, nonvanishing stack response therefore requires \(L\alpha=\Theta(1)\), giving \(\alpha=1/L\). At this scale the initialized stack adds an RMS increment of order \(L^{-1/2}\), and training can produce an order-one accumulated change.
+
+Decoupled decay enters through the per-step shrinkage \(\eta\lambda\). The table preserves that quantity from the reference configuration, so \(\lambda\) has the inverse powers of \(\eta\). Feature learning alone leaves the amount of decay undetermined. Zero decay and decay that vanishes in the limit are also compatible with the feature-update scaling.
+
+### Table 1 — SGD with heavy-ball momentum
+
+Each pair is \((\text{power of }n,\text{power of }L)\). SGD has no \(\epsilon\), \(\beta_1\), or \(\beta_2\) for any row. Heavy-ball momentum stays at \(\beta=0.9\), with powers \((0,0)\) throughout. BatchNorm’s own numerical epsilon stays fixed.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | Learning rate \(\eta\) | Decay \(\lambda\) for fixed shrinkage | Reason |
+|---|---:|---:|---:|---:|---|
+| `stem.weight` | \((0,0)\) | \((0,0)\) | \((1,0)\) | \((-1,0)\) | Fixed fan-in and a \(1/n\) gradient. |
+| `blocks.*.bn1.weight` | Unit constant, zero std | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Channelwise scale with a \(1/(nL)\) gradient. |
+| `blocks.*.bn1.bias` | Zero constant, zero std | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Channelwise shift with a \(1/(nL)\) gradient. |
+| `blocks.*.conv1.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,1)\) | \((0,-1)\) | Fan-in \(9n\) offsets the width factor in the branch gradient. |
+| `blocks.*.bn2.weight` | Unit constant, zero std | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Channelwise scale with a \(1/(nL)\) gradient. |
+| `blocks.*.bn2.bias` | Zero constant, zero std | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Channelwise shift with a \(1/(nL)\) gradient. |
+| `blocks.*.conv2.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,1)\) | \((0,-1)\) | Fan-in \(9n\) gives an order-one local update before the external \(1/L\). |
+| `bn_f.weight` | Unit constant, zero std | \((0,0)\) | \((1,0)\) | \((-1,0)\) | Channelwise scale with a \(1/n\) gradient. |
+| `bn_f.bias` | Zero constant, zero std | \((0,0)\) | \((1,0)\) | \((-1,0)\) | Channelwise shift with a \(1/n\) gradient. |
+| `head.weight` | \((-1,0)\), change default | \((0,0)\) | \((-1,0)\) | \((1,0)\) | The sum over \(n\) features sets the logit update scale. |
+| `head.bias` | \((0,0)\) to preserve the reference std | \((0,0)\) | \((0,0)\) | \((0,0)\) | A direct logit update with an order-one gradient. |
+
+Zero standard deviations have no scaling exponent. For `head.bias`, stability only requires a bounded initial scale. The default \((-1/2,0)\) and a deterministic zero bias are also admissible. The stated transfer schedule uses monomials for all nonzero quantities whose reference scales it preserves.
+
+### Assumptions
+
+- Initialization draws are centered and independent across weight tensors, and across entries within each weight tensor. The input batch and labels are fixed independently of initialization. Within a branch, `conv2.weight` is independent of the features it reads at initialization. Branch outputs are conditionally centered across depth.
+- Batch size, spatial dimensions, kernel size, and class count stay fixed. Training BatchNorm uses the batch and spatial axes. The relevant empirical variances, activation moments, and backward signals have nondegenerate scales. The data and loss direction excite the parameter groups under consideration, including after BatchNorm’s projections and ReLU’s gates.
+- The orders describe RMS scales on active feature and gradient directions. Same-batch feature Gram contractions have nonzero limits in the relevant directions. Trained weights and features can be correlated. The width sum in a convolutional update and the depth sum in the loss projection both use that alignment.
+- Forward and backward moments stay bounded through the residual stream for the fixed training horizon, uniformly in the width and depth scales used in the derivation. The rates describe nondegenerate updates while there is a training signal.
+- Momentum starts at zero or at the corresponding gradient scale. The step count and momentum coefficient are fixed, so heavy-ball accumulation changes constants without adding width or depth powers. Nonzero rate and decay prefactors are taken from a stable reference configuration.

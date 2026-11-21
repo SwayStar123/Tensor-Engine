@@ -1,0 +1,53 @@
+## Table 1. AdamW
+
+Each pair \((a,b)\) means a multiplier of \((n/64)^a L^b\) on the reference value. I use \(\mu=1\) for every parameter and multiply the **output of each residual branch by \(1/L\)** before adding it to the residual stream. The \(\lambda\) column preserves the tuned fractional decay \(\eta\lambda\) per step. Keep \(\beta_1=0.9\) and \(\beta_2=0.95\) fixed.
+
+| PyTorch parameter name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | A lookup exposes each embedding coordinate directly to the residual stream. |
+| `blocks.*.attn_norm.weight` | Zero, gain initialized to 1 | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | Each gain acts on one coordinate and receives the branch-scaled gradient. |
+| `blocks.*.attn.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Queries sum \(n\) inputs, then enter fixed-size head computations. |
+| `blocks.*.attn.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Keys sum \(n\) inputs and each KV head serves four query heads. |
+| `blocks.*.attn.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Values sum \(n\) inputs and the reuse factor is fixed. |
+| `blocks.*.attn.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | The output projection sums \(n\) attention coordinates before the residual multiplier. |
+| `blocks.*.moe_norm.weight` | Zero, gain initialized to 1 | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | Each gain acts on one coordinate and receives the expert and router gradients. |
+| `blocks.*.moe.router.weight` | **\((-1,0)\)** | \((0,0)\) | \((-1,0)\) | **\((-1/2,-1)\)** for a fixed \(\epsilon\) matched at init | \((1,0)\) | Eight logits each sum \(n\) inputs. The smaller initialization controls feedback through the router. |
+| `blocks.*.moe.w_gate` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Each routed gate sums \(n\) inputs on its assigned tokens. |
+| `blocks.*.moe.w_up` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Each routed up projection sums \(n\) inputs on its assigned tokens. |
+| `blocks.*.moe.w_down` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Each routed output sums \(n\) SwiGLU coordinates and has a bounded mixing weight. |
+| `blocks.*.moe.shared_gate.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | The shared gate sums \(n\) inputs on every token. |
+| `blocks.*.moe.shared_up.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | The shared up projection sums \(n\) inputs on every token. |
+| `blocks.*.moe.shared_down.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | The shared output sums \(n\) SwiGLU coordinates before the residual multiplier. |
+| `norm.weight` | Zero, gain initialized to 1 | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Each gain acts on one coordinate upstream of the vocabulary head. |
+| `out.weight` | **\((-1,0)\)** | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | Each logit sums \(n\) features. Each weight gradient is a feature times an order-one logit adjoint. |
+
+### Assumptions and derivation
+
+- **Apply \(1/L\) to the complete attention output and to the sum of the routed and shared MoE outputs.** The routed factor \(2.5\) stays inside the MoE sum. At initialization, the attention output projection and the expert down projections are centered and independent of their inputs, conditional on the preceding activations, the hidden expert features and, for the MoE, the routing decisions. Thus the initial residual increments are conditionally centered with order-one variance per coordinate before scaling. The total initial residual perturbation has RMS \(O(L^{-1/2})\). During training I assume the branch changes have a nonzero coherent component in the residual stream. With an \(L^{-\alpha}\) branch multiplier and order-one changes in the unscaled branch features, that component accumulates at order \(L^{1-\alpha}\). Requiring a finite, nonzero accumulated change and order-one nonlinear feature changes inside each branch gives \(\alpha=1\). I assume the residual Jacobian products preserve order-one propagation on the training directions over the fixed number of steps.
+
+- **The two fixed-output projections use centered random entries of order \(1/n\).** Replace the default initialization of `out.weight` and `blocks.*.moe.router.weight` with, for example, their reference standard deviation times \(64/n\). The other matrix and embedding initializers already have the listed powers. With independent initialization, a width-\(n\) dot product has RMS \(\sqrt n\,\sigma\). During training a coherent change can have size \(n\sigma\). For the vocabulary head, the update to an upstream feature can align with the head row that drove its gradient. A fan-in head would then give a logit change of order \(\sqrt n\). For the router, a trained logit adjoint of order \(1/L\) sent back through a fan-in row gives an \(O(n^{-1/2}/L)\) component along that row. An aligned upstream gain update can in turn give an \(O(\sqrt n)\) router-logit change at fixed \(L\). A \(1/n\) row scale keeps both feedback paths finite. The initial vocabulary logits and router logit gaps have RMS \(O(n^{-1/2})\). The router still selects two experts using the random ordering of those gaps. This assumes arithmetic that resolves the gaps and a nonsaturating sigmoid on the training trajectory.
+
+- **The Adam learning rates use alignment with the features that generated the gradient.** For a matrix row, its data gradient is a fixed-size sum of input vectors weighted by scalar adjoints. I assume the Adam direction has a nonzero average product with the relevant input coordinates. An entrywise step of size \(\eta\) then changes the preactivation by order \(n\eta\), giving \(\eta\propto 1/n\). The embedding and RMSNorm gains act coordinatewise, giving order-one learning rates. I assume nonvanishing typical activation and gradient scales where these updates are claimed, including nondegenerate SwiGLU derivatives and attention data with informative causal prefixes. Head dimension, KV-head reuse, RoPE, \(\sqrt{16}\) attention scaling, batch reduction and vocabulary size introduce no powers of \(n\) or \(L\).
+
+- **For ordinary parameter groups, match \(\epsilon\) to the scale of the coordinate gradient.** With the \(1/n\) head, the residual-stream adjoint is typically order \(1/n\) per coordinate. Each residual branch receives it multiplied by \(1/L\). Wide backward projections preserve this coordinate scale at initialization by cancellation of centered terms. During training their \(O(1/n)\) entrywise updates can contribute coherently at the same scale. The final gain and embedding receive order-\(1/n\) gradients, and the vocabulary head receives order-one gradients. Starting Adam from zero moments, if \(g=S\tilde g\), then \(\hat m=S\hat{\tilde m}\) and \(\sqrt{\hat v}=S\sqrt{\hat{\tilde v}}\). Because \(\epsilon\) is outside the square root, its matching scale is \(S\). A smaller positive \(\epsilon\) is asymptotically irrelevant on coordinates with nonzero second moments. Fixed training time and fixed bias-correction coefficients require no scaling of the Adam momentum coefficients.
+
+- **The router has two gradient scales.** For a selected expert \(e\), write \(s_e=\operatorname{sigmoid}(\ell_e)\), \(S_k=\sum_{j\in K}s_j\), and \(\bar v=\sum_{j\in K}s_jv_j/S_k\). If \(d\) is the token’s adjoint after the MoE residual addition, the exact within-selection derivative is
+  \[
+  \frac{\partial\mathcal L}{\partial\ell_e}
+  =\frac{2.5}{L}\frac{s_e(1-s_e)}{S_k}
+       \langle d,v_e-\bar v\rangle.
+  \]
+  Unselected logits have zero derivative. At initialization the independent, centered vocabulary head gives a typical \(n^{-1/2}\) projection onto an expert contrast of RMS order one, propagated through the downstream layers. This gives the \((-1/2,-1)\) gradient and \(\epsilon\) powers in the table. After learning, a nonzero coordinate-average product between \(nd\) and the expert contrast gives a gradient of order \(1/L\). That alignment is data dependent. A component common to the selected experts cancels in the contrast. The fixed \(\epsilon\) in the table allows a nonvanishing initial router step and becomes negligible relative to the second moment once that trained scale develops.
+
+- **Matching the router’s \(\epsilon\) to its second moment throughout training requires a history-dependent scale.** If \(g_s=D_s/L\) is a router weight’s gradient at step \(s\), its exact denominator scale before adding \(\epsilon\) is
+  \[
+  \sqrt{\hat v_t}
+  =\frac{1}{L}
+    \left[
+      \frac{1-\beta_2}{1-\beta_2^t}
+      \sum_{s=1}^{t}\beta_2^{\,t-s}D_s^2
+    \right]^{1/2}.
+  \]
+  To preserve a fixed \(\epsilon\)-to-second-moment ratio with a scalar schedule, use the RMS of this expression over the router tensor and rescale relative to the same statistic at the reference size. The history starts at scale \(n^{-1/2}/L\) and reaches scale \(1/L\) if it contains a coherent trained gradient. A single fixed monomial cannot preserve a nonzero ratio in both regimes. If the trained contrasts stay degenerate, their later gradient scale is undetermined from the architecture.
+
+- **Decay and expert traffic set separate conditions on transfer.** A fixed nonzero per-step decay requires \(\lambda\propto1/\eta\). Zero decay stays zero, and smaller \(\lambda\) is admissible if the decay effect may vanish. At symmetric initialization each routed expert gets \(256(2/8)=64\) assignments in expectation. Actual assignments and gradient correlations affect the moments and their constants. A slice with no assigned tokens has zero current data gradient and can still have momentum or decay from the optimizer. Nondegenerate updates apply to parameters that receive a training signal. For example, an all-identical-token sequence gives identical values at every causal position, so its attention output is independent of the query and key scores. No choice of scaling can give those weights a data-driven update on that sequence.

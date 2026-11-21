@@ -1,0 +1,162 @@
+Use the \(\mu=1\) gauge for every parameter. Keep the source initialization for `tok`, `q`, `k`, `v`, `o`, `rel`, and `sink`. Initialize `out.weight` with standard deviation proportional to \(n^{-1}\). To match the PyTorch default at \(n=256\), multiply its default initialization by \(\sqrt{256/n}\) at initialization. The resulting initial logits have RMS \(\Theta(n^{-1/2})\), and their training updates have RMS \(\Theta(1)\). The attention output feeds directly into `o` in all three models.
+
+### Derivation
+
+Let \(z\) be the output of `o` and \(e\) the loss gradient with respect to the logits. The vocabulary and number of loss terms are fixed, so the typical entries of \(e\) have order one. Write \(s\) for the standard deviation of the initial readout weights. Independence of the readout and the upstream features gives initial logits of RMS \(\Theta(\sqrt n\,s)\). The maximal update imposes a stronger bound on \(s\).
+
+For a dense map with \(n\) inputs, an update of typical entry size \(d\) produces a direct feature change of order \(nd\) when the update aligns with its training inputs. This alignment can be seen at the first step from
+\[
+\sum_\alpha \big\langle D_\alpha,\Delta W\,a_\alpha\big\rangle
+=\langle G_W,\Delta W\rangle_F,
+\qquad
+G_W=\sum_\alpha D_\alpha a_\alpha^\top ,
+\]
+where \(a_\alpha\) is the layer input and \(D_\alpha\) its output gradient at training position \(\alpha\). Both optimizers give a first loss-driven update with the opposite sign to \(G_W\) entrywise. For a dense gradient with nonzero typical entries, the right side adds coherently. Together with the norm upper bound, this gives the \(nd\) feature scale for the direct update. Thus each dense matrix needs an entry update of order \(n^{-1}\). An embedding lookup or a parameter used directly in a single head needs an entry update of order one.
+
+At `o`, the gradient \(D_\alpha\) is \(W_{\rm out}^{\top}e_\alpha\), with typical entries of order \(s\) at init. With a maximal `o` update, \(\langle G_o,\Delta W_o\rangle_F\) has magnitude \(\Theta(n^2 s/n)=\Theta(ns)\). This is also the contraction of the logit change through the initial readout with \(e\). Since there are finitely many logits, stability requires \(ns=O(1)\). The tables take the largest such scale, \(s=\Theta(n^{-1})\). Adam can also use a smaller positive readout initialization if its first upstream gradients are normalized at that smaller scale. The choice in the tables gives a common initialization for both optimizers and the same gradient orders from the first step onward.
+
+At this initialization, the typical entry gradient is \(\Theta(n^{-1})\) upstream of the readout and \(\Theta(1)\) for `out.weight`. To see the upstream order, condition on the weights before the readout. A typical upstream coordinate has a Jacobian column into \(z\) of order-one norm, including the fixed sums over training positions. Its contraction with the independent centered readout has RMS \(\Theta(n^{-1})\). The leading cross-entropy gradient at init is the uniform prediction minus the target, with the fixed loss normalization. The correction from the small initial logits is lower order in this contraction. Within attention, every score, softmax, and RoPE operation uses a fixed number of coordinates per head. For a real key in either written-out attention mechanism,
+\[
+\frac{\partial\ell}{\partial s_{ts}}
+=p_{ts}\left\langle \frac{\partial\ell}{\partial y_t},\,v_s-y_t\right\rangle .
+\]
+The sink formula uses the same identity with a zero value for the extra slot. These operations preserve the \(n^{-1}\) gradient order on their active entries. Under the AdamW rules, head inputs change by order one, and the fixed-size head operations give order-one changes on the active entries in Table T.
+
+- `tok.weight` changes a feature coordinate directly through lookup. Each row receives gradient contributions from a fixed number of token occurrences.
+- `q.weight`, `k.weight`, and `v.weight` each sum \(n\) input coordinates. Their output features move by order one with aligned \(n^{-1}\) entry updates.
+- `o.weight` has the same dense-update rule, and its order-one feature change supplies the readout stability bound.
+- `out.weight` sees order-one inputs and order-one logit gradients. Its aligned sum over \(n\) features requires an \(n^{-1}\) entry update.
+- `rel.weight` directly changes one head’s logits for the positions in its bucket. Its gradient sums a fixed number of score gradients. The common offset across all buckets in a head is a softmax null direction.
+- `sink` directly changes one head’s extra logit. Its effect on \(y_t\) is \(-p_{\rm sink}y_t\), so an order-one sink update acts at the head’s feature scale.
+
+For AdamW, let \(r=n/256\), let \(g\) be the gradient exponent, and let \(u\) be the required parameter-update exponent. At fixed step count and fixed betas, \(\hat m\) and \(\sqrt{\hat v}\) both scale as \(r^g\). The tables use \(\varepsilon(n)=r^g\varepsilon(256)\), which preserves the relative size of the two terms in the denominator. The exponent of \(\eta\) is then \(u\). The feature criterion also permits other epsilon laws. With \(C>0\) a representative scale of \(\sqrt{\hat v}\) at the reference width, the typical-size compensation is
+\[
+\frac{\eta(n)}{\eta(256)}
+\asymp
+r^u\frac{C+\varepsilon(n)/r^g}{C+\varepsilon(256)}.
+\]
+This expression covers the crossover between the two denominator terms. For \(\varepsilon\propto r^e\), the asymptotic learning-rate exponent is \(u+\max(0,e-g)\). For heavy-ball SGD, the momentum has gradient exponent \(g\), so the learning-rate exponent is \(u-g\).
+
+The decay columns preserve the reference fractional decay \(\eta\lambda\). For any learning-rate law, use \(\lambda(n)=\lambda(256)\eta(256)/\eta(n)\) to preserve that fraction. Zero decay and decay whose fractional strength vanishes with width are also compatible with the feature-update criterion.
+
+## Table 1 — AdamW
+
+All numeric entries are exponents of \(n\). The beta values are \(0.9\) and \(0.95\), respectively.
+
+### `ProbeScoreBias`
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) | \(\beta_1,\beta_2\) |
+|---|---:|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 | 0, 0 |
+| `q.weight` | −1/2 | 0 | −1 | −1 | 1 | 0, 0 |
+| `k.weight` | −1/2 | 0 | −1 | −1 | 1 | 0, 0 |
+| `v.weight` | −1/2 | 0 | −1 | −1 | 1 | 0, 0 |
+| `o.weight` | −1/2 | 0 | −1 | −1 | 1 | 0, 0 |
+| `out.weight` | −1 | 0 | −1 | 0 | 1 | 0, 0 |
+| `rel.weight` | 0 | 0 | 0 | −1 | 0 | 0, 0 |
+
+### `ProbeSink`
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) | \(\beta_1,\beta_2\) |
+|---|---:|---:|---:|---:|---:|---:|
+| `sink` | Exactly zero | 0 | 0 | −1 | 0 | 0, 0 |
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 | 0, 0 |
+| `q.weight` | −1/2 | 0 | −1 | −1 | 1 | 0, 0 |
+| `k.weight` | −1/2 | 0 | −1 | −1 | 1 | 0, 0 |
+| `v.weight` | −1/2 | 0 | −1 | −1 | 1 | 0, 0 |
+| `o.weight` | −1/2 | 0 | −1 | −1 | 1 | 0, 0 |
+| `out.weight` | −1 | 0 | −1 | 0 | 1 | 0, 0 |
+
+### `ProbeRope`
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) | \(\beta_1,\beta_2\) |
+|---|---:|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 | 0, 0 |
+| `q.weight` | −1/2 | 0 | −1 | −1 | 1 | 0, 0 |
+| `k.weight` | −1/2 | 0 | −1 | −1 | 1 | 0, 0 |
+| `v.weight` | −1/2 | 0 | −1 | −1 | 1 | 0, 0 |
+| `o.weight` | −1/2 | 0 | −1 | −1 | 1 | 0, 0 |
+| `out.weight` | −1 | 0 | −1 | 0 | 1 | 0, 0 |
+
+## Table 2 — Heavy-ball SGD
+
+The momentum coefficient stays at \(0.9\). A dash in the epsilon column means inapplicable. The exact zero initialization of `sink` has no power exponent.
+
+### `ProbeScoreBias`
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) | Momentum \(\beta\) |
+|---|---:|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 1 | — | −1 | 0 |
+| `q.weight` | −1/2 | 0 | 0 | — | 0 | 0 |
+| `k.weight` | −1/2 | 0 | 0 | — | 0 | 0 |
+| `v.weight` | −1/2 | 0 | 0 | — | 0 | 0 |
+| `o.weight` | −1/2 | 0 | 0 | — | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | — | 1 | 0 |
+| `rel.weight` | 0 | 0 | 1 | — | −1 | 0 |
+
+### `ProbeSink`
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) | Momentum \(\beta\) |
+|---|---:|---:|---:|---:|---:|---:|
+| `sink` | Exactly zero | 0 | 1 | — | −1 | 0 |
+| `tok.weight` | 0 | 0 | 1 | — | −1 | 0 |
+| `q.weight` | −1/2 | 0 | 0 | — | 0 | 0 |
+| `k.weight` | −1/2 | 0 | 0 | — | 0 | 0 |
+| `v.weight` | −1/2 | 0 | 0 | — | 0 | 0 |
+| `o.weight` | −1/2 | 0 | 0 | — | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | — | 1 | 0 |
+
+### `ProbeRope`
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) | Momentum \(\beta\) |
+|---|---:|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 1 | — | −1 | 0 |
+| `q.weight` | −1/2 | 0 | 0 | — | 0 | 0 |
+| `k.weight` | −1/2 | 0 | 0 | — | 0 | 0 |
+| `v.weight` | −1/2 | 0 | 0 | — | 0 | 0 |
+| `o.weight` | −1/2 | 0 | 0 | — | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | — | 1 | 0 |
+
+## Table T — Tensor RMS exponents under Table 1
+
+These are typical entry orders. A fixed fraction of structurally zero entries leaves the tensor RMS exponent unchanged.
+
+### `ProbeScoreBias`
+
+| Tag and expression | Init RMS | Init loss-gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `q` | 0 | −1 | 0 |
+| `[t2]` `k` | 0 | −1 | 0 |
+| `[t3]` `v` | 0 | −1 | 0 |
+| `[t4]` `scores = q @ k.transpose(-2, -1) / sqrt(32)` | 0 | −1 | 0 |
+| `[t5]` `biased = scores + bias` | 0 | −1 | 0 |
+| `[t6]` `y = biased.softmax(dim=-1) @ v` | 0 | −1 | 0 |
+
+### `ProbeSink`
+
+| Tag and expression | Init RMS | Init loss-gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `q` | 0 | −1 | 0 |
+| `[t2]` `k` | 0 | −1 | 0 |
+| `[t3]` `v` | 0 | −1 | 0 |
+| `[t4]` `scores = q @ k.transpose(-2, -1) / sqrt(32)` | 0 | −1 | 0 |
+| `[t5]` `probs = sink_softmax(scores, self.sink, causal=True)` | 0 | −1 | 0 |
+| `[t6]` `y = probs @ v` | 0 | −1 | 0 |
+
+### `ProbeRope`
+
+| Tag and expression | Init RMS | Init loss-gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `q` before rotary | 0 | −1 | 0 |
+| `[t2]` `k` before rotary | 0 | −1 | 0 |
+| `[t3]` `rotary(q)` | 0 | −1 | 0 |
+| `[t4]` `rotary(k)` | 0 | −1 | 0 |
+| `[t5]` `y` from causal scaled dot-product attention, before merge | 0 | −1 | 0 |
+
+### Assumptions
+
+- Initialization draws are independent across parameter tensors and across entries within each randomly initialized tensor. Conditional on the token embeddings, the `q`, `k`, and `v` projections use independent draws across projections and heads. Repeated token occurrences share an embedding, and each head shares its relative-bias or sink parameter across the positions where it is used. The readout is independent of the full upstream computation at init.
+- Data and width-independent constants give nonzero typical signals in the loss-sensitive directions. For example, if each sequence repeats a single token, `ProbeScoreBias` and `ProbeRope` have identical value vectors within each sequence and their score gradients vanish. Unseen embedding rows have zero data gradient. The nonzero orders in the tables are conditional on the relevant directions being excited.
+- In `ProbeSink`, future-key entries of `[t4]` have exactly zero loss gradient. Future-key entries of `[t5]` have exactly zero value and change. Their gradient as entries of the tensor consumed by `probs @ v` can be nonzero, and the mask blocks it from reaching the raw scores. In `ProbeRope`, the first query has exactly zero gradient in `[t1]` and `[t3]` because its softmax has one allowed key.
+- Over the fixed training horizon, the scaled forward and backward signals have bounded typical moments. The update retains an order-one contraction with the relevant training features in active directions. This holds by the first-step gradient alignment argument and is a nondegeneracy assumption at subsequent steps, where momentum and simultaneous layer updates can affect the contraction. Trained weights and features are generally dependent.
+- Optimizer states start at zero. Step count, loss normalization, betas, and the data are width-independent. The reference learning rates and Adam epsilons are positive, and the chosen reference fractional decay is stable. The scaling rules describe width orders for those reference choices.

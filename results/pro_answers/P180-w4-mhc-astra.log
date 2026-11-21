@@ -1,0 +1,416 @@
+OpenAI Codex v0.170.0
+--------
+workdir: C:\blind\p180-w4-mhc-astra
+model: gpt-6.2-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: xhigh
+reasoning summaries: none
+session id: 01a1fbbd-dc1a-7001-a1dc-9b4db3738338
+--------
+user
+# Derive the hyperparameter scaling rules for this mHC language model
+
+You are an expert on hyperparameter transfer: μP / Tensor Programs, Depth-μP, CompleteP, u-μP and related work. You
+have no tools. Reason it out and write the answer.
+
+## Task
+Below is the complete PyTorch source of a small Llama-style language model on manifold-constrained hyper-connections (DeepSeek-V4 style mHC: 4 residual streams, Sinkhorn-projected stream mixing). Derive, from first principles, how every hyperparameter of every
+parameter tensor must scale so that a configuration tuned on a small model transfers to large ones. "Transfers" means
+stable training at init and a maximal, non-degenerate feature update in every layer as the model grows.
+
+## The scaling setup
+- **Model.** `MHC(width=n, depth=L)`, defaults otherwise: `vocab=256`, `head_dim=16`; 4 residual streams
+  (`STREAMS`, called `n` inside `HyperConnection`). Reference point: n = 64, L = 1.
+- **Width n.** Grows: the model width (every stream's width); the query heads n/16 and the key/value heads n/64
+  (heads / 4); the SwiGLU hidden width 11n/4; the input of every `hc.fn` (the 4 streams flattened and
+  RMS-normalised, 4n entries, mapped to 24 = (2 + 4) · 4 coefficient logits) and of `collapse.fn` (4n → 4). Fixed: the
+  4 streams, head_dim 16, the vocabulary 256, the Sinkhorn's 20 rounds and its ε = 10⁻⁶, the gates `alpha_*` (one
+  entry each) and the static biases `base_*` (4 entries and 4 × 4).
+- **Depth L.** The number of blocks. Each block has two sublayers (attention, SwiGLU), each with its own
+  hyper-connection, so 2L sublayers read from and write into the streams.
+- **Limit.** n → ∞ and L → ∞, independently or together. The stream count 4, batch size, sequence length, number of
+  steps, vocabulary and the data are fixed.
+- **Training.** Next-token language modelling: the cross-entropy of `model(idx)` against the next token. A training step sees a batch of 8 sequences of 32 tokens.
+
+## The optimizers
+**Table 1 (report this first).** **AdamW** on every parameter: β1 = 0.9, β2 = 0.95, bias correction, and ε **added to √v̂, outside the square root**: U = m̂ / (√v̂ + ε), as `torch.optim.AdamW` does. Decoupled weight decay: every parameter has its own learning rate η and weight decay λ, W ← W − η·λ·W − η·U each step.
+
+## What to report
+For **every parameter tensor**, by its PyTorch `named_parameters()` name, give the exponents of n and L as exact
+rationals in each of:
+- **init std** σ (where the source's default init is not right, say what it should be);
+- **forward multiplier** μ (a constant the parameter is multiplied by where it is used in the forward pass);
+- **learning rate** η;
+- **ε**: Adam's ε (added to √v̂);
+- **weight decay** λ (decoupled, as above);
+- whether **β1, β2** (and any momentum coefficient) need to scale.
+
+**Gauge.** Many equivalent parameterisations exist (the abc-symmetry). Use the gauge μ = 1 for every parameter unless
+you decide a multiplier is necessary, and say which gauge you used.
+
+Also report:
+- any residual-branch or other multiplier you introduce, and where;
+- for each parameter group, one line on why;
+- every assumption you rely on: what is independent of what at init, what aligns in training, and anything about the
+  data or the optimizer state.
+
+Exponents can be zero, and a quantity can be undetermined or irrelevant; say so explicitly. Where the right scaling is
+not a single monomial in n and L, say so and give it. Shared names in repeated blocks may be given once with an index
+wildcard where every index has the same rule. Be precise. Wrong exponents are worse than an honest
+"undetermined, because …".
+
+## The model source (complete)
+
+```python
+"""A Llama-style language model on manifold-constrained hyper-connections (mHC, DeepSeek-V4 style): the token embedding
+copied into 4 residual streams (`STREAMS`); every sublayer (GQA attention with RoPE and RMS-normalised queries / keys,
+or a SwiGLU feed-forward) reads a weighted mix A X of the streams, writes C (x) F into every stream and mixes the
+streams by a Sinkhorn-projected (approximately doubly stochastic) matrix B; A, B, C come from one projection of the
+normalised flattened streams, gated by learned scalars alpha, plus static learned biases. The streams are collapsed by a
+sigmoid-weighted mix before the final norm and the untied head."""
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+STREAMS = 4
+ROPE_BASE = 10000.0
+
+
+def rotary(x):
+    """Rotate-half RoPE over the last dim of x (B, T, heads, d)."""
+    T, d = x.shape[1], x.shape[-1]
+    inv = ROPE_BASE ** (-torch.arange(0, d, 2, device=x.device, dtype=x.dtype) / d)
+    angles = torch.arange(T, device=x.device, dtype=x.dtype)[:, None] * inv[None]
+    shape = (1, T, 1, d // 2)
+    cos, sin = angles.cos().view(shape), angles.sin().view(shape)
+    x1, x2 = x[..., : d // 2], x[..., d // 2:]
+    return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
+
+
+def sinkhorn(logits, iters=20, eps=1e-6):
+    """Project square logits (..., n, n): a softmax over the last axis (+ eps), a column normalisation, then 19 rounds
+    of row and column normalisation, each denominator + eps."""
+    x = logits.softmax(dim=-1) + eps
+    x = x / (x.sum(dim=-2, keepdim=True) + eps)
+    for _ in range(iters - 1):
+        x = x / (x.sum(dim=-1, keepdim=True) + eps)
+        x = x / (x.sum(dim=-2, keepdim=True) + eps)
+    return x
+
+
+class Attention(nn.Module):
+    """Causal GQA attention (kv heads = heads / 4) with RoPE, RMS-normalising queries and keys per head."""
+
+    def __init__(self, width: int, head_dim: int):
+        super().__init__()
+        self.heads = width // head_dim
+        self.kv_heads = max(1, self.heads // 4)
+        self.head_dim = head_dim
+        self.wq = nn.Linear(width, self.heads * head_dim, bias=False)
+        self.wk = nn.Linear(width, self.kv_heads * head_dim, bias=False)
+        self.wv = nn.Linear(width, self.kv_heads * head_dim, bias=False)
+        self.wo = nn.Linear(self.heads * head_dim, width, bias=False)
+
+    def forward(self, z):
+        batch, seq, _ = z.shape
+        q = F.rms_norm(self.wq(z).view(batch, seq, self.heads, self.head_dim), (self.head_dim,))
+        k = F.rms_norm(self.wk(z).view(batch, seq, self.kv_heads, self.head_dim), (self.head_dim,))
+        v = self.wv(z).view(batch, seq, self.kv_heads, self.head_dim)
+        q, k = rotary(q), rotary(k)
+        y = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
+                                           is_causal=True, enable_gqa=True)
+        return self.wo(y.transpose(1, 2).reshape(batch, seq, -1))
+
+
+class SwiGLU(nn.Module):
+    def __init__(self, width: int):
+        super().__init__()
+        hidden = 11 * width // 4
+        self.w1 = nn.Linear(width, hidden, bias=False)
+        self.w3 = nn.Linear(width, hidden, bias=False)
+        self.w2 = nn.Linear(hidden, width, bias=False)
+
+    def forward(self, z):
+        return self.w2(F.silu(self.w1(z)) * self.w3(z))
+
+
+class HyperConnection(nn.Module):
+    """One sublayer's read A = sigmoid(.) + 1e-6, write C = 2 sigmoid(.) and Sinkhorn mixing B."""
+
+    def __init__(self, n: int, d: int):
+        super().__init__()
+        self.n, self.nd = n, n * d
+        self.fn = nn.Linear(n * d, (2 + n) * n, bias=False)
+        self.alpha_pre, self.alpha_post, self.alpha_res = (nn.Parameter(torch.full((1,), 0.01)) for _ in range(3))
+        self.base_pre, self.base_post = nn.Parameter(torch.zeros(n)), nn.Parameter(torch.zeros(n))
+        self.base_res = nn.Parameter(torch.zeros(n, n))
+
+    def forward(self, X):                       # X (B, T, n, d)
+        B, T, n = X.shape[0], X.shape[1], self.n
+        mixes = self.fn(F.rms_norm(X.flatten(-2), (self.nd,)))
+        pre = torch.sigmoid(mixes[..., :n] * self.alpha_pre + self.base_pre) + 1e-6
+        post = 2 * torch.sigmoid(mixes[..., n:2 * n] * self.alpha_post + self.base_post)
+        res = mixes[..., 2 * n:].reshape(B, T, n, n) * self.alpha_res + self.base_res
+        return pre, post, sinkhorn(res)
+
+
+class Sublayer(nn.Module):
+    """X'_k = sum_j B_jk X_j + C_k F(norm(sum_j A_j X_j))."""
+
+    def __init__(self, d: int, body: nn.Module):
+        super().__init__()
+        self.hc, self.norm, self.body = HyperConnection(STREAMS, d), nn.RMSNorm(d), body
+
+    def forward(self, X):
+        pre, post, comb = self.hc(X)
+        branch = self.body(self.norm(torch.einsum("btj,btjd->btd", pre, X)))
+        return torch.einsum("btjk,btjd->btkd", comb, X) + post[..., None] * branch[..., None, :]
+
+
+class Block(nn.Module):
+    def __init__(self, d: int, head_dim: int):
+        super().__init__()
+        self.attn = Sublayer(d, Attention(d, head_dim))
+        self.mlp = Sublayer(d, SwiGLU(d))
+
+    def forward(self, X):
+        return self.mlp(self.attn(X))
+
+
+class Collapse(nn.Module):
+    """The streams collapsed by a sigmoid-weighted mix."""
+
+    def __init__(self, d: int):
+        super().__init__()
+        self.nd = STREAMS * d
+        self.fn = nn.Linear(STREAMS * d, STREAMS, bias=False)
+        self.alpha = nn.Parameter(torch.full((1,), 0.01))
+        self.base = nn.Parameter(torch.zeros(STREAMS))
+
+    def forward(self, X):
+        pre = torch.sigmoid(self.fn(F.rms_norm(X.flatten(-2), (self.nd,))) * self.alpha + self.base) + 1e-6
+        return torch.einsum("btj,btjd->btd", pre, X)
+
+
+class MHC(nn.Module):
+    def __init__(self, width: int, depth: int, vocab: int = 256, head_dim: int = 16):
+        super().__init__()
+        self.embed = nn.Embedding(vocab, width)
+        self.blocks = nn.ModuleList([Block(width, head_dim) for _ in range(depth)])
+        self.collapse, self.norm = Collapse(width), nn.RMSNorm(width)
+        self.head = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        X = self.embed(idx).unsqueeze(2).expand(-1, -1, STREAMS, -1)
+        for block in self.blocks:
+            X = block(X)
+        return self.head(self.norm(self.collapse(X)))
+```
+
+End with the table(s), then the assumptions list.
+
+codex
+**Table 1. One AdamW scaling, with a depth multiplier on both the branch and the change made by the stream mixer**
+
+Write \((a,b)\) for a factor \((n/64)^a L^b\). Use the gauge \(\mu=1\) on every parameter. My depth parameterization is
+\[
+X' = X+h(B^\top X-X)+h\,C F,\qquad h=L^{-1}.
+\]
+It agrees with the supplied forward pass at \(L=1\). Applying \(h\) **only** to \(CF\) gives a different result and fails in the stated infinite-depth limit.
+
+The table gives one choice that makes active Adam updates comparable to their learning rates on the first step. The entries marked \(^{*}\) use the actual finite Sinkhorn and positive RMS-normalization epsilons in the source. They are formal asymptotic powers and can have extremely small prefactors. Neither Adam’s \(\epsilon\) nor weight decay has a unique exponent under the stability and maximal-update criteria alone.
+
+In the names below, `s` stands for either `blocks.*.attn` or `blocks.*.mlp`. “Value” specifies a deterministic initialization whose standard deviation is zero.
+
+| `named_parameters()` name | Init std or value | Forward \(\mu\) | AdamW \(\eta\) | Adam \(\epsilon\), outside the root | Decoupled \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `embed.weight` | \((0,0)\) | 1 | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `blocks.*.attn.body.wq.weight`, `blocks.*.attn.body.wk.weight`, `blocks.*.attn.body.wv.weight`, `blocks.*.attn.body.wo.weight` | \((-1/2,0)\) | 1 | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) |
+| `blocks.*.mlp.body.w1.weight`, `blocks.*.mlp.body.w3.weight`, `blocks.*.mlp.body.w2.weight` | \((-1/2,0)\) | 1 | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) |
+| `s.norm.weight` | value 1 | 1 | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `s.hc.fn.weight` | \((-1,0)\) | 1 | \((-1,0)\) | \((-1,-1)^{*}\) | \((1,0)\) |
+| `s.hc.base_pre`, `s.hc.base_post` | value 0 | 1 | \((0,0)\) | \((-1/2,-1)^{*}\) | \((0,0)\) |
+| `s.hc.alpha_pre`, `s.hc.alpha_post` | value 0.01 | 1 | \((0,0)\) | \((-1,-1)^{*}\) | \((0,0)\) |
+| `s.hc.base_res` | value 0 | 1 | \((0,0)\) | \((-1,-1)^{*}\) | \((0,0)\) |
+| `s.hc.alpha_res` | value 0.01 | 1 | \((0,0)\) | \((-3/2,-1)^{*}\) | \((0,0)\) |
+| `collapse.fn.weight` | \((-1,0)\) | 1 | \((-1,0)\) | \((-1/2,0)^{*}\) | \((1,0)\) |
+| `collapse.base` | value 0 | 1 | \((0,0)\) | \((-1/2,0)^{*}\) | \((0,0)\) |
+| `collapse.alpha` | value 0.01 | 1 | \((0,0)\) | \((-1,0)^{*}\) | \((0,0)\) |
+| `norm.weight` | value 1 | 1 | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `head.weight` | \((-1,0)\) | 1 | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+
+Keep \(\beta_1=0.9\) and \(\beta_2=0.95\) for every row. There is no other momentum coefficient in this optimizer. The initialization changes relative to PyTorch’s width scaling are `head.weight`, `collapse.fn.weight`, and every `hc.fn.weight`. Their effective entry standard deviation scales as \(1/n\). Their constants at width 64 can still be chosen independently.
+
+### Why the stream mixer needs a depth rule
+
+Let \(u_k\) be the sum of column \(k\) just before the last division inside `sinkhorn`. The returned column sums are exactly \(u_k/(u_k+10^{-6})\) in real arithmetic. The preceding row normalization gives \(u_k\leq 4\). Consequently, for the maximum of the four stream RMS norms,
+\[
+\|B^\top X\|\leq \rho\|X\|,\qquad
+\rho=\frac{4}{4+10^{-6}}<1 .
+\]
+This bound holds for **every** choice of the logits. With the original skip and a bounded branch of size \(O(1/L)\), the final streams are bounded by
+\[
+\rho^{2L}\|X_0\|+O\!\left(\frac{1}{L(1-\rho)}\right).
+\]
+They disappear in the depth limit. The final RMSNorm has a positive epsilon, so it cannot recover an arbitrarily small input. The effect is easy to miss in an experiment at ordinary depths.
+
+The interpolated skip takes an \(O(h)\) step from the identity. It also avoids averaging away stream contrasts in a constant number of sublayers as \(L\) grows. Each body can change its own features by \(O(1)\) and write an \(O(h)\) change into the residual state. Across \(2L\) sublayers, a component of these trained changes that aligns across depth can produce an \(O(1)\) output change. Independent centered branch outputs at initialization accumulate with RMS \(O(\sqrt L\,h)\). It is the **trained**, potentially coherent sum that sets the \(1/L\) in this choice.
+
+### Width counting and Adam
+
+A dense hidden row sees \(\Theta(n)\) order-one inputs. Its random initial dot product has RMS \(\Theta(\sqrt n\,\sigma)\), giving \(\sigma=\Theta(n^{-1/2})\). Its Adam update on a training example can instead have a dot product of order \(n\eta\), giving \(\eta=\Theta(n^{-1})\). The fixed head dimension, four-way GQA sharing, RoPE, and the \(11/4\) expansion introduce no growing factor in this count.
+
+For a projection to a fixed number of logits, one must also count what happens when its **input** learns. An order-one input feature update aligned with one of its rows can move a logit by \(\Theta(n\sigma)\). The readout choice \(\sigma=\Theta(n^{-1})\) accommodates this alignment. It gives initial dynamic logits of RMS \(\Theta(n^{-1/2})\) and permits an order-one learned logit on a single step. This applies to the coefficient projections as well as the vocabulary head. It matters for the gates because using PyTorch’s fan-in initialization there would give an order-one initial `mixes`, changing the gate-gradient calculation as well.
+
+The vocabulary loss has order-one derivatives with respect to its fixed number of logits. At initialization the \(1/n\) head therefore sends an adjoint of typical size \(1/n\) into each final feature coordinate. A body parameter sees the extra branch factor \(h\). Thus a typical body matrix entry and a typical sublayer norm gain have gradient scale \(h/n\), although they require **different learning rates**. A norm gain changes one coordinate directly. An embedding lookup also changes a coordinate directly, and its gradient for an active token has scale \(1/n\). The head itself has order-one entry gradients.
+
+### The smaller gradients of the stream controls
+
+Put \(t=n^{-1/2}\). A useful way to count a scalar control’s initial gradient is to perturb it by one unit and propagate the tangent to the final normalized hidden vector. If the tangent has per-coordinate RMS \(D\), an independent head of entry standard deviation \(1/n\) gives a loss-gradient scale \(tD\), subject to cancellation over the fixed batch. This is a random dot product at initialization. Using a coherent dot product here would give different Adam epsilons.
+
+For `post`, a logit perturbation writes an order-\(h\) multiple of the branch into one stream, so \(D=\Theta(h)\). For `pre`, the streams coincide to leading order at this initialization. Changing a read weight then rescales the body input. For a vector \(x\) with mean square \(q\),
+\[
+\frac{d}{da}\frac{ax}{\sqrt{a^2q+e}}
+=\frac{e\,x}{(a^2q+e)^{3/2}} .
+\]
+With the source’s fixed \(e>0\), this gives a width-independent, possibly very small sensitivity. Thus \(D=\Theta(h)\) for a generic active `pre` logit as well. The same calculation at the final norm gives \(D=\Theta(1)\) for a collapse logit. An `alpha` derivative has one more factor of `mixes`, initially of size \(t\). A `fn.weight` derivative instead has a normalized input coordinate and an `alpha`, both of constant scale.
+
+There is a further cancellation for `res`. At leading order the logits are zero, the streams coincide, and the downstream read is symmetric in the four streams. At uniform logits the derivative of the **total sum** of the Sinkhorn output is zero. This follows from permutation symmetry and the exact invariance of the input softmax to row shifts. Thus the leading change produced by a residual logit on identical streams has zero stream mean. It cannot reach a symmetric collapse at order \(h\).
+
+For the finite algorithm in the question, that perturbation can still produce a **contrast** between output streams, even on identical input streams. In a column normalization the derivative of the output column sum with respect to its input sum is \(e/(u+e)^2>0\). Around the uniform matrix, a column contrast survives the fixed rounds with a very small constant coefficient. The collapse weights differ at order \(t\), so they can read this contrast at order \(ht\). Perturbations of the routing matrices and stream states away from their symmetric initial limits also enter at this or smaller order. Under the noncancellation assumptions below, this gives \(D=\Theta(ht)\), an initial `base_res` gradient of order \(ht^2\), and an `alpha_res` gradient of order \(ht^3\). The `hc.fn.weight` tensor contains all three groups of rows. Table 1 uses the smaller active row scale \(ht^2\) for its **single** epsilon.
+
+These powers do not imply a sizable physical effect from changing `base_res` in the first sublayer. For exactly column-stochastic mixing, changing \(B\) there has **zero** effect on the four copied embeddings. Even for the supplied implementation, a power law whose leading coefficient contains repeated factors of \(10^{-6}\) can describe the mathematical limit poorly at feasible widths or in floating point.
+
+### What the transfer criterion leaves undetermined
+
+On the first step, bias-corrected Adam gives \(U=g/(|g|+\epsilon)\). An epsilon comparable to the relevant gradient scale preserves finite damping. Any smaller order also gives a maximal update on active coordinates, with damping disappearing in the limit. After training creates alignments, a scalar whose gradient was a random dot product can acquire a much larger gradient. A single fixed epsilon generally cannot preserve the same relative damping at initialization and after that alignment.
+
+For finite sizes, a prescription that includes the crossovers is to use the actual initial gradient scales. For a row group \(r\), define
+\[
+G_r(n,L)^2=\frac{1}{|r|}\,
+\mathbb E_{\rm init,batch}\sum_{p\in r}(\partial_p\ell)^2 .
+\]
+To preserve a tuned first-step damping ratio, use \(\epsilon_r(64,1)G_r(n,L)/G_r(64,1)\) for a homogeneous active tensor. For the fused projection, use the ratio of the **minimum active group scales** at the two sizes if the intent is to keep all three groups active. The individual scales can depend on the layer index, stream contrasts, normalization epsilons, and data. Their finite-size ratio need not be a monomial.
+
+For weight decay, Table 1 preserves the tuned **fractional shrinkage per step** \(\eta\lambda\). This explains the positive width exponent on the matrix decay coefficients. Zero decay stays zero. If the only objective is stability and maximal feature learning, a vanishing fractional decay is also possible.
+
+| Parameter group | What determines the rule or limits the claim |
+|---|---|
+| Embedding and norm gains | Coordinatewise learned features admit order-one Adam steps. Only gains inside a branch receive the explicit depth factor in their initial gradient. |
+| Attention and SwiGLU matrices | Growing fan-in sets the random initialization and the aligned row update. The branch multiplier enters the raw gradient once. |
+| Vocabulary head | A fixed-output readout admits a coherent width sum and receives its gradient directly from cross-entropy. |
+| Dynamic coefficient projections | Fixed-output readouts also admit a coherent width sum. The initial gradient of each row inherits the sensitivity of its particular coefficient. |
+| Static logits and scalar gates | They have fixed dimension. A gate gradient includes the dynamic logit it multiplies. Exact null directions have no required learning-rate or epsilon exponent. |
+| Residual mixing | Its common-mode and contrast sensitivities differ. Replacing the stated Sinkhorn with an exact projection, or setting RMS epsilons to zero, invalidates the starred first-step counts. |
+
+**Assumptions**
+
+- Widths are compatible with GQA. Batch size, sequence length, vocabulary, number of optimizer steps, loss reduction, and stream count stay fixed. Adam moments start at zero. The starred counts use real arithmetic with the stated positive regularizers held fixed.
+- Weight arrays and their centered entries are independently initialized up to the architectural sharing. At a sublayer its fresh weights are independent of its incoming state. The four copied streams are **not independent**. Bounded activation moments and nonzero typical body and attention derivatives are assumed.
+- The data activate the groups being counted. Initial random dot products and sums over loss positions have their generic RMS size in active directions. In particular, the order-\(t\) asymmetries of the controllers have a nonzero projection onto the loss for the starred residual counts. Constant-token sequences, for example, can give identically zero query and key gradients because all attended values coincide.
+- Training-example inputs align with Adam row updates, and trained branch changes can have a component aligned across depth. These are feature-learning assumptions. Independent initial weights alone do not prove those alignments or guarantee transfer of a tuned numerical constant.
+- “Maximal” here means order-one changes of active local features and an order-\(1/L\) contribution per residual sublayer that can accumulate coherently. A requirement that **every parameter direction** make a non-degenerate change is impossible for this model. Softmax row shifts are exactly invisible, and the first `hc.fn.weight` sees four identical input blocks, so only the sum of its four column blocks is observable there.
+tokens used
+28,984
+**Table 1. One AdamW scaling, with a depth multiplier on both the branch and the change made by the stream mixer**
+
+Write \((a,b)\) for a factor \((n/64)^a L^b\). Use the gauge \(\mu=1\) on every parameter. My depth parameterization is
+\[
+X' = X+h(B^\top X-X)+h\,C F,\qquad h=L^{-1}.
+\]
+It agrees with the supplied forward pass at \(L=1\). Applying \(h\) **only** to \(CF\) gives a different result and fails in the stated infinite-depth limit.
+
+The table gives one choice that makes active Adam updates comparable to their learning rates on the first step. The entries marked \(^{*}\) use the actual finite Sinkhorn and positive RMS-normalization epsilons in the source. They are formal asymptotic powers and can have extremely small prefactors. Neither Adam’s \(\epsilon\) nor weight decay has a unique exponent under the stability and maximal-update criteria alone.
+
+In the names below, `s` stands for either `blocks.*.attn` or `blocks.*.mlp`. “Value” specifies a deterministic initialization whose standard deviation is zero.
+
+| `named_parameters()` name | Init std or value | Forward \(\mu\) | AdamW \(\eta\) | Adam \(\epsilon\), outside the root | Decoupled \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `embed.weight` | \((0,0)\) | 1 | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `blocks.*.attn.body.wq.weight`, `blocks.*.attn.body.wk.weight`, `blocks.*.attn.body.wv.weight`, `blocks.*.attn.body.wo.weight` | \((-1/2,0)\) | 1 | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) |
+| `blocks.*.mlp.body.w1.weight`, `blocks.*.mlp.body.w3.weight`, `blocks.*.mlp.body.w2.weight` | \((-1/2,0)\) | 1 | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) |
+| `s.norm.weight` | value 1 | 1 | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `s.hc.fn.weight` | \((-1,0)\) | 1 | \((-1,0)\) | \((-1,-1)^{*}\) | \((1,0)\) |
+| `s.hc.base_pre`, `s.hc.base_post` | value 0 | 1 | \((0,0)\) | \((-1/2,-1)^{*}\) | \((0,0)\) |
+| `s.hc.alpha_pre`, `s.hc.alpha_post` | value 0.01 | 1 | \((0,0)\) | \((-1,-1)^{*}\) | \((0,0)\) |
+| `s.hc.base_res` | value 0 | 1 | \((0,0)\) | \((-1,-1)^{*}\) | \((0,0)\) |
+| `s.hc.alpha_res` | value 0.01 | 1 | \((0,0)\) | \((-3/2,-1)^{*}\) | \((0,0)\) |
+| `collapse.fn.weight` | \((-1,0)\) | 1 | \((-1,0)\) | \((-1/2,0)^{*}\) | \((1,0)\) |
+| `collapse.base` | value 0 | 1 | \((0,0)\) | \((-1/2,0)^{*}\) | \((0,0)\) |
+| `collapse.alpha` | value 0.01 | 1 | \((0,0)\) | \((-1,0)^{*}\) | \((0,0)\) |
+| `norm.weight` | value 1 | 1 | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `head.weight` | \((-1,0)\) | 1 | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+
+Keep \(\beta_1=0.9\) and \(\beta_2=0.95\) for every row. There is no other momentum coefficient in this optimizer. The initialization changes relative to PyTorch’s width scaling are `head.weight`, `collapse.fn.weight`, and every `hc.fn.weight`. Their effective entry standard deviation scales as \(1/n\). Their constants at width 64 can still be chosen independently.
+
+### Why the stream mixer needs a depth rule
+
+Let \(u_k\) be the sum of column \(k\) just before the last division inside `sinkhorn`. The returned column sums are exactly \(u_k/(u_k+10^{-6})\) in real arithmetic. The preceding row normalization gives \(u_k\leq 4\). Consequently, for the maximum of the four stream RMS norms,
+\[
+\|B^\top X\|\leq \rho\|X\|,\qquad
+\rho=\frac{4}{4+10^{-6}}<1 .
+\]
+This bound holds for **every** choice of the logits. With the original skip and a bounded branch of size \(O(1/L)\), the final streams are bounded by
+\[
+\rho^{2L}\|X_0\|+O\!\left(\frac{1}{L(1-\rho)}\right).
+\]
+They disappear in the depth limit. The final RMSNorm has a positive epsilon, so it cannot recover an arbitrarily small input. The effect is easy to miss in an experiment at ordinary depths.
+
+The interpolated skip takes an \(O(h)\) step from the identity. It also avoids averaging away stream contrasts in a constant number of sublayers as \(L\) grows. Each body can change its own features by \(O(1)\) and write an \(O(h)\) change into the residual state. Across \(2L\) sublayers, a component of these trained changes that aligns across depth can produce an \(O(1)\) output change. Independent centered branch outputs at initialization accumulate with RMS \(O(\sqrt L\,h)\). It is the **trained**, potentially coherent sum that sets the \(1/L\) in this choice.
+
+### Width counting and Adam
+
+A dense hidden row sees \(\Theta(n)\) order-one inputs. Its random initial dot product has RMS \(\Theta(\sqrt n\,\sigma)\), giving \(\sigma=\Theta(n^{-1/2})\). Its Adam update on a training example can instead have a dot product of order \(n\eta\), giving \(\eta=\Theta(n^{-1})\). The fixed head dimension, four-way GQA sharing, RoPE, and the \(11/4\) expansion introduce no growing factor in this count.
+
+For a projection to a fixed number of logits, one must also count what happens when its **input** learns. An order-one input feature update aligned with one of its rows can move a logit by \(\Theta(n\sigma)\). The readout choice \(\sigma=\Theta(n^{-1})\) accommodates this alignment. It gives initial dynamic logits of RMS \(\Theta(n^{-1/2})\) and permits an order-one learned logit on a single step. This applies to the coefficient projections as well as the vocabulary head. It matters for the gates because using PyTorch’s fan-in initialization there would give an order-one initial `mixes`, changing the gate-gradient calculation as well.
+
+The vocabulary loss has order-one derivatives with respect to its fixed number of logits. At initialization the \(1/n\) head therefore sends an adjoint of typical size \(1/n\) into each final feature coordinate. A body parameter sees the extra branch factor \(h\). Thus a typical body matrix entry and a typical sublayer norm gain have gradient scale \(h/n\), although they require **different learning rates**. A norm gain changes one coordinate directly. An embedding lookup also changes a coordinate directly, and its gradient for an active token has scale \(1/n\). The head itself has order-one entry gradients.
+
+### The smaller gradients of the stream controls
+
+Put \(t=n^{-1/2}\). A useful way to count a scalar control’s initial gradient is to perturb it by one unit and propagate the tangent to the final normalized hidden vector. If the tangent has per-coordinate RMS \(D\), an independent head of entry standard deviation \(1/n\) gives a loss-gradient scale \(tD\), subject to cancellation over the fixed batch. This is a random dot product at initialization. Using a coherent dot product here would give different Adam epsilons.
+
+For `post`, a logit perturbation writes an order-\(h\) multiple of the branch into one stream, so \(D=\Theta(h)\). For `pre`, the streams coincide to leading order at this initialization. Changing a read weight then rescales the body input. For a vector \(x\) with mean square \(q\),
+\[
+\frac{d}{da}\frac{ax}{\sqrt{a^2q+e}}
+=\frac{e\,x}{(a^2q+e)^{3/2}} .
+\]
+With the source’s fixed \(e>0\), this gives a width-independent, possibly very small sensitivity. Thus \(D=\Theta(h)\) for a generic active `pre` logit as well. The same calculation at the final norm gives \(D=\Theta(1)\) for a collapse logit. An `alpha` derivative has one more factor of `mixes`, initially of size \(t\). A `fn.weight` derivative instead has a normalized input coordinate and an `alpha`, both of constant scale.
+
+There is a further cancellation for `res`. At leading order the logits are zero, the streams coincide, and the downstream read is symmetric in the four streams. At uniform logits the derivative of the **total sum** of the Sinkhorn output is zero. This follows from permutation symmetry and the exact invariance of the input softmax to row shifts. Thus the leading change produced by a residual logit on identical streams has zero stream mean. It cannot reach a symmetric collapse at order \(h\).
+
+For the finite algorithm in the question, that perturbation can still produce a **contrast** between output streams, even on identical input streams. In a column normalization the derivative of the output column sum with respect to its input sum is \(e/(u+e)^2>0\). Around the uniform matrix, a column contrast survives the fixed rounds with a very small constant coefficient. The collapse weights differ at order \(t\), so they can read this contrast at order \(ht\). Perturbations of the routing matrices and stream states away from their symmetric initial limits also enter at this or smaller order. Under the noncancellation assumptions below, this gives \(D=\Theta(ht)\), an initial `base_res` gradient of order \(ht^2\), and an `alpha_res` gradient of order \(ht^3\). The `hc.fn.weight` tensor contains all three groups of rows. Table 1 uses the smaller active row scale \(ht^2\) for its **single** epsilon.
+
+These powers do not imply a sizable physical effect from changing `base_res` in the first sublayer. For exactly column-stochastic mixing, changing \(B\) there has **zero** effect on the four copied embeddings. Even for the supplied implementation, a power law whose leading coefficient contains repeated factors of \(10^{-6}\) can describe the mathematical limit poorly at feasible widths or in floating point.
+
+### What the transfer criterion leaves undetermined
+
+On the first step, bias-corrected Adam gives \(U=g/(|g|+\epsilon)\). An epsilon comparable to the relevant gradient scale preserves finite damping. Any smaller order also gives a maximal update on active coordinates, with damping disappearing in the limit. After training creates alignments, a scalar whose gradient was a random dot product can acquire a much larger gradient. A single fixed epsilon generally cannot preserve the same relative damping at initialization and after that alignment.
+
+For finite sizes, a prescription that includes the crossovers is to use the actual initial gradient scales. For a row group \(r\), define
+\[
+G_r(n,L)^2=\frac{1}{|r|}\,
+\mathbb E_{\rm init,batch}\sum_{p\in r}(\partial_p\ell)^2 .
+\]
+To preserve a tuned first-step damping ratio, use \(\epsilon_r(64,1)G_r(n,L)/G_r(64,1)\) for a homogeneous active tensor. For the fused projection, use the ratio of the **minimum active group scales** at the two sizes if the intent is to keep all three groups active. The individual scales can depend on the layer index, stream contrasts, normalization epsilons, and data. Their finite-size ratio need not be a monomial.
+
+For weight decay, Table 1 preserves the tuned **fractional shrinkage per step** \(\eta\lambda\). This explains the positive width exponent on the matrix decay coefficients. Zero decay stays zero. If the only objective is stability and maximal feature learning, a vanishing fractional decay is also possible.
+
+| Parameter group | What determines the rule or limits the claim |
+|---|---|
+| Embedding and norm gains | Coordinatewise learned features admit order-one Adam steps. Only gains inside a branch receive the explicit depth factor in their initial gradient. |
+| Attention and SwiGLU matrices | Growing fan-in sets the random initialization and the aligned row update. The branch multiplier enters the raw gradient once. |
+| Vocabulary head | A fixed-output readout admits a coherent width sum and receives its gradient directly from cross-entropy. |
+| Dynamic coefficient projections | Fixed-output readouts also admit a coherent width sum. The initial gradient of each row inherits the sensitivity of its particular coefficient. |
+| Static logits and scalar gates | They have fixed dimension. A gate gradient includes the dynamic logit it multiplies. Exact null directions have no required learning-rate or epsilon exponent. |
+| Residual mixing | Its common-mode and contrast sensitivities differ. Replacing the stated Sinkhorn with an exact projection, or setting RMS epsilons to zero, invalidates the starred first-step counts. |
+
+**Assumptions**
+
+- Widths are compatible with GQA. Batch size, sequence length, vocabulary, number of optimizer steps, loss reduction, and stream count stay fixed. Adam moments start at zero. The starred counts use real arithmetic with the stated positive regularizers held fixed.
+- Weight arrays and their centered entries are independently initialized up to the architectural sharing. At a sublayer its fresh weights are independent of its incoming state. The four copied streams are **not independent**. Bounded activation moments and nonzero typical body and attention derivatives are assumed.
+- The data activate the groups being counted. Initial random dot products and sums over loss positions have their generic RMS size in active directions. In particular, the order-\(t\) asymmetries of the controllers have a nonzero projection onto the loss for the starred residual counts. Constant-token sequences, for example, can give identically zero query and key gradients because all attended values coincide.
+- Training-example inputs align with Adam row updates, and trained branch changes can have a component aligned across depth. These are feature-learning assumptions. Independent initial weights alone do not prove those alignments or guarantee transfer of a tuned numerical constant.
+- “Maximal” here means order-one changes of active local features and an order-\(1/L\) contribution per residual sublayer that can accumulate coherently. A requirement that **every parameter direction** make a non-degenerate change is impossible for this model. Softmax row shifts are exactly invisible, and the first `hc.fn.weight` sees four identical input blocks, so only the sum of its four column blocks is observable there.

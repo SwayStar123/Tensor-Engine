@@ -1,0 +1,65 @@
+## Table 1. NorMuon and AdamW
+
+Each pair gives the exponents \((a,b)\) of \(N^aL^b\), where \(N=n/256\). Multiply the value tuned at \(n=256,L=1\) by this factor. I use \(\mu=1\) for every parameter and multiply **each attention and SwiGLU branch output by \(1/L\)** immediately before its residual addition.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | Learning rate \(\eta\) | \(\epsilon\) | Weight decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(\min(N^{-1},L^{-1})\) | \((1,0)\) |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(\min(N^{-1},L^{-1})\) | \((1,0)\) |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(\min(N^{-1},L^{-1})\) | \((1,0)\) |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(\min(N^{-1},L^{-1})\) | \((1,0)\) |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(\min(N^{-1},L^{-1})\) | \((1,0)\) |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(\min(N^{-1},L^{-1})\) | \((1,0)\) |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(\min(N^{-1},L^{-1})\) | \((1,0)\) |
+| `blocks.*.attn_norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.mlp_norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+
+The NorMuon \(\epsilon\) cells give the full multiplier on the tuned value. Keep both NorMuon coefficients at \(0.95\). Keep AdamW’s \((\beta_1,\beta_2)=(0.9,0.95)\). All have exponents \((0,0)\).
+
+## Table 2. AdaMuon and AdamW
+
+The same reference, forward gauge, and \(1/L\) multiplier on each residual branch apply.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | Learning rate \(\eta\) | \(\epsilon\) | Weight decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.attn_norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.mlp_norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+
+Keep AdaMuon’s heavy-ball and second-moment coefficients at \(0.95\), and AdamW’s \((\beta_1,\beta_2)=(0.9,0.95)\). All have exponents \((0,0)\).
+
+## Assumptions and derivation
+
+1. **Initialization.** Use independent, centered entries in each linear weight and independent draws across tensors and blocks. The embedding rows are initialized independently, with a row shared across occurrences of the same token. Conditional on a branch input, its independently initialized projections have order-one coordinate RMS under the default fan-in initialization. In particular, `w1` and `w3` are independent conditional on the input, and `w2` and `wo` each have mean zero conditional on their own inputs. GQA shares keys and values across four query heads. The sharing factor, head dimension, RoPE, and normalization floors introduce no growing factors. Keep the source initialization for every tensor except `out.weight`. Set its std to \(\sigma_{\rm out}(256)\,256/n\). The RMSNorm gains are deterministic ones, so their init std is exactly zero and its exponent is irrelevant.
+
+2. **Depth and the meaning of a layer update.** With a residual coefficient \(r\), the conditional centering of the output projections gives an initialization variance contribution of order \(2Lr^2\) to the residual stream. Training has a different accumulation law. Assume the direct branch updates have a coherent component in a shared downstream direction, such as the loss direction at the first step. Then order-one changes to the unscaled branch features contribute order \(Lr\) in aggregate. The complete scaling \(r=1/L\) keeps that aggregate order one and allows each branch’s *own parameter update* to change its internal features by order one. Its direct contribution to the residual stream is order \(1/L\). There are \(2L\) branches, so \(L\) and \(2L\) differ only by a constant that can be absorbed at the reference point. More generally, \(r=L^{-\alpha}\) with \(1/2\leq\alpha<1\) permits bounded initialization and a coherent order-one aggregate with direct branch feature changes of order \(L^{\alpha-1}\). Those direct changes vanish at large depth. The \(1/L\) choice uses the requirement of nonvanishing changes from each branch’s own parameters.
+
+3. **The seven hidden matrices.** Each matrix has \(\Theta(n)\) inputs and outputs, and both optimizers give \(U\) entry RMS \(0.2\) whenever the final denominator is nonzero. Thus \(\|U\|_F=\Theta(n)\). For an input \(z\) with coordinate RMS of order one,
+   \[
+   \frac{\|Uz\|_2}{\sqrt{\mathrm{fan}_{\rm out}}}
+   \leq \frac{\|U\|_F\|z\|_2}{\sqrt{\mathrm{fan}_{\rm out}}}
+   =O(n).
+   \]
+   Assume training attains this order on relevant data directions. For example, an order-one cosine between \(U\) and the current gradient implies an order-\(n\) contraction on at least one training input when the gradient is a fixed sum of outer products with the scales below. The two optimizers’ RMS constraint alone gives the upper bound. The alignment assumption supplies the lower bound. This yields \(\eta=\Theta(n^{-1})\) for `wq`, `wk`, and `wv` on the normalized residual input, for `wo` on the attention features, for `w1` and `w3` on the MLP input, and for `w2` on the gated features. For `wq` and `wk`, the change must reach attention-relevant directions that survive QK normalization.
+
+4. **The five AdamW tensors.** The block gains `attn_norm.weight` and `mlp_norm.weight` act coordinatewise, so an order-one gain step changes the branch input by order one. The same reasoning gives an order-one step for `norm.weight` on the readout input. `tok.weight` is a lookup, so an order-one step in a used row changes its token features by order one. `out.weight` contracts over \(n\) features, and a dense update aligned with those features gives an order-one logit change at \(\eta=\Theta(n^{-1})\). The same scale is the largest balanced independent readout initialization here. At the first step, a readout with entry std \(\sigma_{\rm out}\) gives a typical final-gain gradient of order \(\sigma_{\rm out}\). An aligned order-one gain update then has a directional loss change of order \(n\sigma_{\rm out}\), so bounded logit changes require \(\sigma_{\rm out}=O(n^{-1})\). Choosing \(\Theta(n^{-1})\) gives centered initial logits with RMS \(\Theta(n^{-1/2})\) and allows order-one logit updates.
+
+5. **Backward scales and AdamW \(\epsilon\).** With fixed vocabulary and batch, the cross-entropy logit gradients carry no \(n\) or \(L\) factor. The readout sends a coordinate gradient of order \(1/n\) into the residual stream. Assume the residual Jacobian product transports gradients at that scale over the fixed training horizon, with bounded, delocalized contractions and nonzero signal in the groups being trained. The identity paths carry this scale, and a direct derivative into a branch picks up \(1/L\). The resulting typical gradient scales are \(1/(nL)\) for the seven matrices and the two block gains, \(1/n\) for the final gain and active embedding rows, and \(1\) for the readout. With fixed \(\beta_1,\beta_2\) and fixed step count, bias correction adds no size factor, and \(\sqrt{\hat v}\) has the corresponding gradient scale. The tabulated \(\epsilon\) preserves its ratio to that scale. A smaller floor is compatible with maximal updates and approaches the zero-floor regime on active coordinates.
+
+6. **NorMuon’s two \(\epsilon\) scales.** Its momentum entries have typical magnitude \(1/(nL)\), so \(\|M\|_F=\Theta(L^{-1})\). A fixed number of ordinary quintic Newton–Schulz iterations acts on each normalized singular value \(s\) by a fixed polynomial \(p(s)\). Assume \(p(s)/s\) is bounded above and away from zero on the relevant spectrum. With \(\epsilon=O(L^{-1})\), this gives \(\|O\|_F=\Theta(1)\). For rows carrying the typical share of squared norm, \(\sqrt{V_i}=\Theta(n^{-1})\), including the fixed factors from the zero-initialized EMA. Thus the two floors have different natural scales, \(L^{-1}\) and \(n^{-1}\). The tabulated minimum keeps each floor at most comparable to its corresponding scale. A single scalar cannot preserve a nonzero, size-independent ratio in both locations over independently varying \(n,L\). The minimum is a choice that preserves the two normalization operations. The feature-update criterion alone does not fix \(\epsilon\), since the final RMS rescaling can still support maximal updates in a floor-dominated regime if alignment survives.
+
+7. **AdaMuon’s \(\epsilon\) scale.** Assume the heavy-ball state has a nonvanishing density of nonzero entries, so \(\|S\|_F=\Theta(n)\). The fixed polynomial again gives \(\|O\|_F=\Theta(1)\) with the tabulated floor. Its entry RMS is therefore \(\Theta(n^{-1})\). Assume the relevant entries of the second-moment history have this typical scale as well. Choosing \(\epsilon=\Theta(n^{-1})\) preserves its role in the entrywise denominator and makes its ratio to the Frobenius norm vanish. The fixed iteration count matters here. An exact polar factor of a full-rank sign matrix would have Frobenius norm \(\Theta(\sqrt n)\). As with NorMuon, maximal feature updates alone leave the floor underdetermined whenever alignment persists.
+
+8. **Decay, optimizer state, and data.** The decay rule preserves the tuned per-step shrink \(\eta\lambda\). Zero decay stays zero, and maximality alone also permits a shrink that vanishes with size. Momentum and second-moment states start at zero, and the fixed coefficients and fixed number of steps introduce no width or depth time scale. The results are typical-scale statements for active data directions. They require bounded feature moments, a nonvanishing residual-stream RMS, and optimizer alignment over the steps of interest. There is no universal guarantee for arbitrary fixed data. For example, if each sequence repeats a single token, its values are identical across positions at initialization and the attention output is independent of the scores. The query and key gradients then vanish, and a zero-state Muon update as specified has a zero final RMS denominator.

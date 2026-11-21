@@ -1,0 +1,3 @@
+tensor_engine: D:\wt\base-blind4\tensor_engine\__init__.py
+commit: 9ca8e43e5f5c249171d7c4cbd9775e0041f74783
+case: w4-hc axes: {'width': (64, 128), 'depth': (1, 2)}

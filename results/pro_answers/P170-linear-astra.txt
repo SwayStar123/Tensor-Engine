@@ -1,0 +1,98 @@
+Use \(q=n/256\). A table entry \(p\) means multiply the value tuned at width 256 by \(q^p\). I use the gauge \(\mu=1\) for every parameter. Neither network needs a branch multiplier.
+
+## Table 1. AdamW
+
+The \(\epsilon\) exponents preserve the ratio of \(\epsilon\) to the RMS gradient because AdamW adds \(\epsilon\) **outside** the square root. Both \(\beta_1=0.9\) and \(\beta_2=0.95\) have exponent \(0\) in every row.
+
+**ProbeLinear**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | A lookup exposes each active embedding coordinate directly. |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | Each row update sums coherently against \(n\) input coordinates. |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | Each row has the same \(n\)-coordinate contraction as `a.weight`. |
+| `b.bias` | \(-1/2\) | \(0\) | \(0\) | \(-1\) | \(0\) | Each bias coordinate adds directly to one feature. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) | Each logit sums \(n\) features, and its loss derivative is order one in width. |
+
+**ProbeGrouped**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | Each active embedding coordinate is updated directly. |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | Each row contracts with \(n\) embedding coordinates. |
+| `mid.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | Each row contracts with \(n/4\) coordinates. Its fan-in still grows by \(q\). |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | Each row contracts with all \(n\) grouped features. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) | Each logit sums \(n\) features and has an order-one loss derivative. |
+
+**Initialization choices.** In both networks, change `out.weight` to a uniform draw on \([-16/n,16/n]\) to keep the exact PyTorch initialization at \(n=256\) and obtain std \(16/(\sqrt{3}\,n)\). All other rows can use their source defaults. In particular, the `b.bias` init exponent is **underdetermined** by the feature-update requirement. The table keeps the specified PyTorch default. If the tuned *initial bias contribution itself* should persist at large width, use exponent \(0\) and keep the width-256 bias std. Both choices give the same optimizer and activation exponents below.
+
+### Derivation
+
+Write \(R=\texttt{out.weight}\), \(y\) for the last hidden vector and \(r=\partial\ell/\partial(Ry)\) at one position. Embedding entries start at order one. A hidden row of fan-in \(d\) and std proportional to \(d^{-1/2}\) gives an order-one output by variance addition. This applies with \(d=n/4\) inside `mid`.
+
+The readout has a different constraint. The last hidden gradient is \(R^\top r\), with typical entry of order \(\sigma_R\) since the vocabulary is fixed. An order-one update of each last-hidden feature that aligns with this gradient changes the logits in the loss direction by
+\[
+r^\top R\,\Delta y=(R^\top r)^\top\Delta y.
+\]
+This is a **coherent** sum of order \(n\sigma_R\). The largest stable readout init therefore has \(\sigma_R\asymp n^{-1}\). At initialization the forward sum is still incoherent, so logit RMS is \(n^{-1/2}\). The cross-entropy logit derivative remains order one in width.
+
+Consequently, the last hidden gradient has entry RMS \(n^{-1}\). Backpropagating through a random square hidden map preserves that power because each coordinate sums \(d\) terms with weight variance proportional to \(1/d\). Each grouped block is square, so the same argument applies within a block. A weight gradient is a fixed-size sum of products of an incoming activation and an outgoing loss gradient. Its entry RMS \(g\) is therefore \(n^{-1}\) for all hidden parameters and active embedding rows, and \(1\) in width units for the readout.
+
+For a weight row, let \(d\) be its fan-in. Use \(d=1\) for a lookup or bias update. On a training input, the row update contracts coherently with that input. For example, a one-example SGD gradient \(\delta x^\top\) contributes \(-\eta\delta\|x\|^2\) to the feature, with \(\|x\|^2\asymp d\). Adam normalization preserves order-one alignment on generic training data. Thus the order-one feature-update conditions are
+\[
+d\,\eta_{\rm Adam}\frac{g}{g+\epsilon}\asymp1,
+\qquad
+d\,\eta_{\rm SGD}\,g\asymp1.
+\]
+Matching the tuned AdamW ratio \(\epsilon/g\) gives \(\epsilon\asymp g\) and \(\eta_{\rm Adam}\asymp d^{-1}\). Update size alone only fixes the combination in the first equation. For either optimizer, preserving tuned decoupled decay means keeping the per-step fractional shrinkage \(\eta\lambda\) constant. This gives opposite exponents for \(\lambda\) and \(\eta\). Stability alone also permits decay that vanishes with width. A tuned decay of zero stays zero and has no meaningful exponent.
+
+## Table 2. SGD with heavy-ball momentum
+
+The momentum coefficient \(\beta=0.9\) has exponent \(0\) throughout. At fixed step count its buffer has the same width power as the gradient. SGD has no \(\epsilon\).
+
+**ProbeLinear**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | — | \(-1\) |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | — | \(0\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | — | \(0\) |
+| `b.bias` | \(-1/2\) | \(0\) | \(1\) | — | \(-1\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | — | \(1\) |
+
+**ProbeGrouped**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | — | \(-1\) |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | — | \(0\) |
+| `mid.weight` | \(-1/2\) | \(0\) | \(0\) | — | \(0\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | — | \(0\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | — | \(1\) |
+
+## Table T. Tagged tensors under AdamW
+
+The change column compares the same training input immediately before and after a step, including the first step. The gradient column refers to the tagged activation at a position, before any summation into a shared parameter gradient.
+
+**ProbeLinear**
+
+| Tag and expression | Init entry RMS | Init entry RMS of \(\partial\ell/\partial t\) | Per-step entry RMS of \(\Delta t\) |
+|---|---:|---:|---:|
+| `[t1]` `x = self.tok(idx)` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `h = self.a(x)` | \(0\) | \(-1\) | \(0\) |
+| `[t3]` `y = self.b(h)` | \(0\) | \(-1\) | \(0\) |
+
+**ProbeGrouped**
+
+| Tag and expression | Init entry RMS | Init entry RMS of \(\partial\ell/\partial t\) | Per-step entry RMS of \(\Delta t\) |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `g = self.mid(h.reshape(B * T, n, 1)).view(B, T, n)` | \(0\) | \(-1\) | \(0\) |
+| `[t3]` `self.b(g)` | \(0\) | \(-1\) | \(0\) |
+
+### Assumptions
+
+- The data are fixed independently of initialization. Parameter entries start centered and independent across entries and tensors. Repeated token IDs share an embedding row. Positions and repeated examples need no independence assumption.
+- The batch, sequence length, vocabulary, group count and training horizon are fixed. Mean cross-entropy contributes a factor \(1/128\). At init the softmax tends to the uniform distribution, so the leading logit residual is determined by the targets.
+- The update estimates concern typical coordinates on active training examples with a nonzero loss signal. Their own gradient contributions align with their inputs, and finite-batch sums have no exact cancellation that removes the leading update. An absent embedding row has zero current data gradient. Later changes to it can come from optimizer history or decay.
+- Optimizer buffers start at zero, bias correction uses the stated fixed coefficients, and the reference learning rates and shrinkage factors are in a stable regime. During the fixed training horizon, learned weight changes can correlate with activations and gradients. The per-step exponents assume a continuing training signal and allow those correlations from the first update onward.

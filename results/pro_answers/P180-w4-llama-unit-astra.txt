@@ -1,0 +1,45 @@
+## Table 1. AdamW on the stored parameters
+
+Each pair \((p,q)\) means that the reference value at \(n=256,\ L=1\) is multiplied by \((n/256)^p L^q\). The table uses the **CompleteP depth choice**. Each block’s own update changes its unscaled branch features by order one, and each branch contributes order \(1/L\) to the residual-stream update.
+
+The \(\epsilon\) column preserves the ratio of Adam’s \(\epsilon\) to a typical active coordinate’s \(\sqrt{\hat v}\). The \(\lambda\) column preserves the tuned fractional decay per step. **All rows keep \(\beta_1=0.9\) and \(\beta_2=0.95\) fixed**, and a reference decay of zero stays zero.
+
+| PyTorch parameter | Stored init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---|---|---|---|---|---|
+| `tok.weight` | \(1\), \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | A lookup exposes the selected row directly. Its gradient receives the residual-stream adjoint. |
+| `blocks.*.attn_norm.weight`<br>`blocks.*.mlp_norm.weight` | Ones, std \(0\) | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | A gain changes its normalized feature coordinate directly. Its gradient passes through one scaled branch. |
+| `blocks.*.mixer.wq.weight`<br>`blocks.*.mixer.wk.weight` | \(1\), \((0,0)\) | \((-\tfrac12,0)\) | \((-\tfrac12,0)\) | \((-\tfrac32,-1)\) | \((\tfrac12,0)\) | Each row reads \(n\) features. QK normalization acts within a fixed-size head, and each KV head serves a fixed number of query heads. |
+| `blocks.*.mixer.wv.weight`<br>`blocks.*.mixer.wo.weight` | \(1\), \((0,0)\) | \((-\tfrac12,0)\) | \((-\tfrac12,0)\) | \((-\tfrac32,-1)\) | \((\tfrac12,0)\) | Both projections have fan-in \(n\). Attention mixes a fixed number of token positions. |
+| `blocks.*.mlp.w1.weight`<br>`blocks.*.mlp.w3.weight` | \(1\), \((0,0)\) | \((-\tfrac12,0)\) | \((-\tfrac12,0)\) | \((-\tfrac32,-1)\) | \((\tfrac12,0)\) | Both projections have fan-in \(n\). The SiLU derivative and the other factor in the SwiGLU product are typically order one. |
+| `blocks.*.mlp.w2.weight` | \(1\), \((0,0)\) | \((-\tfrac12,0)\) | \((-\tfrac12,0)\) | \((-\tfrac32,-1)\) | \((\tfrac12,0)\) | The fan-in is \(11n/4\), giving the same exponents and a different fan-in constant. |
+| `norm.weight` | Ones, std \(0\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | This gain receives the readout adjoint directly. |
+| `out.weight` | \(1\), \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | A trained readout row sums \(n\) aligned contributions, and its output gradient has fixed vocabulary dimension. |
+
+Use independent centered unit-variance entries for every `nn.Linear`, replacing PyTorch’s default stored variance \(1/(3\,\mathrm{fan\_in})\). The source embedding \(N(0,1)\) and RMSNorm ones already have the requested initialization. For a deterministic gain the **value** has exponents \((0,0)\), and its zero standard deviation has no exponent.
+
+## Table 2. Forward factors and their placement
+
+| Operation | Forward factor | \((n,L)\) exponents |
+|---|---|---|
+| Embedding lookup and each learned RMSNorm gain | \(1\) | \((0,0)\) |
+| Each block linear map with fan-in \(d_{\rm in}\) | \(c/\sqrt{d_{\rm in}}\), with a fixed reference constant per map | \((-\tfrac12,0)\) |
+| Final logit map | \(\mu_{\rm out}(256)\,256/n\) | \((-1,0)\) |
+| Attention residual addition | `x + (a_attn / L) * mixer(attn_norm(x))` | \((0,-1)\) |
+| SwiGLU residual addition | `x + (a_mlp / L) * mlp(mlp_norm(x))` | \((0,-1)\) |
+| Attention score scale, RoPE, and numerical RMSNorm epsilons | Keep the source settings, including the score scale \(1/\sqrt{64}\) | \((0,0)\) |
+
+Taking \(a_{\rm attn}=a_{\rm mlp}=1\) reproduces the source residual additions at \(L=1\). There are \(2L\) additions. Using \(1/(2L)\) changes the reference branch constant by a factor of two.
+
+## Assumptions and derivation
+
+1. **Initialization uses random-sum scaling.** Distinct matrix entries, projection matrices, blocks, embedding rows, and the untied readout are independently initialized. Tokens that select the same row share it. Conditional on an order-one input, a fresh row with fan-in \(d_{\rm in}\) has an unscaled dot product of RMS order \(\sqrt{d_{\rm in}}\). This gives the block multipliers in Table 2. Each branch ends in a fresh centered projection, so its initial output has conditional mean zero given the branch input. With branch multiplier \(a_L\), the initial residual sum therefore has coordinate RMS of order \(\sqrt{2L}\,a_L\). At \(a_L=1/L\) the stream starts at order one from the embedding, with a residual perturbation of order \(L^{-1/2}\).
+
+2. **An update aligns with the features that produced its gradient.** For an active dense row on a training input \(h\), assume the Adam update has an order-one empirical correlation with at least one relevant input direction. Its dot product with \(h\) is then of order \(d_{\rm in}\). The row’s feature change is of order \(\mu\eta d_{\rm in}\), giving \(\eta=\Theta(d_{\rm in}^{-1/2})\) for a block matrix. A lookup or coordinatewise gain has no fan-in sum and takes \(\eta=\Theta(1)\). For the **readout**, an order-one update to final features can align with the loss direction through the initial readout. Its logit response is of order \(n\mu_{\rm out}\). Saturating this at order one gives \(\mu_{\rm out}=\Theta(1/n)\), and the readout’s own aligned row update then takes \(\eta=\Theta(1)\). The initial random logits have RMS \(\Theta(n^{-1/2})\), while their training update can be order one.
+
+3. **Backward scaling uses a fixed-size loss and order-one branch Jacobians in RMS.** A typical active logit derivative has no \(n\) or \(L\) factor. Multiplication by the readout transpose gives a residual-stream adjoint of coordinate scale \(1/n\). The identity paths carry this scale through depth. With \(1/L\) branches, the accumulated Jacobian action stays order one under regular forward and backward moments. Inside a branch the adjoint acquires one factor \(1/L\). Thus a block gain gradient has scale \(1/(nL)\). For a stored block matrix, the gradient is an outer product of the local adjoint and an order-one input, multiplied by the matrix’s forward factor. Its entry scale is \(1/(n^{3/2}L)\). The embedding, final gain, and readout each have active gradient scale \(1/n\). These computations require typical RMS propagation, allowing training-induced correlations between weights, features, and adjoints.
+
+4. **Depth scaling uses coherent learning across branches.** At the first Adam step, writing \(G\) for a stored gradient, the loss-decreasing first-order contribution from its adaptive update is \(\eta\sum_i G_i^2/(|G_i|+\epsilon)\). These contributions have the same sign across blocks. For a block matrix the table gives order \(n^{-1/2}\cdot n^2\cdot(n^{-3/2}/L)=1/L\). A block gain likewise gives order \(n\cdot(n^{-1}/L)=1/L\). Summing over depth gives an order-one learning signal. More generally, if an unscaled branch’s own feature change has size \(s_L\) and a nonvanishing projection in the learning direction, the aggregate response scales as \(L a_L s_L\). Requiring \(s_L=\Theta(1)\) selects \(a_L=\Theta(1/L)\). Requiring only an order-one *aggregate* update would also permit \(a_L=L^{-\alpha}\), \(s_L=L^{\alpha-1}\) for \(1/2\leq\alpha<1\), with a vanishing local update.
+
+5. **Adam state and regularization have distinct transfer conditions.** Moments start at zero, training lasts a fixed number of steps, and active gradient histories retain the tabulated scales. For gradient scale \(s\), bias-corrected \(\hat m\) has scale \(s\) and \(\sqrt{\hat v}\) has scale \(s\). Holding \(\epsilon/s\) fixed preserves the tuned damping with fixed betas. Stability and update size alone leave \(\epsilon\) underdetermined. For a desired typical stored update \(u\), the first-step condition is \(\eta s/(s+\epsilon)=\Theta(u)\), which also allows a negligible \(\epsilon=o(s)\). Likewise, the decay exponents follow from holding **\(\eta\lambda\)** fixed in the specified AdamW update. Feature learning alone allows weaker decay, including zero.
+
+6. **Non-degeneracy refers to active features on informative data.** Batch size, sequence length, vocabulary, head dimension, GQA sharing ratio, loss reduction, and step count stay fixed. The estimates assume nonzero typical loss signals, attention contexts with distinguishable values, and reference learning rates in a stable regime. They concern typical coordinates and feature RMS. An unseen embedding row has zero data gradient, and an attention context whose values are all identical has zero query/key gradient through its attention weights. No choice of exponents supplies those missing signals.

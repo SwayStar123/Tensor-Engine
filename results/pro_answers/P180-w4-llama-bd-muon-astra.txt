@@ -1,0 +1,89 @@
+## Table 1. Width and depth scaling
+
+Each pair is the exponent of \((n,L)\). I use the **CompleteP depth choice** and the gauge \(\mu=1\) for every parameter. Multiply the **output of each residual branch** by \(1/L\) immediately before adding it to the residual stream. This preserves the reference model at \(L=1\).
+
+The table gives the usual feature-learning scaling at fixed \(B,D\). For Muon it assumes that the orthogonalized update has an order-one singular value on the training-feature directions being updated. This qualification matters in the joint limit. The decay column preserves a tuned, nonzero fractional shrinkage over the run.
+
+| `named_parameters()` name | Optimizer | Init std \((n,L)\) | Forward \(\mu\) | LR \(\eta\) | Optimizer \(\epsilon\) | Decay \(\lambda\) |
+|---|---|---:|---:|---:|---:|---:|
+| `blocks.*.mixer.wk.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | Irrelevant¹ | \((1/2,0)\) |
+| `blocks.*.mixer.wo.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | Irrelevant¹ | \((1/2,0)\) |
+| `blocks.*.mixer.wq.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | Irrelevant¹ | \((1/2,0)\) |
+| `blocks.*.mixer.wv.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | Irrelevant¹ | \((1/2,0)\) |
+| `blocks.*.mlp.w1.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | Irrelevant¹ | \((1/2,0)\) |
+| `blocks.*.mlp.w2.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | Irrelevant¹ | \((1/2,0)\) |
+| `blocks.*.mlp.w3.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | Irrelevant¹ | \((1/2,0)\) |
+| `blocks.*.attn_norm.weight` | AdamW | Init to ones² | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.mlp_norm.weight` | AdamW | Init to ones² | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `norm.weight` | AdamW | Init to ones² | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | AdamW | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+| `tok.weight` | AdamW | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+
+¹ For an exact polar factor, positive scalar normalization has no effect. For finite Newton–Schulz, use zero with a zero-input guard, or keep \(\epsilon\ll\|N\|_F\). A fixed positive floor can eventually dominate as \(L\) grows.  
+² The gain has deterministic value one, of scale \((0,0)\). Its literal initialization standard deviation is zero and has no power-law exponent.
+
+**The source needs two changes for this choice.** Scale both branch outputs by \(1/L\), and initialize `out.weight` with standard deviation \(s_{\rm out}(256)(n/256)^{-1}\). The source uses a standard deviation proportional to \(n^{-1/2}\) for that tensor. The other source initializations already have the listed powers.
+
+### Derivation of the width and depth rules
+
+- **Attention and SwiGLU initialization.** Each projection sums \(\Theta(n)\) centered random terms. Fan-in initialization gives order-one coordinate RMS for \(q,k,v\), the attention output, both SwiGLU inputs, and the projected SwiGLU output. The attention dot product sums 64 terms at every width. RoPE preserves norms, GQA repeats each KV head four times, and the softmax spans at most 32 positions. None introduces a power of \(n\). The source's attention scale \(1/\sqrt{64}\) can stay fixed.
+- **The seven Muon matrices.** Consider a single training feature \(z\) and gradient \(g z^\top\). Its polar factor sends \(z\) to \(\|z\|g/\|g\|\). Both matrix dimensions are \(\Theta(n)\), so after Muon's \(\sqrt{\max(\mathrm{fan_{in}},\mathrm{fan_{out}})}\) factor, \(Uz\) has coordinate RMS \(\Theta(\sqrt n)\). Thus \(\eta\propto n^{-1/2}\) makes the change in the projected feature order one. The same argument applies to a training direction on which a multi-example update acts with order-one polar gain. The **operator action on the feature** is what determines this LR. The entrywise RMS of a low-rank Muon update can be much smaller than \(0.2\).
+- **Depth.** With a residual multiplier \(L^{-\alpha}\), the initialization variance contributed by \(2L\) centered branches is \(O(L^{1-2\alpha})\). During learning, branch changes can add coherently in a loss-relevant direction. An internal feature change of size \(u\) then contributes at aggregate scale \(L^{1-\alpha}u\). Choosing \(\alpha=1\) allows \(u=\Theta(1)\) inside each branch and an order-one aggregate residual change. This explains the zero depth power of the block LRs even though **raw block gradients** carry \(L^{-1}\). It also specifies the choice among depth parameterizations that would satisfy forward stability alone.
+- **`out.weight`.** An update aligned with the hidden feature sums coherently over \(n\) coordinates in a logit, giving \(\eta_{\rm out}\propto n^{-1}\). Initializing the readout entries at scale \(n^{-1}\) puts their initial and learned scales on the same footing. Initial logits have RMS \(O(n^{-1/2})\), learned logit changes can be order one, and the gradient returned to a hidden coordinate is of order \(n^{-1}\). The readout's own entry gradient is a cross-entropy logit derivative times an order-one feature, of width and depth scale \((0,0)\).
+- **`tok.weight` and the RMSNorm gains.** A lookup changes the selected embedding coordinate directly. A gain changes its normalized feature coordinate directly. All therefore take order-one width and depth LRs on Adam's normalized update. The embedding and final gain receive raw entry gradients of scale \(n^{-1}\). Each block gain receives \(n^{-1}L^{-1}\), because its gradient passes through one gated branch. Adam's \(\epsilon\), when transferred as a fixed fraction of the gradient RMS, inherits these different powers.
+
+### Derivation of the batch and duration rules
+
+Write \(s\) for a parameter entry's **per-sequence gradient-noise standard deviation**, to distinguish it from the initialization std. Write \(A=a\,s/\sqrt D\), where \(a\) is independent of \(B,D\). The step-gradient RMS and its signal-to-noise ratio are
+\[
+g_{\rm rms}=s\sqrt{\frac1B+\frac{a^2}{D}},
+\qquad
+q=\frac{|A|}{s/\sqrt B}=|a|\sqrt{\frac BD}.
+\]
+The noise-dominated reference fixes which side of the crossover contains the reference. It does not fix \(a\) or require every feasible \(B,D\) to stay on that side.
+
+**AdamW.** Under the sampling assumptions below, at a fixed positive fraction of the run, the first moment averages \(\Theta(S)\) steps. Its noise has scale \(s/\sqrt{BS}=\Theta(s/\sqrt D)\). Its mean also has scale \(s/\sqrt D\). The square root of the second moment has scale \(g_{\rm rms}\). Bias correction preserves these orders. Consequently the typical normalized update has scale
+\[
+|U_{\rm Adam}|\asymp \frac{1}{\sqrt{D/B+a^2}},
+\]
+up to constants independent of \(B,D\). The first moment stays correlated over \(\Theta(S)\) steps. Both the accumulated path length and the RMS net displacement have scale \(\eta S/\sqrt{D/B+a^2}\) under these assumptions. The larger early updates during bias correction give the same accumulated order.
+
+Thus the **batch and duration factors** multiplying the AdamW columns of Table 1 are
+\[
+ f_\eta\ \propto\ \frac BD\sqrt{\frac DB+a^2},\qquad
+ f_\epsilon\ \propto\ \sqrt{\frac1B+\frac{a^2}{D}},\qquad
+ f_\lambda\ \propto\ \frac{1}{\sqrt{D/B+a^2}}.
+\]
+Divide each factor by its reference value to transfer a tuned coefficient. If entries have different \(a\), a shared tensor \(\epsilon\) can track a representative tensor RMS. The data given do not specify one common crossover constant for every tensor.
+
+**Muon.** The supplied entrywise noise convention does **not** determine a universal \(B,D\) factor for these seven matrices. In particular, fixed momentum averages only order-one steps before orthogonalization. Importing the slow-Adam first-moment calculation would give an unjustified result.
+
+To see the missing information, let \(r=\operatorname{rank}N\) and \(m=\min(\mathrm{fan_{in}},\mathrm{fan_{out}})\). For the ideal polar update the following identity is exact:
+\[
+ \operatorname{RMS}_{ij}(U)=0.2\sqrt{r/m}.
+\]
+Entrywise gradient means and variances do not determine \(r\), the singular subspaces, or the alignment of successive polar factors. At the first step, for example, each projection's batch gradient is a sum of at most \(32B\) token outer products. How many distinct directions these span depends on the features and errors. For **total distance** interpreted literally as path length, the required factor at fixed \(n,L\) is proportional to \(1/\sum_t\mathbb E|U_{t,ij}|\). For **net displacement**, it is proportional to \(1/\sqrt{\mathbb E(\sum_t U_{t,ij})^2}\). The latter also depends on temporal correlations.
+
+There is a second obstruction in the requested joint limit. A fixed number \(k\) of quintic Newton–Schulz iterations does not uniformly realize the ideal polar factor. For \(r\) equal nonzero singular values, Frobenius normalization puts each at \(1/\sqrt r\). A fixed odd-polynomial iteration with finite slope at zero leaves each at \(O_k(1/\sqrt r)\) as \(r\to\infty\). Thus even the feature gain used in Table 1 can acquire a rank-dependent factor for the literal implementation. A universal joint-limit LR for that implementation requires information about the normalized singular spectrum on training directions.
+
+## Table 2. Batch and duration exponents
+
+Pairs are powers of \((B,D)\) and apply to **every named tensor on the indicated optimizer**. All initialization scales, parameter forward multipliers, and the branch multiplier have batch and duration powers \((0,0)\). All momentum coefficients have width and depth powers \((0,0)\).
+
+| Optimizer and regime | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | \(1-\beta_1\) | \(1-\beta_2\) or Muon momentum |
+|---|---:|---:|---:|---:|---:|
+| AdamW, noise dominated, \(q\ll1\) | \((1/2,-1/2)\) | \((-1/2,0)\) | \((1/2,-1/2)\) | \((1,-1)\) | \((1,-1)\) |
+| AdamW, signal dominated, \(q\gg1\) | \((1,-1)\) | \((0,-1/2)\) | \((0,0)\) | \((1,-1)\) | \((1,-1)\) |
+| Muon, given entrywise convention alone | Undetermined | Irrelevant¹ | \(f_\lambda\propto (B/D)/f_\eta\) | — | Fixed \(\beta=0.95\), \((0,0)\) |
+| Muon, **conditional path-length rule** if the typical absolute polar-update entry is independent of \(B,D\) | \((1,-1)\) | Irrelevant¹ | \((0,0)\) | — | Fixed, \((0,0)\) |
+| Muon, **conditional net-displacement rule** for short-correlated updates with order-one noise and drift proportional to \(q\ll1\) | \((1/2,-1/2)\) | Irrelevant¹ | \((1/2,-1/2)\) | — | Fixed, \((0,0)\) |
+| Muon, **conditional net-displacement rule** for order-one coherent drift at \(q\gg1\) | \((1,-1)\) | Irrelevant¹ | \((0,0)\) | — | Fixed, \((0,0)\) |
+
+### Assumptions and scope
+
+- **Initialization and data.** The embedding, untied readout, and different projection matrices start independently, with centered entries and finite variance. The last projection in each residual branch is centered conditional on its input, which suffices for the initialization variance sum. Features have order-one coordinate RMS. The width sequence realizes the stated GQA ratios. Token frequencies, sequence length, and vocabulary introduce no growing factors. Non-degenerate learning of a row or direction presupposes that the data and loss excite it.
+- **Training alignment.** The width rules concern training features with nonvanishing projection onto learned directions. Readout updates correlate with their input features, and residual changes have a coherent component across depth. Backpropagated coordinates are delocalized at the indicated scales. The Muon width calculation additionally needs order-one gain on the relevant normalized singular directions. Pure forward stability would not select all these choices.
+- **Adam state and sampling.** The batch/duration derivation uses independent minibatch noise across steps, or sufficiently short temporal correlations, and gradient scales representative over a memory window. The second moment has a typical square root comparable to the step-gradient RMS. The mean or its filtered noise produces a nonvanishing integrated update. One-step marginal variances alone do not imply these temporal properties.
+- **Memory length and feasible runs.** Using \(1/(1-\beta_j)\) as the memory length gives \(1-\beta_j=(1-\beta_{j,0})S_0/S\), with \(S_0=4096\), wherever this defines a valid coefficient. Using exponential e-folding time gives the exact alternative \(\beta_j=\beta_{j,0}^{S_0/S}\), with the same long-memory exponents. A run needs a positive integer \(S=D/(32B)\). Paths with \(S\) bounded have no many-step asymptotic, and a sub-step memory cannot average multiple gradients.
+- **Epsilon and decay.** The Adam \(\epsilon\) rules preserve a tuned ratio \(\epsilon/\sqrt{\hat v}\). A deliberately negligible \(\epsilon\) need only stay negligible. The decay rules preserve the tuned multiplicative shrinkage, \((1-\eta\lambda)^S\), giving \(\lambda\asymp1/(S\eta)\) for small per-step shrinkage. A reference decay of zero stays zero. Feature stability alone fixes neither a nonzero decay nor a nonzero epsilon.
+- **Conditional Muon rows.** A delocalized ideal polar factor of fixed rank fraction can satisfy the path-length row. For the noise-dominated net-displacement row, the assumed drift accumulates as \(Sq=\Theta(\sqrt S)\), and short-correlated noise accumulates as \(\Theta(\sqrt S)\). Those assumptions concern the **orthogonalized updates**. They do not follow from the stated mean and variance of the raw gradients.

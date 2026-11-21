@@ -1,0 +1,61 @@
+With an order-one update to each **unscaled** residual branch, the hidden-matrix learning rate scales as \(n^{-1/2}\) under Table 1’s spread assumption and as \(n^0\) under Table 2’s concentration assumption. In both cases, multiply each residual branch by \(1/L\). The query and key weights have identically zero loss gradient.
+
+**Table 1 has a consistency issue at initialization.** With the usual zero-initialized SOAP statistics and a nonzero first gradient \(G=ba^\top\), the first left covariance is proportional to \(bb^\top\) and the first right covariance to \(aa^\top\). The refreshed bases therefore put *all* of \(G\) in one entry. More generally, at a refresh on step \(t\), the current factors lie in the covariance ranges, each of dimension at most \(t\). With a fixed number of steps, these dimensions cannot grow as \(\sqrt n\). Adding \(\varepsilon I\) preserves the eigenspaces. I give Table 1 conditional on its stipulated spread. Table 2 describes the actual first step and is conditional on continued concentration thereafter.
+
+### Derivation
+
+Use \(\mu=1\) for every parameter. Change each residual addition to \(x\leftarrow x+F(x)/L\), for both attention and SwiGLU. This preserves the reference forward pass at \(L=1\). At initialization, centered branch outputs of order-one RMS contribute total variance \(O(1/L)\) to the residual stream. During training, each branch can change by order one internally and contribute order \(1/L\) in a common loss-reducing direction. The \(2L\) contributions can then produce an order-one feature update.
+
+Use order-one embedding entries and fan-in initialization for the block matrices. For the untied readout, use entry standard deviation \(\Theta(1/n)\). A readout row then has norm \(\Theta(n^{-1/2})\), so an aligned feature change of norm \(\Theta(\sqrt n)\) can change a logit by order one. This is the largest iid readout initialization on that criterion. It gives initial logits of RMS \(\Theta(n^{-1/2})\) and residual-stream loss gradients of RMS \(\Theta(1/n)\) per coordinate.
+
+For a matrix used as \(Wa\), write \(G=ba^\top\), \(g=\|G\|_F=\|b\|_2\|a\|_2\), and let \(K\) be the number of active rotated entries. Their characteristic magnitude is \(s=g/\sqrt K\). Set \(\varepsilon\asymp s\) to preserve the reference strength of the adaptive denominator. With order-one normalized entries on this support and alignment with the current gradient,
+\[
+\langle G,U\rangle_F\asymp g\sqrt K,
+\qquad
+\operatorname{RMS}(\eta Ua)
+\asymp \frac{\eta\,\|a\|_2\sqrt K}{\sqrt{d_{\rm out}}}.
+\]
+The second relation follows by bounding \(\|Ua\|_2\) above by \(\|U\|_F\|a\|_2\) and below by \(\langle G,U\rangle_F/\|b\|_2\). For the embedding lookup, apply it to \(W^\top e_{\rm idx}\), swapping the roles of the stored left and right bases.
+
+- **Token embedding.** The lookup input has norm one, the output has \(n\) coordinates, and \(g\asymp n^{-1/2}\). The learning rate must produce an update of norm \(\Theta(\sqrt n)\) to the token vector.
+- **Value and attention output projections.** Both matrix dimensions grow with \(n\). The input norm is \(\Theta(\sqrt n)\), and the backpropagated factor has norm \(\Theta(1/(L\sqrt n))\), giving \(g\asymp 1/L\). Repeating a value head four times changes only constants.
+- **All three SwiGLU projections.** The same norms apply. The fixed expansion ratio, order-one gate activations, and order-one gate derivatives preserve the powers for both input projections and the output projection.
+- **Query and key projections.** The one-token attention softmax is exactly \([1]\) and its derivative is zero. The source initialization keeps their computed activations finite. Their optimizer settings are irrelevant to the loss.
+- **RMSNorm gains.** Each gain gradient is a coordinatewise product of a normalized activation and its upstream gradient. Its characteristic magnitude is \(1/(nL)\) inside a branch and \(1/n\) at the final norm. An order-one Adam update to a gain gives an order-one change to its normalized feature.
+- **Output projection.** The input has norm \(\Theta(\sqrt n)\), and the fixed-vocabulary cross-entropy derivative has norm \(\Theta(1)\), giving \(g\asymp\sqrt n\). The target update is an order-one logit change.
+
+### Table 1 — SOAP with spread over \(K\asymp\sqrt{d_{\rm out}}\sqrt{d_{\rm in}}\) entries
+
+Each pair \((p,q)\) multiplies the reference value by \((n/256)^p L^q\). All forward multipliers have pair \((0,0)\). Both \(\beta_1\) and \(\beta_2\) have pair \((0,0)\) throughout, and the refresh interval stays fixed. Gain initialization is deterministic with value one and standard deviation zero.
+
+| `named_parameters()` name | Init std \(\sigma\) | Learning rate \(\eta\) | Denominator \(\varepsilon\) | Decoupled decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((1/4,0)\) | \((-3/4,0)\) | \((-1/4,0)\) |
+| `blocks.*.attn_norm.weight`<br>`blocks.*.mlp_norm.weight` | gain \(=1\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wq.weight`<br>`blocks.*.mixer.wk.weight` | \((-1/2,0)\), optional | irrelevant | irrelevant, use positive | irrelevant |
+| `blocks.*.mixer.wv.weight`<br>`blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((-1/2,0)\) | \((-1/2,-1)\) | \((1/2,0)\) |
+| `blocks.*.mlp.w1.weight`<br>`blocks.*.mlp.w3.weight`<br>`blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((-1/2,0)\) | \((-1/2,-1)\) | \((1/2,0)\) |
+| `norm.weight` | gain \(=1\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((-3/4,0)\) | \((1/4,0)\) | \((3/4,0)\) |
+
+### Table 2 — SOAP with \(K=1\)
+
+The same pair notation, forward multipliers, residual multiplier, and fixed momentum coefficients apply.
+
+| `named_parameters()` name | Init std \(\sigma\) | Learning rate \(\eta\) | Denominator \(\varepsilon\) | Decoupled decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((1/2,0)\) | \((-1/2,0)\) | \((-1/2,0)\) |
+| `blocks.*.attn_norm.weight`<br>`blocks.*.mlp_norm.weight` | gain \(=1\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wq.weight`<br>`blocks.*.mixer.wk.weight` | \((-1/2,0)\), optional | irrelevant | irrelevant, use positive | irrelevant |
+| `blocks.*.mixer.wv.weight`<br>`blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `blocks.*.mlp.w1.weight`<br>`blocks.*.mlp.w3.weight`<br>`blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) |
+| `norm.weight` | gain \(=1\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((-1/2,0)\) | \((1/2,0)\) | \((1/2,0)\) |
+
+### Assumptions and identifiability
+
+- Initialization uses independent centered weight entries with bounded standardized moments, independent across tensors and of the data. Each branch’s output projection is independent of its input at initialization. Widths follow the stated GQA head ratios. The sequence, vocabulary, data, and step count stay fixed.
+- The estimates apply to training examples with a nonvanishing cross-entropy derivative. Residual-stream and gate coordinates have nondegenerate typical moments, and RMSNorm leaves a loss-gradient component of the stated order after projecting away the radial direction.
+- On later steps, the rotated momentum has gradient-scale norm and retains a nonvanishing projection onto the current training outer product after entrywise normalization. Across branches, loss-aligned contributions can add coherently. A count of active coordinates alone does not establish either alignment.
+- The optimizer estimates use zero initial first and entrywise second moments and comparable active gradient scales over the fixed history. With \(\varepsilon\asymp s\), stale coordinates of \(V\) after a refresh can affect constants. Table 1 requires its spread as an external hypothesis, such as from a suitable preexisting covariance state. For ordinary zero-initialized covariances, using its hidden learning rate makes the actual first-step unscaled hidden feature update only \(O(n^{-1/2})\).
+- The tables preserve two tuned ratios: \(\varepsilon/s\) and the per-step fractional shrinkage \(\eta\lambda\). A maximal update alone does not uniquely determine either hyperparameter. For example, on the first step with comparable active entries, holding the update size fixed allows \(\eta\asymp\eta_{\rm table}(1+\varepsilon/s)\) up to a reference constant. Preserving a nonzero tuned decay gives \(\lambda\propto1/\eta\). A reference decay of zero stays zero.

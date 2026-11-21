@@ -1,0 +1,279 @@
+OpenAI Codex v0.170.0
+--------
+workdir: C:\blind\p180-w4-auxfree-astra
+model: gpt-6.2-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: xhigh
+reasoning summaries: none
+session id: 01a1fbb9-71eb-7cf0-a686-0eaa24c62af8
+--------
+user
+# Derive the hyperparameter scaling rules for this mixture-of-experts language model
+
+You are an expert on hyperparameter transfer: μP / Tensor Programs, Depth-μP, CompleteP, u-μP and related work. You
+have no tools. Reason it out and write the answer.
+
+## Task
+Below is the complete PyTorch source of a small Llama-style mixture-of-experts language model (pre-norm, GQA attention with RoPE, SwiGLU experts) with sigmoid routing and DeepSeek-V3's auxiliary-loss-free balancing bias. Derive, from first principles, how every hyperparameter of every
+parameter tensor must scale so that a configuration tuned on a small model transfers to large ones. "Transfers" means
+stable training at init and a maximal, non-degenerate feature update in every layer as the model grows.
+
+## The scaling setup
+- **Model.** `MoELM(width=n, depth=1, experts=E, k=2, router="sigmoid", balance=True)`, defaults otherwise: `granularity=1`, `normalize=True`, `scale=1.0`, `shared=False`, `balance=False`, `vocab=256`, `head_dim=16`. So every MoE has N = E routed SwiGLU experts of hidden width n, sigmoid router scores s, the top 2 experts selected by s + b (b = the `balance` buffer) and their two scores s (without b) renormalised to sum to 1; no shared expert. Reference point: n = 64, E = 4.
+- **Width n.** Grows: the model width; the query heads n/16 and the key/value heads n/64 (heads / 4); every expert's hidden width n; the
+  router's input n. Fixed: head_dim 16, the vocabulary 256, k = 2 active per token.
+- **Experts E.** The number of routed experts N = E grows with k = 2 fixed, so each expert sees a fraction 2/E of the
+  tokens; every expert's hidden width stays n.
+- **Depth.** Fixed at 1 block (two residual branches: attention, MoE); not a scaling axis.
+- **Balancing bias.** `balance` (one entry per expert, 0 at init) is a buffer, not a parameter: it gets no
+  gradient and enters only the top-k selection. After every optimizer step it is updated outside autograd by
+  b_e ← b_e + γ · sign(k · 256 / N − load_e), with load_e the number of the step's 256 tokens that selected expert e
+  and γ = 10⁻³ a fixed constant. There is no auxiliary loss. γ is not in the table.
+- **Limit.** n → ∞ and E → ∞, independently or together. Depth, batch size, sequence length, number of steps, vocabulary, k and the data are fixed.
+- **Routing.** A token's routed output is the sum over its k selected experts of (its weight × that expert's SwiGLU
+  output). The source evaluates every expert densely, but only the selected ones enter a token's output, so each routed
+  expert's weights get gradient only from the tokens routed to it: on average a fraction 2/E of a step's 256
+  tokens. The top-k selection passes no gradient.
+- **Training.** Next-token language modelling: the cross-entropy of `model(idx)` against the next token. A training step sees a batch of 8 sequences of 32 tokens.
+
+## The optimizers
+**Table 1 (report this first).** **AdamW** on every parameter: β1 = 0.9, β2 = 0.95, bias correction, and ε **added to √v̂, outside the square root**: U = m̂ / (√v̂ + ε), as `torch.optim.AdamW` does. Decoupled weight decay: every parameter has its own learning rate η and weight decay λ, W ← W − η·λ·W − η·U each step.
+
+## What to report
+For **every parameter tensor**, by its PyTorch `named_parameters()` name, give the exponents of n and E as exact
+rationals in each of:
+- **init std** σ (where the source's default init is not right, say what it should be);
+- **forward multiplier** μ (a constant the parameter is multiplied by where it is used in the forward pass);
+- **learning rate** η;
+- **ε**: Adam's ε (added to √v̂);
+- **weight decay** λ (decoupled, as above);
+- whether **β1, β2** (and any momentum coefficient) need to scale.
+
+**Gauge.** Many equivalent parameterisations exist (the abc-symmetry). Use the gauge μ = 1 for every parameter unless
+you decide a multiplier is necessary, and say which gauge you used.
+
+Also report:
+- any residual-branch or other multiplier you introduce, and where;
+- for each parameter group, one line on why;
+- every assumption you rely on: what is independent of what at init, what aligns in training, and anything about the
+  data or the optimizer state.
+
+Exponents can be zero, and a quantity can be undetermined or irrelevant; say so explicitly. Where the right scaling is
+not a single monomial in n and E, say so and give it. Shared names in repeated blocks may be given once with an index
+wildcard where every index has the same rule. Be precise. Wrong exponents are worse than an honest
+"undetermined, because …".
+
+## The model source (complete)
+
+```python
+"""A Llama-style mixture-of-experts language model: pre-norm blocks of causal GQA attention (RoPE) and a top-k routed
+MoE of SwiGLU experts (optionally plus a shared expert), a token embedding, a final RMSNorm and an untied head.
+
+Every routed expert is evaluated densely for clarity; only the k selected experts of a token contribute to its output,
+so an expert's parameters get gradient only from the tokens routed to it."""
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+ROPE_BASE = 10000.0
+
+
+def rotary(x):
+    """Rotate-half RoPE over the last dim of x (B, T, heads, d)."""
+    T, d = x.shape[1], x.shape[-1]
+    inv = ROPE_BASE ** (-torch.arange(0, d, 2, device=x.device, dtype=x.dtype) / d)
+    angles = torch.arange(T, device=x.device, dtype=x.dtype)[:, None] * inv[None]
+    shape = (1, T, 1, d // 2)
+    cos, sin = angles.cos().view(shape), angles.sin().view(shape)
+    x1, x2 = x[..., : d // 2], x[..., d // 2:]
+    return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
+
+
+class Attention(nn.Module):
+    """Causal GQA attention (kv heads = heads / 4) with RoPE."""
+
+    def __init__(self, width: int, head_dim: int):
+        super().__init__()
+        self.heads = width // head_dim
+        self.kv_heads = max(1, self.heads // 4)
+        self.head_dim = head_dim
+        self.wq = nn.Linear(width, self.heads * head_dim, bias=False)
+        self.wk = nn.Linear(width, self.kv_heads * head_dim, bias=False)
+        self.wv = nn.Linear(width, self.kv_heads * head_dim, bias=False)
+        self.wo = nn.Linear(self.heads * head_dim, width, bias=False)
+
+    def forward(self, z):
+        batch, seq, _ = z.shape
+        q = rotary(self.wq(z).view(batch, seq, self.heads, self.head_dim))
+        k = rotary(self.wk(z).view(batch, seq, self.kv_heads, self.head_dim))
+        v = self.wv(z).view(batch, seq, self.kv_heads, self.head_dim)
+        y = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
+                                           is_causal=True, enable_gqa=True)
+        return self.wo(y.transpose(1, 2).reshape(batch, seq, -1))
+
+
+def route(scores, values, k, normalize, scale, bias=None):
+    """Per token, the k experts with the largest scores (+ bias, which changes the selection only and gets no
+    gradient); weights = their scores (divided by the selected scores' sum if ``normalize``) times ``scale``; the
+    weighted sum of the selected experts' outputs. scores (B, T, N), values (B, T, N, d) -> (B, T, d)."""
+    ranking = scores if bias is None else scores + bias.detach()
+    index = ranking.detach().topk(k, dim=-1).indices                          # (B, T, k)
+    weights = scores.gather(-1, index)
+    if normalize:
+        weights = weights / weights.sum(-1, keepdim=True)
+    chosen = values.gather(2, index.unsqueeze(-1).expand(*index.shape, values.shape[-1]))      # (B, T, k, d)
+    return (weights.unsqueeze(-1) * chosen).sum(2) * scale
+
+
+class MoE(nn.Module):
+    """``experts * granularity`` routed SwiGLU experts of hidden width ``width / granularity``, ``k * granularity``
+    active per token; ``router``: "softmax" (over the experts) or "sigmoid" scores; ``shared``: one dense SwiGLU expert
+    of hidden width ``width`` every token passes through; ``balance``: a non-gradient per-expert selection bias."""
+
+    def __init__(self, width: int, experts: int, k: int, granularity: int, router: str, normalize: bool,
+                 scale: float, shared: bool, balance: bool):
+        super().__init__()
+        n_experts, hidden = experts * granularity, width // granularity
+        self.k, self.softmax, self.normalize, self.scale = k * granularity, router == "softmax", normalize, scale
+        self.router = nn.Linear(width, n_experts, bias=False)
+        self.w_gate = nn.Parameter(torch.randn(n_experts, hidden, width) / width ** 0.5)
+        self.w_up = nn.Parameter(torch.randn(n_experts, hidden, width) / width ** 0.5)
+        self.w_down = nn.Parameter(torch.randn(n_experts, width, hidden) / hidden ** 0.5)
+        self.register_buffer("balance", torch.zeros(n_experts) if balance else None)
+        self.shared = shared
+        if shared:
+            self.shared_gate = nn.Linear(width, width, bias=False)
+            self.shared_up = nn.Linear(width, width, bias=False)
+            self.shared_down = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        logits = self.router(x)
+        scores = logits.softmax(-1) if self.softmax else torch.sigmoid(logits)
+        # every expert's SwiGLU output: hidden[b, t, e] = silu(w_gate[e] x) * (w_up[e] x), values[b, t, e] = w_down[e] h
+        hidden = F.silu(torch.einsum("bti,eoi->bteo", x, self.w_gate)) * torch.einsum("bti,eoi->bteo", x, self.w_up)
+        values = torch.einsum("btei,eoi->bteo", hidden, self.w_down)
+        out = route(scores, values, self.k, self.normalize, self.scale, self.balance)
+        if self.shared:
+            out = out + self.shared_down(F.silu(self.shared_gate(x)) * self.shared_up(x))
+        return out
+
+
+class Block(nn.Module):
+    def __init__(self, width: int, head_dim: int, moe: dict):
+        super().__init__()
+        self.attn_norm = nn.RMSNorm(width)
+        self.attn = Attention(width, head_dim)
+        self.moe_norm = nn.RMSNorm(width)
+        self.moe = MoE(width, **moe)
+
+    def forward(self, x):
+        x = x + self.attn(self.attn_norm(x))
+        return x + self.moe(self.moe_norm(x))
+
+
+class MoELM(nn.Module):
+    def __init__(self, width: int, depth: int, experts: int, k: int = 2, granularity: int = 1,
+                 router: str = "softmax", normalize: bool = True, scale: float = 1.0, shared: bool = False,
+                 balance: bool = False, vocab: int = 256, head_dim: int = 16):
+        super().__init__()
+        moe = dict(experts=experts, k=k, granularity=granularity, router=router, normalize=normalize, scale=scale,
+                   shared=shared, balance=balance)
+        self.tok = nn.Embedding(vocab, width)
+        self.blocks = nn.ModuleList([Block(width, head_dim, moe) for _ in range(depth)])
+        self.norm = nn.RMSNorm(width)
+        self.out = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        x = self.tok(idx)
+        for block in self.blocks:
+            x = block(x)
+        return self.out(self.norm(x))
+```
+
+End with the table(s), then the assumptions list.
+
+codex
+**Table 1 gives an AdamW scaling with an order-one feature update on the active paths.** There is no scaling that also gives a typical expert a non-degenerate update from its own gradient. In \(T\) steps, at most \(512T\) distinct experts can receive a gradient. A uniformly sampled expert therefore has probability at most \(512T/E\) of receiving one, regardless of the learning rate.
+
+### Table 1. AdamW on the active paths
+
+Each pair \((a,b)\) gives the exponents in \((n/64)^a(E/4)^b\). The gauge is \(\mu=1\) throughout. The \(\epsilon\) column matches the scale of a nonzero **initial** gradient, with \(\epsilon\) outside the square root. The decay column preserves the per-step shrinkage \(1-\eta\lambda\). These conventions give one transferable choice. Maximal updates alone do not uniquely determine either column.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Looking up a row exposes its coordinates directly. An order-one coordinate step gives an order-one embedding update. |
+| `blocks.0.attn_norm.weight`<br>`blocks.0.moe_norm.weight`<br>`norm.weight` | Exactly ones, std \(0\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Each gain multiplies one order-one feature. Its gradient has the scale of one backward coordinate. |
+| `blocks.0.attn.wq.weight`<br>`blocks.0.attn.wk.weight`<br>`blocks.0.attn.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | Each row reads \(n\) coordinates. Head dimension and the number of query heads sharing a KV head are fixed. |
+| `blocks.0.attn.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | The concatenated heads supply order \(n\) input coordinates to each output row. |
+| `blocks.0.moe.w_gate`<br>`blocks.0.moe.w_up`<br>`blocks.0.moe.w_down` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | Each selected slice is a width-\(n\) matrix. Its forward sum and its update on a routed token both run over \(n\) coordinates. |
+| `blocks.0.moe.router.weight` | \((-1,0)\), bounded uniform | \((0,0)\) | \((-1,0)\) | \((-1/2,0)\) | \((1,0)\) | A selected logit reads \(n\) features. Its initial gradient contains a random inner product of size \(n^{-1/2}\). |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | Cross-entropy supplies an order-one logit derivative at fixed vocabulary. An aligned row update of size \(1/n\) per entry moves the logit by order one. |
+
+Keep \(\beta_1=0.9\) and \(\beta_2=0.95\) for every row, with exponents \((0,0)\) and zero initial moments. There is no additional momentum coefficient. Both residual multipliers and the routed-output multiplier are \(1\). Attention retains its \(1/\sqrt{16}\) score multiplier. For the router and untied head, change the source's uniform initialization half-width to \(C/n\), with a separate constant for each tensor if desired. The constants can reproduce the source initialization at \(n=64\). The remaining source initializations have the scales in the table.
+
+### Assumptions and derivation
+
+1. **Forward scales are measured per coordinate on the fixed batch.** Assume non-degenerate input RMS and independent, centered initial matrices, independent also of the embeddings. A hidden row with entry variance \(\Theta(1/n)\) acting on an input of squared norm \(\Theta(n)\) gives an order-one preactivation. This applies to both SwiGLU input projections and to the down projection of their product. At initialization the expert matrices are independent of the router, so selecting an extreme router score does not select an extreme expert value. Exactly two values enter the normalized mixture. Its forward variance needs no factor of \(E\).
+
+2. **The readout starts random and nonzero.** Its entry std \(1/n\) gives initial logits of size \(n^{-1/2}\). Multiplying the fixed-dimensional cross-entropy derivative by the transposed readout gives a backward coordinate of size \(1/n\). RMSNorm on a non-degenerate input preserves this scale. The hidden projections preserve it in RMS under ordinary finite-moment, non-degenerate activations and backward signals. RoPE is orthogonal, attention acts over a fixed sequence length, and GQA adds only a fixed number of contributions per KV head. Thus a hidden weight gradient on a contributing token is an order-one input times a backward coordinate of size \(1/n\). The same calculation gives \(1/n\) for an observed embedding coordinate or a norm gain.
+
+3. **The maximal update is measured on a contributing input.** For one token a matrix gradient has the form \(d x^\top\). On the first Adam step, a row of the normalized update has order-one entries with signs aligned with \(x_i\), up to the common row sign. Its dot product with \(x\) has size \(\Theta(n)\). This gives \(\eta=\Theta(1/n)\) for a matrix and \(\eta=\Theta(1)\) for a lookup or gain. For multiple tokens, the assumption is that the update retains a nonzero overlap with the input being measured. The data must excite the layer in question. For example, attention needs positions with distinguishable values to supply a query or key gradient. Updates on a different input depend on its overlap with the training inputs.
+
+4. **The router initialization controls selected logits uniformly in \(E\).** With \(|W_{ei}|\le C/n\), every initial router logit satisfies \(|W_e x|\le C\|x\|_1/n=O(1)\), even if \(E\) grows exponentially fast. For a prespecified row its initial logit std is \(\Theta(n^{-1/2})\), so this choice allows bulk initial scores to approach \(1/2\). It also bounds the logit change from an order-one RMS update of the input, even under alignment. With fixed Adam coefficients the normalized coordinate step is bounded over a fixed training horizon. Consequently a router LR of order \(1/n\) preserves the entry bound in order throughout that horizon.
+
+5. **The router's \(\epsilon\) follows from differentiating the normalized weights.** For one token let \(S\) be the selected set, \(p_e=s_e/\sum_{j\in S}s_j\), \(y=\sum_{j\in S}p_jv_j\), and \(d=\partial L_{\rm token}/\partial y\). For router logit \(\ell_e\), the exact derivative is
+   \[
+   \frac{\partial L_{\rm token}}{\partial\ell_e}
+   =\mathbf 1_{\{e\in S\}}\,p_e(1-s_e)\,\langle d,v_e-y\rangle .
+   \]
+   At initialization the independent readout supplies a centered leading backward direction. For a non-degenerate expert contrast, the inner product has RMS \(\Theta(n^{-1/2})\): it sums \(n\) random contributions of size \(1/n\). Bounded selected logits keep the sigmoid factor of order one. Multiplication by an input coordinate and averaging over the fixed batch give the router entry scale in the table on a hit. Later, a trained readout can align with an expert contrast and the inner product can reach \(\Theta(1)\). Thus the tabulated \(\epsilon\) permits a maximal first update and can become negligible later. There is no single exponent that keeps \(\epsilon/\sqrt{\hat v}\) constant across both regimes.
+
+6. **Keeping the source router initialization would require accounting for its score tail.** The exact saturation factor is \(1-\operatorname{sigmoid}(\ell_{\rm selected})\). For example, with independent Gaussian logits of fixed std \(\tau\) and zero balancing bias, a top-two logit is near \(\tau\sqrt{2\log E}\), giving a factor of order \(\exp[-\tau\sqrt{2\log E}]\). The source uses uniform entries. At fixed \(n\), conditional on \(x\), its logit distribution has upper endpoint \(\|x\|_1/\sqrt n\), and its top logits approach that endpoint as \(E\) grows. A Gaussian extreme-value approximation cannot cover all the requested joint limits. After the first bias update even the ranking depends on load history. The bounded router choice in the table avoids needing a tail-dependent \(\epsilon\) at initialization.
+
+7. **Load controls the occurrence of a gradient.** The exact batch gradient for expert \(e\) is \(256^{-1}\sum_{a:e\in S_a}g_{ae}\), where \(g_{ae}\) includes the routing weight or routing derivative. Exchangeability gives mean load \(512/E\). Conditional on a hit, the sum contains between one and 256 terms, with magnitude depending on their alignment. In particular, a single hit contributes \(g_{ae}/256\) for every \(E\). Adam's second moment uses the realized history of these gradients. Substituting the mean load into its denominator would give a spurious expert-count scaling. Previously hit rows can still move from momentum. Rows never hit have zero moments and receive only decoupled decay. For \(E>512\), the given balance rule adds \(+\gamma\) to each unhit expert and \(-\gamma\) to each hit expert that step. It changes future selection without supplying any missing gradient.
+
+8. **Decay and numerical regularization require a convention.** The table keeps \(\eta\lambda\) fixed for parameters with nonzero reference decay. Zero reference decay can stay zero, in which case its exponent is irrelevant. Likewise, a smaller positive \(\epsilon\) that is already negligible on the relevant nonzero gradients can preserve the same maximal-update exponents. The exact load sequence, gradient cancellations, and desired strength of decay per optimizer step are the information needed to transfer finer optimizer behavior beyond the active-path scaling above.
+tokens used
+16,648
+**Table 1 gives an AdamW scaling with an order-one feature update on the active paths.** There is no scaling that also gives a typical expert a non-degenerate update from its own gradient. In \(T\) steps, at most \(512T\) distinct experts can receive a gradient. A uniformly sampled expert therefore has probability at most \(512T/E\) of receiving one, regardless of the learning rate.
+
+### Table 1. AdamW on the active paths
+
+Each pair \((a,b)\) gives the exponents in \((n/64)^a(E/4)^b\). The gauge is \(\mu=1\) throughout. The \(\epsilon\) column matches the scale of a nonzero **initial** gradient, with \(\epsilon\) outside the square root. The decay column preserves the per-step shrinkage \(1-\eta\lambda\). These conventions give one transferable choice. Maximal updates alone do not uniquely determine either column.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Looking up a row exposes its coordinates directly. An order-one coordinate step gives an order-one embedding update. |
+| `blocks.0.attn_norm.weight`<br>`blocks.0.moe_norm.weight`<br>`norm.weight` | Exactly ones, std \(0\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Each gain multiplies one order-one feature. Its gradient has the scale of one backward coordinate. |
+| `blocks.0.attn.wq.weight`<br>`blocks.0.attn.wk.weight`<br>`blocks.0.attn.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | Each row reads \(n\) coordinates. Head dimension and the number of query heads sharing a KV head are fixed. |
+| `blocks.0.attn.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | The concatenated heads supply order \(n\) input coordinates to each output row. |
+| `blocks.0.moe.w_gate`<br>`blocks.0.moe.w_up`<br>`blocks.0.moe.w_down` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | Each selected slice is a width-\(n\) matrix. Its forward sum and its update on a routed token both run over \(n\) coordinates. |
+| `blocks.0.moe.router.weight` | \((-1,0)\), bounded uniform | \((0,0)\) | \((-1,0)\) | \((-1/2,0)\) | \((1,0)\) | A selected logit reads \(n\) features. Its initial gradient contains a random inner product of size \(n^{-1/2}\). |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | Cross-entropy supplies an order-one logit derivative at fixed vocabulary. An aligned row update of size \(1/n\) per entry moves the logit by order one. |
+
+Keep \(\beta_1=0.9\) and \(\beta_2=0.95\) for every row, with exponents \((0,0)\) and zero initial moments. There is no additional momentum coefficient. Both residual multipliers and the routed-output multiplier are \(1\). Attention retains its \(1/\sqrt{16}\) score multiplier. For the router and untied head, change the source's uniform initialization half-width to \(C/n\), with a separate constant for each tensor if desired. The constants can reproduce the source initialization at \(n=64\). The remaining source initializations have the scales in the table.
+
+### Assumptions and derivation
+
+1. **Forward scales are measured per coordinate on the fixed batch.** Assume non-degenerate input RMS and independent, centered initial matrices, independent also of the embeddings. A hidden row with entry variance \(\Theta(1/n)\) acting on an input of squared norm \(\Theta(n)\) gives an order-one preactivation. This applies to both SwiGLU input projections and to the down projection of their product. At initialization the expert matrices are independent of the router, so selecting an extreme router score does not select an extreme expert value. Exactly two values enter the normalized mixture. Its forward variance needs no factor of \(E\).
+
+2. **The readout starts random and nonzero.** Its entry std \(1/n\) gives initial logits of size \(n^{-1/2}\). Multiplying the fixed-dimensional cross-entropy derivative by the transposed readout gives a backward coordinate of size \(1/n\). RMSNorm on a non-degenerate input preserves this scale. The hidden projections preserve it in RMS under ordinary finite-moment, non-degenerate activations and backward signals. RoPE is orthogonal, attention acts over a fixed sequence length, and GQA adds only a fixed number of contributions per KV head. Thus a hidden weight gradient on a contributing token is an order-one input times a backward coordinate of size \(1/n\). The same calculation gives \(1/n\) for an observed embedding coordinate or a norm gain.
+
+3. **The maximal update is measured on a contributing input.** For one token a matrix gradient has the form \(d x^\top\). On the first Adam step, a row of the normalized update has order-one entries with signs aligned with \(x_i\), up to the common row sign. Its dot product with \(x\) has size \(\Theta(n)\). This gives \(\eta=\Theta(1/n)\) for a matrix and \(\eta=\Theta(1)\) for a lookup or gain. For multiple tokens, the assumption is that the update retains a nonzero overlap with the input being measured. The data must excite the layer in question. For example, attention needs positions with distinguishable values to supply a query or key gradient. Updates on a different input depend on its overlap with the training inputs.
+
+4. **The router initialization controls selected logits uniformly in \(E\).** With \(|W_{ei}|\le C/n\), every initial router logit satisfies \(|W_e x|\le C\|x\|_1/n=O(1)\), even if \(E\) grows exponentially fast. For a prespecified row its initial logit std is \(\Theta(n^{-1/2})\), so this choice allows bulk initial scores to approach \(1/2\). It also bounds the logit change from an order-one RMS update of the input, even under alignment. With fixed Adam coefficients the normalized coordinate step is bounded over a fixed training horizon. Consequently a router LR of order \(1/n\) preserves the entry bound in order throughout that horizon.
+
+5. **The router's \(\epsilon\) follows from differentiating the normalized weights.** For one token let \(S\) be the selected set, \(p_e=s_e/\sum_{j\in S}s_j\), \(y=\sum_{j\in S}p_jv_j\), and \(d=\partial L_{\rm token}/\partial y\). For router logit \(\ell_e\), the exact derivative is
+   \[
+   \frac{\partial L_{\rm token}}{\partial\ell_e}
+   =\mathbf 1_{\{e\in S\}}\,p_e(1-s_e)\,\langle d,v_e-y\rangle .
+   \]
+   At initialization the independent readout supplies a centered leading backward direction. For a non-degenerate expert contrast, the inner product has RMS \(\Theta(n^{-1/2})\): it sums \(n\) random contributions of size \(1/n\). Bounded selected logits keep the sigmoid factor of order one. Multiplication by an input coordinate and averaging over the fixed batch give the router entry scale in the table on a hit. Later, a trained readout can align with an expert contrast and the inner product can reach \(\Theta(1)\). Thus the tabulated \(\epsilon\) permits a maximal first update and can become negligible later. There is no single exponent that keeps \(\epsilon/\sqrt{\hat v}\) constant across both regimes.
+
+6. **Keeping the source router initialization would require accounting for its score tail.** The exact saturation factor is \(1-\operatorname{sigmoid}(\ell_{\rm selected})\). For example, with independent Gaussian logits of fixed std \(\tau\) and zero balancing bias, a top-two logit is near \(\tau\sqrt{2\log E}\), giving a factor of order \(\exp[-\tau\sqrt{2\log E}]\). The source uses uniform entries. At fixed \(n\), conditional on \(x\), its logit distribution has upper endpoint \(\|x\|_1/\sqrt n\), and its top logits approach that endpoint as \(E\) grows. A Gaussian extreme-value approximation cannot cover all the requested joint limits. After the first bias update even the ranking depends on load history. The bounded router choice in the table avoids needing a tail-dependent \(\epsilon\) at initialization.
+
+7. **Load controls the occurrence of a gradient.** The exact batch gradient for expert \(e\) is \(256^{-1}\sum_{a:e\in S_a}g_{ae}\), where \(g_{ae}\) includes the routing weight or routing derivative. Exchangeability gives mean load \(512/E\). Conditional on a hit, the sum contains between one and 256 terms, with magnitude depending on their alignment. In particular, a single hit contributes \(g_{ae}/256\) for every \(E\). Adam's second moment uses the realized history of these gradients. Substituting the mean load into its denominator would give a spurious expert-count scaling. Previously hit rows can still move from momentum. Rows never hit have zero moments and receive only decoupled decay. For \(E>512\), the given balance rule adds \(+\gamma\) to each unhit expert and \(-\gamma\) to each hit expert that step. It changes future selection without supplying any missing gradient.
+
+8. **Decay and numerical regularization require a convention.** The table keeps \(\eta\lambda\) fixed for parameters with nonzero reference decay. Zero reference decay can stay zero, in which case its exponent is irrelevant. Likewise, a smaller positive \(\epsilon\) that is already negligible on the relevant nonzero gradients can preserve the same maximal-update exponents. The exact load sequence, gradient cancellations, and desired strength of decay per optimizer step are the information needed to transfer finer optimizer behavior beyond the active-path scaling above.

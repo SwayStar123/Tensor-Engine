@@ -1,0 +1,64 @@
+### Table 1. SOAP on matrices and AdamW on RMSNorm gains
+
+Each pair gives the exponents \((p,q)\) in \((n/256)^pL^q\), relative to the reference model. The gauge is \(\mu=1\) throughout. The depth factor \(1/L\) is carried by the **stored** `mixer.wo.weight` and `mlp.w2.weight`, so the forward code needs no multiplier. The table uses a SOAP denominator floor proportional to the Frobenius norm scale of the gradient, and an AdamW floor proportional to the typical coordinate gradient scale.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Optimizer \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((\tfrac12,0)\) | \((-\tfrac12,0)\) | \((-\tfrac12,0)\) | A used embedding row needs an update of Euclidean norm \(\Theta(\sqrt n)\). |
+| `blocks.*.attn_norm.weight` | Gain initialized to 1 | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | Order-one gain changes act on normalized features, with gradient per coordinate of order \(1/(nL)\). |
+| `blocks.*.mixer.wq.weight` | \((-\tfrac12,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) | Order-one changes to raw queries change their directions within fixed-size heads. |
+| `blocks.*.mixer.wk.weight` | \((-\tfrac12,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) | Each key serves a fixed number of query heads, so sharing contributes a constant factor. |
+| `blocks.*.mixer.wv.weight` | \((-\tfrac12,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) | Order-one value changes pass through attention and the depth-scaled output projection. |
+| `blocks.*.mixer.wo.weight` | \((-\tfrac12,-1)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) | \((0,1)\) | The stored projection carries the residual depth factor and receives the residual-stream cotangent directly. |
+| `blocks.*.mlp_norm.weight` | Gain initialized to 1 | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | Order-one gain changes enter both SwiGLU input projections. |
+| `blocks.*.mlp.w1.weight` | \((-\tfrac12,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) | The SiLU input learns at order one and receives its cotangent through the depth-scaled down projection. |
+| `blocks.*.mlp.w3.weight` | \((-\tfrac12,0)\) | \((0,0)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) | The other SwiGLU input has the same width and depth scales as the gate input. |
+| `blocks.*.mlp.w2.weight` | \((-\tfrac12,-1)\) | \((0,0)\) | \((0,-1)\) | \((0,0)\) | \((0,1)\) | The stored down projection carries the residual depth factor and receives the residual-stream cotangent directly. |
+| `norm.weight` | Gain initialized to 1 | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | The readout gives a gradient of order \(1/n\) per gain coordinate. |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-\tfrac12,0)\) | \((\tfrac12,0)\) | \((\tfrac12,0)\) | The initial head must tolerate aligned feature changes, and the SOAP update acts on an input of norm \(\Theta(\sqrt n)\). |
+
+Keep \(\beta_1=0.9\) and \(\beta_2=0.95\) for both optimizers. Both have exponents \((0,0)\). The specified optimizers have no additional momentum coefficient. The gain initializations are deterministic, with standard deviation zero.
+
+Retain the source initialization for the embedding, gains, and branch input projections. Multiply the source draws for `wo.weight` and `w2.weight` by \(1/L\). Multiply the source draw for `out.weight` by \((n/256)^{-1/2}\), giving a total standard deviation proportional to \(n^{-1}\). These changes preserve the reference initialization at \(n=256,\ L=1\).
+
+### Derivation
+
+**Depth.** Write a residual addition as \(x\gets x+a_LF(x)\), where \(F\) has order-one coordinate RMS before the depth factor. Independent, centered terminal projections give conditionally centered increments at initialization. The accumulated variance is of order \(L a_L^2\). During training, an order-one change inside each branch can project coherently onto the loss direction. At the first step, the directional loss changes from the adaptive updates have the same sign, so order-\(a_L\) contributions from \(2L\) branches sum to order \(L a_L\). The largest branch scale compatible with both conditions and order-one learning *inside* the branches is \(a_L=1/L\). Each branch then contributes an order-\(1/L\) change to the residual stream, and the stack can contribute an order-one change.
+
+The table implements this with `wo.weight` and `w2.weight` equal to \(a_L\) times their order-one-output counterparts. An equivalent implementation puts \(1/L\) on both branch outputs immediately before their residual additions. In that implementation, multiply the table’s \(\sigma\) and \(\eta\) by \(L\) and divide its \(\epsilon\) and \(\lambda\) by \(L\) for those two matrices.
+
+**Readout.** For an iid readout with entry standard deviation \(\sigma_{\rm out}\), initial logits have scale \(\sqrt n\,\sigma_{\rm out}\). A gradient-aligned feature change with order-one coordinate RMS can have a dot product of order \(n\sigma_{\rm out}\) with the initial readout in the loss direction. Stability under that feature change gives the tighter bound \(\sigma_{\rm out}\lesssim n^{-1}\). The table takes the largest such scale. It gives initial logits of order \(n^{-1/2}\) and a residual-stream cotangent of order \(1/n\) per coordinate. Pre-norm residual propagation preserves that cotangent scale under the assumptions below. The depth-scaled terminal matrices add a factor \(1/L\) to the cotangents of the branch input projections and pre-branch gains. Fixed head size, fixed GQA sharing ratio, RoPE and per-head QK RMS normalization introduce no further powers.
+
+**SOAP.** With batch and sequence length fixed, every matrix gradient is a sum of a fixed number of outer products. Let \(S\) denote its Frobenius norm scale. For a hidden matrix, the input and output cotangent each have \(\Theta(n)\) coordinates. Their Euclidean norms are of order \(\sqrt n\) and \(1/\sqrt n\), respectively, with an extra \(1/L\) on the cotangent for the branch input projections. Thus \(S\) is order one for `wo` and `w2`, and order \(1/L\) for the other branch matrices. The embedding’s scatter-add gradient has scale \(n^{-1/2}\) across a fixed number of used rows. The readout gradient has scale \(\sqrt n\) because its logit cotangent has fixed dimension and its input has norm \(\Theta(\sqrt n)\). For the AdamW gains, \(S\) instead denotes the typical coordinate gradient scale.
+
+At step 1, the nonzero singular modes of \(G\) can be represented in the two Gram eigenbases. In a paired singular basis, bias correction sends a singular value \(s\) to \(s/(s+\epsilon)\) in \(U\). A repeated singular value can mix coordinates inside its eigenspaces, whose active dimension is bounded by the fixed batch-token count. Taking \(\epsilon\asymp S\) gives an order-one matrix update on active modes. Acting on an aligned input of norm \(\Theta(\sqrt n)\), this changes hidden features by order one per coordinate and logits by order \(\sqrt n\). An active embedding row of \(U\) has norm of order one. These are the reasons for the different SOAP learning rates for hidden matrices, the readout, and the embedding.
+
+At later steps, if all past gradients have Frobenius norm \(O(S)\), every entry of \(\sqrt{\widehat V}\) is \(O(S)\), even across refreshes with stale second-moment coordinates. For \(\epsilon\gtrsim S\), every denominator is comparable to \(S+\epsilon\) and
+\[
+\|U\|_F\lesssim \frac{\|\widehat M\|_F}{S+\epsilon},
+\qquad
+\langle \widehat M,U\rangle\asymp
+\frac{\|\widehat M\|_F^2}{S+\epsilon}.
+\]
+Thus the floor controls the update in any orthonormal basis and preserves its action on the feature directions represented in the momentum.
+
+A smaller SOAP floor can behave differently after step 1. For example, a new rank-one gradient of singular value \(S\) can lie in the previous null spaces and be spread across \(D\) rotated entries, each of magnitude \(S/\sqrt D\). With vanishing previous second moment in those entries, the resulting update has a singular value of order \(S/(\epsilon+S/\sqrt D)\). This can grow with width even though the first-step update was order one. The gradient rank bound alone therefore leaves the small-floor dynamics undetermined. The gain optimizer uses fixed coordinates, where the bias-corrected first moment divided by the root second moment is bounded at a fixed step by Cauchy–Schwarz.
+
+### Table 2. Hyperparameters whose scaling is free or can be nonmonomial
+
+Let \(A\) be the learning-rate scale in Table 1 and \(S\) the corresponding gradient scale above. The proportionalities below are relative to the reference values.
+
+| Quantity | Rule |
+|---|---|
+| SOAP \(\epsilon,\eta\) with a floor that controls arbitrary basis refreshes | Choose any \(\epsilon\gtrsim S\) and take \(\eta\asymp A(1+\epsilon/S)\). Table 1 keeps \(\epsilon/S\) fixed. The general rule is a sum of scales. |
+| SOAP with \(\epsilon=o(S)\) | The active first-step modes require \(\eta\asymp A\). A fixed-step transfer rule in this regime depends on how subsequent gradients and momentum occupy the rotated coordinates. |
+| AdamW gain \(\epsilon,\eta\) | Any positive \(\epsilon=O(S)\) permits \(\eta\asymp1\), including \(\epsilon=o(S)\). More generally take \(\eta\asymp1+\epsilon/S\). |
+| Decoupled \(\lambda\) | Preserve the tuned per-step shrinkage by setting \(\lambda=(\eta_{\rm ref}\lambda_{\rm ref})/\eta\). The transfer criterion allows weaker decay, including zero. Table 1 gives the exponents for fixed, nonzero per-step shrinkage. |
+
+### Assumptions
+
+- Initialization uses independent, centered matrix draws, independent across tensors and blocks, with fan-in-scaled branch matrices before the depth factor is applied. Each terminal branch projection is independent of its branch input at initialization. The embedding has order-one coordinate variance. The gains start at one.
+- The batch-token count, data, vocabulary, head dimension, GQA ratio, step count and optimizer refresh schedule are fixed. Relevant normalized activations and raw head inputs have bounded, nonzero coordinate RMS. The normalization and attention Jacobians have bounded action on the propagated directions. The RMSNorm numerical epsilons stay fixed.
+- The data and loss excite each parameter group. The stated gradient scales assume at least one active mode of the corresponding size and absence of systematic cancellation in the fixed-token sums. This is a genuine condition on the data. For instance, if each sequence consists of repetitions of one token, the values can be identical across positions in every head. Then attention is independent of the query and key weights, even with RoPE, and no scaling gives those tensors a non-degenerate task update.
+- Feature updates use the directions represented in the gradients. The readout bound assumes order-one feature changes have a nonvanishing projection along the normalized backpropagated readout direction. The depth rule assumes same-order descent projections across a nonvanishing fraction of branches. At later fixed steps, momentum must retain an order-one overlap with the relevant feature directions after preconditioning. Tuned dimension-independent step constants and absence of systematic cancellation allow these directional changes to persist in the actual finite updates.
+- Optimizer state starts at zero. The SOAP bounds use orthogonal bases and the specified bias correction, and allow arbitrary choices inside degenerate eigenspaces. They hold with \(V\) kept in its accumulated coordinates. Adding \(\epsilon I\) affects neither the eigenspaces nor the scaling argument.

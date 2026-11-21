@@ -1,0 +1,157 @@
+**AdamW gives a fixed scaling for all four probes.** For heavy-ball SGD, `ProbeMix` has two gate learning-rate exponents if the gate must move by order one on the first step and on subsequent steps with an order-one gate gradient. The exponents are \(-1/2\) and \(-1\), respectively. A fixed exponent of \(-1\) gives stable SGD and an order-one gate update once that gradient develops, with a first-step gate update of order \(n^{-1/2}\).
+
+I use the gauge \(\mu=1\) for every parameter. Both summands in `ProbeDetach` have unit multipliers, and dropout uses the source’s \(1/0.9\) multiplier on kept entries. An exponent \(p\) in the tables means multiplying the reference value by \((n/256)^p\).
+
+## Derivation
+
+**Wide layers and the readout.** An embedding entry starts at order one. A centered, independent row with \(n\) inputs and entry standard deviation \(n^{-1/2}\) maps order-one input entries to order-one output entries. The same argument applies to each half of the concatenation and each of the four candidate vectors. At initialization, concatenation preserves entry scale, inverted dropout multiplies the RMS by \(1/\sqrt{0.9}\), and summing the two independently initialized detach branches changes the variance by a constant factor.
+
+For the readout, suppose its entry standard deviation is \(n^r\). A logit gradient has order-one scale, so the gradient into a coordinate of the last hidden layer is of order \(n^r\). An order-one update to that hidden coordinate from the loss has a component aligned with the readout. Its contribution to the logit change therefore has scale \(n^{1+r}\). For example, the single-example SGD update through `b` has a logit component proportional to \(W_{\rm out}W_{\rm out}^{\mathsf T}\delta\), where \(\delta\) is the logit gradient. AdamW has the same width count from the correlation between the normalized update and the readout direction. Taking \(r=-1\) gives a finite, nonzero contribution and initial logits of order \(n^{-1/2}\).
+
+With this readout, the wide-layer activation gradients and the embedding gradients have entry RMS \(n^{-1}\) at initialization. Multiplication by a wide, independent \(n^{-1/2}\)-scale matrix preserves that backward RMS. In `ProbeDetach`, only `b` contributes to the backward signal into `h`. The forward value of `c(s)` still changes when `h` changes.
+
+A linear weight gradient contains the outer product of an activation gradient and its input. On contributing inputs, its update contracts coherently over \(n\) coordinates in the next forward pass. An entry update of order \(n^{-1}\) thus gives an order-one direct feature update for a wide matrix or the readout. An embedding update acts directly on the feature coordinates, so its target entry update is order one. The wide weight gradients have entry RMS \(n^{-1}\), and the readout weight gradients have entry RMS one.
+
+**The mixture gate.** Write `z = g(x)`, \(w_k=\operatorname{sigmoid}(z_k)\), and let \(v_k\) be candidate \(k\). At a position with logit gradient \(\delta\),
+\[
+\frac{\partial\ell}{\partial w_k}
+=\delta^{\mathsf T}W_{\rm out}W_bv_k,\qquad
+\frac{\partial\ell}{\partial z_k}
+=w_k(1-w_k)\frac{\partial\ell}{\partial w_k}.
+\]
+At initialization \(W_bv_k\) has order-one entries and the independent readout gives this scalar contraction RMS \(n^{-1/2}\). Once the readout learns, it can have an order-one contraction with a candidate on a contributing input. For instance, its first update aligns with \(W_bm\), whose inner product with \(W_bv_k\) is generically order \(n\) because \(m\) contains \(w_kv_k\). The gate weight gradient consequently has two scales, \(n^{-1/2}\) initially and order one once this signal develops.
+
+The gate also sends gradients into the embedding through \(W_g^{\mathsf T}\partial\ell/\partial z\). With the default \(n^{-1/2}\) gate initialization, this path would dominate the \(n^{-1}\) value-path gradient once the gate signal reaches order one. It also creates alignment between an embedding update and the gate rows. A coordinatewise order-one embedding update aligned with a default-scale gate row can move its preactivation by order \(\sqrt n\). I initialize `g.weight` at \(n^{-1}\), so its initial logits have RMS \(n^{-1/2}\) and its weights concentrate around \(1/2\). A coherent gate parameter update of size \(n^{-1}\) per entry can then move those logits by order one. At this parameter scale the gate’s backward contribution to the embedding is at most order \(n^{-1}\) per entry over the fixed training horizon.
+
+**Optimizer scales.** For a gradient and moment history with entry scale \(n^p\), AdamW’s update before the learning rate has typical scale \(n^p/(n^p+\varepsilon)\). The tables choose \(\varepsilon\) on the initial gradient scale. A smaller \(\varepsilon\) exponent also works with the listed learning rates and makes \(\varepsilon\) asymptotically negligible in that regime. For a group with one gradient exponent \(p\), choosing a larger \(\varepsilon\) exponent \(e\) instead requires increasing the listed learning-rate exponent by \(e-p\), giving an epsilon-dominated update. For `g.weight`, preserving order-one gate motion in both gradient regimes with a fixed AdamW learning rate requires \(\varepsilon_g=O(n^{-1/2})\). If the goal is to keep epsilon comparable to the gate’s second-moment scale throughout training, its exponent changes from \(-1/2\) to \(0\) when that moment reaches order one.
+
+Heavy-ball momentum preserves the relevant gradient scale over a fixed number of steps. For `g.weight`, the direct SGD preactivation change on a contributing input is of order \(\eta_g n^{1/2}\) initially and \(\eta_g n\) once the gate momentum has order-one entries. With the stable fixed rate \(n^{-1}\), the concurrent embedding update also moves the initial gate preactivation by only \(O(n^{-1/2})\). Its leading value-path update has no coherent alignment with the independently initialized gate row. If a schedule is allowed and first-step gate motion is required, use \(\eta_g\propto n^{-1-p_t}\), where \(p_t\) is the entry RMS exponent of the gate momentum on the contributing inputs. This gives \(n^{-1/2}\) initially and \(n^{-1}\) in the order-one regime. The data and optimizer state determine when the regime changes.
+
+The weight-decay columns preserve a tuned, nonzero per-step decay factor \(\eta\lambda\). A smaller exponent lets decay vanish in the limit, and zero decay has no scaling requirement. All supplied \(\beta_1,\beta_2\), and heavy-ball momentum coefficients have exponent \(0\).
+
+## Table 1. AdamW
+
+The initialization changes are `out.weight` in all four probes and `g.weight` in `ProbeMix`. To match PyTorch’s initialization scale at width 256, use uniform bounds \(\pm16/n\) for these tensors.
+
+### `ProbeConcat`
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\varepsilon\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | The two slices backpropagate into the same embedding, whose coordinates update directly. |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | Each row contracts over \(n\) embedding channels and supplies one concatenated slice. |
+| `c.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The second slice has the same fan-in and backward scale. |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The concatenated input has \(n\) order-one coordinates. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) | An order-one entry gradient yields an order-one logit update after the width contraction. |
+
+### `ProbeDropout`
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\varepsilon\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | A fixed keep probability preserves the embedding’s backward exponent. |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | A fixed fraction of channels transmits the gradient through the mask. |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The masked input retains order \(n\) active coordinates. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) | The readout contracts over \(n\) order-one hidden features. |
+
+### `ProbeDetach`
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\varepsilon\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | The `b` path supplies the embedding gradient and the update acts directly on its entries. |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The `b` path alone supplies an \(n^{-1}\)-scale entry gradient. |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | Its weight gradient uses `h` and receives the full upstream gradient of the sum. |
+| `c.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | Its weight gradient uses the forward value `s` and receives the full upstream gradient of the sum. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) | The sum has order-one entries and width \(n\). |
+
+### `ProbeMix`
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\varepsilon\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | The value path sets the initial gradient scale, and the scaled gate permits order-one coordinate updates. |
+| `v.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | Four candidate blocks each receive an order-one gate factor times the mixture gradient. |
+| `g.weight` | \(-1\) | \(0\) | \(-1\) | \(-1/2\) | \(1\) | AdamW normalizes the initial \(n^{-1/2}\) gradient and the later order-one gradient. Each gate row contracts over \(n\) inputs. |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | A fixed number of candidates produces \(n\) order-one mixed features. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) | Readout alignment drives order-one logit updates and develops the gate’s training signal. |
+
+## Table 2. Heavy-ball SGD
+
+Epsilon is irrelevant for every row. Initialization uses the same distributions as in Table 1.
+
+### `ProbeConcat`
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) | The \(n^{-1}\) gradient must move embedding coordinates by order one. |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The \(n^{-1}\) gradient already has the required matrix update scale. |
+| `c.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The other slice has the same gradient and update scales. |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The entry gradient is \(n^{-1}\) across both input slices. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) | The order-one entry gradient requires a factor \(n^{-1}\). |
+
+### `ProbeDropout`
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) | The masked backward path supplies an \(n^{-1}\) entry gradient. |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | At fixed keep probability the gradient RMS is \(n^{-1}\). |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The masked input still supports a coherent width contraction. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) | The readout gradient has order-one entries. |
+
+### `ProbeDetach`
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) | Backpropagation through `b` gives the \(n^{-1}\) embedding gradient. |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The surviving path gives the required \(n^{-1}\) matrix update scale. |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The sum sends an \(n^{-1}\) upstream gradient into this branch. |
+| `c.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The stopped input retains order-one entries for the weight gradient. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) | The readout gradient has order-one entries. |
+
+### `ProbeMix`
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) | The scaled gate and value paths support an \(n^{-1}\) entry gradient. |
+| `v.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The four fixed gate factors preserve the \(n^{-1}\) entry gradient scale. |
+| `g.weight` | \(-1\) | \(0\) | \(-1\) fixed, or \(-1/2\) initially and \(-1\) in the order-one momentum regime | \(1\) fixed, or \(1/2\) initially and \(1\) in the order-one momentum regime | The two momentum scales require different rates for an order-one preactivation update in both regimes. |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The mixture retains a wide input and an \(n^{-1}\) weight gradient. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) | The order-one entry gradient requires a factor \(n^{-1}\). |
+
+## Table T. Activation exponents under AdamW
+
+### `ProbeConcat`
+
+| Tag and expression | Init RMS | Init gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `u = self.a(x)` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `v = self.c(x)` | \(0\) | \(-1\) | \(0\) |
+| `[t3]` `j = torch.cat([u, v], dim=-1)` | \(0\) | \(-1\) | \(0\) |
+
+### `ProbeDropout`
+
+| Tag and expression | Init RMS | Init gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `d = self.drop(h)` | \(0\) | \(-1\) | \(0\) |
+
+### `ProbeDetach`
+
+| Tag and expression | Init RMS | Init gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `s = h.detach()` | \(0\) | No autograd gradient. Local sensitivity to perturbing `s` is \(-1\), with zero gradient transmitted through the stop. | \(0\) |
+| `[t3]` `y = self.b(h) + self.c(s)` | \(0\) | \(-1\) | \(0\) |
+
+### `ProbeMix`
+
+| Tag and expression | Init RMS | Init gradient RMS | Per-step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `values = self.v(x).view(B, T, CANDIDATES, -1)` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `weights = torch.sigmoid(self.g(x))` | \(0\) | \(-1/2\) | \(0\) |
+| `[t3]` `m = mix(weights, values)` | \(0\) | \(-1\) | \(0\) |
+
+## Assumptions
+
+- Initialization uses independent, centered draws across entries and parameter tensors, with the specified changes of scale. The initial readout is independent of its inputs. For gate-gradient counting, the leading cross-entropy logit gradient is its value at zero logits. Repeated occurrences of the same token share their embedding, and the detach branches share their forward input.
+- `ProbeConcat` uses even widths so the two slices fit `b`. The number of positions, candidates, loss terms, vocabulary rows, and training steps is fixed. The dropout masks are independent at each entry and step. The RMS for dropout includes the masked entries, and the step change in `d` includes fresh-mask variation on the same input.
+- The order-one lower bounds describe contributing training inputs and generic, noncancelling updates. The current input or an overlapping training input has order-\(n\) inner product with the input direction of its weight update. This is the alignment that makes an \(n^{-1}\) entry update visible in an activation. A token absent from the loss has no fresh embedding gradient. Exact cancellations, convergence, and inputs orthogonal to the learned directions can give smaller changes.
+- The later order-one gate gradient assumes that the batch accesses the learned candidate-logit signal and that the sigmoid derivative and loss leave a nonzero signal. A batch of unseen tokens can still give the smaller gate scale. Momentum can retain the larger scale from earlier batches, so a universal switch step for the SGD gate schedule is undetermined from the source.
+- Optimizer states start at zero, bias correction and momentum coefficients are fixed, and the tuned constants are in a stable finite-step regime. The exponents describe typical RMS scales and assume the relevant momentum numerator does not cancel exactly.

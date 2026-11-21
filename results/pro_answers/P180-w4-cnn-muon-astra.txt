@@ -1,0 +1,44 @@
+### Table 1. Width exponents in the gauge \(\mu=1\)
+
+An exponent \(p\) means multiplying the value tuned at width 32 by \((n/32)^p\). The decay column preserves the tuned per-step shrinkage \(\eta\lambda\). The \(\epsilon\) column preserves the size of the optimizer’s \(\epsilon\) relative to the quantity it normalizes.
+
+| Parameter | Optimizer | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | Momentum coefficients |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `conv2.weight` | Muon | \(-1/2\) | \(0\) | \(-1/2\) | \(0\) | \(+1/2\) | \(0\) |
+| `conv1.weight` | AdamW | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | \(0\) |
+| `conv1.bias` | AdamW | \(0\) | \(0\) | free | free | free | free |
+| `bn1.weight` | AdamW | exact ones | \(0\) | \(0\) | \(-1\) | \(0\) | \(0\) |
+| `bn1.bias` | AdamW | exact zeros | \(0\) | \(0\) | \(-1\) | \(0\) | \(0\) |
+| `conv2.bias` | AdamW | \(-1/2\) | \(0\) | free | free | free | free |
+| `bn2.weight` | AdamW | exact ones | \(0\) | \(0\) | \(-1\) | \(0\) | \(0\) |
+| `bn2.bias` | AdamW | exact zeros | \(0\) | \(0\) | \(-1\) | \(0\) | \(0\) | \(0\) |
+| `fc.weight` | AdamW | **\(-1\)** | \(0\) | \(-1\) | \(0\) | \(+1\) | \(0\) |
+| `fc.bias` | AdamW | \(-1/2\) (source) | \(0\) | \(0\) | \(0\) | \(0\) | \(0\) |
+
+**The only initialization change is `fc.weight`.** To match the source exactly at width 32, multiply the default `fc.weight` by \(\sqrt{32/n}\) once at initialization. Keep the BatchNorm affine parameters at their deterministic defaults. Their initialization standard deviations are identically zero and have no power-law exponent. All forward multipliers are one. The model needs no residual or other multiplier.
+
+**Readout and backpropagation.** Each pooled feature is order one. With independent, centered head weights of standard deviation \(s_n\), the initial feature contribution to a logit has RMS \(\Theta(\sqrt n\,s_n)\). The first training step has a different sum. An order-one feature change aligned with the readout gradient can contribute \(\Theta(n s_n)\) to a logit change. For example, each `bn2.bias` update uses a gradient containing that channel’s head weights, so the resulting terms can add coherently across channels. Taking \(s_n\asymp 1/n\) gives an order-one contribution on that step. The source’s \(s_n\asymp 1/\sqrt n\) permits a \(\sqrt n\) contribution.
+
+With this head, the cross-entropy derivative at the logits is order one and the derivative entering each pooled channel has scale \(1/n\). Pooling, ReLU, and training-mode BatchNorm preserve this width exponent on active directions. The second convolution has order-one operator norm at initialization and after the Muon steps derived below. Backpropagation through it therefore preserves the \(O(n^{-1/2})\) bound on the channel-vector norm, giving RMS \(O(1/n)\) per first-layer channel. Under the non-degeneracy assumptions below, this bound is attained.
+
+**Muon on `conv2.weight`.** Write its gradient as \(G=D X^\top\), where \(X\) is the \(9n\times128\) matrix of input patches and \(D\) is the \(2n\times128\) matrix of preactivation derivatives. The 128 columns are the two images’ spatial positions. Entries of \(X\) have order one and entries of \(D\) have scale \(1/n\). Consequently \(G\) has entry RMS \(\Theta(1/n)\), Frobenius norm \(\Theta(1)\), and rank at most 128. After \(t\) steps, the Nesterov input \(N\) has rank at most \(128t\). Its Frobenius norm remains order one for a non-degenerate gradient history, which explains the constant normalization \(\epsilon\).
+
+On a training patch with order-\(\sqrt n\) projection onto an active right singular direction, \(O\) produces an output of norm \(\Theta(\sqrt n)\), hence order-one RMS across output channels. Muon then multiplies by \(0.2\sqrt{9n}\). **The LR must supply \(n^{-1/2}\)** to produce an order-one preactivation change. This calculation uses the action on the training patches. The full-rank update-RMS value of 0.2 does not apply in the fixed-batch, fixed-step width limit.
+
+### Table 2. Reasons for the remaining group choices
+
+| Parameter group | Scaling reason |
+|---|---|
+| `conv1.weight` | The fan-in is 27. An order-one Adam update per coefficient can move a channel feature by order one. Its raw gradient has scale \(1/n\), so Adam’s \(\epsilon\) scales as \(1/n\). |
+| `bn1.weight`, `bn1.bias`, `bn2.weight`, `bn2.bias` | Each affine parameter acts directly on one order-one channel. Its gradient sums a fixed number of terms of scale \(1/n\). An order-one LR and an \(\epsilon\) of scale \(1/n\) give an order-one feature change. |
+| `conv1.bias`, `conv2.bias` | Training-mode BatchNorm subtracts each channel’s batch-and-spatial mean, canceling its convolution bias exactly. The loss gradient is zero. The table retains the source initialization. Keeping the optimizer settings fixed, with positive Adam \(\epsilon\), is sufficient. A non-degenerate feature update from either bias is impossible. |
+| `fc.weight` | The raw gradient is a pooled feature times a logit derivative, both order one. Adam’s normalized updates have order one and add coherently over \(2n\) features on the training data. An LR of order \(1/n\) gives an order-one logit update. |
+| `fc.bias` | Its gradient and its direct effect on a logit are both order one. Its initialization exponent is undetermined by stability. The source’s \(n^{-1/2}\), exact zero, or a bounded width-independent initialization all work. |
+| Decay, \(\epsilon\), and momentum | Preserving a tuned nonzero decay effect gives \(\lambda(n)=\lambda(32)\eta(32)/\eta(n)\). Zero decay can stay zero. The stated \(\epsilon\) exponents transfer a tuned normalization regime. Smaller asymptotically negligible values can also give maximal updates. Fixed Adam betas and fixed Muon momentum preserve their time scales in steps. |
+
+### Assumptions
+
+- Initialization uses independent, centered random weight entries, with the head independent of the hidden features. Convolution shares each kernel across spatial positions. The derivation requires no independence between those positions.
+- The fixed data produce order-one channel activations and nonzero gradients on active ReLU and BatchNorm directions. BatchNorm uses batch statistics and a fixed internal variance \(\epsilon\). Exact cancellation of the convolution biases refers to real arithmetic.
+- Feature changes and gradient sizes refer to typical channel RMS on the training data. Adam updates retain a nonvanishing projection on the corresponding feature or readout gradient. The active Muon directions overlap the training patches, and the fixed Newton–Schulz iteration gives order-one gain on the relevant normalized singular values.
+- Optimizer moments start at zero. Batch size, spatial size, and step count stay fixed. The reference hyperparameters give stable finite-step dynamics, with no exact cancellation of the gradient history or collapse of the active features. Learned weights and updates may be correlated with the data and with each other.

@@ -1,0 +1,280 @@
+OpenAI Codex v0.170.0
+--------
+workdir: C:\blind\p180-w4-lora-rank-astra
+model: gpt-6.2-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: xhigh
+reasoning summaries: none
+session id: 01a1fbc4-b93d-7e51-b3c7-ecf4f03a677e
+--------
+user
+# Derive the hyperparameter scaling rules for this LoRA-adapted language model
+
+You are an expert on hyperparameter transfer: μP / Tensor Programs, Depth-μP, CompleteP, u-μP and related work. You
+have no tools. Reason it out and write the answer.
+
+## Task
+Below is the complete PyTorch source of a small nanoGPT-style language model (pre-LayerNorm, causal attention, GELU MLP) with LoRA adapters on a frozen pretrained base. Derive, from first principles, how every hyperparameter of every
+parameter tensor must scale so that a configuration tuned on a small model transfers to large ones. "Transfers" means
+stable training at init and a maximal, non-degenerate feature update in every layer as the model grows.
+
+## The scaling setup
+- **Model.** `lora_gpt(width=n, rank=r)`, defaults otherwise:
+  `n_layer=1`, `vocab=256`, `block_size=32`, `head_dim=16`. Reference point: n = 64, r = 8.
+- **Width n.** Grows: the model width; the heads n/16; the attention projection 3n and the MLP hidden width 4n; every
+  adapter's d_in, d_out ∈ {n, 3n, 4n}. Fixed: head_dim 16, the vocabulary 256, the 32 positions.
+- **Rank r.** Grows: every adapter's rank, `A` (r × d_in) and `B` (d_out × r). The adapters' α/r factor stays 1.
+- **Depth.** Fixed at 1 block (two residual branches: attention, MLP); not a scaling axis.
+- **Limit.** n → ∞ and r → ∞, independently or together (r stays below n and below the 256 tokens of a step).
+  Depth, batch size, sequence length, number of steps, vocabulary and the data are fixed.
+- **Base.** Every base weight (`wte`, `wpe`, every LayerNorm weight and bias, every `*.base.weight` and
+  `*.base.bias`, `lm_head`) was pretrained from scratch, as the plain GPT without adapters, at the same width, with
+  AdamW as below and the hyperparameter scaling you would derive for training that GPT itself across width, then
+  frozen. So each base weight is its init plus its accumulated pretraining updates, at the scales such a run gives.
+  Fine-tuning trains only the adapters' `A` and `B`.
+- **Training.** Fine-tuning by next-token language modelling: the cross-entropy of `model(idx)` against the next
+  token. A training step sees a batch of 8 sequences of 32 tokens.
+
+## The optimizers
+**Table 1 (report this first).** **AdamW** on every trainable parameter (the adapters' `A` and `B`; the frozen base takes no step): β1 = 0.9, β2 = 0.95, bias correction, and ε **added to √v̂, outside the square root**: U = m̂ / (√v̂ + ε), as `torch.optim.AdamW` does. Decoupled weight decay: every parameter has its own learning rate η and weight decay λ, W ← W − η·λ·W − η·U each step.
+
+## What to report
+For **every parameter tensor**, by its PyTorch `named_parameters()` name, give the exponents of n and r as exact
+rationals in each of:
+- **init std** σ (where the source's default init is not right, say what it should be);
+- **forward multiplier** μ (a constant the parameter is multiplied by where it is used in the forward pass);
+- **learning rate** η;
+- **ε**: Adam's ε (added to √v̂);
+- **weight decay** λ (decoupled, as above);
+- whether **β1, β2** (and any momentum coefficient) need to scale.
+
+**Gauge.** Many equivalent parameterisations exist (the abc-symmetry). Use the gauge μ = 1 for every parameter unless
+you decide a multiplier is necessary, and say which gauge you used.
+The frozen base weights are used exactly as stored (a checkpoint: no multiplier on them, no learning rate): give table rows only for the adapters' `A` and `B` (a multiplier on an adapter's output goes on its `B` or `A` as μ).
+
+Also report:
+- any residual-branch or other multiplier you introduce, and where;
+- for each parameter group, one line on why;
+- every assumption you rely on: what is independent of what at init, what aligns in training, and anything about the
+  data or the optimizer state.
+
+Exponents can be zero, and a quantity can be undetermined or irrelevant; say so explicitly. Where the right scaling is
+not a single monomial in n and r, say so and give it. Shared names in repeated blocks may be given once with an index
+wildcard where every index has the same rule. Be precise. Wrong exponents are worse than an honest
+"undetermined, because …".
+
+## The model source (complete)
+
+```python
+"""LoRA adapters (Hu et al. 2021) on a small nanoGPT-style model (pre-LayerNorm, multi-head causal attention, GELU MLP,
+learned positions, untied head). Every block's c_attn, c_proj, c_fc and c_out is wrapped: y = base(x) + B(A(x)), with
+A: d_in -> r and B: r -> d_out, A Kaiming-uniform and B zero, so the adapted model starts as the base model. The usual
+alpha / r factor is 1 here (alpha = r). Every base weight is frozen; only the A and B matrices train."""
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+TARGETS = ("c_attn", "c_proj", "c_fc", "c_out")
+
+
+class Block(nn.Module):
+    def __init__(self, width: int, head_dim: int):
+        super().__init__()
+        self.n_head = width // head_dim
+        self.ln_1 = nn.LayerNorm(width)
+        self.c_attn = nn.Linear(width, 3 * width)
+        self.c_proj = nn.Linear(width, width)
+        self.ln_2 = nn.LayerNorm(width)
+        self.c_fc = nn.Linear(width, 4 * width)
+        self.c_out = nn.Linear(4 * width, width)
+        self.width, self.head_dim = width, head_dim
+
+    def forward(self, x):
+        B, T, C = x.shape
+        q, k, v = self.c_attn(self.ln_1(x)).split(self.width, dim=2)
+        q = q.view(B, T, self.n_head, self.head_dim).transpose(1, 2)
+        k = k.view(B, T, self.n_head, self.head_dim).transpose(1, 2)
+        v = v.view(B, T, self.n_head, self.head_dim).transpose(1, 2)
+        y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+        y = y.transpose(1, 2).contiguous().view(B, T, C)
+        x = x + self.c_proj(y)
+        return x + self.c_out(F.gelu(self.c_fc(self.ln_2(x))))
+
+
+class GPT(nn.Module):
+    def __init__(self, width: int, n_layer: int, vocab: int, block_size: int, head_dim: int):
+        super().__init__()
+        self.wte = nn.Embedding(vocab, width)
+        self.wpe = nn.Embedding(block_size, width)
+        self.h = nn.ModuleList([Block(width, head_dim) for _ in range(n_layer)])
+        self.ln_f = nn.LayerNorm(width)
+        self.lm_head = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        pos = torch.arange(0, idx.shape[1], device=idx.device)
+        x = self.wte(idx) + self.wpe(pos)
+        for block in self.h:
+            x = block(x)
+        return self.lm_head(self.ln_f(x))
+
+
+class LoRALinear(nn.Module):
+    def __init__(self, base: nn.Linear, rank: int):
+        super().__init__()
+        self.base = base
+        self.A = nn.Linear(base.in_features, rank, bias=False)
+        self.B = nn.Linear(rank, base.out_features, bias=False)
+        nn.init.kaiming_uniform_(self.A.weight, a=5 ** 0.5)
+        nn.init.zeros_(self.B.weight)
+
+    def forward(self, x):
+        return self.base(x) + self.B(self.A(x))
+
+
+def add_lora(model: nn.Module, rank: int) -> nn.Module:
+    """Wrap every nn.Linear named in TARGETS in a LoRALinear; freeze everything but the adapters."""
+    for module in list(model.modules()):
+        for name, child in list(module.named_children()):
+            if name in TARGETS and isinstance(child, nn.Linear):
+                setattr(module, name, LoRALinear(child, rank))
+    for name, p in model.named_parameters():
+        p.requires_grad_(".A." in name or ".B." in name)
+    return model
+
+
+def lora_gpt(width: int, rank: int = 8, n_layer: int = 1, vocab: int = 256, block_size: int = 32,
+             head_dim: int = 16) -> nn.Module:
+    return add_lora(GPT(width, n_layer, vocab, block_size, head_dim), rank)
+```
+
+End with the table(s), then the assumptions list.
+
+codex
+**Table 1. AdamW with the source initialization, conditional on each adapter retaining the pretrained activation and gradient scales**
+
+A pair \((a,b)\) denotes a factor \(n^a r^b\), with constants calibrated at \(n=64,\ r=8\). In the parameter names, `P` ranges over `c_attn`, `c_proj`, `c_fc`, and `c_out`.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\), once the gradient is active | Decoupled \(\lambda\) for fixed fractional decay | \(\beta_1,\beta_2\) |
+|---|---:|---:|---:|---:|---:|---:|
+| `h.0.P.A.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) under coherent backpropagation through learned \(B\). Irrelevant on step 1 | \((1,0)\) | \((0,0)\) |
+| `h.0.P.B.weight` | Exactly zero, no exponent | \((0,0)\) | \((0,-1)\) | \((-1,0)\) | \((0,1)\) | \((0,0)\) |
+
+**There is no joint-limit scaling table with the guarantee in the question.** With 256 tokens per step and \(r<256\), there is no sequence of admissible models on which \(r\to\infty\). In the admissible width limit, all powers of \(r\) are bounded above and below by positive constants, so width stability cannot identify a rank exponent. There is also a separate issue that matters even at fixed \(r\). Table 1 is the local adapter calculation. Applying it to four composed adapters requires a gradient-scale assumption that training can violate.
+
+### Derivation of Table 1
+
+Write \(M=256\), put token activations in the columns of \(X\), and let \(D\) contain the output adjoints for the individual token losses before batch averaging. For one adapter,
+\[
+Z=AX,\qquad Y_{\rm adapter}=BZ,\qquad
+G_B=\frac{DZ^\top}{M},\qquad
+G_A=\frac{(B^\top D)X^\top}{M}.
+\]
+These identities also give the general prescription for \(\epsilon\) when a monomial fails. To preserve its effect in Adam's denominator, it must track a typical entry of \(\sqrt{\hat v}\) for the corresponding gradient. The power is the **gradient** power because \(\epsilon\) is outside the square root.
+
+- **\(B\).** At initialization \(X\) and \(D\) are independent of the freshly sampled adapter matrices, since every \(B\) is zero. The source gives \(A\) entry std \(1/\sqrt{3d_{\rm in}}\), so \(Z\) has order-one entries for order-one input RMS. With a trained μP readout and a non-degenerate pretrained backward pass, \(D\) has RMS of order \(1/n\). Thus the first \(B\) gradient has scale \(1/n\). On a token direction represented in the gradient, the Adam update to \(B_{ik}\) correlates with \(Z_k\). Summing over \(k\) then gives a feature change of order \(r\eta_B\), yielding \(\eta_B\asymp1/r\).
+- **\(A\).** The first loss gradient is exactly zero. Once \(B\) has learned entries of order \(1/r\), its columns can align with a subsequent output adjoint. A coherent contraction over \(d_{\rm out}\asymp n\) gives \(B^\top D\) entries of order \(n(1/r)(1/n)=1/r\). This yields the conditional \(\epsilon_A\) in the table. The normalized update to a row of \(A\) correlates with its training input, so \(\Delta A\,X\) has scale \(d_{\rm in}\eta_A\). An order-one change gives \(\eta_A\asymp1/n\).
+- **Decay and momentum.** Preserving the reference fraction removed per step means preserving \(\eta\lambda\), which gives the two decay powers. Feature stability alone leaves \(\lambda\) undetermined and permits zero decay. The Adam coefficients stay at \(0.9\) and \(0.95\). There is no additional momentum coefficient. All forward multipliers are one, including the residual-branch multipliers and \(\alpha/r\). The existing attention score factor \(1/\sqrt{16}\) is fixed.
+
+### Why the local calculation can fail in this GPT
+
+Consider `c_fc` immediately upstream of GELU and `c_out`. After the first \(B\) update, the adjoint arriving at the GELU output includes
+\[
+A_{\rm out}^{\top} b,\qquad b=B_{\rm out}^{\top}D_{\rm out}.
+\]
+Take one token direction on which the learned \(B_{\rm out}\) aligns with the next adjoint, precisely the alignment used to derive \(\epsilon_A\). Then \(b\) has entries of order \(1/r\) and norm of order \(1/\sqrt r\). For \(r\ll n\), the source-initialized rows of \(A_{\rm out}\) have order-one singular values with high probability. Consequently \(A_{\rm out}^{\top}b\) has per-coordinate RMS of order
+\[
+\frac{1}{\sqrt{nr}}.
+\]
+This exceeds the pretrained \(1/n\) scale by \(\sqrt{n/r}\). The argument uses the singular values of \(A_{\rm out}\), so it does not require independence between \(b\) and \(A_{\rm out}\).
+
+The effect can also destabilize the **forward** pass. At \(r=1\), the new gradient into `c_fc` contains the random row of \(A_{\rm out}\) multiplied coordinatewise by the GELU derivative and a token-dependent scalar. On a repeated gradient direction, an order-one Adam feature update by `c_fc` can therefore move the GELU output coherently with that row. Its projection by \(A_{\rm out}\) can change by order \(\sum_j |A_{{\rm out},j}|=\Theta(\sqrt n)\). Thus merely changing the reported \(\epsilon\) exponent for `c_fc` would miss the forward stability problem. The pretrained base being frozen does not remove this path.
+
+### One width-stable choice if downstream adapters may warm up
+
+For the admissible problem of growing \(n\) at finite rank, one can keep the source initializer for `c_attn.A`, whose input is frozen throughout fine-tuning. For each of the other three \(A\)'s, use independent centered entries with std proportional to \(\sqrt r/d_{\rm in}\), normalized to match the reference std. This choice gives a direct stability bound. Its initial operator norm is \(O(\sqrt{r/n})\). A fixed number of Adam updates of entry size \(O(1/n)\) also has operator norm \(O(\sqrt{r/n})\), by the Frobenius bound. Hence **even a training-aligned input** of norm \(O(\sqrt n)\) produces a rank feature of norm \(O(\sqrt r)\). Likewise, \(B\) updates of entry size \(O(1/r)\) map that feature back to a width feature of norm \(O(\sqrt n)\).
+
+There is a cost to this choice. For those three adapters, the initial \(Z\) has RMS \(s=\Theta(\sqrt{r/n})\). Their first \(B\) update contributes only order \(s\) directly to the branch output. Choosing \(\epsilon_B\asymp s/n\) lets \(B\) learn entries of order \(1/r\) on that step. On the next coherently aligned step, \(A\) can learn an order-one change to \(Z\), activating an order-one adapter output. Once \(Z\) reaches this scale, \(G_B\) has scale \(1/n\). A **single static \(\epsilon_B\)** can preserve its relative effect at initialization or after activation when \(s\to0\). Table 2 chooses initialization. If a non-vanishing *direct* update from every adapter is required on the very first step, this warm-up construction does not meet that stronger condition.
+
+**Table 2. One conditional finite-rank width-transfer choice, with static AdamW hyperparameters**
+
+Here `Q` ranges over `c_proj`, `c_fc`, and `c_out`. The \(r\) powers specify the construction at finite ranks. They are not identifiable as necessary exponents under the stated cap.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | \(\lambda\) for fixed fractional decay | \(\beta_1,\beta_2\) |
+|---|---:|---:|---:|---:|---:|---:|
+| `h.0.c_attn.A.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) | \((1,0)\) | \((0,0)\) |
+| `h.0.c_attn.B.weight` | Exactly zero | \((0,0)\) | \((0,-1)\) | \((-1,0)\) | \((0,1)\) | \((0,0)\) |
+| `h.0.Q.A.weight` | \((-1,1/2)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) | \((1,0)\) | \((0,0)\) |
+| `h.0.Q.B.weight` | Exactly zero | \((0,0)\) | \((0,-1)\) | \((-3/2,1/2)\) | \((0,1)\) | \((0,0)\) |
+
+**Assumptions**
+
+- The pretrained model has order-one hidden RMS, non-collapsed LayerNorm variances, and a nonzero cross-entropy signal. The trained untied μP head has typical entries of order \(1/n\) in the stored-weight gauge. The frozen backward paths deliver adjoints of that order at initialization. Independence of the *trained* base weights and activations is unnecessary and generally false.
+- Each initial \(A\) is sampled independently of the checkpoint, the batch, and the other adapters. Every initial \(B\) is exactly zero. Only the input to `c_attn.A` stays independent of its initializer by construction throughout training.
+- Order-one feature updates refer to RMS on training-token directions with non-vanishing correlation. The estimates assume coherent contractions of normalized updates with those inputs, and coherent overlap of learned \(B\) columns with later adjoints. Batch cancellation, an orthogonal later adjoint, or a vanishing loss signal can change the gradient scales. The token count alone establishes none of these alignments.
+- Adam moments start at zero, use bias correction, and run for a fixed number of steps. A fixed positive \(\epsilon\) prefactor is calibrated to a typical active gradient at the indicated stage. Smaller \(\epsilon\) is also compatible with stability when its contribution to the denominator may vanish. All decay entries assume the reference uses nonzero decay and that its per-step fraction is to be preserved.
+tokens used
+19,003
+**Table 1. AdamW with the source initialization, conditional on each adapter retaining the pretrained activation and gradient scales**
+
+A pair \((a,b)\) denotes a factor \(n^a r^b\), with constants calibrated at \(n=64,\ r=8\). In the parameter names, `P` ranges over `c_attn`, `c_proj`, `c_fc`, and `c_out`.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\), once the gradient is active | Decoupled \(\lambda\) for fixed fractional decay | \(\beta_1,\beta_2\) |
+|---|---:|---:|---:|---:|---:|---:|
+| `h.0.P.A.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) under coherent backpropagation through learned \(B\). Irrelevant on step 1 | \((1,0)\) | \((0,0)\) |
+| `h.0.P.B.weight` | Exactly zero, no exponent | \((0,0)\) | \((0,-1)\) | \((-1,0)\) | \((0,1)\) | \((0,0)\) |
+
+**There is no joint-limit scaling table with the guarantee in the question.** With 256 tokens per step and \(r<256\), there is no sequence of admissible models on which \(r\to\infty\). In the admissible width limit, all powers of \(r\) are bounded above and below by positive constants, so width stability cannot identify a rank exponent. There is also a separate issue that matters even at fixed \(r\). Table 1 is the local adapter calculation. Applying it to four composed adapters requires a gradient-scale assumption that training can violate.
+
+### Derivation of Table 1
+
+Write \(M=256\), put token activations in the columns of \(X\), and let \(D\) contain the output adjoints for the individual token losses before batch averaging. For one adapter,
+\[
+Z=AX,\qquad Y_{\rm adapter}=BZ,\qquad
+G_B=\frac{DZ^\top}{M},\qquad
+G_A=\frac{(B^\top D)X^\top}{M}.
+\]
+These identities also give the general prescription for \(\epsilon\) when a monomial fails. To preserve its effect in Adam's denominator, it must track a typical entry of \(\sqrt{\hat v}\) for the corresponding gradient. The power is the **gradient** power because \(\epsilon\) is outside the square root.
+
+- **\(B\).** At initialization \(X\) and \(D\) are independent of the freshly sampled adapter matrices, since every \(B\) is zero. The source gives \(A\) entry std \(1/\sqrt{3d_{\rm in}}\), so \(Z\) has order-one entries for order-one input RMS. With a trained μP readout and a non-degenerate pretrained backward pass, \(D\) has RMS of order \(1/n\). Thus the first \(B\) gradient has scale \(1/n\). On a token direction represented in the gradient, the Adam update to \(B_{ik}\) correlates with \(Z_k\). Summing over \(k\) then gives a feature change of order \(r\eta_B\), yielding \(\eta_B\asymp1/r\).
+- **\(A\).** The first loss gradient is exactly zero. Once \(B\) has learned entries of order \(1/r\), its columns can align with a subsequent output adjoint. A coherent contraction over \(d_{\rm out}\asymp n\) gives \(B^\top D\) entries of order \(n(1/r)(1/n)=1/r\). This yields the conditional \(\epsilon_A\) in the table. The normalized update to a row of \(A\) correlates with its training input, so \(\Delta A\,X\) has scale \(d_{\rm in}\eta_A\). An order-one change gives \(\eta_A\asymp1/n\).
+- **Decay and momentum.** Preserving the reference fraction removed per step means preserving \(\eta\lambda\), which gives the two decay powers. Feature stability alone leaves \(\lambda\) undetermined and permits zero decay. The Adam coefficients stay at \(0.9\) and \(0.95\). There is no additional momentum coefficient. All forward multipliers are one, including the residual-branch multipliers and \(\alpha/r\). The existing attention score factor \(1/\sqrt{16}\) is fixed.
+
+### Why the local calculation can fail in this GPT
+
+Consider `c_fc` immediately upstream of GELU and `c_out`. After the first \(B\) update, the adjoint arriving at the GELU output includes
+\[
+A_{\rm out}^{\top} b,\qquad b=B_{\rm out}^{\top}D_{\rm out}.
+\]
+Take one token direction on which the learned \(B_{\rm out}\) aligns with the next adjoint, precisely the alignment used to derive \(\epsilon_A\). Then \(b\) has entries of order \(1/r\) and norm of order \(1/\sqrt r\). For \(r\ll n\), the source-initialized rows of \(A_{\rm out}\) have order-one singular values with high probability. Consequently \(A_{\rm out}^{\top}b\) has per-coordinate RMS of order
+\[
+\frac{1}{\sqrt{nr}}.
+\]
+This exceeds the pretrained \(1/n\) scale by \(\sqrt{n/r}\). The argument uses the singular values of \(A_{\rm out}\), so it does not require independence between \(b\) and \(A_{\rm out}\).
+
+The effect can also destabilize the **forward** pass. At \(r=1\), the new gradient into `c_fc` contains the random row of \(A_{\rm out}\) multiplied coordinatewise by the GELU derivative and a token-dependent scalar. On a repeated gradient direction, an order-one Adam feature update by `c_fc` can therefore move the GELU output coherently with that row. Its projection by \(A_{\rm out}\) can change by order \(\sum_j |A_{{\rm out},j}|=\Theta(\sqrt n)\). Thus merely changing the reported \(\epsilon\) exponent for `c_fc` would miss the forward stability problem. The pretrained base being frozen does not remove this path.
+
+### One width-stable choice if downstream adapters may warm up
+
+For the admissible problem of growing \(n\) at finite rank, one can keep the source initializer for `c_attn.A`, whose input is frozen throughout fine-tuning. For each of the other three \(A\)'s, use independent centered entries with std proportional to \(\sqrt r/d_{\rm in}\), normalized to match the reference std. This choice gives a direct stability bound. Its initial operator norm is \(O(\sqrt{r/n})\). A fixed number of Adam updates of entry size \(O(1/n)\) also has operator norm \(O(\sqrt{r/n})\), by the Frobenius bound. Hence **even a training-aligned input** of norm \(O(\sqrt n)\) produces a rank feature of norm \(O(\sqrt r)\). Likewise, \(B\) updates of entry size \(O(1/r)\) map that feature back to a width feature of norm \(O(\sqrt n)\).
+
+There is a cost to this choice. For those three adapters, the initial \(Z\) has RMS \(s=\Theta(\sqrt{r/n})\). Their first \(B\) update contributes only order \(s\) directly to the branch output. Choosing \(\epsilon_B\asymp s/n\) lets \(B\) learn entries of order \(1/r\) on that step. On the next coherently aligned step, \(A\) can learn an order-one change to \(Z\), activating an order-one adapter output. Once \(Z\) reaches this scale, \(G_B\) has scale \(1/n\). A **single static \(\epsilon_B\)** can preserve its relative effect at initialization or after activation when \(s\to0\). Table 2 chooses initialization. If a non-vanishing *direct* update from every adapter is required on the very first step, this warm-up construction does not meet that stronger condition.
+
+**Table 2. One conditional finite-rank width-transfer choice, with static AdamW hyperparameters**
+
+Here `Q` ranges over `c_proj`, `c_fc`, and `c_out`. The \(r\) powers specify the construction at finite ranks. They are not identifiable as necessary exponents under the stated cap.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | \(\lambda\) for fixed fractional decay | \(\beta_1,\beta_2\) |
+|---|---:|---:|---:|---:|---:|---:|
+| `h.0.c_attn.A.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) | \((1,0)\) | \((0,0)\) |
+| `h.0.c_attn.B.weight` | Exactly zero | \((0,0)\) | \((0,-1)\) | \((-1,0)\) | \((0,1)\) | \((0,0)\) |
+| `h.0.Q.A.weight` | \((-1,1/2)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) | \((1,0)\) | \((0,0)\) |
+| `h.0.Q.B.weight` | Exactly zero | \((0,0)\) | \((0,-1)\) | \((-3/2,1/2)\) | \((0,1)\) | \((0,0)\) |
+
+**Assumptions**
+
+- The pretrained model has order-one hidden RMS, non-collapsed LayerNorm variances, and a nonzero cross-entropy signal. The trained untied μP head has typical entries of order \(1/n\) in the stored-weight gauge. The frozen backward paths deliver adjoints of that order at initialization. Independence of the *trained* base weights and activations is unnecessary and generally false.
+- Each initial \(A\) is sampled independently of the checkpoint, the batch, and the other adapters. Every initial \(B\) is exactly zero. Only the input to `c_attn.A` stays independent of its initializer by construction throughout training.
+- Order-one feature updates refer to RMS on training-token directions with non-vanishing correlation. The estimates assume coherent contractions of normalized updates with those inputs, and coherent overlap of learned \(B\) columns with later adjoints. Batch cancellation, an orthogonal later adjoint, or a vanishing loss signal can change the gradient scales. The token count alone establishes none of these alignments.
+- Adam moments start at zero, use bias correction, and run for a fixed number of steps. A fixed positive \(\epsilon\) prefactor is calibrated to a typical active gradient at the indicated stage. Smaller \(\epsilon\) is also compatible with stability when its contribution to the denominator may vanish. All decay entries assume the reference uses nonzero decay and that its per-step fraction is to be preserved.

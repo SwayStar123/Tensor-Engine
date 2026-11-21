@@ -1,0 +1,60 @@
+**Table 1. Relative-step Adafactor with \(1/L\) on each residual branch**
+
+Each pair \((a,b)\) multiplies the reference hyperparameter by \((n/256)^a L^b\). The gauge is \(\mu=1\) for every stored tensor. The learning rate \(\eta\) in the table is the **relative** learning rate used in the question. For every row, \(\beta_1=0.9\) and \(\beta_2=0.95\) have exponents \((0,0)\). The first moment \(M\) supplies the momentum.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | Relative \(\eta\) | Squared-gradient floor \(\epsilon_1\) | Decoupled \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) |
+| `blocks.*.attn_norm.weight` | exactly ones | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-2,-2)\) | \((1/2,0)\) |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-2,-2)\) | \((1/2,0)\) |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-2,-2)\) | \((1/2,0)\) |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-2,-2)\) | \((1/2,0)\) |
+| `blocks.*.mlp_norm.weight` | exactly ones | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-2,-2)\) | \((1/2,0)\) |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-2,-2)\) | \((1/2,0)\) |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-2,-2)\) | \((-2,-2)\) | \((1/2,0)\) |
+| `norm.weight` | exactly ones | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((0,0)\) |
+
+For clarity, the `blocks.*.mlp.w2.weight` rule is the same as `mixer.wo.weight`: \(\sigma=(-1/2,0)\), \(\mu=(0,0)\), \(\eta=(-1/2,0)\), \(\epsilon_1=(-2,-2)\), and \(\lambda=(1/2,0)\).
+
+**Initialization and forward pass.** Keep the source initialization for the embedding, all block matrices, and all RMSNorm gains. A gain initialized to ones has exactly zero standard deviation, so its std exponents are irrelevant. Its parameter RMS is one. Multiply a freshly default-initialized `out.weight` by \(\sqrt{256/n}\). This preserves its reference initialization and gives it std proportional to \(1/n\). A zero-initialized readout would be frozen by this optimizer because its parameter RMS would be zero.
+
+Use the following two residual additions. The coefficient is one at the reference depth. The fixed head dimension preserves the attention score factor \(1/\sqrt{64}\), the QK normalization, and the RoPE frequencies.
+
+```python
+x = x + self.mixer(self.attn_norm(x)) / L
+x = x + self.mlp(self.mlp_norm(x)) / L
+```
+
+**Depth derivation.** Let \(a_L\) multiply each branch. At initialization the final projection of each branch is centered and independent of its input. The \(2L\) residual increments therefore accumulate with coordinate RMS of order \(\sqrt{2L}\,a_L\). During learning, branch changes can share a direction selected by the loss. If each **unscaled** branch changes by order one, their coherent contribution has order \(2L a_L\). Choosing \(a_L=1/L\) gives an order-one learned contribution and an initial random contribution of order \(L^{-1/2}\). The internal Q, K, V and SwiGLU features can consequently take order-one steps even at large depth.
+
+**Width derivation.** A block matrix contracts \(\Theta(n)\) order-one input coordinates. Its centered initial weights add in RMS, giving the fan-in std \(\Theta(n^{-1/2})\). A learned row update has a component aligned with a training input, so its contraction can add over \(\Theta(n)\) coordinates coherently. An order-one preactivation update therefore takes an absolute entry step of order \(1/n\). Dividing by the matrix RMS of order \(1/\sqrt n\) gives the relative rate \(\eta=\Theta(n^{-1/2})\).
+
+The readout also needs an absolute entry step of order \(1/n\). Its initial scale matters in the backward pass as well. An order-one feature change aligned with a readout row can move a logit by order \(n\sigma_{\rm out}\). Taking \(\sigma_{\rm out}=\Theta(1/n)\) makes this order one and gives a constant relative rate. Initial logits have RMS \(\Theta(n^{-1/2})\), and the cross-entropy still supplies an order-one-in-\(n,L\) logit gradient. Multiplication by the transposed readout then gives a residual-stream gradient of order \(1/n\) per coordinate. The identity path carries this scale through the stack. Entering a residual branch supplies the additional \(1/L\).
+
+**Optimizer derivation.** If a gradient history scales by \(g\), scaling \(\epsilon_1\) by \(g^2\) scales both second-moment marginals by \(g^2\). Their outer product divided by their total scales by \(g^2\) as well. The row and column counts cancel in this reconstruction, including for a one-row gain tensor. The bias-corrected numerator scales by \(g\), leaving the normalized update and its RMS clipping on the same scale. Thus the \(\epsilon_1\) column is the **square** of the gradient scale in Table 2.
+
+The decay column preserves the tuned fractional shrinkage \(\eta\lambda\). This also preserves the factor by which decay changes the parameter RMS immediately before the gradient step. Stability alone does not uniquely determine either regularizer. A group with zero decay can keep zero decay, and a negligible positive \(\epsilon_1\) can be made smaller if preserving its tuned effect is unnecessary.
+
+**Table 2. Gradient scales and parameter-group rationale**
+
+| Parameter group | Typical active \(G_{ij}\) | Reason |
+|---|---:|---|
+| Token embedding | \(n^{-1}\) | A lookup receives the residual-stream gradient summed over occurrences of that token. An order-one entry step directly changes the looked-up feature by order one. |
+| Block RMSNorm gains | \(n^{-1}L^{-1}\) | Each gain multiplies one order-one coordinate and receives a gradient only through its branch. Its forward update has no fan-in sum. |
+| Q and K projections | \(n^{-1}L^{-1}\) | Per-head normalization, rotation and score differentiation operate in fixed dimension. Four query heads per KV head give a fixed sharing factor. The projections themselves contract width \(n\). |
+| V projection | \(n^{-1}L^{-1}\) | Attention mixes a fixed number of token positions, and GQA sums a fixed number of head contributions in backward. |
+| Attention output and SwiGLU down projections | \(n^{-1}L^{-1}\) | Their weight gradients multiply an order-one input by the residual-stream gradient divided by \(L\). Both have fan-in proportional to \(n\). |
+| SwiGLU gate and up projections | \(n^{-1}L^{-1}\) | Backpropagation through the down projection preserves the branch gradient scale. The SiLU derivative and the other gate factor have order-one scale. |
+| Final RMSNorm gain | \(n^{-1}\) | Each gain receives the readout’s feature gradient directly and multiplies a single normalized feature. |
+| Untied readout | \(1\) | Its gradient is the outer product of the cross-entropy logit gradient and the normalized features, summed over a fixed batch. |
+
+**Assumptions**
+
+- Widths realize the stated head counts, for example along multiples of 256. Vocabulary, head dimension, GQA ratio, batch size, sequence length, loss reduction, and training-step count are fixed.
+- Initial matrix draws are centered and independent across tensors and layers. Each fresh branch output projection is independent of the features it projects. The final features are independent of the initial readout. Tokens and positions within a sequence may be correlated.
+- Activations and their relevant Jacobians have non-degenerate typical scales. Training inputs excite the attention and MLP paths. For example, if all values in a causal prefix coincide, its attention output is independent of its scores and that prefix supplies zero Q/K gradient.
+- On active training directions, normalized matrix updates retain order-one alignment in the fan-in contraction. Across depth, branch updates have a nonvanishing common projection on a loss-relevant direction. At the first step this is supported by the common descent sign of the diagonally preconditioned gradient. Later steps assume momentum and minibatch changes preserve a learning signal. These are statements about typical active features and directions.
+- Moment states start at zero or at consistently scaled values. Over the fixed training horizon the parameter RMS stays on its stated scale, the tuned decay factor stays positive and bounded away from zero, and clipping introduces no additional power of \(n\) or \(L\). Embedding rows absent from the batch have zero current data gradient. Their frequency, and the imbalance among vocabulary rows in the readout, can affect reference constants.

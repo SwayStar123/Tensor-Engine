@@ -1,0 +1,57 @@
+Use a multiplier \(r_L=1/L\) on **each residual branch**, immediately before adding it to the residual stream. Use \(\mu=1\) on every parameter. This preserves the source’s forward multipliers at the reference depth \(L=1\). In this gauge, each branch can learn an order-one change in its internal features, its own contribution to the residual stream is order \(1/L\), and the \(2L\) branches together can produce an order-one learned change.
+
+**Width scaling.** A hidden projection sums \(\Theta(n)\) terms. Centered initialization therefore calls for weight standard deviation \(\Theta(n^{-1/2})\) to produce order-one coordinates. A *learned update* has a different sum. On an active training input \(z\), the row update is correlated with \(z\), so \((\Delta Wz)_i\) has scale \(n\) times the per-entry update. The maximal per-entry update is consequently \(\Theta(n^{-1})\). This applies to the untied output projection too. Embedding lookup and elementwise RMSNorm gains have no such sum, so their maximal per-entry update is \(\Theta(1)\).
+
+Initialize `out.weight` with standard deviation \(\Theta(n^{-1})\), matching the scale of its first learned update. This gives initial logits of RMS order \(n^{-1/2}\) and allows an order-one first logit update. To see why PyTorch’s default is too large here, consider the final RMSNorm gain alone. With readout standard deviation \(\sigma_{\rm out}\), each gain gradient has typical size \(\Theta(\sigma_{\rm out})\). An order-one sign-like gain update then has a first-order effect of order \(n\sigma_{\rm out}\) in the loss direction. The default \(\Theta(n^{-1/2})\) would make that effect grow as \(\sqrt n\).
+
+**Depth and gradient scaling.** The cross-entropy logit derivative \(p-e_y\) has width-independent scale. Multiplication by the chosen readout transpose gives a residual-stream derivative of typical coordinate size \(\Theta(1/n)\). The skip connections carry that derivative through the network. Entering a branch introduces one factor of \(r_L\), so a typical active block weight or block gain has raw gradient scale \(s=\Theta(r_L/n)\).
+
+At the first step, the data update of either optimizer has a common projection onto loss descent across layers. For a block matrix, the magnitude of that first-order contribution is
+\[
+\underbrace{\Theta(n^2)}_{\text{entries}}\,
+\underbrace{\Theta(r_L/n)}_{\text{gradient per entry}}\,
+\underbrace{\Theta(1/n)}_{\text{update per entry}}
+=\Theta(r_L).
+\]
+A block gain gives the same result from \(n\) entries with order-one updates. Summing over depth gives \(\Theta(Lr_L)\), which selects \(r_L=\Theta(1/L)\) for maximal internal updates and a bounded, nonvanishing aggregate effect. At initialization, the centered branch outputs instead accumulate in RMS as \(\Theta(\sqrt{2L}\,r_L)\). Thus the initial residual stream stays bounded even though the learned branch contributions can add coherently.
+
+**Optimizer scaling.** Rescaling a group’s gradient history by \(s>0\) rescales the MARS corrected gradients and first moments by \(s\), and the Adam second moments by \(s^2\). Scaling Adam’s \(\epsilon\) by \(s\) therefore preserves its normalized update. Lion’s sign already has this invariance. For nonzero decoupled decay, preserve the tuned fractional shrinkage \(\eta\lambda\) per step. All momentum coefficients have exponents \((0,0)\), including the coefficients entering the MARS correction.
+
+These conventions preserve the roles of the tuned \(\epsilon\) and \(\lambda\). Feature-update size alone determines neither one uniquely. For example, on typical active entries Adam constrains the effective step \(\eta/(1+\epsilon/s)\). A smaller positive \(\epsilon=o(s)\) still permits maximal updates, and a decay tuned to zero stays exactly zero.
+
+### Table 1. MARS-AdamW
+
+Each pair \((a,b)\) denotes a multiplier \((n/256)^a L^b\) on the corresponding reference hyperparameter. **Ones** means initialization at exactly one, with standard deviation identically zero and hence no standard-deviation exponents. The source’s initialization has the indicated scaling for every tensor except `out.weight`. Keep \(\beta_1=0.95\), \(\beta_2=0.99\), and the correction coefficient \(0.475\).
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | A lookup directly updates an active token feature and receives the residual-stream gradient. |
+| `blocks.*.attn_norm.weight`<br>`blocks.*.mlp_norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | A gain directly multiplies one normalized feature. Its gradient passes through one branch multiplier. |
+| `blocks.*.mixer.wq.weight`<br>`blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Both projections have width-sized fan-in. QK normalization, RoPE, and the score contraction operate within a fixed-size head. |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Each value coordinate has width-sized fan-in and serves a fixed group of four query heads. |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | The projection sums over the concatenated heads, and its output enters the scaled residual branch. |
+| `blocks.*.mlp.w1.weight`<br>`blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Both input projections have fan-in \(n\). The SwiGLU product has order-one factors. |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Its fan-in is \(11n/4\), and its output enters the scaled residual branch. |
+| `norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | The final gain receives the readout-transposed loss gradient directly. |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | Its raw gradient is a logit derivative times an order-one feature. Its learned row update sums coherently over width. |
+
+### Table 2. MARS-Lion
+
+Keep \(\beta_1=\beta_2=0.95\) and the correction coefficient \(0.475\). Lion has no \(\epsilon\). The same feature-update and fractional-decay arguments apply to each group.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Lion \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | — | \((0,0)\) |
+| `blocks.*.attn_norm.weight`<br>`blocks.*.mlp_norm.weight` | Ones | \((0,0)\) | \((0,0)\) | — | \((0,0)\) |
+| `blocks.*.mixer.wq.weight`<br>`blocks.*.mixer.wk.weight`<br>`blocks.*.mixer.wv.weight`<br>`blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | — | \((1,0)\) |
+| `blocks.*.mlp.w1.weight`<br>`blocks.*.mlp.w3.weight`<br>`blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | — | \((1,0)\) |
+| `norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((0,0)\) | — | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | — | \((1,0)\) |
+
+### Assumptions
+
+- **Initialization.** Embedding and matrix entries are independently sampled, centered, and have bounded standardized moments. In particular, `wo` and `w2` are fresh centered matrices conditional on their respective branch inputs and internal features. This gives the initial depth variance sum even though successive residual states are dependent.
+- **Feature and gradient propagation.** Orders refer to typical active coordinates or feature RMS on the training batch. Normalized features have order-one RMS. Over the fixed training horizon, hidden projections, normalization Jacobians on active directions, and residual Jacobian products preserve the indicated typical scales. Head dimension, GQA sharing factor, sequence length, dtype, and RMSNorm numerical epsilon are fixed.
+- **Learning alignment.** A dense row update has a nonvanishing empirical correlation with a relevant training feature. Query and key updates have an active component that survives QK normalization. Across depth, a nonvanishing fraction of branches contribute in a common loss-relevant direction. At step one the sign of the first-order data contribution follows directly from \(g_{ij}U_{ij}\ge 0\). At later steps, useful alignment with optimizer history is an assumption.
+- **Data.** Batch size, loss reduction, vocabulary, and number of steps are fixed. The batch supplies nonzero loss signals and contexts with distinguishable values. This qualification matters for this model. If every sequence consists of a single repeated token, the values within each sequence are identical at every position. Every causal attention average then returns that same value for any queries and keys, making the Q and K data gradients exactly zero under either optimizer.
+- **Optimizer state.** Moments start at zero, \(c_1=g_1\), and the reference step and decay constants are in a stable range. Current and previous gradients may be correlated. The scale argument only requires that their fixed-coefficient MARS combination and momentum history retain typical active signal over the steps in question.

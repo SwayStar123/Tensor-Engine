@@ -1,0 +1,264 @@
+OpenAI Codex v0.170.0
+--------
+workdir: C:\blind\p180-w4-llama-normuon-astra
+model: gpt-6.2-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: xhigh
+reasoning summaries: none
+session id: 01a1fbd3-3037-7532-a292-59f0c520b989
+--------
+user
+# Derive the hyperparameter scaling rules for this Llama language model
+
+You are an expert on hyperparameter transfer: μP / Tensor Programs, Depth-μP, CompleteP, u-μP and related work. You
+have no tools. Reason it out and write the answer.
+
+## Task
+Below is the complete PyTorch source of a Llama-style decoder-only language model (pre-norm, GQA attention with QK-norm and RoPE, SwiGLU). Derive, from first principles, how every hyperparameter of every
+parameter tensor must scale so that a configuration tuned on a small model transfers to large ones. "Transfers" means
+stable training at init and a maximal, non-degenerate feature update in every layer as the model grows.
+
+## The scaling setup
+- **Model.** `Llama(width=n, depth=L)`, defaults otherwise: `vocab=50304`, `head_dim=64`, `qk_norm=True`.
+  Reference point: n = 256, L = 1.
+- **Width n.** Grows: the model width, the number of query heads n/64, the number of key/value heads n/256 (heads / 4),
+  the SwiGLU hidden width 11n/4. Fixed: head_dim, the vocabulary.
+- **Depth L.** The number of blocks; each block has two residual branches (attention, SwiGLU), so the network has 2L
+  residual branches.
+- **Limit.** n → ∞ and L → ∞, independently or together. Batch size, sequence length, number of steps, vocabulary
+  and the data are fixed.
+- **Training.** Next-token language modelling: the cross-entropy of `model(idx)` against the next token. A training step sees a batch of 8 sequences of 32 tokens.
+
+## The optimizers
+**Table 1 (report this first).** **NorMuon** on `blocks.*.mixer.wk.weight`, `blocks.*.mixer.wo.weight`, `blocks.*.mixer.wq.weight`, `blocks.*.mixer.wv.weight`, `blocks.*.mlp.w1.weight`, `blocks.*.mlp.w2.weight`, `blocks.*.mlp.w3.weight` (the matrices whose two dimensions both grow with n), each viewed as its stored (fan_out × fan_in) matrix: EMA momentum M ← β·M + (1 − β)·G with β = 0.95; O = Newton–Schulz (quintic, a fixed number of iterations) of M / (‖M‖_F + ε), O ≈ polar(M); a per-row second moment, one per output unit (row i, its length-fan_in vector): V_i ← 0.95·V_i + 0.05·mean_j O_ij² (V zero-initialised, not bias-corrected); Ô = O / (√V + ε) row by row; U = 0.2·Ô / RMS(Ô), RMS over all entries of the matrix (the step's entry RMS is exactly 0.2). One ε serves both places. **AdamW** (β1 = 0.9, β2 = 0.95, bias correction, U = m̂ / (√v̂ + ε), ε added to √v̂ outside the square root, as `torch.optim.AdamW`) on every other parameter: `blocks.*.attn_norm.weight`, `blocks.*.mlp_norm.weight`, `norm.weight`, `out.weight`, `tok.weight`. Every parameter has its own learning rate η and decoupled weight decay λ (W ← W − η·λ·W − η·U each step).
+
+**Table 2.** **AdaMuon** on `blocks.*.mixer.wk.weight`, `blocks.*.mixer.wo.weight`, `blocks.*.mixer.wq.weight`, `blocks.*.mixer.wv.weight`, `blocks.*.mlp.w1.weight`, `blocks.*.mlp.w2.weight`, `blocks.*.mlp.w3.weight`, each viewed as its stored (fan_out × fan_in) matrix: heavy-ball momentum M ← β·M + G with β = 0.95; S = sign(M) entrywise; O = Newton–Schulz (quintic, a fixed number of iterations) of S / (‖S‖_F + ε), O ≈ polar(S); an entrywise second moment V ← 0.95·V + 0.05·O² (zero-initialised, not bias-corrected; 0.95 is the momentum's β); Ô = O / (√V + ε); U = 0.2·Ô / RMS(Ô), RMS over all entries of the matrix. One ε serves both places. **AdamW** (β1 = 0.9, β2 = 0.95, bias correction, U = m̂ / (√v̂ + ε), ε added to √v̂ outside the square root, as `torch.optim.AdamW`) on every other parameter: `blocks.*.attn_norm.weight`, `blocks.*.mlp_norm.weight`, `norm.weight`, `out.weight`, `tok.weight`. Every parameter has its own learning rate η and decoupled weight decay λ (W ← W − η·λ·W − η·U each step).
+
+## What to report
+For **every parameter tensor**, by its PyTorch `named_parameters()` name, give the exponents of n and L as exact
+rationals in each of:
+- **init std** σ (where the source's default init is not right, say what it should be);
+- **forward multiplier** μ (a constant the parameter is multiplied by where it is used in the forward pass);
+- **learning rate** η;
+- **ε**: Adam's ε (added to √v̂) for AdamW parameters; for NorMuon / AdaMuon, their one ε (in the Newton–Schulz normalisation and added to √V);
+- **weight decay** λ (decoupled, as above);
+- whether **β1, β2** (and any momentum coefficient) need to scale.
+
+**Gauge.** Many equivalent parameterisations exist (the abc-symmetry). Use the gauge μ = 1 for every parameter unless
+you decide a multiplier is necessary, and say which gauge you used.
+
+Also report:
+- any residual-branch or other multiplier you introduce, and where;
+- for each parameter group, one line on why;
+- every assumption you rely on: what is independent of what at init, what aligns in training, and anything about the
+  data or the optimizer state.
+
+Exponents can be zero, and a quantity can be undetermined or irrelevant; say so explicitly. Where the right scaling is
+not a single monomial in n and L, say so and give it. Shared names in repeated blocks may be given once with an index
+wildcard where every index has the same rule. Be precise. Wrong exponents are worse than an honest
+"undetermined, because …".
+
+## The model source (complete)
+
+```python
+"""A Llama-style decoder-only language model: pre-norm blocks of causal GQA attention (RoPE, RMS-normalised queries and
+keys per head) and a SwiGLU feed-forward, a token embedding, a final RMSNorm and an untied output head."""
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+ROPE_BASE = 10000.0
+
+
+def rotary(x):
+    """Rotate-half RoPE over the last dim of x (B, T, heads, d)."""
+    T, d = x.shape[1], x.shape[-1]
+    inv = ROPE_BASE ** (-torch.arange(0, d, 2, device=x.device, dtype=x.dtype) / d)
+    angles = torch.arange(T, device=x.device, dtype=x.dtype)[:, None] * inv[None]
+    shape = (1, T, 1, d // 2)
+    cos, sin = angles.cos().view(shape), angles.sin().view(shape)
+    x1, x2 = x[..., : d // 2], x[..., d // 2:]
+    return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
+
+
+class Attention(nn.Module):
+    """Causal GQA attention (kv heads = heads / 4) with RoPE, optionally RMS-normalising queries and keys per head."""
+
+    def __init__(self, width: int, head_dim: int, qk_norm: bool):
+        super().__init__()
+        self.heads = width // head_dim
+        self.kv_heads = max(1, self.heads // 4)
+        self.head_dim = head_dim
+        self.qk_norm = qk_norm
+        self.wq = nn.Linear(width, self.heads * head_dim, bias=False)
+        self.wk = nn.Linear(width, self.kv_heads * head_dim, bias=False)
+        self.wv = nn.Linear(width, self.kv_heads * head_dim, bias=False)
+        self.wo = nn.Linear(self.heads * head_dim, width, bias=False)
+
+    def forward(self, z):
+        batch, seq, _ = z.shape
+        q = self.wq(z).view(batch, seq, self.heads, self.head_dim)
+        k = self.wk(z).view(batch, seq, self.kv_heads, self.head_dim)
+        v = self.wv(z).view(batch, seq, self.kv_heads, self.head_dim)
+        if self.qk_norm:
+            q = F.rms_norm(q, (self.head_dim,))
+            k = F.rms_norm(k, (self.head_dim,))
+        q, k = rotary(q), rotary(k)
+        y = F.scaled_dot_product_attention(
+            q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
+            is_causal=True, enable_gqa=True,
+        )
+        return self.wo(y.transpose(1, 2).reshape(batch, seq, -1))
+
+
+class SwiGLU(nn.Module):
+    def __init__(self, width: int):
+        super().__init__()
+        hidden = 11 * width // 4      # ~Llama's 8/3, exactly proportional to width
+        self.w1 = nn.Linear(width, hidden, bias=False)
+        self.w3 = nn.Linear(width, hidden, bias=False)
+        self.w2 = nn.Linear(hidden, width, bias=False)
+
+    def forward(self, z):
+        return self.w2(F.silu(self.w1(z)) * self.w3(z))
+
+
+class LlamaBlock(nn.Module):
+    def __init__(self, width: int, head_dim: int, qk_norm: bool):
+        super().__init__()
+        if width // head_dim == 0 or width % head_dim or width % 4:
+            raise ValueError(f"Llama width {width} must be divisible by head_dim {head_dim} and by 4")
+        self.attn_norm = nn.RMSNorm(width)
+        self.mixer = Attention(width, head_dim, qk_norm)
+        self.mlp_norm = nn.RMSNorm(width)
+        self.mlp = SwiGLU(width)
+
+    def forward(self, x):
+        x = x + self.mixer(self.attn_norm(x))
+        return x + self.mlp(self.mlp_norm(x))
+
+
+class Llama(nn.Module):
+    def __init__(self, width: int, depth: int, vocab: int = 50304, head_dim: int = 64, qk_norm: bool = True):
+        super().__init__()
+        self.tok = nn.Embedding(vocab, width)
+        self.blocks = nn.ModuleList([LlamaBlock(width, head_dim, qk_norm) for _ in range(depth)])
+        self.norm = nn.RMSNorm(width)
+        self.out = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        x = self.tok(idx)
+        for block in self.blocks:
+            x = block(x)
+        return self.out(self.norm(x))
+```
+
+End with the table(s), then the assumptions list.
+
+codex
+## Table 1. NorMuon on block matrices, AdamW on the remaining parameters
+
+Each pair \((a,b)\) multiplies the reference hyperparameter by \(r^aL^b\), where \(r=n/256\). I use **\(\mu=1\) for every parameter** and **multiply each residual branch output by \(1/L\)** immediately before adding it to the stream. This recovers the source forward pass at \(L=1\).
+
+The tables give one maximal-update parameterization under the assumptions below. The AdamW \(\epsilon\) entries preserve its ratio to a typical active gradient. The Muon \(\epsilon\) entries keep both uses of a small reference \(\epsilon\) controlled. The \(\lambda\) entries preserve a tuned, nonzero per-step weight shrinkage.
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `blocks.*.mixer.wq.weight`, `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(E_N\) | \((1,0)\) |
+| `blocks.*.mixer.wv.weight`, `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(E_N\) | \((1,0)\) |
+| `blocks.*.mlp.w1.weight`, `blocks.*.mlp.w2.weight`, `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(E_N\) | \((1,0)\) |
+| `blocks.*.attn_norm.weight`, `blocks.*.mlp_norm.weight` | Exactly zero, all ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `norm.weight` | Exactly zero, all ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+
+Here \(E_N\) means **\(\epsilon_N(n,L)=\epsilon_{N,0}\min(r^{-1},L^{-1})\)** for each matrix’s own reference value. The two scales being compared are its typical post–Newton–Schulz row RMS and its *pre*–Newton–Schulz momentum Frobenius norm. A single \(\epsilon\) generally cannot preserve both ratios independently. NorMuon keeps both coefficients at \(0.95\). AdamW keeps \((\beta_1,\beta_2)=(0.9,0.95)\).
+
+## Table 2. AdaMuon on block matrices, AdamW on the remaining parameters
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `blocks.*.mixer.wq.weight`, `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mixer.wv.weight`, `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mlp.w1.weight`, `blocks.*.mlp.w2.weight`, `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.attn_norm.weight`, `blocks.*.mlp_norm.weight` | Exactly zero, all ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `norm.weight` | Exactly zero, all ones | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+
+For clarity, the `norm.weight` rule in Table 2 is the same as in Table 1: its LR is \((0,0)\), its \(\epsilon\) is \((-1,0)\), and its decay is \((0,0)\). AdaMuon keeps its heavy-ball and second-moment coefficients at \(0.95\). All optimizer coefficients in both tables have scaling exponent \((0,0)\).
+
+## Assumptions and derivation
+
+1. **Initialization and forward features.** Take widths along the stated fixed-ratio GQA family, for example multiples of 256. The data are fixed independently of the initialization. The embedding, readout, and distinct linear maps have independent centered random initial entries. Conditional on a block input with order-one coordinate RMS, a projection with fan-in \(d_{\rm in}\) has preactivation variance of order \(d_{\rm in}\sigma^2\). Thus the source initialization already works for all seven block matrices, including `w2` with its larger fan-in. The source embedding std of one and deterministic RMSNorm gains of one also work. A deterministic gain has no std exponent. Head dimension, GQA replication, sequence length, and SwiGLU expansion ratio are fixed, so none introduces another exponent. QK-norm, RoPE, and the attention scale can be used as written.
+
+2. **Depth and the meaning of a maximal update.** Write \(a_L\) for the multiplier on each of the \(2L\) branches. At initialization each branch has a fresh centered output projection, `wo` or `w2`, so its output has conditional mean zero given the preceding stream. With bounded branch second moments, the cumulative initial residual has coordinate RMS \(O(\sqrt L\,a_L)\). During learning, assume that changes from a nonvanishing fraction of the branches have a common component in the direction that changes the loss. Order-one changes to the *unscaled* branch features then give a cumulative learned change of order \(L a_L\). Choosing \(a_L=1/L\) gives order-one local feature learning, an order-\(1/L\) contribution from each branch, and an order-one collective update. The initial residual fluctuations are \(O(L^{-1/2})\), while the embedding supplies an order-one stream.
+
+3. **Readout.** Change the source `out.weight` initialization to **std \(C/n\)**. A readout row independent of the initial final features gives logits of RMS \(O(n^{-1/2})\). An order-one learned feature change correlated with that row can sum coherently over \(n\) coordinates, giving an order-one logit change at std \(C/n\). The source fan-in initialization would allow that change to grow as \(\sqrt n\). For fixed vocabulary and batch, the cross-entropy derivative of a logit has width and depth exponent zero. The gradient of a readout entry therefore has exponent zero as well. An AdamW readout update aligned with the input features changes a logit by order \(n\eta_{\rm out}\), giving \(\eta_{\rm out}\asymp n^{-1}\).
+
+4. **Embedding and norm gains.** The readout sends a typical loss derivative of order \(1/n\) to each final-stream coordinate. Assume the residual Jacobians transport this scale through the stream over the fixed training horizon. An active `tok.weight` coordinate receives this derivative through the skip path. A `norm.weight` coordinate receives it multiplied by an order-one normalized feature. A block norm gain receives it through one branch, which supplies the extra \(1/L\). These give the three AdamW \(\epsilon\) rules because \(\sqrt{\hat v}\) has the units of the coordinate gradient. Each embedding or gain coordinate directly changes an order-one feature, so an order-one AdamW LR gives a maximal coordinate change. Unused embedding rows have zero data gradient.
+
+5. **Matrix learning rates and alignment.** For a stored block matrix the gradient is a sum of at most \(8\cdot32=256\) outer products of a backpropagated vector and a forward feature vector. Assume typical active entries of those vectors are of orders \(1/(nL)\) and \(1\), respectively, with nondegenerate branch derivatives. Both optimizers make \(\operatorname{RMS}(U)=0.2\). The further assumption needed for the LR is that, on active training features \(z\), a typical updated row retains an order-one correlation with a relevant feature direction. Then \((Uz)_i\) can be of order \(n\), and \(\eta\asymp1/n\) gives an order-one preactivation change. For NorMuon, the rows before and after row rescaling lie in the span of the momentum’s input features. For AdaMuon, entrywise sign and entrywise moment normalization alter that span. Alignment **after** those operations is an assumption. Entry RMS alone cannot establish the LR for either an arbitrary update direction or arbitrary data.
+
+6. **NorMuon’s shared \(\epsilon\).** With a fixed number \(t\) of steps, zero initial momentum, and no systematic gradient cancellation, \(M\) has rank at most \(256t\), typical entry size \(\Theta(1/(nL))\), and \(\|M\|_F=\Theta(1/L)\). If \(\epsilon\lesssim\|M\|_F\), the normalized Newton–Schulz input has order-one Frobenius norm. The fixed quintic iteration leaves its output with order-one Frobenius norm, so the entry RMS of \(O\) is \(\Theta(1/n)\). For delocalized active rows, the typical \(\sqrt{V_i}\) is also \(\Theta(1/n)\). Keeping \(\epsilon\) small at both sites gives the minimum in Table 1. If both sites materially affect a reference tuning, preserving both dimensionless ratios would require simultaneously \(\epsilon\propto L^{-1}\) and \(\epsilon\propto n^{-1}\), which is impossible along independent width and depth limits.
+
+7. **AdaMuon’s shared \(\epsilon\).** Assume a nonvanishing fraction of momentum entries are nonzero. Then \(\|\operatorname{sign}(M)\|_F=\Theta(n)\), independently of the gradient’s depth scale. The fixed iteration count matters here. On singular values \(s\in[0,1]\), the usual fixed Newton–Schulz polynomial composition maps \(s\) to \(s\,q(s^2)\), with the factor bounded above and away from zero on this interval. Its normalized input and output therefore both have Frobenius norm \(\Theta(1)\), even when the sign matrix has growing rank. This gives entry RMS \(\Theta(1/n)\) and, for typical active entries, \(\sqrt V=\Theta(1/n)\). Choosing \(\epsilon\propto n^{-1}\) preserves the second ratio and makes the first \(\epsilon/\|\operatorname{sign}(M)\|_F=O(n^{-2})\). Substituting an exact full-rank polar factor would give a different Frobenius norm and a different calculation.
+
+8. **Optimizer state and nonuniqueness.** The reference run has stable constants, ordinary zero-initialized optimizer states, and enough numerical precision to resolve the active gradients. The batch, step count, and moment time horizons stay fixed. Bias correction and the two momentum conventions consequently change constants only. For nonzero decoupled decay, preserving the multiplier \(1-\eta\lambda\) gives \(\lambda\propto1/\eta\). Zero decay can stay zero. Feature stability alone does not uniquely determine decay or \(\epsilon\). Smaller, negligible \(\epsilon\) values can give the same powers for feature updates, and the final Muon RMS normalization removes any common scalar in \(\hat O\).
+
+9. **Data nondegeneracy is necessary.** The scaling argument concerns active directions on informative training examples, with distinct accessible values for attention and nonvanishing angular derivatives through QK-norm. For example, if every sequence consists of repetitions of one token, all value vectors within a head and sequence are identical. Every causal attention average then equals that same value for every choice of attention weights. The `wq` and `wk` gradients vanish, and the specified Muon update on an all-zero matrix even has a zero final RMS denominator. No hyperparameter exponents can guarantee a nondegenerate update for every tensor on all fixed data allowed by the question.
+tokens used
+17,610
+## Table 1. NorMuon on block matrices, AdamW on the remaining parameters
+
+Each pair \((a,b)\) multiplies the reference hyperparameter by \(r^aL^b\), where \(r=n/256\). I use **\(\mu=1\) for every parameter** and **multiply each residual branch output by \(1/L\)** immediately before adding it to the stream. This recovers the source forward pass at \(L=1\).
+
+The tables give one maximal-update parameterization under the assumptions below. The AdamW \(\epsilon\) entries preserve its ratio to a typical active gradient. The Muon \(\epsilon\) entries keep both uses of a small reference \(\epsilon\) controlled. The \(\lambda\) entries preserve a tuned, nonzero per-step weight shrinkage.
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `blocks.*.mixer.wq.weight`, `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(E_N\) | \((1,0)\) |
+| `blocks.*.mixer.wv.weight`, `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(E_N\) | \((1,0)\) |
+| `blocks.*.mlp.w1.weight`, `blocks.*.mlp.w2.weight`, `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \(E_N\) | \((1,0)\) |
+| `blocks.*.attn_norm.weight`, `blocks.*.mlp_norm.weight` | Exactly zero, all ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `norm.weight` | Exactly zero, all ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+
+Here \(E_N\) means **\(\epsilon_N(n,L)=\epsilon_{N,0}\min(r^{-1},L^{-1})\)** for each matrix’s own reference value. The two scales being compared are its typical post–Newton–Schulz row RMS and its *pre*–Newton–Schulz momentum Frobenius norm. A single \(\epsilon\) generally cannot preserve both ratios independently. NorMuon keeps both coefficients at \(0.95\). AdamW keeps \((\beta_1,\beta_2)=(0.9,0.95)\).
+
+## Table 2. AdaMuon on block matrices, AdamW on the remaining parameters
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `blocks.*.mixer.wq.weight`, `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mixer.wv.weight`, `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mlp.w1.weight`, `blocks.*.mlp.w2.weight`, `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.attn_norm.weight`, `blocks.*.mlp_norm.weight` | Exactly zero, all ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `norm.weight` | Exactly zero, all ones | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+
+For clarity, the `norm.weight` rule in Table 2 is the same as in Table 1: its LR is \((0,0)\), its \(\epsilon\) is \((-1,0)\), and its decay is \((0,0)\). AdaMuon keeps its heavy-ball and second-moment coefficients at \(0.95\). All optimizer coefficients in both tables have scaling exponent \((0,0)\).
+
+## Assumptions and derivation
+
+1. **Initialization and forward features.** Take widths along the stated fixed-ratio GQA family, for example multiples of 256. The data are fixed independently of the initialization. The embedding, readout, and distinct linear maps have independent centered random initial entries. Conditional on a block input with order-one coordinate RMS, a projection with fan-in \(d_{\rm in}\) has preactivation variance of order \(d_{\rm in}\sigma^2\). Thus the source initialization already works for all seven block matrices, including `w2` with its larger fan-in. The source embedding std of one and deterministic RMSNorm gains of one also work. A deterministic gain has no std exponent. Head dimension, GQA replication, sequence length, and SwiGLU expansion ratio are fixed, so none introduces another exponent. QK-norm, RoPE, and the attention scale can be used as written.
+
+2. **Depth and the meaning of a maximal update.** Write \(a_L\) for the multiplier on each of the \(2L\) branches. At initialization each branch has a fresh centered output projection, `wo` or `w2`, so its output has conditional mean zero given the preceding stream. With bounded branch second moments, the cumulative initial residual has coordinate RMS \(O(\sqrt L\,a_L)\). During learning, assume that changes from a nonvanishing fraction of the branches have a common component in the direction that changes the loss. Order-one changes to the *unscaled* branch features then give a cumulative learned change of order \(L a_L\). Choosing \(a_L=1/L\) gives order-one local feature learning, an order-\(1/L\) contribution from each branch, and an order-one collective update. The initial residual fluctuations are \(O(L^{-1/2})\), while the embedding supplies an order-one stream.
+
+3. **Readout.** Change the source `out.weight` initialization to **std \(C/n\)**. A readout row independent of the initial final features gives logits of RMS \(O(n^{-1/2})\). An order-one learned feature change correlated with that row can sum coherently over \(n\) coordinates, giving an order-one logit change at std \(C/n\). The source fan-in initialization would allow that change to grow as \(\sqrt n\). For fixed vocabulary and batch, the cross-entropy derivative of a logit has width and depth exponent zero. The gradient of a readout entry therefore has exponent zero as well. An AdamW readout update aligned with the input features changes a logit by order \(n\eta_{\rm out}\), giving \(\eta_{\rm out}\asymp n^{-1}\).
+
+4. **Embedding and norm gains.** The readout sends a typical loss derivative of order \(1/n\) to each final-stream coordinate. Assume the residual Jacobians transport this scale through the stream over the fixed training horizon. An active `tok.weight` coordinate receives this derivative through the skip path. A `norm.weight` coordinate receives it multiplied by an order-one normalized feature. A block norm gain receives it through one branch, which supplies the extra \(1/L\). These give the three AdamW \(\epsilon\) rules because \(\sqrt{\hat v}\) has the units of the coordinate gradient. Each embedding or gain coordinate directly changes an order-one feature, so an order-one AdamW LR gives a maximal coordinate change. Unused embedding rows have zero data gradient.
+
+5. **Matrix learning rates and alignment.** For a stored block matrix the gradient is a sum of at most \(8\cdot32=256\) outer products of a backpropagated vector and a forward feature vector. Assume typical active entries of those vectors are of orders \(1/(nL)\) and \(1\), respectively, with nondegenerate branch derivatives. Both optimizers make \(\operatorname{RMS}(U)=0.2\). The further assumption needed for the LR is that, on active training features \(z\), a typical updated row retains an order-one correlation with a relevant feature direction. Then \((Uz)_i\) can be of order \(n\), and \(\eta\asymp1/n\) gives an order-one preactivation change. For NorMuon, the rows before and after row rescaling lie in the span of the momentum’s input features. For AdaMuon, entrywise sign and entrywise moment normalization alter that span. Alignment **after** those operations is an assumption. Entry RMS alone cannot establish the LR for either an arbitrary update direction or arbitrary data.
+
+6. **NorMuon’s shared \(\epsilon\).** With a fixed number \(t\) of steps, zero initial momentum, and no systematic gradient cancellation, \(M\) has rank at most \(256t\), typical entry size \(\Theta(1/(nL))\), and \(\|M\|_F=\Theta(1/L)\). If \(\epsilon\lesssim\|M\|_F\), the normalized Newton–Schulz input has order-one Frobenius norm. The fixed quintic iteration leaves its output with order-one Frobenius norm, so the entry RMS of \(O\) is \(\Theta(1/n)\). For delocalized active rows, the typical \(\sqrt{V_i}\) is also \(\Theta(1/n)\). Keeping \(\epsilon\) small at both sites gives the minimum in Table 1. If both sites materially affect a reference tuning, preserving both dimensionless ratios would require simultaneously \(\epsilon\propto L^{-1}\) and \(\epsilon\propto n^{-1}\), which is impossible along independent width and depth limits.
+
+7. **AdaMuon’s shared \(\epsilon\).** Assume a nonvanishing fraction of momentum entries are nonzero. Then \(\|\operatorname{sign}(M)\|_F=\Theta(n)\), independently of the gradient’s depth scale. The fixed iteration count matters here. On singular values \(s\in[0,1]\), the usual fixed Newton–Schulz polynomial composition maps \(s\) to \(s\,q(s^2)\), with the factor bounded above and away from zero on this interval. Its normalized input and output therefore both have Frobenius norm \(\Theta(1)\), even when the sign matrix has growing rank. This gives entry RMS \(\Theta(1/n)\) and, for typical active entries, \(\sqrt V=\Theta(1/n)\). Choosing \(\epsilon\propto n^{-1}\) preserves the second ratio and makes the first \(\epsilon/\|\operatorname{sign}(M)\|_F=O(n^{-2})\). Substituting an exact full-rank polar factor would give a different Frobenius norm and a different calculation.
+
+8. **Optimizer state and nonuniqueness.** The reference run has stable constants, ordinary zero-initialized optimizer states, and enough numerical precision to resolve the active gradients. The batch, step count, and moment time horizons stay fixed. Bias correction and the two momentum conventions consequently change constants only. For nonzero decoupled decay, preserving the multiplier \(1-\eta\lambda\) gives \(\lambda\propto1/\eta\). Zero decay can stay zero. Feature stability alone does not uniquely determine decay or \(\epsilon\). Smaller, negligible \(\epsilon\) values can give the same powers for feature updates, and the final Muon RMS normalization removes any common scalar in \(\hat O\).
+
+9. **Data nondegeneracy is necessary.** The scaling argument concerns active directions on informative training examples, with distinct accessible values for attention and nonvanishing angular derivatives through QK-norm. For example, if every sequence consists of repetitions of one token, all value vectors within a head and sequence are identical. Every causal attention average then equals that same value for every choice of attention weights. The `wq` and `wk` gradients vanish, and the specified Muon update on an all-zero matrix even has a zero final RMS denominator. No hyperparameter exponents can guarantee a nondegenerate update for every tensor on all fixed data allowed by the question.

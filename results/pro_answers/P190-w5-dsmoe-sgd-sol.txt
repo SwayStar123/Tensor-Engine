@@ -1,0 +1,77 @@
+Use a multiplier of \(1/L\) on each residual branch, and keep the parameter gauge \(\mu=1\) throughout. In this gauge, both `out.weight` and `blocks.*.moe.router.weight` should have initialization std proportional to \(1/n\). The router needs special treatment because its gradient changes scale once the experts learn, and because a small change in a router logit can change which expert a token uses.
+
+### Depth scaling
+
+Write a residual addition as \(x^+=x+\alpha F(x)\). At initialization, the attention output projection and the expert down projections are centered and independent of their branch inputs. Each branch therefore has conditional mean zero, and the accumulated residual variance per coordinate is \(O(L\alpha^2)\).
+
+Training gives a different constraint. For example, the gradient of a branch’s \(n\times n\) output matrix has entries of order \(\alpha/n\). An SGD rate of order \(1/\alpha\) produces an order-one change in the **unscaled** branch features. Its first-order contribution to the loss change is of order \(\eta\|\nabla W\|_F^2\asymp\alpha\). Those contributions have the same sign across branches, so their sum is of order \(L\alpha\). To keep that sum finite and nonzero while allowing order-one learning inside the branches, take \(\alpha=1/L\).
+
+Apply the multiplier to the attention output before its residual addition and to the combined routed-plus-shared MoE output before its residual addition. The factor \(2.5\) still multiplies the routed output. This convention gives the source’s residual multipliers at \(L=1\). The accumulated random residual at initialization has coordinate RMS \(O(L^{-1/2})\), while trained branches can contribute at order one in aggregate.
+
+### Width scaling
+
+A hidden linear map needs std \(n^{-1/2}\) to produce order-one activations from \(n\) order-one inputs. GQA keeps each head at dimension 16 and the query-to-KV ratio at four. The attention dot-product multiplier, RoPE, and the number of heads sharing each KV head introduce no further width powers.
+
+The untied readout needs the smaller std \(n^{-1}\). An order-one feature update can align with a readout row and sum coherently over \(n\) coordinates, giving a logit change of order \(n\sigma_{\rm out}\). The \(n^{-1}\) initialization also sets the initial hidden loss gradient to order \(1/n\) per coordinate. The initial logits have RMS \(O(n^{-1/2})\). At readout training time, the gradient entries are order one and the update contracts against an order-one feature vector across \(n\) coordinates, so \(\eta_{\rm out}\asymp 1/n\).
+
+Inside a residual branch, an ordinary dense matrix has gradient entries of order \(\alpha/n\). Its SGD update, evaluated on a training input, contracts over \(n\) coordinates and changes its preactivation by order \(\eta\alpha\). A norm gain has the same coordinatewise gradient scale but acts coordinatewise, so it needs rate \(n/\alpha\). Outside the branches, the final gain and the active embedding rows each receive gradients of order \(1/n\) per coordinate and need rate \(n\). A routed expert receives the same width and depth powers as the shared expert. Its token count and gate weights affect constants.
+
+### Router scaling
+
+For a selected expert \(e\), let \(z_e\) be its router logit, \(s_e=\operatorname{sigmoid}(z_e)\), \(S\) the sum of the selected scores, \(v_e\) its output, and \(\bar v=\sum_{j\ {\rm selected}}s_jv_j/S\). With \(b=n\,\partial\ell/\partial x^+\), that token’s contribution to the logit gradient is
+\[
+\frac{\partial\ell}{\partial z_e}
+=\alpha\,\frac{2.5\,s_e(1-s_e)}{S}\,
+  \frac{b^\top(v_e-\bar v)}{n}.
+\]
+Unselected logits have zero gradient through that token’s routing operation.
+
+At initialization the overlap \(b^\top(v_e-\bar v)/n\) is typically \(O(n^{-1/2})\). Once the experts learn, their outputs can have components along earlier loss gradients, and differences between selected experts can have order-one overlap with the current gradient. This changes both the router’s learning rate and its backward effect on upstream features.
+
+In that trained regime, the source’s \(n^{-1/2}\) router initialization would feed a gradient of order \(\alpha/\sqrt n\) per coordinate back through a router row. That already dominates the ordinary \(1/n\) stream gradient at fixed depth. Initializing each row at std \(n^{-1}\) keeps this path at order \(\alpha/n\). A rate of \(L/n\) then makes an order-one trained logit update through the \(n\)-coordinate input contraction, while keeping the router’s weight updates at order \(1/n\) per entry.
+
+With that fixed rate, the **first** direct router-logit update is of order \(n^{-1/2}\). The initial logit gaps are also of order \(n^{-1/2}\), so the update can change the selected experts with nonvanishing probability. Such a switch changes the unscaled routed feature at order one. The smooth change in the normalized gate weights starts smaller.
+
+If an order-one **smooth logit update on the first step** is required as well, the generic rate is step-dependent:
+\[
+\eta_{\rm router}^{(t)}\asymp
+\begin{cases}
+L/\sqrt n, & t=0,\\
+L/n, & \text{once the selected-expert overlap is order one}.
+\end{cases}
+\]
+The first rate still updates the router rows by only \(O(1/n)\) per entry. A single fixed rate cannot realize both smooth update scales. The table uses the fixed rate, which allows first-step learning through selection and order-one smooth updates once the overlap develops.
+
+### Table 1. Heavy-ball SGD
+
+Each pair gives the exponents \((a,b)\) in \((n/64)^a(L/1)^b\). For both \(n^{-1}\) initializations, choose the std at \(n=64\) and multiply it by \(64/n\) at other widths. The source’s other initialization powers are suitable. Every parameter has \(\mu=1\), exponent \((0,0)\). SGD has no \(\varepsilon\), \(\beta_1\), or \(\beta_2\). Heavy-ball momentum stays at \(\beta=0.9\), exponent \((0,0)\).
+
+The decay column preserves the tuned per-step shrinkage \(\eta\lambda\). Zero decay stays zero, and transfer of feature updates alone leaves the shrinkage constant undetermined. For the optional router startup rate, the corresponding decay exponents are \((1/2,-1)\) on the first step and \((1,-1)\) in the subsequent order-one overlap regime.
+
+| PyTorch parameter name | Init std \(\sigma\) | LR \(\eta\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((1,0)\) | \((-1,0)\) | Lookup into a fixed vocabulary. Each active row learns coordinatewise from the stream gradient. |
+| `blocks.*.attn_norm.weight` | Deterministic ones, std \(0\) | \((1,1)\) | \((-1,-1)\) | Coordinatewise gain with a branch-scaled gradient. |
+| `blocks.*.attn.wq.weight` | \((-1/2,0)\) | \((0,1)\) | \((0,-1)\) | Width-\(n\) input contraction followed by fixed-size query heads. |
+| `blocks.*.attn.wk.weight` | \((-1/2,0)\) | \((0,1)\) | \((0,-1)\) | The same input contraction, with four query heads contributing to each KV head. |
+| `blocks.*.attn.wv.weight` | \((-1/2,0)\) | \((0,1)\) | \((0,-1)\) | Width-\(n\) value projection with fixed-factor gradient aggregation. |
+| `blocks.*.attn.wo.weight` | \((-1/2,0)\) | \((0,1)\) | \((0,-1)\) | Contraction across the concatenated heads gives an order-one branch update. |
+| `blocks.*.moe_norm.weight` | Deterministic ones, std \(0\) | \((1,1)\) | \((-1,-1)\) | Coordinatewise gain. The scaled router rows keep its router gradient at the branch scale. |
+| `blocks.*.moe.router.weight` | \((-1,0)\) | \((-1,1)\) | \((1,-1)\) | Fixed-output map with potentially coherent expert differences in the backward pass. |
+| `blocks.*.moe.w_gate` | \((-1/2,0)\) | \((0,1)\) | \((0,-1)\) | Width-\(n\) SwiGLU gate projection on selected tokens. |
+| `blocks.*.moe.w_up` | \((-1/2,0)\) | \((0,1)\) | \((0,-1)\) | Width-\(n\) SwiGLU value projection on selected tokens. |
+| `blocks.*.moe.w_down` | \((-1/2,0)\) | \((0,1)\) | \((0,-1)\) | Width-\(n\) contraction of expert hidden features on selected tokens. |
+| `blocks.*.moe.shared_gate.weight` | \((-1/2,0)\) | \((0,1)\) | \((0,-1)\) | Width-\(n\) SwiGLU gate projection on all tokens. |
+| `blocks.*.moe.shared_up.weight` | \((-1/2,0)\) | \((0,1)\) | \((0,-1)\) | Width-\(n\) SwiGLU value projection on all tokens. |
+| `blocks.*.moe.shared_down.weight` | \((-1/2,0)\) | \((0,1)\) | \((0,-1)\) | Width-\(n\) contraction of shared hidden features on all tokens. |
+| `norm.weight` | Deterministic ones, std \(0\) | \((1,0)\) | \((-1,0)\) | Coordinatewise gain directly upstream of the readout. |
+| `out.weight` | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | Fixed-vocabulary readout with coherent contractions in both feature and weight updates. |
+
+### Assumptions
+
+- The stated orders describe typical coordinate RMS and contractions on the fixed data over a fixed number of steps. In a joint width and depth limit they describe a typical block and the accumulated residual stream. They give no uniform bound on the largest random coordinate or block.
+- Random initial tensors are centered and independent across projections, experts, and blocks, with independent entries within each tensor. Each initial branch’s terminal projection is independent of its input features and routing decisions. The untied head is independent of the initial stream. These conditions give the initialization cancellations used above.
+- The data produce nonzero loss gradients and nondegenerate training-input contractions. Training updates align with the inputs that generated them, and learned features can align with current loss gradients. In particular, the router’s trained scale assumes a nonzero overlap with **differences** between selected expert outputs. Equal gate weights and identical expert training histories can cancel this signal. A batch consisting of a single repeated token throughout every sequence can also give identically zero query and key gradients.
+- The experts are exchangeable at initialization, so an expert receives an expected \(256(2/8)=64\) token assignments. An expert needs assignments to learn on a given step, and exchangeability supplies an expectation rather than a per-step count guarantee. The fixed expert count, top-\(k\), token count, and routing scale introduce no width or depth powers.
+- Router rankings are analyzed in exact arithmetic. The initial scores approach \(1/2\) with gaps of order \(n^{-1/2}\). Ranking by pre-sigmoid logits gives the same mathematical selection and can preserve those distinctions when finite-precision sigmoid values round together.
+- Momentum starts at zero and sums a fixed number of gradients with fixed coefficients. The scaling assumes no systematic cancellation in that sum, finite nonzero feature RMS, and tuned finite update and shrinkage constants. The RMSNorm numerical epsilon is separate from the optimizer and stays fixed.

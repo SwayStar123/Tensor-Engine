@@ -1,0 +1,3 @@
+- R1 = astra: `D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P170-attention-astra.txt`
+- R2 = engine: `D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P170-attention-engine.txt`
+- R3 = sol: `D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P170-attention-sol.txt`

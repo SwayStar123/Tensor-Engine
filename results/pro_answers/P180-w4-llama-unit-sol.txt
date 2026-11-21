@@ -1,0 +1,60 @@
+Use a **\(1/L\) multiplier on each residual branch**, an **\(n^{-1}\) multiplier on the readout**, and fan-in inverse square roots on the seven matrices inside each block. This gives order-one updates to the features computed inside each branch from changes to its own parameters. Each branch injects an order-\(1/L\) update into the residual stream, where contributions from \(2L\) branches can add to an order-one change.
+
+### Depth scaling
+
+Write a residual branch as \(x\mapsto x+bF_\theta(x)\). At initialization, `wo` and `w2` are centered and independent of their respective inputs. Each branch output is therefore conditionally centered given the incoming residual stream. The variance of the summed residual increments is \(O(2Lb^2)\), so initialization permits \(b=O(L^{-1/2})\).
+
+Parameter updates obey a different bound. On AdamW’s first step, with \(g=\nabla_\theta\ell\), the contribution of the Adam update to the first-order change in the loss is
+\[
+-\eta\sum_i \frac{g_i^2}{|g_i|+\epsilon}.
+\]
+These contributions have the same sign across branches. Order-one changes to the features within each branch can therefore produce a coherent \(O(2Lb)\) change, even though the initial branch outputs add in variance. Taking \(b=1/L\) keeps both the local feature updates and their accumulated effect non-degenerate. It gives \(b=1\) at the reference depth. The cumulative residual increment at initialization has RMS \(O(L^{-1/2})\).
+
+With \(b=L^{-1/2}\), the same coherent-update bound would require the features changed by a branch’s own parameter update to move by \(O(L^{-1/2})\). That is the depth tradeoff between keeping random residual increments at order one at initialization and keeping local parameter-driven feature learning at order one.
+
+### Width scaling and AdamW
+
+A centered matrix with unit-variance entries and fan-in \(f\) produces an initial dot product of RMS \(\Theta(\sqrt f)\). Use \(\mu=f^{-1/2}\) for each block matrix. During training, a matrix row’s Adam update is correlated with its input through the gradient. An entrywise step of size \(\eta\) can then change a preactivation by \(\Theta(\mu f\eta)\). Since every block matrix has \(f=\Theta(n)\), the maximal normalized-Adam step is \(\eta=\Theta(n^{-1/2})\). Embedding lookup and RMSNorm gain multiplication act coordinatewise, so their maximal steps are order one.
+
+The readout sees a coherent sum over \(n\) coordinates during learning. This happens both when its own weights update and when upstream features move in the loss-gradient direction. An order-one upstream feature update can give an order-\(n\mu_{\rm out}\) logit change. The maximal readout multiplier that keeps this response finite and nonzero is \(\mu_{\rm out}=\Theta(n^{-1})\). Its own stored weights can then take order-one steps. The independent random readout gives initial logits of RMS \(\Theta(n^{-1/2})\), so the initial predictions approach uniform as width grows.
+
+For `wq` and `wk`, the listed multiplier keeps the raw pre-normalization coordinates order one. The multiplier has additional freedom because per-head RMS normalization cancels a positive scalar in the zero-epsilon limit. With the actual RMSNorm epsilon, the effective epsilon on \(Wz/\sqrt n\) is \(\epsilon_{\rm RMS}/(n\mu^2)\). The listed choice keeps that quantity fixed. Larger raw scales also give the same width and depth exponents for the Adam gradients when the RMS denominator is dominated by the head’s signal. The head dimension is fixed, so the existing SDPA score factor \(1/\sqrt{64}\), RoPE, and GQA require no additional multiplier.
+
+The readout sends back a residual-stream adjoint of typical size \(\Theta(n^{-1})\) per coordinate. A block’s local adjoint carries an extra \(1/L\). Differentiation with respect to a **stored** block matrix entry picks up another \(\Theta(n^{-1/2})\) from its forward multiplier, giving a typical gradient of size \(\Theta(n^{-3/2}L^{-1})\). Block RMSNorm gains have no matrix multiplier, so their gradients are \(\Theta(n^{-1}L^{-1})\). The embedding, final gain, and readout have typical active gradients of size \(\Theta(n^{-1})\).
+
+Let \(s\) be the typical gradient scale for one tensor, and \(h\) its target entrywise Adam step size. At a fixed number of steps, matching the reference’s epsilon effect means keeping \(\epsilon/s\) fixed. More generally, preserving the **order** of the update requires
+\[
+\frac{\eta}{1+\epsilon/s}\asymp h.
+\]
+This gives a nonmonomial rule if epsilon is held fixed across scales. For example, a block matrix then needs \(\eta\asymp n^{-1/2}(1+\epsilon n^{3/2}L)\), up to the constants in \(s\). That preserves update magnitude but changes Adam’s response to gradients of different magnitudes. The table uses the scaling that preserves the reference’s epsilon ratio.
+
+### Table 1. AdamW in the unit-scaling gauge
+
+Pairs are **\((n\text{ exponent},L\text{ exponent})\)**. Apply them relative to \((256,1)\) to preserve tuned constants. The displayed forward multipliers are representative choices, with width- and depth-independent constants allowed. Here \(m=11n/4\). Apply \(1/L\) to each complete attention and SwiGLU branch immediately before its residual addition.
+
+| `named_parameters()` name | Stored init \(\sigma\) | Forward \(\mu\) | \(\eta\) | Adam \(\epsilon\) | WD \(\lambda\) | Why |
+|---|---|---|---|---|---|---|
+| `tok.weight` | \((0,0)\) | \(1\), \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | A lookup updates each active embedding coordinate directly. |
+| `blocks.*.attn_norm.weight` | Gain \(=1\) | \(1\), \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | The gain acts coordinatewise and its adjoint carries \(1/L\). |
+| `blocks.*.mixer.wq.weight` | \((0,0)\) | \(n^{-1/2}\), \((-1/2,0)\) | \((-1/2,0)\) | \((-3/2,-1)\) | \((1/2,0)\) | The width-\(n\) contraction learns query directions through a fixed-size head norm. |
+| `blocks.*.mixer.wk.weight` | \((0,0)\) | \(n^{-1/2}\), \((-1/2,0)\) | \((-1/2,0)\) | \((-3/2,-1)\) | \((1/2,0)\) | The width-\(n\) contraction learns key directions, with four query heads per KV head. |
+| `blocks.*.mixer.wv.weight` | \((0,0)\) | \(n^{-1/2}\), \((-1/2,0)\) | \((-1/2,0)\) | \((-3/2,-1)\) | \((1/2,0)\) | Value projection contracts \(n\) inputs and each KV head is reused a fixed number of times. |
+| `blocks.*.mixer.wo.weight` | \((0,0)\) | \(n^{-1/2}\), \((-1/2,0)\) | \((-1/2,0)\) | \((-3/2,-1)\) | \((1/2,0)\) | It contracts the \(n\) concatenated attention channels before the residual multiplier. |
+| `blocks.*.mlp_norm.weight` | Gain \(=1\) | \(1\), \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | The gain acts coordinatewise and its adjoint carries \(1/L\). |
+| `blocks.*.mlp.w1.weight` | \((0,0)\) | \(n^{-1/2}\), \((-1/2,0)\) | \((-1/2,0)\) | \((-3/2,-1)\) | \((1/2,0)\) | The fan-in-\(n\) projection sets the input scale of the SiLU gate. |
+| `blocks.*.mlp.w3.weight` | \((0,0)\) | \(n^{-1/2}\), \((-1/2,0)\) | \((-1/2,0)\) | \((-3/2,-1)\) | \((1/2,0)\) | The fan-in-\(n\) projection supplies the order-one factor multiplied by the gate. |
+| `blocks.*.mlp.w2.weight` | \((0,0)\) | \(m^{-1/2}\), \((-1/2,0)\) | \((-1/2,0)\) | \((-3/2,-1)\) | \((1/2,0)\) | It contracts \(m=\Theta(n)\) SwiGLU channels before the residual multiplier. |
+| `norm.weight` | Gain \(=1\) | \(1\), \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Its coordinatewise update sees the readout adjoint directly. |
+| `out.weight` | \((0,0)\) | \(n^{-1}\), \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Its width-\(n\) coherent contraction produces order-one logit updates. |
+
+Initialize every `nn.Linear` with centered unit-variance entries, for example \(N(0,1)\), replacing PyTorch’s fan-in-scaled default. Keep `tok.weight` at \(N(0,1)\) and each RMSNorm gain at deterministic \(1\). The gains have zero stochastic standard deviation and their initialized magnitude has exponents \((0,0)\).
+
+The \(\lambda\) column preserves a tuned per-step fractional decay \(\eta\lambda\). The feature-update criterion also permits zero or vanishing decay, so it leaves \(\lambda\) undetermined within that stability bound. Keep \(\beta_1=0.9\), \(\beta_2=0.95\), and bias correction for every tensor. The optimizer has no additional momentum coefficient.
+
+### Assumptions
+
+- Initial matrix entries and embedding entries are independent and centered, with unit variance and controlled moments. The output head is independent of the embedding and blocks. Each branch’s last matrix is independent of its input and of the preceding residual stream. The gains are deterministic.
+- Widths are multiples of 256, with head dimension 64 and four query heads per KV head. Vocabulary, sequence length, batch size, data, loss reduction, and step count are fixed. RMSNorm uses fixed numerical epsilons, separate from Adam’s \(\epsilon\).
+- Orders describe typical active coordinates and heads. The data give nonzero loss gradients and exercise the relevant paths. An unobserved embedding row has zero data gradient, and a causal position with only one available key gives no query or key gradient through its attention probabilities.
+- Dense updates have a nonvanishing input-aligned component on the training data. The accumulated depth update has a nonvanishing component in a common loss direction. At the first step the sign of that projection follows from the Adam formula. Over later steps the scaling assumes comparable forward and adjoint scales and a nonvanishing update component on the active data.
+- Adam moments start at zero, or are in the corresponding gradient units. The fixed step count and fixed betas make \(\hat m\) and \(\sqrt{\hat v}\) scale with the active gradient magnitude. The tuned constants keep activations and adjoints in their working ranges and the per-step decay stable.

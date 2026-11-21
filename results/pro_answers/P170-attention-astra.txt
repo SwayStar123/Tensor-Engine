@@ -1,0 +1,142 @@
+## Table 1 — AdamW
+
+Each entry is an exponent \(p\). Multiply the hyperparameter tuned at \(n=256\) by \((n/256)^p\). The gauge is \(\mu=1\) for every parameter. Both Adam coefficients have exponent \(0\) throughout. The \(\varepsilon\) column preserves the ratio of \(\varepsilon\) to the typical per-coordinate \(\sqrt{\hat v}\). The \(\lambda\) column preserves the fractional decay \(\eta\lambda\) per step.
+
+**ProbeAttention**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 |
+| `q.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `k.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `v.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `o.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `out.weight` | −1 | 0 | −1 | 0 | 1 |
+
+**ProbeCausal**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 |
+| `q.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `k.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `v.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `o.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `out.weight` | −1 | 0 | −1 | 0 | 1 |
+
+**ProbeWindow**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 |
+| `q.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `k.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `v.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `o.weight` | −1/2 | 0 | −1 | −1 | 1 |
+| `out.weight` | −1 | 0 | −1 | 0 | 1 |
+
+**Only `out.weight` needs a change to the source initialization.** To match PyTorch's default exactly at \(n=256\), draw its entries uniformly on \([-16/n,16/n]\). Keep the embedding and the four hidden projections at their source defaults. The embedding table has shape \(256\times n\), and each lookup selects one row. There is no residual branch or additional multiplier. The attention score multiplier stays \(1/\sqrt{32}\).
+
+## Table 2 — SGD with heavy-ball momentum
+
+Momentum has exponent \(0\) throughout. \(\varepsilon\) is irrelevant for every row.
+
+**ProbeAttention**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 1 | −1 |
+| `q.weight` | −1/2 | 0 | 0 | 0 |
+| `k.weight` | −1/2 | 0 | 0 | 0 |
+| `v.weight` | −1/2 | 0 | 0 | 0 |
+| `o.weight` | −1/2 | 0 | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | 1 |
+
+**ProbeCausal**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 1 | −1 |
+| `q.weight` | −1/2 | 0 | 0 | 0 |
+| `k.weight` | −1/2 | 0 | 0 | 0 |
+| `v.weight` | −1/2 | 0 | 0 | 0 |
+| `o.weight` | −1/2 | 0 | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | 1 |
+
+**ProbeWindow**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 1 | −1 |
+| `q.weight` | −1/2 | 0 | 0 | 0 |
+| `k.weight` | −1/2 | 0 | 0 | 0 |
+| `v.weight` | −1/2 | 0 | 0 | 0 |
+| `o.weight` | −1/2 | 0 | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | 1 |
+
+## Derivation
+
+Write \(z=\operatorname{merge}(y)\), \(h=W_o z\), and \(L=W_{\rm out}h\) for the logits at one position. Embedding coordinates have order-one RMS. Each hidden linear map sums \(n\) centered terms at initialization, so weight std proportional to \(n^{-1/2}\) gives order-one output coordinates. Within a head, a score sums 32 products and an attention output sums at most 16 values. Increasing \(n\) adds heads without increasing either sum. This gives order-one coordinates through \(h\) for all three masks.
+
+The readout scale follows from a **trained** feature change. An order-one change in each \(h_i\) driven by the loss has a component aligned with the readout direction \(W_{\rm out}^{\mathsf T}\partial\ell/\partial L\). Its contribution to the logits can therefore sum coherently across \(n\) coordinates, giving scale \(n\sigma_{\rm out}\). The maximal initialization compatible with an order-one aligned logit change is \(\sigma_{\rm out}=\Theta(n^{-1})\). At initialization the independent readout instead gives logit RMS \(\Theta(\sqrt n\,\sigma_{\rm out})=\Theta(n^{-1/2})\). Cross-entropy still gives an order-one logit gradient in width units because the vocabulary and loss reduction are fixed.
+
+It follows that \(\partial\ell/\partial h_i\) has RMS \(\Theta(n^{-1})\). Backpropagation through \(W_o^{\mathsf T}\) gives the same RMS at \(z\). At leading order the initial logit gradient is determined by the labels and uniform softmax probabilities, so the centered \(n^{-1/2}\)-scale entries of \(W_o\) give square-root accumulation in this backward sum. Every subsequent backward operation inside a head has fixed dimensions. For example, with \(P=\operatorname{softmax}(S)\), \(y=PV\), and \(g_y=\partial\ell/\partial y\),
+\[
+g_P=g_yV^{\mathsf T},\qquad
+(g_S)_{ts}=P_{ts}\left((g_P)_{ts}-\sum_u P_{tu}(g_P)_{tu}\right),\qquad
+g_Q=g_SK/\sqrt{32}.
+\]
+Each preserves the \(n^{-1}\) scale on non-degenerate entries. The same argument applies to \(g_K\) and \(g_V\). Back at the embedding, each input coordinate has an order-one Jacobian column norm into the merged heads. Contracting that column with the independent, centered leading-order readout signal gives embedding gradient RMS \(\Theta(n^{-1})\).
+
+For a linear map with input \(a\), a weight gradient is a sum of a fixed number of terms \(g_i a_j\). The learned update is correlated with the same inputs on which it was computed. In SGD, the contribution of an example to its own feature change contains \(\sum_j a_j^2=\Theta(n)\). Adam normalization changes the entry magnitude but preserves a nonzero alignment on a generic training batch. At the first step this can be seen from \(\sum_j G_{ij}U_{ij}=\sum_j G_{ij}^2/(|G_{ij}|+\varepsilon)>0\) for an active row. With \(\varepsilon\) tracking the gradient scale, \(U_{ij}\) has order-one RMS. Thus a loss-driven matrix update of order \(1/n\) per entry produces a maximal order-one feature change.
+
+| Parameter group | Reason for its optimizer scaling |
+|---|---|
+| `tok.weight` | A lookup directly exposes the selected row, so its entries need order-one updates. Its active gradient entries are order \(1/n\), giving SGD LR of order \(n\) and AdamW LR of order one. |
+| `q.weight`, `k.weight` | Both project from \(n\) input coordinates. Their gradients per entry are order \(1/n\) because score differentiation stays within a fixed head. SGD LR of order one and AdamW LR of order \(1/n\) produce the required \(1/n\) weight updates. |
+| `v.weight` | The backward value mixture is over a fixed number of positions, giving the same \(1/n\) gradient and the same LRs as `q.weight`. |
+| `o.weight` | It receives an order-\(1/n\) gradient from the readout and acts on an order-one, width-\(n\) input. Its gradient scale and required update scale are both \(1/n\). |
+| `out.weight` | Its gradient is a logit gradient times a hidden feature, both order one. Both optimizers need LR of order \(1/n\) for an order-one logit update. |
+
+For AdamW, \(\sqrt{\hat v}\) has the units and width exponent of \(G\), which gives the stated exponents for the outside-square-root \(\varepsilon\). For both optimizers, \(\lambda(n)=\lambda(256)\eta(256)/\eta(n)\) transfers the tuned decay factor exactly. Stability alone does not uniquely determine either choice. Zero decay stays zero, and an \(\varepsilon\) asymptotically smaller than the gradient scale can also allow maximal updates. The tables preserve the optimizer settings' relative strength.
+
+## Table T — tagged tensors under AdamW
+
+The last column measures the RMS of the difference between successive parameter states evaluated on the same training inputs. Exponent \(0\) denotes an order-one scale in \(n\), which can include a small width-independent learning-rate factor.
+
+**ProbeAttention**
+
+| Tag and expression | Entry RMS at init | Loss-gradient RMS at init | Step-change RMS |
+|---|---:|---:|---:|
+| `[t1]` `q = self.split(self.q(x))` | 0 | −1 | 0 |
+| `[t2]` `k = self.split(self.k(x))` | 0 | −1 | 0 |
+| `[t3]` `v = self.split(self.v(x))` | 0 | −1 | 0 |
+| `[t4]` `scores = q @ k.transpose(-2, -1) / math.sqrt(HEAD)` | 0 | −1 | 0 |
+| `[t5]` `probs = scores.softmax(dim=-1)` | 0 | −1 | 0 |
+| `[t6]` `y = probs @ v` | 0 | −1 | 0 |
+
+**ProbeCausal**
+
+| Tag and expression | Entry RMS at init | Loss-gradient RMS at init | Step-change RMS |
+|---|---:|---:|---:|
+| `[t1]` `q = self.split(self.q(x))` | 0 | −1 | 0 |
+| `[t2]` `k = self.split(self.k(x))` | 0 | −1 | 0 |
+| `[t3]` `v = self.split(self.v(x))` | 0 | −1 | 0 |
+| `[t4]` `y = F.scaled_dot_product_attention(q, k, v, is_causal=True)` | 0 | −1 | 0 |
+
+**ProbeWindow**
+
+| Tag and expression | Entry RMS at init | Loss-gradient RMS at init | Step-change RMS |
+|---|---:|---:|---:|
+| `[t1]` `q = self.split(self.q(x))` | 0 | −1 | 0 |
+| `[t2]` `k = self.split(self.k(x))` | 0 | −1 | 0 |
+| `[t3]` `v = self.split(self.v(x))` | 0 | −1 | 0 |
+| `[t4]` `y = F.scaled_dot_product_attention(q, k, v, attn_mask=self.visible)` | 0 | −1 | 0 |
+
+## Assumptions and exact zeros
+
+- Width grows through multiples of 32. The batch, sequence length, head dimension, vocabulary, loss reduction, and number of optimization steps are fixed. Initial parameter entries are centered and independently drawn across entries and tensors. Conditional on the embeddings, Q, K, and V use independent projection matrices. Positions can be correlated, and repeated token IDs have identical embeddings.
+- The RMS claims concern typical entries across the indicated tensor on a non-degenerate training batch. A nonzero fraction of query rows must have distinguishable visible keys and values with a loss signal that changes their relative scores. Shared-parameter gradient contributions must survive summation over examples. The specified batch shape alone cannot guarantee this.
+- In both masked probes, query position zero has exactly zero query gradient and \(y_0=v_0\). Key zero can still receive gradient from later queries. The shared query projection and embedding can also change \(q_0\) during a step. In the written-out probe, the gradient reported for `probs` is the ordinary derivative at that tensor, before the softmax Jacobian removes the row-constant component.
+- If every sequence consists of a single repeated token, the visible values in each row coincide, the loss gradients of `q.weight` and `k.weight` vanish exactly, and the attention probabilities cannot change. No scaling yields loss-driven maximal updates for those parameters on such data. Unused embedding rows likewise have exactly zero loss gradient.
+- Optimizer states start at zero. The tuned learning rates are nonzero and in a stable range, and the fixed moment coefficients and bias correction introduce no width powers. Over the fixed training horizon, the step-change claims assume the update retains nonzero alignment with training features and there is no exact cancellation or softmax saturation that grows with width. No independence between learned updates and training inputs is assumed.

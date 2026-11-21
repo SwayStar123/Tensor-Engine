@@ -1,0 +1,63 @@
+Use \(\mu=1\) for every parameter and multiply each attention and SwiGLU branch output by \(r_L=1/L\) immediately before its residual addition. This preserves both residual additions at the reference depth \(L=1\). Keep the source’s hidden-matrix, embedding, and RMSNorm initializations. Change `out.weight` to a centered initialization with entrywise standard deviation proportional to \(1/n\). LAMB and LARS then have the same learning-rate exponents. The tables give a scaling that preserves the tuned optimizer regime under the assumptions below.
+
+### Width and depth derivation
+
+**Width.** For either optimizer, the gradient-driven step has entrywise RMS \(\eta\,\operatorname{RMS}(W_{\rm post\text{-}decay})\). A hidden matrix has weight RMS \(\Theta(n^{-1/2})\). Its gradient is a sum of outer products over a fixed number of token positions. For LARS, applying the momentum direction to an input from that history contracts the input side of those outer products over \(\Theta(n)\) coordinates. For LAMB, coordinatewise preconditioning changes the direction, so the corresponding order-\(n\) contraction requires the overlap stated below. In both cases, the resulting hidden preactivation change has order \(n\eta n^{-1/2}\). An order-one change therefore requires \(\eta\asymp n^{-1/2}\). An embedding lookup and an elementwise gain have no such fan-in sum in their forward update, so their relative learning rates are order one. The embedding’s active fraction affects the step constant because the vocabulary and number of token positions are fixed.
+
+**Readout.** Let \(s=\operatorname{RMS}(W_{\rm out})\). A readout update aligned with the final features changes logits by order \(n\eta_{\rm out}s\). The initial readout also acts on the feature update. For example, the first embedding gradient is driven by \(W_{\rm out}^{\mathsf T}\) applied to the logit gradient. With order-one relative embedding updates, its optimizer step has a first-order loss effect of order \(ns\) under the stated overlap assumptions. Thus the usual \(s\asymp n^{-1/2}\) linear initialization gives bounded initial logits but an oversized response to feature learning. Taking \(s\asymp n^{-1}\) and \(\eta_{\rm out}\asymp1\) makes both effects order one. It gives initial logits of RMS \(\Theta(n^{-1/2})\). Starting with \(s=o(n^{-1})\) and compensating with a diverging fixed \(\eta_{\rm out}\) would make the first useful update bring the weight RMS to order \(1/n\), at which point that learning rate is oversized on subsequent steps.
+
+**Depth.** At initialization, the centered output projection of each branch is independent of its input to that projection. The residual additions consequently accumulate in mean square, with RMS of order \(r_L\sqrt{2L}\). Training introduces a coherent component. In particular, the first gradient-driven step of a branch tensor with \(P\) entries contributes to the first-order loss change with magnitude
+\[
+\eta P\,\operatorname{RMS}(W_{\rm post\text{-}decay})\,
+\operatorname{RMS}(G)\,\cos(G,D),
+\]
+where \(D\) is the Adam or momentum direction. The branch gradient carries a factor \(r_L\). With the width-scaled learning rates, the expression is order \(r_L\) for both a branch matrix and its pre-norm gain. These contributions have the same descent sign at the first step. A bounded, nonzero accumulated update under coherent depth scaling thus calls for \(Lr_L\asymp1\). With \(r_L=1/L\), the initialized residual accumulation is \(O(L^{-1/2})\), the internal branch feature changes are order one, and each branch contributes an order-\(1/L\) change to the residual stream.
+
+**Optimizer constants.** The readout gradient has entrywise RMS \(\Theta(1)\), and the gradient propagated into the trunk has RMS \(\Theta(1/n)\). A branch tensor receives an additional \(r_L\), including its pre-norm gain. With fixed step count and fixed betas, \(\sqrt{\hat v}\) has the corresponding gradient scale. The LAMB epsilon column preserves the order of \(\epsilon/\sqrt{\hat v}\) on active entries. Stability and feature-update size alone leave \(\epsilon\) undetermined. For example, a dominating \(\epsilon\) makes the trust-normalized direction approach the normalized first moment and can give the same update orders. The weight-decay columns preserve the tuned fractional shrinkage \(d_0=\eta_0\lambda_0\), using \(\lambda=d_0/\eta\). The update criterion alone permits smaller decay, including zero.
+
+The tables use order-one **raw** Q and K projections. QK normalization itself permits other raw scales. For example, with \(s_q=\sqrt n\,\sigma_q\), order-one normalized Q and K, and a nonzero tangential gradient, the LAMB epsilon scale for `wq` is \(r_L/[n\sqrt{s_q^2+\epsilon_{\rm RMS}}]\), with the analogous rule for `wk`. Here \(\epsilon_{\rm RMS}\) is the fixed numerical epsilon of QK RMS normalization. This expression can be nonmonomial for a different choice of raw scale. The unit-scale convention in the tables also keeps the source’s relative scales for pairs such as `wv` and `wo`, which admit reciprocal rescalings even with \(\mu=1\).
+
+### Table 1 — LAMB
+
+Each pair \((a,b)\) means multiplication of the reference value by \((n/256)^aL^b\). The gain initializations marked **ones** have deterministic value \(1\), with standard deviation exactly zero. Both \(\beta_1=0.9\) and \(\beta_2=0.95\) have exponents \((0,0)\) for every row.
+
+| `named_parameters()` name | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | A lookup updates the selected features directly. |
+| `blocks.*.attn_norm.weight` | **ones** | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | The gain acts elementwise and receives the attention branch’s gradient factor. |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-1,-1)\) | \((1/2,0)\) | Width-wide fan-in gives an order-one query update with a nonzero component tangent to headwise normalization. |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-1,-1)\) | \((1/2,0)\) | Key fan-in grows with width and the number of query heads sharing a key head stays bounded. |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-1,-1)\) | \((1/2,0)\) | Each value projection has width-wide fan-in and bounded GQA sharing. |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-1,-1)\) | \((1/2,0)\) | The output projection contracts the concatenated heads before residual scaling. |
+| `blocks.*.mlp_norm.weight` | **ones** | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | The gain acts elementwise and receives the SwiGLU branch’s gradient factor. |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-1,-1)\) | \((1/2,0)\) | The SiLU gate takes a width-wide projection and learns at order one. |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-1,-1)\) | \((1/2,0)\) | The output projection has fan-in \(11n/4\) before residual scaling. |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-1,-1)\) | \((1/2,0)\) | The linear factor of the gated product takes a width-wide projection. |
+| `norm.weight` | **ones** | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | The final gain acts elementwise and receives the readout gradient without a branch factor. |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((0,0)\) | An order-\(1/n\) readout supports both coherent readout learning and order-one feature changes. |
+
+### Table 2 — LARS
+
+The momentum coefficient \(\beta=0.9\) has exponents \((0,0)\) for every row. The trust normalization is applied to the momentum itself, so the momentum’s width and depth scale cancels from the step magnitude.
+
+| `named_parameters()` name | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | None | \((0,0)\) |
+| `blocks.*.attn_norm.weight` | **ones** | \((0,0)\) | \((0,0)\) | None | \((0,0)\) |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | None | \((1/2,0)\) |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | None | \((1/2,0)\) |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | None | \((1/2,0)\) |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | None | \((1/2,0)\) |
+| `blocks.*.mlp_norm.weight` | **ones** | \((0,0)\) | \((0,0)\) | None | \((0,0)\) |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | None | \((1/2,0)\) |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | None | \((1/2,0)\) |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | None | \((1/2,0)\) |
+| `norm.weight` | **ones** | \((0,0)\) | \((0,0)\) | None | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((0,0)\) | None | \((0,0)\) |
+
+### Assumptions
+
+- **Initialization and normalization.** Random entries are centered and independent within and across initial weight tensors, including the untied readout and embeddings. Each `wo` and `w2` is independent of its branch’s internal activation at initialization. Residual-stream and pre-norm inputs have order-one RMS. The RMSNorm numerical epsilons, RoPE, and attention temperature are fixed. Q and K have head dimension 64, so the attention dot product has no growing fan-in.
+- **Training overlap.** On relevant inputs, the history of outer-product gradients has a nonzero leading-order contraction. LARS momentum and LAMB’s coordinatewise preconditioned direction retain a nonzero overlap with feature-changing directions. For Q and K this includes directions tangent to headwise normalization. Across depth, a common component of the trained residual changes adds coherently, as the first-step loss projection illustrates. The residual Jacobians on the training directions preserve the stated backward RMS orders over the fixed training horizon.
+- **Data and optimizer state.** The token positions, vocabulary, loss reduction, and number of steps stay fixed. The data produce nonzero gradients of the stated orders, including nontrivial attention gradients. The moments start at zero, use the given fixed coefficients, and retain their gradient-scale orders. Decay leaves a positive order-one fraction of each tensor before the trust step. The direction RMS is nonzero whenever the trust step is taken.
+- **Scope of the scaling.** These are typical feature and gradient RMS orders at each depth location, including in the joint limit. A uniform guarantee over every random draw or every allowed batch would require more conditions. For example, if each sequence repeats a single token, all values within that sequence are identical at initialization, attention is independent of Q and K, and both optimizers as specified encounter a zero direction RMS on those tensors.

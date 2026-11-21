@@ -1,0 +1,63 @@
+Use \(\mu=1\) for every parameter and multiply each attention and SwiGLU residual branch by \(1/L\), immediately before adding it to the residual stream. Keep the source initialization for the embeddings, RMSNorm gains, and block linears. Initialize the readout with entry standard deviation proportional to \(1/n\). Table 1 gives the Adafactor scaling in this gauge, with \(\epsilon_1\) scaled to preserve its role in the second moment.
+
+### Depth and width
+
+Write each residual addition as \(x^+=x+F(x)/L\). Both branches have order-one unscaled activations. At initialization, `wo` and `w2` are centered and independent of their branch inputs, so the residual increments are martingale differences. The accumulated random contribution from \(2L\) branches has per-coordinate RMS \(O(L^{-1/2})\). The embedding gives the stream order-one scale at initialization.
+
+During training, branch changes can add coherently in loss-sensitive directions. At the first step, each nonzero gradient contributes a descent term because the bias-corrected momentum equals the gradient and the Adafactor denominator and clipping rescale it positively. With the updates in the table, each block tensor contributes order \(1/L\) to the first-order loss change. Thus \(1/L\) supports order-one changes to the **unscaled** branch features throughout the stack and an order-one aggregate contribution from the trained branches. Each individual branch injects its change into the stream with scale \(1/L\).
+
+For a block linear, fan-in is proportional to \(n\), so centered weights with entry standard deviation \(n^{-1/2}\) give order-one preactivations at initialization. During training, a weight update formed from activation–adjoint outer products can add coherently across the fan-in. An entry update of order \(1/n\) then gives an order-one preactivation change. With relative Adafactor and an order-one normalized update, this requires \(\eta\asymp n^{-1/2}\). The embedding is a lookup and the RMSNorm gains act coordinatewise, so their order-one feature changes require order-one entry updates and relative learning rates. Head dimension, the GQA sharing ratio, and sequence length are fixed, so RoPE, per-head QK normalization, and attention contribute no width powers.
+
+For the readout, the same coherent sum over \(n\) coordinates requires an entry update of order \(1/n\). Its initial entry scale also controls the loss gradient into the features. With order-one changes to features that align with this gradient, an initial readout scale \(\sigma_{\rm out}\) can give a logit change of order \(n\sigma_{\rm out}\). Choosing \(\sigma_{\rm out}\asymp 1/n\) supports order-one feature and logit updates with an order-one relative readout rate. Initial logits have RMS \(O(n^{-1/2})\), and cross-entropy at these logits supplies a nonzero loss signal.
+
+### Adafactor moments and decay
+
+The readout sends adjoints of per-coordinate scale \(1/n\) into the final norm and residual stream. The stream carries this scale through depth under the branch Jacobian assumptions below. Entering either residual branch adds a factor \(1/L\), including for its pre-norm gain. Multiplying these adjoints by order-one activations and summing over the fixed batch gives the characteristic gradient scales
+\[
+g_{\rm out}\asymp 1,\qquad
+g_{\rm tok},\,g_{\rm final\ gain}\asymp n^{-1},\qquad
+g_{\rm block}\asymp (nL)^{-1}.
+\]
+
+Let \(\widehat S\) be the bias-corrected exponential average of \(G^2+\epsilon_1\). Expressing the factored moment in terms of means gives
+\[
+\widehat V_{ij}
+=\frac{\overline{\widehat S}_{i\cdot}\,\overline{\widehat S}_{\cdot j}}
+       {\overline{\widehat S}_{\cdot\cdot}}.
+\]
+The row and column counts cancel, including for a vector stored as one row. Scaling \(\epsilon_1\) as \(g^2\) preserves its size relative to the squared gradient. Bias correction and update clipping carry zero scaling powers.
+
+A positive \(\epsilon_1=o(g^2)\) also supports the update powers under the assumptions below, with a vanishing floor relative to typical squared gradients. If a different floor is chosen, the characteristic normalized update across the floor transition is of order \(g/\sqrt{g^2+\epsilon_1}\). Matching the entry-update scale alone then gives
+\[
+\eta\asymp \eta_{\rm table}\sqrt{1+\epsilon_1/g^2}.
+\]
+This generally has a non-monomial transition and changes the optimizer’s preconditioning. The table preserves the floor-to-gradient ratio.
+
+The decay exponents preserve the tuned per-step shrinkage \(\eta\lambda\). If the tuned decay is zero, use zero. Stability and maximal gradient updates alone leave the decay strength undetermined.
+
+### Table 1. Relative Adafactor
+
+Each pair \((a,b)\) multiplies the reference value by \((n/256)^a L^b\). For a nonzero tuned decay, the \(\lambda\) column preserves its per-step effect. The \(\beta_1,\beta_2\) column applies to both coefficients, with reference values \(0.9\) and \(0.95\).
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | Relative \(\eta\) | \(\epsilon_1\) | Decay \(\lambda\) | \(\beta_1,\beta_2\) | Reason |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) | \((0,0)\) | A lookup directly changes the stream on active rows, whose adjoints have scale \(1/n\). |
+| `blocks.*.attn_norm.weight` | Deterministic \(1\), std \(0\) | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) | \((0,0)\) | The coordinatewise gain receives the attention branch adjoint. |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-2,-2)\) | \((1/2,0)\) | \((0,0)\) | Width-sized fan-in feeds queries normalized over 64 coordinates. |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-2,-2)\) | \((1/2,0)\) | \((0,0)\) | Width-sized fan-in feeds normalized keys, each shared by four query heads. |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-2,-2)\) | \((1/2,0)\) | \((0,0)\) | The value projection has width-sized fan-in and fixed head sharing. |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-2,-2)\) | \((1/2,0)\) | \((0,0)\) | It sums over the concatenated heads before the residual multiplier. |
+| `blocks.*.mlp_norm.weight` | Deterministic \(1\), std \(0\) | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) | \((0,0)\) | The coordinatewise gain receives the SwiGLU branch adjoint. |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-2,-2)\) | \((1/2,0)\) | \((0,0)\) | Width-sized fan-in gives order-one SiLU gate preactivations. |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-2,-2)\) | \((1/2,0)\) | \((0,0)\) | Width-sized fan-in gives order-one features for the gated product. |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((-2,-2)\) | \((1/2,0)\) | \((0,0)\) | It sums over \(11n/4\) gated features before the residual multiplier. |
+| `norm.weight` | Deterministic \(1\), std \(0\) | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) | \((0,0)\) | The coordinatewise gain receives the readout adjoint directly. |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((0,0)\) | Order-\(1/n\) entries permit coherent logit updates, and the weight gradient is an outer product of final features and logit adjoints. |
+
+### Assumptions
+
+- **Initialization.** Random weight entries are centered and independent within and across tensors at initialization. In particular, each branch output projection is independent of everything used to compute its input at initialization. The block linears retain PyTorch’s fan-in initialization. For `out.weight`, use a centered initialization with \(\sigma(n)=\sigma(256)\,256/n\). RMSNorm gains start at one and have order-one RMS. Shared tokens and GQA can correlate activations.
+- **Forward and backward scales.** Stream RMS stays bounded above and away from zero on the data over the fixed training horizon. Relevant activation and adjoint moments stay bounded at their stated scales, and the residual Jacobians propagate the stream adjoint at scale \(1/n\). The fixed RMSNorm epsilons, RoPE, and the attention softmax are compatible with these assumptions. The exponents describe characteristic scales for each block index. A uniform lower bound over every random block along an arbitrary joint sequence of widths and depths would require stronger assumptions.
+- **Training alignment.** The fixed collection of activation vectors has nonvanishing overlaps in the directions used by the updates. Adafactor’s row and column rescaling preserves order-\(n\) coherent contractions with the relevant inputs, and branch updates have a nonvanishing aggregate component in loss-sensitive directions. The first-step descent calculation gives such a component at initialization. Subsequent steps assume momentum and the data preserve ordinary update sizes.
+- **Data.** The gradient scales apply to active rows and features, with nondegenerate loss adjoints. The batch must excite the attention and MLP paths for those paths to learn. For example, if every context consists of repetitions of a single token, its value vectors are identical across positions and changing the query or key cannot change the attention output. No hyperparameter scaling can give those query and key weights a nondegenerate loss-driven update on that data. Unseen embedding rows receive zero data gradient.
+- **Optimizer state.** Moments start at zero, the training horizon is fixed, and the table uses a positive squared-gradient floor with sufficient arithmetic precision. The factored statistics retain their characteristic scales on active entries. Momentum stays at \(0.9\), second-moment averaging at \(0.95\), and clipping at \(1\). The chosen decay constants keep \(1-\eta\lambda\) positive and order one, so reading the parameter RMS after decay preserves its scaling.

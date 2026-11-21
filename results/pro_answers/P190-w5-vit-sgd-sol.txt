@@ -1,0 +1,50 @@
+Multiply **each attention and MLP residual branch by \(1/L\)**, including its output bias. Use \(\mu=1\) for every parameter. This gives order-one updates to features inside each branch and an order-one aggregate update from the \(2L\) branches. The multiplier is one at the reference depth.
+
+## Derivation
+
+Let \(a\) be the residual multiplier in \(x\leftarrow x+aF(x)\). Use order-one branch preactivations at initialization. A dense sum with fan-in proportional to \(n\) then takes weight std proportional to \(n^{-1/2}\). The patch convolution has fixed fan-in \(48\), and the position table is a lookup, so both use constant std. Attention sums over a fixed head dimension and a fixed number of positions, so its existing \(1/\sqrt{32}\) score multiplier suffices. At initialization, each branch’s last affine map is independently centered conditional on the features it receives. The accumulated residual variance per coordinate is therefore \(O(La^2)\).
+
+The **readout** has a different scaling. For a pooled feature vector \(h\), \(\|h\|^2=\Theta(n)\). An SGD update to a classifier row changes the same-example logit by a factor proportional to \(\eta_{\rm head}\|h\|^2\), which gives \(\eta_{\rm head}=\Theta(1/n)\). If the initial readout weight std is \(s\), the backward signal at the final LayerNorm has RMS proportional to \(s\) per channel. An order-one first-step update to `ln_f.bias` would then require a learning rate of order \(1/s\). Its induced logit change along the batch loss gradient has scale \((1/s)ns^2=ns\), which bounds \(s\) by \(O(1/n)\). The readout itself learns weights of scale \(1/n\) on the first step. Choosing \(s=\Theta(1/n)\) puts the feature gradients on their training scale from the first step onward. To preserve the reference initialization, multiply the default `head.weight` sample by \(\sqrt{64/n}\).
+
+With that readout, a branch receives a backward signal of order \(a/n\) per channel. A dense weight gradient contains an outer product \(\delta u^\top\). Applying its update to the same input contracts \(u^\top u=\Theta(n)\), so the local preactivation change has scale \(\eta a\). A bias or LayerNorm affine parameter acts coordinatewise and gets no fan-in factor, so its local change has scale \(\eta a/n\). Outside the stack the same counting uses a backward signal of order \(1/n\) and the actual fan-in of the parameter.
+
+For the **depth balance**, write \(u_{\rm upd}\) for the scale of a local feature update within a branch. On the first SGD step, the contribution of a tensor to the directional loss change is \(-\eta\|\nabla_W\ell\|_F^2\). In a residual branch, the squared gradient norm is of order \(a^2\) for a dense matrix and \(a^2/n\) for a channel vector. Either gives a loss contribution of order \(a u_{\rm upd}\) at its corresponding learning rate. These contributions add across the stack. Thus the balanced stack scale is \(La u_{\rm upd}=\Theta(1)\). Requiring \(u_{\rm upd}=\Theta(1)\) gives \(a=\Theta(1/L)\), with learning rates of order \(L\) for branch matrices and \(nL\) for branch vectors. More generally, the stack balance gives rates proportional to \(1/(La^2)\) and \(n/(La^2)\), respectively. At \(a=L^{-1/2}\), for example, that balance gives local feature updates of order \(L^{-1/2}\).
+
+The key-bias slice of `qkv.bias` has an exact symmetry. Adding the same key bias at each position adds one constant to every score in a given query row, which softmax cancels. Its data gradient is zero, so its data learning rate is undetermined. The query and value slices set the rate for the shared tensor.
+
+## Table 1. Heavy-ball SGD
+
+An exponent pair \((p,q)\) means multiplying the reference value by \((n/64)^pL^q\). The decay column preserves the tuned **per-step shrinkage** \(\eta\lambda\). The feature-update criterion alone leaves decay undetermined within the bounded-shrinkage regime, and zero decay can stay zero.
+
+For every row, optimizer \(\epsilon\), \(\beta_1\), and \(\beta_2\) are inapplicable. The heavy-ball coefficient is \(\beta=0.9\), with exponents \((0,0)\). LayerNorm’s numerical epsilon also has exponents \((0,0)\).
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | Learning rate \(\eta\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `patch_embed.weight` | \((0,0)\) | \((0,0)\) | \((1,0)\) | \((-1,0)\) | Fixed patch fan-in and a \(1/n\) backward signal. |
+| `patch_embed.bias` | \((0,0)\) | \((0,0)\) | \((1,0)\) | \((-1,0)\) | Direct per-channel addition before the stack. |
+| `pos_embed.weight` | \((0,0)\) | \((0,0)\) | \((1,0)\) | \((-1,0)\) | Each token looks up one row and updates its channels directly. |
+| `blocks.*.ln_1.weight` | Zero std, initialized to one | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Coordinatewise gain on the attention input. |
+| `blocks.*.ln_1.bias` | Zero std, initialized to zero | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Coordinatewise shift on the attention input. |
+| `blocks.*.qkv.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,1)\) | \((0,-1)\) | Width-\(n\) contraction into fixed-size heads. |
+| `blocks.*.qkv.bias` | \((-1/2,0)\) | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Direct query and value shifts. The key slice has zero data gradient. |
+| `blocks.*.proj.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,1)\) | \((0,-1)\) | Width-\(n\) contraction across concatenated heads. |
+| `blocks.*.proj.bias` | \((-1/2,0)\) | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Direct shift inside the scaled attention branch. |
+| `blocks.*.ln_2.weight` | Zero std, initialized to one | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Coordinatewise gain on the MLP input. |
+| `blocks.*.ln_2.bias` | Zero std, initialized to zero | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Coordinatewise shift on the MLP input. |
+| `blocks.*.fc1.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,1)\) | \((0,-1)\) | Width-\(n\) contraction into the GELU features. |
+| `blocks.*.fc1.bias` | \((-1/2,0)\) | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Direct shift of the GELU preactivations. |
+| `blocks.*.fc2.weight` | \((-1/2,0)\) | \((0,0)\) | \((0,1)\) | \((0,-1)\) | Width-\(4n\) contraction back into the residual stream. |
+| `blocks.*.fc2.bias` | \((-1/2,0)\) | \((0,0)\) | \((1,1)\) | \((-1,-1)\) | Direct shift inside the scaled MLP branch. |
+| `ln_f.weight` | Zero std, initialized to one | \((0,0)\) | \((1,0)\) | \((-1,0)\) | Coordinatewise gain with the unscaled readout signal. |
+| `ln_f.bias` | Zero std, initialized to zero | \((0,0)\) | \((1,0)\) | \((-1,0)\) | Coordinatewise shift that survives mean pooling. |
+| `head.weight` | \((-1,0)\), overrides default | \((0,0)\) | \((-1,0)\) | \((1,0)\) | Width-\(n\) logit contraction and a \(1/n\) upstream signal. |
+| `head.bias` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | \((0,0)\) | Direct addition of the ten logit offsets. |
+
+## Assumptions
+
+- The table keeps PyTorch’s initialization except for `head.weight`. The listed affine-bias stds are valid choices, and zero or bounded centered initial biases also work in the active groups. Deterministic LayerNorm initializers have no std exponent. Fixed \(\eta\lambda\) is a convention for transferring decay strength.
+- Random initial tensors are sampled independently of the data and of one another, with independent centered entries within each tensor. In particular, a branch’s output affine parameters are independent of the features entering that affine map, and the readout is independent of the stack. With the chosen readout initialization, the initial logits tend to zero and cross-entropy still supplies an order-one logit gradient.
+- Width grows through multiples of 32. Batch size, token count, head dimension, class count, and training horizon are fixed. Patches have nonzero energy in the input directions being learned, pooled features have squared norm \(\Theta(n)\), and the batch supplies nonvanishing gradients in the active parameter groups. An all-zero image batch, for instance, gives the patch kernel zero data gradient.
+- Same-example inner products account for the coherent fan-in factor during training. Across depth, the coherence used in the derivation is in the loss-gradient direction. The argument requires neither independent trained weights nor coordinatewise alignment of all branch outputs.
+- The estimates concern typical coordinate RMS and aggregate updates. LayerNorm input variances, branch Jacobian moments, and residual backpropagation gains stay in the order-one regime over the fixed training horizon, with active attention and GELU derivatives. The order estimates are assumed to hold along the joint width and depth limits, and the reference learning-rate constants are in a stable range.
+- Momentum starts at zero. Over a fixed number of steps, heavy-ball with fixed \(\beta=0.9\) forms a geometrically weighted sum of gradients on the same scale, with no systematic cancellation assumed in active groups. The decay multipliers preserve bounded per-step shrinkage.

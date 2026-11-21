@@ -1,0 +1,78 @@
+There is no AdamW scaling rule that gives the requested transfer on the full independent \(n,E,B,D\) limit. A run can select at most \(2D\) distinct experts. Along \(E/D\to\infty\), a uniformly sampled expert has probability at most \(2D/E\) of receiving any data gradient. Its router row and all three SwiGLU matrices then have zero Adam moments throughout the run. Weight decay can shrink those parameters, but it cannot supply a data-dependent feature update.
+
+Table 1 gives the width rules and the batch and duration rules in the regime where the relevant optimizer moments are sampled. It also identifies the conditions needed for the expert-count exponents.
+
+### Width, initialization, and routing
+
+Use \(\mu=1\) for every parameter and leave both residual branch multipliers at 1. The attention head dimension, GQA sharing ratio, sequence length, and number of active experts are fixed. Fan-in initialization therefore keeps the attention and expert feature coordinates \(O(1)\). Under the usual maximal-update alignment, an Adam update of entry size \(\eta\) in a width-\(n\) row can change its projection on an input by \(O(n\eta)\). This gives the \(n^{-1}\) learning-rate factor for the linear projections. Embedding lookups and RMSNorm gains act coordinatewise and have an \(n^0\) factor.
+
+The vocabulary head and the **selected router rows** are scalar readouts from a wide feature vector. Use initialization of order \(n^{-1}\) for both. This controls their feedback into the wide features as well as their forward outputs. For example, at fixed \(E\), an ordinary fan-in router row has entries of order \(n^{-1/2}\). Its scalar loss derivative at initialization is generically of order \(n^{-1/2}\), so its feedback into an upstream coordinate is of order \(n^{-1}\), comparable to the other paths. An \(O(1)\) upstream Adam feature update can then align with that row and move its logit by order \(\sqrt n\). The vocabulary head has the same coherent-feedback problem. With entries of order \(n^{-1}\), an \(O(1)\) coordinatewise feature change can instead produce an \(O(1)\) logit change. The initial vocabulary logits are \(O(n^{-1/2})\) under independent centered initialization.
+
+For both readouts, one concrete choice is to multiply the source initializer by \(\sqrt{64/n}\). This preserves the reference initialization law and gives bounded entries of order \(n^{-1}\). For the router, bounded support matters in the joint limit. Since \(\lVert x\rVert_1=O(n)\) for the normalized input at initialization, this choice bounds **every** initial router logit uniformly in \(E\). An estimate based on Gaussian extremes of fan-in logits would require assumptions about the joint \(n,E\) limit and the initialization law.
+
+For selected experts \(e,f\), let \(a_e,a_f\) be their renormalized weights, \(y_e,y_f\) their output vectors, and \(\delta\) the loss derivative with respect to the routed output. The exact local router gradient is
+\[
+\frac{\partial L}{\partial z_e}
+  =a_ea_f(1-s_e)\,\delta^\top(y_e-y_f).
+\]
+The balancing buffer affects which pair appears in this expression. Bounded logits keep the score factor order one at initialization. The inner product is generically \(O(n^{-1/2})\) with the independent initialized head, and can become \(O(1)\) once the head and expert features align. This is why the table gives an **initialization-matched** router \(\epsilon\). A fixed \(\epsilon\) cannot preserve the same ratio to the gradient RMS at both stages when that width scaling changes.
+
+### Expert count, batch, and duration
+
+For one entry of an expert matrix or router row, let \(Y_e\) be its one-sequence gradient and \(p_e\) the probability that the sequence activates that expert. Write \(a=\mathbb E[Y_e\mid\mathrm{hit}]\) and \(q^2=\mathbb E[Y_e^2\mid\mathrm{hit}]\). Then
+\[
+A_e=p_ea,\qquad \sigma_{g,e}^2=p_eq^2-p_e^2a^2 .
+\]
+Here \(\sigma_g\) denotes gradient noise, distinct from initialization standard deviation. If loads are comparable across experts, \(p_e=\Theta(E^{-1})\) because the sequence length is fixed. Under a nondegenerate conditional second moment, the initial gradient noise is \(\Theta(q/\sqrt E)\). At initialization, \(q=\Theta(n^{-1})\) for expert matrix entries and \(q=\Theta(n^{-1/2})\) for router entries.
+
+That \(E^{-1/2}\) is a gradient RMS factor. In a well-sampled, noise-dominated regime it enters both Adam moments and cancels in their ratio when \(\epsilon\) is scaled with the denominator. An \(E^0\) learning-rate factor then gives the same update magnitude **if** the normalized updates have comparable alignment with the expert’s inputs. The mean update depends on \(p_ea\), which load counts alone cannot determine. The realized moments also depend on when the hits occur. In particular, when \(E>64B\), the balancing target is below one and each step raises the bias of unhit experts and lowers that of hit experts. The fixed \(\gamma\) can exceed the score gaps and change the selected set. Expected load symmetry alone supplies no optimizer-state or alignment invariant across \(E\).
+
+For batch and duration, under independent step noise, at a fixed positive fraction of the run the bias-corrected first moment averages \(\Theta(S)\) steps. Its noise scale is \(\sigma_g/\sqrt{BS}=\Theta(\sigma_g/\sqrt D)\), the same order as the stipulated mean. The second moment tracks the **step** second moment. Writing \(A=c\sigma_g/\sqrt D\), the matched scales are
+\[
+Q=\sqrt{A^2+\sigma_g^2/B}
+  =\sigma_g\sqrt{B^{-1}+c^2D^{-1}},\qquad
+\epsilon\asymp Q .
+\]
+Provided the moments are sampled and the update alignment is comparable, the run has update scale \(S(\sigma_g/\sqrt D)/(Q+\epsilon)\) before multiplying by the learning rate. This gives the batch and duration factor for \(\eta\) and the matching rule for decay,
+\[
+\eta_{B,D}\asymp \frac{(Q+\epsilon)\sqrt D}{S\sigma_g},
+\qquad
+\lambda\asymp\frac{1}{S\eta}.
+\]
+The decay rule preserves a fixed fractional shrinkage over the run. Smaller decay, including zero, also satisfies feature stability. Likewise, \(\epsilon\asymp Q\) preserves a non-negligible reference denominator contribution. A positive \(\epsilon\) that stays negligible relative to \(Q\) has no required leading exponent in that regime.
+
+In the noise-dominated regime these formulas give \(\eta_{B,D}\asymp B^{1/2}D^{-1/2}\), \(\epsilon\asymp \sigma_g B^{-1/2}\), and \(\lambda_{B,D}\asymp B^{1/2}D^{-1/2}\). The formulas with \(Q\) give the non-monomial correction when the mean matters or the reference \(\epsilon/Q\) is carried across regimes. A feasible run has integer \(S=D/(32B)\ge 1\). The marginal noise convention alone leaves the temporal covariance unspecified. For example, noise fully correlated across steps retains scale \(\sigma_g/\sqrt B\) in the first moment and gives \(\eta_{B,D}\asymp B/D\) in the noise-dominated regime. Thus the learning-rate and matched decay powers require the step-noise assumption.
+
+### Table 1 — AdamW
+
+Each tuple lists the exponents of \((n,E,B,D)\), in that order. The \(\epsilon\) column matches the initial gradient RMS. The \(\lambda\) column matches finite nonzero fractional decay. An asterisk marks the **well-sampled, comparable-load and comparable-alignment** expert-count rule. The starred training exponents are undetermined in the full limit.
+
+| `named_parameters()` name | Init std | Forward \(\mu\) | Learning rate \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---|---|---|---|---|---|
+| `tok.weight` | \((0,0,0,0)\) | 1 | \((0,0,\tfrac12,-\tfrac12)\) | \((-1,0,-\tfrac12,0)\) | \((0,0,\tfrac12,-\tfrac12)\) | Lookup gives a coordinatewise update. Vocabulary size is fixed. |
+| `blocks.0.attn_norm.weight` | All ones, zero std | 1 | \((0,0,\tfrac12,-\tfrac12)\) | \((-1,0,-\tfrac12,0)\) | \((0,0,\tfrac12,-\tfrac12)\) | The gain acts coordinatewise before attention. |
+| `blocks.0.attn.wq.weight` | \((-\tfrac12,0,0,0)\) | 1 | \((-1,0,\tfrac12,-\tfrac12)\) | \((-1,0,-\tfrac12,0)\) | \((1,0,\tfrac12,-\tfrac12)\) | Width-\(n\) input projection into fixed-size query heads. |
+| `blocks.0.attn.wk.weight` | \((-\tfrac12,0,0,0)\) | 1 | \((-1,0,\tfrac12,-\tfrac12)\) | \((-1,0,-\tfrac12,0)\) | \((1,0,\tfrac12,-\tfrac12)\) | Fixed GQA sharing adds a constant number of gradient paths. |
+| `blocks.0.attn.wv.weight` | \((-\tfrac12,0,0,0)\) | 1 | \((-1,0,\tfrac12,-\tfrac12)\) | \((-1,0,-\tfrac12,0)\) | \((1,0,\tfrac12,-\tfrac12)\) | Width-\(n\) input projection with fixed GQA sharing. |
+| `blocks.0.attn.wo.weight` | \((-\tfrac12,0,0,0)\) | 1 | \((-1,0,\tfrac12,-\tfrac12)\) | \((-1,0,-\tfrac12,0)\) | \((1,0,\tfrac12,-\tfrac12)\) | Concatenated head features have width \(n\). |
+| `blocks.0.moe_norm.weight` | All ones, zero std | 1 | \((0,0,\tfrac12,-\tfrac12)\) | \((-1,0,-\tfrac12,0)\) | \((0,0,\tfrac12,-\tfrac12)\) | The gain acts coordinatewise and receives feedback through two selected experts per token. |
+| `blocks.0.moe.w_gate` | \((-\tfrac12,0,0,0)\) | 1 | \((-1,0^*,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12^*,-\tfrac12,0)\) | \((1,0^*,\tfrac12,-\tfrac12)\) | Width-\(n\) SwiGLU gate projection with sparse gradient support. |
+| `blocks.0.moe.w_up` | \((-\tfrac12,0,0,0)\) | 1 | \((-1,0^*,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12^*,-\tfrac12,0)\) | \((1,0^*,\tfrac12,-\tfrac12)\) | Width-\(n\) SwiGLU value projection with the same support. |
+| `blocks.0.moe.w_down` | \((-\tfrac12,0,0,0)\) | 1 | \((-1,0^*,\tfrac12,-\tfrac12)\) | \((-1,-\tfrac12^*,-\tfrac12,0)\) | \((1,0^*,\tfrac12,-\tfrac12)\) | Width-\(n\) projection of the gated features with the same support. |
+| `blocks.0.moe.router.weight` | \((-1,0,0,0)\) | 1 | \((-1,0^*,\tfrac12,-\tfrac12)\) | \((-\tfrac12,-\tfrac12^*,-\tfrac12,0)\) | \((1,0^*,\tfrac12,-\tfrac12)\) | Selected scalar readouts need bounded feedback. Their initial loss derivative is a centered width contraction. |
+| `norm.weight` | All ones, zero std | 1 | \((0,0,\tfrac12,-\tfrac12)\) | \((-1,0,-\tfrac12,0)\) | \((0,0,\tfrac12,-\tfrac12)\) | The gain acts coordinatewise before the vocabulary head. |
+| `out.weight` | \((-1,0,0,0)\) | 1 | \((-1,0,\tfrac12,-\tfrac12)\) | \((0,0,-\tfrac12,0)\) | \((1,0,\tfrac12,-\tfrac12)\) | Fixed-vocabulary readout. Each entry’s gradient is a feature coordinate times a logit derivative. |
+
+For **every row**, both \(1-\beta_1\) and \(1-\beta_2\) have long-run exponents \((0,0,1,-1)\). Using an exponential memory time gives the finite-run prescription
+\[
+\beta_i=\beta_{i,\mathrm{ref}}^{4096/S},\qquad
+(\beta_{1,\mathrm{ref}},\beta_{2,\mathrm{ref}})=(0.9,0.95).
+\]
+This preserves the memory time as a fraction of the run even when \(S=O(1)\). The forward multipliers all have zero exponents. Only the router and vocabulary head need the initializer change shown above.
+
+### Assumptions
+
+- **Initialization.** Trainable weight draws are centered and independent across tensors, rows, and entries. RMSNorm gains start at one. The MoE input and initial routing are independent of the initialized expert matrices. The untied vocabulary head is independent of the features at initialization, which gives the initial \(n^{-1/2}\) router loss contraction.
+- **Width and alignment.** Feature coordinates and normalized input RMS are order one, and active wide paths have nondegenerate backward signals. Normalized matrix updates have order-one alignment with representative inputs in the maximal-update calculation. Backpropagation through wide projections aggregates many directions, while a fixed set of scalar readouts can give coherent feedback into wide features. Training can align the readout with expert features, changing the router’s gradient scale from its initialization value.
+- **Data and coverage.** The data excite the attention paths and give positive frequency to embedding rows for which a learning guarantee is sought. The starred entries require comparable realized expert loads, many gradient-bearing sequences within the relevant Adam memory, nondegenerate conditional gradients, and comparable normalized feature alignment across \(E\). The signed balancing rule does not imply those conditions.
+- **Optimizer state.** Moments start at zero and use bias correction. The batch and duration powers use independent or sufficiently short-range correlated step noise and sampled second moments at comparable fractions of the run. They preserve the stipulated per-entry movement scale in \(B,D\). The feature-update claims additionally require the alignment above.

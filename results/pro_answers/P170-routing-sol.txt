@@ -1,0 +1,92 @@
+Use the gauge **\(\mu=1\) for every parameter**, with no additional forward or residual multipliers. For each exponent \(a\) below, scale the reference hyperparameter by \((n/256)^a\). Keep the source initialization except for `out.weight` in both networks and `router.weight` in the MoE. For those tensors, multiply the source initialization by \((n/256)^{-1/2}\), giving entry standard deviation proportional to \(n^{-1}\).
+
+**Width scaling.** The width-\(n\) hidden layers have order-one activation RMS at their fan-in initializations. An embedding lookup needs an order-one entry update to change its features by order one. A matrix reading \(n\) features needs an entry update of order \(n^{-1}\) when its update acts coherently on those features. For SGD, a same-example contribution to \(\Delta W x\) contains \(x^\top x=\Theta(n)\). Adam’s coordinatewise normalization changes the update direction, but the update still has order-one correlation with the features that produced the gradient under the assumptions below.
+
+The output projection also has to stay stable when its **input** learns. An order-one feature update can align with the backpropagated readout direction, making its projection onto an initial readout row of entry RMS \(\sigma\) of order \(n\sigma\). This gives \(n^{-1}\) as the largest regular independent readout initialization scale. The MoE router has the same constraint once the routing loss gradient becomes order one. With fan-in initialization, the router would backpropagate an order-\(n^{-1/2}\) entry signal into the embedding at that stage. An order-one embedding update aligned with that signal can move the router logits by order \(\sqrt n\), saturating the gates. At the \(n^{-1}\) initialization, a router row has norm \(O(n^{-1/2})\) and its action on an order-one-RMS embedding change stays bounded. The initial router logits have RMS \(n^{-1/2}\). Their finite-width ordering still selects the experts, and the two renormalized weights tend to \(1/2\).
+
+**Backward scales.** The cross-entropy logit gradient has order-one RMS because the vocabulary and loss reduction size are fixed. The initial readout therefore sends back entry gradients of order \(n^{-1}\). The square fan-in matrices preserve that RMS scale in backpropagation. The groups of eight in `ProbeGroupSoftmax` have order-one softmax Jacobians on their zero-sum subspaces. The Jacobians remove the group-constant component, and the initial gradient has a nonzero component in the remaining directions.
+
+For the MoE, let \(S\) be the selected pair, \(P=\sum_{j\in S}p_j\), \(q_j=p_j/P\), \(v_j\) the expert values, and \(g=\partial\ell/\partial y\). At a fixed selection,
+\[
+\frac{\partial\ell}{\partial p_j}
+  =\frac{g^\top(v_j-y)}{P},
+\qquad
+\frac{\partial\ell}{\partial r_j}
+  =q_j\,g^\top(v_j-y)
+\quad (j\in S),
+\]
+where \(r\) denotes router logits. Both gradients are zero off \(S\). At initialization \(P=\Theta(1)\), and the dot product is a centered width-\(n\) sum to leading order, so its RMS is \(n^{-1/2}\). Once the readout learns, it has an \(n^{-1}\)-per-entry component correlated with the features in the batch. Its projection on an expert difference can then be order one. For example, a readout update from a previous routed feature can have order-one normalized overlap with one current expert value and a different overlap with the other. Thus the router gradient has an \(n^{-1/2}\) startup scale and generically an order-one scale after learning starts. The router sends at most order-\(n^{-1}\) entry gradients back to the embedding at the latter scale. Each selected expert receives \(q_jg\), of entry RMS \(n^{-1}\).
+
+**Optimizer consequences.** AdamW can use a fixed router learning rate of order \(n^{-1}\) across both regimes. With \(\epsilon\) of order \(n^{-1/2}\), its normalized router update is order one at startup and remains order one as the gradient grows. The tables match \(\epsilon\) to the initial gradient RMS because it is added outside the square root. Smaller \(\epsilon\) also works with the listed learning rates. Keeping a finite relative effect from router \(\epsilon\) in *both* regimes would require scaling it as \(n^{-1/2}\) at startup and \(n^0\) once the router gradients are order one.
+
+For MoE momentum SGD, the router needs \(\eta n^{-1/2}\asymp n^{-1}\) on the first step and \(\eta\asymp n^{-1}\) when its momentum entries become order one. **A single fixed router learning-rate exponent cannot give both updates.** A fixed \(n^{-1}\) rate makes the first direct router-logit update \(O(n^{-1/2})\). A fixed \(n^{-1/2}\) rate gives a growing logit update once the router has an order-one gradient. The startup schedule below gives an order-one router update in both regimes. A hard selection can change even when a logit update vanishes with width, so switching experts alone does not establish an order-one router feature update.
+
+The weight-decay columns retain a width-independent per-step decay fraction \(\eta\lambda\). Stability allows weaker decay, including zero. For the scheduled SGD router, retaining the same nonzero fraction in both regimes requires scheduling \(\lambda\) along with \(\eta\). If its \(\lambda\) must be fixed, \(O(n^{1/2})\) is the startup bound, and its decay fraction then vanishes in the later regime.
+
+### Table 1 · AdamW · `ProbeMoE`
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | \(\beta_1,\beta_2\) | Reason |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `w_up` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(+1\) | \(0,0\) | Fan-in initialization and coherent updates over \(n\) embedding channels. |
+| `w_down` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(+1\) | \(0,0\) | Fan-in initialization and coherent updates over \(n\) SiLU features. |
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | \(0,0\) | A lookup needs an order-one entry update. Its initial gradient has RMS \(n^{-1}\). |
+| `router.weight` | \(-1\) | \(0\) | \(-1\) | \(-1/2\) | \(+1\) | \(0,0\) | Small initial rows allow the embedding to learn. Normalization absorbs the router’s gradient scale change. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(+1\) | \(0,0\) | Small initial rows admit feature learning. The readout itself has order-one entry gradients. |
+
+### Table 1 · AdamW · `ProbeGroupSoftmax`
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | \(\beta_1,\beta_2\) | Reason |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | \(0,0\) | A lookup needs an order-one entry update. Its gradient has RMS \(n^{-1}\). |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(+1\) | \(0,0\) | A coherent width-\(n\) update moves the logits within each group by order one. |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(+1\) | \(0,0\) | Each row reads \(n\) order-one softmax features across the groups. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(+1\) | \(0,0\) | Small initial rows admit feature learning. The readout itself has order-one entry gradients. |
+
+### Table 2 · Momentum SGD · `ProbeMoE`
+
+The arrows give the startup and subsequent exponents. The subsequent regime starts when the router momentum has order-one entry RMS, generically on the second step.
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | Momentum \(\beta\) | Reason |
+|---|---:|---:|---:|---|---:|---:|---|
+| `w_up` | \(-1/2\) | \(0\) | \(0\) | — | \(0\) | \(0\) | Its \(n^{-1}\) entry gradients already give the needed matrix update. |
+| `w_down` | \(-1/2\) | \(0\) | \(0\) | — | \(0\) | \(0\) | Its \(n^{-1}\) entry gradients already give the needed matrix update. |
+| `tok.weight` | \(0\) | \(0\) | \(+1\) | — | \(-1\) | \(0\) | Multiply the \(n^{-1}\) lookup gradient by \(n\) for an order-one entry update. |
+| `router.weight` | \(-1\) | \(0\) | \(-1/2\ \to\ -1\) | — | \(+1/2\ \to\ +1\) | \(0\) | The momentum scale changes from \(n^{-1/2}\) to order one. The entry update must stay \(n^{-1}\). |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | — | \(+1\) | \(0\) | Order-one entry gradients require an \(n^{-1}\) rate. |
+
+### Table 2 · Momentum SGD · `ProbeGroupSoftmax`
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | Momentum \(\beta\) | Reason |
+|---|---:|---:|---:|---|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(+1\) | — | \(-1\) | \(0\) | Multiply the \(n^{-1}\) lookup gradient by \(n\) for an order-one entry update. |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | — | \(0\) | \(0\) | The within-group softmax preserves the \(n^{-1}\) entry gradient scale. |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | — | \(0\) | \(0\) | Its \(n^{-1}\) entry gradients give an order-one coherent feature update. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | — | \(+1\) | \(0\) | Order-one entry gradients require an \(n^{-1}\) rate. |
+
+### Table T · `ProbeMoE` under AdamW
+
+| Tag and expression | Entry RMS at init | Loss-gradient entry RMS at init | Entry change RMS per step |
+|---|---:|---:|---:|
+| `[t1]` `self.router(x)` | \(-1/2\) | \(-1/2\) | \(0\) |
+| `[t1]` `probs = torch.softmax(self.router(x), dim=-1)` | \(0\) | \(-1/2\) | \(0\) |
+| `[t2]` `grouped_linear(x, self.w_up)` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `hidden = F.silu(grouped_linear(x, self.w_up))` | \(0\) | \(-1\) | \(0\) |
+| `[t3]` `values = grouped_linear(hidden, self.w_down, batched=True)` | \(0\) | \(-1\) | \(0\) |
+| `[t4]` `y = route(probs, values, TOP)` | \(0\) | \(-1\) | \(0\) |
+
+### Table T · `ProbeGroupSoftmax` under AdamW
+
+| Tag and expression | Entry RMS at init | Loss-gradient entry RMS at init | Entry change RMS per step |
+|---|---:|---:|---:|
+| `[t1]` `self.tok(idx)` | \(0\) | \(-1\) | \(0\) |
+| `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `h.view(B, T, self.groups, GROUP)` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `s = h.view(B, T, self.groups, GROUP).softmax(dim=-1)` | \(0\) | \(-1\) | \(0\) |
+
+### Assumptions
+
+- Initialization entries are centered and independent across tensors and experts, with the stated distributions rescaled where required. The readout is untied and independent of the entire initial feature computation. Since the initial logits vanish in RMS, the leading logit gradient is the uniform class distribution minus the target indicator, with the fixed loss-reduction factor.
+- Width tends to infinity through multiples of eight for grouped softmax. The data, batch, sequence length, vocabulary, expert count, and training horizon are fixed. The top-two operation uses finite-width rankings in exact arithmetic. Expert symmetry gives half the positions per expert in expectation at initialization.
+- RMS powers describe typical nonzero signals. Repeated tokens share embedding rows and routing decisions. Unseen rows and unselected expert paths have exact zero data gradients where applicable. Because the batch is fixed, a particular expert can receive zero assignments on a step even at infinite width.
+- Updates have a nonvanishing same-example alignment and avoid exact cancellation across the fixed batch. For the router’s later regime, the learned readout has a nonvanishing projection on at least some selected expert differences. An exact symmetry or data-dependent cancellation can delay that regime. The startup and later powers describe those two gradient scales, and do not guarantee the transition step for every batch.
+- Optimizer state starts at zero. AdamW uses the stated fixed \(\beta_1=0.9,\beta_2=0.95\), and SGD uses the stated fixed \(\beta=0.9\). With a fixed number of steps, momentum sums and Adam bias correction contribute no width powers. The reference decay fractions are chosen for ordinary bounded shrinkage.

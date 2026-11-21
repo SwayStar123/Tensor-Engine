@@ -1,0 +1,53 @@
+**Table 1. Muon on the block convolutions and AdamW on all other parameters.** Each pair \((a,b)\) means multiply the value tuned at \(n=16,L=1\) by \((n/16)^aL^b\). I use \(\mu=1\) for every parameter and multiply each residual branch by **\(1/L\)** immediately before the skip addition. This gives each block an order-one update to its own unscaled features and an order-\(1/L\) direct contribution to the residual-stream update.
+
+| Parameter | Optimizer | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---|---:|---:|---:|---:|---:|
+| `blocks.*.conv1.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,-1)\) | \((1/2,0)\) |
+| `blocks.*.conv2.weight` | Muon | \((-1/2,0)\) | \((0,0)\) | \((-1/2,0)\) | \((0,-1)\) | \((1/2,0)\) |
+| `blocks.*.bn1.bias` | AdamW | \(0\), initialized to 0 | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.bn1.weight` | AdamW | \(0\), initialized to 1 | \((0,0)\) | \((0,0)\) | \((0,0)\) LR; see below | \((0,0)\) |
+| `blocks.*.bn2.bias` | AdamW | \(0\), initialized to 0 | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.bn2.weight` | AdamW | \(0\), initialized to 1 | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `bn_f.bias` | AdamW | \(0\), initialized to 0 | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `bn_f.weight` | AdamW | \(0\), initialized to 1 | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `head.bias` | AdamW | \((-1/2,0)\), source default | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((0,0)\) |
+| `head.weight` | AdamW | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+| `stem.weight` | AdamW | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+
+For `blocks.*.bn1.weight`, the **\(\epsilon\) exponent is \((-1,-1)\)**, the same as for all four block BN tensors. All optimizer coefficients have exponents \((0,0)\). Keep Muon momentum at \(0.95\) and AdamW’s \((\beta_1,\beta_2)\) at \((0.9,0.95)\).
+
+**Initialization and depth.** The stem has fixed fan-in \(27\), and the block convolutions have fan-in \(9n\), so their source initializations already give order-one preactivations. The one weight initialization to change is `head.weight`. Multiplying PyTorch’s newly initialized head weight by \(\sqrt{16/n}\) implements the table exactly and preserves the reference initialization. The BN affine parameters are deterministic, so their zero standard deviations have no scaling exponent. The head bias initialization is free up to stability. I kept the source default because a fixed number of biases contribute to the logits.
+
+Write the block as \(x_{\ell+1}=x_\ell+s_LF_\ell(x_\ell)\). At initialization, the last convolution in each branch is centered and independent of its input. Consequently the branch increments have zero conditional mean, and their accumulated RMS is of order \(\sqrt L\,s_L\). Training gives a different depth sum. If each block changes its own features by order one, its direct change to the stream is of order \(s_L\). The components that reduce the common loss add coherently across blocks. An order-one aggregate update thus gives \(Ls_L=\Theta(1)\). With \(s_L=1/L\), the initialized stream differs from the stem output by only \(O(L^{-1/2})\) RMS, while its learned change can be \(\Theta(1)\). An order-one *direct stream contribution* from every block would be incompatible with this coherent sum.
+
+**Readout and backward scale.** Let \(h_i\) be a pooled final feature. An Adam head-weight update changes a training logit by a sum of \(n\) terms \(\Delta W_{ci}h_i\). On the examples generating the gradient, that sum has an aligned component of order \(n\eta_{\rm head.weight}\), giving \(\eta_{\rm head.weight}=\Theta(1/n)\). Alignment also matters in the reverse direction. An order-one learned change to each final feature can align with its outgoing weight, producing a logit change of order \(n\sigma_{\rm head}\). This gives the maximal stable initialization \(\sigma_{\rm head}=\Theta(1/n)\). The independent initial sum itself has RMS \(\Theta(n^{-1/2})\).
+
+The cross-entropy logit gradient is order one for fixed class and batch counts. Multiplication by the head therefore gives a typical final-feature gradient of order \(1/n\). The skip path carries this scale through the stream. Its block Jacobians are \(I+J_\ell/L\), which give order-one transport under the assumptions below. Entering a branch introduces **one** additional factor \(1/L\). Both convolutions and both BNs in that branch see it.
+
+**Muon.** For either convolution, flatten a training input patch into \(p_s\in\mathbb R^{9n}\) and write \(d_s\in\mathbb R^n\) for its output gradient. Then
+\[
+G=\sum_{s=1}^{512}d_sp_s^\top,\qquad
+\|p_s\|_2=\Theta(\sqrt n),\qquad
+\|d_s\|_2=\Theta\!\left(\frac{1}{L\sqrt n}\right).
+\]
+Thus \(\|G\|_F=\Theta(1/L)\) for a nondegenerate batch. After \(t\) steps the Nesterov matrix has rank at most \(\min(n,512t)\). At fixed \(t\) that rank is bounded as width grows. For an exact polar factor of rank \(r\), the specified \(U\) has entry RMS \(0.2\sqrt{r/n}\). The actual rank matters for this finite-size quantity.
+
+The LR follows from what \(U\) does **on the training patches**. On the first step, \(\langle G,\operatorname{polar}(G)\rangle_F=\|G\|_*=\Theta(1/L)\), since rank is bounded. With the specified \(0.2\sqrt{9n}\) multiplier, the first-order loss change from one convolution is therefore of order \(\eta\sqrt n/L\). Setting \(\eta=\Theta(n^{-1/2})\) gives the required \(1/L\) contribution and an order-one change in the unscaled convolution features. Fixed Newton–Schulz iterations preserve this power count when the loss-carrying normalized singular values stay of order one. Taking \(\epsilon_{\rm Muon}\propto 1/L\) preserves its ratio to \(\|N\|_F\). An exact polar operation would be insensitive to the scalar normalization for nonzero \(N\).
+
+**Optimizer conventions.** The AdamW \(\epsilon\) column preserves the tuned ratio \(\epsilon/\sqrt{\hat v}\), so its exponents are those of a raw gradient coordinate. A smaller asymptotic \(\epsilon\) also permits maximal updates if the intent is to make it negligible. The decay column preserves the tuned fractional shrinkage \(\eta\lambda\) per step. Maximal task updates alone do not determine a decay coefficient, and a reference decay of zero stays zero.
+
+| AdamW parameter group | Typical raw gradient coordinate | Reason for the LR |
+|---|---:|---|
+| `stem.weight` | \(\Theta(1/n)\) | Each output uses 27 input coefficients, so an order-one coordinate step gives an order-one stem feature change. |
+| `blocks.*.bn1.{weight,bias}`, `blocks.*.bn2.{weight,bias}` | \(\Theta(1/(nL))\) | Each affine parameter acts on one channel with order-one normalized input. An order-one step changes that channel’s unscaled branch feature by order one. |
+| `bn_f.{weight,bias}` | \(\Theta(1/n)\) | The same channelwise argument applies, and the backward path from the head has no residual multiplier. |
+| `head.weight` | \(\Theta(1)\) | Each gradient uses an order-one pooled feature, and \(n\) aligned coordinate updates contribute to a training logit. |
+| `head.bias` | \(\Theta(1)\) | One bias update contributes directly to its class logit. |
+
+**Assumptions**
+
+- Orders describe typical channel RMS and a nondegenerate training signal. Images, labels and ReLU masks leave nonzero gradients after pooling and the training-mode BN projections. Identically zero inputs or gradients cannot support a maximal task update in every tensor.
+- At initialization the random weights are centered, independent across layers and independently sampled within each tensor as in the source. The fresh head is independent of its input features. Spatial positions, examples after BN, and trained features need no independence assumption.
+- BN uses its fixed forward \(\epsilon\). Activations and BN Jacobians have bounded relevant scales, stream gradients remain spread over channels, and the skip Jacobians preserve a nonzero loss-carrying signal over the fixed training horizon.
+- Updates correlate with the training features that generated their gradients. Loss-reducing components add across width at the readout and across depth in the residual stream. For later Muon steps, momentum retains nonvanishing overlap with the current training directions. No such alignment is required on an independent test image.
+- Optimizer states start at zero, batch and spatial sizes and the number of steps are fixed, and reference learning rates are in a stable regime. The rules preserve asymptotic update scales. Exact finite-width update sizes also depend on the batch, gradient spectrum and optimizer history.

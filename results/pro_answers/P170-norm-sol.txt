@@ -1,0 +1,164 @@
+With AdamW, all four probes can make order-one changes in their wide activations on the first step. For `ProbeFeatureMean`, this uses the default initialization of `b` and allows the mean and `b`’s output to start at order \(n^{-1/2}\) and move to order one. If `b`’s output must already have order-one RMS at initialization, the maximal task-driven change in `h` is instead \(n^{-1/2}\).
+
+With fixed-rate momentum SGD, there is a first-step limitation. `ProbeHeadNorm`’s shared gain has a gradient of order \(n^{-1/2}\) at initialization and order one after the readout learns. A fixed rate that is maximal during training gives a vanishing first task update to that gain. `ProbeFeatureMean` also has phase-dependent gradients. Its default `b` initialization admits order-one changes in the marked activations on the first step, but the first updates to `b` and `out` have vanishing effects when measured separately. The tables give the stable fixed rates and identify where a first-step requirement would need a different rate.
+
+## Derivation
+
+All exponents are relative to \(n_0=256\). An exponent \(p\) multiplies the reference value by \((n/256)^p\). I use the gauge \(\mu=1\) everywhere, with no residual or other forward multiplier. When a weight’s initialization exponent changes, rescale the standard deviation of its default distribution while retaining the distribution’s shape.
+
+For the three norm probes, the entries of `h`, `z`, and `b(z)` have order-one RMS at initialization. For an iid readout with entry scale \(n^w\), the initial backward signal into `b` has entry scale \(n^w\). A task update to `b` that changes its output by order one aligns with that backward signal. The readout then sums this aligned change, producing a logit change of order \(n^{1+w}\). For example, for one training example, the SGD contribution through `b` is proportional to \(\eta_b R R^\top\delta\,\|z\|^2\), where \(R\) is the readout and \(\delta\) is the logit gradient. Taking \(w=-1\) gives a bounded, nonvanishing logit change and matches the scale of the learned readout entries. The initial logits have RMS \(n^{-1/2}\).
+
+Backpropagation through a randomly initialized square linear layer with weight scale \(n^{-1/2}\) preserves the entry scale of the backward signal. The wide norm Jacobians preserve this scale too. Their mean and radial terms project out directions without changing the typical entry exponent. The per-head Jacobian acts on a fixed 32-dimensional block. Thus the three norm probes have initial gradients of order \(n^{-1}\) in the wide body. A square hidden weight needs an entry update of order \(n^{-1}\) because its update aligns in a sum over \(n\) input channels. The embedding and the wide norm gain and bias act coordinatewise and can move by order one per entry.
+
+The shared gain in `ProbeHeadNorm` sums \(n/32\) head contributions per channel. Initially the zero-mean readout makes that sum fluctuate at scale \(\sqrt n\,n^{-1}=n^{-1/2}\). After a readout update, its learned component correlates with the same features that enter the gain gradient. The sum can then have an order-one term. AdamW handles both scales through its denominator. For SGD, an order-one gain step requires a rate proportional to \((n/256)^{1/2}\) on the first step and an order-one rate thereafter. A fixed rate with the first exponent gives oversized later updates.
+
+For `ProbeFeatureMean`, write \(P\) for the head average, \(A\) for `a.weight`, \(x\) for an embedding vector, and \(V=PA\). Then \(m=Vx\). The entries of \(V\) start at scale \(n^{-1}\) and \(m\) starts at scale \(n^{-1/2}\). If \(k=\partial\ell/\partial m\), then
+\[
+G_A=P^\top kx^\top,\qquad G_x=V^\top k .
+\]
+Both have typical entry scale \(\operatorname{RMS}(k)/n\) in the regimes below. The gradient rows of \(A\) repeat across heads, so their updates add coherently in the mean. An entry update of scale \(s_A\) changes \(m\) at scale \(n s_A\). An embedding entry update of scale \(s_x\) aligned with \(V^\top k\) changes \(m\) at scale \(s_x\). These are the relevant sums for the learning rates.
+
+- **Default `b` initialization.** The mean and `b`’s output both start at \(n^{-1/2}\). With AdamW and readout initialization \(n^{-1}\), \(k\) starts at \(n^{-1/2}\) and becomes order one after the readout update. The AdamW rates let the mean, `h`, and `b`’s output all move by order one on the first step. The new `b` and `out` weights act on the new mean. Applying either weight update to its old input alone gives an effect smaller by \(n^{-1/2}\). With SGD, initializing the readout at \(n^{-1/2}\) gives \(k=\Theta(1)\) from the start, allowing immediate upstream learning. Once the mean is order one, the stable SGD update to `b` has entry scale \(n^{-1/2}\). Its effect on the logits is order one because it aligns with the readout. The first SGD updates to `b` and `out` change the map from \(m\) to logits by only \(n^{-1/2}\). Order-one changes to that map from those groups on the first step would require first-step rates larger by \(n^{1/2}\), followed by the rates in the table.
+- **Order-one `b` output at initialization.** Increase `b`’s initialization standard deviation by \((n/256)^{1/2}\). This folds the compensation for the mean into `b.weight`. Its input must stay at scale \(n^{-1/2}\) for its output to stay bounded. The largest generic task-driven steps are therefore \(s_A=n^{-3/2}\) and \(s_x=n^{-1/2}\). They change the mean by its full initial scale and change `h` by \(n^{-1/2}\). Here \(k\) starts at order one and grows to \(n^{1/2}\). If SGD must move the mean by its full scale on step one, `tok.weight` and `a.weight` need first-step rate exponents \(1/2\) and \(-1/2\), respectively, followed by \(0\) and \(-1\). Fixed rates at the latter exponents give smaller first task updates.
+
+For AdamW, the tables choose \(\epsilon\) to track each group’s **initial** gradient scale. This preserves the initial amount of damping and keeps it bounded relative to the gradient in the later regime. Smaller \(\epsilon\) also permits maximal updates when damping can vanish. In a group whose gradient changes exponent, a single fixed \(\epsilon\) cannot preserve a nonzero damping ratio in both phases. For decay, the tables preserve the tuned fractional shrinkage \(\eta\lambda\), hence \(p_\lambda=-p_\eta\). A reference decay of zero remains zero. All momentum coefficients have exponent zero.
+
+## Table 1 — AdamW
+
+Every numeric column gives an exponent. The deterministic norm initializers have identically zero standard deviation.
+
+### `ProbeRMSNorm`
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | The embedding can move by order one per entry. |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The update sums coherently over \(n\) inputs. |
+| `norm.weight` | deterministic \(1\) | \(0\) | \(0\) | \(-1\) | \(0\) | Each gain acts on a single channel. |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The update sums coherently over \(n\) inputs. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) | Initialization and updates support bounded aligned logit changes. |
+
+### `ProbeLayerNorm`
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | The embedding can move by order one per entry. |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The update sums coherently over \(n\) inputs. |
+| `norm.weight` | deterministic \(1\) | \(0\) | \(0\) | \(-1\) | \(0\) | Each gain acts on a single channel. |
+| `norm.bias` | deterministic \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | Each bias adds directly to a single channel. |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The update sums coherently over \(n\) inputs. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) | Initialization and updates support bounded aligned logit changes. |
+
+### `ProbeHeadNorm`
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | The embedding can move by order one per entry. |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The update sums coherently over \(n\) inputs. |
+| `norm.weight` | deterministic \(1\) | \(0\) | \(0\) | \(-1/2\) | \(0\) | Each shared gain can move by order one. Its initial gradient sums incoherently across heads. |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The update sums coherently over \(n\) inputs. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) | Initialization and updates support bounded aligned logit changes. |
+
+### `ProbeFeatureMean`
+
+| `b` output at init | Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) | Reason |
+|---|---|---:|---:|---:|---:|---:|---|
+| \(n^{-1/2}\) | `tok.weight` | \(0\) | \(0\) | \(0\) | \(-3/2\) | \(0\) | The embedding can move the mean by order one. |
+| \(n^{-1/2}\) | `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-3/2\) | \(1\) | A coherent change moves `h` and the mean by order one. |
+| \(n^{-1/2}\) | `b.weight` | \(0\) | \(0\) | \(0\) | \(-3/2\) | \(0\) | With 32 inputs, order-one weight steps act on the learned order-one mean. |
+| \(n^{-1/2}\) | `out.weight` | \(-1\) | \(0\) | \(-1\) | \(-1/2\) | \(1\) | The rate supports order-one aligned changes once `b`’s output reaches order one. |
+| \(1\) | `tok.weight` | \(0\) | \(0\) | \(-1/2\) | \(-1\) | \(1/2\) | The embedding can move the mean by \(n^{-1/2}\). |
+| \(1\) | `a.weight` | \(-1/2\) | \(0\) | \(-3/2\) | \(-1\) | \(3/2\) | The coherent sum must move the mean by \(n^{-1/2}\). |
+| \(1\) | `b.weight` | \(1/2\) | \(0\) | \(1/2\) | \(-3/2\) | \(-1/2\) | Both weights and updates compensate for the small mean. |
+| \(1\) | `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) | The readout receives order-one features from initialization. |
+
+## Table 2 — SGD with heavy-ball momentum
+
+SGD has no \(\epsilon\). The rates below are fixed across steps.
+
+### `ProbeRMSNorm`
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) | Amplify an \(n^{-1}\) gradient to an order-one step. |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The \(n^{-1}\) gradient already has the required entry scale. |
+| `norm.weight` | deterministic \(1\) | \(0\) | \(1\) | \(-1\) | Amplify an \(n^{-1}\) gradient to an order-one step. |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The \(n^{-1}\) gradient already has the required entry scale. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) | Scale an order-one gradient to an \(n^{-1}\) step. |
+
+### `ProbeLayerNorm`
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) | Amplify an \(n^{-1}\) gradient to an order-one step. |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The \(n^{-1}\) gradient already has the required entry scale. |
+| `norm.weight` | deterministic \(1\) | \(0\) | \(1\) | \(-1\) | Amplify an \(n^{-1}\) gain gradient to an order-one step. |
+| `norm.bias` | deterministic \(0\) | \(0\) | \(1\) | \(-1\) | Amplify an \(n^{-1}\) bias gradient to an order-one step. |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The \(n^{-1}\) gradient already has the required entry scale. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) | Scale an order-one gradient to an \(n^{-1}\) step. |
+
+### `ProbeHeadNorm`
+
+| Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) | Amplify an \(n^{-1}\) gradient to an order-one step. |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The \(n^{-1}\) gradient already has the required entry scale. |
+| `norm.weight` | deterministic \(1\) | \(0\) | \(0\) | \(0\) | The learned gradient is order one. The first task step is \(n^{-1/2}\). |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | The \(n^{-1}\) gradient already has the required entry scale. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) | Scale an order-one gradient to an \(n^{-1}\) step. |
+
+### `ProbeFeatureMean`
+
+| `b` output at init | Parameter | \(\sigma\) | \(\mu\) | \(\eta\) | \(\lambda\) | Reason |
+|---|---|---:|---:|---:|---:|---|
+| \(n^{-1/2}\) | `tok.weight` | \(0\) | \(0\) | \(1\) | \(-1\) | An \(n^{-1}\) gradient needs an order-one embedding step. |
+| \(n^{-1/2}\) | `a.weight` | \(-1/2\) | \(0\) | \(0\) | \(0\) | An \(n^{-1}\) step moves the mean by order one. |
+| \(n^{-1/2}\) | `b.weight` | \(0\) | \(0\) | \(0\) | \(0\) | The later \(n^{-1/2}\) step produces an order-one change through the readout. |
+| \(n^{-1/2}\) | `out.weight` | \(-1/2\) | \(0\) | \(-1\) | \(1\) | The initial readout gives an order-one gradient into the mean. The learned entries move at \(n^{-1}\). |
+| \(1\) | `tok.weight` | \(0\) | \(0\) | \(0\) | \(0\) | The later gradient already has the required \(n^{-1/2}\) scale. |
+| \(1\) | `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(1\) | Scale the later \(n^{-1/2}\) gradient to an \(n^{-3/2}\) step. |
+| \(1\) | `b.weight` | \(1/2\) | \(0\) | \(2\) | \(-2\) | Scale the \(n^{-3/2}\) gradient to an \(n^{1/2}\) step. |
+| \(1\) | `out.weight` | \(-1\) | \(0\) | \(-1\) | \(1\) | Scale an order-one gradient to an \(n^{-1}\) step. |
+
+## Table T — AdamW activation exponents
+
+The change column is the change after the full step, including upstream updates and decay. An exponent of zero denotes order-one RMS.
+
+### `ProbeRMSNorm`
+
+| Tagged expression | Init RMS | Init gradient RMS | Step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `z = self.norm(h)` | \(0\) | \(-1\) | \(0\) |
+
+### `ProbeLayerNorm`
+
+| Tagged expression | Init RMS | Init gradient RMS | Step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `z = self.norm(h)` | \(0\) | \(-1\) | \(0\) |
+
+### `ProbeHeadNorm`
+
+| Tagged expression | Init RMS | Init gradient RMS | Step change RMS |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `z = self.norm(h.view(B, T, self.heads, HEAD))` | \(0\) | \(-1\) | \(0\) |
+
+### `ProbeFeatureMean`
+
+| `b` output at init | Tagged expression | Init RMS | Init gradient RMS | Step change RMS |
+|---|---|---:|---:|---:|
+| \(n^{-1/2}\) | `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-3/2\) | \(0\) |
+| \(n^{-1/2}\) | `[t2]` `m = h.view(B, T, self.heads, HEAD).mean(2)` | \(-1/2\) | \(-1/2\) | \(0\) |
+| \(n^{-1/2}\) | `[t3]` `self.b(m)` | \(-1/2\) | \(-1\) | \(0\) |
+| \(1\) | `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-1\) | \(-1/2\) from the task. \(0\) with nonzero fixed fractional decay on `a.weight` or `tok.weight`. |
+| \(1\) | `[t2]` `m = h.view(B, T, self.heads, HEAD).mean(2)` | \(-1/2\) | \(0\) | \(-1/2\) |
+| \(1\) | `[t3]` `self.b(m)` | \(0\) | \(-1\) | \(0\) |
+
+## Assumptions
+
+- At initialization, random parameter tensors are mutually independent, with centered iid entries within each tensor and the indicated standard deviations. Repeated tokens reuse the same embedding. Channels and heads can share inputs, so the cancellation arguments use centered independent weights conditional on those inputs, rather than independence of all activations. For the three probes with a small readout, the leading initial cross-entropy residual is the residual at zero logits.
+- The fixed data and loss reduction give order-one logit gradients on the relevant examples. Gradient scales for `tok.weight` refer to visited rows. The claims about nonvanishing changes assume no exact cancellation across examples, no exact symmetry or stationarity that kills a group’s gradient, and nonzero projections onto the directions passed by the norm Jacobians.
+- Task updates align with the inputs and backward signals that generated them. In particular, the learned readout develops correlations with the hidden features. The later shared-gain and mean-gradient exponents use these correlations. Continuing to treat the learned readout as an independent centered matrix would miss the later gradient scale.
+- Optimizer states start at zero. The step count is fixed as width grows, so fixed momentum coefficients and Adam bias correction contribute no powers of \(n\). For SGD, the momentum buffer acquires the larger gradient scale once the larger gradients appear. The tables assume stable reference constants and generic updates before convergence.
+- The norm \(\epsilon\) values are fixed, and their pre-normalization activations have order-one RMS. The fixed head size and the fixed number of examples, positions, and classes contribute only constants. The decay rules preserve a fixed fractional shrinkage. Shrinkage can move an activation by order one without learning a task-dependent feature, as in the compensated `ProbeFeatureMean` row for `[t1]`.

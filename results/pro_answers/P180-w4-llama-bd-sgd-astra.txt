@@ -1,0 +1,68 @@
+**Table 1. Heavy-ball SGD in the \(\mu=1\) gauge**
+
+Each tuple gives powers in the order **\((n,L,B,D)\)**, relative to the reference configuration. Multiply **each of the two residual branch outputs by \(1/L\)** immediately before its skip addition. All parameter forward multipliers are exactly one. The batch and duration powers below use fresh minibatch noise across steps and a momentum memory proportional to the run length. The decay column preserves the fractional shrinkage of a tuned nonzero weight decay.
+
+| PyTorch `named_parameters()` name | Init std | Learning rate \(\eta\) | Weight decay \(\lambda\) | Reason for the width and depth rule |
+|---|---|---|---|---|
+| `tok.weight` | \((0,0,0,0)\) | \((1,0,2,-3/2)\) | \((-1,0,-1,1/2)\) | Lookup exposes an embedding coordinate directly. An active row receives a gradient of order \(1/n\) per coordinate. |
+| `blocks.*.attn_norm.weight`, `blocks.*.mlp_norm.weight` | Exactly zero, gain initialized to \(+1\) | \((1,1,2,-3/2)\) | \((-1,-1,-1,1/2)\) | Each gain acts coordinatewise and receives a gradient of order \(1/(nL)\). |
+| `blocks.*.mixer.wq.weight`, `blocks.*.mixer.wk.weight`, `blocks.*.mixer.wv.weight` | \((-1/2,0,0,0)\) | \((0,1,2,-3/2)\) | \((0,-1,-1,1/2)\) | Each projection has fan-in \(n\). Head dimension, sequence length, and the number of query heads sharing a KV head are fixed. |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0,0,0)\) | \((0,1,2,-3/2)\) | \((0,-1,-1,1/2)\) | The output projection sums over \(n\) input features. Its gradient contains one residual multiplier. |
+| `blocks.*.mlp.w1.weight`, `blocks.*.mlp.w3.weight`, `blocks.*.mlp.w2.weight` | \((-1/2,0,0,0)\) | \((0,1,2,-3/2)\) | \((0,-1,-1,1/2)\) | All three fan-ins are proportional to \(n\). The SwiGLU product and its local derivatives have order-one RMS. |
+| `norm.weight` | Exactly zero, gain initialized to \(+1\) | \((1,0,2,-3/2)\) | \((-1,0,-1,1/2)\) | The final gain receives the readout gradient directly, with no residual multiplier. |
+| `out.weight` | \((-1,0,0,0)\) | \((-1,0,2,-3/2)\) | \((1,0,-1,1/2)\) | A readout-row update acts on an aligned input of squared norm \(\Theta(n)\). |
+
+The source initializers have the listed powers for the embedding, block matrices, and RMSNorm gains. **Change `out.weight`** to a centered initializer with standard deviation \(s_{\rm out}(256)\,256/n\), where \(s_{\rm out}(256)\) is the tuned reference standard deviation. For RMSNorm the deterministic gain magnitude has exponents \((0,0,0,0)\). Its exactly zero standard deviation has no power-law exponent.
+
+### Width and depth derivation
+
+Let \(z\) be the final normalized feature vector and \(e\) the cross-entropy gradient with respect to the logits. The vocabulary is fixed, so \(\|e\|=O(1)\), while \(\|z\|^2=\Theta(n)\). On the same example, the readout update changes the logits by \(-\eta_{\rm out}e\|z\|^2\). This gives \(\eta_{\rm out}\asymp n^{-1}\) and a learned readout-entry change of order \(1/n\). Initializing the readout on that entry scale gives residual-stream gradients \(W_{\rm out}^{\mathsf T}e\) of order \(1/n\) per coordinate from the first backward pass. The initial logits have RMS of order \(n^{-1/2}\), and their learned changes can be order one.
+
+Write \(a_L\) for the branch multiplier. For a block matrix acting on \(u\), a single-token gradient has outer-product form \(a_L d u^{\mathsf T}\), with \(d_i=O(1/n)\) after factoring out \(a_L\). Acting on the same input, the matrix update gives
+\[
+(\Delta W)u=-\eta\,a_L\,d\,\|u\|^2.
+\]
+The aligned sum supplies a factor \(\Theta(n)\). Thus \(\eta\asymp 1/a_L\) gives an order-one change inside the branch. A coordinatewise gain has no such sum, so its rate is \(\eta\asymp n/a_L\). The embedding and final gain use the same coordinatewise argument with no branch factor. Per-head QK normalization, RoPE, and the attention score factor \(1/\sqrt{64}\) introduce no growing dimension.
+
+The depth choice follows from **where the updates align**. An order-one learned change inside each branch contributes \(O(a_L)\) to the stream. Across \(2L\) branches, their common descent direction can accumulate to order \(L a_L\). Choosing \(a_L=1/L\) keeps that contribution finite and nonzero while allowing every branch to learn order-one internal features. At initialization the centered branch outputs accumulate in variance, giving total added variance \(O(L a_L^2)=O(1/L)\). The embedding supplies the order-one initial stream. Using \(1/L\) also reproduces the source forward pass at \(L=1\).
+
+### Batch, duration, and momentum derivation
+
+Let \(\sigma_g\) denote the per-sequence gradient noise standard deviation for one parameter entry. For \(S=D/(32B)\) and a momentum window of order \(S\), a gradient observed with a fixed positive fraction of the run remaining contributes to order \(S\) subsequent momentum updates. Consequently, before multiplying by \(\eta\), the accumulated mean has magnitude of order \(S^2|A|\), and the accumulated fresh noise has RMS of order \(S^{3/2}\sigma_g/\sqrt B\). Substitution gives
+\[
+S^2|A|\ \asymp\ \sigma_g\frac{D^{3/2}}{B^2},
+\qquad
+S^{3/2}\frac{\sigma_g}{\sqrt B}\ \asymp\ \sigma_g\frac{D^{3/2}}{B^2}.
+\]
+Both give **\(\eta\propto B^2D^{-3/2}\)**. This accounts for the unnormalized update \(M\leftarrow\beta M+G\). It also gives the same powers for accumulated path length under ordinary nondegenerate noise, since momentum retains correlations over a fixed fraction of the run. Per-step noise dominance at the reference point need not persist for this derivation.
+
+The many-step decay rule is \(\eta\lambda S=\Theta(1)\), hence **\(\lambda\propto 1/(\eta S)\)**. Its exact finite-step version, if the reference shrinkage is to be reproduced, is
+\[
+\lambda=\frac{1-(1-\eta_0\lambda_0)^{S_0/S}}{\eta},
+\qquad S_0=4096.
+\]
+A reference decay of zero stays zero. Stability and maximal feature learning alone do not determine a nonzero regularization strength.
+
+There are two limits to inferring a universal monomial here. First, the specified minibatch variance gives no cross-step covariance. For example, reusing the same noise realization at every step changes the accumulated noise RMS to order \(S^2\sigma_g/\sqrt B\). Without a temporal-noise assumption, the \(B,D\) powers of \(\eta\), and therefore those of \(\lambda\) at fixed shrinkage, are **undetermined in general**. Second, independent choices of \(B,D\) must still give a positive integer step count. For an exact finite-\(S\) calculation with fresh noise and constant mean, set \(q=1-\eta\lambda\) and \(h_k=\sum_{r=0}^{k-1}q^{k-1-r}\beta^r\). The RMS displacement due to gradients is exactly
+\[
+\eta\sqrt{A^2\Big(\sum_{k=1}^S h_k\Big)^2+
+                 \frac{\sigma_g^2}{B}\sum_{k=1}^S h_k^2}.
+\]
+Holding this expression fixed gives the finite-step rule when the many-step powers are insufficient.
+
+**Table 2. Settings shared by every parameter**
+
+| Quantity | Exponents \((n,L,B,D)\) | Setting |
+|---|---|---|
+| Parameter forward multiplier \(\mu\) | \((0,0,0,0)\) | Exactly \(1\) |
+| Residual branch multiplier \(a_L\) | \((0,-1,0,0)\) | \(1/L\) on both the attention output and the SwiGLU output |
+| \(1-\beta\), or \(1-\beta_1\) if the momentum is named \(\beta_1\) | \((0,0,1,-1)\) | For memory length \(1/(1-\beta)\), \(1-\beta=0.1\,S_0/S\) wherever \(0\leq\beta<1\). If memory means e-folding time, the exact rule is \(\beta=0.9^{S_0/S}\), with the same many-step powers for \(1-\beta\). |
+| \(1-\beta_2\) | Irrelevant | Heavy-ball SGD has no second moment. |
+| Optimizer \(\epsilon\) | Irrelevant | Heavy-ball SGD has no denominator or \(\epsilon\). |
+
+**Assumptions**
+
+- Width follows the stated GQA family, with four query heads per KV head. At initialization the embedding and matrix entries are centered, independent across tensors, and have bounded standardized moments. Each branch’s final projection is independent of its input features at initialization. The norm gains start at one.
+- Orders refer to typical coordinate RMS on active data. Normalized inputs have nonzero RMS, attention has nontrivial token interactions, and the local derivatives have finite, nonzero RMS in active directions. An unseen embedding row or a query with only one allowed key can have exactly zero data gradient.
+- Training retains order-one feature RMS and order-\(1/n\) residual adjoints per coordinate. SGD outer products align with the training features on which they act. Branch responses have a nonvanishing component along a common loss-reducing direction across depth. Initialization independence is used for initial variance estimates only.
+- For the reported batch and duration powers, momentum starts at zero, fresh minibatch gradient errors are uncorrelated across steps with the given variance, and the mean has the stated \(D^{-1/2}\) scale. The noise and mean have the usual group-specific width and depth scales. The decay rule assumes a stable per-step shrinkage and preserves its tuned effect over the run.

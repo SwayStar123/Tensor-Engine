@@ -1,0 +1,72 @@
+Use \(\mu=1\) for every parameter. Multiply the attention output and the SwiGLU output by \(s=1/L\) immediately before their respective residual additions. This preserves both branch multipliers at the reference depth \(L=1\). Keep the default initialization for every tensor except `out.weight`.
+
+## Derivation
+
+**Depth.** At initialization, each branch is conditionally centered because its last projection is independent and zero-mean. The \(2L\) residual increments therefore contribute \(O(Ls^2)\) variance per coordinate. During training, the learned increments can add coherently. For example, on the first step, each branch’s output projection contributes a loss descent term of order \(s\) when its unscaled feature update is order one. Those descent terms have the same sign across branches. With coherent accumulation, \(Ls=\Theta(1)\) gives an order-one cumulative residual update while allowing order-one updates inside each branch. With \(s=1/L\), a single branch contributes an order-\(1/L\) learned residual increment, and the random residual displacement at initialization has RMS \(O(L^{-1/2})\).
+
+**Width.** The branch projections have fan-in proportional to \(n\), so their default initialization gives order-one preactivations. The attention calculation within each head has fixed dimension, and each key/value head serves four query heads. QK RMS normalization, RoPE, and the attention score multiplier introduce no width or depth powers.
+
+On the first step, Lion applies the sign of the gradient, and AdamW applies \(g/(|g|+\epsilon)\). For a projection, the batch gradient is a sum of outer products. Its update has a component that aligns with the inputs that produced it, so a per-entry step of order \(1/n\) gives an order-one projection update. One way to count this component is through the first-order loss change. A branch matrix has \(\Theta(n^2)\) entries with typical gradient scale \(s/n\), so an aligned per-entry step of order \(1/n\) contributes \(\Theta(s)\) to the loss change. A norm gain or an active embedding coordinate acts directly on one feature coordinate, so its maximal per-entry step is order one.
+
+**Readout and gradient scales.** The readout also needs a per-entry step of order \(1/n\), since each logit sums over \(n\) features. Its initialization must allow the first feature update to keep the logits bounded. For example, the final RMSNorm gain update correlates with \(W_{\rm out}^{\mathsf T}\delta\), where \(\delta\) is the logit gradient. The resulting change in the logit direction \(\delta\) is generically of order \(n\sigma_{\rm out}\). Use \(\sigma_{\rm out}\asymp 1/n\) to saturate this bound and supply gradients on step one. The initial logits then have RMS \(O(n^{-1/2})\). To preserve the tuned initialization at \(n=256\), multiply the source’s default `out.weight` samples by \(\sqrt{256/n}\).
+
+Cross-entropy supplies width- and depth-independent logit gradient scales on the fixed batch and vocabulary. The readout sends an order-\(1/n\) gradient per coordinate into the trunk. Backpropagation through each width-scaled projection preserves this coordinate scale under the assumptions below. Each branch parameter gradient also acquires its branch factor \(s\). The resulting typical active gradient scales \(G\) are \(1\) for `out.weight`, \(1/n\) for the final gain and embedding, and \(1/(nL)\) for every block parameter, including both norm gains.
+
+**Optimizer hyperparameters.** The MARS correction and moment recurrences preserve a common gradient scale \(G\). AdamW preserves the tuned balance between \(\sqrt{\hat v}\) and \(\epsilon\) when \(\epsilon\) scales as \(G\). Lion’s update is invariant to positive rescaling of the gradient history. Both optimizers keep their specified \(\beta_1,\beta_2\) and MARS coefficient fixed.
+
+The tables preserve the tuned per-step decay \(\eta\lambda\), so \(\lambda\) scales inversely with \(\eta\). Stability and maximal feature learning leave the decay strength undetermined. Zero decay is valid, as is a vanishing decay effect. Likewise, a smaller positive \(\epsilon=o(G)\) gives the same AdamW update order. If \(\epsilon/G\) varies with model size, the general order rule is
+\[
+\eta\asymp d_\theta\left(1+\frac{\epsilon}{G}\right),
+\qquad
+\lambda=\frac{(\eta\lambda)_{\rm ref}}{\eta}
+\quad\text{if preserving the reference decay},
+\]
+where \(d_\theta\) is the maximal per-entry gradient step listed as \(\eta\) in the tables. The learning-rate expression need not be a monomial. It preserves the step order, while a fixed \(\epsilon/G\) also preserves the optimizer’s normalization regime.
+
+Each pair below is \((p_n,p_L)\) for a factor \((n/256)^{p_n}L^{p_L}\) relative to the reference. RMSNorm gains initialize deterministically to \(1\), so their initialization standard deviation is zero and has no exponent.
+
+## Table 1 — MARS-AdamW
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | AdamW \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | A lookup writes directly to the residual stream and receives its adjoint on active rows. |
+| `blocks.*.attn_norm.weight` | Zero, gain \(1\) | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | Each gain acts on one channel and receives the attention branch factor in its gradient. |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Width-\(n\) projection into fixed-size query heads. |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Width-\(n\) projection with four query heads contributing to each key head. |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Width-\(n\) projection with four query heads contributing to each value head. |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | The projection sums over \(n\) attention channels before residual scaling. |
+| `blocks.*.mlp_norm.weight` | Zero, gain \(1\) | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | Each gain acts on one channel and receives the MLP branch factor in its gradient. |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | The gate projection sums over \(n\) inputs to produce order-one SiLU preactivations. |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | The value projection sums over \(n\) inputs to supply the other SwiGLU factor. |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | The projection sums over \(11n/4\) hidden channels before residual scaling. |
+| `norm.weight` | Zero, gain \(1\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Each gain acts on one channel and receives the readout adjoint directly. |
+| `out.weight` | **\((-1,0)\)** | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | The width sum sets the aligned logit update, and the small initialization bounds its response to feature learning. |
+
+For every row, keep \(\beta_1=0.95\), \(\beta_2=0.99\), and the MARS correction coefficient \(0.475\).
+
+## Table 2 — MARS-Lion
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((0,0)\) |
+| `blocks.*.attn_norm.weight` | Zero, gain \(1\) | \((0,0)\) | \((0,0)\) | \((0,0)\) |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mlp_norm.weight` | Zero, gain \(1\) | \((0,0)\) | \((0,0)\) | \((0,0)\) |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((1,0)\) |
+| `norm.weight` | Zero, gain \(1\) | \((0,0)\) | \((0,0)\) | \((0,0)\) |
+| `out.weight` | **\((-1,0)\)** | \((0,0)\) | \((-1,0)\) | \((1,0)\) |
+
+Lion has no \(\epsilon\). For every row, keep \(\beta_1=\beta_2=0.95\) and the MARS correction coefficient \(0.475\). The feature-update reasoning is the same as in Table 1.
+
+## Assumptions
+
+- **Initialization.** Sample the embedding and linear entries independently, with zero mean, independently across tensors and from the data. The readout is untied. Given a branch’s incoming stream and internal activations, its last projection is still independent and centered. GQA sharing within a group and correlations across sequence positions are part of the model.
+- **Forward and backward scales.** Use widths divisible by 256. The batch, sequence length, vocabulary, training horizon, loss reduction, and numerical precision are fixed. RMS normalization operates on order-one inputs. Branch Jacobians preserve typical coordinate orders, and the scaled residual Jacobian product has order-one action on the trunk adjoint over the fixed training horizon.
+- **Training alignment.** Adaptive updates have an order-one aligned component with their training inputs after the width scaling in the tables. The branch updates have a coherent component across depth, as seen in their first-step loss projections. Subsequent steps retain nonzero alignment at the tuned step sizes. The powers describe typical active coordinates and feature RMS, with order-one updates inside each branch and order-one cumulative residual learning.
+- **Data.** The fixed batch supplies nonzero loss gradients, visits embedding rows, and distinguishes attention values at some causal positions. QK updates have a component that changes the normalized queries and keys and affects attention. For example, batches made entirely of constant-token sequences give identical values across positions within each sequence, making the model output independent of queries and keys. Such data cannot give a non-degenerate QK learning update under any scaling.
+- **Optimizer state.** Start the moments at zero and use the specified first-step correction. Over the fixed number of steps, the active gradient histories and corrected moments have the stated typical orders, with a nonzero update direction on active coordinates. The tuned prefactors give stable finite steps. Width and depth powers preserve these orders, while exact trajectories and optimal prefactors can depend on the data and model size.

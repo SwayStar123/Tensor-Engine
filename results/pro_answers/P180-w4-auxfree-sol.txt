@@ -1,0 +1,59 @@
+There is no scaling rule that gives every expert a non-degenerate, data-driven update in the stated \(E\to\infty\) limit. There is a maximal-update width scaling for the attention, MoE, and readout on the training batch, and for each expert and router row **when it receives a nonzero gradient**. Table 1 gives that scaling.
+
+### Expert count
+
+A step makes \(256\cdot2=512\) expert assignments. After \(T\) steps, at most \(512T\) distinct experts have received a gradient. Thus a uniformly sampled expert has probability at most \(\min(1,512T/E)\) of having received any gradient. A row with zero gradient throughout has zero Adam moments from a fresh optimizer state. Decoupled weight decay can shrink that row, and shared upstream features can change its inputs, but neither supplies an expert-specific learning signal.
+
+Conditional on a hit, the loss is still averaged over the same 256 tokens. One selected token contributes its gradient with a factor \(1/256\), independent of \(E\). Averaging the squared gradient over all expert rows includes an \(O(1/E)\) hit frequency. Using that average to scale the learning rate or Adam epsilon would conflate the frequency of an event with the magnitude of the gradient on that event. The fixed balancing update changes which rows are hit. For \(E>512\), every hit row receives \(-\gamma\) and every unhit row receives \(+\gamma\) on that step. The assignment bound still holds.
+
+### Width
+
+Use \(\mu=1\) at every parameter use, with unit residual and MoE multipliers. Attention retains its existing \(1/\sqrt{16}\) score factor. Below, “order” refers to typical coordinates on a nonzero learning path.
+
+- **Attention and expert matrices.** Fan-in variance \(O(1/n)\) gives order-one preactivations. Attention has fixed head dimension and bounded query-heads-per-KV-head, so its within-head operations contribute no width factor. The MoE mixes two order-one outputs. With entrywise backpropagated gradients of order \(1/n\), active matrix gradients are of order \(1/n\). Adam gives order-one normalized updates at that gradient scale. Those updates have a coherent component along their training inputs, so a row update changes its preactivation by order \(n\eta\). This gives \(\eta\propto 1/n\).
+- **Embedding and RMSNorm gains.** An embedding lookup changes a feature coordinate directly. A gain changes it by the gain update times an order-one normalized coordinate. Both therefore use \(\eta\propto 1\). Their active gradients inherit the \(1/n\) coordinate scale.
+- **Vocabulary readout.** The loss gradient per logit is order one, as is the active gradient per readout weight. A coherent readout update contributes order \(n\eta\) to a logit, giving \(\eta\propto 1/n\). Initialize the effective readout weights at order \(1/n\) as well. The source's \(1/\sqrt n\) initialization gives bounded random logits at step zero, but that cancellation can disappear after a feature update. For example, a final RMSNorm gain update aligns with the readout-induced gradient. Its contribution to the corresponding logit direction then has scale \(n\sigma_{\rm out}\). The \(1/n\) initialization keeps that contribution bounded and supplies a \(1/n\) coordinate gradient upstream at the first step.
+
+### Router
+
+For a selected expert \(e\), write \(S=\sum_{j\in K}s_j\), \(r=\sum_{j\in K}s_jv_j/S\), and \(\delta=\partial L/\partial r\) for that token. Holding the selected set \(K\) fixed, as autograd does here, gives
+\[
+\frac{\partial L}{\partial \ell_e}
+  =\frac{s_e(1-s_e)}{S}\,\delta^\top(v_e-r),
+\qquad
+\frac{\partial L}{\partial W_e}
+  =\frac{\partial L}{\partial \ell_e}\,x^\top .
+\]
+Unselected rows have zero gradient from this token. At initialization, the independent centered readout makes the contraction \(\delta^\top(v_e-r)\) typically of order \(1/\sqrt n\). After learning, the loss direction and expert-output differences can align, making this contraction order one. Consequently, there is no single order for the active router gradient throughout training. The table sets \(\epsilon\propto 1/\sqrt n\) so the initial signal can produce an order-one normalized Adam update. The same epsilon is negligible against later order-one gradients. A coherent row update needs \(\eta\propto 1/n\) to move a training-token logit by order one.
+
+The router also needs a readout-sized **effective initialization** for this regime. After the contraction becomes order one, the router sends an order-one scalar gradient back through each selected row. With the default \(1/\sqrt n\) row entries, this can dominate the \(1/n\) coordinate gradients into the pre-router features. An order-one feature update aligned with those rows can then change selected logits by order \(\sqrt n\). The same fan-in initialization also has a separate large-\(E\) issue, since selection samples the upper tail of the sigmoid inputs.
+
+Scale the source's **bounded uniform** router initialization to have entry bounds \(\pm c/n\), choosing \(c\) to match the reference initialization at \(n=64\). This choice works along arbitrary joint \(n,E\) limits. Every initial row has norm at most \(c/\sqrt n\), so every initial logit is bounded by a constant on RMS-normalized inputs, even after taking the maximum over \(E\). With fixed Adam coefficients and a fixed number of steps, \(|\hat m|/\sqrt{\hat v}\) is bounded by a step-dependent constant wherever \(\hat v>0\). The \(1/n\) learning rate therefore preserves the entry bound in order, including on rows with momentum from earlier hits. This keeps selected sigmoid derivatives bounded away from zero in the scaling limit and keeps the router's upstream coordinate contribution at most order \(1/n\). For fixed \(E\), the initial logits shrink, but the positive rescaling preserves their initial ranking in exact arithmetic when \(b=0\).
+
+### Table 1. AdamW scaling
+
+Each pair is \((a,b)\) for a factor \((n/64)^a(E/4)^b\) relative to the reference value. The epsilon column gives the scale that keeps epsilon comparable across widths to the typical first active gradient. Smaller epsilon also permits maximal updates at the listed learning rates. The decay column preserves a tuned, nonzero per-step fractional shrink \(\eta\lambda\). Zero decay is valid, and maximal feature learning alone does not require a nonzero shrink. The \(E\) exponents for routed parameters describe active updates.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | \(\beta_1,\beta_2\) | Reason |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((0,0)\) | Lookup updates act directly on observed embedding coordinates. |
+| `blocks.0.attn_norm.weight` | Deterministic ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((0,0)\) | Each gain acts directly on one normalized coordinate. |
+| `blocks.0.attn.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | \((0,0)\) | Width-\(n\) projection into fixed-size query heads. |
+| `blocks.0.attn.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | \((0,0)\) | Width-\(n\) projection with bounded reuse per key head. |
+| `blocks.0.attn.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | \((0,0)\) | Width-\(n\) projection with bounded reuse per value head. |
+| `blocks.0.attn.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | \((0,0)\) | Each output row sums over order \(n\) head coordinates. |
+| `blocks.0.moe_norm.weight` | Deterministic ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((0,0)\) | Each gain acts directly on a coordinate entering the experts and router. |
+| `blocks.0.moe.w_gate` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | \((0,0)\) | Each selected gate row sums over \(n\) input coordinates. |
+| `blocks.0.moe.w_up` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | \((0,0)\) | Each selected up row sums over \(n\) input coordinates. |
+| `blocks.0.moe.w_down` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | \((0,0)\) | Each selected down row sums over \(n\) SwiGLU coordinates. |
+| `blocks.0.moe.router.weight` | **\((-1,0)\)**, bounded uniform | \((0,0)\) | \((-1,0)\) | **\((-1/2,0)\)** | \((1,0)\) | \((0,0)\) | A selected row is a scalar readout with an initially incoherent backward contraction. |
+| `norm.weight` | Deterministic ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((0,0)\) | Each gain acts directly on a coordinate entering the vocabulary readout. |
+| `out.weight` | **\((-1,0)\)** | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | \((0,0)\) | Each logit sums \(n\) coordinates and receives an order-one loss derivative. |
+
+### Assumptions
+
+- Initial weights are centered and independently drawn across tensors and expert rows, apart from the deterministic RMSNorm gains. Router weights and initial selection are independent of the expert weights conditional on the router input. The untied readout is independent of the initial block features.
+- Residual coordinates have bounded, nonvanishing RMS, and the normalized inputs have nondegenerate coordinate statistics. Centered sums in the initial forward and backward passes have their usual variance scaling. During the fixed training horizon, learned components can add coherently while coordinate moments stay bounded at the stated scales.
+- The fixed batch supplies nonzero signals on the paths under discussion. This includes usable attention contexts and selected experts with distinct outputs. The maximal-update argument uses coherent Adam updates on training inputs with no systematic cancellation across the finite batch. The initial router gradient uses the independent readout, and a later order-one router gradient requires learned alignment. No independent-token sampling assumption is needed.
+- Adam starts with zero moments and uses the global step for bias correction, with \(\beta_1=0.9\), \(\beta_2=0.95\), and epsilon outside the square root. Both coefficients are constant and there is no additional momentum coefficient. A previously hit row may receive momentum updates during subsequent zero-gradient steps.
+- The limit assumes exact arithmetic or sufficient precision to resolve the relevant routing ranks. Maximality applies to a path carrying learning signal. The limit changes expert coverage and reuse, so the table preserves update scales on those paths rather than the distribution of expert training histories.

@@ -1,0 +1,3 @@
+- R1 = sol: `D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P180-w4-cnn-muon-sol.txt`
+- R2 = engine: `D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P180-w4-cnn-muon-engine.txt`
+- R3 = astra: `D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P180-w4-cnn-muon-astra.txt`

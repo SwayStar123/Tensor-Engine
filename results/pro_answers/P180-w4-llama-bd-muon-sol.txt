@@ -1,0 +1,96 @@
+The model admits a width and depth parametrization with unit parameter multipliers and a factor of \(1/L\) on each residual branch. The batch and duration rules require an additional distinction. AdamW’s slow memories give a run-level scaling under independent minibatch noise. For Muon, entrywise gradient moments leave the spectrum and bias of the matrix update undetermined. In particular, a fixed number of Newton–Schulz iterations cannot implement the stated unit-singular-value approximation uniformly in the joint limit.
+
+### Width and depth
+
+Write each residual sublayer as \(x\leftarrow x+sF(x)\). At initialization, the last projection in each branch is centered and independent of the branch features and the incoming residual stream. The branch outputs are therefore martingale differences, with order-one coordinate variance at the proposed initialization. Their contribution to residual-stream variance is of order \(Ls^2\).
+
+For learning, let \(\delta\) be the size of the change to a branch’s internal features caused by updating its own parameters. When branch updates have a coherent component in the loss-relevant directions, the accumulated first-order residual change is of order \(Ls\delta\). Taking \(s=L^{-\alpha}\) gives \(\delta\asymp L^{\alpha-1}\). Stability at initialization permits \(\alpha\geq 1/2\). Requiring order-one internal feature changes and an order-one accumulated change selects \(\alpha=1\). Use
+
+\[
+x\leftarrow x+\frac{1}{L}\operatorname{mixer}(\operatorname{attn\_norm}(x)),
+\qquad
+x\leftarrow x+\frac{1}{L}\operatorname{mlp}(\operatorname{mlp\_norm}(x)).
+\]
+
+This preserves the forward pass at the reference depth. The random residual contribution at initialization has RMS \(O(L^{-1/2})\). The residual stream starts at order one because of the embeddings.
+
+All seven hidden matrices have fan-in proportional to \(n\). The default linear initialization gives order-one preactivations, so keep it. Head dimension, GQA group size, and the attention reduction over sequence positions are fixed. QK normalization and RoPE preserve the width powers. The embedding initialization and the deterministic RMSNorm gains of one also have the right scales.
+
+For the readout, use entry standard deviation \(\Theta(n^{-1})\). To see why, consider a final RMSNorm gain update on a training example. If the readout’s entry standard deviation is \(a_n\), the gain gradient has entries of order \(a_n\). An order-one normalized gain update aligned with those entries has a first-order loss effect of order \(n a_n\). Thus \(n^{-1}\) is the largest readout initialization scale compatible with order-one aligned feature updates. The initial random logits have RMS \(O(n^{-1/2})\), and the trained readout can produce order-one logits by a coherent sum. To preserve the reference initialization constant, multiply PyTorch’s default readout initialization by \(\sqrt{256/n}\). The resulting standard deviation is \(\sqrt{256}/(\sqrt{3}\,n)\).
+
+An order-one change to an active embedding coordinate or a norm gain needs an order-one AdamW learning-rate factor in width and depth. An aligned readout update sums over \(n\) coordinates, so its factor is \(n^{-1}\). The readout sends back gradients of coordinate scale \(n^{-1}\). Away from degeneracies, hidden transposes and the fixed-size attention operations preserve this scale. Each block’s own branch gradients acquire the additional factor \(1/L\). This gives per-sequence gradient scales \(n^{-1}L^{-1}\) for the block norm gains and hidden matrices, \(n^{-1}\) for the embedding and final norm gain, and \(1\) for the readout.
+
+For Muon, let \(O\) be the matrix actually produced by the orthogonalization routine and \(z\) a branch input. Define
+
+\[
+a(z)=\frac{\|Oz\|_2}{\|z\|_2}.
+\]
+
+Since \(\|z\|_2\asymp\sqrt n\), the RMS change to the matrix’s preactivation is of order \(\eta\sqrt n\,a(z)\). The usual Muon width factor \(n^{-1/2}\) therefore applies when \(a(z)\asymp1\) on relevant features. For an ideal polar update this is a projection condition. It can hold at finite batch even when the update is low rank, because training inputs contribute directly to the gradient’s row space. The depth factor is \(L^0\) when that projection and the derivative through the branch remain order one.
+
+The literal fixed-iteration algorithm adds a joint-limit obstruction. After Frobenius normalization, the input singular values have squared sum at most one. A fixed number of quintic iterations applies a fixed polynomial \(p\), with \(p(0)=0\), to each singular value. On \([0,1]\), \(|p(u)|\leq C u\) for a constant independent of width and rank. Consequently \(\|O\|_F\leq C\). If the normalized spectrum is flat over \(r\) directions, each of those directions has gain \(O(r^{-1/2})\), including directions perfectly aligned with the gradient. At growing full rank, the update’s entry RMS is at most \(O(n^{-1/2})\), whereas the stated ideal polar update has entry RMS \(0.2\). Keeping the same aligned preactivation response would require compensating for the actual gain \(a(z)\). The gradient moment convention supplies neither this gain nor its dependence on \(n,L,B,D\).
+
+### Batch, duration, and decay
+
+Let \(S=D/(32B)\), \(S_0=4096\), and let \(g\) denote the per-sequence gradient standard deviation for the tensor entry under consideration. The raw gradient second-moment scale is
+
+\[
+q=\sqrt{\frac{g^2}{B}+A^2}
+  =g\sqrt{\frac1B+\frac{c^2}{D}},
+\qquad A=cgD^{-1/2}.
+\]
+
+For feasible runs with \(S\geq1\) and a fixed \(c\), \(q\asymp gB^{-1/2}\). Choosing Adam’s \(\epsilon\) proportional to \(q\) preserves its ratio to the denominator. A sufficiently small \(\epsilon\) is also compatible with the same learning-rate scaling. For literal Muon, the corresponding scale-preserving choice is proportional to the RMS Frobenius norm of \(N\), which is \(\Theta(L^{-1}B^{-1/2})\) under the matrix gradient scales above. A positive scalar normalization is immaterial to an ideal polar factor.
+
+For AdamW, one way to preserve each memory’s exponential time constant as a fraction of the run is
+\[
+\beta_i(S)=\beta_{i,0}^{S_0/S}.
+\]
+For long runs, \(1-\beta_i\asymp S^{-1}\). At \(t=\Theta(S)\), bias correction gives a first moment that averages \(\Theta(S)\) independent minibatch gradients. Its noise is of order \(g/\sqrt{BS}\), the same order as \(A\). The second moment still measures **raw** minibatch gradients, with square-root scale \(q\). The normalized update is thus of order \(S^{-1/2}\) over the bulk of the run. Its noise is correlated across a fixed fraction of the run because the first-moment windows overlap. Summing the updates gives an RMS displacement of order \(\sqrt S\) before multiplication by the learning rate. The early, shorter averages have size \(O(t^{-1/2})\) and give the same bound on the accumulated scale. The AdamW learning-rate factor is \(S^{-1/2}\) in batch and duration. Summing absolute update magnitudes gives the same power for AdamW.
+
+For Muon, the fixed momentum gives a memory of order one in steps. A conditional displacement rule follows if the normalized update has batch- and duration-independent noise scale, summable temporal correlations, and mean of order at most \(\sqrt{B/D}\) in units of that noise scale. Then the accumulated noise is of order \(\sqrt S\), and the accumulated mean is \(O(S\sqrt{B/D})=O(\sqrt S)\). This gives the familiar \(S^{-1/2}\) factor. For literal path length, the same fixed update magnitude instead gives \(S^{-1}\).
+
+The mean condition for the displacement rule is substantive. In a rank-one example, Muon can reduce to the sign of a scalar minibatch average with fixed momentum. Smooth, skewed per-sequence noise can have zero mean and still produce a sign bias of order \(B^{-1/2}\), from the leading skewness term in the distribution of the standardized average. Fixed momentum preserves that order. Along \(D\gg B^2\), this bias dominates the stipulated signal of order \(\sqrt{B/D}\). The accumulated drift is then of order \(S/\sqrt B\), giving a displacement-preserving factor \(\sqrt B/S\). Symmetric noise with a regular response to a small mean gives the earlier \(S^{-1/2}\) rule. Both noise laws can have the specified entrywise mean and variance. The actual matrix spectrum introduces a separate source of variation in the update magnitude and feature response.
+
+For decoupled decay, the transfer rule in the table preserves the tuned **total fractional shrinkage**. If its reference value is represented by a log-shrinkage \(\kappa\), the exact rule is
+\[
+\lambda=\frac{1-e^{-\kappa/S}}{\eta}
+       \asymp \frac{\kappa}{S\eta}
+\quad\text{for long runs}.
+\]
+The feature-learning criterion alone leaves the amount of decay undetermined. A reference value of zero transfers as zero.
+
+### Table 1. Parameter rules
+
+Each tuple lists powers of \((n,L,B,D)\) relative to the reference point. The gauge is \(\mu=1\) throughout. The \(1/L\) factors act on the two branch outputs. The \(\epsilon\) column gives the choice that preserves the optimizer’s normalized denominator scale.
+
+| PyTorch parameter | Init std | Forward \(\mu\) | Learning rate \(\eta\) | \(\epsilon\) | Weight decay \(\lambda\) | Momentum or memories | Reason |
+|---|---|---|---|---|---|---|---|
+| `blocks.*.mixer.wk.weight` | \((-1/2,0,0,0)\) | \((0,0,0,0)\) | \(M_\eta\) | \(M_\epsilon\) | \(M_\lambda\) | \(\beta=0.95\), fixed | Fixed-size normalized keys need order-one changes in direction. |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0,0,0)\) | \((0,0,0,0)\) | \(M_\eta\) | \(M_\epsilon\) | \(M_\lambda\) | \(\beta=0.95\), fixed | It maps the concatenated head features into an order-one unscaled branch output. |
+| `blocks.*.mixer.wq.weight` | \((-1/2,0,0,0)\) | \((0,0,0,0)\) | \(M_\eta\) | \(M_\epsilon\) | \(M_\lambda\) | \(\beta=0.95\), fixed | Fixed-size normalized queries need order-one changes in direction. |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0,0,0)\) | \((0,0,0,0)\) | \(M_\eta\) | \(M_\epsilon\) | \(M_\lambda\) | \(\beta=0.95\), fixed | Each value head supplies order-one features to a fixed number of query heads. |
+| `blocks.*.mlp.w1.weight` | \((-1/2,0,0,0)\) | \((0,0,0,0)\) | \(M_\eta\) | \(M_\epsilon\) | \(M_\lambda\) | \(\beta=0.95\), fixed | Order-one preactivation changes retain nonlinear SiLU gate learning. |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0,0,0)\) | \((0,0,0,0)\) | \(M_\eta\) | \(M_\epsilon\) | \(M_\lambda\) | \(\beta=0.95\), fixed | It maps the gated hidden features into an order-one unscaled branch output. |
+| `blocks.*.mlp.w3.weight` | \((-1/2,0,0,0)\) | \((0,0,0,0)\) | \(M_\eta\) | \(M_\epsilon\) | \(M_\lambda\) | Muon \(\beta=0.95\), fixed | Order-one changes in the value factor change the SwiGLU product. |
+| `blocks.*.attn_norm.weight` | Zero std, gain \(1\) | \((0,0,0,0)\) | \((0,0,1/2,-1/2)\) | \((-1,-1,-1/2,0)\) | \((0,0,1/2,-1/2)\) | \(1-\beta_i:\ (0,0,1,-1)\), both | Its coordinatewise gain acts before the attention branch’s \(1/L\) factor. |
+| `blocks.*.mlp_norm.weight` | Zero std, gain \(1\) | \((0,0,0,0)\) | \((0,0,1/2,-1/2)\) | \((-1,-1,-1/2,0)\) | \((0,0,1/2,-1/2)\) | \(1-\beta_i:\ (0,0,1,-1)\), both | Its coordinatewise gain acts before the SwiGLU branch’s \(1/L\) factor. |
+| `norm.weight` | Zero std, gain \(1\) | \((0,0,0,0)\) | \((0,0,1/2,-1/2)\) | \((-1,0,-1/2,0)\) | \((0,0,1/2,-1/2)\) | \(1-\beta_i:\ (0,0,1,-1)\), both | The gain receives the readout gradient directly. |
+| `out.weight` | \((-1,0,0,0)\) | \((0,0,0,0)\) | \((-1,0,1/2,-1/2)\) | \((0,0,-1/2,0)\) | \((1,0,1/2,-1/2)\) | \(1-\beta_i:\ (0,0,1,-1)\), both | The aligned readout update sums \(n\) coordinate contributions per logit. |
+| `tok.weight` | \((0,0,0,0)\) | \((0,0,0,0)\) | \((0,0,1/2,-1/2)\) | \((-1,0,-1/2,0)\) | \((0,0,1/2,-1/2)\) | \(1-\beta_i:\ (0,0,1,-1)\), both | An active embedding row directly changes the residual stream. |
+
+| Muon table entry | Scaling |
+|---|---|
+| \(M_\eta\) | **Undetermined in the joint limit** for the specified fixed-iteration algorithm and entrywise noise law. With order-one aligned gain and the displacement assumptions above, \((-1/2,0,1/2,-1/2)\). With order-one aligned gain, batch-independent update magnitude, and path length as the criterion, \((-1/2,0,1,-1)\). |
+| \(M_\epsilon\) | For the literal iteration, \((0,-1,-1/2,0)\) preserves the typical normalization ratio under the stated gradient scales. For an ideal polar update, irrelevant. |
+| \(M_\lambda\) | Use \((1-e^{-\kappa/S})/\eta\) to preserve shrinkage. Joint exponents are undetermined wherever \(M_\eta\) is. The conditional displacement tuple is \((1/2,0,1/2,-1/2)\), and the conditional path-length tuple is \((1/2,0,0,0)\). |
+
+### Assumptions
+
+- Initialization uses independent centered entries in the embedding and untied linear weights, with separate draws across matrices and blocks. Each branch’s final projection is independent of its input and internal features at initialization. Repeated token IDs share their embedding row.
+- Residual and branch features have order-one coordinate RMS, and the relevant forward and backward gains remain bounded in the regime of transfer. Attention has nonvanishing sensitivity to query and key directions at attended positions. Pure radial changes removed by QK normalization contribute no query or key feature change.
+- Maximal depth scaling refers to the response of each branch’s internal features to its own parameters. The accumulated branch updates have a coherent component in loss-relevant directions. The width rules likewise assume alignment of AdamW updates with the features or gradients they act on, and the conditional Muon rule assumes order-one \(a(z)\).
+- Gradient scales describe typical active coordinates and directions. Vocabulary, sequence length, head dimension, and GQA group size are fixed. Embedding rows with positive sampling frequency receive updates when used.
+- The AdamW batch and duration powers use independent minibatches, or sufficiently weak dependence, and gradient moments that remain on the stipulated scales through the run. The RMS estimate also assumes the squared gradients admit stable averaging. Entrywise step moments alone allow temporal correlations that change the displacement rule.
+- The conditional Muon displacement powers also require a regular response to the small mean gradient, negligible systematic noise-induced bias at the required scale, and an update noise amplitude and temporal correlation length that stay order one after factoring out the width and depth scales. The fixed-iteration matrix algorithm and the supplied noise moments do not guarantee those properties.
+- The decay tuples hold run-level fractional shrinkage fixed. The \(\epsilon\) tuples hold the relative floor fixed. The memory tuples are long-run powers, with the exponential formula specifying the finite-\(S\) AdamW coefficients.

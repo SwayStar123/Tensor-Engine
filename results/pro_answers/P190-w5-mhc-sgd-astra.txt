@@ -1,0 +1,81 @@
+## Table 1. Heavy-ball SGD
+
+Each pair \((a,b)\) means a factor \((n/64)^a L^b\) relative to the reference model. This is one **complete feature-learning parameterization**. It uses a multiplier \(1/L\) on the **whole sublayer increment**, including the change made by stream mixing. The placement of that multiplier matters for the supplied Sinkhorn code.
+
+For every row, the parameter’s forward multiplier is \(\mu=1\), with exponents \((0,0)\). SGD has no optimizer \(\epsilon\) or \(\beta_2\). Its sole momentum coefficient is \(\beta=0.9\), with exponents \((0,0)\). The decay column preserves the reference model’s fractional shrinkage per step. Braces expand to the listed names, and `*` ranges over block indices.
+
+| `named_parameters()` name | Init std \(\sigma\), or deterministic init | LR \(\eta\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---|
+| `embed.weight` | \((0,0)\) | \((1,0)\) | \((-1,0)\) | A used token row receives a gradient of order \(1/n\) per coordinate and needs an order-one feature update. |
+| `blocks.*.attn.body.{wq,wk,wv,wo}.weight` | \((-1/2,0)\) | \((0,1)\) | \((0,-1)\) | These are wide hidden maps. An SGD update sums coherently over the input width and receives one branch factor in backpropagation. |
+| `blocks.*.mlp.body.{w1,w3,w2}.weight` | \((-1/2,0)\) | \((0,1)\) | \((0,-1)\) | The same hidden-map rule applies to all three maps. Use the actual fan-in for the init constant. |
+| `blocks.*.{attn,mlp}.norm.weight` | Std zero, value \(1\) | \((1,1)\) | \((-1,-1)\) | Each gain receives one coordinate’s branch gradient. There is no input-width sum in its update. |
+| `blocks.*.{attn,mlp}.hc.fn.weight` | \((-1,0)\) | \((-1,1)\) | \((1,-1)\) | This is a wide-to-fixed readout. Its logit update has a coherent \(4n\)-term sum, and its loss gradient carries one sublayer factor. |
+| `blocks.*.{attn,mlp}.hc.alpha_{pre,post,res}` | Std zero, value \(0.01\) | \((0,1)\) | \((0,-1)\) | Each scalar controls finitely many logits. Once its projected features are active, the gradient can be of order \(1/L\). |
+| `blocks.*.{attn,mlp}.hc.base_{pre,post,res}` | Deterministic, as below | \((0,1)\) | \((0,-1)\) | A bias directly changes a coefficient logit. Its active directions have the same depth factor as the scalar gates. |
+| `collapse.fn.weight` | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | This is a wide-to-fixed readout outside the repeated sublayers. |
+| `collapse.alpha` | Std zero, value \(0.01\) | \((0,0)\) | \((0,0)\) | A scalar change acts directly on the final mixing logits. |
+| `collapse.base` | Deterministic, as below | \((0,0)\) | \((0,0)\) | The final mix has four coefficients and occurs once. |
+| `norm.weight` | Std zero, value \(1\) | \((1,0)\) | \((-1,0)\) | The final gain receives a gradient of order \(1/n\) per coordinate. |
+| `head.weight` | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | Each vocabulary logit sums over \(n\) features. A trained row with entries of order \(1/n\) can produce an order-one logit. |
+
+I would keep `hc.base_pre` and `hc.base_res` zero. For a four-stream limit, I would initialize `hc.base_post` and `collapse.base` with distinct, fixed entries, for example \((-0.6,-0.2,0.2,0.6)\). These are deterministic values with exponents \((0,0)\). This is an initialization choice beyond the source defaults. It matters because the \(1/n\)-initialized controllers produce logits of order \(1/\sqrt n\) at initialization. With the source’s equal biases, all four streams start with equal writes and equal collapse weights to leading order. The asymmetric biases give different streams different writes and different loss sensitivities even as \(n\) grows.
+
+### Depth and the actual Sinkhorn operation
+
+Write \(S(X)=B^\top X+C F\) for the source sublayer, with \(F\) including the read, norm, and body. Use
+
+\[
+X^+ = X+\frac{S(X)-X}{L}
+    = \left[\left(1-\frac1L\right)I+\frac1L B^\top\right]X
+      +\frac1L C F .
+\]
+
+This gives exactly the source sublayer at \(L=1\). At larger depths it changes the effective stream mixing. The identity coefficient \(1-1/L\) is not a monomial.
+
+There is a direct reason to address mixing explicitly. Immediately before the last column normalization, let \(s_k\) be the sum of column \(k\). The returned column sums are
+\[
+\sum_j B_{jk}=\frac{s_k}{s_k+\epsilon}\leq
+\frac{4}{4+\epsilon}=q<1.
+\]
+The bound follows because the preceding row normalization gives each of the four rows mass at most one. Thus even the common stream component, which an exactly column-stochastic matrix would preserve, contracts under the source mixing. If only \(C F\) is multiplied by \(1/L\), the expected maximum stream RMS at initialization is bounded by a constant times
+\[
+q^{2L}+\frac{1-q^{2L}}{L(1-q)}.
+\]
+Here the normalized branch has bounded expected RMS. This bound tends to zero. A tiny fixed \(\epsilon\) delays the problem to large depth, but the question takes \(L\) to infinity.
+
+With the whole-increment multiplier, both mixing and writing change the state by order \(1/L\) per sublayer. The direct identity path has coefficient \((1-1/L)^{2L}\to e^{-2}\). An order-one *local* change to a branch feature now makes an order-\(1/L\) change to the streams. This is maximal on a loss-relevant direction along which the \(2L\) learned changes accumulate coherently. It also allows an order-one change inside each attention or SwiGLU body. Stability of the initialization alone would not select this depth parameterization.
+
+### Width and the SGD update
+
+At initialization the normalized head input has norm of order \(\sqrt n\). An independent head row with entry std of order \(1/n\) produces a logit of order \(1/\sqrt n\) and sends a loss gradient of order \(1/n\) into each feature coordinate. On a training example, its SGD update is proportional to the input feature vector. The resulting logit change contains the **squared** feature norm, of order \(n\). Hence \(\eta_{\rm head}\asymp 1/n\) gives an order-one learned logit change. Small initial logits are consistent with feature learning on the first step.
+
+Let \(r=1/L\). For a body matrix \(W\), write a single-example gradient as \(d h^\top\). The input coordinates are order one, and the branch adjoint \(d_i\) is of order \(r/n\). On the same input,
+\[
+(\Delta W h)_i=-\eta\,d_i\|h\|^2
+               =O(\eta r).
+\]
+Thus \(\eta\asymp 1/r=L\) gives an order-one local feature update. Another way to see the accumulation over depth is that \(\|\nabla_W\ell\|_F^2\) is of order \(r^2\) for an active body matrix. Its first-order contribution to loss improvement is of order \(Lr^2=1/L\). These contributions add across layers with the same sign. Fixed head dimension, four query heads per KV head, RoPE, and the fixed SwiGLU expansion ratio introduce no width powers. For a coordinatewise gain the factor \(\|h\|^2\) is absent, which accounts for the extra \(n\) in its learning rate.
+
+For a controller, let \(s=Wu\), with \(\|u\|^2\asymp 4n\). A coefficient can change a whole width-\(n\) feature vector. Its gradient is therefore a **contraction** of the stream adjoint with that vector. After training creates alignment, this contraction can be order one before the sublayer multiplier. Thus \(\nabla_s\ell=O(r)\) in a sublayer and \(O(1)\) at collapse. The direct SGD change to \(s\) contains \(\eta\|u\|^2\nabla_s\ell\), giving the two controller learning rates in Table 1. The \(1/n\) controller initialization also keeps \(W^\top\nabla_s\ell\) on the width scale of the upstream adjoint. The source’s \(1/\sqrt{4n}\) std can send an order-\(1/\sqrt n\) adjoint per coordinate from an aligned fixed-dimensional controller at fixed depth. That violates the power count used for the embedding and hidden layers.
+
+**A maximal layer update does not imply a nonzero first-step update from every tensor.** For example, conditional on the network below the independent head, an order-one-RMS feature perturbation has initial inner product of order \(1/\sqrt n\) with a head row. A sublayer coefficient gradient can consequently be only \(O(r/\sqrt n)\) on the first step. An `alpha` gradient has a further small factor when its raw projection is still small. Increasing the learning rates to cancel these initial factors would overshoot once the contractions align. There are also exact null directions, including row shifts of `base_res` under the row softmax. No exponents can make those directions learn. If the requirement is an order-one direct update from *every tensor on the very first step for every allowed dataset*, there is no such table. For example, with a single repeated token throughout each sequence, the first attention layer has identical values at every position, so its output is independent of its attention probabilities and its `wq` and `wk` gradients vanish.
+
+### Table 2. Multipliers and undetermined choices
+
+| Quantity | Rule |
+|---|---|
+| Whole sublayer increment \(S(X)-X\) | Multiply by \(1/L\) in each of the \(2L\) sublayers. |
+| Effective stream mixing | \((1-1/L)I+B^\top/L\). Keep the source’s 20 Sinkhorn rounds and its internal \(\epsilon\). |
+| Parameter forward multipliers | All one, including the head and both kinds of controller projection. |
+| Nonzero decoupled decay | Table 1 uses \(\eta\lambda=\eta_{\rm ref}\lambda_{\rm ref}\). Stability and feature learning alone do not determine decay. Zero decay is valid, and weaker decay can also be stable. |
+| Init and LR prefactors | Undetermined by power counting. The \(1/n\) readout stds are a sufficient choice in this gauge. The transfer criterion does not uniquely determine all init stds or require random initialization of gains and biases. |
+
+### Assumptions
+
+- The limit concerns a fixed training horizon, batch, sequence length, vocabulary, and stream count. Widths respect the stated head grouping. Standard deviations and coordinate orders describe typical RMS size.
+- Random embeddings and random linear weights are centered and independent across tensors at initialization. In particular, each branch’s last matrix is fresh given its input, and the head is independent of the features below it. The four copies of an embedding are **identical**. No independence of the residual streams is used.
+- The data excite the features in question. Attention learning needs contexts with distinguishable values. The loss has a nonzero supervised gradient, and the finite batch does not exactly cancel the directions being counted.
+- Feature norms and relevant Jacobians remain bounded on the training horizon. RMS-normalizations operate on nonvanishing inputs in the active paths. The model’s normalization epsilons are fixed. The reference learning-rate constants are in a stable range.
+- On training examples, outer-product updates align with the features that produced them. After learning begins, a loss adjoint can align with a feature perturbation. Active controller directions attain the stated scale when changing their mix affects the loss. Near-identical streams, nearly scale-invariant normalized reads, and sigmoid saturation can suppress individual directions.
+- Momentum starts at zero, or at the corresponding gradient scale. With fixed \(\beta=0.9\) and a fixed number of steps, its weighted sum of past gradients introduces no power of width or depth.

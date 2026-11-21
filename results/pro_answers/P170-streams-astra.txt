@@ -1,0 +1,181 @@
+The plain residual model admits a CompleteP scaling. For the other two models, the placement of the depth multiplier matters. In particular, putting \(1/L\) on the MLP branch alone does **not** give a CompleteP limit for the supplied Sinkhorn code.
+
+There is also a distinction between two possible transfer requirements. A layer can learn order-one features from the first step even though one of its scalar gates starts learning on the second step. If **every trainable gate must itself make an order-one update on the first SGD step and remain stable on subsequent steps**, the requirements are generically incompatible. The final query in `ProbeDepthRead` already exhibits this problem at fixed depth.
+
+Below I give a concrete parameterization, the tables it yields, and the degeneracies for which the tables cannot give a maximal-update guarantee. The Hyper tables explicitly depend on a multiplier applied to the **whole block increment**. I also give the init behavior of the unmodified depth read.
+
+### Forward parameterization
+
+I use the gauge \(\mu=1\) for every parameter. All linear weights are centered and independently initialized. A width-\(n\) readout with std \(1/n\) has initial output RMS \(1/\sqrt n\), and can produce order-one output changes when its entries learn by order \(1/n\). A square MLP weight with std \(1/\sqrt n\) has order-one output RMS at initialization and also needs entry updates of order \(1/n\) on a training example.
+
+**ProbeResidual.** Use \(x^+=x+B(x)/L\), where \(B\) is the MLP. Each MLP can change its unscaled output by order one. The \(L\) changes can add coherently to an order-one stream change. At initialization the centered, independently initialized last matrices make the branch increments add in mean square.
+
+**ProbeHyper.** Write \(H(X)=\texttt{hyper_residual}(X,\texttt{res},\texttt{post},\texttt{branch})\). My conditional Hyper parameterization uses
+\[
+             X^+=X+\frac{H(X)-X}{L}.
+\]
+Thus the actual transport matrix is \((1-1/L)I+\texttt{res}/L\), and the write is `post * branch / L`. This agrees with the supplied forward at \(L=1\). It changes how copies are transported at larger depths. If the transport must remain exactly `res` at every depth, the Hyper tables below do not apply.
+
+There is an exact reason for this qualification. If \(s_k\) is a column sum just before the last Sinkhorn division, the returned column sum is \(s_k/(s_k+10^{-6})\). The preceding row normalization gives \(s_k\leq4\). Consequently the transport alone contracts the maximum of the four copy norms by a factor at most
+\[
+                     \rho=\frac4{4+10^{-6}}<1.
+\]
+With bounded MLP gain and a \(1/L\) branch, the per-block bound is \(\rho+O(1/L)\). The common stream can therefore vanish exponentially with \(L\), even though this effect is easy to miss at practical depths. Treating the returned matrix as exactly doubly stochastic gives an incorrect independent-depth asymptotic. The whole-block multiplier makes the transport increment \(O(1/L)\) too.
+
+**ProbeDepthRead.** For a block reading \(m=i+1\) entries, with zero-based block index \(i\), use
+\[
+ h_{\rm MLP}=m\,\texttt{depth_read(stack,query)},\qquad
+ v_m=B_m(h_{\rm MLP})/L.
+\]
+Push \(v_m\). Feed \((L+1)\,\texttt{depth_read(stack,query)}/2\) to `out`. The factor \(1/2\) preserves the reference forward at \(L=1\). At zero queries, if \(S_m=\sum_{j=0}^{m-1}v_j\), these choices give exactly
+\[
+                   S_{m+1}=S_m+B_m(S_m)/L.
+\]
+This gives a residual derivation for the MLP scalings without assuming that averaging \(m\) stored entries preserves variance. During training, bounded query scores imply attention weights \(O(1/m)\). The embedding can still contribute order one to the scaled read, and the \(O(1/L)\) writes can contribute order one collectively.
+
+For comparison, **with the original depth-read forward and default MLP initialization**, the exact init recurrence for the per-coordinate second moment \(Q_m=\mathbb E\|S_m\|^2/n\) is
+\[
+                  Q_{m+1}=Q_m\left(1+\frac{1}{18m^2}\right).
+\]
+The factor \(1/18\) comes from the two default linear variances and ReLU. The cross term vanishes by centering the fresh last matrix. The product converges. Consequently the raw block read **and** the fresh unscaled MLP output have RMS \(\Theta(1/m)\), and the final read has RMS \(\Theta(1/(L+1))\). An estimate of \(1/\sqrt m\) for the original reads misses the decreasing size of the writes.
+
+### Optimizer conventions and the first-step obstruction
+
+The tables give factors \(n^aL^b\), so the exponents are the displayed powers. For transfer from the reference use \((n/256)^aL^b\). A `1` means \((0,0)\). All \(\beta\)'s stay fixed as in the question. `0 exactly` has no std exponent.
+
+I choose \(\lambda\propto1/\eta\) to preserve the **fractional decay per step** of each tensor. This is a transfer convention. Stability alone does not identify \(\lambda\), and zero decay is also possible. For Adam I give an \(\epsilon\) comparable in scaling to the **initial** entry-gradient RMS, with a sufficiently small prefactor. Smaller floors can give the same maximal-update powers. In particular, the task does not imply a unique necessary \(\epsilon\) exponent.
+
+The difference between Adam and SGD is especially visible in a depth query. At a uniform read, writing \(\bar v=\sum_s v_s/m\), \(k_s=\operatorname{RMSNorm}(v_s)\), and \(d=\partial\ell/\partial\bar v\), its exact gradient is
+\[
+               \nabla_q\ell=\frac1m\sum_s k_s\,d^\top(v_s-\bar v).
+\]
+For the final query at fixed depth, the scalar contrast is generically \(O(n^{-1/2})\) at init because the independent head has std \(1/n\). After the head and features learn, it can be \(\Theta(1)\). A query update aligned with a key gets a factor \(\Theta(n)\) in the score. Thus the maximal stable later SGD rate is \(1/n\), giving a first score change of order \(n^{-1/2}\). A rate \(1/\sqrt n\) makes the first change order one, but gives a later change of order \(\sqrt n\). Momentum with fixed \(\beta\) does not remove this mismatch. Adam can normalize both gradient sizes. The query in `blocks.0` has an even simpler answer: its softmax always has one entry, so its loss gradient is identically zero at **every** step.
+
+## Table 1 — AdamW
+
+### ProbeResidual
+
+| `named_parameters()` name | Init std | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(1\) | 1 | \(1\) | \(n^{-1}\) | \(1\) | An active embedding can change by order one per coordinate. The head sends back an order-\(1/n\) coordinate gradient. |
+| `blocks.*.mlp.a.weight` | \(n^{-1/2}\) | 1 | \(n^{-1}\) | \(n^{-1}L^{-1}\) | \(n\) | The outer-product gradient includes one branch factor. An aligned update sums over \(n\) inputs. |
+| `blocks.*.mlp.b.weight` | \(n^{-1/2}\) | 1 | \(n^{-1}\) | \(n^{-1}L^{-1}\) | \(n\) | Its ReLU inputs have order-one RMS, and its adjoint includes \(1/L\). |
+| `out.weight` | \(n^{-1}\) | 1 | \(n^{-1}\) | \(1\) | \(n\) | The cross-entropy logit derivative and head input both have order-one width and depth scaling. |
+
+### ProbeHyper, with whole-block increment divided by \(L\)
+
+| `named_parameters()` name | Init std | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(1\) | 1 | \(1\) | \(n^{-1}\) | \(1\) | The four copy adjoints sum into a single active embedding row. Four is fixed. |
+| `blocks.*.mlp.a.weight` | \(n^{-1/2}\) | 1 | \(n^{-1}\) | \(n^{-1}L^{-1}\) | \(n\) | The sigmoid read supplies an order-one input and the block increment supplies \(1/L\). |
+| `blocks.*.mlp.b.weight` | \(n^{-1/2}\) | 1 | \(n^{-1}\) | \(n^{-1}L^{-1}\) | \(n\) | The write gates are order one at init. |
+| `blocks.*.read.weight` | \(n^{-1}\) | 1 | \(n^{-1}\) | \(n^{-1/2}L^{-1}\) | \(n\) | Each read logit controls a whole width vector. Its initial scalar gradient involves a projection against the independent head. |
+| `blocks.*.write.weight` | \(n^{-1}\) | 1 | \(n^{-1}\) | \(n^{-1/2}L^{-1}\) | \(n\) | The scalar gate gradient contains the projection of a copy adjoint onto the branch. |
+| `blocks.*.mixing.weight` | \(n^{-1}\) | 1 | \(n^{-1}\) | \(n^{-1}L^{-1}\) * | \(n\) | Equal copies and a nearly symmetric collapse cancel the leading common-mode gradient through Sinkhorn. |
+| `collapse.weight` | \(n^{-1}\) | 1 | \(n^{-1}\) | \(n^{-1/2}\) | \(n\) | It is a finite-output gate on \(4n\) inputs, with no block factor. |
+| `out.weight` | \(n^{-1}\) | 1 | \(n^{-1}\) | \(1\) | \(n\) | The collapsed head input has order-one coordinates. |
+
+\* The mixing row has an important mathematical and numerical qualification. At uniform logits with all copies equal and all copy adjoints equal, the derivative of the **total** returned matrix mass vanishes by symmetry. With the listed init, gate logits fluctuate by \(O(n^{-1/2})\). The four projected copy adjoints have a common part \(O(n^{-1/2})\) and contrasts \(O(n^{-1})\), before the block factor. For the **finite, positive-\(\epsilon\)** Sinkhorn in real arithmetic, the derivative of an individual column sum in a column-contrast direction is nonzero even at the uniform matrix. This gives the \(n^{-1}/L\) scale under generic contrasts. Its prefactor can be extraordinarily small: each column normalization suppresses a column-sum perturbation again. The power is not a prediction of a measurable first-block mixing update in PyTorch floating point. With exact column normalization, the first block's mixing gradient would be identically zero because its input copies are exactly equal.
+
+### ProbeDepthRead, with rescaled reads and writes
+
+| `named_parameters()` name | Init std | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(1\) | 1 | \(1\) | \(n^{-1}\) | \(1\) | The embedding has order-one weight in the scaled uniform read. |
+| `blocks.*.mlp.a.weight` | \(n^{-1/2}\) | 1 | \(n^{-1}\) | \(n^{-1}L^{-1}\) | \(n\) | The MLP sees \(S_m\) at init and writes through \(1/L\). |
+| `blocks.*.mlp.b.weight` | \(n^{-1/2}\) | 1 | \(n^{-1}\) | \(n^{-1}L^{-1}\) | \(n\) | The pushed entry contains the block factor exactly once. |
+| `blocks.0.query` | 0 exactly | 1 | irrelevant | irrelevant | irrelevant | The parameter stays zero from the specified init. |
+| `blocks.i.query`, \(i\ge1\) | 0 exactly | 1 | \(n^{-1}\) | \(n^{-1/2}L^{-1}\) | \(n\) | The embedding key gives an order-one coordinate direction. Its initial scalar contrast contains the independent-head projection and the branch factor. |
+| `query` | 0 exactly | 1 | \(n^{-1}\) | \(n^{-1/2}\) | \(n\) | The same contrast occurs at the output read without a branch factor. |
+| `out.weight` | \(n^{-1}\) | 1 | \(n^{-1}\) | \(1\) | \(n\) | The scaled final read is order one. |
+
+## Table 2 — SGD with heavy-ball momentum
+
+The SGD rates below produce the same intended **trained** entry-update scales wherever the corresponding loss gradient is non-degenerate. A hidden matrix needs an entry change \(1/n\). With entry gradient \(1/(nL)\), this takes rate \(L\). A trained scalar gate inside a block can have entry gradient \(1/L\), so its corresponding rate is \(L/n\). SGD has no \(\epsilon\).
+
+### ProbeResidual
+
+| `named_parameters()` name | Init std | \(\mu\) | \(\eta\) | \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \(1\) | 1 | \(n\) | \(n^{-1}\) |
+| `blocks.*.mlp.a.weight` | \(n^{-1/2}\) | 1 | \(L\) | \(L^{-1}\) |
+| `blocks.*.mlp.b.weight` | \(n^{-1/2}\) | 1 | \(L\) | \(L^{-1}\) |
+| `out.weight` | \(n^{-1}\) | 1 | \(n^{-1}\) | \(n\) |
+
+### ProbeHyper, with whole-block increment divided by \(L\)
+
+| `named_parameters()` name | Init std | \(\mu\) | \(\eta\) | \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \(1\) | 1 | \(n\) | \(n^{-1}\) |
+| `blocks.*.mlp.a.weight` | \(n^{-1/2}\) | 1 | \(L\) | \(L^{-1}\) |
+| `blocks.*.mlp.b.weight` | \(n^{-1/2}\) | 1 | \(L\) | \(L^{-1}\) |
+| `blocks.*.read.weight` | \(n^{-1}\) | 1 | \(L/n\) | \(n/L\) |
+| `blocks.*.write.weight` | \(n^{-1}\) | 1 | \(L/n\) | \(n/L\) |
+| `blocks.*.mixing.weight` | \(n^{-1}\) | 1 | \(L/n\), stable conditional choice | \(n/L\) for that choice |
+| `collapse.weight` | \(n^{-1}\) | 1 | \(n^{-1}\) | \(n\) |
+| `out.weight` | \(n^{-1}\) | 1 | \(n^{-1}\) | \(n\) |
+
+For `mixing.weight` there is **no non-degeneracy guarantee** from the usual \(L/n\) argument. In the symmetric infinite-width limit of this initialization, the copies start equal, the read and write gates agree across copies, and the collapse sends the same adjoint to each copy. Ordinary stable SGD preserves that symmetry for a fixed number of steps. A common read or write gate can learn while the mixing-logit derivative at the uniform matrix is zero. Assigning the mixer a trained order-\(1/L\) gradient merely because it has 16 outputs would assume the very symmetry breaking that needs to be established.
+
+### ProbeDepthRead, with rescaled reads and writes
+
+| `named_parameters()` name | Init std | \(\mu\) | \(\eta\) | \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \(1\) | 1 | \(n\) | \(n^{-1}\) |
+| `blocks.*.mlp.a.weight` | \(n^{-1/2}\) | 1 | \(L\) | \(L^{-1}\) |
+| `blocks.*.mlp.b.weight` | \(n^{-1/2}\) | 1 | \(L\) | \(L^{-1}\) |
+| `blocks.0.query` | 0 exactly | 1 | irrelevant | irrelevant |
+| `blocks.i.query`, \(i\ge1\) | 0 exactly | 1 | \(L/n\) | \(n/L\) |
+| `query` | 0 exactly | 1 | \(n^{-1}\) | \(n\) |
+| `out.weight` | \(n^{-1}\) | 1 | \(n^{-1}\) | \(n\) |
+
+The live queries have order-\(n^{-1/2}\) first SGD score changes and can have order-one subsequent score changes. A configuration tuned only at \(L=1\) provides **no observation at all** of a live *block* query. Its learning-rate prefactor cannot be transferred from a measurement of `blocks.0.query`.
+
+## Table T — Activation, adjoint, and step-change RMS under Table 1
+
+The gradient column concerns the particular tensor in the forward graph. In particular, a gradient with respect to `res` is taken **before** pulling it back through Sinkhorn. The change column means a reevaluation on the same active examples after one optimizer step.
+
+### ProbeResidual
+
+| Tag and tensor | Init RMS | Init loss-gradient RMS | Step-change RMS |
+|---|---:|---:|---:|
+| `[t1]` `self.tok(idx)` | \(1\) | \(n^{-1}\) | \(1\) |
+| `[t2]` stream after `x + mlp(x)/L` | \(1\) | \(n^{-1}\) | \(1\) |
+
+The change of the **whole stream** includes the embedding update. The change supplied by one particular branch is \(O(1/L)\).
+
+### ProbeHyper, with whole-block increment divided by \(L\)
+
+| Tag and tensor | Init RMS | Init loss-gradient RMS | Step-change RMS |
+|---|---:|---:|---:|
+| `[t1]` expanded embedding `X` | \(1\) | \(n^{-1}\) | \(1\) |
+| `[t2]` `res = sinkhorn(...)` | \(1\) | \(n^{-1/2}L^{-1}\) | \(1\) in powers, subject to the mixing qualification |
+| `[t3]` `post = sigmoid(self.write(z))` | \(1\) | \(n^{-1/2}L^{-1}\) | \(1\) |
+| `[t4]` `branch = self.mlp(mix(pre, X))` | \(1\) | \(n^{-1}L^{-1}\) | \(1\) |
+| `[t5]` copies after the relaxed block | \(1\) | \(n^{-1}\) | \(1\) |
+
+For example, \(\partial\ell/\partial\texttt{res}_{jk}=\langle X_j,d_k\rangle/L\), where \(d_k\) is the output-copy adjoint. This explains why the raw `[t2]` gradient can be larger than the mixing-logit gradient. Also, `res` starts near the uniform matrix, so its **entry RMS** is order one even when its deviations from uniform are small. A nonzero optimizer update of mixing logits need not give an appreciable matrix change if its direction mainly changes column sums before normalization.
+
+### ProbeDepthRead, with rescaled reads and writes
+
+Here \(m=i+1\). Both sides of each added multiplier are shown so the tagged expressions can be identified unambiguously.
+
+| Tag and tensor | Init RMS | Init loss-gradient RMS | Step-change RMS |
+|---|---:|---:|---:|
+| `[t1]` `depth_stack(self.tok(idx))` | \(1\) | \(n^{-1}\) | \(1\) |
+| `[t2]` raw `depth_read(stack, self.query)` in block \(i\) | \(1/m\) | \(m/(nL)\) | \(1/m\) |
+| `[t2]` after multiplying by \(m\), actual MLP input | \(1\) | \(1/(nL)\) | \(1\) |
+| `[t3]` raw `self.mlp(h_MLP)` | \(1\) | \(1/(nL)\) | \(1\) |
+| `[t3]` fresh entry actually pushed, `self.mlp(h_MLP)/L` | \(1/L\) | \(1/n\) | \(1/L\) |
+| `[t4]` raw final `depth_read(stack, self.query)` | \(1/(L+1)\) | \((L+1)/n\) | \(1/(L+1)\) |
+| `[t4]` after multiplying by \((L+1)/2\), actual head input | \(1\) | \(1/n\) | \(1\) |
+
+### Assumptions
+
+- The scaling calculation uses real arithmetic, a fixed nonzero number of optimizer steps, initially zero optimizer state, and width- and depth-independent prefactors. Finite-precision cancellation particularly affects the Hyper mixer.
+- The embedding, head, and different initialized matrices are independent. Block outputs need not be independent of their inputs. The fresh centered last matrix gives the conditional zero mean used in the init second-moment calculation.
+- RMS refers to typical coordinates on active examples. Repeated tokens accumulate gradients because the embedding is shared. Unused embedding rows have exactly zero loss gradient. Batch size, positions, vocabulary, and the loss reduction contribute fixed factors.
+- The batch has a nonvanishing cross-entropy signal. Projections described as generic do not cancel across the batch or across value contrasts. No such assumption can make a singleton softmax learn.
+- Updates of dense weights align with training inputs in the forward contraction. After feature learning, a loss adjoint can also have an order-one projection onto a learned value or branch. At init the independent centered head instead gives the square-root cancellation used for gate and query gradients.
+- Gate logits stay bounded over the finite training horizon. For the depth read this keeps individual attention weights \(O(1/m)\). The positive key RMS floor is retained: small stored entries can have small keys. The query estimates use the embedding key and do not require all \(m\) keys to have unit RMS.
+- The listed step changes describe active learning with nonzero prefactors. They cannot be guaranteed at a stationary point, under exact data cancellations, or in symmetry directions invisible to the loss. The branch multipliers, initial-gradient Adam floors, and fixed fractional decay convention are choices needed to make the tables specific.

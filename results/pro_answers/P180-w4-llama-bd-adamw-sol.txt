@@ -1,0 +1,55 @@
+## Table 1. AdamW scaling
+
+Each tuple gives the exponents of \((n,L,B,D)\), in that order, relative to \((256,1,8,2^{20})\). The table uses the noise-dominated powers of \(B,D\). The factors below the table cover the crossover out of that regime.
+
+**Gauge:** \(\mu=1\), with exponents \((0,0,0,0)\) for every tensor. The \(1/L\) residual-branch factor is absorbed into `mixer.wo.weight` and `mlp.w2.weight`. Their initialization and learning rates carry the factor, so the forward code needs no extra multiplier.
+
+| `named_parameters()` name | Init std | Learning rate \(\eta\) | Adam \(\epsilon\) | Weight decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0,0,0)\) | \((0,0,\tfrac12,-\tfrac12)\) | \((-1,0,-\tfrac12,0)\) | \((0,0,\tfrac12,-\tfrac12)\) | A lookup changes each active feature directly. Its gradient comes through the residual stream. |
+| `blocks.*.attn_norm.weight` | Zero, gain initialized to one | \((0,0,\tfrac12,-\tfrac12)\) | \((-1,-1,-\tfrac12,0)\) | \((0,0,\tfrac12,-\tfrac12)\) | A gain changes one feature directly. Its gradient passes through the scaled attention output projection. |
+| `blocks.*.mixer.wq.weight`, `blocks.*.mixer.wk.weight`, `blocks.*.mixer.wv.weight` | \((-\tfrac12,0,0,0)\) | \((-1,0,\tfrac12,-\tfrac12)\) | \((-1,-1,-\tfrac12,0)\) | \((1,0,\tfrac12,-\tfrac12)\) | Each projection sums \(n\) inputs, and its gradient passes through the scaled attention output projection. |
+| `blocks.*.mixer.wo.weight` | \((-\tfrac12,-1,0,0)\) | \((-1,-1,\tfrac12,-\tfrac12)\) | \((-1,0,-\tfrac12,0)\) | \((1,1,\tfrac12,-\tfrac12)\) | It writes an \(O(1/L)\) residual update. Its stored weight receives the residual-stream gradient directly. |
+| `blocks.*.mlp_norm.weight` | Zero, gain initialized to one | \((0,0,\tfrac12,-\tfrac12)\) | \((-1,-1,-\tfrac12,0)\) | \((0,0,\tfrac12,-\tfrac12)\) | A gain changes one feature directly. Its gradient passes through the scaled SwiGLU output projection. |
+| `blocks.*.mlp.w1.weight`, `blocks.*.mlp.w3.weight` | \((-\tfrac12,0,0,0)\) | \((-1,0,\tfrac12,-\tfrac12)\) | \((-1,-1,-\tfrac12,0)\) | \((1,0,\tfrac12,-\tfrac12)\) | Both projections sum \(n\) inputs into the gate and value features. Their gradients pass through `w2`. |
+| `blocks.*.mlp.w2.weight` | \((-\tfrac12,-1,0,0)\) | \((-1,-1,\tfrac12,-\tfrac12)\) | \((-1,0,-\tfrac12,0)\) | \((1,1,\tfrac12,-\tfrac12)\) | Its fan-in is \(11n/4\), and it writes an \(O(1/L)\) residual update. Its stored weight receives the residual-stream gradient directly. |
+| `norm.weight` | Zero, gain initialized to one | \((0,0,\tfrac12,-\tfrac12)\) | \((-1,0,-\tfrac12,0)\) | \((0,0,\tfrac12,-\tfrac12)\) | A gain changes one readout feature directly. Its gradient comes through the \(O(1/n)\) readout entries. |
+| `out.weight` | \((-1,0,0,0)\) | \((-1,0,\tfrac12,-\tfrac12)\) | \((0,0,-\tfrac12,0)\) | \((1,0,\tfrac12,-\tfrac12)\) | A logit sums \(n\) feature contributions. Each readout gradient is a feature times a logit gradient, both of order one. |
+
+The unit RMSNorm gains have scale exponents \((0,0,0,0)\). Their standard deviation is exactly zero, so its exponents are inapplicable. Use the source initialization for the embedding and the unscaled hidden projections. Multiply the source initialization of `wo` and `w2` by \(1/L\), and multiply the source initialization of `out` by \(\sqrt{256/n}\). This preserves all reference initialization constants.
+
+**Both Adam memories, for every row.** \(1-\beta_1\) and \(1-\beta_2\) have long-run exponents \((0,0,1,-1)\). A rule that preserves their exact e-folding spans as fractions of the run, including short runs, is
+\[
+\beta_i=\beta_{i,0}^{\,4096/S},
+\qquad (\beta_{1,0},\beta_{2,0})=(0.9,0.95).
+\]
+Adam’s first moment is the momentum here.
+
+**Batch and duration crossover.** For each tensor, let \(a_p\) be a representative dimensionless coefficient in \(A=a_p\sigma_{\rm seq}/\sqrt D\), and define
+\[
+H_p(B,D)=\sqrt{1+a_p^2 B/D},\qquad
+h_p=\frac{H_p(B,D)}{H_p(8,2^{20})}.
+\]
+Multiply the table’s reference-normalized scaling rules for \(\eta\) and \(\epsilon\) by \(h_p\), and the rule for \(\lambda\) by \(h_p^{-1}\). The \(B,D\) dependence across the crossover is therefore not a single monomial. These rules preserve relative Adam damping and, to leading order in \(1/S\), cumulative decoupled shrinkage. For exact cumulative shrinkage with a constant learning rate, use
+\[
+\eta\lambda=1-(1-\eta_0\lambda_0)^{4096/S}.
+\]
+For every row, the displacement convention alone leaves the \(\epsilon\) and \(\lambda\) exponents **undetermined**. The table fixes them by preserving those two additional quantities. A negligible damping floor is irrelevant to leading order, and a disabled weight decay stays zero.
+
+## Assumptions and derivation
+
+1. **Initialization and depth.** The embedding and projection entries are centered, independent at initialization, and have bounded scaled moments. The readout is untied and initialized independently of the features. Conditional on the incoming residual stream and the features inside a branch, its independently initialized output projection gives a centered residual write. If each branch were scaled by \(L^{-\alpha}\), the accumulated initialization variance from \(2L\) branches would be \(O(L^{1-2\alpha})\). During training I assume a coherent component of the learned writes across depth, so their changes must be \(O(1/L)\) per branch to give an order-one accumulated change. The unscaled branch map must then change by \(O(L^{\alpha-1})\). I use \(\alpha=1\) so each branch can learn an order-one change to its own map at fixed input. The initial stack stays close to the embedding stream, whose coordinates have order-one scale.
+
+2. **Width and training alignment.** A centered hidden projection with fan-in proportional to \(n\) needs entry variance proportional to \(1/n\) to give order-one initial preactivations. During training I assume the usual maximal-update alignment: the adaptive update has a nonvanishing average overlap with the fan-in features on inputs where the layer learns. The resulting projection change scales as \(n\) times the typical additive entry change. This gives a target entry change of \(1/n\) for dense projections, \(1/(nL)\) for the two stored residual output projections, and order one for embeddings and gains. An \(n^{-1/2}\) readout initialization would give bounded initial logits, but a hidden update aligned with the readout gradient could change them by order \(\sqrt n\). For example, an order-one coordinatewise adaptive hidden update in that direction has loss variation of order \(\sum_{j=1}^n |g_j|=\Theta(\sqrt n)\) when the hidden-gradient coordinates have scale \(n^{-1/2}\). The \(1/n\) readout initialization makes this variation order one. The initial random logits have RMS \(O(n^{-1/2})\), and trained readout updates can produce order-one logits.
+
+3. **Backward scales and data.** Cross-entropy with fixed vocabulary gives an order-one logit-gradient scale in \(n,L\). The \(1/n\) readout gives residual-stream gradients of coordinate scale \(1/n\), assuming delocalized adjoints and bounded propagation through the pre-norm stack. RMSNorm has order-one coordinate scale in both directions when its input RMS stays order one. The stored `wo` and `w2` gradients use the residual adjoint directly. Gradients farther inside either branch acquire another \(1/L\) through those weights. At initialization the centered transpose contractions have the usual fan-in variance scaling. During training I assume those contractions retain bounded scaled moments and that learning preserves a nonzero aligned component. The head dimension, GQA reuse factor, sequence length, and vocabulary stay fixed. RoPE, the attention score factor, and the parameter-free Q/K RMS norms consequently add no scaling powers. This uses valid GQA widths with the stated head ratios, and data with active token rows and contexts that give Q/K and SwiGLU gradients. A token row that never appears has no embedding gradient.
+
+4. **Minibatch noise and slow optimizer state.** Let \(g_p(n,L)\) be the typical per-sequence gradient noise scale within a tensor. Its \(n,L\) powers are the first two entries of the \(\epsilon\) column. I assume fresh minibatch innovations, or sufficiently weak temporal correlations to give the same averaging rate, and a mean of the stipulated scale over the memory window. At \(t=\Theta(S)\), bias-corrected \(\hat m_t\) averages over \(\Theta(S)\) steps. Its noise scale is \(g_p/\sqrt{BS}=\Theta(g_p/\sqrt D)\), the same power as its mean. By contrast, \(\hat v_t\) averages the **squared raw minibatch gradient**, whose second moment is \(g_p^2(1/B+a_p^2/D)\). With a nondegenerate second-moment estimate and a fixed relative \(\epsilon\), the typical normalized update is therefore
+   \[
+   |U| \asymp
+   \frac{D^{-1/2}}{\sqrt{B^{-1}+a_p^2D^{-1}}}
+   =\frac{\sqrt{B/D}}{H_p(B,D)}.
+   \]
+   The early bias-corrected first-moment noise scales as \(t^{-1/2}\) and gives the same order of total path length when summed over the run. Thus the run’s additive movement scales as \(\eta S|U|\), yielding the \(B,D\) powers and the \(h_p\) factor for \(\eta\). If movement is measured by net displacement, the result uses the additional assumption that the slow update directions retain a run-scale component. Holding \(\eta\lambda S\) fixed gives the leading decay rule.
+
+5. **Scope of the scaling.** The batch and duration formulas apply to feasible runs with \(S=D/(32B)\geq 1\). They use representative within-tensor gradient scales and assume no extra powers of \(n,L\) in the standardized mean-to-noise ratio, or of \(B,D\) in the training overlaps. The given one-step noise variance by itself does not determine temporal averaging, and entrywise gradient statistics do not determine feature alignment. Those assumptions are needed for the displacement and feature-update conclusions, respectively.

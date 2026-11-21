@@ -1,0 +1,47 @@
+## Table 1. Unfactored Adafactor with momentum and update clipping
+
+Use a multiplier of **\(1/L\) on each of the two residual branches**, immediately before adding its output to the residual stream. This recovers the source forward pass at \(L=1\). Use **\(\mu=1\) for every parameter**.
+
+Each pair \((a,b)\) means that the reference value at \(n=256,L=1\) is multiplied by \((n/256)^a L^b\). The \(\epsilon_1\) column preserves the optimizer floor relative to the **squared** gradient. The \(\lambda\) column preserves the fractional weight decay **\(\eta\lambda\)** per step. These conventions transfer the tuned optimizer settings. Stability alone does not uniquely determine either setting.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon_1\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) |
+| `blocks.*.attn_norm.weight`<br>`blocks.*.mlp_norm.weight` | Exactly zero, gain starts at 1 | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) |
+| `blocks.*.mixer.wq.weight`<br>`blocks.*.mixer.wk.weight`<br>`blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mlp.w1.weight`<br>`blocks.*.mlp.w3.weight`<br>`blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `norm.weight` | Exactly zero, gain starts at 1 | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+
+The source initialization has the indicated scaling for every tensor except `out.weight`. For that tensor use **\(\sigma_{\rm out}(n)=\sigma_{\rm out}(256)\,256/n\)**. For an RMSNorm gain the initialization standard deviation is identically zero, so its exponent is irrelevant. Its deterministic initial **value** has exponents \((0,0)\).
+
+## Table 2. Factored Adafactor with momentum and no update clipping
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon_1\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) |
+| `blocks.*.attn_norm.weight`<br>`blocks.*.mlp_norm.weight` | Exactly zero, gain starts at 1 | \((0,0)\) | \((0,0)\) | \((-2,-2)\) | \((0,0)\) |
+| `blocks.*.mixer.wq.weight`<br>`blocks.*.mixer.wk.weight`<br>`blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `blocks.*.mlp.w1.weight`<br>`blocks.*.mlp.w3.weight`<br>`blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-2,-2)\) | \((1,0)\) |
+| `norm.weight` | Exactly zero, gain starts at 1 | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-2,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+
+For clarity, the `norm.weight` row in Table 2 has the same five settings as in Table 1: **zero init std with gain 1, \(\mu=(0,0)\), \(\eta=(0,0)\), \(\epsilon_1=(-2,0)\), and \(\lambda=(0,0)\)**. In both tables **\(\beta_1=0.9\) and \(\beta_2=0.95\) stay fixed** for every tensor. Momentum introduces no additional exponent.
+
+## Assumptions and derivation
+
+1. **Depth and the meaning of a maximal update.** I require that each trainable map can change its own unscaled output by order one on participating examples. Write a residual addition as \(x\leftarrow x+a_L F(x)\). At initialization, each branch’s last matrix (`wo` or `w2`) is centered and independent of its input and all earlier blocks. Conditional centering makes the accumulated random branch contribution \(O(\sqrt L\,a_L)\) in coordinate RMS. During training the branches have a common descent component on the same examples. Their learned contributions along that component add as \(L a_L\). Taking \(a_L=1/L\) therefore gives an order-one aggregate learned change, an order-\(1/L\) direct contribution per branch, and an \(O(L^{-1/2})\) initial random contribution on top of the order-one embedding stream. This choice preserves order-one learning *inside* each branch as depth grows.
+
+2. **Hidden matrices.** All seven matrices have fan-in proportional to \(n\), including `w2`, whose fan-in is \(11n/4\). Independent centered initialization gives a preactivation RMS of order \(\sqrt n\,\sigma\), hence \(\sigma=\Theta(n^{-1/2})\). On a participating input \(h\), a normalized gradient update has a component aligned with \(h\). The corresponding sum in \((\Delta W)h\) is of order \(n\eta\), giving \(\eta=\Theta(n^{-1})\). This applies to Q, K, V, the attention output projection, and all three SwiGLU projections. Head dimension 64, GQA sharing by four, RoPE, and the attention score divisor are width- and depth-independent. I assume nondegenerate attention and SwiGLU activations. The per-head QK normalizations have no trainable parameters.
+
+3. **Output head.** Cross-entropy supplies an order-one logit derivative in width and depth units because vocabulary and token count are fixed. The direct head update sums over \(n\) aligned features, giving \(\eta_{\rm out}=\Theta(1/n)\). To see why its *initialization* also scales as \(1/n\), consider the final RMSNorm gain. Its gradient in a typical coordinate is of order \(\sigma_{\rm out}\) at initialization. An order-one adaptive gain update aligned with that gradient has a first-order effect on the loss of order \(n\sigma_{\rm out}\). Choosing \(\sigma_{\rm out}=\Theta(1/n)\) makes that effect finite and nonvanishing. The independent initial head produces logits of RMS order \(n^{-1/2}\), while a learned head update can change logits by order one.
+
+4. **Embedding and norm gains.** An embedding lookup selects one row, and a gain multiplies one coordinate. Each therefore uses \(\eta=\Theta(1)\) to change its local feature by order one. The head sends a per-coordinate derivative of order \(1/n\) into the final residual stream. The identity paths carry this scale back to the embedding. A block gain is used only through its residual branch, so its gradient acquires the extra \(1/L\). The final gain sees the full stream and has no such factor. Repeated occurrences of a token sum into its embedding row over a fixed number of positions.
+
+5. **Raw gradients and alignment.** The resulting typical raw entry scales \(s_G\) are \(1\) for `out.weight`, \(1/n\) for `tok.weight` on active rows and for `norm.weight`, and \(1/(nL)\) for every block tensor. For a block matrix, the gradient is a fixed-token sum of an order-one input times a branch derivative of order \(1/(nL)\). This count assumes bounded forward and backward RMS through the residual stream, ordinary random mixing at initialization, and a nonvanishing learning signal over the fixed training horizon. It does not require independent tokens, independent attention weights, or independence of a trained weight and its gradient. As a cross-check, at the first step a dense block matrix has \(\Theta(n^2)\) entries, so its gradient-aligned loss change scales as \(n^2 s_G\eta=\Theta(1/L)\). A block gain gives the same result from \(n s_G\eta\).
+
+6. **Optimizer state.** Assume zero initial moments, the specified bias corrections, and a positive reference \(\epsilon_1\). Setting \(\epsilon_1\propto s_G^2\) makes \(\widehat M\) scale as \(s_G\) and the unfactored \(\widehat V\) as \(s_G^2\). Thus \(Q\) and its RMS clipping divisor carry no powers of \(n\) or \(L\). For a stored \(p\times q\) matrix, the factored row sums, column sums and total scale as \(q s_G^2,\ p s_G^2,\ pq s_G^2\), respectively. Their product divided by the total gives \(s_G^2\) per reconstructed entry. This cancellation also works for a one-row vector, where reconstruction is exact. It requires ordinary row and column averages on the active coordinates. The fraction of active embedding rows can be small, but the vocabulary and batch are fixed, so it contributes no width or depth power. Factoring and clipping can change constants and update directions even though the exponents agree.
+
+7. **Scope of the transfer claim.** These are typical-coordinate, fixed-step scaling rules, conditional on the data exciting the feature in question and on momentum retaining a component along the learning signal. No choice of exponents guarantees a nonzero update for every dataset. An unseen embedding row has zero data gradient. If every sequence consists of repetitions of a single token, all value vectors within each sequence are identical, so changing attention probabilities has zero effect and Q/K receive zero data gradient. Finally, a zero reference decay stays zero with irrelevant exponent, and a numerically negligible floor can admit other scalings. The tabulated choices preserve the relative strength of each nonzero tuned setting.

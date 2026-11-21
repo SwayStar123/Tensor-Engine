@@ -1,0 +1,153 @@
+All three probes have the same parameter scaling. The masks change which query and key gradients are active, while the head dimension, score scale, and number of visible keys stay fixed as \(n\) grows.
+
+I use the gauge \(\mu=1\) for every parameter, with no additional branch multipliers. Let \(r=n/256\). An exponent \(p\) in a parameter table means multiplying the reference value by \(r^p\). The readout is the only initialization that changes from the PyTorch default rule. To match the default at \(n=256\), initialize `out.weight` uniformly on \([-16/n,16/n]\), giving standard deviation \(16/(\sqrt{3}\,n)\).
+
+### Derivation
+
+For an input with order-one entry RMS, an independent linear map with fan-in \(n\) has output variance of order \(n\sigma^2\). The embedding and the four square projections therefore give order-one features with their default initializations. Inside each head, the score dot product has 32 terms, the softmax has at most 16 entries, and the weighted sum has at most 16 terms. None of these operations contributes a power of \(n\).
+
+The readout scale is set by the **first learned feature update**. Write \(R=\texttt{out.weight}\), \(h=\texttt{o}(\operatorname{merge}(y))\), and \(D=\partial\ell/\partial\text{logits}\). For an iid readout of standard deviation \(\sigma_R\), the entries of \(R^\top D\) and of the output-projection weight gradient \(G_o\) are typically of order \(\sigma_R\) at initialization. A maximal update of `o.weight` changes its entries by order \(1/n\), coherently across its fan-in. Holding the other parameters fixed, its contribution to the change in logits satisfies
+\[
+\langle D,\Delta\text{logits}^{(o)}\rangle
+=\langle G_o,\Delta W_o\rangle.
+\]
+On the first step, the loss-driven update has the opposite sign to \(G_o\) entry by entry for both optimizers. The contraction consequently has magnitude of order \(n^2\sigma_R/n=n\sigma_R\). PyTorch’s default readout would give an order-\(\sqrt n\) contribution. The largest generic iid initialization compatible with bounded logit updates is \(\sigma_R=\Theta(n^{-1})\). It gives initial logit RMS \(\Theta(n^{-1/2})\), and a coherent readout update gives an order-one logit change on the first step.
+
+With this readout, the gradient entering `o` has entry RMS \(\Theta(n^{-1})\). Transposing the independently initialized `o` preserves this scale at \(y\). Within a head,
+\[
+\frac{\partial\ell}{\partial p_{ts}}
+=\frac{\partial\ell}{\partial y_t}\cdot v_s,\qquad
+\frac{\partial\ell}{\partial S_{ts}}
+=p_{ts}\left(
+\frac{\partial\ell}{\partial p_{ts}}-
+\sum_{u\text{ visible to }t}p_{tu}\frac{\partial\ell}{\partial p_{tu}}
+\right).
+\]
+The contractions into \(q,k,v\) have fixed size as well. The square projection weight gradients multiply these order-\(1/n\) adjoints by order-one inputs and sum over a fixed number of training positions. The transposed input projections carry the same RMS scale back to the embedding, where repeated uses of a token add over a fixed number of occurrences. The readout weight gradient instead multiplies \(D\) by \(h\), both of order one.
+
+Each parameter tensor’s update scale follows from how it is used.
+
+- `tok.weight` is looked up directly. A used embedding coordinate needs an order-one data-driven step.
+- `q.weight` needs entry steps of order \(1/n\) to move a query coordinate by order one through its fan-in.
+- `k.weight` needs entry steps of order \(1/n\) to move a key coordinate by order one through its fan-in.
+- `v.weight` needs entry steps of order \(1/n\) to move a value coordinate by order one through its fan-in.
+- `o.weight` needs entry steps of order \(1/n\) to move a projected attention feature by order one.
+- `out.weight` needs entry steps of order \(1/n\) to change a logit by order one through its fan-in.
+
+The fan-in factor is \(n\) because a weight gradient contains the input on which the updated row acts. On the first step, SGD preserves that alignment and Adam’s coordinatewise normalization preserves a nonzero projection onto the input. Coherent updates of the trained readout also keep its row norms at order \(n^{-1/2}\), which bounds logits at order one for features with norm \(O(\sqrt n)\).
+
+For AdamW, if \(G\) has scale \(r^g\), then \(\hat m\) has scale \(r^g\) and \(\sqrt{\hat v}\) has scale \(r^g\). Scaling \(\varepsilon\) by \(r^g\) preserves its role in the denominator and gives an order-one normalized direction. A smaller \(\varepsilon\) can also give the same update exponent, with its effect vanishing asymptotically. If \(\varepsilon\) is held fixed instead, the learning-rate correction across the two denominator regimes is generally nonmonomial. For a representative reference value \(s=\sqrt{\hat v}\) and target entry step proportional to \(r^{-d}\), it is
+\[
+\eta(n)=\eta(256)\,r^{-d}\frac{s+\varepsilon r^{-g}}{s+\varepsilon}.
+\]
+This matches the step scale at that \(s\). Scaling \(\varepsilon\) as in Table 1 preserves the normalization across entries. For heavy-ball SGD, momentum has the same exponent as the raw gradient at a fixed number of steps. The weight-decay columns preserve the tuned per-step shrinkage \(\eta\lambda\). Zero decay stays zero, and stability alone allows weaker decay.
+
+### Table 1 — AdamW
+
+**ProbeAttention**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) | \(\beta_1,\beta_2\) |
+|---|---:|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 | 0 |
+| `q.weight` | −1/2 | 0 | −1 | −1 | +1 | 0 |
+| `k.weight` | −1/2 | 0 | −1 | −1 | +1 | 0 |
+| `v.weight` | −1/2 | 0 | −1 | −1 | +1 | 0 |
+| `o.weight` | −1/2 | 0 | −1 | −1 | +1 | 0 |
+| `out.weight` | −1 | 0 | −1 | 0 | +1 | 0 |
+
+**ProbeCausal**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) | \(\beta_1,\beta_2\) |
+|---|---:|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 | 0 |
+| `q.weight` | −1/2 | 0 | −1 | −1 | +1 | 0 |
+| `k.weight` | −1/2 | 0 | −1 | −1 | +1 | 0 |
+| `v.weight` | −1/2 | 0 | −1 | −1 | +1 | 0 |
+| `o.weight` | −1/2 | 0 | −1 | −1 | +1 | 0 |
+| `out.weight` | −1 | 0 | −1 | 0 | +1 | 0 |
+
+**ProbeWindow**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) | \(\beta_1,\beta_2\) |
+|---|---:|---:|---:|---:|---:|---:|
+| `tok.weight` | 0 | 0 | 0 | −1 | 0 | 0 |
+| `q.weight` | −1/2 | 0 | −1 | −1 | +1 | 0 |
+| `k.weight` | −1/2 | 0 | −1 | −1 | +1 | 0 |
+| `v.weight` | −1/2 | 0 | −1 | −1 | +1 | 0 |
+| `o.weight` | −1/2 | 0 | −1 | −1 | +1 | 0 |
+| `out.weight` | −1 | 0 | −1 | 0 | +1 | 0 |
+
+### Table 2 — Heavy-ball SGD
+
+**ProbeAttention**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) | Momentum \(\beta\) |
+|---|---:|---:|---:|---|---:|---:|
+| `tok.weight` | 0 | 0 | +1 | Irrelevant | −1 | 0 |
+| `q.weight` | −1/2 | 0 | 0 | Irrelevant | 0 | 0 |
+| `k.weight` | −1/2 | 0 | 0 | Irrelevant | 0 | 0 |
+| `v.weight` | −1/2 | 0 | 0 | Irrelevant | 0 | 0 |
+| `o.weight` | −1/2 | 0 | 0 | Irrelevant | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | Irrelevant | +1 | 0 |
+
+**ProbeCausal**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) | Momentum \(\beta\) |
+|---|---:|---:|---:|---|---:|---:|
+| `tok.weight` | 0 | 0 | +1 | Irrelevant | −1 | 0 |
+| `q.weight` | −1/2 | 0 | 0 | Irrelevant | 0 | 0 |
+| `k.weight` | −1/2 | 0 | 0 | Irrelevant | 0 | 0 |
+| `v.weight` | −1/2 | 0 | 0 | Irrelevant | 0 | 0 |
+| `o.weight` | −1/2 | 0 | 0 | Irrelevant | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | Irrelevant | +1 | 0 |
+
+**ProbeWindow**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\varepsilon\) | Decay \(\lambda\) | Momentum \(\beta\) |
+|---|---:|---:|---:|---|---:|---:|
+| `tok.weight` | 0 | 0 | +1 | Irrelevant | −1 | 0 |
+| `q.weight` | −1/2 | 0 | 0 | Irrelevant | 0 | 0 |
+| `k.weight` | −1/2 | 0 | 0 | Irrelevant | 0 | 0 |
+| `v.weight` | −1/2 | 0 | 0 | Irrelevant | 0 | 0 |
+| `o.weight` | −1/2 | 0 | 0 | Irrelevant | 0 | 0 |
+| `out.weight` | −1 | 0 | −1 | Irrelevant | +1 | 0 |
+
+### Table T — Activation, gradient, and per-step change under AdamW
+
+The change column measures the tensor on the same inputs before and after a parameter step. Exponents describe typical RMS on data with active gradients. The exact zeros induced by the masks and repeated tokens are specified below.
+
+**ProbeAttention**
+
+| Tag and expression | Init RMS | Init gradient RMS | Step-change RMS |
+|---|---:|---:|---:|
+| `t1` `self.split(self.q(x))` | 0 | −1 | 0 |
+| `t2` `self.split(self.k(x))` | 0 | −1 | 0 |
+| `t3` `self.split(self.v(x))` | 0 | −1 | 0 |
+| `t4` `q @ k.transpose(-2, -1) / math.sqrt(HEAD)` | 0 | −1 | 0 |
+| `t5` `scores.softmax(dim=-1)` | 0 | −1 | 0 |
+| `t6` `probs @ v` | 0 | −1 | 0 |
+
+**ProbeCausal**
+
+| Tag and expression | Init RMS | Init gradient RMS | Step-change RMS |
+|---|---:|---:|---:|
+| `t1` `self.split(self.q(x))` | 0 | −1 | 0 |
+| `t2` `self.split(self.k(x))` | 0 | −1 | 0 |
+| `t3` `self.split(self.v(x))` | 0 | −1 | 0 |
+| `t4` `F.scaled_dot_product_attention(q, k, v, is_causal=True)` | 0 | −1 | 0 |
+
+**ProbeWindow**
+
+| Tag and expression | Init RMS | Init gradient RMS | Step-change RMS |
+|---|---:|---:|---:|
+| `t1` `self.split(self.q(x))` | 0 | −1 | 0 |
+| `t2` `self.split(self.k(x))` | 0 | −1 | 0 |
+| `t3` `self.split(self.v(x))` | 0 | −1 | 0 |
+| `t4` `F.scaled_dot_product_attention(q, k, v, attn_mask=self.visible)` | 0 | −1 | 0 |
+
+### Assumptions
+
+- **Initialization.** The six parameter tensors are initialized independently, with centered iid entries within each tensor. Conditioned on the embedding lookups, the query, key, and value projections are independent at initialization, and different heads use independent projection rows. Repeated token IDs share the same embedding and activations. With the chosen readout scale, the leading cross-entropy derivative at initialization is the uniform-prediction residual determined by the targets.
+- **Data and masks.** The exponents require a nonvanishing loss signal on the active paths, including queries with distinct visible token IDs and a signal that changes relative attention scores. In the causal and window probes, the first query sees one key, so its `t1` loss gradient is exactly zero. Its query activation can still move because the parameters are shared. Whenever a query sees only copies of one token, its attention probabilities are fixed and its score gradients are zero. If this holds for every query in the training data, `q.weight` and `k.weight` receive zero data gradients at every step. No optimizer scaling can produce loss-driven learning for those parameters on those data. Embedding rows never looked up also receive zero data gradients.
+- **Training alignment.** Over the fixed step horizon, active channels have bounded RMS and the loss-driven updates retain a nonzero projection onto the features they act on. The fan-in factors use that alignment. The step-change exponents assume no exact cancellation among simultaneous parameter updates and require changes in relative scores for changes in softmax probabilities.
+- **Optimizer state.** Moments and momentum start at zero. The reference constants lie in a stable regime. AdamW keeps \(\beta_1=0.9\) and \(\beta_2=0.95\), and SGD keeps \(\beta=0.9\). Bias correction and the finite momentum history carry no width powers. The readout initialization uses the largest generic iid scale compatible with the first-step bound. AdamW can also support a smaller nonzero readout initialization if \(\varepsilon\) is small enough to resolve the resulting first-step hidden gradients.

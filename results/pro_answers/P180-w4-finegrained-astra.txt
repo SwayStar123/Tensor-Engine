@@ -1,0 +1,72 @@
+**Table 1. AdamW scaling for the model as written**, with `scale=1`, no residual-branch multiplier, and forward multiplier \(\mu=1\) for every parameter. A pair \((a,b)\) means multiply the value tuned at \(n=64,G=1\) by \((n/64)^aG^b\). The \(\epsilon\) column preserves the ratio of \(\epsilon\) to the typical **first-step** gradient magnitude on active coordinates. The \(\lambda\) column preserves the per-step fractional weight decay. Keep \(\beta_1=0.9\) and \(\beta_2=0.95\) for every row. There is no additional momentum coefficient.
+
+| PyTorch `named_parameters()` name | Init std \(\sigma\) | \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | A lookup exposes each selected coordinate directly. Its loss gradient is of order \(1/n\). |
+| `blocks.0.attn_norm.weight`<br>`blocks.0.moe_norm.weight`<br>`norm.weight` | Exactly zero std, initialized to ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Each gain multiplies one order-one activation and receives a coordinate gradient of order \(1/n\). |
+| `blocks.0.attn.wq.weight`<br>`blocks.0.attn.wk.weight`<br>`blocks.0.attn.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | Each row has \(n\) inputs. Head dimension, sequence length and the number of queries sharing each KV head are fixed. |
+| `blocks.0.attn.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | Concatenating the heads gives fan-in \(n\), and the output receives the residual-stream gradient. |
+| `blocks.0.moe.router.weight` | \((-1,1/2)\) | \((0,0)\) | \((-1,0)\) | \((-1/2,-1)\) | \((1,0)\) | The router maps \(n\) learned features to \(8G\) logits. Its gradient depends on a selected expert’s *difference* from the routed mean. |
+| `blocks.0.moe.w_gate`<br>`blocks.0.moe.w_up` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1/2)\) | \((1,0)\) | Each hidden unit has fan-in \(n\). Its initial backward signal passes through one selected weight and one expert down-projection column. |
+| `blocks.0.moe.w_down` | \((-1/2,1/2)\) | \((0,0)\) | \((-1,1)\) | \((-1,-1)\) | \((1,-1)\) | Each expert has fan-in \(n/G\). Its gradient contains the routing weight, while its Adam update can align across selected experts. |
+| `blocks.0.moe.shared_gate.weight`<br>`blocks.0.moe.shared_up.weight`<br>`blocks.0.moe.shared_down.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | The shared expert is an ordinary width-\(n\) SwiGLU with unit coefficient in the residual stream. |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | Each of the fixed number of logits has \(n\) inputs and an order-one cross-entropy derivative. |
+
+**Two initializers change their width scaling:** `out.weight` uses std proportional to \(1/n\), and `blocks.0.moe.router.weight` uses std proportional to \(\sqrt G/n\). The source initializers have the listed scaling for all other tensors, including `w_down`. Table 1 gives an order-one learning update to each active expert’s down-projection output and to the total routed branch. The **initial** routed branch has RMS of order \(G^{-1/2}\). Table 2 gives the modification if that branch must also have order-one RMS before the first update.
+
+### Derivation
+
+For a row with \(d\) order-one inputs, independent centered initial weights of std \(\sigma\) give a preactivation of order \(\sqrt d\,\sigma\). A gradient update on a contributing training example can sum coherently over those same inputs. If the Adam direction has order-one entries, the direct change of the preactivation is then of order \(d\eta\). This gives \(\eta\asymp 1/d\) for an ordinary dense layer. An embedding lookup or an RMSNorm gain has no such sum. RoPE and the \(1/\sqrt{16}\) attention scale introduce no growing dimension.
+
+The readout and router need a second check because their **inputs also learn**. For a matrix \(W\) mapping \(n\) inputs to \(m\) outputs,
+\[
+\frac{\|W\Delta x\|_2}{\sqrt m}
+\leq \|W\|_{\rm op}\sqrt{\frac n m}\,
+       \frac{\|\Delta x\|_2}{\sqrt n}.
+\]
+An operator norm of order \(\sqrt{m/n}\) therefore accommodates an order-one RMS feature change, including one aligned through backpropagation. A random matrix with \(m=O(n)\) has operator norm of order \(\sigma\sqrt n\), giving the largest initialization on this criterion, \(\sigma\asymp\sqrt m/n\). The readout has fixed \(m=256\). The router has \(m=8G\). An Adam step with entries of order \(1/n\) also respects this bound, even for a fully aligned update, by the Frobenius norm bound. Using the source’s \(n^{-1/2}\) router initializer based only on its forward fan-in misses this check when \(G\ll n\).
+
+The resulting initial router logits have RMS \(\asymp\sqrt{G/n}\). Along \(G/n\to0\), the selected sigmoid scores approach \(1/2\), their normalized weights approach \(1/k\), and their rankings are still determined by the random logits. An additional requirement of order-one *initial logit variance* would conflict with the aligned-input bound along this path.
+
+For the routed branch, write \(h=n/G\), \(p_e\) for the normalized selected weight, \(v_e=D_e H_e\) for an expert value, and \(\bar v=\sum_e p_ev_e\). Allow a scalar \(A\) multiplying \(\bar v\) only. Table 1 takes \(A=1\). Initially \(H_e\) has order-one coordinates, \(D_e\) has std \(h^{-1/2}\), and \(v_e\) has order-one coordinates. Conditional on the input and the selection, the independent centered down matrices give
+\[
+\operatorname{RMS}(A\bar v)\asymp A\sqrt{\sum_e p_e^2}
+\asymp \frac{A}{\sqrt G}.
+\]
+
+Let \(\delta\) be the loss gradient at the MoE residual output for one token. The \(1/n\) readout gives typical coordinates of order \(1/n\) and \(\|\delta\|_2\asymp n^{-1/2}\). The final RMSNorm preserves these orders. The three routed gradients follow directly.
+
+- **Down projection.** The gradient is \(A p_e\,\delta H_e^\top\), of entry size \(A/(Gn)\). A direct Adam step changes an active expert value by order \(h\eta_{\rm down}\) on a contributing input. Selected experts see the same output error, so their updates can add coherently in the weighted mean. The branch change is of order \(Ah\eta_{\rm down}\), giving \(\eta_{\rm down}\asymp 1/(Ah)\). Using an independent-expert variance sum for this *training update* gives the wrong LR.
+- **Gate and up projections.** The hidden derivative is \(A p_eD_e^\top\delta\). At initialization a component of \(D_e^\top\delta\) has typical size \(h^{-1/2}n^{-1/2}\). The SwiGLU factors and input coordinates contribute order-one factors. The resulting entry gradient is of order \(A/(n\sqrt G)\), and the LR is \(1/n\) because the hidden unit has \(n\) inputs.
+- **Router.** For selected logit \(\ell_e\) with sigmoid score \(s_e\), differentiating the normalization gives exactly
+  \[
+  \frac{\partial L}{\partial\ell_e}
+    = A p_e(1-s_e)\,\delta^\top(v_e-\bar v).
+  \]
+  It is zero for an unselected expert. The initial readout is independently centered, so the typical initial contrast in this formula is of order \(n^{-1/2}\). Multiplying by an input coordinate gives router weight gradients of order \(A/(G\sqrt n)\). The LR \(1/n\) yields an order-one direct logit update. The active-token fraction \(k/N=1/4\) introduces no power of \(G\).
+
+**Adam’s \(\epsilon\) has a time-dependent qualification.** On the first step \(U=g/(|g|+\epsilon)\), so the entries in Table 1 preserve the initial amount of damping. Smaller \(\epsilon\) can also give maximal updates. After training starts, \(D_e\) can acquire entries of order \(1/(Ah)\) aligned with an output error. On a later correlated example this can give gate and up gradients of order \(1/n\). Likewise the learned expert contrast \(\delta^\top(v_e-\bar v)\) can be of order \(1/A\), giving router gradients of order \(1/G\). A learned component common to the selected experts cancels from that contrast. Its surviving size depends on the data, routing history and optimizer state.
+
+Consequently there is **no universal fixed \(\epsilon(n,G)\)** that preserves the tuned ratio to \(\sqrt{\hat v}\) at every step. If that ratio is the transfer criterion, the scale at step \(t\) is the data-dependent quantity
+\[
+\left(\frac{1-\beta_2}{1-\beta_2^t}
+       \sum_{s=1}^t\beta_2^{\,t-s}g_s^2\right)^{1/2}
+\]
+for a representative coordinate. The tables give fixed choices for maximal updates starting at initialization. Similarly, maximal feature learning alone does not determine a nonzero decay. Matching the reference shrinkage gives \(\lambda\propto1/\eta\), and a reference decay of zero stays zero.
+
+**Table 2. Changes if the initial routed branch must have order-one RMS.** Set `self.scale` proportional to \(\sqrt G\), equal to 1 at the reference. This multiplies only the normalized routed sum, before adding the shared expert. Every parameter multiplier remains 1. All entries omitted below are as in Table 1. With this convention the direct down-weight update changes an individual expert value by order \(1/\sqrt G\), the largest coherent update compatible with an order-one routed sum.
+
+| PyTorch `named_parameters()` name | Init std \(\sigma\) | \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `blocks.0.moe.router.weight` | \((-1,1/2)\) | \((0,0)\) | \((-1,0)\) | \((-1/2,-1/2)\) | \((1,0)\) |
+| `blocks.0.moe.w_gate`<br>`blocks.0.moe.w_up` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.0.moe.w_down` | \((-1/2,1/2)\) | \((0,0)\) | \((-1,1/2)\) | \((-1,-1/2)\) | \((1,-1/2)\) |
+
+### Assumptions
+
+- Orders refer to typical coordinate RMS and data-driven feature changes on contributing tokens, over a fixed number of steps. Widths support the specified GQA layout. Using \(h=\lfloor n/G\rfloor\) in the fan-in formulas gives the same exponents for \(G\le n\).
+- Initial random parameter entries are independent and centered with the stated scales and bounded standardized moments. RMSNorm gains start at one. Expert values and selection share an input, but conditional on that input the initial router is independent of the expert matrices. The untied readout is independently initialized. These are initialization properties only.
+- Inputs to normalization have finite, nonzero RMS. Typical selected sigmoid slopes, SwiGLU derivatives and attention derivatives have nonvanishing scale where used. Precision suffices to resolve initial routing ranks. Hard top-\(k\) contributes no derivative through its indices.
+- A contributing training example has nonvanishing alignment with its own Adam update. The fixed minibatch and finite moment history preserve such alignment on representative active coordinates. Coherent output-error components can survive averaging across selected experts. Claims about later learned gradients require overlap with previous training signals.
+- Adam moments start at zero, and reference learning rates and decay fractions are in a stable range. The batch reduction, token count, sequence length and number of steps introduce only fixed factors.
+- The source alone cannot guarantee a nonzero learning signal in every tensor for arbitrary data. Unvisited embedding rows and unrouted experts can have zero gradient. With identical tokens throughout each sequence, the attention values in a head are identical across positions, and changing its attention probabilities gives exactly zero query/key learning signal. The maximal-update claims require data that excite the corresponding features.

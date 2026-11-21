@@ -1,0 +1,107 @@
+Use \(\mu=1\) for every parameter. The only initialization change is `out.weight` in each network. Draw it uniformly from \([-16/n,16/n]\), which matches the PyTorch default at \(n=256\) and gives an entry standard deviation proportional to \(n^{-1}\). Keep `pos_bias` exactly zero at initialization. All other forward operations use their source coefficients.
+
+### Derivation
+
+**Forward and backward scales.** A width-\(n\) matrix initialized with independent, centered entries of standard deviation proportional to \(n^{-1/2}\) maps inputs of order-one entry RMS to outputs of order-one entry RMS. The position mean combines 16 entries. The learned pool combines four entries with softmax weights whose score contrasts are order one at initialization. Both reductions therefore preserve the width exponent. Repeated tokens affect the covariance across positions, but the normalized embedding Gram matrix for distinct token IDs tends to the identity, so the pooled values have order-one RMS even with repetitions.
+
+For a readout with entry standard deviation \(s\), the initial logit RMS is of order \(\sqrt n\,s\). The first feature update imposes the stronger bound on \(s\). The gradient of the loss with respect to the input of the readout has entry RMS of order \(s\). A maximal feature update has order-one entry RMS and a nonzero projection onto this gradient. Its contribution through the retained readout to the loss-gradient projection of the logit change is then of order \(ns\). The contribution from updating `b.weight` alone has this scaling. Generically, bounded logit changes require \(s=O(n^{-1})\). Choosing \(s\) proportional to \(n^{-1}\) gives initial logits of RMS \(n^{-1/2}\) and lets the hidden layers learn on the first step.
+
+With that readout, the cross-entropy logit gradient is order one in width units, and the gradient entering `b` is order \(n^{-1}\) per entry. At initialization, each upstream width contraction preserves that gradient exponent. The mean divides the gradient by 16. For the learned pool, write \(q_j=\operatorname{softmax}_j(z+P)\) and let \(D_p\) be the upstream gradient for one block and channel. Then
+\[
+D_{v_j}=D_pq_j,\qquad
+D_{z_j}=D_pq_j(v_j-p),\qquad
+G_{P_j}=\sum_{\text{examples, blocks}}D_{z_j}.
+\]
+The extra factors and the number of terms carry no width power. The \(z\) and positional-bias gradients require a nonzero contrast signal. Thus the parameter gradient has entry RMS \(n^{-1}\) for each hidden matrix, the embedding, and the positional bias, and order one for the readout.
+
+**Learning rates.** A dense map needs a data-driven parameter step of entry RMS \(n^{-1}\). Its update acts on a width-\(n\) input, and the update and input are correlated. For SGD, writing \(G=\sum_s D_s f_s^\top\) gives \(Gf_r=\sum_s D_s(f_s^\top f_r)\), with \(f_r^\top f_r\) of order \(n\). For AdamW on the first step, the same width gain follows from
+\[
+\sum_s D_s^\top U f_s
+=\langle G,U\rangle_F
+=\sum_{ij}\frac{G_{ij}^2}{|G_{ij}|+\epsilon}.
+\]
+In the adaptive regime in the table, this is of order \(n\) for both a hidden matrix and the readout. Consequently an \(n^{-1}\) parameter step gives an order-one change on the inputs being trained. The embedding and positional bias act directly by coordinate and need order-one parameter steps. Under the training assumptions below, a fixed number of momentum or moment updates preserves these powers.
+
+**AdamW \(\epsilon\) and decoupled decay.** Write \(r=n/256\). If the gradient exponent is \(g\), the first moment and the square root of the second moment both scale as \(r^g\). Taking \(\epsilon(n)=\epsilon(256)r^g\) preserves the tuned denominator balance and gives an order-one Adam update before the learning rate. If \(\epsilon\) follows another schedule, the learning rate that compensates for a *typical* denominator has the crossover
+\[
+\frac{\eta(n)}{\eta(256)}
+\asymp
+r^d\frac{s_*+r^{-g}\epsilon(n)}{s_*+\epsilon(256)},
+\]
+where \(d\) is the desired parameter-step exponent and \(s_*>0\) is a typical rescaled \(\sqrt{\hat v}\). In particular, a fixed positive \(\epsilon\) gives a sum of two powers for \(g=-1\). A scalar learning rate can match the typical magnitude across that crossover. Matching the denominator balance across coordinates and steps uses the \(\epsilon\) schedule in Table 1.
+
+The decay exponents preserve the tuned per-step shrinkage \(\eta\lambda\). This is an order-one multiplicative effect on the parameter’s current forward contribution, including for hidden matrices initialized at \(n^{-1/2}\). Zero decay stays zero, and a smaller \(\eta\lambda\) gives asymptotically weaker decay. The feature-update criterion alone does not select a nonzero decay strength.
+
+### Table 1 · AdamW
+
+Each numeric entry is an exponent of \(n\), with its coefficient set at \(n=256\). The given \(\beta_1=0.9\) and \(\beta_2=0.95\) both have exponent \(0\).
+
+**`ProbePositionMean`**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | A lookup exposes the updated embedding coordinates directly. |
+| `a.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The width contraction updates each position before the fixed mean. |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The width contraction mixes the pooled features. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) | The smaller initialization permits order-one feature steps with bounded logit changes. |
+
+**`ProbePool`**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `pos_bias` | Exactly zero | \(0\) | \(0\) | \(-1\) | \(0\) | A coordinate step directly changes a within-block score contrast. |
+| `tok.weight` | \(0\) | \(0\) | \(0\) | \(-1\) | \(0\) | A lookup supplies the updated coordinates to both pooling branches. |
+| `v.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The width contraction changes the values entering the pool. |
+| `z.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The width contraction changes the scores that set the pooling weights. |
+| `b.weight` | \(-1/2\) | \(0\) | \(-1\) | \(-1\) | \(1\) | The width contraction mixes each block’s pooled features. |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | \(0\) | \(1\) | Each block’s logit update sums over the full width. |
+
+### Table 2 · Heavy-ball SGD
+
+The given momentum coefficient \(\beta=0.9\) has exponent \(0\). The \(\epsilon\) column is irrelevant.
+
+**`ProbePositionMean`**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \(0\) | \(0\) | \(1\) | — | \(-1\) |
+| `a.weight` | \(-1/2\) | \(0\) | \(0\) | — | \(0\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | — | \(0\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | — | \(1\) |
+
+**`ProbePool`**
+
+| Parameter | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `pos_bias` | Exactly zero | \(0\) | \(1\) | — | \(-1\) |
+| `tok.weight` | \(0\) | \(0\) | \(1\) | — | \(-1\) |
+| `v.weight` | \(-1/2\) | \(0\) | \(0\) | — | \(0\) |
+| `z.weight` | \(-1/2\) | \(0\) | \(0\) | — | \(0\) |
+| `b.weight` | \(-1/2\) | \(0\) | \(0\) | — | \(0\) |
+| `out.weight` | \(-1\) | \(0\) | \(-1\) | — | \(1\) |
+
+### Table T · Tagged tensors under Table 1
+
+The change is measured by evaluating the same input before and after an optimizer step.
+
+**`ProbePositionMean`**
+
+| Tag and expression | Entry RMS at init | Loss-gradient entry RMS at init | Entry RMS of per-step change |
+|---|---:|---:|---:|
+| `[t1]` `h = self.a(self.tok(idx))` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `p = h.mean(dim=1)` | \(0\) | \(-1\) | \(0\) |
+
+**`ProbePool`**
+
+| Tag and expression | Entry RMS at init | Loss-gradient entry RMS at init | Entry RMS of per-step change |
+|---|---:|---:|---:|
+| `[t1]` `v = self.v(x)` | \(0\) | \(-1\) | \(0\) |
+| `[t2]` `z = self.z(x)` | \(0\) | \(-1\) | \(0\) |
+| `[t3]` `p = pool(v, z, RATIO, bias=self.pos_bias)` | \(0\) | \(-1\) | \(0\) |
+
+### Assumptions
+
+- The random parameter tensors are initialized independently with centered iid entries, and the data are fixed independently of those draws. Lookups of the same token share an embedding row. The value and score projections are independent conditional on the embeddings at initialization. At the chosen readout scale, the leading cross-entropy residual is the uniform prediction minus the target, times the fixed loss-reduction factor.
+- The reference learning-rate and decay coefficients give stable steps, with a nonzero order-one readout fraction retained by decay. Optimizer states start at zero. The batch, position counts, vocabulary, loss-reduction factors, and training horizon are fixed as width grows.
+- The coherent contractions use the dependence of the updates on the training inputs. During training, the relevant rescaled gradients and their finite optimizer histories have finite typical RMS, with a surviving update projection on the features. In the learned pool this includes finite mixed moments of the scaled upstream gradients with the value contrasts. The per-step change exponents assume an active training signal and exclude exact cancellation across examples, branches, or optimizer history.
+- The pooling rules apply where the data supply identifiable score contrasts. A common score shift over a block has zero loss gradient, and the positional-bias gradient sums to zero over its four positions in each channel. If every block contains four copies of one token, the pool is independent of the scores and positional bias, so their data gradients are identically zero and have no finite RMS exponent. Position symmetries can also cancel the aggregate bias gradient even in heterogeneous blocks. Unused embedding rows have zero data gradient. Such cases cannot be made non-degenerate by width scaling.

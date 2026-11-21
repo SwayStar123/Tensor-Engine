@@ -1,0 +1,61 @@
+**Table 1. AdamW scaling for the adapters.** Each pair \((a,b)\) denotes a factor \((n/64)^a L^b\) relative to the reference configuration. This is one solution with CompleteP depth scaling, independent centered uniform initialization for \(A\), and \(B=0\). It gives a maximal feature update on the **second optimizer step**. Requiring that update on the first step changes the answer.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `h.*.c_attn.A.weight`, `h.*.c_proj.A.weight`, `h.*.c_fc.A.weight`, `h.*.c_out.A.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,-1)\) | \((1,0)\) |
+| `h.*.c_attn.B.weight`, `h.*.c_fc.B.weight` | exactly zero | \((0,0)\) | \((0,0)\) | \((-3/2,-1)\) | \((0,0)\) |
+| `h.*.c_proj.B.weight`, `h.*.c_out.B.weight` | exactly zero | \((0,0)\) | \((0,-1)\) | \((-3/2,0)\) | \((0,1)\) |
+
+Keep \(\beta_1=0.9\) and \(\beta_2=0.95\) for every group. There is no additional momentum coefficient. The \(\epsilon\) column gives the scale that preserves the effect of a tuned positive \(\epsilon\) on the first active update of each factor. Smaller positive values also permit maximal updates. The decay column preserves a tuned fractional shrinkage \(\eta\lambda\) per step. Zero decay or asymptotically weaker decay is also compatible with stability.
+
+### Depth and checkpoint convention
+
+Write \(s=1/L\). With \(2L\) residual branches, a training change of order \(s\) per branch can accumulate to order one along a common feature direction. This is the depth convention used here. It allows order-one changes *inside* each branch. With frozen embeddings, the change in the residual stream after the first \(k\) blocks is \(O(k/L)\). An order-one change at every fixed block index as \(L\to\infty\) would be a different requirement.
+
+In the stored-weight gauge, pretraining absorbs \(s\) into each `c_proj` and `c_out`, including its bias. Its dense weight has random initialization of entry scale \(s/\sqrt n\) and coherent pretraining updates of entry scale \(s/n\). The corresponding scales for `c_attn` and `c_fc` are \(1/\sqrt n\) and \(1/n\). These follow from random fan-in at initialization and a sum over \(O(n)\) aligned input coordinates in a learned update. The untied μP readout has entry scale \(1/n\). The checkpoint is used directly. The adapter on a terminal projection realizes its own factor \(s\) through its `B.weight` learning rate. There is no additional multiplier in `forward`.
+
+### Why the two factors scale differently
+
+For one use of an adapter, let \(x\) be its input, \(z=Ax\), and \(\delta\) the loss derivative at its output. Suppressing the sum over the fixed number of batch and token positions gives the exact identities
+\[
+g_B=\delta z^\top,\qquad
+g_A=(B^\top\delta)x^\top,\qquad
+g_x^{\rm adapter}=A^\top B^\top\delta .
+\]
+The last identity matters because this model stacks adapters. Freezing a base projection still permits backpropagation through it.
+
+Let \(b=1\) for `c_attn` and `c_fc`, and \(b=s\) for `c_proj` and `c_out`. The desired local adapter output has coordinate scale \(b\). The incoming derivative has coordinate scale
+\[
+d=\Theta\!\left(\frac{s}{bn}\right).
+\]
+Indeed, the fixed-vocabulary readout supplies a residual-stream derivative of scale \(1/n\). Backpropagation to an inner projection crosses a terminal projection of scale \(s\). Head dimension, sequence length, and the GELU introduce no further width or depth powers under the assumptions below.
+
+* **All `A.weight`.** An Adam update aligned with an input changes \(Ax\) by order \(n\eta_A\), giving \(\eta_A=\Theta(1/n)\). Initializing the entries at order \(1/n\) also keeps the readout of an *adaptively learned* bounded input bounded. The source's Kaiming standard deviation scales as \(1/\sqrt n\). To match it at \(n=64\) and implement the table, multiply the Kaiming-initialized `A.weight` by \(\sqrt{64/n}\) once at initialization.
+* **Inner `B.weight`.** The sum in \(Bz\) has eight terms. Once \(z\) is order one, an order-one step in each entry of \(B\) gives an order-one local feature change. The terminal projection supplies the ensuing residual factor \(s\).
+* **Terminal `B.weight`.** This adapter writes directly to the residual stream. An entry step of order \(s\) gives the maximal order-\(s\) branch change.
+
+These choices give a stability check even after the factors become correlated. Over a fixed number of steps, \(\|A\|_{\rm op}=O(1/\sqrt n)\) and \(\|B\|_{\rm op}=O(b\sqrt n)\), so \(\|BA\|_{\rm op}=O(b)\). Thus a trained adapter respects the Jacobian scale of its position in the branch. When a learned \(B\) aligns with the incoming derivative, the contraction \(B^\top\delta\) has scale \(nbd=\Theta(s)\). This gives the common \(\epsilon_A\) in the table.
+
+### Why initialization and the first step matter
+
+At initialization, the input is independent of the fresh \(A\), so \(z_0\) has scale \(\sqrt n/n=1/\sqrt n\). The first \(B\) gradient therefore has scale \(d/\sqrt n\). With bias correction, Adam's first update is exactly \(-\eta_B g_B/(|g_B|+\epsilon_B)\) entrywise. The tabulated \(\epsilon_B\) lets \(B\) take a step of size \(b\) immediately. Its first forward contribution is only of order \(b/\sqrt n\). On the next backward pass, \(B^\top\delta\) can already be of order \(s\). The resulting \(1/n\) step in \(A\) produces an order-one change in \(Ax\) on aligned inputs. The branch then has its full feature update.
+
+There is a concrete obstruction to using the source's \(1/\sqrt n\) initialization to obtain both an immediate full update and stable subsequent training. Consider `c_fc` feeding `c_out` at fixed \(L\). After a full first step in `c_out.B.weight`, a component of \(B_{\rm out}^\top\delta\) can be of order \(s\). The pullback through the random \(A_{\rm out}\) then has coordinate scale \(s/\sqrt n\), dominating the ordinary \(s/n\) pullback through the frozen terminal weight. An order-one Adam update in `c_fc.B.weight` can consequently change the GELU features coherently along a row of \(A_{\rm out}\). Reading that change with the same row gives a sum of order \(\sqrt n\). Independence of \(A_{\rm out}\) and its input at initialization provides no cancellation for this update. This failure already occurs at fixed depth, so a depth multiplier alone cannot resolve it.
+
+If **a full first-step response is required**, Table 1's independent initialization has a genuine startup delay. Changing the initialization law can remove it while preserving the exact checkpoint function. For example, for a fixed calibration batch let \(X\) contain the frozen inputs to a particular adapter as rows, draw a centered random matrix \(C\) with eight rows and width-independent entry variance, and set \(A_0=CX/d_{\rm in}\). Its entries have scale \(1/n\), and \(A_0X^\top=CXX^\top/d_{\rm in}\) has order-one responses on that batch through the diagonal of its normalized Gram matrix. Keep \(B_0=0\). For this **data-dependent** start, the `B.weight` \(\epsilon\) pairs become \((-1,-1)\) for the inner projections and \((-1,0)\) for the terminal projections. Transfer of the immediate response to other inputs requires overlap with the calibration features.
+
+**Table 2. Typical per-entry loss-gradient scales for the independent initialization in Table 1.** The change of scale across steps is why a single \(\epsilon_B\) cannot track the gradient magnitude throughout startup.
+
+| Parameter group | At initialization | Once both factors are active |
+|---|---:|---:|
+| All `A.weight` | exactly zero | \(1/L\) |
+| `c_attn.B.weight`, `c_fc.B.weight` | \(1/(Ln^{3/2})\) | \(1/(Ln)\) |
+| `c_proj.B.weight`, `c_out.B.weight` | \(1/n^{3/2}\) | \(1/n\) |
+
+**Assumptions**
+
+* Scales describe typical coordinate RMS on non-degenerate training inputs. The fixed batch and token sums have nonvanishing signal in the groups under discussion. Individual entries, masked attention derivatives, and particular minibatch gradients may vanish.
+* The frozen checkpoint follows the stated CompleteP convention. Residual and normalized features have order-one RMS, LayerNorm input variances stay bounded away from zero, and the frozen branch Jacobians propagate the stated RMS scales. Learned checkpoint updates may be correlated with features and gradients.
+* In Table 1 the initial adapter draws are independent across modules and independent of the checkpoint and data. Independence is used to estimate \(A_0x_0\) only at initialization.
+* Maximal updates require training alignment. A learned column of \(B\) has nonvanishing normalized overlap with a subsequent output derivative, an \(A\) update has nonvanishing overlap with a relevant input, and branch changes have a coherent component across depth. The source and the batch dimensions alone do not determine these overlaps. For example, cancellation in \(B^\top\delta\) can reduce the \(A\) gradient below its tabulated active scale.
+* Adam starts with zero moments, uses \(\epsilon\) outside the square root, and runs for a fixed number of steps with width- and depth-independent moment coefficients. The exponents preserve the indicated training regime. They are not uniquely forced by the architecture, the choice \(\mu=1\), or stability alone.

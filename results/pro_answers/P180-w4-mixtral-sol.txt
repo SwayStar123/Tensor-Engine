@@ -1,0 +1,59 @@
+Use a multiplier of \(1/L\) on each attention and MoE branch immediately before its residual addition. Keep the parameter forward multipliers at \(\mu=1\). In this gauge, use initialization standard deviation proportional to \(n^{-1}\) for both `out.weight` and `blocks.*.moe.router.weight`. The other linear maps keep their fan-in initialization.
+
+The scaling below is for typical active parameters. The fixed batch and hard routing make a nonzero update for every expert on every step impossible to guarantee.
+
+### Derivation
+
+**Depth.** Each branch initially has order-one coordinate variance before its residual multiplier. Its output is centered conditional on the incoming stream because the attention output matrix or expert down matrices are fresh and centered. The variance contributed by \(2L\) such increments with multiplier \(r\) is of order \(2Lr^2\). Training can move the branches in a common loss-reducing direction. With order-one changes to the unscaled branch features, the coherent component can accumulate as \(2Lr\). Choosing \(r=1/L\) allows full feature changes inside each branch and a finite accumulated change in the residual stream. Each branch then gets a factor \(1/L\) in its gradient. The multiplier equals one at the reference depth.
+
+**Width.** With order-one input coordinates, a centered wide linear map needs entry standard deviation \(n^{-1/2}\) for order-one initial preactivations. After an Adam update, a row update can align with the input that generated its gradient. The contraction of the update with that input can therefore have size \(n\eta\). The maximal stable learning rate for such a row is of order \(n^{-1}\). This applies to the attention projections and all three expert matrices. The query–key product sums over 16 coordinates, and each KV head is shared by four query heads. Both factors are constant in the width limit. An embedding lookup and a norm gain act coordinatewise, so their maximal learning rates are order one.
+
+The vocabulary head and router also contract over \(n\) inputs, but each has a fixed number of output rows. Their rows can imprint a direction on the updates to their own inputs. For example, if a row \(w\) gets a scalar adjoint \(a\), its contribution to the preceding norm-gain gradient is \(a w_i z_i\), where \(z_i\) is the normalized input. An order-one Adam gain update aligned with this component can change the same logit by order \(\sum_i |w_i z_i|=\Theta(n\sigma)\). For the vocabulary head this can happen on the first step. For the default router initialization, the router contribution to its norm-gain gradient can already compete with the expert contribution on the first step. An \(n^{-1/2}\) row initialization therefore permits a growing logit change. An \(n^{-1}\) initialization bounds this feedback at order one and still allows an order-one logit update from the row's own \(n^{-1}\) learning rate.
+
+The resulting initial logits are typically of order \(n^{-1/2}\). For the router, the tiny random logit differences still give a random top-two ranking. The selected weights approach \(1/2\), where the selected softmax has a nonzero derivative.
+
+**Adam’s denominator.** The cross-entropy produces an order-one logit adjoint with the vocabulary and batch fixed. The initialized vocabulary head gives a typical residual-stream adjoint of order \(n^{-1}\) per coordinate. The wide branch maps preserve this coordinate scale up to the explicit \(1/L\) on the branch, and the embedding and final gain see the stream adjoint without that branch factor. The head weight gradient itself is order one.
+
+For a selected router logit \(s_e\), let \(p_e\) be its renormalized weight, \(v_e\) its expert output, \(\bar v=\sum_e p_e v_e\), and \(g\) the adjoint of the residual addition. Renormalizing the selected probabilities is exactly a softmax over the two selected logits. Away from a ranking tie, the token contributes
+\[
+\frac{\partial\mathcal L}{\partial s_e}
+ = \frac{1}{L}p_e\,g^\top(v_e-\bar v).
+\]
+The unselected logits have zero derivative. At initialization the contraction typically has size \(n^{-1/2}\) from cancellation of the \(n\) terms of coordinate size \(n^{-1}\). In training it can become order one if the expert-output difference aligns with \(g\). The router’s gradient scale can thus move from \(L^{-1}n^{-1/2}\) to \(L^{-1}\). For an individual router weight with step-\(u\) gradient \(D_u/L\), the exact denominator scale before adding \(\epsilon\) is
+\[
+\sqrt{\hat v_t}
+ =\frac{1}{L}
+  \left(\frac{1-\beta_2}{1-\beta_2^t}
+        \sum_{u=1}^t\beta_2^{t-u}D_u^2\right)^{1/2}.
+\]
+An \(\epsilon\) designed to remain comparable to that scale would depend on the gradient history. The table gives a **fixed** \(\epsilon\) that preserves the router’s adaptive update at initialization and becomes negligible if the router gradient grows. For any row of the table, a smaller \(\epsilon\) also preserves the update scale when the corresponding gradients are nondegenerate. Since \(\epsilon\) is outside the square root, its exponents follow the gradient scale directly.
+
+**Weight decay.** The fractional shrinkage per step is \(\eta\lambda\). The table keeps that fraction invariant for nonzero decay tuned at the reference point. Smaller decay is compatible with feature learning and becomes asymptotically negligible if \(\eta\lambda\to 0\). Zero decay can stay zero.
+
+### Table 1. AdamW
+
+Each pair is the exponent of \((n/64,L)\). The learning rates and the listed fixed \(\epsilon\) values are multiplied by their respective reference values. Use \(\beta_1=0.9\) and \(\beta_2=0.95\) with bias correction for every row. Both have exponents \((0,0)\), and there is no separate momentum coefficient.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | A lookup supplies one trained coordinate per stream coordinate. |
+| `blocks.*.attn_norm.weight` | Deterministic 1, std 0 | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | A coordinatewise gain receives an adjoint through the scaled attention branch. |
+| `blocks.*.attn.wq.weight` | \((-\tfrac12,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | The wide input projection feeds a fixed-size query–key contraction. |
+| `blocks.*.attn.wk.weight` | \((-\tfrac12,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Each key gets contributions from a fixed number of query heads. |
+| `blocks.*.attn.wv.weight` | \((-\tfrac12,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Each value gets contributions from a fixed number of heads and token positions. |
+| `blocks.*.attn.wo.weight` | \((-\tfrac12,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | The wide output contraction feeds the scaled residual addition. |
+| `blocks.*.moe_norm.weight` | Deterministic 1, std 0 | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | The expert path supplies a coordinatewise adjoint through the scaled MoE branch. |
+| `blocks.*.moe.router.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((-\tfrac12,-1)\) | \((1,0)\) | Eight logits contract over the full width. Their initial adjoints come from centered expert-output contrasts. |
+| `blocks.*.moe.w_gate` | \((-\tfrac12,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Each active gate projects a wide input and receives a SwiGLU adjoint. |
+| `blocks.*.moe.w_up` | \((-\tfrac12,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Each active up projection receives an order-one SiLU factor. |
+| `blocks.*.moe.w_down` | \((-\tfrac12,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Each selected expert contracts a wide hidden vector and gets an order-one routing weight. |
+| `norm.weight` | Deterministic 1, std 0 | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | The coordinatewise gain receives the head adjoint directly. |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | The fixed-size vocabulary readout both contracts over width and supplies the stream adjoint. |
+
+### Assumptions
+
+- Initialization is centered and independent across entries and tensors, apart from the deterministic norm gains and the sharing specified in the source. Use a nonzero, centered \(n^{-1}\) initialization for the router and vocabulary head in place of their default `nn.Linear` initialization. The remaining source initializations already have the tabulated scaling. Contractions are analyzed in arithmetic that resolves the initial router ranking. In exact arithmetic, ranking the logits gives the same selection as ranking their softmax probabilities.
+- In the initial backward pass, the leading loss adjoint at the logits is the one at uniform predictions. Conditional on the initialized hidden network, its pullback is a centered projection through the independently initialized vocabulary head. The downstream Jacobians preserve the order of the expert-output contrast norm for typical tokens. These are the cancellation conditions for the initial router gradient.
+- During training, typical stream RMS values and branch preactivations stay order one, and typical stream adjoints stay order \(n^{-1}\) per coordinate. Adaptive row updates have nonzero correlation with the inputs that generated them. Coherent branch changes can add across depth. The larger trained router-gradient scale requires a nonzero alignment with an expert-output **difference**. Its size and onset depend on the data and the trajectory.
+- The data produce nonzero signals on the paths being scaled. In particular, query and key learning require usable attention contrasts, and expert learning requires selected tokens. Exchangeable routing gives an expected initial fraction \(k/N=1/4\) per expert. Actual counts can be zero, and trained loads need not be uniform. A guarantee for every tensor simultaneously as \(L\) grows would require additional assumptions about expert coverage and the data.
+- AdamW starts with zero moments. The batch size, sequence length, and number of optimizer steps are fixed, and the reference learning rates and decay fractions are in a stable range. The table describes typical nonzero, uncancelled updates. An inactive expert can still move through its stored momentum and decoupled decay.

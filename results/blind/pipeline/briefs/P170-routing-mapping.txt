@@ -1,0 +1,3 @@
+- R1 = sol: `D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P170-routing-sol.txt`
+- R2 = engine: `D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P170-routing-engine.txt`
+- R3 = astra: `D:/MyStuff/Programming/Python/AI/projects/Tensor Engine/results/pro_answers/P170-routing-astra.txt`

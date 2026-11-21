@@ -1,0 +1,67 @@
+**No AdamW scaling gives the requested transfer over all the stated limits.** In \(D\) training tokens, at most \(2D\) distinct experts can receive a loss gradient. Along a valid limit with \(E/D\to\infty\), \(B\to\infty\), and \(S\to\infty\), a fraction tending to one of the experts receive **zero loss gradient for the entire run**. The same holds for their router rows. Starting from zero Adam moments, their only possible parameter movement is prescribed weight decay. Even perfect load balancing cannot give those rows a non-degenerate learning update.
+
+There are nevertheless width rules for a fixed, adequately sampled expert population, and batch and duration rules under explicit noise assumptions.
+
+### Table 1. AdamW scaling by named parameter
+
+Each pair gives the powers of \((n,E)\). The width column of each pair uses a conventional maximal-update parameterization at fixed \(E\). For the dense parameters, the displayed \(E^0\) rule assumes their activation and gradient scales stay non-degenerate as routing changes. \(u\) means undetermined. The \(\epsilon\) column matches a nonzero reference \(\epsilon\) to the **initial** RMS gradient. The \(\lambda\) column preserves the reference cumulative multiplicative shrinkage.
+
+| `named_parameters()` name | Init std | Learning rate \(\eta\) | Adam \(\epsilon\) | Decoupled decay \(\lambda\) |
+|---|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `blocks.0.attn_norm.weight` | Exactly zero std, initialized to ones | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `blocks.0.attn.wq.weight` | \((-1/2,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.0.attn.wk.weight` | \((-1/2,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.0.attn.wv.weight` | \((-1/2,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.0.attn.wo.weight` | \((-1/2,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) |
+| `blocks.0.moe_norm.weight` | Exactly zero std, initialized to ones | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `blocks.0.moe.w_gate` | \((-1/2,0)\) | \((-1,u)\) | \((-1,u)\) | \((1,u)\) |
+| `blocks.0.moe.w_up` | \((-1/2,0)\) | \((-1,u)\) | \((-1,u)\) | \((1,u)\) |
+| `blocks.0.moe.w_down` | \((-1/2,0)\) | \((-1,u)\) | \((-1,u)\) | \((1,u)\) |
+| `blocks.0.moe.router.weight` | \((-1,0)\) | \((-1,u)\) | \((-1/2,u)\) | \((1,u)\) |
+| `norm.weight` | Exactly zero std, initialized to ones | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+
+The gauge is **\(\mu=1\) everywhere**, with powers \((0,0,0,0)\). Init has \((B,D)\) powers \((0,0)\) throughout. In this gauge, change the source’s initialization for `out.weight` and `blocks.0.moe.router.weight` to std \(c/n\), with a separate reference constant for each. The other source initializations have the displayed width scaling. Both residual multipliers are one. The attention temperature, RoPE, and MoE output scale need no multiplier change.
+
+### Table 2. AdamW batch and duration factors for every row of Table 1
+
+At fixed \(n,E\), write \(A=c\sigma/\sqrt D\), where \(\sigma\) is the per-sequence gradient noise for the entry in question, and put \(R=\sqrt{1+c^2B/D}\). The table assumes fresh minibatch noise and adequately sampled Adam moments. The reference point is in the noise-dominated column. Proportionalities hold up to factors independent of \(B,D\).
+
+| Quantity | Noise-dominated powers \((B,D)\) | Mean-dominated powers \((B,D)\) | Crossover dependence |
+|---|---:|---:|---|
+| \(\eta\) | \((1/2,-1/2)\) | \((1,-1)\) | \(\sqrt{B/D}\,R\) |
+| \(\epsilon\), preserving its ratio to RMS gradient | \((-1/2,0)\) | \((0,-1/2)\) | \(\sigma B^{-1/2}R\) |
+| \(\lambda\), preserving nonzero cumulative shrinkage | \((1/2,-1/2)\) | \((0,0)\) | \(\sqrt{B/D}/R\) for large \(S\) |
+| \(1-\beta_1,\ 1-\beta_2\) | \((1,-1)\) for long memories | \((1,-1)\) for long memories | For an exact e-folding memory, \(1-\beta_{i,0}^{4096/S}\) |
+| Init std and forward multiplier | \((0,0)\) | \((0,0)\) | Fixed |
+
+Both \(\beta\) memories have \((n,E)\) powers \((0,0)\) for \(1-\beta_i\). Their reference values are \(0.9\) and \(0.95\). There is no additional momentum coefficient. A reference decay of zero stays zero, in which case its exponents are irrelevant.
+
+### Assumptions and derivation
+
+- **Width and alignment.** Take centered, independent initial weight entries with the stated variances, independent matrices across projections and experts, and normalized inputs with squared norm \(\Theta(n)\). A random fan-in sum of \(n\) terms has RMS proportional to \(\sqrt n\). A learned row update correlated with its input can sum coherently over \(n\) coordinates. Thus std \(n^{-1/2}\) gives order-one hidden activations, and an Adam entry update of order \(n^{-1}\) can give an order-one preactivation update. The latter uses the usual feature-learning assumption that the update has nonvanishing correlation with features on relevant examples.
+
+- **Embedding and RMSNorm gains.** A token selects one embedding row, and an RMSNorm gain multiplies one coordinate. Neither direct parameter update has a fan-in sum, so its width learning-rate power is zero. With the \(1/n\) readout initialization, the initial loss derivative of a residual-stream coordinate is of order \(1/n\). This gives the displayed width power for their gradient-matched \(\epsilon\), assuming nonzero token frequencies and non-degenerate backward signals.
+
+- **Attention and expert projections.** All four attention projections have fan-in proportional to \(n\). Each dot product has dimension 16, and each KV head serves four query heads, so neither operation adds a growing factor. For an active SwiGLU expert, both factors of the hidden product are order one, and the down projection has fan-in \(n\). With fixed \(k\), the forward sum requires no \(E\)-dependent variance correction. At fixed \(E\), an active projection-weight gradient is an order-one input times an order-\(1/n\) backward coordinate, up to fixed factors.
+
+- **Output head.** A \(1/n\) readout row gives initial logits of RMS order \(n^{-1/2}\) and permits order-one logits once features and weights align. Cross-entropy supplies an order-one logit derivative because vocabulary size is fixed. Consequently the head’s own entry gradient is order one, even though its learning rate is order \(1/n\).
+
+- **Router row.** The table treats each scalar router logit as a learned readout at fixed \(E\), allowing an order-one aligned logit update. Its gradient scale differs from the vocabulary head’s. For selected expert \(e\), write \(a_e\) for its normalized weight, \(s_e\) for its sigmoid score, \(v_e\) for its expert output, \(y\) for the mixture, and \(\delta=\partial L/\partial y\). The exact logit derivative is
+  \[
+  \frac{\partial L}{\partial z_e}
+    = a_e(1-s_e)\langle\delta,v_e-y\rangle .
+  \]
+  It is zero for unselected rows. Initially the independent centered output head gives the inner product RMS order \(n^{-1/2}\), assuming a non-degenerate expert difference. After learning, alignment can make it order one. Thus **\(\epsilon\propto n^{-1/2}\) matches the initial router gradient, while \(\epsilon\propto n^0\) matches an order-one aligned gradient** at fixed \(E\). A single width power cannot preserve a nonzero \(\epsilon/\sqrt{\hat v}\) ratio in both regimes.
+
+- **Sparse gradients and expert count.** The fraction \(p=2/E\) specifies a marginal selection probability. To see what more is needed, suppose, additionally, that token assignments are independent and a selected entry gradient has conditional mean \(m\) and second moment \(q\). For \(M=32B\) tokens the step gradient \(g\) then satisfies
+  \[
+  \mathbb E g=pm,\qquad
+  \mathbb E g^2=p^2m^2+\frac{pq-p^2m^2}{M}.
+  \]
+  This gives the often-used \(\epsilon\propto E^{-1/2}B^{-1/2}\) factor **if** the variance term dominates, \(q\) is independent of \(E\), and Adam samples enough hits. The mean term instead has RMS contribution \(p|m|\). Actual assignments can be correlated across tokens and steps. In a memory covering a fixed fraction of the run, the expected hit count per expert is only of order \(D/E\). When that tends to zero, an ensemble RMS does not describe the optimizer state of a typical row. These facts prevent inferring a universal expert learning rate or \(\epsilon\) from \(2/E\). For any chosen learning rate, preserving cumulative decay fixes the inverse learning-rate dependence of \(\lambda\).
+
+- **Balancing and score gaps.** The buffer changes future assignments and receives no gradient. Even at initialization the relevant scale for a selection change is the gap between ranked scores. For example, with independent Gaussian \(1/n\)-std router rows and a fixed normalized input, the top logit is of order \(\sqrt{\log E/n}\), and adjacent top logits have a typical gap of order \(1/\sqrt{n\log E}\). The sigmoid can shrink this gap further. A relative bias update of \(2\gamma\) can therefore change selection even when the learned scores barely move. The fixed \(\gamma\) supplies no assumption of independent loads, fixed conditional gradient moments, or invariant routing dynamics.
+
+- **Batch, duration, and optimizer state.** A step gradient has RMS \(r=\sqrt{A^2+\sigma^2/B}=\sigma B^{-1/2}R\). With independent step noise, a bias-corrected first moment spanning order \(S\) steps has noise of order \(\sigma/\sqrt{BS}=\Theta(\sigma/\sqrt D)\) at a fixed positive fraction of the run. Its mean has that same \(D\) power. Taking \(\sqrt{\hat v}\) of order \(r\) and keeping \(\epsilon/r\) fixed gives run movement of order \(S\eta(\sigma/\sqrt D)/r\). Holding it fixed yields Table 2. Exact fixed decay retention \(C\) gives \(\lambda=(1-C^{1/S})/\eta\). The marginal noise convention alone does not specify temporal correlations or inverse-moment behavior for rarely hit rows. It also does not uniquely require a particular \(\epsilon\) or a nonzero decay. Their tabulated powers preserve the corresponding tuned reference ratios under the stated assumptions.

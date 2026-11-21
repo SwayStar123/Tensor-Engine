@@ -1,0 +1,57 @@
+Use a multiplier \(b_L=1/L\) on **each** attention and SwiGLU output immediately before the residual addition. Use \(\mu=1\) for every parameter. This gives order-one updates to features *inside* each branch, an order-\(1/L\) direct contribution from each trained branch to the residual stream, and an order-one contribution from the full stack. Both residual additions match the source at \(L=1\).
+
+The two optimizers have **the same scaling exponents**. The tables preserve the tuned ratio of optimizer \(\epsilon\) to gradient RMS and the tuned fractional weight decay per step. Those conventions matter because stability alone does not determine either hyperparameter uniquely.
+
+### Derivation
+
+**Width and learning rates.** A hidden matrix with fan-in \(k=\Theta(n)\) needs initialization standard deviation \(\Theta(k^{-1/2})\) for order-one preactivations. Its *update* has different scaling. For one training vector \(h\), a gradient row is proportional to \(h^\top\). An Adam-mini update of that row has an order-\(k\) inner product with \(h\) before applying the learning rate. Entrywise Adam normalization gives the same power since \(\sum_j |h_j|=\Theta(k)\). A fixed batch gives a finite sum of gradient outer products, with the same scaling on non-degenerate training directions. Thus an entrywise step of order \(1/n\) gives an order-one change in the matrix output. This applies to the readout as well. An embedding lookup or an RMSNorm gain acts directly on each feature coordinate, so its maximal entrywise step is order one.
+
+**Readout initialization.** Let \(s_o\) be the initial readout weight standard deviation. The cross-entropy derivative with respect to a logit has width exponent zero. Backpropagating through the fixed-vocabulary readout gives a typical final RMSNorm gain gradient of order \(s_o\). An order-one optimizer step on those \(n\) gains then has a first-order loss effect of order \(n s_o\), since the updates align with their gradients. The maximal stable choice is \(s_o=\Theta(1/n)\). Initial logits consequently have RMS \(\Theta(n^{-1/2})\), and a trained readout row can change a logit by order one in one step. To match the source initialization exactly at the reference width, use \(\sigma_{\rm out}(n)=\sigma_{\rm out}(256)(n/256)^{-1}\).
+
+**Depth and gradient size.** With this readout, a residual-stream coordinate receives a gradient of order \(1/n\). Entering a branch with multiplier \(b_L\) gives a gradient of order \(b_L/n\). Backpropagation through a fan-in-scaled matrix preserves this coordinate scale at initialization. Fixed head dimension, fixed GQA group size, and fixed sequence length introduce no growing sums inside a head. Multiplying the backward signal by an order-one forward activation therefore gives gradient scale \(b_L/n\) for both the branch matrices and the branch RMSNorm gains.
+
+The depth multiplier follows by counting the first-step loss effect. A branch matrix has \(\Theta(n^2)\) entries, gradients of order \(b_L/n\), and entry steps of order \(1/n\). Its optimizer update contributes \(\Theta(b_L)\) to the downhill directional derivative. A branch gain vector gives the same result from \(n\) entries taking order-one steps. These first-step contributions have the same sign across layers for both optimizers. Thus \(L b_L=\Theta(1)\) keeps the total finite and non-vanishing while allowing maximal internal feature updates. At initialization the centered residual outputs add in mean square, so their accumulated RMS with \(b_L=1/L\) is only \(O(L^{-1/2})\).
+
+**Optimizer hyperparameters.** If a gradient history has scale \(s\), its momenta have scale \(s\) and its second-moment square root has scale \(s\). Taking a mean of squared entries within an Adam-mini block preserves that scale. AdEMAMix’s uncorrected slow EMA also has scale \(s\) at every fixed positive step. On step one its numerator is exactly \([1+\alpha(1-\beta_3)]G=1.0005G\). Hence \(\epsilon\propto s\) preserves the tuned denominator, and \(\lambda\propto1/\eta\) preserves the fractional decay \(\eta\lambda\). A smaller \(\epsilon\) can still give maximal updates if it is negligible on active gradients. Zero decay or asymptotically negligible decay is also compatible with stability.
+
+In both tables, \((p,q)\) means multiplication of the reference value by \((n/256)^p L^q\). **Ones** means the gain is initialized deterministically to one, with exactly zero standard deviation and undefined standard-deviation exponents. The source initialization is suitable for every tensor except `out.weight`.
+
+### Table 1. Adam-mini
+
+| PyTorch parameter | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | An active token row receives the stream gradient and directly updates the looked-up features. |
+| `blocks.*.attn_norm.weight`, `blocks.*.mlp_norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) | Each gain directly scales a branch input coordinate and receives a branch gradient. |
+| `blocks.*.mixer.wq.weight`, `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Each row reads \(n\) features. Per-head QK normalization acts in 64 dimensions. |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Each value row reads \(n\) features and receives gradients from four query heads. |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Each row reads \(n\) concatenated head features and receives the scaled stream gradient. |
+| `blocks.*.mlp.w1.weight`, `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Each row reads \(n\) features. The SwiGLU gate and its derivatives have order-one scale. |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) | Its fan-in is \(11n/4\), and its backward signal includes the residual multiplier. |
+| `norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Each gain directly scales a readout input and receives a gradient of order \(1/n\). |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | A logit sums \(n\) features. Its loss derivative and the row’s gradient RMS have width exponent zero. |
+
+Keep \(\beta_1=0.9\) and \(\beta_2=0.95\) fixed for every tensor.
+
+### Table 2. AdEMAMix
+
+| PyTorch parameter | Init std \(\sigma\) | \(\mu\) | \(\eta\) | \(\epsilon\) | \(\lambda\) |
+|---|---:|---:|---:|---:|---:|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `blocks.*.attn_norm.weight`, `blocks.*.mlp_norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-1,-1)\) | \((0,0)\) |
+| `blocks.*.mixer.wq.weight`, `blocks.*.mixer.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) |
+| `blocks.*.mixer.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) |
+| `blocks.*.mixer.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) |
+| `blocks.*.mlp.w1.weight`, `blocks.*.mlp.w3.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) |
+| `blocks.*.mlp.w2.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,-1)\) | \((1,0)\) |
+| `norm.weight` | Ones | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) |
+
+Keep \(\beta_1=0.9\), \(\beta_2=0.999\), \(\beta_3=0.9999\), and \(\alpha=5\) fixed for every tensor. No momentum coefficient or EMA time constant requires an \(n\) or \(L\) factor.
+
+### Assumptions
+
+- At initialization, the embedding entries and linear weights are centered and independently sampled across entries and tensors, independently of the data. Each branch’s final projection is independent of its input features, making its initial output conditionally centered. Repeated token lookups and the four heads sharing a KV head retain their actual correlations.
+- Scales refer to RMS or typical active coordinates. Forward features and backward signals are spread across a growing number of coordinates. RMS denominators are well behaved, and the residual-stream Jacobians preserve order of magnitude across the stack. RoPE, the attention score factor, and the RMSNorm numerical epsilons stay as in the source.
+- During the fixed training horizon, matrix updates retain order-one correlation with some training inputs after optimizer normalization. Learned projections obey the resulting coherent-sum scaling. The reference learning rates are in a stable regime, and momentum histories have no systematic cancellation that removes the leading signal.
+- The batch, loss reduction, vocabulary, data, and step count stay fixed. Optimizer states start at zero, and the calculations assume sufficient numerical precision to represent the scaled gradients and epsilons.
+- Non-degeneracy requires an actual training signal for the parameter in question. An unseen token row has zero loss gradient. If every sequence repeats a single token, values are identical across positions within each sequence, so attention is independent of its weights over positions and the Q/K loss gradients vanish. No scaling rule can guarantee a nonzero feature update for every tensor on arbitrary fixed data.

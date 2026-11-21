@@ -1,0 +1,330 @@
+OpenAI Codex v0.170.0
+--------
+workdir: C:\blind\p180-w4-finegrained-sol
+model: gpt-6.2-sol
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: xhigh
+reasoning summaries: none
+session id: 01a1fbb8-90c1-7f10-8cfb-8fd10d0fe81b
+--------
+user
+# Derive the hyperparameter scaling rules for this mixture-of-experts language model
+
+You are an expert on hyperparameter transfer: μP / Tensor Programs, Depth-μP, CompleteP, u-μP and related work. You
+have no tools. Reason it out and write the answer.
+
+## Task
+Below is the complete PyTorch source of a small Llama-style mixture-of-experts language model (pre-norm, GQA attention with RoPE, SwiGLU experts) with fine-grained DeepSeekMoE routing (G-way split experts, sigmoid scores, one shared expert). Derive, from first principles, how every hyperparameter of every
+parameter tensor must scale so that a configuration tuned on a small model transfers to large ones. "Transfers" means
+stable training at init and a maximal, non-degenerate feature update in every layer as the model grows.
+
+## The scaling setup
+- **Model.** `MoELM(width=n, depth=1, experts=8, k=2, granularity=G, router="sigmoid", shared=True)`, defaults otherwise: `granularity=1`, `normalize=True`, `scale=1.0`, `shared=False`, `balance=False`, `vocab=256`, `head_dim=16`. So every MoE has N = 8G routed SwiGLU experts, each of hidden width n/G, sigmoid router scores, the top k = 2G experts by score selected and their scores renormalised to sum to 1, plus one shared SwiGLU expert of hidden width n that every token passes through, its output added to the routed one. Reference point: n = 64, G = 1.
+- **Width n.** Grows: the model width; the query heads n/16 and the key/value heads n/64 (heads / 4); every routed expert's hidden width n/G; the shared expert's hidden width n; the
+  router's input n. Fixed: head_dim 16, the vocabulary 256.
+- **Granularity G.** Splits every routed expert into G narrower ones: N = 8G experts of hidden width n/G, k = 2G
+  active per token. The active routed hidden width k · n/G = 2n and the routed fraction k/N = 1/4 stay fixed along G;
+  the shared expert does not change.
+- **Depth.** Fixed at 1 block (two residual branches: attention, MoE); not a scaling axis.
+- **Limit.** n → ∞ and G → ∞, independently or together (G ≤ n). Depth, batch size, sequence length, number of steps, vocabulary and the data are fixed.
+- **Routing.** A token's routed output is the sum over its k selected experts of (its weight × that expert's SwiGLU
+  output). The source evaluates every expert densely, but only the selected ones enter a token's output, so each routed
+  expert's weights get gradient only from the tokens routed to it: on average a fraction k/N = 1/4 of a step's 256
+  tokens. The top-k selection passes no gradient.
+- **Training.** Next-token language modelling: the cross-entropy of `model(idx)` against the next token. A training step sees a batch of 8 sequences of 32 tokens.
+
+## The optimizers
+**Table 1 (report this first).** **AdamW** on every parameter: β1 = 0.9, β2 = 0.95, bias correction, and ε **added to √v̂, outside the square root**: U = m̂ / (√v̂ + ε), as `torch.optim.AdamW` does. Decoupled weight decay: every parameter has its own learning rate η and weight decay λ, W ← W − η·λ·W − η·U each step.
+
+## What to report
+For **every parameter tensor**, by its PyTorch `named_parameters()` name, give the exponents of n and G as exact
+rationals in each of:
+- **init std** σ (where the source's default init is not right, say what it should be);
+- **forward multiplier** μ (a constant the parameter is multiplied by where it is used in the forward pass);
+- **learning rate** η;
+- **ε**: Adam's ε (added to √v̂);
+- **weight decay** λ (decoupled, as above);
+- whether **β1, β2** (and any momentum coefficient) need to scale.
+
+**Gauge.** Many equivalent parameterisations exist (the abc-symmetry). Use the gauge μ = 1 for every parameter unless
+you decide a multiplier is necessary, and say which gauge you used.
+
+Also report:
+- any residual-branch or other multiplier you introduce, and where;
+- for each parameter group, one line on why;
+- every assumption you rely on: what is independent of what at init, what aligns in training, and anything about the
+  data or the optimizer state.
+
+Exponents can be zero, and a quantity can be undetermined or irrelevant; say so explicitly. Where the right scaling is
+not a single monomial in n and G, say so and give it. Shared names in repeated blocks may be given once with an index
+wildcard where every index has the same rule. Be precise. Wrong exponents are worse than an honest
+"undetermined, because …".
+
+## The model source (complete)
+
+```python
+"""A Llama-style mixture-of-experts language model: pre-norm blocks of causal GQA attention (RoPE) and a top-k routed
+MoE of SwiGLU experts (optionally plus a shared expert), a token embedding, a final RMSNorm and an untied head.
+
+Every routed expert is evaluated densely for clarity; only the k selected experts of a token contribute to its output,
+so an expert's parameters get gradient only from the tokens routed to it."""
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+ROPE_BASE = 10000.0
+
+
+def rotary(x):
+    """Rotate-half RoPE over the last dim of x (B, T, heads, d)."""
+    T, d = x.shape[1], x.shape[-1]
+    inv = ROPE_BASE ** (-torch.arange(0, d, 2, device=x.device, dtype=x.dtype) / d)
+    angles = torch.arange(T, device=x.device, dtype=x.dtype)[:, None] * inv[None]
+    shape = (1, T, 1, d // 2)
+    cos, sin = angles.cos().view(shape), angles.sin().view(shape)
+    x1, x2 = x[..., : d // 2], x[..., d // 2:]
+    return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
+
+
+class Attention(nn.Module):
+    """Causal GQA attention (kv heads = heads / 4) with RoPE."""
+
+    def __init__(self, width: int, head_dim: int):
+        super().__init__()
+        self.heads = width // head_dim
+        self.kv_heads = max(1, self.heads // 4)
+        self.head_dim = head_dim
+        self.wq = nn.Linear(width, self.heads * head_dim, bias=False)
+        self.wk = nn.Linear(width, self.kv_heads * head_dim, bias=False)
+        self.wv = nn.Linear(width, self.kv_heads * head_dim, bias=False)
+        self.wo = nn.Linear(self.heads * head_dim, width, bias=False)
+
+    def forward(self, z):
+        batch, seq, _ = z.shape
+        q = rotary(self.wq(z).view(batch, seq, self.heads, self.head_dim))
+        k = rotary(self.wk(z).view(batch, seq, self.kv_heads, self.head_dim))
+        v = self.wv(z).view(batch, seq, self.kv_heads, self.head_dim)
+        y = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2),
+                                           is_causal=True, enable_gqa=True)
+        return self.wo(y.transpose(1, 2).reshape(batch, seq, -1))
+
+
+def route(scores, values, k, normalize, scale, bias=None):
+    """Per token, the k experts with the largest scores (+ bias, which changes the selection only and gets no
+    gradient); weights = their scores (divided by the selected scores' sum if ``normalize``) times ``scale``; the
+    weighted sum of the selected experts' outputs. scores (B, T, N), values (B, T, N, d) -> (B, T, d)."""
+    ranking = scores if bias is None else scores + bias.detach()
+    index = ranking.detach().topk(k, dim=-1).indices                          # (B, T, k)
+    weights = scores.gather(-1, index)
+    if normalize:
+        weights = weights / weights.sum(-1, keepdim=True)
+    chosen = values.gather(2, index.unsqueeze(-1).expand(*index.shape, values.shape[-1]))      # (B, T, k, d)
+    return (weights.unsqueeze(-1) * chosen).sum(2) * scale
+
+
+class MoE(nn.Module):
+    """``experts * granularity`` routed SwiGLU experts of hidden width ``width / granularity``, ``k * granularity``
+    active per token; ``router``: "softmax" (over the experts) or "sigmoid" scores; ``shared``: one dense SwiGLU expert
+    of hidden width ``width`` every token passes through; ``balance``: a non-gradient per-expert selection bias."""
+
+    def __init__(self, width: int, experts: int, k: int, granularity: int, router: str, normalize: bool,
+                 scale: float, shared: bool, balance: bool):
+        super().__init__()
+        n_experts, hidden = experts * granularity, width // granularity
+        self.k, self.softmax, self.normalize, self.scale = k * granularity, router == "softmax", normalize, scale
+        self.router = nn.Linear(width, n_experts, bias=False)
+        self.w_gate = nn.Parameter(torch.randn(n_experts, hidden, width) / width ** 0.5)
+        self.w_up = nn.Parameter(torch.randn(n_experts, hidden, width) / width ** 0.5)
+        self.w_down = nn.Parameter(torch.randn(n_experts, width, hidden) / hidden ** 0.5)
+        self.register_buffer("balance", torch.zeros(n_experts) if balance else None)
+        self.shared = shared
+        if shared:
+            self.shared_gate = nn.Linear(width, width, bias=False)
+            self.shared_up = nn.Linear(width, width, bias=False)
+            self.shared_down = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        logits = self.router(x)
+        scores = logits.softmax(-1) if self.softmax else torch.sigmoid(logits)
+        # every expert's SwiGLU output: hidden[b, t, e] = silu(w_gate[e] x) * (w_up[e] x), values[b, t, e] = w_down[e] h
+        hidden = F.silu(torch.einsum("bti,eoi->bteo", x, self.w_gate)) * torch.einsum("bti,eoi->bteo", x, self.w_up)
+        values = torch.einsum("btei,eoi->bteo", hidden, self.w_down)
+        out = route(scores, values, self.k, self.normalize, self.scale, self.balance)
+        if self.shared:
+            out = out + self.shared_down(F.silu(self.shared_gate(x)) * self.shared_up(x))
+        return out
+
+
+class Block(nn.Module):
+    def __init__(self, width: int, head_dim: int, moe: dict):
+        super().__init__()
+        self.attn_norm = nn.RMSNorm(width)
+        self.attn = Attention(width, head_dim)
+        self.moe_norm = nn.RMSNorm(width)
+        self.moe = MoE(width, **moe)
+
+    def forward(self, x):
+        x = x + self.attn(self.attn_norm(x))
+        return x + self.moe(self.moe_norm(x))
+
+
+class MoELM(nn.Module):
+    def __init__(self, width: int, depth: int, experts: int, k: int = 2, granularity: int = 1,
+                 router: str = "softmax", normalize: bool = True, scale: float = 1.0, shared: bool = False,
+                 balance: bool = False, vocab: int = 256, head_dim: int = 16):
+        super().__init__()
+        moe = dict(experts=experts, k=k, granularity=granularity, router=router, normalize=normalize, scale=scale,
+                   shared=shared, balance=balance)
+        self.tok = nn.Embedding(vocab, width)
+        self.blocks = nn.ModuleList([Block(width, head_dim, moe) for _ in range(depth)])
+        self.norm = nn.RMSNorm(width)
+        self.out = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        x = self.tok(idx)
+        for block in self.blocks:
+            x = block(x)
+        return self.out(self.norm(x))
+```
+
+End with the table(s), then the assumptions list.
+
+codex
+Use \(\mu=1\) for every parameter. Set `moe.scale` to \(\sqrt G\), applied to the **routed sum only**, before adding the shared expert. Initialize the router with weight std proportional to \(\sqrt G/n\) and the readout with weight std proportional to \(1/n\). The table gives one AdamW scaling with nondegenerate updates under the assumptions below. The source alone cannot guarantee those updates for arbitrary fixed data or routing histories.
+
+### Forward and backward scales
+
+Write \(h=\lfloor n/G\rfloor\), \(k=2G\), and \(A=\sqrt G\). For a token, let \(p_e\) be the normalized weight of a selected expert, \(v_e\) its output, and \(\bar v=\sum_e p_e v_e\). At initialization, each \(v_e\) has order-one coordinate RMS. Conditional on the input, router, and expert hidden activations, the independent centered down projections give
+\[
+\operatorname{Var}\big[(A\bar v)_i\mid x,\text{router},\text{hidden}\big]
+\asymp A^2\sum_e p_e^2\asymp A^2/k.
+\]
+Thus \(A=\sqrt G\) preserves the reference multiplier and keeps the routed branch at order-one RMS. The shared branch and the attention branch already have order-one RMS with fan-in initialization. Fixed head dimension keeps attention logits at order one, and fixed depth requires no residual scaling.
+
+The readout has a fixed number of outputs. Its coherent feature update is \(O(n\eta_{\rm out})\), so \(\eta_{\rm out}\asymp n^{-1}\). Its initialization must also accommodate feature learning. For example, the final RMSNorm gain can take an order-one Adam step per coordinate. The gain gradient aligns that step with the readout in the loss direction, producing a first-order logit response on the scale \(n\sigma_{\rm out}\). The maximal compatible independent readout initialization is therefore \(\sigma_{\rm out}\asymp n^{-1}\). This gives initial logit RMS \(O(n^{-1/2})\) and a residual-stream loss gradient with coordinate RMS \(O(n^{-1})\). After training begins, the readout can produce order-one logits while retaining entry scale \(O(n^{-1})\).
+
+For AdamW, rescaling the gradient history by \(c>0\) rescales \(\hat m\) by \(c\) and \(\sqrt{\hat v}\) by \(c\). The table scales \(\epsilon\) like the typical **nonzero gradient at initialization**, so its relative effect there can be transferred. Smaller positive \(\epsilon\) also gives maximal updates when it is negligible against \(\sqrt{\hat v}\). With fixed betas, the normalized Adam step is bounded independently of \(n,G\), including after a gap in routing. To retain a tuned per-step decay, keep \(\eta\lambda\) constant. Zero decay is valid, and any \(\eta\lambda=o(1)\) has vanishing effect over the fixed training horizon.
+
+### Learning rates inside the block
+
+For a projection with \(n\) inputs, the normalized gradient update has an order-one signed projection per input coordinate on a token contributing to the gradient. The preactivation change is then \(O(n\eta)\). This gives \(\eta\asymp n^{-1}\) for the attention and shared-expert matrices, the routed gate and up matrices, and the router. Embeddings and RMSNorm gains have direct coordinatewise updates, giving \(\eta\asymp1\).
+
+For the **routed down** matrices, the effective weight of each selected output is \(A p_e\asymp k^{-1/2}\). The down gradient has coordinate scale \(1/(n\sqrt{k})\). Propagating it through the independent initial down weights gives gate and up gradient scale \(1/\sqrt{nkh}\asymp1/n\). The down update aligns with the hidden activation within each expert and with the common downstream gradient across selected experts. Its direct change to the routed sum is on the scale
+\[
+A h\eta_{\rm down}\asymp \sqrt{k}\,h\eta_{\rm down}.
+\]
+Hence \(\eta_{\rm down}\asymp 1/(\sqrt{k}\,h)\). Each expert's direct down-output update has RMS \(O(k^{-1/2})\). An order-one direct down-output update in every selected expert would make the routed update grow like \(\sqrt{k}\) under this alignment. The order-one update is measured at the routed sum. Gate and up updates can change each selected expert's hidden preactivations by order one. Their output changes through the initial down weights have both a fluctuating component and a loss-aligned component. For the latter, one expert's typical coordinate response scales as \(h/\sqrt{nh}=\sqrt{h/n}\), which gives an order-one coherent response after averaging with \(A p_e\).
+
+### The router has two gradient scales
+
+For a selected expert, the derivative with respect to its pre-sigmoid logit \(\ell_e\) is
+\[
+g_e=A p_e(1-s_e)\,\langle\delta,v_e-\bar v\rangle,
+\qquad s_e=\operatorname{sigmoid}(\ell_e),
+\]
+where \(\delta\) is the loss gradient at the MoE output. Unselected rows have zero derivative for that token. The subtraction follows from normalization over the selected scores.
+
+At initialization the overlap has typical size \(n^{-1/2}\), giving \(g_e\) and the router weight gradient scale \(1/\sqrt{nk}\). During learning, centered expert outputs can have a coherent overlap of order \(k^{-1/2}\) with the downstream gradient. Then the router gradient has scale \(1/k\), and the selected logit gradient vector has norm \(O(k^{-1/2})\). The RMS of \(W_{\rm router}^{\mathsf T}g\) from the initial random rows is then on the scale \(\sigma_{\rm router}/\sqrt{k}\). Keeping it within the residual gradient scale \(1/n\) gives the training-compatible choice \(\sigma_{\rm router}\asymp\sqrt{k}/n\). With the source's \(n^{-1/2}\) init and these coherent overlaps, upstream Adam updates can align with the random router rows and move typical logits by order \(\sqrt{n/k}\) when \(k\ll n\). The smaller init still defines a top-\(k\) ranking, and the router's own \(n^{-1}\) learning rate gives order-one changes to selected logits.
+
+The table uses a **static** router \(\epsilon\) on the initialization scale. If both overlap components are present during training, their combined gradient scale is of order \(\sqrt{1/(nk)+1/k^2}\). More generally it depends on the centered overlap in the displayed derivative and on the Adam history. A single static \(\epsilon\) cannot stay comparable to both gradient scales when \(k/n\to0\) and the coherent term develops. The initialization choice permits order-one normalized updates in both regimes. In the same limit, the router's first-order contribution to loss change at initialization can vanish as \(\sqrt{k/n}\), even when its logit and routed feature updates are order one.
+
+### Table 1. AdamW scaling
+
+Each pair is the exponent of \((n,G)\), with constants set at \(n=64,G=1\). The starred routed entries use the actual hidden width \(h\) when it is rounded. Their dimension factors are \(\sigma_{\rm down}\propto h^{-1/2}\), \(\eta_{\rm down}\propto (h\sqrt{k})^{-1}\), \(\lambda_{\rm down}\propto h\sqrt{k}\), and \(\epsilon_{\rm gate,up}\propto(nkh)^{-1/2}\). For **every row**, \(\beta_1=0.9\) and \(\beta_2=0.95\) have exponent \((0,0)\), with bias correction. There is no separate momentum coefficient. The \(\lambda\) column applies when retaining nonzero decoupled decay.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | A token lookup exposes each embedding coordinate directly to the residual stream. |
+| `blocks.*.attn_norm.weight` | Gain \(1\), std \(0\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Each gain directly scales an order-one normalized coordinate. |
+| `blocks.*.attn.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | Queries use \(n\) inputs and enter a fixed-dimensional head. |
+| `blocks.*.attn.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | Keys use \(n\) inputs and receive gradients from a fixed number of query heads. |
+| `blocks.*.attn.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | Values use \(n\) inputs and are mixed over a fixed sequence length and GQA ratio. |
+| `blocks.*.attn.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | The output projection combines order \(n\) head coordinates. |
+| `blocks.*.moe_norm.weight` | Gain \(1\), std \(0\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | The shared, routed expert, and router paths give a residual-scale gradient. |
+| `blocks.*.moe.router.weight` | \((-1,1/2)\) | \((0,0)\) | \((-1,0)\) | \((-1/2,-1/2)\) | \((1,0)\) | The init limits feedback from learned routing, and the LR moves logits through their \(n\) inputs. |
+| `blocks.*.moe.w_gate` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)^*\) | \((1,0)\) | The \(n\)-input gate receives the down-projected routed gradient. |
+| `blocks.*.moe.w_up` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)^*\) | \((1,0)\) | The \(n\)-input up projection has the same power counting as the gate. |
+| `blocks.*.moe.w_down` | \((-1/2,1/2)^*\) | \((0,0)\) | \((-1,1/2)^*\) | \((-1,-1/2)\) | \((1,-1/2)^*\) | Each projection sums \(h\) features, and selected down updates add coherently in the routed sum. |
+| `blocks.*.moe.shared_gate.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | The ungated shared route gives its \(n\)-input SwiGLU gate a dense gradient. |
+| `blocks.*.moe.shared_up.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | The shared up projection uses the same width and token traffic as the gate. |
+| `blocks.*.moe.shared_down.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | The shared down projection sums \(n\) features for every token. |
+| `norm.weight` | Gain \(1\), std \(0\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Each gain acts directly on one coordinate, with gradient set by the small readout weights. |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | Its gradients are order one, and coherent changes across \(n\) inputs must yield bounded logits. |
+
+### Assumptions
+
+- **Initialization.** Random tensors have independent centered entries within and across tensors, including across experts and between the router and expert weights. The routed variance calculation conditions on the input and hidden activations. The initial backward calculation uses an independent readout and a nonzero cross-entropy error. The source's initializers have the listed scales except for `out.weight` and `blocks.*.moe.router.weight`. The RMSNorm gains remain initialized to one.
+- **Training alignment.** Scale statements concern typical coordinate RMS and tokens with a nonzero learning signal. Adam-normalized matrix updates have a nonvanishing projection on inputs contributing to the gradient. For routed down weights this projection has a common loss-aligned component across selected experts. For the router, the centered overlaps have RMS \(O(k^{-1/2})\) during learning, with order \(k^{-1/2}\) possible on generic data. The projection estimate through the random router rows assumes these gradients are spread over the active rows and that there is no additional width-growing alignment with those rows. Exact cancellation can make the router gradient smaller.
+- **Routing and shapes.** Selected weights have typical size \(1/k\), their sum before normalization is order \(k\), and typical sigmoid slopes stay nondegenerate. The top-\(k\) indices are held fixed in differentiation. Ranking assumes sufficient precision to distinguish the initial scores when \(k/n\to0\). Widths must support the stated GQA grouping. The estimates use \(kh\asymp n\) and do not require \(h\to\infty\).
+- **Data and optimizer state.** Batch, sequence length, loss averaging, and training horizon are fixed. The token data and routing history must actually excite the paths for which a nonzero update is claimed. A mean traffic fraction of \(1/4\) gives no per-expert guarantee on a fixed batch. An unvisited expert can have zero task gradient, and a previously visited one can still move through momentum or decay. For example, inputs constant across positions give identical value vectors at every position, making the attention output independent of the queries and keys and their task gradients zero. Adam starts with zero state, and the reported \(\epsilon\) scales are for addition **outside** the square root.
+tokens used
+32,234
+Use \(\mu=1\) for every parameter. Set `moe.scale` to \(\sqrt G\), applied to the **routed sum only**, before adding the shared expert. Initialize the router with weight std proportional to \(\sqrt G/n\) and the readout with weight std proportional to \(1/n\). The table gives one AdamW scaling with nondegenerate updates under the assumptions below. The source alone cannot guarantee those updates for arbitrary fixed data or routing histories.
+
+### Forward and backward scales
+
+Write \(h=\lfloor n/G\rfloor\), \(k=2G\), and \(A=\sqrt G\). For a token, let \(p_e\) be the normalized weight of a selected expert, \(v_e\) its output, and \(\bar v=\sum_e p_e v_e\). At initialization, each \(v_e\) has order-one coordinate RMS. Conditional on the input, router, and expert hidden activations, the independent centered down projections give
+\[
+\operatorname{Var}\big[(A\bar v)_i\mid x,\text{router},\text{hidden}\big]
+\asymp A^2\sum_e p_e^2\asymp A^2/k.
+\]
+Thus \(A=\sqrt G\) preserves the reference multiplier and keeps the routed branch at order-one RMS. The shared branch and the attention branch already have order-one RMS with fan-in initialization. Fixed head dimension keeps attention logits at order one, and fixed depth requires no residual scaling.
+
+The readout has a fixed number of outputs. Its coherent feature update is \(O(n\eta_{\rm out})\), so \(\eta_{\rm out}\asymp n^{-1}\). Its initialization must also accommodate feature learning. For example, the final RMSNorm gain can take an order-one Adam step per coordinate. The gain gradient aligns that step with the readout in the loss direction, producing a first-order logit response on the scale \(n\sigma_{\rm out}\). The maximal compatible independent readout initialization is therefore \(\sigma_{\rm out}\asymp n^{-1}\). This gives initial logit RMS \(O(n^{-1/2})\) and a residual-stream loss gradient with coordinate RMS \(O(n^{-1})\). After training begins, the readout can produce order-one logits while retaining entry scale \(O(n^{-1})\).
+
+For AdamW, rescaling the gradient history by \(c>0\) rescales \(\hat m\) by \(c\) and \(\sqrt{\hat v}\) by \(c\). The table scales \(\epsilon\) like the typical **nonzero gradient at initialization**, so its relative effect there can be transferred. Smaller positive \(\epsilon\) also gives maximal updates when it is negligible against \(\sqrt{\hat v}\). With fixed betas, the normalized Adam step is bounded independently of \(n,G\), including after a gap in routing. To retain a tuned per-step decay, keep \(\eta\lambda\) constant. Zero decay is valid, and any \(\eta\lambda=o(1)\) has vanishing effect over the fixed training horizon.
+
+### Learning rates inside the block
+
+For a projection with \(n\) inputs, the normalized gradient update has an order-one signed projection per input coordinate on a token contributing to the gradient. The preactivation change is then \(O(n\eta)\). This gives \(\eta\asymp n^{-1}\) for the attention and shared-expert matrices, the routed gate and up matrices, and the router. Embeddings and RMSNorm gains have direct coordinatewise updates, giving \(\eta\asymp1\).
+
+For the **routed down** matrices, the effective weight of each selected output is \(A p_e\asymp k^{-1/2}\). The down gradient has coordinate scale \(1/(n\sqrt{k})\). Propagating it through the independent initial down weights gives gate and up gradient scale \(1/\sqrt{nkh}\asymp1/n\). The down update aligns with the hidden activation within each expert and with the common downstream gradient across selected experts. Its direct change to the routed sum is on the scale
+\[
+A h\eta_{\rm down}\asymp \sqrt{k}\,h\eta_{\rm down}.
+\]
+Hence \(\eta_{\rm down}\asymp 1/(\sqrt{k}\,h)\). Each expert's direct down-output update has RMS \(O(k^{-1/2})\). An order-one direct down-output update in every selected expert would make the routed update grow like \(\sqrt{k}\) under this alignment. The order-one update is measured at the routed sum. Gate and up updates can change each selected expert's hidden preactivations by order one. Their output changes through the initial down weights have both a fluctuating component and a loss-aligned component. For the latter, one expert's typical coordinate response scales as \(h/\sqrt{nh}=\sqrt{h/n}\), which gives an order-one coherent response after averaging with \(A p_e\).
+
+### The router has two gradient scales
+
+For a selected expert, the derivative with respect to its pre-sigmoid logit \(\ell_e\) is
+\[
+g_e=A p_e(1-s_e)\,\langle\delta,v_e-\bar v\rangle,
+\qquad s_e=\operatorname{sigmoid}(\ell_e),
+\]
+where \(\delta\) is the loss gradient at the MoE output. Unselected rows have zero derivative for that token. The subtraction follows from normalization over the selected scores.
+
+At initialization the overlap has typical size \(n^{-1/2}\), giving \(g_e\) and the router weight gradient scale \(1/\sqrt{nk}\). During learning, centered expert outputs can have a coherent overlap of order \(k^{-1/2}\) with the downstream gradient. Then the router gradient has scale \(1/k\), and the selected logit gradient vector has norm \(O(k^{-1/2})\). The RMS of \(W_{\rm router}^{\mathsf T}g\) from the initial random rows is then on the scale \(\sigma_{\rm router}/\sqrt{k}\). Keeping it within the residual gradient scale \(1/n\) gives the training-compatible choice \(\sigma_{\rm router}\asymp\sqrt{k}/n\). With the source's \(n^{-1/2}\) init and these coherent overlaps, upstream Adam updates can align with the random router rows and move typical logits by order \(\sqrt{n/k}\) when \(k\ll n\). The smaller init still defines a top-\(k\) ranking, and the router's own \(n^{-1}\) learning rate gives order-one changes to selected logits.
+
+The table uses a **static** router \(\epsilon\) on the initialization scale. If both overlap components are present during training, their combined gradient scale is of order \(\sqrt{1/(nk)+1/k^2}\). More generally it depends on the centered overlap in the displayed derivative and on the Adam history. A single static \(\epsilon\) cannot stay comparable to both gradient scales when \(k/n\to0\) and the coherent term develops. The initialization choice permits order-one normalized updates in both regimes. In the same limit, the router's first-order contribution to loss change at initialization can vanish as \(\sqrt{k/n}\), even when its logit and routed feature updates are order one.
+
+### Table 1. AdamW scaling
+
+Each pair is the exponent of \((n,G)\), with constants set at \(n=64,G=1\). The starred routed entries use the actual hidden width \(h\) when it is rounded. Their dimension factors are \(\sigma_{\rm down}\propto h^{-1/2}\), \(\eta_{\rm down}\propto (h\sqrt{k})^{-1}\), \(\lambda_{\rm down}\propto h\sqrt{k}\), and \(\epsilon_{\rm gate,up}\propto(nkh)^{-1/2}\). For **every row**, \(\beta_1=0.9\) and \(\beta_2=0.95\) have exponent \((0,0)\), with bias correction. There is no separate momentum coefficient. The \(\lambda\) column applies when retaining nonzero decoupled decay.
+
+| `named_parameters()` name | Init std \(\sigma\) | Forward \(\mu\) | LR \(\eta\) | Adam \(\epsilon\) | Decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---:|---:|---|
+| `tok.weight` | \((0,0)\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | A token lookup exposes each embedding coordinate directly to the residual stream. |
+| `blocks.*.attn_norm.weight` | Gain \(1\), std \(0\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Each gain directly scales an order-one normalized coordinate. |
+| `blocks.*.attn.wq.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | Queries use \(n\) inputs and enter a fixed-dimensional head. |
+| `blocks.*.attn.wk.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | Keys use \(n\) inputs and receive gradients from a fixed number of query heads. |
+| `blocks.*.attn.wv.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | Values use \(n\) inputs and are mixed over a fixed sequence length and GQA ratio. |
+| `blocks.*.attn.wo.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | The output projection combines order \(n\) head coordinates. |
+| `blocks.*.moe_norm.weight` | Gain \(1\), std \(0\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | The shared, routed expert, and router paths give a residual-scale gradient. |
+| `blocks.*.moe.router.weight` | \((-1,1/2)\) | \((0,0)\) | \((-1,0)\) | \((-1/2,-1/2)\) | \((1,0)\) | The init limits feedback from learned routing, and the LR moves logits through their \(n\) inputs. |
+| `blocks.*.moe.w_gate` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)^*\) | \((1,0)\) | The \(n\)-input gate receives the down-projected routed gradient. |
+| `blocks.*.moe.w_up` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)^*\) | \((1,0)\) | The \(n\)-input up projection has the same power counting as the gate. |
+| `blocks.*.moe.w_down` | \((-1/2,1/2)^*\) | \((0,0)\) | \((-1,1/2)^*\) | \((-1,-1/2)\) | \((1,-1/2)^*\) | Each projection sums \(h\) features, and selected down updates add coherently in the routed sum. |
+| `blocks.*.moe.shared_gate.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | The ungated shared route gives its \(n\)-input SwiGLU gate a dense gradient. |
+| `blocks.*.moe.shared_up.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | The shared up projection uses the same width and token traffic as the gate. |
+| `blocks.*.moe.shared_down.weight` | \((-1/2,0)\) | \((0,0)\) | \((-1,0)\) | \((-1,0)\) | \((1,0)\) | The shared down projection sums \(n\) features for every token. |
+| `norm.weight` | Gain \(1\), std \(0\) | \((0,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | Each gain acts directly on one coordinate, with gradient set by the small readout weights. |
+| `out.weight` | \((-1,0)\) | \((0,0)\) | \((-1,0)\) | \((0,0)\) | \((1,0)\) | Its gradients are order one, and coherent changes across \(n\) inputs must yield bounded logits. |
+
+### Assumptions
+
+- **Initialization.** Random tensors have independent centered entries within and across tensors, including across experts and between the router and expert weights. The routed variance calculation conditions on the input and hidden activations. The initial backward calculation uses an independent readout and a nonzero cross-entropy error. The source's initializers have the listed scales except for `out.weight` and `blocks.*.moe.router.weight`. The RMSNorm gains remain initialized to one.
+- **Training alignment.** Scale statements concern typical coordinate RMS and tokens with a nonzero learning signal. Adam-normalized matrix updates have a nonvanishing projection on inputs contributing to the gradient. For routed down weights this projection has a common loss-aligned component across selected experts. For the router, the centered overlaps have RMS \(O(k^{-1/2})\) during learning, with order \(k^{-1/2}\) possible on generic data. The projection estimate through the random router rows assumes these gradients are spread over the active rows and that there is no additional width-growing alignment with those rows. Exact cancellation can make the router gradient smaller.
+- **Routing and shapes.** Selected weights have typical size \(1/k\), their sum before normalization is order \(k\), and typical sigmoid slopes stay nondegenerate. The top-\(k\) indices are held fixed in differentiation. Ranking assumes sufficient precision to distinguish the initial scores when \(k/n\to0\). Widths must support the stated GQA grouping. The estimates use \(kh\asymp n\) and do not require \(h\to\infty\).
+- **Data and optimizer state.** Batch, sequence length, loss averaging, and training horizon are fixed. The token data and routing history must actually excite the paths for which a nonzero update is claimed. A mean traffic fraction of \(1/4\) gives no per-expert guarantee on a fixed batch. An unvisited expert can have zero task gradient, and a previously visited one can still move through momentum or decay. For example, inputs constant across positions give identical value vectors at every position, making the attention output independent of the queries and keys and their task gradients zero. Adam starts with zero state, and the reported \(\epsilon\) scales are for addition **outside** the square root.

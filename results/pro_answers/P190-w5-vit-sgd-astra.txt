@@ -1,0 +1,53 @@
+## Table 1. SGD with heavy-ball momentum
+
+Use **\(1/L\) on each residual branch** and **forward multiplier \(\mu=1\) on every parameter tensor**. Multiply `self.proj(y)` and `self.fc2(...)` by \(1/L\), including their biases, immediately before their respective skip additions. The multiplier is one at the reference depth. Keep the attention score multiplier \(1/\sqrt{32}\).
+
+A pair \((a,b)\) means multiply the reference hyperparameter by \((n/64)^a L^b\). Every row has \(\mu=(0,0)\) in exponent notation. The momentum coefficient \(\beta=0.9\) also has exponents \((0,0)\). SGD has no \(\epsilon\) or \(\beta_2\). The \(\lambda\) column preserves the reference per-step fractional shrinkage \(\eta\lambda\).
+
+| PyTorch parameter name | Init std \(\sigma\) | Learning rate \(\eta\) | Weight decay \(\lambda\) | Reason |
+|---|---:|---:|---:|---|
+| `patch_embed.weight` | \((0,0)\) | \((1,0)\) | \((-1,0)\) | Each output has fixed fan-in \(3\cdot4^2=48\). An order-one filter update gives an order-one patch feature update. |
+| `patch_embed.bias` | \((0,0)\) | \((1,0)\) | \((-1,0)\) | The bias acts directly on each residual-stream channel. Its gradient sums over a fixed number of patches and images. |
+| `pos_embed.weight` | \((0,0)\) | \((1,0)\) | \((-1,0)\) | A lookup adds one row directly to a token. Each used coordinate needs an order-one update. |
+| `blocks.*.ln_1.weight`, `blocks.*.ln_2.weight` | Exactly 0, initialized to ones | \((1,1)\) | \((-1,-1)\) | Each gain multiplies one order-one normalized feature. Its gradient carries the branch factor \(1/L\). |
+| `blocks.*.ln_1.bias`, `blocks.*.ln_2.bias` | Exactly 0, initialized to zeros | \((1,1)\) | \((-1,-1)\) | Each shift acts on one coordinate inside the branch. |
+| `blocks.*.qkv.weight` | \((-1/2,0)\) | \((0,1)\) | \((0,-1)\) | Each Q, K or V row contracts with \(n\) inputs. All subsequent operations within a head have fixed dimensions. |
+| `blocks.*.qkv.bias` | \((-1/2,0)\) | \((1,1)\) | \((-1,-1)\) | Q and V biases act directly on coordinates. The K-bias slice has identically zero loss gradient. |
+| `blocks.*.proj.weight`, `blocks.*.fc1.weight`, `blocks.*.fc2.weight` | \((-1/2,0)\) | \((0,1)\) | \((0,-1)\) | Each row has fan-in \(n\) or \(4n\). A training-aligned update of order \(1/n\) per entry changes a preactivation by order one. |
+| `blocks.*.proj.bias`, `blocks.*.fc1.bias`, `blocks.*.fc2.bias` | \((-1/2,0)\) | \((1,1)\) | \((-1,-1)\) | A bias has no fan-in sum to amplify its update. It needs an order-one change inside the unscaled branch. |
+| `ln_f.weight` | Exactly 0, initialized to ones | \((1,0)\) | \((-1,0)\) | Its coordinatewise gradient comes directly through the readout and mean pool. |
+| `ln_f.bias` | Exactly 0, initialized to zeros | \((1,0)\) | \((-1,0)\) | Its shift passes unchanged through the mean pool and has an order-\(1/n\) coordinate gradient. |
+| `head.weight` | **\((-1,0)\)** | \((-1,0)\) | \((1,0)\) | The readout sums \(n\) features into each logit. Multiply PyTorch’s default initialized weight by \((n/64)^{-1/2}\). |
+| `head.bias` | \((-1/2,0)\) | \((0,0)\) | \((0,0)\) | Its gradient is the batch-mean logit gradient, already order one. |
+
+Only `head.weight` needs an initialization change for this choice. The deterministic LayerNorm initializations have no standard-deviation exponents. The listed linear-bias standard deviations retain the PyTorch defaults. Stability also permits zero initialization for those biases. Their learning rates are set by the feature change they produce, independently of their initial magnitude.
+
+## Derivation
+
+**The final LayerNorm bias fixes the readout scale.** Write \(W=\texttt{head.weight}\), let \(\sigma\) be its entrywise standard deviation, and let \(\bar g\) be the batch-mean cross-entropy gradient on the logits. The gradient of `ln_f.bias` is exactly \(W^\top\bar g\). A gradient step on that bias changes each bias coordinate by order \(\eta_f\sigma\) and changes the logits by \(-\eta_f WW^\top\bar g\). With ten output classes, \(WW^\top\) has scale \(n\sigma^2\). Requiring both an order-one bias feature update and an order-one logit update gives
+\[
+\eta_f\sigma\asymp 1,\qquad \eta_f n\sigma^2\asymp 1
+\quad\Longrightarrow\quad
+\sigma\asymp n^{-1},\qquad \eta_f\asymp n.
+\]
+Thus the initial logits have RMS of order \(n^{-1/2}\) with the listed head bias, while their first training update can be order one. The gradient arriving at a residual-stream coordinate has scale \(1/n\).
+
+**A wide matrix and a coordinatewise parameter need different SGD rates.** A matrix gradient on one example contains an outer product \(\delta h^\top\). Applying its update back to the training activation produces \(\delta(h^\top h)\), with \(h^\top h=\Theta(n)\) for a wide input. This gives the factor of \(n\) in the feature update even when the coordinates of \(h\) are centered. A bias, LayerNorm gain or fixed-fan-in filter has no such factor. The fixed batch and token counts change constants in this calculation.
+
+**Depth supplies two conditions.** Let \(r\) multiply each residual branch and let \(s\) be the depth factor in its learning rates after applying the width rules. Backpropagation into the branch supplies one factor of \(r\). Its own parameters therefore change an unscaled branch feature by order \(sr\). For maximal feature learning *inside* each branch, \(sr\asymp1\). Meanwhile, with zero initial momentum, each group’s gradient step contributes \(-\eta\|G\|_F^2\) to the first-order loss change. These contributions have the same sign across depth. The table below gives order \(sr^2\) per branch group, so a finite, nonvanishing aggregate requires \(Lsr^2\asymp1\). Together these give **\(r\asymp1/L\) and \(s\asymp L\)**. Each branch can then learn an order-one change to its internal features and contribute an order-\(1/L\) change at its skip addition.
+
+| Parameter use | Number of entries | Typical loss-gradient entry | Typical SGD update entry | \(\eta\|G\|_F^2\) |
+|---|---:|---:|---:|---:|
+| Block matrix | \(\Theta(n^2)\) | \(r/n\) | \(sr/n\) | \(\Theta(sr^2)\) |
+| Block bias or LayerNorm affine parameter, active coordinates | \(\Theta(n)\) | \(r/n\) | \(sr\) | \(\Theta(sr^2)\) |
+| Patch embedding, position table or final LayerNorm affine parameter | \(\Theta(n)\) | \(1/n\) | \(1\) | \(\Theta(1)\) |
+| Readout matrix | \(\Theta(n)\) | \(1\) | \(1/n\) | \(\Theta(1)\) |
+| Readout bias | \(\Theta(1)\) | \(1\) | \(1\) | \(\Theta(1)\) |
+
+## Assumptions
+
+- **Initialization.** Random parameter entries are independently centered at their stated scales, with independent draws across modules and independence from the data. The LayerNorm constants are deterministic. Conditional on its input and inner features, each fresh branch has centered output because its last projection and bias are independent and centered. Thus the initial sum of \(2L\) scaled branch outputs has coordinate RMS \(O(\sqrt{2L}/L)\). The patch and position embeddings supply an order-one residual stream even as that fluctuation vanishes.
+- **Data and normalization.** The fixed batch has bounded, nontrivial patch inputs, order-one normalized feature RMS, nonvanishing pooled-feature RMS, and a nonzero loss signal in the groups being counted. Token differences allow attention probabilities to affect the output. LayerNorm input variances stay at ordinary finite scales, and its numerical `eps` stays fixed. For an all-zero image batch, for example, `patch_embed.weight` has zero gradient at every learning rate.
+- **Alignment in training.** The scales are typical coordinate or RMS scales on active features. A training activation correlates with the activation that generated its gradient. Across depth, the first-order alignment used above follows from the signed squared-gradient contributions. It does not require independently initialized branches to point in the same direction. Over the fixed training horizon, the estimates assume bounded activations, Jacobians at the indicated scales, and no systematic cancellation of the learning signal.
+- **Exact null directions.** Adding a shared key bias shifts every key score for a given query by the same scalar, which softmax cancels. No learning rate can give this slice a loss-driven feature update. The fused tensor uses the rate required by its active Q and V slices.
+- **Optimizer state and decay.** Momentum starts at zero, so over a fixed number of steps it sums a fixed number of gradients with width- and depth-independent coefficients. The decay exponents assume the tuned fractional shrinkage is to transfer. Stability and maximal loss-driven updates alone do not uniquely determine \(\lambda\). A group with zero reference decay can keep zero decay, in which case its decay exponents are irrelevant.
