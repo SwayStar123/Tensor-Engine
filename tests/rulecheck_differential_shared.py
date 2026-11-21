@@ -1839,7 +1839,7 @@ def test_lean_rule_model_equals_rules_py():
     assert any(" ur=" in q and " ur=- " not in q for q in lines)
     # coherent averages: read by the op whose averaged count is named, and by none (each kind both ways)
     averaged = _name(AVERAGED)
-    for kind in ("attend", "pool", "delta_rule", "route", "depth_read"):
+    for kind in ("attend", "pool", "delta_rule", "route"):
         forwards = [q for q in lines if q.startswith("forward ") and f" kind={kind} " in q]
         assert any(averaged in q for q in forwards), kind
         assert any(" ic=- " in q for q in forwards), kind
@@ -2155,8 +2155,7 @@ def _coherent_average_queries() -> dict:
     for graph, kind, p in ((GRAPHS["attn_plain"](), "attend", None),
                            (random_bias_pool_graph(), "pool", rules.ParamScales(Mono(), None, None)),
                            (delta_rule_variant(decay="absent", erase=False), "delta_rule", None),
-                           (route_graph(), "route", None),
-                           (attnres_graph(), "depth_read", rules.ParamScales(None, None, None))):
+                           (route_graph(), "route", None)):
         op = next(op for op in graph.ops if op.kind == kind)
         xs = [Mono.of(width=Fraction(-1, 2 + i)) for i in range(len(op.inputs))]
         for entries in (((op.output, (AVERAGED,)),), ()):

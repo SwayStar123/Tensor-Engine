@@ -1490,8 +1490,9 @@ def test_attnres_limit():
     from tensor_engine.primitives.depth_read import attnres_graph
     tokens, targets, _ = data(positions=6)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
-    cmp = limit_vs_finite(attnres_graph(layers=1), ADAM, base, tokens, targets, 2, ratios=(32,),
-                          base_depth={"stack": 2}, other={"depth": 1.0})
+    graph = attnres_graph(layers=1)     # its stack is a residual stream: its entries' init depends on depth (fixed here)
+    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 2, ratios=(32,), base_depth={"stack": 2},
+                          other={"depth": 1.0}, derivation=derive_for(graph, ADAM))
     assert_matches(cmp, 32, names={"read_attn0", "read_mlp0", "read_out", "push", "sum_mlp0", "attn0", "ln_f"},
                    at_least=8, stated=(NORMALISER_TAIL,), refusals=(UNDETERMINED,))      # its per-head qk norms
     # the first read's zero-init query reads a one-entry stack: its gradient is exactly zero (finite width: 0 at
@@ -1509,7 +1510,7 @@ def test_gradients_match_finite_width(case):
         from tensor_engine.primitives.depth_read import attnres_graph
         tokens, targets, _ = data(positions=6)
         graph, base = attnres_graph(layers=1), {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
-        extra = {"base_depth": {"stack": 2}, "other": {"depth": 1.0}}
+        extra = {"base_depth": {"stack": 2}, "other": {"depth": 1.0}, "derivation": derive_for(graph, ADAM)}
     elif case == "moe":
         from tensor_engine.primitives.route import moe_block
         tokens, targets, _ = data(positions=8)
