@@ -369,7 +369,85 @@ theorem measurable_average {L : ℝ} {p : ℕ} (P : FeedbackPLProgram E.body T L
     (N : C → ℕ) (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ)
     (hf : Continuous (fun w : (Fin T → ℝ) × (Fin T → ℝ) => f w.1 w.2)) :
     Measurable (fun q => E.average N q c f) := by
-  sorry
+  classical
+  have hhist {k : ℕ} (G : E.Sample N → Fin k → ℕ → ℝ)
+      (hG : ∀ t i, Measurable fun q => G q t i) (d : C) (i : ℕ) :
+      Measurable (fun q => history E.body d (G q) i) := by
+    refine measurable_pi_iff.2 fun t => ?_
+    unfold history
+    split_ifs
+    · exact hG t i
+    · exact measurable_const
+  -- Each register reads only earlier registers and a restricted prefix of the history.
+  have hscalar {k : ℕ} (G : E.Sample N → Fin k → ℕ → ℝ)
+      (hG : ∀ t i, Measurable fun q => G q t i) :
+      ∀ b, b ≤ k → b < T → Measurable (fun q => moments E.body N (G q) b) := by
+    intro b
+    induction b using Nat.strong_induction_on with
+    | _ b ih =>
+      intro hb hbT
+      conv =>
+        enter [1, q]
+        rw [moments, dif_pos hb]
+      refine (Finset.measurable_sum _ fun i _ => ?_).div_const _
+      have hprev : Measurable (fun q => fun a : Fin b => moments E.body N (G q) a) :=
+        measurable_pi_iff.2 fun a => ih a a.isLt (a.isLt.le.trans hb) (a.isLt.trans hbT)
+      exact (P.continuous_moment hbT).measurable.comp (hprev.prodMk
+        (hhist (fun q t => G q (Fin.castLE hb t)) (fun t j => hG (Fin.castLE hb t) j)
+          (E.body.momentClass b) i))
+  have hpad {a : ℕ} (x : E.Sample N → Fin a → ℝ) (i : ℕ)
+      (hx : ∀ j, Measurable fun q => x q j) : Measurable (fun q => eg (x q) i) :=
+    (Programs.continuous_eg (k := a) i).measurable.comp (measurable_pi_iff.2 hx)
+  -- Only entries outside the reserved seed labels are read from the weight sample.
+  let W (q : E.Sample N) (z : WIdx S N) : ℝ :=
+    if h : ∀ s : Fin D, z.1 ≠ S.mat s then q.2 ⟨z, h⟩ else 0
+  have hW (z : WIdx S N) : Measurable (fun q => W q z) := by
+    unfold W
+    split_ifs with h
+    · exact (measurable_pi_apply (⟨z, h⟩ : Weight (S := S) (D := D) N)).comp measurable_snd
+    · exact measurable_const
+  have hrun : ∀ k ≤ T, ∀ (t : Fin k) (i : ℕ), Measurable (fun q => E.run N q k t i) := by
+    intro k
+    induction k with
+    | zero => exact fun _ t => t.elim0
+    | succ k ih =>
+      intro hk t i
+      have hkT : k < T := Nat.lt_of_succ_le hk
+      have hG := ih hkT.le
+      refine Fin.lastCases ?_ (fun t => ?_) t
+      · simp only [run, Fin.snoc_last]
+        by_cases hseed : k < D
+        · simp only [dif_pos hseed]
+          apply hpad
+          intro j
+          let s := E.slot.symm ⟨k, hseed⟩
+          exact (measurable_pi_apply s.2).comp ((measurable_pi_apply j).comp
+            ((measurable_pi_apply s.1).comp measurable_fst))
+        · simp only [dif_neg hseed]
+          change Measurable (fun q => next E.body N (W q) (E.run N q k) i)
+          have hI (j : ℕ) : Measurable (fun q => input E.body N (E.run N q k) j) :=
+            (P.continuous_input hkT).measurable.comp
+              ((measurable_pi_iff.2 fun b : Fin k =>
+                hscalar (fun q => E.run N q k) hG b b.isLt.le (b.isLt.trans hkT)).prodMk
+                (hhist (fun q => E.run N q k) hG (E.body.inputClass k) j))
+          -- Both matrix orientations sum products of a weight entry and a measurable input.
+          unfold next
+          split_ifs
+          all_goals
+            apply hpad
+            intro j
+            simp only [Ops.linear_apply, Ops.linearT_apply, matrix]
+            refine Measurable.mul (Finset.measurable_sum _ fun l _ => ?_) measurable_const
+            first
+            | exact (hI _).mul (hW _)
+            | exact (hW _).mul (hI _)
+      · simpa only [run, Fin.snoc_castSucc] using hG t i
+  -- Each scalar in the final test is computed using its own execution prefix.
+  have hregs : Measurable (fun q => fun b : Fin T => E.moment N q b) :=
+    measurable_pi_iff.2 fun b => hscalar (fun q => E.run N q b) (hrun b b.isLt.le) b le_rfl b.isLt
+  unfold average empiricalAverage
+  refine (Finset.measurable_sum _ fun i _ => ?_).div_const _
+  exact hf.measurable.comp (hregs.prodMk (hhist _ (hrun T le_rfl) c i))
 
 theorem average_sample (N : C → ℕ) (W : WIdx S N → ℝ) (c : C)
     (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) :
