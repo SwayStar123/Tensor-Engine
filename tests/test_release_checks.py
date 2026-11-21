@@ -114,8 +114,9 @@ def _missed(checks: dict, underpowered: bool = True) -> dict:
 def _ratchet(group, model, checks):
     """Every check passes, or misses and is listed (`listed(group, model)`), and no listed one passes."""
     missed, known = _missed(checks), set(listed(group, model))
-    assert {k: why for k, why in missed.items() if k not in known} == {}, "unlisted: add them to tests/known_misses.py"
-    assert sorted(known - set(missed)) == [], "closed: remove them from tests/known_misses.py"
+    unlisted, closed = {k: why for k, why in missed.items() if k not in known}, sorted(known - set(missed))
+    assert not unlisted, "unlisted: add them to tests/known_misses.py\n" + "\n".join(map(repr, unlisted.items()))
+    assert not closed, f"closed: remove them from tests/known_misses.py: {closed}"
 
 
 def test_the_release_models_are_the_known_miss_lists():
