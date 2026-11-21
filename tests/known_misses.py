@@ -12,7 +12,7 @@ from fractions import Fraction
 
 from tests.slope_null import Mean
 
-RELEASE_MODELS = ("llama dense", "llama gdn", "llama kda", "deepseek_v41")    # `tools.formalization_map.release_rules`
+RELEASE_MODELS = ("llama dense", "llama gdn", "llama kda", "deepseek_v41")    # `experiments.release_models`
 
 
 @dataclass(frozen=True)

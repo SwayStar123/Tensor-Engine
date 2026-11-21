@@ -2665,13 +2665,15 @@ class StepMeasure:
     (``gain`` = <G, -dW> / eta, exact), the gradient's l1 norm and squared Frobenius norm, the step's Frobenius norm
     per unit lr; per group of parameters the function-space change of the logits for a step of that group alone:
     ``aligned`` (the part along -dL/df, per unit lr, divided by |dL/df|), ``rms`` (RMS of the whole change over
-    positions and logits, per unit lr); and the loss gradient's mean square per logit."""
+    positions and logits, per unit lr), ``changes`` (by recorded tensor, the RMS of its change, per unit lr); and the
+    loss gradient's mean square per logit."""
     gain: dict
     grad_l1: dict
     grad_f2: dict
     step_fro: dict
     aligned: dict
     rms: dict
+    changes: dict
     loss_gradient_ms: float
 
 
@@ -2716,12 +2718,14 @@ def _set_rng_states(states: tuple) -> None:
 
 def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                       base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
-                      init_law: InitLaw | str = InitLaw.GAUSSIAN):
-    """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws."""
+                      init_law: InitLaw | str = InitLaw.GAUSSIAN, rules: Mapping | None = None):
+    """The shipped model (`GraphModel`, float64) at one shape, seeded, and a random batch from ``data``'s laws;
+    ``rules``: the rendered rules (default the derivation's `parameterize`)."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     shape = Shape(base, _ratios_of(ratios), base_depth or {})
     torch.default_generator.manual_seed(int(seed))     # see `measure_signals_batched`
-    model = GraphModel(graph, d, parameterize(d, optimizer), shape, init_law=init_law).double()
+    model = GraphModel(graph, d, parameterize(d, optimizer) if rules is None else rules, shape,
+                       init_law=init_law).double()
     return model, draw_inputs(model, batch, seq, data)
 
 
@@ -2848,17 +2852,19 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
                        base_depth: dict | None = None, groups: Mapping[str, Sequence[str]] | None = None,
                        eta: float = 1e-6, base_eps: float = DEFAULT_EPS,
                        base_betas: tuple[float, float] = DEFAULT_BETAS, data=None, derivation: Derivation | None = None,
-                       init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN) -> StepMeasure:
+                       init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN,
+                       rules: Mapping | None = None) -> StepMeasure:
     """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`,
     `EngineOptimizer`), in float64 on the mean loss (as `measure`'s step). ``data``: the data's laws
     (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name ->
     engine parameter names, whose function-space steps are measured (one group stepped at a time). ``eta``: the base
     lr of the measured steps, small enough that the loss is linear in it (the gains are then its first-order
     coefficients). ``base_eps``: the optimizer's damping (times each rule's eps exponent); ``base_betas``: its betas
-    (an uncorrected moment's first step reads them). ``init_law``: as `measure`'s."""
+    (an uncorrected moment's first step reads them). ``init_law``: as `measure`'s. ``rules``: the rendered rules
+    executed (default the derivation's `parameterize`)."""
     model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                       base_depth=base_depth, data=data, derivation=derivation,
-                                      init_independent_of=init_independent_of, init_law=init_law)
+                                      init_independent_of=init_independent_of, init_law=init_law, rules=rules)
     masks = _rng_states()
     logits, rec, t_out = _record_pass(graph, model, inputs, batch=batch, seq=seq, data=data)
     dl = rec[t_out.name][0].grad.detach()
@@ -2874,19 +2880,19 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
         EngineOptimizer(pgroups).step()
         _set_rng_states(masks)                      # the same dropout masks as the recorded forward
         with torch.no_grad():
-            (after,), _ = model(None, inputs=inputs)
+            (after,), recorded = model(None, record=True, inputs=inputs)
         moved = {key: saved[key] - p.detach() for key, p in keys.items()}
         with torch.no_grad():
             for key, p in keys.items():
                 p.copy_(saved[key])
-        return moved, after.detach()
-    moved, _ = step(set(keys))
+        return moved, after.detach(), recorded
+    moved, _, _ = step(set(keys))
     split = lambda key: tuple([key.rsplit("__", 1)[0], int(key.rsplit("__", 1)[1])])  # noqa: E731
     gain = {split(k): float((grads[k] * moved[k]).sum()) / eta for k in keys}
     l1 = {split(k): float(grads[k].abs().sum()) for k in keys}
     f2 = {split(k): float(grads[k].pow(2).sum()) for k in keys}
     fro = {split(k): float(moved[k].norm()) / eta for k in keys}
-    aligned, rms = {}, {}
+    aligned, rms, changes = {}, {}, {}
     before = logits.detach()
     dl_norm = float(dl.norm())
     _finite_reading(dl_norm, "the loss gradient's norm")
@@ -2894,15 +2900,17 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
         raise UnsupportedMeasurementError("the first step's aligned change is undefined at a zero loss gradient")
     for name, params in (groups or {}).items():
         active = {k for k in keys if k.rsplit("__", 1)[0] in set(params)}
-        _, after = step(active)
+        _, after, recorded = step(active)
         df = (after - before) / eta
         aligned[name] = float(-(df * dl).sum()) / dl_norm
         rms[name] = float(df.pow(2).mean().sqrt())
+        changes[name] = {t: _rms([x - y for x, y in zip(recorded[t], rec[t])]) / eta for t in recorded}
     for table, quantity in ((gain, "gain"), (l1, "gradient l1 norm"), (f2, "gradient squared norm"),
                             (fro, "step norm"), (aligned, "aligned change"), (rms, "function-space step RMS")):
         for key, value in table.items():
             _finite_reading(value, f"the first step's {quantity} of {key}")
-    return StepMeasure(gain, l1, f2, fro, aligned, rms, _finite_reading(float(dl.pow(2).mean()), "the loss gradient"))
+    return StepMeasure(gain, l1, f2, fro, aligned, rms, changes,
+                       _finite_reading(float(dl.pow(2).mean()), "the loss gradient"))
 
 
 def _ratios_of(ratios: Mapping) -> dict:

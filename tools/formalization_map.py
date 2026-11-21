@@ -1978,31 +1978,19 @@ def grid_shares() -> dict[str, dict[str, float]]:
 
 
 def release_rules() -> dict[str, dict]:
-    """The release models' rules under Adam (`tests.known_misses.RELEASE_MODELS`), rendered as the engine arm renders
-    them (`arms.engine_training`), their listed misses applied (`verification.failed`): the demos' dense Llama and its
-    GDN / KDA hybrids at the proxy (as their predictions trace them), and the DeepSeek-V4.1 replica along its trace
-    axes. Expensive (minutes, gigabytes)."""
-    import torch
-    from experiments.demos.predictions import TRACE_SEQ, proxy_config
-    from experiments.demos.plan import VARIANTS
-    from experiments.models.frontier import REPLICAS
+    """The release models' rules under Adam as released (`experiments.release_models`), their listed misses applied
+    (`verification.failed`). Expensive (minutes, gigabytes)."""
     from experiments.release import arms
-    from tensor_engine import ADAM, MultiplierFree, derive_for, parameterize, trace
+    from experiments.release_models import names, release
     from tensor_engine.verification import failed
     from tests.known_misses import RELEASE_MODELS, model_misses
+    if set(names()) != set(RELEASE_MODELS):
+        raise SystemExit(f"release models {sorted(names())} are not the known-miss list's {RELEASE_MODELS}")
     out = {}
-    for variant in VARIANTS:
-        out[f"llama {variant}"] = arms.derived(proxy_config(variant, seq=TRACE_SEQ))[2]
+    for model in names():
+        out[model] = failed(release(model).rules, model_misses(model))
         arms._cached_engine.cache_clear()        # a proxy trace holds gigabytes: one at a time
-    rep = REPLICAS["deepseek_v41"]
-    torch.manual_seed(0)
-    traced = trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
-                   axes=rep.trace_axes)
-    d = derive_for(traced.graph, ADAM)
-    out["deepseek_v41"] = parameterize(d, ADAM, MultiplierFree(), training=arms.engine_training(d))   # as the demos
-    if set(out) != set(RELEASE_MODELS):
-        raise SystemExit(f"release models {sorted(out)} are not the known-miss list's {RELEASE_MODELS}")
-    return {model: failed(rules, model_misses(model)) for model, rules in out.items()}
+    return out
 
 
 def credit_order(grid: dict[str, dict[str, float]], release: dict[str, dict]) -> tuple[list[str], list[str]]:
