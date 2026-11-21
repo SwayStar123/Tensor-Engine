@@ -15,8 +15,9 @@ FORMAL = Path(__file__).parents[1] / "formal"
 # (Rules.Forward), 32774 / 32783 (Rules.Delta), 2494 / 2494 (Rules.Backward), 44462 / 45045 (Ops.Norm); a generated
 # claim file's at most 22567 / 23150 (Generated.Norm). With PNInitHolder at Gaussian init (`TrainedDeep/Init*`,
 # `GaussShift`, `BallHolder`, `Witness7`): 47845 (Ops.Norm), 25734 (Generated.Norm); with HORTH at Gaussian init
-# (`HorthGauss`): 48166, 26055; the others within budget.
-BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 33000,
+# (`HorthGauss`): 48166, 26055; with the readout's forward claim from the joint law (`pnReadout_of_joint`): 33018
+# (Rules.Delta), 48300, 26189; the others within budget.
+BUDGETS = {"TensorEngine.Rules.Model": 30000, "TensorEngine.Rules.Forward": 33000, "TensorEngine.Rules.Delta": 34000,
            "TensorEngine.Rules.Backward": 3000, "TensorEngine.Ops.Norm": 49000}
 GENERATED_BUDGET = 27000
 
