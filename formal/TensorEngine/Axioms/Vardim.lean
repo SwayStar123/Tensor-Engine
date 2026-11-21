@@ -29,6 +29,17 @@ namespace TensorEngine
 #print axioms cdc_master_real_ratios_identity_holds
 #print axioms cdc_plus_master_real_ratios_identity_holds
 #print axioms cdc_plus_real_ratio_witness_identity_holds
+#print axioms vardim_forward_rate_identity_holds
+#print axioms vardim_complete_of_summable_identity_holds
+#print axioms vardim_as_of_summable_identity_holds
+#print axioms vardim_as_balanced_profiles_identity_holds
+#print axioms vardim_gaussian_forward_rate_identity_holds
+#print axioms vardim_gaussian_as_of_summable_identity_holds
+#print axioms vardim_balanced_rate_identity_holds
+#print axioms vardim_balanced_complete_identity_holds
+#print axioms vardim_balanced_as_of_summable_identity_holds
+#print axioms vardim_slow_min_not_as_identity_holds
+#print axioms vardim_unbalanced_transpose_not_prob_identity_holds
 #print axioms Blocks.RectMLP.executed
 #print axioms Blocks.RectMLP.limit_energy
 #print axioms Blocks.block_univ_expansion
