@@ -29,16 +29,25 @@ theorem stackedAverage_output_meanSq (S : Spec C) (N : C → ℕ) (W : WIdx S N 
   simp only [stackedRow, Fin.append_left, history, ite_true]
   rw [sq_abs, pow_two, outVec_apply S W k.isLt i]
 
+private theorem stackedRow_congr (S : Spec C) (c : C) (u : Fin T → ℝ) {μ ν : ℕ → ℝ}
+    (h : ∀ b < T, μ b = ν b) : stackedRow S c μ u = stackedRow S c ν u := by
+  unfold stackedRow
+  refine congrArg (Fin.append u) (funext fun k => ?_)
+  -- Instruction k reads only scalar indices b < k < T.
+  have hprefix : (fun b : Fin (k : ℕ) => μ b) = (fun b : Fin (k : ℕ) => ν b) :=
+    funext fun b => h b (b.isLt.trans k.isLt)
+  -- Both frozen programs read this same masked history from u.
+  let row (t : Fin (k : ℕ)) : ℝ :=
+    if ht : t.val < T then (if S.outputClass t = S.inputClass k then u ⟨t, ht⟩ else 0) else 0
+  exact congrArg (fun v : Fin (k : ℕ) → ℝ =>
+    if S.inputClass k = c then S.σ k * S.φ k v row else 0) hprefix
+
 theorem stackedRow_projectMoments (S : Spec C) (a β γ : ℕ → ℝ) (r : ℝ)
     (h : ∀ b < T, projectMoment (a b) r (β b) = γ b) (c : C) (u : Fin T → ℝ) :
     stackedRow (S.projectMoments a r) c β u = stackedRow S c γ u := by
-  -- Every scalar read of instruction k lies in the matched prefix.
-  have hprefix (k : Fin T) :
-      (fun b : Fin (k : ℕ) => projectMoment (a b) r (β b)) = (fun b : Fin (k : ℕ) => γ b) :=
-    funext fun b => h (b : ℕ) (b.isLt.trans k.isLt)
-  unfold stackedRow
-  refine congrArg (Fin.append u) (funext fun k => ?_)
-  simp only [Spec.rowInput, Spec.freeze, Spec.projectMoments, Spec.inputClass, Spec.outputClass, hprefix k]
+  -- Freezing the projected program at β feeds its projected values to S.φ.
+  change stackedRow S c (fun b => projectMoment (a b) r (β b)) u = stackedRow S c γ u
+  exact stackedRow_congr S c u h
 
 variable [Fintype C] {S : Spec C} {L : ℝ} {p : ℕ}
 
@@ -65,16 +74,10 @@ theorem stackedAverage_cvp (P : FeedbackPLProgram S T L p) (ρ : C → ℝ) (hρ
   -- Zero padding cannot alter any of the scalar coordinates read by the stack.
   have hread (μ : ℕ → ℝ) (u : Fin T → ℝ) :
       f (fun b : Fin T => μ b) u = ψ (stackedRow S c μ u) := by
-    have hprefix (k : Fin T) :
-        (fun b : Fin (k : ℕ) => Programs.eg (fun j : Fin T => μ j) b) =
-          (fun b : Fin (k : ℕ) => μ b) := by
-      funext b
-      rw [Programs.eg, dif_pos (b.isLt.trans k.isLt)]
     unfold f
-    apply congrArg ψ
-    unfold stackedRow
-    refine congrArg (Fin.append u) (funext fun k => ?_)
-    simp only [Spec.rowInput, Spec.freeze, hprefix k]
+    refine congrArg ψ (stackedRow_congr S c u ?_)
+    intro b hb
+    rw [Programs.eg, dif_pos hb]
   let Y (N : C → ℕ) (W : WIdx S N → ℝ) :=
     empiricalAverage S N (execute (S.freeze α) N W T) c (f (fun b : Fin T => α b))
   obtain ⟨hgap, hmom⟩ := executed_frozen_gap_tendsto P ρ hρ hn
