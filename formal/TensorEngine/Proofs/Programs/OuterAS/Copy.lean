@@ -25,9 +25,13 @@ theorem copy_values (M V : ℕ) {d : ℕ} (a : Fin d) (c : Fin d → ℝ) :
   · intro n hn x
     have hrow (i : Fin n) : copyTest (P.rows 1 c x i) = c a := by
       simp only [copyTest, PrimitiveProgram.rows, Outer.row, Fin.append_right]
-      rw [Outer.reg_of_le _ _ _ (Nat.zero_le 1)]
-      change (∑ _ : Fin 0 → Fin n, c a) / (n : ℝ) ^ 0 = c a
-      rw [Fintype.sum_unique, pow_zero, div_one]
+      -- The projected Fin 1 coordinate indexes register zero in the stage-one array.
+      change Outer.reg P.order (P.lineKernel c) (P.gvars c x 1) 0 i = c a
+      calc
+        -- The order-zero kernel returns the chosen scalar for the unique empty tuple.
+        _ = (∑ _ : Fin 0 → Fin n, c a) / (n : ℝ) ^ 0 :=
+          Outer.reg_of_le P.order (P.lineKernel c) (P.gvars c x 1) (Nat.zero_le 1) i
+        _ = c a := by rw [Fintype.sum_unique, pow_zero, div_one]
     have hn' : (n : ℝ) ≠ 0 := by exact_mod_cast (show n ≠ 0 by omega)
     change (∑ i, copyTest (P.rows 1 c x i)) / (n : ℝ) = c a
     simp only [hrow, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
