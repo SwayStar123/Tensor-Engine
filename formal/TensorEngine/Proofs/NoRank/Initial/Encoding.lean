@@ -88,12 +88,61 @@ theorem encoded_test_eq (h : Test r d K) :
     ∀ c s, starAverage mat tr σ φ ψ (d + K) H (Fin.snoc c s) = P.limitWith μ S h c s := by
   sorry
 
+private theorem joint_init {a k : ℕ} {f : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} (hf : Joint f) :
+    Joint (fun (m : Fin (a + 1) → ℝ) u => f (Fin.init m) u) := by
+  obtain ⟨L, p, hpl⟩ := hf
+  -- Keep the first a scalars and every row coordinate in the stacked vector.
+  let keep : Fin (a + k) → Fin ((a + 1) + k) :=
+    Fin.append (fun i : Fin a => Fin.castAdd k i.castSucc) (Fin.natAdd (a + 1))
+  have hp : GenX.Plx (fun x : Fin ((a + 1) + k) → ℝ => stacked f (fun j => x (keep j))) :=
+    LocPL.comp_pl hpl (F := fun j (_ : ℝ) x => x (keep j)) (fun j => GenX.plx_coord (keep j))
+  simpa only [Joint, stacked, keep, Fin.append_left, Fin.append_right, Fin.init] using hp.pl
+
 /-- A Moment uses an earlier scalar coordinate or its defining kernel, independently of the supplied last value. -/
 theorem moment_as_test (b : Fin (K + 1)) (hψ : Joint (P.ψ K)) :
     ∃ h : Test r d K, Joint h ∧
       (∀ n c s (q : Draw M d n), P.momentAt K c q b = P.evalWith h c s q) ∧
       ∀ c s, P.starMoment μ S K c b = P.limitWith μ S h c s := by
-  sorry
+  refine Fin.lastCases ?_ (fun j => ?_) b
+  · -- The terminal kernel reads exactly the scalar prefix preceding its own Moment.
+    let h : Test r d K := fun m u => P.ψ K (Fin.init m) u
+    refine ⟨h, joint_init hψ, ?_, ?_⟩
+    · intro n c s q
+      simpa only [Program.evalWith, h, Fin.append_snoc, Fin.init_snoc, Fin.val_last,
+        dif_pos (le_refl K), Fin.castLE_refl, fixed] using
+        (IV.momV_eq (ψ := fixed P.ψ c) q.1 (P.rows K c q) K)
+    · intro c s
+      let A := CFC.sqrt S
+      let θ := IV.thetaV P.matIndex P.tr P.σ (fixed P.input c) (fixed P.ψ c) μ A K (d + K)
+      -- The encoded coefficient at d + j stores the population Moment at j.
+      have hm (j : Fin K) : eg (fun t : Fin (d + K) => GenX.pg θ 4 t t) (d + j) =
+          P.starMoment μ S K c j := by
+        have hj : d + (j : ℕ) < d + K := Nat.add_lt_add_left j.isLt d
+        rw [eg, dif_pos hj]
+        exact GenX.pg_star4_eq (IV.encMat P.matIndex d) (IV.encTr P.tr d) (IV.encSig P.σ d)
+          (IV.encPhi μ A (fixed P.input c)) (IV.encPsi μ A (fixed P.ψ c)) (K := d + K) hj
+      -- ZMoment integrates the same kernel on the decoded row at horizon K.
+      simp only [Program.limitWith, h, Fin.append_snoc, Fin.init_snoc, Fin.val_last]
+      change IV.momLimV P.matIndex P.tr P.σ (fixed P.input c) (fixed P.ψ c) μ A K K = _
+      rw [IV.momLimV]
+      refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+      rw [IV.encPsi_add]
+      exact congrArg (fun m : Fin K → ℝ => fixed P.ψ c K m (P.limitRow μ S K c ξ)) (funext hm)
+  · -- An earlier Moment is already available at the same scalar coordinate in every row.
+    let h : Test r d K := fun m _ => m (Fin.natAdd r j.castSucc)
+    refine ⟨h, ⟨1, 0, pseudoLipschitz_coord (Fin.castAdd (d + K) (Fin.natAdd r j.castSucc))⟩, ?_, ?_⟩
+    · intro n c s q
+      by_cases hn : n = 0
+      · -- At width zero the defining average of the earlier Moment also divides by zero.
+        subst n
+        simpa only [Program.evalWith, dif_pos j.isLt.le, Nat.cast_zero, div_zero] using
+          (IV.momV_eq (ψ := fixed P.ψ c) q.1 (P.rows K c q) j)
+      · simp only [Program.evalWith, h, Fin.append_right, Fin.snoc_castSucc, Finset.sum_const,
+          Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+        exact (mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr hn : (n : ℝ) ≠ 0)).symm
+    · intro c s
+      simp only [Program.limitWith, h, Fin.append_right, Fin.snoc_castSucc, integral_const,
+        probReal_univ, one_smul]
 
 /-- Readouts use the same extra scalar, evaluated by Moment in the sample and by ZMoment in the limit. -/
 theorem readout_as_test (o : Readout r d K) (ho : o.Regular) (hψ : Joint (P.ψ K)) :
