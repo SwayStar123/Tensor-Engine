@@ -1,3 +1,4 @@
+import Mathlib.Probability.Kernel.Disintegration.StandardBorel
 import TensorEngine.Proofs.Programs.OuterRate.Program
 import TensorEngine.Proofs.ProgramsAS.Coupling
 
@@ -36,6 +37,7 @@ theorem complete_input_modification {M d : ℕ} [IsProbabilityMeasure ρ]
       (∀ᵐ ω ∂ρ, ∀ᶠ n in atTop, Y n ω = X n ω) := by
   sorry
 
+open ProbabilityTheory MeasurableSpace in
 /-- Attach each second marginal conditionally on its observation of the same original sample. -/
 theorem extend_width_couplings {A B : ℕ → Type*}
     [∀ n, MeasurableSpace (A n)] [∀ n, MeasurableSpace (B n)]
@@ -44,6 +46,50 @@ theorem extend_width_couplings {A B : ℕ → Type*}
     (π : ∀ n, Measure (A n × B n)) (hlaw : ∀ n, (π n).map Prod.fst = ρ.map (X n)) :
     ∃ Q : Measure (Ω × (∀ n, B n)), Q.map Prod.fst = ρ ∧
       ∀ n, Q.map (fun z => (X n z.1, z.2 n)) = π n := by
-  sorry
+  -- The first marginal has the full mass of the joint law.
+  letI jointProb (n : ℕ) : IsProbabilityMeasure (π n) := by
+    apply (Measure.isProbabilityMeasure_map_iff (μ := π n) measurable_fst.aemeasurable).mp
+    rw [hlaw n]
+    infer_instance
+  let law (ω : Ω) : Measure (∀ n, B n) :=
+    Measure.infinitePi fun n => (π n).condKernel (X n ω)
+  letI lawProb (ω : Ω) : IsProbabilityMeasure (law ω) := by
+    dsimp only [law]
+    infer_instance
+  -- On a finite cylinder the conditional product mass is a finite product of measurable functions.
+  have hmeas : Measurable law := by
+    refine Measurable.measure_of_isPiSystem_of_isProbabilityMeasure
+      (generateFrom_squareCylinders (α := B)).symm
+      (isPiSystem_squareCylinders (fun _ => isPiSystem_measurableSet)
+        (fun _ => MeasurableSet.univ)) ?_
+    rintro _ ⟨s, t, ht, rfl⟩
+    have ht' (i : ℕ) : MeasurableSet (t i) := ht i (Set.mem_univ i)
+    have mass (ω : Ω) : law ω ((s : Set ℕ).pi t) = ∏ i ∈ s, (π i).condKernel (X i ω) (t i) :=
+      Measure.infinitePi_pi (fun i => (π i).condKernel (X i ω)) (fun i _ => ht' i)
+    simp only [mass]
+    exact Finset.measurable_fun_prod s fun i _ => ((π i).condKernel.measurable_coe (ht' i)).comp (hm i)
+  let κ : Kernel Ω (∀ n, B n) := ⟨law, hmeas⟩
+  letI : IsMarkovKernel κ := ⟨lawProb⟩
+  refine ⟨ρ ⊗ₘ κ, Measure.fst_compProd ρ κ, fun n => ?_⟩
+  let pair := fun z : Ω × (∀ i, B i) => (X n z.1, z.2 n)
+  have hpair : Measurable pair :=
+    ((hm n).comp measurable_fst).prodMk ((measurable_pi_apply n).comp measurable_snd)
+  calc
+    (ρ ⊗ₘ κ).map pair = (ρ.map (X n)) ⊗ₘ (π n).condKernel := by
+      -- Compare the two integrals over the same original sample.
+      ext1 s hs
+      rw [Measure.map_apply hpair hs, Measure.compProd_apply (hpair hs), Measure.compProd_apply hs,
+        lintegral_map (Kernel.measurable_kernel_prodMk_left (κ := (π n).condKernel) hs) (hm n)]
+      refine lintegral_congr fun ω => ?_
+      -- Evaluation at width n recovers that factor of the conditional product.
+      have heval : (κ ω).map (fun y => y n) = (π n).condKernel (X n ω) :=
+        Measure.infinitePi_map_eval (fun i => (π i).condKernel (X i ω)) n
+      have hsection : MeasurableSet (Prod.mk (X n ω) ⁻¹' s) := measurable_prodMk_left hs
+      rw [← heval, Measure.map_apply (measurable_pi_apply n) hsection]
+    _ = π n := by
+      -- Disintegrating against the specified first marginal reconstructs the joint law.
+      have hfst : (π n).fst = ρ.map (X n) := hlaw n
+      rw [← hfst]
+      exact (π n).disintegrate (π n).condKernel
 
 end TensorEngine.Programs.OuterRate
