@@ -419,6 +419,16 @@ Fixed: a read into a per-block zero gate through no random parameter is coherent
 (`BUILT_READ_COHERENCE`), and a zero or constant matrix is no readout. Still open: a random matrix before the gate
 keeps the CLT reading, which is not derived; the referee's control fell as D^-0.38 while its later ratios fit a ~0.24
 coherent share.
+## 2026-11-21 — A bias before training-mode BatchNorm got coefficients (blind test P157, cnn)
+
+BatchNorm centres each channel over batch and positions, which removes a conv bias before it exactly. The gradient is
+rounding residue, yet the engine sized eps n^-1, lr and decay for `conv1.bias` and `conv2.bias`. Fixed: a centred norm
+whose statistic spans no feature dim is invariant to a shift the same at every position, so the bias is a
+loss-invariant parameter.
+
+The review found two maps that wrongly passed such a shift upstream: a zero-padded conv (border taps) and a reshape
+laying features out over positions. Both now stop it. Reshapes merging positions stop it too; that is conservative,
+and those biases keep their coefficients.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

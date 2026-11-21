@@ -22,10 +22,10 @@ from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from .base import (ANY, FEATURES, MAPS, PARAM, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains, PositionMap,
-                   GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError, backward_sum,
-                   constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain, rescaled,
-                   unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
+from .base import (ANY, FEATURES, MAPS, PARAM, POSITION, POSITION_WISE, SCALE, Accumulation, Dependence, OwnGains,
+                   PositionMap, GatedStatistic, Primitive, per_entry_support, Sums, UnsupportedFirstStepError,
+                   backward_sum, constant_start, gradient_formed, mapped_parameter, passes, refuse_unknown_gain,
+                   rescaled, unknown_value, weight_gradient, param_axes, same_axes, suffix_axes)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -257,9 +257,17 @@ class Norm(Primitive):
     def invariance(self, op, out, copies):
         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale); a statistic over batch or
         # positions (BatchNorm, GroupNorm) sees a different factor per position
-        # centring over features alone removes a shift the same at every feature
+        # centring over features alone removes a shift the same at every feature; over batch / position entries alone
+        # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
         position_wise = not couples_slots(op)
-        centred = {FEATURES} if op.attrs.get("norm_kind", "rms") == "layer" and position_wise else set()
+        if op.attrs.get("norm_kind", "rms") != "layer":
+            centred = set()
+        elif position_wise:
+            centred = {FEATURES}
+        elif not any(isinstance(extent, Dim) for extent in op.attrs["over"].extents):
+            centred = {POSITION}
+        else:
+            centred = set()
         scale = {SCALE} if position_wise else set()
         # centring one entry leaves 0 whatever it is
         single = _centred_single(op)
