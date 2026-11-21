@@ -1,0 +1,8 @@
+688:info: TensorEngine/Axioms/TrainedDeep.lean:19:0: 'TensorEngine.prenorm_half_unstable_coherent_own_identity_holds' depends on axioms: [propext,
+689- Classical.choice,
+690- Quot.sound]
+743:info: TensorEngine/Axioms/TrainedDeep.lean:70:0: 'TensorEngine.Rules.TrainedDeep.scaled_own_ge' depends on axioms: [propext, Classical.choice, Quot.sound]
+744:info: TensorEngine/Axioms/TrainedDeep.lean:71:0: 'TensorEngine.Rules.TrainedDeep.poolReg_of_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+745:info: TensorEngine/Axioms/TrainedDeep.lean:72:0: 'TensorEngine.Rules.TrainedDeep.stream_proj_ge' depends on axioms: [propext, Classical.choice, Quot.sound]
+746-Build completed successfully (3490 jobs).
+747-lean cache: uploaded 6 objects, 118973 bytes (156s)

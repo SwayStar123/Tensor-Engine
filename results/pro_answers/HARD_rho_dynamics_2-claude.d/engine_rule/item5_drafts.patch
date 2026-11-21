@@ -1,0 +1,144 @@
+diff -ru a/tensor_engine/assumptions.py b/tensor_engine/assumptions.py
+--- a/tensor_engine/assumptions.py	2026-11-21 13:31:32.985367081 +0000
++++ b/tensor_engine/assumptions.py	2026-11-21 13:32:20.304381614 +0000
+@@ -934,7 +934,11 @@
+     "asserted depth coherence",
+     "The user asserts the blocks' update-built changes add over depth as `Assumptions.depth_coherence` reads them "
+     "(independent, or a Gram ratio ~ L^-beta: L of them add as L^(1 - beta/2)) in place of `trained depth "
+-    "coherence`; the coherent sum's proven upper bound no longer covers the reading.")
++    "coherence`; the coherent sum's proven upper bound no longer covers the reading. Read as independent where every "
++    "hidden lr keeps its depth exponent (a step invariant to the gradient's scale), it is TP VI's 'scaling only the "
++    "blocks', (alpha, gamma) = (1/2, 0), unstable during training by its Claim 7.2 (heuristic; block depth 1, no "
++    "norm), and one sign step of a dense ReLU two-matrix unit already gives the writes a Gram ratio bounded below "
++    "in L (width-first limit recursion; its exchange with exact sign and ReLU is open).")
+ 
+ BUILT_READ_COHERENCE = Stated(
+     "built read coherence",
+diff -ru a/tensor_engine/depth_law.py b/tensor_engine/depth_law.py
+--- a/tensor_engine/depth_law.py	2026-11-21 13:31:32.973444135 +0000
++++ b/tensor_engine/depth_law.py	2026-11-21 13:32:20.297372845 +0000
+@@ -34,8 +34,12 @@
+     "c* = s* ||E_T|| / (d~ Q_T^1/2), d~ the raw per-unit-factor write RMS). rho_T is that ratio, not a mean pair cosine and not a per-step "
+     "coherence; it depends on T and is never reused along the duration axis. Along depth rho_T(L) = rho_0 (L / L0)^-g, "
+     "with (rho_0, g) asserted and assumed equal on the base run (L0 its depth); the sum's asymptotic exponent is "
+-    "max(1/2, 1 - g/2). It replaces `trained depth coherence` (the L >> L* limit) in the law's report. A property of "
+-    "the run, not of the graph: supplied, never derived.")
++    "max(1/2, 1 - g/2) for g >= 0; under g < 0 rho_T rises with depth and the assertion ends where it reaches 1. It "
++    "replaces `trained depth coherence` (the L >> L* limit) in the law's report. A property of the run and of the "
++    "base constants, not of the graph: supplied, never derived (retune the constants, re-assert it). Where every "
++    "hidden lr has the same depth exponent at both ends (a step invariant to the gradient's scale), rho_0 = 0 with "
++    "g = 0 is TP VI's 'scaling only the blocks', (alpha, gamma) = (1/2, 0), which its Claim 7.2 puts outside the "
++    "parametrizations stable during training (alpha + gamma >= 1; a heuristic claim, block depth 1, no norm).")
+ 
+ DEPTH_FREE_MAKEUP = Stated(
+     "depth-free stream makeup",
+@@ -50,7 +54,7 @@
+ @dataclass(frozen=True)
+ class RunCoherence:
+     """The asserted (rho_0, g) of `RUN_DEPTH_COHERENCE`, exact rationals: rho_0 in [0, 1] at the base depth, the drift
+-    g >= 0 (g = 0 an assertion, not a default)."""
++    g of either sign (g = 0 an assertion, not a default; `at` refuses a depth where rho_T passes 1)."""
+     rho: Fraction
+     drift: Fraction
+ 
+@@ -62,11 +66,9 @@
+             object.__setattr__(self, name, Fraction(value))
+         if not 0 <= self.rho <= 1:
+             raise ValueError(f"rho = {self.rho} is outside [0, 1]")
+-        if self.drift < 0:
+-            raise ValueError(f"drift = {self.drift} is negative")
+ 
+     def at(self, depth: float, base_depth: int) -> float:
+-        """rho_T at ``depth``; ValueError past 1 (a drift asserted below the base depth can exceed it)."""
++        """rho_T at ``depth``; ValueError past 1 (below the base depth under g > 0, above it under g < 0)."""
+         rho = float(self.rho) * (depth / base_depth) ** -float(self.drift)
+         if rho > 1:
+             raise ValueError(f"rho_T({depth}) = {rho} > 1 under rho_0 = {self.rho}, g = {self.drift}")
+@@ -78,8 +80,8 @@
+     """One coefficient's depth factor, target over base: L^e_ind (1 + (L - 1) rho)^(e_coh - e_ind). ``ratio``: its
+     value at the asserted rho; None when rho is not asserted. ``bounds``: the rho = 0 and rho = 1 ratios
+     (L / L0)^e_ind and (L / L0)^e_coh, the range of a depth-constant rho on both runs. Both rest on
+-    `DEPTH_FREE_MAKEUP`; without it the factor is undetermined. A drift g > 1 can leave the bounds (the base run then
+-    sums its blocks more coherently than the target)."""
++    `DEPTH_FREE_MAKEUP`; without it the factor is undetermined. A drift g > 1 or g < 0 can leave the bounds (one run
++    then sums its blocks more coherently than a depth-constant rho allows the other)."""
+     independent: Fraction       # e_ind, the depth exponent at rho = 0
+     coherent: Fraction          # e_coh, the exponent rho > 0 recovers as L -> infinity
+     ratio: float | None
+diff -ru a/tests/references.py b/tests/references.py
+--- a/tests/references.py	2026-11-21 13:31:32.997370609 +0000
++++ b/tests/references.py	2026-11-21 16:05:49.462637103 +0000
+@@ -450,6 +450,26 @@
+ # Complete(d)P derives no depth rule (CompleteP's general-alpha table; alpha in {1/2, 1} both transfer empirically,
+ # `docs/papers/complete_d_p.md:67,112`), so it has no entry.
+ 
++# The engine's independent end (`Coherence.INDEPENDENT`, `depth_law`'s rho = 0) under a step invariant to the
++# gradient's scale: branch multiplier L^-1/2, every hidden lr depth-free (`depth_factors`: lr (e_ind, e_coh) = (0, 0)).
++# In TP VI's (alpha, gamma) (branch L^-alpha, hidden lr eta n^-1 L^-gamma, the effective lr L^-gamma for Adam,
++# `docs/papers/tp6.md:101`) that is "scaling only the blocks", (1/2, 0) (`docs/papers/tp6.md:102`), which Claim 7.2
++# excludes: stable during training iff alpha + gamma >= 1 (`docs/papers/tp6.md:147`; phase diagram `:105`). A claim
++# with a heuristic proof, for block depth 1 without a norm; the paper states no eps rule (`docs/papers/tp6.md:111`).
++# Complete(d)P's alpha = 1/2 column is not this end either: its hidden lr moves as m_L^(alpha - 1)
++# (`docs/papers/complete_d_p.md:67,122`), only its residual multiplier m_L^-alpha matches.
++INDEPENDENT_END_UNDER_ADAM = {
++    ("TP6", "alpha_gamma"): (Fraction(1, 2), Fraction(0)),              # the engine's end in the paper's coordinates
++    ("TP6", "stable_during_training"): False,                           # Claim 7.2 at alpha + gamma = 1/2
++    ("COMPLETE_D_P_ALPHA_HALF", "hidden_lr"): Mono.of(depth="-1/2"),    # where the engine's end has L^0
++}
++KNOWN_DISAGREEMENTS[("INDEPENDENT_END_UNDER_ADAM", "TP6", "stable_during_training")] = (
++    "The engine ships this end as `depth_law`'s rho = 0 limit and as an asserted reading "
++    "(`ASSERTED_DEPTH_COHERENCE`), never as its default: with rho asserted 0 it predicts a depth-free makeup at "
++    "branch L^-1/2 and a depth-free hidden lr, where TP VI Claim 7.2 has the features blow up with depth. The "
++    "width-first one-step recursion (dense ReLU two-matrix units, sign step; its exchange with exact sign and ReLU "
++    "open) sides with the paper: the assertion rho = 0 is false there, not the law.")
++
+ _DEPTH_DESIDERATUM = (
+     "Not a coherence disagreement: every paper that analyses it has own updates coherent and init-map propagated "
+     "changes independent, matching the engine's stated init-map reading (`rules.depth_coherence`). The multiplier follows "
+diff -ru a/tests/test_depth_law.py b/tests/test_depth_law.py
+--- a/tests/test_depth_law.py	2026-11-21 13:31:33.005310345 +0000
++++ b/tests/test_depth_law.py	2026-11-21 13:32:20.308191463 +0000
+@@ -179,7 +179,27 @@
+         RunCoherence(rho, 0)
+ 
+ 
+-@pytest.mark.parametrize("drift", (Fraction(-1, 4), 0.5))
+-def test_the_drift_is_an_exact_nonnegative_rational(drift):
++def test_the_drift_is_an_exact_rational():
+     with pytest.raises(ValueError):
+-        RunCoherence(Fraction(1, 2), drift)
++        RunCoherence(Fraction(1, 2), 0.5)
++
++
++def test_a_rising_rho_gives_the_factor_at_each_depths_own_rho(case):
++    """g < 0: rho_T(L) = rho_0 (L / L0)^-g above rho_0; the ratio is the factor at each depth's own rho, with the
++    ends' exponents the derivation solved."""
++    derivation, optimizer, solved = case
++    coherence = RunCoherence(Fraction(1, 10), Fraction(-1, 10))
++    rho = float(coherence.rho) * (L / L0) ** float(-coherence.drift)
++    assert float(coherence.rho) < coherence.at(L, L0) == pytest.approx(rho, rel=1e-12)
++    for key, factor in depth_factors(derivation, optimizer, L0, L, coherence).factors.items():
++        e_ind, e_coh = (float(solved[how][key]) for how in (Coherence.INDEPENDENT, Coherence.ALIGNED))
++        expected = (L / L0) ** e_ind * ((1 + (L - 1) * rho) / (1 + (L0 - 1) * float(coherence.rho))) ** (e_coh - e_ind)
++        assert factor.ratio == pytest.approx(expected, rel=1e-12), key
++
++
++def test_a_rising_rho_past_one_is_refused(case):
++    """The negative control of a negative drift: rho_0 (L / L0)^-g > 1 at the target depth has no factor."""
++    derivation, optimizer, _ = case
++    coherence = RunCoherence(Fraction(1, 2), Fraction(-1, 2))     # 1/2 * 8^(1/2) > 1 at L / L0 = 8
++    with pytest.raises(ValueError, match="> 1"):
++        depth_factors(derivation, optimizer, L0, L, coherence)
+diff -ru a/tests/test_desiderata.py b/tests/test_desiderata.py
+--- a/tests/test_desiderata.py	2026-11-21 13:31:33.013149984 +0000
++++ b/tests/test_desiderata.py	2026-11-21 13:32:20.316199340 +0000
+@@ -1413,7 +1413,8 @@
+     sum of the blocks' stable updates (L * own <= 1 when own updates add coherently), and non-laziness asks it to be at
+     least the block's init scale, so the multiplier is at most L^-1, hence exactly L^-1. If the blocks' own changes are
+     read as adding incoherently by changing the stated depth-coherence policy, the same argument gives L^-1/2
+-    (Complete(d)P's side): the exponent is the desideratum plus the selected policy, with no pivot left for the order."""
++    (Complete(d)P's alpha = 1/2 residual multiplier only: its hidden lr moves as m_L^-1/2 there, the engine's does
++    not): the exponent is the desideratum plus the selected policy, with no pivot left for the order."""
+     patch_depth_coherence(monkeypatch, shared=alignment, local=alignment, prop_grown=alignment)
+     d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
+     assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=exponent)

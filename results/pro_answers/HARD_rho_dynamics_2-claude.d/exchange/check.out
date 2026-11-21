@@ -1,0 +1,30 @@
+limit rho_1 (recursion, 2e6 particles): 0.1442
+
+[A] true network vs ideal program on the same weights: max over program vectors of ||x - x~||_n ; rho
+n=  250  max gap 0.2193  gap*sqrt(n) 3.47  rho true 0.1672  rho ideal 0.1678
+n=  500  max gap 0.1926  gap*sqrt(n) 4.31  rho true 0.1474  rho ideal 0.1535
+n= 1000  max gap 0.1610  gap*sqrt(n) 5.09  rho true 0.1508  rho ideal 0.1405
+n= 2000  max gap 0.1298  gap*sqrt(n) 5.81  rho true 0.1394  rho ideal 0.1410
+n= 4000  max gap 0.1133  gap*sqrt(n) 7.16  rho true 0.1422  rho ideal 0.1425
+
+[B] counting lemma, true network: fraction of |x_i| <= eps vs the Gaussian limit 2 Phi(eps/sd) - 1 (worst vector)
+n=  500 eps= 0.30  max fraction 0.3140  worst deviation: empirical 0.2900 limit 0.2358 (h0_0)
+n=  500 eps= 0.10  max fraction 0.1040  worst deviation: empirical 0.0620 limit 0.0912 (u_3)
+n=  500 eps= 0.03  max fraction 0.0340  worst deviation: empirical 0.0120 limit 0.0274 (u_3)
+n=  500 eps= 0.01  max fraction 0.0160  worst deviation: empirical 0.0160 limit 0.0066 (z0_0)
+n= 2000 eps= 0.30  max fraction 0.3535  worst deviation: empirical 0.1660 limit 0.1870 (h0_2)
+n= 2000 eps= 0.10  max fraction 0.1210  worst deviation: empirical 0.0970 limit 0.0847 (u_2)
+n= 2000 eps= 0.03  max fraction 0.0425  worst deviation: empirical 0.0425 limit 0.0331 (d_3)
+n= 2000 eps= 0.01  max fraction 0.0165  worst deviation: empirical 0.0165 limit 0.0110 (d_3)
+
+[C] exact vs eps-smoothed network (sgn_eps = clip(x/eps,-1,1), 1_eps = clip(z/eps,0,1)), same weights: max gap, rho
+n=  500 eps= 0.300  max gap 0.1686  gap/sqrt(eps) 0.308  rho exact 0.1623 smooth 0.1527
+n=  500 eps= 0.100  max gap 0.0956  gap/sqrt(eps) 0.302  rho exact 0.1623 smooth 0.1600
+n=  500 eps= 0.030  max gap 0.0564  gap/sqrt(eps) 0.326  rho exact 0.1623 smooth 0.1616
+n=  500 eps= 0.010  max gap 0.0404  gap/sqrt(eps) 0.404  rho exact 0.1623 smooth 0.1617
+n=  500 eps= 0.003  max gap 0.0259  gap/sqrt(eps) 0.473  rho exact 0.1623 smooth 0.1623
+n= 2000 eps= 0.300  max gap 0.1918  gap/sqrt(eps) 0.350  rho exact 0.1357 smooth 0.1269
+n= 2000 eps= 0.100  max gap 0.1094  gap/sqrt(eps) 0.346  rho exact 0.1357 smooth 0.1351
+n= 2000 eps= 0.030  max gap 0.0595  gap/sqrt(eps) 0.344  rho exact 0.1357 smooth 0.1361
+n= 2000 eps= 0.010  max gap 0.0398  gap/sqrt(eps) 0.398  rho exact 0.1357 smooth 0.1356
+n= 2000 eps= 0.003  max gap 0.0234  gap/sqrt(eps) 0.426  rho exact 0.1357 smooth 0.1355

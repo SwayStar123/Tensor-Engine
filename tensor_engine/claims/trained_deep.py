@@ -51,7 +51,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.Witness.wnet_bsym", "Rules.TrainedDeep.Witness.hist_adamHalf",
     "Rules.TrainedDeep.Witness.histHalf_nonzero", "Rules.TrainedDeep.Witness.witness_half_hist",
     "Rules.TrainedDeep.PNNet.db_two", "Rules.TrainedDeep.Witness.histNetH_half0",
-    "Rules.TrainedDeep.scaled_own_ge", "Rules.TrainedDeep.pool_gram", "Rules.TrainedDeep.poolReg_of_bound",
+    "Rules.TrainedDeep.scaled_own_ge", "Rules.TrainedDeep.poolReg_of_bound", "Rules.TrainedDeep.stream_proj_ge",
 )
 
 _SEMANTICS = (

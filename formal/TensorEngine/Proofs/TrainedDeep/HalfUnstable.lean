@@ -11,6 +11,8 @@
      map zero, first step (no grown part) a rank-one sign step -η σ τ_lᵀ. Then prop = 0 and every block's own change
      is a positive multiple of -σ, so the floor holds with ρ0 = (κmin / κmax)²; `zl_unstable` is such a network on a
      growing depth ray (width 1, deterministic), whose stream change is unbounded at k² L ≥ k0².
+   * `stream_proj_ge` (one draw, no pooling): if every block's total change has cross(w, ·) ≥ a ≥ 0 for one vector
+     w, then k² (L a)² ≤ ms w · ms(s_L - s_0).
    The pooled Gram identity Q = D + X is claims.EQUICORRELATED_SUM (`rules._effective_count`'s source) applied per
    coordinate (`equicorrelated_ms`, `pool_gram`). Scope: `db`, `ss` are the engine's channel decomposition of the
    change, not the executed trained network. The floor is a hypothesis except in the zero-last-map instance. -/
@@ -504,6 +506,35 @@ theorem stream_change_ge {N : ℝ} {L : ℕ} (hp : PoolReg (E N) L (M.propFam N)
       · simp only [Set.indicator_of_notMem h, mul_zero, add_zero, le_refl]
     rw [integral_add i1 i2, integral_const_mul, integral_const_mul] at h
     exact h
+
+/-- **The projection form, at one draw**: if every block's total change has normalised inner product at least a ≥ 0
+    with one vector w, then k² (L a)² ≤ ms w · ms(s_L - s_0). No pooling and no HDEPTH; at k² L ≥ k0² the stream
+    change is at least k0² L a² / ms w. -/
+theorem stream_proj_ge (M : PNNet Ω d0 n m d3) (N : ℝ) (ω : Ω N) (L : ℕ) (w : Fin (n N) → ℝ) {a : ℝ} (ha : 0 ≤ a)
+    (h : ∀ l < L, a ≤ crossN w (fun i => M.propFam N l ω i + M.ownFam N l ω i)) :
+    M.kres N ^ 2 * (L * a) ^ 2 ≤ ms (n N) w * ms (n N) (fun i => M.ss N ω L i - M.ss N ω 0 i) := by
+  have e : crossN w (fun i => M.ss N ω L i - M.ss N ω 0 i)
+      = M.kres N * ∑ l ∈ range L, crossN w (fun i => M.propFam N l ω i + M.ownFam N l ω i) := by
+    rw [M.ss_sub N ω L]
+    simp only [crossN]
+    rw [← Finset.sum_div, ← mul_div_assoc]
+    congr 1
+    rw [Finset.sum_comm, Finset.mul_sum]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [← Finset.mul_sum]
+    ring
+  have hs : (L : ℝ) * a ≤ ∑ l ∈ range L, crossN w (fun i => M.propFam N l ω i + M.ownFam N l ω i) := by
+    have := Finset.sum_le_sum fun l (hl : l ∈ range L) => h l (Finset.mem_range.1 hl)
+    simpa using this
+  have hcs : crossN w (fun i => M.ss N ω L i - M.ss N ω 0 i) ^ 2
+      ≤ ms (n N) w * ms (n N) (fun i => M.ss N ω L i - M.ss N ω 0 i) := by
+    simp only [crossN, ms, Ops.meanSquare_eq]
+    rw [div_pow, div_mul_div_comm, ← pow_two]
+    exact div_le_div_of_nonneg_right (Finset.sum_mul_sq_le_sq_mul_sq _ _ _) (by positivity)
+  rw [e, mul_pow] at hcs
+  have hLa : 0 ≤ (L : ℝ) * a := by positivity
+  have := pow_le_pow_left₀ hLa hs 2
+  nlinarith [sq_nonneg (M.kres N)]
 
 /-- A depth-free own change with a correlation floor at the alpha = 1/2 multiplier: k² L ≥ k0², D_own ≥ d L and
     X_own ≥ ρ0 (L - 1) D_own give k² X_own ≥ ρ0 k0² d (L - 1). -/

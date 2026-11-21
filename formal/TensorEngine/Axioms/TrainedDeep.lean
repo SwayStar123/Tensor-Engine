@@ -68,7 +68,7 @@ namespace TensorEngine
 #print axioms Rules.TrainedDeep.PNNet.db_two
 #print axioms Rules.TrainedDeep.Witness.histNetH_half0
 #print axioms Rules.TrainedDeep.scaled_own_ge
-#print axioms Rules.TrainedDeep.pool_gram
 #print axioms Rules.TrainedDeep.poolReg_of_bound
+#print axioms Rules.TrainedDeep.stream_proj_ge
 
 end TensorEngine

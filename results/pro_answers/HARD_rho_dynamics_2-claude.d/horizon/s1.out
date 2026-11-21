@@ -1,0 +1,58 @@
+scan: min/max over c in [1e-3, 1e2] (47 pts) of d ln J/d ln c and d ln rho/d ln c; monotone M?
+e=(0.05,0.05) L=2: rho 0.00224..0.00240  dlnJ/dlnc in [-0.000,+0.000]  dlnrho/dlnc in [-0.012,+0.048]  F' in [-0.000,+0.000]  M increasing: True
+e=(0.05,0.05) L=4: rho 0.00227..0.00388  dlnJ/dlnc in [-0.000,+0.002]  dlnrho/dlnc in [-0.005,+0.270]  F' in [-0.001,+0.000]  M increasing: True
+e=(0.05,0.05) L=16: rho 0.00228..0.00546  dlnJ/dlnc in [-0.000,+0.021]  dlnrho/dlnc in [-0.003,+0.413]  F' in [-0.010,+0.000]  M increasing: True
+e=(0.05,0.05) L=64: rho 0.00228..0.00444  dlnJ/dlnc in [-0.000,+0.056]  dlnrho/dlnc in [-0.004,+0.339]  F' in [-0.027,+0.000]  M increasing: True
+e=(0.1,0.1) L=2: rho 0.00877..0.00913  dlnJ/dlnc in [-0.000,+0.000]  dlnrho/dlnc in [-0.013,+0.034]  F' in [-0.000,+0.000]  M increasing: True
+e=(0.1,0.1) L=4: rho 0.00892..0.01373  dlnJ/dlnc in [-0.000,+0.007]  dlnrho/dlnc in [-0.005,+0.222]  F' in [-0.003,+0.000]  M increasing: True
+e=(0.1,0.1) L=16: rho 0.00895..0.01540  dlnJ/dlnc in [-0.000,+0.043]  dlnrho/dlnc in [-0.004,+0.284]  F' in [-0.021,+0.000]  M increasing: True
+e=(0.1,0.1) L=64: rho 0.00889..0.01056  dlnJ/dlnc in [-0.018,+0.050]  dlnrho/dlnc in [-0.045,+0.130]  F' in [-0.025,+0.009]  M increasing: True
+e=(0.3,0.3) L=2: rho 0.06083..0.07146  dlnJ/dlnc in [-0.004,-0.000]  dlnrho/dlnc in [-0.062,-0.000]  F' in [+0.000,+0.002]  M increasing: True
+e=(0.3,0.3) L=4: rho 0.07007..0.07267  dlnJ/dlnc in [-0.004,+0.007]  dlnrho/dlnc in [-0.024,+0.038]  F' in [-0.003,+0.002]  M increasing: True
+e=(0.3,0.3) L=16: rho 0.05203..0.07144  dlnJ/dlnc in [-0.065,-0.000]  dlnrho/dlnc in [-0.137,-0.000]  F' in [+0.000,+0.033]  M increasing: True
+e=(0.3,0.3) L=64: rho 0.02869..0.07139  dlnJ/dlnc in [-0.219,-0.000]  dlnrho/dlnc in [-0.299,-0.000]  F' in [+0.000,+0.111]  M increasing: True
+e=(0.4167,0.5385) L=2: rho 0.11911..0.16302  dlnJ/dlnc in [-0.015,-0.000]  dlnrho/dlnc in [-0.126,-0.000]  F' in [+0.000,+0.008]  M increasing: True
+e=(0.4167,0.5385) L=4: rho 0.12276..0.16301  dlnJ/dlnc in [-0.034,-0.000]  dlnrho/dlnc in [-0.117,-0.000]  F' in [+0.000,+0.017]  M increasing: True
+e=(0.4167,0.5385) L=16: rho 0.08424..0.16295  dlnJ/dlnc in [-0.152,-0.000]  dlnrho/dlnc in [-0.242,-0.000]  F' in [+0.000,+0.077]  M increasing: True
+e=(0.4167,0.5385) L=64: rho 0.04903..0.16281  dlnJ/dlnc in [-0.322,-0.000]  dlnrho/dlnc in [-0.382,-0.000]  F' in [+0.000,+0.162]  M increasing: True
+e=(1.0,1.0) L=2: rho 0.23333..0.38011  dlnJ/dlnc in [-0.048,-0.000]  dlnrho/dlnc in [-0.210,-0.000]  F' in [+0.000,+0.024]  M increasing: True
+e=(1.0,1.0) L=4: rho 0.21148..0.38008  dlnJ/dlnc in [-0.110,-0.000]  dlnrho/dlnc in [-0.244,-0.000]  F' in [+0.000,+0.056]  M increasing: True
+e=(1.0,1.0) L=16: rho 0.14627..0.37995  dlnJ/dlnc in [-0.264,-0.000]  dlnrho/dlnc in [-0.341,-0.000]  F' in [+0.000,+0.133]  M increasing: True
+e=(1.0,1.0) L=64: rho 0.09638..0.37957  dlnJ/dlnc in [-0.395,-0.000]  dlnrho/dlnc in [-0.431,-0.000]  F' in [+0.000,+0.198]  M increasing: True
+e=(3.0,3.0) L=2: rho 0.36016..0.76458  dlnJ/dlnc in [-0.113,-0.000]  dlnrho/dlnc in [-0.322,-0.000]  F' in [+0.000,+0.058]  M increasing: True
+e=(3.0,3.0) L=4: rho 0.32015..0.76448  dlnJ/dlnc in [-0.197,-0.000]  dlnrho/dlnc in [-0.335,-0.000]  F' in [+0.000,+0.100]  M increasing: True
+e=(3.0,3.0) L=16: rho 0.26944..0.76410  dlnJ/dlnc in [-0.289,-0.000]  dlnrho/dlnc in [-0.334,-0.000]  F' in [+0.000,+0.145]  M increasing: True
+e=(3.0,3.0) L=64: rho 0.24597..0.76281  dlnJ/dlnc in [-0.315,-0.000]  dlnrho/dlnc in [-0.328,-0.000]  F' in [+0.000,+0.158]  M increasing: True
+e=(0.5,0.05) L=2: rho 0.04022..0.04454  dlnJ/dlnc in [-0.003,+0.000]  dlnrho/dlnc in [-0.063,+0.002]  F' in [-0.000,+0.001]  M increasing: True
+e=(0.5,0.05) L=4: rho 0.04415..0.04705  dlnJ/dlnc in [-0.005,+0.005]  dlnrho/dlnc in [-0.045,+0.042]  F' in [-0.003,+0.003]  M increasing: True
+e=(0.5,0.05) L=16: rho 0.03183..0.04449  dlnJ/dlnc in [-0.062,-0.000]  dlnrho/dlnc in [-0.171,-0.000]  F' in [+0.000,+0.032]  M increasing: True
+e=(0.5,0.05) L=64: rho 0.01653..0.04448  dlnJ/dlnc in [-0.215,-0.000]  dlnrho/dlnc in [-0.342,-0.000]  F' in [+0.000,+0.109]  M increasing: True
+e=(0.05,0.5) L=2: rho 0.06183..0.08256  dlnJ/dlnc in [-0.006,-0.000]  dlnrho/dlnc in [-0.084,-0.000]  F' in [+0.000,+0.003]  M increasing: True
+e=(0.05,0.5) L=4: rho 0.07534..0.08255  dlnJ/dlnc in [-0.008,+0.007]  dlnrho/dlnc in [-0.043,+0.038]  F' in [-0.004,+0.004]  M increasing: True
+e=(0.05,0.5) L=16: rho 0.06397..0.08250  dlnJ/dlnc in [-0.041,-0.000]  dlnrho/dlnc in [-0.080,-0.000]  F' in [+0.000,+0.020]  M increasing: True
+e=(0.05,0.5) L=64: rho 0.03857..0.08238  dlnJ/dlnc in [-0.183,-0.000]  dlnrho/dlnc in [-0.237,-0.000]  F' in [+0.000,+0.092]  M increasing: True
+e=(3.0,0.1) L=2: rho 0.10372..0.15700  dlnJ/dlnc in [-0.024,-0.000]  dlnrho/dlnc in [-0.206,-0.000]  F' in [+0.000,+0.012]  M increasing: True
+e=(3.0,0.1) L=4: rho 0.09538..0.15700  dlnJ/dlnc in [-0.063,-0.000]  dlnrho/dlnc in [-0.235,-0.000]  F' in [+0.000,+0.032]  M increasing: True
+e=(3.0,0.1) L=16: rho 0.07491..0.15699  dlnJ/dlnc in [-0.179,-0.000]  dlnrho/dlnc in [-0.292,-0.000]  F' in [+0.000,+0.091]  M increasing: True
+e=(3.0,0.1) L=64: rho 0.04883..0.15697  dlnJ/dlnc in [-0.341,-0.000]  dlnrho/dlnc in [-0.408,-0.000]  F' in [+0.000,+0.172]  M increasing: True
+e=(0.1,3.0) L=2: rho 0.38321..0.74805  dlnJ/dlnc in [-0.090,-0.000]  dlnrho/dlnc in [-0.264,-0.000]  F' in [+0.000,+0.046]  M increasing: True
+e=(0.1,3.0) L=4: rho 0.36234..0.74792  dlnJ/dlnc in [-0.165,-0.000]  dlnrho/dlnc in [-0.274,-0.000]  F' in [+0.000,+0.084]  M increasing: True
+e=(0.1,3.0) L=16: rho 0.29589..0.74739  dlnJ/dlnc in [-0.271,-0.000]  dlnrho/dlnc in [-0.313,-0.000]  F' in [+0.000,+0.136]  M increasing: True
+e=(0.1,3.0) L=64: rho 0.25302..0.74586  dlnJ/dlnc in [-0.320,-0.000]  dlnrho/dlnc in [-0.333,-0.000]  F' in [+0.000,+0.160]  M increasing: True
+
+continuum (c = c0/L, L = inf): d ln rho/d ln A over A in [1e-3, 1e4]; uniqueness needs > -1
+e=(0.05,0.05): rho 0.00229 -> 0.00106; d ln rho/d ln A in [-0.2459,-0.0000]
+e=(0.3,0.3): rho 0.07148 -> 0.01569; d ln rho/d ln A in [-0.2472,-0.0000]
+e=(0.4167,0.5385): rho 0.16307 -> 0.03815; d ln rho/d ln A in [-0.2161,-0.0000]
+e=(1.0,1.0): rho 0.38021 -> 0.10500; d ln rho/d ln A in [-0.1770,-0.0001]
+e=(3.0,3.0): rho 0.76489 -> 0.44980; d ln rho/d ln A in [-0.0638,-0.0001]
+e=(3.0,0.1): rho 0.15699 -> 0.02177; d ln rho/d ln A in [-0.3762,-0.0000]
+e=(0.1,3.0): rho 0.74850 -> 0.44633; d ln rho/d ln A in [-0.0677,-0.0001]
+
+S5: L* of the rho = 0 rule: smallest L with (L-1) rho_1(L; c0 L^-1/2) >= 1 (step-1 makeup^2 doubled); 1 + 1/rho_2 for comparison
+e=(0.05,0.05): 1+1/rho_2 = 432.9 | c0=0.3: L*=451 (rho=0.00222) | c0=1.0: L*=430 (rho=0.00233) | c0=3.0: L*=460 (rho=0.00218)
+e=(0.1,0.1): 1+1/rho_2 = 109.0 | c0=0.3: L*=116 (rho=0.00876) | c0=1.0: L*=111 (rho=0.00909) | c0=3.0: L*=122 (rho=0.00831)
+e=(0.2,0.2): 1+1/rho_2 = 28.0 | c0=0.3: L*=32 (rho=0.03318) | c0=1.0: L*=32 (rho=0.03298) | c0=3.0: L*=36 (rho=0.02867)
+e=(0.3,0.3): 1+1/rho_2 = 13.0 | c0=0.3: L*=16 (rho=0.06895) | c0=1.0: L*=17 (rho=0.06516) | c0=3.0: L*=20 (rho=0.05372)
+e=(0.4167,0.5385): 1+1/rho_2 = 5.6 | c0=0.3: L*=8 (rho=0.15407) | c0=1.0: L*=9 (rho=0.13553) | c0=3.0: L*=11 (rho=0.10685)
+e=(1.0,1.0): 1+1/rho_2 = 2.1 | c0=0.3: L*=4 (rho=0.35096) | c0=1.0: L*=5 (rho=0.27903) | c0=3.0: L*=6 (rho=0.21184)

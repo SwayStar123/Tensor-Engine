@@ -1,0 +1,31 @@
+== convergence of the exact recursion to the closed form (c = c0/L)
+c0=1.5 rb=0.475 e=(0.3636,0.5556) closed 0.235033: L=64: 0.232480  L=256: 0.232859  L=1024: 0.233711  L=4096: 0.234313  L=16384: 0.234658
+c0=6.0 rb=0.475 e=(0.3636,0.5556) closed 0.114260: L=64: 0.124448  L=256: 0.114904  L=1024: 0.113246  L=4096: 0.113409  L=16384: 0.113748
+c0=20.0 rb=0.1 e=(1.0,1.0) closed 0.043859: L=64: 0.054156  L=256: 0.047265  L=1024: 0.044284  L=4096: 0.043503  L=16384: 0.043522
+== Theorem A2.1 bounds: lower <= rho_1 <= upper on a grid; shape x*rho at large x (y small)
+grid points 1188, violations 0; min rho/lower 1.36; min upper/rho 1.12
+x * rho_1 at L=1024 (y = x^2/L), e=(.3636,.5556), rb=.475: x=1: 0.2534  x=3: 0.5295  x=10: 0.7475  x=30: 0.8243
+   ODE prediction of lim x*rho (x->inf): 2 sqrt(rb*Xit) = 0.8867416948297044  closed-form x*rho at x=10,30,100,1000: [0.7528, 0.8354, 0.8691, 0.8845]
+fixed L=64, c large (y not small): rho_1 at c=.1,.3,1,3,10,30:  [np.float64(0.11982), np.float64(0.05989), np.float64(0.03559), np.float64(0.03187), np.float64(0.03146), np.float64(0.03143)]
+c = L^-1/2 (alpha=1/2): L, rho_1, rho*sqrt(L), makeup2, makeup2/sqrt(L):
+   L=16: rho 0.17759  rho sqrtL 0.7104  makeup2 3.545  /sqrtL 0.8862
+   L=64: rho 0.10479  rho sqrtL 0.8383  makeup2 7.152  /sqrtL 0.8940
+   L=256: rho 0.05387  rho sqrtL 0.8620  makeup2 13.799  /sqrtL 0.8624
+   L=1024: rho 0.02602  rho sqrtL 0.8327  makeup2 26.102  /sqrtL 0.8157
+   L=4096: rho 0.01233  rho sqrtL 0.7890  makeup2 49.227  /sqrtL 0.7692
+== law E loop c^2 L J = chat^2: roots, cL, rho, makeup2, monotone g
+e=(0.3636,0.5556) rb=0.475 chat=0.3: L=4: n_roots 1 mono True cL 0.448 rho 0.2651 mk2 0.064 | L=16: n_roots 1 mono True cL 0.537 rho 0.2657 mk2 0.064 | L=64: n_roots 1 mono True cL 0.569 rho 0.2663 mk2 0.063 | L=256: n_roots 1 mono True cL 0.577 rho 0.2671 mk2 0.063 | L=1024: n_roots 1 mono True cL 0.579 rho 0.2676 mk2 0.063
+e=(0.3636,0.5556) rb=0.475 chat=1.0: L=4: n_roots 1 mono True cL 1.522 rho 0.2422 mk2 0.868 | L=16: n_roots 1 mono True cL 1.919 rho 0.2231 mk2 0.806 | L=64: n_roots 1 mono True cL 2.128 rho 0.2085 mk2 0.767 | L=256: n_roots 1 mono True cL 2.191 rho 0.2051 mk2 0.755 | L=1024: n_roots 1 mono True cL 2.203 rho 0.2053 mk2 0.752
+e=(0.3636,0.5556) rb=0.475 chat=3.0: L=4: n_roots 1 mono True cL 4.754 rho 0.1977 mk2 11.715 | L=16: n_roots 1 mono True cL 6.727 rho 0.1455 mk2 9.852 | L=64: n_roots 1 mono True cL 8.977 rho 0.0976 mk2 8.606 | L=256: n_roots 1 mono True cL 10.755 rho 0.0742 mk2 8.139 | L=1024: n_roots 1 mono True cL 11.527 rho 0.0668 mk2 7.997
+e=(0.3636,0.5556) rb=0.475 chat=10.0: L=4: n_roots 1 mono True cL 16.159 rho 0.1773 mk2 151.578 | L=16: n_roots 1 mono True cL 25.419 rho 0.0984 mk2 125.663 | L=64: n_roots 1 mono True cL 42.632 rho 0.0400 mk2 107.375 | L=256: n_roots 1 mono True cL 71.244 rho 0.0159 mk2 100.170 | L=1024: n_roots 1 mono True cL 111.610 rho 0.0071 mk2 97.710
+e=(0.1,0.1) rb=0.475 chat=0.3: L=4: n_roots 1 mono True cL 0.584 rho 0.0181 mk2 0.044 | L=16: n_roots 1 mono True cL 1.063 rho 0.0182 mk2 0.044 | L=64: n_roots 1 mono True cL 1.645 rho 0.0179 mk2 0.044 | L=256: n_roots 1 mono True cL 2.049 rho 0.0176 mk2 0.044 | L=1024: n_roots 1 mono True cL 2.208 rho 0.0175 mk2 0.044
+e=(0.1,0.1) rb=0.475 chat=1.0: L=4: n_roots 1 mono True cL 1.938 rho 0.0215 mk2 0.561 | L=16: n_roots 1 mono True cL 3.458 rho 0.0225 mk2 0.575 | L=64: n_roots 1 mono True cL 5.401 rho 0.0190 mk2 0.566 | L=256: n_roots 1 mono True cL 7.191 rho 0.0155 mk2 0.557 | L=1024: n_roots 1 mono True cL 8.228 rho 0.0138 mk2 0.553
+e=(0.1,0.1) rb=0.475 chat=3.0: L=4: n_roots 1 mono True cL 5.761 rho 0.0283 mk2 7.075 | L=16: n_roots 1 mono True cL 9.901 rho 0.0313 mk2 7.545 | L=64: n_roots 1 mono True cL 15.929 rho 0.0202 mk2 7.316 | L=256: n_roots 1 mono True cL 24.491 rho 0.0111 mk2 7.146 | L=1024: n_roots 1 mono True cL 34.927 rho 0.0064 mk2 7.115
+e=(0.1,0.1) rb=0.475 chat=10.0: L=4: n_roots 1 mono True cL 19.136 rho 0.0308 mk2 91.306 | L=16: n_roots 1 mono True cL 32.626 rho 0.0335 mk2 100.459 | L=64: n_roots 1 mono True cL 54.907 rho 0.0178 mk2 98.268 | L=256: n_roots 1 mono True cL 95.308 rho 0.0071 mk2 95.984 | L=1024: n_roots 1 mono True cL 167.026 rho 0.0026 mk2 95.141
+e=(1.0,1.0) rb=0.1 chat=0.3: L=4: n_roots 1 mono True cL 0.378 rho 0.5082 mk2 0.032 | L=16: n_roots 1 mono True cL 0.408 rho 0.5112 mk2 0.032 | L=64: n_roots 1 mono True cL 0.416 rho 0.5129 mk2 0.031 | L=256: n_roots 1 mono True cL 0.418 rho 0.5141 mk2 0.031 | L=1024: n_roots 1 mono True cL 0.418 rho 0.5148 mk2 0.031
+e=(1.0,1.0) rb=0.1 chat=1.0: L=4: n_roots 1 mono True cL 1.344 rho 0.4053 mk2 0.522 | L=16: n_roots 1 mono True cL 1.528 rho 0.3903 mk2 0.458 | L=64: n_roots 1 mono True cL 1.598 rho 0.3818 mk2 0.428 | L=256: n_roots 1 mono True cL 1.615 rho 0.3810 mk2 0.420 | L=1024: n_roots 1 mono True cL 1.617 rho 0.3820 mk2 0.417
+e=(1.0,1.0) rb=0.1 chat=3.0: L=4: n_roots 1 mono True cL 4.658 rho 0.2197 mk2 12.212 | L=16: n_roots 1 mono True cL 6.356 rho 0.1710 mk2 8.958 | L=64: n_roots 1 mono True cL 8.149 rho 0.1218 mk2 7.324 | L=256: n_roots 1 mono True cL 9.565 rho 0.0948 mk2 6.819 | L=1024: n_roots 1 mono True cL 10.193 rho 0.0857 mk2 6.685
+e=(1.0,1.0) rb=0.1 chat=10.0: L=4: n_roots 1 mono True cL 16.271 rho 0.1703 mk2 187.978 | L=16: n_roots 1 mono True cL 26.419 rho 0.0862 mk2 130.354 | L=64: n_roots 1 mono True cL 46.345 rho 0.0314 mk2 106.333 | L=256: n_roots 1 mono True cL 81.895 rho 0.0110 mk2 98.488 | L=1024: n_roots 1 mono True cL 138.950 rho 0.0042 mk2 96.236
+time 347.8501148223877
+
+[exited with code 0]

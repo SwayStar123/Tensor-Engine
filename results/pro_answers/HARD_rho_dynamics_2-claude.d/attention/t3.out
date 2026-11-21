@@ -1,0 +1,20 @@
+n=256: rms grad per entry: Q/K * n^1.5/c = 0.883, V/O * n/c = 2.401; time-0 centred-logit rms (null) 0.0402
+   sign eps=0: time-1 centred-logit rms mean 0.1796 (seeds [0.178, 0.14, 0.213, 0.188]); entry[0,1] over seeds: mean +0.072 sd 0.180; rho_1 [0.2995, 0.2049, 0.2053, 0.1206] mean 0.2076; min offdiag cos 0.122
+   eps=1*c*n^-3/2 (engine exponent): time-1 centred-logit rms mean 0.0924 (seeds [0.084, 0.052, 0.133, 0.1]); entry[0,1] over seeds: mean +0.052 sd 0.088; rho_1 [0.2947, 0.2021, 0.2032, 0.1211] mean 0.2053; min offdiag cos 0.122
+   eps=1*c*n^-1 (hidden exponent): time-1 centred-logit rms mean 0.0445 (seeds [0.042, 0.038, 0.06, 0.038]); entry[0,1] over seeds: mean +0.032 sd 0.052; rho_1 [0.29, 0.1997, 0.2008, 0.1213] mean 0.2030; min offdiag cos 0.123
+   Q/K absent (uniform): rho_1 [0.2669, 0.2745, 0.3016, 0.2539] mean 0.2742
+n=1024: rms grad per entry: Q/K * n^1.5/c = 0.606, V/O * n/c = 2.413; time-0 centred-logit rms (null) 0.0206
+   sign eps=0: time-1 centred-logit rms mean 0.1776 (seeds [0.167, 0.183, 0.188, 0.172]); entry[0,1] over seeds: mean +0.042 sd 0.174; rho_1 [0.2241, 0.2804, 0.2293, 0.2519] mean 0.2464; min offdiag cos 0.224
+   eps=1*c*n^-3/2 (engine exponent): time-1 centred-logit rms mean 0.0711 (seeds [0.063, 0.069, 0.083, 0.069]); entry[0,1] over seeds: mean +0.027 sd 0.063; rho_1 [0.2224, 0.2807, 0.2294, 0.2533] mean 0.2464; min offdiag cos 0.223
+   eps=1*c*n^-1 (hidden exponent): time-1 centred-logit rms mean 0.0216 (seeds [0.017, 0.019, 0.03, 0.019]); entry[0,1] over seeds: mean +0.014 sd 0.002; rho_1 [0.2205, 0.2807, 0.2291, 0.2536] mean 0.2460; min offdiag cos 0.221
+   Q/K absent (uniform): rho_1 [0.2471, 0.311, 0.2889, 0.2102] mean 0.2643
+n=4096: rms grad per entry: Q/K * n^1.5/c = 0.806, V/O * n/c = 2.399; time-0 centred-logit rms (null) 0.0106
+   sign eps=0: time-1 centred-logit rms mean 0.1764 (seeds [0.185, 0.166, 0.177, 0.177]); entry[0,1] over seeds: mean +0.053 sd 0.191; rho_1 [0.2399, 0.2107, 0.2599, 0.2539] mean 0.2411; min offdiag cos 0.211
+   eps=1*c*n^-3/2 (engine exponent): time-1 centred-logit rms mean 0.0837 (seeds [0.09, 0.064, 0.077, 0.103]); entry[0,1] over seeds: mean +0.042 sd 0.090; rho_1 [0.2409, 0.2138, 0.2607, 0.2545] mean 0.2425; min offdiag cos 0.215
+   eps=1*c*n^-1 (hidden exponent): time-1 centred-logit rms mean 0.0125 (seeds [0.013, 0.012, 0.013, 0.012]); entry[0,1] over seeds: mean +0.004 sd 0.011; rho_1 [0.2411, 0.2151, 0.2605, 0.2544] mean 0.2428; min offdiag cos 0.216
+   Q/K absent (uniform): rho_1 [0.246, 0.2539, 0.2623, 0.2703] mean 0.2581
+time 34.700125217437744
+
+real	0m36.228s
+user	0m25.829s
+sys	0m24.995s
