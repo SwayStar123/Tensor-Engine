@@ -454,7 +454,52 @@ def historyRowModel (S : Spec C) (T : ℕ) (c : C) (ρ : C → ℝ) (n : ℕ →
 /-- Permutations act on the original moment-free history even with arbitrary unused moment maps. -/
 theorem historyRows_symmetric (Q : PLProgram S T L p) (c : C) :
     (historyRowModel S T c ρ n).SymmetricRows := by
-  sorry
+  let D := historyRowModel S T c ρ n
+  -- Each on-class coordinate executes continuously because the vector instructions ignore moments.
+  have hm (m : ℕ) : Measurable (D.row m) := by
+    refine measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun t => ?_
+    change Measurable fun W : WIdx S (n m) → ℝ =>
+      if S.outputClass t = c then execute S (n m) W T t i else 0
+    split_ifs
+    · exact (continuous_execute S (n m) Q.momentFree (fun k hk => (Q.pl k hk).continuous)
+        T le_rfl t i).measurable
+    · exact measurable_const
+  -- Use common prefix bounds so that a PL test can be composed with the entire masked row.
+  let a := (S.stage ρ T).coef
+  let H := fun (t : Fin T) (h : ℕ → ℝ) => if S.outputClass t = c then S.row a h T t else 0
+  obtain ⟨B, hB, hb⟩ := exists_bias_bound S T
+  obtain ⟨M, hM, ha⟩ := exists_coef_bound a T
+  have hK := rowK_nonneg Q.L_nonneg hB hM p T
+  have hH (t : Fin T) : PrefixPL T (rowK L B M p T) (rowE p T) (H t) := by
+    have ht := (S.prefixPL_row Q hB hb hM le_rfl ha).1 t
+    by_cases hc : S.outputClass t = c
+    · simpa only [H, if_pos hc] using ht
+    · simpa only [H, if_neg hc, zero_mul, one_mul] using
+        ht.const_mul (show |(0 : ℝ)| ≤ 1 by norm_num)
+  have hlim : Continuous (S.realRow ρ T c) := continuous_pi fun t => (hH t).continuous T
+  refine ⟨hm, hlim.measurable, ?_, ?_⟩
+  · intro f Lf pf hf
+    -- The tested prefix is square-integrable even when the hat covariance is singular.
+    have htest := PrefixPL.comp hH hK hf.abs_const (abs_nonneg Lf) (le_refl |f 0|)
+    exact (htest.memLp_gaussian (ProbabilityTheory.multivariateGaussian 0
+      ((S.stage ρ T).hatCov T))).integrable (by norm_num)
+  · intro m π
+    -- Lift the row permutation to the weights by acting only in the selected class.
+    let τ : CoordinatePerm (n m) := Function.update (fun _ => 1) c π
+    let perm := fun (x : Fin (n m c) → Fin T → ℝ) (i : Fin (n m c)) => x (π i)
+    have hp : Measurable perm := measurable_pi_iff.2 fun i => measurable_pi_apply (π i)
+    have he : perm ∘ D.row m = D.row m ∘ permuteWeights S τ := by
+      funext W i t
+      change history S c (execute S (n m) W T) (π i) t =
+        history S c (execute S (n m) (permuteWeights S τ W) T) i t
+      rw [execute_permute S τ W T]
+      by_cases hc : S.outputClass t = c
+      · simp [history, permuteHistory, hc, coordinateMap, τ, i.isLt]
+      · simp only [history, if_neg hc]
+    -- Equivariance and invariance of the Gaussian seed give equality of the row-array laws.
+    have hτ := permuteWeights_measurePreserving S τ
+    change ((law S (n m)).map (D.row m)).map perm = (law S (n m)).map (D.row m)
+    rw [Measure.map_map hp (hm m), he, ← Measure.map_map (hm m) hτ.measurable, hτ.map_eq]
 
 /-- Dropping unused moment maps preserves every finite-width vector read. -/
 theorem historyRows_integrable (Q : PLProgram S T L p) (c : C) :
@@ -491,7 +536,28 @@ include hρ hn in
 /-- Project away the zero moments in the equivalent feedback program (P71 Theorem 1). -/
 theorem historyAverage_complete (Q : PLProgram S T L p) (c : C) :
     (historyRowModel S T c ρ n).CompleteAverages := by
-  sorry
+  intro f Lf pf hf
+  let D := historyRowModel S T c ρ n
+  let E := classRowModel S.dropMoments T c ρ n
+  let g := fun v : Fin (T + T) → ℝ => f fun t => v (Fin.natAdd T t)
+  have hg : Limits.PseudoLipschitz g |Lf| pf :=
+    pseudoLipschitz_comp_natAdd hf.abs_const (abs_nonneg Lf)
+  -- Projecting the class row gives the original vector history at every width and seed.
+  have havg : E.average g = D.average f := by
+    funext m W
+    change (∑ i : Fin (n m c), g (classRows S.dropMoments T c (n m) W i)) / (n m c : ℝ) =
+      empiricalAverage S (n m) (execute S (n m) W T) c f
+    simp only [empiricalAverage, g, classRows, Fin.append_right,
+      execute_dropMoments S Q.momentFree (n m) W (k := T) le_rfl]
+  have hrate : CvI InvSqRate (fun m => law S (n m)) (E.average g) (E.expectation g) :=
+    classAverage_complete Q.dropMoments hρ hn c g |Lf| pf hg
+  rw [havg] at hrate
+  -- The rate and the moment-free master theorem give probability limits of the same average.
+  have hproj : CvP (fun m => law S (n m)) (D.average f) (E.expectation g) :=
+    fun ε hε => rateIdeal_invSqRate.null (hrate ε hε)
+  have horig : CvP (fun m => law S (n m)) (D.average f) (D.expectation f) :=
+    (netsor_master_vardim_real_pl S Q c f hf ρ hρ n hn).1
+  exact hrate.congr_lim (CvP.unique hproj horig)
 
 include hρ hn in
 /-- TP3 [X:11-32], [X:103-116] on a reindexed moment-free profile, including repeated widths. -/
