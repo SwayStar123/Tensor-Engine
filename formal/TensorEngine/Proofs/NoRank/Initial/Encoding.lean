@@ -321,16 +321,113 @@ theorem continuous_eval (hφ : ∀ k < K, Joint (P.input k))
       ((Fin.continuous_append r (K + 1)).comp₂ continuous_fst (continuous_pi hm))
       ((Fin.continuous_append d K).comp₂ (hV i) (hG i))
 
+/-- The zero slice supplies the last scalar on the same draw as the terminal test. -/
+private theorem uniform_snoc_substitution {X : ℕ → Type*} [∀ n, MeasurableSpace (X n)]
+    {ν : ∀ n, Measure (X n)} {U T : ∀ n, (Fin (r + 1) → ℝ) → X n → ℝ}
+    {u t : (Fin (r + 1) → ℝ) → ℝ} (hU : UniformLimit ν U u) (hT : UniformLimit ν T t) :
+    UniformLimit (r := r) ν (fun n c q => T n (Fin.snoc c (U n (Fin.snoc c 0) q)) q)
+      (fun c => t (Fin.snoc c (u (Fin.snoc c 0)))) := by
+  let m (c : Fin r → ℝ) := u (Fin.snoc c 0)
+  let graph (c : Fin r → ℝ) : Fin (r + 1) → ℝ := Fin.snoc c (m c)
+  have hm : Continuous m := hU.1.comp (Continuous.finSnoc (A := fun _ => ℝ) continuous_id continuous_const)
+  have hg : Continuous graph := Continuous.finSnoc (A := fun _ => ℝ) continuous_id hm
+  refine ⟨hT.1.comp hg, ?_⟩
+  intro R hR ε hε
+  -- A unit enlargement of a bound on the compact graph contains all sufficiently close substitutions.
+  obtain ⟨B, hB, hbound⟩ :=
+    ((isCompact_closedBall (0 : Fin r → ℝ) R).image hg).isBounded.exists_pos_norm_le
+  have hcompact := isCompact_closedBall (0 : Fin (r + 1) → ℝ) (B + 1)
+  obtain ⟨δ, hδ, hmod⟩ := Metric.uniformContinuousOn_iff_le.1
+    (hcompact.uniformContinuousOn_of_continuous hT.1.continuousOn) (ε / 2) (half_pos hε)
+  let η := min δ 1
+  have hη : 0 < η := lt_min hδ one_pos
+  -- Charge each bad draw to the scalar estimate or to the test estimate on the enlarged cube.
+  refine Rate.rateIdeal_summableRate.mono (fun n => ?_) (Rate.rateIdeal_summableRate.add
+    (hU.2 R hR η hη) (hT.2 (B + 1) (add_nonneg hB.le zero_le_one) (ε / 2) (half_pos hε)))
+  refine (measure_mono ?_).trans (measure_union_le _ _)
+  rintro q ⟨c, hc, hfail⟩
+  let s := U n (Fin.snoc c 0) q
+  by_cases hs : η < |s - m c|
+  · left
+    refine ⟨Fin.snoc c 0, ?_, hs⟩
+    exact (Limits.norm_snoc_le c 0).trans (by simpa only [abs_zero, add_zero] using hc)
+  right
+  let y : Fin (r + 1) → ℝ := Fin.snoc c s
+  have hgc : ‖graph c‖ ≤ B := hbound _ (Set.mem_image_of_mem graph (mem_closedBall_zero_iff.2 hc))
+  -- Only the last coordinate moves, by at most the modulus and at most one.
+  have hd : ‖y - graph c‖ ≤ η := (Limits.norm_snoc_sub_right c s (m c)).trans (le_of_not_gt hs)
+  have hy : ‖y‖ ≤ B + 1 := (norm_le_norm_add_norm_sub' y (graph c)).trans
+    (add_le_add hgc (hd.trans (min_le_right δ 1)))
+  have hnear : dist y (graph c) ≤ δ := by simpa only [dist_eq_norm] using hd.trans (min_le_left δ 1)
+  have hg' : graph c ∈ Metric.closedBall 0 (B + 1) :=
+    mem_closedBall_zero_iff.2 (hgc.trans (le_add_of_nonneg_right zero_le_one))
+  have hlim : |t y - t (graph c)| ≤ ε / 2 := by
+    simpa only [Real.dist_eq] using hmod y (mem_closedBall_zero_iff.2 hy) (graph c) hg' hnear
+  refine ⟨y, hy, lt_of_not_ge fun hsmall => ?_⟩
+  apply (not_lt_of_ge ?_) hfail
+  calc
+    |T n y q - t (graph c)| ≤ |T n y q - t y| + |t y - t (graph c)| := abs_sub_le _ _ _
+    _ ≤ ε / 2 + ε / 2 := add_le_add hsmall hlim
+    _ = ε := add_halves ε
+
 /-- The compact-cube estimate concerns only the Gaussian draw, so it passes through the IV law. -/
 theorem iv_readout_uniform (hφ : ∀ k < K, Joint (P.input k)) (hψ : ∀ b ≤ K, Joint (P.ψ b))
     (o : Readout r d K) (ho : o.Regular) :
     UniformLimit (fun n => IV.ivLaw M n μ S) (fun _ c q => P.eval o c q) (P.limit μ S o) := by
   obtain ⟨h, hh, he, hl⟩ := readout_as_test P μ S o ho (hψ K le_rfl)
-  suffices hcube : UniformLimit (fun n => IV.ivLaw M n μ S)
-      (fun _ c q => P.evalWith h c (P.momentAt K c q K) q)
-      (fun c => P.limitWith μ S h c (P.starMoment μ S K c K)) by
-    simpa only [he, hl] using hcube
-  sorry
+  obtain ⟨g, hg, gm, gl⟩ := moment_as_test P μ S (Fin.last K) (hψ K le_rfl)
+  let A := CFC.sqrt S
+  let mat := IV.encMat P.matIndex d
+  let tr := IV.encTr P.tr d
+  let σ := IV.encSig P.σ d
+  let φ := encKernel μ A K 1 P.input
+  let ψ := encKernel μ A K 0 P.ψ
+  let T (f : Test r d K) := sampleAverage mat tr σ φ ψ (d + K) (encTest μ A f)
+  let t (f : Test r d K) := starAverage mat tr σ φ ψ (d + K) (encTest μ A f)
+  let Q (n : ℕ) (W : Idx ((M + 1) + d) n → ℝ) : Draw M d n :=
+    (IV.vOf μ A W, IV.restr (d := 1) (IV.restr (M := M + 1) W))
+  -- Both tests see the same encoded matrices, with the extra scalar still free.
+  have family (f : Test r d K) (hf : Joint f) : UniformLimit (matsLaw ((M + 1) + d)) (T f) (t f) := by
+    obtain ⟨hφ', L, p, htest⟩ := encoding_joint μ A P.input 1 hφ hf
+    have hψ' := (encoding_joint (K := K) μ A P.ψ 0 (fun k hk => hψ k hk.le) hf).1
+    exact average_cube_complete mat tr σ φ ψ (d + K) (encTest μ A f) hφ' hψ' htest
+  obtain ⟨ge, gz⟩ := encoded_test_eq P μ S g
+  obtain ⟨te, tz⟩ := encoded_test_eq P μ S h
+  -- The scalar test at zero returns the realized terminal Moment on this draw.
+  have sample_eq (n : ℕ) (c : Fin r → ℝ) (W : Idx ((M + 1) + d) n → ℝ) :
+      T h n (Fin.snoc c (T g n (Fin.snoc c 0) W)) W = P.eval o c (Q n W) := by
+    have hm : T g n (Fin.snoc c 0) W = P.momentAt K c (Q n W) K :=
+      (ge n c 0 W).trans (gm n c 0 (Q n W)).symm
+    rw [hm]
+    exact (te n c _ W).trans (he n c (Q n W))
+  -- The identical substitution in the population supplies ZMoment.
+  have limit_eq (c : Fin r → ℝ) : t h (Fin.snoc c (t g (Fin.snoc c 0))) = P.limit μ S o c := by
+    have hm : t g (Fin.snoc c 0) = P.starMoment μ S K c K := (gz c 0).trans (gl c 0).symm
+    rw [hm]
+    exact (tz c _).trans (hl c)
+  have hcube : UniformLimit (matsLaw ((M + 1) + d)) (fun n c W => P.eval o c (Q n W)) (P.limit μ S o) := by
+    simpa only [sample_eq, limit_eq] using uniform_snoc_substitution (family g hg) (family h hh)
+  refine ⟨hcube.1, ?_⟩
+  intro R hR ε hε
+  refine Rate.rateIdeal_summableRate.mono (fun n => le_of_eq ?_) (hcube.2 R hR ε hε)
+  let E : Set (Draw M d n) := {q | ∃ c : Fin r → ℝ, ‖c‖ ≤ R ∧ ε < |P.eval o c q - P.limit μ S o c|}
+  -- Each witness parameter gives an open neighborhood of the bad draw.
+  have hE : MeasurableSet E := by
+    apply IsOpen.measurableSet
+    apply isOpen_iff_forall_mem_open.2
+    rintro q ⟨c, hc, hq⟩
+    have hcont : Continuous fun q' : Draw M d n => P.eval o c q' :=
+      (continuous_eval P hφ (fun b hb => Or.inl (hψ b hb)) o ho n).comp (continuous_const.prodMk continuous_id)
+    exact ⟨{q' : Draw M d n | ε < |P.eval o c q' - P.limit μ S o c|}, fun _ hx => ⟨c, hc, hx⟩,
+      isOpen_lt continuous_const (hcont.sub continuous_const).abs, hq⟩
+  -- Pull back the entire event through the virtual-matrix projection and then the Gaussian encoding.
+  have hr : Measurable (IV.restr (M := M) (d := 1) (n := n)) :=
+    measurable_pi_iff.2 fun i => measurable_pi_apply (Fin.castAdd 1 i.1, i.2)
+  have hd : Measurable (Prod.map (id : (Fin n → Fin d → ℝ) → _) (IV.restr (M := M) (d := 1) (n := n))) :=
+    measurable_id.prodMap hr
+  change IV.ivLaw M n μ S E = matsLaw ((M + 1) + d) n (Q n ⁻¹' E)
+  rw [← ivLaw_dropMatrix (M := M) μ S n, Measure.map_apply hd hE]
+  exact IV.ivLaw_apply μ S (hE.preimage hd)
 
 /-- P68 R2 allows substitution on each good Gaussian path, at every rate of scalar convergence. -/
 theorem pathLimits_joint {Ω : Type*} [MeasurableSpace Ω] (ν : Measure Ω) (Q : ∀ n, Ω → Draw M d n)
