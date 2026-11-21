@@ -16,6 +16,7 @@ from tensor_engine.bounds import LOWER, UPPER, Bound
 from tensor_engine.validate import Deviation, conformance, expect, expected_quantities, measured, fired, off, stale
 
 from tensor_engine.model_zoo.models import lookup_mlp
+from tests.known_misses import listed
 
 n, ONE = Mono.of(width=1), Mono()
 BASE = {"vocab": 64, "hidden": 32, "out": 32, "ctx": 16}
@@ -23,10 +24,11 @@ BASE = {"vocab": 64, "hidden": 32, "out": 32, "ctx": 16}
 # seeds giving every check k se within it (`validate.off`'s power rule)
 LOOKUP_SIZES, LOOKUP_SEEDS = 0.15, 8
 # the stored matrix's gradient RMS includes the unused rows: the used fraction falls like n^-1, its RMS n^-1/2 below the
-# engine's per-row gradient; and how far from that -1/2 the measured slope may sit (master's band)
-SPARSE_OFFSET, SPARSE_SIZES = -0.5, 0.1
+# engine's per-row gradient (offsets by table: tests/known_misses.py); and how far from that offset the measured slope
+# may sit (master's band)
+SPARSE_SIZES = 0.1
 SPARSE = tuple(Deviation("param", name, UPPER, "the stored matrix's gradient RMS includes the vocabulary's unused rows",
-                         offset=SPARSE_OFFSET) for name in ("embed", "pos_embed"))
+                         offset=offset) for name, offset in listed("lookup growth sparse offsets").items())
 # the embedding's per-step learning rate and eps, by optimizer (exponents in the width n): SGD moves the selected column
 # by lr * (its gradient entry n^-1), Adam by lr, Muon's unit column has entries n^-1/2
 EMBED = {"sgd": (n, None), "adam": (ONE, Mono.of(width=-1)), "muon": (Mono.of(width="1/2"), Mono.of(width="-1/2"))}

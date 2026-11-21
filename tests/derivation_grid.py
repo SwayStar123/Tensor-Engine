@@ -110,7 +110,7 @@ RULE_SETTINGS = tuple((gauge, ts) for gauge in (MultiplierFree(), UnitInit()) fo
 
 def format_derivation_case(label, d, rules_by_setting) -> str:
     """The golden text for one derivation and its rule tables."""
-    from tensor_engine import format_table
+    from tensor_engine import format_table, verification
     from tensor_engine.assumptions import NORM_EPS_DOMINANCE
 
     out = [f"=== {label}"]
@@ -129,8 +129,11 @@ def format_derivation_case(label, d, rules_by_setting) -> str:
     out.append(f"  factors={dict(d.factors)}")
     out.append(f"  coupled={[v.text() for v in d.coupled.values()]}")
     out.append(f"  joint_optimality_unchecked={[v.text() for v in d.joint_optimality_unchecked]}")
-    for (gauge, ts), rules in zip(RULE_SETTINGS, rules_by_setting, strict=True):
-        out.append(f"--- rules {gauge.name} {ts}\n{format_table(rules)}")
+    for i, ((gauge, ts), rules) in enumerate(zip(RULE_SETTINGS, rules_by_setting, strict=True)):
+        out.append(f"--- rules {gauge.name} {ts}\n{format_table(rules)}\nverified: {verification.counts(rules)}")
+        if i == 0:
+            out.append("uncredited: " + ", ".join(
+                f"{claim} {n}" for claim, n in verification.uncredited_counts(rules).most_common()))
     return "\n".join(out)
 
 

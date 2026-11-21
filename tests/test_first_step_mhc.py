@@ -40,6 +40,7 @@ from tensor_engine.torch_ops import act, sinkhorn
 from tensor_engine.use_kernels import Coherence, Uses
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of, measure_first_step
+from tests.known_misses import listed
 from tests.step_constants_cases import hashed_seeds
 
 BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64, "half": 16, "joined": 64}
@@ -226,6 +227,17 @@ def _mixed_copies(sinkhorn=True):
     return g
 
 
+def _norm_stack():
+    """embed -> norm -> MLP -> norm -> head, no streams: the plain stack whose final norm's gain reads its statistic at
+    the mean (`NORM_STATISTIC_AT_MEAN`)."""
+    g = Graph()
+    vocab, d, f = g.dim("vocab"), g.dim("d", width=1), g.dim("d_ff", width=1)
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln_in")
+    h = g.linear(g.act(g.linear(h, f, "W_up"), "gelu", name="up"), d, "W_down")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "head"))
+    return g
+
+
 def _gated_mix(reshaped=False, normalised=False):
     """Copies mixed by a Sinkhorn of their norm, gated entrywise by copies of a second embedding (``reshaped``: through
     a reshape, which composes no covariance along fixed axes), read out (``normalised``: through a norm over the streams
@@ -360,6 +372,8 @@ CASES = {
     "multi_stream_vocab2": (lambda: multi_stream(blocks=2), {**BASE, "vocab": 2}, {}),
     "mixed_biased_written_vocab2": (_mixed_biased_written, {**BASE, "vocab": 2}, {}),
     "written_shared": (lambda: _written_shared(3.0), {**BASE, "n": 16}, {}),
+    "norm_stack": (_norm_stack, BASE, {}),
+    "norm_stack_vocab4": (_norm_stack, {**BASE, "vocab": 4}, {}),
     "two_sources_shared": (lambda: _two_sources(True), BASE, {}),
     "two_sources": (lambda: _two_sources(False), BASE, {}),
     "capped": (_capped, BASE, {}),
@@ -398,7 +412,8 @@ def _measured(case, name, batch=BATCH, seq=SEQ, seeds=SEEDS):
 
 
 def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEEDS):
-    """The parameters (of ``params``, default all) whose predicted gain falls outside the budget of the measured one."""
+    """The parameters (of ``params``, default all) whose predicted gain falls outside the budget of the measured one:
+    (key, predicted, measured mean, its standard error)."""
     measured = _measured(case, name, batch, seq, seeds)
     total = sum(gains.mean() for gains in measured.values())
     misses = []
@@ -410,10 +425,27 @@ def _misses(case, name, predicted, params=None, batch=BATCH, seq=SEQ, seeds=SEED
         pred = 0.0 if step is None else step.gain
         if pred <= PREDICTED_ZERO * total:
             if abs(mean) > ZERO * total:
-                misses.append((key, pred, mean))
+                misses.append((key, pred, mean, se))
         elif abs(pred / mean - 1.0) > BUDGET[name] + 2.0 * se / mean:
-            misses.append((key, pred, mean))
+            misses.append((key, pred, mean, se))
     return misses
+
+
+LISTED = listed("first-step misses")    # (case, optimizer, batch, seq, seeds, parameter) -> its pinned ratio
+PIN = 1e-3      # the pins' recorded precision: the hashed seeds make a measurement move only with the code
+
+
+def _assert_listed_misses(case, name, predicted, batch=BATCH, seq=SEQ, seeds=SEEDS):
+    """Every parameter compared: the parameters missing their budget are exactly the listed ones, both ways, each at
+    its pinned predicted / measured ratio."""
+    found = _misses(case, name, predicted, None, batch, seq, seeds)
+    misses = {key[0]: pred / mean for key, pred, mean, _ in found}
+    assert len(misses) == len(found), ("a parameter misses at several layers: pin them apart", found)
+    pinned = {key[-1]: ratio for key, ratio in LISTED.items() if key[:-1] == (case, name, batch, seq, seeds)}
+    assert misses.keys() <= pinned.keys(), ("unlisted", misses)
+    assert pinned.keys() <= misses.keys(), ("closed: remove it from tests/known_misses.py", pinned.keys() - misses)
+    moved = {p: misses[p] for p, ratio in pinned.items() if abs(misses[p] - ratio) > PIN}
+    assert not moved, ("moved off its pin", moved, pinned)
 
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
@@ -472,10 +504,9 @@ def test_a_mix_of_streams_refuses_an_output_gradient_it_does_not_read(case, refu
 
 @pytest.mark.parametrize("name", ["adam", "sgd"])
 def test_a_gated_mix_of_streams_derives_its_mix_weights(name):
-    """The refusals' control, the gate alone: derived, the mix's weights within budget of the executed step. Its other
-    gains are not compared: Adam misses E_gate, embed and head by up to 23% (findings 2026-11-18 'A product of two
-    copied streams misses the executed Adam step')."""
-    assert _misses("gated_mix", name, _predict("gated_mix", name), ("W_res", "S_res")) == []
+    """The refusals' control, the gate alone: derived, every gain within budget of the executed step but the listed
+    misses."""
+    _assert_listed_misses("gated_mix", name, _predict("gated_mix", name))
 
 
 def _over_one(monkeypatch, mutant=False):
@@ -1081,11 +1112,11 @@ def test_a_quadrature_standard_error_above_its_tolerance_is_refused(monkeypatch)
 def test_gates_whose_inputs_share_a_component_across_uses_derive_within_budget(name):
     """The gates' inputs share the shift's direction, so their pre-activations share W_post (shift) at every use: read
     as independent draws per use Adam's W_post was 1.32x of measured; drawn in groups of `latent.GROUP` per-use draws
-    sharing the common part, it derives within budget (1.004x at 1024 seeds: the slow test below). The head misses
-    at-mean as well (a normalised input of nonzero mean), so only the gates are compared."""
+    sharing the common part, it derives within budget (1.004x at 1024 seeds: the slow test below). Every other gain
+    against the listed misses."""
     predicted = _predict("written_shared", name, 8, 16)
     assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
-    assert _misses("written_shared", name, predicted, {"W_post", "S_post"}, 8, 16) == []
+    _assert_listed_misses("written_shared", name, predicted, 8, 16)
 
 
 @pytest.mark.slow
@@ -1093,9 +1124,9 @@ def test_a_shared_gate_source_matches_the_executed_step_at_many_seeds():
     """`written_shared` under Adam at 1024 seeds (relative SE 1.1%): the latent reading over 8 -> 64 groups of 8
     per-use draws sharing a common draw (the root jackknifed per group, each draw's coherent excess at the amplitude
     product) puts W_post at 1.004x and S_post at 1.005x of measured, within 15% + 2 SE (round 2's two-level Gamma match
-    was 1.18x)."""
+    was 1.18x); every other gain against the listed misses."""
     predicted = _predict("written_shared", "adam", 8, 16)
-    assert _misses("written_shared", "adam", predicted, {"W_post", "S_post"}, 8, 16, 1024) == []
+    _assert_listed_misses("written_shared", "adam", predicted, 8, 16, 1024)
 
 
 def test_mixed_law_reads_a_shared_sigmoid_gate_scale():
@@ -1137,13 +1168,22 @@ def test_the_mixed_streams_fluctuation_correlations_are_correlations(monkeypatch
 def test_a_vocabulary_of_two_no_longer_crashes_the_latent_reading():
     """Token collisions make every use share half its embedding: the latent reading of `multi_stream` raised
     `ValueError` (a mixed use correlation of 1.30, from the rounding guard). It now reaches its backward's refusal; a
-    Sinkhorn stack read whole derives within the quadrature's tolerance. Gains are not compared: they miss ~2x
-    engine-wide at small vocabularies (todo O2: token collisions), before this reading too."""
+    Sinkhorn stack read whole derives within the quadrature's tolerance, its gains against the listed misses."""
     with pytest.raises(UnsupportedFirstStepError, match=directed("mix")):
         _predict("multi_stream_vocab2", "adam")
     predicted = _predict("mixed_biased_written_vocab2", "adam")
     assert LATENT_QUADRATURE in predicted.stated
     assert 0 < max(predicted.quadrature_error.values()) <= TOLERANCE
+    _assert_listed_misses("mixed_biased_written_vocab2", "adam", predicted)
+
+
+@pytest.mark.parametrize("case", ["norm_stack", "norm_stack_vocab4"])
+@pytest.mark.parametrize("batch, seq", [(8, 16), (2, 32)])
+@pytest.mark.parametrize("name", ["adam", "sgd"])
+def test_a_plain_norm_stack_pins_its_listed_misses(case, name, batch, seq):
+    """No streams: every gain within budget of the executed step but the listed misses (`tests/known_misses.py`),
+    which pin all of vocab 4's under SGD."""
+    _assert_listed_misses(case, name, _predict(case, name, batch, seq), batch, seq)
 
 
 @pytest.mark.parametrize(("case", "name", "params", "batch", "seq"), [

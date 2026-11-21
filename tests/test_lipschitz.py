@@ -37,6 +37,7 @@ from tests.cached import cache
 from .lipschitz_harness import OpCheck
 from .patching import patch_claim
 from . import slope_null
+from .known_misses import listed
 from .slope_null import SETS, Mean
 
 TOL = 1 + 1e-9
@@ -1789,9 +1790,7 @@ def test_derived_exponents_at_growing_shapes_are_powers(name):
         assert derived[label] == G.power(exponent)
 
 
-# at the band's edge: the gated initialisations put these mlp constants' last slopes beyond their band (-0.047 to
-# -0.058), held-out ones (seeds 1000 on) within (-0.010 to -0.034): gated apart (`slope_null.FINDING`)
-GROWING_EDGE = {("mlp", label) for label in ("size", "input:x", "W_h1|W_h1", "b_h1|b_h1", "W_h2|W_h2", "b_h2|b_h2")}
+GROWING_EDGE = listed("lipschitz growing edge")      # at the band's edge: gated apart (`tests/known_misses.py`)
 
 
 def _last_slope(name, label, g, nearest, runs):
@@ -1951,33 +1950,9 @@ def _norm_count(name):
                for slopes, exponent, (size, _) in _norm_rows(name, 0, SETS).values() if _rounding(slopes, size) is None)
 
 
-# (case, part, symbol): a last slope off `weight_scales`' exponent beyond the band, measured on held-out initialisations
-# 1000 .. 1000 + `_norm_count` - 1 (disjoint from the pilot, 0 .. SETS - 1, and the gated ones, SETS on;
-# regression tripwires that bound nothing: `slope_null.FINDING`): the init norms' finite-width terms at widths 16 -> 32
-# and the first Adam step's eps / |g| part
-NORM_OFFSETS = {
-    ("mlp", 0, "W_in__0|W_in"): Mean(-0.028, 0.00603, 85), ("mlp", 0, "W_out__0|W_out"): Mean(-0.0753, 0.00834, 85),
-    ("gpt", 0, "wte__0|wte"): Mean(-0.0387, 0.00409, 190), ("gpt", 0, "wpe__0|wpe"): Mean(-0.0291, 0.00605, 190),
-    ("gpt", 0, "head__0|head"): Mean(-0.0734, 0.00585, 190), ("gpt", 0, "W_q0__0|W_q0"): Mean(0.00952, 0.00231, 190),
-    ("gpt", 0, "W_k0__0|W_k0"): Mean(0.00966, 0.00254, 190), ("gpt", 0, "W_v0__0|W_v0"): Mean(0.0115, 0.00227, 190),
-    ("gpt", 0, "W_o0__0|W_o0"): Mean(0.0103, 0.00215, 190), ("gpt", 0, "W_up0__0|W_up0"): Mean(0.0076, 0.00251, 190),
-    ("gpt", 0, "W_q1__0|W_q1"): Mean(0.0156, 0.00235, 190), ("gpt", 0, "W_k1__0|W_k1"): Mean(0.0119, 0.00241, 190),
-    ("gpt", 0, "W_v1__0|W_v1"): Mean(0.0129, 0.00228, 190), ("gpt", 0, "W_o1__0|W_o1"): Mean(0.00933, 0.00213, 190),
-    ("gpt", 0, "W_up1__0|W_up1"): Mean(0.0138, 0.00246, 190),
-    ("gpt", 0, "W_down1__0|W_down1"): Mean(0.0104, 0.00241, 190),
-    ("gpt", 1, "wte__0|wte"): Mean(-1.08e-06, 2.84e-07, 190), ("gpt", 1, "wpe__0|wpe"): Mean(-1.34e-06, 1.75e-07, 190),
-    ("gpt", 1, "ln1_0__0|ln1_0"): Mean(-2.28e-08, 5.36e-09, 190),
-    ("gpt", 1, "ln2_0__0|ln2_0"): Mean(-4.05e-08, 8.73e-09, 190),
-    ("gpt", 1, "ln1_1__0|ln1_1"): Mean(-3.22e-08, 6.22e-09, 190),
-    ("gpt", 1, "ln2_1__0|ln2_1"): Mean(-3.91e-08, 8.52e-09, 190),
-    ("gpt", 1, "ln_f__0|ln_f"): Mean(-1.52e-08, 2.75e-09, 190),
-    ("gpt", 1, "ln1_b0__0|ln1_b0"): Mean(-3.9e-06, 1.02e-06, 190),
-    ("gpt", 1, "ln2_b1__0|ln2_b1"): Mean(-1.89e-06, 5.69e-07, 190),
-}
-# at the band's edge: held-out and gated initialisations disagree on whether these are beyond the band (or on the
-# offset): gated apart (`test_weight_scales_at_the_band_edge`)
-NORM_EDGE = {("mlp", 0, "W_h1__0|W_h1"), ("gpt", 0, "W_down0__0|W_down0"), ("gpt", 0, "W_k1__0|W_k1"),
-             ("gpt", 1, "W_k1__0|W_k1"), ("gpt", 1, "ln2_b1__0|ln2_b1")}
+# (case, part, symbol): last slopes off `weight_scales`' exponent beyond the band, at offsets recorded on held-out
+# initialisations 1000 on (disjoint from the pilot and the gated ones), and band-edge rows: `tests/known_misses.py`
+NORM_OFFSETS, NORM_EDGE = listed("lipschitz norm offsets"), listed("lipschitz norm edge")
 
 
 def _norm_misses(name, keys):

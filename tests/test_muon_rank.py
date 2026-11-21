@@ -45,6 +45,7 @@ from tensor_engine.update_norms import RANK_ONE_GRADIENT, UnitRMS
 from tensor_engine.model_zoo import models as M
 from .rank_counts import with_base_counts
 from . import slope_null
+from .known_misses import listed
 from .slope_null import SETS, Mean, log_slope
 from .tp_checks import GAIN, linear_cubic, linear_quintic
 from .tp_models import dense_tanh_mlp
@@ -328,9 +329,7 @@ def _branches():
             for cond in (lambda e: e > 0, lambda e: e == 0)]
 
 
-# the slope over K = 4 .. n / 2 below the engine's unsaturated exponent beyond the band, measured on held-out seeds
-# SETS .. 2 SETS - 1 (`_k_slopes(256, SETS)`; K = n / 2 is within the switch; `slope_null.FINDING`)
-K_OFFSET = Mean(-0.050, 0.0070, 7)
+K_OFFSET = listed("muon rank k offsets")
 
 
 def test_rank_grows_like_the_unsaturated_branch_below_the_switch():
@@ -339,7 +338,7 @@ def test_rank_grows_like_the_unsaturated_branch_below_the_switch():
     below, above = _branches()
     mean = _k_slopes(256)
     assert mean.rejects(above, at=below), (mean, above, below)
-    assert not slope_null.misses({"K": mean}, {"K": below}, {"K": K_OFFSET})
+    assert not slope_null.misses({"K": mean}, {"K": below}, K_OFFSET)
 
 
 def _entry(orthogonal):
@@ -366,9 +365,9 @@ def _ray_exponents(rho):
     return engine, min(others, key=lambda e: abs(e - engine)) if others else None
 
 
-# the last slope (widths 256 .. 512) off the engine's exponent beyond the band, measured on held-out seeds SETS ..
-# 2 SETS - 1 (`_ray_curves(rho, SETS)`; `slope_null.FINDING`; regression tripwires): the rank's finite-K terms
-RAY_OFFSETS = {1.0: Mean(0.019, 0.0011, 7), 1.5: Mean(0.052, 0.0017, 7)}
+# the last slope (widths 256 .. 512) off the engine's exponent beyond the band, measured on held-out seeds
+# (`_ray_curves(rho, SETS)`): `tests/known_misses.py`
+RAY_OFFSETS = listed("muon rank ray offsets")
 
 
 @pytest.mark.parametrize("rho", [0.0, 0.5, 1.0, 1.5])

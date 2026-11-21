@@ -13,6 +13,8 @@ from tensor_engine.primitives.keymask import Visibility
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import ScoreClasses, build_score_rows, classified, row_law, softmax
 from tests.cached import cache
+from tests.known_misses import listed
+from tests.slope_null import expected_miss
 from tests.step_constants_cases import _attention_graph, _correlated_rows
 
 SAMPLES = 200000
@@ -291,9 +293,8 @@ def test_a_query_row_seeing_no_key_is_predicted_only_with_a_sink(sink):
     assert (np.diag(mass)[:2] == 0).all() and (np.diag(mass)[2:] < 1).all()       # the sink keeps part of each row
 
 
-_UNEQUAL_POWERS = pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "attend_out's correlation is the live rows' mean cosine, so their unequal powers are read at their mean "
-    "(0.665 against the covariance ratio 0.652 here): docs/todo.md"))
+# value_rho -> its known miss (tests/known_misses.py): xfails while it misses, fails once it passes
+SINK_ATTEND_MISSES = listed("score row law sink attend")
 _VALUE_RHOS = (0.0, 0.09, 0.5, 1.0)
 
 
@@ -324,8 +325,7 @@ def _measured_sink_outputs(mask):
     return batches, measurements
 
 
-@pytest.mark.parametrize("value_rho", [pytest.param(rho, marks=_UNEQUAL_POWERS) if rho == 1.0 else rho
-                                      for rho in _VALUE_RHOS])
+@pytest.mark.parametrize("value_rho", _VALUE_RHOS)
 def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     """With a sink a row's key weights sum to m_t < 1 (0 on a keyless row), so values with a common part of share rho
     give power (1 - rho) E Sum p^2 + rho E m_t^2 and cross terms rho E[m_t m_u] (`weight_moments`' row masses):
@@ -338,7 +338,12 @@ def test_attend_output_with_a_sink_reads_each_rows_mass(value_rho):
     batches, measurements = _measured_sink_outputs(mask)
     measured, spread = measurements[value_rho]
     predicted = np.array(attend_out(8, 4, 1.0, 1.0, value_rho, mask))
-    assert (np.abs(predicted - measured) < 4 * spread * np.sqrt(1 + 1 / batches)).all(), (predicted, measured, spread)
+    rms_within, correlation_within = np.abs(predicted - measured) < 4 * spread * np.sqrt(1 + 1 / batches)
+    assert rms_within, (predicted, measured, spread)
+    missed = [] if correlation_within else [(predicted[1], measured[1], spread[1])]
+    if value_rho in SINK_ATTEND_MISSES:
+        expected_miss(missed, f"value_rho {value_rho} (tests/known_misses.py)")
+    assert missed == []
 
 
 @pytest.mark.parametrize("value_rho", [0.0, 1.0])

@@ -47,6 +47,7 @@ from tensor_engine.rules import Assumptions
 from tensor_engine.solve import derive_for
 from tests.cached import cache, copied
 from tests.conftest import is_slow
+from tests.known_misses import listed
 from tests.slope_null import LEVEL, POWER, SETS, Mean, expected_miss, log_slope, misses, planned
 
 TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
@@ -67,7 +68,8 @@ GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrat
 MLP_SEEDS, TRANSFORMER_SEEDS, DEPTH_SEEDS, CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 14, 16, 12, 16, 3, 8
 GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
 GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(490)     # 487 needed at 163 (GAT's `att`), rounded up
-HEAD = (Deviation("delta", "unembed", UPPER, HEAD_CHANGE),)
+# the transformer width run's known misses (tests/known_misses.py), open below their exponent
+HEAD = tuple(Deviation(quantity, name, UPPER, HEAD_CHANGE) for quantity, name in listed("transformer width head"))
 
 
 class _FixedFactor:
@@ -1772,6 +1774,17 @@ def test_primitive_case_deviations_are_seen(kind):
     assert stale([_case_checks(kind, axis, opt) for axis, opt in _runs(case)], case.deviations(), case.allowance) == []
 
 
+def test_primitive_case_misses_are_listed():
+    """A case's deviations but the derived ones (`Deviation.derived`) are known misses: exactly tests/known_misses.py's,
+    at its caps."""
+    misses = {(kind, d.axis, d.quantity, d.name): d.cap for kind, case in _cases().items() for d in case.deviations()
+              if not d.derived}
+    known = listed("primitive deviations")
+    assert sorted(misses.keys() - known.keys(), key=str) == [], "unlisted: add them to tests/known_misses.py"
+    assert sorted(known.keys() - misses.keys(), key=str) == [], "closed: remove them from tests/known_misses.py"
+    assert {key: cap for key, cap in misses.items() if known[key] != cap} == {}, "caps differ from the list's"
+
+
 # seeds of the fast routed run: the power rule's need on route experts / Muon
 ROUTED_FAST_SEEDS = powered_seeds(16)
 
@@ -2015,24 +2028,9 @@ def _assert_mutation_seen(kind, rule, sign, verdicts):
             break
         if reason:
             reasons.append(reason)
-    unseen = UNSEEN_MUTATIONS.get((kind, rule, sign))
-    if unseen:
-        expected_miss(reasons, unseen)
+    if (kind, rule, sign) in listed("primitive mutation misses"):
+        expected_miss(reasons, f"{kind} {rule} {sign:+d}/2 (tests/known_misses.py)")
     assert not reasons, "; ".join(reasons)
-
-
-# Mutations left silent and unexplained, each a finding (docs/findings.md): strict, so a case that gains the power
-# fails here until its entry is removed.
-UNSEEN_MUTATIONS = {
-    ("feature_reduce", "backward", -1): "the shifted gradient exponent stays within the allowance and margin: the "
-                                        "case needs of the order of 400 seeds (10 now) to tell n^1/2 on it",
-    ("score_bias", "delta", -1): "the derivation changes but no checked exponent moves",
-    ("depth_read", "delta", -1): "the derivation changes (its own-change exponents) but no checked exponent moves",
-    ("sink_softmax", "param_activation", -1): "the shifted parameter-gradient exponent stays within the allowance "
-                                              "and margin: the case needs about 55 seeds (44 now) to tell n^1/2",
-    ("sinkhorn", "delta", 1): "the raised change rule re-derives a self-consistent init: the case cannot tell the "
-                              "shipped rule from n^1/2 larger",
-}
 
 
 def _mutation_id(kind, rule, sign):

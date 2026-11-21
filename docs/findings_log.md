@@ -3,6 +3,13 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-11-20 — A plain norm stack's final gain and small vocabularies miss the executed first step
+
+`tests/test_first_step_mhc.py` `norm_stack` (embed → norm → MLP → norm → head, no streams), 48 hashed seeds: ln_f's
+predicted / measured gain is 0.41 (8x16) / 0.56 (2x32) under Adam and 0.18 / 0.31 under SGD, every other gain within
+budget: the final norm's statistic read at the mean (`NORM_STATISTIC_AT_MEAN`) is engine-wide, not mHC's. At vocab 4
+every gain misses (Adam 0.60-0.73, SGD 0.27-0.46: token collisions); at vocab 2 the mHC stack's W_up / W_down read
+1.40 / 1.55. All pinned in `tests/known_misses.py`. Not diagnosed.
 ## 2026-11-20 — The Sinkhorn-balanced step is a position sum, not a flat spectrum
 
 P156 DIFF 1 (blind referee): V4.1's balanced `head.weight` (vocab 256, width 32 .. 512) moves its target logit by

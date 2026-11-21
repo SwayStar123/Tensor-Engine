@@ -76,7 +76,7 @@ from .primitives.concat import contracts_joined_axis
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Desideratum, DesiderataReport, Read, complete as _complete, enforce as _enforce,
                          split_groups, violates as _violates)
-from .claims.core import claim_reads, claims_used, regimes_read, shifted, unlogged
+from .claims.core import claim_reads, claims_computed, claims_used, regimes_read, shifted, unlogged
 from .claims.attainment import (SYM, InitStructure, Symbolic, attains_table, concrete, forward_attained, operand_names,
                                 sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BUILT_READ_COHERENCE,
@@ -394,6 +394,7 @@ class Derivation(DesiderataReport):
     # the optimizer transform's assumptions (`derive_for`).
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     decided: tuple[Decided, ...] = ()       # obligations the engine decided in place of stating them
+    claims_read: frozenset[str] = frozenset()   # the claims the derivation computed from (`claims_computed`)
     # input-capture certificates of the parameters whose transform states the capture lr contract (`capture`)
     capture: dict = field(default_factory=dict)
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
@@ -2970,12 +2971,13 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     from .provenance import memoized     # cycle: provenance imports solve
     # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
     # readings of it after (`onset.orders`' recurrence repeats its rule calls)
-    with memoized(dict(init or {})), rule_memo.scope():
+    with claims_computed() as read, memoized(dict(init or {})), rule_memo.scope():
         d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
         if d.exchanges:
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
-        return d
+    d.claims_read = frozenset(read)
+    return d
 
 
 def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
@@ -3819,13 +3821,16 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     (`size_eps`); None: neither derived, and `parameterize` refuses an optimizer whose row-block step would change
     them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
     / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
-    d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
-    # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided as read
-    d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values() for s in reading or ())))
-    _decide_grown_operators(d, set())
-    if optimizer is not None:
-        _size_all_eps(d, optimizer)
-    _decide_product_scales(d)
+    with claims_computed() as read:
+        d = _derive_stepped(graph, unstepped_graph(graph, init), assumptions, init_independent_of, init, optimizer)
+        # no descriptor reads the grown maps here (`_descriptor_operators`): their readings are stated or decided as read
+        d.stated = tuple(dict.fromkeys(d.stated + tuple(s for reading in d.grown_operators.values()
+                                                        for s in reading or ())))
+        _decide_grown_operators(d, set())
+        if optimizer is not None:
+            _size_all_eps(d, optimizer)
+        _decide_product_scales(d)
+    d.claims_read = frozenset(read)
     return d
 
 

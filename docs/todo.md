@@ -34,7 +34,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `_slices` returns views since #260, so the export's copies are gone; it stays blocked at Ĉ^L through O(1)-score
     attention and the delta rule. Open: the D in-span directions' finite-n energy (the gain's executed b reads
     (K−1)/K, not (K−1−D)/K: findings 2026-11-19); the step constants' W_in gain ~5% below the limit's (same entry,
-    `test_the_first_order_gain_matches_the_step_constants_across_groups` xfail).
+    `tests/known_misses.py` "kappa first-order gain").
     Exact a / b̊ controls, the P77b Gram-floor check (‖Ĝ−G‖ ≤ λ/2) and Rao–Blackwellisation need the kernel statistics.
   - GDN / KDA: the order-0 delta output norm keeps positive ε. Its low-order rows are read under
     `FIXED_EPS_PARTICLES` (finite, uncertified moments, screened by the paired variance per doubling of V, P151).
@@ -66,13 +66,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     its stream) with its own covariance, through sums, products, copies, norms and mixes. A gradient carried by an
     op's eps alone (annihilated at eps = 0) is refused, a Sinkhorn's at 20 iterations too (eps 1e-3). Over-refused: a
     final whole norm over (n, d) in place of the gated collapse (`Stat.row`), nonzero-init gate biases.
-  - `_gated_mix` (copied streams times copies of a second embedding) misses the executed Adam step: E_gate 1.23,
-    embed 1.22, head 0.85 (findings 2026-11-18); SGD within budget. Diagnose.
+  - Diagnose `_gated_mix`'s Adam miss (copied streams times copies of a second embedding; `tests/known_misses.py`
+    "first-step misses", findings 2026-11-18), and `written_shared`'s head under Adam (1.64x: read at the mean of a
+    normalised input of nonzero mean; SGD within budget).
   - "One source" is structural (a summed dim of exact extent 1): a dim of base size 1 without an exact extent takes
     the generic mix rule, which predicts nonzero read-gate gains the executed step annihilates.
-  - Engine-wide, not mHC's: ln_f misses 0.41–0.55 (Adam) / 0.20 (SGD) at 8x16 and 2x32 in every mHC model and in a
-    plain embed→norm→MLP→norm→head (0.44): the stream sum's row law (`NORM_STATISTIC_AT_MEAN`); vocab 4 misses
-    engine-wide (token collisions), vocab 2's mHC stack too (W_res1 2.0x).
+  - Engine-wide, not mHC's: ln_f's first-step gain (`NORM_STATISTIC_AT_MEAN`) and small vocabularies (token
+    collisions) miss the executed step (`tests/known_misses.py` "first-step misses": a plain norm stack, vocab 4 and 2;
+    findings 2026-11-20). Diagnose; state or refuse token collisions (a vocabulary small against batch x seq: vocab
+    4's SGD gains are 0.27-0.46x); measure the release models' first steps, so their misses can block the release.
   - `Concat.predict` weights feature parts alike against `concat_forward` (size-weighted).
   - attend's gate (O2(b)), open: q / k from a fixed-size embedding with heads growing leave a ~0.05 CV floor (pinned by
     verdict only); a drawn v bias shared by growing heads (now gated) leaves W_q at 1.53× (Adam) / 1.95× (SGD) of the
@@ -82,7 +84,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     for noise), a value-preserving op between a softmax and its mix (`_uniform`), and every sum part downstream of a
     zero-init parameter (a default zero-init bias included: `init_growth` reads no scale there). A growing key count
     at Θ(1) scores is refused earlier, with no gate branch.
-- **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
+- **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Gap table; G2 (NETSOR⊤), G3 and G4 (square)
   done; G5a (#273), G7, G8 and G1's scalar part (#270), G9a (#282), G1, G6 and G10 partly (`formalization.md`
   "Master Theorem coverage"). Open in Lean: G9 beyond G9a (math refereed, P67–P76), G1 and G6 remainders, G10's
   random initial scalars, a.s. / complete and Õ(n^-1/2) (P73–P74), the BP-like ⁺ / VarDim forms (PL ψ), VarDim Ż with moments. G5b is refuted (P70).
@@ -122,12 +124,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     claims put every matrix's ε at its training gradient: the shipped W_q / W_k (and attention's W_v) ε sit below
     it, uncovered (a limit with ε → 0 relative to the gradient for those groups).
   - **O6 Lean for the engine's own claims first.** Most claims the engine reads are uncredited
-    (`formalization_map.md`): formalise the most-read ones, each tied to the shipped rule. R3 (TP master theorems)
-    resumes after.
+    (`formalization_map.md`): formalise them in the credit order (`formalization.md` "Credit order", ranked by the
+    coefficients reading them), each tied to the shipped rule. R3 (TP master theorems) resumes after.
   - **O7b Depth law.** `depth_factors` ships Q(L)^-1/2 at a run-stated rho (findings 2026-11-19 'The depth factor is
     the finite-depth law'): the loss-scan width contrast; the gate channel's incoherence and a coherence-aware grown
-    check in `residual` / `hyper_residual` (mHC-gated lead); an executed check of the push's summed per-step change
-    (the AttnRes conformance case cannot see it); AbsInt `depth_read_state`; why the derived gauge degenerates the
+    check in `residual` / `hyper_residual` (mHC-gated lead); an executed check isolating the push's summed per-step
+    change; AbsInt `depth_read_state`; why the derived gauge degenerates the
     AttnRes norms after the reads (the stream gauge could move the branch's L^-1 onto the start); the early blocks'
     forward under a read whose scale the loss sees (`EARLY_READS`).
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.

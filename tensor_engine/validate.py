@@ -160,10 +160,13 @@ class Deviation:
     rests_on: Stated | None = None
     offset: float | None = None
     cap: float | None = None
+    derived: bool = False       # its offset computed from the derivation: a prediction, else a known miss
 
     def __post_init__(self):
         if self.side not in (UPPER, LOWER):
             raise ValueError(f"deviation {self.quantity} {self.name}: side {self.side!r}, not {UPPER!r} or {LOWER!r}")
+        if self.derived and self.offset is None:
+            raise ValueError(f"deviation {self.quantity} {self.name}: derived, but no offset")
         if self.offset is not None and self.cap is not None:
             raise ValueError(f"deviation {self.quantity} {self.name}: an offset or a cap, not both")
         if self.offset is not None and (self.offset == 0 or (self.offset < 0) != (self.side == UPPER)):
@@ -319,6 +322,11 @@ def off(checks: Sequence[Check], allowance: float) -> list[str]:
     """Every check `gate` fails, underpowered ones included."""
     failing, underpowered = gate(checks, allowance)
     return failing + underpowered
+
+
+def misses(checks: Sequence[Check], allowance: float, level: float | None = None) -> list[str]:
+    """`gate`'s failures, underpowered ones included (unresolved, so not passed): what `verification.failed` charges."""
+    return [*itertools.chain(*gate(checks, allowance, level))]
 
 
 def fired(checks: Sequence[Check], allowance: float) -> list[str]:

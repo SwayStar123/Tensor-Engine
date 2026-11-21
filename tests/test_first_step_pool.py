@@ -24,6 +24,7 @@ from tensor_engine.step_constants import GAUSSIAN_ROWS, Coupling, Stat, _total, 
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import measure_first_step, measure_signals_batched
+from tests.known_misses import listed
 from tests.step_constants_cases import assert_gains_within, hashed_seeds, norm_sds, predict, sampling_sds
 
 BASE = {"feats": 16, "d": 32, "d2": 64, "block": 4, "classes": 8}
@@ -316,12 +317,19 @@ def test_random_pool_factor_multiplies_the_rounded_score_row_baseline():
 @pytest.mark.parametrize("variant", VARIANTS)
 @pytest.mark.parametrize("optimizer", OPTIMIZERS)
 def test_maps_of_one_input_match_the_executed_first_step(optimizer, variant):
-    """First-step gains of two maps of h = W_in x: every group at uniform logits; at random logits only W_z, the one
-    reading F covers (the output moments and the other groups still read values and logits independent)."""
+    """First-step gains of two maps of h = W_in x. At random logits, test the group reading F at its original
+    per-comparison margin and gate the groups still reading independent values and logits for known misses."""
     sc = predicted(optimizer, variant, shared=True)
     assert pool_module.POOLED_SHARED_INPUT in sc.stated
-    covered = (lambda key: True) if VARIANTS[variant][2] else (lambda key: key[0] == "W_z")
-    assert_gains_within(sc, measured(optimizer, variant, shared=True), covered, budget(optimizer, True))
+    ms, tol = measured(optimizer, variant, shared=True), budget(optimizer, True)
+    gaps = {key for opt, case, key in listed("pool shared input gain gaps") if (opt, case) == (optimizer, variant)}
+    if VARIANTS[variant][2]:
+        assert_gains_within(sc, ms, lambda key: True, tol, gaps)
+    else:
+        logit_map = ("W_z", 0)
+        assert logit_map in sc.params
+        assert_gains_within(sc, ms, lambda key: key == logit_map, tol)
+        assert_gains_within(sc, ms, lambda key: key != logit_map, tol, gaps)
 
 
 @pytest.mark.parametrize("variant,block,seeds,uniform", [

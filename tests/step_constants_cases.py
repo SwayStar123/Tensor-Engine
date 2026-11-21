@@ -36,6 +36,7 @@ from scipy import optimize, stats
 
 from tensor_engine.validate import ERROR_RATE, _ratios_of, measure_first_step
 from tests import cached
+from tests.known_misses import listed
 from tensor_engine.model_zoo.models import gpt, mlp
 
 
@@ -229,9 +230,11 @@ def ratios_of_gain(sc, ms):
 def assert_gains_within(sc, ms, keep, tol, gaps=()):
     """Every kept parameter's predicted / measured gain within ``tol(key)`` plus the sampling margin (`sampling_sds`, the
     kept parameters the comparisons), which ``tol`` must exceed (else the seeds are too few to resolve it). A parameter in
-    ``gaps`` (a known open gap of the first-step model) must instead lie beyond it: it fails when the gap closes. All
+    ``gaps`` (a listed miss, `tests/known_misses.py`) must instead lie beyond it: it fails when the gap closes. All
     failures are reported."""
     gains = {key: v for key, v in ratios_of_gain(sc, ms).items() if keep(key)}
+    gaps = set(gaps)
+    assert gaps <= gains.keys(), ("listed gaps not measured", gaps - gains.keys())
     k = sampling_sds(len(ms), len(gains))
     failures = []
     for key, (ratio, se) in gains.items():
@@ -240,7 +243,8 @@ def assert_gains_within(sc, ms, keep, tol, gaps=()):
         if k * se > allowance:
             failures.append((key, "underpowered: raise the seeds", k * se, allowance))
         elif beyond != (key in gaps):
-            failures.append((key, "gap closed" if key in gaps else "off", ratio, se))
+            failures.append((key, "gap closed: remove it from tests/known_misses.py" if key in gaps else "off", ratio,
+                             se))
     assert not failures, failures
 
 
@@ -739,14 +743,11 @@ SIGNAL_CASES = {
     "key_bias": ({"mask": "none", "key_bias": True}, ATTENTION_BASE, 4),
 }
 # UNVERIFIED: the per-entry gradient mean square's budget for the `softmax.SCORE_ROWS` error, set after measuring, not
-# derived (todo "Bound SCORE_ROWS's error"; its open deficits are pinned per cell, `OPEN_RMS`). Inside it (1800 seeds):
-# W_q 0.96 lookup; W_k 0.98-1.01 and W_v 0.84-0.99 below T = 16 (`test_attention_mask_signals`, 10,000 seeds: W_q 0.82
-# for a window over 8 keys, the slots 0.82-1.00). In this file a cell outside it, or within its sampling margin
-# (`sampling_sds`) of its edge (where a budget check would pass a regression of that size), is pinned two-sided
-# (`OPEN_RMS`, `_check_rms`): the second layer's W_q and W_k, the lookup's W_k, W_q dense at T = 4 (0.85) and under a
-# random key bias (0.83); in `test_attention_mask_signals` the cells of its `OPEN_RMS` by its own calibrated rule (0.76-0.80);
-# T = 8 is pinned as a recorded deficit (W_q 0.807). Open: W_q is low (0.74-0.85; dense 0.85 / 0.81 / 0.77 at
-# T = 4 / 8 / 16), W_v falls with T (0.90 / 0.84 / 0.78), W_k is high on correlated operands (1.21).
+# derived (todo "Bound SCORE_ROWS's error"). Inside it (1800 seeds): W_q 0.96 lookup; W_k 0.98-1.01 and W_v 0.84-0.99
+# below T = 16 (`test_attention_mask_signals`, 10,000 seeds: W_q 0.82 for a window over 8 keys, the slots 0.82-1.00).
+# In this file a cell outside it, or within its sampling margin (`sampling_sds`) of its edge (where a budget check would
+# pass a regression of that size), is pinned two-sided (`OPEN_RMS`, `_check_rms`), T = 8 at every projection; the mask
+# file pins by its own calibrated rule (all listed in `tests/known_misses.py`).
 UNVERIFIED_RMS_BUDGET = 0.20
 
 
@@ -851,10 +852,14 @@ def _assert_matches_executed(engine, jackknife, parts=("within", "across")):
         assert distance <= budget, (("within", "across")[part], distance, budget, predicted, measured[part])
 
 
-# (case, law) -> the parts W_q's covariance is checked on: at the skewed law its between-sequence part is an open
-# finite-width term (`test_the_query_gradients_between_sequence_part_is_an_open_finite_width_term`)
-def _query_parts(data):
-    return ("within",) if data is SKEWED_TARGETS else ("within", "across")
+OPEN_PARTS = listed("square signal kernel open parts")     # (name, law, part), not compared
+
+
+def _kernel_parts(name, data):
+    """The kernel parts of ``name``'s gradient checked at ``data``: all but the listed open ones (pinned by
+    `test_the_query_gradients_between_sequence_part_is_an_open_finite_width_term`)."""
+    law = "skewed" if data is SKEWED_TARGETS else "iid"
+    return tuple(part for part in ("within", "across") if (name, law, part) not in OPEN_PARTS)
 
 
 @pytest.mark.slow
@@ -869,8 +874,7 @@ def test_square_attention_signal_kernels_match_the_executed_backward_signals(nam
     covariance, at a skewed target law (a shared loss gradient) where the attention output's kernel is far from any of them,
     and at the i.i.d. law (where uses and loss kernel coincide)."""
     delta = _predict_case("T4", data).params[(name, 0)].law.delta
-    parts = _query_parts(data) if name == "W_q" else ("within", "across")
-    _assert_matches_executed(getattr(delta, field), _executed_signal_kernels(name, data), parts)
+    _assert_matches_executed(getattr(delta, field), _executed_signal_kernels(name, data), _kernel_parts(name, data))
 
 
 @pytest.mark.slow
@@ -881,15 +885,14 @@ def test_signal_kernels_hold_across_lengths_masks_and_head_widths(case, data, na
     """Independent operands (a dense input): eight positions, no mask, a wider head. Correlated operands (a lookup of a
     4-token vocabulary, a second attention layer) are open: W_v's kernel is 11-18% off there (todo P0.10.3)."""
     delta = _predict_case(case, data).params[(name, 0)].law.delta
-    parts = _query_parts(data) if name == "W_q" else ("within", "across")
-    _assert_matches_executed(delta.uses, _executed_signal_kernels(name, data, case=case), parts)
+    _assert_matches_executed(delta.uses, _executed_signal_kernels(name, data, case=case), _kernel_parts(name, data))
 
 
 @pytest.mark.slow
 def test_the_query_gradients_between_sequence_part_is_an_open_finite_width_term():
-    """Pins an open gap: at the skewed law W_q's executed between-sequence covariance is not the engine's zero at width 8
-    (the keys and values share each position's input, so for fixed weights dq has a mean W_k C W_v^T m along the shared loss
-    gradient m), and it shrinks like 1 / width (width 32: under a quarter)."""
+    """Pins the listed open part (`OPEN_PARTS`): at the skewed law W_q's executed between-sequence covariance is not the
+    engine's zero at width 8 (the keys and values share each position's input, so for fixed weights dq has a mean
+    W_k C W_v^T m along the shared loss gradient m), and it shrinks like 1 / width (width 32: under a quarter)."""
     norms, errors = {}, {}
     for case in ("T4", "T4_w32"):
         measured, error = _executed_signal_kernels("W_q", SKEWED_TARGETS, case=case)(lambda w, a: a)
@@ -899,9 +902,8 @@ def test_the_query_gradients_between_sequence_part_is_an_open_finite_width_term(
 
 
 # (case, name) -> the engine-over-executed per-entry mean square, outside `UNVERIFIED_RMS_BUDGET` or within its sampling
-# margin of its edge (open, todo P0.10.3; 1800 seeds)
-OPEN_RMS = {("two_layer", "W_q"): 0.740, ("two_layer", "W_k"): 1.212, ("lookup", "W_k"): 1.214, ("T4", "W_q"): 0.846,
-            ("key_bias", "W_q"): 0.831}
+# margin of its edge
+OPEN_RMS = listed("square signal rms pins")
 
 
 def _check_rms(case, name):
@@ -931,8 +933,7 @@ def test_signal_rms_matches_the_executed_backward_signals(case, name):
 @pytest.mark.slow
 @pytest.mark.parametrize("case,name", OPEN_RMS)
 def test_pins_the_open_rms_deficits(case, name):
-    """Pins the open RMS errors (todo P0.10.3), both ways: W_q low and W_k high on a second attention layer, W_k high on
-    a lookup, W_q low at the budget's edge (dense T = 4, a random key bias)."""
+    """Pins the open RMS errors (`OPEN_RMS`), both ways."""
     _check_rms(case, name)
 
 
@@ -944,12 +945,11 @@ def _rms_ratio(case, name):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name,recorded", [("W_q", 0.807), ("W_k", 0.980), ("W_v", 0.837)])
+@pytest.mark.parametrize("name,recorded", sorted({**listed("square t8 rms pins"), "W_k": 0.980}.items()))
 def test_pins_the_open_t8_rms_deficit(name, recorded):
-    """Pins the open T = 8 RMS deficit (todo P0.10.3): the engine-over-executed per-entry mean square stays at its
-    recorded value within its sampling margin (`sampling_sds`), both ways (W_q and W_v low, W_k near 1), so a fix or a
-    further degradation shows. Its own rule: every projection is pinned at its executed ratio at the pool, inside the
-    budget or not (W_k always was)."""
+    """Pins the open T = 8 RMS deficit: the engine-over-executed per-entry mean square stays at its listed value within
+    its sampling margin (`sampling_sds`), both ways, so a fix or a further degradation shows. Its own rule: every
+    projection is pinned at its executed ratio at the pool, inside the budget or not (W_k always was)."""
     ratio, error = _rms_ratio("T8", name)
     assert abs(ratio - recorded) <= sampling_sds(SIGNAL_SEEDS, 1) * error, (ratio, error)
 
@@ -1144,7 +1144,8 @@ def test_the_query_gradient_must_not_have_independent_rows(monkeypatch, data):
     law = predict(_attention_graph(), ADAM, ATTENTION_BASE, {}, 4, 4, data=data).params[("W_q", 0)].law
     for field in ("uses", "loss_kernel"):
         with pytest.raises(AssertionError):
-            _assert_matches_executed(getattr(law.delta, field), _executed_signal_kernels("W_q", data), _query_parts(data))
+            _assert_matches_executed(getattr(law.delta, field), _executed_signal_kernels("W_q", data),
+                                     _kernel_parts("W_q", data))
 
 
 @pytest.mark.slow
@@ -1199,8 +1200,7 @@ def test_signal_kernel_mutants_fail_the_executed_comparison(monkeypatch, name, m
     _fresh_predictions(monkeypatch)
     delta = _predict_case(case, data).params[(name, 0)].law.delta
     with pytest.raises(AssertionError):
-        _assert_matches_executed(delta.uses, _executed_signal_kernels(name, data, case=case),
-                                 _query_parts(data) if name == "W_q" else ("within", "across"))
+        _assert_matches_executed(delta.uses, _executed_signal_kernels(name, data, case=case), _kernel_parts(name, data))
 
 
 @pytest.mark.slow
@@ -2008,26 +2008,20 @@ def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch, init_law
     assert (f"{init_law} init law" in {s.name for s in sc.stated}) == (init_law != "gaussian")
 
 
-# Open gaps of the first-step model beyond the tolerance, pinned beyond it (`assert_gains_within`): (optimizer, batch)
-# -> the parameter. Adafactor's factored step on 8 uses is read on a Gaussian draw whose rows' and columns' 8-use norms
-# are too uniform (rho 0.97 each, measured 0.89 and 0.88: gelu kurtosis and per-row / per-column weight scales the uses
-# share), so its gain is ~20% high (`step_constants.DRAWN_STEP`).
-FACTORED_GAPS = {("adafactor", 8): ("W_h1", 0)}
-
-
 @pytest.mark.parametrize("optimizer", [ADAFACTOR, ADAM_MINI, started_matrices(LAMB), started_matrices(LARS), NORMUON,
                                        ADAMUON, ADEMAMIX, MARS], ids=lambda o: o.name)
 @pytest.mark.parametrize("batch", [1, 8])
 def test_mlp_gains_of_the_factored_block_relative_and_post_moment_steps(optimizer, batch):
     """The first steps read on the gradient's draw (Adam-mini's blocks, Adafactor on several uses, NorMuon's rows
     moment), AdaMuon's entry moment (the law's E ||G||_1 times the draw's sign agreement) and the closed forms (LAMB,
-    LARS, AdEMAMix, MARS) against the executed step, in one band."""
+    LARS, AdEMAMix, MARS) against the executed step, in one band; the listed gaps beyond it
+    (`tests/known_misses.py`)."""
     graph = mlp(depth=2, act="gelu", biases=True)
     base = {"in": 32, "hidden": 128, "out": 10}
     sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1)
+    gaps = {key for name, b, key in listed("factored mlp gain gaps") if (name, b) == (optimizer.name, batch)}
     check(sc, measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=70),
-          {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, 0.15, gaps={FACTORED_GAPS[optimizer.name, batch]}
-          if (optimizer.name, batch) in FACTORED_GAPS else ())
+          {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, 0.15, gaps)
 
 
 def test_shipped_optimizers_take_a_first_step_on_a_multi_position_model():
@@ -2154,12 +2148,12 @@ def test_gpt_matrix_gains_match_the_measured_first_step_for_sgd():
 @pytest.mark.slow
 def test_hyperp_head_and_embedding_gains_on_the_sphere():
     """The normalised sphere step scales the gain by ||W||_F / ||T(G)||_F (`ParamStep.step_fro`): checked on the Adam-type
-    head and the embedding lookup of HyperP (Muon hidden matrices are over-predicted by up to 30% at this width; see the draft)."""
+    head and the embedding lookup of HyperP, and on Muon hidden matrices."""
     graph, base = gpt(2), {"vocab": 64, "ctx": 16, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
     sc = predict(graph, HYPERP, base, {"width": 1.0}, 8, 16)
     ms = measure(graph, HYPERP, base, {"width": 1.0}, 8, 16, seeds=6)
     check(sc, ms, {"head", "wte"}, 0.15)
-    check(sc, ms, {"W_q0", "W_o1", "W_down0"}, 0.40)
+    check(sc, ms, {"W_q0", "W_o1", "W_down0"}, 0.15)
 
 
 @pytest.mark.slow
@@ -2428,14 +2422,13 @@ NEW_PRIMITIVES = {
 @pytest.mark.parametrize("batch, seq", [(1, 1), (8, 4)])
 def test_first_step_rules_of_the_covered_primitives_match_the_measured_step(kind, optimizer, batch, seq):
     """Every parameter's gain around the op (the layers before and after it, and its own parameter): predicted / measured within
-    the documented accuracy. Known gaps, kept visible: shortconv's taps use K = 32 positions, whose coherent (aligned) part
-    the independent-uses model misses (a lower bound there). Lerp's weight carries the population gradient (the gradient of the
-    expected loss at init, `step_constants.population_gradient`), which dominates its gradient at K > 1."""
+    the documented accuracy. Lerp's weight carries the
+    population gradient (the gradient of the expected loss at init, `step_constants.population_gradient`), which
+    dominates its gradient at K > 1."""
     build, base = NEW_PRIMITIVES[kind]
     sc = predict(build(), optimizer, base, {"width": 1.0}, batch, seq)
     ms = measure(build(), optimizer, base, {"width": 1.0}, batch, seq, seeds=130)
-    assert_gains_within(sc, ms, lambda key: True,
-                        lambda key: 0.3 if kind == "shortconv" and key[0] == "sc" and batch * seq > 1 else 0.25)
+    assert_gains_within(sc, ms, lambda key: True, lambda key: 0.25)
 
 
 @pytest.mark.slow

@@ -29,6 +29,7 @@ from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import Series, Term
 from tensor_engine.validate import _ratios_of, expected_loss, mean_loss
+from tests.known_misses import listed
 
 from .tp_models import mlp_zero_readout
 
@@ -210,7 +211,6 @@ def test_uniform_targets_with_an_input_dependent_init_prediction_reach_the_execu
         executed(model, SGD, "Z", **{**PROBE, "data": DataLaw()}, seeds=range(2))
 
 
-@pytest.mark.xfail(strict=True, reason="the step constants' W_in gain is ~5% below the limit's (findings 2026-11-19)")
 def test_the_first_order_gain_matches_the_step_constants_across_groups(monkeypatch):
     """E[a] is exact to first order in the step constants (`StepConstants.function_space` gain, at width ratio 64 where
     its finite-width terms are small): the groups' ratios agree within their standard errors. The MLP has no norm
@@ -222,10 +222,15 @@ def test_the_first_order_gain_matches_the_step_constants_across_groups(monkeypat
     found = first_steps(model, SGD, **PROBE, replicas=REPLICAS)
     constants = step_constants(_model(mlp(sphere=False), SGD, MLP_BASE, width=64.0), SGD, **PROBE)
     gain = {name: constants.function_space({name})["gain"] for name in found}
+    known, missed = listed("kappa first-order gain"), {}
     for name in ("W_in", "W_h"):
         ratio = found[name].a / found["W_out"].a
         se = ratio * math.hypot(found[name].a_se / found[name].a, found["W_out"].a_se / found["W_out"].a)
-        assert abs(ratio - gain[name] / gain["W_out"]) <= Z * se, name
+        predicted = gain[name] / gain["W_out"]
+        if not abs(ratio - predicted) <= Z * se:
+            missed[name] = (ratio, predicted, se)
+    assert missed.keys() <= known.keys(), missed
+    assert known.keys() <= missed.keys(), ("closed gaps", known.keys() - missed.keys())
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])

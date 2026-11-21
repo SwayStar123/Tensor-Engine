@@ -12,6 +12,7 @@ from tensor_engine.graph import total_size
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tests.cached import cache
+from tests.known_misses import listed
 from tests.slope_null import FINDING, Mean, alone, expected_miss, fresh, log_slope, misses, predicted, shifted
 
 WIDTHS = (64, 128, 256, 512)
@@ -153,12 +154,9 @@ def _assert_orthogonal_amplitude(ratio):
 
 
 DRAWS, TRAINED_DRAWS = 96, 40
-# recorded offsets (regression tripwires, not tests of the exponent), measured on held-out draws DRAWS .. 2 DRAWS - 1
-# and TRAINED_DRAWS .. 2 TRAINED_DRAWS - 1 (`FINDING`)
-LOGIT_NORM = Mean(-0.023, 0.0059, 95)
-TRAINED_OFFSETS = {"orthogonal": Mean(-0.034, 0.0087, 39), "aligned": Mean(0.043, 0.0085, 39)}
-# at the band's edge: the held-out draws put it beyond the band (+0.042, band 0.041), the gated ones within: gated apart
-TRAINED_EDGE = {"logits": Mean(0.042, 0.013, 39)}
+# recorded offsets (regression tripwires on held-out draws) and band-edge slopes: `tests/known_misses.py`
+LOGIT_NORM = listed("gain lr logit norm offset")
+TRAINED_OFFSETS, TRAINED_EDGE = listed("gain lr trained offsets"), listed("gain lr trained edge")
 
 
 def _assert_conforms(slopes, names, expected, offsets=None):
@@ -342,7 +340,7 @@ def test_shipped_gain_step_has_predicted_signal_and_null_scaling():
     slopes = {name: np.array([row[0][name] for row in draws]) for name in draws[0][0]}
     expected = _exponents()
     _assert_conforms(slopes, ("rms", "orthogonal", "aligned", "linearization", "logit_norm", "null_aligned",
-                              "null_linearization"), expected, {"logit_norm": LOGIT_NORM})
+                              "null_linearization"), expected, LOGIT_NORM)
     for name in ("aligned", "linearization"):
         null = expected[f"null_{name}"]
         assert Mean.of(slopes[name]).rejects(null, at=expected[name]), name

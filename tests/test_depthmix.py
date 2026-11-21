@@ -25,6 +25,7 @@ from tensor_engine.primitives.depth_read import ATTNRES_BASE, ATTNRES_SIZES, att
 from tensor_engine.primitives.depth_stack import EARLY_READS, DepthStack, depth_stack
 
 from .cached import copied
+from .known_misses import listed
 from .patching import patch_depth_coherence
 from .slope_null import Mean
 

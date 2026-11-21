@@ -401,6 +401,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         "status": "undetermined",
         "reason": "skewed response below sqrt(duration) has no scalar transfer rule",
         "depends_on": [],
+        "level": "undetermined",
     }
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules["W_h1"].lr == rule.lr
@@ -478,6 +479,8 @@ def test_a_unit_gauge_s_json_round_trips_its_rules_and_base_gains():
                         base_dims=traced.base_sizes)
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
+    assert {name: rule.verification for name, rule in loaded.rules.items()} == {
+        name: rule.verification for name, rule in rules.items()}
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
     engine = GraphModel(traced.graph, derivation, rules,
                         Shape(base, {"width": 1.0}, {stream: 1 for stream in blocks(traced.graph)}), unit=True)
@@ -487,6 +490,17 @@ def test_a_unit_gauge_s_json_round_trips_its_rules_and_base_gains():
     assert mup["base_gains"] == {} and load_rules(json.loads(json.dumps(mup))).base_gains == {}
     with pytest.raises(ValueError, match="base_dims"):
         export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases, gauge=UnitInit())
+    name = next(iter(data["parameters"]))
+    parameter = data["parameters"][name]
+    bad_unit = {**data, "parameters": {**data["parameters"], name: {**parameter, "unit": 1}}}
+    with pytest.raises(ValueError, match=r"\.unit: expected a bool"):
+        load_rules(bad_unit)
+    multiplier = parameter["entries"]["multiplier"]
+    assert multiplier["level"] == "stated"
+    multiplier["level"] = "proved"
+    with pytest.raises(ValueError, match=r"\.verification: expected level"):
+        load_rules(data)
+    multiplier["level"] = "stated"
     data["base_gains"] = {}
     with pytest.raises(ValueError, match="base_gains"):
         load_rules(data)

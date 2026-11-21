@@ -41,6 +41,9 @@ from tensor_engine.assumptions import Coherence
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, Check, Deviation, engine_slope, conformance, expect,
                                     expected_quantities, fired, measure, measured, off, powered_seeds, stale)
 
+from tests.known_misses import listed
+from tests.slope_null import expected_miss
+
 from .slope_checks import ratio_check, slope_check
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -575,7 +578,7 @@ def _sequence_checks(memory, erase, decay=True, own_inputs=False):
 # init) is one use's / sqrt(T); the engine's exponent is the aligned reading, one use's (`rules.param_activation`).
 USE_MEAN = ("the mean over the T uses of a parameter's incoherent init gradients is one use's / sqrt(T), below the "
             "engine's one-use exponent (`rules.param_activation`)")
-USE_MEAN_OFFSET = -0.5      # the 1 / sqrt(T)
+USE_MEAN_OFFSET = listed("recurrence use mean offset")["param"]      # the 1 / sqrt(T) (tests/known_misses.py)
 
 
 def test_fixed_memory_is_length_independent():
@@ -656,9 +659,9 @@ WIDTH_MEMORY_CASES = {"fixed": (False, True), "plain": (False, False), "erasing"
 TIED_SEQUENCE_CHANGES = ("changes along a sequence tied to width (open finding): with the memory fixed by a decay, one "
                          "step's changes fall below the engine's (by ~0.4 at seq ~ n); neither the CLT reading of the "
                          "changes nor the graph's positions removes it")
-# the control's misses, a tripwire (`Deviation.cap`), not derived: held-out seeds 12-23 at seq ~ n (the larger ray)
-# measured up to 0.472 (h_x_beta), o and merge 0.644, W_out 1.113; rounded up
-TIED_SEQUENCE_CAPS, TIED_SEQUENCE_CAP = {"o": 0.7, "merge": 0.7, "W_out": 1.2}, 0.5
+# the control's misses, tripwires (`Deviation.cap`), not derived: change -> cap, "*" every other change
+# (tests/known_misses.py)
+TIED_SEQUENCE_CAPS = listed("recurrence tied sequence caps")
 
 
 def _width_memory(seq, erase, decay):
@@ -723,7 +726,7 @@ def test_a_growing_memory_along_width():
             deviations = [Deviation("param", key[1], UPPER, USE_MEAN, offset=use_mean)
                           for key in checks if key[0] == "param"]
             changes = [Deviation("delta", key[1], UPPER, TIED_SEQUENCE_CHANGES,
-                                 cap=TIED_SEQUENCE_CAPS.get(key[1], TIED_SEQUENCE_CAP))
+                                 cap=TIED_SEQUENCE_CAPS.get(key[1], TIED_SEQUENCE_CAPS["*"]))
                        for key in checks if key[0] == "delta" and name == "fixed"]
             gated += expect([c for key, c in checks.items() if key[0] != "delta" or changes], deviations + changes,
                             "width")
@@ -867,29 +870,29 @@ def test_a_scan_over_growing_positions_states_use_sum_noncancellation_under_ever
         assert grows or seq == ONE        # the executed oracle fires where positions grow
 
 
-@pytest.mark.xfail(strict=True, reason="a degenerate law cancels the mean's coherent part: inputs x_t = eps_t x with "
-                   "signs (+,-,-,+) give a position-averaged gradient of 0 (measured: ratios 0 to float64 rounding) "
-                   "against one position's, where the premise reads a fixed fraction (17/12 for all +)")
 def test_a_sign_cancelling_law_keeps_the_scan_mean_at_a_fixed_fraction_of_one_use():
     ratios, allowance = _scan_gradient_ratios((1, -1, -1, 1))
-    assert all(abs(ratio - 17 / 12) <= allowance for ratio in ratios), (ratios, allowance)
+    missed = [ratio for ratio in ratios if not abs(ratio - 17 / 12) <= allowance]
+    if "cancelling scan" in listed("recurrence use-sum counterexamples"):
+        expected_miss(missed, "cancelling scan (tests/known_misses.py)")
+    assert not missed, (ratios, allowance)
 
 
-@pytest.mark.xfail(strict=True, reason="y_t = w . x_t over T/2 + 1 inputs +x and T/2 - 1 inputs -x: every use's "
-                   "gradient has norm one and the sum norm 2, so the mean the step reads is 2/T of one use's "
-                   "(measured at T = 16, 64, 256), not a fixed fraction")
-def test_use_sum_noncancellation_needs_the_mean_not_a_nonzero_sum():
+@pytest.mark.parametrize("T", (16, 64, 256))
+def test_use_sum_noncancellation_needs_the_mean_not_a_nonzero_sum(T):
     """The sum of the uses' gradients never cancels here, yet the mean (`rules.param_activation`) does not keep a fixed
     fraction of one use's: the premise is on the mean's coherent part."""
     x = torch.zeros(8, dtype=torch.float64)
     x[0] = 1
-    for T in (16, 64, 256):
-        xs = torch.tensor([1] * (T // 2 + 1) + [-1] * (T // 2 - 1), dtype=torch.float64)[:, None] * x
-        w = torch.randn(8, dtype=torch.float64, requires_grad=True)
-        y = xs @ w
-        one = torch.autograd.grad(y[0], w, retain_graph=True)[0].norm().item()
-        mean = torch.autograd.grad(y.mean(), w)[0].norm().item()
-        assert mean >= one / 4, (T, mean, one)
+    xs = torch.tensor([1] * (T // 2 + 1) + [-1] * (T // 2 - 1), dtype=torch.float64)[:, None] * x
+    w = torch.randn(8, dtype=torch.float64, requires_grad=True)
+    y = xs @ w
+    one = torch.autograd.grad(y[0], w, retain_graph=True)[0].norm().item()
+    mean = torch.autograd.grad(y.mean(), w)[0].norm().item()
+    missed = [] if mean >= one / 4 else [(T, mean, one)]
+    if T in listed("recurrence use-sum counterexamples"):
+        expected_miss(missed, f"T={T} (tests/known_misses.py)")
+    assert not missed, (T, mean, one)
 
 
 def test_independent_trained_maps_of_zero_gram_inputs_read_coherently():

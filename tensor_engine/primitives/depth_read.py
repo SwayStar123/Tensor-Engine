@@ -474,7 +474,7 @@ def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f"):
     bend = final_gain_bend(graph, optimizer, gain, kwargs["base"], kwargs.get("base_depth", {}),
                            kwargs["batch"], kwargs["seq"], kwargs.get("ratios", (1, 2, 4)),
                            kwargs.get("init_independent_of", ("depth",)))
-    return Deviation("param", gain, "upper", FINAL_GAIN_MEAN, axis="width", offset=bend)
+    return Deviation("param", gain, "upper", FINAL_GAIN_MEAN, axis="width", offset=bend, derived=True)
 
 
 def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
@@ -486,7 +486,8 @@ def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
     g = attnres_graph()
     (push,) = (op for op in g.ops if op.kind == "depth_push")
     entries = stack_depth(push.output).get("depth")
-    depth = (Deviation("forward", push.output.name, "upper", _ENTRIES, axis="depth", offset=-float(entries) / 2),)
+    depth = (Deviation("forward", push.output.name, "upper", _ENTRIES, axis="depth", offset=-float(entries) / 2,
+                       derived=True),)
     if "width" not in axes:
         return depth if "depth" in axes else ()
     width = (final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))

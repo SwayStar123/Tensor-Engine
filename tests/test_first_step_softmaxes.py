@@ -25,6 +25,7 @@ from tensor_engine.primitives.softmax import row_law, softmax_draws
 from tensor_engine.step_constants import Stat, StepContext
 from tensor_engine.validate import backward_pass, measure_first_step
 from tests.cached import cache
+from tests.known_misses import listed
 from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict, sampling_sds
 
 GATE_BASE = {"vocab": 64, "d": 64, "n": 8}
@@ -188,15 +189,12 @@ def test_sink_attention_has_the_measured_first_step(optimizer):
     assert sink_softmax.SINK_ROWS in sc.rules_stated
 
 
-# the attention layer's open SGD gap at 16 x 8 uses (readout and values under-predicted: 0.64 with the sink, 0.56 with
-# a plain softmax): not the sink's, pinned so that it shows when it closes
-OPEN_LARGE_BATCH = {("W_out", 0), ("W_v", 0)}
-
-
 @pytest.mark.slow
 @pytest.mark.parametrize("name", ["sink", "plain"])
 def test_the_attention_layers_open_sgd_gap_at_16_by_8_is_pinned(name):
-    _check(name, SGD, 16, 8, 150, gaps=OPEN_LARGE_BATCH)
+    """The attention layer's open SGD gap at 16 x 8 uses, not the sink's: its listed gaps (`tests/known_misses.py`)
+    beyond the budget, so that it shows when it closes."""
+    _check(name, SGD, 16, 8, 150, gaps={key for case, key in listed("softmax attention sgd gaps") if case == name})
 
 
 @cache
