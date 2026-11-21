@@ -43,7 +43,49 @@ theorem JointPLOnMomentBox.project {f : (Fin k → ℝ) → (Fin k → ℝ) → 
     Limits.PseudoLipschitz (fun v : Fin (k + k) → ℝ =>
       f (fun b => projectMoment (α b) r (v (Fin.castAdd k b))) (fun j => v (Fin.natAdd k j)))
       (projectedPLConst α T r L p) p := by
-  sorry
+  intro v v'
+  let μ (w : Fin (k + k) → ℝ) (b : Fin k) := projectMoment (α b) r (w (Fin.castAdd k b))
+  let u (w : Fin (k + k) → ℝ) (j : Fin k) := w (Fin.natAdd k j)
+  let packed (w : Fin (k + k) → ℝ) := Fin.append (μ w) (u w)
+  let A := ‖fun j : Fin T => α j‖ + r
+  have hA : 0 ≤ A := add_nonneg (norm_nonneg _) hr
+  -- Translation back from the centred clip puts every scalar read in the box.
+  have hbox (w : Fin (k + k) → ℝ) (b : Fin k) : |μ w b - α b| ≤ r := by
+    simpa only [μ, projectMoment, add_sub_cancel_left] using
+      Limits.abs_clip_le hr (w (Fin.castAdd k b) - α b)
+  -- Every projected scalar is bounded by A, including on prefixes shorter than T.
+  have hnorm (w : Fin (k + k) → ℝ) : ‖packed w‖ ≤ A + ‖w‖ := by
+    have hμ : ‖μ w‖ ≤ A := by
+      refine (pi_norm_le_iff_of_nonneg hA).2 fun b => ?_
+      have hα : |α b| ≤ ‖fun j : Fin T => α j‖ :=
+        norm_le_pi_norm (fun j : Fin T => α j) (Fin.castLE hk b)
+      change |α b + Limits.clip r (w (Fin.castAdd k b) - α b)| ≤ A
+      exact (abs_add_le _ _).trans (add_le_add hα (Limits.abs_clip_le hr _))
+    exact (Programs.norm_append_le (μ w) (u w)).trans
+      (add_le_add hμ (pi_norm_comp_le w (Fin.natAdd k : Fin k → Fin (k + k))))
+  -- Clipping contracts each scalar difference and preserves every history coordinate.
+  have hgap : ‖packed v - packed v'‖ ≤ ‖v - v'‖ := by
+    refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun i => ?_
+    refine Fin.addCases (fun b => ?_) (fun j => ?_) i
+    · simp only [Pi.sub_apply, packed, Fin.append_left, μ, projectMoment, Real.norm_eq_abs,
+        add_sub_add_left_eq_sub]
+      have hc := Limits.clip_lipschitz r (v (Fin.castAdd k b) - α b) (v' (Fin.castAdd k b) - α b)
+      rw [sub_sub_sub_cancel_right] at hc
+      exact hc.trans (norm_le_pi_norm (v - v') (Fin.castAdd k b))
+    · simpa only [Pi.sub_apply, packed, Fin.append_right, u] using
+        norm_le_pi_norm (v - v') (Fin.natAdd k j)
+  -- Factor the cost of both projected prefixes out of the polynomial weight.
+  have hw : 1 + ‖packed v‖ + ‖packed v'‖ ≤ (1 + 2 * A) * (1 + ‖v‖ + ‖v'‖) := by
+    nlinarith only [hnorm v, hnorm v', mul_nonneg hA (add_nonneg (norm_nonneg v) (norm_nonneg v'))]
+  calc
+    |f (μ v) (u v) - f (μ v') (u v')| ≤
+        L * (1 + ‖packed v‖ + ‖packed v'‖) ^ p * ‖packed v - packed v'‖ :=
+      hf.bound (μ v) (μ v') (u v) (u v') (hbox v) (hbox v')
+    _ ≤ L * ((1 + 2 * A) * (1 + ‖v‖ + ‖v'‖)) ^ p * ‖v - v'‖ :=
+      mul_le_mul (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hw p) hL)
+        hgap (norm_nonneg _) (by positivity)
+    _ = projectedPLConst α T r L p * (1 + ‖v‖ + ‖v'‖) ^ p * ‖v - v'‖ := by
+      simp only [projectedPLConst, A, mul_pow, mul_assoc]
 
 theorem LocalFeedbackPLProgram.project {S : Spec C} {α : ℕ → ℝ} (P : LocalFeedbackPLProgram S T α r L p) :
     FeedbackPLProgram (S.projectMoments α r) T (projectedPLConst α T r L p) p := by
