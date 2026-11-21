@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.StableDegree.Moments.GVar
 import TensorEngine.Proofs.VardimPL.Master
 import TensorEngine.Proofs.VardimRate.Support
 import TensorEngine.Proofs.VardimRate.Witnesses
@@ -78,6 +79,20 @@ theorem gram_tracks (P : PLProgram S T L p) (hf : S.Forward T) {k : ℕ} (hk : k
         simp only [linearAverage, G, resampled_row S n hk.le E]
   simpa only [hgram] using hK n hn
 
+private theorem sampleFactor_succ_entry (n : C → ℕ) {k : ℕ} (E : Seeds n T) (a t : Fin (k + 1)) :
+    sampleFactor S n T (k + 1) E a t = cholRec S.mat (sampleGram S n T k E) a t := by
+  -- Dropping the last innovation column recovers the same prefix of E.
+  have hx (b : ℕ) (hb : b ≤ k) :
+      GenX.xin (paddedInput S T n) (resampled S n T (k + 1) E) b =
+        GenX.xin (paddedInput S T n) (resampled S n T k E) b :=
+    StableDeg.xin_resGen_succ S.mat (fun _ => false) (X := paddedInput S T n)
+      hb (prefixRows (n := n) (k + 1) E)
+  -- Row a reads only inner products of inputs through a, including the case a = k.
+  have ha : (a : ℕ) ≤ k := Nat.le_of_lt_succ a.isLt
+  refine cholRec_congr S.mat (Γ := sampleGram S n T (k + 1) E) (Γ' := sampleGram S n T k E)
+    a (fun c d hc hd => ?_) t
+  exact congrArg₂ (ip (n := outerWidth n)) (hx c (hc.trans ha)) (hx d (hd.trans ha))
+
 /-- Assemble an appended coefficient row and the previous block in the finite sup norm. -/
 theorem factor_tracks_succ (P : PLProgram S T L p) {k : ℕ} (hk : k < T)
     (hA : Tracks T (fun n E => sampleFactor S n T k E) (refFactor S T k))
@@ -85,7 +100,50 @@ theorem factor_tracks_succ (P : PLProgram S T L p) {k : ℕ} (hk : k < T)
       (fun n E => cholRec S.mat (sampleGram S n T k E) k t)
       (cholRec S.mat (refGram S T k) k t)) :
     Tracks T (fun n E => sampleFactor S n T (k + 1) E) (refFactor S T (k + 1)) := by
-  sorry
+  classical
+  intro ε hε s
+  obtain ⟨K, hK⟩ := hA ε hε s
+  choose R hR using fun t : Fin (k + 1) => hrow t ε hε s
+  refine ⟨K + ∑ t, R t, fun n hn => ?_⟩
+  let old : Set (Seeds n T) := {E | ε ≤ ‖sampleFactor S n T k E - refFactor S T k‖}
+  let rowBad (t : Fin (k + 1)) : Set (Seeds n T) :=
+    {E | ε ≤ ‖cholRec S.mat (sampleGram S n T k E) k t - cholRec S.mat (refGram S T k) k t‖}
+  -- Outside these events the finite sup norm is small in every row and column.
+  have hsub : {E : Seeds n T | ε ≤ ‖sampleFactor S n T (k + 1) E - refFactor S T (k + 1)‖}
+      ⊆ old ∪ ⋃ t, rowBad t := by
+    intro E hE
+    by_contra hgood
+    simp only [old, rowBad, Set.mem_union, Set.mem_iUnion, Set.mem_setOf_eq,
+      not_or, not_exists, not_le] at hgood
+    have hsmall : ‖sampleFactor S n T (k + 1) E - refFactor S T (k + 1)‖ < ε := by
+      refine (pi_norm_lt_iff hε).2 fun a => (pi_norm_lt_iff hε).2 fun t => ?_
+      change ‖sampleFactor S n T (k + 1) E a t - refFactor S T (k + 1) a t‖ < ε
+      rw [sampleFactor_succ_entry S n E a t]
+      refine Fin.lastCases ?_ (fun i => ?_) a
+      · -- The last reference row is the Cholesky row of the previous Gram matrix.
+        simpa only [refFactor, limStage, Fin.lastCases_last, Fin.val_last] using hgood.2 t
+      · by_cases ht : (t : ℕ) < k
+        · -- Restrict the old block's norm bound to this entry.
+          have hi := (pi_norm_lt_iff hε).1 hgood.1 i
+          have hij := (pi_norm_lt_iff hε).1 hi (⟨t, ht⟩ : Fin k)
+          simpa only [Pi.sub_apply, sampleFactor, refFactor, limStage, Fin.lastCases_castSucc,
+            Fin.coe_castSucc, dif_pos ht] using hij
+        · -- The extra column of every earlier row is zero in both factors.
+          have hit : (i : ℕ) < (t : ℕ) := i.isLt.trans_le (le_of_not_gt ht)
+          simpa only [refFactor, limStage, Fin.lastCases_castSucc, Fin.coe_castSucc, dif_neg ht,
+            cholRec_gt S.mat (sampleGram S n T k E) hit, sub_zero, norm_zero] using hε
+    exact (not_le.mpr hsmall) hE
+  -- The finite union adds the constants, with the same width factor in every term.
+  let μ := Limits.weightLaw (outerWidth n) T
+  let w : ℝ≥0∞ := ((minDim n : ℝ≥0∞)⁻¹) ^ s
+  calc
+    _ ≤ μ (old ∪ ⋃ t, rowBad t) := measure_mono hsub
+    _ ≤ μ old + ∑ t, μ (rowBad t) :=
+      (measure_union_le _ _).trans (add_le_add le_rfl (measure_iUnion_fintype_le μ rowBad))
+    _ ≤ (K : ℝ≥0∞) * w + ∑ t, (R t : ℝ≥0∞) * w :=
+      add_le_add (hK n hn) (Finset.sum_le_sum fun t _ => hR t n hn)
+    _ = ((K + ∑ t, R t : ℝ≥0) : ℝ≥0∞) * w := by
+      rw [ENNReal.coe_add, ENNReal.ofNNReal_finsetSum, add_mul, Finset.sum_mul]
 
 /-- P72 Lemma 5 applied to the finite forward recursion, with no rank-failure term. -/
 theorem factor_tracks (P : PLProgram S T L p) (hf : S.Forward T) :
