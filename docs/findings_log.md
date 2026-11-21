@@ -392,6 +392,18 @@ Open:
   (`UNSEEN_MUTATIONS`). No executed check covers it yet (todo O7b).
 - The derived gauge puts the branch's L^-1 into the branch init, so each read is L^-1 and its norm degenerates; the
   stream gauge could move that factor onto the start. Why the derived gauge is the degenerating one is open.
+## 2026-11-20 — Adam eps read gates zero at init as random (blind test P155)
+
+HDiT's init-scale readings treated zero-init gates as random. Every block's zero AdaRMSNorm linear reads the
+conditioning, and its depth sum was read as CLT (`solve._repeated_reads`). The zero readout was read as a Stein
+readout, which zeroes fac's mean over width (`provenance.read_out`). A zero matrix is its updates, built from what it
+reads. So eps was `max(D_o, D_m)^-1/2 n^-1` for the mapping network (correct: n^-1) and n^-1/2 for fac (correct: 1,
+which rests on the stated broadcast mean).
+
+Fixed: a read into a per-block zero gate through no random parameter is coherent at init too
+(`BUILT_READ_COHERENCE`), and a zero or constant matrix is no readout. Still open: a random matrix before the gate
+keeps the CLT reading, which is not derived; the referee's control fell as D^-0.38 while its later ratios fit a ~0.24
+coherent share.
 
 ## 2026-11-18 — SGD's normaliser-tail threshold refuses gradients read only once
 

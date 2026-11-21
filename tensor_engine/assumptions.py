@@ -926,6 +926,20 @@ ASSERTED_DEPTH_COHERENCE = Stated(
     "(independent, or a Gram ratio ~ L^-beta: L of them add as L^(1 - beta/2)) in place of `trained depth "
     "coherence`; the coherent sum's proven upper bound no longer covers the reading.")
 
+BUILT_READ_COHERENCE = Stated(
+    "built read coherence",
+    "a tensor every block reads into a per-block gate zero at init (through no random parameter) gets from each block "
+    "the gate's grown part acting on its gradient, a self-product of what the gate's updates read with coefficient "
+    "<phi(g_t), g> > 0 (backward alignment): its common part adds over depth as L, not sqrt L, at the init scale too",
+)
+
+RANDOM_READER_CLT = Stated(
+    "random reader before a zero gate",
+    "a tensor every block reads into a zero gate past a random parameter keeps the CLT depth reading at init (sqrt L), "
+    "not derived: the self-product's common part (e.g. W^T W c ~ c) may make it coherent as L grows, and eps sized at "
+    "it then reads up to L^-1/2 low (it damps no step, but does not transfer)",
+)
+
 GROWN_MAP_ATTAINMENT = Stated(
     "grown-map attainment",
     "Nondegeneracy reads the coherent grown-map (PROP_GROWN) depth sum as attained.",
