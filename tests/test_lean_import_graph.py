@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.lean_runner import requires_lean
+from tests.lean_runner import failure, lake, requires_lean
 from tools import lean_imports
 from tools.lean_import_closure import strip_comments
 from tools.lean_import_graph import import_graph, rebuild_line_counter, reverse_dependents, reverse_imports
@@ -306,6 +306,8 @@ def test_generated_claim_edit_rebuilds_only_its_users(rebuild_budget):
 @requires_lean
 def test_project_imports_are_what_modules_use(tmp_path):
     """Every checked module imports exactly the modules its declarations need (`tools/lean_imports.py`)."""
+    build = lake("build", *lean_imports.modules())  # what it reads: the non-default libraries too
+    assert build.returncode == 0, failure(build)
     uses = tmp_path / "uses.txt"
     lean_imports.run_lean(uses)
     wrong = lean_imports.check(lean_imports.Uses(uses))
