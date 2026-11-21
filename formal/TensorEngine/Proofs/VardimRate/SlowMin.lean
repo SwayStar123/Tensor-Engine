@@ -121,12 +121,41 @@ theorem slowMin_deviation_ge_harmonic :
 theorem slowMin_deviation_tsum :
     (∑' k, law witnessSpec (slowMinProfile k)
       {W | 1 ≤ |onesMatmulAverage false (slowMinProfile k) W|}) = ∞ := by
-  sorry
+  obtain ⟨b, hb, hlower⟩ := slowMin_deviation_ge_harmonic
+  by_contra hfinite
+  -- A finite total mass would make the real harmonic lower bound summable.
+  have hscaled : Summable (fun k : ℕ => b / (k + 3 : ℕ)) := by
+    refine Summable.of_nonneg_of_le (fun k => div_nonneg hb.le (Nat.cast_nonneg (k + 3))) ?_
+      (ENNReal.summable_toReal hfinite)
+    intro k
+    exact (ENNReal.ofReal_le_iff_le_toReal (ENNReal.ne_top_of_tsum_ne_top hfinite k)).1 (hlower k)
+  -- Remove the three-term shift and the nonzero constant to recover the harmonic series.
+  apply Real.not_summable_one_div_natCast
+  apply (summable_nat_add_iff (f := fun n : ℕ => 1 / (n : ℝ)) 3).1
+  exact (summable_const_div_iff (f := fun k : ℕ => ((k + 3 : ℕ) : ℝ)) hb.ne').1 hscaled
 
 /-- The second Borel–Cantelli lemma gives unit deviations infinitely often on the product space. -/
 theorem slowMin_frequently_deviates :
     ∀ᵐ ω ∂slowMinProduct, ∃ᶠ k in atTop, 1 ≤ |onesMatmulAverage false (slowMinProfile k) (ω k)| := by
-  sorry
+  let μ (k : ℕ) := law witnessSpec (slowMinProfile k)
+  let A (k : ℕ) : Set (WIdx witnessSpec (slowMinProfile k) → ℝ) :=
+    {W | 1 ≤ |onesMatmulAverage false (slowMinProfile k) W|}
+  let B (k : ℕ) := {ω : ∀ j, WIdx witnessSpec (slowMinProfile j) → ℝ | ω k ∈ A k}
+  have hA : ∀ k, MeasurableSet (A k) := fun k =>
+    measurableSet_le measurable_const (slowMin_average_law k).measurable.abs
+  have hB : ∀ k, MeasurableSet (B k) := fun k => (measurable_pi_apply k) (hA k)
+  -- Each cylinder has the same mass as the deviation event at its own width.
+  have hsum : (∑' k, slowMinProduct (B k)) = ∞ := by
+    rw [← slowMin_deviation_tsum]
+    exact tsum_congr fun k => (measurePreserving_eval_infinitePi μ k).measure_preimage
+      (hA k).nullMeasurableSet
+  -- Borel–Cantelli gives full measure to the limsup of these independent cylinders.
+  have hlim : slowMinProduct (limsup B atTop) = 1 :=
+    measure_limsup_eq_one hB (ProgramsAS.iIndepSet_coord (μ := μ) hA) hsum
+  have hae : ∀ᵐ ω ∂slowMinProduct, ω ∈ limsup B atTop :=
+    (mem_ae_iff_prob_eq_one (μ := slowMinProduct) (MeasurableSet.measurableSet_limsup hB)).2 hlim
+  filter_upwards [hae] with ω hω
+  exact (mem_limsup_iff_frequently_mem (s := B)).1 hω
 
 /-- P72 CE 18 refutes the sufficiency of minimum-width growth for a.s. convergence in TP1 [L:3811]. -/
 theorem vardim_slow_min_not_as :
