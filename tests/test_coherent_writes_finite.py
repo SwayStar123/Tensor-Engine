@@ -18,6 +18,7 @@ import torch
 from tensor_engine import ADAM, Mono, parameterize, roles, rules
 from tensor_engine.solve import Infeasible
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+from tests.cached import cache
 from tests.test_claims_linear import _gated_writes, _random_gain, _scalar_gate
 
 pytestmark = pytest.mark.slow
@@ -65,8 +66,10 @@ def _measure(d, rule_set):
                 with torch.no_grad():
                     recorded = model(tokens, record=True)[1]
                 s, e = recorded["r"][-1].double(), recorded["embed"][0].double()
+                del model, recorded
                 sq += s.pow(2).mean().item() / draws
                 sq_along += ((s * e).sum(-1) / e.norm(dim=-1)).pow(2).mean().div(s.shape[-1]).item() / draws
+                del s, e
             t.append(np.log(sq) / 2)
             a.append(np.log(sq_along) / 2)
         total.append(t)
@@ -100,15 +103,24 @@ def _case(d, rule_set, shift=Mono()):
             _slope(total, gap), _slope(along))
 
 
+@cache
+def _plain_setup():
+    d = _gated_writes(*CASES["plain"])
+    return d, parameterize(d, ADAM)
+
+
 @pytest.fixture(scope="module")
 def measured():
     out = {}
     for name, (gate, init) in CASES.items():
-        d = _gated_writes(gate, init)
+        if name == "plain":
+            d, rule_set = _plain_setup()
+        else:
+            d = _gated_writes(gate, init)
+            rule_set = parameterize(d, ADAM)
         assert max(_terms(d).values()) == _ray(d.forward["r"])
-        out[name] = _case(d, parameterize(d, ADAM))
-    d = _gated_writes(*CASES["plain"])
-    rule_set = parameterize(d, ADAM)
+        out[name] = _case(d, rule_set)
+    d, rule_set = _plain_setup()
     shift = MASTER - d.params["embed"].sigma
     out["master"] = _case(d, {**rule_set, "embed": replace(rule_set["embed"],
                                                            init_std=rule_set["embed"].init_std + shift)}, shift)
@@ -138,7 +150,7 @@ def test_master_stream_grows_coherently(measured):
     """At master's sigma(embed) the rows add coherently: r grows as the derived rows' sum (+1/2 on the ray), rejecting
     master's unit stream (the derivation's r)."""
     predicted, _, rows, _, (mean, se), (rows_mean, rows_se) = measured["master"]
-    unit = _ray(_gated_writes(*CASES["plain"]).forward["r"])
+    unit = _ray(_plain_setup()[0].forward["r"])
     assert predicted == rows != unit
     assert _agrees(predicted, mean, se), (predicted, mean, se)
     assert _agrees(rows, rows_mean, rows_se), (rows, rows_mean, rows_se)

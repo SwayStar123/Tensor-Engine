@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from functools import reduce
 
+from . import fixpoint
 from .assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, BUILT_PART_OF_A_PART, Checked, GradientScale
 from .errors import DerivationError
 from .onset import orders
@@ -174,7 +175,7 @@ def _response_degree(optimizer, param, geometry) -> int:
 
 
 def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
-    with scoped(zero_set(derivation)):
+    with scoped(zero_set(derivation)), fixpoint.memoized():
         return _damping(derivation, optimizer, steps)
 
 

@@ -332,9 +332,8 @@ def test_declared_eta_range_rejects_nonpositive_side_condition(name):
 
 
 def test_default_eta_range_certifies_all_default_learning_rates():
-    from dataclasses import replace
-    spec = replace(SHIPPED["MlpSiluSgd"], name="DefaultRange")
-    _, _, targets, certificate = certify(spec)
+    spec = SHIPPED["MlpSiluSgd"]
+    _, _, targets, certificate = _certified(spec.name)
     assert spec.eta_range == (Q(1, 10 ** 4), Q(10))
     assert certificate.box["eta"] == spec.eta_range
     assert all(t.certified for t in targets)
@@ -342,9 +341,8 @@ def test_default_eta_range_certifies_all_default_learning_rates():
 
 
 def test_default_eta_range_certifies_every_gelu_adam_target():
-    from dataclasses import replace
-    spec = replace(SHIPPED["MlpGeluAdam"], name="DefaultRange")
-    _, _, targets, certificate = certify(spec)
+    spec = SHIPPED["MlpGeluAdam"]
+    _, _, targets, certificate = _certified(spec.name)
     assert spec.eta_range == (Q(1, 10 ** 4), Q(1, 4))
     assert certificate.box["eta"] == spec.eta_range
     assert all(t.certified for t in targets)
@@ -353,7 +351,7 @@ def test_default_eta_range_certifies_every_gelu_adam_target():
 
 def test_silu_sgd_readout_consumes_the_proved_uniform_bracket(monkeypatch):
     """The SiLU readout reads its uniform lower bound from the claim rather than copying its constant."""
-    _, _, targets, _ = certify(SHIPPED["MlpSiluSgd"])
+    _, _, targets, _ = _certified("MlpSiluSgd")
     readout = next(t for t in targets if t.target == "sigma[W_out]")
     assert "smooth_readout_bracket_silu" in readout.cites
     assert "smooth_readout_bracket_gelu" not in readout.cites

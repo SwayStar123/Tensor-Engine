@@ -157,8 +157,30 @@ def test_every_executable_op_has_primcheck_coverage(tmp_path, coverage_build):
     recorded.mkdir()
     differential = sorted(ROOT.glob("tests/test_lean_differential*.py"))
     assert differential
+    # These suite items use Lean #eval and record no checked primcheck queries.
+    eval_only = (
+        "tests/test_lean_differential_order_one.py::test_dyadic_and_elementary_ops_match_python",
+        "tests/test_lean_differential_order_one.py::test_programs_and_their_evaluation_match_python",
+        "tests/test_lean_differential_order_one.py::test_cell_enclosures_match_python",
+        "tests/test_lean_differential_two_step.py::test_split_programs_jets_and_cells_match_python",
+    )
+    driver = f"""
+import sys
+import pytest
+
+class CheckCollection:
+    @pytest.hookimpl(wrapper=True, tryfirst=True)
+    def pytest_collection_modifyitems(self, items):
+        missing = set({eval_only!r}) - {{item.nodeid for item in items}}
+        if missing:
+            raise pytest.UsageError(f"Stale --deselect node ids: {{sorted(missing)}}")
+        return (yield)
+
+sys.exit(pytest.main(sys.argv[1:], plugins=[CheckCollection()]))
+"""
     proc = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-n", "0", f"--basetemp={tmp_path / 'differential'}",
+        [sys.executable, "-c", driver, "-q", "-n", "0", f"--basetemp={tmp_path / 'differential'}",
+         *(f"--deselect={nodeid}" for nodeid in eval_only),
          *map(str, differential)], cwd=ROOT,
         env=os.environ | {"TE_PRIMCHECK_CASES_DIR": str(recorded)},
         capture_output=True, text=True, encoding="utf-8", timeout=3600)

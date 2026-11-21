@@ -52,13 +52,23 @@ CASES = {
 def mean_fractions(case: str, optimizer, steps: int, lr: float, base_width: int, ratios, seeds):
     """Per width: (the RMS gradient at the shared parameter's output, the mean fraction of the copies' gradient: the RMS of
     its mean over the copies divided by its RMS: r^-1/2 for independent mean-zero copies, constant for a common part)."""
+    rows = fraction_trajectories(case, optimizer, (steps,), lr, base_width, ratios, seeds)[steps]
+    grads = [float(np.mean([grad for grad, _ in row])) for row in rows]
+    fractions = [float(np.mean([fraction for _, fraction in row])) for row in rows]
+    return grads, fractions
+
+
+def fraction_trajectories(case: str, optimizer, steps: tuple[int, ...], lr: float, base_width: int, ratios, seeds):
+    """Per requested step, the (shared gradient RMS, copy mean fraction) pairs grouped by width, then seed."""
     build, sizes, depth, classes, copy, shared = CASES[case]
     graph = build()
     d = derive_for(graph, optimizer, init_independent_of=("depth",) if depth else ())
     rules = parameterize(d, optimizer)
-    grads, fractions = [], []
+    runs = {step: [] for step in steps}
+    last = max(steps)
     for ratio in ratios:
-        gs, fs = [], []
+        for rows in runs.values():
+            rows.append([])
         for seed in seeds:
             torch.manual_seed(seed)
             shape = Shape(sizes(base_width), _ratios("width", ratio), depth)
@@ -67,20 +77,20 @@ def mean_fractions(case: str, optimizer, steps: int, lr: float, base_width: int,
             targets = torch.randint(0, classes, (2, 8))
             opt = EngineOptimizer(param_groups(model, lr, BASE_EPS / 8, optimizer=optimizer,
                                                   base_betas=(0.9, 0.99)))   # base_eps / seq
-            for step in range(steps + 1):
+            for step in range(last + 1):
                 for p in model.parameters():
                     p.grad = None
                 logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
                 mean_loss(graph, logits, targets, 2).backward()
-                if step == steps:
+                if step in runs:
+                    g = rec[copy][0].grad                         # (batch, positions, copies, slot)
+                    grad = rec[shared][0].grad.pow(2).mean().sqrt().item()
+                    fraction = g.mean(dim=2).pow(2).mean().sqrt().item() / g.pow(2).mean().sqrt().item()
+                    runs[step][-1].append((grad, fraction))
+                if step == last:
                     break
                 opt.step()
-            g = rec[copy][0].grad                                   # (batch, positions, copies, slot)
-            gs.append(rec[shared][0].grad.pow(2).mean().sqrt().item())
-            fs.append(g.mean(dim=2).pow(2).mean().sqrt().item() / g.pow(2).mean().sqrt().item())
-        grads.append(float(np.mean(gs)))
-        fractions.append(float(np.mean(fs)))
-    return grads, fractions
+    return runs
 
 
 def shared_gradients(optimizer, steps: int, lr: float, base_width: int, ratios, seeds: int,

@@ -300,10 +300,10 @@ def test_derived_groups_execute_the_papers_step(chain, betas, model):
     vectors run MARS-AdamW (`Orthogonal.vectors`)."""
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
-    from tests.test_calculus import _tiny_model
+    from tests.test_calculus import _tiny_model, _tiny_setup
 
     if model == "transformer":
-        net = _tiny_model(chain)[1].double()
+        net = _tiny_model(*_tiny_setup(chain)).double()
         tokens = [torch.randint(0, 32, (4, 16), generator=torch.Generator().manual_seed(s)) for s in range(4)]
         loss = lambda step: loss_fn(net(tokens[step])[0], tokens[step])   # noqa: E731
     else:

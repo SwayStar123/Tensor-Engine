@@ -57,6 +57,7 @@ def residual_zoo(depth, act, alpha):
     return graph, d, parameterize(d, SGD)
 
 
+@torch.no_grad()
 def executed_residual_rms(name, depth, act, width, seed, alpha=Fraction(1, 2)):
     """The RMS over the width of the output of parameter `name` of the residual MLP at `width` (the engine's init), one
     token."""

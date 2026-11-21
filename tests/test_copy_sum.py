@@ -15,12 +15,13 @@ import math
 import statistics
 from dataclasses import replace
 from fractions import Fraction
+from typing import NamedTuple
 
 import numpy as np
 import pytest
 import torch
 
-from experiments.copy_gradient import CASES, mean_fractions
+from experiments.copy_gradient import CASES, fraction_trajectories
 from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for, parameterize, provenance
 from tensor_engine.assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, EXACT_COPIES, UNCORRELATED_COPY_GRADIENTS
 from tensor_engine.errors import DerivationError
@@ -32,7 +33,7 @@ from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.model_zoo import models as M
-from tests.cached import copied
+from tests.cached import cache, copied
 from tests.slope_null import SETS, Mean, log_slope
 from tests.tp_checks import converged, limit_vs_finite, series_at, visible_rms
 
@@ -450,29 +451,40 @@ def test_the_coherent_sum_enters_the_gradient_exponent_only_where_it_is_derived(
 BASE = {"in": 8, "slot": 4, "heads": 2, "hidden": 16, "out": 8}
 
 
+@copied
+def _series_setup(trainable, optimizer, grow_slot=False):
+    graph = M.copy_sum(trainable, grow_slot)
+    d = derive_for(graph, optimizer, init_independent_of=("depth",))
+    return graph, d, parameterize(d, optimizer)
+
+
 def _limit(trainable, optimizer, lr, virtual):
+    graph, d, _ = _series_setup(trainable, optimizer)
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
-    cmp = limit_vs_finite(M.copy_sum(trainable), optimizer, BASE, tokens, targets, 2, ratios=(16, 64), virtual=virtual,
-                          limit_seeds=2, finite_seeds=4, gradients=True, lr=lr)
+    cmp = limit_vs_finite(graph, optimizer, BASE, tokens, targets, 2, ratios=(16, 64), virtual=virtual,
+                          limit_seeds=2, finite_seeds=4, derivation=d, gradient_row=(1, ("V", 0)), lr=lr)
     return cmp.rows[(1, ("grad V", 0))]
 
 
-@copied
+class _GradientSummary(NamedTuple):
+    lead: Fraction | None
+    rms: dict[Fraction, float]
+    unresolved: int
+
+
+@cache
 def _series(trainable, optimizer, lr, virtual, seed=0, grow_slot=False):
-    """The limit's step-1 gradient of the shared value V (its series in r) and the run's null tests."""
-    graph = M.copy_sum(trainable, grow_slot)
-    d = derive_for(graph, optimizer, init_independent_of=("depth",))
+    """Orders and RMS coefficients of the limit's step-1 gradient of V, and its unresolved null tests."""
+    graph, d, rules = _series_setup(trainable, optimizer, grow_slot)
     tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
-    trace = LimitModel(graph, d, parameterize(d, optimizer), optimizer, BASE, base_lr=lr, virtual=virtual, seed=seed,
+    trace = LimitModel(graph, d, rules, optimizer, BASE, base_lr=lr, virtual=virtual, seed=seed,
                        base_eps=None).train(tokens, targets, 2)
-    result = trace.grads[1][("V", 0)], trace.resolution
-    del graph, d, trace
+    series = trace.grads[1][("V", 0)]
+    rms = {e: float(term.coef.pow(2).mean().sqrt()) for e, term in series.terms.items()}
+    result = _GradientSummary(series.lead, rms, trace.resolution.unresolved)
+    del series, trace
     gc.collect()                                  # the run's graphs are cyclic: ~1.1 GB per series otherwise
     return result
-
-
-def _rms(series, e):
-    return float(series.terms[Fraction(e)].coef.pow(2).mean().sqrt()) if Fraction(e) in series.terms else 0.0
 
 
 @pytest.mark.slow
@@ -484,14 +496,14 @@ def test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train(opti
     Gaussian per copy, at the init order). So the trained case's RMS is its coherent order plus a correction r^-1/2
     below it (not flat to 1% between ratios 16 and 64), the frozen one exactly its CLT order. The orders are the
     engine's (`_grads`)."""
-    trained, tests = _series(True, optimizer, lr, virtual)
-    frozen, _ = _series(False, optimizer, lr, virtual)
+    trained = _series(True, optimizer, lr, virtual)
+    frozen = _series(False, optimizer, lr, virtual)
     (coherent, clt), (_, frozen_clt) = ((g.get("width") for g in _grads(t, optimizer)) for t in (True, False))
-    assert trained.lead == coherent == clt + Fraction(1, 2) and _rms(trained, coherent) > 0.01
-    assert frozen.lead == frozen_clt and _rms(frozen, frozen_clt + Fraction(1, 2)) == 0.0
+    assert trained.lead == coherent == clt + Fraction(1, 2) and trained.rms.get(coherent, 0.0) > 0.01
+    assert frozen.lead == frozen_clt and frozen.rms.get(frozen_clt + Fraction(1, 2), 0.0) == 0.0
     # the copies' common part is a sum of identical terms and their Gaussian parts an exact CLT sum (`GaussianMatrix.parts`):
     # no entry is left to the null test's resolution
-    assert tests.unresolved == 0
+    assert trained.unresolved == 0
     trainable, frozen = _limit(True, optimizer, lr, virtual), _limit(False, optimizer, lr, virtual)
     assert trainable["fin"][64] == pytest.approx(4.0 ** float(coherent) * trainable["fin"][16], rel=0.2)
     assert trainable["fin"][64] == pytest.approx(trainable["lim"][64], rel=0.3)
@@ -517,13 +529,13 @@ def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, 
     per-seed spread is 11% at 128 particles, 6% at 1024; ten seeds' means 0.0207 and 0.0193, a 1.7-sigma gap, possibly
     a finite-particle share of the CLT part, not derived). Six seeds give the standard error few degrees of freedom."""
     seeds = 3 if grow_slot else 6
-    series = {v: [_series(True, optimizer, lr, v, seed, grow_slot)[0] for seed in range(seeds)] for v in virtuals}
+    series = {v: [_series(True, optimizer, lr, v, seed, grow_slot) for seed in range(seeds)] for v in virtuals}
     coarse, fine = virtuals
     clt = series[coarse][0].lead - Fraction(1, 2)
-    mean = {v: statistics.fmean(_rms(s, clt) for s in series[v][:3]) for v in virtuals}
+    mean = {v: statistics.fmean(s.rms.get(clt, 0.0) for s in series[v][:3]) for v in virtuals}
     assert 1 / bound < mean[fine] / mean[coarse] < bound
     if not grow_slot:
-        lln = {v: [_rms(s, 0) for s in series[v]] for v in virtuals}
+        lln = {v: [s.rms.get(0, 0.0) for s in series[v]] for v in virtuals}
         se = math.sqrt(sum(statistics.variance(x) / len(x) for x in lln.values()))
         assert abs(statistics.fmean(lln[fine]) - statistics.fmean(lln[coarse])) <= 3 * se, lln
 
@@ -558,6 +570,14 @@ def test_growing_slot_step_one_relu_mask_is_pre_asymptotic():
 
 # ----- (2) finite width ---------------------------------------------------------------------------------------------
 
+RATIOS = (1, 2, 4, 8, 16, 32)
+
+
+@cache
+def _measured_trajectories(case, optimizer, lr):
+    return fraction_trajectories(case, optimizer, (0, 2), lr, 32, RATIOS, range(SETS))
+
+
 def _exponents(case, optimizer, steps):
     """The width exponents (of the shared value's gradient, of the copies' mean fraction) the engine derives after
     ``steps`` steps, and the competing reading's: the sum over the copies read the other way (CLT or coherent)."""
@@ -583,9 +603,9 @@ def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_co
     """The shared value's gradient (RMS at its output) and the copies' mean fraction along r = heads, one seed per seed
     set: CLT at init for both graphs; after two steps coherent when the consumers train, still CLT when they are
     frozen (the engine's exponents), each told apart from the other reading."""
-    ratios = (1, 2, 4, 8, 16, 32)
-    runs = [mean_fractions(case, optimizer, steps, lr, 32, ratios, (k,)) for k in range(SETS)]
-    measured = [Mean.of([log_slope(ratios, run[i]) for run in runs]) for i in range(2)]
+    runs = _measured_trajectories(case, optimizer, lr)[steps]
+    by_statistic = np.asarray(runs).transpose(2, 1, 0)       # statistic, seed set, ratio
+    measured = [Mean.of([log_slope(RATIOS, values) for values in over_seeds]) for over_seeds in by_statistic]
     expected, competing = _exponents(case, optimizer, steps)
     for mean, e, c in zip(measured, expected, competing):
         assert mean.conforms(e), (case, steps, mean, e)

@@ -1,3 +1,4 @@
+import pytest
 import torch
 
 from experiments.normalized_stream_attention import (
@@ -16,17 +17,24 @@ from experiments.normalized_stream_attention import (
 from experiments.normalized_stream_transport import _tangent
 
 
-def _case():
+@pytest.fixture(scope="module")
+def attention_case():
     model, inputs, _, _ = build(32, 2, 0, 0.01)
     with torch.no_grad():
         states, recorded = stream_states(model, inputs)
-    return model, inputs, states, recorded
+    return model, states, len(recorded[residuals(model)[0].output.name])
 
 
-def test_token_tangent_projection():
+@pytest.fixture(scope="module")
+def tangent_maps(attention_case):
+    model, states, _ = attention_case
+    return block_tangent_jacobians(model, states)
+
+
+def test_token_tangent_projection(attention_case):
     """P is the orthogonal projection killing exactly each token's radial direction, and the shipped block's
     Jacobian lands in the output's per-token tangent space."""
-    model, _, states, _ = _case()
+    model, states, _ = attention_case
     left, right = states[0], states[1]
     tokens, width = left.shape[-2:]
     projection = token_tangent(right)
@@ -45,10 +53,10 @@ def test_token_tangent_projection():
     assert torch.allclose(kept, torch.eye(tokens, dtype=kept.dtype) - 1 / tokens, atol=1e-10)
 
 
-def test_block_jacobian_matches_autograd():
-    model, _, states, recorded = _case()
+def test_block_jacobian_matches_autograd(attention_case, tangent_maps):
+    model, states, recorded_depth = attention_case
     count = len(residuals(model))
-    assert len(states) == 1 + count * len(recorded[residuals(model)[0].output.name])
+    assert len(states) == 1 + count * recorded_depth
     for position in range(len(states) - 1):
         run = segment(model, position % count, position // count)
         left = states[position]
@@ -57,9 +65,8 @@ def test_block_jacobian_matches_autograd():
                                                       left.reshape(-1))
         assert torch.allclose(block_jacobian(run, left), expected, atol=1e-11)
     first = block_jacobian(segment(model, 0, 0), states[0])
-    matrices = block_tangent_jacobians(model, states)
-    assert len(matrices) == len(states) - 1
-    assert torch.equal(matrices[0], token_tangent(states[1]) @ first @ token_tangent(states[0]))
+    assert len(tangent_maps) == len(states) - 1
+    assert torch.equal(tangent_maps[0], token_tangent(states[1]) @ first @ token_tangent(states[0]))
 
 
 def test_interval_sup_matches_svd():
@@ -78,10 +85,9 @@ def test_interval_sup_matches_svd():
     assert sup_length == length
 
 
-def test_interval_sup_on_shipped_blocks():
+def test_interval_sup_on_shipped_blocks(tangent_maps):
     """The exact sup over all intervals of the shipped tangent maps (n = 32, L = 2: four 124-rank maps on R^128)."""
-    model, _, states, _ = _case()
-    maps = block_tangent_jacobians(model, states)
+    maps = tangent_maps
     assert len(maps) == 4
     expected, length = -1.0, 0
     for start in range(4):

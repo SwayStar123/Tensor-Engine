@@ -108,6 +108,14 @@ def _bernstein(variance, spread):
     return (spread * log / 3 + mp.sqrt((spread * log / 3) ** 2 + 2 * variance * log * DRAWS)) / DRAWS
 
 
+def _nearest_margins(margins):
+    values, indices = margins.topk(CHECKED + 1, largest=False)
+    # Preserve the full sort's ordering and membership when any selected margin is tied.
+    if bool((values[:-1] == values[1:]).any()):
+        return margins.argsort()[:CHECKED]
+    return indices[:CHECKED]
+
+
 def _check_shipped(latents, values, tested, rows, g, numerator, energy, rho):
     """The shipped mu^2 lies in the Bernstein interval of E[x sign G] = ``numerator``, E x^2 = ``energy`` for
     |x| <= |latents[0]| + 1, truncated at CUT (with its bias); the covariance prediction (2/pi) rho^2 does not.
@@ -124,7 +132,7 @@ def _check_shipped(latents, values, tested, rows, g, numerator, energy, rho):
     gradient = (coefficients.T @ values)[0]
     scale = (coefficients.abs().T @ (values.abs() + latents.abs()))[0]
     assert bool((gradient.abs() > 4 * ACTIVATION_ULPS * float(UNIT) * scale).all())
-    nearest = (gradient.abs() / scale).argsort()[:CHECKED]
+    nearest = _nearest_margins(gradient.abs() / scale)
     sample = torch.randperm(DRAWS, generator=torch.Generator().manual_seed(1))[:CHECKED]
     for i in torch.cat((nearest, sample)).tolist():
         for value, latent, exact in zip(values[:, i].tolist(), latents[:, i].tolist(), rows(i)):
@@ -486,6 +494,7 @@ def test_exact_gelu_upper_family_covariance_vanishes_while_the_response_tends_to
         assert _meets(mu, relu - mu_bound, relu + mu_bound)
         assert relu - mu_bound > 0
         _check_shipped(*shipped, rho)
+        del shipped
 
 
 @pytest.mark.parametrize("centred", [False, True])
@@ -507,3 +516,4 @@ def test_exact_gelu_lower_family_response_vanishes_while_covariance_does_not(cen
         assert _meets(abs(rho), lo - rho_bound, hi + rho_bound)
         assert lo - rho_bound > 0
         _check_shipped(*shipped, rho)
+        del shipped

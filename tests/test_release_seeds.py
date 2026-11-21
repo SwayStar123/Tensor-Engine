@@ -46,12 +46,11 @@ def test_power_matches_monte_carlo_of_the_t_test(effect, n, level):
 
 
 def _powered_rate(rng, spread, n, level, trials, **options):
-    """The rate at which a run at ``n`` seeds (per-seed slopes normal, sd ``spread``; the standard error measured there)
-    finds the check powered: not reported underpowered by `validate.gate` (`Check.seeds_needed`)."""
+    """The rate at which the check's margin at ``n`` seeds is within the allowance, for normal slopes of sd ``spread``."""
     slopes = rng.normal(0.0, spread, (trials, n))
     ses = slopes.std(axis=1, ddof=1) / math.sqrt(n)
     checks = [Check("forward", "x", 0.0, m, se, n, **options) for m, se in zip(slopes.mean(axis=1), ses)]
-    return float(np.mean([c.seeds_needed(coord.TOLERANCE, level) is None for c in checks]))
+    return float(np.mean([c.margin(level) <= coord.TOLERANCE for c in checks]))
 
 
 @pytest.mark.parametrize("spread, n, one_sided", [(0.5, 12, False), (0.4, 8, True), (1.0, 40, False)])
@@ -62,6 +61,11 @@ def test_margin_power_matches_monte_carlo_of_the_checks_margin(spread, n, one_si
     p = seeds.margin_power(spread, n, level, one_sided, coord.TOLERANCE)
     assert 0.1 < p < 0.9
     assert abs(_powered_rate(rng, spread, n, level, trials, **options) - p) <= _bound(p, trials)
+    check = Check("forward", "x", 0.0, 0.0, spread / math.sqrt(n), n, **options)
+    margin = check.margin(level)
+    assert check.seeds_needed(math.nextafter(margin, -math.inf), level) == n + 1
+    assert check.seeds_needed(margin, level) is None
+    assert check.seeds_needed(math.nextafter(margin, math.inf), level) is None
 
 
 @pytest.mark.parametrize("n", [5, 8])

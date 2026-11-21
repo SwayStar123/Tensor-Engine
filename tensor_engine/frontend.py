@@ -5920,11 +5920,14 @@ class _Builder:
         if not force and (x.physical_axes is not None or len(x.axes) == len(x.tensor.dims) + 2
                 or roles == ["batch"] + ["feat"] * len(x.tensor.dims)):
             return x
-        output = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + suffix + "_layout")
         order = [k for role in ("batch", "pos", "feat") for k, axis in enumerate(x.axes) if axis.role == role]
-        output.producer.attrs["source_batch_axis"] = 0
         shape = self.physical_shape(source, x.axes)
-        output.producer.attrs["physical_shape"] = tuple(shape[k] for k in order)
+        stored = tuple(shape[k] for k in order)
+        if x.tensor.physical_layout is None and x.storage_axes == tuple(x.axes[k].role for k in order):
+            x.tensor.layout = stored    # stored in canonical order (`Value.storage_axes`): the layout this view reads
+        output = self.g.reshape(x.tensor, self.feat_dims(x.axes), n.name + suffix + "_layout")
+        output.producer.attrs["source_batch_axis"] = 0
+        output.producer.attrs["physical_shape"] = stored
         if order != list(range(len(order))):
             output = self.g.reshape(output, self.feat_dims(x.axes), n.name + suffix + "_layout_permute",
                                     order=tuple(order.index(k) for k in range(len(order))))

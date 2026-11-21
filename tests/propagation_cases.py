@@ -154,10 +154,10 @@ def derived_from(graph, optimizer, start, assumptions: Assumptions | None = None
 
 
 def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None, *, robust: int, steps: int = 3,
-            virtual: int = 128, sample: int = 512) -> list:
+            virtual: int = 128, sample: int = 512, inspect_rows=None) -> list:
     """The Tensor Programs limit's verdicts (`tp.compare`) on the contractions' input and output changes and the
     weights' update sizes: (quantity, name, step, engine, tp, verdict) as strings; ``robust``: full-count replica
-    seeds of the particle-noise test (`compare`)."""
+    seeds of the particle-noise test (`compare`). ``inspect_rows`` receives the selected and full reports before formatting."""
     from experiments.tp_engine_check import LR, data
     from tensor_engine import parameterize
     from tensor_engine.tp.compare import compare
@@ -179,6 +179,8 @@ def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None, *,
     for op in contractions(graph):
         names |= {op.inputs[0].name, op.output.name, op.param.name}
     keep = [r for r in rows if r.name in names and r.quantity in ("delta", "update", "forward", "forward*", "grad")]
+    if inspect_rows is not None:
+        inspect_rows(keep, rows)
     return [[r.quantity, r.name, r.step, None if r.engine is None else str(r.engine),
              None if r.tp is None else str(r.tp), r.verdict + (f' [{r.note}]' if r.note else '')] for r in keep] + [
         ["summary", "all", 0, None, None, f"{sum(r.verdict == 'agree' for r in rows)}/{len(rows)} agree"]]

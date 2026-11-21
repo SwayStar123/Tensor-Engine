@@ -425,8 +425,12 @@ def test_old_schema_records_do_not_load(tmp_path):
 
 # ---------------------------------------------------------------- module to engine tensor
 
-def test_every_module_output_maps_to_one_engine_tensor_through_its_fx_node():
-    traced = hd.trace_hdit()
+@pytest.fixture(scope="module")
+def traced():
+    return hd.trace_hdit()
+
+
+def test_every_module_output_maps_to_one_engine_tensor_through_its_fx_node(traced):
     model = hd.build_hdit(**hd.BASES)
     tensors = c.module_tensors(traced, model)
     assert tensors["merge.proj"] == "merge.proj.weight" and tensors["split.proj"] == "split.proj.weight"
@@ -441,8 +445,7 @@ def test_every_module_output_maps_to_one_engine_tensor_through_its_fx_node():
     assert {c.canonical(n, traced.stacks) for n in called} == set(tensors)
 
 
-def test_a_module_whose_output_node_is_not_an_engine_tensor_is_refused():
-    traced = hd.trace_hdit()
+def test_a_module_whose_output_node_is_not_an_engine_tensor_is_refused(traced):
     broken = types.SimpleNamespace(tensor_nodes={t: n for t, n in traced.tensor_nodes.items() if n != "lerp"},
                                    stacks=traced.stacks)
     with pytest.raises(ValueError, match="not exactly one engine tensor: .*'split': 'lerp'"):
@@ -606,8 +609,8 @@ def conformance_result(exceeding):
 
 
 @pytest.mark.parametrize("exceeding", [False, True])
-def test_conformance_report_focuses_merge_and_split_lists_unobservables_and_gives_a_verdict(monkeypatch, exceeding):
-    traced = hd.trace_hdit()
+def test_conformance_report_focuses_merge_and_split_lists_unobservables_and_gives_a_verdict(
+        monkeypatch, exceeding, traced):
     monkeypatch.setattr(c, "hdit_engine", lambda: (traced, None, None))
     called = {}
 
@@ -666,7 +669,7 @@ def test_tiny_run_writes_one_schema_checked_file_per_run_with_its_provenance(tin
 
 
 @pytest.mark.slow
-def test_sweep_is_resumable_and_refuses_other_settings_or_trees(tiny, engine, images, monkeypatch):
+def test_sweep_is_resumable_and_refuses_other_settings_or_trees(tiny, engine, images, monkeypatch, tmp_path):
     out, _, options = tiny
     before = {p.name: p.stat().st_mtime_ns for p in out.glob("*.json")}
     assert c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **options) == 0
@@ -680,12 +683,13 @@ def test_sweep_is_resumable_and_refuses_other_settings_or_trees(tiny, engine, im
         c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **options)
     monkeypatch.undo()
     assert {p.name: p.stat().st_mtime_ns for p in out.glob("*.json")} == before
-    victim = c.record_path(out, "standard", ("width_outer",), 2, 0)
-    kept = c.load_records(out)
+    resumed = tmp_path / "records"
+    shutil.copytree(out, resumed)
+    original = tiny_record(resumed, "standard", ["width_outer"], 2)
+    victim = c.record_path(resumed, "standard", ("width_outer",), 2, 0)
     victim.unlink()
-    assert c.run_sweep(images, out, engine, conditions=[("width_outer",)], ratios=(1, 2), **options) == 1
-    again = tiny_record(out, "standard", ["width_outer"], 2)
-    original = next(r for r in kept if (r["arm"], r["condition"], r["ratio"]) == ("standard", ["width_outer"], 2))
+    assert c.run_sweep(images, resumed, engine, conditions=[("width_outer",)], ratios=(1, 2), **options) == 1
+    again = tiny_record(resumed, "standard", ["width_outer"], 2)
     assert again["delta"] == original["delta"] and again["losses"] == original["losses"]
 
 

@@ -486,17 +486,19 @@ def _stats(cfg, g, m, fns, lib):
             + trained)
 
 
-def _limit_errors(cfg, kind, widths=(256, 1024, 2048), seeds=4, samples=60_000):
+def _limit_errors(cfg, kind, widths=(256, 1024, 2048), seeds=4, samples=60_000, *, kink_delta=()):
     prog = _prog(cfg, np, kind)
-    c, L, z, m = _limit_m(prog[:5], samples=samples, seed=0)
+    _, L, z, m = _limit_m(prog[:5], samples=samples, seed=0)
     target = np.array(_stats(cfg, z, m, prog[5], np))
+    mass = _kink_mass(cfg, kink_delta, z, m, prog[5]) if kink_delta else None
+    del z, m
     errs = []
     for width in widths:
         gen = torch.Generator().manual_seed(300 + width)
         sims = np.array([_stats(cfg, g, mm, fns, torch)
                          for g, mm, _, fns in (_run(cfg, width, gen, kind, fast=True) for _ in range(seeds))])
         errs.append(np.sqrt(np.mean((sims - target) ** 2, axis=0)) / np.maximum(np.abs(target), 0.1))
-    return L, target, np.array(errs)
+    return L, target, np.array(errs), mass
 
 
 def test_batch_limit_numeric():
@@ -504,18 +506,16 @@ def test_batch_limit_numeric():
     f_(tP+b) on the batch inputs and on the evaluation input, before and after the batch step, second-moment averages of
     the program's G-vars, and averages of relu / |.| of the trained first layer, second layer and readout weights approach
     the limit row map's values (Monte Carlo over `zG K θ*`), the error shrinking with the width (~ n^-1/2)."""
-    L, target, errs = _limit_errors(_limit_case(), "tanh")
+    _, target, errs, _ = _limit_errors(_limit_case(), "tanh")
     assert np.max(np.abs(target[3:6] - target[:3])) > 0.15               # one batch step moves the outputs by Θ(1)
     assert np.all(errs[-1] < 0.15), (errs, target)
     assert errs[-1].mean() < 0.7 * errs[0].mean(), (errs, target)
 
 
-def _kink_mass(cfg, delta, samples=60_000):
+def _kink_mass(cfg, delta, z, m, fns):
     """P(|h1_s| < δ) and P(|h2_s| < δ) for each s and δ under the limit row map: the kink arguments of the relu program
     (`KinksOK`: no atom at 0). Without an atom it shrinks like δ; an atom of mass p keeps it ≥ p."""
-    prog = _prog(cfg, np, "relu")
-    z, m = _limit_m(prog[:5], samples=samples, seed=0)[2:]
-    h1, h2 = prog[5][:2]
+    h1, h2 = fns[:2]
     return np.array([[float(np.mean(np.abs(h(z, m, s)) < d)) for d in delta] for h in (h1, h2) for s in range(cfg.nb)])
 
 
@@ -585,7 +585,9 @@ def test_relu_freshness_numeric():
     fwd, bwd = _freshness(conflict, L)
     assert max(min(fwd.values()), min(bwd.values())) < 3 * MC_FLOOR, (min(fwd.values()) / MC_FLOOR,
                                                                       min(bwd.values()) / MC_FLOOR, "floors")
-    mass = _kink_mass(conflict, (0.1, 0.01, 0.001))
+    prog = _prog(conflict, np, "relu")
+    z, m = _limit_m(prog[:5], samples=60_000, seed=0)[2:]
+    mass = _kink_mass(conflict, (0.1, 0.01, 0.001), z, m, prog[5])
     assert np.all(mass[:, 1:] < 0.2 * mass[:, :-1]), mass
 
 
@@ -596,17 +598,17 @@ def test_relu_batch_limit_numeric():
     input has the same relu(h1) as the first), and the executed program still approaches the limit: the theorem needs no
     pivot hypothesis. At both runs KO holds numerically: the limit mass of every kink argument near 0 shrinks like δ."""
     cfg = _limit_case()
-    L, target, errs = _limit_errors(cfg, "relu")
+    delta = (0.1, 0.01, 0.001)
+    L, target, errs, mass = _limit_errors(cfg, "relu", kink_delta=delta)
     assert min(L[k, k] for k in _w_uses(cfg)) > 0.05, {k: L[k, k] for k in _w_uses(cfg)}
     assert np.max(np.abs(target[3:6] - target[:3])) > 0.1
     assert np.all(errs[-1] < 0.25), (errs, target)
     assert errs[-1].mean() < 0.7 * errs[0].mean(), (errs, target)
     rep = Cfg([[1.0, 0.0], [1.0, 0.0], [-0.3, 0.9]], labels=[1.0, 1.0], E=1, T=1, eta=2.0)
-    Lr, target_r, errs_r = _limit_errors(rep, "relu")
+    Lr, target_r, errs_r, mass_r = _limit_errors(rep, "relu", kink_delta=delta)
     assert Lr[rep.f_idx(1), rep.f_idx(1)] < 1e-5 and Lr[rep.f_idx(0), rep.f_idx(0)] > 0.1
     assert np.max(np.abs(target_r[3:6] - target_r[:3])) > 0.3, target_r    # measured 0.61
     assert np.all(errs_r[-1] < 0.25), (errs_r, target_r)
     assert errs_r[-1].mean() < 0.7 * errs_r[0].mean(), (errs_r, target_r)
-    for c in (cfg, rep):
-        mass = _kink_mass(c, (0.1, 0.01, 0.001))
+    for mass in (mass, mass_r):
         assert np.all(mass[:, 1:] < 0.2 * mass[:, :-1]), mass       # measured ratio ≈ 0.1

@@ -15,6 +15,12 @@ from .parametric import (Affine, Bound, ParameterRegion, ParametricBranch, Param
 _feasibility_cache: ContextVar[dict | None] = ContextVar("_feasibility_cache", default=None)
 _work_budget: ContextVar[list[int] | None] = ContextVar("_work_budget", default=None)
 
+
+def mutable_lp_state_active() -> bool:
+    """Whether the shared `_feasibility_cache` or `_work_budget` is active."""
+    return _feasibility_cache.get() is not None or _work_budget.get() is not None
+
+
 class WorkBudgetExceeded(RuntimeError):
     """Deterministic exploration limit reached before the cone was covered."""
 

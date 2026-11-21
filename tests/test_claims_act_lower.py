@@ -24,7 +24,8 @@ from tensor_engine import Mono, constants, rules, torch_ops
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_LOWER, ACT_BOUNDED_FORWARD, ACT_GAUSSIAN_BRACKETS,
                                   ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER, ACT_HARDSWISH_LOWER,
                                   ACT_KERNEL_POS, ACT_RELU6_LOWER, ACT_SILU_LOWER, ACT_SIN_LOWER, ACT_TANH_LOWER)
-from tensor_engine.claims.act_lower import LEAN_MOMENT, MOMENTS, bracket_ok, gaussian_bracket
+from tensor_engine.claims.act_lower import LEAN_MOMENT, MOMENTS, bracket_ok, cdf_bracket, cdf_ok, gaussian_bracket
+from tests.cached import cache
 from tests.lean_runner import failure, lean_file, requires_lean
 from tensor_engine.model_zoo.models import mlp
 
@@ -226,18 +227,22 @@ def test_sin_closed_form(v):
 
 # ----- (b) quadrature constants lie inside the brackets -------------------------------------------------------------
 
+@cache
+def _bracket_and_moment(fn, v, kind, moment):
+    lo, hi = gaussian_bracket(kind, v)
+    return float(lo), float(hi), moment(fn, float(v))
+
+
 @pytest.mark.parametrize("v", VARIANCES)
 @pytest.mark.parametrize("fn", ["tanh", "silu", "sigmoid", "relu", "gelu"])
 def test_quadrature_constants_lie_in_the_brackets(fn, v):
     vq = F(v)
     forward, derivative = MOMENTS[fn]
     if forward is not None:
-        lo, hi = gaussian_bracket(forward, vq)
-        m = _forward_moment(fn, float(vq))
-        assert float(lo) <= m <= float(hi), (fn, v, float(lo), m, float(hi))
-    lo, hi = gaussian_bracket(derivative, vq)
-    m = _derivative_moment(fn, float(vq))
-    assert float(lo) - 1e-12 <= m <= float(hi) + 1e-12, (fn, v, float(lo), m, float(hi))
+        lo, hi, m = _bracket_and_moment(fn, vq, forward, _forward_moment)
+        assert lo <= m <= hi, (fn, v, lo, m, hi)
+    lo, hi, m = _bracket_and_moment(fn, vq, derivative, _derivative_moment)
+    assert lo - 1e-12 <= m <= hi + 1e-12, (fn, v, lo, m, hi)
 
 
 def test_unit_variance_brackets():
@@ -286,26 +291,40 @@ def _lean_rat(q: Fraction) -> str:
     return f"({q.numerator} / {q.denominator} : ℚ)"
 
 
-@requires_lean
-def test_lean_bracket_check_agrees_with_python():
-    """Lean evaluates `ActLower.bracketOk` (by `decide`) on the enclosures Python computes and on tightened ones;
-    every result equals Python's `bracket_ok`."""
+def _lean_bracket_examples():
     cases = []
     for kind in sorted(LEAN_MOMENT):
         for a, b in ((F(1, 4), F(4)), (F(1), F(1))):
             lo, hi = gaussian_bracket(kind, a, b)
             for dlo, dhi in ((0, 0), (F(1, 10), 0), (0, F(-1, 10)), (F(1, 10**6), 0), (0, F(-1, 10**6))):
                 cases.append((kind, a, b, lo + dlo, hi + dhi))
-    lines = ["import TensorEngine.Proofs.ActLower.Check", "open TensorEngine.ActLower"]
-    for kind, a, b, lo, hi in cases:
-        want = "true" if bracket_ok(kind, a, b, lo, hi) else "false"
+    expected = [bracket_ok(*case) for case in cases]
+    lines = []
+    for (kind, a, b, lo, hi), accepted in zip(cases, expected):
+        want = "true" if accepted else "false"
         lines.append(f"example : bracketOk .{LEAN_MOMENT[kind]} {_lean_rat(a)} {_lean_rat(b)} {_lean_rat(lo)} "
                      f"{_lean_rat(hi)} = {want} := by decide +kernel")
-    assert any(bracket_ok(*c) for c in cases) and not all(bracket_ok(*c) for c in cases)
+    return lines, expected
+
+
+@pytest.fixture(scope="module")
+def lean_bracket_checks():
+    bracket_lines, bracket_expected = _lean_bracket_examples()
+    cdf_lines, cdf_expected = _lean_cdf_examples()
+    lines = ["import TensorEngine.Proofs.ActLower.Check", "import TensorEngine.Proofs.ActLower.CdfCheck",
+             "open TensorEngine.ActLower", *bracket_lines, *cdf_lines]
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "BracketAgree.lean"
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         run = lean_file(path)
+    return run, bracket_expected, cdf_expected
+
+
+@requires_lean
+def test_lean_bracket_check_agrees_with_python(lean_bracket_checks):
+    """Lean's `ActLower.bracketOk` equals Python's `bracket_ok` on accepted and tightened enclosures."""
+    run, expected, _ = lean_bracket_checks
+    assert any(expected) and not all(expected)
     assert run.returncode == 0, failure(run)
 
 
@@ -381,12 +400,8 @@ def test_quadrature_constants_lie_in_the_brackets_at_every_scale(fn, variance):
     at every variance, including the large ones where the old rule failed."""
     v = F(variance)
     for kind, moment in ((f"{fn}_sq", _forward_moment), (f"{fn}_d", _derivative_moment)):
-        try:
-            lo, hi = gaussian_bracket(kind, v)
-        except (KeyError, ValueError):
-            continue
-        m = moment(fn, float(v))
-        assert float(lo) * (1 - 1e-12) <= m <= float(hi) * (1 + 1e-12), (kind, variance, m, float(lo), float(hi))
+        lo, hi, m = _bracket_and_moment(fn, v, kind, moment)
+        assert lo * (1 - 1e-12) <= m <= hi * (1 + 1e-12), (kind, variance, m, lo, hi)
 
 
 def test_finding_silu_forward_scale_needs_no_bounded_input():
@@ -420,7 +435,6 @@ def _phi(x):
 
 @pytest.mark.parametrize("q", ["-4", "-2", "-0.5", "0", "0.3", "1", "2.5", "4"])
 def test_cdf_brackets_contain_phi(q):
-    from tensor_engine.claims.act_lower import cdf_bracket, cdf_ok
     lo, hi = cdf_bracket(q)
     assert float(lo) <= _phi(float(F(q))) <= float(hi) and hi - lo <= F(1, 10 ** 8)
     assert not cdf_ok(30, q, q, lo + F(1, 10 ** 7), hi) and not cdf_ok(30, q, q, lo, hi - F(1, 10 ** 7))
@@ -429,23 +443,24 @@ def test_cdf_brackets_contain_phi(q):
     assert float(lo) <= _phi(float(F(q)) - 1) and _phi(float(F(q)) + 1) <= float(hi)
 
 
-@requires_lean
-def test_lean_cdf_check_agrees_with_python():
-    """Lean's `ActLower.cdfOk` (by `decide +kernel`) equals Python's `cdf_ok` on accepted and tightened enclosures."""
-    from tensor_engine.claims.act_lower import cdf_bracket, cdf_ok
+def _lean_cdf_examples():
     cases = []
     for a, b in ((F(1), F(1)), (F(-2), F(-1, 2)), (F(0), F(3, 10))):
         lo, hi = cdf_bracket(a, b, m=12)
         for dlo, dhi in ((0, 0), (F(1, 10 ** 6), 0), (0, -F(1, 10 ** 6))):
             cases.append((a, b, lo + dlo, hi + dhi))
-    lines = ["import TensorEngine.Proofs.ActLower.CdfCheck", "open TensorEngine.ActLower"]
-    for a, b, lo, hi in cases:
-        want = "true" if cdf_ok(12, a, b, lo, hi) else "false"
+    expected = [cdf_ok(12, *case) for case in cases]
+    lines = []
+    for (a, b, lo, hi), accepted in zip(cases, expected):
+        want = "true" if accepted else "false"
         lines.append(f"example : cdfOk 12 {_lean_rat(a)} {_lean_rat(b)} {_lean_rat(lo)} {_lean_rat(hi)} = {want} := "
                      "by decide +kernel")
-    assert any(cdf_ok(12, *c) for c in cases) and not all(cdf_ok(12, *c) for c in cases)
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "CdfAgree.lean"
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        run = lean_file(path)
+    return lines, expected
+
+
+@requires_lean
+def test_lean_cdf_check_agrees_with_python(lean_bracket_checks):
+    """Lean's `ActLower.cdfOk` equals Python's `cdf_ok` on accepted and tightened enclosures."""
+    run, _, expected = lean_bracket_checks
+    assert any(expected) and not all(expected)
     assert run.returncode == 0, failure(run)

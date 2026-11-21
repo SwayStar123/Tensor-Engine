@@ -35,8 +35,8 @@ FIXED_ADAM = Elementwise(memory_class="fixed")
 ROWS_MOMENT = Chain(PostSecondMoment(Orthogonal(), "rows"), "rows_moment")     # over a full-rank Newton-Schulz step
 
 
-def _attained(graph, optimizer):
-    return {name for name, s in derive_for(graph, optimizer).param_stated.items() if ATTAINED_STEP_MAGNITUDE in s}
+def _attained(stated):
+    return {name for name, s in stated.items() if ATTAINED_STEP_MAGNITUDE in s}
 
 
 def test_the_decision_per_executed_variant():
@@ -179,17 +179,17 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
     vectors = {name for name, p in small.params.items() if not p.is_matrix}
     for optimizer in (ADAM, ADAFACTOR, SHAMPOO, SOAP, ADAMUON, Sphere(ADAM), Sphere(MUON),
                       Chain(Grafted(FIXED_ADAM, Orthogonal()))):
-        assert _attained(small, optimizer) == every, optimizer.name
+        assert _attained(derive_for(small, optimizer).param_stated) == every, optimizer.name
     for optimizer in (ROWS_MOMENT, NORMUON):        # their unit-row head (`test_a_unit_row_moment_...`)
-        assert _attained(small, optimizer) == every - {"W_out"}, optimizer.name
+        assert _attained(derive_for(small, optimizer).param_stated) == every - {"W_out"}, optimizer.name
     for optimizer in (MUON, Chain(UnitRMS(Orthogonal(), 0.2), "rms"),
                       Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "rms_actual")):
-        assert _attained(small, optimizer) == vectors, optimizer.name      # the vectors run Adam
         stated = derive_for(small, optimizer).param_stated
+        assert _attained(stated) == vectors, optimizer.name      # the vectors run Adam
         assert all(ORTHOGONAL_INPUT_CAPTURE in stated[name] for name in every - vectors), optimizer.name
-    assert _attained(small, SGD) == set()
+    assert _attained(derive_for(small, SGD).param_stated) == set()
     for optimizer in (LION, Sphere(LION)):
-        assert _attained(small, optimizer) == every, optimizer.name     # a sign argument may cancel to zero
+        assert _attained(derive_for(small, optimizer).param_stated) == every, optimizer.name  # a sign may cancel to zero
     # grafts the rules accept: both parts damp alike, or one part is undamped
     for graft, attained in ((Grafted(FIXED_ADAM, Elementwise(moment="rows", memory_class="fixed")), every),
                             (Grafted(FIXED_ADAM, Rotated(rank="one", spread=1, memory_class="fixed")), every),
@@ -198,7 +198,7 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
                             (Grafted(Orthogonal(), Identity(memory_class="fixed")), every),
                             (Grafted(Identity(memory_class="fixed"), Orthogonal()), set())):
         for optimizer in (Chain(graft), Chain(UnitRMS(graft, by="actual"), "rms")):
-            assert _attained(small, optimizer) == attained, optimizer.name
+            assert _attained(derive_for(small, optimizer).param_stated) == attained, optimizer.name
     columns = Grafted(Orthogonal(), Dual(kind="columns"))
     assert UNCERTIFIED_INPUT_CAPTURE in UnitRMS(columns).assumes and ORTHOGONAL_INPUT_CAPTURE not in columns.assumes
     assert columns.needs_attained_step() and UnitRMS(columns).needs_attained_step()
@@ -210,8 +210,8 @@ def test_attainment_follows_the_damping_through_wrappers_and_grafts():
     kinds = {name: geometry.norm.kind for name, geometry in param_geometry(graph).items()}
     assert {"sign", "spectral", "columns"} <= set(kinds.values())
     # sign: gradient-free
-    assert _attained(graph, DUAL) == {name for name, kind in kinds.items() if kind != "spectral"}
     stated = derive_for(graph, DUAL).param_stated
+    assert _attained(stated) == {name for name, kind in kinds.items() if kind != "spectral"}
     assert all(ORTHOGONAL_INPUT_CAPTURE in stated[name] for name, kind in kinds.items() if kind == "spectral")
 
 
@@ -599,5 +599,5 @@ def test_a_sign_step_on_a_bias_or_gain_states_attainment_and_sgd_does_not():
     graph = deep_transformer(biases=True)
     vectors = {name for name, p in graph.params.items() if not p.is_matrix}
     assert vectors
-    assert _attained(graph, LION) == set(graph.params)
-    assert not _attained(graph, SGD)
+    assert _attained(derive_for(graph, LION).param_stated) == set(graph.params)
+    assert not _attained(derive_for(graph, SGD).param_stated)

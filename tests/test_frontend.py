@@ -47,7 +47,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import module_conformance
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.linear import read_fans
-from tests.cached import copied
+from tests.cached import cache, copied
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
@@ -1563,8 +1563,10 @@ def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, 
             return self.linear(x)
 
     torch.manual_seed(42)
+    # Whole-gradient scaling exceeds the roundoff budget at either shape.
+    rows, width = (1024, 8192) if corruption == "small" else (256, 4096)
     with pytest.raises(FrontendError, match="parameter gradient differs"):
-        trace(WideLinear, lambda m: (torch.randn(1024, 3) * input_scale,), (8192, 8192), {"x": "BF"})
+        trace(WideLinear, lambda m: (torch.randn(rows, 3) * input_scale,), (width, width), {"x": "BF"})
 
 
 @pytest.mark.parametrize("input_scale", [1e-4, 1e-8, 1e-10])
@@ -1993,6 +1995,7 @@ class _Head(nn.Module):
         return self.out(self.fc(x))
 
 
+@copied
 def _trace_head(dead):
     return trace(lambda width: _Head(width, dead), lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
 
@@ -2423,14 +2426,21 @@ class LayoutViewNet(nn.Module):
         return self.head(torch.relu(F.linear(x, weight)))
 
 
+def _layout_example(model):
+    return (torch.randn(2, model.weight.shape[0] if model.view else model.weight.shape[1]),)
+
+
+@cache
+def _direct_layout_view(check):
+    direct = trace(LayoutViewNet, _layout_example, (8, 16), {"x": "BF"}, check=check)
+    return direct, parameterize(derive(direct.graph), ADAM)
+
+
 @pytest.mark.parametrize("check", [False, True])
 @pytest.mark.parametrize("view", LAYOUT_VIEWS)
 def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(view, check):
-    def example(model):
-        return (torch.randn(2, model.weight.shape[0] if model.view else model.weight.shape[1]),)
-
-    traced = trace(lambda w: LayoutViewNet(w, view), example, (8, 16), {"x": "BF"}, check=check)
-    direct = trace(LayoutViewNet, example, (8, 16), {"x": "BF"}, check=check)
+    traced = trace(lambda w: LayoutViewNet(w, view), _layout_example, (8, 16), {"x": "BF"}, check=check)
+    direct, direct_rules = _direct_layout_view(check)
     assert traced.transposed == {"weight"}
     assert direct.transposed == set()
     uses = [op for op in traced.graph.ops if op.param is traced.graph.params["weight"]]
@@ -2440,7 +2450,6 @@ def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(vie
         [(dim.size, dim.base_size) for dim in direct.graph.params["weight"].shape]
 
     rules = parameterize(derive(traced.graph), ADAM)
-    direct_rules = parameterize(derive(direct.graph), ADAM)
     assert rules["weight"] == direct_rules["weight"]
     scale = {"width": 16}
     group = traced.param_groups(LayoutViewNet(16, view), rules, scale, 0.1, 1e-8, optimizer=ADAM,
