@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.Univ.Layered.Block
 import TensorEngine.Proofs.VardimPL.Truncation
 import TensorEngine.Proofs.VardimRate.BalancedProfile
 import TensorEngine.Proofs.VardimRate.BalancedProjection
@@ -53,6 +54,22 @@ theorem localizedAverage_lipschitz (P : PLProgram S T L p) (hψ : Limits.PseudoL
 theorem localizedAverage_abs_le (hψ : Limits.PseudoLipschitz ψ Lψ pψ) :
     ∃ D : ℝ, 0 ≤ D ∧ ∀ (n : C → ℕ) (c : C) (R B : ℝ), 1 ≤ B → ∀ W,
       |localizedAverage S n R B c ψ W| ≤ D * B ^ (pψ + 1) := by
-  sorry
+  let A : ℝ := |ψ 0| + |Lψ|
+  have hA : 0 ≤ A := add_nonneg (abs_nonneg _) (abs_nonneg _)
+  refine ⟨A * 2 ^ (pψ + 1), by positivity, ?_⟩
+  intro n c R B hB W
+  have hB₀ : 0 ≤ B := zero_le_one.trans hB
+  -- Clipping bounds the norm of every test row, even outside the localization event.
+  have hrow (u : Fin T → ℝ) : |clipTest B ψ u| ≤ A * 2 ^ (pψ + 1) * B ^ (pψ + 1) := by
+    have hnorm := Limits.norm_clip_le hB₀ u
+    calc
+      |clipTest B ψ u| ≤ A * (1 + ‖fun j => Limits.clip B (u j)‖) ^ (pψ + 1) :=
+        hψ.growth _
+      _ ≤ A * (2 * B) ^ (pψ + 1) := mul_le_mul_of_nonneg_left
+        (pow_le_pow_left₀ (by positivity) (by linarith only [hB, hnorm]) _) hA
+      _ = _ := by rw [mul_pow, ← mul_assoc]
+  -- The finite-average bound also covers a class of width zero.
+  unfold localizedAverage executedAverage empiricalAverage
+  exact Programs.Univ.abs_avg_le (by positivity) (fun i => hrow _)
 
 end TensorEngine.VardimRate
