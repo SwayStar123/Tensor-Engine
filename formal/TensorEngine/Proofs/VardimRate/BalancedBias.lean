@@ -1,3 +1,5 @@
+import Mathlib.Topology.Sequences
+import TensorEngine.Proofs.Blocks.RectZdot.RayTransfer
 import TensorEngine.Proofs.VardimPL.Master
 import TensorEngine.Proofs.VardimRate.BalancedProfile
 
@@ -17,7 +19,28 @@ theorem extend_profiles_at_minima {n : ℕ → C → ℕ} {ρ : C → ℝ}
     (hr : Tendsto (fun j => minimumRatios (n j)) atTop (𝓝 ρ)) :
     ∃ a : ℕ → C → ℕ, (∀ j, a (profileMinimum (n j)) = n j) ∧
       ∀ c, Tendsto (fun m => (a m c : ℝ) / m) atTop (𝓝 (ρ c)) := by
-  sorry
+  classical
+  let w (j : ℕ) := profileMinimum (n j)
+  -- Use the prescribed profile at each attained minimum and round the target ratios elsewhere.
+  let a (m : ℕ) : C → ℕ :=
+    if hm : ∃ j, w j = m then n hm.choose else fun c => ⌊ρ c * m⌋₊
+  refine ⟨a, ?_, ?_⟩
+  · intro j
+    have hm : ∃ i, w i = w j := ⟨j, rfl⟩
+    have hi : hm.choose = j := hN.injective hm.choose_spec
+    change a (w j) = n j
+    simp only [a, dif_pos hm, hi]
+  · intro c
+    have hfill : Tendsto (fun m : ℕ => (⌊ρ c * m⌋₊ : ℝ) / m) atTop (𝓝 (ρ c)) :=
+      (tendsto_nat_floor_mul_div_atTop (hρ c).le).comp tendsto_natCast_atTop_atTop
+    have hgiven : Tendsto (fun j => (n j c : ℝ) / w j) atTop (𝓝 (ρ c)) :=
+      tendsto_pi_nhds.1 hr c
+    -- At an attained minimum, the selected profile's denominator is the extension index.
+    have hext := Blocks.tendsto_extend (W := w) hN hfill hgiven
+    refine hext.congr fun m => ?_
+    by_cases hm : ∃ j, w j = m
+    · simp only [a, dif_pos hm, hm.choose_spec]
+    · simp only [a, dif_neg hm]
 
 /-- Compactness tests uniformity on subsequences with increasing minima and a positive ratio limit (P72 R1). -/
 theorem uniform_of_balanced_subsequences {R : ℝ} (hR : 1 ≤ R) (g : (C → ℕ) → ℝ)
@@ -26,7 +49,28 @@ theorem uniform_of_balanced_subsequences {R : ℝ} (hR : 1 ≤ R) (g : (C → �
       Tendsto (fun j => minimumRatios (n j)) atTop (𝓝 ρ) →
       Tendsto (fun j => g (n j)) atTop (𝓝 0)) {ε : ℝ} (hε : 0 < ε) :
     ∃ N₀ : ℕ, ∀ n : C → ℕ, Balanced n R (profileMinimum n) → N₀ ≤ profileMinimum n → |g n| < ε := by
-  sorry
+  classical
+  -- A failure at every threshold supplies violating profiles with minima tending to infinity.
+  by_contra! hbad
+  choose n hbal hmin hfail using hbad
+  have htop : Tendsto (fun j => profileMinimum (n j)) atTop atTop :=
+    tendsto_atTop_mono hmin tendsto_id
+  obtain ⟨s, _, hs⟩ := Blocks.exists_strictMono_comp htop
+  -- Balance puts the ratios in a compact interval for the pointwise order on profiles.
+  let box := Set.Icc (fun _ : C => (1 : ℝ)) (fun _ : C => R)
+  have hcompact : IsCompact box := isCompact_Icc
+  have hmem : ∀ j, minimumRatios (n (s j)) ∈ box := by
+    intro j
+    have hb := hbal (s j)
+    have hpos : 0 < (profileMinimum (n (s j)) : ℝ) := lt_of_lt_of_le zero_lt_one hb.one_le
+    exact ⟨fun c => (one_le_div₀ hpos).2 (hb.lower c),
+      fun c => (div_le_iff₀ hpos).2 (hb.upper c)⟩
+  obtain ⟨ρ, hρ, t, ht, hr⟩ := hcompact.tendsto_subseq hmem
+  have hpos : ∀ c, 0 < ρ c := fun c => lt_of_lt_of_le zero_lt_one (hρ.1 c)
+  -- The extracted profiles retain increasing minima, so their errors must enter the ε-ball.
+  have hg := h (fun j => n (s (t j))) ρ (fun j => hbal (s (t j))) (hs.comp ht) hpos hr
+  obtain ⟨j, hj⟩ := (Metric.tendsto_nhds.1 hg ε hε).exists
+  exact (not_lt_of_ge (hfail (s (t j)))) (by simpa only [Real.dist_eq, sub_zero] using hj)
 
 variable [DecidableEq C] (S : Spec C) {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
 
