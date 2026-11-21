@@ -75,7 +75,69 @@ theorem BoundedLip.col_seed_lipschitz (h : F.BoundedLip T ℓ β) (hB : Balanced
     {H : ℝ} (hH : 0 ≤ H) {W W' : WIdx S N → ℝ} (hW : opNormMax S N W ≤ H) :
     vn (F.col W k - F.col W' k) ≤
       Real.sqrt R * β * Real.sqrt (∑ x, (W x - W' x) ^ 2) * (1 + H * ℓ) ^ k := by
-  sorry
+  let gap (j : ℕ) := vn (F.col W j - F.col W' j)
+  let d := Real.sqrt (∑ x, (W x - W' x) ^ 2)
+  have hd : 0 ≤ d := Real.sqrt_nonneg _
+  have hEvent := (mem_operatorEvent_iff S N hH).2 hW
+  -- P71 (4.9) sums the earlier column gaps with coefficient H ℓ.
+  refine rec_bound (e := gap) (A := Real.sqrt R * β * d) (mul_nonneg hH h.nonneg) fun j hj => ?_
+  have hjT : j < T := lt_of_le_of_lt hj hk
+  let x := F.input j (F.paddedHistory W j)
+  let y := F.input j (F.paddedHistory W' j)
+  -- Restricting a padded history to its native width recovers the column.
+  have hpad (b : Fin j) :
+      rowNorm N (S.outputClass b) (F.paddedHistory W j b - F.paddedHistory W' j b) = gap b := by
+    change vn (fun i : Fin (N (S.outputClass b)) => eg (F.col W b) i - eg (F.col W' b) i) =
+      vn (F.col W b - F.col W' b)
+    apply congrArg vn
+    funext i
+    simp only [eg, dif_pos i.isLt, Pi.sub_apply]
+  have hinput : rowNorm N (S.inputClass j) (x - y) ≤ ℓ * ∑ b ∈ range j, gap b := by
+    rw [← Fin.sum_univ_eq_sum_range gap]
+    simpa only [hpad] using h.lip j hjT (F.paddedHistory W j) (F.paddedHistory W' j)
+  -- The history perturbation passes through the operator at W.
+  have hhistory : rowNorm N (S.outputClass j) (applyOp S N W j (x - y)) ≤
+      H * ℓ * ∑ b ∈ range j, gap b := calc
+    _ ≤ H * rowNorm N (S.inputClass j) (x - y) :=
+      oriented_operator_bound S W j (x - y) hH (hEvent (S.mat j))
+    _ ≤ H * (ℓ * ∑ b ∈ range j, gap b) := mul_le_mul_of_nonneg_left hinput hH
+    _ = _ := (mul_assoc _ _ _).symm
+  -- The matrix used at j contributes at most the full seed's Frobenius distance.
+  let f := factor S N (S.mat j)
+  have hf : 0 ≤ f := one_div_nonneg.2 (Real.sqrt_nonneg _)
+  have hmatrix : ∀ v, ‖linearE f (matrix S (W - W') (S.mat j)) v‖ ≤ f * d * ‖v‖ := fun v =>
+    (linearE_frobenius hf _ v).trans (mul_le_mul_of_nonneg_right
+      (mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt (matrix_sq_le S (W - W') (S.mat j))) hf)
+      (norm_nonneg v))
+  have hy : rowNorm N (S.inputClass j) y ≤ β * Real.sqrt (R * ν) := calc
+    _ ≤ β * Real.sqrt (N (S.inputClass j)) :=
+      vn_le_of_abs_le (x := fun i : Fin (N (S.inputClass j)) => y i) h.β_nonneg
+        (h.bounded j hjT (F.paddedHistory W' j))
+    _ ≤ _ := mul_le_mul_of_nonneg_left (Real.sqrt_le_sqrt (hB.upper _)) h.β_nonneg
+  -- In (4.8) the original fan-in absorbs the bounded input's width in either orientation.
+  have hdirect : rowNorm N (S.outputClass j) (applyOp S N (W - W') j y) ≤ Real.sqrt R * β * d := calc
+    _ ≤ f * d * rowNorm N (S.inputClass j) y :=
+      oriented_operator_bound S (W - W') j y (mul_nonneg hf hd) hmatrix
+    _ ≤ f * d * (β * Real.sqrt (R * ν)) := mul_le_mul_of_nonneg_left hy (mul_nonneg hf hd)
+    _ = (f * Real.sqrt (R * ν)) * (β * d) := by ring
+    _ ≤ Real.sqrt R * (β * d) := mul_le_mul_of_nonneg_right
+      (factor_mul_sqrt_le S hB (S.mat j)) (mul_nonneg h.β_nonneg hd)
+    _ = _ := (mul_assoc _ _ _).symm
+  -- Split the executed difference before taking its Euclidean norm.
+  have hcol : F.col W j - F.col W' j = fun i : Fin (N (S.outputClass j)) =>
+      (applyOp S N W j x - applyOp S N W' j y) i := by
+    funext i
+    change F.col W j i - F.col W' j i = applyOp S N W j x i - applyOp S N W' j y i
+    rw [h.step W j hjT i, h.step W' j hjT i]
+  calc
+    gap j ≤ rowNorm N (S.outputClass j) (applyOp S N W j (x - y)) +
+        rowNorm N (S.outputClass j) (applyOp S N (W - W') j y) := by
+      change vn (F.col W j - F.col W' j) ≤ _
+      rw [hcol, applyOp_sub]
+      exact vn_add_le (fun i : Fin (N (S.outputClass j)) => applyOp S N W j (x - y) i)
+        (fun i => applyOp S N (W - W') j y i)
+    _ ≤ H * ℓ * (∑ b ∈ range j, gap b) + Real.sqrt R * β * d := add_le_add hhistory hdirect
+    _ = _ := add_comm _ _
 
 /-- P71 (4.13)–(4.14) bound a coordinate's conditional mean by the class energy. -/
 theorem BoundedLip.eventMean_col (h : F.BoundedLip T ℓ β) (hB : Balanced N R ν) {k : ℕ} (hk : k < T)
