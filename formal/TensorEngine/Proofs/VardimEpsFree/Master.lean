@@ -49,10 +49,11 @@ theorem local_feedback_master_real_ratios (P : LocalFeedbackPLProgram S T (S.alp
     FixedRatioFeedbackLimit S T ρ n := by
   let α := S.alpha ρ
   let Q := S.projectMoments α r
-  obtain ⟨hQ, hexit, heq⟩ := localize_moment_feedback P hρ hν hn
+  obtain ⟨hQ, hexit, heq⟩ := localize_moment_feedback (T := T) (n := n) P hρ hν hn
+  -- At the limiting centre, projection leaves every scalar read fixed.
   have hcenter (b : ℕ) : projectMoment (α b) r (Q.alpha ρ b) = α b := by
-    rw [alpha_projectMoments S ρ P.radius_pos.le b]
-    change projectMoment (α b) r (α b) = α b
+    have hc : Q.alpha ρ b = α b := alpha_projectMoments S ρ P.radius_pos.le b
+    rw [hc]
     apply projectMoment_of_mem
     simpa only [sub_self, abs_zero] using P.radius_pos.le
   have havg (c : C) (ψ : (Fin (T + T) → ℝ) → ℝ) {Lψ : ℝ} {pψ : ℕ}
@@ -60,27 +61,42 @@ theorem local_feedback_master_real_ratios (P : LocalFeedbackPLProgram S T (S.alp
       CvP (fun m => law S (n m)) (fun m W => stackedAverage S (n m) W c ψ)
         ((S.freeze α).realLimit ρ c (fun u => ψ (stackedRow S c α u))) := by
     let test (u : Fin T → ℝ) := ψ (stackedRow Q c (Q.alpha ρ) u)
-    have hstar := cvp_of_reference_width Q (fun N W => stackedAverage Q N W c ψ)
-      ((Q.freeze (Q.alpha ρ)).realLimit ρ c test) hρ
-      (fun N hN => stackedAverage_cvp hQ ρ hρ c hψ N hN) hν hn
-    have htest : test = fun u => ψ (stackedRow S c α u) :=
-      funext fun u => congrArg ψ (stackedRow_projectMoments S α (Q.alpha ρ) α r
+    -- Both programs use the same weight law at each reference width.
+    have hstar : CvP (fun m => law S (n m)) (fun m W => stackedAverage (T := T) Q (n m) W c ψ)
+        ((Q.freeze (Q.alpha ρ)).realLimit ρ c test) :=
+      cvp_of_reference_width Q (fun N W => stackedAverage (T := T) Q N W c ψ)
+        ((Q.freeze (Q.alpha ρ)).realLimit ρ c test) hρ
+        (fun N hN => stackedAverage_cvp (T := T) hQ ρ hρ c hψ N hN) hν hn
+    have htest : test = (fun u : Fin T → ℝ => ψ (stackedRow S c α u)) :=
+      funext fun u => congrArg ψ (stackedRow_projectMoments (T := T) S α (Q.alpha ρ) α r
         (fun b _ => hcenter b) c u)
-    have hlim := (realLimit_projectMoments_freeze S α (Q.alpha ρ) α r ρ (fun b _ => hcenter b) c test).trans
-      (congrArg (fun f => (S.freeze α).realLimit ρ c f) htest)
-    apply GenX.Muon.cvp_of_eq_on (hstar.congr_lim hlim) hexit
+    -- Identify the frozen law first and then its test.
+    have hlim : (Q.freeze (Q.alpha ρ)).realLimit ρ c test =
+        (S.freeze α).realLimit ρ c (fun u : Fin T → ℝ => ψ (stackedRow S c α u)) := by
+      calc
+        _ = (S.freeze α).realLimit ρ c test :=
+          realLimit_projectMoments_freeze (T := T) S α (Q.alpha ρ) α r ρ (fun b _ => hcenter b) c test
+        _ = _ := congrArg (fun f : (Fin T → ℝ) → ℝ => (S.freeze α).realLimit ρ c f) htest
+    refine GenX.Muon.cvp_of_eq_on (E := fun m => staysInMomentBox Q T α r (n m))
+      (hstar.congr_lim hlim) hexit ?_
     intro m W hW
     obtain ⟨hG, hm⟩ := heq m W hW
     have hread : ∀ b < T, projectMoment (α b) r (outMoment Q (n m) W b) = outMoment S (n m) W b :=
       fun b hb => (projectMoment_of_mem (hW b hb).le).trans (hm b hb).symm
+    -- The same execution and scalar reads give the same stacked test on the box.
     have htestW : (fun u : Fin T → ℝ => ψ (stackedRow Q c (outMoment Q (n m) W) u)) =
-        fun u => ψ (stackedRow S c (outMoment S (n m) W) u) :=
-      funext fun u => congrArg ψ (stackedRow_projectMoments S α _ _ r hread c u)
-    change empiricalAverage S (n m) (execute S (n m) W T) c _ =
-      empiricalAverage S (n m) (execute Q (n m) W T) c _
+        (fun u : Fin T → ℝ => ψ (stackedRow S c (outMoment S (n m) W) u)) :=
+      funext fun u => congrArg ψ (stackedRow_projectMoments (T := T) S α
+        (outMoment Q (n m) W) (outMoment S (n m) W) r hread c u)
+    change empiricalAverage S (n m) (execute S (n m) W T) c
+        (fun u : Fin T → ℝ => ψ (stackedRow S c (outMoment S (n m) W) u)) =
+      empiricalAverage S (n m) (execute Q (n m) W T) c
+        (fun u : Fin T → ℝ => ψ (stackedRow Q c (outMoment Q (n m) W) u))
     rw [hG, htestW]
   refine ⟨havg, fun b hb => ?_, fun k hk q hq => ?_⟩
-  · exact GenX.Muon.cvp_of_eq_on (projected_outMoment_cvp P hρ hν hn b hb) hexit
+  · have hm : CvP (fun m => law S (n m)) (fun m W => outMoment Q (n m) W b) (α b) :=
+      projected_outMoment_cvp (T := T) (n := n) P hρ hν hn b hb
+    exact GenX.Muon.cvp_of_eq_on (E := fun m => staysInMomentBox Q T α r (n m)) hm hexit
       (fun m W hW => (heq m W hW).2 b hb)
   · have h (c : C) := Programs.Univ.cvp_tight
       (havg c _ (Limits.pseudoLipschitz_one_add_norm_pow (k := T + T) ⌈q⌉₊))

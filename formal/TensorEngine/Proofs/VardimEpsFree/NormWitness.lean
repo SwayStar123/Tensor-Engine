@@ -74,9 +74,17 @@ theorem rmsNorm_layerNorm_real_ratios (ρ : Bool → ℝ) (hρ : ∀ c, 0 < ρ c
       Programs.CvP (fun m => law normalizationSpec (n m))
         (fun m W => empMoment normalizationSpec (n m) W k 2) 1 := by
     let j := Fin.castAdd 5 k
-    have havg := hmaster.average (normalizationSpec.outputClass k) _ (pseudoLipschitz_mul_coord j j)
+    let test (u : Fin (5 + 5) → ℝ) : ℝ := u j * u j
+    have havg := hmaster.average (normalizationSpec.outputClass k) test (pseudoLipschitz_mul_coord j j)
     refine (havg.congr (fun m W => stackedAverage_output_meanSq normalizationSpec (n m) W k)).congr_lim ?_
-    simpa only [j, stackedRow, Fin.append_left] using normalizationSpec_frozen_meanSq ρ hρ k hk
+    -- The left half of the stacked row contains the original output coordinate.
+    have htest :
+        (fun u : Fin 5 → ℝ => test (stackedRow normalizationSpec (normalizationSpec.outputClass k)
+          (normalizationSpec.alpha ρ) u)) = (fun u : Fin 5 → ℝ => u k * u k) := by
+      funext u
+      simp only [test, j, stackedRow, Fin.append_left]
+    rw [htest]
+    exact normalizationSpec_frozen_meanSq ρ hρ k hk
   exact ⟨hv, hs, hsq 3 (Or.inl rfl), hsq 4 (Or.inr rfl), hmaster⟩
 
 #print axioms rmsNorm_layerNorm_real_ratios

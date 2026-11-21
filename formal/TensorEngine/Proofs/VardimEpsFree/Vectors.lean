@@ -25,15 +25,17 @@ theorem stackedAverage_output_meanSq (S : Spec C) (N : C → ℕ) (W : WIdx S N 
       empMoment S N W k 2 := by
   unfold stackedAverage empiricalAverage empMoment
   refine congrArg (fun a : ℝ => a / N (S.outputClass k)) (Finset.sum_congr rfl fun i _ => ?_)
-  simp only [stackedRow, Fin.append_left, history, if_pos rfl]
+  -- The output coordinate survives the class mask.
+  simp only [stackedRow, Fin.append_left, history, ite_true]
   rw [sq_abs, pow_two, outVec_apply S W k.isLt i]
 
 theorem stackedRow_projectMoments (S : Spec C) (a β γ : ℕ → ℝ) (r : ℝ)
     (h : ∀ b < T, projectMoment (a b) r (β b) = γ b) (c : C) (u : Fin T → ℝ) :
     stackedRow (S.projectMoments a r) c β u = stackedRow S c γ u := by
+  -- Every scalar read of instruction k lies in the matched prefix.
   have hprefix (k : Fin T) :
-      (fun b : Fin (k : ℕ) => projectMoment (a b) r (β b)) = fun b => γ b :=
-    funext fun b => h b (b.isLt.trans k.isLt)
+      (fun b : Fin (k : ℕ) => projectMoment (a b) r (β b)) = (fun b : Fin (k : ℕ) => γ b) :=
+    funext fun b => h (b : ℕ) (b.isLt.trans k.isLt)
   unfold stackedRow
   refine congrArg (Fin.append u) (funext fun k => ?_)
   simp only [Spec.rowInput, Spec.freeze, Spec.projectMoments, Spec.inputClass, Spec.outputClass, hprefix k]
@@ -56,34 +58,47 @@ theorem stackedAverage_cvp (P : FeedbackPLProgram S T L p) (ρ : C → ℝ) (hρ
     CvP (fun m => law S (n m)) (fun m W => stackedAverage S (n m) W c ψ)
       ((S.freeze (S.alpha ρ)).realLimit ρ c (fun u => ψ (stackedRow S c (S.alpha ρ) u))) := by
   let α := S.alpha ρ
-  let f (μ u : Fin T → ℝ) := ψ (stackedRow S c (fun b => if hb : b < T then μ ⟨b, hb⟩ else 0) u)
+  let f (μ u : Fin T → ℝ) : ℝ := ψ (stackedRow S c (Programs.eg μ) u)
   obtain ⟨A, d, hA, hf⟩ := stackedRow_test_pl P c hψ
   have hpl : Limits.PseudoLipschitz (fun v : Fin (T + T) → ℝ =>
       f (fun b => v (Fin.castAdd T b)) (fun j => v (Fin.natAdd T j))) A d := hf
-  have hread (μ : ℕ → ℝ) (u : Fin T → ℝ) : f (fun b => μ b) u = ψ (stackedRow S c μ u) := by
+  -- Zero padding cannot alter any of the scalar coordinates read by the stack.
+  have hread (μ : ℕ → ℝ) (u : Fin T → ℝ) :
+      f (fun b : Fin T => μ b) u = ψ (stackedRow S c μ u) := by
     have hprefix (k : Fin T) :
-        (fun b : Fin (k : ℕ) => if (b : ℕ) < T then μ b else 0) = fun b => μ b := by
+        (fun b : Fin (k : ℕ) => Programs.eg (fun j : Fin T => μ j) b) =
+          (fun b : Fin (k : ℕ) => μ b) := by
       funext b
-      rw [if_pos (b.isLt.trans k.isLt)]
+      rw [Programs.eg, dif_pos (b.isLt.trans k.isLt)]
     unfold f
     apply congrArg ψ
     unfold stackedRow
     refine congrArg (Fin.append u) (funext fun k => ?_)
-    simp only [Spec.rowInput, Spec.freeze, Fin.val_mk, dite_eq_ite, hprefix k]
+    simp only [Spec.rowInput, Spec.freeze, hprefix k]
   let Y (N : C → ℕ) (W : WIdx S N → ℝ) :=
-    empiricalAverage S N (execute (S.freeze α) N W T) c (f (fun b => α b))
+    empiricalAverage S N (execute (S.freeze α) N W T) c (f (fun b : Fin T => α b))
   obtain ⟨hgap, hmom⟩ := executed_frozen_gap_tendsto P ρ hρ hn
-  have hd : CvP (fun m => law S (n m)) (fun m W => stackedAverage S (n m) W c ψ - Y (n m) W) 0 := by
-    have hz := rowGap_cvp P ρ hρ hn (j := T) le_rfl hgap hmom hpl c (q := 1) le_rfl
-    refine cvp_zero_of_le_on (G := fun _ => Set.univ) hz (by simp)
-      (Eventually.of_forall fun m W _ => ?_)
-    unfold stackedAverage Y empiricalAverage
-    simp only [rowGap, pow_one, hread]
-    exact abs_avg_sub_avg_le _ _
+  -- The gap between the averages is bounded by the average row gap on every seed.
+  have hd : CvP (fun m => law S (n m))
+      (fun m W => stackedAverage (T := T) S (n m) W c ψ - Y (n m) W) 0 := by
+    have hz : CvP (fun m => law S (n m)) (fun m W => rowGap S (n m) W α T c f 1) 0 :=
+      rowGap_cvp P ρ hρ hn (j := T) le_rfl hgap hmom (f := f) hpl c (q := 1) le_rfl
+    refine cvp_zero_of_le_on (G := fun _ => Set.univ) hz ?_ (Eventually.of_forall fun m W _ => ?_)
+    · simp only [Set.compl_univ, measure_empty]
+      exact tendsto_const_nhds
+    · have htest : (fun u : Fin T → ℝ => ψ (stackedRow S c (outMoment S (n m) W) u)) =
+          f (fun b : Fin T => outMoment S (n m) W b) :=
+        (funext (hread (outMoment S (n m) W))).symm
+      unfold stackedAverage Y
+      rw [htest]
+      unfold empiricalAverage rowGap
+      simp only [pow_one]
+      exact abs_avg_sub_avg_le _ _
+  -- The frozen program supplies the limit of the comparison average.
   have hF : CvP (fun m => law S (n m)) (fun m W => Y (n m) W)
-      ((S.freeze α).realLimit ρ c (f (fun b => α b))) :=
-    (netsor_master_vardim_real_pl (S.freeze α) (P.freeze_pl α) c _
-      (pseudoLipschitz_freeze hpl hA (fun b => α b)) ρ hρ n hn).1
+      ((S.freeze α).realLimit ρ c (f (fun b : Fin T => α b))) :=
+    (netsor_master_vardim_real_pl (S.freeze α) (P.freeze_pl α) c (f (fun b : Fin T => α b))
+      (pseudoLipschitz_freeze (f := f) hpl hA (fun b : Fin T => α b)) ρ hρ n hn).1
   refine ((hd.add hF).congr fun m W => sub_add_cancel _ _).congr_lim ?_
   rw [zero_add]
   exact congrArg (fun g => (S.freeze α).realLimit ρ c g) (funext (hread α))

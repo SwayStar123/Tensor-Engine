@@ -27,8 +27,20 @@ theorem stage_projectMoments_freeze (S : Spec C) (α β γ : ℕ → ℝ) (r : �
 theorem realLimit_projectMoments_freeze (S : Spec C) (α β γ : ℕ → ℝ) (r : ℝ) (ρ : C → ℝ)
     (h : ∀ b < T, projectMoment (α b) r (β b) = γ b) (c : C) (ψ : (Fin T → ℝ) → ℝ) :
     ((S.projectMoments α r).freeze β).realLimit ρ c ψ = (S.freeze γ).realLimit ρ c ψ := by
-  simp only [Spec.realLimit, Spec.realRow, stage_projectMoments_freeze S α β γ r ρ h,
-    row_projectMoments_freeze S α β γ r h]
+  have hstage : ((S.projectMoments α r).freeze β).stage ρ T = (S.freeze γ).stage ρ T :=
+    stage_projectMoments_freeze S α β γ r ρ h
+  -- With the same stage coefficients, the two class-masked rows agree at every hat vector.
+  have hrow (z : EuclideanSpace ℝ (Fin T)) :
+      ((S.projectMoments α r).freeze β).realRow ρ T c z = (S.freeze γ).realRow ρ T c z := by
+    funext k
+    have hclass : ((S.projectMoments α r).freeze β).outputClass (k : ℕ) =
+        (S.freeze γ).outputClass (k : ℕ) := rfl
+    unfold Spec.realRow
+    rw [hclass, hstage, row_projectMoments_freeze S α β γ r h ((S.freeze γ).stage ρ T).coef (padHats z)]
+  -- The common stage also fixes the Gaussian measure in both integrals.
+  unfold Spec.realLimit
+  rw [hstage]
+  exact integral_congr_ae (Eventually.of_forall fun z => congrArg ψ (hrow z))
 
 /-- P71 Prop 13 fixes the causally computed scalar centres at the chosen ratio. -/
 theorem alpha_projectMoments (S : Spec C) (ρ : C → ℝ) (hr : 0 ≤ r) (b : ℕ) :
@@ -83,9 +95,19 @@ theorem localize_moment_feedback (P : LocalFeedbackPLProgram S T (S.alpha ρ) r 
       ∀ m W, W ∈ staysInMomentBox Q T α r (n m) →
         execute S (n m) W T = execute Q (n m) W T ∧
           ∀ b < T, outMoment S (n m) W b = outMoment Q (n m) W b := by
-  refine ⟨P.project, momentBox_exit_tendsto (S := S.projectMoments (S.alpha ρ) r) P.radius_pos
-    (projected_outMoment_cvp P hρ hν hn), ?_⟩
-  exact fun m W => execute_eq_on_momentBox S T (S.alpha ρ) r (n m) W
+  intro α Q
+  have hP : FeedbackPLProgram Q T (projectedPLConst α T r L p) p := P.project
+  -- Projection preserves the weight indices and their Gaussian law.
+  have hmom : ∀ b < T, CvP (fun m => law Q (n m)) (fun m W => outMoment Q (n m) W b) (α b) := by
+    intro b hb
+    exact projected_outMoment_cvp (S := S) (T := T) (ρ := ρ) (r := r) (ν := ν) (n := n)
+      P hρ hν hn b hb
+  have hexit : Tendsto (fun m => law Q (n m) (staysInMomentBox Q T α r (n m))ᶜ) atTop (𝓝 0) :=
+    momentBox_exit_tendsto (S := Q) (T := T) (α := α) (r := r) (n := n) P.radius_pos hmom
+  refine ⟨hP, hexit, ?_⟩
+  -- On the box, every projected prefix agrees with the original execution on the same seed.
+  intro m W hW
+  exact execute_eq_on_momentBox S T α r (n m) W hW
 
 #print axioms localize_moment_feedback
 
