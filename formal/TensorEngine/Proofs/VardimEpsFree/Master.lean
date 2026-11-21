@@ -27,7 +27,46 @@ theorem empiricalAbsPower_le_stackedAverage (S : Spec C) (N : C → ℕ) (W : WI
       (fun u => (1 + ‖u‖) ^ (⌈q⌉₊ + 1)) ∧
     empiricalInputAbsPower S N W k q ≤ stackedAverage (T := T) S N W (S.inputClass k)
       (fun u => (1 + ‖u‖) ^ (⌈q⌉₊ + 1)) := by
-  sorry
+  let row (c : C) (i : ℕ) := stackedRow S c (outMoment S N W) (history S c (execute S N W T) i)
+  have hpow (u : Fin (T + T) → ℝ) (j : Fin (T + T)) : |u j| ^ q ≤ (1 + ‖u‖) ^ (⌈q⌉₊ + 1) := by
+    have hj : |u j| ≤ ‖u‖ := by simpa only [Real.norm_eq_abs] using norm_le_pi_norm u j
+    -- The enlarged base is at least one, so rounding the exponent up gives an upper bound.
+    have hceil : q ≤ ((⌈q⌉₊ + 1 : ℕ) : ℝ) :=
+      (Nat.le_ceil q).trans (Nat.cast_le.mpr (Nat.le_succ _))
+    calc
+      |u j| ^ q ≤ (1 + ‖u‖) ^ q :=
+        Real.rpow_le_rpow (abs_nonneg _) (hj.trans (le_add_of_nonneg_left zero_le_one)) hq.le
+      _ ≤ (1 + ‖u‖) ^ ((⌈q⌉₊ + 1 : ℕ) : ℝ) :=
+        Real.rpow_le_rpow_of_exponent_le (le_add_of_nonneg_right (norm_nonneg u)) hceil
+      _ = _ := Real.rpow_natCast _ _
+  constructor
+  · unfold empiricalAbsPower stackedAverage empiricalAverage
+    refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg _)
+    -- The first half of the stack contains this executed output.
+    have hout : row (S.outputClass k) i (Fin.castAdd T k) = outVec S N W k i := by
+      simpa only [row, stackedRow, Fin.append_left, history, if_pos rfl] using
+        (outVec_apply S W k.isLt i).symm
+    rw [← hout]
+    exact hpow (row (S.outputClass k) i) (Fin.castAdd T k)
+  · unfold empiricalInputAbsPower stackedAverage empiricalAverage
+    refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg _)
+    -- The second half uses the executed scalar prefix and the history at the input's own horizon.
+    have hin : row (S.inputClass k) i (Fin.natAdd T k) = input S N (execute S N W k) i := by
+      simp only [row, stackedRow, Fin.append_right, if_pos rfl, Spec.rowInput, Spec.freeze, input_execute]
+      refine congrArg (fun u : Fin k.val → ℝ => S.σ k * S.φ k (fun b => outMoment S N W b) u) ?_
+      funext t
+      have ht : t.val < T := t.isLt.trans k.isLt
+      -- Both histories read the same earlier instruction when its class survives the mask.
+      rw [dif_pos ht]
+      change (if S.outputClass t = S.inputClass k then
+        history S (S.inputClass k) (execute S N W T) i ⟨t, ht⟩ else 0) =
+          history S (S.inputClass k) (execute S N W k) i t
+      by_cases hc : S.outputClass t = S.inputClass k
+      · simp only [history, if_pos hc]
+        exact congrFun ((execute_at S N W (⟨t, ht⟩ : Fin T)).trans (execute_at S N W t).symm) i
+      · simp only [history, if_neg hc]
+    rw [← hin]
+    exact hpow (row (S.inputClass k) i) (Fin.natAdd T k)
 
 /-- P71 Thm 2 tests the executed CDC rows against the original program frozen at its own scalar limits. -/
 structure FixedRatioFeedbackLimit (S : Spec C) (T : ℕ) (ρ : C → ℝ) (n : ℕ → C → ℕ) : Prop where

@@ -58,7 +58,32 @@ private theorem stackedRow_test_pl (P : FeedbackPLProgram S T L p) (c : C)
       ψ (stackedRow S c
         (fun b => if hb : b < T then v (Fin.castAdd T ⟨b, hb⟩) else 0)
         (fun j => v (Fin.natAdd T j)))) A d := by
-  sorry
+  let μ (v : Fin (T + T) → ℝ) := eg (fun b : Fin T => v (Fin.castAdd T b))
+  let row (v : Fin (T + T) → ℝ) := stackedRow S c (μ v) (fun j : Fin T => v (Fin.natAdd T j))
+  have hrow (j : Fin (T + T)) : LocPL (fun (_ : ℝ) v => row v j) 0 := by
+    refine Fin.addCases (fun b => ?_) (fun k => ?_) j
+    · simp only [row, stackedRow, Fin.append_left]
+      exact LocPL.of_pl (pseudoLipschitz_coord _)
+    · simp only [row, stackedRow, Fin.append_right]
+      refine LocPL.ite_const (S.inputClass k = c) ?_
+      -- Pack exactly the scalar prefix and class-masked history read by instruction k.
+      let args (v : Fin (T + T) → ℝ) : Fin (k.val + k.val) → ℝ :=
+        Fin.append (fun b : Fin k.val => μ v b)
+          (fun t : Fin k.val => eg (fun a : Fin T =>
+            if S.outputClass a = S.inputClass k then v (Fin.natAdd T a) else 0) t)
+      have hargs (a : Fin (k.val + k.val)) : LocPL (fun (_ : ℝ) v => args v a) 0 := by
+        refine Fin.addCases (fun b => ?_) (fun t => ?_) a
+        · simp only [args, Fin.append_left]
+          exact GenX.plx_eg_left (a := T) b
+        · simp only [args, Fin.append_right, eg, dif_pos (t.isLt.trans k.isLt)]
+          exact LocPL.ite_const _ (LocPL.of_pl (pseudoLipschitz_coord _))
+      -- Joint regularity of the scaled input applies to these packed reads.
+      have hin := LocPL.comp_pl (P.input_pl k k.isLt) (F := fun a (_ : ℝ) v => args v a) hargs
+      simpa only [args, Fin.append_left, Fin.append_right, eg, Spec.rowInput,
+        Spec.outputClass, Spec.inputClass, Spec.freeze] using hin
+  -- Compose the test with the full stack and choose a nonnegative constant.
+  obtain ⟨A, d, h⟩ := (LocPL.comp_pl hψ (F := fun j (_ : ℝ) v => row v j) hrow).pl_at
+  exact ⟨|A|, d, abs_nonneg A, h.abs_const⟩
 
 /-- P71 (1.3) for the joint PL extension used in the localization argument. -/
 theorem stackedAverage_cvp (P : FeedbackPLProgram S T L p) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
