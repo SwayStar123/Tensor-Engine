@@ -315,7 +315,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_step_constants_1.py::test_gpt_matrix_gains_match_the_measured_first_step_for_sgd",
     "test_step_constants_1.py::test_hyperp_head_and_embedding_gains_on_the_sphere",
     "test_step_constants_2.py::test_function_space_groups_aligned_part_matches_measurement",
-    "test_streammix.py::test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_gradient",
+    "test_streammix.py::test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_the_init_defect",
     "test_streammix.py::test_hyper_residual_derived_multiplier_and_depth_rules",
     "test_streammix.py::test_hyper_residual_reports_the_executed_mixing",
     "test_tp_exact_zeros.py::test_the_first_read_gate_gradient_is_the_eps_term",

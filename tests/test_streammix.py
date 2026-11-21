@@ -23,7 +23,7 @@ from tensor_engine.calculus import MUON
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT
 from tensor_engine.codegen import generate
 from tensor_engine.errors import DerivationError, FrontendError
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, mono_max, mono_min
 from tensor_engine.frontend import _build_check_graph, multiplier, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.expand import expand_copies, placed_sources
@@ -31,7 +31,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
-from tensor_engine.solve import _along_assumptions, derive, derive_for, resolve_assumptions
+from tensor_engine.solve import _along_assumptions, _at_other_scale, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.cached import copied
 from tests.patching import patch_claim, without_facts
@@ -430,19 +430,27 @@ def test_sinkhorn_defect_decay_must_be_positive_exponents(bad):
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
 @pytest.mark.parametrize("random_biases", [False, True])
-def test_depth_transferred_eps_keeps_the_exact_column_reading_of_the_mixing_gradient(optimizer, random_biases):
+def test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_the_init_defect(optimizer,
+                                                                                                random_biases):
     """eps ~ L^-1 (composed depth) puts the copies' source-constant logit cotangent at eps times the cotangent
-    (SINKHORN_EXECUTED, fixed size and iters): the deviation part's order, so the mixing's gradient, lr and epsilon read
-    as at eps = 0, with or without a declared iteration growth."""
+    (SINKHORN_EXECUTED, fixed size and iters): in training the deviation part's order, so the mixing's gradient and lr
+    read as at eps = 0. At init it can exceed the deviation part, and eps, sized at the run's smallest gradient
+    (`solve.size_eps`), reads it; a declared growth contracting the defect restores every eps = 0 reading."""
     def scales(eps, decay=Mono()):
         d = conformance_derivation(optimizer, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases,
                                    eps=eps)
-        r = parameterize(d, optimizer)
-        return {name: (d.params[name].grad, r[name].lr, r[name].eps) for name in ("W_res", "S_res")}
+        r, init = parameterize(d, optimizer), _at_other_scale(d)
+        return d, init, {name: (d.params[name].grad, r[name].lr, init.params[name].grad, r[name].eps)
+                         for name in ("W_res", "S_res")}
 
-    exact = scales(0.0)
-    assert scales(1e-6) == exact
-    assert scales(1e-6, Mono.of(width="1/2")) == exact
+    _, exact_init, exact = scales(0.0)
+    assert scales(1e-6, Mono.of(width="1/2"))[2] == exact
+    d, _, positive = scales(1e-6)
+    defect = d.numeric_scales[("B", "eps")][0] + exact_init.grad["B"]     # Mono + is the product of scales
+    for name, (grad, lr, init, eps) in positive.items():
+        assert (grad, lr) == exact[name][:2]
+        assert init == mono_max([exact[name][2], defect])
+        assert eps == (None if exact[name][3] is None else mono_min([grad, init]))
 
 
 @pytest.mark.parametrize("iters", [1, 2, 4])
