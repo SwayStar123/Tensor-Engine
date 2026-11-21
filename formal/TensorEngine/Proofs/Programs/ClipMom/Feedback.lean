@@ -135,13 +135,166 @@ theorem local_defects (s : ℕ) :
         A / K ^ s * z.vectorBudget W k m := by
   sorry
 
+private theorem read_defect_step (z : Case) {K D : ℝ} (hK : 1 ≤ K) {k : ℕ} (hk : k < T)
+    (W : WIdx z.spec z.width → ℝ)
+    (hx : ‖clipDefect z.spec z.width K W k‖ / Real.sqrt z.floor ≤ D)
+    (hm : ‖momentDefect z.spec z.width K W k‖ / Real.sqrt z.floor ≤ D) :
+    let G := execute z.spec z.width W k
+    let g := fun j => |outMoment z.spec z.width W j -
+      moments (z.spec.clipped K) z.width (execute z.spec z.width W j) j|
+    max (g k) (rowSize z.width (z.spec.inputClass k) (input z.spec z.width G - input (z.spec.clipped K) z.width G)) ≤
+      D + L * (1 + 2 * K) ^ p * ∑ b : Fin k, g b := by
+  let G := execute z.spec z.width W k
+  let μ := fun a : Fin k => outMoment z.spec z.width W a
+  let μK := fun a : Fin k => moments (z.spec.clipped K) z.width G a
+  let g := fun j => |outMoment z.spec z.width W j -
+    moments (z.spec.clipped K) z.width (execute z.spec z.width W j) j|
+  let u := fun c => history z.spec c G
+  let E := L * (1 + 2 * K) ^ p * ∑ a, |μ a - μK a|
+  have hc := z.regular.clipped (K := K) (zero_le_one.trans hK)
+  have hE : 0 ≤ E := mul_nonneg hc.L_nonneg (sum_nonneg fun _ _ => abs_nonneg _)
+  -- Restrict each clipped scalar read to its own original prefix.
+  have hread (a : Fin k) : μK a = moments (z.spec.clipped K) z.width (execute z.spec z.width W a) a := by
+    apply moments_congr (z.spec.clipped K) z.width G _ a a.isLt.le le_rfl
+    intro t
+    dsimp only [G]
+    rw [execute_at, execute_at] <;> rfl
+  have hsum : (∑ a : Fin k, g a) = ∑ a, |μ a - μK a| :=
+    sum_congr rfl fun a _ => congrArg (fun t => |μ a - t|) (hread a).symm
+  -- Dividing by the native square root cancels the norm cost of broadcasting the scalar error.
+  have rows (c : C) (x y v : ℕ → ℝ) (hd : rowNorm z.width c (x - y) / Real.sqrt z.floor ≤ D)
+      (hv : ∀ i : Fin (z.width c), |y i - v i| ≤ E) : rowSize z.width c (x - v) ≤ D + E := by
+    have hf : 0 < Real.sqrt z.floor := Real.sqrt_pos.2 (lt_of_lt_of_le zero_lt_one z.balanced.one_le)
+    have hl := Real.sqrt_le_sqrt (z.balanced.lower c)
+    have hn := hf.trans_le hl
+    have hxy := (div_le_div_of_nonneg_left (norm_nonneg (rowVec z.width c (x - y))) hf hl).trans hd
+    have hyv : rowNorm z.width c (y - v) ≤ E * Real.sqrt (z.width c) :=
+      vn_le_of_abs_le (x := fun i : Fin (z.width c) => y i - v i) hE hv
+    have ht : rowNorm z.width c (x - v) ≤ rowNorm z.width c (x - y) + rowNorm z.width c (y - v) :=
+      vn_sub_le (fun i : Fin (z.width c) => x i) (fun i => y i) (fun i => v i)
+    calc
+      rowSize z.width c (x - v) ≤ (rowNorm z.width c (x - y) + rowNorm z.width c (y - v)) /
+          Real.sqrt (z.width c) := div_le_div_of_nonneg_right ht hn.le
+      _ ≤ D + E := by
+        rw [add_div]
+        exact add_le_add hxy ((div_le_iff₀ hn).2 hyv)
+  change max (g k) (rowSize z.width (z.spec.inputClass k)
+    (input z.spec z.width G - input (z.spec.clipped K) z.width G)) ≤ D + L * (1 + 2 * K) ^ p * ∑ a : Fin k, g a
+  rw [hsum]
+  apply max_le
+  · let c := z.spec.momentClass k
+    let f := fun (a : Fin k → ℝ) (i : ℕ) => z.spec.ψ k a (u c i)
+    let fc := fun (a : Fin k → ℝ) (i : ℕ) => (z.spec.clipped K).ψ k a (u c i)
+    have hr := rows c (f μ) (fc μ) (fc μK) hm fun i => by
+      simpa only [sub_self, abs_zero, sum_const_zero, add_zero] using hc.moment_lip k hk μ μK (u c i) (u c i)
+    have h₁ : outMoment z.spec z.width W k = (∑ i : Fin (z.width c), f μ i) / z.width c :=
+      outMoment_eq z.spec z.width W k
+    have h₂ : moments (z.spec.clipped K) z.width G k = (∑ i : Fin (z.width c), fc μK i) / z.width c := by
+      rw [moments, dif_pos le_rfl] <;> rfl
+    -- The absolute difference of averages is at most the RMS of the row differences.
+    change |outMoment z.spec z.width W k - moments (z.spec.clipped K) z.width G k| ≤ D + E
+    rw [h₁, h₂, ← sub_div, ← sum_sub_distrib, abs_div, Nat.abs_cast]
+    exact (div_le_div_of_nonneg_right (abs_sum_le_sum_abs _ _) (Nat.cast_nonneg (z.width c))).trans
+      ((mean_abs_le_rowSize (N := z.width) c (z.balanced.pos c) (f μ - fc μK)).trans hr)
+  · let c := z.spec.inputClass k
+    let f := fun (a : Fin k → ℝ) (i : ℕ) => z.spec.σ k * z.spec.φ k a (u c i)
+    let fc := fun (a : Fin k → ℝ) (i : ℕ) => (z.spec.clipped K).σ k * (z.spec.clipped K).φ k a (u c i)
+    have hi : input z.spec z.width G = f μ := funext fun i => input_execute z.spec z.width W k i
+    change rowSize z.width c (input z.spec z.width G - fc μK) ≤ D + E
+    rw [hi]
+    apply rows c (f μ) (fc μ) (fc μK) hx
+    intro i
+    simpa only [sub_self, abs_zero, sum_const_zero, mul_zero, add_zero] using hc.input_lip k hk μ μK (u c i) (u c i)
+
+private theorem fixed_history_defects (s : ℕ) :
+    ∃ (A : ℝ) (m : ℕ), 0 ≤ A ∧ ∀ (z : Case) (K : ℝ), 1 ≤ K → ∀ k < T, ∀ W,
+      let G := execute z.spec z.width W k
+      let U := A / K ^ s * z.vectorBudget W k m
+      |outMoment z.spec z.width W k - moments (z.spec.clipped K) z.width G k| ^ 4 ≤ U ∧
+        rowSize z.width (z.spec.inputClass k)
+          (input z.spec z.width G - input (z.spec.clipped K) z.width G) ^ 4 ≤ U := by
+  -- Reserve four powers of the clipped Lipschitz constant for every possible predecessor.
+  let t := s + p * T * 4
+  let c : ℝ := 1 + |L| * 3 ^ p
+  have hc : 0 ≤ c := add_nonneg zero_le_one (mul_nonneg (abs_nonneg L) (pow_nonneg (by norm_num) p))
+  obtain ⟨A, m, hA, hlocal⟩ := local_defects (C := C) (T := T) (J := J) (p := p) (L := L) (B := B) (R := R) t
+  refine ⟨A * c ^ (T * 4), m, mul_nonneg hA (pow_nonneg hc _), fun z K hK k hk W => ?_⟩
+  let g := fun j => |outMoment z.spec z.width W j -
+    moments (z.spec.clipped K) z.width (execute z.spec z.width W j) j|
+  let v := fun j =>
+    let G := execute z.spec z.width W j
+    rowSize z.width (z.spec.inputClass j) (input z.spec z.width G - input (z.spec.clipped K) z.width G)
+  let e := fun j => max (g j) (v j)
+  let ℓ := L * (1 + 2 * K) ^ p
+  have hℓ : 0 ≤ ℓ := (z.regular.clipped (K := K) (zero_le_one.trans hK)).L_nonneg
+  have hK0 : 0 < K := zero_lt_one.trans_le hK
+  let U := A / K ^ t * z.vectorBudget W k m
+  have hbudget : 0 ≤ z.vectorBudget W k m :=
+    add_nonneg zero_le_one (sum_nonneg fun b _ => empMoment_nonneg z.width W b m)
+  have hU : 0 ≤ U := mul_nonneg (div_nonneg hA (pow_nonneg hK0.le t)) hbudget
+  let D := Real.sqrt (Real.sqrt U)
+  have hD : 0 ≤ D := Real.sqrt_nonneg _
+  have hD4 : D ^ 4 = U := calc
+    D ^ 4 = (D ^ 2) ^ 2 := by ring
+    _ = U := by rw [show D ^ 2 = Real.sqrt U from Real.sq_sqrt (Real.sqrt_nonneg U), Real.sq_sqrt hU]
+  have root {x : ℝ} (h : x ^ 4 ≤ U) : x ≤ D :=
+    le_of_pow_le_pow_left₀ (n := 4) (by norm_num) hD (h.trans_eq hD4.symm)
+  have he : e k ≤ D * (1 + ℓ) ^ k := by
+    apply rec_bound (e := e) hℓ
+    intro j hj
+    have hjT := hj.trans_lt hk
+    -- Every earlier local defect is paid for by the same moment order on the prefix at k.
+    have hprefix : z.vectorBudget W j m ≤ z.vectorBudget W k m := by
+      unfold vectorBudget
+      simp only [Fin.sum_univ_eq_sum_range (fun b => empMoment z.spec z.width W b m)]
+      exact add_le_add_left (sum_le_sum_of_subset_of_nonneg (range_mono hj)
+        (fun b _ _ => empMoment_nonneg z.width W b m)) 1
+    let x := ‖clipDefect z.spec z.width K W j‖ / Real.sqrt z.floor
+    let y := ‖momentDefect z.spec z.width K W j‖ / Real.sqrt z.floor
+    have hjU : x ^ 4 + y ^ 4 ≤ U := (hlocal z K hK j hjT W).trans
+      (mul_le_mul_of_nonneg_left hprefix (div_nonneg hA (pow_nonneg hK0.le t)))
+    have hstep := read_defect_step z hK hjT W
+      (root ((le_add_of_nonneg_right (by positivity : 0 ≤ y ^ 4)).trans hjU))
+      (root ((le_add_of_nonneg_left (by positivity : 0 ≤ x ^ 4)).trans hjU))
+    change e j ≤ D + ℓ * ∑ a : Fin j, g a at hstep
+    rw [Fin.sum_univ_eq_sum_range g] at hstep
+    exact hstep.trans (add_le_add_left (mul_le_mul_of_nonneg_left
+      (sum_le_sum fun a _ => le_max_left (g a) (v a)) hℓ) D)
+  -- Bound the solved recurrence uniformly up to T and cancel its K powers against the reserve.
+  have hpow : (1 + 2 * K) ^ p ≤ (3 : ℝ) ^ p * K ^ p := by
+    rw [← mul_pow]
+    exact pow_le_pow_left₀ (by linarith only [hK]) (by linarith only [hK]) p
+  have hscale : 1 + ℓ ≤ c * K ^ p := by
+    have h := mul_le_mul_of_nonneg_left hpow z.regular.L_nonneg
+    dsimp only [c, ℓ]
+    rw [abs_of_nonneg z.regular.L_nonneg, add_mul, one_mul, mul_assoc]
+    exact add_le_add (one_le_pow₀ hK) h
+  have heT : e k ≤ D * (c * K ^ p) ^ T :=
+    he.trans (mul_le_mul_of_nonneg_left ((pow_le_pow_right₀ (by linarith only [hℓ] : 1 ≤ 1 + ℓ) hk.le).trans
+      (pow_le_pow_left₀ (by linarith only [hℓ] : 0 ≤ 1 + ℓ) hscale T)) hD)
+  have hg : 0 ≤ g k := abs_nonneg _
+  have hv : 0 ≤ v k := div_nonneg (norm_nonneg _) (Real.sqrt_nonneg _)
+  have h4 : e k ^ 4 ≤ A * c ^ (T * 4) / K ^ s * z.vectorBudget W k m := calc
+    e k ^ 4 ≤ (D * (c * K ^ p) ^ T) ^ 4 := pow_le_pow_left₀ (hg.trans (le_max_left _ _)) heT 4
+    _ = D ^ 4 * c ^ (T * 4) * K ^ (p * T * 4) := by
+      simp only [mul_pow, pow_mul]
+      ring
+    _ = _ := by
+      rw [hD4]
+      dsimp only [U, t]
+      rw [pow_add]
+      field_simp [hK0.ne'] <;> ring
+  exact ⟨(pow_le_pow_left₀ hg (le_max_left (g k) (v k)) 4).trans h4,
+    (pow_le_pow_left₀ hv (le_max_right (g k) (v k)) 4).trans h4⟩
+
 /-- P71 (4.18) on a fixed original vector prefix propagates scalar defects to later scalar reads. -/
 theorem scalar_read_defect (s : ℕ) :
     ∃ (A : ℝ) (m : ℕ), 0 ≤ A ∧ ∀ (z : Case) (K : ℝ), 1 ≤ K → ∀ k < T, ∀ W,
       |outMoment z.spec z.width W k -
           moments (z.spec.clipped K) z.width (execute z.spec z.width W k) k| ^ 4 ≤
         A / K ^ s * z.vectorBudget W k m := by
-  sorry
+  obtain ⟨A, m, hA, h⟩ := fixed_history_defects (C := C) (T := T) (J := J) (p := p) (L := L) (B := B) (R := R) s
+  exact ⟨A, m, hA, fun z K hK k hk W => (h z K hK k hk W).1⟩
 
 /-- P71 (4.17)–(4.19) for the entire input map, including recomputed scalar reads on the original history. -/
 theorem input_defect (s : ℕ) :
@@ -149,7 +302,12 @@ theorem input_defect (s : ℕ) :
       rowSize z.width (z.spec.inputClass k)
           (z.run.input k (z.run.paddedHistory W k) - (z.clippedRun K).input k (z.run.paddedHistory W k)) ^ 4 ≤
         A / K ^ s * z.vectorBudget W k m := by
-  sorry
+  obtain ⟨A, m, _, h⟩ := fixed_history_defects (C := C) (T := T) (J := J) (p := p) (L := L) (B := B) (R := R) s
+  refine ⟨A, m, fun z K hK k hk W => ?_⟩
+  have hh : z.run.paddedHistory W k = execute z.spec z.width W k :=
+    funext fun b => (execute_eq_outVec z.spec W b).symm
+  rw [hh]
+  exact (h z K hK k hk W).2
 
 /-- P71 Proposition 9's jointly PL programs satisfy the class-wise clipping hypotheses for TP3 [A:366-379]. -/
 theorem clipping :
