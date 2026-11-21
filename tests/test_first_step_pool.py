@@ -34,7 +34,8 @@ SEED_BLOCK = 11                     # `hashed_seeds` block of this file
 # reads one use's kurtosis while a block's r uses share one signal (+5 to +8%, findings 2026-11-12; achieved 0.99-1.08);
 # with a shared input times the sign step's Jensen gap over the entries' unequal shares (+3.4%, numpy: 1.08 x 1.034 =
 # 1.117; achieved 1.00-1.13). SGD: an exact second moment, yet W_v, W_in and W_out read 0.92-0.96 (not derived; achieved
-# 0.94-1.02, shared 0.92-1.02); its 0.09 is that and the 120 seeds' resolution floor (2.6 se of up to 0.033)
+# 0.94-1.02, shared 0.92-1.02; shared at random logits on the overlapping biased pool 0.80-0.83, listed gaps); its 0.09
+# is that and the 120 seeds' resolution floor (2.6 se of up to 0.033)
 BUDGETS = {("adam", False): 0.08, ("adam", True): 0.12, ("sgd", False): 0.09, ("sgd", True): 0.09}
 OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
 GROUPS = {"pool": ("W_v", "W_z", "pooled_bias"), "readout": ("W_out",)}
