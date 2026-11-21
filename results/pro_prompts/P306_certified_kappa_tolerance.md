@@ -1,0 +1,39 @@
+# P306 — Certified κ at arm (d)'s regret tolerance
+
+You are a research mathematician with read access to the Tensor Engine repository (current directory, master at 3e44c256d). Read CLAUDE.md first; it is binding (theory-only engine: no fitted constants; constants come from closed forms or quadrature over the declared input law).
+
+- Do not run tests, builds, Lean, lake, derivations or training. Tiny numpy/sympy checks of a formula are fine. Edit no file; never check out a branch (read branches with `git show <rev>:<path>`).
+- Write the complete answer in your reply. Put your exact model name and id on its first line. Never kill or stop a process you did not start.
+- Label every claim **proved**, **heuristic** or **numerical**, with explicit hypotheses. For any false target give the counterexample and the strongest true replacement.
+- Aim for the complete end-goal theorem and rule, not the next increment, and go beyond the targets where the mathematics leads.
+- Say which engine computation, stated assumption or Lean hypothesis the result verifies or replaces, at file:line, and what the engine would compute (inputs it reads, output it reports, refusal conditions).
+- The givens are refereed; take them as given. Answers are under `results/pro_answers/`, referee reports under `results/pro_answers/verify/`, blind cross-checks under `results/blind/`.
+- Proofs should be detailed enough to formalise in Lean 4 + Mathlib: name the lemmas needed and the existing `formal/TensorEngine/` declarations each step reuses.
+
+## Why this matters
+
+Theorem S uses the κ ratio to multiply matched-role constants (`docs/research/cross_arch_conversion.md:16-22`). Arm (d) judges the conversion by `|D−S| ≤ 2 SE(D−S)` after the interaction check, while `ratio` returns a paired interval with t, delta, step and particle terms (`docs/research/cross_arch_conversion.md:293-318`, `tensor_engine/tp/kappa.py:515-565`). The demo matches `tok.weight`, `norm.weight` and `out.weight` in Llama dense → GDN/KDA (`experiments/demos/plan.py:29-41`). DeepSeek-V4.1 and Kimi K3 have their own architecture maps and refusals (`results/pro_answers/P156-engine-9ca8e43e5.txt`, `results/pro_answers/P157-{llama,gdn,kda,kimi_k3}-engine.txt`).
+Target: **Derive a protocol-level κ-ratio tolerance from arm (d)'s regret budget, give option B and D sample sizes in whole replicas, decide when a centred batch-variance witness buys a certificate, and state the end-to-end certificate with explicit refusal conditions.**
+
+Out of scope: all round-9 scopes, especially P263's heavy-tail particle-bias and delta-path stencil-radius bounds. The round-9 answers are unrefereed. Do not read `results/pro_answers/P26*/P27*` answers or redo their scopes. Use the refereed P167 bias obstruction and interval machinery as inputs. P300/P303/P305/P307/P308 are outside this scope.
+
+## Givens (refereed; take as given)
+
+Do not re-derive these results. Paths are relative to `results/pro_answers/` unless specified.
+
+- `verify/P167.md` verdicts, sections 1–5 and Next, and `P167-astra.txt`: κ = E[b]/E[a] for the entire first-step loss derivatives a = −L′(0), b = L″(0). With R independent replicas and H conditionally iid heads per replica, Var(mean) = Var(E[Z|U])/R + E Var(Z|U)/(RH), with U the shared state/batch. Known-variance Chebyshev and Catoni radii and positive-mean quotient rectangles apply under their stated premises. An unknown finite variance by itself gives no uniform finite radius.
+- P167 checks for the illustrative 10%/95% transfer: at R = 12 the requisite four-mean relative SD thresholds are 0.00923 (Chebyshev) and 0.01017 (Catoni). The 0.5856 threshold at 6,144 assumes independent heads. Planning c_ind = 0.26707, c_dep = 0.52418. Careful-row illustration 568,974 nominal independent contributions. Analytic heavy rows improve the within-replica term only. The raw-moment softmax witness is too loose at that tolerance (calibration E[a²]/A² = 1.31 versus ≈1.0001 needed).
+- P167's three-width counterexample makes `_particle` return (0, 0) with nonzero true bias. Require independent particle and stencil envelopes. Master pilots on the first inference seed. P167's exact binary check has A = 49/256, κ = 16/49 and P(J = 12) = 0.46095, where an unadjusted SE interval collapses. Shipped controls alter the fixture.
+- Option B is the stated route with a calibrated detector. D needs a whole-derivative variance witness or equivalent. Eligible groups are in `verify/kappaexact.md:75-77` and the shipped `experiments/demos/arm_d_inputs.json`. P167 probes `recompute.py` and `particle.py` are in `C:/Users/ASUS/AppData/Local/Temp/claude/8d05aa09974320c0/56dd7697-9930-4e1f-8230-679211af0724/scratchpad/ref6/P167/`.
+
+Code: `experiments/demos/arm_d.py:31-73,132-179`. `experiments/demos/architecture_part.py:40-72`. `tensor_engine/cross_arch.py:424-471`. `tensor_engine/tp/kappa.py:55-56,81-104,348,370,401-410,466-491,515-568`. `tensor_engine/assumptions.py:658,671,686`.
+
+## Targets
+
+1. **Tolerance from regret.** Use Theorem S to propagate ratio error δ_h through the conversion. Derive reg_h ≈ k_h log²(1+δ_h)/2 ≈ k_h δ_h²/2, using log-c curvature and the sweep's ln 2 conversion. Derive the joint tolerance region and common relative radius for a declared fraction of SE(D−S). Give two-sided finite-neighbourhood bounds where possible, with explicit remainders, uncertain curvature, other errors and displaced centres. Keep the preregistered verdict distinct. State what missing curvature or SE permits.
+2. **Sample sizes and feasibility.** Map the tolerance to N(δ, per-replica SD) for B's precision diagnostic and D's finite-sample guarantee, with joint coverage across four means, roles and two pairs, and deterministic bias allowances. Give R,H curves, witness inputs and the replica-floor boundary. Reproduce P167's 10%/95% thresholds as a calibration case and give the SD thresholds for 1×, 10×, 100× and 10⁴× the demo budget at the protocol tolerance. Specify cloud `first_steps` a,b relative SDs for each side of three roles, reconstructing b's spread from replicas. Give feasibility conditional on validation or certified inputs.
+3. **Centred witness and certificate.** Decide when B suffices and D needs a centred Var(E[Z|U]) witness or equivalent paired bound. Give a computable enclosure with finite-sample constants under the joint law, or an obstruction and sharp conditional result. State the guarantee from independent pilots and bias envelopes through positive quotient intervals and joint regret. Account for unmatched, gated, undefined and over-budget groups. Give `Stated` clauses and Theorem S premises. Distinguish `FirstStep` init from the matched-checkpoint target in the docs.
+4. **Engine and executed validation.** Specify the fields consumed and emitted by `first_steps`, `ratio`, `architecture_part` and `conversion`. Predict demo and release rows and the transformer Adam golden (`tests/golden/derivation/transformer.txt:338`) from their producer paths. Design a shipped `GraphModel` calibration with a known-law reference and actual controls and pairing. Use the `derive_for`-produced step and report a must-fire control such as a planted shared-batch variance floor or a failed bias witness. Give cloud null and acceptance thresholds.
+5. **Lean.** State the simultaneous quotient and regret-certificate theorem with positive denominators, confidence allocation and deterministic envelopes. Reuse `lln_pi_gen` (`formal/TensorEngine/Proofs/Programs/Plumbing.lean:151`), `Rate.sum_moments` and `lln_pi_fourth` (`formal/TensorEngine/Proofs/Programs/Rate/Fourth.lean:23,92`), and `Ival.memAt_mulAt`/`Ival.memAt_invPos` (`formal/TensorEngine/Proofs/LearningRateTransfer/Instance/Window/Check/Dyadic.lean:347,377`).
+
+If the mathematics leads beyond these targets — a more general theorem, a sharper constant, a different engine reading — go there and say what it changes.
