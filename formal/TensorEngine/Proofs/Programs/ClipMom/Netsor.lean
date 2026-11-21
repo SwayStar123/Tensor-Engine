@@ -25,8 +25,14 @@ theorem NoRank.netsor_moment_mom_bdd_jointPL (hφ : GenX.JointPL φ) (hψ : GenX
     (sum_le_sum fun i _ => pow_le_pow_left₀ (norm_nonneg _) ?_ q) (Nat.cast_nonneg n)) (hB q)
   apply (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2
   intro b
-  have hodd : 2 * (b : ℕ) + 1 < 2 * K := by omega
-  rw [← Outer.gvarsT_embed mat tr σ φ ψ Ws b hodd b.isLt i]
-  exact norm_le_pi_norm _ ⟨2 * (b : ℕ) + 1, hodd⟩
+  let odd : Fin (2 * K) := ⟨2 * (b : ℕ) + 1, by omega⟩
+  let row : Fin (2 * K) → ℝ := GenX.gvarsT (Outer.matM mat) (Outer.trM tr)
+    (Outer.xO Outer.ordM (Outer.kernM φ ψ) (Outer.sigM σ)) n (2 * K) Ws i
+  -- Both programs use the same draw, so column b is exactly the odd entry of the embedded row.
+  have hcol : row odd = GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws i b :=
+    Outer.gvarsT_embed mat tr σ φ ψ Ws (b : ℕ) odd.isLt b.isLt i
+  calc
+    _ = ‖row odd‖ := congrArg (fun x : ℝ => ‖x‖) hcol.symm
+    _ ≤ ‖row‖ := norm_le_pi_norm row odd
 
 end TensorEngine.Programs
