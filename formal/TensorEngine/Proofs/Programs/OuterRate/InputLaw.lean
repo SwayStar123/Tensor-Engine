@@ -63,10 +63,16 @@ private lemma measurePreserving_xiOf_restr {M v n : ℕ} :
       (IV.xiOf (M := M) (d := v) W, IV.restr (M := M) (d := v) W))
       (matsLaw (M + v) n) ((Limits.weightLaw n v).prod (matsLaw M n)) := by
   -- Zero mean and the identity matrix leave each fresh Gaussian row unchanged.
+  have hrows (W : Idx (M + v) n → ℝ) :
+      IV.vOf (M := M) (0 : Fin v → ℝ) 1 W = IV.xiOf (M := M) (d := v) W := by
+    funext j
+    change (0 : Fin v → ℝ) + Matrix.mulVec 1 (IV.xiOf (M := M) (d := v) W j) = _
+    rw [Matrix.one_mulVec, zero_add]
   constructor
-  · simpa only [IV.vOf, Matrix.one_mulVec, zero_add] using
+  · simpa only [hrows] using
       (IV.measurable_encSplit (M := M) (n := n) (0 : Fin v → ℝ) 1)
-  · simpa only [IV.vOf, Matrix.one_mulVec, zero_add, Measure.map_id', Limits.weightLaw, stdPi] using
+  · -- Each standard Gaussian row is pushed forward by the identity.
+    simpa only [hrows, Matrix.one_mulVec, zero_add, Measure.map_id', Limits.weightLaw, stdPi] using
       (IV.map_encSplit (M := M) (n := n) (0 : Fin v → ℝ) 1)
 
 /-- Fresh matrices encode the vectors while preserving their entire joint law with the scalars. -/

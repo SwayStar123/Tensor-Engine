@@ -35,8 +35,11 @@ private theorem rootThreshold_basis {ε δ : ℝ} (hε : 0 < ε) (hδ : 0 < δ) 
   obtain ⟨j, hj⟩ := exists_nat_one_div_lt (lt_min hε hδ)
   refine ⟨j, fun n hn => ?_⟩
   have hn' : (1 : ℝ) ≤ n := by exact_mod_cast Nat.succ_le_of_lt hn
+  -- Shift the reciprocal bound by the common exponent offset.
+  have hexp : -(1 / 2 : ℝ) + 1 / ((j : ℝ) + 1) ≤ -(1 / 2 : ℝ) + ε :=
+    add_le_add_right (hj.le.trans (min_le_left ε δ)) (-(1 / 2 : ℝ))
   exact mul_le_mul (hj.le.trans (min_le_right _ _))
-    (Real.rpow_le_rpow_of_exponent_le hn' (add_le_add_left (hj.le.trans (min_le_left _ _)) _))
+    (Real.rpow_le_rpow_of_exponent_le hn' hexp)
     (Real.rpow_nonneg (Nat.cast_nonneg n) _) hδ.le
 
 /-- Borel–Cantelli at a countable sequence of exponent allowances on any realization of the laws. -/
@@ -231,6 +234,8 @@ theorem extend_width_couplings {A B : ℕ → Type*}
       have heval : (κ ω).map (fun y => y n) = (π n).condKernel (X n ω) :=
         Measure.infinitePi_map_eval (fun i => (π i).condKernel (X i ω)) n
       have hsection : MeasurableSet (Prod.mk (X n ω) ⁻¹' s) := measurable_prodMk_left hs
+      -- Fixing ω in pair leaves the preimage of the section under coordinate evaluation.
+      change (κ ω) ((fun y : ∀ i, B i => y n) ⁻¹' (Prod.mk (X n ω) ⁻¹' s)) = _
       rw [← heval, Measure.map_apply (measurable_pi_apply n) hsection]
     _ = π n := by
       -- Disintegrating against the specified first marginal reconstructs the joint law.

@@ -58,8 +58,13 @@ theorem copyReadout_fails_complete :
     have hevent : bad n = Set.Iic (1 / (n : ℝ)) := by
       ext u
       change (1 ≤ |copyReadout n (rareScalar n u)|) ↔ u ≤ 1 / (n : ℝ)
-      rw [copyReadout_eq hn]
-      by_cases hu : u ≤ 1 / (n : ℝ) <;> simp [rareScalar, hu]
+      rw [copyReadout_eq hn, rareScalar]
+      -- Evaluate the indicator at its defining cutoff, including equality in the one case.
+      by_cases hu : u ≤ 1 / (n : ℝ)
+      · rw [ite_eq_left hu, abs_one]
+        exact iff_of_true le_rfl hu
+      · rw [ite_eq_right hu, abs_zero]
+        exact iff_of_false (not_le.mpr zero_lt_one) hu
     have hle : 1 / (n : ℝ) ≤ 1 := by
       apply (div_le_one (Nat.cast_pos.mpr hn)).2
       exact_mod_cast Nat.succ_le_of_lt hn

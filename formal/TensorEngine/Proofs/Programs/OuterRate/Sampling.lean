@@ -24,7 +24,7 @@ private lemma card_labels_le_of_repeated {n p : ℕ} (a : Fin (2 * p) → Fin n)
       j, Finset.mem_filter.mpr ⟨Finset.mem_univ _, heq.symm⟩, hij⟩
   -- The fibers partition the 2p positions, charging at least two to each label.
   have h : (Finset.univ.image a).card * 2 ≤ 2 * p := calc
-    _ = ∑ _b ∈ Finset.univ.image a, 2 := by rw [Finset.sum_const, nsmul_eq_mul]
+    _ = ∑ _b ∈ Finset.univ.image a, 2 := by rw [Finset.sum_const, Nat.nsmul_eq_mul]
     _ ≤ ∑ b ∈ Finset.univ.image a, (fiber b).card := Finset.sum_le_sum hfiber
     _ = 2 * p := by
       simpa only [fiber, Finset.card_univ, Fintype.card_fin] using
@@ -380,7 +380,9 @@ theorem pinned_mean_moment (hΦ : Outer.CoordPL Φ) {q : Rows s k × Rows 1 k �
     simp only [pinnedResidual, Outer.vstat_succ, Outer.vstat_zero, hone, X, G, g, F, W,
       Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
     field_simp [show (n : ℝ) ≠ 0 by exact_mod_cast hn.ne'] <;> ring
-  simpa only [he] using hr
+  -- Express the residual under the product row law used by the section estimate.
+  simp only [he, X, weightLaw_eq_pi]
+  exact hr
 
 private lemma pinnedResidual_continuous (hΦ : Outer.CoordPL Φ) {q : Rows s k × Rows r k → ℝ}
     {L : ℝ} {b n : ℕ} (hq : Limits.PLn q L b) (a : Fin s → Fin n) :
@@ -464,9 +466,10 @@ theorem pinned_vstat_moment_succ (hΦ : Outer.CoordPL Φ) {p : ℕ} (hp : 0 < p)
   have hdom (E : Rows n j) :
       |pinnedResidual Φ q a E| ^ (2 * p) ≤ K * (M E + |S E| ^ (2 * p)) := by
     rw [hsplit E]
+    -- Apply Jensen to the first summand, carrying the one-slot moment through the bound.
     exact (pow_le_pow_left₀ (abs_nonneg _) (abs_add_le _ _) _).trans
       ((add_pow_le (abs_nonneg _) (abs_nonneg _) (2 * p)).trans
-        (mul_le_mul_of_nonneg_left (add_le_add_right (havg E) _) hK))
+        (mul_le_mul_of_nonneg_left (add_le_add (havg E) le_rfl) hK))
   -- The pointwise majorant is integrable by the two lower-order estimates.
   have hMi : Integrable M μ := (integrable_finsetSum Finset.univ fun i _ => (hR i).1).div_const _
   have hBi : Integrable (fun E => K * (M E + |S E| ^ (2 * p))) μ := (hMi.add hSi).const_mul K
