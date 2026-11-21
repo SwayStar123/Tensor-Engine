@@ -17,5 +17,12 @@ namespace TensorEngine
 #print axioms nexort_ae_every_coupling_identity_holds
 #print axioms nexort_as_init_not_complete_identity_holds
 #print axioms nexort_copy_product_diverges_identity_holds
+#print axioms nexort_scalar_rate_identity_holds
+#print axioms nexort_vector_rate_identity_holds
+#print axioms nexort_scalar_rate_as_identity_holds
+#print axioms nexort_vector_rate_as_identity_holds
+#print axioms nexort_gaussian_vector_projection_identity_holds
+#print axioms nexort_as_init_counterexample_identity_holds
+#print axioms nexort_scalar_rate_witness_identity_holds
 
 end TensorEngine
