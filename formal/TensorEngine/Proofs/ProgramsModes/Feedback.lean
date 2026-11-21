@@ -53,7 +53,37 @@ include hφ hψ
 
 /-- Transport the permutation action from the one-class rectangular evaluator (P67 Theorem 1, R1). -/
 theorem feedbackRows_symmetric : (feedbackRowModel mat tr σ φ ψ K).SymmetricRows := by
-  sorry
+  let D := feedbackRowModel mat tr σ φ ψ K
+  let S := VardimReal.sqSpec mat tr σ φ ψ
+  obtain ⟨_, _, hP⟩ := NoRank.feedbackPL_sq mat tr σ φ ψ hφ hψ K
+  have hs := classRows_symmetric (ρ := fun _ => 1) (n := VardimReal.wd) () hP
+  -- The seed equivalence identifies the entire array, including the shared scalar block.
+  have he (n : ℕ) : D.row n ∘ VardimReal.toIdx S n = classRows S K () (VardimReal.wd n) := by
+    funext W i
+    exact (feedbackRows_eq_classRows mat tr σ φ ψ K n W i).symm
+  have hm (n : ℕ) : Measurable (D.row n) := by
+    apply (MeasurableEquiv.piCongrLeft (fun _ : Idx S.M n => ℝ)
+      (VardimReal.idxEquiv S n)).measurable_comp_iff.mp
+    rw [VardimReal.toIdx_eq S n, he n]
+    exact hs.measurable_row n
+  let θ := GenX.thetaStarG mat tr σ φ ψ K K
+  let μ : Fin K → ℝ := fun b => GenX.momStar mat tr σ φ ψ K b
+  refine ⟨hm, ?_, ?_, ?_⟩
+  · have hz := GenX.continuous_zGM mat tr σ hφ θ
+    exact ((Fin.continuous_append K K).comp ((continuous_const (y := μ)).prodMk hz)).measurable
+  · intro f Lf pf hf
+    -- Freeze the terminal moments, then test the square Gaussian row at its limit parameters.
+    let g (v u : Fin K → ℝ) := f (Fin.append v u)
+    have hg := VardimReal.pseudoLipschitz_freeze (f := g) (L := |Lf|) (p := pf)
+      (by simpa only [g, Fin.append_castAdd_natAdd] using hf.abs_const) (abs_nonneg Lf) μ
+    obtain ⟨_, _, hz⟩ := (GenX.locPL_comp_zGM mat tr σ φ hφ θ hg).pl_at
+    exact integrable_stdPi_of_growth hz.continuous.aestronglyMeasurable hz.growth
+  · intro n
+    -- The row laws agree after pushing the rectangular seed forward to the square seed.
+    have hW := VardimReal.toIdx_measurePreserving S n
+    change Blocks.Exchangeable ((matsLaw S.M n).map (D.row n))
+    rw [← hW.map_eq, Measure.map_map (hm n) hW.measurable, he n]
+    exact hs.exchangeable n
 
 open VardimReal in
 /-- The square seed equivalence transfers PL integrability at each width. -/

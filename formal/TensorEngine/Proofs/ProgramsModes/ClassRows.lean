@@ -33,7 +33,73 @@ include P
 
 /-- Class permutations leave every moment fixed, including moments read by later instructions. -/
 theorem classRows_symmetric : (classRowModel S T c ρ n).SymmetricRows := by
-  sorry
+  have hrow (m : ℕ) : Measurable (classRows S T c (n m)) := by
+    apply Continuous.measurable
+    refine continuous_pi fun i => ?_
+    -- Both the broadcast moments and the unmasked history entries depend continuously on the seed.
+    have hm : Continuous (fun W : WIdx S (n m) → ℝ => fun b : Fin T => outMoment S (n m) W b) :=
+      continuous_pi fun b => continuous_outMoment_of (n m) (fun _ h => P.continuous_input h)
+        (fun _ h => P.continuous_moment h) b.isLt
+    have hh : Continuous (fun W => history S c (execute S (n m) W T) i) := continuous_pi fun t => by
+      unfold history
+      split_ifs
+      · exact continuous_execute_feedback S (n m) (fun _ h => P.continuous_input h)
+          (fun _ h => P.continuous_moment h) T le_rfl t i
+      · exact continuous_const
+    exact (Fin.continuous_append T T).comp (hm.prodMk hh)
+  -- Use a common prefix-PL bound for all coordinates of the frozen class history.
+  let A := S.freeze (S.alpha ρ)
+  let X (t : Fin T) (h : ℕ → ℝ) := if A.outputClass t = c then A.row (A.stage ρ T).coef h T t else 0
+  obtain ⟨B, hB, hb⟩ := exists_bias_bound A T
+  obtain ⟨M, hM, ha⟩ := exists_coef_bound (A.stage ρ T).coef T
+  let H := rowK (freezeConst L p T (S.alpha ρ)) B M p T
+  have hH : 0 ≤ H := rowK_nonneg (P.freeze_pl (S.alpha ρ)).L_nonneg hB hM p T
+  have hX (t : Fin T) : PrefixPL T H (rowE p T) (X t) := by
+    by_cases ht : A.outputClass t = c
+    · simpa only [X, if_pos ht] using
+        (A.prefixPL_row (P.freeze_pl (S.alpha ρ)) hB hb hM le_rfl ha).1 t
+    · simp only [X, if_neg ht, PrefixPL, sub_self, abs_zero]
+      constructor
+      · intro h h'
+        positivity
+      · intro h
+        positivity
+  let μ : Fin T → ℝ := fun b => S.alpha ρ b
+  refine ⟨hrow, ?_, ?_, ?_⟩
+  · have hz : Continuous (A.realRow ρ T c) := continuous_pi fun t => (hX t).continuous T
+    exact ((Fin.continuous_append T T).comp ((continuous_const (y := μ)).prodMk hz)).measurable
+  · intro f Lf pf hf
+    -- Fix the scalar block of the test before composing with the Gaussian hats.
+    let g (v u : Fin T → ℝ) := f (Fin.append v u)
+    have hg := pseudoLipschitz_freeze (f := g) (L := |Lf|) (p := pf)
+      (by simpa only [g, Fin.append_castAdd_natAdd] using hf.abs_const) (abs_nonneg Lf) μ
+    have hc := PrefixPL.comp hX hH hg.abs_const (abs_nonneg _) (le_refl _)
+    exact (hc.memLp_gaussian (multivariateGaussian 0 ((A.stage ρ T).hatCov T))).integrable (by norm_num)
+  · intro m τ
+    -- Extend the selected class permutation by the identity on all other classes.
+    let π : CoordinatePerm (n m) := Function.update (fun _ => 1) c τ
+    have hπ : π c = τ := Function.update_self c τ _
+    let perm := fun (x : Fin (n m c) → Fin (T + T) → ℝ) i => x (τ i)
+    have hp : Measurable perm := measurable_pi_iff.2 fun i => measurable_pi_apply (τ i)
+    have he : perm ∘ classRows S T c (n m) = classRows S T c (n m) ∘ permuteWeights S π := by
+      funext W i
+      symm
+      -- Relabelling a prefix leaves its moment fixed, even when it reads earlier moments.
+      have hm (b : Fin T) : outMoment S (n m) (permuteWeights S π W) b = outMoment S (n m) W b := by
+        unfold outMoment
+        rw [execute_permute, moments_permute]
+      change classRows S T c (n m) (permuteWeights S π W) i = classRows S T c (n m) W (τ i)
+      unfold classRows
+      rw [funext hm, execute_permute]
+      apply congrArg (Fin.append (fun b : Fin T => outMoment S (n m) W b))
+      funext t
+      by_cases ht : S.outputClass t = c
+      · simp [history, permuteHistory, ht, coordinateMap, i.isLt, hπ]
+      · simp [history, ht]
+    -- Push the equivariance identity through the invariant weight law.
+    have hW := permuteWeights_measurePreserving S π
+    change ((law S (n m)).map (classRows S T c (n m))).map perm = _
+    rw [Measure.map_map hp (hrow m), he, ← Measure.map_map (hrow m) hW.measurable, hW.map_eq]
 
 omit P [DecidableEq C] in
 /-- At fixed widths, each in-range output is a dot product scaled by the fan-in factor. -/
