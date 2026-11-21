@@ -39,7 +39,10 @@ theorem balanced_ratio_subsequence {R : ℝ} (hR : 1 ≤ R) (N : ℕ → C → �
       rw [← hmin, div_self hd.ne']
   -- Extract one subsequence in the product before taking coordinate limits.
   obtain ⟨ρ, hρ, s, hs, hlim⟩ := (hbox.inter_right hfaces).tendsto_subseq hmem
-  exact ⟨ρ, s, hs, fun c => ⟨hρ.1.1 c, hρ.1.2 c⟩, Set.mem_iUnion.1 hρ.2,
+  -- Membership of the limit profile in the union gives a coordinate equal to one.
+  have hunit : ∃ c : C, ρ c = 1 :=
+    (Set.mem_iUnion (x := ρ) (s := fun c : C => {v : C → ℝ | v c = 1})).mp hρ.2
+  exact ⟨ρ, s, hs, fun c => ⟨hρ.1.1 c, hρ.1.2 c⟩, hunit,
     tendsto_pi_nhds.1 hlim⟩
 
 private theorem uniform_tail_below_minClassWidth (S : Spec C)
