@@ -58,7 +58,71 @@ include hφ hψ
 
 /-- Exchangeability descends through the exact joint encoding of vectors and matrices (P67 R1). -/
 theorem initialRows_symmetric : (initialRowModel mat tr σ φ ψ μ S K).SymmetricRows := by
-  sorry
+  let D := initialRowModel mat tr σ φ ψ μ S K
+  let A := CFC.sqrt S
+  let E := feedbackRowModel (IV.encMat mat d) (IV.encTr tr d) (IV.encSig σ d)
+    (IV.encPhi μ A φ) (IV.encPsi μ A ψ) (d + K)
+  let decode := decodeInitialRow μ S K
+  have hE : E.SymmetricRows :=
+    feedbackRows_symmetric (IV.encMat mat d) (IV.encTr tr d) (IV.encSig σ d) (d + K)
+      (IV.jointPL_encPhi μ A hφ) (IV.jointPL_encPsi μ A hψ)
+  obtain ⟨hfinite, hlimit⟩ := initialRows_decode mat tr σ φ ψ μ S K
+  -- Prove measurability on the entire input space, including pairs outside the Gaussian support.
+  have hrow (n : ℕ) : Measurable (D.row n) := by
+    let G := fun q : (Fin n → Fin d → ℝ) × (Idx M n → ℝ) => IV.gvarsV mat tr σ φ ψ n q.1 K q.2
+    have hψm := IV.measurable_of_jointPLV hψ
+    have hg : Measurable G := IV.measurable_gvarsV mat tr σ hψm (IV.measurable_of_jointPLV hφ) K
+    have hm : Measurable (fun q : (Fin n → Fin d → ℝ) × (Idx M n → ℝ) =>
+        fun b : Fin K => IV.momV ψ q.1 (G q) b) :=
+      measurable_pi_iff.2 fun b => IV.measurable_momV hψm measurable_fst hg b
+    refine measurable_pi_iff.2 fun i => ?_
+    have hi : Measurable (fun q : (Fin n → Fin d → ℝ) × (Idx M n → ℝ) => Fin.append (q.1 i) (G q i)) :=
+      (Fin.continuous_append d K).measurable.comp (((measurable_pi_apply i).comp measurable_fst).prodMk
+        ((measurable_pi_apply i).comp hg))
+    exact (Fin.continuous_append K (d + K)).measurable.comp (hm.prodMk hi)
+  -- Each coordinate projection gives a PL test of the decoder.
+  have hd : Measurable decode := by
+    refine measurable_pi_iff.2 fun j => ?_
+    obtain ⟨_, _, hj⟩ := decodeInitialRow_pl μ S K (pseudoLipschitz_coord j)
+    exact hj.continuous.measurable
+  have hlim : decode ∘ E.limitRow = D.limitRow := funext hlimit
+  change D.SymmetricRows
+  refine ⟨hrow, ?_, ?_, ?_⟩
+  · rw [← hlim]
+    exact hd.comp hE.measurable_limit
+  · intro f L p hf
+    obtain ⟨L', p', hg⟩ := decodeInitialRow_pl μ S K hf
+    rw [← hlim]
+    exact hE.integrable_limit (f ∘ decode) L' p' hg
+  · intro n
+    let split := fun W : Idx (M + d) n → ℝ => (IV.vOf μ A W, IV.restr W)
+    have hs : Measurable split := IV.measurable_encSplit μ A
+    have hsplit : (E.law n).map split = D.law n := by
+      change (matsLaw (M + d) n).map (fun W => (IV.vOf μ A W, IV.restr W)) = IV.ivLaw M n μ S
+      rw [IV.map_encSplit, IV.ivLaw, IV.ivRow_eq]
+    let rows (x : Fin n → Fin ((d + K) + (d + K)) → ℝ) (i : Fin n) := decode (x i)
+    have hrows : Measurable rows := measurable_pi_iff.2 fun i => hd.comp (measurable_pi_apply i)
+    -- Splitting the seed or decoding the executed array gives the same initial rows.
+    have hcomp : D.row n ∘ split = rows ∘ E.row n :=
+      funext fun W => funext fun i => (hfinite n W i).symm
+    let ν := (E.law n).map (E.row n)
+    have hmap : (D.law n).map (D.row n) = ν.map rows := calc
+      (D.law n).map (D.row n) = ((E.law n).map split).map (D.row n) :=
+        congrArg (Measure.map (D.row n)) hsplit.symm
+      _ = (E.law n).map (D.row n ∘ split) := Measure.map_map (hrow n) hs
+      _ = (E.law n).map (rows ∘ E.row n) := by rw [hcomp]
+      _ = ν.map rows := (Measure.map_map hrows (hE.measurable_row n)).symm
+    rw [hmap]
+    intro π
+    let perm {α : Type} (x : Fin n → α) (i : Fin n) := x (π i)
+    have hp (α : Type) [MeasurableSpace α] : Measurable (perm (α := α)) :=
+      measurable_pi_iff.2 fun i => measurable_pi_apply (π i)
+    -- The rowwise decoder commutes with reindexing, so the encoded permutation law applies.
+    calc
+      (ν.map rows).map perm = ν.map (perm ∘ rows) := Measure.map_map (hp _) hrows
+      _ = ν.map (rows ∘ perm) := rfl
+      _ = (ν.map perm).map rows := (Measure.map_map hrows (hp _)).symm
+      _ = ν.map rows := congrArg (Measure.map rows) (hE.exchangeable n π)
 
 /-- The Gaussian-pair pushforward transfers each row's PL integral through the exact decoder. -/
 theorem initialRows_integrable : (initialRowModel mat tr σ φ ψ μ S K).IntegrableRows := by
