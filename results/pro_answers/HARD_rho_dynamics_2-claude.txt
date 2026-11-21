@@ -1,6 +1,17 @@
 Claude (Anthropic), one orchestrating session with subagents. Branch claude/sweet-hypatia-bju5ag. Read first, as
 asked: the owner's referee (origin/cl-referee-rho:results/pro_answers/verify/HARD_rho_dynamics.md) and the givens on
 origin/pro-answers. Its rejections are taken as binding; section 6 lists what of round 1 is withdrawn.
+Refereed once by an independent agent after drafting (REFEREE2.md in the appendix directory); its must-fix items
+are applied here, the Lean ones by the Lean author afterwards (section 5 says what was rebuilt).
+Targets. T1-T5 below are the five targets of the UPDATED follow-up (the message that lists what the referee
+accepted and rejected). The first version of the follow-up (results/pro_prompts/HARD_rho_dynamics_2.md on
+origin/pro-answers) asked for three things the update dropped or the referee rejected; their status:
+  - P+ "at a fixed T and under the SDE clock": P+ is neither proved nor refuted; it is withdrawn as ill-posed
+    (referee) and replaced by section 3. The SDE clock: no well-posed statement was found; nothing is claimed.
+  - rho as a function of the tuned constants, runtime inputs, refusals: declined, per the referee (1.3, 2.4).
+  - the Lean bridge of the 27 Gram theorems (referee's bridge items 1 and 3: a `depth_law` claim; HDEPTH as
+    Q <= kappa D): not done. The update re-scoped Lean to "only statements that verify something the engine
+    computes"; the orchestrator re-scoped the Lean agent accordingly mid-task (section 5).
 Nothing was run on the owner's PC. In the cloud VM: numpy / torch simulations outside the source tree, derive calls
 on a worktree of origin/cl-train-v43, and targeted Lean builds through tools/lean_cache.py.
 
@@ -11,14 +22,16 @@ Labels. PROVED (finite n) = elementary proof, any width. PROVED (Lean) = machine
 PROVED (recursion) = for the deterministic T = 1 limit recursion of round 1 (LIMIT.md 2.1). PROVED (network, mod MT)
 = for the actual network as n -> infinity, modulo the NETSOR-T Master Theorem for Borel polynomially bounded
 nonlinearities (TP III, as transcribed in docs/papers/tp3.md:121; the repo's Lean counterpart is
-`netsor_measurable_master_rate_identity`, Proofs/Programs/Measurable/Master.lean). HEURISTIC, NUMERICAL (three
-seeds unless stated), OPEN, FALSE as usual.
+`netsor_measurable_master_rate_identity`, Proofs/Programs/Measurable/Master.lean). PROVED (ODE) = proved for a
+depth-continuum system whose derivation from the fixed-L recursion is HEURISTIC. In section 4, PROVED (recursion)
+means the attention recursion of ATTN2.md A.1, for a smoothed step: no exchange theorem covers it, and 4.2 shows
+the exact-sign exchange fails there. HEURISTIC, NUMERICAL (three seeds unless stated), OPEN, FALSE as usual.
 Appendices: results/pro_answers/HARD_rho_dynamics_2-claude.d/{exchange, horizon, numerics, attention, engine_rule}.
 
 0. Verdict by target
 --------------------
 
-T1  Limit exchange: CLOSED for T = 1, B = 1. The one-sign-step network (exact sgn, exact ReLU) converges to the
+T1  Limit exchange: closed for T = 1, B = 1, modulo the Master Theorem below. The one-sign-step network (exact sgn, exact ReLU) converges to the
     recursion; Theorem A holds for networks: lim rho_1^(n) = rho_1 >= c1 > 0. PROVED (network, mod MT), refereed
     independently with no mathematical error found. Hypotheses: Gaussian embedding and read vector, c > 0, frozen
     embedding and read, probe = the training example, L fixed.
@@ -26,23 +39,26 @@ T1  Limit exchange: CLOSED for T = 1, B = 1. The one-sign-step network (exact sg
     scanned configuration (NUMERICAL, deterministic); an analytic proof is OPEN. The period-2 cycle and the
     two-root seed are not a bifurcation of the T = 1 limit; section 1.3 says what they are.
 T2  The shipped rho = 0 end under Adam: checked by derive calls on v43; it is TP VI's (alpha, gamma) = (1/2, 0).
-    PROVED (recursion; network mod MT): after the first step the stream has moved by >= c0 sqrt(L) eta2 sigma1/(3 pi),
-    so the run is not stable during training for every horizon T >= 1. The TERMINAL makeup at T >= 2 is OPEN as a
-    theorem; NUMERICAL: it grows in all 13 regimes tried at T = 2, 5, 20. L*: exact at step one from the recursion;
-    at the horizon only a measured bound. Lean: the instability is formalised on the engine's model `PNNet`.
-T3  Well-posed horizon statement: Lemma W, PROVED (finite n; projection form in Lean on `PNNet`): one inner product
-    of the stream displacement with the read vector bounds J from below, J >= L e_out^2. No noise/drift split, no
-    width limit, measurable from two forward passes. It is sufficient, not necessary. A premise that is both
-    measurable and not a restatement, and that is implied by the dynamics at T >= 2, was not found; none is proved
-    impossible.
-T4  Attention / mixed stacks: for a unit containing a ReLU MLP the floor survives iff the per-position loss
-    derivatives do not sign-balance (sbar != 0). PROVED (ODE limit) for one-signed derivatives; FALSE for balanced
-    ones (rho_1 <= K/c0). Attention-only: no uniform floor, now a theorem, but a floor on every bounded-makeup
+    PROVED (recursion; network mod MT) in Theorem A's class only (one exact sign step = Adam's first step at
+    eps = 0, B = 1, probe = train, frozen embedding and read, width first): after that step the stream has moved
+    by >= c0 sqrt(L) eta2 sigma1/(3 pi). The engine trains embedding and read and ships eps > 0: not covered.
+    Beyond step one NOTHING is proved: the terminal makeup at T >= 2 is OPEN; NUMERICAL: it grows in 13 of 14
+    regimes tried at T = 2, 5, 20 (none at eta = 0.03 up to L = 64). L*: exact at step one for the recursion (a
+    test oracle); at the horizon only measured. Lean: a necessary condition for `prenorm_trained_half`'s stream
+    bound, on the model `PNNet`, with the coherence as a hypothesis.
+T3  Well-posed horizon statement: Lemma W, PROVED (finite n): Cauchy-Schwarz on the read direction,
+    J >= L e_out^2. No noise/drift split, no width limit. It is NOT cheaper to measure than J itself (it needs the
+    same write norms); its use is Theorem H. Sufficient, not necessary; not evaluated on the pooled-batch
+    protocol. A premise implied by the dynamics at T >= 2 was not found; none is proved impossible.
+T4  Attention / mixed stacks (scalar read, T = 1): for a unit containing a ReLU MLP a floor uniform in the branch
+    constant needs sbar != 0 (the per-position loss derivatives must not sign-balance): "only if" PROVED (ODE),
+    "if" PROVED (ODE) for one-signed derivatives only; for balanced ones rho_1 <= K/c0 in the ODE. Attention-only: no uniform floor, now a theorem, but a floor on every bounded-makeup
     trajectory. The engine's shipped eps leaves Q/K moving at step 1 (round 1 said frozen: wrong).
 T5  Lean: formal/TensorEngine/Proofs/TrainedDeep/HalfUnstable.lean plus the claim
-    `prenorm_half_unstable_coherent_own`. It is the converse of `prenorm_trained_half`: under HDEPTH, a coherent own
-    channel with a depth-free step makes the model's stream unbounded. No sorry, standard axioms. The coherence
-    floor is a hypothesis there, discharged only in a zero-last-map instance.
+    `prenorm_half_unstable_coherent_own`: a necessary condition for `prenorm_trained_half`'s stream bound on the
+    same model (given HDEPTH with the prop diagonal bounded, an unbounded scaled own-channel cross sum makes the
+    stream unbounded). No sorry, standard axioms. The coherence is a hypothesis, discharged only for a zero last
+    map. It verifies no engine computation.
 
 1. Target 1: the exchange, and the fixed point
 ----------------------------------------------
@@ -71,14 +87,16 @@ T5  Lean: formal/TensorEngine/Proofs/TrainedDeep/HalfUnstable.lean plus the clai
     NUMERICAL (sanity only): network-to-ideal gap .219, .193, .161, .130, .113 at n = 250..4000; rho_1^(n) = .142 at
     n = 4000 against .1442. Referee's rerun with other seeds: .245, .143, .124 at n = 200, 800, 3200.
     Shipped path (engine_rule/, incidental to the code read, n = 768, 10 seeds): executed rho_1 within one seed sd
-    of the recursion in every row but one (L = 16: .1180 +- .0027 against .1154, unresolved).
+    of the recursion in every row; at L = 16 the mean is about 3 standard errors high (.1180 +- .0027 against
+    .1154), unresolved.
 
 1.2 Fixed point of law E at T = 1. PROVED (recursion). horizon/HORIZON.md I.
     c -> rho_1(L; c) is continuous on [0, inf) (induction over blocks, dominated convergence; the discontinuous
     factors never contain a parameter). With G(c) = c_hat (L J_L(c))^-1/2 - c: a fixed point exists for every c_hat,
     and every fixed point lies in [c_hat / L, c_hat / sqrt(L (1 + c1 (L - 1)))].
     Uniqueness criterion (PROVED, algebra): fixed points solve M(c) := c^2 L J_L(c) = c_hat^2; unique iff M is
-    strictly increasing; d ln J / d ln c > -2 suffices. The iteration map has F'(rho) = -(1/2) d ln J / d ln c.
+    strictly increasing; d ln J / d ln c > -2 suffices. At a fixed point the iteration map has
+    F'(rho) = -(1/2) d ln J / d ln c.
     Two fixed points of one c_hat differ by a factor < min(sqrt L, c1^-1/2): multiplicity cannot change the
     exponent.
     NUMERICAL (deterministic scans by two agents): d ln J / d ln c in [-0.40, +0.06] over 40 cells; M increasing
@@ -127,7 +145,7 @@ T5  Lean: formal/TensorEngine/Proofs/TrainedDeep/HalfUnstable.lean plus the clai
     Unverified flag: tp6's phase diagram is in "update proportional to L^-gamma" (tp6.md:103); whether the engine's
     SGD ends also have a depth-free update (so that "prenorm sgd" is a valid negative control) was not checked.
 
-2.2 Instability during training, every T >= 1. PROVED (recursion); PROVED (network, mod MT) through 1.1.
+2.2 Instability at step one (hence of every run, T >= 1). PROVED (recursion); PROVED (network, mod MT) by 1.1.
     Class of Theorem A (B = 1, probe = train, exact sign, frozen embedding and independent frozen scalar read,
     eta2 > 0, width first). For any c > 0, L >= 1:
         |<r, sum_l U_l^(1)>| >= c L eta2 sigma1 sqrt(R) / (3 pi),
@@ -137,19 +155,22 @@ T5  Lean: formal/TensorEngine/Proofs/TrainedDeep/HalfUnstable.lean plus the clai
     independent of every hat, <r, delta_{l+1}> = R / s_{L+1} > 0, <r, sign(delta_{l+1})> = sqrt(2R/pi)
     sqrt(q_{l+1}/q_{L+1}); nu_l <= 0 and kappa_l >= sigma1 / (2 sqrt(2 pi)) (round 1's Lemmas 1-2); (q0 + l x)/(q0 + L x)
     >= l/L; sum_l sqrt(l/L) >= 2L/3; Cauchy-Schwarz.
-    At c = c0 L^-1/2: sup_{t <= T} ||h^(t)_{L+1} - h_1|| >= c0 sqrt(L) eta2 sigma1 / (3 pi) for every T >= 1, whatever
-    later steps do. With a normed read the output cannot grow; the stream does. This is "not stable during
-    training" in tp6's sense, for the engine's graph class.
+    At c = c0 L^-1/2 the stream after step one has moved by >= c0 sqrt(L) eta2 sigma1 / (3 pi). tp6's stability is
+    a statement about one-step changes (Definition 7.2, tp6.md:40), so this is "not stable during training" in its
+    sense, for this class. It says nothing about steps t >= 2 (2.3); the title's "every T >= 1" means only that a
+    run of any length contains step one. With a normed read the output cannot grow; the stream does.
     Check (n = 1500, c0 = 1, eta = (.5, .7)): makeup^2 after step one 3.2, 4.6, 6.4 at L = 8, 16, 32 (the bound:
-    .06, .13, .25; valid, loose 25x).
+    .06, .13, .25; valid, loose 25-50x). Referee's independent check (n = 1000, 3 seeds, L = 8..64): |<r, sum U>| =
+    1.21, 1.53, 1.95, 2.46 against the bound .25, .36, .50, .71.
 
 2.3 Terminal makeup at T >= 2. OPEN as a theorem. What holds:
     - PROVED (finite n): Lemma W (3.1) gives terminal makeup >= c0 sqrt(L) d_rms e_out / s_1 on every run: growth
       whenever the measured read efficiency and write RMS are depth-free. Conditional.
     - NUMERICAL (reimplementation, n = 512, eta = 0.3, 3 seeds): makeup flat at init (.99-1.02) and growing with L
-      in all 8 base regimes and 5 adversarial ones (random balanced labels, read-lr oscillation, eta = 3, ...):
-      slopes .12-.24 (T = 2), .22-.39 (T = 5), .17-.64 (T = 20); stream norm^2 at L = 64 up to 54x the input's.
-      Only eta = 0.03 shows none at L <= 64 (slope -.02 at T = 5, +.07 +- .02 at T = 20): deferred, not absent.
+      in 13 of 14 regimes (8 base, 6 adversarial: random balanced labels, read-lr oscillation, eta = 3, ...):
+      slopes .12-.24 (T = 2), .22-.39 (T = 5), .17-.64 (T = 20), stream norm^2 at L = 64 up to 54x the input's
+      (eta = 3 apart: slopes .49, .71, x5700). The 14th, eta = 0.03, shows none at L <= 64 (slope -.02 at T = 5,
+      +.07 +- .02 at T = 20): deferred or absent, undecided.
       No null at the rho = 0 end beyond T = 0; no width scan.
     - NUMERICAL (shipped path, partial run stopped when the engine team took the test over; n = 512, 3 seeds, not
       findings-grade): with INDEPENDENT-end coefficients makeup slope .60 +- .04 over L = 16..64 at T = 20 under
@@ -175,15 +196,16 @@ T5  Lean: formal/TensorEngine/Proofs/TrainedDeep/HalfUnstable.lean plus the clai
         (.3, .3)        13             16, 17, 20
         (.42, .54)      5.6            8, 9, 11
         (1, 1)          2.1            4, 5, 6
-    rho_2 = (2/pi^2)(e1^2 + 2 e1 e2) + e2^2/pi. Closed form L*_1 ~ 1 + 1/rho_2: HEURISTIC (within 6 % at e <= .1,
-    20-30 % at .2-.3, 2x at 1). Certified: L*_1 <= 2/c1'' (loose by three orders).
-    Horizon, L*_T: no formula. PROVED (finite n): L*_T <= 2 / e_out^2 with e_out measured. NUMERICAL: 1 + 1/rho =
-    8.3, 5.8, 4.1 at T = 1, 2, 5 in one setting (L* falls with T); doubling depth at T = 20 between 15 and 60 in
-    most regimes, 88-442 (extrapolated) where the task is nearly fitted.
-    What the engine can report without guessing: L*_1, labelled a step-one, B = 1, width-first quantity and an
-    upper estimate of where the rule's run leaves the makeup class. The engine holds no T (ENGINE_RULE.md 4), and
-    L*_T is not a function of what it reads. Whether L*_1 belongs in the engine at all is the owner's call; the
-    referee's position is "test oracle only", and nothing here overturns it.
+    rho_2 = (2/pi^2)(e1^2 + 2 e1 e2) + e2^2/pi. Closed form L*_1 ~ 1 + 1/rho_2: HEURISTIC (from the table: within
+    6 % at e = .05, 12 % at .1, 14-54 % at .2-.3, 2x-3x at 1). Certified: L*_1 <= 2/c1'' (loose by three orders).
+    Horizon, L*_T: no formula. PROVED (finite n): any L with L e_out(L)^2 >= 2 has J >= 2. NUMERICAL: 1 + 1/rho =
+    8.3, 5.8, 4.1 at T = 1, 2, 5 in one setting; doubling depth at T = 20 between 15 and 60 in most regimes, 88-442
+    (extrapolated) where the task is nearly fitted.
+    Status. L*_1 is a T = 1, B = 1, probe = train recursion quantity: a test oracle (referee), NOT proposed as an
+    engine output; it is a function of rho_1(e, A), which the referee rejected as an engine input. That it bounds
+    the horizon L* from above is NUMERICAL in one setting and contradicted in spirit by the nearly-fitted regimes.
+    The engine holds no T (ENGINE_RULE.md 4) and L*_T is not a function of what it reads. So the answer to "give
+    L* as a function of quantities the engine already reads" is: only at step one, only as an oracle.
 
 3. Target 3: a well-posed horizon statement
 -------------------------------------------
@@ -194,9 +216,13 @@ T5  Lean: formal/TensorEngine/Proofs/TrainedDeep/HalfUnstable.lean plus the clai
         e_out := |f S - f_abl s_1| / (sqrt(R^) L d_rms).
     Then f S - f_abl s_1 = <r, sum_l U_l> (identity, checked to 5e-7 on every run), and
         Q >= (f S - f_abl s_1)^2 / R^,     J >= L e_out^2,     0 <= e_out <= 1.
-    Pooled over a probe set by averaging both sides. The hypothesis is one inner product with a fixed vector, from
-    two forward passes and the write norms. No pair sum, no split, no limit. Lean: `stream_proj_ge` (section 5).
-3.2 Theorem H. PROVED (finite n, except its use of 2.2). If (M1) the step-one stream is bounded,
+    Pooled over a probe set: e_out^2 := avg[(f S - f_abl s_1)^2] / (R^ L avg D), an average of squares.
+    This is one Cauchy-Schwarz: the premise is the conclusion for the rank-one projection of the Gram on r. It
+    needs the write norms, so J itself is available from the same pass: Lemma W is not a cheaper measurement, it
+    is the step Theorem H uses. No split, no limit. Not formalised (`stream_proj_ge` in section 5 is a per-block
+    variant on the model stream).
+3.2 Theorem H. PROVED: the step-one half (A1) is 2.2, i.e. (recursion; network mod MT) in Theorem A's class; the
+    horizon half is finite n and needs per-entry travel <= eta T / n. If (M1) the step-one stream is bounded,
     ||h^(1)_{L+1} - h_1|| <= K s_1, and (M2) the branches carry a nonzero output at T,
     |f_T S_T - f_abl s_1| >= phi sqrt(R^) s_1, then c <= K s_1 / (k1 L) and J_T >= L (phi k1 / (K d_max))^2, with
     k1 = eta2 sigma1/(3 pi) and d_max an operator-norm bound on a write per unit factor. (M1) is the makeup premise
@@ -225,10 +251,11 @@ T5  Lean: formal/TensorEngine/Proofs/TrainedDeep/HalfUnstable.lean plus the clai
     - J = Theta(L) at c = c0/L itself: slope of rho in L within two sd of zero in 22 of 24 regimes, positive in
       two (+.14 +- .03, +.19 +- .08); Q - D exponent 1.9-2.3. Smallest pooled coherence found: eta = 0.03, T = 5,
       inside the random-sign null, because the trained share is 0.001, not through decoherence.
-3.6 Answer to "if no such statement exists, prove it". Not proved either way. What exists: Lemma W (measurable,
-    different quantity, sufficient, tight where the read vector is the task direction). What does not exist yet: a
-    premise implied by the dynamics for T >= 2. The honest status of the horizon exponent is unchanged from the
-    referee's verdict: `TRAINED_DEPTH_COHERENCE` is an assumption; Lemma W gives it a run-level check.
+3.6 Answer to "if no such statement exists, prove it". Not proved either way. What exists: Theorem H, whose
+    premises (bounded step-one stream; nonzero branch-carried output) are different quantities from J and
+    measurable, with a useless constant; and Lemma W, a weaker sufficient check than measuring J directly. What
+    does not exist: a premise implied by the dynamics for T >= 2. The status of the horizon exponent is unchanged
+    from the referee's verdict: `TRAINED_DEPTH_COHERENCE` is an assumption, and the run-level check of it is J.
 
 4. Target 4: attention and mixed stacks
 ---------------------------------------
@@ -239,15 +266,17 @@ attention/ATTN2.md.
     - FALSE: "Theorem A's amplitude floor holds for S >= 2 with mixed-sign per-position loss derivatives chi". The
       floor is (ReLU mean) x sbar, sbar := E sign(sum_i chi_i relu(zeta_i)); sbar = 0 for sign-balanced chi (S = 2,
       chi = (1, -1)).
-    - PROVED (ODE limit, c = c0/L): one-signed chi, unit containing a ReLU MLP with eta2 > 0 (attention sub-block
-      allowed, token kernel >= 0): rho_1 >= c_mix > 0 for every c0, explicit constant. Uniform in c.
-    - PROVED (ODE limit): sbar = 0 gives rho_1 <= K / c0 (MLP-only, and attention + MLP with zero mean chi).
-      NUMERICAL: c0 rho_1 -> 0.36 for c0 = 64..1024.
-    - Hence: a floor on bounded-makeup trajectories always; uniform in c exactly when sbar != 0 ("only if" proved;
-      "if" proved for one-signed chi only). OPEN: mixed chi with sbar != 0; the fixed-L version; vector reads
+    - PROVED (ODE, c = c0/L): one-signed chi, unit containing a ReLU MLP with eta2 > 0 (attention sub-block
+      allowed, token kernel >= 0): rho_1 >= c_mix > 0 for every c0, explicit constant. Uniform in c0; fixed L OPEN.
+    - PROVED (ODE): sbar = 0 gives rho_1 <= K / c0 (MLP-only, and attention + MLP with zero mean chi).
+      NUMERICAL: c0 rho_1 -> 0.36 for c0 = 64..1024 in the ODE. The exact-sign NETWORK does not follow this ODE in
+      the zero-mean attention case (ODE .033, network .111, .106, .108): the exchange fails there (4.2).
+    - Hence: uniform in c0 only if sbar != 0 (PROVED, ODE); if sbar != 0: PROVED (ODE) for one-signed chi only.
+      A floor on bounded-makeup trajectories: PROVED for attention-only (4.2) and for one-signed mixed units
+      (ODE); HEURISTIC for MLP units with sbar = 0. OPEN: mixed chi with sbar != 0; the fixed-L version; vector reads
       (HEURISTIC: sbar^2 becomes E g(d)^2, nonzero for rank >= 2, so the degenerate case looks specific to scalar
       reads; not simulated).
-    - Large makeup (HEURISTIC + NUMERICAL, 8 rows within 1-12 %): rho_1 -> N/(I + N), N = eta2^2 sbar^2 sigma1^2/(2 pi),
+    - Large makeup (HEURISTIC + NUMERICAL: six rows within 2-12 %, two with limit 0): rho_1 -> N/(I + N), N = eta2^2 sbar^2 sigma1^2/(2 pi),
       I the unit's incoherent energy. The attention sub-block adds no coherent drift there; it only dilutes.
     - NUMERICAL (network, n = 1500, L = 16): at fixed L, rho_1 saturates as c grows (.090 / .046 / .041 for
       chi = (1,1) / (1,-.3) / (1,-1)); the K/c0 statement is "L first, then c0".
@@ -273,10 +302,11 @@ attention/ATTN2.md.
     the null. Effect on rho_1: none resolved (<= 0.005 at n >= 1024, L = 2).
 4.4 T >= 2 with learned logits: OPEN. Only noise-noise orthogonality survives; no depth-free statement found, no
     impossibility beyond 4.2's.
-4.5 For the release models: the T = 1 floor needs a ReLU-type MLP in the unit and loss derivatives over positions
-    that do not sign-balance in the sense of sbar. A language-model loss has per-position derivatives of mixed
-    sign, so the uniform floor is not established for them; the bounded-makeup floor is. These are theorems about
-    the limit object and refusal conditions (ATTN2.md C.7), not engine flags.
+4.5 For the release models: HEURISTIC. Nothing here is established for them (vector reads, causal masks, B >= 2,
+    T >= 2: ATTN2.md C.7 item 4, "not covered"). For scalar reads the uniform floor needs sbar != 0; whether a
+    vector read removes the degenerate case is OPEN (ATTN2.md C.6, heuristic, not simulated). The results are
+    theorems about limit objects and refusal conditions, not engine flags. ATTN2.md A.2-A.3 were spot-checked,
+    not refereed line by line.
 
 5. Target 5: Lean
 -----------------
@@ -358,6 +388,8 @@ No second-agent statement review of the final Lean beyond the author's table and
 - "rho* -> a positive constant" from the loops: two of seven rows reached J >> 1. Round 2 adds 22 of 24 regimes
   flat within two sd at c = c0/L, two rising.
 - "Attention under law E" as heuristic: replaced by 4.2 (theorems for the recursion).
+- "(2.1)-(2.4) are about the observable `RUN_DEPTH_COHERENCE` names" as a tie to the engine: withdrawn; the
+  round-1 Gram algebra verifies no engine computation.
 - "PROVED*": replaced by PROVED (network, mod MT) for T = 1, B = 1 (1.1). "The limit object" depends on the
   smoothing only through that label; the exact network needs none.
 - Round 1's "the engine's eps freezes Q/K": false (4.3).
