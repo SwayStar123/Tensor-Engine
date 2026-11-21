@@ -67,7 +67,13 @@ theorem avg_cvI (hf : PseudoLipschitz f L p) {I : (ℕ → ℝ≥0∞) → Prop}
     intro ω hω
     by_cases hc : ‖θ n ω - c₀‖ < δ
     · exact Or.inr ⟨θ n ω, hc, hω⟩
-    · exact Or.inl (by simpa only [sub_zero, abs_of_nonneg (norm_nonneg _)] using (le_of_not_gt hc))
+    · refine Or.inl ?_
+      -- Unfold membership in the scalar deviation event to expose its defining inequality.
+      change δ ≤ |‖θ n ω - c₀‖ - 0|
+      calc
+        δ ≤ ‖θ n ω - c₀‖ := le_of_not_gt hc
+        _ = |‖θ n ω - c₀‖ - 0| := by
+          rw [sub_zero, abs_of_nonneg (norm_nonneg (θ n ω - c₀))]
   exact (measure_mono hsub).trans ((measure_union_le _ _).trans
     (add_le_add le_rfl ((hW n).measure_preimage_le (A n))))
 
