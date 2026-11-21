@@ -27,7 +27,7 @@ from tests.known_misses import RELEASE_MODELS, listed
 
 WIDTH_RATIOS = (1, 4, 16)
 OTHER_RATIOS = (1, 2, 4)        # an axis neither width nor a stack's (experts)
-SEEDS = 16                      # the Llamas' conformance checks all powered (the power rule at 8 seeds: <= 15)
+SEEDS = 48                      # the hybrids' conformance checks powered (the power rule at 16 seeds: <= 37)
 STEP_SEEDS = 8                  # the Llamas' first-step checks all powered (the power rule at 4 seeds: <= 5)
 PERTURBATION = Mono.of(width=Fraction(1, 2))    # the negative control's shift of one lr exponent
 
@@ -83,7 +83,8 @@ def _first_steps(model, first_seed=0, perturbed=None) -> dict:
     groups = _stepped(r)
     rules = _rules(r, perturbed)
     runs = {ratio: [measure_first_step(graph, ADAM, r.traced.base_sizes, {"width": ratio}, batch=batch, seq=seq,
-                                       seed=seed, derivation=d, rules=rules, groups={g: [g] for g in groups})
+                                       seed=seed, base_depth=graph.base_depths, derivation=d, rules=rules,
+                                       groups={g: [g] for g in groups})
                     for seed in range(first_seed, first_seed + STEP_SEEDS)] for ratio in WIDTH_RATIOS}
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
     checks = {}
@@ -166,11 +167,12 @@ def _disagreements(a: dict, b: dict) -> list[str]:
 
 @pytest.mark.slow       # twice: a second seed block of each measurement
 @pytest.mark.parametrize("model", RELEASE_MODELS)
-def test_the_seed_margin_is_calibrated_on_a_held_out_block(model):
+@pytest.mark.parametrize("checks, seeds", [(_conformance, SEEDS), (_first_steps, STEP_SEEDS)],
+                         ids=["conformance", "first_step"])
+def test_the_seed_margin_is_calibrated_on_a_held_out_block(model, checks, seeds):
     """The gate's margin reads the seeds' spread as the slope's whole noise: a held-out block at the same sizes
     agrees with the gated one within the two-sample band (`_disagreements`)."""
-    assert _disagreements(_conformance(model), _conformance(model, first_seed=SEEDS)) == []
-    assert _disagreements(_first_steps(model), _first_steps(model, first_seed=STEP_SEEDS)) == []
+    assert _disagreements(checks(model), checks(model, first_seed=seeds)) == []
 
 
 @pytest.mark.slow
