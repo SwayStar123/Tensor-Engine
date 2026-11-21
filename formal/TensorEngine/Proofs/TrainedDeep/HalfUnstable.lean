@@ -16,9 +16,8 @@
    change, not the executed trained network. The floor is a hypothesis except in the zero-last-map instance. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Sums
-import TensorEngine.Proofs.TrainedDeep.ThmHalf
+import TensorEngine.Proofs.TrainedDeep.Net
 
 set_option linter.unusedSimpArgs false
 set_option linter.unusedSectionVars false

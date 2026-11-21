@@ -520,7 +520,7 @@ PRENORM_HALF_UNSTABLE_COHERENT_OWN = Claim(
     name="prenorm_half_unstable_coherent_own",
     used_by=("`rules.depth_coherence`'s two readings at alpha = 1/2 (prop independent, shared / local / prop_grown "
              "aligned) and `prenorm_adam_trained_alpha_half`, whose bounded stream change it shows needs own changes "
-             "that shrink with depth: formal statement only (tests/test_claims_trained_deep_unstable.py)"),
+             "that shrink with depth: formal statement only"),
     statement=(
         "Converse of `prenorm_adam_trained_alpha_half` for the stream, on the same Lean model (`PNNet`: base point = "
         "init, each block's change split into the channels shared, local, prop, prop_grown; the model's stream change "
