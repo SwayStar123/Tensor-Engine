@@ -47,7 +47,36 @@ private theorem uniform_tail_below_minClassWidth (S : Spec C)
     (R : ℝ) (N₀ : ℕ) {δ : ENNReal} (hδ : 0 < δ) :
     ∃ B : ℝ, ∀ N : C → ℕ, minClassWidth N < N₀ → Balanced N R (minClassWidth N) →
       law S N {W | B < Y N W} ≤ δ := by
-  sorry
+  -- At a fixed profile the strict tails decrease to the empty set.
+  have htail (N : C → ℕ) : ∀ᶠ B : ℝ in atTop, law S N {W | B < Y N W} < δ := by
+    let E (B : ℝ) : Set (WIdx S N → ℝ) := {W | B < Y N W}
+    have hm (B : ℝ) : MeasurableSet (E B) := measurableSet_lt measurable_const (hY N)
+    have hanti : Antitone E := fun _ _ h _ hW => lt_of_le_of_lt h hW
+    have hempty : (⋂ B : ℝ, E B) = ∅ := by
+      refine Set.eq_empty_of_forall_notMem fun W hW => ?_
+      exact (lt_irrefl (Y N W)) (Set.mem_iInter.1 hW (Y N W))
+    -- Continuity from above applies because the Gaussian law is finite.
+    have hlim := tendsto_measure_iInter_atTop (μ := law S N) (s := E)
+      (fun B => (hm B).nullMeasurableSet) hanti ⟨0, measure_ne_top _ _⟩
+    rw [hempty, measure_empty] at hlim
+    exact (tendsto_order.1 hlim).2 δ hδ
+  -- Intersect the eventual tail bounds over the finite product of width intervals.
+  let M : ℕ := ⌈R * (N₀ : ℝ)⌉₊
+  let profiles : Set (C → ℕ) := {N | ∀ c, N c ≤ M}
+  have hfin : profiles.Finite := Set.Finite.pi' (fun _ : C => Set.finite_le_nat M)
+  have hall : ∀ᶠ B : ℝ in atTop, ∀ N ∈ profiles, law S N {W | B < Y N W} < δ :=
+    (eventually_all_finite hfin).2 (fun N _ => htail N)
+  obtain ⟨B, hB⟩ := hall.exists
+  refine ⟨B, fun N hmin hbal => (hB N ?_).le⟩
+  -- Balance puts every width of this profile below the common ceiling.
+  intro c
+  have hcut : (minClassWidth N : ℝ) ≤ N₀ := Nat.cast_le.2 hmin.le
+  have hR : 0 ≤ R := zero_le_one.trans hbal.R_one_le
+  have hwidth : (N c : ℝ) ≤ (M : ℝ) := calc
+    (N c : ℝ) ≤ R * minClassWidth N := hbal.upper c
+    _ ≤ R * N₀ := mul_le_mul_of_nonneg_left hcut hR
+    _ ≤ (M : ℝ) := Nat.le_ceil _
+  exact Nat.cast_le.1 hwidth
 
 private theorem measurable_next_of_input [DecidableEq C] {S : Spec C} (N : C → ℕ) {k : ℕ}
     (hin : ∀ i : ℕ, Measurable (fun W => input S N (execute S N W k) i)) (i : ℕ) :
