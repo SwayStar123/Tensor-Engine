@@ -110,7 +110,47 @@ theorem invSq_of_local_lipschitz {X : ∀ m, (WIdx S (n m) → ℝ) → ℝ} {�
 include P hρ hn in
 /-- Along a positive real-ratio path, a small polynomial cutoff gives P68's summable deviations. -/
 theorem classAverage_complete (c : C) : (classRowModel S T c ρ n).CompleteAverages := by
-  sorry
+  intro f Lf pf hf
+  obtain ⟨a, R, J, ha, hJ, hbal, htail⟩ := classReads_localization P hρ hn
+  obtain ⟨H, e, hlip⟩ := classAverage_local_lipschitz P c R J hJ f Lf pf hf
+  -- Reserve one factor of the cutoff to absorb the fixed Lipschitz constant.
+  let δ : ℝ := (1 / 4 : ℝ) / ((e + 1 : ℕ) : ℝ)
+  have he : 0 < ((e + 1 : ℕ) : ℝ) := Nat.cast_pos.mpr (Nat.succ_pos e)
+  have hδ : 0 < δ := div_pos (by norm_num) he
+  have hδe : δ * ((e + 1 : ℕ) : ℝ) = 1 / 4 := div_mul_cancel₀ _ he.ne'
+  let U (m : ℕ) : ℝ := (m : ℝ) ^ δ
+  have hUlim : Tendsto U atTop atTop :=
+    (tendsto_rpow_atTop hδ).comp tendsto_natCast_atTop_atTop
+  let G (m : ℕ) := operatorEvent S (n m) J ∩ boundedReads S T (n m) (U m)
+  -- Localization controls the complement of the set on which concentration needs the bound.
+  refine invSq_of_local_lipschitz (S := S) (n := n)
+    (classAverage_cvp c P hρ hn f Lf pf hf) G (htail δ hδ) ?_
+  filter_upwards [hbal, eventually_gt_atTop (0 : ℕ), hUlim.eventually_ge_atTop 1,
+    hUlim.eventually_ge_atTop (|H| * 2 ^ e / Real.sqrt a)] with m hB hm hU hH W hW W' hW'
+  have hm' : 0 < (m : ℝ) := Nat.cast_pos.mpr hm
+  have hU0 : 0 ≤ U m := zero_le_one.trans hU
+  have hbase : 0 ≤ 1 + U m := add_nonneg zero_le_one hU0
+  have hconst := (div_le_iff₀ (Real.sqrt_pos.mpr ha)).mp hH
+  -- The e+1 cutoff factors give m^(1/4), written to cancel the square-root denominator.
+  have hpower : U m ^ (e + 1) = (m : ℝ) ^ (-(1 / 4 : ℝ)) * Real.sqrt m := by
+    dsimp only [U]
+    rw [← Real.rpow_mul_natCast hm'.le δ (e + 1), hδe,
+      Real.sqrt_eq_rpow, ← Real.rpow_add hm', show -(1 / 4 : ℝ) + 1 / 2 = 1 / 4 by norm_num]
+  have hlocal := hlip (n m) (a * m) (U m) hB hU W hW W' hW'
+  refine hlocal.trans (mul_le_mul_of_nonneg_right ?_ (Real.sqrt_nonneg _))
+  apply (div_le_iff₀ (Real.sqrt_pos.mpr (mul_pos ha hm'))).2
+  calc
+    H * (1 + U m) ^ e ≤ |H| * (2 * U m) ^ e :=
+      mul_le_mul (le_abs_self _) (pow_le_pow_left₀ hbase (by linarith only [hU]) e)
+        (pow_nonneg hbase e) (abs_nonneg _)
+    _ = (|H| * 2 ^ e) * U m ^ e := by rw [mul_pow, mul_assoc]
+    _ ≤ (U m * Real.sqrt a) * U m ^ e := mul_le_mul_of_nonneg_right hconst (pow_nonneg hU0 e)
+    _ = U m ^ (e + 1) * Real.sqrt a := by
+      rw [pow_succ]
+      ring
+    _ = _ := by
+      rw [hpower, Real.sqrt_mul ha.le]
+      ring
 
 include P hρ hn in
 /-- P71 mean and sampling modes along any diverging reindexing of a real-ratio profile (TP3 [A:311]). -/
