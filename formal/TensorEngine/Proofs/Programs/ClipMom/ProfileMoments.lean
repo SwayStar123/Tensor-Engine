@@ -50,7 +50,39 @@ theorem clipped_col_moment {k : ℕ} (hk : k < T) {q : ℕ} (hq : 1 ≤ q) :
     ∃ B : ℝ, 0 ≤ B ∧ ∀ t (K : ℝ), 1 ≤ K →
       ∫⁻ W, ENNReal.ofReal (StableDeg.mom (4 * q) ((Fc t K).col W k)) ∂law (S t) (N t) ≤
         ENNReal.ofReal (B * K ^ (4 * q * (P * (k + 1)))) := by
-  sorry
+  -- Choose the coordinate constant at order 4q before fixing the profile or clipping level.
+  obtain ⟨A, hA, hcoord⟩ := clipped_coordinate_norm hB hJ hlip hk (a := 2 * q) (by omega)
+  rw [show 2 * (2 * q) = 4 * q by omega] at hcoord
+  refine ⟨A ^ (4 * q), pow_nonneg hA _, fun t K hK => ?_⟩
+  let n := N t ((S t).outputClass k)
+  let c := A * K ^ (P * (k + 1))
+  have hc : 0 ≤ c := mul_nonneg hA (pow_nonneg (zero_le_one.trans hK) _)
+  have hn : 0 < n := (hB t).pos _
+  have hnℝ : (0 : ℝ) < n := by exact_mod_cast hn
+  have hn' : (n : ℝ≥0∞) ≠ 0 := by exact_mod_cast hn.ne'
+  have hm := (hlip t K hK).meas k hk
+  -- Express the empirical moment as a sum of nonnegative powers divided by the width.
+  have hpt (W : WIdx (S t) (N t) → ℝ) :
+      ENNReal.ofReal (StableDeg.mom (4 * q) ((Fc t K).col W k)) =
+        (∑ i : Fin n, ‖(Fc t K).col W k i‖ₑ ^ (4 * q)) * (n : ℝ≥0∞)⁻¹ := by
+    rw [StableDeg.mom, ENNReal.ofReal_div_of_pos hnℝ, ENNReal.ofReal_natCast,
+      ENNReal.ofReal_sum_of_nonneg (fun i _ => by positivity), div_eq_mul_inv]
+    simp_rw [Real.enorm_eq_ofReal_abs, ENNReal.ofReal_pow (abs_nonneg _)]
+  -- Integrate the finite sum and apply the coordinate moment bound termwise.
+  simp_rw [hpt]
+  rw [lintegral_mul_const' _ _ (ENNReal.inv_ne_top.2 hn'),
+    lintegral_finsetSum _ fun i _ => (hm i).enorm.pow_const _]
+  calc
+    _ ≤ (∑ _i : Fin n, ENNReal.ofReal c ^ (4 * q)) * (n : ℝ≥0∞)⁻¹ := by
+      gcongr with i _
+      exact lintegral_enorm_pow_le (hm i) (by omega) (hcoord t K hK i)
+    -- All n summands have the same bound, so the positive width cancels.
+    _ = ENNReal.ofReal (c ^ (4 * q)) := by
+      rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, mul_comm, ← mul_assoc,
+        ENNReal.inv_mul_cancel hn' (ENNReal.natCast_ne_top n), one_mul, ENNReal.ofReal_pow hc]
+    _ = _ := by
+      dsimp only [c]
+      rw [mul_pow, ← pow_mul, Nat.mul_comm (P * (k + 1)) (4 * q)]
 
 end Clipped
 
