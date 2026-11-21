@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Programs.OuterRate.Projection
-import TensorEngine.Proofs.Programs.Stability.Tail
 
 open MeasureTheory ProbabilityTheory
 

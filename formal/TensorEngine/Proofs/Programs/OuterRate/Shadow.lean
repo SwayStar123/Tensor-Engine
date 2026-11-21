@@ -1,10 +1,7 @@
 import Mathlib.Analysis.Calculus.FDeriv.Mul
-import TensorEngine.Proofs.Programs.OuterRate.Sampling
-import TensorEngine.Proofs.Programs.Degenerate.Rank
-import TensorEngine.Proofs.Programs.Rate.Master
-import TensorEngine.Proofs.RatesGeneral.Tail
-import TensorEngine.Proofs.RatesGeneral.TailRank
 import TensorEngine.Proofs.LearningRateTransfer.ZeroReadoutGaussian
+import TensorEngine.Proofs.Programs.OuterRate.Sampling
+import TensorEngine.Proofs.RatesGeneral.TailRank
 
 open MeasureTheory
 

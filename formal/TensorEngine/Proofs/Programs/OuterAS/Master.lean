@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.Programs.OuterAS.Concentration
 import TensorEngine.Proofs.Programs.OuterAS.Primitive
 import TensorEngine.Proofs.Programs.OuterAS.Simultaneous
-import TensorEngine.Proofs.ProgramsAS.Coupling
 
 open MeasureTheory Filter Topology
 open scoped ENNReal

@@ -1,13 +1,6 @@
 /- Proofs of the generated claim statements of area Outer (`TensorEngine/Generated/Outer.lean`, generated from
    `tensor_engine/claims/outer.py`). Lemmas under `Proofs/Programs/{Outer,OuterAS,OuterRate}/`. -/
 import TensorEngine.Generated.Outer
-import TensorEngine.Proofs.Programs.Outer.MomBdd
-import TensorEngine.Proofs.Programs.OuterAS.Counterexample
-import TensorEngine.Proofs.Programs.OuterAS.Master
-import TensorEngine.Proofs.Programs.OuterRate.Copy
-import TensorEngine.Proofs.Programs.OuterRate.Master
-import TensorEngine.Proofs.Programs.OuterRate.Projection
-import TensorEngine.Proofs.Programs.OuterRate.Witness
 
 namespace TensorEngine
 

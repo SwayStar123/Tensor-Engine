@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.General.X.MStein
 import TensorEngine.Proofs.Programs.Initial.Encode
 import TensorEngine.Proofs.Programs.OuterRate.Master
 import TensorEngine.Proofs.Programs.OuterRate.VectorProgram

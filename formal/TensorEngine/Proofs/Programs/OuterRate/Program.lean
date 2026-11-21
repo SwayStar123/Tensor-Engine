@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.Programs.Outer.Master
-import TensorEngine.Proofs.Programs.OuterRate.Complete
 
 open MeasureTheory
 

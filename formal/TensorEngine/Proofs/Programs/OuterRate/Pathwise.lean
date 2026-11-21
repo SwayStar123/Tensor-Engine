@@ -1,4 +1,5 @@
 import Mathlib.Probability.Kernel.Disintegration.StandardBorel
+import TensorEngine.Proofs.Programs.OuterRate.Complete
 import TensorEngine.Proofs.Programs.OuterRate.Program
 import TensorEngine.Proofs.ProgramsAS.Coupling
 

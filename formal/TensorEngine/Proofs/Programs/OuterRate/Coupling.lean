@@ -1,8 +1,8 @@
 import TensorEngine.Proofs.Programs.OuterRate.InputLaw
 import TensorEngine.Proofs.Programs.OuterRate.Shadow
 import TensorEngine.Proofs.Programs.OuterRate.Transfer
-import TensorEngine.Proofs.StableDegree.Moments.GVar
 import TensorEngine.Proofs.Programs.Rate.Stab
+import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 open MeasureTheory
 

@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.Programs.OuterAS.Program
 import TensorEngine.Proofs.Programs.NoRank.ScalarTight
+import TensorEngine.Proofs.Programs.Outer.ClipDefect
+import TensorEngine.Proofs.Programs.OuterAS.Program
 
 open Finset
 

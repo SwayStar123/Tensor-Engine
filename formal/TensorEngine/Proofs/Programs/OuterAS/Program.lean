@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Programs.Outer.MomBdd
+import TensorEngine.Proofs.Programs.Outer.Master
 
 open MeasureTheory
 

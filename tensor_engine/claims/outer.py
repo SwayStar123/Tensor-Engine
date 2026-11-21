@@ -11,13 +11,9 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "Outer"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Outer.Master",
-                                 "TensorEngine.Proofs.Programs.Outer.Witness",
-                                 "TensorEngine.Proofs.Programs.OuterAS.Master",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Outer.Witness",
                                  "TensorEngine.Proofs.Programs.OuterAS.Counterexample",
                                  "TensorEngine.Proofs.Programs.OuterRate.Copy",
-                                 "TensorEngine.Proofs.Programs.OuterRate.Master",
-                                 "TensorEngine.Proofs.Programs.OuterRate.Projection",
                                  "TensorEngine.Proofs.Programs.OuterRate.Witness")
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ()

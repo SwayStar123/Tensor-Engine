@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.Programs.Rate.Ideal
+import TensorEngine.Proofs.Programs.Stability.Defs
 import TensorEngine.Proofs.Programs.Univ.Markov
-import TensorEngine.Proofs.ProgramsAS.ExecL2
 
 open MeasureTheory
 

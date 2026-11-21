@@ -1,7 +1,7 @@
 import Mathlib.Topology.ContinuousMap.SecondCountableSpace
 import Mathlib.Topology.UniformSpace.CompactConvergence
+import Mathlib.Algebra.Order.Star.Real
 import TensorEngine.Proofs.Programs.Outer.Kernel
-import TensorEngine.Proofs.VardimPL.Truncation
 
 open MeasureTheory Filter Topology
 

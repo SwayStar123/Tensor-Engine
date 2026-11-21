@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.Programs.Outer.ClipReg
 import TensorEngine.Proofs.Programs.OuterRate.Sampling
-import TensorEngine.Proofs.Programs.Univ.Markov
 import TensorEngine.Proofs.ProgramsAS.StableLip
 import TensorEngine.Proofs.ResidualLimit.OneStep
 

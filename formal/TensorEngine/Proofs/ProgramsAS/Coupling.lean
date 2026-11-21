@@ -6,7 +6,6 @@
   bad sets gives their probabilities → 0;
 * under Yang's independent product coupling `Measure.infinitePi μ`, the two are equivalent
   (second Borel–Cantelli). -/
-import Mathlib.MeasureTheory.MeasurableSpace.MeasurablyGenerated
 import Mathlib.MeasureTheory.Order.Group.Lattice
 import Mathlib.Probability.BorelCantelli
 import Mathlib.Probability.ProductMeasure
