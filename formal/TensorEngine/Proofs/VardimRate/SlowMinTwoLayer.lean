@@ -168,7 +168,8 @@ theorem slowMin_two_not_as :
     hA (tsum_eq_top_of_slowMin_harmonic (b := 1) zero_lt_one (fun k => by
       let m : ℝ := (k + 3 : ℕ)
       let d := slowMinProfile k true
-      have hm₁ : 1 ≤ m := by exact_mod_cast (show 1 ≤ k + 3 by omega)
+      -- Cast the width bound before using it in the logarithm estimate.
+      have hm₁ : 1 ≤ m := Nat.one_le_cast.2 (show 1 ≤ k + 3 by omega)
       have hpos : 0 < m := zero_lt_one.trans_le hm₁
       have hd : (d : ℝ) ≤ Real.log m := Nat.floor_le (Real.log_nonneg hm₁)
       have hpow : (2 : ℝ) ^ d ≤ m := calc

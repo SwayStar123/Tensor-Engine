@@ -599,12 +599,23 @@ theorem realLimit_of_inputAverage_eq {L : ℝ} {p : ℕ} (P : PLProgram S T L p)
     let B := {W | ε ≤ |empiricalAverage S n (execute S n W T) c g - a|}
     have hm : MeasurableSet B := measurableSet_le measurable_const
       (((continuous_empiricalAverage S (N := n) P hg.continuous c).measurable.sub_const a).abs)
+    -- The pullback along the weight projection is the native deviation event.
+    have hpre : Prod.snd ⁻¹' B = {q | ε ≤ |I.inputAverage S φ n c ψ q - a|} := by
+      apply Set.ext
+      intro q
+      change (ε ≤ |empiricalAverage S n (execute S n q.2 T) c g - a|) ↔
+        ε ≤ |I.inputAverage S φ n c ψ q - a|
+      rw [heq n q]
     calc
       law S n B = I.inputLaw S n (Prod.snd ⁻¹' B) :=
         ((I.weights_preserving S n).measure_preimage hm.nullMeasurableSet).symm
-      _ ≤ _ := by simpa only [heq] using hK n hn
-  simpa only [a, Spec.realLimit, Spec.realRow, Forward.stage_eq_one _ hf' ρ hρ,
-    Forward.stage_eq_one S hf ρ hρ] using hunit.symm
+      _ ≤ _ := by
+        rw [hpre]
+        exact hK n hn
+  -- Each forward stage determines both the Gaussian covariance and the row in the integrand.
+  unfold Spec.realLimit Spec.realRow
+  rw [Forward.stage_eq_one (I.encoded S φ) hf' ρ hρ, Forward.stage_eq_one S hf ρ hρ]
+  exact hunit.symm
 
 end GaussianInputs
 end TensorEngine.VardimReal
