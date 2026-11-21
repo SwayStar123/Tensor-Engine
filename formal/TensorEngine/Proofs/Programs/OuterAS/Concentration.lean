@@ -69,7 +69,59 @@ variable {K : ℕ} {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
 /-- P68 (20)–(24) upgrade the existing in-probability theorem at a fixed scalar vector. -/
 theorem fixed_avg_invSq (hf : PseudoLipschitz f L p) (c : Fin d → ℝ) :
     CvI InvSqRate (fun n => matsLaw M n) (fun n W => P.avg f c n W) (P.ketAvg f c) := by
-  sorry
+  obtain ⟨C, D, _, hD, hstab⟩ := avg_near_reference P K hf
+  have hgood := (Outer.master_xO (mat := P.mat) (tr := P.tr) (σ := P.scale) (kernPL_at P c) K).2.2
+  -- Test the full executed row at order 8D to control its largest norm.
+  let g (u : Fin (K + K) → ℝ) := ‖u‖ ^ (8 * D)
+  obtain ⟨Lg, pg, hg⟩ := NoRank.pl_normPow (K + K) (8 * D)
+  have hm : CvP (fun n => matsLaw M n) (fun n W => P.avg g c n W) (P.ketAvg g c) :=
+    hgood.2 g Lg pg hg
+  let δ : ℝ := 1 / (4 * D : ℝ)
+  have hδ : 0 < δ := by
+    have hDpos : (0 : ℝ) < D := by exact_mod_cast (show 0 < D by omega)
+    dsimp [δ]
+    positivity
+  have hr : Tendsto (fun n : ℕ => (n : ℝ) ^ δ) atTop atTop :=
+    (tendsto_rpow_atTop hδ).comp tendsto_natCast_atTop_atTop
+  refine ProgramsAS.cvI_invSq_of_typical hδ fun ε hε => ?_
+  -- Each of the three exceptions has vanishing probability at the reference draw.
+  let A (n : ℕ) := {W : Idx M n → ℝ | ε / 2 ≤ |P.avg f c n W - P.ketAvg f c|}
+  have hA : Outer.Vanish (fun n => matsLaw M n) A := hgood.2 f L p hf (ε / 2) (half_pos hε)
+  have hop : Outer.Vanish (fun n => matsLaw M n) (NoRank.opBad M) := NoRank.opBad_tendsto M
+  refine ⟨fun n => (NoRank.opBad M n ∪ {W | P.ketAvg g c + 1 ≤ P.avg g c n W}) ∪ A n,
+    (hop.union (Outer.CvP.vanish_gt hm)).union hA, ?_⟩
+  have hcut : ∀ᶠ n : ℕ in atTop, P.ketAvg g c + 1 ≤ (n : ℝ) :=
+    tendsto_natCast_atTop_atTop.eventually_ge_atTop _
+  filter_upwards [eventually_ge_atTop 1, hcut, hr.eventually_ge_atTop 1,
+    hr.eventually_ge_atTop ‖c‖, hr.eventually_gt_atTop (C / (ε / 2))] with n hn hcutn hr1 hc hlarge
+  intro W hW V hdist
+  let r := (n : ℝ) ^ δ
+  have hr0 : 0 ≤ r := zero_le_one.trans hr1
+  -- The fixed moment cutoff is eventually at most n, which bounds each reference row by r.
+  have hmW : P.avg g c n W < P.ketAvg g c + 1 :=
+    lt_of_not_ge fun h => hW (Or.inl (Or.inr h))
+  have hrows : ∀ i, ‖P.rows K c n W i‖ ≤ r :=
+    ProgramsAS.rows_le_of_rowMom hD hn (G := P.rows K c n W) (hmW.le.trans hcutn)
+  have href : |P.avg f c n W - P.ketAvg f c| < ε / 2 := lt_of_not_ge fun h => hW (Or.inr h)
+  -- At radius r, √n = r^(2D), so the stability error reduces to C/r^D.
+  have h4 : r ^ (4 * D) = (n : ℝ) := ProgramsAS.rpow_pow_eq hD
+  have hsqrt : √(n : ℝ) = r ^ (2 * D) := by
+    rw [← h4, show 4 * D = 2 * D * 2 by ring, pow_mul, Real.sqrt_sq (pow_nonneg hr0 _)]
+  have hrsqrt : r ≤ √(n : ℝ) := by
+    rw [hsqrt]
+    exact le_self_pow₀ hr1 (by omega)
+  have hgap := hstab n r c c W V hr1 hrsqrt (fun h => hW (Or.inl (Or.inl h))) hc hrows
+    hdist.le (by simpa only [sub_self, norm_zero, mul_zero] using hr0)
+  have hpow : 0 < r ^ D := pow_pos (lt_of_lt_of_le zero_lt_one hr1) _
+  have hsmall : C * r ^ D / √n < ε / 2 := by
+    rw [hsqrt, two_mul D, pow_add, mul_div_mul_right _ _ hpow.ne', div_lt_iff₀ hpow]
+    have hbound : C / (ε / 2) < r ^ D := hlarge.trans_le (le_self_pow₀ hr1 (by omega))
+    exact ((div_lt_iff₀ (half_pos hε)).1 hbound).trans_eq (mul_comm _ _)
+  calc
+    |P.avg f c n V - P.ketAvg f c| ≤
+        |P.avg f c n V - P.avg f c n W| + |P.avg f c n W - P.ketAvg f c| := abs_sub_le _ _ _
+    _ < ε / 2 + ε / 2 := add_lt_add (hgap.trans_lt hsmall) href
+    _ = ε := add_halves ε
 
 /-- P73 §5 stability at the limiting scalars, with a deterministic radius for each tolerance. -/
 theorem local_avg_invSq (hf : PseudoLipschitz f L p) (c₀ : Fin d → ℝ) (ε : ℝ) (hε : 0 < ε) :
