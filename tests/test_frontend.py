@@ -16,7 +16,7 @@ from torch import nn
 import torch.nn.utils.parametrize as parametrize
 
 from tensor_engine.parameterization import coefficient_premises
-from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, UnitInit, derive, derive_for, lint, parameterize
+from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, derive, derive_for, lint, parameterize
 from tensor_engine import rule_memo
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine import init_law
@@ -2138,7 +2138,7 @@ def test_parameter_operations_are_classified_structurally(operation):
         assert traced.graph.fixed_inits == {"weight"}
         scales = derive_for(traced.graph, ADAM).params["weight"]
         assert scales.sigma == Mono() and scales.mu.le(Mono())      # init pinned, step capped
-        rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
+        rules = parameterize(derive(traced.graph), ADAM)
         rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
         with pytest.raises(FrontendError, match="value-changing map.*unit multiplier"):
             traced.apply_multipliers(ParameterOperation(64, operation), rules, {"width": 64})
@@ -3912,7 +3912,7 @@ SCENARIOS = {
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_refuses_a_model_not_built_at_its_scale(setup, scenario):
     t = trace(MaybeUnused, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     build, message, error = SCENARIOS[scenario]
     with pytest.raises(error, match=message):
         SETUPS[setup](t, build(), rules, {"width": 128})
@@ -3944,7 +3944,7 @@ class FrozenZeroBias(nn.Module):
 def test_setup_accepts_the_frozen_zero_the_trace_leaves_out(setup):
     t = trace(FrozenZeroBias, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
     assert "fc.bias" not in t.graph.params
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     SETUPS[setup](t, FrozenZeroBias(128), rules, {"width": 128})
 
 
@@ -3952,7 +3952,7 @@ def test_setup_accepts_the_frozen_zero_the_trace_leaves_out(setup):
 def test_setup_compares_each_dim_not_the_entries(setup):
     """Linear(64, 64) holds as many entries as the traced (128, 32) weight needs at width 128, in other dims."""
     t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     SETUPS[setup](t, TwoDims(128), rules, {"width": 128})
     with pytest.raises(ValueError, match=re.escape("fc.weight: (64, 64) is not its shape at scale {'width': 128}")):
         SETUPS[setup](t, TwoDims(64, fan=64), rules, {"width": 128})
@@ -3963,7 +3963,7 @@ def test_setup_refuses_a_weight_stored_the_other_way_round(setup):
     """Orientation drives the optimizer's side and rows and the init's matrix view: the same dims swapped are another
     model."""
     t = trace(TwoDims, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     with pytest.raises(ValueError, match=re.escape("fc.weight: (32, 128) is not its shape at scale {'width': 128}")):
         SETUPS[setup](t, SwappedLinear(128), rules, {"width": 128})
 
@@ -3973,7 +3973,7 @@ def test_setup_accepts_a_hidden_width_the_builder_floors(setup):
     """int(8 * width / 3) is 266 at width 100 where round(800 / 3) is 267: either rounding of the exact size is the
     model, a size further away is not."""
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     for width in (64, 100, 130):
         SETUPS[setup](t, FloorHidden(width), rules, {"width": width})
     with pytest.raises(ValueError, match="is not its shape at scale"):
@@ -3994,7 +3994,7 @@ class ConvHidden(nn.Module):
 
 def _conv_trace():
     t = trace(ConvHidden, lambda m: (torch.randn(2, 3, 6, 6),), (48, 96), {"x": "BCHW"})
-    return t, parameterize(derive(t.graph), ADAM, UnitInit())
+    return t, parameterize(derive(t.graph), ADAM)
 
 
 @pytest.mark.parametrize("setup", SETUPS)
@@ -4037,7 +4037,7 @@ def test_setup_checks_grouped_convolution_channels_through_the_merged_storage(se
     that splits it is the scaling one. Storage of the right entry count split differently across the dims, (64, 2)
     where (128, 1) is built, is refused (a total-entry comparison accepted it)."""
     t = trace(GroupedConv, lambda m: (torch.randn(2, m.conv.in_channels, 6, 6),), (16, 32), {"x": "BCHW"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     SETUPS[setup](t, GroupedConv(64), rules, {"width": 64})
     with pytest.raises(ValueError, match=re.escape("conv.weight: (128, 2, 3, 3) is not its shape at scale")):
         SETUPS[setup](t, GroupedConv(64, groups=32), rules, {"width": 64})
@@ -4064,7 +4064,7 @@ def test_setup_checks_a_scaling_dim_whose_base_size_is_one(setup):
     """The readout's stored (4, 1) at base: the 1 is the scaling block count, so (4, 4) at width 64 is its shape and
     (4, 8) is not."""
     t = trace(PerBlockReadout, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     SETUPS[setup](t, PerBlockReadout(64), rules, {"width": 64})
     with pytest.raises(ValueError, match=re.escape("out.weight: (4, 8) is not its shape at scale")):
         SETUPS[setup](t, PerBlockReadout(64, blocks=8), rules, {"width": 64})
@@ -4075,7 +4075,7 @@ def test_codegen_accepts_a_hidden_width_the_builder_floors():
 
     t = trace(FloorHidden, lambda m: (torch.randn(4, 16),), (48, 96), {"x": "BF"})
     d = derive(t.graph)
-    rules = parameterize(d, ADAM, UnitInit())
+    rules = parameterize(d, ADAM)
     assert generate(t, FloorHidden(100), rules, {"width": 100}, 1e-3, 1e-8,
                     premises=coefficient_premises(d), numeric_scales=d.numeric_scales,
                     base_betas=(0.9, 0.99)).groups
@@ -4108,7 +4108,7 @@ def test_orthogonal_init_follows_the_size_the_model_was_built_with(width):
 @pytest.mark.parametrize("setup", SETUPS)
 def test_setup_refuses_a_stack_depth_other_than_its_scale(setup):
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
-    rules = parameterize(derive(t.graph), ADAM, UnitInit())
+    rules = parameterize(derive(t.graph), ADAM)
     with pytest.raises(ValueError, match="stack 'h' has 4 blocks, not depth = 2"):
         SETUPS[setup](t, GPT(32, n_layer=4), rules, {"width": 32, "depth": 2})
 

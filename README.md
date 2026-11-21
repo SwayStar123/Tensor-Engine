@@ -204,6 +204,10 @@ Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact 
 the same std. The derived rules are the same for every law (`tests/test_init_law.py`). `init_` returns the
 assumptions the law's limits rest on (`init_law.stated`). Pass the same `init_law` to `validate.module_conformance` and
 `codegen.generate`.
+Under a unit gauge's rules (`PRESETS["unit"].gauge`) these execute unit scaling, as `GraphModel(unit=True)` does:
+unit stored entries, and multipliers carrying each use's base gain and the op constants, which need
+`apply_multipliers(..., derivation=derivation, seq_len=T)` (refused where a constant cannot move exactly into a
+multiplier). The per-group base ratios this fixes are stated (`UNIT_BASE_RATIOS`), not derived.
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
 once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` becomes
 `fc.parametrizations.weight.original`), so save and load checkpoints in the same parametrization state. A pretrained

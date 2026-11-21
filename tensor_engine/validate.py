@@ -1785,7 +1785,7 @@ class UserModule:
     def predicted_rms(self, seq: int, batch: int) -> dict:
         """`GraphModel.predicted_rms` of the traced graph at the trace's base build (`Traced.engine_model`); for a
         tensor computed from a parameter the module keeps at its own init (`Traced.kept_init`), why it predicts none."""
-        model = self.traced.engine_model(dict(self.traced.bases), self.rules, self.derivation, self.init_law)
+        model = self.traced.engine_model(dict(self.traced.bases), self.rules, self.derivation, self.init_law, seq)
         found = model.predicted_rms(seq, batch=batch)
         kept, graph = self.traced.kept_init(), self.traced.graph
         for name in found if kept else ():

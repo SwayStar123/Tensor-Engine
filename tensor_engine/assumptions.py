@@ -1078,6 +1078,14 @@ UNREACHED_PARAMETER = Stated(
     "No loss or returned tensor is computed from this parameter: no gradient, no rule. It is left out of the "
     "optimizer, gets no multiplier and keeps the module's own init.")
 
+UNIT_BASE_RATIOS = Stated(
+    "unit base ratios",
+    "Executed as unit scaling (`UnitInit`): stored entries start at unit scale (the module's own init std is not "
+    "read), each use's forward multiplier carries its base gain a (`Primitive.base_gain`) and unit scaling's op "
+    "constants (computed at one sequence length and init law, and fixed there), and one base lr, eps and weight "
+    "decay serve every group. Against the muP rendering this fixes the k - 1 per-group base ratios (a group's lr in "
+    "effective-weight units proportional to a, its eps to 1 / a): a choice of O(1) constants, not derived.")
+
 EXACT_COPIES = Stated(
     "bitwise copies",
     "Tensors computed from identical copies (`copies.computed`) are read as identical copies at every step. Executed, "

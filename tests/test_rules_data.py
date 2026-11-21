@@ -14,15 +14,16 @@ from tensor_engine.solve import eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
                                        GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
-                                       GradientScale, NORM_EPS_DOMINANCE, Verdict)
+                                       GradientScale, NORM_EPS_DOMINANCE, UNIT_BASE_RATIOS, Verdict)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import _ablations, _load_stated, _stated
-from tensor_engine.roles import ParamRole, parameter_roles
+from tensor_engine.roles import ParamRole, blocks, parameter_roles
 from tensor_engine.parameterization import Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_model import GraphModel, Shape
 
 from tensor_engine.model_zoo.models import hdit_graph, mlp
 from .cached import cache
@@ -455,7 +456,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == 21
+    assert data["schema_version"] == 22
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -463,6 +464,32 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     assert loaded.base_sizes == traced.bases
     _check_rests_on(loaded, derivation, rules)
     assert any(item.consequence or item.special_cases for item in loaded.derivation_rests_on)    # links kept
+
+
+def test_a_unit_gauge_s_json_round_trips_its_rules_and_base_gains():
+    """A unit gauge's stepped rules rest on `UNIT_BASE_RATIOS`, and its JSON keeps each use's base gain, as `GraphModel`
+    with ``unit`` executes it (a tied lookup's 1, its head's 1/sqrt(d)); a muP rendering's keeps none."""
+    traced = trace(lambda width: GPT(width, n_layer=1, tied=True), lambda m: (torch.randint(0, 64, (2, 8)),),
+                   (16, 32), {"idx": "BT"})
+    derivation = derive(traced.graph)
+    rules = parameterize(derivation, ADAM, UnitInit())
+    assert all((UNIT_BASE_RATIOS in rule.assumes) == (rule.lr is not None) for rule in rules.values())
+    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases, gauge=UnitInit(),
+                        base_dims=traced.base_sizes)
+    loaded = load_rules(json.loads(json.dumps(data)))
+    assert loaded.rules == rules
+    base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
+    engine = GraphModel(traced.graph, derivation, rules,
+                        Shape(base, {"width": 1.0}, {stream: 1 for stream in blocks(traced.graph)}), unit=True)
+    assert loaded.base_gains == {op.output.name: gain for op, gain in engine.base_multiplier.items()}
+    assert {loaded.base_gains["wte.weight"], loaded.base_gains["lm_head"]} == {1.0, 16 ** -0.5}
+    mup = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes=traced.bases)
+    assert mup["base_gains"] == {} and load_rules(json.loads(json.dumps(mup))).base_gains == {}
+    with pytest.raises(ValueError, match="base_dims"):
+        export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases, gauge=UnitInit())
+    data["base_gains"] = {}
+    with pytest.raises(ValueError, match="base_gains"):
+        load_rules(data)
 
 
 def test_statuses_required_sizes_and_version():

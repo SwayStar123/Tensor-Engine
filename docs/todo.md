@@ -307,6 +307,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **P0.10 Library open ends** (10.1 graph equals model, 10.6–10.10, the intro's KeyError and constant-init refusals;
   architecture lint, index-level liveness, gauge directions, Modula follow-ups).
   → `research/library.md`
+  - Unit execution on the traced path (findings 2026-11-20), open: `GraphModel`'s `unit` flag is still separate from its
+    rules' gauge (read it from `Rule.unit`); `module_conformance` passes no `seq_len`, so it refuses a unit gauge's rules;
+    whether unit scaling should render eps per group (P152's factor E) is an experiment, not a rule yet; Llama's
+    unit constants need init statistics for RoPE's fixed tables (`scale` refuses them).
 - **Pooled first steps (task 134).** Carry `function_space` templates across position extents. Extend the joint Gram
   law to other input and cotangent laws, bound the independent-reading errors and resolve `expected_l1`'s one-use kurtosis.
 - **Attention query Gram.** Bound the random-score and readout-cotangent errors.
