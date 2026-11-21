@@ -58,12 +58,97 @@ def paddedInput (T : ℕ) (n : C → ℕ) : GenX.InMap :=
   fun {q} k G i => if i.val < n (S.inputClass k) then
     (Real.sqrt q / Real.sqrt (n (S.inputClass k))) * rowGate S T k (G i) else 0
 
+private theorem xin_paddedInput {T k : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p)
+    (hk : k < T) (n : C → ℕ) (G : Seeds n k) (j : Fin (outerWidth n)) :
+    GenX.xin (paddedInput S T n) G k j =
+      if j.val < n (S.inputClass k) then
+        scale (n (S.inputClass k)) (outerWidth n) * input S n (cropHistory S n G) j else 0 := by
+  simp only [GenX.xin, dite_eq_left le_rfl, Fin.castLE_refl, paddedInput]
+  by_cases hj : j.val < n (S.inputClass k)
+  · simp only [if_pos hj, rowGate, if_pos hk, scale, Real.sqrt_div (Nat.cast_nonneg _),
+      input, Spec.rowInput]
+    -- Moment freedom lets the rectangular query use the square query's zero moment vector.
+    rw [P.momentFree k hk (fun b => moments S n (cropHistory S n G) b) 0]
+    apply congrArg (fun u => (Real.sqrt (outerWidth n) / Real.sqrt (n (S.inputClass k))) *
+      (S.σ k * S.φ k 0 u))
+    funext t
+    rw [dif_pos t.isLt]
+    -- A matching history column contains row j because its width is the input width.
+    by_cases hc : S.outputClass t = S.inputClass k
+    · have ht : j.val < n (S.outputClass t) := by simpa only [hc] using hj
+      simp only [history, if_pos hc, cropHistory, dif_pos ht, rowIndex]
+    · simp only [history, if_neg hc]
+  · simp only [if_neg hj]
+
+private theorem crop_linear {T k : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p)
+    (hk : k < T) (htr : S.tr k = false) (n : C → ℕ) (hn : ∀ c, 0 < n c)
+    (W : Idx S.M (outerWidth n) → ℝ) (G : Seeds n k) (i : Fin (n (S.target (S.mat k)))) :
+    Ops.linear (1 / Real.sqrt (outerWidth n)) (blk W (S.mat k))
+        (GenX.xin (paddedInput S T n) G k) (rowIndex n (S.target (S.mat k)) i) =
+      Ops.linear (factor S n (S.mat k)) (matrix S (cropWeights S n W) (S.mat k))
+        (fun j => input S n (cropHistory S n G) j) i := by
+  let c := S.source (S.mat k)
+  let q := outerWidth n
+  let a := blk W (S.mat k) (rowIndex n (S.target (S.mat k)) i)
+  let x := input S n (cropHistory S n G)
+  have hc : S.inputClass k = c := by simp [Spec.inputClass, htr, c]
+  have hle : n c ≤ q := Finset.le_sup (mem_univ c)
+  have hscale : scale (n c) q * (1 / Real.sqrt q) = factor S n (S.mat k) :=
+    (factor_ratio (small := n c) ((hn c).trans_le hle)).symm
+  -- Only the source columns survive, and their weights are the entries of the cropped matrix.
+  simp only [Ops.linear_apply, xin_paddedInput S P hk n G, hc, mul_ite, mul_zero]
+  change (∑ j : Fin q, if j.val < n c then a j * (scale (n c) q * x j) else 0) *
+      (1 / Real.sqrt q) = (∑ j : Fin (n c), a (Fin.castLE hle j) * x j) * factor S n (S.mat k)
+  rw [sum_pad hle (fun j => a j * (scale (n c) q * x j))]
+  -- Pull the common multiplier out of the sum and cancel the square normalization.
+  calc
+    _ = (scale (n c) q * ∑ j : Fin (n c), a (Fin.castLE hle j) * x j) * (1 / Real.sqrt q) := by
+      rw [Finset.mul_sum]
+      apply congrArg (fun z : ℝ => z * (1 / Real.sqrt q))
+      exact Finset.sum_congr rfl fun j _ => mul_left_comm _ _ _
+    _ = _ := by
+      rw [← hscale]
+      ring
+
 theorem crop_execution {T k : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S T L p)
     (hf : S.Forward T) (hk : k ≤ T) (n : C → ℕ) (hn : ∀ c, 0 < n c)
     (W : Idx S.M (outerWidth n) → ℝ) :
     cropHistory S n (GenX.gvarsT S.mat (fun _ => false) (paddedInput S T n) (outerWidth n) k W) =
       execute S n (cropWeights S n W) k := by
-  sorry
+  induction k with
+  | zero => exact funext fun t => t.elim0
+  | succ k ih =>
+    have hlt : k < T := hk
+    have htr := hf k hlt
+    let G := GenX.gvarsT S.mat (fun _ => false) (paddedInput S T n) (outerWidth n) k W
+    have hG : cropHistory S n G = execute S n (cropWeights S n W) k := ih (Nat.le_of_succ_le hk)
+    funext t
+    refine Fin.lastCases ?_ (fun s => ?_) t
+    · rw [execute, Fin.snoc_last, ← hG]
+      let y := Ops.linear (1 / Real.sqrt (outerWidth n)) (blk W (S.mat k))
+        (GenX.xin (paddedInput S T n) G k)
+      have hout : S.outputClass k = S.target (S.mat k) := by simp [Spec.outputClass, htr]
+      -- Both histories extend the new target vector by zero on natural coordinates.
+      calc
+        _ = eg (fun i : Fin (n (S.outputClass k)) => y (rowIndex n (S.outputClass k) i)) := by
+          funext i
+          by_cases hi : i < n (S.outputClass k)
+          · simp only [cropHistory, Fin.val_last, eg, dif_pos hi, GenX.gvarsT, Fin.snoc_last,
+              Bool.false_eq_true, ite_false, y, G]
+          · simp only [cropHistory, Fin.val_last, eg, dif_neg hi]
+        _ = _ := by
+          rw [hout]
+          simp only [next, htr, Bool.false_eq_true, ite_false]
+          apply congrArg (fun v : Fin (n (S.target (S.mat k))) → ℝ => eg v)
+          exact funext fun i => crop_linear S P hlt htr n hn W G i
+    · rw [execute, Fin.snoc_castSucc]
+      refine Eq.trans ?_ (congrFun hG s)
+      funext i
+      by_cases hi : i < n (S.outputClass s)
+      · simp only [cropHistory, Fin.val_castSucc, dif_pos hi, GenX.gvarsT, Fin.snoc_castSucc, G]
+      · simp only [cropHistory, Fin.val_castSucc, dif_neg hi]
+
+#print axioms crop_execution
 
 /-- The first k innovation columns of a single experiment at horizon T. -/
 def prefixRows {T : ℕ} (k : ℕ) {n : C → ℕ} (E : Seeds n T) : Seeds n k :=
