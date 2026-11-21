@@ -165,8 +165,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Open: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`,
     `forward_zero`, `constants`, `changes`).
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
-    DeepSeek; `test_damping_regime.py` is 63 % of the slow tier. Parametric policy iteration for monotone
-    max-min-plus systems on the certified atlas terminates exactly.
+    DeepSeek; the V4 Adam derivation is ~45 CPU-min (built sweeps 1,475 s of it). Parametric policy iteration for
+    monotone max-min-plus systems on the certified atlas terminates exactly.
   - **O16 Precision (open part).** "unit crossover constant" (145 lists) rests on what no Lean statement fixes:
     propagation_split's share base in its leading term (140 lists, sole source of 130; `transpose_reuse_mixed` bounds
     it by 1, sound only in a dropped term), route_weights_split's constants (proved for one descent step; sole source
@@ -380,9 +380,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Stream solves past the free-pass budget.** A stream whose exact solve outgrows a `free` block's budget (four times
   the cap, fitted to DeepSeek: a model needing more repeats the refit) still sweeps to the 200-sweep cap, unsettled. A
   verified limit of an observed geometric phase is no proof (`_creeping`: a fixed point, not the least); `swept`
-  accepting an envelope whose one piece moves would be. test_damping_regime's DeepSeek case is 816 s against task
-  115's 10 min (derivation ~265 s, damping's evaluations ~540 s; 98 exact solves over 33 distinct states: a memo would
-  cut them).
+  accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
+  Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
+  over 33 distinct states: a memo would cut them).
 - **P0.12 Engine and test speed.** Targets 5 / 15 / 5 min (task 103: fast tier −28 to −37 % against master on two
   4-core hosts, 39:05 -> 24:44 and 51:58 -> 36:48; #148's release-gate Monte Carlo adds ~13 CPU-min at its counts);
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %;
