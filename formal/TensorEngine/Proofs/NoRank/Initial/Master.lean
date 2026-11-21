@@ -63,7 +63,8 @@ theorem cvp_of_pathwise_substitution {r : ℕ} {X : ℕ → Type*} [∀ n, Measu
   refine ((tendstoInMeasure_iff_norm.1 hout) ε hε).congr' (Eventually.of_forall fun n => ?_)
   have hs : MeasurableSet {x : X n | ε ≤ |T n (θ n x) x - t|} :=
     measurableSet_le measurable_const (((hT n).sub_const t).abs)
-  simpa only [Y, Real.norm_eq_abs] using
+  -- The preimage tests the same deviation on coordinate n of the product draw.
+  simpa only [Y, Real.norm_eq_abs, Set.preimage_ofPred_eq, Function.eval_apply] using
     (measurePreserving_eval_infinitePi ν n).measure_preimage hs.nullMeasurableSet
 
 variable {M d r K : ℕ} (P : Program M d r) (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ)

@@ -34,7 +34,8 @@ private theorem joint_encoded_args {a t k : ℕ} (μ : Fin d → ℝ) (A : Matri
   have hc := LocPL.comp_pl hpl (Θ := ℝ) (θ₀ := 0)
     (F := fun j _ v => Fin.append (C v) (IV.encRow μ A (fun i => v (Fin.natAdd t i)) k) j) fun j => by
       refine Fin.addCases (fun i => ?_) (fun i => ?_) j
-      · simpa only [Fin.append_left] using hC i
+      · -- Plx uses the constant real parameter at zero in this LocPL goal.
+        simpa only [GenX.Plx, Fin.append_left] using hC i
       · simp only [Fin.append_right]
         obtain ⟨L', p', hi⟩ := (IV.plx_encRow_self μ A k i).pl
         exact LocPL.comp_pl hi (F := fun b _ v => v (Fin.natAdd t b)) fun b => GenX.plx_coord _
@@ -65,7 +66,10 @@ theorem encoding_joint (μ : Fin d → ℝ) (A : Matrix (Fin d) (Fin d) ℝ)
     · simpa only [ProgramsAS.joinS, encKernel, if_neg hpre, if_neg hrun] using
         (GenX.plx_const (m := (r + 1) + a + a) 0).pl
   · -- The supplied scalar becomes the last moment coordinate of the terminal test.
-    simp only [stacked, encTest]
+    change ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (fun v =>
+      encTest μ A h (fun j => v (Fin.castAdd (d + K) j))
+        (fun i => v (Fin.natAdd ((r + 1) + (d + K)) i))) L p
+    simp only [encTest]
     apply joint_encoded_args (t := (r + 1) + (d + K)) μ A hh
     intro j
     refine Fin.addCases (fun i => ?_) (fun b => ?_) j
@@ -138,7 +142,10 @@ private theorem rows_restrict (c : Fin r → ℝ) {n : ℕ} (V : Fin n → Fin d
       -- Restriction followed by zero extension preserves every entry of the selected block.
       have hw : blk W (P.matIndex k) = blk (zeroExtend (IV.restr (d := 1) W)) (P.matIndex k) := by
         funext i j
-        simp only [Program.matIndex, hm, blk, zeroExtend, Fin.snoc_castSucc, IV.restr]
+        -- Both embeddings retain the numerical index of the original matrix.
+        have he : Fin.castAdd 1 w = w.castSucc :=
+          Fin.ext (by simp only [Fin.val_castAdd, Fin.val_castSucc])
+        simp only [Program.matIndex, hm, blk, zeroExtend, Fin.snoc_castSucc, IV.restr, he]
       rw [hw]
 
 /-- Encoding commutes with both evaluators at fixed scalar values, including singular Gaussian inputs. -/
@@ -221,7 +228,10 @@ private theorem joint_init {a k : ℕ} {f : (Fin a → ℝ) → (Fin k → ℝ) 
     Fin.append (fun i : Fin a => Fin.castAdd k i.castSucc) (Fin.natAdd (a + 1))
   have hp : GenX.Plx (fun x : Fin ((a + 1) + k) → ℝ => stacked f (fun j => x (keep j))) :=
     LocPL.comp_pl hpl (F := fun j (_ : ℝ) x => x (keep j)) (fun j => GenX.plx_coord (keep j))
-  simpa only [Joint, stacked, keep, Fin.append_left, Fin.append_right, Fin.init] using hp.pl
+  -- Expose the stacked function on its new domain before reducing the two blocks of keep.
+  change ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (fun x : Fin ((a + 1) + k) → ℝ =>
+    f (fun i => x (Fin.castAdd k i.castSucc)) (fun j => x (Fin.natAdd (a + 1) j))) L p
+  simpa only [stacked, keep, Fin.append_left, Fin.append_right] using hp.pl
 
 /-- A Moment uses an earlier scalar coordinate or its defining kernel, independently of the supplied last value. -/
 theorem moment_as_test (b : Fin (K + 1)) (hψ : Joint (P.ψ K)) :
@@ -251,8 +261,11 @@ theorem moment_as_test (b : Fin (K + 1)) (hψ : Joint (P.ψ K)) :
       change IV.momLimV P.matIndex P.tr P.σ (fixed P.input c) (fixed P.ψ c) μ A K K = _
       rw [IV.momLimV]
       refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
-      rw [IV.encPsi_add]
-      exact congrArg (fun m : Fin K → ℝ => fixed P.ψ c K m (P.limitRow μ S K c ξ)) (funext hm)
+      -- Decode the kernel at this Gaussian draw before replacing its scalar coordinates.
+      let z := GenX.zG (IV.encMat P.matIndex d) (IV.encTr P.tr d) (IV.encSig P.σ d)
+        (IV.encPhi μ A (fixed P.input c)) (d + K) θ ξ
+      exact (IV.encPsi_add (ψ := fixed P.ψ c) (μ := μ) (A := A) K (fun t => GenX.pg θ 4 t t) z).trans
+        (congrArg (fun m : Fin K → ℝ => fixed P.ψ c K m (P.limitRow μ S K c ξ)) (funext hm))
   · -- An earlier Moment is already available at the same scalar coordinate in every row.
     let h : Test r d K := fun m _ => m (Fin.natAdd r j.castSucc)
     refine ⟨h, ⟨1, 0, pseudoLipschitz_coord (Fin.castAdd (d + K) (Fin.natAdd r j.castSucc))⟩, ?_, ?_⟩
@@ -260,14 +273,15 @@ theorem moment_as_test (b : Fin (K + 1)) (hψ : Joint (P.ψ K)) :
       by_cases hn : n = 0
       · -- At width zero the defining average of the earlier Moment also divides by zero.
         subst n
-        simpa only [Program.evalWith, dif_pos j.isLt.le, Nat.cast_zero, div_zero] using
+        simpa only [Program.evalWith, Program.momentAt, Fin.val_castSucc, dif_pos j.isLt.le,
+          Nat.cast_zero, div_zero] using
           (IV.momV_eq (ψ := fixed P.ψ c) q.1 (P.rows K c q) j)
       · simp only [Program.evalWith, h, Fin.append_right, Fin.snoc_castSucc, Finset.sum_const,
           Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
         exact (mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr hn : (n : ℝ) ≠ 0)).symm
     · intro c s
-      simp only [Program.limitWith, h, Fin.append_right, Fin.snoc_castSucc, integral_const,
-        probReal_univ, one_smul]
+      simp only [Program.limitWith, h, Fin.append_right, Fin.snoc_castSucc, Fin.val_castSucc,
+        integral_const, probReal_univ, one_smul]
 
 /-- Readouts use the same extra scalar, evaluated by Moment in the sample and by ZMoment in the limit. -/
 theorem readout_as_test (o : Readout r d K) (ho : o.Regular) (hψ : Joint (P.ψ K)) :

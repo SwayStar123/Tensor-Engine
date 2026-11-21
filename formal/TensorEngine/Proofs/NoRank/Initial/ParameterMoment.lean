@@ -56,7 +56,11 @@ private theorem joint_ignoreExtra {u : ℕ} {f : (Fin (r + k) → ℝ) → (Fin 
     Fin.append (fun i => Fin.castAdd u (e i)) (Fin.natAdd ((r + 1) + k))
   have hc : GenX.Plx (fun x => stacked f (fun i => x (idx i))) :=
     LocPL.comp_pl hpl (Θ := ℝ) (θ₀ := 0) (F := fun i _ x => x (idx i)) fun i => GenX.plx_coord (idx i)
-  simpa only [Joint, stacked, he, Function.comp_def, idx, Fin.append_left, Fin.append_right] using hc.pl
+  -- Apply the enlarged kernel to both blocks so he can rewrite its scalar argument.
+  change ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (fun x : Fin (((r + 1) + k) + u) → ℝ =>
+    ignoreExtra (r := r) (k := k) f (fun i => x (Fin.castAdd u i))
+      (fun j => x (Fin.natAdd ((r + 1) + k) j))) L p
+  simpa only [stacked, he, Function.comp_def, idx, Fin.append_left, Fin.append_right] using hc.pl
 
 /-- Passing a scalar as a new parameter preserves all joint bounds and continuous scalar-only reads. -/
 theorem freeMoment_smooth {b : ℕ} (hP : SmoothThrough P K (b + 1)) :
