@@ -105,13 +105,107 @@ theorem classAverage_cvp : RowModel.ForPL fun f =>
   have hg := classAverage_freeze_reads c P hρ hn f Lf pf hf
   exact ((hg.add hc).congr fun m W => sub_add_cancel _ _).congr_lim (zero_add _)
 
+omit P hρ hn [Fintype C] in
+open Finset in
+/-- Jensen and PL growth bound the centered average by the moments of its joint reads. -/
+private theorem classRows_centered_pow_le {N : C → ℕ} (hnc : 0 < N c)
+    {f : (Fin (T + T) → ℝ) → ℝ} {Lf : ℝ} {pf : ℕ} (hf : Limits.PseudoLipschitz f Lf pf)
+    (a : ℝ) (q : ℕ) (W : WIdx S N → ℝ) :
+    |(∑ i : Fin (N c), f (classRows S T c N W i)) / N c - a| ^ (q + 1) ≤
+      (|f 0 - a| + |Lf|) ^ (q + 1) * defectBudget S N W T c ((pf + 1) * (q + 1)) := by
+  have hn' : (0 : ℝ) < N c := Nat.cast_pos.mpr hnc
+  let y := fun i : Fin (N c) => f (classRows S T c N W i) - a
+  let B := |f 0 - a| + |Lf|
+  let w := fun i : Fin (N c) => 1 + ((∑ b : Fin T, |outMoment S N W b|) +
+    ∑ l, |history S c (execute S N W T) i l|)
+  have hg : Limits.PseudoLipschitz (fun x => f x - a) Lf pf := fun u v => by simpa using hf u v
+  -- The sum of absolute scalar and history entries dominates the joint sup norm.
+  have hrow (i : Fin (N c)) : |y i| ^ (q + 1) ≤ B ^ (q + 1) * w i ^ ((pf + 1) * (q + 1)) := by
+    have hnorm : ‖classRows S T c N W i‖ ≤ (∑ b : Fin T, |outMoment S N W b|) +
+        ∑ l, |history S c (execute S N W T) i l| :=
+      (Limits.pi_norm_le_sum_abs _).trans_eq (sum_abs_append _ _)
+    have hbase : 1 + ‖classRows S T c N W i‖ ≤ w i := add_le_add le_rfl hnorm
+    have hy : |y i| ≤ B * w i ^ (pf + 1) :=
+      (hg.growth (classRows S T c N W i)).trans (mul_le_mul_of_nonneg_left
+        (pow_le_pow_left₀ (by positivity) hbase _) (add_nonneg (abs_nonneg _) (abs_nonneg _)))
+    rw [pow_mul, ← mul_pow]
+    exact pow_le_pow_left₀ (abs_nonneg _) hy _
+  -- Positive width lets us center each summand before applying finite Jensen.
+  have hcenter : (∑ i, f (classRows S T c N W i)) / N c - a = (∑ i, y i) / N c := by
+    simp only [y, sum_sub_distrib, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul,
+      sub_div, mul_div_cancel_left₀ _ hn'.ne']
+  have hJ := pow_sum_div_card_le_sum_pow (s := univ) (f := fun i => |y i|) (fun i _ => abs_nonneg _) q
+  rw [card_univ, Fintype.card_fin] at hJ
+  rw [hcenter, abs_div, abs_of_pos hn']
+  calc
+    _ ≤ ((∑ i, |y i|) / N c) ^ (q + 1) := pow_le_pow_left₀ (by positivity)
+      (div_le_div_of_nonneg_right (abs_sum_le_sum_abs _ _) hn'.le) _
+    _ = (∑ i, |y i|) ^ (q + 1) / (N c : ℝ) ^ q / N c := by rw [div_pow, div_div, ← pow_succ]
+    _ ≤ (∑ i, |y i| ^ (q + 1)) / N c := div_le_div_of_nonneg_right hJ hn'.le
+    _ ≤ (∑ i, B ^ (q + 1) * w i ^ ((pf + 1) * (q + 1))) / N c :=
+      div_le_div_of_nonneg_right (sum_le_sum fun i _ => hrow i) hn'.le
+    _ = B ^ (q + 1) * ((∑ i, w i ^ ((pf + 1) * (q + 1))) / N c) := by rw [← mul_sum, mul_div_assoc]
+    _ ≤ _ := mul_le_mul_of_nonneg_left
+      (avg_one_add_pow_le (S := S) N W (j := T) hnc (Nat.mul_pos (Nat.succ_pos pf) (Nat.succ_pos q)))
+      (pow_nonneg (add_nonneg (abs_nonneg _) (abs_nonneg _)) _)
+
 /-- P71 Proposition 9 bounds the joint test using moments of both its scalar and vector arguments. -/
 theorem classAverage_moments : RowModel.ForPL fun f =>
     let D := classRowModel S T c ρ n
     ∀ q : ℕ, ∃ H : ℝ, ∀ᶠ m in atTop,
       Integrable (fun W => |D.average f m W - D.expectation f| ^ q) (D.law m) ∧
         ∫ W, |D.average f m W - D.expectation f| ^ q ∂D.law m ≤ H := by
-  sorry
+  intro f Lf pf hf
+  let D := classRowModel S T c ρ n
+  let a := D.expectation f
+  change ∀ q : ℕ, ∃ H : ℝ, ∀ᶠ m in atTop,
+    Integrable (fun W => |D.average f m W - a| ^ q) (law S (n m)) ∧
+      ∫ W, |D.average f m W - a| ^ q ∂law S (n m) ≤ H
+  intro q
+  rcases q with _ | q
+  · refine ⟨1, Eventually.of_forall fun m => ?_⟩
+    simp only [pow_zero]
+    exact ⟨integrable_const 1, by simp⟩
+  -- A single pair of moment tables works at every eventually balanced width.
+  obtain ⟨R, hR⟩ := eventually_balanced hρ hn
+  obtain ⟨Mv, hMv⟩ := uniform_moments_feedback (R := R) S P
+  obtain ⟨Ms, hMs⟩ := uniform_scalar_moments_feedback (R := R) S P
+  let e := (pf + 1) * (q + 1)
+  let K := (|f 0 - a| + |Lf|) ^ (q + 1)
+  have hK : 0 ≤ K := pow_nonneg (add_nonneg (abs_nonneg _) (abs_nonneg _)) _
+  refine ⟨K * budgetBound Mv Ms T e, ?_⟩
+  filter_upwards [hR] with m ⟨ν, hbal⟩
+  -- Both blocks of the joint row are continuous functions of the finite Gaussian seed.
+  have hφ := fun k (hk : k < T) => P.continuous_input hk
+  have hψ := fun b (hb : b < T) => P.continuous_moment hb
+  have hμ : Continuous fun W : WIdx S (n m) → ℝ => fun b : Fin T => outMoment S (n m) W b :=
+    continuous_pi fun b => continuous_outMoment_of (n m) hφ hψ b.isLt
+  have hu (i : Fin (n m c)) : Continuous fun W : WIdx S (n m) → ℝ => history S c (execute S (n m) W T) i :=
+    continuous_pi fun l => by
+      unfold history
+      split_ifs
+      · exact continuous_execute_feedback S (n m) hφ hψ T le_rfl l i
+      · exact continuous_const
+  have havg : Continuous (D.average f m) :=
+    (continuous_finsetSum _ fun (i : Fin (n m c)) _ => hf.continuous.comp
+      ((Fin.continuous_append T T).comp (hμ.prodMk (hu i)))).div_const _
+  -- Integrate the pathwise bound using P71's scalar and empirical moment estimates.
+  refine integrable_integral_le ((havg.sub continuous_const).abs.pow (q + 1)).measurable
+    (fun W => pow_nonneg (abs_nonneg _) _) (mul_nonneg hK (by
+      unfold budgetBound
+      positivity)) ?_
+  refine (lintegral_mono fun W => ENNReal.ofReal_le_ofReal
+    (classRows_centered_pow_le (S := S) (T := T) c (N := n m) (hbal.pos c) hf a q W)).trans
+      (lintegral_ofReal_mul_le hK ?_)
+  refine P.lintegral_defectBudget_le (n m) le_rfl (Mo := Mv) (Ms := Ms) ?_ ?_ c e
+  · intro k hk r
+    obtain ⟨hi, hle⟩ := hMv (n m) ν hbal k hk r
+    rw [← ofReal_integral_eq_lintegral_ofReal hi (ae_of_all _ fun W => empMoment_nonneg (n m) W k r)]
+    exact ENNReal.ofReal_le_ofReal hle
+  · intro b hb r
+    obtain ⟨hi, hle⟩ := hMs (n m) ν hbal b hb r
+    rw [← ofReal_integral_eq_lintegral_ofReal hi (ae_of_all _ fun W => pow_nonneg (abs_nonneg _) r)]
+    exact ENNReal.ofReal_le_ofReal hle
 
 /-- P71 Theorem 1 in every integer mean for a jointly PL terminal read (TP3 [X:148-161]). -/
 theorem classAverage_powerMeans : (classRowModel S T c ρ n).PowerMeans := by
