@@ -1,6 +1,7 @@
 import Mathlib.Probability.HasLaw
 import TensorEngine.Proofs.ProgramsAS.Initial
 import TensorEngine.Proofs.Programs.General.X.MZdotId
+import TensorEngine.Proofs.Programs.Muon.TauGen
 import TensorEngine.Proofs.Programs.BPLikePlus.Parity
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
@@ -62,7 +63,28 @@ theorem gvarsV_readout_reflection (ro : Fin d → Bool) (hBP : BPLikeFeedback ma
 /-- ZMoment expressed on the full row, including a terminal moment after the last multiplication. -/
 theorem momLimV_eq_row_expect (hφ : JointPLV φ) (hψ : JointPLV ψ) {b : ℕ} (hb : b ≤ K) :
     α b = ∫ ξ, ψ b (fun t => α t) (rowPrefix hb (Z ξ)) ∂(stdPi (d + K)) := by
-  sorry
+  let A := CFC.sqrt S
+  let m : Fin (d + b) → ℝ :=
+    fun c => GenX.pg (thetaV mat tr σ φ ψ μ A K (d + b)) 4 c c
+  -- Encoding shifts each earlier scalar t to register d + t.
+  have hm : (fun t : Fin b => eg m (d + t.val)) = fun t : Fin b => α t := by
+    funext t
+    have ht : d + t.val < d + b := Nat.add_lt_add_left t.isLt d
+    rw [eg, dif_pos ht]
+    exact GenX.momStar_eq (encMat mat d) (encTr tr d) (encSig σ d)
+      (encPhi μ A φ) (encPsi μ A ψ) (K := d + K) ht
+  -- With m fixed, the encoded moment is a continuous test of the stage row.
+  obtain ⟨L, p, htest⟩ := (jointPL_encPsi μ A hψ).pl_moments (d + b) m
+  have hle : d + b ≤ d + K := Nat.add_le_add_left hb d
+  -- The stage integral equals the full-row prefix integral, including at b = K.
+  have hstage := GenX.Muon.integral_stage (encMat mat d) (encTr tr d) (encSig σ d)
+    (encPsi μ A ψ) (jointPL_encPhi μ A hφ) (d + K) (d + b)
+    (encPsi μ A ψ (d + b) m) htest.continuous (d + K) hle
+  refine hstage.symm.trans ?_
+  -- Decoding the restricted row gives the prefix of the decoded row.
+  apply integral_congr_ae
+  refine Filter.Eventually.of_forall fun ξ => ?_
+  rw [encPsi_add, hm, encRow_castLE]
 
 /-- Every earlier opposite output has zero mixed moment with the new input under the limiting row law. -/
 theorem opposite_output_input_zero (ro : Fin d → Bool) (hμ : ∀ i, ro i = true → μ i = 0)
