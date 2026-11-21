@@ -1,13 +1,13 @@
 """The Sinkhorn-balanced step's action, measured through the shipped path (`GraphModel`, `param_groups`,
-`EngineOptimizer`, float64): one step of one matrix alone from a zero state, and the width slope of what it moves on
-the training batch, against the shipped reading (`update_norms.BALANCED_POSITION_SUM`) and the mutant it replaced
-(Muon's flat spectrum at the rank the counts read), each at its own lr and through the lr ratio at the other's
+`EngineOptimizer`, float64): one step of one matrix alone from a zero state, and the width slope of what it moves on the
+training batch, against the shipped reading (`update_norms.BALANCED_POSITION_SUM`) and the mutant it replaced (Muon's
+flat spectrum at the rank the counts read at the base build), each at its own lr and through the lr ratio at the other's
 (`accepts`, calibrated on seed replicas). Cases: V4.1-Flash's readout under a fixed vocab (512, above the widths), its
 per-class logit change (the target's less the mean over classes) against the coherent gain (its RMS change is
 pre-asymptotic there: the other classes' incoherent part); a hidden matrix below its uses (512) on correlated inputs
-(tanh of 8 features), its output's RMS change against the derived change. Control: Muon on that hidden case follows
-its flat reading, so the difference is the step's own: Balanced keeps the gradient's spectrum, Muon flattens it. On
-inputs spanning the fan-in it is pre-asymptotic below the uses, as Adam's step is (n^0.63, n^0.59 per unit lr)."""
+(tanh of 8 features), its output's RMS change against the derived change. Control: Muon on that hidden case follows its
+flat reading, so the difference is the step's own: Balanced keeps the gradient's spectrum, Muon flattens it. On inputs
+spanning the fan-in it is pre-asymptotic below the uses, as Adam's step is (n^0.63, n^0.59 per unit lr)."""
 from __future__ import annotations
 
 from collections import namedtuple
@@ -17,7 +17,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, derive_for, parameterize
-from tensor_engine.assumptions import Structure
+from tensor_engine.assumptions import ExactRank, Structure
 from tensor_engine.calculus import ADAM, MUON, Assignment, Chain, read_rank
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
@@ -37,10 +37,13 @@ BALANCED = Assignment([(is_vector, ADAM, None), (is_matrix, Chain(Balanced()), N
 
 
 def _flat_mutant(monkeypatch) -> None:
-    """`Balanced` read as before: Muon's flat spectrum, capped at the rank the counts read (none where "full")."""
+    """`Balanced` read as before: Muon's flat spectrum, capped at the rank the counts read at the base build (the term
+    smallest there, with its exponents; none where it is the fans' min), as `read_rank` read it then."""
     def resolved(self, geometry):
         out = Balanced(momentum=self.momentum, tau=self.tau, iterations=self.iterations, side=self.side)
-        object.__setattr__(out, "rank", read_rank(geometry, self).rank)
+        chosen = min(read_rank(geometry, self).terms, key=lambda count: count.base)
+        fan = chosen.input in ("fan_in", "fan_out") and chosen.size == geometry.read_fan_in.min(geometry.fan_out)
+        object.__setattr__(out, "rank", "full" if fan else ExactRank.reading(chosen.size))
         return out
     monkeypatch.setattr(Balanced, "resolved", resolved)
     monkeypatch.setattr(Balanced, "structure", property(lambda self: Structure.FLAT))

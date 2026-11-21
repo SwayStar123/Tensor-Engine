@@ -50,11 +50,11 @@ BALANCED = Chain(Balanced(rank="auto"))
 NORMUON_ONE = Chain(with_settings(NORMUON_STEP, rank="one"), "normuon_rank_one")
 
 
-def mlp(positions=ONE, uses=None):
-    """Fixed input -> two hidden layers (width) -> fixed output with declared hard uses and P_eff."""
+def mlp(positions=ONE, uses=None, encoding="one_hot"):
+    """Fixed input (``encoding``) -> two hidden layers (width) -> fixed output with declared hard uses and P_eff."""
     g = Graph(uses=positions if uses is None else uses, positions=positions)
     d_in, h, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    x = g.act(g.linear(g.input("x", d_in), h, "W_in"), "relu", name="h0")
+    x = g.act(g.linear(g.input("x", d_in, encoding), h, "W_in"), "relu", name="h0")
     x = g.act(g.linear(x, h, "W_h1"), "relu", name="h1")
     g.loss(g.linear(x, d_out, "W_out"))
     return g
@@ -578,7 +578,7 @@ def test_sign_muon_reads_its_rank_off_the_gradient_alone():
     gradient's reading, with or without momentum, one use or four; "full" rests on `FULL_RANK_GRADIENT`, which declared
     counts read (`declared_rank`); a read fixed count above one term (or with momentum) is an `ExactRank` of exponent 0
     at the rank-one cap, resting on `SIGN_TERM_COUNT` alone (a declared one is refused: no count checks it); past step one the reading's crossings are unknown but for one
-    term without momentum; a growing count below the fans is refused."""
+    term without momentum; a growing count below the fans (dense inputs: no distinct-input cap) is refused."""
     one, several = (param_geometry(counted(mlp(), uses))["W_h1"] for uses in (1, 4))
     assert SignOrthogonal(rank="auto", momentum=0.0).resolved(one).rank == "one"
     assert SignOrthogonal(rank="auto", momentum=0.0).resolved(several).rank == ExactRank(ONE)
@@ -594,7 +594,7 @@ def test_sign_muon_reads_its_rank_off_the_gradient_alone():
     rank_one = SignOrthogonal(rank="one").assumes
     assert {SIGN_RANK_ONE_STEP, SIGN_TERM_COUNT, RANK_ONE_GRADIENT} <= set(rank_one)
     assert RANK_ONE_GRADIENT not in SignOrthogonal().assumes
-    growing = param_geometry(counted(mlp(uses=Mono.of(width=F(1, 2)))))["W_h1"]
+    growing = param_geometry(counted(mlp(uses=Mono.of(width=F(1, 2)), encoding="dense")))["W_h1"]    # no input cap
     with pytest.raises(DerivationError, match="keeps no rank cap"):
         SignOrthogonal(rank="auto").resolved(growing)
     for declared in (ExactRank(ONE), ExactRank(Mono.of(width=F(1, 2)))):     # only a read fixed count is checked
