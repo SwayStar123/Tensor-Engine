@@ -197,9 +197,11 @@ theorem average_compact_center :
       _ = _ := integral_add hfg hgv
   have ht : Continuous t := by
     refine continuous_iff_seqContinuous.2 fun {x c} hx => Metric.tendsto_nhds.2 fun ε hε => ?_
-    -- Choose increasing widths where each fixed parameter already approximates its own center.
-    have hfixed (j : ℕ) := average_subseq_center mat tr σ φ ψ K h hφ hψ hh (k := id)
-      strictMono_id (x := fun _ => x j) tendsto_const_nhds (ε / 2) (half_pos hε)
+    -- State each fixed-parameter estimate directly at width n before extracting increasing widths.
+    have hfixed (j : ℕ) : ∀ᶠ n in atTop, Integrable (T n (x j)) (matsLaw M n) ∧
+        (∫ W, |T n (x j) W - t (x j)| ∂(matsLaw M n)) < ε / 2 :=
+      average_subseq_center mat tr σ φ ψ K h hφ hψ hh (k := fun n : ℕ => n)
+        strictMono_id (x := fun _ => x j) (c := x j) tendsto_const_nhds (ε / 2) (half_pos hε)
     obtain ⟨k, hk, hfix⟩ := extraction_forall_of_eventually hfixed
     filter_upwards [average_subseq_center mat tr σ φ ψ K h hφ hψ hh hk hx (ε / 2) (half_pos hε)] with j hj
     obtain ⟨hi, he⟩ := hfix j
