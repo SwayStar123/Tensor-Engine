@@ -162,14 +162,82 @@ theorem feedback_opposite_orthogonal [Fintype C] (P : FeedbackPLProgram S T L p)
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / m) atTop (𝓝 (ρ c)))
     (k : Fin T) (i : Fin k) (hi : S.reverse k i) :
     (∫ h, S.feedbackRow ρ T (S.inputClass k) h (Fin.castLE k.isLt.le i) * X k h ∂ν) = 0 := by
-  sorry
+  let Y (m : ℕ) (W : WIdx S (n m) → ℝ) : ℝ := (∑ j : Fin (n m (S.inputClass k)),
+    execute S (n m) W k i j * input S (n m) (execute S (n m) W k) j) / n m (S.inputClass k)
+  let a := ∫ h, S.feedbackRow ρ T (S.inputClass k) h (Fin.castLE k.isLt.le i) * X k h ∂ν
+  have hY : CvP (fun m => law S (n m)) Y a := output_input_cvp S ρ P hρ n hn k i hi
+  -- Each reflected weight coordinate still has the standard Gaussian law.
+  have hflip (m : ℕ) : MeasurePreserving (S.reflectReadouts rd (N := n m))
+      (law S (n m)) (law S (n m)) := by
+    unfold Spec.reflectReadouts law
+    apply measurePreserving_pi (fun _ : WIdx S (n m) => gaussianReal 0 1)
+      (fun _ : WIdx S (n m) => gaussianReal 0 1) (f := fun z (x : ℝ) => if rd z.1 then -x else x)
+    intro z
+    cases rd z.1 with
+    | false => exact MeasurePreserving.id _
+    | true => exact ⟨measurable_neg, by simpa only [neg_zero] using (gaussianReal_map_neg (μ := 0) (v := 1))⟩
+  have href : CvP (fun m => law S (n m)) (fun m W => Y m (S.reflectReadouts rd W)) a :=
+    CvP.transport (fun m => (hflip m).measurable) (fun m => (hflip m).map_eq) hY
+  -- Once all CDCs have positive width, reflection negates every summand of the average.
+  obtain ⟨_, hbal⟩ := eventually_balanced hρ hn
+  have hodd : CvP (fun m => law S (n m)) (fun m W => -Y m W) a := by
+    refine CvP.congr_ae ?_ href
+    filter_upwards [hbal] with m hm
+    obtain ⟨_, hB⟩ := hm
+    exact Eventually.of_forall fun W => by
+      simp only [Y, reflected_output_input S rd hBP k i hi (n m) hB.pos W, Finset.sum_neg_distrib, neg_div]
+  -- Negation is continuous, so the same statistic has limits a and -a.
+  have he : a = -a := CvP.unique hodd (hY.comp (fun x : ℝ => -x) continuous_neg.continuousAt)
+  change a = 0
+  linarith only [he]
 
 /-- With orthogonal opposite outputs each cross vector vanishes before taking its pseudoinverse. -/
 theorem feedback_coef_zero (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
     (hz : ∀ (k : Fin T) (i : Fin k), S.reverse k i →
       (∫ h, S.feedbackRow ρ T (S.inputClass k) h (Fin.castLE k.isLt.le i) * X k h ∂ν) = 0) :
     ∀ k : Fin T, ((F).stage ρ k).coefVec F ρ k = 0 := by
-  sorry
+  have hH : HatLaw ν (((F).stage ρ T).hatCov T) id := ⟨measurable_id, Measure.map_id⟩
+  -- The terminal and stage-k inputs use the same coefficients on the first k rows.
+  have hinput (k : Fin T) (h : EuclideanSpace ℝ (Fin T)) :
+      ((F).stage ρ k).input F k k (padHats h) = X k h := by
+    rw [feedbackInput_eq_stage S ρ k h, ((F).stage ρ T).input_eq F k.isLt.le]
+    unfold Stage.input
+    apply congrArg (fun z : Fin k → ℝ => (F).rowInput z k)
+    exact (F).row_congr (fun _ ht j => ((F).stage_coef_of_le ρ k.isLt.le ht j).symm) (fun _ _ => rfl)
+  intro k
+  induction k using WellFoundedLT.induction with
+  | _ k ih =>
+    have hb : ((F).stage ρ k).cross F k = 0 := by
+      funext i
+      change ((F).stage ρ k).cross F k i = 0
+      by_cases hi : S.reverse k i
+      · let j := Fin.castLE k.isLt.le i
+        have hj : ((F).stage ρ j).coefVec F ρ j = 0 := ih j i.isLt
+        -- A reverse use writes to the CDC read by k.
+        have hc : S.outputClass j = S.inputClass k := by
+          change S.outputClass i = S.inputClass k
+          obtain ⟨hm, ht⟩ := hi
+          simp only [Spec.outputClass, Spec.inputClass, hm]
+          revert ht
+          cases S.tr i <;> cases S.tr k <;> simp
+        -- The earlier fit is zero, so its output in this CDC is the hat itself.
+        have hout (h : EuclideanSpace ℝ (Fin T)) : S.feedbackRow ρ T (S.inputClass k) h j = h j := by
+          simpa only [Spec.feedbackDot, hc, hj, Pi.zero_apply, zero_mul, ite_self, Finset.sum_const_zero,
+            sub_eq_zero] using feedback_dot_fit S ρ P hρ j h
+        -- Evaluate the stage cross moment under the final hat law and apply orthogonality.
+        calc
+          ((F).stage ρ k).cross F k i =
+              ∫ h, padHats h i * ((F).stage ρ k).input F k k (padHats h) ∂ν :=
+            (F).cross_coupling ρ (P.freeze_pl _) hρ k.isLt k.isLt.le le_rfl hH i hi
+          _ = ∫ h, S.feedbackRow ρ T (S.inputClass k) h j * X k h ∂ν := by
+            apply integral_congr_ae
+            exact Eventually.of_forall fun h => by
+              have hpad : padHats h i = h j := dif_pos j.isLt
+              rw [hpad, hinput k h, hout h]
+          _ = 0 := hz k i hi
+      · exact if_neg (show ¬ (F).reverse k i from hi)
+    -- The pseudoinverse sends the zero cross vector to zero, including at singular stages.
+    rw [Stage.coefVec, hb, Matrix.mulVec_zero, smul_zero]
 
 /-- The covariance of the class-c Gaussian, padded by zero on the other CDCs. -/
 def Spec.classCov (T : ℕ) (c : C) : Matrix (Fin T) (Fin T) ℝ := Matrix.of fun i j =>
