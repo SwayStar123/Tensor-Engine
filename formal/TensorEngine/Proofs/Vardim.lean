@@ -82,4 +82,20 @@ theorem cdc_plus_real_ratio_witness_identity_holds : cdc_plus_real_ratio_witness
     VardimReal.feedbackSpec_reads_moment, fun ρ hρ n hn => VardimReal.moment_feedback_real_ratio_instance ρ hρ n hn,
     VardimReal.moment_feedback_ratio_sensitive⟩
 
+theorem localize_moment_feedback_identity_holds : localize_moment_feedback_identity := by
+  intro C _ _ S T ρ r L p ν n P hρ hν hn
+  exact VardimReal.localize_moment_feedback P hρ hν hn
+
+theorem local_feedback_master_real_ratios_identity_holds : local_feedback_master_real_ratios_identity := by
+  intro C _ _ S T ρ r L p ν n P hρ hν hn
+  exact VardimReal.local_feedback_master_real_ratios P hρ hν hn
+
+theorem rms_norm_layer_norm_real_ratios_identity_holds : rms_norm_layer_norm_real_ratios_identity := by
+  intro ρ hρ n ν hν hn
+  exact VardimReal.rmsNorm_layerNorm_real_ratios ρ hρ hν hn
+
+theorem uniform_tight_empirical_abs_power_identity_holds : uniform_tight_empirical_abs_power_identity := by
+  intro C _ _ _ S T R hR hlocal k hk q hq δ hδ
+  exact VardimReal.uniform_tight_empiricalAbsPower S hR hlocal hk hq hδ
+
 end TensorEngine

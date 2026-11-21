@@ -17,6 +17,8 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimPL.PlusWitness",
     "TensorEngine.Proofs.Blocks.CDCFrozen",
     "TensorEngine.Proofs.Blocks.CDCMomentWitness",
+    "TensorEngine.Proofs.VardimEpsFree.NormWitness",
+    "TensorEngine.Proofs.VardimEpsFree.RatioBox",
 )
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.Blocks.CDCMasterSquare",
@@ -510,9 +512,9 @@ CDC_PLUS_MASTER_REAL_RATIOS = Claim(
         "executed and frozen programs, on the same weights, agree asymptotically (executed_frozen_gap, P71 Prop 12); "
         "the frozen program is moment free and pseudo-Lipschitz (FeedbackPLProgram.freeze_pl), so "
         "netsor_master_vardim_real_pl gives its limit; L^r from the width-uniform moments of "
-        "uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. NOT covered: normalisation without eps (only "
-        "locally pseudo-Lipschitz; P71 Thm 2 / Prop 13, in probability at a fixed ratio, not formalised), initial "
-        "arrays, almost-sure convergence."
+        "uniform_moments_feedback. Witness: cdc_plus_real_ratio_witness. Locally pseudo-Lipschitz feedback, including "
+        "normalisation without eps at positive limiting denominators, is covered in probability by "
+        "local_feedback_master_real_ratios. Initial arrays and almost-sure convergence remain open."
     ),
     terms=(),
     lean_identity="""
@@ -574,13 +576,115 @@ VardimReal.feedbackSpec.φ 2 (fun _ => 0) 0 ≠ VardimReal.feedbackSpec.φ 2 (fu
 """,
 )
 
+LOCALIZE_MOMENT_FEEDBACK = Claim(
+    name="localize_moment_feedback",
+    used_by="Ingredient of local_feedback_master_real_ratios. No rule consumes it",
+    statement=(
+        "P71 Proposition 13 for Gaussian CDC programs with measurable input and moment maps jointly "
+        "pseudo-Lipschitz on a box around the limiting scalar prefix, uniformly over history rows. Projecting "
+        "scalar reads onto that box gives globally jointly pseudo-Lipschitz feedback of the same degree. The "
+        "executions and scalar moments through the specified horizon agree exactly on the same weights when "
+        "the projected moments stay in the interior of the box. The exit probability tends to zero when the "
+        "widths divided by a diverging reference width converge to the fixed positive ratios. The result gives no rate."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {T : ℕ} {ρ : C → ℝ} {r L : ℝ} {p : ℕ}
+    {ν : ℕ → ℕ} {n : ℕ → C → ℕ},
+  VardimReal.LocalFeedbackPLProgram S T (S.alpha ρ) r L p →
+  (∀ c, 0 < ρ c) → Tendsto ν atTop atTop →
+  (∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) →
+    let α := S.alpha ρ
+    let Q := S.projectMoments α r
+    VardimReal.FeedbackPLProgram Q T (VardimReal.projectedPLConst α T r L p) p ∧
+      Tendsto (fun m => VardimReal.law S (n m) (VardimReal.staysInMomentBox Q T α r (n m))ᶜ) atTop (𝓝 0) ∧
+      ∀ m W, W ∈ VardimReal.staysInMomentBox Q T α r (n m) →
+        VardimReal.execute S (n m) W T = VardimReal.execute Q (n m) W T ∧
+          ∀ b < T, VardimReal.outMoment S (n m) W b = VardimReal.outMoment Q (n m) W b
+""",
+)
+
+LOCAL_FEEDBACK_MASTER_REAL_RATIOS = Claim(
+    name="local_feedback_master_real_ratios",
+    used_by="Fixed-ratio limit for locally pseudo-Lipschitz moment feedback. No rule consumes it",
+    statement=(
+        "P71 Theorem 2 for Gaussian CDC programs at a fixed positive real ratio vector (TP3 "
+        "thm:PLNetsorT+MasterTheoremVarDim [A:366-379], setup:netsortVarDim [A:311]). If the measurable inputs "
+        "and moment maps are jointly pseudo-Lipschitz near the limiting scalar prefix, uniformly in the history "
+        "rows, then all scalar moments and all class averages of pseudo-Lipschitz tests of the stacked output and "
+        "scaled nonlinear input rows converge in probability to the frozen-program limits. Every positive real "
+        "empirical absolute power of either kind of row coordinate is tight along the sequence. There is no rank "
+        "hypothesis. Almost-sure and L^r convergence are outside the claim, and identification of the frozen "
+        "limit with TP3's defn:ZVarDim [A:321] for moment feedback remains open."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [DecidableEq C] [Fintype C] {S : VardimReal.Spec C} {T : ℕ} {ρ : C → ℝ} {r L : ℝ} {p : ℕ}
+    {ν : ℕ → ℕ} {n : ℕ → C → ℕ},
+  VardimReal.LocalFeedbackPLProgram S T (S.alpha ρ) r L p →
+  (∀ c, 0 < ρ c) → Tendsto ν atTop atTop →
+  (∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) →
+    VardimReal.FixedRatioFeedbackLimit S T ρ n
+""",
+)
+
+RMS_NORM_LAYER_NORM_REAL_RATIOS = Claim(
+    name="rms_norm_layer_norm_real_ratios",
+    used_by="Nondegenerate witness for local_feedback_master_real_ratios. No rule consumes it",
+    statement=(
+        "P71 Corollary 14 witnessed by a two-class Gaussian program with h = Aᵀ1 and a second matrix applied to "
+        "h, its centered version, its ε-free LayerNorm and its ε-free RMSNorm. At every positive real ratio "
+        "vector the limiting centered variance and mean square of h both equal rho_true / rho_false > 0. In this "
+        "program the two outputs obtained after normalizing h have empirical mean squares converging in "
+        "probability to 1, and the whole program satisfies the fixed-ratio feedback limit. Zero limiting "
+        "denominators and L^r convergence are outside the claim."
+    ),
+    terms=(),
+    lean_identity="""
+∀ (ρ : Bool → ℝ), (∀ c, 0 < ρ c) → ∀ {n : ℕ → Bool → ℕ} {ν : ℕ → ℕ},
+  Tendsto ν atTop atTop → (∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) →
+    VardimReal.normalizationSpec.alpha ρ 2 = ρ true / ρ false ∧
+      VardimReal.normalizationSpec.alpha ρ 3 = ρ true / ρ false ∧
+      Programs.CvP (fun m => VardimReal.law VardimReal.normalizationSpec (n m))
+        (fun m W => VardimReal.empMoment VardimReal.normalizationSpec (n m) W 3 2) 1 ∧
+      Programs.CvP (fun m => VardimReal.law VardimReal.normalizationSpec (n m))
+        (fun m W => VardimReal.empMoment VardimReal.normalizationSpec (n m) W 4 2) 1 ∧
+      VardimReal.FixedRatioFeedbackLimit VardimReal.normalizationSpec 5 ρ n
+""",
+)
+
+UNIFORM_TIGHT_EMPIRICAL_ABS_POWER = Claim(
+    name="uniform_tight_empirical_abs_power",
+    used_by="Ratio-box tail bounds for locally pseudo-Lipschitz feedback. No rule consumes it",
+    statement=(
+        "P71 Proposition 17 for Gaussian CDC programs with a nonempty finite class set. If local joint "
+        "pseudo-Lipschitz regularity holds at the limiting scalar prefix for every ratio vector in [1, R] with "
+        "minimum coordinate 1, then each positive real empirical absolute power of an output or scaled nonlinear "
+        "input has a tail threshold uniform over all positive balanced width profiles, including small widths. "
+        "The local radii, constants and degrees may vary with the ratio. The conclusion is qualitative tightness, "
+        "with expectation bounds outside its scope."
+    ),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {R : ℝ},
+  1 ≤ R →
+  (∀ ρ : C → ℝ, (∀ c, 1 ≤ ρ c ∧ ρ c ≤ R) → (∃ c, ρ c = 1) →
+    ∃ (r L : ℝ) (p : ℕ), VardimReal.LocalFeedbackPLProgram S T (S.alpha ρ) r L p) →
+  ∀ {k : ℕ}, k < T → ∀ {q : ℝ}, 0 < q → ∀ {δ : ENNReal}, 0 < δ →
+    ∃ B : ℝ, ∀ N : C → ℕ, VardimReal.Balanced N R (VardimReal.minClassWidth N) →
+      VardimReal.law S N {W | B < VardimReal.empiricalAbsPower S N W k q} ≤ δ ∧
+      VardimReal.law S N {W | B < VardimReal.empiricalInputAbsPower S N W k q} ≤ δ
+""",
+)
+
 CLAIMS = (RECTANGULAR_MASTER_UNIV, RECTANGULAR_RELU_BACKPROP, RECTANGULAR_TRANSPOSE_LIMIT,
           RECTANGULAR_UNIV_WITNESS, STACKED_RELU_BACKPROP, CDC_CLASS_MASTER, CDC_CHANNEL_FACTORIZATION,
           CDC_EXPANSION_WITNESS, CDC_CLASS_UNIVERSALITY, CDC_IID_LAW, CDC_GAUSSIAN_KERNEL,
           CDC_CHANNEL_WITNESS, CDC_MASTER_COMMENSURATE, CDC_ZDOT_IDENTIFICATION,
           CDC_PLUS_MASTER_COMMENSURATE, CDC_MOMENT_FEEDBACK_WITNESS, CDC_SILU_UNIVERSALITY_WITNESS,
           CDC_MASTER_REAL_RATIOS, CDC_PLUS_MASTER_REAL_RATIOS,
-          CDC_PLUS_REAL_RATIO_WITNESS)
+          CDC_PLUS_REAL_RATIO_WITNESS, LOCALIZE_MOMENT_FEEDBACK, LOCAL_FEEDBACK_MASTER_REAL_RATIOS,
+          RMS_NORM_LAYER_NORM_REAL_RATIOS, UNIFORM_TIGHT_EMPIRICAL_ABS_POWER)
 EXTRA_THEOREMS = (
     "Blocks.RectMLP.executed", "Blocks.RectMLP.limit_energy", "Blocks.block_univ_expansion",
     "Blocks.RectangularTranspose.deviation_le",
