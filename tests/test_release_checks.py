@@ -1,6 +1,7 @@
-"""Executed checks on every release model (`experiments.release_models`, at its CPU sizes, whose rules are the
-released ones), so that a release model's wrong coefficient is a failing test or a listed miss (`tests/known_misses.py`,
-its model named: the miss fails every coefficient of that model and blocks the release, `tools/release_tree.py`).
+"""Executed checks on every release model (`experiments.release_models`, at its CPU sizes, whose rules are its traced
+release config's), so that a wrong init, multiplier, lr or eps exponent is a failing test or a listed miss
+(`tests/known_misses.py`, its model named: the miss fails every coefficient of that model and blocks the release,
+`tools/release_tree.py`). Weight decay is not exercised: the checks claim nothing about it.
 
 Conformance: `validate.module_conformance` on the traced module as released, width to 16 times its base. First step:
 each parameter group stepped alone on the shipped executor (`validate.measure_first_step`, the released rules), the
@@ -148,9 +149,9 @@ def test_the_release_models_are_the_known_miss_lists():
 
 @pytest.mark.slow       # a release-size derivation: up to 2 minutes and 13 GiB (DeepSeek-V4.1)
 @pytest.mark.parametrize("model", RELEASE_MODELS)
-def test_the_checked_rules_are_the_released_ones(model):
-    """The CPU sizes' rules equal the release sizes' but for their shape labels: the checks execute the released
-    coefficients."""
+def test_the_checked_rules_are_the_traced_release_rules(model):
+    """The CPU sizes' rules equal the release config's as traced here (`release_models`: V4.1 at V41_TRACE_SEQ, not its
+    training sequence) but for their shape labels."""
     released = release(model).rules
     arms._cached_engine.cache_clear()        # a release-size trace holds gigabytes
     checked = _release(model).rules
@@ -176,6 +177,10 @@ def _disagreements(a: dict, b: dict) -> list[str]:
     out = []
     for key, x in a.items():
         y = b[key]
+        if not (math.isfinite(x.measured) and math.isfinite(y.measured)):    # an output the step leaves unchanged
+            out += [] if not (math.isfinite(x.measured) or math.isfinite(y.measured)) else [
+                f"{key}: {x.measured} and {y.measured}, undefined in one block only"]
+            continue
         sx, sy = x.se ** 2, y.se ** 2
         if sx + sy == 0:        # an exact slope (a sign step's gain): equal blocks or a disagreement
             out += [] if x.measured == y.measured else [f"{key}: {x.measured} and {y.measured} at zero spread"]
@@ -207,7 +212,10 @@ def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypa
     model = RELEASE_MODELS[0]
     groups = {"release conformance": _conformance, "release first step": _first_steps}
     own = lambda keys, g: {k for k in keys if k[2] == g or k[2].startswith(f"{g} -> ")}  # noqa: E731
-    raised = lambda checks, k: checks(model, perturbed=target)[k].measured > checks(model)[k].measured  # noqa: E731
+    def raised(checks, k):     # a determinate row whose finite slope rose
+        before, after = checks(model)[k], checks(model, perturbed=target)[k]
+        finite = math.isfinite(before.measured) and math.isfinite(after.measured)
+        return after.undetermined is None and finite and after.measured > before.measured
     target = next(g for g in _stepped(_release(model))
                   if all(own(checks(model), g) and not own(_missed(checks(model)), g) for checks in groups.values()))
     fired = {group: _missed(checks(model, perturbed=target), underpowered=False) for group, checks in groups.items()}

@@ -56,12 +56,11 @@ _SIGN_STEP = ("undiagnosed: every hidden matrix's first step moves its own outpu
               "alignment c (n^-1/2 + d^-1/2) over n tokens and fan d crosses over at d ~ n, unplaced by the derivation")
 _KDA_GATE = ("undiagnosed: KDA's low-rank decay gate (f_down to a fixed rank, f_up back): f_down's gradient and value "
              "fall like width^-1/2 below the engine, f_up's value 1/2 below it, the gate's changes -0.3 to -0.5")
-_V41_OFFSETS = ("undiagnosed: half-integer offsets throughout DeepSeek-V4.1's mHC gates (base, alpha, fn: gradients "
-                "-1/2 to -1, values to -3/2 along width), its compressed attention's key / value gradients (-1/2) and "
-                "its Sinkhorn gradients along depth (-1/2)")
+_V41_OFFSETS = ("undiagnosed: width and depth offsets of DeepSeek-V4.1's rows, most half-integer, through its mHC "
+                "gates and compressed attention")
 _UNDERPOWERED = "unresolved: underpowered at 48 seeds (the needed count in its measured line), so not shown to pass"
-_FROZEN_ZERO = ("the derivation cannot evaluate a group's step alone: the other zero-init biases (mHC base, attention "
-                "sink) stay exactly zero, which no rule's scale expresses (`Need(grown)`)")
+_FROZEN_ZERO = ("the derivation cannot evaluate a group's step alone: the other mHC bias parameters stay exactly "
+                "zero, which the bias rule's scale cannot express (`Need(grown)`)")
 # The release models' misses (tests/test_release_checks.py at its CPU sizes): (model, group, cause, todo, {check key:
 # measured}); each fails every coefficient of its model (`verification.failed`) and blocks the release.
 _RELEASE = (
