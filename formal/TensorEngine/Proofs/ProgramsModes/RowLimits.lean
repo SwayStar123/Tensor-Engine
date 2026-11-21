@@ -185,7 +185,52 @@ theorem sampleLimit_products (hw : Tendsto width atTop atTop) (h : D.SymmetricRo
 theorem tight_selected_rows (h : D.SymmetricRows) (hmean : ForPL D.SingleMean) {r : ℕ}
     (s : ℕ → ℕ) (hs : StrictMono s) (β : ∀ j, Fin r ↪ Fin (width (s j))) :
     IsTightMeasureSet {((D.law (s j)).map (fun a i => D.row (s j) a (β j i))) | j} := by
-  sorry
+  classical
+  haveI : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob
+  let X (j : ℕ) (a : A (s j)) (i : Fin r) := D.row (s j) a (β j i)
+  have hX (j : ℕ) : Measurable (X j) :=
+    measurable_pi_iff.2 fun i => (measurable_pi_apply (β j i)).comp (h.measurable_row (s j))
+  -- The norm is a degree-zero test, so its selected-row means are eventually bounded.
+  let f := fun u : Fin d → ℝ => ‖u‖
+  have hf : Limits.PseudoLipschitz f 1 0 := fun u v => by
+    simpa [f] using abs_norm_sub_norm_le u v
+  obtain ⟨hint, hlim⟩ := hmean f 1 0 hf
+  let B := D.expectation f + 1
+  have htail : ∀ᶠ j in atTop, ∀ (i : Fin r) (R : ℝ), 0 < R →
+      D.law (s j) {a | R < ‖X j a i‖} ≤ ENNReal.ofReal (B / R) := by
+    filter_upwards [hs.tendsto_atTop.eventually (hlim 1 one_pos)] with j hj i R hR
+    have hB : (∫ a, ‖X j a i‖ ∂D.law (s j)) ≤ B :=
+      (sub_lt_iff_lt_add'.mp (abs_lt.mp (hj (β j i))).2).le
+    -- Markov's inequality uses integrability at the selected index.
+    calc
+      D.law (s j) {a | R < ‖X j a i‖} ≤ D.law (s j) {a | R ≤ ‖X j a i‖} :=
+        measure_mono fun a (ha : R < ‖X j a i‖) => ha.le
+      _ ≤ ENNReal.ofReal ((∫ a, ‖X j a i‖ ∂D.law (s j)) / R) :=
+        Programs.Univ.meas_ge_le_ofReal_integral (hint (s j) (β j i)).1 (fun a => norm_nonneg _) hR
+      _ ≤ _ := ENNReal.ofReal_le_ofReal (div_le_div_of_nonneg_right hB hR.le)
+  -- The limsup criterion absorbs the finite prefix of the sequence of laws.
+  refine isTightMeasureSet_range_of_tendsto_limsup_measure_norm_gt
+    (μ := fun j => (D.law (s j)).map (X j)) ?_
+  have hdiv : Tendsto (fun R : ℝ => B / R) atTop (𝓝 0) := tendsto_const_nhds.div_atTop tendsto_id
+  have hzero : Tendsto (fun R : ℝ => ENNReal.ofReal (B / R)) atTop (𝓝 0) := by
+    simpa only [ENNReal.ofReal_zero] using ENNReal.tendsto_ofReal hdiv
+  have hup : Tendsto (fun R : ℝ => (r : ℝ≥0∞) * ENNReal.ofReal (B / R)) atTop (𝓝 0) := by
+    simpa only [mul_zero] using ENNReal.Tendsto.const_mul hzero (Or.inr (ENNReal.natCast_ne_top r))
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hup
+    (Eventually.of_forall fun _ => zero_le) ((eventually_gt_atTop 0).mono fun R hR => ?_)
+  refine limsup_le_of_le (by isBoundedDefault) (htail.mono fun j hj => ?_)
+  change ((D.law (s j)).map (X j)) {x | R < ‖x‖} ≤ _
+  rw [Measure.map_apply (hX j) (measurableSet_lt measurable_const measurable_norm)]
+  -- The tuple tail lies in the union of its row tails, which is empty when r = 0.
+  calc
+    D.law (s j) ((X j) ⁻¹' {x | R < ‖x‖}) ≤ D.law (s j) (⋃ i, {a | R < ‖X j a i‖}) := by
+      refine measure_mono fun a ha => ?_
+      by_contra hnone
+      simp only [Set.mem_iUnion, Set.mem_ofPred_eq, not_exists, not_lt] at hnone
+      exact absurd ha (not_lt.2 ((pi_norm_le_iff_of_nonneg hR.le).2 hnone))
+    _ ≤ ∑ i, D.law (s j) {a | R < ‖X j a i‖} := measure_iUnion_fintype_le _ _
+    _ ≤ ∑ _i : Fin r, ENNReal.ofReal (B / R) := sum_le_sum fun i _ => hj i R hR
+    _ = _ := by simp only [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
 
 /-- Tightness and the separating product algebra give bounded continuous tests (TP3 [X:103-116]). -/
 theorem sampleLimit_of_products (h : D.SymmetricRows) (hmean : ForPL D.SingleMean) {r : ℕ}
