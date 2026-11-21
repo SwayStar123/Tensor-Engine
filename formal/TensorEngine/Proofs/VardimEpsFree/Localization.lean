@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Blocks.RectZdot.RayTransfer
 import TensorEngine.Proofs.VardimEpsFree.Projection
 import TensorEngine.Proofs.VardimPL.PlusMaster
 
@@ -15,7 +16,22 @@ variable {C : Type} [DecidableEq C] {S : Spec C} {T : ℕ} {α : ℕ → ℝ} {r
 theorem row_projectMoments_freeze (S : Spec C) (α β γ : ℕ → ℝ) (r : ℝ)
     (h : ∀ b < T, projectMoment (α b) r (β b) = γ b) (a : ℕ → ℕ → ℝ) (z : ℕ → ℝ) :
     ((S.projectMoments α r).freeze β).row a z T = (S.freeze γ).row a z T := by
-  sorry
+  induction T with
+  | zero => rfl
+  | succ k ih =>
+    have hrow : ((S.projectMoments α r).freeze β).row a z k = (S.freeze γ).row a z k :=
+      ih (fun b hb => h b (Nat.lt_succ_of_lt hb))
+    -- Each correction reads a frozen scalar prefix strictly before its input instruction.
+    have hφ (i : Fin k) :
+        ((S.projectMoments α r).freeze β).φ i 0 = (S.freeze γ).φ i 0 :=
+      congrArg (S.φ i) (funext fun b : Fin (i : ℕ) =>
+        h b (lt_trans b.isLt (Nat.lt_succ_of_lt i.isLt)))
+    have hinput (u : Fin k → ℝ) (i : Fin k) :
+        ((S.projectMoments α r).freeze β).rowInput u i = (S.freeze γ).rowInput u i := by
+      unfold Spec.rowInput
+      rw [hφ i]
+    -- Append the same hat and correction sum to the common prefix.
+    simp only [Spec.row, hrow, hinput]
 
 /-- Prop 13 preserves the Gaussian covariance and transpose corrections at every frozen stage. -/
 theorem stage_projectMoments_freeze (S : Spec C) (α β γ : ℕ → ℝ) (r : ℝ) (ρ : C → ℝ)
@@ -146,7 +162,33 @@ theorem cvp_of_reference_width (S : Spec C) (Y : ∀ N : C → ℕ, (WIdx S N �
       CvP (fun m => law S (N m)) (fun m => Y (N m)) a)
     (hν : Tendsto ν atTop atTop) (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / ν m) atTop (𝓝 (ρ c))) :
     CvP (fun m => law S (n m)) (fun m => Y (n m)) a := by
-  sorry
+  classical
+  intro ε hε
+  -- Every subsequence has a further subsequence with distinct, increasing reference widths.
+  refine tendsto_of_subseq_tendsto fun s hs => ?_
+  obtain ⟨g, hg, hstrict⟩ := Blocks.exists_strictMono_comp (hν.comp hs)
+  let idx (j : ℕ) := s (g j)
+  let w (j : ℕ) := ν (idx j)
+  have hi : Tendsto idx atTop atTop := hs.comp hg.tendsto_atTop
+  have hw : StrictMono w := hstrict
+  -- Use the selected profiles at their widths and round the target ratios up elsewhere.
+  let N (m : ℕ) : C → ℕ :=
+    if hm : ∃ j, w j = m then n (idx hm.choose) else fun c => ⌈ρ c * m⌉₊
+  have hN (c : C) : Tendsto (fun m => (N m c : ℝ) / m) atTop (𝓝 (ρ c)) := by
+    have hceil : Tendsto (fun m : ℕ => (⌈ρ c * m⌉₊ : ℝ) / m) atTop (𝓝 (ρ c)) :=
+      (tendsto_nat_ceil_mul_div_atTop (hρ c).le).comp tendsto_natCast_atTop_atTop
+    have hsel : Tendsto (fun j => (n (idx j) c : ℝ) / w j) atTop (𝓝 (ρ c)) :=
+      (hn c).comp hi
+    refine (Blocks.tendsto_extend hw hceil hsel).congr fun m => ?_
+    by_cases hm : ∃ j, w j = m
+    · simp only [N, dif_pos hm, hm.choose_spec]
+    · simp only [N, dif_neg hm]
+  -- Pull back the deviation probabilities along the increasing widths.
+  refine ⟨g, ((h N hN ε hε).comp hw.tendsto_atTop).congr fun j => ?_⟩
+  have hm : ∃ l, w l = w j := ⟨j, rfl⟩
+  have heq : hm.choose = j := hw.injective hm.choose_spec
+  have hprofile : N (w j) = n (idx j) := by simp only [N, dif_pos hm, heq]
+  exact congrArg (fun p : C → ℕ => law S p {x | ε ≤ |Y p x - a|}) hprofile
 
 theorem projected_outMoment_cvp (P : LocalFeedbackPLProgram S T (S.alpha ρ) r L p)
     (hρ : ∀ c, 0 < ρ c) (hν : Tendsto ν atTop atTop)
