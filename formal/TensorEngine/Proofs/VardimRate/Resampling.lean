@@ -82,7 +82,8 @@ private theorem xin_paddedInput {T k : ℕ} {L : ℝ} {p : ℕ} (P : PLProgram S
     by_cases hc : S.outputClass t = S.inputClass k
     · have ht : j.val < n (S.outputClass t) := by simpa only [hc] using hj
       -- Re-embedding the cropped row preserves its index, and the prefix preserves t.
-      simp only [history, if_pos hc, cropHistory, dif_pos ht, rowIndex, Fin.castLE_mk, Fin.eta]
+      simp only [history, if_pos hc, cropHistory, dif_pos ht, rowIndex, Fin.eta]
+      exact congrArg (fun r => G r t) (Fin.ext rfl)
     · simp only [history, if_neg hc]
   · simp only [if_neg hj]
 
