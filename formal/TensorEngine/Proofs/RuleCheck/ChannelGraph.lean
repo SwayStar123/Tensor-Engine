@@ -154,16 +154,16 @@ theorem deltaChannels_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx 
     (hplain : Plain op) :
     UpperSum A r qS tS ∧ UpperSum A r qL tL ∧ UpperSum A r qP tP ∧ UpperSum A r qGr tG := by
   obtain ⟨nx, ndS, ndL, ndP, ndG, nmu, nG, ns2, nkk, nGq, nP⟩ := h0
-  have hrows (dx : Option Exp) : dx = none ∨ st ≠ "flat" ∨ op.routedOutputSize = none :=
-    .inr (.inr (OpInfo.routedOutputSize_of_no_support hplain))
+  have hrows : st ≠ "flat" ∨ op.routedOutputSize = none :=
+    .inr (OpInfo.routedOutputSize_of_no_support hplain))
   have e1 := delta_linear_eq op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf x σ mu gr dS
-    (fun d hd => hpg d (.inl hd)) (hrows dS) xr dr1 (.inl hplain)
+    (fun d hd => hpg d (.inl hd)) hrows xr dr1 (.inl hplain)
   have e2 := delta_linear_eq op hk { ctx with channel := "local" } st hst rk hrank gs hug pg k hf x σ none gr dL
-    (fun d hd => hpg d (.inr (.inl hd))) (hrows dL) xr dr2 (.inl hplain)
+    (fun d hd => hpg d (.inr (.inl hd))) hrows xr dr2 (.inl hplain)
   have e3 := delta_linear_eq op hk { ctx with channel := "prop" } st hst rk hrank gs hug pg k hf x σ none gr dP
-    (fun d hd => hpg d (.inr (.inr (.inl hd)))) (hrows dP) xr dr3 (.inl hplain)
+    (fun d hd => hpg d (.inr (.inr (.inl hd)))) hrows xr dr3 (.inl hplain)
   have e4 := delta_linear_eq op hk { ctx with channel := "prop_grown" } st hst rk hrank gs hug pg k hf x σ none gr dG
-    (fun d hd => hpg d (.inr (.inr (.inr hd)))) (hrows dG) xr dr4 (.inl hplain)
+    (fun d hd => hpg d (.inr (.inr (.inr hd)))) hrows xr dr4 (.inl hplain)
   simp [deltaChannels, e1, e2, e3, e4] at h
   obtain ⟨hts, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
   simp only [Prod.mk.injEq] at hts

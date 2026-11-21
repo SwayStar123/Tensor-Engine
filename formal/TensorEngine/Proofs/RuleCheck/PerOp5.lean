@@ -70,7 +70,7 @@ theorem delta_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (
     (gs : List Exp) (hug : linearUpdateGains op st rk = pure gs) (pg k : Exp)
     (hf : ctx.factor = some k) (x σ : Exp) (mu gr dx : Option Exp)
     (hpg : ∀ d ∈ dx, propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions d) = pure pg)
-    (hrows : dx = none ∨ st ≠ "flat" ∨ op.routedOutputSize = none)
+    (hrows : st ≠ "flat" ∨ op.routedOutputSize = none)
     (xr : List Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (delta op (x :: xr) (dx :: dr) (some ⟨some σ, mu, gr⟩) ctx).run s = .ok (ts, s'))
     (q qloc qx qdx qmu qG s2 kk Gq P : ℝ → ℝ) (hx : Upper A r qx x) (hdx : OptScale A r qdx dx)
