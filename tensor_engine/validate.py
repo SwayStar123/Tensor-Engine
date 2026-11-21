@@ -1037,26 +1037,32 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             m = None if r is None else rules[name].multiplier + r.grad
         if m is None:
             raise ValueError(f"{quantity} {name}: the derivation has no exponent to compare with")
-        if key in unsound:
-            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
-                f"its derived exponent rests on rule requirements violated along {axis}, so bounds nothing: "
-                f"{[v.issue for v in unsound[key]]}")))
-            continue
-        if key in crossed:
-            checks.append(Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), undetermined=(
-                f"measured across a crossover of its derived exponent, so it has none over ratios {tuple(ratios)}: "
-                f"{'; '.join(map(str, crossed[key]))}")))
-            continue
-        engine = engine_slope(m, axis, ratios)
-        bound, floor = one_sided.get(key), None
-        if bound is not None and bound.floor is not None:
-            floor = engine_slope(bound.floor, axis, ratios)
-            if floor >= engine:
-                bound, floor = None, None       # its attained part leads over these ratios: two-sided here
         stated = d.stated + (gradient_regimes if quantity in ("grad", "param") else ())
-        checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
-                            stated=tuple(dict.fromkeys(stated))))
+        checks.append(compared(key, m, f, len(seeds[0]), axis, ratios, unsound=unsound, crossed=crossed,
+                               one_sided=one_sided, stated=stated))
     return checks
+
+
+def compared(key, m, f: Fit, seeds: int, axis: str, ratios, *, unsound: Mapping, crossed: Mapping,
+             one_sided: Mapping, stated=()) -> Check:
+    """Row ``key``'s check of exponent ``m`` against slope ``f``: undetermined where it rests on violated requirements
+    (``unsound``) or a crossover the ratios cross (``crossed``), one-sided where ``one_sided`` bounds it."""
+    quantity, name = key
+    if key in unsound:
+        return Check(quantity, name, math.nan, f.slope, f.se, seeds, undetermined=(
+            f"its derived exponent rests on rule requirements violated along {axis}, so bounds nothing: "
+            f"{[v.issue for v in unsound[key]]}"))
+    if key in crossed:
+        return Check(quantity, name, math.nan, f.slope, f.se, seeds, undetermined=(
+            f"measured across a crossover of its derived exponent, so it has none over ratios {tuple(ratios)}: "
+            f"{'; '.join(map(str, crossed[key]))}"))
+    engine = engine_slope(m, axis, ratios)
+    bound, floor = one_sided.get(key), None
+    if bound is not None and bound.floor is not None:
+        floor = engine_slope(bound.floor, axis, ratios)
+        if floor >= engine:
+            bound, floor = None, None       # its attained part leads over these ratios: two-sided here
+    return Check(quantity, name, engine, f.slope, f.se, seeds, bound, floor, stated=tuple(dict.fromkeys(stated)))
 
 
 def engine_slope(m, axis, ratios) -> float:
@@ -2731,12 +2737,23 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
 
 
 def _record_pass(graph, model, inputs, *, batch: int, seq: int, data):
-    """One recorded forward and backward pass on random targets (``data``'s laws; the mean loss, `mean_loss`):
-    (logits, recording, loss input), the recording holding every activation with its gradient."""
-    (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
-    (t_out,) = graph.loss_inputs
-    mean_loss(graph, [logits], draw_targets(data, batch, seq, logits.shape[-1]), batch).backward()
+    """One recorded forward and backward pass on random targets (``data``'s laws; the mean loss over every loss input,
+    `mean_loss`): (logits, recording, loss input) of the one class output (a top-k selector's pairwise scores train
+    through their own objective, `_objective`), the recording holding every activation with its gradient."""
+    outputs, rec = model(None, record=True, retain_grad=True, inputs=inputs)
+    t_out = _class_output(graph, outputs)
+    logits = outputs[graph.loss_inputs.index(t_out)]
+    mean_loss(graph, outputs, draw_targets(data, batch, seq, logits.shape[-1]), batch).backward()
     return logits, rec, t_out
+
+
+def _class_output(graph, outputs):
+    """The one loss input whose executed value (of ``outputs``) is not pairwise: the classes a target law draws."""
+    found = [t for t, y in zip(graph.loss_inputs, outputs) if y.dim() != 3 + len(t.dims)]
+    if len(found) != 1:
+        raise UnsupportedMeasurementError(f"{len(found)} class loss inputs {[t.name for t in found]}: one draws the "
+                                          "targets and the logits read")
+    return found[0]
 
 
 def backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
@@ -2881,7 +2898,8 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
         EngineOptimizer(pgroups).step()
         _set_rng_states(masks)                      # the same dropout masks as the recorded forward
         with torch.no_grad():
-            (after,), recorded = model(None, record=True, inputs=inputs)
+            outputs, recorded = model(None, record=True, inputs=inputs)
+        after = outputs[graph.loss_inputs.index(t_out)]
         moved = {key: saved[key] - p.detach() for key, p in keys.items()}
         with torch.no_grad():
             for key, p in keys.items():
@@ -2905,7 +2923,8 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
         df = (after - before) / eta
         aligned[name] = float(-(df * dl).sum()) / dl_norm
         rms[name] = float(df.pow(2).mean().sqrt())
-        changes[name] = {t: _rms([_change(x, y) for x, y in zip(recorded[t], rec[t])]) / eta for t in recorded}
+        changes[name] = {t: _rms([_change(x, y) for x, y in zip(recorded[t], rec[t], strict=True)]) / eta
+                         for t in recorded}
     for table, quantity in ((gain, "gain"), (l1, "gradient l1 norm"), (f2, "gradient squared norm"),
                             (fro, "step norm"), (aligned, "aligned change"), (rms, "function-space step RMS")):
         for key, value in table.items():

@@ -20,7 +20,8 @@ from scipy import stats
 from experiments.release import arms
 from experiments.release_models import names, release
 from tensor_engine import ADAM, Mono
-from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, Check, fit, measure_first_step,
+from tensor_engine.bounds import bounds
+from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, STACK_RATIOS, compared, fit, measure_first_step,
                                     module_conformance, n_tests)
 from tests import cached, known_misses
 from tests.known_misses import RELEASE_MODELS, listed
@@ -75,8 +76,10 @@ def _stepped(r):
 @cached.cache
 def _first_steps(model, first_seed=0, perturbed=None) -> dict:
     """{("width", "delta", "group -> tensor"): Check}: each stepped group's first step alone, its layer outputs'
-    change slope along width against the derivation's with that group alone stepped."""
-    from tests.slope_null import alone, predicted
+    change slope along width against the derivation with that group alone stepped, read as conformance reads a
+    change row (`validate.compared`: undetermined across a crossover or on violated requirements, one-sided where
+    bounded)."""
+    from tests.slope_null import alone, evaluated
     r = _release(model)
     graph, d = r.traced.graph, r.derivation
     batch, seq = r.example(None)[0].shape
@@ -89,12 +92,17 @@ def _first_steps(model, first_seed=0, perturbed=None) -> dict:
     x = np.log(np.array(WIDTH_RATIOS, dtype=float))
     checks = {}
     for g in groups:
-        engine = predicted(d, alone(d, g))
-        for t in _layer_outputs(graph, g):
+        e = evaluated(d, alone(d, g))
+        unsound = e.unsound_along({"width": Fraction(1)})
+        crossed = e.crossed_along("width", WIDTH_RATIOS, step=1, tolerance=SMALL_SIZES)
+        one_sided = bounds(e, e, "width", ADAM)
+        outputs = _layer_outputs(graph, g)
+        assert outputs, f"{g} writes no tensor: its first step goes unchecked"
+        for t in outputs:
             slope = fit(x, [[m.changes[g][t] for m in runs[ratio]] for ratio in WIDTH_RATIOS], 1)
-            name = f"{g} -> {t}"
-            checks["width", "delta", name] = Check("delta", name, engine["delta", t], slope.slope, slope.se,
-                                                   STEP_SEEDS)
+            check = compared(("delta", t), e.delta[t], slope, STEP_SEEDS, "width", WIDTH_RATIOS, unsound=unsound,
+                             crossed=crossed, one_sided=one_sided, stated=e.stated)
+            checks["width", "delta", f"{g} -> {t}"] = replace(check, name=f"{g} -> {t}")
     return checks
 
 
@@ -121,10 +129,14 @@ def _ratchet(group, model, checks):
 
 
 def test_the_release_models_are_the_known_miss_lists():
+    """Every miss charged to a release model names one of them and one of this file's groups, so a ratchet reads it."""
     assert names() == RELEASE_MODELS
+    groups = {"release conformance", "release first step"}
+    charged = [m for m in known_misses.MISSES if m.model]
+    assert [m for m in charged if m.model not in RELEASE_MODELS or m.group not in groups] == []
 
 
-@pytest.mark.slow       # a release-size derivation: up to 2 minutes and 17 GiB (DeepSeek-V4.1)
+@pytest.mark.slow       # a release-size derivation: up to 2 minutes and 13 GiB (DeepSeek-V4.1)
 @pytest.mark.parametrize("model", RELEASE_MODELS)
 def test_the_checked_rules_are_the_released_ones(model):
     """The CPU sizes' rules equal the release sizes' but for their shape labels: the checks execute the released
@@ -177,11 +189,10 @@ def test_the_seed_margin_is_calibrated_on_a_held_out_block(model, checks, seeds)
 
 @pytest.mark.slow
 def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypatch):
-    """On a release model, the first stepped parameter whose own checks pass (those named after it: its value and
-    its layer output in conformance, its layer outputs' first-step changes) gets its lr exponent shifted by
-    PERTURBATION, the derivation unchanged: an own check of each kind then fails (beyond the margin, not underpowered,
-    so noise cannot pass the control), the ratchet fails until they are listed, and listed they make the release tree
-    refuse."""
+    """One model stands for the shared machinery: its first stepped parameter whose own checks (named after it, or its
+    first-step changes) all pass gets its lr exponent shifted by PERTURBATION, the derivation unchanged. An own check
+    of each kind then fails at a finite slope (beyond the margin, not underpowered), each ratchet rejects it unlisted,
+    and listed it makes the release tree refuse."""
     from tests.test_release_tree import Rules
     from tools import release_tree
     model = RELEASE_MODELS[0]
@@ -190,10 +201,12 @@ def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypa
     target = next(g for g in _stepped(_release(model))
                   if all(own(checks(model), g) and not own(_missed(checks(model)), g) for checks in groups.values()))
     fired = {group: _missed(checks(model, perturbed=target), underpowered=False) for group, checks in groups.items()}
-    assert all(own(found, target) for found in fired.values()), fired
     for group, checks in groups.items():
-        with pytest.raises(AssertionError, match="unlisted"):
+        planted_keys = own(fired[group], target)
+        assert planted_keys and all(math.isfinite(checks(model, perturbed=target)[k].measured) for k in planted_keys)
+        with pytest.raises(AssertionError, match="unlisted") as rejected:
             _ratchet(group, model, checks(model, perturbed=target))
+        assert any(repr(k) in str(rejected.value) for k in planted_keys)
     planted = tuple(known_misses.Miss(group, key, why, "planted", "none", model=model)
                     for group, found in fired.items() for key, why in found.items())
     others = tuple(m for m in known_misses.MISSES if not m.model)    # the gate is silent without release misses
