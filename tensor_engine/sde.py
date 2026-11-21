@@ -108,7 +108,8 @@ NO_JOINT_DRIFT_DIFFUSION_SCALING = (
 )
 NO_ISO_HORIZON_FAMILY = (
     "no iso-horizon family: the mean gradient and the step's gradient noise violate 2 * mean_gradient - "
-    "2 * step_noise = batch/tokens, so the run's drift and diffusion do not both stay Theta(1)"
+    "2 * step_noise = batch/tokens, so the run's drift and diffusion do not both stay Theta(1); the batch and duration "
+    "factors are derived on the family only (`TrainingScale.noise_dominated`)"
 )
 
 ISO_HORIZON = Stated(
@@ -121,6 +122,46 @@ ISO_HORIZON = Stated(
     "2026-11-10). The constant decay horizon is a trajectory-matching choice, not by itself a claim of final-loss "
     "optimality.",
 )
+UNREAD_DURATION_EXPONENT = (
+    "an asserted duration exponent sets a joint drift-diffusion match's tokens power; a declared response or a "
+    "mean-dominated drift-only rule takes its D power from its own statement instead (the whole schedule refused)"
+)
+
+
+def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
+    """The premise setting a joint drift-diffusion match's tokens power: ``gamma`` asserted, ``matched`` its own."""
+    return Stated(
+        "asserted duration exponent",
+        f"The tuned lr * gain / Delta (the effective step) scales as D^{gamma} at the parameter's own tokens, fixed "
+        "batch and schedule shape, over the transfer range: asserted; gamma_D is not graph-determined (P135, refereed). "
+        "The batch power is the family's (the (T, tau) reduction, noise dominance at both ends, P135); lr, step RMS "
+        "and step diffusion move with gamma_D, decay and coupled L2 against it; eps, betas and per-step decay do not. "
+        f"The matched horizon (D / B_simple fixed) is gamma_D = {matched}.",
+    )
+
+
+_MATCHED_HORIZON_IS = "the matched horizon is gamma_D = "
+
+
+def _unasserted_duration(lr: Mono, tokens: Mono) -> str:
+    """Why a joint match's duration factors are undetermined: ``lr``, the family's lr * gain / Delta, and ``tokens``,
+    the parameter's own."""
+    matched = lr.get("tokens")
+    own = "D" if tokens == D else f"({tokens})"
+    return (f"duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain / Delta ~ "
+            f"{lr - tokens * matched} {own}^gamma_D with gamma_D not graph-determined (P135); in [-1, 0] under a "
+            "constant or floored schedule with noise dominance (-1 transport-limited, 0 logarithmic loss); "
+            f"{_MATCHED_HORIZON_IS}{matched}")
+
+
+def matched_horizon(lr: Mono | Undetermined) -> Fraction | None:
+    """The matched-horizon gamma_D an unasserted lr names (its family's own), or None for any other lr; read off the
+    reason, the form an undetermined coefficient keeps through export (`rules_data`)."""
+    if not isinstance(lr, Undetermined) or _MATCHED_HORIZON_IS not in lr.reason:
+        return None
+    return Fraction(lr.reason.rsplit(_MATCHED_HORIZON_IS, 1)[1])
+
+
 DISPLACEMENT_READING = Stated(
     "displacement read at the parameter's data",
     "Delta is read at the parameter's own batch and tokens, as A: set by the data the parameter sees (statistical), "
@@ -306,15 +347,17 @@ class TrainingScale:
     rho3: float | None = None
     mean_noise_ratio: float | None = None   # A / sigma where every scaled axis is 1 (absolute units): a convention
     innovations: Innovations | None = Innovations.GAUSSIAN      # None: no law, every read law stated instead
+    duration_exponent: Fraction | None = None   # gamma_D (`asserted_duration_exponent`); None: not asserted
 
     @classmethod
-    def weak_force(cls, *axes: str) -> "TrainingScale":
-        """The execution convention sigma fixed, A ~ sigma D^-1/2, Delta = Theta(1) (`schedule` reads D at the
-        parameter's own tokens, so this is each parameter's iso-horizon family), with noise dominant at the base point
-        (a convention asserted there, not derived) of batch, tokens and ``axes``: the axes a parameter's exposure moves
-        its effective batch along (`parameter_exposures`)."""
+    def noise_dominated(cls, *axes: str, duration_exponent: Fraction | None) -> "TrainingScale":
+        """The user's assertion that the base and transferred runs are noise-dominated (B < B_simple) at both ends,
+        read on the iso-horizon family: sigma fixed, A ~ sigma D^-1/2 (at each parameter's own tokens), Delta =
+        Theta(1), A/sigma = 1/2 at the base point of batch, tokens and ``axes`` (the axes a parameter's exposure moves
+        its effective batch along, `parameter_exposures`); the transferred end's dominance is asserted, not checked.
+        ``duration_exponent``: gamma_D, or None to leave the duration factors undetermined."""
         return cls(Mono.of(tokens="-1/2"), axis_ranges=tuple((axis, 1, 1) for axis in ("batch", "tokens", *axes)),
-                   mean_noise_ratio=0.5)
+                   mean_noise_ratio=0.5, duration_exponent=duration_exponent)
 
     def __post_init__(self):
         for name, choice in (("stationary_response", StationaryResponse),
@@ -333,6 +376,10 @@ class TrainingScale:
             if axis in seen or low <= 0 or high < low:
                 raise ValueError(f"invalid axis range {axis}={low}..{high}")
             seen.add(axis)
+        if self.duration_exponent is not None:
+            if isinstance(self.duration_exponent, bool) or not isinstance(self.duration_exponent, (int, Fraction)):
+                raise ValueError("duration_exponent must be an exact rational")
+            object.__setattr__(self, "duration_exponent", Fraction(self.duration_exponent))
         if self.mean_noise_ratio is not None and self.mean_noise_ratio <= 0:
             raise ValueError("mean_noise_ratio must be positive")
         if self.rho3 is not None and self.rho3 < 0:
@@ -374,13 +421,24 @@ class TrainingScale:
         b, error_b = self._dominant("root second moment b", noise_b)
         ranges = ", ".join(f"{n} in [{lo:g},{hi:g}]" for n, lo, hi in self.axis_ranges) or "no axis range"
         relative = "unstated" if self.mean_noise_ratio is None else f"{self.mean_noise_ratio:g}"
+        if self.mean_gradient == noise_b:
+            ends = "not compared (A and the step's noise share an exponent)"
+        elif self.mean_noise_ratio is None or not self.axis_ranges:
+            ends = "not checked (no ratio or no range stated)"
+        elif all(low == high for _, low, high in self.axis_ranges):
+            ends = "the ranges are one point, so only the base is checked and the transferred run's side is asserted"
+        else:
+            ends = "checked at the corners of the ranges, which suffice under the stated power laws"
         assumption = Stated("two-moment dominance", f"A/sigma = {relative} where every scaled axis equals 1 (absolute "
                             f"units) stays on one side of 1 over the corners of {ranges} (log tolerance "
                             f"{LOG_RATIO_BOUNDARY_TOL:g}; near A = sigma neither regime holds, and a regime change's "
                             f"log D forgetting time is stated only under regime_change), A scaling as "
                             f"{self.mean_gradient} and one use's gradient noise sigma as {self.token_noise}; the "
                             "step's noise sigma / sqrt(P_noise) is read as sigma B^-1/2, so P_noise / B is fixed along the "
-                            "scaled axes (not derived along width and depth).")
+                            "scaled axes (not derived along width and depth). In run terms (the root second moment's "
+                            "comparison): B on one side of B_simple = Sigma / G^2 per entry (below it: noise dominant) "
+                            "on the base and the transferred run alike; "
+                            f"{ends}.")
         return a, b, assumption, (error_a if require_first else None) or error_b
 
 
@@ -918,7 +976,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     (B/D)^1/2) the per-class rules stand: with the mean dominant, slow and hybrid memory keep the drift-only lr = h - u
     (pro answer p15 (4.7)) and fixed memory is refused (a deterministic limit at lr = h / r may exist there, P47
     6(f); not derived). The displacement Delta scales every lr by Delta (drift and
-    diffusion both matched in units of Delta, claim sde_horizon_response). Off the family (a fixed force; A below
+    diffusion both matched in units of Delta, claim sde_horizon_response). A joint drift-diffusion match keeps its
+    batch power and takes its tokens power from ``scale.duration_exponent`` (`asserted_duration_exponent`); unasserted,
+    its lr, decay, step RMS and step diffusion are undetermined. Off the family (a fixed force; A below
     sigma D^-1/2, where the drift vanishes and no class has a nondegenerate joint limit, p16 (A)) every class is refused
     (`NO_ISO_HORIZON_FAMILY`, `NO_JOINT_DRIFT_DIFFUSION_SCALING`).
 
@@ -963,6 +1023,11 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     step_noise = SDE_MOMENT_CANDIDATE.exponent(source=scale.token_noise, axis=batch)[0]
     a, b, dominance, moment_error = scale.moments(
         batch=batch, tokens=tokens, require_first=memory is not MemoryClass.FIXED)
+    # off the family no derived response holds (the docstring), so that is the reason over any dominance or joint-scaling
+    # one; a declared response is the user's own, and the user's explicit undetermined statements below win
+    off_family = not declared_response and not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon)
+    if moment_error and off_family:
+        moment_error = NO_ISO_HORIZON_FAMILY
     decided: list[Decided] = []
     assumptions = [ISO_HORIZON, dominance,
                    Stated("optimizer memory class",
@@ -1109,8 +1174,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         assumptions.append(FIXED_MEMORY_RESPONSE if memory is MemoryClass.FIXED else DECLARED_RESPONSE)
     elif not fast:      # a fast readout rests on the fast-state limit and its certificate instead
         assumptions.append(SLOW_MEMORY_RESPONSE if memory is MemoryClass.SLOW else HYBRID_LIMIT)
-        # the gradient's own drift A and per-step covariance sigma^2/B: every response's 2m - Gamma reduces to it
-        if not _has_joint_scaling(scale.mean_gradient, step_noise * 2, horizon):
+        if off_family:      # every response's 2m - Gamma reduces to the gradient's 2A - 2 sigma_step
             moment_error = moment_error or NO_ISO_HORIZON_FAMILY
         if scope is not None and scale.innovations is not None and stays_stated is None:
             assumptions.append(_gaussian_response_assumption(
@@ -1187,15 +1251,30 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             assumptions.append(offset_assumption)
     if joint:
         response = Mono() if gamma is None else gamma / 2
-    if m is None:       # a mean-dominated slow or hybrid scale: the drift alone sets the rule (p15 (4.7))
+    drift_only = m is None      # a mean-dominated slow or hybrid scale: the drift alone sets the rule (p15 (4.7))
+    if drift_only:
         m = u
     elif not moment_error and not _has_joint_scaling(m, gamma, horizon):
-        moment_error = NO_JOINT_DRIFT_DIFFUSION_SCALING
+        moment_error = NO_ISO_HORIZON_FAMILY if off_family else NO_JOINT_DRIFT_DIFFUSION_SCALING
+    if scale.duration_exponent is not None and (declared_response or drift_only):
+        moment_error = moment_error or UNREAD_DURATION_EXPONENT
     if data.transform.weight_relative and not scale.displacement.le(Mono()) and not moment_error:
         moment_error = (f"transform {name}: its weight-relative step reads RMS(W) at the init's scale, but the "
                         f"displacement {scale.displacement} may outgrow it (`RELATIVE_WEIGHT_SCALE`)")
     lr = (SDE_HORIZON_RESPONSE.exponent(horizon=horizon, response=m, displacement=scale.displacement)[0]
           if not moment_error else Mono())
+    # a joint drift-diffusion match sets the batch power; its tokens power is the asserted duration exponent
+    joint_match = not (moment_error or declared_response or drift_only)
+    shift = Mono()
+    unasserted = None       # why the factors reading gamma_D are undetermined; eps, decoupled decay and betas do not
+    if joint_match:
+        effective = lr + gain - scale.displacement
+        if scale.duration_exponent is None:
+            unasserted = Undetermined(_unasserted_duration(effective, tokens))
+            lr = unasserted
+        else:
+            shift = tokens * (scale.duration_exponent - effective.get("tokens"))
+            lr = lr + shift
     if moment_error:
         unknown = Undetermined(moment_error)
         lr = decay = unknown
@@ -1206,15 +1285,18 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         trained = _trained_scale(scale.displacement, zero_init)
         decoupled = trained if isinstance(trained, Undetermined) else SDE_DECAY_DISPLACEMENT.exponent(
             horizon=horizon, displacement=scale.displacement, trained=trained)[0]
-        decay = decoupled if isinstance(decoupled, Undetermined) else decoupled - lr
+        decay = decoupled if isinstance(decoupled, Undetermined) else unasserted or decoupled - lr
         coupled_l2 = None
         if parameter_scale is not None:
             if joint:
                 coupled_l2 = Undetermined("gradient-coupled L2: the force balance is stated for slow and hybrid "
                                           "memory, not for a fixed, fast-clock or declared response")
+            elif unasserted:
+                coupled_l2 = unasserted
             else:
                 assumptions.append(COUPLED_L2_BALANCE)
-                coupled_l2 = trained if isinstance(trained, Undetermined) else a - parameter_scale - trained
+                coupled_l2 = (trained if isinstance(trained, Undetermined)
+                              else a - parameter_scale - trained - shift)     # its retention kept as lr moves
     if isinstance(lr, Undetermined):
         update = step_diffusion = lr
     else:
@@ -1243,10 +1325,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             assumptions.append(cap)
     if shared and not isinstance(eps, Undetermined):
         assumptions.append(SHARED_DAMPING)
+    if joint_match and scale.duration_exponent is not None and is_mono(lr):
+        assumptions.append(asserted_duration_exponent(scale.duration_exponent, effective.get("tokens")))
     if stays_stated and memory is MemoryClass.FIXED:
         assumptions.append(Stated("Gaussian response not derived",
                                   f"The response claims under iid Gaussian innovations are not used: {stays_stated}."))
-    return ScheduleExponents(steps=steps, lr=lr, update=update, gain=lr if isinstance(lr, Undetermined) else gain,
+    return ScheduleExponents(steps=steps, lr=lr, update=update,
+                             gain=lr if isinstance(lr, Undetermined) and not unasserted else gain,
                              eps=eps, weight_decay=decay,
                              weight_decay_decoupled=decoupled, weight_decay_gradient_coupled=coupled_l2,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,

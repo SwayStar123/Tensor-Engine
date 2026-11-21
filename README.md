@@ -45,7 +45,10 @@ What the engine assumes (modelling choices are `Assumptions` fields; the stated 
    Backpropagation builds such changes along the weight's rows, so a weight is sized for that coherent action, not
    only for its variance at init (`Assumptions.propagation`).
 4. **Every update moves its output by Θ(1), and each of L residual blocks by Θ(1/L).** The blocks' own updates add
-   coherently over depth (`depth coherence policy`).
+   coherently over depth (`trained depth coherence`): the L ≫ L* limit. At a run's asserted horizon write coherence
+   ρ_T (the accumulated writes' Gram ratio) the factor is Q(L)^-½, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation
+   (`depth_factors`; it replaces the depth part of a transfer). It rests on a depth-free stream makeup, an unproved
+   premise; without it the factor is undetermined.
 5. **How a step's size follows the gradient belongs to the optimizer** (`calculus.py`): linear for SGD, scale-free
    for Adam, Lion and Muon.
 
@@ -201,6 +204,10 @@ Gaussian (`InitLaw`; a vector as one column, so a random direction at its exact 
 the same std. The derived rules are the same for every law (`tests/test_init_law.py`). `init_` returns the
 assumptions the law's limits rest on (`init_law.stated`). Pass the same `init_law` to `validate.module_conformance` and
 `codegen.generate`.
+Under a unit gauge's rules (`PRESETS["unit"].gauge`) these execute unit scaling, as `GraphModel(unit=True)` does:
+unit stored entries, and multipliers carrying each use's base gain and the op constants, which need
+`apply_multipliers(..., derivation=derivation, seq_len=T)` (refused where a constant cannot move exactly into a
+multiplier). The per-group base ratios this fixes are stated (`UNIT_BASE_RATIOS`), not derived.
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
 once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` becomes
 `fc.parametrizations.weight.original`), so save and load checkpoints in the same parametrization state. A pretrained
@@ -431,7 +438,7 @@ stays the user's. Not landed yet.
 
 | | |
 |---|---|
-| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
+| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance; the batch power is derived, the lr's token power is an asserted exponent γ_D, `TrainingScale.noise_dominated(duration_exponent=...)`, undetermined without it), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
 | **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax (over attention keys or a feature dim such as a router's experts), learned score biases, attention (including SDPA grouped-query key/value broadcasting), residual and normalised streams, gains, lerp, concat / reshape, dropout, and the frontier primitives below. |
 | **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor (factored second moment, update clipping), Adam-mini (block second moments from the parameter's structure), Muon, NorMuon, AdaMuon, Shampoo, SOAP, AdEMAMix, MARS (approximate form), LAMB and LARS (weight-relative steps), plus blocking and grafting, update-RMS matching and QK-Clip. Momentum filters are taps plus geometric tails (`linear_filter.py`). `DUAL` (`dual.py`) takes steepest-descent steps in each parameter's norm read off the graph (spectral, unit-RMS columns, rows, sign): Muon for any architecture, the steepest-descent form of Modula's normalised updates (`docs/papers/modular_norm.md`) without per-layer choices. A tied or packed parameter takes its governing use's step rescaled into every use's ball (`max_norm`). `Sphere(...)` puts any of them on a hypersphere (`step="tangent"`: steepest descent on its tangent space, with a certified gap, for a transform whose direction is a norm ball's LMO; for a tied parameter within max(1, C) / (1 - gap) of it); `Stiefel` and `SpectralBall` hold a matrix's singular values equal to, or under, its init's. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
 | **Precision** (`formats.py`, `precision/`) | Number formats as spec constants (fp32, bf16, fp16, fp8 E4M3 / E5M2, MX block scaling) against each tensor's exponents: update stagnation, stochastic rounding against batch noise, overflow / underflow, per-group fp16 loss-scale windows, fixed-scale drift per gauge (any format; fp8 the main case), accumulation error from each primitive's declared sums. Crossing sizes are evaluated only at base values the caller supplies. |
@@ -440,7 +447,8 @@ stays the user's. Not landed yet.
 | **Input capture** (`capture.py`) | Muon's lr assumes its update captures a Θ(1) share of the input energy. `Derivation.capture` gives each Muon parameter its own-input, population, persistence and depth obligations, each derived, conditional on stated premises or undetermined, from per-primitive input-law rules and the loss's position invariances. Conditional alternatives do not change coefficients. |
 
 Defaults preserve slow-memory Adam and fixed-memory post-filter normalisers. Adam may instead be declared hybrid
-(fixed beta1, slow beta2); in weak force its lr and decay scale as `sqrt(B/D)` and epsilon as `B^-1/2`.
+(fixed beta1, slow beta2); under `TrainingScale.noise_dominated(duration_exponent=γ_D)` its lr scales as `B^1/2 D^γ_D`,
+decay as its per-step `B/D` over lr and epsilon as `B^-1/2`; γ_D = −½ is the matched horizon (D / B_simple fixed).
 
 Adding a primitive or an optimizer means writing one small rule. Nothing in the engine is specific to an
 architecture, a layer role or an optimizer. Roles such as "embedding" or "readout" are derived from the
@@ -553,6 +561,20 @@ python -m pytest -n 4 --dist loadfile --write-file-times \
     --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
 ```
 
+An integration train runs the full suite once, on its frozen merged head, as three machines (I = 1, 2, 3), each after
+`python tools/lean_cache.py build` (warm cache):
+
+```bash
+TE_REQUIRE_LEAN=1 python -m pytest --shard I/3 -n 4 --dist loadfile --basetemp=<dir> --write-file-times \
+    --expect-failure tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden
+python -m pytest --collect-only -q --shard I/3 > shard_I.txt
+```
+
+A shard expects only the failures in its own files. Each machine reports its raw summary line, its elapsed time and
+its `file_times.json` / `file_memory.json` rows; the train commits the merged rows and checks that the three
+`shard_I.txt` lists together are `--collect-only -q`'s, each test once. The first train's per-shard times replace the
+plan's estimate (unmeasured; the floor is the longest file or shared-build unit).
+
 The suite is CPU-bound; the rulecheck attribute corpus is built once per run in a process pool (half the cores while
 other files run, all of them otherwise) and shared by the workers through `tests/disk_cache.py`. A test that reads such
 a shared build requests its fixture (`rulecheck_corpus`; `tests/prebuild.py`): the run builds it in the background from
@@ -575,7 +597,9 @@ configuration and skip under `reduced`. `--changed-since REF` (`tools/test_selec
 import closure holds a file changed since REF, every file for a non-Python change: a dev-loop convenience, never a
 substitute for the fast tier or suite (it cannot see state one test file leaves for another). It helps for edits to
 tests, tools and experiments; an engine edit selects nearly every file (imports inside functions tie the engine's
-modules together, and conftest reaches the corpus builder).
+modules together, and conftest reaches the corpus builder). `tools/test_select.py --train BASE` is a merge train's
+preflight before committing an incoming squash (the working tree's changes): of the test files the incoming change
+reaches, those it or the train since BASE touched (a doc or golden edit reaches every test, so then every touched one).
 
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean tests run
 when `lake` is on PATH and are skipped otherwise, and the summary prints `lean skips: N`. `TE_REQUIRE_LEAN=1` aborts

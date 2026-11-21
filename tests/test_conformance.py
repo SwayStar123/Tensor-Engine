@@ -223,8 +223,8 @@ def test_mlp_width(opt, init_law):
     assert measured(checks) == expected_quantities(graph)
     assert off(checks, MLP_SIZES) == []
     # one use, no history: a rule with a rank-one lift (AdaMuon's: Sign(M) is exactly rank one, above the flat rule,
-    # `update_norms.SIGN_FULL_RANK`) bounds the changes it reaches from below where the lift grows; exactly those are
-    # seen
+    # `update_norms.SIGN_RANK_ONE_STEP`) bounds the changes it reaches from below where the lift grows; exactly those
+    # are seen
     lifted = {(c.quantity, c.name) for c in checks if c.bound is not None}
     assert all(c.bound.side == LOWER for c in checks if c.bound is not None)
     assert bool(lifted) == _lifts(graph, opt)
@@ -1536,11 +1536,13 @@ def test_a_two_sided_check_fires_on_a_mutated_init(shift):
 
 
 def test_a_lower_bound_fires_on_its_closed_side():
-    """AdaMuon's lifted first-step changes are derived lower bounds (`test_mlp_width`), open above; lrs off by n^-1 on
-    the hidden weight and the input weight before it push the hidden change below the bound, which fails."""
-    opt = next(Chain(t) for t in executed_transforms() if _lifts(mlp(), Chain(t)))
+    """A lifted first-step change is a derived lower bound, open above; lrs off by n^-1 on the hidden weight and the
+    input weight before it push the hidden change below the bound, which fails. No shipped rule keeps a one-use lift at
+    declared counts, so the subject is the stated-full Sign-Muon fixture (`tests.test_bounds_rank.LIFTED`)."""
+    from tests.test_bounds_rank import LIFTED
+    assert _lifts(mlp(), LIFTED)
     shift = {("W_in", "lr"): Fraction(-1), ("W_h1", "lr"): Fraction(-1)}
-    checks = conformance(mlp(), opt, "width", **MLP_KWARGS, edit_rules=_shifted(shift))
+    checks = conformance(mlp(), LIFTED, "width", **MLP_KWARGS, edit_rules=_shifted(shift))
     fired = _fired(checks, MLP_SIZES, "delta   W_h1 ")
     assert fired and "(lower bound)" in fired[0]
 

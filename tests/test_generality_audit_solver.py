@@ -1,4 +1,5 @@
-"""Generality audit 2, solver area: demonstrations of the must-fix findings (ids GA2-S-n)."""
+"""Generality audit 2, solver area: demonstrations of the must-fix findings (ids GA2-S-n). The MoEs' active experts'
+rows fall below their fan-in, so their inputs are contractions with built shares: the sampled fallback's case."""
 from dataclasses import replace
 from fractions import Fraction
 
@@ -27,7 +28,7 @@ def test_a_sampled_coupled_rule_is_stated_on_its_rule():
     """The default-budget MoE derivation sets mu[embed], mu[ln], mu[W_down] from the sampled fallback; each owner
     states it about itself, in its export too. W_up's and W_gate's gradients read mu[W_down] (they pass W_down): with
     mu[W_down] at its per-axis product their gradients differ, so they state it too, naming it."""
-    d = derive_for(moe_block(), ADAM)
+    d = derive_for(moe_block(fixed_top=True), ADAM)
     marker = "certificate-checked on the samples"
     assert all(marker in d.coupled[k].text() for k in ("mu[embed]", "mu[ln]", "mu[W_down]"))
     assert any(marker in s.statement for s in d.stated)
@@ -43,45 +44,6 @@ def test_a_sampled_coupled_rule_is_stated_on_its_rule():
         assert name in d.coupled["mu[W_down]"].owners and "mu[W_down]: composed rule" in _sampled_statements(
             rules[name])[0]
     assert all(_sampled_statements(rules[name]) == [] for name in ("ln_f", "unembed"))
-
-
-def sliced_moe():
-    """A MoE whose experts read one row half of a projection of the normalised input (through a width^-1 scale) and
-    the stream the other half (through tanh): the slices' gradients agree at the returned rules."""
-    g = Graph()
-    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    ff = g.dim("ff", width=1, granularity=-1)
-    experts = g.dim("experts", base_size=MOE_BASE["experts"], experts=1, granularity=1)
-    topk = g.dim("topk", base_size=MOE_BASE["topk"], granularity=1)
-    h = g.linear(g.input("tokens", vocab), d, "embed")
-    x = g.norm(h, "ln")
-    p = g.linear(x, g.dim("d2", width=1), "W_p")
-    a = g.slice(p, (d,), "a", select={0: (Fraction(0), Fraction(1, 2))})
-    b = g.scale(g.slice(p, (d,), "b", select={0: (Fraction(1, 2), Fraction(1))}), Mono.of(width=-1), "small_b")
-    scores = g.act(g.linear(x, experts, "W_router"), "sigmoid", "scores")
-    gate = g.act(g.grouped(b, experts, ff, "W_gate"), "silu", "gate")
-    y = g.grouped(g.mul(gate, g.grouped(b, experts, ff, "W_up"), "glu"), experts, d, "W_down")
-    routed = g.route(scores, y, experts, topk, "routed", normalize=True)
-    h = g.add(h, g.add(g.act(a, "tanh", name="ta"), routed, "moe"), "res")
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
-    return g
-
-
-def test_a_sampled_rule_read_by_a_row_block_step_is_stated():
-    """W_p's gradient (training and init scale) is the same with mu[W_down] at its per-axis product, but its slices'
-    are not: there its row-block step reads the smaller slice (`eps_gradients`). Its rule reads mu[W_down], so states
-    it."""
-    d = derive_for(sliced_moe(), ADAM)
-    assert d.coupled["mu[W_down]"].kind is Checked.SAMPLED
-    moved = _at_product(d, "W_down")
-    init = replace(d.assumptions, gradient_scale="init")
-    assert moved.params["W_p"].grad == d.params["W_p"].grad
-    assert (evaluate_resolved(d.graph, moved.scales, init, d.evaluated_factors).params["W_p"].grad
-            == evaluate_resolved(d.graph, d.scales, init, d.evaluated_factors).params["W_p"].grad)
-    assert "W_p" in parts.row_block_steps(moved, ADAM).eps_gradients and "W_p" not in parts.row_block_steps(
-        d, ADAM).eps_gradients
-    (own,) = _sampled_statements(parameterize(d, ADAM)["W_p"])
-    assert own.startswith("W_p: ") and "mu[W_down]: composed rule" in own
 
 
 def test_a_sampled_rule_whose_product_point_cannot_be_evaluated_rests_every_rule_on_it(monkeypatch):
@@ -104,7 +66,7 @@ def test_a_sampled_rule_whose_product_point_cannot_be_evaluated_rests_every_rule
 
     monkeypatch.setattr(solve, "_returned_scales", returned_scales)
     monkeypatch.setattr(solve, "_evaluated", evaluated)
-    d = derive_for(moe_block(), ADAM)
+    d = derive_for(moe_block(fixed_top=True), ADAM)
     verdict = d.coupled["mu[W_down]"]
     assert verdict.owners is None and "every rule reads it" in verdict.reason and "refused for the test" in verdict.reason
     rules = parameterize(d, ADAM)
@@ -123,13 +85,13 @@ def test_sampled_rules_above_the_probe_cap_rest_every_rule_without_evaluating_pr
         return real_scales(s, sigma, mu)
 
     monkeypatch.setattr(solve, "_returned_scales", returned_scales)
-    uncapped = derive_for(moe_block(), ADAM)
+    uncapped = derive_for(moe_block(fixed_top=True), ADAM)
     sampled = [k for k, v in uncapped.coupled.items() if v.kind is Checked.SAMPLED]
     assert sampled and products
     products.clear()
     cap = 2 ** len(sampled) - 1
     monkeypatch.setattr(solve, "MAX_SAMPLED_PROBES", cap)
-    d = derive_for(moe_block(), ADAM)
+    d = derive_for(moe_block(fixed_top=True), ADAM)
     assert not products
     why = f"its {len(sampled)} sampled rules' {2 ** len(sampled)} joint points exceed the {cap} evaluated"
     for label in sampled:
@@ -163,7 +125,7 @@ def test_an_unsettled_product_point_rests_every_rule_on_the_sampled_rule(monkeyp
 
     monkeypatch.setattr(solve, "_returned_scales", returned_scales)
     monkeypatch.setattr(solve, "_evaluated", evaluated)
-    d = derive_for(moe_block(), ADAM)
+    d = derive_for(moe_block(fixed_top=True), ADAM)
     verdict = d.coupled["mu[W_down]"]
     assert verdict.owners is None and "not settled for the test" in verdict.reason
     rules = parameterize(d, ADAM)
@@ -171,14 +133,15 @@ def test_an_unsettled_product_point_rests_every_rule_on_the_sampled_rule(monkeyp
 
 
 def two_branch_moe():
-    """Two routed SwiGLU branches, each over its own experts, added into one residual stream."""
+    """Two routed SwiGLU branches, each over its own experts, added into one residual stream; the experts narrow as
+    granularity^-2, so the k active ones' rows (k ff = n / granularity) fall below their fan-in."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     x = g.norm(h, "ln")
     branches = []
     for i in (1, 2):
-        ff = g.dim(f"ff{i}", width=1, granularity=-1)
+        ff = g.dim(f"ff{i}", width=1, granularity=-2)
         experts = g.dim(f"experts{i}", base_size=MOE_BASE["experts"], experts=1, granularity=1)
         topk = g.dim(f"topk{i}", base_size=MOE_BASE["topk"], granularity=1)
         scores = g.act(g.linear(x, experts, f"W_router{i}"), "sigmoid", f"scores{i}")

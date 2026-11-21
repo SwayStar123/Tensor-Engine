@@ -102,6 +102,18 @@ def test_a_variable_with_no_pre_fixed_point_on_a_cell_diverges(system):
     assert _grows_unboundedly(system_spec(system), found.value.ray)
 
 
+def test_divergence_witness_is_inside_a_narrow_cell():
+    """max(1, x, min(x + p, x + q - 10000 p)) diverges only where q > 10000 p > 0: the witness ray lies there exactly
+    (a rounded LP point would sit on the face p = 0, where x = 0 is fixed)."""
+    slope = 10000
+    system = {"x": mono_max([ONE, x, mono_min([x + n(p=1), x + n(q=1, p=-slope)])])}
+    with pytest.raises(Diverges) as found:
+        least_fixed_point(system)
+    ray = found.value.ray
+    assert ray["p"] > 0 and ray["q"] > slope * ray["p"]
+    assert _grows_unboundedly(system_spec(system), ray)
+
+
 def test_a_variable_diverging_with_its_parameter_at_zero_diverges_at_every_value():
     """x = max(1, x + n, y), y = max(1, x): x's equation, y a parameter, has no pre-fixed point where n > 1 even at
     y = 0, and the map rises with y: derived divergence; y's own jump-or-not is never reached."""
@@ -130,6 +142,7 @@ def test_a_slope_one_piece_whose_constant_changes_sign_under_a_cap_jumps():
     (inside, face), (high, low) = found.value.rays, found.value.values
     assert (high, low) == (n(width=2), ONE) and face["width"] == face["depth"] and inside["width"] > inside["depth"]
     for ray, value in ((inside, high), (face, low)):
+        assert sum(ray.values()) == 1 and all(rate >= 0 for rate in ray.values())
         iterate = {"x": Fraction(0)}
         for _ in range(100):
             iterate = _applied(system_spec(system), ray, iterate)
@@ -258,6 +271,42 @@ def test_a_jumping_least_fixed_point_is_bounded_by_its_threshold_inside_bounded(
     with bounded() as raised:
         assert least_fixed_point(system) == {"x": n(width=1)}
     assert raised == ["x: its group min(L^-1 n x, n) holds a slope-1 piece of undecided sign; read at its threshold n"]
+
+
+def test_a_divergence_after_a_bounded_wait_is_unsolved():
+    """x = min(x + y, w), y = x + y: (0, 0) is the least fixed point on every ray. Both equations wait; inside
+    `bounded` x is read at its threshold w, after which y = y + w diverges: the bound's divergence, refused, not
+    derived."""
+    w = n(w=1)
+    system = {"x": mono_max([ONE, mono_min([x + y, w])]), "y": mono_max([ONE, x + y])}
+    with pytest.raises(Unsolved, match="with y as parameters"):
+        least_fixed_point(system)
+    with bounded():
+        with pytest.raises(Unsolved, match=r"bounded substitution \(the last: x: .*threshold w\)"):
+            least_fixed_point(system)
+        with pytest.raises(Diverges):
+            least_fixed_point({"y": mono_max([ONE, y + w])})
+
+    spec = system_spec(system)
+    zero = dict.fromkeys(system, Fraction(0))
+    for rate in (Fraction(0), Fraction(1), Fraction(2)):
+        assert _applied(spec, {"w": rate}, zero) == zero
+
+
+def test_a_jump_after_a_bounded_wait_is_read_at_a_pre_fixed_point():
+    """x = min(x + y, w), y = min(y + x - L, 2w): x is read at its threshold w, then y's equation jumps and is read at
+    its threshold too; the back-substituted values are a pre-fixed point of the original system on every ray."""
+    w, d = n(w=1), n(depth=1)
+    system = {"x": mono_max([ONE, mono_min([x + y, w])]),
+              "y": mono_max([ONE, mono_min([y + x - d, w * 2])])}
+    with bounded() as raised:
+        found = least_fixed_point(system)
+    assert len(raised) == 2
+    spec = system_spec(system)
+    for ray in ({"w": Fraction(1)}, {"depth": Fraction(1)}, {"w": Fraction(1), "depth": Fraction(1)},
+                {"w": Fraction(2), "depth": Fraction(1)}):
+        at = {v: found[v].at(ray) for v in system}
+        assert all(_applied(spec, ray, at)[v] <= at[v] for v in system)
 
 
 def test_bounded_solves_are_pre_fixed_points_above_the_kleene_limit_and_exact_where_decided():

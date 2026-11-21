@@ -79,15 +79,13 @@ _BUILD = ("import hashlib, importlib, json, sys\n"
           "open(sys.argv[3], 'wb').write(hashlib.sha256(body).hexdigest().encode() + body)\n")
 
 
-def check_keyed(loaded=None, *, sources=None) -> None:
-    """Check repository module files against the keyed sources. A subprocess reads its sources from
-    ``DISK_CACHE_SOURCES`` and checks all loaded modules by default. Builders that spawn processes call it in each."""
-    if sources is None:
-        if "DISK_CACHE_SOURCES" not in os.environ:
-            return
-        keyed = set(json.loads(Path(os.environ["DISK_CACHE_SOURCES"]).read_text()))
-    else:
-        keyed = {str(p.resolve()) for p in sources}
+def check_keyed(loaded=None) -> None:
+    """Raise if a repository module this build process imported (``loaded``: their files; default: `sys.modules`'s;
+    files read without an import are not seen) is not among the sources its entry is keyed on (``DISK_CACHE_SOURCES``;
+    unset outside a `payload` build). Builders that spawn processes call it in each."""
+    if "DISK_CACHE_SOURCES" not in os.environ:
+        return
+    keyed = set(json.loads(Path(os.environ["DISK_CACHE_SOURCES"]).read_text()))
     files = loaded if loaded is not None else [getattr(m, "__file__", None) for m in list(sys.modules.values())]
     files = {Path(f).resolve() for f in files if f and os.path.isabs(f)}   # torch's op namespaces name relative files
     outside = sorted(str(f) for f in files if f.is_relative_to(REPO) and str(f) not in keyed)
@@ -113,18 +111,18 @@ def entry(name: str, builder: str, parse=lambda body: body):
     return read
 
 
-def payload(name: str, builder: str, args: tuple = (), sources=None, *, in_process=False) -> memoryview | bytes:
+def payload(name: str, builder: str, args: tuple = (), sources=None) -> memoryview | bytes:
     """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args`` and the
-    ``sources`` (default: `default_sources`). By default a fresh interpreter builds it and checks its imports. With
-    ``in_process``, the guard checks the builder module and new imports, and the caller supplies an unpatched context
-    and keys all preloaded dependencies. In a test run, only a test that requests the build declaring ``name`` reads it."""
+    ``sources`` (default: `default_sources`); the build fails if it imports a repository module outside them. It runs
+    in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no build memory. In a
+    test run, only a test that requests the build declaring ``name`` reads it."""
     check_declared(name)
     module, function = builder.split(":")
     if ROOT is None:
         return getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
-    if sources is not None:
-        sources = tuple(sources)
+    sources = None if sources is None else list(sources)
     keyed = source_key() if sources is None else build_key(sources, None)
+    sources = default_sources() if sources is None else sources
     key = hashlib.sha256("\0".join([keyed, builder, json.dumps(args)]).encode()).hexdigest()
     folder = ROOT / "disk_cache"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -138,23 +136,14 @@ def payload(name: str, builder: str, args: tuple = (), sources=None, *, in_proce
             fd, temp = tempfile.mkstemp(dir=folder)
             os.close(fd)
             listing = Path(f"{temp}.sources")
+            listing.write_text(json.dumps([str(p.resolve()) for p in sources]))
             try:
-                paths = default_sources() if sources is None else sources
-                if in_process:
-                    before = set(sys.modules)
-                    body = getattr(importlib.import_module(module), function)(*args)  # test-select: the caller's own module
-                    loaded = [getattr(m, "__file__", None) for name, m in list(sys.modules.items())
-                              if name == module or name not in before]
-                    check_keyed(loaded, sources=paths)
-                    Path(temp).write_bytes(hashlib.sha256(body).hexdigest().encode() + body)
-                else:
-                    listing.write_text(json.dumps([str(p.resolve()) for p in paths]))
-                    done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
-                                           builder, json.dumps(args), temp], cwd=REPO,
-                                          stderr=subprocess.PIPE, text=True,
-                                          env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
-                    if done.returncode:
-                        raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
+                done = subprocess.run([sys.executable, "-c", _BUILD,  # test-select: the caller's own module
+                                       builder, json.dumps(args), temp], cwd=REPO,
+                                      stderr=subprocess.PIPE, text=True,
+                                      env=child_env(DISK_CACHE_ROOT=str(ROOT), DISK_CACHE_SOURCES=str(listing)))
+                if done.returncode:
+                    raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
                 # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)
                 os.replace(temp, path)
             finally:

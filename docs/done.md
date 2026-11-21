@@ -3,6 +3,10 @@
   members at sqrt(N / k) times its all-row gain (`SELECTED_RMS`, Lean), so Muon / Dual / V4.1's own optimizer no longer
   refuse a router whose use carries the selection, nor flat parameters upstream of it; a flat use whose logits have
   other readers stays refused. Gaussian top-k swaps at init: beta = 1 uniformly in N and k (stated).
+- **Broadcast stacks propagate as the stacked matrix (2026-11-19).** A broadcast `grouped` use reads
+  PROPAGATION_SPLIT, its contraction test and the crossed-fan bound on the stacked rows dy reaches (k·out routed, else
+  G·out), not on one member's: a G^1/2 over-read removed. Stacked q derives as fused q, and head-wise V4.1 now derives
+  in 368 s (before: > 110 min).
 - **Train 1123 blockers (2026-11-18).** Limit-vs-finite tolerance reads the seeds' own scatter (`tp_checks`); a mix
   over one stream keeps g's radial share; the unit-gauge test bounds dead parameters by `onset.invariant_layers`.
 - **Copy sums derived (#208, 2026-11-15).** `provenance.copy_sums`: copies nothing separates sum coherently at either
@@ -2057,3 +2061,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.4 TailUI partial (2026-10-22):** proved closure under fixed sums dominated by one TailUI array and scalar products that are uniformly bounded or exceed one fixed threshold with vanishing probability, including the Lipschitz loss derivative of each fixed-time executed Adam output.
 - **P0.4 partial (2026-10-22):** Norm-Adam finite-state unrolling, five-event construction, and conditional backward/U-row identities; run identity and limit remain open.
 - **TP gaps G3/G9 (2026-11-10).** The TP limit runs `unfold`, affine spatial maps, spatial pooling and packed channel/tap storage on verified physical layouts, and lexicographic tied max pooling; unrecorded layouts are refused.
+- **V4.1 replica causality (2026-11-20).** The decoder indexer's top-k could select future positions (blind test P156); masked at every ratio, every frontier replica and release executor checked causal.

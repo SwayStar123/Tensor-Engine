@@ -20,9 +20,9 @@ import torch
 from tensor_engine import Mono, derive_for, format_table, parameterize
 from tensor_engine.errors import DerivationError
 from tensor_engine.assumptions import ExactRank, Structure
-from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FULL_RANK_GRADIENT, LAG_LIFT,
-                                    RANK_ONE_GRADIENT, RANK_READING, SHAMPOO, SHAMPOO2, SOAP, Chain, counted_rank,
-                                    read_rank)
+from tensor_engine.calculus import (DAMPING_ABOVE_ROUNDOFF, EIGENBASIS_DIAGONAL_GRADIENT, FLAT_GRADIENT_SPECTRUM,
+                                    FULL_RANK_GRADIENT, LAG_LIFT, RANK_ONE_GRADIENT, RANK_READING, SHAMPOO, SHAMPOO2,
+                                    SOAP, SPECTRUM_SIZED_EPS, Chain, counted_rank, read_rank)
 from tensor_engine.exponents import ONE
 from tensor_engine.model_zoo import models as M
 from tensor_engine.param_geometry import param_geometry
@@ -33,6 +33,8 @@ from .rank_counts import with_base_counts
 
 PRESETS = {"shampoo": SHAMPOO, "shampoo2": SHAMPOO2, "soap": SOAP}
 HIDDEN = ("W_q0", "W_o0", "W_up1", "W_down1")
+# a U V^T step (SOAP; Shampoo at e_left + e_right = 1/2) reads the spectrum for its eps only
+SPECTRUM = {"shampoo": SPECTRUM_SIZED_EPS, "shampoo2": FLAT_GRADIENT_SPECTRUM, "soap": SPECTRUM_SIZED_EPS}
 BASE = {"vocab": 1024, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 32}   # vocab above every width: see below
 
 
@@ -109,7 +111,7 @@ def test_uses_above_the_fans_read_full_rank_with_its_crossover(name):
     assert all(rules[w].eps != one[w].eps for w in HIDDEN)
     assert {FULL_RANK_GRADIENT, RANK_READING} <= set(d.stated) and RANK_ONE_GRADIENT not in d.stated
     assert all({FULL_RANK_GRADIENT, RANK_READING} <= set(d.param_stated[w]) for w in HIDDEN)
-    assert all(DAMPING_ABOVE_ROUNDOFF not in d.param_stated[w] for w in HIDDEN)
+    assert all((DAMPING_ABOVE_ROUNDOFF in d.param_stated[w]) == (name == "soap") for w in HIDDEN)
     _crossovers_follow_the_reading(d, graph(), _ranked(preset, "auto").transform)
     for w in HIDDEN:
         (crossing,) = read_rank(param_geometry(graph())[w], SHAMPOO.transform).crossings
@@ -156,7 +158,7 @@ def test_fixed_uses_below_the_fans_read_the_counted_rank(name, uses):
     for w in HIDDEN:
         reading = read_rank(d.params[w].geometry, auto.transform)
         assert (reading.rank, reading.base, d.params[w].structure) == (rank, uses, Structure.FLAT)
-        assert {RANK_READING, LAG_LIFT, FLAT_GRADIENT_SPECTRUM} <= set(d.param_stated[w])
+        assert {RANK_READING, LAG_LIFT, EIGENBASIS_DIAGONAL_GRADIENT, SPECTRUM[name]} <= set(d.param_stated[w])
         assert not {RANK_ONE_GRADIENT, FULL_RANK_GRADIENT} & set(d.param_stated[w])
         assert (DAMPING_ABOVE_ROUNDOFF in d.param_stated[w]) == (name == "soap")
 

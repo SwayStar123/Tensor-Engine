@@ -52,7 +52,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
 from tensor_engine.parameterization import parameterize
 from tensor_engine.provenance import contractions
-from tensor_engine.solve import upstream_params
+from tensor_engine.solve import upstream_ops, upstream_params
 
 from experiments.frontier_rules import OPTIMIZERS, cases
 from experiments.models.frontier import REDUCED, REPLICAS
@@ -142,8 +142,8 @@ SHARDS = {
     ("deepseek_v4", "muon"): "deepseek_v4_muon",       # with a second derivation of its graph (renamed parameters)
     **{("deepseek_v4", o): "deepseek_v4_dual_hyperp" for o in ("dual", "hyperp")},
     **{("deepseek_v41", o): "deepseek_v41_adam" for o in ("adam", None)},
-    **{("deepseek_v41", o): "deepseek_v41_muon" for o in ("muon", "deepseek_v41")},
-    ("deepseek_v41_headwise", None): "deepseek_v41_muon",
+    ("deepseek_v41", "muon"): "deepseek_v41_muon",
+    **{("deepseek_v41_headwise", o): "deepseek_v41_muon" for o in ("deepseek_v41", None)},
     ("deepseek_v41", "dual"): "deepseek_v41_dual",
     **{(model, o): "kimi_k3" for model in ("kimi_k3", "kimi_k3_residual") for o in ("adam", None)},
     ("kimi_k3", "hyperp"): "kimi_k3",
@@ -166,9 +166,9 @@ def shard(model, optimizer=None):
 # logits (`polar router rows`) are Θ(1) on each axis alone; the per-axis product of its lr envelope,
 # max(experts^-1/2 n^-1/2, granularity^1/2 n^-1), is n^-1 on experts = width, below the joint rule's n^-1/2.
 # HyperP's sphere step reads the router's rank off the trace's counts (`calculus.declared_rank`): exactly its N
-# outputs, below the width at the base, which keeps its selected scores Θ(1) at an lr free of N.
+# outputs, below the width at the base, which keeps its selected scores Θ(1) at an lr that does not grow with N.
 ROUTER_DEGENERATE = {("deepseek_v4", "muon"), ("deepseek_v41", "muon"), ("kimi_k3", "muon"),
-                     ("kimi_k3_residual", "muon"), ("kimi_k3", "moonlight"), ("deepseek_v41", "deepseek_v41")}
+                     ("kimi_k3_residual", "muon"), ("kimi_k3", "moonlight"), ("deepseek_v41_headwise", "deepseek_v41")}
 # DUAL orthogonalises the routers as Muon does (`dual.Dual`, spectral kind): Muon's degenerate reads
 ROUTER_DEGENERATE |= {(model, "dual") for model, optimizer in ROUTER_DEGENERATE if optimizer == "muon"}
 
@@ -207,7 +207,7 @@ KNOWN_ISSUES = {
     ],
 }
 # V4.1's own Muon orthogonalises the routers as Muon does: the same degenerate reads
-KNOWN_ISSUES["deepseek_v41", "deepseek_v41"] = list(KNOWN_ISSUES["deepseek_v41", "muon"])
+KNOWN_ISSUES["deepseek_v41_headwise", "deepseek_v41"] = list(KNOWN_ISSUES["deepseek_v41", "muon"])
 # DUAL: Muon's degenerate reads (see ROUTER_DEGENERATE)
 KNOWN_ISSUES.update({(model, "dual"): issues for (model, optimizer), issues in list(KNOWN_ISSUES.items())
                      if optimizer == "muon"})
@@ -252,6 +252,16 @@ def router_reads(graph):
     return reads
 
 
+_DEPTH_RAY, _DEPTH_SCALE = "depth=1", "L^-1"
+
+
+def depth_read_norms(graph):
+    """(norm, the depth-stack read it normalises) in graph order: AttnRes's norms after its reads read the read's L^-1,
+    degenerate along depth (todo O7b)."""
+    return [(op.output.name, op.inputs[0].name) for op in graph.ops
+            if op.kind == "norm" and op.inputs[0].producer is not None and op.inputs[0].producer.kind == "depth_read"]
+
+
 def known_issues(graph, model, optimizer):
     """`KNOWN_ISSUES` of a case, generated from the replica's graph."""
     if (model, optimizer) not in ROUTER_DEGENERATE:
@@ -259,13 +269,26 @@ def known_issues(graph, model, optimizer):
     return [("act", op, logits, _ROUTER_RAY, _ROUTER_SCALE) for _, op, logits in router_reads(graph)]
 
 
-def flat_routers(d):
-    """The router weights whose update structure is refused over a growing member count."""
-    from tensor_engine.primitives.route import router_use_splits
+def unsplit_score_params(d):
+    """Per route with any, in graph order: the trained parameters upstream of its scores whose executed step has no
+    split reading over a growing member count (`router_use_splits` on the structure the step keeps: a split one
+    rescaled by the whole step, `Assumptions.fraction_steps`, keeps none)."""
+    from tensor_engine.primitives.route import RESCALED, SPLIT_STRUCTURES, router_use_splits
     from tensor_engine.rules import param_structure
-    uses = [(route, d.graph.tensors[logits].producer) for route, _, logits in router_reads(d.graph)]
-    return [use.param.name for route, use in uses
-            if not router_use_splits(route, use, param_structure(use, d.assumptions))]
+    rescaled, out = set(d.assumptions.fraction_steps), []
+    for route in (op for op in d.graph.ops if op.kind == "route"):
+        names = set()
+        for use in upstream_ops([route.inputs[0]]):
+            if use.param is None or not use.param.trainable:
+                continue
+            how = param_structure(use, d.assumptions)
+            if use.param.name in rescaled and how in SPLIT_STRUCTURES:
+                how = f"{how.value}{RESCALED}"
+            if not router_use_splits(route, use, how):
+                names.add(use.param.name)
+        if names:
+            out.append(names)
+    return out
 
 
 def sinkhorn_reads(graph):
@@ -291,24 +314,27 @@ def define_tests(namespace):
         known = known_issues(t.graph, model, optimizer)
         if (model, optimizer) in ROUTER_DEGENERATE:
             assert len(known) == sum(op.kind == "route" for op in t.graph.ops) > 0
+        order = {op.output.name: i for i, op in enumerate(t.graph.ops)}
+        known = sorted(known + [("norm", op, read, _DEPTH_RAY, _DEPTH_SCALE) for op, read in depth_read_norms(t.graph)],
+                       key=lambda row: order[row[1]])
         vanishing = sorted((read.op, read.tensor, ray_label(ray)) for read, ray in d.regimes().items()
                            if isinstance(ray, dict))
         assert vanishing == sorted((op, tensor, ray) for _, op, tensor, ray, _ in known)
         refused = [i for i in d.unresolved if isinstance(i, NotDerived) and "upstream of its scores" in i]
-        routers = flat_routers(d)          # one refusal per route, naming its router (and those upstream of it)
-        assert len(refused) == len(routers) and all(name in i.params for i, name in zip(refused, routers))
+        # one refusal per route with an unsplit update upstream of its scores, naming exactly those parameters
+        assert [set(i.params) for i in refused] == unsplit_score_params(d)
         unresolved = [i for i in d.unresolved if i not in refused]
         projections = mhc_projections(t.graph)
-        assert unresolved[:len(known)] == [_issue(*row) for row in known]
-        # the MoE replicas: their experts' grown maps uncertified (unresolved), their routers' crossed inits held
-        # (`NotMaximal`), on the replica's own uses, after the route refusals and degenerate reads
+        # the MoE replicas: their experts' grown maps uncertified (unresolved) before the degenerate reads, their
+        # routers' crossed inits held (`NotMaximal`) after them, on the replica's own uses
         expected = [Issue(pattern, use) for pattern, use in MOE_ISSUES.get(f"{model}/{optimizer}", ())
                     if use in d.graph.params]
         grown = [issue for issue in expected if issue.pattern is GROWN_MAP_ISSUE]
-        assert unresolved[len(known):len(known) + len(grown)] == grown
+        degenerate = [_issue(*row) for row in known]
+        assert unresolved[:len(grown) + len(degenerate)] == [*grown, *degenerate]
         if expected:
-            assert d.issues == [*refused, *(_issue(*row) for row in known), *expected]
-        row_coupled = unresolved[len(known) + len(grown):]
+            assert d.issues == [*refused, *grown, *degenerate, *expected[len(grown):]]
+        row_coupled = unresolved[len(grown) + len(degenerate):]
         if (model, optimizer) in COARSENED_SHARES:
             assert d.capped_shares == {} and d.under_read == {}
             shares = d.assumptions.propagation
@@ -322,16 +348,17 @@ def define_tests(namespace):
         if (model, optimizer) in ROUTER_DEGENERATE:
             # a consistency check against the derivation's own propagation (which router's built share vanishes)
             routers = {name for name in d.params if ".router." in name}
-            # a router with a vanishing built share is solved in its axis group, which fails first on the degenerate
-            # read's ray; one whose whole change is built keeps its own coupled rule, whose evaluation fails
+            # every router keeps its own coupled rule, whose evaluation fails, and its axis group (the experts' inputs
+            # no contraction, `grouped.PROPAGATION_FAN_OUT`) settles; one with a vanishing built share has its crossed
+            # init held
             shared = {op.param.name for op in t.graph.ops if op.param is not None and op.param.name in routers
                       and d.assumptions.propagation.share(op.output.name) != ONE}
             kept = [note for note in d.joint_optimality_unchecked if note.kind is Checked.KEPT]
             own = {note.reason.split(":")[0] for note in kept if "coupled-rule evaluation failed" in note.reason}
             group = [note for note in kept if note.reason.startswith("every sigma / mu / alpha over (")
-                     and f"no stable point along {_ROUTER_RAY} (" in note.reason]
-            assert own == {f"mu[{name}]" for name in routers - shared}
-            assert bool(group) == bool(shared)
+                     and "no stable point along " in note.reason]
+            held = {name for note in d.joint_optimality_unchecked if note.kind is Checked.HELD for name in note.owners}
+            assert own == {f"mu[{name}]" for name in routers} and not group and shared <= held
         assert set(r) == module_names(model, replica_tier)
 
     @pytest.mark.full_replica

@@ -39,6 +39,7 @@ def test_every_primitive_with_an_eps_moment_executes_its_statistic():
 
 
 def _shipped(graph, base, depth=None, **kwargs):
+    """``graph`` derived with inits independent of depth (a depth factor sits in a derived multiplier), executed."""
     return ShippedModel(derive_for(graph, ADAM, init_independent_of=("depth",)), ADAM, base, depth, **kwargs)
 
 
@@ -49,7 +50,7 @@ def _stating(d, kind):
 @pytest.mark.parametrize("graph, base, depth", [
     (lambda: deep_transformer(modern=True), TRANSFORMER, {"stream": 2}),           # norms
     (lambda: deep_transformer(stream="normalized"), TRANSFORMER, {"stream": 2}),   # and renormalised residuals
-    (attnres_graph, dict(ATTNRES_BASE), {"stack": 2}),                                # and a depth read's keys
+    (lambda: attnres_graph(branch_scale=None), dict(ATTNRES_BASE), {"stack": 2}),   # and a depth read's keys
 ], ids=["prenorm", "normalized", "attnres"])
 def test_default_epsilons_are_dominated_on_every_op_resting_on_it(graph, base, depth):
     """On drawn inputs declared the data every op is read and confirms; undeclared, the ops after a position mix of
@@ -122,7 +123,7 @@ def test_a_width_constant_moment_keeps_its_eps_regime_at_every_width(base_factor
 @pytest.mark.parametrize("graph, base, depth, kind, module, constant", [
     (lambda: deep_transformer(stream="normalized"), TRANSFORMER, {"stream": 2}, "residual", torch_ops,
      "NORMALIZED_EPS"),
-    (attnres_graph, dict(ATTNRES_BASE), {"stack": 2}, "depth_read", depth_read, "KEY_EPS"),
+    (lambda: attnres_graph(branch_scale=None), dict(ATTNRES_BASE), {"stack": 2}, "depth_read", depth_read, "KEY_EPS"),
 ], ids=["normalized_residual", "depth_read_keys"])
 def test_the_check_fires_on_a_fixed_epsilon_the_model_executes(graph, base, depth, kind, module, constant,
                                                                 monkeypatch):
