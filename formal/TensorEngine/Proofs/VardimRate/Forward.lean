@@ -195,13 +195,73 @@ theorem classTest_pl (c : C) (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.Pseudo
   gcongr
   exacts [hm u, hm v, hm _]
 
+private theorem measurable_cropped_resampled (P : PLProgram S T L p) (n : C → ℕ) :
+    Measurable (fun E : Seeds n T => cropHistory S n (resampled S n T T E)) := by
+  -- Each padded input reads a continuous gate on an active row, or a constant.
+  have hX : GenX.Meas (paddedInput S T n) := by
+    intro q k
+    have hgate : Measurable (rowGate S T k) := by
+      change Measurable (fun u : Fin k → ℝ => if k < T then S.rowInput u k else 0)
+      by_cases hk : k < T
+      · simpa only [if_pos hk] using (S.rowInput_pseudoLipschitz P hk k).continuous.measurable
+      · simpa only [if_neg hk] using
+          (measurable_const : Measurable (fun _ : Fin k → ℝ => (0 : ℝ)))
+    refine measurable_pi_iff.mpr fun i => ?_
+    unfold paddedInput
+    split_ifs
+    · exact measurable_const.mul (hgate.comp (measurable_pi_apply i))
+    · exact measurable_const
+  -- Restrict the innovations before resampling, then project the active output coordinates.
+  have hpref : Measurable (prefixRows (T := T) (n := n) T) :=
+    measurable_pi_iff.mpr fun i => measurable_pi_iff.mpr fun t =>
+      (continuous_eg (k := T) t).measurable.comp (measurable_pi_apply i)
+  have hres : Measurable (resampled S n T T) :=
+    (GenX.measurable_resGen S.mat (fun _ => false) (paddedInput S T n) hX T).comp hpref
+  refine measurable_pi_iff.mpr fun t => measurable_pi_iff.mpr fun i => ?_
+  unfold cropHistory
+  split_ifs with hi
+  · exact (measurable_pi_apply t).comp ((measurable_pi_apply (rowIndex n (S.outputClass t) ⟨i, hi⟩)).comp hres)
+  · exact measurable_const
+
 /-- P72 (21)–(22) give the deviation event of the executed row test at every profile. -/
 theorem executed_deviation_eq (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Continuous ψ) (n : C → ℕ) (hn : ∀ b, 0 < n b) (ε a : ℝ) :
     law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ - a|} =
       Limits.weightLaw (outerWidth n) T {E |
         ε ≤ ‖linearAverage n c (classTest S c ψ) (sampleFactor S n T T E) E - a‖} := by
-  sorry
+  let B : Set (Fin T → ℕ → ℝ) := {H | ε ≤ |empiricalAverage S n H c ψ - a|}
+  -- The class average is continuous in the history because its mask is fixed.
+  have hB : MeasurableSet B := by
+    have havg : Continuous (fun H : Fin T → ℕ → ℝ => empiricalAverage S n H c ψ) := by
+      unfold empiricalAverage
+      refine (continuous_finsetSum _ fun i _ => hψ.comp (continuous_pi fun t => ?_)).div_const _
+      unfold history
+      split_ifs
+      · exact (continuous_apply (i : ℕ)).comp (continuous_apply t)
+      · exact continuous_const
+    exact measurableSet_le measurable_const (havg.measurable.sub_const a).abs
+  have hexec : Measurable (fun W => execute S n W T) :=
+    measurable_pi_iff.mpr fun t => measurable_pi_iff.mpr fun i =>
+      (continuous_execute S n P.momentFree (fun k hk => (P.pl k hk).continuous) T le_rfl t i).measurable
+  -- On each class row, cropping keeps exactly the coordinates selected by the test.
+  have havg (E : Seeds n T) : empiricalAverage S n (cropHistory S n (resampled S n T T E)) c ψ =
+      linearAverage n c (classTest S c ψ) (sampleFactor S n T T E) E := by
+    unfold empiricalAverage linearAverage
+    apply congrArg (fun x : ℝ => x / n c)
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [← resampled_row S n le_rfl E (rowIndex n c i)]
+    unfold classTest
+    apply congrArg ψ
+    funext t
+    by_cases ht : S.outputClass t = c
+    · have hi : (i : ℕ) < n (S.outputClass t) := by simpa only [ht] using i.isLt
+      simp only [history, if_pos ht, cropHistory, dif_pos hi, rowIndex, Fin.castLE]
+    · simp only [history, if_neg ht]
+  -- Evaluate the common history law on the deviation set and identify its seed preimage.
+  change law S n ((fun W => execute S n W T) ⁻¹' B) = _
+  rw [← Measure.map_apply hexec hB, resampled_law S P hf le_rfl n hn,
+    Measure.map_apply (measurable_cropped_resampled S P n) hB]
+  simp only [B, Set.preimage_ofPred_eq, havg, Real.norm_eq_abs]
 
 /-- P72 (26) for the executed test against the triangular Gaussian reference. -/
 theorem executed_reference_rate (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
@@ -226,7 +286,21 @@ theorem unit_realLimit_eq_of_profile_rate (P : PLProgram S T L p) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (a : ℝ)
     (ha : ∀ ε > 0, ProfileBound 1 fun n => law S n {W |
       ε ≤ |empiricalAverage S n (execute S n W T) c ψ - a|}) : S.realLimit (fun _ => 1) c ψ = a := by
-  sorry
+  let n (m : ℕ) (_ : C) := m
+  -- Every positive diagonal width has ratio exactly one.
+  have hn (b : C) : Tendsto (fun m : ℕ => (n m b : ℝ) / m) atTop (𝓝 1) :=
+    tendsto_const_nhds.congr' ((eventually_ne_atTop 0).mono fun m hm =>
+      (div_self (Nat.cast_ne_zero.mpr hm)).symm)
+  have hreal := (netsor_master_vardim_real_pl S P c ψ hψ (fun _ => 1)
+    (fun _ => zero_lt_one) n hn).1
+  apply CvP.unique hreal
+  intro ε hε
+  obtain ⟨K, hK⟩ := ha ε hε
+  -- The profile bound on this diagonal is the inverse-width rate for the same observable.
+  apply Rate.rateIdeal_invRate.null
+  refine ⟨(K : ℝ≥0∞), ENNReal.coe_ne_top, fun m hm => ?_⟩
+  have hmin : minDim (n m) = m := by simp only [minDim, n, Finset.inf'_const]
+  simpa only [hmin, pow_one, div_eq_mul_inv] using hK (n m) (fun _ => hm)
 
 /-- P72 (25), forward hats have unit scale and the reverse-history vector vanishes at every stage. -/
 theorem stage_eq_one (hf : S.Forward T) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c) :
