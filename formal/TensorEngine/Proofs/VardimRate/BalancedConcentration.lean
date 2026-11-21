@@ -29,7 +29,37 @@ theorem balanced_average_second_moment (P : PLProgram S T L p) (hψ : Limits.Pse
     ∃ V : ℝ, 0 ≤ V ∧ ∀ (n : C → ℕ) (N : ℕ), Balanced n R N →
       Integrable (fun W => (executedAverage S n c ψ W) ^ 2) (law S n) ∧
         (∫ W, (executedAverage S n c ψ W) ^ 2 ∂law S n) ≤ V := by
-  sorry
+  obtain ⟨M, hM⟩ := uniform_moments_pl (R := R) S P
+  let e := pψ * 2 + 1
+  let G := (|ψ 0| + |Lψ|) ^ 2 * ((T : ℝ) + 1) ^ e
+  have hG : 0 ≤ G := by
+    dsimp [G]
+    positivity
+  refine ⟨max 0 (G * (1 + ∑ j : Fin T, M j (e + 1))), le_max_left _ _, ?_⟩
+  intro n N hn
+  -- The square needs empirical moments of order 2pψ + 2 in every instruction.
+  have hpt (W : WIdx S n → ℝ) : (executedAverage S n c ψ W) ^ 2 ≤
+      G * (1 + ∑ j : Fin T, empMoment S n W j (e + 1)) := by
+    simpa only [sub_zero, one_add_one_eq_two, sq_abs] using
+      pow_abs_empiricalAverage_sub_le S hψ 0 (hn.pos c) 1 W
+  have hmom (j : Fin T) := hM n N hn j j.isLt (e + 1)
+  have hsum : Integrable (fun W => ∑ j : Fin T, empMoment S n W j (e + 1)) (law S n) :=
+    integrable_finsetSum _ fun j _ => (hmom j).1
+  have hI : Integrable (fun W => G * (1 + ∑ j : Fin T, empMoment S n W j (e + 1))) (law S n) :=
+    ((integrable_const 1).add hsum).const_mul G
+  -- Continuity gives measurability, and the integrable sum dominates the square.
+  have hc : Continuous (executedAverage S n c ψ) := continuous_empiricalAverage S P hψ.continuous c
+  have hi : Integrable (fun W => (executedAverage S n c ψ W) ^ 2) (law S n) :=
+    hI.mono' (hc.pow 2).aestronglyMeasurable (ae_of_all _ fun W => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+      exact hpt W)
+  refine ⟨hi, (integral_mono hi hI hpt).trans ?_⟩
+  apply le_trans ?_ (le_max_right _ _)
+  -- Integrate the finite sum and use each instruction's uniform moment bound.
+  rw [integral_const_mul, integral_add (integrable_const 1) hsum,
+    integral_finsetSum _ fun j _ => (hmom j).1, integral_const, probReal_univ, one_smul]
+  gcongr with j
+  exact (hmom j).2
 
 private theorem abs_mean_sub_le_of_eqOn {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
     [IsProbabilityMeasure μ] {A F : Ω → ℝ} {G : Set Ω} {K : ℝ}
