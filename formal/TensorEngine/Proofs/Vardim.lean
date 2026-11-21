@@ -1,9 +1,15 @@
-/- Checked CDC-network claims: commensurate rays, and real ratios with and without pseudo-Lipschitz moment feedback. -/
+/- Checked CDC-network claims for commensurate, real-ratio and varying profiles. -/
 import TensorEngine.Generated.Vardim
 import TensorEngine.Proofs.Blocks.CDCExpansionCorrection
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessFinite
 import TensorEngine.Proofs.Blocks.CDCMomentWitnessLimit
 import TensorEngine.Proofs.Blocks.UniversalWitness
+import TensorEngine.Proofs.VardimRate.BalancedTracking
+import TensorEngine.Proofs.VardimRate.Forward
+import TensorEngine.Proofs.VardimRate.Initial
+import TensorEngine.Proofs.VardimRate.SlowMin
+import TensorEngine.Proofs.VardimRate.Summability
+import TensorEngine.Proofs.VardimRate.Unbalanced
 
 namespace TensorEngine
 
@@ -81,5 +87,39 @@ theorem cdc_plus_real_ratio_witness_identity_holds : cdc_plus_real_ratio_witness
   ⟨⟨_, VardimReal.feedbackSpec_feedback 3⟩, VardimReal.feedbackSpec_not_degree_two,
     VardimReal.feedbackSpec_reads_moment, fun ρ hρ n hn => VardimReal.moment_feedback_real_ratio_instance ρ hρ n hn,
     VardimReal.moment_feedback_ratio_sensitive⟩
+
+theorem vardim_forward_rate_identity_holds : vardim_forward_rate_identity :=
+  fun S P hf c ψ hψ ε hε s => VardimReal.vardim_forward_rate S P hf c ψ hψ ε hε s
+
+theorem vardim_complete_of_summable_identity_holds : vardim_complete_of_summable_identity :=
+  fun S P hf c ψ hψ n hn hs ε hε => VardimReal.vardim_complete_of_summable S P hf c ψ hψ n hn hs ε hε
+
+theorem vardim_as_of_summable_identity_holds : vardim_as_of_summable_identity :=
+  fun S P hf c ψ hψ n hn hs μ W hW hlaw => VardimReal.vardim_as_of_summable S P hf c ψ hψ n hn hs μ W hW hlaw
+
+theorem vardim_as_balanced_profiles_identity_holds : vardim_as_balanced_profiles_identity :=
+  fun S P hf c ψ hψ R hR μ W hW hlaw => VardimReal.vardim_as_balanced_profiles S P hf c ψ hψ R hR μ W hW hlaw
+
+theorem vardim_gaussian_forward_rate_identity_holds : vardim_gaussian_forward_rate_identity :=
+  fun I S φ hf hφ c ψ hψ ε hε s => I.forward_rate S φ hf hφ c ψ hψ ε hε s
+
+theorem vardim_gaussian_as_of_summable_identity_holds : vardim_gaussian_as_of_summable_identity :=
+  fun I S φ hf hφ c ψ hψ n hn hs μ q hq hlaw => I.as_of_summable S φ hf hφ c ψ hψ n hn hs μ q hq hlaw
+
+theorem vardim_balanced_rate_identity_holds : vardim_balanced_rate_identity :=
+  fun S P hψ hR c hε s => VardimReal.vardim_balanced_rate S P hψ hR c hε s
+
+theorem vardim_balanced_complete_identity_holds : vardim_balanced_complete_identity :=
+  fun S P hψ hR c n hN hbox hs hε => VardimReal.vardim_balanced_complete S P hψ hR c n hN hbox hs hε
+
+theorem vardim_balanced_as_of_summable_identity_holds : vardim_balanced_as_of_summable_identity :=
+  fun S P hψ hR c n hN hbox hs μ W hW hlaw =>
+    VardimReal.vardim_balanced_as_of_summable S P hψ hR c n hN hbox hs μ W hW hlaw
+
+theorem vardim_slow_min_not_as_identity_holds : vardim_slow_min_not_as_identity :=
+  VardimRate.vardim_slow_min_not_as
+
+theorem vardim_unbalanced_transpose_not_prob_identity_holds : vardim_unbalanced_transpose_not_prob_identity :=
+  VardimRate.vardim_unbalanced_transpose_not_prob
 
 end TensorEngine
