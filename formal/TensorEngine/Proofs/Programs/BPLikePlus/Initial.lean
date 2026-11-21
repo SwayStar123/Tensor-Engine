@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimReal.Profile
+import TensorEngine.Proofs.VardimPL.Defs
 import TensorEngine.Proofs.Programs.Initial.Law
 
 open MeasureTheory ProbabilityTheory
@@ -10,40 +10,86 @@ namespace TensorEngine.VardimReal
 
 open Programs
 
-variable {C : Type} [DecidableEq C] (S : Spec C) {T d : ℕ} (c : C) (e : Fin d → Fin T)
+variable {C : Type} [DecidableEq C] {S : Spec C} {D T : ℕ}
 
-/-- Select the raw seed coordinates of one CDC before its input mean and covariance are applied. -/
-def Spec.seedRows (N : C → ℕ) (W : WIdx S N → ℝ) : Fin (N c) → Fin d → ℝ :=
-  fun j i => execute S N W T (e i) j
+/-- The first D slots reserve one fresh square forward matrix per input coordinate across all CDCs. -/
+structure ClassSeeds (S : Spec C) (D T : ℕ) where
+  prefix_le : D ≤ T
+  dim : C → ℕ
+  slot : (Σ c, Fin (dim c)) ≃ Fin D
+  source_eq : ∀ s : Fin D, S.source (S.mat s) = (slot.symm s).1
+  target_eq : ∀ s : Fin D, S.target (S.mat s) = (slot.symm s).1
+  forward : ∀ s : Fin D, S.tr s = false
+  distinct : Function.Injective (fun s : Fin D => S.mat s)
+  reserved : ∀ (k : Fin T), D ≤ k.val → ∀ s : Fin D, S.mat k ≠ S.mat s
+  mean : (c : C) → Fin (dim c) → ℝ
+  cov : (c : C) → Matrix (Fin (dim c)) (Fin (dim c)) ℝ
+  psd : ∀ c, (cov c).PosSemidef
 
-/-- The seed row sums have product Gaussian law and are independent of the remaining matrix entries. -/
-theorem fresh_class_seed_law (hf : Function.Injective (fun i => S.mat (e i)))
-    (hc : ∀ i, S.outputClass (e i) = c) (ht : ∀ i, S.tr (e i) = false)
-    (hx : ∀ i m u, S.σ (e i) * S.φ (e i) m u = 1) (N : C → ℕ) (hN : ∀ a, 0 < N a) :
-    Measurable (S.seedRows c e N) ∧
-    (law S N).map (S.seedRows c e N) = Measure.pi (fun _ : Fin (N c) => stdPi d) ∧
-    IndepFun (S.seedRows c e N)
-      (fun W (z : {i : WIdx S N // ∀ j, i.1 ≠ S.mat (e j)}) => W z.val) (law S N) := by
+namespace ClassSeeds
+
+variable (E : ClassSeeds S D T)
+
+/-- The classwise affine read in the user's padded G-var coordinates. -/
+def decode {k : ℕ} (c : C) (u : Fin k → ℝ) : Fin k → ℝ := fun i =>
+  if hi : i.val < D then
+    let s := E.slot.symm ⟨i, hi⟩
+    if s.1 = c then E.mean s.1 s.2 + ∑ l, CFC.sqrt (E.cov s.1) s.2 l * eg u (E.slot ⟨s.1, l⟩) else 0
+  else u i
+
+/-- Input slots precede the first computed scalar and the first program MatMul. -/
+def body (_E : ClassSeeds S D T) : Spec C := { S with
+  σ := fun k => if k < D then 1 else S.σ k
+  φ := fun k m u => if k < D then 1 else S.φ k m u
+  ψ := fun k m u => if k < D then 0 else S.ψ k m u }
+
+/-- The constant-input evaluator decodes the input block at every actual Nonlin⁺ and Moment read. -/
+def encoded : Spec C := { E.body with
+  φ := fun k m u => if k < D then 1 else S.φ k m (E.decode (S.inputClass k) u)
+  ψ := fun k m u => if k < D then 0 else S.ψ k m (E.decode (S.momentClass k) u) }
+
+abbrev Rows (N : C → ℕ) := (c : C) → Fin (N c) → Fin (E.dim c) → ℝ
+
+/-- All entries of every weight available to a program MatMul. -/
+abbrev Weight (N : C → ℕ) := {i : WIdx S N // ∀ s : Fin D, i.1 ≠ S.mat s}
+
+abbrev Sample (N : C → ℕ) := E.Rows N × (Weight (S := S) (D := D) N → ℝ)
+
+variable [Fintype C]
+
+def sampleLaw (N : C → ℕ) : Measure (E.Sample N) :=
+  (Measure.pi fun c => Measure.pi fun _ : Fin (N c) => IV.ivRow (E.mean c) (E.cov c)).prod
+    (Measure.pi fun _ => gaussianReal 0 1)
+
+def rawRows (N : C → ℕ) (W : WIdx S N → ℝ) : E.Rows N :=
+  fun c j i => execute E.encoded N W D (E.slot ⟨c, i⟩) j
+
+def sample (N : C → ℕ) (W : WIdx S N → ℝ) : E.Sample N :=
+  (fun c j => E.mean c + CFC.sqrt (E.cov c) *ᵥ E.rawRows N W c j, fun z => W z.val)
+
+/-- The orthonormal seed row sums and all untouched entries have their full product law. -/
+theorem fresh_class_seed_law (N : C → ℕ) (hN : ∀ c, 0 < N c) :
+    MeasurePreserving (fun W : WIdx S N → ℝ =>
+      (E.rawRows N W, fun z : Weight (S := S) (D := D) N => W z.val)) (law S N)
+      ((Measure.pi fun c => Measure.pi fun _ : Fin (N c) => stdPi (E.dim c)).prod
+        (Measure.pi fun _ => gaussianReal 0 1)) := by
   sorry
 
-/-- P72 referee R2 implements TP2 assm:samplingVariableDim [F:511-517] with any PSD input covariance. -/
-theorem gaussian_class_inputs (hf : Function.Injective (fun i => S.mat (e i)))
-    (hc : ∀ i, S.outputClass (e i) = c) (ht : ∀ i, S.tr (e i) = false)
-    (hx : ∀ i m u, S.σ (e i) * S.φ (e i) m u = 1) (N : C → ℕ) (hN : ∀ a, 0 < N a)
-    (μ : Fin d → ℝ) (V : Matrix (Fin d) (Fin d) ℝ) (hV : V.PosSemidef) :
-    let U := fun W (j : Fin (N c)) => μ + CFC.sqrt V *ᵥ S.seedRows c e N W j
-    (law S N).map U = Measure.pi (fun _ : Fin (N c) => IV.ivRow μ V) ∧
-    IndepFun U (fun W (z : {i : WIdx S N // ∀ j, i.1 ≠ S.mat (e j)}) => W z.val) (law S N) := by
-  obtain ⟨hm, hlaw, hi⟩ := fresh_class_seed_law S c e hf hc ht hx N hN
-  let g := fun u : Fin d → ℝ => μ + CFC.sqrt V *ᵥ u
-  have hg : Measurable g := IV.measurable_mulVec_add μ (CFC.sqrt V)
-  let f := fun (u : Fin (N c) → Fin d → ℝ) j => g (u j)
-  have hf' : Measurable f := measurable_pi_iff.2 fun j => hg.comp (measurable_pi_apply j)
-  constructor
-  · change (law S N).map (f ∘ S.seedRows c e N) = _
-    rw [← Measure.map_map hf' hm, hlaw]
-    change (Measure.pi fun _ : Fin (N c) => stdPi d).map (fun u j => g (u j)) = _
-    rw [Measure.pi_map_pi (fun _ => hg.aemeasurable), IV.ivRow_eq μ V]
-  · exact hi.comp hf' measurable_id
+end ClassSeeds
+
+/-- TP2 [F:511–517] joint sampling of all Gaussian inputs and all program weights, including singular inputs. -/
+theorem gaussian_class_inputs [Fintype C] (E : ClassSeeds S D T) (N : C → ℕ) (hN : ∀ c, 0 < N c) :
+    MeasurePreserving (E.sample N) (law S N) (E.sampleLaw N) := by
+  have hrow (c : C) : MeasurePreserving (fun u => E.mean c + CFC.sqrt (E.cov c) *ᵥ u)
+      (stdPi (E.dim c)) (IV.ivRow (E.mean c) (E.cov c)) :=
+    ⟨IV.measurable_mulVec_add _ _, (IV.ivRow_eq _ _).symm⟩
+  letI : ∀ c : C, IsProbabilityMeasure (IV.ivRow (E.mean c) (E.cov c)) := fun c => by
+    unfold IV.ivRow
+    infer_instance
+  have hrows : MeasurePreserving (fun u : E.Rows N => fun c j => E.mean c + CFC.sqrt (E.cov c) *ᵥ u c j)
+      (Measure.pi fun c => Measure.pi fun _ : Fin (N c) => stdPi (E.dim c))
+      (Measure.pi fun c => Measure.pi fun _ : Fin (N c) => IV.ivRow (E.mean c) (E.cov c)) :=
+    measurePreserving_pi _ _ (fun c : C => measurePreserving_pi _ _ (fun _ : Fin (N c) => hrow c))
+  exact (hrows.prod (MeasurePreserving.id _)).comp (E.fresh_class_seed_law N hN)
 
 end TensorEngine.VardimReal

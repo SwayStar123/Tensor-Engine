@@ -1,3 +1,4 @@
+import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
 import TensorEngine.Proofs.VardimPL.PlusMaster
 import TensorEngine.Proofs.VardimPL.LawStability
 
@@ -34,6 +35,17 @@ local notation "ν" => S.feedbackHats ρ T
 local notation "X" => S.feedbackInput ρ (T := T)
 local notation "D" => S.feedbackDot ρ (T := T)
 
+/-- Joint regularity of one register, also usable for the final read after the last MatMul. -/
+def Spec.MomentPL (b : ℕ) : Prop :=
+  ∃ L p, Limits.PseudoLipschitz (fun w : Fin (b + b) → ℝ =>
+    S.ψ b (fun i => w (Fin.castAdd b i)) (fun i => w (Fin.natAdd b i))) L p
+
+theorem FeedbackPLProgram.momentPL_le (P : FeedbackPLProgram S T L p) (hT : S.MomentPL T)
+    {b : ℕ} (hb : b ≤ T) : S.MomentPL b := by
+  rcases lt_or_eq_of_le hb with h | rfl
+  · exact ⟨L, p, P.moment_pl b h⟩
+  · exact hT
+
 /-- Reading an older input under the final hat law preserves both its CDC and its frozen parameters. -/
 theorem feedbackInput_eq_stage (k : Fin T) (h : EuclideanSpace ℝ (Fin T)) :
     X k h = ((F).stage ρ T).input F T k (padHats h) := by
@@ -46,9 +58,10 @@ theorem freeze_realLimit_congr {a b : ℕ → ℝ} {k : ℕ} (hab : ∀ i < k, a
   sorry
 
 /-- ZMoment [A:47] uses the marginal of the same final hat law as ZMatMul. -/
-theorem alpha_eq_feedback_expect (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c) (b : Fin T) :
+theorem alpha_eq_feedback_expect (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
+    (hT : S.MomentPL T) (b : ℕ) (hb : b ≤ T) :
     S.alpha ρ b = ∫ h, S.ψ b (fun j => S.alpha ρ j)
-      (fun i => S.feedbackRow ρ T (S.momentClass b) h (Fin.castLE b.isLt.le i)) ∂ν := by
+      (fun i => S.feedbackRow ρ T (S.momentClass b) h (Fin.castLE hb i)) ∂ν := by
   sorry
 
 /-- ZHat [A:333] uses the original fan-in in both orientations. -/
@@ -56,6 +69,22 @@ theorem feedback_hat_cov (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
     ((F).stage ρ T).hatCov T i j = if S.sameClass i j then
       S.hatScale ρ i * ∫ h, X i h * X j h ∂ν else 0 := by
   sorry
+
+/-- Joint independence of the hat vectors grouped by matrix label and orientation (TP3 ZHat [N:119]). -/
+theorem feedback_hat_indep (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c) :
+    iIndepFun (fun a : Fin S.M × Bool => fun h : EuclideanSpace ℝ (Fin T) =>
+      fun i : {i : Fin T // (S.mat i, S.tr i) = a} => h i.val) ν := by
+  let I (a : Fin S.M × Bool) := {i : Fin T // (S.mat i, S.tr i) = a}
+  let pick : EuclideanSpace ℝ (Fin T) →L[ℝ] ((a : Fin S.M × Bool) → I a → ℝ) :=
+    ContinuousLinearMap.pi fun a => ContinuousLinearMap.pi fun i : I a => EuclideanSpace.proj i.val
+  have hg : HasGaussianLaw (fun (h : EuclideanSpace ℝ (Fin T)) a (i : I a) => h i.val) ν :=
+    (IsGaussian.hasGaussianLaw_id (μ := ν)).map_fun pick
+  apply hg.iIndepFun_of_covariance_eval
+  intro a b hab i j
+  have hne : ¬ S.sameClass i.val j.val := fun he =>
+    hab (i.property.symm.trans ((Prod.ext he.1 he.2).trans j.property))
+  rw [covariance_eval_multivariateGaussian ((F).stage_posSemidef ρ (P.freeze_pl _) hρ le_rfl),
+    feedback_hat_cov S ρ P hρ, if_neg hne]
 
 /-- The fitted value in ZDot [A:338] uses the masked least-norm coefficients of [A:346-352]. -/
 theorem feedback_dot_fit (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c) (k : Fin T)
@@ -83,12 +112,15 @@ theorem feedback_dot_unique (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ
   sorry
 
 /-- P71 Theorem 1 (1.3), Yang's derivative-free defn:ZVarDim [A:321] and rem:ExpectationPartialDerVarDim [A:346]. -/
-theorem cdc_plus_zdot_identification (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c) :
+theorem cdc_plus_zdot_identification (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c)
+    (hT : S.MomentPL T) :
     (((F).stage ρ T).hatCov T).PosSemidef ∧
     (∀ i j : Fin T, ((F).stage ρ T).hatCov T i j = if S.sameClass i j then
       S.hatScale ρ i * ∫ h, X i h * X j h ∂ν else 0) ∧
-    (∀ b : Fin T, S.alpha ρ b = ∫ h, S.ψ b (fun j => S.alpha ρ j)
-      (fun i => S.feedbackRow ρ T (S.momentClass b) h (Fin.castLE b.isLt.le i)) ∂ν) ∧
+    iIndepFun (fun a : Fin S.M × Bool => fun h : EuclideanSpace ℝ (Fin T) =>
+      fun i : {i : Fin T // (S.mat i, S.tr i) = a} => h i.val) ν ∧
+    (∀ b (hb : b ≤ T), S.alpha ρ b = ∫ h, S.ψ b (fun j => S.alpha ρ j)
+      (fun i => S.feedbackRow ρ T (S.momentClass b) h (Fin.castLE hb i)) ∂ν) ∧
     ∀ k : Fin T,
       (∀ h, S.feedbackRow ρ T (S.outputClass k) h k = h k + ∑ i : Fin k, if S.reverse k i then
         ((F).stage ρ k).coefVec F ρ k i * X (Fin.castLE k.isLt.le i) h else 0) ∧
@@ -101,7 +133,7 @@ theorem cdc_plus_zdot_identification (P : FeedbackPLProgram S T L p) (hρ : ∀ 
           (∫ h, X (Fin.castLE k.isLt.le i) h * Y h ∂ν) =
             (S.aspect ρ k)⁻¹ * ∫ h, h (Fin.castLE k.isLt.le i) * X k h ∂ν) → Y =ᵐ[ν] D k := by
   refine ⟨(F).stage_posSemidef ρ (P.freeze_pl _) hρ le_rfl, feedback_hat_cov S ρ P hρ,
-    alpha_eq_feedback_expect S ρ P hρ, fun k => ⟨?_, feedback_dot_normal S ρ P hρ k,
+    feedback_hat_indep S ρ P hρ, alpha_eq_feedback_expect S ρ P hρ hT, fun k => ⟨?_, feedback_dot_normal S ρ P hρ k,
       feedback_dot_unique S ρ P hρ k⟩⟩
   intro h
   have he := feedback_dot_fit S ρ P hρ k h

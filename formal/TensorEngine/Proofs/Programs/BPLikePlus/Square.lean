@@ -93,26 +93,26 @@ theorem output_eq_hat_of_orthogonal (hφ : JointPLV φ)
   sorry
 
 /-- The covariance cases of eqn:selfParamExtendedMuSigma [F:316-331] in the user's row coordinates. -/
-structure ExtendedCovariance (a : ℕ → ℝ) (Σ : Matrix (Fin (d + K)) (Fin (d + K)) ℝ) : Prop where
-  psd : Σ.PosSemidef
-  inputs : ∀ i j : Fin d, Σ (Fin.castAdd K i) (Fin.castAdd K j) = S i j
-  mixed : ∀ (i : Fin d) (t : Fin K), Σ (Fin.castAdd K i) (Fin.natAdd d t) = 0
-  matmuls : ∀ i j : Fin K, Σ (Fin.natAdd d i) (Fin.natAdd d j) = if mat i = mat j ∧ tr i = tr j then
-    ∫ u, populationInput σ φ K a i u * populationInput σ φ K a j u ∂(ivRow (Fin.append μ 0) Σ) else 0
+structure ExtendedCovariance (a : ℕ → ℝ) (cov : Matrix (Fin (d + K)) (Fin (d + K)) ℝ) : Prop where
+  psd : cov.PosSemidef
+  inputs : ∀ i j : Fin d, cov (Fin.castAdd K i) (Fin.castAdd K j) = S i j
+  mixed : ∀ (i : Fin d) (t : Fin K), cov (Fin.castAdd K i) (Fin.natAdd d t) = 0
+  matmuls : ∀ i j : Fin K, cov (Fin.natAdd d i) (Fin.natAdd d j) = if mat i = mat j ∧ tr i = tr j then
+    ∫ u, populationInput σ φ K a i u * populationInput σ φ K a j u ∂(ivRow (Fin.append μ 0) cov) else 0
 
 /-- An affine row of initial inputs and Gaussian hats has TP2's possibly singular Gaussian law. -/
 theorem gaussian_law_of_output_hats
     (hh : ∀ (k : Fin K) ξ, Z ξ (Fin.natAdd d k) = H k ξ) :
-    ∃ Σ : Matrix (Fin (d + K)) (Fin (d + K)) ℝ, Σ.PosSemidef ∧
-      HasLaw Z (ivRow (Fin.append μ 0) Σ) (stdPi (d + K)) := by
+    ∃ cov : Matrix (Fin (d + K)) (Fin (d + K)) ℝ, cov.PosSemidef ∧
+      HasLaw Z (ivRow (Fin.append μ 0) cov) (stdPi (d + K)) := by
   sorry
 
 /-- The encoded hat covariance gives exactly the input, mixed and same-orientation covariance blocks. -/
 theorem extendedCovariance_of_output_hats (hS : S.PosSemidef) (hφ : JointPLV φ)
     (hh : ∀ (k : Fin K) ξ, Z ξ (Fin.natAdd d k) = H k ξ)
-    {Σ : Matrix (Fin (d + K)) (Fin (d + K)) ℝ} (hΣ : Σ.PosSemidef)
-    (hlaw : HasLaw Z (ivRow (Fin.append μ 0) Σ) (stdPi (d + K))) :
-    ExtendedCovariance mat tr σ φ μ S K α Σ := by
+    {cov : Matrix (Fin (d + K)) (Fin (d + K)) ℝ} (hcov : cov.PosSemidef)
+    (hlaw : HasLaw Z (ivRow (Fin.append μ 0) cov) (stdPi (d + K))) :
+    ExtendedCovariance mat tr σ φ μ S K α cov := by
   sorry
 
 end TensorEngine.Programs.IV
