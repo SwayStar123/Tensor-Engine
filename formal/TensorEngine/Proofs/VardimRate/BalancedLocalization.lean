@@ -151,15 +151,24 @@ theorem projected_clipped_vector_lipschitz (P : PLProgram S T L p) (hR : 1 ≤ R
   have hmem (Z : WIdx S n → ℝ) : w Z ∈ operatorEvent S' n K :=
     (spectralProjection_minimizes S n R (WithLp.toLp 2 Z)).1
   have hdist : Real.sqrt (∑ i, (w W i - w W' i) ^ 2) ≤ Real.sqrt (∑ i, (W i - W' i) ^ 2) := by
-    have h := (spectralProjection_retraction S n R).1.dist_le_mul (WithLp.toLp 2 W) (WithLp.toLp 2 W')
-    -- Express the projected and original distances in raw weight coordinates.
-    simpa only [w, projectedWeights, EuclideanSpace.dist_eq, Real.dist_eq, sq_abs,
-      PiLp.toLp_apply, NNReal.coe_one, one_mul] using h
+    let x : EuclideanSpace ℝ (WIdx S n) := WithLp.toLp 2 W
+    let y : EuclideanSpace ℝ (WIdx S n) := WithLp.toLp 2 W'
+    let proj := spectralProjection S n R
+    -- Remove the unit Lipschitz constant before expanding either Euclidean distance.
+    have h : dist (proj x) (proj y) ≤ ((1 : NNReal) : ℝ) * dist x y :=
+      (spectralProjection_retraction S n R).1.dist_le_mul x y
+    rw [NNReal.coe_one, one_mul, EuclideanSpace.dist_eq (proj x) (proj y),
+      EuclideanSpace.dist_eq x y] at h
+    simp only [Real.dist_eq, sq_abs] at h
+    -- The Euclidean function coercion reads ofLp, and (toLp 2 W).ofLp is W.
+    unfold w projectedWeights
+    exact h
   let ℓ := L * (1 + 2 * B) ^ p
   calc
-    _ = ‖outVec S' n (w W) k - outVec S' n (w W') k‖ := by
-      -- Drop moments at the same projected seeds in both executions.
-      simp only [heq, w]
+    -- Transport the norm of the difference along the output equality at each seed.
+    _ = ‖outVec S' n (w W) k - outVec S' n (w W') k‖ :=
+      congrArg₂ (fun u v : Vec (n (S.outputClass k)) => ‖u - v‖)
+        (heq (w W)).symm (heq (w W')).symm
     _ ≤ lipD R D (max ℓ (Real.sqrt R * ℓ)) K k * Real.sqrt (∑ i, (w W i - w W' i) ^ 2) :=
       outVec_sub_norm_le S' (P.dropMoments.clipped hB0) hb hn hK (hmem W) (hmem W') k.isLt
     _ ≤ _ := mul_le_mul (clipped_lipD_le (p := p) hD hK hL hR hB k.isLt.le) hdist
