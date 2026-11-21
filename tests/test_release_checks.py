@@ -177,26 +177,23 @@ def test_the_seed_margin_is_calibrated_on_a_held_out_block(model, checks, seeds)
 
 @pytest.mark.slow
 def test_a_planted_miss_fires_the_checks_and_the_release_gate(tmp_path, monkeypatch):
-    """On a release model, the first stepped parameter whose checks pass gets its lr exponent shifted by PERTURBATION,
-    the derivation unchanged: its own update fails conformance and its first step fails at its layer outputs (beyond
-    the margin, not underpowered, so noise cannot pass the control). The ratchet then fails until they are listed, and
-    listed they make the release tree refuse."""
+    """On a release model, the first stepped parameter whose own checks pass (those named after it: its value and
+    its layer output in conformance, its layer outputs' first-step changes) gets its lr exponent shifted by
+    PERTURBATION, the derivation unchanged: an own check of each kind then fails (beyond the margin, not underpowered,
+    so noise cannot pass the control), the ratchet fails until they are listed, and listed they make the release tree
+    refuse."""
     from tests.test_release_tree import Rules
     from tools import release_tree
     model = RELEASE_MODELS[0]
-    conformance, first = _conformance(model), _first_steps(model)
-    passing = set(conformance) - set(_missed(conformance)), set(first) - set(_missed(first))
-    target = next(g for g in _stepped(_release(model)) if ("width", "param", g) in passing[0]
-                  and any(key[2].startswith(f"{g} -> ") for key in passing[1]))
-    fired = {"release conformance": _missed(_conformance(model, perturbed=target), underpowered=False),
-             "release first step": _missed(_first_steps(model, perturbed=target), underpowered=False)}
-    assert ("width", "param", target) in fired["release conformance"]
-    assert any(key[2].startswith(f"{target} -> ") for key in fired["release first step"])
-    perturbed = {"release conformance": _conformance(model, perturbed=target),
-                 "release first step": _first_steps(model, perturbed=target)}
-    for group, checks in perturbed.items():
+    groups = {"release conformance": _conformance, "release first step": _first_steps}
+    own = lambda keys, g: {k for k in keys if k[2] == g or k[2].startswith(f"{g} -> ")}  # noqa: E731
+    target = next(g for g in _stepped(_release(model))
+                  if all(own(checks(model), g) and not own(_missed(checks(model)), g) for checks in groups.values()))
+    fired = {group: _missed(checks(model, perturbed=target), underpowered=False) for group, checks in groups.items()}
+    assert all(own(found, target) for found in fired.values()), fired
+    for group, checks in groups.items():
         with pytest.raises(AssertionError, match="unlisted"):
-            _ratchet(group, model, checks)
+            _ratchet(group, model, checks(model, perturbed=target))
     planted = tuple(known_misses.Miss(group, key, why, "planted", "none", model=model)
                     for group, found in fired.items() for key, why in found.items())
     others = tuple(m for m in known_misses.MISSES if not m.model)    # the gate is silent without release misses
