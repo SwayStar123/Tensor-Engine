@@ -14,7 +14,7 @@ from functools import cache
 
 from .assumptions import Stated
 from .errors import DerivationError
-from .exponents import Envelope, Mono
+from .exponents import Mono
 from .graph import Dim, Op, Tensor
 from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bounds, ln_bounds, neg_log1m_bounds
 
@@ -38,7 +38,7 @@ class BaseCount:
     expectation can be fractional. ``bound``: the claim reads a quantity at most this count."""
     input: str
     what: str
-    size: Mono | Envelope
+    size: Mono
     base: int | Fraction | None
     bound: bool = False
 

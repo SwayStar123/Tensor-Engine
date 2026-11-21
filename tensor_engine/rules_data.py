@@ -325,7 +325,7 @@ def _load_unsound(data) -> dict[tuple[str, str], tuple[Violation, ...]]:
 def _crossover(c: Crossover) -> dict:
     return {"tensor": c.tensor, "quantity": c.quantity, "axis": c.axis, "claim": c.claim, "kind": c.kind,
             "leading": str(c.leading), "dropped": str(c.dropped),
-            "base": [{"input": b.input, "what": b.what, "size": _expression(b.size),
+            "base": [{"input": b.input, "what": b.what, "size": _mono_data(b.size),
                       "base": str(b.base) if isinstance(b.base, Fraction) else b.base, "bound": b.bound}
                      for b in c.base],
             "crossover": "inf" if c.crossover == math.inf else c.crossover,    # JSON has no infinity
@@ -343,7 +343,7 @@ def _load_crossover(c) -> Crossover:
     return Crossover(
         c["tensor"], c["quantity"], c["axis"], c["claim"], c["kind"], _rational(c["leading"], "crossovers.leading"),
         _rational(c["dropped"], "crossovers.dropped"),
-        tuple(BaseCount(b["input"], b["what"], _decode_expression(b["size"], "crossovers.base.size"),
+        tuple(BaseCount(b["input"], b["what"], _decode_monomial_expression(b["size"], "crossovers.base.size"),
                         _rational(b["base"], "crossovers.base.base") if isinstance(b["base"], str) else b["base"],
                         b["bound"]) for b in c["base"]),
         _crossover_ratio(c["crossover"]), c["power"], c["constant"], tuple(c["unit"]),

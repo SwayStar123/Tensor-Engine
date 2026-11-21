@@ -155,7 +155,7 @@ theorem deltaChannels_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx 
     UpperSum A r qS tS ∧ UpperSum A r qL tL ∧ UpperSum A r qP tP ∧ UpperSum A r qGr tG := by
   obtain ⟨nx, ndS, ndL, ndP, ndG, nmu, nG, ns2, nkk, nGq, nP⟩ := h0
   have hrows : st ≠ "flat" ∨ op.routedOutputSize = none :=
-    .inr (OpInfo.routedOutputSize_of_no_support hplain))
+    .inr (OpInfo.routedOutputSize_of_no_support hplain)
   have e1 := delta_linear_eq op hk { ctx with channel := "shared" } st hst rk hrank gs hug pg k hf x σ mu gr dS
     (fun d hd => hpg d (.inl hd)) hrows xr dr1 (.inl hplain)
   have e2 := delta_linear_eq op hk { ctx with channel := "local" } st hst rk hrank gs hug pg k hf x σ none gr dL

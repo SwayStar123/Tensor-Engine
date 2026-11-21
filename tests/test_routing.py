@@ -2163,7 +2163,7 @@ def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
     assert fan_in.at(ray) > 0 and fan_out.at(ray) > 0
     product_scale, sampled_scale = (router_read.scale(e) for e in (evaluated, fresh))
     assert all(product_scale.get(axis) == sampled_scale.get(axis) for axis in product_scale.axes | sampled_scale.axes)
-    assert product_scale.at(ray) < 0 <= sampled_scale.at(ray)
+    assert product_scale.at(ray) < 0 == sampled_scale.at(ray)
     assert product_reads["W_gate"] is None       # its attained Theta(1) change keeps it nondegenerate
 
 

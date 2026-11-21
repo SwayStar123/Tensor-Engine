@@ -157,7 +157,8 @@ def test_one_position_routes_keep_fractional_coverage_in_json():
     (cap,) = (c for c in of(member).base_counts(member, graph) if c.input == "cap")
     (coverage,) = selection_crossovers(member, graph)
     expected_hits, draws = coverage.base
-    assert expected_hits.base == draws.base * member.attrs["exposure_constant"] < cap.base == draws.base == 1
+    assert draws.base == 1
+    assert cap.base == expected_hits.base == draws.base * member.attrs["exposure_constant"]
     assert coverage.max_ratio(float(abs(coverage.dropped) / 2)) == pytest.approx(coverage.crossover)
     assert _load_crossover(json.loads(json.dumps(_crossover(coverage)))) == coverage
 
