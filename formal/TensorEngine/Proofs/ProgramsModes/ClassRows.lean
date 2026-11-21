@@ -34,6 +34,25 @@ include P
 theorem classRows_symmetric : (classRowModel S T c ρ n).SymmetricRows := by
   sorry
 
+/-- At fixed dimensions PL execution has polynomial growth in the finite Gaussian seed. -/
+theorem classRows_test_growth (N : C → ℕ) (i : Fin (N c)) : RowModel.ForPL fun f =>
+    ∃ (H : ℝ) (q : ℕ), ∀ W : WIdx S N → ℝ, |f (classRows S T c N W i)| ≤
+      H * (1 + ‖WithLp.toLp 2 W‖) ^ q := by
+  sorry
+
+/-- Gaussian moments integrate the fixed-width envelope even when another class is empty. -/
+theorem classRows_integrable : (classRowModel S T c ρ n).IntegrableRows := by
+  intro f Lf pf hf m i
+  obtain ⟨H, q, hg⟩ := classRows_test_growth c P (n m) i f Lf pf hf
+  let e := MeasurableEquiv.toLp 2 (WIdx S (n m) → ℝ)
+  have henv := Identify.integrable_one_add_norm_pow (stdGaussian (EuclideanSpace ℝ (WIdx S (n m)))) q
+  rw [← map_law_toLp S (N := n m)] at henv
+  have hi := (integrable_map_equiv e (fun x => (1 + ‖x‖) ^ q)).mp henv
+  have hs := classRows_symmetric (ρ := ρ) (n := n) c P
+  exact (hi.const_mul H).mono' (hf.continuous.measurable.comp
+    ((measurable_pi_apply i).comp (hs.measurable_row m))).aestronglyMeasurable
+    (ae_of_all _ fun W => (Real.norm_eq_abs _).trans_le (hg W))
+
 variable [Fintype C] (hρ : ∀ a, 0 < ρ a)
   (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a)))
 
@@ -76,9 +95,7 @@ theorem classAverage_powerMeans : (classRowModel S T c ρ n).PowerMeans := by
   intro f Lf pf hf r hr
   obtain ⟨H, hH⟩ := classAverage_moments c P hρ hn f Lf pf hf (2 * r)
   have h := classRows_symmetric (ρ := ρ) (n := n) c P
-  have hm (m : ℕ) : Measurable (D.average f m) :=
-    (Finset.measurable_sum _ fun i _ => hf.continuous.measurable.comp
-      ((measurable_pi_apply i).comp (h.measurable_row m))).div_const _
+  have hm (m : ℕ) := D.measurable_average hf.continuous.measurable m (h.measurable_row m)
   exact tendsto_integral_pow_of_cvp (classAverage_cvp c P hρ hn f Lf pf hf) hm hr hH
 
 end TensorEngine.ProgramsModes

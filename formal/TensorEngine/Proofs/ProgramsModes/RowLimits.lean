@@ -1,7 +1,9 @@
+import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
 import TensorEngine.Proofs.ProgramsModes.Dist
 import TensorEngine.Proofs.ProgramsModes.WidthConditioning
 
 open MeasureTheory Filter Topology Finset
+open scoped ENNReal
 
 noncomputable section
 
@@ -41,13 +43,23 @@ def SampleLimit {r : ℕ} (F : (Fin r → Fin d → ℝ) → ℝ) : Prop :=
       ∫ ξ, F (fun i => D.limitRow (ξ i)) ∂Measure.pi (fun _ : Fin r => D.noise)| < ε
 
 def SingleMean (f : (Fin d → ℝ) → ℝ) : Prop :=
-  ∀ ε > 0, ∀ᶠ m in atTop, ∀ i : Fin (width m),
+  (∀ m (i : Fin (width m)),
     Integrable (fun a => f (D.row m a i)) (D.law m) ∧
-      (∫ a, f (D.row m a i) ∂D.law m) = (∫ a, D.average f m a ∂D.law m) ∧
+      (∫ a, f (D.row m a i) ∂D.law m) = ∫ a, D.average f m a ∂D.law m) ∧
+    ∀ ε > 0, ∀ᶠ m in atTop, ∀ i : Fin (width m),
       |∫ a, f (D.row m a i) ∂D.law m - D.expectation f| < ε
+
+def IntegrableRows : Prop :=
+  ForPL fun f => ∀ m (i : Fin (width m)), Integrable (fun a => f (D.row m a i)) (D.law m)
 
 def PowerMeans : Prop :=
   ForPL fun f => ∀ r : ℕ, 1 ≤ r → MeanPower D.law (D.average f) (D.expectation f) r
+
+def RealPowerMeans : Prop :=
+  ForPL fun f => ∀ r : ℝ, 1 ≤ r →
+    let Y := fun m (a : A m) => D.average f m a - D.expectation f
+    (∀ᶠ m in atTop, MemLp (Y m) (ENNReal.ofReal r) (D.law m)) ∧
+      Tendsto (fun m => lpNorm (Y m) (ENNReal.ofReal r) (D.law m)) atTop (𝓝 0)
 
 def CompleteAverages : Prop :=
   ForPL fun f => CvI InvSqRate D.law (D.average f) (D.expectation f)
@@ -58,23 +70,110 @@ structure SymmetricRows : Prop where
   integrable_limit : ForPL fun f => Integrable (f ∘ D.limitRow) D.noise
   exchangeable : ∀ m, Blocks.Exchangeable ((D.law m).map (D.row m))
 
-/-- TP3's mean, conditional and distinct-coordinate conclusions on the executed row array. -/
-structure Modes : Prop where
+/-- P71's mean and TP3's sampling conclusions along a diverging width sequence. -/
+structure MeanModes : Prop where
   exchangeable : ∀ m, Blocks.Exchangeable ((D.law m).map (D.row m))
   integrable_limit : ForPL fun f => Integrable (f ∘ D.limitRow) D.noise
   averages : D.PowerMeans
+  averages_real : D.RealPowerMeans
   mean : ForPL D.SingleMean
-  conditional : ForPL fun f => ∀ {Ω : Type u} [mΩ : MeasurableSpace Ω] (P : Measure Ω)
+  conditionalL1 : ForPL fun f => ∀ {Ω : Type u} [mΩ : MeasurableSpace Ω] (P : Measure Ω)
     [IsProbabilityMeasure P] (W : ∀ m, Ω → A m), (∀ m, MeasurePreserving (W m) P (D.law m)) →
     ∀ B : ℕ → MeasurableSpace Ω, (∀ m, B m ≤ mΩ) →
-      let X := fun m => condExp (B m) P (D.average f m ∘ W m)
-      Tendsto (fun m => ∫ ω, |X m ω - D.expectation f| ∂P) atTop (𝓝 0) ∧
-        ∀ᵐ ω ∂P, Tendsto (fun m => X m ω) atTop (𝓝 (D.expectation f))
+      Tendsto (fun m => ∫ ω, |condExp (B m) P (D.average f m ∘ W m) ω - D.expectation f| ∂P)
+        atTop (𝓝 0)
   distinct : ∀ r (F : BoundedContinuousFunction (Fin r → Fin d → ℝ) ℝ), D.SampleLimit F
 
-/-- Exchangeability identifies a row mean with the integrable empirical mean (TP3 [X:34-37]). -/
-theorem singleMean_of_exchangeable (h : D.SymmetricRows) (hm : D.PowerMeans) : ForPL D.SingleMean := by
-  sorry
+/-- The inverse-square rate also controls moving conditional means almost surely. -/
+structure Modes : Prop extends MeanModes.{u} D where
+  conditionalAS : ForPL fun f => ∀ {Ω : Type u} [mΩ : MeasurableSpace Ω] (P : Measure Ω)
+    [IsProbabilityMeasure P] (W : ∀ m, Ω → A m), (∀ m, MeasurePreserving (W m) P (D.law m)) →
+    ∀ B : ℕ → MeasurableSpace Ω, (∀ m, B m ≤ mΩ) →
+      ∀ᵐ ω ∂P, Tendsto (fun m => condExp (B m) P (D.average f m ∘ W m) ω) atTop (𝓝 (D.expectation f))
+
+theorem measurable_average {f : (Fin d → ℝ) → ℝ} (hf : Measurable f) (m : ℕ) (hrow : Measurable (D.row m)) :
+    Measurable (D.average f m) :=
+  (Finset.measurable_sum _ fun i _ => hf.comp ((measurable_pi_apply i).comp hrow)).div_const _
+
+/-- On probability marginals the ceiling moment bounds the norm at every finite real exponent. -/
+theorem realMean_of_powerMeans (hrow : ∀ m, Measurable (D.row m)) (hm : D.PowerMeans) : D.RealPowerMeans := by
+  intro f L p hf r hr
+  let Y := fun m (a : A m) => D.average f m a - D.expectation f
+  let q := ⌈r⌉₊
+  have hq : 1 ≤ q := Nat.one_le_ceil_iff.mpr (zero_lt_one.trans_le hr)
+  have hq0 : 0 < (q : ℝ) := Nat.cast_pos.mpr (by omega)
+  have hqE : (q : ℝ≥0∞) ≠ 0 := Nat.cast_ne_zero.mpr (by omega)
+  have hrq : ENNReal.ofReal r ≤ q := by
+    simpa only [ENNReal.ofReal_natCast] using ENNReal.ofReal_le_ofReal (Nat.le_ceil r)
+  haveI : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob
+  have hY (m : ℕ) : AEStronglyMeasurable (Y m) (D.law m) :=
+    ((D.measurable_average hf.continuous.measurable m (hrow m)).sub measurable_const).aestronglyMeasurable
+  obtain ⟨hint, hlim⟩ := hm f L p hf q hq
+  have hmem : ∀ᶠ m in atTop, MemLp (Y m) q (D.law m) := by
+    filter_upwards [hint] with m hi
+    apply (integrable_norm_rpow_iff (hY m) hqE (ENNReal.natCast_ne_top q)).mp
+    simpa only [Y, ENNReal.toReal_natCast, Real.norm_eq_abs, Real.rpow_natCast] using hi
+  have hroot := (Real.continuous_rpow_const (inv_nonneg.mpr hq0.le)).continuousAt.tendsto.comp hlim
+  have hnorm_eq (m : ℕ) : lpNorm (Y m) q (D.law m) =
+      (∫ a, |D.average f m a - D.expectation f| ^ q ∂D.law m) ^ (q : ℝ)⁻¹ := by
+    rw [lpNorm_eq_integral_norm_rpow_toReal hqE (ENNReal.natCast_ne_top q) (hY m)]
+    simp only [Y, ENNReal.toReal_natCast, Real.norm_eq_abs, Real.rpow_natCast]
+  have hnorm : Tendsto (fun m => lpNorm (Y m) q (D.law m)) atTop (𝓝 0) := by
+    simpa only [hnorm_eq, Function.comp_def, Real.zero_rpow (inv_pos.mpr hq0).ne'] using hroot
+  refine ⟨hmem.mono fun m hi => hi.mono_exponent hrq,
+    tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hnorm
+      (.of_forall fun m => lpNorm_nonneg) ?_⟩
+  exact hmem.mono fun m hi => ENNReal.toReal_mono hi.eLpNorm_ne_top
+    (eLpNorm_le_eLpNorm_of_exponent_le hrq)
+
+/-- At a single width a transposition identifies each integrable row mean with the empirical mean. -/
+theorem row_integral_eq_average (m : ℕ) (i : Fin (width m)) (hrow : Measurable (D.row m))
+    (hex : Blocks.Exchangeable ((D.law m).map (D.row m))) {f : (Fin d → ℝ) → ℝ} (hf : Measurable f)
+    (hi : ∀ j, Integrable (fun a => f (D.row m a j)) (D.law m)) :
+    (∫ a, f (D.row m a i) ∂D.law m) = ∫ a, D.average f m a ∂D.law m := by
+  classical
+  let μ := (D.law m).map (D.row m)
+  have hproj (j : Fin (width m)) : Measurable fun x : Fin (width m) → Fin d → ℝ => f (x j) :=
+    hf.comp (measurable_pi_apply j)
+  have heq (j : Fin (width m)) :
+      (∫ a, f (D.row m a j) ∂D.law m) = ∫ a, f (D.row m a i) ∂D.law m := by
+    have hperm : Measurable (fun x : Fin (width m) → Fin d → ℝ => fun k => x (Equiv.swap j i k)) :=
+      measurable_pi_iff.2 fun k => measurable_pi_apply _
+    have he : (∫ x, f (x j) ∂μ) = ∫ x, f (x i) ∂μ := by
+      calc
+        _ = ∫ x, f (x i) ∂(μ.map (fun x k => x (Equiv.swap j i k))) := by
+          rw [integral_map hperm.aemeasurable (hproj i).aestronglyMeasurable]
+          simp only [Equiv.swap_apply_right]
+        _ = _ := congrArg (fun ν => ∫ x, f (x i) ∂ν) (hex (Equiv.swap j i))
+    simpa only [μ, integral_map hrow.aemeasurable (hproj j).aestronglyMeasurable,
+      integral_map hrow.aemeasurable (hproj i).aestronglyMeasurable] using he
+  simp only [average]
+  rw [integral_div, integral_finsetSum _ fun j _ => hi j, sum_congr rfl fun j _ => heq j,
+    sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul,
+    mul_div_cancel_left₀ _ (Nat.cast_ne_zero.mpr (Fin.pos i).ne')]
+
+/-- TP3 [X:34-37] combines the finite-width identity with convergence in first mean. -/
+theorem singleMean_of_exchangeable (h : D.SymmetricRows) (hi : D.IntegrableRows) (hm : D.PowerMeans) :
+    ForPL D.SingleMean := by
+  intro f L p hf
+  haveI : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob
+  have hint := hi f L p hf
+  have heq (m : ℕ) (i : Fin (width m)) :
+      (∫ a, f (D.row m a i) ∂D.law m) = ∫ a, D.average f m a ∂D.law m :=
+    D.row_integral_eq_average m i (h.measurable_row m) (h.exchangeable m) hf.continuous.measurable (hint m)
+  refine ⟨fun m i => ⟨hint m i, heq m i⟩, ?_⟩
+  intro ε hε
+  have hlim := (hm f L p hf 1 le_rfl).2
+  simp only [pow_one] at hlim
+  filter_upwards [(tendsto_order.1 hlim).2 ε hε] with m hεm i
+  have hav : Integrable (D.average f m) (D.law m) :=
+    (integrable_finsetSum _ fun j _ => hint m j).div_const _
+  have hsub : (∫ a, D.average f m a - D.expectation f ∂D.law m) =
+      (∫ a, D.average f m a ∂D.law m) - D.expectation f := by
+    rw [integral_sub hav (integrable_const _)]
+    simp
+  rw [heq m i, ← hsub]
+  exact abs_integral_le_integral_abs.trans_lt hεm
 
 /-- The collision estimate transfers products of empirical means to distinct rows (TP3 [X:118-142]). -/
 theorem sampleLimit_products (hw : Tendsto width atTop atTop) (h : D.SymmetricRows) (hm : D.PowerMeans)
@@ -94,19 +193,27 @@ theorem sampleLimit_of_products (h : D.SymmetricRows) (hmean : ForPL D.SingleMea
     D.SampleLimit F := by
   sorry
 
-/-- TP3 [X:11-32], [X:103-116] from exchangeability and the estimates of P68 (4)–(5), P71 Theorem 1. -/
-theorem modes_of_estimates (hw : Tendsto width atTop atTop) (h : D.SymmetricRows)
-    (hm : D.PowerMeans) (hc : D.CompleteAverages) : D.Modes := by
-  haveI : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob
-  have hmean := D.singleMean_of_exchangeable h hm
-  refine ⟨h.exchangeable, h.integrable_limit, hm, hmean, ?_, fun r F =>
+/-- Conditional contraction and exchangeable sampling use only the marginal mean estimates. -/
+theorem meanModes_of_estimates (hw : Tendsto width atTop atTop) (h : D.SymmetricRows)
+    (hi : D.IntegrableRows) (hm : D.PowerMeans) : D.MeanModes := by
+  have hmean := D.singleMean_of_exchangeable h hi hm
+  refine ⟨h.exchangeable, h.integrable_limit, hm, D.realMean_of_powerMeans h.measurable_row hm, hmean, ?_, fun r F =>
     D.sampleLimit_of_products h hmean (fun G hG => D.sampleLimit_products hw h hm G hG) F⟩
   intro f L p hf Ω mΩ P hP W hW B hB
-  have hX (m : ℕ) : Measurable (D.average f m) :=
-    (Finset.measurable_sum _ fun i _ => hf.continuous.measurable.comp
-      ((measurable_pi_apply i).comp (h.measurable_row m))).div_const _
-  exact conditional_modes_of_invSq hX (hm f L p hf 1 le_rfl) (hm f L p hf 4 (by norm_num))
-    (hc f L p hf) hW hB
+  exact condMean_l1_of_meanPower (fun m => D.measurable_average hf.continuous.measurable m (h.measurable_row m))
+    (hm f L p hf 1 le_rfl) hW hB
+
+/-- P68's inverse-square estimate adds the moving-field a.s. clause of TP3 [X:24]. -/
+theorem modes_of_estimates (hw : Tendsto width atTop atTop) (h : D.SymmetricRows)
+    (hi : D.IntegrableRows) (hm : D.PowerMeans) (hc : D.CompleteAverages) : D.Modes := by
+  haveI : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob
+  refine ⟨D.meanModes_of_estimates hw h hi hm, ?_⟩
+  intro f L p hf Ω mΩ P hP W hW B hB
+  exact (conditional_modes_of_invSq (fun m => D.measurable_average hf.continuous.measurable m (h.measurable_row m))
+    (hm f L p hf 1 le_rfl) (hm f L p hf 4 (by norm_num)) (hc f L p hf) hW hB).2
+
+#print axioms realMean_of_powerMeans
+#print axioms singleMean_of_exchangeable
 
 end RowModel
 end TensorEngine.ProgramsModes

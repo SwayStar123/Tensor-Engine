@@ -17,6 +17,12 @@ def MeanPower (μ : ∀ n, Measure (A n)) (X : ∀ n, A n → ℝ) (c : ℝ) (r 
     Tendsto (fun n => ∫ a, |X n a - c| ^ r ∂μ n) atTop (𝓝 0)
 
 variable {μ : ∀ n, Measure (A n)} {X : ∀ n, A n → ℝ} {c : ℝ}
+
+/-- Repeated draws at the same width are allowed along a diverging index map. -/
+theorem MeanPower.reindex {r : ℕ} (h : MeanPower μ X c r) {s : ℕ → ℕ} (hs : Tendsto s atTop atTop) :
+    MeanPower (fun m => μ (s m)) (fun m => X (s m)) c r :=
+  ⟨hs.eventually h.1, h.2.comp hs⟩
+
 variable {Ω : Type*} [mΩ : MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
   {W : ∀ n, Ω → A n} {B : ℕ → MeasurableSpace Ω}
 
@@ -68,7 +74,7 @@ theorem netsor_conditional_modes {M K : ℕ} (mat : ℕ → Fin M) (tr : ℕ →
   exact conditional_modes_of_invSq (X := avgT mat tr σ φ K f) (c := limT mat tr σ φ K f)
     (fun n => measurable_avgT hφ hf.continuous n)
     (hm 1 le_rfl) (hm 4 (by norm_num))
-    (ProgramsAS.netsor_general_master_as mat tr σ φ hφ K f L p hf).1 hV hB
+    (ProgramsAS.netsor_general_master_as.{0} mat tr σ φ hφ K f L p hf).1 hV hB
 
 #print axioms netsor_conditional_modes
 

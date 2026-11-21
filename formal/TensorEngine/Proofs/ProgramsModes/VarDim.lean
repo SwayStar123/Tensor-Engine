@@ -30,7 +30,51 @@ theorem clipped_moment_sensitivity (R J : ℝ) (hJ : 0 ≤ J) :
       ∀ W ∈ operatorEvent S N J, ∀ W' ∈ operatorEvent S N J, ∀ b : Fin T,
         |outMoment (S.clipped U) N W b - outMoment (S.clipped U) N W' b| ≤
           H * (1 + U) ^ e / Real.sqrt ν * Real.sqrt (∑ x, (W x - W' x) ^ 2) := by
-  sorry
+  let B := ∑ k ∈ range T, (|S.σ k * S.φ k 0 0| + |S.ψ k 0 0|)
+  let Q := (1 + J) * ((1 + Real.sqrt R * L) * 3 ^ p)
+  refine ⟨((T : ℝ) + 1) * Real.sqrt R * B * Q ^ T, p * T, ?_⟩
+  intro N ν U hB hU W hW W' hW' b
+  have hL := P.L_nonneg
+  have hU0 : 0 ≤ U := zero_le_one.trans hU
+  have hν : 0 < Real.sqrt ν := Real.sqrt_pos.mpr (zero_lt_one.trans_le hB.one_le)
+  have hbias (k : ℕ) (hk : k < T) :
+      |(S.clipped U).σ k * (S.clipped U).φ k 0 0| ≤ B ∧ |(S.clipped U).ψ k 0 0| ≤ B := by
+    rw [(clipped_bias (S := S) hU0 k).1, (clipped_bias (S := S) hU0 k).2]
+    exact bias_le S T k hk
+  let Z := L * (1 + 2 * U) ^ p
+  have hZ : 0 ≤ Z := mul_nonneg hL (pow_nonneg (by linarith) _)
+  have hjoint := outVec_outMoment_sub_le (S.clipped U) (P.clipped hU0) hbias hB hJ hW hW' b.isLt
+  have hscalar := (le_add_of_nonneg_left (norm_nonneg _)).trans hjoint
+  have hbase : (1 + J) * (1 + max Z (Real.sqrt R * Z)) ≤ Q * U ^ p := by
+    rw [max_eq_right (le_mul_of_one_le_left hZ (Real.one_le_sqrt.mpr hB.R_one_le))]
+    dsimp only [Z, Q]
+    rw [← mul_assoc (Real.sqrt R) L, mul_assoc (1 + J) _ (U ^ p)]
+    exact mul_le_mul_of_nonneg_left (one_add_clipLip_le (mul_nonneg (Real.sqrt_nonneg _) hL) p hU)
+      (by linarith)
+  have hQ : 1 ≤ Q :=
+    one_le_mul_of_one_le_of_one_le (by linarith) (one_le_mul_of_one_le_of_one_le
+      (le_add_of_nonneg_right (mul_nonneg (Real.sqrt_nonneg R) hL)) (one_le_pow₀ (by norm_num)))
+  have hQ0 : 0 ≤ Q := zero_le_one.trans hQ
+  have hbase0 : 0 ≤ (1 + J) * (1 + max Z (Real.sqrt R * Z)) :=
+    mul_nonneg (by linarith) (by linarith [le_max_left Z (Real.sqrt R * Z)])
+  have hp : ((1 + J) * (1 + max Z (Real.sqrt R * Z))) ^ (b : ℕ) ≤ (Q * U ^ p) ^ T :=
+    (pow_le_pow_left₀ hbase0 hbase _).trans
+      (pow_le_pow_right₀ (one_le_mul_of_one_le_of_one_le hQ (one_le_pow₀ hU)) b.isLt.le)
+  have hBT : 0 ≤ B := sum_nonneg fun k _ => add_nonneg (abs_nonneg _) (abs_nonneg _)
+  have hcoef : lipD R B (max Z (Real.sqrt R * Z)) J b ≤
+      ((T : ℝ) + 1) * Real.sqrt R * B * Q ^ T * (1 + U) ^ (p * T) := by
+    have hbT : ((b : ℕ) : ℝ) ≤ T := by exact_mod_cast b.isLt.le
+    calc
+      _ ≤ ((T : ℝ) + 1) * Real.sqrt R * B * (Q * U ^ p) ^ T := by
+        unfold lipD
+        exact mul_le_mul (by gcongr) hp (pow_nonneg hbase0 _) (by positivity)
+      _ = ((T : ℝ) + 1) * Real.sqrt R * B * Q ^ T * U ^ (p * T) := by
+        rw [mul_pow Q (U ^ p), ← pow_mul]
+        ring
+      _ ≤ _ := mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hU0 (by linarith) _)
+        (by positivity)
+  rw [div_mul_eq_mul_div, le_div_iff₀ hν, mul_comm _ (Real.sqrt ν)]
+  exact hscalar.trans (mul_le_mul_of_nonneg_right hcoef (Real.sqrt_nonneg _))
 
 include P in
 /-- A PL class average costs one inverse square root of width on the bounded-read set. -/
@@ -69,10 +113,20 @@ theorem classAverage_complete (c : C) : (classRowModel S T c ρ n).CompleteAvera
   sorry
 
 include P hρ hn in
-/-- PL VarDim modes at real ratios (P71 Theorem 1 and P68 (27), TP3 [A:366-379], [X:148-161]). -/
+/-- P71 mean and sampling modes along any diverging reindexing of a real-ratio profile (TP3 [A:311]). -/
+theorem vardim_modes_reindex (c : C) {s : ℕ → ℕ} (hs : Tendsto s atTop atTop) :
+    (classRowModel S T c ρ (n ∘ s)).MeanModes := by
+  apply (classRowModel S T c ρ (n ∘ s)).meanModes_of_estimates (((widths_of_ratio hρ hn).1 c).comp hs)
+    (classRows_symmetric c P) (classRows_integrable c P)
+  intro f Lf pf hf r hr
+  exact MeanPower.reindex (classAverage_powerMeans c P hρ hn f Lf pf hf r hr) hs
+
+include P hρ hn in
+/-- Linear width growth in the experiment index gives moving-field a.s. convergence by P68 (27). -/
 theorem vardim_modes (c : C) : (classRowModel S T c ρ n).Modes :=
   (classRowModel S T c ρ n).modes_of_estimates ((widths_of_ratio hρ hn).1 c)
-    (classRows_symmetric c P) (classAverage_powerMeans c P hρ hn) (classAverage_complete P hρ hn c)
+    (classRows_symmetric c P) (classRows_integrable c P)
+    (classAverage_powerMeans c P hρ hn) (classAverage_complete P hρ hn c)
 
 /-- The original VarDim history when the vector instructions ignore the scalar registers. -/
 def historyRowModel (S : Spec C) (T : ℕ) (c : C) (ρ : C → ℝ) (n : ℕ → C → ℕ) :
@@ -89,6 +143,20 @@ theorem historyRows_symmetric (Q : PLProgram S T L p) (c : C) :
     (historyRowModel S T c ρ n).SymmetricRows := by
   sorry
 
+/-- Dropping unused moment maps preserves every finite-width vector read. -/
+theorem historyRows_integrable (Q : PLProgram S T L p) (c : C) :
+    (historyRowModel S T c ρ n).IntegrableRows := by
+  intro f Lf pf hf m i
+  have h := classRows_integrable (ρ := ρ) (n := n) c Q.dropMoments
+    _ |Lf| pf (pseudoLipschitz_comp_natAdd hf.abs_const (abs_nonneg _)) m i
+  have he (W : WIdx S (n m) → ℝ) := execute_dropMoments S Q.momentFree (n m) W (k := T) le_rfl
+  simpa only [classRowModel, classRows, Fin.append_right, he, historyRowModel] using h
+
+include hρ hn in
+private theorem historyAverage_powerMeans (Q : PLProgram S T L p) (c : C) :
+    (historyRowModel S T c ρ n).PowerMeans :=
+  fun f _ _ hf r hr => (netsor_master_vardim_real_pl S Q c f hf ρ hρ n hn).2.2 r hr
+
 include hρ hn in
 /-- Project away the zero moments in the equivalent feedback program (P71 Theorem 1). -/
 theorem historyAverage_complete (Q : PLProgram S T L p) (c : C) :
@@ -96,14 +164,25 @@ theorem historyAverage_complete (Q : PLProgram S T L p) (c : C) :
   sorry
 
 include hρ hn in
-/-- Moment-free VarDim modes (P71 Theorem 1, TP3 [A:356-364], [X:11-32], [X:103-116], [X:148-149]). -/
+/-- TP3 [X:11-32], [X:103-116] on a reindexed moment-free profile, including repeated widths. -/
+theorem vardim_momentFree_modes_reindex (Q : PLProgram S T L p) (c : C) {s : ℕ → ℕ}
+    (hs : Tendsto s atTop atTop) : (historyRowModel S T c ρ (n ∘ s)).MeanModes := by
+  apply (historyRowModel S T c ρ (n ∘ s)).meanModes_of_estimates (((widths_of_ratio hρ hn).1 c).comp hs)
+    (historyRows_symmetric Q c) (historyRows_integrable Q c)
+  intro f Lf pf hf r hr
+  exact MeanPower.reindex (historyAverage_powerMeans hρ hn Q c f Lf pf hf r hr) hs
+
+include hρ hn in
+/-- The moving-field a.s. upgrade for the moment-free program uses the rate in the experiment index. -/
 theorem vardim_momentFree_modes (Q : PLProgram S T L p) (c : C) : (historyRowModel S T c ρ n).Modes :=
   (historyRowModel S T c ρ n).modes_of_estimates ((widths_of_ratio hρ hn).1 c)
-    (historyRows_symmetric Q c)
-    (fun f _ _ hf r hr => (netsor_master_vardim_real_pl S Q c f hf ρ hρ n hn).2.2 r hr)
+    (historyRows_symmetric Q c) (historyRows_integrable Q c) (historyAverage_powerMeans hρ hn Q c)
     (historyAverage_complete hρ hn Q c)
 
+#print axioms clipped_moment_sensitivity
 #print axioms vardim_modes
+#print axioms vardim_modes_reindex
 #print axioms vardim_momentFree_modes
+#print axioms vardim_momentFree_modes_reindex
 
 end TensorEngine.ProgramsModes
