@@ -6,6 +6,7 @@
   bad sets gives their probabilities → 0;
 * under Yang's independent product coupling `Measure.infinitePi μ`, the two are equivalent
   (second Borel–Cantelli). -/
+import Mathlib.MeasureTheory.MeasurableSpace.MeasurablyGenerated
 import Mathlib.MeasureTheory.Order.Group.Lattice
 import Mathlib.Probability.BorelCantelli
 import Mathlib.Probability.ProductMeasure
@@ -104,8 +105,9 @@ theorem ae_frequently_product {A : ∀ n, Set (Ω n)} (hA : ∀ n, MeasurableSet
     rw [← hs]
     exact tsum_congr fun n => (measurePreserving_eval_infinitePi μ n).measure_preimage (hA n).nullMeasurableSet
   have h := measure_limsup_eq_one hm (iIndepSet_coord hA) hsum
+  -- The measurable limsup has full mass by the second Borel–Cantelli lemma.
   have hmem : ∀ᵐ ω ∂(Measure.infinitePi μ), ω ∈ limsup B atTop :=
-    (mem_ae_iff_prob_eq_one (measurableSet_limsup hm)).2 h
+    (mem_ae_iff_prob_eq_one (MeasurableSet.measurableSet_limsup hm)).2 h
   exact hmem.mono fun _ hw => mem_limsup_iff_frequently_mem.1 hw
 
 /-- Second Borel–Cantelli under the independent product coupling: a.s. eventual avoidance of the
