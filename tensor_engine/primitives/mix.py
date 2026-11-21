@@ -395,7 +395,7 @@ class Mix(Primitive):
             w, v = op.inputs
             grown = tuple(w.dims[k] for k in axes[0])
             pw, pv = (provenance.summed_parity(x, sweep.out) for x in xs)
-            # per axis, CLT where the product is odd under a source no two terms differing along it share
+            # per axis, CLT where the product is odd under a source each term shares with boundedly few others
             # (`provenance.product_coherence`), the sides laid out together as (*over, *targets, *rest)
             n_over, n_targets = len(op.attrs["over"]), len(op.attrs["targets"])
             n_rest = len(v.dims) - n_over

@@ -221,7 +221,7 @@ class Contract(Primitive):
         a, b = op.inputs
         if not provenance.grows(op.attrs["over"]):
             return provenance.par_mul(xs[0], xs[1])
-        # per growing contracted dim, CLT where the product is odd under a source no two terms differing along it share
+        # per growing contracted dim, CLT where the product is odd under a source each term shares with boundedly few
         # (`provenance.product_coherence`): sources read at distinct coordinates flipped apart; a pretrained weight's
         # sign is no symmetry of its law. The operands share one layout (`axis_links`): a's summed axes are b's
         axes = [(a.dims[k], k) for k in grown_attr_axes(self, op, 0, "over")]

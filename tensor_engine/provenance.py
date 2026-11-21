@@ -264,14 +264,15 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
                                                                        frozenset, tuple[bool, ...]]:
     """Per summed axis of a sum of the ``operands``' products (``axes``: (dim, axis) pairs in the one layout of their
     ``lineages``, `attr_axes`), whether it is read coherent: CLT only where the product (``parities``: the operands'
-    `summed_parity`, the second's sources `apart` from the first renamed, `apart_read`) stays odd under a source no two
-    terms differing along the axis read one entry of. Dropped along an axis: the sources read one entry of at two such
-    terms (`lineage.repeated_along`), but not through reads diluted over at least all the terms (`lineage.diluted`: they
-    add at most the CLT size; the oddness is then read with those diluted factors held fixed); those no lineage reads (a
-    Gaussian product reads its input only through its Gram); every key of an operand whose lineage reads such a shared
-    source its own parity omits (its oddness may rest on a joint flip with it, `Bias.init_parity`). Returns per axis
-    whether it is coherent, the sources shared along it and whether it is read CLT only through a dilution
-    (`DILUTED_READS`), and the unread sources."""
+    `summed_parity`, the second's sources `apart` from the first renamed, `apart_read`) stays odd under a source each
+    term shares entries with boundedly many others of. Dropped along an axis: the sources read one entry of at two such
+    terms (`lineage.repeated_along`), but not those read at boundedly many (`lineage.bounded_along`: a term's flip block
+    meets a bounded number of others, so the sum stays CLT) or through reads diluted over at least all the terms
+    (`lineage.diluted`: they add at most the CLT size; the oddness is then read with those diluted factors held fixed);
+    those no lineage reads (a Gaussian product reads its input only through its Gram); every key of an operand whose
+    lineage reads such a shared source its own parity omits (its oddness may rest on a joint flip with it,
+    `Bias.init_parity`). Returns per axis whether it is coherent, the sources shared along it and whether it is read CLT
+    only through a dilution (`DILUTED_READS`), and the unread sources."""
     read = lineage.merged(lineages)
 
     def name(key):          # an `apart` key the lineage does not rename reads the source's entries
@@ -286,7 +287,7 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
 
     def shared_along(terms, factors, d, axis):
         """The sources ``terms`` shares along ``d``, and whether the product of ``factors`` is coherent along it."""
-        shared = frozenset(lineage.repeated_along(terms, axis, d.extent, free))
+        shared = frozenset(lineage.repeated_along(terms, axis, d.extent, free)) - lineage.bounded_along(terms, axis)
         dropped = shared | unread
         kept = [par_generic(p) if quiet & shared else {k: v for k, v in p.items() if name(k) not in dropped}
                 for p, quiet in zip(factors, silent)]
