@@ -258,7 +258,7 @@ class CompressedAttention(nn.Module):
                 p * (p.clamp_min(tiny).log() - q.clamp_min(tiny).log()),
                 torch.zeros_like(p),
             ).sum(-1)
-            self.indexer_kl = terms[valid].mean() if valid.any() else index.sum() * 0
+            self.indexer_kl = terms[valid].sum() / valid.sum().clamp_min(1)     # no valid row: 0, not NaN
         values = torch.cat([kv, kv_c], dim=1)[:, None]
         y = (probs @ values).transpose(1, 2)
         y_nope, y_rope = y.split([d.head_dim - d.rotary_dim, d.rotary_dim], dim=-1)
