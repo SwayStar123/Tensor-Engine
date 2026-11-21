@@ -133,8 +133,12 @@ theorem forward_rate (ε : ℝ) (hε : 0 < ε) (s : ℕ) :
   obtain ⟨hf', ⟨_, _, P⟩, _, _, hψ'⟩ := I.encoded_regular S φ hf hφ c ψ hψ
   obtain ⟨K, hK⟩ := vardim_forward_rate _ P hf' c _ hψ' ε hε s
   refine ⟨K, fun n hn => ?_⟩
-  rw [I.input_deviation_eq S φ hf hφ c ψ hψ n hn]
-  exact hK n hn
+  let a : ℝ := (I.encoded S φ).realLimit (fun _ => 1) c (I.encodedTest c ψ)
+  -- Evaluate the profile predicate at n and transfer its probability to the encoded law.
+  calc
+    I.inputLaw S n {q | ε ≤ |I.inputAverage S φ n c ψ q - a|} =
+        _ := I.input_deviation_eq S φ (T := T) hf hφ c ψ hψ n hn ε a
+    _ ≤ (K : ℝ≥0∞) * ((minDim n : ℝ≥0∞)⁻¹) ^ s := hK n hn
 
 include hf hφ hψ in
 /-- P72 Theorem 1(3) on every coupling of the native Gaussian inputs and weights (R2, TP1 [L:3811]). -/
