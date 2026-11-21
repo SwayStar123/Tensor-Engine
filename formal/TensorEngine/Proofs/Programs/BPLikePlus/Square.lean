@@ -22,12 +22,72 @@ def BPLikeFeedback (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (ro : F
     ∀ j, inpV σ φ ψ V' (gvarsV mat tr σ φ ψ n V' k W) j =
       pm (tr k) * inpV σ φ ψ V (gvarsV mat tr σ φ ψ n V k W) j
 
+private lemma inpV_signed {ro : Fin d → Bool} {scalarOdd : ℕ → Bool} {K k n : ℕ}
+    (hp : SignedMomentFeedback (width := fun a => d + a) φ ψ (oddV ro tr) scalarOdd tr K)
+    (hk : k < K) {V V' : Fin n → Fin d → ℝ} {G G' : Fin n → Fin k → ℝ}
+    (hV : ∀ j i, V' j i = if ro i then -V j i else V j i)
+    (hG : ∀ j (t : Fin k), G' j t = pm (tr t) * G j t) (j : Fin n) :
+    inpV σ φ ψ V' G' j = pm (tr k) * inpV σ φ ψ V G j := by
+  -- An appended prefix flips its initial coordinates by ro and its outputs by tr.
+  have hrow (b : ℕ) (hb : b ≤ k) (l : Fin n) :
+      Fin.append (V' l) (fun t : Fin b => G' l (Fin.castLE hb t)) =
+        flipB (oddV ro tr) (Fin.append (V l) (fun t : Fin b => G l (Fin.castLE hb t))) := by
+    funext i
+    refine Fin.addCases (fun u => ?_) (fun t => ?_) i
+    · simpa [flipB, oddV, u.isLt] using hV l u
+    · have hodd : oddV ro tr (d + (t : ℕ)) = tr t := by
+        rw [oddV, dif_neg (by omega), Nat.add_sub_cancel_left]
+      simpa only [Fin.append_right, flipB_apply, Fin.val_natAdd, hodd] using hG l (Fin.castLE hb t)
+  -- Recompute each scalar from its signed predecessors on the same fixed history.
+  have hm (b : ℕ) : b < k → momV ψ V' G' b = pm (scalarOdd b) * momV ψ V G b := by
+    induction b using Nat.strong_induction_on with
+    | _ b ih =>
+      intro hb
+      have hprev : (fun t : Fin b => momV ψ V' G' t) =
+          flipB scalarOdd (fun t : Fin b => momV ψ V G t) := by
+        funext t
+        rw [flipB_apply]
+        exact ih t t.isLt (t.isLt.trans hb)
+      rw [momV_eq V' G' b, momV_eq V G b, dif_pos hb.le, dif_pos hb.le]
+      simp only [hprev, hrow b hb.le, hp.2 b (hb.trans hk), ← Finset.mul_sum, mul_div_assoc]
+  have hregs : (fun b : Fin k => momV ψ V' G' b) = flipB scalarOdd (fun b : Fin k => momV ψ V G b) := by
+    funext b
+    rw [flipB_apply]
+    exact hm b b.isLt
+  have hfull : Fin.append (V' j) (G' j) = flipB (oddV ro tr) (Fin.append (V j) (G j)) :=
+    hrow k le_rfl j
+  unfold inpV
+  rw [hregs, hfull, hp.1 k hk]
+  exact mul_left_comm _ _ _
+
 /-- Signed Nonlin⁺ and Moment maps give the semantic parity on the actual run. -/
 theorem bplikeFeedback_of_signed (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ)
     (ro : Fin d → Bool) (scalarOdd : ℕ → Bool) (K : ℕ)
     (hp : SignedMomentFeedback (width := fun k => d + k) φ ψ (oddV ro tr) scalarOdd tr K) :
     BPLikeFeedback mat tr σ φ ψ μ S ro K := by
-  sorry
+  intro k hk n
+  apply Filter.Eventually.of_forall
+  intro q
+  let V' (j : Fin n) (i : Fin d) := if ro i then -(q.1 j i) else q.1 j i
+  have hV (j : Fin n) (i : Fin d) : V' j i = if ro i then -(q.1 j i) else q.1 j i := rfl
+  have hrun (a : ℕ) : a ≤ k → ∀ (j : Fin n) (t : Fin a),
+      gvarsV mat tr σ φ ψ n V' a q.2 j t = pm (tr t) * gvarsV mat tr σ φ ψ n q.1 a q.2 j t := by
+    induction a with
+    | zero => exact fun _ _ t => t.elim0
+    | succ a ih =>
+      intro ha j t
+      have ha' : a < k := ha
+      have hprefix := ih ha'.le
+      refine Fin.lastCases ?_ (fun u => ?_) t
+      · -- The same matrix acts on the signed input in both runs.
+        have hx := funext (inpV_signed tr σ φ ψ hp (ha'.trans hk) hV hprefix)
+        simp only [gvarsV, Fin.snoc_last, Fin.val_last]
+        rw [hx]
+        cases ht : tr a with
+        | false => simp [pm]
+        | true => exact Ops.linearT_smul _ _ _ _ j
+      · simpa only [gvarsV, Fin.snoc_castSucc, Fin.val_castSucc] using hprefix j u
+  exact inpV_signed tr σ φ ψ hp hk hV (hrun k le_rfl)
 
 variable (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (K : ℕ)
 
