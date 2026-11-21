@@ -19,7 +19,53 @@ def boundedReads (S : Spec C) (T : ℕ) (N : C → ℕ) (U : ℝ) : Set (WIdx S 
 theorem classRows_clipped {N : C → ℕ} {U : ℝ} (hU : 0 ≤ U) {W : WIdx S N → ℝ}
     (hW : W ∈ boundedReads S T N U) (c : C) :
     classRows (S.clipped U) T c N W = classRows S T c N W := by
-  sorry
+  -- Keep the scalar reads alongside the padded execution at each prefix.
+  have run (k : ℕ) : k ≤ T → execute (S.clipped U) N W k = execute S N W k ∧
+      ∀ b : Fin k, outMoment (S.clipped U) N W b = outMoment S N W b := by
+    induction k with
+    | zero => exact fun _ => ⟨rfl, fun b => Fin.elim0 b⟩
+    | succ k ih =>
+      intro hk
+      have hkT : k < T := hk
+      obtain ⟨he, hm⟩ := ih hkT.le
+      have hμ : (fun b : Fin k => Limits.clip U (outMoment (S.clipped U) N W b)) =
+          fun b : Fin k => outMoment S N W b := by
+        funext b
+        rw [hm b]
+        exact Limits.clip_of_abs_le (hW ⟨b, b.isLt.trans hkT⟩).1
+      have hh (a : C) (r : ℕ) :
+          (fun j => Limits.clip U (history (S.clipped U) a (execute (S.clipped U) N W k) r j)) =
+            history S a (execute S N W k) r := by
+        rw [he]
+        funext j
+        refine Limits.clip_of_abs_le (x := history S a (execute S N W k) r j) ?_
+        -- Off-class reads and coordinates beyond the output width both read zero.
+        unfold history
+        split_ifs
+        · rw [execute_eq_outVec S (N := N) W j]
+          unfold Programs.eg
+          split_ifs with hr
+          · exact (hW ⟨j, j.isLt.trans hkT⟩).2 ⟨r, hr⟩
+          · simpa only [abs_zero] using hU
+        · simpa only [abs_zero] using hU
+      have hx : input (S.clipped U) N (execute (S.clipped U) N W k) =
+          input S N (execute S N W k) := by
+        funext r
+        rw [input_execute (S.clipped U) N W k r, input_execute S N W k r]
+        exact congrArg₂ (fun μ u => S.σ k * S.φ k μ u) hμ (hh (S.inputClass k) r)
+      have hm' : outMoment (S.clipped U) N W k = outMoment S N W k := by
+        rw [outMoment_eq (S.clipped U) N W k, outMoment_eq S N W k]
+        apply congrArg (fun z : ℝ => z / N (S.momentClass k))
+        exact Finset.sum_congr rfl fun r _ => congrArg₂ (S.ψ k) hμ (hh (S.momentClass k) r)
+      constructor
+      · -- Both last vectors apply the same oriented matrix to the same input.
+        exact congrArg₂ (Fin.snoc (α := fun _ : Fin (k + 1) => ℕ → ℝ)) he
+          (congrArg (applyOp S N W k) hx)
+      · exact fun b => Fin.lastCases hm' (fun j => hm j) b
+  obtain ⟨he, hm⟩ := run T le_rfl
+  funext i
+  exact congrArg₂ (fun (μ : Fin T → ℝ) (G : Fin T → ℕ → ℝ) => Fin.append μ (history S c G i))
+    (funext hm) he
 
 variable {L : ℝ} {p : ℕ} (P : FeedbackPLProgram S T L p)
 

@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.ProgramsModes.RowLimits
+import TensorEngine.Proofs.StableDegree.Upgrade
 import TensorEngine.Proofs.VardimPL.PlusMaster
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -34,11 +35,85 @@ include P
 theorem classRows_symmetric : (classRowModel S T c ρ n).SymmetricRows := by
   sorry
 
+omit P [DecidableEq C] in
+/-- At fixed widths, each in-range output is a dot product scaled by the fan-in factor. -/
+private theorem applyOp_pl {d : ℕ} {N : C → ℕ} (w : (Fin d → ℝ) → WIdx S N → ℝ)
+    (hw : ∀ j, Blocks.PLx fun v => w v j) (k r : ℕ) (x : (Fin d → ℝ) → ℕ → ℝ)
+    (hx : ∀ j, Blocks.PLx fun v => x v j) :
+    Blocks.PLx fun v => applyOp S N (w v) k (x v) r := by
+  by_cases ht : S.tr k = true
+  · by_cases hr : r < N (S.source (S.mat k))
+    · simp only [applyOp, if_pos ht, Programs.eg, dif_pos hr, Ops.linearT_apply, matrix]
+      apply Blocks.PLx.mul_const
+      apply Blocks.PLx.sum
+      exact fun j _ => (hx j).mul (hw ⟨S.mat k, j, ⟨r, hr⟩⟩)
+    · simpa only [applyOp, if_pos ht, Programs.eg, dif_neg hr] using Blocks.PLx.const (n := d) 0
+  · by_cases hr : r < N (S.target (S.mat k))
+    · simp only [applyOp, if_neg ht, Programs.eg, dif_pos hr, Ops.linear_apply, matrix]
+      apply Blocks.PLx.mul_const
+      apply Blocks.PLx.sum
+      exact fun j _ => (hw ⟨S.mat k, ⟨r, hr⟩, j⟩).mul (hx j)
+    · simpa only [applyOp, if_neg ht, Programs.eg, dif_neg hr] using Blocks.PLx.const (n := d) 0
+
 /-- At fixed dimensions PL execution has polynomial growth in the finite Gaussian seed. -/
 theorem classRows_test_growth (N : C → ℕ) (i : Fin (N c)) : RowModel.ForPL fun f =>
     ∃ (H : ℝ) (q : ℕ), ∀ W : WIdx S N → ℝ, |f (classRows S T c N W i)| ≤
       H * (1 + ‖WithLp.toLp 2 W‖) ^ q := by
-  sorry
+  classical
+  intro f Lf pf hf
+  -- Enumerate the raw entries so the finite-dimensional PL composition lemma applies.
+  let d := Fintype.card (WIdx S N)
+  let e : WIdx S N ≃ Fin d := Fintype.equivFin _
+  let w (v : Fin d → ℝ) (j : WIdx S N) := v (e j)
+  let row (k : ℕ) (a : C) (r : ℕ) (v : Fin d → ℝ) :=
+    Fin.append (fun b : Fin k => outMoment S N (w v) b) (history S a (execute S N (w v) k) r)
+  have coords (k : ℕ) (hm : ∀ b : Fin k, Blocks.PLx fun v => outMoment S N (w v) b)
+      (hg : ∀ t : Fin k, ∀ r : ℕ, Blocks.PLx fun v => VardimReal.next S N (w v) (execute S N (w v) t) r)
+      (a : C) (r : ℕ) (j : Fin (k + k)) : Blocks.PLx fun v => row k a r v j := by
+    induction j using Fin.addCases with
+    | left b => simpa only [row, Fin.append_left] using hm b
+    | right t =>
+      by_cases ht : S.outputClass t = a
+      · simpa only [row, Fin.append_right, history, if_pos ht, execute_at] using hg t r
+      · simpa only [row, Fin.append_right, history, if_neg ht] using Blocks.PLx.const (n := d) 0
+  have reads (k : ℕ) : k < T → (Blocks.PLx fun v => outMoment S N (w v) k) ∧
+      ∀ r : ℕ, Blocks.PLx fun v => VardimReal.next S N (w v) (execute S N (w v) k) r := by
+    induction k using Nat.strong_induction_on with
+    | _ k ih =>
+      intro hk
+      have hj := coords k (fun b => (ih b b.isLt (b.isLt.trans hk)).1)
+        (fun t => (ih t t.isLt (t.isLt.trans hk)).2)
+      -- Both nonlinear maps read the same two blocks, at their respective classes.
+      have hψ (r : ℕ) : Blocks.PLx fun v => S.ψ k (fun b => outMoment S N (w v) b)
+          (history S (S.momentClass k) (execute S N (w v) k) r) := by
+        simpa only [row, Fin.append_left, Fin.append_right] using
+          (StableDeg.pl_comp_Z (Z := row k (S.momentClass k) r) (hj _ r) (P.moment_pl k hk))
+      have hx (r : ℕ) : Blocks.PLx fun v => input S N (execute S N (w v) k) r := by
+        simpa only [input_execute, row, Fin.append_left, Fin.append_right] using
+          (StableDeg.pl_comp_Z (Z := row k (S.inputClass k) r) (hj _ r) (P.input_pl k hk))
+      constructor
+      · -- The reciprocal width is a constant even when the averaging class is empty.
+        simp only [fun W => outMoment_eq S N W k, div_eq_mul_inv]
+        apply Blocks.PLx.mul_const
+        exact Blocks.PLx.sum Finset.univ (fun r _ => hψ r)
+      · intro r
+        exact applyOp_pl (S := S) (N := N) w (fun j => Blocks.PLx.coord (e j)) k r
+          (fun v => input S N (execute S N (w v) k)) hx
+  have hj := coords T (fun b => (reads b b.isLt).1) (fun t => (reads t t.isLt).2) c i
+  obtain ⟨A, b, h⟩ := StableDeg.pl_comp_Z (Z := row T c i) hj hf
+  refine ⟨|f (row T c i 0)| + |A|, b + 1, fun W => ?_⟩
+  -- The sup norm in the PL growth estimate is bounded by the original Euclidean seed norm.
+  let v : Fin d → ℝ := fun j => W (e.symm j)
+  have hw : w v = W := funext fun j => congrArg W (e.symm_apply_apply j)
+  have hn : ‖v‖ ≤ ‖WithLp.toLp 2 W‖ := (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2
+    fun j => PiLp.norm_apply_le (WithLp.toLp 2 W) (e.symm j)
+  calc
+    |f (classRows S T c N W i)| = |f (row T c i v)| := by
+      change |f (classRows S T c N W i)| = |f (classRows S T c N (w v) i)|
+      rw [hw]
+    _ ≤ (|f (row T c i 0)| + |A|) * (1 + ‖v‖) ^ (b + 1) := h.growth v
+    _ ≤ _ := mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (add_le_add le_rfl hn) _)
+      (add_nonneg (abs_nonneg _) (abs_nonneg _))
 
 /-- Gaussian moments integrate the fixed-width envelope even when another class is empty. -/
 theorem classRows_integrable : (classRowModel S T c ρ n).IntegrableRows := by
