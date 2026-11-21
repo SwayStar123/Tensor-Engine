@@ -94,6 +94,69 @@ def inputAverage (n : C → ℕ) {T : ℕ} (c : C) (ψ : (Fin (I.d + T) → ℝ)
 def encodedTest {T : ℕ} (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) (u : Fin (I.d + T) → ℝ) : ℝ :=
   ψ (I.decode c u T)
 
+private lemma decode_history_of_suffix {k : ℕ} (n : C → ℕ) (W : WIdx (I.encoded S φ) n → ℝ)
+    (G : Fin k → ℕ → ℝ) (hs : ∀ j : Fin k,
+      execute (I.encoded S φ) n W (I.d + k) (Fin.natAdd I.d j) = G j)
+    (c : C) (i : Fin (n c)) :
+    I.decode c (history (I.encoded S φ) c (execute (I.encoded S φ) n W (I.d + k)) i) k =
+      Fin.append ((I.split S φ n W).1 c i) (history S c G i) := by
+  let A := I.encoded S φ
+  have seedClass (l : Fin I.d) : A.outputClass l = I.cls l := by
+    simp only [A, Spec.outputClass, encoded, IV.encTr, if_pos l.isLt, Bool.false_eq_true,
+      if_false, IV.encMat, dif_pos l.isLt]
+    change Fin.addCases S.target I.cls (Fin.natAdd S.M l) = I.cls l
+    rw [Fin.addCases_right]
+  funext t
+  refine Fin.addCases (fun j => ?_) (fun j => ?_) t
+  · rw [Fin.append_left]
+    change I.decode c (history A c (execute A n W (I.d + k)) i) k (Fin.castAdd k j) =
+      I.decode c (fun l : Fin I.d => eg ((I.seedSplit S φ n W).1 l) i) 0 (Fin.castAdd 0 j)
+    simp only [decode, IV.encRow, Fin.val_castAdd, dif_pos j.isLt]
+    apply congrArg (I.classMean c j + ·)
+    refine Finset.sum_congr rfl fun l _ => ?_
+    -- Only seeds in this class survive the loading matrix.
+    by_cases hl : I.cls l = c
+    · have hi : (i : ℕ) < n (I.cls l) := by simpa only [hl] using i.isLt
+      have hlk : (l : ℕ) < I.d + k := by omega
+      simp only [eg, dif_pos hlk, dif_pos l.isLt, dif_pos hi]
+      apply congrArg (I.classLoading c j l * ·)
+      change history A c (execute A n W (I.d + k)) i (Fin.castAdd k l) = execute A n W I.d l i
+      simp only [history, Fin.val_castAdd, seedClass, if_pos hl]
+      -- Both prefix slots read the same instruction, independently of the stopping time.
+      rw [execute_at A n W (Fin.castAdd k l), execute_at A n W l]
+    · simp [classLoading, hl]
+  · rw [Fin.append_right]
+    have hj : ¬ I.d + (j : ℕ) < I.d := by omega
+    simp only [decode, IV.encRow, Fin.val_natAdd, dif_neg hj]
+    change eg (history A c (execute A n W (I.d + k)) i) (Fin.natAdd I.d j).val = _
+    rw [eg_of_lt]
+    -- The suffix instruction keeps the original output class in either orientation.
+    have hc : A.outputClass (I.d + j) = S.outputClass j := by
+      simp only [A, Spec.outputClass, encoded, IV.encTr, IV.encMat, if_neg hj, dif_neg hj,
+        Nat.add_sub_cancel_left, Fin.addCases_left]
+    simp only [history, Fin.val_natAdd, hc, hs j]
+
+private lemma linear_original_block (n : C → ℕ) (W : WIdx (I.encoded S φ) n → ℝ)
+    (m : Fin S.M) (x : ℕ → ℝ) :
+    let A := I.encoded S φ
+    eg (Ops.linear (factor A n (Fin.castAdd I.d m)) (matrix A W (Fin.castAdd I.d m)) fun j => x j) =
+      eg (Ops.linear (factor S n m) (matrix S (I.split S φ n W).2 m) fun j => x j) := by
+  intro A
+  have hs : n (A.source (Fin.castAdd I.d m)) = n (S.source m) := by
+    simp only [A, encoded, Fin.addCases_left]
+  have ht : n (A.target (Fin.castAdd I.d m)) = n (S.target m) := by
+    simp only [A, encoded, Fin.addCases_left]
+  funext i
+  by_cases hi : i < n (S.target m)
+  · have hi' : i < n (A.target (Fin.castAdd I.d m)) := ht.symm ▸ hi
+    simp only [eg, dif_pos hi', dif_pos hi, Ops.linear_apply]
+    apply congrArg₂ (· * ·)
+    · -- Reindex the rectangular sum by the identical native column numbers.
+      exact Fintype.sum_equiv (finCongr hs) _ _ fun j => rfl
+    · exact congrArg (fun b : ℕ => 1 / Real.sqrt b) hs
+  · have hi' : ¬ i < n (A.target (Fin.castAdd I.d m)) := ht.symm ▸ hi
+    simp only [eg, dif_neg hi', dif_neg hi]
+
 /-- R2, decoding commutes with every subsequent matrix use, including class changes and reuse. -/
 theorem decode_execution {T : ℕ} (hf : S.Forward T) (n : C → ℕ) (W : WIdx (I.encoded S φ) n → ℝ)
     (c : C) (i : Fin (n c)) :
@@ -101,7 +164,47 @@ theorem decode_execution {T : ℕ} (hf : S.Forward T) (n : C → ℕ) (W : WIdx 
     let A := I.encoded S φ
     I.decode c (history A c (execute A n W (I.d + T)) i) T =
       Fin.append (q.1 c i) (history S c (I.executeWithInputs S φ n q.1 q.2 T) i) := by
-  sorry
+  intro q A
+  let G := I.executeWithInputs S φ n q.1 q.2
+  refine decode_history_of_suffix I S φ n W (G T) ?_ c i
+  -- Induct on the unmasked suffix vectors so the next gate can read any source class.
+  revert hf
+  induction T with
+  | zero => exact fun _ j => j.elim0
+  | succ k ih =>
+    intro hf
+    have hs := ih (fun b hb => hf b (Nat.lt_succ_of_lt hb))
+    intro j
+    refine Fin.lastCases ?_ (fun b => ?_) j
+    · change execute A n W (I.d + k + 1) (Fin.last (I.d + k)) = G (k + 1) (Fin.last k)
+      simp only [G, execute, executeWithInputs, Fin.snoc_last]
+      have hlt : ¬ I.d + k < I.d := by omega
+      have ht : S.tr k = false := hf k (Nat.lt_succ_self k)
+      have hm : A.mat (I.d + k) = Fin.castAdd I.d (S.mat k) := by
+        simp only [A, encoded, IV.encMat, dif_neg hlt, Nat.add_sub_cancel_left]
+      have ht' : A.tr (I.d + k) = false := by
+        simp only [A, encoded, IV.encTr, if_neg hlt, Nat.add_sub_cancel_left, ht]
+      have hc : A.inputClass (I.d + k) = S.source (S.mat k) := by
+        simp only [Spec.inputClass, ht', Bool.false_eq_true, if_false, hm]
+        simp only [A, encoded, Fin.addCases_left]
+      have hgate (u μ : Fin (I.d + k) → ℝ) :
+          A.φ (I.d + k) μ u = φ k (I.decode (S.inputClass k) u k) := by
+        change (if I.d ≤ I.d + k then
+          (fun b => φ b (I.decode (S.inputClass b) u b)) (I.d + k - I.d) else 1) = _
+        rw [if_pos (Nat.le_add_right I.d k), Nat.add_sub_cancel_left]
+      have hσ : A.σ (I.d + k) = S.σ k := by
+        simp only [A, encoded, IV.encSig, if_neg hlt, Nat.add_sub_cancel_left]
+      -- The induction hypothesis identifies the decoded input at each native source row.
+      have hx : (fun r : Fin (n (S.source (S.mat k))) => input A n (execute A n W (I.d + k)) r) =
+          fun r => S.σ k * φ k (Fin.append (q.1 (S.source (S.mat k)) r)
+            (history S (S.source (S.mat k)) (G k) r)) := by
+        funext r
+        rw [input, hσ, hgate, hc, Spec.inputClass, ht, Bool.false_eq_true, if_false,
+          decode_history_of_suffix I S φ n W (G k) hs _ r]
+      simp only [next, ht', Bool.false_eq_true, if_false]
+      rw [hm, linear_original_block I S φ n W (S.mat k) (input A n (execute A n W (I.d + k))), hx]
+    · change execute A n W (I.d + k + 1) (Fin.natAdd I.d b).castSucc = G (k + 1) b.castSucc
+      simpa only [G, execute, executeWithInputs, Fin.snoc_castSucc] using hs b
 
 /-- The affine decoder preserves the PL gate and test assumptions on the finite tape. -/
 theorem encoded_regular {T : ℕ} (hf : S.Forward T)
@@ -111,6 +214,41 @@ theorem encoded_regular {T : ℕ} (hf : S.Forward T)
       ∃ L p, Limits.PseudoLipschitz (I.encodedTest c ψ) L p := by
   sorry
 
+private lemma measurable_input_split (n : C → ℕ) : Measurable (I.split S φ n) := by
+  let A := I.encoded S φ
+  -- Up to the seed boundary every gate is constant, independently of the suffix gates.
+  have hseed (l : Fin I.d) (r : ℕ) : Continuous fun W : WIdx A n → ℝ => execute A n W I.d l r := by
+    refine continuous_execute A n (T := I.d) (fun _ _ _ _ _ => rfl) ?_ I.d le_rfl l r
+    intro b hb
+    simp only [A, encoded, if_neg (Nat.not_le_of_gt hb)]
+    exact continuous_const
+  change Measurable fun W => ((I.split S φ n W).1, (I.split S φ n W).2)
+  refine Measurable.prodMk ?_ (measurable_pi_iff.2 fun m => measurable_pi_apply _)
+  refine measurable_pi_iff.2 fun c => measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun j => ?_
+  change Measurable fun W : WIdx A n → ℝ => I.decode c
+    (fun l : Fin I.d => eg (fun r : Fin (n (I.cls l)) => execute A n W I.d l r) i) 0 (Fin.castAdd 0 j)
+  simp only [decode, IV.encRow, Fin.val_castAdd, dif_pos j.isLt]
+  refine measurable_const.add (Finset.measurable_sum _ fun l _ => measurable_const.mul ?_)
+  -- The padded seed evaluation is either an executed coordinate or constant zero.
+  by_cases hi : (i : ℕ) < n (I.cls l)
+  · simpa only [eg, dif_pos l.isLt, dif_pos hi] using (hseed l i).measurable
+  · simp only [eg, dif_pos l.isLt, dif_neg hi]
+    exact measurable_const
+
+private lemma measurable_input_row (n : C → ℕ) {k : ℕ}
+    {G : I.Rows n × (WIdx S n → ℝ) → Fin k → ℕ → ℝ}
+    (hG : ∀ j r, Measurable fun q => G q j r) (c : C) (i : Fin (n c)) :
+    Measurable fun q : I.Rows n × (WIdx S n → ℝ) => Fin.append (q.1 c i) (history S c (G q) i) := by
+  refine measurable_pi_iff.2 fun t => ?_
+  refine Fin.addCases (fun j => ?_) (fun j => ?_) t
+  · simp only [Fin.append_left]
+    exact (measurable_pi_apply j).comp ((measurable_pi_apply i).comp ((measurable_pi_apply c).comp measurable_fst))
+  · simp only [Fin.append_right, history]
+    by_cases hj : S.outputClass j = c
+    · simpa only [if_pos hj] using hG j i
+    · simp only [if_neg hj]
+      exact measurable_const
+
 /-- Equality of the native and encoded deviation probabilities at each positive profile. -/
 theorem input_deviation_eq {T : ℕ} (hf : S.Forward T)
     (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
@@ -119,7 +257,47 @@ theorem input_deviation_eq {T : ℕ} (hf : S.Forward T)
     I.inputLaw S n {q | ε ≤ |I.inputAverage S φ n c ψ q - a|} =
       law (I.encoded S φ) n {W | ε ≤ |empiricalAverage (I.encoded S φ) n
         (execute (I.encoded S φ) n W (I.d + T)) c (I.encodedTest c ψ) - a|} := by
-  sorry
+  let Q := I.Rows n × (WIdx S n → ℝ)
+  let G (k : ℕ) (q : Q) := I.executeWithInputs S φ n q.1 q.2 k
+  -- Each native coordinate is measurable in the joint draw of rows and matrices.
+  have hG : ∀ k ≤ T, ∀ (j : Fin k) (r : ℕ), Measurable fun q : Q => G k q j r := by
+    intro k
+    induction k with
+    | zero => exact fun _ j => j.elim0
+    | succ k ih =>
+      intro hk j r
+      have hkT := Nat.lt_of_succ_le hk
+      obtain ⟨_, _, hgate⟩ := hφ k hkT
+      let b := S.source (S.mat k)
+      have hx (v : Fin (n b)) : Measurable fun q : Q =>
+          S.σ k * φ k (Fin.append (q.1 b v) (history S b (G k q) v)) :=
+        hgate.continuous.measurable.comp (measurable_input_row I S n (G := G k) (ih hkT.le) b v)
+      refine Fin.lastCases ?_ (fun j => ?_) j
+      · simp only [G, executeWithInputs, Fin.snoc_last]
+        by_cases hr : r < n (S.target (S.mat k))
+        · simp only [eg, dif_pos hr, Ops.linear_apply]
+          refine (Finset.measurable_sum _ fun v _ => ?_).mul_const _
+          exact ((measurable_pi_apply (⟨S.mat k, ⟨r, hr⟩, v⟩ : WIdx S n)).comp measurable_snd).mul (hx v)
+        · simp only [eg, dif_neg hr]
+          exact measurable_const
+      · simpa only [G, executeWithInputs, Fin.snoc_castSucc] using ih hkT.le j r
+  have havg : Measurable (I.inputAverage S φ n c ψ) := by
+    unfold inputAverage
+    exact (Finset.measurable_sum _ fun i _ => hψ.continuous.measurable.comp
+      (measurable_input_row I S n (G := G T) (hG T le_rfl) c i)).div_const _
+  -- Pull back the measurable deviation event under the exact finite-width law.
+  rw [← I.split_law S φ n hn, Measure.map_apply (measurable_input_split I S φ n)
+    (measurableSet_le measurable_const (havg.sub_const a).abs)]
+  have heq (W : WIdx (I.encoded S φ) n → ℝ) :
+      empiricalAverage (I.encoded S φ) n (execute (I.encoded S φ) n W (I.d + T)) c (I.encodedTest c ψ) =
+        I.inputAverage S φ n c ψ (I.split S φ n W) := by
+    unfold empiricalAverage encodedTest inputAverage
+    exact congrArg (fun x : ℝ => x / n c) (Finset.sum_congr rfl fun i _ =>
+      congrArg ψ (I.decode_execution S φ hf n W c i))
+  refine congrArg (fun s => law (I.encoded S φ) n s) (Set.ext fun W => ?_)
+  change (ε ≤ |I.inputAverage S φ n c ψ (I.split S φ n W) - a|) ↔
+    ε ≤ |empiricalAverage (I.encoded S φ) n (execute (I.encoded S φ) n W (I.d + T)) c (I.encodedTest c ψ) - a|
+  rw [heq W]
 
 variable [Nonempty C] {T : ℕ} (hf : S.Forward T)
   (hφ : ∀ k < T, ∃ L p, Limits.PseudoLipschitz (fun u => S.σ k * φ k u) L p)
