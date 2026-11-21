@@ -103,6 +103,17 @@ private theorem seedBlock_cast {m r s : ℕ} (hr : m = r) (hs : m = s)
   simpa only [Fin.cast_eq_self] using
     (eg_of_lt (Ops.linear (1 / Real.sqrt m) W (fun _ => 1)) i)
 
+private theorem iid_piCurry {ι : Type} [Fintype ι] (κ : ι → Type) [∀ a, Fintype (κ a)]
+    {E : Type} [MeasurableSpace E] (μ : Measure E) [IsProbabilityMeasure μ] :
+    MeasurePreserving (fun (x : Sigma κ → E) a (b : κ a) => x ⟨a, b⟩)
+      (Measure.pi fun _ : Sigma κ => μ) (Measure.pi fun a => Measure.pi fun _ : κ a => μ) := by
+  refine ⟨(MeasurableEquiv.piCurry (fun (a : ι) (_ : κ a) => E)).measurable, ?_⟩
+  -- The measurable equivalence reads the coordinate at the pair ⟨a, b⟩.
+  have hfun : ⇑(MeasurableEquiv.piCurry (fun (a : ι) (_ : κ a) => E)) =
+      (fun (x : Sigma κ → E) a (b : κ a) => x ⟨a, b⟩) := rfl
+  simpa only [Measure.infinitePi_eq_pi, hfun] using
+    Measure.infinitePi_map_piCurry (fun (a : ι) (_ : κ a) => μ)
+
 /-- R2 uses independent unit Gaussian seed vectors even at width one. -/
 theorem seedSplit_law (n : C → ℕ) (hn : ∀ c, 0 < n c) :
     (law (I.encoded S φ) n).map (I.seedSplit S φ n) =
@@ -137,11 +148,8 @@ theorem seedSplit_law (n : C → ℕ) (hn : ∀ c, 0 < n c) :
     (X := fun _ : Entry ⊕ WIdx S n => ℝ) (fun _ => ProbabilityTheory.gaussianReal 0 1)
   -- Group the fresh coordinates by matrix label, allowing a different width at every label.
   have hgroup : MeasurePreserving (fun (z : Entry → ℝ) (j : Fin I.d) (p : Fin (d j) × Fin (d j)) =>
-      z ⟨j, p⟩) (stdG Entry) (Measure.pi fun j : Fin I.d => stdG (Fin (d j) × Fin (d j))) := by
-    refine ⟨measurable_pi_iff.2 fun j => measurable_pi_iff.2 fun p =>
-      measurable_pi_apply (⟨j, p⟩ : Entry), ?_⟩
-    simpa only [Measure.infinitePi_eq_pi, stdG] using Measure.infinitePi_map_piCurry
-      (fun (j : Fin I.d) (_ : Fin (d j) × Fin (d j)) => ProbabilityTheory.gaussianReal 0 1)
+      z ⟨j, p⟩) (stdG Entry) (Measure.pi fun j : Fin I.d => stdG (Fin (d j) × Fin (d j))) :=
+    iid_piCurry (fun j : Fin I.d => Fin (d j) × Fin (d j)) (ProbabilityTheory.gaussianReal 0 1)
   have hblocks := measurePreserving_pi (fun j : Fin I.d => stdG (Fin (d j) × Fin (d j)))
     (fun j => stdPi (d j)) (fun j => seedBlock_law (d j) (hn (I.cls j)))
   have hprod := (hblocks.comp hgroup).prod (MeasurePreserving.id (law S n))
@@ -170,14 +178,6 @@ theorem seedSplit_law (n : C → ℕ) (hn : ∀ c, 0 < n c) :
     · rfl
   rw [heq]
   exact ((hprod.comp hsplit).comp hselect).map_eq
-
-private theorem iid_piCurry {ι : Type} [Fintype ι] (κ : ι → Type) [∀ a, Fintype (κ a)]
-    {E : Type} [MeasurableSpace E] (μ : Measure E) [IsProbabilityMeasure μ] :
-    MeasurePreserving (fun (x : Sigma κ → E) a (b : κ a) => x ⟨a, b⟩)
-      (Measure.pi fun _ : Sigma κ => μ) (Measure.pi fun a => Measure.pi fun _ : κ a => μ) := by
-  refine ⟨(MeasurableEquiv.piCurry (fun (a : ι) (_ : κ a) => E)).measurable, ?_⟩
-  simpa only [Measure.infinitePi_eq_pi] using
-    Measure.infinitePi_map_piCurry (fun (a : ι) (_ : κ a) => μ)
 
 private theorem seedRows_preserving (n : C → ℕ) :
     MeasurePreserving (fun (q : I.SeedVectors n) c (i : Fin (n c)) =>
@@ -320,6 +320,7 @@ private lemma decode_history_of_suffix {k : ℕ} (n : C → ℕ) (W : WIdx (I.en
       simp only [history, Fin.val_castAdd, seedClass, if_pos hl]
       -- Both prefix slots read the same instruction, independently of the stopping time.
       rw [execute_at A n W (Fin.castAdd k l), execute_at A n W l]
+      exact congrArg (fun b : ℕ => next A n W (execute A n W b) i) (Fin.val_castAdd k l)
     · simp [classLoading, hl]
   · rw [Fin.append_right]
     have hj : ¬ I.d + (j : ℕ) < I.d := by omega
@@ -330,7 +331,9 @@ private lemma decode_history_of_suffix {k : ℕ} (n : C → ℕ) (W : WIdx (I.en
     have hc : A.outputClass (I.d + j) = S.outputClass j := by
       simp only [A, Spec.outputClass, encoded, IV.encTr, IV.encMat, if_neg hj, dif_neg hj,
         Nat.add_sub_cancel_left, Fin.addCases_left]
-    simp only [history, Fin.val_natAdd, hc, hs j]
+    simp only [history, Fin.val_natAdd, hc]
+    -- Evaluate the suffix equality at this row under the common class test.
+    exact congrArg (fun x : ℝ => if S.outputClass j = c then x else 0) (congrFun (hs j) (i : ℕ))
 
 private lemma linear_original_block (n : C → ℕ) (W : WIdx (I.encoded S φ) n → ℝ)
     (m : Fin S.M) (x : ℕ → ℝ) :
@@ -395,8 +398,12 @@ theorem decode_execution {T : ℕ} (hf : S.Forward T) (n : C → ℕ) (W : WIdx 
           fun r => S.σ k * φ k (Fin.append (q.1 (S.source (S.mat k)) r)
             (history S (S.source (S.mat k)) (G k) r)) := by
         funext r
-        rw [input, hσ, hgate, hc, Spec.inputClass, ht, Bool.false_eq_true, if_false,
-          decode_history_of_suffix I S φ n W (G k) hs _ r]
+        -- Resolve the native input class before transporting the decoded row.
+        have hsrc : S.inputClass k = S.source (S.mat k) := by
+          simp only [Spec.inputClass, ht, Bool.false_eq_true, ite_false]
+        rw [input, hσ, hgate, hc, hsrc]
+        exact congrArg (fun v : Fin (I.d + k) → ℝ => S.σ k * φ k v)
+          (decode_history_of_suffix I S φ n W (G k) hs (S.source (S.mat k)) r)
       simp only [next, ht', Bool.false_eq_true, if_false]
       -- Transport the whole rectangular operation before replacing its input vector.
       let u := input A n (execute A n W (I.d + k))
@@ -445,9 +452,11 @@ theorem encoded_regular {T : ℕ} (hf : S.Forward T)
     refine ⟨∑ a, |L a|, Finset.univ.sup p, ⟨Finset.sum_nonneg (fun _ _ => abs_nonneg _),
       fun _ _ _ _ _ => rfl, ?_⟩⟩
     intro a ha
-    exact (hpl ⟨a, ha⟩).mono
-      (Finset.single_le_sum (f := fun b => |L b|) (fun _ _ => abs_nonneg _) (Finset.mem_univ ⟨a, ha⟩))
-      (Finset.le_sup (f := p) (Finset.mem_univ ⟨a, ha⟩))
+    -- Use the same finite instruction index in the sum and the supremum.
+    let t : Fin (I.d + T) := ⟨a, ha⟩
+    exact (hpl t).mono
+      (Finset.single_le_sum (f := fun b => |L b|) (fun _ _ => abs_nonneg _) (Finset.mem_univ t))
+      (Finset.le_sup (f := p) (Finset.mem_univ t))
 
 private lemma measurable_input_split (n : C → ℕ) : Measurable (I.split S φ n) := by
   let A := I.encoded S φ
