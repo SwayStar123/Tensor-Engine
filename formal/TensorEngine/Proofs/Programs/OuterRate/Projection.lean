@@ -122,8 +122,10 @@ theorem project_executedRows (k n : ℕ) (x : Input (M + v + 1) d n) :
     (Outer.reg_restrict (r := P.encodedOrder) (ψ := P.encodedKernel x.2) (G b) hab c hc).symm.trans
       (congrArg (fun A => Outer.reg P.encodedOrder (P.encodedKernel x.2) A c) (restrictG hab))
   have rowEq (a : ℕ) (i : Fin n) : projectRow v a (P.encoded.executedRows (v + a) n x i) =
-      Fin.append (G (v + a) i) (fun b : Fin a => H (v + a) (v + (b : ℕ)) i) :=
-    project_append a _ _
+      Fin.append (G (v + a) i) (fun b : Fin a => H (v + a) (v + (b : ℕ)) i) := by
+    -- At its own horizon the executed row appends all registers to the full G-var row.
+    change projectRow v a (Fin.append (G (v + a) i) (fun c : Fin (v + a) => H (v + a) c i)) = _
+    exact project_append (v := v) a (G (v + a) i) (fun c => H (v + a) c i)
   induction k with
   | zero =>
     funext i
@@ -422,7 +424,8 @@ private theorem gaussian_prefix (F : (a : ℕ) → (Fin a → ℝ) → ℝ)
     _ = _ := by
       funext e
       unfold gaussianRow IV.zV IV.thetaV Outer.zRow
-      rw [identity_encRow, hφ, hψ]
+      -- The encoded orientation and scale are the fields used by the IV recursion.
+      simp only [identity_encRow, hφ, hψ, encoded, φ, ψ]
 
 private theorem projected_frozenRow (F : (a : ℕ) → (Fin a → ℝ) → ℝ)
     (H : (a : ℕ) → (Fin (v + a) → ℝ) → ℝ) (k : ℕ) (hs : ∀ a < k, F (v + a) = H a)
@@ -431,8 +434,9 @@ private theorem projected_frozenRow (F : (a : ℕ) → (Fin a → ℝ) → ℝ)
   rw [Outer.rowF, project_append, frozenRow]
   apply congrArg (Fin.append u)
   funext b
-  change F (v + (b : ℕ)) _ = _
-  rw [hs b b.isLt]
+  -- Both registers read the first v + b coordinates of the same row.
+  exact congrFun (hs b b.isLt) (fun j : Fin (v + (b : ℕ)) =>
+    u (Fin.castLE (Nat.add_le_add_left b.isLt.le v) j))
 
 private theorem vlim_reindex {m n a r s : ℕ} (hr : r = s) (E : (Fin n → ℝ) → Fin m → ℝ)
     (π : (Fin m → ℝ) → (Fin a → ℝ)) (f : Rows s a → ℝ) :
@@ -449,13 +453,11 @@ private theorem vlim_reindex {m n a r s : ℕ} (hr : r = s) (E : (Fin n → ℝ)
     simp only [Outer.vlim]
     apply congrArg (fun g : (Fin n → ℝ) → ℝ => ∫ e, g e ∂(stdPi n))
     funext e
-    -- Push projection past the newly integrated slot, then use the induction on the remaining slots.
-    have hcons (w : Rows r m) : (fun l => π (Fin.cons (E e) w l)) =
-        Fin.cons (π (E e)) (fun l => π (w l)) := by
-      funext l
-      exact Fin.cases (by simp only [Fin.cons_zero]) (fun i => by simp only [Fin.cons_succ]) l
-    simp only [hcons]
-    exact ih (fun w => f (Fin.cons (π (E e)) w))
+    -- Projection commutes with prepending the newly integrated row.
+    calc
+      _ = Outer.vlim E r (fun w => f (Fin.cons (π (E e)) (π ∘ w))) :=
+        congrArg (Outer.vlim E r) (funext fun w => congrArg f (Fin.comp_cons π (E e) w))
+      _ = _ := ih (fun w => f (Fin.cons (π (E e)) w))
 
 /-- The fresh innovations supply the native Gaussian input kets on the same latent row. -/
 theorem project_ketRow (k : ℕ) (ξ : Fin (v + k) → ℝ) :
@@ -477,8 +479,8 @@ theorem project_ketRow (k : ℕ) (ξ : Fin (v + k) → ℝ) :
       let H := fun a (w : Fin (v + a) → ℝ) => if _h : a < j then P.frozen a w else 0
       have hs (a) (ha : a < j) : F (v + a) = H a := by
         funext w
-        rw [ih a ha (ha.le.trans hj)]
-        exact (dif_pos ha).symm
+        -- Below j the truncation selects the frozen register from the induction hypothesis.
+        simpa only [H, dite_eq_left ha] using congrFun (ih a ha (ha.le.trans hj)) w
       have hz := P.gaussian_prefix F H (Nat.add_le_add_left hj v) fresh hs
       funext u
       change Outer.frz _ _ _ _ _ _ (v + j) u = P.frozen j u
