@@ -1100,16 +1100,19 @@ def test_router_dependent_weights_follow_the_routed_count_exponent(branch):
 
 def test_normalised_routing_shrinks_the_routed_output_with_k():
     """Normalised weights are ~1/k each: the routed output at init is k^(-1/2) of a member's (claims.ROUTE_FORWARD)."""
-    d, _ = _moe_derived("sigmoid")
     k_axis = moe_block().dims["topk"].size
     assert k_axis == Mono.of(granularity=1)
-    # granularity: the members' outputs stay O(1) (the narrow experts' gate / up take the CLT init: the derived share of
-    # the stream's change built through their transposes is g^-1/2, not the whole change; under the whole-change-built
-    # reading they would start at g^-1/2 and shrink the members' outputs to g^-1), the normalised sum of k = granularity
-    # of them by k^(-1/2)
+    # granularity: the members' outputs stay O(1) (the narrow experts' gate / up take the CLT init: their change rule
+    # reads the stacked rows the gradient reaches, k x ff = n, not below their fan-in), the normalised sum of
+    # k = granularity of them by k^(-1/2)
+    d, _ = _moe_derived("sigmoid")
     assert d.forward["W_down"].get("granularity") == 0 and d.forward["routed"].get("granularity") == F_(-1, 2)
-    spectral, _ = _derive(moe_block(), propagation=Propagation())
-    assert spectral.forward["W_down"].get("granularity") == -1 and spectral.forward["routed"].get("granularity") == F_(-3, 2)
+    # k fixed: the k x ff rows narrow below the fan-in, a contraction. The derived share of the stream's change built
+    # through their transposes is below the whole change, so the members' outputs shrink by granularity^-1/2, not
+    # the whole-change-built reading's granularity^-1
+    for propagation, member in ((None, F_(-1, 2)), (Propagation(), -1)):
+        d, _ = _derive(moe_block(fixed_top=True), propagation=propagation)
+        assert d.forward["W_down"].get("granularity") == d.forward["routed"].get("granularity") == member
 
 
 @pytest.mark.parametrize("normalize,alignment,scale", [
@@ -3152,7 +3155,7 @@ def test_refused_rescaled_members_count_failed_and_unchecked_in_the_reach_tool()
     """`test_routed_members_stepped_by_the_whole_step_are_refused`'s rescaled members: recorded `rescaled routed
     update` FAILED, which the reach tool counts once more unchecked than the same derivation without that record."""
     from dataclasses import replace
-    from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE, RESCALED_ROUTED_UPDATE
+    from tensor_engine.assumptions import RESCALED_ROUTED_UPDATE
     from tools import assumption_reach as reach
     graph = moe_block("sqrt_softplus", shared_act="softplus")
     graph.freeze("embed", "ln", "W_router", "W_shared_up", "W_shared_down")
@@ -3161,7 +3164,6 @@ def test_refused_rescaled_members_count_failed_and_unchecked_in_the_reach_tool()
     rules_list = [parameterize(d, optimizer)]
     (failed,) = [o for o in d.decided if o.name == RESCALED_ROUTED_UPDATE.name]
     assert failed.outcome is Decision.FAILED and RESCALED_ROUTED_UPDATE not in d.stated
-    assert not any(o.name == AUXILIARY_SELECTOR_OBJECTIVE.name for o in d.decided)     # class logits: no selector
     counted = reach.counts(reach.assess(d, rules_list, "grid:routed", {}))
     without = reach.counts(reach.assess(replace(d, decided=tuple(o for o in d.decided if o is not failed)),
                                         rules_list, "grid:routed", {}))

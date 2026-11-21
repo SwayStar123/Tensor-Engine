@@ -32,8 +32,7 @@ from typing import Literal, get_args
 
 from .. import provenance, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
-from ..claims import (CONVEX_COMBINATION_DIAMETER, KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS,
-                      ROUTED_EFFECTIVE_POSITIONS)
+from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import no_rule, scaled
@@ -146,6 +145,7 @@ class Keymask(Primitive):
             if not scale.le(held):
                 return failed(f"{output.name}: held change {held} falls below the values' scale {scale} on some ray")
 
+        from ..claims import CONVEX_COMBINATION_DIAMETER      # cited in the reason, read by no rule
         sources = provenance.upstream_sources(d.graph, op.inputs[1])
         dependent = [output.name for output, values in sums if sources & provenance.upstream_sources(d.graph, values)]
         outputs = ", ".join(output.name for output, _ in sums)
@@ -224,8 +224,7 @@ class Keymask(Primitive):
         "keymask", forward=claim("KEYMASK_RESTRICTION", x=X), delta=present("KEYMASK_RESTRICTION", x=DX),
         backward=(claim("KEYMASK_RESTRICTION", x=G),))
     claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS",       # its builder reads
-                                  "ROUTED_EFFECTIVE_POSITIONS",                               # the counts
-                                  "CONVEX_COMBINATION_DIAMETER")      # its re-selection bound (`post_solve_premises`)
+                                  "ROUTED_EFFECTIVE_POSITIONS")                               # the counts
 
     def visible_keys(self, op):
         return self.pair_restriction(op)

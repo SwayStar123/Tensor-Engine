@@ -54,12 +54,18 @@ def derivation_shards() -> dict:
     return {**shards, "calculus": _calculus_dump, "rank_auto": _rank_auto_dump}
 
 
-def _graph_dump(graph: str) -> str:
+def _graph_dump(graph: str, default_case=None) -> str:
+    """``default_case(graph, optimizer)``: the text of a default-assumption case built elsewhere (the test run's shared
+    clean build); without it every case is derived here."""
     from tensor_engine import derive_for, parameterize
     from tests.derivation_grid import RULE_SETTINGS, derivation_cases, format_derivation_case
     buf = []
     for label, make, opt, a, _ in derivation_cases():
-        if label.split(" / ", 1)[0] != graph:
+        name, optimizer, assumptions = label.split(" / ")
+        if name != graph:
+            continue
+        if default_case is not None and assumptions == "default":
+            buf.append(default_case(name, optimizer))
             continue
         d = derive_for(make(), opt, a)
         buf.append(format_derivation_case(label, d, (parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS)))
@@ -89,9 +95,13 @@ def _calculus_dump() -> str:
         buf.append(f"calc {n}: entry={t.entry(g, fi, fo)} eps={t.eps(g, fi, fo)} struct={t.structure}")
     schedule_scale = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64),
                                                                     ("tokens", 4096, 16384)),
-                                   mean_noise_ratio=1)
+                                   mean_noise_ratio=1, duration_exponent=Fraction(-1, 2))
     for label, transform in transforms.items():
         buf.append(f"sde {label}: {sde.schedule(transform, schedule_scale)}")
+    for gamma in (None, Fraction(-1, 4)):       # unasserted, and off the matched horizon
+        for label in ("id", "adam", "lion"):
+            scale = replace(schedule_scale, duration_exponent=gamma)
+            buf.append(f"sde gamma_D={gamma} {label}: {sde.schedule(transforms[label], scale)}")
     fixed_force = TrainingScale(axis_ranges=(("batch", 1, 2), ("tokens", 1, 2)), mean_noise_ratio=4)  # no family
     for label in ("id", "adam", "lion"):
         buf.append(f"sde fixed force {label}: {sde.schedule(transforms[label], fixed_force).lr}")
@@ -107,9 +117,10 @@ def _calculus_dump() -> str:
                                              memory_clocks=MemoryClocks(sde.H / 2, sde.H / 2)),
         "normuon_hybrid": transform_rule_data(NORMUON.transform, memory_class="hybrid"),
         "adamuon_hybrid": transform_rule_data(ADAMUON.transform, memory_class="hybrid")}
+    weak = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
     for label, transform in weak_transforms.items():
-        buf.append(f"sde weak {label}: {sde.schedule(transform, TrainingScale.weak_force())}")
-    displaced = replace(TrainingScale.weak_force(), displacement=Mono.of(tokens="-1/2"))     # the offset quadratic's
+        buf.append(f"sde weak {label}: {sde.schedule(transform, weak)}")
+    displaced = replace(weak, displacement=Mono.of(tokens="-1/2"))     # the offset quadratic's
     for label in ("id", "adam", "lion"):
         for zero_init in (False, True):
             buf.append(f"sde displaced {label} zero_init={zero_init}: "

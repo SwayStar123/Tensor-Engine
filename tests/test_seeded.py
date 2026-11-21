@@ -95,7 +95,7 @@ def test_the_schedule_puts_heavy_ball_in_the_square_root_regime():
     pair is in the square-root regime, lambda ~ sqrt(x) (`EscapeScaling.growth`), not x (GD) or x / (1 - beta1); an
     executed heavy-ball pair at the schedule's lr and beta1 grows at that rate. (Only the regime is checked here: the
     lr's heavy-ball gain is checked by `test_heavy_ball_displacement_is_iso_horizon`.)"""
-    exponents = schedule(Identity(), TrainingScale.weak_force())
+    exponents = schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)))
     x, momentum = (Mono.of(tokens=e.get("tokens")) for e in (exponents.lr, exponents.one_minus_beta1))
     growth = EscapeScaling(x, Mono(), momentum, gradient_regimes=()).growth
     assert growth == x * Fraction(1, 2)      # the sqrt(x) branch of x / max(sqrt x, 1 - beta1, lr wd)
@@ -315,7 +315,7 @@ def test_curvature_outgrowing_the_cross_block_leaves_lambda_undetermined():
 def test_coupling_exponents_follow_the_derivation():
     d = derive_for(_linear_chain(), SGD)
     assert coupling(d, SGD, "W_1", "W_2") == Mono()
-    training = TrainingScale.weak_force()
+    training = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
     exponents = schedule(Identity(), training)
     rules = parameterize(d, SGD, training=training)
     assert coupling(d, SGD, "W_1", "W_2", rules) == exponents.lr

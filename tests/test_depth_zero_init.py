@@ -70,9 +70,9 @@ def test_random_init_writer_carries_init_map_change_to_the_stream(monkeypatch):
 
 # (graph, its stream writers). The hyper residual's mixing is a fixed matrix at init (Sinkhorn of a constant bias plus
 # a small gate), not an independent mean-zero draw, so a stream change crossing it keeps its channel: zero-init writers
-# leave no PROP term.
+# leave no PROP term. AttnRes with derived branch multipliers: inits independent of depth leave the depth factor to them.
 _STREAM_WRITERS = {
-    "depth_push": (depth_read.attnres_graph, ("W_o0", "W_o1", "W_down0", "W_down1")),
+    "depth_push": (lambda: depth_read.attnres_graph(branch_scale=None), ("W_o0", "W_o1", "W_down0", "W_down1")),
     "hyper_residual": (conformance_graph, ("W_down", "W_res", "W_post")),
 }
 
@@ -147,12 +147,14 @@ def test_a_near_identity_check_skipped_by_an_unaligned_grown_sum_is_stated_unche
 
 
 @pytest.mark.parametrize("graph, checks", [(lambda: prenorm_mlp_stack(Mono.of(depth=-1)), True),
-                                           (conformance_graph, True), (depth_read.attnres_graph, False)])
+                                           (conformance_graph, True),
+                                           (lambda: depth_read.attnres_graph(branch_scale=None), True)])
 def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypatch, graph, checks):
     """A residual, or a multi-stream one, bounds its blocks' grown actions summed over depth by its incoming stream
     change (the L^-1 row; a multi-stream transport is nonexpansive): the derived changes meet it, and the same rule at
     each block's change raised by L^1/2 (an excessive action, below the L a row without the depth sum would allow)
-    fails it. A depth stack's push has no such row, so its grown response is stated, for that update only."""
+    fails it. A depth stack's push is a residual onto the stack's state and has the same row
+    (`residual.grown_response`)."""
     checked, excessive, stored = [], [], []
     require = semantics._EVALUATORS[Require]
 
@@ -368,6 +370,8 @@ def test_constant_init_map_keeps_an_independent_change_independent():
 
 
 def test_depth_read_routes_a_grown_query_acting_on_a_change():
+    """A grown query's logit change dl moves each of the n weights by dl / n, which re-weights the stack's state at its
+    init and its change (`depth_read.QUERY_UPDATE`): both read terms leave on the grown channel, none stays."""
     graph = Graph()
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
@@ -379,17 +383,20 @@ def test_depth_read_routes_a_grown_query_acting_on_a_change():
     terms = rules.delta(op, [Mono()], [Mono()], scales, ctx)
 
     assert all(term.get("depth") != 1 for term in terms)
-    assert ctx.emitted == [(rules.Channel.PROP_GROWN, Mono.of(depth=1))]
+    dl, n = scales.grown, stack.producer.attrs["depth"]       # the grown query's logit change, the stack's sources
+    assert ctx.emitted == [(rules.Channel.PROP_GROWN, dl - n + state) for state in (Mono(), Mono())]
 
 
 @pytest.mark.parametrize(
-    ("channel", "terms", "emitted"),
+    ("channel", "kept", "moved"),
     [
-        (rules.Channel.PROP, [Mono(), Mono.of(width=1)], [(rules.Channel.PROP_GROWN, Mono.of(depth=1))]),
-        (rules.Channel.PROP_GROWN, [Mono(), Mono.of(depth=1)], [(rules.Channel.PROP, Mono.of(width=1))]),
+        (rules.Channel.PROP, Mono.of(width=1), (rules.Channel.PROP_GROWN, Mono.of(depth=1))),
+        (rules.Channel.PROP_GROWN, Mono.of(depth=1), (rules.Channel.PROP, Mono.of(width=1))),
     ],
 )
-def test_depth_read_routes_init_and_grown_queries_acting_on_a_change(channel, terms, emitted):
+def test_depth_read_routes_init_and_grown_queries_acting_on_a_change(channel, kept, moved):
+    """One source (n = 1): the init and grown queries' logit changes each re-weight the state's init and its change
+    (both unit here); the one computed in the channel stays beside the source's change, the other is emitted."""
     graph = Graph()
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
@@ -398,8 +405,8 @@ def test_depth_read_routes_init_and_grown_queries_acting_on_a_change(channel, te
     scales = rules.ParamScales(Mono.of(width=1), None, Mono.of(depth=1))
     ctx = _DeltaContext(channel)
 
-    assert rules.delta(op, [Mono()], [Mono()], scales, ctx) == terms
-    assert ctx.emitted == emitted
+    assert rules.delta(op, [Mono()], [Mono()], scales, ctx) == [Mono(), kept, kept]
+    assert ctx.emitted == [moved, moved]
 
 
 def test_solver_keeps_init_and_grown_stream_recurrences_separate():
@@ -515,7 +522,9 @@ def test_depth_read_init_query_reads_a_changed_unit_key_through_the_propagation_
 
     terms = rules.delta(op, [Mono()], [dx], scales, ctx)
 
-    assert terms == [dx, init_gain]        # a key is RMS-normalised: any change moves it by at most the unit scale
+    # a key is RMS-normalised: any change moves the logits by at most the unit scale, which re-weights the state's init
+    # (unit) and its change dx
+    assert terms == [dx, init_gain, init_gain + dx]
     assert ctx.emitted == []
 
 
@@ -530,10 +539,11 @@ def test_depth_read_key_change_is_relative_to_a_small_source():
     ctx.assumptions = Assumptions(propagation=Propagation(default=Mono()))
     small = Mono.of(width="-1/2")
 
-    # sources of scale n^-1/2 changing by n^-1/2: their keys change by O(1), not by n^-1/2
+    # sources of scale n^-1/2 changing by n^-1/2: their keys change by O(1), not by n^-1/2; the logit change re-weights
+    # the state's init and change and the partial sum's init and change
     terms = rules.delta(op, [small, small], [small, small], scales, ctx)
     assert [expr for expr, _, _ in ctx.requirements] == [Mono.of(width=1)]       # the init query's logit change
-    assert terms[2:] == [Mono.of(width=1) + small, Mono.of(width=1) + small]
+    assert terms[2:] == [Mono.of(width=1) + small] * 4
     ctx = _DeltaContext(rules.Channel.PROP)
     ctx.assumptions = Assumptions(propagation=Propagation(default=Mono()))
     assert rules.delta(op, [small, small], [None, None], scales, ctx) == [] and ctx.requirements == []
@@ -542,8 +552,9 @@ def test_depth_read_key_change_is_relative_to_a_small_source():
 @pytest.mark.parametrize(("channel", "kept", "moved"), [(rules.Channel.PROP, "init", "grown"),
                                                          (rules.Channel.PROP_GROWN, "grown", "init")])
 def test_depth_read_routes_its_output_change_and_checks_every_logit_change(channel, kept, moved):
-    # the query's init and grown parts act on the sources' changes: the read's output terms they cause route to PROP /
-    # PROP_GROWN, never the raw logit changes, and every logit change is required O(1) in the channel it is computed in
+    # the query's init and grown parts act on the sources' changes: the read's output terms they cause (dl / n times the
+    # state's init and its change) route to PROP / PROP_GROWN, never the raw logit changes, and every logit change is
+    # required O(1) in the channel it is computed in; the state's own change reads at 1/n
     graph = Graph()
     feature = graph.dim("feature", width=1)
     x = graph.input("x", feature, encoding="dense")
@@ -557,13 +568,12 @@ def test_depth_read_routes_its_output_change_and_checks_every_logit_change(chann
     gains = rules.update_gains(size, Mono(), rules.param_structure(op, ctx.assumptions))
     logits = {"update": [], "init": [scales.sigma + rules.propagation_gain(size, Mono(), Mono())],
               "grown": [scales.grown + gain for gain in gains]}
-    reads = {k: [dl - Mono.of(depth=1) + Mono() + rules.aligned_gain(Mono.of(depth=1), ctx.assumptions.activation_alignment)
-                 for dl in v] for k, v in logits.items()}
+    reads = {k: [dl - Mono.of(depth=1) + state for dl in v for state in (Mono(), dx)] for k, v in logits.items()}
     assert logits["init"] and logits["grown"] and not logits["update"]
 
     terms = rules.delta(op, [Mono()], [dx], scales, ctx)
 
-    assert terms == [dx, *reads[kept]]
+    assert terms == [dx - Mono.of(depth=1), *reads[kept]]
     assert ctx.emitted == [(rules.Channel.PROP if moved == "init" else rules.Channel.PROP_GROWN, t) for t in reads[moved]]
     assert sorted((expr for expr, _, _ in ctx.requirements), key=str) == sorted(logits["init"] + logits["grown"], key=str)
 

@@ -474,8 +474,7 @@ three. By area:
   Lean covers the uncapped real core; Python tests cover the executed cap.
 - **Compression:** block softmax weights and derivative; the convex mean plus noise; the sink normalisation; key
   restriction and visible counts.
-- **DepthMix:** uniform weights at a zero query; the mean of uncorrelated sources; the spread of weights; the convex
-  bound.
+- **DepthMix:** uniform weights at a zero query; the spread of weights.
 - **UpdateNorms:** the RMS of a full-rank orthogonal matrix; the Sinkhorn-balanced update's unit rows, diagonal
   form and rank-one sign; QK-Clip's exact bound.
 
@@ -488,6 +487,13 @@ Since done (`docs/done.md`):
 - every primitive's Tensor Programs limit (T12, "Tensor Programs limits for every primitive").
 
 ## L1 — solver
+- [x] Stream fixed points (`Fixpoint`): at one ray, with slopes >= 0, `_holds`' piece test is the pre-fixed
+  inequality, the least pre-fixed candidate is the least fixed point of the floored max-min-affine map, a pre-fixed
+  candidate has a least one and none means no pre-fixed point (`_least_candidate`, `Diverges`), and `_least`'s fast-path
+  `lower` is the least pre-fixed point; Bekić's principle for two blocks on a complete lattice, and its pre-fixed bound
+  from pre-fixed stage bounds (`least_fixed_point`, `bounded`). Not covered: the cell arrangement, continuity and
+  envelope, the parameter-0 divergence argument, `substituted`, the n-variable order, and the instantiation at the
+  exponents' lattice.
 - [x] Desiderata pruning: generated certificates replay every indexed rewrite against separately supplied generated
   base rows; Lean checks exact prefix equality and derives semantic equivalence from each accepted replay.
 - [x] Per derivation, emit an LP certificate (primal solution + dual multipliers) and check it in

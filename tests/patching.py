@@ -69,7 +69,8 @@ def without_facts(claim, *facts):
 def patch_depth_coherence(monkeypatch, **channels):
     """Read the named channels' depth sums (`rules.depth_coherence`, e.g. ``prop="aligned"``) with the given coherence
     instead of the stated depth-coherence policy, whether the block is tied or not. These counterfactual policy changes
-    show what each reading would force. A later call replaces an earlier one."""
+    show what each reading would force (the own-change channels' stated reading is `Assumptions.depth_coherence`). A
+    later call replaces an earlier one."""
     from tensor_engine import rules
     monkeypatch.setattr(rules, "depth_coherence",
-                        lambda channel, tied=False: channels.get(channel, _stated_depth_coherence(channel, tied)))
+                        lambda channel, op, a: channels.get(channel, _stated_depth_coherence(channel, op, a)))

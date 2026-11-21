@@ -247,7 +247,7 @@ def test_fixed_memory_muon_states_the_quintics_refutation_and_derives_the_exact_
     no monotone-map certificate derives it (its refutation); with the exact polar factor the certificate derives it,
     resting on its monotonicity (`sde._readout_certificate`)."""
     from tensor_engine import sde
-    scale = sde.TrainingScale.weak_force()
+    scale = sde.TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
     quintic, exact = (sde.schedule(Orthogonal(orthogonaliser=o), scale) for o in Orthogonaliser)
     assert isinstance(quintic.lr, sde.Undetermined) and not isinstance(exact.lr, sde.Undetermined)
     assert QUINTIC.rules.monotonicity.why in quintic.assumes
