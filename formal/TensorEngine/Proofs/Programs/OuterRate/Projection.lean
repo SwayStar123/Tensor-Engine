@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.Programs.General.X.MStein
+import TensorEngine.Proofs.Programs.Initial.Encode
 import TensorEngine.Proofs.Programs.OuterRate.Master
 import TensorEngine.Proofs.Programs.OuterRate.VectorProgram
 
@@ -73,16 +75,424 @@ def encoded : ScalarProgram (M + v + 1) d where
   kernel := P.encodedKernel
   kernel_pl := P.encodedKernel_pl
 
+private theorem project_append (k : ℕ) (g h : Fin (v + k) → ℝ) :
+    projectRow v k (Fin.append g h) = Fin.append g (fun b : Fin k => h (Fin.natAdd v b)) := by
+  funext j
+  refine Fin.addCases (fun c => ?_) (fun c => ?_) j <;>
+    simp only [projectRow, column, Fin.append_left, Fin.append_right]
+
+private theorem suffixOrder (k : ℕ) : P.encodedOrder (v + k) = P.order k := by
+  simp only [encodedOrder, if_neg (show ¬ v + k < v by omega), Nat.add_sub_cancel_left]
+
+private theorem suffixKernel (t : Fin d → ℝ) (k : ℕ) (u : Fin ((v + k) + (v + k)) → ℝ)
+    (w : Rows (P.encodedOrder (v + k)) ((v + k) + (v + k))) :
+    P.encodedKernel t (v + k) u w = P.kernel t k (projectRow v k u)
+      (fun l => projectRow v k (w (Fin.cast (P.suffixOrder k).symm l))) := by
+  unfold encodedKernel
+  rw [dif_neg (show ¬ v + k < v by omega)]
+  -- Transport both the tuple length and its kernel along the subtraction identity.
+  have transport (b : ℕ) (hb : b = k) (e : (v + b) + (v + b) = (v + k) + (v + k))
+      (o : P.order b = P.encodedOrder (v + k)) :
+      P.kernel t b (projectRow v b (fun j => u (Fin.cast e j)))
+          (fun l => projectRow v b (fun j => w (Fin.cast o l) (Fin.cast e j))) =
+        P.kernel t k (projectRow v k u) (fun l => projectRow v k (w (Fin.cast (P.suffixOrder k).symm l))) := by
+    subst b
+    rfl
+  exact transport _ (Nat.add_sub_cancel_left (n := v) (m := k)) (by omega)
+    (by rw [Nat.add_sub_cancel_left, P.suffixOrder])
+
+private theorem vstat_reindex {m n a r s : ℕ} (hr : r = s) (R : Rows n m)
+    (π : (Fin m → ℝ) → (Fin a → ℝ)) (f : Rows s a → ℝ) :
+    Outer.vstat (fun w => f (fun l => π (w (Fin.cast hr.symm l)))) R =
+      Outer.vstat f (fun i => π (R i)) := by
+  subst s
+  rfl
+
 /-- Equality for every realized scalar and matrix, including every transposed or repeated use. -/
 theorem project_executedRows (k n : ℕ) (x : Input (M + v + 1) d n) :
     (fun i => projectRow v k (P.encoded.executedRows (v + k) n x i)) =
       P.executedRows (decodeVectorInput 1 x) k := by
-  sorry
+  let G := fun a => Outer.exG P.encoded.mat P.encoded.tr P.encoded.σ P.encodedOrder
+    (P.encodedKernel x.2) n a x.1
+  let H := fun a => Outer.reg P.encodedOrder (P.encodedKernel x.2) (G a)
+  have restrictG {a b : ℕ} (hab : a ≤ b) :
+      (fun i (c : Fin a) => G b i (Fin.castLE hab c)) = G a :=
+    GenX.gvarsT_restrict P.encoded.mat P.encoded.tr _ x.1 hab
+  have restrictH {a b c : ℕ} (hab : a ≤ b) (hc : c ≤ a) : H b c = H a c :=
+    (Outer.reg_restrict (r := P.encodedOrder) (ψ := P.encodedKernel x.2) (G b) hab c hc).symm.trans
+      (congrArg (fun A => Outer.reg P.encodedOrder (P.encodedKernel x.2) A c) (restrictG hab))
+  have rowEq (a : ℕ) (i : Fin n) : projectRow v a (P.encoded.executedRows (v + a) n x i) =
+      Fin.append (G (v + a) i) (fun b : Fin a => H (v + a) (v + (b : ℕ)) i) :=
+    project_append a _ _
+  induction k with
+  | zero =>
+    funext i
+    rw [rowEq, Fin.append_right_nil _ _ rfl]
+    funext j
+    -- Each fresh register is the order-zero constant, so its matrix generates the decoded column.
+    have hone (l : Fin n) : H j j l = 1 := by
+      change Outer.reg _ _ (G j) j l = 1
+      rw [Outer.reg_of_le _ _ _ le_rfl]
+      simp [encodedKernel, encodedOrder, j.isLt, Fintype.card_fun]
+    have hx : GenX.xin (Outer.xO P.encodedOrder (P.encodedKernel x.2) P.encoded.σ) (G j) j =
+        fun _ => 1 := by
+      rw [Outer.xin_xO _ _ le_rfl]
+      funext l
+      change P.encoded.σ j * H j j l = 1
+      rw [hone]
+      simp [encoded, IV.encSig, j.isLt]
+    change GenX.gvarsT P.encoded.mat P.encoded.tr
+      (Outer.xO P.encodedOrder (P.encodedKernel x.2) P.encoded.σ) n v x.1 i ⟨j, j.isLt⟩ =
+      IV.xiOf (M := M) (d := v) (IV.restr x.1) i j
+    rw [GenX.gvarsT_col P.encoded.mat P.encoded.tr _ x.1 j.isLt i, hx]
+    simp only [encoded, IV.encTr, dif_pos j.isLt, if_pos j.isLt, Bool.false_eq_true, if_false, IV.xiOf]
+  | succ k ih =>
+    let R := P.executedRows (decodeVectorInput 1 x) k
+    let h := fun i => Outer.vstat (P.kernel x.2 k (R i)) R
+    have prev (i) : Fin.append (G (v + k) i) (fun b : Fin k => H (v + k) (v + (b : ℕ)) i) = R i :=
+      (rowEq k i).symm.trans (congrFun ih i)
+    -- Project the anchor and all summed rows in the new register.
+    have hnew (i) : H (v + k) (v + k) i = h i := by
+      let E := P.encoded.executedRows (v + k) n x
+      change Outer.reg _ _ (G (v + k)) (v + k) i = _
+      rw [Outer.reg_of_le _ _ _ le_rfl]
+      change Outer.vstat (P.encodedKernel x.2 (v + k) (E i)) E = _
+      have hk := funext (P.suffixKernel x.2 k (E i))
+      rw [hk, vstat_reindex (P.suffixOrder k) E (projectRow v k) (P.kernel x.2 k _), congrFun ih i]
+      exact congrArg (Outer.vstat (P.kernel x.2 k (R i))) ih
+    funext i
+    rw [rowEq, executedRows]
+    -- Identify the two blocks independently, retaining all previous columns in each.
+    apply congrArg₂ Fin.append
+    · funext j
+      refine Fin.lastCases ?_ (fun c => ?_) j
+      · conv_rhs => rw [Fin.snoc_last]
+        have hx : GenX.xin (Outer.xO P.encodedOrder (P.encodedKernel x.2) P.encoded.σ)
+            (G (v + k)) (v + k) = fun l => P.encoded.σ (v + k) * h l := by
+          rw [Outer.xin_xO _ _ le_rfl]
+          funext l
+          exact congrArg (P.encoded.σ (v + k) * ·) (hnew l)
+        change GenX.gvarsT P.encoded.mat P.encoded.tr
+          (Outer.xO P.encodedOrder (P.encodedKernel x.2) P.encoded.σ) n ((v + k) + 1) x.1 i
+            (Fin.last (v + k)) = _
+        rw [GenX.gvarsT_col P.encoded.mat P.encoded.tr _ x.1 (Nat.lt_succ_self (v + k)) i, hx]
+        have hlt : ¬ v + k < v := by omega
+        cases hm : P.mat k with
+        | none =>
+          cases ht : P.tr k <;>
+            simp [encoded, IV.encTr, IV.encSig, scale, hlt, Nat.add_sub_cancel_left,
+              hm, ht, Ops.linear_apply, Ops.linearT_apply]
+        | some m =>
+          cases ht : P.tr k <;>
+            simp [encoded, IV.encTr, IV.encSig, scale, hlt, hm, ht, R, h, decodeVectorInput, IV.restr, blk]
+      · conv_rhs => rw [Fin.snoc_castSucc]
+        have hc := congrFun (congrFun (restrictG (Nat.le_succ (v + k))) i) c
+        exact hc.trans (by simpa only [Fin.append_left] using congrFun (prev i) (Fin.castAdd k c))
+    · funext j
+      refine Fin.lastCases ?_ (fun c => ?_) j
+      · conv_rhs => rw [Fin.snoc_last]
+        exact (congrFun (restrictH (Nat.le_succ (v + k)) (le_refl (v + k))) i).trans (hnew i)
+      · conv_rhs => rw [Fin.snoc_castSucc]
+        have hc := congrFun (restrictH (Nat.le_succ (v + k)) (Nat.add_le_add_left c.isLt.le v)) i
+        exact hc.trans (by simpa only [Fin.append_right] using congrFun (prev i) (Fin.natAdd (v + k) c))
+
+private theorem chol_labels {m n : ℕ} (c : ℕ → Fin m) (c' : ℕ → Fin n)
+    (eqc : ∀ i j, c i = c j ↔ c' i = c' j) (Γ : ℕ → ℕ → ℝ) (i j : ℕ) :
+    cholRec c Γ i j = cholRec c' Γ i j := by
+  induction i using Nat.strong_induction_on generalizing j with
+  | h i hi =>
+    induction j using Nat.strong_induction_on with
+    | h j hj =>
+      rcases lt_trichotomy j i with h | h | h
+      · by_cases hc : c j = c i
+        · rw [cholRec_lt_same _ _ h hc, cholRec_lt_same _ _ h ((eqc _ _).1 hc)]
+          simp only [eqc, hi j h, fun t : Fin j => hj t t.isLt]
+        · rw [cholRec_lt_ne _ _ h hc, cholRec_lt_ne _ _ h (fun e => hc ((eqc _ _).2 e))]
+      · subst j
+        rw [cholRec_diag, cholRec_diag]
+        simp only [eqc, fun t : Fin i => hj t t.isLt]
+      · rw [cholRec_gt _ _ h, cholRec_gt _ _ h]
+
+private theorem sum_on_uses {j : ℕ} (p p' : Fin j → Prop) [DecidablePred p] [DecidablePred p']
+    (F F' : Fin j → ℝ) (hp : ∀ s, p s ↔ p' s) (hF : ∀ s, p s → F s = F' s) :
+    (∑ s, if p s then F s else 0) = ∑ s, if p' s then F' s else 0 := by
+  refine Finset.sum_congr rfl fun s _ => ?_
+  by_cases hs : p s
+  · rw [if_pos hs, if_pos ((hp s).1 hs), hF s hs]
+  · rw [if_neg hs, if_neg (fun e => hs ((hp s).2 e))]
+
+-- A longer horizon can enable a reciprocal only on a direction unused in the common prefix.
+private theorem zRow_prefix_labels {m n : ℕ} (A : ℕ → Fin m) (B : ℕ → Fin n)
+    (labels : ∀ s t, A s = A t ↔ B s = B t) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+    (H : (j : ℕ) → (Fin j → ℝ) → ℝ) {J K : ℕ} (hJK : J ≤ K) :
+    Outer.zRow A tr σ K J H = Outer.zRow B tr σ J J H := by
+  let φ := Outer.phiH H
+  let θ := GenX.thetaStarG A tr σ φ Outer.psi0 K
+  let θ' := GenX.thetaStarG B tr σ φ Outer.psi0 J
+  let S := fun a => GenX.stG A tr σ φ a (θ a)
+  let S' := fun a => GenX.stG B tr σ φ a (θ' a)
+  let live := usedLater A J
+  let slot := fun (q : Fin 5) (s : ℕ) => q = 0 ∨ q = 2 ∨ (q = 3 ∧ live s)
+  have ansA (a : ℕ) {b : ℕ} (U : Fin b → Fin 2 → ℝ) (f : ℕ → ℝ) (t : ℕ) :
+      GenX.aRow A tr (θ a) U f t = f t := GenX.aRow_star A tr σ φ Outer.psi0 U f t
+  have ansB (a : ℕ) {b : ℕ} (U : Fin b → Fin 2 → ℝ) (f : ℕ → ℝ) (t : ℕ) :
+      GenX.aRow B tr (θ' a) U f t = f t := GenX.aRow_star B tr σ φ Outer.psi0 U f t
+  have same (s t) : cls A tr s = cls A tr t ↔ cls B tr s = cls B tr t := by
+    simp only [GenX.cls_eq_iff, labels]
+  have opp (s t) : cls A tr s = oppClass A tr t ↔ cls B tr s = oppClass B tr t := by
+    simp only [GenX.cls_eq_opp_iff, labels]
+  have later {s t} (hs : s < t) (ht : t < J) (he : A s = A t) : live s :=
+    GenX.usedLater_of A hs ht he.symm
+  have sumSame {j : ℕ} (hj : j < J) (F F' : Fin j → ℝ) (hf : ∀ s : Fin j, live s → F s = F' s) :=
+    sum_on_uses (fun s : Fin j => cls A tr s = cls A tr j) (fun s => cls B tr s = cls B tr j)
+      F F' (fun s => same s j) (fun s e => hf s (later s.isLt hj ((GenX.cls_eq_iff A tr).1 e).1))
+  have sumOpp {j : ℕ} (hj : j < J) (F F' : Fin j → ℝ) (hf : ∀ s : Fin j, live s → F s = F' s) :=
+    sum_on_uses (fun s : Fin j => cls A tr s = oppClass A tr j) (fun s => cls B tr s = oppClass B tr j)
+      F F' (fun s => opp s j) (fun s e => hf s (later s.isLt hj ((GenX.cls_eq_opp_iff A tr).1 e).1))
+  -- Compare all G-vars, and the direction and reciprocal slots that a later prefix line can read.
+  have agree (k : ℕ) (hk : k ≤ J) :
+      (∀ q s t, slot q s → GenX.pg (θ k) q s t = GenX.pg (θ' k) q s t) ∧
+      (∀ e, GenX.zG A tr σ φ k (θ k) e = GenX.zG B tr σ φ k (θ' k) e) ∧
+      (∀ e (s : Fin k), live s → S k e s 1 = S' k e s 1) := by
+    induction k with
+    | zero =>
+      exact ⟨fun _ _ _ _ => rfl, fun _ => rfl, fun _ s => s.elim0⟩
+    | succ k ih =>
+      have hkJ : k < J := hk
+      obtain ⟨oldP, oldZ, oldD⟩ := ih hkJ.le
+      have dir (e : Fin k → ℝ) {s : ℕ} (hs : s < k) (hl : live s) :
+          sg (S k e) 1 s = sg (S' k e) 1 s := by
+        simpa only [sg, dif_pos hs] using oldD e ⟨s, hs⟩ hl
+      -- Moment-free inputs read only G-vars, so the entire input Gram matrix agrees.
+      have gram : GenX.gramG A tr σ φ k (θ k) = GenX.gramG B tr σ φ k (θ' k) := by
+        funext a b
+        unfold GenX.gramG
+        rw [funext oldZ]
+      have chol (s t) : cholRec (cls A tr) (GenX.gramG A tr σ φ k (θ k)) s t =
+          cholRec (cls B tr) (GenX.gramG B tr σ φ k (θ' k)) s t := by
+        rw [gram]
+        exact chol_labels _ _ same _ s t
+      have row (t : Fin (k + 1)) (q : Fin 5) (hq : slot q k) :
+          GenX.newRowStar A tr σ φ Outer.psi0 K k (θ k) t q =
+            GenX.newRowStar B tr σ φ Outer.psi0 J k (θ' k) t q := by
+        rcases hq with rfl | rfl | ⟨rfl, hl⟩
+        · exact chol k t
+        · change (if cls A tr t = oppClass A tr k then _ else 0) =
+              (if cls B tr t = oppClass B tr k then _ else 0)
+          by_cases hc : cls A tr t = oppClass A tr k
+          · rw [if_pos hc, if_pos ((opp _ _).1 hc)]
+            apply congrArg₂ (· - ·)
+            · simp only [ansA, ansB, oldZ]
+            · apply sumSame hkJ
+              intro u hu
+              simp only [chol, ansA, ansB]
+              exact congrArg (fun f : (Fin k → ℝ) → ℝ =>
+                cholRec (cls B tr) (GenX.gramG B tr σ φ k (θ' k)) k u *
+                  ∫ ξ, eg ξ t * f ξ ∂(stdPi k)) (funext fun e => dir e u.isLt hu)
+          · rw [if_neg hc, if_neg (fun e => hc ((opp _ _).2 e))]
+        · obtain ⟨j, hj, he⟩ := hl
+          obtain ⟨hkj, hjJ⟩ := Finset.mem_Ioo.1 hj
+          have hA := GenX.usedLater_of A hkj (hjJ.trans_le hJK) he
+          have hB := GenX.usedLater_of B hkj hjJ ((labels j k).1 he)
+          change (if (t : ℕ) = k ∧ usedLater A K k then _ else 0) =
+            (if (t : ℕ) = k ∧ usedLater B J k then _ else 0)
+          simp only [hA, hB, and_true, chol]
+      have par (q : Fin 5) (s t : ℕ) (hq : slot q s) :
+          GenX.pg (θ (k + 1)) q s t = GenX.pg (θ' (k + 1)) q s t := by
+        change GenX.pg (GenX.growP (θ k) _) q s t = GenX.pg (GenX.growP (θ' k) _) q s t
+        by_cases hs : s < k + 1
+        · by_cases ht : t < k + 1
+          · rcases (show s < k ∨ s = k by omega) with hs | rfl
+            · rcases (show t < k ∨ t = k by omega) with ht | rfl
+              · rw [GenX.pg_growP_old _ _ q hs ht, GenX.pg_growP_old _ _ q hs ht]
+                exact oldP q s t hq
+              · rw [GenX.pg_growP_pad _ _ q hs, GenX.pg_growP_pad _ _ q hs]
+            · rw [GenX.pg_growP_new _ _ q ht, GenX.pg_growP_new _ _ q ht]
+              exact row ⟨t, ht⟩ q hq
+          · simp only [GenX.pg, dif_pos hs, dif_neg ht]
+        · simp only [GenX.pg, dif_neg hs]
+      have L := fun s t => par 0 s t (Or.inl rfl)
+      have C := fun s t => par 2 s t (Or.inr (Or.inl rfl))
+      have lam := fun s (hl : live s) => par 3 s s (Or.inr (Or.inr ⟨rfl, hl⟩))
+      -- The inner direction reads of a revealed column all come from earlier opposite uses.
+      have gamma (e : Fin k → ℝ) (f : ℕ → ℝ) (s : Fin k) (hs : live s) :
+          GenX.gamRow A tr (θ (k + 1)) (S k e) f s =
+            GenX.gamRow B tr (θ' (k + 1)) (S' k e) f s := by
+        unfold GenX.gamRow
+        rw [lam s hs, L, ansA, ansB]
+        apply congrArg (fun x : ℝ => GenX.pg (θ' (k + 1)) 3 s s *
+          (GenX.pg (θ' (k + 1)) 0 s s * f s + x))
+        apply sumOpp (s.isLt.trans hkJ)
+        intro t ht
+        rw [C, dir e (t.isLt.trans s.isLt) ht]
+      have newG (e : Fin k → ℝ) (f : ℕ → ℝ) :
+          GenX.newG A tr (θ (k + 1)) (S k e) f = GenX.newG B tr (θ' (k + 1)) (S' k e) f := by
+        unfold GenX.newG
+        simp only [L, C, ansA, ansB]
+        apply congrArg₂ (· + ·)
+        · apply congrArg (fun x : ℝ => x + GenX.pg (θ' (k + 1)) 0 k k * f k)
+          apply sumSame hkJ
+          intro s hs
+          rw [gamma e f s hs]
+        · apply sumOpp hkJ
+          intro s hs
+          rw [dir e s.isLt hs]
+      have newD (e : Fin k → ℝ) (hl : live k) :
+          GenX.newD A tr σ φ (θ (k + 1)) (S k e) = GenX.newD B tr σ φ (θ' (k + 1)) (S' k e) := by
+        have hz : (fun s => S k e s 0) = fun s => S' k e s 0 := oldZ e
+        unfold GenX.newD
+        rw [hz, lam k hl]
+        simp only [L]
+        apply congrArg (fun x : ℝ => GenX.pg (θ' (k + 1)) 3 k k *
+          (GenX.inpM σ φ (θ' (k + 1)) k k (fun s => S' k e s 0) - x))
+        apply sumSame hkJ
+        intro s hs
+        rw [dir e s.isLt hs]
+      have rest₁ : GenX.restP (θ (k + 1)) = θ k := GenX.restP_growP _ _
+      have rest₂ : GenX.restP (θ' (k + 1)) = θ' k := GenX.restP_growP _ _
+      refine ⟨par, ?_, ?_⟩
+      · intro e
+        funext s
+        induction s using Fin.lastCases with
+        | cast s =>
+          simpa only [GenX.zG, GenX.stG, rest₁, rest₂, Fin.snoc_castSucc] using
+            congrFun (oldZ (Fin.init e)) s
+        | last =>
+          simpa only [GenX.zG, GenX.stG, rest₁, rest₂, Fin.snoc_last, Matrix.cons_val_zero] using
+            newG (Fin.init e) (eg e)
+      · intro e s
+        induction s using Fin.lastCases with
+        | cast s =>
+          intro hs
+          simpa only [S, S', GenX.stG, rest₁, rest₂, Fin.snoc_castSucc] using oldD (Fin.init e) s hs
+        | last =>
+          intro hs
+          simpa only [S, S', GenX.stG, rest₁, rest₂, Fin.snoc_last, Matrix.cons_val_one,
+            Matrix.cons_val_zero] using newD (Fin.init e) hs
+  exact funext (agree J le_rfl).2.1
+
+private theorem encoded_labels (s t : ℕ) :
+    P.encoded.mat s = P.encoded.mat t ↔ IV.encMat P.paddedMat v s = IV.encMat P.paddedMat v t := by
+  -- In the IV layout padding precedes the fresh block; in the scalar layout it follows it.
+  by_cases hs : s < v <;> by_cases ht : t < v <;>
+    cases es : P.mat (s - v) <;> cases et : P.mat (t - v) <;>
+    simp [encoded, IV.encMat, paddedMat, hs, ht, es, et, Fin.ext_iff] <;> omega
+
+private theorem identity_encRow (k : ℕ) (u : Fin (v + k) → ℝ) :
+    IV.encRow (0 : Fin v → ℝ) 1 u k = u := by
+  funext i
+  by_cases hi : (i : ℕ) < v
+  · rw [IV.encRow, dif_pos hi]
+    change 0 + ((1 : Matrix (Fin v) (Fin v) ℝ).mulVec (fun l => eg u l)) ⟨i, hi⟩ = u i
+    rw [Matrix.one_mulVec, zero_add]
+    exact GenX.eg_of_lt u i
+  · rw [IV.encRow, dif_neg hi]
+    exact GenX.eg_of_lt u i
+
+private theorem gaussian_prefix (F : (a : ℕ) → (Fin a → ℝ) → ℝ)
+    (H : (a : ℕ) → (Fin (v + a) → ℝ) → ℝ) {K k : ℕ} (hk : v + k ≤ K)
+    (hf : ∀ a < v, ∀ u, F a u = 1) (hs : ∀ a < k, F (v + a) = H a) :
+    Outer.zRow P.encoded.mat P.encoded.tr P.encoded.σ K (v + k) F = P.gaussianRow H k := by
+  let φ := fun a (_ : Fin a → ℝ) (u : Fin (v + a) → ℝ) => H a u
+  let ψ := fun a (_ : Fin a → ℝ) (_ : Fin (v + a) → ℝ) => (0 : ℝ)
+  let E := fun a u => IV.encPhi (0 : Fin v → ℝ) 1 φ a 0 u
+  have hφ : Outer.phiH E = IV.encPhi (0 : Fin v → ℝ) 1 φ := rfl
+  have hψ : Outer.psi0 = IV.encPsi (0 : Fin v → ℝ) 1 ψ := by
+    funext a m u
+    unfold Outer.psi0 IV.encPsi
+    split <;> rfl
+  have he : ∀ a < v + k, F a = E a := by
+    intro a ha
+    by_cases h : a < v
+    · funext u
+      simp only [E, IV.encPhi, if_neg (show ¬ v ≤ a by omega), hf a h]
+    · obtain ⟨b, rfl⟩ : ∃ b, a = v + b := ⟨a - v, by omega⟩
+      funext u
+      simp only [hs b (by omega), E, IV.encPhi_add, identity_encRow, φ]
+  calc
+    _ = Outer.zRow P.encoded.mat P.encoded.tr P.encoded.σ K (v + k) E := Outer.zRow_congr K he
+    _ = Outer.zRow (IV.encMat P.paddedMat v) P.encoded.tr P.encoded.σ (v + k) (v + k) E :=
+      zRow_prefix_labels _ _ P.encoded_labels _ _ E hk
+    _ = _ := by
+      funext e
+      unfold gaussianRow IV.zV IV.thetaV Outer.zRow
+      rw [identity_encRow, hφ, hψ]
+
+private theorem projected_frozenRow (F : (a : ℕ) → (Fin a → ℝ) → ℝ)
+    (H : (a : ℕ) → (Fin (v + a) → ℝ) → ℝ) (k : ℕ) (hs : ∀ a < k, F (v + a) = H a)
+    (u : Fin (v + k) → ℝ) :
+    projectRow v k (Outer.rowF F (v + k) u) = frozenRow H k u := by
+  rw [Outer.rowF, project_append, frozenRow]
+  apply congrArg (Fin.append u)
+  funext b
+  change F (v + (b : ℕ)) _ = _
+  rw [hs b b.isLt]
+
+private theorem vlim_reindex {m n a r s : ℕ} (hr : r = s) (E : (Fin n → ℝ) → Fin m → ℝ)
+    (π : (Fin m → ℝ) → (Fin a → ℝ)) (f : Rows s a → ℝ) :
+    Outer.vlim E r (fun w => f (fun l => π (w (Fin.cast hr.symm l)))) =
+      Outer.vlim (fun e => π (E e)) s f := by
+  subst s
+  change Outer.vlim E r (fun w => f (fun l => π (w l))) = Outer.vlim (fun e => π (E e)) r f
+  induction r with
+  | zero =>
+    apply congrArg f
+    funext l
+    exact l.elim0
+  | succ r ih =>
+    simp only [Outer.vlim]
+    apply congrArg (fun g : (Fin n → ℝ) → ℝ => ∫ e, g e ∂(stdPi n))
+    funext e
+    -- Push projection past the newly integrated slot, then use the induction on the remaining slots.
+    have hcons (w : Rows r m) : (fun l => π (Fin.cons (E e) w l)) =
+        Fin.cons (π (E e)) (fun l => π (w l)) := by
+      funext l
+      exact Fin.cases (by simp only [Fin.cons_zero]) (fun i => by simp only [Fin.cons_succ]) l
+    simp only [hcons]
+    exact ih (fun w => f (Fin.cons (π (E e)) w))
 
 /-- The fresh innovations supply the native Gaussian input kets on the same latent row. -/
 theorem project_ketRow (k : ℕ) (ξ : Fin (v + k) → ℝ) :
     projectRow v k (P.encoded.ketRow (v + k) (v + k) ξ) = P.ketRow k ξ := by
-  sorry
+  let F := Outer.frz P.encoded.mat P.encoded.tr P.encoded.σ P.encodedOrder (P.encodedKernel 0) (v + k)
+  have fresh (a : ℕ) (ha : a < v) (u : Fin a → ℝ) : F a u = 1 := by
+    change Outer.frz _ _ _ _ _ _ a u = _
+    rw [Outer.frz_eq]
+    simp only [encodedKernel, dif_pos ha]
+    have orderZero (Z : (Fin a → ℝ) → Fin (a + a) → ℝ) (r : ℕ) (hr : r = 0) :
+        Outer.vlim Z r (fun _ => 1) = 1 := by
+      subst r
+      rfl
+    exact orderZero _ _ (if_pos ha)
+  have regs (j : ℕ) (hj : j ≤ k) : F (v + j) = P.frozen j := by
+    induction j using Nat.strong_induction_on with
+    | h j ih =>
+      -- The native recursion supplies kernels below j and truncates all later lines.
+      let H := fun a (w : Fin (v + a) → ℝ) => if _h : a < j then P.frozen a w else 0
+      have hs (a) (ha : a < j) : F (v + a) = H a := by
+        funext w
+        rw [ih a ha (ha.le.trans hj)]
+        exact (dif_pos ha).symm
+      have hz := P.gaussian_prefix F H (Nat.add_le_add_left hj v) fresh hs
+      funext u
+      change Outer.frz _ _ _ _ _ _ (v + j) u = P.frozen j u
+      rw [Outer.frz_eq]
+      conv_rhs => rw [frozen]
+      let Z := Outer.zRow P.encoded.mat P.encoded.tr P.encoded.σ (v + k) (v + j) F
+      change Outer.vlim (fun e => Outer.rowF F (v + j) (Z e)) (P.encodedOrder (v + j))
+          (P.encodedKernel 0 (v + j) (Outer.rowF F (v + j) u)) =
+        Outer.vlim (fun e => frozenRow H j (P.gaussianRow H j e)) (P.order j)
+          (P.kernel 0 j (frozenRow H j u))
+      -- Use the same innovation in each integrated slot of the two programs.
+      rw [funext (P.suffixKernel 0 j _),
+        vlim_reindex (P.suffixOrder j) (fun e => Outer.rowF F (v + j) (Z e)) (projectRow v j) (P.kernel 0 j _),
+        projected_frozenRow F H j hs u]
+      apply congrArg (fun T => Outer.vlim T (P.order j) (P.kernel 0 j (frozenRow H j u)))
+      funext e
+      exact (projected_frozenRow F H j hs (Z e)).trans (congrArg (frozenRow H j) (congrFun hz e))
+  have hs := fun a (ha : a < k) => regs a ha.le
+  have hz := P.gaussian_prefix F P.frozen (le_refl (v + k)) fresh hs
+  exact (projected_frozenRow F P.frozen k hs _).trans (congrArg (frozenRow P.frozen k) (congrFun hz ξ))
 
 def projectTest {k : ℕ} (f : (Fin d → ℝ) × (Fin (v + k + k) → ℝ) → ℝ)
     (q : (Fin d → ℝ) × (Fin ((v + k) + (v + k)) → ℝ)) : ℝ :=
