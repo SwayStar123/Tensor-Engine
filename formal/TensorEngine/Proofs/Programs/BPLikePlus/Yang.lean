@@ -113,7 +113,12 @@ theorem alpha_eq_feedback_expect (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0
 theorem feedback_hat_cov (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c) (i j : Fin T) :
     ((F).stage ρ T).hatCov T i j = if S.sameClass i j then
       S.hatScale ρ i * ∫ h, X i h * X j h ∂ν else 0 := by
-  sorry
+  -- Apply the covariance recursion at the full horizon with the scalar limits frozen.
+  have hcov := (F).stage_cov_eq ρ (P.freeze_pl (S.alpha ρ)) hρ (le_refl T) i.isLt j.isLt
+  -- Both input histories lie inside the final row, so only the class masks remain.
+  have hlt (k : Fin T) (t : Fin k) : t.val < T := t.isLt.trans k.isLt
+  simp only [Stage.expect, Stage.input, Spec.rowInput, hlt i, hlt j, ↓reduceDIte] at hcov
+  exact hcov
 
 /-- Joint independence of the hat vectors grouped by matrix label and orientation (TP3 ZHat [N:119]). -/
 theorem feedback_hat_indep (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c) :
