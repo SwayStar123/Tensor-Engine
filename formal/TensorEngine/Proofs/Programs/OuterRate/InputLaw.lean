@@ -17,12 +17,19 @@ theorem couple_over_image {A B T : Type*} [MeasurableSpace A] [MeasurableSpace B
       ∀ᵐ v ∂π, f v.1 = g v.2 := by
   sorry
 
-/-- Fresh matrices can encode the initial vectors while preserving their entire joint law with the scalars. -/
+abbrev VectorInput (M v d n : ℕ) := (Rows n v × (Idx M n → ℝ)) × (Fin d → ℝ)
+
+/-- Read the real matrices, fresh Gaussian columns and realized scalars, dropping any padding matrices. -/
+def decodeVectorInput {M v d n : ℕ} (pad : ℕ) (x : Input (M + v + pad) d n) : VectorInput M v d n :=
+  let W := IV.restr (M := M + v) (d := pad) x.1
+  ((IV.xiOf (M := M) (d := v) W, IV.restr (M := M) (d := v) W), x.2)
+
+/-- Fresh matrices encode the vectors while preserving their entire joint law with the scalars. -/
 theorem lift_gaussian_vector_inputs {M v d n : ℕ}
-    (ν : Measure ((Rows n v × (Idx M n → ℝ)) × (Fin d → ℝ))) [IsProbabilityMeasure ν]
-    (hν : ν.map Prod.fst = (Limits.weightLaw n v).prod (matsLaw M n)) :
-    ∃ μ : Measure (Input (M + v) d n), μ.map Prod.fst = matsLaw (M + v) n ∧
-      μ.map (fun x => ((IV.xiOf (M := M) (d := v) x.1, IV.restr (M := M) (d := v) x.1), x.2)) = ν := by
+    (ν : Measure (VectorInput M v d n)) [IsProbabilityMeasure ν]
+    (hν : ν.map Prod.fst = (Limits.weightLaw n v).prod (matsLaw M n)) (pad : ℕ := 0) :
+    ∃ μ : Measure (Input (M + v + pad) d n), μ.map Prod.fst = matsLaw (M + v + pad) n ∧
+      μ.map (decodeVectorInput (M := M) (v := v) pad) = ν := by
   sorry
 
 end TensorEngine.Programs.OuterRate

@@ -16,6 +16,8 @@ theorem card_repeated_words_le (n p : ℕ) (hp : 0 < p) :
 /-- P74 (1), in a form uniform in the test when conditioning on a finite set of rows. -/
 theorem iid_mean_even_moment {A : Type*} [MeasurableSpace A] (ν : Measure A) [IsProbabilityMeasure ν]
     {f : A → ℝ} {p n : ℕ} (hp : 0 < p) (hn : 0 < n) (hf : MemLp f (2 * p : ℕ) ν) :
+    Integrable (fun x : Fin n → A => |(∑ i, f (x i)) / n - ∫ a, f a ∂ν| ^ (2 * p))
+      (Measure.pi fun _ : Fin n => ν) ∧
     (∫ x : Fin n → A, |(∑ i, f (x i)) / n - ∫ a, f a ∂ν| ^ (2 * p)
       ∂(Measure.pi fun _ : Fin n => ν)) ≤
       (2 * p : ℝ) ^ (2 * p) * (∫ a, |f a - ∫ b, f b ∂ν| ^ (2 * p) ∂ν) / (n : ℝ) ^ p := by

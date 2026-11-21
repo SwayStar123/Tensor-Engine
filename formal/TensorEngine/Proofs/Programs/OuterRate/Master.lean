@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.Programs.OuterRate.Coupling
+import TensorEngine.Proofs.Programs.OuterRate.Pathwise
 
-open MeasureTheory
+open MeasureTheory Filter
 
 noncomputable section
 
@@ -50,5 +51,47 @@ theorem nexort_scalar_rate (hμ : GaussianInputs μ) (hi : RootRate μ fun _ x =
     RootRate μ fun n x => P.scalarReadout K f n x - ∫ ξ, f (0, P.ketRow K K ξ) ∂(stdPi K) := by
   obtain ⟨γ, hc, hx⟩ := executed_driver_rate P hμ hi K
   exact readout_rate_of_driver P hc hx hi hf
+
+section Pathwise
+
+variable {Ω : Type*} [MeasurableSpace Ω] (ρ : Measure Ω) [IsProbabilityMeasure ρ]
+    (X : ∀ n, Ω → Input M d n) (hm : ∀ n, Measurable (X n))
+    (hμ : GaussianInputs (fun n => ρ.map (X n))) (hi : ASRootRate ρ fun n ω => ‖(X n ω).2‖)
+
+include hm hμ hi
+
+/-- TP4b Thm 2.6.10 [TP4b:1219-1239], the scalar rate on the given Gaussian input space. -/
+theorem nexort_scalar_rate_as (K : ℕ) {f : (Fin d → ℝ) × (Fin (K + K) → ℝ) → ℝ}
+    {L : ℝ} {p : ℕ} (hf : Limits.PLn f L p) :
+    ASRootRate ρ fun n ω => P.scalarReadout K f n (X n ω) - ∫ ξ, f (0, P.ketRow K K ξ) ∂(stdPi K) := by
+  obtain ⟨Y, hY, hG, hI, he⟩ := complete_input_modification X hm hμ hi
+  have h := asRootRate_of_complete (nexort_scalar_rate P hG hI K hf) Y hY (fun _ => rfl)
+  exact h.congr_eventually (he.mono fun ω hω => hω.mono fun n hn => by rw [hn])
+
+/-- TP4b Rem 2.6.11 and P74 §8, with the entire original sample retained on the extension. -/
+theorem nexort_vector_rate_as (K : ℕ) :
+    ∃ Q : Measure (Ω × (∀ n, Rows n (K + K))), Q.map Prod.fst = ρ ∧
+      (∀ n, Q.map (fun z => z.2 n) = Measure.pi fun _ : Fin n => P.ketLaw K) ∧
+      ASRootRate Q (fun n z => traceDistance (P.executedRows K n (X n z.1)) (z.2 n)) := by
+  obtain ⟨Y, hY, hG, hI, he⟩ := complete_input_modification X hm hμ hi
+  obtain ⟨π, hfst, hsnd, hd⟩ := nexort_vector_rate P hG hI K
+  let R := fun n ω => P.executedRows K n (Y n ω)
+  have hR (n : ℕ) : Measurable (R n) := (P.measurable_executedRows K n).comp (hY n)
+  obtain ⟨Q, hQ, hpair⟩ := extend_width_couplings ρ R hR π (fun n =>
+    (hfst n).trans (Measure.map_map (P.measurable_executedRows K n) (hY n)))
+  let pair := fun n (z : Ω × (∀ n, Rows n (K + K))) => (R n z.1, z.2 n)
+  have hmPair (n : ℕ) : Measurable (pair n) :=
+    ((hR n).comp measurable_fst).prodMk ((measurable_pi_apply n).comp measurable_snd)
+  refine ⟨Q, hQ, fun n => ?_, ?_⟩
+  · change Q.map (Prod.snd ∘ pair n) = _
+    rw [← Measure.map_map measurable_snd (hmPair n), hpair n, hsnd n]
+  · have h := asRootRate_of_complete hd pair hmPair hpair
+    have heQ : ∀ᵐ z ∂Q, ∀ᶠ n in atTop, Y n z.1 = X n z.1 :=
+      ae_of_ae_map measurable_fst.aemeasurable (hQ.symm ▸ he)
+    exact h.congr_eventually (heQ.mono fun z hz => hz.mono fun n hn => by
+      change traceDistance (P.executedRows K n (Y n z.1)) (z.2 n) = _
+      rw [hn])
+
+end Pathwise
 
 end TensorEngine.Programs.OuterRate
