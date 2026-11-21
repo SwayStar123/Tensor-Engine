@@ -42,28 +42,8 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {X : GenX.InMap} {X
 /-- The clipped program's bound grows like K^(P(k+1)). -/
 lemma lipM_scale {Λ : ℝ} (hΛ : 0 ≤ Λ) {K : ℝ} (hK : 1 ≤ K) (P k a : ℕ) :
     lipM M (Λ * K ^ P) (Λ * K ^ P) k a ≤ lipM M Λ Λ k a * K ^ (P * (k + 1)) := by
-  have hKs := Kstar_nonneg 1 (M + 1)
-  have hKP : 1 ≤ K ^ P := one_le_pow₀ hK
-  have hle : K ^ P ≤ K ^ (P * (k + 1)) := pow_le_pow_right₀ hK (Nat.le_mul_of_pos_right P k.succ_pos)
-  have h1 : Λ * K ^ P * (1 + Kstar 1 (M + 1) * (Λ * K ^ P)) ^ k ≤
-      Λ * (1 + Kstar 1 (M + 1) * Λ) ^ k * K ^ (P * (k + 1)) := by
-    have e : K ^ (P * (k + 1)) = K ^ P * (K ^ P) ^ k := by rw [← pow_mul, ← pow_add, mul_add, mul_one, add_comm]
-    rw [e]
-    have h2 : (1 + Kstar 1 (M + 1) * (Λ * K ^ P)) ^ k ≤ ((1 + Kstar 1 (M + 1) * Λ) * K ^ P) ^ k :=
-      pow_le_pow_left₀ (by positivity) (by nlinarith [mul_nonneg hKs hΛ]) k
-    rw [mul_pow] at h2
-    calc Λ * K ^ P * (1 + Kstar 1 (M + 1) * (Λ * K ^ P)) ^ k
-        ≤ Λ * K ^ P * ((1 + Kstar 1 (M + 1) * Λ) ^ k * (K ^ P) ^ k) := by gcongr
-      _ = _ := by ring
-  have h3 : Λ * K ^ P ≤ Λ * K ^ (P * (k + 1)) := mul_le_mul_of_nonneg_left hle hΛ
-  unfold lipM
-  have := Real.sqrt_nonneg a
-  have := Real.sqrt_nonneg 2
-  have hA : 0 ≤ 1 + Kstar 1 (M + 1) + 2 * Real.sqrt (2 * (1 * (2 * a) : ℕ)) := by positivity
-  have h4 := mul_le_mul_of_nonneg_left h1 (by positivity : (0 : ℝ) ≤ a + Real.sqrt 2)
-  have h5 := mul_le_mul_of_nonneg_left h3 hKs
-  have h6 := mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left h3 (Real.sqrt_nonneg a)) hA
-  nlinarith
+  have hpow : 1 ≤ K ^ P := one_le_pow₀ hK
+  simpa only [lipM, pow_mul] using lipMAt_mul_le (Kstar_nonneg 1 (M + 1)) hΛ hΛ hpow k a
 
 /-- The induction step: tables for the G-vars before k give G-var k a width-uniform bound of order q. -/
 lemma moment_step (h : Clippable X Xc T Λ P) {k : ℕ} (hk : k < T) {Mo : ℕ → ℕ → ℝ}

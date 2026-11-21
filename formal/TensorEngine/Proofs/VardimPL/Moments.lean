@@ -233,6 +233,32 @@ private theorem abs_rpow_le_one_add_pow (x : ℝ) {q : ℝ} (hq : 0 ≤ q) : |x|
   · rw [← Real.rpow_natCast]
     linarith [Real.rpow_le_rpow_of_exponent_le h (Nat.le_ceil q)]
 
+private theorem abs_moment_of_ceil {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
+    {f : Ω → ℝ} (hf : Measurable f) {q B : ℝ} (hq : 0 ≤ q) (hi : Integrable (fun W => |f W| ^ ⌈q⌉₊) μ)
+    (hle : ∫ W, |f W| ^ ⌈q⌉₊ ∂μ ≤ B) :
+    Integrable (fun W => |f W| ^ q) μ ∧ ∫ W, |f W| ^ q ∂μ ≤ 1 + B := by
+  have hpt := fun W => abs_rpow_le_one_add_pow (f W) hq
+  have hdom : Integrable (fun W => 1 + |f W| ^ ⌈q⌉₊) μ := (integrable_const 1).add hi
+  have hqi : Integrable (fun W => |f W| ^ q) μ :=
+    hdom.mono' (hf.abs.pow_const q).aestronglyMeasurable (ae_of_all _ fun W => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (Real.rpow_nonneg (abs_nonneg _) _)]
+      exact hpt W)
+  refine ⟨hqi, (integral_mono hqi hdom hpt).trans ?_⟩
+  rw [integral_add (integrable_const 1) hi, integral_const, probReal_univ, one_smul]
+  exact add_le_add le_rfl hle
+
+/-- P71 (1.2) for every nonnegative real order on the entire balanced width box. -/
+theorem uniform_scalar_moments_feedback_real {C : Type} [DecidableEq C] (S : Spec C) {T : ℕ} {L R : ℝ} {p : ℕ}
+    (P : FeedbackPLProgram S T L p) :
+    ∃ M : ℕ → ℝ → ℝ, ∀ (N : C → ℕ) (ν : ℝ), Balanced N R ν → ∀ b < T, ∀ q : ℝ, 0 ≤ q →
+      Integrable (fun W => |outMoment S N W b| ^ q) (law S N) ∧
+        ∫ W, |outMoment S N W b| ^ q ∂law S N ≤ M b q := by
+  obtain ⟨M, hM⟩ := uniform_scalar_moments_feedback (R := R) S P
+  refine ⟨fun b q => 1 + M b ⌈q⌉₊, fun N ν hB b hb q hq => ?_⟩
+  obtain ⟨hi, hle⟩ := hM N ν hB b hb ⌈q⌉₊
+  have hc := continuous_outMoment_of N (fun _ hj => P.continuous_input hj) (fun _ hj => P.continuous_moment hj) hb
+  exact abs_moment_of_ceil hc.measurable hq hi hle
+
 /-- P71 Proposition 9 per coordinate and for real orders: every executed coordinate has `E|h_i^k|^q` bounded
     uniformly over all balanced profiles, `q ≥ 0` real; a class's coordinates are exchangeable, so each one's
     moment is the expected class average. -/
@@ -263,16 +289,7 @@ theorem uniform_coord_moments_feedback {C : Type} [DecidableEq C] (S : Spec C) {
     rw [integral_div, integral_finsetSum _ fun j _ => hint j]
     simp only [heq, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
     field_simp
-  have hpt := fun W => abs_rpow_le_one_add_pow (outVec S N W k i) hq
-  have hdom : Integrable (fun W => 1 + |outVec S N W k i| ^ ⌈q⌉₊) (law S N) := (integrable_const 1).add (hint i)
-  have hqi : Integrable (fun W => |outVec S N W k i| ^ q) (law S N) :=
-    hdom.mono' ((hc i).abs.rpow_const fun _ => Or.inr hq).aestronglyMeasurable (ae_of_all _ fun W => by
-      rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
-      exact hpt W)
-  refine ⟨hqi, (integral_mono hqi hdom hpt).trans ?_⟩
-  rw [integral_add (integrable_const 1) (hint i)]
-  simp only [integral_const, probReal_univ, smul_eq_mul, one_mul]
-  linarith
+  exact abs_moment_of_ceil (hc i).measurable hq (hint i) hi
 
 /-- p7c Theorem 1 for vector-only, moment-free programs with no initial arrays (the first input is the constant
     f₀·1): the feedback theorem without the unread moment maps. -/
@@ -307,6 +324,7 @@ end TensorEngine.VardimReal
 #print axioms TensorEngine.VardimReal.uniform_moments_family
 #print axioms TensorEngine.VardimReal.uniform_moments_feedback
 #print axioms TensorEngine.VardimReal.uniform_scalar_moments_feedback
+#print axioms TensorEngine.VardimReal.uniform_scalar_moments_feedback_real
 #print axioms TensorEngine.VardimReal.uniform_coord_moments_feedback
 #print axioms TensorEngine.VardimReal.uniform_moments_pl
 #print axioms TensorEngine.VardimReal.swiglu_uniform_moments

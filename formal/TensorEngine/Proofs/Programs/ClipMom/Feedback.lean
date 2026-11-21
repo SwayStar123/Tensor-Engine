@@ -113,7 +113,7 @@ theorem clipped_moment_lip :
     ∃ (A : ℝ) (d : ℕ), 0 ≤ A ∧ ∀ (z : Case) (K : ℝ), 1 ≤ K → ∀ k < T, ∀ G G' : Fin k → ℕ → ℝ,
       Real.sqrt z.floor *
           |moments (z.spec.clipped K) z.width G k - moments (z.spec.clipped K) z.width G' k| ≤
-        A * K ^ d * ∑ b, rowNorm z.width (z.spec.outputClass b) (G b - G' b) := by
+        A * K ^ d * ∑ b : Fin k, rowNorm z.width (z.spec.outputClass b) (G b - G' b) := by
   sorry
 
 /-- P71 (4.1), (4.4)–(4.6) give bounded Lipschitz inputs after folding the scalar recursion. -/

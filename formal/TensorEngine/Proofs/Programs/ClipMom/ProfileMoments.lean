@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Programs.ClipMom.Profile
+import TensorEngine.Proofs.Programs.ClipMom.ProfileLip
 import TensorEngine.Proofs.VardimPL.LayerCake
 
 open MeasureTheory Finset
@@ -33,7 +33,17 @@ theorem clipped_coordinate_norm {k : ℕ} (hk : k < T) {a : ℕ} (ha : 1 ≤ a) 
     ∃ B : ℝ, 0 ≤ B ∧ ∀ t (K : ℝ), 1 ≤ K → ∀ i : Fin (N t ((S t).outputClass k)),
       eLpNorm (fun W => (Fc t K).col W k i) (2 * a : ℕ) (law (S t) (N t)) ≤
         ENNReal.ofReal (B * K ^ (P * (k + 1))) := by
-  sorry
+  let H := Kstar R (J + 1)
+  let B := lipMAt H Λ (Real.sqrt R * Λ) k a
+  refine ⟨max B 0, le_max_right _ _, fun t K hK i => ?_⟩
+  have hΛ : 0 ≤ Λ := by simpa using (hlip t 1 le_rfl).nonneg
+  have hpow : 1 ≤ K ^ P := one_le_pow₀ hK
+  have hs := lipMAt_mul_le (Kstar_nonneg R (J + 1)) hΛ (mul_nonneg (Real.sqrt_nonneg R) hΛ) hpow k a
+  refine ((hlip t K hK).clipped_coordinate_norm_le (hB t) (hJ t) hk ha i).trans (ENNReal.ofReal_le_ofReal ?_)
+  calc lipMAt H (Λ * K ^ P) (Real.sqrt R * (Λ * K ^ P)) k a ≤ B * K ^ (P * (k + 1)) := by
+        simpa only [B, H, mul_assoc, pow_mul] using hs
+    _ ≤ max B 0 * K ^ (P * (k + 1)) :=
+      mul_le_mul_of_nonneg_right (le_max_left _ _) (pow_nonneg (zero_le_one.trans hK) _)
 
 /-- Averaging the clipped coordinate estimate preserves its uniform constant. -/
 theorem clipped_col_moment {k : ℕ} (hk : k < T) {q : ℕ} (hq : 1 ≤ q) :

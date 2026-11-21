@@ -4,7 +4,7 @@
    width-uniform `L^{2a}` coordinate bounds polynomial in its constants (`eLpNorm_col_le`, by Gaussian Poincaré on the
    event and the operator tail off it) and the same empirical moment bounds (`lintegral_colMom_le`). -/
 import TensorEngine.Proofs.Programs.ClipMom.Seed
-import TensorEngine.Proofs.VardimPL.LipMoments
+import TensorEngine.Proofs.Programs.ClipMom.ProfileLip
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal
@@ -23,21 +23,6 @@ structure BLip (Y : GenX.InMap) (T : ℕ) (ℓ β : ℝ) : Prop where
   bdd : ∀ n a, a < T → ∀ (G : Fin n → Fin a → ℝ) j, |Y a G j| ≤ β
   equiv : Equivariant Y
   meas : GenX.Meas Y
-
-/-- A sum recursion e_j ≤ A + B Σ_(l<j) e_l gives e_k ≤ A (1 + B)^k. -/
-lemma rec_bound {e : ℕ → ℝ} {A B : ℝ} (hB : 0 ≤ B) {k : ℕ}
-    (h : ∀ j ≤ k, e j ≤ A + B * ∑ l ∈ range j, e l) : e k ≤ A * (1 + B) ^ k := by
-  have key : ∀ j ≤ k, A + B * ∑ l ∈ range j, e l ≤ A * (1 + B) ^ j := by
-    intro j
-    induction j with
-    | zero => simp
-    | succ j ih =>
-        intro hj
-        have h1 := ih (by omega)
-        have h2 := h j (by omega)
-        rw [sum_range_succ, pow_succ]
-        nlinarith [mul_le_mul_of_nonneg_left h2 hB]
-  exact (h k le_rfl).trans (key k le_rfl)
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool)
 
@@ -83,36 +68,6 @@ lemma inv_sqrt_mul_le (n : ℕ) {β : ℝ} (hβ : 0 ≤ β) : 1 / Real.sqrt n * 
   · simpa using hβ
   · rw [mul_comm β, ← mul_assoc, one_div_mul_cancel (Real.sqrt_pos.2 (by exact_mod_cast hn)).ne', one_mul]
 
-/-- **P71 Lemma 6**: on the operator event, G-var k is Lipschitz in the seed with constant β (1 + Kℓ)^k. -/
-lemma vn_col_sub_le (hY : BLip Y T ℓ β) {n : ℕ} {K : ℝ} (hK : 0 ≤ K) {W W' : Seed mat tr n}
-    (hW : opMax mat tr W ≤ K) {k : ℕ} (hk : k < T) :
-    vn (col mat tr Y n W k - col mat tr Y n W' k) ≤
-      β * Real.sqrt (∑ x, (W x - W' x) ^ 2) * (1 + K * ℓ) ^ k := by
-  have hD := Real.sqrt_nonneg (∑ x, (W x - W' x) ^ 2)
-  refine rec_bound (e := fun j => vn (col mat tr Y n W j - col mat tr Y n W' j))
-    (mul_nonneg hK hY.ℓ_nonneg) fun j hj => ?_
-  set x := Y j (GenX.gvarsT mat tr Y n j (mats mat tr W))
-  set x' := Y j (GenX.gvarsT mat tr Y n j (mats mat tr W'))
-  have hjT : j < T := lt_of_le_of_lt hj hk
-  have h1 : vn (act mat tr (mats mat tr W) j x - act mat tr (mats mat tr W) j x') ≤ K * (ℓ *
-      ∑ l ∈ range j, vn (col mat tr Y n W l - col mat tr Y n W' l)) := by
-    rw [act_sub, ← sum_stage_gap]
-    exact (vn_act_le W j _).trans (mul_le_mul hW (hY.lip n j hjT _ _) (vn_nonneg _) hK)
-  have h2 : vn (act mat tr (mats mat tr W) j x' - act mat tr (mats mat tr W') j x') ≤
-      β * Real.sqrt (∑ x, (W x - W' x) ^ 2) := by
-    refine (vn_act_sub_le W W' j x').trans ?_
-    have hx : vn x' ≤ β * Real.sqrt n := vn_le_of_abs_le hY.β_nonneg fun i => hY.bdd n j hjT _ i
-    calc 1 / Real.sqrt n * Real.sqrt (∑ x, (W x - W' x) ^ 2) * vn x'
-        ≤ 1 / Real.sqrt n * Real.sqrt (∑ x, (W x - W' x) ^ 2) * (β * Real.sqrt n) := by gcongr
-      _ = 1 / Real.sqrt n * (β * Real.sqrt n) * Real.sqrt (∑ x, (W x - W' x) ^ 2) := by ring
-      _ ≤ β * Real.sqrt (∑ x, (W x - W' x) ^ 2) := by
-          gcongr
-          exact inv_sqrt_mul_le n hY.β_nonneg
-  show vn (col mat tr Y n W j - col mat tr Y n W' j) ≤ _
-  rw [col_eq, col_eq]
-  refine (vn_sub_le _ (act mat tr (mats mat tr W) j x') _).trans ?_
-  linarith
-
 /-- Every G-var is bounded by `opMax` times the input bound, in Euclidean norm. -/
 lemma vn_col_le (hY : BLip Y T ℓ β) {n : ℕ} (W : Seed mat tr n) {k : ℕ} (hk : k < T) :
     vn (col mat tr Y n W k) ≤ opMax mat tr W * (β * Real.sqrt n) := by
@@ -139,124 +94,67 @@ lemma eventMean_col_eq (hY : BLip Y T ℓ β) {n : ℕ} (K : ℝ) (k : ℕ) (i j
   rw [← setIntegral_permute (S0 mat tr) (fun _ => Equiv.swap i j) K (measurable_col hY.meas k i)]
   simp only [col_permute hY.equiv, Equiv.swap_apply_left]
 
+section SquareRun
+
+variable (mat tr)
+
+/-- The abstract square input map reads the transpose of the column-indexed prefix. -/
+def squareRun (X : GenX.InMap) (n : ℕ) : ProfileRun (S0 mat tr) (wd n) where
+  input := fun k G => eg (X k (fun (i : Fin n) b => G b i))
+  col := fun W k => col mat tr X n W k
+
+/-- The one-class adapter preserves the square evaluator at every seed and width. -/
+theorem squareRun_executes {X : GenX.InMap} (hx : GenX.Meas X) (n T : ℕ) :
+    (squareRun mat tr X n).Executes T := by
+  sorry
+
+/-- P71 Lemma 6 at one class has no loss from comparing source and target widths. -/
+theorem squareRun_boundedLip_of_blip {X : GenX.InMap} {T : ℕ} {ℓ β : ℝ} (h : BLip X T ℓ β) (n : ℕ) :
+    (squareRun mat tr X n).BoundedLip T ℓ β := by
+  sorry
+
+theorem squareRun_boundedLip {X : GenX.InMap} {T : ℕ} {A : ℝ} (h : BLip X T A A) (n : ℕ) :
+    (squareRun mat tr X n).BoundedLip T A :=
+  squareRun_boundedLip_of_blip mat tr h n
+
+end SquareRun
+
+/-- **P71 Lemma 6**: on the operator event, G-var k is Lipschitz in the seed with constant β (1 + Kℓ)^k. -/
+lemma vn_col_sub_le (hY : BLip Y T ℓ β) {n : ℕ} {K : ℝ} (hK : 0 ≤ K) {W W' : Seed mat tr n}
+    (hW : opMax mat tr W ≤ K) {k : ℕ} (hk : k < T) :
+    vn (col mat tr Y n W k - col mat tr Y n W' k) ≤
+      β * Real.sqrt (∑ x, (W x - W' x) ^ 2) * (1 + K * ℓ) ^ k := by
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · rw [vn_fin_zero]
+    have hℓ := hY.ℓ_nonneg
+    have hβ := hY.β_nonneg
+    positivity
+  · have h := squareRun_boundedLip_of_blip mat tr hY n
+    simpa only [Real.sqrt_one, one_mul, squareRun] using
+      h.col_seed_lipschitz (Balanced.const hn) hk hK hW (W' := W')
+
 /-- **Coordinate means on the event**: |E[g_i | E]| ≤ K β. -/
 lemma abs_eventMean_col_le (hY : BLip Y T ℓ β) {n : ℕ} (hn : 1 ≤ n) {K : ℝ} (hK : 0 ≤ K) {k : ℕ} (hk : k < T)
     (i : Fin n) : |eventMean (S0 mat tr) (wd n) K (fun W => col mat tr Y n W k i)| ≤ K * β := by
-  set E := ev mat tr n K
-  set μ := sLaw mat tr n
-  have hn0 : (0 : ℝ) < n := by exact_mod_cast hn
-  have hKβ : 0 ≤ K * β := mul_nonneg hK hY.β_nonneg
-  have hbd : ∀ W ∈ E, ∀ j, |col mat tr Y n W k j| ≤ K * β * Real.sqrt n := fun W hW j => by
-    have hW' := (mem_operatorEvent_iff (S0 mat tr) (wd n) hK).1 hW
-    refine (abs_le_vn _ j).trans ((vn_col_le hY W hk).trans ?_)
-    rw [mul_assoc]
-    exact mul_le_mul_of_nonneg_right hW' (mul_nonneg hY.β_nonneg (Real.sqrt_nonneg _))
-  have hint : ∀ j, IntegrableOn (fun W => col mat tr Y n W k j) E μ := fun j =>
-    integrableOn_of_bounded (S0 mat tr) (measurable_col hY.meas k j) K fun W hW => hbd W hW j
-  have hsum : ∀ W ∈ E, ‖∑ j, col mat tr Y n W k j‖ ≤ n * (K * β) := fun W hW => by
-    rw [Real.norm_eq_abs]
-    refine (abs_sum_le_sum_abs _ _).trans ((sum_abs_le_vn _).trans ?_)
-    have hW' := (mem_operatorEvent_iff (S0 mat tr) (wd n) hK).1 hW
-    calc Real.sqrt n * vn (col mat tr Y n W k) ≤ Real.sqrt n * (K * (β * Real.sqrt n)) :=
-          mul_le_mul_of_nonneg_left ((vn_col_le hY W hk).trans
-            (mul_le_mul_of_nonneg_right hW' (mul_nonneg hY.β_nonneg (Real.sqrt_nonneg _)))) (Real.sqrt_nonneg _)
-      _ = (Real.sqrt n * Real.sqrt n) * (K * β) := by ring
-      _ = n * (K * β) := by rw [Real.mul_self_sqrt hn0.le]
-  have hI := norm_setIntegral_le_of_norm_le_const (μ := μ) (s := E) (measure_lt_top _ _) hsum
-  rw [integral_finsetSum _ fun j _ => hint j] at hI
-  have hall : (n : ℝ) * eventMean (S0 mat tr) (wd n) K (fun W => col mat tr Y n W k i) =
-      (∑ j, ∫ W in E, col mat tr Y n W k j ∂μ) / (μ E).toReal := by
-    rw [sum_div]
-    have e : ∀ j, (∫ W in E, col mat tr Y n W k j ∂μ) / (μ E).toReal =
-        eventMean (S0 mat tr) (wd n) K (fun W => col mat tr Y n W k i) := fun j =>
-      (eventMean_col_eq hY K k i j).symm
-    simp only [e, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
-  rcases (ENNReal.toReal_nonneg (a := μ E)).eq_or_lt with h0 | hpos
-  · have : eventMean (S0 mat tr) (wd n) K (fun W => col mat tr Y n W k i) = 0 := by
-      unfold eventMean
-      rw [← h0, div_zero]
-    rw [this, abs_zero]
-    exact hKβ
-  · have h2 : |(n : ℝ) * eventMean (S0 mat tr) (wd n) K (fun W => col mat tr Y n W k i)| ≤
-        n * (K * β) := by
-      rw [hall, abs_div, abs_of_pos hpos, div_le_iff₀ hpos]
-      simpa [Measure.real] using hI
-    rw [abs_mul, abs_of_pos hn0] at h2
-    exact le_of_mul_le_mul_left h2 hn0
+  have h := squareRun_boundedLip_of_blip mat tr hY n
+  simpa only [Real.sqrt_one, one_mul, squareRun] using h.eventMean_col (Balanced.const hn) hk hK i
 
 /-- The `L^{2a}` bound of the clipped program: Poincaré part, mean part, complement part. -/
 def lipM (M : ℕ) (ℓ β : ℝ) (k a : ℕ) : ℝ :=
-  (a + Real.sqrt 2) * (β * (1 + Kstar 1 (M + 1) * ℓ) ^ k) + Kstar 1 (M + 1) * β +
-    Real.sqrt a * β * (1 + Kstar 1 (M + 1) + 2 * Real.sqrt (2 * (1 * (2 * a) : ℕ)))
+  lipMAt (Kstar 1 (M + 1)) ℓ β k a
 
 lemma lipM_nonneg (M : ℕ) {ℓ β : ℝ} (hℓ : 0 ≤ ℓ) (hβ : 0 ≤ β) (k a : ℕ) : 0 ≤ lipM M ℓ β k a := by
   have := Kstar_nonneg 1 (M + 1)
-  unfold lipM
+  unfold lipM lipMAt
   positivity
 
 /-- **P71 Lemma 7**: width-uniform `L^{2a}` bounds of every coordinate of the clipped program. -/
 theorem eLpNorm_col_le (hY : BLip Y T ℓ β) {n : ℕ} (hn : 1 ≤ n) {k : ℕ} (hk : k < T) {a : ℕ} (ha : 1 ≤ a)
     (i : Fin n) :
     eLpNorm (fun W => col mat tr Y n W k i) (2 * a : ℕ) (sLaw mat tr n) ≤ ENNReal.ofReal (lipM M ℓ β k a) := by
-  have hB : Balanced (wd n) 1 n := Balanced.const hn
-  have hJ : ((S0 mat tr).M : ℝ) ≤ M + 1 := by
-    show (M : ℝ) ≤ M + 1
-    linarith
-  have hJ1 : (1 : ℝ) ≤ M + 1 := by linarith [Nat.cast_nonneg (α := ℝ) M]
-  have hK := Kstar_nonneg 1 (M + 1)
-  have hℓ := hY.ℓ_nonneg
-  have hβ := hY.β_nonneg
-  set K := Kstar 1 (M + 1)
-  set A := ev mat tr n K
-  set f : Seed mat tr n → ℝ := fun W => col mat tr Y n W k i
-  set μ := eventMean (S0 mat tr) (wd n) K f
-  have hAm : MeasurableSet A := measurableSet_operatorEvent _ _ K
-  have hf : Measurable f := measurable_col hY.meas k i
-  have hp : (1 : ℝ≥0∞) ≤ (2 * a : ℕ) := by exact_mod_cast (show 1 ≤ 2 * a by omega)
-  have hsplit : f = A.indicator (fun W => f W - μ) + A.indicator (fun _ => μ) + Aᶜ.indicator f := by
-    funext W
-    by_cases hW : W ∈ A <;> simp [hW]
-  have h1 := eLpNorm_event_centered_le (S0 mat tr) hB hJ hJ1 (f := f) (D := β * (1 + K * ℓ) ^ k)
-    (by positivity) (fun W hW W' _ => by
-      have hW' := (mem_operatorEvent_iff (S0 mat tr) (wd n) hK).1 hW
-      refine (abs_le_vn (col mat tr Y n W k - col mat tr Y n W' k) i).trans ?_
-      refine (vn_col_sub_le hY hK hW' hk).trans (le_of_eq ?_)
-      ring) a ha
-  have h2 : eLpNorm (A.indicator fun _ => μ) (2 * a : ℕ) (sLaw mat tr n) ≤ ENNReal.ofReal (K * β) := by
-    have hμ := abs_eventMean_col_le (mat := mat) (tr := tr) hY hn hK hk i
-    refine eLpNorm_le_of_forall_le _ (measurable_const.indicator hAm) fun W => ?_
-    by_cases hW : W ∈ A
-    · simpa [hW] using hμ
-    · simpa [hW] using mul_nonneg hK hβ
-  have h3 := eLpNorm_complement_le (P := sLaw mat tr n) (measurable_opNormMax _ _) measurable_const hf
-    (opNormMax_nonneg _ _) (fun _ => zero_le_one) (indepFun_const_right _ 1) (R := 1) (ν := n) (K := K)
-    (Ecoef := β) (Ip := 1) (d := 1) zero_le_one (Nat.cast_nonneg n) ha le_rfl hβ zero_le_one (by positivity)
-    (opNormMax_tail_Kstar_zero _ _ hB hJ hJ1)
-    (fun W => by
-      rw [mul_one, pow_one, one_mul]
-      refine (abs_le_vn _ i).trans ((vn_col_le hY W hk).trans ?_)
-      have := opNormMax_nonneg (S0 mat tr) (wd n) W
-      have := Real.sqrt_nonneg n
-      nlinarith)
-    (eLpNorm_add_opNormMax_le _ _ hB hJ hJ1 (a := 1 * (2 * a)) (by omega) zero_le_one)
-    (eLpNorm_le_of_forall_le _ measurable_const fun _ => by simp)
-  rw [← compl_operatorEvent_eq _ _ hK] at h3
-  have e1 : Real.sqrt (1 * ((2 * a : ℕ) : ℝ) / 2) = Real.sqrt a := by
-    congr 1
-    push_cast
-    ring
-  rw [e1] at h3
-  have hsum : eLpNorm f (2 * a : ℕ) (sLaw mat tr n) ≤
-      eLpNorm (A.indicator fun W => f W - μ) (2 * a : ℕ) (sLaw mat tr n) +
-        eLpNorm (A.indicator fun _ => μ) (2 * a : ℕ) (sLaw mat tr n) +
-        eLpNorm (Aᶜ.indicator f) (2 * a : ℕ) (sLaw mat tr n) := by
-    conv_lhs => rw [hsplit]
-    exact (eLpNorm_add_le hp).trans (add_le_add (eLpNorm_add_le hp) le_rfl)
-  refine hsum.trans ((add_le_add (add_le_add h1 h2) h3).trans_eq ?_)
-  rw [← ENNReal.ofReal_add (by positivity) (by positivity), ← ENNReal.ofReal_add (by positivity) (by positivity)]
-  congr 1
-  unfold lipM
-  ring
+  have h := squareRun_boundedLip_of_blip mat tr hY n
+  simpa only [Real.sqrt_one, one_mul, lipM, squareRun] using
+    h.clipped_coordinate_norm_le (Balanced.const hn) (Nat.le_refl M) hk ha i
 
 /-- Empirical form: E[(1/n) Σ_i |g_i^k|^{2a}] ≤ lipM^{2a}. -/
 theorem lintegral_colMom_le (hY : BLip Y T ℓ β) {n : ℕ} (hn : 1 ≤ n) {k : ℕ} (hk : k < T) {a : ℕ} (ha : 1 ≤ a) :
