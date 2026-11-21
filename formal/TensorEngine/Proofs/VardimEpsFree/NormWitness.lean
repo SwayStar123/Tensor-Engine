@@ -50,12 +50,14 @@ theorem normalizationSpec_prefix_pl : FeedbackPLProgram normalizationSpec 3 4 1 
     · intro u v
       simp only [normalizationSpec, sub_self, abs_zero]
       positivity
-    · simpa only [normalizationSpec, one_mul] using hcoord
-    · have hlin : Limits.PseudoLipschitz center 2 0 := by
+    · -- The first history entry follows the single scalar coordinate.
+      change Limits.PseudoLipschitz (fun v : Fin 2 → ℝ => 1 * v 1) 4 1
+      simpa only [one_mul] using hcoord
+    · change Limits.PseudoLipschitz (fun v : Fin 4 → ℝ => 1 * center v) 4 1
+      have hlin : Limits.PseudoLipschitz center 2 0 := by
         intro u v
         simpa only [pow_zero, mul_one] using hgap u v
-      simpa only [normalizationSpec, one_mul] using
-        hlin.mono (L' := 4) (by norm_num) (Nat.zero_le 1)
+      simpa only [one_mul] using hlin.mono (L' := 4) (by norm_num) (Nat.zero_le 1)
   · interval_cases b
     · intro u v
       simp only [normalizationSpec, sub_self, abs_zero]
@@ -227,7 +229,10 @@ private theorem normalizationSpec_frozen_meanSq (ρ : Bool → ℝ) (hρ : ∀ c
     refine ⟨hQ.L_nonneg, fun _ _ _ _ _ => rfl, fun j hj => ?_⟩
     have h := hQ.pl j hj
     change Limits.PseudoLipschitz (fun u => normalizationSpec.σ j *
-      normalizationSpec.φ j (fun b => projectMoment (α b) r (α b)) u) _ 1 at h
+      normalizationSpec.φ j (fun b => projectMoment (α b) r (α b)) u) K 1 at h
+    -- The original freeze reads the unprojected centre at each scalar coordinate.
+    change Limits.PseudoLipschitz (fun u => normalizationSpec.σ j *
+      normalizationSpec.φ j (fun b => α b) u) K 1
     simpa only [hfix] using h
   let μ := TransposeBounds.hatLaw S ρ 5
   let X (j : ℕ) (ω : EuclideanSpace ℝ (Fin 5)) := S.rowInput (S.row (S.stage ρ 5).coef (padHats ω) 5) j

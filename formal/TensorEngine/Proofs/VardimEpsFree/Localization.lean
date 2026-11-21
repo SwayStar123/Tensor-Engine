@@ -29,7 +29,8 @@ theorem row_projectMoments_freeze (S : Spec C) (α β γ : ℕ → ℝ) (r : ℝ
     have hinput (u : Fin k → ℝ) (i : Fin k) :
         ((S.projectMoments α r).freeze β).rowInput u i = (S.freeze γ).rowInput u i := by
       unfold Spec.rowInput
-      rw [hφ i]
+      -- Projection and freezing preserve the scale and both class masks definitionally.
+      rw [hφ i] <;> rfl
     -- Append the same hat and correction sum to the common prefix.
     simp only [Spec.row, hrow, hinput]
 

@@ -65,22 +65,26 @@ private theorem stackedRow_test_pl (P : FeedbackPLProgram S T L p) (c : C)
     · simp only [row, stackedRow, Fin.append_left]
       exact LocPL.of_pl (pseudoLipschitz_coord _)
     · simp only [row, stackedRow, Fin.append_right]
-      refine LocPL.ite_const (S.inputClass k = c) ?_
-      -- Pack exactly the scalar prefix and class-masked history read by instruction k.
+      -- Keep the same horizon guard and class mask as rowInput.
+      let past (v : Fin (T + T) → ℝ) (t : Fin k.val) : ℝ :=
+        if ht : t.val < T then
+          if S.outputClass t = S.inputClass k then v (Fin.natAdd T ⟨t.val, ht⟩) else 0
+        else 0
       let args (v : Fin (T + T) → ℝ) : Fin (k.val + k.val) → ℝ :=
-        Fin.append (fun b : Fin k.val => μ v b)
-          (fun t : Fin k.val => eg (fun a : Fin T =>
-            if S.outputClass a = S.inputClass k then v (Fin.natAdd T a) else 0) t)
+        Fin.append (fun b : Fin k.val => μ v b) (past v)
       have hargs (a : Fin (k.val + k.val)) : LocPL (fun (_ : ℝ) v => args v a) 0 := by
         refine Fin.addCases (fun b => ?_) (fun t => ?_) a
         · simp only [args, Fin.append_left]
           exact GenX.plx_eg_left (a := T) b
-        · simp only [args, Fin.append_right, eg, dif_pos (t.isLt.trans k.isLt)]
+        · simp only [args, Fin.append_right, past, dif_pos (t.isLt.trans k.isLt)]
           exact LocPL.ite_const _ (LocPL.of_pl (pseudoLipschitz_coord _))
-      -- Joint regularity of the scaled input applies to these packed reads.
-      have hin := LocPL.comp_pl (P.input_pl k k.isLt) (F := fun a (_ : ℝ) v => args v a) hargs
-      simpa only [args, Fin.append_left, Fin.append_right, eg, Spec.rowInput,
-        Spec.outputClass, Spec.inputClass, Spec.freeze] using hin
+      -- Freezing supplies the left half of args and rowInput reads its right half.
+      have hin : LocPL (fun (_ : ℝ) (v : Fin (T + T) → ℝ) =>
+          (S.freeze (μ v)).rowInput (fun j : Fin T => v (Fin.natAdd T j)) k) 0 := by
+        change LocPL (fun (_ : ℝ) v => S.σ k * S.φ k (fun b => μ v b) (past v)) 0
+        simpa only [args, Fin.append_left, Fin.append_right] using
+          (LocPL.comp_pl (P.input_pl k k.isLt) (F := fun a (_ : ℝ) v => args v a) hargs)
+      exact LocPL.ite_const (S.inputClass k = c) hin
   -- Compose the test with the full stack and choose a nonnegative constant.
   obtain ⟨A, d, h⟩ := (LocPL.comp_pl hψ (F := fun j (_ : ℝ) v => row v j) hrow).pl_at
   exact ⟨|A|, d, abs_nonneg A, h.abs_const⟩
