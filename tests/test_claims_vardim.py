@@ -42,6 +42,8 @@ def test_registered_claims_and_generated_statements_are_current():
         "vardim_gaussian_forward_rate", "vardim_gaussian_as_of_summable", "vardim_balanced_rate",
         "vardim_balanced_complete", "vardim_balanced_as_of_summable", "vardim_slow_min_not_as",
         "vardim_unbalanced_transpose_not_prob",
+        "localize_moment_feedback", "local_feedback_master_real_ratios", "rms_norm_layer_norm_real_ratios",
+        "uniform_tight_empirical_abs_power",
     }
 
 

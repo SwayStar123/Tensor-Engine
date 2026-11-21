@@ -122,4 +122,20 @@ theorem vardim_slow_min_not_as_identity_holds : vardim_slow_min_not_as_identity 
 theorem vardim_unbalanced_transpose_not_prob_identity_holds : vardim_unbalanced_transpose_not_prob_identity :=
   VardimRate.vardim_unbalanced_transpose_not_prob
 
+theorem localize_moment_feedback_identity_holds : localize_moment_feedback_identity := by
+  intro C _ _ S T ρ r L p ν n P hρ hν hn
+  exact VardimReal.localize_moment_feedback P hρ hν hn
+
+theorem local_feedback_master_real_ratios_identity_holds : local_feedback_master_real_ratios_identity := by
+  intro C _ _ S T ρ r L p ν n P hρ hν hn
+  exact VardimReal.local_feedback_master_real_ratios P hρ hν hn
+
+theorem rms_norm_layer_norm_real_ratios_identity_holds : rms_norm_layer_norm_real_ratios_identity := by
+  intro ρ hρ n ν hν hn
+  exact VardimReal.rmsNorm_layerNorm_real_ratios ρ hρ hν hn
+
+theorem uniform_tight_empirical_abs_power_identity_holds : uniform_tight_empirical_abs_power_identity := by
+  intro C _ _ _ S T R hR hlocal k hk q hq δ hδ
+  exact VardimReal.uniform_tight_empiricalAbsPower S hR hlocal hk hq hδ
+
 end TensorEngine

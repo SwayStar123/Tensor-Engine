@@ -40,6 +40,10 @@ namespace TensorEngine
 #print axioms vardim_balanced_as_of_summable_identity_holds
 #print axioms vardim_slow_min_not_as_identity_holds
 #print axioms vardim_unbalanced_transpose_not_prob_identity_holds
+#print axioms localize_moment_feedback_identity_holds
+#print axioms local_feedback_master_real_ratios_identity_holds
+#print axioms rms_norm_layer_norm_real_ratios_identity_holds
+#print axioms uniform_tight_empirical_abs_power_identity_holds
 #print axioms Blocks.RectMLP.executed
 #print axioms Blocks.RectMLP.limit_energy
 #print axioms Blocks.block_univ_expansion

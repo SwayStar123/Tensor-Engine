@@ -997,7 +997,7 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
 | TP3 NETSOR⊤⁺ PL | `netsor_moment_master_theorem`, `netsor_moment_master_rate` | the corrected theorem: ψ PL (with polynomially bounded ψ, part (1) is false); Yang's rank stability ⇒ `RankStableG` (any coupling) and `RankStableI SummableRate` (product coupling) (`netsor_asrankstab_bridge` (1)); random 𝒞, continuous parameter-only moments (G1) | 9a#16: part (1) [A:73-86] is false with polynomially bounded ψ (P70 §1: PL φ 1, x, 1+θ, rank stable, bounded test 𝟏{x ≠ y}) | part (1) FALSE as printed; corrected (PL ψ) form PARTIAL: G1 |
 | TP3 NETSOR⊤⁺ PC | `netsor_moment_master_stable` (`MsStab` / `AvgStab`), `netsor_moment_master_stable_as` (`StableLipAt`, a.s.): no rank hyp., degree 1; `netsor_piecewise_master_theorem` (`RankStableG`, in prob., kinks without atoms) | no external Θ (G1); PC class refuted (G5b); degree > 1 without rank hypothesis closed for JointPL φ, ψ by `netsor_moment_master_joint_pl` / `_complete` | 9a#3 "Fix a NETSOR⊤ program"; 9a#16: [A:144-159] is false under `assm:asRankStab` (P70 §1) | FALSE as printed; Lean's PL / stable forms PARTIAL: G1 |
 | TP3 NoRS = TP4 7.4 = TP2b | `netsor_moment_master_joint_pl` (in prob., every degree), `netsor_moment_master_complete` (O(n⁻²), a.s. under every coupling) | for JointPL φ, ψ with no rank hypothesis: every PL test of the G-vars, every jointly PL test of (moments, G-vars) (TP4's H-var tests) and every scalar, O(n⁻²) bad events, a.s. under every coupling (paper: a.s. on the product space); Gaussian initial vectors with moments: `netsor_initial_vectors`; initial scalars: deterministic on the `StableLipAt` route (`netsor_initial_scalars`), random (tight; → θ̊ in prob., Setup 7.2(3)'s θ →a.s. θ̊ included) in prob. at every degree (`netsor_moment_random_scalars`); weaker: with random scalars the a.s. conclusion on the given space (P68 R2), initial vectors together with random scalars, and A3(1) parameter-only moments open (G1); Def 7.3 / Rem F.2 by `netsor_zdot_identification` | TP3's proof has a gap (tp3 9a#12, #13, #15; findings 2026-10-31). The theorem is true for JointPL φ, ψ: every degree in prob. (P67, P71 Prop 9, P73 §3), a.s. under every coupling with deterministic initial scalars (P68, P67 §10); with Setup 7.2(3)'s θ →a.s. θ̊, a.s. only on the given space (P70 §4, P73 E1) | PARTIAL: G1 (COVERED, stronger (rate, every coupling), without initial scalars; Gaussian initial vectors by `netsor_initial_vectors`; random initial scalars in prob. by `netsor_moment_random_scalars`) |
-| TP3 VarDim NETSOR⊤ / ⁺ | `vardim_balanced_rate`, `vardim_balanced_complete`, `vardim_balanced_as_of_summable`; `netsor_master_vardim_real_pl`, `cdc_zdot_identification` (moment-free); `cdc_plus_master_real_ratios`, `executed_frozen_gap`, `cdc_plus_master_commensurate` (`RankStableG`) | moment-free PL, constant initial vectors: every-order tails to the moving expectation on each balanced box (R1), complete and a.s. under every coupling on summable schedules; `vardim_unbalanced_transpose_not_prob` refutes dropping balance in general. At real ratios, moment-free PL and rank-free jointly PL feedback give prob. and Lʳ convergence. Open: non-PL tests (G5), a.s. feedback and ε-free norms (G9), Yang's Z with moments (G3), VarDim rank bridge (G4) | 9a#3; 9a#12b variance /n vs /m | PARTIAL: G3, G4, G5, G9 |
+| TP3 VarDim NETSOR⊤ / ⁺ | `vardim_balanced_rate`, `vardim_balanced_complete`, `vardim_balanced_as_of_summable`<br>`netsor_master_vardim_real_pl`, `cdc_zdot_identification` (moment-free)<br>`cdc_plus_master_real_ratios`, `local_feedback_master_real_ratios`, `cdc_plus_master_commensurate` (`RankStableG`) | Moment-free PL with constant initial vectors gives every-order tails to the moving expectation in a balanced box and complete and a.s. tracking under every coupling on summable schedules. At positive limiting ratios, every PL degree converges without rank stability. The moment-free and global joint PL cases give convergence in probability and Lʳ. Local joint PL gives convergence in probability, including ε-free norms with positive limiting denominators. Non-PL VarDim (G5), a.s. feedback (G9), Yang's Z with moments (G3), and the VarDim rank bridge (G4) remain open. | 9a#3, 9a#12b (variance /n vs /m) | PARTIAL: G3, G4, G5, G9 |
 | TP4b NE⊗OR⊤ | no language with OuterNonlin; instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, …; `Outer.outer_lln` (order 2, in prob., Q Lipschitz in u and of quadratic growth in w) | no general theorem; order ≥ 3; a.s.; L^p non-Gaussian; Õ(n^-1/2) (G10); instances need no rank hyp. | 9a#7 undefined l in the domain | OPEN (instances PARTIAL): G10 |
 | TP4b NE⊗OR⊤ | `nexort_language` (`Programs.Outer`: registers of every order as a GenX input map; exact resampling; NETSOR⊤⁺ embedded), `nexort_master` (in prob., every degree, every order and PL kernel, any orientations and reuse, no rank or moment hyp.; `MomBdd` by P71's clipping, `Programs.ClipMom`), `nexort_witness` (order 1 and 2, Wᵀ, positive frozen registers); instances `adam_net_avg_limit`, `adam_batch_limit`, `attention_adam_limit`, … | random initial scalars; a.s. / complete; L^p non-Gaussian; Õ(n^-1/2) (G10) | 9a#7 undefined l in the domain | PARTIAL: G10 |
 
@@ -1065,18 +1065,24 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   (`execErr_le`, P68 (9) with repair R1), Gaussian distance moments E d_A^(2k) ≤ (k + √2)^(2k) for γ(A) ≥ ½ (from the
   repo's Poincaré; P68's constant 4^k (k!)² not needed), a typical set from `MomBdd` and the in-probability limits
   (`cvI_invSq_of_typical`). With random scalars θ →a.s. θ̊ the target is a.s. on the given space (P68 R2, open; P73 E1).
-- **G9 (Lean partial)** VarDim. G9a (P71): `cdc_plus_master_real_ratios` gives rank-free jointly PL feedback in
-  probability and Lʳ at real ratios, with witness `cdc_plus_real_ratio_witness` (u⁴ feedback at two ratios).
-  G9b (P72): `vardim_forward_rate` on all positive profiles, `vardim_complete_of_summable` and
-  `vardim_as_of_summable` on summable schedules, `vardim_as_balanced_profiles` with one draw per profile
-  (forward case of Prop 19); `GaussianInputs.forward_rate` and `GaussianInputs.as_of_summable` encode Gaussian
-  inputs (R2). With transposes, `vardim_balanced_rate`, `vardim_balanced_complete` and
-  `vardim_balanced_as_of_summable` track the moving expectation in a fixed box (R1).
-  `vardim_slow_min_not_as` refutes TP1 [L:3811] (CE 18), and `vardim_unbalanced_transpose_not_prob` refutes
-  unrestricted transpose tracking even in probability (CE 21). Lean open: ε-free norms at fixed ratios (P71
-  Thm 2 / Prop 13), non-PL VarDim, the Gaussian-input and Prop 19 extensions to transposes, the shared-innovation lattice
-  coupling (P72 Prop 20), and complete convergence with summable pivot failures for feedback (P72 Thm 15).
-  Rank-free a.s. feedback at real ratios remains open in mathematics.
+- **G9 (Lean partial) VarDim.**
+  - **G9a / F2 (P71).** `cdc_plus_master_real_ratios` gives rank-free convergence in prob. and Lʳ for global joint PL
+    via `executed_frozen_gap`, with a degree-3 moment map in `cdc_plus_real_ratio_witness`.
+    `localize_moment_feedback` projects scalar reads and preserves execution off a vanishing exit event.
+    `local_feedback_master_real_ratios` gives PL tests and scalar limits in prob. with tight empirical powers at a
+    fixed ratio. `rmsNorm_layerNorm_real_ratios` witnesses ε-free norms at positive limiting denominators.
+    `uniform_tight_empiricalAbsPower` gives uniform tightness when local PL holds at every normalized ratio in the
+    balanced box. P71 Props 15–16 refute uniform tightness from one ratio and general Lʳ convergence under local PL.
+  - **G9b (P72).** For moment-free PL, `vardim_forward_rate` gives every-order tails on all positive profiles.
+    `vardim_complete_of_summable` and `vardim_as_of_summable` cover summable schedules, and
+    `vardim_as_balanced_profiles` covers one draw per profile in a balanced box (forward case of Prop 19).
+    `GaussianInputs.forward_rate` and `GaussianInputs.as_of_summable` cover Gaussian initial rows (R2).
+    With transposes, `vardim_balanced_rate`, `vardim_balanced_complete` and `vardim_balanced_as_of_summable` track the
+    moving expectation in a balanced box (R1). `vardim_slow_min_not_as` refutes TP1 [L:3811] (CE 18), and
+    `vardim_unbalanced_transpose_not_prob` refutes unbalanced tracking in probability in general (CE 21).
+  - **Open.** Non-PL VarDim, Gaussian initial rows and Prop 19 with transposes, shared innovations on the full
+    profile lattice (P72 Prop 20), and complete feedback convergence under summable pivot failures (P72 Thm 15)
+    remain open in Lean. Rank-free a.s. feedback at real ratios remains open in mathematics.
 - **G10 (math closed (refereed), Gaussian; Lean partial)** NE⊗OR⊤. P73: OuterNonlin of every order and PL degree, any
   reuse and transposes, no rank hypothesis; in prob., a.s. on the given space under Setup 2.6.3, complete iff the
   initial scalars converge completely ("complete under a.s. initial scalars" refuted). P74: Õ(n^-1/2) scalars and
@@ -2001,7 +2007,9 @@ Statement review (executed = the dense network run with `Ops.linear` / `Ops.line
   real ratios, in probability and every Lʳ (r ∈ ℕ≥1), continuity in ρ. Route: clip at K (ℓ¹-Lipschitz, degree-1 test),
   L¹ error Ctr/K from the uniform moments, clipped limits converge by law stability, ε/3; Lʳ from eventually bounded
   2r-th moments (p7c (9.8)). Witnesses `swiglu_real_pl_instance`, `geglu_real_pl_instance` at (√2, 1).
-- **Open:** RMSNorm / LayerNorm without ε (P71 Thm 2); inputs with initial arrays.
+- **Proved in Lean:** ε-free RMSNorm / LayerNorm in probability under local PL at a fixed ratio (see G9).
+- **Initial arrays:** `GaussianInputs.forward_rate` and `GaussianInputs.as_of_summable` cover moment-free forward
+  programs with Gaussian initial rows. Initial arrays with feedback or transposes remain open.
 - **Open:** forward layered Stiefel programs need a rectangular Gaussian–Stiefel coupling; transpose reuse needs a
   separate limiting law (the square Haar/Gaussian counterexample already applies). Growing/shrinking aspect ratios
   need uniform-in-ratio moment bounds; the two-use theorem and broadcast stack above are individual instances.
@@ -2501,12 +2509,10 @@ items above. Rounds 4-6 are done (`docs/done.md`). Open:
   transpose-cotangent limits, genuine moment feedback, nonlinear SiLU universality, real ratios `n_c(m)/m → ρ_c > 0`
   with limit E ψ(Z_ρ) for Lipschitz programs and degree-1 pseudo-Lipschitz tests (energy x²), pseudo-Lipschitz moment
   feedback by freezing `cdc_master_real_ratios`, `cdc_plus_master_real_ratios`, and pseudo-Lipschitz programs of any
-  degree `netsor_master_vardim_real_pl`). Open (VarDim states the first two in short form): uniform moments with moment
-  feedback (RMSNorm without ε, degree > 1 tests combined with feedback): `Energy`'s estimates, `continuous_execute`
-  and `Clip`'s defect must carry the moment channel (|μ| bounded on the operator event, W-Lipschitz moments, clipped
-  moment arguments); freezing gives only the frozen program's moments. Inputs with initial arrays. Lʳ for real r
-  (Lyapunov from the natural case; not stated). Layered Stiefel: rectangular Gaussian–Stiefel coupling; transpose
-  reuse: a separate law; growing / shrinking ratios: uniform moment bounds.
+  degree `netsor_master_vardim_real_pl`). G9 covers moment-free forward Gaussian initial rows and local feedback
+  in probability. Open: initial arrays with feedback or transposes, Lʳ for real r under global feedback, the
+  rectangular Gaussian–Stiefel coupling for layered programs, a law for Stiefel transpose reuse, and uniform
+  moment bounds at growing or shrinking ratios.
 
 ### P0.7 Next formalization rounds: general gaps (external review, 2026-10-03)
 

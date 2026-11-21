@@ -2058,3 +2058,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.4 partial (2026-10-22):** Norm-Adam finite-state unrolling, five-event construction, and conditional backward/U-row identities; run identity and limit remain open.
 - **TP gaps G3/G9 (2026-11-10).** The TP limit runs `unfold`, affine spatial maps, spatial pooling and packed channel/tap storage on verified physical layouts, and lexicographic tied max pooling; unrecorded layouts are refused.
 - **G9b VarDim.** Registered P72's profile rates, complete and a.s. convergence, Gaussian forward inputs and both counterexamples.
+- **G9-F2 (task 136, 2026-11-21).** Local VarDim feedback converges in probability at fixed real ratios, with an ε-free RMSNorm/LayerNorm witness. Empirical powers are uniformly tight under local regularity at every normalized ratio in a balanced box.
