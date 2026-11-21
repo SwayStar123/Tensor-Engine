@@ -10528,6 +10528,7 @@ epsilon fix) uses eps/m_N for ln_f, agreeing with the engine. Likely a table err
 P180's blind second referee supersedes P164's proposed k/N rule. Eps tracks the statistic on updates where a member
 is selected. The dense regime depends on undeclared token coherence, and the sparse hit-conditioned scale is
 exposure-free. The engine leaves eps undetermined along the exposure axes and reports the derived reading off them.
+
 ## 2026-11-21 — SGD on routed rows reads the selected change
 
 P216 measured a +0.50 expert-count slope for SGD's held router-weight term at fixed width and 1 or 16 positions.
