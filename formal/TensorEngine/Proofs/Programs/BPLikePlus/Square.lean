@@ -81,7 +81,19 @@ abbrev outputHat (k : Fin K) :=
 theorem encoded_xStar_eq (k : Fin K) (ξ : Fin (d + K) → ℝ) :
     GenX.xStar (encMat mat d) (encTr tr d) (encSig σ d) (encPsi μ (CFC.sqrt S) ψ)
       (φ := encPhi μ (CFC.sqrt S) φ) (d + K) (d + k.val) ξ = X k (Z ξ) := by
-  sorry
+  have hk : d + k.val ≤ d + K := Nat.add_le_add_left k.isLt.le d
+  let θ := thetaV mat tr σ φ ψ μ (CFC.sqrt S) K (d + K)
+  -- Register d + b stores the Gaussian expectation defining the user's b-th moment.
+  have hm : (fun b : Fin k.val => eg (fun i : Fin (d + k.val) => GenX.pg θ 4 i i) (d + b.val)) =
+      fun b : Fin k.val => α b := by
+    funext b
+    have hb : d + b.val < d + k.val := Nat.add_lt_add_left b.isLt d
+    rw [eg, dif_pos hb]
+    exact GenX.momStar_eq (encMat mat d) (encTr tr d) (encSig σ d)
+      (encPhi μ (CFC.sqrt S) φ) (encPsi μ (CFC.sqrt S) ψ) (K := d + K) (hb.trans_le hk)
+  -- Restricting the affine row commutes with reading the first d + k coordinates.
+  unfold populationInput rowPrefix zV
+  rw [GenX.xStar, GenX.inpM, dif_pos hk, encSig_add, encPhi_add, encRow_castLE, hm]
 
 local notation "H" => outputHat mat tr σ φ ψ μ S K
 
