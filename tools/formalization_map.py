@@ -703,7 +703,7 @@ ASSUMPTION_DISPOSITIONS = {
                                   "bound over k"),
     "summed router update": ("conditional modelling approximation — a sign, aligned or flat router update keeps the "
                              "descent exponents, with the along part bounded and the rest summed uncorrelated"),
-    "polar router rows": ("upper-bound reading — `selected_rms` proves the selected-row gain is at most the flat "
+    "polar router rows": ("upper-bound reading — `claims.SELECTED_RMS` proves the selected-row gain is at most the flat "
                           "gain times sqrt(N / k). Attainment and the high-position law are unformalised"),
     "selection fixed over a step": ("conditional attainment assumption — re-selection can cancel the held change. "
                                     "The upper side is decided separately"),
