@@ -105,7 +105,42 @@ theorem feedback_partial_normal (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 
       (∑ j : Fin k, if S.reverse k j then S.hatScale ρ k * S.hatPartial ρ k Φ j *
         X (Fin.castLE k.isLt.le j) h else 0) ∂ν) =
       (S.aspect ρ k)⁻¹ * ∫ h, h (Fin.castLE k.isLt.le i) * X k h ∂ν := by
-  sorry
+  let e : Fin k → Fin T := Fin.castLE k.isLt.le
+  let w (j : Fin k) : ℝ := if S.reverse k j then S.hatScale ρ k * S.hatPartial ρ k Φ j else 0
+  have hm (t : Fin T) : MemLp (X t) 2 ν := by
+    rw [funext (feedbackInput_eq_stage S ρ t)]
+    exact TransposeBounds.memLp_input F ρ (P.freeze_pl _) t.isLt
+  -- Since i is reverse to k, its covariance row is supported on that reverse class.
+  have hcov (j : Fin k) : ((F).stage ρ T).cov i j = if S.reverse k j then
+      S.hatScale ρ i * ∫ h, X (e i) h * X (e j) h ∂ν else 0 := by
+    have hclass : S.sameClass (e i) (e j) ↔ S.reverse k j :=
+      S.sameClass_iff_of_reverse (l := j) hi
+    simpa only [hclass] using feedback_hat_cov S ρ P hρ (e i) (e j)
+  -- The inverse aspect converts the reverse hat variance to the current one.
+  have hscale : (S.aspect ρ k)⁻¹ * S.hatScale ρ i = S.hatScale ρ k := by
+    rw [S.hatScale_of_reverse ρ hi, Spec.aspect, Spec.revScale, Spec.hatScale, inv_div]
+    apply div_mul_div_cancel₀
+    exact (hρ (S.outputClass k)).ne'
+  calc
+    _ = ∫ h, ∑ j : Fin k, w j * (X (e i) h * X (e j) h) ∂ν := by
+      refine integral_congr_ae (ae_of_all _ fun h => ?_)
+      rw [mul_sum]
+      refine sum_congr rfl fun j _ => ?_
+      rw [mul_left_comm (w j) (X (e i) h) (X (e j) h)]
+      simp only [w, ite_mul, zero_mul]
+    _ = ∑ j : Fin k, w j * ∫ h, X (e i) h * X (e j) h ∂ν := by
+      rw [integral_finsetSum univ fun j _ => ((hm (e i)).integrable_mul (hm (e j))).const_mul (w j)]
+      exact sum_congr rfl fun j _ => integral_const_mul _ _
+    -- Stein's identity gives the same sum after the variance conversion on each entry.
+    _ = _ := by
+      rw [feedback_hat_stein S ρ P hρ k Φ hd hp hu i, mul_sum]
+      refine sum_congr rfl fun j _ => ?_
+      rw [hcov j]
+      by_cases hj : S.reverse k j
+      · simp only [w, if_pos hj]
+        rw [← hscale]
+        ring
+      · simp only [w, if_neg hj, zero_mul, mul_zero]
 
 /-- P71 Theorem 1's frozen law satisfies TP3 defn:ZVarDim [A:338] for every differentiable PL unwinding. -/
 theorem feedback_dot_of_unwinding (P : FeedbackPLProgram S T L p) (hρ : ∀ c, 0 < ρ c) (k : Fin T)
