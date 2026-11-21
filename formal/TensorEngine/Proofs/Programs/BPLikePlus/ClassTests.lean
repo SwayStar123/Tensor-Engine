@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.Blocks.GaussRows
+import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.Programs.BPLikePlus.ClassCovariance
 import TensorEngine.Proofs.Programs.BPLikePlus.Widths
 import TensorEngine.Proofs.Programs.General.X.MlpStep
@@ -73,7 +75,30 @@ theorem ClassSeeds.transfer_limit [Fintype C] (hρ : ∀ c, 0 < ρ c)
 /-- A joint test stays PL when its row argument is decoded. -/
 theorem ClassSeeds.decode_test (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) (hf : JointRowPL f) :
     JointRowPL (fun m u => f m (E.decode c u)) := by
-  sorry
+  obtain ⟨Lf, pf, hpl⟩ := hf
+  -- Feed the original registers and the decoded row to the joint test.
+  have h := LocPL.comp_pl hpl (Θ := ℝ) (θ₀ := 0)
+    (F := fun r _ (w : Fin (T + T) → ℝ) => Fin.append (fun i : Fin T => w (Fin.castAdd T i))
+      (E.decode c (fun j : Fin T => w (Fin.natAdd T j))) r) fun r => by
+    induction r using Fin.addCases with
+    | left i =>
+      simp only [Fin.append_left]
+      exact GenX.plx_coord _
+    | right i =>
+      simp only [Fin.append_right, ClassSeeds.decode]
+      by_cases hi : i.val < D
+      · simp only [dif_pos hi]
+        -- A seed in this class is an affine sum of raw row coordinates.
+        by_cases hc : (E.slot.symm ⟨i, hi⟩).1 = c
+        · simp only [if_pos hc]
+          let s := E.slot.symm ⟨i, hi⟩
+          exact (GenX.plx_const (E.mean s.1 s.2)).add (LocPL.finset_sum _ fun j _ =>
+            (GenX.plx_const (CFC.sqrt (E.cov s.1) s.2 j)).mul (GenX.plx_eg_right (E.slot ⟨s.1, j⟩)))
+        · simp only [if_neg hc]
+          exact GenX.plx_const 0
+      · simp only [dif_neg hi]
+        exact GenX.plx_coord _
+  simpa only [JointRowPL, Fin.append_left, Fin.append_right] using GenX.Plx.pl h
 
 /-- A PL test on an affine projection of the actual G-vars has the corresponding Gaussian target. -/
 theorem affine_class_test {d : ℕ} (μ : Fin T → ℝ) (K : Matrix (Fin T) (Fin T) ℝ) (hK : K.PosSemidef)
@@ -81,7 +106,38 @@ theorem affine_class_test {d : ℕ} (μ : Fin T → ℝ) (K : Matrix (Fin T) (Fi
     {Lf : ℝ} {pf : ℕ} (hf : Limits.PseudoLipschitz f Lf pf) :
     JointRowPL (fun _ u => f (v + B *ᵥ u)) ∧
     (∫ u, f (v + B *ᵥ u) ∂(IV.ivRow μ K)) = ∫ z, f z ∂(IV.ivRow (v + B *ᵥ μ) (B * K * Bᵀ)) := by
-  sorry
+  constructor
+  · -- Each affine coordinate reads only the row half of the joint argument.
+    have hcoord (i : Fin d) : GenX.Plx (fun w : Fin (T + T) → ℝ =>
+        (v + B *ᵥ (fun j => w (Fin.natAdd T j))) i) := by
+      change GenX.Plx (fun w : Fin (T + T) → ℝ => v i + ∑ j, B i j * w (Fin.natAdd T j))
+      exact (GenX.plx_const (v i)).add (LocPL.finset_sum _ fun j _ =>
+        (GenX.plx_const (B i j)).mul (GenX.plx_coord (Fin.natAdd T j)))
+    exact GenX.Plx.pl (LocPL.comp_pl hf (Θ := ℝ) (θ₀ := 0)
+      (F := fun i _ (w : Fin (T + T) → ℝ) => (v + B *ᵥ (fun j => w (Fin.natAdd T j))) i) hcoord)
+  · let A := B * CFC.sqrt K
+    let Q := B * K * Bᵀ
+    -- The projected noise has Gram matrix Q for every rank of B and K.
+    have hgram : A * Aᵀ = Q := by
+      dsimp only [A, Q]
+      rw [Matrix.transpose_mul, ← Matrix.mul_assoc, Matrix.mul_assoc B (CFC.sqrt K) _,
+        CLT.sqrt_mul_transpose hK]
+    have hQ : Q.PosSemidef := hgram ▸ Blocks.posSemidef_mul_transpose A
+    have hmap : (stdPi T).map (fun z => A *ᵥ z) = (stdPi d).map (fun z => CFC.sqrt Q *ᵥ z) :=
+      Blocks.map_rows_eq A (CFC.sqrt Q) (hgram.trans (CLT.sqrt_mul_transpose hQ).symm)
+    -- Integrate the same translated test against the two equal centered laws.
+    let g : (Fin d → ℝ) → ℝ := fun z => f ((v + B *ᵥ μ) + z)
+    have hg : Measurable g := hf.continuous.measurable.comp (measurable_const.add measurable_id)
+    have htest : (∫ x, g (A *ᵥ x) ∂(stdPi T)) = ∫ x, g (CFC.sqrt Q *ᵥ x) ∂(stdPi d) := by
+      rw [← integral_map (Blocks.measurable_mulVec A).aemeasurable hg.aestronglyMeasurable,
+        hmap, integral_map (Blocks.measurable_mulVec (CFC.sqrt Q)).aemeasurable hg.aestronglyMeasurable]
+    have hproj : Measurable (fun u => f (v + B *ᵥ u)) :=
+      hf.continuous.measurable.comp (measurable_const.add (Blocks.measurable_mulVec B))
+    rw [IV.ivRow_eq μ K, IV.ivRow_eq (v + B *ᵥ μ) Q,
+      integral_map (IV.measurable_mulVec_add μ (CFC.sqrt K)).aemeasurable hproj.aestronglyMeasurable,
+      integral_map (IV.measurable_mulVec_add (v + B *ᵥ μ) (CFC.sqrt Q)).aemeasurable
+        hf.continuous.measurable.aestronglyMeasurable]
+    simpa only [g, A, Matrix.mulVec_add, Matrix.mulVec_mulVec, add_assoc] using htest
 
 namespace ClassSeeds
 
