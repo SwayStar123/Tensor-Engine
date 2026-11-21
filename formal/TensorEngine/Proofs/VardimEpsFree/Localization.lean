@@ -21,7 +21,59 @@ theorem row_projectMoments_freeze (S : Spec C) (α β γ : ℕ → ℝ) (r : ℝ
 theorem stage_projectMoments_freeze (S : Spec C) (α β γ : ℕ → ℝ) (r : ℝ) (ρ : C → ℝ)
     (h : ∀ b < T, projectMoment (α b) r (β b) = γ b) :
     ((S.projectMoments α r).freeze β).stage ρ T = (S.freeze γ).stage ρ T := by
-  sorry
+  let P := (S.projectMoments α r).freeze β
+  let Q := S.freeze γ
+  change P.stage ρ T = Q.stage ρ T
+  revert h
+  induction T with
+  | zero => exact fun _ => rfl
+  | succ k ih =>
+    intro h
+    have hprev : ∀ b < k, projectMoment (α b) r (β b) = γ b :=
+      fun b hb => h b (Nat.lt_succ_of_lt hb)
+    let st := Q.stage ρ k
+    -- Each input through k reads a common frozen scalar prefix and a common row.
+    have hinput (i : ℕ) (hi : i ≤ k) : st.input P k i = st.input Q k i := by
+      funext z
+      have hφ : P.φ i 0 = Q.φ i 0 :=
+        congrArg (S.φ i) (funext fun b : Fin i => hprev b (b.isLt.trans_le hi))
+      have hrow : P.row st.coef z k = Q.row st.coef z k :=
+        row_projectMoments_freeze S α β γ r hprev st.coef z
+      unfold Stage.input
+      rw [hrow]
+      unfold Spec.rowInput
+      rw [hφ] <;> rfl
+    -- Covariance entries and reverse Gram entries use the same pair expectations.
+    have hpair (i j : ℕ) (hi : i ≤ k) (hj : j ≤ k) :
+        st.expect k (fun z => st.input P k i z * st.input P k j z) =
+          st.expect k (fun z => st.input Q k i z * st.input Q k j z) := by
+      rw [hinput i hi, hinput j hj]
+    have hgram : st.gram P k = st.gram Q k := by
+      funext i j
+      exact congrArg (fun v : ℝ => if S.reverse k i ∧ S.reverse k j then v else 0)
+        (hpair i j i.isLt.le j.isLt.le)
+    have hcross : st.cross P k = st.cross Q k := by
+      funext i
+      exact congrArg (fun f : (ℕ → ℝ) → ℝ =>
+        if S.reverse k i then st.expect k (fun z => z i * f z) else 0) (hinput k le_rfl)
+    -- Equal Gram matrices give equal pseudoinverses, including at singular stages.
+    have hcoef : st.coefVec P ρ k = st.coefVec Q ρ k := by
+      unfold Stage.coefVec
+      rw [hgram, hcross, show P.aspect ρ k = Q.aspect ρ k from rfl]
+    refine (congrArg (fun s : Stage => s.step P ρ k) (ih hprev)).trans ?_
+    change st.step P ρ k = st.step Q ρ k
+    unfold Stage.step
+    refine congr_arg₂ Stage.mk ?_ ?_
+    · funext i j
+      -- Only the new covariance row and column read inputs, both at indices at most k.
+      by_cases hij : (i = k ∧ j ≤ k) ∨ (j = k ∧ i ≤ k)
+      · have hi : i ≤ k := by omega
+        have hj : j ≤ k := by omega
+        simp only [if_pos hij]
+        exact congrArg (fun v : ℝ => if S.sameClass i j then S.hatScale ρ i * v else 0)
+          (hpair i j hi hj)
+      · simp only [if_neg hij]
+    · rw [hcoef]
 
 /-- A frozen row law only reads the scalar prefix used by its input maps. -/
 theorem realLimit_projectMoments_freeze (S : Spec C) (α β γ : ℕ → ℝ) (r : ℝ) (ρ : C → ℝ)
@@ -45,7 +97,29 @@ theorem realLimit_projectMoments_freeze (S : Spec C) (α β γ : ℕ → ℝ) (r
 /-- P71 Prop 13 fixes the causally computed scalar centres at the chosen ratio. -/
 theorem alpha_projectMoments (S : Spec C) (ρ : C → ℝ) (hr : 0 ≤ r) (b : ℕ) :
     (S.projectMoments (S.alpha ρ) r).alpha ρ b = S.alpha ρ b := by
-  sorry
+  let Q := S.projectMoments (S.alpha ρ) r
+  change Q.alpha ρ b = S.alpha ρ b
+  induction b using Nat.strong_induction_on with
+  | _ b ih =>
+    -- Every earlier projected centre lies at the centre of its own interval.
+    have hcentre (t : ℕ) (ht : t < b) :
+        projectMoment (S.alpha ρ t) r (Q.alpha ρ t) = S.alpha ρ t := by
+      rw [ih t ht]
+      exact projectMoment_of_mem (by simpa only [sub_self, abs_zero] using hr)
+    let β := fun t : ℕ => if t < b then Q.alpha ρ t else 0
+    let γ := fun t : ℕ => if t < b then S.alpha ρ t else 0
+    -- The partial freezes and the moment test both read only indices below b.
+    have hfreeze (t : ℕ) (ht : t < b) : projectMoment (S.alpha ρ t) r (β t) = γ t := by
+      simpa only [β, γ, if_pos ht] using hcentre t ht
+    have htest : Q.ψ b (fun t : Fin b => Q.alpha ρ t) = S.ψ b (fun t : Fin b => S.alpha ρ t) :=
+      congrArg (S.ψ b) (funext fun t : Fin b => hcentre t t.isLt)
+    calc
+      Q.alpha ρ b = (Q.freeze β).realLimit ρ (S.momentClass b) (Q.ψ b (fun t => Q.alpha ρ t)) :=
+        Spec.alpha.eq_1 Q ρ b
+      _ = (S.freeze γ).realLimit ρ (S.momentClass b) (S.ψ b (fun t => S.alpha ρ t)) := by
+        rw [htest]
+        exact realLimit_projectMoments_freeze S (S.alpha ρ) β γ r ρ hfreeze (S.momentClass b) _
+      _ = S.alpha ρ b := (Spec.alpha.eq_1 S ρ b).symm
 
 /-- P71 (6.3) takes the exit of the projected execution from the open box. -/
 def staysInMomentBox (S : Spec C) (T : ℕ) (α : ℕ → ℝ) (r : ℝ) (N : C → ℕ) : Set (WIdx S N → ℝ) :=
