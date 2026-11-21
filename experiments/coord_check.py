@@ -20,7 +20,8 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, Mono, derive, parameterize
+from tensor_engine import ADAM, Mono, Undetermined, derive, parameterize
+from tensor_engine.exponents import without_axes
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -31,9 +32,11 @@ BATCH, SEQ = 8, 32
 
 def strip_axis(rules, derivation, axis):
     """Remove the engine's scaling along one axis (the baseline)."""
-    drop = lambda m: Mono.from_dict({a: p for a, p in m.powers if a != axis})  # noqa: E731
+    def drop(value):
+        return value if value is None or isinstance(value, Undetermined) else without_axes(value, (axis,))
+
     stripped = {k: replace(r, multiplier=drop(r.multiplier), init_std=drop(r.init_std), lr=drop(r.lr),
-                           eps=None if r.eps is None else drop(r.eps)) for k, r in rules.items()}
+                           eps=drop(r.eps)) for k, r in rules.items()}
     factors = {k: drop(v) for k, v in derivation.factors.items()}
     return stripped, replace(derivation, factors=factors)
 

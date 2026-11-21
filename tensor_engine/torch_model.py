@@ -602,13 +602,15 @@ class GraphModel(torch.nn.Module):
 
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
-                 base_weight_decay: float | None = None, *, base_betas: tuple[float, float]) -> list[dict]:
+                 base_weight_decay: float | None = None, *, base_betas: tuple[float, float],
+                 undetermined_eps: float | None = None) -> list[dict]:
     """`torch_bridge.param_groups` for a `GraphModel`: one group per parameter copy (named
     ``{engine name}__{layer}``) with its scaled lr, betas (and eps, and weight decay if ``base_weight_decay``); with an
     engine ``optimizer`` descriptor, also how it is updated, for `torch_optim.EngineOptimizer`."""
     return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
                                graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
-                               base_weight_decay=base_weight_decay, base_betas=base_betas)
+                               base_weight_decay=base_weight_decay, base_betas=base_betas,
+                               undetermined_eps=undetermined_eps)
 
 
 def loss_fn(logits: list[torch.Tensor], targets: torch.Tensor) -> torch.Tensor:

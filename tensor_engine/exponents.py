@@ -13,7 +13,7 @@ from functools import lru_cache, reduce, wraps
 from math import gcd, lcm
 from itertools import product
 from operator import attrgetter
-from typing import Iterable, Mapping, Union
+from typing import Collection, Iterable, Mapping, Union
 
 from .errors import DerivationError, ScaleTooComplex, SearchExhausted
 
@@ -643,10 +643,10 @@ def vanishes_where_grows(x: Scale, count: Mono) -> dict[str, Fraction] | None:
     return None if ray is None else dict(ray)
 
 
-def without_axes(x: Scale, prefix: str) -> Scale:
-    """``x`` where every axis named with ``prefix`` is 0 (it drops from each monomial): alike on every slice of the
-    swept axes not so named."""
-    return normal(tuple(tuple(Mono(tuple((a, p) for a, p in m._powers if not a.startswith(prefix))) for m in g)
+def without_axes(x: Scale, axes: str | Collection[str]) -> Scale:
+    """Restrict to the remaining axes, dropping a prefix or a collection of exact names."""
+    drop = axes.__contains__ if not isinstance(axes, str) else lambda name: name.startswith(axes)
+    return normal(tuple(tuple(Mono(tuple((a, p) for a, p in m._powers if not drop(a))) for m in g)
                         for g in _groups(x)))
 
 

@@ -10522,3 +10522,9 @@ grad x width = 0.044 constant over widths 128-8192. CompleteP's reference code (
 epsilon fix) uses eps/m_N for ln_f, agreeing with the engine. Likely a table error.
 
 [Correction: the nanoGPT-mup code claim above is an external source and was not transcribed; the paper-table mismatch remains (`docs/papers/complete_d_p.md:72-79`).]
+
+## 2026-11-21 — Routed eps is undetermined along exposure axes
+
+P180's blind second referee supersedes P164's proposed k/N rule. Eps tracks the statistic on updates where a member
+is selected. The dense regime depends on undeclared token coherence, and the sparse hit-conditioned scale is
+exposure-free. The engine leaves eps undetermined along the exposure axes and reports the derived reading off them.

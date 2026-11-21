@@ -738,7 +738,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             seeds: int = 3, assumptions=None,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
             gauge: Gauge = MultiplierFree(), edit_rules: Callable[[dict], dict] | None = None, step: int = 1,
-            seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN):
+            seed_offset: int = 0, init_law: InitLaw | str = InitLaw.GAUSSIAN,
+            undetermined_eps: float | None = None):
     """Per ratio along ``axis``: every quantity at each seed (an RMS; a parameter gradient's mean square, `_POWER`).
     Returns (derivation, rules, {ratio: {(quantity, name): (value per seed, ...)}}, `Executed`).
 
@@ -752,7 +753,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     one's (`mean_loss`). ``step`` selects the optimizer update to measure: preceding updates use deterministic fresh
     batches, and the reported forward, gradients and delta use one fresh batch immediately before and after the
     selected update. ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module
-    docstring's; ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the
+    docstring's; ``undetermined_eps`` is the actual eps to execute for groups with undetermined rules;
+    ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the
     graph at the measurement's counts (`at_measurement`). The declared use count of every parameter whose rules rest
     on it (a first-step lift, a rank read off the counts: `counted_uses`) is checked against the recorded matrix
     inputs at every size and seed; mismatched or uncountable executed uses raise."""
@@ -786,7 +788,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             model = GraphModel(graph, d, rules, shape, init_law=init_law)
             single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
             opt = EngineOptimizer(param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
-                                               base_betas=base_betas))
+                                               base_betas=base_betas, undetermined_eps=undetermined_eps))
 
             def batch_and_targets():
                 inputs = _inputs(graph, shape, batch, T)

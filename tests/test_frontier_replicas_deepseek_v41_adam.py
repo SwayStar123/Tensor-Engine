@@ -7,7 +7,8 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, DerivationError, Exposure, Mono, TrainingScale, derive_for, export_rules
+from tensor_engine import (ADAM, DerivationError, Exposure, Mono, TrainingScale, Undetermined, derive_for, export_rules,
+                           load_rules)
 from tensor_engine.frontend import trace
 from tensor_engine.parameterization import parameterize
 from tensor_engine.roles import parameter_roles
@@ -49,7 +50,10 @@ def test_deepseek_v41_rules_export_the_exposure_the_clocks_use(replica_tier):
         assert rule.exposure == (routed if name in routed_names else Exposure()), name
         unit = schedule(ADAM.rule_data_for(derivation.params[name].param, derivation.params[name].geometry),
                         training, exposure=Exposure())
-        assert rule.eps - plain[name].eps == unit.eps + (Mono.of(experts="1/2") if name in routed_names else Mono()), name
+        if name in routed_names:
+            assert isinstance(plain[name].eps, Undetermined) and isinstance(rule.eps, Undetermined), name
+        else:
+            assert rule.eps - plain[name].eps == unit.eps, name
         assert rule.lr - plain[name].lr == unit.lr, name  # Adam lr ~ sqrt(B/D) is degree 0 under B,D -> B+e, D+e
 
 
@@ -89,6 +93,9 @@ def test_deepseek_v41_topk_changes_the_exported_exposure_constant(replica_tier):
         "scale": {"kind": "mono", "exponents": {"experts": "-1"}},
         "constant": {"numerator": constant.numerator, "denominator": constant.denominator},
     }
+    eps_entry = data["parameters"][name]["entries"]["eps"]
+    assert eps_entry["status"] == "undetermined" and eps_entry["reason"] == rendered[name].eps.reason
+    assert load_rules(data).rules[name].eps == rendered[name].eps
     default = next(m for m in replica.build(**traced("deepseek_v41", replica_tier).bases).modules()
                    if isinstance(m, deepseek.MoE))
     assert rules("deepseek_v41", "adam", replica_tier)[1][name].exposure.constant == Fraction(

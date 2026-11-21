@@ -3,10 +3,10 @@ rows fall below their fan-in, so their inputs are contractions with built shares
 from dataclasses import replace
 from fractions import Fraction
 
-from tensor_engine import ADAM, Graph, Mono, derive_for, export_rules, parameterize, parts
+from tensor_engine import ADAM, Graph, Mono, MultiplierFree, derive_for, export_rules, parameterize, parts
 from tensor_engine.assumptions import SAMPLED_COUPLED_RULES, Assumptions, Checked
 from tensor_engine.primitives.route import MOE_BASE, moe_block
-from tensor_engine.solve import evaluate_resolved
+from tensor_engine.solve import eps_sized_for, evaluate_resolved
 
 
 def _at_product(d, *names: str):
@@ -154,15 +154,17 @@ def two_branch_moe():
 
 
 def test_a_sampled_rule_read_through_a_redundant_path_is_stated():
-    """mu[embed], mu[W_down1] and mu[W_down2] are sampled. With mu[embed] at its per-axis product, W_router2's eps moves
-    when mu[W_down1] and mu[W_down2] take their per-axis products together but not when either does alone (each
+    """mu[embed], mu[W_down1] and mu[W_down2] are sampled. With mu[embed] at its per-axis product, the optimizer's eps
+    reading for W_router2 moves when both mu[W_down1] and mu[W_down2] take their per-axis products (each
     branch's update is redundant with the other's on the stream): W_router2's eps reads mu[W_down1], so its rule
     states it."""
     d = derive_for(two_branch_moe(), ADAM)
     assert all(d.coupled[f"mu[{name}]"].kind is Checked.SAMPLED for name in ("embed", "W_down1", "W_down2"))
 
     def eps(*moved):
-        return parameterize(_at_product(d, "embed", *moved), ADAM)["W_router2"].eps
+        point = eps_sized_for(_at_product(d, "embed", *moved), ADAM)
+        r = point.params["W_router2"]
+        return ADAM.eps(r, MultiplierFree().multiplier(r))
 
     assert eps("W_down1") == eps() == eps("W_down2") != eps("W_down1", "W_down2")
     assert "W_router2" in d.coupled["mu[W_down1]"].owners

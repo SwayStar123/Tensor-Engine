@@ -702,9 +702,9 @@ class Route(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
+        from ..validate import BASE_EPS, SMALL_SIZES, ConformanceCase, powered_seeds
         kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(16)),
-                  ("gradient_scale", "init"))   # 16 seeds needed: W_router's parameter gradient along experts
+                  ("gradient_scale", "init"), ("undetermined_eps", BASE_EPS / 16))
 
         def graph():
             return moe_block("sqrt_softplus", shared_act="softplus")

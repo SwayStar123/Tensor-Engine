@@ -19,7 +19,7 @@ from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_ST
 from .capture import Capture
 from .errors import DerivationError
 from .calculus import DecayRadius, Optimizer, update_descriptors
-from .exponents import ONE, Envelope, Mono
+from .exponents import ONE, Envelope, Mono, without_axes
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Exposure, TrainingScale, Undetermined,
                   parameter_exposures, parameter_schedules)
@@ -63,6 +63,25 @@ def _schedule_factor(base, factor):
     if isinstance(factor, Undetermined):
         return factor
     return base + factor
+
+
+def _eps_with_exposure(eps: Mono | Envelope | None, exposure: Exposure,
+                       factor: Mono | Undetermined | None) -> Mono | Envelope | Undetermined | None:
+    if eps is None or exposure.scale == ONE:
+        return eps if factor is None else _schedule_factor(eps, factor)
+    axes = exposure.scale.axes
+    reading = without_axes(eps, axes)
+    if isinstance(factor, Undetermined):
+        schedule_reading = f" and schedule {factor}"
+    elif factor is not None and (remaining := without_axes(factor, axes)) != ONE:
+        schedule_reading = f" and schedule factor {remaining} there"
+    else:
+        schedule_reading = ""
+    return Undetermined(
+        f"eps is not a monomial along {', '.join(sorted(axes))} (undeclared dense routed-position coherence, "
+        f"exposure-free sparse hit-conditioned scale, unplaced crossovers at P k/N ~ 1 and hit rate (1 - beta)/beta "
+        f"for a running moment), with derived reading {reading} off those axes{schedule_reading}"
+    )
 
 
 # ----- rendering -------------------------------------------------------------------------------
@@ -228,13 +247,13 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         extra = schedules.get(name)
         coupled_l2 = name in coupled
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
+        eps = _eps_with_exposure(eps, exposures[name], None if extra is None else extra.eps)
         wd = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value)
         beta1, beta2 = ONE, ONE
         if extra:
             lr = _schedule_factor(lr, extra.lr)
             beta1, beta2 = extra.one_minus_beta1, extra.one_minus_beta2
             wd = _schedule_factor(wd, extra.weight_decay)
-            eps = _schedule_factor(eps, extra.eps)
             if coupled_l2:
                 wd = (extra.weight_decay_gradient_coupled if isinstance(extra.weight_decay_gradient_coupled, Undetermined)
                       else alpha + r.grad + extra.weight_decay_gradient_coupled)

@@ -238,7 +238,7 @@ class FeatureSoftmax(Primitive):
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..calculus import ADAM, FLAT_SPECTRUM
-        from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
+        from ..validate import BASE_EPS, SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
         from .depth_read import final_gain_mean
         from .route import MEMBER_CHANGE, MEMBER_CHANGE_CAP, MOE_BASE, ROUTER_RANK, ROUTER_RANK_CAP, moe_block
         predicted = (("forward", "routed"), ("grad", "gate"), ("grad", "glu"), ("grad", "W_router"),
@@ -246,6 +246,7 @@ class FeatureSoftmax(Primitive):
         along = (("delta", "routed", ROUTED_CHANGE), ("delta", "scores", WEIGHTS_CHANGE),
                  ("param", "W_router", ROUTER_SUM), *((q, name, SELECTED_WEIGHTS) for q, name in predicted))
         kwargs = (("ratios", (1, 2, 4)), ("base", MOE_BASE), ("batch", 2), ("seq", 16), ("seeds", powered_seeds(13)),
+                  ("undetermined_eps", BASE_EPS / 16),
                   ("gradient_scale", "init"))   # 13 seeds needed: ln_f's parameter gradient along experts
 
         def graph():

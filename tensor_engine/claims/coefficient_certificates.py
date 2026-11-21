@@ -135,6 +135,7 @@ from typing import TYPE_CHECKING
 
 from ..exponents import Mono
 from ..graph import ONE_HOT, POSITION_INDEX
+from ..sde import Undetermined
 from ..activations import ACTIVATIONS
 from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
@@ -938,8 +939,10 @@ class Config:
     def lr(self, param: str) -> Q:
         return Q(theta("eta"), self.rules[param].lr)
 
-    def eps(self, param: str) -> Q | None:
+    def eps(self, param: str) -> Q | Unavailable | None:
         e = self.rules[param].eps
+        if isinstance(e, Undetermined):
+            return Unavailable(f"{param}: {e}")
         return None if e is None else Q(theta("eps"), e)
 
 
@@ -1533,6 +1536,9 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
         t.reason = kind.reason
         return
     eta, k, eps = cfg.lr(p), cfg.mult(p), cfg.eps(p)
+    if isinstance(eps, Unavailable):
+        t.reason = eps.reason
+        return
     averaging = delta.averaged
     if op.kind == "linear":
         x = fwd[op.inputs[0].name]
@@ -1821,6 +1827,9 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
                     "Gaussian input")
         return
     eta, k, eps = cfg.lr(p), cfg.mult(p), cfg.eps(p)
+    if isinstance(eps, Unavailable):
+        t.reason = eps.reason
+        return
     s2, n = cfg.init(op).sq(), cfg.size(op.inputs[0].dims)
     cites, assumptions = _merge(*[r for r in (u, delta, pre, x) if r is not None and isinstance(r, Reading)])
     side = []

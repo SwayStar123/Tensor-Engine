@@ -19,10 +19,11 @@ from fractions import Fraction
 
 import torch
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, Undetermined, derive_for, parameterize
 from tensor_engine.assumptions import Structure
 from tensor_engine.calculus import FLAT_SPECTRUM, Orthogonal, counted_rank
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
+from tensor_engine.exponents import ONE, without_axes
 from tensor_engine.newton_schulz import (NEWTON_SCHULZ, NEWTON_SCHULZ_LINEAR_GAIN as GAIN, NEWTON_SCHULZ_STEPS,
                                          orthogonal_saturated_branch, spectrum_status)
 from tensor_engine import newton_schulz
@@ -181,11 +182,13 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
                     base_depth=None, other=None, lr: float = 0.02, virtual: int = 32, sample: int = 256,
                     limit_seeds: int = 2, finite_seeds: int = 3, eps: float | None = None, derivation=None,
                     gradients: bool = False, gradient_row: tuple[int, tuple[str, int]] | None = None,
+                    fixed_exposure: bool = False,
                     **limit_kwargs) -> Comparison:
     """Train ``graph`` under the engine's rules for ``optimizer`` in the limit (``limit_seeds`` samples of
     ``virtual`` particles per base unit) and at the widths ``ratios`` (``finite_seeds`` each); ``other``: ratios of the
     other axes (depth, ...) in both. ``eps``: Adam's base damping in both (default none: with the engine's eps an
     exponent where eps dominates the gradient makes the limit asymptotic only beyond any width a finite run reaches).
+    ``fixed_exposure`` uses the optimizer's eps reading on a slice holding every exposure axis at its base.
     ``gradients``: also compare each tensor's loss gradient (rows named ``"grad <tensor>"``). A value or gradient some
     limit seed refuses (`Trace.refused`) is not compared; every seed's statements and refusals are kept. Finite traces
     are reduced to per-row mean squares one seed at a time. ``gradient_row=(step, (tensor, layer))`` takes precedence
@@ -193,6 +196,14 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
     discard other recorded rows before the next seed."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=("depth",))
     rules = parameterize(d, optimizer)
+    if fixed_exposure:
+        scaled = {"width"} | {axis for axis, ratio in (other or {}).items() if ratio != 1}
+        for name, rule in rules.items():
+            if isinstance(rule.eps, Undetermined) and rule.exposure.scale != ONE:
+                axes = rule.exposure.scale.axes
+                assert not axes & scaled, (name, axes, scaled)
+                eps_on_slice = without_axes(optimizer.eps(d.params[name], rule.multiplier), axes)
+                rules[name] = replace(rule, eps=eps_on_slice)
     traces = []
     for seed in range(limit_seeds):
         trace = LimitModel(graph, d, rules, optimizer, base, base_depth, other, base_lr=lr, virtual=virtual,
