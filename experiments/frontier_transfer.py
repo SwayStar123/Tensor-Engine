@@ -16,6 +16,7 @@ import torch.nn.functional as F
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from experiments.frontier_check import DEVICE, text
+from experiments.frontier_transfer_report import cell_key, report_eps_settings
 from tensor_engine import derive_for
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import MOONLIGHT, PRESETS
@@ -194,10 +195,12 @@ def transfer_report(rows: list[dict], model: str, arm: str, axis: str, values: l
     """Validate the sweep and evaluate transfer from the base-size learning rate."""
     if seeds != 3:
         raise ValueError("the preregistered report requires exactly three seeds")
+    rows = [row for row in rows if (row["model"], row["arm"], row["axis"]) == (model, arm, axis)]
+    if not rows:
+        raise ValueError("incomplete sweep: no matching cells")
+    eps_settings = report_eps_settings(rows)
     by_cell = {}
     for row in rows:
-        if row["model"] != model or row["arm"] != arm or row["axis"] != axis:
-            continue
         key = (row["value"], row["log2_lr"], row["seed"])
         if key in by_cell:
             raise ValueError(f"duplicate cell {key}")
@@ -235,7 +238,7 @@ def transfer_report(rows: list[dict], model: str, arm: str, axis: str, values: l
     if not zero_sets[0] or any(names != zero_sets[0] for names in zero_sets[1:]):
         raise ValueError("transferred-LR cells do not share a nonempty set of zero-exponent modules")
     modules = module_change_intervals(module_rows)
-    return {"tie_rule": "lowest log2_lr", "selected_log2_lr": {str(v): selected[v] for v in values},
+    return {**eps_settings, "tie_rule": "lowest log2_lr", "selected_log2_lr": {str(v): selected[v] for v in values},
             "module_log2_lr": module_lr,
             "movement_grid_intervals": max(indices) - min(indices),
             "movement_accepts": max(indices) - min(indices) <= 1, "modules": modules}
@@ -282,12 +285,6 @@ def smoke(model: str, arm: str) -> dict:
     if not result["optimizer_groups"]:
         raise RuntimeError(f"{model} {arm} smoke constructed no optimizer groups")
     return result
-
-
-def cell_key(rec: dict) -> tuple:
-    """Identify one run."""
-    return (rec["model"], rec["arm"], rec["axis"], rec["value"], rec.get("width"),
-            rec.get("depth"), rec.get("experts"), rec["log2_lr"], rec["seed"], rec["steps"], rec.get("batch"))
 
 
 def done_cells(path: str) -> set:

@@ -751,6 +751,10 @@ class Primitive:
         """Whether one executed use contributes one outer product to its matrix gradient; undeclared by default."""
         return False
 
+    def reads_gradient_linearity(self, op: Op) -> bool:
+        """Whether this use can select a step rule by gradient linearity."""
+        return False
+
     def deferred_inputs(self, op: Op) -> tuple[int, ...]:
         """For a stream-updating op: the inputs whose (block-local) parameters act only on what earlier blocks wrote
         into the stream, so the solver maximises them after this op's write (`solve._objective_order`), as the

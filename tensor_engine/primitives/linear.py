@@ -1,4 +1,4 @@
-"""linear: y = factor * W x, contracting trailing feature dims with a weight matrix (also convolutions and tied uses)."""
+"""Contract trailing feature dims with a weight matrix, including convolutions and tied uses."""
 from __future__ import annotations
 
 import math
@@ -10,7 +10,8 @@ import numpy as np
 from .. import lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_ALIGNMENT, BACKWARD_CLT_CONSTANT, PER_BLOCK_ACTION,
                            POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, ROUTED_POSITION_ALIGNMENT,
-                           SELECTED_BUILT_ROWS, TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT, Propagation)
+                           SELECTED_BUILT_ROWS, TRAINED_GAIN_READING, UNDRAWN_INIT_READING, VANISHING_Z_DOT,
+                           Propagation)
 from ..crossover import BaseCount
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
@@ -21,8 +22,8 @@ from ..netsor import MatMul, Outside
 from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, BuiltShare, Cat, Do, Else,
-                        Emit, Expr, Flag, If, Let, MaxOf, Need, OnTestedInput, Or, PropagationGain, Ref, Scale, Str, StrIn,
-                        Sub, Sum, Under, UpdateGains, Var, claim, present_, str_eq)
+                        Emit, Expr, Flag, If, Let, MaxOf, Need, OnTestedInput, Or, PropagationGain, Ref, Scale, Str,
+                        StrIn, Sub, Sum, Under, UpdateGains, Var, claim, present_, str_eq)
 from .base import (MAPS, PARAM, POSITION, POSITION_WISE, SUBGAUSSIAN, Accumulation, Dependence, PositionMap, Primitive,
                    Sums, Tail, UnsupportedFirstStepError, bounded, derived_factor, gradient_formed, param_along, passes,
                    per_entry_support, rescaled, sign_symmetric_draw, stored_std, unknown_value, weight_gradient,
@@ -33,7 +34,8 @@ from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementEr
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
 STRUCTURE, RANK, ROUTED = Str("structure"), Var("rank"), Var("routed_output")
-_USED_FAN_IN = If(Flag("transpose"), Var("param_fan_out"), Var("param_fan_in"))   # the fans as used (a tied head transposed)
+# The fans as used, including a tied head transposed.
+_USED_FAN_IN = If(Flag("transpose"), Var("param_fan_out"), Var("param_fan_in"))
 FAN_OUT = If(Flag("transpose"), Var("param_fan_in"), Var("param_fan_out"))
 # a one-hot input selects one weight entry per output (claims.LINEAR_LOOKUP): the rules read the layer as a sum over
 # fan-in 1 of an O(1) input, whether or not the one-hot dim grows
@@ -43,8 +45,14 @@ FAN_IN = If(Flag("selects"), Scale("LINEAR_LOOKUP", "fan_in", _USED_FAN_IN), _US
 # dense branch is a plain use
 DENSE_POSITIONS = Else(Attr("positions"), ONE_)
 ROUTED_MEMBER = And(present_(Var("support_over_size")), present_(Attr("support")))
-ROUTED_POSITIONS = MaxOf(claim("ROUTED_EFFECTIVE_POSITIONS", positions=DENSE_POSITIONS, top=Attr("support"),
-                              members=Var("support_over_size")))
+
+
+def _routed_positions(positions: Expr) -> Expr:
+    return MaxOf(claim("ROUTED_EFFECTIVE_POSITIONS", positions=positions, top=Attr("support"),
+                       members=Var("support_over_size")))
+
+
+ROUTED_POSITIONS = _routed_positions(DENSE_POSITIONS)
 POSITIONS = Else(Attr("action_positions"),
                  If(ROUTED_MEMBER, ROUTED_POSITIONS, DENSE_POSITIONS))
 BACKWARD_POSITIONS = Else(Attr("backward_action_positions"), POSITIONS)     # declared P_eff of the transposed action
@@ -55,8 +63,7 @@ ROUTED_ROWS = Else(ROUTED, Var("routed_group_size"))
 ROUTED_STEP = And(ROUTED_MEMBER, present_(ROUTED_ROWS))
 # The executed mean counts every use, including uses that share gradient directions.
 HARD_POSITIONS = Need(Attr("uses"), "hard position count (uses)")
-HARD_HITS = MaxOf(claim("ROUTED_EFFECTIVE_POSITIONS", positions=HARD_POSITIONS, top=Attr("support"),
-                       members=Var("support_over_size")))
+HARD_HITS = _routed_positions(HARD_POSITIONS)
 # Invert SPARSE_RMS, the equality case of SELECTED_RMS, on the per-position gradient.
 ALIGNED_ROUTED_SHIFT = Sum(
     Scale("SPARSE_RMS", "active", Sub(ROUTED_ROWS, Attr("support")), term=0),
@@ -202,7 +209,8 @@ def spatial(op, ctx) -> dict:
     """A convolution's executed spatial attributes (`torch_ops.convolution`)."""
     attrs = op.attrs.get("spatial")
     if attrs is None:
-        raise UnsupportedMeasurementError(f"{op.kind} convolution {op.output.name}: spatial attributes were not recorded")
+        raise UnsupportedMeasurementError(
+            f"{op.kind} convolution {op.output.name}: spatial attributes were not recorded")
     return {key: ctx.size(value) if isinstance(value, Dim) else value for key, value in attrs.items()}
 
 
@@ -347,6 +355,9 @@ class Linear(Primitive):
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     propagation_fan_out = FAN_OUT       # the rows of the matrix whose init action on a change `DELTA` reads
+
+    def reads_gradient_linearity(self, op) -> bool:
+        return semantics.condition(ROUTED_STEP, op)
 
     def propagation_gains(self, op, assumptions, share) -> tuple:
         """The delta rule's built and CLT gains at the given built share."""
@@ -551,7 +562,8 @@ class Linear(Primitive):
             active = share if over in summed else ONE
             sums.append(Accumulation("input gradient", fo + total_size(members) + active,
                                      contribution - factor - entry - g + active / 2,
-                                     trained + ((ALIGNED_MEMBERS,) if members else ()) + (routed if over in summed else ())))
+                                     trained + ((ALIGNED_MEMBERS,) if members else ())
+                                     + (routed if over in summed else ())))
         if op.param.trainable:
             sums.append(weight_gradient(op, d, self.gradient_positions(op, d.graph)))
         return tuple(sums)
@@ -583,7 +595,7 @@ class Linear(Primitive):
                        BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top)]
         return tuple(counts)
 
-    # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
+    # Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS).
     def lipschitz_layouts(self, op):
         return True                    # checks a convolution's channel axis
 
@@ -644,7 +656,8 @@ class Linear(Primitive):
     def netsor(self, op, ctx):
         """A matrix of iid Gaussians (a plain, untransposed, ungrouped use with the Gaussian init law)."""
         from ..init_law import InitLaw
-        excluded = ((op.attrs.get("transpose"), "a transposed use"), (op.attrs.get("kernel") is not None, "a convolution"),
+        excluded = ((op.attrs.get("transpose"), "a transposed use"),
+                    (op.attrs.get("kernel") is not None, "a convolution"),
                     ("embedding" in op.attrs, "an embedding lookup"), (op.param.group_dims, "a grouped weight"),
                     (ctx.init_law != InitLaw.GAUSSIAN, f"initialised with the {ctx.init_law.value} law"),
                     (op.factor is None, "scaled by a factor the engine derives"))
@@ -669,8 +682,8 @@ class Linear(Primitive):
         from ..step_constants import (GAUSSIAN_ROWS, SCALED_ROWS, PointMass, GradientLaw, StepRule, dense_columns,
                                       mixed_gaussian, scaled, union_mass, varies, with_profile)
         if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
-            raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
-                                   "grouped use")
+            raise FirstStepRefused(
+                f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or grouped use")
         ctx, p, x = sc.ctx, op.param, xs[0]
         factor, sigma, selects = ctx.factor(op), weight_std(op, ctx), _selects(op)
         rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
@@ -678,8 +691,7 @@ class Linear(Primitive):
         copies = ctx.numel(op.inputs[0].dims) // fan_in          # the uncontracted (prefix) coordinates
 
         def backward(g):
-            # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
-            # outputs); a one-hot input has no gradient
+            # LINEAR_BACKWARD_RANDOM gives E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 for iid Gaussian rows.
             if selects:
                 return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0, profile=None, along=INDEPENDENT, radial=1.0),)
             orthogonal_rows = rows if ctx.init_law == InitLaw.ORTHOGONAL else None
@@ -702,8 +714,8 @@ class Linear(Primitive):
                     raise UnsupportedFirstStepError(self.kind, op, f"a gradient coupled to {g.coupled.input.name}, not "
                                                                    "its input")
                 g = scaled(g, math.sqrt(g.coupled.energy))
-            return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
-                               not selects, 0.0 if selects else sc.pair_correlation(x),
+            return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x,
+                               stored, not selects, 0.0 if selects else sc.pair_correlation(x),
                                sc.coherence(op, x, g, None if selects else fan_in))
         # independent zero-mean rows: entries independent along the output axes, whatever the input's; input axes it
         # carries (not summed) keep their correlation, not derived here
@@ -733,8 +745,10 @@ class Linear(Primitive):
         between them gives the summed uses unequal scales, a law not derived)."""
         per_copy = profile.reshape(copies, rows)
         if not np.allclose(per_copy, per_copy[0]):
-            raise UnsupportedFirstStepError(self.kind, op, "a gradient profile (`Stat.profile`) that differs between the "
-                                                           "uncontracted coordinates the weight's gradient sums")
+            raise UnsupportedFirstStepError(
+                self.kind, op,
+                "a gradient profile (`Stat.profile`) that differs between the uncontracted coordinates the weight's "
+                "gradient sums")
         return per_copy[0]
 
     def limit(self, op, model, xs, layer, name):
@@ -743,7 +757,7 @@ class Linear(Primitive):
 
 
 def drawn(p) -> bool:
-    """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
+    """Whether ``p``'s init is an i.i.d. zero-mean draw (`init_law.base_law`)."""
     return p.init_law in (None, "normal")
 
 

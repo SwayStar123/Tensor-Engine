@@ -32,6 +32,7 @@ from ..exponents import mono_max
 from ..onset import (TRAINED_ALIGNMENT, Orders, common_parts, forward_sweep, init_forward, orders, zero_at_init,
                      zero_init_params)
 from ..primitives import of
+from ..sde import ExposureUndetermined
 from ..solve import DerivationError
 from . import BASE_EPS
 from .nulltest import PARTICLE_UNCALIBRATED, particle_dominated, particle_t, particle_threshold
@@ -580,6 +581,20 @@ def limit_rows(graph, derivation, rules, optimizer, base, base_depth, ratios, *,
         if damped:
             raise LimitRefusal("onset and nondegeneracy orders cannot represent exposure-only damping for "
                                + ", ".join(damped))
+    if limit_kwargs.get("exposure_base_eps") is not None:
+        for name, hyper in model.hyper.items():
+            rule = rules[name]
+            if (hyper.eps is None or not isinstance(rule.eps, ExposureUndetermined)
+                    or rule.eps.at_base(model.eps_ratios)):
+                continue
+            r = derivation.params[name]
+            if optimizer.below_damping_degree(r.param, r.geometry) is None:
+                continue
+            # Read the optimizer's damping statistic before projection onto the limit's width ray.
+            expected = optimizer.eps(r, rule.multiplier)
+            if rule.eps.known != expected:
+                raise LimitRefusal("onset and nondegeneracy orders cannot represent the exposure eps scaling for "
+                                   f"{name} (limit uses {rule.eps.known}, derivation uses {expected})")
     trace = model.train(tokens, targets, steps, inputs)
     rows = tp_orders(trace, len(trace.values) - 1)
     noise_refused = {}

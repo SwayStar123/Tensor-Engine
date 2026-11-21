@@ -486,6 +486,36 @@ def test_tp_comparison_refuses_exposure_only_damping(monkeypatch):
         compare(d.graph, d, rendered, ADAM, MOE_BASE, None, None, **options)
 
 
+def test_tp_comparison_refuses_changed_exposure_eps_exponent_with_both_bases(monkeypatch):
+    from tensor_engine.errors import LimitRefusal
+    from tensor_engine.tp.compare import compare
+    from tensor_engine.tp.program import LimitModel, to_scalar
+    from tensor_engine.tp.series import Scalar
+
+    d, rendered = _derive(topk_moe(True, top=2), ADAM)
+    base = {**MOE_BASE, "experts": d.graph.dims["experts"].base_size}
+    options = dict(base_eps=1e-8, exposure_base_eps=1e-7, virtual=4, sample=4)
+    model = LimitModel(d.graph, d, rendered, ADAM, base, **options)
+    changed = {}
+    for name, rule in rendered.items():
+        if isinstance(rule.eps, ExposureUndetermined) and "width" in rule.eps.axes:
+            actual = model.hyper[name].eps
+            expected = ADAM.eps(d.params[name], rule.multiplier)
+            assert actual == Scalar(options["exposure_base_eps"]) * to_scalar(rule.eps.known, model.ratios)
+            if actual.exp != to_scalar(expected, model.ratios).exp:
+                changed[name] = rule.eps.known, expected
+    assert changed
+
+    def unexpected_train(*args, **kwargs):
+        pytest.fail("comparison trained a limit whose damping exponent it cannot analyse")
+
+    monkeypatch.setattr(LimitModel, "train", unexpected_train)
+    with pytest.raises(LimitRefusal, match="cannot represent the exposure eps scaling") as refused:
+        compare(d.graph, d, rendered, ADAM, base, None, None, **options)
+    assert any(f"{name} (limit uses {actual}, derivation uses {expected})" in str(refused.value)
+               for name, (actual, expected) in changed.items())
+
+
 def test_mono_top_requires_and_uses_an_exact_reference_size():
     """A Mono k needs its reference size, which the exposure, the claims' base count and the selected-mean centering
     read (k = 2 of N = 8 at the base: centering (1 / 2)^(1/2), the scores being an input, even under SGD, whose

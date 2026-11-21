@@ -1,6 +1,9 @@
+import json
+
 import pytest
 
-from experiments.frontier_transfer import module_change_intervals, transfer_report
+from experiments.frontier_transfer import EPS, done_cells, module_change_intervals, transfer_report
+from experiments.frontier_transfer_report import cell_key, report_group, unique
 
 
 def test_module_change_intervals_applies_zero_slope_null():
@@ -31,6 +34,7 @@ def sweep_rows():
             for seed in range(3):
                 rows.append({"model": "replica", "arm": "engine", "axis": "width", "value": width,
                              "width": width, "depth": 2, "experts": 1, "log2_lr": lr, "seed": seed,
+                             "steps": 10, "exposure_eps_policy": "fixed across exposure", "exposure_base_eps": EPS,
                              "status": "complete", "val": losses[width][lr], "test": 1.0, "train": 1.0,
                              "parameter_update": 0.1,
                              "module_changes": {"projection": width ** (0.1 * (seed - 1))},
@@ -43,6 +47,8 @@ def test_transfer_report_selects_per_size_lr_and_measures_grid_movement():
 
     assert report["selected_log2_lr"] == {"16": -9, "32": -7}
     assert report["module_log2_lr"] == -9
+    assert report["exposure_eps_policy"] == "fixed across exposure"
+    assert report["exposure_base_eps"] == EPS
     assert report["movement_grid_intervals"] == 2
     assert report["movement_accepts"] is False
     assert report["modules"][0]["zero_in_interval"] is True
@@ -86,3 +92,23 @@ def test_transfer_report_tie_uses_lower_lr_exponent():
     report = transfer_report(rows, "replica", "engine", "width", [16, 32], [-9, -8, -7], 3)
 
     assert report["selected_log2_lr"]["16"] == -9
+
+
+@pytest.mark.parametrize("override", [{"exposure_eps_policy": "different policy"}, {"exposure_base_eps": 2 * EPS}])
+def test_exposure_eps_distinguishes_resume_cells_and_mixed_reports_are_refused(tmp_path, override):
+    rows = sweep_rows()
+    original = rows[0]
+    changed = {**original, **override}
+    path = tmp_path / "sweep.jsonl"
+    path.write_text(json.dumps(original) + "\n", encoding="utf-8")
+
+    done = done_cells(path)
+    assert cell_key(original) in done
+    assert cell_key(changed) not in done
+    message = "requires one exposure eps policy and value"
+    with pytest.raises(ValueError, match=message):
+        transfer_report([changed, *rows[1:]], "replica", "engine", "width", [16, 32], [-9, -8, -7], 3)
+    merged = unique([*rows, changed])
+    assert original in merged and changed in merged
+    with pytest.raises(ValueError, match=message):
+        report_group(("replica", "engine", "width", 10, (("depth", 2), ("experts", 1)), None), merged)

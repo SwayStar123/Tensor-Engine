@@ -1482,10 +1482,11 @@ def _routed_linear_unit(queries: dict) -> None:
         if not routed:
             del op.attrs["support_over"]
             del op.attrs["support"]
-        q, expected = _call({"backward": rules.backward}, "backward", op, [Mono()], (), Mono(), scales,
-                            Mono(), None, Assumptions(), "shared")
-        queries[q] = expected
-    queries[q.replace(" gradient_linear=1 ", " ")] = ERROR
+        args = (op, [Mono()], (), Mono(), scales, Mono(), None, Assumptions(), "shared")
+        fields = _call_fields("backward", *args)
+        queries[_query("backward", fields)] = _expected_answer({"backward": rules.backward}, "backward", *args)
+    del fields["gradient_linear"]
+    queries[_query("backward", fields)] = ERROR
 
 
 def _frontier_shortconv_growing_unit(queries: dict) -> None:
@@ -1805,7 +1806,7 @@ def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
     module = importlib.import_module(__name__)
     real = _op_fields
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(module, "_op_fields", lambda op: {**real(op), "subgaussian_input": "0"})
+        patch.setattr(module, "_op_fields", lambda op, a: {**real(op, a), "subgaussian_input": "0"})
         assert _flag_mismatches(_flag_queries(("act_ranges",)))
 
 
@@ -3328,8 +3329,8 @@ def test_slots_attribute_witness_encoding(monkeypatch):
     _assert_attribute_encoding({key: witness})
     real = _op_fields
 
-    def discard(op):
-        fields = real(op)
+    def discard(op, a):
+        fields = real(op, a)
         fields["slots"] = "q|k|v|beta|decay"
         return fields
 
@@ -3740,14 +3741,20 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
     module = importlib.import_module(__name__)
     # Emptying _op_fields for every op suppresses every witness field, so one key detects it.
     key = next(iter(witnesses))
-    monkeypatch.setattr(module, "_op_fields", lambda op: {})
+
+    def empty(op, a):
+        fields = real(op, a)
+        fields.clear()
+        return fields
+
+    monkeypatch.setattr(module, "_op_fields", empty)
     with pytest.raises((AssertionError, KeyError)):
         _assert_attribute_encoding({key: witnesses[key]})
     monkeypatch.setattr(module, "_op_fields", real)
     for key, witness in witnesses.items():
         *_, field, _ = witness
-        def discard(op):
-            result = real(op)
+        def discard(op, a):
+            result = real(op, a)
             if op.kind == key[0]:
                 result.pop(field, None)
             return result
@@ -3785,8 +3792,8 @@ def test_rule_attribute_values_cannot_be_discarded(monkeypatch, field, encoded, 
     serialize()
     real = _op_fields
 
-    def discard(value):
-        fields = real(value)
+    def discard(op, a):
+        fields = real(op, a)
         fields[field] = discarded.split("=", 1)[1]
         return fields
 

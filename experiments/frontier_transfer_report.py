@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from experiments.reporting import bootstrap_optimum, mean_spread, quadratic_optimum, regret
 
 SIZE_AXES = ("width", "depth", "experts")
+EXPOSURE_EPS_FIELDS = ("exposure_eps_policy", "exposure_base_eps")
 
 
 def load(patterns: list[str]) -> list[dict]:
@@ -45,13 +46,24 @@ def load(patterns: list[str]) -> list[dict]:
     return rows
 
 
+def cell_key(rec: dict) -> tuple:
+    """Identify one run."""
+    return (rec["model"], rec["arm"], rec["axis"], rec["value"], rec.get("width"), rec.get("depth"),
+            rec.get("experts"), rec["log2_lr"], rec["seed"], rec["steps"], rec.get("batch"),
+            *(rec[field] for field in EXPOSURE_EPS_FIELDS))
+
+
+def report_eps_settings(rows: list[dict]) -> dict:
+    """The exposure eps settings shared by a report's rows."""
+    settings = {tuple(row[field] for field in EXPOSURE_EPS_FIELDS) for row in rows}
+    if len(settings) != 1:
+        raise ValueError("a report requires one exposure eps policy and value")
+    return dict(zip(EXPOSURE_EPS_FIELDS, settings.pop()))
+
+
 def unique(rows: list[dict]) -> list[dict]:
     """The last record of each run (the same run in several files, or run twice, counts once)."""
-    last = {}
-    for r in rows:
-        last[(r["model"], r["arm"], r["axis"], r["value"], r.get("width"), r.get("depth"), r.get("experts"),
-              r["log2_lr"], r["seed"], r["steps"], r.get("batch"))] = r
-    return list(last.values())
+    return list({cell_key(row): row for row in rows}.values())
 
 
 def mean_or_inf(xs: list[float]) -> float:
@@ -95,9 +107,11 @@ def fmt(x: float) -> str:
 
 
 def report_group(key: tuple, rows: list[dict]) -> None:
+    eps = report_eps_settings(rows)
     model, arm, axis, steps, fixed, batch = key
     fixed_text = ", ".join(f"{a}={v}" for a, v in fixed)
     print(f"== {model} {arm} axis={axis} steps={steps} batch={batch}" + (f" ({fixed_text})" if fixed_text else ""))
+    print(f"  exposure eps: {eps['exposure_eps_policy']} ({eps['exposure_base_eps']})")
     by_value = defaultdict(list)
     for r in rows:
         by_value[r["value"]].append(r)

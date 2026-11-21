@@ -398,7 +398,7 @@ class LimitModel:
         geometry = param_geometry(graph)
         exposure_axes = {axis for rule in rules.values() for axis in rule.exposure.scale.axes}
         # The limit sends the width ratio to infinity and holds unspecified axes at their bases.
-        eps_ratios = {**dict.fromkeys(exposure_axes, 1.0), **self.ratios, "width": math.inf}
+        self.eps_ratios = {**dict.fromkeys(exposure_axes, 1.0), **self.ratios, "width": math.inf}
         self.init: dict[str, Scalar | None] = {}     # effective weight's init scale (multiplier folded in)
         for name, p in graph.params.items():
             r = rule_for(rules, name, p.trainable)
@@ -407,7 +407,7 @@ class LimitModel:
             else:
                 lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
                 try:
-                    eps = resolve_eps(r.eps, eps_ratios, base_eps, exposure_base_eps, allow_undamped=True,
+                    eps = resolve_eps(r.eps, self.eps_ratios, base_eps, exposure_base_eps, allow_undamped=True,
                                       render=lambda known, base: Scalar(base) * to_scalar(known, self.ratios))
                 except DerivationError as error:
                     raise LimitRefusal(f"{name}: {error}") from error

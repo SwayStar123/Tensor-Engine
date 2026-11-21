@@ -25,8 +25,6 @@ from .sde import (OPTIMUM_TRANSFER, B, D, CertificateStatus, CorrectorStatus, Ex
                   TrainingScale, Undetermined, parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives import of
-from .primitives.linear import ROUTED_STEP, Linear
-from .rulelang.semantics import condition
 from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, eps_mismatch, eps_sized_for,
                     steps_grow_with_gradient)
 from .roles import ParamRole, parameter_roles
@@ -77,8 +75,9 @@ def _eps_with_exposure(eps: Mono | Envelope | None, exposure: Exposure,
         return Undetermined(factor.reason)
     axes = exposure.scale.axes
     known = without_axes(eps, axes) + without_axes(ONE if factor is None else factor, axes)
-    return ExposureUndetermined("Eps crosses from a dense window set by undeclared routed-position coherence to a sparse "
-                                "hit-conditioned window, with no derived crossover.", known, frozenset(axes))
+    return ExposureUndetermined(
+        "Eps crosses from a dense window set by undeclared routed-position coherence to a sparse hit-conditioned "
+        "window, with no derived crossover.", known, frozenset(axes))
 
 
 # ----- rendering -------------------------------------------------------------------------------
@@ -160,9 +159,9 @@ def refusal(d: Derivation, optimizer: Optimizer,
             training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
     """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""
     stepped = d.stepped
-    routed = {op.param.name for op in d.graph.ops if op.param is not None and op.param.name in stepped
-              and isinstance(of(op), Linear) and condition(ROUTED_STEP, op)}
-    for name in sorted(routed):
+    reads_linearity = {op.param.name for op in d.graph.ops if op.param is not None and op.param.name in stepped
+                       and of(op).reads_gradient_linearity(op)}
+    for name in sorted(reads_linearity):
         r = d.params[name]
         if optimizer.gradient_linear(r.param, r.geometry) == (name not in d.assumptions.nonlinear_steps):
             continue

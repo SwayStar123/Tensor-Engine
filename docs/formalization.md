@@ -2726,7 +2726,9 @@ derivations.
   homogeneity for every primitive (their shifts depend on parameters, factors, sizes, and channels).
 - **A real derivation needing a case split.** Find one and certify it; the branched proof is exercised by a synthetic
   union and a Lean control, but the repository-wide scan remains incomplete as above.
-- **Routed linear soundness.** The flat built action and aligned M/P shift have rule equivalence and lack soundness theorems.
+- **Routed linear soundness.** The executable rule reads the flat built action on selected rows and applies the aligned
+  M/P shift. The hand-written delta equivalence in `GenRulesDelta.lean` excludes a live flat selected-row init action.
+  Soundness of the flat built action and the aligned M/P shift is open.
 - **Per-term claim attainment.** Needs, per claim term, a configuration-specific attainment argument (not a random
   witness: Sinkhorn's bounded-logit regime and null cotangents show a witness is not sufficient), terms ineligible for
   lower bounds unless witnessed (a 2026-10-12 attempt was reverted). It also needs structured provenance from each
