@@ -56,12 +56,16 @@ ROUTED_ROWS = Else(ROUTED, Var("routed_group_size"))
 ALIGNED_ROUTED_SHIFT = Sum(
     Scale("SPARSE_RMS", "active", Sub(ROUTED_ROWS, Attr("support")), term=0),
     claim("ROUTED_POSITION_MEAN", hits=ROUTED_POSITIONS, positions=DENSE_POSITIONS))
+FLAT_ROUTED = And(str_eq(STRUCTURE, "flat"), present_(ROUTED))
+
+
+def _selected(e: Expr) -> Expr:
+    return Under((POLAR_ROUTER_ROWS,), claim("SELECTED_RMS", x=e, total=ROUTED, active=Attr("support")))
 
 
 def _forward_gains(part: str) -> Expr:
     gains = UpdateGains(FAN_IN, FAN_OUT, STRUCTURE, POSITIONS, RANK, part)
-    return If(And(str_eq(STRUCTURE, "flat"), present_(ROUTED)),
-              Under((POLAR_ROUTER_ROWS,), claim("SELECTED_RMS", x=gains, total=ROUTED, active=Attr("support"))),
+    return If(FLAT_ROUTED, _selected(gains),
               If(And(str_eq(STRUCTURE, "aligned"),
                      And(Flag("linear_aligned_step"), And(ROUTED_MEMBER, present_(ROUTED_ROWS)))),
                  Under((ROUTED_POSITION_ALIGNMENT,), Sum(gains, ALIGNED_ROUTED_SHIFT)), gains))
@@ -122,8 +126,13 @@ def _into(channel: str, e: Expr) -> Expr:
 def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
     """(BUILT, CLT, SPLIT_DELTA, DELTA) with W's init action on dx read on a matrix of ``fan_out`` rows
     (claims.PROPAGATION_SPLIT): the use's own fan-out, or a broadcast stack's (`grouped.PROPAGATION_FAN_OUT`)."""
-    built = If(present_(SHARE), Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "built"), DX, K), NOTHING)
-    clt = Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "clt"), DX, K)
+    built_gain = PropagationGain(FAN_IN, fan_out, SHARE, "built")
+    selected_built = _selected(built_gain)
+    clt_gain = PropagationGain(FAN_IN, fan_out, SHARE, "clt")
+    built = If(present_(SHARE), Sum(SIGMA, If(FLAT_ROUTED, selected_built, built_gain), DX, K), NOTHING)
+    clt = Sum(SIGMA, clt_gain, DX, K)
+    random_gain = If(And(FLAT_ROUTED, present_(SHARE)), MaxOf(Cat(selected_built, clt_gain)),
+                     PropagationGain(FAN_IN, fan_out, SHARE))
     # a use carrying a route's selection (``support_over``, every such use: values, gates, router): its change splits
     # into parts the route reads aligned across the members in "shared" (an update's and a grown map's coherent action,
     # a built part) and parts uncorrelated across them in "local" (the CLT action; the update's and grown map's own
@@ -136,7 +145,7 @@ def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
     whole = If(And(StrIn(Str("channel"), ("shared", "local")), present_(Var("support_over_size"))), split,
                Let("updates", Sum(GAINS, K),
                    # random part of W @ dx; a random W rotates a shared change into a local one
-                   Let("random", Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE), DX, K),
+                   Let("random", Sum(SIGMA, random_gain, DX, K),
                        Do(If(SHARED, Emit("local", Ref("random")), NOTHING),
                           Acting(Cat(Sum(Var("mu"), Ref("updates"), X),                # dW @ x
                                      If(SHARED, NOTHING, Ref("random")),

@@ -675,6 +675,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Flat routed updates and built changes read the same rows](findings_log.md#2026-11-21--flat-routed-updates-and-built-changes-read-the-same-rows)
 - [SGD on routed rows reads the selected change](findings_log.md#2026-11-21--sgd-on-routed-rows-reads-the-selected-change)
 - [Routed eps is undetermined along exposure axes](findings_log.md#2026-11-21--routed-eps-is-undetermined-along-exposure-axes)
 - [A part of a change through routing flips: a route's selection held where its flips are dominated](findings_log.md#2026-11-20--a-part-of-a-change-through-routing-flips-a-routes-selection-held-where-its-flips-are-dominated)

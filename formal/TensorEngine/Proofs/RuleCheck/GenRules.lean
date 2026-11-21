@@ -198,7 +198,7 @@ theorem propagationGainPart_split {fi fo : Exp} {share : Option Exp} {pg : Exp}
       exact (Prod.mk.inj (Except.ok.inj (congrFun h {}))).1.symm
 
 def routedLinearRows (op : OpInfo) : Option Exp :=
-  op.routedOutput.orElse fun _ => if op.routedGroup = 1 then op.supportOver else none
+  op.routedOutputSize.orElse fun _ => if op.routedGroup = 1 then op.supportOver else none
 
 private def alignedRoutedShift (op : OpInfo) : RuleM (List Exp) := do
   let active ← oneTerm op.support.toList
@@ -211,7 +211,7 @@ private def alignedRoutedShift (op : OpInfo) : RuleM (List Exp) := do
 
 private theorem eval_linearRoutedRows (env : Env) :
     eval env Gen.linearRoutedRows = pure (routedLinearRows env.op).toList := by
-  cases hr : env.op.routedOutput <;> by_cases hg : env.op.routedGroup = 1 <;>
+  cases hr : env.op.routedOutputSize <;> by_cases hg : env.op.routedGroup = 1 <;>
     simp [Gen.linearRoutedRows, eval, Env.var, routedLinearRows, Option.orElse, hr, hg]
 
 private theorem eval_linearAlignedRoutedShift (env : Env) :
@@ -223,7 +223,7 @@ private theorem eval_linearAlignedRoutedShift (env : Env) :
 /-- Flat routed maps read the selected rows. Aligned routed maps also read the fraction of positions hitting a row. -/
 def selectedLinearGains (op : OpInfo) (how : String) (gains : RuleM (List Exp)) : RuleM (List Exp) :=
   if how = "flat" then
-    match op.routedOutput with
+    match op.routedOutputSize with
     | some total => do
       let gs ← gains
       claimTerms SELECTED_RMS [("x", gs), ("total", [total]), ("active", op.support.toList)] false
@@ -245,15 +245,15 @@ theorem linearUpdateGains_of_sign {op : OpInfo} {rank : Option RankSetting} :
 theorem linearUpdateGains_of_unrouted {op : OpInfo} {how : String} {rank : Option RankSetting}
     (h : routedLinearRows op = none) :
     linearUpdateGains op how rank = updateGains (fans op).1 (fans op).2 how (positionsOf op) rank := by
-  have hr : op.routedOutput = none := by
-    cases ho : op.routedOutput <;> simp_all [routedLinearRows, Option.orElse]
+  have hr : op.routedOutputSize = none := by
+    cases ho : op.routedOutputSize <;> simp_all [routedLinearRows, Option.orElse]
   by_cases hflat : how = "flat" <;> simp [linearUpdateGains, selectedLinearGains, hflat, h, hr]
 
 private theorem selectedLinearGains_bind {α : Type} (op : OpInfo) (how : String) (m : RuleM α)
     (gains : α → RuleM (List Exp)) :
     selectedLinearGains op how (m >>= gains) = (m >>= fun a => selectedLinearGains op how (gains a)) := by
   by_cases hflat : how = "flat"
-  · cases hr : op.routedOutput <;> simp [selectedLinearGains, hflat, hr, bind_assoc]
+  · cases hr : op.routedOutputSize <;> simp [selectedLinearGains, hflat, hr, bind_assoc]
   · by_cases ha : how = "aligned" ∧ op.linearAlignedStep ∧ op.supportOver.isSome ∧ op.support.isSome ∧
         (routedLinearRows op).isSome <;>
       simp [selectedLinearGains, hflat, ha, bind_assoc]
@@ -281,7 +281,7 @@ private theorem eval_selectedLinearGains (env : Env) (gain : Expr) :
     simp only [hhow, pure_bind]
     by_cases hflat : how = "flat"
     · subst how
-      cases hr : env.op.routedOutput <;> simp [selectedLinearGains, hr]
+      cases hr : env.op.routedOutputSize <;> simp [selectedLinearGains, hr]
     · by_cases ha : how = "aligned"
       · subst how
         cases hl : env.op.linearAlignedStep <;> simp [selectedLinearGains, *] <;>

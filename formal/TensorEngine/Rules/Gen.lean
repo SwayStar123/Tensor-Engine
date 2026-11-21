@@ -260,7 +260,7 @@ def linearFanIn : Expr :=
 
 /-- `primitives.grouped.BUILT` -/
 def groupedBuilt : Expr :=
-  (.ite (.not (.absent linearShare)) (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn groupedPropagationFanOut linearShare "built")) (.change 0)) (.var .factor)) .none)
+  (.ite (.not (.absent linearShare)) (.sum (.sum (.sum (.var .sigma) (.ite (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput)))) (.claim Claims.SELECTED_RMS (.cons "x" (.propagationGain linearFanIn groupedPropagationFanOut linearShare "built") (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false) (.propagationGain linearFanIn groupedPropagationFanOut linearShare "built"))) (.change 0)) (.var .factor)) .none)
 
 /-- `primitives.grouped.CLT` -/
 def groupedClt : Expr :=
@@ -300,7 +300,7 @@ def linearGains : Expr :=
 
 /-- `primitives.grouped.DELTA` -/
 def groupedDelta : Expr :=
-  (.ite (.and (.strIn (.var .channel) ["shared", "local"]) (.not (.absent (.var .supportOverSize)))) groupedSplitDelta (.letE "updates" (.sum linearGains (.var .factor)) (.letE "random" (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn groupedPropagationFanOut linearShare "whole")) (.change 0)) (.var .factor)) (.seq (.ite (.strIn (.var .channel) ["shared"]) (.emit "local" (.ref "random")) .none) (.acting (.cons (.sum (.sum (.var .mu) (.ref "updates")) (.input 0)) (.cons (.ite (.strIn (.var .channel) ["shared"]) .none (.ref "random")) (.cons (.sum (.sum (.var .grown) (.ref "updates")) (.change 0)) .nil))) [1] [2] true)))))
+  (.ite (.and (.strIn (.var .channel) ["shared", "local"]) (.not (.absent (.var .supportOverSize)))) groupedSplitDelta (.letE "updates" (.sum linearGains (.var .factor)) (.letE "random" (.sum (.sum (.sum (.var .sigma) (.ite (.and (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput)))) (.not (.absent linearShare))) (.maxOf (.cat (.claim Claims.SELECTED_RMS (.cons "x" (.propagationGain linearFanIn groupedPropagationFanOut linearShare "built") (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false) (.propagationGain linearFanIn groupedPropagationFanOut linearShare "clt"))) (.propagationGain linearFanIn groupedPropagationFanOut linearShare "whole"))) (.change 0)) (.var .factor)) (.seq (.ite (.strIn (.var .channel) ["shared"]) (.emit "local" (.ref "random")) .none) (.acting (.cons (.sum (.sum (.var .mu) (.ref "updates")) (.input 0)) (.cons (.ite (.strIn (.var .channel) ["shared"]) .none (.ref "random")) (.cons (.sum (.sum (.var .grown) (.ref "updates")) (.change 0)) .nil))) [1] [2] true)))))
 
 /-- `primitives.linear.BACKWARD_POSITIONS` -/
 def linearBackwardPositions : Expr :=
@@ -364,7 +364,7 @@ def linearForward : Expr :=
 
 /-- `primitives.linear.BUILT` -/
 def linearBuilt : Expr :=
-  (.ite (.not (.absent linearShare)) (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut linearShare "built")) (.change 0)) (.var .factor)) .none)
+  (.ite (.not (.absent linearShare)) (.sum (.sum (.sum (.var .sigma) (.ite (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput)))) (.claim Claims.SELECTED_RMS (.cons "x" (.propagationGain linearFanIn linearFanOut linearShare "built") (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false) (.propagationGain linearFanIn linearFanOut linearShare "built"))) (.change 0)) (.var .factor)) .none)
 
 /-- `primitives.linear.CLT` -/
 def linearClt : Expr :=
@@ -376,7 +376,7 @@ def linearSplitDelta : Expr :=
 
 /-- `primitives.linear.DELTA` -/
 def linearDelta : Expr :=
-  (.ite (.and (.strIn (.var .channel) ["shared", "local"]) (.not (.absent (.var .supportOverSize)))) linearSplitDelta (.letE "updates" (.sum linearGains (.var .factor)) (.letE "random" (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut linearShare "whole")) (.change 0)) (.var .factor)) (.seq (.ite (.strIn (.var .channel) ["shared"]) (.emit "local" (.ref "random")) .none) (.acting (.cons (.sum (.sum (.var .mu) (.ref "updates")) (.input 0)) (.cons (.ite (.strIn (.var .channel) ["shared"]) .none (.ref "random")) (.cons (.sum (.sum (.var .grown) (.ref "updates")) (.change 0)) .nil))) [1] [2] true)))))
+  (.ite (.and (.strIn (.var .channel) ["shared", "local"]) (.not (.absent (.var .supportOverSize)))) linearSplitDelta (.letE "updates" (.sum linearGains (.var .factor)) (.letE "random" (.sum (.sum (.sum (.var .sigma) (.ite (.and (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput)))) (.not (.absent linearShare))) (.maxOf (.cat (.claim Claims.SELECTED_RMS (.cons "x" (.propagationGain linearFanIn linearFanOut linearShare "built") (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false) (.propagationGain linearFanIn linearFanOut linearShare "clt"))) (.propagationGain linearFanIn linearFanOut linearShare "whole"))) (.change 0)) (.var .factor)) (.seq (.ite (.strIn (.var .channel) ["shared"]) (.emit "local" (.ref "random")) .none) (.acting (.cons (.sum (.sum (.var .mu) (.ref "updates")) (.input 0)) (.cons (.ite (.strIn (.var .channel) ["shared"]) .none (.ref "random")) (.cons (.sum (.sum (.var .grown) (.ref "updates")) (.change 0)) .nil))) [1] [2] true)))))
 
 /-- `primitives.linear.PARAM_ACTIVATION` -/
 def linearParamActivation : Expr :=

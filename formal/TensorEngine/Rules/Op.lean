@@ -105,6 +105,16 @@ structure OpInfo where
   defect : Option Exp := none        -- attrs.get("defect") (none: exact)
   insertsConstant : Bool := false    -- spatial_transform: padding inserts a nonzero constant
 
+/-- `vocabulary._routed_output`: a matrix output dimension can carry only a declared selection. -/
+def OpInfo.routedOutputSize (op : OpInfo) : Option Exp :=
+  op.supportOver.bind fun _ => op.routedOutput
+
+@[simp] theorem OpInfo.routedOutputSize_of_no_support {op : OpInfo} (h : op.supportOver = none) :
+    op.routedOutputSize = none := by simp [OpInfo.routedOutputSize, h]
+
+@[simp] theorem OpInfo.routedOutputSize_of_no_output {op : OpInfo} (h : op.routedOutput = none) :
+    op.routedOutputSize = none := by cases hs : op.supportOver <;> simp [OpInfo.routedOutputSize, hs, h]
+
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and the norm's input scale `exact` (which evaluation's
     `ctx.saturate` reads). `require_le` and `emit` are the effects of `RuleM`. -/

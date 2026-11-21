@@ -1570,7 +1570,8 @@ POLAR_ROUTER_ROWS = Stated(
     "(claims.SELECTED_RMS: all its energy on them), an upper bound at every reading. Attained at init where its R "
     "positions per step are at most about min(fan_in, N) (each position's own descent times a common factor) and in "
     "training where routed inputs align with its row space; with more positions at isotropic init it is "
-    "max(fan_in - m / 2, fan_in / 2), m = R k / N, so the router's lr there is below its maximal one. The grown part's "
+    "max(fan_in - m / 2, fan_in / 2), m = R k / N, so the router's lr there is below its maximal one. The built part "
+    "is read on the same rows, attaining the bound when fan_in >> k. The grown part's "
     "backward still reads spread rows (`per-block grown action`), which a later gradient on the same rows can exceed")
 
 SUMMED_ROUTER_UPDATE = Stated(

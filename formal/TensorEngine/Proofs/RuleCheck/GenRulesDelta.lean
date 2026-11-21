@@ -102,15 +102,31 @@ def linearInit (σ pg k : Exp) (dx : Option Exp) : Option Exp := sumOpt [some σ
 def linearGrown (gs : List Exp) (k : Exp) (gr dx : Option Exp) : List (Option Exp) :=
   (gs.map (·.add k)).map fun u => sumOpt [gr, some u, dx]
 
+/-- The unsplit init action takes the dense branch if there is no change or the use has no flat routed reading. -/
+private theorem wholeInitGuard_false (env : Env) (st : String) (dx : Option Exp) (dr : List (Option Exp))
+    (hst : structureOf env.op env.ctx.assumptions = pure st) (hdxs : env.dxs = dx :: dr)
+    (hrows : dx = none ∨ st ≠ "flat" ∨ env.op.routedOutputSize = none) :
+    holds env (.and (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput))))
+      (.not (.absent (.builtShare (.change 0))))) = pure false := by
+  by_cases hflat : st = "flat"
+  · subst st
+    cases hr : env.op.routedOutputSize with
+    | none => simp [hst, hr]
+    | some e =>
+      have hdx : dx = none := by simpa [hr] using hrows
+      simp [hst, hr, hdxs, hdx, nth, need, optTerm]
+  · simp [hst, hflat]
+
 /-- The generated delta of a linear op in its unsplit branch (`Unsplit`: not summed by a route, or any use outside the
-    shared and local channels) in channel `channel`: the step's action, the init part's (in the shared channel emitted
-    to the local one instead; in prop_grown routed to prop) and the grown part's (in prop routed to prop_grown). -/
+    shared and local channels) when the init action uses the dense gain. The shared channel emits the init part to
+    local, prop_grown routes it to prop, and prop routes the grown part to prop_grown. -/
 theorem delta_linear_eq (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option RankSetting) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : linearUpdateGains op st rk = pure gs) (pg k : Exp)
     (hf : ctx.factor = some k)
     (x σ : Exp) (mu gr dx : Option Exp)
     (hpg : ∀ d ∈ dx, propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions d) = pure pg)
+    (hrows : dx = none ∨ st ≠ "flat" ∨ op.routedOutputSize = none)
     (xr : List Exp) (dr : List (Option Exp)) (hun : Unsplit op ctx) :
     delta op (x :: xr) (dx :: dr) (some ⟨some σ, mu, gr⟩) ctx
       = (do
@@ -126,10 +142,13 @@ theorem delta_linear_eq (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st 
     rcases hun with hpl | ⟨h1, h2⟩
     · simp [show op.supportOver = none from hpl]
     · simp [h1, h2]
+  have hguard (env : Env) (hop : env.op = op) (hctx : env.ctx = ctx) (hdxs : env.dxs = dx :: dr) :=
+    wholeInitGuard_false env st dx dr (by simpa only [hop, hctx] using hst) hdxs
+      (by simpa only [hop] using hrows)
   obtain ⟨pg0, hn⟩ : ∃ pg0, propagationGain (fans op).1 (fans op).2 none = pure pg0 := ⟨_, rfl⟩
   funext s
   simp [delta, hk, hst, hrank, hug, hf, hb, nth, need, ctxFactor, emitAll_eq, linearUpdates, linearInit,
-    linearGrown, Gen.linearShare, eval]
+    linearGrown, Gen.linearShare, hguard, eval]
   by_cases hsh : ctx.channel = "shared"
   · cases mu <;> cases gr <;> cases dx <;>
       simp [hpg, hn, hsh, emitAll_eq, keep, sumOpt, List.filterMap_map, ← List.map_eq_flatMap, List.map_map,
@@ -153,6 +172,7 @@ theorem delta_linear_run (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st
     (hf : ctx.factor = some k)
     (x σ : Exp) (mu gr dx : Option Exp)
     (hpg : ∀ d ∈ dx, propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions d) = pure pg)
+    (hrows : dx = none ∨ st ≠ "flat" ∨ op.routedOutputSize = none)
     (xr : List Exp) (dr : List (Option Exp)) (s : Effects) (hun : Unsplit op ctx) :
     (delta op (x :: xr) (dx :: dr) (some ⟨some σ, mu, gr⟩) ctx).run s
       = .ok (keep (linearUpdates gs k x mu
@@ -162,7 +182,7 @@ theorem delta_linear_run (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st
           ((if ctx.channel = "shared" then (linearInit σ pg k dx).toList else []).map fun e => ("local", e)) ++
           ((if ctx.channel = "prop_grown" then (linearInit σ pg k dx).toList else []).map fun e => ("prop", e)) ++
           ((if ctx.channel = "prop" then keep (linearGrown gs k gr dx) else []).map fun e => ("prop_grown", e)) }) := by
-  rw [delta_linear_eq op hk ctx st hst rk hrank gs hug pg k hf x σ mu gr dx hpg xr dr hun]
+  rw [delta_linear_eq op hk ctx st hst rk hrank gs hug pg k hf x σ mu gr dx hpg hrows xr dr hun]
   rfl
 
 /-- The generated delta of a routed linear op (`support_over` present) in the shared channel, for a live update of

@@ -3405,6 +3405,34 @@ def test_a_rank_one_polar_router_step_is_refused_at_16_positions_per_step(step):
         _fixed_k_growing_experts(RANK_ONE_STEPS[step])
 
 
+@pytest.mark.parametrize("axis", ["experts", "granularity"], ids=["fixed-k", "growing-k"])
+def test_flat_router_init_reads_the_active_fan_out(axis):
+    # Grow the fan-in faster than the total rows so the CLT init cap does not hide the built bound.
+    graph = moe_block("sqrt_softplus", shared_act="softplus").along({"width": F_(2), axis: F_(1)})
+    d = derive_for(graph, MUON)
+    router = _op_of(d.graph, "W_router")
+    fan_in, fan_out = read_fans(router)
+    active = router.attrs["support"]
+    param = d.params["W_router"]
+    assert param.structure == "flat" and POLAR_ROUTER_ROWS in d.stated
+
+    built_gain, clt_gain = claims.PROPAGATION_SPLIT.exponent(
+        sigma=ONE, fan_in=fan_in, fan_out=active, dx=ONE, factor=ONE, share=ONE)
+    assert param.sigma == -built_gain
+
+    dense = replace(router, attrs={key: value for key, value in router.attrs.items()
+                                   if key not in ("support", "support_over")})
+    assert read_fans(dense) == (fan_in, fan_out)
+    x, dx = d.forward[router.inputs[0].name], d.delta[router.inputs[0].name]
+    # Put the selected built term at the CLT scale so the mixed reading still exercises both gains.
+    built_size = dx + clt_gain - built_gain
+    assumptions = replace(d.assumptions, propagation=Propagation(((router.output.name, built_size),)))
+    p = rules.ParamScales(param.sigma, None)
+    for op, channel in ((dense, "prop"), (router, "prop"), (router, "local"), (router, "shared")):
+        ctx = _Context(assumptions, channel=channel, factor=ONE)
+        assert rules.delta(op, [x], [dx], p, ctx) == [param.sigma + clt_gain + dx]
+
+
 def test_auto_muon_reads_the_router_on_its_selected_rows_at_16_fixed_positions():
     """A growing expert count with 16 fixed positions per step: the router reads a fixed rank above one, a flat Muon
     update (master read it "one", aligned) whose use carries the selection, so its update is read on the selected

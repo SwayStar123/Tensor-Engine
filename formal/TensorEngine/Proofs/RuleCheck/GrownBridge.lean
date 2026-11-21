@@ -105,7 +105,7 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
     cases hso : op.supportOver with
     | none =>
       rw [delta_linear_run op hk { ctx with channel := "shared" } st hst rk hrank gs hug Exp.one k hf x σ (some g) none
-        none (fun _ hd => absurd hd (by simp)) xr _ s (.inl hso)] at hd
+        none (fun _ hd => absurd hd (by simp)) (.inl rfl) xr _ s (.inl hso)] at hd
       simp [sumOpt_none3, linearUpdates, linearInit, linearGrown, List.map_map] at hd
       obtain ⟨rfl, rfl⟩ := hd
       simp only [List.drop_length, List.map_nil, List.append_nil]

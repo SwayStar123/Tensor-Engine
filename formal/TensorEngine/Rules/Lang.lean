@@ -167,7 +167,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .overSize => do return [← need env.op.over "attrs[over]"]
   | .blockSize => do return [← need env.op.block "attrs[block].size"]
   | .kernelSize => do return [← need env.op.kernel "attrs[kernel]"]
-  | .routedOutput => pure env.op.routedOutput.toList
+  | .routedOutput => pure env.op.routedOutputSize.toList
   | .routedGroupSize => pure (if env.op.routedGroup = 1 then env.op.supportOver.toList else [])
   | .supportOverSize => pure env.op.supportOver.toList
   | .group => pure env.op.group.toList

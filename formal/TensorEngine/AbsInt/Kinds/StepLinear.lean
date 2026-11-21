@@ -24,14 +24,16 @@ theorem linear_step_channels {op : OpInfo} (hk : op.kind = "linear") {ctx : Ctx}
     (m.add (gu.add k)).add x ∈ tS ∧
       (dS = none → dL = none → dP = none → dG = none → tS = [(m.add (gu.add k)).add x] ∧ tL = [] ∧ tP = [] ∧
         tG = []) := by
+  have hrows (dx : Option Exp) : dx = none ∨ st ≠ "flat" ∨ op.routedOutputSize = none :=
+    .inr (.inr (OpInfo.routedOutputSize_of_no_support hpl))
   have e1 := delta_linear_eq op hk { ctx with channel := "shared" } st hst rk hrank [gu] hug pg k hf x σ (some m)
-    g dS (fun d _ => hpg d) [] [] (.inl hpl)
+    g dS (fun d _ => hpg d) (hrows dS) [] [] (.inl hpl)
   have e2 := delta_linear_eq op hk { ctx with channel := "local" } st hst rk hrank [gu] hug pg k hf x σ none g dL
-    (fun d _ => hpg d) [] [] (.inl hpl)
+    (fun d _ => hpg d) (hrows dL) [] [] (.inl hpl)
   have e3 := delta_linear_eq op hk { ctx with channel := "prop" } st hst rk hrank [gu] hug pg k hf x σ none g dP
-    (fun d _ => hpg d) [] [] (.inl hpl)
+    (fun d _ => hpg d) (hrows dP) [] [] (.inl hpl)
   have e4 := delta_linear_eq op hk { ctx with channel := "prop_grown" } st hst rk hrank [gu] hug pg k hf x σ none
-    g dG (fun d _ => hpg d) [] [] (.inl hpl)
+    g dG (fun d _ => hpg d) (hrows dG) [] [] (.inl hpl)
   simp [deltaChannels, e1, e2, e3, e4] at h
   obtain ⟨hts, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
   simp only [Prod.mk.injEq] at hts

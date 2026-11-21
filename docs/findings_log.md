@@ -10533,3 +10533,9 @@ statistic conditioned on a hit. At base exposure the engine renders the derived 
 P216 measured expert-count slopes of +0.50 for SGD and +0.02 for Adam in the held router-weight term. The
 gradient-linear rule reads the selected RMS times M/P under balanced exposure and coherent hits, with M of order
 max(1, Pk/N). This removes the excess expert-count factor on the sparse ray.
+
+## 2026-11-21 — Flat routed updates and built changes read the same rows
+
+P310 DIFF 1 traced the router's excess expert-count factor to mismatched RMS readings. The flat update and the
+built change now read the same selected rows, with the built bound attained where fan-in dominates k. The
+built-limited router init scales as sqrt(k)/fan-in, removing the expert-count factor at fixed k.
