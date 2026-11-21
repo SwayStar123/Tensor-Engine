@@ -2070,7 +2070,7 @@ class Assumptions:
         and like the CLT over the rest. A sum over copies (an expand's backward, a broadcast parameter's gradient; its
         copy dims, read as one): identical copies, or neither identical nor mean-zero (read coherent as a stated upper
         bound, `provenance.CopySum.bound`). An averaged count (`graph.AVERAGED`: attention's keys, a pool's block, a
-        delta rule's memory, a route's top k, a depth read's stack): the average over a growing count is read as a
+        delta rule's memory, a route's top k): the average over a growing count is read as a
         coherent (LLN) sum, its Cauchy-Schwarz bound (`provenance.COHERENT_AVERAGE`). None (default): derived from the
         graph's structure by `derive` (`provenance.coherent_reads`); a tuple overrides it, naming dims of
         `rules.coherence_dims` (`provenance.CopySum.over` for a sum over copies) and, for a linear use or a delta rule's
