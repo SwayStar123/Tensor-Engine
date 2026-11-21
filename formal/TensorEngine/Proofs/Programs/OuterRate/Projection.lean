@@ -233,6 +233,12 @@ private theorem zRow_prefix_labels {m n : ℕ} (A : ℕ → Fin m) (B : ℕ → 
   let S' := fun a => GenX.stG B tr σ φ a (θ' a)
   let live := usedLater A J
   let slot := fun (q : Fin 5) (s : ℕ) => q = 0 ∨ q = 2 ∨ (q = 3 ∧ live s)
+  -- Frozen inputs ignore the moment slots, including when the two parameter arrays differ.
+  have inp {m b : ℕ} (p p' : GenX.ParG m) (a : ℕ) (u : Fin b → ℝ) :
+      GenX.inpM σ φ p b a u = GenX.inpM σ φ p' b a u := by
+    by_cases h : a ≤ b
+    · simp only [GenX.inpM, dif_pos h, φ, Outer.phiH]
+    · simp only [GenX.inpM, dif_neg h]
   have ansA (a : ℕ) {b : ℕ} (U : Fin b → Fin 2 → ℝ) (f : ℕ → ℝ) (t : ℕ) :
       GenX.aRow A tr (θ a) U f t = f t := GenX.aRow_star A tr σ φ Outer.psi0 U f t
   have ansB (a : ℕ) {b : ℕ} (U : Fin b → Fin 2 → ℝ) (f : ℕ → ℝ) (t : ℕ) :
@@ -267,7 +273,7 @@ private theorem zRow_prefix_labels {m n : ℕ} (A : ℕ → Fin m) (B : ℕ → 
       have gram : GenX.gramG A tr σ φ k (θ k) = GenX.gramG B tr σ φ k (θ' k) := by
         funext a b
         unfold GenX.gramG
-        rw [funext oldZ]
+        simp only [oldZ, inp (θ k) (θ' k)]
       have chol (s t) : cholRec (cls A tr) (GenX.gramG A tr σ φ k (θ k)) s t =
           cholRec (cls B tr) (GenX.gramG B tr σ φ k (θ' k)) s t := by
         rw [gram]
@@ -282,7 +288,7 @@ private theorem zRow_prefix_labels {m n : ℕ} (A : ℕ → Fin m) (B : ℕ → 
           by_cases hc : cls A tr t = oppClass A tr k
           · rw [if_pos hc, if_pos ((opp _ _).1 hc)]
             apply congrArg₂ (· - ·)
-            · simp only [ansA, ansB, oldZ]
+            · simp only [ansA, ansB, oldZ, inp (θ k) (θ' k)]
             · apply sumSame hkJ
               intro u hu
               simp only [chol, ansA, ansB]
@@ -341,7 +347,7 @@ private theorem zRow_prefix_labels {m n : ℕ} (A : ℕ → Fin m) (B : ℕ → 
           GenX.newD A tr σ φ (θ (k + 1)) (S k e) = GenX.newD B tr σ φ (θ' (k + 1)) (S' k e) := by
         have hz : (fun s => S k e s 0) = fun s => S' k e s 0 := oldZ e
         unfold GenX.newD
-        rw [hz, lam k hl]
+        rw [hz, lam k hl, inp (θ (k + 1)) (θ' (k + 1))]
         simp only [L]
         apply congrArg (fun x : ℝ => GenX.pg (θ' (k + 1)) 3 k k *
           (GenX.inpM σ φ (θ' (k + 1)) k k (fun s => S' k e s 0) - x))

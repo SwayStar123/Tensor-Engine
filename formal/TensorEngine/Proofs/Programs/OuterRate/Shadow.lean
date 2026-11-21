@@ -57,7 +57,7 @@ theorem locPL_mean_rootRate {T : Type*} [SeminormedAddCommGroup T] {k : ℕ}
         fun_prop)
     intro u
     dsimp only [W]
-    rw [abs_of_nonneg (by positivity)]
+    rw [abs_of_nonneg (mul_nonneg hL (pow_nonneg (by positivity : 0 ≤ 1 + ‖u‖ + ‖u‖) p))]
     calc L * (1 + ‖u‖ + ‖u‖) ^ p ≤ L * (2 * (1 + ‖u‖)) ^ p :=
           mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) (by linarith) p) hL
       _ = (L * 2 ^ p) * (1 + ‖u‖) ^ p := by rw [mul_pow, mul_assoc]
@@ -83,6 +83,8 @@ theorem locPL_mean_rootRate {T : Type*} [SeminormedAddCommGroup T] {k : ℕ}
     · exact hfrozen
   apply rootRate_of_polynomial_bound (C := 1 + |mW|) (q := 1) hbad hB herr
   intro n hn E hgood
+  -- Outside the exceptional set the parameter lies in the unit ball of the local PL bound.
+  change ¬ 1 ≤ ‖θ n E - t‖ at hgood
   have ht : ‖θ n E - t‖ ≤ 1 := (lt_of_not_ge hgood).le
   have hn' : (0 : ℝ) < n := by exact_mod_cast hn
   -- Average the local inequality pathwise, keeping the shared parameter outside the row sum.
@@ -158,6 +160,8 @@ private theorem rootRate_differentiableAt {Ω : ℕ → Type*} [∀ n, Measurabl
     _ < C * (d * w n η) := mul_lt_mul_of_pos_left hnorm hC
     _ = (C * d) * w n η := (mul_assoc _ _ _).symm
     _ ≤ δ * w n ε := mul_le_mul hCd hwε hw.le hδ.le
+  -- The output tail asserts the opposite inequality at this sample point.
+  change δ * w n ε ≤ |f (X (n + 1) ω) - f x| at hω
   exact (not_lt_of_ge hω) (hfbound.trans_lt hsmall)
 
 /-- P74 (7)–(8) in Gram–Schmidt coordinates, including the diagonal of the last use. -/
@@ -223,7 +227,7 @@ theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
       intro ha hca b
       induction b using Nat.strong_induction_on with
       | _ b ihb =>
-        rcases lt_trichotomy b a with hba | rfl | hab
+        rcases lt_trichotomy b a with hba | heq | hab
         · by_cases hc : c b = c a
           · have hb := hba.le.trans ha
             have hcb := hc.trans hca
@@ -239,13 +243,15 @@ theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
             exact (differentiableAt_apply false _).mul ((differentiableAt_apply true _).inv h0)
           · have entry (H : ℕ → ℕ → ℝ) := cholRec_lt_ne c H hba hc
             simpa only [R, entry, sub_self] using rootRate_zero μ
-        · by_cases h0 : cholRec c S b b = 0
-          · exact zeroPivot b ha hca h0 (fun H => cholRec c H b b) (fun _ he => he)
-          let v (H : ℕ → ℕ → ℝ) := H b b - ∑ t : Fin b, if c t = c b then
-            cholRec c H b t * cholRec c H b t else 0
-          have diag (H : ℕ → ℕ → ℝ) : cholRec c H b b = Real.sqrt (v H) := by
-            simpa only [v, pow_two] using cholRec_diag c H b
-          have hv : R v := residual b b ha ha (fun t => ihb t t.isLt) (fun t => ihb t t.isLt)
+        · -- On the diagonal the inner induction gives every preceding entry of row a.
+          subst b
+          by_cases h0 : cholRec c S a a = 0
+          · exact zeroPivot a ha hca h0 (fun H => cholRec c H a a) (fun _ he => he)
+          let v (H : ℕ → ℕ → ℝ) := H a a - ∑ t : Fin a, if c t = c a then
+            cholRec c H a t * cholRec c H a t else 0
+          have diag (H : ℕ → ℕ → ℝ) : cholRec c H a a = Real.sqrt (v H) := by
+            simpa only [v, pow_two] using cholRec_diag c H a
+          have hv : R v := residual a a ha ha (fun t => ihb t t.isLt) (fun t => ihb t t.isLt)
           have hp : 0 < Real.sqrt (v S) :=
             lt_of_le_of_ne (Real.sqrt_nonneg _) (fun he => h0 ((diag S).trans he.symm))
           -- Multiply the tail threshold by the fixed limiting pivot before bounding the radicand.
@@ -253,7 +259,7 @@ theorem cholesky_row_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
           refine Rate.rateIdeal_summableRate.mono (fun n => measure_mono ?_)
             (hv ε hε (δ * Real.sqrt (v S)) (mul_pos hδ hp))
           intro ω hω
-          change δ * _ ≤ |cholRec c (G (n + 1) ω) b b - cholRec c S b b| at hω
+          change δ * _ ≤ |cholRec c (G (n + 1) ω) a a - cholRec c S a a| at hω
           simp only [diag] at hω
           change (δ * Real.sqrt (v S)) * _ ≤ |v (G (n + 1) ω) - v S|
           rw [mul_right_comm δ (Real.sqrt (v S))]
@@ -337,17 +343,6 @@ theorem momentFree_cholesky_slots (hφ : GenX.JointPL φ) (hm : GenX.MomentFree 
       Rate.rateIdeal_summableRate.measure_zero
         (fun n => momentFree_rowPivot_null mat tr σ φ hφ hm hk hu h0 n))
   exact fun t => hL t
-
-private theorem rootRate_initCol {k : ℕ} {X : ∀ n, Rows n k → ℝ}
-    (hX : RootRate (fun n => Limits.weightLaw n k) X) :
-    RootRate (fun n => Limits.weightLaw n (k + 1)) (fun n E => X n (initCol E)) := by
-  intro ε hε δ hδ
-  refine Rate.rateIdeal_summableRate.mono (fun m => ?_) (hX ε hε δ hδ)
-  -- The preimage bound also applies to tails of a possibly nonmeasurable observation.
-  have h := Measure.le_map_apply (μ := Limits.weightLaw (m + 1) (k + 1))
-    (measurable_initCol (m + 1) k).aemeasurable
-    {E : Rows (m + 1) k | δ * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |X (m + 1) E|}
-  rwa [weightLaw_map_initCol] at h
 
 private theorem orderZero_of_rootRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
     {μ : ∀ n, Measure (Ω n)} {X : ∀ n, Ω n → ℝ} (hX : RootRate μ X) :
@@ -692,9 +687,11 @@ theorem resampled_trace_of_parameterRate (hφ : GenX.JointPL φ) (K : ℕ)
   by_contra hout
   simp only [Set.mem_union, not_or] at hout
   obtain ⟨⟨h1, h2⟩, h3⟩ := hout
+  change ¬ 1 ≤ err (m + 1) E at h1
   have he := bound (m + 1) E (lt_of_not_ge h1) h2
   have ht : err (m + 1) E < δ / C * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) := by
-    simpa only [abs_of_nonneg (norm_nonneg _), err] using lt_of_not_ge h3
+    change ¬ δ / C * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |err (m + 1) E| at h3
+    exact (le_abs_self _).trans_lt (lt_of_not_ge h3)
   have hlt := mul_lt_mul_of_pos_left ht hC
   rw [← mul_assoc, mul_div_cancel₀ _ hC.ne'] at hlt
   exact (not_lt_of_ge (show _ ≤ |gap (m + 1) E| from hE))

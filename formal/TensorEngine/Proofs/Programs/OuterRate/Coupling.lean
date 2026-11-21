@@ -375,8 +375,10 @@ theorem executed_trace_succ (hμ : GaussianInputs μ) (hc : DriverCoupling μ γ
       simp only [Set.mem_union, not_or] at outside
       have hw : Stab.OpNormLe (fun i j => blk v.1.1 (P.mat k) i j / Real.sqrt n) 8 :=
         not_not.mp outside.1.1
-      have small {f : ∀ a, CoupledInput M d K a → ℝ} (h : v ∉ tail f n) : f n v < cutoff n :=
-        (le_abs_self _).trans_lt (lt_of_not_ge h)
+      -- Outside a tail the absolute error, and hence the signed error, is below the cutoff.
+      have small {f : ∀ a, CoupledInput M d K a → ℝ} (h : v ∉ tail f n) : f n v < cutoff n := by
+        change ¬ cutoff n ≤ |f n v| at h
+        exact (le_abs_self _).trans_lt (lt_of_not_ge h)
       have h := executed_trace_step_lt P hk v hw
         (small (f := prev) outside.1.2) (small (f := shadow) outside.2.1) (small (f := reg) outside.2.2)
       change _ < C * cutoff n at h

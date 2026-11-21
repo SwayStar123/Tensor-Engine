@@ -58,7 +58,11 @@ theorem asRootRate_of_complete {A : ℕ → Type*} [∀ n, MeasurableSpace (A n)
       (h (q j) (hq j) (q j) (hq j)) ρ (fun m => X (m + 1)) (fun m => hm (m + 1))
       (fun m => hlaw (m + 1))
     filter_upwards [hb] with ω hω
-    exact hω.mono fun m hm' => lt_of_not_ge hm'
+    -- Outside the pulled-back tail the observation is strictly below its threshold.
+    refine hω.mono fun m hm' => ?_
+    change ¬ q j * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + q j) ≤
+      |e (m + 1) (X (m + 1) ω)| at hm'
+    exact lt_of_not_ge hm'
   -- Take the common full-measure set before choosing real ε and δ.
   filter_upwards [ae_all_iff.2 hgood] with ω hω
   intro ε hε
@@ -168,6 +172,7 @@ theorem complete_input_modification {M d : ℕ} [IsProbabilityMeasure ρ]
     · simp only [Y, if_neg hω]
       have hnot : ω ∉ bad j (m + 1) := fun hb =>
         hω (Set.mem_iUnion₂.2 ⟨j, hmN.trans (Nat.le_succ m), hb⟩)
+      change ¬ q j * ((m + 1 : ℕ) : ℝ) ^ (-(1 / 2 : ℝ) + q j) ≤ ‖(X (m + 1) ω).2‖ at hnot
       exact lt_of_not_ge hnot
   · filter_upwards [hN] with ω hω
     filter_upwards [hω] with n hn

@@ -154,6 +154,8 @@ theorem rootRate_of_polynomial_bound {μ : ∀ n, Measure (Ω n)} [∀ n, IsProb
     have hsum : ∑ j, |e j n ω| ≤ (k : ℝ) * (d * (n : ℝ) ^ (-(1 / 2 : ℝ) + η)) := by
       simpa only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] using
         (Finset.sum_le_sum (s := Finset.univ) fun j _ => herr j)
+    -- Membership in the output tail gives the reverse of the strict bound below.
+    change δ * (n : ℝ) ^ (-(1 / 2 : ℝ) + ε) ≤ |X n ω| at hX
     apply not_lt_of_ge hX
     calc
       |X n ω| ≤ C * (1 + |B n ω|) ^ q * ∑ j, |e j n ω| := h n hn ω hgood
