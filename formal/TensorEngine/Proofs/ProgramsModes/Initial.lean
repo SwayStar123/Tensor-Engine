@@ -1,0 +1,70 @@
+import TensorEngine.Proofs.ProgramsModes.Feedback
+import TensorEngine.Proofs.ProgramsAS.Initial
+
+open MeasureTheory Filter Topology
+open scoped MatrixOrder
+
+noncomputable section
+
+namespace TensorEngine.ProgramsModes
+
+open Programs
+
+variable {M d : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+  (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin (d + k) → ℝ) → ℝ)
+  (μ : Fin d → ℝ) (S : Matrix (Fin d) (Fin d) ℝ) (K : ℕ)
+
+/-- The initial-vector modes are on the actual independent pair of Gaussian inputs and matrices. -/
+def initialRowModel :
+    RowModel (fun n => (Fin n → Fin d → ℝ) × (Idx M n → ℝ)) (Fin (d + K) → ℝ) id (K + (d + K)) where
+  law n := IV.ivLaw M n μ S
+  row n q i :=
+    let G := IV.gvarsV mat tr σ φ ψ n q.1 K q.2
+    Fin.append (fun b : Fin K => IV.momV ψ q.1 G b) (Fin.append (q.1 i) (G i))
+  noise := stdPi (d + K)
+  limitRow ξ := Fin.append (fun b : Fin K => IV.momLimV mat tr σ φ ψ μ (CFC.sqrt S) K b)
+    (IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ)
+  law_prob _ := inferInstance
+  noise_prob := inferInstance
+
+/-- Discard the synthetic prefix moments and read the affine Gaussian inputs from the encoded history. -/
+def decodeInitialRow (v : Fin ((d + K) + (d + K)) → ℝ) : Fin (K + (d + K)) → ℝ :=
+  Fin.append (fun b : Fin K => v (Fin.castAdd (d + K) (Fin.natAdd d b)))
+    (IV.encRow μ (CFC.sqrt S) (fun j => v (Fin.natAdd (d + K) j)) K)
+
+/-- One decoder works pointwise at finite width and on the identical Gaussian limit seed. -/
+theorem initialRows_decode :
+    let encoded := feedbackRowModel (IV.encMat mat d) (IV.encTr tr d) (IV.encSig σ d)
+      (IV.encPhi μ (CFC.sqrt S) φ) (IV.encPsi μ (CFC.sqrt S) ψ) (d + K)
+    (∀ n (W : Idx (M + d) n → ℝ) i, decodeInitialRow μ S K (encoded.row n W i) =
+      (initialRowModel mat tr σ φ ψ μ S K).row n (IV.vOf μ (CFC.sqrt S) W, IV.restr W) i) ∧
+    ∀ ξ, decodeInitialRow μ S K (encoded.limitRow ξ) = (initialRowModel mat tr σ φ ψ μ S K).limitRow ξ := by
+  sorry
+
+variable {φ ψ} (hφ : IV.JointPLV φ) (hψ : IV.JointPLV ψ)
+include hφ hψ
+
+/-- Exchangeability descends through the exact joint encoding of vectors and matrices (P67 R1). -/
+theorem initialRows_symmetric : (initialRowModel mat tr σ φ ψ μ S K).SymmetricRows := by
+  sorry
+
+/-- Transfer every mean power through the finite-width encoding before taking a width coupling. -/
+theorem initialAverage_powerMeans : (initialRowModel mat tr σ φ ψ μ S K).PowerMeans := by
+  sorry
+
+/-- P68 (4)–(5) for a PL read of the actual initial vectors, G-vars and moments. -/
+theorem initialAverage_complete : (initialRowModel mat tr σ φ ψ μ S K).CompleteAverages := by
+  have hc := (ProgramsAS.iv_master_complete mat tr σ μ S K hφ hψ).2.1
+  intro f L p hf
+  apply hc (fun m u => f (Fin.append m u)) L p
+  simpa only [Fin.append_castAdd_natAdd] using hf
+
+/-- Gaussian input modes (P67 Theorem 1, P68 (5), TP3 [N:54], [X:11-32], [X:103-116], [X:148-161]). -/
+theorem netsor_initial_vectors_modes : (initialRowModel mat tr σ φ ψ μ S K).Modes :=
+  (initialRowModel mat tr σ φ ψ μ S K).modes_of_estimates tendsto_id
+    (initialRows_symmetric mat tr σ μ S K hφ hψ) (initialAverage_powerMeans mat tr σ μ S K hφ hψ)
+    (initialAverage_complete mat tr σ μ S K hφ hψ)
+
+#print axioms netsor_initial_vectors_modes
+
+end TensorEngine.ProgramsModes

@@ -1,0 +1,84 @@
+import TensorEngine.Proofs.ProgramsModes.RowLimits
+import TensorEngine.Proofs.VardimPL.PlusMaster
+
+open MeasureTheory ProbabilityTheory Filter Topology
+
+noncomputable section
+
+namespace TensorEngine.ProgramsModes
+
+open Programs VardimReal
+
+variable {C : Type} [DecidableEq C] (S : Spec C) (T : ℕ) (c : C)
+
+/-- A class row carries the shared moment reads along with its class-masked vector history. -/
+def classRows (N : C → ℕ) (W : WIdx S N → ℝ) (i : Fin (N c)) : Fin (T + T) → ℝ :=
+  Fin.append (fun b : Fin T => outMoment S N W b) (history S c (execute S N W T) i)
+
+/-- The hats of the frozen real-ratio recursion supply one limit seed per sampled row. -/
+def classRowModel (ρ : C → ℝ) (n : ℕ → C → ℕ) :
+    RowModel (fun m => WIdx S (n m) → ℝ) (EuclideanSpace ℝ (Fin T)) (fun m => n m c) (T + T) where
+  law m := law S (n m)
+  row m := classRows S T c (n m)
+  noise := multivariateGaussian 0 (((S.freeze (S.alpha ρ)).stage ρ T).hatCov T)
+  limitRow h := Fin.append (fun b : Fin T => S.alpha ρ b) ((S.freeze (S.alpha ρ)).realRow ρ T c h)
+  law_prob _ := inferInstance
+  noise_prob := inferInstance
+
+variable {S T} {L : ℝ} {p : ℕ} (P : FeedbackPLProgram S T L p)
+  {ρ : C → ℝ} {n : ℕ → C → ℕ}
+
+include P
+
+/-- Class permutations leave every moment fixed, including moments read by later instructions. -/
+theorem classRows_symmetric : (classRowModel S T c ρ n).SymmetricRows := by
+  sorry
+
+variable [Fintype C] (hρ : ∀ a, 0 < ρ a)
+  (hn : ∀ a, Tendsto (fun m => (n m a : ℝ) / m) atTop (𝓝 (ρ a)))
+
+include hρ hn
+
+/-- Freezing just the terminal scalar arguments costs a vanishing class average (P71 Lemma 11). -/
+theorem classAverage_freeze_reads : RowModel.ForPL fun f =>
+    let D := classRowModel S T c ρ n
+    let g := fun u : Fin T → ℝ => f (Fin.append (fun b : Fin T => S.alpha ρ b) u)
+    CvP D.law (fun m W => D.average f m W - empiricalAverage S (n m) (execute S (n m) W T) c g) 0 := by
+  sorry
+
+/-- P71 Theorem 1 for a terminal PL test that also reads the executed moments. -/
+theorem classAverage_cvp : RowModel.ForPL fun f =>
+    let D := classRowModel S T c ρ n
+    CvP D.law (D.average f) (D.expectation f) := by
+  intro f Lf pf hf
+  let h := fun (v u : Fin T → ℝ) => f (Fin.append v u)
+  have hh : Limits.PseudoLipschitz (fun w : Fin (T + T) → ℝ =>
+      h (fun b => w (Fin.castAdd T b)) (fun j => w (Fin.natAdd T j))) |Lf| pf := by
+    simpa only [h, Fin.append_castAdd_natAdd] using hf.abs_const
+  let α := fun b : Fin T => S.alpha ρ b
+  have hc := (netsor_plus_master_vardim_real_feedback_pl S P ρ hρ c (h α)
+    (pseudoLipschitz_freeze (f := h) hh (abs_nonneg _) α) n hn).1
+  have hg := classAverage_freeze_reads c P hρ hn f Lf pf hf
+  exact ((hg.add hc).congr fun m W => sub_add_cancel _ _).congr_lim (zero_add _)
+
+/-- P71 Proposition 9 bounds the joint test using moments of both its scalar and vector arguments. -/
+theorem classAverage_moments : RowModel.ForPL fun f =>
+    let D := classRowModel S T c ρ n
+    ∀ q : ℕ, ∃ H : ℝ, ∀ᶠ m in atTop,
+      Integrable (fun W => |D.average f m W - D.expectation f| ^ q) (D.law m) ∧
+        ∫ W, |D.average f m W - D.expectation f| ^ q ∂D.law m ≤ H := by
+  sorry
+
+/-- P71 Theorem 1 in every integer mean for a jointly PL terminal read (TP3 [X:148-161]). -/
+theorem classAverage_powerMeans : (classRowModel S T c ρ n).PowerMeans := by
+  let D := classRowModel S T c ρ n
+  haveI : ∀ m, IsProbabilityMeasure (D.law m) := D.law_prob
+  intro f Lf pf hf r hr
+  obtain ⟨H, hH⟩ := classAverage_moments c P hρ hn f Lf pf hf (2 * r)
+  have h := classRows_symmetric (ρ := ρ) (n := n) c P
+  have hm (m : ℕ) : Measurable (D.average f m) :=
+    (Finset.measurable_sum _ fun i _ => hf.continuous.measurable.comp
+      ((measurable_pi_apply i).comp (h.measurable_row m))).div_const _
+  exact tendsto_integral_pow_of_cvp (classAverage_cvp c P hρ hn f Lf pf hf) hm hr hH
+
+end TensorEngine.ProgramsModes
