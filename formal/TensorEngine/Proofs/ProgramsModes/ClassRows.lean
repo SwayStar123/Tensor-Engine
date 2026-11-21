@@ -95,11 +95,17 @@ theorem classRows_symmetric : (classRowModel S T c ρ n).SymmetricRows := by
       apply congrArg (Fin.append (fun b : Fin T => outMoment S (n m) W b))
       funext t
       by_cases ht : S.outputClass t = c
-      · simp [history, permuteHistory, ht, coordinateMap, i.isLt, hπ]
+      · simp only [history, ite_eq_left ht, permuteHistory]
+        -- Rewrite the class before unfolding its dependent finite coordinate.
+        have hcoord : coordinateMap π (S.outputClass t) (i : ℕ) = (τ i : ℕ) := by
+          rw [ht, coordinateMap, dite_eq_left i.isLt, hπ]
+        exact congrArg (execute S (n m) W T t) hcoord
       · simp [history, ht]
     -- Push the equivariance identity through the invariant weight law.
     have hW := permuteWeights_measurePreserving S π
-    change ((law S (n m)).map (classRows S T c (n m))).map perm = _
+    -- Expose the model's law and row projections on both sides.
+    change ((law S (n m)).map (classRows S T c (n m))).map perm =
+      (law S (n m)).map (classRows S T c (n m))
     rw [Measure.map_map hp (hrow m), he, ← Measure.map_map (hrow m) hW.measurable, hW.map_eq]
 
 omit P [DecidableEq C] in
