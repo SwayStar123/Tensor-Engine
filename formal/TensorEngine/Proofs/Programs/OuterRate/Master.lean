@@ -50,17 +50,21 @@ theorem ket_coupling_of_driver {γ : ∀ n, Measure (CoupledInput M d K n)}
   have hp (n : ℕ) : Measurable (pair n) :=
     ((P.measurable_executedRows K n).comp measurable_fst).prodMk ((hrows n).comp measurable_snd)
   refine ⟨fun n => (γ n).map (pair n), ?_, ?_, ?_⟩
-  · -- The first projection executes the original input from the coupling.
-    intro n
+  · intro n
     calc
-      _ = (γ n).map (P.executedRows K n ∘ Prod.fst) := Measure.map_map measurable_fst (hp n)
+      ((γ n).map (pair n)).map Prod.fst = (γ n).map (Prod.fst ∘ pair n) :=
+        Measure.map_map measurable_fst (hp n)
+      -- The first component of the pair depends only on the original input.
+      _ = (γ n).map (P.executedRows K n ∘ Prod.fst) := rfl
       _ = ((γ n).map Prod.fst).map (P.executedRows K n) :=
         (Measure.map_map (P.measurable_executedRows K n) measurable_fst).symm
       _ = _ := congrArg (Measure.map (P.executedRows K n)) (hc.input n)
-  · -- Each iid innovation row is mapped to its whole joint ket.
-    intro n
+  · intro n
     calc
-      _ = (γ n).map (rows n ∘ Prod.snd) := Measure.map_map measurable_snd (hp n)
+      ((γ n).map (pair n)).map Prod.snd = (γ n).map (Prod.snd ∘ pair n) :=
+        Measure.map_map measurable_snd (hp n)
+      -- The second component applies the ket map row by row to the driver.
+      _ = (γ n).map (rows n ∘ Prod.snd) := rfl
       _ = ((γ n).map Prod.snd).map (rows n) := (Measure.map_map (hrows n) measurable_snd).symm
       _ = (Limits.weightLaw n K).map (rows n) := congrArg (Measure.map (rows n)) (hc.driver n)
       _ = _ := Measure.pi_map_pi (μ := fun _ : Fin n => stdPi K)
