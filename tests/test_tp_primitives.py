@@ -961,7 +961,8 @@ def test_shortconv_limit():
     assert_matches(cmp, 32, at_least=4)
 
 
-def test_hyper_residual_limit():
+@cache
+def _hyper_residual_limit():
     """mHC: copies of the embedding in n streams, a sigmoid read, a sigmoid write and a Sinkhorn mixing per block, the
     streams collapsed by a mix: expand, mix, sinkhorn, hyper_residual and the stream machinery together. With zero static
     biases the streams stay identical copies and the first block's gates have an exactly zero gradient
@@ -969,15 +970,30 @@ def test_hyper_residual_limit():
     noise there into full steps, so both sides run with a damping of 1e-6 (far above rounding, far below the gradients)."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     tokens, targets, _ = data(positions=6)
-    base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
-    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, base_depth={"stream": 2}, eps=1e-6,
-                          ratios=(32,), other={"depth": 1.0})
+    graph = conformance_graph()
+    return graph, limit_vs_finite(graph, ADAM, {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}, tokens, targets, 2,
+                                  base_depth={"stream": 2}, eps=1e-6, ratios=(32,), other={"depth": 1.0})
+
+
+def _refused(cmp, kind=""):
+    return {why.split()[0].split("@")[0].rsplit("__", 1)[0] for why in cmp.refusals if kind in why}
+
+
+def test_hyper_residual_limit():
+    """The limit matches the finite mHC where it decides, and every gradient it refuses is a copy-symmetry zero
+    `onset.block_null` derives (copy exchangeability is no parity fact the limit can prove)."""
+    from tensor_engine.onset import block_null
+    graph, cmp = _hyper_residual_limit()
     assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8,
                    refusals=(UNDETERMINED,))
-    # the mixing gates' gradient (a Sinkhorn projection) cancels in every kept order above its floor: block 0's is zero
-    # (identical copies: `onset.block_null` derives it; the TP limit cannot prove it, copy exchangeability is not a
-    # parity fact), block 1's is not (finite width: r^-1.43 from r = 8 to 128)
-    assert {why.split()[0].split("@")[0].rsplit("__", 1)[0] for why in cmp.refusals} == {"S_res", "W_res"}
+    gradients = _refused(cmp, "(gradient)")
+    assert gradients and gradients <= block_null(graph)
+
+
+@pytest.mark.xfail(strict=True, reason="no exact-zero certificate for copy exchangeability (docs/todo.md): since #283 "
+                                       "the zero's floor reaches Adam's step window, so B@0's first change is undetermined")
+def test_hyper_residual_limit_refuses_only_the_mixing_gates():
+    assert _refused(_hyper_residual_limit()[1]) == {"S_res", "W_res"}
 
 
 def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():

@@ -570,7 +570,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   → `research/tp_calculator.md`
   - Exact-zero certificate in the TP limit for copy exchangeability and identically zero derivatives: mHC's
     `S_res`/`W_res` gradients over identical copies and attnres's one-entry depth read cancel above a floor, so they
-    are refused (`Series.floor`), not decided; `onset.block_null` already derives them.
+    are refused (`Series.floor`), not decided; `onset.block_null` already derives them. #283's eps puts that floor in Adam's step
+    window, so zero-bias mHC is undetermined after B@0's first change (`test_hyper_residual_limit_refuses_only_...`).
   - Floor open items: `smooth` sets a Taylor floor for a map whose higher derivatives vanish identically unless it is
     declared `linear` (over-conservative); a forward rounding residue of an exact real cancellation reads as a decided
     order (pre-existing); Adam/Muon read entrywise: an entry whose leading gradient coefficient is exactly zero while a

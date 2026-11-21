@@ -336,6 +336,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_tp_primitives.py::test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads",
     "test_tp_primitives.py::test_frozen_per_copy_parameter_has_no_update_readiness_dependency",
     "test_tp_primitives.py::test_hyper_residual_limit",
+    "test_tp_primitives.py::test_hyper_residual_limit_refuses_only_the_mixing_gates",
     "test_tp_primitives.py::test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term",
     "test_tp_primitives.py::test_ready_copy_deviation_orders_are_reported",
     "test_tp_primitives.py::test_residual_gate_transient_disagreements_are_reported",
