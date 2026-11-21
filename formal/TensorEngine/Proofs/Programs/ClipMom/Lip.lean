@@ -117,8 +117,17 @@ theorem squareRun_executes {X : GenX.InMap} (hx : GenX.Meas X) (n T : ℕ) :
     (eg (X k (fun (j : Fin n) (b : Fin k) => (squareRun mat tr X n).paddedHistory W k b j))) i
   rw [hprefix, col_eq X W k]
   -- Both orientations use the same seed block and factor on the finite coordinates.
-  simp only [act, applyOp, S0, ProgramsModes.uSpec]
-  split_ifs <;> simp only [eg_of_lt] <;> rfl
+  let x : Fin n → ℝ := X k (GenX.gvarsT mat tr X n k (mats mat tr W))
+  let A : Fin n → Fin n → ℝ := blk (mats mat tr W) (mat k)
+  let c : ℝ := 1 / Real.sqrt n
+  change (if tr k then Ops.linearT c A x else Ops.linear c A x) i =
+    (if tr k then eg (Ops.linearT c A (fun j : Fin n => eg x j))
+     else eg (Ops.linear c A (fun j : Fin n => eg x j))) i.val
+  -- Restrict the padded input once, then read the selected operator's output at i.
+  have hinput : (fun j : Fin n => eg x j) = x := funext (eg_of_lt x)
+  by_cases ht : tr k = true
+  · simpa only [if_pos ht, hinput] using (eg_of_lt (Ops.linearT c A x) i).symm
+  · simpa only [if_neg ht, hinput] using (eg_of_lt (Ops.linear c A x) i).symm
 
 /-- P71 Lemma 6 at one class has no loss from comparing source and target widths. -/
 theorem squareRun_boundedLip_of_blip {X : GenX.InMap} {T : ℕ} {ℓ β : ℝ} (h : BLip X T ℓ β) (n : ℕ) :
@@ -138,8 +147,14 @@ theorem squareRun_boundedLip_of_blip {X : GenX.InMap} {T : ℕ} {ℓ β : ℝ} (
     -- Restrict each column to its finite coordinates and present the history row by row.
     let rows (H : Fin k → ℕ → ℝ) : Fin n → Fin k → ℝ := fun i b => H b i
     change vn (fun i : Fin n => eg (X k (rows G)) i - eg (X k (rows G')) i) ≤
-      ℓ * ∑ b : Fin k, vn (fun i : Fin n => G b i - G' b i)
-    simpa only [eg_of_lt] using h.lip n k hk (rows G) (rows G')
+      ℓ * ∑ b : Fin k, vn (fun i : Fin n => rows G i b - rows G' i b)
+    -- On finite coordinates the padded difference is the vector difference used by BLip.
+    have hdiff : (fun i : Fin n => eg (X k (rows G)) i - eg (X k (rows G')) i) =
+        X k (rows G) - X k (rows G') := by
+      funext i
+      simp only [eg_of_lt, Pi.sub_apply]
+    rw [hdiff]
+    exact h.lip n k hk (rows G) (rows G')
   · intro k _ π W i
     -- A permutation family on the single class is constant.
     obtain ⟨σ, rfl⟩ : ∃ σ : Equiv.Perm (Fin n), π = fun _ => σ := by
